@@ -32,6 +32,10 @@ import {
   pocheStyleFor, rectQuad, spanQuad,
   type PocheFaces, type PocheSpan,
 } from "./plan-poche";
+import {
+  emitDoorSymbol, emitWindowSymbol, standaloneOpeningAnchor, windowLineKind,
+  type OpeningFrame,
+} from "./plan-openings";
 
 const EDGE_ROUND = 1000; // 1 mm dedup
 const MIN_EDGE_LEN = 0.005; // 5 mm — kill degenerate projections
@@ -525,28 +529,31 @@ function emitAuthoredSymbol(
         });
       }
 
+      // R7 — opening symbols by panel type (plan-openings.ts). The leaf
+      // draws with the host wall's line kind — a door in an overhead wall
+      // draws overhead, not solid-cut — and windows are sill-height-aware
+      // (a high-sill window draws overhead, not as a cut opening).
       for (const o of merged) {
         const openingEl = openings.find((x) => x.start === o.start)?.el;
-        if (openingEl?.type === "door") {
-          const hingeX = ax + ux * o.start;
-          const hingeZ = az + uz * o.start;
-          const w = o.end - o.start;
-          arcs.push({
-            cx: hingeX, cz: hingeZ, r: w,
-            start: Math.atan2(nz, nx),
-            end: Math.atan2(uz, ux),
-            kind: "door-swing", source: openingEl.id,
-          });
-          push({
-            x1: hingeX, z1: hingeZ,
-            x2: hingeX + nx * w, z2: hingeZ + nz * w,
-            kind: "cut", source: openingEl.id,
-          });
+        if (!openingEl) continue;
+        const frame: OpeningFrame = {
+          hingeX: ax + ux * o.start, hingeZ: az + uz * o.start,
+          ux, uz, nx, nz, t2,
+        };
+        const w = o.end - o.start;
+        if (openingEl.type === "door") {
+          emitDoorSymbol(frame, w, openingEl.params.doorPanel, elevKind, openingEl.id, { push, arcs });
         } else if (openingEl?.type === "window" || openingEl?.type === "opening") {
-          const l1x = ax + ux * o.start, l1z = az + uz * o.start;
-          const l2x = ax + ux * o.end, l2z = az + uz * o.end;
-          push({ x1: l1x + nx * t2, z1: l1z + nz * t2, x2: l1x - nx * t2, z2: l1z - nz * t2, kind: "cut" });
-          push({ x1: l2x + nx * t2, z1: l2z + nz * t2, x2: l2x - nx * t2, z2: l2z - nz * t2, kind: "cut" });
+          if (openingEl.type === "window") {
+            const wkind = windowLineKind(elev, openingEl.params.sillHeight, openingEl.params.height, cutElevation, bandLow, elevKind);
+            emitWindowSymbol(frame, w, openingEl.params.windowPanel, openingEl.params.mullion === true, wkind, openingEl.id, { push, arcs });
+          } else {
+            // Plain opening (main's branch, kept): two jamb lines.
+            const l1x = ax + ux * o.start, l1z = az + uz * o.start;
+            const l2x = ax + ux * o.end, l2z = az + uz * o.end;
+            push({ x1: l1x + nx * t2, z1: l1z + nz * t2, x2: l1x - nx * t2, z2: l1z - nz * t2, kind: "cut" });
+            push({ x1: l2x + nx * t2, z1: l2z + nz * t2, x2: l2x - nx * t2, z2: l2z - nz * t2, kind: "cut" });
+          }
         }
       }
       break;
@@ -700,11 +707,36 @@ function emitAuthoredSymbol(
     }
 
     case "door":
-    case "window":
+    case "window": {
+      // R7 — unhosted openings: the old code drew nothing here. Draw a
+      // standalone symbol when the element carries a position (point from
+      // IFC reconstruction, start/end, or legacy x/z); with no anchor at
+      // all there is nothing to draw — the 3D builder returns null for
+      // these too, and the model checker flags them UNHOSTED.
+      const anchor = standaloneOpeningAnchor(p);
+      if (!anchor) break;
+      const ux = Math.cos(anchor.angle), uz = Math.sin(anchor.angle);
+      const nx = -uz, nz = ux;
+      const w = p.width ?? (el.type === "door" ? 0.9 : 1.2);
+      const t2 = Math.max(0.02, (p.thickness ?? 0.2) / 2);
+      const frame: OpeningFrame = {
+        hingeX: anchor.cx - ux * (w / 2), hingeZ: anchor.cz - uz * (w / 2),
+        ux, uz, nx, nz, t2,
+      };
+      if (el.type === "door") {
+        emitDoorSymbol(frame, w, p.doorPanel, elevKind, el.id, { push, arcs });
+      } else {
+        const wkind = windowLineKind(elev, p.sillHeight, p.height, cutElevation, bandLow, elevKind);
+        emitWindowSymbol(frame, w, p.windowPanel, p.mullion === true, wkind, el.id, { push, arcs });
+      }
+      break;
+    }
+
     case "opening":
-      // Handled by host wall projection: the host wall's outline, poché and
-      // jambs break at the opening span, so a plain opening is drawn as the
-      // hole it cuts rather than as an object of its own.
+      // Handled by host wall projection (main's branch, kept): the host
+      // wall's outline, poché and jambs break at the opening span, so a
+      // plain opening is drawn as the hole it cuts rather than as an
+      // object of its own.
       break;
 
     default: {
