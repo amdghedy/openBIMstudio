@@ -71,6 +71,7 @@
     "test:auto-dim": "node tests/auto-dim-chains.test.cjs",
     "test:annotate-distinctions": "node tests/annotate-distinctions.test.cjs",
     "test:dim-geometry": "node tests/plan-dim-geometry.test.cjs",
+    "test:plan-dimensions-r17": "node tests/plan-dimensions-r17.test.cjs",
     "test:plan-tags": "node tests/plan-tags.test.cjs",
     "test:plan-snap-override-g14": "node tests/plan-snap-override-g14.test.cjs",
     "test:critical-workflow-pack": "node tests/critical-workflow-pack.test.cjs",

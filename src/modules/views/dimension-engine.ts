@@ -9,7 +9,7 @@
  */
 
 import type { AuthoredElement } from "../projects/types";
-import { resolveReference } from "./references";
+import { resolveReference, type ReferenceContext } from "./references";
 import type { Dimension, DimensionStyle } from "./annotations";
 import { DEFAULT_DIM_STYLES } from "./annotations";
 import type { SceneEntity } from "./scene";
@@ -43,9 +43,10 @@ export function resolveDimension(
   dim: Dimension,
   elements: readonly AuthoredElement[],
   viewScale: number,
+  ctx: ReferenceContext = {},
 ): ResolvedDimension {
   const style = getDimensionStyle(dim);
-  const p1 = resolveReference(dim.ref1, elements);
+  const p1 = resolveReference(dim.ref1, elements, ctx);
 
   if (!p1) {
     return { entities: [], text: "?", value: 0, valid: false };
@@ -56,18 +57,20 @@ export function resolveDimension(
     return resolveSpot(dim, p1, style, viewScale);
   }
 
-  const p2 = dim.ref2 ? resolveReference(dim.ref2, elements) : null;
+  const p2 = dim.ref2 ? resolveReference(dim.ref2, elements, ctx) : null;
   if (!p2) {
     return { entities: [], text: "?", value: 0, valid: false };
   }
 
   if (dim.kind === "angular") {
-    return resolveAngular(dim, p1, p2, style, viewScale);
+    return resolveAngular(dim, p1, p2, style, viewScale, elements, ctx);
   }
   if (dim.kind === "radial" || dim.kind === "diameter") {
     return resolveRadial(dim, p1, p2, style, viewScale);
   }
-  // aligned | linear | arc share the straight-line renderer
+  // aligned | linear | arc share the straight-line renderer. The arc kind
+  // still measures the chord, not the arc length — a follow-up, not fixed
+  // here (R17 owns references, the angular vertex and tick styles).
   return resolveLinear(dim, p1, p2, style, viewScale);
 }
 
@@ -118,9 +121,14 @@ function resolveAngular(
   p2: [number, number, number],
   style: DimensionStyle,
   viewScale: number,
+  elements: readonly AuthoredElement[],
+  ctx: ReferenceContext = {},
 ): ResolvedDimension {
+  // The vertex resolves against the real element list (and datum context),
+  // not an empty one — resolving against [] always returned null and every
+  // angular dimension silently fell back to the midpoint of p1/p2.
   const vertex = dim.vertexRef
-    ? resolveReference(dim.vertexRef, [])
+    ? resolveReference(dim.vertexRef, elements, ctx)
     : null;
   const vx = vertex ? vertex[0] : (p1[0] + p2[0]) / 2;
   const vz = vertex ? vertex[2] : (p1[2] + p2[2]) / 2;
@@ -255,19 +263,51 @@ function resolveLinear(
     stroke,
   });
 
-  // Tick marks at each end
+  // Tick marks at each end — honours the style's tick (diagonal | dot |
+  // arrow). The plan canvas (plan-view-panel.ts) already draws all three;
+  // this engine previously always drew diagonal ticks whatever the style
+  // said. `inward` points toward the dimension-line centre at each end,
+  // so arrow tips sit on the witness point with the body inside the line.
   const tickLen = paperToWorld(2.5, viewScale);
-  for (const [px, pz] of [[a0x, a0z], [a1x, a1z]] as Array<[number, number]>) {
-    const t1x = px - ux * tickLen * 0.3 - nx * tickLen;
-    const t1z = pz - uz * tickLen * 0.3 - nz * tickLen;
-    const t2x = px + ux * tickLen * 0.3 + nx * tickLen;
-    const t2z = pz + uz * tickLen * 0.3 + nz * tickLen;
-    entities.push({
-      kind: "line",
-      x1: t1x, z1: t1z,
-      x2: t2x, z2: t2z,
-      stroke: { color: style.color, widthPt: 0.25, dash: null },
-    });
+  const tickEnds: Array<{ px: number; pz: number; inwardX: number; inwardZ: number }> = [
+    { px: a0x, pz: a0z, inwardX: ux, inwardZ: uz },
+    { px: a1x, pz: a1z, inwardX: -ux, inwardZ: -uz },
+  ];
+  for (const end of tickEnds) {
+    if (style.tick === "dot") {
+      entities.push({
+        kind: "circle",
+        cx: end.px, cz: end.pz,
+        r: paperToWorld(1.2, viewScale),
+        stroke: { color: style.color, widthPt: 0.18, dash: null },
+        fill: { color: style.color, opacity: 1 },
+      });
+    } else if (style.tick === "arrow") {
+      const size = tickLen;
+      const b1x = end.px + end.inwardX * size + nx * size * 0.55;
+      const b1z = end.pz + end.inwardZ * size + nz * size * 0.55;
+      const b2x = end.px + end.inwardX * size - nx * size * 0.55;
+      const b2z = end.pz + end.inwardZ * size - nz * size * 0.55;
+      entities.push({
+        kind: "polyline",
+        points: [[end.px, end.pz], [b1x, b1z], [b2x, b2z]],
+        closed: true,
+        stroke: { color: style.color, widthPt: 0.18, dash: null },
+        fill: { color: style.color, opacity: 1 },
+      });
+    } else {
+      // diagonal (default)
+      const t1x = end.px - ux * tickLen * 0.3 - nx * tickLen;
+      const t1z = end.pz - uz * tickLen * 0.3 - nz * tickLen;
+      const t2x = end.px + ux * tickLen * 0.3 + nx * tickLen;
+      const t2z = end.pz + uz * tickLen * 0.3 + nz * tickLen;
+      entities.push({
+        kind: "line",
+        x1: t1x, z1: t1z,
+        x2: t2x, z2: t2z,
+        stroke: { color: style.color, widthPt: 0.25, dash: null },
+      });
+    }
   }
 
   const text = dim.override ?? formatDimensionValue(L, style);

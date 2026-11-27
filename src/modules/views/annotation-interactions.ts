@@ -2,7 +2,7 @@
  * Interactive layer for annotations.
  */
 
-import { getElements } from "../../features/authoring";
+import { getElements, getGrids, getLevels } from "../../features/authoring";
 import {
   getDimensions, getTags, getNotes, updateDimension, updateTag, updateNote,
   setDimensions, setTags, setNotes,
@@ -47,13 +47,15 @@ function aabbOfEntities(entities: SceneEntity[]): { minX: number; minZ: number; 
 
 function resolveAll(view: ViewDef): ResolvedEntity[] {
   const elements = getElements();
+  // Datum context for dimension/tag references (references.ts).
+  const refCtx = { grids: getGrids(), levels: getLevels() };
   const out: ResolvedEntity[] = [];
   for (const d of getDimensions(view.id)) {
-    const r = resolveDimension(d, elements, view.scale);
+    const r = resolveDimension(d, elements, view.scale, refCtx);
     if (r.valid) out.push({ ref: { kind: "dimension", id: d.id, viewId: view.id }, entities: r.entities });
   }
   for (const t of getTags(view.id)) {
-    const r = resolveTag(t, elements, view.scale);
+    const r = resolveTag(t, elements, view.scale, refCtx);
     if (r.valid) out.push({ ref: { kind: "tag", id: t.id, viewId: view.id }, entities: r.entities });
   }
   for (const n of getNotes(view.id)) {
