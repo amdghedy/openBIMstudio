@@ -32,6 +32,28 @@
  */
 
 import { newIfcGuid, stableIfcGuid, isValidIfcGuid } from "../bim-gaps/ifc-guid";
+import {
+  buildExportFidelityReport,
+  type ExportFidelityReport,
+} from "../ifc-semantics/per-entity-report";
+import { exportSourcesFromConversionElements } from "../ifc-semantics/fidelity-report-view";
+
+/**
+ * Per-entity export fidelity (#106, X-8): compare the conversion report's
+ * elements against the exported STEP text with the independent reader.
+ * Best-effort — a fidelity failure must never break the download.
+ */
+function buildExportFidelity(
+  text: string,
+  report: NativeIfcExportReport,
+): ExportFidelityReport | null {
+  try {
+    return buildExportFidelityReport(exportSourcesFromConversionElements(report.elements), text);
+  } catch (err) {
+    console.warn("[native-twin-ifc] export fidelity report failed", err);
+    return null;
+  }
+}
 
 /** Minimal twin shape needed for IFC export (avoids cycle with frag-edit). */
 export interface TwinIfcSource {
@@ -909,10 +931,12 @@ export function writeFederatedNativeTwinIfcWithReport(
 export function downloadNativeTwinIfc(
   edit: TwinIfcSource,
   filename?: string,
-  opts?: { onReport?: (report: NativeIfcExportReport) => void },
+  opts?: { onReport?: (report: NativeIfcExportReport) => void; onFidelity?: (fidelity: ExportFidelityReport) => void },
 ): NativeIfcExportReport {
   const { ifc: text, report } = writeFederatedNativeTwinIfcWithReport([edit], edit.name || "Native Twin Export");
   opts?.onReport?.(report);
+  const fidelity = buildExportFidelity(text, report);
+  if (fidelity) opts?.onFidelity?.(fidelity);
   const blob = new Blob([text], { type: "application/x-step" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -927,10 +951,12 @@ export function downloadNativeTwinIfc(
 export function downloadFederatedNativeTwinIfc(
   edits: TwinIfcSource[],
   filename = "openbimstudio-native.ifc",
-  opts?: { onReport?: (report: NativeIfcExportReport) => void },
+  opts?: { onReport?: (report: NativeIfcExportReport) => void; onFidelity?: (fidelity: ExportFidelityReport) => void },
 ): NativeIfcExportReport {
   const { ifc: text, report } = writeFederatedNativeTwinIfcWithReport(edits);
   opts?.onReport?.(report);
+  const fidelity = buildExportFidelity(text, report);
+  if (fidelity) opts?.onFidelity?.(fidelity);
   const blob = new Blob([text], { type: "application/x-step" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -983,12 +1009,14 @@ export async function writeFederatedNativeTwinIfcAsyncWithReport(
 export async function downloadFederatedNativeTwinIfcAsync(
   edits: TwinIfcSource[],
   filename = "openbimstudio-native.ifc",
-  opts?: { onProgress?: (i: number, total: number) => void; onReport?: (report: NativeIfcExportReport) => void },
+  opts?: { onProgress?: (i: number, total: number) => void; onReport?: (report: NativeIfcExportReport) => void; onFidelity?: (fidelity: ExportFidelityReport) => void },
 ): Promise<NativeIfcExportReport> {
   const { ifc: text, report } = await writeFederatedNativeTwinIfcAsyncWithReport(edits, "OpenBIMStudio Native IFC", {
     onProgress: opts?.onProgress,
   });
   opts?.onReport?.(report);
+  const fidelity = buildExportFidelity(text, report);
+  if (fidelity) opts?.onFidelity?.(fidelity);
   const blob = new Blob([text], { type: "application/x-step" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
