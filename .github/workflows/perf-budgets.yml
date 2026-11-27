@@ -1,0 +1,76 @@
+name: Performance budgets
+
+# #103 — enforce measurable performance budgets in CI (item 11).
+# Measures FRESH on every run and fails on missing or stale results, so the
+# gate can never pass on last week's numbers. The deterministic release
+# gates are the bundle, the large-fixture import load/heap, and the Node
+# suites (IFC parse, authored export, live CAD grid index, properties
+# snapshot); browser fps/pick numbers are reported by the compare step as
+# informational baselines, not gated, because software-GL timings on
+# shared runners vary run to run (see bench/BENCHMARKS.md).
+#
+# Runs separately from the blocking quality/smoke jobs so a slow bench run
+# never blocks them; a red run here still means a budget was breached or
+# the measurements went missing, and must be investigated, not ignored.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-budgets-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  perf-budgets:
+    name: Performance budgets (fresh measurement + gate)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        env:
+          npm_config_registry: https://registry.npmjs.org/
+        run: npm ci --legacy-peer-deps
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Production build
+        run: npm run build
+
+      - name: Regenerate deterministic benchmark fixtures
+        run: npm run bench:fixtures
+
+      - name: Node benchmarks (CPU-bound suites)
+        run: npm run bench:node -- --label ci
+
+      - name: Browser benchmarks (real pipelines, SwiftShader harness)
+        run: npm run bench:browser -- --label ci
+
+      - name: Performance budget gate (fail-closed, fresh results only)
+        run: node bench/check-budgets.mjs --require bundle,import,node,node-suites --results browser-ci --node-results node-ci
+
+      - name: Baseline vs current comparison (baseline, current, % change)
+        run: node bench/compare.mjs baseline ci baseline ci
+
+      - name: Upload benchmark results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-budget-results
+          path: |
+            bench/results/browser-ci.json
+            bench/results/node-ci.json
+          if-no-files-found: warn

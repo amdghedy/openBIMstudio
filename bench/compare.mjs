@@ -27,8 +27,10 @@ const bb = load(`browser-${brBefore}.json`);
 const ba = load(`browser-${brAfter}.json`);
 
 const f = (v) => (v === undefined || v === null) ? "n/a" : (typeof v === "number" ? (Math.round(v * 100) / 100).toString() : v);
+const pct = (b, a) => (typeof b === "number" && typeof a === "number" && b !== 0)
+  ? ` (${((a - b) / Math.abs(b) * 100) >= 0 ? "+" : ""}${(((a - b) / Math.abs(b)) * 100).toFixed(1)}%)` : "";
 const row = (label, b, a, unit = "ms") => {
-  const delta = (typeof b === "number" && typeof a === "number") ? ` (${a < b ? "-" : "+"}${Math.abs(Math.round((a - b) * 100) / 100)}${unit})` : "";
+  const delta = (typeof b === "number" && typeof a === "number") ? ` (${a < b ? "-" : "+"}${Math.abs(Math.round((a - b) * 100) / 100)}${unit}${pct(b, a)})` : "";
   console.log(`  ${label.padEnd(44)} ${f(b).padStart(10)} → ${f(a).padStart(10)}${delta}`);
 };
 
