@@ -114,6 +114,11 @@ export function applyToView(boxId: string, viewId: string): boolean {
   return true;
 }
 
+/** Scope boxes applied to one view (R14: a scope box applied to a view crops that view). */
+export function scopeBoxesForView(viewId: string): ScopeBox[] {
+  return Array.from(registry.values()).filter((b) => b.appliedToViews.includes(viewId));
+}
+
 /** Remove a scope box from a view. */
 export function removeFromView(boxId: string, viewId: string): boolean {
   const box = registry.get(boxId);

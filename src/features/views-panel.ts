@@ -315,6 +315,17 @@ async function renderCurrent(): Promise<void> {
     padding: 3,
     widthPx: canvasHost.clientWidth || 800,
     heightPx: canvasHost.clientHeight || 600,
+    // R14: Annotation Crop clips the annotation layer only. Null/absent =
+    // off — annotation is not clipped by the crop region. The boundary is
+    // the view's stored annotationCrop ({x, y, w, h}, y = minZ).
+    annotationCrop: view.annotationCrop
+      ? {
+          minX: view.annotationCrop.x,
+          minZ: view.annotationCrop.y,
+          maxX: view.annotationCrop.x + view.annotationCrop.w,
+          maxZ: view.annotationCrop.y + view.annotationCrop.h,
+        }
+      : null,
   });
   svg.style.cssText =
     "width:100%;height:100%;background:#f8fafc;display:block;cursor:crosshair";

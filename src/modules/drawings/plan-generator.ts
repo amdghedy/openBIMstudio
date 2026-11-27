@@ -40,6 +40,7 @@ import {
   classifyElevation, resolveViewRangePlanes,
   type ViewRangePlanes,
 } from "./plan-view-range";
+import { applyCropToPlanGeometry } from "./plan-crop";
 
 const EDGE_ROUND = 1000; // 1 mm dedup
 const MIN_EDGE_LEN = 0.005; // 5 mm — kill degenerate projections
@@ -68,14 +69,18 @@ export async function generatePlanView(
     viewDepth: opts.viewDepth,
     cutDepth: opts.cutDepth,
   });
-  const bandLow = planes.depth;
-  const bandHigh = planes.top;
+  let bandLow = planes.depth;
+  let bandHigh = planes.top;
   const cutElevation = planes.cut;
+  // R14: a scope box's elevation band further intersects the view-range
+  // band, so elements above/below the box never reach the symbol stage.
+  if (opts.crop?.minY != null) bandLow = Math.max(bandLow, opts.crop.minY);
+  if (opts.crop?.maxY != null) bandHigh = Math.min(bandHigh, opts.crop.maxY);
 
-  const segments: PlanSegment[] = [];
-  const arcs: PlanArc[] = [];
-  const texts: PlanText[] = [];
-  const fills: PlanFill[] = [];
+  let segments: PlanSegment[] = [];
+  let arcs: PlanArc[] = [];
+  let texts: PlanText[] = [];
+  let fills: PlanFill[] = [];
   let truncated = false;
   const edgeSeen = new Set<string>();
 
@@ -255,6 +260,19 @@ export async function generatePlanView(
     anchor: "start",
     size: 0.5,
   });
+
+  // ── 4b. Crop (R14): the crop region clips the model, not just the
+  // picture. Segments/fills are clipped to the boundary, arcs survive
+  // whole when they touch it, texts are culled (grid bubbles clamp onto
+  // the boundary). Runs before bounds so the bounds cover the cropped
+  // geometry only.
+  if (opts.crop) {
+    const cropped = applyCropToPlanGeometry({ segments, arcs, texts, fills }, opts.crop);
+    segments = cropped.segments;
+    arcs = cropped.arcs;
+    texts = cropped.texts;
+    fills = cropped.fills;
+  }
 
   // ── 5. Compute bounds ────────────────────────────────────────────────
   let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
@@ -804,13 +822,14 @@ function emitBoxFootprint(
 // Convenience: generate a default plan from the current levels
 // ══════════════════════════════════════════════════════════════════════════
 
-export function listAvailableLevels(): { name: string; elevation: number }[] {
-  const user = getLevels().map((l) => ({ name: l.name, elevation: l.elevation }));
+export function listAvailableLevels(): { id: string; name: string; elevation: number }[] {
+  const user = getLevels().map((l) => ({ id: l.id, name: l.name, elevation: l.elevation }));
   if (user.length) return user;
-  // Fallback set if no levels defined
+  // Fallback set if no levels defined — ids match the seeded plan views
+  // (plan-level-0/1/2) so the panel can resolve its live crop id per level.
   return [
-    { name: "Level 0", elevation: 0 },
-    { name: "Level 1", elevation: 3 },
-    { name: "Level 2", elevation: 6 },
+    { id: "level-0", name: "Level 0", elevation: 0 },
+    { id: "level-1", name: "Level 1", elevation: 3 },
+    { id: "level-2", name: "Level 2", elevation: 6 },
   ];
 }
