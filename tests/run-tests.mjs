@@ -27,6 +27,7 @@ const tsc = spawnSync(
     "src/modules/bim-gaps/m2-tools.ts", "src/modules/bim-gaps/m3-solids.ts",
     "src/modules/bim-gaps/m3-project.ts", "src/modules/bim-gaps/m3-plan.ts",
     "src/modules/bim-gaps/m3-register.ts", "src/modules/bim-gaps/m3-pdf-fill.ts",
+    "src/modules/drawings/plan-extras-view.ts",
     "src/modules/views/store.ts", "src/core/context.ts", "src/features/history.ts",
     // Plan-graphics toggles: generatePlanScene and its whole chain
     // (base plan generator, view stores, phases / design options), so the
@@ -45,6 +46,7 @@ const BIM_GAP_TESTS = [
   "m3-views.test.cjs",
   "m3-plan.test.cjs",
   "m3-register.test.cjs",
+  "plan-extras-view.test.cjs",
   "plan-graphics-toggles.test.cjs",
 ];
 
