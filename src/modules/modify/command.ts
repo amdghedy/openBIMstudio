@@ -32,6 +32,15 @@ export interface ModifyElement {
   rotationZ: number;
   /** Line-based elements carry their local curve in the element frame. */
   curve?: { start: [number, number]; end: [number, number] };
+  /**
+   * Polygon elements (floors, slabs) carry their world vertices here so
+   * the plan adapter can translate / rotate / mirror them with the same
+   * commands. Commands that need a curve (trim, extend, split, offset)
+   * reject polygon elements; the transform verbs follow the vertices via
+   * the session's PolygonFollow. Added for R5 — optional, ignored by
+   * every existing command.
+   */
+  polygon?: Array<[number, number]>;
   /** Parameter-driven sizes used when scaling is restricted (spec 2C.9). */
   params?: Record<string, number>;
 }

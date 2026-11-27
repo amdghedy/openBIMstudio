@@ -18,7 +18,7 @@ import { generatePlanScene } from "../modules/views/generators/plan";
 import { generateSectionScene } from "../modules/views/generators/section";
 import { generateElevationScene } from "../modules/views/generators/elevation";
 import { renderSceneToSvg } from "../modules/views/renderers/svg";
-import { emptyScene, type Scene2D } from "../modules/views/scene";
+import { emptyScene, paperToWorld, type Scene2D } from "../modules/views/scene";
 import { buildAnnotationLayer } from "../modules/views/annotation-layer";
 import { toolState, type ActiveTool } from "../modules/views/tools";
 import { attachAnnotationInteractions } from "../modules/views/annotation-interactions";
@@ -156,6 +156,18 @@ export function setupViewsPanel(): void {
     { id: "dim-linear", label: "Dim Linear" },
     { id: "tag-category", label: "Tag" },
     { id: "section-line", label: "Section Line" },
+    // R5: plan modify verbs on the canonical plan — Copy, Mirror, Rotate,
+    // Align, Trim, Extend, Split, Offset, Array (linear / radial).
+    { id: "copy", label: "Copy" },
+    { id: "mirror", label: "Mirror" },
+    { id: "rotate", label: "Rotate" },
+    { id: "align", label: "Align" },
+    { id: "trim", label: "Trim" },
+    { id: "extend", label: "Extend" },
+    { id: "split", label: "Split" },
+    { id: "offset", label: "Offset" },
+    { id: "array", label: "Array" },
+    { id: "array-radial", label: "Array Radial" },
   ];
   for (const t of toolDefs) {
     const b = document.createElement("button");
@@ -330,8 +342,9 @@ async function renderCurrent(): Promise<void> {
   svg.style.cssText =
     "width:100%;height:100%;background:#f8fafc;display:block;cursor:crosshair";
   canvasHost.appendChild(svg);
+  applySelectionHighlight(svg, view.scale);
 
-  svg.addEventListener("click", (ev) => {
+  svg.addEventListener("click", async (ev) => {
     const rect = svg.getBoundingClientRect();
     const vb = svg.viewBox.baseVal;
     if (!rect.width || !rect.height || !vb.width) return;
@@ -340,18 +353,23 @@ async function renderCurrent(): Promise<void> {
     const worldX = px;
     const worldZ = -py;
     const worldTol = (vb.width / rect.width) * 8;
-    const result = toolState.click(worldX, worldZ, view.id, view.scale, worldTol, view.kind);
+    // R5: toolState.click is async (array/offset prompt mid-tool) and
+    // takes the modifier keys for select-mode multi-select.
+    const result = await toolState.click(worldX, worldZ, view.id, view.scale, worldTol, view.kind, {
+      ctrl: ev.ctrlKey || ev.metaKey,
+      shift: ev.shiftKey,
+    });
     if (result.newSectionViewId) {
       currentViewId = result.newSectionViewId;
       toolState.setTool("select");
       render();
       return;
     }
-    if (result.created) {
-      void renderCurrent();
+    if (result.created || result.modelChanged || result.selectionChanged) {
+      await renderCurrent();
     }
     if (result.feedback) {
-      setStatus(result.feedback, result.created ? "success" : "info");
+      setStatus(result.feedback, result.created || result.modelChanged ? "success" : "info");
     }
     refreshToolbar();
   });
@@ -368,6 +386,24 @@ async function renderCurrent(): Promise<void> {
       "info",
     );
   });
+}
+
+/**
+ * R5: selection highlight on the canonical plan. The SVG renderer stamps
+ * data-source (the authored element id) on every drawn entity; elements
+ * in the tool selection get the Revit-blue stroke. The render rebuilds
+ * the SVG from scratch, so the highlight is re-applied after every
+ * render and nothing needs un-highlighting.
+ */
+function applySelectionHighlight(svg: SVGSVGElement, viewScale: number): void {
+  if (!toolState.selectedIds.size) return;
+  const width = paperToWorld(0.5, viewScale);
+  for (const el of svg.querySelectorAll("[data-source]")) {
+    const src = el.getAttribute("data-source");
+    if (!src || !toolState.selectedIds.has(src)) continue;
+    el.setAttribute("stroke", "#2563eb");
+    el.setAttribute("stroke-width", String(width));
+  }
 }
 
 export function toggleViewsPanel(): void {

@@ -459,6 +459,7 @@
     "test:cad-ribbon-collapse": "node tests/cad-ribbon-collapse.test.cjs",
     "test:plan-commands": "node tests/plan-commands.test.cjs",
     "test:plan-fillet": "node tests/plan-fillet.test.cjs",
+    "test:plan-modify-r5": "node tests/plan-modify-r5.test.cjs",
     "test:revit-g3-tab-cycle": "node tests/revit-g3-tab-cycle.test.cjs",
     "test:cad-dwg-roundtrip": "node tests/cad-dwg-roundtrip.test.cjs",
     "test:cad-layout-save": "node tests/cad-layout-save.test.cjs",
