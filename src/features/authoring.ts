@@ -971,6 +971,25 @@ export function autoJoinWallToNeighbors(wallId: string): void {
 
 // Geometry helpers
 // ═══════════════════════════════════════════════════════════════════════════
+
+/** Circular pipe/conduit run: true cylinder along the segment (not a box). */
+function circularRunMesh(
+  ax: number, az: number, bx: number, bz: number,
+  elev: number, endElev: number | undefined,
+  diameter: number, mat: THREE.Material,
+): THREE.Mesh {
+  const r = Math.max(Number(diameter) / 2, 0.005);
+  const y0 = elev;
+  const y1 = endElev != null && Number.isFinite(endElev) ? endElev : elev;
+  const a = new THREE.Vector3(ax, y0, az);
+  const b = new THREE.Vector3(bx, y1, bz);
+  const len = a.distanceTo(b);
+  const segs = Math.max(1, Math.min(32, Math.ceil(len * 4)));
+  const curve = new THREE.LineCurve3(a, b);
+  const geo = new THREE.TubeGeometry(curve, segs, r, 16, false);
+  return new THREE.Mesh(geo, mat);
+}
+
 function memberMesh(a: THREE.Vector3, b: THREE.Vector3, w: number, h: number, mat: THREE.Material): THREE.Mesh {
   const len = a.distanceTo(b);
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(len, h, w), mat);
@@ -1056,14 +1075,19 @@ function spawnFitting(
   angleIn: number,
   angleOut: number,
   kind: FittingKind = "elbow",
-  size?: { thickness?: number; height?: number; elevation?: number; bendRadius?: number },
+  size?: {
+    thickness?: number; height?: number; elevation?: number; bendRadius?: number;
+    elevIn?: number; elevOut?: number;
+  },
 ): AuthoredElement | null {
   if (!FITTED_TYPES.has(parentType) && parentType !== "fitting") return null;
 
   const p = parentEl?.params;
   const thick = size?.thickness ?? p?.thickness ?? 0.3;
   const height = size?.height ?? p?.height ?? thick;
-  const elev = size?.elevation ?? p?.elevation ?? level;
+  const elevIn = size?.elevIn ?? size?.elevation ?? p?.elevation ?? level;
+  const elevOut = size?.elevOut ?? elevIn;
+  const elev = (Number(elevIn) + Number(elevOut)) / 2;
   const fitting: AuthoredElement = {
     id: uid(),
     type: "fitting",
@@ -1075,6 +1099,8 @@ function spawnFitting(
       thickness: thick,
       depth: p?.depth,
       elevation: elev,
+      elevIn,
+      elevOut,
       angleIn,
       angleOut,
       bendRadius: size?.bendRadius, 
@@ -1238,25 +1264,45 @@ function buildFitting(el: AuthoredElement): THREE.Object3D | null {
   }
 
   // Rectangular: loft four corner rails along the sampled curve.
+  // Parallel-transport the "right" axis so cable-tray / duct elbows do not twist
+  // or flip relative to the adjoining runs (that looked like broken connections).
   const up = new THREE.Vector3(0, 1, 0);
-  const halfW = p.thickness / 2;
-  const halfH = p.height / 2;
+  const halfW = Math.max(Number(p.thickness) || 0.1, 0.02) / 2;
+  const halfH = Math.max(Number(p.height) || 0.05, 0.01) / 2;
+  // Optional inlet/outlet elevations (sloped runs). Params elevIn/elevOut set at spawn.
+  const elevIn = Number((p as any).elevIn);
+  const elevOut = Number((p as any).elevOut);
+  const hasSlopeElev =
+    Number.isFinite(elevIn) && Number.isFinite(elevOut) && Math.abs(elevOut - elevIn) > 1e-6;
   const rings: THREE.Vector3[][] = [];
 
+  let prevRight: THREE.Vector3 | null = null;
   for (let i = 0; i < pts.length; i++) {
     const prev = pts[Math.max(0, i - 1)];
     const next = pts[Math.min(pts.length - 1, i + 1)];
-    const dx = next.x - prev.x;
-    const dz = next.z - prev.z;
-    let tan = new THREE.Vector3(dx, 0, dz);
-    if (tan.lengthSq() < 1e-9) tan.set(1, 0, 0);
+    let tan = new THREE.Vector3(next.x - prev.x, 0, next.z - prev.z);
+    if (tan.lengthSq() < 1e-9) {
+      // Fall back to elbow inlet direction
+      tan.set(Math.cos(aIn), 0, Math.sin(aIn));
+    }
     tan.normalize();
 
-    const right = new THREE.Vector3().crossVectors(up, tan);
+    let right = new THREE.Vector3().crossVectors(up, tan);
     if (right.lengthSq() < 1e-9) right.set(1, 0, 0);
     right.normalize();
+    // Keep continuous frame: flip if right reversed vs previous sample
+    if (prevRight && right.dot(prevRight) < 0) right.multiplyScalar(-1);
+    prevRight = right.clone();
 
-    const c = pts[i];
+    const tArc = pts.length <= 1 ? 0 : i / (pts.length - 1);
+    const y =
+      hasSlopeElev
+        ? elevIn + (elevOut - elevIn) * tArc + halfH * 0 // centreline elev; halfH applied below
+        : yCenter;
+    // When slope-aware, y is centreline elevation; when not, yCenter already includes height/2
+    const c = hasSlopeElev
+      ? new THREE.Vector3(pts[i].x, y + halfH, pts[i].z)
+      : pts[i];
     rings.push([
       c.clone().add(right.clone().multiplyScalar(halfW)).add(up.clone().multiplyScalar(-halfH)),
       c.clone().add(right.clone().multiplyScalar(halfW)).add(up.clone().multiplyScalar(halfH)),
@@ -2381,8 +2427,12 @@ function createMeshBase(el: AuthoredElement): THREE.Object3D | null {
       mesh = new THREE.Mesh(new THREE.BoxGeometry(len, 0.02, 0.02), new THREE.MeshBasicMaterial({ color }));
       mesh.position.set((ax + bx) / 2, p.elevation + 0.01, (az + bz) / 2);
       mesh.rotation.y = Math.atan2(-(bz - az), bx - ax);
+    } else if ((el.type === "pipe" || el.type === "conduit") && len >= 0.05) {
+      // Circular cross-section: diameter is thickness (kept equal to height in options).
+      const dia = Math.max(Number(p.thickness) || Number(p.height) || 0.1, 0.01);
+      mesh = circularRunMesh(ax, az, bx, bz, p.elevation, p.endElevation, dia, mat);
     } else if (
-      ["wall", "duct", "pipe", "cable-tray", "conduit", "strip", "beam"].includes(el.type) &&
+      ["wall", "duct", "cable-tray", "strip", "beam"].includes(el.type) &&
       len >= 0.05
     ) {
       const sloped = p.endElevation != null && MEP_LINEAR_TYPES.has(el.type) &&
@@ -3028,19 +3078,26 @@ function buildGripsFor(el: AuthoredElement): GripSpec[] {
     gripGroup.add(mesh);
   };
 
+  // MEP linear + fittings: minimal grips (avoids stacked height/elev/footprint markers).
+  const isMepLinear = LINEAR_MEP.has(el.type) || el.type === "strip" || el.type === "mline";
+  const isFitting = el.type === "fitting";
+
   if (p.start && p.end) {
     addGrip("start", new THREE.Vector3(p.start[0], p.elevation, p.start[1]));
     addGrip("end", new THREE.Vector3(p.end[0], p.endElevation ?? p.elevation, p.end[1]));
   } else if (p.point) {
-    addGrip("point", new THREE.Vector3(p.point[0], p.elevation, p.point[1]));
-    // Point-authored solids use thickness as their X footprint dimension
-    // (columns, footings and equipment); vertical openings use width.
-    // Keep grips bound to the exact parameters consumed by createMeshBase.
-    const widthKey = el.type === "vertical-opening" ? "width" : "thickness";
-    const width = Number(p[widthKey] ?? p.thickness ?? p.width ?? 0.3);
-    const depth = Number(p.depth ?? p.thickness ?? width);
-    const footprint = pointFootprintHandles({ point: [p.point[0], p.point[1]], width, depth });
-    for (const h of footprint) addGrip("point-footprint", new THREE.Vector3(h.point[0], p.elevation, h.point[1]), undefined, h.grip);
+    const yPt = isFitting
+      ? (Number((p as any).elevIn ?? p.elevation) + Number((p as any).elevOut ?? p.elevation)) / 2
+      : p.elevation;
+    addGrip("point", new THREE.Vector3(p.point[0], yPt, p.point[1]));
+    // Fittings: centre only — no footprint diamonds (they sat on top of the elbow).
+    if (!isFitting) {
+      const widthKey = el.type === "vertical-opening" ? "width" : "thickness";
+      const width = Number(p[widthKey] ?? p.thickness ?? p.width ?? 0.3);
+      const depth = Number(p.depth ?? p.thickness ?? width);
+      const footprint = pointFootprintHandles({ point: [p.point[0], p.point[1]], width, depth });
+      for (const h of footprint) addGrip("point-footprint", new THREE.Vector3(h.point[0], p.elevation, h.point[1]), undefined, h.grip);
+    }
   } else if (p.polygon) {
     const polygon = p.polygon;
     polygon.forEach((v, i) => {
@@ -3074,7 +3131,14 @@ function buildGripsFor(el: AuthoredElement): GripSpec[] {
   // Universal 3D Grips engine — move / rotate / scale / height / elevation /
   // edge grips for every category whose parameters carry editable geometry.
   // Door/window keep the hosted-offset grip only (host-driven placement).
-  if (el.type !== "door" && el.type !== "window") {
+  // Engine grips (move / height / elevation) — skip for MEP runs and fittings.
+  // Those types already show start/end or a single centre grip; stacking the
+  // full engine set on the same mid-point caused the "congestion of points".
+  const skipEngine =
+    el.type === "door" || el.type === "window" ||
+    isMepLinear || isFitting ||
+    el.type === "beam"; // beams keep start/end only; use move tool for translate
+  if (!skipEngine) {
     const engineParams: GripParams = {
       start: p.start as [number, number] | undefined,
       end: p.end as [number, number] | undefined,
@@ -7208,6 +7272,8 @@ export async function addLinearElement(
     angleIn: number;
     angleOut: number;
     bendRadius: number;
+    elevIn?: number;
+    elevOut?: number;
   } | null = null;
 
   // Auto MEP fitting at chain bend. The linear runs terminate exactly at the
@@ -7231,7 +7297,9 @@ export async function addLinearElement(
           const bendX = lastPlanLinear.end[0];
           const bendZ = lastPlanLinear.end[1];
           const turn = turnAngle(lastPlanLinear.dir, dir);
-          const bendRadius = clampBendRadius(defaultBendRadius(Math.max(thick, height)), turn, prevLen, nextLen);
+          // Bend radius from section WIDTH (thickness). Height is vertical for trays/ducts.
+          const sectionW = Math.max(thick, type === "cable-tray" || type === "duct" ? thick : Math.max(thick, height));
+          const bendRadius = clampBendRadius(defaultBendRadius(sectionW), turn, prevLen, nextLen);
           const eg = elbowGeometry([bendX, bendZ], lastPlanLinear.dir, dir, bendRadius);
           const inX = eg ? eg.T1[0] : bendX;
           const inZ = eg ? eg.T1[1] : bendZ;
@@ -7243,11 +7311,20 @@ export async function addLinearElement(
           const originalEnd: [number, number] = [parent.params.end[0], parent.params.end[1]];
           const trimmedEnd: [number, number] = [inX, inZ];
           parent.params.end = trimmedEnd;
+          // Interpolate previous-run elevation at the trimmed end (T1).
+          const p0 = parent.params.elevation ?? level;
+          const p1 = parent.params.endElevation ?? p0;
+          const fullLen = Math.max(prevLen, 1e-6);
+          const remainLen = Math.hypot(inX - parent.params.start![0], inZ - parent.params.start![1]);
+          const elevAtT1 = p0 + (p1 - p0) * (remainLen / fullLen);
+          parent.params.endElevation = elevAtT1;
           sx = outX;
           sz = outZ;
           bendInfo = {
             parent, originalEnd, trimmedEnd, bendX, bendZ,
             angleIn: lastPlanLinear.dir, angleOut: dir, bendRadius,
+            elevIn: elevAtT1,
+            elevOut: elevAtT1, // updated after new run elevations are known
           };
         }
       }
@@ -7325,6 +7402,9 @@ export async function addLinearElement(
         apply: () => { bendInfo!.parent.params.end = [...bendInfo!.trimmedEnd]; rebuild(); markDirty(); },
         revert: () => { bendInfo!.parent.params.end = [...bendInfo!.originalEnd]; rebuild(); markDirty(); },
       });
+      // Outlet elevation continues from the inlet (elbow is short); new run starts there.
+      const elevIn = bendInfo.elevIn ?? bendInfo.parent.params.endElevation ?? bendInfo.parent.params.elevation ?? level;
+      const elevOut = elevIn;
       spawnFitting(
         type as ElementType,
         bendInfo.parent,
@@ -7333,14 +7413,28 @@ export async function addLinearElement(
         bendInfo.angleIn,
         bendInfo.angleOut,
         "elbow",
-        { thickness: thick, height, elevation: level, bendRadius: bendInfo.bendRadius },
+        {
+          thickness: thick,
+          height,
+          elevation: elevIn,
+          bendRadius: bendInfo.bendRadius,
+          elevIn,
+          elevOut,
+        },
       );
+      const runElev = slopedElevations(type, sx, sz, ex, ez);
+      // Pin the new run's start elevation to the elbow outlet so the connection is flush.
       el = await createElement(type as any, {
         start: [sx, sz],
         end: [ex, ez],
         height,
         thickness: thick,
-        ...slopedElevations(type, sx, sz, ex, ez),
+        elevation: elevOut,
+        endElevation: runElev.endElevation != null
+          ? elevOut + (runElev.endElevation - (runElev.elevation ?? elevOut))
+          : (Math.abs(drawSlopePct) > 1e-9
+            ? endElevationFromSlope(elevOut, Math.hypot(ex - sx, ez - sz), drawSlopePct)
+            : undefined),
       }, props);
     });
   } else {

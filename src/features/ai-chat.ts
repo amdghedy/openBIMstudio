@@ -105,6 +105,16 @@ The AI panel is currently docked inside the openBIMstudio 2D drawing engine (DWG
 - Interactive commands that need mouse picks in the canvas (LINE endpoints, MOVE base point) start the command but wait for canvas input. Either tell the user what to click next, or pass coordinates/arguments in the command text where the command accepts typed values (for example "ZOOM E" or numeric distances after starting a command).
 - Units, layer names and coordinates come from the drawing itself; never invent layer names or scales. If the drawing is empty or the engine is closed, say so instead of running commands.`;
 
+/** Floor Plan (2D BIM) host — same model as 3D, plan drafting surface. */
+const PLAN_AI_ADDENDUM = `
+## Floor Plan (2D) mode
+The AI panel is docked in the openBIMstudio Floor Plan — a 2D BIM drafting view of the same model as the 3D engine.
+- Prefer authoring tools (create_linear_elements, select_by_category, run_schedule, focus_camera) — changes apply to the shared model and appear in both plan and 3D.
+- Walls, doors, windows, pipes and cable trays drawn in plan are the same elements as in 3D.
+- If the user asks about pure DWG drafting, suggest the standalone 2D Drawing engine and get_cad_state / run_cad_command.
+- Do not invent levels or coordinates; use tools to read model state first.
+`;
+
 const MAX_ITERATIONS = 8;
 const CONV_KEY = "obs.ai.conversations";
 const MAX_CONVERSATIONS = 40;
@@ -170,7 +180,9 @@ let dock: DockHandle | null = null;
 /** Where the panel is currently mounted + the dock persistence id in use. */
 let dockHost: HTMLElement | null = null;
 let dockId = "ai-chat";
-/** True while the panel is docked inside the 2D drawing engine shell. */
+type AiHostContext = "bim" | "cad" | "plan";
+let hostContext: AiHostContext = "bim";
+/** True while docked in CAD or Floor Plan (non-default BIM host). */
 let cadHosted = false;
 let showSettings = false;
 let autoScroll = true;
@@ -1726,7 +1738,14 @@ async function runAgentLoop(): Promise<void> {
   regenBtn.style.display = "none";
 
   try {
-    const sys: ChatMessage = { role: "system", content: cadHosted ? SYSTEM_PROMPT + CAD_AI_ADDENDUM : SYSTEM_PROMPT };
+    const sys: ChatMessage = {
+      role: "system",
+      content: hostContext === "cad"
+        ? SYSTEM_PROMPT + CAD_AI_ADDENDUM
+        : hostContext === "plan"
+          ? SYSTEM_PROMPT + PLAN_AI_ADDENDUM
+          : SYSTEM_PROMPT,
+    };
     const resolved = await resolveRequestConfig();
     if ("error" in resolved) {
       history.push({ role: "assistant", content: `⚠ ${resolved.error}` });
@@ -2000,16 +2019,28 @@ function mountDock(host: HTMLElement, id: string): DockHandle {
 
 /** True while the panel lives inside the 2D drawing engine shell. */
 export function isAiChatCadHosted(): boolean {
-  return cadHosted;
+  return hostContext === "cad" || hostContext === "plan";
+}
+export function isAiChatPlanHosted(): boolean {
+  return hostContext === "plan";
+}
+export function getAiHostContext(): AiHostContext {
+  return hostContext;
 }
 
 /** Mount the AI panel inside an arbitrary host (the 2D drawing shell) and show it.
     Uses its own dock persistence id so the drawing layout never clobbers the
     BIM workspace layout. */
-export function openAiChatInHost(host: HTMLElement, opts?: { storageId?: string }): void {
+export function openAiChatInHost(
+  host: HTMLElement,
+  opts?: { storageId?: string; context?: "cad" | "plan" },
+): void {
   if (panel.parentElement !== host) host.appendChild(panel);
-  const id = opts?.storageId ?? "ai-chat-cad";
+  const ctxMode: AiHostContext = opts?.context
+    ?? (opts?.storageId === "ai-chat-plan" ? "plan" : "cad");
+  const id = opts?.storageId ?? (ctxMode === "plan" ? "ai-chat-plan" : "ai-chat-cad");
   if (dockHost !== host || dockId !== id) mountDock(host, id);
+  hostContext = ctxMode;
   cadHosted = true;
   openAiChat();
 }
@@ -2017,8 +2048,9 @@ export function openAiChatInHost(host: HTMLElement, opts?: { storageId?: string 
 /** Move the panel back to the BIM workspace host (called when the 2D drawing
     engine closes). No-op when the panel is not drawing-hosted. */
 export function releaseAiChatToDefaultHost(): void {
-  if (!cadHosted) return;
+  if (!cadHosted && hostContext === "bim") return;
   cadHosted = false;
+  hostContext = "bim";
   try { closeAiChat(); } catch { /* */ }
   if (panel.parentElement !== ctx.rightHost) ctx.rightHost.appendChild(panel);
   if (dockHost !== ctx.rightHost || dockId !== "ai-chat") mountDock(ctx.rightHost, "ai-chat");
