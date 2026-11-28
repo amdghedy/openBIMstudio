@@ -7,6 +7,8 @@ import { ctx } from "../../core/context";
 import { phasesStore, type PhaseAssignment } from "../phases/phases";
 import { designOptionsStore } from "../design-options/design-options";
 import { toVgCategory } from "../view-templates/category-map";
+import { resolveFilterEffects } from "../view-templates/vg-apply";
+import type { ViewFilterRule } from "../view-templates/types";
 
 // legacy module-local state (formerly on window)
 // eslint-disable-next-line no-unused-vars
@@ -20,6 +22,10 @@ export interface VisibilityElement {
   designOptionId?: string | null;
   /** Explicit temporary hide. */
   tempHidden?: boolean;
+  /** Parameters searched by view-filter rules (properties + params + scalar fields). */
+  params?: Record<string, unknown>;
+  properties?: Record<string, unknown>;
+  name?: string;
 }
 
 export interface CategoryOverride {
@@ -34,6 +40,7 @@ class VisibilityFilter {
   private tempHidden = new Set<string>();
   private tempIsolated: Set<string> | null = null; // null = no isolate
   private categoryOverrides = new Map<string, CategoryOverride>();
+  private filterRules: ViewFilterRule[] = [];
   private listeners = new Set<Listener>();
 
   onChange(cb: Listener): () => void {
@@ -109,6 +116,14 @@ class VisibilityFilter {
     );
   }
 
+  /** View-filter rules of the active view (hide / halftone / transparent by parameter value). */
+  setFilterRules(rules: ViewFilterRule[] | null | undefined): void {
+    this.filterRules = Array.isArray(rules) ? rules.filter((r) => r && r.enabled !== false) : [];
+    this.emit();
+  }
+  getFilterRules(): ViewFilterRule[] { return [...this.filterRules]; }
+  hasFilterRules(): boolean { return this.filterRules.length > 0; }
+
   clearCategoryOverrides(): void {
     this.categoryOverrides.clear();
     this.emit();
@@ -128,6 +143,9 @@ class VisibilityFilter {
       const cat = this.getCategoryOverride(el.category);
       if (!cat.visible) return false;
     }
+
+    // View-filter rules (hide)
+    if (this.filterRules.length && resolveFilterEffects(el, this.filterRules).hide) return false;
 
     // Phasing
     const phaseAssign: PhaseAssignment = {
@@ -159,14 +177,15 @@ class VisibilityFilter {
       ? this.getCategoryOverride(el.category)
       : { visible: true, halftone: false, transparent: false };
 
+    const fx = this.filterRules.length ? resolveFilterEffects(el, this.filterRules) : { hide: false, halftone: false, transparent: false };
     let opacity = phase.opacity;
-    if (cat.halftone) opacity = Math.min(opacity, 0.4);
-    if (cat.transparent) opacity = Math.min(opacity, 0.3);
+    if (cat.halftone || fx.halftone) opacity = Math.min(opacity, 0.4);
+    if (cat.transparent || fx.transparent) opacity = Math.min(opacity, 0.3);
 
     return {
       opacity,
       dashed: phase.dashed,
-      halftone: cat.halftone || phase.role === "existing",
+      halftone: cat.halftone || fx.halftone || phase.role === "existing",
       role: phase.role,
     };
   }

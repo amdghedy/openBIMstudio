@@ -9,16 +9,17 @@
  * plan view carries its own template + local overrides.
  *
  * Order matches the VG dialog's stated rule: category visibility first,
- * then phase / design-option filters. Filter *rules* (ViewFilterRule) are
- * not evaluated here — they are recorded as remaining work; see the
- * `view-templates-vg` registry entry.
+ * then phase / design-option filters, then the view's filter rules
+ * (ViewFilterRule): a matching enabled rule hides the element (hide=true) or
+ * applies its halftone/transparent override. Colour/pattern overrides are
+ * carried on the result but not yet drawn by any renderer.
  *
  * Pure apart from the optional predicates, which default to "no filtering"
  * so node tests can exercise the resolver without the phase / design-option
  * stores. Callers in the app pass the real store predicates.
  */
 
-import type { VisibilityGraphicsState } from "./types";
+import type { VisibilityGraphicsState, ViewFilterRule } from "./types";
 import { toVgCategory } from "./category-map";
 
 export interface ElementVisibilityInput {
@@ -32,6 +33,9 @@ export interface ElementVisibilityInput {
   designOptionId?: string | null;
   /** Phase / design-option tags also live in properties (bridge parity). */
   properties?: Record<string, unknown>;
+  /** Authored parameters (wall.params etc.) — searched by filter rules after properties. */
+  params?: Record<string, unknown>;
+  name?: string;
 }
 
 export interface PhaseAssignmentInput {
@@ -49,6 +53,64 @@ export interface VisibilityPredicates {
 export interface ResolvedElementVisibility {
   visible: boolean;
   halftone: boolean;
+  /** Set when a matching filter rule asks for transparency. */
+  transparent?: boolean;
+}
+
+/** Value of a named parameter on an element: properties, then params, then top-level scalars; case-insensitive. */
+export function elementParamValue(el: ElementVisibilityInput, name: string): unknown {
+  const want = String(name ?? "").trim().toLowerCase();
+  if (!want) return undefined;
+  const e = el as unknown as Record<string, unknown>;
+  const sources: Array<Record<string, unknown> | undefined> = [el.properties, el.params, e];
+  for (const src of sources) {
+    if (!src || typeof src !== "object") continue;
+    for (const k of Object.keys(src)) {
+      if (k.toLowerCase() !== want) continue;
+      const v = src[k];
+      if (v === undefined || (src === e && typeof v === "object")) continue;
+      return v;
+    }
+  }
+  return undefined;
+}
+
+/** Does one enabled filter rule match this element? Never throws; a missing parameter never matches (except "exists" = false). */
+export function vgRuleMatches(rule: ViewFilterRule, el: ElementVisibilityInput): boolean {
+  if (!rule || rule.enabled === false) return false;
+  const cat = toVgCategory(el.category ?? el.type ?? "");
+  const rc = String(rule.category ?? "All");
+  if (rc !== "All" && rc !== "" && toVgCategory(rc) !== cat) return false;
+  const actual = elementParamValue(el, rule.parameter);
+  const present = actual !== undefined && actual !== null && String(actual) !== "";
+  if (rule.operator === "exists") return present;
+  if (!present) return false;
+  const a = String(actual).trim().toLowerCase();
+  const b = String(rule.value ?? "").trim().toLowerCase();
+  switch (rule.operator) {
+    case "equals": return a === b || (a !== "" && b !== "" && Number.isFinite(Number(a)) && Number.isFinite(Number(b)) && Number(a) === Number(b));
+    case "notEquals": return !(a === b || (a !== "" && b !== "" && Number.isFinite(Number(a)) && Number.isFinite(Number(b)) && Number(a) === Number(b)));
+    case "contains": return a.includes(b);
+    case "greater": case "less": {
+      const x = Number(actual), y = Number(rule.value);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+      return rule.operator === "greater" ? x > y : x < y;
+    }
+    default: return false;
+  }
+}
+
+/** Combined effect of all matching rules: any hide hides; overrides OR together. */
+export function resolveFilterEffects(el: ElementVisibilityInput, filters: ReadonlyArray<ViewFilterRule> | undefined): { hide: boolean; halftone: boolean; transparent: boolean } {
+  const out = { hide: false, halftone: false, transparent: false };
+  if (!filters || !filters.length) return out;
+  for (const r of filters) {
+    if (!vgRuleMatches(r, el)) continue;
+    if (r.hide) { out.hide = true; continue; }
+    if (r.override?.halftone) out.halftone = true;
+    if (r.override?.transparent) out.transparent = true;
+  }
+  return out;
 }
 
 function phaseTags(el: ElementVisibilityInput): PhaseAssignmentInput {
@@ -90,7 +152,9 @@ export function resolveElementVisibility(
   if (preds.designOptionVisible && !preds.designOptionVisible(optId)) {
     return { visible: false, halftone: false };
   }
-  return { visible: true, halftone: !!ov?.halftone };
+  const fx = resolveFilterEffects(el, vg.filters);
+  if (fx.hide) return { visible: false, halftone: false };
+  return { visible: true, halftone: !!ov?.halftone || fx.halftone, ...(fx.transparent ? { transparent: true } : {}) };
 }
 
 /** Annotation categories (dimensions, tags, notes, grids…) for a view. */

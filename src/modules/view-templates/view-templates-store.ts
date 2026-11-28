@@ -505,6 +505,8 @@ class ViewTemplatesStore {
           transparent: ov.transparent,
         });
       }
+      // View-filter rules (hide / halftone by parameter value) — evaluated per element by the filter.
+      vf.setFilterRules?.(vg.filters ?? []);
       // Also respect showAnnotations / showModel at a high level
       if (!vg.showAnnotations) {
         for (const cat of ["Dimensions", "Tags", "TextNotes", "DetailItems", "Grids"]) {
