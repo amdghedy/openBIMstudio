@@ -188,6 +188,44 @@ G9010|Service and Pedestrian Tunnels
 G9090|Other Site Systems & Equipment
 `;
 
+const MASTERFORMAT_RAW = `
+00 00 00|Procurement and Contracting Requirements
+01 00 00|General Requirements
+02 00 00|Existing Conditions|demolition
+03 00 00|Concrete|concrete,slab,footing
+04 00 00|Masonry|masonry,brick,block
+05 00 00|Metals|steel,metal
+06 00 00|Wood, Plastics, and Composites|wood,timber
+07 00 00|Thermal and Moisture Protection|insulation,roof,waterproofing
+08 00 00|Openings|door,window,glazing,curtain
+09 00 00|Finishes|finish,ceiling,flooring,paint
+10 00 00|Specialties
+11 00 00|Equipment
+12 00 00|Furnishings|furniture
+13 00 00|Special Construction
+14 00 00|Conveying Equipment|elevator,escalator
+21 00 00|Fire Suppression|sprinkler,fire
+22 00 00|Plumbing|pipe,plumbing,sanitary
+23 00 00|Heating, Ventilating, and Air Conditioning (HVAC)|duct,hvac,mechanical
+25 00 00|Integrated Automation
+26 00 00|Electrical|electrical,lighting,cable
+27 00 00|Communications
+28 00 00|Electronic Safety and Security
+31 00 00|Earthwork|excavation,earthwork
+32 00 00|Exterior Improvements|paving,landscape
+33 00 00|Utilities
+34 00 00|Transportation
+35 00 00|Waterway and Marine Construction
+40 00 00|Process Interconnections
+41 00 00|Material Processing and Handling Equipment
+42 00 00|Process Heating, Cooling, and Drying Equipment
+43 00 00|Process Gas and Liquid Handling, Purification, and Storage Equipment
+44 00 00|Pollution and Waste Control Equipment
+45 00 00|Industry-Specific Manufacturing Equipment
+46 00 00|Water and Wastewater Equipment
+48 00 00|Electrical Power Generation
+`;
+
 const UNICLASS_RAW = `
 EF_15_10|Groundworks and earthworks|groundworks
 EF_20_05|Substructure
@@ -280,6 +318,35 @@ function levelOfOmniclass(code: string): number {
   return Math.min(5, Math.max(1, segs));
 }
 
+/** MasterFormat: "NN 00 00" = division (1), "NN NN 00" = 2, "NN NN NN" = 3, "NN NN NN.NN" = 4. */
+function levelOfMasterformat(code: string): number {
+  const m = /^(\d\d) (\d\d) (\d\d)(\.\d\d)?$/.exec(code.trim());
+  if (!m) return 1;
+  if (m[4]) return 5;
+  if (m[3] !== "00") return 4;
+  if (m[2] === "00") return 1;
+  return m[2][1] === "0" ? 2 : 3;
+}
+
+const MASTERFORMAT_CODE = /^\d\d \d\d \d\d(\.\d\d)?$/;
+
+/** CSV line split that honours "quoted, titles" (MasterFormat titles contain commas). */
+function splitCsvLine(line: string): string[] {
+  const out: string[] = [];
+  let cur = "", q = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (q) {
+      if (ch === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else q = false; }
+      else cur += ch;
+    } else if (ch === '"') q = true;
+    else if (ch === ",") { out.push(cur.trim()); cur = ""; }
+    else cur += ch;
+  }
+  out.push(cur.trim());
+  return out;
+}
+
 const BUILT_INS: ClassificationSystem[] = [
   {
     id: "uniformat-ii",
@@ -302,6 +369,13 @@ const BUILT_INS: ClassificationSystem[] = [
     edition: "Table 21 (verified starter subset)",
     source: "OmniClass Construction Classification System, Table 21 — published by CSI",
     codes: parseRows(OMNICLASS_RAW, levelOfOmniclass),
+  },
+  {
+    id: "masterformat-2018",
+    name: "MasterFormat 2018 (Divisions)",
+    edition: "MasterFormat 2018 — division level only",
+    source: "MasterFormat, published by CSI/CSC — division numbers and titles; sections are NOT bundled (licensed): import yours via CSV",
+    codes: parseRows(MASTERFORMAT_RAW, levelOfMasterformat),
   },
 ];
 
@@ -476,10 +550,14 @@ export function importCodesFromCsv(
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
     if (!line) continue;
-    const cols = line.split(",").map((s) => s.trim());
+    const cols = splitCsvLine(line);
     const code = cols[0] ?? "";
     const title = cols[1] ?? "";
     if (i === 0 && /^["']?code["']?,/i.test(line)) continue; // header row
+    if (sid === "masterformat-2018" && code && !MASTERFORMAT_CODE.test(code)) {
+      errors.push(`row ${i + 1}: "${code}" is not a MasterFormat number (expected NN NN NN or NN NN NN.NN)`);
+      continue;
+    }
     if (!code || !title) {
       errors.push(`row ${i + 1}: code and title are required`);
       continue;
@@ -511,6 +589,7 @@ export function importCodesFromCsv(
 function baseLevelOf(systemId: string, code: string): number {
   if (systemId === "uniformat-ii") return levelOfUniformat(code);
   if (systemId === "uniclass-2015-ef") return levelOfUniclass(code);
+  if (systemId === "masterformat-2018") return levelOfMasterformat(code);
   return levelOfOmniclass(code);
 }
 
