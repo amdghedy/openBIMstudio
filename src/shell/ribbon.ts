@@ -1183,7 +1183,13 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       modelGroupButton(),
       sep(),
       groupLabel("Openings"),
-      toolBtn("opening", "Opening", "opening"),
+      // "Opening" used to be a toolBtn whose TOOL_ALIASES entry mapped it to
+      // the DOOR tool - clicking it armed door placement. There is no separate
+      // one-click wall-opening tool, so the button now opens the validated
+      // hosted-opening dialog (same engine as "Hosted Opening").
+      b("opening", "Opening", safe(() => void openHostedOpeningDialog(), "Opening"), {
+        title: "Place a validated opening on a wall (overlap checks, layer offsets)",
+      }),
       toolBtn("shaft", "Shaft", "shaft"),
       b("opening", "Hosted Opening", safe(() => void openHostedOpeningDialog(), "Hosted opening (v68)"), {
         title: "Place a validated opening on a wall via the v68 hosting engine (overlap checks, layer offsets)",

@@ -555,7 +555,6 @@ export const TOOL_ALIASES: Record<string, Tool> = {
   "curtain-wall": "curtain-wall" as any,
   pad: "footing",
   pile: "footing",
-  opening: "door",
   shaft: "vertical-opening",
   "vertical-opening": "vertical-opening",
   "ref-plane": "level",
@@ -564,7 +563,7 @@ export const TOOL_ALIASES: Record<string, Tool> = {
   "air-terminal": "equipment",
   "duct-accessory": "equipment",
   "pipe-fitting": "pipe",
-  "pipe-accessory": "pipe",
+  "pipe-accessory": "equipment",
   "plumbing-fixture": "equipment",
   sprinkler: "equipment",
   "sprinkler-main": "pipe",
@@ -603,6 +602,11 @@ export const TOOL_ALIASES: Record<string, Tool> = {
   furniture: "equipment", "generic-model": "equipment",
   "duct-insulation": "equipment", "pipe-insulation": "equipment",
 };
+
+/** Ribbon presets that place a manual fitting instead of arming a run. */
+const FITTING_PRESETS = new Set([
+  "duct-fitting", "pipe-fitting", "conduit-fitting", "cable-tray-fitting",
+]);
 
 /** Active ribbon preset (for naming / sizing equipment variants). */
 let activePreset: string | null = null;
@@ -984,10 +988,16 @@ function circularRunMesh(
   const a = new THREE.Vector3(ax, y0, az);
   const b = new THREE.Vector3(bx, y1, bz);
   const len = a.distanceTo(b);
-  const segs = Math.max(1, Math.min(32, Math.ceil(len * 4)));
-  const curve = new THREE.LineCurve3(a, b);
-  const geo = new THREE.TubeGeometry(curve, segs, r, 16, false);
-  return new THREE.Mesh(geo, mat);
+  // A straight run is a capped cylinder. The previous open TubeGeometry
+  // had no end caps, so the K1 validity gate recorded a non-manifold-edge
+  // warning on every pipe/conduit commit. A capped CylinderGeometry is a
+  // closed manifold solid and renders identically from outside.
+  const geo = new THREE.CylinderGeometry(r, r, len, 16, 1, false);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.copy(a).add(b).multiplyScalar(0.5);
+  const dir = new THREE.Vector3().subVectors(b, a).normalize();
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+  return mesh;
 }
 
 function memberMesh(a: THREE.Vector3, b: THREE.Vector3, w: number, h: number, mat: THREE.Material): THREE.Mesh {
@@ -4565,6 +4575,37 @@ function onDrawClick(pt: THREE.Vector3, e?: MouseEvent) {
     case "pipe":
     case "cable-tray":
     case "conduit": {
+      // Manual fitting buttons (Duct/Pipe/Conduit/Cable-tray Fitting) alias
+      // to the parent run tool. A click places a real fitting element
+      // instead of arming a run: snapped onto the nearest same-type run
+      // segment when one is within reach (inheriting its direction, size
+      // and elevation), free-standing at the click point otherwise.
+      if (activePreset && FITTING_PRESETS.has(activePreset)) {
+        const parentType = activeTool as ElementType;
+        let best: { el: AuthoredElement; x: number; z: number; dir: number; d: number } | null = null;
+        for (const el of elements) {
+          if (el.type !== parentType) continue;
+          const a = (el.params as any).start, bpt = (el.params as any).end;
+          if (!Array.isArray(a) || !Array.isArray(bpt)) continue;
+          const vx = bpt[0] - a[0], vz = bpt[1] - a[1];
+          const len2 = vx * vx + vz * vz;
+          if (len2 < 1e-9) continue;
+          let t = ((pt.x - a[0]) * vx + (pt.z - a[1]) * vz) / len2;
+          t = Math.max(0, Math.min(1, t));
+          const px = a[0] + t * vx, pz = a[1] + t * vz;
+          const d = Math.hypot(px - pt.x, pz - pt.z);
+          if (!best || d < best.d) {
+            best = { el, x: px, z: pz, dir: Math.atan2(vz, vx), d };
+          }
+        }
+        const FITTING_SNAP = 1.0;
+        if (best && best.d <= FITTING_SNAP) {
+          spawnFitting(parentType, best.el, best.x, best.z, best.dir, best.dir, "union");
+        } else {
+          spawnFitting(parentType, null, pt.x, pt.z, 0, 0, "union");
+        }
+        break;
+      }
       { // magnetic join to a nearby free end of the same type
         const mg = magnetSameTypeEnd(elements as any, activeTool as string, [pt.x, pt.z]);
         if (mg) { pt = pt.clone(); pt.x = mg[0]; pt.z = mg[1]; }
@@ -4713,9 +4754,26 @@ function onDrawClick(pt: THREE.Vector3, e?: MouseEvent) {
       // defaults; slope/run/angle live in properties (see property-schema).
       void createElement("ramp", { point: [pt.x, pt.z] });
       break;
-    case "footing":
-      void createElement("footing", { point: [pt.x, pt.z] });
+    case "footing": {
+      // Area-based types (slab/footing/roof/room/area) must carry a polygon
+      // footprint or the model validator rejects them (POLYGON_TOO_FEW_POINTS)
+      // - which made every Footing/Pile placement fail. Geometry still builds
+      // from `point`; the polygon is the same square footprint (width x depth)
+      // the box mesh renders. Pile inherits this via its footing alias.
+      const fd = DEFAULTS[activePreset ?? "footing"] ?? DEFAULTS.footing;
+      const fw = (fd?.thickness ?? 1.2) / 2;
+      const fdep = ((fd as any)?.depth ?? fd?.thickness ?? 1.2) / 2;
+      void createElement("footing", {
+        point: [pt.x, pt.z],
+        polygon: [
+          [pt.x - fw, pt.z - fdep],
+          [pt.x + fw, pt.z - fdep],
+          [pt.x + fw, pt.z + fdep],
+          [pt.x - fw, pt.z + fdep],
+        ],
+      });
       break;
+    }
     case "vertical-opening":
       void createElement("vertical-opening", { point: [pt.x, pt.z] }, { cutNote: "Cuts every slab/roof/ceiling its footprint and Z span reach" });
       break;
