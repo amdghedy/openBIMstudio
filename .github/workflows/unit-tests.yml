@@ -183,9 +183,12 @@ jobs:
     # ubuntu-latest resolved to 26.04, which Playwright does not support yet
     # ("Playwright does not support chromium on ubuntu26.04-x64"); pin 24.04.
     runs-on: ubuntu-24.04
-    # 25: main's suite runs ~16.5 min here; the slow #101 recovery specs live
-    # in their own parallel job below (browser-recovery) so this cap stays tight.
-    timeout-minutes: 25
+    # 40: the suite outgrew the old 25 cap (2026-11-28: full chromium run now
+    # takes 22-27 min on GitHub runners and the job was being killed at the
+    # 25-minute mark with conclusion "cancelled" on every PR). The slow #101
+    # recovery specs still live in their own parallel job below
+    # (browser-recovery).
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
