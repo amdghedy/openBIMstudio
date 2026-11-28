@@ -1356,6 +1356,11 @@ const clearCadBtn = btn("Clear CAD", () => clearCadUnderlay());
 const printBtn = btn("?? Print", () => printPlan());
 const exportBtn = btn("? SVG", () => exportSvg());
 const closeBtn = btn("? Close", () => togglePlanView());
+const aiPlanBtn = btn("AI", () => togglePlanAi(), false);
+aiPlanBtn.title = "Open the AI engine (same agent as 3D) docked in this Floor Plan";
+aiPlanBtn.style.background = "linear-gradient(135deg,#6366f1,#8b5cf6)";
+aiPlanBtn.style.color = "#fff";
+aiPlanBtn.style.fontWeight = "700";
 /** G12 (a) — dock the plan beside the 3D view instead of a full overlay. */
 const dockBtn = btn("Dock", () => setPlanDockMode(togglePlanDockMode(planDockMode)));
 dockBtn.setAttribute("data-obs-plan-dock", "true");
@@ -2126,7 +2131,7 @@ header.append(
   makeGroup("Params", widthInp, heightInp, elevInp, slopeInp, wallOptsWrap),
   makeGroup("Select", filterSelBtn, prevSelBtn, allInstBtn),
   spacer,
-  makeGroup("", cadBtn, clearCadBtn, renderBtn, printBtn, exportBtn, dockBtn, dockSideBtn, closeBtn),
+  makeGroup("", cadBtn, clearCadBtn, renderBtn, printBtn, exportBtn, aiPlanBtn, dockBtn, dockSideBtn, closeBtn),
 );
 // Remove trailing border on last group. The separator is border-inline-end,
 // so clearing the physical right border did nothing under RTL.
@@ -2148,6 +2153,7 @@ import { storeUnderlayFromDxf, clearUnderlayData, setUnderlaySnapEnabled, isUnde
 import { notify, uiAlert } from "../core/notify";
 import { isReviewMode } from "../modules/review/review-state";
 import { promptLine, openFormModal, showTableDialog } from "./form-modal";
+import { openAiChatInHost, closeAiChat, isAiChatVisible, isAiChatPlanHosted, releaseAiChatToDefaultHost } from "./ai-chat";
 import { shortcuts } from "./shortcuts";
 import { registerEscapeScope } from "../core/escape-all";
 import { createSelectionCycle, authoredElementsAt, planHitsToCandidates, formatCycleStatus } from "../modules/selection/selection-cycle";
@@ -5718,10 +5724,25 @@ function updatePlanRendererPause(): void {
   setPlanRenderer3d(!(isPlanViewVisible() && planDockMode === "modal"));
 }
 
+
+/** Dock the shared 3D AI agent engine inside the Floor Plan (2D) surface. */
+function togglePlanAi(): void {
+  try {
+    if (isAiChatVisible() && isAiChatPlanHosted()) {
+      closeAiChat();
+      return;
+    }
+    openAiChatInHost(overlay, { storageId: "ai-chat-plan", context: "plan" });
+  } catch (err) {
+    console.warn("[plan] AI open failed", err);
+  }
+}
+
 export function togglePlanView() {
   const visible = overlay.style.display === "flex";
   if (visible) {
-    overlay.style.display = "none";
+    try { if (isAiChatPlanHosted()) releaseAiChatToDefaultHost(); } catch { /* */ }
+  overlay.style.display = "none";
     clearDockViewportMargins();
     updatePlanRendererPause();
     try {

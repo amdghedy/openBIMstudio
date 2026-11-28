@@ -860,14 +860,14 @@ function toggleCadAi(): void {
     closeAiChat();
     return;
   }
-  openAiChatInHost(shell, { storageId: "ai-chat-cad" });
+  openAiChatInHost(shell, { storageId: "ai-chat-cad", context: "cad" });
 }
 
 /** Open the AI copilot inside the shell and ask a prepared question
     (ribbon "AI: Drawing Info" button). */
 function askCadAi(question: string): void {
   if (!shell) return;
-  openAiChatInHost(shell, { storageId: "ai-chat-cad" });
+  openAiChatInHost(shell, { storageId: "ai-chat-cad", context: "cad" });
   askAiChat(question);
 }
 
