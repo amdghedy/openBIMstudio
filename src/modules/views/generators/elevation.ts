@@ -15,6 +15,7 @@ import type { AuthoredElement } from "../../projects/types";
 import type { ViewDef } from "../types";
 import type { Scene2D, SceneEntity, StrokeStyle } from "../scene";
 import { emptyScene } from "../scene";
+import { buildVisibilityResolver, halftoneEntities } from "./vg-resolve";
 import {
   hostedOpeningsForWall, elevationOpeningShapes,
 } from "../../drawings/section-elevation-doc";
@@ -37,7 +38,9 @@ export async function generateElevationScene(def: ViewDef): Promise<Scene2D> {
   if (!def.elevation) return scene;
 
   const axis = axisForDir(def.elevation.direction);
-  const elements = getElements();
+  // Per-view Visibility/Graphics — see vg-resolve.ts. Default VG = everything visible, nothing halftone.
+  const resolve = buildVisibilityResolver(def);
+  const elements = getElements().filter((el) => resolve(el).visible);
   const xs: number[] = [];
   const zs: number[] = [];
 
@@ -52,8 +55,9 @@ export async function generateElevationScene(def: ViewDef): Promise<Scene2D> {
   }
 
   for (const el of elements) {
-    const shapes = projectElement(el, axis, hostedByWall);
-    if (!shapes) continue;
+    const raw = projectElement(el, axis, hostedByWall);
+    if (!raw) continue;
+    const shapes = resolve(el).halftone ? halftoneEntities(raw) : raw;
     for (const s of shapes) {
       scene.layers.project.push(s);
       if (s.kind === "line") { xs.push(s.x1, s.x2); zs.push(s.z1, s.z2); }
