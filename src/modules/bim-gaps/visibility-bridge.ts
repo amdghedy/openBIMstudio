@@ -86,6 +86,7 @@ function filterInternals(): { hidden: Set<string>; isolated: Set<string> | null;
 function anyOverride(elements: Any[]): boolean {
   const { hidden, isolated, categories } = filterInternals();
   if (hidden.size || isolated) return true;
+  if ((visibilityFilter as unknown as Any).hasFilterRules?.()) return true;
   for (const c of categories.values()) if (!c.visible || c.halftone || c.transparent) return true;
   try {
     if (phasesStore.getFilter() !== ("show-all" as any)) { for (const e of elements) { const t = elementTags(e); if (t.phaseCreated || t.phaseDemolished) return true; } }
@@ -146,7 +147,7 @@ export function applyAuthored(force = false): number {
     const el = byId.get(id);
     if (!el) continue;
     const tags = elementTags(el);
-    const ve = { id, category: String(el.type), ...tags };
+    const ve = { id, category: String(el.type), ...tags, properties: el.properties, params: el.params, name: el.name };
     const vis = visibilityFilter.isVisible(ve);
     top.visible = vis;
     if (!vis) hiddenCount++;
