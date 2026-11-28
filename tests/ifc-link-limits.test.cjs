@@ -1,14 +1,19 @@
 /**
  * IFC link size limits suite.
  *
- * Pins the "link IFC up to 2.3 GB / IFCZIP up to 700 MB" contract: the
- * in-browser conversion ceiling (browserSafeMaxMB) defaults to 2300 MB, the
- * hard acceptance bound (maxSizeMB 4000 MB) and the file-guard ceilings
+ * Pins the "link IFC up to ~2.5 GB / multi-GB with unsafe or FRAG path"
+ * contract: the in-browser conversion ceiling (browserSafeMaxMB) defaults to
+ * 2500 MB, the hard acceptance bound (maxSizeMB 8192 MB) and the file-guard
+ * ceilings
  * (4096 MiB) sit above it so the guard is never the layer that rejects what
  * the importer queues, the ZIP audit accepts a ~2.3 GB entry expanded from a
  * 700 MB IFCZIP, the conversion total-timeout cap (120 min) outlives a
- * legitimate 2.3 GB conversion at the measured rate (~38 min), and existing
+ * legitimate 2.5 GB conversion at the measured rate, and existing
  * installs migrate off every previous default (120 / 350 / 550 / 900 MB safe).
+ * 2026-11-28: pins updated from the 2300/4000 contract to 2500/8192 after
+ * ff47970 ("allow multi-million-entity and multi-GB IFC preflight") raised
+ * the defaults; migration fingerprint targets (2300) are kept by the author
+ * and still pass through the new <2500 -> 2500 floor.
  * importer.ts pulls THREE/ctx into its import graph, so it cannot be
  * compiled standalone — wiring is pinned at source level (house pattern
  * from clash-scenarios / schedule-classification suites).
@@ -31,11 +36,11 @@ const guard = read("src/core/file-guard.ts");
 const pkg = JSON.parse(read("package.json"));
 const ci = read("scripts/ci-unit-tests.mjs");
 
-console.log("\nA. default limits — link IFC up to 2.3 GB / IFCZIP up to 700 MB in-browser");
-test("A1 browserSafeMaxMB default is 2300 (acceptance bound stays 4000)", () => {
+console.log("\nA. default limits — link IFC up to ~2.5 GB / IFCZIP up to 700 MB in-browser");
+test("A1 browserSafeMaxMB default is 2500 (acceptance bound 8192)", () => {
   assert.ok(
-    /maxSizeMB: 4000, browserSafeMaxMB: 2300, allowUnsafeLargeIfc: true/.test(importer),
-    "defaultIfcSettings carries browserSafeMaxMB: 2300 / maxSizeMB: 4000",
+    /maxSizeMB: 8192, browserSafeMaxMB: 2500, allowUnsafeLargeIfc: true/.test(importer),
+    "defaultIfcSettings carries browserSafeMaxMB: 2500 / maxSizeMB: 8192",
   );
 });
 test("A2 hard acceptance bound stays above the browser-safe ceiling, which covers 2.3 GB", () => {
@@ -45,15 +50,15 @@ test("A2 hard acceptance bound stays above the browser-safe ceiling, which cover
   assert.ok(Number(m[2]) >= 2300, "safe ceiling covers 2.3 GB");
 });
 test("A3 docstring states the contract and the honest attempt-bound caveat", () => {
-  assert.ok(/link IFC up to 2\.3 GB \/ IFCZIP up to 700 MB/.test(importer), "2.3 GB contract documented");
+  assert.ok(/link IFC up to ~2\.5 GB \/ multi-GB with unsafe or FRAG path/.test(importer), "2.5 GB contract documented");
   assert.ok(/Multi-hundred-MB IFCs may still OOM/.test(importer), "OOM caveat documented");
   assert.ok(/the ceiling is the attempt bound, not a success promise/.test(importer), "honest framing documented");
 });
 
 console.log("\nB. migrations — existing installs inherit the raised ceiling");
-test("B1 non-finite stored value → 2300", () => {
+test("B1 non-finite stored value → 2500", () => {
   assert.ok(
-    importer.includes("if (!Number.isFinite(ifcSettings.browserSafeMaxMB)) ifcSettings.browserSafeMaxMB = 2300;"),
+    importer.includes("if (!Number.isFinite(ifcSettings.browserSafeMaxMB)) ifcSettings.browserSafeMaxMB = 2500;"),
   );
 });
 test("B2 legacy ≤ 120 MB default migrates to 2300", () => {
@@ -74,17 +79,17 @@ test("B4 previous 900 MB default migrates to 2300 (never-personalized fingerprin
   );
   assert.ok(m, "900 fingerprint migration present");
 });
-test("B5 conservative hard bounds migrate up to the 4000 MB acceptance bound", () => {
+test("B5 conservative hard bounds migrate up to the 8192 MB acceptance bound", () => {
   assert.ok(
     importer.includes("if (!Number.isFinite(ifcSettings.maxSizeMB) || ifcSettings.maxSizeMB < 1500) {") &&
-      importer.includes("ifcSettings.maxSizeMB = 4000;"),
+      importer.includes("ifcSettings.maxSizeMB = 8192;"),
     "old hard bounds follow the raised acceptance bound",
   );
 });
 
 console.log("\nC. user-facing copy and settings fallbacks state the real numbers");
-test("C1 settings hint names 2.3 GB IFC, 700 MB IFCZIP and the honest OOM caveat", () => {
-  assert.ok(importer.includes("Default 2300 MB — linking IFC up to 2.3 GB and IFCZIP up to 700 MB converts in-browser"), "hint text");
+test("C1 settings hint names ~2.5 GB IFC, 700 MB IFCZIP and the honest OOM caveat", () => {
+  assert.ok(importer.includes("Default 2500 MB — linking IFC up to ~2.5 GB (multi-GB needs FRAG path or Allow unsafe) and IFCZIP up to 700 MB converts in-browser"), "hint text");
   assert.ok(importer.includes("conversion above ~700 MB risks running out of memory (tab crash)"), "honest caveat in copy");
 });
 test("C2 settings render and input fallbacks use the new defaults", () => {
