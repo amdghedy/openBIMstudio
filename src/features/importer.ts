@@ -141,8 +141,8 @@ export type IfcSettings = {
   maxSizeMB: number;
   /**
    * Soft ceiling for in-browser web-ifc conversion. Files above this are skipped
-   * unless allowUnsafeLargeIfc is true. The default 2300 MB is the user-facing
-   * "link IFC up to 2.3 GB / IFCZIP up to 700 MB" contract.
+   * unless allowUnsafeLargeIfc is true. The default 2500 MB is the user-facing
+   * "link IFC up to ~2.5 GB / multi-GB with unsafe or FRAG path" contract.
    * Multi-hundred-MB IFCs may still OOM some devices —
    * the ceiling is the attempt bound, not a success promise;
    * for models that survive, Convert & link once (FRAG cache) or offline .frag is the reliable path.
@@ -173,7 +173,7 @@ const IFC_SETTINGS_KEY = "toc.ifc.settings.v1";
 const defaultIfcSettings: IfcSettings = {
   cdn: "local", customPath: "",
   autoFit: true, keepFragInMemory: true, replaceExisting: false,
-  recenter: false, maxSizeMB: 4000, browserSafeMaxMB: 2300, allowUnsafeLargeIfc: true,
+  recenter: false, maxSizeMB: 8192, browserSafeMaxMB: 2500, allowUnsafeLargeIfc: true,
   importStallTimeoutMs: IFC_IMPORT_STALL_MS_DEFAULT, importTotalTimeoutMs: 0,
   useCoord: false, coordX: 0, coordY: 0, coordZ: 0,
   positioning: "origin-to-origin",
@@ -184,7 +184,7 @@ try {
   const raw = localStorage.getItem(IFC_SETTINGS_KEY);
   if (raw) {
     ifcSettings = { ...defaultIfcSettings, ...JSON.parse(raw) };
-    if (!Number.isFinite(ifcSettings.browserSafeMaxMB)) ifcSettings.browserSafeMaxMB = 2300;
+    if (!Number.isFinite(ifcSettings.browserSafeMaxMB)) ifcSettings.browserSafeMaxMB = 2500;
     // Migrate older conservative defaults that blocked normal / large IFC+IFCZIP.
     if (ifcSettings.browserSafeMaxMB > 0 && ifcSettings.browserSafeMaxMB <= 120) {
       ifcSettings.browserSafeMaxMB = 2300;
@@ -198,7 +198,12 @@ try {
       ifcSettings.browserSafeMaxMB = 2300;
     }
     if (!Number.isFinite(ifcSettings.maxSizeMB) || ifcSettings.maxSizeMB < 1500) {
-      ifcSettings.maxSizeMB = 4000;
+      ifcSettings.maxSizeMB = 8192;
+    }
+    // Multi-GB IFC: keep the hard ceiling at least 8 GB; never shrink below 2500 MB safe link.
+    if (ifcSettings.maxSizeMB < 4096) ifcSettings.maxSizeMB = 8192;
+    if (ifcSettings.browserSafeMaxMB > 0 && ifcSettings.browserSafeMaxMB < 2500) {
+      ifcSettings.browserSafeMaxMB = 2500;
     }
     if (typeof ifcSettings.allowUnsafeLargeIfc !== "boolean") ifcSettings.allowUnsafeLargeIfc = false;
     // Import timeout bounds: fall back to defaults on garbage, clamp absurd
@@ -1307,7 +1312,9 @@ async function runTask(t: ImportTask) {
       const bytes = new Uint8Array(buffer);
       // Bounded structural check BEFORE the WASM parser: corrupt STEP can make web-ifc spin for minutes.
       assertFileAllowed("ifc", t.file.name, bytes.length);
-      const pre = preflightStep(bytes);
+      const pre = preflightStep(bytes, {
+        maxDataRecords: ifcSettings.allowUnsafeLargeIfc ? 200_000_000 : 50_000_000,
+      });
       // PE-20: the preflight result itself is schema-gated before its
       // fields are trusted, and the STEP header must carry a schema
       // identity before the bytes reach the WASM parser.
@@ -1530,7 +1537,7 @@ settingsBox.innerHTML = `
     </label>
     <label style="display:grid;gap:2px">Browser-safe conversion limit (MB)
       <input id="ifcSafeMax" type="number" min="10" style="${inpCss}">
-      <span style="opacity:.65;font-size:10px">Above this, IFC is skipped unless "Allow unsafe large IFC" is on. Default 2300 MB — linking IFC up to 2.3 GB and IFCZIP up to 700 MB converts in-browser. Honest caveat: conversion above ~700 MB risks running out of memory (tab crash) — for those, Convert &amp; link once (FRAG cache) or offline .frag is the reliable path.</span>
+      <span style="opacity:.65;font-size:10px">Above this, IFC is skipped unless "Allow unsafe large IFC" is on. Default 2500 MB — linking IFC up to ~2.5 GB (multi-GB needs FRAG path or Allow unsafe) and IFCZIP up to 700 MB converts in-browser. Honest caveat: conversion above ~700 MB risks running out of memory (tab crash) — for those, Convert &amp; link once (FRAG cache) or offline .frag is the reliable path.</span>
     </label>
     <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="ifcAllowUnsafe"> Allow unsafe large IFC (may crash the tab)</label>
     <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="ifcAutoHandoff"> Auto convert+link large IFC (skip dialog)</label>
@@ -1737,7 +1744,9 @@ export async function convertIfcToFragBytes(
   assertFileAllowed("ifc", file.name, file.size);
   const buffer = await file.arrayBuffer();
   const bytes = new Uint8Array(buffer);
-  const pre = preflightStep(bytes);
+  const pre = preflightStep(bytes, {
+        maxDataRecords: ifcSettings.allowUnsafeLargeIfc ? 200_000_000 : 50_000_000,
+      });
   // PE-20: same preflight-result + header gates as the queued import path.
   assertValidStepPreflightResult(pre, file.name);
   if (!pre.ok) throw new Error(`This file is not a valid IFC (STEP) file: ${pre.reason}${pre.line ? ` (line ${pre.line})` : ""}. It was not opened.`);
