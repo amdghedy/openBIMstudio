@@ -15,6 +15,69 @@ it — nothing on this page is aspirational. Last verified: 2026-11-15.
 | Semantic intelligence | `src/modules/ifc-semantics/` | — | Independent STEP reader + typed semantic index + validation |
 | Golden gate | `scripts/golden-roundtrip.mjs` | — | Parse-twice + snapshot diff over the corpus (CI: `unit-tests.yml`) |
 | Fuzz gate | `scripts/fuzz-ifc-corpus.mjs` | — | Mutated-corpus parser robustness in isolated capped children |
+| Schema-coverage generator | `scripts/generate-ifc-schema-coverage.py` | — | Enumerates the whole IFC4 schema with IfcOpenShell and classifies every entity (requires: `pip install ifcopenshell`) |
+| External round-trip gate (authored) | `tests/ifc-authored-external-roundtrip.test.cjs` + `scripts/validate_authored_ifc_export.py` | — | Authored IFC4/IFC2X3 exports validated by IfcOpenShell, not by the repo's own reader (skips with a reason when IfcOpenShell is unavailable) |
+| External round-trip gate (twin) | `tests/native-ifc-independent-validation.test.cjs` + `scripts/validate_native_ifc_export.py` | — | Twin IFC4 exports validated by IfcOpenShell (skips with a reason when IfcOpenShell is unavailable) |
+
+## Schema coverage (IFC4) — the real table
+
+Supporting an IFC file extension is **not** supporting the complete
+IFC schema. The full, machine-readable table is
+[`docs/ifc-schema-coverage.json`](ifc-schema-coverage.json), generated
+from the whole IFC4 schema by
+`scripts/generate-ifc-schema-coverage.py` (IfcOpenShell
+`schema_by_name("IFC4")`: **776 entities, 123 abstract supertypes that
+are never instantiated, 653 concrete entities**). The supported sets
+are derived from the writers' source (not hand-typed): authored
+emission is parsed from `classFor()` + every `f.add("IFC…")` call in
+`authored-ifc.ts`, and the twin map is parsed from
+`NATIVE_IFC_ENTITY_MAP` in `native-twin-ifc.ts`.
+
+Definitions — `full`: emitted/converted with the correct IFC4 type,
+attributes and placement, proven by a named test or corpus report.
+`partial`: decoded/emitted only in a mapped or approximated form, or
+decoded but never proven as a FRAG product. `unsupported`: not emitted
+/ not converted on that path (twin write: emitted as
+`IfcBuildingElementProxy`). `n/a`: abstract supertype.
+
+| Path | Full | Partial | Unsupported | Of |
+|---|---|---|---|---|
+| Read (web-ifc decode + FRAG conversion) | 41 | 609 | 3 | 653 concrete entities |
+| Authored write (`authored-ifc.ts`) | 69 | 5 | 579 | 653 concrete entities |
+| Twin write (`native-twin-ifc.ts`) | 25 | 10 | 618 | 653 concrete entities |
+
+The 25 twin-write "full" rows are the 18 typed entities in
+`NATIVE_IFC_ENTITY_MAP`, the 4 spatial-skeleton entities
+(Project/Site/Building/Storey), and 3 relationships. The 5
+authored-write "partial" rows are `IfcWallStandardCase`,
+`IfcFlowSegment` (IFC2X3-only mappings), `IfcRoof` (written as
+`IfcSlab` `.ROOF.`), `IfcStairFlight` (written as `IfcStair`), and
+`IfcRelDefinesByType` (not emitted for doors/windows).
+
+Relationships (42 concrete `IfcRel*` entities):
+
+| Path | Full | Partial | Unsupported |
+|---|---|---|---|
+| Read (semantic reader) | 8 | 34 | 0 |
+| Authored write | 7 | 1 | 34 |
+| Twin write | 3 | 0 | 39 |
+
+In particular, `IfcRelConnectsPorts` is **unsupported on both write
+paths**: MEP topology does not survive an authored or twin round-trip
+(see P0-05).
+
+### What the per-entity corpus report is — and is not
+
+The per-entity corpus report
+(`tests/fixtures/ifc-corpus/per-entity-reports/summary.json`: 42 files,
+2,602 of 2,740 products preserved, 95.0%) is **per-file evidence
+only**: which products in which files were preserved, transformed,
+approximated, unsupported or failed. It is used in the table above
+solely as the evidence for the `read` column of the 37 product types
+it actually saw. It is **not** schema coverage, and the 95.0% figure
+must never be quoted as schema coverage. Schema coverage is the table
+above: 41 of 653 concrete entities proven on read, 69 of 653 on
+authored write, 25 of 653 on twin write.
 
 ## Read path (linked IFC → viewport / twins)
 
@@ -52,7 +115,9 @@ it — nothing on this page is aspirational. Last verified: 2026-11-15.
 | Lineage pset (`Pset_NativeTwinLineage`) | Yes | `test:ifc-semantics` |
 | **Valid GlobalIds** — real 22-char buildingSMART base64; valid source GUIDs preserved, junk replaced deterministically | Yes (fixed this milestone — previously truncated-hex GUIDs) | `test:ifc-semantics` "every emitted GlobalId is valid" |
 | Property sets incl. native overrides | Yes | `test:ifc-semantics` |
-| Typed element entities (IfcWall/IfcSlab/…) | No — `IfcBuildingElementProxy` bodies (typed writer reserved) | Honest limit |
+| Typed element entities (IfcWall/IfcSlab/…) | Yes — 18 types in `NATIVE_IFC_ENTITY_MAP`, verified against IFC4 with IfcOpenShell 0.9.0 | `test:native-ifc-independent-validation` (external IfcOpenShell gate; skips with a reason when IfcOpenShell is unavailable) |
+| Proxy warning | Yes — any element without a typed writer is reported in `report.proxyWarning` **and** the downloaded filename gains a `-proxied` marker (`openbimstudio-native-proxied.ifc`); the workflow toast also says "typed identity lost" | `test:native-ifc-proxy-warning` (report + filename helpers) |
+| Elements without a typed writer | Written as `IfcBuildingElementProxy` + tessellation, with an explicit fallback reason per element — never silently | Honest limit (see below) |
 
 ## Semantic intelligence (`src/modules/ifc-semantics/`)
 
@@ -82,9 +147,13 @@ fixtures below producing exactly the codes above.
 
 ## Test corpus (`tests/fixtures/ifc-corpus/`)
 
-The full list lives in `manifest.json` (24 source fixtures); this table
-summarises it. `test:ifc-corpus-manifest` enforces manifest ↔ file
-agreement.
+**Per-file evidence only — not schema coverage.** The full list lives
+in `manifest.json` (24 source fixtures); this table summarises it.
+`test:ifc-corpus-manifest` enforces manifest ↔ file agreement. The
+per-entity reports in `per-entity-reports/` record, per file, which
+products were preserved / transformed / approximated / unsupported /
+failed (summary: 42 files, 2,602 of 2,740 products preserved, 95.0%
+— a per-file figure, see "Schema coverage" above).
 
 | Fixture | Schema | Content | Gate |
 |---|---|---|---|
@@ -124,6 +193,15 @@ assignment, pset/quantity signatures, relationship topology, spatial
 structure, per-element geometry presence. A machine-readable summary is
 emitted to `docs/ifc-exchange-report.json` on each run.
 
+That gate is still self-validation (the repo's own reader).
+`test:ifc-authored-external-roundtrip` is the external counterpart:
+the same authored model exported to IFC4 and IFC2X3, then validated by
+IfcOpenShell — entity counts, GlobalIds, placements, storey
+containment, psets, and geometry-kernel shapes. It skips (exit 0, with
+the reason) when IfcOpenShell is unavailable, and makes no external
+claim in that case. No desktop BIM tool (Revit/ArchiCAD) has been run
+on these files.
+
 ## Parser robustness (fuzz gate)
 
 `test:fuzz-ifc` mutates corpus bytes (valid + invalid fixtures) and parses
@@ -143,12 +221,17 @@ importer's size gates and confirm dialogs.
 
 1. **Units on the FRAG/linked-model path**: geometry is converted to metres
    by web-ifc during import, but property values read from third-party files
-   via `getItemsData` are not yet unit-converted; unit intelligence currently
-   operates on SPF files (writers, exports, corpus) through the semantic
-   module.
-2. **Twin bodies are proxies**: Native Twin export uses
-   `IfcBuildingElementProxy` + tessellation; typed entities remain a
-   reserved future writer.
+   via `getItemsData` are **not unit-converted** on the FRAG path; unit
+   intelligence currently operates on SPF files (writers, exports, corpus)
+   through the semantic module only. A property that is 10 ft in the source
+   file is read as 10 (in whatever unit the reader assumes) on this path.
+2. **Twin bodies are proxies for anything outside the 18-type map**: Native
+   Twin export uses typed entities for the 18 types in
+   `NATIVE_IFC_ENTITY_MAP`; anything else is `IfcBuildingElementProxy` +
+   tessellation, and the loss of typed identity is now explicit — in the
+   export report (`report.proxyWarning`), in the downloaded filename
+   (`-proxied.ifc`), and in the workflow toast. Typed entities themselves
+   are tessellated, not analytic.
 3. **No IFC4X3 writing**: web-ifc reads IFC4X1–4X3, but the writers target
    IFC4 / IFC2X3 only.
 4. **Property write-back scope**: native edits mark changed dimension keys

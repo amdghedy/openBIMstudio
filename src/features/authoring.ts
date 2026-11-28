@@ -46,7 +46,7 @@ import { isReviewMode } from "../modules/review/review-state";
 import { setMeasureEnabled } from "./measure";
 import { setSectionOn } from "./section";
 import { markDirty } from "../modules/projects/projects";
-import { history } from "./history";
+import { history, type Command } from "./history";
 import { snapping } from "./snapping";
 import { isSnapFreshForEvent, SnapGeneration } from "./snap-freshness";
 import { gizmo } from "./gizmo";
@@ -347,6 +347,25 @@ export function onAuthoringChange(cb: () => void): () => void {
 // notify explicitly (create, delete, …) now notify twice; every
 // subscriber coalesces or re-renders cheaply, so the duplicate is benign.
 history.onMutation(() => notifyAuthoringChange());
+
+/**
+ * P0-06: every history.push in this file goes through here so a refused
+ * push is never silent. history.push() returns false only while another
+ * undo/redo is mid-flight or during a project/document transition — and
+ * by then the caller's mutation has usually already been applied, so
+ * throwing would leave the model and the UI out of step. Instead warn
+ * loudly (history.push already logs its own warning too) and keep the
+ * document dirty, so the un-undoable change is at least saved and never
+ * silently lost. Returns true when the command was recorded.
+ */
+function pushHistory(cmd: Command, coalesce?: string): boolean {
+  const recorded = history.push(cmd, coalesce);
+  if (!recorded) {
+    console.warn(`[history] push refused in authoring — change is NOT undoable: ${cmd.label}`);
+    markDirty();
+  }
+  return recorded;
+}
 
 /**
  * Central-worksharing edit guard (see src/modules/collaboration/edit-guard.ts).
@@ -3532,7 +3551,7 @@ function endGripDrag() {
   } else {
     const fAfter = (followed ?? []).map((f) => ({ id: f.id, before: f.before, after: JSON.parse(JSON.stringify(elements.find((q) => q.id === f.id)?.params ?? f.before)) }));
     const setF = (k: "before" | "after") => { for (const f of fAfter) { const o = elements.find((q) => q.id === f.id); if (o) o.params = JSON.parse(JSON.stringify(f[k])); } };
-    history.push({
+    pushHistory({
       label: `Move grip · ${el.name}`,
       apply: () => { el.params = JSON.parse(JSON.stringify(after)); setF("after"); rebuild(); markDirty(); },
       revert: () => { el.params = JSON.parse(JSON.stringify(before)); setF("before"); rebuild(); markDirty(); },
@@ -4139,7 +4158,7 @@ function deleteElements(ids: string[]) {
   const allTargets = elements.filter((e) => cascade.has(e.id));
   const indices = allTargets.map((t) => elements.indexOf(t));
 
-  history.push({
+  pushHistory({
     label: i18nT("counts.deleteElements", { n: allTargets.length }),
     apply: () => {
       for (const t of allTargets) {
@@ -4470,7 +4489,7 @@ export function nudgeSelectedByKeyboard(dx: number, dz: number, dy = 0): number 
     gr.start = [gr.start[0] + dx, gr.start[1] + dz];
     gr.end = [gr.end[0] + dx, gr.end[1] + dz];
     const after = { start: [...gr.start] as [number, number], end: [...gr.end] as [number, number] };
-    history.push({
+    pushHistory({
       label: "Nudge grid",
       apply: () => { gr.start = [...after.start]; gr.end = [...after.end]; rebuildDatums(); markDirty(); notifyAuthoringChange(); },
       revert: () => { gr.start = [...before.start]; gr.end = [...before.end]; rebuildDatums(); markDirty(); notifyAuthoringChange(); },
@@ -4868,7 +4887,7 @@ function onModifyClick(pt: THREE.Vector3, e: MouseEvent) {
               const fe = elements.find((x) => x.id === u.id);
               if (fe && !snaps.some((o) => o.el === fe)) snaps.push({ el: fe, before: JSON.parse(JSON.stringify(fe.params)), after: { ...JSON.parse(JSON.stringify(fe.params)), ...u.patch } });
             }
-            history.push({
+            pushHistory({
               label: movers.length > 1 ? `Move ${label}${sources.length === 1 ? ` + ${movers.length - 1} connected` : ""}` : `Move ${label}`,
               apply: () => {
                 for (const o of snaps) o.el.params = JSON.parse(JSON.stringify(o.after));
@@ -4910,7 +4929,7 @@ function onModifyClick(pt: THREE.Vector3, e: MouseEvent) {
       if (!rejectInvalidOperation(candidateElements, new Set(candidates.map((candidate) => candidate.id)), "rotate selected elements")) {
         const before = targets.map((t) => JSON.parse(JSON.stringify(t.params)));
         const after = candidates.map((candidate) => JSON.parse(JSON.stringify(candidate.params)));
-        history.push({
+        pushHistory({
           label: i18nT("counts.rotateElements", { n: targets.length }),
           apply: () => { targets.forEach((t, i) => (t.params = JSON.parse(JSON.stringify(after[i])))); rebuild(); markDirty(); },
           revert: () => { targets.forEach((t, i) => (t.params = JSON.parse(JSON.stringify(before[i])))); rebuild(); markDirty(); },
@@ -5663,7 +5682,7 @@ export function deleteDatum(kind: "grid" | "level", id: string): boolean {
     const idx = grids.findIndex((g) => g.id === id);
     if (idx < 0) return false;
     const gr = grids[idx];
-    history.push({
+    pushHistory({
       label: `Delete grid ${gr.label}`,
       apply: () => { const i = grids.findIndex((g) => g.id === id); if (i >= 0) grids.splice(i, 1); if (selectedDatum?.id === id) selectedDatum = null; rebuildDatums(); refreshEditor(); markDirty(); notifyAuthoringChange(); },
       revert: () => { grids.splice(Math.min(idx, grids.length), 0, gr); rebuildDatums(); markDirty(); notifyAuthoringChange(); },
@@ -5686,7 +5705,7 @@ export function deleteDatum(kind: "grid" | "level", id: string): boolean {
     if (selectedDatum?.id === id) selectedDatum = null;
     rebuildDatums(); refreshEditor(); markDirty(); notifyAuthoringChange();
   };
-  history.push({
+  pushHistory({
     label: `Delete level ${lv.name}`,
     apply: doDelete,
     revert: () => {
@@ -5768,7 +5787,7 @@ function historyNum(
       }
       return "height";
     })();
-    history.push(
+    pushHistory(
       {
         label: `Edit ${el.name} · ${getLabel()}`,
         apply: () => {
@@ -5819,7 +5838,7 @@ function refreshDatumEditor(): void {
     const lab = document.createElement("input"); lab.value = gr.label; lab.style.cssText = INP;
     lab.onchange = () => {
       const before = gr.label, after = lab.value.trim() || before;
-      history.push({ label: `Rename grid ${before}`,
+      pushHistory({ label: `Rename grid ${before}`,
         apply: () => { gr.label = after; rebuildDatums(); markDirty(); notifyAuthoringChange(); },
         revert: () => { gr.label = before; rebuildDatums(); markDirty(); notifyAuthoringChange(); } });
       gr.label = after; rebuildDatums(); markDirty(); notifyAuthoringChange(); refreshEditor();
@@ -5837,7 +5856,7 @@ function refreshDatumEditor(): void {
     const nm = document.createElement("input"); nm.value = lv.name; nm.style.cssText = INP;
     nm.onchange = () => {
       const before = lv.name, after = nm.value.trim() || before;
-      history.push({ label: `Rename ${before}`,
+      pushHistory({ label: `Rename ${before}`,
         apply: () => { lv.name = after; rebuildDatums(); markDirty(); notifyAuthoringChange(); },
         revert: () => { lv.name = before; rebuildDatums(); markDirty(); notifyAuthoringChange(); } });
       lv.name = after; rebuildDatums(); markDirty(); notifyAuthoringChange(); refreshEditor();
@@ -5846,7 +5865,7 @@ function refreshDatumEditor(): void {
     editor.appendChild(field("Elevation (m)", numInput(lv.elevation, 0.05, (v) => {
       if (!Number.isFinite(v)) return;
       const before = lv.elevation;
-      history.push({ label: `Set ${lv.name} elevation`,
+      pushHistory({ label: `Set ${lv.name} elevation`,
         apply: () => { lv.elevation = v; if (activeLevelId === lv.id) level = v; applyLevelConstraints(); rebuildDatums(); markDirty(); notifyAuthoringChange(); },
         revert: () => { lv.elevation = before; if (activeLevelId === lv.id) level = before; applyLevelConstraints(); rebuildDatums(); markDirty(); notifyAuthoringChange(); } });
       lv.elevation = v; if (activeLevelId === lv.id) level = v; applyLevelConstraints(); rebuildDatums(); markDirty(); notifyAuthoringChange();
@@ -5894,7 +5913,7 @@ function refreshEditor() {
   name.onchange = () => {
     const before = el.name;
     const after = name.value;
-    history.push({
+    pushHistory({
       label: `Rename ${before}`,
       apply: () => { el.name = after; markDirty(); },
       revert: () => { el.name = before; markDirty(); },
@@ -5935,7 +5954,7 @@ function refreshEditor() {
           (v) => {
             const before = el.params.doorPanel;
             el.params.doorPanel = v;
-            history.push({
+            pushHistory({
               label: `Door type · ${el.name}`,
               apply: () => { el.params.doorPanel = v; rebuild(); markDirty(); },
               revert: () => { el.params.doorPanel = before; rebuild(); markDirty(); },
@@ -5954,7 +5973,7 @@ function refreshEditor() {
           (v) => {
             const before = el.params.windowPanel;
             el.params.windowPanel = v;
-            history.push({
+            pushHistory({
               label: `Window type · ${el.name}`,
               apply: () => { el.params.windowPanel = v; rebuild(); markDirty(); },
               revert: () => { el.params.windowPanel = before; rebuild(); markDirty(); },
@@ -5973,7 +5992,7 @@ function refreshEditor() {
         const before = JSON.stringify(el.properties ?? {});
         el.properties = { ...el.properties, panels: Math.max(2, Math.round(v)) };
         const after = JSON.stringify(el.properties ?? {});
-        history.push({
+        pushHistory({
           label: `Edit ${el.name} · panels`,
           apply: () => { el.properties = JSON.parse(after); rebuild(); markDirty(); },
           revert: () => { el.properties = JSON.parse(before); rebuild(); markDirty(); },
@@ -6026,7 +6045,7 @@ function refreshEditor() {
     const before = el.color;
     el.color = color.value;
     rebuild(); markDirty();
-    history.push({
+    pushHistory({
       label: `Recolor ${el.name}`,
       apply: () => { el.color = color.value; rebuild(); markDirty(); },
       revert: () => { el.color = before; rebuild(); markDirty(); },
@@ -6379,7 +6398,7 @@ function pushMepParamsHistory(label: string, before: Map<string, any>, after: Ma
     for (const [id, params] of snap) { const e = elements.find((x) => x.id === id); if (e) e.params = JSON.parse(JSON.stringify(params)); }
     rebuild(); markDirty();
   };
-  history.push({ label, apply: () => restore(after), revert: () => restore(before) });
+  pushHistory({ label, apply: () => restore(after), revert: () => restore(before) });
 }
 /** Apply a stretch plan for run `runId` (fittings + neighbouring runs follow its moved end). */
 function applyMepStretchPlan(runId: string, next: { start?: any; end?: any; elevation?: number; endElevation?: number }): string[] {
@@ -6801,7 +6820,7 @@ function withParamHistory<T>(label: string, fn: () => T, didChange: (r: T) => bo
     for (const e of elements) { const p = m.get(e.id); if (p) e.params = JSON.parse(JSON.stringify(p)); }
     rebuild(); markDirty(); notifyAuthoringChange();
   };
-  history.push({ label, apply: () => restore(after), revert: () => restore(before) });
+  pushHistory({ label, apply: () => restore(after), revert: () => restore(before) });
   return r;
 }
 
@@ -6878,7 +6897,7 @@ export function pinSelected(pinned = true): number {
   }
   if (!changed) return 0;
   const after = targets.map((el) => JSON.parse(JSON.stringify(el.properties ?? {})));
-  history.push({
+  pushHistory({
     label: i18nT(pinned ? "counts.pinElements" : "counts.unpinElements", { n: changed }),
     apply: () => { targets.forEach((el, i) => { el.properties = JSON.parse(JSON.stringify(after[i])); }); markDirty(); notifyAuthoringChange(); },
     revert: () => { targets.forEach((el, i) => { el.properties = JSON.parse(JSON.stringify(before[i])); }); markDirty(); notifyAuthoringChange(); },
@@ -6940,7 +6959,7 @@ export function splitSelectedAtMidpoint(): number {
   const splitParams = targets.map((el) => JSON.parse(JSON.stringify(el.params)));
   elements.push(...clones);
   rebuild();
-  history.push({
+  pushHistory({
     label: i18nT("counts.splitElements", { n: targets.length }),
     apply: () => {
       originals.forEach(({ el }, i) => { el.params = JSON.parse(JSON.stringify(splitParams[i])); });
@@ -7273,7 +7292,7 @@ export function setElementPolygon(id: string, polygon: Vec2[], label = "Edit bou
   const before = JSON.parse(JSON.stringify(el.params.polygon)) as Vec2[];
   const after = polygon.map((p) => [p[0], p[1]] as Vec2);
   if (JSON.stringify(before) === JSON.stringify(after)) return true;
-  history.push({
+  pushHistory({
     label: `${label} · ${el.name}`,
     apply: () => { el.params.polygon = after.map((p) => [p[0], p[1]] as Vec2); rebuild(); markDirty(); notifyAuthoringChange(); },
     revert: () => { el.params.polygon = before.map((p) => [p[0], p[1]] as Vec2); rebuild(); markDirty(); notifyAuthoringChange(); },
@@ -7455,7 +7474,7 @@ export async function addLinearElement(
   let el: AuthoredElement | null = null;
   if (bendInfo) {
     await history.transaction(`Create ${cap(type)} with connected elbow`, async () => {
-      history.push({
+      pushHistory({
         label: `Trim ${cap(type)} to fitting`,
         apply: () => { bendInfo!.parent.params.end = [...bendInfo!.trimmedEnd]; rebuild(); markDirty(); },
         revert: () => { bendInfo!.parent.params.end = [...bendInfo!.originalEnd]; rebuild(); markDirty(); },
@@ -7725,7 +7744,7 @@ export function transformElements(
   for (const el of targets) { if (followPending.has(el.id)) Object.assign(el.params, followPending.get(el.id)); else transform(el, i++); }
   followPending.clear();
   const after = targets.map((t) => JSON.parse(JSON.stringify(t.params)));
-  history.push({
+  pushHistory({
     label: i18nT("counts.transformElements", { n: targets.length }),
     apply: () => { targets.forEach((t, i) => (t.params = JSON.parse(JSON.stringify(after[i])))); rebuild(); markDirty(); },
     revert: () => { targets.forEach((t, i) => (t.params = JSON.parse(JSON.stringify(before[i])))); rebuild(); markDirty(); },
@@ -7886,7 +7905,7 @@ export function setElbowBendRadius(fittingId: string, radius: number): boolean {
   }
   (f.params as any).bendRadius = radius;
   rebuild(); markDirty(); notifyAuthoringChange();
-  history.push({
+  pushHistory({
     label: "Change bend radius",
     apply: () => { migrateMepFittingRadii(fittingId, radius); (f.params as any).bendRadius = radius; rebuild(); markDirty(); },
     revert: () => { for (const x of snap) { x.e.params.start = x.s; x.e.params.end = x.en; } (f.params as any).bendRadius = Number.isFinite(oldR) && oldR > 0 ? oldR : undefined; rebuild(); markDirty(); },
@@ -7987,7 +8006,7 @@ export function setupAuthoring() {
         if (before[el.id]) el.params = JSON.parse(JSON.stringify(before[el.id]));
       }
       rebuild();
-      history.push({
+      pushHistory({
         label: i18nT("counts.transformElements", { n: Object.keys(after).length }),
         apply: () => {
           for (const el of elements) if (after[el.id]) el.params = JSON.parse(JSON.stringify(after[el.id]));

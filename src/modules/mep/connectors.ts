@@ -50,12 +50,38 @@ export interface CompatibilityReport {
 
 /**
  * EvaluateConnectorCompatibility (spec 2B.7): domain, shape, size,
- * system classification and flow direction. Tolerance for round sizes is
- * one standard size step (documented level E: 25 mm); rectangular sizes
- * must match within 5 mm per dimension before transitions are considered.
+ * system classification, flow direction and world-direction opposition.
+ * Two connectors can only mate face-to-face, so their outward
+ * worldDirections must oppose each other: the dot product of the
+ * (normalised) directions must be below -cos(tolerance). Tolerance for
+ * round sizes is one standard size step (documented level E: 25 mm);
+ * rectangular sizes must match within 5 mm per dimension before
+ * transitions are considered.
  */
 export const ROUND_SIZE_STEP = 0.025; // metres
 export const RECT_SIZE_TOL = 0.005; // metres
+
+/** World directions must oppose within this angle (degrees) to mate. */
+export const DIRECTION_OPPOSITION_TOL_DEG = 30;
+/** Minimum (most negative) dot product for opposing directions: -cos(30°). */
+export const DIRECTION_OPPOSITION_MIN_DOT = -Math.cos(DIRECTION_OPPOSITION_TOL_DEG * Math.PI / 180);
+
+/** Dot product of the two normalised worldDirections, or null when either
+ * direction is missing, non-finite or zero-length (so it cannot oppose). */
+export function connectorDirectionDot(a: MepConnector, b: MepConnector): number | null {
+  const la = Math.hypot(a.worldDirection[0], a.worldDirection[1], a.worldDirection[2]);
+  const lb = Math.hypot(b.worldDirection[0], b.worldDirection[1], b.worldDirection[2]);
+  if (!Number.isFinite(la) || !Number.isFinite(lb) || la < 1e-9 || lb < 1e-9) return null;
+  return (a.worldDirection[0] * b.worldDirection[0] +
+    a.worldDirection[1] * b.worldDirection[1] +
+    a.worldDirection[2] * b.worldDirection[2]) / (la * lb);
+}
+
+/** True when the two outward directions oppose within the 30° tolerance. */
+export function areConnectorDirectionsOpposing(a: MepConnector, b: MepConnector): boolean {
+  const dot = connectorDirectionDot(a, b);
+  return dot !== null && dot < DIRECTION_OPPOSITION_MIN_DOT;
+}
 
 export function evaluateConnectorCompatibility(a: MepConnector, b: MepConnector): CompatibilityReport {
   const reasons: string[] = [];
@@ -70,6 +96,20 @@ export function evaluateConnectorCompatibility(a: MepConnector, b: MepConnector)
   }
   if (a.def.systemClassification !== b.def.systemClassification) {
     reasons.push(`system classification differs: ${a.def.systemClassification} vs ${b.def.systemClassification}`);
+  }
+  // P0-05: connectors mate face-to-face, so their outward world
+  // directions must oppose. Same-direction (dot ≈ +1) or perpendicular
+  // (dot ≈ 0) pairs are geometrically connected but not hydraulically /
+  // physically mateable — they must never be offered, previewed or
+  // stored as a connection. The 30° tolerance allows real-world
+  // misalignment; dot must be < -cos(30°) ≈ -0.866.
+  const directionDot = connectorDirectionDot(a, b);
+  if (directionDot === null) {
+    reasons.push("direction-opposition: connector world direction is missing, non-finite or zero-length");
+  } else if (directionDot >= DIRECTION_OPPOSITION_MIN_DOT) {
+    reasons.push(
+      `direction-opposition: connectors do not face each other (dot ${directionDot.toFixed(3)}, must be < ${DIRECTION_OPPOSITION_MIN_DOT.toFixed(3)} — outward directions must oppose within ${DIRECTION_OPPOSITION_TOL_DEG}°)`,
+    );
   }
   // Size mismatches are NOT hard rejections: a reducer/transition fitting
   // resolves them (spec 2B.7 step 4 — CalculateRequiredFittings). They are
@@ -578,6 +618,55 @@ export function validateMepNetworkTopology(
     });
   }
   return issues;
+}
+
+/**
+ * P0-05 commit gate — which topology issues block a commit/save.
+ *
+ * Blocking issues assert the persisted connector graph is internally
+ * inconsistent: a connection claims something that is false (a missing
+ * endpoint, a port used twice, incompatible or misaligned endpoints, a
+ * route that does not terminate at its ports, engagement that disagrees
+ * with the edge list, or a size change with no fitting). Committing
+ * such a graph would persist a broken network as if it were valid.
+ *
+ * Non-blocking issues are engineering-review items, not corruption:
+ * "disconnected-equipment" is the normal mid-authoring state of a run
+ * not yet connected, and "closed-loop" is legitimate for some systems
+ * (e.g. ring mains) and a review item for others. They do NOT block
+ * the gate, but a commit/save host must still surface them for
+ * explicit confirmation — see `MepModelLifecycle.commitElementChange`.
+ */
+export const TOPOLOGY_COMMIT_BLOCKING_CODES: ReadonlySet<TopologyIssue["code"]> = new Set([
+  "dangling-connection",
+  "duplicate-connection-id",
+  "duplicate-connector-definition",
+  "self-connection",
+  "connector-multiple-connections",
+  "connector-compatibility",
+  "invalid-connection-route",
+  "connector-engagement-mismatch",
+  "size-jump-without-fitting",
+]);
+
+/** The subset of topology issues that block a commit/save. */
+export function topologyCommitIssues(issues: TopologyIssue[]): TopologyIssue[] {
+  return issues.filter((issue) => TOPOLOGY_COMMIT_BLOCKING_CODES.has(issue.code));
+}
+
+/**
+ * Fail-closed commit gate: throws when any blocking topology issue is
+ * present, listing every blocking issue (code + message). A clean graph
+ * — or one with only non-blocking review items — passes, so callers can
+ * then ask the user to confirm the remaining issues explicitly.
+ */
+export function assertTopologyCommitReady(issues: TopologyIssue[]): void {
+  const blocking = topologyCommitIssues(issues);
+  if (blocking.length === 0) return;
+  const listed = blocking.map((issue) => `${issue.code}: ${issue.message}`).join("; ");
+  throw new Error(
+    `MEP topology commit blocked by ${blocking.length} issue(s): ${listed}`,
+  );
 }
 
 /** RecalculateAffectedMEPProperties: downstream connection re-evaluation. */

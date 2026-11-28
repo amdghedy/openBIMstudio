@@ -128,7 +128,7 @@ t("2E.4 pipe routing: compatibility, preview, connectivity, movement", () => {
     };
   }
   const pump = connector("pump", "out", { flow: "out", origin: [0, 0, 1] });
-  const bend = connector("pipe1", "in", { flow: "in", size: 0.08, origin: [3, 0, 1] });
+  const bend = connector("pipe1", "in", { flow: "in", size: 0.08, origin: [3, 0, 1], dir: [-1, 0, 0] });
   const wrongDomain = connector("fan", "in", { flow: "in", domain: "duct", origin: [2, 0, 1] });
   const cands = mepc.queryCompatibleConnectors(pump, [wrongDomain, bend], 10);
   assert(cands.length === 1 && cands[0].connector.ownerElementId === "pipe1");

@@ -2278,6 +2278,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     /** Block table snapshots (BLOCK / redefine): restored with the entities so undo/redo is one transaction. */
     blocksBefore?: Record<string, DxfBlockDef> | null;
     blocksAfter?: Record<string, DxfBlockDef> | null;
+    /** P0-06: for a "delete" action, the index each deleted entity
+     * occupied in its list before removal, parallel to `entities`
+     * (captured by pushUndoAct). Undo re-inserts at those indices
+     * instead of appending, so draw order survives erase/undo. */
+    indices?: number[];
   }
   const snapBlocks = (): Record<string, DxfBlockDef> | null => (doc?.blocks ? { ...doc.blocks } : null);
   const restoreBlocks = (t: Record<string, DxfBlockDef> | null | undefined): void => {
@@ -2301,6 +2306,21 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     // the redo happened to run from. Likewise the BEDIT flag (2D-21).
     if (act.space === undefined) act.space = layoutI;
     if (act.inBlockEdit === undefined) act.inBlockEdit = !!blockEdit;
+    // P0-06: capture where each deleted entity sat in the live list
+    // (push sites run before the list is rebound, and a redone act
+    // already carries its indices, so this only runs once per act).
+    // Entities are re-ordered to match their indices so the undo
+    // helper can re-insert them in list order.
+    if (act.type === "delete" && act.entities?.length && act.indices === undefined) {
+      const paired = act.entities
+        .map((e) => ({ e, i: ents.indexOf(e) }))
+        .filter((p) => p.i >= 0)
+        .sort((a, b) => a.i - b.i);
+      if (paired.length === act.entities.length) {
+        act.entities = paired.map((p) => p.e);
+        act.indices = paired.map((p) => p.i);
+      }
+    }
     undoStack.push(act);
     if (undoStack.length > MAX_UNDO_DEPTH) undoStack.shift();
   };
@@ -4852,6 +4872,65 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   };
 
   /**
+   * P0-06: undo/redo failure path. The AcadParity list helpers are pure
+   * and never throw, and replaceEntityIn silently no-ops when its target
+   * is gone — so a step can "succeed" while leaving the drawing wrong.
+   * These validators check the result actually contains what the step
+   * should have produced; on any mismatch the caller restores the
+   * pre-step snapshot, does NOT move the act to the other stack, keeps
+   * the drawing dirty and tells the user — instead of reporting
+   * "Command: UNDO" over a half-applied step.
+   */
+  const undoResultOk = (next: DxfEntity[], act: UndoAction): boolean => {
+    switch (act.type) {
+      case "add":
+        return !(act.entities ?? []).some((e) => next.includes(e));
+      case "delete": {
+        const removed = act.entities ?? [];
+        if (!removed.every((e) => next.includes(e))) return false;
+        if (act.indices && act.indices.length === removed.length) {
+          return act.indices.every((idx, i) => next[idx] === removed[i]);
+        }
+        return true;
+      }
+      case "modify":
+        return (act.before ?? []).every((e) => next.includes(e));
+      case "replace":
+        return (act.before ?? []).every((e) => next.includes(e)) &&
+          !(act.after ?? []).some((e) => next.includes(e));
+      case "order":
+        return !act.orderBefore || (next.length === act.orderBefore.length &&
+          next.every((e, i) => e === act.orderBefore![i]));
+    }
+  };
+  const redoResultOk = (next: DxfEntity[], act: UndoAction): boolean => {
+    switch (act.type) {
+      case "add":
+        return (act.entities ?? []).every((e) => next.includes(e));
+      case "delete":
+        return !(act.entities ?? []).some((e) => next.includes(e));
+      case "modify":
+        return (act.after ?? []).every((e) => next.includes(e));
+      case "replace":
+        return (act.after ?? []).every((e) => next.includes(e)) &&
+          !(act.before ?? []).some((e) => next.includes(e));
+      case "order":
+        return !act.orderAfter || (next.length === act.orderAfter.length &&
+          next.every((e, i) => e === act.orderAfter![i]));
+    }
+  };
+  /** Shared failure reporting for undo()/redo() — call after restoring the pre-step snapshot. */
+  const reportUndoRedoFailure = (verb: "UNDO" | "REDO", reason: string): void => {
+    markDirty();
+    rebuildIndex();
+    sel.clear();
+    showProps();
+    draw();
+    logCmd(`${verb} failed: ${reason} — the drawing was restored to its previous state; nothing was ${verb === "UNDO" ? "undone" : "redone"}.`);
+    status(`${verb === "UNDO" ? "Undo" : "Redo"} failed — drawing unchanged`);
+  };
+
+  /**
    * UNDO applies the action in the space it was made in (A13): the action
    * carries its owning space (`space`, stamped at push time), so an edit
    * made in model space is undone in model space even when the user has
@@ -4869,12 +4948,26 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const act = undoStack[undoStack.length - 1];
       if (!act || !act.inBlockEdit) { logCmd("Nothing to undo in this BEDIT session."); return; }
       undoStack.pop();
+      // P0-06 failure path: snapshot first; on any failure restore the
+      // snapshot, do NOT push to redo, keep dirty and report.
+      const beforeList = ents.slice();
+      const beforeBlocks = snapBlocks();
       restoreBlocks(act.blocksBefore);
-      let next = AcadParity.undoEntityList(ents, act);
-      if (act.type === "modify") {
-        const before = act.before ?? [];
-        const after = act.after ?? [];
-        for (let i = 0; i < after.length; i++) replaceEntityIn(next, after[i], before[i]);
+      let next: DxfEntity[];
+      try {
+        next = AcadParity.undoEntityList(ents, act);
+        if (act.type === "modify") {
+          const before = act.before ?? [];
+          const after = act.after ?? [];
+          for (let i = 0; i < after.length; i++) replaceEntityIn(next, after[i], before[i]);
+        }
+        if (!undoResultOk(next, act)) throw new Error(`result did not contain the expected entities for a ${act.type} undo`);
+      } catch (e) {
+        ents = beforeList;
+        restoreBlocks(beforeBlocks);
+        undoStack.push(act); // failed step stays undoable (retryable); it must NOT move to redo
+        reportUndoRedoFailure("UNDO", e instanceof Error ? e.message : String(e));
+        return;
       }
       ents = next;
       redoStack.push(act);
@@ -4894,17 +4987,40 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     // ever found here, drop it and try the next instead of applying it to
     // the drawing.
     if (act.inBlockEdit) { undo(); return; }
-    restoreBlocks(act.blocksBefore);
     const space = act.space ?? -1;
     const owned = space < 0 ? modelEnts : doc?.layouts?.[space]?.entities;
     // A layout the action belongs to can only disappear with the document;
     // fall back to the current space rather than dropping the undo.
     const list = owned ?? ents;
-    let next = AcadParity.undoEntityList(list, act);
-    if (act.type === "modify") {
-      const before = act.before ?? [];
-      const after = act.after ?? [];
-      for (let i = 0; i < after.length; i++) replaceEntityIn(next, after[i], before[i]);
+    // P0-06 failure path: snapshot the owning list (and blocks) first.
+    const beforeList = list.slice();
+    const beforeBlocks = snapBlocks();
+    restoreBlocks(act.blocksBefore);
+    let next: DxfEntity[];
+    try {
+      next = AcadParity.undoEntityList(list, act);
+      if (act.type === "modify") {
+        const before = act.before ?? [];
+        const after = act.after ?? [];
+        for (let i = 0; i < after.length; i++) replaceEntityIn(next, after[i], before[i]);
+      }
+      if (!undoResultOk(next, act)) throw new Error(`result did not contain the expected entities for a ${act.type} undo`);
+    } catch (e) {
+      // Restore the owning list (and the on-screen alias). The act goes
+      // back on the undo stack (retryable) and is NOT pushed to redo, so
+      // a half-applied step can never be re-applied from a corrupt state.
+      if (space < 0) {
+        modelEnts = beforeList;
+        if (doc) doc.entities = beforeList;
+      } else if (doc?.layouts?.[space]) {
+        doc.layouts[space].entities = beforeList;
+      }
+      if (list !== ents) refreshOffscreenSpace(space, beforeList);
+      if (list === ents) ents = beforeList;
+      restoreBlocks(beforeBlocks);
+      undoStack.push(act);
+      reportUndoRedoFailure("UNDO", e instanceof Error ? e.message : String(e));
+      return;
     }
     if (space < 0) {
       modelEnts = next;
@@ -4932,12 +5048,26 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const act = redoStack[redoStack.length - 1];
       if (!act || !act.inBlockEdit) { logCmd("Nothing to redo in this BEDIT session."); return; }
       redoStack.pop();
+      // P0-06 failure path: snapshot first; on failure restore, keep the
+      // act on the redo stack (retryable), do NOT push it to undo.
+      const beforeList = ents.slice();
+      const beforeBlocks = snapBlocks();
       restoreBlocks(act.blocksAfter);
-      let next = AcadParity.redoEntityList(ents, act);
-      if (act.type === "modify") {
-        const before = act.before ?? [];
-        const after = act.after ?? [];
-        for (let i = 0; i < before.length; i++) replaceEntityIn(next, before[i], after[i]);
+      let next: DxfEntity[];
+      try {
+        next = AcadParity.redoEntityList(ents, act);
+        if (act.type === "modify") {
+          const before = act.before ?? [];
+          const after = act.after ?? [];
+          for (let i = 0; i < before.length; i++) replaceEntityIn(next, before[i], after[i]);
+        }
+        if (!redoResultOk(next, act)) throw new Error(`result did not contain the expected entities for a ${act.type} redo`);
+      } catch (e) {
+        ents = beforeList;
+        restoreBlocks(beforeBlocks);
+        redoStack.push(act);
+        reportUndoRedoFailure("REDO", e instanceof Error ? e.message : String(e));
+        return;
       }
       ents = next;
       pushUndoAct(act);
@@ -4956,15 +5086,38 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     }
     // See undo(): a session act cannot survive its session.
     if (act.inBlockEdit) { redo(); return; }
-    restoreBlocks(act.blocksAfter);
     const space = act.space ?? -1;
     const owned = space < 0 ? modelEnts : doc?.layouts?.[space]?.entities;
     const list = owned ?? ents;
-    let next = AcadParity.redoEntityList(list, act);
-    if (act.type === "modify") {
-      const before = act.before ?? [];
-      const after = act.after ?? [];
-      for (let i = 0; i < before.length; i++) replaceEntityIn(next, before[i], after[i]);
+    // P0-06 failure path: snapshot the owning list (and blocks) first.
+    const beforeList = list.slice();
+    const beforeBlocks = snapBlocks();
+    restoreBlocks(act.blocksAfter);
+    let next: DxfEntity[];
+    try {
+      next = AcadParity.redoEntityList(list, act);
+      if (act.type === "modify") {
+        const before = act.before ?? [];
+        const after = act.after ?? [];
+        for (let i = 0; i < before.length; i++) replaceEntityIn(next, before[i], after[i]);
+      }
+      if (!redoResultOk(next, act)) throw new Error(`result did not contain the expected entities for a ${act.type} redo`);
+    } catch (e) {
+      // Restore the owning list; the act goes back on the redo stack and
+      // is NOT pushed to undo, so a half-applied step can never be
+      // re-applied from a corrupt state.
+      if (space < 0) {
+        modelEnts = beforeList;
+        if (doc) doc.entities = beforeList;
+      } else if (doc?.layouts?.[space]) {
+        doc.layouts[space].entities = beforeList;
+      }
+      if (list !== ents) refreshOffscreenSpace(space, beforeList);
+      if (list === ents) ents = beforeList;
+      restoreBlocks(beforeBlocks);
+      redoStack.push(act);
+      reportUndoRedoFailure("REDO", e instanceof Error ? e.message : String(e));
+      return;
     }
     if (space < 0) {
       modelEnts = next;
@@ -17107,21 +17260,42 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       status("Nothing to export");
       return;
     }
-    // Advisory only: layouts / dim styles / text styles / import skips must NOT
-    // block DWG save. The writer serializes supported model entities; the rest
-    // is reported so the user knows what is approximate.
+    // P0-07: loss in a DWG export is a blocking warning, not an advisory
+    // note. Two classes are tracked:
+    //  - definite loss: skipped imports, INSERT block references (the DWG
+    //    writer does not guarantee they survive as live block references),
+    //    dimensions whose mode dimensionEntitiesForSave() cannot write as
+    //    an associative DIMENSION (angular / arc-length / centre-mark —
+    //    only their drawn geometry is exported), and paper-space sheet
+    //    names. A lossy DWG must NOT clear the dirty flag: the file on
+    //    disk cannot recover the full model, so the drawing stays unsaved
+    //    (QSAVE/DXF is the lossless route).
+    //  - possible loss: dim styles / text styles that "may" be simplified
+    //    — still reported, but they do not block the clean state on their own.
     const skippedEntities = Object.values(doc.skipped ?? {}).reduce((sum, count) => sum + count, 0);
     const layoutCount = doc.layouts?.length ?? 0; // every sheet goes through the DWG converter
     const dimensionStyleCount = Math.max(doc.dimStyles?.length ?? 0, Object.keys(doc.dimStyleTable ?? {}).length);
     const customTextStyles = Object.keys(doc.textStyles ?? {}).filter((name) => !/^standard$/i.test(name));
-    const notes = [
-      skippedEntities ? `${skippedEntities} entity type(s) were skipped on import (not in model)` : "",
+    const insertCount = entities.filter((e) => e.type === "INSERT").length;
+    const dimLossCount = [...dimRecords.values()].filter(
+      (r) => !["linear", "aligned", "radial", "diameter", "ordinate"].includes(r.mode),
+    ).length;
+    const lossWarnings = [
+      skippedEntities ? `${skippedEntities} imported entity type(s) were skipped on import and are NOT in the DWG` : "",
+      insertCount ? `${insertCount} block reference(s) (INSERT) — the DWG writer does not guarantee they survive as live block references; they may be exploded into plain geometry, so verify them in the target CAD application` : "",
+      dimLossCount ? `${dimLossCount} dimension(s) (angular / arc-length / centre-mark) are NOT written as associative DIMENSION entities — only their drawn geometry is exported` : "",
       layoutCount ? `${layoutCount} paper-space sheet(s) written; sheet names are not kept in DWG` : "",
+    ].filter(Boolean);
+    const lossy = lossWarnings.length > 0;
+    const notes = [
       dimensionStyleCount ? `${dimensionStyleCount} dim style(s) may be simplified` : "",
       customTextStyles.length ? `${customTextStyles.length} custom text style(s) may map to Standard` : "",
     ].filter(Boolean);
     if (notes.length) {
       logCmd(`DWG export notes: ${notes.join("; ")}.`);
+    }
+    if (lossy) {
+      logCmd(`DWG export WARNING (lossy): ${lossWarnings.join("; ")}.`);
     }
     try {
       status("Exporting DWG…");
@@ -17150,8 +17324,21 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       a.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
       logCmd(`Exported ${fn} — ${entities.length} entities, ${doc.layers.length} layers, ${dwgVersionLabel(dwgVersion)} (change with DWGVERSION).`);
-      status(`Exported ${fn}`);
-      markSaved();
+      if (lossy) {
+        // P0-07: a lossy DWG is not a save of the full model. Warn
+        // prominently and keep the drawing dirty — never clear the flag.
+        const lossText =
+          `DWG export could not preserve everything: ${lossWarnings.join("; ")}. ` +
+          `${fn} was exported, but it is NOT a lossless copy of this drawing — the drawing stays unsaved. ` +
+          `Use QSAVE (DXF) to keep the full model, and verify ${fn} in the target CAD application before issuing it.`;
+        logCmd(`DWG export WARNING (lossy): ${lossWarnings.join("; ")}. The drawing stays dirty — use QSAVE (DXF) for a lossless save.`);
+        uiAlert(lossText);
+        status(`Exported ${fn} — lossy, drawing still unsaved`);
+        markDirty();
+      } else {
+        status(`Exported ${fn}`);
+        markSaved();
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       // Legacy WASM hard-fails on tiny entity-count drift (e.g. 337780 → 337548).
@@ -17172,14 +17359,27 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         try {
           const dxfName = `${base()}.dxf`;
           downloadDxf({ ...doc, entities, layouts: undefined }, dxfName);
-          status(soft ? `Saved ${dxfName} (compatible soft-fail)` : `Saved ${dxfName} (DWG verify soft-fail)`);
-          markSaved();
+          // P0-07: DWG was requested but a DXF was saved instead. That
+          // must never clear the dirty flag — the drawing is still
+          // unsaved as DWG — and the user must be told in plain terms
+          // which format actually landed on disk.
+          const fallbackText =
+            `DWG export failed: ${message}. DWG was requested but ${dxfName} was saved instead — ` +
+            `the file on disk is DXF, not DWG. The drawing is still unsaved; re-export DWG after fixing the cause.`;
+          logCmd(fallbackText);
+          uiAlert(fallbackText);
+          status(`DWG export failed — saved ${dxfName} instead`);
+          markDirty();
         } catch (e2) {
+          const fallbackFailText = `DWG export failed: ${message}. The DXF fallback also failed: ${e2 instanceof Error ? e2.message : String(e2)} — nothing was saved.`;
           logCmd(`DXF fallback failed: ${e2 instanceof Error ? e2.message : String(e2)}`);
+          uiAlert(fallbackFailText);
           status("DWG export failed");
+          markDirty();
         }
       } else {
         logCmd(`DWG export failed: ${message}`);
+        uiAlert(`DWG export failed: ${message} — nothing was saved. The drawing is still unsaved.`);
         status("DWG export failed");
       }
       console.error("[Drawing] DWG export failed:", error);

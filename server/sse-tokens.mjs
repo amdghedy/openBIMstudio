@@ -50,9 +50,13 @@ export function issueSseToken(secret, { room, sub = "client", scope = ROOM_SSE_S
 
 /**
  * @returns {{ ok: true, payload: object } | { ok: false, reason:
- *   "malformed" | "bad-signature" | "expired" | "wrong-room" | "wrong-scope" }}
+ *   "malformed" | "bad-signature" | "expired" | "wrong-room" | "wrong-scope" | "missing-secret" }}
  */
 export function verifySseToken(token, secret, { room, scope, now = Date.now() } = {}) {
+  // Fail closed (G2): an empty/missing secret must never verify anything.
+  // HMAC with an empty key is computable by anyone, so without this guard
+  // a tokenless server would accept attacker-minted tokens as valid.
+  if (!secret || typeof secret !== "string") return { ok: false, reason: "missing-secret" };
   const t = String(token ?? "");
   const dot = t.indexOf(".");
   if (dot <= 0 || t.indexOf(".", dot + 1) !== -1) return { ok: false, reason: "malformed" };

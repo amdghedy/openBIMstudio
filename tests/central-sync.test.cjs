@@ -111,6 +111,11 @@ function spawnServer(extraEnv = {}) {
         OBS_DATA_DIR: dataDir,
         OBS_RATE_MAX: "10000",
         OBS_RATE_MAX_MUTATION: "10000",
+        OBS_RATE_MAX_READ: "10000",
+        // G2: tokenless loopback now needs an explicit opt-in; these
+        // tests exercise tokenless behaviour on purpose, so they run in
+        // that explicit dev mode (overridable via extraEnv).
+        OBS_DEV_UNSAFE_TOKENLESS: "1",
         ...extraEnv,
       },
       stdio: ["ignore", "pipe", "pipe"],

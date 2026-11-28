@@ -64,6 +64,7 @@ import {
   type MepLike,
 } from "./connectivity";
 import {
+  areConnectorDirectionsOpposing,
   evaluateConnectorCompatibility,
   type ConnectorConnection,
   type MepConnector,
@@ -197,22 +198,48 @@ interface PortPairScan {
 }
 
 function scanPortPairs(aPorts: MepConnector[], bPorts: MepConnector[]): PortPairScan {
+  // P0-05: direction opposition is checked per candidate pair, not just
+  // on the closest pair. Two ports can coincide geometrically while
+  // pointing the same way (e.g. two runs drawn in the same direction
+  // whose ends meet) — that pair must never be adopted as a connection.
+  // When several port pairs coincide, a direction-opposing compatible
+  // pair is preferred over a closer same-direction pair; only when no
+  // compatible pair exists is the closest pair returned, so the caller
+  // can still report it as "incompatible-ports" with the
+  // direction-opposition reason instead of silently adopting it or
+  // misreporting it as "no-port-pair".
   let best: PortPairScan["best"] = null;
+  let bestCompatible: PortPairScan["best"] = null;
+  let bestCompatibility: PortPairScan["compatibility"] = null;
+  let bestCompatibleCompatibility: PortPairScan["compatibility"] = null;
   for (const a of aPorts) {
     for (const b of bPorts) {
       const d = portDistance3(a, b);
       if (d.plan > PORT_TOL_PLAN || d.vertical > PORT_TOL_Y) continue;
+      // Explicit direction check (same check evaluateConnectorCompatibility
+      // applies): opposing directions are required for a face-to-face mate.
+      const directionsOppose = areConnectorDirectionsOpposing(a, b);
+      const compatibility = evaluateConnectorCompatibility(a, b);
       const candidate = { a, b, plan: d.plan };
-      if (!best || candidate.plan < best.plan - 1e-9 ||
-          (Math.abs(candidate.plan - best.plan) <= 1e-9 &&
-            (a.def.name + "|" + b.def.name) < (best.a.def.name + "|" + best.b.def.name))) {
-        best = candidate;
+      const closer = (current: PortPairScan["best"]) =>
+        !current || candidate.plan < current.plan - 1e-9 ||
+        (Math.abs(candidate.plan - current.plan) <= 1e-9 &&
+          (a.def.name + "|" + b.def.name) < (current.a.def.name + "|" + current.b.def.name));
+      if (closer(best)) { best = candidate; bestCompatibility = compatibility; }
+      // A pair is adoptable only when it is compatible AND its directions
+      // oppose; compatibility already includes the opposition check, but
+      // the explicit flag keeps a same-direction pair from ever being
+      // preferred over an opposing one at the same contact.
+      if (directionsOppose && compatibility.compatible && closer(bestCompatible)) {
+        bestCompatible = candidate;
+        bestCompatibleCompatibility = compatibility;
       }
     }
   }
+  const chosen = bestCompatible ?? best;
   return {
-    best,
-    compatibility: best ? evaluateConnectorCompatibility(best.a, best.b) : null,
+    best: chosen,
+    compatibility: bestCompatible ? bestCompatibleCompatibility : bestCompatibility,
   };
 }
 

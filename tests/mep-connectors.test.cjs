@@ -135,6 +135,68 @@ try {
     assert.ok(issues.some(x => x.code === "connector-engagement-mismatch"));
   });
 
+  // ── P0-05: world-direction opposition ─────────────────────────────────
+  test("compatibility rejects same-direction connectors (direction-opposition)", () => {
+    const a = connector("A", [0, 0, 0], [1, 0, 0], 0.1, { flowDirection: "out" });
+    const b = connector("B", [1, 0, 0], [1, 0, 0], 0.1, { flowDirection: "in" });
+    const report = m.evaluateConnectorCompatibility(a, b);
+    assert.equal(report.compatible, false);
+    assert.ok(report.reasons.some(x => /direction-opposition/.test(x)), JSON.stringify(report.reasons));
+    assert.equal(m.areConnectorDirectionsOpposing(a, b), false);
+    assert.ok(Math.abs(m.connectorDirectionDot(a, b) - 1) < 1e-9);
+  });
+  test("compatibility rejects perpendicular connectors (direction-opposition)", () => {
+    const a = connector("A", [0, 0, 0], [1, 0, 0], 0.1, { flowDirection: "out" });
+    const b = connector("B", [1, 0, 0], [0, 1, 0], 0.1, { flowDirection: "in" });
+    const report = m.evaluateConnectorCompatibility(a, b);
+    assert.equal(report.compatible, false);
+    assert.ok(report.reasons.some(x => /direction-opposition/.test(x)), JSON.stringify(report.reasons));
+    assert.ok(Math.abs(m.connectorDirectionDot(a, b)) < 1e-9);
+  });
+  test("compatibility tolerates 20° misalignment but rejects 40° (30° opposition tolerance)", () => {
+    const a = connector("A", [0, 0, 0], [1, 0, 0], 0.1, { flowDirection: "out" });
+    const within = connector("B", [1, 0, 0], [Math.cos(160 * Math.PI / 180), Math.sin(160 * Math.PI / 180), 0], 0.1, { flowDirection: "in" });
+    assert.equal(m.evaluateConnectorCompatibility(a, within).compatible, true);
+    assert.equal(m.areConnectorDirectionsOpposing(a, within), true);
+    const beyond = connector("C", [1, 0, 0], [Math.cos(140 * Math.PI / 180), Math.sin(140 * Math.PI / 180), 0], 0.1, { flowDirection: "in" });
+    const report = m.evaluateConnectorCompatibility(a, beyond);
+    assert.equal(report.compatible, false);
+    assert.ok(report.reasons.some(x => /direction-opposition/.test(x)), JSON.stringify(report.reasons));
+  });
+  test("preview rejects a same-direction pair and relationship creation throws", () => {
+    const a = connector("A", [0, 0, 0], [1, 0, 0], 0.1, { flowDirection: "out" });
+    const b = connector("B", [1, 0, 0], [1, 0, 0], 0.1, { flowDirection: "in" });
+    const preview = m.previewMepConnection(a, b);
+    assert.equal(preview.valid, false);
+    assert.ok(preview.reasons.some(x => /direction-opposition/.test(x)));
+    assert.throws(() => m.createConnectorRelationship(a, b, [a.worldOrigin, b.worldOrigin], []), /direction-opposition/);
+    assert.equal(a.engaged, false);
+    assert.equal(b.engaged, false);
+  });
+  test("topology gate blocks a same-direction connection and passes a clean opposing pair", () => {
+    const a = connector("A", [0, 0, 0], [1, 0, 0], 0.1, { flowDirection: "out" });
+    const b = connector("B", [2, 0, 0], [1, 0, 0], 0.1, { flowDirection: "in" });
+    a.engaged = true; a.connectedTo = "B"; b.engaged = true; b.connectedTo = "A";
+    const issues = m.validateMepNetworkTopology([a, b], [edge("same-dir", a, b)]);
+    assert.ok(issues.some(x => x.code === "connector-compatibility" && x.message.includes("direction-opposition")), JSON.stringify(issues));
+    assert.throws(() => m.assertTopologyCommitReady(issues), /MEP topology commit blocked.*connector-compatibility/);
+    assert.ok(m.topologyCommitIssues(issues).some(x => x.code === "connector-compatibility"));
+    // Clean opposing pair: no blocking issues, gate passes.
+    const c = connector("C", [0, 0, 0], [1, 0, 0], 0.1, { flowDirection: "out" });
+    const d = connector("D", [2, 0, 0], [-1, 0, 0], 0.1, { flowDirection: "in" });
+    const conn = m.createConnectorRelationship(c, d, [c.worldOrigin, d.worldOrigin], []);
+    const cleanIssues = m.validateMepNetworkTopology([c, d], [conn]);
+    assert.equal(m.topologyCommitIssues(cleanIssues).length, 0, JSON.stringify(cleanIssues));
+    m.assertTopologyCommitReady(cleanIssues);
+  });
+  test("topology gate does not block on disconnected-equipment alone (review item, not corruption)", () => {
+    const a = connector("A", [0, 0, 0], [1, 0, 0]);
+    const issues = m.validateMepNetworkTopology([a], []);
+    assert.ok(issues.some(x => x.code === "disconnected-equipment"));
+    assert.equal(m.topologyCommitIssues(issues).length, 0);
+    m.assertTopologyCommitReady(issues);
+  });
+
   console.log(`=== MEP connector tests: ${pass} passed, ${fail} failed ===`);
   process.exitCode = fail ? 1 : 0;
 } finally { fs.rmSync(out, { recursive: true, force: true }); }
