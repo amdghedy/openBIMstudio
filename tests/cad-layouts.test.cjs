@@ -208,6 +208,20 @@ t("undo of a delete restores the deleted entities", () => {
   assert.deepStrictEqual(next, [a, b]);
 });
 
+t("P0-06: undo of a delete with recorded indices restores the original order (not append)", () => {
+  const a = line(0, 0, 10, 0), b = line(0, 0, 0, 10), c = line(10, 0, 10, 10), d = line(10, 10, 0, 10);
+  // b (index 1) and d (index 3) were erased from [a, b, c, d]; undo must
+  // put them back where they were, not append them at the end.
+  const next = P.undoEntityList([a, c], { type: "delete", entities: [b, d], indices: [1, 3] });
+  assert.deepStrictEqual(next, [a, b, c, d]);
+});
+
+t("P0-06: delete-undo indices are honoured even when recorded out of order", () => {
+  const a = line(0, 0, 10, 0), b = line(0, 0, 0, 10), c = line(10, 0, 10, 10), d = line(10, 10, 0, 10);
+  const next = P.undoEntityList([a, c], { type: "delete", entities: [d, b], indices: [3, 1] });
+  assert.deepStrictEqual(next, [a, b, c, d]);
+});
+
 t("redo of a delete removes the deleted entities again", () => {
   const a = line(0, 0, 10, 0), b = line(0, 0, 0, 10);
   const next = P.redoEntityList([a, b], { type: "delete", entities: [b] });

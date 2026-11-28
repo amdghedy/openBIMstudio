@@ -388,9 +388,9 @@ function connector(owner, name, opts = {}) {
 
 t("mep: compatibility enforces domain/size/flow (never proximity alone)", () => {
   const pumpOut = connector("pump", "out", { flow: "out", size: 0.05 });
-  const pipeIn = connector("pipe", "in", { flow: "in", size: 0.05, origin: [1, 0, 0] });
-  const ductIn = connector("duct", "in", { flow: "in", domain: "duct", origin: [1, 0, 0] });
-  const bigIn = connector("big", "in", { flow: "in", size: 0.15, origin: [1, 0, 0] });
+  const pipeIn = connector("pipe", "in", { flow: "in", size: 0.05, origin: [1, 0, 0], dir: [-1, 0, 0] });
+  const ductIn = connector("duct", "in", { flow: "in", domain: "duct", origin: [1, 0, 0], dir: [-1, 0, 0] });
+  const bigIn = connector("big", "in", { flow: "in", size: 0.15, origin: [1, 0, 0], dir: [-1, 0, 0] });
   const doubleIn = connector("x", "in", { flow: "in", size: 0.05, origin: [1, 0, 0] });
   assert(mepc.evaluateConnectorCompatibility(pumpOut, pipeIn).compatible);
   assert(!mepc.evaluateConnectorCompatibility(pumpOut, ductIn).compatible, "domain mismatch");
@@ -421,7 +421,7 @@ t("mep: fittings — elbows at direction changes, reducer for size jumps", () =>
 
 t("mep: topology validation catches loops, disconnection, size jumps", () => {
   const A = connector("A", "out");
-  const B = connector("B", "in", { flow: "in", origin: [1, 0, 0] });
+  const B = connector("B", "in", { flow: "in", origin: [1, 0, 0], dir: [-1, 0, 0] });
   const conn = mepc.createConnectorRelationship(A, B, [[0, 0, 0], [1, 0, 0]], []);
   assert(A.engaged && B.engaged);
   // Loop: connect B back to A — blocked (engaged).
@@ -429,7 +429,7 @@ t("mep: topology validation catches loops, disconnection, size jumps", () => {
   assert(!preview.valid && preview.reasons.some((r) => r.includes("engaged")));
   // Disconnected equipment + size jump without fitting.
   const C = connector("C", "out", { size: 0.05 });
-  const D = connector("D", "in", { flow: "in", size: 0.1, origin: [5, 0, 0] });
+  const D = connector("D", "in", { flow: "in", size: 0.1, origin: [5, 0, 0], dir: [-1, 0, 0] });
   const conn2 = { ...mepc.createConnectorRelationship(C, D, [[0, 0, 0], [5, 0, 0]], []), fittings: [] };
   const connectors = [A, B, C, D, connector("E", "in", { origin: [9, 9, 9] })];
   // Rebuild C/D as unengaged copies for topology input consistency.

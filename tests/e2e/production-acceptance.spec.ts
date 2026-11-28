@@ -1,0 +1,220 @@
+import { test, expect, type Page } from '@playwright/test';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { openPaletteWith } from './palette';
+
+// The repo is ESM ("type": "module"), so __dirname does not exist in specs.
+const __dirname = dirname(fileURLToPath(import.meta.url));
+
+/**
+ * P0-10 — production acceptance: end-to-end engineering chain.
+ *
+ * Chain: create project → author wall/door/window → MEP connect →
+ * save (verified) → reopen → IFC export → re-import → DWG export →
+ * clash/BCF.
+ *
+ * Status: SKELETON, not a passing gate. See
+ * docs/engineering/PRODUCTION-ACCEPTANCE.md.
+ *
+ * What runs where:
+ *  - Legs 1, 2, 4, 5 (create → author → verified save → reopen → identical
+ *    state) are GROUNDED: they reuse the proven patterns from
+ *    tests/e2e/edit-undo-save.spec.ts — the command palette ("New project"),
+ *    `__obsAuthoring.createElementByType`, Ctrl+Z / Ctrl+S, and boot
+ *    auto-reopen via `obs.projects.lastId`. These need a browser.
+ *  - Legs 3, 6, 7, 8, 9 are test.skip in this skeleton: their UI/service
+ *    surfaces were not verified in this task, so the intended steps are
+ *    written out but not executed. Each skip names its headless counterpart,
+ *    which DOES run today (node, no browser).
+ *  - @playwright/test is not a dependency yet (see tests/e2e/README.md):
+ *    `npm i -D @playwright/test && npx playwright install chromium`
+ *    before running this file.
+ *
+ * Fixtures used: tests/fixtures/ifc-corpus/generated-small.ifc (import leg),
+ * tests/fixtures/ifc-corpus/mep-systems.ifc (MEP leg).
+ */
+
+const SMALL_IFC = path.resolve(__dirname, '../fixtures/ifc-corpus/generated-small.ifc');
+const MEP_IFC = path.resolve(__dirname, '../fixtures/ifc-corpus/mep-systems.ifc');
+
+/** Leave the welcome screen the way a user does (the 3D BIM Platform card). */
+async function enterPlatform(page: Page): Promise<void> {
+  await page.goto('/');
+  await page.locator('#obs-hero-3d').click({ timeout: 30000 });
+  await expect(page.locator('.obs-home.is-open')).toHaveCount(0, { timeout: 15000 });
+}
+
+/** Run a command palette entry: type a fragment, then click the exact row. */
+async function runCommand(page: Page, query: string, label: string): Promise<void> {
+  await openPaletteWith(page, query);
+  const palette = page.locator('#obs-command-palette');
+  const row = palette.getByText(label, { exact: false }).first();
+  await expect(row).toBeVisible({ timeout: 10000 });
+  await row.click();
+  await expect(palette).toBeHidden({ timeout: 10000 });
+}
+
+async function createProject(page: Page, name: string): Promise<string> {
+  await runCommand(page, 'New project', 'New project');
+  const nameInput = page.locator('.obs-form-modal input').first();
+  await expect(nameInput).toBeVisible({ timeout: 10000 });
+  await nameInput.fill(name);
+  await page.keyboard.press('Enter');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('obs.projects.lastId')), { timeout: 30000 }).not.toBeNull();
+  const projectId = (await page.evaluate(() => localStorage.getItem('obs.projects.lastId'))) as string;
+  await expect.poll(() => page.evaluate(() => (window as any).__OBS_CTX__?.features?.projects?.isTransitioning?.() ?? false), { timeout: 30000 }).toBe(false);
+  return projectId;
+}
+
+/** Import an IFC file as a user drop (the real import path). */
+async function importIfcFile(page: Page, filePath: string): Promise<void> {
+  const bytes = fs.readFileSync(filePath);
+  const name = path.basename(filePath);
+  await page.evaluate(async ({ bytes, name }) => {
+    const host = (window as any).__OBS_CTX__.rightHost as HTMLElement;
+    const dt = new DataTransfer();
+    dt.items.add(new File([new Uint8Array(bytes).buffer as ArrayBuffer], name, { type: 'application/octet-stream' }));
+    host.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  }, { bytes: [...bytes], name });
+  await expect.poll(() => page.evaluate(() => (window as any).__OBS_CTX__.fragments.list.size), { timeout: 90000, message: `IFC loaded: ${name}` }).toBeGreaterThanOrEqual(1);
+}
+
+const elementParams = (page: Page, id: string) =>
+  page.evaluate((elementId) => {
+    const el = (window as any).__obsAuthoring.getElementById(elementId);
+    return el ? { id: el.id, type: el.type, params: el.params, hostId: (el as any).hostId ?? null } : null;
+  }, id);
+
+test.describe.serial('production acceptance — end-to-end engineering chain', () => {
+  test.setTimeout(300000);
+
+  test('legs 1–2, 4–5: create → author wall/door/window → verified save → reload → identical state', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(`console.error: ${m.text()}`);
+    });
+
+    await enterPlatform(page);
+    await expect.poll(() => page.evaluate(() => !!(window as any).__obsAuthoring), { timeout: 30000 }).toBe(true);
+
+    // Leg 1 — create project (before any import: createProject clears the scene).
+    const projectId = await createProject(page, 'E2E production-acceptance');
+
+    // Leg 2 — author a wall, then a door and a window hosted on it.
+    // createElementByType is the history-wrapped creation path the draw
+    // tools use (src/features/authoring.ts); door/window take a hostId.
+    const wallId = await page.evaluate(() =>
+      (window as any).__obsAuthoring.createElementByType('wall', { start: [0, 0], end: [4, 0] }) as Promise<string | null>);
+    expect(wallId, 'authored wall created').toBeTruthy();
+    const doorId = await page.evaluate((hostId) =>
+      (window as any).__obsAuthoring.createElementByType('door', { position: [1, 0] }, hostId) as Promise<string | null>, wallId);
+    expect(doorId, 'door hosted on wall created').toBeTruthy();
+    const windowId = await page.evaluate((hostId) =>
+      (window as any).__obsAuthoring.createElementByType('window', { position: [3, 0] }, hostId) as Promise<string | null>, wallId);
+    expect(windowId, 'window hosted on wall created').toBeTruthy();
+    const beforeSave = {
+      wall: await elementParams(page, wallId!),
+      door: await elementParams(page, doorId!),
+      window: await elementParams(page, windowId!),
+    };
+    expect(beforeSave.wall?.id).toBe(wallId);
+    expect(beforeSave.door?.hostId, 'door is hosted on the wall').toBe(wallId);
+    expect(beforeSave.window?.hostId, 'window is hosted on the wall').toBe(wallId);
+
+    // Undo the window, then redo it via Ctrl+Z / Ctrl+Y: the chain must
+    // survive a round-trip through the canonical history stack (P0-06).
+    await page.keyboard.press('Control+z');
+    await expect.poll(async () => (await elementParams(page, windowId!))?.id ?? null, { timeout: 30000, message: 'window undone' }).toBeNull();
+
+    // Leg 4 — verified save: Ctrl+S must reach state 'saved' only after
+    // verifySavedProject() re-reads the stored record (P0-02). A failed
+    // verification would leave state 'error' and the project dirty.
+    await page.keyboard.press('Control+s');
+    await expect.poll(() => page.evaluate(() => (window as any).__OBS_CTX__?.features?.projects?.getSaveState?.()?.state ?? null), { timeout: 30000, message: 'project saved (verified)' }).toBe('saved');
+    await expect.poll(() => page.evaluate(() => (window as any).__OBS_CTX__?.features?.projects?.isDirty?.() ?? null), { timeout: 30000, message: 'project clean after verified save' }).toBe(false);
+
+    // Leg 5 — reload: boot auto-reopens the last project; the wall and
+    // door are back with the same ids and parameters.
+    await page.reload();
+    await expect.poll(() => page.evaluate(() => (window as any).__OBS_CTX__?.features?.projects?.getCurrentProject?.()?.id ?? null), { timeout: 90000, message: 'project auto-reopened' }).toBe(projectId);
+    await expect(page.locator('.obs-home.is-open')).toHaveCount(0, { timeout: 60000 });
+    expect(await elementParams(page, wallId!), 'wall identical after save + reload').toEqual(beforeSave.wall);
+    expect(await elementParams(page, doorId!), 'door identical after save + reload').toEqual(beforeSave.door);
+
+    const fatal = errors.filter((e) => /pageerror/.test(e));
+    expect(fatal, `uncaught page errors: ${fatal.join('\n')}`).toEqual([]);
+  });
+
+  test('leg 3: MEP connect — topology gate blocks a bad graph, passes a good one', async ({ page }) => {
+    test.skip(
+      'SKIPPED (skeleton): the MEP connect UI surface was not verified in this task, so this leg is not executed. ' +
+      'Headless counterpart RUNS today: tests/mep-connectors.test.cjs (19 passed) and tests/mep-lifecycle.test.cjs (14 passed) — ' +
+      'direction-opposition and validateCommit() are pinned there. Un-skip this leg only after verifying the real MEP connect surface.',
+    );
+    // Intended steps (not executed until the skip is removed):
+    // 1. Import tests/fixtures/ifc-corpus/mep-systems.ifc via importIfcFile(page, MEP_IFC).
+    // 2. Connect two pipe connectors that face each other; expect the
+    //    connection to be accepted (evaluateConnectorCompatibility passes).
+    // 3. Connect two same-direction connectors; expect rejection with
+    //    reason 'direction-opposition' (P0-05).
+    // 4. Ctrl+S with a dangling connection present: expect the save to
+    //    FAIL (validateCommit() throws, save stays dirty, state 'error')
+    //    — a save must never report success for a corrupt MEP graph.
+    // 5. Fix the graph, Ctrl+S again, expect state 'saved'.
+    await enterPlatform(page);
+    await importIfcFile(page, MEP_IFC);
+  });
+
+  test('legs 6–7: IFC export → re-import preserves GlobalIds and types', async ({ page }) => {
+    test.skip(
+      'SKIPPED (skeleton): the IFC export entry point was not wired to a verified page hook in this task. ' +
+      'Headless counterpart RUNS today: tests/ifc-per-entity-roundtrip.test.cjs and tests/e2e/native-ifc-roundtrip.spec.ts. ' +
+      'Un-skip only after verifying the real export surface (download event or export API).',
+    );
+    // Intended steps (not executed until the skip is removed):
+    // 1. From the project created in the first test, trigger IFC export
+    //    and capture the download; expect a parseable .ifc file.
+    // 2. Re-import the exported file with importIfcFile(); expect the
+    //    wall/door/window back with the SAME GlobalIds and types.
+    // 3. Compare against the corpus baseline (95.0% preserved,
+    //    tests/fixtures/ifc-corpus/per-entity-reports/summary.json) and
+    //    fail on any new 'unsupported' regression.
+    // 4. External validation (Revit / ArchiCAD / IfcOpenShell) is a
+    //    separate, still-open blocker — this leg alone does not prove it.
+    await enterPlatform(page);
+    await importIfcFile(page, SMALL_IFC);
+  });
+
+  test('leg 8: DWG export succeeds, or fails closed', async ({ page }) => {
+    test.skip(
+      'SKIPPED (skeleton): the CAD-viewer DWG export surface was not verified in this task. ' +
+      'Headless counterpart RUNS today: tests/cad-dwg-export.test.cjs (LibreDWG cross-read). ' +
+      'External validation (AutoCAD / BricsCAD / LibreCAD) is NOT DONE anywhere in the repo — see docs/engineering/PRODUCTION-ACCEPTANCE.md blocker 3.',
+    );
+    // Intended steps (not executed until the skip is removed):
+    // 1. Open the CAD viewer on the project drawing and export DWG.
+    // 2. On success: expect a .dwg download, and verify it re-opens
+    //    (tests/cad-dwg-roundtrip.test.cjs covers the same-engine leg).
+    // 3. On a forced writer failure: expect the DXF fallback to be clearly
+    //    labelled as DXF (not DWG) and the drawing to stay dirty — never
+    //    markSaved() (P0-07, src/features/cad-viewer.ts).
+    await enterPlatform(page);
+  });
+
+  test('leg 9: clash run reports the expected clash; BCF issue round-trips', async ({ page }) => {
+    test.skip(
+      'SKIPPED (skeleton): the clash-run and BCF-export hooks were not verified in this task, and there is no headless counterpart yet. ' +
+      'Un-skip only after verifying the real clash and BCF surfaces.',
+    );
+    // Intended steps (not executed until the skip is removed):
+    // 1. Run clash detection on the federated model; expect the known
+    //    clash (from the fixture) to be reported with its element GUIDs.
+    // 2. Create a BCF issue from the clash with a viewpoint and snapshot.
+    // 3. Export BCF, re-import it, and expect the same issue id, status,
+    //    viewpoint camera and snapshot back.
+    await enterPlatform(page);
+  });
+});

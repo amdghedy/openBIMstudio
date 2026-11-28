@@ -5,10 +5,17 @@
  * continue. It must be refused instead.
  *
  * Policy:
- *  - Default bind is loopback (127.0.0.1). Token optional for local dev.
+ *  - Default bind is loopback (127.0.0.1).
  *  - Any non-loopback bind REQUIRES OBS_SERVER_TOKEN (>= 16 chars) AND an
  *    explicit OBS_ALLOWED_ORIGINS list (no "*", at least one https:// or
  *    explicitly-listed http origin). Missing/weak → startup refused.
+ *  - Loopback ALSO requires a strong OBS_SERVER_TOKEN, unless the operator
+ *    explicitly opts into unauthenticated local development with
+ *    OBS_DEV_UNSAFE_TOKENLESS=1. The flag is loopback-only: it never
+ *    bypasses the non-loopback requirements, and the server logs a loud
+ *    warning while it is active. Any process on the machine (and, on a
+ *    shared machine, any local user) can reach a loopback server, so
+ *    "loopback" is not a trust boundary — tokenless loopback was G2.
  *  - HTTPS itself is terminated by a reverse proxy in network deployments
  *    (documented in docs/engineering/BASELINE.md and deployment guide).
  */
@@ -48,12 +55,22 @@ export function parseExplicitOrigins(raw) {
 
 /**
  * Decide whether the server may start. Pure — no process access.
- * @returns {{ ok: true, host: string, token: string, origins: string[] }
+ * @param {{ host?: string, token?: string, allowedOrigins?: string,
+ *   devUnsafeTokenless?: boolean | string }} opts — `devUnsafeTokenless`
+ *   is OBS_DEV_UNSAFE_TOKENLESS ("1" to enable). It only ever permits
+ *   tokenless LOOPBACK; it never bypasses non-loopback requirements.
+ * @returns {{ ok: true, host: string, token: string, origins: string[],
+ *   devTokenless: boolean }
  *          | { ok: false, reason: string }}
  */
-export function resolveStartupConfig({ host, token, allowedOrigins }) {
+export function resolveStartupConfig({ host, token, allowedOrigins, devUnsafeTokenless }) {
   const h = String(host ?? "127.0.0.1").trim();
   const loopback = isLoopbackHost(h);
+  // Explicit opt-in only: the string "1" (or boolean true from a caller
+  // that already parsed env). Any other value — including "0", "true",
+  // "yes" — is NOT an opt-in, so a stray env value cannot silently
+  // disable authentication.
+  const devTokenless = devUnsafeTokenless === true || devUnsafeTokenless === "1" || devUnsafeTokenless === 1;
 
   if (!loopback) {
     if (!token) {
@@ -81,11 +98,37 @@ export function resolveStartupConfig({ host, token, allowedOrigins }) {
           `origin allow-list (${origins.reason}).`,
       };
     }
-    return { ok: true, host: h, token, origins: origins.origins };
+    return { ok: true, host: h, token, origins: origins.origins, devTokenless: false };
   }
 
-  // Loopback: token optional; explicit origins optional (local defaults apply).
+  // Loopback: a token is required unless the operator explicitly opted
+  // into unauthenticated local development (G2). A present token must
+  // be strong — a weak token on loopback is no better than none, and
+  // any local process can reach the server.
   const origins = allowedOrigins ? parseExplicitOrigins(allowedOrigins) : { ok: true, origins: null };
   if (!origins.ok) return { ok: false, reason: origins.reason };
-  return { ok: true, host: h, token: token || "", origins: origins.origins };
+  if (!token) {
+    if (!devTokenless) {
+      return {
+        ok: false,
+        reason:
+          `Refusing to bind ${h} without OBS_SERVER_TOKEN: even a loopback ` +
+          `server is reachable by any process on this machine, so it is ` +
+          `not a trust boundary. Set OBS_SERVER_TOKEN (minimum 16 ` +
+          `characters, not a trivial value), or set ` +
+          `OBS_DEV_UNSAFE_TOKENLESS=1 for local development only — ` +
+          `never on a shared machine or with a non-loopback bind.`,
+      };
+    }
+    return { ok: true, host: h, token: "", origins: origins.origins, devTokenless: true };
+  }
+  if (!tokenIsStrong(token)) {
+    return {
+      ok: false,
+      reason:
+        `Refusing to bind ${h}: OBS_SERVER_TOKEN is set but too weak ` +
+        `(minimum 16 characters, not a trivial value).`,
+    };
+  }
+  return { ok: true, host: h, token, origins: origins.origins, devTokenless: false };
 }

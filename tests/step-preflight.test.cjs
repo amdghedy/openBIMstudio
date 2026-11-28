@@ -29,6 +29,23 @@ const mdir = path.join(dir, "malformed");
 for (const f of fs.readdirSync(mdir).filter((x) => x.endsWith(".ifc"))) {
   t(`malformed regression fixture rejected before the parser: ${f}`, () => { const r = preflightStep(new Uint8Array(fs.readFileSync(path.join(mdir, f)))); assert.strictEqual(r.ok, false); assert.ok(r.reason); });
 }
+// P0-08: the four malformed fixtures are named here individually, not
+// only via the readdir loop above — deleting or renaming one must fail
+// loudly instead of silently dropping it from the loop. All four are
+// confirmed web-ifc OpenModel hangs without the pre-flight (#231);
+// the manifest (tests/fixtures/ifc-corpus/manifest.json) also lists
+// each with its expectedReason.
+for (const [f, reason] of [
+  ["broken-enum-min.ifc", /not an enumeration/i],
+  ["broken-enum-shift-min.ifc", /not an enumeration/i],
+  ["truncated-in-string-min.ifc", /Unterminated 'string'/],
+  ["unterminated-string-min.ifc", /Unterminated 'string'/],
+]) t(`P0-08 malformed fixture rejected with its documented reason: ${f}`, () => {
+  const r = preflightStep(new Uint8Array(fs.readFileSync(path.join(mdir, f))));
+  assert.strictEqual(r.ok, false, `${f} was accepted`);
+  assert.match(String(r.reason), reason, `${f}: ${JSON.stringify(r)}`);
+  assert.ok(Number.isFinite(r.line) && r.line > 0, `${f}: no line number reported`);
+});
 t("deterministic mutations: never throws; linear time on a 20 MB file", () => {
   let s = 12345; const rnd = (m) => (s = (1103515245 * s + 12345) & 0x7fffffff) % m;
   const seed = fs.readFileSync(path.join(dir, good[0]));

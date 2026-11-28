@@ -77,6 +77,152 @@ export function storeUpload(uploadsDir, { buffer, originalName, ext, note }) {
   return meta;
 }
 
+/** Total bytes currently stored under `uploadsDir` (upload files only —
+ * `.json` sidecars are excluded; in-flight `.tmp` files are included, so
+ * a quota check cannot be evaded by starting many uploads at once).
+ * Returns 0 when the directory does not exist or cannot be read. */
+export function uploadDirUsageBytes(uploadsDir) {
+  let entries = [];
+  try { entries = fs.readdirSync(uploadsDir); } catch { return 0; }
+  let total = 0;
+  for (const name of entries) {
+    if (name.endsWith(".json")) continue;
+    try { total += fs.statSync(path.join(uploadsDir, name)).size; } catch { /* gone mid-scan */ }
+  }
+  return total;
+}
+
+const SNIFF_HEAD_BYTES = 4096; // DXF sniffing reads up to 4 KB; IFC/DWG need far less.
+
+/**
+ * Stream an upload straight to disk instead of buffering it in memory
+ * (G6). Previously the convert handler buffered up to 200 MB per upload
+ * before the signature check — a few concurrent uploads could exhaust
+ * the process heap. This function:
+ *   - writes to `<id>.tmp` and renames to the opaque id only after the
+ *     whole stream is received AND the signature check passes, so a
+ *     rejected upload never leaves a readable file behind;
+ *   - keeps only the first 4 KB in memory, for the signature sniff;
+ *   - enforces `maxBytes` while streaming: on overflow it stops
+ *     consuming (the socket is left paused, exactly like the old
+ *     readBodyBuffer path — the request stream is NOT destroyed, so the
+ *     caller's 413/429 response still arrives) and removes the temp file;
+ *   - honours write backpressure (pauses the input when the disk writer
+ *     is full), so memory stays bounded regardless of upload size.
+ *
+ * Returns `{ ok: true, meta, signatureChecked }`, or `{ ok: false, reason:
+ * "too-large" | "bad-signature" | "read-failed", note?, size? }`.
+ * THROWS only for unexpected storage failures (e.g. the uploads
+ * directory cannot be created/written) — the caller lets those reach
+ * the handler guard, which answers a generic 500. A client that aborts
+ * mid-upload is a `read-failed`, not a server error.
+ */
+export function storeUploadStream(uploadsDir, input, { originalName, ext, maxBytes = 200 * 1024 * 1024 }) {
+  return new Promise((resolve, reject) => {
+    // mkdir failure is an unexpected storage error: throw (reject) so the
+    // caller answers 500, never a success.
+    fs.mkdirSync(uploadsDir, { recursive: true });
+    const id = createUploadId();
+    const tmpPath = path.join(uploadsDir, `${id}.tmp`);
+    const finalPath = path.join(uploadsDir, id);
+    const safeName = String(originalName ?? "upload").split(/[\\/]/).pop().slice(0, 120);
+    const out = fs.createWriteStream(tmpPath);
+    let size = 0;
+    let headLen = 0;
+    const headChunks = [];
+    let settled = false;
+
+    const cleanupTmp = () => { try { fs.rmSync(tmpPath, { force: true }); } catch { /* ignore */ } };
+    const settle = (result) => {
+      if (settled) return;
+      settled = true;
+      input.removeAllListeners("data");
+      input.removeAllListeners("end");
+      input.removeAllListeners("error");
+      resolve(result);
+    };
+    const failStorage = (error) => {
+      if (settled) return;
+      settled = true;
+      input.removeAllListeners("data");
+      input.removeAllListeners("end");
+      input.removeAllListeners("error");
+      cleanupTmp();
+      reject(error);
+    };
+    out.on("error", failStorage);
+
+    input.on("data", (chunk) => {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      size += buf.length;
+      if (size > maxBytes) {
+        // Stop consuming; do NOT destroy the request stream — destroying
+        // the socket would kill the 413/429 response too (see the old
+        // readBodyBuffer comment). The handler answers, and Node closes
+        // the connection because the request stream is incomplete.
+        input.removeAllListeners("data");
+        try { out.destroy(); } catch { /* ignore */ }
+        cleanupTmp();
+        settle({ ok: false, reason: "too-large", size });
+        return;
+      }
+      if (headLen < SNIFF_HEAD_BYTES) {
+        const take = Math.min(buf.length, SNIFF_HEAD_BYTES - headLen);
+        headChunks.push(buf.subarray(0, take));
+        headLen += take;
+      }
+      // Backpressure: pause the socket while the disk writer drains,
+      // so a fast client cannot grow the in-memory write buffer.
+      if (!out.write(buf)) {
+        input.pause();
+        out.once("drain", () => { try { input.resume(); } catch { /* ignore */ } });
+      }
+    });
+    input.on("end", () => {
+      input.removeAllListeners("data");
+      input.removeAllListeners("error");
+      out.end(() => {
+        if (settled) return;
+        const head = Buffer.concat(headChunks);
+        const sig = sniffSignature(head, String(ext || "").toLowerCase());
+        if (!sig.ok) {
+          cleanupTmp();
+          settle({ ok: false, reason: "bad-signature", note: sig.note, size });
+          return;
+        }
+        try {
+          fs.renameSync(tmpPath, finalPath);
+        } catch (error) {
+          cleanupTmp();
+          failStorage(error);
+          return;
+        }
+        const meta = {
+          id,
+          originalName: safeName,
+          ext: String(ext || "").toLowerCase(),
+          size,
+          receivedAt: new Date().toISOString(),
+          signatureNote: sig.note ?? null,
+        };
+        try {
+          fs.writeFileSync(path.join(uploadsDir, `${id}.json`), JSON.stringify(meta, null, 2));
+        } catch (error) {
+          try { fs.rmSync(finalPath, { force: true }); } catch { /* ignore */ }
+          failStorage(error);
+          return;
+        }
+        settle({ ok: true, meta, signatureChecked: sig.signatureChecked });
+      });
+    });
+    input.on("error", () => {
+      try { out.destroy(); } catch { /* ignore */ }
+      cleanupTmp();
+      settle({ ok: false, reason: "read-failed", size });
+    });
+  });
+}
+
 /** Read an upload + metadata by opaque id (ids are strict-validated by caller). */
 export function readUpload(uploadsDir, id) {
   const metaPath = path.join(uploadsDir, `${id}.json`);

@@ -16,6 +16,16 @@
  * malformed results JSON, missing large-fixture entry, non-finite metric — is a FAILURE, never a skip.
  * Checks not required are reported as SKIPPED (visibly) when their input is absent, but still fail on a breach.
  * OBS_BENCH_ROOT overrides the repository root (used by tests).
+ *
+ * xlarge scale target (bench/BENCHMARKS.md §9, P0-09): `--require xlarge`
+ * gates the 20,398-element fixture — load ≤ 60 s, heap ≤ 1,500 MB, and
+ * the reported element count must equal exactly 20,398 (fewer means the
+ * import dropped elements and the run is invalid). The check is NOT in
+ * the default `--require` set: it needs a GPU runner / local run with
+ * the generated fixture (bench/fixtures/xlarge.ifc, not checked in), so
+ * requiring it on every CI run would fail-closed on missing input
+ * forever. When it IS required, a missing xlarge entry is a failure,
+ * exactly like the other checks.
  */
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import path from "node:path";
@@ -93,6 +103,30 @@ function readJson(file) {
       const maxS = budget.import?.maxSeconds ?? 60;
       if (med / 1000 <= maxS) ok(`node parse large ${(med / 1000).toFixed(2)} s ≤ ${maxS} s`);
       else fail(`node parse large ${(med / 1000).toFixed(2)} s > ${maxS} s`);
+    }
+  }
+}
+
+// ── xlarge scale target (bench/BENCHMARKS.md §9, P0-09) ────────────────
+{
+  const r = readJson(path.join(resultsDir, `${brName}.json`));
+  if (r.error) missing("xlarge", `${brName}.json ${r.error}`);
+  else {
+    const x = r.value.suites?.["ifc-load"]?.xlarge;
+    if (!x) missing("xlarge", "no xlarge entry in suites.ifc-load — generate bench/fixtures/xlarge.ifc and run bench-browser --sizes xlarge");
+    else if (!finite(x.loadTotalMs) || x.loadTotalMs <= 0) fail(`xlarge: loadTotalMs invalid (${x.loadTotalMs})`);
+    else {
+      const maxS = budget.import?.maxSeconds ?? 60;
+      if (x.loadTotalMs / 1000 <= maxS) ok(`xlarge load ${(x.loadTotalMs / 1000).toFixed(1)} s ≤ ${maxS} s`);
+      else fail(`xlarge load ${(x.loadTotalMs / 1000).toFixed(1)} s > ${maxS} s`);
+      const maxMB = budget.import?.maxPeakMB ?? 1500;
+      if (!finite(x.heapAfterMB)) missing("xlarge", "heapAfterMB missing or non-finite");
+      else if (x.heapAfterMB <= maxMB) ok(`xlarge heap ${x.heapAfterMB} MB ≤ ${maxMB} MB`);
+      else fail(`xlarge heap ${x.heapAfterMB} MB > ${maxMB} MB`);
+      // The binding number is the element count: fewer than 20,398 means
+      // the import dropped elements and the run is invalid, not fast.
+      if (x.elements !== 20398) fail(`xlarge: elements must equal 20398, got ${x.elements}`);
+      else ok(`xlarge elements 20398`);
     }
   }
 }

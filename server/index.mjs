@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { parseAllowedOrigins, originAllowed, corsHeaders, SECURITY_HEADERS, validId, validClientId, safeDisplayName, boundedJsonValue, validateProjectBody, validateRoomActionBody, tokenOk, safeUploadName } from "./security.mjs";
 import { resolveStartupConfig } from "./startup-config.mjs";
-import { createRateLimiter, safeRateCheck, clientKey, correlationId, securityLog, redactFileName } from "./rate-limit.mjs";
+import { createRateLimiter, safeRateCheck, clientKey, correlationId, securityLog, redactFileName, parseTrustedProxies, createDailyByteQuota } from "./rate-limit.mjs";
 import { issueSseToken, verifySseToken, SSE_TOKEN_DEFAULT_TTL_MS, AGENT_SSE_ROOM, AGENT_SSE_SCOPE, ROOM_SSE_SCOPE } from "./sse-tokens.mjs";
 import { CentralStore } from "./central-store.mjs";
 import {
@@ -15,25 +15,43 @@ import {
   sweepExpiredBorrows,
 } from "./central-model.mjs";
 import { issueShareToken, verifyShareToken, isShareRole, clampShareTtlMs, SHARE_TOKEN_DEFAULT_TTL_MS } from "./share-tokens.mjs";
-import { sniffSignature, storeUpload, sweepExpired } from "./upload-store.mjs";
+import { storeUploadStream, uploadDirUsageBytes, readUpload, sweepExpired } from "./upload-store.mjs";
 import { findLastVerifiedBackup, quarantineFile, restoreBackup, snapshotOnLoad, writeJsonWithBackup } from "./backup.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-/* ── Fail-closed startup (remediation Phase 1.2) ─────────────────────────
- * Non-loopback bind without a strong token + explicit origin allow-list is
- * REFUSED (process exit), not warned. See server/startup-config.mjs.
+/* ── Fail-closed startup (remediation Phase 1.2, G2) ────────────────────
+ * A token is required even on loopback, unless the operator explicitly
+ * opts into unauthenticated local development with
+ * OBS_DEV_UNSAFE_TOKENLESS=1 (loopback only — it never bypasses the
+ * non-loopback requirements). See server/startup-config.mjs.
  */
 const CFG = resolveStartupConfig({
   host: process.env.HOST,
   token: process.env.OBS_SERVER_TOKEN,
   allowedOrigins: process.env.OBS_ALLOWED_ORIGINS,
+  devUnsafeTokenless: process.env.OBS_DEV_UNSAFE_TOKENLESS,
 });
 
 if (!CFG.ok) {
   console.error("[collab] STARTUP REFUSED: " + CFG.reason);
   process.exit(1);
 }
+
+if (CFG.devTokenless) {
+  console.error(
+    "[collab] WARNING: OBS_DEV_UNSAFE_TOKENLESS=1 — this server accepts " +
+      "unauthenticated requests from any local process. Local development " +
+      "only; never use on a shared machine or with a non-loopback bind.",
+  );
+}
+
+/* Trusted proxies (G3/G4): X-Forwarded-For is honoured ONLY when the
+ * direct socket peer is one of these (OBS_TRUSTED_PROXY, comma-separated
+ * IPs). Otherwise the socket peer is the client — a spoofed header is
+ * ignored. Empty = trust no proxy. All in-memory budgets are per-process
+ * (single-instance limitation, see server/rate-limit.mjs). */
+const TRUSTED_PROXIES = parseTrustedProxies(process.env.OBS_TRUSTED_PROXY);
 
 const dataDir = process.env.OBS_DATA_DIR || path.join(__dirname, "data");
 const projectsFile = path.join(dataDir, "projects.json");
@@ -76,6 +94,50 @@ const AGENT_MAX_PENDING = Number(process.env.OBS_AGENT_MAX_PENDING || 20);
 
 const httpRate = createRateLimiter({ windowMs: RATE_WINDOW_MS, max: RATE_MAX_GENERAL });
 const mutationRate = createRateLimiter({ windowMs: RATE_WINDOW_MS, max: RATE_MAX_MUTATION });
+/* Per-route budgets (G5): the general budget (300/min) is too coarse —
+ * one client polling convert status or minting shares could crowd out
+ * everyone else while staying under it. Each budget below is per route +
+ * per resolved client IP (see resolveClientIp: X-Forwarded-For is only
+ * honoured from a trusted proxy). All tunable for tests via env. */
+const RATE_MAX_SHARE_CREATE = Number(process.env.OBS_RATE_MAX_SHARE_CREATE || 10);
+const RATE_MAX_CONVERT_READ = Number(process.env.OBS_RATE_MAX_CONVERT_STATUS || 60);
+const RATE_MAX_READ = Number(process.env.OBS_RATE_MAX_READ || 120);
+const shareCreateRate = createRateLimiter({ windowMs: RATE_WINDOW_MS, max: RATE_MAX_SHARE_CREATE });
+const convertReadRate = createRateLimiter({ windowMs: RATE_WINDOW_MS, max: RATE_MAX_CONVERT_READ });
+const readRate = createRateLimiter({ windowMs: RATE_WINDOW_MS, max: RATE_MAX_READ });
+
+/* Upload quotas (G6): per-IP daily bytes + total bytes on disk. Defaults
+ * are generous for legitimate use (a 200 MB file is the per-upload cap,
+ * so 2 GB/day/IP is ~10 full-size uploads; 10 GB on disk is ~50) and
+ * overridable via env. Both are enforced BEFORE the body is consumed,
+ * and again as a streaming cap on the actual bytes received (the
+ * Content-Length header is advisory and may be absent on chunked
+ * uploads). Quotas are in-memory per process — see the single-instance
+ * note in server/rate-limit.mjs. */
+const UPLOAD_DAILY_BYTES_PER_IP = Number(process.env.OBS_UPLOAD_DAILY_BYTES_PER_IP || 2 * 1024 * 1024 * 1024);
+const UPLOAD_TOTAL_BYTES = Number(process.env.OBS_UPLOAD_TOTAL_BYTES || 10 * 1024 * 1024 * 1024);
+const uploadDailyQuota = createDailyByteQuota({ maxBytesPerDay: UPLOAD_DAILY_BYTES_PER_IP });
+
+/* APS manifest cache (G5): status polling used to hit the APS manifest
+ * endpoint on every poll. Manifests are cached ~10 s per URN, so a
+ * polling client costs one upstream call per 10 s no matter how fast it
+ * polls (the 60/min/IP convert-read budget is the second layer). */
+const CONVERT_MANIFEST_CACHE_MS = Number(process.env.OBS_CONVERT_MANIFEST_CACHE_MS || 10_000);
+const apsManifestCache = new Map(); // urn -> { at, manifest }
+
+/** Per-route rate check. Returns true when the request was refused with
+ * 429 (and the response already sent) — callers `return` immediately.
+ * Fails closed via safeRateCheck: a throwing limiter refuses. */
+function checkRouteRate(res, reqId, limiter, key, scope) {
+  const r = safeRateCheck(limiter, key);
+  if (!r.allowed) {
+    securityLog(console.log, "rate_limited", { requestId: reqId, scope });
+    res.setHeader("Retry-After", Math.ceil(r.retryAfterMs / 1000));
+    send(res, 429, { error: "Too many requests", requestId: reqId });
+    return true;
+  }
+  return false;
+}
 /* Failed-auth budget (#92 item 5): tighter than the general budget, and
  * keyed per route + IP, so credential guessing on one route is throttled
  * without blocking legitimate traffic on other routes. */
@@ -268,10 +330,11 @@ let shares = loadJson(sharesFile, {});
 /* Share links (differentiation item 1) — signed, single-room, role-scoped
  * tokens; see server/share-tokens.mjs. The registry is the revocation list:
  * a token whose sid has no live registry record does not authenticate.
- * The signing secret is the master token when one is configured; in
- * tokenless loopback mode it is an ephemeral per-process secret, so shares
- * created there do not survive a server restart (documented in the share
- * PR description — the loopback server has no durable secret to sign with).
+ * The signing secret is the master token. In the explicit dev-tokenless
+ * mode (OBS_DEV_UNSAFE_TOKENLESS=1, loopback only) it is an ephemeral
+ * per-process secret, so shares created there do not survive a server
+ * restart — and are only as trustworthy as unauthenticated loopback
+ * access itself, i.e. not at all outside local development.
  */
 const SHARE_SECRET = AUTH_TOKEN || randomUUID();
 
@@ -388,27 +451,6 @@ function readBody(req) {
       resolve(Buffer.concat(chunks).toString("utf8"));
     });
 
-    req.on("error", reject);
-  });
-}
-
-/** Streaming size-limited binary body read (uploads). Rejects early — the
- * connection stops being consumed as soon as the limit is exceeded, and the
- * handler answers 413 (see readBody); the socket is not destroyed first. */
-function readBodyBuffer(req) {
-  return new Promise((resolve, reject) => {
-    let size = 0;
-    const chunks = [];
-    req.on("data", (chunk) => {
-      size += chunk.length;
-      if (size > MAX_UPLOAD_BODY) {
-        req.removeAllListeners("data");
-        reject(Object.assign(new Error("Payload too large"), { code: "payload_too_large" }));
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on("end", () => resolve(Buffer.concat(chunks)));
     req.on("error", reject);
   });
 }
@@ -597,7 +639,7 @@ async function handleRequest(req, res) {
   const reqId = correlationId(req);
   res.obsReqId = reqId;
   res.setHeader("X-Request-Id", reqId);
-  const key = clientKey(req);
+  const key = clientKey(req, { trustedProxies: TRUSTED_PROXIES });
 
   // A page from another site must not be able to drive this server through the visitor's browser.
   if (allowedOrigin === false) {
@@ -732,6 +774,9 @@ async function handleRequest(req, res) {
    * further links or revoke other people's.
    */
   if (url.pathname === "/api/shares" && req.method === "POST") {
+    // Share creation mints credentials: 10/min/IP (G5), so a token holder
+    // cannot mint links in a loop.
+    if (checkRouteRate(res, reqId, shareCreateRate, `share-create|${key}`, "share-create")) return;
     let body = {};
     try {
       const raw = await readBody(req);
@@ -812,6 +857,9 @@ async function handleRequest(req, res) {
     if (!validId(id)) return send(res, 400, { error: "Invalid project id" });
 
     if (req.method === "GET") {
+      // Read budget (G5): 120/min/IP for project reads, so a polling
+      // client cannot crowd out writes under the general budget.
+      if (checkRouteRate(res, reqId, readRate, `project-get|${key}`, "project-get")) return;
       const project = projects[id];
 
       if (!project) {
@@ -1192,6 +1240,8 @@ async function handleRequest(req, res) {
   }
 
   if (url.pathname === "/api/agent/status" && req.method === "GET") {
+    // Read budget (G5): 120/min/IP, same as the other cheap GETs.
+    if (checkRouteRate(res, reqId, readRate, `agent-status|${key}`, "agent-status")) return;
     return send(res, 200, {
       studios: agentStudioClients.size,
       pending: agentPendingOrders.size,
@@ -1264,6 +1314,10 @@ async function handleRequest(req, res) {
     };
 
     if (req.method === "GET" && (sub === "state" || sub === "sync" || sub === "history" || sub === "audit" || sub === "")) {
+      // Read budget (G5): 120/min/IP for central reads — state/sync are
+      // the polling endpoints, so they get their own budget, not the
+      // shared mutation budget used by central POSTs.
+      if (checkRouteRate(res, reqId, readRate, `central-get|${key}`, "central-get")) return;
       if (sub === "state" || sub === "") {
         return send(res, 200, { ok: true, ...publicState(store.state) });
       }
@@ -1458,12 +1512,32 @@ function isConvertRoute(url, req) {
   return req.method === "GET" && /^\/api\/convert\/[^/]+\/(status|download)$/.test(url.pathname);
 }
 
+/** APS manifest fetch with a short per-URN cache (G5). A polling client
+ * must not cost one upstream APS call per poll: within
+ * CONVERT_MANIFEST_CACHE_MS the cached manifest is reused. Throws on a
+ * failed fetch, exactly like the uncached call did — callers answer 500. */
+async function fetchApsManifest(urn, token) {
+  const now = Date.now();
+  const cached = apsManifestCache.get(urn);
+  if (cached && now - cached.at < CONVERT_MANIFEST_CACHE_MS) return cached.manifest;
+  const manifestRes = await fetch(
+    `https://developer.api.autodesk.com/modelderivative/v2/designdata/${urn}/manifest`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  const manifest = await manifestRes.json();
+  apsManifestCache.set(urn, { at: now, manifest });
+  // Bound the cache: drop the oldest entry past 1000 URNs.
+  if (apsManifestCache.size > 1000) {
+    apsManifestCache.delete(apsManifestCache.keys().next().value);
+  }
+  return manifest;
+}
+
 async function handleConvert(req, res, url, reqId) {
-  const key = clientKey(req);
+  const key = clientKey(req, { trustedProxies: TRUSTED_PROXIES });
   // POST /api/convert — upload RVT/NWD/NWC file and start conversion
   if (url.pathname === "/api/convert" && req.method === "POST") {
-    // Mutation budget: an upload buffers up to 200 MB in memory before the
-    // signature check, so the per-IP rate is the first line of defence
+    // Mutation budget: the per-IP rate is the first line of defence
     // against upload floods (the conversion concurrency cap is the second).
     const budget = safeRateCheck(mutationRate, `convert|${key}`);
     if (!budget.allowed) {
@@ -1486,28 +1560,59 @@ async function handleConvert(req, res, url, reqId) {
       return send(res, 429, { error: "Conversion capacity reached — retry shortly", requestId: reqId });
     }
 
-    // Streaming, size-limited read: oversized uploads are destroyed mid-stream.
-    let fileBuffer;
-    try {
-      fileBuffer = await readBodyBuffer(req);
-    } catch (e) {
-      const tooLarge = e && e.code === "payload_too_large";
-      securityLog(console.log, tooLarge ? "upload_too_large" : "upload_read_failed", { requestId: reqId, name: redactFileName(fileName) });
-      return send(res, tooLarge ? 413 : 400, { error: tooLarge ? "File too large" : "Upload failed", requestId: reqId });
+    // Upload quotas (G6), checked BEFORE the body is consumed: per-IP
+    // daily bytes + total bytes on disk. Content-Length is advisory (a
+    // chunked upload may omit it), so the same bounds are re-enforced as
+    // the streaming cap below, on the actual bytes received.
+    const ext = fileName.slice(fileName.lastIndexOf(".")).toLowerCase();
+    const dailyRemaining = uploadDailyQuota.remaining(key);
+    const diskRemaining = Math.max(0, UPLOAD_TOTAL_BYTES - uploadDirUsageBytes(uploadsDir));
+    const streamCap = Math.min(MAX_UPLOAD_BODY, dailyRemaining, diskRemaining);
+    if (diskRemaining <= 0) {
+      securityLog(console.log, "upload_disk_quota", { requestId: reqId });
+      return send(res, 507, { error: "Upload storage quota exceeded", requestId: reqId });
+    }
+    if (dailyRemaining <= 0) {
+      securityLog(console.log, "upload_daily_quota", { requestId: reqId });
+      res.setHeader("Retry-After", Math.ceil(uploadDailyQuota.retryAfterMs() / 1000));
+      return send(res, 429, { error: "Daily upload quota exceeded", requestId: reqId });
     }
 
-    // Content-signature validation where a public format allows it.
-    const ext = fileName.slice(fileName.lastIndexOf(".")).toLowerCase();
-    const sig = sniffSignature(fileBuffer, ext);
-    if (!sig.ok) {
-      securityLog(console.log, "upload_signature_rejected", { requestId: reqId, name: redactFileName(fileName), note: sig.note });
-      return send(res, 400, { error: "File content does not match its extension", requestId: reqId });
+    // Stream straight to disk (G6): the upload is never buffered in
+    // memory — only the first 4 KB are held, for the signature sniff.
+    // A rejected upload leaves no readable file behind (the temp file
+    // is removed by the store). Unexpected storage failures throw and
+    // reach the handler guard as a generic 500, never a success.
+    const stored = await storeUploadStream(uploadsDir, req, { originalName: fileName, ext, maxBytes: streamCap });
+    if (!stored.ok) {
+      if (stored.reason === "too-large") {
+        // Which bound fired: the streaming cap is the smallest of the
+        // per-upload, daily-quota and disk-quota bounds.
+        if (streamCap === diskRemaining) {
+          securityLog(console.log, "upload_disk_quota", { requestId: reqId });
+          return send(res, 507, { error: "Upload storage quota exceeded", requestId: reqId });
+        }
+        if (streamCap === dailyRemaining) {
+          securityLog(console.log, "upload_daily_quota", { requestId: reqId });
+          res.setHeader("Retry-After", Math.ceil(uploadDailyQuota.retryAfterMs() / 1000));
+          return send(res, 429, { error: "Daily upload quota exceeded", requestId: reqId });
+        }
+        securityLog(console.log, "upload_too_large", { requestId: reqId, name: redactFileName(fileName) });
+        return send(res, 413, { error: "File too large", requestId: reqId });
+      }
+      if (stored.reason === "bad-signature") {
+        securityLog(console.log, "upload_signature_rejected", { requestId: reqId, name: redactFileName(fileName), note: stored.note });
+        return send(res, 400, { error: "File content does not match its extension", requestId: reqId });
+      }
+      securityLog(console.log, "upload_read_failed", { requestId: reqId, name: redactFileName(fileName) });
+      return send(res, 400, { error: "Upload failed", requestId: reqId });
     }
 
     // Persist under a SERVER-GENERATED opaque id. The client-supplied name is
     // metadata only — never a storage key, never echoed as a path.
-    const meta = storeUpload(uploadsDir, { buffer: fileBuffer, originalName: fileName, ext, note: sig.note });
-    securityLog(console.log, "upload_stored", { requestId: reqId, uploadId: meta.id, name: redactFileName(fileName), bytes: meta.size, signatureChecked: sig.signatureChecked });
+    const meta = stored.meta;
+    uploadDailyQuota.record(key, meta.size);
+    securityLog(console.log, "upload_stored", { requestId: reqId, uploadId: meta.id, name: redactFileName(fileName), bytes: meta.size, signatureChecked: stored.signatureChecked });
 
     // Check if APS credentials are configured
     if (!APS_CLIENT_ID || !APS_CLIENT_SECRET) {
@@ -1531,6 +1636,14 @@ async function handleConvert(req, res, url, reqId) {
     try {
       const token = await getAPSToken();
       if (!token) throw new Error("APS authentication failed");
+
+      // The APS OSS PUT still sends from a buffer (the previously proven
+      // path): the ingest path no longer buffers 200 MB in memory, but
+      // streaming the APS leg itself is follow-up work — the stored file
+      // is read back from disk here, only when APS is configured.
+      const storedFile = readUpload(uploadsDir, meta.id);
+      if (!storedFile) throw new Error("stored upload missing");
+      const fileBuffer = storedFile.buffer;
 
       // 1. Ensure bucket exists
       try {
@@ -1600,6 +1713,12 @@ async function handleConvert(req, res, url, reqId) {
     }
   }
 
+  // GET /api/convert/:urn/status|download — 60/min/IP (G5). The check
+  // runs before the job lookup, so polling unknown URNs is budgeted too.
+  if (req.method === "GET") {
+    if (checkRouteRate(res, reqId, convertReadRate, `convert-read|${key}`, "convert-read")) return;
+  }
+
   // GET /api/convert/:urn/status — check conversion status
   const convertMatch = url.pathname.match(/^\/api\/convert\/([^/]+)\/status$/);
   if (convertMatch && req.method === "GET") {
@@ -1610,11 +1729,7 @@ async function handleConvert(req, res, url, reqId) {
     if (!job) return send(res, 404, { error: "Unknown conversion job" });
 
     try {
-      const manifestRes = await fetch(
-        `https://developer.api.autodesk.com/modelderivative/v2/designdata/${urn}/manifest`,
-        { headers: { Authorization: `Bearer ${job.token}` } },
-      );
-      const manifest = await manifestRes.json();
+      const manifest = await fetchApsManifest(urn, job.token);
 
       const status = manifest.status; // "pending" | "inprogress" | "success" | "failed"
       const progress = manifest.progress || "0%";
@@ -1658,12 +1773,9 @@ async function handleConvert(req, res, url, reqId) {
     if (job.status !== "success") return send(res, 400, { error: "Conversion not complete" });
 
     try {
-      // Get the manifest to find the IFC derivative URL
-      const manifestRes = await fetch(
-        `https://developer.api.autodesk.com/modelderivative/v2/designdata/${urn}/manifest`,
-        { headers: { Authorization: `Bearer ${job.token}` } },
-      );
-      const manifest = await manifestRes.json();
+      // Get the manifest to find the IFC derivative URL (cached ~10 s,
+      // so a status poll just before the download does not re-fetch).
+      const manifest = await fetchApsManifest(urn, job.token);
 
       const ifcDerivative = manifest.derivatives?.find((d) => d.outputType === "ifc");
       if (!ifcDerivative) return send(res, 404, { error: "IFC derivative not found" });
@@ -1702,7 +1814,12 @@ setInterval(() => {
   if (removed.length) {
     securityLog(console.log, "upload_retention_sweep", { removed: removed.length });
   }
+  // Drop stale APS manifest cache entries (the per-URN cache is ~10 s,
+  // so anything older is dead weight).
   const now = Date.now();
+  for (const [urn, entry] of apsManifestCache) {
+    if (now - entry.at > CONVERT_MANIFEST_CACHE_MS) apsManifestCache.delete(urn);
+  }
   for (const [urn, job] of conversionJobs) {
     if (now - Number(job.startedAt || 0) > UPLOAD_RETENTION_MS) {
       conversionJobs.delete(urn);

@@ -40,6 +40,35 @@ export interface EntityUndoStackOptions<E> {
   clone?: (entity: E) => E;
 }
 
+/**
+ * P0-06: thrown when an undo/redo step cannot be applied cleanly.
+ * The list is restored to its pre-step snapshot and the entry is left on
+ * its original stack (never moved to the other one), so the caller can
+ * report the failure and the user can retry after fixing the cause —
+ * instead of the old behaviour, which kept applying the remaining ops,
+ * pushed the half-applied entry to the other stack and returned `false`
+ * with a corrupted list. `undo()`/`redo()` return `false` only when
+ * there is nothing to undo/redo; a partial failure throws.
+ */
+export class EntityUndoError extends Error {
+  readonly operation: "undo" | "redo";
+  readonly label: string;
+  readonly failedOpIndex: number;
+  readonly failureCause?: unknown;
+
+  constructor(operation: "undo" | "redo", label: string, failedOpIndex: number, cause?: unknown) {
+    super(
+      `EntityUndoStack ${operation} of "${label}" failed at op ${failedOpIndex}` +
+        (cause instanceof Error ? `: ${cause.message}` : ""),
+    );
+    this.name = "EntityUndoError";
+    this.operation = operation;
+    this.label = label;
+    this.failedOpIndex = failedOpIndex;
+    this.failureCause = cause;
+  }
+}
+
 export class EntityUndoStack<E extends { id: string }> {
   private entries: EntityHistoryEntry<E>[] = [];
   private redoEntries: EntityHistoryEntry<E>[] = [];
@@ -112,28 +141,70 @@ export class EntityUndoStack<E extends { id: string }> {
     return true;
   }
 
+  /**
+   * Atomic undo: the list is snapshotted first; if any inverse op fails
+   * (or throws), the snapshot is restored in place, the entry stays on
+   * the undo stack, nothing is pushed to redo, and an EntityUndoError
+   * is thrown. Returns false only when there is nothing to undo.
+   */
   undo(): boolean {
-    const entry = this.entries.pop();
+    const entry = this.entries[this.entries.length - 1];
     if (!entry) return false;
-    let ok = true;
-    for (let i = entry.ops.length - 1; i >= 0; i--) {
-      if (!this.applyInverse(entry.ops[i])) ok = false;
+    const snapshot = this.list.map((e) => this.clone(e));
+    try {
+      for (let i = entry.ops.length - 1; i >= 0; i--) {
+        let applied: boolean;
+        try {
+          applied = this.applyInverse(entry.ops[i]);
+        } catch (cause) {
+          throw new EntityUndoError("undo", entry.label, i, cause);
+        }
+        if (!applied) throw new EntityUndoError("undo", entry.label, i);
+      }
+    } catch (error) {
+      // Restore the pre-step list in place (owners hold this array by
+      // reference) and leave the entry where it was — the step did not
+      // happen, so it must not become redoable.
+      this.list.length = 0;
+      for (const e of snapshot) this.list.push(e);
+      this.onChange();
+      throw error;
     }
+    this.entries.pop();
     this.redoEntries.push(entry);
     this.onChange();
-    return ok;
+    return true;
   }
 
+  /**
+   * Atomic redo: same contract as undo() — snapshot, restore on any
+   * failure, entry stays on the redo stack, EntityUndoError is thrown.
+   * Returns false only when there is nothing to redo.
+   */
   redo(): boolean {
-    const entry = this.redoEntries.pop();
+    const entry = this.redoEntries[this.redoEntries.length - 1];
     if (!entry) return false;
-    let ok = true;
-    for (const op of entry.ops) {
-      if (!this.applyForward(op)) ok = false;
+    const snapshot = this.list.map((e) => this.clone(e));
+    try {
+      for (let i = 0; i < entry.ops.length; i++) {
+        let applied: boolean;
+        try {
+          applied = this.applyForward(entry.ops[i]);
+        } catch (cause) {
+          throw new EntityUndoError("redo", entry.label, i, cause);
+        }
+        if (!applied) throw new EntityUndoError("redo", entry.label, i);
+      }
+    } catch (error) {
+      this.list.length = 0;
+      for (const e of snapshot) this.list.push(e);
+      this.onChange();
+      throw error;
     }
+    this.redoEntries.pop();
     this.entries.push(entry);
     this.onChange();
-    return ok;
+    return true;
   }
 
   canUndo(): boolean {

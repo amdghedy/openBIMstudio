@@ -207,6 +207,44 @@ export class MemoryBudgetManager {
     }
   }
 
+  /** Remove a chunk, e.g. when its model is unloaded. Returns true if one was removed. */
+  public unregisterChunk(id: string): boolean {
+    return this.chunks.delete(id);
+  }
+
+  /**
+   * Register one loaded FRAG model as a single streaming chunk (P0-09).
+   * This is the wiring the import path uses: one chunk per model, marked
+   * resident at full detail on load. `evaluateStreaming()` / `enforceBudget()`
+   * then have something real to act on — before P0-09 no chunk was ever
+   * registered from the import/render path, so the 512 MB budget was
+   * never enforced on a real model and the panel only ever showed 0 chunks.
+   * The chunk is advisory for LOD/budget purposes only: it never unloads
+   * geometry itself (there is no per-chunk unload in the fragments core),
+   * so `enforceBudget()` marks it non-resident / impostor but does not
+   * dispose the model. Callers must treat eviction as a signal, not a
+   * disposal — see `syncStreamingBudgetForModel` in importer.ts.
+   */
+  public registerModelChunk(
+    modelId: string,
+    elementCount: number,
+    memoryBytes: number,
+    bbox: BoundingBox3D | null,
+  ): void {
+    const box: BoundingBox3D =
+      bbox && Number.isFinite(bbox.min[0]) && Number.isFinite(bbox.max[0])
+        ? bbox
+        : { min: [0, 0, 0], max: [1, 1, 1] };
+    this.registerChunk({ id: modelId, bbox: box, elementCount, memoryBytes });
+    const chunk = this.chunks.get(modelId);
+    if (chunk) {
+      chunk.isResident = true;
+      chunk.currentLod = 0;
+      chunk.isVisible = true;
+      chunk.lastAccessTime = Date.now();
+    }
+  }
+
   public getMetrics(): StreamingMetrics {
     let residentBytes = 0;
     let residentCount = 0;

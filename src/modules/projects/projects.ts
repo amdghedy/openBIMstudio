@@ -167,6 +167,51 @@ export async function restoreProjectRecoverySnapshot(snapshotId: number): Promis
 }
 
 /* ═════════════════════════════════════════════════════════════════════════
+   Verified save — P0-02
+   A save must never be reported as successful until the written record
+   has been read back and proven recoverable. IndexedDB transaction
+   completion only proves *something* was committed, not that the doc
+   parses, matches the in-memory doc, or that its model blobs exist.
+   This verification runs after putProject() and BEFORE any success
+   signal (dirty=false, SaveState saved, obs:project-saved, crash-marker
+   clear). On any mismatch it throws, so saveProject()'s catch keeps
+   the project dirty, sets SaveState error, and never dispatches
+   obs:project-saved — the linked-file autosave and cloud save that
+   listen for that event therefore cannot report a stale file as saved.
+   ═════════════════════════════════════════════════════════════════════════ */
+export async function verifySavedProject(expected: ProjectDoc): Promise<void> {
+  const load = await store.loadProjectDoc(expected.id);
+  if (!load.loaded) {
+    throw new Error(`Save verification failed: stored project could not be re-read (${load.fatal})`);
+  }
+  if (load.doc.id !== expected.id) {
+    throw new Error(`Save verification failed: re-read project id mismatch (expected ${expected.id}, got ${load.doc.id})`);
+  }
+  if (load.doc.updatedAt !== expected.updatedAt) {
+    throw new Error(`Save verification failed: updatedAt mismatch (expected ${expected.updatedAt}, got ${load.doc.updatedAt})`);
+  }
+  const expectedElements = expected.elements?.length ?? 0;
+  const savedElements = load.doc.elements?.length ?? 0;
+  if (savedElements !== expectedElements) {
+    throw new Error(`Save verification failed: element count mismatch (expected ${expectedElements}, got ${savedElements})`);
+  }
+  const expectedModels = expected.models ?? [];
+  if (expectedModels.length) {
+    const blobs = await store.getModelBlobs(expected.id);
+    for (const model of expectedModels) {
+      if (!model.bytes) continue;
+      const blob = blobs.find((b) => b.modelId === model.id);
+      if (!blob) {
+        throw new Error(`Save verification failed: missing model blob ${model.id} (${model.name ?? "unnamed"})`);
+      }
+      if (blob.blob.size !== model.bytes) {
+        throw new Error(`Save verification failed: model blob size mismatch ${model.id} (expected ${model.bytes} bytes, got ${blob.blob.size})`);
+      }
+    }
+  }
+}
+
+/* ═════════════════════════════════════════════════════════════════════════
    Save
    ═════════════════════════════════════════════════════════════════════════ */
 export async function saveProject(silent = false) {
@@ -183,7 +228,25 @@ export async function saveProject(silent = false) {
     try {
       const lifecycle = (ctx.features as any).mep?.lifecycle;
       if (typeof lifecycle?.snapshot === "function") current.mepLifecycle = lifecycle.snapshot();
-    } catch (e) { console.warn("[projects] MEP lifecycle snapshot failed", e); }
+      // P0-05: MEP topology commit gate. Blocking issues (dangling,
+      // duplicate, incompatible/misaligned endpoints, invalid routes)
+      // throw here, so saveProject()'s catch keeps the project dirty
+      // and never reports success for a corrupt MEP graph.
+      // Non-blocking issues (e.g. disconnected equipment mid-authoring)
+      // do not block the save, but an explicit save warns about them.
+      if (typeof lifecycle?.validateCommit === "function") {
+        const nonBlocking = lifecycle.validateCommit();
+        if (Array.isArray(nonBlocking) && nonBlocking.length && !silent) {
+          toast("warn", `MEP topology: ${nonBlocking.length} non-blocking issue(s) — ${nonBlocking.map((i: any) => `${i.code}: ${i.message}`).join("; ")}`);
+        } else if (Array.isArray(nonBlocking) && nonBlocking.length) {
+          console.warn("[projects] MEP topology non-blocking issues on autosave:", nonBlocking.map((i: any) => i.code).join(", "));
+        }
+      }
+    } catch (e) {
+      // A blocking topology failure must fail the save, not be swallowed.
+      if (e instanceof Error && /topology commit blocked|MEP topology commit blocked/i.test(e.message)) throw e;
+      console.warn("[projects] MEP lifecycle snapshot failed", e);
+    }
     current.grids = getGrids();
     current.levels = getLevels();
     try {
@@ -300,6 +363,10 @@ export async function saveProject(silent = false) {
 
     current.updatedAt = Date.now();
     await store.putProject(current);
+    // P0-02: verify before declaring success. If the re-read fails,
+    // the catch below keeps the project dirty and reports an error —
+    // it must never show as saved.
+    await verifySavedProject(current);
     // Only declare the document clean when nothing was edited while the write
     // ran; otherwise the in-flight edits stay dirty for the next save.
     if (dirtyGeneration === gen) dirty = false;
@@ -455,6 +522,7 @@ export async function createProject(name: string, options: CreateProjectOptions 
 
     loader?.set?.("Writing to storage…", 0.85);
     await store.putProject(current);
+    await verifySavedProject(current);
     computeSceneBounds();
     try { void refreshModelSelectionUI(); } catch { /* */ }
     resetNorth();
