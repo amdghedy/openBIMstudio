@@ -427,6 +427,34 @@ function disposeImporter() {
   ifcImporter = null;
 }
 
+/** Empirical ceiling for in-tab web-ifc StreamMeshes (MB of IFC bytes).
+ *  Above this, Chrome/Firefox typically throw bad_alloc / Aborted in WASM.
+ *  Geometry expansion is often 3–8× file size in the WASM heap. */
+const WASM_STREAM_SAFE_MB = 120;
+
+function jsHeapLimitMB(): number {
+  try {
+    const m = (performance as any)?.memory;
+    if (m && Number.isFinite(m.jsHeapSizeLimit) && m.jsHeapSizeLimit > 0) {
+      return m.jsHeapSizeLimit / (1024 * 1024);
+    }
+  } catch { /* */ }
+  return 4096;
+}
+
+/** Max IFC size (MB) we will attempt to StreamMeshes in this browser tab. */
+export function maxSafeDirectIfcMB(): number {
+  // Use at most ~1/8 of the JS heap limit, never above WASM_STREAM_SAFE_MB.
+  const fromHeap = Math.floor(jsHeapLimitMB() / 8);
+  return Math.max(40, Math.min(WASM_STREAM_SAFE_MB, fromHeap));
+}
+
+function isWasmOomError(msg: string): boolean {
+  return /bad_alloc|Aborted\(native|out of memory|\bOOM\b|memory access|RuntimeError/i.test(msg);
+}
+
+
+
 function cancelActiveConversion() {
   cancelRequested = true;
   try { rejectActive?.(new Error("Cancelled by user")); } catch { /* */ }
@@ -1047,7 +1075,7 @@ function offerLargeIfcRecovery(files: File[]): void {
       `<div style="padding:12px 14px;border-bottom:1px solid #2a2e3a;font-weight:700">Large IFC — convert to FRAG</div>` +
       `<div style="padding:12px 14px;font-size:12px;line-height:1.45;color:#c5cad6;white-space:pre-wrap">` +
       `These file(s) are above the browser-safe direct-link limit:\n\n${names}\n\n` +
-      `Direct Link IFC often leaves an empty scene (OOM). Prefer Convert & link — builds .frag, links it, and fits the camera.` +
+      `Direct Link IFC hits web-ifc StreamMeshes and throws bad_alloc / Aborted on large models. Prefer Convert & link (IFC→FRAG) — or link a pre-built .frag file.` +
       `</div>`;
     const acts = document.createElement("div");
     acts.style.cssText = "padding:10px 14px 14px;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end";
@@ -1137,9 +1165,10 @@ async function processQueue() {
   // composes with the plan-overlay pause (core/renderer-lifecycle.ts).
   let restoreRenderer: (() => void) | null = null;
   if (total) {
-    loader?.begin?.(`Importing ${total} file(s)…`, {
-      cancellable: true,
-      onCancel: () => cancelQueueAll(),
+    // Full UI freeze until the queue finishes — avoids interrupting web-ifc
+    // mid-StreamMeshes (OOM / abort). Progress is shown on the app loader.
+    loader?.begin?.(`Linking IFC · ${total} file(s)…`, {
+      cancellable: false,
     });
     try {
       restoreRenderer = pauseRenderLoop((ctx.world as any)?.renderer);
@@ -1298,6 +1327,28 @@ async function runTask(t: ImportTask) {
     }
 
     if (!fragBytes) {
+      const safeMb = maxSafeDirectIfcMB();
+      // Refuse StreamMeshes when the file is above the realistic WASM ceiling.
+      // Attempting it ends in bad_alloc / Aborted and a dead tab — hand off to FRAG.
+      if (t.sizeMB > safeMb) {
+        t.status = "skipped";
+        t.progress = 0;
+        t.phase = `skipped — over browser mesh limit (~${safeMb} MB)`;
+        t.error =
+          `This IFC is ${t.sizeMB.toFixed(0)} MB. In-browser web-ifc StreamMeshes usually runs out of memory ` +
+          `above ~${safeMb} MB (console: bad_alloc / Aborted). ` +
+          `Use Insert → IFC→FRAG (Convert & link), or link a pre-built .frag file.`;
+        t.elapsedMs = performance.now() - t0;
+        refreshTaskRow(t);
+        try { offerLargeIfcRecovery([t.file]); } catch { /* */ }
+        try {
+          const { showIfcToFragPanel, forceAutoLink } = await import("./ifc-to-frag");
+          forceAutoLink(true);
+          showIfcToFragPanel();
+        } catch { /* */ }
+        return;
+      }
+
       t.status = "reading"; t.progress = 0; t.phase = "reading file…";
       refreshTaskRow(t);
       loader?.set?.(`Reading ${t.file.name}…`, 0.05);
@@ -1357,6 +1408,7 @@ async function runTask(t: ImportTask) {
         { onTimeout: (error) => timeoutActiveConversion(error) },
       );
 
+      disposeImporter(); // free previous WASM instance before a new StreamMeshes
       const settings: any = {
         bytes,
         progressCallback: (progress: any, data?: any) => {
@@ -1486,12 +1538,25 @@ async function runTask(t: ImportTask) {
           " — your browser served a cached mix of app and WASM versions. " +
           "Hard-reload once (Ctrl+Shift+R / empty cache) and retry.";
       }
+      if (isWasmOomError(msg)) {
+        const safeMb = maxSafeDirectIfcMB();
+        userMsg =
+          `Browser ran out of memory while converting this IFC (web-ifc StreamMeshes / bad_alloc). ` +
+          `In-tab conversion is only reliable under ~${safeMb} MB on this device. ` +
+          `Open Insert → IFC→FRAG (Convert & link), or link a pre-built .frag. ` +
+          `Original error: ${msg}`;
+        try {
+          const { showIfcToFragPanel, forceAutoLink } = await import("./ifc-to-frag");
+          forceAutoLink(true);
+          showIfcToFragPanel();
+        } catch { /* */ }
+      }
       t.status = "failed"; t.phase = "failed";
       t.error = userMsg;
       // Large IFC/IFCZIP failures were previously only visible in the queue row.
       try {
         // Prefer recovery dialog for empty-geometry / OOM — not a dead-end alert
-        if (/0 drawable|out of memory|OOM|empty geometry|too large|BindingError/i.test(userMsg) || t.sizeMB > 80) {
+        if (/0 drawable|out of memory|OOM|bad_alloc|Aborted|empty geometry|too large|BindingError|StreamMeshes/i.test(userMsg) || t.sizeMB > 80) {
           offerLargeIfcRecovery([t.file]);
         } else {
           uiAlert(
