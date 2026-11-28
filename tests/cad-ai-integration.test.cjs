@@ -37,7 +37,10 @@ t("cad-viewer: QAT + ribbon AI buttons wired to toggleCadAi", () => {
 });
 
 t("cad-viewer: host switch open + release on shell close", () => {
-  assert.ok(viewer.includes('openAiChatInHost(shell, { storageId: "ai-chat-cad" })'), "openAiChatInHost(shell) call missing");
+  // 2026-11-28: literal updated - 1cd7fa3's implementation passes
+  // `context: "cad"` so the chat engine knows which host it serves; the test
+  // pinned the pre-context literal and failed on its own commit's code.
+  assert.ok(viewer.includes('openAiChatInHost(shell, { storageId: "ai-chat-cad", context: "cad" })'), "openAiChatInHost(shell) call missing");
   assert.ok(
     /function hideShell\(\): void \{[\s\S]*?releaseAiChatToDefaultHost\(\);[\s\S]*?\}/.test(viewer),
     "hideShell must release the AI panel back to the BIM workspace",
@@ -69,8 +72,13 @@ t("ai-chat: drawing-mode addendum appended while docked", () => {
   assert.ok(chat.includes("## 2D drawing drafting mode"), "addendum heading missing");
   assert.ok(chat.includes("Call get_cad_state first"), "addendum must teach get_cad_state");
   assert.ok(chat.includes("run_cad_command"), "addendum must teach run_cad_command");
+  // 2026-11-28: literal updated - the implementation keys the system prompt
+  // off hostContext with a three-way switch (cad / plan / bim), not a boolean
+  // cadHosted ternary; same intent (addendum per host), wider cover.
   assert.ok(
-    chat.includes('content: cadHosted ? SYSTEM_PROMPT + CAD_AI_ADDENDUM : SYSTEM_PROMPT'),
+    chat.includes('content: hostContext === "cad"') &&
+    chat.includes('SYSTEM_PROMPT + CAD_AI_ADDENDUM') &&
+    chat.includes('SYSTEM_PROMPT + PLAN_AI_ADDENDUM'),
     "runAgentLoop must switch the system prompt by host",
   );
 });
