@@ -26,8 +26,10 @@ class AppLoader {
   private progressEl: HTMLDivElement | null = null;
   private spinner: HTMLDivElement | null = null;
   private cancelBtn: HTMLButtonElement | null = null;
+  private percentEl: HTMLDivElement | null = null;
   private cancelCb: (() => void) | null = null;
   private active = false;
+  private lockedRoots: HTMLElement[] = [];
 
   private ensure(): void {
     if (this.overlay) return;
@@ -82,7 +84,13 @@ class AppLoader {
       "border:1px solid rgba(239,68,68,.6);border-radius:6px;cursor:pointer;" +
       "font:600 11.5px system-ui;margin-top:4px";
 
-    card.append(spinner, message, progress, status, cancel);
+    const percent = document.createElement("div");
+    percent.id = "obs-app-loader-pct";
+    percent.style.cssText =
+      "font:700 22px var(--font-mono,ui-monospace,monospace);color:#38bdf8;letter-spacing:.04em";
+    percent.textContent = "0%";
+
+    card.append(spinner, message, percent, progress, status, cancel);
     ov.appendChild(card);
     document.body.appendChild(ov);
 
@@ -98,6 +106,7 @@ class AppLoader {
     window.addEventListener("pointerdown", blockEvent, true);
     window.addEventListener("mousedown", blockEvent, true);
     window.addEventListener("click", blockEvent, true);
+    window.addEventListener("touchstart", blockEvent, true);
     window.addEventListener("wheel", blockEvent, { capture: true, passive: false });
     window.addEventListener("contextmenu", blockEvent, true);
     window.addEventListener("keydown", (e) => {
@@ -117,6 +126,7 @@ class AppLoader {
     this.messageEl = message;
     this.statusEl = status;
     this.progressEl = bar;
+    this.percentEl = percent;
     this.spinner = spinner;
     this.cancelBtn = cancel;
     cancel.onclick = () => { try { this.cancelCb?.(); } catch { /* */ } };
@@ -127,24 +137,43 @@ class AppLoader {
     if (!this.overlay) return;
     this.active = true;
     if (this.messageEl) this.messageEl.textContent = message;
-    if (this.statusEl) this.statusEl.textContent = "";
+    if (this.statusEl) this.statusEl.textContent = "Starting…";
     if (this.progressEl) this.progressEl.style.width = "0%";
+    if (this.percentEl) this.percentEl.textContent = "0%";
     if (this.cancelBtn) {
+      // IFC linking freezes UI until done unless explicitly cancellable.
       this.cancelBtn.style.display = opts.cancellable ? "inline-block" : "none";
     }
-    this.cancelCb = opts.onCancel ?? null;
+    this.cancelCb = opts.cancellable ? (opts.onCancel ?? null) : null;
     this.overlay.style.display = "flex";
+    this.overlay.setAttribute("aria-busy", "true");
+    this.overlay.setAttribute("aria-live", "polite");
 
-    // Block the ribbon tabs and any hover state that could interfere.
-    try { (ctx.rightHost as HTMLElement).style.pointerEvents = "none"; } catch { /* */ }
+    // Freeze the whole shell: no ribbon / panel / viewport clicks until finish().
+    this.lockedRoots = [];
+    try {
+      for (const el of [
+        document.body,
+        ctx.rightHost as HTMLElement | undefined,
+        document.querySelector(".obs-ribbon") as HTMLElement | null,
+        document.getElementById("viewport"),
+      ]) {
+        if (!el || el === this.overlay) continue;
+        if (el.style.pointerEvents === "none") continue;
+        el.style.pointerEvents = "none";
+        this.lockedRoots.push(el);
+      }
+    } catch { /* */ }
+    try { document.documentElement.style.cursor = "progress"; } catch { /* */ }
   }
 
   set(status: string, progress?: number): void {
     if (!this.active) return;
     if (this.statusEl) this.statusEl.textContent = status;
-    if (this.progressEl && typeof progress === "number") {
-      const pct = Math.max(0, Math.min(100, progress * 100));
-      this.progressEl.style.width = `${pct}%`;
+    if (typeof progress === "number") {
+      const pct = Math.max(0, Math.min(100, Math.round(progress * 100)));
+      if (this.progressEl) this.progressEl.style.width = `${pct}%`;
+      if (this.percentEl) this.percentEl.textContent = `${pct}%`;
     }
   }
 
@@ -152,7 +181,13 @@ class AppLoader {
     if (!this.overlay) return;
     this.active = false;
     this.overlay.style.display = "none";
+    this.overlay.removeAttribute("aria-busy");
+    for (const el of this.lockedRoots) {
+      try { el.style.pointerEvents = ""; } catch { /* */ }
+    }
+    this.lockedRoots = [];
     try { (ctx.rightHost as HTMLElement).style.pointerEvents = ""; } catch { /* */ }
+    try { document.documentElement.style.cursor = ""; } catch { /* */ }
   }
 
   isActive(): boolean {

@@ -1137,9 +1137,10 @@ async function processQueue() {
   // composes with the plan-overlay pause (core/renderer-lifecycle.ts).
   let restoreRenderer: (() => void) | null = null;
   if (total) {
-    loader?.begin?.(`Importing ${total} file(s)…`, {
-      cancellable: true,
-      onCancel: () => cancelQueueAll(),
+    // Full UI freeze until the queue finishes — avoids interrupting web-ifc
+    // mid-StreamMeshes (OOM / abort). Progress is shown on the app loader.
+    loader?.begin?.(`Linking IFC · ${total} file(s)…`, {
+      cancellable: false,
     });
     try {
       restoreRenderer = pauseRenderLoop((ctx.world as any)?.renderer);
@@ -1486,12 +1487,18 @@ async function runTask(t: ImportTask) {
           " — your browser served a cached mix of app and WASM versions. " +
           "Hard-reload once (Ctrl+Shift+R / empty cache) and retry.";
       }
+      if (/bad_alloc|Aborted\(native|out of memory|OOM|memory access|RuntimeError/i.test(msg)) {
+        userMsg =
+          "Browser ran out of memory while converting this IFC (web-ifc StreamMeshes). " +
+          "Use Insert → IFC→FRAG to convert once, download the .frag, then Link FRAG — " +
+          "or split the model / use a machine with more RAM. Original error: " + msg;
+      }
       t.status = "failed"; t.phase = "failed";
       t.error = userMsg;
       // Large IFC/IFCZIP failures were previously only visible in the queue row.
       try {
         // Prefer recovery dialog for empty-geometry / OOM — not a dead-end alert
-        if (/0 drawable|out of memory|OOM|empty geometry|too large|BindingError/i.test(userMsg) || t.sizeMB > 80) {
+        if (/0 drawable|out of memory|OOM|bad_alloc|Aborted|empty geometry|too large|BindingError|StreamMeshes/i.test(userMsg) || t.sizeMB > 80) {
           offerLargeIfcRecovery([t.file]);
         } else {
           uiAlert(
