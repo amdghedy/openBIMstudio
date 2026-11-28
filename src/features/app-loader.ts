@@ -150,7 +150,10 @@ class AppLoader {
     this.overlay.setAttribute("aria-live", "polite");
 
     // Freeze the whole shell: no ribbon / panel / viewport clicks until finish().
-    this.lockedRoots = [];
+    // Nested begin() (e.g. "Preparing IFC" then the link queue) must KEEP the
+    // elements the first call locked: they are already pointer-events:none, so
+    // this call skips them, and resetting the list would orphan them forever
+    // (UI frozen after finish()).
     try {
       for (const el of [
         document.body,

@@ -107,6 +107,9 @@ before("src/modules/point-cloud/parsers.ts", "guardLasHeader(", "const vMajor", 
 before("src/modules/issues/bcf.ts", "guardZipDirectory(bcfBytes)", "JSZip.loadAsync(bcfBytes)", "BCF");
 before("src/modules/issues/bcf.ts", "guardZipDirectory(bcfBytes)", "const imported: Issue[]", "BCF state");
 before("src/features/importer.ts", "guardZipDirectory(zipBytes)", "JSZip.loadAsync(zipBytes", "IFCZIP");
-before("src/features/importer.ts", 'assertFileAllowed("ifc"', "preflightStep(bytes)", "IFC");
-before("src/features/importer.ts", "preflightStep(bytes)", "detectSchema(bytes)", "IFC pre-flight");
+// 2026-11-28: literal widened from "preflightStep(bytes)" after ff47970 made
+// the preflight limit configurable (preflightStep(bytes, { ... })) — the
+// ordering contract this pins is unchanged.
+before("src/features/importer.ts", 'assertFileAllowed("ifc"', "preflightStep(bytes", "IFC");
+before("src/features/importer.ts", "preflightStep(bytes", "detectSchema(bytes)", "IFC pre-flight");
 console.log(`file-guard: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
