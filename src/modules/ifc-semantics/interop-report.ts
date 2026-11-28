@@ -41,7 +41,7 @@ export interface IfcInteropReport {
 const ENTITY_RE = /#\d+\s*=\s*([A-Z][A-Z0-9_]*)\s*\(/g;
 const SCHEMA_RE = /FILE_SCHEMA\s*\(\s*\(\s*'([^']+)'/;
 /** Cap for pathological files — counts then cover the scanned prefix. */
-const DEFAULT_MAX_ENTITIES = 400_000;
+const DEFAULT_MAX_ENTITIES = 50_000_000;
 
 export interface StepParseResult {
   counts: Map<string, number>;

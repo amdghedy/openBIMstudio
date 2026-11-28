@@ -165,7 +165,8 @@ t("ifc: the 1M-record cap rejects extreme counts fast (direct probe, not a gener
   for (let i = 1; i <= 1_000_001; i++) text += `#${i}=$;\n`;
   text += "ENDSEC;\nEND-ISO-10303-21;\n";
   const t0 = Date.now();
-  const r = preflightStep(new TextEncoder().encode(text));
+  // Cap is configurable; exercise the reject path with a 1e6 ceiling.
+  const r = preflightStep(new TextEncoder().encode(text), { maxDataRecords: 1_000_000 });
   assert.ok(Date.now() - t0 < 5000, `took ${Date.now() - t0} ms`);
   assert.strictEqual(r.ok, false);
   assert.match(r.reason ?? "", /exceeds 1000000 entity records/);
