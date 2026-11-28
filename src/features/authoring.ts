@@ -3078,19 +3078,26 @@ function buildGripsFor(el: AuthoredElement): GripSpec[] {
     gripGroup.add(mesh);
   };
 
+  // MEP linear + fittings: minimal grips (avoids stacked height/elev/footprint markers).
+  const isMepLinear = LINEAR_MEP.has(el.type) || el.type === "strip" || el.type === "mline";
+  const isFitting = el.type === "fitting";
+
   if (p.start && p.end) {
     addGrip("start", new THREE.Vector3(p.start[0], p.elevation, p.start[1]));
     addGrip("end", new THREE.Vector3(p.end[0], p.endElevation ?? p.elevation, p.end[1]));
   } else if (p.point) {
-    addGrip("point", new THREE.Vector3(p.point[0], p.elevation, p.point[1]));
-    // Point-authored solids use thickness as their X footprint dimension
-    // (columns, footings and equipment); vertical openings use width.
-    // Keep grips bound to the exact parameters consumed by createMeshBase.
-    const widthKey = el.type === "vertical-opening" ? "width" : "thickness";
-    const width = Number(p[widthKey] ?? p.thickness ?? p.width ?? 0.3);
-    const depth = Number(p.depth ?? p.thickness ?? width);
-    const footprint = pointFootprintHandles({ point: [p.point[0], p.point[1]], width, depth });
-    for (const h of footprint) addGrip("point-footprint", new THREE.Vector3(h.point[0], p.elevation, h.point[1]), undefined, h.grip);
+    const yPt = isFitting
+      ? (Number((p as any).elevIn ?? p.elevation) + Number((p as any).elevOut ?? p.elevation)) / 2
+      : p.elevation;
+    addGrip("point", new THREE.Vector3(p.point[0], yPt, p.point[1]));
+    // Fittings: centre only — no footprint diamonds (they sat on top of the elbow).
+    if (!isFitting) {
+      const widthKey = el.type === "vertical-opening" ? "width" : "thickness";
+      const width = Number(p[widthKey] ?? p.thickness ?? p.width ?? 0.3);
+      const depth = Number(p.depth ?? p.thickness ?? width);
+      const footprint = pointFootprintHandles({ point: [p.point[0], p.point[1]], width, depth });
+      for (const h of footprint) addGrip("point-footprint", new THREE.Vector3(h.point[0], p.elevation, h.point[1]), undefined, h.grip);
+    }
   } else if (p.polygon) {
     const polygon = p.polygon;
     polygon.forEach((v, i) => {
@@ -3124,7 +3131,14 @@ function buildGripsFor(el: AuthoredElement): GripSpec[] {
   // Universal 3D Grips engine — move / rotate / scale / height / elevation /
   // edge grips for every category whose parameters carry editable geometry.
   // Door/window keep the hosted-offset grip only (host-driven placement).
-  if (el.type !== "door" && el.type !== "window") {
+  // Engine grips (move / height / elevation) — skip for MEP runs and fittings.
+  // Those types already show start/end or a single centre grip; stacking the
+  // full engine set on the same mid-point caused the "congestion of points".
+  const skipEngine =
+    el.type === "door" || el.type === "window" ||
+    isMepLinear || isFitting ||
+    el.type === "beam"; // beams keep start/end only; use move tool for translate
+  if (!skipEngine) {
     const engineParams: GripParams = {
       start: p.start as [number, number] | undefined,
       end: p.end as [number, number] | undefined,
