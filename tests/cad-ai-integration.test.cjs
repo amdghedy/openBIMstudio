@@ -37,7 +37,7 @@ t("cad-viewer: QAT + ribbon AI buttons wired to toggleCadAi", () => {
 });
 
 t("cad-viewer: host switch open + release on shell close", () => {
-  assert.ok(viewer.includes('openAiChatInHost(shell, { storageId: "ai-chat-cad" })'), "openAiChatInHost(shell) call missing");
+  assert.ok(viewer.includes('openAiChatInHost(shell, { storageId: "ai-chat-cad", context: "cad" })'), "openAiChatInHost(shell) call missing");
   assert.ok(
     /function hideShell\(\): void \{[\s\S]*?releaseAiChatToDefaultHost\(\);[\s\S]*?\}/.test(viewer),
     "hideShell must release the AI panel back to the BIM workspace",
@@ -70,9 +70,12 @@ t("ai-chat: drawing-mode addendum appended while docked", () => {
   assert.ok(chat.includes("Call get_cad_state first"), "addendum must teach get_cad_state");
   assert.ok(chat.includes("run_cad_command"), "addendum must teach run_cad_command");
   assert.ok(
-    chat.includes('content: cadHosted ? SYSTEM_PROMPT + CAD_AI_ADDENDUM : SYSTEM_PROMPT'),
+    chat.includes('content: hostContext === "cad"'),
     "runAgentLoop must switch the system prompt by host",
   );
+  assert.ok(chat.includes("? SYSTEM_PROMPT + CAD_AI_ADDENDUM"), "CAD host must get the drawing addendum");
+  assert.ok(chat.includes("? SYSTEM_PROMPT + PLAN_AI_ADDENDUM"), "plan host must get the plan addendum");
+  assert.ok(chat.includes(": SYSTEM_PROMPT,"), "default host must get the plain system prompt");
 });
 
 // ── 3. ai-tools: 2D CAD tools registered + gated ──
