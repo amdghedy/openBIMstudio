@@ -119,6 +119,10 @@ export interface AuthoredElement {
     angleOut?: number;
     /** Bend radius for fitting reconstruction (m). */
     bendRadius?: number;
+    /** Inlet elevation (m) for sloped runs; set at spawn. */
+    elevIn?: number;
+    /** Outlet elevation (m) for sloped runs; set at spawn. */
+    elevOut?: number;
 
     /** Fitting kind (elbow, tee, cross, ...). */
     fittingKind?: string;
