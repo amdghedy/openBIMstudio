@@ -40,8 +40,15 @@ const MAX_DEPTH = 256;
  *  FRACTIONAL digits (e.g. -0.0009000000000002357 in Duplex_A_20110907.ifc),
  *  and a fraction is not an integer token. */
 const MAX_DIGIT_RUN = 18;
-/** Hard cap on DATA entity instances for browser-side parse safety. */
-const MAX_DATA_RECORDS = 1_000_000;
+/**
+ * Soft safety ceiling on DATA entity instances.
+ * 1e6 rejected many real commercial models (hospital / tower IFCs).
+ * 50e6 covers multi-GB exports; WASM/memory may still fail later — that is
+ * reported as OOM / empty FRAG, not as "not a valid IFC".
+ * Override via preflightStep(bytes, { maxDataRecords }).
+ */
+export const DEFAULT_MAX_DATA_RECORDS = 50_000_000;
+const MAX_DATA_RECORDS = DEFAULT_MAX_DATA_RECORDS;
 const HEADER_MAGIC = "ISO-10303-21;";
 const TAIL_MAGIC = "END-ISO-10303-21;";
 
@@ -59,7 +66,14 @@ function startsWithAt(b: Uint8Array, i: number, s: string): boolean {
   return true;
 }
 
-export function preflightStep(bytes: Uint8Array): StepPreflightResult {
+export function preflightStep(
+  bytes: Uint8Array,
+  opts?: { maxDataRecords?: number },
+): StepPreflightResult {
+  const maxRecords = Math.max(
+    1_000,
+    Math.floor(Number(opts?.maxDataRecords) || MAX_DATA_RECORDS),
+  );
   const n = bytes.length;
   let line = 1;
   const fail = (reason: string): StepPreflightResult => ({ ok: false, reason, line });
@@ -186,7 +200,7 @@ export function preflightStep(bytes: Uint8Array): StepPreflightResult {
         while (j < n && isWs(bytes[j])) { if (bytes[j] === 0x0a) line++; j++; }
         if (j >= n || bytes[j] !== 0x3d /* = */) return fail("DATA record is missing '=' after its #<id>");
         dataRecords++;
-        if (dataRecords > MAX_DATA_RECORDS) return fail(`DATA section exceeds ${MAX_DATA_RECORDS} entity records`);
+        if (dataRecords > maxRecords) return fail(`DATA section exceeds ${maxRecords} entity records`);
       } else if (section === "data" && c !== 0x45 /* E: ENDSEC */) {
         return fail("DATA section contains a statement that is not an entity instance");
       }
