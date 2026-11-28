@@ -338,6 +338,11 @@ await step("critical-workflow-pack-11", async () => (await import("./modules/bim
 await step("critical-workflow-pack-12", async () => (await import("./modules/bim-gaps/critical-workflow-pack-12")).setupCriticalWorkflowPack12());
 await step("critical-workflow-pack-13", async () => (await import("./modules/bim-gaps/critical-workflow-pack-13")).setupCriticalWorkflowPack13());
 await step("critical-workflow-pack-14", async () => (await import("./modules/bim-gaps/critical-workflow-pack-14")).setupCriticalWorkflowPack14());
+// Room tool: setupBimGaps() (bim-gaps-boot) is never invoked, so without this
+// step the fully-implemented room tool (detectRoomAt / placeRoomAt) never
+// subscribes to authoring changes and the ribbon Room button was dead in the
+// shipped app. Wired directly here like packs 5/8/11-14 above.
+await step("room-tool", async () => (await import("./modules/bim-gaps/room-tool")).setupRoomTool());
 await step("plan-authoring-bridge", () => setupPlanAuthoringBridge());
 await step("central-binding", async () => (await import("./modules/collaboration/central-binding-setup")).setupCentralBinding());
 await step("families", () => setupFamilies());
