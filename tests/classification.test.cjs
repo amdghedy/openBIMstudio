@@ -46,9 +46,22 @@ const t = (n, f) => { try { f(); pass++; console.log("  PASS " + n); } catch (e)
 
 /* ── seed integrity ─────────────────────────────────────────────────────── */
 
-t("three built-in systems with stable ids", () => {
+t("four built-in systems with stable ids (MasterFormat added for US specs)", () => {
   const sys = m.listSystems();
-  assert.deepStrictEqual(sys.map((s) => s.id), ["uniformat-ii", "uniclass-2015-ef", "omniclass-21"]);
+  assert.deepStrictEqual(sys.map((s) => s.id), ["uniformat-ii", "uniclass-2015-ef", "omniclass-21", "masterformat-2018"]);
+  const mf = m.getSystem("masterformat-2018");
+  assert.strictEqual(mf.codes.length, 35);
+  assert.ok(mf.codes.every((c) => c.level === 1 && /^\d\d 00 00$/.test(c.code)), "divisions only");
+  assert.strictEqual(mf.codes.find((c) => c.code === "03 00 00").title, "Concrete");
+  assert.strictEqual(mf.codes.find((c) => c.code === "23 00 00").title, "Heating, Ventilating, and Air Conditioning (HVAC)");
+  assert.strictEqual(m.setAssignment("w1", "masterformat-2018", "03 00 00").ok, true);
+  assert.strictEqual(m.setAssignment("w1", "masterformat-2018", "03 30 00").ok, false, "sections are not synthesized");
+  // CSV import: quoted titles keep their commas; non-MasterFormat numbers are rejected; levels follow the number
+  const r = m.importCodesFromCsv("masterformat-2018", 'Code,Title\n03 30 00,"Cast-in-Place Concrete"\n06 10 00,"Rough Carpentry, Framing"\n03 31 13,"Heavyweight Structural Concrete"\nbogus,x\n03 31 00,Structural Concrete');
+  assert.strictEqual(r.added, 4); assert.strictEqual(r.errors.length, 1);
+  const g = (c) => m.getSystem("masterformat-2018").codes.find((k) => k.code === c);
+  assert.strictEqual(g("06 10 00").title, "Rough Carpentry, Framing");
+  assert.deepStrictEqual(["03 30 00", "03 31 00", "03 31 13"].map((c) => g(c).level), [2, 3, 4]);
 });
 
 t("UniFormat II: full Level 1-3 subset incl. sitework, verified codes", () => {
