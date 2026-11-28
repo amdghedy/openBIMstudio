@@ -971,6 +971,25 @@ export function autoJoinWallToNeighbors(wallId: string): void {
 
 // Geometry helpers
 // ═══════════════════════════════════════════════════════════════════════════
+
+/** Circular pipe/conduit run: true cylinder along the segment (not a box). */
+function circularRunMesh(
+  ax: number, az: number, bx: number, bz: number,
+  elev: number, endElev: number | undefined,
+  diameter: number, mat: THREE.Material,
+): THREE.Mesh {
+  const r = Math.max(Number(diameter) / 2, 0.005);
+  const y0 = elev;
+  const y1 = endElev != null && Number.isFinite(endElev) ? endElev : elev;
+  const a = new THREE.Vector3(ax, y0, az);
+  const b = new THREE.Vector3(bx, y1, bz);
+  const len = a.distanceTo(b);
+  const segs = Math.max(1, Math.min(32, Math.ceil(len * 4)));
+  const curve = new THREE.LineCurve3(a, b);
+  const geo = new THREE.TubeGeometry(curve, segs, r, 16, false);
+  return new THREE.Mesh(geo, mat);
+}
+
 function memberMesh(a: THREE.Vector3, b: THREE.Vector3, w: number, h: number, mat: THREE.Material): THREE.Mesh {
   const len = a.distanceTo(b);
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(len, h, w), mat);
@@ -2381,8 +2400,12 @@ function createMeshBase(el: AuthoredElement): THREE.Object3D | null {
       mesh = new THREE.Mesh(new THREE.BoxGeometry(len, 0.02, 0.02), new THREE.MeshBasicMaterial({ color }));
       mesh.position.set((ax + bx) / 2, p.elevation + 0.01, (az + bz) / 2);
       mesh.rotation.y = Math.atan2(-(bz - az), bx - ax);
+    } else if ((el.type === "pipe" || el.type === "conduit") && len >= 0.05) {
+      // Circular cross-section: diameter is thickness (kept equal to height in options).
+      const dia = Math.max(Number(p.thickness) || Number(p.height) || 0.1, 0.01);
+      mesh = circularRunMesh(ax, az, bx, bz, p.elevation, p.endElevation, dia, mat);
     } else if (
-      ["wall", "duct", "pipe", "cable-tray", "conduit", "strip", "beam"].includes(el.type) &&
+      ["wall", "duct", "cable-tray", "strip", "beam"].includes(el.type) &&
       len >= 0.05
     ) {
       const sloped = p.endElevation != null && MEP_LINEAR_TYPES.has(el.type) &&

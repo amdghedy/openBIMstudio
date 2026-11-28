@@ -150,12 +150,20 @@ function render(): void {
     ]));
     html += field("Height", num("height", defaults.params.height ?? 0.5));
     html += field("Width", num("thickness", defaults.params.thickness ?? 0.25));
-  } else if (tool === "duct" || tool === "pipe" || tool === "cable-tray" || tool === "conduit") {
+  } else if (tool === "pipe" || tool === "conduit") {
+    // Circular MEP runs: one diameter drives both stored thickness & height.
+    const dia = Number(defaults.params.thickness ?? defaults.params.height ?? 0.1);
     html += field("Justification", sel("mepJustification", getMepJustification(), [
       ["center", "Center"], ["outer", "Outer"], ["inner", "Inner"],
     ]));
     html += field("Slope %", num("drawSlope", getDrawSlope(), 0.1));
-    html += field("Size", num("thickness", defaults.params.thickness ?? 0.4));
+    html += field("Diameter", num("diameter", dia, 0.01));
+  } else if (tool === "duct" || tool === "cable-tray") {
+    html += field("Justification", sel("mepJustification", getMepJustification(), [
+      ["center", "Center"], ["outer", "Outer"], ["inner", "Inner"],
+    ]));
+    html += field("Slope %", num("drawSlope", getDrawSlope(), 0.1));
+    html += field("Width", num("thickness", defaults.params.thickness ?? 0.4));
     html += field("Height", num("height", defaults.params.height ?? 0.4));
   } else if (DRAW.has(tool)) {
     html += field("Height", num("height", defaults.params.height ?? 1));
@@ -217,8 +225,24 @@ function apply(k: string, v: any): void {
       case "beamZJustification": setBeamZJustification(v); break;
       case "mepJustification": setMepJustification(v); break;
       case "drawSlope": setDrawSlope(Number(v) || 0); break;
+      case "diameter": {
+        const d = Math.max(0.01, Number(v) || 0.1);
+        const t = lastTool ?? "pipe";
+        // Keep thickness and height equal so round runs stay circular.
+        setTypeDefault(t, "params", "thickness", d);
+        setTypeDefault(t, "params", "height", d);
+        break;
+      }
       default:
-        if (Number.isFinite(v)) setTypeDefault(lastTool ?? "wall", "params", k, Number(v));
+        if (Number.isFinite(v)) {
+          const t = lastTool ?? "wall";
+          setTypeDefault(t, "params", k, Number(v));
+          // Pipe / conduit are circular: width (thickness) and height are the same diameter.
+          if ((t === "pipe" || t === "conduit") && (k === "thickness" || k === "height" || k === "diameter")) {
+            setTypeDefault(t, "params", "thickness", Number(v));
+            setTypeDefault(t, "params", "height", Number(v));
+          }
+        }
         break;
     }
   } catch { /* */ }
