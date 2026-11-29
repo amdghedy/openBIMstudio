@@ -16,9 +16,11 @@ export type GuardedKind = "ifc" | "dxf" | "dwg" | "bcf" | "pdf" | "ids" | "stand
 const MiB = 1024 * 1024;
 /** Hard upper bounds per kind. Browser tabs cannot hold more than this in memory with a parser's working set anyway. */
 export const FILE_LIMITS: Record<GuardedKind, number> = {
-  // IFC link ceiling: in-browser conversion attempts files up to 2300 MB
-  // (browserSafeMaxMB) and the importer accepts up to 4000 MB, so the guard
+  // IFC link ceiling: the browser-safe conversion limit is 2500 MB
+  // (browserSafeMaxMB, upstream multi-GB work) and the importer accepts up to 8192 MB, so the guard
   // must never be the layer that rejects what the importer queues.
+  // Direct in-tab StreamMeshes is in practice capped far lower, by
+  // maxSafeDirectIfcMB() (~120 MB) with a FRAG handoff (see importer.ts).
   ifc: 4096 * MiB,
   dxf: 512 * MiB,
   dwg: 256 * MiB,
@@ -117,7 +119,7 @@ export function guardXmlText(text: string): GuardResult {
 export interface ZipLimits { maxEntries: number; maxEntryBytes: number; maxTotalBytes: number; maxRatio: number }
 // maxEntryBytes sits just below the ZIP32 uint32 field ceiling so the bound
 // stays enforceable across the whole ZIP32 size domain, and above the
-// importer's 4000 MB acceptance bound: a 700 MB IFCZIP legitimately expands
+// importer's 8192 MB acceptance bound: a 700 MB IFCZIP legitimately expands
 // to a ~2.3 GB STEP entry, and the audit must not reject what the import
 // queue accepts.
 export const DEFAULT_ZIP_LIMITS: ZipLimits = { maxEntries: 20000, maxEntryBytes: 4095 * MiB, maxTotalBytes: 4096 * MiB, maxRatio: 1000 };

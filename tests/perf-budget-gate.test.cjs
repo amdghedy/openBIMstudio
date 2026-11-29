@@ -13,6 +13,7 @@ function mk({ dist, browser, node, budget } = {}) {
 }
 const run = (root, ...args) => spawnSync(process.execPath, [script, ...args], { env: { ...process.env, OBS_BENCH_ROOT: root }, encoding: "utf8" });
 const B = (ms, heap) => ({ suites: { "ifc-load": { large: { loadTotalMs: ms, heapAfterMB: heap } } } });
+const X = (ms, heap, elements = 20398) => ({ suites: { "ifc-load": { large: { loadTotalMs: 1000, heapAfterMB: 100 }, xlarge: { loadTotalMs: ms, heapAfterMB: heap, elements } } } });
 const N = (ms) => ({ suites: { "ifc-parse": { large: { parseMs: { median: ms } } } } });
 let n = 0; const t = (name, fn) => { fn(); n++; console.log("  PASS", name); };
 
@@ -32,4 +33,16 @@ t("import over heap budget fails", () => assert.notStrictEqual(run(mk({ dist: 20
 t("good browser + node results pass when all required", () => assert.strictEqual(run(mk({ dist: 2048, browser: B(1000, 100), node: N(2000) }), "--require", "bundle,import,node").status, 0));
 t("node parse over budget fails", () => assert.notStrictEqual(run(mk({ dist: 2048, node: N(120000) }), "--require", "bundle,node").status, 0));
 t("malformed budget.json fails", () => assert.notStrictEqual(run(mk({ dist: 2048, budget: "{" })).status, 0));
+t("xlarge: missing entry fails when xlarge is required (P0-09 scale target, BENCHMARKS.md §9)", () => assert.notStrictEqual(run(mk({ dist: 2048, browser: B(1000, 100) }), "--require", "bundle,xlarge").status, 0));
+t("xlarge: missing entry is a visible skip when xlarge is not required", () => { const r = run(mk({ dist: 2048, browser: B(1000, 100) })); assert.strictEqual(r.status, 0); assert.match(r.stderr, /SKIPPED xlarge/); });
+t("xlarge: good measurement passes when required", () => assert.strictEqual(run(mk({ dist: 2048, browser: X(45000, 1200) }), "--require", "bundle,xlarge").status, 0));
+t("xlarge: load over 60 s fails", () => assert.notStrictEqual(run(mk({ dist: 2048, browser: X(90000, 100) }), "--require", "bundle,xlarge").status, 0));
+t("xlarge: heap over 1500 MB fails", () => assert.notStrictEqual(run(mk({ dist: 2048, browser: X(1000, 5000) }), "--require", "bundle,xlarge").status, 0));
+t("xlarge: element count must equal exactly 20398 — fewer means the import dropped elements", () => {
+  for (const bad of [20397, 20000, 0, null]) {
+    assert.notStrictEqual(run(mk({ dist: 2048, browser: X(1000, 100, bad) }), "--require", "bundle,xlarge").status, 0, String(bad));
+  }
+  const noElements = { suites: { "ifc-load": { large: { loadTotalMs: 1000, heapAfterMB: 100 }, xlarge: { loadTotalMs: 1000, heapAfterMB: 100 } } } };
+  assert.notStrictEqual(run(mk({ dist: 2048, browser: noElements }), "--require", "bundle,xlarge").status, 0, "missing elements field");
+});
 console.log(`=== perf budget gate: ${n} passed ===`);

@@ -133,6 +133,39 @@ try {
     assert.ok(lifecycle.validate().topologyIssues.some(x => x.code === "dangling-connection"));
   });
 
+  // ── P0-05: topology commit gate (fail-closed) ─────────────────────────
+  test("validateCommit passes a clean graph and throws on blocking topology", () => {
+    lifecycle.hydrate({ connectors: [a, b] });
+    lifecycle.connect("P1", "out", "P2", "in");
+    assert.deepEqual(lifecycle.validateCommit(), []);
+    const a0 = connector("A", "out", [0, 0, 0], [1, 0, 0], "out");
+    lifecycle.hydrate({ connectors: [a0], connections: [{ id: "dangling", sourceElementId: "A", sourceConnector: "out", targetElementId: "missing", targetConnector: "in", fittings: [], route: [[0,0,0],[1,0,0]], createdAt: 1 }] });
+    assert.throws(() => lifecycle.validateCommit(), /MEP topology commit blocked.*dangling-connection/);
+  });
+  test("commitElementChange refuses a blocking topology and rolls the edit back", () => {
+    // A duplicate connector definition on P1 survives an edit to P2, so
+    // the gate must refuse the commit and leave the graph untouched.
+    const duplicate = connector("P1", "out", [0, 0, 0], [1, 0, 0], "out");
+    lifecycle.hydrate({ connectors: [a, duplicate, b] });
+    const before = lifecycle.snapshot();
+    const moved = connector("P2", "in", [2, 1, 0], [-1, 0, 0], "in");
+    assert.throws(() => lifecycle.commitElementChange("P2", [moved]), /MEP edit refused: topology commit blocked.*duplicate-connector-definition/);
+    assert.deepEqual(lifecycle.snapshot(), before, "a refused commit must leave the graph untouched");
+  });
+  test("commitElementChange requires explicit confirmation for non-blocking issues", () => {
+    lifecycle.hydrate({ connectors: [a, b] });
+    lifecycle.connect("P1", "out", "P2", "in");
+    const before = lifecycle.snapshot();
+    assert.throws(() => lifecycle.commitElementChange("P1", []), /requires explicit confirmation.*disconnected-equipment/);
+    assert.deepEqual(lifecycle.snapshot(), before, "an unconfirmed commit must leave the graph untouched");
+    assert.equal(lifecycle.listConnections().length, 1);
+    const result = lifecycle.commitElementChange("P1", [], {
+      confirmTopologyIssues: (issues) => issues.some(x => x.code === "disconnected-equipment"),
+    });
+    assert.equal(lifecycle.listConnections().length, 0);
+    assert.ok(result.topologyIssues.some(x => x.code === "disconnected-equipment"));
+  });
+
   console.log(`=== MEP lifecycle tests: ${pass} passed, ${fail} failed ===`);
   process.exitCode = fail ? 1 : 0;
 } finally { fs.rmSync(out, { recursive: true, force: true }); }

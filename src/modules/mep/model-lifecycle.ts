@@ -5,13 +5,21 @@
  * model service, revalidates dependants after geometry edits, and exposes
  * deterministic diagnostics/schedules to authoring UI. Persistence must be
  * provided by the host project's save/history adapter.
+ *
+ * Topology is a commit gate, not just a diagnostic (P0-05):
+ * `onElementChanged` is the warn-only rebuild reconciliation path, while
+ * `commitElementChange` / `validateCommit` are fail-closed — a commit or
+ * save must never report success for a graph with blocking topology
+ * issues, and non-blocking issues require explicit user confirmation.
  */
 import {
+  assertTopologyCommitReady,
   createConnectorRelationship,
   disconnectMepConnectors,
   evaluateConnectorCompatibility,
   previewMepConnection,
   recalculateAffectedMepProperties,
+  topologyCommitIssues,
   validateMepNetworkTopology,
 } from "./connectors";
 import type { ConnectorConnection, MepConnector, TopologyIssue } from "./connectors";
@@ -159,10 +167,106 @@ export class MepModelLifecycle {
   }
 
   /**
+   * P0-05 commit gate — fail-closed, for explicit edits and saves.
+   *
+   * `validateMepNetworkTopology` on its own only returns a list, and the
+   * rebuild path (`onElementChanged`) is deliberately warn-only: the
+   * authoring rebuild calls it for every element on every rebuild, and
+   * a run that is simply not connected yet ("disconnected-equipment")
+   * is normal mid-authoring state, not a reason to block the rebuild.
+   * The diagnostics panel (`validate()`) is likewise display-only.
+   *
+   * A commit/save is different: it asserts the persisted graph is
+   * valid. `validateCommit()` throws on any blocking topology issue
+   * (see `TOPOLOGY_COMMIT_BLOCKING_CODES` in connectors.ts — dangling
+   * or duplicate connections, incompatible/misaligned endpoints,
+   * routes that do not terminate at their ports, engagement that
+   * disagrees with the edge list, size changes with no fitting) and
+   * otherwise returns the remaining non-blocking issues so the host
+   * can ask the user to confirm them explicitly. Save hosts must call
+   * this before persisting `snapshot()` — a save must never report
+   * success for a graph that fails this gate.
+   */
+  validateCommit(): TopologyIssue[] {
+    const issues = validateMepNetworkTopology(this.connectors, this.connections);
+    assertTopologyCommitReady(issues);
+    return issues;
+  }
+
+  /**
+   * Explicit user commit of an element edit, with the topology gate
+   * enforced. Fail-closed:
+   *  - blocking topology issues → the edit is rolled back to the
+   *    pre-edit snapshot and an Error is thrown listing the issues;
+   *    there is no override for a corrupt graph;
+   *  - non-blocking issues only (e.g. "disconnected-equipment",
+   *    "closed-loop") → the edit is rolled back and an Error is thrown
+   *    unless `options.confirmTopologyIssues` is supplied and returns
+   *    true for the reported issues (explicit warn-and-confirm);
+   *  - no issues → the edit commits and the `MepEditResult` is returned.
+   *
+   * Use this for user-initiated commits/saves. Do NOT use it for the
+   * authoring rebuild reconciliation path — that calls
+   * `onElementChanged` directly, which is warn-only by design (see
+   * below) and must never block a rebuild.
+   */
+  commitElementChange(
+    elementId: string,
+    nextConnectors: MepConnector[],
+    options?: { confirmTopologyIssues?: (issues: TopologyIssue[]) => boolean },
+  ): MepEditResult {
+    const before = this.snapshot();
+    let result: MepEditResult;
+    try {
+      result = this.onElementChanged(elementId, nextConnectors);
+    } catch (e) {
+      this.restoreSnapshot(before);
+      throw e;
+    }
+    if (topologyCommitIssues(result.topologyIssues).length > 0) {
+      this.restoreSnapshot(before);
+      const blocking = topologyCommitIssues(result.topologyIssues)
+        .map((issue) => `${issue.code}: ${issue.message}`).join("; ");
+      throw new Error(
+        `MEP edit refused: topology commit blocked by ${topologyCommitIssues(result.topologyIssues).length} issue(s): ${blocking}`,
+      );
+    }
+    if (result.topologyIssues.length > 0) {
+      const confirmed = options?.confirmTopologyIssues?.(result.topologyIssues) ?? false;
+      if (!confirmed) {
+        this.restoreSnapshot(before);
+        const listed = result.topologyIssues.map((issue) => `${issue.code}: ${issue.message}`).join("; ");
+        throw new Error(
+          `MEP edit requires explicit confirmation of ${result.topologyIssues.length} topology issue(s): ${listed}`,
+        );
+      }
+    }
+    return result;
+  }
+
+  /** Restore a snapshot taken by `snapshot()` (used to roll back a refused commit). */
+  private restoreSnapshot(snapshot: MepModelSnapshot): void {
+    this.connectors = snapshot.connectors.map(cloneConnector);
+    this.connections = snapshot.connections.map(cloneConnection);
+    this.panels = snapshot.panels.map(p => ({ ...p, circuits: p.circuits.map(c => ({ ...c, loadIds: [...c.loadIds] })) }));
+    this.loads = snapshot.loads.map(l => ({ ...l }));
+    this.revision = snapshot.revision;
+  }
+
+  /**
    * Called after the native authoring tool changes an element's geometry or
    * connector definitions. Edges touching that element are invalidated if a
    * connector disappeared or became incompatible; valid edges are marked
    * affected so route/fitting regeneration can be queued by the host.
+   *
+   * Warn-only by design (P0-05): this is the rebuild reconciliation
+   * path, called for every element on every authoring rebuild, and it
+   * returns `topologyIssues` for the host to display — it does NOT
+   * block the edit. A lone unconnected run is normal mid-authoring
+   * state, and blocking the rebuild on it would break ordinary
+   * modelling. For an explicit commit/save, callers must use
+   * `commitElementChange` / `validateCommit` instead, which are
+   * fail-closed (see above).
    */
   onElementChanged(elementId: string, nextConnectors: MepConnector[]): MepEditResult {
     if (typeof elementId !== "string" || !elementId.trim()) throw new Error("elementId is required");

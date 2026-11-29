@@ -98,6 +98,28 @@ async function writeHandle(handle: Handle, blob: Blob): Promise<void> {
   try { await w.write(blob); } finally { await w.close(); }
 }
 
+/** P0-02: re-read a just-written .obsproj file and prove it parses and
+ * matches the doc that was written. Success is only reported after this
+ * passes — a close() alone does not prove the file is recoverable. */
+async function verifyWrittenFile(handle: Handle, blob: Blob, doc: ProjectDoc): Promise<void> {
+  const back: File = await handle.getFile();
+  if (back.size !== blob.size) {
+    throw new Error(`Save verification failed: file size mismatch (expected ${blob.size} bytes, got ${back.size})`);
+  }
+  const parsed = await parseProjectFile(back);
+  if (parsed.doc.id !== doc.id) {
+    throw new Error(`Save verification failed: re-read project id mismatch (expected ${doc.id}, got ${parsed.doc.id})`);
+  }
+  if (parsed.doc.updatedAt !== doc.updatedAt) {
+    throw new Error(`Save verification failed: re-read updatedAt mismatch (expected ${doc.updatedAt}, got ${parsed.doc.updatedAt})`);
+  }
+  for (const b of parsed.blobs) {
+    if (b.blob.size <= 0 && (doc.models ?? []).find((m) => m.id === b.modelId)?.bytes) {
+      throw new Error(`Save verification failed: empty model blob ${b.modelId} in re-read file`);
+    }
+  }
+}
+
 function download(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -117,7 +139,7 @@ export async function saveProjectToFile(asNew = false): Promise<boolean> {
     const name = suggestedFileName(doc);
     if (!hasPicker()) {
       download(blob, name);
-      toast("success", `Downloaded ${name}. This browser cannot save to a chosen file, so use Open File to continue from it.`);
+      toast("success", `Download started: ${name}. This browser cannot save to a chosen file — verify by re-opening the downloaded file, as a download alone does not prove it saved correctly.`);
       return true;
     }
     let l = !asNew ? await linkFor(doc.id) : null;
@@ -129,6 +151,7 @@ export async function saveProjectToFile(asNew = false): Promise<boolean> {
     }
     await backupExistingFileHandle(l.handle, doc.id, doc.name);
     await writeHandle(l.handle, blob);
+    await verifyWrittenFile(l.handle, blob, doc);
     lastFileWrite = Date.now();
     toast("success", `Saved to file: ${l.name}`);
     return true;
@@ -303,12 +326,21 @@ async function onProjectSaved(ev: Event): Promise<void> {
   try {
     const doc = (await store.getProject(cur.id)) ?? cur;
     const blobs = await store.getModelBlobs(cur.id);
+    const blob = buildProjectFile(doc, blobs);
     await backupExistingFileHandle(l.handle, doc.id, doc.name);
-    await writeHandle(l.handle, buildProjectFile(doc, blobs));
+    await writeHandle(l.handle, blob);
+    await verifyWrittenFile(l.handle, blob, doc);
     lastFileWrite = Date.now();
     if (!silent) toast("success", `Saved to ${l.name}`);
   } catch (err) {
+    // P0-02: a failed linked-file write must never be silent. The
+    // IndexedDB copy is saved, but the on-disk .obsproj is stale — the
+    // user must know, and the failure must surface as a save failure
+    // so it can be retried, not just logged.
+    const message = err instanceof Error ? err.message : String(err);
     console.warn("[project-file] linked write failed", err);
+    toast("error", `Linked file save failed: ${message}. Your project is saved in the browser, but ${l.name} is out of date — use File → Save As to protect it.`);
+    try { window.dispatchEvent(new CustomEvent("obs:save-failed", { detail: { message, quota: false, silent } })); } catch { /* */ }
   } finally {
     writing = false;
   }

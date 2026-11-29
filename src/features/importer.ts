@@ -1,6 +1,9 @@
 import { preflightStep, parseStepHeader } from "../modules/ifc-semantics/step-preflight";
 import { assertValidStepPreflightResult, assertValidStepFileHeader } from "../core/safeLoad";
-import { assertFileAllowed, guardSize, guardZipDirectory } from "../core/file-guard";
+import { assertFileAllowed, guardSize, guardZipDirectory, DEFAULT_ZIP_LIMITS } from "../core/file-guard";
+import { inflateZipEntryWithLimit, remainingInflateBudget } from "../modules/ifc-semantics/zip-inflate";
+import { checkHeapBeforeConversion, readHeapMB } from "../modules/ifc-semantics/heap-budget";
+import { getMemoryBudgetManager } from "../modules/streaming/memory-budget-manager";
 import { getCachedFrag, setCachedFrag, hashFileKey } from "./rvt-trust-gates";
 /**
  * IFC importer with 5 BIM-style positioning modes + live offset control.
@@ -146,9 +149,15 @@ export type IfcSettings = {
    * the ceiling is the attempt bound, not a success promise;
    * for models that survive, Convert & link once (FRAG cache) or offline .frag is the reliable path.
    * Users can raise this further in Importer settings.
+   * Rebase note (2026-11-28): the P0-09 700 MB default is NOT restored here —
+   * upstream (eac1e76) deliberately raised the ceiling for multi-GB work and
+   * added maxSafeDirectIfcMB(), which refuses in-tab StreamMeshes above
+   * ~120 MB (heap/8, capped at 120 MB) with a FRAG handoff. So the 2500 MB
+   * figure is the settings gate, and direct in-tab conversion is in practice
+   * capped far below it by that runtime guard plus the heap pre-check.
    */
   browserSafeMaxMB: number;
-  /** User opts in to attempt conversion of files above browserSafeMaxMB. */
+  /** User opts in to attempt conversion of files above browserSafeMaxMB. Default true (upstream multi-GB work); direct in-tab StreamMeshes is still capped by maxSafeDirectIfcMB() (~120 MB) with a FRAG handoff. */
   allowUnsafeLargeIfc: boolean;
   /**
    * Browser conversion stall bound in ms: no progress callback for this long
@@ -185,16 +194,18 @@ try {
     ifcSettings = { ...defaultIfcSettings, ...JSON.parse(raw) };
     if (!Number.isFinite(ifcSettings.browserSafeMaxMB)) ifcSettings.browserSafeMaxMB = 2500;
     // Migrate older conservative defaults that blocked normal / large IFC+IFCZIP.
+    // Rebase note (2026-11-28): P0-09 had these fingerprints migrate to 700 MB;
+    // upstream raised the ceiling to 2500 MB, so they now migrate straight to 2500.
     if (ifcSettings.browserSafeMaxMB > 0 && ifcSettings.browserSafeMaxMB <= 120) {
-      ifcSettings.browserSafeMaxMB = 2300;
+      ifcSettings.browserSafeMaxMB = 2500;
     }
     if (ifcSettings.browserSafeMaxMB === 350 || ifcSettings.browserSafeMaxMB === 550) {
-      ifcSettings.browserSafeMaxMB = 2300;
+      ifcSettings.browserSafeMaxMB = 2500;
     }
     // Migrate the previous 900 MB default (shipped before the 2.3 GB round) —
     // same never-personalized treatment as the 350/550 fingerprints above.
     if (ifcSettings.browserSafeMaxMB === 900) {
-      ifcSettings.browserSafeMaxMB = 2300;
+      ifcSettings.browserSafeMaxMB = 2500;
     }
     if (!Number.isFinite(ifcSettings.maxSizeMB) || ifcSettings.maxSizeMB < 1500) {
       ifcSettings.maxSizeMB = 8192;
@@ -276,6 +287,12 @@ async function getImporter(): Promise<any> {
 
   // Force single-thread: under Vite/ESM document.currentScript is undefined
   // and the multi-thread worker URL becomes "undefined" → SyntaxError '<'
+  // P0-08 remaining risk: single-thread also means an unknown WASM hang
+  // class cannot be interrupted from the page — no timer, no Cancel — and
+  // the only recovery is killing the tab (see import-timeout.ts,
+  // "REMAINING RISK"). Moving conversion to a Worker with a killable
+  // timeout is the fix; it is not done here because it changes the
+  // web-ifc loading path, not just a bound.
   try {
     const proto = (WEBIFC as any).IfcAPI?.prototype;
     if (proto && typeof proto.Init === "function" && !(proto.Init as any).__stForced) {
@@ -637,6 +654,57 @@ export function registerModel(modelId: string): void {
 
 export function unregisterModel(modelId: string): void {
   if (modelOffsets.delete(modelId)) notifyOffsets();
+  // P0-09: the streaming budget must stop counting a model that is gone.
+  try { getMemoryBudgetManager().unregisterChunk(modelId); } catch { /* budget is advisory */ }
+}
+
+/* ── Streaming memory budget (P0-09) ─────────────────────────────────────
+ * One chunk per loaded FRAG model, registered on load and removed on
+ * unload. The budget manager's evaluateStreaming()/enforceBudget() now
+ * have real chunks to act on, and are re-run (throttled) on every camera
+ * move. Honest limit: the manager can only mark a chunk non-resident /
+ * impostor — there is no per-chunk unload in the fragments core, so an
+ * eviction is a signal in the metrics/panel, not a disposal of geometry.
+ * Budget enforcement must therefore never throw into the import path:
+ * every call here is best-effort and wrapped. */
+let streamingBudgetListenerInstalled = false;
+let streamingBudgetLastEvalMs = 0;
+
+export function evaluateStreamingBudget(): void {
+  const now = Date.now();
+  if (now - streamingBudgetLastEvalMs < 500) return;
+  streamingBudgetLastEvalMs = now;
+  try {
+    const manager = getMemoryBudgetManager();
+    const cam: any = (ctx as any)?.world?.camera?.three;
+    if (cam?.position) manager.updateCamera([cam.position.x, cam.position.y, cam.position.z]);
+    manager.evaluateStreaming();
+  } catch { /* budget is advisory */ }
+}
+
+function installStreamingBudgetCameraListener(): void {
+  if (streamingBudgetListenerInstalled) return;
+  streamingBudgetListenerInstalled = true;
+  try {
+    const controls: any = (ctx as any)?.world?.camera?.controls;
+    if (controls?.addEventListener) {
+      controls.addEventListener("update", () => { try { evaluateStreamingBudget(); } catch { /* */ } });
+    }
+  } catch { /* budget is advisory */ }
+}
+
+export async function syncStreamingBudgetForModel(
+  modelId: string,
+  elementCount: number,
+  memoryBytes: number,
+): Promise<void> {
+  try {
+    const bbox = await getModelBBox(modelId);
+    const manager = getMemoryBudgetManager();
+    manager.registerModelChunk(modelId, Math.max(0, elementCount || 0), Math.max(0, memoryBytes || 0), bbox);
+    installStreamingBudgetCameraListener();
+    evaluateStreamingBudget();
+  } catch { /* budget is advisory — a model must never fail to load because of it */ }
 }
 
 export function clearAllOffsets(): void {
@@ -1032,7 +1100,23 @@ export async function expandIfcSources(
         onProgress?.(`Extracting ${i + 1}/${entries.length}: ${path.split("/").pop()}…`);
         const entry = archive.file(path);
         if (!entry) continue;
-        const bytes = await entry.async("uint8array");
+        // P0-08: inflate with a byte-counted limit, not entry.async().
+        // Declared ZIP sizes can lie, so the guard above (which audits
+        // declared sizes) is not enough: an entry whose *actual*
+        // inflated size exceeds the limit is rejected mid-inflate and
+        // never materialised. The per-entry budget also shrinks by what
+        // earlier entries already inflated, so the archive total is
+        // enforced on real bytes, not declared ones.
+        const inflatedSoFar = out.reduce((s, f) => s + f.size, 0);
+        const entryBudget = remainingInflateBudget(
+          DEFAULT_ZIP_LIMITS.maxEntryBytes,
+          inflatedSoFar,
+          DEFAULT_ZIP_LIMITS.maxTotalBytes,
+        );
+        if (entryBudget <= 0) {
+          throw new Error(`"${name}": the archive is too large when extracted (total limit ${DEFAULT_ZIP_LIMITS.maxTotalBytes / (1024 * 1024)} MB).`);
+        }
+        const bytes = await inflateZipEntryWithLimit(entry as any, entryBudget, path);
         if (!bytes.byteLength) {
           console.warn(`[importer] empty IFC entry "${path}" in ${name}`);
           continue;
@@ -1379,6 +1463,14 @@ async function runTask(t: ImportTask) {
       // preflight module itself stays dependency-free for the fuzz harness).
       assertValidStepFileHeader(header.value, t.file.name);
       t.schema = detectSchema(bytes);
+      // P0-09: pre-conversion heap check — refuse before the WASM call
+      // when the tab cannot plausibly hold the conversion, instead of
+      // discovering OOM as a tab crash. FRAG-cache hits return before
+      // this point, so a converted-once model is never blocked here.
+      const heapBefore = readHeapMB();
+      const heapCheck = checkHeapBeforeConversion(t.sizeMB, heapBefore.usedMB, heapBefore.limitMB);
+      if (!heapCheck.ok) throw new Error(heapCheck.reason);
+      if (heapCheck.reason) console.warn(`[importer] heap pre-check: ${heapCheck.reason}`);
       // Per-entity interop report: one linear scan of the STEP instance table,
       // plus the per-entity fidelity pass (#106) attached to the same report.
       try { t.interop = attachFidelity(buildInteropReport(t.file.name, bytes), bytes); } catch { /* optional */ }
@@ -1457,8 +1549,16 @@ async function runTask(t: ImportTask) {
       }
     }
 
-    const projectBytes: Uint8Array = snapshotBytes(fragBytes);
-    if (ifcSettings.keepFragInMemory) t.fragBytes = snapshotBytes(fragBytes);
+    // P0-09: ONE owned FRAG buffer, shared by reference — not three
+    // copies. snapshotBytes(rawResult) is the single owning copy (the
+    // WASM result must be owned before the importer is disposed).
+    // projectBytes and t.fragBytes are the SAME buffer: nothing mutates
+    // it afterwards — fragments.load() reads it, onModelImported() wraps
+    // it in a Blob (which copies into Blob storage), and the Save-.frag
+    // action wraps it in a Blob too — so sharing is safe and saves up
+    // to 2× the FRAG size in heap on large models.
+    const projectBytes: Uint8Array = fragBytes;
+    if (ifcSettings.keepFragInMemory) t.fragBytes = fragBytes;
 
     t.status = "loading"; t.progress = 100; t.phase = "loading fragments into scene…";
     refreshTaskRow(t);
@@ -1496,6 +1596,10 @@ async function runTask(t: ImportTask) {
         "or hard-reload (Ctrl+Shift+R) and retry.",
       );
     }
+
+    // P0-09: register the loaded model with the streaming memory
+    // budget (one chunk per FRAG model) — best-effort, never blocks the import.
+    void syncStreamingBudgetForModel(modelId, geomCount, fragBytes.byteLength);
 
     try {
       (ctx.features.projects as any)?.onModelImported?.(modelId, t.file.name, projectBytes);
@@ -1605,7 +1709,7 @@ settingsBox.innerHTML = `
     </label>
     <label style="display:grid;gap:2px">Browser-safe conversion limit (MB)
       <input id="ifcSafeMax" type="number" min="10" style="${inpCss}">
-      <span style="opacity:.65;font-size:10px">Above this, IFC is skipped unless "Allow unsafe large IFC" is on. Default 2500 MB — linking IFC up to ~2.5 GB (multi-GB needs FRAG path or Allow unsafe) and IFCZIP up to 700 MB converts in-browser. Honest caveat: conversion above ~700 MB risks running out of memory (tab crash) — for those, Convert &amp; link once (FRAG cache) or offline .frag is the reliable path.</span>
+      <span style="opacity:.65;font-size:10px">Above this, IFC is skipped unless "Allow unsafe large IFC" is on. Default 2500 MB — linking IFC up to ~2.5 GB (multi-GB needs FRAG path or Allow unsafe) and IFCZIP up to 700 MB converts in-browser. Honest caveat: conversion above ~700 MB risks running out of memory (tab crash) — for those, Convert &amp; link once (FRAG cache) or offline .frag is the reliable path. In-tab StreamMeshes is additionally capped at ~120 MB by maxSafeDirectIfcMB() with a FRAG handoff.</span>
     </label>
     <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="ifcAllowUnsafe"> Allow unsafe large IFC (may crash the tab)</label>
     <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="ifcAutoHandoff"> Auto convert+link large IFC (skip dialog)</label>
@@ -1621,7 +1725,7 @@ function syncSettingsUI() {
   $("ifcReplace").checked = ifcSettings.replaceExisting;
   $("ifcFit").checked = ifcSettings.autoFit;
   $("ifcMax").value = String(ifcSettings.maxSizeMB);
-  $("ifcSafeMax").value = String(ifcSettings.browserSafeMaxMB ?? 2300);
+  $("ifcSafeMax").value = String(ifcSettings.browserSafeMaxMB ?? 2500);
   $("ifcAllowUnsafe").checked = !!ifcSettings.allowUnsafeLargeIfc;
   try { $("ifcAutoHandoff").checked = largeIfcAutoHandoff(); } catch { /* */ }
 }
@@ -1640,8 +1744,8 @@ settingsBox.addEventListener("change", (e) => {
     case "ifcKeep": ifcSettings.keepFragInMemory = el.checked; break;
     case "ifcReplace": ifcSettings.replaceExisting = el.checked; break;
     case "ifcFit": ifcSettings.autoFit = el.checked; break;
-    case "ifcMax": ifcSettings.maxSizeMB = Math.max(1, Number(el.value) || 4000); break;
-    case "ifcSafeMax": ifcSettings.browserSafeMaxMB = Math.max(10, Number(el.value) || 2300); break;
+    case "ifcMax": ifcSettings.maxSizeMB = Math.max(1, Number(el.value) || 8192); break;
+    case "ifcSafeMax": ifcSettings.browserSafeMaxMB = Math.max(10, Number(el.value) || 2500); break;
     case "ifcAllowUnsafe": ifcSettings.allowUnsafeLargeIfc = el.checked; break;
     case "ifcAutoHandoff": try { localStorage.setItem(LARGE_IFC_AUTO_HANDOFF_KEY, el.checked ? "1" : "0"); } catch { /* */ } break;
   }
@@ -1709,6 +1813,8 @@ export async function loadFragFiles(files: FileList | File[]) {
               try { unregisterModel(id); } catch { /* */ }
               throw new Error("FRAG has 0 drawable elements — file may be corrupt or incomplete.");
             }
+            // P0-09: register the loaded FRAG model with the streaming budget.
+            void syncStreamingBudgetForModel(id, Array.isArray(ids) ? ids.length : 0, buffer.byteLength);
           }
         } catch (e) {
           if (e instanceof Error && /0 drawable/.test(e.message)) throw e;
@@ -1823,6 +1929,11 @@ export async function convertIfcToFragBytes(
   // PE-20: same Zod header gate as the queued import path.
   assertValidStepFileHeader(header.value, file.name);
   const schema = detectSchema(bytes);
+  // P0-09: same pre-conversion heap check as the queued path.
+  const heapBeforeDirect = readHeapMB();
+  const heapCheckDirect = checkHeapBeforeConversion(sizeMB, heapBeforeDirect.usedMB, heapBeforeDirect.limitMB);
+  if (!heapCheckDirect.ok) throw new Error(heapCheckDirect.reason);
+  if (heapCheckDirect.reason) console.warn(`[importer] heap pre-check: ${heapCheckDirect.reason}`);
 
   onProgress(8, "checking WASM…");
   await ensureWasmAvailable();

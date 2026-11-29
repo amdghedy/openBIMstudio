@@ -1,19 +1,23 @@
 /**
  * IFC link size limits suite.
  *
- * Pins the "link IFC up to ~2.5 GB / multi-GB with unsafe or FRAG path"
- * contract: the in-browser conversion ceiling (browserSafeMaxMB) defaults to
- * 2500 MB, the hard acceptance bound (maxSizeMB 8192 MB) and the file-guard
- * ceilings
- * (4096 MiB) sit above it so the guard is never the layer that rejects what
- * the importer queues, the ZIP audit accepts a ~2.3 GB entry expanded from a
- * 700 MB IFCZIP, the conversion total-timeout cap (120 min) outlives a
- * legitimate 2.5 GB conversion at the measured rate, and existing
- * installs migrate off every previous default (120 / 350 / 550 / 900 MB safe).
- * 2026-11-28: pins updated from the 2300/4000 contract to 2500/8192 after
- * ff47970 ("allow multi-million-entity and multi-GB IFC preflight") raised
- * the defaults; migration fingerprint targets (2300) are kept by the author
- * and still pass through the new <2500 -> 2500 floor.
+ * Pins the reconciled link contract (P0-09, as rebased onto upstream
+ * 76269fe on 2026-11-28): the settings-level ceiling
+ * (browserSafeMaxMB) defaults to 2500 MB and allowUnsafeLargeIfc defaults
+ * to true, with a hard acceptance bound (maxSizeMB) of 8192 MB — upstream's
+ * deliberate multi-GB work, NOT the P0-09 700 MB default, which is not
+ * restored over it. The honest direct-conversion ceiling is stricter and
+ * lives in the runtime guard: maxSafeDirectIfcMB() refuses in-tab
+ * StreamMeshes above ~120 MB (heap/8, capped at 120 MB) with a FRAG
+ * handoff, so the 2500 MB figure is a settings gate, not a
+ * direct-conversion promise. The file-guard ceilings (4096 MiB) sit below
+ * the 8192 MB acceptance bound by design for IFC (guard 4096 MiB), the
+ * ZIP audit accepts a ~2.3 GB entry expanded from a 700 MB IFCZIP, the
+ * conversion total-timeout cap is 120 min, and existing installs migrate
+ * off every previous default (120 / 350 / 550 / 900 / 2300 MB safe) to 2500.
+ * Upstream updated this same suite to the 2500/8192 contract in 78fa975 /
+ * 76269fe; the only difference is the migration fingerprints (2500 here vs
+ * 2300 there — both end at 2500 through the <2500 floor).
  * importer.ts pulls THREE/ctx into its import graph, so it cannot be
  * compiled standalone — wiring is pinned at source level (house pattern
  * from clash-scenarios / schedule-classification suites).
@@ -36,23 +40,30 @@ const guard = read("src/core/file-guard.ts");
 const pkg = JSON.parse(read("package.json"));
 const ci = read("scripts/ci-unit-tests.mjs");
 
-console.log("\nA. default limits — link IFC up to ~2.5 GB / IFCZIP up to 700 MB in-browser");
-test("A1 browserSafeMaxMB default is 2500 (acceptance bound 8192)", () => {
+console.log("\nA. default limits — 2500 MB settings gate, 8192 MB acceptance bound (reconciled on rebase)");
+test("A1 browserSafeMaxMB default is 2500 and unsafe large IFC is on by default (acceptance bound stays 8192)", () => {
   assert.ok(
     /maxSizeMB: 8192, browserSafeMaxMB: 2500, allowUnsafeLargeIfc: true/.test(importer),
-    "defaultIfcSettings carries browserSafeMaxMB: 2500 / maxSizeMB: 8192",
+    "defaultIfcSettings carries browserSafeMaxMB: 2500 / maxSizeMB: 8192 / allowUnsafeLargeIfc: true",
   );
 });
-test("A2 hard acceptance bound stays above the browser-safe ceiling, which covers 2.3 GB", () => {
+test("A2 hard acceptance bound stays above the browser-safe ceiling, which is exactly 2500", () => {
   const m = importer.match(/maxSizeMB: (\d+), browserSafeMaxMB: (\d+)/);
   assert.ok(m, "defaults line found");
   assert.ok(Number(m[1]) >= Number(m[2]), `hard limit ${m[1]} MB >= safe ceiling ${m[2]} MB`);
-  assert.ok(Number(m[2]) >= 2300, "safe ceiling covers 2.3 GB");
+  assert.strictEqual(Number(m[2]), 2500, "safe ceiling is the upstream 2500 MB settings gate");
 });
-test("A3 docstring states the contract and the honest attempt-bound caveat", () => {
-  assert.ok(/link IFC up to ~2\.5 GB \/ multi-GB with unsafe or FRAG path/.test(importer), "2.5 GB contract documented");
-  assert.ok(/Multi-hundred-MB IFCs may still OOM/.test(importer), "OOM caveat documented");
-  assert.ok(/the ceiling is the attempt bound, not a success promise/.test(importer), "honest framing documented");
+test("A3 docstring states the contract, the FRAG-cache path and the runtime StreamMeshes cap", () => {
+  assert.ok(/link IFC up to ~2\.5 GB/.test(importer), "2.5 GB contract documented");
+  assert.ok(/conversion above ~700 MB risks running out of memory/.test(importer), "OOM caveat documented");
+  assert.ok(/FRAG cache/.test(importer), "FRAG-cache path documented");
+  assert.ok(/maxSafeDirectIfcMB\(\), which refuses in-tab StreamMeshes above/.test(importer), "runtime cap documented in the docstring");
+});
+test("A4 direct in-tab StreamMeshes is capped at ~120 MB regardless of the 2500 MB settings gate", () => {
+  assert.ok(importer.includes("const WASM_STREAM_SAFE_MB = 120;"), "WASM ceiling is 120 MB");
+  assert.ok(importer.includes("export function maxSafeDirectIfcMB(): number {"), "maxSafeDirectIfcMB is exported");
+  assert.ok(importer.includes("if (t.sizeMB > safeMb) {"), "runTask refuses above the runtime ceiling");
+  assert.ok(importer.includes("const safeMb = maxSafeDirectIfcMB();"), "ceiling is computed from the heap, not the settings gate");
 });
 
 console.log("\nB. migrations — existing installs inherit the raised ceiling");
@@ -61,23 +72,33 @@ test("B1 non-finite stored value → 2500", () => {
     importer.includes("if (!Number.isFinite(ifcSettings.browserSafeMaxMB)) ifcSettings.browserSafeMaxMB = 2500;"),
   );
 });
-test("B2 legacy ≤ 120 MB default migrates to 2300", () => {
+test("B2 legacy ≤ 120 MB default migrates to 2500", () => {
   const m = importer.match(
-    /if \(ifcSettings\.browserSafeMaxMB > 0 && ifcSettings\.browserSafeMaxMB <= 120\) \{\s*\n\s*ifcSettings\.browserSafeMaxMB = 2300;/,
+    /if \(ifcSettings\.browserSafeMaxMB > 0 && ifcSettings\.browserSafeMaxMB <= 120\) \{\s*\n\s*ifcSettings\.browserSafeMaxMB = 2500;/,
   );
-  assert.ok(m, "old-old default migrates straight to 2300");
+  assert.ok(m, "old-old default migrates straight to 2500");
 });
-test("B3 old 350/550 MB defaults migrate to 2300 (never-personalized fingerprints)", () => {
+test("B3 old 350/550 MB defaults migrate to 2500 (never-personalized fingerprints)", () => {
   const m = importer.match(
-    /if \(ifcSettings\.browserSafeMaxMB === 350 \|\| ifcSettings\.browserSafeMaxMB === 550\) \{\s*\n\s*ifcSettings\.browserSafeMaxMB = 2300;/,
+    /if \(ifcSettings\.browserSafeMaxMB === 350 \|\| ifcSettings\.browserSafeMaxMB === 550\) \{\s*\n\s*ifcSettings\.browserSafeMaxMB = 2500;/,
   );
   assert.ok(m, "350/550 fingerprint migration present");
 });
-test("B4 previous 900 MB default migrates to 2300 (never-personalized fingerprint)", () => {
+test("B4 previous 900 MB default migrates to 2500 (never-personalized fingerprint)", () => {
   const m = importer.match(
-    /if \(ifcSettings\.browserSafeMaxMB === 900\) \{\s*\n\s*ifcSettings\.browserSafeMaxMB = 2300;/,
+    /if \(ifcSettings\.browserSafeMaxMB === 900\) \{\s*\n\s*ifcSettings\.browserSafeMaxMB = 2500;/,
   );
   assert.ok(m, "900 fingerprint migration present");
+});
+test("B6 previous 2300 MB default is raised to 2500 by the <2500 floor", () => {
+  assert.ok(
+    importer.includes("if (ifcSettings.browserSafeMaxMB > 0 && ifcSettings.browserSafeMaxMB < 2500) {"),
+    "<2500 floor present",
+  );
+  assert.ok(
+    importer.includes("ifcSettings.browserSafeMaxMB = 2500;"),
+    "2300 rises to 2500",
+  );
 });
 test("B5 conservative hard bounds migrate up to the 8192 MB acceptance bound", () => {
   assert.ok(
@@ -88,14 +109,15 @@ test("B5 conservative hard bounds migrate up to the 8192 MB acceptance bound", (
 });
 
 console.log("\nC. user-facing copy and settings fallbacks state the real numbers");
-test("C1 settings hint names ~2.5 GB IFC, 700 MB IFCZIP and the honest OOM caveat", () => {
+test("C1 settings hint names the 2500 MB limit and the honest OOM caveat", () => {
   assert.ok(importer.includes("Default 2500 MB — linking IFC up to ~2.5 GB (multi-GB needs FRAG path or Allow unsafe) and IFCZIP up to 700 MB converts in-browser"), "hint text");
   assert.ok(importer.includes("conversion above ~700 MB risks running out of memory (tab crash)"), "honest caveat in copy");
+  assert.ok(importer.includes("capped at ~120 MB by maxSafeDirectIfcMB()"), "runtime cap in copy");
 });
 test("C2 settings render and input fallbacks use the new defaults", () => {
-  assert.ok(importer.includes('String(ifcSettings.browserSafeMaxMB ?? 2300)'), "render fallback");
-  assert.ok(importer.includes("Number(el.value) || 2300"), "safe input fallback");
-  assert.ok(importer.includes("Number(el.value) || 4000"), "hard input fallback");
+  assert.ok(importer.includes('String(ifcSettings.browserSafeMaxMB ?? 2500)'), "render fallback");
+  assert.ok(importer.includes("Number(el.value) || 2500"), "safe input fallback");
+  assert.ok(importer.includes("Number(el.value) || 8192"), "hard input fallback");
 });
 
 console.log("\nD. gates, guards and timeout all carry the raised numbers");
@@ -113,7 +135,7 @@ test("D2 >200 MB high-risk warning fires on the default path (no allowUnsafe dep
     "old flag-gated warning removed",
   );
 });
-test("D3 conversion budget survives a legitimate 2.3 GB conversion", () => {
+test("D3 conversion total-timeout cap is 120 min", () => {
   const timeout = read("src/modules/ifc-semantics/import-timeout.ts");
   assert.ok(timeout.includes("export const IFC_IMPORT_TOTAL_CAP_MS_DEFAULT = 7_200_000;"), "120 min cap");
   assert.ok(/120 min ceiling/.test(importer), "auto-scale ceiling documented in the importer");
@@ -130,6 +152,29 @@ test("D4 file-guard ceilings raised so the guard never blocks the link contract"
 });
 test("D5 IFCZIP expanded-payload gate reads browserSafeMaxMB", () => {
   assert.ok(importer.includes("if (totalMb > ifcSettings.browserSafeMaxMB) {"), "zip payload gate");
+});
+
+console.log("\nF. P0-08 / P0-09 wiring — inflate limit, heap pre-check, single FRAG copy, streaming budget");
+test("F1 IFCZIP expansion inflates with a byte-counted limit, not entry.async()", () => {
+  assert.ok(importer.includes("inflateZipEntryWithLimit(entry as any, entryBudget, path)"), "byte-counted inflate");
+  assert.ok(!importer.includes('const bytes = await entry.async("uint8array");'), "unbounded entry.async() is gone from expandIfcSources");
+  assert.ok(importer.includes("remainingInflateBudget("), "archive total is enforced on real inflated bytes");
+});
+test("F2 pre-conversion heap check runs on both conversion paths", () => {
+  assert.ok(importer.includes("checkHeapBeforeConversion(t.sizeMB, heapBefore.usedMB, heapBefore.limitMB)"), "queued-path heap check");
+  assert.ok(importer.includes("checkHeapBeforeConversion(sizeMB, heapBeforeDirect.usedMB, heapBeforeDirect.limitMB)"), "direct-path heap check");
+  assert.ok(importer.includes("if (!heapCheck.ok) throw new Error(heapCheck.reason);"), "heap check is fail-closed");
+});
+test("F3 FRAG buffer is held once, not copied three times", () => {
+  assert.ok(importer.includes("const projectBytes: Uint8Array = fragBytes;"), "project bytes share the owning buffer");
+  assert.ok(importer.includes("if (ifcSettings.keepFragInMemory) t.fragBytes = fragBytes;"), "in-memory cache shares the owning buffer");
+  assert.ok(!importer.includes("const projectBytes: Uint8Array = snapshotBytes(fragBytes);"), "second snapshot copy is gone");
+  assert.ok(!importer.includes("t.fragBytes = snapshotBytes(fragBytes);"), "third snapshot copy is gone");
+});
+test("F4 loaded models are registered with the streaming memory budget", () => {
+  assert.ok(importer.includes("syncStreamingBudgetForModel(modelId, geomCount, fragBytes.byteLength)"), "IFC load registers a budget chunk");
+  assert.ok(importer.includes("syncStreamingBudgetForModel(id, Array.isArray(ids) ? ids.length : 0, buffer.byteLength)"), "FRAG load registers a budget chunk");
+  assert.ok(importer.includes("getMemoryBudgetManager().unregisterChunk(modelId)"), "unload removes the budget chunk");
 });
 
 console.log("\nE. CI registration");

@@ -41,6 +41,18 @@
  * that yield to the event loop but stall or run past any legitimate time.
  * When it fires, the queue is freed, the task fails with the bound that
  * fired and how to raise it, and the next file proceeds.
+ *
+ * REMAINING RISK (P0-08, documented, not fixed here): an *unknown* hang
+ * class — a tokenizer/parser path the pre-flight does not recognise —
+ * still hangs the tab with no recovery except killing it. The watchdog
+ * cannot interrupt it, the Cancel button cannot interrupt it, and no
+ * progress callback will ever fire to let `poke()` enforce the total
+ * bound. The only fix is moving web-ifc conversion off the main thread
+ * into a Worker with a killable timeout (see `importer.ts` getImporter
+ * and the P0-08 audit). Until that lands, the honest user-facing
+ * statement is: if a conversion makes no progress for minutes and the
+ * Cancel button does nothing, close/kill the tab — the file was not
+ * imported and the project on disk is unchanged.
  */
 export const IFC_IMPORT_STALL_MS_DEFAULT = 120_000;
 export const IFC_IMPORT_TOTAL_FLOOR_MS_DEFAULT = 300_000;

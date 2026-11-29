@@ -92,7 +92,7 @@ const txnMod = require(path.join(tmpOut, "modules/transaction/index.js"));
 const mod = require(path.join(tmpOut, "modules/modify/index.js"));
 const { RelationshipRegistry } = require(path.join(tmpOut, "modules/relationships/index.js"));
 const { CadEngine } = require(path.join(tmpOut, "modules/cad/cad-engine.js"));
-const { EntityUndoStack } = require(path.join(tmpOut, "core/undo-stack.js"));
+const { EntityUndoStack, EntityUndoError } = require(path.join(tmpOut, "core/undo-stack.js"));
 
 // ── Store harness (identical shape to the production RemovableElementStore) ─
 function makeStore(elems = []) {
@@ -635,6 +635,57 @@ t("EntityUndoStack: snapshots are isolated — later mutation of live entities c
   assert(list[0].a.x === 0, "history snapshot was isolated from the live mutation");
 });
 
+// P0-06: a compound undo is all-or-nothing. If any inverse op fails,
+// the list must come back exactly as it was, the entry must NOT move to
+// the redo stack, and the failure must be a typed error — not a `false`
+// return over a half-applied list.
+t("EntityUndoStack: partial undo failure is atomic — list restored, redo not polluted, typed error thrown", () => {
+  const list = [lineEl("a", 0, 0, 1, 1), lineEl("b", 2, 0, 3, 1), lineEl("c", 4, 0, 5, 1)];
+  const h = new EntityUndoStack(list, { maxDepth: 10 });
+  const cAfter = lineEl("c", 40, 0, 50, 1);
+  list.splice(1, 1); // b erased (applied)
+  list[1] = cAfter; // c modified (applied)
+  h.record("Erase b + move c", [
+    { kind: "delete", entity: lineEl("b", 2, 0, 3, 1), index: 1 },
+    { kind: "modify", id: "c", before: lineEl("c", 4, 0, 5, 1), after: cAfter },
+  ]);
+  list.splice(1, 1); // external corruption: c disappears before undo (list is now [a])
+  let thrown = null;
+  try { h.undo(); } catch (e) { thrown = e; }
+  assert(thrown instanceof EntityUndoError, `expected EntityUndoError, got ${thrown}`);
+  assert(thrown.operation === "undo" && thrown.label === "Erase b + move c", "typed error names the operation and entry");
+  assert(list.map((e) => e.id).join(",") === "a", "list restored to its pre-undo snapshot — no partial restore");
+  assert(h.depth().redo === 0, "failed undo must not push the entry to redo");
+  assert(h.canUndo(), "failed entry stays on the undo stack for retry");
+  // Repair the corruption and retry: the same undo now succeeds.
+  list.push(cAfter);
+  assert(h.undo() === true, "retry after repair");
+  assert(list.map((e) => e.id).join(",") === "a,b,c", `retry restores b at its index: ${list.map((e) => e.id).join(",")}`);
+  assert(list[2].a.x === 4, "modify inverse restored the before payload");
+});
+
+t("EntityUndoStack: partial redo failure is atomic — list restored, undo not polluted, typed error thrown", () => {
+  const list = [lineEl("a", 0, 0, 1, 1)];
+  const h = new EntityUndoStack(list, { maxDepth: 10 });
+  const b = lineEl("b", 2, 0, 3, 1);
+  list.push(b);
+  h.record("Add b", { kind: "add", entity: b });
+  assert(h.undo() === true, "undo add");
+  assert(list.map((e) => e.id).join(",") === "a", "add inverse removes");
+  assert(h.depth().undo === 0 && h.depth().redo === 1, "entry moved to redo");
+  list.push(b); // external corruption: b is already back before redo
+  let thrown = null;
+  try { h.redo(); } catch (e) { thrown = e; }
+  assert(thrown instanceof EntityUndoError, `expected EntityUndoError, got ${thrown}`);
+  assert(thrown.operation === "redo", "typed error names the redo operation");
+  assert(list.map((e) => e.id).join(",") === "a,b", "list restored to its pre-redo snapshot");
+  assert(h.depth().undo === 0, "failed redo must not push the entry to undo");
+  assert(h.canRedo(), "failed entry stays on the redo stack for retry");
+  list.pop(); // repair: remove the duplicate
+  assert(h.redo() === true, "retry after repair");
+  assert(list.map((e) => e.id).join(",") === "a,b", "redo re-adds b after repair");
+});
+
 // ═══ 8. Source-level wiring pins (single owner / dirty / no duplicates) ══
 
 console.log("── source wiring pins ──");
@@ -703,6 +754,46 @@ t("entity surfaces share one undo algorithm (no per-module clones)", () => {
   assert(d2d.includes("EntityUndoStack"), "drafting-2d uses the shared stack");
   assert(!cad.includes("redoStack"), "cad-engine has no private stack clone left");
   assert(!d2d.includes("redoStack"), "drafting-2d has no private stack clone left");
+});
+
+t("P0-06: cad-viewer undo/redo have a failure path and delete-undo restores the original index", () => {
+  const v = stripComments(readSrc("src", "features", "cad-viewer.ts"));
+  assert(v.includes("undoResultOk"), "undo() must validate its result before reporting success");
+  assert(v.includes("redoResultOk"), "redo() must validate its result before reporting success");
+  assert(v.includes('reportUndoRedoFailure("UNDO"'), "failed undo must be reported, not logged as a success");
+  assert(v.includes('reportUndoRedoFailure("REDO"'), "failed redo must be reported, not logged as a success");
+  assert(v.includes("act.indices"), "delete acts must carry their original indices");
+  assert(v.includes("undoStack.push(act)"), "a failed undo step goes back on the undo stack (retryable)");
+  assert(v.includes("redoStack.push(act)"), "a failed redo step goes back on the redo stack (retryable)");
+  const p = stripComments(readSrc("src", "modules", "cad-viewer", "acad-parity.ts"));
+  assert(p.includes("indices"), "acad-parity delete undo must honour recorded indices");
+});
+
+t("P0-07: saveDwg never marks a DXF fallback as saved, and a lossy DWG stays dirty", () => {
+  const v = stripComments(readSrc("src", "features", "cad-viewer.ts"));
+  // Bound the slice to saveDwg itself (the Super Copy section follows it)
+  // — markSaved() calls in later functions must not count here.
+  const raw = readSrc("src", "features", "cad-viewer.ts");
+  const dwgStart = raw.indexOf("async function saveDwg()");
+  const dwg = raw.slice(dwgStart, raw.indexOf("Super Copy", dwgStart));
+  const markSavedCount = (dwg.match(/markSaved\(\)/g) || []).length;
+  assert(markSavedCount === 1, `saveDwg must contain exactly one markSaved() (lossless DWG success only), found ${markSavedCount}`);
+  assert(v.includes("DWG was requested but"), "fallback must tell the user DWG was requested but DXF was saved instead");
+  assert(v.includes("DWG export could not preserve everything"), "lossy DWG must surface a blocking warning");
+  assert(v.includes("NOT a lossless copy"), "lossy DWG must say plainly it is not a lossless copy");
+});
+
+t("P0-06: history.push refusals are visible at every call site (authoring + sheets)", () => {
+  const a = stripComments(readSrc("src", "features", "authoring.ts"));
+  const authoringPushes = (a.match(/history\.push\(/g) || []).length;
+  assert(authoringPushes === 1, `authoring must route every push through pushHistory (exactly 1 direct history.push, the wrapper itself), found ${authoringPushes}`);
+  assert(a.includes("pushHistory("), "authoring push wrapper missing");
+  assert(a.includes("push refused in authoring"), "refused authoring push must warn with its label");
+  const s = stripComments(readSrc("src", "modules", "sheets", "sheet-undo.ts"));
+  const sheetPushes = (s.match(/history\.push\(/g) || []).length;
+  assert(sheetPushes === 1, `sheet-undo must route every push through pushSheetHistory (exactly 1 direct history.push, the wrapper itself), found ${sheetPushes}`);
+  assert(s.includes("push refused in sheet-undo"), "refused sheet push must warn with its label");
+  assert(s.includes("markDirty()"), "refused sheet push must keep the project dirty");
 });
 
 // ── Sequential runner (shared history singleton — no concurrency) ───────

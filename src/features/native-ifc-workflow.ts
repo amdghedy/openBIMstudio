@@ -456,7 +456,7 @@ function conversionSummary(report: NativeIfcExportReport): {
     report.elements.filter((e) => e.status === "proxied").map((e) => e.sourceEntity ?? "(no type)"),
   )];
   const detail = `${report.counts.typed} typed, ${report.counts.proxied} proxied` +
-    (proxiedTypes.length ? ` (${proxiedTypes.join(", ")})` : "");
+    (proxiedTypes.length ? ` (${proxiedTypes.join(", ")} — typed identity lost, written as IfcBuildingElementProxy)` : "");
   return { detail, typed: report.counts.typed, proxied: report.counts.proxied, proxiedTypes };
 }
 

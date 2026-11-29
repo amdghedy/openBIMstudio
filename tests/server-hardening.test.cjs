@@ -14,6 +14,7 @@ const { spawn } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { Readable } = require("stream");
 
 let pass = 0, fail = 0;
 /* Every test — sync or async — is collected as a promise and awaited by the
@@ -46,10 +47,37 @@ const spawned = [];
 const cfgTests = (m) => {
   const { resolveStartupConfig, isLoopbackHost, tokenIsStrong } = m;
 
-  t("loopback default allows tokenless start", () => {
+  t("G2: loopback WITHOUT a token and WITHOUT the dev flag is refused", () => {
     const c = resolveStartupConfig({ host: undefined, token: "", allowedOrigins: undefined });
+    assert.strictEqual(c.ok, false);
+    assert.match(c.reason, /OBS_SERVER_TOKEN/);
+    assert.match(c.reason, /OBS_DEV_UNSAFE_TOKENLESS/);
+  });
+
+  t("G2: loopback with OBS_DEV_UNSAFE_TOKENLESS=1 allows tokenless start (dev only)", () => {
+    const c = resolveStartupConfig({ host: undefined, token: "", allowedOrigins: undefined, devUnsafeTokenless: "1" });
     assert.ok(c.ok, JSON.stringify(c));
     assert.strictEqual(c.host, "127.0.0.1");
+    assert.strictEqual(c.devTokenless, true);
+  });
+
+  t("G2: the dev flag does not bypass non-loopback requirements", () => {
+    const c = resolveStartupConfig({ host: "0.0.0.0", token: "", allowedOrigins: "", devUnsafeTokenless: "1" });
+    assert.strictEqual(c.ok, false);
+    assert.match(c.reason, /OBS_SERVER_TOKEN/);
+  });
+
+  t("G2: loopback with a weak token is refused", () => {
+    for (const weak of ["short", "aaaaaaaaaaaaaaaa", "password12345678", null]) {
+      const c = resolveStartupConfig({ host: "127.0.0.1", token: weak, allowedOrigins: undefined });
+      assert.strictEqual(c.ok, false, String(weak));
+    }
+  });
+
+  t("G2: loopback with a strong token is accepted", () => {
+    const c = resolveStartupConfig({ host: "127.0.0.1", token: "s3cure-token-value-32chars!", allowedOrigins: undefined });
+    assert.ok(c.ok, JSON.stringify(c));
+    assert.strictEqual(c.devTokenless, false);
   });
 
   t("UNSAFE: non-loopback without token is refused", () => {
@@ -168,6 +196,40 @@ const rateTests = (m) => {
     assert.strictEqual(m.redactFileName("confidential-tower-A.rvt"), ".rvt(len=24)");
     assert.strictEqual(m.redactFileName("noext"), "(none)(len=5)");
   });
+
+  t("G3/G4: X-Forwarded-For is ignored unless the peer is a trusted proxy", () => {
+    const trusted = m.parseTrustedProxies("10.0.0.1, 10.0.0.2");
+    assert.ok(trusted.has("10.0.0.1") && trusted.has("10.0.0.2"));
+    assert.deepStrictEqual([...m.parseTrustedProxies("")], []);
+    const req = (remote, xff) => ({ socket: { remoteAddress: remote }, headers: { "x-forwarded-for": xff } });
+    // Untrusted peer: a spoofed header changes nothing (no evasion, no framing).
+    assert.strictEqual(m.resolveClientIp(req("203.0.113.5", "198.51.100.7"), trusted), "203.0.113.5");
+    assert.strictEqual(m.clientKey(req("203.0.113.5", "198.51.100.7"), { trustedProxies: trusted }), "203.0.113.5");
+    // No proxies configured at all: header ignored even from a proxy-looking peer.
+    assert.strictEqual(m.resolveClientIp(req("10.0.0.1", "198.51.100.7"), m.parseTrustedProxies("")), "10.0.0.1");
+    // Trusted peer: leftmost entry is the client; chained proxies after it are ignored.
+    assert.strictEqual(m.resolveClientIp(req("10.0.0.1", "198.51.100.7, 10.0.0.9"), trusted), "198.51.100.7");
+    // Trusted peer, garbage header: fall back to the peer, never trust garbage.
+    assert.strictEqual(m.resolveClientIp(req("10.0.0.2", "not-an-ip"), trusted), "10.0.0.2");
+    assert.strictEqual(m.resolveClientIp(req("10.0.0.2", "999.999.999.999"), trusted), "10.0.0.2");
+    assert.strictEqual(m.resolveClientIp(req("10.0.0.2", ""), trusted), "10.0.0.2");
+  });
+
+  t("G6: daily byte quota — remaining, booking, exhaustion, UTC-day reset", () => {
+    const quota = m.createDailyByteQuota({ maxBytesPerDay: 100 });
+    const day = Date.UTC(2026, 10, 28, 12, 0, 0);
+    assert.strictEqual(quota.remaining("1.2.3.4", day), 100);
+    assert.deepStrictEqual(quota.record("1.2.3.4", 60, day), { allowed: true, remaining: 40, retryAfterMs: 0 });
+    assert.strictEqual(quota.remaining("1.2.3.4", day), 40);
+    const over = quota.record("1.2.3.4", 50, day);
+    assert.strictEqual(over.allowed, false);
+    assert.strictEqual(over.remaining, 40, "a refused booking books nothing");
+    assert.ok(over.retryAfterMs > 0 && over.retryAfterMs <= 24 * 3600_000);
+    assert.strictEqual(quota.remaining("1.2.3.4", day), 40);
+    // Another IP has its own budget; the next UTC day resets.
+    assert.strictEqual(quota.remaining("5.6.7.8", day), 100);
+    assert.strictEqual(quota.remaining("1.2.3.4", day + 24 * 3600_000), 100);
+  });
 };
 
 /* ── Pure: signed SSE tokens (short-lived, replay/expiry) ───────────── */
@@ -220,6 +282,22 @@ const sseTests = (m) => {
 
   t("issuing without a secret is refused", () => {
     assert.throws(() => m.issueSseToken("", { room: "r" }), /secret/i);
+  });
+
+  t("G2: verifying with an empty/missing secret never verifies (missing-secret)", () => {
+    // HMAC with an empty key is computable by anyone: a token minted
+    // with "" as the secret must not verify, even if it is well-formed.
+    const crypto = require("crypto");
+    const payloadStr = JSON.stringify({ room: "r1", sub: "client", scope: "room", exp: Date.now() + 60_000 });
+    const sig = crypto.createHmac("sha256", "").update(payloadStr).digest().toString("base64url");
+    const attackerToken = `${Buffer.from(payloadStr).toString("base64url")}.${sig}`;
+    for (const badSecret of ["", null, undefined]) {
+      const v = m.verifySseToken(attackerToken, badSecret, { room: "r1" });
+      assert.strictEqual(v.ok, false, String(badSecret));
+      assert.strictEqual(v.reason, "missing-secret", String(badSecret));
+    }
+    // The same token also fails against the real secret (wrong key).
+    assert.strictEqual(m.verifySseToken(attackerToken, secret, { room: "r1" }).ok, false);
   });
 
   t("agent scope: issue → verify happy path; room scope cannot open it", () => {
@@ -318,6 +396,33 @@ const uploadTests = (m) => {
     m.storeUpload(dir, { buffer: Buffer.from("new"), originalName: "new.ifc", ext: ".ifc" });
     assert.deepStrictEqual(m.sweepExpired(dir, 24 * 3600_000), []);
   });
+
+  t("G6: streaming store writes to disk without buffering the whole file", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "obs-stream-"));
+    // Multi-chunk stream: the head (first 4 KB) is sniffed, the rest flows to disk.
+    const chunks = [Buffer.from("ISO-10303-21;\nHEADER;\n"), Buffer.from("DATA;\n".repeat(200)), Buffer.from("END-ISO-10303-21;\n")];
+    const r = await m.storeUploadStream(dir, Readable.from(chunks), { originalName: "tower.ifc", ext: ".ifc", maxBytes: 1024 * 1024 });
+    assert.strictEqual(r.ok, true, JSON.stringify(r));
+    assert.strictEqual(r.signatureChecked, true);
+    assert.strictEqual(r.meta.size, Buffer.concat(chunks).length);
+    assert.ok(!fs.existsSync(path.join(dir, `${r.meta.id}.tmp`)), "no temp file left behind");
+    const back = m.readUpload(dir, r.meta.id);
+    assert.ok(back && back.buffer.toString().startsWith("ISO-10303-21;"));
+    assert.strictEqual(m.uploadDirUsageBytes(dir), r.meta.size, "usage counts stored bytes, not sidecars");
+    assert.strictEqual(m.uploadDirUsageBytes(path.join(dir, "does-not-exist")), 0);
+  });
+
+  t("G6: streaming store rejects a bad signature and an oversize upload with no file left", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "obs-stream-"));
+    const bad = await m.storeUploadStream(dir, Readable.from([Buffer.from("definitely not an IFC file")]), { originalName: "bad.ifc", ext: ".ifc", maxBytes: 1024 });
+    assert.strictEqual(bad.ok, false);
+    assert.strictEqual(bad.reason, "bad-signature");
+    const big = await m.storeUploadStream(dir, Readable.from([Buffer.alloc(2048, 65)]), { originalName: "big.ifc", ext: ".ifc", maxBytes: 1024 });
+    assert.strictEqual(big.ok, false);
+    assert.strictEqual(big.reason, "too-large");
+    assert.deepStrictEqual(fs.readdirSync(dir), [], "rejected uploads leave nothing on disk");
+    assert.strictEqual(m.uploadDirUsageBytes(dir), 0);
+  });
 };
 
 /* ── Integration: spawned server (fail-closed + auth + limits) ──────── */
@@ -331,6 +436,11 @@ function startServer(env) {
         ...process.env,
         PORT: "0",
         OBS_DATA_DIR: dataDir,
+        // G2: tokenless loopback now needs an explicit opt-in. The
+        // integration tests below exercise tokenless behaviour on purpose,
+        // so they run in that explicit dev mode by default; a test that
+        // proves the refusal overrides this with "0".
+        OBS_DEV_UNSAFE_TOKENLESS: "1",
         ...env,
       },
       stdio: ["ignore", "pipe", "pipe"],
@@ -720,6 +830,126 @@ const integrationTests = async () => {
     }
     assert.deepStrictEqual(putCodes, [200, 200, 200, 429], "project PUTs must be mutation-budgeted");
     s.child.kill();
+  });
+
+  t("G2: loopback server without a token and without the dev flag refuses to start", async () => {
+    const r = await startServer({ OBS_DEV_UNSAFE_TOKENLESS: "0" });
+    await new Promise((r2) => setTimeout(r2, 300));
+    assert.ok(r.exited, "process should have exited");
+    assert.notStrictEqual(r.code, 0);
+    assert.match(r.log(), /STARTUP REFUSED/);
+    assert.match(r.log(), /OBS_SERVER_TOKEN/);
+    if (r.child) r.child.kill();
+  });
+
+  t("G5: per-route budgets — share creation 10/min/IP", async () => {
+    const s = await startServer({ OBS_SERVER_TOKEN: TOKEN, OBS_RATE_MAX_SHARE_CREATE: "3" });
+    const base = `http://127.0.0.1:${s.port}`;
+    const H = { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" };
+    const codes = [];
+    for (let i = 0; i < 4; i++) {
+      const r = await fetch(`${base}/api/shares`, { method: "POST", headers: H, body: JSON.stringify({ room: "r1", role: "view" }) });
+      codes.push(r.status);
+    }
+    assert.deepStrictEqual(codes, [201, 201, 201, 429], "4th share creation in a minute must be refused");
+    s.child.kill();
+  });
+
+  t("G5: per-route budgets — convert status/download 60/min/IP", async () => {
+    const s = await startServer({ OBS_SERVER_TOKEN: TOKEN, OBS_RATE_MAX_CONVERT_STATUS: "3" });
+    const base = `http://127.0.0.1:${s.port}`;
+    const H = { Authorization: `Bearer ${TOKEN}` };
+    // Unknown URNs still consume the budget: polling a dead job is not free.
+    const statusCodes = [];
+    for (let i = 0; i < 4; i++) {
+      const r = await fetch(`${base}/api/convert/no-such-job/status`, { headers: H });
+      statusCodes.push(r.status);
+    }
+    assert.deepStrictEqual(statusCodes, [404, 404, 404, 429]);
+    const dlCodes = [];
+    for (let i = 0; i < 4; i++) {
+      const r = await fetch(`${base}/api/convert/no-such-job/download`, { headers: H });
+      dlCodes.push(r.status);
+    }
+    assert.deepStrictEqual(dlCodes, [429, 429, 429, 429], "status + download share one convert-read budget");
+    s.child.kill();
+  });
+
+  t("G5: per-route budgets — central GETs, project GETs and agent status 120/min/IP", async () => {
+    const s = await startServer({ OBS_SERVER_TOKEN: TOKEN, OBS_RATE_MAX_READ: "3" });
+    const base = `http://127.0.0.1:${s.port}`;
+    const H = { Authorization: `Bearer ${TOKEN}` };
+    const centralCodes = [];
+    for (let i = 0; i < 4; i++) {
+      const r = await fetch(`${base}/api/central/r1/state`, { headers: H });
+      centralCodes.push(r.status);
+    }
+    assert.deepStrictEqual(centralCodes, [200, 200, 200, 429], "central GETs must be read-budgeted");
+    const projectCodes = [];
+    for (let i = 0; i < 4; i++) {
+      const r = await fetch(`${base}/api/projects/p1`, { headers: H });
+      projectCodes.push(r.status);
+    }
+    assert.deepStrictEqual(projectCodes, [404, 404, 404, 429], "project GETs must be read-budgeted");
+    const agentCodes = [];
+    for (let i = 0; i < 4; i++) {
+      const r = await fetch(`${base}/api/agent/status`, { headers: H });
+      agentCodes.push(r.status);
+    }
+    assert.deepStrictEqual(agentCodes, [200, 200, 200, 429], "agent status must be read-budgeted");
+    s.child.kill();
+  });
+
+  t("G3/G4: spoofed X-Forwarded-For is ignored unless the peer is a trusted proxy", async () => {
+    const H = { Authorization: `Bearer ${TOKEN}` };
+    // Untrusted: every request is keyed by the socket peer (127.0.0.1),
+    // no matter what X-Forwarded-For claims — rotating the header buys
+    // no extra budget.
+    const s1 = await startServer({ OBS_SERVER_TOKEN: TOKEN, OBS_RATE_MAX: "2" });
+    const b1 = `http://127.0.0.1:${s1.port}`;
+    const untrusted = [];
+    for (let i = 0; i < 3; i++) {
+      const r = await fetch(`${b1}/api/agent/status`, { headers: { ...H, "X-Forwarded-For": "198.51.100.7" } });
+      untrusted.push(r.status);
+    }
+    assert.deepStrictEqual(untrusted, [200, 200, 429], "spoofed header must not create a fresh budget");
+    s1.child.kill();
+    // Trusted proxy (the loopback peer itself): the header's leftmost
+    // entry IS the client, so different claimed IPs get different budgets.
+    const s2 = await startServer({ OBS_SERVER_TOKEN: TOKEN, OBS_RATE_MAX: "2", OBS_TRUSTED_PROXY: "127.0.0.1" });
+    const b2 = `http://127.0.0.1:${s2.port}`;
+    const trustedCodes = [];
+    for (const xff of ["198.51.100.7", "198.51.100.7", "198.51.100.8", "198.51.100.8"]) {
+      const r = await fetch(`${b2}/api/agent/status`, { headers: { ...H, "X-Forwarded-For": xff } });
+      trustedCodes.push(r.status);
+    }
+    assert.deepStrictEqual(trustedCodes, [200, 200, 200, 200], "trusted proxy: distinct client IPs get distinct budgets");
+    s2.child.kill();
+  });
+
+  t("G6: per-IP daily upload quota and total disk quota are enforced", async () => {
+    const H = { Authorization: `Bearer ${TOKEN}`, "x-file-name": "tower.ifc" };
+    const body = "ISO-10303-21;\nHEADER;\nENDSEC;\nEND-ISO-10303-21;\n"; // 48 bytes
+    // Daily quota: 100 bytes/IP allows two 48-byte uploads, then 429.
+    const s1 = await startServer({ OBS_SERVER_TOKEN: TOKEN, OBS_UPLOAD_DAILY_BYTES_PER_IP: "100" });
+    const b1 = `http://127.0.0.1:${s1.port}`;
+    const daily = [];
+    for (let i = 0; i < 3; i++) {
+      const r = await fetch(`${b1}/api/convert`, { method: "POST", headers: H, body });
+      daily.push(r.status);
+    }
+    assert.deepStrictEqual(daily, [200, 200, 429], "3rd upload exceeds the 100-byte daily quota");
+    s1.child.kill();
+    // Disk quota: 100 bytes total allows two 48-byte uploads, then 507.
+    const s2 = await startServer({ OBS_SERVER_TOKEN: TOKEN, OBS_UPLOAD_TOTAL_BYTES: "100" });
+    const b2 = `http://127.0.0.1:${s2.port}`;
+    const disk = [];
+    for (let i = 0; i < 3; i++) {
+      const r = await fetch(`${b2}/api/convert`, { method: "POST", headers: H, body });
+      disk.push(r.status);
+    }
+    assert.deepStrictEqual(disk, [200, 200, 507], "3rd upload exceeds the 100-byte disk quota");
+    s2.child.kill();
   });
 
   t("error responses never echo the token (no credential leakage in bodies)", async () => {

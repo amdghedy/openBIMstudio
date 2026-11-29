@@ -237,6 +237,15 @@ export interface HistoryAction {
   orderBefore?: DxfEntity[];
   orderAfter?: DxfEntity[];
   space?: number;
+  /**
+   * P0-06: for a "delete" action, the index each entity occupied in the
+   * list before it was removed, parallel to `entities`. Undo re-inserts
+   * at those indices instead of appending, so draw order (and any
+   * index-based selection) survives an erase/undo round-trip. Absent
+   * for acts recorded before indices were captured — undo then falls
+   * back to the legacy append.
+   */
+  indices?: number[];
 }
 
 /**
@@ -250,8 +259,22 @@ export function undoEntityList(list: DxfEntity[], act: HistoryAction): DxfEntity
       const added = new Set(act.entities ?? []);
       return list.filter((e) => !added.has(e));
     }
-    case "delete":
-      return [...list, ...(act.entities ?? [])];
+    case "delete": {
+      const removed = act.entities ?? [];
+      if (act.indices && act.indices.length === removed.length) {
+        // Restore each entity at the index it occupied before the
+        // delete (pairs sorted by index, inserted ascending — an earlier
+        // insert shifts later indices into place). Without indices the
+        // legacy append below is the only option.
+        const pairs = removed
+          .map((e, i) => ({ e, idx: act.indices![i] }))
+          .sort((a, b) => a.idx - b.idx);
+        const out = [...list];
+        for (const { e, idx } of pairs) out.splice(Math.min(Math.max(idx, 0), out.length), 0, e);
+        return out;
+      }
+      return [...list, ...removed];
+    }
     case "modify":
       return list;
     case "order":

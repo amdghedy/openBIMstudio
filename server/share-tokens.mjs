@@ -58,9 +58,13 @@ export function issueShareToken(secret, { room, role, sid, ttlMs = SHARE_TOKEN_D
 
 /**
  * @returns {{ ok: true, payload: object } | { ok: false, reason:
- *   "malformed" | "bad-signature" | "expired" | "wrong-room" | "bad-role" }}
+ *   "malformed" | "bad-signature" | "expired" | "wrong-room" | "bad-role" | "missing-secret" }}
  */
 export function verifyShareToken(token, secret, { room, now = Date.now() } = {}) {
+  // Fail closed (G2): an empty/missing secret must never verify anything.
+  // HMAC with an empty key is computable by anyone, so without this guard
+  // a tokenless server would accept attacker-minted share tokens as valid.
+  if (!secret || typeof secret !== "string") return { ok: false, reason: "missing-secret" };
   const t = String(token ?? "");
   const dot = t.indexOf(".");
   if (dot <= 0 || t.indexOf(".", dot + 1) !== -1) return { ok: false, reason: "malformed" };
