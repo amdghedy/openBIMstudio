@@ -519,6 +519,7 @@ function buildMenu(menu: HTMLElement): void {
       }
     });
   }
+  menuItem(menu, "Privacy & terms", () => { window.open("/legal/privacy.html", "_blank", "noopener"); });
 }
 
 /** Re-render every mounted account button (state changed). */
@@ -647,6 +648,10 @@ async function openAuthDialog(registerMode: boolean): Promise<void> {
   const note = document.createElement("div");
   note.className = "obs-acct-note";
   note.textContent = "Your projects are stored in your account's private vault — sign in on any device to open them.";
+  const legal = document.createElement("div");
+  legal.className = "obs-acct-note";
+  legal.dataset.obsLegal = "account";
+  legal.innerHTML = 'By continuing you agree to the <a href="/legal/terms.html" target="_blank" rel="noopener">Terms</a> and have read the <a href="/legal/privacy.html" target="_blank" rel="noopener">Privacy statement</a>.';
 
   function render(): void {
     nameInput.parentElement!.style.display = isRegister ? "" : "none";
@@ -713,7 +718,7 @@ async function openAuthDialog(registerMode: boolean): Promise<void> {
   const orLine = document.createElement("div");
   orLine.className = "obs-acct-or";
   orLine.textContent = "or use email";
-  body.append(google, orLine, err, submit, forgot, swap, note);
+  body.append(google, orLine, err, submit, forgot, swap, note, legal);
   render();
   emailInput.focus();
   void googleConfigured().then((ok) => {

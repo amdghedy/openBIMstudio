@@ -87,6 +87,9 @@ self.addEventListener("fetch", (event) => {
   // below cannot cache a redirect, throws, and would serve the cached home page
   // instead, so Google sign-in never leaves the app. Let the browser own /api.
   if (url.pathname.startsWith("/api/")) return;
+  // Static legal pages are plain documents, not the app shell. Handling them here would cache the page as "/" and
+  // serve it as the home screen when offline.
+  if (url.pathname.startsWith("/legal/")) return;
 
   if (req.mode === "navigate") {
     // app shell: always fresh from the network (cache:"reload" bypasses the HTTP
