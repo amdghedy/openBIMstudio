@@ -4965,7 +4965,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       } catch (e) {
         ents = beforeList;
         restoreBlocks(beforeBlocks);
-        undoStack.push(act); // failed step stays undoable (retryable); it must NOT move to redo
+        pushUndoAct(act); // failed step stays undoable (retryable); it must NOT move to redo
         reportUndoRedoFailure("UNDO", e instanceof Error ? e.message : String(e));
         return;
       }
@@ -5018,7 +5018,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       if (list !== ents) refreshOffscreenSpace(space, beforeList);
       if (list === ents) ents = beforeList;
       restoreBlocks(beforeBlocks);
-      undoStack.push(act);
+      pushUndoAct(act);
       reportUndoRedoFailure("UNDO", e instanceof Error ? e.message : String(e));
       return;
     }

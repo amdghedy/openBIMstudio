@@ -112,6 +112,10 @@ function spawnServer(extraEnv = {}) {
         OBS_DATA_DIR: dataDir,
         OBS_RATE_MAX: "10000",
         OBS_RATE_MAX_MUTATION: "10000",
+        // P0-03: the server refuses tokenless loopback startup by design;
+        // this test-only server runs with the documented local-dev escape
+        // hatch instead of a real token.
+        OBS_DEV_UNSAFE_TOKENLESS: "1",
         ...extraEnv,
       },
       stdio: ["ignore", "pipe", "pipe"],
