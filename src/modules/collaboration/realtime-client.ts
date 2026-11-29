@@ -311,5 +311,5 @@ export const realtimeClient = new RealtimeClient();
 obsRealtimeClient = realtimeClient;
 
 export function setupRealtimeClient(): void {
-  console.log("[realtime-client] ready. Use __obsRealtimeClient.join(roomId, name)");
+  console.log("[realtime-client] ready. Use the realtime client join(roomId, name)");
 }

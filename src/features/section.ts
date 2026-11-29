@@ -504,7 +504,7 @@ export function setupGridToggle(): void {
   if (obsGridInstalled) return;
   obsGridInstalled = true;
 
-  (window as any).__obsGrid = {
+  (ctx.features as any).grid = {
     show: () => applyGridVisible(true),
     hide: () => applyGridVisible(false),
     toggle: () => applyGridVisible(!gridVisible),

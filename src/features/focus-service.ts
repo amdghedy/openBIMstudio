@@ -93,7 +93,6 @@ function getFragmentSelection(): Record<string, Set<number>> {
     cont.features?.selectionManager,
     cont.selectionManager,
     (ctx.features as any).selectionEngine,
-    w().__obsSelectionManager,
   ];
 
   for (const s of sources) {
@@ -610,12 +609,12 @@ export async function focusSelected(event?: any): Promise<boolean> {
     }
   }
 
-  return await pickAndFocus(event ?? (w() as Any).__obsLastCtxEvent ?? null);
+  return await pickAndFocus(event ?? (ctx.features as Any).lastCtxEvent ?? null);
 }
 
-(w() as Any).__obsFocusSelected = focusSelected;
+(ctx.features as Any).focusSelected = focusSelected;
 
-(w() as Any).__obsFocusService = {
+(ctx.features as Any).focusService = {
   focusSelected,
   getAuthoredSelection,
   getFragmentSelection,
