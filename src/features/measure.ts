@@ -599,10 +599,5 @@ export function setupMeasure() {
     cycleUnits: cycleMeasureUnits,
   };
   ctx.features.measure = api;
-  try {
-    (window as any).__obsMeasure = api;
-  } catch {
-    /* */
-  }
   console.log("[measure] enhanced — distance / XYZ / angle / chain · Esc cancels");
 }

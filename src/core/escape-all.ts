@@ -214,7 +214,7 @@ function builtinScopes(getMods: () => Any): EscapeScope[] {
       // Pending measure picks + OBC creation, then exit measure tool.
       id: "measure-creation", priority: 720,
       cancel: () => {
-        const m: Any = F()?.measure ?? W().__obsMeasure;
+        const m: Any = F()?.measure;
         if (!m) {
           const lm: Any = (ctx as Any).lengthMeasurer;
           if (!lm?.enabled) return false;

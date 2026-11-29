@@ -604,9 +604,9 @@ test('3D DIMENSION (Measure): one Esc cancels the active dimension command and i
   await page.waitForTimeout(500);
   const box = (await page.locator('canvas').first().boundingBox())!;
   const at = (fx: number, fy: number) => ({ x: box.x + box.width * fx, y: box.y + box.height * fy });
-  const st = () => page.evaluate(() => (window as any).__obsMeasure.state());
+  const st = () => page.evaluate(() => (window as any).__OBS_CTX__?.features?.measure.state());
   const click = async (fx: number, fy: number) => { const p = at(fx, fy); await page.mouse.click(p.x, p.y); await page.waitForTimeout(500); };
-  await page.evaluate(() => { (window as any).__obsMeasure.setMode('distance'); (window as any).__obsMeasure.enable(); });
+  await page.evaluate(() => { (window as any).__OBS_CTX__?.features?.measure.setMode('distance'); (window as any).__OBS_CTX__?.features?.measure.enable(); });
   await page.waitForTimeout(400);
 
   await click(0.35, 0.4); await click(0.65, 0.4);          // dimension 1
@@ -629,7 +629,7 @@ test('3D DIMENSION (Measure): one Esc cancels the active dimension command and i
   expect(afterEsc1.labels, 'Esc does not delete finished dimensions. ' + diag).toBe(two.labels);
   expect(afterEsc2.labels, 'finished dimensions remain. ' + diag).toBe(two.labels);
 
-  await page.evaluate(() => (window as any).__obsMeasure.clear());
+  await page.evaluate(() => (window as any).__OBS_CTX__?.features?.measure.clear());
   const cleared = await st();
   console.log('MEASURE-CLEARED ' + JSON.stringify(cleared));
   expect(cleared.labels + cleared.graphics + cleared.obcDims + cleared.pending, 'Clear deletes every dimension. ' + JSON.stringify(cleared)).toBe(0);
@@ -646,9 +646,9 @@ test('3D DIMENSION (Measure): XYZ, angle and chain modes complete, Esc cancels e
   });
   await page.waitForTimeout(500);
   const box = (await page.locator('canvas').first().boundingBox())!;
-  const st = () => page.evaluate(() => (window as any).__obsMeasure.state());
+  const st = () => page.evaluate(() => (window as any).__OBS_CTX__?.features?.measure.state());
   const click = async (fx: number, fy: number) => { await page.mouse.click(box.x + box.width * fx, box.y + box.height * fy); await page.waitForTimeout(450); };
-  const start = (m: string) => page.evaluate((mode) => { const o = (window as any).__obsMeasure; o.setMode(mode); o.enable(); }, m);
+  const start = (m: string) => page.evaluate((mode) => { const o = (window as any).__OBS_CTX__?.features?.measure; o.setMode(mode); o.enable(); }, m);
   const log: Record<string, unknown> = {};
 
   await start('xyz'); await page.waitForTimeout(300);
@@ -681,7 +681,7 @@ test('3D DIMENSION (Measure): XYZ, angle and chain modes complete, Esc cancels e
   log.afterDel = await st();
   await page.keyboard.press('Backspace');
   log.afterBack = await st();
-  await page.evaluate(() => (window as any).__obsMeasure.clear());
+  await page.evaluate(() => (window as any).__OBS_CTX__?.features?.measure.clear());
   log.cleared = await st();
   const d = JSON.stringify(log);
   console.log('MEASURE-MODES ' + d);

@@ -212,7 +212,7 @@ function hookTempDims(): void {
   const sel = (ctx.features as Any)?.selection;
   if (!sel?.onChange) return;
   sel.onChange(() => {
-    const td = (ctx.features as Any)?.tempDimensions ?? (window as Any).__obsTempDims;
+    const td = (ctx.features as Any)?.tempDimensions;
     if (!td?.autoForElement) return;
     const ids = getSelectionIds();
     if (ids.length !== 1) {

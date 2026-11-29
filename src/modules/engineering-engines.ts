@@ -5,9 +5,9 @@
  * console, ribbon, automation and AI tools:
  *
  *   constraints feature api — numeric geometric constraint solver (walls/sketches)
- *   __obsStructural  — 2D frame FEM + steel/RC code checks
+ *   ctx.features.structuralEngine — 2D frame FEM + steel/RC code checks
  *   ctx.features.mepPressure — duct/pipe pressure-loss + worst-path hydraulics
- *   __obsAdaptive    — adaptive components: families, sweeps, patterns
+ *   ctx.features.adaptiveComponents — adaptive components: families, sweeps, patterns
  *
  * Pure engines: no DOM is touched here beyond global registration, so a
  * failure in any engine cannot break boot (the boot wrapper catches).
@@ -135,7 +135,6 @@ export function setupEngineeringEngines(): void {
     sections: STEEL_SECTIONS,
     findSection,
   };
-  w.__obsStructural = structuralApi;
   features().structuralEngine = structuralApi;
 
   // ── 3. MEP pressure engine ──────────────────────────────────────────────
@@ -166,10 +165,9 @@ export function setupEngineeringEngines(): void {
   // are regenerated from that stored definition on every authoring rebuild.
   const adaptiveAuthoringApi = setupAdaptiveAuthoring();
   const integratedAdaptiveApi = { ...adaptiveApi, ...adaptiveAuthoringApi };
-  w.__obsAdaptive = integratedAdaptiveApi;
   features().adaptiveComponents = integratedAdaptiveApi;
 
   console.log(
-    "[obs] v67 engines registered: constraints (numeric solver), __obsStructural (FEM + code checks), ctx.features.mepPressure (hydraulics), __obsAdaptive (adaptive components)",
+    "[obs] v67 engines registered: constraints (numeric solver), ctx.features.structuralEngine (FEM + code checks), ctx.features.mepPressure (hydraulics), ctx.features.adaptiveComponents (adaptive components)",
   );
 }
