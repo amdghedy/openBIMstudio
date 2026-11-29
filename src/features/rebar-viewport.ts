@@ -15,6 +15,7 @@
 
 import * as THREE from "three";
 import { ctx } from "../core/context";
+import { ready as servicesReady } from "../core/services";
 import { layoutRebar } from "../modules/rebar/layout";
 import { generateRebarMesh } from "../modules/rebar/geometry";
 import { generateBBS, bbsToCSV, bbsToText } from "../modules/rebar/schedule";
@@ -292,21 +293,26 @@ export function exportBBS(): void {
 export function setupRebarViewport() {
   // Register the commands via the command palette / UI items register.
   try {
-    const w = window as any;
-    if (w.__obsPlugins) {
-      w.__obsPlugins.set("command:rebar:generate", {
-        id: "rebar.generate",
-        label: "Generate Rebar (Selection)",
-        hint: "Generate 3D rebar inside the selected beam/column/footing",
-        run: () => { generateRebarForSelection(); },
-      });
-      w.__obsPlugins.set("command:rebar:bbs", {
-        id: "rebar.export-bbs",
-        label: "Export Bar Bending Schedule (CSV)",
-        hint: "Export rebar schedule for all elements with generated rebar",
-        run: () => { exportBBS(); },
-      });
-    }
+    // Was a write into a window map that nothing read: neither
+    // command ever reached the palette. Register them for real.
+    void servicesReady("commandPalette").then((palette) => {
+      try {
+        palette.register({
+          id: "rebar.generate",
+          label: "Generate Rebar (Selection)",
+          category: "Structure",
+          hint: "Generate 3D rebar inside the selected beam/column/footing",
+          run: () => { generateRebarForSelection(); },
+        });
+        palette.register({
+          id: "rebar.export-bbs",
+          label: "Export Bar Bending Schedule (CSV)",
+          category: "Structure",
+          hint: "Export rebar schedule for all elements with generated rebar",
+          run: () => { exportBBS(); },
+        });
+      } catch { /* */ }
+    });
   } catch { /* */ }
 
   const api = {

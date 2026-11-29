@@ -1,7 +1,8 @@
 /**
  * Wall sweeps & reveals — public barrel + boot.
  *
- * Registers the sweep/reveal service, exposes __obsWallSweeps global,
+ * Registers the sweep/reveal service (returned to the boot step, which
+ * registers it on ctx.features.wallSweeps),
  * and provides the "Add Wall Sweep" command.
  */
 
@@ -27,9 +28,10 @@ export interface WallSweepService {
 }
 
 let installed = false;
+let service: WallSweepService | null = null;
 
 export function setupWallSweeps(): WallSweepService {
-  if (installed) return (window as any).__obsWallSweeps as WallSweepService;
+  if (installed && service) return service;
   installed = true;
 
   const svc: WallSweepService = {
@@ -38,7 +40,7 @@ export function setupWallSweeps(): WallSweepService {
     generateSweep: generateWallSweep,
   };
 
-  try { (window as any).__obsWallSweeps = svc; } catch { /* */ }
+  service = svc;
   console.log("[wall-sweeps] ready. 6 built-in profiles (baseboard, cornice, wainscot, reveal).");
 
   return svc;
