@@ -1819,7 +1819,9 @@ export async function loadFragFiles(files: FileList | File[]) {
               throw new Error("FRAG has 0 drawable elements — file may be corrupt or incomplete.");
             }
             // P0-09: register the loaded FRAG model with the streaming budget.
-            void syncStreamingBudgetForModel(id, Array.isArray(ids) ? ids.length : 0, buffer.byteLength);
+            // Size from projectBytes, not buffer: core.load() transfers `buffer`
+            // to the worker, so buffer.byteLength is already 0 here.
+            void syncStreamingBudgetForModel(id, Array.isArray(ids) ? ids.length : 0, projectBytes.byteLength);
           }
         } catch (e) {
           if (e instanceof Error && /0 drawable/.test(e.message)) throw e;
@@ -2131,4 +2133,4 @@ export function setupImporter() {
   };
 
   console.log("[importer] ready · positioning modes + live offset control");
-}
+  }
