@@ -363,14 +363,14 @@ export function setupSection() {
     reset: resetSection,
     deleteAllPlanes: deleteSectionPlanes,
   };
-  (window as any).__obsSection = {
+  Object.assign(ctx.features.section as any, sectionExtras, {
     reset: resetSection,
     getPlanes: getSectionPlanes,
     toggle: toggleSection,
     isEnabled: isSectionOn,
     setOn: setSectionOn,
     setSectionOn,
-  };
+  });
 }
 // ============================================================================
 // Section visual auto-hide + grid toggle
@@ -512,14 +512,6 @@ export function setupGridToggle(): void {
   };
 
   try {
-    const sec: any = (window as any).__obsSection ?? {};
-    sec.hideVisuals = hideSectionVisuals;
-    sec.showVisuals = showSectionVisuals;
-    sec.setAutoHideVisuals = setAutoHideSectionVisuals;
-    (window as any).__obsSection = sec;
-  } catch { /* */ }
-
-  try {
     const btn = document.createElement("button");
     btn.id = "obs-grid-toggle";
     btn.type = "button";
@@ -604,8 +596,10 @@ function hideAllSectionVisuals(): number {
   return n;
 }
 
-try {
-  const sec: any = (window as any).__obsSection ?? {};
-  sec.hideAll = hideAllSectionVisuals;
-  (window as any).__obsSection = sec;
-} catch { /* */ }
+/** Extra section entries registered at module load; merged onto ctx.features.section during setup. */
+const sectionExtras: Record<string, unknown> = {
+  hideAll: hideAllSectionVisuals,
+  hideVisuals: hideSectionVisuals,
+  showVisuals: showSectionVisuals,
+  setAutoHideVisuals: setAutoHideSectionVisuals,
+};

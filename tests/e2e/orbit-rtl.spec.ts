@@ -1106,11 +1106,11 @@ test('SECTION TOOL: a section plane cuts the IFC wall, switching it off restores
   await aim(); await page.waitForTimeout(900);
   const before = await crop();
   // Cut away everything above 1.5 m... the wall is 3 m tall, so keep only below: plane normal pointing down at y=1.5.
-  await page.evaluate(() => { const s = (window as any).__obsSection; s.setOn(true); (window as any).__OBS_CTX__.features.section.setPlanes([{ location: [0, 1.5, 0], direction: [0, -1, 0] }]); });
+  await page.evaluate(() => { const s = (window as any).__OBS_CTX__.features.section; s.setOn(true); (window as any).__OBS_CTX__.features.section.setPlanes([{ location: [0, 1.5, 0], direction: [0, -1, 0] }]); });
   let planes: unknown[] = [], changed = 0, cutShot = before;
   for (let k = 0; k < 8 && changed <= 300; k++) {
     await aim(); await page.waitForTimeout(1200);
-    planes = await page.evaluate(() => (window as any).__obsSection.getPlanes());
+    planes = await page.evaluate(() => (window as any).__OBS_CTX__.features.section.getPlanes());
     cutShot = await crop();
     changed = diff(before, cutShot);
   }
@@ -1119,7 +1119,7 @@ test('SECTION TOOL: a section plane cuts the IFC wall, switching it off restores
   expect(planes.length, 'one plane exists. ' + diag).toBe(1);
   expect(changed, 'the cut changes the picture. ' + diag).toBeGreaterThan(300);
   // Off lifts the clipping: the picture moves back towards the uncut one (the plane's own visual helper may remain drawn).
-  await page.evaluate(() => (window as any).__obsSection.setOn(false));
+  await page.evaluate(() => (window as any).__OBS_CTX__.features.section.setOn(false));
   let offShot = cutShot, liftedFromCut = 0;
   for (let k = 0; k < 8 && liftedFromCut <= 300; k++) { await aim(); await page.waitForTimeout(1200); offShot = await crop(); liftedFromCut = diff(cutShot, offShot); }
   const restored = diff(before, offShot);
@@ -1130,7 +1130,7 @@ test('SECTION TOOL: a section plane cuts the IFC wall, switching it off restores
   // Delete removes the plane.
   await page.evaluate(() => (window as any).__OBS_CTX__.features.section.deleteAllPlanes());
   await page.waitForTimeout(500);
-  const left = await page.evaluate(() => (window as any).__obsSection.getPlanes().length);
+  const left = await page.evaluate(() => (window as any).__OBS_CTX__.features.section.getPlanes().length);
   expect(left, 'delete removes planes').toBe(0);
   expect(errors, errors.join('\n')).toEqual([]);
 });

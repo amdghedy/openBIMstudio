@@ -536,7 +536,7 @@ export function setupSectionPlanePanel(): void {
     act((p) => reversePlane(p));
   });
 
-  (window as Any).__obsSectionPanel = {
+  const sectionPanelApi = {
     open: openSectionPlanePanel,
     close: closeSectionPlanePanel,
     cancel: cancelSectionPanel,
@@ -547,7 +547,7 @@ export function setupSectionPlanePanel(): void {
   };
 
   try {
-    (ctx.features as Any).sectionPanel = (window as Any).__obsSectionPanel;
+    (ctx.features as Any).sectionPanel = sectionPanelApi;
   } catch {
     /* */
   }

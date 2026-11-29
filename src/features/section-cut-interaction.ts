@@ -328,9 +328,7 @@ function createPlaneAt(point: THREE.Vector3, normal: THREE.Vector3): void {
   try {
     const sec = (ctx as Any).features?.section;
     if (sec?.setSectionOn) sec.setSectionOn(true);
-    else if (typeof (window as Any).__obsSection?.setOn === "function") {
-      (window as Any).__obsSection.setOn(true);
-    }
+
   } catch { /* */ }
   try {
     void import("./section-plane-panel").then((m) => m.openSectionPlanePanel());

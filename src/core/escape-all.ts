@@ -274,12 +274,12 @@ function builtinScopes(getMods: () => Any): EscapeScope[] {
       cancel: () => {
         let any = false;
         try {
-          const sp: Any = F()?.sectionPanel ?? W().__obsSectionPanel;
+          const sp: Any = F()?.sectionPanel;
           if (sp?.cancel?.() === true) any = true;
           else if (sp?.isOpen?.() === true) { sp.close?.(); any = true; }
         } catch { /* */ }
         try {
-          const s: Any = F()?.section ?? W().__obsSection;
+          const s: Any = F()?.section;
           const on = typeof s?.isEnabled === "function" ? s.isEnabled() : !!s?.isSectionOn?.();
           if (on) {
             if (typeof s.setSectionOn === "function") s.setSectionOn(false);
