@@ -167,7 +167,8 @@ async function runOnce(): Promise<void> {
   // Wall sweeps & reveals (cornice, baseboard, wainscot, reveal)
   await safe("wall-sweeps", async () => {
     const m: Any = await import("./modules/wall-sweeps");
-    m.setupWallSweeps?.();
+    const svc = m.setupWallSweeps?.();
+    if (svc) (ctx.features as Any).wallSweeps = svc;
   });
 
   // Performance engine: BVH raycasting + InstancedMesh batching
@@ -276,7 +277,8 @@ async function runOnce(): Promise<void> {
   // Energy analysis (heat loss, solar gain, gbXML export)
   await safe("energy-analysis", async () => {
     const m: Any = await import("./modules/energy-analysis");
-    m.setupEnergyAnalysis?.();
+    const svc = m.setupEnergyAnalysis?.();
+    if (svc) (ctx.features as Any).energy = svc;
   });
 
   // Plugin marketplace registry

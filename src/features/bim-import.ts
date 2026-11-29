@@ -16,6 +16,7 @@
  */
 
 import { ctx } from "../core/context";
+import { ready as servicesReady } from "../core/services";
 import { importFiles } from "./file-interop";
 import { tryNwcLocalBridge, probeNwcBridge, isNwcLocalFile, NWC_LOCAL_EXTS, setBridgeBase, getBridgeBase } from "./nwc-bridge";
 
@@ -225,15 +226,19 @@ export function setupBIMImport() {
 
   // Register command
   try {
-    const w = window as any;
-    if (w.__obsPlugins) {
-      w.__obsPlugins.set("command:bim:import", {
-        id: "bim.import",
-        label: "Import BIM / Navisworks File…",
-        hint: "Convert .rvt/.nwd/.nwc to IFC and load into viewport",
-        run: () => { pickAndConvertBIMFile(); },
-      });
-    }
+    // Was a write into a window map that nothing read: the command
+    // never reached the palette. Register it for real.
+    void servicesReady("commandPalette").then((palette) => {
+      try {
+        palette.register({
+          id: "bim.import",
+          label: "Import BIM / Navisworks File…",
+          category: "Import",
+          hint: "Convert .rvt/.nwd/.nwc to IFC and load into viewport",
+          run: () => { pickAndConvertBIMFile(); },
+        });
+      } catch { /* */ }
+    });
   } catch { /* */ }
 
   console.log("[bim-import] ready. Use command palette → 'Import BIM / Navisworks File'.");
