@@ -41,6 +41,7 @@ import {
   quarantineProjectJournalOps,
 } from "./indexeddb-journal";
 import { loadProjectDoc, putProject } from "./store";
+import { stampProjectIntegrity } from "./project-integrity";
 import { clearCrashMarker } from "./persistence";
 import type { ProjectDoc } from "./types";
 
@@ -222,6 +223,11 @@ export async function recoverCrashedProject(projectId: string): Promise<CrashRec
     if (primaryMissingOrCorrupt || journalAhead || sameStampDifferentBytes) {
       base.primaryState = primaryMissingOrCorrupt ? base.primaryState : "behind";
       try {
+        // The replay rebuilt the doc from journal ops — any checksum
+        // stamped on the snapshot is stale for the rebuilt bytes. Stamp
+        // a fresh checksum so the restored record opens verified
+        // instead of tripping the integrity check.
+        await stampProjectIntegrity(replay.doc);
         await putProject(replay.doc);
         outcome.restored = true;
         outcome.restoredFrom = "journal";

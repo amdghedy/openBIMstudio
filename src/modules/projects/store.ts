@@ -208,6 +208,21 @@ export async function getProject(id: string): Promise<ProjectDoc | undefined> {
   return result;
 }
 
+/**
+ * Read the stored record exactly as written — no normalization, no
+ * migration, no repair. The integrity check hashes this form: hashing the
+ * normalized doc instead would make a later schema migration look like
+ * corruption. Returns undefined when the record does not exist.
+ */
+export async function readProjectRecord(id: string): Promise<unknown> {
+  const db = await openDb();
+  const tx = db.transaction(S_PROJECTS, "readonly");
+  const done = transactionDone(tx);
+  const result = await reqAs(tx.objectStore(S_PROJECTS).get(id));
+  await done;
+  return result;
+}
+
 /** Read a project with explicit triage for the open path. */
 export async function loadProjectDoc(id: string): Promise<
   { loaded: true; doc: ProjectDoc; issues: string[]; migrations: string[] } | { loaded: false; fatal: string; issues: string[]; raw: unknown }

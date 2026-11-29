@@ -68,11 +68,24 @@ FIXED.
   verify by re-opening the file".
 - **Tests:** `tests/project-persistence.test.cjs` — two new wiring tests
   pinning verify-before-saved ordering and the linked-file failure path.
-- **Residuals (still open):** no stored checksum — the verification is
-  re-read + counts + blob sizes, so same-size byte corruption inside a model
-  blob is not detected (parse catches truncation, not corruption). Add a
-  SHA-256 integrity field on the doc and in the `.obsproj` header, verified
-  on load. Cloud save still trusts an HTTP 200 without a re-download check.
+- **Residuals (still open):** model-blob bytes are still checked by size
+  only — the doc checksum does not cover blobs (hashing multi-GB blobs on
+  every save is too expensive; blob hashing is deferred to a later step
+  or Save As). Cloud save still trusts an HTTP 200 without a re-download
+  check.
+- **Stored checksum (P0-02 residual, implemented 2026-11-29):** every save
+  stamps `ProjectDoc.integrity` — SHA-256 of the canonical (key-sorted,
+  JSON-drop-undefined) serialization of the doc, integrity field excluded
+  (`src/modules/projects/project-integrity.ts`). `verifySavedProject()`
+  recomputes it from the raw stored record, `openProject()` refuses a
+  checksum mismatch before touching the scene (legacy records without a
+  checksum open with a warning and are stamped on first save), and the
+  `.obsproj` write/import paths verify and re-stamp it (import, Save As,
+  legacy JSON import, journal recovery all re-stamp after their own
+  mutations, so a restored or copied doc never trips the check on stale
+  bytes). Tests: `tests/project-persistence.test.cjs` — determinism,
+  tamper detection, legacy/malformed classification, round-trip
+  stability, 30k-element stamp+check timing, and wiring assertions.
 
 ### P0-03 — Incomplete server route security evidence — PARTIAL
 
@@ -254,9 +267,10 @@ FIXED.
    `forceSingleThread=true`; the watchdog can only fire between yields, so an
    unknown hang class hangs the tab. Move conversion off the main thread
    (worker with a killable timeout) or document tab-kill as the recovery.
-6. **Save integrity checksum (P0-02 residual).** Verified save re-reads and
-   counts, but there is no stored SHA-256 integrity field — same-size byte
-   corruption is undetected.
+6. **Save integrity checksum (P0-02 residual) — DONE 2026-11-29.**
+   Stored SHA-256 on the doc, verified on save, open and file import.
+   Remaining: model-blob bytes are still size-checked only (blob hashing
+   deferred); cloud save still trusts an HTTP 200.
 7. **MEP IFC round-trip (P0-05 residual).** No `IfcDistributionPort` /
    `IfcRelConnectsPorts` emission; imported ports are trusted, not validated.
 8. **Undo coverage registry (P0-06 residual).** No proof every mutating tool

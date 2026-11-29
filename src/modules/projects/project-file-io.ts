@@ -11,6 +11,7 @@ import { notify as toast } from "../../core/notify";
 import * as store from "./store";
 import type { ProjectDoc } from "./types";
 import { normalizeProjectDoc } from "./project-schema";
+import { checkProjectDocIntegrity, stampProjectIntegrity } from "./project-integrity";
 import { buildProjectFile, parseProjectFile, ProjectFileError, PROJECT_FILE_EXT, PROJECT_FILE_MIME, suggestedFileName } from "./project-file";
 import { getCurrentProject, openProject, saveProject } from "./projects";
 import { decryptProjectBlob, encryptProjectBlob, isEncryptedProjectBlob, WrongPasswordError } from "./project-crypto";
@@ -112,6 +113,16 @@ async function verifyWrittenFile(handle: Handle, blob: Blob, doc: ProjectDoc): P
   }
   if (parsed.doc.updatedAt !== doc.updatedAt) {
     throw new Error(`Save verification failed: re-read updatedAt mismatch (expected ${doc.updatedAt}, got ${parsed.doc.updatedAt})`);
+  }
+  // Stored checksum (P0-02 residual): size/id/updatedAt cannot see
+  // same-size byte corruption inside the file — the re-read file must
+  // hash to the checksum stamped when it was written. Skipped only when
+  // the written doc carries no checksum (no WebCrypto at save time).
+  if (doc.integrity) {
+    const status = await checkProjectDocIntegrity(parsed.doc);
+    if (status !== "ok") {
+      throw new Error(`Save verification failed: written file checksum ${status} (expected ${doc.integrity.docSha256.slice(0, 12)}…)`);
+    }
   }
   for (const b of parsed.blobs) {
     if (b.blob.size <= 0 && (doc.models ?? []).find((m) => m.id === b.modelId)?.bytes) {
@@ -243,6 +254,15 @@ export async function importProjectFile(
     }
   }
   const { doc, blobs } = await parseProjectFile(file);
+  // Stored checksum (P0-02 residual): if the file carries a checksum,
+  // prove its bytes hash to it BEFORE anything trusts the import — a
+  // corrupted file is refused with the file left untouched. Checked on
+  // the doc exactly as parsed, before normalization can change it.
+  const fileIntegrity = await checkProjectDocIntegrity(doc);
+  if (fileIntegrity === "mismatch") {
+    throw new ProjectFileError(
+      `The project file failed its integrity check — its stored checksum does not match its contents, so the file may be corrupted and was not imported.`);
+  }
   // Validate the document inside the file BEFORE anything touches storage.
   // A malformed file is refused with the exact problems listed — the file on
   // disk is left untouched, so nothing is discarded and nothing is half-imported.
@@ -281,6 +301,11 @@ export async function importProjectFile(
     }
   }
   clean.updatedAt = Date.now();
+  // The import changed the doc (updatedAt, maybe id) — the file's
+  // checksum no longer describes it. Stamp a fresh checksum (repairing
+  // to the stored form first) so the stored copy is verifiable from its
+  // first open.
+  await stampProjectIntegrity(clean);
   if (replace && existing) {
     const existingBlobs = await store.getModelBlobs(existing.id);
     await backupProjectFile({

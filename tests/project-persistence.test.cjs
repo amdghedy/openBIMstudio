@@ -24,7 +24,7 @@ fs.symlinkSync(path.join(root, "node_modules"), path.join(out, "node_modules"), 
 
 /* ── compile the real production implementations ───────────────────────── */
 execSync(
-  `npx tsc src/modules/projects/project-schema.ts src/modules/projects/project-file.ts src/modules/projects/project-journal.ts ` +
+  `npx tsc src/modules/projects/project-schema.ts src/modules/projects/project-file.ts src/modules/projects/project-journal.ts src/modules/projects/project-integrity.ts ` +
   `--outDir "${out}" --module commonjs --target ES2022 --moduleResolution node --lib ES2022,DOM --skipLibCheck --noCheck`,
   { cwd: root, stdio: "inherit" },
 );
@@ -37,6 +37,7 @@ const find = (dir, name) => {
 };
 const schema = require(find(out, "project-schema.js"));
 const pf = require(find(out, "project-file.js"));
+const integrity = require(find(out, "project-integrity.js"));
 const src = (p) => fs.readFileSync(path.join(root, p), "utf8");
 
 const validDoc = (over = {}) => ({
@@ -236,6 +237,85 @@ const t = (label, fn) => { n += 1; fn(); console.log(`  ok ${n} — ${label}`); 
   assert.equal(bigParsed.blobs.length, 2);
   n += 1; console.log(`  ok ${n} — large project (30k elements, ${Math.round(bigFile.size / 1024)} KB file) normalizes in ${dt}ms and roundtrips intact`);
 
+  console.log("project-persistence: stored save checksum (P0-02 residual)");
+
+  // stamp → check is ok; the stamp is a 64-hex SHA-256 over the doc
+  const stamped = validDoc();
+  assert.equal(await integrity.stampProjectIntegrity(stamped), true);
+  assert.match(stamped.integrity.docSha256, /^[a-f0-9]{64}$/);
+  assert.equal(stamped.integrity.algorithm, "SHA-256");
+  assert.equal(stamped.integrity.savedAt, stamped.updatedAt);
+  assert.equal(await integrity.checkProjectDocIntegrity(stamped), "ok");
+  n += 1; console.log(`  ok ${n} — stampProjectIntegrity stamps a SHA-256 checksum that verifies`);
+
+  // determinism: same content, keys in a different order → same hash.
+  // (Built by reversing the stamped doc's own keys, so it carries the
+  // same repaired form — stamping backfills the missing arrays.)
+  const reordered = {};
+  for (const k of Object.keys(stamped).reverse()) reordered[k] = stamped[k];
+  const h1 = await integrity.computeProjectDocChecksum(stamped);
+  const h2 = await integrity.computeProjectDocChecksum(reordered);
+  assert.equal(h1, h2);
+  n += 1; console.log(`  ok ${n} — checksum is deterministic across key order`);
+
+  // tamper detection: one changed value → mismatch (same sizes, so the
+  // old size/count checks would still pass — this is the hole being closed)
+  const tampered = JSON.parse(JSON.stringify(stamped));
+  tampered.elements[0].params.height = 3.000001;
+  assert.equal(await integrity.checkProjectDocIntegrity(tampered), "mismatch");
+  const tamperedName = JSON.parse(JSON.stringify(stamped));
+  tamperedName.name = "Tower B";
+  assert.equal(await integrity.checkProjectDocIntegrity(tamperedName), "mismatch");
+  n += 1; console.log(`  ok ${n} — same-size tampering (one param, one name char) is detected`);
+
+  // legacy + malformed
+  assert.equal(await integrity.checkProjectDocIntegrity(validDoc()), "legacy");
+  const badAlgo = JSON.parse(JSON.stringify(stamped));
+  badAlgo.integrity.algorithm = "MD5";
+  assert.equal(await integrity.checkProjectDocIntegrity(badAlgo), "mismatch");
+  const shortHash = JSON.parse(JSON.stringify(stamped));
+  shortHash.integrity.docSha256 = "deadbeef";
+  assert.equal(await integrity.checkProjectDocIntegrity(shortHash), "mismatch");
+  const droppedField = JSON.parse(JSON.stringify(stamped));
+  delete droppedField.integrity;
+  assert.equal(await integrity.checkProjectDocIntegrity(droppedField), "legacy");
+  n += 1; console.log(`  ok ${n} — legacy docs (no checksum) and malformed checksums are classified, not mistaken for ok`);
+
+  // round-trip stability — the design trap: the hash must survive the
+  // IndexedDB structured clone and the .obsproj JSON round-trip, and
+  // normalizing an already-normalized doc must not change it.
+  const viaJson = JSON.parse(JSON.stringify(stamped));
+  assert.equal(await integrity.checkProjectDocIntegrity(viaJson), "ok");
+  const normalized = schema.normalizeProjectDoc(JSON.parse(JSON.stringify(stamped)));
+  assert.equal(normalized.ok, true);
+  assert.equal(await integrity.computeProjectDocChecksum(normalized.doc), await integrity.computeProjectDocChecksum(stamped));
+  const fileRoundtrip = await pf.parseProjectFile(pf.buildProjectFile(stamped, []));
+  assert.equal(await integrity.checkProjectDocIntegrity(fileRoundtrip.doc), "ok");
+  n += 1; console.log(`  ok ${n} — checksum survives JSON round-trip, normalization and .obsproj build/parse`);
+
+  // JSON-drop semantics: an undefined-valued optional key hashes the
+  // same as the key being absent (what JSON.stringify / IndexedDB do).
+  // This is why the module does NOT reuse native-ifc canonicalJson,
+  // which maps undefined to null instead.
+  const withoutUndef = validDoc();
+  assert.equal(
+    await integrity.computeProjectDocChecksum(validDoc({ cost: undefined })),
+    await integrity.computeProjectDocChecksum(withoutUndef),
+  );
+  assert.equal(integrity.canonicalProjectJson({ a: undefined, b: 1 }), '{"b":1}');
+  assert.equal(integrity.canonicalProjectJson([undefined, 1]), '[null,1]');
+  n += 1; console.log(`  ok ${n} — undefined keys are dropped (JSON semantics), not hashed as null`);
+
+  // large project hashes fast — stamping must not slow saves down
+  const bigDoc = validDoc({ elements: [] });
+  for (let i = 0; i < 30_000; i++) bigDoc.elements.push({ id: `e${i}`, type: "wall", name: `W${i}`, params: { height: 3, thickness: 0.2, elevation: 0 } });
+  const ht0 = Date.now();
+  assert.equal(await integrity.stampProjectIntegrity(bigDoc), true);
+  assert.equal(await integrity.checkProjectDocIntegrity(bigDoc), "ok");
+  const hdt = Date.now() - ht0;
+  assert.ok(hdt < 2000, `stamp+check of 30k-element doc took ${hdt}ms`);
+  n += 1; console.log(`  ok ${n} — 30k-element doc stamps and verifies in ${hdt}ms`);
+
   console.log("project-persistence: save-state machine & failure handling (real sources)");
 
   const projects = src("src/modules/projects/projects.ts");
@@ -281,6 +361,66 @@ const t = (label, fn) => { n += 1; fn(); console.log(`  ok ${n} — ${label}`); 
     assert.match(verifyFn, /element count mismatch/);
     assert.match(verifyFn, /missing model blob/);
     assert.match(verifyFn, /blob size mismatch/);
+    // Stored checksum: the re-read record must hash to the stamped checksum.
+    assert.match(verifyFn, /checkProjectDocIntegrity/);
+    assert.match(verifyFn, /readProjectRecord\(expected\.id\)/);
+    assert.match(verifyFn, /stored checksum/);
+  });
+
+  t("P0-02 stored checksum: save stamps it, open triages it, create stamps it", () => {
+    const saveFn = projects.slice(projects.indexOf("export async function saveProject"), projects.indexOf("Scene teardown"));
+    // Stamp after updatedAt, before putProject — the hashed form is the stored form.
+    assert.ok(saveFn.indexOf("await stampProjectIntegrity(current)") < saveFn.indexOf("await store.putProject(current)"));
+    assert.ok(saveFn.indexOf("await store.putProject(current)") < saveFn.indexOf("await verifySavedProject(current)"));
+    // Stamping repairs to the stored form first, inside the helper, so a
+    // doc normalize would change (backfilled arrays) hashes the same after a re-read.
+    const integritySrc = src("src/modules/projects/project-integrity.ts");
+    assert.match(integritySrc, /repairProjectDocInPlace\(doc\);/);
+    // createProject writes directly (not via saveProject) — it must stamp too.
+    const createStart = projects.indexOf("export async function createProject");
+    const createFn = projects.slice(createStart, projects.indexOf("computeSceneBounds();", createStart));
+    assert.match(createFn, /await stampProjectIntegrity\(current\);/);
+    assert.ok(createFn.indexOf("await stampProjectIntegrity(current)") < createFn.indexOf("await store.putProject(current)"));
+    // Open refuses a checksum mismatch before touching the scene; legacy opens with a warning.
+    const openStart = projects.indexOf("export async function openProject");
+    const openFn = projects.slice(openStart, projects.indexOf("const resumeHistory = await history.beginDocumentTransition();", openStart));
+    assert.match(openFn, /checkProjectDocIntegrity\(rawRecord\)/);
+    assert.match(openFn, /integrityStatus === "mismatch"/);
+    assert.match(openFn, /failed its integrity check/);
+    assert.match(openFn, /integrityStatus === "legacy"/);
+    assert.match(openFn, /saved before integrity checks/);
+    // The raw record read exists so verification never hashes the normalized doc.
+    const store = src("src/modules/projects/store.ts");
+    assert.match(store, /export async function readProjectRecord/);
+    assert.match(store, /exactly as written/);
+  });
+
+  t("P0-02 stored checksum: file import/export and recovery paths keep it valid", () => {
+    const fileIo = src("src/modules/projects/project-file-io.ts");
+    // Written-file verification recomputes the checksum from the re-read file.
+    const writtenFn = fileIo.slice(fileIo.indexOf("async function verifyWrittenFile"), fileIo.indexOf("function download("));
+    assert.match(writtenFn, /checkProjectDocIntegrity\(parsed\.doc\)/);
+    assert.match(writtenFn, /written file checksum/);
+    // File import proves the file's checksum before trusting it, then
+    // re-stamps after the import's own mutations (updatedAt, maybe id).
+    const importFn = fileIo.slice(fileIo.indexOf("const { doc, blobs } = await parseProjectFile(file);"));
+    assert.match(importFn, /checkProjectDocIntegrity\(doc\)/);
+    assert.match(importFn, /failed its integrity check/);
+    assert.ok(importFn.indexOf("await stampProjectIntegrity(clean)") < importFn.indexOf("await store.importProjectWithBlobs(clean, blobs, replace)"));
+    // Journal recovery rebuilds the doc from ops — the snapshot's
+    // checksum is stale for the rebuilt bytes, so it re-stamps.
+    const recovery = src("src/modules/projects/journal-recovery.ts");
+    assert.match(recovery, /await stampProjectIntegrity\(replay\.doc\);/);
+    assert.ok(recovery.indexOf("await stampProjectIntegrity(replay.doc)") < recovery.indexOf("await putProject(replay.doc)"));
+    // Save As copies the doc — the copy gets a fresh checksum, not the original's.
+    const fileMenu = src("src/shell/file-menu.ts");
+    assert.match(fileMenu, /await stampProjectIntegrity\(copy\);/);
+    // Legacy JSON imports verify a carried checksum, then re-stamp.
+    assert.match(fileMenu, /checkProjectDocIntegrity\(raw\)/);
+    assert.match(fileMenu, /await stampProjectIntegrity\(parsed\.doc\);/);
+    const interop = src("src/features/file-interop.ts");
+    assert.match(interop, /checkProjectDocIntegrity\(loaded\.value\)/);
+    assert.match(interop, /await stampProjectIntegrity\(doc\);/);
   });
 
   t("P0-02 verified file save: .obsproj is re-read after write, linked failures are not silent", () => {

@@ -31,6 +31,7 @@ import { getCostData, setCostData, onCostChanged } from "../cost/cost";
 import { uiAlert, notify as toast } from "../../core/notify";
 import { history } from "../../features/history";
 import { isQuotaError } from "./project-schema";
+import { checkProjectDocIntegrity, stampProjectIntegrity } from "./project-integrity";
 import { recordLastProjectId, clearLastProjectId, readLastProjectId as readLastProjectIdSafe } from "./auto-reopen";
 
 let current: ProjectDoc | null = null;
@@ -209,6 +210,19 @@ export async function verifySavedProject(expected: ProjectDoc): Promise<void> {
       }
     }
   }
+  // Stored checksum (P0-02 residual): same-size byte corruption passes
+  // every check above, so the re-read record must also hash to the
+  // checksum stamped at save time. Hashed over the RAW stored record —
+  // never the normalized doc — so a schema migration cannot look like
+  // corruption. When the save could not stamp a checksum (no WebCrypto)
+  // there is nothing to compare and the older checks stand.
+  if (expected.integrity) {
+    const raw = await store.readProjectRecord(expected.id);
+    const status = await checkProjectDocIntegrity(raw);
+    if (status !== "ok") {
+      throw new Error(`Save verification failed: stored checksum ${status} (expected ${expected.integrity.docSha256.slice(0, 12)}…)`);
+    }
+  }
 }
 
 /* ═════════════════════════════════════════════════════════════════════════
@@ -362,6 +376,10 @@ export async function saveProject(silent = false) {
     } catch { /* plan dimensions optional */ }
 
     current.updatedAt = Date.now();
+    // Stored save checksum (P0-02 residual): stamp the hash of the exact
+    // bytes about to be written (stamping repairs to the stored form
+    // first). verifySavedProject below recomputes it from the re-read record.
+    await stampProjectIntegrity(current);
     await store.putProject(current);
     // P0-02: verify before declaring success. If the re-read fails,
     // the catch below keeps the project dirty and reports an error —
@@ -521,6 +539,9 @@ export async function createProject(name: string, options: CreateProjectOptions 
     }
 
     loader?.set?.("Writing to storage…", 0.85);
+    // Stored save checksum (P0-02 residual): a new project is verified
+    // like any other save — stamp before writing, verify after.
+    await stampProjectIntegrity(current);
     await store.putProject(current);
     await verifySavedProject(current);
     computeSceneBounds();
@@ -631,6 +652,21 @@ export async function openProject(id: string) {
   }
   const doc = load.doc;
 
+  // Stored checksum triage (P0-02 residual): verify the stored bytes
+  // hash to the checksum stamped at save time BEFORE touching the scene.
+  // A mismatch means the stored record is corrupt — refuse to open it,
+  // exactly like the corrupt-record refusal above. A legacy record
+  // without a checksum opens with a warning and is stamped on first save.
+  const rawRecord = await store.readProjectRecord(id);
+  const integrityStatus = await checkProjectDocIntegrity(rawRecord);
+  if (integrityStatus === "mismatch") {
+    console.error("[projects] refusing to open project with checksum mismatch", id);
+    uiAlert(`This project's stored data failed its integrity check — the saved bytes no longer match the checksum recorded at save time, so the project may be corrupted.\n\nYour data was NOT deleted — restore a checkpoint via File → Recovery checkpoints…, or open a .obsproj backup.`);
+    return;
+  }
+  if (integrityStatus === "legacy") {
+    toast("warn", "This project was saved before integrity checks — it will be verified from its next save.");
+  }
   const resumeHistory = await history.beginDocumentTransition();
   transitioning = true; // hydration must not flag the document dirty (set after the await above so a rejection cannot latch it on)
   try {
