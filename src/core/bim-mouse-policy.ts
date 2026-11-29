@@ -92,7 +92,7 @@ function cancelActiveOperation(): boolean {
   if (m && (typeof m.isEnabled === "function" ? m.isEnabled() : m.enabled)) {
     m.cancel?.(); m.setMeasureEnabled?.(false); m.disable?.(); canceled = true;
   }
-  const s = feat.section || W.__obsSection;
+  const s = feat.section;
   if (s && (typeof s.isEnabled === "function" ? s.isEnabled() : (typeof s.isSectionOn === "function" ? s.isSectionOn() : s.enabled))) {
     s.setSectionOn?.(false); s.disable?.(); canceled = true;
   }
