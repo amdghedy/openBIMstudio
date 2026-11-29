@@ -4,7 +4,6 @@
  * Equal height / thickness / width / depth / sillHeight and equal LENGTH
  * (linear start–end elements) stay synchronized when any linked element is edited.
  */
-import { getParametricRegenService } from "../parametric-regen";
 import { endpointForLength, baselineLength } from "../native-twin/twin-dimensions";
 import { ctx } from "../../core/context";
 
@@ -153,14 +152,6 @@ export function propagateEqualParam(
     } catch {
       /* */
     }
-    try {
-      getParametricRegenService().markDirtyMany(
-        els.filter((e) => equalGroupId(e, key) === group).map((e) => String(e.id)),
-        "constraint",
-      );
-    } catch {
-      /* */
-    }
   }
   return n;
 }
@@ -186,11 +177,6 @@ export function syncEqualLengthAfterTransform(focusIds: string[]): number {
 }
 
 export function onParametricParamWritten(elementId: string, key: string, value: number): void {
-  try {
-    getParametricRegenService().markDirty(String(elementId), "parameter");
-  } catch {
-    /* */
-  }
   if (key === "length" || EQUAL_PARAM_KEYS.includes(key as EqualParamKey)) {
     // length may be written as key "length" while geometry lives in start/end
     if (key === "length") {
@@ -204,35 +190,9 @@ export function onParametricParamWritten(elementId: string, key: string, value: 
 }
 
 export function wireParametricToAuthoring(): void {
-  const regen = getParametricRegenService();
-  regen.setParamAccessors(
-    (id, name) => {
-      const el = elements().find((e) => String(e.id) === String(id));
-      if (name === "length" && el) {
-        const L = segmentLen(el);
-        return L > 0 ? L : undefined;
-      }
-      const v = el?.params?.[name];
-      return typeof v === "number" && Number.isFinite(v) ? v : undefined;
-    },
-    (id, name, value) => {
-      const el = elements().find((e) => String(e.id) === String(id));
-      if (!el) return;
-      if (name === "length") {
-        applySegmentLength(el, value);
-        return;
-      }
-      el.params = { ...(el.params || {}), [name]: value };
-    },
-  );
-  regen.setRegenHandler(async () => {
-    const a = auth();
-    a?.rebuildAuthored?.();
-  });
-
   // NOTE: these wire functions stay module exports only — they must not be
   // published on window. The parametric window global is owned by
   // authoring-core's ParameterEngine, and reassigning it here clobbered the
   // live engine global (no consumer ever read the wire shape).
-  console.log("[parametric] regen wired · equal height/thickness/length live");
+  console.log("[parametric] equal height/thickness/length live");
 }
