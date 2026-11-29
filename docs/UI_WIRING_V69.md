@@ -11,7 +11,7 @@ form-modal / toast / report-card patterns.
 | Engine | Global | Where it appears in the UI |
 |---|---|---|
 | Structural FEM + code checks (v67) | `__obsStructural` | **Analyze ▸ Structural FEM**: Frame Solver, Steel Check, RC Beam |
-| MEP pressure hydraulics (v67) | `__obsMepPressure` | **Analyze ▸ Hydraulics**: Duct ΔP, Pipe ΔP, Worst Path |
+| MEP pressure hydraulics (v67) | `ctx.features.mepPressure` | **Analyze ▸ Hydraulics**: Duct ΔP, Pipe ΔP, Worst Path |
 | Adaptive components (v67) | `__obsAdaptive` | **Architecture ▸ Adaptive**: Adaptive Sweep, Divide & Repeat |
 | Solid kernel (v68) | `__obsSolids` | **Edit ▸ Solid Forms**: Extrude, Revolve, Sweep, Blend, Subtract, Cut Voids, Validate Last |
 | Modify engine (v68) | `__obsModify` | **Edit ▸ Modify Engine**: Move, Rotate, Array, Mirror — running through the real command pipeline (Begin → UpdatePreview → Validate → Commit) against the live authored model via an `ElementStore` adapter |

@@ -180,11 +180,10 @@ export function setupMep(): MepService {
     // ServiceMap may not yet declare "mep"; fall back to ctx.features.
   }
   (ctx.features as any).mep = svc;
-  try { (window as any).__obsMep = svc; } catch { /* */ }
 
   console.log(
     "[mep] ready. A* router + ASHRAE sizing + parametric superhero pack + RVT-compatibility engineering pack online. " +
-    "Use the __obsMep service (.route, .plumbing.fixtureUnitsToDemand, .fire.designDemand, " +
+    "Use the ctx.features.mep service (.route, .plumbing.fixtureUnitsToDemand, .fire.designDemand, " +
     ".electricalCalc.voltageDrop, .insulation, .runTools, .sizingMethods, .network.auditNetwork, " +
     ".equipment.fanSelection/.pumpSelection, .drainage.sizeDrain, .distribution.buildDistributionSummary, " +
     ".hvacLoads.calcZoneLoadsDetailed, .flowAssignment.auditFromModel, .lighting.lumenMethod, " +
