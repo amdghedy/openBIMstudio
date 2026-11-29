@@ -952,7 +952,6 @@ export function setupCadLinks(): void {
     restoreFromBlob: restoreCadLinkFromBlob, onChange: onCadLinksChanged,
   };
   (ctx.features as Any).cadLinks = api;
-  (window as Any).__obsCadLinks = api;
   window.addEventListener("obs:scene-background", () => refreshCadLinks());
   console.log("[cad-link] ready");
 }

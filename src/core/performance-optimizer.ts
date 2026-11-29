@@ -1,3 +1,4 @@
+import { ctx } from "./context";
 type Any = Record<string, any>;
 
 let installed = false;
@@ -47,7 +48,7 @@ export function setupPerformanceOptimizer(): void {
 
   const w = window as Any;
 
-  w.__obsPerfOptimizer = {
+  (ctx.features as Any).perfOptimizer = {
     setEnabled: setPerformanceCullingEnabled,
     isEnabled: isPerformanceCullingEnabled,
   };

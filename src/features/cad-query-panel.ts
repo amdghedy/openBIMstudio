@@ -386,14 +386,10 @@ export function toggleCadQueryPanel(): void {
 }
 
 export function setupCadQueryPanel(): void {
-  (window as any).__obsCadQuery = {
-    open: showCadQueryPanel,
-    close: hideCadQueryPanel,
-    toggle: toggleCadQueryPanel,
-  };
   try {
     (ctx.features as any).cadQuery = {
       open: showCadQueryPanel,
+      close: hideCadQueryPanel,
       toggle: toggleCadQueryPanel,
       isOpen: isCadQueryPanelOpen,
     };

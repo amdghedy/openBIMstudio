@@ -8,11 +8,12 @@ import {
   runModifyAction,
   isModifyActionEnabled,
 } from "./modify-actions";
+import { ctx } from "../core/context";
 
 type Any = Record<string, any>;
 
 export function expandElementContextModifyMenu(): void {
-  const api = (window as Any).__obsElementCtxMenu;
+  const api = (ctx.features as Any).elementCtxMenu;
   if (!api || typeof api.buildItems !== "function") {
     console.warn("[expand-modify-menu] element ctx menu API not ready");
     return;
