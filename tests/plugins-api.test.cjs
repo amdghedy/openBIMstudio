@@ -112,5 +112,29 @@ t("plugin trust model documented (plugins are same-origin trusted code)", () => 
   assert.match(doc, /same-origin/i);
 });
 
+// 2026-11-29: plugin ui.registerCommand used to write into window.__obsPlugins,
+// a map nothing read, so a plugin's command never reached the palette while the
+// call reported success. Commands are real palette registrations now; panels,
+// ribbon tabs and context actions (no host surface yet) say so instead of
+// pretending.
+t("plugin commands register into the command palette (not a dead window map)", () => {
+  const src = fs.readFileSync(path.join(root, "src/plugins/api.ts"), "utf8");
+  assert.ok(!/__obsPlugins/.test(src), "api.ts still uses window.__obsPlugins");
+  assert.match(src, /tryUse\("commandPalette"\)/);
+  assert.match(src, /plugin:\$\{pluginId\}:\$\{cmd\.id\}/);
+  assert.match(src, /releasePluginAPI[\s\S]*unregister/, "unload must remove the plugin's palette commands");
+});
+t("plugin panels / ribbon tabs / context actions warn that the host renders none", () => {
+  const src = fs.readFileSync(path.join(root, "src/plugins/api.ts"), "utf8");
+  assert.ok((src.match(/warnNoSurface\(/g) || []).length >= 4, "each unrendered contribution kind must warn");
+});
+t("bim-import and rebar-viewport commands reach the palette service", () => {
+  for (const f of ["src/features/bim-import.ts", "src/features/rebar-viewport.ts"]) {
+    const src = fs.readFileSync(path.join(root, f), "utf8");
+    assert.ok(!/__obsPlugins/.test(src), f + " still writes the dead window map");
+    assert.match(src, /servicesReady\("commandPalette"\)/, f);
+  }
+});
+
 console.log(`\n=== Result: ${pass} passed, ${fail} failed ===`);
 process.exit(fail ? 1 : 0);
