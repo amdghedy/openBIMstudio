@@ -63,8 +63,10 @@ export function exportGbXML(zones: ThermalZone[], projectName: string = "OpenBIM
 }
 
 let installed = false;
+let energyApi: { computeHeatLoss: typeof computeHeatLoss; computeSolarGain: typeof computeSolarGain; exportGbXML: typeof exportGbXML } | null = null;
 export function setupEnergyAnalysis() {
-  if (installed) return; installed = true;
-  (window as any).__obsEnergy = { computeHeatLoss, computeSolarGain, exportGbXML };
-  console.log("[energy-analysis] ready. Compute heat loss + export gbXML via __obsEnergy.");
+  if (installed && energyApi) return energyApi; installed = true;
+  energyApi = { computeHeatLoss, computeSolarGain, exportGbXML };
+  console.log("[energy-analysis] ready. Compute heat loss + export gbXML via ctx.features.energy.");
+  return energyApi;
 }
