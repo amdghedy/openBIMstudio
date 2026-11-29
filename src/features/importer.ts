@@ -1559,6 +1559,12 @@ async function runTask(t: ImportTask) {
     // to 2× the FRAG size in heap on large models.
     const projectBytes: Uint8Array = fragBytes;
     if (ifcSettings.keepFragInMemory) t.fragBytes = fragBytes;
+    // fragments.core.load() hands its buffer to the worker as a transferable,
+    // which detaches it here (byteLength becomes 0). projectBytes and
+    // t.fragBytes keep the owning buffer, so load a transient copy instead.
+    // Loading the shared buffer itself saved the project with an empty model
+    // blob, and the model did not come back after a reload.
+    fragBytes = snapshotBytes(fragBytes);
 
     t.status = "loading"; t.progress = 100; t.phase = "loading fragments into scene…";
     refreshTaskRow(t);
@@ -1568,13 +1574,10 @@ async function runTask(t: ImportTask) {
     t.modelId = modelId;
 
     const fragLoadT0 = performance.now();
-    // fragments.core.load() hands the buffer to its worker as a transferable,
-    // which detaches it here (byteLength becomes 0). projectBytes and
-    // t.fragBytes share fragBytes, so load a transient copy; otherwise the
-    // project is saved with an empty model blob and the model does not come
-    // back after a reload.
-    await ctx.fragments.core.load(fragBytes.slice(), { modelId });
+    await ctx.fragments.core.load(fragBytes, { modelId });
     fragLoadMs = performance.now() - fragLoadT0;
+    // Point back at the owning buffer (see the transfer note above).
+    fragBytes = projectBytes;
 
     registerModel(modelId);
 
