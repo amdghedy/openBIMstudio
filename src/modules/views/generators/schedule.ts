@@ -15,6 +15,8 @@ import {
   emptyScheduleScene,
   buildScheduleSceneFromRun,
 } from "../../schedules/schedule-sheet-layout";
+import { scheduleUnitsFromConfig } from "../../schedules/schedule-display";
+import { units } from "../../../core/units";
 
 /** Full generator: resolve the saved schedule, run it, emit the table scene. */
 export async function generateScheduleScene(viewDef: ViewDef): Promise<Scene2D> {
@@ -23,5 +25,6 @@ export async function generateScheduleScene(viewDef: ViewDef): Promise<Scene2D> 
   const stored = getSavedSchedule(id);
   if (!stored) return emptyScheduleScene(`Saved schedule not found (${id})`);
   const run = await runSchedule(stored);
-  return buildScheduleSceneFromRun(stored, run);
+  // Spatial columns print in the project's display units (ft-in / ft² / ft³ for US projects); data stays SI.
+  return buildScheduleSceneFromRun(stored, run, scheduleUnitsFromConfig(units.getConfig()));
 }
