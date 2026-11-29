@@ -57,17 +57,17 @@ function refreshDownstream(): void {
   // layer only refreshes schedules / cost / IFC events. It must NOT rebuild
   // geometry, or it races the placement commit (hollow wall / floating door).
   try {
-    (window as Any).__obsProjects?.markDirty?.();
+    (ctx.features as Any)?.projects?.markDirty?.();
   } catch {
     // ignore
   }
   try {
-    (window as Any).__obsSchedules?.refresh?.();
+    (ctx.features as Any)?.schedules?.refresh?.();
   } catch {
     // ignore
   }
   try {
-    (window as Any).__obsCost?.refresh?.();
+    (ctx.features as Any)?.cost?.refresh?.();
   } catch {
     // ignore
   }

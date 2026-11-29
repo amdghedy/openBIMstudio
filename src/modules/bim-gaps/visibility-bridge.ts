@@ -61,7 +61,7 @@ export function getSelectedKeys(): string[] {
 
 /* ------------------------------------------------------------ authored side */
 
-const ORIG = "__obsVisOrig";
+const ORIG = "visOrigStash";
 let applyScheduled = false;
 let lastActive = false;
 
@@ -281,10 +281,10 @@ export function setupVisibilityBridge(): { ok: boolean; detail: string } {
   const hookGroup = () => {
     const g: THREE.Object3D | undefined = authoring()?.getAuthoredGroup?.();
     if (!g) return false;
-    if ((g as Any).__obsVisHooked) return true;
+    if ((g as Any).visHooked) return true;
     const origAdd = g.add.bind(g);
     (g as Any).add = (...objs: THREE.Object3D[]) => { const r = origAdd(...objs); scheduleApply(); return r; };
-    (g as Any).__obsVisHooked = true;
+    (g as Any).visHooked = true;
     return true;
   };
   const a = authoring();

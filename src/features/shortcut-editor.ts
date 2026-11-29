@@ -11,6 +11,7 @@ import { listCommands } from "./command-palette";
 import { listBimCommands, executeBimCommand } from "./bim-experience";
 import { listModifyActions, runModifyAction } from "./modify-actions";
 import { normalizeKeys, prettyKeys, comboFromEvent, findConflict } from "../modules/shortcuts/shortcut-keys";
+import { ctx } from "../core/context";
 
 const STORE = "obs.user-shortcuts.v1";
 type Store = Record<string, string>; // commandKey -> keys ("" = explicitly cleared)
@@ -196,5 +197,5 @@ export function setupShortcutEditor(): void {
   applyUserShortcuts();
   // Modules register their shortcuts at different times: re-apply once everything has booted.
   window.setTimeout(() => { collect(); applyUserShortcuts(); }, 4000);
-  try { (window as any).__obsShortcutEditor = { open: openShortcutEditor, close: closeShortcutEditor }; } catch { /* */ }
+  try { (ctx.features as any).shortcutEditor = { open: openShortcutEditor, close: closeShortcutEditor }; } catch { /* */ }
 }

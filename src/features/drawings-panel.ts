@@ -294,7 +294,7 @@ export function setupDrawingsPanel(): void {
     } catch { /* */ }
   })();
 
-  (window as Any).__obsDrawingsPanel = {
+  (ctx.features as Any).drawingsPanel = {
     open: openDrawingsPanel,
     close: closeDrawingsPanel,
     toggle: toggleDrawingsPanel,

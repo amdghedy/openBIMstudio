@@ -99,7 +99,7 @@ function registerPaletteCommands(): void {
 
 function patchCommandCenter(): void {
   try {
-    // Soft integration: when Command Center rebuilds, it may read __obsViewTemplateActions
+    // Soft integration: when Command Center rebuilds, it may read the view-template actions object
     obsViewTemplateActions = {
       openVg: () => openVgDialog(),
       openTemplates: () => openVgDialog(),

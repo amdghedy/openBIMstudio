@@ -117,11 +117,11 @@ export function setupWorkspaceLayout(): void {
     label: "Advanced Toolbar",
     defaultOpen: false,
     isVisible: () => {
-      try { return !!(window as any).__obsCriticalGapsUI?.isVisible?.(); }
+      try { return !!(ctx.features as any)?.criticalGapsUI?.isVisible?.(); }
       catch { return false; }
     },
     setVisible: (on: boolean) => {
-      const api = (window as any).__obsCriticalGapsUI;
+      const api = (ctx.features as any)?.criticalGapsUI;
       if (!api) return;
       if (on) { api.show?.(); } else { api.hide?.(); }
     },

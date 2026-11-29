@@ -2880,7 +2880,7 @@ function rebuild() {
   // hosted-place-sync: reconcile hosted door/window mesh transforms to the
   // clamped offsetAlongHost (same source as the wall hole) so a freshly placed
   // opening cannot float off its host. No-op if the module is not loaded.
-  (window as any).__obsSyncHostedPlacement?.();
+  (ctx.features as any)?.hostedPlaceSync?.();
   syncMepLifecycleFromAuthoredElements();
 }
 

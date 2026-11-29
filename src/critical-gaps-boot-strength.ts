@@ -75,26 +75,6 @@ let obsGltfExporter: any;
 // eslint-disable-next-line no-unused-vars
 let obsModifyGroup2: any;
 
-declare global {
-  interface Window {
-    __obsTransaction?: ReturnType<typeof getTransactionService>;
-    __obsJoins?: ReturnType<typeof getJoinsCleanupService>;
-    __obsLOD?: ReturnType<typeof getLODPerformanceService>;
-    __obsSiteTopo?: ReturnType<typeof getSiteTopoService>;
-    __obsDetailing?: ReturnType<typeof getDetailingService>;
-    __obsValidation?: ReturnType<typeof getValidationService>;
-    __obsWorksharing?: ReturnType<typeof getWorksharingEngine>;
-    __obsStreamingBudget?: ReturnType<typeof getMemoryBudgetManager>;
-    __obsBatchPlot?: {
-      generateBatchPlotPdf: typeof generateBatchPlotPdf;
-      downloadBatchPlotPdf: typeof downloadBatchPlotPdf;
-    };
-    __obsDetailHatch?: typeof HatchPatterns;
-    __obsArcWall?: typeof ArcWall;
-    __obsGltfExporter?: typeof GltfNativeTwin;
-    __obsModifyGroup2?: typeof ModifyGroup2;
-  }
-}
 
 async function safeStep(label: string, fn: () => unknown): Promise<void> {
   // Tracked + retryable via the Startup health panel. Previously one throw in

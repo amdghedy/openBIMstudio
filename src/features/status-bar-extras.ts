@@ -157,7 +157,7 @@ function installSegments(bar: HTMLElement): void {
   } catch { /* */ }
   renderLocale();
 
-  (window as any).__obsStatusBar = {
+  (ctx.features as any).statusBar = {
     refresh: () => {
       renderSelection(); renderLevel(); renderTool(); renderLocale();
     },

@@ -214,7 +214,7 @@ export async function setupCriticalGapsUI(): Promise<void> {
     lodBtn.dataset.active = on ? "1" : "0";
   });
   const perfBtn = makeButton("obs-adv-perf", "[P] Perf", "Toggle frustum culling", () => {
-    const p = (window as Any).__obsPerfOptimizer;
+    const p = (ctx.features as Any).perfOptimizer;
     if (!p) { flash(perfBtn, "[!]"); return; }
     const on = !!p.setEnabled?.(!p.isEnabled?.());
     perfBtn.textContent = on ? "[P] Perf: ON" : "[P] Perf: OFF";
