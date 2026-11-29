@@ -21,6 +21,7 @@ import type {
   ScheduleRow,
   ScheduleRun,
 } from "./schedule-types";
+import { formatScheduleValue, scheduleHeaderText, SCHEDULE_UNITS_METRIC, type ScheduleDisplayUnits } from "./schedule-display";
 
 /* ── Paper metrics (mm) ──────────────────────────────────────────────── */
 
@@ -44,15 +45,12 @@ const TEXT_LAYER: keyof Scene2D["layers"] = "symbols";
 
 /* ── Cell formatting (mirrors the Schedules panel) ───────────────────── */
 
-export function formatScheduleCell(col: ScheduleColumn, value: string | number | null): string {
-  if (value == null || value === "") return "";
-  if (col.format === "text" || col.format === "date") return String(value);
-  const n = typeof value === "number" ? value : parseFloat(String(value));
-  if (!Number.isFinite(n)) return String(value);
-  if (col.format === "count") return String(Math.round(n));
-  if (col.format === "currency") return n.toFixed(2);
-  if (col.format === "percent") return `${n.toFixed(1)}%`;
-  return n.toFixed(3);
+export function formatScheduleCell(
+  col: Pick<ScheduleColumn, "format"> & Partial<Pick<ScheduleColumn, "unit">>,
+  value: string | number | null,
+  units: ScheduleDisplayUnits = SCHEDULE_UNITS_METRIC,
+): string {
+  return formatScheduleValue(col, value, units);
 }
 
 /**
@@ -82,6 +80,8 @@ export interface ScheduleTableColumn {
   widthMM: number;
   numeric: boolean;
   format: ScheduleColumn["format"];
+  /** SI unit label of the source column (used to class formula columns for unit conversion). */
+  unit?: string;
 }
 
 export function visibleScheduleColumns(defn: ScheduleDefinition): ScheduleColumn[] {
@@ -91,14 +91,15 @@ export function visibleScheduleColumns(defn: ScheduleDefinition): ScheduleColumn
 export function columnWidthsMM(
   defn: ScheduleDefinition,
   run: Pick<ScheduleRun, "rows">,
+  units: ScheduleDisplayUnits = SCHEDULE_UNITS_METRIC,
 ): ScheduleTableColumn[] {
   const cols = visibleScheduleColumns(defn);
   return cols.map((col) => {
-    const header = col.header + (col.unit ? ` (${col.unit})` : "");
+    const header = scheduleHeaderText(col, units);
     let maxChars = header.length;
     for (const row of run.rows) {
       const cell = cellValueFor(col, row);
-      maxChars = Math.max(maxChars, formatScheduleCell(col, cell).length);
+      maxChars = Math.max(maxChars, formatScheduleCell(col, cell, units).length);
     }
     maxChars = Math.min(maxChars, 40);
     const contentW = Math.ceil(maxChars * SCHEDULE_CELL_CHAR_MM) + 2 * SCHEDULE_CELL_PAD_MM + 1;
@@ -113,6 +114,7 @@ export function columnWidthsMM(
       widthMM: Math.round(widthMM * 10) / 10,
       numeric: col.format !== "text" && col.format !== "date",
       format: col.format,
+      ...(col.unit !== undefined ? { unit: col.unit } : {}),
     };
   });
 }
@@ -147,8 +149,9 @@ export interface ScheduleTableLayout {
 export function layoutScheduleTable(
   defn: ScheduleDefinition,
   run: Pick<ScheduleRun, "rows" | "totals">,
+  units: ScheduleDisplayUnits = SCHEDULE_UNITS_METRIC,
 ): ScheduleTableLayout {
-  const cols = columnWidthsMM(defn, run);
+  const cols = columnWidthsMM(defn, run, units);
   const rows: ScheduleTableRow[] = [];
 
   if (!cols.length) {
@@ -174,8 +177,9 @@ export function layoutScheduleTable(
           kind: "subtotal",
           depth: Math.max(0, r.depth ?? 0),
           cells: cols.map((c) => formatScheduleCell(
-            { format: c.format } as ScheduleColumn,
+            { format: c.format, unit: c.unit },
             cellValueFor({ key: c.key } as ScheduleColumn, r),
+            units,
           )),
         });
       } else {
@@ -185,7 +189,7 @@ export function layoutScheduleTable(
           depth: Math.max(-1, r.depth ?? -1),
           cells: cols.map((c) => {
             const raw = c.key in r.values ? r.values[c.key] : null;
-            const text = formatScheduleCell({ format: c.format } as ScheduleColumn, raw);
+            const text = formatScheduleCell({ format: c.format, unit: c.unit }, raw, units);
             // Group indent: text columns only — leading spaces would break numeric alignment.
             return c.numeric ? text : " ".repeat(Math.max(0, r.depth ?? 0) * 2) + text;
           }),
@@ -198,7 +202,7 @@ export function layoutScheduleTable(
   const totalsCells = cols.map((c, i) => {
     if (i === 0) return `Grand total (${dataRows} rows)`;
     const t = run.totals?.[c.key];
-    return t != null ? formatScheduleCell({ format: c.format } as ScheduleColumn, t) : "";
+    return t != null ? formatScheduleCell({ format: c.format, unit: c.unit }, t, units) : "";
   });
 
   const tableH =
@@ -246,8 +250,12 @@ function filledRect(
   };
 }
 
-export function buildScheduleSceneFromRun(defn: ScheduleDefinition, run: Pick<ScheduleRun, "rows" | "totals">): Scene2D {
-  const layout = layoutScheduleTable(defn, run);
+export function buildScheduleSceneFromRun(
+  defn: ScheduleDefinition,
+  run: Pick<ScheduleRun, "rows" | "totals">,
+  units: ScheduleDisplayUnits = SCHEDULE_UNITS_METRIC,
+): Scene2D {
+  const layout = layoutScheduleTable(defn, run, units);
   const scene = emptyScene();
   const W = layout.tableW;
   const H = layout.tableH;
