@@ -1403,7 +1403,7 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       sep(),
       groupLabel("Auto-Route"),
       b("duct", "Auto-Route…", safe(async () => {
-        const mep = (window as any).__obsMep;
+        const mep = (ctx.features as any).mep;
         if (!mep) { toast("MEP module not loaded", "warn"); return; }
         // Open a single form modal with all 5 inputs, instead of 5 sequential prompts.
         const { openFormModal } = await import("../features/form-modal");

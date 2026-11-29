@@ -2939,7 +2939,7 @@ function gateRebuiltElementMeshes(): void {
 /** Synchronize native MEP geometry after the common authoring rebuild path. */
 let lastMepAuthoringIds = new Set<string>();
 function syncMepLifecycleFromAuthoredElements(): void {
-  const lifecycle = (ctx.features as any).mep?.lifecycle ?? (window as any).__obsMep?.lifecycle;
+  const lifecycle = (ctx.features as any).mep?.lifecycle ;
   if (!lifecycle || typeof lifecycle.onElementChanged !== "function") return;
   const linearMepTypes = ["duct", "pipe", "cable-tray", "conduit"];
   const mepElements = elements.filter(el => linearMepTypes.includes(el.type));
