@@ -36,7 +36,7 @@ async function enterAuthoring(page: Page): Promise<void> {
 
 async function waitBridge(page: Page): Promise<void> {
   await page.waitForFunction(
-    () => (window as any).__obsFamily && (window as any).__obsFamilyBridge,
+    () => (window as any).__OBS_CTX__?.features?.family && (window as any).__obsFamilyBridge,
     undefined,
     { timeout: 30000 },
   );
@@ -48,14 +48,14 @@ async function waitBridge(page: Page): Promise<void> {
 
 async function listNames(page: Page): Promise<string[]> {
   return page.evaluate(() =>
-    ((window as any).__obsFamily.list() as Array<{ name: string }>).map((f) => f.name),
+    ((window as any).__OBS_CTX__?.features?.family.list() as Array<{ name: string }>).map((f) => f.name),
   );
 }
 
 async function countName(page: Page, name: string): Promise<number> {
   return page.evaluate(
     (n) =>
-      ((window as any).__obsFamily.list() as Array<{ name: string }>).filter((f) => f.name === n)
+      ((window as any).__OBS_CTX__?.features?.family.list() as Array<{ name: string }>).filter((f) => f.name === n)
         .length,
     name,
   );
@@ -87,7 +87,7 @@ test("editor save appears in the panel and browser, persists once across reload"
   await waitBridge(page);
 
   const beforeLen = await page.evaluate(
-    () => ((window as any).__obsFamily.list() as unknown[]).length,
+    () => ((window as any).__OBS_CTX__?.features?.family.list() as unknown[]).length,
   );
 
   // Service -> editor: the sample Parametric Door is in the Library dropdown.
@@ -138,7 +138,7 @@ test("editor save appears in the panel and browser, persists once across reload"
   expect(await countName(page, BRIDGE_NAME)).toBe(1);
   expect(await countName(page, "Parametric Door")).toBe(1);
   const afterLen = await page.evaluate(
-    () => ((window as any).__obsFamily.list() as unknown[]).length,
+    () => ((window as any).__OBS_CTX__?.features?.family.list() as unknown[]).length,
   );
   // The seed catalog re-adds on every boot (pre-existing loader defect,
   // out of this item's scope): log the drift, do not assert on it.

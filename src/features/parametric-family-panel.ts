@@ -14,8 +14,6 @@ let selectedTypeId: string | null = null;
 
 function familySvc(): Any {
   return (
-    (window as Any).__obsFamilyParametric ??
-    (window as Any).__obsFamily ??
     (ctx.features as Any)?.family ??
     {}
   );

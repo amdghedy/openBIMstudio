@@ -99,7 +99,7 @@ test("catalog import creates a type on the selected family and exports it back",
 
   // Select the built-in Basic Wall family.
   const wallId: string | null = await page.evaluate(() => {
-    const list = (window as any).__obsFamilyParametric?.list?.() ?? [];
+    const list = (window as any).__OBS_CTX__?.features?.family?.list?.() ?? [];
     return list.find((f: any) => f.name === "Basic Wall")?.id ?? null;
   });
   expect(wallId, "Basic Wall family exists").toBeTruthy();
@@ -123,7 +123,7 @@ test("catalog import creates a type on the selected family and exports it back",
 
   // The type exists in the store with the catalog's values…
   const created = await page.evaluate(() => {
-    const list = (window as any).__obsFamilyParametric?.list?.() ?? [];
+    const list = (window as any).__OBS_CTX__?.features?.family?.list?.() ?? [];
     const wall = list.find((f: any) => f.name === "Basic Wall");
     return wall?.types?.find((t: any) => t.name === "Catalog Wall") ?? null;
   });

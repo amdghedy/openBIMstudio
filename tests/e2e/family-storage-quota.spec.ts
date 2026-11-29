@@ -10,7 +10,7 @@ async function stableCount(page: Page): Promise<number> {
   const deadline = Date.now() + 60000;
   while (Date.now() < deadline) {
     await page.waitForTimeout(1500);
-    const n = await page.evaluate(() => (window as any).__obsFamily?.list?.().length ?? 0);
+    const n = await page.evaluate(() => (window as any).__OBS_CTX__?.features?.family?.list?.().length ?? 0);
     if (n === prev && n > 0) return n;
     prev = n;
   }
@@ -56,7 +56,7 @@ test('full browser storage of old catalog copies still saves the user\'s own fam
 
   // Make a family the user would make, while storage is still full of filler.
   await page.evaluate(() => {
-    const s = (window as any).__obsFamily;
+    const s = (window as any).__OBS_CTX__?.features?.family;
     const base = s.list().find((f: any) => f.id === 'user-cab-1');
     s.create({ name: 'Made after the reload', category: base.category, ifcEntity: base.ifcEntity, parameters: base.parameters, geometry: base.geometry, types: base.types });
   });
@@ -81,7 +81,7 @@ test('full browser storage of old catalog copies still saves the user\'s own fam
   await expect(page.locator('canvas').first()).toBeVisible({ timeout: 30000 });
   await enterPlatform(page);
   await stableCount(page);
-  const names = await page.evaluate(() => (window as any).__obsFamily.list().map((f: any) => f.name));
+  const names = await page.evaluate(() => (window as any).__OBS_CTX__?.features?.family.list().map((f: any) => f.name));
   expect(names).toContain('My own cabinet');
   expect(names).toContain('Made after the reload');
   expect(names.filter((n: string) => n === 'Single Flush Door').length).toBe(1);
@@ -104,7 +104,7 @@ test('when browser storage is truly full the user is told, and nothing is delete
     }
   });
   await page.evaluate(() => {
-    const s = (window as any).__obsFamily;
+    const s = (window as any).__OBS_CTX__?.features?.family;
     const f = s.list()[0];
     s.create({ name: 'Cannot be saved here', category: f.category, ifcEntity: f.ifcEntity, parameters: f.parameters, geometry: f.geometry, types: f.types });
   });
@@ -114,7 +114,7 @@ test('when browser storage is truly full the user is told, and nothing is delete
   await expect(page.getByText(/Browser storage is full/)).toBeVisible();
   // The family is still in memory, and no other project's saved families were removed.
   const r = await page.evaluate(() => ({
-    inMemory: (window as any).__obsFamily.list().some((f: any) => f.name === 'Cannot be saved here'),
+    inMemory: (window as any).__OBS_CTX__?.features?.family.list().some((f: any) => f.name === 'Cannot be saved here'),
     other: !!localStorage.getItem('obs.families.v1.other-project'),
   }));
   expect(r.inMemory).toBe(true);

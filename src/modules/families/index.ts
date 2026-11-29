@@ -43,7 +43,6 @@ export function setupFamilies(): FamilyService {
 
   register("family", svc);
   (ctx.features as any).family = svc;
-  try { (window as any).__obsFamily = svc; } catch { /* */ }
 
   // Diagnostics.
   const list = svc.list();

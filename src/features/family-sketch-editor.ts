@@ -7,6 +7,7 @@
 import {
   addShapeToFamily, circlePoints, newFamilyFromSketch, rectPoints, type ShapeInput, snapPt, validateSketch, type Pt,
 } from "../modules/families/sketch-core";
+import { ctx } from "../core/context";
 
 type Any = any;
 type Tool = "polygon" | "rect" | "circle";
@@ -14,7 +15,7 @@ const W = 640, H = 420;
 const NS = "http://www.w3.org/2000/svg";
 
 function familySvc(): Any {
-  return (window as Any).__obsFamilyParametric ?? (window as Any).__obsFamily ?? {};
+  return (ctx.features as Any)?.family ?? {};
 }
 function toast(kind: string, message: string): void {
   try { window.dispatchEvent(new CustomEvent("obs-toast", { detail: { kind, message, timeout: 3500 } })); } catch { /* */ }
