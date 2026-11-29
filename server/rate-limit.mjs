@@ -3,6 +3,17 @@
  * Keys are opaque (caller chooses: ip, token hash, route+ip, ...). The limiter
  * is deliberately generic so the server can layer several budgets:
  *   general HTTP requests, mutation-heavy room actions, SSE connections.
+ *
+ * SINGLE-INSTANCE LIMITATION (G3/G4): every limiter in this module — and
+ * every other in-memory budget in the server (SSE connection counts,
+ * conversion jobs, pending agent orders, the daily upload quota below) —
+ * lives in this process only. Behind a load balancer, or with two server
+ * processes sharing one data directory, each instance enforces its own
+ * budget: an attacker can multiply their allowance by the number of
+ * instances, and one instance cannot see another's state. Production
+ * multi-instance deployments need a shared store (e.g. Redis) for these
+ * budgets, or sticky routing to a single instance. Do not rely on
+ * per-instance budgets as a global limit.
  */
 import crypto from "node:crypto";
 
@@ -60,10 +71,103 @@ export function safeRateCheck(limiter, key, retryAfterMs = 1000) {
   }
 }
 
-/** Stable, non-reversible rate-limit key for a request. Never log the token itself. */
-export function clientKey(req, { route = "" } = {}) {
-  const ip = req.socket?.remoteAddress || "unknown";
+/** Stable, non-reversible rate-limit key for a request. Never log the token itself.
+ * `trustedProxies` is the set parsed from OBS_TRUSTED_PROXY (see
+ * resolveClientIp): X-Forwarded-For is honoured only from those peers. */
+export function clientKey(req, { route = "", trustedProxies } = {}) {
+  const ip = resolveClientIp(req, trustedProxies);
   return route ? `${route}|${ip}` : ip;
+}
+
+/** Parse OBS_TRUSTED_PROXY: comma-separated IPs (or hostnames) of reverse
+ * proxies this server sits behind. Empty = trust no proxy: X-Forwarded-For
+ * is ignored entirely and the socket peer is the client. */
+export function parseTrustedProxies(env = process.env.OBS_TRUSTED_PROXY) {
+  const list = String(env ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  return new Set(list);
+}
+
+function isValidIp(s) {
+  if (typeof s !== "string" || !s) return false;
+  if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(s)) {
+    return s.split(".").every((part) => Number(part) <= 255);
+  }
+  // IPv6 (optionally with a zone id, e.g. fe80::1%eth0).
+  const bare = s.split("%")[0];
+  return bare.includes(":") && /^[0-9a-fA-F:.]+$/.test(bare);
+}
+
+/**
+ * Resolve the client IP for rate limiting / quotas (G3/G4).
+ *
+ * X-Forwarded-For is attacker-controlled input: any client can send it.
+ * It is honoured ONLY when the direct socket peer (remoteAddress) is a
+ * configured trusted proxy (OBS_TRUSTED_PROXY). Otherwise the socket
+ * peer is the client, and a spoofed X-Forwarded-For is ignored — so an
+ * attacker cannot evade a per-IP budget by rotating a header, and cannot
+ * frame another IP by claiming to be it. When the peer IS trusted, the
+ * leftmost entry is the original client; an invalid entry falls back to
+ * the peer instead of trusting garbage.
+ */
+export function resolveClientIp(req, trustedProxies) {
+  const remote = req.socket?.remoteAddress || "unknown";
+  if (!trustedProxies || trustedProxies.size === 0) return remote;
+  const trusted = trustedProxies instanceof Set
+    ? trustedProxies.has(remote)
+    : Array.from(trustedProxies).includes(remote);
+  if (!trusted) return remote;
+  const xff = String(req.headers?.["x-forwarded-for"] || "");
+  const first = xff.split(",")[0]?.trim();
+  if (first && isValidIp(first)) return first;
+  return remote;
+}
+
+/**
+ * Per-IP daily byte quota (pure, unit-tested). Used for upload bytes (G6):
+ * `remaining(ip)` is the headroom before a transfer starts, `record(ip,
+ * bytes)` books completed bytes. The day boundary is UTC midnight; the
+ * quota is in-memory per process (see the single-instance note above).
+ * `check` does not book anything — callers reserve by passing the smaller
+ * of the remaining quota and the transfer size as a streaming cap, then
+ * `record` the actual bytes received.
+ */
+export function createDailyByteQuota({ maxBytesPerDay = 2 * 1024 * 1024 * 1024 } = {}) {
+  const usage = new Map(); // ip -> { day: "YYYY-MM-DD", bytes: number }
+  const dayOf = (now) => new Date(now).toISOString().slice(0, 10);
+  const msUntilMidnightUtc = (now) => {
+    const d = new Date(now);
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1) - now;
+  };
+  function entryFor(ip, now) {
+    const day = dayOf(now);
+    let entry = usage.get(ip);
+    if (!entry || entry.day !== day) {
+      entry = { day, bytes: 0 };
+      usage.set(ip, entry);
+    }
+    return entry;
+  }
+  return {
+    /** Bytes the ip may still send today (0 when exhausted). */
+    remaining(ip, now = Date.now()) {
+      const entry = entryFor(ip, now);
+      return Math.max(0, maxBytesPerDay - entry.bytes);
+    },
+    /** Book `bytes` received from `ip`. Returns { allowed, remaining,
+     * retryAfterMs } — `allowed` is false when the booking would exceed
+     * the quota (nothing is booked in that case). */
+    record(ip, bytes, now = Date.now()) {
+      const entry = entryFor(ip, now);
+      if (entry.bytes + bytes > maxBytesPerDay) {
+        return { allowed: false, remaining: Math.max(0, maxBytesPerDay - entry.bytes), retryAfterMs: msUntilMidnightUtc(now) };
+      }
+      entry.bytes += bytes;
+      return { allowed: true, remaining: maxBytesPerDay - entry.bytes, retryAfterMs: 0 };
+    },
+    /** Ms until the quota resets (UTC midnight), for Retry-After. */
+    retryAfterMs(now = Date.now()) { return msUntilMidnightUtc(now); },
+    reset() { usage.clear(); },
+  };
 }
 
 /** Correlation id: honour an incoming x-request-id, else mint one. */

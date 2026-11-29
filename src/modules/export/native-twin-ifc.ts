@@ -434,6 +434,42 @@ export interface NativeIfcExportReport {
   generatedAt: string;
   elements: NativeIfcElementReport[];
   counts: { total: number; typed: number; proxied: number };
+  /**
+   * P0-01: explicit proxy warning, or null when nothing was proxied.
+   * A proxied element was written as IfcBuildingElementProxy +
+   * tessellation, so its typed identity is LOST in the exported file —
+   * a reader sees a generic proxy, not the source type. This string is
+   * the report's own warning (the download filename also carries a
+   * `-proxied` marker, see proxiedFilename); callers must surface it,
+   * never drop it.
+   */
+  proxyWarning: string | null;
+}
+
+/**
+ * Build the proxy warning for a conversion report. Null when every
+ * element was typed.
+ */
+export function twinProxyWarning(report: NativeIfcExportReport): string | null {
+  if (!report.counts.proxied) return null;
+  const types = [...new Set(
+    report.elements.filter((e) => e.status === "proxied").map((e) => e.sourceEntity ?? "(no type)"),
+  )];
+  return `WARNING: ${report.counts.proxied} of ${report.counts.total} element(s) ` +
+    `were exported as IfcBuildingElementProxy (typed identity lost): ${types.join(", ")}. ` +
+    `Only the 18 types in NATIVE_IFC_ENTITY_MAP have a typed IFC4 writer.`;
+}
+
+/**
+ * Insert a `-proxied` marker into a download filename when the export
+ * contains proxied elements, so the file itself warns that typed
+ * identity was lost: `openbimstudio-native-proxied.ifc`.
+ */
+export function proxiedFilename(filename: string, report: NativeIfcExportReport): string {
+  if (!report.counts.proxied) return filename;
+  return /\.ifc$/i.test(filename)
+    ? filename.replace(/\.ifc$/i, "-proxied.ifc")
+    : `${filename}-proxied.ifc`;
 }
 
 type Ctx = {
@@ -831,7 +867,7 @@ export function writeFederatedNativeTwinIfc(
 
 /** Assemble the conversion report from the per-element entries of one export. Shared by the sync and async writers. */
 function toExportReport(projectName: string, elements: NativeIfcElementReport[]): NativeIfcExportReport {
-  return {
+  const report: NativeIfcExportReport = {
     schema: "IFC4",
     projectName,
     generatedAt: new Date().toISOString(),
@@ -841,7 +877,10 @@ function toExportReport(projectName: string, elements: NativeIfcElementReport[])
       typed: elements.filter((e) => e.status === "typed").length,
       proxied: elements.filter((e) => e.status === "proxied").length,
     },
+    proxyWarning: null,
   };
+  report.proxyWarning = twinProxyWarning(report);
+  return report;
 }
 
 /**
@@ -878,7 +917,7 @@ export function downloadNativeTwinIfc(
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = filename || `${(edit.name || "native-twin").replace(/[^a-z0-9._-]+/gi, "_")}.ifc`;
+  a.download = proxiedFilename(filename || `${(edit.name || "native-twin").replace(/[^a-z0-9._-]+/gi, "_")}.ifc`, report);
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1500);
   return report;
@@ -896,7 +935,7 @@ export function downloadFederatedNativeTwinIfc(
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = filename;
+  a.download = proxiedFilename(filename, report);
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 2500);
   return report;
@@ -954,7 +993,7 @@ export async function downloadFederatedNativeTwinIfcAsync(
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = filename;
+  a.download = proxiedFilename(filename, report);
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 2500);
   return report;

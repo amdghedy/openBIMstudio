@@ -63,7 +63,7 @@ jsDelivr CDN fallback, which was removed (see `test:no-cdn-imports`).
 | `LINKEDIN_PUBLISH_SECRET` | **Two places, must match:** Cloudflare Worker secret *and* GitHub repo secret | Bearer credential for `POST /api/linkedin/publish` and the `linkedin-publish.yml` workflow | Generate with `openssl rand -hex 32` → set in both places → redeploy the Worker → prove with a manual `Publish LinkedIn post` dispatch |
 | `LINKEDIN_WORKER_URL` | GitHub repo secret (Actions) | The Worker URL the publish workflow calls | Update only if the Worker hostname changes |
 | `GITHUB_TOKEN` | Automatic, per-run (GitHub Actions) | The Windows-installer workflow uploads the `.exe` to a GitHub Release (`softprops/action-gh-release@v2`, `contents: write`) | Not stored; nothing to rotate |
-| `OBS_SERVER_TOKEN` | Environment variable on whichever machine runs the collab server (never in the repo) | Bearer token for the collaboration server's `/api/` routes | Set a new long random value in the server's environment, restart the server, give the new token to every connected client. Loopback-only servers may run tokenless by design (`server/startup-config.mjs` refuses a non-loopback bind without a token) |
+| `OBS_SERVER_TOKEN` | Environment variable on whichever machine runs the collab server (never in the repo) | Bearer token for the collaboration server's `/api/` routes | Set a new long random value in the server's environment, restart the server, give the new token to every connected client. A token is required even on loopback; the only tokenless mode is the explicit `OBS_DEV_UNSAFE_TOKENLESS=1` local-dev opt-in (`server/startup-config.mjs` refuses a non-loopback bind without a token) |
 | `OBS_ALLOWED_ORIGINS` | Same server environment | Origin allow-list for the collab server | Edit the env value, restart the server |
 | `APS_CLIENT_ID`, `APS_CLIENT_SECRET`, `APS_BUCKET` (default `openbimstudio-convert`) | Server environment only, read at `server/index.mjs:690-692` | Autodesk APS conversion | Rotate in the Autodesk APS dashboard → update the server env → restart. **Unknown:** whether an APS app exists — see §2 row 8 |
 | AI provider keys (per user) | Each user's browser, encrypted at rest (see §2 row 10) | That user's cloud-AI calls | Rotate at the provider's dashboard, re-enter the new key in the app. On a shared computer, use Ctrl+P → **Privacy: forget saved API keys, tokens and AI approvals** (`SECURITY.md`) |
@@ -118,7 +118,9 @@ long-lived token stays valid until rotated (`SECURITY.md`).
 ### 4.4 Collaboration server — the user runs it, not the project
 
 ```bash
-node server/index.mjs            # default: 127.0.0.1:4000, tokenless on loopback
+node server/index.mjs            # default: 127.0.0.1:4000, requires OBS_SERVER_TOKEN
+# Local development without a token (loopback only, never on a shared machine):
+OBS_DEV_UNSAFE_TOKENLESS=1 node server/index.mjs
 HOST=0.0.0.0 OBS_SERVER_TOKEN=<long random value> \
   OBS_ALLOWED_ORIGINS=https://studio.example node server/index.mjs
 ```

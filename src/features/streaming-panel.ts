@@ -39,7 +39,7 @@ export function openStreamingOptimizerPanel(): void {
       <div>
         <h2 style="margin: 0; font-size: 18px; font-weight: 600; color: #38bdf8;">Out-of-Core Streaming &amp; LOD Engine</h2>
         <div style="font-size: 13px; color: #94a3b8; margin-top: 4px;">
-          Dynamic spatial octree partitioning &bull; Memory budget enforcement
+          Dynamic spatial octree partitioning &bull; Memory budget enforcement &bull; One chunk per loaded FRAG model, re-evaluated on camera moves (P0-09)
         </div>
       </div>
       <button id="obs-stream-close-btn" style="background: transparent; border: none; color: #94a3b8; font-size: 20px; cursor: pointer;">&times;</button>

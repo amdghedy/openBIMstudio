@@ -120,6 +120,26 @@ t("a duct touching a pipe end-to-end is incompatible (domain), not adopted", () 
   assert.ok(unadopted[0].detail.includes("domain mismatch"));
 });
 
+t("P0-05: two runs meeting at a right angle are not adopted (perpendicular ports)", () => {
+  const A = run("A", "duct", [0, 0], [5, 0]);
+  const B = run("B", "duct", [5, 0], [5, 5]); // corner join, no elbow fitting
+  const { quads, unadopted } = sc.adoptStoredConnections([A, B], []);
+  assert.strictEqual(quads.length, 0);
+  assert.strictEqual(unadopted.length, 1);
+  assert.strictEqual(unadopted[0].reason, "incompatible-ports");
+  assert.ok(unadopted[0].detail.includes("direction-opposition"), unadopted[0].detail);
+});
+
+t("P0-05: overlapping runs whose coincident ports point the same way are not adopted", () => {
+  const A = run("A", "duct", [0, 0], [5, 0]);
+  const B = run("B", "duct", [5, 0], [0, 0]); // same segment, drawn back over A
+  const { quads, unadopted } = sc.adoptStoredConnections([A, B], []);
+  assert.strictEqual(quads.length, 0);
+  assert.strictEqual(unadopted.length, 1);
+  assert.strictEqual(unadopted[0].reason, "incompatible-ports");
+  assert.ok(unadopted[0].detail.includes("direction-opposition"), unadopted[0].detail);
+});
+
 t("adoption is idempotent: already-edged pairs adopt nothing new", () => {
   const A = run("A", "duct", [0, 0], [5, 0]);
   const B = run("B", "duct", [5, 0], [10, 0]);
@@ -173,17 +193,19 @@ t("a stored connector edge survives a save/reload round-trip through the lifecyc
 });
 
 t("sync reports a rejected edge instead of throwing when a port is already engaged", () => {
-  // Three runs meet at one point (5,0) with no tee: only one edge can
-  // exist, because a port is a single connection. The other two quads
-  // are reported as failures and the stored edge is left untouched.
+  // Three collinear runs meet at one point (5,0): A–B and A–C are both
+  // adoptable (their ports oppose), but a port is a single connection,
+  // so only one edge can exist. The second quad is reported as a
+  // failure and the stored edge is left untouched. (B–C is not a
+  // candidate: its coincident ports point the same way, P0-05.)
   const A = run("A", "duct", [0, 0], [5, 0]);
   const B = run("B", "duct", [5, 0], [10, 0]);
-  const C = run("C", "duct", [5, 0], [5, 5]);
+  const C = run("C", "duct", [10, 0], [5, 0]);
   const lifecycle = new MepModelLifecycle();
   lifecycle.hydrate({ connectors: deriveAll([A, B, C]) });
   const sync = sc.syncStoredConnections([A, B, C], lifecycle);
   assert.strictEqual(sync.adopted.length, 1);
-  assert.strictEqual(sync.failed.length, 2);
+  assert.strictEqual(sync.failed.length, 1);
   assert.strictEqual(lifecycle.listConnections().length, 1);
 });
 

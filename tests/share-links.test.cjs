@@ -47,7 +47,7 @@ function startServer(env) {
   return new Promise((resolve, reject) => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "obs-share-"));
     const child = spawn(process.execPath, [serverPath], {
-      env: { ...process.env, PORT: "0", OBS_DATA_DIR: dataDir, ...env },
+      env: { ...process.env, PORT: "0", OBS_DATA_DIR: dataDir, OBS_DEV_UNSAFE_TOKENLESS: "1", ...env },
       stdio: ["ignore", "pipe", "pipe"],
     });
     children.push(child);
@@ -122,6 +122,19 @@ async function pureTests(m) {
     const v = verifyShareToken(tok, "a-different-secret-32-chars!!", { room: "r1", now: 1_000_001 });
     assert.strictEqual(v.ok, false);
     assert.strictEqual(v.reason, "bad-signature");
+  });
+
+  await t("G2: empty/missing secret never verifies (missing-secret)", () => {
+    // HMAC with an empty key is computable by anyone: a token minted
+    // with "" as the secret must not verify against an empty secret.
+    const payloadStr = JSON.stringify({ room: "r1", role: "view", sid: "sid-1", exp: 9_999_999_999 });
+    const sig = crypto.createHmac("sha256", "").update(payloadStr).digest().toString("base64url");
+    const attackerToken = `${Buffer.from(payloadStr).toString("base64url")}.${sig}`;
+    for (const badSecret of ["", null, undefined]) {
+      const v = verifyShareToken(attackerToken, badSecret, { room: "r1", now: 1_000_000 });
+      assert.strictEqual(v.ok, false, String(badSecret));
+      assert.strictEqual(v.reason, "missing-secret", String(badSecret));
+    }
   });
 
   await t("expired token → expired", () => {

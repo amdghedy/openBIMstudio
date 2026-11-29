@@ -260,6 +260,42 @@ const t = (label, fn) => { n += 1; fn(); console.log(`  ok ${n} — ${label}`); 
     assert.match(catchBlock, /SAVE FAILED/);
   });
 
+  t("P0-05 MEP topology gate is wired into saveProject", () => {
+    assert.match(projects, /lifecycle\?\.validateCommit/);
+    assert.match(projects, /topology commit blocked/);
+    assert.match(projects, /MEP topology commit blocked/);
+  });
+
+  t("P0-02 verified save: saveProject re-reads and verifies before reporting saved", () => {
+    assert.match(projects, /export async function verifySavedProject/);
+    assert.match(projects, /await verifySavedProject\(current\);/);
+    // Verification must happen after putProject and before the saved state.
+    const saveFn = projects.slice(projects.indexOf("export async function saveProject"), projects.indexOf("Scene teardown"));
+    assert.ok(saveFn.indexOf("await store.putProject(current)") < saveFn.indexOf("await verifySavedProject(current)"));
+    assert.ok(saveFn.indexOf("await verifySavedProject(current)") < saveFn.indexOf('setSaveState({ state: "saved"'));
+    assert.ok(saveFn.indexOf("await verifySavedProject(current)") < saveFn.indexOf('dispatchEvent(new CustomEvent("obs:project-saved"'));
+    const verifyStart = projects.indexOf("export async function verifySavedProject");
+    const verifyFn = projects.slice(verifyStart, verifyStart + 3000);
+    assert.match(verifyFn, /loadProjectDoc\(expected\.id\)/);
+    assert.match(verifyFn, /updatedAt mismatch/);
+    assert.match(verifyFn, /element count mismatch/);
+    assert.match(verifyFn, /missing model blob/);
+    assert.match(verifyFn, /blob size mismatch/);
+  });
+
+  t("P0-02 verified file save: .obsproj is re-read after write, linked failures are not silent", () => {
+    const fileIo = src("src/modules/projects/project-file-io.ts");
+    assert.match(fileIo, /async function verifyWrittenFile/);
+    assert.match(fileIo, /await verifyWrittenFile\(l\.handle, blob, doc\);/);
+    assert.match(fileIo, /file size mismatch/);
+    assert.match(fileIo, /parseProjectFile\(back\)/);
+    // Linked-file autosave failure must toast and dispatch save-failed, not just console.warn.
+    const linked = fileIo.slice(fileIo.indexOf("async function onProjectSaved"), fileIo.indexOf("export function setupProjectFileIO"));
+    assert.match(linked, /toast\("error", `Linked file save failed/);
+    assert.match(linked, /dispatchEvent\(new CustomEvent\("obs:save-failed"/);
+    assert.match(linked, /await verifyWrittenFile\(l\.handle, blob, doc\);/);
+  });
+
   t("markDirty is suppressed during open/create transitions", () => {
     assert.match(projects, /if \(transitioning\) return;/);
     const open = projects.slice(projects.indexOf("export async function openProject"), projects.indexOf("Banners"));

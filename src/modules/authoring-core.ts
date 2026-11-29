@@ -55,7 +55,7 @@ import {
   evaluateConnectorCompatibility, queryCompatibleConnectors,
   calculateRequiredFittings, findMepConnectionPath, previewMepConnection,
   createConnectorRelationship, validateMepNetworkTopology,
-  disconnectMepConnectors,
+  disconnectMepConnectors, assertTopologyCommitReady, topologyCommitIssues,
 } from "./mep/connectors";
 import {
   MoveCommand, RotateCommand, AlignCommand, OffsetCommand,
@@ -179,6 +179,9 @@ export function setupAuthoringCore(): void {
     createConnectorRelationship,
     validateMepNetworkTopology,
     disconnectMepConnectors,
+    // P0-05 topology commit gate (fail-closed): see connectors.ts.
+    assertTopologyCommitReady,
+    topologyCommitIssues,
   };
   features().mepConnectors = mepConnectorsApi;
   const existingMep = (w.__obsMep ?? {}) as Any;
