@@ -69,6 +69,24 @@ function setAutoLink(on: boolean): void {
 }
 
 /** Force auto-link on for recovery handoff (Link IFC → convert path). */
+/**
+ * Turn a raw web-ifc failure into something the user can act on. The
+ * browser tab cannot allocate enough WASM memory for some models, and the
+ * raw "bad_alloc" / "Aborted(native code called abort())" text says nothing
+ * about that or about what to do next.
+ */
+export function explainConvertFailure(raw: string, sizeMB: number, name: string): string {
+  if (!/bad_alloc|Aborted\(|out of memory|\bOOM\b|memory access|RuntimeError|empty data/i.test(raw)) return raw;
+  const base = name.replace(/\.(ifc|ifczip)$/i, "");
+  return (
+    `The browser ran out of memory converting ${name} (${sizeMB.toFixed(0)} MB). ` +
+    `This is a browser memory limit, not a problem with the file. ` +
+    `Close other tabs and retry, or convert it offline: ` +
+    `node --max-old-space-size=8192 scripts/ifc-to-frag.mjs "${name}" "${base}.frag" ` +
+    `then use Insert → Link FRAG and pick the .frag file.`
+  );
+}
+
 export function forceAutoLink(on = true): void {
   setAutoLink(on);
 }
@@ -211,7 +229,7 @@ function ensurePanel(): HTMLDivElement {
   tip.style.cssText = "font-size:11px;color:#64748b;line-height:1.4";
   tip.innerHTML =
     `Typical <b>~80 MB IFCZIP</b> files are allowed. You are asked to confirm only above <b>~350 MB</b> extracted IFC. ` +
-    `A <b>698 MB</b> IFC still needs offline convert + <b>Link FRAG</b>.`;
+    `Out of memory? Convert offline with <code>node scripts/ifc-to-frag.mjs file.ifc</code>, then <b>Link FRAG</b>.`;
   body.appendChild(tip);
 
   root.appendChild(body);
@@ -423,7 +441,7 @@ async function processJobs() {
         }
       } catch (err: any) {
         j.status = "failed";
-        j.error = err?.message || String(err);
+        j.error = explainConvertFailure(err?.message || String(err), j.file.size / (1024 * 1024), j.sourceName);
         j.phase = "failed";
         console.error("[ifc→frag]", err);
         toast(j.error ?? "Conversion failed", "warn");

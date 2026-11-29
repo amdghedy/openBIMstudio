@@ -1077,7 +1077,7 @@ function offerLargeIfcRecovery(files: File[]): void {
       `<div style="padding:12px 14px;border-bottom:1px solid #2a2e3a;font-weight:700">Large IFC — convert to FRAG</div>` +
       `<div style="padding:12px 14px;font-size:12px;line-height:1.45;color:#c5cad6;white-space:pre-wrap">` +
       `These file(s) are above the browser-safe direct-link limit:\n\n${names}\n\n` +
-      `Direct Link IFC hits web-ifc StreamMeshes and throws bad_alloc / Aborted on large models. Prefer Convert & link (IFC→FRAG) — or link a pre-built .frag file.` +
+      `Direct Link IFC hits web-ifc StreamMeshes and throws bad_alloc / Aborted on large models. Prefer Convert & link (IFC→FRAG). If the browser still runs out of memory, convert offline with scripts/ifc-to-frag.mjs and link the .frag file.` +
       `</div>`;
     const acts = document.createElement("div");
     acts.style.cssText = "padding:10px 14px 14px;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end";
@@ -1545,7 +1545,8 @@ async function runTask(t: ImportTask) {
         userMsg =
           `Browser ran out of memory while converting this IFC (web-ifc StreamMeshes / bad_alloc). ` +
           `In-tab conversion is only reliable under ~${safeMb} MB on this device. ` +
-          `Open Insert → IFC→FRAG (Convert & link), or link a pre-built .frag. ` +
+          `Try Insert → IFC→FRAG (Convert & link). If that also runs out of memory, convert offline with ` +
+          `"node --max-old-space-size=8192 scripts/ifc-to-frag.mjs <file.ifc>" and link the .frag (Insert → Link FRAG). ` +
           `Original error: ${msg}`;
         try {
           const { showIfcToFragPanel, forceAutoLink } = await import("./ifc-to-frag");
