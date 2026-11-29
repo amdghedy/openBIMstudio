@@ -718,7 +718,8 @@ async function openAuthDialog(registerMode: boolean): Promise<void> {
   const orLine = document.createElement("div");
   orLine.className = "obs-acct-or";
   orLine.textContent = "or use email";
-  body.append(google, orLine, err, submit, forgot, swap, note, legal);
+  body.append(google, orLine, err, submit, forgot, swap, note);
+  body.appendChild(legal);
   render();
   emailInput.focus();
   void googleConfigured().then((ok) => {
