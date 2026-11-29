@@ -95,11 +95,11 @@ test('two instant clicks place two instances at distinct points', async ({ page 
   // Open the Parametric Families panel and pick Generic Equipment
   // (freestanding / point-placed, the same family follow-up 7 used).
   await page.waitForFunction(
-    () => !!(window as any).__obsParamFamilyPanel,
+    () => !!(window as any).__OBS_CTX__?.features?.paramFamilyPanel,
     undefined,
     { timeout: 90000 },
   );
-  await page.evaluate(() => (window as any).__obsParamFamilyPanel?.open?.());
+  await page.evaluate(() => (window as any).__OBS_CTX__?.features?.paramFamilyPanel?.open?.());
   await expect(page.locator('#obs-param-family-panel.is-open')).toBeVisible({ timeout: 15000 });
   const famId = await page.evaluate(() => {
     const sel = document.querySelector('#obs-param-family-panel [data-family]') as HTMLSelectElement | null;

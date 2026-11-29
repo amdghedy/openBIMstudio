@@ -549,7 +549,7 @@ export function setupBimInputCompatibility(): void {
     true,
   );
 
-  (window as Any).__obsBIMInput = {
+  (ctx.features as any).bimInput = {
     openHelp: openInputHelp,
     closeHelp: closeInputHelp,
     toggleHelp: toggleInputHelp,

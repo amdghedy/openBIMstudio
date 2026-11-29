@@ -77,7 +77,7 @@ export async function setupCriticalGapsUI(): Promise<void> {
 
   // -- Command Center (primary entry) --------------------------------
   const ccBtn = makeButton("obs-adv-cc", "Ctrl+ Command Center", "Open Command Center (Ctrl+Shift+R)", () => {
-    const cc = (window as Any).__obsBIMCC;
+    const cc = (ctx.features as any).bimCommandCenter;
     if (cc?.toggle) cc.toggle();
     else window.dispatchEvent(new KeyboardEvent("keydown", { key: "R", ctrlKey: true, shiftKey: true }));
   });

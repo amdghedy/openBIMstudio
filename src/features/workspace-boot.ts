@@ -68,7 +68,7 @@ function hideStartupFloaters(): void {
       if (el) el.style.display = "none";
     } catch { /* */ }
   }
-  try { (window as any).__obsBIMCC?.close?.(); } catch { /* */ }
+  try { (ctx.features as any).bimCommandCenter?.close?.(); } catch { /* */ }
   try { obsBimCommandCenter?.close?.(); } catch { /* */ }
   try {
     const feat = obsFeatures ?? {};

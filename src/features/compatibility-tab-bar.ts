@@ -83,7 +83,7 @@ function tabs(): TabDef[] {
           id: "help",
           label: "Mouse Map",
           title: "Ctrl+/",
-          run: () => (window as Any).__obsBIMInput?.showHelp?.(),
+          run: () => (ctx.features as any).bimInput?.showHelp?.(),
         },
       ],
     },
@@ -120,7 +120,7 @@ function tabs(): TabDef[] {
           id: "fam",
           label: "Families",
           title: "Ctrl+Shift+F",
-          run: () => (window as Any).__obsParamFamilyPanel?.toggle?.(),
+          run: () => (ctx.features as any).paramFamilyPanel?.toggle?.(),
         },
       ],
     },
@@ -184,12 +184,12 @@ function tabs(): TabDef[] {
         {
           id: "zoomin",
           label: "Zoom +",
-          run: () => (window as Any).__obsNavCog?.zoomIn?.() ?? (ctx.features as Any).selPivot?.zoomIn?.(),
+          run: () => (ctx.features as any).navCog?.zoomIn?.() ?? (ctx.features as Any).selPivot?.zoomIn?.(),
         },
         {
           id: "zoomout",
           label: "Zoom -",
-          run: () => (window as Any).__obsNavCog?.zoomOut?.() ?? (ctx.features as Any).selPivot?.zoomOut?.(),
+          run: () => (ctx.features as any).navCog?.zoomOut?.() ?? (ctx.features as Any).selPivot?.zoomOut?.(),
         },
         {
           id: "lod",

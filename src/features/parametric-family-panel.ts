@@ -435,7 +435,7 @@ export function setupParametricFamilyPanel(): void {
     } catch { /* */ }
   })();
 
-  (window as Any).__obsParamFamilyPanel = {
+  (ctx.features as any).paramFamilyPanel = {
     open: openParamFamilyPanel,
     close: closeParamFamilyPanel,
     toggle: toggleParamFamilyPanel,

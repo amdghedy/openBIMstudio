@@ -72,11 +72,11 @@ test('sketch editor draws a parametric rectangle and the width dimension drives 
   // does not deliver the F keydown in this environment — FU6/FU7 note)
   // and launch the sketch editor for a NEW family.
   await page.waitForFunction(
-    () => !!(window as any).__obsParamFamilyPanel,
+    () => !!(window as any).__OBS_CTX__?.features?.paramFamilyPanel,
     undefined,
     { timeout: 150000 },
   );
-  await page.evaluate(() => (window as any).__obsParamFamilyPanel?.open?.());
+  await page.evaluate(() => (window as any).__OBS_CTX__?.features?.paramFamilyPanel?.open?.());
   await expect(page.locator('#obs-param-family-panel.is-open')).toBeVisible({ timeout: 15000 });
   await page.locator('#obs-param-family-panel [data-act="sketch-new"]').click();
   const editor = page.locator('[data-sketch-editor]');
