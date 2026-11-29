@@ -559,8 +559,8 @@ export const FEATURE_MATURITY: readonly FeatureMaturityEntry[] = [
       "Views-panel template dropdown now writes the store binding and syncs the 3D visibility filter (previously it only set ViewDef.templateId and visibly did nothing); VG dialog saves re-render the current view via obs:vg-changed; the dropdown is populated on first open (it was empty until a view row was clicked — currentViewId was defaulted after the population block); window.__obsViewTemplates now points at the persisted seeded store — boot used to overwrite it with the legacy ViewTemplatesService (src/modules/view-templates/index.ts), a second, empty, unseeded template system with no getEffectiveVg, so every global consumer saw zero templates",
     ],
     limitations: [
-      "ViewFilterRule evaluation is not wired at render time — only category visibility, halftone, showModel and showAnnotations are applied",
-      "lineColor/surfaceColor overrides are stored but not applied at render time",
+      "VG Filters-tab rules are evaluated per element in the plan generator and the 3D visibility bridge (hide, halftone, transparent by parameter value; equals/notEquals/contains/greater/less/exists). Not covered: section/elevation views, linked-IFC fragments, and the separate legacy view-filters registry (src/modules/view-filters) which has no renderer",
+      "lineColor/surfaceColor/pattern/lineWeight overrides (category and filter) are stored but not applied at render time",
       "Linked-IFC fragments are not VG-filtered in the plan generator; section/elevation generators are not VG-wired",
       "The main plan canvas does not apply view templates — VG rendering is proven in the Views-panel plan, sheet SVG and sheet PDF",
       "At fit-to-window zoom the 0.15 pt halftone outline is sub-pixel: the visible halftone effect is the poché fill fading to 0.35 opacity, not a #9ca3af line — the outline only becomes a visible line when zoomed in",
