@@ -225,10 +225,10 @@ check("recut-hardening", "exactly one openingsForWall definition", owN === 1, "f
 // ---- place-sync contract (added by Fix-Hosted-Place-Sync) ----
 const psSrc = read("src/features/hosted-place-sync.ts") || "";
 check("place-sync", "hosted-place-sync module exists", psSrc.length > 0);
-check("place-sync", "sets __obsSyncHostedPlacement", /__obsSyncHostedPlacement\s*=/.test(psSrc));
+check("place-sync", "registers ctx.features.hostedPlaceSync", /features as Any\)\.hostedPlaceSync\s*=/.test(psSrc));
 check("place-sync", "reconciles from offsetAlongHost (same source as hole)", /offsetAlongHost/.test(psSrc));
 check("place-sync", "uses author basis makeBasis(dir, up, normal)", /makeBasis\(\s*dir,\s*up,\s*normal\s*\)/.test(psSrc));
-check("place-sync", "authoring rebuild calls the sync", /__obsSyncHostedPlacement\?\.\(\)/.test(read("src/features/authoring.ts") || ""));
+check("place-sync", "authoring rebuild calls the sync", /hostedPlaceSync\?\.\(\)/.test(read("src/features/authoring.ts") || ""));
 check("place-sync", "boot wires hosted-place-sync", /hosted-place-sync/.test(read("src/critical-gaps-boot.ts") || ""));
 // ---- openbim-fix: verify-input-focus.mjs -- code review fix contract ----
 const ntIfc = read("src/modules/export/native-twin-ifc.ts") || "";
@@ -534,7 +534,7 @@ const wbSrc = read("src/features/workspace-boot.ts") || "";
 check("workspace", "workspace-boot module exists", wbSrc.length > 0);
 check("workspace", "registers projectBrowser", /reg\("projectBrowser"/.test(wbSrc));
 check("workspace", "registers propertyPalette", /reg\("propertyPalette"/.test(wbSrc));
-check("workspace", "registers criticalGapsToolbar via window global", /__obsCriticalGapsUI/.test(wbSrc));
+check("workspace", "registers criticalGapsToolbar via ctx.features.criticalGapsUI", /features as any\)\??\.criticalGapsUI/.test(wbSrc));
 check("workspace", "registers workspace.reset command", /id: "workspace\.reset"/.test(wbSrc));
 check("workspace", "registers workspace.showAll command", /id: "workspace\.showAll"/.test(wbSrc));
 

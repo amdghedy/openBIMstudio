@@ -172,14 +172,14 @@ export function registerUiItems(): void {
     available: true,
     isVisible: () => {
       try {
-        return !!(window as any).__obsCriticalGapsUI?.isVisible?.();
+        return !!(ctx.features as any)?.criticalGapsUI?.isVisible?.();
       } catch {
         return false;
       }
     },
     toggle: () => {
       try {
-        (window as any).__obsCriticalGapsUI?.toggle?.();
+        (ctx.features as any)?.criticalGapsUI?.toggle?.();
       } catch {
         /* */
       }
