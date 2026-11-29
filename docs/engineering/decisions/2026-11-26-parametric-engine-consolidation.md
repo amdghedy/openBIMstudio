@@ -1,7 +1,7 @@
 # Decision: one parametric stack, four layers — fold parametric-regen in
 
 **Proposed:** 2026-11-26, against `main` `e033829`.
-**Status:** proposal, pending the validation pass listed at the end. Nothing is deleted yet.
+**Status:** executed 2026-11-29 for `parametric-regen` (user instruction: keep the strongest engine). Validation found no consumer to migrate: only `markDirty` / `markDirtyMany` were ever called, and nothing read the flags or called `regenerate()`, `evaluateFormula()` or `addConstraint()`. The module, its two importers' calls, its boot step and the `__obsParametricRegen` window global were deleted. The four-layer stack (solver, parametric-constraints, parameter-engine, shared-params) is the surviving engine.
 
 ## Decision
 
