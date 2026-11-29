@@ -2,10 +2,10 @@
  * Rebar module — public barrel + boot wiring.
  *
  * Imports the layout + geometry functions, registers a typed service
- * in the host's ServiceMap, and exposes a `__obsRebar` global for
- * console access.
+ * in the host's ServiceMap, and exposes it on ctx.features.rebar.
  */
 
+import { ctx } from "../../core/context";
 import { layoutRebar as layoutImpl } from "./layout";
 import { generateRebarMesh as meshImpl, generateBarMesh } from "./geometry";
 import { generateBBS, bbsToCSV, bbsToJSON, bbsToText, bbsToExcel, generateQuantityTakeoff } from "./schedule";
@@ -40,9 +40,10 @@ export interface RebarService {
 }
 
 let installed = false;
+let installedSvc: RebarService | null = null;
 
 export function setupRebar(): RebarService {
-  if (installed) return (window as any).__obsRebar as RebarService;
+  if (installed && installedSvc) return installedSvc;
   installed = true;
 
   const svc: RebarService = {
@@ -54,11 +55,8 @@ export function setupRebar(): RebarService {
     standards: REBAR_STANDARDS,
   };
 
-  try {
-    (window as any).__obsRebar = svc;
-  } catch {
-    /* ignore */
-  }
+  installedSvc = svc;
+  try { (ctx.features as any).rebar = svc; } catch { /* ignore */ }
 
   console.log("[rebar] ready. Shape library + layout engine + standards + clash detector online.");
 

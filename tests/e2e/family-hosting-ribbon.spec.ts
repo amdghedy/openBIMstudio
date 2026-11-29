@@ -88,7 +88,7 @@ const clickStripButton = async (page: Page, label: string) => {
 /** Authored elements, read through the same handle the app's UI uses. */
 const getElements = (page: Page) =>
   page.evaluate(() => {
-    const els = (window as any).__obsAuthoring?.getElements?.() ?? [];
+    const els = (window as any).__OBS_CTX__?.features?.authoring?.getElements?.() ?? [];
     return els.map((e: any) => ({
       id: String(e.id),
       type: String(e.type),
@@ -133,7 +133,7 @@ async function drawWall(page: Page, box: { x: number; y: number; width: number; 
   await page.keyboard.press('Escape');
   const wall = await page.waitForFunction(
     () => {
-      const els = (window as any).__obsAuthoring?.getElements?.() ?? [];
+      const els = (window as any).__OBS_CTX__?.features?.authoring?.getElements?.() ?? [];
       return els.find((e: any) => e.type === 'wall' && e.params?.start && e.params?.end) ?? null;
     },
     undefined,
@@ -182,7 +182,7 @@ async function placeColumn(
   await page.waitForTimeout(400);
   const col = await page.waitForFunction(
     () => {
-      const els = (window as any).__obsAuthoring?.getElements?.() ?? [];
+      const els = (window as any).__OBS_CTX__?.features?.authoring?.getElements?.() ?? [];
       return els.find((e: any) => e.type === 'column' && e.familyId && e.params?.point) ?? null;
     },
     undefined,
@@ -208,7 +208,7 @@ async function moveViaDialog(page: Page, ids: string[], dx: number, dz: number) 
   await expect(moveModal).toBeVisible({ timeout: 15000 });
   await expect(moveModal.getByText('Modify Engine — Move')).toBeVisible();
   await page.evaluate((ids: string[]) => {
-    (window as any).__obsAuthoring?.setSelectedAuthored?.(ids, 'replace');
+    (window as any).__OBS_CTX__?.features?.authoring?.setSelectedAuthored?.(ids, 'replace');
   }, ids);
   await moveModal.locator('input').nth(0).fill(String(dx));
   await moveModal.locator('input').nth(1).fill(String(dz));
@@ -236,7 +236,7 @@ async function clearSelection(page: Page) {
     { timeout: 10000 },
   ).then(() => true).catch(() => false);
   if (!hidden) {
-    await page.evaluate(() => (window as any).__obsAuthoring?.setSelectedAuthored?.([], 'replace'));
+    await page.evaluate(() => (window as any).__OBS_CTX__?.features?.authoring?.setSelectedAuthored?.([], 'replace'));
     await page.waitForTimeout(500);
   }
   await page.waitForTimeout(300);
@@ -303,7 +303,7 @@ test('ribbon hosts a family instance on a wall, it follows a host move, and re-h
   await moveViaDialog(page, [wall.id], 1, 0);
   const afterMove = await page.waitForFunction(
     (args: { wallId: string; colId: string; x0: number }) => {
-      const els = (window as any).__obsAuthoring?.getElements?.() ?? [];
+      const els = (window as any).__OBS_CTX__?.features?.authoring?.getElements?.() ?? [];
       const w = els.find((e: any) => e.id === args.wallId);
       const c = els.find((e: any) => e.id === args.colId);
       if (!w || !c) return null;
@@ -363,7 +363,7 @@ test('hosting reports an error when the instance does not fit the host', async (
   // click is not a reliable miss). Shifting it along the wall tangent
   // until s = -5 m guarantees the attach cannot fit.
   const move = await page.evaluate((args: { wallId: string; colId: string }) => {
-    const els = (window as any).__obsAuthoring?.getElements?.() ?? [];
+    const els = (window as any).__OBS_CTX__?.features?.authoring?.getElements?.() ?? [];
     const w = els.find((e: any) => e.id === args.wallId);
     const c = els.find((e: any) => e.id === args.colId);
     const dx = w.params.end[0] - w.params.start[0];

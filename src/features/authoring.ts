@@ -8557,7 +8557,6 @@ export function setupAuthoring() {
   (api as any).getRefSnap = () => (refSnapActive ? [refSnapActive.x, refSnapActive.z] : null);
   ctx.features.authoring = api;
   register("authoring", api);
-  try { (window as any).__obsAuthoring = api; } catch { /* */ }
   // Canonical element store (Phase 1 single source of truth, step 1):
   // authoring is the first kind adapter. No behavior change — the adapter
   // delegates to the existing element state and validated edit path above.

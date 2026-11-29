@@ -22,7 +22,7 @@ async function enterAuthoring(page: any) {
   const card = page.locator('.obs-workspace-card[data-workspace="authoring"]');
   await card.waitFor({ state: "visible", timeout: 90000 });
   await card.click();
-  await page.waitForFunction(() => (window as any).__obsAuthoring && document.querySelector("canvas"), undefined, { timeout: 90000 });
+  await page.waitForFunction(() => (window as any).__OBS_CTX__?.features?.authoring && document.querySelector("canvas"), undefined, { timeout: 90000 });
 }
 async function openCreator(page: any) {
   const tabs: string[] = await page.evaluate(() => [...document.querySelectorAll(".obs-ribbon__tab")].map((x) => (x as HTMLElement).dataset.tab ?? ""));

@@ -115,16 +115,16 @@ test('editable grips show an open hand on hover and a closed hand while dragging
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
   await enterPlatform(page);
-  await page.waitForFunction(() => !!(window as any).__obsAuthoring && !!(window as any).__OBS_CTX__?.world?.camera?.three, null, { timeout: 30000 });
+  await page.waitForFunction(() => !!(window as any).__OBS_CTX__?.features?.authoring && !!(window as any).__OBS_CTX__?.world?.camera?.three, null, { timeout: 30000 });
 
   // Draw a slab by clicking four corners on the ground, then Enter, then select it.
   const box = (await page.locator('canvas').first().boundingBox())!;
   const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
-  await page.evaluate(() => (window as any).__obsAuthoring.setAuthoringTool('slab'));
+  await page.evaluate(() => (window as any).__OBS_CTX__?.features?.authoring.setAuthoringTool('slab'));
   for (const [dx, dy] of [[-120, -80], [120, -80], [120, 80], [-120, 80]]) { await page.mouse.move(cx + dx, cy + dy); await page.mouse.click(cx + dx, cy + dy); }
   await page.keyboard.press('Enter');
-  await page.waitForFunction(() => (window as any).__obsAuthoring.getElementCount() >= 1, null, { timeout: 10000 });
-  await page.evaluate(() => (window as any).__obsAuthoring.setAuthoringTool('select'));
+  await page.waitForFunction(() => (window as any).__OBS_CTX__?.features?.authoring.getElementCount() >= 1, null, { timeout: 10000 });
+  await page.evaluate(() => (window as any).__OBS_CTX__?.features?.authoring.setAuthoringTool('select'));
   await page.mouse.move(cx, cy); await page.mouse.click(cx, cy);
 
   // The select click schedules the palette auto-open (400 ms, G5), which
@@ -133,7 +133,7 @@ test('editable grips show an open hand on hover and a closed hand while dragging
   await waitForCanvasSettled(page);
 
   const gripPos = () => page.evaluate(() => {
-    const a = (window as any).__obsAuthoring, cam = (window as any).__OBS_CTX__.world.camera.three;
+    const a = (window as any).__OBS_CTX__?.features?.authoring, cam = (window as any).__OBS_CTX__.world.camera.three;
     const el = a.getElements().find((e: any) => e.type === 'slab');
     const v = el.params.polygon[0];
     const p = { x: v[0], y: el.params.elevation, z: v[1] };
@@ -145,7 +145,7 @@ test('editable grips show an open hand on hover and a closed hand while dragging
   const host = () => page.evaluate(() => (document.querySelector('canvas')!.parentElement as HTMLElement).style.cursor);
   await page.mouse.move(info.sx + 40, info.sy + 40); await page.mouse.move(info.sx, info.sy);
   const hostCursor = () => page.evaluate(() => ((window as any).__OBS_CTX__.rightHost as HTMLElement).style.cursor);
-  const selected = await page.evaluate(() => (window as any).__obsAuthoring.getSelectedIds());
+  const selected = await page.evaluate(() => (window as any).__OBS_CTX__?.features?.authoring.getSelectedIds());
   expect(await hostCursor(), `open hand over the grip (selected: ${JSON.stringify(selected)}, grip at ${info.sx.toFixed(0)},${info.sy.toFixed(0)})`).toBe('grab');
   // Re-project immediately before the drag: any layout shift after the hover
   // (palette, ribbon, toast) moves the sub-pixel grip off the stale point,
@@ -156,11 +156,11 @@ test('editable grips show an open hand on hover and a closed hand while dragging
   const cursors: string[] = [];
   const sample = hostCursor;
   for (let i = 1; i <= 8; i++) { await page.mouse.move(fresh.sx + i * 4, fresh.sy + i * 3); cursors.push(await sample()); }
-  const mid = await page.evaluate((id) => (window as any).__obsAuthoring.getElementById(id).params.polygon[0], info.id);
+  const mid = await page.evaluate((id) => (window as any).__OBS_CTX__?.features?.authoring.getElementById(id).params.polygon[0], info.id);
   await page.mouse.up();
-  const after = await page.evaluate((id) => (window as any).__obsAuthoring.getElementById(id).params.polygon[0], info.id);
+  const after = await page.evaluate((id) => (window as any).__OBS_CTX__?.features?.authoring.getElementById(id).params.polygon[0], info.id);
   const moved = Math.hypot(after[0] - info.v[0], after[1] - info.v[1]);
-  const poly = await page.evaluate((id) => JSON.stringify((window as any).__obsAuthoring.getElementById(id).params.polygon), info.id);
+  const poly = await page.evaluate((id) => JSON.stringify((window as any).__OBS_CTX__?.features?.authoring.getElementById(id).params.polygon), info.id);
   const diag = `polygon ${poly}; cursors during drag: ${JSON.stringify(cursors)}; vertex before ${info.v} mid ${mid} after ${after}; grip screen pos ${fresh.sx.toFixed(0)},${fresh.sy.toFixed(0)};`;
   expect(cursors.some((c) => c === 'grabbing'), 'grabbing cursor during the drag. ' + diag).toBe(true);
   expect(moved, 'vertex moved. ' + diag).toBeGreaterThan(0.05);
@@ -173,10 +173,10 @@ test('Export > Views to CAD: dialog creates standard views and downloads real DX
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
   await page.locator('#obs-hero-3d').click({ timeout: 30000 });
-  await page.waitForFunction(() => !!(window as any).__obsAuthoring, null, { timeout: 30000 });
+  await page.waitForFunction(() => !!(window as any).__OBS_CTX__?.features?.authoring, null, { timeout: 30000 });
 
   // A wall so the views have something to draw.
-  await page.evaluate(() => (window as any).__obsAuthoring.setAuthoringTool('wall'));
+  await page.evaluate(() => (window as any).__OBS_CTX__?.features?.authoring.setAuthoringTool('wall'));
   const box = (await page.locator('canvas').first().boundingBox())!;
   const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
   await page.mouse.move(cx - 100, cy); await page.mouse.click(cx - 100, cy);
@@ -936,11 +936,11 @@ test('SECTION CAPS: authored (non-IFC) wall is capped too', async ({ page }) => 
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
-  await page.waitForFunction(() => !!(window as any).__obsAuthoring, null, { timeout: 60000 }).catch(() => {});
+  await page.waitForFunction(() => !!(window as any).__OBS_CTX__?.features?.authoring, null, { timeout: 60000 }).catch(() => {});
   await page.locator('#obs-hero-3d').click({ timeout: 15000 }).catch(() => {});
-  const id = await page.evaluate(async () => (window as any).__obsAuthoring.createElementByType('wall', { start: [-2, 0], end: [2, 0], height: 3, thickness: 0.4 }));
+  const id = await page.evaluate(async () => (window as any).__OBS_CTX__?.features?.authoring.createElementByType('wall', { start: [-2, 0], end: [2, 0], height: 3, thickness: 0.4 }));
   expect(id, 'authored wall created').toBeTruthy();
-  await expect.poll(() => page.evaluate(() => (window as any).__obsAuthoring.getGroup().children.length), { timeout: 15000 }).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => (window as any).__OBS_CTX__?.features?.authoring.getGroup().children.length), { timeout: 15000 }).toBeGreaterThan(0);
   await page.evaluate(() => { const sb = (window as any).__OBS_CTX__.features.sectionBox; sb.enable(0.5); const b = sb.getBox(); b.max.y = 1.5; sb.setBox(b); });
   await page.evaluate(async () => { const c = (window as any).__OBS_CTX__.world.camera.controls; await c.setLookAt(0, 9, 0.01, 0, 0, 0, false); });
   await page.waitForTimeout(900);
@@ -964,7 +964,7 @@ test('SECTION CAPS: authored (non-IFC) wall is capped too', async ({ page }) => 
   }
   console.log('CAPS-AUTHORED ' + JSON.stringify({ patchedOn, changed: n, box: await page.evaluate(() => { const sb = (window as any).__OBS_CTX__.features.sectionBox; const b = sb.getBox(); return b ? [b.min.y, b.max.y] : null; }), clip: await page.evaluate(() => (window as any).__OBS_CTX__.world.renderer.three.clippingPlanes?.length ?? 0) }));
   if (n <= 300) {
-    const info = await page.evaluate(() => { const g = (window as any).__obsAuthoring.getGroup(); const THREE_: any = (window as any).__OBS_CTX__.world.scene.three.constructor; const out: any[] = []; g.traverse((o: any) => { if (o.isMesh) { const bb = { min: [0, 0, 0], max: [0, 0, 0] }; try { o.geometry.computeBoundingBox(); const b = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld); bb.min = [b.min.x, b.min.y, b.min.z]; bb.max = [b.max.x, b.max.y, b.max.z]; } catch { /* */ } const m = Array.isArray(o.material) ? o.material[0] : o.material; out.push({ vis: o.visible, type: m?.type, mvis: m?.visible, side: m?.side, clip: m?.clippingPlanes?.length ?? null, bb }); } }); return { THREE_: !!THREE_, meshes: out, cam: (window as any).__OBS_CTX__.world.camera.three.position.toArray() }; });
+    const info = await page.evaluate(() => { const g = (window as any).__OBS_CTX__?.features?.authoring.getGroup(); const THREE_: any = (window as any).__OBS_CTX__.world.scene.three.constructor; const out: any[] = []; g.traverse((o: any) => { if (o.isMesh) { const bb = { min: [0, 0, 0], max: [0, 0, 0] }; try { o.geometry.computeBoundingBox(); const b = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld); bb.min = [b.min.x, b.min.y, b.min.z]; bb.max = [b.max.x, b.max.y, b.max.z]; } catch { /* */ } const m = Array.isArray(o.material) ? o.material[0] : o.material; out.push({ vis: o.visible, type: m?.type, mvis: m?.visible, side: m?.side, clip: m?.clippingPlanes?.length ?? null, bb }); } }); return { THREE_: !!THREE_, meshes: out, cam: (window as any).__OBS_CTX__.world.camera.three.position.toArray() }; });
     console.log('CAPS-AUTHORED-INFO ' + JSON.stringify(info));
     await page.screenshot({ path: 'test-results/caps-authored-fail.png' });
   }
@@ -1432,7 +1432,7 @@ test('reference lines: the 3rd wall of a room closes square to the 1st, guides s
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
   await page.locator('#obs-hero-3d').click({ timeout: 30000 });
-  await page.waitForFunction(() => !!(window as any).__obsAuthoring && !!(window as any).__OBS_CTX__?.world?.camera?.three, null, { timeout: 30000 });
+  await page.waitForFunction(() => !!(window as any).__OBS_CTX__?.features?.authoring && !!(window as any).__OBS_CTX__?.world?.camera?.three, null, { timeout: 30000 });
   // Look straight down so screen offsets map cleanly onto the ground.
   await page.evaluate(() => {
     const c = (window as any).__OBS_CTX__.world; const cam = c.camera.three;
@@ -1444,28 +1444,28 @@ test('reference lines: the 3rd wall of a room closes square to the 1st, guides s
     const r = document.querySelector('canvas')!.getBoundingClientRect();
     return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height };
   }, [x, z]);
-  await page.evaluate(() => (window as any).__obsAuthoring.setAuthoringTool('wall'));
+  await page.evaluate(() => (window as any).__OBS_CTX__?.features?.authoring.setAuthoringTool('wall'));
   // A(0,0) -> B(6,0) -> C(6,4): the room's first two walls.
   for (const [x, z] of [[0, 0], [6, 0], [6, 4]]) { const p = await scr(x, z); await page.mouse.move(p.x, p.y); await page.mouse.click(p.x, p.y); }
   // Cursor a few pixels off "above A" while level with C: should be pulled to (0, 4) with two guide lines.
   const near = await scr(0, 4);
   await page.mouse.move(near.x + 40, near.y + 2); await page.mouse.move(near.x + 6, near.y + 4);
   await page.waitForTimeout(400);
-  const hit = await page.evaluate(() => (window as any).__obsAuthoring.getRefSnap());
+  const hit = await page.evaluate(() => (window as any).__OBS_CTX__?.features?.authoring.getRefSnap());
   expect(hit, 'tracking should engage').not.toBeNull();
   expect(Math.abs(hit[0]), 'x lined up with the 1st wall start').toBeLessThan(1e-6);
   expect(Math.abs(hit[1] - 4), 'z level with the 3rd corner').toBeLessThan(1e-6);
   const guides = await page.evaluate(() => (window as any).__OBS_CTX__.world.scene.three.getObjectByName('obs-alignment-guides')?.children.length ?? 0);
   expect(guides, 'dashed guide lines are drawn').toBeGreaterThan(3);
   await page.mouse.click(near.x + 6, near.y + 4);
-  const end = await page.evaluate(() => { const w = (window as any).__obsAuthoring.getElements().filter((e: any) => e.type === 'wall'); return w[w.length - 1].params.end; });
+  const end = await page.evaluate(() => { const w = (window as any).__OBS_CTX__?.features?.authoring.getElements().filter((e: any) => e.type === 'wall'); return w[w.length - 1].params.end; });
   expect(Math.abs(end[0]), '3rd wall ends exactly above the 1st wall start').toBeLessThan(1e-6);
   // Toggle off: no pull, no hit.
-  await page.evaluate(() => (window as any).__obsAuthoring.setReferenceTracking(false));
+  await page.evaluate(() => (window as any).__OBS_CTX__?.features?.authoring.setReferenceTracking(false));
   await page.mouse.move(near.x + 40, near.y + 2); await page.mouse.move(near.x + 6, near.y + 4);
   await page.waitForTimeout(300);
-  expect(await page.evaluate(() => (window as any).__obsAuthoring.getRefSnap())).toBeNull();
-  await page.evaluate(() => (window as any).__obsAuthoring.setReferenceTracking(true));
+  expect(await page.evaluate(() => (window as any).__OBS_CTX__?.features?.authoring.getRefSnap())).toBeNull();
+  await page.evaluate(() => (window as any).__OBS_CTX__?.features?.authoring.setReferenceTracking(true));
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
@@ -1540,7 +1540,7 @@ test('reference lines: a new chain lines up with the end of a wall drawn earlier
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
   await page.locator('#obs-hero-3d').click({ timeout: 30000 });
-  await page.waitForFunction(() => !!(window as any).__obsAuthoring && !!(window as any).__OBS_CTX__?.world?.camera?.three, null, { timeout: 30000 });
+  await page.waitForFunction(() => !!(window as any).__OBS_CTX__?.features?.authoring && !!(window as any).__OBS_CTX__?.world?.camera?.three, null, { timeout: 30000 });
   await page.evaluate(() => {
     const c = (window as any).__OBS_CTX__.world; const cam = c.camera.three;
     cam.position.set(5, 22, 2.001); cam.lookAt(5, 0, 2); cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);
@@ -1551,16 +1551,16 @@ test('reference lines: a new chain lines up with the end of a wall drawn earlier
     const r = document.querySelector('canvas')!.getBoundingClientRect();
     return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height };
   }, [x, z]);
-  await page.evaluate(() => (window as any).__obsAuthoring.setAuthoringTool('wall'));
+  await page.evaluate(() => (window as any).__OBS_CTX__?.features?.authoring.setAuthoringTool('wall'));
   // First chain: one wall A(0,0) -> B(6,0), then Esc ends the chain.
   for (const [x, z] of [[0, 0], [6, 0]]) { const p = await scr(x, z); await page.mouse.move(p.x, p.y); await page.mouse.click(p.x, p.y); }
   await page.keyboard.press('Escape');
-  await page.evaluate(() => (window as any).__obsAuthoring.setAuthoringTool('wall'));
+  await page.evaluate(() => (window as any).__OBS_CTX__?.features?.authoring.setAuthoringTool('wall'));
   // Second chain starts far away; hovering level with B's X (6) should pull the cursor onto B's vertical line.
   const s = await scr(10, 4); await page.mouse.move(s.x, s.y); await page.mouse.click(s.x, s.y);
   const t = await scr(6, 2.5); await page.mouse.move(t.x + 40, t.y + 3); await page.mouse.move(t.x + 6, t.y + 3);
   await page.waitForTimeout(400);
-  const hit = await page.evaluate(() => (window as any).__obsAuthoring.getRefSnap());
+  const hit = await page.evaluate(() => (window as any).__OBS_CTX__?.features?.authoring.getRefSnap());
   expect(hit, 'tracking should engage from the earlier wall').not.toBeNull();
   expect(Math.abs(hit[0] - 6), 'x lined up with the earlier wall end').toBeLessThan(1e-6);
   expect(errors, errors.join('\n')).toEqual([]);

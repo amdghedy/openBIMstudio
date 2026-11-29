@@ -8,13 +8,14 @@
 import { detectRebarClashes, clashReportToCSV, clashReportToHTML, type ClashReport } from "../modules/rebar/clash-detection";
 import { REBAR_STANDARDS, type StandardCode } from "../modules/rebar/standards";
 import type { RebarBar } from "../modules/rebar/types";
+import { ctx } from "../core/context";
 
 let currentReport: ClashReport | null = null;
 let currentStandard: StandardCode = "EC2";
 
 export function openRebarClashReview(bars?: RebarBar[]): void {
   // If no bars passed, grab from global rebar service if active or sample
-  const svc = (window as any).__obsRebar;
+  const svc = (ctx.features as any).rebar;
   const activeBars: RebarBar[] = bars || (svc?.activeBars ?? []);
 
   currentReport = detectRebarClashes(activeBars, 0.02, currentStandard);

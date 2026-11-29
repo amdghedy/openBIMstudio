@@ -122,10 +122,10 @@ test('a 3D move (and its undo) live-syncs to the open plan', async ({ page }) =>
   await page.goto('/');
   await expect(page.locator('.obs-ribbon')).toBeVisible({ timeout: 60000 });
   await enterPlatform(page);
-  await expect.poll(() => page.evaluate(() => !!(window as any).__obsAuthoring), { timeout: 30000 }).toBe(true);
+  await expect.poll(() => page.evaluate(() => !!(window as any).__OBS_CTX__?.features?.authoring), { timeout: 30000 }).toBe(true);
 
   const wallId = await page.evaluate(async () => {
-    const a = (window as any).__obsAuthoring;
+    const a = (window as any).__OBS_CTX__?.features?.authoring;
     return a.createElementByType('wall', { start: [0, 0], end: [4, 0] }) as string;
   });
   expect(wallId, 'authored wall created').toBeTruthy();
@@ -137,7 +137,7 @@ test('a 3D move (and its undo) live-syncs to the open plan', async ({ page }) =>
   // Move the wall +5 in x through the real Move path (transformElements
   // -> history.push). No Regenerate press: the plan must follow on its own.
   await page.evaluate((id) => {
-    (window as any).__obsAuthoring.transformElements([id], (el: any) => {
+    (window as any).__OBS_CTX__?.features?.authoring.transformElements([id], (el: any) => {
       el.params.start[0] += 5;
       el.params.end[0] += 5;
     });
@@ -161,10 +161,10 @@ test('a 3D copy through the real Copy tool live-syncs to the docked plan', async
   await page.goto('/');
   await expect(page.locator('.obs-ribbon')).toBeVisible({ timeout: 60000 });
   await enterPlatform(page);
-  await expect.poll(() => page.evaluate(() => !!(window as any).__obsAuthoring), { timeout: 30000 }).toBe(true);
+  await expect.poll(() => page.evaluate(() => !!(window as any).__OBS_CTX__?.features?.authoring), { timeout: 30000 }).toBe(true);
 
   const wallId = await page.evaluate(async () => {
-    const a = (window as any).__obsAuthoring;
+    const a = (window as any).__OBS_CTX__?.features?.authoring;
     return a.createElementByType('wall', { start: [0, 0], end: [4, 0] }) as string;
   });
   expect(wallId, 'authored wall created').toBeTruthy();

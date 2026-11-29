@@ -28,6 +28,7 @@ import {
   importCarbonFactorsText, exportCarbonFactorsCsv, seekToDate,
 } from "../modules/schedule-4d/controller";
 import { FACTORS_MAX_BYTES } from "../modules/schedule-4d/factor-import";
+import { ctx } from "../core/context";
 import { selection } from "./selection";
 import { uiAlert } from "../core/notify";
 
@@ -453,7 +454,7 @@ function render() {
           }
         }
         
-        const auth = (window as any).__obsAuthoring;
+        const auth = (ctx.features as any).authoring;
         if (auth?.getSelectedIds) {
           for (const authId of auth.getSelectedIds()) {
             ids.push(authId);

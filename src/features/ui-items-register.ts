@@ -26,10 +26,10 @@ export function registerUiItems(): void {
     group: "bars",
     available: true,
     isVisible: () => {
-      try { return !!(window as any).__obsNavigation?.isVisible?.(); } catch { return false; }
+      try { return !!(ctx.features as any).viewCube?.isVisible?.(); } catch { return false; }
     },
     toggle: () => {
-      const nav = (window as any).__obsNavigation;
+      const nav = (ctx.features as any).viewCube;
       try { nav?.isVisible?.() ? nav.hide() : nav.show(); } catch { /* */ }
     },
   });

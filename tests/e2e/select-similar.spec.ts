@@ -39,7 +39,7 @@ async function enterPlatform(page: Page): Promise<void> {
 
 async function setupModel(page: Page): Promise<{ wall1: string; wall2: string; col: string }> {
   const ids = await page.evaluate(async () => {
-    const a = (window as any).__obsAuthoring;
+    const a = (window as any).__OBS_CTX__?.features?.authoring;
     const wall1 = await a.createElementByType('wall', { start: [-4, 0], end: [0, 0] });
     const wall2 = await a.createElementByType('wall', { start: [2, 0], end: [6, 0] });
     const col = await a.createElementByType('column', { point: [0, 4], height: 3, thickness: 0.3 });
@@ -60,7 +60,7 @@ async function openApp(page: Page): Promise<void> {
   await page.goto('/');
   await expect(page.locator('.obs-ribbon')).toBeVisible({ timeout: 60000 });
   await enterPlatform(page);
-  await expect.poll(() => page.evaluate(() => !!(window as any).__obsAuthoring), { timeout: 30000 }).toBe(true);
+  await expect.poll(() => page.evaluate(() => !!(window as any).__OBS_CTX__?.features?.authoring), { timeout: 30000 }).toBe(true);
 }
 
 /** Project world (x, 1.5, z) through the live 3D camera (G5 pattern). */

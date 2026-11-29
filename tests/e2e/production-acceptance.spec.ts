@@ -83,7 +83,7 @@ async function importIfcFile(page: Page, filePath: string): Promise<void> {
 
 const elementParams = (page: Page, id: string) =>
   page.evaluate((elementId) => {
-    const el = (window as any).__obsAuthoring.getElementById(elementId);
+    const el = (window as any).__OBS_CTX__?.features?.authoring.getElementById(elementId);
     return el ? { id: el.id, type: el.type, params: el.params, hostId: (el as any).hostId ?? null } : null;
   }, id);
 
@@ -98,7 +98,7 @@ test.describe.serial('production acceptance — end-to-end engineering chain', (
     });
 
     await enterPlatform(page);
-    await expect.poll(() => page.evaluate(() => !!(window as any).__obsAuthoring), { timeout: 30000 }).toBe(true);
+    await expect.poll(() => page.evaluate(() => !!(window as any).__OBS_CTX__?.features?.authoring), { timeout: 30000 }).toBe(true);
 
     // Leg 1 — create project (before any import: createProject clears the scene).
     const projectId = await createProject(page, 'E2E production-acceptance');
@@ -107,13 +107,13 @@ test.describe.serial('production acceptance — end-to-end engineering chain', (
     // createElementByType is the history-wrapped creation path the draw
     // tools use (src/features/authoring.ts); door/window take a hostId.
     const wallId = await page.evaluate(() =>
-      (window as any).__obsAuthoring.createElementByType('wall', { start: [0, 0], end: [4, 0] }) as Promise<string | null>);
+      (window as any).__OBS_CTX__?.features?.authoring.createElementByType('wall', { start: [0, 0], end: [4, 0] }) as Promise<string | null>);
     expect(wallId, 'authored wall created').toBeTruthy();
     const doorId = await page.evaluate((hostId) =>
-      (window as any).__obsAuthoring.createElementByType('door', { position: [1, 0] }, hostId) as Promise<string | null>, wallId);
+      (window as any).__OBS_CTX__?.features?.authoring.createElementByType('door', { position: [1, 0] }, hostId) as Promise<string | null>, wallId);
     expect(doorId, 'door hosted on wall created').toBeTruthy();
     const windowId = await page.evaluate((hostId) =>
-      (window as any).__obsAuthoring.createElementByType('window', { position: [3, 0] }, hostId) as Promise<string | null>, wallId);
+      (window as any).__OBS_CTX__?.features?.authoring.createElementByType('window', { position: [3, 0] }, hostId) as Promise<string | null>, wallId);
     expect(windowId, 'window hosted on wall created').toBeTruthy();
     const beforeSave = {
       wall: await elementParams(page, wallId!),
