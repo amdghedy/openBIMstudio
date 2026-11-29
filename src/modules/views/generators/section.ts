@@ -19,6 +19,7 @@ import type { AuthoredElement } from "../../projects/types";
 import type { ViewDef } from "../types";
 import type { Scene2D, SceneEntity, StrokeStyle } from "../scene";
 import { emptyScene } from "../scene";
+import { buildVisibilityResolver, halftoneEntities } from "./vg-resolve";
 import {
   hostedOpeningsForWall, openingAt, cutWallPieces,
   projectedTopEdge, projectedOpeningShapes, styleForNames,
@@ -58,7 +59,10 @@ export async function generateSectionScene(def: ViewDef): Promise<Scene2D> {
   if (!def.section) return scene;
 
   const plane = makePlane(def.section);
-  const elements = getElements();
+  // Per-view Visibility/Graphics (template, category overrides, phase/design option, filter rules) — same
+  // resolution as the plan generator. Default VG = everything visible, nothing halftone.
+  const resolve = buildVisibilityResolver(def);
+  const elements = getElements().filter((el) => resolve(el).visible);
   const allX: number[] = [];
   const allZ: number[] = [];
 
@@ -78,15 +82,17 @@ export async function generateSectionScene(def: ViewDef): Promise<Scene2D> {
   // projected top edges that would sit inside cut poché.
   const cutTops: CutTop[] = [];
   for (const el of elements) {
-    const slice = cutElement(el, plane, hostedByWall, hatchScale, cutTops);
-    if (!slice) continue;
+    const cut = cutElement(el, plane, hostedByWall, hatchScale, cutTops);
+    if (!cut) continue;
+    const slice = resolve(el).halftone ? halftoneEntities(cut) : cut;
     for (const e of slice) { scene.layers.cut.push(e); updateBoundsFromEntity(e, allX, allZ); }
   }
 
   // Pass 2 — project.
   for (const el of elements) {
-    const projection = projectElement(el, plane, def.section, hostedByWall, cutTops);
-    if (!projection) continue;
+    const projected = projectElement(el, plane, def.section, hostedByWall, cutTops);
+    if (!projected) continue;
+    const projection = resolve(el).halftone ? halftoneEntities(projected) : projected;
     for (const e of projection) { scene.layers.project.push(e); updateBoundsFromEntity(e, allX, allZ); }
   }
 
