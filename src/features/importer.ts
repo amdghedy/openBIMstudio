@@ -1568,7 +1568,12 @@ async function runTask(t: ImportTask) {
     t.modelId = modelId;
 
     const fragLoadT0 = performance.now();
-    await ctx.fragments.core.load(fragBytes, { modelId });
+    // fragments.core.load() hands the buffer to its worker as a transferable,
+    // which detaches it here (byteLength becomes 0). projectBytes and
+    // t.fragBytes share fragBytes, so load a transient copy; otherwise the
+    // project is saved with an empty model blob and the model does not come
+    // back after a reload.
+    await ctx.fragments.core.load(fragBytes.slice(), { modelId });
     fragLoadMs = performance.now() - fragLoadT0;
 
     registerModel(modelId);
