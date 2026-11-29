@@ -1728,6 +1728,7 @@ export function setupFamilyBrowser(): void {
   const svcAny = svc();
   const api = {
     open: openFamilyBrowser,
+    openWithFamily: openFamilyBrowserWithFamily,
     close: closeFamilyBrowser,
     toggle: toggleFamilyBrowser,
     isVisible: isFamilyBrowserVisible,
