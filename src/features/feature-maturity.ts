@@ -599,6 +599,7 @@ export const FEATURE_MATURITY: readonly FeatureMaturityEntry[] = [
       "Rebar built-in uses a generic 100 kg/m³ ratio; unit-price escalation, per-level cost totals and cost-essay download formats (CostX etc.) are absent",
       "Wall volume/area now deducts hosted door/window openings (matches the cut 3D mesh); curtain/arc-wall take-offs stay chord-based approximations",
       "Hosted door/window rows show 0 for the all-elements take-off's Length/Area/Volume columns (host geometry quantities are carried by the wall row); dedicated Door/Window templates still expose width/height",
+      "Schedule length / area / volume columns (and the schedule sheet view) display in the project unit system — US projects read ft-in, ft² and ft³, metric projects are unchanged; the data stays SI so sorting, formulas, cost rules and conditional formatting are unaffected. Not converted: user-typed formula constants, mass and currency columns, and the cost / QTO tables outside the Schedules panel and sheet view",
       "Schedules now carry each element's assigned classification code/title/system as row values and can group by full code or hierarchical prefix (see classification-systems); IFC-imported rows carry no classification because the fragments API does not expose IfcClassificationReference",
     ],
     affirmedIn: APP_VERSION,

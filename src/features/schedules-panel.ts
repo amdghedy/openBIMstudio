@@ -59,6 +59,8 @@ import {
 import { openSheets2dPanel } from "./sheets-2d-panel";
 import { promptLine } from "./form-modal";
 import { fmtDateTime, fmtTime } from "../core/region";
+import { units } from "../core/units";
+import { formatScheduleValue, scheduleHeaderText, scheduleUnitsFromConfig } from "../modules/schedules/schedule-display";
 
 /* ═════════════════════════════════════════════════════════════════════════
    State
@@ -464,14 +466,8 @@ function renderControls(): void {
    Formatting
    ═════════════════════════════════════════════════════════════════════════ */
 function formatCell(col: ScheduleColumn, value: string | number | null): string {
-  if (value == null || value === "") return "";
-  if (col.format === "text" || col.format === "date") return String(value);
-  const n = typeof value === "number" ? value : parseFloat(String(value));
-  if (!Number.isFinite(n)) return String(value);
-  if (col.format === "count") return String(Math.round(n));
-  if (col.format === "currency") return n.toFixed(2);
-  if (col.format === "percent") return `${n.toFixed(1)}%`;
-  return n.toFixed(3);
+  // Spatial columns show in the project's display units (US: ft-in / ft² / ft³); the data itself stays SI.
+  return formatScheduleValue(col, value, scheduleUnitsFromConfig(units.getConfig()));
 }
 
 function ruleMatches(rule: ConditionalRule, row: ScheduleRow, col: ScheduleColumn): boolean {
@@ -557,7 +553,7 @@ function renderTable(): void {
       `width:${col.width ?? 120}px`;
     const arrow = sortKey === col.key ? (sortDir === 1 ? " ▲" : " ▼") : "";
     const fn = col.format === "formula" ? " ƒ" : "";
-    th.textContent = col.header + (col.unit ? ` (${col.unit})` : "") + fn + arrow;
+    th.textContent = scheduleHeaderText(col, scheduleUnitsFromConfig(units.getConfig())) + fn + arrow;
     if (col.help) th.title = col.help;
     th.onclick = () => {
       if (sortKey === col.key) sortDir = sortDir === 1 ? -1 : 1;
@@ -947,6 +943,10 @@ export function isSchedulesVisible(): boolean {
 export function setupSchedulesPanel() {
   document.body.appendChild(overlay);
   overlay.append(header, controls, stage, footer);
+
+  // Display-unit change (e.g. metric → imperial) while the panel is open: re-draw with the new units.
+  // Data is SI and untouched, so this is a pure re-render, not a re-run.
+  try { units.onChange(() => { if (isSchedulesVisible() && currentRun) renderTable(); }); } catch { /* units service unavailable */ }
 
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && isSchedulesVisible()) {
