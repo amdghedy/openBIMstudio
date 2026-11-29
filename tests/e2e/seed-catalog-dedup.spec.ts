@@ -8,7 +8,7 @@ async function enterPlatform(page: Page): Promise<void> {
 
 async function familyCounts(page: Page): Promise<{ total: number; seed: number; seedNames: string[] }> {
   return page.evaluate(() => {
-    const list = (window as any).__obsFamily?.list?.() ?? [];
+    const list = (window as any).__OBS_CTX__?.features?.family?.list?.() ?? [];
     const seed = list.filter((f: any) => f.origin === 'seed-catalog');
     return { total: list.length, seed: seed.length, seedNames: seed.map((f: any) => f.name) };
   });
@@ -50,7 +50,7 @@ test('seed catalog does not grow across a reload', async ({ page }) => {
   await expect(page.locator('canvas').first()).toBeVisible({ timeout: 30000 });
   await enterPlatform(page);
   await page.waitForFunction(
-    () => (window as any).__obsFamily?.list?.().length > 60,
+    () => (window as any).__OBS_CTX__?.features?.family?.list?.().length > 60,
     undefined,
     { timeout: 30000 },
   );
@@ -65,7 +65,7 @@ test('seed catalog does not grow across a reload', async ({ page }) => {
   await expect(page.locator('canvas').first()).toBeVisible({ timeout: 30000 });
   await enterPlatform(page);
   await page.waitForFunction(
-    () => (window as any).__obsFamily?.list?.().length > 60,
+    () => (window as any).__OBS_CTX__?.features?.family?.list?.().length > 60,
     undefined,
     { timeout: 30000 },
   );

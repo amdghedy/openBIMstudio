@@ -109,7 +109,7 @@ test('sketch editor draws a parametric rectangle and the width dimension drives 
   await expect(editor).toHaveCount(0, { timeout: 15000 });
   const fam = await page.waitForFunction(
     () => {
-      const svc = (window as any).__obsFamilyParametric ?? (window as any).__obsFamily ?? {};
+      const svc = (window as any).__OBS_CTX__?.features?.family ?? (window as any).__OBS_CTX__?.features?.family ?? {};
       const list = svc.list?.() ?? [];
       return list.find((f: any) => f.name === 'Sketch family') ?? null;
     },

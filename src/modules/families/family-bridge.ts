@@ -2,7 +2,7 @@
  * Family store bridge — the two family systems, joined.
  *
  * System A (TS service): `familyStore` + the parametric service
- * (`ctx.features.family` / `window.__obsFamily`), seeded with the sample
+ * (`ctx.features.family`), seeded with the sample
  * parametric door. Families are `FamilyDefinition` records, persisted
  * per project to `obs.families.v1.<projectId>`.
  *

@@ -8,7 +8,7 @@ async function enterPlatform(page: Page): Promise<void> {
 
 async function familyCounts(page: Page): Promise<{ total: number; seed: number }> {
   return page.evaluate(() => {
-    const list = (window as any).__obsFamily?.list?.() ?? [];
+    const list = (window as any).__OBS_CTX__?.features?.family?.list?.() ?? [];
     return {
       total: list.length,
       seed: list.filter((f: any) => f.origin === 'seed-catalog').length,
@@ -63,7 +63,7 @@ test('family gallery browses, filters, pages, upvotes and opens a family', async
   await expect(page.locator('canvas').first()).toBeVisible({ timeout: 30000 });
   await enterPlatform(page);
   await page.waitForFunction(
-    () => (window as any).__obsFamily?.list?.().length > 60,
+    () => (window as any).__OBS_CTX__?.features?.family?.list?.().length > 60,
     undefined,
     { timeout: 30000 },
   );
@@ -126,7 +126,7 @@ test('family gallery browses, filters, pages, upvotes and opens a family', async
 
   // Opening a card lands in the Family Browser on that exact family.
   const firstName = await page.evaluate(
-    (id) => (window as any).__obsFamily.get(id)?.name as string,
+    (id) => (window as any).__OBS_CTX__?.features?.family.get(id)?.name as string,
     firstId,
   );
   await firstCard.locator('button', { hasText: 'Open' }).click();

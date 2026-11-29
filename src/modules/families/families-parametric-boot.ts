@@ -47,8 +47,6 @@ export function setupParametricFamilies(): void {
     register("familyHosting", familyHostingService);
     (ctx.features as Any).family = svc;
     (ctx.features as Any).familyHosting = familyHostingService;
-    (window as Any).__obsFamily = svc;
-    (window as Any).__obsFamilyParametric = svc;
 
     // Bridge the TS service with the legacy Family Creator
     // (public/js/obs-family-editor.js): editor saves land in this
