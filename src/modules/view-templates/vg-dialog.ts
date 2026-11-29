@@ -11,6 +11,7 @@ import {
   type ViewTemplate,
   createDefaultVg,
 } from "./types";
+import { FILTER_ACTIONS, FILTER_OPERATORS, filterAction, patchFilterRule, type FilterEditField } from "./filter-edit";
 import { notify as coreNotify } from "../../core/notify";
 import { viewTemplatesStore } from "./view-templates-store";
 import { isCadHotkeyOwnerActive } from "../../core/cad-hotkey-ownership";
@@ -219,22 +220,30 @@ function renderCategoryTable(groups: string[]): string {
 }
 
 function renderFiltersTab(): string {
+  const catOpts = (cur: string) =>
+    ["All", ...STANDARD_CATEGORIES.map((c) => c.id)]
+      .map((id) => `<option value="${escapeHtml(id)}" ${id === cur ? "selected" : ""}>${escapeHtml(id)}</option>`)
+      .join("");
   const rows = (draftVg.filters || [])
     .map(
       (f, i) => `<tr data-filter-idx="${i}">
       <td><input class="vg-check" type="checkbox" data-ffield="enabled" ${f.enabled ? "checked" : ""}/></td>
-      <td>${escapeHtml(f.name)}</td>
-      <td>${escapeHtml(f.category)}</td>
-      <td>${escapeHtml(f.parameter)} ${f.operator} ${escapeHtml(String(f.value))}</td>
-      <td>${f.hide ? "Hide" : "Override"}</td>
-      <td><button class="vg-btn" data-act="del-filter" style="height:26px;padding:0 8px">✕</button></td>
+      <td><input data-ffield="name" value="${escapeHtml(f.name)}" style="width:100px"/></td>
+      <td><select data-ffield="category">${catOpts(f.category)}</select></td>
+      <td>
+        <input data-ffield="parameter" value="${escapeHtml(f.parameter)}" placeholder="Parameter" style="width:96px"/>
+        <select data-ffield="operator">${FILTER_OPERATORS.map((o) => `<option value="${o.id}" ${o.id === f.operator ? "selected" : ""}>${o.label}</option>`).join("")}</select>
+        <input data-ffield="value" value="${escapeHtml(String(f.value))}" placeholder="Value" style="width:90px"/>
+      </td>
+      <td><select data-ffield="action">${FILTER_ACTIONS.map((a) => `<option value="${a.id}" ${a.id === filterAction(f) ? "selected" : ""}>${a.label}</option>`).join("")}</select></td>
+      <td><button class="vg-btn" data-act="del-filter" style="height:26px;padding:0 8px">\u2715</button></td>
     </tr>`
     )
     .join("");
   return `
     <div class="vg-toolbar">
       <button class="vg-btn primary" data-act="add-filter">+ Add Filter</button>
-      <span class="vg-hint">Filters run after category visibility. Order = top to bottom.</span>
+      <span class="vg-hint">Filters run after category visibility. Order = top to bottom. A rule only matches elements that have the named parameter.</span>
     </div>
     <table class="vg-table">
       <thead><tr>
@@ -383,6 +392,22 @@ function wireEvents(dialog: HTMLElement): void {
     btn.addEventListener("click", () => {
       const act = (btn as HTMLElement).dataset.act;
       handleAction(act || "");
+    });
+  });
+
+  dialog.querySelectorAll("tr[data-filter-idx] [data-ffield]").forEach((el) => {
+    el.addEventListener("change", () => {
+      const tr = (el as HTMLElement).closest("tr[data-filter-idx]") as HTMLElement | null;
+      if (!tr) return;
+      const idx = Number(tr.dataset.filterIdx);
+      const cur = draftVg.filters[idx];
+      if (!cur) return;
+      const field = (el as HTMLElement).dataset.ffield!;
+      if (field === "enabled") {
+        draftVg.filters[idx] = { ...cur, enabled: (el as HTMLInputElement).checked };
+      } else {
+        draftVg.filters[idx] = patchFilterRule(cur, field as FilterEditField, (el as HTMLInputElement | HTMLSelectElement).value);
+      }
     });
   });
 
