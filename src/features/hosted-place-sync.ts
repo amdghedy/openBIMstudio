@@ -111,10 +111,8 @@ export function syncHostedPlacement(): number {
   return synced;
 }
 
-(window as Any).__obsSyncHostedPlacement = syncHostedPlacement;
-
 export function setupHostedPlaceSync(): void {
-  (window as Any).__obsSyncHostedPlacement = syncHostedPlacement;
+  (ctx.features as Any).hostedPlaceSync = syncHostedPlacement;
   console.log(
     "[hosted-place-sync] ready: reconciles hosted door/window meshes to clamped offsetAlongHost after every rebuild",
   );
