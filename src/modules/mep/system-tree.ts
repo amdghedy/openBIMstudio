@@ -39,6 +39,7 @@
 
 import { connectedPairs, isMepElement, LINEAR_MEP, type MepLike } from "./connectivity";
 import { findUnadoptedContacts, type UnadoptedContact } from "./stored-connectors";
+import { auditFittingArms, type FittingArmIssue } from "./fitting-arms";
 import type { ConnectorConnection } from "./connectors";
 import type { MepSystem } from "./types";
 
@@ -120,6 +121,11 @@ export interface MepSystemTree {
    * connection list was supplied (pure-geometry mode).
    */
   unadoptedContacts: UnadoptedContact[];
+  /**
+   * Report-only fitting arm findings (open arms, off-axis contacts, domain
+   * mismatches). Never affects clustering. Empty in pure-geometry mode.
+   */
+  fittingArmIssues: FittingArmIssue[];
 }
 
 type MemberKind = "equipment" | "linear" | "fitting";
@@ -464,5 +470,6 @@ export function computeMepSystemTree(elements: MepLike[], options: MepSystemTree
     conflictCount: clusters.filter((c) => c.conflicts.length > 0).length,
     totalMep: mep.length,
     unadoptedContacts,
+    fittingArmIssues: stored ? auditFittingArms(mep) : [],
   };
 }

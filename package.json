@@ -274,6 +274,7 @@
     "test:safe-expr": "node tests/safe-expr.test.cjs",
     "test:mep-connectivity": "node tests/mep-connectivity.test.cjs",
     "test:mep-stored-connectors": "node tests/mep-stored-connectors.test.cjs",
+    "test:mep-fitting-arms": "node tests/mep-fitting-arms.test.cjs",
     "test:mep-code-reference-checks": "node tests/mep-code-reference-checks.test.cjs",
     "test:boundary-edit": "node tests/boundary-edit.test.cjs",
     "test:props": "node tests/property-schema.test.cjs",
