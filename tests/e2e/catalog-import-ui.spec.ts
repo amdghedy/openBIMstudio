@@ -50,7 +50,7 @@ async function enterAuthoring(page: any) {
   await card.waitFor({ state: "visible", timeout: 90000 });
   await card.click();
   await page.waitForFunction(
-    () => (window as any).__obsAuthoring && document.querySelector("canvas"),
+    () => (window as any).__OBS_CTX__?.features?.authoring && document.querySelector("canvas"),
     undefined,
     { timeout: 90000 },
   );

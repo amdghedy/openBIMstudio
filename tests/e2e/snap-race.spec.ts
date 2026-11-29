@@ -69,7 +69,7 @@ async function placeInstant(
   await page.mouse.click(at.x, at.y);
   const placed = await page.waitForFunction(
     (args: { exclude: string[] }) => {
-      const els = (window as any).__obsAuthoring?.getElements?.() ?? [];
+      const els = (window as any).__OBS_CTX__?.features?.authoring?.getElements?.() ?? [];
       return els.find((e: any) =>
         e.type === 'equipment' && e.familyId && e.params?.point && !args.exclude.includes(String(e.id)),
       ) ?? null;

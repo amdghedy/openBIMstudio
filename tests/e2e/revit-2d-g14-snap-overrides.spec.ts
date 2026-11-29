@@ -65,11 +65,11 @@ async function setup(page: Page): Promise<void> {
   await page.goto('/');
   await expect(page.locator('.obs-ribbon')).toBeVisible({ timeout: 30000 });
   await enterPlatform(page);
-  await page.waitForFunction(() => !!(window as any).__obsAuthoring, null, { timeout: 30000 });
+  await page.waitForFunction(() => !!(window as any).__OBS_CTX__?.features?.authoring, null, { timeout: 30000 });
 
   // Fixture: wall A (0..4, z=0), wall B (6..10, z=0).
   await page.evaluate(async () => {
-    const a = (window as any).__obsAuthoring;
+    const a = (window as any).__OBS_CTX__?.features?.authoring;
     await a.createElementByType('wall', { start: [0, 0], end: [4, 0] });
     await a.createElementByType('wall', { start: [6, 0], end: [10, 0] });
   });
@@ -125,7 +125,7 @@ test('snap overrides: menu arms Endpoint, next pick ignores the midpoint, overri
   // The new model line runs from the raw click point to the snapped
   // endpoint — never through the midpoint.
   const lines = await page.evaluate(() => {
-    const els = (window as any).__obsAuthoring.getElements();
+    const els = (window as any).__OBS_CTX__?.features?.authoring.getElements();
     return els.filter((e: any) => e.type === 'mline')
       .map((e: any) => ({ start: [...e.params.start], end: [...e.params.end] }));
   });

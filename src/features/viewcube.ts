@@ -851,8 +851,7 @@ function runCommand(fn: () => unknown): void {
 }
 
 function exposeApi(controller: NavigationController, refs: WidgetRefs): void {
-  const w = window as any;
-  w.__obsNavigation = {
+  (ctx.features as any).viewCube = {
     controller,
     isVisible: () => refs.container.style.display !== "none",
     show: () => {
@@ -870,7 +869,6 @@ function exposeApi(controller: NavigationController, refs: WidgetRefs): void {
     },
     version: APP_VERSION,
   };
-  (ctx.features as any).viewCube = w.__obsNavigation;
 }
 
 /** Registered by exposeApi; the adapter instance for this boot. */

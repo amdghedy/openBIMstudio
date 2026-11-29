@@ -42,11 +42,11 @@ test('options bar sits below the ribbon; tabs stay clickable with a selection ac
   await page.goto('/');
   await expect(page.locator('.obs-ribbon')).toBeVisible({ timeout: 60000 });
   await enterPlatform(page);
-  await expect.poll(() => page.evaluate(() => !!(window as any).__obsAuthoring), { timeout: 30000 }).toBe(true);
+  await expect.poll(() => page.evaluate(() => !!(window as any).__OBS_CTX__?.features?.authoring), { timeout: 30000 }).toBe(true);
 
   // A wall selected, so the Modify options bar shows.
   const wallId = await page.evaluate(async () => {
-    const a = (window as any).__obsAuthoring;
+    const a = (window as any).__OBS_CTX__?.features?.authoring;
     return a.createElementByType('wall', { start: [-4, 0], end: [4, 0] }) as string;
   });
   expect(wallId, 'authored wall created').toBeTruthy();
@@ -111,11 +111,11 @@ test('options-bar Copy leaves the original in place and drops a copy at the targ
   await page.goto('/');
   await expect(page.locator('.obs-ribbon')).toBeVisible({ timeout: 60000 });
   await enterPlatform(page);
-  await expect.poll(() => page.evaluate(() => !!(window as any).__obsAuthoring), { timeout: 30000 }).toBe(true);
+  await expect.poll(() => page.evaluate(() => !!(window as any).__OBS_CTX__?.features?.authoring), { timeout: 30000 }).toBe(true);
 
   // A wall selected, so the Modify options bar shows.
   const wallId = await page.evaluate(async () => {
-    const a = (window as any).__obsAuthoring;
+    const a = (window as any).__OBS_CTX__?.features?.authoring;
     return a.createElementByType('wall', { start: [-4, 0], end: [4, 0] }) as string;
   });
   expect(wallId, 'authored wall created').toBeTruthy();

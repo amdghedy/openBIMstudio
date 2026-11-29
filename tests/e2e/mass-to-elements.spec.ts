@@ -79,7 +79,7 @@ type ElState = {
 };
 const getElements = (page: Page): Promise<ElState[]> =>
   page.evaluate(() => {
-    const els = (window as any).__obsAuthoring?.getElements?.() ?? [];
+    const els = (window as any).__OBS_CTX__?.features?.authoring?.getElements?.() ?? [];
     return els.map((e: any) => ({
       id: String(e.id),
       type: String(e.type),

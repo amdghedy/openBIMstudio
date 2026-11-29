@@ -68,11 +68,11 @@ test('plan docks beside 3D and live-syncs a wall added in 3D', async ({ page }) 
   await page.goto('/');
   await expect(page.locator('.obs-ribbon')).toBeVisible({ timeout: 30000 });
   await enterPlatform(page);
-  await page.waitForFunction(() => !!(window as any).__obsAuthoring, null, { timeout: 30000 });
+  await page.waitForFunction(() => !!(window as any).__OBS_CTX__?.features?.authoring, null, { timeout: 30000 });
 
   // One wall in the model before the plan opens.
   const idA = await page.evaluate(async () => {
-    const a = (window as any).__obsAuthoring;
+    const a = (window as any).__OBS_CTX__?.features?.authoring;
     return a.createElementByType('wall', { start: [0, 0], end: [4, 0] });
   });
   expect(idA, 'wall A was not created').toBeTruthy();
@@ -108,7 +108,7 @@ test('plan docks beside 3D and live-syncs a wall added in 3D', async ({ page }) 
   // Regenerate press. (createElementByType runs the real 3D wall path:
   // createElement -> history.exec -> notifyAuthoringChange.)
   const idB = await page.evaluate(async () => {
-    const a = (window as any).__obsAuthoring;
+    const a = (window as any).__OBS_CTX__?.features?.authoring;
     return a.createElementByType('wall', { start: [6, 0], end: [10, 0] });
   });
   expect(idB, 'wall B was not created').toBeTruthy();

@@ -78,7 +78,7 @@ test('import, edit, undo, save, reload: state is identical', async ({ page }) =>
   });
 
   await enterPlatform(page);
-  await expect.poll(() => page.evaluate(() => !!(window as any).__obsAuthoring), { timeout: 30000 }).toBe(true);
+  await expect.poll(() => page.evaluate(() => !!(window as any).__OBS_CTX__?.features?.authoring), { timeout: 30000 }).toBe(true);
 
   // 1. New project (save needs one open; createProject clears the scene,
   //    so the project must exist BEFORE the import).
@@ -103,18 +103,18 @@ test('import, edit, undo, save, reload: state is identical', async ({ page }) =>
   // 3. Author a wall (0,0)→(4,0), then move it +5 in x through the real
   //    Move path (transformElements → history.push).
   const wallId = await page.evaluate(() => {
-    const a = (window as any).__obsAuthoring;
+    const a = (window as any).__OBS_CTX__?.features?.authoring;
     return a.createElementByType('wall', { start: [0, 0], end: [4, 0] }) as string;
   });
   expect(wallId, 'authored wall created').toBeTruthy();
   const wallParams = () => page.evaluate((id) => {
-    const el = (window as any).__obsAuthoring.getElementById(id);
+    const el = (window as any).__OBS_CTX__?.features?.authoring.getElementById(id);
     return el ? { id: el.id, start: [...el.params.start], end: [...el.params.end] } : null;
   }, wallId);
   expect((await wallParams())?.start?.[0], 'wall starts at x=0').toBe(0);
 
   await page.evaluate((id) => {
-    (window as any).__obsAuthoring.transformElements([id], (el: any) => {
+    (window as any).__OBS_CTX__?.features?.authoring.transformElements([id], (el: any) => {
       el.params.start[0] += 5;
       el.params.end[0] += 5;
     });

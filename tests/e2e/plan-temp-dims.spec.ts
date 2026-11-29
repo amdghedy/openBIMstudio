@@ -35,7 +35,7 @@ async function worldToClient(page: Page, wx: number, wz: number): Promise<{ x: n
 
 async function wallParams(page: Page, id: string): Promise<{ start: number[]; end: number[] } | null> {
   return page.evaluate((wid) => {
-    const els = (window as any).__obsAuthoring.getElements();
+    const els = (window as any).__OBS_CTX__?.features?.authoring.getElements();
     const el = els.find((e: any) => e.id === wid);
     return el ? { start: [...el.params.start], end: [...el.params.end] } : null;
   }, id);
@@ -53,12 +53,12 @@ test('plan temp dims: select a wall -> dims to nearest refs -> click-to-edit mov
   await page.goto('/');
   await expect(page.locator('.obs-ribbon')).toBeVisible({ timeout: 30000 });
   await enterPlatform(page);
-  await page.waitForFunction(() => !!(window as any).__obsAuthoring, null, { timeout: 30000 });
+  await page.waitForFunction(() => !!(window as any).__OBS_CTX__?.features?.authoring, null, { timeout: 30000 });
 
   // Fixture (same layout as the node test): A (0..4, z=0), B (6..10, z=0)
   // collinear, C (6..10, z=3) parallel to B.
   const ids = await page.evaluate(async () => {
-    const a = (window as any).__obsAuthoring;
+    const a = (window as any).__OBS_CTX__?.features?.authoring;
     const mk = (s: number[], e: number[]) => a.createElementByType('wall', { start: s, end: e });
     return { A: await mk([0, 0], [4, 0]), B: await mk([6, 0], [10, 0]), C: await mk([6, 3], [10, 3]) };
   });

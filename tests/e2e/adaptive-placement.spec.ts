@@ -76,7 +76,7 @@ const toastLog = (page: Page) =>
 /** The adaptive component's stored definition, read through __obsAuthoring. */
 const getAdaptiveDefinition = (page: Page, id: string) =>
   page.evaluate((eid: string) => {
-    const els = (window as any).__obsAuthoring?.getElements?.() ?? [];
+    const els = (window as any).__OBS_CTX__?.features?.authoring?.getElements?.() ?? [];
     const el = els.find((e: any) => e.id === eid);
     const def = el?.properties?.adaptiveDefinition ?? null;
     return def ? {
@@ -192,7 +192,7 @@ test('adaptive sweep places by canvas clicks and its points drag on live 3D grip
   }
   const created = await page.waitForFunction(
     () => {
-      const els = (window as any).__obsAuthoring?.getElements?.() ?? [];
+      const els = (window as any).__OBS_CTX__?.features?.authoring?.getElements?.() ?? [];
       return els.find((e: any) =>
         e.type === 'adaptive-component' && e.properties?.adaptiveDefinition?.points?.length === 2,
       ) ?? null;
@@ -220,7 +220,7 @@ test('adaptive sweep places by canvas clicks and its points drag on live 3D grip
 
   // ── 3. Selecting it shows two live 3D grips.
   await page.evaluate((eid: string) => {
-    (window as any).__obsAuthoring?.setSelectedAuthored?.([eid], 'replace');
+    (window as any).__OBS_CTX__?.features?.authoring?.setSelectedAuthored?.([eid], 'replace');
   }, created.id);
   const grips = await page.waitForFunction(
     () => {
@@ -257,7 +257,7 @@ test('adaptive sweep places by canvas clicks and its points drag on live 3D grip
   await page.waitForTimeout(900);
   const moved = await page.waitForFunction(
     (args: { id: string; x0: number; z0: number }) => {
-      const els = (window as any).__obsAuthoring?.getElements?.() ?? [];
+      const els = (window as any).__OBS_CTX__?.features?.authoring?.getElements?.() ?? [];
       const el = els.find((e: any) => e.id === args.id);
       const p = el?.properties?.adaptiveDefinition?.points?.[0];
       if (!p) return null;

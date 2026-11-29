@@ -139,7 +139,7 @@ async function planFooter(page: Page): Promise<string> {
 async function drawWall(page: Page, x1: number, z1: number, x2: number, z2: number): Promise<void> {
   await waitPlanRendered(page);
   await page.evaluate(async ({ x1, z1, x2, z2 }) => {
-    await (window as any).__obsAuthoring.createElementByType('wall', { start: [x1, z1], end: [x2, z2] });
+    await (window as any).__OBS_CTX__?.features?.authoring.createElementByType('wall', { start: [x1, z1], end: [x2, z2] });
   }, { x1, z1, x2, z2 });
   await expect.poll(async () => planStats(page), { timeout: 20000 }).toMatch(/^[1-9]\d* authored/);
   await page.keyboard.press('Escape');

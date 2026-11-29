@@ -74,7 +74,7 @@ test('modify tab completion: Measure + Filter + Select Previous, linked view-onl
 
   // ── 1. Authored mixed selection: wall + column ──────────────────────────
   const ids = await page.evaluate(async () => {
-    const a = (window as any).__obsAuthoring;
+    const a = (window as any).__OBS_CTX__?.features?.authoring;
     const wall = await a.createElementByType('wall', { start: [-2, 0], end: [2, 0], height: 3, thickness: 0.4 });
     const col = await a.createElementByType('column', { point: [4, 0], height: 3, thickness: 0.3 });
     return { wall, col };

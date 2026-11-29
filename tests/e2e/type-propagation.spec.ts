@@ -117,7 +117,7 @@ type ElState = {
 };
 const getElements = (page: Page): Promise<ElState[]> =>
   page.evaluate(() => {
-    const els = (window as any).__obsAuthoring?.getElements?.() ?? [];
+    const els = (window as any).__OBS_CTX__?.features?.authoring?.getElements?.() ?? [];
     return els.map((e: any) => ({
       id: String(e.id),
       type: String(e.type),
@@ -221,7 +221,7 @@ async function placeFamilyInstance(
   await page.keyboard.press('Escape');
   const placed = await page.waitForFunction(
     (args: { type: string; exclude: string[] }) => {
-      const els = (window as any).__obsAuthoring?.getElements?.() ?? [];
+      const els = (window as any).__OBS_CTX__?.features?.authoring?.getElements?.() ?? [];
       return els.find((e: any) =>
         e.type === args.type && e.familyId && e.params?.point && !args.exclude.includes(String(e.id)),
       ) ?? null;
@@ -262,7 +262,7 @@ async function setFamilyParam(page: Page, label: string, scope: 'T' | 'I', value
 /** Select one element (service-level: the Family Browser's own API) and make sure the palette is open for it. */
 async function selectAndOpenPalette(page: Page, id: string): Promise<void> {
   await page.evaluate((eid: string) => {
-    (window as any).__obsAuthoring?.setSelectedAuthored?.([eid], 'replace');
+    (window as any).__OBS_CTX__?.features?.authoring?.setSelectedAuthored?.([eid], 'replace');
   }, id);
   const opened = await page.waitForFunction(
     () => {
@@ -376,7 +376,7 @@ test('type edit propagates to all instances and the pre-set override survives, i
   await setFamilyParam(page, 'elevation', 'I', 0.5);
   const afterOverride = await page.waitForFunction(
     (args: { id1: string; id2: string }) => {
-      const els = (window as any).__obsAuthoring?.getElements?.() ?? [];
+      const els = (window as any).__OBS_CTX__?.features?.authoring?.getElements?.() ?? [];
       const a = els.find((e: any) => e.id === args.id1);
       const b = els.find((e: any) => e.id === args.id2);
       if (!a || !b) return null;
@@ -396,7 +396,7 @@ test('type edit propagates to all instances and the pre-set override survives, i
   await setFamilyParam(page, 'height', 'T', 1.8);
   const afterTypeEdit = await page.waitForFunction(
     (args: { id1: string; id2: string; colId: string }) => {
-      const els = (window as any).__obsAuthoring?.getElements?.() ?? [];
+      const els = (window as any).__OBS_CTX__?.features?.authoring?.getElements?.() ?? [];
       const a = els.find((e: any) => e.id === args.id1);
       const b = els.find((e: any) => e.id === args.id2);
       const c = els.find((e: any) => e.id === args.colId);

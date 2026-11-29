@@ -51,7 +51,7 @@ export function setupNavigationBar(): void {
   bar = document.createElement("div");
   bar.id = "obs-navigation-bar";
   // Sit below the ViewCube when the widget is visible (it booted first).
-  topOffset = (window as any).__obsNavigation?.isVisible?.() ? TOP_WITH_VIEWCUBE : TOP_ALONE;
+  topOffset = (ctx.features as any).viewCube?.isVisible?.() ? TOP_WITH_VIEWCUBE : TOP_ALONE;
   bar.style.cssText =
     `position:absolute;top:${topOffset};right:14px;z-index:35;display:none;` +
     "flex-direction:column;gap:4px;padding:5px;" +
