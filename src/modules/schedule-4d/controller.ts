@@ -13,6 +13,7 @@ import { parseFactors, factorsCsv } from "./factor-import";
 import { phaseDateRange } from "../timeline/timeline";
 import { DEFAULT_PHASE_COLORS, type Phase } from "../timeline/types";
 import { replacePhases, setScheduleHooks, simulationMs, setProgress, getTimelineState } from "../timeline/timeline";
+import { ctx } from "../../core/context";
 
 interface State {
   schedule: ParsedSchedule | null;
@@ -28,7 +29,7 @@ const notify = () => { for (const f of listeners) f(); };
 export const onScheduleChange = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
 export const getScheduleState = (): Readonly<State> => st;
 
-const auth = (): any => (window as any).__obsAuthoring;
+const auth = (): any => (ctx.features as any).authoring;
 
 function linkElements(): LinkElement[] {
   const a = auth();

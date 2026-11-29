@@ -91,7 +91,7 @@ export function pasteFromClipboard(): number {
     return 0;
   }
   try {
-    const auth = (window as Any).__obsAuthoring;
+    const auth = (ctx.features as Any).authoring;
     if (typeof auth?.pasteClipboard === "function") {
       const n = auth.pasteClipboard(clipboard);
       toast(i18nT("counts.pasteElements", { n }), "success");
@@ -213,7 +213,7 @@ export function runModifyAction(id: ModifyActionId): void {
     }
     case "join-walls": {
       try {
-        const n = (window as Any).__obsAuthoring?.joinSelectedWalls?.() ?? 0;
+        const n = (ctx.features as Any).authoring?.joinSelectedWalls?.() ?? 0;
         toast(n ? `Joined ${n} wall run(s)` : "Select authored walls near a corner.", n ? "success" : "warn");
       } catch {
         toast("Join walls unavailable", "warn");

@@ -72,7 +72,7 @@ import type { MassElement } from "../in-place-mass/types";
 
 /**
  * Minimal surface of the authoring service the conversion needs. The real
- * `__obsAuthoring.createElementByType(type, params, hostId?)` satisfies
+ * `ctx.features.authoring.createElementByType(type, params, hostId?)` satisfies
  * this interface structurally (the ribbon call site passes it, so
  * `tsc` checks the assignment there); tests use a small in-memory
  * implementation instead, because authoring.ts is a browser module not
