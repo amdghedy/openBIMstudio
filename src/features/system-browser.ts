@@ -135,7 +135,7 @@ function rowBase(): HTMLDivElement {
 }
 
 /** Authored model: real systems from stored connections (+ geometry for fittings/equipment). */
-function renderAuthoredSection(host: HTMLDivElement): { systems: number; elements: number; unconnected: number; conflicts: number; unadopted: number } {
+function renderAuthoredSection(host: HTMLDivElement): { systems: number; elements: number; unconnected: number; conflicts: number; unadopted: number; fittingIssues: number } {
   const els = getElements() as unknown as MepLike[];
   // Stored connector semantics: the tree reads the lifecycle's stored
   // edges, so linear↔linear pairs connect only through a stored edge.
@@ -157,7 +157,7 @@ function renderAuthoredSection(host: HTMLDivElement): { systems: number; element
   // Persist the names just assigned so the next refresh (and, via the
   // project save, the next reload) keeps them instead of renumbering.
   stampSystemNames(els, tree);
-  if (!tree.totalMep) return { systems: 0, elements: 0, unconnected: 0, conflicts: 0, unadopted: 0 };
+  if (!tree.totalMep) return { systems: 0, elements: 0, unconnected: 0, conflicts: 0, unadopted: 0, fittingIssues: 0 };
 
   host.appendChild(sectionTitle(
     "Model systems",
@@ -224,7 +224,7 @@ function renderAuthoredSection(host: HTMLDivElement): { systems: number; element
       renderTree();
     };
   }
-  return { systems: tree.clusters.length, elements: tree.totalMep, unconnected: tree.unconnectedCount, conflicts: tree.conflictCount, unadopted: tree.unadoptedContacts.length };
+  return { systems: tree.clusters.length, elements: tree.totalMep, unconnected: tree.unconnectedCount, conflicts: tree.conflictCount, unadopted: tree.unadoptedContacts.length, fittingIssues: tree.fittingArmIssues.length };
 }
 
 /** Imported IFC: category groups (honest label — connectivity not re-derived). */
@@ -304,6 +304,7 @@ async function renderTree(): Promise<void> {
     if (authored.unconnected) parts.push(authored.unconnected + " unconnected");
     if (authored.conflicts) parts.push(authored.conflicts + " system conflict(s) \u2014 resolve before audit");
     if (authored.unadopted) parts.push(authored.unadopted + " unadopted contact(s) \u2014 end on body, add a junction fitting");
+    if (authored.fittingIssues) parts.push(authored.fittingIssues + " fitting arm issue(s) \u2014 open arm, off-axis or wrong-domain joint");
   }
   if (imported.groups) parts.push(imported.groups + " imported group(s) \u00B7 " + imported.elements + " element(s)");
   summary.textContent = parts.join("  \u00B7  ");
