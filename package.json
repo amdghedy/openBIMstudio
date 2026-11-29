@@ -93,6 +93,7 @@
     "test:cad-index-append": "node tests/cad-index-append.test.cjs",
     "test:cad-block-refs": "node tests/cad-block-refs.test.cjs",
     "test:cad-imperial": "node tests/cad-imperial.test.cjs",
+    "test:schedule-display": "node tests/schedule-display.test.cjs",
     "test:section-elevation-vg": "node tests/section-elevation-vg.test.cjs",
     "test:view-filter-rules": "node tests/view-filter-rules.test.cjs",
     "test:cad-ncs-layers": "node tests/cad-ncs-layers.test.cjs",
