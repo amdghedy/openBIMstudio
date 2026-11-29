@@ -449,7 +449,7 @@ t("import-flow: BCF commits issues only after the whole per-topic loop", () => {
 t("import-flow: IFC loads fragments only after conversion succeeds", () => {
   const importer = fs.readFileSync(path.join(root, "src/features/importer.ts"), "utf8");
   const emptyAt = importer.indexOf('throw new Error(\n          "Converter returned empty data.');
-  const loadAt = importer.indexOf("await ctx.fragments.core.load(fragBytes, { modelId })");
+  const loadAt = importer.indexOf("await ctx.fragments.core.load(fragBytes.slice(), { modelId })");
   const registerAt = importer.indexOf("registerModel(modelId);");
   assert.ok(emptyAt > 0 && loadAt > emptyAt, "an empty conversion result must throw before fragments load");
   assert.ok(registerAt > loadAt, "the model registers only after fragments load");
