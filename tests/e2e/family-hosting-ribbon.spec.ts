@@ -156,13 +156,13 @@ async function placeColumn(
   // familyHosting registration, and the whole boot takes ~35 s on a slow
   // VM. Wait for the handle instead of assuming it exists yet.
   await page.waitForFunction(
-    () => !!(window as any).__obsParamFamilyPanel,
+    () => !!(window as any).__OBS_CTX__?.features?.paramFamilyPanel,
     undefined,
     { timeout: 90000 },
   );
   // Open via the panel handle (see the header: the Ctrl+Shift+F shortcut
   // does not deliver the F keydown in this environment).
-  await page.evaluate(() => (window as any).__obsParamFamilyPanel?.open?.());
+  await page.evaluate(() => (window as any).__OBS_CTX__?.features?.paramFamilyPanel?.open?.());
   await expect(page.locator('#obs-param-family-panel.is-open')).toBeVisible({ timeout: 15000 });
   const famId = await page.evaluate(() => {
     const sel = document.querySelector('#obs-param-family-panel [data-family]') as HTMLSelectElement | null;
@@ -178,7 +178,7 @@ async function placeColumn(
   await page.waitForTimeout(900);
   await page.keyboard.press('Escape');
   // Close the panel so it cannot cover later ribbon/dialog clicks.
-  await page.evaluate(() => (window as any).__obsParamFamilyPanel?.close?.());
+  await page.evaluate(() => (window as any).__OBS_CTX__?.features?.paramFamilyPanel?.close?.());
   await page.waitForTimeout(400);
   const col = await page.waitForFunction(
     () => {

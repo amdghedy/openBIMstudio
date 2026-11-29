@@ -81,11 +81,11 @@ class PrimitivesManager {
   }
 
   private ensurePreviewGroup(): THREE.Group {
-    let g = (ctx.world.scene.three as any).__obsPrimitivesPreview as THREE.Group | undefined;
+    let g = (ctx.world.scene.three as any).primitivesPreviewGroup as THREE.Group | undefined;
     if (g) return g;
     g = new THREE.Group();
-    g.name = "__obsPrimitivesPreview";
-    (ctx.world.scene.three as any).__obsPrimitivesPreview = g;
+    g.name = "primitives-preview";
+    (ctx.world.scene.three as any).primitivesPreviewGroup = g;
     ctx.world.scene.three.add(g);
     return g;
   }

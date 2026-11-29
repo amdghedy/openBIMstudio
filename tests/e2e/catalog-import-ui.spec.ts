@@ -85,11 +85,11 @@ test("catalog import creates a type on the selected family and exports it back",
   // before it exists is a silent no-op, so wait for the handle first
   // (the sketch-constraints spec does the same).
   await page.waitForFunction(
-    () => !!(window as any).__obsParamFamilyPanel,
+    () => !!(window as any).__OBS_CTX__?.features?.paramFamilyPanel,
     undefined,
     { timeout: 150000 },
   );
-  await page.evaluate(() => (window as any).__obsParamFamilyPanel?.open());
+  await page.evaluate(() => (window as any).__OBS_CTX__?.features?.paramFamilyPanel?.open());
   const panel = page.locator("#obs-param-family-panel.is-open");
   await panel.waitFor({ state: "visible", timeout: 30000 });
   const importButton = page.locator('[data-catalog-action="import-type-catalog"]');

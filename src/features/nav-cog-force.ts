@@ -450,7 +450,7 @@ export function setupNavCogForce(): void {
     }
   });
 
-  (window as Any).__obsNavCog = {
+  (ctx.features as any).navCog = {
     refresh: refreshCOG,
     zoomIn: () => zoomAboutViewAxis(1.2),
     zoomOut: () => zoomAboutViewAxis(1 / 1.2),

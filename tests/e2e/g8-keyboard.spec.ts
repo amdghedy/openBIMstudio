@@ -38,7 +38,7 @@ test('G8 keyboard: TR/TS/DI/CO/MI/AR/OF/SC/VG/TL work in the real app', async ({
   // boot wires well after the authoring workspace is usable (~25 s on this
   // VM) — wait for its marker before pressing any key, or the presses land
   // before the bindings exist.
-  await page.waitForFunction(() => !!(window as any).__obsBIMInput, undefined, { timeout: 180000 });
+  await page.waitForFunction(() => !!(window as any).__OBS_CTX__?.features?.bimInput, undefined, { timeout: 180000 });
 
   const getActiveTool = () =>
     page.evaluate(() => (window as any).__OBS_CTX__?.features?.authoring?.getActiveTool?.() ?? null);
