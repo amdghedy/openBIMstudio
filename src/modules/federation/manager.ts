@@ -353,14 +353,14 @@ function applyColorToModel(model: any, color: string | null, opacity: number): v
     const mats = Array.isArray(child.material) ? child.material : [child.material];
     for (const m of mats) {
       if (!m) continue;
-      if (!m.userData.__obsFedOrig) {
-        m.userData.__obsFedOrig = {
+      if (!m.userData.fedOrig) {
+        m.userData.fedOrig = {
           color: m.color ? m.color.getHex() : null,
           opacity: m.opacity,
           transparent: m.transparent,
         };
       }
-      const orig = m.userData.__obsFedOrig;
+      const orig = m.userData.fedOrig;
       if (tint && m.color) m.color.copy(tint);
       else if (!tint && m.color && orig.color != null) m.color.setHex(orig.color);
 

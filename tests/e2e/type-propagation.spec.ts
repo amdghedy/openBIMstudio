@@ -183,11 +183,11 @@ async function placeFamilyInstance(
   excludeIds: string[],
 ): Promise<ElState> {
   await page.waitForFunction(
-    () => !!(window as any).__obsParamFamilyPanel,
+    () => !!(window as any).__OBS_CTX__?.features?.paramFamilyPanel,
     undefined,
     { timeout: 90000 },
   );
-  await page.evaluate(() => (window as any).__obsParamFamilyPanel?.open?.());
+  await page.evaluate(() => (window as any).__OBS_CTX__?.features?.paramFamilyPanel?.open?.());
   await expect(page.locator('#obs-param-family-panel.is-open')).toBeVisible({ timeout: 15000 });
   const famId = await page.evaluate((label: string) => {
     const sel = document.querySelector('#obs-param-family-panel [data-family]') as HTMLSelectElement | null;
@@ -300,7 +300,7 @@ test('type edit propagates to all instances and the pre-set override survives, i
   console.log('[type-prop] equipment 2:', eq2.id, 'at', eq2.point, 'params h/t/d/elev:', eq2.height, eq2.thickness, eq2.depth, eq2.elevation);
   const col = await placeFamilyInstance(page, 'Basic Column (column)', 'column', { x: cx, y: cy - box.height * 0.22 }, [eq1.id, eq2.id]);
   console.log('[type-prop] control column:', col.id, 'at', col.point, 'params h/t/d/elev:', col.height, col.thickness, col.depth, col.elevation);
-  await page.evaluate(() => (window as any).__obsParamFamilyPanel?.close?.());
+  await page.evaluate(() => (window as any).__OBS_CTX__?.features?.paramFamilyPanel?.close?.());
   await page.waitForTimeout(400);
 
   // The two instances must be genuinely distinct placements — if they

@@ -2880,7 +2880,7 @@ function rebuild() {
   // hosted-place-sync: reconcile hosted door/window mesh transforms to the
   // clamped offsetAlongHost (same source as the wall hole) so a freshly placed
   // opening cannot float off its host. No-op if the module is not loaded.
-  (window as any).__obsSyncHostedPlacement?.();
+  (ctx.features as any)?.hostedPlaceSync?.();
   syncMepLifecycleFromAuthoredElements();
 }
 
@@ -3195,7 +3195,7 @@ function refreshGrips() {
   if (activeTool !== "select") return;
   // Wall-handles module owns the visual for wall-like types when it is active.
   // openbim-fix: authoring.ts -- require the wall-handles overlay to be live
-  const handlesActive = (window as any).__obsWallHandlesActive === true
+  const handlesActive = (ctx.features as any).wallHandlesActive === true
     && !!document.getElementById("obs-wall-handles")?.isConnected;
   const skip = handlesActive
     ? new Set(["wall", "beam", "duct", "pipe", "cable-tray", "conduit", "strip", "mline"])

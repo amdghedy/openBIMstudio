@@ -214,7 +214,7 @@ function builtinScopes(getMods: () => Any): EscapeScope[] {
       // Pending measure picks + OBC creation, then exit measure tool.
       id: "measure-creation", priority: 720,
       cancel: () => {
-        const m: Any = F()?.measure ?? W().__obsMeasure;
+        const m: Any = F()?.measure;
         if (!m) {
           const lm: Any = (ctx as Any).lengthMeasurer;
           if (!lm?.enabled) return false;
@@ -335,7 +335,7 @@ function builtinScopes(getMods: () => Any): EscapeScope[] {
           // in-place editors all went dead).
           const cqDom = document.getElementById("obs-cad-query-panel");
           const cqDomOpen = !!cqDom && (cqDom.offsetWidth > 0 || cqDom.offsetHeight > 0);
-          const cq: Any = f?.cadQuery ?? W().__obsCadQuery;
+          const cq: Any = f?.cadQuery;
           if (cq?.isOpen?.() === true || (cq?.toggle && cqDomOpen)) {
             cq.close?.(); cq.hide?.(); any = true;
           }

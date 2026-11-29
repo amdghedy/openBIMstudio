@@ -186,7 +186,7 @@ function buildBody(host: HTMLElement): void {
         await (ctx.features as any).bimCompatibility?.placeCurtainWall?.();
       }, !!(ctx.features as any).curtainWall || !!(ctx.features as any).bimCompatibility),
       btn("Parametric Fam", "Ctrl+Shift+F", () => {
-        (window as Any).__obsParamFamilyPanel?.toggle?.();
+        (ctx.features as any).paramFamilyPanel?.toggle?.();
       }, true),
       btn("Create Room", "Sample boundary", () => {
         const r = (ctx.features as Any).rooms?.createRoom?.({
@@ -279,7 +279,7 @@ function buildBody(host: HTMLElement): void {
         toast(on ? "Draft off" : "Draft on - draw lines", "info");
       }, true),
       btn("Mouse & Keys", "BIM map - Ctrl+/", () => {
-        const h = (window as Any).__obsBIMInput;
+        const h = (ctx.features as any).bimInput;
         if (h?.toggleHelp) h.toggleHelp();
         else toast("Input help loading...", "info");
       }, true),
@@ -479,7 +479,7 @@ export function setupBimCommandCenter(): void {
     } catch { /* */ }
   })();
 
-  (window as Any).__obsBIMCC = {
+  (ctx.features as any).bimCommandCenter = {
     open: openBimCommandCenter,
     close: closeBimCommandCenter,
     toggle: toggleBimCommandCenter,

@@ -1215,7 +1215,7 @@ async function clearAllElementsTool(): Promise<ToolResult> {
 const WALL_LAYER_RE = /wall|a-wall|mur|muro|parede|wand|walls|جدار|حائط|حوائط/i;
 
 function cadApi(): any {
-  return (ctx.features as any)?.cadLinks ?? (window as any).__obsCadLinks ?? null;
+  return (ctx.features as any)?.cadLinks ?? null;
 }
 
 async function listCadLinksTool(): Promise<ToolResult> {

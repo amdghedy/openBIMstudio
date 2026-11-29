@@ -85,7 +85,7 @@ class WallHandlesManager {
       if (!this.drag) this.schedule();
     });
     window.addEventListener("resize", () => this.schedule());
-    (window as any).__obsWallHandlesActive = true;
+    (ctx.features as any).wallHandlesActive = true;
     console.log("[wall-handles] ready");
   }
 
@@ -106,7 +106,7 @@ class WallHandlesManager {
     this.unsubGesture = null;
     this.authUnsub?.();
     this.selUnsub?.();
-    (window as any).__obsWallHandlesActive = false;
+    (ctx.features as any).wallHandlesActive = false;
     this.wrap?.remove();
     this.wrap = null;
     this.svg = null;
@@ -706,6 +706,5 @@ export function setupWallHandles(): void {
   (ctx.features as any).wallHandles = {
     destroy: () => wallHandles.destroy(),
   };
-  try { (window as any).__obsWallHandles = wallHandles; } catch { /* */ }
   console.log("[wall-handles] setup complete");
 }

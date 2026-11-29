@@ -191,7 +191,7 @@ export function setupElementContextMenu(): void {
     installed = false;
   };
 
-  (window as Any).__obsElementCtxMenu = { show, hide, buildItems };
+  (ctx.features as Any).elementCtxMenu = { show, hide, buildItems };
   try { expandElementContextModifyMenu(); } catch { /* */ }
   console.info("[element-context-menu] ready — full Modify toolkit");
 }

@@ -239,6 +239,5 @@ export function setupTempDimensions(): void {
     autoForElement: autoDimsForElement,
     setEnabled: setTempDimsEnabled,
   };
-  (window as any).__obsTempDims = (ctx.features as any).tempDimensions;
   console.log("[temp-dimensions] ready");
 }

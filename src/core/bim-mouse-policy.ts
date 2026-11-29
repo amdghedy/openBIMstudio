@@ -88,7 +88,7 @@ function cancelActiveOperation(): boolean {
 
   // 3) measure / section / walk via feature registry + legacy globals
   const feat: Any = (c.features as Any) || {};
-  const m = feat.measure || W.__obsMeasure;
+  const m = feat.measure;
   if (m && (typeof m.isEnabled === "function" ? m.isEnabled() : m.enabled)) {
     m.cancel?.(); m.setMeasureEnabled?.(false); m.disable?.(); canceled = true;
   }

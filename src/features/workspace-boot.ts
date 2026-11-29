@@ -68,7 +68,7 @@ function hideStartupFloaters(): void {
       if (el) el.style.display = "none";
     } catch { /* */ }
   }
-  try { (window as any).__obsBIMCC?.close?.(); } catch { /* */ }
+  try { (ctx.features as any).bimCommandCenter?.close?.(); } catch { /* */ }
   try { obsBimCommandCenter?.close?.(); } catch { /* */ }
   try {
     const feat = obsFeatures ?? {};
@@ -117,11 +117,11 @@ export function setupWorkspaceLayout(): void {
     label: "Advanced Toolbar",
     defaultOpen: false,
     isVisible: () => {
-      try { return !!(window as any).__obsCriticalGapsUI?.isVisible?.(); }
+      try { return !!(ctx.features as any)?.criticalGapsUI?.isVisible?.(); }
       catch { return false; }
     },
     setVisible: (on: boolean) => {
-      const api = (window as any).__obsCriticalGapsUI;
+      const api = (ctx.features as any)?.criticalGapsUI;
       if (!api) return;
       if (on) { api.show?.(); } else { api.hide?.(); }
     },

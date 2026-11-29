@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Privacy statement &ndash; Open BIM Studio</title><link rel="stylesheet" href="/legal/legal.css"></head>
+<body><main><nav><a href="/">&larr; Open BIM Studio</a><a href="/legal/privacy.html">Privacy</a><a href="/legal/terms.html">Terms of service</a><a href="/legal/eula.html">Licence &amp; third-party notices</a></nav><h1>Privacy statement</h1><p class="meta">Version 2026-11-29 (draft)</p><p class="draft"><strong>Engineering draft &mdash; not legal advice.</strong> This text describes what the software does, as checked in its source code on 2026-11-29. It has not been reviewed by a lawyer. The operator must have it reviewed, and fill in the operator identity, contact address and governing law, before relying on it commercially.</p>
+<h2>Short version</h2>
+<p>Open BIM Studio is local-first. Your models and drawings are processed in your browser or desktop app. Data leaves your device only when you use a feature listed below, and each such feature is something you start or sign in to.</p>
+
+<h2>What stays on your device</h2>
+<ul>
+<li>Model, drawing, family and settings data you create, kept in your browser storage (localStorage / IndexedDB) or in files you save.</li>
+<li>A small local usage record (clicks, visits, sessions, streak) stored only in your browser under <code>obs.usage.v1</code>. You can reset it from the usage badge.</li>
+<li>Approvals you give for cloud AI hosts (<code>obs.ai.consent.hosts</code>).</li>
+</ul>
+
+<h2>What can leave your device</h2>
+<table>
+<thead><tr><th>Feature</th><th>What is sent</th><th>To whom</th><th>When</th></tr></thead>
+<tbody>
+<tr><td>Account (email or Google sign-in)</td><td>Email, display name, password (stored only as a salted PBKDF2 hash), Google account ID if you use Google. A session cookie (HttpOnly, Secure, 30 days).</td><td>This site&rsquo;s own server (Cloudflare Worker). Google receives sign-in data if you choose Google.</td><td>Only if you create an account or sign in.</td></tr>
+<tr><td>Cloud project vault</td><td>Project files you choose to save to your account.</td><td>This site&rsquo;s own server.</td><td>Only when you save to the cloud.</td></tr>
+<tr><td>Password reset</td><td>Your email address; a one-time reset link is emailed, when the operator has configured an email provider.</td><td>This site&rsquo;s server and the operator&rsquo;s email provider.</td><td>Only if you request a reset.</td></tr>
+<tr><td>Collaboration rooms and share links</td><td>Project content you share, and room presence.</td><td>This site&rsquo;s own server.</td><td>Only when you open a room or create a share link.</td></tr>
+<tr><td>Visit counter</td><td>A salted one-way hash of your IP address and browser identifier, used to count visits. The raw IP address is not stored by the counter. Applies only where the operator has enabled the counter.</td><td>This site&rsquo;s own server.</td><td>On page load, where enabled.</td></tr>
+<tr><td>Country lookup</td><td>Your IP address, to a geo-IP service.</td><td>A third party chosen by the operator.</td><td><strong>Off by default.</strong> Only if the operator enables it.</td></tr>
+<tr><td>Cloud AI assistants</td><td>Your messages and the parts of your model the assistant reads (element names, properties, quantities).</td><td>The AI provider you select (for example OpenAI, Anthropic, Google, Groq, OpenRouter, NVIDIA). Their privacy terms apply.</td><td>Only after you approve that host in a prompt. Local models (Ollama, LM Studio) keep data on your machine or network.</td></tr>
+<tr><td>Connected services</td><td>Files and sign-in tokens exchanged with the service you connect: Autodesk Platform Services, Microsoft 365 / SharePoint, Dalux, Google Drive, Dropbox.</td><td>That service.</td><td>Only when you connect and use it.</td></tr>
+<tr><td>Server-side URL fetch (family sheets)</td><td>A URL you supply, fetched by this site&rsquo;s server.</td><td>The site at that URL.</td><td>Only when you use that feature.</td></tr>
+<tr><td>Live IFC link / desktop bridges</td><td>Model files exchanged with a helper running on your own computer or network address you configure.</td><td>That helper.</td><td>Only when you configure it.</td></tr>
+</tbody></table>
+
+<h2>What we did not find</h2>
+<p>As of the review date, the source code contains no advertising trackers and no third-party analytics scripts. This is a statement about the code at that date, not a guarantee about future versions or about a deployment run by someone else.</p>
+
+<h2>Retention and deletion</h2>
+<p>Local data stays until you clear browser storage. Account and vault data stays until deleted; an in-app account deletion option is <strong>not yet available</strong>, so for now deletion requests go to the operator (see Contact). Password reset links expire after 30 minutes.</p>
+
+<h2>Your rights</h2>
+<p>Depending on where you live (for example GDPR in the EU/UK, CCPA/CPRA in California), you may have rights to access, correct, delete or export your data and to object to certain processing. Contact the operator to exercise them.</p>
+
+<h2>Children</h2>
+<p>The service is intended for professional use and is not directed at children under 16.</p>
+
+<h2>Changes</h2>
+<p>Material changes will change the version date above.</p>
+
+<h2>Contact</h2>
+<p>Operator identity and contact address: to be completed by the operator. Until then, use the issue tracker at <a href="https://github.com/amdghedy/openBIMstudio/issues">github.com/amdghedy/openBIMstudio/issues</a> and do not post personal data there.</p>
+</main></body></html>
