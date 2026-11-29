@@ -78,6 +78,15 @@ function setAutoLink(on: boolean): void {
 export function explainConvertFailure(raw: string, sizeMB: number, name: string): string {
   if (!/bad_alloc|Aborted\(|out of memory|\bOOM\b|memory access|RuntimeError|empty data/i.test(raw)) return raw;
   const base = name.replace(/\.(ifc|ifczip)$/i, "");
+  if (sizeMB > 1000) {
+    // Above ~1 GB of IFC text even the offline converter exceeds web-ifc's 4 GB WASM heap: split first.
+    return (
+      `${name} (${sizeMB.toFixed(0)} MB) is too large for a single web-ifc memory heap, in the browser and offline. ` +
+      `Split it into parts, convert each part, then link the .frag files: ` +
+      `node scripts/ifc-split.mjs "${name}" parts --part-mb 200, then ` +
+      `node scripts/ifc-to-frag.mjs parts/<part>.ifc for each part, and use Insert → Link FRAG.`
+    );
+  }
   return (
     `The browser ran out of memory converting ${name} (${sizeMB.toFixed(0)} MB). ` +
     `This is a browser memory limit, not a problem with the file. ` +

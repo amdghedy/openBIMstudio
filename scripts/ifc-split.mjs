@@ -18,7 +18,7 @@
  * (about 420 MB for 42 million entities). Spatial/aggregate/property relationships
  * are rewritten per part; other relationship types are not carried over (reported).
  */
-import { openSync, readSync, closeSync, statSync, mkdirSync, writeFileSync, createWriteStream, existsSync } from "fs";
+import { openSync, readSync, closeSync, statSync, mkdirSync, writeFileSync, writeSync, readFileSync, unlinkSync, createWriteStream, existsSync } from "fs";
 import { basename, join, resolve } from "path";
 
 const args = process.argv.slice(2);
@@ -62,7 +62,21 @@ const skippedRelTypes = new Map();
 const REL_OK = /^IFCREL(DEFINESBYPROPERTIES|CONTAINEDINSPATIALSTRUCTURE|AGGREGATES|DEFINESBYTYPE|ASSOCIATESMATERIAL)$/;
 let PDS = -1, maxId = 0, entities = 0;
 let headerEnd = 0; // byte offset of first entity line
-{
+const idxMeta = join(outDir, ".split-index.json"), idxBin = join(outDir, ".split-index.bin");
+let resumed = false;
+if (existsSync(idxMeta) && existsSync(idxBin)) {
+  const meta = JSON.parse(readFileSync(idxMeta, "utf8"));
+  if (meta.size === size && meta.version === 1) {
+    const bin = readFileSync(idxBin);
+    const n = meta.maxId + 1;
+    offs = new Uint32Array(n); types = new Uint8Array(n);
+    Buffer.from(offs.buffer).set(bin.subarray(0, n * 4)); types.set(bin.subarray(n * 4, n * 5));
+    typeNames.length = 0; typeNames.push(...meta.typeNames);
+    for (const x of meta.products) products.push(x); for (const x of meta.rels) rels.push(x); maxId = meta.maxId; entities = meta.entities; headerEnd = meta.headerEnd; PDS = meta.PDS;
+    resumed = true; log("Reusing saved index " + idxMeta);
+  }
+}
+if (!resumed) {
   const CH = 32 * 1024 * 1024; const buf = Buffer.allocUnsafe(CH);
   let pos = 0, carry = "", carryStart = 0;
   while (pos < size) {
@@ -98,12 +112,17 @@ let headerEnd = 0; // byte offset of first entity line
     if (entities % 4_000_000 < 200_000) log(`  indexed ${(pos / 1048576).toFixed(0)} MB, ${entities} entities, ${products.length} products`);
   }
 }
+if (!resumed) {
+  const n = maxId + 1; const bin = Buffer.concat([Buffer.from(offs.buffer, 0, n * 4), Buffer.from(types.buffer, 0, n)]);
+  writeFileSync(idxBin, bin);
+  writeFileSync(idxMeta, JSON.stringify({ version: 1, size, maxId, entities, headerEnd, PDS, typeNames, products, rels }));
+}
 log(`indexed ${entities} entities (max id ${maxId}), ${products.length} products, ${rels.length} relationships kept`);
 if (!products.length) { console.error("No products with geometry found; nothing to split."); process.exit(1); }
 if (skippedRelTypes.size) log("relationship types not carried over: " + [...skippedRelTypes].map(([k, v]) => `${k} x${v}`).join(", "));
 
 // ── line access ──
-const CACHE = 8 * 1024 * 1024; const cache = Buffer.allocUnsafe(CACHE); let cacheBase = -1, cacheLen = 0;
+const CACHE = 32 * 1024; const cache = Buffer.allocUnsafe(CACHE); let cacheBase = -1, cacheLen = 0;
 function readLine(id) {
   const o = offs[id]; if (!o && id !== 0 && types[id] === 0) return null;
   for (let attempt = 0; ; attempt++) {
@@ -132,7 +151,7 @@ const parts = []; // {file, stream, bytes, products:[ids]}
 function newPart() {
   const n = parts.length + 1;
   const file = join(outDir, `${base}_part${String(n).padStart(2, "0")}.ifc`);
-  const stream = createWriteStream(file);
+  const wfd = openSync(file, "w"); const stream = { write: (t) => writeSync(wfd, t), end: (t, cb) => { writeSync(wfd, t); closeSync(wfd); cb(); } };
   const hdr = headerText();
   stream.write(hdr);
   const p = { n, file, stream, bytes: hdr.length, products: [] }; parts.push(p); return p;
@@ -197,6 +216,7 @@ for (const rid of rels) {
 
 await Promise.all(parts.map((p) => new Promise((res) => { p.stream.end("ENDSEC;\nEND-ISO-10303-21;\n", res); })));
 closeSync(fd);
+try { unlinkSync(idxMeta); unlinkSync(idxBin); } catch {}
 log(`\nWrote ${parts.length} parts to ${outDir}`);
 for (const p of parts) log(`  ${basename(p.file)}  ${(p.bytes / 1048576).toFixed(0)} MB  ${p.products.length} products  ${relCount[p.n - 1]} relationships`);
 log("Next: convert each part (node scripts/ifc-to-frag.mjs <part.ifc>) or link the parts in the app (Insert -> Link IFC).");

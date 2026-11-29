@@ -19,4 +19,20 @@ t("abort text becomes actionable", () => {
 t("bad_alloc is recognised", () => assert(/ran out of memory/.test(explainConvertFailure("bad_alloc was thrown", 10, "a.ifc"))));
 t("unrelated errors pass through", () => assert.strictEqual(explainConvertFailure("not a valid IFC file", 1, "a.ifc"), "not a valid IFC file"));
 t("offline converter script exists", () => assert(fs.existsSync(path.join(root, "scripts/ifc-to-frag.mjs"))));
+t("files over 1 GB point to the splitter", () => {
+  const r = explainConvertFailure("bad_alloc", 2091, "SGS_IFC2x3.ifc");
+  assert(/ifc-split\.mjs/.test(r) && /ifc-to-frag\.mjs/.test(r));
+});
+t("splitter yields valid parts on a fixture", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "split-"));
+  execSync(`node scripts/ifc-split.mjs tests/fixtures/ifc-corpus/arch-2x3.ifc ${dir} --part-mb 0`, { cwd: root, stdio: "pipe" });
+  const parts = fs.readdirSync(dir).filter((f) => f.endsWith(".ifc"));
+  assert(parts.length > 1, "several parts");
+  for (const f of parts) {
+    const txt = fs.readFileSync(path.join(dir, f), "utf8");
+    assert(/^ISO-10303-21;/.test(txt) && /END-ISO-10303-21;\s*$/.test(txt), f + " framed");
+    const ids = new Set([...txt.matchAll(/^#(\d+)=/gm)].map((x) => x[1]));
+    for (const m of txt.matchAll(/#(\d+)/g)) assert(ids.has(m[1]) || /^#\d+=/.test(m[0]), f + " dangling #" + m[1]);
+  }
+});
 console.log(`ifc-oom-explain: ${pass} passed`);
