@@ -35,7 +35,7 @@ function w(): Any {
 
 function readMultiplier(): number {
   try {
-    const reg: Any = w().__obsOptionsRegistry ?? null;
+    const reg: Any = (ctx.features as Any)?.optionsRegistry ?? null;
     const v = reg?.get?.("nav.wheelZoomMultiplier");
     if (typeof v === "number" && v > 0) return v;
   } catch {
@@ -199,7 +199,7 @@ export function setupWheelArbiter(): void {
       /* */
     }
   });
-  (w() as Any).__obsWheelFix = {
+  (ctx.features as Any).wheelFix = {
     setInvert: setWheelInvert,
     setMultiplier: setWheelMultiplier,
     setEnabled: setWheelEnabled,

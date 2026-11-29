@@ -61,7 +61,7 @@ export function getSelectedKeys(): string[] {
 
 /* ------------------------------------------------------------ authored side */
 
-const ORIG = "__obsVisOrig";
+const ORIG = "visOrigStash";
 let applyScheduled = false;
 let lastActive = false;
 

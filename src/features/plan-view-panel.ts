@@ -4079,7 +4079,7 @@ function updateSnapOverlay(): void {
 
 /**
  * Debug helper — run in the browser console:
- *   __obsSnapDebug()
+ *   snapDebug()
  * to see what the snap engine sees at the current cursor position.
  */
 try {

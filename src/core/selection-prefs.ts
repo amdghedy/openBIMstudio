@@ -3,7 +3,7 @@
  * toggles.
  *
  * Until now the Edit-tab toggles ("Select Links", "Select Pinned", …) only
- * wrote ad-hoc `window.__obsSel*` globals that no engine ever read — fake
+ * wrote ad-hoc window selection globals that no engine ever read — fake
  * switches. This module is the single source of truth:
  *
  *   • `links`   — allow selecting elements that belong to linked federation

@@ -67,7 +67,7 @@ function tabs(): TabDef[] {
         {
           id: "draft",
           label: "[D] 2D Draft",
-          run: () => (window as Any).__obsCriticalGaps?.toggleDraft?.() ?? document.getElementById("obs-adv-draft")?.dispatchEvent(new MouseEvent("click")),
+          run: () => (ctx.features as Any)?.criticalGaps?.toggleDraft?.() ?? document.getElementById("obs-adv-draft")?.dispatchEvent(new MouseEvent("click")),
         },
         {
           id: "hosts",
