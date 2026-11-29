@@ -183,10 +183,13 @@ function buildPanel(): void {
           if (a.setActiveFamily) a.setActiveFamily(fam.id, selectedTypeId);
           toast("info", `Place tool: ${fam.sourceElementType}`);
         } else {
-          toast("info", "Use Family Browser to place - or Rebuild for 3D preview");
+          // No authoring tool mapping (Creator families have none): open the
+          // Family Browser on this family, where "Place this type" bakes the
+          // family geometry into the model. Never a dead-end toast.
+          openInFamilyBrowser(fam.id);
         }
       } catch {
-        toast("info", "Rebuild for preview; place via Family Browser");
+        openInFamilyBrowser(fam.id);
       }
     }
     if (act === "apply-type") {
@@ -267,6 +270,16 @@ function refreshFamilies(): void {
           )} (${f.category ?? "?"})</option>`,
       )
       .join("");
+}
+
+function openInFamilyBrowser(familyId: string): void {
+  const fb = (ctx.features as Any)?.familyBrowser;
+  if (fb?.openWithFamily) {
+    fb.openWithFamily(familyId);
+    toast("info", "Opened the Family Browser on this family. Press Place this type, then click in the viewport.");
+  } else {
+    toast("info", "Open the Family Browser (Manage > Browser) and press Place this type.");
+  }
 }
 
 function refreshTypes(): void {
