@@ -41,7 +41,7 @@ export function linearEnds(e: MepLike): [Pt3, Pt3] | null {
   return [{ x: start[0], y: elevation, z: start[1] }, { x: end[0], y: endElevation ?? elevation, z: end[1] }];
 }
 
-function fittingReach(p: MepLike["params"]): number {
+export function fittingReach(p: MepLike["params"]): number {
   const isRound = p.parentType === "pipe" || p.parentType === "conduit";
   const arm = fittingArmLength(p.thickness, p.height, p.bendRadius, isRound);
   return Math.max(arm * 1.6, 2.5 * Math.max(p.thickness, p.height, 0.1));
