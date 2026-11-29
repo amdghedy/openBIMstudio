@@ -12,7 +12,7 @@ and has not been compared with AutoCAD or ZWCAD. Items are ordered by how likely
 | L3 | acadrust (MPL-2.0) is compiled into `public/cad-engine/obim-cad-engine.wasm`. MPL-2.0 is file-level: changes to acadrust's own files must be published, and the notice must ship. | `cad-engine-rust/` | Ship the MPL notice and source link with the product. |
 | L4 | occt-import-js is LGPL-2.1, shipped as a replaceable `.wasm`/`.js` pair; the note there already says counsel should confirm. | `docs/THIRD-PARTY-VENDOR.md` | Confirm with counsel. |
 | L5 | "AutoCAD", "DWG", "RealDWG" and "ZWCAD" are third-party names/marks. Do not describe the product as an "identical copy" of, or "certified" for, any of them. | UI text, README, store pages | Use "reads and writes DWG/DXF"; claim only what is tested. |
-| L6 | No end-user licence agreement, privacy statement or terms of service in the repo. | root | Write them; state clearly what leaves the machine (AI features, live link, updates). |
+| L6 | **Engineering drafts added (2026-11-29):** `public/legal/privacy.html` (every outbound data flow, checked against the source), `terms.html`, `eula.html` (MIT + third-party notices), linked from the account dialog and account menu; `tests/legal-pages.test.cjs` pins them. **Not done:** none of it has been reviewed by a lawyer; operator identity, contact address and governing law are still blank; no in-app account deletion; no separate EULA for signed commercial binaries. | `public/legal/`, `src/features/cloud-account.ts` | Counsel review, then fill the blanks. |
 
 ## 2. CAD engine versus AutoCAD / ZWCAD
 

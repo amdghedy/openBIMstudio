@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Licence &amp; third-party notices &ndash; Open BIM Studio</title><link rel="stylesheet" href="/legal/legal.css"></head>
+<body><main><nav><a href="/">&larr; Open BIM Studio</a><a href="/legal/privacy.html">Privacy</a><a href="/legal/terms.html">Terms of service</a><a href="/legal/eula.html">Licence &amp; third-party notices</a></nav><h1>Licence &amp; third-party notices</h1><p class="meta">Version 2026-11-29 (draft)</p><p class="draft"><strong>Engineering draft &mdash; not legal advice.</strong> This text describes what the software does, as checked in its source code on 2026-11-29. It has not been reviewed by a lawyer. The operator must have it reviewed, and fill in the operator identity, contact address and governing law, before relying on it commercially.</p>
+<h2>Open BIM Studio licence</h2>
+<p>The source code is published under the MIT licence (file <code>LICENSE</code> in the repository, <a href="https://github.com/amdghedy/openBIMstudio">github.com/amdghedy/openBIMstudio</a>). The licence text in the repository is authoritative. In short: you may use, copy, modify and distribute the software, provided the copyright and licence notice are kept, and the software is provided without warranty.</p>
+
+<h2>Third-party components</h2>
+<ul>
+<li><strong>acadrust CAD engine</strong> (MPL-2.0), compiled into the DWG/DXF engine. MPL-2.0 is file-level: modified acadrust files must remain available under MPL-2.0.</li>
+<li><strong>occt-import-js</strong> (LGPL-2.1), shipped as a replaceable WebAssembly/JavaScript pair.</li>
+<li><strong>web-ifc</strong> and other npm packages under their own permissive licences; see <code>docs/THIRD-PARTY-VENDOR.md</code> and <code>package-lock.json</code> in the repository.</li>
+<li><strong>LibreDWG</strong> (GPL-3.0) is <strong>not</strong> shipped by default. It loads only if a site owner or user supplies it as an optional plug-in, in which case that plug-in&rsquo;s own licence applies.</li>
+</ul>
+
+<h2>Trademarks</h2>
+<p>&ldquo;AutoCAD&rdquo;, &ldquo;DWG&rdquo;, &ldquo;Revit&rdquo;, &ldquo;RealDWG&rdquo;, &ldquo;ZWCAD&rdquo;, &ldquo;MasterFormat&rdquo;, &ldquo;OmniClass&rdquo;, &ldquo;Uniclass&rdquo; and other names belong to their owners. Open BIM Studio is not affiliated with or certified by them. It reads and writes the file formats it lists, to the extent tested.</p>
+
+<h2>Binary distribution</h2>
+<p>Desktop installers are not yet code-signed. A separate end-user licence for any commercial binary distribution is for the operator and counsel to add; this page does not replace it.</p>
+</main></body></html>
