@@ -5,7 +5,6 @@
 
 import { getTransactionService } from "./modules/transaction";
 import { isCadHotkeyOwnerActive } from "./core/cad-hotkey-ownership";
-import { getParametricRegenService } from "./modules/parametric-regen";
 import { getPropertiesPanelService } from "./modules/properties-panel";
 import { getJoinsCleanupService } from "./modules/joins-cleanup";
 import { getLODPerformanceService } from "./modules/lod-performance";
@@ -39,7 +38,6 @@ import { bootHealth, trackedBootStep } from "./core/boot-health";
 let obsTransaction: any;
 // legacy module-local state (formerly on window)
 // eslint-disable-next-line no-unused-vars
-let obsParametricRegen: any;
 // legacy module-local state (formerly on window)
 // eslint-disable-next-line no-unused-vars
 let obsJoins: any;
@@ -80,7 +78,6 @@ let obsModifyGroup2: any;
 declare global {
   interface Window {
     __obsTransaction?: ReturnType<typeof getTransactionService>;
-    __obsParametricRegen?: ReturnType<typeof getParametricRegenService>;
     __obsJoins?: ReturnType<typeof getJoinsCleanupService>;
     __obsLOD?: ReturnType<typeof getLODPerformanceService>;
     __obsSiteTopo?: ReturnType<typeof getSiteTopoService>;
@@ -114,7 +111,6 @@ export async function bootStrengtheningModules(): Promise<void> {
   await safeStep("strength:section-caps", () => setupSectionCaps());
   const txn = getTransactionService();
   const txnBox: Record<string, any> = { txn };
-  await safeStep("strength:parametric-regen", () => { txnBox.regen = getParametricRegenService(); });
   await safeStep("strength:properties-panel", () => { txnBox.props = getPropertiesPanelService(); });
   await safeStep("strength:joins-cleanup", () => { txnBox.joins = getJoinsCleanupService(); });
   await safeStep("strength:lod-performance", () => { txnBox.lod = getLODPerformanceService(); });
@@ -128,7 +124,6 @@ export async function bootStrengtheningModules(): Promise<void> {
   await safeStep("strength:globals-and-hotkeys", () => {
     if (typeof window === "undefined") return;
     const txn = getTransactionService();
-    const regen = txnBox.regen ?? getParametricRegenService();
     const joins = txnBox.joins ?? getJoinsCleanupService();
     const lod = txnBox.lod ?? getLODPerformanceService();
     // NOTE: the legacy ViewTemplatesService is only instantiated by the
@@ -139,7 +134,6 @@ export async function bootStrengtheningModules(): Promise<void> {
     const worksharing = txnBox.worksharing ?? getWorksharingEngine();
     const streaming = txnBox.streaming ?? getMemoryBudgetManager();
     obsTransaction = txn;
-    obsParametricRegen = regen;
     obsJoins = joins;
     obsLOD = lod;
     obsSiteTopo = site;
@@ -182,7 +176,7 @@ export async function bootStrengtheningModules(): Promise<void> {
 
   console.info(
     "[Strengthening] P0–P2 enterprise modules booted:",
-    "Transaction, ParametricRegen, Properties, Joins, LOD, ViewTemplates, SiteTopo, Detailing, Validation, Worksharing, StreamingBudget, BatchPlot",
+    "Transaction, Properties, Joins, LOD, ViewTemplates, SiteTopo, Detailing, Validation, Worksharing, StreamingBudget, BatchPlot",
     bootHealth.status().failed.length
       ? `(with ${bootHealth.status().failed.length} failed step(s) — see Startup health)`
       : "clean",
@@ -206,7 +200,6 @@ bootStrengtheningModules().catch((err) => {
 
 export {
   getTransactionService,
-  getParametricRegenService,
   getPropertiesPanelService,
   getJoinsCleanupService,
   getLODPerformanceService,
