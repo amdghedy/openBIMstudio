@@ -39,9 +39,9 @@ World axes: X east, Y up, Z north. Element params such as `start`, `end` and `po
 ## Known structural debt
 
 - Several generations of the same feature exist in places (the per-release `scripts/verify-v*.mjs` gates — v50–v67 retired 2026-11-21 to `scripts/archive/`, v68/v70–v73 still live via the CI batch runner; see `docs/PROCESS_SURFACE.md` — and some parallel panels; the old `v40/v67/v68-register` files are now `module-globals`, `engineering-engines`, `authoring-core`). New work should reuse the current implementation rather than adding another.
-- `window.__obs*` globals (733 references by the `tests/ui-honesty.test.cjs` measure — six above its ratchet ceiling of 727, the ratchet being over baseline on current main since the Revit/i18n landings; see hardening item 17's note) are still used for cross-feature calls; the test only lets the count go down.
+- `window.__obs*` globals are still used for some cross-feature calls (roughly 190 references by the `tests/ui-honesty.test.cjs` measure, down from 747 on 2026-11-22; the exact ceiling is `GLOBALS_BASELINE` in that test, with the migration history beside it). The test only lets the count go down; new code uses imports or `ctx.features`.
 - No native `prompt()`/`confirm()`/`alert()` calls remain; `tests/ui-honesty.test.cjs` keeps it that way.
-- Unit tests cover logic. Browser-level coverage is one Playwright spec (`tests/e2e/edit-undo-save.spec.ts`) and needs to grow.
+- Unit tests cover logic. Browser-level coverage lives in `tests/e2e/` (92 Playwright spec files). The blocking CI jobs run 36 of them in `Browser smoke (blocking, Chromium)` and 5 crash/recovery specs in `Browser recovery specs (blocking, Chromium)`; the job list in `.github/workflows/unit-tests.yml` is the source of truth, and specs not named there do not gate merges.
 
 
 ## Full engineering map
