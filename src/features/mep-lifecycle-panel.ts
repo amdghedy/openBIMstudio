@@ -11,7 +11,7 @@ const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, c => ({ "&":"&am
 
 export function openMepLifecyclePanel(): void {
   document.getElementById("obs-mep-lifecycle-panel")?.remove();
-  const lifecycle = (ctx.features as any).mep?.lifecycle ?? (window as any).__obsMep?.lifecycle;
+  const lifecycle = (ctx.features as any).mep?.lifecycle ;
   if (!lifecycle) { uiAlert("MEP lifecycle service is not available yet."); return; }
   const snap = lifecycle.snapshot();
   const result = lifecycle.validate();

@@ -1925,7 +1925,7 @@ export function intelligenceReportHtml(): string {
     } catch { /* ignore */ }
   }
   // MEP connectors
-  const conn = (ctx.features as Any).mepConnectors ?? w.__obsMep?.connectors;
+  const conn = (ctx.features as Any).mepConnectors;
   if (conn) {
     parts.push(section(h("MEP connectors") +
       `<div>Connector intelligence ready — compatibility gating, fittings, topology validation.</div>` +

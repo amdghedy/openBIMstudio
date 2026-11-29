@@ -6,7 +6,7 @@
  *
  *   constraints feature api — numeric geometric constraint solver (walls/sketches)
  *   __obsStructural  — 2D frame FEM + steel/RC code checks
- *   __obsMepPressure — duct/pipe pressure-loss + worst-path hydraulics
+ *   ctx.features.mepPressure — duct/pipe pressure-loss + worst-path hydraulics
  *   __obsAdaptive    — adaptive components: families, sweeps, patterns
  *
  * Pure engines: no DOM is touched here beyond global registration, so a
@@ -145,9 +145,7 @@ export function setupEngineeringEngines(): void {
     worstPath,
     classify: classifyFrictionRate,
   };
-  w.__obsMepPressure = mepPressureApi;
-  const existingMep = (w.__obsMep ?? {}) as Any;
-  w.__obsMep = { ...existingMep, pressure: mepPressureApi };
+  features().mepPressure = mepPressureApi;
 
   // ── 4. Adaptive components ──────────────────────────────────────────────
   const adaptiveApi = {
@@ -172,6 +170,6 @@ export function setupEngineeringEngines(): void {
   features().adaptiveComponents = integratedAdaptiveApi;
 
   console.log(
-    "[obs] v67 engines registered: constraints (numeric solver), __obsStructural (FEM + code checks), __obsMepPressure (hydraulics), __obsAdaptive (adaptive components)",
+    "[obs] v67 engines registered: constraints (numeric solver), __obsStructural (FEM + code checks), ctx.features.mepPressure (hydraulics), __obsAdaptive (adaptive components)",
   );
 }

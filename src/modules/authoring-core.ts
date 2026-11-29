@@ -184,8 +184,6 @@ export function setupAuthoringCore(): void {
     topologyCommitIssues,
   };
   features().mepConnectors = mepConnectorsApi;
-  const existingMep = (w.__obsMep ?? {}) as Any;
-  w.__obsMep = { ...existingMep, connectors: mepConnectorsApi };
 
   // ── 7. Modify engine ────────────────────────────────────────────────────
   const modifyApi = {
