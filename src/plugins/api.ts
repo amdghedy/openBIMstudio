@@ -25,6 +25,25 @@ export const HOST_VERSION = APP_VERSION;
 /** Internal: per-plugin granted capability set. */
 const granted = new Map<string, Set<PluginCapability>>();
 
+/**
+ * Plugin UI contributions that have no host surface yet (panels, ribbon
+ * tabs, context-menu actions). They used to be written to a window map,
+ * which nothing read, so a plugin calling registerPanel() got a success log
+ * and no panel. They now live in this typed registry (readable through
+ * getPluginContributions()) and the plugin is told in the console that the
+ * host does not render them. Commands are different: they are real palette
+ * commands (see below).
+ */
+const contributions = new Map<string, unknown>();
+/** Palette command ids registered per plugin, so unload can remove them. */
+const paletteIds = new Map<string, Set<string>>();
+
+export function getPluginContributions(): ReadonlyMap<string, unknown> { return contributions; }
+
+function warnNoSurface(pluginId: string, kind: string, id: string): void {
+  console.warn(`[plugins:${pluginId}] ${kind} "${id}" recorded but not rendered: the host has no ${kind} surface for plugins yet.`);
+}
+
 function has(pluginId: string, cap: PluginCapability): boolean {
   const set = granted.get(pluginId);
   if (!set) return false;
@@ -282,37 +301,46 @@ export function buildPluginSDK(pluginId: string): PluginSDK {
 
     ui: {
       registerPanel: (id, def) => require_(pluginId, "ui.panel", () => {
-        // Register the panel into the host's panel registry. For now we
-        // expose it via the global so the existing panel-wiring code can
-        // discover it; in a future refactor this becomes a real panel
-        // service registration.
-        (window as any).__obsPlugins ??= new Map();
-        (window as any).__obsPlugins.set(`panel:${pluginId}:${id}`, def);
-        console.info(`[plugins:${pluginId}] registered panel "${id}"`);
+        contributions.set(`panel:${pluginId}:${id}`, def);
+        warnNoSurface(pluginId, "panel", id);
       }),
       unregisterPanel: (id) => require_(pluginId, "ui.panel", () => {
-        (window as any).__obsPlugins?.delete(`panel:${pluginId}:${id}`);
+        contributions.delete(`panel:${pluginId}:${id}`);
       }),
       registerCommand: (cmd) => require_(pluginId, "ui.command", () => {
-        (window as any).__obsPlugins ??= new Map();
-        (window as any).__obsPlugins.set(`command:${pluginId}:${cmd.id}`, cmd);
+        const palette: any = tryUse("commandPalette");
+        if (!palette?.register) { console.warn(`[plugins:${pluginId}] command palette is not ready; command "${cmd.id}" not registered`); return; }
+        const fullId = `plugin:${pluginId}:${cmd.id}`;
+        palette.register({
+          id: fullId,
+          label: cmd.label,
+          category: "Plugins",
+          hint: cmd.hint,
+          kbd: cmd.shortcut,
+          run: () => cmd.run(),
+        });
+        let ids = paletteIds.get(pluginId);
+        if (!ids) { ids = new Set(); paletteIds.set(pluginId, ids); }
+        ids.add(fullId);
       }),
       unregisterCommand: (id) => require_(pluginId, "ui.command", () => {
-        (window as any).__obsPlugins?.delete(`command:${pluginId}:${id}`);
+        const fullId = `plugin:${pluginId}:${id}`;
+        (tryUse("commandPalette") as any)?.unregister?.(fullId);
+        paletteIds.get(pluginId)?.delete(fullId);
       }),
       registerRibbonTab: (tab) => require_(pluginId, "ui.ribbon", () => {
-        (window as any).__obsPlugins ??= new Map();
-        (window as any).__obsPlugins.set(`ribbon:${pluginId}:${tab.id}`, tab);
+        contributions.set(`ribbon:${pluginId}:${tab.id}`, tab);
+        warnNoSurface(pluginId, "ribbon tab", tab.id);
       }),
       unregisterRibbonTab: (id) => require_(pluginId, "ui.ribbon", () => {
-        (window as any).__obsPlugins?.delete(`ribbon:${pluginId}:${id}`);
+        contributions.delete(`ribbon:${pluginId}:${id}`);
       }),
       registerContextMenuAction: (action) => require_(pluginId, "ui.context-menu", () => {
-        (window as any).__obsPlugins ??= new Map();
-        (window as any).__obsPlugins.set(`ctx:${pluginId}:${action.id}`, action);
+        contributions.set(`ctx:${pluginId}:${action.id}`, action);
+        warnNoSurface(pluginId, "context-menu action", action.id);
       }),
       unregisterContextMenuAction: (id) => require_(pluginId, "ui.context-menu", () => {
-        (window as any).__obsPlugins?.delete(`ctx:${pluginId}:${id}`);
+        contributions.delete(`ctx:${pluginId}:${id}`);
       }),
     },
 
@@ -387,4 +415,9 @@ export function buildPluginAPI(manifest: PluginManifest, grantedCaps: PluginCapa
 /** Release any state held for a plugin (on deactivation / unload). */
 export function releasePluginAPI(pluginId: string): void {
   granted.delete(pluginId);
+  const palette: any = tryUse("commandPalette");
+  for (const id of paletteIds.get(pluginId) ?? []) palette?.unregister?.(id);
+  paletteIds.delete(pluginId);
+  const prefixes = [`panel:${pluginId}:`, `ribbon:${pluginId}:`, `ctx:${pluginId}:`];
+  for (const k of [...contributions.keys()]) if (prefixes.some((x) => k.startsWith(x))) contributions.delete(k);
 }
