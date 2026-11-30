@@ -11,9 +11,9 @@ const assert = require("node:assert");
 for (const f of ["src/style.css", "src/styles.css"]) {
   const css = fs.readFileSync(path.join(__dirname, "..", f), "utf8");
   const block = (sel) => {
-    const m = css.match(new RegExp("(?:^|\\n)" + sel.replace(/[.]/g, "\\.") + "\\s*\\{([^}]*)\\}"));
-    assert.ok(m, `${f}: missing ${sel} block`);
-    return m[1];
+    const start = css.indexOf("\n" + sel + " {");
+    assert.ok(start >= 0, `${f}: missing ${sel} block`);
+    return css.slice(start, css.indexOf("}", start));
   };
   for (const sel of [".obs-bim-options", ".obs-bim-contextual"]) {
     const b = block(sel);
