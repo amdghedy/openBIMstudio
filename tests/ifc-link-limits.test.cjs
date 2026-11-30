@@ -173,7 +173,26 @@ test("F3 FRAG buffer is held once, not copied three times", () => {
 });
 test("F4 loaded models are registered with the streaming memory budget", () => {
   assert.ok(importer.includes("syncStreamingBudgetForModel(modelId, geomCount, fragBytes.byteLength)"), "IFC load registers a budget chunk");
-  assert.ok(importer.includes("syncStreamingBudgetForModel(id, Array.isArray(ids) ? ids.length : 0, buffer.byteLength)"), "FRAG load registers a budget chunk");
+  // FRAG link path: core.load(buffer) transfers the ArrayBuffer to the worker,
+  // which detaches it (buffer.byteLength === 0 afterwards). The old assertion
+  // pinned the literal "buffer.byteLength", i.e. it required the budget chunk
+  // to be sized from the already-detached buffer (0 bytes). Prove the premise
+  // with a real transfer, then require the size to come from the owned copy
+  // that was taken before load.
+  const premise = new ArrayBuffer(64);
+  const owned = new Uint8Array(premise.slice(0));
+  structuredClone(premise, { transfer: [premise] });
+  assert.strictEqual(premise.byteLength, 0, "transfer detaches the original buffer");
+  assert.strictEqual(owned.byteLength, 64, "a copy taken before transfer keeps its size");
+  const fragPath = importer.slice(importer.indexOf("const buffer = await file.arrayBuffer();"), importer.indexOf("[frag-load] project persistence hook failed"));
+  assert.ok(fragPath.length > 200, "FRAG link path located");
+  const copyAt = fragPath.indexOf("const projectBytes = new Uint8Array(buffer.slice(0))");
+  const loadAt2 = fragPath.indexOf("core.load(buffer,");
+  const syncAt = fragPath.indexOf("syncStreamingBudgetForModel(id,");
+  assert.ok(copyAt >= 0 && loadAt2 > copyAt, "owned copy is taken before the buffer is transferred by load");
+  assert.ok(syncAt > loadAt2, "budget chunk is registered after load");
+  assert.ok(/syncStreamingBudgetForModel\(id, [^;]*projectBytes\.byteLength\)/.test(fragPath), "FRAG budget chunk is sized from the owned copy");
+  assert.ok(!/syncStreamingBudgetForModel\([^;]*\bbuffer\.byteLength/.test(fragPath), "FRAG budget chunk is never sized from the transferred buffer");
   assert.ok(importer.includes("getMemoryBudgetManager().unregisterChunk(modelId)"), "unload removes the budget chunk");
 });
 
