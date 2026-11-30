@@ -284,7 +284,15 @@ export class CentralBinding {
       name: this.client.name,
       revision: this.client.revision,
       members: st
-        ? Object.values(st.members).map((m: any) => ({ clientId: m.clientId, name: m.name, role: m.role }))
+        ? Object.values(st.members).map((m: any) => ({
+            // clientId stays the per-connection label (what presence and
+            // the panel compare against); memberKey is the verified
+            // identity the server enforces roles on (P0-03 G1/G8).
+            clientId: m.connClientId || m.clientId,
+            memberKey: m.clientId,
+            name: m.name,
+            role: m.role,
+          }))
         : [],
       borrows: st ? { ...(st.borrows as any) } : {},
       openConflicts: st ? [...(st.conflicts as any[])] : [],
@@ -295,8 +303,14 @@ export class CentralBinding {
   }
 
   memberName(clientId: string): string | null {
-    const m = this.client.state?.members?.[clientId];
-    return m ? String(m.name || "") : null;
+    const members = this.client.state?.members;
+    if (!members) return null;
+    const direct = (members as any)[clientId];
+    if (direct) return String(direct.name || "");
+    // Borrows/conflicts carry member keys; presence carries connection
+    // labels — a label matches the member that last used it.
+    const byConn = Object.values(members).find((m: any) => m.connClientId === clientId) as any;
+    return byConn ? String(byConn.name || "") : null;
   }
 
   /** The edit guard the authoring path consults (see edit-guard.ts). */

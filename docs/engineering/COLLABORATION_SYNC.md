@@ -140,13 +140,15 @@ first access to a room. Verified by SIGKILL mid-session and respawn (see §6).
 
 **Permissions.** `viewer` is read-only (403 on op/borrow/workset/resolve/
 restore); `editor` may edit, borrow and resolve; `owner` additionally
-manages members and workset owners. **Identity caveat:** the server
-authenticates callers with one shared `OBS_SERVER_TOKEN`, so `clientId` is
-self-asserted. Roles are enforced at the API for the claimed clientId, but
-they are NOT proof of identity. Treat this as a coordination discipline for
-a trusted team on a shared token — not as an access-control boundary against
-mutually untrusted users. True per-user authentication is out of scope for
-this change (it belongs to #92).
+manages members and workset owners. **Identity:** since P0-03 G1/G8
+(2026-11-29) the server authenticates callers with per-user Bearer tokens
+(master `OBS_SERVER_TOKEN` = operator/admin; personal tokens hashed in
+`users.json`) and central members are keyed by the verified identity, so
+roles are an access-control boundary for the collab server, not just a
+coordination discipline. The remaining caveats: rate limits are still per
+IP, agent orders are still broadcast to every connected studio, and the
+Cloudflare Worker surface is still unaudited (see
+`docs/security/SECURITY_GAP_CLOSURE.md` O4).
 
 **Limits.** Central op bodies are capped at 1 MB (separate from the server's
 200 MB file-upload cap); at most 200 fields per op; at most 64 KB per field
@@ -289,9 +291,12 @@ ephemeral loopback port with an isolated data dir; clients are compiled
 2. ~~**Browser E2E proof.**~~ Done in rank 7 (§9):
    `tests/e2e/central-worksharing.spec.ts` (Chromium; two pages through
    join → propagate → borrow-refuse → offline conflict → panel resolve).
-3. **Per-user authentication** (#92): replace the shared token + self-
-   asserted `clientId` with real identities before treating roles as a
-   security boundary.
+3. ~~**Per-user authentication** (#92)~~ Done 2026-11-29 (P0-03 G1/G8):
+   per-user Bearer tokens (SHA-256 hashes in `users.json`), projects carry
+   `ownerId` + `members`, central members are keyed by the verified
+   identity, and roles are enforced at the API. Residuals: agent orders
+   are still broadcast to every connected studio, and rate limits are
+   still per IP.
 4. **Scale story:** single Node process, whole-state snapshots, 500-entry
    journal window. Fine for a small team; not a claim about tens of
    concurrent editors or large models (no load test run).
@@ -426,8 +431,10 @@ that mean something across clients, enforced locks with named reasons, a
 proven merge with explicit conflict resolution, offline queue + replay,
 restart recovery. What it is not: Revit-scale worksharing. No load test
 has been run; the server is a single Node process with whole-state
-snapshots; identity is a shared token with self-asserted `clientId`
-(roles are coordination, not access control — #92); only 18 fields sync;
+snapshots; per-user identity is enforced on the collab server (P0-03
+G1/G8, 2026-11-29 — roles are access control there), but rate limits are
+still per IP and agent orders are still broadcast to every connected
+studio; only 18 fields sync;
 there is no element-level permission model, no enterprise audit beyond
 the server `audit.jsonl`, and no multi-server story. The registry status
 stays `limited` for exactly these reasons.

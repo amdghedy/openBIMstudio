@@ -101,6 +101,10 @@ export class CentralClient {
   name = "Guest";
   connected = false;
   joined = false;
+  /** Server-assigned role for the verified identity (P0-03 G1/G8) —
+   * set from the join response; null until joined. The server enforces
+   * it; the client never assumes owner. */
+  role: "owner" | "editor" | "viewer" | null = null;
   revision = 0;
   state: CentralState | null = null;
 
@@ -176,6 +180,13 @@ export class CentralClient {
     const res = await this.post("join", { name: this.name });
     if (!res.ok) return false;
     this.joined = true;
+    // The server assigns the role for the VERIFIED identity (P0-03 G1/G8):
+    // a per-user token joins as owner only when no verified owner exists
+    // yet; a share token joins with the share's role. Never assume owner.
+    const serverRole = (res as any)?.applied?.role;
+    if (serverRole === "owner" || serverRole === "editor" || serverRole === "viewer") {
+      this.role = serverRole;
+    }
     await this.fetchState();
     await this.openStream();
     await this.flushQueue();
@@ -253,7 +264,16 @@ export class CentralClient {
       // (same shape as realtime-client.ts).
       const minted = await fetch(
         `${apiBase()}/rooms/${encodeURIComponent(this.roomId)}/sse-token`,
-        { method: "POST", headers: authHeaders() },
+        {
+          method: "POST",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          // The server binds the minted token to the member key this
+          // client joined central with (P0-03 G1/G8): a share guest's
+          // member key is `share:<clientId>`, so the mint needs the
+          // connection label. Users are keyed by their stable id and
+          // do not need it, but sending it is harmless.
+          body: JSON.stringify({ clientId: this.clientId }),
+        },
       ).catch(() => null);
       const data = minted && minted.ok ? await minted.json().catch(() => null) : null;
       const sse = data && typeof data.sseToken === "string" ? data.sseToken : "";

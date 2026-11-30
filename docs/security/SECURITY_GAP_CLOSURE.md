@@ -26,10 +26,7 @@ deployment that silently serves an open server on a network interface. TLS
 is out of scope — it is terminated by a reverse proxy in network
 deployments, and the server binds loopback by default.
 
-**What the model does NOT cover:** per-user identity. There is exactly one
-credential (`OBS_SERVER_TOKEN`). Authorization is possession of that token.
-See §5, open item O1 — this is the honest boundary of #92 on this
-architecture.
+**What the model does NOT cover:** per-user identity *on the Cloudflare worker surface* (O4, unaudited) and per-user rate limiting on the collab server (quotas are still per IP). The collab server itself now has per-user identity: the master `OBS_SERVER_TOKEN` (operator/admin) plus per-user Bearer tokens whose SHA-256 hashes live in `<dataDir>/users.json` (P0-03 G1/G8, 2026-11-29; O1 closed for the collab server, §5).
 
 ## 2. Route security inventory
 
@@ -72,7 +69,7 @@ is a static route list).
 | Header-only credential handling | **Closed.** No route reads a credential from anywhere but the `Authorization: Bearer` header, except the short-lived `?sse=` tokens (see SSE row). `server/index.mjs` contains no `searchParams.get("token")` call. | ROUTE MATRIX (every route × no/wrong/Basic/`?token=` → 401); `ai-agent-bridge` test asserts the server string is absent. |
 | Query-string token rejection | **Closed on every route.** The last exception (`/api/agent/events`, kept deliberately by item 5 because the relay had no room to bind to) is closed by agent-scoped SSE tokens — see §4. | ROUTE MATRIX now includes both SSE routes and both mint endpoints; dedicated agent-SSE test (`?token=` → 401 even when valid). |
 | Authentication | **Closed** for the shared-token model. Constant-time comparison (`crypto.timingSafeEqual` over SHA-256 digests, `tokenOk`); linear header parsing (no ReDoS); missing/wrong/Basic-scheme tokens → 401; unauthenticated writes persist nothing. | ROUTE MATRIX; `server-security` token tests; unauthenticated-PUT-leaves-no-state test. |
-| Authorization | **Open — see O1.** Possession of the single shared token authorizes everything. No per-user, per-project or per-operation authorization exists. §9 central-sync roles are client-asserted labels under the same token and are not server-verifiable. | Stated in `SERVER-ROUTE-AUDIT.md`; no test can prove authorization that does not exist. |
+| Authorization | **Closed for the collab server — see O1.** Per-user Bearer tokens (SHA-256 hashes in `users.json`) plus the master operator token; projects carry `ownerId` + `members`, central members are keyed by verified identity, and each route enforces membership/role. The worker surface (O4) is still unaudited. | `SERVER-ROUTE-AUDIT.md` route table; `server-users` 10 passed, `server-hardening` 84 passed (8 per-user), `central-model` 21 passed (5 identity). |
 | Rate limiting | **Closed, and extended.** General 300/min/IP; mutation 120/min/IP keyed per action + IP; failed-auth 20/min per route + IP; SSE 5/IP per stream type; conversions 3 concurrent; pending agent orders 20. New in this branch: mutation budgets for `agent/result` (previously unbounded), `convert` uploads, and project PUTs (write amplification). | Flooding test (429 + `Retry-After`); failed-auth test (429 + per-route isolation); mutation-budget test (`agent/result`, convert, PUT → 429 on the 4th call at max 3); pending-cap test (503). |
 | Safe limiter failure behavior | **Closed.** All limiter checks go through `safeRateCheck()` (`server/rate-limit.mjs`): a throwing or garbage-returning limiter refuses (429) instead of un-limiting traffic or crashing the handler. Liveness under a 500-key flood is pinned. | Pure test: throwing limiter → `allowed: false` + `retryAfterMs > 0`; garbage return → refused; healthy limiter passes through; key-flood test. |
 | Session security | **Closed for this architecture.** The server is stateless: no sessions, no cookies, no server-side session store to hijack or fixate. SSE streams are per-connection, capped per IP, and die with the connection; pending agent orders time out (20 s default) and are single-use (duplicate orderId → 409). | Pending-cap + duplicate-orderId test; SSE cap test. |
@@ -132,17 +129,7 @@ Commit 2 — this work:
 
 ## 5. What remains open (honest list)
 
-- **O1 — Authorization is all-or-nothing (the #92 residual).** One shared
-  token authorizes every operation. There is no per-user identity, no
-  per-project ACL, and no way for the server to verify §9's owner/editor/
-  viewer roles — they are self-asserted `clientId` labels under the shared
-  token, so any token holder can claim `owner`. Closing this needs
-  per-client credentials (or an identity provider) and a server-enforced
-  role check on the central routes; it is a design change, not a patch.
-  **#92 cannot be called fully closed while O1 stands** — it is recorded
-  here as the known remaining gap, with the mitigation that the token is
-  a single shared secret for a local-first deployment, never exposed to
-  the public internet without a reverse proxy and TLS in front.
+- **O1 — Authorization is all-or-nothing (the #92 residual). CLOSED for the collab server, 2026-11-29 (P0-03 G1/G8).** Operator-managed per-user tokens, no IdP: each user holds a long-lived Bearer token (`usr_` + 32 random bytes hex); only its SHA-256 hash is stored in `<dataDir>/users.json`. The master `OBS_SERVER_TOKEN` still authenticates as the operator = admin identity `__operator__`, so single-token deployments keep working. The gate resolves every Bearer token to a verified identity (admin/user/share/none) and each route enforces membership/role on it: projects carry `ownerId` + `members` (non-member 404, viewer 403 on write; legacy ownerless records are claimed by their first writer); central members are keyed by the verified identity, never the body `clientId`; share minting needs central editor+ or project write access; agent orders and convert jobs belong to their caller (only the owner or admin may resolve/download). Evidence: `tests/server-users.test.cjs` 10 passed, `tests/server-hardening.test.cjs` 84 passed (8 new per-user), `tests/central-model.test.cjs` 21 passed (5 new identity), plus a 35/35 live smoke run. **Named residuals:** agent orders are still broadcast to every connected studio (per-user studio routing is not implemented); rate limits and upload quotas are still keyed per IP, not per user; per-user tokens are long-lived with no expiry (see O2, which now covers them too). **#92 still cannot be called fully closed while O4 (the worker surface) stands unaudited** — see §7.
 - **O2 — Long-lived token, no rotation.** `OBS_SERVER_TOKEN` has no
   expiry or rotation story; a leaked token is valid until the operator
   changes it and restarts. SSE tokens (5-min TTL) bound the exposure of
@@ -209,12 +196,4 @@ any protected route without a Bearer token → 401; with a valid
 
 ## 7. Recommendation on issue #92
 
-Do **not** close #92 on this branch. The `?token=` leakage channel is
-fully closed, the rate-limit / fail-closed / upload / logging controls are
-implemented and tested, and the false "signed SSE tokens shipped" record
-is corrected — but authorization (O1) is still possession of one shared
-secret with no per-user or per-role enforcement, and the worker surface
-(O4) is unaudited. Closing #92 honestly requires either a per-client
-credential design (O1) or an explicit maintainer decision that
-shared-token authorization is the accepted boundary for this deployment
-model, recorded on the issue with O1–O9 attached.
+Do **not** close #92 on this branch yet. O1 is now closed for the collab server — per-user identity with server-enforced roles is implemented and tested — and the query-token leakage channel, rate-limit / fail-closed / upload / logging controls are all in place. What still stands is the worker surface (O4), unaudited: the Cloudflare Worker carries Google/LinkedIn OAuth and the AuthVault durable object, and no per-user story exists there. Closing #92 honestly requires either an audit of that surface (O4) or an explicit maintainer decision that it is out of scope for this deployment model, recorded on the issue with O4 and the O1 residuals (agent-order broadcast, per-IP rate limits) attached.
