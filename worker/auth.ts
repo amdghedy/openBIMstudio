@@ -146,7 +146,7 @@ async function hmacKey(secret: string): Promise<CryptoKey> {
 async function passwordHash(password: string, saltB64: string): Promise<string> {
   const keyMaterial = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", salt: b64decode(saltB64), iterations: PBKDF2_ITERATIONS, hash: "SHA-256" },
+    { name: "PBKDF2", salt: b64decode(saltB64).slice(), iterations: PBKDF2_ITERATIONS, hash: "SHA-256" },
     keyMaterial,
     256,
   );

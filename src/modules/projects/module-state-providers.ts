@@ -1,0 +1,29 @@
+/**
+ * Registers the in-memory module stores that travel with the project file.
+ * Loaded lazily by projects.ts on save and on open.
+ */
+import { registerModuleState } from "./module-state";
+import { exportGroupsState, importGroupsState } from "../model-groups/types";
+import { exportScopeBoxState, importScopeBoxState } from "../scope-box/scope-box";
+import { exportViewFiltersState, importViewFiltersState } from "../view-filters/view-filters";
+import { exportKeynotesState, importKeynotesState } from "../keynotes/types";
+
+const nonEmpty = (v: unknown): unknown => (Array.isArray(v) ? (v.length ? v : undefined) : v);
+
+let registered = false;
+export function registerProjectModuleStates(): void {
+  if (registered) return;
+  registered = true;
+  registerModuleState("modelGroups", { serialize: () => nonEmpty(exportGroupsState()), restore: importGroupsState, reset: () => importGroupsState([]) });
+  registerModuleState("scopeBoxes", { serialize: () => nonEmpty(exportScopeBoxState()), restore: importScopeBoxState, reset: () => importScopeBoxState([]) });
+  registerModuleState("viewFilters", {
+    serialize: () => { const s = exportViewFiltersState(); return s.filters.length || s.bindings.length ? s : undefined; },
+    restore: importViewFiltersState,
+    reset: () => importViewFiltersState(null),
+  });
+  registerModuleState("keynotes", {
+    serialize: () => { const s = exportKeynotesState(); return s.keynotes.length || s.assignments.length ? s : undefined; },
+    restore: importKeynotesState,
+    reset: () => importKeynotesState(null),
+  });
+}

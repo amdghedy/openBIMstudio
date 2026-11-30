@@ -24,9 +24,37 @@ export interface ScopeBox {
   appliedToViews: string[];
 }
 
+import { notifyModuleStateChanged } from "../projects/module-state";
+
 const registry = new Map<string, ScopeBox>();
 
 let counter = 0;
+
+/** Snapshot for the project document. */
+export function exportScopeBoxState(): ScopeBox[] {
+  return JSON.parse(JSON.stringify([...registry.values()]));
+}
+
+const isXyz = (v: any): v is { x: number; y: number; z: number } =>
+  !!v && [v.x, v.y, v.z].every((n) => typeof n === "number" && Number.isFinite(n));
+
+/** Replace all scope boxes from a saved snapshot (invalid entries are skipped). */
+export function importScopeBoxState(list: unknown): void {
+  registry.clear();
+  counter = 0;
+  if (!Array.isArray(list)) return;
+  for (const raw of list) {
+    const b = raw as Partial<ScopeBox> | null;
+    if (!b || typeof b.id !== "string" || typeof b.name !== "string" || !isXyz(b.min) || !isXyz(b.max)) continue;
+    registry.set(b.id, {
+      id: b.id, name: b.name, min: { ...b.min }, max: { ...b.max },
+      color: typeof b.color === "number" ? b.color : 0x2563eb,
+      appliedToViews: Array.isArray(b.appliedToViews) ? b.appliedToViews.map(String) : [],
+    });
+    const n = Number(/(\d+)$/.exec(b.id)?.[1] ?? 0);
+    if (n > counter) counter = n;
+  }
+}
 
 /** Create and register a new scope box. */
 export function createScopeBox(input: Partial<ScopeBox> = {}): ScopeBox {
@@ -40,6 +68,7 @@ export function createScopeBox(input: Partial<ScopeBox> = {}): ScopeBox {
     appliedToViews: input.appliedToViews ?? [],
   };
   registry.set(id, box);
+  notifyModuleStateChanged();
   return box;
 }
 
@@ -55,7 +84,9 @@ export function getScopeBox(id: string): ScopeBox | undefined {
 
 /** Delete a scope box by ID. */
 export function deleteScopeBox(id: string): boolean {
-  return registry.delete(id);
+  const ok = registry.delete(id);
+  if (ok) notifyModuleStateChanged();
+  return ok;
 }
 
 /** Update a scope box (returns the updated copy). */
@@ -70,6 +101,7 @@ export function updateScopeBox(id: string, patch: Partial<ScopeBox>): ScopeBox |
     appliedToViews: patch.appliedToViews ?? existing.appliedToViews,
   };
   registry.set(id, updated);
+  notifyModuleStateChanged();
   return updated;
 }
 
@@ -78,6 +110,7 @@ export function applyToView(boxId: string, viewId: string): boolean {
   const box = registry.get(boxId);
   if (!box) return false;
   if (!box.appliedToViews.includes(viewId)) box.appliedToViews.push(viewId);
+  notifyModuleStateChanged();
   return true;
 }
 
@@ -86,6 +119,7 @@ export function removeFromView(boxId: string, viewId: string): boolean {
   const box = registry.get(boxId);
   if (!box) return false;
   box.appliedToViews = box.appliedToViews.filter((v) => v !== viewId);
+  notifyModuleStateChanged();
   return true;
 }
 
