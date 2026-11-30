@@ -13,6 +13,7 @@ import { promptLine } from "../form-modal";
 type PanelId = "rooms" | "phases" | "design-options" | "groups" | "copy-monitor";
 
 const panels = new Map<PanelId, HTMLDivElement>();
+let panelZ = 8500;
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) =>
@@ -34,7 +35,8 @@ function shell(title: string, bodyHtml: string): HTMLDivElement {
       background:var(--bg-elevated,#181a23);cursor:grab;user-select:none;">
       <b style="font-size:13px">${esc(title)}</b>
       <button data-close style="background:transparent;border:1px solid var(--border-default);
-        color:var(--text-secondary);border-radius:5px;padding:2px 8px;cursor:pointer">-</button>
+        color:var(--text-secondary);border-radius:5px;padding:2px 8px;cursor:pointer"
+        title="Close" aria-label="Close">\u00d7</button>
     </div>
     <div data-body style="padding:10px 12px">${bodyHtml}</div>
   `;
@@ -283,6 +285,15 @@ function openPanel(id: PanelId): void {
     bindPanel(id, el);
   }
   refresh(id);
+  // Panels share one default slot. Place a newly opened panel beside (to the left of) the ones
+  // already showing in that slot and bring it to the front, so opening a second panel never
+  // hides the first. A panel the user dragged keeps the place they gave it.
+  if (el.style.display !== "block" && !el.style.left) {
+    const inSlot = [...panels.entries()].filter(([pid, other]) => pid !== id && other.style.display === "block" && !other.style.left).length;
+    el.style.right = `${16 + inSlot * 336}px`;
+  }
+  panelZ += 1;
+  el.style.zIndex = String(panelZ);
   el.style.display = "block";
 }
 
