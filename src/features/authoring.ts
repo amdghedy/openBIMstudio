@@ -8830,8 +8830,16 @@ export function applyDimensionalConstraints(): void { applyDimLocks(); }
 
 export function translateSelected(dx: number, dz: number): number {
   const ids = [...selectedIds].map(String);
-  const beforeSnap = snapshotMepParams();
   const follow = mepFollowPatches(ids, dx, dz);
+  // Undo coverage for every move (not only MEP follow-ups): snapshot the params
+  // of each element this call can touch, then record one restore command.
+  const touchedIds = new Set<string>([...ids, ...follow.map((u) => u.id)]);
+  const snapTouched = () => {
+    const m = new Map<string, any>();
+    for (const e of elements) if (touchedIds.has(e.id)) m.set(e.id, JSON.parse(JSON.stringify(e.params)));
+    return m;
+  };
+  const beforeTouched = snapTouched();
   let n = 0;
   for (const id of ids) {
     const el = elements.find((e) => e.id === id);
@@ -8845,7 +8853,7 @@ export function translateSelected(dx: number, dz: number): number {
   }
   for (const u of follow) { const fe = elements.find((e) => e.id === u.id); if (fe && !ids.includes(fe.id)) Object.assign(fe.params, u.patch); }
   if (n) {
-    if (follow.length) pushMepParamsHistory(i18nT("counts.moveElements", { n }), beforeSnap, snapshotMepParams());
+    pushMepParamsHistory(i18nT("counts.moveElements", { n }), beforeTouched, snapTouched());
     rebuild(); markDirty(); notifyAuthoringChange();
   }
   return n;
@@ -8876,6 +8884,12 @@ export function duplicateSelected(dx: number, dz: number): string[] {
     newIds.push(String(newId));
   }
   if (newIds.length) {
+    const created = elements.filter((e) => newIds.includes(String(e.id)));
+    pushHistory({
+      label: `Copy ${created.length} element${created.length === 1 ? "" : "s"}`,
+      apply: () => { for (const c of created) if (!elements.includes(c)) elements.push(c); rebuild(); markDirty(); },
+      revert: () => { for (const c of created) { const i = elements.indexOf(c); if (i >= 0) elements.splice(i, 1); } rebuild(); markDirty(); },
+    });
     rebuild();
     markDirty();
     notifyAuthoringChange();
