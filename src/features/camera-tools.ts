@@ -11,6 +11,7 @@ import { syncOrthoZoom } from "../core/ortho-zoom";
 import { setOrbitTargetKeepingView } from "../core/orbit-target";
 import { validateHome, type HomeView, type V3 } from "../modules/navigation/nav-math";
 import { uiAlert } from "../core/notify";
+import { fmtLength } from "../core/units";
 
 // legacy module-local state (formerly on window)
 // eslint-disable-next-line no-unused-vars
@@ -153,9 +154,9 @@ function refreshBoundsInfo() {
     : `near ${active?.near?.toFixed(3) ?? "?"} / far ${active?.far?.toFixed(0) ?? "?"}`;
   boundsInfoEl.innerHTML = lastSceneBox.isEmpty()
     ? "Scene: empty"
-    : `Scene: <b>${size.x.toFixed(1)} × ${size.y.toFixed(1)} × ${size.z.toFixed(1)} m</b><br>` +
+    : `Scene: <b>${fmtLength(size.x)} × ${fmtLength(size.y)} × ${fmtLength(size.z)}</b><br>` +
       `Center: ${sceneCenter.x.toFixed(1)}, ${sceneCenter.y.toFixed(1)}, ${sceneCenter.z.toFixed(1)}<br>` +
-      `Radius: ${sceneRadius.toFixed(1)} m · ${clip}`;
+      `Radius: ${fmtLength(sceneRadius)} · ${clip}`;
 }
 
 export function computeSceneBounds() {
