@@ -25,6 +25,8 @@ export interface CropRegion {
   custom?: boolean;
 }
 
+import { notifyModuleStateChanged } from "../modules/projects/module-state";
+
 const cropRegions = new Map<string, CropRegion>();
 
 let activeViewId: string | null = null;
@@ -71,6 +73,7 @@ export function setCropRegion(viewId: string, region: Partial<CropRegion>): Crop
   Object.assign(r, region);
   if (["minX", "minY", "maxX", "maxY"].some((k) => k in region)) r.custom = region.custom ?? true;
   cropRegions.set(viewId, r);
+  notifyModuleStateChanged();
   emit(viewId);
   return r;
 }
@@ -84,6 +87,7 @@ export function setCropEnabled(viewId: string, enabled: boolean): CropRegion {
 export function toggleCrop(viewId: string): boolean {
   const r = getCropRegion(viewId);
   r.enabled = !r.enabled;
+  notifyModuleStateChanged();
   emit(viewId);
   return r.enabled;
 }
@@ -157,4 +161,32 @@ export function deleteCropRegion(viewId: string): boolean {
 export function resetCropRegions(): void {
   cropRegions.clear();
   activeViewId = null;
+}
+
+/** Crop regions worth saving: only views whose crop was set or switched on. */
+export function exportCropState(): CropRegion[] | undefined {
+  const out = [...cropRegions.values()].filter((r) => r.enabled || r.custom).map((r) => ({ ...r }));
+  return out.length ? out : undefined;
+}
+
+/** Restore saved crops (null/invalid clears). Never throws and never flags the project dirty. */
+export function importCropState(data: unknown): void {
+  const before = [...cropRegions.keys()];
+  cropRegions.clear();
+  const touched = new Set<string>(before);
+  if (Array.isArray(data)) {
+    for (const raw of data as Partial<CropRegion>[]) {
+      if (!raw || typeof raw.viewId !== "string") continue;
+      const n = (v: unknown, d: number): number => (typeof v === "number" && Number.isFinite(v) ? v : d);
+      cropRegions.set(raw.viewId, {
+        viewId: raw.viewId,
+        minX: n(raw.minX, -50), minY: n(raw.minY, -50), maxX: n(raw.maxX, 50), maxY: n(raw.maxY, 50),
+        rotation: n(raw.rotation, 0),
+        enabled: raw.enabled === true,
+        custom: raw.custom === true,
+      });
+      touched.add(raw.viewId);
+    }
+  }
+  for (const id of touched) emit(id);
 }
