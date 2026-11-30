@@ -119,11 +119,12 @@ const propsPaletteOpen = () => {
 
 const bench = { label, startedAt: new Date().toISOString(), sizes, suites: {} };
 let server = null;
+let browser = null;
 
 try {
   server = await startPreview();
 
-  const browser = await chromium.launch({
+  browser = await chromium.launch({
     args: [
       "--use-gl=swiftshader",
       "--enable-precise-memory-info",
@@ -444,6 +445,8 @@ try {
   console.log(`[bench-browser] wrote ${outFile}`);
   if (errors.length) console.warn(`[bench-browser] ⚠ ${errors.length} page errors recorded`);
 } finally {
+  // Close Chromium, otherwise its pipes keep Node alive after the results are written and CI hangs until timeout.
+  if (browser) { try { await browser.close(); } catch { /* */ } }
   if (server) { try { process.kill(-server.pid); } catch { /* */ } }
 }
 
