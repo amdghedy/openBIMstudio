@@ -6,6 +6,7 @@
  */
 
 import { ctx } from "../../core/context";
+import { notifyModuleStateChanged } from "../projects/module-state";
 
 export type OptionSetId = string;
 export type OptionId = string;
@@ -50,10 +51,38 @@ class DesignOptionsStore {
     } catch { /* */ }
   }
 
+  private restoring = false;
+
+  /** Snapshot for the project document. */
+  exportState(): DesignOptionSet[] {
+    this.boot();
+    return JSON.parse(JSON.stringify([...this.sets.values()]));
+  }
+
+  /** Replace all option sets from a saved snapshot (null/invalid = none). */
+  importState(list: unknown): void {
+    this.boot();
+    this.sets.clear();
+    if (Array.isArray(list)) {
+      for (const raw of list) {
+        const x = raw as Partial<DesignOptionSet> | null;
+        if (!x || typeof x.id !== "string" || typeof x.name !== "string" || !Array.isArray(x.options)) continue;
+        const options = x.options.filter((o) => o && typeof o.id === "string" && typeof o.name === "string")
+          .map((o) => ({ id: o.id, name: o.name, isPrimary: !!o.isPrimary }));
+        if (!options.length) continue;
+        const active = options.some((o) => o.id === x.activeOptionId) ? (x.activeOptionId as string) : options[0].id;
+        this.sets.set(x.id, { id: x.id, name: x.name, options, activeOptionId: active });
+      }
+    }
+    this.restoring = true;
+    try { this.persist(); } finally { this.restoring = false; }
+  }
+
   private persist(): void {
     try {
       localStorage.setItem(STORAGE, JSON.stringify([...this.sets.values()]));
     } catch { /* */ }
+    if (!this.restoring) notifyModuleStateChanged();
     for (const cb of this.listeners) {
       try { cb(); } catch { /* */ }
     }
