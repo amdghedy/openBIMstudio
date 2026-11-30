@@ -301,7 +301,7 @@ probe shows that reading is transient post-boot settling, not retention
 ## Budget gate semantics (fail-closed)
 `node bench/check-budgets.mjs [--require bundle,import,node]` — default requires `bundle`. A required check whose input is missing, malformed, or non-finite **fails** (non-zero exit); non-required missing inputs print `SKIPPED <check>` on stderr. Import/node checks need `bench/results/{browser,node}-after.json` produced by `bench-browser.mjs` / `bench-node.mjs`; CI does not yet produce them, so only the bundle budget is a blocking release gate today. Tested by `tests/perf-budget-gate.test.cjs`.
 
-## 9. Scale target — 20,398-element IFC (`xlarge`), UNMEASURED
+## 9. Scale target — 20,398-element IFC (`xlarge`), PARTLY MEASURED (CI runner, not real hardware)
 
 ### 9.1 The target
 
@@ -418,25 +418,26 @@ freshness; once it lands, the scale-target result files fall under its
 freshness rule (≤ 7 days) and a follow-up should wire `xlarge` into the
 gate as its own suite instead of overloading the `large` import budget.
 
-### 9.5 Results: UNMEASURED
+### 9.5 Results: partly measured on a CI runner (not the §9.4 real-hardware run)
 
-| Metric | Result | Machine | Date / build |
-|---|---|---|---|
-| Load, xlarge (`loadTotalMs`) | UNMEASURED | — | — |
-| Peak heap (`heapAfterMB`) | UNMEASURED | — | — |
-| Orbit fps (`fpsOrbit.fps`) | UNMEASURED | — | — |
-| Node parse, xlarge (`parseMs.median`) | UNMEASURED | — | — |
+Measured 2026-11-30 by the manual workflow `.github/workflows/scale-target.yml` (GitHub `ubuntu-24.04` runner, shared
+vCPUs, **no GPU, Chromium on SwiftShader software GL**), on the branch that added the workflow (main at `fb4f1e45`
+plus harness fixes). Fixture SHA-256 matched the recorded `038db43b…fefae8`. Run: Actions run 46417720853. One repeat.
 
-**Status: unperformed.** No real hardware is reachable from the VM
-this work was done on (AMD EPYC shared vCPU, 1.5 shared CPUs, no
-`/dev/dri`, no GPU device of any kind; Chromium runs SwiftShader
-software GL). No measurement was run on this VM and no VM number is
-recorded anywhere in this section as if it were a real-hardware result
-— a fabricated load time / heap / fps figure would be worse than no
-figure. **Unblocker:** one run on a machine meeting the §9.4
-prerequisites, following the procedure above, by the owner (or on a
-self-hosted GPU runner). The procedure is written so that run needs no
-further instruction.
+| Metric | Result | Target (§9.3) | Machine | Reading |
+|---|---|---|---|---|
+| Elements imported (`elements`) | 20,398 | must equal 20,398 | CI runner | matches; 0 page errors |
+| Load, xlarge (`loadTotalMs`) | 9,676 ms (convert 5.5 s, fragments load 1.0 s; a second load 10.6 s) | ≤ 60 s | CI runner | within target on this runner. CPU-bound, so a reasonable indicator, but not the real-hardware run. |
+| Peak heap (`heapAfterMB`) | 475 MB (Δ 420 MB; 496 MB after a repeat load) | ≤ 1500 MB | CI runner | within target. |
+| Node parse, xlarge (`parseMs.median`) | 1,392 ms (3 runs) | informational | CI runner | recorded. |
+| Orbit fps (`fpsOrbit.fps`) | **UNMEASURED on real hardware.** SwiftShader gave 5 fps (idle 4) | ≥ 30 fps | CI runner (software GL) | **Not a result.** Software rendering says nothing about a GPU; never quote it as a baseline. |
+| Raycast / properties open | 1.26 s median (1.58 s with BVH, software GL) / 633 ms | none set | CI runner | recorded, no target; software-GL numbers. |
+
+**Status:** load time and heap are now measured and within the §9.3 targets *on a CI runner*. The fps target remains
+unperformed: it needs one run on a machine with a real GPU following §9.4. Nothing here was edited to match a result;
+the §9.3 targets are unchanged. The first dispatches on 2026-11-30 failed before measuring (Playwright does not support
+ubuntu 26.04; the harness still read `window.__obsPerf`, which no longer exists; Chromium was never closed so the job hung) —
+all three are fixed in the harness, none changed the app.
 
 ### 9.6 What passing this target would — and would not — prove
 
