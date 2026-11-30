@@ -2361,7 +2361,7 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         (ctx.features as any).openViewToolsManager?.();
       }, "List boxes"), { title: "Open the View Tools Manager panel with all scope boxes / filters / crop regions" }),
       b("crop", "Plan Region", safe(() => {
-        (window as any).__obsPlanRegion?.build?.({
+        (ctx.features as any)?.planRegion?.build?.({
           outline: [{ x: 0, z: 0 }, { x: 5, z: 0 }, { x: 5, z: 5 }, { x: 0, z: 5 }],
           viewCutPlane: 1.0,
           regionCutPlane: 1.8,

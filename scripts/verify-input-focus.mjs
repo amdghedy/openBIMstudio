@@ -88,7 +88,7 @@ const arb = read("src/core/wheel-arbiter.ts") || "";
 check("wheel", "wheel-arbiter sets authority flag", /__OBS_WHEEL_AUTHORITY\s*=\s*true/.test(arb));
 check("wheel", "wheel-arbiter normalizes deltaMode", /deltaMode/.test(arb));
 check("wheel", "wheel-arbiter ignores wheel while MMB held", /__OBS_MMB_HELD/.test(arb));
-check("wheel", "wheel-arbiter exposes __obsWheelFix", /__obsWheelFix/.test(arb));
+check("wheel", "wheel-arbiter exposes ctx.features.wheelFix", /features as Any\)\.wheelFix/.test(arb));
 
 // ---------------------------------------------------------------------------
 // C. Right-click preserves selection
@@ -110,7 +110,7 @@ const fsvc = read("src/features/focus-service.ts") || "";
 check("focus", "focus-service exports focusSelected", /export\s+(async\s+)?function\s+focusSelected/.test(fsvc));
 check("focus", "focus-service reads authored selection", /getAuthoredSelection/.test(fsvc));
 check("focus", "focus-service reads fragment selection", /getFragmentSelection/.test(fsvc));
-check("focus", "focus-service exposes __obsFocusSelected", /__obsFocusSelected/.test(fsvc));
+check("focus", "focus-service exposes ctx.features.focusSelected", /features as Any\)\.focusSelected/.test(fsvc));
 check("focus", "focus-service does NOT use picked.point", !/picked\.point/.test(fsvc));
 
 // ---------------------------------------------------------------------------
@@ -573,7 +573,7 @@ check("status-bar", "renders a tool segment", /ensureSegment\(bar, "tool"/.test(
 check("status-bar", "renders a locale segment", /ensureSegment\(bar, "locale"/.test(sbSrc));
 check("status-bar", "subscribes to selection changes", /selection\.onChange\(renderSelection\)/.test(sbSrc));
 check("status-bar", "subscribes to level changes", /levels\.onChange\(renderLevel\)/.test(sbSrc));
-check("status-bar", "exposes __obsStatusBar", /__obsStatusBar/.test(sbSrc));
+check("status-bar", "exposes ctx.features.statusBar", /features as any\)\.statusBar/.test(sbSrc));
 const mainSbSrc = read("src/main.ts") || "";
 check("status-bar", "main.ts imports setupStatusBarExtras", /setupStatusBarExtras/.test(mainSbSrc));
 check("status-bar", "main.ts boots status-bar-extras", /step\("status-bar-extras"/.test(mainSbSrc));

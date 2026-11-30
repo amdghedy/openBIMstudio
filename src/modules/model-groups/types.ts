@@ -76,5 +76,5 @@ export function setupModelGroups() {
     place: placeGroupInstance, removeInstance: removeGroupInstance,
     delete: deleteGroup, dissolve: dissolveGroup,
   };
-  console.log("[model-groups] ready. Group elements via __obsModelGroups.create(name, ids).");
+  console.log("[model-groups] ready. Group elements via the model-groups API create(name, ids).");
 }

@@ -83,5 +83,5 @@ export function setupProjectBasePoint() {
     getSurvey: getSurveyPoint, setSurvey: setSurveyPoint,
     toSurvey: projectToSurvey, toProject: surveyToProject,
   };
-  console.log("[project-base-point] ready. Configure shared coordinates via __obsBasePoint.");
+  console.log("[project-base-point] ready. Configure shared coordinates via the base-point API.");
 }
