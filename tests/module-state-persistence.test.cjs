@@ -131,4 +131,22 @@ t("worksets round-trip (ids, elements, owner, visibility) and do not flag dirty 
   assert.strictEqual(w.createWorkset("Next").id, "ws-2");
 });
 
+t("view crop regions round-trip and restore does not flag dirty", () => {
+  const c = require(path.join(base, "../features/crop-region.js"));
+  ms.restoreModuleState(null);
+  assert.strictEqual(c.exportCropState(), undefined);
+  events.length = 0;
+  c.setCropRegion("v-plan-1", { minX: 1, minY: 2, maxX: 30, maxY: 40, enabled: true });
+  assert.ok(events.includes(ms.MODULE_STATE_CHANGED_EVENT));
+  const snap4 = JSON.parse(JSON.stringify(ms.serializeModuleState()));
+  assert.strictEqual(snap4.cropRegions.length, 1);
+  ms.restoreModuleState(null);
+  assert.strictEqual(c.exportCropState(), undefined);
+  events.length = 0;
+  ms.restoreModuleState(snap4);
+  assert.ok(!events.includes(ms.MODULE_STATE_CHANGED_EVENT));
+  const r = c.getCropRegion("v-plan-1");
+  assert.deepStrictEqual([r.minX, r.maxY, r.enabled, r.custom], [1, 40, true, true]);
+});
+
 console.log(`\n${pass} passed, 0 failed`);

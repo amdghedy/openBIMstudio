@@ -10,6 +10,7 @@ import { exportKeynotesState, importKeynotesState } from "../keynotes/types";
 import { designOptionsStore } from "../design-options/design-options";
 import { phasesStore } from "../phases/phases";
 import { exportWorksetsState, importWorksetsState } from "../worksets/worksets";
+import { exportCropState, importCropState } from "../../features/crop-region";
 import { refPlanesStore } from "../ref-planes/ref-planes";
 
 const nonEmpty = (v: unknown): unknown => (Array.isArray(v) ? (v.length ? v : undefined) : v);
@@ -45,5 +46,6 @@ export function registerProjectModuleStates(): void {
     restore: (d) => refPlanesStore.importState(d),
     reset: () => refPlanesStore.importState(null),
   });
+  registerModuleState("cropRegions", { serialize: exportCropState, restore: importCropState, reset: () => importCropState(null) });
   registerModuleState("worksets", { serialize: exportWorksetsState, restore: importWorksetsState, reset: () => importWorksetsState(null) });
 }
