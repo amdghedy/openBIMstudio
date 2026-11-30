@@ -305,11 +305,33 @@ export type ProjectStatus = "active" | "on-hold" | "complete" | "archived";
 export type ProjectTemplate = "blank" | "coordination" | "mep-delivery" | "documentation" | "construction";
 export type ProjectUnits = "metric" | "imperial";
 
+// ── Stored save checksum (P0-02 residual) ─────────────────────────────────
+/**
+ * SHA-256 of the canonical serialization of the owning document
+ * (this field excluded), stamped at save time. Lets a re-read prove the
+ * stored bytes are the bytes that were saved — same-size byte corruption
+ * is otherwise invisible. See ./project-integrity.ts for the hashing
+ * invariants. Absent on projects saved before integrity checks existed.
+ */
+export interface ProjectIntegrity {
+  algorithm: "SHA-256";
+  /** Lowercase hex SHA-256 of the canonical doc serialization. */
+  docSha256: string;
+  /** updatedAt of the save that stamped this checksum. */
+  savedAt: number;
+}
+
 export interface ProjectDoc {
   id: string;
   name: string;
   createdAt: number;
   updatedAt: number;
+
+  /**
+   * Stored save checksum (P0-02 residual). Absent on legacy projects:
+   * they open with a warning and are stamped on first save.
+   */
+  integrity?: ProjectIntegrity;
 
   /** Optional enterprise/project-control metadata. */
   projectNumber?: string;

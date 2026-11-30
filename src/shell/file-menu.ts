@@ -5,6 +5,7 @@ import { ctx } from "../core/context";
 import * as store from "../modules/projects/store";
 import { getCurrentProject, saveProject, openProject, deleteProjectById, isDirty } from "../modules/projects/projects";
 import { normalizeProjectDoc } from "../modules/projects/project-schema";
+import { checkProjectDocIntegrity, stampProjectIntegrity } from "../modules/projects/project-integrity";
 import { safeLoad, LegacyProjectJsonSchema } from "../core/safeLoad";
 import { showHome } from "./home-screen";
 import { captureThumbnail } from "../modules/issues/issues";
@@ -93,6 +94,9 @@ async function saveAs() {
   copy.id = uid();
   copy.name = name;
   copy.createdAt = copy.updatedAt = Date.now();
+  // The copy's checksum describes the original — stamp a fresh one
+  // (repairing to the stored form first) so the copy opens verified.
+  await stampProjectIntegrity(copy);
   const blobs = await store.getModelBlobs(cur.id);
   // Document + payloads in one transaction: the copy can never exist with
   // metadata whose model payloads were not written.
@@ -155,13 +159,22 @@ async function importProjectFile() {
       if (!loaded.ok) {
         throw new Error(`Project JSON rejected (${loaded.error.stage}): ${loaded.error.issues.join("; ")}`);
       }
-      // The schema gate runs before the migration/normalization layer and before storage.
+      // Stored checksum: a .obs.json export carries one — prove the
+      // file's bytes hash to it before trusting the import. Checked on
+      // the raw file doc, before normalization can change it.
       const raw = loaded.value;
+      if ((await checkProjectDocIntegrity(raw)) === "mismatch") {
+        throw new Error("The project file failed its integrity check — its stored checksum does not match its contents, so the file may be corrupted and was not imported.");
+      }
+      // The schema gate runs before the migration/normalization layer and before storage.
       const parsed = normalizeProjectDoc(raw);
       if (!parsed.ok) {
         throw new Error(`The file contains invalid project data and was not imported. ${parsed.fatal}` +
           (parsed.issues.length ? `\n· ${parsed.issues.join("\n· ")}` : ""));
       }
+      // Normalization may change the doc — stamp a fresh checksum over
+      // the stored form so the imported copy opens verified.
+      await stampProjectIntegrity(parsed.doc);
       await store.putProject(parsed.doc);
       await openProject(parsed.doc.id);
     } catch (e: any) { uiAlert(`Open project file failed: ${e?.message ?? e}`); }
