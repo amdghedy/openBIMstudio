@@ -1,0 +1,58 @@
+name: Scale target (manual measurement)
+
+# Measures the 20,398-element IFC scale target (bench/BENCHMARKS.md section 9) on a GitHub runner and uploads the raw
+# JSON. Manual only: it is slow and the numbers are software-rendered (SwiftShader), so fps is NOT a hardware figure.
+# Load time and heap are real measurements of the production pipeline. Nothing here edits the targets.
+on:
+  workflow_dispatch:
+    inputs:
+      repeats:
+        description: "bench-browser repeats"
+        default: "1"
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: Measure xlarge (20,398 elements)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --legacy-peer-deps
+      - run: npm run build
+      - run: npm run bench:fixtures
+      - name: Fixture identity
+        run: |
+          sha256sum bench/fixtures/xlarge.ifc | tee bench/results-fixture-sha.txt
+          grep -c "^#" bench/fixtures/xlarge.ifc || true
+      - run: npm i --no-save @playwright/test@1.57.0 && npx playwright install --with-deps chromium
+      - name: Browser bench (xlarge)
+        run: npm run bench:browser -- --label scale-target --sizes xlarge --repeats "${{ inputs.repeats }}"
+      - name: Node parse bench
+        run: npm run bench:node -- --label scale-target
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Scale target (xlarge)"
+            echo '```'
+            cat bench/results-fixture-sha.txt 2>/dev/null || true
+            node -e "const f='bench/results/browser-scale-target.json';const j=JSON.parse(require('fs').readFileSync(f,'utf8'));const x=(j.suites||{})['ifc-load']?.xlarge;console.log(JSON.stringify(x,null,2))" 2>&1 || echo "no browser result"
+            node -e "const f='bench/results/node-scale-target.json';const j=JSON.parse(require('fs').readFileSync(f,'utf8'));console.log(JSON.stringify((j.suites||{})['ifc-parse']?.xlarge,null,2))" 2>&1 || echo "no node result"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scale-target-results
+          path: |
+            bench/results/browser-scale-target.json
+            bench/results/node-scale-target.json
+            bench/results-fixture-sha.txt
+          if-no-files-found: warn
