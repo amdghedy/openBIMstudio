@@ -198,6 +198,7 @@
     "test:validation-gate": "node tests/validation-gate.test.cjs",
     "test:validator-holes": "node tests/validator-holes.test.cjs",
     "test:boolean-postcondition": "node tests/boolean-postcondition.test.cjs",
+    "test:kernel-invariants": "node tests/kernel-boolean-invariants.test.cjs",
     "test:solid-bvh": "node tests/solid-bvh.test.cjs",
     "test:seed-families": "node tests/seed-families.test.cjs",
     "test:seed-catalog-dedup": "node tests/seed-catalog-dedup.test.cjs",
