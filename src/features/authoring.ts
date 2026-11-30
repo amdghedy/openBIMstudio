@@ -6840,6 +6840,7 @@ export function runUndoable<T>(label: string, fn: () => T, changed?: (r: T) => b
   const did = changed ? changed(r) : typeof r === "number" ? r > 0 : true;
   if (!did) return r;
   const after = snap();
+  markDirty(); // the wrapped edit may not have flagged the project dirty (autosave would skip it)
   const restore = (st: ReturnType<typeof snap>) => {
     elements.length = 0;
     for (const e of st.order) elements.push(e);
