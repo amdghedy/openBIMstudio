@@ -3788,7 +3788,7 @@ async function createAuthoredLinear(x1: number, z1: number, x2: number, z2: numb
     // here left a stale "click next point" hint over a cancelled tool.
     if (planMode === "linear") {
       footerStatus(
-        `${planLinearType} · ${Math.hypot(x2 - x1, z2 - z1).toFixed(2)} m · click next point (Enter/Esc to finish)`,
+        `${planLinearType} · ${fmtLength(Math.hypot(x2 - x1, z2 - z1))} · click next point (Enter/Esc to finish)`,
       );
     }
   } catch (err) {
@@ -5245,7 +5245,7 @@ window.addEventListener("mousemove", (e) => {
           if (e.shiftKey) { planCursor = constrainOrtho(planDrawStart, planCursor); planSnap = null; }
           if (!planTypedLength) {
             const len = Math.hypot(planCursor.x - planDrawStart.x, planCursor.z - planDrawStart.z);
-            footerStatus(`${planLinearType}  length ${len.toFixed(3)} m  angle ${angleDeg(planDrawStart, planCursor).toFixed(1)}°${e.shiftKey ? "  (ortho)" : ""}${planOverrideFooterSuffix()}`);
+            footerStatus(`${planLinearType}  length ${fmtLength(len)}  angle ${angleDeg(planDrawStart, planCursor).toFixed(1)}°${e.shiftKey ? "  (ortho)" : ""}${planOverrideFooterSuffix()}`);
           }
         }
       }
@@ -5489,7 +5489,7 @@ async function regenerateNow() {
 function populateLevels() {
   const levels = listAvailableLevels();
   levelSelect.innerHTML = levels
-    .map((l, i) => `<option value="${i}">${escapeHtml(l.name)} (+${l.elevation.toFixed(2)} m)</option>`)
+    .map((l, i) => `<option value="${i}">${escapeHtml(l.name)} (+${fmtLength(l.elevation)})</option>`)
     .join("");
 }
 
