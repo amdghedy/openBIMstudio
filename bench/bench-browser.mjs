@@ -132,6 +132,14 @@ try {
     ],
   });
   const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+  // The perf API moved off window (it is registered on ctx.features.perf). Keep the harness reading the same names by
+  // aliasing window.__obsPerf to the typed registration through the __OBS_CTX__ bridge. Harness-only: no app change.
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "__obsPerf", {
+      configurable: true,
+      get: () => (window.__OBS_CTX__ && window.__OBS_CTX__.features && window.__OBS_CTX__.features.perf) || undefined,
+    });
+  });
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e?.message ?? e)));
 

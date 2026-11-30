@@ -179,5 +179,15 @@ t("hover gate: stale highlight cleared exactly once at drag start", () => {
   assert.deepStrictEqual(hoverGate(1, true, 1), { pick: false, clearStale: false });
 });
 
+t("bench-browser reads the perf API through ctx.features.perf (the window global no longer exists)", () => {
+  const fs = require("fs"), path = require("path");
+  const bench = fs.readFileSync(path.join(__dirname, "..", "bench", "bench-browser.mjs"), "utf8");
+  const boot = fs.readFileSync(path.join(__dirname, "..", "src", "critical-gaps-boot.ts"), "utf8");
+  assert.ok(/ctx\.features as Any\)\.perf = svc/.test(boot), "app still registers ctx.features.perf");
+  assert.ok(/window\.__OBS_CTX__[\s\S]{0,80}features[\s\S]{0,20}perf/.test(bench), "harness aliases __obsPerf to ctx.features.perf");
+  const src = fs.readdirSync(path.join(__dirname, "..", "src"), { recursive: true }).filter((f) => String(f).endsWith(".ts"));
+  assert.ok(!src.some((f) => /window\.__obsPerf\s*=/.test(fs.readFileSync(path.join(__dirname, "..", "src", String(f)), "utf8"))), "if the app defines window.__obsPerf again, drop the alias");
+});
+
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`);
 process.exit(fail ? 1 : 0);
