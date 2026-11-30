@@ -1207,7 +1207,8 @@ bim-panel-section > * { min-width: 0; max-width: 100%; }
   top: 0;
   left: 50%;
   transform: translateX(-50%);
-  width: min(96%, 1180px);
+  width: fit-content;
+  max-width: min(96%, 1180px);
   min-height: 30px;
   display: flex;
   align-items: center;
@@ -1236,7 +1237,8 @@ bim-panel-section > * { min-width: 0; max-width: 100%; }
   top: 35px;
   left: 50%;
   transform: translateX(-50%);
-  width: min(96%, 1180px);
+  width: fit-content;
+  max-width: min(96%, 1180px);
   min-height: 32px;
   display: flex;
   align-items: center;
@@ -1250,6 +1252,8 @@ bim-panel-section > * { min-width: 0; max-width: 100%; }
   pointer-events: auto;
 }
 .obs-bim-options[data-visible="0"] { display:none; }
+/* Sit under floating/docked panels (family browser z 58) so the bars never cover panel headers or close buttons. */
+.obs-bim-contextual, .obs-bim-options { z-index: 55; }
 .obs-bim-viewbar[data-visible="0"] { display:none !important; }
 .obs-options-title, .obs-rv-options-title {
   min-width: 80px;
