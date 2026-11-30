@@ -128,6 +128,56 @@ HOST=0.0.0.0 OBS_SERVER_TOKEN=<long random value> \
 - Never expose it beyond a trusted network without HTTPS (reverse proxy) and
   a token (`SECURITY.md`). Non-loopback bind without a strong token (≥16
   chars) and an explicit origin list makes the process exit at startup.
+
+### 4.4a Per-user accounts (P0-03 G1/G8, 2026-11-29)
+
+The collab server has operator-managed per-user tokens in addition to the
+master `OBS_SERVER_TOKEN` (which still authenticates as the operator/admin
+identity `__operator__`). Each user holds one long-lived Bearer token
+(`usr_` + 64 hex chars); only its SHA-256 hash is stored, in
+`<dataDir>/users.json` (override with `OBS_USERS_FILE`). The client sends
+the personal token in the same `Authorization: Bearer` header — no
+transport change — and the server assigns the role from the join response.
+
+```bash
+# Create a user (admin only). The raw token is returned ONCE — give it to
+# the user now; it is never stored raw and never listed again.
+curl -X POST http://127.0.0.1:4000/api/admin/users \
+  -H "Authorization: Bearer $OBS_SERVER_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Alice"}'
+# -> {"id": "u_...", "name": "Alice", "admin": false, "token": "usr_..."}
+
+# List users (no hashes, no tokens), disable/re-enable a user, grant a
+# project role, re-grant a central room role:
+curl http://127.0.0.1:4000/api/admin/users -H "Authorization: Bearer $OBS_SERVER_TOKEN"
+curl -X POST http://127.0.0.1:4000/api/admin/users/u_.../disable \
+  -H "Authorization: Bearer $OBS_SERVER_TOKEN" -d '{"disabled": true}'
+curl -X POST http://127.0.0.1:4000/api/admin/projects/<projectId>/members \
+  -H "Authorization: Bearer $OBS_SERVER_TOKEN" -d '{"userId": "u_...", "role": "editor"}'
+curl -X POST http://127.0.0.1:4000/api/admin/rooms/<room>/members \
+  -H "Authorization: Bearer $OBS_SERVER_TOKEN" -d '{"userId": "u_...", "role": "viewer"}'
+```
+
+- **Lost token:** there is no recovery — create a new user (or re-create the
+  account) and give the new token to the user; the old hash stays valid
+  until the account is disabled, so disable the old account if the token
+  may have leaked.
+- **Disable takes effect on the next request** — an already-connected
+  central session keeps its role until it re-joins; its SSE stream stops
+  receiving `central-op` frames once it is no longer a member.
+- **Legacy projects** (no owner, no members — created before per-user auth
+  or while tokenless) are readable by any authenticated user and are
+  **claimed by their first writer**, who becomes the owner. To migrate
+  deliberately instead, use `POST /api/admin/projects/:id/members` with
+  `role: "owner"` before anyone writes.
+- **Viewer members** can read and watch but cannot write, mint share
+  links, or resolve agent orders. **Share guests** join central with the
+  share's role (view/edit), never owner.
+- **Rate limits and quotas are still per IP, not per user** — a user
+  behind a shared NAT shares that IP's budget. Agent orders are still
+  broadcast to every connected studio; treat a studio session as an
+  operator session.
 - Data lives in `OBS_DATA_DIR` (default `server/data/`); the server backs up
   `projects.json`/`rooms.json` before every write (newest 5, `server/backup.mjs`).
 - Uploads: model/drawing types only, sanitised names, 24 h retention.
