@@ -79,6 +79,7 @@ import { hostGeometryFromElement } from "../modules/families/family-hosting";
 import type { AuthoredElement } from "../modules/projects/types";
 import { ParameterEngine, type ParameterDefinition } from "../modules/parameter-engine";
 import type { GeometryDiagnostic } from "../modules/solid-kernel/validate";
+import { fmtLength } from "../core/units";
 
 type Any = Record<string, any>;
 /** Browser window handle — guarded so the compiled module also loads in
@@ -1641,7 +1642,7 @@ export async function openHostedOpeningDialog(): Promise<void> {
   const L = Math.hypot((p.end![0] - p.start![0]), (p.end![1] - p.start![1]));
   const r = await openFormModal({
     title: "Hosted Opening (v68 Hosting Engine)",
-    subtitle: `Host: ${host.name ?? host.id} (${L.toFixed(2)} m) — validated placement with overlap detection`,
+    subtitle: `Host: ${host.name ?? host.id} (${fmtLength(L)}) — validated placement with overlap detection`,
     fields: [
       { kind: "select", key: "host", label: "Host wall", default: host.id,
         options: walls.map((x) => [x.id, x.name ?? x.id] as [string, string]) },
@@ -1670,10 +1671,10 @@ export async function openHostedOpeningDialog(): Promise<void> {
     const placement = placeOpening(h, opening);
     showReportCard("Opening Placed", [
       ["Host", String(r.host)],
-      ["Centre s", `${opening.s.toFixed(2)} m (host L = ${L.toFixed(2)} m)`],
-      ["Size", `${opening.width} × ${opening.height} m @ sill ${opening.sillHeight} m`],
+      ["Centre s", `${fmtLength(opening.s)} (host L = ${fmtLength(L)})`],
+      ["Size", `${fmtLength(opening.width)} × ${fmtLength(opening.height)} @ sill ${fmtLength(opening.sillHeight)}`],
       ["World centre", `(${placement.center[0].toFixed(2)}, ${placement.center[1].toFixed(2)})`],
-      ["Elevation range", `${placement.zStart.toFixed(2)} – ${placement.zEnd.toFixed(2)} m`],
+      ["Elevation range", `${fmtLength(placement.zStart)} – ${fmtLength(placement.zEnd)}`],
     ], "Placement validated against host length and layer bounds by the hosting engine.");
     notify("success", `Opening placed on ${host.name ?? host.id}`);
   } catch (e) {
@@ -1760,9 +1761,9 @@ export async function openHostFamilyDialog(): Promise<void> {
       ["Instance", instance.name ?? instance.id],
       ["Host", `${hostEl.name ?? hostEl.id} (${kind})`],
       ["Attachment", kind === "wall"
-        ? `s = ${Number(a.s ?? 0).toFixed(2)} m · elevation ${Number(a.elevation ?? 0).toFixed(2)} m · offset ${Number(a.offset ?? 0).toFixed(2)} m`
-        : `u = ${Number(a.u ?? 0).toFixed(2)} m · v = ${Number(a.v ?? 0).toFixed(2)} m · offset ${Number(a.offset ?? 0).toFixed(2)} m`],
-      ["World position", `(${placement.point[0].toFixed(2)}, ${placement.point[1].toFixed(2)}) @ ${placement.elevation.toFixed(2)} m`],
+        ? `s = ${fmtLength(Number(a.s ?? 0))} · elevation ${fmtLength(Number(a.elevation ?? 0))} · offset ${fmtLength(Number(a.offset ?? 0))}`
+        : `u = ${fmtLength(Number(a.u ?? 0))} · v = ${fmtLength(Number(a.v ?? 0))} · offset ${fmtLength(Number(a.offset ?? 0))}`],
+      ["World position", `(${placement.point[0].toFixed(2)}, ${placement.point[1].toFixed(2)}) @ ${fmtLength(placement.elevation)}`],
       ["Facing", `${placement.rotation.toFixed(1)}°`],
     ], "The instance now follows its host: move the host and the instance is re-derived from the host geometry.");
     notify("success", `Hosted ${instance.name ?? instance.id} on ${hostEl.name ?? hostEl.id}`);
