@@ -6,6 +6,7 @@
 import { ctx } from "../../core/context";
 import { notify } from "../../core/notify";
 import { promptLine } from "../../features/form-modal";
+import { undoable } from "../../core/undoable";
 
 type Any = Record<string, any>;
 function auth(): Any | null { return (ctx.features as Any)?.authoring ?? null; }
@@ -30,7 +31,7 @@ export async function renameSelectionInteractive(): Promise<number> {
   return renameSelection(n ?? undefined);
 }
 
-export function renameSelection(name?: string): number {
+function renameSelectionImpl(name?: string): number {
   const ids = selIds();
   if (!ids.length) { notify("warn", "Select elements first"); return 0; }
   if (name == null || name === "") return 0;
@@ -205,4 +206,8 @@ export function setupCriticalWorkflowPack13(): void {
     for (const [id, label, run] of cmds) registerCommand({ id, label, category: "Critical gaps", run });
   }).catch(() => { /* */ });
   console.log("[workflow-pack-13] 10 edit/review commands ready");
+}
+
+export function renameSelection(name?: string) {
+  return undoable('Rename', () => renameSelectionImpl(name));
 }

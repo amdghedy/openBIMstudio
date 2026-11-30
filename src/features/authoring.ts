@@ -6824,6 +6824,39 @@ function withParamHistory<T>(label: string, fn: () => T, didChange: (r: T) => bo
   return r;
 }
 
+/**
+ * Generic undo wrapper for element-editing helpers that live outside this
+ * file (modify packs, wall types). Snapshots every element's params, properties,
+ * name and type plus the element list itself, runs fn, and records one command
+ * when fn reports a change (default: a number result > 0, any other result = changed).
+ */
+export function runUndoable<T>(label: string, fn: () => T, changed?: (r: T) => boolean): T {
+  const snap = () => ({
+    order: elements.slice(),
+    data: new Map(elements.map((e) => [e, JSON.parse(JSON.stringify({ params: e.params, properties: e.properties ?? null, name: e.name, type: e.type }))] as [AuthoredElement, any])),
+  });
+  const before = snap();
+  const r = fn();
+  const did = changed ? changed(r) : typeof r === "number" ? r > 0 : true;
+  if (!did) return r;
+  const after = snap();
+  markDirty(); // the wrapped edit may not have flagged the project dirty (autosave would skip it)
+  const restore = (st: ReturnType<typeof snap>) => {
+    elements.length = 0;
+    for (const e of st.order) elements.push(e);
+    for (const [e, d] of st.data) {
+      const c = JSON.parse(JSON.stringify(d));
+      e.params = c.params;
+      if (c.properties == null) delete (e as any).properties; else e.properties = c.properties;
+      e.name = c.name;
+      (e as any).type = c.type;
+    }
+    rebuild(); markDirty(); notifyAuthoringChange();
+  };
+  pushHistory({ label, apply: () => restore(after), revert: () => restore(before) });
+  return r;
+}
+
 /** Set the same parameter(s) on every selected, unpinned element (Modify options bar). One undo step. */
 export function editSelectedParams(patch: Record<string, number>): { changed: number; failed: string[] } {
   const ids = [...selectedIds].filter((id) => !elements.find((e) => e.id === id)?.properties?.pinned);
@@ -6920,17 +6953,19 @@ export function createSimilarFromSelection(): string | null {
 export function joinSelectedWalls(): number {
   const walls = elements.filter((el) => selectedIds.has(el.id) && el.type === "wall" && !el.properties?.pinned);
   if (!walls.length) return 0;
-  let changed = 0;
-  for (const wall of walls) {
-    const before = JSON.stringify(wall.params);
-    autoJoinWallToNeighbors(wall.id);
-    if (before !== JSON.stringify(wall.params)) changed += 1;
-  }
-  if (changed) {
-    markDirty();
-    notifyAuthoringChange();
-  }
-  return changed;
+  return withParamHistory("Join walls", () => {
+    let changed = 0;
+    for (const wall of walls) {
+      const before = JSON.stringify(wall.params);
+      autoJoinWallToNeighbors(wall.id);
+      if (before !== JSON.stringify(wall.params)) changed += 1;
+    }
+    if (changed) {
+      markDirty();
+      notifyAuthoringChange();
+    }
+    return changed;
+  }, (c) => c > 0);
 }
 
 export function splitSelectedAtMidpoint(): number {
@@ -8482,7 +8517,7 @@ export function setupAuthoring() {
     getElementWorldBox,
     getAuthoredGroup,
 
-    pinSelected, editSelectedParams, applyElementParamChange, reverseSelected, addWallSweepToSelected, clearWallSweepsSelected,
+    pinSelected, editSelectedParams, runUndoable, applyElementParamChange, reverseSelected, addWallSweepToSelected, clearWallSweepsSelected,
     createSimilarFromSelection,
     splitSelectedAtMidpoint,
     joinSelectedWalls,
@@ -8902,19 +8937,21 @@ export function rotateSelected(px: number, pz: number, angleRadians: number): nu
     px + (x - px) * cos - (z - pz) * sin,
     pz + (x - px) * sin + (z - pz) * cos,
   ];
-  const ids = [...selectedIds].map(String);
-  let n = 0;
-  for (const id of ids) {
-    const el = elements.find((e) => String((e as any).id) === id);
-    if (!el) continue;
-    const p = (el as any).params;
-    if (Array.isArray(p.start) && p.start.length === 2) p.start = rot(p.start[0], p.start[1]);
-    if (Array.isArray(p.end) && p.end.length === 2) p.end = rot(p.end[0], p.end[1]);
-    if (Array.isArray(p.point) && p.point.length === 2) p.point = rot(p.point[0], p.point[1]);
-    if (Array.isArray(p.polygon)) p.polygon = p.polygon.map(([x, z]: [number, number]) => rot(x, z));
-    if (typeof p.rotation === "number") p.rotation += angleRadians;
-    n++;
-  }
-  if (n) { rebuild(); markDirty(); notifyAuthoringChange(); }
-  return n;
+  return withParamHistory("Rotate", () => {
+    const ids = [...selectedIds].map(String);
+    let n = 0;
+    for (const id of ids) {
+      const el = elements.find((e) => String((e as any).id) === id);
+      if (!el) continue;
+      const p = (el as any).params;
+      if (Array.isArray(p.start) && p.start.length === 2) p.start = rot(p.start[0], p.start[1]);
+      if (Array.isArray(p.end) && p.end.length === 2) p.end = rot(p.end[0], p.end[1]);
+      if (Array.isArray(p.point) && p.point.length === 2) p.point = rot(p.point[0], p.point[1]);
+      if (Array.isArray(p.polygon)) p.polygon = p.polygon.map(([x, z]: [number, number]) => rot(x, z));
+      if (typeof p.rotation === "number") p.rotation += angleRadians;
+      n++;
+    }
+    if (n) { rebuild(); markDirty(); notifyAuthoringChange(); }
+    return n;
+  }, (c) => c > 0);
 }

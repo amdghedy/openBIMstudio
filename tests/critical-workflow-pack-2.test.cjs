@@ -64,6 +64,7 @@ let validationDiagnostics = [];
 const ctxStub = { features: {} };
 const stubs = {
   "../../core/context": { ctx: ctxStub },
+  "../../core/undoable": { undoable: (_label, fn) => fn() },
   "../../core/notify": { notify: (kind, message) => notifications.push({ kind, message }) },
   "./authored-ifc": { exportAuthoredToIfc: () => {} },
   "../native-bim/model-validation": {

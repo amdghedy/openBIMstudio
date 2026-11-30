@@ -17,6 +17,7 @@ import { exportAuthoredToIfc } from "./authored-ifc";
 import { validateNativeModel } from "../native-bim/model-validation";
 import { registerCommand } from "../../features/command-palette";
 import type { AuthoredElement } from "../projects/types";
+import { undoable } from "../../core/undoable";
 
 type Any = Record<string, any>;
 
@@ -210,7 +211,7 @@ export function exportModelJson(): void {
 
 /* ── 5. Ortho walls ──────────────────────────────────────────────── */
 
-export function orthoWalls(toleranceDeg = 8): number {
+function orthoWallsImpl(toleranceDeg = 8): number {
   const els = elements();
   let n = 0;
   for (const el of els) {
@@ -317,7 +318,7 @@ export function selectSimilar(): number {
 
 /* ── 10. Purge degenerate ────────────────────────────────────────── */
 
-export function purgeUnused(): number {
+function purgeUnusedImpl(): number {
   const a = authoring();
   const els = elements();
   const remove: string[] = [];
@@ -384,4 +385,12 @@ export function setupCriticalWorkflowPack2(): void {
     } catch { /* */ }
   }
   console.log("[workflow-pack-2] QA / exchange / modify commands registered in the palette");
+}
+
+export function orthoWalls(toleranceDeg = 8) {
+  return undoable('Ortho walls', () => orthoWallsImpl(toleranceDeg));
+}
+
+export function purgeUnused() {
+  return undoable('Purge degenerate elements', () => purgeUnusedImpl());
 }
