@@ -6824,6 +6824,38 @@ function withParamHistory<T>(label: string, fn: () => T, didChange: (r: T) => bo
   return r;
 }
 
+/**
+ * Generic undo wrapper for element-editing helpers that live outside this
+ * file (modify packs, wall types). Snapshots every element's params, properties,
+ * name and type plus the element list itself, runs fn, and records one command
+ * when fn reports a change (default: a number result > 0, any other result = changed).
+ */
+export function runUndoable<T>(label: string, fn: () => T, changed?: (r: T) => boolean): T {
+  const snap = () => ({
+    order: elements.slice(),
+    data: new Map(elements.map((e) => [e, JSON.parse(JSON.stringify({ params: e.params, properties: e.properties ?? null, name: e.name, type: e.type }))] as [AuthoredElement, any])),
+  });
+  const before = snap();
+  const r = fn();
+  const did = changed ? changed(r) : typeof r === "number" ? r > 0 : true;
+  if (!did) return r;
+  const after = snap();
+  const restore = (st: ReturnType<typeof snap>) => {
+    elements.length = 0;
+    for (const e of st.order) elements.push(e);
+    for (const [e, d] of st.data) {
+      const c = JSON.parse(JSON.stringify(d));
+      e.params = c.params;
+      if (c.properties == null) delete (e as any).properties; else e.properties = c.properties;
+      e.name = c.name;
+      (e as any).type = c.type;
+    }
+    rebuild(); markDirty(); notifyAuthoringChange();
+  };
+  pushHistory({ label, apply: () => restore(after), revert: () => restore(before) });
+  return r;
+}
+
 /** Set the same parameter(s) on every selected, unpinned element (Modify options bar). One undo step. */
 export function editSelectedParams(patch: Record<string, number>): { changed: number; failed: string[] } {
   const ids = [...selectedIds].filter((id) => !elements.find((e) => e.id === id)?.properties?.pinned);
@@ -8484,7 +8516,7 @@ export function setupAuthoring() {
     getElementWorldBox,
     getAuthoredGroup,
 
-    pinSelected, editSelectedParams, applyElementParamChange, reverseSelected, addWallSweepToSelected, clearWallSweepsSelected,
+    pinSelected, editSelectedParams, runUndoable, applyElementParamChange, reverseSelected, addWallSweepToSelected, clearWallSweepsSelected,
     createSimilarFromSelection,
     splitSelectedAtMidpoint,
     joinSelectedWalls,

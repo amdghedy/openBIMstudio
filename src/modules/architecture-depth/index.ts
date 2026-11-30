@@ -11,6 +11,7 @@ import { getJoinsCleanupService } from "../joins-cleanup";
 import { ctx } from "../../core/context";
 import { WALL_TYPE_PRESETS, getWallTypePreset, listWallTypePresets, type WallTypePreset } from "./wall-types";
 import { expandStackedWall, validateStackedWall, type StackedWallDef } from "../wall-join/stacked-wall";
+import { undoable } from "../../core/undoable";
 
 type Any = Record<string, any>;
 
@@ -152,7 +153,7 @@ function rebuildAuthoring(a: Any): void {
   }
 }
 
-export function applyWallTypeToElement(elementId: string, presetId: string): boolean {
+function applyWallTypeToElementImpl(elementId: string, presetId: string): boolean {
   const preset = getWallTypePreset(presetId);
   if (!preset) return false;
   const a = auth();
@@ -175,7 +176,7 @@ export function applyWallTypeToElement(elementId: string, presetId: string): boo
 }
 
 /** Apply one catalog type to many walls / curtain walls (single rebuild). */
-export function applyWallTypeToElements(elementIds: string[], presetId: string): number {
+function applyWallTypeToElementsImpl(elementIds: string[], presetId: string): number {
   const preset = getWallTypePreset(presetId);
   if (!preset || !elementIds.length) return 0;
   const a = auth();
@@ -350,3 +351,11 @@ function registerStackedWallCommand(): void {
 
 export { WALL_TYPE_PRESETS, getWallTypePreset, listWallTypePresets } from "./wall-types";
 export type { WallTypePreset } from "./wall-types";
+
+export function applyWallTypeToElement(elementId: string, presetId: string) {
+  return undoable("Change wall type", () => applyWallTypeToElementImpl(elementId, presetId), (r) => r === true);
+}
+
+export function applyWallTypeToElements(elementIds: string[], presetId: string) {
+  return undoable('Change wall type', () => applyWallTypeToElementsImpl(elementIds, presetId));
+}
