@@ -130,6 +130,7 @@ import { setupOptionsBar } from "./options-bar";
 import { promptLine, confirmDialog } from "./form-modal";
 import { fmtLength } from "../core/units";
 import { scheduleAutoSolve } from "./constraint-solver";
+import { notifyModuleStateChanged, registerModuleState } from "../modules/projects/module-state";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Types
@@ -399,32 +400,70 @@ function toastGuardRefusals(action: string, refused: Array<{ name: string; reaso
   } catch { /* toast is cosmetic */ }
 }
 
+function makeFactoryTypeDefaults(type: string): TypeDefaults {
+  const defaults = DEFAULTS[type] ?? { height: 1, thickness: 0.2 };
+  const d: TypeDefaults = {
+    params: { ...defaults },
+    properties: {},
+    color: COLORS[type] ?? "#cccccc",
+  };
+  // Architectural default: compound exterior wall (finish | core | finish)
+  // Format consumed by parseWallLayers / buildCompoundWall.
+  if (type === "wall") {
+    d.params.thickness = d.params.thickness ?? 0.255;
+    d.properties.layers =
+      "Exterior Finish 0.025|#c4b59a; Structure Core 0.20|#a8a29e; Interior Finish 0.03|#e7e5e4";
+    d.name = d.name || "Basic Wall: Compound Exterior";
+  }
+  if (type === "curtain-wall") {
+    d.params.thickness = 0.12;
+    d.name = d.name || "Curtain Wall: System Panel";
+    d.properties.system = "mullion-panel";
+  }
+  return d;
+}
+
 export function getTypeDefaults(type: string): TypeDefaults {
   let d = typeDefaults.get(type);
   if (!d) {
-    const defaults = DEFAULTS[type] ?? { height: 1, thickness: 0.2 };
-    d = {
-      params: { ...defaults },
-      properties: {},
-      color: COLORS[type] ?? "#cccccc",
-    };
-    // Architectural default: compound exterior wall (finish | core | finish)
-    // Format consumed by parseWallLayers / buildCompoundWall.
-    if (type === "wall") {
-      d.params.thickness = d.params.thickness ?? 0.255;
-      d.properties.layers =
-        "Exterior Finish 0.025|#c4b59a; Structure Core 0.20|#a8a29e; Interior Finish 0.03|#e7e5e4";
-      d.name = d.name || "Basic Wall: Compound Exterior";
-    }
-    if (type === "curtain-wall") {
-      d.params.thickness = 0.12;
-      d.name = d.name || "Curtain Wall: System Panel";
-      d.properties.system = "mullion-panel";
-    }
+    d = makeFactoryTypeDefaults(type);
     typeDefaults.set(type, d);
   }
   return d;
 }
+
+/** Type defaults the user changed, for the project file (undefined when all are factory values). */
+export function exportTypeDefaultsState(): Record<string, TypeDefaults> | undefined {
+  const out: Record<string, TypeDefaults> = {};
+  for (const [type, d] of typeDefaults) {
+    if (JSON.stringify(d) !== JSON.stringify(makeFactoryTypeDefaults(type))) out[type] = JSON.parse(JSON.stringify(d));
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** Restore saved type defaults; null/invalid returns every type to factory values. Never throws. */
+export function importTypeDefaultsState(data: unknown): void {
+  typeDefaults.clear();
+  if (data && typeof data === "object" && !Array.isArray(data)) {
+    for (const [type, raw] of Object.entries(data as Record<string, Partial<TypeDefaults>>)) {
+      if (!raw || typeof raw !== "object") continue;
+      const f = makeFactoryTypeDefaults(type);
+      typeDefaults.set(type, {
+        params: { ...f.params, ...(raw.params && typeof raw.params === "object" ? raw.params : {}) },
+        properties: { ...f.properties, ...(raw.properties && typeof raw.properties === "object" ? raw.properties : {}) },
+        name: typeof raw.name === "string" ? raw.name : f.name,
+        color: typeof raw.color === "string" ? raw.color : f.color,
+      });
+    }
+  }
+  notifyAuthoringChange();
+}
+
+registerModuleState("typeDefaults", {
+  serialize: exportTypeDefaultsState,
+  restore: importTypeDefaultsState,
+  reset: () => importTypeDefaultsState(null),
+});
 
 export function setTypeDefault(
   type: string,
@@ -438,6 +477,7 @@ export function setTypeDefault(
   else if (key === "name") d.name = value;
   else if (key === "color") d.color = value;
   typeDefaults.set(type, d);
+  notifyModuleStateChanged();
   notifyAuthoringChange();
 }
 
@@ -765,12 +805,8 @@ export function setMepJustification(v: HJustification) { mepJustification = v; }
  * built-in factory values. Used by the modeling panel's Reset action.
  */
 export function resetTypeDefaults(type: string): void {
-  const defaults = DEFAULTS[type] ?? { height: 1, thickness: 0.2 };
-  typeDefaults.set(type, {
-    params: { ...defaults },
-    properties: {},
-    color: COLORS[type] ?? "#cccccc",
-  });
+  typeDefaults.set(type, makeFactoryTypeDefaults(type));
+  notifyModuleStateChanged();
   if (type === "wall" || type === "curtain-wall") {
     wallLocationLine = "wall-centerline";
     wallOffset = 0;

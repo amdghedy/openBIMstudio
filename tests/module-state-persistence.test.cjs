@@ -149,4 +149,14 @@ t("view crop regions round-trip and restore does not flag dirty", () => {
   assert.deepStrictEqual([r.minX, r.maxY, r.enabled, r.custom], [1, 40, true, true]);
 });
 
+t("type defaults are registered for project save and flag changes (source contract)", () => {
+  const src = fs.readFileSync(path.join(root, "src/features/authoring.ts"), "utf8");
+  assert.ok(/registerModuleState\("typeDefaults",\s*\{[^}]*exportTypeDefaultsState[^}]*importTypeDefaultsState/s.test(src));
+  const set = src.slice(src.indexOf("export function setTypeDefault("), src.indexOf("export function getPaletteTarget"));
+  assert.ok(set.includes("notifyModuleStateChanged()"));
+  const reset = src.slice(src.indexOf("export function resetTypeDefaults("));
+  assert.ok(reset.slice(0, 400).includes("notifyModuleStateChanged()"));
+  assert.ok(src.includes("function makeFactoryTypeDefaults"));
+});
+
 console.log(`\n${pass} passed, 0 failed`);
