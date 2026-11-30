@@ -199,6 +199,7 @@
     "test:validator-holes": "node tests/validator-holes.test.cjs",
     "test:boolean-postcondition": "node tests/boolean-postcondition.test.cjs",
     "test:kernel-invariants": "node tests/kernel-boolean-invariants.test.cjs",
+    "test:mep-connectivity-laws": "node tests/mep-connectivity-laws.test.cjs",
     "test:kernel-forms-invariants": "node tests/kernel-forms-invariants.test.cjs",
     "test:solid-bvh": "node tests/solid-bvh.test.cjs",
     "test:seed-families": "node tests/seed-families.test.cjs",
