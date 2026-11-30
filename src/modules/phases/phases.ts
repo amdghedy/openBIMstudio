@@ -6,6 +6,7 @@
  */
 
 import { ctx } from "../../core/context";
+import { notifyModuleStateChanged } from "../projects/module-state";
 
 export type PhaseId = string;
 
@@ -67,7 +68,40 @@ class PhasesStore {
     }
   }
 
+  private restoring = false;
+
+  /** Snapshot for the project document. */
+  exportState(): { phases: Phase[]; currentPhaseId: PhaseId | null; currentFilter: PhaseFilter } {
+    this.boot();
+    return JSON.parse(JSON.stringify({ phases: this.phases, currentPhaseId: this.currentPhaseId, currentFilter: this.currentFilter }));
+  }
+
+  /** Replace phases from a saved snapshot; null/invalid restores the two default phases. */
+  importState(data: unknown): void {
+    this.boot();
+    const d = data as { phases?: unknown; currentPhaseId?: unknown; currentFilter?: unknown } | null;
+    const list = Array.isArray(d?.phases)
+      ? (d!.phases as Partial<Phase>[]).filter((p) => p && typeof p.id === "string" && typeof p.name === "string")
+          .map((p, i) => ({ ...p, id: p.id as string, name: p.name as string, order: typeof p.order === "number" ? p.order : i }) as Phase)
+      : [];
+    if (list.length) {
+      this.phases = list;
+      this.currentPhaseId = list.some((p) => p.id === d!.currentPhaseId) ? (d!.currentPhaseId as string) : list[list.length - 1].id;
+      this.currentFilter = typeof d!.currentFilter === "string" ? (d!.currentFilter as PhaseFilter) : "show-complete";
+    } else {
+      this.phases = [
+        { id: uid(), name: "Existing", order: 0 },
+        { id: uid(), name: "New Construction", order: 1 },
+      ];
+      this.currentPhaseId = this.phases[1].id;
+      this.currentFilter = "show-complete";
+    }
+    this.restoring = true;
+    try { this.persist(); } finally { this.restoring = false; }
+  }
+
   private persist(): void {
+    if (!this.restoring) notifyModuleStateChanged();
     try {
       localStorage.setItem(
         STORAGE,

@@ -7,6 +7,9 @@ import { exportGroupsState, importGroupsState } from "../model-groups/types";
 import { exportScopeBoxState, importScopeBoxState } from "../scope-box/scope-box";
 import { exportViewFiltersState, importViewFiltersState } from "../view-filters/view-filters";
 import { exportKeynotesState, importKeynotesState } from "../keynotes/types";
+import { designOptionsStore } from "../design-options/design-options";
+import { phasesStore } from "../phases/phases";
+import { refPlanesStore } from "../ref-planes/ref-planes";
 
 const nonEmpty = (v: unknown): unknown => (Array.isArray(v) ? (v.length ? v : undefined) : v);
 
@@ -25,5 +28,20 @@ export function registerProjectModuleStates(): void {
     serialize: () => { const s = exportKeynotesState(); return s.keynotes.length || s.assignments.length ? s : undefined; },
     restore: importKeynotesState,
     reset: () => importKeynotesState(null),
+  });
+  registerModuleState("designOptions", {
+    serialize: () => nonEmpty(designOptionsStore.exportState()),
+    restore: (d) => designOptionsStore.importState(d),
+    reset: () => designOptionsStore.importState([]),
+  });
+  registerModuleState("phases", {
+    serialize: () => phasesStore.exportState(),
+    restore: (d) => phasesStore.importState(d),
+    reset: () => phasesStore.importState(null),
+  });
+  registerModuleState("refPlanes", {
+    serialize: () => refPlanesStore.exportState(),
+    restore: (d) => refPlanesStore.importState(d),
+    reset: () => refPlanesStore.importState(null),
   });
 }

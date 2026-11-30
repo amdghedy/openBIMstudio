@@ -6,6 +6,7 @@
  */
 
 import * as THREE from "three";
+import { notifyModuleStateChanged } from "../projects/module-state";
 import { ctx } from "../../core/context";
 
 export type RefPlaneId = string;
@@ -92,7 +93,43 @@ class RefPlanesStore {
     }
   }
 
+  private restoring = false;
+
+  /** Snapshot for the project document. */
+  exportState(): { planes: RefPlane[]; lines: RefLine[]; activeWorkPlaneId: RefPlaneId | null } {
+    this.boot();
+    return JSON.parse(JSON.stringify({ planes: [...this.planes.values()], lines: [...this.lines.values()], activeWorkPlaneId: this.activeWorkPlaneId }));
+  }
+
+  /** Replace planes/lines from a saved snapshot; null/invalid restores the three default planes. */
+  importState(data: unknown): void {
+    this.boot();
+    const d = data as { planes?: unknown; lines?: unknown; activeWorkPlaneId?: unknown } | null;
+    const planes = (Array.isArray(d?.planes) ? (d!.planes as Partial<RefPlane>[]) : []).filter((p) => p && typeof p.id === "string");
+    this.planes.clear();
+    this.lines.clear();
+    if (planes.length) {
+      for (const p of planes) this.planes.set(p.id as string, p as RefPlane);
+      for (const l of (Array.isArray(d!.lines) ? (d!.lines as Partial<RefLine>[]) : []).filter((x) => x && typeof x.id === "string")) this.lines.set(l.id as string, l as RefLine);
+      this.activeWorkPlaneId = typeof d!.activeWorkPlaneId === "string" && this.planes.has(d!.activeWorkPlaneId) ? d!.activeWorkPlaneId : null;
+    } else {
+      this.booted = false;
+      this.boot2Seed();
+    }
+    this.restoring = true;
+    try { this.persist(); } finally { this.restoring = false; }
+  }
+
+  private boot2Seed(): void {
+    this.planes.set("rp-xy", { id: "rp-xy", name: "Floor Plane (XY)", origin: { x: 0, y: 0, z: 0 }, normal: { x: 0, y: 1, z: 0 }, extent: 50, pinned: true } as RefPlane);
+    this.planes.set("rp-xz", { id: "rp-xz", name: "Front Plane (XZ)", origin: { x: 0, y: 0, z: 0 }, normal: { x: 0, y: 0, z: 1 }, extent: 50, pinned: true } as RefPlane);
+    this.planes.set("rp-yz", { id: "rp-yz", name: "Side Plane (YZ)", origin: { x: 0, y: 0, z: 0 }, normal: { x: 1, y: 0, z: 0 }, extent: 50, pinned: true } as RefPlane);
+    this.activeWorkPlaneId = "rp-xy";
+    this.booted = true;
+  }
+
   private persist(): void {
+    if (!this.restoring) notifyModuleStateChanged();
     try {
       localStorage.setItem(
         STORAGE,

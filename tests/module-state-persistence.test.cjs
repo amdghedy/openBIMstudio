@@ -17,9 +17,11 @@ execSync(
     `--skipLibCheck --ignoreDeprecations 5.0 --noCheck --rootDir src`,
   { cwd: root, stdio: "pipe" },
 );
+fs.symlinkSync(path.join(root, "node_modules"), path.join(out, "node_modules"));
+global.localStorage = { _m: new Map(), getItem(k) { return this._m.has(k) ? this._m.get(k) : null; }, setItem(k, v) { this._m.set(k, String(v)); }, removeItem(k) { this._m.delete(k); } };
+const events = [];
 global.window = { dispatchEvent: (e) => events.push(e.type) };
 global.CustomEvent = class { constructor(t) { this.type = t; } };
-const events = [];
 const base = path.join(out, "modules");
 const ms = require(path.join(base, "projects/module-state.js"));
 require(path.join(base, "projects/module-state-providers.js")).registerProjectModuleStates();
@@ -43,9 +45,9 @@ t("edits flag the project dirty through the change event", () => {
 });
 
 let snap;
-t("serialize captures all four modules", () => {
+t("serialize captures every module that has data", () => {
   snap = JSON.parse(JSON.stringify(ms.serializeModuleState()));
-  assert.deepStrictEqual(Object.keys(snap).sort(), ["keynotes", "modelGroups", "scopeBoxes", "viewFilters"]);
+  assert.deepStrictEqual(Object.keys(snap).sort(), ["keynotes", "modelGroups", "phases", "refPlanes", "scopeBoxes", "viewFilters"]);
 });
 
 t("reset empties every store, restore brings identical state back", () => {
@@ -78,6 +80,32 @@ t("malformed entries are skipped, never thrown", () => {
   assert.deepStrictEqual(groups.listGroups().map((g) => g.id), ["group-9"]);
   assert.strictEqual(sb.listScopeBoxes().length, 0);
   assert.strictEqual(kn.getAssignments(null).length, 0);
+});
+
+t("design options, phases and reference planes round-trip and reset to defaults", () => {
+  const { designOptionsStore: dos } = require(path.join(base, "design-options/design-options.js"));
+  const { phasesStore: ps } = require(path.join(base, "phases/phases.js"));
+  const { refPlanesStore: rps } = require(path.join(base, "ref-planes/ref-planes.js"));
+  ms.restoreModuleState(null);
+  assert.strictEqual(dos.listSets().length, 0);
+  assert.deepStrictEqual(ps.list().map((p) => p.name), ["Existing", "New Construction"]);
+  assert.strictEqual(rps.exportState().planes.length, 3);
+  events.length = 0;
+  const set = dos.createSet("Facade");
+  dos.addOption(set.id, "Option B");
+  ps.create("Demolition");
+  assert.ok(events.length >= 3);
+  const snap2 = JSON.parse(JSON.stringify(ms.serializeModuleState()));
+  assert.ok(snap2.designOptions && snap2.phases && snap2.refPlanes);
+  ms.restoreModuleState(null);
+  assert.strictEqual(dos.listSets().length, 0);
+  assert.strictEqual(ps.list().length, 2);
+  events.length = 0;
+  ms.restoreModuleState(snap2);
+  assert.strictEqual(events.length, 0, "restore must not flag the project dirty");
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(ms.serializeModuleState())), snap2);
+  assert.strictEqual(dos.listSets()[0].options.length, 2);
+  assert.ok(ps.list().some((p) => p.name === "Demolition"));
 });
 
 console.log(`\n${pass} passed, 0 failed`);
