@@ -16,8 +16,8 @@ permissions:
 jobs:
   measure:
     name: Measure xlarge (20,398 elements)
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -36,6 +36,12 @@ jobs:
         run: npm run bench:browser -- --label scale-target --sizes xlarge --repeats "${{ inputs.repeats }}"
       - name: Node parse bench
         run: npm run bench:node -- --label scale-target
+      - name: Print raw results (readable from the job log)
+        if: always()
+        run: |
+          cat bench/results-fixture-sha.txt || true
+          cat bench/results/browser-scale-target.json || true
+          cat bench/results/node-scale-target.json || true
       - name: Summary
         if: always()
         run: |

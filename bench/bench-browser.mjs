@@ -119,11 +119,12 @@ const propsPaletteOpen = () => {
 
 const bench = { label, startedAt: new Date().toISOString(), sizes, suites: {} };
 let server = null;
+let browser = null;
 
 try {
   server = await startPreview();
 
-  const browser = await chromium.launch({
+  browser = await chromium.launch({
     args: [
       "--use-gl=swiftshader",
       "--enable-precise-memory-info",
@@ -132,6 +133,14 @@ try {
     ],
   });
   const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+  // The perf API moved off window (it is registered on ctx.features.perf). Keep the harness reading the same names by
+  // aliasing window.__obsPerf to the typed registration through the __OBS_CTX__ bridge. Harness-only: no app change.
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "__obsPerf", {
+      configurable: true,
+      get: () => (window.__OBS_CTX__ && window.__OBS_CTX__.features && window.__OBS_CTX__.features.perf) || undefined,
+    });
+  });
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e?.message ?? e)));
 
@@ -436,6 +445,8 @@ try {
   console.log(`[bench-browser] wrote ${outFile}`);
   if (errors.length) console.warn(`[bench-browser] ⚠ ${errors.length} page errors recorded`);
 } finally {
+  // Close Chromium, otherwise its pipes keep Node alive after the results are written and CI hangs until timeout.
+  if (browser) { try { await browser.close(); } catch { /* */ } }
   if (server) { try { process.kill(-server.pid); } catch { /* */ } }
 }
 
