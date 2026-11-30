@@ -14,6 +14,8 @@
  *   - Exporting a keynote legend (sorted list of all used keynotes)
  */
 
+import { notifyModuleStateChanged } from "../projects/module-state";
+
 /** A single keynote entry. */
 export interface Keynote {
   /** Keynote code (e.g. "05 10 00.A" or "10 20 00.B1"). */
@@ -44,6 +46,30 @@ export interface KeynoteAssignment {
 const keynoteMap = new Map<string, Keynote>();
 const assignments: KeynoteAssignment[] = [];
 
+/** Snapshot for the project document (loaded keynote list + assignments). */
+export function exportKeynotesState(): { keynotes: Keynote[]; assignments: KeynoteAssignment[] } {
+  return JSON.parse(JSON.stringify({ keynotes: [...keynoteMap.values()], assignments }));
+}
+
+/** Replace the keynote list and assignments from a saved snapshot (invalid entries are skipped). */
+export function importKeynotesState(data: unknown): void {
+  keynoteMap.clear();
+  assignments.length = 0;
+  const d = data as { keynotes?: unknown; assignments?: unknown } | null;
+  if (!d || typeof d !== "object") return;
+  for (const raw of Array.isArray(d.keynotes) ? d.keynotes : []) {
+    const k = raw as Partial<Keynote> | null;
+    if (!k || typeof k.code !== "string" || typeof k.title !== "string") continue;
+    keynoteMap.set(k.code, { code: k.code, title: k.title, division: String(k.division ?? ""), section: String(k.section ?? "") });
+  }
+  for (const raw of Array.isArray(d.assignments) ? d.assignments : []) {
+    const a = raw as Partial<KeynoteAssignment> | null;
+    if (!a || typeof a.elementId !== "string" || typeof a.code !== "string") continue;
+    const off = Array.isArray(a.offsetMm) && a.offsetMm.length === 2 ? [Number(a.offsetMm[0]) || 0, Number(a.offsetMm[1]) || 0] as [number, number] : [0, 0] as [number, number];
+    assignments.push({ elementId: a.elementId, viewId: typeof a.viewId === "string" ? a.viewId : null, code: a.code, offsetMm: off, leader: !!a.leader });
+  }
+}
+
 /** Parse a keynote file (tab-delimited: code \t title). */
 export function loadKeynoteFile(text: string): number {
   keynoteMap.clear();
@@ -63,6 +89,7 @@ export function loadKeynoteFile(text: string): number {
     keynoteMap.set(code, { code, title, division: div, section: sec });
     count++;
   }
+  notifyModuleStateChanged();
   console.log(`[keynotes] loaded ${count} keynote(s) from file`);
   return count;
 }
@@ -88,6 +115,7 @@ export function searchKeynotes(query: string): Keynote[] {
 /** Assign a keynote to an element. */
 export function assignKeynote(assignment: KeynoteAssignment): void {
   assignments.push(assignment);
+  notifyModuleStateChanged();
 }
 
 /** Get all keynote assignments for a view (or all views). */
@@ -101,7 +129,7 @@ export function removeAssignment(elementId: string, viewId: string | null): void
   const idx = assignments.findIndex(
     (a) => a.elementId === elementId && (viewId === null || a.viewId === viewId),
   );
-  if (idx >= 0) assignments.splice(idx, 1);
+  if (idx >= 0) { assignments.splice(idx, 1); notifyModuleStateChanged(); }
 }
 
 /** Generate a keynote legend: sorted list of all used keynotes. */
