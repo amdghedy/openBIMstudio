@@ -69,8 +69,15 @@ class RealtimeClient {
   clientId = "";
   name = "Guest";
   connected = false;
-  /** "owner" when joined with the master token (or none); "view"/"edit" under a share link. */
-  role: "owner" | "view" | "edit" = "owner";
+  /**
+   * Client-side mirror of the role, for UI gating only — the server
+   * assigns and enforces the real role (P0-03 G1/G8). "edit" is the
+   * default for an authenticated join: the role is only known after the
+   * central join reports it, and "edit" is the least surprising mirror
+   * (a viewer still gets a 403 from the server; an editor is never
+   * blocked from sending). "view"/"edit" under a share link.
+   */
+  role: "owner" | "view" | "edit" = "edit";
 
   private es: EventSource | null = null;
   private hb: number | null = null;
@@ -94,8 +101,11 @@ class RealtimeClient {
 
     // Share-link join: the token is the credential and the role. The server
     // verifies it; the decoded role here only drives client-side mirrors.
+    // Otherwise the role is the server-assigned one (unknown until the
+    // central join reports it); "edit" is the mirror default, see the
+    // field comment.
     this.shareToken = String(opts.shareToken || "");
-    this.role = "owner";
+    this.role = "edit";
     if (this.shareToken) {
       const decoded = decodeShareToken(this.shareToken);
       if (!decoded || decoded.room !== this.roomId) {
@@ -257,7 +267,7 @@ class RealtimeClient {
 
     this.connected = false;
     this.shareToken = "";
-    this.role = "owner";
+    this.role = "edit";
     this.dispatch("obs:live-disconnected", { roomId: this.roomId });
   }
 

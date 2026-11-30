@@ -122,7 +122,9 @@ function b64encode(bytes: ArrayBuffer | Uint8Array): string {
   return btoa(bin);
 }
 
-function b64decode(text: string): Uint8Array<ArrayBuffer> {
+function b64decode(text: string): Uint8Array {
+  // Note: `Uint8Array<ArrayBuffer>` needs TS 5.7+; the repo pins TS ^5.6.3,
+  // so keep the plain (non-generic) annotation here.
   const bin = atob(text);
   const out = new Uint8Array(new ArrayBuffer(bin.length));
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);

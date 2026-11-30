@@ -288,6 +288,71 @@ function apply(state, r) {
     assert.strictEqual(bad.error.status, 400);
   });
 
+  // ── Per-user identity (P0-03 G1/G8) ──────────────────────────────────
+  t("verified join: first verified member is owner even with legacy members present", () => {
+    const s = m.emptyState("r");
+    // A pre-upgrade room: bare clientId members, no kind, first one owner.
+    apply(s, m.joinRoom(s, { clientId: "alice", name: "Alice" }));
+    assert.strictEqual(s.members.alice.role, "owner");
+    // A verified user joining that room becomes owner too — the legacy
+    // owner entry is inert for verified callers and does not block it.
+    apply(s, m.joinRoom(s, { clientId: "user:u-1111111111111111", connClientId: "alice-conn", name: "Alice", kind: "user" }));
+    assert.strictEqual(s.members["user:u-1111111111111111"].role, "owner");
+    // The second verified member is an editor.
+    apply(s, m.joinRoom(s, { clientId: "user:u-2222222222222222", connClientId: "bob-conn", name: "Bob", kind: "user" }));
+    assert.strictEqual(s.members["user:u-2222222222222222"].role, "editor");
+  });
+
+  t("verified join: same user re-joining keeps their role and refreshes the connection label", () => {
+    const s = m.emptyState("r");
+    apply(s, m.joinRoom(s, { clientId: "user:u-1111111111111111", connClientId: "conn-1", name: "Alice", kind: "user" }));
+    assert.strictEqual(s.members["user:u-1111111111111111"].role, "owner");
+    apply(s, m.joinRoom(s, { clientId: "user:u-1111111111111111", connClientId: "conn-2", name: "Alice", kind: "user" }));
+    assert.strictEqual(s.members["user:u-1111111111111111"].role, "owner");
+    assert.strictEqual(s.members["user:u-1111111111111111"].connClientId, "conn-2");
+  });
+
+  t("share join: role comes from the share, never owner", () => {
+    const s = m.emptyState("r");
+    apply(s, m.joinRoom(s, { clientId: "share:guest-1", connClientId: "guest-1", name: "Guest", kind: "share", shareRole: "view" }));
+    assert.strictEqual(s.members["share:guest-1"].role, "view");
+    apply(s, m.joinRoom(s, { clientId: "share:guest-2", connClientId: "guest-2", name: "Guest 2", kind: "share", shareRole: "edit" }));
+    assert.strictEqual(s.members["share:guest-2"].role, "edit");
+    // A share guest can never be the room owner, even first.
+    assert.ok(!Object.values(s.members).some((mm) => mm.role === "owner"));
+  });
+
+  t("adminSetRole: re-grants a role without the owner gate; setRole still needs an owner", () => {
+    const s = m.emptyState("r");
+    apply(s, m.joinRoom(s, { clientId: "alice", name: "Alice" }));
+    // A verified user who never joined cannot set roles through the API.
+    const denied = m.setRole(s, { actor: "user:u-2222222222222222", clientId: "alice", role: "viewer" });
+    assert.strictEqual(denied.error.status, 403);
+    // The admin endpoint can grant them editor without joining.
+    const granted = m.adminSetRole(s, { memberKey: "user:u-2222222222222222", name: "Bob", role: "editor" });
+    assert.ok(!granted.error, JSON.stringify(granted.error));
+    apply(s, granted);
+    assert.strictEqual(s.members["user:u-2222222222222222"].role, "editor");
+    // ... and can make them owner (the migration path for legacy rooms).
+    const owned = m.adminSetRole(s, { memberKey: "user:u-2222222222222222", name: "Bob", role: "owner" });
+    apply(s, owned);
+    assert.strictEqual(s.members["user:u-2222222222222222"].role, "owner");
+    const bad = m.adminSetRole(s, { memberKey: "user:u-2222222222222222", name: "Bob", role: "superuser" });
+    assert.strictEqual(bad.error.status, 400);
+  });
+
+  t("ops are gated on the verified member key, not the connection label", () => {
+    const s = m.emptyState("r");
+    apply(s, m.joinRoom(s, { clientId: "user:u-1111111111111111", connClientId: "alice-conn", name: "Alice", kind: "user" }));
+    apply(s, m.joinRoom(s, { clientId: "user:u-2222222222222222", connClientId: "bob-conn", name: "Bob", kind: "user" }));
+    // Bob asserting Alice's connection label as his actor still resolves
+    // to Bob's own membership (the server passes the verified key).
+    const stranger = upsert(s, "alice-conn", "wall-1", { height: 1 }, s.revision, "op-x1");
+    assert.strictEqual(stranger.error.status, 403, "a connection label is not a member");
+    const ok = upsert(s, "user:u-2222222222222222", "wall-1", { height: 3000 }, s.revision, "op-b1");
+    assert.ok(!ok.error, JSON.stringify(ok.error));
+  });
+
   console.log(`\ncentral-model: ${pass} passed, ${fail} failed`);
   if (fail) {
     for (const f of failures) console.log("  FAILED: " + f);

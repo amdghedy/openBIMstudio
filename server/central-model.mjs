@@ -37,13 +37,24 @@
  *
  * Roles: `owner` (first member to join; manages members/worksets),
  * `editor` (submit ops, borrow, resolve), `viewer` (read-only).
- * Identity caveat: the server authenticates callers with one shared
- * OBS_SERVER_TOKEN, so `clientId` is self-asserted. Roles are enforced at
- * the API given the claimed clientId, but they are NOT proof of identity —
- * true per-user authentication does not exist on this server yet. Do not
- * deploy this as an access-control boundary against mutually untrusted
- * users; it is a coordination discipline for a trusted team on a shared
- * token. See docs/engineering/COLLABORATION_SYNC.md.
+ * Identity (P0-03 G1/G8): members are keyed by a VERIFIED identity, not
+ * by a self-asserted clientId. The server resolves the caller's Bearer
+ * token to a member key — `user:<id>` for a per-user token, `user:__operator__`
+ * for the master token, `share:<clientId>` for a share-link guest (role
+ * from the share record, never owner) — and passes it as `clientId` here.
+ * On a tokenless dev server there is no identity to verify, so the key
+ * stays the bare clientId, exactly as before the upgrade. `connClientId`
+ * is the per-connection label from the request body (presence only; it
+ * never identifies anyone). The first VERIFIED member becomes owner; a
+ * later verified member joins as editor. A share guest joins with the
+ * share's role. Roles are enforced at the API given the verified key, so
+ * one user can no longer claim `owner` by asserting someone else's
+ * clientId. Legacy rooms (pre-upgrade) carry members keyed by bare
+ * clientIds with no `kind`: those entries are inert for authenticated
+ * callers — a verified joiner never matches one — and they do not block
+ * the first verified owner. An admin re-grants roles after an upgrade
+ * via `adminSetRole` (admin endpoint only). See
+ * docs/engineering/SERVER-ROUTE-AUDIT.md.
  */
 
 export const BORROW_TTL_MS = 15 * 60_000;
@@ -59,7 +70,7 @@ export function emptyState(roomId) {
     worksets: {}, // id -> { id, name, kind, owner, createdBy }
     borrows: {}, // elementId -> { elementId, borrower, borrowerName, grantedAt, expiresAt }
     borrowRequests: {}, // id -> { id, elementId, requestedBy, currentOwner, status, createdAt }
-    members: {}, // clientId -> { clientId, name, role, joinedAt, lastSeen }
+    members: {}, // memberKey -> { clientId (member key), connClientId, name, role, kind, joinedAt, lastSeen }
     conflicts: [], // { id, elementId, field, opId, actor, attemptedValue, winningValue, winningActor, seq, at, status, resolution }
     opIds: [], // opIds of retained journal entries (dedupe window = retained journal)
   };
@@ -261,20 +272,46 @@ function nextSeq(state) {
 }
 
 /**
- * Join (or re-join) a room. The first member becomes owner; later members
- * join as editors. A re-join refreshes lastSeen and never demotes anyone.
+ * Join (or re-join) a room. `clientId` is the VERIFIED member key
+ * (see the header): `user:<id>`, `share:<connId>`, `guest:<connId>`, or a
+ * bare id in tests / legacy calls. `connClientId` is the per-connection
+ * label from the request body; `kind` is "user" | "admin" | "share" |
+ * "guest" (default "guest": the pre-auth behaviour, kept so the pure
+ * model tests and tokenless dev servers behave exactly as before).
+ *
+ * Role assignment: a re-join refreshes lastSeen and never demotes anyone.
+ * A share guest joins with the share's role (`shareRole`, never owner).
+ * A verified user/admin becomes owner iff no verified member is owner
+ * yet — legacy bare-id members do not block that, so the first user to
+ * join a pre-upgrade room claims ownership and the operator re-grants
+ * the rest. A guest (tokenless dev) follows the old rule: first member
+ * overall becomes owner, later members editor.
  * Returns { entry, effects } where entry is the journal entry to persist
  * (null when nothing changed — a pure re-join refresh still updates
  * lastSeen, so it is journalled as a member event).
  */
-export function joinRoom(state, { clientId, name, now = Date.now() }) {
+export function joinRoom(state, { clientId, name, kind = "guest", connClientId, shareRole, now = Date.now() }) {
   const seq = nextSeq(state);
   const existing = state.members[clientId];
-  const role = existing ? existing.role : Object.keys(state.members).length === 0 ? "owner" : "editor";
+  let role;
+  if (existing) {
+    role = existing.role;
+  } else if (kind === "share") {
+    role = shareRole === "view" || shareRole === "edit" ? shareRole : "view";
+  } else if (kind === "user" || kind === "admin") {
+    const hasVerifiedOwner = Object.values(state.members).some(
+      (m) => m.role === "owner" && (m.kind === "user" || m.kind === "admin"),
+    );
+    role = hasVerifiedOwner ? "editor" : "owner";
+  } else {
+    role = Object.keys(state.members).length === 0 ? "owner" : "editor";
+  }
   const member = {
     clientId,
+    connClientId: typeof connClientId === "string" && connClientId ? connClientId : clientId,
     name: String(name || "Guest").slice(0, 120),
     role,
+    kind,
     joinedAt: existing ? existing.joinedAt : now,
     lastSeen: now,
   };
@@ -327,6 +364,41 @@ export function setRole(state, { actor, clientId, role, now = Date.now() }) {
   const entry = {
     seq, opId: null, actor, kind: "set-role", at: now,
     payload: { clientId, role }, effects, applied: { role }, conflicts: [],
+  };
+  return { entry, effects };
+}
+
+/**
+ * Set a member's role WITHOUT the owner gate. Admin endpoint only: the
+ * HTTP layer has already verified the caller is the operator (master
+ * token or an admin user). Used to re-grant roles after the per-user
+ * upgrade (legacy members are keyed by bare clientIds and never match a
+ * verified identity) and to repair an ownerless room. Creates the member
+ * record when the user has never joined. `name` is the user's display
+ * name from the user store; `kind` is "user" (or "admin").
+ */
+export function adminSetRole(state, { memberKey, name, role, kind = "user", now = Date.now() }) {
+  if (!["owner", "editor", "viewer"].includes(role)) {
+    return { error: { ok: false, status: 400, error: "role must be owner, editor or viewer" } };
+  }
+  const existing = state.members[memberKey];
+  const seq = nextSeq(state);
+  const member = {
+    clientId: memberKey,
+    connClientId: existing ? existing.connClientId : memberKey,
+    name: String(name || existing?.name || memberKey).slice(0, 120),
+    role,
+    kind: existing?.kind || kind,
+    joinedAt: existing ? existing.joinedAt : now,
+    lastSeen: now,
+  };
+  const effects = [
+    { type: "set-member", member },
+    { type: "set-revision", revision: seq },
+  ];
+  const entry = {
+    seq, opId: null, actor: "admin", kind: "set-role", at: now,
+    payload: { clientId: memberKey, role }, effects, applied: { role }, conflicts: [],
   };
   return { entry, effects };
 }
