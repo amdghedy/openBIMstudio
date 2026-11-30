@@ -108,4 +108,27 @@ t("design options, phases and reference planes round-trip and reset to defaults"
   assert.ok(ps.list().some((p) => p.name === "Demolition"));
 });
 
+
+t("worksets round-trip (ids, elements, owner, visibility) and do not flag dirty on restore", () => {
+  const w = require(path.join(base, "worksets/worksets.js"));
+  ms.restoreModuleState(null);
+  assert.strictEqual(w.listWorksets().length, 0);
+  events.length = 0;
+  const a = w.createWorkset("Structure");
+  w.assignToWorkset(101, a.id);
+  w.assignToWorkset(102, a.id);
+  w.setVisibility(a.id, "u1", false);
+  assert.ok(events.length >= 4);
+  const snap3 = JSON.parse(JSON.stringify(ms.serializeModuleState()));
+  assert.ok(snap3.worksets);
+  ms.restoreModuleState(null);
+  assert.strictEqual(w.listWorksets().length, 0);
+  events.length = 0;
+  ms.restoreModuleState(snap3);
+  assert.strictEqual(events.length, 0);
+  assert.strictEqual(w.getWorksetForElement(102).name, "Structure");
+  assert.strictEqual(w.isVisible(a.id, "u1"), false);
+  assert.strictEqual(w.createWorkset("Next").id, "ws-2");
+});
+
 console.log(`\n${pass} passed, 0 failed`);

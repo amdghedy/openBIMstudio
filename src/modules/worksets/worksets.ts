@@ -9,6 +9,8 @@
  * state to the collaboration server.
  */
 
+import { notifyModuleStateChanged } from "../projects/module-state";
+
 export interface Workset {
   id: string;
   name: string;
@@ -33,6 +35,8 @@ const worksets = new Map<string, Workset>();
 const elementToWorkset = new Map<number, string>();
 let counter = 0;
 let currentUser = "anonymous";
+let restoring = false;
+const changed = (): void => { if (!restoring) notifyModuleStateChanged(); };
 
 /** Initialise the manager (creates a default workset if none exist). */
 export function initWorksets(options: WorksetManagerOptions = {}): void {
@@ -56,6 +60,7 @@ export function createWorkset(name: string, defaultVisible = true): Workset {
     userVisibility: {},
   };
   worksets.set(id, ws);
+  changed();
   return ws;
 }
 
@@ -74,6 +79,7 @@ export function renameWorkset(id: string, name: string): boolean {
   const ws = worksets.get(id);
   if (!ws) return false;
   ws.name = name;
+  changed();
   return true;
 }
 
@@ -93,6 +99,7 @@ export function deleteWorkset(id: string): boolean {
     for (const elId of ws.elementIds) elementToWorkset.delete(elId);
   }
   worksets.delete(id);
+  changed();
   return true;
 }
 
@@ -105,6 +112,7 @@ export function assignToWorkset(elementId: number, worksetId: string): boolean {
   if (prev) worksets.get(prev)?.elementIds.delete(elementId);
   ws.elementIds.add(elementId);
   elementToWorkset.set(elementId, worksetId);
+  changed();
   return true;
 }
 
@@ -120,6 +128,7 @@ export function borrowElement(elementId: number, userId: string = currentUser): 
   if (!ws) return false;
   if (ws.owner && ws.owner !== userId) return false;
   ws.owner = userId;
+  changed();
   return true;
 }
 
@@ -128,6 +137,7 @@ export function releaseElement(elementId: number, userId: string = currentUser):
   const ws = getWorksetForElement(elementId);
   if (!ws || ws.owner !== userId) return false;
   ws.owner = "";
+  changed();
   return true;
 }
 
@@ -143,6 +153,7 @@ export function setVisibility(worksetId: string, userId: string, visible: boolea
   const ws = worksets.get(worksetId);
   if (!ws) return false;
   ws.userVisibility[userId] = visible;
+  changed();
   return true;
 }
 
@@ -184,4 +195,54 @@ export function resetWorksets(): void {
 /** Set current user (for testing). */
 export function setCurrentUser(userId: string): void {
   currentUser = userId;
+}
+
+interface WorksetsState {
+  counter: number;
+  worksets: Array<Omit<Workset, "elementIds"> & { elementIds: number[] }>;
+}
+
+/** Snapshot for the project file. Undefined when nothing was ever created. */
+export function exportWorksetsState(): WorksetsState | undefined {
+  if (worksets.size === 0) return undefined;
+  return {
+    counter,
+    worksets: Array.from(worksets.values()).map((w) => ({
+      id: w.id,
+      name: w.name,
+      defaultVisible: w.defaultVisible,
+      owner: w.owner,
+      elementIds: Array.from(w.elementIds),
+      userVisibility: { ...w.userVisibility },
+    })),
+  };
+}
+
+/** Restore a project snapshot; null/invalid clears the registry. Never throws. */
+export function importWorksetsState(data: unknown): void {
+  restoring = true;
+  try {
+    worksets.clear();
+    elementToWorkset.clear();
+    counter = 0;
+    const d = data as Partial<WorksetsState> | null | undefined;
+    if (!d || !Array.isArray(d.worksets)) return;
+    for (const raw of d.worksets) {
+      if (!raw || typeof raw.id !== "string" || typeof raw.name !== "string") continue;
+      const ids = Array.isArray(raw.elementIds) ? raw.elementIds.filter((n) => Number.isFinite(n)) : [];
+      worksets.set(raw.id, {
+        id: raw.id,
+        name: raw.name,
+        defaultVisible: raw.defaultVisible !== false,
+        owner: typeof raw.owner === "string" ? raw.owner : "",
+        elementIds: new Set(ids),
+        userVisibility: raw.userVisibility && typeof raw.userVisibility === "object" ? { ...raw.userVisibility } : {},
+      });
+      for (const id of ids) elementToWorkset.set(id, raw.id);
+    }
+    const maxId = Array.from(worksets.keys()).reduce((m, k) => Math.max(m, Number(k.replace(/^ws-/, "")) || 0), 0);
+    counter = Math.max(typeof d.counter === "number" ? d.counter : 0, maxId);
+  } finally {
+    restoring = false;
+  }
 }
