@@ -206,10 +206,16 @@ function commit(): void {
   const dz = directionWorld.z - baseWorld.z;
   const totalCopies = Math.max(1, count - 1);
   const newIds: string[] = [];
-  for (let i = 1; i <= totalCopies; i++) {
-    const ids = duplicateSelected(dx * i, dz * i);
-    newIds.push(...ids);
-  }
+  // One undo step for the whole array (each copy would otherwise be its own step).
+  const hist = (ctx as Any).features?.history;
+  const run = () => {
+    for (let i = 1; i <= totalCopies; i++) {
+      const ids = duplicateSelected(dx * i, dz * i);
+      newIds.push(...ids);
+    }
+  };
+  if (hist?.transaction) void hist.transaction(`Array ${totalCopies} copies`, run);
+  else run();
   const setSel = (ctx as Any).features?.authoring?.setSelectedIds;
   if (typeof setSel === "function" && newIds.length) {
     try {

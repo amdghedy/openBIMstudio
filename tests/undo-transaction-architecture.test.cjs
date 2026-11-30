@@ -796,6 +796,16 @@ t("P0-06: history.push refusals are visible at every call site (authoring + shee
   assert(s.includes("markDirty()"), "refused sheet push must keep the project dirty");
 });
 
+t("Multi-Move and Array edits are undoable: translateSelected and duplicateSelected record history, Array is one transaction", () => {
+  const a = stripComments(readSrc("src", "features", "authoring.ts"));
+  const mv = a.slice(a.indexOf("export function translateSelected"), a.indexOf("export function duplicateSelected"));
+  assert(/pushMepParamsHistory\(/.test(mv) && !/if \(follow\.length\) pushMepParamsHistory/.test(mv), "translateSelected must record history for every move, not only MEP follow-ups");
+  const dup = a.slice(a.indexOf("export function duplicateSelected"), a.indexOf("export function rotateSelected"));
+  assert(/pushHistory\(/.test(dup), "duplicateSelected must record a history command for the copies");
+  const arr = stripComments(readSrc("src", "features", "array-tool.ts"));
+  assert(/history\??\.transaction/.test(arr) || /hist\??\.transaction/.test(arr), "array-tool must group its copies into one undo transaction");
+});
+
 // ── Sequential runner (shared history singleton — no concurrency) ───────
 (async () => {
   for (const { name, fn } of testQueue) {
