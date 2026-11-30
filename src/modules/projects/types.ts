@@ -353,6 +353,8 @@ export interface ProjectDoc {
   /** Production sheets. */
   sheets?: SheetDef[];
   titleblocks?: TitleblockDef[];
+  /** In-memory module stores (model groups, scope boxes, view filters, keynotes), keyed by module. */
+  moduleState?: Record<string, unknown>;
   /** View templates + bindings, revisions + clouds (documentation system). */
   documentation?: DocumentationSnapshot;
   /** Automation rules. */

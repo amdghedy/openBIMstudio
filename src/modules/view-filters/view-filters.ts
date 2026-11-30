@@ -53,6 +53,8 @@ export interface ViewFilter {
   overrides: GraphicsOverride;
 }
 
+import { notifyModuleStateChanged } from "../projects/module-state";
+
 export interface ViewFilterBinding {
   /** View ID. */
   viewId: string;
@@ -65,6 +67,40 @@ export interface ViewFilterBinding {
 const filterRegistry = new Map<string, ViewFilter>();
 const viewBindings = new Map<string, ViewFilterBinding>();
 let counter = 0;
+
+/** Snapshot for the project document. */
+export function exportViewFiltersState(): { filters: ViewFilter[]; bindings: ViewFilterBinding[] } {
+  return JSON.parse(JSON.stringify({ filters: [...filterRegistry.values()], bindings: [...viewBindings.values()] }));
+}
+
+/** Replace all filters and bindings from a saved snapshot (invalid entries are skipped). */
+export function importViewFiltersState(data: unknown): void {
+  filterRegistry.clear();
+  viewBindings.clear();
+  counter = 0;
+  const d = data as { filters?: unknown; bindings?: unknown } | null;
+  if (!d || typeof d !== "object") return;
+  for (const raw of Array.isArray(d.filters) ? d.filters : []) {
+    const f = raw as Partial<ViewFilter> | null;
+    if (!f || typeof f.id !== "string" || typeof f.name !== "string") continue;
+    filterRegistry.set(f.id, {
+      id: f.id, name: f.name,
+      categories: Array.isArray(f.categories) ? [...f.categories] : [],
+      rules: Array.isArray(f.rules) ? [...f.rules] : [],
+      overrides: { ...DEFAULT_OVERRIDES, ...(f.overrides ?? {}) },
+    });
+    const n = Number(/(\d+)$/.exec(f.id)?.[1] ?? 0);
+    if (n > counter) counter = n;
+  }
+  for (const raw of Array.isArray(d.bindings) ? d.bindings : []) {
+    const b = raw as Partial<ViewFilterBinding> | null;
+    if (!b || typeof b.viewId !== "string") continue;
+    const ids = (Array.isArray(b.filterIds) ? b.filterIds : []).map(String).filter((id) => filterRegistry.has(id));
+    const enabled: Record<string, boolean> = {};
+    for (const id of ids) enabled[id] = b.enabled?.[id] !== false;
+    viewBindings.set(b.viewId, { viewId: b.viewId, filterIds: ids, enabled });
+  }
+}
 
 const DEFAULT_OVERRIDES: GraphicsOverride = {
   projectionColor: 0xff0000,
@@ -88,6 +124,7 @@ export function createViewFilter(input: Partial<ViewFilter> = {}): ViewFilter {
     overrides: { ...DEFAULT_OVERRIDES, ...input.overrides },
   };
   filterRegistry.set(id, filter);
+  notifyModuleStateChanged();
   return filter;
 }
 
@@ -105,6 +142,7 @@ export function getViewFilter(id: string): ViewFilter | undefined {
 export function deleteViewFilter(id: string): boolean {
   const ok = filterRegistry.delete(id);
   if (ok) {
+    notifyModuleStateChanged();
     for (const binding of viewBindings.values()) {
       binding.filterIds = binding.filterIds.filter((f) => f !== id);
       delete binding.enabled[id];
@@ -129,6 +167,7 @@ export function addFilterToView(viewId: string, filterId: string, enabled = true
   const b = getViewBinding(viewId);
   if (!b.filterIds.includes(filterId)) b.filterIds.push(filterId);
   b.enabled[filterId] = enabled;
+  notifyModuleStateChanged();
   return true;
 }
 
@@ -138,6 +177,7 @@ export function removeFilterFromView(viewId: string, filterId: string): boolean 
   if (!b) return false;
   b.filterIds = b.filterIds.filter((f) => f !== filterId);
   delete b.enabled[filterId];
+  notifyModuleStateChanged();
   return true;
 }
 
@@ -146,6 +186,7 @@ export function toggleFilterInView(viewId: string, filterId: string): boolean {
   const b = viewBindings.get(viewId);
   if (!b || !(filterId in b.enabled)) return false;
   b.enabled[filterId] = !b.enabled[filterId];
+  notifyModuleStateChanged();
   return b.enabled[filterId];
 }
 

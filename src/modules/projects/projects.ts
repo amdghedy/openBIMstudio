@@ -7,6 +7,7 @@
  *  If the doc has no offsets (fresh project, or pre-migration), the
  *  saved positioning mode is applied instead.
  */
+import { MODULE_STATE_CHANGED_EVENT } from "./module-state";
 import { getNorthState, loadNorth, resetNorth } from "../north/north";
 import { ctx } from "../../core/context";
 import { services, register as registerService } from "../../core/services";
@@ -352,6 +353,14 @@ export async function saveProject(silent = false) {
       current.documentation = docMod.serializeDocumentation();
     } catch (e) { console.warn("[projects] documentation snapshot failed", e); }
 
+    // In-memory module stores (model groups, scope boxes, view filters,
+    // keynotes) travel with the project; see modules/projects/module-state.ts.
+    try {
+      const msMod = await import("./module-state");
+      (await import("./module-state-providers")).registerProjectModuleStates();
+      current.moduleState = msMod.serializeModuleState();
+    } catch (e) { console.warn("[projects] module state snapshot failed", e); }
+
     try {
       const pd = (ctx.features as any).planDims?.serialize?.();
       if (Array.isArray(pd)) current.planDimensions = pd;
@@ -519,6 +528,13 @@ export async function createProject(name: string, options: CreateProjectOptions 
     } catch (e) {
       console.warn("[projects] level seed failed", e);
     }
+
+    // A new project starts with empty module stores (no groups/boxes/filters/keynotes from the previous one).
+    try {
+      const msMod = await import("./module-state");
+      (await import("./module-state-providers")).registerProjectModuleStates();
+      msMod.restoreModuleState(null);
+    } catch (e) { console.warn("[projects] module state reset failed", e); }
 
     loader?.set?.("Writing to storage…", 0.85);
     await store.putProject(current);
@@ -763,6 +779,12 @@ export async function openProject(id: string) {
       }
     } catch (e) { console.warn("[projects] documentation restore failed", e); }
     try {
+      const msMod = await import("./module-state");
+      (await import("./module-state-providers")).registerProjectModuleStates();
+      const res = msMod.restoreModuleState((doc as any).moduleState ?? null);
+      if (res.issues.length) console.warn("[projects] module state restore issues:", res.issues);
+    } catch (e) { console.warn("[projects] module state restore failed", e); }
+    try {
       const pdApi = (ctx.features as any).planDims;
       if (pdApi?.load) pdApi.load(doc.planDimensions ?? []);
       else (ctx.features as any).pendingPlanDims = doc.planDimensions ?? [];
@@ -977,12 +999,18 @@ export function onModelImported(modelId: string, name: string, bytes: Uint8Array
 /* ═════════════════════════════════════════════════════════════════════════
    Setup
    ═════════════════════════════════════════════════════════════════════════ */
+let moduleStateListenerInstalled = false;
+
 export function setupProjects() {
   if (!workPlaneListenerInstalled) {
     window.addEventListener("obs:work-plane-changed", () => {
       if (!restoringWorkPlanes) markDirty();
     });
     workPlaneListenerInstalled = true;
+  }
+  if (!moduleStateListenerInstalled) {
+    window.addEventListener(MODULE_STATE_CHANGED_EVENT, () => markDirty());
+    moduleStateListenerInstalled = true;
   }
   const api = {
     getCurrentProject, isDirty, createProject, openProject,
