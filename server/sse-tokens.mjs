@@ -43,7 +43,13 @@ export function issueSseToken(secret, { room, sub = "client", scope = ROOM_SSE_S
   // room/agent boundary at issuance time (verify enforces it again).
   if (scope === AGENT_SSE_SCOPE && room !== AGENT_SSE_ROOM) throw new Error("agent SSE tokens require the agent room");
   if (scope === ROOM_SSE_SCOPE && room === AGENT_SSE_ROOM) throw new Error("room SSE tokens cannot use the agent room");
-  const payload = { room, sub: String(sub).slice(0, 64), scope, exp: now + Math.max(1_000, ttlMs) };
+  // (P0-03 G1/G8) The subject is a verified member key (`user:<id>`,
+  // `share:<clientId>`, or a bare clientId on a tokenless dev server);
+  // client ids run to 96 chars, so the cap is 128 — a sliced subject
+  // would never match the member record it was minted for, and the
+  // stream would silently lose the model. The subject is HMAC-signed,
+  // so length is not a boundary.
+  const payload = { room, sub: String(sub).slice(0, 128), scope, exp: now + Math.max(1_000, ttlMs) };
   const payloadStr = JSON.stringify(payload);
   return `${b64url(payloadStr)}.${b64url(hmac(payloadStr, secret))}`;
 }

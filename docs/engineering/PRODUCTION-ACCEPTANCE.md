@@ -86,16 +86,20 @@ FIXED.
   share/SSE tokens, CORS allow-list, size caps and validation.
 - **Tests:** `tests/server-security.test.cjs`,
   `tests/server-hardening.test.cjs`, `tests/share-links.test.cjs`.
-- **Still blocking (not fixed):** G1 — one shared token is the only identity;
-  any holder can read/overwrite every project and room, mint shares and spend
-  APS quota. No per-user auth, no per-project ACL, no token scoping or
-  rotation. G8 — central-model `clientId` is self-asserted
-  (`server/central-model.mjs` admits this in-code); first joiner becomes
-  owner, anyone can impersonate the owner. Until G1/G8 are fixed, the Node
-  server is a trusted-team server, not an access-control boundary for
-  mutually untrusted users. The Cloudflare Worker (`worker/index.ts`,
+- **Fixed for the collab server (2026-11-29, P0-03 G1/G8):** per-user
+  Bearer tokens (SHA-256 hashes in `users.json`; master `OBS_SERVER_TOKEN`
+  is the operator/admin). Projects carry `ownerId` + `members`
+  (non-member 404, viewer 403 on write; legacy records claimed by their
+  first writer); central members are keyed by the verified identity, so
+  the body `clientId` can no longer impersonate the owner; share minting
+  needs central editor+ or project write access; agent orders and convert
+  jobs belong to their caller. Evidence: `tests/server-users.test.cjs`
+  10 passed, `tests/server-hardening.test.cjs` 84 passed (8 new per-user),
+  `tests/central-model.test.cjs` 21 passed (5 new identity), 35/35 live
+  smoke run. **Still open:** the Cloudflare Worker (`worker/index.ts`,
   `worker/auth.ts`) is the production API surface for `/api/*` and was not
-  fully audited here.
+  fully audited here; rate limits are still per IP; agent orders are still
+  broadcast to every connected studio.
 
 ### P0-04 — Rate limiting not fully established — PARTIAL
 

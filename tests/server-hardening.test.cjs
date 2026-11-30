@@ -428,9 +428,9 @@ const uploadTests = (m) => {
 /* ── Integration: spawned server (fail-closed + auth + limits) ──────── */
 const serverPath = path.join(__dirname, "..", "server", "index.mjs");
 
-function startServer(env) {
+function startServer(env, existingDataDir) {
   return new Promise((resolve, reject) => {
-    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "obs-data-"));
+    const dataDir = existingDataDir || fs.mkdtempSync(path.join(os.tmpdir(), "obs-data-"));
     const child = spawn(process.execPath, [serverPath], {
       env: {
         ...process.env,
@@ -1123,6 +1123,282 @@ const integrationTests = async () => {
     assert.strictEqual(body.savedPath, undefined, "no storage layout disclosure");
     assert.strictEqual(body.fileName, undefined, "client name not echoed as key");
     s.child.kill();
+  });
+
+  /* ── Per-user auth (P0-03 G1/G8) ────────────────────────────────────
+   * One shared token used to authorize everything; now each user holds
+   * their own token, central roles are bound to the verified identity,
+   * and projects carry an owner + member list. These tests spawn a
+   * server with a master token and drive the whole matrix through the
+   * admin endpoint (which is itself under test here). */
+  const perUserSetup = async (base, masterHeaders) => {
+    const mk = async (name, admin) => {
+      const r = await fetch(`${base}/api/admin/users`, {
+        method: "POST", headers: { ...masterHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ name, admin: admin === true }),
+      });
+      assert.strictEqual(r.status, 201, `create ${name}: ${r.status}`);
+      const j = await r.json();
+      assert.ok(j.token && j.token.startsWith("usr_"), "token returned once");
+      return { id: j.user.id, token: j.token, headers: { Authorization: `Bearer ${j.token}`, "Content-Type": "application/json" } };
+    };
+    const alice = await mk("Alice", true);
+    const bob = await mk("Bob", false);
+    const carol = await mk("Carol", false);
+    return { alice, bob, carol };
+  };
+  const call = async (base, method, p, headers, body) => {
+    const r = await fetch(`${base}${p}`, {
+      method,
+      headers: { ...(headers || {}), ...(body ? { "Content-Type": "application/json" } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    let json = null;
+    try { json = await r.json(); } catch { /* non-JSON */ }
+    return { status: r.status, json };
+  };
+
+  t("per-user: admin endpoints are admin-only; tokens are returned once and never listed", async () => {
+    const s = await startServer({ OBS_SERVER_TOKEN: TOKEN });
+    const base = `http://127.0.0.1:${s.port}`;
+    const H = { Authorization: `Bearer ${TOKEN}` };
+    const noAuth = await fetch(`${base}/api/admin/users`);
+    assert.strictEqual(noAuth.status, 401);
+    const bad = await fetch(`${base}/api/admin/users`, { headers: { Authorization: "Bearer <redacted>" } });
+    assert.strictEqual(bad.status, 401);
+    const list = await fetch(`${base}/api/admin/users`, { headers: H });
+    assert.strictEqual(list.status, 200);
+    assert.deepStrictEqual((await list.json()).users, []);
+    const badName = await call(base, "POST", "/api/admin/users", H, { name: "" });
+    assert.strictEqual(badName.status, 400);
+    const { alice, bob } = await perUserSetup(base, H);
+    const listed = await (await fetch(`${base}/api/admin/users`, { headers: H })).json();
+    assert.strictEqual(listed.users.length, 3);
+    assert.ok(listed.users.every((u) => !("tokenHash" in u) && !("token" in u)), "no credential material in listings");
+    const bobCreates = await call(base, "POST", "/api/admin/users", bob.headers, { name: "Mallory" });
+    assert.strictEqual(bobCreates.status, 403, "a non-admin user cannot create accounts");
+    const bobLists = await fetch(`${base}/api/admin/users`, { headers: bob.headers });
+    assert.strictEqual(bobLists.status, 403, "a non-admin user cannot list accounts");
+    assert.ok(alice.token.startsWith("usr_") && bob.token.startsWith("usr_"));
+    s.child.kill();
+  });
+
+  t("per-user: projects are owned at creation; non-members get 404, viewers 403 on write", async () => {
+    const s = await startServer({ OBS_SERVER_TOKEN: TOKEN });
+    const base = `http://127.0.0.1:${s.port}`;
+    const H = { Authorization: `Bearer ${TOKEN}` };
+    const { alice, bob, carol } = await perUserSetup(base, H);
+    const created = await call(base, "PUT", "/api/projects/proj1", alice.headers, { name: "P1", data: { a: 1 } });
+    assert.strictEqual(created.status, 200);
+    assert.strictEqual(created.json.ownerId, alice.id, "creator is owner");
+    assert.deepStrictEqual(created.json.members, { [alice.id]: "owner" });
+    assert.strictEqual((await call(base, "GET", "/api/projects/proj1", bob.headers)).status, 404, "non-member read is 404, not 403");
+    assert.strictEqual((await call(base, "PUT", "/api/projects/proj1", bob.headers, { name: "P1", data: { a: 2 } })).status, 404, "non-member write is 404");
+    assert.strictEqual((await call(base, "GET", "/api/projects/proj1", H)).status, 200, "operator bypasses the ACL");
+    const grant = await call(base, "POST", "/api/admin/projects/proj1/members", H, { userId: bob.id, role: "viewer" });
+    assert.strictEqual(grant.status, 200);
+    assert.strictEqual((await call(base, "GET", "/api/projects/proj1", bob.headers)).status, 200, "viewer reads");
+    assert.strictEqual((await call(base, "PUT", "/api/projects/proj1", bob.headers, { name: "P1", data: { a: 3 } })).status, 403, "viewer cannot write");
+    const grantEdit = await call(base, "POST", "/api/admin/projects/proj1/members", H, { userId: bob.id, role: "editor" });
+    assert.strictEqual(grantEdit.status, 200);
+    const wrote = await call(base, "PUT", "/api/projects/proj1", bob.headers, { name: "P1", data: { a: 4 } });
+    assert.strictEqual(wrote.status, 200, "editor writes");
+    assert.strictEqual(wrote.json.ownerId, alice.id, "an editor write does not transfer ownership");
+    assert.strictEqual((await call(base, "GET", "/api/projects/proj1", carol.headers)).status, 404, "a third user still sees nothing");
+    const unknownUser = await call(base, "POST", "/api/admin/projects/proj1/members", H, { userId: "u-0000000000000000", role: "viewer" });
+    assert.strictEqual(unknownUser.status, 404, "cannot grant a user that does not exist");
+    s.child.kill();
+  });
+
+  t("per-user: a legacy project (no owner) is claimed by its first writer", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "obs-legacy-"));
+    fs.writeFileSync(path.join(dir, "projects.json"), JSON.stringify({
+      legacy1: { id: "legacy1", name: "L1", data: {}, updatedAt: new Date().toISOString() },
+    }));
+    const s = await startServer({ OBS_SERVER_TOKEN: TOKEN }, dir);
+    const base = `http://127.0.0.1:${s.port}`;
+    const H = { Authorization: `Bearer ${TOKEN}` };
+    const { bob, carol } = await perUserSetup(base, H);
+    assert.strictEqual((await call(base, "GET", "/api/projects/legacy1", bob.headers)).status, 200, "legacy records stay readable");
+    const claimed = await call(base, "PUT", "/api/projects/legacy1", bob.headers, { name: "L1", data: { b: 1 } });
+    assert.strictEqual(claimed.status, 200);
+    assert.strictEqual(claimed.json.ownerId, bob.id, "first writer claims the legacy project");
+    assert.strictEqual((await call(base, "GET", "/api/projects/legacy1", carol.headers)).status, 404, "after the claim, strangers see nothing");
+    s.child.kill();
+  });
+
+  t("per-user: central roles are bound to the verified identity, not the connection label", async () => {
+    const s = await startServer({ OBS_SERVER_TOKEN: TOKEN });
+    const base = `http://127.0.0.1:${s.port}`;
+    const H = { Authorization: `Bearer ${TOKEN}` };
+    const { alice, bob } = await perUserSetup(base, H);
+    const joinA = await call(base, "POST", "/api/central/room1/join", alice.headers, { clientId: "alice-conn", name: "Alice" });
+    assert.strictEqual(joinA.status, 200);
+    assert.strictEqual(joinA.json.applied.role, "owner", "first verified member is owner");
+    const joinB = await call(base, "POST", "/api/central/room1/join", bob.headers, { clientId: "bob-conn", name: "Bob" });
+    assert.strictEqual(joinB.json.applied.role, "editor", "second verified member is editor");
+    assert.strictEqual((await call(base, "GET", "/api/central/room2/state", bob.headers)).status, 404, "a non-member reads nothing (404, not 403)");
+    // Identity spoof: Bob joins room2 asserting Alice's connection label.
+    await call(base, "POST", "/api/central/room2/join", alice.headers, { clientId: "alice-conn", name: "Alice" });
+    const spoof = await call(base, "POST", "/api/central/room2/join", bob.headers, { clientId: "alice-conn", name: "Bob" });
+    assert.strictEqual(spoof.json.applied.role, "editor", "asserting another member's label does not make Bob the owner");
+    const state = await call(base, "GET", "/api/central/room2/state", alice.headers);
+    assert.strictEqual(state.status, 200);
+    assert.ok(state.json.members[`user:${bob.id}`], "Bob is keyed by his user id");
+    assert.strictEqual(state.json.members[`user:${bob.id}`].connClientId, "alice-conn", "the label is recorded, the key is the identity");
+    // Owner demotes Bob to viewer; Bob's op is refused; Bob cannot set roles.
+    const demote = await call(base, "POST", "/api/central/room1/role", alice.headers, { clientId: "alice-conn", targetClientId: `user:${bob.id}`, role: "viewer" });
+    assert.strictEqual(demote.status, 200);
+    const bobOp = await call(base, "POST", "/api/central/room1/op", bob.headers, { clientId: "bob-conn", opId: "op-b1", type: "upsert", elementId: "el1", fields: { h: 3 } });
+    assert.strictEqual(bobOp.status, 403, "viewer may not submit ops");
+    const bobRole = await call(base, "POST", "/api/central/room1/role", bob.headers, { clientId: "bob-conn", targetClientId: `user:${alice.id}`, role: "viewer" });
+    assert.strictEqual(bobRole.status, 403, "viewer may not set roles");
+    // The operator re-grants editor without the owner gate.
+    const regrant = await call(base, "POST", "/api/admin/rooms/room1/members", H, { userId: bob.id, role: "editor" });
+    assert.strictEqual(regrant.status, 200);
+    const bobOp2 = await call(base, "POST", "/api/central/room1/op", bob.headers, { clientId: "bob-conn", opId: "op-b2", type: "upsert", elementId: "el2", fields: { h: 4 } });
+    assert.strictEqual(bobOp2.status, 200, "editor submits ops again after the re-grant");
+    s.child.kill();
+  });
+
+  t("per-user: share links are minted by editors only; share guests join central with the share role", async () => {
+    const s = await startServer({ OBS_SERVER_TOKEN: TOKEN });
+    const base = `http://127.0.0.1:${s.port}`;
+    const H = { Authorization: `Bearer ${TOKEN}` };
+    const { alice, bob } = await perUserSetup(base, H);
+    await call(base, "POST", "/api/central/room1/join", alice.headers, { clientId: "alice-conn", name: "Alice" });
+    await call(base, "POST", "/api/central/room1/join", bob.headers, { clientId: "bob-conn", name: "Bob" });
+    await call(base, "POST", "/api/central/room1/role", alice.headers, { clientId: "alice-conn", targetClientId: `user:${bob.id}`, role: "viewer" });
+    const bobMint = await call(base, "POST", "/api/shares", bob.headers, { room: "room1", role: "view" });
+    assert.strictEqual(bobMint.status, 403, "a viewer may not mint share links");
+    const aliceMint = await call(base, "POST", "/api/shares", alice.headers, { room: "room1", role: "view" });
+    assert.strictEqual(aliceMint.status, 201);
+    const shareHeaders = { Authorization: `Bearer ${aliceMint.json.token}`, "Content-Type": "application/json" };
+    const guestJoin = await call(base, "POST", "/api/central/room1/join", shareHeaders, { clientId: "guest-conn", name: "Guest" });
+    assert.strictEqual(guestJoin.status, 200);
+    assert.strictEqual(guestJoin.json.applied.role, "view", "share guest joins with the share role");
+    const guestOp = await call(base, "POST", "/api/central/room1/op", shareHeaders, { clientId: "guest-conn", opId: "op-g1", type: "upsert", elementId: "el3", fields: { h: 1 } });
+    assert.strictEqual(guestOp.status, 403, "view share guest may not submit ops");
+    assert.strictEqual((await call(base, "GET", "/api/central/room1/state", shareHeaders)).status, 200, "view share guest may read the model");
+    // A share token opens no other room's central routes.
+    assert.strictEqual((await call(base, "GET", "/api/central/room2/state", shareHeaders)).status, 401, "share tokens are single-room");
+    // Revoking is the same authority as minting: a viewer cannot revoke.
+    const revokeByBob = await call(base, "POST", `/api/shares/${aliceMint.json.sid}/revoke`, bob.headers, {});
+    assert.strictEqual(revokeByBob.status, 404, "viewer cannot revoke (same 404 as unknown)");
+    const revokeByAlice = await call(base, "POST", `/api/shares/${aliceMint.json.sid}/revoke`, alice.headers, {});
+    assert.strictEqual(revokeByAlice.status, 200, "owner revokes");
+    s.child.kill();
+  });
+
+  t("per-user: disabling an account revokes its token immediately", async () => {
+    const s = await startServer({ OBS_SERVER_TOKEN: TOKEN });
+    const base = `http://127.0.0.1:${s.port}`;
+    const H = { Authorization: `Bearer ${TOKEN}` };
+    const { alice, bob } = await perUserSetup(base, H);
+    await call(base, "PUT", "/api/projects/proj1", alice.headers, { name: "P1", data: {} });
+    await call(base, "POST", "/api/admin/projects/proj1/members", H, { userId: bob.id, role: "viewer" });
+    assert.strictEqual((await call(base, "GET", "/api/projects/proj1", bob.headers)).status, 200);
+    const disable = await call(base, "POST", `/api/admin/users/${bob.id}/disable`, H, { disabled: true });
+    assert.strictEqual(disable.status, 200);
+    assert.strictEqual(disable.json.user.disabled, true);
+    assert.strictEqual((await call(base, "GET", "/api/projects/proj1", bob.headers)).status, 401, "disabled token is rejected");
+    const reenable = await call(base, "POST", `/api/admin/users/${bob.id}/disable`, H, { disabled: false });
+    assert.strictEqual(reenable.status, 200);
+    assert.strictEqual((await call(base, "GET", "/api/projects/proj1", bob.headers)).status, 200, "re-enabled token works again");
+    s.child.kill();
+  });
+
+  t("per-user: SSE central-op events reach members only, presence reaches everyone", async () => {
+    const s = await startServer({ OBS_SERVER_TOKEN: TOKEN });
+    const base = `http://127.0.0.1:${s.port}`;
+    const H = { Authorization: `Bearer ${TOKEN}` };
+    const { alice, bob, carol } = await perUserSetup(base, H);
+    await call(base, "POST", "/api/central/room1/join", alice.headers, { clientId: "alice-conn", name: "Alice" });
+    await call(base, "POST", "/api/central/room1/join", bob.headers, { clientId: "bob-conn", name: "Bob" });
+    const mint = async (headers, body) => {
+      const r = await call(base, "POST", "/api/rooms/room1/sse-token", headers, body || {});
+      assert.strictEqual(r.status, 200, "mint: " + JSON.stringify(r.json));
+      return r.json.sseToken;
+    };
+    const openStream = async (token) => {
+      const res = await fetch(`${base}/api/rooms/room1/events?sse=${encodeURIComponent(token)}`);
+      assert.strictEqual(res.status, 200, "stream opens");
+      const reader = res.body.getReader();
+      let buf = "";
+      let open = true;
+      const pump = (async () => {
+        try {
+          while (open) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buf += Buffer.from(value).toString("utf8");
+          }
+        } catch { /* closed */ }
+      })();
+      return { text: () => buf, close: () => { open = false; try { reader.cancel(); } catch { /* ignore */ } return pump; } };
+    };
+    // Bob mints with his member key; Carol mints as a valid user who never joined.
+    const bobStream = await openStream(await mint(bob.headers, { clientId: "bob-conn" }));
+    const carolStream = await openStream(await mint(carol.headers, { clientId: "carol-conn" }));
+    // Wait for both hello/presence frames, then post an op as Alice.
+    for (let i = 0; i < 40 && (!bobStream.text().includes("presence") || !carolStream.text().includes("presence")); i++) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.ok(bobStream.text().includes("presence"), "member stream is live");
+    assert.ok(carolStream.text().includes("presence"), "non-member stream is live (presence is open)");
+    const op = await call(base, "POST", "/api/central/room1/op", alice.headers, { clientId: "alice-conn", opId: "op-sse-1", type: "upsert", elementId: "el-sse", fields: { h: 9 } });
+    assert.strictEqual(op.status, 200);
+    await new Promise((r) => setTimeout(r, 800));
+    assert.ok(bobStream.text().includes("central-op"), "member stream receives the model event");
+    assert.ok(!carolStream.text().includes("central-op"), "non-member stream never sees the model event");
+    await bobStream.close();
+    await carolStream.close();
+    s.child.kill();
+  });
+
+  t("per-user: agent orders belong to the caller — only they (or the operator) may resolve one", async () => {
+    const s = await startServer({ OBS_SERVER_TOKEN: TOKEN });
+    const base = `http://127.0.0.1:${s.port}`;
+    const H = { Authorization: `Bearer ${TOKEN}` };
+    const { alice, bob } = await perUserSetup(base, H);
+    // Connect a studio session as Alice (minted agent token + SSE stream).
+    const mintRes = await call(base, "POST", "/api/agent/sse-token", alice.headers, {});
+    assert.strictEqual(mintRes.status, 200);
+    const agentStream = await fetch(`${base}/api/agent/events?sse=${encodeURIComponent(mintRes.json.sseToken)}`);
+    assert.strictEqual(agentStream.status, 200, "studio stream opens");
+    const agentReader = agentStream.body.getReader();
+    agentReader.read().catch(() => {});
+    // Alice places an order; the exec long-poll waits for a result.
+    const execPromise = fetch(`${base}/api/agent/exec`, {
+      method: "POST",
+      headers: { ...alice.headers },
+      body: JSON.stringify({ cmd: "test-order" }),
+    }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => null) }));
+    execPromise.catch(() => {});
+    await new Promise((r) => setTimeout(r, 400));
+    const status = await call(base, "GET", "/api/agent/status", alice.headers, null);
+    assert.strictEqual(status.json.pending, 1, "one order is pending");
+    // Place a second order with a known id and try to resolve it as Bob.
+    const exec2 = fetch(`${base}/api/agent/exec`, {
+      method: "POST",
+      headers: { ...alice.headers },
+      body: JSON.stringify({ orderId: "order-owned-by-alice", cmd: "test-order-2" }),
+    }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => null) }));
+    exec2.catch(() => {});
+    await new Promise((r) => setTimeout(r, 400));
+    const bobHijack = await call(base, "POST", "/api/agent/result", bob.headers, { orderId: "order-owned-by-alice", ok: true });
+    assert.strictEqual(bobHijack.status, 404, "another user cannot resolve the order");
+    const aliceResult = await call(base, "POST", "/api/agent/result", alice.headers, { orderId: "order-owned-by-alice", ok: true });
+    assert.strictEqual(aliceResult.status, 200, "the owner resolves it");
+    const exec2Out = await exec2;
+    assert.strictEqual(exec2Out.json.ok, true, "the exec caller receives the owner's result");
+    const operatorResult = await call(base, "POST", "/api/agent/result", H, { orderId: "order-owned-by-alice", ok: true });
+    assert.strictEqual(operatorResult.status, 404, "already-resolved order stays 404");
+    try { agentReader.cancel(); } catch { /* ignore */ }
+    s.child.kill();
+    // The first exec long-poll is still waiting (20 s timeout); its
+    // rejection on server kill is swallowed by the catch above.
+    execPromise.catch(() => {});
   });
 };
 

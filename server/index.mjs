@@ -9,11 +9,14 @@ import { createRateLimiter, safeRateCheck, clientKey, correlationId, securityLog
 import { issueSseToken, verifySseToken, SSE_TOKEN_DEFAULT_TTL_MS, AGENT_SSE_ROOM, AGENT_SSE_SCOPE, ROOM_SSE_SCOPE } from "./sse-tokens.mjs";
 import { CentralStore } from "./central-store.mjs";
 import {
-  joinRoom, leaveRoom, setRole, submitUpsert, submitDelete, createWorkset,
+  joinRoom, leaveRoom, setRole, adminSetRole, submitUpsert, submitDelete, createWorkset,
   setWorksetOwner, borrowElement, relinquishBorrow, submitBorrowRequest,
   respondBorrowRequest, resolveConflict, restoreToRevision, publicState,
   sweepExpiredBorrows,
 } from "./central-model.mjs";
+import {
+  loadUsersFile, saveUsersFile, createUser, verifyUserToken, publicUser,
+} from "./users.mjs";
 import { issueShareToken, verifyShareToken, isShareRole, clampShareTtlMs, SHARE_TOKEN_DEFAULT_TTL_MS } from "./share-tokens.mjs";
 import { storeUploadStream, uploadDirUsageBytes, readUpload, sweepExpired } from "./upload-store.mjs";
 import { findLastVerifiedBackup, quarantineFile, restoreBackup, snapshotOnLoad, writeJsonWithBackup } from "./backup.mjs";
@@ -327,6 +330,30 @@ let projects = loadJson(projectsFile, {});
 let rooms = loadJson(roomsFile, {});
 let shares = loadJson(sharesFile, {});
 
+/* Per-user credentials (P0-03 G1/G8): operator-managed accounts in
+ * <dataDir>/users.json (or OBS_USERS_FILE). Each user holds their own
+ * Bearer token; only SHA-256 hashes are stored. The master OBS_SERVER_TOKEN
+ * still authenticates as the operator (admin). See server/users.mjs. */
+const usersFile = process.env.OBS_USERS_FILE || path.join(dataDir, "users.json");
+let users = [];
+{
+  const loaded = loadUsersFile(usersFile);
+  users = loaded.users;
+  if (loaded.corrupt) {
+    console.error("[collab] WARNING: users file is corrupt or invalid — starting with an empty user list; accounts must be re-created via the admin endpoint.");
+  } else if (users.length) {
+    console.log(`[collab] Per-user auth: ${users.length} user account(s) loaded.`);
+  }
+}
+/** Persist the user list. Fail-closed like the other stores: on failure
+ *  the in-memory change is kept but loudly reported (the caller decides
+ *  whether to commit it). */
+function saveUsers() {
+  const r = saveUsersFile(usersFile, users);
+  if (!r.ok) console.error("[collab] WARNING: users file could not be persisted: " + r.error);
+  return r;
+}
+
 /* Share links (differentiation item 1) — signed, single-room, role-scoped
  * tokens; see server/share-tokens.mjs. The registry is the revocation list:
  * a token whose sid has no live registry record does not authenticate.
@@ -389,24 +416,76 @@ function authenticateShareToken(candidate, roomId) {
 }
 
 /**
- * Resolve credentials for a room-scoped route. A presented Bearer is the
- * master token (owner) or a share token (role-scoped session); when no
- * credential is presented, the loopback default applies (authed iff no
- * server token is configured). Share tokens never authenticate non-room
- * routes — callers only pass a roomId for room/project paths.
+ * Resolve credentials for a route. A presented Bearer token authenticates as
+ * the master token (operator, admin), a per-user token (that user, admin
+ * iff the account is flagged admin), or a share token (role-scoped session
+ * for the room in the path); when no credential is presented, the loopback
+ * default applies (authed iff no server token is configured). Share tokens
+ * never authenticate non-room routes — callers only pass a roomId for
+ * room/project/central paths. The returned `auth` is the verified identity
+ * every enforcement point below uses: { kind: "admin" | "user" | "share" |
+ * "none", userId, name, memberKey }. `memberKey` is the central-room
+ * membership key for admin/user identities (`user:<id>`); share and
+ * tokenless callers get their key from the connection label at the point
+ * of use (see memberKeyFor).
  */
 function resolveRoomAuth(bearer, roomId) {
   if (bearer) {
     if (AUTH_TOKEN && tokenOk(`Bearer ${bearer}`, undefined, AUTH_TOKEN)) {
-      return { authed: true, share: null };
+      return { authed: true, share: null, auth: { kind: "admin", userId: "__operator__", name: "operator", memberKey: "user:__operator__" } };
     }
-    if (!roomId) return { authed: false, share: null };
+    const u = verifyUserToken(users, bearer);
+    if (u) {
+      return { authed: true, share: null, auth: { kind: u.admin ? "admin" : "user", userId: u.id, name: u.name, memberKey: `user:${u.id}` } };
+    }
+    if (!roomId) return { authed: false, share: null, auth: null };
     const s = authenticateShareToken(bearer, roomId);
     return s.ok
-      ? { authed: true, share: s }
-      : { authed: false, share: null, reason: s.reason };
+      ? { authed: true, share: s, auth: { kind: "share", userId: null, name: "share guest", memberKey: null, share: s } }
+      : { authed: false, share: null, auth: null, reason: s.reason };
   }
-  return { authed: !AUTH_TOKEN, share: null };
+  return { authed: !AUTH_TOKEN, share: null, auth: { kind: "none", userId: null, name: "guest", memberKey: null } };
+}
+
+/** Verified central-room member key for an identity. Admin/user callers
+ *  are keyed by their stable user id; share callers by their
+ *  per-connection label under the `share:` prefix — the label alone never
+ *  identifies anyone, the credential does. Tokenless callers keep the bare
+ *  label, exactly as before the upgrade: there is no identity to verify
+ *  on a dev server, and the member record's `kind: "guest"` still marks
+ *  how the role was assigned. */
+function memberKeyFor(auth, clientId) {
+  if (auth && auth.memberKey) return auth.memberKey;
+  if (auth && auth.kind === "share") return `share:${clientId}`;
+  return clientId;
+}
+
+/** Project access control (P0-03 G1/G8). A project record carries
+ *  `ownerId` + `members` ({ userId: "owner" | "editor" | "viewer" }).
+ *  Legacy records (written before per-user auth) have neither: they stay
+ *  readable by any authenticated user, and the first authenticated user
+ *  to write one claims it as owner. That is a deliberate one-time
+ *  migration, logged by the caller. Admin (operator) bypasses both
+ *  checks; tokenless dev mode bypasses both (the server is open there
+ *  by design). Share sessions are room-scoped: they may read the
+ *  snapshot of the room's project and, with an edit share, write it —
+ *  but never claim ownership. */
+function projectCanRead(project, auth, share) {
+  if (!project) return false;
+  if (!auth || auth.kind === "admin" || auth.kind === "none") return true;
+  if (share) return true;
+  // Legacy-open applies only to records with neither owner nor members;
+  // once an admin has assigned any member, the ACL governs.
+  if (!project.ownerId && !(project.members && Object.keys(project.members).length)) return true;
+  return Boolean(project.members && project.members[auth.userId]);
+}
+function projectCanWrite(project, auth, share) {
+  if (!project) return true;
+  if (!auth || auth.kind === "admin" || auth.kind === "none") return true;
+  if (share) return share.role === "edit";
+  if (!project.ownerId && !(project.members && Object.keys(project.members).length)) return true;
+  const role = project.members && project.members[auth.userId];
+  return role === "owner" || role === "editor";
 }
 
 function send(res, status, body) {
@@ -508,12 +587,29 @@ function broadcast(roomId, event, payload) {
 
   const msg = `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
 
-  for (const res of set) {
+  /* central-op carries the worksharing model itself: on a server with
+   * any credential configured, only streams whose verified member key is
+   * currently a member of the room receive it — a valid token for another
+   * room (or no room at all) must not read this room's model over SSE.
+   * Presence and legacy change events go to every connected stream: they
+   * are the discovery/presence channel, and a user joins central before
+   * the model matters. On a tokenless dev server there is no boundary at
+   * all (documented), so nothing is filtered there. Membership is checked
+   * at broadcast time, so a leave/revoke takes effect on the next event,
+   * not only on the next connection. */
+  let membersOnly = null;
+  if (event === "central-op" && AUTH_TOKEN) {
+    const store = centralStores.get(roomId);
+    membersOnly = store ? store.state.members : {};
+  }
+
+  for (const conn of set) {
+    if (membersOnly && !(conn.memberKey && membersOnly[conn.memberKey])) continue;
     try {
-      res.write(msg);
+      conn.res.write(msg);
     } catch {
       try {
-        res.end();
+        conn.res.end();
       } catch {
         // ignore
       }
@@ -521,18 +617,19 @@ function broadcast(roomId, event, payload) {
   }
 }
 
-function addSse(roomId, res) {
+function addSse(roomId, res, memberKey = null) {
   if (!sseClients.has(roomId)) {
     sseClients.set(roomId, new Set());
   }
 
-  sseClients.get(roomId).add(res);
+  const conn = { res, memberKey };
+  sseClients.get(roomId).add(conn);
 
   res.on("close", () => {
     const set = sseClients.get(roomId);
 
     if (set) {
-      set.delete(res);
+      set.delete(conn);
 
       if (!set.size) {
         sseClients.delete(roomId);
@@ -689,14 +786,21 @@ async function handleRequest(req, res) {
    *    Share tokens never authenticate non-room routes.
    */
   let reqShare = null;
+  /* Verified identity for this request (P0-03 G1/G8): set by the gate
+   * below from the presented credential; every enforcement point reads
+   * it instead of re-deriving identity from a self-asserted body field. */
+  let reqAuth = { kind: "none", userId: null, name: "guest", memberKey: null };
   if (url.pathname.startsWith("/api/")) {
     let authed = false;
     // Room id for share-token auth (share tokens are single-room scoped).
+    // Central routes for the share's own room count as room routes.
     const roomPathMatch = url.pathname.match(/^\/api\/rooms\/([^/]+)(?:\/.*)?$/);
     const projectPathMatch = url.pathname.match(/^\/api\/projects\/([^/]+)$/);
+    const centralPathMatch = url.pathname.match(/^\/api\/central\/([^/]+)(?:\/.*)?$/);
     const shareRoomId = roomPathMatch
       ? safeDecode(roomPathMatch[1])
-      : projectPathMatch ? safeDecode(projectPathMatch[1]) : null;
+      : projectPathMatch ? safeDecode(projectPathMatch[1])
+      : centralPathMatch ? safeDecode(centralPathMatch[1]) : null;
     if (isAgentEvents || isSseEvents) {
       const roomId = isSseEvents
         ? safeDecode((url.pathname.match(/^\/api\/rooms\/([^/]+)\/events$/) || [])[1] || "")
@@ -711,6 +815,7 @@ async function handleRequest(req, res) {
         }
         authed = true;
         reqShare = s;
+        reqAuth = { kind: "share", userId: null, name: "share guest", memberKey: null, share: s };
       } else if (sseToken) {
         const scope = isAgentEvents
           ? { room: AGENT_SSE_ROOM, scope: AGENT_SSE_SCOPE }
@@ -721,12 +826,16 @@ async function handleRequest(req, res) {
           return send(res, 401, { error: "Invalid or expired SSE token", requestId: reqId });
         }
         authed = true;
+        // The minted token's subject IS the verified member key (the mint
+        // endpoint bound it at issuance); agent tokens carry "__agent__".
+        reqAuth = { kind: "sse", userId: v.payload.sub || null, name: "sse", memberKey: v.payload.sub || null };
       } else {
         // No ?token= fallback: the long-lived token must never appear in a
         // URL. Bearer (master or share) or a minted short-lived ?sse= token only.
         const r = resolveRoomAuth(bearerToken(req.headers.authorization), roomId);
         authed = r.authed;
         reqShare = r.share || null;
+        if (r.auth) reqAuth = r.auth;
         if (!authed && r.reason) {
           securityLog(console.log, "share_token_rejected", { requestId: reqId, reason: r.reason });
         }
@@ -735,6 +844,7 @@ async function handleRequest(req, res) {
       const r = resolveRoomAuth(bearerToken(req.headers.authorization), shareRoomId || null);
       authed = r.authed;
       reqShare = r.share || null;
+      if (r.auth) reqAuth = r.auth;
       if (!authed && r.reason) {
         securityLog(console.log, "share_token_rejected", { requestId: reqId, reason: r.reason });
       }
@@ -793,6 +903,20 @@ async function handleRequest(req, res) {
     if (!validId(room)) return send(res, 400, { error: "Invalid room id", requestId: reqId });
     const role = typeof body.role === "string" ? body.role.trim() : "";
     if (!isShareRole(role)) return send(res, 400, { error: "role must be 'view' or 'edit'", requestId: reqId });
+    // Per-user rule (P0-03 G1/G8): minting a link hands out access to the
+    // room, so only a member who may edit it (central editor+ or project
+    // write access) — or the operator — may mint one. A viewer may not
+    // invite viewers, and a stranger may not invite anyone.
+    if (reqAuth.kind === "user") {
+      const cStore = centralStore(room);
+      const cm = cStore.state.members[`user:${reqAuth.userId}`];
+      const centralOk = cm && (cm.role === "owner" || cm.role === "editor");
+      const proj = projects[room];
+      const projOk = proj && projectCanWrite(proj, reqAuth, reqShare);
+      if (!centralOk && !projOk) {
+        return send(res, 403, { error: "Only a member with edit access may create a share link for this room", requestId: reqId });
+      }
+    }
     const ttlMs = clampShareTtlMs(body.ttlMs ?? SHARE_TOKEN_DEFAULT_TTL_MS);
     const now = Date.now();
     const sid = randomUUID();
@@ -822,6 +946,18 @@ async function handleRequest(req, res) {
     pruneExpiredShares();
     const list = Object.values(shares)
       .filter((s) => s && !s.revoked && typeof s.expiresAt === "number" && s.expiresAt > Date.now())
+      // Per-user rule (P0-03 G1/G8): a user lists only the shares for rooms
+      // they belong to (central member, or project reader); the operator
+      // lists all. The sid is not the token, but the list still discloses
+      // which rooms are shared and with what role.
+      .filter((s) => {
+        if (reqAuth.kind === "admin" || reqAuth.kind === "none") return true;
+        if (reqAuth.kind !== "user") return false;
+        const cStore = centralStores.get(s.room);
+        if (cStore && cStore.state.members[`user:${reqAuth.userId}`]) return true;
+        const proj = projects[s.room];
+        return proj ? projectCanRead(proj, reqAuth, null) : false;
+      })
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
       .map((s) => ({
         sid: s.sid,
@@ -838,6 +974,19 @@ async function handleRequest(req, res) {
     const sid = safeDecode(shareRevokeMatch[1]);
     const entry = shares[sid];
     if (!entry) return send(res, 404, { error: "Unknown share", requestId: reqId });
+    // Per-user rule (P0-03 G1/G8): revoking is the same authority as
+    // creating — a member with edit access for the share's room, or the
+    // operator. Anyone else gets the same 404 as an unknown sid.
+    if (reqAuth.kind === "user") {
+      const cStore = centralStores.get(entry.room);
+      const cm = cStore && cStore.state.members[`user:${reqAuth.userId}`];
+      const centralOk = cm && (cm.role === "owner" || cm.role === "editor");
+      const proj = projects[entry.room];
+      const projOk = proj && projectCanWrite(proj, reqAuth, reqShare);
+      if (!centralOk && !projOk) {
+        return send(res, 404, { error: "Unknown share", requestId: reqId });
+      }
+    }
     if (!entry.revoked) {
       entry.revoked = true;
       saveShares();
@@ -866,6 +1015,12 @@ async function handleRequest(req, res) {
         return send(res, 404, { error: "Project not found" });
       }
 
+      // Per-user ACL (P0-03 G1/G8): a non-member gets the same 404 as an
+      // unknown id, so project existence is not disclosed by the read.
+      if (!projectCanRead(project, reqAuth, reqShare)) {
+        return send(res, 404, { error: "Project not found" });
+      }
+
       return send(res, 200, project);
     }
 
@@ -882,6 +1037,16 @@ async function handleRequest(req, res) {
       if (reqShare && reqShare.role === "view") {
         return send(res, 403, { error: "View-only share link cannot save the model", requestId: reqId });
       }
+      // Per-user ACL (P0-03 G1/G8): a non-member gets the same 404 as an
+      // unknown id; a member with a read-only role gets 403.
+      const existingProject = projects[id];
+      if (existingProject && !projectCanWrite(existingProject, reqAuth, reqShare)) {
+        const isMember = Boolean(existingProject.members && reqAuth.userId && existingProject.members[reqAuth.userId]);
+        return send(res, isMember ? 403 : 404, {
+          error: isMember ? "Read-only role cannot save the project" : "Project not found",
+          requestId: reqId,
+        });
+      }
       try {
         const raw = await readBody(req);
         const body = raw ? JSON.parse(raw) : {};
@@ -895,11 +1060,27 @@ async function handleRequest(req, res) {
           });
         }
 
+        // Ownership: a fresh project belongs to its creator; a legacy
+        // record (no owner AND no members) is claimed by its first
+        // authenticated writer; an existing ACL is preserved untouched.
+        // The creator is any identity with a user id — a plain user, an
+        // admin user, or the operator (`__operator__`). Shares never
+        // claim ownership, and tokenless dev mode stamps none (open).
+        const prev = projects[id];
+        let ownerId = prev ? prev.ownerId || null : null;
+        let members = prev ? prev.members || null : null;
+        const isLegacy = !ownerId && !(members && Object.keys(members).length);
+        if (isLegacy && reqAuth.userId) {
+          ownerId = reqAuth.userId;
+          members = { [reqAuth.userId]: "owner" };
+          if (prev) securityLog(console.log, "project_claimed", { requestId: reqId, project: id, user: reqAuth.userId });
+        }
         const project = {
           id,
           name: v.name || id,
           data: v.data,
           updatedAt: new Date().toISOString(),
+          ...(ownerId ? { ownerId, members } : {}),
         };
 
         projects[id] = project;
@@ -956,7 +1137,10 @@ async function handleRequest(req, res) {
     res.write(`event: hello\ndata: ${JSON.stringify({ roomId, at: Date.now() })}\n\n`);
     res.write(`event: presence\ndata: ${JSON.stringify(presenceList(roomId))}\n\n`);
 
-    addSse(roomId, res);
+    // The stream's verified member key (from the minted ?sse= subject, the
+    // Bearer identity, or null for a ?share= / tokenless stream): the
+    // broadcast filter uses it to decide which streams receive central-op.
+    addSse(roomId, res, reqAuth.memberKey || null);
     res.on("close", () => {
       const n = (ssePerIp.get(key) || 1) - 1;
       if (n <= 0) ssePerIp.delete(key);
@@ -992,7 +1176,28 @@ async function handleRequest(req, res) {
       return send(res, 503, { error: "SSE tokens unavailable: server runs without a token", requestId: reqId });
     }
 
-    const token = issueSseToken(AUTH_TOKEN, { room: roomId });
+    // Bind the minted token's subject to the caller's verified member key,
+    // so the events stream can tell members from non-members (P0-03 G1/G8).
+    // Users are keyed by their stable id; a share guest by the member key
+    // they joined central with — and only when that member exists, so a
+    // forged label cannot borrow another member's stream (a non-member
+    // share mint opens a presence-only stream, sub "client"). Tokenless
+    // servers answer 503 above, before this point.
+    let sub = "client";
+    if (reqAuth.memberKey) {
+      sub = reqAuth.memberKey;
+    } else if (reqAuth.kind === "share") {
+      let connClientId = "";
+      try {
+        const raw = await readBody(req);
+        const parsed = raw ? JSON.parse(raw) : {};
+        if (typeof parsed.clientId === "string") connClientId = parsed.clientId.trim();
+      } catch { /* no body: presence-only token */ }
+      const key = connClientId && validClientId(connClientId) ? `share:${connClientId}` : null;
+      const store = key ? centralStore(roomId) : null;
+      sub = store && store.state.members[key] ? key : "client";
+    }
+    const token = issueSseToken(AUTH_TOKEN, { room: roomId, sub });
     return send(res, 200, {
       sseToken: token,
       room: roomId,
@@ -1091,6 +1296,21 @@ async function handleRequest(req, res) {
       if (reqShare && reqShare.role === "view" && body.type !== "lock" && body.type !== "unlock") {
         return send(res, 403, { error: "View-only share link cannot change the model", requestId: reqId });
       }
+      // Per-user rule (P0-03 G1/G8): locks are presence, open to any
+      // authenticated identity; any other change is a model write, so a
+      // per-user caller needs central membership (editor+) or project
+      // write access for this room. Without either they cannot inject
+      // fake "snapshot" notifications into a room they do not work in.
+      if (body.type !== "lock" && body.type !== "unlock" && reqAuth.kind === "user") {
+        const cStore = centralStore(roomId);
+        const cm = cStore.state.members[`user:${reqAuth.userId}`];
+        const centralOk = cm && (cm.role === "owner" || cm.role === "editor");
+        const proj = projects[roomId];
+        const projOk = proj && projectCanWrite(proj, reqAuth, reqShare);
+        if (!centralOk && !projOk) {
+          return send(res, 403, { error: "Not a member of this room", requestId: reqId });
+        }
+      }
       const payloadCheck = boundedJsonValue(body.payload ?? {}, MAX_CHANGE_PAYLOAD);
       if (!payloadCheck.ok) {
         return send(res, 413, { error: "Change payload too large or not JSON-serializable", requestId: reqId });
@@ -1152,7 +1372,7 @@ async function handleRequest(req, res) {
       res.setHeader("Retry-After", "5");
       return send(res, 503, { error: "Too many pending agent orders — retry shortly", requestId: reqId });
     }
-    securityLog(console.log, "agent_order", { requestId: reqId, orderId, kind: cmd ? "cmd" : "ask" });
+    securityLog(console.log, "agent_order", { requestId: reqId, orderId, kind: cmd ? "cmd" : "ask", user: reqAuth.userId });
     broadcastAgent("agent-order", {
       orderId,
       cmd: cmd || undefined,
@@ -1165,7 +1385,10 @@ async function handleRequest(req, res) {
         agentPendingOrders.delete(orderId);
         resolve({ ok: false, error: "timeout", note: "The studio did not answer within 20s" });
       }, AGENT_ORDER_TIMEOUT_MS);
-      agentPendingOrders.set(orderId, { resolve, timer });
+      // Per-user rule (P0-03 G1/G8): the order belongs to the caller — only
+      // they (or the operator) may resolve it. A second user guessing the
+      // orderId gets the same 404 as an unknown order.
+      agentPendingOrders.set(orderId, { resolve, timer, userId: reqAuth.userId, kind: reqAuth.kind });
     });
     return send(res, 200, { orderId, ...result });
   }
@@ -1190,6 +1413,14 @@ async function handleRequest(req, res) {
     const orderId = typeof body.orderId === "string" ? body.orderId : "";
     const pending = orderId ? agentPendingOrders.get(orderId) : undefined;
     if (!pending) {
+      return send(res, 404, { error: "Unknown or already-resolved orderId", requestId: reqId });
+    }
+    // Per-user rule (P0-03 G1/G8): only the user who placed the order (or
+    // the operator) may resolve it. Anyone else gets the same 404 as an
+    // unknown order — the orderId is not a capability to be guessed.
+    // Orders placed in tokenless dev mode (no owner) stay open, as the
+    // whole server is open there.
+    if (pending.userId && pending.userId !== reqAuth.userId && reqAuth.kind !== "admin") {
       return send(res, 404, { error: "Unknown or already-resolved orderId", requestId: reqId });
     }
     // The state snapshot is relayed verbatim to the waiting exec caller, so
@@ -1279,6 +1510,149 @@ async function handleRequest(req, res) {
     return;
   }
 
+  /* ═══════════ Admin — per-user auth management (P0-03 G1/G8) ═══════
+     Operator-only endpoints (master token or an admin user; on a tokenless
+     dev server the operator is whoever runs it). The admin endpoints are
+     the only writers of the user list and the only way to assign project
+     ownership or re-grant a central role after the per-user upgrade.
+     Every write is persisted before it is acknowledged; a failed persist
+     answers 503 and changes nothing in memory. */
+  const adminMatch = url.pathname === "/api/admin/users"
+    || url.pathname.startsWith("/api/admin/users/")
+    || url.pathname.startsWith("/api/admin/projects/")
+    || url.pathname.startsWith("/api/admin/rooms/");
+  if (adminMatch) {
+    // Admin-only: an authenticated non-admin gets 403 (not 401 — the
+    // credential was valid, the authority is missing).
+    if (reqAuth.kind !== "admin" && reqAuth.kind !== "none") {
+      return send(res, 403, { error: "Admin access required", requestId: reqId });
+    }
+    // Writes share the mutation budget; reads do not consume it.
+    if (req.method === "POST") {
+      const adminMut = safeRateCheck(mutationRate, `admin|${key}`);
+      if (!adminMut.allowed) {
+        securityLog(console.log, "rate_limited", { requestId: reqId, scope: "admin" });
+        res.setHeader("Retry-After", Math.ceil(adminMut.retryAfterMs / 1000));
+        return send(res, 429, { error: "Too many requests", requestId: reqId });
+      }
+    }
+    const readAdminBody = async () => {
+      try {
+        const raw = await readBody(req);
+        return raw ? JSON.parse(raw) : {};
+      } catch {
+        return null;
+      }
+    };
+
+    // GET /api/admin/users — list accounts (never with token hashes).
+    if (url.pathname === "/api/admin/users" && req.method === "GET") {
+      return send(res, 200, { ok: true, users: users.map(publicUser) });
+    }
+
+    // POST /api/admin/users — create an account; the token is returned
+    // ONCE, in this response only. It is never stored raw or logged.
+    if (url.pathname === "/api/admin/users" && req.method === "POST") {
+      const body = await readAdminBody();
+      if (!body || typeof body !== "object") return send(res, 400, { error: "Invalid JSON body", requestId: reqId });
+      const created = createUser(users, { name: body.name, admin: body.admin === true });
+      if (created.error) return send(res, 400, { error: created.error, requestId: reqId });
+      const next = [...users, created.user];
+      const saved = saveUsersFile(usersFile, next);
+      if (!saved.ok) {
+        return send(res, 503, { error: "User could not be persisted; nothing was created", requestId: reqId });
+      }
+      users = next;
+      securityLog(console.log, "admin_user_created", { requestId: reqId, user: created.user.id, name: created.user.name, admin: created.user.admin });
+      return send(res, 201, { ok: true, user: publicUser(created.user), token: created.token });
+    }
+
+    // POST /api/admin/users/:id/disable — revoke (or restore) an account.
+    // Disabling takes effect on the next request: live SSE streams are
+    // not force-closed, but their next central-op is filtered by current
+    // membership and their next HTTP call is rejected.
+    const disableMatch = url.pathname.match(/^\/api\/admin\/users\/([^/]+)\/disable$/);
+    if (disableMatch && req.method === "POST") {
+      const body = await readAdminBody();
+      if (!body || typeof body !== "object" || typeof body.disabled !== "boolean") {
+        return send(res, 400, { error: "Body must be { disabled: boolean }", requestId: reqId });
+      }
+      const target = users.find((u) => u.id === disableMatch[1]);
+      if (!target) return send(res, 404, { error: "Unknown user", requestId: reqId });
+      const next = users.map((u) => (u.id === target.id ? { ...u, disabled: body.disabled } : u));
+      const saved = saveUsersFile(usersFile, next);
+      if (!saved.ok) {
+        return send(res, 503, { error: "User could not be persisted; nothing changed", requestId: reqId });
+      }
+      users = next;
+      securityLog(console.log, "admin_user_disabled", { requestId: reqId, user: target.id, disabled: body.disabled });
+      return send(res, 200, { ok: true, user: publicUser({ ...target, disabled: body.disabled }) });
+    }
+
+    // POST /api/admin/projects/:id/members — set a user's project role
+    // (owner/editor/viewer). Setting owner transfers ownership: the
+    // previous owner, if any, drops to editor. The project must exist.
+    const projMembersMatch = url.pathname.match(/^\/api\/admin\/projects\/([^/]+)\/members$/);
+    if (projMembersMatch && req.method === "POST") {
+      const id = safeDecode(projMembersMatch[1]);
+      if (!validId(id)) return send(res, 400, { error: "Invalid project id", requestId: reqId });
+      const body = await readAdminBody();
+      if (!body || typeof body !== "object") return send(res, 400, { error: "Invalid JSON body", requestId: reqId });
+      const userId = typeof body.userId === "string" ? body.userId.trim() : "";
+      const role = typeof body.role === "string" ? body.role.trim() : "";
+      if (!["owner", "editor", "viewer"].includes(role)) return send(res, 400, { error: "role must be owner, editor or viewer", requestId: reqId });
+      if (!userId || (userId !== "__operator__" && !users.some((u) => u.id === userId))) {
+        return send(res, 404, { error: "Unknown user", requestId: reqId });
+      }
+      const project = projects[id];
+      if (!project) return send(res, 404, { error: "Project not found", requestId: reqId });
+      const members = { ...(project.members || {}) };
+      if (role === "owner" && project.ownerId && project.ownerId !== userId) {
+        members[project.ownerId] = "editor";
+      }
+      members[userId] = role;
+      project.members = members;
+      if (role === "owner") project.ownerId = userId;
+      const saved = saveJson(projectsFile, projects);
+      if (!saved.ok) {
+        return send(res, 503, { error: "Project could not be persisted; nothing changed", requestId: reqId });
+      }
+      securityLog(console.log, "admin_project_member", { requestId: reqId, project: id, user: userId, role });
+      return send(res, 200, { ok: true, project });
+    }
+
+    // POST /api/admin/rooms/:room/members — set a user's central role in a
+    // room (owner/editor/viewer). The migration path after the per-user
+    // upgrade: legacy rooms carry members keyed by bare clientIds, so the
+    // first verified user claims ownership on join and the operator
+    // re-grants the rest here. The user must exist.
+    const roomMembersMatch = url.pathname.match(/^\/api\/admin\/rooms\/([^/]+)\/members$/);
+    if (roomMembersMatch && req.method === "POST") {
+      const roomId = safeDecode(roomMembersMatch[1]);
+      if (!validId(roomId)) return send(res, 400, { error: "Invalid room id", requestId: reqId });
+      const body = await readAdminBody();
+      if (!body || typeof body !== "object") return send(res, 400, { error: "Invalid JSON body", requestId: reqId });
+      const userId = typeof body.userId === "string" ? body.userId.trim() : "";
+      const role = typeof body.role === "string" ? body.role.trim() : "";
+      if (!["owner", "editor", "viewer"].includes(role)) return send(res, 400, { error: "role must be owner, editor or viewer", requestId: reqId });
+      const target = userId === "__operator__"
+        ? { id: "__operator__", name: "operator" }
+        : users.find((u) => u.id === userId);
+      if (!target) return send(res, 404, { error: "Unknown user", requestId: reqId });
+      const store = centralStore(roomId);
+      sweepCentral(store);
+      const r = adminSetRole(store.state, { memberKey: `user:${target.id}`, name: target.name, role });
+      if (r.error) return send(res, r.error.status || 400, { error: r.error.error, requestId: reqId });
+      store.commit(r.entry);
+      store.audit("set_role", { actor: "admin", target: `user:${target.id}`, role });
+      broadcast(roomId, "central-op", store.publicEntry(r.entry));
+      securityLog(console.log, "admin_room_member", { requestId: reqId, room: roomId, user: target.id, role });
+      return send(res, 200, { ok: true, revision: store.state.revision, role });
+    }
+
+    return send(res, 404, { error: "Unknown admin action", requestId: reqId });
+  }
+
   /* ═══════════ Central model — server-authoritative worksharing ═══
      POST /api/central/:room/join|leave|role|op|workset|workset-owner|
        borrow|relinquish|borrow-request|borrow-respond|resolve|restore
@@ -1318,6 +1692,14 @@ async function handleRequest(req, res) {
       // the polling endpoints, so they get their own budget, not the
       // shared mutation budget used by central POSTs.
       if (checkRouteRate(res, reqId, readRate, `central-get|${key}`, "central-get")) return;
+      // Per-user rule (P0-03 G1/G8): the model is readable only by its
+      // members (any role — viewers read), the operator, or a share
+      // session for this room (the gate already verified the share).
+      // A non-member gets 404, the same as an unknown room: the room's
+      // existence and revision are not disclosed. Join first, then read.
+      if (reqAuth.kind === "user" && !store.state.members[`user:${reqAuth.userId}`]) {
+        return centralErr(404, "Room not found");
+      }
       if (sub === "state" || sub === "") {
         return send(res, 200, { ok: true, ...publicState(store.state) });
       }
@@ -1362,14 +1744,18 @@ async function handleRequest(req, res) {
       if (!validClientId(clientId)) {
         return send(res, 400, { error: "clientId must be a safe identifier (1-96 characters)", requestId: reqId });
       }
-      const actor = clientId;
+      // The actor is the VERIFIED identity, never the body label: the body
+      // clientId is only the per-connection presence label. A user who
+      // asserts someone else's clientId gets their own (non-)membership.
+      const actor = memberKeyFor(reqAuth, clientId);
+      const memberKind = reqAuth.kind === "share" ? "share" : reqAuth.kind === "admin" ? "admin" : reqAuth.kind === "user" ? "user" : "guest";
 
       if (sub === "join") {
-        const r = joinRoom(store.state, { clientId, name: body.name });
+        const r = joinRoom(store.state, { clientId: actor, connClientId: clientId, name: body.name, kind: memberKind, shareRole: reqShare ? reqShare.role : undefined });
         return commitAndBroadcast(r, "join", { actor });
       }
       if (sub === "leave") {
-        const r = leaveRoom(store.state, { clientId });
+        const r = leaveRoom(store.state, { clientId: actor });
         return commitAndBroadcast(r, "leave", { actor });
       }
       if (sub === "role") {
@@ -1442,7 +1828,7 @@ async function handleRequest(req, res) {
   }
 
   if (isConvertRoute(url, req)) {
-    await handleConvert(req, res, url, reqId);
+    await handleConvert(req, res, url, reqId, reqAuth);
     return;
   }
 
@@ -1533,7 +1919,7 @@ async function fetchApsManifest(urn, token) {
   return manifest;
 }
 
-async function handleConvert(req, res, url, reqId) {
+async function handleConvert(req, res, url, reqId, reqAuth = { kind: "none", userId: null }) {
   const key = clientKey(req, { trustedProxies: TRUSTED_PROXIES });
   // POST /api/convert — upload RVT/NWD/NWC file and start conversion
   if (url.pathname === "/api/convert" && req.method === "POST") {
@@ -1687,6 +2073,9 @@ async function handleConvert(req, res, url, reqId) {
       });
 
       // 4. Store job info (APS token kept out of logs; job retention sweeps below)
+      // Per-user rule (P0-03 G1/G8): the job belongs to the caller — only
+      // they (or the operator) may poll it or download its IFC. A second
+      // user guessing the URN gets the same 404 as an unknown job.
       conversionJobs.set(urn, {
         urn,
         uploadId: meta.id,
@@ -1694,6 +2083,8 @@ async function handleConvert(req, res, url, reqId) {
         status: "inprogress",
         startedAt: Date.now(),
         token,
+        userId: reqAuth.userId,
+        kind: reqAuth.kind,
       });
 
       securityLog(console.log, "convert_started", { requestId: reqId, uploadId: meta.id, name: redactFileName(fileName) });
@@ -1727,6 +2118,10 @@ async function handleConvert(req, res, url, reqId) {
     const job = conversionJobs.get(urn);
 
     if (!job) return send(res, 404, { error: "Unknown conversion job" });
+    // Per-user rule (P0-03 G1/G8): a job belongs to its creator.
+    if (job.userId && job.userId !== reqAuth.userId && reqAuth.kind !== "admin") {
+      return send(res, 404, { error: "Unknown conversion job" });
+    }
 
     try {
       const manifest = await fetchApsManifest(urn, job.token);
@@ -1770,6 +2165,10 @@ async function handleConvert(req, res, url, reqId) {
     const job = conversionJobs.get(urn);
 
     if (!job) return send(res, 404, { error: "Unknown conversion job" });
+    // Per-user rule (P0-03 G1/G8): a job belongs to its creator.
+    if (job.userId && job.userId !== reqAuth.userId && reqAuth.kind !== "admin") {
+      return send(res, 404, { error: "Unknown conversion job" });
+    }
     if (job.status !== "success") return send(res, 400, { error: "Conversion not complete" });
 
     try {
@@ -1849,3 +2248,4 @@ server.listen(PORT, HOST, () => {
 server.requestTimeout = Number(process.env.OBS_REQUEST_TIMEOUT_MS || 120_000);
 server.headersTimeout = Number(process.env.OBS_HEADERS_TIMEOUT_MS || 15_000);
 server.keepAliveTimeout = Number(process.env.OBS_KEEPALIVE_TIMEOUT_MS || 5_000);
+
