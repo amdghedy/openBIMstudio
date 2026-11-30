@@ -6920,17 +6920,19 @@ export function createSimilarFromSelection(): string | null {
 export function joinSelectedWalls(): number {
   const walls = elements.filter((el) => selectedIds.has(el.id) && el.type === "wall" && !el.properties?.pinned);
   if (!walls.length) return 0;
-  let changed = 0;
-  for (const wall of walls) {
-    const before = JSON.stringify(wall.params);
-    autoJoinWallToNeighbors(wall.id);
-    if (before !== JSON.stringify(wall.params)) changed += 1;
-  }
-  if (changed) {
-    markDirty();
-    notifyAuthoringChange();
-  }
-  return changed;
+  return withParamHistory("Join walls", () => {
+    let changed = 0;
+    for (const wall of walls) {
+      const before = JSON.stringify(wall.params);
+      autoJoinWallToNeighbors(wall.id);
+      if (before !== JSON.stringify(wall.params)) changed += 1;
+    }
+    if (changed) {
+      markDirty();
+      notifyAuthoringChange();
+    }
+    return changed;
+  }, (c) => c > 0);
 }
 
 export function splitSelectedAtMidpoint(): number {
@@ -8902,19 +8904,21 @@ export function rotateSelected(px: number, pz: number, angleRadians: number): nu
     px + (x - px) * cos - (z - pz) * sin,
     pz + (x - px) * sin + (z - pz) * cos,
   ];
-  const ids = [...selectedIds].map(String);
-  let n = 0;
-  for (const id of ids) {
-    const el = elements.find((e) => String((e as any).id) === id);
-    if (!el) continue;
-    const p = (el as any).params;
-    if (Array.isArray(p.start) && p.start.length === 2) p.start = rot(p.start[0], p.start[1]);
-    if (Array.isArray(p.end) && p.end.length === 2) p.end = rot(p.end[0], p.end[1]);
-    if (Array.isArray(p.point) && p.point.length === 2) p.point = rot(p.point[0], p.point[1]);
-    if (Array.isArray(p.polygon)) p.polygon = p.polygon.map(([x, z]: [number, number]) => rot(x, z));
-    if (typeof p.rotation === "number") p.rotation += angleRadians;
-    n++;
-  }
-  if (n) { rebuild(); markDirty(); notifyAuthoringChange(); }
-  return n;
+  return withParamHistory("Rotate", () => {
+    const ids = [...selectedIds].map(String);
+    let n = 0;
+    for (const id of ids) {
+      const el = elements.find((e) => String((e as any).id) === id);
+      if (!el) continue;
+      const p = (el as any).params;
+      if (Array.isArray(p.start) && p.start.length === 2) p.start = rot(p.start[0], p.start[1]);
+      if (Array.isArray(p.end) && p.end.length === 2) p.end = rot(p.end[0], p.end[1]);
+      if (Array.isArray(p.point) && p.point.length === 2) p.point = rot(p.point[0], p.point[1]);
+      if (Array.isArray(p.polygon)) p.polygon = p.polygon.map(([x, z]: [number, number]) => rot(x, z));
+      if (typeof p.rotation === "number") p.rotation += angleRadians;
+      n++;
+    }
+    if (n) { rebuild(); markDirty(); notifyAuthoringChange(); }
+    return n;
+  }, (c) => c > 0);
 }

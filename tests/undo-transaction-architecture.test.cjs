@@ -806,6 +806,14 @@ t("Multi-Move and Array edits are undoable: translateSelected and duplicateSelec
   assert(/history\??\.transaction/.test(arr) || /hist\??\.transaction/.test(arr), "array-tool must group its copies into one undo transaction");
 });
 
+t("Rotate and Join Walls are undoable: both run inside withParamHistory", () => {
+  const a = stripComments(readSrc("src", "features", "authoring.ts"));
+  const rot = a.slice(a.indexOf("export function rotateSelected"));
+  assert(/return withParamHistory\(/.test(rot.slice(0, 400)), "rotateSelected must record history");
+  const j = a.slice(a.indexOf("export function joinSelectedWalls"), a.indexOf("export function splitSelectedAtMidpoint"));
+  assert(/withParamHistory\(/.test(j), "joinSelectedWalls must record history");
+});
+
 // ── Sequential runner (shared history singleton — no concurrency) ───────
 (async () => {
   for (const { name, fn } of testQueue) {
