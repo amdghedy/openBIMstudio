@@ -20,6 +20,7 @@
  * Revit uses (element dims vs inter-element constraints).
  */
 import { ctx } from "../core/context";
+import { fmtLength } from "../core/units";
 import {
   lockDimension,
   addEquality,
@@ -112,7 +113,7 @@ export function lockSelectedDistance(): boolean {
     return false;
   }
   const c = lockDimension(String((a as Any).id), String((b as Any).id), Math.round(d * 1000) / 1000);
-  solveAndReport(`Distance locked (${d.toFixed(3)} m, #${c.id})`);
+  solveAndReport(`Distance locked (${fmtLength(d)}, #${c.id})`);
   return true;
 }
 
@@ -173,7 +174,7 @@ export function constraintRows(): Array<Record<string, unknown>> {
     id: c.id,
     type: c.type,
     elements: (c.elementIds ?? []).join(", "),
-    value: c.type === "locked-dimension" && c.value != null ? `${Number(c.value).toFixed(3)} m` : (c.dimensionLabel ?? "—"),
+    value: c.type === "locked-dimension" && c.value != null ? fmtLength(Number(c.value)) : (c.dimensionLabel ?? "—"),
     active: c.active ? "yes" : "no",
   }));
 }
@@ -204,7 +205,7 @@ function manageConstraintsDialog(): void {
       const info = document.createElement("div");
       info.style.cssText = "flex:1;min-width:0";
       info.innerHTML =
-        `<div style="font-weight:600;font-size:12px">${dot} ${c.type} ${c.value != null ? `· ${Number(c.value).toFixed(3)} m` : ""}${c.active ? "" : ' · <span style="color:#f59e0b">inactive</span>'}</div>` +
+        `<div style="font-weight:600;font-size:12px">${dot} ${c.type} ${c.value != null ? `· ${fmtLength(Number(c.value))}` : ""}${c.active ? "" : ' · <span style="color:#f59e0b">inactive</span>'}</div>` +
         `<div style="font-size:10px;color:#8b93a7;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${c.id} · ${(c.elementIds ?? []).join(" ↔ ")}</div>`;
       const btnCss = "padding:4px 8px;border-radius:6px;border:1px solid #2a2e3a;background:#232633;color:#e8eaf0;cursor:pointer;font-size:11px";
       const toggleBtn = document.createElement("button");

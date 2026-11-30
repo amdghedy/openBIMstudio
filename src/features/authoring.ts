@@ -128,6 +128,7 @@ import { registerTempDimProvider, type TempDimSpec, setupEditableTempDims } from
 import { applyPlanTempDimEdit } from "./plan-temp-dimensions";
 import { setupOptionsBar } from "./options-bar";
 import { promptLine, confirmDialog } from "./form-modal";
+import { fmtLength } from "../core/units";
 import { scheduleAutoSolve } from "./constraint-solver";
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1893,7 +1894,7 @@ function buildWallWithOpenings(
       // The post-condition falls back to the general kernel, which
       // needs positions only, so reveals now cut; a total failure is
       // flagged FAILED-TO-CUT (registry + toast) instead.
-      const label = `reveal ${sw.profileId} at ${(sw.startOffset ?? 0).toFixed(2)} m`;
+      const label = `reveal ${sw.profileId} at ${fmtLength(sw.startOffset ?? 0)}`;
       mesh = subtractOpeningWithPostcondition(mesh, cutter, label, el, mat);
       mesh.updateMatrixWorld(true);
     }
@@ -5139,7 +5140,7 @@ function showTempDimWorld(a: THREE.Vector3, b: THREE.Vector3, extra?: string): v
     if (v.z > 1) { el.style.display = "none"; return; }
     const len = Math.hypot(b.x - a.x, b.z - a.z);
     const ang = ((Math.atan2(b.z - a.z, b.x - a.x) * 180) / Math.PI + 360) % 360;
-    el.textContent = extra ? `${len.toFixed(3)} m  ·  ${ang.toFixed(1)}°  ·  ${extra}` : `${len.toFixed(3)} m  ·  ${ang.toFixed(1)}°`;
+    el.textContent = extra ? `${fmtLength(len)}  ·  ${ang.toFixed(1)}°  ·  ${extra}` : `${fmtLength(len)}  ·  ${ang.toFixed(1)}°`;
     el.style.left = `${sx}px`;
     el.style.top = `${sy}px`;
     el.style.display = "block";
@@ -5847,7 +5848,7 @@ function refreshDatumEditor(): void {
     const info = document.createElement("div");
     const len = Math.hypot(gr.end[0] - gr.start[0], gr.end[1] - gr.start[1]);
     info.style.cssText = "font-size:11px;opacity:.8;margin-bottom:6px;line-height:1.5";
-    info.textContent = `Start ${gr.start[0].toFixed(2)}, ${gr.start[1].toFixed(2)}  End ${gr.end[0].toFixed(2)}, ${gr.end[1].toFixed(2)}  Length ${len.toFixed(2)} m`;
+    info.textContent = `Start ${gr.start[0].toFixed(2)}, ${gr.start[1].toFixed(2)}  End ${gr.end[0].toFixed(2)}, ${gr.end[1].toFixed(2)}  Length ${fmtLength(len)}`;
     editor.appendChild(info);
   } else {
     const lv = levels.find((l) => l.id === sd.id);
@@ -8422,7 +8423,7 @@ export function setupAuthoring() {
       const step = e.shiftKey ? 0.1 : 0.5;
       const delta = e.key === "ArrowUp" ? step : -step;
       setLevel(level + delta);
-      notify("info", `Elevation: ${level.toFixed(1)} m`);
+      notify("info", `Elevation: ${fmtLength(level)}`);
       try { updateLabel(); } catch { /* */ }
       e.preventDefault();
       return;
