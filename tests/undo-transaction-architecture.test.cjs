@@ -806,6 +806,28 @@ t("Multi-Move and Array edits are undoable: translateSelected and duplicateSelec
   assert(/history\??\.transaction/.test(arr) || /hist\??\.transaction/.test(arr), "array-tool must group its copies into one undo transaction");
 });
 
+t("Rotate and Join Walls are undoable: both run inside withParamHistory", () => {
+  const a = stripComments(readSrc("src", "features", "authoring.ts"));
+  const rot = a.slice(a.indexOf("export function rotateSelected"));
+  assert(/return withParamHistory\(/.test(rot.slice(0, 400)), "rotateSelected must record history");
+  const j = a.slice(a.indexOf("export function joinSelectedWalls"), a.indexOf("export function splitSelectedAtMidpoint"));
+  assert(/withParamHistory\(/.test(j), "joinSelectedWalls must record history");
+});
+
+t("Modify packs and wall-type changes are undoable through the shared undoable() wrapper", () => {
+  assert(/export function runUndoable/.test(stripComments(readSrc("src", "features", "authoring.ts"))), "authoring must export runUndoable");
+  const need = [
+    ["modules/bim-gaps/critical-workflow-pack-2.ts", ["orthoWalls", "purgeUnused"]],
+    ["modules/bim-gaps/critical-workflow-pack-13.ts", ["renameSelection"]],
+    ["modules/bim-gaps/critical-workflow-pack.ts", ["matchProperties", "spaceElementsEvenly"]],
+    ["modules/architecture-depth/index.ts", ["applyWallTypeToElement", "applyWallTypeToElements"]],
+  ];
+  for (const [f, names] of need) {
+    const src = stripComments(readSrc("src", ...f.split("/")));
+    for (const n of names) assert(new RegExp("export function " + n + "\\([^)]*\\)[^{]*\\{\\s*return undoable\\(").test(src), f + ": " + n + " must record one undo step via undoable()");
+  }
+});
+
 // ── Sequential runner (shared history singleton — no concurrency) ───────
 (async () => {
   for (const { name, fn } of testQueue) {

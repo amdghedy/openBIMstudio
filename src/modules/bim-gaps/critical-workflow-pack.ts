@@ -17,6 +17,7 @@ import { buildTagAll } from "../views/plan-tags";
 import { createSheet, listSheets } from "../sheets/sheets";
 import { createView, listViews } from "../views/store";
 import { registerCommand } from "../../features/command-palette";
+import { undoable } from "../../core/undoable";
 
 /* ── Module-local result state (retrieved via ctx.features.workflowPack) ── */
 let lastTags: Any[] = [];
@@ -314,7 +315,7 @@ function segIntersect(
 
 /* ── 9. Match properties ─────────────────────────────────────────── */
 
-export function matchProperties(sourceId: string, targetIds: string[]): number {
+function matchPropertiesImpl(sourceId: string, targetIds: string[]): number {
   const els = elements();
   const src = els.find((e) => e.id === sourceId);
   if (!src) {
@@ -363,7 +364,7 @@ export function matchPropertiesFromSelection(): number {
 
 /* ── 10. Space point elements evenly ─────────────────────────────── */
 
-export function spaceElementsEvenly(ids?: string[]): number {
+function spaceElementsEvenlyImpl(ids?: string[]): number {
   const a = authoring();
   const sel: string[] =
     ids ??
@@ -438,4 +439,12 @@ export function setupCriticalWorkflowPack(): void {
   }
 
   console.log("[workflow-pack] 10 critical documentation/production commands registered");
+}
+
+export function matchProperties(sourceId: string, targetIds: string[]) {
+  return undoable('Match properties', () => matchPropertiesImpl(sourceId, targetIds));
+}
+
+export function spaceElementsEvenly(ids?: string[]) {
+  return undoable('Space evenly', () => spaceElementsEvenlyImpl(ids));
 }

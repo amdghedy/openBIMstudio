@@ -109,6 +109,7 @@ const ctxMock = {
 const originalLoad = Module._load;
 Module._load = function (request, parent, isMain) {
   if (request === "../../core/context") return ctxMock;
+  if (request === "../../core/undoable") return { undoable: (_l, fn) => fn() };
   if (request === "../../core/notify") {
     return { notify: (kind, msg) => notices.push({ kind, msg }) };
   }
