@@ -162,6 +162,7 @@ const stubs = {
     unregisterCommand: () => {},
     listCommands: () => registered,
   },
+  "../../core/units": { fmtLength: (m) => `${Number(m).toFixed(3)} m` },
   "../../core/notify": {
     notify: (kind, msg) => notices.push({ kind, msg }),
   },
@@ -345,7 +346,7 @@ t("B1b runNlModel models the 4×6 room through the REAL nl-model code", () => {
     assert.strictEqual(doors[0].params.width, 0.9);
     assert.strictEqual(windows[0].params.width, 1.2);
     assert.ok(pack.getLastNlModel()?.text === "draw a 4×6 room with a door and two windows");
-    assert.ok(notices.some((n) => n.kind === "success" && /4 × 6 m room/.test(n.msg)));
+    assert.ok(notices.some((n) => n.kind === "success" && /4\.000 m × 6\.000 m room/.test(n.msg)));
 
     // An unparseable sentence is an honest failure, not a hallucinated room.
     const before = createdElements.length;
