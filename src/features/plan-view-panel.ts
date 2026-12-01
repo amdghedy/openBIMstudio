@@ -2410,6 +2410,8 @@ cutSlider.oninput = () => {
   cutLabel.textContent = `Cut: ${fmtLength(cutHeight)}`;
 };
 cutSlider.onchange = () => void regenerate();
+// Project units hydrate after this panel is built (boot order), so keep the label in step with the unit config.
+units.onChange(() => { cutLabel.textContent = `Cut: ${fmtLength(cutHeight)}`; });
 
 function divider() {
   const d = document.createElement("div");
