@@ -1254,6 +1254,11 @@ bim-panel-section > * { min-width: 0; max-width: 100%; }
 .obs-bim-options[data-visible="0"] { display:none; }
 /* Sit under floating/docked panels (family browser z 58) so the bars never cover panel headers or close buttons. */
 .obs-bim-contextual, .obs-bim-options { z-index: 55; }
+/* Wide screens: anchor the bars to the left and cap their width so a docked panel on the right never hides their buttons; long bars wrap to a second row instead. */
+@media (min-width: 1400px) {
+  .obs-bim-contextual, .obs-bim-options { left: 8px; transform: none; max-width: calc(100% - 600px); }
+  .obs-bim-options { flex-wrap: wrap; }
+}
 .obs-bim-viewbar[data-visible="0"] { display:none !important; }
 .obs-options-title, .obs-rv-options-title {
   min-width: 80px;
