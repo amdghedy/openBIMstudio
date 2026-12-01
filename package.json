@@ -100,6 +100,7 @@
     "test:units-live-readouts-3": "node tests/units-live-readouts-3.test.cjs",
     "test:options-bar-panel-overlap": "node tests/options-bar-panel-overlap.test.cjs",
     "test:form-length-fields": "node tests/form-length-fields.test.cjs",
+    "test:units-walk-hud": "node tests/units-walk-hud.test.cjs",
     "test:project-units-apply": "node tests/project-units-apply.test.cjs",
     "test:family-panel-place-fallback": "node tests/family-panel-place-fallback.test.cjs",
     "test:section-elevation-vg": "node tests/section-elevation-vg.test.cjs",
