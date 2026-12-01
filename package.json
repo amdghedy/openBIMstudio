@@ -212,6 +212,7 @@
     "test:mep-connectivity-laws": "node tests/mep-connectivity-laws.test.cjs",
     "test:kernel-forms-invariants": "node tests/kernel-forms-invariants.test.cjs",
     "test:kernel-shell-sweep-invariants": "node tests/kernel-shell-sweep-invariants.test.cjs",
+    "test:kernel-voids-invariants": "node tests/kernel-voids-invariants.test.cjs",
     "test:solid-bvh": "node tests/solid-bvh.test.cjs",
     "test:seed-families": "node tests/seed-families.test.cjs",
     "test:seed-catalog-dedup": "node tests/seed-catalog-dedup.test.cjs",

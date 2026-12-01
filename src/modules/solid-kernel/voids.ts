@@ -27,6 +27,7 @@
 import type { IndexedMesh, Pt3 } from "../adaptive";
 import { meshVolume } from "../adaptive";
 import { isInsideRobust, subtract } from "./csg";
+import { generalSubtract } from "./general-csg";
 import {
   AABB_OVERLAP_TOLERANCE,
   COPLANAR_DIRECTION_TOLERANCE,
@@ -389,7 +390,16 @@ export function cutVoids(solid: IndexedMesh, voids: VoidShape[]): VoidCutResult 
       continue;
     }
     try {
-      const next = subtract(current, vm);
+      // The general kernel is exact for cutters that straddle the host
+      // surface and gates clean; the convex kernel mis-sizes the cavity
+      // wall of a partly-protruding cutter and leaves T-junction seams.
+      // It stays as the fallback for operands the general kernel refuses.
+      let next: IndexedMesh;
+      try {
+        next = generalSubtract(current, vm);
+      } catch {
+        next = subtract(current, vm);
+      }
       const volumeAfter = meshVolume(next);
       records.push({ voidIndex: vi, candidates: candidates.length, confirmed: true, volumeBefore, volumeAfter, removedVolume: volumeBefore - volumeAfter });
       current = next;
