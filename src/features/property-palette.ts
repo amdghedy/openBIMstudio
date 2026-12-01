@@ -1585,7 +1585,7 @@ function makeLevelConstraintsBlock(element: AuthoredElement): HTMLElement {
   selBase.innerHTML =
     "<option value=\"\">-- none --</option>" +
     all.map((l) =>
-      "<option value=\"" + escapeHtml(l.id) + "\">" + escapeHtml(l.name) + " (" + l.elevation.toFixed(2) + " m)</option>",
+      "<option value=\"" + escapeHtml(l.id) + "\">" + escapeHtml(l.name) + " (" + units.formatLength(l.elevation) + ")</option>",
     ).join("");
   selBase.value = element.levelId ?? "";
   selBase.onchange = () => {
