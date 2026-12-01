@@ -142,10 +142,19 @@ function readLine(id) {
 }
 
 // ── product -> part assignment by closure size, then write each part ──
-const stamp = new Uint16Array(maxId + 1); // part number (1-based) that already holds this entity
+const stamp = new Uint16Array(maxId + 1); // first part (1-based) that received this entity
 const productPart = new Uint16Array(maxId + 1);
 const isProduct = new Uint8Array(maxId + 1); for (const p of products) isProduct[p] = 1;
 const isRelType = (t) => typeNames[t].startsWith("IFCREL");
+// Entities shared by several parts (spatial chain, units, contexts, type
+// geometry) are copied into each part, so one part number per entity is not
+// enough: membership beyond the first part is tracked sparsely.
+const shared = new Map();
+const inPart = (id, n) => stamp[id] === n || (shared.get(id)?.has(n) ?? false);
+const markInPart = (id, n) => {
+  if (stamp[id] === 0) stamp[id] = n;
+  else if (stamp[id] !== n) { let s = shared.get(id); if (!s) { s = new Set(); shared.set(id, s); } s.add(n); }
+};
 
 const parts = []; // {file, stream, bytes, products:[ids]}
 function newPart() {
@@ -166,12 +175,12 @@ function closureInto(root, part, out) {
   const stack = [root]; let added = 0;
   while (stack.length) {
     const id = stack.pop();
-    if (stamp[id] === part.n) continue;
+    if (inPart(id, part.n)) continue;
     if (id !== root && (isProduct[id] || isRelType(types[id]))) continue;
     const line = readLine(id); if (line == null) continue;
-    stamp[id] = part.n; out.push(line); added += line.length + 1;
+    markInPart(id, part.n); out.push(line); added += line.length + 1;
     const re = /#(\d+)/g; let m; re.lastIndex = line.indexOf("=") + 1;
-    while ((m = re.exec(line))) { const r = Number(m[1]); if (r !== id && stamp[r] !== part.n && types[r] !== 0) stack.push(r); }
+    while ((m = re.exec(line))) { const r = Number(m[1]); if (r !== id && !inPart(r, part.n) && types[r] !== 0) stack.push(r); }
   }
   return added;
 }
@@ -192,26 +201,42 @@ flush(part, buffer);
 // ── relationships, filtered to each part's products / psets ──
 const relRe = /^#(\d+)=(IFC[A-Z]+)\('([^']*)',(#\d+),([^,]*),([^,]*),(?:\(([^)]*)\),(#\d+)|(#\d+),\(([^)]*)\))\);$/;
 const relCount = new Array(parts.length).fill(0);
-for (const rid of rels) {
-  const line = readLine(rid); if (!line) continue;
-  const m = relRe.exec(line.trim()); if (!m) continue;
+const writtenRel = new Set();
+// Non-aggregate rels first: they pull their relating side (storey, type, pset)
+// into each part. Aggregates come after and iterate to a fixpoint, because an
+// aggregate's members (site, building, storey) are only present in a part once
+// a deeper rel has pulled them in.
+const aggRels = [], plainRels = [];
+for (const rid of rels) (typeNames[types[rid]] === "IFCRELAGGREGATES" ? aggRels : plainRels).push(rid);
+function applyRel(rid) {
+  const line = readLine(rid); if (!line) return false;
+  const m = relRe.exec(line.trim()); if (!m) return false;
   const aggregate = m[9] !== undefined; // (relating, (list))
   const listStr = aggregate ? m[10] : m[7]; const single = Number((aggregate ? m[9] : m[8]).slice(1));
   const listIds = listStr.split(",").map((s) => Number(s.trim().slice(1))).filter(Boolean);
+  let wrote = false;
   for (const p of parts) {
+    if (writtenRel.has(rid + ":" + p.n)) continue;
     // keep list members that live in this part (products of this part, or any entity already written into it)
-    const keep = listIds.filter((id) => (isProduct[id] ? productPart[id] === p.n : stamp[id] === p.n));
+    const keep = listIds.filter((id) => (isProduct[id] ? productPart[id] === p.n : inPart(id, p.n)));
     if (!keep.length) continue;
     // the single side must exist in the part: write its closure when missing (property sets live outside the closure)
     const extra = [];
-    if (stamp[single] !== p.n) { if (isProduct[single] && productPart[single] !== p.n) continue; closureInto(single, p, extra); }
+    if (!inPart(single, p.n)) { if (isProduct[single] && productPart[single] !== p.n) continue; closureInto(single, p, extra); }
     const rewritten = aggregate
       ? `#${m[1]}=${m[2]}('${m[3]}',${m[4]},${m[5]},${m[6]},${m[9]},(${keep.map((x) => "#" + x).join(",")}));`
       : `#${m[1]}=${m[2]}('${m[3]}',${m[4]},${m[5]},${m[6]},(${keep.map((x) => "#" + x).join(",")}),${m[8]});`;
     extra.push(rewritten);
     p.stream.write(extra.join("\n") + "\n"); p.bytes += extra.reduce((s, l) => s + l.length + 1, 0);
-    relCount[p.n - 1]++;
+    relCount[p.n - 1]++; writtenRel.add(rid + ":" + p.n); wrote = true;
   }
+  return wrote;
+}
+for (const rid of plainRels) applyRel(rid);
+for (let guard = 0; guard < 20; guard++) {
+  let changed = false;
+  for (const rid of aggRels) if (applyRel(rid)) changed = true;
+  if (!changed) break;
 }
 
 await Promise.all(parts.map((p) => new Promise((res) => { p.stream.end("ENDSEC;\nEND-ISO-10303-21;\n", res); })));
