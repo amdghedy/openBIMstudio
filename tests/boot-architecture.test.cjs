@@ -345,6 +345,12 @@ const ta = async (name, fn) => {
     assert.ok(boot.includes("setupProjectScope"), "critical-gaps-boot must call setupProjectScope()");
   });
 
+  t("project-scope never syncs a document before it has hydrated it (clean-browser restore)", () => {
+    const src = fs.readFileSync(path.join(repo, "src/modules/bim-gaps/project-scope.ts"), "utf8");
+    const fn = src.slice(src.indexOf("function syncToProject"), src.indexOf("function onProject"));
+    assert.ok(/doc\.id\s*!==\s*lastProjectId/.test(fn), "syncToProject must skip a doc that onProject has not hydrated yet");
+    assert.ok(fn.indexOf("doc.id !== lastProjectId") < fn.indexOf("snapshotStores()"), "the guard must run before the snapshot is taken");
+  });
   t("setupBootHealth is wired exactly once (critical-gaps-boot only)", () => {
     const strength = stripComments(readSrc("src", "critical-gaps-boot-strength.ts"));
     assert.ok(!strength.includes("setupBootHealth()"), "strength module must not double-wire the health UI");
