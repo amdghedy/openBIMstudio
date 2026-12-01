@@ -128,7 +128,7 @@ import { registerTempDimProvider, type TempDimSpec, setupEditableTempDims } from
 import { applyPlanTempDimEdit } from "./plan-temp-dimensions";
 import { setupOptionsBar } from "./options-bar";
 import { promptLine, confirmDialog } from "./form-modal";
-import { fmtLength } from "../core/units";
+import { fmtLength, units } from "../core/units";
 import { scheduleAutoSolve } from "./constraint-solver";
 import { notifyModuleStateChanged, registerModuleState } from "../modules/projects/module-state";
 
@@ -5899,7 +5899,8 @@ function refreshDatumEditor(): void {
       lv.name = after; rebuildDatums(); markDirty(); notifyAuthoringChange(); refreshEditor();
     };
     editor.appendChild(field("Name", nm));
-    editor.appendChild(field("Elevation (m)", numInput(lv.elevation, 0.05, (v) => {
+    editor.appendChild(field(`Elevation (${units.lengthUnitSuffix()})`, numInput(units.lengthToDisplay(lv.elevation), 0.05, (vDisp) => {
+      const v = units.lengthFromDisplay(vDisp);
       if (!Number.isFinite(v)) return;
       const before = lv.elevation;
       pushHistory({ label: `Set ${lv.name} elevation`,
@@ -5968,7 +5969,12 @@ function refreshEditor() {
       key === "depth"
         ? (el.params.depth ?? el.params.thickness)
         : (el.params[key] as number | undefined) ?? 0;
-    editor.appendChild(field(label, historyNum(() => label, el, (v) => { (el.params as any)[key] = v; }, val, step)));
+    // Lengths are stored in metres; "(m)" labels mark length fields, shown
+    // and edited in the project's display unit.
+    const isLen = label.includes("(m)");
+    const dispLabel = isLen ? label.replace("(m)", `(${units.lengthUnitSuffix()})`) : label;
+    const dispVal = isLen ? units.lengthToDisplay(val) : val;
+    editor.appendChild(field(dispLabel, historyNum(() => dispLabel, el, (v) => { (el.params as any)[key] = isLen ? units.lengthFromDisplay(v) : v; }, dispVal, step)));
   };
 
   switch (el.type) {
