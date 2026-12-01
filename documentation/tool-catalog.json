@@ -3968,7 +3968,7 @@
       "id": "rg-gis-inspect",
       "name": "GIS: inspect point coordinates",
       "discipline": "Export",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "module": "src/modules/gis/point-pick-mode.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -3978,6 +3978,15 @@
       "name": "GIS: set project origin",
       "discipline": "Site",
       "module": "src/modules/bim-gaps/critical-workflow-pack-6.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "rg-gis-pick",
+      "name": "GIS: pick a point in the 3D view",
+      "discipline": "Export",
+      "module": "src/modules/gis/point-pick-mode.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
