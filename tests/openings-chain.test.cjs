@@ -74,5 +74,9 @@ t("plan cut-plane label is unit-aware from first paint (no hard-coded metres)", 
   assert.ok(/cutLabel\.textContent\s*=\s*`Cut: \$\{fmtLength\(1\.2\)\}`/.test(plan), "initial label must go through fmtLength");
 });
 
+t("plan cut-plane label follows later unit changes (units hydrate after the panel is built)", () => {
+  assert.ok(/units\.onChange\(\(\) => \{ cutLabel\.textContent = `Cut: \$\{fmtLength\(cutHeight\)\}`/.test(plan), "label must refresh on units.onChange");
+});
+
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`);
 process.exit(fail ? 1 : 0);
