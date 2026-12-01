@@ -163,6 +163,8 @@ export async function setupBimGaps(): Promise<StepStatus[]> {
       ["rg-phase-demolished", "Phase: set 'phase demolished' on selection", "Phasing", () => promptAssignPhase("demolished")],
       ["rg-design-option", "Design option: assign selection", "Phasing", promptAssignDesignOption],
       ["rg-georef", "Project: set coordinate system (IFC georeference)", "Export", async () => { const { openGeorefDialog } = await import("../export/georef-ui"); const r = await openGeorefDialog(); if (r.changed || r.message) notify(r.changed ? "success" : "info", r.message, { timeout: 5000 }); }],
+      ["rg-gis-inspect", "GIS: inspect point coordinates", "Export", async () => { const { openPointInspectorDialog } = await import("../gis/point-coordinate-ui"); await openPointInspectorDialog(); }],
+      ["rg-gis-base-survey", "GIS: set project base point & survey point", "Export", async () => { const { openBaseSurveyDialog } = await import("../gis/point-coordinate-ui"); const r = await openBaseSurveyDialog(); if (r.changed || r.message) notify(r.changed ? "success" : "info", r.message, { timeout: 5000 }); }],
       ["rg-export-ifc4", "Export: model to IFC4", "Export", () => exportIfc("IFC4")],
       ["rg-export-ifc2x3", "Export: model to IFC2X3 (BIM 2020)", "Export", () => exportIfc("IFC2X3")],
       ["rg-status", "BIM gaps: show status", "Help", () => { console.table(status); notify("info", status.map((s) => `${s.ok ? "OK" : "FAILED"} ${s.name}`).join(" | "), { timeout: 6000 }); }],
