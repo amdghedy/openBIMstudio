@@ -5761,6 +5761,8 @@ export function togglePlanView() {
     overlay.style.display = "flex";
     updatePlanRendererPause();
     populateLevels();
+    // units.boot() reads the saved unit config without emitting, after this panel was built; refresh on open.
+    cutLabel.textContent = `Cut: ${fmtLength(cutHeight)}`;
     // G9: the open plan is the active view, so the View tab Crop buttons
     // (which follow the active view) act on this plan.
     setCropActiveView(PLAN_CROP_ID);
