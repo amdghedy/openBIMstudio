@@ -369,5 +369,13 @@ export function setupCriticalWorkflowPack10(): void {
       );
     } catch { /* */ }
   }
+  // The event above has no listener anywhere in the app (packs 3-7 hit the same bug and were fixed);
+  // register with the real palette so these commands are actually reachable from Ctrl+P.
+  void import("../../features/command-palette")
+    .then(({ registerCommand }) => {
+      for (const [id, label, category, run] of cmds) registerCommand({ id, label, category, run });
+    })
+    .catch(() => { /* palette unavailable (unit-test harness) */ });
+
   console.log("[workflow-pack-10] 3D selection / display / datums ready");
 }
