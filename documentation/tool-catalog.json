@@ -3956,6 +3956,24 @@
       "verifiedScenarios": []
     },
     {
+      "id": "rg-gis-base-survey",
+      "name": "GIS: set project base point & survey point",
+      "discipline": "Export",
+      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "rg-gis-inspect",
+      "name": "GIS: inspect point coordinates",
+      "discipline": "Export",
+      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
       "id": "rg-gis-origin",
       "name": "GIS: set project origin",
       "discipline": "Site",
