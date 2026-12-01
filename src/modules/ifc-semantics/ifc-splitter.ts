@@ -211,7 +211,41 @@ export async function* splitIfcParts(
   }
 
   // ── line access with a small read cache ──
-  const CACHE = 32 * 1024;
+  const CACHE = 4 * 1024;
+  // Blob.slice().arrayBuffer() costs ~0.2 ms per call in a browser, and the
+  // closure walk does hundreds of thousands of scattered lookups. Read in
+  // aligned blocks and keep a small LRU so neighbouring entities hit memory.
+  const BLOCK = 256 * 1024;
+  const MAX_BLOCKS = 64;
+  const blocks = new Map<number, Uint8Array>();
+  async function getBlock(bi: number): Promise<Uint8Array> {
+    const hit = blocks.get(bi);
+    if (hit) { blocks.delete(bi); blocks.set(bi, hit); return hit; }
+    const start = bi * BLOCK;
+    const b = await source.read(start, Math.min(BLOCK, size - start));
+    blocks.set(bi, b);
+    if (blocks.size > MAX_BLOCKS) blocks.delete(blocks.keys().next().value as number);
+    return b;
+  }
+  async function cachedRead(o: number, len: number): Promise<Uint8Array> {
+    const end = Math.min(size, o + len);
+    const b0 = Math.floor(o / BLOCK);
+    const b1 = Math.floor((end - 1) / BLOCK);
+    if (b0 === b1) {
+      const blk = await getBlock(b0);
+      return blk.subarray(o - b0 * BLOCK, end - b0 * BLOCK);
+    }
+    const out = new Uint8Array(end - o);
+    let w = 0;
+    for (let bi = b0; bi <= b1; bi++) {
+      const blk = await getBlock(bi);
+      const from = Math.max(o, bi * BLOCK) - bi * BLOCK;
+      const to = Math.min(end, (bi + 1) * BLOCK) - bi * BLOCK;
+      out.set(blk.subarray(from, to), w);
+      w += to - from;
+    }
+    return out;
+  }
   let cacheBase = -1;
   let cacheBuf: Uint8Array = new Uint8Array(0);
   async function readLineBytes(id: number): Promise<Uint8Array | null> {
@@ -219,7 +253,7 @@ export async function* splitIfcParts(
     if (!o && id !== 0 && types[id] === 0) return null;
     for (;;) {
       if (cacheBase < 0 || o < cacheBase || o >= cacheBase + cacheBuf.length) {
-        cacheBuf = await source.read(o, CACHE);
+        cacheBuf = await cachedRead(o, CACHE);
         cacheBase = o;
       }
       const rel = o - cacheBase;

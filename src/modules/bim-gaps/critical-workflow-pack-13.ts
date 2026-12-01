@@ -5,6 +5,7 @@
  */
 import { ctx } from "../../core/context";
 import { notify } from "../../core/notify";
+import { fmtLength } from "../../core/units";
 import { promptLine } from "../../features/form-modal";
 import { undoable } from "../../core/undoable";
 
@@ -125,7 +126,7 @@ export function selectionBBoxInfo(): Any | null {
   }
   const box = { n, min: [minX, minY, minZ], max: [maxX, maxY, maxZ], size: [maxX - minX, maxY - minY, maxZ - minZ] };
   console.log("[sel-bbox]", box);
-  notify("info", n ? `BBox size ≈ ${box.size.map((v) => v.toFixed(2)).join(" × ")} m` : "No bbox data");
+  notify("info", n ? `BBox size ≈ ${box.size.map((v) => fmtLength(v)).join(" × ")}` : "No bbox data");
   return box;
 }
 

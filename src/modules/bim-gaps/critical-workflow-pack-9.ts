@@ -16,6 +16,7 @@
 import * as THREE from "three";
 import { ctx } from "../../core/context";
 import { notify } from "../../core/notify";
+import { fmtLength } from "../../core/units";
 
 type Any = Record<string, any>;
 
@@ -173,7 +174,7 @@ export function zoomExtents3d(selectionOnly = false): boolean {
         new CustomEvent("obs-zoom-extents", { detail: { center: c.toArray(), size } }),
       );
     } catch { /* */ }
-    notify("success", selectionOnly ? "Zoomed to selection" : `Zoom extents · ${size.toFixed(1)} m`);
+    notify("success", selectionOnly ? "Zoomed to selection" : `Zoom extents · ${fmtLength(size)}`);
     return true;
   } catch (e) {
     notify("warn", `Zoom failed: ${e instanceof Error ? e.message : e}`);

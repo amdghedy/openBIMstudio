@@ -14,6 +14,7 @@
 import * as THREE from "three";
 import { ctx } from "../../core/context";
 import { notify } from "../../core/notify";
+import { fmtLength } from "../../core/units";
 import { registerCommand } from "../../features/command-palette";
 import { designOptionsStore } from "../design-options/design-options";
 
@@ -375,7 +376,7 @@ export function zoomExtents(): boolean {
     }
     // No broadcast: there are no camera-tools listeners for a custom event;
     // the camera move above is the real behavior.
-    notify("success", `Zoom extents · span ${size.toFixed(1)} m`);
+    notify("success", `Zoom extents · span ${fmtLength(size)}`);
     return true;
   } catch (e) {
     notify("warn", `Zoom extents failed: ${e instanceof Error ? e.message : e}`);

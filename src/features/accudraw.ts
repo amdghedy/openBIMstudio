@@ -18,6 +18,7 @@
  */
 import * as THREE from "three";
 import { ctx } from "../core/context";
+import { units } from "../core/units";
 
 export type AccuAxis = "free" | "x" | "y" | "z";
 export type AngleLock = 0 | 15 | 30 | 45 | 90;
@@ -166,7 +167,7 @@ class AccuDrawManager {
       const dist = parseFloat(this.typedBuffer);
       if (Number.isFinite(dist) && dist > 0) {
         const dir = this.currentDirection(candidate, base);
-        const out = base.clone().add(dir.multiplyScalar(dist));
+        const out = base.clone().add(dir.multiplyScalar(units.lengthFromDisplay(dist)));
         this.updateDeltas(base, out);
         this.updateTooltip(base, out, candidate);
         return out;
@@ -640,7 +641,7 @@ class AccuDrawManager {
     }
 
     if (this.typedText) {
-      this.typedText.textContent = this.typedBuffer ? `→ ${this.typedBuffer} m` : "";
+      this.typedText.textContent = this.typedBuffer ? `→ ${this.typedBuffer} ${units.lengthUnitSuffix()}` : "";
     }
   }
 
@@ -648,9 +649,9 @@ class AccuDrawManager {
   private autoAxisCandidate: AccuAxis = "free";
 
   private updateDeltas(base: THREE.Vector3, candidate: THREE.Vector3): void {
-    if (this.deltaX) this.deltaX.textContent = `x ${(candidate.x - base.x).toFixed(2)}`;
-    if (this.deltaZ) this.deltaZ.textContent = `z ${(candidate.z - base.z).toFixed(2)}`;
-    if (this.deltaY) this.deltaY.textContent = `y ${(candidate.y - base.y).toFixed(2)}`;
+    if (this.deltaX) this.deltaX.textContent = `x ${units.lengthToDisplay(candidate.x - base.x).toFixed(2)}`;
+    if (this.deltaZ) this.deltaZ.textContent = `z ${units.lengthToDisplay(candidate.z - base.z).toFixed(2)}`;
+    if (this.deltaY) this.deltaY.textContent = `y ${units.lengthToDisplay(candidate.y - base.y).toFixed(2)}`;
   }
 
   private updateTooltip(base: THREE.Vector3, snapped: THREE.Vector3, raw: THREE.Vector3): void {
@@ -665,7 +666,7 @@ class AccuDrawManager {
     // Position the tooltip near the cursor.
     this.tooltip.style.left = `${this.lastScreenX + 18}px`;
     this.tooltip.style.top = `${this.lastScreenY - 34}px`;
-    this.tooltip.textContent = `${dist.toFixed(2)} m · ${angleStr}`;
+    this.tooltip.textContent = `${units.formatLength(dist)} · ${angleStr}`;
     this.tooltip.style.display = "block";
   }
 }

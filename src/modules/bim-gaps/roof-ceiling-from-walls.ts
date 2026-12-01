@@ -4,6 +4,7 @@
  */
 import { ctx } from "../../core/context";
 import { notify } from "../../core/notify";
+import { fmtLength } from "../../core/units";
 import { detectAllRooms, type RoomWall } from "./room-detect";
 import { wallsAtCut } from "./room-tool";
 
@@ -94,8 +95,8 @@ export async function createEnclosureFromWalls(
     notify(
       "success",
       kind === "roof"
-        ? `Created ${n} roof(s) on wall tops (${placementZ.toFixed(2)} m)`
-        : `Created ${n} ceiling(s) at ${placementZ.toFixed(2)} m`,
+        ? `Created ${n} roof(s) on wall tops (${fmtLength(placementZ)})`
+        : `Created ${n} ceiling(s) at ${fmtLength(placementZ)}`,
     );
   } else {
     notify("warn", `Could not create ${kind}(s) from wall loops`);

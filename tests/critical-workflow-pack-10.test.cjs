@@ -75,6 +75,7 @@ const originalLoad = Module._load;
 Module._load = function (request, parent, isMain) {
   if (request === "three") return {}; // only used by the ghost path, untested here
   if (request === "../../core/context") return ctxMock;
+  if (request === "../../core/units") return { fmtLength: (m) => `${Number(m).toFixed(3)} m` };
   if (request === "../../core/notify") {
     return { notify: (kind, msg) => notices.push({ kind, msg }) };
   }

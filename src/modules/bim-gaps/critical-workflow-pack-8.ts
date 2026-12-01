@@ -15,6 +15,7 @@
 import * as THREE from "three";
 import { ctx } from "../../core/context";
 import { notify } from "../../core/notify";
+import { fmtLength } from "../../core/units";
 import { registerCommand } from "../../features/command-palette";
 
 type Any = Record<string, any>;
@@ -251,7 +252,7 @@ export async function runNlModel(
     lastNlModel = { text, request, plan, ...built, at: Date.now() };
     notify(
       "success",
-      `Modelled a ${request.width} × ${request.depth} m room: 4 walls, ${doors} door(s), ${windows} window(s)`,
+      `Modelled a ${fmtLength(request.width)} × ${fmtLength(request.depth)} room: 4 walls, ${doors} door(s), ${windows} window(s)`,
     );
     return { text, ok: true, request, plan, ...built };
   } catch (e) {

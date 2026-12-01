@@ -515,14 +515,21 @@ function fieldRow(
       i.step = String(field.step ?? 0.1);
       if (field.min != null) i.min = String(field.min);
       if (field.max != null) i.max = String(field.max);
-      i.value = String(getValue() ?? "");
+      // Values are stored in SI (m / m2 / m3); show and edit lengths,
+      // areas and volumes in the project's display unit.
+      const n0 = Number(getValue());
+      i.value = field.unit === "m" && Number.isFinite(n0) ? units.formatLength(n0, { withUnit: false })
+        : field.unit === "m2" && Number.isFinite(n0) ? units.formatArea(n0, { withUnit: false })
+        : field.unit === "m3" && Number.isFinite(n0) ? units.formatVolume(n0, { withUnit: false })
+        : String(getValue() ?? "");
       i.style.cssText = INPUT_CSS + ";text-align:end";
       i.onchange = () => {
         let v = Number(i.value);
         if (!Number.isFinite(v)) v = 0;
+        if (field.unit === "m") v = units.lengthFromDisplay(v);
         if (field.min != null) v = Math.max(field.min, v);
         if (field.max != null) v = Math.min(field.max, v);
-        i.value = String(v);
+        i.value = field.unit === "m" ? units.formatLength(v, { withUnit: false }) : String(v);
         setValue(v);
       };
       input = i;
@@ -588,7 +595,7 @@ function fieldRow(
   wrap.appendChild(input);
   if (field.unit) {
     const u = document.createElement("span");
-    u.textContent = field.unit;
+    u.textContent = displayUnitSuffix(field.unit);
     u.style.cssText = "font-size:10px;color:var(--text-tertiary,#6b7280);min-width:16px";
     wrap.appendChild(u);
   }
@@ -954,6 +961,14 @@ function coreLayersSupported(elementType: string): boolean {
   } catch { return false; }
 }
 
+/** Unit suffix shown next to a number field, in the project's display unit. */
+function displayUnitSuffix(unit: string | undefined): string {
+  if (unit === "m") { try { return units.lengthUnitSuffix(); } catch { /* */ } }
+  if (unit === "m2") { try { return units.formatArea(1).replace(/^[0-9.,\s]+/, ""); } catch { /* */ } }
+  if (unit === "m3") { try { return units.formatVolume(1).replace(/^[0-9.,\s]+/, ""); } catch { /* */ } }
+  return unit ?? "";
+}
+
 /** Numeric display in the app's configured unit system. */
 function formatPanelNumber(field: ToolPanelField, v: any): string {
   const n = Number(v);
@@ -1072,7 +1087,7 @@ function renderToolField(field: ToolPanelField, elementType: string): HTMLElemen
 
   if (field.unit) {
     const u = document.createElement("span");
-    u.textContent = field.unit;
+    u.textContent = displayUnitSuffix(field.unit);
     u.style.cssText = "font-size:10px;color:var(--text-tertiary,#6b7280);min-width:16px";
     wrap.appendChild(u);
   }
