@@ -6,6 +6,7 @@ import { checkHeapBeforeConversion, readHeapMB } from "../modules/ifc-semantics/
 import { splitIfcParts, blobSource } from "../modules/ifc-semantics/ifc-splitter";
 import { getMemoryBudgetManager } from "../modules/streaming/memory-budget-manager";
 import { getCachedFrag, setCachedFrag, hashFileKey } from "./rvt-trust-gates";
+import { describeSplitProgress } from "./ifc-split-progress";
 /**
  * IFC importer with 5 BIM-style positioning modes + live offset control.
  *
@@ -2032,12 +2033,16 @@ async function convertIfcToFragSplit(
     partMB,
     baseName: base,
     onProgress: (p) => {
-      if (p.phase === "indexing") {
-        onProgress(8 + Math.round(p.frac * 14), `indexing entities… ${Math.round(p.frac * 100)}%`);
-      }
+      // A split can take minutes; "Cancel current" has to reach it. The
+      // splitter reports progress often enough (per chunk, per 50k products,
+      // per 250 relationships) to make this prompt.
+      if (cancelRequested) throw new Error("Cancelled by user");
+      const step = describeSplitProgress(p, converted, estParts);
+      onProgress(step.pct, step.label);
     },
     onInfo: (m) => console.log(`[ifc-split] ${m}`),
   })) {
+    if (cancelRequested) throw new Error("Cancelled by user");
     converted++;
     const partIfcName = `${base}_part${String(part.index).padStart(2, "0")}.ifc`;
     const partFragName = partIfcName.replace(/\.ifc$/i, ".frag");
@@ -2049,7 +2054,7 @@ async function convertIfcToFragSplit(
       throw new Error(`Internal split error: part ${part.index} has no valid STEP header. The model was not converted.`);
     }
     const frag = await convertIfcBytesCore(part.bytes, partIfcName, partSizeMB, (pct, phase) => {
-      const overall = Math.min(99, Math.round(22 + ((converted - 1 + pct / 100) / estParts) * 76));
+      const overall = Math.min(98, Math.round(30 + ((converted - 1 + pct / 100) / estParts) * 68));
       onProgress(overall, `part ${converted} · ${phase}`);
     });
     // Release the part's source bytes before linking / handing off.
