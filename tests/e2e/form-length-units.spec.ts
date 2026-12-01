@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 
 // US imperial proof for the shared form: metre fields in engine dialogs follow the project unit.
 // Drives the REAL UI: Analyze tab → "RC Beam" dialog (fields Width b / Depth h / Effective depth d are metre fields).
-//   - project in ft-in → fields are text, show feet-and-inches, have no "m" suffix; typing 12" is accepted
+//   - imperial-ft project → fields are text, show decimal feet, have no "m" suffix; typing "1 ft" / "21 in" is accepted
 //   - project in metres → the legacy numeric input (type=number, value 0.3, "m" suffix) is unchanged
 // Run: npx playwright test tests/e2e/form-length-units.spec.ts --project=chromium
 
@@ -46,7 +46,7 @@ test('metre dialog fields show and accept feet in an imperial project, and stay 
   // The static "m" suffix is hidden for converted fields.
   const unitSpans = await modal.locator('span').allInnerTexts();
   expect(unitSpans.filter((t) => t.trim() === 'm'), 'no "m" suffix on converted fields').toHaveLength(0);
-  // Typed feet-inches is accepted and the dialog completes (design check ran, no failure toast).
+  // Typed feet / inches are accepted and the dialog completes (design check ran).
   await first3.fill('1 ft');
   await second.fill('2 ft');
   await modal.locator('input').nth(2).fill('21 in');
