@@ -231,7 +231,12 @@ t("importer: IFCZIP size guard precedes the full read; convert path guards + pre
   assert.ok(conv.indexOf('assertFileAllowed("ifc"') < conv.indexOf("file.arrayBuffer()"));
   // 2026-11-28: getImporter() went async (web-ifc lazy-loaded, live-site first-load
   // remark), so the call is now `(await getImporter()).process(settings)`.
-  assert.ok(conv.indexOf("preflightStep(bytes)") < conv.indexOf("getImporter()).process"));
+  // The WASM call moved into the shared convertIfcBytesCore (direct and split paths):
+  // preflight must precede the hand-off to it, and the core is what calls the importer.
+  assert.ok(conv.indexOf("preflightStep(bytes") >= 0 && conv.indexOf("preflightStep(bytes") < conv.indexOf("convertIfcBytesCore(bytes"));
+  assert.ok(src.includes("(await getImporter()).process(settings)"));
+  // Split path: size guard and heap check run before the file is buffered whole.
+  assert.ok(conv.indexOf("checkHeapBeforeConversion") < conv.indexOf("await file.arrayBuffer()"));
   const frag = sliceFn(src, "export async function loadFragFiles", "\nexport async function convertIfcToFragBytes");
   assert.ok(frag.indexOf('assertFileAllowed("frag"') < frag.indexOf("file.arrayBuffer()"));
   const task = sliceFn(src, 't.status = "reading"', "t.schema = detectSchema");
