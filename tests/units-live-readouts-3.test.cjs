@@ -60,4 +60,11 @@ t("plan temp dims follow the project unit via injected formatter", () => {
   assert(pvp.includes("setPlanTempDimUnits((m) => units.formatLength(m), (raw) => units.parseLength(raw))"));
 });
 
+const ob = rd("src/features/options-bar.ts");
+t("shell options bar converts its length fields", () => {
+  assert(ob.includes("units.lengthToDisplay(Number(v))"));
+  assert(ob.includes("units.lengthFromDisplay(raw)"));
+  assert(ob.includes("LENGTH_KEYS"));
+});
+
 console.log(`units-live-readouts-3: ${n} passed`);
