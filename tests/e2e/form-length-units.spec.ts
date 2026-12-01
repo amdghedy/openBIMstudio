@@ -74,6 +74,8 @@ test('Project units = Imperial (Manage → Units) puts dialog fields in feet-inc
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await enterAuthoring(page);
+  // Project Information only opens when a project exists (openProjectInfo returns early otherwise).
+  await page.evaluate(async () => { await (window as any).__OBS_CTX__.features.projects.createProject('Units proof'); });
 
   const setProjectUnits = async (value: 'imperial' | 'metric') => {
     await page.locator('button.obs-ribbon__tab[data-tab="manage"]').click();
