@@ -549,3 +549,19 @@ export const fmtVolume = (m3: number, o?: DisplayOptions) => units.formatVolume(
 export const fmtMass   = (kg: number, o?: DisplayOptions) => units.formatMass(kg, o);
 export const fmtAngle  = (rad: number, o?: DisplayOptions) => units.formatAngle(rad, o);
 export const fmtTemp   = (k: number, o?: DisplayOptions) => units.formatTemperature(k, o);
+
+/**
+ * The Project units choice (project.units: "metric" | "imperial") must drive what the app displays. Switching to imperial
+ * shows feet and inches; switching to metric returns to metres. A project already shown in the matching family is left
+ * alone, so a metric-mm or metric-cm region profile is not reset by saving unrelated project settings.
+ */
+export function applyProjectUnitFamily(projectUnits: "metric" | "imperial"): void {
+  const len = units.getConfig().length;
+  const imperialNow = len === "ft" || len === "in" || len === "ft-in";
+  if (projectUnits === "imperial" && !imperialNow) {
+    units.setSystem("imperial-ft");
+    units.setLengthUnit("ft-in");
+  } else if (projectUnits === "metric" && imperialNow) {
+    units.setSystem("metric-m");
+  }
+}
