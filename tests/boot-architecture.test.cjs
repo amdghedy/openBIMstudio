@@ -339,6 +339,12 @@ const ta = async (name, fn) => {
     assert.deepStrictEqual(hits, ["src/core/errors.ts"]);
   });
 
+  t("project-scope is wired into the live boot (bim stores persist into the project doc)", () => {
+    const boot = stripComments(readSrc("src", "critical-gaps-boot.ts"));
+    assert.ok(boot.includes("bim-gaps/project-scope"), "critical-gaps-boot must import project-scope");
+    assert.ok(boot.includes("setupProjectScope"), "critical-gaps-boot must call setupProjectScope()");
+  });
+
   t("setupBootHealth is wired exactly once (critical-gaps-boot only)", () => {
     const strength = stripComments(readSrc("src", "critical-gaps-boot-strength.ts"));
     assert.ok(!strength.includes("setupBootHealth()"), "strength module must not double-wire the health UI");

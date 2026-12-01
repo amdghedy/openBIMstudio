@@ -94,6 +94,10 @@ async function runOnce(): Promise<void> {
     const m: Any = await import("./modules/shared-params/shared-params");
     m.setupSharedParams?.();
   });
+  await safe("project-scope", async () => {
+    const m: Any = await import("./modules/bim-gaps/project-scope");
+    await m.setupProjectScope?.();
+  });
   await safe("visibility-filter", async () => {
     const m: Any = await import("./modules/visibility/visibility-filter");
     m.setupVisibilityFilter?.();
