@@ -5,7 +5,7 @@ let n = 0; const t = (name, fn) => { fn(); n++; console.log("ok -", name); };
 for (const f of ["critical-workflow-pack-9.ts", "critical-workflow-pack-10.ts"]) {
   t(f + " registers through registerCommand", () => {
     const s = rd(f);
-    assert(/import\("\.\.\/\.\.\/features\/command-palette"\)/.test(s) && s.includes("registerCommand({ id, label, category, run })"));
+    assert(/import\("\.\.\/\.\.\/features\/command-palette"\)/.test(s) && /registerCommand\(\{ id, label, (category|category: "3D View"), run \}\)/.test(s));
   });
 }
 t("no obs-register-command listener exists (so the event alone is dead)", () => {

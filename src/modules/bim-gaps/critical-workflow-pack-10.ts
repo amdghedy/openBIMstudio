@@ -373,7 +373,7 @@ export function setupCriticalWorkflowPack10(): void {
   // register with the real palette so these commands are actually reachable from Ctrl+P.
   void import("../../features/command-palette")
     .then(({ registerCommand }) => {
-      for (const [id, label, category, run] of cmds) registerCommand({ id, label, category, run });
+      for (const [id, label, run] of cmds) registerCommand({ id, label, category: "3D View", run });
     })
     .catch(() => { /* palette unavailable (unit-test harness) */ });
 
