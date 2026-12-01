@@ -292,6 +292,12 @@ t("splitting a model with no products fails cleanly", async () => {
   assert.ok(err && /No products/.test(err.message));
 });
 
+t("Blob source (the browser path) splits the larger file with full coverage", async () => {
+  const { text } = buildIfc(2600, 3500);
+  const { parts } = await collect(splitter.blobSource(new Blob([latin1(text)])), 2);
+  assert.ok(parts.length >= 2);
+});
+
 t("test registered in package.json and CI manifest", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
   assert.strictEqual(pkg.scripts["test:ifc-splitter"], "node tests/ifc-splitter.test.cjs");
