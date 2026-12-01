@@ -85,8 +85,8 @@ t("REAL repository counts are pinned (gate sees every registration)", () => {
   // fallback-chain tables). 619 catalog entries incl. 3 pattern entries
   // for the data-driven templates (clash.scenario.*, level.activate.*,
   // schedule.saved.*). 0 unresolved dynamic sites.
-  assert.match(r.stdout, /619 registered commands \(480 literal \+ 139 dynamic\)/);
-  assert.match(r.stdout, /622 catalog entries \(3 pattern\)/);
+  assert.match(r.stdout, /620 registered commands \(481 literal \+ 139 dynamic\)/);
+  assert.match(r.stdout, /623 catalog entries \(3 pattern\)/);
   assert.match(r.stdout, /0 unresolved dynamic site\(s\)/);
 });
 console.log(`=== tool catalog gate: ${n} passed ===`);
