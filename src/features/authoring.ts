@@ -6068,7 +6068,7 @@ function refreshEditor() {
       break;
   }
 
-  editor.appendChild(field("Elevation (m)", historyNum("elevation", el, (v) => (el.params.elevation = v), el.params.elevation, 0.1)));
+  editor.appendChild(field(`Elevation (${units.lengthUnitSuffix()})`, historyNum(() => `Elevation (${units.lengthUnitSuffix()})`, el, (v) => (el.params.elevation = units.lengthFromDisplay(v)), units.lengthToDisplay(Number(el.params.elevation ?? 0)), 0.1)));
 
   if (MEP_LINEAR_TYPES.has(el.type) && el.params.start && el.params.end) {
     const horiz = () => Math.hypot(el.params.end![0] - el.params.start![0], el.params.end![1] - el.params.start![1]);
@@ -8659,7 +8659,7 @@ const dimLocks: DimLock[] = [];
 const dimSides = new Map<string, number>();
 
 function dimFmt(v: number): string {
-  return Math.abs(v) >= 1 ? `${v.toFixed(3)} m` : `${Math.round(v * 1000)} mm`;
+  try { return units.formatLength(v); } catch { return Math.abs(v) >= 1 ? `${v.toFixed(3)} m` : `${Math.round(v * 1000)} mm`; }
 }
 
 function sideOffset(specId: string, dir: THREE.Vector3): THREE.Vector3 {
