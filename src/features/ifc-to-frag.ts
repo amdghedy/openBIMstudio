@@ -238,6 +238,7 @@ function ensurePanel(): HTMLDivElement {
   tip.style.cssText = "font-size:11px;color:#64748b;line-height:1.4";
   tip.innerHTML =
     `Typical <b>~80 MB IFCZIP</b> files are allowed. You are asked to confirm only above <b>~350 MB</b> extracted IFC. ` +
+    `A file too large for one in-browser conversion is <b>split automatically</b> into parts and each part is converted and linked in turn. ` +
     `Out of memory? Convert offline with <code>node scripts/ifc-to-frag.mjs file.ifc</code>, then <b>Link FRAG</b>.`;
   body.appendChild(tip);
 
@@ -415,6 +416,7 @@ async function processJobs() {
           : "starting…";
         renderList();
 
+        let partCount = 0;
         const result = await convertIfcToFragBytes(j.file, {
           force: sizeMB > LARGE_MB || allowLargeThisSession,
           onProgress: (pct, phase) => {
@@ -423,7 +425,36 @@ async function processJobs() {
             renderList();
             loader?.set?.(`${phase} · ${pct}%`, pct / 100);
           },
+          onPart: async (p) => {
+            // Split path: link (or save) each part as it lands, so the
+            // whole model is never held in memory at once.
+            partCount = p.index;
+            j.phase = `part ${p.index} converted · linking…`;
+            renderList();
+            if (autoLinkAfterConvert) {
+              await linkFragBytes(p.frag, p.fileName);
+              toast(`Linked part ${p.index}: ${p.fileName}`, "success");
+            } else {
+              downloadBytes(p.frag, p.fileName);
+            }
+          },
         });
+        if (result.split) {
+          const n = result.parts?.length || partCount;
+          j.status = "done";
+          j.progress = 100;
+          j.phase = autoLinkAfterConvert
+            ? `done · split into ${n} parts · all linked · ${result.schema}`
+            : `done · split into ${n} parts · downloaded · ${result.schema}`;
+          toast(
+            autoLinkAfterConvert
+              ? `Converted & linked ${j.sourceName} as ${n} parts`
+              : `Saved ${n} part .frag files for ${j.sourceName}`,
+            "success",
+          );
+          renderList();
+          continue;
+        }
         j.frag = result.frag;
         j.fragName = result.fileName;
         j.status = "done";

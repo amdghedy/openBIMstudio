@@ -3,6 +3,7 @@ import { assertValidStepPreflightResult, assertValidStepFileHeader } from "../co
 import { assertFileAllowed, guardSize, guardZipDirectory, DEFAULT_ZIP_LIMITS } from "../core/file-guard";
 import { inflateZipEntryWithLimit, remainingInflateBudget } from "../modules/ifc-semantics/zip-inflate";
 import { checkHeapBeforeConversion, readHeapMB } from "../modules/ifc-semantics/heap-budget";
+import { splitIfcParts, blobSource } from "../modules/ifc-semantics/ifc-splitter";
 import { getMemoryBudgetManager } from "../modules/streaming/memory-budget-manager";
 import { getCachedFrag, setCachedFrag, hashFileKey } from "./rvt-trust-gates";
 /**
@@ -1885,14 +1886,200 @@ export async function loadFragFiles(files: FileList | File[]) {
  * loading it into the 3D scene. Used by the IFC→FRAG tool so users can
  * convert once, download .frag, and Link FRAG later (much lighter).
  */
+export interface IfcToFragPartResult {
+  index: number;
+  fileName: string;
+  /** Present when the caller did not consume parts via onPart. */
+  frag?: Uint8Array;
+}
+
+export interface IfcToFragResult {
+  frag: Uint8Array;
+  fileName: string;
+  schema: string;
+  sizeMB: number;
+  /** True when the file was split into parts and each part converted. */
+  split?: boolean;
+  parts?: IfcToFragPartResult[];
+}
+
+/** Debug/test hook: force the split path for files above this many MB. */
+function readForceSplitOverMB(): number | null {
+  try {
+    const v = Number(localStorage.getItem("obs.ifcToFrag.forceSplitOverMB"));
+    return Number.isFinite(v) && v > 0 ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Part size for the split path (MB); localStorage override for tests. */
+export function splitPartSizeMB(): number {
+  try {
+    const v = Number(localStorage.getItem("obs.ifcToFrag.splitPartMB"));
+    if (Number.isFinite(v) && v >= 1 && v <= 500) return v;
+  } catch {
+    /* */
+  }
+  return 150;
+}
+
+/**
+ * Shared conversion core: bytes -> FRAG via web-ifc, with the cancel race
+ * and the import-timeout watchdog of the direct path. Progress reports on
+ * a 0..100 scale; callers map it into their overall range.
+ */
+async function convertIfcBytesCore(
+  bytes: Uint8Array,
+  name: string,
+  sizeMB: number,
+  onProgress: (pct: number, phase: string) => void,
+): Promise<Uint8Array> {
+  cancelRequested = false;
+  importTimedOut = false;
+  const cancelPromise = new Promise<never>((_, rej) => {
+    rejectActive = rej;
+  });
+
+  // Same browser parse timeout as the queue path (see runTask): the
+  // conversion races cancel AND the watchdog, so a stalled conversion fails
+  // with the bound that fired instead of hanging the caller forever.
+  const importTimeout = new ImportTimeout(
+    name,
+    computeImportTimeoutMs(sizeMB, {
+      stallMs: ifcSettings.importStallTimeoutMs,
+      totalMs: ifcSettings.importTotalTimeoutMs || undefined,
+    }),
+    { onTimeout: (error) => timeoutActiveConversion(error) },
+  );
+
+  const settings: any = {
+    bytes,
+    progressCallback: (progress: any, data?: any) => {
+      if (importTimedOut || cancelRequested) return;
+      importTimeout.poke();
+      // poke() can fire the total bound synchronously (single-thread
+      // conversion); stop touching the task once it has.
+      if (importTimedOut || cancelRequested) return;
+      const pct = normalizeProgress(progress);
+      onProgress(pct, describePhase(data));
+    },
+  };
+  if (ifcSettings.useCoord) {
+    settings.coordToPlace = [ifcSettings.coordX, ifcSettings.coordY, ifcSettings.coordZ];
+  }
+
+  try {
+    const processPromise = (await getImporter()).process(settings);
+    processPromise.catch(() => { /* raced */ });
+    importTimeout.start();
+    const rawResult: any = await Promise.race([processPromise, cancelPromise]);
+    importTimeout.clear();
+    if (cancelRequested) throw new Error("Cancelled by user");
+
+    const frag = snapshotBytes(rawResult);
+    if (!frag.byteLength) {
+      throw new Error(
+        "Converter returned empty data (often out-of-memory on large IFC). " +
+        "Try a smaller model or a machine with more RAM.",
+      );
+    }
+    return frag;
+  } finally {
+    importTimeout.clear();
+    rejectActive = null;
+    // Free WASM between large conversions
+    try { disposeImporter(); } catch { /* */ }
+  }
+}
+
+/**
+ * Split path for IFCs the tab cannot convert in one piece: split the file
+ * into self-contained parts (ifc-splitter, browser port of
+ * scripts/ifc-split.mjs), convert each part, and hand each FRAG to the
+ * caller as it lands (onPart) so it can be linked and released before the
+ * next part is assembled — the whole model is never held at once.
+ */
+async function convertIfcToFragSplit(
+  file: File,
+  opts:
+    | {
+        onProgress?: (pct: number, phase: string) => void;
+        onPart?: (part: { index: number; fileName: string; frag: Uint8Array }) => Promise<void> | void;
+      }
+    | undefined,
+  sizeMB: number,
+): Promise<IfcToFragResult> {
+  const onProgress = opts?.onProgress ?? (() => {});
+  const base = file.name.replace(/\.ifc$/i, "") || "model";
+  const partMB = splitPartSizeMB();
+  const estParts = Math.max(1, Math.ceil(file.size / (partMB * 1024 * 1024)));
+  onProgress(4, `splitting into parts of about ${partMB} MB…`);
+
+  // Header preflight on a small head slice: every part inherits this header.
+  const head = new Uint8Array(await file.slice(0, Math.min(file.size, 4 * 1024 * 1024)).arrayBuffer());
+  const header = parseStepHeader(head);
+  if (!header.ok) throw new Error(`This file is not a valid IFC (STEP) file: ${header.error}. It was not opened.`);
+  assertValidStepFileHeader(header.value, file.name);
+  const schema = detectSchema(head);
+
+  onProgress(8, "checking WASM…");
+  await ensureWasmAvailable();
+
+  const results: IfcToFragPartResult[] = [];
+  let converted = 0;
+  for await (const part of splitIfcParts(blobSource(file), {
+    partMB,
+    baseName: base,
+    onProgress: (p) => {
+      if (p.phase === "indexing") {
+        onProgress(8 + Math.round(p.frac * 14), `indexing entities… ${Math.round(p.frac * 100)}%`);
+      }
+    },
+    onInfo: (m) => console.log(`[ifc-split] ${m}`),
+  })) {
+    converted++;
+    const partIfcName = `${base}_part${String(part.index).padStart(2, "0")}.ifc`;
+    const partFragName = partIfcName.replace(/\.ifc$/i, ".frag");
+    const partSizeMB = part.bytes.byteLength / (1024 * 1024);
+    // Per-part STEP header check: a part the splitter assembled must still
+    // be a parseable STEP file before it reaches web-ifc.
+    const partHeader = parseStepHeader(part.bytes.subarray(0, Math.min(part.bytes.length, 4 * 1024 * 1024)));
+    if (!partHeader.ok) {
+      throw new Error(`Internal split error: part ${part.index} has no valid STEP header. The model was not converted.`);
+    }
+    const frag = await convertIfcBytesCore(part.bytes, partIfcName, partSizeMB, (pct, phase) => {
+      const overall = Math.min(99, Math.round(22 + ((converted - 1 + pct / 100) / estParts) * 76));
+      onProgress(overall, `part ${converted} · ${phase}`);
+    });
+    // Release the part's source bytes before linking / handing off.
+    (part as any).bytes = new Uint8Array(0);
+    if (opts?.onPart) await opts.onPart({ index: part.index, fileName: partFragName, frag });
+    else results.push({ index: part.index, fileName: partFragName, frag });
+  }
+  onProgress(100, `done · ${converted} parts`);
+  return {
+    frag: results[0]?.frag ?? new Uint8Array(0),
+    fileName: `${base}.frag`,
+    schema,
+    sizeMB,
+    split: true,
+    parts: results,
+  };
+}
+
 export async function convertIfcToFragBytes(
   file: File,
   opts?: {
     onProgress?: (pct: number, phase: string) => void;
     /** When true, skip the browser-safe size guard (still may OOM). */
     force?: boolean;
+    /** Force (true) or refuse (false) the split path. Default: split when the heap check fails. */
+    split?: boolean;
+    /** Split path only: consume each part's FRAG as it lands (link + release). */
+    onPart?: (part: { index: number; fileName: string; frag: Uint8Array }) => Promise<void> | void;
   },
-): Promise<{ frag: Uint8Array; fileName: string; schema: string; sizeMB: number }> {
+): Promise<IfcToFragResult> {
   const sizeMB = file.size / (1024 * 1024);
   const onProgress = opts?.onProgress ?? (() => {});
 
@@ -1933,6 +2120,26 @@ export async function convertIfcToFragBytes(
   // corrupt file cannot make web-ifc spin (issue #231). The FRAG-cache hit
   // above returns first: that file was validated when it was converted.
   assertFileAllowed("ifc", file.name, file.size);
+
+  // P0-09: pre-conversion heap check BEFORE the whole file is buffered —
+  // buffering a multi-GB IFC can itself crash the tab. When the tab cannot
+  // plausibly hold the conversion, the file is split into self-contained
+  // parts and each part is converted in turn (in-browser equivalent of
+  // scripts/ifc-split.mjs + scripts/ifc-to-frag.mjs), unless the caller
+  // opted out of splitting.
+  const heapBeforeDirect = readHeapMB();
+  const heapCheckDirect = checkHeapBeforeConversion(sizeMB, heapBeforeDirect.usedMB, heapBeforeDirect.limitMB);
+  const forceSplitOverMB = readForceSplitOverMB();
+  const mustSplit =
+    opts?.split === true ||
+    (opts?.split !== false &&
+      (!heapCheckDirect.ok || (forceSplitOverMB !== null && sizeMB > forceSplitOverMB)));
+  if (mustSplit) {
+    return await convertIfcToFragSplit(file, opts, sizeMB);
+  }
+  if (!heapCheckDirect.ok) throw new Error(heapCheckDirect.reason);
+  if (heapCheckDirect.reason) console.warn(`[importer] heap pre-check: ${heapCheckDirect.reason}`);
+
   const buffer = await file.arrayBuffer();
   const bytes = new Uint8Array(buffer);
   const pre = preflightStep(bytes, {
@@ -1946,80 +2153,23 @@ export async function convertIfcToFragBytes(
   // PE-20: same Zod header gate as the queued import path.
   assertValidStepFileHeader(header.value, file.name);
   const schema = detectSchema(bytes);
-  // P0-09: same pre-conversion heap check as the queued path.
-  const heapBeforeDirect = readHeapMB();
-  const heapCheckDirect = checkHeapBeforeConversion(sizeMB, heapBeforeDirect.usedMB, heapBeforeDirect.limitMB);
-  if (!heapCheckDirect.ok) throw new Error(heapCheckDirect.reason);
-  if (heapCheckDirect.reason) console.warn(`[importer] heap pre-check: ${heapCheckDirect.reason}`);
 
   onProgress(8, "checking WASM…");
   await ensureWasmAvailable();
 
   onProgress(12, "converting IFC → FRAG…");
-  cancelRequested = false;
-  importTimedOut = false;
-  const cancelPromise = new Promise<never>((_, rej) => {
-    rejectActive = rej;
+  const frag = await convertIfcBytesCore(bytes, file.name, sizeMB, (pct, phase) => {
+    onProgress(12 + Math.round(pct * 0.85), phase);
   });
-
-  // Same browser parse timeout as the queue path (see runTask): the
-  // conversion races cancel AND the watchdog, so a stalled conversion fails
-  // with the bound that fired instead of hanging the caller forever.
-  const importTimeout = new ImportTimeout(
-    file.name,
-    computeImportTimeoutMs(sizeMB, {
-      stallMs: ifcSettings.importStallTimeoutMs,
-      totalMs: ifcSettings.importTotalTimeoutMs || undefined,
-    }),
-    { onTimeout: (error) => timeoutActiveConversion(error) },
-  );
-
-  const settings: any = {
-    bytes,
-    progressCallback: (progress: any, data?: any) => {
-      if (importTimedOut || cancelRequested) return;
-      importTimeout.poke();
-      // poke() can fire the total bound synchronously (single-thread
-      // conversion); stop touching the task once it has.
-      if (importTimedOut || cancelRequested) return;
-      const pct = normalizeProgress(progress);
-      onProgress(12 + Math.round(pct * 0.85), describePhase(data));
-    },
-  };
-  if (ifcSettings.useCoord) {
-    settings.coordToPlace = [ifcSettings.coordX, ifcSettings.coordY, ifcSettings.coordZ];
-  }
-
+  onProgress(100, "done");
+  const base = file.name.replace(/\.ifc$/i, "") || "model";
   try {
-    const processPromise = (await getImporter()).process(settings);
-    processPromise.catch(() => { /* raced */ });
-    importTimeout.start();
-    const rawResult: any = await Promise.race([processPromise, cancelPromise]);
-    importTimeout.clear();
-    if (cancelRequested) throw new Error("Cancelled by user");
-
-    const frag = snapshotBytes(rawResult);
-    if (!frag.byteLength) {
-      throw new Error(
-        "Converter returned empty data (often out-of-memory on large IFC). " +
-        "Try a smaller model or a machine with more RAM.",
-      );
-    }
-    onProgress(100, "done");
-    const base = file.name.replace(/\.ifc$/i, "") || "model";
-    try {
-      const ck = (opts as any)?.__cacheKey;
-      if (ck) await setCachedFrag(ck, frag);
-    } catch {
-      /* cache optional */
-    }
-    return { frag, fileName: `${base}.frag`, schema, sizeMB };
-  } finally {
-    importTimeout.clear();
-    rejectActive = null;
-    // Free WASM between large conversions
-    try { disposeImporter(); } catch { /* */ }
+    const ck = (opts as any)?.__cacheKey;
+    if (ck) await setCachedFrag(ck, frag);
+  } catch {
+    /* cache optional */
   }
+  return { frag, fileName: `${base}.frag`, schema, sizeMB };
 }
 
 export function loadIfcFiles(files: FileList | File[]) {
