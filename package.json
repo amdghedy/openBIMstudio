@@ -190,6 +190,7 @@
     "test:schedule-classification": "node tests/schedule-classification.test.cjs",
     "test:gis": "node tests/gis-core.test.cjs",
     "test:gis-crs": "node tests/gis-crs.test.cjs",
+    "test:point-coordinate-system": "node tests/point-coordinate-system.test.cjs",
     "test:ifc-georef": "node tests/ifc-georef.test.cjs",
     "test:paper-sizes": "node tests/paper-sizes.test.cjs",
     "test:no-compiled-js": "node tests/no-compiled-js-in-src.test.cjs",
