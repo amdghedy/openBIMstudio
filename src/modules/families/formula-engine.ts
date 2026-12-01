@@ -173,14 +173,21 @@ function identifiersIn(formula: string): string[] {
   let s = String(formula ?? "");
   if (s.startsWith("=")) s = s.slice(1);
   s = s.replace(/"[^"]*"|'[^']*'/g, " ");
-  // Strip numeric literals first, so the exponent marker in scientific
-  // notation (1e-7) is not mistaken for a parameter named "e" (or "e5").
-  s = s.replace(/(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/g, " ");
 
+  // One tokenizer pass over identifiers and numeric literals, so a digit
+  // that belongs to a name stays in it: `P0 + 1` must yield the
+  // identifier `P0`, not `P` (stripping numeric literals textually first
+  // ate the `0` out of every name that ends in a digit, which silently
+  // emptied the dependency graph for the most common family parameter
+  // names: P0, Width2, Length10). Numeric literals are still matched as
+  // numbers, so the exponent marker in scientific notation (1e-7) is not
+  // mistaken for a parameter named `e` (or `e5`).
   const out = new Set<string>();
-  const re = /[A-Za-z_][A-Za-z0-9_]*/g;
+  const re = /[A-Za-z_][A-Za-z0-9_]*|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/g;
   let m: RegExpExecArray | null;
-  while ((m = re.exec(s)) !== null) out.add(m[0]);
+  while ((m = re.exec(s)) !== null) {
+    if (/^[A-Za-z_]/.test(m[0])) out.add(m[0]);
+  }
   return Array.from(out);
 }
 
