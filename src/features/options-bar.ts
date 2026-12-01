@@ -2,6 +2,7 @@
  *  Modify tools (Move/Copy/Rotate/…) appear only when something is selected.
  */
 import { ctx } from "../core/context";
+import { units } from "../core/units";
 import {
   getActiveTool, onAuthoringChange, getSelectedIds,
   getWallLocationLine, setWallLocationLine, getWallChain, setWallChain,
@@ -38,8 +39,11 @@ const DRAW = new Set([
 const field = (label: string, control: string): string =>
   `<label style="display:flex;align-items:center;gap:4px;font-size:10px;color:#94a3b8;white-space:nowrap">${label}${control}</label>`;
 
+/** Keys whose values are lengths: stored in metres, shown / edited in the project's display unit. */
+const LENGTH_KEYS = new Set(["wallOffset", "height", "thickness", "width", "diameter", "elevation"]);
+
 const num = (k: string, v: number, step = 0.05): string =>
-  `<input data-k="${k}" type="number" step="${step}" value="${Number(v).toFixed(3)}" style="width:64px;background:#0b0e14;border:1px solid #334155;border-radius:3px;color:#f8fafc;font:11px var(--font-mono,monospace);padding:2px 4px">`;
+  `<input data-k="${k}" type="number" step="${step}" value="${(LENGTH_KEYS.has(k) ? units.lengthToDisplay(Number(v)) : Number(v)).toFixed(3)}" style="width:64px;background:#0b0e14;border:1px solid #334155;border-radius:3px;color:#f8fafc;font:11px var(--font-mono,monospace);padding:2px 4px">`;
 
 const sel = (k: string, v: string, opts: Array<[string, string]>): string =>
   `<select data-k="${k}" style="background:#0b0e14;border:1px solid #334155;border-radius:3px;color:#f8fafc;font:11px sans-serif;padding:2px 4px">${opts
@@ -196,7 +200,10 @@ function render(): void {
     } else if ((el as HTMLInputElement).type === "checkbox") {
       (el as HTMLInputElement).onchange = () => apply(k, (el as HTMLInputElement).checked);
     } else {
-      (el as HTMLInputElement).onchange = () => apply(k, parseFloat((el as HTMLInputElement).value));
+      (el as HTMLInputElement).onchange = () => {
+        const raw = parseFloat((el as HTMLInputElement).value);
+        apply(k, LENGTH_KEYS.has(k) && Number.isFinite(raw) ? units.lengthFromDisplay(raw) : raw);
+      };
     }
   });
   host.querySelectorAll<HTMLElement>("button").forEach((b) => {
