@@ -1,6 +1,7 @@
 /** Project control center — professional project metadata and delivery settings. */
 import { getCurrentProject, isDirty, saveProject, updateProjectMeta } from "../modules/projects/projects";
 import type { ProjectStatus, ProjectUnits } from "../modules/projects/types";
+import { applyProjectUnitFamily } from "../core/units";
 
 let open = false;
 let overlay: HTMLDivElement | null = null;
@@ -98,6 +99,7 @@ function build(): HTMLDivElement {
       status: selectValue("obs-meta-status") as ProjectStatus,
       units: selectValue("obs-meta-units") as ProjectUnits,
     });
+    applyProjectUnitFamily(selectValue("obs-meta-units") === "imperial" ? "imperial" : "metric");
     void saveProject();
     closeProjectInfo();
   });
