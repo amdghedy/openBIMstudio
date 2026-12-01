@@ -232,6 +232,7 @@
     "test:parametric-manual-sync": "node tests/parametric-manual-sync.test.cjs",
     "test:formula-engine": "node tests/formula-engine.test.cjs",
     "test:formula-engine-laws": "node tests/formula-engine-laws.test.cjs",
+    "test:ifc-splitter": "node tests/ifc-splitter.test.cjs",
     "test:dimensional-analysis": "node tests/dimensional-analysis.test.cjs",
     "test:snap-freshness": "node tests/snap-freshness.test.cjs",
     "test:orbit-frame": "node tests/orbit-frame.test.cjs",
