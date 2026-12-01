@@ -81,6 +81,10 @@ function syncToProject(): void {
   if (hydrating || !P) return;
   const doc = P.getCurrentProject();
   if (!doc) return;
+  // openProject() assigns the new document before it notifies, and stores re-boot in between.
+  // Until onProject() has hydrated THIS document, the localStorage cache may belong to another
+  // project (or be empty on a fresh browser): writing it now would overwrite the saved bimStores.
+  if (doc.id !== lastProjectId) return;
   const snap = snapshotStores();
   const prev = (doc.bimStores as BIMStoresPayload | undefined)?.data;
   if (prev && JSON.stringify(prev) === JSON.stringify(snap)) return;
