@@ -3983,6 +3983,15 @@
       "verifiedScenarios": []
     },
     {
+      "id": "rg-gis-pick",
+      "name": "GIS: pick a point in the 3D view",
+      "discipline": "Export",
+      "module": "src/modules/gis/point-pick-mode.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
       "id": "rg-grid-bubbles",
       "name": "Grid bubbles: ensure all",
       "discipline": "Documentation",
