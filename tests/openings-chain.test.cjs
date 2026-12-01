@@ -69,5 +69,10 @@ t("sheets panel stacks above the plan workspace overlay", () => {
   assert.ok(/"z-index:340"/.test(sheets), "plan overlay is z=200; the old z=36 opened the panel invisibly behind it");
 });
 
+t("plan cut-plane label is unit-aware from first paint (no hard-coded metres)", () => {
+  assert.ok(!/cutLabel\.textContent\s*=\s*"Cut: 1\.20 m"/.test(plan), "the initial label must not be a literal metric string");
+  assert.ok(/cutLabel\.textContent\s*=\s*`Cut: \$\{fmtLength\(1\.2\)\}`/.test(plan), "initial label must go through fmtLength");
+});
+
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`);
 process.exit(fail ? 1 : 0);

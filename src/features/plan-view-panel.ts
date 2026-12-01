@@ -1273,7 +1273,7 @@ cutSlider.style.cssText = "width:120px";
 
 const cutLabel = document.createElement("span");
 cutLabel.style.cssText = "font:11px system-ui;color:var(--text-tertiary,#6b7280);min-width:80px";
-cutLabel.textContent = "Cut: 1.20 m";
+cutLabel.textContent = `Cut: ${fmtLength(1.2)}`; // not a hard-coded "1.20 m": the project may be Imperial
 
 let cutHeight = 1.2;
 
