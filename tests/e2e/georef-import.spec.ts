@@ -7,7 +7,7 @@ import * as path from 'node:path';
 // onto the viewer through the real import path and asserts the user is told, in the UI, where the CRS came from.
 // Run: npx playwright test tests/e2e/georef-import.spec.ts --project=chromium
 
-const IFC = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'ifc-corpus', 'third-party', 'gymzaal-amersfoort.ifc'), 'utf8');
+const IFC = fs.readFileSync(path.join(process.cwd(), 'tests', 'fixtures', 'ifc-corpus', 'third-party', 'gymzaal-amersfoort.ifc'), 'utf8');
 
 test('importing a georeferenced IFC adopts its coordinate system and says so', async ({ page }) => {
   test.setTimeout(240000);
