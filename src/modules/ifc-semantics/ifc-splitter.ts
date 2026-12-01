@@ -1,0 +1,421 @@
+/**
+ * Browser-safe IFC (STEP) splitter for models too large for one web-ifc heap.
+ *
+ * Port of scripts/ifc-split.mjs (offline splitter) to a dependency-free,
+ * async module that works in the browser (source = File/Blob slices) and in
+ * Node tests (source = a Uint8Array). The file is never materialised whole:
+ * pass 1 streams it in 32 MB chunks and records a compact per-entity index
+ * (about 10 bytes per entity id), then each output part is assembled from
+ * raw source byte ranges plus small ASCII rewrites of the header and the
+ * relationship lines.
+ *
+ * Split rule (same as the offline splitter): each part holds a share of the
+ * products plus everything they reference (placements, shape
+ * representations, mapped sources, property sets, quantities), so geometry,
+ * names and properties survive. Shared geometry used by products in several
+ * parts is copied into each of them. All parts keep the original
+ * coordinates, so they line up when linked origin to origin.
+ * Spatial/aggregate/property relationships are rewritten per part; other
+ * relationship types are not carried over (reported in the result).
+ */
+
+export interface SplitSource {
+  /** Total byte length. */
+  readonly size: number;
+  /** Read [offset, offset+length) as bytes. */
+  read(offset: number, length: number): Promise<Uint8Array>;
+}
+
+/** Wrap a browser Blob/File (reads via slice().arrayBuffer(), disk-backed). */
+export function blobSource(blob: Blob): SplitSource {
+  return {
+    size: blob.size,
+    async read(offset: number, length: number): Promise<Uint8Array> {
+      const end = Math.min(blob.size, offset + length);
+      return new Uint8Array(await blob.slice(offset, end).arrayBuffer());
+    },
+  };
+}
+
+/** Wrap an in-memory byte array (tests, small files). */
+export function bytesSource(bytes: Uint8Array): SplitSource {
+  return {
+    size: bytes.length,
+    async read(offset: number, length: number): Promise<Uint8Array> {
+      return bytes.subarray(offset, Math.min(bytes.length, offset + length));
+    },
+  };
+}
+
+export interface SplitProgress {
+  /** 0..1 within the current phase. */
+  frac: number;
+  /** Human-readable phase, e.g. "indexing" or "assembling part 3". */
+  phase: string;
+}
+
+export interface SplitPart {
+  /** 1-based part number. */
+  index: number;
+  /** Full IFC bytes of this part (header + DATA section). */
+  bytes: Uint8Array;
+  /** Products (elements) whose closure lives in this part. */
+  products: number;
+  /** Relationship lines rewritten into this part. */
+  rels: number;
+}
+
+export interface SplitOptions {
+  /** Target maximum part size in MB (default 150). */
+  partMB?: number;
+  /** Original file name, used for the FILE_NAME rewrite (optional). */
+  baseName?: string;
+  onProgress?: (p: SplitProgress) => void;
+  /** Informational notes (skipped relationship types, part summaries). */
+  onInfo?: (message: string) => void;
+}
+
+const CHUNK = 32 * 1024 * 1024;
+const REL_OK = /^IFCREL(DEFINESBYPROPERTIES|CONTAINEDINSPATIALSTRUCTURE|AGGREGATES|DEFINESBYTYPE|ASSOCIATESMATERIAL)$/;
+const SKIP = new Set([
+  "IFCCARTESIANPOINT", "IFCPOLYLOOP", "IFCFACEOUTERBOUND", "IFCFACE", "IFCDIRECTION", "IFCPROPERTYSINGLEVALUE",
+  "IFCQUANTITYLENGTH", "IFCQUANTITYAREA", "IFCQUANTITYVOLUME", "IFCQUANTITYWEIGHT", "IFCQUANTITYCOUNT", "IFCLOCALPLACEMENT",
+  "IFCAXIS2PLACEMENT3D", "IFCCARTESIANTRANSFORMATIONOPERATOR3D", "IFCMAPPEDITEM", "IFCSHAPEREPRESENTATION",
+  "IFCPRODUCTDEFINITIONSHAPE", "IFCPROPERTYSET", "IFCELEMENTQUANTITY", "IFCREPRESENTATIONMAP", "IFCSTYLEDITEM",
+  "IFCFACETEDBREP", "IFCCLOSEDSHELL", "IFCCONNECTEDFACESET",
+]);
+
+function latin1Decoder(): (b: Uint8Array) => string {
+  try {
+    const dec = new TextDecoder("iso-8859-1");
+    return (b) => dec.decode(b);
+  } catch {
+    // No TextDecoder / no latin1 label: bytes 0..255 map 1:1 anyway.
+    return (b) => {
+      let s = "";
+      for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+      return s;
+    };
+  }
+}
+
+/** Encode a string as latin1 bytes (for rewritten header / rel lines). */
+function latin1Bytes(s: string): Uint8Array {
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    out[i] = c < 256 ? c : 63; /* '?' for chars outside latin1 */
+  }
+  return out;
+}
+
+/**
+ * Split an IFC file into self-contained parts. Yields one part at a time so
+ * the caller can convert + release each part before the next is assembled.
+ */
+export async function* splitIfcParts(
+  source: SplitSource,
+  opts: SplitOptions = {},
+): AsyncGenerator<SplitPart> {
+  const size = source.size;
+  if (size >= 2 ** 32) throw new Error("File is over 4 GiB; the splitter indexes with 32-bit offsets.");
+  const PART_BYTES = Math.max(0.01, opts.partMB ?? 150) * 1024 * 1024;
+  const onProgress = opts.onProgress ?? (() => {});
+  const decode = latin1Decoder();
+
+  // ── Pass 1: index every entity (id -> byte offset, type), find products and relationships ──
+  const MAXID_GUESS = Math.ceil(size / 36) + 1000;
+  let offs = new Uint32Array(MAXID_GUESS);
+  let types = new Uint16Array(MAXID_GUESS);
+  const typeIdx = new Map<string, number>([["", 0]]);
+  const typeNames: string[] = [""];
+  const tid = (name: string): number => {
+    let i = typeIdx.get(name);
+    if (i === undefined) {
+      i = typeNames.length;
+      typeIdx.set(name, i);
+      typeNames.push(name);
+    }
+    return i;
+  };
+  const grow = (id: number) => {
+    let n = offs.length;
+    while (n <= id) n = Math.ceil(n * 1.5);
+    const o2 = new Uint32Array(n); o2.set(offs); offs = o2;
+    const t2 = new Uint16Array(n); t2.set(types); types = t2;
+  };
+  const products: number[] = [];
+  const rels: number[] = [];
+  const skippedRelTypes = new Map<string, number>();
+  let PDS = -1, maxId = 0, entities = 0;
+  let headerEnd = 0;
+
+  {
+    let pos = 0, carry = "", carryStart = 0;
+    while (pos < size) {
+      const n = Math.min(CHUNK, size - pos);
+      const bytes = await source.read(pos, n);
+      const text = carry + decode(bytes);
+      const baseOff = carryStart;
+      let i = 0;
+      const L = text.length;
+      let lastNl = text.lastIndexOf("\n");
+      if (pos + n < size && lastNl < 0) { carry = text; pos += n; continue; }
+      const end = pos + n < size ? lastNl + 1 : L;
+      while (i < end) {
+        let j = text.indexOf("\n", i);
+        if (j < 0 || j >= end) j = end;
+        if (text.charCodeAt(i) === 35 /* # */) {
+          const eq = text.indexOf("=", i + 1);
+          const id = Number(text.slice(i + 1, eq));
+          if (!Number.isFinite(id) || id < 0) { i = j + 1; continue; }
+          if (id >= offs.length) grow(id);
+          const paren = text.indexOf("(", eq);
+          const tname = paren > eq ? text.slice(eq + 1, paren).trim() : "";
+          offs[id] = baseOff + i;
+          const t = tid(tname);
+          types[id] = t;
+          if (id > maxId) maxId = id;
+          entities++;
+          if (!headerEnd) headerEnd = baseOff + i;
+          if (tname === "IFCPRODUCTDEFINITIONSHAPE") PDS = t;
+          else if (tname.startsWith("IFCREL")) {
+            if (REL_OK.test(tname)) rels.push(id);
+            else skippedRelTypes.set(tname, (skippedRelTypes.get(tname) ?? 0) + 1);
+          } else if (PDS > 0 && !SKIP.has(tname) && j - i < 2000) {
+            const line = text.slice(i, j);
+            const re = /#(\d+)/g;
+            let m: RegExpExecArray | null;
+            while ((m = re.exec(line))) {
+              const r = Number(m[1]);
+              if (r < id && types[r] === PDS) { products.push(id); break; }
+            }
+          }
+        }
+        i = j + 1;
+      }
+      carry = text.slice(end);
+      carryStart = baseOff + end;
+      pos += n;
+      onProgress({ frac: pos / size, phase: "indexing" });
+    }
+  }
+
+  if (!products.length) {
+    throw new Error("No products with geometry found; nothing to split.");
+  }
+  const onInfo = opts.onInfo ?? (() => {});
+  onInfo(`indexed ${entities} entities, ${products.length} products, ${rels.length} relationships kept`);
+  if (skippedRelTypes.size) {
+    onInfo("relationship types not carried over: " + [...skippedRelTypes].map(([k, v]) => `${k} x${v}`).join(", "));
+  }
+
+  // ── line access with a small read cache ──
+  const CACHE = 32 * 1024;
+  let cacheBase = -1;
+  let cacheBuf: Uint8Array = new Uint8Array(0);
+  async function readLineBytes(id: number): Promise<Uint8Array | null> {
+    const o = offs[id];
+    if (!o && id !== 0 && types[id] === 0) return null;
+    for (;;) {
+      if (cacheBase < 0 || o < cacheBase || o >= cacheBase + cacheBuf.length) {
+        cacheBuf = await source.read(o, CACHE);
+        cacheBase = o;
+      }
+      const rel = o - cacheBase;
+      let semi = -1;
+      for (let k = rel; k < cacheBuf.length; k++) {
+        if (cacheBuf[k] === 59 /* ; */) { semi = k; break; }
+      }
+      if (semi >= 0) return cacheBuf.subarray(rel, semi + 1);
+      if (cacheBase + cacheBuf.length >= size) return cacheBuf.subarray(rel, cacheBuf.length);
+      if (rel === 0 && cacheBuf.length === CACHE) {
+        // Line longer than the cache window: read with a doubling buffer.
+        let len = CACHE * 2;
+        for (;;) {
+          const b = await source.read(o, len);
+          let s = -1;
+          for (let k = 0; k < b.length; k++) if (b[k] === 59) { s = k; break; }
+          if (s >= 0) return b.subarray(0, s + 1);
+          if (b.length < len) return b;
+          len *= 2;
+        }
+      }
+      cacheBase = -1;
+    }
+  }
+  async function readLineText(id: number): Promise<string | null> {
+    const b = await readLineBytes(id);
+    return b === null ? null : decode(b);
+  }
+
+  // ── header (rewritten FILE_NAME) ──
+  const baseSafe = (opts.baseName ?? "model").replace(/[^\x20-\x7e]/g, "_");
+  let headerBytes: Uint8Array | null = null;
+  async function getHeader(): Promise<Uint8Array> {
+    if (headerBytes) return headerBytes;
+    const raw = decode(await source.read(0, Math.min(headerEnd, 1 << 20)));
+    const renamed = raw.replace(/FILE_NAME\('[^']*'/, `FILE_NAME('${baseSafe}_part'`);
+    headerBytes = latin1Bytes(renamed);
+    return headerBytes;
+  }
+
+  // ── product -> part assignment by closure size ──
+  const stamp = new Uint16Array(maxId + 1); // first part (1-based) that received this entity
+  const productPart = new Uint16Array(maxId + 1);
+  const isProduct = new Uint8Array(maxId + 1);
+  for (const p of products) isProduct[p] = 1;
+  const isRelType = (t: number) => typeNames[t].startsWith("IFCREL");
+  // Entities shared by several parts (spatial chain, units, contexts, type
+  // geometry) are copied into each part, so one part number per entity is
+  // not enough: membership beyond the first part is tracked sparsely.
+  const shared = new Map<number, Set<number>>();
+  const inPart = (id: number, partN: number): boolean => {
+    if (stamp[id] === partN) return true;
+    return shared.get(id)?.has(partN) ?? false;
+  };
+  const markInPart = (id: number, partN: number): void => {
+    if (stamp[id] === 0) stamp[id] = partN;
+    else if (stamp[id] !== partN) {
+      let s = shared.get(id);
+      if (!s) { s = new Set(); shared.set(id, s); }
+      s.add(partN);
+    }
+  };
+
+  interface PartBuf { n: number; chunks: Uint8Array[]; bytes: number; products: number[]; }
+  const parts: PartBuf[] = [];
+  async function newPart(): Promise<PartBuf> {
+    const hdr = await getHeader();
+    const p: PartBuf = { n: parts.length + 1, chunks: [hdr], bytes: hdr.length, products: [] };
+    parts.push(p);
+    return p;
+  }
+
+  // Closure lines of one root, as [offset,length] source ranges (hex-packed
+  // in two parallel arrays would be slower; a flat number[] of [id] is
+  // enough: ranges are re-read from the source at flush time).
+  async function closureIds(root: number, part: PartBuf, out: number[]): Promise<number> {
+    const stack = [root];
+    let added = 0;
+    while (stack.length) {
+      const id = stack.pop() as number;
+      if (inPart(id, part.n)) continue;
+      if (id !== root && (isProduct[id] || isRelType(types[id]))) continue;
+      const line = await readLineText(id);
+      if (line == null) continue;
+      markInPart(id, part.n);
+      out.push(id);
+      added += line.length + 1;
+      const re = /#(\d+)/g;
+      let m: RegExpExecArray | null;
+      re.lastIndex = line.indexOf("=") + 1;
+      while ((m = re.exec(line))) {
+        const r = Number(m[1]);
+        if (r !== id && !inPart(r, part.n) && types[r] !== 0) stack.push(r);
+      }
+    }
+    return added;
+  }
+
+  const NL = latin1Bytes("\n");
+  const pending: number[] = []; // entity ids whose lines belong to `part`
+  let pendingBytes = 0;
+  async function flush(p: PartBuf): Promise<void> {
+    for (const id of pending) {
+      const lb = await readLineBytes(id);
+      if (!lb) continue;
+      p.chunks.push(lb, NL);
+      p.bytes += lb.length + 1;
+    }
+    pending.length = 0;
+    pendingBytes = 0;
+  }
+
+  let part = await newPart();
+  onProgress({ frac: 0, phase: "assembling parts" });
+  for (let k = 0; k < products.length; k++) {
+    const pid = products[k];
+    if (part.bytes + pendingBytes > PART_BYTES) {
+      await flush(part);
+      part = await newPart();
+    }
+    productPart[pid] = part.n;
+    part.products.push(pid);
+    pendingBytes += await closureIds(pid, part, pending);
+    if (pending.length > 20000) await flush(part);
+    if (k % 50000 === 0) onProgress({ frac: k / products.length, phase: `assembling part ${part.n}` });
+  }
+  await flush(part);
+
+  // ── relationships, filtered to each part's products / psets ──
+  const relRe = /^#(\d+)=(IFC[A-Z]+)\('([^']*)',(#\d+),([^,]*),([^,]*),(?:\(([^)]*)\),(#\d+)|(#\d+),\(([^)]*)\))\);$/;
+  const relCount = new Array<number>(parts.length).fill(0);
+  const writtenRel = new Set<string>();
+  // Non-aggregate rels first: they pull their relating side (storey, type,
+  // pset) into each part. Aggregates come after and iterate to a fixpoint,
+  // because an aggregate's members (site, building, storey) are only
+  // stamped into a part once a deeper rel has pulled them in.
+  const aggRels: number[] = [];
+  const plainRels: number[] = [];
+  for (const rid of rels) {
+    (typeNames[types[rid]] === "IFCRELAGGREGATES" ? aggRels : plainRels).push(rid);
+  }
+  async function applyRel(rid: number): Promise<boolean> {
+    const line = await readLineText(rid);
+    if (!line) return false;
+    const m = relRe.exec(line.trim());
+    if (!m) return false;
+    const aggregate = m[9] !== undefined; // (relating, (list))
+    const listStr = aggregate ? m[10] : m[7];
+    const single = Number((aggregate ? m[9] : m[8]).slice(1));
+    const listIds = listStr.split(",").map((s) => Number(s.trim().slice(1))).filter(Boolean);
+    let wrote = false;
+    for (const p of parts) {
+      if (writtenRel.has(`${rid}:${p.n}`)) continue;
+      const keep = listIds.filter((id) => (isProduct[id] ? productPart[id] === p.n : inPart(id, p.n)));
+      if (!keep.length) continue;
+      const extra: number[] = [];
+      if (!inPart(single, p.n)) {
+        if (isProduct[single] && productPart[single] !== p.n) continue;
+        await closureIds(single, p, extra);
+      }
+      const rewritten = aggregate
+        ? `#${m[1]}=${m[2]}('${m[3]}',${m[4]},${m[5]},${m[6]},${m[9]},(${keep.map((x) => "#" + x).join(",")}));`
+        : `#${m[1]}=${m[2]}('${m[3]}',${m[4]},${m[5]},${m[6]},(${keep.map((x) => "#" + x).join(",")}),${m[8]});`;
+      for (const id of extra) {
+        const lb = await readLineBytes(id);
+        if (!lb) continue;
+        p.chunks.push(lb, NL);
+        p.bytes += lb.length + 1;
+      }
+      const rb = latin1Bytes(rewritten);
+      p.chunks.push(rb, NL);
+      p.bytes += rb.length + 1;
+      relCount[p.n - 1]++;
+      writtenRel.add(`${rid}:${p.n}`);
+      wrote = true;
+    }
+    return wrote;
+  }
+  for (const rid of plainRels) await applyRel(rid);
+  for (let guard = 0; guard < 20; guard++) {
+    let changed = false;
+    for (const rid of aggRels) {
+      if (await applyRel(rid)) changed = true;
+    }
+    if (!changed) break;
+  }
+
+  const endSec = latin1Bytes("ENDSEC;\nEND-ISO-10303-21;\n");
+  for (const p of parts) {
+    p.chunks.push(endSec);
+    p.bytes += endSec.length;
+    const out = new Uint8Array(p.bytes);
+    let w = 0;
+    for (const c of p.chunks) { out.set(c, w); w += c.length; }
+    onProgress({ frac: p.n / parts.length, phase: `part ${p.n}/${parts.length} ready` });
+    yield { index: p.n, bytes: out, products: p.products.length, rels: relCount[p.n - 1] };
+    p.chunks.length = 0; // release chunk references
+  }
+}

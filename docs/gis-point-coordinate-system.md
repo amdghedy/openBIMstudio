@@ -126,11 +126,27 @@ CRS and the model position of the layer's centre, and gives its extent.
 
 Two things to know about that placement:
 
-- It assumes the file is in the **project's map coordinate system**. The
-  `.prj` is used to tell lon/lat from projected coordinates and to
-  convert its unit; it is not reprojected from one CRS to another. A file
-  in a different CRS from the project will land in the wrong spot, and
-  the message says which CRS was assumed.
+- **A file in a different CRS is reprojected.** When the file's CRS
+  (from its `.prj`, or WGS84 lon/lat when there is no `.prj` and the
+  coordinates are in lon/lat range) differs from the project's map CRS
+  (the georeference's EPSG code, or the supplied CRS WKT), its
+  coordinates are reprojected into the project CRS first, via lon/lat,
+  using the existing pure-TypeScript maths — UTM, State Plane
+  (Transverse Mercator / Lambert Conformal Conic) and Web Mercator are
+  covered. The import message names both CRSs: "Reprojected from X to
+  Y". When the two CRSs match, the message says no reprojection was
+  needed; when they use the same projection but a different unit (a UTM
+  file in US survey feet against a metre project), only the unit is
+  converted and the message says so.
+- **When reprojection is not possible, the file is still placed, but
+  the message says so plainly.** That happens when the file's CRS is
+  unknown (a projected file with no usable `.prj`), when the project
+  CRS cannot be determined (no WKT and no usable EPSG code), or when
+  either CRS uses a projection that is not implemented (for example
+  Albers). The file is then placed as if it were in the project CRS —
+  the old behaviour — and the import message and a warning both name
+  the file's CRS and say it could not be reprojected and may be in the
+  wrong spot, instead of silently placing it wrong.
 - When nothing is set up, the old behaviour is kept: the layer is drawn
   centred on its own bounding box and the message says it could not be
   placed and why. Lon/lat files cannot be placed at all without a usable
@@ -200,8 +216,9 @@ routes give E 1003 / N 2004 / H 52 — a discrepancy of 0.000 m.
   coordinate system is set** (see "GIS layers are placed" above). Without
   one they are drawn centred on their own bounding box as site context,
   and the import message says so. A file in a different CRS from the
-  project is assumed to be in the project's CRS and will land in the
-  wrong spot.
+  project is reprojected into the project CRS first; when that is not
+  possible the file is placed as if it were in the project CRS and the
+  import message says it could not be reprojected.
 - **A CRS is never guessed.** An unknown EPSG code without a `.prj`/WKT
   gives a working survey position but no lon/lat, and says so.
 - **The two survey routes must agree.** If they do not, the panel warns
