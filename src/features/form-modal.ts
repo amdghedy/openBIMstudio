@@ -9,8 +9,26 @@
  * accents) so it feels native to the rest of the app.
  */
 import { escapeHtml as escHtml } from "../core/html-escape";
+import { units } from "../core/units";
 
 export type FieldKind = "text" | "number" | "select" | "checkbox" | "textarea" | "divider";
+
+/**
+ * Length fields (kind "number", unit "m") hold METRES in every caller. When the project displays another length unit
+ * (US ft-in, ft, in, mm, cm) the field shows and accepts that unit instead, converting to metres on submit, so a US
+ * user never has to type metres. Metric-m projects keep the plain numeric input exactly as before.
+ */
+const FIELD_FACTOR: Record<string, [number, string]> = { mm: [1000, "mm"], cm: [100, "cm"], ft: [1 / 0.3048, "ft"], in: [1 / 0.0254, "in"] };
+function isLengthField(field: { kind: string; unit?: string }): boolean {
+  return field.kind === "number" && field.unit === "m" && units.getConfig().length !== "m";
+}
+function lengthFieldText(metres: number): string {
+  const u = units.getConfig().length;
+  if (!Number.isFinite(metres)) return "";
+  if (u === "ft-in") return units.formatLength(metres);
+  const f = FIELD_FACTOR[u];
+  return f ? `${Math.round(metres * f[0] * 1e4) / 1e4} ${f[1]}` : String(metres);
+}
 
 export interface Field {
   kind: FieldKind;
@@ -178,11 +196,12 @@ export function openFormModal(options: FormModalOptions): Promise<Record<string,
         input.style.cssText = "width:16px;height:16px;cursor:pointer;accent-color:#22d3ee";
       } else {
         input = document.createElement("input");
-        input.type = field.kind === "number" ? "number" : "text";
-        input.value = String(field.default ?? "");
+        const lengthMode = isLengthField(field);
+        input.type = field.kind === "number" && !lengthMode ? "number" : "text";
+        input.value = lengthMode ? lengthFieldText(Number(field.default ?? 0)) : String(field.default ?? "");
         input.style.cssText = inputStyle();
         if (field.placeholder) input.placeholder = field.placeholder;
-        if (field.kind === "number") {
+        if (field.kind === "number" && !lengthMode) {
           if (field.min != null) (input as HTMLInputElement).min = String(field.min);
           if (field.max != null) (input as HTMLInputElement).max = String(field.max);
           if (field.step != null) (input as HTMLInputElement).step = String(field.step);
@@ -195,7 +214,7 @@ export function openFormModal(options: FormModalOptions): Promise<Record<string,
       }) as EventListener);
       inputs[field.key] = input;
       inputRow.appendChild(input);
-      if (field.unit) {
+      if (field.unit && !isLengthField(field)) {
         const unit = document.createElement("span");
         unit.textContent = field.unit;
         unit.style.cssText = "color:#64748b;font-size:12px;min-width:24px";
@@ -272,8 +291,10 @@ export function openFormModal(options: FormModalOptions): Promise<Record<string,
         if (field.kind === "checkbox") {
           val = (el as HTMLInputElement).checked;
         } else if (field.kind === "number") {
-          val = parseFloat((el as HTMLInputElement).value);
-          if (isNaN(val)) val = field.default ?? 0;
+          val = isLengthField(field)
+            ? units.parseLengthInput((el as HTMLInputElement).value)
+            : parseFloat((el as HTMLInputElement).value);
+          if (val == null || isNaN(val)) val = field.default ?? 0;
         } else if (field.kind === "select") {
           val = (el as HTMLSelectElement).value;
         } else {
