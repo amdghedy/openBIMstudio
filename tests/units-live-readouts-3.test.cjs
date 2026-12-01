@@ -67,4 +67,30 @@ t("shell options bar converts its length fields", () => {
   assert(ob.includes("LENGTH_KEYS"));
 });
 
+const ad = rd("src/features/accudraw.ts");
+t("AccuDraw tooltip, deltas and typed distance follow the project unit", () => {
+  assert(ad.includes("units.formatLength(dist)"));
+  assert(ad.includes("units.lengthToDisplay(candidate.x - base.x)"));
+  assert(ad.includes("units.lengthFromDisplay(dist)"));
+  assert(ad.includes("units.lengthUnitSuffix()"));
+  assert(!ad.includes("`${dist.toFixed(2)} m · ${angleStr}`"), "hard-coded metres is back");
+});
+
+t("selection temp dims format via the units service", () => {
+  assert(/dimFmt\(v: number\)[\s\S]{0,140}units\.formatLength\(v\)/.test(au), "dimFmt must format via the units service");
+});
+
+t("element editor Elevation field follows the project unit", () => {
+  assert(au.includes("units.lengthToDisplay(Number(el.params.elevation ?? 0))"));
+  assert(!au.includes('field("Elevation (m)"'), "hard-coded (m) label is back");
+});
+
+t("property palette schema fields convert display, commit and unit suffix", () => {
+  assert(pp.includes("displayUnitSuffix"));
+  assert(pp.includes("units.formatArea(n0, { withUnit: false })"));
+  assert(pp.includes("units.formatVolume(n0, { withUnit: false })"));
+  assert(pp.includes("if (field.unit === \"m\") v = units.lengthFromDisplay(v);"));
+});
+
 console.log(`units-live-readouts-3: ${n} passed`);
+
