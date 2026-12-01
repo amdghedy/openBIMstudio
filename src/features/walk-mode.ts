@@ -38,6 +38,7 @@ import { raiseWithCeiling, chaseDistance, clampSpeedFactor, constrainToWall, isB
 import type { WallContact } from "./walk-physics";
 import { getProjection, setProjection } from "./camera-tools";
 import { notify } from "../core/notify";
+import { fmtLength } from "../core/units";
 
 // ── Tuning ──
 const EYE_HEIGHT = 1.7;
@@ -618,12 +619,12 @@ function updateStatus(): void {
     for (const l of lv) if (l.elevation <= state.targetGroundY + 0.3 && (!best || l.elevation > best.elevation)) best = l;
     if (best) levelName = best.name;
   } catch { /* */ }
-  const f = (n: number) => n.toFixed(2).padStart(8);
+  const g = (n: number) => fmtLength(n).padStart(10);
   const heading = ((((-state.yaw * 180) / Math.PI) % 360) + 360) % 360;
   statusEl.textContent =
-    `X ${f(state.pos.x)} m   Z ${f(state.pos.z)} m   Eye ${f(state.pos.y)} m\n` +
+    `X ${g(state.pos.x)}   Z ${g(state.pos.z)}   Eye ${g(state.pos.y)}\n` +
     `Heading ${heading.toFixed(0).padStart(3)}\u00b0   Speed \u00d7${state.speedFactor.toFixed(2)}` +
-    (state.airborne ? "   FALLING" : "   GROUNDED") + (opts.noClip ? "   NO-CLIP" : "") + (opts.keepRaise && state.lift > 0.01 ? `   RAISED +${state.lift.toFixed(2)} m` : "") +
+    (state.airborne ? "   FALLING" : "   GROUNDED") + (opts.noClip ? "   NO-CLIP" : "") + (opts.keepRaise && state.lift > 0.01 ? `   RAISED +${fmtLength(state.lift)}` : "") +
     (levelName ? `   Level ${levelName}` : "");
 }
 
