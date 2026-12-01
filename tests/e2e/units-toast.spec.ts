@@ -27,24 +27,9 @@ async function zoomExtentsToast(page: Page): Promise<string> {
   const btn = page.locator('#obs-bim-toolbox').getByRole('button', { name: 'Zoom Extents', exact: true });
   await expect(btn).toBeVisible({ timeout: 15000 });
   await btn.click();
-  await expect.poll(() => page.evaluate(() => !!(window as any).__OBS_CTX__?.features?.authoring?.createElementByType), { timeout: 30000 }).toBe(true);
-}
-
-async function zoomExtentsToast(page: Page): Promise<string> {
-  await page.evaluate(() => {
-    (window as any).__toastLog = [];
-    if (!(window as any).__toastHooked) {
-      (window as any).__toastHooked = true;
-      window.addEventListener('obs-toast', (e: any) => (window as any).__toastLog.push(String(e.detail?.message ?? '')));
-    }
-  });
-  await openPaletteWith(page, 'Zoom extents');
-  const palette = page.locator('#obs-command-palette');
-  const row = palette.getByText('3D: Zoom extents', { exact: false }).first();
-  await expect(row).toBeVisible({ timeout: 10000 });
-  await row.click();
-  await expect.poll(() => page.evaluate(() => ((window as any).__toastLog as string[]).find((m) => /Zoom extents/.test(m)) ?? ''), { timeout: 15000 }).not.toBe('');
-  return page.evaluate(() => ((window as any).__toastLog as string[]).find((m) => /Zoom extents/.test(m)) as string);
+  const find = () => page.evaluate(() => ((window as any).__toastLog as string[]).find((m) => /Zoom extents/.test(m)) ?? '');
+  await expect.poll(find, { timeout: 15000 }).not.toBe('');
+  return find();
 }
 
 test('Zoom extents toast shows feet in an imperial project and metres in a metric one', async ({ page }) => {
