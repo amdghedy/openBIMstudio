@@ -468,14 +468,28 @@ export async function* splitIfcParts(
     }
     return wrote;
   }
-  for (const rid of plainRels) await applyRel(rid);
+  // Progress through the relationship pass. This is the longest silent stretch
+  // of a split on a large model (every relationship is rewritten per part), so
+  // it reports its own phase instead of leaving the caller's row frozen at the
+  // end of indexing.
+  const totalRels = Math.max(1, plainRels.length + aggRels.length);
+  let relsDone = 0;
+  const relProgress = () => {
+    relsDone++;
+    if (relsDone % 250 === 0) {
+      onProgress({ frac: Math.min(1, relsDone / totalRels), phase: "relationships" });
+    }
+  };
+  for (const rid of plainRels) { await applyRel(rid); relProgress(); }
   for (let guard = 0; guard < 20; guard++) {
     let changed = false;
     for (const rid of aggRels) {
       if (await applyRel(rid)) changed = true;
+      relProgress();
     }
     if (!changed) break;
   }
+  onProgress({ frac: 1, phase: "relationships" });
 
   const endSec = latin1Bytes("ENDSEC;\nEND-ISO-10303-21;\n");
   for (const p of parts) {
