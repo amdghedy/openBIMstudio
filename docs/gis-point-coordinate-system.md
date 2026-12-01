@@ -52,6 +52,54 @@ EPSG:3857 (Web Mercator) or EPSG:4326 (lon/lat directly). For any other CRS
 the world position is left blank and the panel tells you to supply a
 `.prj`/WKT or use a UTM / Web Mercator EPSG code.
 
+## How to use it in the app
+
+Open the command palette and run one of these (all three sit together
+under the Export category, next to the Project coordinate system command):
+
+- **GIS: inspect point coordinates** — a dialog asks for a point in model
+  coordinates (X east, Y up, Z north, in metres) and shows the report for
+  that point in every frame at once, live in the same dialog. Change the
+  numbers and press Inspect again to check another point. An optional CRS
+  WKT box (.prj text) is there for longitude/latitude when the CRS is not
+  a UTM / Web Mercator EPSG code; it is saved with the project.
+- **GIS: set project base point & survey point** — a form for the Project
+  Base Point (easting, northing, elevation in model coordinates, and its
+  angle to north) and the Survey Point (its real-world eastings, northings
+  and elevation in metres). It can also reset both points to their
+  defaults. The dialog shows the current georeference, so you can see
+  whether the two survey routes will both be available.
+- **Project: set coordinate system (IFC georeference)** — the existing
+  dialog for the CRS, map unit and model origin's map position.
+
+There is deliberately no way to pick the point from the 3D view or from
+the selection yet: selection in this app is a list of element keys, not a
+3D point, and picking a point would need a new raycast tool mode. The
+X/Y/Z form is the point you inspect.
+
+## GIS layers are placed at their true model position
+
+When a project coordinate system (or a Project Base Point / Survey Point)
+is set, importing a GeoJSON or Shapefile places it where it really is in
+the model, using the point-coordinate-system inverses: lon/lat points go
+through `worldToModel`, projected eastings/northings through
+`surveyToModel`, with the file's `.prj` unit converted to the project's
+map unit first. The import message says it placed the layer, names the
+CRS and the model position of the layer's centre, and gives its extent.
+
+Two things to know about that placement:
+
+- It assumes the file is in the **project's map coordinate system**. The
+  `.prj` is used to tell lon/lat from projected coordinates and to
+  convert its unit; it is not reprojected from one CRS to another. A file
+  in a different CRS from the project will land in the wrong spot, and
+  the message says which CRS was assumed.
+- When nothing is set up, the old behaviour is kept: the layer is drawn
+  centred on its own bounding box and the message says it could not be
+  placed and why. Lon/lat files cannot be placed at all without a usable
+  CRS (a UTM / Web Mercator EPSG code or a `.prj`/WKT), because there is
+  no way to turn lon/lat into map coordinates without one.
+
 ## How to set it up
 
 1. **Project coordinate system** — open the *Project coordinate system*
@@ -59,13 +107,23 @@ the world position is left blank and the panel tells you to supply a
    the model origin's eastings, northings and height, plus rotation and
    scale if the model is rotated or scaled against the grid. This is written
    into IFC4 exports as IfcProjectedCRS + IfcMapConversion.
-2. **Project Base Point / Survey Point** — set the Project Base Point (where
-   the project origin sits in model coordinates, and its angle to north)
-   and the Survey Point (that point's real-world eastings, northings and
-   elevation). These are saved with the project and restored when it is
-   reopened; a saved value that is not a usable number is dropped and the
-   reason is reported on load instead of being trusted.
-3. **True north** — set the true-north angle if project north is not true
+2. **Project Base Point / Survey Point** — use the *GIS: set project
+   base point & survey point* command to set the Project Base Point
+   (where the project origin sits in model coordinates, and its angle to
+   north) and the Survey Point (that point's real-world eastings,
+   northings and elevation). These are saved with the project and
+   restored when it is reopened; a saved value that is not a usable
+   number is dropped and the reason is reported on load instead of
+   being trusted.
+3. **CRS WKT (optional)** — if the map CRS is not a UTM / Web Mercator
+   EPSG code, paste its `.prj` / WKT text into the WKT box in the point
+   inspector. It is kept out of the IFC georeference (IfcMapConversion
+   carries only a CRS name), held in memory by the point-coordinate
+   system module, and saved with the project as `crsWkt`, next to
+   `georef`. A saved WKT that cannot be read is dropped on load and the
+   reason is reported. It is only used for lon/lat; the survey position
+   never depends on it.
+4. **True north** — set the true-north angle if project north is not true
    north; bearings are shown from both project north and true north.
 
 If you only set one of the two map routes, the panel shows that one and says
@@ -101,10 +159,12 @@ routes give E 1003 / N 2004 / H 52 — a discrepancy of 0.000 m.
   by tens to hundreds of metres.
 - **Heights are not geoid-corrected.** H is the map height from the
   georeference, or the survey elevation. Vertical datums are out of scope.
-- **GIS layers are not placed at this origin.** Imported GeoJSON / Shapefile
-  layers are drawn centred on their own bounding box as site context; they
-  are not georeferenced to the model, so a GIS feature and a model point
-  that share a map position will not line up in the view yet.
+- **GIS layers are placed at their true model position when a project
+  coordinate system is set** (see "GIS layers are placed" above). Without
+  one they are drawn centred on their own bounding box as site context,
+  and the import message says so. A file in a different CRS from the
+  project is assumed to be in the project's CRS and will land in the
+  wrong spot.
 - **A CRS is never guessed.** An unknown EPSG code without a `.prj`/WKT
   gives a working survey position but no lon/lat, and says so.
 - **The two survey routes must agree.** If they do not, the panel warns

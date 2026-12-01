@@ -350,6 +350,13 @@ export async function saveProject(silent = false) {
       (current as any).baseSurveyPoints = bp.exportBaseSurveyState();
     } catch { /* base/survey points optional */ }
 
+    // An optional .prj/WKT for lon/lat (not part of the IFC georeference) travels with the project, next to it.
+    try {
+      const pcs = await import("../gis/point-coordinate-system");
+      const wkt = pcs.getCrsWkt();
+      if (wkt) (current as any).crsWkt = wkt; else delete (current as any).crsWkt;
+    } catch { /* CRS WKT optional */ }
+
     try {
       const annot = await import("../views/annotation-store");
       current.annotations = annot.serializeAll();
@@ -931,6 +938,13 @@ export async function openProject(id: string) {
       const rb = bp.importBaseSurveyState((doc as any).baseSurveyPoints);
       if (rb.reason) load.issues.push(`Dropped the saved Project Base Point / Survey Point: ${rb.reason}`);
     } catch { /* base/survey points optional */ }
+
+    // CRS WKT for lon/lat: same ownership rule; it is not part of the IFC georeference.
+    try {
+      const pcs = await import("../gis/point-coordinate-system");
+      const rw = pcs.restoreCrsWkt((doc as any).crsWkt);
+      if (rw.reason) load.issues.push(`Dropped the saved CRS WKT: ${rw.reason}`);
+    } catch { /* CRS WKT optional */ }
 
     // Missing families on instances are reported, never silently
     // dropped: the elements stay in the document with their familyId

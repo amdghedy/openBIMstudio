@@ -41,9 +41,10 @@
  * Honest limits (also surfaced in `notes`, never hidden):
  *  - No datum transformation. A CRS whose datum is not WGS84 / NAD83 /
  *    ETRS89 / GRS80-equivalent is reported, not shifted (see crsCaveats).
- *  - GIS layers are not placed at this origin: imported GeoJSON /
- *    Shapefile layers are centred on their own bounding box, not
- *    georeferenced to the model (src/modules/gis/gis-core.ts).
+ *  - GIS layers are placed at their true model position when a project
+ *    coordinate system is set (placeLayerOrLocal in gis-core.ts); without
+ *    one they are centred on their own bounding box, not georeferenced
+ *    to the model.
  *  - Heights / vertical datums are out of scope: H is the map height
  *    from the georeference, or the survey elevation, with no geoid shift.
  *  - A CRS is never guessed. If no usable CRS is known, world is null
@@ -51,9 +52,9 @@
  */
 
 import { parseCrs, isCrs, unproject, project, crsCaveats, type Crs } from "./crs";
-import { validateGeoref, UNIT_TO_METRE, type Georef } from "../export/ifc-georef";
-import type { ProjectBasePoint, SurveyPoint } from "../project-base-point/types";
-import { bearingOfDirection } from "../north/north";
+import { validateGeoref, getGeoref, UNIT_TO_METRE, type Georef } from "../export/ifc-georef";
+import { getProjectBasePoint, getSurveyPoint, type ProjectBasePoint, type SurveyPoint } from "../project-base-point/types";
+import { bearingOfDirection, getNorthState } from "../north/north";
 
 /* ───────────────────────────── types ───────────────────────────── */
 
@@ -126,6 +127,69 @@ export interface PointInspection {
   notes: string[];
   /** CRS name used for the world position (or the georef's name), or null. */
   crsName: string | null;
+}
+
+/* ───────────────────────────── CRS WKT holder + live setup ───────────────────────────── */
+
+/**
+ * Where an optional CRS WKT lives.
+ *
+ * The WKT is NOT part of the IFC Georef: IfcMapConversion carries only a
+ * CRS name, so putting WKT there would leak into IFC exports. Instead it
+ * is held here in memory (get/set below) and saved with the project as
+ * `crsWkt`, next to `georef` (see src/modules/projects/projects.ts) —
+ * the same ownership rule: an older document without one clears the
+ * previous project's WKT. It is only used to resolve lon/lat; the survey
+ * position never depends on it.
+ */
+let currentCrsWkt: string | undefined;
+
+/** The project's optional CRS WKT (.prj text), or undefined when none is set. */
+export function getCrsWkt(): string | undefined { return currentCrsWkt; }
+
+/** Set the CRS WKT (empty / undefined clears it). Throws when the text is not readable WKT. */
+export function setCrsWkt(wkt?: string): void {
+  if (wkt === undefined || wkt === null || !String(wkt).trim()) { currentCrsWkt = undefined; return; }
+  const parsed = parseCrs(String(wkt));
+  if (!isCrs(parsed)) throw new Error(`CRS WKT could not be read: ${parsed.error}`);
+  currentCrsWkt = String(wkt);
+}
+
+/**
+ * Restore from a saved project document; invalid data is ignored and
+ * reported rather than trusted (same pattern as restoreGeoref). A document
+ * without the field (older project) clears the previous project's WKT.
+ */
+export function restoreCrsWkt(raw: unknown): { restored: boolean; reason?: string } {
+  if (raw == null || raw === "") { currentCrsWkt = undefined; return { restored: false }; }
+  if (typeof raw !== "string" || !raw.trim()) {
+    currentCrsWkt = undefined;
+    return { restored: false, reason: "Saved CRS WKT was not text." };
+  }
+  const parsed = parseCrs(raw);
+  if (!isCrs(parsed)) {
+    currentCrsWkt = undefined;
+    return { restored: false, reason: `Saved CRS WKT could not be read: ${parsed.error}` };
+  }
+  currentCrsWkt = raw;
+  return { restored: true };
+}
+
+/**
+ * Build a CoordinateSystemSetup from the project's live state: the
+ * georeference, the Project Base Point / Survey Point, the true-north
+ * angle, and the optional CRS WKT. Used by the point inspector dialog
+ * and by GIS import, so both read the same setup.
+ */
+export function setupFromLiveState(): CoordinateSystemSetup {
+  const wkt = getCrsWkt();
+  return {
+    georef: getGeoref(),
+    basePoint: getProjectBasePoint(),
+    surveyPoint: getSurveyPoint(),
+    trueNorthAngleDeg: getNorthState().trueNorthAngle,
+    ...(wkt ? { crsWkt: wkt } : {}),
+  };
 }
 
 /* ───────────────────────────── helpers ───────────────────────────── */
@@ -360,7 +424,7 @@ export function inspectPoint(setup: CoordinateSystemSetup, point: ModelPoint): P
   if (Math.abs(b.angleToNorth - setup.trueNorthAngleDeg) > 1e-9) {
     notes.push(`The Project Base Point angle to north (${b.angleToNorth}°) and the true-north angle (${setup.trueNorthAngleDeg}°) disagree — the survey route uses the base-point angle, bearings use the true-north angle.`);
   }
-  notes.push("GIS layers are not yet placed at this origin: imported GeoJSON/Shapefile layers are centred on their own bounding box, not georeferenced to the model.");
+  notes.push("GIS layers are placed at their true model position when a project coordinate system is set (see placeLayerOrLocal in gis-core.ts); without one they are centred on their own bounding box, not georeferenced to the model.");
   notes.push("No datum shift is applied: positions are reported in the CRS's own datum, treated as WGS84 for lon/lat.");
 
   return {
