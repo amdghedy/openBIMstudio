@@ -17,6 +17,7 @@ import { mitreEndFaces, type JoinPeer } from "../geometry/linear-join";
 import { transitionOutlineSegments, unionOutlineSegments, capOutlineSegments, fittingBranchAngles, openBranchInSegment, fittingArmAngles, fittingArmLength, fittingOutlineSegments } from "../mep/fitting-outline";
 import * as THREE from "three";
 import { ctx } from "../../core/context";
+import { fmtLength } from "../../core/units";
 import { getElementTriangles } from "../clash/geometry";
 import {
   getElements,
@@ -228,7 +229,7 @@ export async function generatePlanView(
   // ── 4. Level text annotation ─────────────────────────────────────────
   texts.push({
     x: 0, z: 0,
-    text: `${opts.levelName}  (+${opts.levelElevation.toFixed(2)} m)`,
+    text: `${opts.levelName}  (+${fmtLength(opts.levelElevation)})`,
     kind: "level",
     anchor: "start",
     size: 0.5,
