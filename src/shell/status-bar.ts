@@ -1,6 +1,7 @@
 import { getProjection } from "../features/camera-tools";
 import { APP_VERSION } from "../version";
 import { ctx } from "../core/context";
+import { units } from "../core/units";
 import { togglePlanView, isPlanViewVisible } from "../features/plan-view-panel";
 import { isSheets2dPanelVisible } from "../features/sheets-2d-panel";
 import {
@@ -176,7 +177,7 @@ function update() {
   const levelVal = getLevel();
   
   const elevHtml = tool && tool !== "select" 
-    ? `<span class="bb-status__seg" style="background:#38bdf8;color:#0b0d12;padding:2px 6px;border-radius:4px;margin-inline-end:8px;font-weight:700;display:inline-block">Elev: ${levelVal.toFixed(2)}m</span>` 
+    ? `<span class="bb-status__seg" style="background:#38bdf8;color:#0b0d12;padding:2px 6px;border-radius:4px;margin-inline-end:8px;font-weight:700;display:inline-block">Elev: ${units.formatLength(levelVal)}</span>` 
     : "";
 
   const toolHtml = tool

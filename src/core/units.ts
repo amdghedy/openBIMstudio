@@ -262,6 +262,33 @@ class UnitsService {
     return `${num}\u2009${TEMP_SUFFIX[unit]}`;
   }
 
+  /* ── Editable-input helpers ─────────────────────────────────────── */
+
+  /**
+   * Numeric value of a length in the current display unit, for editable
+   * number inputs. ft-in inputs use decimal feet; the feet-and-inches
+   * text form is for readouts only.
+   */
+  lengthToDisplay(meters: number): number {
+    const unit = this.config.length;
+    if (unit === "ft-in") return meters / LENGTH_TO_M.ft;
+    return meters / LENGTH_TO_M[unit];
+  }
+
+  /** Inverse of lengthToDisplay: a typed display value → SI metres. */
+  lengthFromDisplay(value: number): number {
+    const unit = this.config.length;
+    if (unit === "ft-in") return value * LENGTH_TO_M.ft;
+    return value * LENGTH_TO_M[unit];
+  }
+
+  /** Short suffix for the current length display unit (m, mm, ft, …). */
+  lengthUnitSuffix(): string {
+    const unit = this.config.length;
+    if (unit === "ft-in") return LENGTH_SUFFIX.ft;
+    return LENGTH_SUFFIX[unit];
+  }
+
   /* ── Parse (user input → SI) ────────────────────────────────────── */
 
   parseLength(input: string): number | null {
