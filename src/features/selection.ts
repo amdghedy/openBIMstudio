@@ -673,6 +673,7 @@ function anyBlockingToolActive(): boolean {
     if ((tryUse("authoring") as any)?.isActive?.()) return true;
     if ((ctx.features as any).drawing?.isActive?.()) return true;
     if ((ctx.features as any).measure?.isEnabled?.()) return true;
+    if ((ctx.features as any).gisPointPick?.isEnabled?.()) return true;
     if ((ctx.features as any).walkMode?.isEnabled?.()) return true;
     return false;
   } catch { return false; }
