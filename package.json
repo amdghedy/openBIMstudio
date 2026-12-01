@@ -196,6 +196,7 @@
     "test:gis-crs": "node tests/gis-crs.test.cjs",
     "test:point-coordinate-system": "node tests/point-coordinate-system.test.cjs",
     "test:gis-placement": "node tests/gis-placement.test.cjs",
+    "test:gis-point-picking": "node tests/gis-point-picking.test.cjs",
     "test:ifc-georef": "node tests/ifc-georef.test.cjs",
     "test:paper-sizes": "node tests/paper-sizes.test.cjs",
     "test:no-compiled-js": "node tests/no-compiled-js-in-src.test.cjs",

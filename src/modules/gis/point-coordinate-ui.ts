@@ -9,12 +9,17 @@
  * modal, exactly like the Project coordinate system dialog
  * (src/modules/export/georef-ui.ts).
  *
- * No point is taken from the selection or from a click in the 3D view:
- * selection in this app is a list of element keys (see
- * getSelectedKeys in src/modules/bim-gaps/visibility-bridge.ts), not a
- * 3D point, and picking a point would need a new raycast tool mode.
- * The X/Y/Z form is the point the user inspects; the report always says
- * which frames could be computed and why, when one could not.
+ * The point can also be picked in the 3D view instead of typed: the
+ * dialog's "Pick in 3D view" button (or the "GIS: pick a point in the
+ * 3D view" command) closes the dialog, arms the pick mode in
+ * ./point-pick-mode, and reopens the dialog with the picked point
+ * filled in — the mode raycasts model geometry first and falls back to
+ * the ground plane y = 0, and the dialog says which one the point came
+ * from. Selection is still a list of element keys (see getSelectedKeys
+ * in src/modules/bim-gaps/visibility-bridge.ts), not a 3D point, so
+ * picking goes through the raycast mode, not the selection.
+ * The X/Y/Z form keeps working as before. The report always says which
+ * frames could be computed and why, when one could not.
  */
 import { escapeHtml } from "../../core/html-escape";
 import { openFormModal } from "../../features/form-modal";
@@ -25,8 +30,12 @@ import {
 } from "../project-base-point/types";
 import {
   inspectPoint, formatPointReport, setupFromLiveState, getCrsWkt, setCrsWkt,
-  type CoordinateSystemSetup,
+  type CoordinateSystemSetup, type ModelPoint,
 } from "./point-coordinate-system";
+import {
+  setPointPickEnabled, showPickedPointMarker, clearPickedPointMarker,
+} from "./point-pick-mode";
+import { describePickSource, type PickSource } from "./point-picking";
 
 /* ───────────────────────────── point inspector ───────────────────────────── */
 
@@ -35,33 +44,53 @@ export function currentSetup(): CoordinateSystemSetup {
   return setupFromLiveState();
 }
 
-/** Open the point inspector. Resolves when the dialog is closed. */
-export function openPointInspectorDialog(): Promise<void> {
+/**
+ * Enter pick mode and reopen the inspector on the picked point. Used by
+ * the dialog's "Pick in 3D view" button (after it closes the dialog)
+ * and by the "GIS: pick a point in the 3D view" command.
+ */
+export function pickPointAndInspect(): void {
+  setPointPickEnabled(true, (picked) => {
+    void openPointInspectorDialog(picked.point, picked.source);
+  });
+}
+
+/**
+ * Open the point inspector. `initialPoint` prefills the X/Y/Z form
+ * (a picked point, when the dialog was opened from pick mode);
+ * `pickSource` says where that point came from and is shown in the
+ * dialog, with a marker ball left in the scene until the dialog closes.
+ * Resolves when the dialog is closed.
+ */
+export function openPointInspectorDialog(initialPoint?: ModelPoint, pickSource?: PickSource): Promise<void> {
   return new Promise((resolve) => {
     const setup = setupFromLiveState();
+    const start: ModelPoint = initialPoint ?? [0, 0, 0];
     const wrap = document.createElement("div");
     wrap.style.cssText = "position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center";
     wrap.innerHTML = `
       <div style="background:#141821;color:#e8eaf0;border:1px solid #2a2e3a;border-radius:10px;padding:18px 20px;width:620px;max-width:94vw;max-height:88vh;overflow-y:auto;font:13px/1.45 system-ui,sans-serif;box-shadow:0 20px 60px rgba(0,0,0,.6)">
         <div style="font-weight:700;font-size:15px;margin-bottom:4px">Inspect point coordinates</div>
-        <div style="opacity:.8;margin-bottom:12px">Enter a point in model coordinates (x east, y up, z north, in metres).
+        <div style="opacity:.8;margin-bottom:12px">Enter a point in model coordinates (x east, y up, z north, in metres), or pick one in the 3D view.
         The report shows it in every frame at once — model, project, survey/map and world — and says plainly when a frame cannot be computed.
         ${setup.georef ? `Project coordinate system: ${escapeHtml(describeGeoref(setup.georef))}` : "No project coordinate system is set yet — set one with “Project: set coordinate system”, or set a Project Base Point / Survey Point."}</div>
+        ${pickSource ? `<div style="margin-bottom:12px;padding:8px 10px;border:1px solid #22d3ee;border-radius:6px;background:rgba(34,211,238,.08)">Point ${escapeHtml(describePickSource(pickSource))} — shown by the marker in the 3D view.</div>` : ""}
         <div style="display:flex;gap:8px;margin-bottom:8px">
-          <label style="flex:1">X (east, m)<input id="pc-x" type="number" step="0.001" value="0" style="width:100%;box-sizing:border-box;padding:8px;background:#0e1017;border:1px solid #2a2e3a;border-radius:6px;color:#e8eaf0" /></label>
-          <label style="flex:1">Y (up, m)<input id="pc-y" type="number" step="0.001" value="0" style="width:100%;box-sizing:border-box;padding:8px;background:#0e1017;border:1px solid #2a2e3a;border-radius:6px;color:#e8eaf0" /></label>
-          <label style="flex:1">Z (north, m)<input id="pc-z" type="number" step="0.001" value="0" style="width:100%;box-sizing:border-box;padding:8px;background:#0e1017;border:1px solid #2a2e3a;border-radius:6px;color:#e8eaf0" /></label>
+          <label style="flex:1">X (east, m)<input id="pc-x" type="number" step="0.001" value="${start[0]}" style="width:100%;box-sizing:border-box;padding:8px;background:#0e1017;border:1px solid #2a2e3a;border-radius:6px;color:#e8eaf0" /></label>
+          <label style="flex:1">Y (up, m)<input id="pc-y" type="number" step="0.001" value="${start[1]}" style="width:100%;box-sizing:border-box;padding:8px;background:#0e1017;border:1px solid #2a2e3a;border-radius:6px;color:#e8eaf0" /></label>
+          <label style="flex:1">Z (north, m)<input id="pc-z" type="number" step="0.001" value="${start[2]}" style="width:100%;box-sizing:border-box;padding:8px;background:#0e1017;border:1px solid #2a2e3a;border-radius:6px;color:#e8eaf0" /></label>
         </div>
         <label style="display:block;opacity:.8;margin-bottom:4px">CRS WKT (.prj text, optional) — used only for longitude/latitude; it is not part of the IFC georeference and is saved with the project.</label>
         <textarea id="pc-wkt" placeholder="PROJCS[&quot;WGS_1984_UTM_Zone_18N&quot;, …]" style="width:100%;box-sizing:border-box;min-height:56px;resize:vertical;padding:8px;background:#0e1017;border:1px solid #2a2e3a;border-radius:6px;color:#e8eaf0;font:12px system-ui,sans-serif">${escapeHtml(getCrsWkt() ?? "")}</textarea>
         <div id="pc-err" style="color:#fca5a5;min-height:16px;font-size:12px;margin:6px 0"></div>
         <pre id="pc-report" style="white-space:pre-wrap;word-break:break-word;background:#0e1017;border:1px solid #2a2e3a;border-radius:6px;padding:12px;margin:0 0 12px;font:12px/1.5 ui-monospace,monospace"></pre>
         <div style="display:flex;gap:8px;justify-content:flex-end">
+          <button type="button" id="pc-pick" style="padding:7px 14px;border-radius:6px;border:1px solid #22d3ee;background:#0e2a30;color:#a5f3fc;cursor:pointer;margin-right:auto">Pick in 3D view</button>
           <button type="button" id="pc-close" style="padding:7px 14px;border-radius:6px;border:1px solid #2a2e3a;background:#1e2430;color:#e8eaf0;cursor:pointer">Close</button>
           <button type="button" id="pc-inspect" style="padding:7px 14px;border-radius:6px;border:1px solid #2563eb;background:#2563eb;color:#fff;cursor:pointer">Inspect</button>
         </div>
       </div>`;
-    const done = () => { wrap.remove(); resolve(); };
+    const done = () => { wrap.remove(); clearPickedPointMarker(); resolve(); };
     const num = (id: string): number => {
       const el = wrap.querySelector(`#${id}`) as HTMLInputElement;
       const v = Number(el.value);
@@ -88,12 +117,25 @@ export function openPointInspectorDialog(): Promise<void> {
     };
     wrap.querySelector("#pc-inspect")!.addEventListener("click", inspect);
     wrap.querySelector("#pc-close")!.addEventListener("click", done);
+    wrap.querySelector("#pc-pick")!.addEventListener("click", () => {
+      // The dialog covers the viewport, so it has to close before the
+      // user can click the 3D view; the pick reopens it on the point.
+      done();
+      pickPointAndInspect();
+    });
     wrap.addEventListener("keydown", (e) => {
       if ((e as KeyboardEvent).key === "Escape") done();
       e.stopPropagation();
     });
     wrap.addEventListener("pointerdown", (e) => { if (e.target === wrap) done(); });
     document.body.appendChild(wrap);
+    if (initialPoint && pickSource) {
+      try {
+        showPickedPointMarker(initialPoint, pickSource);
+      } catch {
+        /* marker is a nicety; the report is the point */
+      }
+    }
     (wrap.querySelector("#pc-x") as HTMLInputElement).focus();
     (wrap.querySelector("#pc-x") as HTMLInputElement).select();
     inspect();

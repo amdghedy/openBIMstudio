@@ -261,6 +261,13 @@ await step("gizmo", () => {
 await step("frag-edit", () => setupFragEdit());
 
 await step("measure", () => setupMeasure());
+// GIS point picking: setupGisPointPick() is wired directly here like the
+// room tool, because setupBimGaps() (bim-gaps-boot.ts) — where the GIS
+// inspector commands were first registered — is never invoked, so without
+// this step the inspector and the pick mode would stay unwired in the
+// shipped app. The setup registers the "GIS: inspect point coordinates"
+// and "GIS: pick a point in the 3D view" commands itself.
+await step("gis-point-pick", async () => (await import("./modules/gis/point-pick-mode")).setupGisPointPick());
 await step("drawing", () => setupDrawing());
 await step("section", () => setupSection());
 await step("section-modal", () => {

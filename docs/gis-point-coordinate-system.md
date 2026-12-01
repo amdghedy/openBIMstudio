@@ -63,6 +63,11 @@ under the Export category, next to the Project coordinate system command):
   numbers and press Inspect again to check another point. An optional CRS
   WKT box (.prj text) is there for longitude/latitude when the CRS is not
   a UTM / Web Mercator EPSG code; it is saved with the project.
+- **GIS: pick a point in the 3D view** — arms the pick mode instead of
+  typing: click a point in the 3D view and the inspector opens on that
+  point, with a marker ball left on it in the scene while the dialog is
+  open. The dialog's **Pick in 3D view** button does the same thing from
+  inside the inspector.
 - **GIS: set project base point & survey point** — a form for the Project
   Base Point (easting, northing, elevation in model coordinates, and its
   angle to north) and the Survey Point (its real-world eastings, northings
@@ -72,10 +77,42 @@ under the Export category, next to the Project coordinate system command):
 - **Project: set coordinate system (IFC georeference)** — the existing
   dialog for the CRS, map unit and model origin's map position.
 
-There is deliberately no way to pick the point from the 3D view or from
-the selection yet: selection in this app is a list of element keys, not a
-3D point, and picking a point would need a new raycast tool mode. The
-X/Y/Z form is the point you inspect.
+The two GIS commands are registered by `setupGisPointPick()` from a
+`main.ts` boot step, not by `setupBimGaps()` — that boot function is
+never invoked, so registering them there would leave the inspector
+unreachable in the shipped app (the same reason the room tool and the
+critical-workflow packs are wired directly in `main.ts`).
+
+## Picking a point in the 3D view
+
+The pick mode is a tool mode in the measure tool's shape
+(`src/modules/gis/point-pick-mode.ts`, pure geometry in
+`src/modules/gis/point-picking.ts`):
+
+- Enter it from the inspector's **Pick in 3D view** button or from the
+  **GIS: pick a point in the 3D view** command. The dialog closes while
+  picking — it covers the viewport — and reopens with the picked point
+  filled in. One click picks one point and exits the mode.
+- The click raycasts model geometry first (OBC raycaster, POINT / LINE /
+  FACE snapping, the same call the measure tool makes). The inspector
+  says the point was "picked on model geometry".
+- A click that misses all geometry falls back to the **ground plane
+  y = 0** — the point on the ground under the cursor — and the inspector
+  says so ("picked on the ground plane (y = 0)"). An empty model, or a
+  click just past the model's edge, can still produce a point this way.
+- A click that meets neither (the camera is looking up, or the ray runs
+  parallel to the ground plane) picks nothing: the mode stays armed and
+  the HUD says so, so you can try again instead of losing the mode.
+- **Esc** cancels the mode. While it is on, the highlighter is off and a
+  pick click does not also select a fragment. Drags (orbit / pan) are
+  not picks: a click that moved more than 4 px is ignored.
+- The picked point gets a cyan marker ball in the scene while the
+  inspector dialog is open, so you can see which point the report is
+  about. Closing the dialog clears it.
+
+There is still no way to pick the point from the selection: selection in
+this app is a list of element keys, not a 3D point, so picking goes
+through the raycast mode above, not the selection.
 
 ## GIS layers are placed at their true model position
 
