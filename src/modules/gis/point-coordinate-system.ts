@@ -44,14 +44,18 @@
  *  - GIS layers are placed at their true model position when a project
  *    coordinate system is set (placeLayerOrLocal in gis-core.ts); without
  *    one they are centred on their own bounding box, not georeferenced
- *    to the model.
+ *    to the model. When a file's CRS differs from the project's map CRS
+ *    its coordinates are reprojected into the project CRS first (via
+ *    lon/lat, using the maths in crs.ts); when either CRS is unknown or
+ *    unsupported the file is placed as if it were in the project CRS
+ *    and the import message says so plainly.
  *  - Heights / vertical datums are out of scope: H is the map height
  *    from the georeference, or the survey elevation, with no geoid shift.
  *  - A CRS is never guessed. If no usable CRS is known, world is null
  *    and the reason says what to supply.
  */
 
-import { parseCrs, isCrs, unproject, project, crsCaveats, type Crs } from "./crs";
+import { parseCrs, isCrs, unproject, project, crsCaveats, geographicCrs, type Crs } from "./crs";
 import { validateGeoref, getGeoref, UNIT_TO_METRE, type Georef } from "../export/ifc-georef";
 import { getProjectBasePoint, getSurveyPoint, type ProjectBasePoint, type SurveyPoint } from "../project-base-point/types";
 import { bearingOfDirection, getNorthState } from "../north/north";
@@ -336,6 +340,41 @@ function resolveWorldCrs(setup: CoordinateSystemSetup): WorldCrs {
     if (epsg === 4326) return { crs: null, geographic: true, crsName: setup.georef!.crsName, source: "EPSG code" };
   }
   return { crs: null, geographic: false, crsName: setup.georef?.crsName ?? "", source: "", error: NO_USABLE_CRS };
+}
+
+/* ───────────────────────────── project CRS (reprojection target) ───────────────────────────── */
+
+export interface ProjectCrsResult {
+  /** The project's map CRS, or null when it cannot be determined. */
+  crs: Crs | null;
+  /** Name of the project CRS for messages ("" when unknown). */
+  crsName: string;
+  /** Where the CRS came from: "supplied WKT" or "EPSG code". */
+  source: string;
+  /** Why the project CRS could not be determined, when crs is null. */
+  error?: string;
+}
+
+/**
+ * Resolve the project's map CRS — the target that imported GIS files are
+ * reprojected into. Same sources as resolveWorldCrs (supplied WKT first,
+ * then a UTM / Web Mercator / geographic EPSG code in the georeference),
+ * but it returns a Crs object for geographic CRSs too, so callers can
+ * reproject into them. A project with neither a WKT nor a usable EPSG
+ * code has no determinable CRS: its map coordinates are still usable
+ * through the base/survey route, but nothing can be reprojected into it.
+ */
+export function resolveProjectCrs(setup: CoordinateSystemSetup): ProjectCrsResult {
+  const resolved = resolveWorldCrs(setup);
+  if (resolved.error) return { crs: null, crsName: resolved.crsName, source: resolved.source, error: resolved.error };
+  if (resolved.geographic) {
+    return {
+      crs: resolved.crs ?? geographicCrs(resolved.crsName || "WGS 84"),
+      crsName: resolved.crsName || "WGS 84", source: resolved.source,
+    };
+  }
+  if (resolved.crs) return { crs: resolved.crs, crsName: resolved.crsName, source: resolved.source };
+  return { crs: null, crsName: resolved.crsName, source: resolved.source, error: NO_USABLE_CRS };
 }
 
 /* ───────────────────────────── inspect ───────────────────────────── */
