@@ -34,6 +34,7 @@ async function askNewLevel(defaultName: string, defaultElevation: number): Promi
   return { name: String(v.name).trim() || defaultName, elevation: Number(v.elevation) };
 }
 import { notify } from "../core/notify";
+import { fmtLength } from "../core/units";
 
 const CHIP_ID = "obs-level-chip";
 
@@ -43,7 +44,7 @@ const GLYPH_CARET   = "\u25BE"; // BLACK DOWN-POINTING SMALL TRIANGLE
 function fmtMeters(n: number): string {
   const v = Number.isFinite(n) ? n : 0;
   const sign = v > 0 ? "+" : "";
-  return sign + v.toFixed(2) + " m";
+  return sign + fmtLength(v); // project length unit, not a hard-coded metres
 }
 
 // -----------------------------------------------------------------------------
