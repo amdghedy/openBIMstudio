@@ -1,0 +1,166 @@
+/**
+ * GIS point inspector UI: the dialogs behind the "GIS: inspect point
+ * coordinates" and "GIS: set project base point & survey point" commands.
+ *
+ * The inspector dialog is a custom modal in the style of the "Rotate True
+ * North" dialog (src/features/north-ui.ts): X/Y/Z inputs in model metres,
+ * an optional CRS WKT box, and the report from formatPointReport() shown
+ * live in the same dialog. The base/survey dialog uses the shared form
+ * modal, exactly like the Project coordinate system dialog
+ * (src/modules/export/georef-ui.ts).
+ *
+ * No point is taken from the selection or from a click in the 3D view:
+ * selection in this app is a list of element keys (see
+ * getSelectedKeys in src/modules/bim-gaps/visibility-bridge.ts), not a
+ * 3D point, and picking a point would need a new raycast tool mode.
+ * The X/Y/Z form is the point the user inspects; the report always says
+ * which frames could be computed and why, when one could not.
+ */
+import { escapeHtml } from "../../core/html-escape";
+import { openFormModal } from "../../features/form-modal";
+import { describeGeoref, getGeoref } from "../export/ifc-georef";
+import {
+  getProjectBasePoint, getSurveyPoint, setProjectBasePoint, setSurveyPoint,
+  resetBaseSurveyState, type ProjectBasePoint, type SurveyPoint,
+} from "../project-base-point/types";
+import {
+  inspectPoint, formatPointReport, setupFromLiveState, getCrsWkt, setCrsWkt,
+  type CoordinateSystemSetup,
+} from "./point-coordinate-system";
+
+/* ───────────────────────────── point inspector ───────────────────────────── */
+
+/** Read the current project setup (georeference, base/survey points, true north, CRS WKT). */
+export function currentSetup(): CoordinateSystemSetup {
+  return setupFromLiveState();
+}
+
+/** Open the point inspector. Resolves when the dialog is closed. */
+export function openPointInspectorDialog(): Promise<void> {
+  return new Promise((resolve) => {
+    const setup = setupFromLiveState();
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center";
+    wrap.innerHTML = `
+      <div style="background:#141821;color:#e8eaf0;border:1px solid #2a2e3a;border-radius:10px;padding:18px 20px;width:620px;max-width:94vw;max-height:88vh;overflow-y:auto;font:13px/1.45 system-ui,sans-serif;box-shadow:0 20px 60px rgba(0,0,0,.6)">
+        <div style="font-weight:700;font-size:15px;margin-bottom:4px">Inspect point coordinates</div>
+        <div style="opacity:.8;margin-bottom:12px">Enter a point in model coordinates (x east, y up, z north, in metres).
+        The report shows it in every frame at once — model, project, survey/map and world — and says plainly when a frame cannot be computed.
+        ${setup.georef ? `Project coordinate system: ${escapeHtml(describeGeoref(setup.georef))}` : "No project coordinate system is set yet — set one with “Project: set coordinate system”, or set a Project Base Point / Survey Point."}</div>
+        <div style="display:flex;gap:8px;margin-bottom:8px">
+          <label style="flex:1">X (east, m)<input id="pc-x" type="number" step="0.001" value="0" style="width:100%;box-sizing:border-box;padding:8px;background:#0e1017;border:1px solid #2a2e3a;border-radius:6px;color:#e8eaf0" /></label>
+          <label style="flex:1">Y (up, m)<input id="pc-y" type="number" step="0.001" value="0" style="width:100%;box-sizing:border-box;padding:8px;background:#0e1017;border:1px solid #2a2e3a;border-radius:6px;color:#e8eaf0" /></label>
+          <label style="flex:1">Z (north, m)<input id="pc-z" type="number" step="0.001" value="0" style="width:100%;box-sizing:border-box;padding:8px;background:#0e1017;border:1px solid #2a2e3a;border-radius:6px;color:#e8eaf0" /></label>
+        </div>
+        <label style="display:block;opacity:.8;margin-bottom:4px">CRS WKT (.prj text, optional) — used only for longitude/latitude; it is not part of the IFC georeference and is saved with the project.</label>
+        <textarea id="pc-wkt" placeholder="PROJCS[&quot;WGS_1984_UTM_Zone_18N&quot;, …]" style="width:100%;box-sizing:border-box;min-height:56px;resize:vertical;padding:8px;background:#0e1017;border:1px solid #2a2e3a;border-radius:6px;color:#e8eaf0;font:12px system-ui,sans-serif">${escapeHtml(getCrsWkt() ?? "")}</textarea>
+        <div id="pc-err" style="color:#fca5a5;min-height:16px;font-size:12px;margin:6px 0"></div>
+        <pre id="pc-report" style="white-space:pre-wrap;word-break:break-word;background:#0e1017;border:1px solid #2a2e3a;border-radius:6px;padding:12px;margin:0 0 12px;font:12px/1.5 ui-monospace,monospace"></pre>
+        <div style="display:flex;gap:8px;justify-content:flex-end">
+          <button type="button" id="pc-close" style="padding:7px 14px;border-radius:6px;border:1px solid #2a2e3a;background:#1e2430;color:#e8eaf0;cursor:pointer">Close</button>
+          <button type="button" id="pc-inspect" style="padding:7px 14px;border-radius:6px;border:1px solid #2563eb;background:#2563eb;color:#fff;cursor:pointer">Inspect</button>
+        </div>
+      </div>`;
+    const done = () => { wrap.remove(); resolve(); };
+    const num = (id: string): number => {
+      const el = wrap.querySelector(`#${id}`) as HTMLInputElement;
+      const v = Number(el.value);
+      return Number.isFinite(v) ? v : NaN;
+    };
+    const inspect = () => {
+      const err = wrap.querySelector("#pc-err") as HTMLElement;
+      const report = wrap.querySelector("#pc-report") as HTMLElement;
+      const wkt = (wrap.querySelector("#pc-wkt") as HTMLTextAreaElement).value.trim();
+      try {
+        setCrsWkt(wkt || undefined);
+      } catch (e) {
+        err.textContent = e instanceof Error ? e.message : String(e);
+        return;
+      }
+      const point: [number, number, number] = [num("pc-x"), num("pc-y"), num("pc-z")];
+      try {
+        const r = inspectPoint(setupFromLiveState(), point);
+        err.textContent = "";
+        report.textContent = formatPointReport(r);
+      } catch (e) {
+        err.textContent = e instanceof Error ? e.message : String(e);
+      }
+    };
+    wrap.querySelector("#pc-inspect")!.addEventListener("click", inspect);
+    wrap.querySelector("#pc-close")!.addEventListener("click", done);
+    wrap.addEventListener("keydown", (e) => {
+      if ((e as KeyboardEvent).key === "Escape") done();
+      e.stopPropagation();
+    });
+    wrap.addEventListener("pointerdown", (e) => { if (e.target === wrap) done(); });
+    document.body.appendChild(wrap);
+    (wrap.querySelector("#pc-x") as HTMLInputElement).focus();
+    (wrap.querySelector("#pc-x") as HTMLInputElement).select();
+    inspect();
+  });
+}
+
+/* ───────────────────────────── base point / survey point ───────────────────────────── */
+
+export function valuesToBaseSurvey(v: Record<string, unknown>): { basePoint: ProjectBasePoint; surveyPoint: SurveyPoint } {
+  const n = (k: string, d: number): number => { const x = typeof v[k] === "number" ? (v[k] as number) : Number(v[k]); return Number.isFinite(x) ? x : d; };
+  return {
+    basePoint: {
+      easting: n("easting", NaN), northing: n("northing", NaN), elevation: n("elevation", NaN),
+      angleToNorth: n("angleToNorth", 0),
+    },
+    surveyPoint: {
+      surveyEasting: n("surveyEasting", NaN), surveyNorthing: n("surveyNorthing", NaN), surveyElevation: n("surveyElevation", NaN),
+    },
+  };
+}
+
+const fmtPoint = (label: string, e: number, n: number, h: number, unit = "m"): string =>
+  `${label} at E ${e} / N ${n} / H ${h} ${unit}`;
+
+/** Dialog for the Project Base Point and Survey Point. Returns whether it changed and a summary message. */
+export async function openBaseSurveyDialog(): Promise<{ changed: boolean; message: string }> {
+  const curBase = getProjectBasePoint();
+  const curSurvey = getSurveyPoint();
+  const georef = getGeoref();
+  const vals = await openFormModal({
+    title: "Project base point & survey point",
+    subtitle: `The Project Base Point is the project origin in model coordinates; the Survey Point is that point's real-world position. Both are saved with the project. ${describeGeoref(georef)}`,
+    submitLabel: "Apply",
+    width: 560,
+    fields: [
+      { kind: "checkbox", key: "clear", label: "Reset both points to their defaults (0, 0, 0)", default: false },
+      { kind: "divider", key: "d1", label: "" },
+      { kind: "number", key: "easting", label: "Project Base Point — Easting (model X)", default: curBase.easting, step: 0.001, unit: "m" },
+      { kind: "number", key: "northing", label: "Project Base Point — Northing (model Z)", default: curBase.northing, step: 0.001, unit: "m" },
+      { kind: "number", key: "elevation", label: "Project Base Point — Elevation (model Y)", default: curBase.elevation, step: 0.001, unit: "m" },
+      { kind: "number", key: "angleToNorth", label: "Project Base Point — Angle to north", default: curBase.angleToNorth, step: 0.0001, unit: "°", hint: "Clockwise from project north to true north, as in Revit." },
+      { kind: "divider", key: "d2", label: "" },
+      { kind: "number", key: "surveyEasting", label: "Survey Point — Easting", default: curSurvey.surveyEasting, step: 0.001, unit: "m", hint: "Real-world eastings, in metres." },
+      { kind: "number", key: "surveyNorthing", label: "Survey Point — Northing", default: curSurvey.surveyNorthing, step: 0.001, unit: "m" },
+      { kind: "number", key: "surveyElevation", label: "Survey Point — Elevation", default: curSurvey.surveyElevation, step: 0.001, unit: "m" },
+    ],
+    onSubmit: (v) => {
+      if (v.clear) return true;
+      const { basePoint, surveyPoint } = valuesToBaseSurvey(v);
+      return [basePoint.easting, basePoint.northing, basePoint.elevation, basePoint.angleToNorth,
+        surveyPoint.surveyEasting, surveyPoint.surveyNorthing, surveyPoint.surveyElevation].every(Number.isFinite);
+    },
+  });
+  if (!vals) return { changed: false, message: "Project Base Point and Survey Point unchanged." };
+  if (vals.clear) {
+    resetBaseSurveyState();
+    return { changed: true, message: "Project Base Point and Survey Point reset to their defaults (0, 0, 0)." };
+  }
+  const { basePoint, surveyPoint } = valuesToBaseSurvey(vals);
+  setProjectBasePoint(basePoint);
+  setSurveyPoint(surveyPoint);
+  const georefNow = getGeoref();
+  const message =
+    `${fmtPoint("Project Base Point", basePoint.easting, basePoint.northing, basePoint.elevation)}, angle to north ${basePoint.angleToNorth}°. ` +
+    `${fmtPoint("Survey Point", surveyPoint.surveyEasting, surveyPoint.surveyNorthing, surveyPoint.surveyElevation)}. ` +
+    (georefNow
+      ? `The georeference (${georefNow.crsName}) is set, so the point inspector will show both survey routes.`
+      : "No project coordinate system is set, so the inspector can show the map position only through the base/survey route; lon/lat needs a CRS (a UTM / Web Mercator EPSG code or a .prj/WKT in the inspector).");
+  return { changed: true, message };
+}

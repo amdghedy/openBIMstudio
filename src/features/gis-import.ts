@@ -4,7 +4,8 @@
  * World axes: x = east, y = up, z = north. See docs/COMPATIBILITY.md for the CRS limits.
  */
 import * as THREE from "three";
-import { parseGeoJson, parseShapefile, toLocal, type GisLayer, type LocalLayer } from "../modules/gis/gis-core";
+import { parseGeoJson, parseShapefile, placeLayerOrLocal, type GisLayer, type LocalLayer } from "../modules/gis/gis-core";
+import { setupFromLiveState } from "../modules/gis/point-coordinate-system";
 
 export const GIS_EXTENSIONS = ["geojson", "shp"] as const;
 const LIFT = 0.02; // metres above the ground plane so lines don't z-fight with a floor
@@ -50,9 +51,9 @@ export function buildGisObject(layer: LocalLayer): THREE.Group {
 
 export interface GisOpenResult { object: THREE.Object3D | null; message: string }
 
-/** Parse, project and build. `message` is the honest summary to show the user. */
+/** Parse, place and build. `message` is the honest summary to show the user. */
 export function openGis(buf: ArrayBuffer, name: string, dbf?: ArrayBuffer, prj?: string): GisOpenResult {
-  const layer = toLocal(readGisLayer(buf, name, dbf), undefined, prj);
+  const { local: layer, placed, note } = placeLayerOrLocal(readGisLayer(buf, name, dbf), setupFromLiveState(), prj);
   if (!layer.features.length) return { object: null, message: `"${name}" has no usable geometry. ${layer.warnings.join(" ")}`.trim() };
   const kinds = { point: 0, line: 0, polygon: 0 };
   for (const f of layer.features) kinds[f.kind]++;
@@ -60,7 +61,10 @@ export function openGis(buf: ArrayBuffer, name: string, dbf?: ArrayBuffer, prj?:
   const lines = [
     `Loaded ${layer.features.length} features from ${name}: ${kinds.polygon} polygons, ${kinds.line} lines, ${kinds.point} point sets; extent ${extent}.`,
     layer.crsNote,
-    "Drawn as flat outlines on the ground plane and centred at the model origin. This is context only: not georeferenced to your model, not part of clash tests.",
+    placed
+      ? "Placed at its true model position and drawn as flat outlines on the ground plane. This is context only, not part of clash tests."
+      : "Drawn as flat outlines on the ground plane and centred at the model origin. This is context only: not georeferenced to your model, not part of clash tests.",
+    ...(placed ? [] : [note]),
     ...layer.warnings,
   ];
   return { object: buildGisObject(layer), message: lines.join("\n") };

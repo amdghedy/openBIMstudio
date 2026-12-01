@@ -15,6 +15,8 @@ export interface LocalLayer { name: string; features: LocalFeature[]; warnings: 
 
 import { parseCrs, isCrs, crsCaveats, type Crs } from "./crs";
 import { safeLoad, GeoJsonSchema } from "../../core/safeLoad";
+import { worldToModel, surveyToModel, baseSurveyIsSet, type CoordinateSystemSetup } from "./point-coordinate-system";
+import { UNIT_TO_METRE } from "../export/ifc-georef";
 
 /* ───────────────────────────── GeoJSON ───────────────────────────── */
 
@@ -222,4 +224,82 @@ export function toLocal(layer: GisLayer, origin?: { x: number; y: number }, prjT
   const widthM = geographic ? ((maxX - minX) * Math.PI / 180) * R * k : (maxX - minX) * scale;
   const heightM = geographic ? ((maxY - minY) * Math.PI / 180) * R : (maxY - minY) * scale;
   return { name: layer.name, features, warnings, crsNote, origin: o, geographic, widthM, heightM };
+}
+
+/* ───────────────────────────── georeferenced placement ───────────────────────────── */
+
+/**
+ * Place a layer at its true model position instead of centring it on its
+ * own bounding box (what toLocal does). Feature coordinates are converted
+ * with the point-coordinate-system inverses, so a GIS feature and a model
+ * point that share a map position line up in the view.
+ *
+ * Assumption (stated in the crsNote, never hidden): the file's coordinates
+ * are in the project's map coordinate system — the one named by the
+ * project's georeference (or, with no georeference, the coordinate system
+ * the Survey Point is in). The file's .prj, when present, is used only to
+ * tell geographic (lon/lat) from projected coordinates and to convert its
+ * linear unit; it is not reprojected from one CRS to another. A file in a
+ * different CRS from the project will be placed in the wrong spot.
+ *
+ * Throws when the layer cannot be placed (no project coordinate system
+ * and no base/survey point; no usable CRS for lon/lat; invalid setup).
+ * The layer is drawn flat on the ground plane, so heights are discarded:
+ * every converted point is placed at model y = 0 and only its (x, z)
+ * — east and north — are kept.
+ */
+export function toModel(layer: GisLayer, setup: CoordinateSystemSetup, prjText?: string): LocalLayer {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const f of layer.features) for (const p of f.parts) for (const [x, y] of p) { if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; }
+  if (!Number.isFinite(minX)) return { name: layer.name, features: [], warnings: [...layer.warnings, "The file has no usable geometry."], crsNote: "", origin: { x: 0, y: 0 }, geographic: false, widthM: 0, heightM: 0 };
+  if (!setup.georef && !baseSurveyIsSet(setup)) {
+    throw new Error("No project coordinate system or Project Base Point / Survey Point is set, so the layer cannot be placed at its true model position.");
+  }
+  let crs: Crs | undefined, prjProblem = "";
+  if (prjText !== undefined) { const c = parseCrs(prjText); if (isCrs(c)) crs = c; else prjProblem = c.error; }
+  const inRange = minX >= -180 && maxX <= 180 && minY >= -90 && maxY <= 90;
+  const geographic = crs ? crs.kind === "geographic" && inRange : inRange;
+  // surveyToModel expects E/N in the Georef's unit when a georeference is
+  // present, and in metres for the base/survey route. Convert the file's
+  // coordinates from the .prj unit into that unit first.
+  const targetUnitToM = setup.georef ? UNIT_TO_METRE[setup.georef.unit] : 1;
+  const sourceUnitToM = crs && crs.kind === "projected" ? crs.unit.toMetre : 1;
+  const conv = ([x, y]: number[]): [number, number] => {
+    if (geographic) {
+      const m = worldToModel(setup, x, y, 0);
+      return [m[0], m[2]];
+    }
+    const m = surveyToModel(setup, (x * sourceUnitToM) / targetUnitToM, (y * sourceUnitToM) / targetUnitToM, 0);
+    return [m[0], m[2]];
+  };
+  const features = layer.features.map((f) => ({ kind: f.kind, parts: f.parts.map((p) => p.map(conv)), props: f.props }));
+  const centre = conv([(minX + maxX) / 2, (minY + maxY) / 2]);
+  let loX = Infinity, hiX = -Infinity, loZ = Infinity, hiZ = -Infinity;
+  for (const f of features) for (const p of f.parts) for (const [x, z] of p) { if (x < loX) loX = x; if (x > hiX) hiX = x; if (z < loZ) loZ = z; if (z > hiZ) hiZ = z; }
+  const widthM = Number.isFinite(loX) ? hiX - loX : 0;
+  const heightM = Number.isFinite(loZ) ? hiZ - loZ : 0;
+  const mapName = setup.georef ? setup.georef.crsName : "the Project Base Point / Survey Point";
+  const crsNote = `Placed at its true model position using the project coordinate system (${mapName}). ` +
+    (crs ? `File CRS from the .prj: ${crs.name}, unit ${crs.unit.name}. ` : prjProblem ? `The .prj could not be used (${prjProblem}). ` : "No .prj file was provided, so the coordinates were read as " + (geographic ? "WGS84 lon/lat. " : "projected metres in the project's map CRS. ")) +
+    "The file is assumed to be in the project's map coordinate system; a file in a different CRS will be placed in the wrong spot.";
+  const warnings = [...layer.warnings, ...(crs ? crsCaveats(crs) : [])];
+  return { name: layer.name, features, warnings, crsNote, origin: { x: centre[0], y: centre[1] }, geographic, widthM, heightM };
+}
+
+export interface PlacedLayer { local: LocalLayer; placed: boolean; note: string }
+
+/**
+ * Place a layer when the project setup allows it; otherwise fall back to
+ * toLocal's centred behaviour and say why. Callers (GIS import) use this
+ * so an un-georeferenced project still loads its site context, honestly.
+ */
+export function placeLayerOrLocal(layer: GisLayer, setup: CoordinateSystemSetup, prjText?: string): PlacedLayer {
+  try {
+    const placed = toModel(layer, setup, prjText);
+    return { local: placed, placed: true, note: placed.crsNote };
+  } catch (e) {
+    const reason = e instanceof Error ? e.message : String(e);
+    const local = toLocal(layer, undefined, prjText);
+    return { local, placed: false, note: `Could not place the layer at its true model position (${reason}) — drawn centred on its own bounding box instead.` };
+  }
 }

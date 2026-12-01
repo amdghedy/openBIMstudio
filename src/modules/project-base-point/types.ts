@@ -45,6 +45,56 @@ export function setSurveyPoint(p: Partial<SurveyPoint>): void {
   console.log("[survey-point] updated:", surveyPt);
 }
 
+/* ───────────────────────────── persistence ───────────────────────────── */
+
+/** Saved shape for the Project Base Point / Survey Point (stored as `baseSurveyPoints` in a project). */
+export interface BaseSurveyState { basePoint: ProjectBasePoint; surveyPoint: SurveyPoint }
+
+export function exportBaseSurveyState(): BaseSurveyState {
+  return { basePoint: { ...basePoint }, surveyPoint: { ...surveyPt } };
+}
+
+export function resetBaseSurveyState(): void {
+  basePoint = { easting: 0, northing: 0, elevation: 0, angleToNorth: 0 };
+  surveyPt = { surveyEasting: 0, surveyNorthing: 0, surveyElevation: 0 };
+}
+
+/** Normalise an angle to (-180, 180], like normalizeAngle in src/modules/north/north.ts. */
+const normaliseAngle = (deg: number): number => {
+  let a = deg % 360;
+  if (a > 180) a -= 360;
+  if (a <= -180) a += 360;
+  return Math.abs(a) < 1e-9 ? 0 : Math.round(a * 1e6) / 1e6;
+};
+
+/**
+ * Restore from a saved project document; invalid data is ignored and reported
+ * rather than trusted (same pattern as restoreGeoref). A document without the
+ * field (older project) resets to the defaults.
+ */
+export function importBaseSurveyState(raw: unknown): { restored: boolean; reason?: string } {
+  if (raw == null) { resetBaseSurveyState(); return { restored: false }; }
+  const problems: string[] = [];
+  const r = raw as { basePoint?: Record<string, unknown>; surveyPoint?: Record<string, unknown> };
+  if (!r || typeof r !== "object") problems.push("baseSurveyPoints: must be an object with basePoint and surveyPoint.");
+  const check = (label: string, p: Record<string, unknown> | undefined, fields: string[]) => {
+    if (!p || typeof p !== "object") { problems.push(`${label}: must be an object.`); return; }
+    for (const f of fields) if (typeof p[f] !== "number" || !Number.isFinite(p[f] as number)) problems.push(`${label}.${f}: must be a finite number.`);
+  };
+  check("basePoint", r?.basePoint, ["easting", "northing", "elevation", "angleToNorth"]);
+  check("surveyPoint", r?.surveyPoint, ["surveyEasting", "surveyNorthing", "surveyElevation"]);
+  if (problems.length) { resetBaseSurveyState(); return { restored: false, reason: problems.join(" ") }; }
+  basePoint = {
+    easting: r.basePoint!.easting as number, northing: r.basePoint!.northing as number,
+    elevation: r.basePoint!.elevation as number, angleToNorth: normaliseAngle(r.basePoint!.angleToNorth as number),
+  };
+  surveyPt = {
+    surveyEasting: r.surveyPoint!.surveyEasting as number, surveyNorthing: r.surveyPoint!.surveyNorthing as number,
+    surveyElevation: r.surveyPoint!.surveyElevation as number,
+  };
+  return { restored: true };
+}
+
 /** Convert project coordinates → real-world (survey) coordinates. */
 export function projectToSurvey(x: number, y: number, z: number): [number, number, number] {
   const angle = basePoint.angleToNorth * Math.PI / 180;
