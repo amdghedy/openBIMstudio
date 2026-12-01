@@ -163,7 +163,7 @@ a:hover { text-decoration: underline; }
 .obs-bim-contextual, .obs-bim-options { z-index: 55; }
 /* Wide screens: anchor the bars to the left and cap their width so a docked panel on the right never hides their buttons; long bars wrap to a second row instead. */
 @media (min-width: 1400px) {
-  .obs-bim-contextual, .obs-bim-options { left: 8px; transform: none; max-width: calc(100% - 600px); }
+  .obs-bim-contextual, .obs-bim-options { inset-inline-start: 8px; transform: none; max-width: calc(100% - 600px); }
   .obs-bim-options { flex-wrap: wrap; }
 }
 .obs-bim-prompt {
