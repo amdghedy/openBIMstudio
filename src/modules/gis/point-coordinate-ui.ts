@@ -85,7 +85,7 @@ export function openPointInspectorDialog(initialPoint?: ModelPoint, pickSource?:
         <div id="pc-err" style="color:#fca5a5;min-height:16px;font-size:12px;margin:6px 0"></div>
         <pre id="pc-report" style="white-space:pre-wrap;word-break:break-word;background:#0e1017;border:1px solid #2a2e3a;border-radius:6px;padding:12px;margin:0 0 12px;font:12px/1.5 ui-monospace,monospace"></pre>
         <div style="display:flex;gap:8px;justify-content:flex-end">
-          <button type="button" id="pc-pick" style="padding:7px 14px;border-radius:6px;border:1px solid #22d3ee;background:#0e2a30;color:#a5f3fc;cursor:pointer;margin-right:auto">Pick in 3D view</button>
+          <button type="button" id="pc-pick" style="padding:7px 14px;border-radius:6px;border:1px solid #22d3ee;background:#0e2a30;color:#a5f3fc;cursor:pointer;margin-inline-end:auto">Pick in 3D view</button>
           <button type="button" id="pc-close" style="padding:7px 14px;border-radius:6px;border:1px solid #2a2e3a;background:#1e2430;color:#e8eaf0;cursor:pointer">Close</button>
           <button type="button" id="pc-inspect" style="padding:7px 14px;border-radius:6px;border:1px solid #2563eb;background:#2563eb;color:#fff;cursor:pointer">Inspect</button>
         </div>
