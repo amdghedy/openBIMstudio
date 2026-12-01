@@ -1,8 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
-import { openPaletteWith } from './palette';
 
 // Real-browser proof that a command toast follows the project length unit:
-// "3D: Zoom extents" says "span 28 ft"-style text in an imperial project, and keeps metres in a metric one.
+// the BIM Command Center "Zoom Extents" button says "span 28 ft"-style text in an imperial project, and keeps metres in a metric one.
 // Run: npx playwright test tests/e2e/units-toast.spec.ts --project=chromium
 
 async function enterAuthoring(page: Page): Promise<void> {
@@ -12,6 +11,22 @@ async function enterAuthoring(page: Page): Promise<void> {
   await card.click();
   await expect(page.locator('.obs-home.is-open')).toHaveCount(0, { timeout: 15000 });
   await expect(page.locator('canvas').first()).toBeVisible({ timeout: 90000 });
+  await expect.poll(() => page.evaluate(() => !!(window as any).__OBS_CTX__?.features?.authoring?.createElementByType), { timeout: 30000 }).toBe(true);
+}
+
+async function zoomExtentsToast(page: Page): Promise<string> {
+  await page.evaluate(() => {
+    (window as any).__toastLog = [];
+    if (!(window as any).__toastHooked) {
+      (window as any).__toastHooked = true;
+      window.addEventListener('obs-toast', (e: any) => (window as any).__toastLog.push(String(e.detail?.message ?? '')));
+    }
+  });
+  // Real UI: the BIM Command Center panel's "Zoom Extents" button (the palette has no such entry).
+  await page.evaluate(() => (window as any).__OBS_CTX__.features.bimToolbox.open());
+  const btn = page.locator('#obs-bim-toolbox').getByRole('button', { name: 'Zoom Extents', exact: true });
+  await expect(btn).toBeVisible({ timeout: 15000 });
+  await btn.click();
   await expect.poll(() => page.evaluate(() => !!(window as any).__OBS_CTX__?.features?.authoring?.createElementByType), { timeout: 30000 }).toBe(true);
 }
 
