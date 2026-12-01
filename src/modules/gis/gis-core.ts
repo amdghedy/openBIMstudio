@@ -13,9 +13,9 @@ export interface GisLayer { name: string; features: GisFeature[]; warnings: stri
 export interface LocalFeature { kind: GisKind; parts: Array<Array<[number, number]>>; props: GisFeature["props"] }
 export interface LocalLayer { name: string; features: LocalFeature[]; warnings: string[]; crsNote: string; origin: { x: number; y: number }; geographic: boolean; widthM: number; heightM: number }
 
-import { parseCrs, isCrs, crsCaveats, type Crs } from "./crs";
+import { parseCrs, isCrs, crsCaveats, geographicCrs, reprojectPoint, crsEqual, sameProjection, reprojectionSupported, type Crs } from "./crs";
 import { safeLoad, GeoJsonSchema } from "../../core/safeLoad";
-import { worldToModel, surveyToModel, baseSurveyIsSet, type CoordinateSystemSetup } from "./point-coordinate-system";
+import { worldToModel, surveyToModel, baseSurveyIsSet, resolveProjectCrs, type CoordinateSystemSetup } from "./point-coordinate-system";
 import { UNIT_TO_METRE } from "../export/ifc-georef";
 
 /* ───────────────────────────── GeoJSON ───────────────────────────── */
@@ -234,13 +234,15 @@ export function toLocal(layer: GisLayer, origin?: { x: number; y: number }, prjT
  * with the point-coordinate-system inverses, so a GIS feature and a model
  * point that share a map position line up in the view.
  *
- * Assumption (stated in the crsNote, never hidden): the file's coordinates
- * are in the project's map coordinate system — the one named by the
- * project's georeference (or, with no georeference, the coordinate system
- * the Survey Point is in). The file's .prj, when present, is used only to
- * tell geographic (lon/lat) from projected coordinates and to convert its
- * linear unit; it is not reprojected from one CRS to another. A file in a
- * different CRS from the project will be placed in the wrong spot.
+ * Reprojection: when the file's CRS differs from the project's map CRS
+ * (the georeference's EPSG code, or the supplied CRS WKT), the file's
+ * coordinates are reprojected into the project CRS first, via lon/lat,
+ * using the pure-TS maths in crs.ts — no datum shift, no vertical datum.
+ * When the two CRSs match, nothing changes. When either CRS is unknown
+ * or its projection is not implemented, the file is placed as if it were
+ * in the project CRS (the old behaviour) and the crsNote — and a warning
+ * — says so plainly, naming both CRSs, instead of silently placing it
+ * in the wrong spot.
  *
  * Throws when the layer cannot be placed (no project coordinate system
  * and no base/survey point; no usable CRS for lon/lat; invalid setup).
@@ -259,30 +261,97 @@ export function toModel(layer: GisLayer, setup: CoordinateSystemSetup, prjText?:
   if (prjText !== undefined) { const c = parseCrs(prjText); if (isCrs(c)) crs = c; else prjProblem = c.error; }
   const inRange = minX >= -180 && maxX <= 180 && minY >= -90 && maxY <= 90;
   const geographic = crs ? crs.kind === "geographic" && inRange : inRange;
-  // surveyToModel expects E/N in the Georef's unit when a georeference is
-  // present, and in metres for the base/survey route. Convert the file's
-  // coordinates from the .prj unit into that unit first.
-  const targetUnitToM = setup.georef ? UNIT_TO_METRE[setup.georef.unit] : 1;
-  const sourceUnitToM = crs && crs.kind === "projected" ? crs.unit.toMetre : 1;
-  const conv = ([x, y]: number[]): [number, number] => {
-    if (geographic) {
-      const m = worldToModel(setup, x, y, 0);
+  // The file's CRS: from the .prj when present; otherwise WGS84 lon/lat
+  // when the coordinates look geographic (the GeoJSON convention);
+  // otherwise unknown — a projected file without a .prj cannot be
+  // reprojected, because there is nothing to reproject from.
+  const sourceCrs: Crs | undefined = crs ?? (inRange ? geographicCrs() : undefined);
+  const projectCrs = resolveProjectCrs(setup);
+  const targetCrs = projectCrs.crs ?? undefined;
+  type Reproj =
+    | { kind: "same"; unitOnly?: boolean }
+    | { kind: "reprojected" }
+    | { kind: "unsupported"; reason: string }
+    | { kind: "none"; reason: string };
+  let reproj: Reproj;
+  if (!sourceCrs) {
+    reproj = { kind: "none", reason: "the file CRS is unknown (no usable .prj and coordinates outside lon/lat range)" };
+  } else if (!targetCrs) {
+    reproj = { kind: "none", reason: `the project CRS could not be determined (${projectCrs.error ?? "no CRS WKT or usable EPSG code"})` };
+  } else if (crsEqual(sourceCrs, targetCrs)) {
+    reproj = { kind: "same" };
+  } else if (sameProjection(sourceCrs, targetCrs)) {
+    // Same projection, different linear unit: coordinates differ only by
+    // a unit scaling, so no lon/lat round trip (which would misread the
+    // false easting, stored in metres) — just convert the unit.
+    reproj = { kind: "same", unitOnly: true };
+  } else if (!reprojectionSupported(sourceCrs)) {
+    reproj = { kind: "unsupported", reason: `the file CRS "${sourceCrs.name}" uses ${sourceCrs.methodName ?? "an unsupported projection"} which is not implemented` };
+  } else if (!reprojectionSupported(targetCrs)) {
+    reproj = { kind: "unsupported", reason: `the project CRS "${targetCrs.name}" uses ${targetCrs.methodName ?? "an unsupported projection"} which is not implemented` };
+  } else {
+    reproj = { kind: "reprojected" };
+  }
+  // After reprojection (or when the CRSs match) the coordinates are in the
+  // project CRS; otherwise they stay in the file's own CRS. surveyToModel
+  // expects E/N in the Georef's unit when a georeference is present, and
+  // in metres for the base/survey route — convert from whichever unit the
+  // coordinates are in first.
+  const surveyUnitToM = setup.georef ? UNIT_TO_METRE[setup.georef.unit] : 1;
+  const inProjectCrs = reproj.kind === "same" || reproj.kind === "reprojected";
+  const targetGeographic = inProjectCrs ? targetCrs?.kind === "geographic" : geographic;
+  // Coordinates are in the project CRS's unit after reprojection; in the
+  // file's own unit when the CRSs match (including a unit-only difference).
+  const convUnitToM = reproj.kind === "reprojected"
+    ? (targetCrs?.unit.toMetre ?? 1)
+    : reproj.kind === "same" && reproj.unitOnly
+      ? (sourceCrs?.unit.toMetre ?? 1)
+      : inProjectCrs
+        ? (targetCrs?.unit.toMetre ?? 1)
+        : (crs && crs.kind === "projected" ? crs.unit.toMetre : 1);
+  const conv = ([x, y]: [number, number]): [number, number] => {
+    let px = x, py = y;
+    if (reproj.kind === "reprojected" && sourceCrs && targetCrs) {
+      const r = reprojectPoint(sourceCrs, targetCrs, x, y);
+      px = r.x; py = r.y;
+    }
+    if (targetGeographic) {
+      const m = worldToModel(setup, px, py, 0);
       return [m[0], m[2]];
     }
-    const m = surveyToModel(setup, (x * sourceUnitToM) / targetUnitToM, (y * sourceUnitToM) / targetUnitToM, 0);
+    const m = surveyToModel(setup, (px * convUnitToM) / surveyUnitToM, (py * convUnitToM) / surveyUnitToM, 0);
     return [m[0], m[2]];
   };
-  const features = layer.features.map((f) => ({ kind: f.kind, parts: f.parts.map((p) => p.map(conv)), props: f.props }));
+  // Points in a layer are always [x, y] pairs (the parsers enforce it),
+  // so the tuple cast is safe.
+  const features = layer.features.map((f) => ({ kind: f.kind, parts: f.parts.map((p) => p.map((pt) => conv(pt as [number, number]))), props: f.props }));
   const centre = conv([(minX + maxX) / 2, (minY + maxY) / 2]);
   let loX = Infinity, hiX = -Infinity, loZ = Infinity, hiZ = -Infinity;
   for (const f of features) for (const p of f.parts) for (const [x, z] of p) { if (x < loX) loX = x; if (x > hiX) hiX = x; if (z < loZ) loZ = z; if (z > hiZ) hiZ = z; }
   const widthM = Number.isFinite(loX) ? hiX - loX : 0;
   const heightM = Number.isFinite(loZ) ? hiZ - loZ : 0;
   const mapName = setup.georef ? setup.georef.crsName : "the Project Base Point / Survey Point";
-  const crsNote = `Placed at its true model position using the project coordinate system (${mapName}). ` +
-    (crs ? `File CRS from the .prj: ${crs.name}, unit ${crs.unit.name}. ` : prjProblem ? `The .prj could not be used (${prjProblem}). ` : "No .prj file was provided, so the coordinates were read as " + (geographic ? "WGS84 lon/lat. " : "projected metres in the project's map CRS. ")) +
-    "The file is assumed to be in the project's map coordinate system; a file in a different CRS will be placed in the wrong spot.";
-  const warnings = [...layer.warnings, ...(crs ? crsCaveats(crs) : [])];
+  const fileCrsText = crs
+    ? `File CRS from the .prj: ${crs.name}, unit ${crs.unit.name}. `
+    : prjProblem
+      ? `The .prj could not be used (${prjProblem}). `
+      : "No .prj file was provided, so the coordinates were read as " + (geographic ? "WGS84 lon/lat. " : "projected metres in the project's map CRS. ");
+  const reprojText = reproj.kind === "same"
+    ? reproj.unitOnly
+      ? `No reprojection was needed — the file uses the same projection as the project CRS (${targetCrs?.name}); only its unit (${sourceCrs?.unit.name}) was converted to ${targetCrs?.unit.name}.`
+      : `No reprojection was needed — the file CRS matches the project CRS (${targetCrs?.name}).`
+    : reproj.kind === "reprojected"
+      ? `Reprojected from ${sourceCrs?.name} to ${targetCrs?.name}.`
+      : reproj.kind === "unsupported"
+        ? `Could not be reprojected (${reproj.reason}). The file was placed as if it were in the project CRS, so it may be in the wrong spot.`
+        : `No reprojection was attempted (${reproj.reason}); the file is assumed to be in the project's map coordinate system.`;
+  const crsNote = `Placed at its true model position using the project coordinate system (${mapName}). ${fileCrsText}${reprojText}`;
+  const warnings = Array.from(new Set([
+    ...layer.warnings,
+    ...(crs ? crsCaveats(crs) : []),
+    ...(inProjectCrs && targetCrs ? crsCaveats(targetCrs) : []),
+    ...(reproj.kind === "unsupported" ? [`Could not be reprojected (${reproj.reason}). The file was placed as if it were in the project CRS, so it may be in the wrong spot.`] : []),
+  ]));
   return { name: layer.name, features, warnings, crsNote, origin: { x: centre[0], y: centre[1] }, geographic, widthM, heightM };
 }
 

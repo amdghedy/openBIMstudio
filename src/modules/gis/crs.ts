@@ -187,6 +187,72 @@ export function parseCrs(wkt: string): Crs | CrsParseError {
 
 export const isCrs = (x: Crs | CrsParseError): x is Crs => !("error" in x);
 
+/** A geographic (lon/lat) CRS on the WGS84 ellipsoid. */
+export function geographicCrs(name = "WGS 84", datumName = "WGS 84"): Crs {
+  return {
+    name, kind: "geographic", unit: { name: "metre", toMetre: 1 }, ellipsoid: WGS84,
+    datumName, supported: true,
+    p: { lat0: 0, lon0: 0, k0: 1, fe: 0, fn: 0, sp1: 0, sp2: 0 },
+  };
+}
+
+/** True when a CRS can be converted to/from lon/lat with the maths here. */
+export function reprojectionSupported(crs: Crs): boolean {
+  return crs.kind === "geographic" || crs.supported;
+}
+
+/**
+ * Reproject one point from one CRS to another, via lon/lat, reusing the
+ * existing project/unproject maths. `x`/`y` are in the source CRS's unit;
+ * the result is in the target CRS's unit. Heights are not carried (the
+ * caller places layers flat on the ground plane). No datum shift is
+ * applied — consistent with the rest of this module, datums are treated
+ * as the same. Throws when either CRS is a projected CRS whose projection
+ * is not implemented, or when the coordinates are out of range.
+ */
+export function reprojectPoint(source: Crs, target: Crs, x: number, y: number): { x: number; y: number } {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error("Coordinates are not finite.");
+  if (source.kind === "projected" && !source.supported) throw new Error(`The file CRS "${source.name}" uses ${source.methodName ?? "an unsupported projection"} which is not implemented, so its coordinates cannot be reprojected.`);
+  if (target.kind === "projected" && !target.supported) throw new Error(`The project CRS "${target.name}" uses ${target.methodName ?? "an unsupported projection"} which is not implemented, so coordinates cannot be reprojected into it.`);
+  const ll = source.kind === "geographic" ? { lon: x, lat: y } : unproject(source, x, y);
+  if (target.kind === "geographic") return { x: ll.lon, y: ll.lat };
+  return project(target, ll.lon, ll.lat);
+}
+
+const close = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= tol;
+
+/**
+ * True when two CRSs are the same projection: same kind and method, same
+ * angular parameters, same false easting/northing *in each CRS's own unit*,
+ * same ellipsoid. A UTM zone written in US survey feet and the same zone
+ * in metres are the same projection — their coordinates differ only by a
+ * unit scaling, never by a lon/lat round trip (which would misread the
+ * false easting, since p.fe is stored in metres).
+ */
+export function sameProjection(a: Crs, b: Crs): boolean {
+  if (a.kind !== b.kind || a.projection !== b.projection) return false;
+  if (!close(a.ellipsoid.a, b.ellipsoid.a, 0.01) || !close(a.ellipsoid.f, b.ellipsoid.f, 1e-12)) return false;
+  const pa = a.p, pb = b.p;
+  return close(pa.lat0, pb.lat0, 1e-12) && close(pa.lon0, pb.lon0, 1e-12)
+    && close(pa.k0, pb.k0, 1e-12)
+    && close(pa.fe / a.unit.toMetre, pb.fe / b.unit.toMetre, 1e-6)
+    && close(pa.fn / a.unit.toMetre, pb.fn / b.unit.toMetre, 1e-6)
+    && close(pa.sp1, pb.sp1, 1e-12) && close(pa.sp2, pb.sp2, 1e-12);
+}
+
+/**
+ * True when two CRSs describe the same coordinate system for reprojection
+ * purposes: the same projection (see sameProjection) and the same linear
+ * unit. Names are deliberately ignored — "WGS 84 / UTM zone 18N" from an
+ * EPSG code and the same zone from a .prj are the same CRS. Datums are
+ * ignored too: no datum shift is applied anywhere in this module, so two
+ * CRSs that differ only by datum are treated as one (crsCaveats still
+ * warns about a non-WGS84 datum).
+ */
+export function crsEqual(a: Crs, b: Crs): boolean {
+  return sameProjection(a, b) && close(a.unit.toMetre, b.unit.toMetre, 1e-12 * Math.max(1, a.unit.toMetre));
+}
+
 /** Plain-language caveats for a parsed CRS (empty when none). */
 export function crsCaveats(crs: Crs): string[] {
   const out: string[] = [];
