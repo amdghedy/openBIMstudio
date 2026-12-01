@@ -58,6 +58,7 @@ import {
   computePlanTempDims,
   formatPlanTempDim,
   parsePlanTempDimInput,
+  setPlanTempDimUnits,
   type PlanTempDim,
 } from "./plan-temp-dimensions";
 import { history as planHistory } from "./history";
@@ -2159,7 +2160,10 @@ import { registerEscapeScope } from "../core/escape-all";
 import { createSelectionCycle, authoredElementsAt, planHitsToCandidates, formatCycleStatus } from "../modules/selection/selection-cycle";
 import { createPlanCommandLine, planHelpRows, type PlanCommandLine } from "./plan-command-line";
 import { resolveCommand, parsePointEntry } from "../modules/plan/plan-commands";
-import { fmtLength } from "../core/units";
+import { fmtLength, units } from "../core/units";
+
+// Temporary-dimension labels and typed edits follow the project's length unit.
+setPlanTempDimUnits((m) => units.formatLength(m), (raw) => units.parseLength(raw));
 
 
 async function loadCadFileAsUnderlay(file: File) {

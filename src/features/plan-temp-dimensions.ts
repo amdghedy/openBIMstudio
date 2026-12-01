@@ -17,6 +17,21 @@
  * authored model params (start/end/point are [x, z] pairs).
  */
 
+type DimFormatter = (m: number) => string;
+type DimParser = (raw: string) => number | null;
+let dimFormatter: DimFormatter | null = null;
+let dimParser: DimParser | null = null;
+
+/**
+ * Wired by the plan panel so temporary-dimension labels and typed values
+ * follow the project's length unit. This module stays dependency-free for
+ * standalone Node tests, so the units service is injected, not imported.
+ */
+export function setPlanTempDimUnits(formatter: DimFormatter | null, parser: DimParser | null): void {
+  dimFormatter = formatter;
+  dimParser = parser;
+}
+
 export interface PlanPoint {
   x: number;
   z: number;
@@ -144,6 +159,7 @@ function refLabelOf(el: PlanTempDimElement): string {
  * typed back unambiguously, so temp dims always carry their unit.
  */
 export function formatPlanTempDim(value: number): string {
+  if (dimFormatter) { try { return dimFormatter(value); } catch { /* fall through */ } }
   return Math.abs(value) >= 1 ? `${value.toFixed(3)} m` : `${Math.round(value * 1000)} mm`;
 }
 
@@ -155,6 +171,7 @@ export function formatPlanTempDim(value: number): string {
 export function parsePlanTempDimInput(raw: string): number | null {
   const t = String(raw ?? "").trim().toLowerCase().replace(",", ".");
   if (!t) return null;
+  if (dimParser) { try { const p = dimParser(t); if (p != null && Number.isFinite(p) && p >= 0) return p; } catch { /* fall through */ } }
   const m = t.match(/^(-?\d+(?:\.\d+)?)\s*(mm|cm|m)?$/);
   if (!m) return null;
   const n = Number.parseFloat(m[1]);

@@ -262,6 +262,33 @@ class UnitsService {
     return `${num}\u2009${TEMP_SUFFIX[unit]}`;
   }
 
+  /* ── Editable-input helpers ─────────────────────────────────────── */
+
+  /**
+   * Numeric value of a length in the current display unit, for editable
+   * number inputs. ft-in inputs use decimal feet; the feet-and-inches
+   * text form is for readouts only.
+   */
+  lengthToDisplay(meters: number): number {
+    const unit = this.config.length;
+    if (unit === "ft-in") return meters / LENGTH_TO_M.ft;
+    return meters / LENGTH_TO_M[unit];
+  }
+
+  /** Inverse of lengthToDisplay: a typed display value → SI metres. */
+  lengthFromDisplay(value: number): number {
+    const unit = this.config.length;
+    if (unit === "ft-in") return value * LENGTH_TO_M.ft;
+    return value * LENGTH_TO_M[unit];
+  }
+
+  /** Short suffix for the current length display unit (m, mm, ft, …). */
+  lengthUnitSuffix(): string {
+    const unit = this.config.length;
+    if (unit === "ft-in") return LENGTH_SUFFIX.ft;
+    return LENGTH_SUFFIX[unit];
+  }
+
   /* ── Parse (user input → SI) ────────────────────────────────────── */
 
   parseLength(input: string): number | null {
@@ -549,3 +576,19 @@ export const fmtVolume = (m3: number, o?: DisplayOptions) => units.formatVolume(
 export const fmtMass   = (kg: number, o?: DisplayOptions) => units.formatMass(kg, o);
 export const fmtAngle  = (rad: number, o?: DisplayOptions) => units.formatAngle(rad, o);
 export const fmtTemp   = (k: number, o?: DisplayOptions) => units.formatTemperature(k, o);
+
+/**
+ * The Project units choice (project.units: "metric" | "imperial") must drive what the app displays. Switching to imperial
+ * shows feet and inches; switching to metric returns to metres. A project already shown in the matching family is left
+ * alone, so a metric-mm or metric-cm region profile is not reset by saving unrelated project settings.
+ */
+export function applyProjectUnitFamily(projectUnits: "metric" | "imperial"): void {
+  const len = units.getConfig().length;
+  const imperialNow = len === "ft" || len === "in" || len === "ft-in";
+  if (projectUnits === "imperial" && !imperialNow) {
+    units.setSystem("imperial-ft");
+    units.setLengthUnit("ft-in");
+  } else if (projectUnits === "metric" && imperialNow) {
+    units.setSystem("metric-m");
+  }
+}

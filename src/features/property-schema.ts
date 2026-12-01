@@ -11,6 +11,7 @@
  *   "root"       → element[key]               (name, color — top-level fields)
  */
 import type { ElementType } from "../modules/projects/types";
+import { fmtLength } from "../core/units";
 
 export type FieldType = "number" | "text" | "select" | "color" | "boolean";
 export type FieldTarget = "params" | "properties" | "root";
@@ -671,7 +672,7 @@ function levelsList(): LevelRow[] {
 
 function levelOptions(unconnected: boolean): { value: string; label: string }[] {
   const rows = [...levelsList()].sort((a, b) => a.elevation - b.elevation)
-    .map((l) => ({ value: l.id, label: `${l.name} (${l.elevation.toFixed(2)} m)` }));
+    .map((l) => ({ value: l.id, label: `${l.name} (${fmtLength(l.elevation)})` }));
   return unconnected ? [{ value: "", label: "Unconnected" }, ...rows] : rows;
 }
 

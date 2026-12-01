@@ -143,7 +143,7 @@ a:hover { text-decoration: underline; }
 }
 .obs-bim-contextual {
   top: 0; left: 50%; transform: translateX(-50%);
-  width: min(96%, 1180px); min-height: 30px;
+  width: fit-content; max-width: min(96%, 1180px); min-height: 30px;
   display: flex; align-items: center; gap: 4px; padding: 4px 7px;
   border: 1px solid rgba(217,70,239,.28); border-top: 0;
   border-radius: 0 0 8px 8px;
@@ -153,13 +153,19 @@ a:hover { text-decoration: underline; }
 .obs-bim-contextual[data-visible="0"] { display: none; }
 .obs-bim-options {
   top: 35px; left: 50%; transform: translateX(-50%);
-  width: min(96%, 1180px); min-height: 32px;
+  width: fit-content; max-width: min(96%, 1180px); min-height: 32px;
   display: flex; align-items: center; gap: 5px; padding: 4px 8px;
   border: 1px solid var(--border-default); border-radius: 7px;
   background: rgba(18,20,27,.94); box-shadow: var(--shadow-md);
   backdrop-filter: blur(8px); pointer-events: auto;
 }
 .obs-bim-options[data-visible="0"] { display: none; }
+.obs-bim-contextual, .obs-bim-options { z-index: 55; }
+/* Wide screens: anchor the bars to the left and cap their width so a docked panel on the right never hides their buttons; long bars wrap to a second row instead. */
+@media (min-width: 1400px) {
+  .obs-bim-contextual, .obs-bim-options { inset-inline-start: 8px; transform: none; max-width: calc(100% - 600px); }
+  .obs-bim-options { flex-wrap: wrap; }
+}
 .obs-bim-prompt {
   bottom: 48px; left: 50%; transform: translateX(-50%);
   max-width: 720px; padding: 6px 12px; border-radius: 8px;

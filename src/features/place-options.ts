@@ -11,6 +11,7 @@ import {
   getMepJustification, setMepJustification, getDrawSlope, setDrawSlope,
   type WallLocationLine, type WallJoinStatus, type HJustification, type ZJustification,
 } from "./authoring";
+import { units } from "../core/units";
 import { listWallTypePresets, applyWallTypePreset } from "../modules/architecture-depth";
 
 const WALLS = new Set(["wall", "curtain-wall"]);
@@ -44,13 +45,17 @@ function select(value: string, items: Array<[string, string]>, onChange: (v: str
   return s;
 }
 function num(value: number, title: string, onChange: (v: number) => void, opts: { step?: number; min?: number; width?: number; disabled?: boolean } = {}): HTMLElement {
+  // Length values are stored in metres; a title ending in "(m)" marks the
+  // input as a length, shown and edited in the project's display unit.
+  const isLen = title.endsWith("(m)");
+  const dispTitle = isLen ? `${title.slice(0, -3)}(${units.lengthUnitSuffix()})` : title;
   const wrap = mk("label", "obs-rv-number");
-  const input = mk("input"); input.type = "number"; input.step = String(opts.step ?? 0.01); input.title = title;
+  const input = mk("input"); input.type = "number"; input.step = String(opts.step ?? 0.01); input.title = dispTitle;
   if (opts.min != null) input.min = String(opts.min);
-  input.value = String(Math.round(value * 10000) / 10000);
+  input.value = String(Math.round((isLen ? units.lengthToDisplay(value) : value) * 10000) / 10000);
   if (opts.width) input.style.width = `${opts.width}px`;
   input.disabled = !!opts.disabled;
-  const commit = () => { const v = Number(input.value); if (Number.isFinite(v) && (opts.min == null || v >= opts.min)) onChange(v); };
+  const commit = () => { const v = Number(input.value); if (!Number.isFinite(v)) return; const si = isLen ? units.lengthFromDisplay(v) : v; if (opts.min == null || si >= opts.min) onChange(si); };
   input.onchange = commit;
   input.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") { commit(); input.blur(); } };
   wrap.append(input);
@@ -79,8 +84,8 @@ export function buildPlaceOptions(tool: string, bar: HTMLElement): void {
   // Level (all placement tools)
   const levels = getLevels();
   const cur = getLevel();
-  const items: Array<[string, string]> = levels.map((l) => [String(l.elevation), `${l.name}  (${l.elevation.toFixed(2)} m)`]);
-  if (!levels.some((l) => Math.abs(l.elevation - cur) < 0.001)) items.unshift([String(cur), `Elevation ${cur.toFixed(2)} m`]);
+  const items: Array<[string, string]> = levels.map((l) => [String(l.elevation), `${l.name}  (${units.formatLength(l.elevation)})`]);
+  if (!levels.some((l) => Math.abs(l.elevation - cur) < 0.001)) items.unshift([String(cur), `Elevation ${units.formatLength(cur)}`]);
   bar.append(label("Level:"), select(String(cur), items, (v) => {
     const keep = getOffset(tool);
     setLevel(Number(v));

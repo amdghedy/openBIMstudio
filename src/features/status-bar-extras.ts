@@ -13,6 +13,7 @@
 import { ctx } from "../core/context";
 import { selection } from "./selection";
 import { levels } from "../modules/levels";
+import { fmtLength } from "../core/units";
 
 const STATUSBAR_SELECTORS = [
   ".bb-status",
@@ -87,10 +88,7 @@ function installSegments(bar: HTMLElement): void {
     if (!active) {
       textOf(lvlSeg, "\u25C7 No level", "var(--text-tertiary,#6b7280)");
     } else {
-      const elev = active.elevation >= 0
-        ? "+" + active.elevation.toFixed(2)
-        : active.elevation.toFixed(2);
-      textOf(lvlSeg, "\u25C6 " + active.name + "  " + elev + " m",
+      textOf(lvlSeg, "\u25C6 " + active.name + "  " + fmtLength(active.elevation),
         "var(--accent,#38bdf8)");
     }
   };
