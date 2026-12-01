@@ -31,6 +31,13 @@
  * shipped app. The commands are registered here, under the same ids
  * ("rg-gis-inspect", "rg-gis-pick") a later setupBimGaps wiring would
  * use, so that wiring would simply replace them with identical ones.
+ * The "Project: set coordinate system (IFC georeference)" command
+ * ("rg-georef") is registered here for the same reason: it was
+ * unreachable in the shipped app for exactly the same cause, and the
+ * point inspector's own hint text tells the user to run it. Its row
+ * (like the "rg-gis-inspect" row) was removed from setupBimGaps'
+ * command table so each id has a single registration site — the tool
+ * catalog gate fails on duplicate registrations across files.
  */
 import * as THREE from "three";
 import * as OBC from "@thatopen/components";
@@ -38,6 +45,7 @@ import * as FRAGS from "@thatopen/fragments";
 import { ctx } from "../../core/context";
 import { isDrawingActive } from "../../features/drawing";
 import { registerEscapeScope } from "../../core/escape-all";
+import { notify } from "../../core/notify";
 import {
   rayGroundPlaneY0, clientToNdc, resolvePickedPoint, describePickSource,
   type PickedPoint, type PickSource,
@@ -288,8 +296,20 @@ export function setupGisPointPick(): void {
   });
 
   // The GIS inspector commands, registered here (not in setupBimGaps,
-  // which is never invoked) so they exist in the shipped app.
+  // which is never invoked) so they exist in the shipped app. The
+  // "Project: set coordinate system (IFC georeference)" command is
+  // registered here too, for the same reason.
   void import("../../features/command-palette").then(({ registerCommand }) => {
+    registerCommand({
+      id: "rg-georef",
+      label: "Project: set coordinate system (IFC georeference)",
+      category: "Export",
+      run: async () => {
+        const { openGeorefDialog } = await import("../export/georef-ui");
+        const r = await openGeorefDialog();
+        if (r.changed || r.message) notify(r.changed ? "success" : "info", r.message, { timeout: 5000 });
+      },
+    });
     registerCommand({
       id: "rg-gis-inspect",
       label: "GIS: inspect point coordinates",
