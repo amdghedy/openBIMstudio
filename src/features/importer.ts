@@ -27,7 +27,7 @@ import {
   recenterSceneNow, resetOffsets, setRecenterEnabled,
 } from "./camera-tools";
 import { refreshModelSelectionUI } from "./clash";
-import { uiAlert } from "../core/notify";
+import { uiAlert, notify } from "../core/notify";
 import { fmtNumber } from "../core/region";
 import { pauseRenderLoop } from "../core/renderer-lifecycle";
 
@@ -88,6 +88,7 @@ type ImportStatus =
   | "done" | "failed" | "cancelled" | "skipped";
 
 import { buildInteropReport, formatInteropReport, type IfcInteropReport } from "../modules/ifc-semantics/interop-report";
+import { adoptGeorefFromIfcBytes } from "../modules/export/ifc-georef";
 import { buildImportFidelityReport } from "../modules/ifc-semantics/per-entity-report";
 import {
   computeImportTimeoutMs,
@@ -97,6 +98,13 @@ import {
   IfcImportTimeoutError,
   ImportTimeout,
 } from "../modules/ifc-semantics/import-timeout";
+
+/** Georeference carried by the file (IfcProjectedCRS + IfcMapConversion): adopt it when the project has none, tell the user either way. */
+function adoptFileGeoref(fileName: string, bytes: Uint8Array): void {
+  const r = adoptGeorefFromIfcBytes(bytes, fileName);
+  if (r.message) notify(r.action === "adopted" ? "success" : "warn", r.message);
+  for (const p of r.problems) console.warn(`[importer] georef · ${fileName}: ${p}`);
+}
 
 /**
  * Attach the per-entity fidelity report (#106) to an inventory report.
@@ -1382,6 +1390,7 @@ async function runTask(t: ImportTask) {
         try {
           const cacheBytes = new Uint8Array(await t.file.arrayBuffer());
           t.interop = attachFidelity(buildInteropReport(t.file.name, cacheBytes), cacheBytes);
+          adoptFileGeoref(t.file.name, cacheBytes);
         } catch { /* optional */ }
         refreshTaskRow(t);
         console.log(`[importer] FRAG cache hit · ${t.file.name} · ${(cached.byteLength / (1024 * 1024)).toFixed(1)} MB`);
@@ -1474,6 +1483,7 @@ async function runTask(t: ImportTask) {
       // Per-entity interop report: one linear scan of the STEP instance table,
       // plus the per-entity fidelity pass (#106) attached to the same report.
       try { t.interop = attachFidelity(buildInteropReport(t.file.name, bytes), bytes); } catch { /* optional */ }
+      adoptFileGeoref(t.file.name, bytes);
       refreshTaskRow(t);
 
       t.status = "converting"; t.phase = "checking WASM…"; refreshTaskRow(t);

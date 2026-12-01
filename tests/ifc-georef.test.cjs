@@ -93,4 +93,44 @@ t("project holder: set/get/clear, invalid rejected, restore ignores junk", () =>
   assert.equal(G.restoreGeoref(undefined).restored, false); assert.equal(G.getGeoref(), null, "a project without one clears the previous project's");
   assert.ok(/not georeferenced/i.test(G.describeGeoref(null)) && /EPSG:2263/.test(G.describeGeoref(NY)));
 });
+const bytesOf = (text) => new TextEncoder().encode(text);
+t("import: a georeferenced IFC gives its coordinate system to a project that has none", () => {
+  G.restoreGeoref(undefined);
+  const r = G.adoptGeorefFromIfcBytes(bytesOf(exp({ georef: NY }).text), "site.ifc");
+  assert.equal(r.action, "adopted");
+  assert.equal(G.getGeoref().crsName, "EPSG:2263");
+  assert.equal(G.getGeoref().unit, "ussurveyfoot");
+  assert.ok(/site\.ifc/.test(r.message) && /EPSG:2263/.test(r.message), r.message);
+});
+t("import: an existing project coordinate system is never overwritten, and the user is told", () => {
+  G.restoreGeoref(UTM);
+  const r = G.adoptGeorefFromIfcBytes(bytesOf(exp({ georef: NY }).text), "other.ifc");
+  assert.equal(r.action, "kept");
+  assert.equal(G.getGeoref().crsName, "EPSG:32618");
+  assert.ok(/EPSG:2263/.test(r.message) && /EPSG:32618/.test(r.message) && /not shifted/.test(r.message), r.message);
+});
+t("import: the same coordinate system again is silent", () => {
+  G.restoreGeoref(NY);
+  const r = G.adoptGeorefFromIfcBytes(bytesOf(exp({ georef: NY }).text), "same.ifc");
+  assert.equal(r.action, "none"); assert.equal(r.message, "");
+});
+t("import: non-georeferenced, IFC2X3, empty and hostile bytes change nothing and never throw", () => {
+  G.restoreGeoref(undefined);
+  for (const text of [exp({}).text, exp({ schema: "IFC2X3" }).text, "", "IFCMAPCONVERSION(", "#1=IFCMAPCONVERSION(#9,#9,1.,2.,3.,1.,0.,1.);"]) {
+    const r = G.adoptGeorefFromIfcBytes(bytesOf(text), "x.ifc");
+    assert.equal(r.action, "none", text.slice(0, 30)); assert.equal(G.getGeoref(), null);
+  }
+  assert.equal(G.adoptGeorefFromIfcBytes(new Uint8Array(10), "big.ifc", 5).action, "none", "over the size cap is skipped");
+  assert.equal(G.ifcBytesMayHaveGeoref(bytesOf(exp({ georef: UTM }).text)), true);
+  assert.equal(G.ifcBytesMayHaveGeoref(bytesOf(exp({}).text)), false);
+});
+t("import: a real third-party georeferenced IFC (Gymzaal Amersfoort) is read, in the file's own units", () => {
+  const f = path.join(root, "tests", "fixtures", "ifc-corpus", "third-party", "gymzaal-amersfoort.ifc");
+  const text = fs.readFileSync(f, "utf8");
+  const read = G.readGeorefFromIfc(text);
+  G.restoreGeoref(undefined);
+  const r = G.adoptGeorefFromIfcBytes(bytesOf(text), "gymzaal-amersfoort.ifc");
+  if (read.georef) { assert.equal(r.action, "adopted"); assert.equal(G.getGeoref().crsName, read.georef.crsName); }
+  else { assert.equal(r.action, "none"); console.log("    (file has no usable IfcMapConversion: " + read.problems.join(" | ") + ")"); }
+});
 console.log(`${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
