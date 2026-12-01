@@ -14,6 +14,7 @@
 import * as THREE from "three";
 import { ctx } from "../../core/context";
 import { notify } from "../../core/notify";
+import { fmtLength } from "../../core/units";
 
 type Any = Record<string, any>;
 
@@ -310,7 +311,7 @@ function applyGhostToObject(obj: THREE.Object3D, key: string, opacity: number): 
   };
   notify(
     "info",
-    `Size ${size.x.toFixed(2)} × ${size.y.toFixed(2)} × ${size.z.toFixed(2)} m · diag ${size.length().toFixed(2)} m`,
+    `Size ${fmtLength(size.x)} × ${fmtLength(size.y)} × ${fmtLength(size.z)} · diag ${fmtLength(size.length())}`,
   );
   return report;
 }

@@ -3,6 +3,7 @@
  */
 import { ctx } from "../../core/context";
 import { notify } from "../../core/notify";
+import { fmtLength } from "../../core/units";
 import { createM2Element, type StairShape } from "./m2-tools";
 import type { Vec2 } from "./m2-geometry";
 
@@ -86,7 +87,7 @@ export function placeStairsBetweenLevels(opts?: {
   } catch { /* */ }
   notify(
     "success",
-    `Stairs ${base.name ?? "L1"} → ${above.name ?? "L2"} · rise ${rise.toFixed(2)} m · run ${runLen.toFixed(2)} m`,
+    `Stairs ${base.name ?? "L1"} → ${above.name ?? "L2"} · rise ${fmtLength(rise)} · run ${fmtLength(runLen)}`,
   );
   return el;
 }
