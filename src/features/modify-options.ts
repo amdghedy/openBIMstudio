@@ -1,7 +1,9 @@
 /** Options bar for a selection (RVT "Modify | Walls" options row): edit the dimensions of ALL selected
- *  elements at once. A value shown blank ("-") means the selection has different values. Units: metres. */
+ *  elements at once. A value shown blank ("-") means the selection has different values.
+ *  Lengths are stored in metres and shown / edited in the project's display unit. */
 import { getSelectedIds, getElementById, editSelectedParams } from "./authoring";
 import { ctx } from "../core/context";
+import { units } from "../core/units";
 import type { ModifyTabElement, SelectionSnapshotData } from "../shell/modify-tab-model";
 
 type El = NonNullable<ReturnType<typeof getElementById>>;
@@ -86,13 +88,14 @@ function field(title: string, label: string, value: number | null, apply: (v: nu
   const input = document.createElement("input");
   input.type = "number"; input.step = "0.01"; input.title = title; input.style.width = "66px";
   if (min != null) input.min = String(min);
-  input.value = value == null ? "" : String(Math.round(value * 10000) / 10000);
+  input.value = value == null ? "" : String(Math.round(units.lengthToDisplay(value) * 10000) / 10000);
   input.placeholder = "-";
   const commit = () => {
     if (input.value === "") return;
     const v = Number(input.value);
-    if (!Number.isFinite(v) || (min != null && v < min)) { input.value = value == null ? "" : String(value); return; }
-    apply(v);
+    const si = units.lengthFromDisplay(v);
+    if (!Number.isFinite(v) || (min != null && si < min)) { input.value = value == null ? "" : String(Math.round(units.lengthToDisplay(value) * 10000) / 10000); return; }
+    apply(si);
   };
   input.onchange = commit;
   input.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") { commit(); input.blur(); } };
@@ -120,15 +123,15 @@ export function buildModifyOptions(bar: HTMLElement): boolean {
   const w = common(els, (e) => (typeof e.params.thickness === "number" ? e.params.thickness : undefined));
   if (w !== undefined) {
     const both = types.every((t) => ROUND.has(t) || t === "slab");
-    bar.append(...field(`${wLabel} (m)`, wLabel + ":", w, (v) => run(both ? { thickness: v, height: v } : { thickness: v }, wLabel), 0.005));
+    bar.append(...field(`${wLabel} (${units.lengthUnitSuffix()})`, wLabel + ":", w, (v) => run(both ? { thickness: v, height: v } : { thickness: v }, wLabel), 0.005));
   }
   const hLabel = t0 ? (HEIGHT_LABEL[t0] ?? "Height") : "Height";
   const hideH = types.every((t) => ROUND.has(t) || t === "slab");
   const h = common(els, (e) => (typeof e.params.height === "number" ? e.params.height : undefined));
-  if (h !== undefined && !hideH && hLabel) bar.append(...field(`${hLabel} (m)`, hLabel + ":", h, (v) => run({ height: v }, hLabel), 0.005));
+  if (h !== undefined && !hideH && hLabel) bar.append(...field(`${hLabel} (${units.lengthUnitSuffix()})`, hLabel + ":", h, (v) => run({ height: v }, hLabel), 0.005));
   const elevLabel = types.every((t) => MEP.has(t)) ? "Middle elevation:" : "Elevation:";
   const z = common(els, (e) => (typeof e.params.elevation === "number" ? e.params.elevation : 0));
-  if (z !== undefined) bar.append(...field("Elevation of the base (walls, columns, beams) or the centre line (MEP), in metres", elevLabel, z, (v) => run({ elevation: v }, "Elevation")));
+  if (z !== undefined) bar.append(...field("Elevation of the base (walls, columns, beams) or the centre line (MEP), in " + units.lengthUnitSuffix(), elevLabel, z, (v) => run({ elevation: v }, "Elevation")));
   if (pinned) { const n = document.createElement("span"); n.className = "obs-rv-label"; n.textContent = `${pinned} pinned`; n.style.color = "#fbbf24"; bar.append(n); }
   return true;
 }
