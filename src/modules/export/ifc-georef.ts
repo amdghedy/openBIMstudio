@@ -216,3 +216,58 @@ export function describeGeoref(g: Georef | null): string {
   const u = UNIT_LABEL[g.unit];
   return `${g.crsName}${g.crsDescription ? ` (${g.crsDescription})` : ""} — model origin at E ${g.eastings} / N ${g.northings} / H ${g.orthogonalHeight} ${u}${g.rotationDeg ? `, rotated ${+g.rotationDeg.toFixed(6)}°` : ""}${g.scale && g.scale !== 1 ? `, scale ${g.scale}` : ""}.`;
 }
+
+/* ───────────────────────────── adopting a file's georeference on import ───────────────────────────── */
+
+/** Cheap byte scan: does this IFC contain an IfcMapConversion at all? Avoids decoding a large file that cannot carry one. */
+export function ifcBytesMayHaveGeoref(bytes: Uint8Array): boolean {
+  const needle = "IFCMAPCONVERSION";
+  const n = needle.length, first = needle.charCodeAt(0);
+  const lim = bytes.length - n;
+  for (let i = 0; i <= lim; i++) {
+    if (bytes[i] !== first) continue;
+    let j = 1;
+    while (j < n && bytes[i + j] === needle.charCodeAt(j)) j++;
+    if (j === n) return true;
+  }
+  return false;
+}
+
+export interface GeorefAdoption {
+  /** adopted = project had none and now has the file's; kept = project already has its own; none = nothing usable in the file. */
+  action: "adopted" | "kept" | "none";
+  georef: Georef | null;
+  message: string;
+  problems: string[];
+}
+
+const sameGeoref = (a: Georef, b: Georef): boolean =>
+  a.crsName === b.crsName && a.unit === b.unit && Math.abs(a.eastings - b.eastings) < 1e-6 && Math.abs(a.northings - b.northings) < 1e-6
+  && Math.abs(a.orthogonalHeight - b.orthogonalHeight) < 1e-6 && Math.abs((a.rotationDeg ?? 0) - (b.rotationDeg ?? 0)) < 1e-6;
+
+/** Pure decision: never overwrites a coordinate system the user (or an earlier file) already set. */
+export function decideGeorefAdoption(existing: Georef | null, read: GeorefRead, fileName: string): GeorefAdoption {
+  if (!read.georef) return { action: "none", georef: null, message: "", problems: read.problems };
+  const g = read.georef;
+  if (!existing) {
+    return { action: "adopted", georef: g, problems: read.problems,
+      message: `Coordinate system taken from ${fileName}: ${describeGeoref(g)} Change it under Export > Project: set coordinate system.` };
+  }
+  if (sameGeoref(existing, g)) return { action: "none", georef: g, message: "", problems: read.problems };
+  return { action: "kept", georef: g, problems: read.problems,
+    message: `${fileName} carries a different coordinate system (${g.crsName}). The project keeps its own (${existing.crsName}); positions were not shifted.` };
+}
+
+/** Read the georeference out of an imported IFC (IFC4) and, when the project has none, adopt it. Never throws. */
+export function adoptGeorefFromIfcBytes(bytes: Uint8Array, fileName: string, maxBytes = 400 * 1024 * 1024): GeorefAdoption {
+  const none: GeorefAdoption = { action: "none", georef: null, message: "", problems: [] };
+  try {
+    if (bytes.length > maxBytes || !ifcBytesMayHaveGeoref(bytes)) return none;
+    const read = readGeorefFromIfc(new TextDecoder("utf-8").decode(bytes));
+    const d = decideGeorefAdoption(current, read, fileName);
+    if (d.action === "adopted" && d.georef) setGeoref(d.georef);
+    return d;
+  } catch (e) {
+    return { ...none, problems: [e instanceof Error ? e.message : String(e)] };
+  }
+}
