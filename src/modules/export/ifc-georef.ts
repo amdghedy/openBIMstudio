@@ -243,7 +243,7 @@ export interface GeorefAdoption {
 
 const sameGeoref = (a: Georef, b: Georef): boolean =>
   a.crsName === b.crsName && a.unit === b.unit && Math.abs(a.eastings - b.eastings) < 1e-6 && Math.abs(a.northings - b.northings) < 1e-6
-  && Math.abs(a.orthogonalHeight - b.orthogonalHeight) < 1e-6 && Math.abs(a.rotationDeg - b.rotationDeg) < 1e-6;
+  && Math.abs(a.orthogonalHeight - b.orthogonalHeight) < 1e-6 && Math.abs((a.rotationDeg ?? 0) - (b.rotationDeg ?? 0)) < 1e-6;
 
 /** Pure decision: never overwrites a coordinate system the user (or an earlier file) already set. */
 export function decideGeorefAdoption(existing: Georef | null, read: GeorefRead, fileName: string): GeorefAdoption {
