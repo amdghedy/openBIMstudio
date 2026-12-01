@@ -66,3 +66,47 @@ test('metre dialog fields show and accept feet in an imperial project, and stay 
 
   expect(errors.filter((e) => !/ResizeObserver/.test(e)), 'no page errors').toEqual([]);
 });
+
+// The real US path: Manage → Units → "Imperial" → Save switches the app to feet-and-inches (applyProjectUnitFamily),
+// then a metre dialog field must show feet-inches text and accept 1'-0".
+test('Project units = Imperial (Manage → Units) puts dialog fields in feet-inches; Metric restores numeric', async ({ page }) => {
+  test.setTimeout(180000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await enterAuthoring(page);
+  // Project Information only opens when a project exists (openProjectInfo returns early otherwise).
+  await page.evaluate(async () => { await (window as any).__OBS_CTX__.features.projects.createProject('Units proof'); });
+
+  const setProjectUnits = async (value: 'imperial' | 'metric') => {
+    await page.locator('button.obs-ribbon__tab[data-tab="manage"]').click();
+    await page.waitForTimeout(350);
+    await page.getByRole('button', { name: 'Units', exact: true }).first().click();
+    const sel = page.locator('#obs-meta-units');
+    await expect(sel).toBeVisible({ timeout: 15000 });
+    await sel.selectOption(value);
+    await page.locator('#obs-project-info-save').click();
+    await expect(sel).toBeHidden({ timeout: 15000 });
+  };
+
+  await setProjectUnits('imperial');
+  await openRcBeam(page);
+  const modal = page.locator('.obs-form-modal');
+  const w = modal.locator('input').nth(0);
+  expect(await w.getAttribute('type')).toBe('text');
+  const wText = await w.inputValue();
+  expect(wText, '0.3 m must read as feet-inches, got ' + wText).toMatch(/^0'-11/);
+  await w.fill('1\'-0"');
+  await modal.locator('input').nth(1).fill('2\'-0"');
+  await modal.locator('input').nth(2).fill('1\'-9"');
+  await modal.getByRole('button', { name: 'Design Check' }).click();
+  await expect(page.getByText('RC Beam Results')).toBeVisible({ timeout: 15000 });
+  await page.keyboard.press('Escape');
+
+  await setProjectUnits('metric');
+  await openRcBeam(page);
+  const m0 = page.locator('.obs-form-modal input').nth(0);
+  expect(await m0.getAttribute('type')).toBe('number');
+  expect(await m0.inputValue()).toBe('0.3');
+
+  expect(errors.filter((e) => !/ResizeObserver/.test(e)), 'no page errors').toEqual([]);
+});
