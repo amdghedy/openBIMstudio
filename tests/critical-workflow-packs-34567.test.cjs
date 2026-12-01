@@ -251,6 +251,7 @@ const stubs = {
 const originalLoad = Module._load;
 Module._load = function (request, parent, isMain) {
   if (request === "../../core/context") return ctxMock;
+  if (request === "../../core/units") return { fmtLength: (m) => `${Number(m).toFixed(3)} m` };
   if (request === "../../core/notify") return { notify: (kind, msg) => notices.push({ kind, msg }) };
   if (request === "../groups/groups") return { groupsStore: { create: ctxMock.ctx.features.groups.create } };
   if (request === "../copy-monitor/copy-monitor") return { copyMonitorStore: { addRule: ctxMock.ctx.features.copyMonitor.addRule } };
