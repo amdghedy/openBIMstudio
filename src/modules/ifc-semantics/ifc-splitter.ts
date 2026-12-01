@@ -211,7 +211,7 @@ export async function* splitIfcParts(
   }
 
   // ── line access with a small read cache ──
-  const CACHE = 32 * 1024;
+  const CACHE = 4 * 1024;
   let cacheBase = -1;
   let cacheBuf: Uint8Array = new Uint8Array(0);
   async function readLineBytes(id: number): Promise<Uint8Array | null> {
