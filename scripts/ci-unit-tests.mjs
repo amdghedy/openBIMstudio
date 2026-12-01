@@ -53,8 +53,9 @@ const skipped = [];
 
 for (const name of scripts) {
   if (!pkg.scripts?.[name]) {
-    skipped.push(name);
-    console.log(`SKIP  ${name}`);
+    // A listed suite whose package.json script vanished (a merge once dropped four) must fail, not silently skip.
+    failed.push(name);
+    console.log(`MISSING  ${name} is listed here but has no package.json script`);
     continue;
   }
   process.stdout.write(`RUN   ${name} ... `);
