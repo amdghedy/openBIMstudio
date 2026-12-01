@@ -79,10 +79,10 @@ t("REAL repository catalog is consistent", () => { const r = spawnSync(process.e
 t("REAL repository counts are pinned (gate sees every registration)", () => {
   const r = spawnSync(process.execPath, [script], { encoding: "utf8" });
   assert.strictEqual(r.status, 0, r.stderr);
-  // 616 registered commands: 477 with a literal id at the call site (incl.
+  // 620 registered commands: 481 with a literal id at the call site (incl.
   // table rows resolved from literal tables) + 139 resolved through
   // indirection (bridge tables, BimCommand catalog, modify map,
-  // fallback-chain tables). 619 catalog entries incl. 3 pattern entries
+  // fallback-chain tables). 623 catalog entries incl. 3 pattern entries
   // for the data-driven templates (clash.scenario.*, level.activate.*,
   // schedule.saved.*). 0 unresolved dynamic sites.
   assert.match(r.stdout, /620 registered commands \(481 literal \+ 139 dynamic\)/);
