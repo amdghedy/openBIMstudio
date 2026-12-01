@@ -421,6 +421,39 @@ t("compat: topo order follows dependencies, not declaration order", () => {
   assert.ok(r.order.indexOf("h") < r.order.indexOf("area"));
 });
 
+t("compat: parameter names containing digits keep their dependency edges", () => {
+  // Regression: identifiersIn() stripped numeric literals textually before
+  // tokenizing, so `P0` became `P` and every parameter name ending in a
+  // digit lost its dependency edge. The graph came back empty, a cycle
+  // among such names was never reported, and a formula chained on a
+  // later-declared formula parameter read that parameter's default
+  // instead of its computed value.
+  const chained = [
+    { name: "Width2", type: "number", scope: "type", default: 0, formula: "= Height1 * 2" },
+    { name: "Height1", type: "number", scope: "type", default: 0, formula: "= Base0 + 1" },
+    { name: "Base0", type: "number", scope: "type", default: 5 },
+  ];
+  const r = eng.evaluateParameters(chained, {});
+  assert.strictEqual(r.errors.length, 0, JSON.stringify(r.errors));
+  assert.strictEqual(r.values.Base0, 5);
+  assert.strictEqual(r.values.Height1, 6);
+  assert.strictEqual(r.values.Width2, 12, "a formula chained on a later-declared formula parameter must use its computed value");
+  assert.deepStrictEqual(r.dependencies, { Width2: ["Height1"], Height1: ["Base0"], Base0: [] });
+  assert.deepStrictEqual(eng.dependentsOf(chained, "Base0"), ["Height1", "Width2"]);
+
+  // A cycle among digit-bearing names is reported, not silently ordered.
+  const cyc = [
+    { name: "A1", type: "number", scope: "type", default: 0, formula: "= B1 + 1" },
+    { name: "B1", type: "number", scope: "type", default: 0, formula: "= A1 + 1" },
+  ];
+  const rc = eng.evaluateParameters(cyc, {});
+  assert.deepStrictEqual(rc.errors.map((e) => e.parameter).sort(), ["A1", "B1"]);
+  assert.match(rc.errors[0].message, /Cycle/);
+
+  // Scientific notation still reads as one number, never as a name.
+  assert.strictEqual(evalOneValue("= 1e-7 * P0", { P0: 3 }), 3e-7);
+});
+
 // ── 5. Dead code stays deleted; registration ───────────────────────────
 t("dead code: formula-engine-enhanced.ts does not exist and is not imported", () => {
   assert.ok(!fs.existsSync(path.join(root, "src/modules/families/formula-engine-enhanced.ts")));
