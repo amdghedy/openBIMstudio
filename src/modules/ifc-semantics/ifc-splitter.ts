@@ -317,11 +317,43 @@ export async function* splitIfcParts(
     }
   };
 
-  interface PartBuf { n: number; chunks: Uint8Array[]; bytes: number; products: number[]; }
+  /**
+   * Per-part byte sink. Lines come from the shared read cache as subarrays,
+   * so holding them would pin every cached block of the whole file in the
+   * heap. Bytes are copied into a small arena that is moved into a Blob
+   * when full: browsers keep Blobs outside the JS heap (disk-backed when
+   * large), so assembling every part of a multi-GB model before the
+   * relationship pass does not need the model's size in RAM.
+   */
+  class PartSink {
+    private blobs: Blob[] = [];
+    private arena: Uint8Array | null = null;
+    private len = 0;
+    private static readonly ARENA = 1 << 20;
+    write(b: Uint8Array): void {
+      if (b.length > PartSink.ARENA) { this.flushArena(); this.blobs.push(new Blob([b.slice()])); return; }
+      if (!this.arena) this.arena = new Uint8Array(PartSink.ARENA);
+      if (this.len + b.length > PartSink.ARENA) this.flushArena();
+      this.arena.set(b, this.len);
+      this.len += b.length;
+    }
+    private flushArena(): void {
+      if (this.arena && this.len) { this.blobs.push(new Blob([this.arena.slice(0, this.len)])); this.len = 0; }
+    }
+    async toBytes(): Promise<Uint8Array> {
+      this.flushArena();
+      const out = new Uint8Array(await new Blob(this.blobs).arrayBuffer());
+      this.blobs = [];
+      this.arena = null;
+      return out;
+    }
+  }
+  interface PartBuf { n: number; sink: PartSink; bytes: number; products: number[]; }
   const parts: PartBuf[] = [];
   async function newPart(): Promise<PartBuf> {
     const hdr = await getHeader();
-    const p: PartBuf = { n: parts.length + 1, chunks: [hdr], bytes: hdr.length, products: [] };
+    const p: PartBuf = { n: parts.length + 1, sink: new PartSink(), bytes: hdr.length, products: [] };
+    p.sink.write(hdr);
     parts.push(p);
     return p;
   }
@@ -359,7 +391,7 @@ export async function* splitIfcParts(
     for (const id of pending) {
       const lb = await readLineBytes(id);
       if (!lb) continue;
-      p.chunks.push(lb, NL);
+      p.sink.write(lb); p.sink.write(NL);
       p.bytes += lb.length + 1;
     }
     pending.length = 0;
@@ -420,11 +452,11 @@ export async function* splitIfcParts(
       for (const id of extra) {
         const lb = await readLineBytes(id);
         if (!lb) continue;
-        p.chunks.push(lb, NL);
+        p.sink.write(lb); p.sink.write(NL);
         p.bytes += lb.length + 1;
       }
       const rb = latin1Bytes(rewritten);
-      p.chunks.push(rb, NL);
+      p.sink.write(rb); p.sink.write(NL);
       p.bytes += rb.length + 1;
       relCount[p.n - 1]++;
       writtenRel.add(`${rid}:${p.n}`);
@@ -443,13 +475,10 @@ export async function* splitIfcParts(
 
   const endSec = latin1Bytes("ENDSEC;\nEND-ISO-10303-21;\n");
   for (const p of parts) {
-    p.chunks.push(endSec);
+    p.sink.write(endSec);
     p.bytes += endSec.length;
-    const out = new Uint8Array(p.bytes);
-    let w = 0;
-    for (const c of p.chunks) { out.set(c, w); w += c.length; }
+    const out = await p.sink.toBytes();
     onProgress({ frac: p.n / parts.length, phase: `part ${p.n}/${parts.length} ready` });
     yield { index: p.n, bytes: out, products: p.products.length, rels: relCount[p.n - 1] };
-    p.chunks.length = 0; // release chunk references
   }
 }
