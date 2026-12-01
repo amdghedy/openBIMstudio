@@ -27,7 +27,7 @@ for (const f of ["src/style.css", "src/styles.css"]) {
   const i = css.indexOf("@media (min-width: 1400px)");
   assert.ok(i >= 0, `${f}: wide-screen bar rule missing`);
   const rule = css.slice(i, css.indexOf("\n}", i));
-  assert.match(rule, /left:\s*8px/, `${f}: bars anchor left on wide screens`);
+  assert.match(rule, /inset-inline-start:\s*8px/, `${f}: bars anchor to the inline-start edge on wide screens (logical property, mirrors in RTL)`);
   assert.match(rule, /max-width:\s*calc\(100% - 600px\)/, `${f}: bars leave room for a docked panel`);
   assert.match(rule, /flex-wrap:\s*wrap/, `${f}: options bar wraps`);
 }
