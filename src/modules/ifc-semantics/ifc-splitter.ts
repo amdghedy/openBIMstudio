@@ -212,11 +212,15 @@ export async function* splitIfcParts(
 
   // ── line access with a small read cache ──
   const CACHE = 4 * 1024;
-  // Blob.slice().arrayBuffer() costs ~0.2 ms per call in a browser, and the
-  // closure walk does hundreds of thousands of scattered lookups. Read in
-  // aligned blocks and keep a small LRU so neighbouring entities hit memory.
-  const BLOCK = 256 * 1024;
-  const MAX_BLOCKS = 64;
+  // Blob.slice().arrayBuffer() is not free: on a deployed origin a 256 KB
+  // read of a local file measured ~215 ms (vs ~1 ms on a localhost page),
+  // so the per-call overhead, not the bytes, is what a large split pays for.
+  // Measured on the live site with a 150 MB / 80,000-product IFC: 1,155 block
+  // reads of 256 KB = 441 s inside arrayBuffer(), 90% of the split's wall
+  // time. 4 MB blocks cut that to ~79 reads for the same file, and the cache
+  // stays bounded at 32 MB.
+  const BLOCK = 4 * 1024 * 1024;
+  const MAX_BLOCKS = 8;
   const blocks = new Map<number, Uint8Array>();
   async function getBlock(bi: number): Promise<Uint8Array> {
     const hit = blocks.get(bi);
