@@ -331,6 +331,13 @@ function renderPlanViewProperties() {
   const num = (value:number, step=0.1, onChange:(v:number)=>void) => {
     const i=document.createElement("input"); i.type="number"; i.step=String(step); i.value=String(value); i.style.cssText="width:100%;box-sizing:border-box;border:1px solid #d1d5db;padding:4px;font:12px system-ui"; i.onchange=()=>onChange(Number(i.value)); return i;
   };
+  // View Range values are stored in metres; show and edit them in the project's length unit.
+  const lenNum = (valueM:number, step:number, onChange:(m:number)=>void) => {
+    const i=num(Math.round(units.lengthToDisplay(valueM)*10000)/10000, step, ()=>{});
+    i.title=`Length in ${units.lengthUnitSuffix()}`;
+    i.onchange=()=>{ const v=Number(i.value); if(Number.isFinite(v)) onChange(units.lengthFromDisplay(v)); };
+    return i;
+  };
   const check = (value:boolean,onChange:(v:boolean)=>void) => {
     const i=document.createElement("input"); i.type="checkbox"; i.checked=value; i.onchange=()=>onChange(i.checked); return i;
   };
@@ -353,10 +360,11 @@ function renderPlanViewProperties() {
   row("Underlay", select([["None","None"],["Below","Below"]], planUnderlay, v=>{ planUnderlay=v as "None" | "Below"; void refreshUnderlayAndRender(); }));
 
   section("View Range");
-  row("Cut Plane", num(cutHeight,0.05,v=>{ if(Number.isFinite(v)){cutHeight=v; cutSlider.value=String(v); cutLabel.textContent=`Cut: ${fmtLength(v)}`; void regenerate(); }}));
-  row("Bottom", num(planViewRangeBottom,0.05,v=>{ planViewRangeBottom=Math.max(-20,v); void regenerate(); }));
-  row("Top", num(planViewRangeTop,0.05,v=>{ planViewRangeTop=Math.max(0.05,v); void regenerate(); }));
-  row("View Depth", num(planViewRangeDepth,0.1,v=>{ planViewRangeDepth=Math.max(0.1,v); void regenerate(); }));
+  const sfx = ` (${units.lengthUnitSuffix()})`;
+  row("Cut Plane"+sfx, lenNum(cutHeight,0.05,v=>{ if(Number.isFinite(v)){cutHeight=v; cutSlider.value=String(v); cutLabel.textContent=`Cut: ${fmtLength(v)}`; void regenerate(); }}));
+  row("Bottom"+sfx, lenNum(planViewRangeBottom,0.05,v=>{ planViewRangeBottom=Math.max(-20,v); void regenerate(); }));
+  row("Top"+sfx, lenNum(planViewRangeTop,0.05,v=>{ planViewRangeTop=Math.max(0.05,v); void regenerate(); }));
+  row("View Depth"+sfx, lenNum(planViewRangeDepth,0.1,v=>{ planViewRangeDepth=Math.max(0.1,v); void regenerate(); }));
 
   section("Annotations");
   row("Dimension Type", dimTypeSelect.cloneNode(true) as HTMLElement);
@@ -5763,6 +5771,7 @@ export function togglePlanView() {
     populateLevels();
     // units.boot() reads the saved unit config without emitting, after this panel was built; refresh on open.
     cutLabel.textContent = `Cut: ${fmtLength(cutHeight)}`;
+    if (planPropsHeader.textContent?.includes("View Properties")) renderPlanViewProperties();
     // G9: the open plan is the active view, so the View tab Crop buttons
     // (which follow the active view) act on this plan.
     setCropActiveView(PLAN_CROP_ID);
