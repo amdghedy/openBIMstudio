@@ -76,6 +76,43 @@ export interface SplitOptions {
 }
 
 const CHUNK = 32 * 1024 * 1024;
+/**
+ * Longest stretch of synchronous parse work before the splitter hands the tab
+ * back to the browser. Indexing a 150 MB model scans ~1.3M lines; without this
+ * the whole pass is one task and the tab cannot paint or take input for the
+ * duration (a live 150 MB import showed ~47 s before the first part started).
+ */
+const SLICE_MS = 12;
+
+/**
+ * Hand control back to the event loop.
+ *
+ * `await` on a resolved promise only drains microtasks — the browser still
+ * never gets a frame. A macrotask does. `scheduler.yield()` is the cheap path
+ * where it exists; MessageChannel posts a macrotask without the 4 ms nested
+ * `setTimeout(0)` clamp, which matters when a pass yields hundreds of times.
+ */
+const yieldToUi: () => Promise<void> = (() => {
+  const g: any = globalThis as any;
+  if (g.scheduler && typeof g.scheduler.yield === "function") return () => g.scheduler.yield();
+  // Node (tests): setImmediate is a macrotask with no clamp and no lingering handle.
+  if (typeof g.setImmediate === "function") return () => new Promise<void>((r) => g.setImmediate(r));
+  if (typeof MessageChannel === "function") {
+    let ch: MessageChannel | null = null;
+    let resolve: (() => void) | null = null;
+    return () => new Promise<void>((r) => {
+      if (!ch) {
+        ch = new MessageChannel();
+        ch.port1.onmessage = () => { const f = resolve; resolve = null; f?.(); };
+      }
+      resolve = r;
+      ch.port2.postMessage(0);
+    });
+  }
+  return () => new Promise<void>((r) => setTimeout(r, 0));
+})();
+
+const nowMs = (): number => (typeof performance !== "undefined" ? performance.now() : Date.now());
 const REL_OK = /^IFCREL(DEFINESBYPROPERTIES|CONTAINEDINSPATIALSTRUCTURE|AGGREGATES|DEFINESBYTYPE|ASSOCIATESMATERIAL)$/;
 const SKIP = new Set([
   "IFCCARTESIANPOINT", "IFCPOLYLOOP", "IFCFACEOUTERBOUND", "IFCFACE", "IFCDIRECTION", "IFCPROPERTYSINGLEVALUE",
@@ -162,6 +199,8 @@ export async function* splitIfcParts(
       let lastNl = text.lastIndexOf("\n");
       if (pos + n < size && lastNl < 0) { carry = text; pos += n; continue; }
       const end = pos + n < size ? lastNl + 1 : L;
+      let sliceStart = nowMs();
+      let sinceCheck = 0;
       while (i < end) {
         let j = text.indexOf("\n", i);
         if (j < 0 || j >= end) j = end;
@@ -193,6 +232,11 @@ export async function* splitIfcParts(
           }
         }
         i = j + 1;
+        // Every 1024 lines, give the browser a frame if this slice has run long.
+        if ((++sinceCheck & 0x3ff) === 0 && nowMs() - sliceStart >= SLICE_MS) {
+          await yieldToUi();
+          sliceStart = nowMs();
+        }
       }
       carry = text.slice(end);
       carryStart = baseOff + end;

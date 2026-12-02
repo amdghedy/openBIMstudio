@@ -298,6 +298,29 @@ t("Blob source (the browser path) splits the larger file with full coverage", as
   assert.ok(parts.length >= 2);
 });
 
+t("indexing hands the tab back to the browser (a macrotask runs during the pass)", async () => {
+  // The index pass scans every line of the file. A live 150 MB import spent
+  // ~47 s there before the first part started, and the tab could not paint
+  // during it. Prove the pass yields to the event loop: `turns` can only move
+  // if a macrotask ran, and the only await before the first "indexing"
+  // progress report is the chunk read (a resolved promise, microtask only).
+  const { text } = buildIfc(2600, 3500);
+  let turns = 0;
+  let timer = null;
+  const tick = () => { turns++; timer = setTimeout(tick, 0); };
+  timer = setTimeout(tick, 0);
+  let turnsAtFirstIndex = -1;
+  try {
+    for await (const _ of splitter.splitIfcParts(splitter.bytesSource(latin1(text)), {
+      partMB: 2,
+      onProgress: (p) => { if (p.phase === "indexing" && turnsAtFirstIndex < 0) turnsAtFirstIndex = turns; },
+    })) { /* drain */ }
+  } finally {
+    clearTimeout(timer);
+  }
+  assert.ok(turnsAtFirstIndex > 0, `indexing yielded to the event loop (turns=${turnsAtFirstIndex})`);
+});
+
 t("test registered in package.json and CI manifest", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
   assert.strictEqual(pkg.scripts["test:ifc-splitter"], "node tests/ifc-splitter.test.cjs");
