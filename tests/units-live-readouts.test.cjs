@@ -26,4 +26,10 @@ t("plan canvas level tag and level chip follow the project length unit", () => {
   const chip = rd("src/features/level-chip.ts");
   assert(/sign \+ fmtLength\(v\)/.test(chip) && !/toFixed\(2\) \+ " m"/.test(chip));
 });
+t("ribbon Level input converts metres to the project unit and back", () => {
+  const r = rd("src/shell/ribbon.ts");
+  assert(/units\.lengthToDisplay\(m\)/.test(r) && /units\.lengthFromDisplay\(v\)/.test(r));
+  assert(r.includes("Current level elevation (${units.lengthUnitSuffix()})") && !r.includes('"Current level elevation (m)"'));
+  assert(/units\.onChange\(refresh\)/.test(r));
+});
 console.log(`units-live-readouts: ${n} passed`);
