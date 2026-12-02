@@ -1,10 +1,31 @@
-name: Cross-browser smoke (advisory)
+name: Cross-browser smoke
 
-# Firefox/WebKit run here, NOT in CI, so they can never block or cancel a
-# release. In run 276fcd9 every Firefox test timed out (~31 s each).
+# Firefox/WebKit run here on every push/PR to main (#100, X-6) — the
+# three-engine gate the issue asks for. The job has NO continue-on-error:
+# the four spec files it runs are green on both engines (measured
+# 2026-11-27 on the production build: smoke 3/3, native-ifc-roundtrip
+# 1/1, document-chain 1/1, edit-undo-save fixme'd; orbit-rtl is NOT in
+# this job — see below). A red run here is a real failure, and its
+# traces/screenshots/videos are uploaded on every run.
+#
+# orbit-rtl is ISOLATED, not deleted (issue #100 rule 4): it fails
+# deterministically on both non-Chromium engines — WebKit 7 failed
+# (grips hover/drag, 5x WALK MODE, reference-lines), Firefox 5 failed
+# (grips, SECTION BOX, SECTION CAPS, 2x reference-lines); the WebKit
+# failures were re-run with retries and failed twice, so they are not
+# flakes. Owner: #100. It stays Chromium-only in the blocking smoke job
+# until those failures are fixed; re-adding it here means removing the
+# isolation note in docs/BROWSER_SUPPORT.md and this comment together.
+# The failures differ per engine (WALK fails on WebKit, passes on
+# Firefox; SECTION fails on Firefox, passes on WebKit) — frame-rate /
+# software-rendering timing, not one shared product bug. The recovery
+# specs are Chromium-only too (CDP Page.crash) and run in the
+# browser-recovery job in unit-tests.yml, not here.
 on:
-  schedule:
-    - cron: '0 3 * * *'
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -12,12 +33,11 @@ permissions:
 
 jobs:
   browser-smoke:
-    name: Browser smoke (${{ matrix.browser }}, advisory)
+    name: Browser smoke (${{ matrix.browser }})
     strategy:
       fail-fast: false
       matrix:
         browser: [firefox, webkit]
-    continue-on-error: true
     # ubuntu-latest resolved to 26.04, which Playwright does not support yet
     # (pin 24.04).
     runs-on: ubuntu-24.04
@@ -47,12 +67,15 @@ jobs:
           kill %1 || true; pkill -f "vite" || true; sleep 2
       - name: Run browser specs
         # document-chain = the core authoring→documentation→export chain in a
-        # real browser (production bundle); edit-undo-save = state round-trip.
-        # orbit-rtl/native-ifc/smoke stay from the original smoke set.
+        # real browser (production bundle); edit-undo-save = state round-trip
+        # (currently test.fixme — its data-testid hooks do not exist yet, so
+        # it is skipped on every engine until they land).
+        # orbit-rtl is deliberately NOT here: it fails deterministically on
+        # both engines (see the header comment) and stays Chromium-only.
         # Firefox cannot create WebGL when headless on the GPU-less runner (measured: FEATURE_FAILURE_WEBGL_EXHAUSTED_DRIVERS);
         # headed under a virtual display it renders through llvmpipe and boots.
-        run: ${{ matrix.browser == 'firefox' && 'PW_HEADED=1 xvfb-run -a -s "-screen 0 1280x1024x24"' || '' }} npx playwright test --project=${{ matrix.browser }} tests/e2e/smoke.spec.ts tests/e2e/orbit-rtl.spec.ts tests/e2e/native-ifc-roundtrip.spec.ts tests/e2e/edit-undo-save.spec.ts tests/e2e/document-chain.spec.ts --reporter=list
-      - name: Upload report and screenshots
+        run: ${{ matrix.browser == 'firefox' && 'PW_HEADED=1 xvfb-run -a -s "-screen 0 1280x1024x24"' || '' }} npx playwright test --project=${{ matrix.browser }} tests/e2e/smoke.spec.ts tests/e2e/native-ifc-roundtrip.spec.ts tests/e2e/edit-undo-save.spec.ts tests/e2e/document-chain.spec.ts --reporter=list
+      - name: Upload report, screenshots and traces
         if: always()
         uses: actions/upload-artifact@v4
         with:

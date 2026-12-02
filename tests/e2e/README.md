@@ -18,7 +18,11 @@ blocking `browser-smoke` job (smoke, orbit/RTL, native IFC, document-chain,
 save-flow, CAD editor and family specs) and the `browser-recovery` job
 (`crash-recovery`, `recovery`, `recovery-checkpoints`,
 `recovery-manual-open` — genuine renderer crashes + journal replay, #101;
-Chromium only, since `Page.crash` is CDP). Firefox/WebKit run advisory in
-`.github/workflows/cross-browser.yml` (nightly + manual). CAD-only specs also
-run on CAD paths in `.github/workflows/cad-e2e.yml`. The browser gate is
-blocking; traces, screenshots and reports are retained on every run.
+Chromium only, since `Page.crash` is CDP). Firefox/WebKit run the green
+cross-browser set (`smoke`, `native-ifc-roundtrip`, `edit-undo-save`,
+`document-chain`) on every push/PR through
+`.github/workflows/cross-browser.yml` with no `continue-on-error`;
+`orbit-rtl` is isolated to Chromium there (deterministic failures on both
+engines — see `docs/BROWSER_SUPPORT.md`). CAD-only specs also run on CAD
+paths in `.github/workflows/cad-e2e.yml`. The browser gate is blocking;
+traces, screenshots, videos and reports are retained on every run.
