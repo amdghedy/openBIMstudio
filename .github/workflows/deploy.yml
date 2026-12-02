@@ -23,12 +23,43 @@ concurrency:
 # remains available for an intentional operator-triggered deployment.
 
 jobs:
+  # A deploy that finishes after a newer commit has landed would republish the
+  # older build over it. Workers Builds (the Cloudflare Git integration) also
+  # publishes this Worker and is much faster than this job, so a stale deploy
+  # here is a real rollback, not a theoretical one. Deploy only while the commit
+  # being deployed is still main's head; a superseded commit is covered by the
+  # newer commit's own CI run and deploy.
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      is_head: ${{ steps.check.outputs.is_head }}
+    steps:
+      - name: Is this commit still main's head?
+        id: check
+        shell: bash
+        run: |
+          target='${{ github.event.workflow_run.head_sha || github.sha }}'
+          head=$(git ls-remote "https://github.com/${{ github.repository }}.git" refs/heads/main | cut -f1)
+          echo "deploy target: $target"
+          echo "main head:     $head"
+          if [ -n "$head" ] && [ "$target" = "$head" ]; then
+            echo "is_head=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_head=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Superseded by $head — skipping this deploy; the newer commit deploys instead."
+          fi
+
   deploy:
+    needs: guard
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      needs.guard.outputs.is_head == 'true' &&
       (
-        github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.event == 'push'
+        github.event_name == 'workflow_dispatch' ||
+        (
+          github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.event == 'push'
+        )
       )
     runs-on: ubuntu-latest
     timeout-minutes: 30
