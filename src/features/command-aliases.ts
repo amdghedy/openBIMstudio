@@ -438,3 +438,5 @@ export function openCadCommandList(commands: AliasRow[]): void {
   document.body.appendChild(listHost);
   search.focus();
 }
+
+// command list: see ? / HELP
