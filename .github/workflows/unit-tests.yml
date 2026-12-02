@@ -12,7 +12,11 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # PR runs still cancel superseded pushes to the same branch to save runner
+  # minutes. Main-branch runs must never be cancelled: Deploy Worker is a
+  # workflow_run on this workflow finishing successfully on a push to main, so
+  # a cancelled run means the merge never reaches the deployed site.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   quality:
@@ -263,7 +267,8 @@ jobs:
         # other on the 2-core SwiftShader runner; they are fast again now
         # that reboots use a fresh context from the captured crash-window
         # storageState (see recovery.spec.ts), so serial costs ~10 min.
-        run: npx playwright test --project=chromium --workers=1 tests/e2e/edit-undo-save.spec.ts tests/e2e/recovery.spec.ts tests/e2e/crash-recovery.spec.ts tests/e2e/recovery-checkpoints.spec.ts tests/e2e/recovery-manual-open.spec.ts --reporter=list
+        # Crash specs kill the renderer on purpose; collecting a trace of a dead page (retain-on-failure, added in 8f860f0d) stalled each one for ~5 min.
+        run: npx playwright test --project=chromium --workers=1 --trace=off tests/e2e/edit-undo-save.spec.ts tests/e2e/recovery.spec.ts tests/e2e/crash-recovery.spec.ts tests/e2e/recovery-checkpoints.spec.ts tests/e2e/recovery-manual-open.spec.ts --reporter=list
 
       - name: Upload report and screenshots
         if: always()
