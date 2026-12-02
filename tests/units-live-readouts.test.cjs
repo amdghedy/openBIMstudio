@@ -32,4 +32,10 @@ t("ribbon Level input converts metres to the project unit and back", () => {
   assert(r.includes("Current level elevation (${units.lengthUnitSuffix()})") && !r.includes('"Current level elevation (m)"'));
   assert(/units\.onChange\(refresh\)/.test(r));
 });
+t("plan View Range inputs convert metres to the project length unit", () => {
+  const p = rd("src/features/plan-view-panel.ts");
+  assert(/units\.lengthToDisplay\(valueM\)/.test(p) && /units\.lengthFromDisplay\(v\)/.test(p));
+  for (const l of ["Cut Plane", "Bottom", "Top", "View Depth"]) assert(p.includes(`row("${l}"+sfx, lenNum(`), l);
+  assert(!/row\("Cut Plane", num\(/.test(p));
+});
 console.log(`units-live-readouts: ${n} passed`);
