@@ -341,6 +341,14 @@ await step("authoring", () => setupAuthoring());
 // and expose a features api — they read authoring lazily per call.
 await step("critical-workflow-pack-5", async () => (await import("./modules/bim-gaps/critical-workflow-pack-5")).setupCriticalWorkflowPack5());
 await step("critical-workflow-pack-8", async () => (await import("./modules/bim-gaps/critical-workflow-pack-8")).setupCriticalWorkflowPack8());
+// Packs 1-4, 6 and 7 — schedules/tags/sheets, worksets, MEP and the remaining workflow commands. Same reason as 5/8-14: setupBimGaps()
+// is never invoked. Their setups only register palette commands and a features api (no listeners, timers or patches).
+await step("critical-workflow-pack-1", async () => (await import("./modules/bim-gaps/critical-workflow-pack")).setupCriticalWorkflowPack());
+await step("critical-workflow-pack-2", async () => (await import("./modules/bim-gaps/critical-workflow-pack-2")).setupCriticalWorkflowPack2());
+await step("critical-workflow-pack-3", async () => (await import("./modules/bim-gaps/critical-workflow-pack-3")).setupCriticalWorkflowPack3());
+await step("critical-workflow-pack-4", async () => (await import("./modules/bim-gaps/critical-workflow-pack-4")).setupCriticalWorkflowPack4());
+await step("critical-workflow-pack-6", async () => (await import("./modules/bim-gaps/critical-workflow-pack-6")).setupCriticalWorkflowPack6());
+await step("critical-workflow-pack-7", async () => (await import("./modules/bim-gaps/critical-workflow-pack-7")).setupCriticalWorkflowPack7());
 // Packs 9 and 10 — the 3D View commands (hide/isolate/section/zoom/wireframe/ortho/grids/levels/measure).
 // Same reason as 5/8/11-14: setupBimGaps() is never invoked, so without these steps the commands never existed in the app.
 await step("critical-workflow-pack-9", async () => (await import("./modules/bim-gaps/critical-workflow-pack-9")).setupCriticalWorkflowPack9());
