@@ -9,6 +9,7 @@
  * single-sided surfaces show the same colour on their back side. Transparent materials are left alone.
  */
 import * as THREE from "three";
+import { forceFrame } from "../core/force-frame";
 import { ctx } from "../core/context";
 import { registerCommand } from "./command-palette";
 
@@ -67,6 +68,9 @@ export function syncSectionCaps(sectionBoxOn: boolean): void {
   wantActive = sectionBoxOn;
   if (sectionBoxOn && pref) for (const m of modelMaterials()) patchMaterial(m);
   else restoreAll();
+  // Patched/restored materials only reach the screen on the next frame, and the
+  // world draws on demand: draw one here so caps on/off is visible immediately.
+  forceFrame();
 }
 
 export function setSectionCapsEnabled(on: boolean): void {

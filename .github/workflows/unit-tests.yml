@@ -183,12 +183,13 @@ jobs:
     # ubuntu-latest resolved to 26.04, which Playwright does not support yet
     # ("Playwright does not support chromium on ubuntu26.04-x64"); pin 24.04.
     runs-on: ubuntu-24.04
-    # 40: the suite outgrew the old 25 cap (2026-11-28: full chromium run now
-    # takes 22-27 min on GitHub runners and the job was being killed at the
-    # 25-minute mark with conclusion "cancelled" on every PR). The slow #101
-    # recovery specs still live in their own parallel job below
+    # 60: the suite outgrew the old 25 cap, then the 40 cap (2026-11-28: full
+    # chromium run took 22-27 min; 2026-12-02: 36 min once the 3D specs got
+    # their real time budgets). The heavy 3D file now runs alone and serial
+    # after the parallel set, so the wall time is the sum of both steps. The
+    # slow #101 recovery specs still live in their own parallel job below
     # (browser-recovery).
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -201,13 +202,24 @@ jobs:
         run: npm i --no-save @playwright/test@1.57.0 && npx playwright install --with-deps chromium
       - name: Build production app for browser tests
         run: npm run build
-      - name: Run browser specs
-        # document-chain = the core authoring→documentation→export chain in a
-        # real browser (production bundle). orbit-rtl/native-ifc/smoke stay
-        # from the original smoke set.
+      - name: Run browser specs (shell, 2D and document chain)
+        # Everything except the heavy 3D file. These specs are page-load and UI
+        # checks: they do not care about frame rate, so they can run in parallel.
+        # document-chain = the core authoring->documentation->export chain in a
+        # real browser (production bundle).
         # rtl-ar = the #141 live-browser RTL proof (item 16): ar at 1280px,
         # named views, undo/redo + chevron mirroring by computed style.
-        run: npx playwright test --project=chromium tests/e2e/smoke.spec.ts tests/e2e/orbit-rtl.spec.ts tests/e2e/rtl-ar.spec.ts tests/e2e/native-ifc-roundtrip.spec.ts tests/e2e/document-chain.spec.ts tests/e2e/cad-ribbon.spec.ts tests/e2e/cad-native-blocks.spec.ts tests/e2e/import-timeout.spec.ts tests/e2e/family-store-bridge.spec.ts tests/e2e/rejected-import.spec.ts tests/e2e/options-bar-ribbon.spec.ts tests/e2e/cad-layer-lock.spec.ts tests/e2e/cad-grid-snap.spec.ts tests/e2e/cad-fillet-chamfer.spec.ts tests/e2e/cad-layouts.spec.ts tests/e2e/ribbon-a12.spec.ts tests/e2e/cad-snap-a15.spec.ts tests/e2e/cad-layer-manager-a16.spec.ts tests/e2e/cad-annotation-a10.spec.ts tests/e2e/cad-polyline-a7.spec.ts tests/e2e/cad-selection-a11.spec.ts tests/e2e/cad-selection-a18.spec.ts tests/e2e/cad-viewport-a8.spec.ts tests/e2e/cad-dead-code-a14.spec.ts tests/e2e/family-creator-gate.spec.ts tests/e2e/family-creator-drawing.spec.ts tests/e2e/project-browser-menu-g11.spec.ts tests/e2e/status-bar-aids-2d2.spec.ts tests/e2e/status-bar-selcount-2d32.spec.ts tests/e2e/cad-viewport-freeze-2d6.spec.ts tests/e2e/cad-anno-scale-2d30.spec.ts tests/e2e/form-length-units.spec.ts tests/e2e/georef-import.spec.ts tests/e2e/units-toast.spec.ts tests/e2e/palette-3d-commands.spec.ts --reporter=list
+        run: npx playwright test --project=chromium tests/e2e/smoke.spec.ts tests/e2e/rtl-ar.spec.ts tests/e2e/native-ifc-roundtrip.spec.ts tests/e2e/document-chain.spec.ts tests/e2e/cad-ribbon.spec.ts tests/e2e/cad-native-blocks.spec.ts tests/e2e/import-timeout.spec.ts tests/e2e/family-store-bridge.spec.ts tests/e2e/rejected-import.spec.ts tests/e2e/options-bar-ribbon.spec.ts tests/e2e/cad-layer-lock.spec.ts tests/e2e/cad-grid-snap.spec.ts tests/e2e/cad-fillet-chamfer.spec.ts tests/e2e/cad-layouts.spec.ts tests/e2e/ribbon-a12.spec.ts tests/e2e/cad-snap-a15.spec.ts tests/e2e/cad-layer-manager-a16.spec.ts tests/e2e/cad-annotation-a10.spec.ts tests/e2e/cad-polyline-a7.spec.ts tests/e2e/cad-selection-a11.spec.ts tests/e2e/cad-selection-a18.spec.ts tests/e2e/cad-viewport-a8.spec.ts tests/e2e/cad-dead-code-a14.spec.ts tests/e2e/family-creator-gate.spec.ts tests/e2e/family-creator-drawing.spec.ts tests/e2e/project-browser-menu-g11.spec.ts tests/e2e/status-bar-aids-2d2.spec.ts tests/e2e/status-bar-selcount-2d32.spec.ts tests/e2e/cad-viewport-freeze-2d6.spec.ts tests/e2e/cad-anno-scale-2d30.spec.ts tests/e2e/form-length-units.spec.ts tests/e2e/georef-import.spec.ts tests/e2e/units-toast.spec.ts tests/e2e/palette-3d-commands.spec.ts --reporter=list
+
+      - name: Run 3D specs (serial, one worker)
+        # orbit-rtl.spec.ts is the only file that asserts on rendered pixels and
+        # on per-frame walk motion. Run alone and with --workers=1: sharing the
+        # runner with 34 other spec files made a frame take 600 ms, and those
+        # measurements then failed for runner load rather than for the app
+        # (2026-12-02: SECTION BOX read an empty viewport, WALK MODE crossed
+        # three risers in one frame). Same job, so the required check still
+        # covers every spec.
+        run: npx playwright test --project=chromium tests/e2e/orbit-rtl.spec.ts --workers=1 --reporter=list
 
       - name: Upload report and screenshots
         if: always()
