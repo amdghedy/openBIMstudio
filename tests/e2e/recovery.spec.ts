@@ -396,7 +396,8 @@ test('clean boot does not replay and shows no banner', async ({ page }) => {
 });
 
 test('replay is idempotent: two crash-recovery cycles, same state', async ({ page, browser }) => {
-  test.setTimeout(300000);
+  // Two full crash + replay cycles on a loaded CI runner exceed 300 s.
+  test.setTimeout(600000);
   const t0 = Date.now();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
