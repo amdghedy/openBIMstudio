@@ -172,7 +172,12 @@ test("F3 FRAG buffer is held once, not copied three times", () => {
   assert.ok(!importer.includes("t.fragBytes = snapshotBytes(fragBytes);"), "third snapshot copy is gone");
 });
 test("F4 loaded models are registered with the streaming memory budget", () => {
-  assert.ok(importer.includes("syncStreamingBudgetForModel(modelId, geomCount, fragBytes.byteLength)"), "IFC load registers a budget chunk");
+  // The drawable count, the budget registration and persistence now run behind
+  // the row (verifyImportedGeometry): the IFC path sizes the chunk from the
+  // owned persist bytes, which are the same buffer as projectBytes/fragBytes.
+  assert.ok(importer.includes("const persistBytes: Uint8Array = projectBytes;"), "IFC path keeps the owned bytes for persistence and the budget");
+  assert.ok(importer.includes("syncStreamingBudgetForModel(modelId, geomCount, persist.bytes.byteLength)"), "IFC load registers a budget chunk");
+  assert.ok(importer.includes("void verifyImportedGeometry(modelId, t, { name: persistName, bytes: persistBytes }, phaseEntry);"), "the count, the budget and persistence all run behind the row");
   // FRAG link path: core.load(buffer) transfers the ArrayBuffer to the worker,
   // which detaches it (buffer.byteLength === 0 afterwards). The old assertion
   // pinned the literal "buffer.byteLength", i.e. it required the budget chunk
