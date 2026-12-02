@@ -140,6 +140,11 @@ async function countDarkPixels(page: Page, src: string): Promise<number> {
 }
 
 test('A8 viewports + plot, A19 DWG round-trip', async ({ page }, testInfo) => {
+  // This end-to-end scenario (import, edit, undo, save, reload, MVIEW,
+  // viewport activate/leave, VPORT, plot, DWG round-trip) takes ~100 s on
+  // a constrained runner, so the default 60 s budget times it out a step
+  // before the end. Give it room.
+  testInfo.setTimeout(240000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String((e as Error).stack || e)));
   await page.goto('/');
