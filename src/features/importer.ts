@@ -1268,9 +1268,9 @@ interface ImportPhaseRecord {
   timedOut?: boolean;
 }
 const importPhaseLog: ImportPhaseRecord[] = [];
-function recordImportPhase(t: ImportTask, convertMs: number, fragLoadMs: number, elements: number, opts?: { timedOut?: boolean }): void {
+function recordImportPhase(t: ImportTask, convertMs: number, fragLoadMs: number, elements: number, opts?: { timedOut?: boolean }): ImportPhaseRecord | null {
   try {
-    importPhaseLog.push({
+    const entry: ImportPhaseRecord = {
       file: t.file.name,
       sizeMB: Math.round(t.sizeMB * 10) / 10,
       convertMs: Math.round(convertMs * 10) / 10,
@@ -1279,9 +1279,76 @@ function recordImportPhase(t: ImportTask, convertMs: number, fragLoadMs: number,
       elements,
       schema: t.schema ?? null,
       ...(opts?.timedOut ? { timedOut: true } : {}),
-    });
+    };
+    importPhaseLog.push(entry);
     if (importPhaseLog.length > 50) importPhaseLog.shift();
+    // Returned so a caller that records the phase before the element count is
+    // known can fill it in later instead of logging -1 forever.
+    return entry;
   } catch { /* diagnostics must never break the import */ }
+  return null;
+}
+
+/**
+ * Finish an import after the row already says done: count the model's drawable
+ * items, fail the import if there are none, register the streaming budget and
+ * persist the model bytes.
+ *
+ * Counting is a worker round-trip over every item in the model — seconds on a
+ * large one — so it must not sit between the loaded scene and the first frame.
+ * The model is registered before this runs, so the scene draws while the count
+ * is in flight; everything that needs the count happens here.
+ */
+async function verifyImportedGeometry(
+  modelId: string,
+  t: ImportTask,
+  persist: { name: string; bytes: Uint8Array },
+  phaseEntry: ImportPhaseRecord | null,
+): Promise<void> {
+  let geomCount = -1;
+  try {
+    const model: any = ctx.fragments.list.get(modelId);
+    if (model && typeof model.getItemsIdsWithGeometry === "function") {
+      const ids = await model.getItemsIdsWithGeometry();
+      geomCount = Array.isArray(ids) ? ids.length : 0;
+    }
+  } catch { /* count optional */ }
+  if (phaseEntry) phaseEntry.elements = geomCount;
+
+  // Critical: non-empty FRAG buffer can still have 0 drawable items (OOM / ABI).
+  // Do not leave an empty scene reported as a successful import.
+  if (geomCount === 0) {
+    try { await (ctx.fragments.core as any)?.disposeModel?.(modelId); } catch { /* */ }
+    try { unregisterModel(modelId); } catch { /* */ }
+    t.status = "failed";
+    t.phase = "failed";
+    t.error =
+      "IFC linked but the scene has 0 drawable elements (empty geometry). " +
+      "This usually means the browser ran out of memory mid-conversion or " +
+      "WASM/app versions are mismatched. Convert to .frag and use Link FRAG, " +
+      "or hard-reload (Ctrl+Shift+R) and retry.";
+    refreshTaskRow(t);
+    try { offerLargeIfcRecovery([t.file]); } catch { /* */ }
+    return;
+  }
+
+  if (geomCount > 0) {
+    t.elements = geomCount;
+    t.phase = `done · ${geomCount} elements`;
+    refreshTaskRow(t);
+  }
+
+  // P0-09: register the loaded model with the streaming memory
+  // budget (one chunk per FRAG model) — best-effort, never blocks the import.
+  void syncStreamingBudgetForModel(modelId, geomCount, persist.bytes.byteLength);
+
+  // Persist the model bytes last: the hook wraps the FRAG in a Blob, which
+  // copies the whole buffer, so it must not run before the first frame.
+  setTimeout(() => {
+    try {
+      (ctx.features.projects as any)?.onModelImported?.(modelId, persist.name, persist.bytes);
+    } catch (e) { console.warn("[ifc] project persistence hook failed", e); }
+  }, 0);
 }
 
 async function runTask(t: ImportTask) {
@@ -1521,57 +1588,20 @@ async function runTask(t: ImportTask) {
 
     try { computeSceneBounds(); } catch { /* */ }
 
-    // Critical: non-empty FRAG buffer can still have 0 drawable items (OOM / ABI).
-    // Do not report success with an empty scene.
-    let geomCount = -1;
-    try {
-      const model: any = ctx.fragments.list.get(modelId);
-      if (model && typeof model.getItemsIdsWithGeometry === "function") {
-        const ids = await model.getItemsIdsWithGeometry();
-        geomCount = Array.isArray(ids) ? ids.length : 0;
-        t.elements = geomCount;
-      }
-    } catch { /* count optional */ }
-    if (geomCount === 0) {
-      try { await (ctx.fragments.core as any)?.disposeModel?.(modelId); } catch { /* */ }
-      try { unregisterModel(modelId); } catch { /* */ }
-      throw new Error(
-        "IFC linked but the scene has 0 drawable elements (empty geometry). " +
-        "This usually means the browser ran out of memory mid-conversion or " +
-        "WASM/app versions are mismatched. Convert to .frag and use Link FRAG, " +
-        "or hard-reload (Ctrl+Shift+R) and retry.",
-      );
-    }
-
-    // P0-09: register the loaded model with the streaming memory
-    // budget (one chunk per FRAG model) — best-effort, never blocks the import.
-    void syncStreamingBudgetForModel(modelId, geomCount, fragBytes.byteLength);
-
+    // The row says done here, and the model is already in the scene. Counting
+    // the drawable items is a worker round-trip over every item in the model —
+    // seconds on a large one — so it runs behind the row (see
+    // verifyImportedGeometry): the empty-scene guard, the streaming budget and
+    // the project persistence all wait on the count, the first frame does not.
     t.elapsedMs = performance.now() - t0;
     t.status = "done";
-    t.phase = geomCount > 0 ? `done · ${geomCount} elements` : "done";
+    t.phase = "done";
     refreshTaskRow(t);
 
-    // Persist the model bytes after the row says done: the hook wraps the FRAG
-    // in a Blob, which copies the whole buffer, so running it before the model
-    // is on screen delays the first frame by that copy on a large model. The
-    // project is marked dirty either way, so a save still sees the model.
     const persistBytes: Uint8Array = projectBytes;
     const persistName = t.file.name;
-    setTimeout(() => {
-      try {
-        (ctx.features.projects as any)?.onModelImported?.(modelId, persistName, persistBytes);
-      } catch (e) { console.warn("[ifc] project persistence hook failed", e); }
-    }, 0);
-
-    recordImportPhase(t, convertMs, fragLoadMs, geomCount);
-
-    if (geomCount < 0) {
-      const model: any = ctx.fragments.list.get(modelId);
-      (model as any)?.getItemsIdsWithGeometry?.()
-        ?.then((ids: number[]) => { t.elements = ids?.length ?? undefined; refreshTaskRow(t); })
-        .catch(() => { /* */ });
-    }
+    const phaseEntry = recordImportPhase(t, convertMs, fragLoadMs, -1);
+    void verifyImportedGeometry(modelId, t, { name: persistName, bytes: persistBytes }, phaseEntry);
   } catch (err: any) {
     rejectActive = null;
     try { importTimeout?.clear(); } catch { /* */ }
