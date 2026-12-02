@@ -110,3 +110,40 @@ test('a sweep of wired model commands gives feedback and no failure text', async
   expect(bad, 'commands with no feedback or a failure message').toEqual([]);
   expect(errors.filter((e) => !/ResizeObserver/.test(e)), 'no page errors').toEqual([]);
 });
+
+// Sweep 3: selection-based, MEP and analysis commands (packs 3/4/6/7) with a wall selected.
+test('a sweep of selection / MEP / analysis commands gives feedback and no failure text', async ({ page }) => {
+  test.setTimeout(300000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/');
+  const card = page.locator('.obs-workspace-card[data-workspace="authoring"]');
+  await expect(card).toBeVisible({ timeout: 90000 });
+  await card.click();
+  await expect(page.locator('.obs-home.is-open')).toHaveCount(0, { timeout: 15000 });
+  await expect(page.locator('canvas').first()).toBeVisible({ timeout: 90000 });
+  await expect.poll(() => page.evaluate(() => !!(window as any).__OBS_CTX__?.features?.workflowPack3), { timeout: 30000 }).toBe(true);
+  const id = await page.evaluate(() => (window as any).__OBS_CTX__.features.authoring.createElementByType('wall', { start: [0, 0], end: [6, 0], elevation: 0, endElevation: 0 }));
+  expect(id).toBeTruthy();
+  await page.evaluate((wid) => (window as any).__OBS_CTX__.features.authoring.setSelectedIds([wid]), id);
+  await page.evaluate(() => {
+    (window as any).__toasts = [];
+    window.addEventListener('obs-toast', (e: any) => (window as any).__toasts.push(String(e.detail?.message ?? '')));
+  });
+  const labels = ['Lock selection', 'Duplicate selection (+1m X)', 'Issue from selection', 'Hide selected category', 'Show all categories', 'Energy: zone heat-loss report', 'Daylight: DF / sDA study', 'Fabrication: sample elbow', 'MEP: select connected network', 'Mass: place building envelope', 'Walls: exterior finish face', 'Materials: paint all walls', 'Classify: Uniclass by type', 'Federation: link status', 'Snaps: fine 50mm all modes', 'Project north: set 0'];
+  const report: string[] = [];
+  for (const label of labels) {
+    const before = await page.evaluate(() => ((window as any).__toasts as string[]).length);
+    await openPaletteWith(page, label);
+    const row = page.locator('#obs-command-palette').getByText(label, { exact: false }).first();
+    await expect(row, label + ' must be listed').toBeVisible({ timeout: 10000 });
+    await row.click();
+    await page.waitForTimeout(2500);
+    const got = await page.evaluate((n) => ((window as any).__toasts as string[]).slice(n), before);
+    report.push(label + ' -> ' + (got.join(' | ') || '(no toast)'));
+  }
+  console.log('SWEEP3\n' + report.join('\n'));
+  const bad = report.filter((r) => /no toast|failed|not ready|undefined|NaN|\[object/i.test(r));
+  expect(bad, 'commands with no feedback or a failure message').toEqual([]);
+  expect(errors.filter((e) => !/ResizeObserver/.test(e)), 'no page errors').toEqual([]);
+});
