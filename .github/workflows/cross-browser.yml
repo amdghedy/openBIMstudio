@@ -2,10 +2,11 @@ name: Cross-browser smoke
 
 # Firefox/WebKit run here on every push/PR to main (#100, X-6) — the
 # three-engine gate the issue asks for. The job has NO continue-on-error:
-# the four spec files it runs are green on both engines (measured
-# 2026-11-27 on the production build: smoke 3/3, native-ifc-roundtrip
-# 1/1, document-chain 1/1, edit-undo-save fixme'd; orbit-rtl is NOT in
-# this job — see below). A red run here is a real failure, and its
+# the five spec files it runs are green on both engines (smoke,
+# native-ifc-roundtrip, document-chain, edit-undo-save,
+# model-blob-save — the last two only after the 2026-12-02 model-blob
+# bytes fix: WebKit's IndexedDB cannot store Blob values, which hung
+# every save at "saving"). A red run here is a real failure, and its
 # traces/screenshots/videos are uploaded on every run.
 #
 # orbit-rtl is ISOLATED, not deleted (issue #100 rule 4): it fails
@@ -68,13 +69,14 @@ jobs:
       - name: Run browser specs
         # document-chain = the core authoring→documentation→export chain in a
         # real browser (production bundle); edit-undo-save = state round-trip
-        # (currently test.fixme — its data-testid hooks do not exist yet, so
-        # it is skipped on every engine until they land).
+        # (import → edit → undo → save → reload); model-blob-save = the same
+        # save round-trip without the edit/undo, isolating the model-blob
+        # persistence path (WebKit Blob-in-IndexedDB regression).
         # orbit-rtl is deliberately NOT here: it fails deterministically on
         # both engines (see the header comment) and stays Chromium-only.
         # Firefox cannot create WebGL when headless on the GPU-less runner (measured: FEATURE_FAILURE_WEBGL_EXHAUSTED_DRIVERS);
         # headed under a virtual display it renders through llvmpipe and boots.
-        run: ${{ matrix.browser == 'firefox' && 'PW_HEADED=1 xvfb-run -a -s "-screen 0 1280x1024x24"' || '' }} npx playwright test --project=${{ matrix.browser }} tests/e2e/smoke.spec.ts tests/e2e/native-ifc-roundtrip.spec.ts tests/e2e/edit-undo-save.spec.ts tests/e2e/document-chain.spec.ts --reporter=list
+        run: ${{ matrix.browser == 'firefox' && 'PW_HEADED=1 xvfb-run -a -s "-screen 0 1280x1024x24"' || '' }} npx playwright test --project=${{ matrix.browser }} tests/e2e/smoke.spec.ts tests/e2e/native-ifc-roundtrip.spec.ts tests/e2e/edit-undo-save.spec.ts tests/e2e/document-chain.spec.ts tests/e2e/model-blob-save.spec.ts --reporter=list
       - name: Upload report, screenshots and traces
         if: always()
         uses: actions/upload-artifact@v4

@@ -108,6 +108,34 @@ function transactionDone(tx: IDBTransaction): Promise<void> {
   });
 }
 
+/* ── Model-blob storage shape ────────────────────────────────────────────
+ * WebKit's IndexedDB cannot store Blob/File values at all: every put of
+ * one fails with `UnknownError: Error preparing Blob/File data to be
+ * stored in object store` (proven in Playwright WebKit, 2026-12-02 — any
+ * Blob, any size — while a raw Uint8Array/ArrayBuffer stores fine). The
+ * failed put aborts its whole transaction, so one model import poisoned
+ * every later save: the autosave's putProject queued behind the aborted
+ * import transaction and the save state stuck at "saving" forever
+ * (edit-undo-save.spec.ts:72, three consecutive mains). Model payloads
+ * are therefore persisted as raw bytes (Uint8Array) and wrapped in a
+ * Blob only when read back — the same convention as the FRAG cache
+ * (rvt-trust-gates.ts), which already stores an ArrayBuffer copy.
+ * Records written before this change still carry a Blob under `blob`;
+ * readers accept both shapes, and the snapshot/archive copy-through
+ * preserves whichever shape a record already has.
+ */
+async function blobToBytes(blob: Blob): Promise<Uint8Array> {
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+/** The Blob a stored record represents, whatever shape it was written in. */
+function storedRecordToBlob(record: { bytes?: unknown; blob?: unknown }): Blob {
+  const raw = record.bytes ?? record.blob;
+  if (raw instanceof Blob) return raw;
+  if (raw instanceof ArrayBuffer || ArrayBuffer.isView(raw)) return new Blob([raw as unknown as BlobPart]);
+  return new Blob([]);
+}
+
 let modelBlobVersionCounter = 0;
 function nextModelBlobVersion(): string {
   modelBlobVersionCounter += 1;
@@ -137,7 +165,7 @@ function appendProjectSnapshot(
   tx: IDBTransaction,
   doc: ProjectDoc,
   reason: ProjectJournalReason,
-  suppliedBlobs?: Array<{ key: string; projectId: string; modelId: string; name: string; blob: Blob; version?: string }>,
+  suppliedBlobs?: Array<{ key: string; projectId: string; modelId: string; name: string; bytes?: Uint8Array; blob?: Blob; version?: string }>,
   label?: string,
 ): void {
   const journal = tx.objectStore(S_JOURNAL);
@@ -157,7 +185,7 @@ function appendProjectSnapshot(
       const key = getModelBlobVersionKey(doc.id, model.modelId, version);
       const getVersion = archive.get(key);
       getVersion.onsuccess = () => {
-        if (!getVersion.result) archive.put({ key, projectId: doc.id, modelId: model.modelId, version, name: model.name, blob: model.blob });
+        if (!getVersion.result) archive.put({ key, projectId: doc.id, modelId: model.modelId, version, name: model.name, bytes: model.bytes ?? model.blob });
       };
       return { modelId: model.modelId, version };
     });
@@ -251,6 +279,12 @@ export async function importProjectWithBlobs(
 ): Promise<void> {
   repairProjectDocInPlace(doc);
   await appendProjectState(doc);
+  // Model payloads are persisted as raw bytes, never Blob values (see the
+  // storage-shape note above): convert before the transaction opens, since
+  // no await may intervene between a transaction's requests.
+  const payloads = await Promise.all(
+    blobs.map(async (b) => ({ modelId: b.modelId, name: b.name, bytes: await blobToBytes(b.blob) })),
+  );
   const db = await openDb();
   const tx = db.transaction([S_PROJECTS, S_BLOBS, S_JOURNAL, S_JOURNAL_BLOBS], "readwrite");
   const done = transactionDone(tx);
@@ -261,9 +295,9 @@ export async function importProjectWithBlobs(
     keys.onsuccess = () => { for (const key of keys.result) blobsStore.delete(key); };
   }
   projects.put(doc);
-  for (const b of blobs) {
+  for (const b of payloads) {
     const key = `${doc.id}::${b.modelId}`;
-    blobsStore.put({ key, projectId: doc.id, modelId: b.modelId, name: b.name, blob: b.blob }, key);
+    blobsStore.put({ key, projectId: doc.id, modelId: b.modelId, name: b.name, bytes: b.bytes }, key);
   }
   await done;
 }
@@ -347,6 +381,9 @@ export async function putModelBlob(
   name: string,
   blob: Blob,
 ): Promise<void> {
+  // Persisted as raw bytes, never a Blob value (see the storage-shape
+  // note above); converted before the transaction opens.
+  const bytes = await blobToBytes(blob);
   const db = await openDb();
   const tx = db.transaction([S_PROJECTS, S_BLOBS, S_JOURNAL, S_JOURNAL_BLOBS], "readwrite");
   const done = transactionDone(tx);
@@ -357,7 +394,7 @@ export async function putModelBlob(
   request.onsuccess = () => {
     const previous = request.result as ProjectDoc | undefined;
     if (previous) appendProjectSnapshot(tx, previous, "model-import");
-    blobs.put({ key, projectId, modelId, name, blob }, key);
+    blobs.put({ key, projectId, modelId, name, bytes }, key);
   };
   request.onerror = () => { try { tx.abort(); } catch { /* transaction may already be inactive */ } };
   await done;
@@ -374,6 +411,9 @@ export async function putImportedModel(
   name: string,
   blob: Blob,
 ): Promise<boolean> {
+  // Persisted as raw bytes, never a Blob value (see the storage-shape
+  // note above); converted before the transaction opens.
+  const bytes = await blobToBytes(blob);
   const db = await openDb();
   const tx = db.transaction([S_PROJECTS, S_BLOBS, S_JOURNAL, S_JOURNAL_BLOBS], "readwrite");
   const done = transactionDone(tx);
@@ -393,14 +433,14 @@ export async function putImportedModel(
     const meta = doc.models.find((model) => model.id === modelId);
     if (meta) {
       meta.name = name;
-      meta.bytes = blob.size;
+      meta.bytes = bytes.byteLength;
       (meta as any).missing = false;
     } else {
-      doc.models.push({ id: modelId, name, bytes: blob.size });
+      doc.models.push({ id: modelId, name, bytes: bytes.byteLength });
     }
     doc.updatedAt = Date.now();
     projects.put(doc);
-    blobs.put({ key, projectId, modelId, name, blob }, key);
+    blobs.put({ key, projectId, modelId, name, bytes }, key);
     saved = true;
   };
   request.onerror = () => {
@@ -422,7 +462,7 @@ export async function getModelBlobs(
   return records.map((record) => ({
     modelId: record.modelId,
     name: record.name,
-    blob: record.blob,
+    blob: storedRecordToBlob(record),
   }));
 }
 
@@ -599,7 +639,7 @@ export async function restoreProjectSnapshot(projectId: string, snapshotId: numb
     for (const blob of currentBlobs) blobs.delete(blob.key);
     for (const blob of restoredBlobs) {
       const key = `${projectId}::${blob.modelId}`;
-      blobs.put({ key, projectId, modelId: blob.modelId, name: blob.name, blob: blob.blob, version: blob.version }, key);
+      blobs.put({ key, projectId, modelId: blob.modelId, name: blob.name, bytes: (blob as any).bytes ?? (blob as any).blob, version: blob.version }, key);
     }
     projects.put(recovered.doc);
     result.restored = true;
