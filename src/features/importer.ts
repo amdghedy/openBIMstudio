@@ -271,8 +271,12 @@ function wasmPath(): string {
   return version ? `${base}web-ifc/${version}/` : `${base}web-ifc/`;
 }
 
-function snapshotBytes(src: any): Uint8Array {
+function snapshotBytes(src: any, owned = false): Uint8Array {
   try {
+    // `owned`: the caller holds the only reference and may hand it on as is.
+    // A worker result arrives by transfer, so nothing else points at it and a
+    // copy would be a second full FRAG on the main thread for nothing.
+    if (owned && src instanceof Uint8Array && src.byteOffset === 0 && src.byteLength === src.buffer.byteLength) return src;
     if (src instanceof Uint8Array) return src.slice();
     if (src instanceof ArrayBuffer) return new Uint8Array(src);
     if (ArrayBuffer.isView(src)) {
@@ -1471,10 +1475,18 @@ async function runTask(t: ImportTask) {
           "during web-ifc conversion — try a machine with more RAM, split the model, or pre-convert to .frag.",
         );
       }
-      try {
-        if (cacheKey) await setCachedFrag(cacheKey, fragBytes);
-      } catch {
-        /* */
+      // Write the FRAG cache after the model is on screen: building the cache
+      // entry copies the whole buffer, and doing it before load delays the
+      // first frame by that copy on a large model.
+      if (cacheKey) {
+        // Capture both here: the narrowing above does not survive into the timer.
+        const key: string = cacheKey;
+        const bytes: Uint8Array = fragBytes;
+        setTimeout(() => {
+          Promise.resolve()
+            .then(() => setCachedFrag(key, bytes))
+            .catch(() => { /* the cache is best-effort */ });
+        }, 0);
       }
     }
 
@@ -1908,7 +1920,8 @@ async function convertIfcBytesCore(
     //  - main thread (fallback, `obs.ifcToFrag.useWorker = "0"`): the old
     //    in-page path, kept so a worker/CSP failure can never break import
     let rawResult: any;
-    if (useConvertWorker()) {
+    const fromWorker = useConvertWorker();
+    if (fromWorker) {
       const workerPromise = convertIfcInWorker(bytes, {
         // The worker has no document to resolve a relative path against, so it
         // gets the absolute base that ensureWasmAvailable() validated.
@@ -1941,7 +1954,10 @@ async function convertIfcBytesCore(
     importTimeout.clear();
     if (cancelRequested) throw new Error("Cancelled by user");
 
-    const frag = snapshotBytes(rawResult);
+    // A worker result is transferred to this thread, so it is already owned:
+    // skip the full copy (on a big part that copy is seconds of blocked main
+    // thread right after the conversion finishes).
+    const frag = snapshotBytes(rawResult, fromWorker);
     if (!frag.byteLength) {
       throw new Error(
         "Converter returned empty data (often out-of-memory on large IFC). " +
