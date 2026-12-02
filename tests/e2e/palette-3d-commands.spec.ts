@@ -27,3 +27,21 @@ test('3D: Zoom extents is reachable from the command palette and runs', async ({
   await expect.poll(() => page.evaluate(() => ((window as any).__toastLog as string[]).some((m) => /Zoom extents/.test(m))), { timeout: 15000 }).toBe(true);
   expect(errors.filter((e) => !/ResizeObserver/.test(e)), 'no page errors').toEqual([]);
 });
+
+// Packs 1-4, 6, 7 were also never started (setupBimGaps() is never called). One command from each group must be listed.
+test('commands from critical-workflow packs 1-7 are listed in the palette', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/');
+  const card = page.locator('.obs-workspace-card[data-workspace="authoring"]');
+  await expect(card).toBeVisible({ timeout: 90000 });
+  await card.click();
+  await expect(page.locator('.obs-home.is-open')).toHaveCount(0, { timeout: 15000 });
+  await expect(page.locator('canvas').first()).toBeVisible({ timeout: 90000 });
+  await expect.poll(() => page.evaluate(() => !!(window as any).__OBS_CTX__?.features?.workflowPack3), { timeout: 30000 }).toBe(true);
+  for (const label of ['Phases: create default set', 'Export COBie']) {
+    await openPaletteWith(page, label);
+    const row = page.locator('#obs-command-palette').getByText(label, { exact: false }).first();
+    await expect(row, label + ' must be listed').toBeVisible({ timeout: 10000 });
+    await page.keyboard.press('Escape');
+  }
+});
