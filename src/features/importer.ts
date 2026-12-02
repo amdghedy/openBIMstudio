@@ -1479,9 +1479,12 @@ async function runTask(t: ImportTask) {
       // entry copies the whole buffer, and doing it before load delays the
       // first frame by that copy on a large model.
       if (cacheKey) {
+        // Capture both here: the narrowing above does not survive into the timer.
+        const key: string = cacheKey;
+        const bytes: Uint8Array = fragBytes;
         setTimeout(() => {
           Promise.resolve()
-            .then(() => setCachedFrag(cacheKey, fragBytes))
+            .then(() => setCachedFrag(key, bytes))
             .catch(() => { /* the cache is best-effort */ });
         }, 0);
       }
