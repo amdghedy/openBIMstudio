@@ -51,6 +51,7 @@ import { resolveDblClick } from "../shell/ribbon-collapse";
 import { sanitizeSessionUi, sessionUiSignature, hiddenEntityIndexes, sanitizeHiddenEntities, type SessionUi, type SessionHiddenEntities } from "../modules/cad-viewer/session-state";
 import * as M from "../modules/cad-viewer/viewer-math";
 import { rewriteImperialInput, directNumberFromInput } from "../modules/cad-viewer/imperial";
+import { parseTypedPoint } from "../modules/cad-viewer/typed-point";
 import { auditNcsLayers } from "../modules/cad-viewer/ncs-layers";
 import {
   cellAt,
@@ -10570,13 +10571,19 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   }
 
   /* ── Canvas Input Handlers ── */
+  // A point typed on the command line (x,y / @dx,dy / d<a) is fed to the active tool as an exact
+  // click: no object snap, grid snap, ortho, polar or tracking may move it.
+  let typedWorld: M.Pt | null = null;
+  let lastTypedPoint: M.Pt | null = null;
   const rawPoint = (ev: PointerEvent | MouseEvent): { sp: M.Pt; wp: M.Pt } => {
+    if (typedWorld) return { sp: M.worldToScreen(view, typedWorld.x, typedWorld.y), wp: { x: typedWorld.x, y: typedWorld.y } };
     const r = cv.getBoundingClientRect();
     const sp = { x: ev.clientX - r.left, y: ev.clientY - r.top };
     return { sp, wp: M.screenToWorld(view, sp.x, sp.y) };
   };
 
   const snapped = (wp: M.Pt): M.Snap | null => {
+    if (typedWorld) return null;
     if (!idx || !snapOn) return null;
     // drawing workspace: when a point is already picked, enable PERP against that base
     const from = pts.length ? pts[pts.length - 1] : mod?.base ? mod.base : null;
@@ -10587,6 +10594,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   };
 
   const constrainInputPoint = (point: M.Pt, anchor: M.Pt | null, hasObjectSnap: boolean): M.Pt => {
+    if (typedWorld) return point;
     // Grid snap (F9) quantizes the raw cursor point FIRST — see
     // grid-snap.ts for the order: a real object snap wins (the caller
     // already substituted it and passes hasObjectSnap), otherwise the
@@ -13087,6 +13095,27 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
     logCmd(`Command: ${trimmed}`, true);
 
+    // Typed point (x,y / @dx,dy / d<a / @d<a) while a drawing or modify tool is waiting for a point.
+    if (!["select", "box", "pan", "zoomwin", "lasso"].includes(tool as string)) {
+      const base = pts.length ? pts[pts.length - 1] : mod?.base ?? lastTypedPoint;
+      const tp = parseTypedPoint(trimmed, base ?? null);
+      if (tp) {
+        const r = cv.getBoundingClientRect();
+        const sp = M.worldToScreen(view, tp.x, tp.y);
+        const init: PointerEventInit = { clientX: r.left + sp.x, clientY: r.top + sp.y, button: 0, buttons: 1, pointerId: 9001, pointerType: "mouse", isPrimary: true, bubbles: true };
+        typedWorld = { x: tp.x, y: tp.y };
+        try {
+          cv.dispatchEvent(new PointerEvent("pointerdown", init));
+          cv.dispatchEvent(new PointerEvent("pointerup", { ...init, buttons: 0 }));
+        } finally {
+          typedWorld = null;
+        }
+        lastTypedPoint = { x: tp.x, y: tp.y };
+        logCmd(`Point: ${fmt(tp.x)}, ${fmt(tp.y)}`, true);
+        draw();
+        return;
+      }
+    }
     // US input: 12'6", 5'-6 1/2", 10" → numbers in the drawing's units (text commands are left alone).
     const imp = rewriteImperialInput(trimmed, doc?.units);
     if (imp.error) { logCmd(imp.error, true); return; }
