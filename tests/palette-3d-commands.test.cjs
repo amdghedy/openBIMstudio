@@ -21,4 +21,9 @@ t("main.ts boot actually calls setup for packs 9 and 10 (setupBimGaps is never i
   assert(/critical-workflow-pack-9"\)\)\.setupCriticalWorkflowPack9\(\)/.test(m));
   assert(/critical-workflow-pack-10"\)\)\.setupCriticalWorkflowPack10\(\)/.test(m));
 });
+t("main.ts boot calls setup for packs 1, 2, 3, 4, 6 and 7 too", () => {
+  const m = fs.readFileSync(path.join(__dirname, "..", "src/main.ts"), "utf8");
+  for (const [mod, fn] of [["critical-workflow-pack", "setupCriticalWorkflowPack"], ["critical-workflow-pack-2", "setupCriticalWorkflowPack2"], ["critical-workflow-pack-3", "setupCriticalWorkflowPack3"], ["critical-workflow-pack-4", "setupCriticalWorkflowPack4"], ["critical-workflow-pack-6", "setupCriticalWorkflowPack6"], ["critical-workflow-pack-7", "setupCriticalWorkflowPack7"]])
+    assert(m.includes(`bim-gaps/${mod}")).${fn}()`), mod);
+});
 console.log(`palette-3d-commands: ${n} passed`);
