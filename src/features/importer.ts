@@ -1547,14 +1547,22 @@ async function runTask(t: ImportTask) {
     // budget (one chunk per FRAG model) — best-effort, never blocks the import.
     void syncStreamingBudgetForModel(modelId, geomCount, fragBytes.byteLength);
 
-    try {
-      (ctx.features.projects as any)?.onModelImported?.(modelId, t.file.name, projectBytes);
-    } catch (e) { console.warn("[ifc] project persistence hook failed", e); }
-
     t.elapsedMs = performance.now() - t0;
     t.status = "done";
     t.phase = geomCount > 0 ? `done · ${geomCount} elements` : "done";
     refreshTaskRow(t);
+
+    // Persist the model bytes after the row says done: the hook wraps the FRAG
+    // in a Blob, which copies the whole buffer, so running it before the model
+    // is on screen delays the first frame by that copy on a large model. The
+    // project is marked dirty either way, so a save still sees the model.
+    const persistBytes: Uint8Array = projectBytes;
+    const persistName = t.file.name;
+    setTimeout(() => {
+      try {
+        (ctx.features.projects as any)?.onModelImported?.(modelId, persistName, persistBytes);
+      } catch (e) { console.warn("[ifc] project persistence hook failed", e); }
+    }, 0);
 
     recordImportPhase(t, convertMs, fragLoadMs, geomCount);
 
