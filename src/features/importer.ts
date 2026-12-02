@@ -4,6 +4,7 @@ import { assertFileAllowed, guardSize, guardZipDirectory, DEFAULT_ZIP_LIMITS } f
 import { inflateZipEntryWithLimit, remainingInflateBudget } from "../modules/ifc-semantics/zip-inflate";
 import { checkHeapBeforeConversion, readHeapMB } from "../modules/ifc-semantics/heap-budget";
 import { splitIfcParts, blobSource } from "../modules/ifc-semantics/ifc-splitter";
+import { prefetch } from "../modules/ifc-semantics/async-prefetch";
 import { getMemoryBudgetManager } from "../modules/streaming/memory-budget-manager";
 import { getCachedFrag, setCachedFrag, hashFileKey } from "./rvt-trust-gates";
 import { describeSplitProgress } from "./ifc-split-progress";
@@ -2046,7 +2047,12 @@ async function convertIfcToFragSplit(
 
   const results: IfcToFragPartResult[] = [];
   let converted = 0;
-  for await (const part of splitIfcParts(blobSource(file), {
+  // Assemble the next part while this one converts. The worker is busy for
+  // the whole conversion and the main thread is idle, so the split of part
+  // N+1 runs behind the conversion of part N instead of after it. One extra
+  // part buffer (~partMB) is alive at a time; the loop already releases each
+  // part's source bytes as soon as its FRAG lands.
+  for await (const part of prefetch(splitIfcParts(blobSource(file), {
     partMB,
     baseName: base,
     onProgress: (p) => {
@@ -2058,7 +2064,7 @@ async function convertIfcToFragSplit(
       onProgress(step.pct, step.label);
     },
     onInfo: (m) => console.log(`[ifc-split] ${m}`),
-  })) {
+  }))) {
     if (cancelRequested) throw new Error("Cancelled by user");
     converted++;
     const partIfcName = `${base}_part${String(part.index).padStart(2, "0")}.ifc`;
