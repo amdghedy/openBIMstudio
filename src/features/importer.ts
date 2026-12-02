@@ -7,6 +7,8 @@ import { splitIfcParts, blobSource } from "../modules/ifc-semantics/ifc-splitter
 import { getMemoryBudgetManager } from "../modules/streaming/memory-budget-manager";
 import { getCachedFrag, setCachedFrag, hashFileKey } from "./rvt-trust-gates";
 import { describeSplitProgress } from "./ifc-split-progress";
+import { convertIfcInWorker, workerConversionSupported } from "./ifc-convert-client";
+import { patchWebIfc, applyImporterDefaults, forceSingleThreadEnvironment } from "../modules/ifc-semantics/web-ifc-patches";
 /**
  * IFC importer with 5 BIM-style positioning modes + live offset control.
  *
@@ -288,6 +290,10 @@ let cancelAllRequested = false;
 /** True when the active conversion was ended by the import timeout (not by the user). */
 let importTimedOut = false;
 let rejectActive: ((reason?: any) => void) | null = null;
+/** Kill handle for the conversion worker of the active import, if any. */
+let killActiveWorker: ((reason?: string) => void) | null = null;
+/** Absolute web-ifc WASM base that actually served a valid binary (see ensureWasmAvailable). */
+let resolvedWasmBase: string | null = null;
 
 async function getImporter(): Promise<any> {
   const path = wasmPath();
@@ -295,110 +301,16 @@ async function getImporter(): Promise<any> {
   // imported — never on boot (live-site remark: slow first load).
   const WEBIFC = await import("web-ifc");
 
-  // Force single-thread: under Vite/ESM document.currentScript is undefined
-  // and the multi-thread worker URL becomes "undefined" → SyntaxError '<'
-  // P0-08 remaining risk: single-thread also means an unknown WASM hang
-  // class cannot be interrupted from the page — no timer, no Cancel — and
-  // the only recovery is killing the tab (see import-timeout.ts,
-  // "REMAINING RISK"). Moving conversion to a Worker with a killable
-  // timeout is the fix; it is not done here because it changes the
-  // web-ifc loading path, not just a bound.
-  try {
-    const proto = (WEBIFC as any).IfcAPI?.prototype;
-    if (proto && typeof proto.Init === "function" && !(proto.Init as any).__stForced) {
-      const origInit = proto.Init;
-      proto.Init = function (handler?: any, _forceST?: boolean) {
-        // Always force single-thread
-        return origInit.call(this, handler, true);
-      };
-      (proto.Init as any).__stForced = true;
-      console.log("[importer] web-ifc Init patched → forceSingleThread=true");
-    }
-  } catch (e) {
-    console.warn("[importer] could not patch web-ifc Init", e);
-  }
-
-  // ABI safety for web-ifc StreamMeshes.
-  // Upstream 0.0.78 JS always calls wasmModule.StreamMeshes with 4 args
-  // (optional applyLinearScalingFactor defaults to true), but the shipped
-  // WASM still expects 3 → embind BindingError. Pin package to 0.0.77 and
-  // additionally clamp arg counts on the wasmModule after Init so a stale
-  // 0.0.78 JS chunk can never trigger the crash.
-  try {
-    const proto = (WEBIFC as any).IfcAPI?.prototype;
-    if (proto && !(proto as any).__streamMeshesPatched) {
-      const prevInit = proto.Init;
-      if (typeof prevInit === "function") {
-        proto.Init = function (this: any, ...args: any[]) {
-          const ret = prevInit.apply(this, args);
-          try {
-            const wm = this.wasmModule;
-            if (wm && !(wm as any).__streamMeshesPatched) {
-              const clamp: Record<string, number> = {
-                StreamMeshes: 3,
-                StreamAllMeshes: 2,
-                StreamAllMeshesWithTypes: 3,
-              };
-              for (const [n, arity] of Object.entries(clamp)) {
-                if (typeof wm[n] !== "function") continue;
-                const o = wm[n].bind(wm);
-                wm[n] = (...a: any[]) => o(...a.slice(0, arity));
-              }
-              (wm as any).__streamMeshesPatched = true;
-              console.log("[importer] web-ifc wasmModule Stream* arity clamped");
-            }
-          } catch { /* */ }
-          return ret;
-        };
-      }
-      (proto as any).__streamMeshesPatched = true;
-    }
-  } catch (e) {
-    console.warn("[importer] could not patch StreamMeshes ABI", e);
-  }
-
-  // Also make the page appear non-cross-origin-isolated during conversion
-  // so web-ifc never chooses the MT path
-  try {
-    if (typeof self !== "undefined" && self.crossOriginIsolated) {
-      Object.defineProperty(self, "crossOriginIsolated", {
-        get: () => false,
-        configurable: true,
-      });
-    }
-  } catch { /* ignore */ }
+  // web-ifc patches shared with the conversion worker (single-thread force,
+  // Stream* arity clamp, no cross-origin-isolated MT path): the same
+  // corrections have to hold in both places or the two paths drift.
+  patchWebIfc(WEBIFC, (m) => console.log("[importer] " + m));
+  forceSingleThreadEnvironment();
 
   if (!ifcImporter) {
     ifcImporter = new FRAGS.IfcImporter();
   }
-  ifcImporter.wasm = { absolute: true, path };
-  // CRITICAL FIX: Force COORDINATE_TO_ORIGIN = false so web-ifc preserves
-  // absolute IFC world coordinates instead of recentering each file's
-  // geometry to its own first-element origin.
-  //
-  // The @thatopen/fragments IfcImporter defaults to
-  //   webIfcSettings: { COORDINATE_TO_ORIGIN: true }
-  // which tells web-ifc to translate every loaded IFC file so that its
-  // first element's placement becomes (0, 0, 0). This strips absolute
-  // world coordinates and breaks "Origin to Origin" linking — two IFC
-  // files exported from the same BIM project (linked origin-to-origin
-  // in BIM) end up at DIFFERENT local origins in openBIMstudio,
-  // appearing far apart.
-  //
-  // With COORDINATE_TO_ORIGIN = false, web-ifc preserves the absolute
-  // IFC ObjectPlacement coordinates. Two IFC files that share a BIM
-  // coordinate system will appear at the correct relative positions in
-  // openBIMstudio — matching BIM's "Origin to Origin" linking.
-  //
-  // Center-to-center positioning still works because it measures the
-  // actual mesh bounds after load (setModelOffset uses the bbox center).
-  // Manual positioning also still works (user picks an offset explicitly).
-  try {
-    ifcImporter.webIfcSettings = ifcImporter.webIfcSettings ?? {};
-    ifcImporter.webIfcSettings.COORDINATE_TO_ORIGIN = false;
-  } catch (e) {
-    console.warn("[importer] could not override COORDINATE_TO_ORIGIN", e);
-  }
+  applyImporterDefaults(ifcImporter, path);
   return ifcImporter;
 }
 
@@ -436,6 +348,7 @@ async function ensureWasmAvailable(): Promise<void> {
       if (ifcImporter) {
         ifcImporter.wasm = { absolute: true, path: base.endsWith("/") ? base : `${base}/` };
       }
+      resolvedWasmBase = join_("");
       if (base !== preferred) {
         console.warn(`[importer] versioned WASM missing; using fallback ${base}`);
       }
@@ -486,6 +399,7 @@ function isWasmOomError(msg: string): boolean {
 
 function cancelActiveConversion() {
   cancelRequested = true;
+  try { killActiveWorker?.("Cancelled by user"); } catch { /* */ }
   try { rejectActive?.(new Error("Cancelled by user")); } catch { /* */ }
   disposeImporter();
 }
@@ -502,6 +416,9 @@ function cancelActiveConversion() {
  */
 function timeoutActiveConversion(error: IfcImportTimeoutError) {
   importTimedOut = true;
+  // The worker is killable, so the "cannot be interrupted from the page"
+  // limit below no longer applies to the worker path.
+  try { killActiveWorker?.("conversion timeout"); } catch { /* */ }
   try { rejectActive?.(error); } catch { /* */ }
   disposeImporter();
 }
@@ -1914,6 +1831,20 @@ function readForceSplitOverMB(): number | null {
   }
 }
 
+/**
+ * Convert IFC in the worker instead of on the main thread. Default on: the
+ * main-thread conversion freezes the tab for as long as one WASM call runs
+ * (measured: 90 s+ per split part on a 150 MB model). `obs.ifcToFrag.useWorker
+ * = "0"` forces the old path.
+ */
+function useConvertWorker(): boolean {
+  if (!workerConversionSupported()) return false;
+  try {
+    if (localStorage.getItem("obs.ifcToFrag.useWorker") === "0") return false;
+  } catch { /* */ }
+  return true;
+}
+
 /** Part size for the split path (MB); localStorage override for tests. */
 export function splitPartSizeMB(): number {
   try {
@@ -1971,10 +1902,42 @@ async function convertIfcBytesCore(
   }
 
   try {
-    const processPromise = (await getImporter()).process(settings);
-    processPromise.catch(() => { /* raced */ });
-    importTimeout.start();
-    const rawResult: any = await Promise.race([processPromise, cancelPromise]);
+    // Two ways to run the same conversion:
+    //  - worker (default): the page stays responsive and a stuck WASM call can
+    //    be terminated for real (see ifc-convert-client.ts)
+    //  - main thread (fallback, `obs.ifcToFrag.useWorker = "0"`): the old
+    //    in-page path, kept so a worker/CSP failure can never break import
+    let rawResult: any;
+    if (useConvertWorker()) {
+      const workerPromise = convertIfcInWorker(bytes, {
+        // The worker has no document to resolve a relative path against, so it
+        // gets the absolute base that ensureWasmAvailable() validated.
+        wasmBase: resolvedWasmBase ?? new URL(wasmPath(), window.location.href).href,
+        coordToPlace: ifcSettings.useCoord
+          ? [ifcSettings.coordX, ifcSettings.coordY, ifcSettings.coordZ]
+          : undefined,
+        onProgress: (pct, phase) => {
+          if (importTimedOut || cancelRequested) return;
+          importTimeout.poke();
+          if (importTimedOut || cancelRequested) return;
+          onProgress(pct, phase);
+        },
+        onLog: (t) => console.log("[ifc-convert worker] " + t),
+        onStarted: (kill) => { killActiveWorker = kill; },
+      });
+      workerPromise.catch(() => { /* raced */ });
+      importTimeout.start();
+      try {
+        rawResult = await Promise.race([workerPromise, cancelPromise]);
+      } finally {
+        killActiveWorker = null;
+      }
+    } else {
+      const processPromise = (await getImporter()).process(settings);
+      processPromise.catch(() => { /* raced */ });
+      importTimeout.start();
+      rawResult = await Promise.race([processPromise, cancelPromise]);
+    }
     importTimeout.clear();
     if (cancelRequested) throw new Error("Cancelled by user");
 
