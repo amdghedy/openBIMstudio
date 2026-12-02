@@ -45,3 +45,33 @@ test('commands from critical-workflow packs 1-7 are listed in the palette', asyn
     await page.keyboard.press('Escape');
   }
 });
+
+// Listed is not enough: run commands from packs 3 and 5-class workflows and require the app's own success feedback, not a "not ready"/"failed" warning.
+test('wired workflow commands actually run and report success', async ({ page }) => {
+  test.setTimeout(180000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/');
+  const card = page.locator('.obs-workspace-card[data-workspace="authoring"]');
+  await expect(card).toBeVisible({ timeout: 90000 });
+  await card.click();
+  await expect(page.locator('.obs-home.is-open')).toHaveCount(0, { timeout: 15000 });
+  await expect(page.locator('canvas').first()).toBeVisible({ timeout: 90000 });
+  await expect.poll(() => page.evaluate(() => !!(window as any).__OBS_CTX__?.features?.workflowPack3), { timeout: 30000 }).toBe(true);
+  await page.evaluate(() => {
+    (window as any).__toasts = [];
+    window.addEventListener('obs-toast', (e: any) => (window as any).__toasts.push({ k: e.detail?.kind ?? e.detail?.type ?? '', m: String(e.detail?.message ?? '') }));
+  });
+  const cases: Array<[string, RegExp]> = [
+    ['Phases: create default set', /Created \d+ phase|Default phases already present/],
+    ['Revision: record snapshot', /Revision .*recorded/],
+  ];
+  for (const [label, ok] of cases) {
+    await openPaletteWith(page, label);
+    await page.locator('#obs-command-palette').getByText(label, { exact: false }).first().click();
+    await expect.poll(() => page.evaluate((src) => ((window as any).__toasts as Array<{ m: string }>).some((t) => new RegExp(src).test(t.m)), ok.source), { timeout: 15000, message: label + ' must report success' }).toBe(true);
+  }
+  const bad = await page.evaluate(() => ((window as any).__toasts as Array<{ m: string }>).filter((t) => /not ready|failed/i.test(t.m)).map((t) => t.m));
+  expect(bad, 'no not-ready/failed toasts').toEqual([]);
+  expect(errors.filter((e) => !/ResizeObserver/.test(e)), 'no page errors').toEqual([]);
+});
