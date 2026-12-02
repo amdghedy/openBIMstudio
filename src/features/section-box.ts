@@ -13,6 +13,7 @@
 // rotation maps onto the outward normal, with the lift baked in so the
 // arrow straddles the plane (inner head inside the crop, outer head proud).
 import * as THREE from "three";
+import { forceFrame } from "../core/force-frame";
 import { ctx } from "../core/context";
 import { getSceneBox } from "./camera-tools";
 import { registerCommand } from "./command-palette";
@@ -214,6 +215,7 @@ export function disableSectionBox(): void {
   }
   box = null;
   enabled = false;
+  forceFrame();
   window.dispatchEvent(new CustomEvent("obs-toast", {
     detail: { message: "Section Box OFF", kind: "info" },
   }));
@@ -429,6 +431,9 @@ function applyClipping(): void {
   try {
     if (c && "enabled" in c) c.enabled = true;
   } catch { /* */ }
+
+  // The planes are live; put the result on screen without waiting for a camera move.
+  forceFrame();
 }
 
 // ── Interactive face handle dragging ────────────────────────────────────
