@@ -75,3 +75,38 @@ test('wired workflow commands actually run and report success', async ({ page })
   expect(bad, 'no not-ready/failed toasts').toEqual([]);
   expect(errors.filter((e) => !/ResizeObserver/.test(e)), 'no page errors').toEqual([]);
 });
+
+// Broader sweep: model-level commands from packs 3/4/6/7 must give feedback (any toast) and never a failure / garbage message.
+test('a sweep of wired model commands gives feedback and no failure text', async ({ page }) => {
+  test.setTimeout(240000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/');
+  const card = page.locator('.obs-workspace-card[data-workspace="authoring"]');
+  await expect(card).toBeVisible({ timeout: 90000 });
+  await card.click();
+  await expect(page.locator('.obs-home.is-open')).toHaveCount(0, { timeout: 15000 });
+  await expect(page.locator('canvas').first()).toBeVisible({ timeout: 90000 });
+  await expect.poll(() => page.evaluate(() => !!(window as any).__OBS_CTX__?.features?.workflowPack3), { timeout: 30000 }).toBe(true);
+  await page.evaluate(() => (window as any).__OBS_CTX__.features.authoring.createElementByType('wall', { start: [0, 0], end: [6, 0], elevation: 0, endElevation: 0 }));
+  await page.evaluate(() => {
+    (window as any).__toasts = [];
+    window.addEventListener('obs-toast', (e: any) => (window as any).__toasts.push(String(e.detail?.message ?? '')));
+  });
+  const labels = ['Worksets: Arch/Struct/MEP pack', 'View template: Architectural', 'Line weights: print preset', 'Diagnostics: health report', 'Model checker: run rules', 'Materials: ensure library', 'Sun: apply default settings', 'Families: load built-in catalog', 'Keynotes: load sample set', 'Grid bubbles: ensure all'];
+  const report: string[] = [];
+  for (const label of labels) {
+    const before = await page.evaluate(() => ((window as any).__toasts as string[]).length);
+    await openPaletteWith(page, label);
+    const row = page.locator('#obs-command-palette').getByText(label, { exact: false }).first();
+    await expect(row, label + ' must be listed').toBeVisible({ timeout: 10000 });
+    await row.click();
+    await page.waitForTimeout(2500);
+    const got = await page.evaluate((n) => ((window as any).__toasts as string[]).slice(n), before);
+    report.push(label + ' -> ' + (got.join(' | ') || '(no toast)'));
+  }
+  console.log('SWEEP\n' + report.join('\n'));
+  const bad = report.filter((r) => /no toast|failed|not ready|undefined|NaN|\[object/i.test(r));
+  expect(bad, 'commands with no feedback or a failure message').toEqual([]);
+  expect(errors.filter((e) => !/ResizeObserver/.test(e)), 'no page errors').toEqual([]);
+});
