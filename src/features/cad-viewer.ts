@@ -156,7 +156,7 @@ import {
   openAiChatInHost, closeAiChat, isAiChatVisible, isAiChatCadHosted, releaseAiChatToDefaultHost, askAiChat,
 } from "./ai-chat";
 import { promptLine, confirmDialog, pickFromList, openFormModal, showTableDialog } from "./form-modal";
-import { loadCadAliases, resolveCadToken, openCadAliasEditor, effectiveAliases, registerCadAliasEditorOpener } from "./command-aliases";
+import { loadCadAliases, resolveCadToken, openCadAliasEditor, openCadCommandList, effectiveAliases, registerCadAliasEditorOpener } from "./command-aliases";
 import {
   renderAppearanceEditor, openLinetypeManager, openTextStyleManager, placeText, placeMText, editLayerProperty,
   matchProperties, newObjectProps, lineweightPx, setCurrentColor, setCurrentLineType, setCurrentLineweight, getCurrentDrawingProps, type CadStyleApi,
@@ -11330,6 +11330,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       }
       case "text": {
         void placeText(styleApi, p);
+        logCmd("Text dialog open — type the text in the dialog and choose Place text (Cancel or Esc closes it).");
         break;
       }
       case "mtext": {
@@ -15796,6 +15797,17 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         logCmd(`CAL = ${v}`);
         return;
       }
+    }
+
+    if (cmd === "?" || cmd === "HELP") {
+      openCadCommandList(
+        CAD_COMMANDS.map((c) => ({
+          name: c.name,
+          aliases: effectiveAliases(c.name, c.aliases),
+          description: c.description,
+        })),
+      );
+      return;
     }
 
     logCmd(`Unknown command "${trimmed}". Press ? for drawing workspace command list.`);

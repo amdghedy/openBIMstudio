@@ -316,3 +316,127 @@ export function setupCommandAliases(): void {
   }
   console.log("[aliases] KS / command abbreviations ready");
 }
+
+/* ── Read-only command list ("?" / HELP at the drawing-editor command line) ── */
+
+let listHost: HTMLDivElement | null = null;
+
+export function closeCadCommandList(): void {
+  if (listHost) {
+    listHost.remove();
+    listHost = null;
+  }
+}
+
+/**
+ * Open the read-only drawing workspace command list (? / HELP).
+ * @param commands full command list from the drawing editor
+ */
+export function openCadCommandList(commands: AliasRow[]): void {
+  closeCadCommandList();
+
+  listHost = document.createElement("div");
+  listHost.id = "obs-cad-command-list";
+  listHost.setAttribute("data-obs-ui", "1");
+  listHost.style.cssText =
+    "position:fixed;inset:0;z-index:9800;display:flex;align-items:center;justify-content:center;" +
+    "background:rgba(8,9,12,.55)";
+  listHost.onmousedown = (e) => {
+    if (e.target === listHost) closeCadCommandList();
+  };
+
+  const card = document.createElement("div");
+  card.style.cssText =
+    "width:min(720px,94vw);max-height:86vh;display:flex;flex-direction:column;" +
+    "background:#1c1e28;color:#e8eaf0;border:1px solid #2a2e3a;border-radius:10px;" +
+    "box-shadow:0 24px 60px rgba(0,0,0,.65);font:13px system-ui,sans-serif";
+
+  card.innerHTML =
+    `<div style="display:flex;align-items:center;padding:12px 16px;border-bottom:1px solid #2a2e3a;background:#181a23;border-radius:10px 10px 0 0">` +
+    `<div style="flex:1"><div style="font-weight:700;font-size:15px">Drawing workspace commands <span style="color:#38bdf8;font-weight:600">(?)</span></div>` +
+    `<div style="font-size:11px;color:#94a3b8;margin-top:2px">${commands.length} commands — type a name or alias at the command line. KS edits aliases.</div></div>` +
+    `<button type="button" data-close style="width:28px;height:28px;border-radius:4px;background:transparent;color:#94a3b8;border:1px solid #2a2e3a;cursor:pointer">✕</button></div>`;
+
+  const bar = document.createElement("div");
+  bar.style.cssText = "display:flex;gap:8px;padding:10px 16px;border-bottom:1px solid #242734";
+  const search = document.createElement("input");
+  search.placeholder = "Search command, alias or description…";
+  search.style.cssText =
+    "flex:1;padding:6px 10px;background:#12141b;border:1px solid #3a4050;border-radius:5px;color:#e8eaf0";
+  bar.appendChild(search);
+
+  const list = document.createElement("div");
+  list.style.cssText = "flex:1;overflow:auto;padding:8px 12px";
+
+  const foot = document.createElement("div");
+  foot.style.cssText =
+    "display:flex;gap:8px;justify-content:flex-end;padding:10px 16px;border-top:1px solid #2a2e3a";
+  const closeBtn = document.createElement("button");
+  closeBtn.textContent = "Close";
+  closeBtn.style.cssText =
+    "padding:7px 14px;border-radius:6px;border:1px solid #3a4050;background:#2a2e3a;color:#e8eaf0;cursor:pointer;font:600 12px system-ui";
+  foot.append(closeBtn);
+
+  function render(): void {
+    const q = search.value.trim().toUpperCase();
+    list.innerHTML = "";
+    const header = document.createElement("div");
+    header.style.cssText =
+      "display:grid;grid-template-columns:1fr 140px 1.4fr;gap:8px;padding:4px 6px;font-size:10px;color:#64748b;font-weight:700;letter-spacing:.4px";
+    header.innerHTML = "<span>COMMAND</span><span>ALIASES</span><span>DESCRIPTION</span>";
+    list.appendChild(header);
+
+    for (const c of commands) {
+      const name = c.name.toUpperCase();
+      const aliases = effectiveAliases(c.name, c.aliases).join(", ").toUpperCase();
+      if (q && !name.includes(q) && !aliases.includes(q) && !(c.description || "").toUpperCase().includes(q)) {
+        continue;
+      }
+      const row = document.createElement("div");
+      row.style.cssText =
+        "display:grid;grid-template-columns:1fr 140px 1.4fr;gap:8px;align-items:center;padding:6px;border-radius:6px";
+      row.onmouseenter = () => {
+        row.style.background = "#242734";
+      };
+      row.onmouseleave = () => {
+        row.style.background = "transparent";
+      };
+
+      const nameEl = document.createElement("div");
+      nameEl.style.cssText = "font-weight:600;font-family:var(--font-mono,monospace);font-size:12px";
+      nameEl.textContent = name;
+
+      const aliasEl = document.createElement("div");
+      aliasEl.style.cssText =
+        "font:600 11px var(--font-mono,monospace);color:#38bdf8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
+      aliasEl.textContent = aliases;
+
+      const desc = document.createElement("div");
+      desc.style.cssText = "font-size:11px;color:#94a3b8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
+      desc.title = c.description || "";
+      desc.textContent = c.description || "";
+
+      row.append(nameEl, aliasEl, desc);
+      list.appendChild(row);
+    }
+  }
+
+  search.oninput = () => render();
+  render();
+
+  closeBtn.onclick = () => closeCadCommandList();
+  card.querySelector<HTMLButtonElement>("[data-close]")!.onclick = () => closeCadCommandList();
+  listHost.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      closeCadCommandList();
+    }
+  });
+
+  card.append(bar, list, foot);
+  listHost.appendChild(card);
+  document.body.appendChild(listHost);
+  search.focus();
+}
+
+// command list: see ? / HELP
