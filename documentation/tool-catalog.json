@@ -1,6 +1,195 @@
 {
   "tools": [
     {
+      "id": "3d-cam-home",
+      "name": "3D: Camera home",
+      "discipline": "3D View",
+      "module": "src/modules/bim-gaps/critical-workflow-pack-9.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "3d-clear-sel",
+      "name": "3D: Clear selection",
+      "discipline": "3D View",
+      "module": "src/modules/bim-gaps/critical-workflow-pack-10.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "3d-ghost",
+      "name": "3D: Ghost selection",
+      "discipline": "3D View",
+      "module": "src/modules/bim-gaps/critical-workflow-pack-10.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "3d-grids",
+      "name": "3D: Toggle grids",
+      "discipline": "3D View",
+      "module": "src/modules/bim-gaps/critical-workflow-pack-10.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "3d-hide",
+      "name": "3D: Hide selection",
+      "discipline": "3D View",
+      "module": "src/modules/bim-gaps/critical-workflow-pack-9.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "3d-hide-cat",
+      "name": "3D: Hide selected category",
+      "discipline": "3D View",
+      "module": "src/modules/bim-gaps/critical-workflow-pack-9.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "3d-isolate",
+      "name": "3D: Isolate selection",
+      "discipline": "3D View",
+      "module": "src/modules/bim-gaps/critical-workflow-pack-9.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "3d-levels",
+      "name": "3D: Toggle levels",
+      "discipline": "3D View",
+      "module": "src/modules/bim-gaps/critical-workflow-pack-10.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "3d-measure-sel",
+      "name": "3D: Measure selection",
+      "discipline": "3D View",
+      "module": "src/modules/bim-gaps/critical-workflow-pack-10.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "3d-ortho",
+      "name": "3D: Toggle ortho",
+      "discipline": "3D View",
+      "module": "src/modules/bim-gaps/critical-workflow-pack-10.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "3d-reset-vis",
+      "name": "3D: Reset visibility",
+      "discipline": "3D View",
+      "module": "src/modules/bim-gaps/critical-workflow-pack-9.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "3d-section-box",
+      "name": "3D: Toggle section box",
+      "discipline": "3D View",
+      "module": "src/modules/bim-gaps/critical-workflow-pack-9.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "3d-section-plane",
+      "name": "3D: Toggle section plane",
+      "discipline": "3D View",
+      "module": "src/modules/bim-gaps/critical-workflow-pack-9.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "3d-section-reset",
+      "name": "3D: Reset section box",
+      "discipline": "3D View",
+      "module": "src/modules/bim-gaps/critical-workflow-pack-9.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "3d-sel-invert",
+      "name": "3D: Invert selection",
+      "discipline": "3D View",
+      "module": "src/modules/bim-gaps/critical-workflow-pack-10.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "3d-sel-report",
+      "name": "3D: Selection report",
+      "discipline": "3D View",
+      "module": "src/modules/bim-gaps/critical-workflow-pack-9.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "3d-sel-similar",
+      "name": "3D: Select similar",
+      "discipline": "3D View",
+      "module": "src/modules/bim-gaps/critical-workflow-pack-10.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "3d-unghost",
+      "name": "3D: Clear ghost",
+      "discipline": "3D View",
+      "module": "src/modules/bim-gaps/critical-workflow-pack-10.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "3d-wireframe",
+      "name": "3D: Toggle wireframe",
+      "discipline": "3D View",
+      "module": "src/modules/bim-gaps/critical-workflow-pack-10.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "3d-zoom-ext",
+      "name": "3D: Zoom extents",
+      "discipline": "3D View",
+      "module": "src/modules/bim-gaps/critical-workflow-pack-9.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "3d-zoom-sel",
+      "name": "3D: Zoom to selection",
+      "discipline": "3D View",
+      "module": "src/modules/bim-gaps/critical-workflow-pack-9.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
       "id": "acct.forgot",
       "name": "Account — Forgot password (reset link)",
       "discipline": "Account",

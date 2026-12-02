@@ -66,6 +66,13 @@ const nativeIfc = (page: Page) =>
   });
 
 test('native IFC: import → editable → commit → diff → restore → export', async ({ page }) => {
+  // X-6 (#100): this is a 7-step flow (import, edit, commit x2, diff,
+  // restore, export) — passing runs take ~57 s on WebKit, against the
+  // 60 s default, so any slowdown kills it at the last palette step.
+  // The other long specs set their own budget (document-chain 240 s,
+  // orbit-rtl 120–240 s); this one gets the same treatment. No assertion
+  // changes — only the wall-clock budget.
+  test.setTimeout(180000);
   const errors: string[] = [];
   const consoleLog: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));

@@ -8,6 +8,7 @@
  * resolves, so badges, counters, and active states stay in sync. */
 import { getNorthState, onNorthChanged } from "../modules/north/north";
 import { APP_VERSION } from "../version";
+import { units } from "../core/units";
 import * as THREE from "three";
 import { confirmDialog } from "../features/form-modal";
 import { ctx } from "../core/context";
@@ -603,13 +604,25 @@ function levelInput(): HTMLElement {
   const i = document.createElement("input");
   i.type = "number";
   i.step = "0.1";
-  try {
-    i.value = String(getLevel());
-  } catch {
-    i.value = "0";
-  }
-  i.title = "Current level elevation (m)";
-  i.onchange = () => setLevel(Number(i.value) || 0);
+  // The level elevation is stored in metres; the field shows and edits it in
+  // the project's length unit. units.boot() loads saved units silently after
+  // the ribbon is built, so refresh on change, on focus and once after boot.
+  const round = (v: number) => Math.round(v * 10000) / 10000;
+  const refresh = () => {
+    let m = 0;
+    try { m = Number(getLevel()) || 0; } catch { m = 0; }
+    i.value = String(round(units.lengthToDisplay(m)));
+    i.title = `Current level elevation (${units.lengthUnitSuffix()})`;
+  };
+  refresh();
+  units.onChange(refresh);
+  i.addEventListener("focus", refresh);
+  setTimeout(refresh, 0);
+  setTimeout(refresh, 1500);
+  i.onchange = () => {
+    const v = Number(i.value);
+    setLevel(Number.isFinite(v) ? units.lengthFromDisplay(v) : 0);
+  };
   w.append(caption, i);
   return w;
 }

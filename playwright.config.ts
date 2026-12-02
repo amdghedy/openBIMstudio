@@ -11,7 +11,15 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
     timeout: 300000, // tsc + vite build of the whole app takes longer than the 60 s default
   },
-  use: { baseURL: 'http://127.0.0.1:3000', video: 'retain-on-failure' },
+  use: {
+    baseURL: 'http://127.0.0.1:3000',
+    video: 'retain-on-failure',
+    // X-6 (#100): traces + screenshots on failure, so a red browser run
+    // carries its own diagnosis — the CI jobs upload test-results/ on
+    // every run (see unit-tests.yml / cross-browser.yml).
+    screenshot: 'only-on-failure',
+    trace: 'retain-on-failure',
+  },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'],
       launchOptions: { args: ['--use-gl=swiftshader'] } } },

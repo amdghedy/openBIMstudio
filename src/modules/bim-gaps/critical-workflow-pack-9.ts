@@ -296,6 +296,14 @@ export function setupCriticalWorkflowPack9(): void {
     } catch { /* */ }
   }
 
+  // The event above has no listener anywhere in the app (packs 3-7 hit the same bug and were fixed);
+  // register with the real palette so these commands are actually reachable from Ctrl+P.
+  void import("../../features/command-palette")
+    .then(({ registerCommand }) => {
+      for (const [id, label, category, run] of cmds) registerCommand({ id, label, category, run });
+    })
+    .catch(() => { /* palette unavailable (unit-test harness) */ });
+
   // Also expose on bim-toolbox style global for UI buttons
   try {
     window.dispatchEvent(
