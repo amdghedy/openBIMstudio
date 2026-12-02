@@ -102,6 +102,7 @@
     "test:units-walk-hud": "node tests/units-walk-hud.test.cjs",
     "test:formula-engine-laws": "node tests/formula-engine-laws.test.cjs",
     "test:ifc-splitter": "node tests/ifc-splitter.test.cjs",
+    "test:web-ifc-patches": "node tests/web-ifc-patches.test.cjs",
     "test:ifc-splitter-reads": "node tests/ifc-splitter-reads.test.cjs",
     "test:ifc-split-progress": "node tests/ifc-split-progress.test.cjs",
     "test:units-live-readouts-3": "node tests/units-live-readouts-3.test.cjs",
