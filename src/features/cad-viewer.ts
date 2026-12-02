@@ -156,7 +156,7 @@ import {
   openAiChatInHost, closeAiChat, isAiChatVisible, isAiChatCadHosted, releaseAiChatToDefaultHost, askAiChat,
 } from "./ai-chat";
 import { promptLine, confirmDialog, pickFromList, openFormModal, showTableDialog } from "./form-modal";
-import { loadCadAliases, resolveCadToken, openCadAliasEditor, effectiveAliases, registerCadAliasEditorOpener } from "./command-aliases";
+import { loadCadAliases, resolveCadToken, openCadAliasEditor, openCadCommandList, effectiveAliases, registerCadAliasEditorOpener } from "./command-aliases";
 import {
   renderAppearanceEditor, openLinetypeManager, openTextStyleManager, placeText, placeMText, editLayerProperty,
   matchProperties, newObjectProps, lineweightPx, setCurrentColor, setCurrentLineType, setCurrentLineweight, getCurrentDrawingProps, type CadStyleApi,
@@ -11330,6 +11330,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       }
       case "text": {
         void placeText(styleApi, p);
+        logCmd("Text dialog open — type the text in the dialog and choose Place text (Cancel or Esc closes it).");
         break;
       }
       case "mtext": {
@@ -15106,6 +15107,32 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (cmd === "CENSUS" || cmd === "ENTCOUNT") {
       if (!doc) return;
       const by = countByType(ents);
+      // Count logical objects, not their stored parts: an editor dimension is
+      // stored as lines/arrows/text sharing meta.dimId (one DIMENSION per id),
+      // and a hatch or wipeout is stored as its boundary polyline.
+      const dimIds = new Set<string>();
+      const partTypes = new Map<string, number>();
+      let hatches = 0, wipeouts = 0;
+      for (const e of ents) {
+        const d = e.meta?.dimId;
+        if (d) {
+          dimIds.add(d);
+          partTypes.set(e.type, (partTypes.get(e.type) ?? 0) + 1);
+        } else if (e.type === "LWPOLYLINE" && e.hatch) {
+          if (e.hatch.wipeout) wipeouts++; else hatches++;
+        }
+      }
+      for (const [t, n] of partTypes) {
+        const left = (by[t] ?? 0) - n;
+        if (left > 0) by[t] = left; else delete by[t];
+      }
+      if (dimIds.size) by["DIMENSION"] = (by["DIMENSION"] ?? 0) + dimIds.size;
+      if (hatches || wipeouts) {
+        const lw = (by["LWPOLYLINE"] ?? 0) - hatches - wipeouts;
+        if (lw > 0) by["LWPOLYLINE"] = lw; else delete by["LWPOLYLINE"];
+        if (hatches) by["HATCH"] = hatches;
+        if (wipeouts) by["WIPEOUT"] = (by["WIPEOUT"] ?? 0) + wipeouts;
+      }
       logCmd("CENSUS: " + (Object.entries(by).map(([k, v]) => `${k}=${v}`).join(", ") || "(empty)"));
       return;
     }
@@ -15796,6 +15823,17 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         logCmd(`CAL = ${v}`);
         return;
       }
+    }
+
+    if (cmd === "?" || cmd === "HELP") {
+      openCadCommandList(
+        CAD_COMMANDS.map((c) => ({
+          name: c.name,
+          aliases: effectiveAliases(c.name, c.aliases),
+          description: c.description,
+        })),
+      );
+      return;
     }
 
     logCmd(`Unknown command "${trimmed}". Press ? for drawing workspace command list.`);
