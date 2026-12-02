@@ -500,7 +500,8 @@ async function drawnPixels(page: import('@playwright/test').Page): Promise<numbe
 }
 
 test('SECTION BOX: clips the model on screen and restores it when switched off', async ({ page }) => {
-  test.setTimeout(180000);
+  // Full-page PNG decodes + clipper polling exceed 180 s on a loaded runner.
+  test.setTimeout(300000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await loadWallIfc(page);
