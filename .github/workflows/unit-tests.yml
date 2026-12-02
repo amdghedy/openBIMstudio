@@ -12,7 +12,11 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # PR runs still cancel superseded pushes to the same branch to save runner
+  # minutes. Main-branch runs must never be cancelled: Deploy Worker is a
+  # workflow_run on this workflow finishing successfully on a push to main, so
+  # a cancelled run means the merge never reaches the deployed site.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   quality:
