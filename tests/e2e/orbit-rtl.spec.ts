@@ -461,7 +461,20 @@ async function loadWallIfc(page: import('@playwright/test').Page): Promise<void>
     host.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
   }, WALL_IFC);
   await expect.poll(() => page.evaluate(() => (window as any).__OBS_CTX__.fragments.list.size), { timeout: 90000, message: 'IFC model loaded' }).toBeGreaterThanOrEqual(1);
-  await page.waitForTimeout(1500);
+  // fragments.list gains the model before its meshes are in the scene, and a loaded
+  // runner can take seconds for that step: wait for the model to be parented into the
+  // scene with geometry, otherwise a pixel measurement reads an empty viewport.
+  await expect.poll(() => page.evaluate(() => {
+    const ctx = (window as any).__OBS_CTX__;
+    for (const [, m] of ctx.fragments.list as Iterable<[unknown, any]>) {
+      const obj = m && m.object;
+      let meshes = 0;
+      obj?.traverse?.((o: any) => { if (o.isMesh && o.geometry?.attributes?.position) meshes++; });
+      if (obj && obj.parent && meshes > 0) return meshes;
+    }
+    return 0;
+  }), { timeout: 90000, message: 'IFC model meshes in the scene' }).toBeGreaterThan(0);
+  await page.waitForTimeout(500);
 }
 
 /** Minimal 8-bit non-interlaced PNG decoder (the page CSP blocks decoding inside the browser). Returns RGB(A) bytes. */
@@ -502,6 +515,22 @@ async function drawnPixels(page: import('@playwright/test').Page): Promise<numbe
 /** Draw one frame and let it land, so a pixel measurement never reads the previous frame.
  *  The 3D world draws on demand: a clipping or shader change only reaches the canvas
  *  when a frame is rendered, and this asserts what the app shows, not when it repaints. */
+/** Wait until the renderer actually draws the model, then leave a drawn frame behind.
+ *  "fragments.list has the model" is not enough: the meshes reach the scene, and the
+ *  viewport, a few frames later - on a loaded runner that gap is seconds, and a pixel
+ *  measurement taken in it reads an empty viewport (which is how the section box came
+ *  to look like it clipped nothing). Drawing here and reading the renderer's own
+ *  triangle count is the honest test of "the model is on screen". */
+async function waitForModelOnScreen(page: import('@playwright/test').Page, minTriangles = 500): Promise<void> {
+  await expect.poll(() => page.evaluate(() => {
+    const w = (window as any).__OBS_CTX__?.world;
+    const r = w?.renderer?.three, s = w?.scene?.three, c = w?.camera?.three;
+    if (!r || !s || !c) return 0;
+    r.render(s, c);
+    return r.info?.render?.triangles ?? 0;
+  }), { timeout: 30000, message: 'the model is drawn on screen' }).toBeGreaterThan(minTriangles);
+}
+
 async function repaint(page: import('@playwright/test').Page): Promise<void> {
   await page.evaluate(() => {
     const w = (window as any).__OBS_CTX__?.world;
@@ -522,6 +551,7 @@ test('SECTION BOX: clips the model on screen and restores it when switched off',
     const c = (window as any).__OBS_CTX__.world.camera.controls;
     await c.setLookAt(2.5, 14, 0.1, 2.5, 0, 0.1, false);
   });
+  await waitForModelOnScreen(page).catch(() => { /* slow software GL: let the pixel assertions decide */ });
   await repaint(page);
   const before = await drawnPixels(page);
   await page.screenshot({ path: 'test-results/section-0-before.png' });
@@ -923,6 +953,7 @@ test('SECTION CAPS: a cut through a solid wall shows a solid hatched cut face; o
   await page.evaluate(() => { const sb = (window as any).__OBS_CTX__.features.sectionBox; sb.enable(0.5); const b = sb.getBox(); b.max.y = 1.5; sb.setBox(b); });
   // A horizontal cut at 1.5 m, looked at from straight above: the wall is a hollow strip unless it is capped.
   await page.evaluate(async () => { const c = (window as any).__OBS_CTX__.world.camera.controls; await c.setLookAt(0, 9, 0.01, 0, 0, 0, false); });
+  await waitForModelOnScreen(page).catch(() => { /* slow software GL: let the pixel assertions decide */ });
   await repaint(page);
   const crop = async () => { const box = (await page.locator('canvas').first().boundingBox())!;
     return decodePng(await page.screenshot({ clip: { x: box.x, y: box.y, width: box.width, height: box.height } })); };

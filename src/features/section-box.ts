@@ -432,6 +432,12 @@ function applyClipping(): void {
     if (c && "enabled" in c) c.enabled = true;
   } catch { /* */ }
 
+  // Geometry that arrived after the box was switched on (an authored wall created
+  // later, a model that finished loading) has materials that were never capped:
+  // re-sync on every box change so the cut face is solid everywhere, not only on
+  // the meshes that existed when the box was enabled.
+  if (box) syncSectionCaps(true);
+
   // The planes are live; put the result on screen without waiting for a camera move.
   forceFrame();
 }
