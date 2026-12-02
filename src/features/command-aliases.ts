@@ -114,7 +114,7 @@ export function openCadAliasEditor(
   host.id = "obs-cad-alias-editor";
   host.setAttribute("data-obs-ui", "1");
   host.style.cssText =
-    "position:fixed;inset:0;z-index:9800;display:flex;align-items:center;justify-content:center;" +
+    "position:fixed;inset:0;z-index:10100;display:flex;align-items:center;justify-content:center;" +
     "background:rgba(8,9,12,.55)";
   host.onmousedown = (e) => {
     if (e.target === host) closeCadAliasEditor();
@@ -339,7 +339,7 @@ export function openCadCommandList(commands: AliasRow[]): void {
   listHost.id = "obs-cad-command-list";
   listHost.setAttribute("data-obs-ui", "1");
   listHost.style.cssText =
-    "position:fixed;inset:0;z-index:9800;display:flex;align-items:center;justify-content:center;" +
+    "position:fixed;inset:0;z-index:10100;display:flex;align-items:center;justify-content:center;" +
     "background:rgba(8,9,12,.55)";
   listHost.onmousedown = (e) => {
     if (e.target === listHost) closeCadCommandList();
