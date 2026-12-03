@@ -8,8 +8,8 @@
  *
  *   - Init is forced single-thread (the MT worker URL is "undefined" under
  *     Vite/ESM and the WASM loader throws SyntaxError '<')
- *   - wasmModule.Stream* arity is clamped to the shipped 0.0.77 WASM
- *     (0.0.78 JS passes 4 args → embind BindingError)
+ *   - wasmModule.Stream* arity is NOT clamped (0.0.81 JS and WASM agree;
+ *     the old 0.0.78-JS/0.0.77-WASM clamp is gone)
  *   - COORDINATE_TO_ORIGIN is off, or two IFCs from one project stop lining up
  *   - crossOriginIsolated reads false while initializing
  */
@@ -68,20 +68,17 @@ t("Init is forced single-thread", () => {
   assert.ok(log.some((m) => /forceSingleThread/.test(m)), "the patch should say what it did");
 });
 
-t("Stream* arity is clamped to the shipped WASM", () => {
+t("Stream* arity is left alone (JS and WASM are the same version)", () => {
   const WEBIFC = fakeWebIfc();
   patches.patchWebIfc(WEBIFC, () => {});
   const api = new WEBIFC.IfcAPI();
   api.Init();
   const wm = api.wasmModule;
+  // 0.0.81 passes applyLinearScalingFactor as a 4th argument; clamping it away
+  // is what the 0.0.77-era patch had to do and what this version must not do.
   assert.strictEqual(wm.StreamMeshes(1, 2, 3, 4), "sm");
   assert.strictEqual(wm.StreamAllMeshes(1, 2, 3), "sam");
-  assert.strictEqual(wm.StreamAllMeshesWithTypes(1, 2, 3, 4), "samt");
-  assert.deepStrictEqual(wm.calls, [
-    ["StreamMeshes", 3],
-    ["StreamAllMeshes", 2],
-    ["StreamAllMeshesWithTypes", 3],
-  ]);
+  assert.deepStrictEqual(wm.calls, [["StreamMeshes", 4], ["StreamAllMeshes", 3]]);
 });
 
 t("patching twice is harmless", () => {

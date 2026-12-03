@@ -17,8 +17,12 @@ export type WebIfcModule = any;
  * Single-thread: under Vite/ESM `document.currentScript` is undefined and the
  * multi-thread worker URL becomes "undefined" → SyntaxError '<'.
  *
- * Arity: upstream 0.0.78 JS always calls `wasmModule.StreamMeshes` with 4
- * args while the shipped 0.0.77 WASM expects 3 → embind BindingError.
+ * Arity: the 0.0.78 JS called `wasmModule.StreamMeshes` with 4 args while the
+ * 0.0.77 WASM expected 3 → embind BindingError. JS and WASM are pinned to the
+ * same version again (0.0.81), so that clamp is gone: clamping now would drop
+ * `applyLinearScalingFactor` and break the calls it used to fix. The
+ * byte-for-byte asset sync (`scripts/sync-web-ifc-assets.mjs`) and
+ * `tests/dependency-safety.test.cjs` keep the two halves from drifting again.
  */
 export function patchWebIfc(WEBIFC: WebIfcModule, log: (m: string) => void = () => {}): void {
   try {
@@ -35,38 +39,6 @@ export function patchWebIfc(WEBIFC: WebIfcModule, log: (m: string) => void = () 
     log("could not patch web-ifc Init: " + (e?.message ?? e));
   }
 
-  try {
-    const proto = WEBIFC?.IfcAPI?.prototype;
-    if (proto && !(proto as any).__streamMeshesPatched) {
-      const prevInit = proto.Init;
-      if (typeof prevInit === "function") {
-        proto.Init = function (this: any, ...args: any[]) {
-          const ret = prevInit.apply(this, args);
-          try {
-            const wm = this.wasmModule;
-            if (wm && !(wm as any).__streamMeshesPatched) {
-              const clamp: Record<string, number> = {
-                StreamMeshes: 3,
-                StreamAllMeshes: 2,
-                StreamAllMeshesWithTypes: 3,
-              };
-              for (const [n, arity] of Object.entries(clamp)) {
-                if (typeof wm[n] !== "function") continue;
-                const o = wm[n].bind(wm);
-                wm[n] = (...a: any[]) => o(...a.slice(0, arity));
-              }
-              (wm as any).__streamMeshesPatched = true;
-              log("web-ifc wasmModule Stream* arity clamped");
-            }
-          } catch { /* */ }
-          return ret;
-        };
-      }
-      (proto as any).__streamMeshesPatched = true;
-    }
-  } catch (e: any) {
-    log("could not patch web-ifc Stream* arity: " + (e?.message ?? e));
-  }
 }
 
 /**
