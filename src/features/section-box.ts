@@ -17,7 +17,7 @@ import { forceFrame } from "../core/force-frame";
 import { ctx } from "../core/context";
 import { getSceneBox } from "./camera-tools";
 import { registerCommand } from "./command-palette";
-import { syncSectionCaps } from "./section-caps";
+import { syncSectionCaps, scheduleCapsRepatch } from "./section-caps";
 import {
   ARROW_SPEC,
   closestParamOnLine,
@@ -159,6 +159,8 @@ export function enableSectionBox(padding = 1.0): void {
   attachPointerHandlers();
   enabled = true;
   syncSectionCaps(true);
+  // Materials can land a frame after the box is switched on; cap them then too.
+  scheduleCapsRepatch();
   window.dispatchEvent(new CustomEvent("obs-toast", {
     detail: { message: "Section Box ON — drag the cyan arrows on each face to stretch or shrink", kind: "success" },
   }));
@@ -181,6 +183,7 @@ export function enableSectionBoxWithBox(b: THREE.Box3): void {
   attachPointerHandlers();
   enabled = true;
   syncSectionCaps(true);
+  scheduleCapsRepatch();
 }
 
 export function disableSectionBox(): void {

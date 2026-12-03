@@ -28,7 +28,13 @@ const targetDir = path.join(root, "public", "web-ifc");
 // web-ifc-api-iife.js is the classic-script build web-ifc's pthread workers load
 // (see src/modules/ifc-semantics/ifc-multi-thread.ts in the multi-thread work);
 // it has to be the same version as the ESM glue or the two halves disagree.
-const assets = ["web-ifc-api.js", "web-ifc-api-iife.js", "web-ifc.wasm", "web-ifc-mt.wasm", "web-ifc-node.wasm"];
+// web-ifc-api-node.js is the node glue bench/bench-node.mjs requires from
+// public/web-ifc/; it has to be the same version as the node WASM or the
+// glue/WASM ABI disagree and the wasm never instantiates (LinkError, then
+// OpenModel throws on the undefined wasmModule). It was missing here, so
+// the e7e9717f upgrade to 0.0.81 synced the WASM but left the tracked node
+// glue at 0.0.77 and the perf-budgets job went red.
+const assets = ["web-ifc-api.js", "web-ifc-api-iife.js", "web-ifc-api-node.js", "web-ifc.wasm", "web-ifc-mt.wasm", "web-ifc-node.wasm"];
 
 if (!existsSync(sourceDir)) {
   console.error("web-ifc is not installed. Run npm install first.");

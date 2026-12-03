@@ -13,6 +13,7 @@
  */
 import { ctx } from "../../core/context";
 import { notify } from "../../core/notify";
+import { fmtLength } from "../../core/units";
 import { registerCommand } from "../../features/command-palette";
 import { groupsStore } from "../groups/groups";
 import { copyMonitorStore } from "../copy-monitor/copy-monitor";
@@ -326,7 +327,7 @@ export async function runGridSpacingStudy(): Promise<Any> {
   candidates.sort((a, b) => a.score - b.score);
   pack5.genStudy = candidates;
   console.table(candidates);
-  notify("success", `Best spacing ≈ ${candidates[0]?.spacing} m`);
+  notify("success", `Best spacing ≈ ${candidates[0]?.spacing != null ? fmtLength(Number(candidates[0].spacing)) : "n/a"}`);
   return candidates;
 }
 

@@ -11,6 +11,7 @@ import { getCachedFrag, setCachedFrag, hashFileKey } from "./rvt-trust-gates";
 import { describeSplitProgress } from "./ifc-split-progress";
 import { convertIfcInWorker, workerConversionSupported } from "./ifc-convert-client";
 import { patchWebIfc, applyImporterDefaults, forceSingleThreadEnvironment } from "../modules/ifc-semantics/web-ifc-patches";
+import { canDeflateNatively, deflateRawFrag } from "../modules/ifc-semantics/frag-deflate";
 /**
  * IFC importer with 5 BIM-style positioning modes + live offset control.
  *
@@ -1443,8 +1444,12 @@ async function runTask(t: ImportTask) {
       );
 
       disposeImporter(); // free previous WASM instance before a new StreamMeshes
+      // Raw output + native deflate, same as the worker path: see
+      // src/modules/ifc-semantics/frag-deflate.ts for the measurement.
+      const nativeDeflate = canDeflateNatively();
       const settings: any = {
         bytes,
+        raw: nativeDeflate,
         progressCallback: (progress: any, data?: any) => {
           // A conversion abandoned by timeout/cancel may still call back
           // from WASM later; its updates belong to no live task anymore.
@@ -1471,11 +1476,13 @@ async function runTask(t: ImportTask) {
       const rawResult: any = await Promise.race([processPromise, cancelPromise]);
       importTimeout.clear();
       rejectActive = null;
-      convertMs = performance.now() - convertT0;
 
       if (cancelRequested) throw new Error("Cancelled by user");
 
       fragBytes = snapshotBytes(rawResult);
+      // Counted inside convertMs: it is part of what the row calls converting.
+      if (nativeDeflate) fragBytes = await deflateRawFrag(fragBytes);
+      convertMs = performance.now() - convertT0;
       if (!fragBytes.byteLength) {
         throw new Error(
           "Converter returned empty data. For large IFCZIP/IFC this often means the browser ran out of memory " +
@@ -1924,6 +1931,9 @@ async function convertIfcBytesCore(
 
   const settings: any = {
     bytes,
+    // Raw output + native deflate on the fallback path too; the worker does the
+    // same (see src/modules/ifc-semantics/frag-deflate.ts).
+    raw: canDeflateNatively(),
     progressCallback: (progress: any, data?: any) => {
       if (importTimedOut || cancelRequested) return;
       importTimeout.poke();
@@ -1982,7 +1992,8 @@ async function convertIfcBytesCore(
     // A worker result is transferred to this thread, so it is already owned:
     // skip the full copy (on a big part that copy is seconds of blocked main
     // thread right after the conversion finishes).
-    const frag = snapshotBytes(rawResult, fromWorker);
+    let frag = snapshotBytes(rawResult, fromWorker);
+    if (settings.raw && !fromWorker) frag = await deflateRawFrag(frag);
     if (!frag.byteLength) {
       throw new Error(
         "Converter returned empty data (often out-of-memory on large IFC). " +

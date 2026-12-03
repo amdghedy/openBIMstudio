@@ -2,10 +2,16 @@
  * OpenBIMStudio — Node-side performance benchmarks (real, reproducible).
  *
  * Measures production code paths that are DOM-free:
- *   1. ifc-parse        — web-ifc (node WASM, same 0.0.77 as the app) parse
+ *   1. ifc-parse        — web-ifc (node WASM, same version as the app) parse
  *                         + geometry stream of each fixture
  *   2. authored-export  — production IFC writer serialization per size
- *   3. spatial-index    — snapping AabbOctree / PlanQuadtree build + queries
+ *   3. spatial-index    — live CAD grid index (viewer-math.ts buildIndex /
+ *                         queryIndex) build + queries; the broad-phase the
+ *                         2D editor actually uses for picking/snapping.
+ *                         (Was AabbOctree/PlanQuadtree from
+ *                         src/modules/snapping/spatial-index.ts, deleted by
+ *                         the A14 dead-code sweep — the suite silently
+ *                         skipped until X-7 re-pointed it at the live index.)
  *   4. props-snapshot   — PropertiesPanelService.getSnapshot at scale
  *
  * Every number in the published report comes from running this script.
@@ -39,6 +45,17 @@ mkdirSync(resultsDir, { recursive: true });
 const fixtureDir = path.join(root, "bench", "fixtures");
 const manifest = JSON.parse(readFileSync(path.join(fixtureDir, "manifest.json"), "utf8"));
 
+// The web-ifc version actually installed — read from the package, never
+// hardcoded, so the suite label below can never go stale again (it used to
+// say 0.0.77 after the app had moved to 0.0.81).
+const webIfcVersion = (() => {
+  try {
+    return JSON.parse(readFileSync(path.join(root, "node_modules", "web-ifc", "package.json"), "utf8")).version || "unknown";
+  } catch {
+    return "unknown";
+  }
+})();
+
 // ── stats helpers ────────────────────────────────────────────────────────
 function stats(samples) {
   const s = [...samples].sort((a, b) => a - b);
@@ -62,7 +79,7 @@ console.log(`[bench-node] label=${label} repeats=${repeats} node=${process.versi
 // Suite 1: web-ifc parse of fixtures (production parser, node WASM build)
 // ═════════════════════════════════════════════════════════════════════════
 {
-  console.log("[suite] ifc-parse (web-ifc 0.0.77 node WASM)");
+  console.log(`[suite] ifc-parse (web-ifc ${webIfcVersion} node WASM)`);
   const webifcFactory = require(path.join(root, "public/web-ifc/web-ifc-api-node.js"));
   let ifcApi = null;
   try {
@@ -213,38 +230,39 @@ console.log(`[bench-node] label=${label} repeats=${repeats} node=${process.versi
 }
 
 // ═════════════════════════════════════════════════════════════════════════
-// Suite 3: snapping spatial index (AabbOctree + PlanQuadtree)
+// Suite 3: live CAD grid index (viewer-math.ts buildIndex / queryIndex)
 // ═════════════════════════════════════════════════════════════════════════
+// The live broad-phase for 2D picking/snapping (A14 deleted the old
+// AabbOctree/PlanQuadtree — see tests/dead-code-a14.test.cjs). Same suite
+// shape as before: deterministic LINE entities on a grid, build + 2000
+// radius queries (a snap pass per pointer-move burst) per tier.
 {
-  console.log("[suite] spatial-index (snapping octree/quadtree)");
+  console.log("[suite] spatial-index (live CAD grid index, viewer-math.ts)");
   const tmpOut = mkdtempSync(path.join(tmpdir(), "obs-bench-spatial-"));
   writeFileSync(path.join(tmpOut, "package.json"), '{"type":"commonjs"}');
   const tsc = spawnSync(
     "npx",
     ["tsc", "--rootDir", "src", "--outDir", tmpOut, "--module", "commonjs",
      "--moduleResolution", "node", "--target", "ES2022", "--skipLibCheck", "--noCheck",
-     "src/modules/snapping/spatial-index.ts"],
+     "src/modules/cad-viewer/viewer-math.ts"],
     { cwd: root, stdio: "pipe", shell: true },
   );
   if (tsc.status === 0) {
-    const S = require(path.join(tmpOut, "modules/snapping/spatial-index.js"));
+    const V = require(path.join(tmpOut, "modules/cad-viewer/viewer-math.js"));
     const suite = {};
     for (const nItems of [500, 2000, 8000]) {
-      // Deterministic grid of wall-like AABBs over a big site
-      const items = [];
+      // Deterministic grid of wall-like LINE entities over a big site
+      const entities = [];
       for (let i = 0; i < nItems; i++) {
         const gx = (i % 64) * 6, gy = Math.floor(i / 64) * 8;
-        items.push({
-          id: `e${i}`,
-          aabb: { min: [gx, 0, gy], max: [gx + 6, 3, gy + 0.2] },
-        });
+        entities.push({ type: "LINE", start: { x: gx, y: gy }, end: { x: gx + 6, y: gy } });
       }
-      const tree = new S.AabbOctree({ min: [-10, -10, -10], max: [420, 10, 480] });
+      const bounds = { minX: -10, minY: -10, maxX: 420, maxY: 480 };
       const buildSamples = [];
+      let idx;
       for (let r = 0; r < repeats; r++) {
-        tree.rebuild([]);
         const t0 = performance.now();
-        tree.rebuild(items);
+        idx = V.buildIndex(entities, bounds);
         buildSamples.push(performance.now() - t0);
       }
       // 2000 radius queries (simulates a snap pass per pointer-move burst)
@@ -254,7 +272,7 @@ console.log(`[bench-node] label=${label} repeats=${repeats} node=${process.versi
         const t0 = performance.now();
         for (let q = 0; q < 2000; q++) {
           const x = ((q * 37) % 390), z = ((q * 61) % 450);
-          hits += tree.queryRadius([x, 1, z], 2).length > 0 ? 1 : 0;
+          hits += V.queryIndex(idx, x, z, 2).length > 0 ? 1 : 0;
         }
         qSamples.push(performance.now() - t0);
       }

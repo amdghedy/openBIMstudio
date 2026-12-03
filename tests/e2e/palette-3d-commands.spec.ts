@@ -148,3 +148,43 @@ test('a sweep of selection / MEP / analysis commands gives feedback and no failu
   expect(bad, 'commands with no feedback or a failure message').toEqual([]);
   expect(errors.filter((e) => !/ResizeObserver/.test(e)), 'no page errors').toEqual([]);
 });
+
+// Sweep 4: the remaining wired commands of packs 1/2/4/6/7 (schedules, sheets, alignment, clash, templates, GIS, details) with two walls selected.
+// (Exports are left out: they trigger file downloads.)
+test('a sweep of the remaining pack 1/2/4/6/7 commands gives feedback and no failure text', async ({ page }) => {
+  test.setTimeout(300000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/');
+  const card = page.locator('.obs-workspace-card[data-workspace="authoring"]');
+  await expect(card).toBeVisible({ timeout: 90000 });
+  await card.click();
+  await expect(page.locator('.obs-home.is-open')).toHaveCount(0, { timeout: 15000 });
+  await expect(page.locator('canvas').first()).toBeVisible({ timeout: 90000 });
+  await expect.poll(() => page.evaluate(() => !!(window as any).__OBS_CTX__?.features?.workflowPack3), { timeout: 30000 }).toBe(true);
+  const id = await page.evaluate(() => (window as any).__OBS_CTX__.features.authoring.createElementByType('wall', { start: [0, 0], end: [6, 0], elevation: 0, endElevation: 0 }));
+  expect(id).toBeTruthy();
+  const id2 = await page.evaluate(() => (window as any).__OBS_CTX__.features.authoring.createElementByType('wall', { start: [6, 0], end: [6, 5], elevation: 0, endElevation: 0 }));
+  expect(id2).toBeTruthy();
+  await page.evaluate((ids) => (window as any).__OBS_CTX__.features.authoring.setSelectedIds(ids), [id, id2]);
+  await page.evaluate(() => {
+    (window as any).__toasts = [];
+    window.addEventListener('obs-toast', (e: any) => (window as any).__toasts.push(String(e.detail?.message ?? '')));
+  });
+  const labels = ['Tag all doors/windows/rooms', 'Schedule: doors', 'Schedule: windows', 'Schedule: walls', 'Sheets: create standard pack', 'Views: plans + elevations', 'Material takeoff', 'Columns on grid intersections', 'Match properties (selection)', 'Space elements evenly', 'Model quality check', 'Soft clash detection', 'Ortho-align walls/beams', 'Align selection to X', 'Align selection to Z', 'Split walls at midpoint', 'Mirror selection (X axis)', 'Select similar', 'Purge zero-length elements', 'Area plan: color fill rooms', 'View filter: emphasize doors', 'Design option: primary', 'Zoom extents (fit model)', 'Building pad from walls', 'GIS: set project origin', 'Workshare: lock selection', 'Details: seed catalog', 'Plugins: list marketplace', 'Filled region: from room/slab'];
+  const report: string[] = [];
+  for (const label of labels) {
+    const before = await page.evaluate(() => ((window as any).__toasts as string[]).length);
+    await openPaletteWith(page, label);
+    const row = page.locator('#obs-command-palette').getByText(label, { exact: false }).first();
+    await expect(row, label + ' must be listed').toBeVisible({ timeout: 10000 });
+    await row.click();
+    await page.waitForTimeout(2500);
+    const got = await page.evaluate((n) => ((window as any).__toasts as string[]).slice(n), before);
+    report.push(label + ' -> ' + (got.join(' | ') || '(no toast)'));
+  }
+  console.log('SWEEP4\n' + report.join('\n'));
+  const bad = report.filter((r) => /no toast|failed|not ready|cannot create|undefined|NaN|\[object/i.test(r));
+  expect(bad, 'commands with no feedback or a failure message').toEqual([]);
+  expect(errors.filter((e) => !/ResizeObserver/.test(e)), 'no page errors').toEqual([]);
+});
