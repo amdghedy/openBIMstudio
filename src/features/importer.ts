@@ -11,7 +11,7 @@ import { getCachedFrag, setCachedFrag, hashFileKey } from "./rvt-trust-gates";
 import { describeSplitProgress } from "./ifc-split-progress";
 import { convertIfcInWorker, workerConversionSupported } from "./ifc-convert-client";
 import { getOption, setOption } from "../core/options-registry";
-import { multiThreadCapable, MT_OPTION_ID } from "../modules/ifc-semantics/ifc-multi-thread";
+import { multiThreadCapable, MT_MIN_BYTES, MT_OPTION_ID } from "../modules/ifc-semantics/ifc-multi-thread";
 import { patchWebIfc, applyImporterDefaults, forceSingleThreadEnvironment } from "../modules/ifc-semantics/web-ifc-patches";
 /**
  * IFC importer with 5 BIM-style positioning modes + live offset control.
@@ -2006,7 +2006,7 @@ async function convertIfcBytesCore(
           onProgress(pct, phase);
         },
         onLog: (t) => console.log("[ifc-convert worker] " + t),
-        multiThread: multiThreadRequested(),
+        multiThread: multiThreadRequested() && bytes.byteLength >= MT_MIN_BYTES,
         onMultiThreadUnavailable,
         onStarted: (kill) => { killActiveWorker = kill; },
       });

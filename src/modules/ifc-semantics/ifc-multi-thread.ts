@@ -25,6 +25,18 @@ const PTHREAD_SCRIPT = "/web-ifc/web-ifc-api-iife.js";
 /** How long a multi-thread init may take before the import gives up on it. */
 export const MT_INIT_TIMEOUT_MS = 20000;
 
+/**
+ * Smallest file worth the multi-thread start-up.
+ *
+ * Measured on a preview deployment (2 cores, cold cache): bringing the thread
+ * pool up costs about 11 s — two pthread workers each parse the 6 MB
+ * classic-script build before the pool answers. A conversion has to be long
+ * enough for that to disappear into the noise, so the thread pool is only
+ * asked for on models this size and up. Below it the single-thread path is
+ * the faster one, which is why the switch alone is not enough.
+ */
+export const MT_MIN_BYTES = 20 * 1024 * 1024;
+
 /** Absolute URL of the script web-ifc's pthread workers have to load. */
 export function pthreadScriptUrl(): string {
   try {
