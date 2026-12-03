@@ -42,6 +42,8 @@ export interface Field {
   options?: Array<[string, string]>;
   /** HTML placeholder for text inputs. */
   placeholder?: string;
+  /** Mask a text input (password entry). */
+  secret?: boolean;
   /** Min/max for number inputs. */
   min?: number;
   max?: number;
@@ -198,6 +200,7 @@ export function openFormModal(options: FormModalOptions): Promise<Record<string,
         input = document.createElement("input");
         const lengthMode = isLengthField(field);
         input.type = field.kind === "number" && !lengthMode ? "number" : "text";
+        if (field.secret) input.type = "password";
         input.value = lengthMode ? lengthFieldText(Number(field.default ?? 0)) : String(field.default ?? "");
         input.style.cssText = inputStyle();
         if (field.placeholder) input.placeholder = field.placeholder;
