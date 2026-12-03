@@ -72,11 +72,18 @@ export async function placeFabElbow(): Promise<boolean> {
     pack6.fabPart = part;
     // Place as equipment proxy at origin-ish
     const a = authoring();
-    await a?.createElementByType?.("fitting", {
+    const fitId = await a?.createElementByType?.("fitting", {
       point: [0, 0],
       height: 0.2,
       thickness: 0.2,
-    });
+      // The model validator rejects a fitting with no supported parent MEP type (FITTING_PARENT_TYPE_INVALID).
+      parentType: "pipe",
+      fittingKind: "elbow",
+    } as any);
+    if (a && !fitId) {
+      notify("warn", "Fabrication part built, but its fitting could not be placed");
+      return false;
+    }
     notify("success", `Fabrication part: ${mod.getAstmCode?.(part.type as any) ?? "pipe-elbow-90"}`);
     return true;
   } catch (e) {

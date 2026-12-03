@@ -25,7 +25,10 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const sourceDir = path.join(root, "node_modules", "web-ifc");
 const targetDir = path.join(root, "public", "web-ifc");
-const assets = ["web-ifc-api.js", "web-ifc.wasm", "web-ifc-mt.wasm", "web-ifc-node.wasm"];
+// web-ifc-api-iife.js is the classic-script build web-ifc's pthread workers load
+// (see src/modules/ifc-semantics/ifc-multi-thread.ts in the multi-thread work);
+// it has to be the same version as the ESM glue or the two halves disagree.
+const assets = ["web-ifc-api.js", "web-ifc-api-iife.js", "web-ifc.wasm", "web-ifc-mt.wasm", "web-ifc-node.wasm"];
 
 if (!existsSync(sourceDir)) {
   console.error("web-ifc is not installed. Run npm install first.");

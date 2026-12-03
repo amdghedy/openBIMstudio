@@ -20,8 +20,8 @@
  * accumulates across the corpus. The merged summary is byte-identical to
  * the in-process one — same assembly code, same key order.
  *
- * A second, independent leg cross-checks each file with web-ifc 0.0.77 (the
- * application's own import parser, Node API): every GlobalId the STEP report
+ * A second, independent leg cross-checks each file with the pinned web-ifc
+ * version (the application's own import parser, Node API): every GlobalId the STEP report
  * lists must be visible to web-ifc with the same type. The cross-check is
  * recorded in summary.json, never folded into the STEP report's own rows,
  * and skipped (recorded as unavailable) when web-ifc is not installed.
