@@ -15,7 +15,10 @@ export type WebIfcModule = any;
  * Force single-thread WASM and clamp the `Stream*` arity.
  *
  * Single-thread: under Vite/ESM `document.currentScript` is undefined and the
- * multi-thread worker URL becomes "undefined" → SyntaxError '<'.
+ * multi-thread worker URL becomes "undefined" → SyntaxError '<'. With
+ * `multiThread: true` the caller has made the page cross-origin isolated and
+ * pointed the pthread workers at the classic-script build (ifc-multi-thread.ts),
+ * so web-ifc keeps its own thread choice.
  *
  * Arity: the 0.0.78 JS called `wasmModule.StreamMeshes` with 4 args while the
  * 0.0.77 WASM expected 3 → embind BindingError. JS and WASM are pinned to the
@@ -24,10 +27,16 @@ export type WebIfcModule = any;
  * byte-for-byte asset sync (`scripts/sync-web-ifc-assets.mjs`) and
  * `tests/dependency-safety.test.cjs` keep the two halves from drifting again.
  */
-export function patchWebIfc(WEBIFC: WebIfcModule, log: (m: string) => void = () => {}): void {
+export function patchWebIfc(
+  WEBIFC: WebIfcModule,
+  log: (m: string) => void = () => {},
+  opts: { multiThread?: boolean } = {},
+): void {
   try {
     const proto = WEBIFC?.IfcAPI?.prototype;
-    if (proto && typeof proto.Init === "function" && !(proto.Init as any).__stForced) {
+    if (opts.multiThread) {
+      log("web-ifc Init left on web-ifc's own thread choice (multi-thread)");
+    } else if (proto && typeof proto.Init === "function" && !(proto.Init as any).__stForced) {
       const origInit = proto.Init;
       proto.Init = function (handler?: any, _forceST?: boolean) {
         return origInit.call(this, handler, true);
