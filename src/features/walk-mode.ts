@@ -219,7 +219,7 @@ export async function toggleReferencePerson(): Promise<boolean> {
   refPerson.position.set(x, y, z);
   refPerson.rotation.y = face;
   scene.add(refPerson);
-  try { notify("info", "Reference person 1.70 m shown (press M to hide)"); } catch { /* */ }
+  try { notify("info", `Reference person ${fmtLength(1.7)} shown (press M to hide)`); } catch { /* */ }
   return true;
 }
 
