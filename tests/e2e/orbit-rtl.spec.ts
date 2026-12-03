@@ -1004,10 +1004,16 @@ test('SECTION CAPS: authored (non-IFC) wall is capped too', async ({ page }) => 
     await page.evaluate(() => { const sb = (window as any).__OBS_CTX__.features.sectionBox; const bx = sb.getBox(); if (bx) { bx.max.y = 1.5; sb.setBox(bx); } });
     // Automatic zoom-to-model can move the camera after the wall is created: look straight down at it every round.
     await page.evaluate(async () => { const c = (window as any).__OBS_CTX__.world.camera.controls; await c.setLookAt(0, 9, 0.01, 0, 0, 0, false); });
-    await page.evaluate(() => (window as any).__OBS_CTX__.features.sectionCaps.set(true));
+    // Read the counter in the same task as the toggle. Sampling it a second
+    // later can miss the patch whenever something re-walks the scene in
+    // between, which is how this spec failed on #422, #431 and #444.
+    patchedOn = await page.evaluate(() => {
+      const caps = (window as any).__OBS_CTX__.features.sectionCaps;
+      caps.set(true);
+      return caps.patched();
+    });
     await page.waitForTimeout(1200);
     const on = await crop();
-    patchedOn = await page.evaluate(() => (window as any).__OBS_CTX__.features.sectionCaps.patched());
     await page.evaluate(() => (window as any).__OBS_CTX__.features.sectionCaps.set(false));
     await page.waitForTimeout(1200);
     const off = await crop();
