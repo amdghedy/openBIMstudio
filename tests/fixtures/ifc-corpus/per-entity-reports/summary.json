@@ -4,7 +4,7 @@
   "corpus": "tests/fixtures/ifc-corpus",
   "webIfc": {
     "available": true,
-    "version": "0.0.77"
+    "version": "0.0.81"
   },
   "files": [
     {
@@ -699,8 +699,13 @@
       },
       "definitions": 0,
       "webIfc": {
-        "opened": false,
-        "error": "memory access out of bounds"
+        "opened": true,
+        "productsSeen": 0,
+        "globalIdsMatched": 0,
+        "globalIdsMissing": [
+          "1qNFsAkCE5yepN1jH0I7wi"
+        ],
+        "typeMismatches": []
       }
     },
     {
@@ -722,8 +727,13 @@
       },
       "definitions": 0,
       "webIfc": {
-        "opened": false,
-        "error": "memory access out of bounds"
+        "opened": true,
+        "productsSeen": 0,
+        "globalIdsMatched": 0,
+        "globalIdsMissing": [
+          "1qNFsAkCE5yepN1jH0I7wi"
+        ],
+        "typeMismatches": []
       }
     },
     {
