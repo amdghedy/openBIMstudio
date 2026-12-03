@@ -1790,28 +1790,13 @@ export async function loadFragFiles(files: FileList | File[]) {
         await ctx.fragments.core.load(buffer, { modelId: id });
         registerModel(id);
 
-        try {
-          const model: any = ctx.fragments.list.get(id);
-          if (model?.getItemsIdsWithGeometry) {
-            const ids = await model.getItemsIdsWithGeometry();
-            if (Array.isArray(ids) && ids.length === 0) {
-              try { await (ctx.fragments.core as any)?.disposeModel?.(id); } catch { /* */ }
-              try { unregisterModel(id); } catch { /* */ }
-              throw new Error("FRAG has 0 drawable elements — file may be corrupt or incomplete.");
-            }
-            // P0-09: register the loaded FRAG model with the streaming budget.
-            // Size from projectBytes, not buffer: core.load() transfers `buffer`
-            // to the worker, so buffer.byteLength is already 0 here.
-            void syncStreamingBudgetForModel(id, Array.isArray(ids) ? ids.length : 0, projectBytes.byteLength);
-          }
-        } catch (e) {
-          if (e instanceof Error && /0 drawable/.test(e.message)) throw e;
-          /* count optional */
-        }
-
-        try {
-          (ctx.features.projects as any)?.onModelImported?.(id, file.name, projectBytes);
-        } catch (e) { console.warn("[frag-load] project persistence hook failed", e); }
+        // Same treatment as the IFC path: the drawable-item count is a worker
+        // round-trip over every item in the model, and the model is already in
+        // the scene by now, so it runs behind the load instead of holding the
+        // next file (or the next split part) back. The 0-element guard, the
+        // streaming budget and the persistence hook all live in that pass.
+        const fragName = file.name;
+        void verifyLoadedFragGeometry(id, fragName, projectBytes);
       } catch (err: any) {
         console.error("[frag-load]", err);
         uiAlert(`Failed: ${file.name}\n${errorMessage(err)}`);
@@ -2011,6 +1996,44 @@ async function convertIfcBytesCore(
     // Free WASM between large conversions
     try { disposeImporter(); } catch { /* */ }
   }
+}
+
+/**
+ * Finish a FRAG load after the model is already in the scene: count its
+ * drawable items, fail the load if there are none, register the streaming
+ * budget and persist the bytes.
+ *
+ * The count is a worker round-trip over every item in the model — seconds on a
+ * large one — so it must not sit between a loaded model and the next file. A
+ * zero count still fails the load, it just does it after the scene has the
+ * model: the model is disposed and unregistered, so nothing empty stays on
+ * screen.
+ */
+async function verifyLoadedFragGeometry(id: string, fileName: string, projectBytes: Uint8Array): Promise<void> {
+  let count = -1;
+  try {
+    const model: any = ctx.fragments.list.get(id);
+    if (model?.getItemsIdsWithGeometry) {
+      const ids = await model.getItemsIdsWithGeometry();
+      count = Array.isArray(ids) ? ids.length : 0;
+    }
+  } catch { /* count optional */ }
+
+  if (count === 0) {
+    try { await (ctx.fragments.core as any)?.disposeModel?.(id); } catch { /* */ }
+    try { unregisterModel(id); } catch { /* */ }
+    console.error("[frag-load]", fileName, "has 0 drawable elements");
+    uiAlert(`Failed: ${fileName}\nFRAG has 0 drawable elements — file may be corrupt or incomplete.`);
+    return;
+  }
+
+  // P0-09: register the loaded FRAG model with the streaming budget.
+  // Size from projectBytes, not the transferred buffer: core.load() detaches it.
+  void syncStreamingBudgetForModel(id, count, projectBytes.byteLength);
+
+  try {
+    (ctx.features.projects as any)?.onModelImported?.(id, fileName, projectBytes);
+  } catch (e) { console.warn("[frag-load] project persistence hook failed", e); }
 }
 
 /**
