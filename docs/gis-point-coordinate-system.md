@@ -77,14 +77,16 @@ under the Export category, next to the Project coordinate system command):
 - **Project: set coordinate system (IFC georeference)** — the existing
   dialog for the CRS, map unit and model origin's map position.
 
-The two GIS commands — and the "Project: set coordinate system" command
+The three GIS commands — and the "Project: set coordinate system" command
 above — are registered by `setupGisPointPick()` from a `main.ts` boot
-step, not by `setupBimGaps()` — that boot function is never invoked, so
-registering them there would leave the inspector unreachable in the
-shipped app (the same reason the room tool and the critical-workflow
-packs are wired directly in `main.ts`). The georeference command was
-unreachable until it was wired the same way, even though the inspector's
-hint text told users to run it.
+step, not by `setupBimGaps()` — that boot function was never invoked (and
+has since been deleted; the rest of its commands now live in
+`bim-gaps-wiring.ts`), so registering them there would leave the inspector
+unreachable in the shipped app (the same reason the room tool and the
+critical-workflow packs are wired directly in `main.ts`). The georeference
+command and the base/survey command were both unreachable until they were
+wired the same way, even though the inspector's hint text told users to
+run the georeference one.
 
 ## Picking a point in the 3D view
 
