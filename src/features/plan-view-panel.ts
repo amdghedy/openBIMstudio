@@ -1286,7 +1286,7 @@ cutSlider.value = "1.2";
 cutSlider.style.cssText = "width:120px";
 
 const cutLabel = document.createElement("span");
-cutLabel.style.cssText = "font:11px system-ui;color:var(--text-tertiary,#6b7280);min-width:80px";
+cutLabel.style.cssText = "font:11px system-ui;color:var(--text-tertiary,#6b7280);min-width:80px;white-space:nowrap";
 cutLabel.textContent = `Cut: ${fmtLength(1.2)}`; // not a hard-coded "1.20 m": the project may be Imperial
 
 let cutHeight = 1.2;
@@ -1993,7 +1993,7 @@ function lenInput(label: string, get: () => number, set: (m: number) => void, al
   inp.type = "text";
   inp.inputMode = "decimal";
   inp.style.cssText =
-    "width:64px;padding:3px 6px;background:#0e1017;border:1px solid #2a2e3a;border-radius:4px;color:#e8eaf0;font:11px system-ui";
+    "width:92px;padding:3px 6px;background:#0e1017;border:1px solid #2a2e3a;border-radius:4px;color:#e8eaf0;font:11px system-ui";
   const sync = () => {
     span.textContent = label;
     inp.value = units.formatLength(get());
@@ -2034,7 +2034,7 @@ for (const [v, l] of [["project", "Project North"], ["true", "True North"]]) {
 }
 orientSelect.onchange = () => setNorthState({ planOrientation: orientSelect.value === "true" ? "true" : "project" });
 const trueNorthBtn = document.createElement("button");
-trueNorthBtn.style.cssText = "padding:3px 8px;background:#1e2430;border:1px solid #2a2e3a;border-radius:4px;color:#e8eaf0;font:11px system-ui;cursor:pointer";
+trueNorthBtn.style.cssText = "padding:3px 8px;background:#1e2430;border:1px solid #2a2e3a;border-radius:4px;color:#e8eaf0;font:11px system-ui;cursor:pointer;white-space:nowrap";
 trueNorthBtn.title = "Set the angle between Project North and True North";
 trueNorthBtn.onclick = () => { void import("./north-ui").then((m) => m.promptTrueNorth()); };
 
@@ -2042,7 +2042,7 @@ const northArrow = document.createElement("div");
 northArrow.style.cssText = "position:absolute;right:12px;top:12px;width:64px;z-index:45;pointer-events:none;text-align:center;font:700 9px system-ui,sans-serif;color:#334155";
 northArrow.title = "Red = True North · Blue = Project North";
 northArrow.innerHTML =
-  '<svg width="64" height="64" viewBox="-32 -32 64 64" xmlns="http://www.w3.org/2000/svg">' +
+  '<svg width="64" height="64" viewBox="-36 -36 72 72" xmlns="http://www.w3.org/2000/svg">' +
   '<circle r="29" fill="rgba(255,255,255,.85)" stroke="#94a3b8" stroke-width="1"/>' +
   '<g id="obs-pn-proj"><polygon points="0,-27 4,-8 -4,-8" fill="#2563eb"/><text y="-28.5" font-size="6.5" text-anchor="middle" fill="#2563eb" font-family="system-ui">PN</text></g>' +
   '<g id="obs-pn-true"><polygon points="0,-23 6,0 0,-5 -6,0" fill="#dc2626" stroke="#fff" stroke-width=".7"/><polygon points="0,23 4,0 0,5 -4,0" fill="#cbd5e1"/>' +
