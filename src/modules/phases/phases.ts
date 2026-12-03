@@ -228,6 +228,17 @@ class PhasesStore {
     const viewPhase = this.getCurrent();
     if (!viewPhase) return { role: "none", opacity: 1, dashed: false };
 
+    // No phase information at all: the element is unassigned, not
+    // "existing". The old fall-through treated a null phaseCreated as
+    // created before every phase (order -Infinity), so the first forced
+    // visibility re-apply — e.g. the view-template sync shortly after
+    // boot — ghosted every freshly authored element to opacity 0.7.
+    // That also kept section caps from ever patching those walls, since
+    // transparent materials are deliberately left alone.
+    if (!assignment.phaseCreated && !assignment.phaseDemolished) {
+      return { role: "none", opacity: 1, dashed: false };
+    }
+
     const created = assignment.phaseCreated
       ? this.get(assignment.phaseCreated)
       : null;

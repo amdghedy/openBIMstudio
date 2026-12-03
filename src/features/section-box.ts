@@ -344,15 +344,20 @@ function applyClipping(): void {
   const min = box.min;
   const max = box.max;
 
-  // Plane specs: outward normals so the *inside* of the box is kept.
+  // Plane specs: INWARD normals so the *inside* of the box is kept.
+  // THREE keeps the side the plane normal points to, and ThatOpen's Clipper
+  // builds its THREE.Plane straight from the normal it is given (no
+  // negation inside SimplePlane or createFromNormalAndCoplanarPoint) — so
+  // outward normals keep the OUTSIDE of the box and clip the whole
+  // interior away. The normals below point into the box.
   // THREE.Plane: normal · x + constant = 0  →  constant = -normal · point
   const specs: Array<{ normal: THREE.Vector3; point: THREE.Vector3 }> = [
-    { normal: new THREE.Vector3( 1, 0, 0), point: new THREE.Vector3(max.x, 0, 0) }, // +X face (keep x <= max.x)
-    { normal: new THREE.Vector3(-1, 0, 0), point: new THREE.Vector3(min.x, 0, 0) }, // -X
-    { normal: new THREE.Vector3( 0, 1, 0), point: new THREE.Vector3(0, max.y, 0) }, // +Y
-    { normal: new THREE.Vector3( 0,-1, 0), point: new THREE.Vector3(0, min.y, 0) }, // -Y
-    { normal: new THREE.Vector3( 0, 0, 1), point: new THREE.Vector3(0, 0, max.z) }, // +Z
-    { normal: new THREE.Vector3( 0, 0,-1), point: new THREE.Vector3(0, 0, min.z) }, // -Z
+    { normal: new THREE.Vector3(-1, 0, 0), point: new THREE.Vector3(max.x, 0, 0) }, // +X face (keep x <= max.x)
+    { normal: new THREE.Vector3( 1, 0, 0), point: new THREE.Vector3(min.x, 0, 0) }, // -X (keep x >= min.x)
+    { normal: new THREE.Vector3( 0,-1, 0), point: new THREE.Vector3(0, max.y, 0) }, // +Y (keep y <= max.y)
+    { normal: new THREE.Vector3( 0, 1, 0), point: new THREE.Vector3(0, min.y, 0) }, // -Y (keep y >= min.y)
+    { normal: new THREE.Vector3( 0, 0,-1), point: new THREE.Vector3(0, 0, max.z) }, // +Z (keep z <= max.z)
+    { normal: new THREE.Vector3( 0, 0, 1), point: new THREE.Vector3(0, 0, min.z) }, // -Z (keep z >= min.z)
   ];
 
   // Replace only the box's own previous planes (Section-tool planes stay).
@@ -408,11 +413,10 @@ function applyClipping(): void {
         (world as any)?.renderer?.three ??
         (ctx as any).world?.renderer?.three;
       if (renderer) {
-        // THREE keeps the side the plane normal points to, so the outward
-        // normals above must be flipped to keep the INSIDE of the box.
+        // The specs already point inward (see above) and THREE keeps the
+        // side the plane normal points to, so use them as-is.
         const threePlanes = specs.map((s) => {
-          const n = s.normal.clone().negate();
-          return new THREE.Plane(n, -s.point.dot(n));
+          return new THREE.Plane(s.normal.clone(), -s.point.dot(s.normal));
         });
         renderer.clippingPlanes = threePlanes;
         renderer.localClippingEnabled = true;
