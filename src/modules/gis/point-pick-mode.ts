@@ -297,8 +297,9 @@ export function setupGisPointPick(): void {
 
   // The GIS inspector commands, registered here (not in setupBimGaps,
   // which is never invoked) so they exist in the shipped app. The
-  // "Project: set coordinate system (IFC georeference)" command is
-  // registered here too, for the same reason.
+  // "Project: set coordinate system (IFC georeference)" command and the
+  // "GIS: set project base point & survey point" command are registered
+  // here too, for the same reason.
   void import("../../features/command-palette").then(({ registerCommand }) => {
     registerCommand({
       id: "rg-georef",
@@ -307,6 +308,16 @@ export function setupGisPointPick(): void {
       run: async () => {
         const { openGeorefDialog } = await import("../export/georef-ui");
         const r = await openGeorefDialog();
+        if (r.changed || r.message) notify(r.changed ? "success" : "info", r.message, { timeout: 5000 });
+      },
+    });
+    registerCommand({
+      id: "rg-gis-base-survey",
+      label: "GIS: set project base point & survey point",
+      category: "Export",
+      run: async () => {
+        const { openBaseSurveyDialog } = await import("./point-coordinate-ui");
+        const r = await openBaseSurveyDialog();
         if (r.changed || r.message) notify(r.changed ? "success" : "info", r.message, { timeout: 5000 });
       },
     });
