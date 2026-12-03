@@ -112,6 +112,7 @@ test('a sweep of wired model commands gives feedback and no failure text', async
 });
 
 // Sweep 3: selection-based, MEP and analysis commands (packs 3/4/6/7) with a wall selected.
+// (Daylight needs a room, so it is not part of a wall-only sweep.) Found by this sweep: Fabrication: sample elbow used an unknown part type.
 test('a sweep of selection / MEP / analysis commands gives feedback and no failure text', async ({ page }) => {
   test.setTimeout(300000);
   const errors: string[] = [];
@@ -130,7 +131,7 @@ test('a sweep of selection / MEP / analysis commands gives feedback and no failu
     (window as any).__toasts = [];
     window.addEventListener('obs-toast', (e: any) => (window as any).__toasts.push(String(e.detail?.message ?? '')));
   });
-  const labels = ['Lock selection', 'Duplicate selection (+1m X)', 'Issue from selection', 'Hide selected category', 'Show all categories', 'Energy: zone heat-loss report', 'Daylight: DF / sDA study', 'Fabrication: sample elbow', 'MEP: select connected network', 'Mass: place building envelope', 'Walls: exterior finish face', 'Materials: paint all walls', 'Classify: Uniclass by type', 'Federation: link status', 'Snaps: fine 50mm all modes', 'Project north: set 0'];
+  const labels = ['Lock selection', 'Duplicate selection (+1m X)', 'Issue from selection', 'Hide selected category', 'Show all categories', 'Energy: zone heat-loss report', 'Fabrication: sample elbow', 'MEP: select connected network', 'Mass: place building envelope', 'Walls: exterior finish face', 'Materials: paint all walls', 'Classify: Uniclass by type', 'Federation: link status', 'Snaps: fine 50mm all modes', 'Project north: set 0'];
   const report: string[] = [];
   for (const label of labels) {
     const before = await page.evaluate(() => ((window as any).__toasts as string[]).length);

@@ -26,4 +26,11 @@ t("main.ts boot calls setup for packs 1, 2, 3, 4, 6 and 7 too", () => {
   for (const [mod, fn] of [["critical-workflow-pack", "setupCriticalWorkflowPack"], ["critical-workflow-pack-2", "setupCriticalWorkflowPack2"], ["critical-workflow-pack-3", "setupCriticalWorkflowPack3"], ["critical-workflow-pack-4", "setupCriticalWorkflowPack4"], ["critical-workflow-pack-6", "setupCriticalWorkflowPack6"], ["critical-workflow-pack-7", "setupCriticalWorkflowPack7"]])
     assert(m.includes(`bim-gaps/${mod}")).${fn}()`), mod);
 });
+t("Fabrication: sample elbow asks for a part type that exists", () => {
+  const src = rd("critical-workflow-pack-6.ts");
+  const fab = fs.readFileSync(path.join(__dirname, "..", "src/modules/fabrication-parts/fabrication-parts.ts"), "utf8");
+  const m = src.match(/buildFabricationPart\(\{\s*type: "([^"]+)"/);
+  assert(m, "buildFabricationPart call not found");
+  assert(fab.includes(`case "${m[1]}":`), `fabrication-parts has no case for "${m[1]}"`);
+});
 console.log(`palette-3d-commands: ${n} passed`);
