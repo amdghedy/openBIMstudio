@@ -11,8 +11,10 @@
  * can be stopped for real by terminating the worker.
  *
  * Protocol (structured clone, bytes transferred both ways):
- *   in : { type: "convert", bytes: ArrayBuffer, wasmBase?: string,
- *          coordToPlace?: [number, number, number] }
+ *   in : { type: "warm", wasmBase?: string }            (optional, MT probe)
+ *        { type: "convert", bytes: ArrayBuffer, wasmBase?: string,
+ *          coordToPlace?: [number, number, number], multiThread?: boolean }
+ *   out: { type: "warm-result", multiThread: boolean }
  *   out: { type: "progress", pct: number, phase: string }
  *        { type: "log", text: string }
  *        { type: "done", bytes: ArrayBuffer, ms: number }
@@ -21,12 +23,20 @@
 import * as FRAGS from "@thatopen/fragments";
 import * as WEBIFC from "web-ifc";
 import { patchWebIfc, applyImporterDefaults, forceSingleThreadEnvironment } from "../modules/ifc-semantics/web-ifc-patches";
+import { installPthreadScript, multiThreadCapable, MT_INIT_TIMEOUT_MS } from "../modules/ifc-semantics/ifc-multi-thread";
 
 type ConvertIn = {
   type: "convert";
   bytes: ArrayBuffer;
   wasmBase?: string;
   coordToPlace?: [number, number, number];
+  /** Convert with web-ifc's multi-thread build (the page must be isolated). */
+  multiThread?: boolean;
+};
+
+type WarmIn = {
+  type: "warm";
+  wasmBase?: string;
 };
 
 const post = (m: any, transfer?: Transferable[]) => (self as any).postMessage(m, transfer ?? []);
@@ -51,12 +61,50 @@ function normalizeProgress(p: any): number {
 
 let importer: any = null;
 
+/**
+ * Bring web-ifc's multi-thread module up, or say that it did not come up.
+ *
+ * web-ifc caches its module choice for the lifetime of this worker, so a
+ * machine whose thread pool never starts cannot fall back inside this one:
+ * the client throws the worker away and converts on one thread in a fresh
+ * worker. That is why the probe answers before any bytes are transferred.
+ */
+async function warmMultiThread(wasmBase?: string): Promise<boolean> {
+  if (!multiThreadCapable()) return false;
+  patchWebIfc(WEBIFC, log, { multiThread: true });
+  installPthreadScript();
+  const cap = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), MT_INIT_TIMEOUT_MS));
+  const work = (async () => {
+    const api = new (WEBIFC as any).IfcAPI();
+    try {
+      api.SetWasmPath(wasmBase || "/web-ifc/", true);
+    } catch {
+      /* */
+    }
+    await api.Init(undefined, false);
+    return !!api.wasmModule;
+  })().catch((err: any) => {
+    log("multi-thread init failed: " + String(err?.message ?? err));
+    return false;
+  });
+  const ok = await Promise.race([work, cap]);
+  if (ok) log("web-ifc multi-thread ready");
+  return ok;
+}
+
 self.onmessage = async (e: MessageEvent) => {
-  const msg = e.data as ConvertIn;
-  if (!msg || msg.type !== "convert") return;
+  const msg = e.data as ConvertIn | WarmIn;
+  if (!msg) return;
+  if (msg.type === "warm") {
+    post({ type: "warm-result", multiThread: await warmMultiThread(msg.wasmBase) });
+    return;
+  }
+  if (msg.type !== "convert") return;
   try {
-    patchWebIfc(WEBIFC, log);
-    forceSingleThreadEnvironment();
+    const multiThread = msg.multiThread === true;
+    patchWebIfc(WEBIFC, log, { multiThread });
+    if (multiThread) installPthreadScript();
+    else forceSingleThreadEnvironment();
     const Any = FRAGS as any;
     if (typeof Any.IfcImporter !== "function") throw new Error("IfcImporter missing from @thatopen/fragments");
     importer = new Any.IfcImporter();

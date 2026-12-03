@@ -1,3 +1,14 @@
+# Cross-origin isolation for the whole app.
+# COOP same-origin + COEP credentialless is what makes
+# self.crossOriginIsolated true, which is the only way web-ifc's
+# multi-threaded WASM build (SharedArrayBuffer) can run. credentialless
+# (rather than require-corp) keeps third-party images, fonts and fetch()
+# targets loading without asking them to send CORP headers.
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: credentialless
+  Cross-Origin-Resource-Policy: same-origin
+
 # Scoped CSP for the isolated DWG reader worker (LibreDWG embind requires
 # dynamic invoker generation inside this one worker document). The main app
 # CSP lives in index.html and stays strict - no 'unsafe-eval' there.

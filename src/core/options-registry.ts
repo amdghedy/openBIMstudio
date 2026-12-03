@@ -2,6 +2,7 @@
  * Options Registry — central place for app-level preferences.
  */
 import { ctx } from "./context";
+import { MT_OPTION_ID } from "../modules/ifc-semantics/ifc-multi-thread";
 import { diagnostics } from "./diagnostics";
 
 export type OptionType = "boolean" | "number" | "string" | "select";
@@ -406,6 +407,19 @@ export function setupOptions(): void {
     min: 0.25,
     max: 5,
     step: 0.25,
+    apply: () => {},
+  });
+
+  registerOption({
+    id: MT_OPTION_ID,
+    group: "Performance",
+    label: "Multi-threaded IFC conversion",
+    description:
+      "Convert IFC files with web-ifc's multi-threaded WASM build. Needs a browser " +
+      "that gives the page cross-origin isolation, and turns itself off if the " +
+      "thread pool cannot start.",
+    type: "boolean",
+    default: true,
     apply: () => {},
   });
 
