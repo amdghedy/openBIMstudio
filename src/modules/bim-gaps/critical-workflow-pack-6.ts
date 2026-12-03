@@ -66,10 +66,9 @@ export async function placeFabElbow(): Promise<boolean> {
   try {
     const mod = await import("../fabrication-parts/fabrication-parts");
     const part = mod.buildFabricationPart({
-      type: "elbow",
-      diameter: 0.2,
-      angle: 90,
-    } as any);
+      type: "pipe-elbow-90",
+      primarySize: 0.2,
+    });
     pack6.fabPart = part;
     // Place as equipment proxy at origin-ish
     const a = authoring();
@@ -78,7 +77,7 @@ export async function placeFabElbow(): Promise<boolean> {
       height: 0.2,
       thickness: 0.2,
     });
-    notify("success", `Fabrication part: ${mod.getAstmCode?.(part.type as any) ?? "elbow"}`);
+    notify("success", `Fabrication part: ${mod.getAstmCode?.(part.type as any) ?? "pipe-elbow-90"}`);
     return true;
   } catch (e) {
     notify("warn", `Fab part failed: ${e instanceof Error ? e.message : e}`);
