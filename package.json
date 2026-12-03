@@ -214,6 +214,7 @@
     "test:gis-crs-reprojection": "node tests/gis-crs-reprojection.test.cjs",
     "test:georef-command": "node tests/georef-command.test.cjs",
     "test:base-survey-command": "node tests/base-survey-command.test.cjs",
+    "test:inspector-live-refresh": "node tests/inspector-live-refresh.test.cjs",
     "test:ifc-georef": "node tests/ifc-georef.test.cjs",
     "test:paper-sizes": "node tests/paper-sizes.test.cjs",
     "test:no-compiled-js": "node tests/no-compiled-js-in-src.test.cjs",
