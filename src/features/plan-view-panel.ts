@@ -1386,7 +1386,7 @@ dockSideBtn.setAttribute("data-obs-plan-dock-side", "true");
 dockSideBtn.title = "Move the docked plan to the bottom edge";
 
 /* -- Plan modeling state (tools come from ribbon tabs only) -- */
-type PlanMode = "pan" | "select" | "navigate" | "move" | "linear" | "point" | "dim" | "tag" | "text" | "region";
+type PlanMode = "pan" | "select" | "navigate" | "move" | "linear" | "point" | "dim" | "tag" | "text" | "region" | "room";
 type LinearKind = "wall" | "beam" | "strip" | "duct" | "pipe" | "cable-tray" | "conduit" | "mline" | "brace" | "truss" | "insulation";
 type PointKind = "column" | "footing" | "equipment" | "door" | "window";
 
@@ -4553,7 +4553,7 @@ canvasWrap.addEventListener("mousedown", (e) => {
   }
 
   // Modeling / annotation tools only (select / navigate / move handled below)
-  if (planMode === "linear" || planMode === "point" || planMode === "dim" || planMode === "tag" || planMode === "text" || planMode === "region") {
+  if (planMode === "linear" || planMode === "point" || planMode === "dim" || planMode === "tag" || planMode === "text" || planMode === "region" || planMode === "room") {
     let w = clientToWorld(e.clientX, e.clientY);
     if (!w) return;
     // G14: with an override armed, only that snap kind is considered
@@ -4572,6 +4572,23 @@ canvasWrap.addEventListener("mousedown", (e) => {
     if (sn) planSnapOverride.consumeAfterSnap();
     e.preventDefault();
     e.stopPropagation();
+
+    // -- Room: click inside an enclosed wall loop (no snapping wanted) --
+    if (planMode === "room") {
+      const px = w.x, pz = w.z;
+      const lvl = { id: null, elevation: Number(currentPlan?.level?.elevation) || 0 };
+      void import("../modules/bim-gaps/room-tool").then((m) => {
+        const room = m.placeRoomAt(px, pz, lvl);
+        if (room) {
+          footerStatus(`Room placed: ${(room as { number?: string }).number ?? ""} ${(room as { name?: string }).name ?? "Room"} · tag it with RT`);
+          try { m.refreshRoomOverlay(); } catch { /* */ }
+          if (currentPlan) renderPlan(currentPlan);
+        } else {
+          footerStatus("Room: no enclosed wall loop at that point — the walls must fully close (room-bounding).");
+        }
+      });
+      return;
+    }
 
     // -- Filled / masking region polygon (click = vertex, first point or Enter = close) --
     if (planMode === "region" && regionDraft) {
@@ -5901,6 +5918,22 @@ export function setPlanToolFromRibbon(tool: string) {
     }).catch(() => {});
   } catch { /* */ }
 
+  if (tool === "room") {
+    // Room placement inside the plan: click inside an enclosed wall loop,
+    // detected from the walls the level's cut plane passes through (the same
+    // detection the 3D Room tool uses). The ribbon Room button routes here
+    // whenever the plan is open.
+    planMode = "room";
+    planChain = [];
+    planDrawStart = null;
+    canvasWrap.style.cursor = "crosshair";
+    toolHint.textContent = "Modify | Place Room · click inside an enclosed wall loop · Esc cancel";
+    footerStatus("Room: click inside walls to place a room · Esc cancel");
+    setPlanSelectedElement(null);
+    renderPlanProperties();
+    try { showWallOpts(false); } catch { /* */ }
+    return;
+  }
   if (linear.includes(tool)) {
     planMode = "linear";
     planLinearType = (tool === "brace" || tool === "truss" ? "beam" : tool) as LinearKind;

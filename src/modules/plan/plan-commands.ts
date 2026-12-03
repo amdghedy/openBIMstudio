@@ -31,6 +31,7 @@ export const PLAN_COMMANDS: readonly PlanCommand[] = [
   c("Place", "PIPE", ["PP"], "Place pipes", { tool: "pipe" }),
   c("Place", "TRAY", ["CT", "CABLETRAY"], "Place cable trays", { tool: "cable-tray" }),
   c("Place", "CONDUIT", ["CD"], "Place conduits", { tool: "conduit" }),
+  c("Place", "ROOM", ["RM"], "Place a room (click inside an enclosed wall loop)", { tool: "room" }),
   c("Place", "LINE", ["L", "ML", "MLINE"], "Place model lines", { tool: "mline" }),
   c("Place", "COLUMN", ["CM", "COL"], "Place columns", { tool: "column" }),
   c("Place", "FOOTING", ["FT", "PILE"], "Place isolated foundations", { tool: "footing" }),
