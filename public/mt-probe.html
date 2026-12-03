@@ -1,0 +1,70 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>web-ifc MT probe</title>
+<style>body{font:13px/1.4 ui-monospace,monospace;margin:20px}pre{white-space:pre-wrap}</style>
+</head>
+<body>
+<h3>web-ifc multi-thread probe</h3>
+<div id="env"></div>
+<pre id="out">running…</pre>
+<script type="module">
+const out = document.getElementById("out");
+const lines = [];
+const say = (s) => { lines.push(s); out.textContent = lines.join("\n"); };
+const env = { crossOriginIsolated: self.crossOriginIsolated, hardwareConcurrency: navigator.hardwareConcurrency,
+              deviceMemory: navigator.deviceMemory ?? null, ua: navigator.userAgent };
+document.getElementById("env").textContent = JSON.stringify(env);
+
+const iife = new URL("/web-ifc/web-ifc-api-iife.js", location.href).href;
+
+async function attempt({ patchWorker, forceSingleThread, capMs }) {
+  const t0 = performance.now();
+  const res = { patchWorker, forceSingleThread };
+  if (patchWorker) {
+    const Orig = self.Worker;
+    self.Worker = class extends Orig {
+      constructor(url, o) {
+        if (o && typeof o.name === "string" && o.name.startsWith("em-pthread")) { res.workersRewritten = (res.workersRewritten || 0) + 1; url = iife; }
+        super(url, o);
+      }
+    };
+  }
+  try {
+    const api = new self.__W.IfcAPI();
+    api.SetWasmPath("/web-ifc/", true);
+    const work = (async () => { await api.Init(undefined, forceSingleThread); return { initOk: !!api.wasmModule }; })();
+    const cap = new Promise((r) => setTimeout(() => r({ timedOut: true }), capMs));
+    const r = await Promise.race([work.catch((e) => ({ err: String(e && e.message || e).slice(0, 180) })), cap]);
+    Object.assign(res, r);
+    res.wasm = performance.getEntriesByType("resource").map((e) => e.name.split("/").pop()).filter((n) => /\.wasm$/.test(n));
+  } catch (e) { res.err = String(e && e.message || e).slice(0, 180); }
+  res.ms = Math.round(performance.now() - t0);
+  if (patchWorker) self.Worker = OrigWorker;
+  return res;
+}
+let OrigWorker;
+try {
+  const mod = await import("/web-ifc/web-ifc-api.js");
+  self.__W = mod;
+  say("module loaded: " + Object.keys(mod).length + " exports");
+  OrigWorker = self.Worker;
+  const cases = [
+    { label: "ST baseline", opts: { patchWorker: false, forceSingleThread: true, capMs: 30000 } },
+    { label: "MT + worker-URL patch", opts: { patchWorker: true, forceSingleThread: false, capMs: 30000 } },
+  ];
+  const results = {};
+  for (const c of cases) {
+    // fresh page per MT case is required: web-ifc caches its module choice,
+    // so run MT first, then reload for anything else.
+    say(c.label + " …");
+    results[c.label] = await attempt(c.opts);
+    say(c.label + " -> " + JSON.stringify(results[c.label]));
+  }
+  window.__result = { env, results };
+  say("DONE");
+} catch (e) {
+  window.__result = { env, fatal: String(e && e.message || e).slice(0, 300) };
+  say("FATAL " + window.__result.fatal);
+}
+</script>
+</body></html>
