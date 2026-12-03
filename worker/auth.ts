@@ -21,6 +21,10 @@
  *   POST /api/auth/login      {email,password}
  *   GET  /api/auth/me
  *   POST /api/auth/logout
+ *   POST /api/auth/delete-account {password?|confirmEmail} → permanently erases
+ *                             the signed-in user's record, state, projects,
+ *                             chunks, reset tokens and rate-limit keys, then
+ *                             clears the cookie.
  *   POST /api/auth/forgot     {email} → creates a reset token; the worker
  *                             emails it (RESEND_API_KEY) or returns a one-time
  *                             link for deployments without mail delivery
@@ -202,6 +206,7 @@ export class AuthVault {
       if (path === "/api/auth/me" && request.method === "GET") return this.me(request);
       if (path === "/api/auth/fetch-slot" && request.method === "POST") return this.fetchSlot(request);
       if (path === "/api/auth/logout" && request.method === "POST") return json({ ok: true }, 200, { "set-cookie": clearCookie() });
+      if (path === "/api/auth/delete-account" && request.method === "POST") return this.deleteAccount(request);
       if (path === "/api/auth/google-upsert" && request.method === "POST") return this.googleUpsert(request);
       if (path === "/api/auth/forgot" && request.method === "POST") return this.forgotPassword(request);
       if (path === "/api/auth/reset" && request.method === "POST") return this.resetPassword(request);
@@ -486,6 +491,41 @@ export class AuthVault {
     // Record "last opened" (metadata only) so the user's recent list follows the account.
     await this.storage.put(`p:${user.email}:${id}`, { ...meta, openedAt: Date.now() } satisfies ProjectMeta);
     return json({ project: { id: meta.id, name: meta.name, updatedAt: meta.updatedAt }, data });
+  }
+
+  /**
+   * Permanent self-service erasure. Password accounts must re-enter the
+   * password; Google accounts (no password) must type their email address.
+   * Sessions are stateless HMAC cookies that resolve through `u:<email>`, so
+   * once the user record is gone every existing cookie stops working.
+   */
+  private async deleteAccount(request: Request): Promise<Response> {
+    const user = await this.requireUser(request);
+    if (user instanceof Response) return user;
+    const body = await request.json().catch(() => null) as { password?: string; confirmEmail?: string } | null;
+    const minute = Math.floor(Date.now() / RATE_WINDOW_MS);
+    const rateKey = `t:${user.email}:${minute}`;
+    const attempts = (await this.storage.get<number>(rateKey)) ?? 0;
+    if (attempts >= RATE_MAX_ATTEMPTS) return json({ error: "Too many attempts. Wait a minute and try again." }, 429);
+    await this.storage.put(rateKey, attempts + 1);
+    if (user.provider === "password") {
+      const hash = await passwordHash(body?.password ?? "", user.salt);
+      if (hash !== user.hash) return json({ error: "Wrong password. Nothing was deleted." }, 401);
+    } else if ((body?.confirmEmail ?? "").trim().toLowerCase() !== user.email) {
+      return json({ error: "Type your account email exactly to confirm. Nothing was deleted." }, 401);
+    }
+    const email = user.email;
+    for (const prefix of [`p:${email}:`, `c:${email}:`, `rl:fetch-sheet:${email}`, `t:${email}:`, `f:${email}:`]) {
+      const found = await this.storage.list({ prefix });
+      for (const key of found.keys()) await this.storage.delete(key);
+    }
+    const tokens = await this.storage.list({ prefix: "rt:" });
+    for (const [key, value] of tokens) {
+      if ((value as { e?: string } | null)?.e === email) await this.storage.delete(key);
+    }
+    await this.storage.delete(`s:${email}`);
+    await this.storage.delete(`u:${email}`);
+    return json({ ok: true }, 200, { "set-cookie": clearCookie() });
   }
 
   private async deleteProject(request: Request, id: string): Promise<Response> {

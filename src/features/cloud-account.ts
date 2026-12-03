@@ -37,7 +37,7 @@ import { ctx } from "../core/context";
 import { registerCommand } from "./command-palette";
 import { startUserStateSync, signOutRestoreGuest, stopUserStateSync, endStaleAccountScope, accountScopeDiffers } from "./user-state";
 import { importUnassignedLocalFiles, hasUnassignedLocalFiles } from "./local-import";
-import { confirmDialog } from "./form-modal";
+import { confirmDialog, openFormModal } from "./form-modal";
 import { anyUnsavedWork, registerDirtyCheck } from "../core/dirty-registry";
 import { getCurrentProject, saveProject, isDirty as projectIsDirty } from "../modules/projects/projects";
 import * as store from "../modules/projects/store";
@@ -518,8 +518,39 @@ function buildMenu(menu: HTMLElement): void {
         toast("error", err instanceof Error ? err.message : "Sign out failed.");
       }
     });
+    menuItem(menu, "Delete my account…", () => void deleteMyAccount());
   }
   menuItem(menu, "Privacy & terms", () => { window.open("/legal/privacy.html", "_blank", "noopener"); });
+}
+
+/** Permanent self-service erasure of the cloud account (cloud data only; files on this device stay). */
+async function deleteMyAccount(): Promise<void> {
+  const user = currentUser;
+  if (!user) return;
+  try {
+    const isPassword = user.provider === "password";
+    const values = await openFormModal({
+      title: "Delete my account",
+      fields: [
+        isPassword
+          ? { kind: "text", key: "password", label: "Enter your password to confirm", secret: true, hint: "This permanently deletes your account, saved cloud projects and synced settings from our servers. It cannot be undone. Projects and drawings stored on this device are not touched." }
+          : { kind: "text", key: "confirmEmail", label: `Type ${user.email} to confirm`, placeholder: user.email, hint: "This permanently deletes your account, saved cloud projects and synced settings from our servers. It cannot be undone. Projects and drawings stored on this device are not touched." },
+      ],
+    });
+    if (!values) return;
+    if (!(await confirmDialog("Delete account forever?", "Last chance: this erases your cloud account and cannot be undone.\n\nThis reloads the app afterwards. Save any open work first."))) return;
+    await api("/api/auth/delete-account", {
+      method: "POST",
+      body: JSON.stringify(isPassword ? { password: String(values.password ?? "") } : { confirmEmail: String(values.confirmEmail ?? "") }),
+    });
+    stopUserStateSync();
+    currentUser = null;
+    remountAll();
+    toast("success", "Your account was deleted. Projects on this device are untouched.");
+    setTimeout(() => location.reload(), 800);
+  } catch (err) {
+    toast("error", err instanceof Error ? err.message : "Account deletion failed. Nothing was deleted.");
+  }
 }
 
 /** Re-render every mounted account button (state changed). */
