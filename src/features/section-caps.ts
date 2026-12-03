@@ -20,6 +20,8 @@ try { const v = localStorage.getItem(PREF_KEY); if (v === "0") pref = false; } c
 interface Saved { side: THREE.Side; onBeforeCompile: THREE.Material["onBeforeCompile"]; key: (() => string) | undefined }
 const patched = new Map<THREE.Material, Saved>();
 let wantActive = false;
+const repatchTimers: ReturnType<typeof setTimeout>[] = [];
+let authoringTimer: ReturnType<typeof setTimeout> | null = null;
 
 const CAP_GLSL = `#include <dithering_fragment>
   if (!gl_FrontFacing) {
@@ -73,10 +75,44 @@ export function syncSectionCaps(sectionBoxOn: boolean): void {
   forceFrame();
 }
 
+/**
+ * Patch again shortly after a toggle or a scene change.
+ *
+ * A material can arrive a frame or two after the event that should have capped
+ * it - an element whose mesh is built on the next tick, a model that finishes
+ * loading just as the box is switched on. Without this those solids keep a
+ * hollow cut face until the next box edit. Bounded: two timers, and both bail
+ * out if the caps are no longer on.
+ */
+export function scheduleCapsRepatch(): void {
+  for (const t of repatchTimers.splice(0)) clearTimeout(t);
+  if (!wantActive || !pref) return;
+  for (const delay of [120, 450]) {
+    repatchTimers.push(setTimeout(() => {
+      if (wantActive && pref) syncSectionCaps(true);
+    }, delay));
+  }
+}
+
+/**
+ * Geometry changed (an element was created, edited, undone, a model loaded).
+ * Debounced, because a drag emits a change per pointer move and re-walking the
+ * scene that often would cost more than it buys.
+ */
+function onSceneGeometryChanged(): void {
+  if (!wantActive || !pref) return;
+  if (authoringTimer !== null) clearTimeout(authoringTimer);
+  authoringTimer = setTimeout(() => {
+    authoringTimer = null;
+    if (wantActive && pref) syncSectionCaps(true);
+  }, 150);
+}
+
 export function setSectionCapsEnabled(on: boolean): void {
   pref = on;
   try { localStorage.setItem(PREF_KEY, on ? "1" : "0"); } catch { /* */ }
   syncSectionCaps(wantActive);
+  if (on) scheduleCapsRepatch();
   window.dispatchEvent(new CustomEvent("obs-toast", { detail: { kind: "info", message: `Section cut caps ${on ? "ON" : "OFF"}` } }));
 }
 
@@ -85,7 +121,20 @@ export function sectionCapsPatchedCount(): number { return patched.size; }
 
 export function setupSectionCaps(): void {
   const f = ((ctx as any).features ??= {});
-  f.sectionCaps = { set: setSectionCapsEnabled, isEnabled: isSectionCapsEnabled, patched: sectionCapsPatchedCount };
+  f.sectionCaps = {
+    set: setSectionCapsEnabled,
+    isEnabled: isSectionCapsEnabled,
+    patched: sectionCapsPatchedCount,
+    /** Patch whatever is in the scene right now (test/tool hook, no state change). */
+    resync: () => { if (wantActive) syncSectionCaps(true); },
+  };
+  // Anything modelled while the box is on must get a capped cut face too, not
+  // only the meshes that existed when the box was switched on. Dynamic import:
+  // authoring pulls in most of the modelling stack, and the caps must not make
+  // that a boot dependency of the section box.
+  void import("./authoring")
+    .then((m: any) => { if (typeof m?.onAuthoringChange === "function") m.onAuthoringChange(onSceneGeometryChanged); })
+    .catch(() => { /* authoring unavailable: caps still follow the box */ });
   registerCommand({
     id: "view.sectionBox.caps",
     label: "View: Section cut caps (solid hatched cut faces on/off)",

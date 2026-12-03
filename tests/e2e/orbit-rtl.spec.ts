@@ -1001,19 +1001,54 @@ test('SECTION CAPS: authored (non-IFC) wall is capped too', async ({ page }) => 
   // #431, both green on rerun).
   const capsT0 = Date.now();
   for (let k = 0; k < 8 && (n <= 300 || patchedOn === 0) && Date.now() - capsT0 < 90000; k++) {
-    await page.evaluate(() => { const sb = (window as any).__OBS_CTX__.features.sectionBox; const bx = sb.getBox(); if (bx) { bx.max.y = 1.5; sb.setBox(bx); } });
+    await page.evaluate(() => {
+      const sb = (window as any).__OBS_CTX__.features.sectionBox;
+      // Something may have switched the box off between rounds; the cut needs it on.
+      if (!sb.isActive()) sb.enable(0.5);
+      const bx = sb.getBox();
+      if (bx) { bx.max.y = 1.5; sb.setBox(bx); }
+    });
     // Automatic zoom-to-model can move the camera after the wall is created: look straight down at it every round.
     await page.evaluate(async () => { const c = (window as any).__OBS_CTX__.world.camera.controls; await c.setLookAt(0, 9, 0.01, 0, 0, 0, false); });
-    await page.evaluate(() => (window as any).__OBS_CTX__.features.sectionCaps.set(true));
+    // Read the counter in the same task as the toggle, then give the patch a
+    // bounded chance to land: on a loaded software-WebGL runner a material can
+    // become patchable a frame or two after the toggle, and one sample a second
+    // later is what failed #422, #431, #440 and #444.
+    patchedOn = await page.evaluate(() => {
+      const caps = (window as any).__OBS_CTX__.features.sectionCaps;
+      caps.set(true);
+      return caps.patched();
+    });
+    if (patchedOn === 0) {
+      await expect.poll(() => page.evaluate(() => (window as any).__OBS_CTX__.features.sectionCaps.patched()), { timeout: 6000 }).toBeGreaterThan(0).catch(() => { /* the assertion below reports it with the diagnostics */ });
+      patchedOn = await page.evaluate(() => (window as any).__OBS_CTX__.features.sectionCaps.patched());
+    }
     await page.waitForTimeout(1200);
     const on = await crop();
-    patchedOn = await page.evaluate(() => (window as any).__OBS_CTX__.features.sectionCaps.patched());
     await page.evaluate(() => (window as any).__OBS_CTX__.features.sectionCaps.set(false));
     await page.waitForTimeout(1200);
     const off = await crop();
     n = diff(on, off);
   }
-  console.log('CAPS-AUTHORED ' + JSON.stringify({ patchedOn, changed: n, box: await page.evaluate(() => { const sb = (window as any).__OBS_CTX__.features.sectionBox; const b = sb.getBox(); return b ? [b.min.y, b.max.y] : null; }), clip: await page.evaluate(() => (window as any).__OBS_CTX__.world.renderer.three.clippingPlanes?.length ?? 0) }));
+  console.log('CAPS-AUTHORED ' + JSON.stringify({
+    patchedOn, changed: n,
+    box: await page.evaluate(() => { const sb = (window as any).__OBS_CTX__.features.sectionBox; const b = sb.getBox(); return b ? [b.min.y, b.max.y] : null; }),
+    clip: await page.evaluate(() => (window as any).__OBS_CTX__.world.renderer.three.clippingPlanes?.length ?? 0),
+    // Enough to tell "the caps never patched anything" from "the pixels did not change" next time.
+    capsOn: await page.evaluate(() => (window as any).__OBS_CTX__.features.sectionCaps.isEnabled()),
+    boxOn: await page.evaluate(() => (window as any).__OBS_CTX__.features.sectionBox.isActive()),
+    groupChildren: await page.evaluate(() => (window as any).__OBS_CTX__.features.authoring.getGroup().children.length),
+    mats: await page.evaluate(() => {
+      const out: any[] = [];
+      (window as any).__OBS_CTX__.features.authoring.getGroup().traverse((o: any) => {
+        if (!o.isMesh) return;
+        for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
+          if (m) out.push({ type: m.type, transparent: m.transparent, opacity: m.opacity, side: m.side, visible: m.visible, key: String(m.customProgramCacheKey && m.customProgramCacheKey()).slice(0, 20) });
+        }
+      });
+      return out;
+    }),
+  }));
   if (n <= 300) {
     const info = await page.evaluate(() => { const g = (window as any).__OBS_CTX__?.features?.authoring.getGroup(); const THREE_: any = (window as any).__OBS_CTX__.world.scene.three.constructor; const out: any[] = []; g.traverse((o: any) => { if (o.isMesh) { const bb = { min: [0, 0, 0], max: [0, 0, 0] }; try { o.geometry.computeBoundingBox(); const b = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld); bb.min = [b.min.x, b.min.y, b.min.z]; bb.max = [b.max.x, b.max.y, b.max.z]; } catch { /* */ } const m = Array.isArray(o.material) ? o.material[0] : o.material; out.push({ vis: o.visible, type: m?.type, mvis: m?.visible, side: m?.side, clip: m?.clippingPlanes?.length ?? null, bb }); } }); return { THREE_: !!THREE_, meshes: out, cam: (window as any).__OBS_CTX__.world.camera.three.position.toArray() }; });
     console.log('CAPS-AUTHORED-INFO ' + JSON.stringify(info));
