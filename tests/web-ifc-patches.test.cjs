@@ -12,6 +12,8 @@
  *     the old 0.0.78-JS/0.0.77-WASM clamp is gone)
  *   - COORDINATE_TO_ORIGIN is off, or two IFCs from one project stop lining up
  *   - crossOriginIsolated reads false while initializing
+ *   - the file is parsed once, not twice (parseOnce)
+ *   - a raw FRAG is deflated with the platform's own zlib, not pako
  */
 const { execSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -23,7 +25,7 @@ const root = path.resolve(__dirname, "..");
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "webifcpatch-"));
 fs.symlinkSync(path.join(root, "node_modules"), path.join(out, "node_modules"), "junction");
 execSync(
-  `npx tsc src/modules/ifc-semantics/web-ifc-patches.ts --outDir ${out} --module commonjs --target es2020 --skipLibCheck --ignoreDeprecations 5.0`,
+  `npx tsc src/modules/ifc-semantics/web-ifc-patches.ts src/modules/ifc-semantics/frag-deflate.ts --outDir ${out} --module commonjs --target es2020 --skipLibCheck --ignoreDeprecations 5.0`,
   { cwd: root, stdio: "inherit" },
 );
 const found = (name) => {
@@ -31,6 +33,7 @@ const found = (name) => {
   return require(path.join(hit[0].parentPath || out, name));
 };
 const patches = found("web-ifc-patches.js");
+const deflate = found("frag-deflate.js");
 
 let pass = 0, fail = 0;
 const jobs = [];
@@ -101,6 +104,30 @@ t("importer defaults keep absolute coordinates and the wasm base", () => {
   assert.strictEqual(other.webIfcSettings.USE_FAST_BOOLS, true);
   assert.strictEqual(other.webIfcSettings.COORDINATE_TO_ORIGIN, false);
   assert.strictEqual(other.wasm, undefined, "no base means no wasm override");
+});
+
+t("importer defaults parse the file once, not once per pass", () => {
+  const importer = {};
+  patches.applyImporterDefaults(importer, "https://example.test/web-ifc/");
+  // Geometry and attributes are two passes over the same model; without this
+  // each one opens the file, so the STEP is parsed twice.
+  assert.strictEqual(importer.parseOnce, true);
+});
+
+t("a raw FRAG deflates to a zlib stream that inflates back to the same bytes", async () => {
+  const zlib = require("node:zlib");
+  assert.strictEqual(deflate.canDeflateNatively(), true, "node has CompressionStream; the browser check is the same one");
+  // Flatbuffer-ish payload with repetition, so compression has something to do.
+  const raw = Buffer.alloc(200_000);
+  for (let i = 0; i < raw.length; i++) raw[i] = (i * 7) & 0xff;
+  const out = await deflate.deflateRawFrag(new Uint8Array(raw));
+  assert.ok(out.byteLength > 0, "deflate returned nothing");
+  assert.ok(out.byteLength < raw.length, "deflate must actually compress");
+  assert.deepStrictEqual(Buffer.from(zlib.inflateSync(Buffer.from(out))), raw, "zlib inflate must give the original bytes back");
+  // The fragments loader decides raw-vs-compressed from the header
+  // (isRawBuffer: method 8 and a multiple-of-31 zlib header). A compressed FRAG
+  // must look compressed there, or it would be read as a flatbuffer and fail.
+  assert.strictEqual((out[0] & 15) === 8 && (((out[0] << 8) | out[1]) % 31) === 0, true, "output must carry a zlib header");
 });
 
 t("the environment is made non-cross-origin-isolated", () => {
