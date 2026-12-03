@@ -12,7 +12,7 @@
  *
  * Instead this module runs the setup steps setupBimGaps() used to run
  * that are not yet wired anywhere else, registers the commands whose
- * handlers are real, and exposes the same window.__obsBIMGaps surface
+ * handlers are real, and exposes the same BIM-gaps window surface
  * (bim-experience.ts reads its `visibility` key, with a bridge fallback).
  *
  * What is NOT wired here, deliberately: the five plan-graphics toggles
