@@ -994,7 +994,13 @@ test('SECTION CAPS: authored (non-IFC) wall is capped too', async ({ page }) => 
   const diff = (a: ReturnType<typeof decodePng>, b: ReturnType<typeof decodePng>) => { let n = 0; for (let i = 0; i < a.data.length && i < b.data.length; i += a.bpp) if (Math.abs(a.data[i] - b.data[i]) + Math.abs(a.data[i + 1] - b.data[i + 1]) + Math.abs(a.data[i + 2] - b.data[i + 2]) > 60) n++; return n; };
   // Rendering is asynchronous in software WebGL: poll until the two states differ.
   let n = 0, patchedOn = 0;
-  for (let k = 0; k < 8 && n <= 300; k++) {
+  // Keep going until BOTH hold. Exiting as soon as the pixels differ used to
+  // read patchedOn from the same round, and on a loaded software-WebGL runner
+  // the material patch lands a frame or two after the visual change — the test
+  // then failed on patchedOn === 0 with the geometry correct (seen on #422 and
+  // #431, both green on rerun).
+  const capsT0 = Date.now();
+  for (let k = 0; k < 8 && (n <= 300 || patchedOn === 0) && Date.now() - capsT0 < 90000; k++) {
     await page.evaluate(() => { const sb = (window as any).__OBS_CTX__.features.sectionBox; const bx = sb.getBox(); if (bx) { bx.max.y = 1.5; sb.setBox(bx); } });
     // Automatic zoom-to-model can move the camera after the wall is created: look straight down at it every round.
     await page.evaluate(async () => { const c = (window as any).__OBS_CTX__.world.camera.controls; await c.setLookAt(0, 9, 0.01, 0, 0, 0, false); });
@@ -1012,6 +1018,15 @@ test('SECTION CAPS: authored (non-IFC) wall is capped too', async ({ page }) => 
     const info = await page.evaluate(() => { const g = (window as any).__OBS_CTX__?.features?.authoring.getGroup(); const THREE_: any = (window as any).__OBS_CTX__.world.scene.three.constructor; const out: any[] = []; g.traverse((o: any) => { if (o.isMesh) { const bb = { min: [0, 0, 0], max: [0, 0, 0] }; try { o.geometry.computeBoundingBox(); const b = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld); bb.min = [b.min.x, b.min.y, b.min.z]; bb.max = [b.max.x, b.max.y, b.max.z]; } catch { /* */ } const m = Array.isArray(o.material) ? o.material[0] : o.material; out.push({ vis: o.visible, type: m?.type, mvis: m?.visible, side: m?.side, clip: m?.clippingPlanes?.length ?? null, bb }); } }); return { THREE_: !!THREE_, meshes: out, cam: (window as any).__OBS_CTX__.world.camera.three.position.toArray() }; });
     console.log('CAPS-AUTHORED-INFO ' + JSON.stringify(info));
     await page.screenshot({ path: 'test-results/caps-authored-fail.png' });
+  }
+  // Last safety: if the loop ran out of rounds before the patch counter moved,
+  // give the renderer a bounded wait instead of failing on one sample.
+  if (patchedOn === 0) {
+    await expect
+      .poll(() => page.evaluate(() => (window as any).__OBS_CTX__.features.sectionCaps.patched()), { timeout: 20000 })
+      .toBeGreaterThan(0)
+      .catch(() => { /* fall through to the assertion below, which reports it */ });
+    patchedOn = await page.evaluate(() => (window as any).__OBS_CTX__.features.sectionCaps.patched());
   }
   expect(patchedOn, 'authored materials patched').toBeGreaterThan(0);
   expect(n, 'authored cut face differs with caps on/off').toBeGreaterThan(300);
