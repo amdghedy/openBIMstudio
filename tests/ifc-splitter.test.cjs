@@ -307,8 +307,11 @@ t("indexing hands the tab back to the browser (a macrotask runs during the pass)
   const { text } = buildIfc(2600, 3500);
   let turns = 0;
   let timer = null;
-  const tick = () => { turns++; timer = setTimeout(tick, 0); };
-  timer = setTimeout(tick, 0);
+  // setImmediate, not setTimeout: the splitter's Node yield is a setImmediate
+  // too, so a queued tick runs in the same check phase and the count cannot
+  // depend on timer clamping.
+  const tick = () => { turns++; timer = setImmediate(tick); };
+  timer = setImmediate(tick);
   let turnsAtFirstIndex = -1;
   try {
     for await (const _ of splitter.splitIfcParts(splitter.bytesSource(latin1(text)), {
@@ -316,7 +319,7 @@ t("indexing hands the tab back to the browser (a macrotask runs during the pass)
       onProgress: (p) => { if (p.phase === "indexing" && turnsAtFirstIndex < 0) turnsAtFirstIndex = turns; },
     })) { /* drain */ }
   } finally {
-    clearTimeout(timer);
+    clearImmediate(timer);
   }
   assert.ok(turnsAtFirstIndex > 0, `indexing yielded to the event loop (turns=${turnsAtFirstIndex})`);
 });

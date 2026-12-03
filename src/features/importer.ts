@@ -4,6 +4,8 @@ import { assertFileAllowed, guardSize, guardZipDirectory, DEFAULT_ZIP_LIMITS } f
 import { inflateZipEntryWithLimit, remainingInflateBudget } from "../modules/ifc-semantics/zip-inflate";
 import { checkHeapBeforeConversion, readHeapMB } from "../modules/ifc-semantics/heap-budget";
 import { splitIfcParts, blobSource } from "../modules/ifc-semantics/ifc-splitter";
+import { prefetch } from "../modules/ifc-semantics/async-prefetch";
+import { partFragKey } from "../modules/ifc-semantics/part-frag-key";
 import { getMemoryBudgetManager } from "../modules/streaming/memory-budget-manager";
 import { getCachedFrag, setCachedFrag, hashFileKey } from "./rvt-trust-gates";
 import { describeSplitProgress } from "./ifc-split-progress";
@@ -1788,28 +1790,13 @@ export async function loadFragFiles(files: FileList | File[]) {
         await ctx.fragments.core.load(buffer, { modelId: id });
         registerModel(id);
 
-        try {
-          const model: any = ctx.fragments.list.get(id);
-          if (model?.getItemsIdsWithGeometry) {
-            const ids = await model.getItemsIdsWithGeometry();
-            if (Array.isArray(ids) && ids.length === 0) {
-              try { await (ctx.fragments.core as any)?.disposeModel?.(id); } catch { /* */ }
-              try { unregisterModel(id); } catch { /* */ }
-              throw new Error("FRAG has 0 drawable elements — file may be corrupt or incomplete.");
-            }
-            // P0-09: register the loaded FRAG model with the streaming budget.
-            // Size from projectBytes, not buffer: core.load() transfers `buffer`
-            // to the worker, so buffer.byteLength is already 0 here.
-            void syncStreamingBudgetForModel(id, Array.isArray(ids) ? ids.length : 0, projectBytes.byteLength);
-          }
-        } catch (e) {
-          if (e instanceof Error && /0 drawable/.test(e.message)) throw e;
-          /* count optional */
-        }
-
-        try {
-          (ctx.features.projects as any)?.onModelImported?.(id, file.name, projectBytes);
-        } catch (e) { console.warn("[frag-load] project persistence hook failed", e); }
+        // Same treatment as the IFC path: the drawable-item count is a worker
+        // round-trip over every item in the model, and the model is already in
+        // the scene by now, so it runs behind the load instead of holding the
+        // next file (or the next split part) back. The 0-element guard, the
+        // streaming budget and the persistence hook all live in that pass.
+        const fragName = file.name;
+        void verifyLoadedFragGeometry(id, fragName, projectBytes);
       } catch (err: any) {
         console.error("[frag-load]", err);
         uiAlert(`Failed: ${file.name}\n${errorMessage(err)}`);
@@ -2012,6 +1999,44 @@ async function convertIfcBytesCore(
 }
 
 /**
+ * Finish a FRAG load after the model is already in the scene: count its
+ * drawable items, fail the load if there are none, register the streaming
+ * budget and persist the bytes.
+ *
+ * The count is a worker round-trip over every item in the model — seconds on a
+ * large one — so it must not sit between a loaded model and the next file. A
+ * zero count still fails the load, it just does it after the scene has the
+ * model: the model is disposed and unregistered, so nothing empty stays on
+ * screen.
+ */
+async function verifyLoadedFragGeometry(id: string, fileName: string, projectBytes: Uint8Array): Promise<void> {
+  let count = -1;
+  try {
+    const model: any = ctx.fragments.list.get(id);
+    if (model?.getItemsIdsWithGeometry) {
+      const ids = await model.getItemsIdsWithGeometry();
+      count = Array.isArray(ids) ? ids.length : 0;
+    }
+  } catch { /* count optional */ }
+
+  if (count === 0) {
+    try { await (ctx.fragments.core as any)?.disposeModel?.(id); } catch { /* */ }
+    try { unregisterModel(id); } catch { /* */ }
+    console.error("[frag-load]", fileName, "has 0 drawable elements");
+    uiAlert(`Failed: ${fileName}\nFRAG has 0 drawable elements — file may be corrupt or incomplete.`);
+    return;
+  }
+
+  // P0-09: register the loaded FRAG model with the streaming budget.
+  // Size from projectBytes, not the transferred buffer: core.load() detaches it.
+  void syncStreamingBudgetForModel(id, count, projectBytes.byteLength);
+
+  try {
+    (ctx.features.projects as any)?.onModelImported?.(id, fileName, projectBytes);
+  } catch (e) { console.warn("[frag-load] project persistence hook failed", e); }
+}
+
+/**
  * Split path for IFCs the tab cannot convert in one piece: split the file
  * into self-contained parts (ifc-splitter, browser port of
  * scripts/ifc-split.mjs), convert each part, and hand each FRAG to the
@@ -2046,7 +2071,12 @@ async function convertIfcToFragSplit(
 
   const results: IfcToFragPartResult[] = [];
   let converted = 0;
-  for await (const part of splitIfcParts(blobSource(file), {
+  // Assemble the next part while this one converts. The worker is busy for
+  // the whole conversion and the main thread is idle, so the split of part
+  // N+1 runs behind the conversion of part N instead of after it. One extra
+  // part buffer (~partMB) is alive at a time; the loop already releases each
+  // part's source bytes as soon as its FRAG lands.
+  for await (const part of prefetch(splitIfcParts(blobSource(file), {
     partMB,
     baseName: base,
     onProgress: (p) => {
@@ -2058,7 +2088,7 @@ async function convertIfcToFragSplit(
       onProgress(step.pct, step.label);
     },
     onInfo: (m) => console.log(`[ifc-split] ${m}`),
-  })) {
+  }))) {
     if (cancelRequested) throw new Error("Cancelled by user");
     converted++;
     const partIfcName = `${base}_part${String(part.index).padStart(2, "0")}.ifc`;
@@ -2070,10 +2100,26 @@ async function convertIfcToFragSplit(
     if (!partHeader.ok) {
       throw new Error(`Internal split error: part ${part.index} has no valid STEP header. The model was not converted.`);
     }
-    const frag = await convertIfcBytesCore(part.bytes, partIfcName, partSizeMB, (pct, phase) => {
-      const overall = Math.min(98, Math.round(30 + ((converted - 1 + pct / 100) / estParts) * 68));
-      onProgress(overall, `part ${converted} · ${phase}`);
-    });
+    // A repeat import of the same model re-splits it, but each part comes out
+    // byte-identical, so its FRAG is already on disk: key the cache on the
+    // part's own bytes and skip the web-ifc conversion when it hits. The split
+    // still runs (it is what produces the parts); the minutes of conversion do
+    // not. The key is computed before the conversion, which transfers the
+    // buffer to the worker and detaches it here.
+    const partKey = partFragKey(part.bytes);
+    const cachedPart = await getCachedFrag(partKey);
+    let frag: Uint8Array;
+    if (cachedPart && cachedPart.byteLength > 32) {
+      frag = cachedPart;
+      onProgress(Math.min(98, Math.round(30 + (converted / estParts) * 68)), `part ${converted} · loaded from FRAG cache`);
+    } else {
+      frag = await convertIfcBytesCore(part.bytes, partIfcName, partSizeMB, (pct, phase) => {
+        const overall = Math.min(98, Math.round(30 + ((converted - 1 + pct / 100) / estParts) * 68));
+        onProgress(overall, `part ${converted} · ${phase}`);
+      });
+      // Store this part's FRAG so the next import of the same file skips it.
+      try { await setCachedFrag(partKey, frag); } catch { /* cache optional */ }
+    }
     // Release the part's source bytes before linking / handing off.
     (part as any).bytes = new Uint8Array(0);
     if (opts?.onPart) await opts.onPart({ index: part.index, fileName: partFragName, frag });

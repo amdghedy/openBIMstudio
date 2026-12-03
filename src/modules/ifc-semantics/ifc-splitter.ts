@@ -83,6 +83,14 @@ const CHUNK = 32 * 1024 * 1024;
  * duration (a live 150 MB import showed ~47 s before the first part started).
  */
 const SLICE_MS = 12;
+/**
+ * Line-count bound on the same slice. The time bound alone makes the yield
+ * depend on machine speed: a fast machine finishes a small file before 12 ms
+ * ever elapse, so the pass never hands the tab back and a test that counts
+ * event-loop turns sees none. A file with more than this many lines always
+ * yields at least once, whatever the hardware.
+ */
+const SLICE_LINES = 16384;
 
 /**
  * Hand control back to the event loop.
@@ -232,10 +240,12 @@ export async function* splitIfcParts(
           }
         }
         i = j + 1;
-        // Every 1024 lines, give the browser a frame if this slice has run long.
-        if ((++sinceCheck & 0x3ff) === 0 && nowMs() - sliceStart >= SLICE_MS) {
+        // Every 1024 lines, give the browser a frame if this slice has run long
+        // (or has covered enough lines that the time check is not enough).
+        if ((++sinceCheck & 0x3ff) === 0 && (sinceCheck >= SLICE_LINES || nowMs() - sliceStart >= SLICE_MS)) {
           await yieldToUi();
           sliceStart = nowMs();
+          sinceCheck = 0;
         }
       }
       carry = text.slice(end);
