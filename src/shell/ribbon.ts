@@ -1872,6 +1872,10 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         if (!pv.isVisible?.()) { toast("Filled Region needs a plan view — open one from the 2D zone (Menu → Floor Plan (2D))", "warn"); return; }
         pv.startRegion("filled");
       }, "Filled region"), { title: "Draw a filled region with hatch pattern (plan view)" }),
+      b("hatch", "Hatch Pattern\u2026", safe(async () => {
+        const { openHatchPatternPanel } = await import("../features/hatch-panel");
+        openHatchPatternPanel();
+      }, "Hatch pattern"), { title: "Pick a standard hatch pattern (ANSI/ISO), then apply it to the selected region or draw a new filled region" }),
       b("masking-region", "Masking Region", safe(() => {
         const pv = (ctx.features as any).planView;
         if (!pv?.startRegion) { toast("Plan view engine not loaded", "warn"); return; }
