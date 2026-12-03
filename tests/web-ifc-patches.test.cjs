@@ -100,6 +100,16 @@ t("patching twice is harmless", () => {
   assert.deepStrictEqual(api.initArgs, [undefined, true]);
 });
 
+t("the multi-thread option id is the same in both places", () => {
+  // options-registry spells the id out to stay free of IFC imports; the
+  // importer reads it through MT_OPTION_ID. They have to agree.
+  const registry = fs.readFileSync(path.join(root, "src/core/options-registry.ts"), "utf8");
+  const mt = fs.readFileSync(path.join(root, "src/modules/ifc-semantics/ifc-multi-thread.ts"), "utf8");
+  const declared = /MT_OPTION_ID = "([^"]+)"/.exec(mt)?.[1];
+  assert.ok(declared, "MT_OPTION_ID should be declared in ifc-multi-thread.ts");
+  assert.ok(registry.includes(`id: "${declared}"`), "options-registry must register " + declared);
+});
+
 t("importer defaults keep absolute coordinates and the wasm base", () => {
   const importer = {};
   patches.applyImporterDefaults(importer, "https://example.test/web-ifc/");

@@ -2,7 +2,6 @@
  * Options Registry — central place for app-level preferences.
  */
 import { ctx } from "./context";
-import { MT_OPTION_ID } from "../modules/ifc-semantics/ifc-multi-thread";
 import { diagnostics } from "./diagnostics";
 
 export type OptionType = "boolean" | "number" | "string" | "select";
@@ -411,7 +410,10 @@ export function setupOptions(): void {
   });
 
   registerOption({
-    id: MT_OPTION_ID,
+    // Same id as MT_OPTION_ID in modules/ifc-semantics/ifc-multi-thread.ts.
+    // Spelled out here so this core module does not depend on an IFC module
+    // (tests/i18n-dropdown.test.cjs compiles this file on its own).
+    id: "ifc.multiThread",
     group: "Performance",
     label: "Multi-threaded IFC conversion",
     description:
