@@ -2,7 +2,7 @@
  * OpenBIMStudio — Node-side performance benchmarks (real, reproducible).
  *
  * Measures production code paths that are DOM-free:
- *   1. ifc-parse        — web-ifc (node WASM, same 0.0.77 as the app) parse
+ *   1. ifc-parse        — web-ifc (node WASM, same version as the app) parse
  *                         + geometry stream of each fixture
  *   2. authored-export  — production IFC writer serialization per size
  *   3. spatial-index    — live CAD grid index (viewer-math.ts buildIndex /
@@ -45,6 +45,17 @@ mkdirSync(resultsDir, { recursive: true });
 const fixtureDir = path.join(root, "bench", "fixtures");
 const manifest = JSON.parse(readFileSync(path.join(fixtureDir, "manifest.json"), "utf8"));
 
+// The web-ifc version actually installed — read from the package, never
+// hardcoded, so the suite label below can never go stale again (it used to
+// say 0.0.77 after the app had moved to 0.0.81).
+const webIfcVersion = (() => {
+  try {
+    return JSON.parse(readFileSync(path.join(root, "node_modules", "web-ifc", "package.json"), "utf8")).version || "unknown";
+  } catch {
+    return "unknown";
+  }
+})();
+
 // ── stats helpers ────────────────────────────────────────────────────────
 function stats(samples) {
   const s = [...samples].sort((a, b) => a - b);
@@ -68,7 +79,7 @@ console.log(`[bench-node] label=${label} repeats=${repeats} node=${process.versi
 // Suite 1: web-ifc parse of fixtures (production parser, node WASM build)
 // ═════════════════════════════════════════════════════════════════════════
 {
-  console.log("[suite] ifc-parse (web-ifc 0.0.77 node WASM)");
+  console.log(`[suite] ifc-parse (web-ifc ${webIfcVersion} node WASM)`);
   const webifcFactory = require(path.join(root, "public/web-ifc/web-ifc-api-node.js"));
   let ifcApi = null;
   try {
