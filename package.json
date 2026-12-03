@@ -104,6 +104,7 @@
     "test:formula-engine-laws": "node tests/formula-engine-laws.test.cjs",
     "test:ifc-splitter": "node tests/ifc-splitter.test.cjs",
     "test:async-prefetch": "node tests/async-prefetch.test.cjs",
+    "test:part-frag-key": "node tests/part-frag-key.test.cjs",
     "test:web-ifc-patches": "node tests/web-ifc-patches.test.cjs",
     "test:ifc-splitter-reads": "node tests/ifc-splitter-reads.test.cjs",
     "test:ifc-split-progress": "node tests/ifc-split-progress.test.cjs",

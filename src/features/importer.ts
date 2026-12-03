@@ -5,6 +5,7 @@ import { inflateZipEntryWithLimit, remainingInflateBudget } from "../modules/ifc
 import { checkHeapBeforeConversion, readHeapMB } from "../modules/ifc-semantics/heap-budget";
 import { splitIfcParts, blobSource } from "../modules/ifc-semantics/ifc-splitter";
 import { prefetch } from "../modules/ifc-semantics/async-prefetch";
+import { partFragKey } from "../modules/ifc-semantics/part-frag-key";
 import { getMemoryBudgetManager } from "../modules/streaming/memory-budget-manager";
 import { getCachedFrag, setCachedFrag, hashFileKey } from "./rvt-trust-gates";
 import { describeSplitProgress } from "./ifc-split-progress";
@@ -2076,10 +2077,26 @@ async function convertIfcToFragSplit(
     if (!partHeader.ok) {
       throw new Error(`Internal split error: part ${part.index} has no valid STEP header. The model was not converted.`);
     }
-    const frag = await convertIfcBytesCore(part.bytes, partIfcName, partSizeMB, (pct, phase) => {
-      const overall = Math.min(98, Math.round(30 + ((converted - 1 + pct / 100) / estParts) * 68));
-      onProgress(overall, `part ${converted} · ${phase}`);
-    });
+    // A repeat import of the same model re-splits it, but each part comes out
+    // byte-identical, so its FRAG is already on disk: key the cache on the
+    // part's own bytes and skip the web-ifc conversion when it hits. The split
+    // still runs (it is what produces the parts); the minutes of conversion do
+    // not. The key is computed before the conversion, which transfers the
+    // buffer to the worker and detaches it here.
+    const partKey = partFragKey(part.bytes);
+    const cachedPart = await getCachedFrag(partKey);
+    let frag: Uint8Array;
+    if (cachedPart && cachedPart.byteLength > 32) {
+      frag = cachedPart;
+      onProgress(Math.min(98, Math.round(30 + (converted / estParts) * 68)), `part ${converted} · loaded from FRAG cache`);
+    } else {
+      frag = await convertIfcBytesCore(part.bytes, partIfcName, partSizeMB, (pct, phase) => {
+        const overall = Math.min(98, Math.round(30 + ((converted - 1 + pct / 100) / estParts) * 68));
+        onProgress(overall, `part ${converted} · ${phase}`);
+      });
+      // Store this part's FRAG so the next import of the same file skips it.
+      try { await setCachedFrag(partKey, frag); } catch { /* cache optional */ }
+    }
     // Release the part's source bytes before linking / handing off.
     (part as any).bytes = new Uint8Array(0);
     if (opts?.onPart) await opts.onPart({ index: part.index, fileName: partFragName, frag });
