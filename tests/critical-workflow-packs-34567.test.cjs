@@ -390,6 +390,7 @@ t("pack-6 fabrication elbow builds a real part and places a fitting", async () =
   assert(okr === true, "placeFabElbow returned false");
   assert(fabCalls.length === 1 && fabCalls[0].type === "elbow" && fabCalls[0].angle === 90, "fab spec wrong");
   assert(colCreateCalls.some((c) => c.kind === "fitting"), "fitting not placed");
+  assert(colCreateCalls.some((c) => c.kind === "fitting" && c.opts && c.opts.parentType === "pipe"), "fitting needs a parentType or the validator rejects it");
 });
 
 t("pack-6 daylight study derives room size and window area from the model", async () => {
