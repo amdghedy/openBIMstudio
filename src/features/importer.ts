@@ -10,6 +10,8 @@ import { getMemoryBudgetManager } from "../modules/streaming/memory-budget-manag
 import { getCachedFrag, setCachedFrag, hashFileKey } from "./rvt-trust-gates";
 import { describeSplitProgress } from "./ifc-split-progress";
 import { convertIfcInWorker, workerConversionSupported } from "./ifc-convert-client";
+import { getOption, setOption } from "../core/options-registry";
+import { multiThreadCapable, MT_OPTION_ID } from "../modules/ifc-semantics/ifc-multi-thread";
 import { patchWebIfc, applyImporterDefaults, forceSingleThreadEnvironment } from "../modules/ifc-semantics/web-ifc-patches";
 /**
  * IFC importer with 5 BIM-style positioning modes + live offset control.
@@ -1897,6 +1899,34 @@ function useConvertWorker(): boolean {
   return true;
 }
 
+/**
+ * Should this import ask the worker for web-ifc's multi-thread build?
+ *
+ * The setting is the user's switch (Settings → Performance); the capability
+ * check is the browser's: without cross-origin isolation there is no
+ * SharedArrayBuffer, and a single-core machine gains nothing from a pool.
+ * The worker still probes the pool before any bytes move, and turns the
+ * setting off if it does not come up.
+ */
+function multiThreadRequested(): boolean {
+  try {
+    if (getOption<boolean>(MT_OPTION_ID) === false) return false;
+  } catch {
+    return false;
+  }
+  return multiThreadCapable();
+}
+
+/** The worker could not start web-ifc's thread pool: stop asking for it. */
+function onMultiThreadUnavailable(): void {
+  console.log("[importer] web-ifc multi-thread did not start; continuing on one thread");
+  try {
+    setOption(MT_OPTION_ID, false);
+  } catch {
+    /* */
+  }
+}
+
 /** Part size for the split path (MB); localStorage override for tests. */
 export function splitPartSizeMB(): number {
   try {
@@ -1976,6 +2006,8 @@ async function convertIfcBytesCore(
           onProgress(pct, phase);
         },
         onLog: (t) => console.log("[ifc-convert worker] " + t),
+        multiThread: multiThreadRequested(),
+        onMultiThreadUnavailable,
         onStarted: (kill) => { killActiveWorker = kill; },
       });
       workerPromise.catch(() => { /* raced */ });

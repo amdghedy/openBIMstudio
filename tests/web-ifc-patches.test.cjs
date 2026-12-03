@@ -68,6 +68,16 @@ t("Init is forced single-thread", () => {
   assert.ok(log.some((m) => /forceSingleThread/.test(m)), "the patch should say what it did");
 });
 
+t("multiThread: true leaves web-ifc's own thread choice alone", () => {
+  const WEBIFC = fakeWebIfc();
+  const log = [];
+  patches.patchWebIfc(WEBIFC, (m) => log.push(m), { multiThread: true });
+  const api = new WEBIFC.IfcAPI();
+  api.Init(undefined, false); // the multi-thread request must survive
+  assert.deepStrictEqual(api.initArgs, [undefined, false], "Init must not be forced single-thread when multi-thread was asked for");
+  assert.ok(log.some((m) => /multi-thread/.test(m)), "the patch should say which path it took");
+});
+
 t("Stream* arity is clamped to the shipped WASM", () => {
   const WEBIFC = fakeWebIfc();
   patches.patchWebIfc(WEBIFC, () => {});

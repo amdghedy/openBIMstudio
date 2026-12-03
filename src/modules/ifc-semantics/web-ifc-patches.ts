@@ -19,11 +19,22 @@ export type WebIfcModule = any;
  *
  * Arity: upstream 0.0.78 JS always calls `wasmModule.StreamMeshes` with 4
  * args while the shipped 0.0.77 WASM expects 3 → embind BindingError.
+ *
+ * `multiThread: true` leaves the thread choice to web-ifc (the caller has
+ * made the page cross-origin isolated and pointed its pthread workers at the
+ * classic-script build — see `ifc-multi-thread.ts`); without it the
+ * single-thread path is forced exactly as before.
  */
-export function patchWebIfc(WEBIFC: WebIfcModule, log: (m: string) => void = () => {}): void {
+export function patchWebIfc(
+  WEBIFC: WebIfcModule,
+  log: (m: string) => void = () => {},
+  opts: { multiThread?: boolean } = {},
+): void {
   try {
     const proto = WEBIFC?.IfcAPI?.prototype;
-    if (proto && typeof proto.Init === "function" && !(proto.Init as any).__stForced) {
+    if (opts.multiThread) {
+      log("web-ifc Init left on web-ifc's own thread choice (multi-thread)");
+    } else if (proto && typeof proto.Init === "function" && !(proto.Init as any).__stForced) {
       const origInit = proto.Init;
       proto.Init = function (handler?: any, _forceST?: boolean) {
         return origInit.call(this, handler, true);
