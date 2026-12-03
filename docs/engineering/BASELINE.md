@@ -80,7 +80,7 @@ Budgets and lazy-loading actions are defined in `docs/PERFORMANCE.md` (Phase 6 d
 | `ExportDWGCommand.execute()` logs only | `src/commands/ExportDWGCommand.ts` | **Fake success** — unreachable dead stub; real DXF export exists at `src/modules/drawings/dxf-writer.ts` (`writeDxf`/`downloadDxf`, wired via drawings features) | Remove stub; label export as DXF; interop matrix records the truth |
 | Plugin `authoring.createElement` returns stub object + `console.info` | `src/plugins/api.ts:57` | **Fake success** | Wire to real authoring creation path or typed NotImplemented |
 | Plugin `HOST_VERSION = "0.55.0"` | `src/plugins/api.ts:20` | Wrong metadata | Derive from single version source |
-| `setupBimGaps` (M2 boot: stairs/railing/roof/room) registered but never invoked | `src/modules/bim-gaps/bim-gaps-boot.ts` | Experimental / unwired | Separate task (documented in v0.73 notes §6) |
+| `setupBimGaps` (M2 boot: stairs/railing/roof/room) registered but never invoked | `src/modules/bim-gaps/bim-gaps-boot.ts` | Wired — `setupBimGaps()` deleted; its setup steps and palette commands now run from `bim-gaps-wiring.ts` via a `main.ts` boot step (the five plan-graphics toggles are the exception: the M3 view-generator anchors they need do not exist yet) | Done |
 | CI sed re-patch of test tsc flags | `unit-tests.yml` | Obsolete (flags removed at source; scan finds 0 occurrences) | Remove step |
 | `continue-on-error: true` on audit step | `unit-tests.yml` | Masks vulnerabilities | Remove once audit is clean |
 

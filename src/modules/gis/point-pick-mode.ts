@@ -25,19 +25,15 @@
  *     when it closes.
  *
  * Wiring: setupGisPointPick() is called from a main.ts boot step (like
- * the room tool and the critical-workflow packs), because setupBimGaps()
- * — where the GIS commands were first registered — is never invoked, so
- * without this step the inspector commands would stay unwired in the
- * shipped app. The commands are registered here, under the same ids
- * ("rg-gis-inspect", "rg-gis-pick") a later setupBimGaps wiring would
- * use, so that wiring would simply replace them with identical ones.
- * The "Project: set coordinate system (IFC georeference)" command
- * ("rg-georef") is registered here for the same reason: it was
- * unreachable in the shipped app for exactly the same cause, and the
- * point inspector's own hint text tells the user to run it. Its row
- * (like the "rg-gis-inspect" row) was removed from setupBimGaps'
- * command table so each id has a single registration site — the tool
- * catalog gate fails on duplicate registrations across files.
+ * the room tool and the critical-workflow packs), because the GIS
+ * commands were first registered in setupBimGaps() (bim-gaps-boot.ts),
+ * which was never invoked — without this step the inspector commands
+ * would stay unwired in the shipped app. The "Project: set coordinate
+ * system (IFC georeference)" command ("rg-georef") and the "GIS: set
+ * project base point & survey point" command ("rg-gis-base-survey") are
+ * registered here for the same reason: both were unreachable in the
+ * shipped app for exactly the same cause. (setupBimGaps() itself is now
+ * deleted; the rest of its commands live in bim-gaps-wiring.ts.)
  */
 import * as THREE from "three";
 import * as OBC from "@thatopen/components";
@@ -295,8 +291,8 @@ export function setupGisPointPick(): void {
     e.stopPropagation();
   });
 
-  // The GIS inspector commands, registered here (not in setupBimGaps,
-  // which is never invoked) so they exist in the shipped app. The
+  // The GIS inspector commands, registered here (not in the deleted
+  // setupBimGaps table) so they exist in the shipped app. The
   // "Project: set coordinate system (IFC georeference)" command and the
   // "GIS: set project base point & survey point" command are registered
   // here too, for the same reason.

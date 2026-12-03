@@ -191,7 +191,7 @@
     },
     {
       "id": "acct.forgot",
-      "name": "Account — Forgot password (reset link)",
+      "name": "Account \u2014 Forgot password (reset link)",
       "discipline": "Account",
       "module": "src/features/cloud-account.ts",
       "status": "unverified",
@@ -200,7 +200,7 @@
     },
     {
       "id": "acct.projects",
-      "name": "Cloud — My projects (open from any device)",
+      "name": "Cloud \u2014 My projects (open from any device)",
       "discipline": "Account",
       "module": "src/features/cloud-account.ts",
       "status": "unverified",
@@ -209,7 +209,7 @@
     },
     {
       "id": "acct.save",
-      "name": "Cloud — Save current project",
+      "name": "Cloud \u2014 Save current project",
       "discipline": "Account",
       "module": "src/features/cloud-account.ts",
       "status": "unverified",
@@ -218,7 +218,7 @@
     },
     {
       "id": "acct.signin",
-      "name": "Account — Sign in / Create account",
+      "name": "Account \u2014 Sign in / Create account",
       "discipline": "Account",
       "module": "src/features/cloud-account.ts",
       "status": "unverified",
@@ -254,7 +254,7 @@
     },
     {
       "id": "ai.buildIndex",
-      "name": "AI · Build semantic index",
+      "name": "AI \u00b7 Build semantic index",
       "discipline": "AI",
       "module": "src/features/ai-tools.ts",
       "status": "unverified",
@@ -263,7 +263,7 @@
     },
     {
       "id": "ai.clearIndex",
-      "name": "AI · Clear semantic index",
+      "name": "AI \u00b7 Clear semantic index",
       "discipline": "AI",
       "module": "src/features/ai-tools.ts",
       "status": "unverified",
@@ -272,7 +272,7 @@
     },
     {
       "id": "ai.focusSelection",
-      "name": "AI · Focus on selection",
+      "name": "AI \u00b7 Focus on selection",
       "discipline": "AI",
       "module": "src/features/ai-tools.ts",
       "status": "unverified",
@@ -281,7 +281,7 @@
     },
     {
       "id": "ai.listSavedSchedules",
-      "name": "AI · List saved schedules",
+      "name": "AI \u00b7 List saved schedules",
       "discipline": "AI",
       "module": "src/features/ai-tools.ts",
       "status": "unverified",
@@ -290,7 +290,7 @@
     },
     {
       "id": "ai.nlQuery",
-      "name": "AI — Natural Language Model Query (Spotlight)",
+      "name": "AI \u2014 Natural Language Model Query (Spotlight)",
       "discipline": "AI",
       "module": "src/features/nl-query-bar.ts",
       "status": "unverified",
@@ -299,7 +299,7 @@
     },
     {
       "id": "ai.runCostSummary",
-      "name": "AI · Run cost summary",
+      "name": "AI \u00b7 Run cost summary",
       "discipline": "AI",
       "module": "src/features/ai-tools.ts",
       "status": "unverified",
@@ -308,7 +308,7 @@
     },
     {
       "id": "ai.runDoorSchedule",
-      "name": "AI · Run door schedule",
+      "name": "AI \u00b7 Run door schedule",
       "discipline": "AI",
       "module": "src/features/ai-tools.ts",
       "status": "unverified",
@@ -317,7 +317,7 @@
     },
     {
       "id": "ai.runWallSchedule",
-      "name": "AI · Run wall schedule",
+      "name": "AI \u00b7 Run wall schedule",
       "discipline": "AI",
       "module": "src/features/ai-tools.ts",
       "status": "unverified",
@@ -326,7 +326,7 @@
     },
     {
       "id": "ai.selectDoors",
-      "name": "AI · Select all doors",
+      "name": "AI \u00b7 Select all doors",
       "discipline": "AI",
       "module": "src/features/ai-tools.ts",
       "status": "unverified",
@@ -335,7 +335,7 @@
     },
     {
       "id": "ai.selectPipes",
-      "name": "AI · Select all pipes",
+      "name": "AI \u00b7 Select all pipes",
       "discipline": "AI",
       "module": "src/features/ai-tools.ts",
       "status": "unverified",
@@ -344,7 +344,7 @@
     },
     {
       "id": "ai.selectWalls",
-      "name": "AI · Select all walls",
+      "name": "AI \u00b7 Select all walls",
       "discipline": "AI",
       "module": "src/features/ai-tools.ts",
       "status": "unverified",
@@ -425,7 +425,7 @@
     },
     {
       "id": "arch.stacked-wall",
-      "name": "Stacked Wall — Place Member Chain",
+      "name": "Stacked Wall \u2014 Place Member Chain",
       "discipline": "Architecture",
       "module": "src/modules/architecture-depth/index.ts",
       "status": "unverified",
@@ -434,7 +434,7 @@
     },
     {
       "id": "audit-open-standards",
-      "name": "Audit: run open-standards audit (IDS + clash → BCF)",
+      "name": "Audit: run open-standards audit (IDS + clash \u2192 BCF)",
       "discipline": "Audit",
       "module": "src/modules/audit/open-audit.ts",
       "status": "unverified",
@@ -1217,7 +1217,7 @@
     },
     {
       "id": "bim.modify.alignX",
-      "name": "Align — Horizontal",
+      "name": "Align \u2014 Horizontal",
       "discipline": "BIM Modify",
       "module": "src/features/bim-experience.ts",
       "status": "unverified",
@@ -1226,7 +1226,7 @@
     },
     {
       "id": "bim.modify.alignZ",
-      "name": "Align — Vertical",
+      "name": "Align \u2014 Vertical",
       "discipline": "BIM Modify",
       "module": "src/features/bim-experience.ts",
       "status": "unverified",
@@ -1325,7 +1325,7 @@
     },
     {
       "id": "bim.modify.split",
-      "name": "Split Element — Midpoint",
+      "name": "Split Element \u2014 Midpoint",
       "discipline": "BIM Modify",
       "module": "src/features/bim-experience.ts",
       "status": "unverified",
@@ -1865,7 +1865,7 @@
     },
     {
       "id": "cad.viewer",
-      "name": "Drawing Editor: open DWG / DXF…",
+      "name": "Drawing Editor: open DWG / DXF\u2026",
       "discipline": "Tools",
       "module": "src/features/command-palette.ts",
       "status": "unverified",
@@ -2003,7 +2003,7 @@
     },
     {
       "id": "command.ks",
-      "name": "KS — Command aliases / keyboard shortcuts",
+      "name": "KS \u2014 Command aliases / keyboard shortcuts",
       "discipline": "App",
       "module": "src/features/command-palette.ts",
       "status": "unverified",
@@ -2309,7 +2309,7 @@
     },
     {
       "id": "drawings.register",
-      "name": "Sheets — Drawing Register & Transmittal",
+      "name": "Sheets \u2014 Drawing Register & Transmittal",
       "discipline": "Drawings",
       "module": "src/features/drawing-register-panel.ts",
       "status": "unverified",
@@ -2318,7 +2318,7 @@
     },
     {
       "id": "dwg.audit",
-      "name": "LibreDWG — Drawing audit report (dwg_audit)",
+      "name": "LibreDWG \u2014 Drawing audit report (dwg_audit)",
       "discipline": "General",
       "module": "src/features/libredwg-toolkit.ts",
       "status": "unverified",
@@ -2327,7 +2327,7 @@
     },
     {
       "id": "dwg.census",
-      "name": "LibreDWG — Entity census",
+      "name": "LibreDWG \u2014 Entity census",
       "discipline": "General",
       "module": "src/features/libredwg-toolkit.ts",
       "status": "unverified",
@@ -2336,7 +2336,7 @@
     },
     {
       "id": "dwg.geojson",
-      "name": "LibreDWG — Export GeoJSON (dwg2geojson)",
+      "name": "LibreDWG \u2014 Export GeoJSON (dwg2geojson)",
       "discipline": "General",
       "module": "src/features/libredwg-toolkit.ts",
       "status": "unverified",
@@ -2345,7 +2345,7 @@
     },
     {
       "id": "dwg.importjson",
-      "name": "LibreDWG — Import a JSON database dump",
+      "name": "LibreDWG \u2014 Import a JSON database dump",
       "discipline": "General",
       "module": "src/features/libredwg-toolkit.ts",
       "status": "unverified",
@@ -2354,7 +2354,7 @@
     },
     {
       "id": "dwg.json",
-      "name": "LibreDWG — Export JSON database dump (dwg2json)",
+      "name": "LibreDWG \u2014 Export JSON database dump (dwg2json)",
       "discipline": "General",
       "module": "src/features/libredwg-toolkit.ts",
       "status": "unverified",
@@ -2363,7 +2363,7 @@
     },
     {
       "id": "dwg.ps",
-      "name": "LibreDWG — Export PostScript/EPS (dwg2ps)",
+      "name": "LibreDWG \u2014 Export PostScript/EPS (dwg2ps)",
       "discipline": "General",
       "module": "src/features/libredwg-toolkit.ts",
       "status": "unverified",
@@ -2372,7 +2372,7 @@
     },
     {
       "id": "dwg.svg",
-      "name": "LibreDWG — Export SVG (dwg2SVG)",
+      "name": "LibreDWG \u2014 Export SVG (dwg2SVG)",
       "discipline": "General",
       "module": "src/features/libredwg-toolkit.ts",
       "status": "unverified",
@@ -2381,7 +2381,7 @@
     },
     {
       "id": "dwg.tables",
-      "name": "LibreDWG — Browse tables (layers/linetypes/styles)",
+      "name": "LibreDWG \u2014 Browse tables (layers/linetypes/styles)",
       "discipline": "General",
       "module": "src/features/libredwg-toolkit.ts",
       "status": "unverified",
@@ -2390,7 +2390,7 @@
     },
     {
       "id": "dwg.thumbnail",
-      "name": "LibreDWG — Extract DWG thumbnail (dwg_bmp)",
+      "name": "LibreDWG \u2014 Extract DWG thumbnail (dwg_bmp)",
       "discipline": "General",
       "module": "src/features/libredwg-toolkit.ts",
       "status": "unverified",
@@ -2507,7 +2507,7 @@
     },
     {
       "id": "family.sketch-new",
-      "name": "Family sketch: new family from an outline…",
+      "name": "Family sketch: new family from an outline\u2026",
       "discipline": "Families",
       "module": "src/features/command-palette.ts",
       "status": "unverified",
@@ -2759,7 +2759,7 @@
     },
     {
       "id": "gap12-snapshot",
-      "name": "Project: Recovery snapshot…",
+      "name": "Project: Recovery snapshot\u2026",
       "discipline": "Critical gaps",
       "module": "src/modules/bim-gaps/critical-workflow-pack-12.ts",
       "status": "unverified",
@@ -2831,7 +2831,7 @@
     },
     {
       "id": "gap13-rename",
-      "name": "Edit: Rename selection…",
+      "name": "Edit: Rename selection\u2026",
       "discipline": "Critical gaps",
       "module": "src/modules/bim-gaps/critical-workflow-pack-13.ts",
       "status": "unverified",
@@ -2921,7 +2921,7 @@
     },
     {
       "id": "gap14-search",
-      "name": "Model: Search elements…",
+      "name": "Model: Search elements\u2026",
       "discipline": "Critical gaps",
       "module": "src/modules/bim-gaps/critical-workflow-pack-14.ts",
       "status": "unverified",
@@ -2993,7 +2993,7 @@
     },
     {
       "id": "ifc.to-frag",
-      "name": "Convert IFC → FRAG (download)",
+      "name": "Convert IFC \u2192 FRAG (download)",
       "discipline": "Insert",
       "module": "src/features/command-palette.ts",
       "status": "unverified",
@@ -3039,7 +3039,7 @@
     },
     {
       "id": "link.many",
-      "name": "Link many files at once (any formats)…",
+      "name": "Link many files at once (any formats)\u2026",
       "discipline": "File",
       "module": "src/features/command-palette.ts",
       "status": "unverified",
@@ -3075,7 +3075,7 @@
     },
     {
       "id": "mep.flowBalance",
-      "name": "MEP — System Flow Balance & Pressure Drop",
+      "name": "MEP \u2014 System Flow Balance & Pressure Drop",
       "discipline": "MEP",
       "module": "src/features/mep-balance-panel.ts",
       "status": "unverified",
@@ -3084,7 +3084,7 @@
     },
     {
       "id": "mep.nativeDiagnostics",
-      "name": "MEP — Connection Diagnostics & Panel Schedules",
+      "name": "MEP \u2014 Connection Diagnostics & Panel Schedules",
       "discipline": "MEP",
       "module": "src/features/mep-lifecycle-panel.ts",
       "status": "unverified",
@@ -3291,7 +3291,7 @@
     },
     {
       "id": "north.true",
-      "name": "Rotate True North…",
+      "name": "Rotate True North\u2026",
       "discipline": "Tools",
       "module": "src/features/command-palette.ts",
       "status": "unverified",
@@ -3741,7 +3741,7 @@
     },
     {
       "id": "project.open",
-      "name": "Open any file…",
+      "name": "Open any file\u2026",
       "discipline": "Project",
       "module": "src/features/command-palette.ts",
       "status": "unverified",
@@ -3777,7 +3777,7 @@
     },
     {
       "id": "qa.summary",
-      "name": "QA — Model Health & Integrity Diagnostic",
+      "name": "QA \u2014 Model Health & Integrity Diagnostic",
       "discipline": "Standards",
       "module": "src/features/model-qa-summary.ts",
       "status": "unverified",
@@ -4371,7 +4371,7 @@
     },
     {
       "id": "rg-nl-room",
-      "name": "Model: draw a 4×6 room with a door and two windows",
+      "name": "Model: draw a 4\u00d76 room with a door and two windows",
       "discipline": "Model",
       "module": "src/modules/bim-gaps/critical-workflow-pack-8.ts",
       "status": "unverified",
@@ -4389,7 +4389,7 @@
     },
     {
       "id": "rg-north",
-      "name": "Project north: set 0°",
+      "name": "Project north: set 0\u00b0",
       "discipline": "Site",
       "module": "src/modules/bim-gaps/critical-workflow-pack-7.ts",
       "status": "unverified",
@@ -4455,51 +4455,6 @@
       "name": "Pin all of selected type",
       "discipline": "Modify",
       "module": "src/modules/bim-gaps/critical-workflow-pack-5.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
-    },
-    {
-      "id": "rg-pl-doors",
-      "name": "Plan graphics: toggle door and window marks",
-      "discipline": "Documentation",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
-    },
-    {
-      "id": "rg-pl-poche",
-      "name": "Plan graphics: toggle wall poche",
-      "discipline": "Documentation",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
-    },
-    {
-      "id": "rg-pl-roomlines",
-      "name": "Plan graphics: toggle room boundaries",
-      "discipline": "Documentation",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
-    },
-    {
-      "id": "rg-pl-rooms",
-      "name": "Plan graphics: toggle room tags",
-      "discipline": "Documentation",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
-    },
-    {
-      "id": "rg-pl-stairs",
-      "name": "Plan graphics: toggle stair symbols",
-      "discipline": "Documentation",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4966,7 +4921,7 @@
     },
     {
       "id": "schedule.template.tpl-boq-as1181",
-      "name": "Schedule: BOQ · AS 1181 (AU)",
+      "name": "Schedule: BOQ \u00b7 AS 1181 (AU)",
       "discipline": "Schedules",
       "module": "src/modules/schedules/schedule-templates.ts",
       "status": "unverified",
@@ -4975,7 +4930,7 @@
     },
     {
       "id": "schedule.template.tpl-boq-din276",
-      "name": "Schedule: BOQ · DIN 276 (DE)",
+      "name": "Schedule: BOQ \u00b7 DIN 276 (DE)",
       "discipline": "Schedules",
       "module": "src/modules/schedules/schedule-templates.ts",
       "status": "unverified",
@@ -4984,7 +4939,7 @@
     },
     {
       "id": "schedule.template.tpl-boq-gbt",
-      "name": "Schedule: BOQ · GB/T 51269 (CN)",
+      "name": "Schedule: BOQ \u00b7 GB/T 51269 (CN)",
       "discipline": "Schedules",
       "module": "src/modules/schedules/schedule-templates.ts",
       "status": "unverified",
@@ -4993,7 +4948,7 @@
     },
     {
       "id": "schedule.template.tpl-boq-is1200",
-      "name": "Schedule: BOQ · IS 1200 (IN)",
+      "name": "Schedule: BOQ \u00b7 IS 1200 (IN)",
       "discipline": "Schedules",
       "module": "src/modules/schedules/schedule-templates.ts",
       "status": "unverified",
@@ -5002,7 +4957,7 @@
     },
     {
       "id": "schedule.template.tpl-boq-jis",
-      "name": "Schedule: BOQ · JIS (JP)",
+      "name": "Schedule: BOQ \u00b7 JIS (JP)",
       "discipline": "Schedules",
       "module": "src/modules/schedules/schedule-templates.ts",
       "status": "unverified",
@@ -5011,7 +4966,7 @@
     },
     {
       "id": "schedule.template.tpl-boq-masterformat",
-      "name": "Schedule: BOQ · MasterFormat (US)",
+      "name": "Schedule: BOQ \u00b7 MasterFormat (US)",
       "discipline": "Schedules",
       "module": "src/modules/schedules/schedule-templates.ts",
       "status": "unverified",
@@ -5020,7 +4975,7 @@
     },
     {
       "id": "schedule.template.tpl-boq-nrm",
-      "name": "Schedule: BOQ · NRM 2 (UK)",
+      "name": "Schedule: BOQ \u00b7 NRM 2 (UK)",
       "discipline": "Schedules",
       "module": "src/modules/schedules/schedule-templates.ts",
       "status": "unverified",
@@ -5578,7 +5533,7 @@
     },
     {
       "id": "view.graphic-options",
-      "name": "Graphic Display Options…",
+      "name": "Graphic Display Options\u2026",
       "discipline": "View",
       "module": "src/features/command-palette.ts",
       "status": "unverified",
@@ -5704,7 +5659,7 @@
     },
     {
       "id": "view.sectionBox.shrink",
-      "name": "View: Section Box Shrink (−0.5 m)",
+      "name": "View: Section Box Shrink (\u22120.5 m)",
       "discipline": "View",
       "module": "src/features/section-box.ts",
       "status": "unverified",
@@ -5749,7 +5704,7 @@
     },
     {
       "id": "view.viewTemplates",
-      "name": "View Templates…",
+      "name": "View Templates\u2026",
       "discipline": "View",
       "module": "src/modules/view-templates/setup.ts",
       "status": "unverified",
@@ -5758,7 +5713,7 @@
     },
     {
       "id": "view.visibilityGraphics",
-      "name": "Visibility/Graphics…",
+      "name": "Visibility/Graphics\u2026",
       "discipline": "View",
       "module": "src/modules/view-templates/setup.ts",
       "status": "unverified",
