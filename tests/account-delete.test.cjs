@@ -102,7 +102,7 @@ const t = async (n, f) => { try { await f(); pass++; console.log("  PASS " + n);
     assert.match(ui, /menuItem\(menu, "Delete my account…"/);
     assert.match(ui, /secret: true/);
     assert.match(ui, /\/api\/auth\/delete-account/);
-    assert.match(read("src", "features", "form-modal.ts"), /field\.secret \? "password"/);
+    assert.match(read("src", "features", "form-modal.ts"), /if \(field\.secret\) input\.type = "password"/);
   });
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

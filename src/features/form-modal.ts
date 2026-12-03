@@ -199,7 +199,8 @@ export function openFormModal(options: FormModalOptions): Promise<Record<string,
       } else {
         input = document.createElement("input");
         const lengthMode = isLengthField(field);
-        input.type = field.kind === "number" && !lengthMode ? "number" : field.secret ? "password" : "text";
+        input.type = field.kind === "number" && !lengthMode ? "number" : "text";
+        if (field.secret) input.type = "password";
         input.value = lengthMode ? lengthFieldText(Number(field.default ?? 0)) : String(field.default ?? "");
         input.style.cssText = inputStyle();
         if (field.placeholder) input.placeholder = field.placeholder;
