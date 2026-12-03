@@ -21,6 +21,7 @@
 import * as FRAGS from "@thatopen/fragments";
 import * as WEBIFC from "web-ifc";
 import { patchWebIfc, applyImporterDefaults, forceSingleThreadEnvironment } from "../modules/ifc-semantics/web-ifc-patches";
+import { canDeflateNatively, deflateRawFrag } from "../modules/ifc-semantics/frag-deflate";
 
 type ConvertIn = {
   type: "convert";
@@ -63,9 +64,16 @@ self.onmessage = async (e: MessageEvent) => {
     applyImporterDefaults(importer, msg.wasmBase);
 
     const t0 = Date.now();
+    // Ask for raw flatbuffer output and compress it here when the platform has
+    // its own zlib: pako's JS deflate is ~560 ms of a ~5.3 s conversion on the
+    // 18 MB benchmark, the native one ~125 ms. Without CompressionStream the
+    // converter keeps doing it (raw: false) so the FRAG is never stored
+    // uncompressed by accident.
+    const nativeDeflate = canDeflateNatively();
     let lastPct = -1;
     const settings: any = {
       bytes: new Uint8Array(msg.bytes),
+      raw: nativeDeflate,
       progressCallback: (p: any, data: any) => {
         const pct = normalizeProgress(p);
         // Keep the message rate sane on a big model: one per point, plus the
@@ -81,7 +89,8 @@ self.onmessage = async (e: MessageEvent) => {
     const raw: any = await importer.process(settings);
     const out = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
     if (!out.byteLength) throw new Error("converter returned empty data (often out-of-memory)");
-    const buf = out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength);
+    const frag = nativeDeflate ? await deflateRawFrag(out) : out;
+    const buf = frag.buffer.slice(frag.byteOffset, frag.byteOffset + frag.byteLength);
     post({ type: "done", bytes: buf, ms: Date.now() - t0 }, [buf]);
     try { importer?.dispose?.(); } catch { /* */ }
     importer = null;
