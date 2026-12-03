@@ -336,9 +336,11 @@ await step("authoring", () => setupAuthoring());
 // only caller, setupBimGaps() (bim-gaps-boot.ts), is itself never called
 // (docs/engineering/BASELINE.md:83 — the whole M2 boot stays unwired as a
 // separate task). Packs 5 and 8 are wired directly here because the AI
-// surface depends on them; packs 1–4, 6, 7, 9, 10 and the rest of
-// setupBimGaps remain unwired. Both setups only register palette commands
-// and expose a features api — they read authoring lazily per call.
+// surface depends on them; the other packs are wired the same way below,
+// and the rest of what setupBimGaps() used to own (its setup steps and
+// palette commands) is wired by the "bim-gaps-wiring" step. Both setups
+// only register palette commands and expose a features api — they read
+// authoring lazily per call.
 await step("critical-workflow-pack-5", async () => (await import("./modules/bim-gaps/critical-workflow-pack-5")).setupCriticalWorkflowPack5());
 await step("critical-workflow-pack-8", async () => (await import("./modules/bim-gaps/critical-workflow-pack-8")).setupCriticalWorkflowPack8());
 // Packs 1-4, 6 and 7 — schedules/tags/sheets, worksets, MEP and the remaining workflow commands. Same reason as 5/8-14: setupBimGaps()
@@ -362,6 +364,13 @@ await step("critical-workflow-pack-14", async () => (await import("./modules/bim
 // subscribes to authoring changes and the ribbon Room button was dead in the
 // shipped app. Wired directly here like packs 5/8/11-14 above.
 await step("room-tool", async () => (await import("./modules/bim-gaps/room-tool")).setupRoomTool());
+// BIM-gaps wiring: the remaining setupBimGaps() steps (project scope,
+// visibility bridge, floor/roof/ceiling from walls, stairs between levels,
+// M2 elements, M3 views) and its 26 palette commands, wired here instead
+// of by invoking setupBimGaps() — that function is deleted, because the
+// pack setups have no idempotency guard and a second run would
+// double-register their commands and listeners. See bim-gaps-wiring.ts.
+await step("bim-gaps-wiring", async () => (await import("./modules/bim-gaps/bim-gaps-wiring")).setupBimGapsWiring());
 await step("plan-authoring-bridge", () => setupPlanAuthoringBridge());
 await step("central-binding", async () => (await import("./modules/collaboration/central-binding-setup")).setupCentralBinding());
 await step("families", () => setupFamilies());
