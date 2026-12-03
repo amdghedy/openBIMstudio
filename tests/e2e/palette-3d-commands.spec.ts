@@ -106,7 +106,7 @@ test('a sweep of wired model commands gives feedback and no failure text', async
     report.push(label + ' -> ' + (got.join(' | ') || '(no toast)'));
   }
   console.log('SWEEP\n' + report.join('\n'));
-  const bad = report.filter((r) => /no toast|failed|not ready|undefined|NaN|\[object/i.test(r));
+  const bad = report.filter((r) => /no toast|failed|not ready|cannot create|undefined|NaN|\[object/i.test(r));
   expect(bad, 'commands with no feedback or a failure message').toEqual([]);
   expect(errors.filter((e) => !/ResizeObserver/.test(e)), 'no page errors').toEqual([]);
 });
@@ -144,7 +144,7 @@ test('a sweep of selection / MEP / analysis commands gives feedback and no failu
     report.push(label + ' -> ' + (got.join(' | ') || '(no toast)'));
   }
   console.log('SWEEP3\n' + report.join('\n'));
-  const bad = report.filter((r) => /no toast|failed|not ready|undefined|NaN|\[object/i.test(r));
+  const bad = report.filter((r) => /no toast|failed|not ready|cannot create|undefined|NaN|\[object/i.test(r));
   expect(bad, 'commands with no feedback or a failure message').toEqual([]);
   expect(errors.filter((e) => !/ResizeObserver/.test(e)), 'no page errors').toEqual([]);
 });
