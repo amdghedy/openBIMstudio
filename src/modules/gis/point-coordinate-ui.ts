@@ -96,26 +96,49 @@ export function openPointInspectorDialog(initialPoint?: ModelPoint, pickSource?:
       const v = Number(el.value);
       return Number.isFinite(v) ? v : NaN;
     };
-    const inspect = () => {
+    // The last WKT application error, kept in the closure so a live
+    // X/Y/Z refresh does not clear it while bad WKT still sits in the
+    // box; cleared only when a WKT value applies successfully.
+    let wktError: string | null = null;
+    const inspect = (applyWkt = true) => {
       const err = wrap.querySelector("#pc-err") as HTMLElement;
       const report = wrap.querySelector("#pc-report") as HTMLElement;
-      const wkt = (wrap.querySelector("#pc-wkt") as HTMLTextAreaElement).value.trim();
-      try {
-        setCrsWkt(wkt || undefined);
-      } catch (e) {
-        err.textContent = e instanceof Error ? e.message : String(e);
-        return;
+      if (applyWkt) {
+        const wkt = (wrap.querySelector("#pc-wkt") as HTMLTextAreaElement).value.trim();
+        try {
+          setCrsWkt(wkt || undefined);
+          wktError = null;
+        } catch (e) {
+          // A half-typed or invalid WKT must never freeze the point
+          // report: setCrsWkt only assigns after a successful parse, so
+          // the previous WKT stays in force and the report below still
+          // recomputes with it. The error is shown, not returned early.
+          wktError = e instanceof Error ? e.message : String(e);
+        }
       }
       const point: [number, number, number] = [num("pc-x"), num("pc-y"), num("pc-z")];
       try {
         const r = inspectPoint(setupFromLiveState(), point);
-        err.textContent = "";
         report.textContent = formatPointReport(r);
+        // Point is good: show a WKT error if there is one, else clear.
+        err.textContent = wktError ?? "";
       } catch (e) {
+        // Keep the last good report visible; show the error line instead.
         err.textContent = e instanceof Error ? e.message : String(e);
       }
     };
-    wrap.querySelector("#pc-inspect")!.addEventListener("click", inspect);
+    // Live refresh: typing X/Y/Z recomputes the report on every
+    // keystroke (inspectPoint is pure maths, so no debounce is needed).
+    // The WKT box is applied on change (blur) and on Inspect instead:
+    // a half-typed WKT would throw on every keystroke, so it must not
+    // ride the live path — it only ever blocks the report on a bad
+    // value when the user has finished typing it.
+    const live = () => inspect(false);
+    wrap.querySelector("#pc-x")!.addEventListener("input", live);
+    wrap.querySelector("#pc-y")!.addEventListener("input", live);
+    wrap.querySelector("#pc-z")!.addEventListener("input", live);
+    wrap.querySelector("#pc-wkt")!.addEventListener("change", () => inspect(true));
+    wrap.querySelector("#pc-inspect")!.addEventListener("click", () => inspect(true));
     wrap.querySelector("#pc-close")!.addEventListener("click", done);
     wrap.querySelector("#pc-pick")!.addEventListener("click", () => {
       // The dialog covers the viewport, so it has to close before the
