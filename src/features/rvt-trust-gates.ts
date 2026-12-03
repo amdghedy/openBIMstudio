@@ -103,19 +103,16 @@ function openFragDb(): Promise<IDBDatabase> {
   });
 }
 
-/** Hash file contents for cache key (FNV-1a 32-bit + size + name). */
-export async function hashFileKey(file: File): Promise<string> {
-  const buf = await file.arrayBuffer();
-  const bytes = new Uint8Array(buf);
-  let h = 0x811c9dc5;
-  // Sample large files to keep hashing cheap
-  const step = Math.max(1, Math.floor(bytes.length / 250_000));
-  for (let i = 0; i < bytes.length; i += step) {
-    h ^= bytes[i];
-    h = Math.imul(h, 0x01000193);
-  }
-  return `${file.name}|${file.size}|${(h >>> 0).toString(16)}`;
-}
+/**
+ * Hash file contents for a cache key (FNV-1a 32-bit + size + name).
+ *
+ * Implementation lives in modules/ifc-semantics/file-hash.ts: it hashes the
+ * same sampled bytes but reads the file in blocks instead of materialising it,
+ * so a 150 MB import no longer allocates 150 MB just to hash it.
+ */
+import { hashFileKey } from "../modules/ifc-semantics/file-hash";
+
+export { hashFileKey };
 
 export async function getCachedFrag(key: string): Promise<Uint8Array | null> {
   try {
