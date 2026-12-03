@@ -977,12 +977,19 @@ test('SECTION CAPS: a cut through a solid wall shows a solid hatched cut face; o
 });
 
 test('SECTION CAPS: authored (non-IFC) wall is capped too', async ({ page }) => {
-  test.setTimeout(180000);
+  // Full boot + entry + 8 polling rounds under software GL: the 180 s
+  // default is too tight on a loaded runner (see the SECTION BOX test).
+  test.setTimeout(300000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
-  await page.waitForFunction(() => !!(window as any).__OBS_CTX__?.features?.authoring, null, { timeout: 60000 }).catch(() => {});
-  await page.locator('#obs-hero-3d').click({ timeout: 15000 }).catch(() => {});
+  await page.waitForFunction(() => !!(window as any).__OBS_CTX__?.features?.authoring, null, { timeout: 60000 });
+  // Enter the platform for real: a swallowed hero click used to leave the
+  // welcome overlay over the canvas, so the on/off crops both showed the
+  // welcome screen and the pixel assertion could never pass (patchedOn
+  // was the only thing being exercised). enterPlatform retries the click
+  // and asserts the overlay is gone.
+  await enterPlatform(page);
   const id = await page.evaluate(async () => (window as any).__OBS_CTX__?.features?.authoring.createElementByType('wall', { start: [-2, 0], end: [2, 0], height: 3, thickness: 0.4 }));
   expect(id, 'authored wall created').toBeTruthy();
   await expect.poll(() => page.evaluate(() => (window as any).__OBS_CTX__?.features?.authoring.getGroup().children.length), { timeout: 15000 }).toBeGreaterThan(0);
