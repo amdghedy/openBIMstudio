@@ -224,7 +224,7 @@ function planVisibleAuthoredIds(): Set<string> {
 let authoredCache: any[] = [];
 let authoredRefreshTimer: ReturnType<typeof setInterval> | null = null;
 
-type DimensionUnit = "mm" | "cm" | "m" | "ft" | "in";
+type DimensionUnit = "mm" | "cm" | "m" | "ft" | "in" | "ft-in";
 type DimensionTick = "diagonal" | "dot" | "arrow";
 interface DimensionStyle {
   id: string;
@@ -246,7 +246,15 @@ function loadDimensionStyleId(): string {
   try { return localStorage.getItem(DIM_STYLE_KEY) ?? DEFAULT_DIMENSION_STYLES[0].id; } catch { return DEFAULT_DIMENSION_STYLES[0].id; }
 }
 let activeDimensionStyleId = loadDimensionStyleId();
-const getDimensionStyle = () => DEFAULT_DIMENSION_STYLES.find((d) => d.id === activeDimensionStyleId) ?? DEFAULT_DIMENSION_STYLES[0];
+/* Units the user explicitly picked per style; without a pick the style
+   follows the project length unit (ft-in in an Imperial project, mm else). */
+const customizedDimUnits = new Set<string>();
+const projectDimUnit = (): DimensionUnit =>
+  ["ft", "in", "ft-in"].includes(units.getConfig().length) ? "ft-in" : "mm";
+const getDimensionStyle = (): DimensionStyle => {
+  const s = DEFAULT_DIMENSION_STYLES.find((d) => d.id === activeDimensionStyleId) ?? DEFAULT_DIMENSION_STYLES[0];
+  return customizedDimUnits.has(s.id) ? s : { ...s, unit: projectDimUnit() };
+};
 
 const PLAN_SCALE_KEY = "obs.bim.plan-scale.v1";
 let planViewScale = (() => {
@@ -374,7 +382,7 @@ function renderPlanViewProperties() {
   }
   row("Dimension Units", unitSelect.cloneNode(true) as HTMLElement);
   const liveUnit = planPropsBody.lastElementChild?.querySelector("select") as HTMLSelectElement | null;
-  if (liveUnit) { liveUnit.value=getDimensionStyle().unit; liveUnit.onchange=()=>{getDimensionStyle().unit=liveUnit.value as DimensionUnit;unitSelect.value=liveUnit.value;if(currentPlan)renderPlan(currentPlan);}; }
+  if (liveUnit) { liveUnit.value=getDimensionStyle().unit; liveUnit.onchange=()=>{const st=getDimensionStyle();customizedDimUnits.add(st.id);st.unit=liveUnit.value as DimensionUnit;unitSelect.value=liveUnit.value;if(currentPlan)renderPlan(currentPlan);}; }
 
   const note=document.createElement("div"); note.style.cssText="padding:10px;color:#6b7280;line-height:1.45"; note.textContent="BIM-style view properties: selection stays model-specific, dimensions and annotations are view-specific, and the active plan keeps its level/cut/graphics state."; planPropsBody.appendChild(note);
 }
@@ -508,18 +516,15 @@ async function applyPlanField(field: PropertyField, raw: string, el: any, typeKe
       // Type defaults ? placement options
       if (field.key === "thickness") {
         planWidth = Number(raw) || planWidth;
-        const wi = widthInp.querySelector("input") as HTMLInputElement | null;
-        if (wi) wi.value = String(Math.round(planWidth * 1000));
+        syncPlanLenInputs();
       }
       if (field.key === "height") {
         planHeight = Number(raw) || planHeight;
-        const hi = heightInp.querySelector("input") as HTMLInputElement | null;
-        if (hi) hi.value = String(Math.round(planHeight * 1000));
+        syncPlanLenInputs();
       }
       if (field.key === "elevation") {
         planElevOffset = Number(raw) || 0;
-        const ei = elevInp.querySelector("input") as HTMLInputElement | null;
-        if (ei) ei.value = String(Math.round(planElevOffset * 1000));
+        syncPlanLenInputs();
       }
       // Persist type defaults
       try {
@@ -1051,6 +1056,7 @@ async function runAutoDimension(): Promise<void> {
 }
 
 function formatPlanDimension(meters: number, style = getDimensionStyle()): string {
+  if (style.unit === "ft-in") return units.formatLength(meters, { unit: "ft-in" });
   const factor = style.unit === "m" ? 1
     : style.unit === "cm" ? 100
     : style.unit === "in" ? 1 / 0.0254
@@ -1332,11 +1338,12 @@ chainDimInput.onchange = () => {
 };
 chainDimLabel.append(chainDimInput, document.createTextNode("Chain"));
 
-const unitSelect = compactSelect([["mm", "mm"], ["cm", "cm"], ["m", "m"], ["ft", "ft"], ["in", "in"]], 60);
+const unitSelect = compactSelect([["mm", "mm"], ["cm", "cm"], ["m", "m"], ["ft", "ft"], ["in", "in"], ["ft-in", "ft-in"]], 60);
 unitSelect.value = getDimensionStyle().unit;
 unitSelect.title = "Dimension Units";
 unitSelect.onchange = () => {
   const style = getDimensionStyle();
+  customizedDimUnits.add(style.id);
   style.unit = unitSelect.value as DimensionUnit;
   if (currentPlan) renderPlan(currentPlan);
 };
@@ -1974,9 +1981,39 @@ function numInput(label: string, value: number, onChange: (v: number) => void, s
   wrap.append(span, inp);
   return wrap;
 }
-const widthInp = numInput("Width", planWidth * 1000, (v) => { planWidth = v / 1000; }, 5);
-const heightInp = numInput("Height", planHeight * 1000, (v) => { planHeight = v / 1000; }, 5);
-const elevInp = numInput("Elev", planElevOffset * 1000, (v) => { planElevOffset = v / 1000; }, 10);
+/* Length fields show and accept the project length unit (mm, m, ft-in ...)
+   instead of fixed mm: the display goes through units.formatLength and input
+   through units.parseLengthInput, so an Imperial project sees e.g. 8" or
+   0'-8" instead of 200 "mm". */
+function lenInput(label: string, get: () => number, set: (m: number) => void, allowZero = false) {
+  const wrap = document.createElement("label");
+  wrap.style.cssText = "display:flex;align-items:center;gap:4px;font:11px system-ui;color:#94a3b8";
+  const span = document.createElement("span");
+  const inp = document.createElement("input");
+  inp.type = "text";
+  inp.inputMode = "decimal";
+  inp.style.cssText =
+    "width:64px;padding:3px 6px;background:#0e1017;border:1px solid #2a2e3a;border-radius:4px;color:#e8eaf0;font:11px system-ui";
+  const sync = () => {
+    span.textContent = label;
+    inp.value = units.formatLength(get());
+  };
+  inp.onchange = () => {
+    const m = units.parseLengthInput(inp.value);
+    if (m != null && (allowZero ? Number.isFinite(m) : m > 0)) set(m);
+    sync(); // normalize the display, and recover from an unparseable entry
+  };
+  sync();
+  wrap.append(span, inp);
+  (wrap as unknown as { syncLen: () => void }).syncLen = sync;
+  return wrap;
+}
+const widthInp = lenInput("W", () => planWidth, (m) => { planWidth = m; });
+const heightInp = lenInput("H", () => planHeight, (m) => { planHeight = m; });
+const elevInp = lenInput("Elev", () => planElevOffset, (m) => { planElevOffset = m; }, true);
+const syncPlanLenInputs = () => {
+  for (const w of [widthInp, heightInp, elevInp]) (w as unknown as { syncLen?: () => void }).syncLen?.();
+};
 const slopeInp = (() => {
   const w = numInput("Slope", 0, () => {}, 0.1);
   const inp = w.querySelector("input") as HTMLInputElement;
@@ -1986,10 +2023,6 @@ const slopeInp = (() => {
   (w.querySelector("span") as HTMLElement).textContent = "Slope(%)";
   return w;
 })();
-// labels show mm like BIM
-(widthInp.querySelector("span") as HTMLElement).textContent = "W(mm)";
-(heightInp.querySelector("span") as HTMLElement).textContent = "H(mm)";
-(elevInp.querySelector("span") as HTMLElement).textContent = "Elev(mm)";
 
 
 /* -- Project North / True North: orientation switch, rotated view and north arrow -- */
@@ -2419,7 +2452,7 @@ cutSlider.oninput = () => {
 };
 cutSlider.onchange = () => void regenerate();
 // Project units hydrate after this panel is built (boot order), so keep the label in step with the unit config.
-units.onChange(() => { cutLabel.textContent = `Cut: ${fmtLength(cutHeight)}`; });
+units.onChange(() => { cutLabel.textContent = `Cut: ${fmtLength(cutHeight)}`; syncPlanLenInputs(); unitSelect.value = getDimensionStyle().unit; });
 
 function divider() {
   const d = document.createElement("div");
@@ -4158,10 +4191,7 @@ function applyDefaultSizeForTool(tool: string) {
   const s = DEFAULT_SIZES[tool] ?? { w: 0.3, h: 0.3 };
   planWidth = s.w;
   planHeight = s.h;
-  const wi = widthInp.querySelector("input") as HTMLInputElement | null;
-  const hi = heightInp.querySelector("input") as HTMLInputElement | null;
-  if (wi) wi.value = String(Math.round(planWidth * 1000));
-  if (hi) hi.value = String(Math.round(planHeight * 1000));
+  syncPlanLenInputs();
 }
 
 
@@ -5772,6 +5802,8 @@ export function togglePlanView() {
     // units.boot() reads the saved unit config without emitting, after this panel was built; refresh on open.
     cutLabel.textContent = `Cut: ${fmtLength(cutHeight)}`;
     if (planPropsHeader.textContent?.includes("View Properties")) renderPlanViewProperties();
+    syncPlanLenInputs();
+    unitSelect.value = getDimensionStyle().unit;
     // G9: the open plan is the active view, so the View tab Crop buttons
     // (which follow the active view) act on this plan.
     setCropActiveView(PLAN_CROP_ID);
