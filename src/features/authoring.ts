@@ -19,6 +19,7 @@ import { resolveVertical, inferBase, levelChangeUpdates } from "../modules/nativ
 import { endpointForLength, rotateTransformAboutPivot, normalizeDeg, twinElevationShift } from "../modules/native-twin/twin-dimensions";
 import { escapeHtml } from "../core/html-escape";
 import { fittingArmLength } from "../modules/mep/fitting-outline";
+import { addTubeEndCaps } from "../modules/mep/tube-caps";
 import { mitreEndFaces, type JoinPeer } from "../modules/geometry/linear-join";
 import { collectDeleteCascade } from "../modules/hosts/cascade";
 import { detectVerticalStacks, stackChains, validateStacks, type StackWall } from "../modules/wall-join/vertical-join";
@@ -1322,7 +1323,20 @@ function buildFitting(el: AuthoredElement): THREE.Object3D | null {
 
   if (isRound) {
     const curve = new THREE.CatmullRomCurve3(pts);
-    const geo = new THREE.TubeGeometry(curve, Math.max(N, 18), Math.max(p.thickness / 2, 0.02), 18, false);
+    const tubular = Math.max(N, 18);
+    const tube = new THREE.TubeGeometry(curve, tubular, Math.max(p.thickness / 2, 0.02), 18, false);
+    // Close both ends so the elbow is a watertight solid (an open tube makes the validator
+    // report non-manifold boundary edges). The caps lie on the adjoining runs' end faces.
+    const capped = addTubeEndCaps(
+      tube.getAttribute("position").array, tube.getAttribute("normal").array,
+      tube.getAttribute("uv").array, tube.getIndex()!.array, tubular, 18,
+    );
+    tube.dispose();
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(capped.positions, 3));
+    geo.setAttribute("normal", new THREE.Float32BufferAttribute(capped.normals, 3));
+    geo.setAttribute("uv", new THREE.Float32BufferAttribute(capped.uvs, 2));
+    geo.setIndex(capped.index);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.userData.elementId = el.id;
     mesh.userData.baseColor = el.color || COLORS[parentType] || "#38bdf8";
