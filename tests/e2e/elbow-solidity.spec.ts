@@ -31,8 +31,8 @@ test('round elbows are watertight; every elbow kind is reported', async ({ page 
   const lines: string[] = [];
   for (const [i, k] of KINDS.entries()) {
     const id = await page.evaluate(async (a) => (window as any).__OBS_CTX__.features.authoring.createElementByType('fitting', {
-      point: [i * 3, 0], height: a.height, thickness: a.thickness, parentType: a.parentType, fittingKind: 'elbow', angleIn: 0, angleOut: Math.PI / 2,
-    }), k);
+      point: [a.x, 0], height: a.height, thickness: a.thickness, parentType: a.parentType, fittingKind: 'elbow', angleIn: 0, angleOut: Math.PI / 2,
+    }), { ...k, x: i * 3 });
     expect(id, `${k.parentType} elbow created`).toBeTruthy();
     // Positive control: the mesh must be findable in the scene, else the check below would pass vacuously.
     const probe = (elementId: string) => {
