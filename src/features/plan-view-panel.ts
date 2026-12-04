@@ -1403,6 +1403,9 @@ let planMoveDragging = false;
 let planCopyArmed = false;
 // Rotate tool: three clicks (centre, start ray, end ray); the angle between the rays is applied.
 let planRotateArmed = false;
+// Mirror tool: two clicks define the axis; mirrored copies of the selection are placed.
+let planMirrorArmed = false;
+let planMirrorStart: { x: number; z: number } | null = null;
 let planRotatePts: { x: number; z: number }[] = [];
 let planCopyStart: { x: number; z: number } | null = null;
 let planMoveLast: { x: number; z: number } | null = null;
@@ -4964,6 +4967,42 @@ canvasWrap.addEventListener("mousedown", (e) => {
       footerStatus("Select elements first (Modify | Select), then Move");
       return;
     }
+    if (planMirrorArmed) {
+      if (!planMirrorStart) {
+        planMirrorStart = hit;
+        footerStatus("Mirror - click the second point of the axis");
+        e.preventDefault();
+        return;
+      }
+      const ma = planMirrorStart;
+      if (Math.hypot(hit.x - ma.x, hit.z - ma.z) < 1e-6) { e.preventDefault(); return; }
+      planMirrorStart = null;
+      const mb = hit;
+      void import("./authoring").then((m) => {
+        const made = m.duplicateSelected(0, 0);
+        const dx = mb.x - ma.x, dz = mb.z - ma.z;
+        const len2 = dx * dx + dz * dz;
+        const mp = (x: number, z: number): [number, number] => {
+          const t = ((x - ma.x) * dx + (z - ma.z) * dz) / len2;
+          return [2 * (ma.x + t * dx) - x, 2 * (ma.z + t * dz) - z];
+        };
+        for (const el of m.getElements().filter((x: any) => made.includes(String(x.id))) as any[]) {
+          const p = el.params;
+          if (Array.isArray(p.start)) p.start = mp(p.start[0], p.start[1]);
+          if (Array.isArray(p.end)) p.end = mp(p.end[0], p.end[1]);
+          if (Array.isArray(p.point)) p.point = mp(p.point[0], p.point[1]);
+          if (Array.isArray(p.polygon)) p.polygon = p.polygon.map(([x, z]: [number, number]) => mp(x, z)).reverse();
+        }
+        m.rebuildAuthored();
+        m.markAuthoringDirty?.();
+        authoredCache = m.getElements();
+        if (made.length) setPlanSelectedIds(made);
+        footerStatus(made.length ? `Mirrored ${made.length} element(s) - Ctrl+Z undo` : "Nothing mirrored");
+        void regenerate();
+      });
+      e.preventDefault();
+      return;
+    }
     if (planRotateArmed) {
       const prev = planRotatePts[planRotatePts.length - 1];
       if (prev && Math.hypot(hit.x - prev.x, hit.z - prev.z) < 1e-6) { e.preventDefault(); return; }
@@ -5899,6 +5938,8 @@ export function setPlanToolFromRibbon(tool: string) {
   if (!isPlanViewVisible()) return;
   planCopyArmed = false; // re-armed below only by the copy tool
   planRotateArmed = false; // likewise for rotate
+  planMirrorArmed = false;
+  planMirrorStart = null;
   planRotatePts = [];
   planCopyStart = null;
   // View-only share link: only navigation and selection may start. Every
@@ -6037,6 +6078,15 @@ export function setPlanToolFromRibbon(tool: string) {
     canvasWrap.style.cursor = "copy";
     toolHint.textContent = "Modify | Copy · drag selected elements from a base point to the target";
     footerStatus(planSelectedIds.size ? `Copy ${planSelectedIds.size} element(s) · drag base to target` : "Select elements first, then Copy");
+    try { showWallOpts(false); } catch { /* */ }
+  } else if (tool === "mirror") {
+    planMode = "move";
+    planMirrorArmed = true;
+    planChain = [];
+    planDrawStart = null;
+    canvasWrap.style.cursor = "crosshair";
+    toolHint.textContent = "Modify | Mirror · click two points for the axis, a mirrored copy is placed";
+    footerStatus(planSelectedIds.size ? `Mirror ${planSelectedIds.size} element(s) · click the first axis point` : "Select elements first, then Mirror");
     try { showWallOpts(false); } catch { /* */ }
   } else if (tool === "rotate") {
     planMode = "move";
@@ -6228,6 +6278,7 @@ export function cancelAllPlan(): boolean {
   planMoveLast = null;
   planCopyStart = null;
   planRotatePts = [];
+  planMirrorStart = null;
 
   try { cancelDimChain(); } catch { /* */ }
   planTypedLength = "";
@@ -6283,7 +6334,7 @@ function planPrompt(): string {
     case "tag": return "TAG  pick element";
     case "text": return "TEXT  specify location";
     case "region": return regionDraft && regionDraft.pts.length ? "REGION  next point / close" : "REGION  specify first point";
-    case "move": return planRotateArmed ? (planRotatePts.length === 0 ? "ROTATE  specify centre" : planRotatePts.length === 1 ? "ROTATE  specify start ray" : "ROTATE  specify end ray") : planCopyArmed ? "COPY  drag selection from base to target" : "MOVE  drag selection";
+    case "move": return planMirrorArmed ? (planMirrorStart ? "MIRROR  specify second axis point" : "MIRROR  specify first axis point") : planRotateArmed ? (planRotatePts.length === 0 ? "ROTATE  specify centre" : planRotatePts.length === 1 ? "ROTATE  specify start ray" : "ROTATE  specify end ray") : planCopyArmed ? "COPY  drag selection from base to target" : "MOVE  drag selection";
     case "navigate": return "PAN  drag to pan";
     default: return "Command";
   }
