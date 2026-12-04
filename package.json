@@ -138,6 +138,7 @@
     "ifc-split": "node scripts/ifc-split.mjs",
     "test:ifc-interop-report": "node tests/ifc-interop-report.test.cjs",
     "test:ifc-per-entity-report": "node tests/ifc-per-entity-report.test.cjs",
+    "test:ifc-fidelity-report-ui": "node tests/ifc-fidelity-report-ui.test.cjs",
     "test:ifc-per-entity-roundtrip": "node tests/ifc-per-entity-roundtrip.test.cjs",
     "test:ifc-per-entity-corpus": "node tests/ifc-per-entity-corpus.test.mjs",
     "test:ifc-schema-coverage": "node tests/ifc-schema-coverage.test.cjs",

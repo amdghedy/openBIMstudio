@@ -21,6 +21,7 @@ import {
   downloadFederatedNativeTwinIfcAsync,
   type NativeIfcExportReport,
 } from "../modules/export/native-twin-ifc";
+import { openFidelityReportDialog } from "./fidelity-report-dialog";
 import {
   setupNativeIfcVersions,
   setIfcVersionChangeRecorder,
@@ -426,6 +427,9 @@ async function exportFederatedWithProgress(edits: any[]): Promise<void> {
         const pct = Math.floor((i / Math.max(1, total)) * 10);
         if (pct > last) { last = pct; toast(`IFC export ${pct * 10}%`, "info"); }
       },
+      // X-8 (#106): present the per-entity export fidelity report after
+      // the export workflow, with its JSON download.
+      onFidelity: (fidelity) => openFidelityReportDialog(fidelity, { title: "openbimstudio-native.ifc" }),
     });
     const conv = conversionSummary(report);
     toast(
@@ -476,7 +480,11 @@ export function exportUpdatedIfc(opts?: { maxFiles?: number; perTwin?: boolean }
         void exportFederatedWithProgress(edits as any);
         return edits.length;
       }
-      const report = downloadFederatedNativeTwinIfc(edits as any, "openbimstudio-native.ifc");
+      const report = downloadFederatedNativeTwinIfc(edits as any, "openbimstudio-native.ifc", {
+        // X-8 (#106): present the per-entity export fidelity report after
+        // the export workflow, with its JSON download.
+        onFidelity: (fidelity) => openFidelityReportDialog(fidelity, { title: "openbimstudio-native.ifc" }),
+      });
       const conv = conversionSummary(report);
       toast(
         `Exported 1 federated IFC4 with ${edits.length} element(s) · ${conv.detail}.`,

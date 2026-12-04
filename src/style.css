@@ -76,7 +76,12 @@
   --h-status: 24px;
 
   --z-ribbon:  40; --z-panel: 60; --z-menu: 100;
-  --z-float:   36; --z-modal: 250; --z-overlay: 300;
+  /* Modals must sit above the tool-window band: tool-windows.ts stacks
+     dockable windows from z-index 9400 up (incremented on every re-open),
+     and the command palette sits at 9500 — a modal at 250 was covered by
+     any open tool window (e.g. the import window over the fidelity report
+     dialog, X-8). Toasts stay topmost at 9999/10000. */
+  --z-float:   36; --z-modal: 9600; --z-overlay: 300;
 
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
   --dur:  140ms;

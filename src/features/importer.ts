@@ -97,6 +97,8 @@ type ImportStatus =
 import { buildInteropReport, formatInteropReport, type IfcInteropReport } from "../modules/ifc-semantics/interop-report";
 import { adoptGeorefFromIfcBytes } from "../modules/export/ifc-georef";
 import { buildImportFidelityReport } from "../modules/ifc-semantics/per-entity-report";
+import { openFidelityReportDialog } from "./fidelity-report-dialog";
+import { selection } from "./selection";
 import {
   computeImportTimeoutMs,
   IFC_IMPORT_STALL_MS_DEFAULT,
@@ -836,6 +838,10 @@ function refreshTaskRow(t: ImportTask) {
   if (active) actions.push(`<button data-act="cancel" style="${btnCss}">Cancel</button>`);
   if (t.status === "done" && t.fragBytes && t.fragBytes.byteLength > 0)
     actions.push(`<button data-act="download" style="${btnCss}">Save .frag</button>`);
+  // X-8 (#106): per-entity fidelity report UI — the full dialog (summary,
+  // rows, Locate, JSON download) for the import that just finished.
+  if (t.status === "done" && t.interop?.fidelity)
+    actions.push(`<button data-act="fidelity" style="${btnCss}">Fidelity report</button>`);
   if (t.status === "failed" || t.status === "cancelled" || t.status === "skipped")
     actions.push(`<button data-act="retry" style="${btnCss}">Retry</button>`);
 
@@ -899,7 +905,39 @@ function taskAction(t: ImportTask, act: string) {
     void processQueue();
   } else if (act === "download") {
     downloadFragBytes(t);
+  } else if (act === "fidelity") {
+    openFidelityForTask(t);
   }
+}
+
+/**
+ * X-8 (#106): open the per-entity fidelity report dialog for a finished
+ * import. Locate selects the row's object in the live model: the report's
+ * STEP express id is the FRAG localId for the same file, so the link is
+ * exact. When the model is no longer loaded (modelId gone), Locate is
+ * still offered but reports that instead of selecting nothing.
+ */
+function openFidelityForTask(t: ImportTask) {
+  const fidelity = t.interop?.fidelity;
+  if (!fidelity) return;
+  openFidelityReportDialog(fidelity, {
+    title: t.file.name,
+    locate: async (row) => {
+      const expressId = (row as { expressId?: number }).expressId;
+      if (typeof expressId !== "number" || !t.modelId) {
+        uiAlert("That element is not in the loaded model any more.\nRe-import the file to locate it.");
+        return;
+      }
+      try {
+        selection.replace({ [t.modelId]: new Set([expressId]) });
+        await selection.applyToHighlighter();
+        await selection.focus();
+      } catch (err) {
+        console.warn("[importer] fidelity locate failed", err);
+        uiAlert("Could not locate that element in the model.");
+      }
+    },
+  });
 }
 
 function downloadFragBytes(t: ImportTask) {
