@@ -20,6 +20,7 @@ import { endpointForLength, rotateTransformAboutPivot, normalizeDeg, twinElevati
 import { escapeHtml } from "../core/html-escape";
 import { fittingArmLength } from "../modules/mep/fitting-outline";
 import { addTubeEndCaps } from "../modules/mep/tube-caps";
+import { loftRingsToMesh } from "../modules/mep/rect-loft";
 import { mitreEndFaces, type JoinPeer } from "../modules/geometry/linear-join";
 import { collectDeleteCascade } from "../modules/hosts/cascade";
 import { detectVerticalStacks, stackChains, validateStacks, type StackWall } from "../modules/wall-join/vertical-join";
@@ -1391,35 +1392,9 @@ function buildFitting(el: AuthoredElement): THREE.Object3D | null {
     ]);
   }
 
-  const verts: number[] = [];
-  const indices: number[] = [];
-
-  for (let i = 0; i < rings.length - 1; i++) {
-    const a = rings[i];
-    const b = rings[i + 1];
-    for (let k = 0; k < 4; k++) {
-      const k2 = (k + 1) % 4;
-      const base = verts.length / 3;
-      verts.push(a[k].x, a[k].y, a[k].z);
-      verts.push(a[k2].x, a[k2].y, a[k2].z);
-      verts.push(b[k2].x, b[k2].y, b[k2].z);
-      verts.push(b[k].x, b[k].y, b[k].z);
-      indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-    }
-  }
-
-  for (const [ring, reverse] of [[rings[0], true], [rings[rings.length - 1], false]] as const) {
-    const base = verts.length / 3;
-    verts.push(ring[0].x, ring[0].y, ring[0].z);
-    verts.push(ring[1].x, ring[1].y, ring[1].z);
-    verts.push(ring[2].x, ring[2].y, ring[2].z);
-    verts.push(ring[3].x, ring[3].y, ring[3].z);
-    if (reverse) {
-      indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-    } else {
-      indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
-    }
-  }
+  const lofted = loftRingsToMesh(rings.map((r) => r.map((v) => [v.x, v.y, v.z] as const)));
+  const verts = lofted.positions;
+  const indices = lofted.indices;
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));

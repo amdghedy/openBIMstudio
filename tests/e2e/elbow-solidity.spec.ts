@@ -1,8 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 
 // Real-browser sweep: build one elbow of each MEP kind and run the REAL validation gate on the mesh the
-// renderer actually holds. Round elbows (pipe, conduit) must be watertight since #458 capped the tube.
-// Rectangular elbows (duct, cable tray) are reported (SWEEP block) so a regression or a gap is visible in CI logs.
+// renderer actually holds. Every elbow kind must be clean: round ones since #458 capped the tube, rectangular ones since the loft's cap winding was fixed.
 // Run: npx playwright test tests/e2e/elbow-solidity.spec.ts --project=chromium
 
 async function enterAuthoring(page: Page): Promise<void> {
@@ -22,7 +21,7 @@ const KINDS: Array<{ parentType: string; round: boolean; thickness: number; heig
   { parentType: 'cable-tray', round: false, thickness: 0.3, height: 0.1 },
 ];
 
-test('round elbows are watertight; every elbow kind is reported', async ({ page }) => {
+test('every elbow kind is watertight with consistent winding', async ({ page }) => {
   test.setTimeout(180000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -61,10 +60,9 @@ test('round elbows are watertight; every elbow kind is reported', async ({ page 
     await expect.poll(() => page.evaluate(probe, id), { timeout: 20000, message: `${k.parentType} elbow mesh found in scene` }).not.toBeNull();
     const verdict = (await page.evaluate(probe, id))!;
     lines.push(`${k.parentType} elbow: verdict=${verdict.verdict} volume=${verdict.volume.toFixed(5)} diagnostics=${JSON.stringify(verdict.counts)}`);
-    if (k.round) {
-      expect(verdict.counts['non-manifold-edge'] ?? 0, `${k.parentType} elbow has no boundary edges`).toBe(0);
-      expect(verdict.volume, `${k.parentType} elbow volume`).toBeGreaterThan(0);
-    }
+    // Round: capped tube (#458). Rectangular: loft cap winding fixed with loftRingsToMesh. Every kind must be clean.
+    expect(verdict.counts, `${k.parentType} elbow diagnostics`).toEqual({});
+    expect(verdict.volume, `${k.parentType} elbow volume`).toBeGreaterThan(0);
   }
   console.log('SWEEP-ELBOWS\n' + lines.join('\n'));
   expect(errors, errors.join('\n')).toEqual([]);
