@@ -1399,6 +1399,9 @@ let planBoxCur: { x: number; y: number } | null = null;
 let planBoxOverlay: SVGRectElement | null = null;
 /** Move tool drag */
 let planMoveDragging = false;
+// Copy tool: armed by the ribbon/command, one drag from base point to target places a copy.
+let planCopyArmed = false;
+let planCopyStart: { x: number; z: number } | null = null;
 let planMoveLast: { x: number; z: number } | null = null;
 
 let planLinearType: LinearKind = "wall";
@@ -4958,6 +4961,12 @@ canvasWrap.addEventListener("mousedown", (e) => {
       footerStatus("Select elements first (Modify | Select), then Move");
       return;
     }
+    if (planCopyArmed) {
+      planCopyStart = hit;
+      e.preventDefault();
+      footerStatus(`Copying ${planSelectedIds.size} element(s) - release at the target point`);
+      return;
+    }
     planMoveDragging = true;
     planMoveLast = hit;
     e.preventDefault();
@@ -5330,6 +5339,20 @@ window.addEventListener("mouseup", (e) => {
     if (d.moved) {
       recordRegions("Move region", d.before);
       footerStatus("Region moved — Ctrl+Z undo");
+    }
+  }
+  if (planCopyStart) {
+    const from = planCopyStart;
+    planCopyStart = null;
+    const to = clientToWorld(e.clientX, e.clientY);
+    if (to && (Math.abs(to.x - from.x) > 1e-6 || Math.abs(to.z - from.z) > 1e-6)) {
+      void import("./authoring").then((m) => {
+        const made = m.duplicateSelected(to.x - from.x, to.z - from.z);
+        authoredCache = m.getElements();
+        if (made.length) setPlanSelectedIds(made);
+        footerStatus(made.length ? `Copied ${made.length} element(s) - Ctrl+Z undo` : "Nothing copied");
+        void regenerate();
+      });
     }
   }
   if (planMoveDragging) {
@@ -5850,6 +5873,8 @@ export function isPlanViewVisible() {
 /** Called when user picks Architecture Wall etc. while plan is open. */
 export function setPlanToolFromRibbon(tool: string) {
   if (!isPlanViewVisible()) return;
+  planCopyArmed = false; // re-armed below only by the copy tool
+  planCopyStart = null;
   // View-only share link: only navigation and selection may start. Every
   // other branch below writes the document (walls, points, dimensions,
   // tags, moves). The server enforces the role; this keeps the UI honest.
@@ -5978,7 +6003,16 @@ export function setPlanToolFromRibbon(tool: string) {
     try { showWallOpts(false); } catch { /* */ }
     setPlanSelectedElement(null);
     renderPlanProperties();
-  } else if (tool === "select" || tool === "copy") {
+  } else if (tool === "copy") {
+    planMode = "move";
+    planCopyArmed = true;
+    planChain = [];
+    planDrawStart = null;
+    canvasWrap.style.cursor = "copy";
+    toolHint.textContent = "Modify | Copy · drag selected elements from a base point to the target";
+    footerStatus(planSelectedIds.size ? `Copy ${planSelectedIds.size} element(s) · drag base to target` : "Select elements first, then Copy");
+    try { showWallOpts(false); } catch { /* */ }
+  } else if (tool === "select") {
     planMode = "select";
     planChain = [];
     planDrawStart = null;
@@ -5988,6 +6022,7 @@ export function setPlanToolFromRibbon(tool: string) {
     try { showWallOpts(false); } catch { /* */ }
   } else if (tool === "move") {
     planMode = "move";
+    planCopyArmed = false;
     planChain = [];
     planDrawStart = null;
     canvasWrap.style.cursor = "move";
@@ -6156,6 +6191,7 @@ export function cancelAllPlan(): boolean {
   planBoxOverlay = null;
   planMoveDragging = false;
   planMoveLast = null;
+  planCopyStart = null;
 
   try { cancelDimChain(); } catch { /* */ }
   planTypedLength = "";
