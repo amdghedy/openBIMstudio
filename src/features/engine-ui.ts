@@ -79,7 +79,7 @@ import { hostGeometryFromElement } from "../modules/families/family-hosting";
 import type { AuthoredElement } from "../modules/projects/types";
 import { ParameterEngine, type ParameterDefinition } from "../modules/parameter-engine";
 import type { GeometryDiagnostic } from "../modules/solid-kernel/validate";
-import { fmtLength } from "../core/units";
+import { fmtLength, fmtArea } from "../core/units";
 
 type Any = Record<string, any>;
 /** Browser window handle — guarded so the compiled module also loads in
@@ -1307,8 +1307,8 @@ export async function openShellDialog(): Promise<void> {
     const vol = meshVolume(mesh);
     recordSolid(mesh, "Shell");
     showReportCard("Shell Report", [
-      ["Outer area", `${metrics.outerArea.toFixed(3)} m²`],
-      ["Inner (cavity) area", `${metrics.innerArea.toFixed(3)} m²`],
+      ["Outer area", fmtArea(metrics.outerArea)],
+      ["Inner (cavity) area", fmtArea(metrics.innerArea)],
       ["Volume (kernel)", `${(vol * 1e6).toFixed(1)} L`],
       ["Volume (closed form)", `${(metrics.expectedVolume * 1e6).toFixed(1)} L`],
       ["Match", Math.abs(vol - metrics.expectedVolume) < 1e-9 ? "EXACT" : "check"],
