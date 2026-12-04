@@ -437,6 +437,94 @@ try {
     }
   }
 
+  // ═════════════════════════════════════════════════════════════════════
+  // 3D rubber-band box selection over authored elements (world-box cache)
+  // ═════════════════════════════════════════════════════════════════════
+  // Build-agnostic: on the pre-cache build every commit rebuilds one
+  // throwaway mesh per element (warm ≈ cold); on the cached build warm
+  // commits recompute nothing and getWorldBoxCacheStats() proves it.
+  {
+    console.log("[suite] box-select (authored rubber-band selection)");
+    try {
+      await page.goto(BASE, { waitUntil: "domcontentloaded" });
+      await page.locator(".obs-ribbon").waitFor({ state: "visible", timeout: 30000 });
+      await enterPlatform(page);
+      await waitForCond(page, perfReady, 30000);
+      const created = await page.evaluate(async () => {
+        const auth = window.__OBS_CTX__?.features?.authoring;
+        if (!auth?.createElementByType) throw new Error("authoring.createElementByType not exposed");
+        let ok = 0;
+        for (let i = 0; i < 480; i++) {
+          const gx = (i % 20) * 8, gz = Math.floor(i / 20) * 8;
+          const id = await auth.createElementByType("wall", {
+            start: [gx, gz], end: [gx + 6, gz], height: 3, thickness: 0.255, elevation: 0,
+          });
+          if (id) ok++;
+        }
+        return ok;
+      });
+      if (created < 400) throw new Error(`only ${created} walls created`);
+
+      const commits = await page.evaluate(async (nCommits) => {
+        const ctx = window.__OBS_CTX__;
+        const cam = ctx.world.camera.three;
+        // Aim at the wall grid (480 walls over 160×184 m, 3 m tall).
+        cam.position.set(80, 130, 280);
+        cam.lookAt(80, 0, 92);
+        cam.updateMatrixWorld(true);
+        const bs = ctx.features.boxSelection;
+        if (!bs?.commit || !bs?.queryAuthored) throw new Error("boxSelection.commit/queryAuthored not exposed");
+        const rect = { x1: 150, y1: 120, x2: 1450, y2: 780 };
+        // Pure world-box query (sync) — the path the cache accelerates.
+        const querySamples = [];
+        let queryHits = -1;
+        for (let r = 0; r < nCommits; r++) {
+          const t0 = performance.now();
+          const ids = bs.queryAuthored(rect, "crossing");
+          querySamples.push(Math.round((performance.now() - t0) * 10) / 10);
+          queryHits = ids.length;
+        }
+        // Full gesture (query + selection apply + highlight) — the wall time
+        // a user feels; includes the selection-apply cost the cache does NOT
+        // touch (recorded, not claimed).
+        const commitSamples = [];
+        let selected = -1;
+        for (let r = 0; r < nCommits; r++) {
+          const t0 = performance.now();
+          await bs.commit(rect, "crossing", "replace");
+          commitSamples.push(Math.round((performance.now() - t0) * 10) / 10);
+          selected = ctx.features.authoring.getSelectedIds().length;
+        }
+        const stats = ctx.features.authoring.getWorldBoxCacheStats?.() ?? null;
+        return { querySamples, queryHits, commitSamples, selected, stats };
+      }, 5);
+
+      const med = (a) => { const w = [...a].sort((x, y) => x - y); return w[Math.floor(w.length / 2)] ?? null; };
+      bench.suites["box-select"] = {
+        wallsCreated: created,
+        queryMs: commits.querySamples,
+        queryColdMs: commits.querySamples[0],
+        queryWarmMedianMs: med(commits.querySamples.slice(1)),
+        commitMs: commits.commitSamples,
+        commitColdMs: commits.commitSamples[0],
+        commitWarmMedianMs: med(commits.commitSamples.slice(1)),
+        queryHits: commits.queryHits,
+        selected: commits.selected,
+        cacheStats: commits.stats, // null on the pre-cache build
+      };
+      console.log(
+        `  walls=${created} query=${commits.querySamples.join("/")} ms (hits=${commits.queryHits}) ` +
+        `commit=${commits.commitSamples.join("/")} ms selected=${commits.selected} ` +
+        `cacheStats=${commits.stats ? JSON.stringify(commits.stats) : "n/a (pre-cache build)"}`,
+      );
+      // Leave no authored elements behind for later runs on the same server.
+      await page.evaluate(() => window.__OBS_CTX__?.features?.authoring?.hydrate?.([]));
+    } catch (e) {
+      bench.suites["box-select"] = { skipped: true, reason: String(e?.message ?? e).slice(0, 200) };
+      console.warn("  box-select skipped:", e?.message ?? e);
+    }
+  }
+
   bench.pageErrors = errors;
   bench.finishedAt = new Date().toISOString();
 

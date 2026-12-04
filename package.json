@@ -405,6 +405,7 @@
     "test:cad-dim-tools": "node tests/cad-dim-tools.test.cjs",
     "test:csg-spatial-index": "node tests/csg-spatial-index.test.cjs",
     "test:perf-harness": "node tests/perf-harness.test.cjs",
+    "test:authored-box-cache": "node tests/authored-box-cache.test.cjs",
     "bench:fixtures": "node bench/gen-fixtures.mjs",
     "bench:node": "node bench/bench-node.mjs",
     "bench:browser": "node bench/bench-browser.mjs",
