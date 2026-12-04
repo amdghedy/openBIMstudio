@@ -15,14 +15,15 @@
  * handlers are real, and exposes the same BIM-gaps window surface
  * (bim-experience.ts reads its `visibility` key, with a bridge fallback).
  *
- * What is NOT wired here, deliberately: the five plan-graphics toggles
- * (rg-pl-poche, rg-pl-rooms, rg-pl-roomlines, rg-pl-doors, rg-pl-stairs).
- * They flip plan-option flags that nothing reads — getPlanOptions /
- * computePlanExtras have no consumers, and the view-generator anchor
- * lines the M3 docs describe were never added — so the toggles would
- * show a toast and change nothing visible. They need the M3 anchor
- * work first; their rows were removed with the dead table instead of
- * being wired as honest-looking dead ends.
+ * What is NOT wired here, deliberately: nothing from the old table —
+ * the five plan-graphics toggles (rg-pl-poche, rg-pl-rooms, rg-pl-roomlines,
+ * rg-pl-doors, rg-pl-stairs) are wired below now that the M3 anchor work
+ * exists: generatePlanScene calls the M3 view-extension hooks
+ * (modules/views/generators/plan.ts), so the plan-option flags the toggles
+ * flip are actually read. Poche gates the base generator's fills; the
+ * other four add room tags, room boundaries, door/window marks and stair
+ * symbols. Wiring plan() also enables the planExtras() defaults beyond
+ * the five toggles (railings/ramps, curtain walls, roof outlines).
  */
 import { ctx } from "../../core/context";
 import { notify } from "../../core/notify";
@@ -38,7 +39,7 @@ import { setupRoofCeilingFromWalls, createRoofsFromWalls, createCeilingsFromWall
 import { setupStairsBetweenLevels, placeStairsBetweenLevels, placeRailingsOnStair } from "./stairs-between-levels";
 import { setupM2Register } from "./m2-register";
 import { installM2Redirects, startM2Tool, ceilingsFromRooms, createM2Element } from "./m2-tools";
-import { setupM3, refreshViews } from "./m3-register";
+import { setupM3, refreshViews, togglePlanOption } from "./m3-register";
 
 type Any = Record<string, any>;
 
@@ -94,6 +95,11 @@ export async function setupBimGapsWiring(): Promise<StepStatus[]> {
       ["rg-ceiling", "Ceiling: draw outline", "Architecture", () => startM2Tool("ceiling")],
       ["rg-ceilings-rooms", "Ceiling: place one in every room of this level", "Architecture", () => ceilingsFromRooms()],
       ["rg-views-refresh", "Views: regenerate all views and sheets", "Documentation", () => { void refreshViews(); }],
+      ["rg-pl-poche", "Plan graphics: toggle wall poche", "Documentation", () => togglePlanOption("poche", "Wall poche")],
+      ["rg-pl-rooms", "Plan graphics: toggle room tags", "Documentation", () => togglePlanOption("roomTags", "Room tags")],
+      ["rg-pl-roomlines", "Plan graphics: toggle room boundaries", "Documentation", () => togglePlanOption("roomBoundaries", "Room boundaries")],
+      ["rg-pl-doors", "Plan graphics: toggle door and window marks", "Documentation", () => togglePlanOption("doorTags", "Door/window marks")],
+      ["rg-pl-stairs", "Plan graphics: toggle stair symbols", "Documentation", () => togglePlanOption("stairSymbols", "Stair symbols")],
       ["rg-hide", "Visibility: hide selection", "Visibility", hideSelection],
       ["rg-isolate", "Visibility: isolate selection", "Visibility", isolateSelection],
       ["rg-reset-vis", "Visibility: reset temporary hide/isolate", "Visibility", resetTemporaryVisibility],

@@ -35,7 +35,7 @@ const emptyScene = () => ({ bounds: { minX: 0, minZ: 0, maxX: 8, maxZ: 6 }, laye
     for (const k of ["planFilter", "plan", "section", "elevation"]) assert.strictEqual(typeof window.__obsViewExt[k], "function");
     assert.strictEqual(window.__obsM3FillPolygon, fill.fillPolygonPdf);
   });
-  await t("plan: stairs lose their base-generator geometry, poche goes under the outlines, tags and symbols are added", () => {
+  await t("plan: stairs lose their base-generator geometry, tags and symbols are added, and no M3 poche is emitted", () => {
     roomsStore.boot();
     roomsStore.createRoom({ boundary: [{ x: 0.1, z: 0.1 }, { x: 7.9, z: 0.1 }, { x: 7.9, z: 5.9 }, { x: 0.1, z: 5.9 }], levelId: "L0" });
     roomsStore.createRoom({ boundary: [{ x: 0.1, z: 0.1 }, { x: 7.9, z: 0.1 }, { x: 7.9, z: 5.9 }, { x: 0.1, z: 5.9 }], levelId: "L1" });
@@ -45,7 +45,9 @@ const emptyScene = () => ({ bounds: { minX: 0, minZ: 0, maxX: 8, maxZ: 6 }, laye
     assert.deepStrictEqual(pv.segments.map((s) => s.source), ["w1", undefined]);
     const scene = emptyScene();
     window.__obsViewExt.plan(def, scene);
-    assert.ok(scene.layers.cut[0].fill, "poche polygons first");
+    // No M3 poche: the base generator owns the fills (gated by planFilter
+    // when the toggle is off). The cut layer keeps the base outline first.
+    assert.ok(!scene.layers.cut.some((e) => e.fill), "M3 adds no poche of its own — the base generator owns the fills");
     assert.ok(scene.layers.cut.some((e) => e.kind === "line" && e.x1 === 0 && e.z2 === 0 && !e.fill), "base outline kept");
     assert.ok(scene.layers.symbols.some((e) => e.kind === "text" && e.text === "UP"));
     const txt = scene.layers.symbols.filter((e) => e.kind === "text").map((e) => e.text);
@@ -66,6 +68,17 @@ const emptyScene = () => ({ bounds: { minX: 0, minZ: 0, maxX: 8, maxZ: 6 }, laye
     reg.setPlanOption("roomTags", true); reg.setPlanOption("poche", true);
     reg.togglePlanOption("doorTags", "Door tags"); assert.strictEqual(reg.getPlanOptions().doorTags, false); assert.ok(toasts.some((m) => /Door tags: off/.test(m)));
     reg.togglePlanOption("doorTags", "Door tags");
+  });
+  await t("planFilter gates the BASE poche fills when the poche toggle is off (M3 emits no poche of its own)", () => {
+    const fills = [{ points: [[0, 0], [8, 0], [8, 0.2], [0, 0.2]], source: "w1", color: "#d6d3d1" }];
+    reg.setPlanOption("poche", false);
+    const pvOff = { segments: [], arcs: [], fills: fills.map((f) => ({ ...f })) };
+    window.__obsViewExt.planFilter(pvOff, planDef(0));
+    assert.strictEqual(pvOff.fills.length, 0, "base fills dropped while poche is off");
+    reg.setPlanOption("poche", true);
+    const pvOn = { segments: [], arcs: [], fills: fills.map((f) => ({ ...f })) };
+    window.__obsViewExt.planFilter(pvOn, planDef(0));
+    assert.strictEqual(pvOn.fills.length, 1, "base fills kept while poche is on");
   });
   await t("section: real cut with poche, door opening shows as a gap, datums added; no solids -> null (old generator takes over)", async () => {
     const def = { kind: "section", section: { cutLine: { x1: 3, z1: -2, x2: 3, z2: 8 }, lookDir: "right", top: 6, bottom: -1, farClip: 30 } };
@@ -96,6 +109,14 @@ const emptyScene = () => ({ bounds: { minX: 0, minZ: 0, maxX: 8, maxZ: 6 }, laye
     const before = vs.listViews().map((v) => v.updatedAt); await new Promise((r) => setTimeout(r, 5));
     await reg.refreshViews();
     assert.ok(vs.listViews().every((v, i) => v.updatedAt > before[i]));
+  });
+  await t("refreshViews invalidates the sheets scene cache so a toggle shows on a sheet immediately (not after 15 s)", async () => {
+    let invalidated = 0;
+    ctx.features.sheets2dPanel = { invalidateCache: () => { invalidated++; } };
+    await reg.refreshViews();
+    assert.strictEqual(invalidated, 1, "sheets2dPanel.invalidateCache was not called");
+    delete ctx.features.sheets2dPanel;
+    await reg.refreshViews(); // no panel (or panel closed): must not throw
   });
   await t("PDF fill: raw path operators in page coordinates, translucent fills blended with white, safe fallbacks", () => {
     const pushed = []; const page = { pushOperators: (...o) => pushed.push(...o) };

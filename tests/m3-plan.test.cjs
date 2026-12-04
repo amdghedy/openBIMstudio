@@ -4,7 +4,6 @@ const X = require(dir + "/m3-plan.js");
 let passed = 0;
 function t(name, fn) { try { fn(); passed++; console.log("  ok  " + name); } catch (e) { console.log("  FAIL " + name + "\n       " + (e.stack || e.message).split("\n").slice(0, 3).join("\n       ")); process.exitCode = 1; } }
 const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} != ${b} (tol ${tol})`);
-const area = (pts) => { let s = 0; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; s += a[0] * b[1] - b[0] * a[1]; } return Math.abs(s / 2); };
 const wall = (id, s, e, o = {}) => ({ id, type: "wall", params: { start: s, end: e, height: 3, thickness: 0.2, elevation: 0, ...o } });
 const door = (id, host, o = {}) => ({ id, type: "door", hostId: host, params: { width: 0.9, height: 2.1, thickness: 0.2, elevation: 0, offsetAlongHost: 3, sillHeight: 0, ...o } });
 const win = (id, host, o = {}) => ({ id, type: "window", hostId: host, params: { width: 1.2, height: 1.4, thickness: 0.2, elevation: 0, offsetAlongHost: 5, sillHeight: 0.9, ...o } });
@@ -14,20 +13,20 @@ const polys = (es) => es.filter((e) => e.kind === "polyline");
 const lines = (es) => es.filter((e) => e.kind === "line");
 const texts = (es) => es.filter((e) => e.kind === "text").map((e) => e.text);
 
-t("poche: walls are broken at the openings the cut plane passes through", () => {
+// Poche is NOT emitted by planExtras any more: the base plan generator
+// draws the material-aware poche fills (walls broken at openings, columns,
+// footings), and the planFilter hook gates those fills when the poche
+// toggle is off. Emitting M3's flat-colour poche here too double-drew the
+// same spans. These tests pin the new contract: planExtras emits no poche
+// fills at all, on or off — the through-generatePlanScene test in
+// plan-graphics-toggles.test.cjs covers the base fills and the toggle.
+t("poche: planExtras emits no poche fills — the base generator owns them", () => {
   const r = run([wall("w", [0, 0], [8, 0]), door("d", "w"), win("x", "w")]);
-  const total = polys(r.under).reduce((s, p) => s + area(p.points), 0);
-  near(total, (8 - 0.9 - 1.2) * 0.2, 1e-9);                      // door (0..2.1) and window (0.9..2.3) both span 1.2 m
-  assert.strictEqual(polys(r.under).length, 3);
-  const high = run([wall("w", [0, 0], [8, 0]), win("x", "w", { sillHeight: 1.5 })]);   // window sill above the cut: wall stays solid
-  near(polys(high.under).reduce((s, p) => s + area(p.points), 0), 8 * 0.2, 1e-9);
-  assert.strictEqual(r.stats.pocheWalls, 1);
-});
-t("poche: only elements the cut plane passes through; columns too; option switches it off", () => {
-  const els = [wall("hi", [0, 0], [4, 0], { elevation: 3 }), wall("lo", [0, 5], [4, 5], { height: 1.0 }), { id: "c", type: "column", params: { point: [1, 1], height: 3, thickness: 0.3, depth: 0.4, elevation: 0 } }];
-  const r = run(els);
-  assert.strictEqual(polys(r.under).length, 1); near(area(polys(r.under)[0].points), 0.12, 1e-9);
-  assert.strictEqual(run(els, { options: { poche: false } }).under.length, 0);
+  assert.strictEqual(r.under.length, 0, "no M3 poche under the base fills");
+  assert.strictEqual(run([wall("w", [0, 0], [8, 0]), door("d", "w"), win("x", "w")], { options: { poche: false } }).under.length, 0);
+  const cols = run([{ id: "c", type: "column", params: { point: [1, 1], height: 3, thickness: 0.3, depth: 0.4, elevation: 0 } }]);
+  assert.strictEqual(cols.under.length, 0, "no M3 column poche either");
+  assert.ok(!("pocheWalls" in r.stats), "pocheWalls stat is gone with the emission");
 });
 t("stairs: riser lines up to the cut are solid, those above are dashed, arrow + UP, base geometry suppressed", () => {
   const st = { id: "st", type: "stairs", params: { height: 3, thickness: 0.15, elevation: 0, start: [0, 0], end: [5, 0], width: 1.2 } };
@@ -40,6 +39,15 @@ t("stairs: riser lines up to the cut are solid, those above are dashed, arrow + 
   assert.strictEqual(polys(r.cut).length, 1);                                                            // flight outline
   assert.ok(texts(r.symbols).includes("UP")); assert.strictEqual(lines(r.symbols).length, 3);          // arrow = shaft + 2 head strokes
   assert.strictEqual(r.stats.stairs, 1);
+});
+t("stairs off: the base geometry is NOT suppressed — the toggle falls back to the base thin box", () => {
+  const st = { id: "st", type: "stairs", params: { height: 3, thickness: 0.15, elevation: 0, start: [0, 0], end: [5, 0], width: 1.2 } };
+  const r = run([st], { options: { stairSymbols: false } });
+  assert.ok(!r.suppressIds.has("st"), "stair suppressed with no symbol to replace it — it would vanish from the plan");
+  assert.strictEqual(r.stats.stairs, 0);
+  // Same for the other option-gated types: off means the base drawing stays.
+  const rl = { id: "r", type: "railing", params: { height: 1, thickness: 0.05, elevation: 0, polygon: [[0, 0], [4, 0]] } };
+  assert.ok(!run([rl], { options: { railingsAndRamps: false } }).suppressIds.has("r"));
 });
 t("stairs L and U: two flights + landing outlines, arrows on both", () => {
   for (const shape of ["L", "U"]) {

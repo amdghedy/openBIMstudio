@@ -317,7 +317,16 @@ export function setupSheets2dPanel(): void {
     close: () => { visible = false; if (panel) panel.style.display = "none"; },
     toggle: () => toggleSheets2dPanel(),
     isVisible: () => visible,
-    invalidateCache: () => invalidateSceneCaches(),
+    invalidateCache: () => {
+      invalidateSceneCaches();
+      // Clearing the cache alone does not repaint anything: the panel only
+      // re-renders on sheet changes (onSheetsChange), and a plan-option
+      // toggle changes no sheet — it bumps the views (refreshViews). So a
+      // toggle invalidated the cache but the sheet on screen stayed stale
+      // until the next unrelated re-render. Re-render the visible panel
+      // here so the toggle shows on the sheet immediately.
+      if (visible) scheduleRender();
+    },
   };
   // Alias under the key drafting-bridge (and older callers) look up. The
   // facade has no addToCurrentSheet, so drafting-bridge will report the
@@ -722,7 +731,6 @@ function drawViewport(
     tf.viewBox.x + " " + tf.viewBox.y + " " + tf.viewBox.w + " " + tf.viewBox.h,
   );
   inner.setAttribute("preserveAspectRatio", "xMidYMid slice");
-  inner.setAttribute("clip-path", "url(#" + clipId + ")");
   inner.setAttribute("data-viewport-id", vp.id);
 
   const sceneSvg = renderSceneToSvg(scaled, {
@@ -736,7 +744,18 @@ function drawViewport(
     g.appendChild(sceneSvg.firstChild);
   }
   inner.appendChild(g);
-  svg.appendChild(inner);
+  // Clip on a <g> wrapper, NOT on the nested <svg> itself: a clip-path on a
+  // nested <svg> is evaluated in that svg's viewBox user space, where the
+  // sheet-mm clip rect (x/y 20, w/h 400/280) never overlaps the
+  // world-coordinate content — so every viewport rendered blank (probed
+  // live: elements present in the DOM, zero painted pixels, hit-test fell
+  // through to the white background rect). The <g> lives in the sheet's
+  // user space, so the same rect clips exactly the viewport — the shape
+  // the sheet composer (sheet-composer.ts) already uses.
+  const clipWrap = document.createElementNS(SVG_NS, "g");
+  clipWrap.setAttribute("clip-path", "url(#" + clipId + ")");
+  clipWrap.appendChild(inner);
+  svg.appendChild(clipWrap);
 
   const borderRect = document.createElementNS(SVG_NS, "rect");
   borderRect.setAttribute("x", String(tf.x));

@@ -69,6 +69,27 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
     },
   });
 
+  // M3 plan-graphics anchors (see modules/bim-gaps/m3-register.ts):
+  // planFilter runs BEFORE the scene is built from planView — it drops
+  // base geometry that M3 symbols replace (stairs, railings, ...) and
+  // gates the base poche fills when the poche toggle is off. plan runs
+  // AFTER the scene is built, adding room tags, door/window marks and
+  // the remaining M3 symbols. Order matters. Only the plan hooks are
+  // wired here: the section/elevation hooks replace the base generators
+  // wholesale and are out of scope for the plan-graphics toggles.
+  // Guarded for non-browser runtimes (node tests) where window is absent.
+  // The hook shape is typed (no `any`): planFilter drops base geometry
+  // that M3 symbols replace and gates the base poche fills, plan adds the
+  // M3 symbols into the finished scene.
+  interface ObsViewExt {
+    planFilter?: (planView: PlanView, def: ViewDef) => void;
+    plan?: (def: ViewDef, scene: Scene2D) => void;
+  }
+  const viewExt = (typeof window === "undefined"
+    ? undefined
+    : (window as unknown as Record<string, unknown>).__obsViewExt) as ObsViewExt | undefined;
+  viewExt?.planFilter?.(planView, def);
+
   const scene = emptyScene();
   scene.bounds = {
     minX: planView.bounds.minX,
@@ -143,5 +164,6 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
   }
 
   scene.generatedAt = Date.now();
+  viewExt?.plan?.(def, scene);
   return scene;
 }
