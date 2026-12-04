@@ -161,15 +161,22 @@ export function explodeInsert(blocks: BlockTable | undefined, ins: DxfInsert): D
 /**
  * A copy of the document in which every reference is replaced by its resolved primitives and `blocks` is
  * dropped. For consumers that only understand primitive geometry (exports, queries, IFC, PDF). The input is
- * not modified.
+ * not modified. When `report` is given it is filled with the shared resolve report (missing/cycle/depth/
+ * budget problems, `truncated` when the resolve budget cut content off) so the caller can say honestly
+ * whether anything was dropped; otherwise a fresh report is used and discarded.
  */
-export function flattenInserts(doc: DxfDocument): DxfDocument {
+export function flattenInserts(doc: DxfDocument, report?: ResolveReport): DxfDocument {
   if (!doc.blocks) return doc;
+  const rep = report ?? { problems: [], truncated: false };
   const blocks = doc.blocks;
   const flat = (list: DxfEntity[]): DxfEntity[] => {
     const out: DxfEntity[] = [];
     for (const e of list) {
-      if (e.type === "INSERT") out.push(...resolveInsert(blocks, e)); else out.push(e);
+      if (e.type === "INSERT") {
+        // No spread: one reference can resolve to MAX_RESOLVED_ENTITIES primitives,
+        // and spreading that many arguments overflows the call stack (MINSERT bomb).
+        for (const r of resolveInsert(blocks, e, rep)) out.push(r);
+      } else out.push(e);
     }
     return out;
   };
