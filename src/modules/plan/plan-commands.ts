@@ -66,6 +66,7 @@ export const PLAN_COMMANDS: readonly PlanCommand[] = [
   c("Modify", "COPY", ["CO", "CP"], "Copy the selected elements (drag base point to target)", { tool: "copy" }),
   c("Modify", "ROTATE", ["RO"], "Rotate the selected elements (click centre, start ray, end ray)", { tool: "rotate" }),
   c("Modify", "MIRROR", ["MI"], "Mirror the selected elements across an axis (click two points)", { tool: "mirror" }),
+  c("Modify", "OFFSET", ["OF"], "Offset the selected line elements (click the side and distance)", { tool: "offset" }),
   c("Modify", "ERASE", ["E", "DEL", "DELETE"], "Delete the selected elements", { action: "delete" }),
   c("Modify", "UNDO", ["U"], "Undo the last change", { action: "undo" }),
   c("Modify", "REDO", ["RED"], "Redo", { action: "redo" }),
