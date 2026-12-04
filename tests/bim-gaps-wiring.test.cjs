@@ -1,4 +1,4 @@
-// BIM-gaps wiring: the 26 palette commands that only existed in the
+// BIM-gaps wiring: the 31 palette commands that only existed in the
 // never-invoked setupBimGaps() command table must be registered by the
 // main.ts boot step (setupBimGapsWiring in bim-gaps-wiring.ts), and the
 // setup steps their handlers depend on must run there too — otherwise
@@ -9,11 +9,12 @@
 // idempotency guard, so invoking it after the individual main.ts steps
 // would double-register their commands and listeners.
 //
-// The five plan-graphics toggles (rg-pl-*) are deliberately NOT wired:
-// they flip plan-option flags that nothing reads (the M3 view-generator
-// anchors do not exist), so they would be honest-looking dead ends.
-// This file asserts they are registered nowhere, so a future wiring
-// has to come with the anchor work.
+// The five plan-graphics toggles (rg-pl-*) were deliberately NOT wired
+// until the M3 view-generator anchors existed (PR #450): they flip
+// plan-option flags that nothing read. The anchors are in now —
+// generatePlanScene calls window.__obsViewExt.planFilter/plan — so the
+// toggles are registered here like the rest, and this file asserts they
+// are registered exactly once, in bim-gaps-wiring.ts.
 //
 // Static wiring checks in the tool catalog gate's style: no DOM, OBC or
 // Three.js needed. Follows the repo test pattern: assert, print
@@ -49,6 +50,11 @@ const COMMANDS = [
   ["rg-ceiling", "Ceiling: draw outline", "Architecture", 'startM2Tool("ceiling")'],
   ["rg-ceilings-rooms", "Ceiling: place one in every room of this level", "Architecture", "ceilingsFromRooms()"],
   ["rg-views-refresh", "Views: regenerate all views and sheets", "Documentation", "refreshViews()"],
+  ["rg-pl-poche", "Plan graphics: toggle wall poche", "Documentation", 'togglePlanOption("poche", "Wall poche")'],
+  ["rg-pl-rooms", "Plan graphics: toggle room tags", "Documentation", 'togglePlanOption("roomTags", "Room tags")'],
+  ["rg-pl-roomlines", "Plan graphics: toggle room boundaries", "Documentation", 'togglePlanOption("roomBoundaries", "Room boundaries")'],
+  ["rg-pl-doors", "Plan graphics: toggle door and window marks", "Documentation", 'togglePlanOption("doorTags", "Door/window marks")'],
+  ["rg-pl-stairs", "Plan graphics: toggle stair symbols", "Documentation", 'togglePlanOption("stairSymbols", "Stair symbols")'],
   ["rg-hide", "Visibility: hide selection", "Visibility", "hideSelection"],
   ["rg-isolate", "Visibility: isolate selection", "Visibility", "isolateSelection"],
   ["rg-reset-vis", "Visibility: reset temporary hide/isolate", "Visibility", "resetTemporaryVisibility"],
@@ -60,15 +66,15 @@ const COMMANDS = [
   ["rg-status", "BIM gaps: show status", "Help", "console.table(status)"],
 ];
 
-t("all 26 commands are registered in bim-gaps-wiring.ts with exact label, category and handler", () => {
-  assert.equal(COMMANDS.length, 26);
+t("all 31 commands are registered in bim-gaps-wiring.ts with exact label, category and handler", () => {
+  assert.equal(COMMANDS.length, 31);
   for (const [id, label, cat, handler] of COMMANDS) {
     const re = new RegExp(`\\["${esc(id)}", "${esc(label)}", "${esc(cat)}",[^\\]]*${esc(handler)}`, "s");
     assert.match(wiring, re, `${id} is missing or has the wrong label/category/handler`);
   }
 });
 
-t("each of the 26 ids has a single registration site (none left in the deleted setupBimGaps table)", () => {
+t("each of the 31 ids has a single registration site (none left in the deleted setupBimGaps table)", () => {
   for (const [id] of COMMANDS) {
     assert.equal((boot.match(new RegExp(esc(id), "g")) || []).length, 0, `bim-gaps-boot.ts still mentions ${id}`);
   }
@@ -104,7 +110,8 @@ t("the main.ts bim-gaps-wiring boot step exists", () => {
   assert.match(main, /setupBimGapsWiring\(\)/);
 });
 
-t("the five plan-graphics toggles are registered nowhere (they need the missing M3 anchors first)", () => {
+t("the five plan-graphics toggles are registered exactly once, in bim-gaps-wiring.ts (their flags are read by the M3 anchors now)", () => {
+  const hits = [];
   const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const p = path.join(dir, e.name);
@@ -112,15 +119,17 @@ t("the five plan-graphics toggles are registered nowhere (they need the missing 
       else if (/\.tsx?$/.test(e.name)) {
         const src = fs.readFileSync(p, "utf8");
         for (const id of ["rg-pl-poche", "rg-pl-rooms", "rg-pl-roomlines", "rg-pl-doors", "rg-pl-stairs"]) {
-          assert.ok(!src.includes(`"${id}"`), `${id} is registered in ${p}`);
+          if (src.includes(`"${id}"`)) hits.push(`${id} in ${path.relative(root, p)}`);
         }
       }
     }
   };
   walk(path.join(root, "src"));
+  assert.strictEqual(hits.length, 5, "expected one registration site per toggle, got: " + hits.join("; "));
+  assert.ok(hits.every((h) => h.endsWith("src/modules/bim-gaps/bim-gaps-wiring.ts")), "toggle registered outside bim-gaps-wiring.ts: " + hits.join("; "));
 });
 
-t("tool catalog contains all 26 wired ids", () => {
+t("tool catalog contains all 31 wired ids", () => {
   const ids = new Set(catalog.tools.map((x) => x.id));
   for (const [id] of COMMANDS) assert.ok(ids.has(id), `catalog is missing ${id}`);
 });

@@ -106,6 +106,14 @@ async function elevationScene(def: Any): Promise<Any | null> {
 /** Force every saved view to regenerate (sheets cache scenes by view update time). */
 export async function refreshViews(): Promise<void> {
   for (const v of listViews()) updateView(v.id, { updatedAt: Date.now() });
+  // Sheets cache rendered scenes for 15 s (features/sheets-2d-panel.ts),
+  // so bumping the views alone would leave a toggle invisible on a sheet
+  // until the cache expired. Invalidate the sheet caches too — the panel's
+  // invalidateCache also re-renders the visible sheet, because the panel
+  // otherwise only re-renders on sheet changes and a toggle changes no
+  // sheet. The panel may not be open (or the call may come from a test),
+  // so this is optional-chained.
+  (ctx.features as Any)?.sheets2dPanel?.invalidateCache?.();
 }
 
 let installed = false;
@@ -117,6 +125,15 @@ export function setupM3(): { ok: boolean; detail: string } {
     planFilter(planView: Any, def: Any) {
       const extras = computePlanExtras(def);
       def.__m3 = extras;
+      // Poche is the exception: the base generator already draws
+      // material-aware poche fills into planView.fills, so the toggle
+      // gates the BASE fills here instead of M3 emitting its own
+      // flat-colour poche on top of them (planExtras emits no poche —
+      // wiring it as-is would double-draw the same spans, and the M3
+      // fills would sit underneath the base fills, invisible when on
+      // and still present when off). This runs before the early return
+      // so the toggle works even when nothing needs suppressing.
+      if (!getPlanOptions().poche) planView.fills = [];
       if (!extras || !extras.suppressIds.size) return;
       planView.segments = planView.segments.filter((s: Any) => !s.source || !extras.suppressIds.has(s.source));
     },
