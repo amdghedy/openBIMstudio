@@ -1401,6 +1401,9 @@ let planBoxOverlay: SVGRectElement | null = null;
 let planMoveDragging = false;
 // Copy tool: armed by the ribbon/command, one drag from base point to target places a copy.
 let planCopyArmed = false;
+// Rotate tool: three clicks (centre, start ray, end ray); the angle between the rays is applied.
+let planRotateArmed = false;
+let planRotatePts: { x: number; z: number }[] = [];
 let planCopyStart: { x: number; z: number } | null = null;
 let planMoveLast: { x: number; z: number } | null = null;
 
@@ -4961,6 +4964,27 @@ canvasWrap.addEventListener("mousedown", (e) => {
       footerStatus("Select elements first (Modify | Select), then Move");
       return;
     }
+    if (planRotateArmed) {
+      const prev = planRotatePts[planRotatePts.length - 1];
+      if (prev && Math.hypot(hit.x - prev.x, hit.z - prev.z) < 1e-6) { e.preventDefault(); return; }
+      planRotatePts.push(hit);
+      if (planRotatePts.length < 3) {
+        footerStatus(planRotatePts.length === 1 ? "Rotate - click the start ray" : "Rotate - click the end ray");
+        e.preventDefault();
+        return;
+      }
+      const [rc, ra, rt] = planRotatePts;
+      planRotatePts = [];
+      const angle = Math.atan2(rt.z - rc.z, rt.x - rc.x) - Math.atan2(ra.z - rc.z, ra.x - rc.x);
+      void import("./authoring").then((m) => {
+        const n = m.rotateSelected(rc.x, rc.z, angle);
+        authoredCache = m.getElements();
+        footerStatus(n ? `Rotated ${n} element(s) by ${((angle * 180) / Math.PI).toFixed(1)} deg - Ctrl+Z undo` : "Nothing rotated");
+        void regenerate();
+      });
+      e.preventDefault();
+      return;
+    }
     if (planCopyArmed) {
       planCopyStart = hit;
       e.preventDefault();
@@ -5874,6 +5898,8 @@ export function isPlanViewVisible() {
 export function setPlanToolFromRibbon(tool: string) {
   if (!isPlanViewVisible()) return;
   planCopyArmed = false; // re-armed below only by the copy tool
+  planRotateArmed = false; // likewise for rotate
+  planRotatePts = [];
   planCopyStart = null;
   // View-only share link: only navigation and selection may start. Every
   // other branch below writes the document (walls, points, dimensions,
@@ -6011,6 +6037,15 @@ export function setPlanToolFromRibbon(tool: string) {
     canvasWrap.style.cursor = "copy";
     toolHint.textContent = "Modify | Copy · drag selected elements from a base point to the target";
     footerStatus(planSelectedIds.size ? `Copy ${planSelectedIds.size} element(s) · drag base to target` : "Select elements first, then Copy");
+    try { showWallOpts(false); } catch { /* */ }
+  } else if (tool === "rotate") {
+    planMode = "move";
+    planRotateArmed = true;
+    planChain = [];
+    planDrawStart = null;
+    canvasWrap.style.cursor = "crosshair";
+    toolHint.textContent = "Modify | Rotate · click the centre, then the start ray, then the end ray";
+    footerStatus(planSelectedIds.size ? `Rotate ${planSelectedIds.size} element(s) · click the centre` : "Select elements first, then Rotate");
     try { showWallOpts(false); } catch { /* */ }
   } else if (tool === "select") {
     planMode = "select";
@@ -6192,6 +6227,7 @@ export function cancelAllPlan(): boolean {
   planMoveDragging = false;
   planMoveLast = null;
   planCopyStart = null;
+  planRotatePts = [];
 
   try { cancelDimChain(); } catch { /* */ }
   planTypedLength = "";
@@ -6247,7 +6283,7 @@ function planPrompt(): string {
     case "tag": return "TAG  pick element";
     case "text": return "TEXT  specify location";
     case "region": return regionDraft && regionDraft.pts.length ? "REGION  next point / close" : "REGION  specify first point";
-    case "move": return planCopyArmed ? "COPY  drag selection from base to target" : "MOVE  drag selection";
+    case "move": return planRotateArmed ? (planRotatePts.length === 0 ? "ROTATE  specify centre" : planRotatePts.length === 1 ? "ROTATE  specify start ray" : "ROTATE  specify end ray") : planCopyArmed ? "COPY  drag selection from base to target" : "MOVE  drag selection";
     case "navigate": return "PAN  drag to pan";
     default: return "Command";
   }
