@@ -5,7 +5,7 @@ const script = path.join(__dirname, "..", "bench", "check-budgets.mjs");
 function mk({ dist, browser, node, budget } = {}) {
   const r = fs.mkdtempSync(path.join(os.tmpdir(), "obs-bud-"));
   fs.mkdirSync(path.join(r, "scripts"), { recursive: true }); fs.mkdirSync(path.join(r, "bench", "results"), { recursive: true });
-  fs.writeFileSync(path.join(r, "scripts", "budget.json"), budget ?? JSON.stringify({ import: { maxSeconds: 60, maxPeakMB: 1500 }, bundle: { maxMainJsKB: 10 }, node: { ifcParseLargeMs: 5000, authoredExportLargeMs: 2000, spatialIndexBuild8000Ms: 1000, spatialIndexQuery2000Ms: 1000, propsSnapshot5000Ms: 500 } }));
+  fs.writeFileSync(path.join(r, "scripts", "budget.json"), budget ?? JSON.stringify({ import: { maxSeconds: 60, maxPeakMB: 1500 }, bundle: { maxMainJsKB: 10 }, node: { ifcParseLargeMs: 5000, authoredExportLargeMs: 2000, spatialIndexBuild8000Ms: 1000, spatialIndexQuery2000Ms: 1000, propsSnapshot5000Ms: 500, authoredBoxesCold20000Ms: 3000, authoredBoxesWarm20000Ms: 200 } }));
   if (dist !== undefined) { fs.mkdirSync(path.join(r, "dist", "assets"), { recursive: true }); if (dist) fs.writeFileSync(path.join(r, "dist", "assets", "index-abc.js"), "x".repeat(dist)); }
   if (browser !== undefined) fs.writeFileSync(path.join(r, "bench", "results", "browser-after.json"), typeof browser === "string" ? browser : JSON.stringify(browser));
   if (node !== undefined) fs.writeFileSync(path.join(r, "bench", "results", "node-after.json"), typeof node === "string" ? node : JSON.stringify(node));
@@ -23,6 +23,7 @@ const NS = (over = {}, startedAt = FRESH()) => ({ startedAt, suites: {
   "authored-export": { large: { exportMs: { median: over.export ?? 475 } } },
   "spatial-index": { "8000-items": { buildMs: { median: over.build ?? 97 }, query2000Ms: { median: over.query ?? 108 } } },
   "props-snapshot": { "5000-els": { snapshotMs: { median: over.props ?? 105 } } },
+  "authored-boxes": { "20000-elements": { coldMs: over.boxCold ?? 191, warmMs: { median: over.boxWarm ?? 9 } } },
 } });
 let n = 0; const t = (name, fn) => { fn(); n++; console.log("  PASS", name); };
 
