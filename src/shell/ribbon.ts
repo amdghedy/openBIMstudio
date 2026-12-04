@@ -394,7 +394,7 @@ async function openInPlaceMassDialog(): Promise<void> {
   if (isNaN(w) || isNaN(h)) { toast("Invalid input", "warn"); return; }
   const poly: Array<[number, number]> = [[0, 0], [w, 0], [w, w], [0, w]];
   const m = mc.create(poly, h, `Mass ${mc.list().length + 1}`);
-  toast(`Created "${m.name}": ${w}×${w}×${h}m, area=${w * w}m²`, "success");
+  toast(`Created "${m.name}": ${units.formatLength(w)} × ${units.formatLength(w)} × ${units.formatLength(h)}, area ${units.formatArea(w * w)}`, "success");
 }
 
 async function openMassFloorsDialog(): Promise<void> {
@@ -443,7 +443,7 @@ async function openMassToElementsDialog(): Promise<void> {
     const { showObjectsDialog } = await import("../features/form-modal");
     const rows: Array<Record<string, unknown>> = report.created.map((c) => ({
       face: c.faceIndex, classified: c.suggestedType, element: c.elementType,
-      area: `${c.areaM2.toFixed(2)} m²`, id: c.elementId,
+      area: units.formatArea(c.areaM2), id: c.elementId,
     }));
     for (const s of report.skipped) {
       rows.push({ face: s.faceIndex, classified: s.suggestedType, element: "— skipped", area: "", id: s.reason });
