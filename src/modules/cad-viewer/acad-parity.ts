@@ -2,7 +2,7 @@
  * AutoCAD-parity helpers for the 2D engine: groups, STATUS/TIME, OPTIONS,
  * SPELL, XREF attach, LAYOUT create — pure data + small UI helpers.
  */
-import type { DxfDocument, DxfEntity, DxfLayer, DxfPoint } from "../drawings/dxf-types";
+import type { DxfBlockDef, DxfDocument, DxfEntity, DxfLayer, DxfPoint } from "../drawings/dxf-types";
 import { paperMm } from "./viewer-math";
 
 export interface CadGroup {
@@ -310,7 +310,8 @@ export function prefixXrefLayers(
   layers: DxfLayer[],
   entities: DxfEntity[],
   xrefName: string,
-): { layers: DxfLayer[]; entities: DxfEntity[] } {
+  blocks?: Record<string, DxfBlockDef>,
+): { layers: DxfLayer[]; entities: DxfEntity[]; blocks?: Record<string, DxfBlockDef> } {
   const prefix = `XREF_${xrefName}|`;
   const layerMap = new Map<string, string>();
   const newLayers: DxfLayer[] = layers.map((l) => {
@@ -318,11 +319,48 @@ export function prefixXrefLayers(
     layerMap.set(l.name, nn);
     return { ...l, name: nn };
   });
-  const newEnts = entities.map((e) => ({
-    ...e,
-    layer: layerMap.get(e.layer) ?? prefix + e.layer,
-  }));
-  return { layers: newLayers, entities: newEnts };
+  // M2b Phase 2b: a native XREF carries block definitions. They must be
+  // namespaced with the layers — an INSERT merged without its definition
+  // resolves to nothing, which is the silent-drop failure this slice
+  // exists to remove. Definition names, nested INSERT names and the
+  // layers inside definitions all take the prefix; a child on layer "0"
+  // stays on "0" so it still inherits the (prefixed) reference layer.
+  const knownDefs = new Map<string, string>();
+  if (blocks) for (const def of Object.values(blocks)) knownDefs.set(def.name.toUpperCase(), def.name);
+  const prefixLayer = (layer: string, inBlock: boolean): string =>
+    inBlock && layer === "0" ? "0" : layerMap.get(layer) ?? prefix + layer;
+  const mapEntity = (e: DxfEntity, inBlock: boolean): DxfEntity => {
+    const mapped = { ...e, layer: prefixLayer(e.layer, inBlock) } as DxfEntity;
+    if (mapped.type === "INSERT") {
+      const canonical = knownDefs.get(mapped.name.toUpperCase());
+      if (canonical !== undefined) mapped.name = prefix + canonical;
+      if (mapped.attributes) {
+        mapped.attributes = mapped.attributes.map((a) => ({
+          ...a,
+          layer: a.layer === undefined ? a.layer : prefixLayer(a.layer, inBlock),
+        }));
+      }
+    }
+    return mapped;
+  };
+  const newEnts = entities.map((e) => mapEntity(e, false));
+  let newBlocks: Record<string, DxfBlockDef> | undefined;
+  if (blocks) {
+    newBlocks = {};
+    for (const def of Object.values(blocks)) {
+      const name = prefix + def.name;
+      newBlocks[name] = {
+        ...def,
+        name,
+        entities: def.entities.map((e) => mapEntity(e, true)),
+        attdefs: def.attdefs.map((a) => ({
+          ...a,
+          layer: a.layer === undefined ? a.layer : prefixLayer(a.layer, true),
+        })),
+      };
+    }
+  }
+  return { layers: newLayers, entities: newEnts, blocks: newBlocks };
 }
 
 /** Build a double-line (MLINE) as two parallel LINE entities + optional center. */

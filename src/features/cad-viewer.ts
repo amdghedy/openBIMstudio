@@ -4323,11 +4323,22 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       if (!f) return;
       try {
         status(`Attaching XREF ${f.name}…`);
-        const r = await readCadFile(f, { requireComplete: true });
+        const r = await readCadFile(f, { requireComplete: true, nativeBlocks: nativeBlocksOn() });
         const base = f.name.replace(/\.(dwg|dxf)$/i, "").replace(/[^\w.-]+/g, "_") || "xref";
-        const { layers, entities } = AcadParity.prefixXrefLayers(r.doc.layers, r.doc.entities, base);
+        const { layers, entities, blocks } = AcadParity.prefixXrefLayers(r.doc.layers, r.doc.entities, base, r.doc.blocks);
         for (const l of layers) {
           if (!doc!.layers.some((x) => x.name === l.name)) doc!.layers.push(l);
+        }
+        // M2b Phase 2b: a native XREF's definitions merge with its
+        // references, namespaced by the same prefix — without them the
+        // merged INSERTs resolve to nothing. Re-attaching overwrites the
+        // same prefixed definitions, which is the reload semantics.
+        if (blocks && Object.keys(blocks).length) {
+          const host = doc!.blocks ?? (doc!.blocks = {});
+          for (const d of Object.values(blocks)) host[d.name] = d;
+          setActiveBlocks(host);
+          bindDocumentBlocks(doc!);
+          touchBlocks(host);
         }
         modelEnts = modelEnts.concat(entities);
         doc!.entities = modelEnts;
@@ -4367,6 +4378,15 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     modelEnts = modelEnts.filter((e) => !String(e.layer).startsWith(prefix));
     doc.entities = modelEnts;
     doc.layers = doc.layers.filter((l) => !l.name.startsWith(prefix));
+    // M2b Phase 2b: the XREF's prefixed block definitions leave with its
+    // references — orphaned definitions would keep resolving (and keep
+    // their layers "in use") after the XREF is gone.
+    if (doc.blocks) {
+      for (const k of Object.keys(doc.blocks)) if (k.startsWith(prefix)) delete doc.blocks[k];
+      setActiveBlocks(doc.blocks);
+      bindDocumentBlocks(doc);
+      touchBlocks(doc.blocks);
+    }
     const ix = xrefs.findIndex((x) => x.name === xrefName);
     if (ix >= 0) xrefs.splice(ix, 1);
     void AcadAdv.xrefCacheDelete(xrefName);
@@ -14112,11 +14132,18 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           const file = new File([blob], cached.path || `${xn}.dwg`);
           detachXref(xn);
           // temporary attach path: reuse file picker path by reading cached file
-          const r = await readCadFile(file);
+          const r = await readCadFile(file, { nativeBlocks: nativeBlocksOn() });
           const base = xn;
-          const { layers, entities } = AcadParity.prefixXrefLayers(r.doc.layers, r.doc.entities, base);
+          const { layers, entities, blocks } = AcadParity.prefixXrefLayers(r.doc.layers, r.doc.entities, base, r.doc.blocks);
           for (const l of layers) {
             if (!doc!.layers.some((x) => x.name === l.name)) doc!.layers.push(l);
+          }
+          if (blocks && Object.keys(blocks).length) {
+            const host = doc!.blocks ?? (doc!.blocks = {});
+            for (const d of Object.values(blocks)) host[d.name] = d;
+            setActiveBlocks(host);
+            bindDocumentBlocks(doc!);
+            touchBlocks(host);
           }
           modelEnts = modelEnts.concat(entities);
           doc!.entities = modelEnts;

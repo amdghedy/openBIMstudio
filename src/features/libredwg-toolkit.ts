@@ -38,6 +38,7 @@ import {
   importDxfText,
 } from "../modules/drawings/dwg-engine";
 import { writeDxf } from "../modules/drawings/dxf-writer";
+import { resolvedModelEntities } from "../modules/drawings/block-refs";
 import {
   documentToJsonDump,
   documentToSvg,
@@ -395,14 +396,22 @@ export async function tablesDialog(): Promise<void> {
 
 export function censusDialog(): void {
   const { doc, source } = currentDoc();
+  // Census the geometry the drawing holds: native block references resolve
+  // to their primitives instead of counting as one INSERT each. The footer
+  // still states the stored-entity and reference counts, so both views of
+  // the file stay answerable. Flat documents are unchanged.
+  const resolved = resolvedModelEntities(doc);
   const counts: Record<string, number> = {};
-  for (const e of doc.entities) counts[e.type] = (counts[e.type] ?? 0) + 1;
+  for (const e of resolved.entities) counts[e.type] = (counts[e.type] ?? 0) + 1;
   const rows = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  const refs = doc.entities.filter((e) => e.type === "INSERT").length;
   void showTableDialog(
     "LibreDWG — Entity census",
     ["Entity type", "Count"],
     rows,
-    `${source} — model space, ${doc.entities.length} entities total` + (doc.skipped ? ` · skipped: ${Object.entries(doc.skipped).map(([t, c]) => `${c}×${t}`).join(", ")}` : ""),
+    `${source} — model space, ${resolved.entities.length} entities total` +
+      (resolved.fromBlocks ? ` (${doc.entities.length} stored, ${refs} block reference(s) resolved${resolved.incomplete ? "; some references could not be fully resolved" : ""})` : "") +
+      (doc.skipped ? ` · skipped: ${Object.entries(doc.skipped).map(([t, c]) => `${c}×${t}`).join(", ")}` : ""),
   );
 }
 
