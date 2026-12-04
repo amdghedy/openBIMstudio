@@ -1405,6 +1405,8 @@ let planCopyArmed = false;
 let planRotateArmed = false;
 // Mirror tool: two clicks define the axis; mirrored copies of the selection are placed.
 let planMirrorArmed = false;
+// Offset tool: select line elements, click once; copies are placed on the clicked side at the click distance.
+let planOffsetArmed = false;
 let planMirrorStart: { x: number; z: number } | null = null;
 let planRotatePts: { x: number; z: number }[] = [];
 let planCopyStart: { x: number; z: number } | null = null;
@@ -4967,6 +4969,41 @@ canvasWrap.addEventListener("mousedown", (e) => {
       footerStatus("Select elements first (Modify | Select), then Move");
       return;
     }
+    if (planOffsetArmed) {
+      const oc = hit;
+      e.preventDefault();
+      void import("./authoring").then((m) => {
+        const sel = m.getElements().filter((x: any) => planSelectedIds.has(String(x.id))) as any[];
+        const isLine = (x: any) => Array.isArray(x.params?.start) && Array.isArray(x.params?.end);
+        if (!sel.length || !sel.every(isLine)) {
+          footerStatus("Offset works on line elements (walls, beams, ducts...). Select only those, then Offset");
+          return;
+        }
+        const f = sel[0].params;
+        const fl = Math.hypot(f.end[0] - f.start[0], f.end[1] - f.start[1]);
+        if (fl < 1e-9) return;
+        const dist = Math.abs(((oc.x - f.start[0]) * (f.end[1] - f.start[1]) - (oc.z - f.start[1]) * (f.end[0] - f.start[0])) / fl);
+        if (dist < 1e-6) { footerStatus("Offset - click away from the line to set the distance"); return; }
+        const made = m.duplicateSelected(0, 0);
+        for (const el of m.getElements().filter((x: any) => made.includes(String(x.id))) as any[]) {
+          const p = el.params;
+          const dx = p.end[0] - p.start[0], dz = p.end[1] - p.start[1];
+          const len = Math.hypot(dx, dz);
+          if (len < 1e-9) continue;
+          const nx = dz / len, nz = -dx / len;
+          const side = ((oc.x - p.start[0]) * nx + (oc.z - p.start[1]) * nz) >= 0 ? 1 : -1;
+          p.start = [p.start[0] + side * dist * nx, p.start[1] + side * dist * nz];
+          p.end = [p.end[0] + side * dist * nx, p.end[1] + side * dist * nz];
+        }
+        m.rebuildAuthored();
+        m.markAuthoringDirty?.();
+        authoredCache = m.getElements();
+        if (made.length) setPlanSelectedIds(made);
+        footerStatus(made.length ? `Offset ${made.length} element(s) by ${dist.toFixed(3)} m - Ctrl+Z undo` : "Nothing offset");
+        void regenerate();
+      });
+      return;
+    }
     if (planMirrorArmed) {
       if (!planMirrorStart) {
         planMirrorStart = hit;
@@ -5939,6 +5976,7 @@ export function setPlanToolFromRibbon(tool: string) {
   planCopyArmed = false; // re-armed below only by the copy tool
   planRotateArmed = false; // likewise for rotate
   planMirrorArmed = false;
+  planOffsetArmed = false;
   planMirrorStart = null;
   planRotatePts = [];
   planCopyStart = null;
@@ -6078,6 +6116,15 @@ export function setPlanToolFromRibbon(tool: string) {
     canvasWrap.style.cursor = "copy";
     toolHint.textContent = "Modify | Copy · drag selected elements from a base point to the target";
     footerStatus(planSelectedIds.size ? `Copy ${planSelectedIds.size} element(s) · drag base to target` : "Select elements first, then Copy");
+    try { showWallOpts(false); } catch { /* */ }
+  } else if (tool === "offset") {
+    planMode = "move";
+    planOffsetArmed = true;
+    planChain = [];
+    planDrawStart = null;
+    canvasWrap.style.cursor = "crosshair";
+    toolHint.textContent = "Modify | Offset · click on the side and at the distance for the copy of the selected line elements";
+    footerStatus(planSelectedIds.size ? `Offset ${planSelectedIds.size} element(s) · click the side and distance` : "Select line elements first, then Offset");
     try { showWallOpts(false); } catch { /* */ }
   } else if (tool === "mirror") {
     planMode = "move";
@@ -6334,7 +6381,7 @@ function planPrompt(): string {
     case "tag": return "TAG  pick element";
     case "text": return "TEXT  specify location";
     case "region": return regionDraft && regionDraft.pts.length ? "REGION  next point / close" : "REGION  specify first point";
-    case "move": return planMirrorArmed ? (planMirrorStart ? "MIRROR  specify second axis point" : "MIRROR  specify first axis point") : planRotateArmed ? (planRotatePts.length === 0 ? "ROTATE  specify centre" : planRotatePts.length === 1 ? "ROTATE  specify start ray" : "ROTATE  specify end ray") : planCopyArmed ? "COPY  drag selection from base to target" : "MOVE  drag selection";
+    case "move": return planOffsetArmed ? "OFFSET  click the side and distance" : planMirrorArmed ? (planMirrorStart ? "MIRROR  specify second axis point" : "MIRROR  specify first axis point") : planRotateArmed ? (planRotatePts.length === 0 ? "ROTATE  specify centre" : planRotatePts.length === 1 ? "ROTATE  specify start ray" : "ROTATE  specify end ray") : planCopyArmed ? "COPY  drag selection from base to target" : "MOVE  drag selection";
     case "navigate": return "PAN  drag to pan";
     default: return "Command";
   }
