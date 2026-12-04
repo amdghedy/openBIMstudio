@@ -67,3 +67,52 @@ test('every elbow kind is watertight with consistent winding', async ({ page }) 
   console.log('SWEEP-ELBOWS\n' + lines.join('\n'));
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+// Non-elbow fittings (tee, cross, wye, cap, transition, union) are groups of several meshes; the app's own gate
+// validates each mesh of an element, so this does too. Reported in a SWEEP-FITTINGS block (not yet asserted clean):
+// the positive control is that every fitting produced at least one mesh.
+test('every other fitting kind is reported through the real validation gate', async ({ page }) => {
+  test.setTimeout(240000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await enterAuthoring(page);
+  await expect.poll(
+    () => page.evaluate(() => typeof (window as any).__OBS_CTX__?.features?.solidKernel?.gateSolid === 'function'),
+    { timeout: 60000, message: 'ctx.features.solidKernel.gateSolid is registered' },
+  ).toBe(true);
+
+  const combos: Array<{ kind: string; parentType: string; thickness: number; height: number }> = [];
+  for (const kind of ['tee', 'cross', 'wye', 'cap', 'transition', 'union']) {
+    combos.push({ kind, parentType: 'pipe', thickness: 0.2, height: 0.2 });
+    combos.push({ kind, parentType: 'duct', thickness: 0.4, height: 0.3 });
+  }
+  const lines: string[] = [];
+  for (const [i, c] of combos.entries()) {
+    const id = await page.evaluate(async (a) => (window as any).__OBS_CTX__.features.authoring.createElementByType('fitting', {
+      point: [a.x, 0], height: a.height, thickness: a.thickness, parentType: a.parentType, fittingKind: a.kind, angleIn: 0, angleOut: Math.PI / 2,
+    }), { ...c, x: i * 3 });
+    expect(id, `${c.parentType} ${c.kind} created`).toBeTruthy();
+    const probe = (elementId: string) => {
+      const ctx = (window as any).__OBS_CTX__;
+      const kernel = ctx.features.solidKernel;
+      const meshes: any[] = [];
+      ctx.world.scene.three.traverse((o: any) => { if (o.isMesh && o.userData?.elementId === elementId) meshes.push(o); });
+      if (!meshes.length) return null;
+      const counts: Record<string, number> = {};
+      let volume = 0;
+      for (const m of meshes) {
+        m.updateMatrixWorld(true);
+        const idx = m.geometry.getIndex()?.array ?? null;
+        const g = kernel.gateSolid(kernel.threeGeometryToIndexedMesh(m.geometry.getAttribute('position').array, idx, m.matrixWorld.elements), elementId, {});
+        volume += g.volume;
+        for (const d of g.diagnostics) counts[d.code] = (counts[d.code] ?? 0) + 1;
+      }
+      return { meshes: meshes.length, volume, counts };
+    };
+    await expect.poll(() => page.evaluate(probe, id), { timeout: 20000, message: `${c.parentType} ${c.kind} has a mesh in the scene` }).not.toBeNull();
+    const r = (await page.evaluate(probe, id))!;
+    lines.push(`${c.parentType} ${c.kind}: meshes=${r.meshes} volume=${r.volume.toFixed(5)} diagnostics=${JSON.stringify(r.counts)}`);
+  }
+  console.log('SWEEP-FITTINGS\n' + lines.join('\n'));
+  expect(errors, errors.join('\n')).toEqual([]);
+});
