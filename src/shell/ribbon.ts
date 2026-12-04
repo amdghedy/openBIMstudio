@@ -2837,8 +2837,8 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         const nodes = am.getNodes();
         const members = am.getMembers();
         const { showTableDialog } = await import("../features/form-modal");
-        await showTableDialog("Structural analytical model", ["Member", "Type", "From node", "To node", "Area (m²)"],
-          members.map((m: any) => [m.id, m.sourceType, m.startNodeId, m.endNodeId, Number(m.area).toFixed(4)]),
+        await showTableDialog("Structural analytical model", ["Member", "Type", "From node", "To node", "Area"],
+          members.map((m: any) => [m.id, m.sourceType, m.startNodeId, m.endNodeId, units.formatArea(Number(m.area))]),
           `${nodes.length} nodes, ${members.length} members`);
       }, "Analytical model"), { title: "View structural analytical model (FEM nodes + members)" }),
       // A12: wired to the same real heat-loss report as Analyze ▸ Heat Loss

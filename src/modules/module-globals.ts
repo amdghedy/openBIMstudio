@@ -7,6 +7,7 @@
  */
 
 import * as THREE from "three";
+import { fmtArea, fmtLength, fmtVolume } from "../core/units";
 import { notify as coreNotify } from "../core/notify";
 import { ready as servicesReady } from "../core/services";
 import { ctx } from "../core/context";
@@ -132,7 +133,7 @@ function filePicker(accept: string): Promise<File | null> {
 (ctx.features as any).toposurface = {
   build: (p: ToposurfaceParams) => {
     const r = buildToposurface(p);
-    addObject(r.object, `Toposurface (${r.triangleCount} tris, ${r.area.toFixed(1)} m²)`);
+    addObject(r.object, `Toposurface (${r.triangleCount} tris, ${fmtArea(r.area)})`);
     return r;
   },
   cutFill: cutFillVolume,
@@ -142,7 +143,7 @@ function filePicker(accept: string): Promise<File | null> {
 (ctx.features as any).buildingPad = {
   build: (p: BuildingPadParams) => {
     const r = buildBuildingPad(p);
-    addObject(r.object, `Building Pad (${r.floorArea.toFixed(1)} m², cut ${r.cutVolume.toFixed(1)} m³, fill ${r.fillVolume.toFixed(1)} m³)`);
+    addObject(r.object, `Building Pad (${fmtArea(r.floorArea)}, cut ${fmtVolume(r.cutVolume)}, fill ${fmtVolume(r.fillVolume)})`);
     return r;
   },
 };
@@ -151,7 +152,7 @@ function filePicker(accept: string): Promise<File | null> {
 (ctx.features as any).propertyLine = {
   build: (p: PropertyLineParams) => {
     const r = buildPropertyLine(p);
-    addObject(r.object, `Property Line (${r.perimeter.toFixed(1)} m, area ${r.area.toFixed(1)} m², closure error ${r.closureError.toFixed(3)} m)`);
+    addObject(r.object, `Property Line (${fmtLength(r.perimeter)}, area ${fmtArea(r.area)}, closure error ${fmtLength(r.closureError)})`);
     return r;
   },
 };
@@ -179,7 +180,7 @@ void servicesReady("commandPalette").then((palette) => {
       hint: "ramp, slope, accessibility",
       run: () => {
         const r = buildRamp({});
-        addObject(r.object, `Ramp (${r.slopePercent.toFixed(1)}%, ${r.area.toFixed(1)} m²)`);
+        addObject(r.object, `Ramp (${r.slopePercent.toFixed(1)}%, ${fmtArea(r.area)})`);
       },
     });
   } catch { /* */ }
