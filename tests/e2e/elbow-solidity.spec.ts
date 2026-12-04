@@ -28,6 +28,15 @@ test('round elbows are watertight; every elbow kind is reported', async ({ page 
   page.on('pageerror', (e) => errors.push(e.message));
   await enterAuthoring(page);
 
+  // The authoring-core boot step registers the kernel after the workspace opens; wait for it and, if it never
+  // shows up, fail with the feature keys that do exist instead of a bare TypeError.
+  await expect.poll(
+    () => page.evaluate(() => typeof (window as any).__OBS_CTX__?.features?.solidKernel?.gateSolid === 'function'
+      ? 'ready'
+      : 'missing; kernel-like features: ' + Object.keys((window as any).__OBS_CTX__?.features ?? {}).filter((k) => /solid|kernel|geom/i.test(k)).join(',')),
+    { timeout: 60000, message: 'ctx.features.solidKernel.gateSolid is registered' },
+  ).toBe('ready');
+
   const lines: string[] = [];
   for (const [i, k] of KINDS.entries()) {
     const id = await page.evaluate(async (a) => (window as any).__OBS_CTX__.features.authoring.createElementByType('fitting', {
