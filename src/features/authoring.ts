@@ -20,7 +20,7 @@ import { endpointForLength, rotateTransformAboutPivot, normalizeDeg, twinElevati
 import { escapeHtml } from "../core/html-escape";
 import { fittingArmLength } from "../modules/mep/fitting-outline";
 import { addTubeEndCaps } from "../modules/mep/tube-caps";
-import { loftRingsToMesh } from "../modules/mep/rect-loft";
+import { loftRingsToMesh, transitionRings } from "../modules/mep/rect-loft";
 import { mitreEndFaces, type JoinPeer } from "../modules/geometry/linear-join";
 import { collectDeleteCascade } from "../modules/hosts/cascade";
 import { detectVerticalStacks, stackChains, validateStacks, type StackWall } from "../modules/wall-join/vertical-join";
@@ -1290,11 +1290,28 @@ function buildFitting(el: AuthoredElement): THREE.Object3D | null {
     mesh.userData.elementId = el.id;
     return mesh;
   }
+  if (kind === "transition" && !isRound) {
+    // Rectangular reducer: a real tapered frustum (large section → 55 %), not a box.
+    const hw0 = Math.max(p.thickness, 0.08) * 0.575, hh0 = Math.max(p.height, 0.08) * 0.5;
+    const rings = transitionRings(cx, yCenter, cz, aIn, r * 2.8, hw0, hh0, hw0 * 0.55, hh0 * 0.55);
+    const lofted = loftRingsToMesh(rings);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(lofted.positions, 3));
+    geo.setIndex(lofted.indices);
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.userData.elementId = el.id;
+    return mesh;
+  }
   if (kind === "transition" || kind === "union") {
+    // Transition (round): cone, small end towards the outlet. Union: a straight coupling sleeve.
+    const isUnion = kind === "union";
     const mesh = new THREE.Mesh(
       isRound
-        ? new THREE.CylinderGeometry(r * 0.55, r * 1.15, r * 2.8, 20)
-        : new THREE.BoxGeometry(r * 2.8, p.height, p.thickness * 1.15),
+        ? (isUnion
+          ? new THREE.CylinderGeometry(r * 1.1, r * 1.1, r * 1.6, 20)
+          : new THREE.CylinderGeometry(r * 0.55, r * 1.15, r * 2.8, 20))
+        : new THREE.BoxGeometry(r * 1.6, p.height * 1.08, p.thickness * 1.1),
       mat,
     );
     mesh.position.set(cx, yCenter, cz);
