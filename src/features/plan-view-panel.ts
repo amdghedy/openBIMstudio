@@ -6247,7 +6247,7 @@ function planPrompt(): string {
     case "tag": return "TAG  pick element";
     case "text": return "TEXT  specify location";
     case "region": return regionDraft && regionDraft.pts.length ? "REGION  next point / close" : "REGION  specify first point";
-    case "move": return "MOVE  drag selection";
+    case "move": return planCopyArmed ? "COPY  drag selection from base to target" : "MOVE  drag selection";
     case "navigate": return "PAN  drag to pan";
     default: return "Command";
   }
