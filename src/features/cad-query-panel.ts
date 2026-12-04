@@ -139,10 +139,9 @@ function isolateHits(hits: CadQueryHit[], onlyMatching: boolean) {
       continue;
     }
     setCadLinkVisible(link.id, true);
-    const allLayers = new Set([
-      ...link.doc.layers.map((l) => l.name),
-      ...link.doc.entities.map((e) => e.layer),
-    ]);
+    // listLayersInLinks includes layers used only inside block definitions,
+    // which a doc.entities scan would miss.
+    const allLayers = new Set(listLayersInLinks([link]));
     for (const name of allLayers) {
       setCadLayerVisible(link.id, name, match.has(name));
     }
@@ -153,10 +152,9 @@ function isolateHits(hits: CadQueryHit[], onlyMatching: boolean) {
 function showAllLayers() {
   for (const link of listCadLinks()) {
     setCadLinkVisible(link.id, true);
-    const allLayers = new Set([
-      ...link.doc.layers.map((l) => l.name),
-      ...link.doc.entities.map((e) => e.layer),
-    ]);
+    // listLayersInLinks includes layers used only inside block definitions,
+    // which a doc.entities scan would miss.
+    const allLayers = new Set(listLayersInLinks([link]));
     for (const name of allLayers) setCadLayerVisible(link.id, name, true);
   }
   toast("All drawing layers visible", "info");

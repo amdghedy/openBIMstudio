@@ -15,6 +15,7 @@
 import type { DxfDocument, DxfEntity, DxfUnits } from "../drawings/dxf-types";
 import { arcPoints, robustExtents, tessellatePolyline, UNIT_TO_METRES } from "../drawings/dxf-geometry";
 import { aciToRgb } from "../drawings/aci";
+import { resolvedModelEntities } from "../drawings/block-refs";
 
 export type CadUnits = "auto" | DxfUnits;
 export type Positioning = "origin" | "center" | "shared" | "manual";
@@ -216,7 +217,12 @@ export function buildGeometry(
     if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
   };
 
-  for (const e of doc.entities) {
+  // Native documents keep block references as INSERTs; iterating doc.entities
+  // alone would silently skip every block's geometry in the 3D link. Resolve
+  // first (flat documents pass through untouched). Layer-"0" children take
+  // the reference's layer during resolution, so layer visibility below sees
+  // the layer the geometry actually draws on.
+  for (const e of resolvedModelEntities(doc).entities) {
     if (opts.layers === "visible" && hiddenSrc.has(e.layer)) continue;
     const rgb = resolveRgb(e, doc, opts.colors, theme);
     const key = `${e.layer}|${rgb}`;

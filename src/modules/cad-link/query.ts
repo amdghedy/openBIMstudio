@@ -2,9 +2,10 @@
  * Query linked CAD (DXF/DWG) entities by layer, type, name/text, colour, linetype.
  * Pure helpers — no DOM.
  */
-import type { DxfEntity } from "../drawings/dxf-types";
+import type { DxfEntity, DxfInsert } from "../drawings/dxf-types";
 import type { CadLink } from "./index";
 import { mapPoint } from "./core";
+import { MAX_RESOLVED_ENTITIES, resolveInsert, resolvedModelEntities } from "../drawings/block-refs";
 
 export interface CadQueryFilter {
   /** Link id, or null/empty = all links. */
@@ -87,7 +88,10 @@ function entitySamplePoint(e: DxfEntity): { x: number; y: number; z?: number } |
 export function listEntityTypesInLinks(links: CadLink[]): string[] {
   const set = new Set<string>();
   for (const l of links) {
+    // Stored types (INSERT included) plus the primitive types block
+    // references resolve to, so the type filter can find block geometry.
     for (const e of l.doc.entities) set.add(e.type);
+    for (const e of resolvedModelEntities(l.doc).entities) set.add(e.type);
   }
   return [...set].sort();
 }
@@ -97,7 +101,10 @@ export function listLayersInLinks(links: CadLink[], linkId?: string | null): str
   for (const l of links) {
     if (linkId && l.id !== linkId) continue;
     for (const ly of l.doc.layers) set.add(ly.name);
-    for (const e of l.doc.entities) if (e.layer) set.add(e.layer);
+    // Resolved entities carry the layers block geometry draws on (layer-"0"
+    // children inherit the reference's layer), including layers used only
+    // inside blocks.
+    for (const e of resolvedModelEntities(l.doc).entities) if (e.layer) set.add(e.layer);
   }
   return [...set].sort((a, b) => a.localeCompare(b));
 }
@@ -115,44 +122,67 @@ export function queryCadLinks(links: CadLink[], filter: CadQueryFilter): CadQuer
     if (filter.linkId && link.id !== filter.linkId) continue;
     if (!link.visible && filter.visibleLayersOnly) continue;
 
-    link.doc.entities.forEach((e, entityIndex) => {
-      if (layerEq && e.layer !== layerEq) return;
-      if (layerSub && !e.layer.toLowerCase().includes(layerSub)) return;
-      if (typeEq && e.type.toUpperCase() !== typeEq) return;
-      if (color != null && Number.isFinite(color) && e.color !== color) return;
-      if (ltSub) {
-        const lt = (e.lineType ?? "").toLowerCase();
-        if (!lt.includes(ltSub)) return;
-      }
-      if (filter.visibleLayersOnly) {
-        if (link.layerVisible[e.layer] === false) return;
-      }
-      const name = entityName(e);
-      if (nameSub && !name.toLowerCase().includes(nameSub) && !e.layer.toLowerCase().includes(nameSub)) {
-        return;
-      }
-
-      let world: CadQueryHit["world"];
-      try {
-        const p = entitySamplePoint(e);
-        if (p) {
-          const [x, y, z] = mapPoint(link.placement, p.x, p.y, p.z ?? 0);
-          world = { x, y, z };
+    // Native documents: a block reference is searched through the geometry
+    // it resolves to, so block-internal lines/text are findable by layer,
+    // type and name. Hits keep the reference's entityIndex — that is the
+    // stored entity a selection would act on. Filtering for INSERT itself
+    // matches the references. Expansion is capped at the same global
+    // budget flattenInserts uses, so hostile documents cannot blow up a
+    // query; references past the cap contribute no child hits.
+    let expanded = 0;
+    link.doc.entities.forEach((stored, entityIndex) => {
+      let candidates: DxfEntity[];
+      if (stored.type === "INSERT" && link.doc.blocks && Object.keys(link.doc.blocks).length > 0) {
+        if (typeEq === "INSERT") {
+          candidates = [stored];
+        } else if (expanded < MAX_RESOLVED_ENTITIES) {
+          candidates = resolveInsert(link.doc.blocks, stored as DxfInsert);
+          expanded += candidates.length;
+        } else {
+          candidates = [];
         }
-      } catch { /* */ }
+      } else {
+        candidates = [stored];
+      }
+      for (const e of candidates) {
+        if (layerEq && e.layer !== layerEq) continue;
+        if (layerSub && !e.layer.toLowerCase().includes(layerSub)) continue;
+        if (typeEq && e.type.toUpperCase() !== typeEq) continue;
+        if (color != null && Number.isFinite(color) && e.color !== color) continue;
+        if (ltSub) {
+          const lt = (e.lineType ?? "").toLowerCase();
+          if (!lt.includes(ltSub)) continue;
+        }
+        if (filter.visibleLayersOnly) {
+          if (link.layerVisible[e.layer] === false) continue;
+        }
+        const name = entityName(e);
+        if (nameSub && !name.toLowerCase().includes(nameSub) && !e.layer.toLowerCase().includes(nameSub)) {
+          continue;
+        }
 
-      out.push({
-        linkId: link.id,
-        linkName: link.name,
-        format: link.format,
-        layer: e.layer,
-        entityType: e.type,
-        name,
-        color: e.color,
-        lineType: e.lineType,
-        world,
-        entityIndex,
-      });
+        let world: CadQueryHit["world"];
+        try {
+          const p = entitySamplePoint(e);
+          if (p) {
+            const [x, y, z] = mapPoint(link.placement, p.x, p.y, p.z ?? 0);
+            world = { x, y, z };
+          }
+        } catch { /* */ }
+
+        out.push({
+          linkId: link.id,
+          linkName: link.name,
+          format: link.format,
+          layer: e.layer,
+          entityType: e.type,
+          name,
+          color: e.color,
+          lineType: e.lineType,
+          world,
+          entityIndex,
+        });
+      }
     });
   }
   return out;

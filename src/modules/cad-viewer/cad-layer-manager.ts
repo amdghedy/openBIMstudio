@@ -78,7 +78,27 @@ function layerNames(doc: DxfDocument): string[] {
 function allEntityLists(doc: DxfDocument): DxfEntity[][] {
   const lists: DxfEntity[][] = [doc.entities];
   for (const layout of doc.layouts ?? []) lists.push(layout.entities);
+  // Block definitions hold stored entities too: a rename that skipped them
+  // would leave block geometry pointing at a layer name that no longer
+  // exists. (Delete treats block use separately — see deleteGuard.)
+  for (const def of Object.values(doc.blocks ?? {})) lists.push(def.entities);
   return lists;
+}
+
+/** Model-space and layout entity lists only (no block definitions). */
+function spaceEntityLists(doc: DxfDocument): DxfEntity[][] {
+  const lists: DxfEntity[][] = [doc.entities];
+  for (const layout of doc.layouts ?? []) lists.push(layout.entities);
+  return lists;
+}
+
+/** Names of block definitions that contain entities on `name`. */
+function blocksUsingLayer(doc: DxfDocument, name: string): string[] {
+  const out: string[] = [];
+  for (const def of Object.values(doc.blocks ?? {})) {
+    if (def.entities.some((e) => eq(e.layer, name))) out.push(def.name);
+  }
+  return out;
 }
 
 /**
@@ -108,9 +128,10 @@ export function layerPlots(layer: DxfLayer | undefined): boolean {
 
 /**
  * Rename a layer everywhere it is referenced: the layer table, every
- * entity in model space and in every layout, the hidden (off) set, and
- * the current layer when it was the renamed one. Refuses layer "0"
- * and invalid / duplicate names — see validateLayerName.
+ * entity in model space, in every layout and in every block definition,
+ * the hidden (off) set, and the current layer when it was the renamed
+ * one. Refuses layer "0" and invalid / duplicate names — see
+ * validateLayerName.
  */
 export function renameLayer(
   doc: DxfDocument,
@@ -141,6 +162,15 @@ export function deleteGuard(doc: DxfDocument, name: string, current: string): st
   if (!layer) return `Layer "${name}" not found.`;
   if (eq(name, "0")) return `Layer "0" cannot be deleted.`;
   if (eq(name, current)) return `Layer "${name}" is current — make another layer current first.`;
+  // Deleting a layer that block definitions still draw on would leave
+  // their entities referencing a layer that no longer exists, and the
+  // delete-undo path restores entities to model space — it cannot put
+  // definition entities back. Refuse honestly instead: rename the layer
+  // (rename reaches into blocks) or move the block geometry first.
+  const inBlocks = blocksUsingLayer(doc, name);
+  if (inBlocks.length > 0) {
+    return `Layer "${name}" is used inside block definition(s) ${inBlocks.map((b) => `"${b}"`).join(", ")} — rename it or move that geometry to another layer first.`;
+  }
   return null;
 }
 
@@ -158,7 +188,9 @@ export function deleteLayer(
   const guard = deleteGuard(doc, name, current);
   if (guard) return { ok: false, reason: guard };
   const deleted: DxfEntity[] = [];
-  for (const list of allEntityLists(doc)) {
+  // Space lists only: deleteGuard has already refused layers used inside
+  // block definitions, so nothing here can strand a definition entity.
+  for (const list of spaceEntityLists(doc)) {
     for (let i = list.length - 1; i >= 0; i--) {
       if (eq(list[i].layer, name)) deleted.push(list.splice(i, 1)[0]);
     }

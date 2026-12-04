@@ -188,6 +188,37 @@ export function flattenInserts(doc: DxfDocument, report?: ResolveReport): DxfDoc
   };
 }
 
+export interface ResolvedModelEntities {
+  entities: DxfEntity[];
+  /** True when block references were resolved into primitives. */
+  fromBlocks: boolean;
+  /** True when the resolve budget cut content off. */
+  truncated: boolean;
+  /** True when any reference could not be fully resolved (budget, missing, cycle, depth). */
+  incomplete: boolean;
+}
+
+/**
+ * Model-space primitives for consumers that only understand primitive geometry
+ * (exports, CAD-engine import, previews). Documents that keep block references
+ * native (`doc.blocks`) are resolved via `flattenInserts`, so block content is
+ * never silently dropped; flat documents are returned untouched (same array),
+ * so their behaviour is identical to before. `incomplete` lets the caller say
+ * honestly when the resolve budget or a bad reference cut content off.
+ */
+export function resolvedModelEntities(doc: DxfDocument): ResolvedModelEntities {
+  const raw = Array.isArray(doc.entities) ? doc.entities : [];
+  if (!doc.blocks || Object.keys(doc.blocks).length === 0) return { entities: raw, fromBlocks: false, truncated: false, incomplete: false };
+  const report: ResolveReport = { problems: [], truncated: false };
+  const flat = flattenInserts(doc, report);
+  return {
+    entities: Array.isArray(flat.entities) ? flat.entities : [],
+    fromBlocks: true,
+    truncated: report.truncated,
+    incomplete: report.truncated || report.problems.length > 0,
+  };
+}
+
 /** Names of blocks that no INSERT (directly or through another block) references: candidates for PURGE. */
 export function unusedBlocks(doc: DxfDocument): string[] {
   const blocks = doc.blocks ?? {};

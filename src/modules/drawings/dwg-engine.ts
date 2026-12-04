@@ -14,6 +14,7 @@ import { parseDxf, parseDxfFile } from "./dxf-reader";
 import { writeDxf, downloadDxf } from "./dxf-writer";
 import { readDwg } from "../cad-link/index";
 import { cadEngine, type CadEntity, type CadPt } from "../cad/cad-engine";
+import { resolvedModelEntities } from "./block-refs";
 
 type Any = Record<string, any>;
 
@@ -169,8 +170,11 @@ export function loadDxfIntoCad(
     y: -p.y * scale + oy, // DXF Y-up - screen Y-down
   });
 
+  // Resolve native block references first: iterating doc.entities alone would
+  // silently skip every INSERT's content. Flat documents pass through untouched.
+  const resolved = resolvedModelEntities(doc);
   let n = 0;
-  for (const e of doc.entities) {
+  for (const e of resolved.entities) {
     mapLayer(e.layer);
     if (e.type === "LINE") {
       cadEngine.addLine(toScreen(e.start), toScreen(e.end));
@@ -194,6 +198,7 @@ export function loadDxfIntoCad(
       n++;
     }
   }
+  if (resolved.incomplete) toast("warn", "Some block references could not be fully resolved; some block content is missing from the CAD import");
   return n;
 }
 
@@ -233,7 +238,9 @@ export function loadDxfIntoScene(doc: DxfDocument, opts: { scale?: number } = {}
     n++;
   };
 
-  for (const e of doc.entities) {
+  // Same resolution as the CAD import: INSERT content must reach the preview too.
+  const resolved = resolvedModelEntities(doc);
+  for (const e of resolved.entities) {
     if (e.type === "LINE") addLine(e.start, e.end, e.color);
     else if (e.type === "CIRCLE") {
       const curve = new THREE.EllipseCurve(
@@ -276,6 +283,7 @@ export function loadDxfIntoScene(doc: DxfDocument, opts: { scale?: number } = {}
       n++;
     }
   }
+  if (resolved.incomplete) toast("warn", "Some block references could not be fully resolved; some block content is missing from the 3D preview");
   return n;
 }
 

@@ -143,7 +143,9 @@ export function explodeInDoc(doc: DxfDocument, indices: Iterable<number>): { ent
     if (pick.has(i) && e.type === "INSERT") {
       const kids = explodeInsert(doc.blocks, e);
       for (const k of kids) if (k.type === "INSERT") bindInsert(k, doc.blocks);
-      out.push(...kids);
+      // No spread: one reference can explode to MAX_RESOLVED_ENTITIES children,
+      // and spreading that many arguments overflows the call stack (MINSERT bomb).
+      for (const k of kids) out.push(k);
       created += kids.length; exploded++;
     } else out.push(e);
   });

@@ -15,7 +15,7 @@
 
 import type { DxfDocument, DxfEntity, DxfPoint } from "./dxf-types";
 import { aciToRgb, rgbToCss } from "./aci";
-import { flattenInserts, type ResolveReport } from "./block-refs";
+import { resolvedModelEntities } from "./block-refs";
 
 type Any = Record<string, any>;
 
@@ -52,18 +52,8 @@ interface ResolvedModel {
  * byte-identical to before. Each export resolves once and reuses the result.
  */
 function resolveModel(doc: DxfDocument): ResolvedModel {
-  const raw = Array.isArray(doc.entities) ? doc.entities : [];
-  if (!doc.blocks || Object.keys(doc.blocks).length === 0) return { entities: raw, fromBlocks: false, truncated: false, incomplete: false, note: "" };
-  const report: ResolveReport = { problems: [], truncated: false };
-  const flat = flattenInserts(doc, report);
-  const incomplete = report.truncated || report.problems.length > 0;
-  return {
-    entities: Array.isArray(flat.entities) ? flat.entities : [],
-    fromBlocks: true,
-    truncated: report.truncated,
-    incomplete,
-    note: report.truncated ? TRUNCATION_NOTE : incomplete ? INCOMPLETE_NOTE : "",
-  };
+  const r = resolvedModelEntities(doc);
+  return { ...r, note: r.truncated ? TRUNCATION_NOTE : r.incomplete ? INCOMPLETE_NOTE : "" };
 }
 
 function pts2d(p: DxfPoint): [number, number] {

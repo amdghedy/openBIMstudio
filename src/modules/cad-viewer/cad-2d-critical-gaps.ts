@@ -5,6 +5,7 @@
 import type { DxfDocument, DxfEntity, DxfLayer } from "../drawings/dxf-types";
 import { bulgeArc, polylineArea, polylineLength } from "../drawings/dxf-geometry";
 import { bulgeSegmentArc, reversePolylineEntity, withClosed } from "./cad-polyline";
+import { resolvedModelEntities } from "../drawings/block-refs";
 
 type Pt = { x: number; y: number };
 
@@ -74,8 +75,17 @@ export function centerLineBetween(
 
 export function purgeEmptyLayers(doc: DxfDocument): string[] {
   const used = new Set<string>();
+  // A layer is only empty when nothing anywhere draws on it: model space,
+  // layouts, and block definitions. Counting model space alone would purge
+  // a layer that only block geometry uses, stranding those references.
   for (const e of doc.entities ?? []) {
     if (e.layer) used.add(e.layer);
+  }
+  for (const layout of doc.layouts ?? []) {
+    for (const e of layout.entities ?? []) if (e.layer) used.add(e.layer);
+  }
+  for (const def of Object.values(doc.blocks ?? {})) {
+    for (const e of def.entities) if (e.layer) used.add(e.layer);
   }
   const removed: string[] = [];
   const layers = (doc.layers ?? []) as DxfLayer[];
@@ -151,16 +161,26 @@ export function countByType(entities: DxfEntity[]): Record<string, number> {
 
 /** Simple drawing properties bag for DWGPROPS-like command. */
 export function drawingPropsSummary(doc: DxfDocument, fileName?: string): string {
-  const ents = doc.entities ?? [];
-  const by = countByType(ents);
+  // Count the geometry the drawing actually holds: native block references
+  // resolve to their primitives, so a block-heavy drawing does not report
+  // a handful of INSERTs as its whole entity count. Flat documents are
+  // unchanged (resolvedModelEntities passes them through).
+  const resolved = resolvedModelEntities(doc);
+  const by = countByType(resolved.entities);
   const layers = (doc.layers ?? []).length;
   const lines = [
     `Drawing: ${fileName || "Untitled"}`,
-    `Entities: ${ents.length}`,
+    `Entities: ${resolved.entities.length}`,
     `Layers: ${layers}`,
     `LTSCALE: ${doc.ltscale ?? 1}`,
     `Types: ${Object.entries(by).map(([k, v]) => `${k}=${v}`).join(", ") || "(none)"}`,
   ];
+  if (resolved.fromBlocks) {
+    const refs = (doc.entities ?? []).filter((e) => e.type === "INSERT").length;
+    const defs = Object.keys(doc.blocks ?? {}).length;
+    lines.push(`Block references: ${refs} (${defs} definition(s), ${(doc.entities ?? []).length} stored entities)`);
+    if (resolved.incomplete) lines.push("Note: some block references could not be fully resolved; counts are partial.");
+  }
   return lines.join("\n");
 }
 

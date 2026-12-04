@@ -205,5 +205,38 @@ t("serialize/sanitize: valid states survive, malformed ones are dropped", () => 
   assert.deepStrictEqual(lm.sanitizeLayerStates([]), {});
 });
 
+// ---- M2b Phase 2b: layers used inside block definitions ----
+function docWithBlocks() {
+  const d = doc();
+  d.blocks = {
+    DOOR: { name: "DOOR", base: { x: 0, y: 0 }, attdefs: [], entities: [line("Doors", 5), line("0", 15)] },
+  };
+  d.entities.push({ type: "INSERT", layer: "Walls", name: "DOOR", position: { x: 100, y: 0 } });
+  return d;
+}
+t("rename: reaches entities inside block definitions", () => {
+  const d = docWithBlocks();
+  const r = lm.renameLayer(d, "Doors", "Doors-New", "Walls", new Set());
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(d.blocks.DOOR.entities[0].layer, "Doors-New", "block geometry follows the rename");
+  assert.strictEqual(d.blocks.DOOR.entities[1].layer, "0", "layer-0 block geometry untouched");
+  assert.ok(d.entities.every((e) => e.layer !== "Doors"), "model entities renamed too");
+});
+t("delete: refused while a block definition uses the layer, with the block named", () => {
+  const d = docWithBlocks();
+  const guard = lm.deleteGuard(d, "Doors", "Walls");
+  assert.ok(guard && guard.includes("DOOR"), "guard names the block: " + guard);
+  const r = lm.deleteLayer(d, "Doors", "Walls");
+  assert.strictEqual(r.ok, false);
+  assert.ok(d.layers.some((l) => l.name === "Doors"), "layer survives the refused delete");
+  assert.strictEqual(d.blocks.DOOR.entities.length, 2, "block geometry untouched");
+});
+t("delete: still works for layers no block uses", () => {
+  const d = docWithBlocks();
+  const r = lm.deleteLayer(d, "Hidden", "Walls");
+  assert.strictEqual(r.ok, true);
+  assert.ok(!d.layers.some((l) => l.name === "Hidden"));
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

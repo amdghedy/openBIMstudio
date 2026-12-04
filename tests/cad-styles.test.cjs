@@ -127,5 +127,15 @@ t("DXF structure: unique handles and balanced sections", () => {
   assert.strictEqual((text.match(/\n0\nSECTION\n/g) || []).length + (text.startsWith("0\nSECTION") ? 1 : 0), (text.match(/\n0\nENDSEC\n/g) || []).length);
   assert.ok(!/NaN|undefined|Infinity/.test(text));
 });
+t("linetypesInUse: linetypes used only inside blocks are found (M2b Phase 2b)", () => {
+  const used = S.linetypesInUse({
+    layers: [{ name: "0", color: 7 }],
+    entities: [{ type: "INSERT", layer: "0", name: "DOOR", position: { x: 0, y: 0 } }],
+    blocks: { DOOR: { name: "DOOR", base: { x: 0, y: 0 }, attdefs: [], entities: [{ type: "LINE", layer: "0", lineType: "CENTER", start: { x: 0, y: 0 }, end: { x: 1, y: 0 } }] } },
+  });
+  assert.ok(used.includes("CENTER"), "block-internal CENTER found: " + used.join(","));
+  const flat = S.linetypesInUse({ layers: [{ name: "0", color: 7 }], entities: [{ type: "LINE", layer: "0", lineType: "DASHED", start: { x: 0, y: 0 }, end: { x: 1, y: 0 } }] });
+  assert.deepStrictEqual(flat, ["DASHED"], "flat docs unchanged");
+});
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`);
 process.exit(fail ? 1 : 0);

@@ -451,6 +451,7 @@ export interface StandardsIssue {
 export function checkStandards(doc: {
   layers: Array<{ name: string }>;
   entities: DxfEntity[];
+  blocks?: Record<string, { entities: DxfEntity[] }>;
   linetypes?: Record<string, unknown>;
   textStyles?: Record<string, unknown>;
 }): StandardsIssue[] {
@@ -466,13 +467,22 @@ export function checkStandards(doc: {
       issues.push({ severity: "error", code: "LAYER", message: `Layer name "${l.name}" contains characters not allowed by the standard.` });
     }
   }
+  // Layer-"0" census stays model-space only: geometry on layer "0" inside
+  // a block definition is the AutoCAD inheritance rule (it takes the
+  // reference's layer), not a standards violation.
   const onZero = doc.entities.filter((e) => e.type !== "POINT" && e.layer.toUpperCase() === "0").length;
   if (onZero > 0) {
     issues.push({ severity: "warning", code: "LAYER0", message: `${onZero} drawing object(s) sit on reserved layer "0" — move them to a named layer.` });
   }
+  // Reference checks (undefined linetype/style, dangling layer) cover block
+  // definitions as well: an undefined linetype used only inside a block is
+  // still undefined when the block draws. Counts are per stored object
+  // (a definition entity counts once, however many references place it).
+  const audited: DxfEntity[] = [...doc.entities];
+  for (const def of Object.values(doc.blocks ?? {})) audited.push(...def.entities);
   const badLt = new Map<string, number>();
   const badSt = new Map<string, number>();
-  for (const e of doc.entities) {
+  for (const e of audited) {
     if (e.lineType && !ltUpper.has(e.lineType.toUpperCase())) badLt.set(e.lineType, (badLt.get(e.lineType) ?? 0) + 1);
     if (e.type === "TEXT" && e.style && !stUpper.has(e.style.toUpperCase())) badSt.set(e.style, (badSt.get(e.style) ?? 0) + 1);
   }
@@ -484,7 +494,7 @@ export function checkStandards(doc: {
   }
   // dangling layer references (entities whose layer is not in the table)
   const dangling = new Map<string, number>();
-  for (const e of doc.entities) {
+  for (const e of audited) {
     if (!layerNames.has(e.layer.toUpperCase())) dangling.set(e.layer, (dangling.get(e.layer) ?? 0) + 1);
   }
   for (const [ly, n] of dangling) {

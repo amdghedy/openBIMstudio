@@ -10,10 +10,14 @@ const root = path.join(__dirname, "..");
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "blk-consumer-"));
 try { fs.symlinkSync(path.join(__dirname, "..", "node_modules"), path.join(out, "node_modules"), "junction"); } catch { /* zod is a runtime dep of compiled safeLoad (PE-20) */ }
 const flag = process.env.TSC_IGNORE_CONFIG ? " --ignoreConfig" : "";
-execSync(`npx tsc src/modules/drawings/dxf-reader.ts src/modules/drawings/dwg-exporters.ts src/modules/drawings/block-refs.ts src/modules/drawings/aci.ts --outDir ${out} --module commonjs --target es2020 --skipLibCheck --esModuleInterop${flag}`, { stdio: "pipe", cwd: root });
+execSync(`npx tsc src/modules/drawings/dxf-reader.ts src/modules/drawings/dwg-exporters.ts src/modules/drawings/block-refs.ts src/modules/drawings/aci.ts src/modules/cad-viewer/cad-2d-critical-gaps.ts src/modules/cad-viewer/acad-parity.ts src/features/cad-params.ts --outDir ${out} --module commonjs --target es2020 --skipLibCheck --esModuleInterop${flag}`, { stdio: "pipe", cwd: root });
 const find = (d, n) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) { const r = find(p, n); if (r) return r; } else if (f.name === n) return p; } };
 const { parseDxf } = require(find(out, "dxf-reader.js"));
 const E = require(find(out, "dwg-exporters.js"));
+const { resolvedModelEntities } = require(find(out, "block-refs.js"));
+const GAPS = require(find(out, "cad-2d-critical-gaps.js"));
+const PARAMS = require(find(out, "cad-params.js"));
+const PARITY = require(find(out, "acad-parity.js"));
 let pass = 0, fail = 0;
 const t = (n, f) => { try { f(); pass++; console.log("  PASS " + n); } catch (e) { fail++; console.log("  FAIL " + n + ": " + (e.stack || e.message).split("\n").slice(0, 3).join(" | ")); } };
 
@@ -156,28 +160,135 @@ t("hostile fixtures return with an honest note, never a hang or a throw", () => 
   assert.ok(Date.now() - t1 < 8000, "MINSERT bomb took too long");
 });
 
+// ── M2b Phase 2b: the shared resolver seam dwg-engine now imports through ───
+// dwg-engine's CAD-import and THREE-preview loops iterate resolvedModelEntities
+// (the module itself needs the cadEngine singleton + THREE, so the pure seam is
+// what Node can test; the loops add no logic of their own beyond the type switch).
+t("resolvedModelEntities: native doc resolves to primitives, no INSERT survives", () => {
+  const r = resolvedModelEntities(docA);
+  assert.equal(r.fromBlocks, true);
+  assert.equal(r.incomplete, false);
+  assert.equal(r.entities.length, 12, "1 plain + 2 scaled + 2 nested + 4 MINSERT + 3 ATTRIB");
+  assert.ok(r.entities.every((e) => e.type !== "INSERT"));
+  const scaled = r.entities.find((e) => e.type === "LINE" && e.start.x === 10 && e.start.y === 0);
+  assert.ok(scaled && scaled.end.x === 12, "scaled INSERT line must arrive at (10,0)-(12,0)");
+});
+
+t("resolvedModelEntities: flat doc passes through untouched; hostile doc reports incomplete", () => {
+  const flat = resolvedModelEntities(FLAT_DOC);
+  assert.equal(flat.fromBlocks, false);
+  assert.equal(flat.entities, FLAT_DOC.entities, "flat docs keep the same array (byte-identical behaviour)");
+  const cyc = parseDxf(file(
+    BLOCK("A", 0, 0, LINE(0, 0, 1, 1) + INS("B", 1, 1)) + BLOCK("B", 0, 0, LINE(0, 0, 2, 2) + INS("A", 2, 2)),
+    INS("A", 0, 0)), NATIVE);
+  const r = resolvedModelEntities(cyc);
+  assert.equal(r.incomplete, true, "cyclic references must be reported, never silently dropped");
+  assert.ok(r.entities.length > 0, "resolvable geometry still arrives");
+});
+
+// ── M2b Phase 2b: census / purge / standards consumers ─────────────────────
+t("purgeEmptyLayers: a layer used only inside a block is not empty", () => {
+  const doc = {
+    layers: [{ name: "0" }, { name: "A" }, { name: "BLOCKONLY" }, { name: "UNUSED" }],
+    entities: [{ type: "INSERT", layer: "A", name: "DOOR", position: { x: 0, y: 0 } }],
+    blocks: { DOOR: { name: "DOOR", base: { x: 0, y: 0 }, attdefs: [], entities: [{ type: "LINE", layer: "BLOCKONLY", start: { x: 0, y: 0 }, end: { x: 1, y: 0 } }] } },
+    layouts: [],
+  };
+  const removed = GAPS.purgeEmptyLayers(doc);
+  assert.deepStrictEqual(removed, ["UNUSED"]);
+  assert.ok(doc.layers.some((l) => l.name === "BLOCKONLY"), "block-only layer survives purge");
+});
+
+t("drawingPropsSummary: counts resolved geometry and states the references", () => {
+  const s = GAPS.drawingPropsSummary(docA, "fixture.dxf");
+  assert.ok(s.includes("Entities: 12"), "resolved count: " + s);
+  assert.ok(s.includes("Block references: 4 (2 definition(s), 5 stored entities)"), "reference line: " + s);
+  const flat = GAPS.drawingPropsSummary(FLAT_DOC, "flat.dxf");
+  assert.ok(!flat.includes("Block references"), "flat summary unchanged");
+});
+
+t("checkStandards: block-internal references audited, block layer-0 not flagged", () => {
+  const doc = {
+    layers: [{ name: "0" }, { name: "A" }],
+    linetypes: { CONTINUOUS: [] },
+    textStyles: {},
+    entities: [{ type: "LINE", layer: "0", start: { x: 0, y: 0 }, end: { x: 1, y: 0 } }],
+    blocks: {
+      DOOR: {
+        name: "DOOR", base: { x: 0, y: 0 }, attdefs: [],
+        entities: [
+          { type: "LINE", layer: "GHOST", lineType: "NOSUCH", start: { x: 0, y: 0 }, end: { x: 1, y: 0 } },
+          { type: "LINE", layer: "0", start: { x: 0, y: 0 }, end: { x: 2, y: 0 } },
+        ],
+      },
+    },
+  };
+  const issues = PARAMS.checkStandards(doc);
+  assert.ok(issues.some((i) => i.code === "LAYER" && i.message.includes("GHOST")), "dangling block layer flagged");
+  assert.ok(issues.some((i) => i.code === "LTYPE" && i.message.includes("NOSUCH")), "undefined block linetype flagged");
+  const zero = issues.find((i) => i.code === "LAYER0");
+  assert.ok(zero && zero.message.startsWith("1 "), "only the model-space layer-0 object counts: " + (zero && zero.message));
+});
+
+t("prefixXrefLayers: native XREF definitions are namespaced, layer-0 inheritance kept", () => {
+  const xref = parseDxf(file(
+    BLOCK("DOOR", 0, 0, LINE(0, 0, 1, 0, "0") + CIRC(0.5, 0.5, 0.25, "GLASS")) +
+    BLOCK("FRAME", 0, 0, INS("door", 0, 0, { layer: "GLASS" })),
+    INS("FRAME", 5, 5, { layer: "WALLS" }) + INS("MISSING", 9, 9, { layer: "WALLS" })), NATIVE);
+  const merged = PARITY.prefixXrefLayers(xref.layers, xref.entities, "plan", xref.blocks);
+  assert.ok(merged.blocks["XREF_plan|DOOR"], "definition namespaced");
+  assert.ok(merged.blocks["XREF_plan|FRAME"], "nested definition namespaced");
+  const doorKids = merged.blocks["XREF_plan|DOOR"].entities;
+  assert.equal(doorKids[0].layer, "0", "layer-0 child stays layer 0 so it inherits the reference layer");
+  assert.equal(doorKids[1].layer, "XREF_plan|GLASS", "named child layer prefixed");
+  const nested = merged.blocks["XREF_plan|FRAME"].entities[0];
+  assert.equal(nested.name, "XREF_plan|DOOR", "nested INSERT renamed to the prefixed definition (case-insensitive match)");
+  assert.equal(nested.layer, "XREF_plan|GLASS", "nested INSERT layer prefixed");
+  assert.equal(merged.entities[0].name, "XREF_plan|FRAME", "model INSERT renamed");
+  assert.equal(merged.entities[0].layer, "XREF_plan|WALLS", "model INSERT layer prefixed");
+  assert.equal(merged.entities[1].name, "MISSING", "reference to an unknown definition is left untouched, still honestly unresolved");
+  // The merged document resolves: the layer-0 line inherits the nested
+  // reference layer (GLASS), the circle keeps its own prefixed layer.
+  const host = { layers: merged.layers, entities: merged.entities, blocks: merged.blocks };
+  const r = resolvedModelEntities(host);
+  assert.equal(r.entities.length, 2, "both primitives resolve through two reference levels");
+  assert.ok(r.entities.some((e) => e.type === "LINE" && e.layer === "XREF_plan|GLASS"), "layer-0 inheritance reaches the prefixed reference layer");
+  assert.ok(r.entities.some((e) => e.type === "CIRCLE" && e.layer === "XREF_plan|GLASS"), "circle keeps its prefixed layer");
+  assert.equal(r.incomplete, true, "the MISSING reference is reported, never silently dropped");
+});
+
+t("prefixXrefLayers: legacy call without blocks prefixes entities exactly as before", () => {
+  const merged = PARITY.prefixXrefLayers(
+    [{ name: "0" }, { name: "A" }],
+    [{ type: "LINE", layer: "A", start: { x: 0, y: 0 }, end: { x: 1, y: 0 } }, { type: "LINE", layer: "0", start: { x: 0, y: 0 }, end: { x: 2, y: 0 } }],
+    "old");
+  assert.deepStrictEqual(merged.layers.map((l) => l.name), ["XREF_old|0", "XREF_old|A"]);
+  assert.deepStrictEqual(merged.entities.map((e) => e.layer), ["XREF_old|A", "XREF_old|0"]);
+  assert.equal(merged.blocks, undefined, "no blocks in, no blocks out");
+});
+
 // ── M2b Phase 2 consumer audit (inventory, not pass/fail) ──────────────────
 // Every src/ file that reads doc.entities, and what it does with INSERTs.
 // Verdicts: safe | blind | cosmetic-only | fixed (this slice) | mixed.
 // "blind" rows are the Slice 2 fix list; "cosmetic-only" rows understate counts
 // but cannot lose geometry. Kept as data so Slices 2-4 can work from it.
 const INVENTORY = [
-  ["src/features/cad-params.ts", "blind", "layer-0 census + constraint loops count INSERTs, not their children (Slice 2)"],
-  ["src/features/cad-query-panel.ts", "blind", "layer lists + counts miss layers used only inside blocks (Slice 2)"],
-  ["src/features/cad-viewer.ts", "mixed", "XREF merge (prefixXrefLayers) is blind (Slice 2); undo/hidden/log paths safe; exportSvg resolves INSERTs; local audit has an explicit INSERT case"],
-  ["src/features/libredwg-toolkit.ts", "blind", "census + import toast count INSERTs as one entity (Slice 2)"],
-  ["src/modules/cad-link/core.ts", "blind", "3D segment builder skips INSERTs (Slice 2); robustExtents is safe (INSERT-aware bbox)"],
+  ["src/features/cad-params.ts", "fixed (Slice 2)", "CHECKSTANDARDS reference checks cover block definitions; layer-0 census stays model-space (block layer-0 is inheritance, not a violation); constraint recording on INSERTs stays Phase 4"],
+  ["src/features/cad-query-panel.ts", "fixed (Slice 2)", "layer lists go through listLayersInLinks, which includes block-only layers"],
+  ["src/features/cad-viewer.ts", "fixed (Slice 2)", "XREF merge namespaces block definitions with the layers (prefixXrefLayers) and detach removes them; undo/hidden/log paths safe; exportSvg resolves INSERTs; local audit has an explicit INSERT case"],
+  ["src/features/libredwg-toolkit.ts", "fixed (Slice 2)", "census counts resolved primitives and states stored/reference counts; JSON-import toast counts the re-imported stored entities"],
+  ["src/modules/cad-link/core.ts", "fixed (Slice 2)", "3D segment builder iterates resolvedModelEntities; robustExtents already INSERT-aware"],
   ["src/modules/cad-link/dwg-parse-core.ts", "cosmetic-only", "entity counts understate resolved geometry; empty-check is safe"],
   ["src/modules/cad-link/index.ts", "cosmetic-only", "summary counts + empty checks"],
-  ["src/modules/cad-link/query.ts", "blind", "type/layer sets + entity iteration miss block children (Slice 2)"],
-  ["src/modules/cad-viewer/cad-2d-critical-gaps.ts", "blind", "gap checks skip block-internal geometry (Slice 2)"],
+  ["src/modules/cad-link/query.ts", "fixed (Slice 2)", "type/layer sets include resolved geometry; hits search resolved children under the reference entityIndex, INSERT filter matches references"],
+  ["src/modules/cad-viewer/cad-2d-critical-gaps.ts", "fixed (Slice 2)", "purgeEmptyLayers counts block/layout layer use; drawingPropsSummary counts resolved geometry"],
   ["src/modules/cad-viewer/cad-current-doc.ts", "safe", "comment only"],
-  ["src/modules/cad-viewer/cad-layer-manager.ts", "blind", "layer lists miss layers used only inside blocks (Slice 2)"],
+  ["src/modules/cad-viewer/cad-layer-manager.ts", "fixed (Slice 2)", "rename reaches block definitions; delete refuses layers used in blocks (undo cannot restore definition entities)"],
   ["src/modules/drawings/acad-engine.ts", "cosmetic-only", "entityCount summaries; native-mode read keeps INSERTs"],
   ["src/modules/drawings/block-edit.ts", "safe", "operates on INSERTs deliberately (explode/attedit)"],
   ["src/modules/drawings/block-refs.ts", "safe", "the resolver itself"],
-  ["src/modules/drawings/cad-styles.ts", "blind", "linetypes used only inside blocks are missed (Slice 2)"],
-  ["src/modules/drawings/dwg-engine.ts", "blind", "CAD-engine import + THREE preview loops skip INSERTs (Slice 2)"],
+  ["src/modules/drawings/cad-styles.ts", "fixed (Slice 2)", "linetypesInUse includes block-definition references"],
+  ["src/modules/drawings/dwg-engine.ts", "fixed (Slice 2)", "CAD-engine import + THREE preview loops iterate resolvedModelEntities; warn toast when incomplete"],
   ["src/modules/drawings/dwg-exporters.ts", "fixed (this slice)", "exports resolve INSERTs via flattenInserts with an honest note on truncation"],
   ["src/modules/drawings/dxf-writer.ts", "safe", "writes INSERT + BLOCKS natively"],
   ["src/modules/drawings/pdf-to-dwg.ts", "cosmetic-only", "empty check + counts"],

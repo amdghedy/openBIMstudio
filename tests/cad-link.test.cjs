@@ -17,7 +17,7 @@ fs.writeFileSync(path.join(out, "package.json"), '{"type":"commonjs"}');
 execSync(
   `npx tsc --rootDir src --outDir "${out}" --module commonjs --target ES2022 --moduleResolution node --lib es2022,dom --skipLibCheck --noCheck ` +
   "src/modules/drawings/aci.ts src/modules/drawings/dxf-types.ts src/modules/drawings/dxf-geometry.ts " +
-  "src/modules/drawings/dxf-reader.ts src/modules/drawings/dwg-convert.ts src/modules/cad-link/core.ts src/features/cad-underlay-snap.ts",
+  "src/modules/drawings/dxf-reader.ts src/modules/drawings/dwg-convert.ts src/modules/drawings/block-refs.ts src/modules/cad-link/core.ts src/modules/cad-link/query.ts src/features/cad-underlay-snap.ts",
   { cwd: root, stdio: "inherit" },
 );
 
@@ -430,6 +430,55 @@ t("geometry: an insert at a different Z lands on the same plane as the lines", (
   const geo = core.buildGeometry(doc, pl, opts({}), "dark");
   const ys = new Set(); for (const g of geo.groups) for (let i = 1; i < g.segs.length; i += 3) ys.add(+g.segs[i].toFixed(6));
   assert.deepStrictEqual([...ys], [0]);
+});
+
+// ── M2b Phase 2b: native block documents in the link pipeline ──────────────
+// A native doc keeps INSERTs unexpanded; buildGeometry and the query helpers
+// must resolve them instead of silently skipping block geometry.
+const nativeDoc = () => {
+  const dxf =
+    tables([["0", 7], ["A", 1], ["LABELS", 3]]) +
+    section("BLOCKS",
+      ent("BLOCK", [8, "0"], [2, "DOOR"], [70, 0], [10, 0], [20, 0]) +
+      ent("LINE", [8, "0"], [10, 0], [20, 0], [11, 1000], [21, 0]) +
+      ent("TEXT", [8, "LABELS"], [10, 100], [20, 100], [40, 200], [1, "D1"]) +
+      P(0, "ENDBLK")) +
+    section("ENTITIES",
+      ent("LINE", [8, "A"], [10, 0], [20, 0], [11, 500], [21, 0]) +
+      ent("INSERT", [8, "A"], [2, "DOOR"], [10, 2000], [20, 0]));
+  return parseDxf(header(4) + dxf, { nativeBlocks: true });
+};
+
+t("geometry: native block content reaches the 3D link (no silent INSERT skip)", () => {
+  const doc = nativeDoc();
+  assert.ok(doc.entities.some((e) => e.type === "INSERT"), "fixture must be a native doc");
+  const pl = core.computePlacement(doc, opts({}), env);
+  const g = core.buildGeometry(doc, pl, opts({}), "light");
+  assert.strictEqual(g.segmentCount, 2, "plain line + resolved door line");
+  assert.strictEqual(g.texts.length, 1, "block-internal TEXT arrives");
+  assert.strictEqual(g.texts[0].value, "D1");
+  assert.ok(g.groups.some((gr) => gr.layer === "A"), "layer-0 door line draws on the reference layer A");
+});
+
+t("query: block-internal geometry is findable, hits keep the reference index", () => {
+  const doc = nativeDoc();
+  const pl = core.computePlacement(doc, opts({}), env);
+  const link = { id: "l1", name: "t", format: "dxf", doc, visible: true, layerVisible: {}, placement: pl };
+  const insertIndex = doc.entities.findIndex((e) => e.type === "INSERT");
+  const q = require(path.join(out, "modules/cad-link/query.js"));
+  const textHits = q.queryCadLinks([link], { nameContains: "D1" });
+  assert.strictEqual(textHits.length, 1, "block-internal TEXT found by name");
+  assert.strictEqual(textHits[0].entityType, "TEXT");
+  assert.strictEqual(textHits[0].entityIndex, insertIndex, "hit points at the stored INSERT");
+  assert.strictEqual(textHits[0].layer, "LABELS");
+  const lineHits = q.queryCadLinks([link], { entityType: "LINE" });
+  assert.strictEqual(lineHits.length, 2, "plain line + resolved door line");
+  const insertHits = q.queryCadLinks([link], { entityType: "INSERT" });
+  assert.strictEqual(insertHits.length, 1, "INSERT filter matches the reference itself");
+  const types = q.listEntityTypesInLinks([link]);
+  assert.ok(types.includes("INSERT") && types.includes("LINE") && types.includes("TEXT"), "types: " + types.join(","));
+  const layers = q.listLayersInLinks([link]);
+  assert.ok(layers.includes("LABELS") && layers.includes("A"), "layers: " + layers.join(","));
 });
 
 console.log(`\n=== Result: ${passed} passed, ${failed} failed ===`);

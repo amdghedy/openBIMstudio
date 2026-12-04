@@ -211,46 +211,64 @@ without someone noticing.
   callers can see truncation/problems; and the spread `out.push(...resolveInsert(...))` is replaced by a
   loop — a resolved reference can hold 250 000 primitives and spreading that many arguments overflows the
   call stack (found by the MINSERT-bomb check in the new test; `resolveInsert` itself was already safe).
-- `tests/cad-block-consumer-audit.test.cjs` (7 checks): resolved geometry in SVG (scaled, nested, MINSERT,
+- `tests/cad-block-consumer-audit.test.cjs` (14 checks after Slice 2): resolved geometry in SVG (scaled, nested, MINSERT,
   ATTRIB), GeoJSON feature count (12 resolved primitives), PostScript nested children, audit counts +
   block list, JSON-dump verbatim + `resolvedEntities`, flat-doc regression against the golden, hostile
-  cyclic + MINSERT-bomb fixtures returning with an honest note. Registered in `package.json` and
-  `scripts/ci-unit-tests.mjs`.
+  cyclic + MINSERT-bomb fixtures returning with an honest note, `resolvedModelEntities` native/flat/hostile,
+  `purgeEmptyLayers` block-layer survival, `drawingPropsSummary` resolved counts, `checkStandards`
+  block-internal references, and `prefixXrefLayers` native namespacing + legacy behaviour. Registered in
+  `package.json` and `scripts/ci-unit-tests.mjs`.
 
 ### Inventory: every `doc.entities` consumer in `src/`
 
 | File | Verdict | Reason |
 |---|---|---|
-| `src/features/cad-params.ts` | blind | Layer-0 census + constraint loops count INSERTs, not their children (Slice 2) |
-| `src/features/cad-query-panel.ts` | blind | Layer lists + counts miss layers used only inside blocks (Slice 2) |
-| `src/features/cad-viewer.ts` | mixed | XREF merge (`prefixXrefLayers`) is blind (Slice 2); undo/hidden/log paths safe; `exportSvg` resolves INSERTs; local `auditDrawing` has an explicit INSERT case |
-| `src/features/libredwg-toolkit.ts` | blind | Census + import toast count INSERTs as one entity (Slice 2) |
-| `src/modules/cad-link/core.ts` | blind | 3D segment builder skips INSERTs (Slice 2); `robustExtents` is safe (INSERT-aware bbox) |
+| `src/features/cad-params.ts` | fixed (Slice 2) | CHECKSTANDARDS reference checks cover block definitions; layer-0 census stays model-space (block layer-0 is inheritance); constraint recording on INSERTs stays Phase 4 |
+| `src/features/cad-query-panel.ts` | fixed (Slice 2) | Layer lists go through `listLayersInLinks` (includes block-only layers) |
+| `src/features/cad-viewer.ts` | fixed (Slice 2) | XREF merge namespaces block definitions with the layers (`prefixXrefLayers` prefixes definition names, nested INSERT names and definition layers, keeping layer-0 inheritance); XDETACH removes the prefixed definitions; undo/hidden/log paths safe; `exportSvg` resolves INSERTs; local `auditDrawing` has an explicit INSERT case |
+| `src/features/libredwg-toolkit.ts` | fixed (Slice 2) | Census counts resolved primitives and states stored/reference counts |
+| `src/modules/cad-link/core.ts` | fixed (Slice 2) | 3D segment builder iterates `resolvedModelEntities`; `robustExtents` already INSERT-aware |
 | `src/modules/cad-link/dwg-parse-core.ts` | cosmetic-only | Entity counts understate resolved geometry; empty-check is safe |
 | `src/modules/cad-link/index.ts` | cosmetic-only | Summary counts + empty checks |
-| `src/modules/cad-link/query.ts` | blind | Type/layer sets + entity iteration miss block children (Slice 2) |
-| `src/modules/cad-viewer/cad-2d-critical-gaps.ts` | blind | Gap checks skip block-internal geometry (Slice 2) |
+| `src/modules/cad-link/query.ts` | fixed (Slice 2) | Type/layer sets include resolved geometry; hits search resolved children under the reference's `entityIndex`; INSERT filter matches references |
+| `src/modules/cad-viewer/cad-2d-critical-gaps.ts` | fixed (Slice 2) | `purgeEmptyLayers` counts block/layout layer use; `drawingPropsSummary` counts resolved geometry |
 | `src/modules/cad-viewer/cad-current-doc.ts` | safe | Comment only |
-| `src/modules/cad-viewer/cad-layer-manager.ts` | blind | Layer lists miss layers used only inside blocks (Slice 2) |
+| `src/modules/cad-viewer/cad-layer-manager.ts` | fixed (Slice 2) | Rename reaches block definitions; delete refuses layers used in blocks (delete-undo restores to model space, so it cannot restore definition entities) |
 | `src/modules/drawings/acad-engine.ts` | cosmetic-only | `entityCount` summaries; native-mode read keeps INSERTs |
 | `src/modules/drawings/block-edit.ts` | safe | Operates on INSERTs deliberately (explode/attedit) |
 | `src/modules/drawings/block-refs.ts` | safe | The resolver itself |
-| `src/modules/drawings/cad-styles.ts` | blind | Linetypes used only inside blocks are missed (Slice 2) |
-| `src/modules/drawings/dwg-engine.ts` | blind | CAD-engine import + THREE preview loops skip INSERTs (Slice 2) |
+| `src/modules/drawings/cad-styles.ts` | fixed (Slice 2) | `linetypesInUse` includes block-definition references |
+| `src/modules/drawings/dwg-engine.ts` | fixed (Slice 2) | CAD-engine import + THREE preview loops iterate `resolvedModelEntities`; warn toast when a reference cannot fully resolve |
 | `src/modules/drawings/dwg-exporters.ts` | fixed (this slice) | Exports resolve INSERTs via `flattenInserts` with an honest note on truncation |
 | `src/modules/drawings/dxf-writer.ts` | safe | Writes INSERT + BLOCKS natively |
 | `src/modules/drawings/pdf-to-dwg.ts` | cosmetic-only | Empty check + counts |
 
 ### Slice 2 fix list (Phase 2b)
 
-The 8 `blind` rows above plus the `cad-viewer.ts` XREF merge path: `dwg-engine.ts` (import + preview
-loops, needs a test seam first — the module imports the `cadEngine` singleton and `THREE` directly),
-`cad-link/query.ts`, `cad-query-panel.ts`, `libredwg-toolkit.ts` (counts), `cad-layer-manager.ts`,
-`cad-styles.ts`, `cad-params.ts` (layer-0 census; constraint recording on INSERTs stays out of scope —
-Phase 4 limits), `cad-2d-critical-gaps.ts`, `cad-link/core.ts` (3D segment builder). Known follow-up
-found during this slice but out of its scope: `explodeInDoc` in `block-edit.ts` also spreads an
-exploded result (`out.push(...kids)`, up to 250 000 entries) — same stack hazard as the `flattenInserts`
-spread fixed here; fix it in Slice 2. Plot/PDF/IFC bridge paths (`batch-plotter.ts`,
-`cad-layout-plot.ts`, `pdf.ts`, `sheet-pdf.ts`, `batch-plot-panel.ts`) do not read `doc.entities`
-directly, so they are not in the inventory above; classify them in Slice 2 and fix or
-flatten-guard there.
+Slice 2 (Phase 2b) landed in two chunks. First `dwg-engine.ts`: both loops iterate the shared
+`resolvedModelEntities` seam in `block-refs.ts` (also used by the exporters), with a warn toast
+when resolution is incomplete; the `explodeInDoc` spread hazard in `block-edit.ts` was fixed in
+the same chunk. Then the query/census/layer consumers: `cad-link/core.ts` (3D segment builder
+resolves), `cad-link/query.ts` (type/layer sets include resolved geometry; hits search resolved
+children under the reference's `entityIndex`), `cad-query-panel.ts` (layer lists via
+`listLayersInLinks`), `libredwg-toolkit.ts` (census counts resolved primitives),
+`cad-layer-manager.ts` (rename reaches block definitions; delete refuses layers used in blocks —
+the delete-undo path restores entities to model space and cannot restore definition entities),
+`cad-styles.ts` (`linetypesInUse` covers definitions), `cad-params.ts` (CHECKSTANDARDS reference
+checks cover definitions; the layer-0 census stays model-space because block layer-0 is the
+inheritance rule; constraint recording on INSERTs stays out of scope — Phase 4 limits), and
+`cad-2d-critical-gaps.ts` (`purgeEmptyLayers` counts block/layout layer use;
+`drawingPropsSummary` counts resolved geometry). The last two Slice 2 items closed with the
+XREF merge and the plot-path classification. XREF attach/reload now read with the same
+`NATIVEBLOCKS` setting as the open and import paths, and `prefixXrefLayers` namespaces the
+incoming block definitions with the layers — definition names, nested INSERT names and
+definition layers take the `XREF_<name>|` prefix, while a definition child on layer `0` stays
+on `0` so it still inherits the prefixed reference layer; XDETACH removes the prefixed
+definitions with the references. With `NATIVEBLOCKS` off the XREF read still expands to
+primitives, so geometry is preserved either way; true XREF reference semantics (overlay,
+clip, compare) remain M3, not Slice 2. The plot/PDF paths classify as safe without changes:
+`cad-layout-plot.ts` resolves INSERTs recursively with a depth guard (`resolveInsert`, depth
+> 8 cut), `batch-plotter.ts` plots through that same collector, and `pdf.ts` / `sheet-pdf.ts`
+render BIM sheets and never read CAD `doc.entities`. With that, no `blind` rows remain in the
+inventory above — the consumer audit that gated the default-on flip is complete, and Slice 3
+(browser coverage) and Slice 4 (the flip + perf harness) are unblocked.

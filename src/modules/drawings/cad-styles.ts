@@ -108,7 +108,7 @@ export function ensureLinetypes(doc: Pick<DxfDocument, "linetypes" | "units">, n
 }
 
 /** Linetype names referenced by layers and entities (excluding built-ins). */
-export function linetypesInUse(doc: Pick<DxfDocument, "layers" | "entities">): string[] {
+export function linetypesInUse(doc: Pick<DxfDocument, "layers" | "entities" | "blocks">): string[] {
   const set = new Set<string>();
   const add = (n?: string) => {
     const k = n?.trim().toUpperCase();
@@ -116,6 +116,11 @@ export function linetypesInUse(doc: Pick<DxfDocument, "layers" | "entities">): s
   };
   for (const l of doc.layers) add(l.lineType);
   for (const e of doc.entities) add(e.lineType);
+  // Block definitions reference linetypes too; missing one here would leave
+  // its definition out of the written table.
+  for (const def of Object.values(doc.blocks ?? {})) {
+    for (const e of def.entities) add(e.lineType);
+  }
   return [...set];
 }
 
