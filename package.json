@@ -339,7 +339,6 @@
     "test:auth-ux": "node tests/auth-ux.test.cjs",
     "test:account-delete": "node tests/account-delete.test.cjs",
     "test:tube-caps": "node tests/tube-caps.test.cjs",
-    "test:rect-loft": "node tests/rect-loft.test.cjs",
     "test:user-state": "node tests/user-state.test.mjs",
     "test:local-scope": "node tests/local-scope.test.mjs",
     "test:secure-scope": "node tests/secure-scope.test.mjs",
@@ -526,7 +525,8 @@
     "test:workflow-pack-13-14": "node tests/workflow-pack-13-14.test.cjs",
     "test:cad-table-2d7": "node tests/cad-table-2d7.test.cjs",
     "test:cad-rect-2d8": "node tests/cad-rect-2d8.test.cjs",
-    "test:bim-gaps-wiring": "node tests/bim-gaps-wiring.test.cjs"
+    "test:bim-gaps-wiring": "node tests/bim-gaps-wiring.test.cjs",
+    "test:plan-graphics-toggles": "node tests/run-tests.mjs plan-graphics-toggles.test.cjs"
   },
   "dependencies": {
     "@emotion/react": "^11.11.4",

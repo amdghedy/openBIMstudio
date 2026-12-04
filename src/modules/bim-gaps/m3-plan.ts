@@ -6,12 +6,15 @@
  * curtain walls, roofs, ceilings) fell into its generic "linear thick line /
  * closed polygon" branch (a stair became a thin box, a railing a closed loop).
  * This module produces the proper drawing content:
- *   - wall / column poche (walls broken at door and window openings),
  *   - room tags (number, name, area) and optional boundaries,
  *   - stair symbols with riser lines, up arrow and landings, railings, ramps
  *     with slope, curtain walls with mullion ticks, roof outline with ridge,
  *     ceiling outline (reflected ceiling plans only),
  *   - door and window marks (D1, W1 ... or properties.mark).
+ * Wall / column poche is NOT produced here: the base plan generator already
+ * draws material-aware poche fills, and the planFilter hook gates those when
+ * the poche toggle is off (see m3-register.ts). Emitting poche here too
+ * would double-draw the same spans.
  *
  * Pure TypeScript. Units follow the existing pipeline: "sizePt" and "widthPt" are
  * millimetres on paper, positions are world metres.
@@ -19,7 +22,7 @@
 import type { SceneEntity, StrokeStyle } from "../views/scene";
 import { paperToWorld } from "../views/scene";
 import { stairLayout, stairParamsOf, type Vec2 } from "./m2-geometry";
-import { wallOpenings, type SolidElement } from "./m3-solids";
+import type { SolidElement } from "./m3-solids";
 
 export interface PlanRoom {
   id: string; name: string; number: string; area: number; levelId: string | null;
@@ -27,6 +30,8 @@ export interface PlanRoom {
 }
 
 export interface PlanOptions {
+  /** Wall poche on/off. Read by the planFilter hook in m3-register.ts,
+   *  which gates the base generator's fills; planExtras emits no poche. */
   poche: boolean; pocheColor: string; roomTags: boolean; roomBoundaries: boolean;
   doorTags: boolean; stairSymbols: boolean; railingsAndRamps: boolean; curtainWalls: boolean; roofOutline: boolean;
   /** When true, plan view emits hatch entities (cut walls = concrete hatch, etc.)
@@ -59,14 +64,16 @@ export interface PlanExtrasInput {
 }
 
 export interface PlanExtras {
-  /** poche fills: insert at the BOTTOM of the cut layer so outlines stay on top */
+  /** fills that go at the BOTTOM of the cut layer so outlines stay on top
+   *  (room color fills when enabled; poche is NOT emitted here — the base
+   *  generator owns it, see the note in planExtras) */
   under: SceneEntity[];
   cut: SceneEntity[];
   overhead: SceneEntity[];
   symbols: SceneEntity[];
   /** base-generator geometry of these elements must be removed (their symbols replace it) */
   suppressIds: Set<string>;
-  stats: { stairs: number; roomsTagged: number; doorTags: number; pocheWalls: number };
+  stats: { stairs: number; roomsTagged: number; doorTags: number };
 }
 
 const CUT: StrokeStyle = { color: "#111827", widthPt: 0.35, dash: null };
@@ -74,7 +81,6 @@ const FINE: StrokeStyle = { color: "#111827", widthPt: 0.18, dash: null };
 const OVER: StrokeStyle = { color: "#6b7280", widthPt: 0.18, dash: [1.2, 0.8] };
 const TAG: StrokeStyle = { color: "#0f766e", widthPt: 0.15, dash: null };
 const num = (v: unknown, d: number): number => (typeof v === "number" && Number.isFinite(v) ? v : d);
-const SUPPRESSED = new Set(["stairs", "railing", "ramp", "curtain-wall", "roof", "ceiling"]);
 
 /** Marks for doors (D1, D2 ...) and windows (W1 ...) in element order; properties.mark wins. */
 export function autoMarks(elements: SolidElement[]): Map<string, string> {
@@ -123,78 +129,30 @@ function classify(out: PlanExtras, base: number, top: number, cutY: number): { l
 
 export function planExtras(input: PlanExtrasInput): PlanExtras {
   const o: PlanOptions = { ...DEFAULT_PLAN_OPTIONS, ...(input.options ?? {}) };
-  const out: PlanExtras = { under: [], cut: [], overhead: [], symbols: [], suppressIds: new Set(), stats: { stairs: 0, roomsTagged: 0, doorTags: 0, pocheWalls: 0 } };
+  const out: PlanExtras = { under: [], cut: [], overhead: [], symbols: [], suppressIds: new Set(), stats: { stairs: 0, roomsTagged: 0, doorTags: 0 } };
   const cutY = input.cutElevation;
   const mm = (v: number) => paperToWorld(v, input.scale);
-  const hostedBy = new Map<string, SolidElement[]>();
-  for (const e of input.elements) if ((e.type === "door" || e.type === "window") && e.hostId) (hostedBy.get(e.hostId) ?? hostedBy.set(e.hostId, []).get(e.hostId)!).push(e);
 
   for (const el of input.elements) {
     const p = el.params;
     const base = num(p.elevation, 0), H = num(p.height, 0), top = base + H;
     if (base > input.bandHigh || top < input.bandLow) continue;
-    const spans = base <= cutY + 1e-6 && top >= cutY - 1e-6;
-    if (SUPPRESSED.has(el.type)) out.suppressIds.add(el.id);
+    // Suppression is NOT unconditional: the base geometry of a type is
+    // dropped only when M3 actually draws the replacement symbol below.
+    // Adding the id whenever the option is off would delete the element
+    // from the plan entirely (no symbol, no base drawing) instead of
+    // falling back to the base drawing — the stair toggle caught this:
+    // stairSymbols off must restore the base thin box, not hide the stair.
+    // Each branch below adds its own id once its symbol is emitted.
 
-    /* ---- poche (or hatch when enabled) ---- */
-    if (o.poche && el.type === "wall" && p.start && p.end && spans) {
-      const L = Math.hypot(p.end[0] - p.start[0], p.end[1] - p.start[1]);
-      if (L > 0.05) {
-        const dir: Vec2 = [(p.end[0] - p.start[0]) / L, (p.end[1] - p.start[1]) / L];
-        const ops = wallOpenings(el, hostedBy.get(el.id) ?? []).filter((x) => x.y0 <= cutY && x.y1 >= cutY);
-        // pieces at the cut height: runs between the openings that the cut plane passes through
-        let cursor = 0;
-        const runs: Array<[number, number]> = [];
-        for (const x of ops) { if (x.u0 - cursor > 1e-6) runs.push([cursor, x.u0]); cursor = Math.max(cursor, x.u1); }
-        if (L - cursor > 1e-6) runs.push([cursor, L]);
-        for (const [u0, u1] of runs) {
-          const poly = rectPoly(p.start, dir, u0, u1, num(p.thickness, 0.2) / 2);
-          if (o.hatch) {
-            // Emit a hatch entity: the SVG / PDF renderer will fill the polygon
-            // with the named pattern (concrete for walls).
-            out.under.push({
-              kind: "hatch",
-              polygon: poly,
-              pattern: "concrete",
-              color: o.pocheColor,
-              scale: o.hatchScale,
-            });
-          } else {
-            out.under.push({
-              kind: "polyline",
-              points: poly,
-              closed: true,
-              stroke: { color: o.pocheColor, widthPt: 0, dash: null },
-              fill: { color: o.pocheColor, opacity: 1 },
-            });
-          }
-        }
-        out.stats.pocheWalls++;
-      }
-    }
-    if (o.poche && (el.type === "column" || el.type === "footing") && p.point && spans) {
-      const t = num(p.thickness, 0.3), d = num(p.depth, t), [x, z] = p.point;
-      const poly: Array<[number, number]> = [
-        [x - t / 2, z - d / 2], [x + t / 2, z - d / 2], [x + t / 2, z + d / 2], [x - t / 2, z + d / 2],
-      ];
-      if (o.hatch) {
-        out.under.push({
-          kind: "hatch",
-          polygon: poly,
-          pattern: "concrete",
-          color: o.pocheColor,
-          scale: o.hatchScale,
-        });
-      } else {
-        out.under.push({
-          kind: "polyline",
-          points: poly,
-          closed: true,
-          stroke: { color: o.pocheColor, widthPt: 0, dash: null },
-          fill: { color: o.pocheColor, opacity: 1 },
-        });
-      }
-    }
+    /* ---- poche: deliberately NOT emitted here. ----
+     * The base plan generator (modules/drawings/plan-generator.ts)
+     * already draws material-aware poche fills into planView.fills,
+     * and the planFilter hook in m3-register.ts gates those fills when
+     * the poche toggle is off. Emitting M3's flat-colour poche here as
+     * well would double-draw the same spans (underneath the base fills,
+     * invisible when on and still present when off). So planExtras
+     * emits no poche at all; `under` now only carries color fills. */
 
     /* ---- stairs ---- */
     if (el.type === "stairs" && o.stairSymbols) {
@@ -202,6 +160,7 @@ export function planExtras(input: PlanExtrasInput): PlanExtras {
       if (!sp) continue;
       let lay;
       try { lay = stairLayout(sp); } catch { continue; }
+      out.suppressIds.add(el.id);
       out.stats.stairs++;
       lay.flights.forEach((f, fi) => {
         const half = lay.width / 2;
@@ -229,6 +188,7 @@ export function planExtras(input: PlanExtrasInput): PlanExtras {
     if (el.type === "railing" && o.railingsAndRamps) {
       const path = p.polygon ?? (p.start && p.end ? [p.start, p.end] : null);
       if (path && path.length >= 2) {
+        out.suppressIds.add(el.id);
         const half = Math.max(0.02, num(p.thickness, 0.05) / 2);
         const { layer, fine: st } = classify(out, base, top, cutY);
         for (let i = 0; i + 1 < path.length; i++) {
@@ -242,6 +202,7 @@ export function planExtras(input: PlanExtrasInput): PlanExtras {
     if (el.type === "ramp" && o.railingsAndRamps && p.start && p.end) {
       const L = Math.hypot(p.end[0] - p.start[0], p.end[1] - p.start[1]);
       if (L > 0.1) {
+        out.suppressIds.add(el.id);
         const dir: Vec2 = [(p.end[0] - p.start[0]) / L, (p.end[1] - p.start[1]) / L];
         const w = num(p.width, 1.5);
         const c = classify(out, base, base + num(p.height, 0.5) + num(p.thickness, 0.2), cutY);
@@ -256,6 +217,7 @@ export function planExtras(input: PlanExtrasInput): PlanExtras {
     if (el.type === "curtain-wall" && o.curtainWalls && p.start && p.end) {
       const L = Math.hypot(p.end[0] - p.start[0], p.end[1] - p.start[1]);
       if (L > 0.1) {
+        out.suppressIds.add(el.id);
         const dir: Vec2 = [(p.end[0] - p.start[0]) / L, (p.end[1] - p.start[1]) / L];
         const half = num(p.thickness, 0.1) / 2;
         const nu = Math.max(1, Math.round(L / Math.max(0.3, num(el.properties?.uSpacing, 1.5))));
@@ -270,6 +232,7 @@ export function planExtras(input: PlanExtrasInput): PlanExtras {
 
     /* ---- roofs and ceilings ---- */
     if (el.type === "roof" && o.roofOutline && input.kind === "plan" && p.polygon && p.polygon.length >= 3) {
+      out.suppressIds.add(el.id);
       const poly = p.polygon.map((q) => [q[0], q[1]] as [number, number]);
       out.overhead.push(outline(poly, OVER));
       const pr = el.properties ?? {};
@@ -286,6 +249,7 @@ export function planExtras(input: PlanExtrasInput): PlanExtras {
       out.symbols.push(txt(cx, cz - mm(4), `${num(pr.slope, 30)}\u00B0`, 2.2));
     }
     if (el.type === "ceiling" && input.kind === "rcp" && p.polygon && p.polygon.length >= 3) {
+      out.suppressIds.add(el.id);
       out.cut.push(outline(p.polygon.map((q) => [q[0], q[1]] as [number, number]), CUT));
       const cx = p.polygon.reduce((a, q) => a + q[0], 0) / p.polygon.length, cz = p.polygon.reduce((a, q) => a + q[1], 0) / p.polygon.length;
       out.symbols.push(txt(cx, cz, `CLG ${base.toFixed(2)}`, 2.2));
