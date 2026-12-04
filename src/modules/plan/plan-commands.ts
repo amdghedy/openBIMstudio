@@ -64,6 +64,7 @@ export const PLAN_COMMANDS: readonly PlanCommand[] = [
   c("Modify", "SELECTALL", ["SA", "AL"], "Select every authored element (all levels)", { action: "select-all" }),
   c("Modify", "MOVE", ["M", "MV"], "Move the selected elements", { tool: "move" }),
   c("Modify", "COPY", ["CO", "CP"], "Copy the selected elements (drag base point to target)", { tool: "copy" }),
+  c("Modify", "ROTATE", ["RO"], "Rotate the selected elements (click centre, start ray, end ray)", { tool: "rotate" }),
   c("Modify", "ERASE", ["E", "DEL", "DELETE"], "Delete the selected elements", { action: "delete" }),
   c("Modify", "UNDO", ["U"], "Undo the last change", { action: "undo" }),
   c("Modify", "REDO", ["RED"], "Redo", { action: "redo" }),
