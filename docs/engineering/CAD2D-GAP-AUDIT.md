@@ -98,10 +98,11 @@ constraints in.
 DCANGULAR still apply once without being tracked; relations do not re-solve automatically while dragging; ARC angles and
 polylines/splines are not solved; `GCDEL <n>` removes one relation (GCCLEAR clears all).
 
-**Not done (honest):** no editor integration yet (no commands, no on-canvas constraint creation, no persistence into the
-DXF file — constraints live only in the model/JSON); arcs are modelled as centre+radius+end points but arc-angle
+**Not done (honest):** arcs are modelled as centre+radius+end points but arc-angle
 consistency is not enforced; no ellipse/spline constraints; analytic Jacobians would be faster for very large sketches;
 no "drag while solving" API yet; solver not benchmarked beyond the chain above.
+(The earlier version of this paragraph also claimed no editor integration, no commands and no DXF persistence;
+that was superseded by Phase 4b/4c and removed 2026-12-01.)
 ## 5. M2a — native block references (data model and DXF path)
 
 **What exists**
@@ -121,7 +122,7 @@ no "drag while solving" API yet; solver not benchmarked beyond the chain above.
 
 **Evidence**
 
-- `tests/cad-block-refs.test.cjs`: 21 checks, including equivalence with the legacy expanding reader across
+- `tests/cad-block-refs.test.cjs`: 22 checks, including equivalence with the legacy expanding reader across
   rotation, non-uniform scale, mirror, nesting and MINSERT; cycles, depth and MINSERT bombs; hostile values; three
   write/read cycles stable.
 - `bench/block-refs-bench.cjs` (20 000 references × 60 entities = 1.2 M primitives): read 584 ms / ~6 MB native vs
@@ -166,10 +167,11 @@ no "drag while solving" API yet; solver not benchmarked beyond the chain above.
 
 - Opening files with native blocks is **opt-in** (`NATIVEBLOCKS ON`, applies to the next file) and **experimental**:
   about thirty modules still read `doc.entities` expecting primitives (plot/PDF, queries, IFC bridge, …) and have
-  not been audited for INSERT. Only DXF/DWG save, SVG export and WBLOCK are known to handle it. It becomes the default
+  not been audited for INSERT. Only DXF/DWG save, the LibreDWG-toolkit exporters (SVG, GeoJSON, PostScript, audit,
+  JSON dump — resolved in Phase 2a, §8) and WBLOCK are known to handle it. It becomes the default
   only after that audit and a green browser run.
-- No block-instance in-place editing (BEDIT) yet: a definition changes only through BLOCK with the same name
-  (redefine, all references update). No attribute-definition authoring command (ATTDEF); ATTDEFs come from files.
+- Block-instance in-place editing (BEDIT/BCLOSE, with a Save button) and attribute-definition authoring (ATTDEF,
+  consumed by BLOCK) are implemented and browser-tested (`cad-block-edit-a9`, `-dim-2d22`, `-lib-2d23` specs).
 - Block editing uses a whole-table snapshot (shallow) for undo: fine for hundreds of definitions, not designed for
   tens of thousands.
 - BYBLOCK colour/linetype are still not inherited from the reference; dynamic blocks are not interpreted; nested
@@ -178,9 +180,77 @@ no "drag while solving" API yet; solver not benchmarked beyond the chain above.
 - Browser evidence: `tests/e2e/cad-native-blocks.spec.ts` (import → SELECTALL → BLOCK → EXPLODE → UNDO ×2 → REDO, with
   a zero-page-error assertion) runs green in the standalone `cad-e2e` workflow (Chromium). Its first run found a real
   bug (UNDO/REDO kept stale selection indices after an N→M replace → crash in showProps); fixed by clearing the selection.
-  Not browser-tested: INSERT with attributes/MINSERT dialogs, ATTEDIT, WBLOCK, `NATIVEBLOCKS ON` file open.
+  Not browser-tested: INSERT with attributes/MINSERT dialogs, ATTEDIT, WBLOCK. `NATIVEBLOCKS ON` file open *is*
+  covered (five specs: `cad-block-edit-a9`, `-dim-2d22`, `-lib-2d23`, `-dyn-resolve-2d24`, `cad-dynblock-a9`).
 
 **Benchmark (20 000 references × 60 entities, Node, this sandbox, single run — not p50/p95)**
 
 read native 732 ms (~215 MB heap) vs legacy copies 1111 ms (~283 MB); first bbox pass 546 ms, cached 119 ms; index
 build 131 ms; 200 snap queries 13 ms; write native 38 ms vs 7454 ms. The p50/p95 harness is Phase 5.
+
+## 8. M2b Phase 2 — consumer audit: native blocks by default (2026-12-01)
+
+Phase 2a (this slice) fixes the most user-visible silent drop and publishes the audit that gates the
+default-on flip as a tested inventory instead of a paragraph. The same table lives as data in
+`tests/cad-block-consumer-audit.test.cjs` (console-logged, not pass/fail) so the two cannot drift apart
+without someone noticing.
+
+### What Phase 2a changed
+
+- `src/modules/drawings/dwg-exporters.ts`: `documentToSvg`, `documentToGeoJson`, `documentToPostScript`,
+  `auditDrawing` and `documentToJsonDump` now resolve `doc.blocks` via `flattenInserts` (one resolve per
+  call, reused for bounds and body). The JSON dump stays verbatim (INSERTs included) and gains an additive
+  `blocks` section (definition names with per-definition entity counts) plus `resolvedEntities`.
+  `auditDrawing` gains `blocks`, `truncated` and `incomplete` fields and counts resolved entities.
+- When resolution is incomplete it is said out loud, never silently dropped: budget truncation gets a note
+  in the output (SVG comment, GeoJSON `truncationNote`, PostScript `%` comment, audit warning issue
+  `block-resolve-truncated`); missing/cycle/depth problems get the `block-resolve-incomplete` note/issue.
+  Flat documents (no `blocks`) are byte-identical to before — the flat-doc SVG is pinned to a pre-change
+  golden string in the test.
+- `src/modules/drawings/block-refs.ts`: `flattenInserts(doc, report?)` accepts a shared resolve report so
+  callers can see truncation/problems; and the spread `out.push(...resolveInsert(...))` is replaced by a
+  loop — a resolved reference can hold 250 000 primitives and spreading that many arguments overflows the
+  call stack (found by the MINSERT-bomb check in the new test; `resolveInsert` itself was already safe).
+- `tests/cad-block-consumer-audit.test.cjs` (7 checks): resolved geometry in SVG (scaled, nested, MINSERT,
+  ATTRIB), GeoJSON feature count (12 resolved primitives), PostScript nested children, audit counts +
+  block list, JSON-dump verbatim + `resolvedEntities`, flat-doc regression against the golden, hostile
+  cyclic + MINSERT-bomb fixtures returning with an honest note. Registered in `package.json` and
+  `scripts/ci-unit-tests.mjs`.
+
+### Inventory: every `doc.entities` consumer in `src/`
+
+| File | Verdict | Reason |
+|---|---|---|
+| `src/features/cad-params.ts` | blind | Layer-0 census + constraint loops count INSERTs, not their children (Slice 2) |
+| `src/features/cad-query-panel.ts` | blind | Layer lists + counts miss layers used only inside blocks (Slice 2) |
+| `src/features/cad-viewer.ts` | mixed | XREF merge (`prefixXrefLayers`) is blind (Slice 2); undo/hidden/log paths safe; `exportSvg` resolves INSERTs; local `auditDrawing` has an explicit INSERT case |
+| `src/features/libredwg-toolkit.ts` | blind | Census + import toast count INSERTs as one entity (Slice 2) |
+| `src/modules/cad-link/core.ts` | blind | 3D segment builder skips INSERTs (Slice 2); `robustExtents` is safe (INSERT-aware bbox) |
+| `src/modules/cad-link/dwg-parse-core.ts` | cosmetic-only | Entity counts understate resolved geometry; empty-check is safe |
+| `src/modules/cad-link/index.ts` | cosmetic-only | Summary counts + empty checks |
+| `src/modules/cad-link/query.ts` | blind | Type/layer sets + entity iteration miss block children (Slice 2) |
+| `src/modules/cad-viewer/cad-2d-critical-gaps.ts` | blind | Gap checks skip block-internal geometry (Slice 2) |
+| `src/modules/cad-viewer/cad-current-doc.ts` | safe | Comment only |
+| `src/modules/cad-viewer/cad-layer-manager.ts` | blind | Layer lists miss layers used only inside blocks (Slice 2) |
+| `src/modules/drawings/acad-engine.ts` | cosmetic-only | `entityCount` summaries; native-mode read keeps INSERTs |
+| `src/modules/drawings/block-edit.ts` | safe | Operates on INSERTs deliberately (explode/attedit) |
+| `src/modules/drawings/block-refs.ts` | safe | The resolver itself |
+| `src/modules/drawings/cad-styles.ts` | blind | Linetypes used only inside blocks are missed (Slice 2) |
+| `src/modules/drawings/dwg-engine.ts` | blind | CAD-engine import + THREE preview loops skip INSERTs (Slice 2) |
+| `src/modules/drawings/dwg-exporters.ts` | fixed (this slice) | Exports resolve INSERTs via `flattenInserts` with an honest note on truncation |
+| `src/modules/drawings/dxf-writer.ts` | safe | Writes INSERT + BLOCKS natively |
+| `src/modules/drawings/pdf-to-dwg.ts` | cosmetic-only | Empty check + counts |
+
+### Slice 2 fix list (Phase 2b)
+
+The 8 `blind` rows above plus the `cad-viewer.ts` XREF merge path: `dwg-engine.ts` (import + preview
+loops, needs a test seam first — the module imports the `cadEngine` singleton and `THREE` directly),
+`cad-link/query.ts`, `cad-query-panel.ts`, `libredwg-toolkit.ts` (counts), `cad-layer-manager.ts`,
+`cad-styles.ts`, `cad-params.ts` (layer-0 census; constraint recording on INSERTs stays out of scope —
+Phase 4 limits), `cad-2d-critical-gaps.ts`, `cad-link/core.ts` (3D segment builder). Known follow-up
+found during this slice but out of its scope: `explodeInDoc` in `block-edit.ts` also spreads an
+exploded result (`out.push(...kids)`, up to 250 000 entries) — same stack hazard as the `flattenInserts`
+spread fixed here; fix it in Slice 2. Plot/PDF/IFC bridge paths (`batch-plotter.ts`,
+`cad-layout-plot.ts`, `pdf.ts`, `sheet-pdf.ts`, `batch-plot-panel.ts`) do not read `doc.entities`
+directly, so they are not in the inventory above; classify them in Slice 2 and fix or
+flatten-guard there.

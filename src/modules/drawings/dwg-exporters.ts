@@ -15,6 +15,7 @@
 
 import type { DxfDocument, DxfEntity, DxfPoint } from "./dxf-types";
 import { aciToRgb, rgbToCss } from "./aci";
+import { flattenInserts, type ResolveReport } from "./block-refs";
 
 type Any = Record<string, any>;
 
@@ -27,8 +28,42 @@ export interface DwgExportMeta {
 
 /* ── shared helpers ─────────────────────────────────────────────────────── */
 
-function modelEntities(doc: DxfDocument): DxfEntity[] {
-  return Array.isArray(doc.entities) ? doc.entities : [];
+/** Note surfaced in an export whenever the resolve budget cut block content off — never silently drop. */
+const TRUNCATION_NOTE = "Block references were truncated at the 250000-entity resolve budget; some block content is missing from this export.";
+/** Note surfaced when references could not be fully resolved for another reason (missing, cycle, depth). */
+const INCOMPLETE_NOTE = "Some block references could not be fully resolved (missing block, cycle, or nesting limit); some block content is missing from this export.";
+
+interface ResolvedModel {
+  entities: DxfEntity[];
+  /** True when block references were resolved into primitives. */
+  fromBlocks: boolean;
+  /** True when the resolve budget cut content off. */
+  truncated: boolean;
+  /** True when any reference could not be fully resolved (budget, missing, cycle, depth). */
+  incomplete: boolean;
+  /** Honest note for the export output when incomplete; empty otherwise. */
+  note: string;
+}
+
+/**
+ * Model-space primitives for the exporters. Documents that keep block references native
+ * (`doc.blocks`) are resolved to their primitives via `flattenInserts`, so exports never
+ * silently drop block content; flat documents are returned untouched, so their output is
+ * byte-identical to before. Each export resolves once and reuses the result.
+ */
+function resolveModel(doc: DxfDocument): ResolvedModel {
+  const raw = Array.isArray(doc.entities) ? doc.entities : [];
+  if (!doc.blocks || Object.keys(doc.blocks).length === 0) return { entities: raw, fromBlocks: false, truncated: false, incomplete: false, note: "" };
+  const report: ResolveReport = { problems: [], truncated: false };
+  const flat = flattenInserts(doc, report);
+  const incomplete = report.truncated || report.problems.length > 0;
+  return {
+    entities: Array.isArray(flat.entities) ? flat.entities : [],
+    fromBlocks: true,
+    truncated: report.truncated,
+    incomplete,
+    note: report.truncated ? TRUNCATION_NOTE : incomplete ? INCOMPLETE_NOTE : "",
+  };
 }
 
 function pts2d(p: DxfPoint): [number, number] {
@@ -42,7 +77,7 @@ interface Bounds {
   maxY: number;
 }
 
-function computeBounds(doc: DxfDocument): Bounds | null {
+function computeBounds(entities: DxfEntity[]): Bounds | null {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   const add = (x: number, y: number) => {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
@@ -51,7 +86,7 @@ function computeBounds(doc: DxfDocument): Bounds | null {
     if (x > maxX) maxX = x;
     if (y > maxY) maxY = y;
   };
-  for (const e of modelEntities(doc)) {
+  for (const e of entities) {
     switch (e.type) {
       case "LINE":
         add(e.start.x, e.start.y); add(e.end.x, e.end.y);
@@ -153,7 +188,8 @@ function num(v: number): string {
  * stay readable).
  */
 export function documentToSvg(doc: DxfDocument): { svg: string; width: number; height: number } {
-  const b = computeBounds(doc) ?? { minX: 0, minY: 0, maxX: 100, maxY: 100 };
+  const { entities, incomplete, note } = resolveModel(doc);
+  const b = computeBounds(entities) ?? { minX: 0, minY: 0, maxX: 100, maxY: 100 };
   const margin = Math.max((b.maxX - b.minX), (b.maxY - b.minY)) * 0.04 + 1;
   const minX = b.minX - margin, minY = b.minY - margin;
   const w = (b.maxX - b.minX) + margin * 2;
@@ -166,7 +202,7 @@ export function documentToSvg(doc: DxfDocument): { svg: string; width: number; h
   const texts: string[] = [];
   const color = (e: DxfEntity) => entityColor(doc, e);
 
-  for (const e of modelEntities(doc)) {
+  for (const e of entities) {
     const c = color(e);
     switch (e.type) {
       case "LINE":
@@ -226,6 +262,7 @@ export function documentToSvg(doc: DxfDocument): { svg: string; width: number; h
 
   const svg =
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
+    (incomplete ? `<!-- ${note} -->\n` : "") +
     `<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="${num(minX)} ${num(minY)} ${num(w)} ${num(h)}" width="${num(w)}" height="${num(h)}">\n` +
     `<g transform="matrix(1,0,0,-1,0,${num(K)})" fill="none" stroke-width="${num(sw)}" stroke-linecap="round" stroke-linejoin="round" data-obs-dwg="model-space">\n` +
     geometry.join("\n") +
@@ -242,6 +279,7 @@ export function documentToSvg(doc: DxfDocument): { svg: string; width: number; h
  * coordinates — no CRS transform is applied to the drawing coordinates).
  */
 export function documentToGeoJson(doc: DxfDocument, meta: DwgExportMeta = {}): string {
+  const { entities, truncated, incomplete, note } = resolveModel(doc);
   const features: Any[] = [];
 
   const feature = (geometry: Any, e: DxfEntity, extra: Any = {}) => {
@@ -257,7 +295,7 @@ export function documentToGeoJson(doc: DxfDocument, meta: DwgExportMeta = {}): s
     });
   };
 
-  for (const e of modelEntities(doc)) {
+  for (const e of entities) {
     switch (e.type) {
       case "LINE":
         feature({ type: "LineString", coordinates: [pts2d(e.start), pts2d(e.end)] }, e);
@@ -305,6 +343,7 @@ export function documentToGeoJson(doc: DxfDocument, meta: DwgExportMeta = {}): s
     generatedBy: "Open BIM Studio — LibreDWG toolkit (dwg2geojson)",
     generatedAt: meta.generatedAt ?? Date.now(),
     version: meta.version,
+    ...(incomplete ? { incomplete: true, truncationNote: note, ...(truncated ? { truncated: true } : {}) } : {}),
     features,
   }, null, 1);
 }
@@ -320,7 +359,8 @@ function psEscape(s: string): string {
  * coordinate flip is needed — drawing coordinates are used directly.
  */
 export function documentToPostScript(doc: DxfDocument, title = "Open BIM Studio drawing"): string {
-  const b = computeBounds(doc) ?? { minX: 0, minY: 0, maxX: 100, maxY: 100 };
+  const { entities, incomplete, note } = resolveModel(doc);
+  const b = computeBounds(entities) ?? { minX: 0, minY: 0, maxX: 100, maxY: 100 };
   const pad = Math.max(b.maxX - b.minX, b.maxY - b.minY) * 0.02 + 1;
   const bb = [b.minX - pad, b.minY - pad, b.maxX + pad, b.maxY + pad].map((v) => Math.round(v));
   const lw = Math.max(b.maxX - b.minX, b.maxY - b.minY) / 1200;
@@ -331,6 +371,7 @@ export function documentToPostScript(doc: DxfDocument, title = "Open BIM Studio 
   out.push(`%%Title: ${title}`);
   out.push("%%Creator: Open BIM Studio — LibreDWG toolkit (dwg2ps)");
   out.push("%%EndComments");
+  if (incomplete) out.push(`% ${note}`);
   out.push("/m { moveto } bind def");
   out.push("/l { lineto } bind def");
   out.push("/rg { setrgbcolor } bind def");
@@ -345,7 +386,7 @@ export function documentToPostScript(doc: DxfDocument, title = "Open BIM Studio 
     out.push(`${r.toFixed(3)} ${g.toFixed(3)} ${bl.toFixed(3)} rg`);
   };
 
-  for (const e of modelEntities(doc)) {
+  for (const e of entities) {
     const c = entityColor(doc, e, "#111111");
     switch (e.type) {
       case "LINE":
@@ -420,7 +461,12 @@ function countBy<T>(items: T[], key: (t: T) => string): Record<string, number> {
  * `dwgread -O JSON`. Keeps entities verbatim so nothing is lost.
  */
 export function documentToJsonDump(doc: DxfDocument, meta: DwgExportMeta = {}): string {
-  const entities = modelEntities(doc);
+  // The dump stays verbatim (INSERTs included); the resolved count and the block table are
+  // additive, so a reader can tell what the file holds and what it resolves to.
+  const entities = Array.isArray(doc.entities) ? doc.entities : [];
+  const blocks = doc.blocks ?? {};
+  const hasBlocks = Object.keys(blocks).length > 0;
+  const resolved = hasBlocks ? resolveModel(doc) : null;
   const dump = {
     $schema: "openbimstudio/dwg-json-dump@1",
     generator: "Open BIM Studio — LibreDWG toolkit (dwg2json)",
@@ -430,6 +476,7 @@ export function documentToJsonDump(doc: DxfDocument, meta: DwgExportMeta = {}): 
     extents: doc.extents,
     counts: {
       entities: entities.length,
+      ...(resolved ? { resolvedEntities: resolved.entities.length } : {}),
       layers: doc.layers?.length ?? 0,
       linetypes: Object.keys(doc.linetypes ?? {}).length,
       textStyles: Object.keys(doc.textStyles ?? {}).length,
@@ -437,6 +484,9 @@ export function documentToJsonDump(doc: DxfDocument, meta: DwgExportMeta = {}): 
       layouts: doc.layouts?.length ?? 0,
       byType: countBy(entities, (e) => e.type),
     },
+    ...(hasBlocks ? { blocks: Object.fromEntries(Object.entries(blocks).map(([name, def]) => [name, { entities: def.entities.length }])) } : {}),
+    ...(resolved?.truncated ? { blocksTruncated: true } : {}),
+    ...(resolved && resolved.incomplete && !resolved.truncated ? { blocksIncomplete: true } : {}),
     layers: doc.layers,
     linetypes: doc.linetypes,
     ltscale: doc.ltscale,
@@ -484,6 +534,12 @@ export interface DwgAuditReport {
   issues: DwgAuditIssue[];
   issueCounts: { error: number; warning: number; info: number };
   verdict: string;
+  /** Block definitions in the document (only when doc.blocks is non-empty). */
+  blocks?: Array<{ name: string; entities: number }>;
+  /** True when the resolve budget cut block content off. */
+  truncated?: boolean;
+  /** True when any reference could not be fully resolved (budget, missing, cycle, depth). */
+  incomplete?: boolean;
 }
 
 /**
@@ -492,7 +548,8 @@ export interface DwgAuditReport {
  * list. Pure — no DOM.
  */
 export function auditDrawing(doc: DxfDocument, meta: DwgExportMeta = {}): DwgAuditReport {
-  const entities = modelEntities(doc);
+  const { entities, truncated, incomplete, note } = resolveModel(doc);
+  const hasBlocks = !!doc.blocks && Object.keys(doc.blocks).length > 0;
   const issues: DwgAuditIssue[] = [];
   const push = (severity: DwgAuditIssue["severity"], code: string, message: string, layer?: string) => {
     if (issues.length < 500) issues.push({ severity, code, message, layer });
@@ -565,6 +622,8 @@ export function auditDrawing(doc: DxfDocument, meta: DwgExportMeta = {}): DwgAud
   if (!doc.extents && entities.length) {
     push("info", "no-extents", "Drawing extents were not recorded by the reader.");
   }
+  if (truncated) push("warning", "block-resolve-truncated", TRUNCATION_NOTE);
+  else if (incomplete) push("warning", "block-resolve-incomplete", note);
 
   const layerEntities: Record<string, number> = {};
   for (const l of doc.layers ?? []) layerEntities[l.name] = byLayerMap[l.name] ?? 0;
@@ -580,7 +639,7 @@ export function auditDrawing(doc: DxfDocument, meta: DwgExportMeta = {}): DwgAud
       ? `${issueCounts.warning} warning(s) found — drawing is usable.`
       : "Clean — no integrity problems found.";
 
-  return {
+  const report: DwgAuditReport = {
     meta: { fileName: meta.fileName, version: meta.version, units: doc.units, extents: doc.extents },
     totals: {
       entities: entities.length,
@@ -604,4 +663,8 @@ export function auditDrawing(doc: DxfDocument, meta: DwgExportMeta = {}): DwgAud
     issueCounts,
     verdict,
   };
+  if (hasBlocks) report.blocks = Object.entries(doc.blocks ?? {}).map(([name, def]) => ({ name, entities: def.entities.length })).sort((a, b) => a.name.localeCompare(b.name));
+  if (truncated) report.truncated = true;
+  if (incomplete) report.incomplete = true;
+  return report;
 }
