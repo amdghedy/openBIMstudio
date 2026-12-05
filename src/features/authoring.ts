@@ -7749,7 +7749,7 @@ function hostedWallAt(x: number, z: number): { wallId: string; offset: number } 
  * With no wall under the point nothing is placed — a door must be hosted.
  */
 export async function addHostedOpening(
-  kind: "door" | "window",
+  kind: "door" | "window" | "opening",
   x: number,
   z: number,
   elev?: number,
@@ -7759,10 +7759,10 @@ export async function addHostedOpening(
   if (elev != null) level = elev;
   const d: Record<string, any> = { ...DEFAULTS[kind], ...getTypeDefaults(kind).params };
   const el = await createElement(kind, {
-    width: d.width ?? (kind === "door" ? 0.9 : 1.2),
+    width: d.width ?? (kind === "window" ? 1.2 : 0.9),
     offsetAlongHost: host.offset,
     sillHeight: d.sillHeight ?? (kind === "window" ? 0.9 : 0),
-    frameThickness: kind === "window" ? 0.05 : 0.06,
+    frameThickness: kind === "window" ? 0.05 : kind === "door" ? 0.06 : undefined,
     doorPanel: kind === "door" ? "swing" : undefined,
     windowPanel: kind === "window" ? "casement" : undefined,
   }, undefined, host.wallId);

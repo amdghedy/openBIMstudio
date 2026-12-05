@@ -124,6 +124,26 @@ t("the opening element itself is not drawn as a plan object", () => {
   const kase = planGen.slice(planGen.indexOf('case "door":'), planGen.indexOf('case "door":') + 400);
   assert.ok(/case "opening":/.test(kase), "opening belongs with door/window: drawn by its host, not on its own");
 });
+// The plan view could only place door/window points: there was no way to put a
+// plain opening on a wall from the Floor Plan. Architecture -> Opening with the
+// plan open, and the plan command line OPENING / OP, now arm the 2D opening
+// tool, which routes through the same hosted path as a door.
+t("the Floor Plan can place a plain opening on a wall", () => {
+  const cmds = read("src/modules/plan/plan-commands.ts");
+  assert.ok(/c\("Place", "OPENING", \["OP", "OPG"\][\s\S]{0,160}?\{ tool: "opening" \}/.test(cmds),
+    "the plan command table needs an OPENING command that arms the opening tool");
+  assert.ok(/type PointKind = [^;]*"opening"/.test(plan),
+    "PointKind must include opening");
+  assert.ok(/opening: \{ type: "opening" \}/.test(plan),
+    "the plan tool -> point mapping must map opening to the opening type");
+  assert.ok(/planPointType === "door" \|\| planPointType === "window" \|\| planPointType === "opening"/.test(plan),
+    "createAuthoredPoint must route opening through the hosted path");
+  assert.ok(/kind: "door" \| "window" \| "opening"/.test(auth),
+    "addHostedOpening must accept the opening kind");
+  const ribbon = read("src/shell/ribbon.ts");
+  assert.ok(/setTool\?\.\("opening"\)/.test(ribbon),
+    "the ribbon Opening button must arm the plan tool when the Floor Plan is open");
+});
 
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`);
 process.exit(fail ? 1 : 0);

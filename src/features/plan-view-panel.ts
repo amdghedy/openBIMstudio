@@ -1388,7 +1388,7 @@ dockSideBtn.title = "Move the docked plan to the bottom edge";
 /* -- Plan modeling state (tools come from ribbon tabs only) -- */
 type PlanMode = "pan" | "select" | "navigate" | "move" | "linear" | "point" | "dim" | "tag" | "text" | "region" | "room";
 type LinearKind = "wall" | "beam" | "strip" | "duct" | "pipe" | "cable-tray" | "conduit" | "mline" | "brace" | "truss" | "insulation";
-type PointKind = "column" | "footing" | "equipment" | "door" | "window";
+type PointKind = "column" | "footing" | "equipment" | "door" | "window" | "opening";
 
 let planMode: PlanMode = "select";
 let planViewUserAdjusted = false;
@@ -4288,11 +4288,14 @@ async function createAuthoredPoint(x: number, z: number) {
     // Doors/windows are hosted: they must land ON a wall. With no wall under
     // the click nothing is placed and the tool stays active so the user can
     // click on a wall (matches the on-canvas hint "click on a wall to insert").
-    if (planPointType === "door" || planPointType === "window") {
+    // Openings are hosted too, but they carry no frame or panel: a plain hole
+    // in the wall (IFCOPENINGELEMENT). Same routing as door/window.
+    if (planPointType === "door" || planPointType === "window" || planPointType === "opening") {
       const kind = planPointType;
+      const label = kind === "door" ? "Door" : kind === "window" ? "Window" : "Opening";
       const r = await (auth as any).addHostedOpening(kind, x, z, elev);
       if (!r?.ok) {
-        footerStatus(`${kind === "door" ? "Door" : "Window"}: click on a wall to insert`);
+        footerStatus(`${label}: click on a wall to insert`);
         return;
       }
       auth.setAuthoringTool("select");
@@ -6127,6 +6130,9 @@ export function setPlanToolFromRibbon(tool: string) {
     // every one of those consumers.
     door: { type: "door" },
     window: { type: "window" },
+    // Plain wall opening: a hole with no frame or panel. Reuses the hosted
+    // path so it cuts the wall in plan and in 3D like a door/window does.
+    opening: { type: "opening" },
   };
   // Remember for Backspace repeat
   try {
@@ -6174,7 +6180,7 @@ export function setPlanToolFromRibbon(tool: string) {
     planPointType = points[tool].type;
     planPointPreset = points[tool].preset ?? null;
     canvasWrap.style.cursor = "crosshair";
-    const hosted = planPointType === "door" || planPointType === "window";
+    const hosted = planPointType === "door" || planPointType === "window" || planPointType === "opening";
     toolHint.textContent = hosted
       ? `${tool} · click ON a wall to insert (hosted) · Esc cancel`
       : `${tool} · click to place · Esc cancel · Backspace repeat`;
