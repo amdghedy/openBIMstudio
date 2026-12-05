@@ -2308,30 +2308,37 @@ export function loadIfcFiles(files: FileList | File[]) {
   }
   void (async () => {
     const loader = (ctx.features as any).appLoader;
+    let expanded: File[] = [];
+    // The prepare overlay is closed BEFORE the queue starts. The queue opens
+    // its own overlay (processQueue -> begin "Linking IFC · N file(s)…",
+    // cancellable); keeping the prepare's begin/finish open across
+    // enqueueIfc() interleaved the two runs, and whichever finished first
+    // closed the other's overlay.
     try {
       try { (await import("./tool-windows")).openToolWindow("import"); } catch { /* */ }
       loader?.begin?.("Preparing IFC…", { cancellable: false });
-      const expanded = await expandIfcSources(list, (msg) => {
+      expanded = await expandIfcSources(list, (msg) => {
         try { loader?.set?.(msg, 0.08); } catch { /* */ }
       });
-      if (!expanded.length) {
-        uiAlert("No IFC models found. For .ifczip, the archive must contain at least one .ifc entry.");
-        return;
-      }
-      const totalMb = expanded.reduce((s, f) => s + f.size, 0) / (1024 * 1024);
-      if (totalMb > ifcSettings.browserSafeMaxMB) {
-        console.warn(
-          `[importer] large IFC payload ${totalMb.toFixed(0)} MB — above browser-safe limit ` +
-          `(${ifcSettings.browserSafeMaxMB} MB); will skip unless allowUnsafeLargeIfc is on`,
-        );
-      }
-      enqueueIfc(expanded);
     } catch (err: any) {
       console.error("[importer] expandIfcSources", err);
       uiAlert(errorMessage(err));
+      expanded = [];
     } finally {
       try { loader?.finish?.(); } catch { /* */ }
     }
+    if (!expanded.length) {
+      uiAlert("No IFC models found. For .ifczip, the archive must contain at least one .ifc entry.");
+      return;
+    }
+    const totalMb = expanded.reduce((s, f) => s + f.size, 0) / (1024 * 1024);
+    if (totalMb > ifcSettings.browserSafeMaxMB) {
+      console.warn(
+        `[importer] large IFC payload ${totalMb.toFixed(0)} MB — above browser-safe limit ` +
+        `(${ifcSettings.browserSafeMaxMB} MB); will skip unless allowUnsafeLargeIfc is on`,
+      );
+    }
+    enqueueIfc(expanded);
   })();
 }
 
