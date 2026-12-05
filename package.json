@@ -133,6 +133,7 @@
     "test:heap-budget": "node tests/heap-budget.test.cjs",
     "test:streaming-budget-wiring": "node tests/streaming-budget-wiring.test.cjs",
     "test:import-cancel-overlay": "node tests/import-cancel-overlay.test.cjs",
+    "test:dwg-parse-cancel": "node tests/dwg-parse-cancel.test.cjs",
     "test:import-timeout": "node tests/import-timeout.test.cjs",
     "test:model-unload-disposal": "node tests/model-unload-disposal.test.cjs",
     "test:ifc-link-limits": "node tests/ifc-link-limits.test.cjs",
