@@ -27,6 +27,14 @@ export type ActiveTool = "select" | "dim-aligned" | "dim-linear" | "tag-category
 
 export interface ToolClickResult {
   newSectionViewId?: string;
+  /** Set with newSectionViewId: the marker a plan canvas should draw. */
+  sectionMarker?: {
+    viewId: string;
+    start: [number, number];
+    end: [number, number];
+    label: string;
+    direction: "left" | "right";
+  };
   created?: Dimension | Tag;
   feedback?: string;
 }
@@ -145,6 +153,13 @@ class ToolStateImpl {
       this.pendingPoint = null;
       return {
         newSectionViewId: sv.id,
+        sectionMarker: {
+          viewId: markerViewId,
+          start: [sx1, sz1],
+          end: [sx2, sz2],
+          label,
+          direction: sv.section?.lookDir === "left" ? "left" : "right",
+        },
         feedback: `Section ${label} created - its marker is drawn in the Views-panel plan, opening view.`,
       };
     }

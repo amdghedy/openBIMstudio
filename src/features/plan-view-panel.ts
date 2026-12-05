@@ -48,8 +48,6 @@ import {
   resolveClickMode,
 } from "./selection-semantics";
 import { buildTagAll, elementAnchor, leaderEnd, pointInBox, tagLabel, textBox, type TagMode } from "../modules/views/plan-tags";
-import { getCallouts } from "../modules/views/annotations";
-import { firstPlanViewId } from "../modules/views/store";
 import {
   areaAtPoint, areaTagLabel, chainLineForPoints, chainSegments, insulationBattingPoints,
   roomAtPoint, roomTagLabel, slopeLabel, slopeOfElement, tagModeLabel,
@@ -1657,21 +1655,25 @@ interface PlanTag {
   mode?: TagMode;
 }
 interface PlanNote { x: number; z: number; text: string; width?: number }
+/** A section marker drawn in this plan: where the cut runs and which way it looks. */
+interface PlanCallout { start: [number, number]; end: [number, number]; label: string; direction: "left" | "right" }
 
 const planTags: PlanTag[] = [];
 const planNotes: PlanNote[] = [];
+const planCallouts: PlanCallout[] = [];
 
 // ── Annotation editing: select / drag / edit / delete / undo / save ──
 type PlanAnno = { kind: "tag"; obj: PlanTag } | { kind: "note"; obj: PlanNote };
 let planAnnoSel: PlanAnno | null = null;
 let planAnnoDrag: { sel: PlanAnno; dx: number; dz: number; before: string; moved: boolean; sx: number; sy: number } | null = null;
 
-function annoSnapshot(): string { return JSON.stringify({ tags: planTags, notes: planNotes }); }
+function annoSnapshot(): string { return JSON.stringify({ tags: planTags, notes: planNotes, callouts: planCallouts }); }
 function restoreAnno(json: string): void {
   try {
     const o = JSON.parse(json);
     planTags.length = 0; planTags.push(...(o.tags ?? []));
     planNotes.length = 0; planNotes.push(...(o.notes ?? []));
+    planCallouts.length = 0; planCallouts.push(...(o.callouts ?? []));
   } catch { /* */ }
   planAnnoSel = null;
   if (currentPlan) renderPlan(currentPlan);
@@ -1685,15 +1687,24 @@ function recordAnno(label: string, before: string): void {
 (ctx.features as any).planAnno = {
   serialize: () => JSON.parse(annoSnapshot()),
   load: (o: any) => {
-    planTags.length = 0; planNotes.length = 0;
-    if (o && typeof o === "object") { planTags.push(...(o.tags ?? [])); planNotes.push(...(o.notes ?? [])); }
+    planTags.length = 0; planNotes.length = 0; planCallouts.length = 0;
+    if (o && typeof o === "object") {
+      planTags.push(...(o.tags ?? []));
+      planNotes.push(...(o.notes ?? []));
+      planCallouts.push(...(o.callouts ?? []));
+    }
     planAnnoSel = null;
     if (currentPlan) renderPlan(currentPlan);
   },
 };
 try {
   const pend = (ctx.features as any).pendingPlanAnno;
-  if (pend) { planTags.push(...(pend.tags ?? [])); planNotes.push(...(pend.notes ?? [])); (ctx.features as any).pendingPlanAnno = undefined; }
+  if (pend) {
+    planTags.push(...(pend.tags ?? []));
+    planNotes.push(...(pend.notes ?? []));
+    planCallouts.push(...(pend.callouts ?? []));
+    (ctx.features as any).pendingPlanAnno = undefined;
+  }
 } catch { /* */ }
 
 // ── Filled / masking regions (BIM: Annotate > Detail > Region) ──
@@ -3544,9 +3555,7 @@ function renderPlan(plan: PlanView) {
   // -- Section markers: drawn where the section was cut, in this plan --
   {
     const SVGNS = "http://www.w3.org/2000/svg";
-    const markerViewId = firstPlanViewId();
-    const callouts = markerViewId ? getCallouts(markerViewId) : [];
-    for (const c of callouts) {
+    for (const c of planCallouts) {
       const [sx, sz] = c.start;
       const [ex, ez] = c.end;
       const dx = ex - sx, dz = ez - sz;
@@ -3554,7 +3563,7 @@ function renderPlan(plan: PlanView) {
       const sign = c.direction === "left" ? 1 : -1;
       const px = (-dz / L) * sign;
       const pz = (dx / L) * sign;
-      const color = c.color || "#dc2626";
+      const color = "#dc2626";
       const strokeW = dimensionWorldStroke(getDimensionStyle()) * 0.8;
       const a2 = screen(sx, sz), b2 = screen(ex, ez);
       const ln = document.createElementNS(SVGNS, "line");
@@ -4615,7 +4624,17 @@ canvasWrap.addEventListener("mousedown", (e) => {
         // The marker is drawn where annotations live: the Views-panel plan and
         // the sheets/PDF built from it (the main canvas renders model geometry
         // only). Say that instead of implying the main canvas shows it.
-        footerStatus("Section created · its marker is in the Views-panel plan · open the view from the Views panel");
+        if (result.sectionMarker) {
+          const before = annoSnapshot();
+          planCallouts.push({
+            start: result.sectionMarker.start,
+            end: result.sectionMarker.end,
+            label: result.sectionMarker.label,
+            direction: result.sectionMarker.direction,
+          });
+          recordAnno(`Section ${result.sectionMarker.label}`, before);
+        }
+        footerStatus(`Section ${result.sectionMarker?.label ?? ""} created · marker placed in this plan · open the view from the Views panel`);
         // The marker is new geometry for this plan: repaint so it appears now
         // instead of on the next unrelated re-render.
         try { if (currentPlan) renderPlan(currentPlan); } catch { /* repaint is best-effort */ }

@@ -100,17 +100,25 @@ const callout = (over = {}) => ({
   });
 
 
-  t("the plan canvas draws the markers for its plan view", () => {
+  t("the plan canvas draws the markers it stored", () => {
     const src = read("src/features/plan-view-panel.ts");
-    assert.ok(/import \{ getCallouts \} from "\.\.\/modules\/views\/annotations"/.test(src), "the plan panel must read the callout store");
-    assert.ok(/import \{ firstPlanViewId \} from "\.\.\/modules\/views\/store"/.test(src), "the plan panel must resolve the same plan view the tool used");
+    assert.ok(/const planCallouts: PlanCallout\[\] = \[\]/.test(src), "the plan keeps its own marker list");
+    assert.ok(/callouts: planCallouts/.test(src), "markers must be part of the plan's annotation snapshot");
+    assert.ok(/planCallouts\.push\(\{\s*\n\s*start: result\.sectionMarker\.start/.test(src), "the pick handler must store the marker the tool reported");
+    assert.ok(/recordAnno\(`Section \$\{result\.sectionMarker\.label\}`/.test(src), "placing a marker must be undoable like other annotations");
     const at = src.indexOf("-- Section markers: drawn where the section was cut");
     assert.ok(at > 0, "the plan renderer must draw section markers");
     const block = src.slice(at, at + 5000);
-    assert.ok(/getCallouts\(markerViewId\)/.test(block), "markers must come from the plan view's callouts");
+    assert.ok(/for \(const c of planCallouts\)/.test(block), "markers must come from the plan's own list");
     assert.ok(/createElementNS\(SVGNS, "line"\)/.test(block), "the cut line must be drawn");
     assert.ok(/createElementNS\(SVGNS, "circle"\)/.test(block), "each end must carry a label bubble");
     assert.ok(/lab\.textContent = c\.label/.test(block), "the marker letter must be drawn");
+  });
+
+  t("the tool reports the marker it created so the canvas can draw it", () => {
+    const src = read("src/modules/views/tools.ts");
+    assert.ok(/sectionMarker\?:/.test(src), "the click result must carry the marker");
+    assert.ok(/sectionMarker: \{\s*\n\s*viewId: markerViewId,/.test(src), "the marker must name its plan view");
   });
 
   t("the store exposes one plan-view resolver shared by tool and panel", () => {
