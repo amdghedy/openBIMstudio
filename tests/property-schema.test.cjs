@@ -12,4 +12,14 @@ ok("tangent = r",Math.abs(by("tangentLength").compute(el)-0.6)<1e-6);
 ok("arc length",Math.abs(by("arcLength").compute(el)-0.6*Math.PI/2)<1e-3);
 ok("bend radius editable",!by("bendRadius").readOnly);
 for(const k of Object.keys(m.SCHEMAS)){if(k==="grid"||k==="level")continue;ok(k+" has Mark+IFC+ElementId",["mark","exportToIfc","elementId"].every(x=>m.SCHEMAS[k].fields.some(y=>y.key===x)))}
+// A plain wall opening (Hosted Opening dialog / Floor Plan Opening tool) had no
+// schema, so its properties panel said "No schema for opening" and the size was
+// not editable after placement.
+const op = m.SCHEMAS.opening;
+ok("opening schema exists", !!op && op.label === "Opening");
+ok("opening exposes editable size and host offset",
+  ["width", "height", "sillHeight", "offsetAlongHost"].every((k) => op && op.fields.some((f) => f.key === k && !f.readOnly)));
+ok("opening has no panel fields (it is a hole, not a door)",
+  !!op && !op.fields.some((f) => ["doorPanel", "windowPanel", "frameThickness"].includes(f.key)));
+
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`);process.exit(fail?1:0);
