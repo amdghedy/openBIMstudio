@@ -11,11 +11,12 @@
   "maxSeconds": 180
  },
  "node": {
-  "_rationale": "Gross-regression tripwires, not tight ratchets. Baselines are the bench/BENCHMARKS.md medians (IFC parse large 212 ms, writer large 92 ms, grid-index build 46 ms / 2000 queries 39 ms at 8000 items, props snapshot 7.2 ms at 5000 elements); budgets sit ~10-25x above them because shared CI runners and loaded machines measure the same code up to ~7x the documented baseline (IFC parse large 1399 ms on a loaded VM, 2026-11-27). A breach means the code got an order of magnitude slower, not that a runner was noisy. Keys are medians of 3 runs on the large tier (or the named tier). authored-boxes: cold pass 322 ms / warm pass 14 ms at 20,000 authored walls (2026-12-05, local medians); budgets 3000/200 ms are the same 10-25x tripwire shape.",
+  "_rationale": "Gross-regression tripwires, not tight ratchets. Baselines are the bench/BENCHMARKS.md medians (IFC parse large 212 ms, writer large 92 ms, grid-index build 46 ms / 2000 queries 39 ms at 8000 items, props snapshot 7.2 ms at 5000 elements); budgets sit ~10-25x above them because shared CI runners and loaded machines measure the same code up to ~7x the documented baseline (IFC parse large 1399 ms on a loaded VM, 2026-11-27). A breach means the code got an order of magnitude slower, not that a runner was noisy. snap-query: 2000 findSnap passes with every mode on and a live anchor (200 ms local median at 20,000 mixed entities, BENCHMARKS.md 11); budget 4000 ms is the same tripwire shape. Keys are medians of 3 runs on the large tier (or the named tier). authored-boxes: cold pass 322 ms / warm pass 14 ms at 20,000 authored walls (2026-12-05, local medians); budgets 3000/200 ms are the same 10-25x tripwire shape.",
   "ifcParseLargeMs": 5000,
   "authoredExportLargeMs": 2000,
   "spatialIndexBuild8000Ms": 1000,
   "spatialIndexQuery2000Ms": 1000,
+  "snapDenseQuery2000Ms": 4000,
   "propsSnapshot5000Ms": 500,
   "authoredBoxesCold20000Ms": 3000,
   "authoredBoxesWarm20000Ms": 200

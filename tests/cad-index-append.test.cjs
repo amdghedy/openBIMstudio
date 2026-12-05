@@ -32,10 +32,13 @@ t("append refuses when the index is not in sync with the list (stale `from`)", (
   const ents = Array.from({ length: 10 }, mkLine); const idx = M.buildIndex(ents, bounds); ents.push(mkLine());
   assert.strictEqual(M.indexAppend(idx, ents, 5), false);
 });
-t("rays stay in the infinite list; large entities go to the big list", () => {
+t("rays stay in the infinite list; large entities leave the fine grid and stay findable", () => {
   const ents = Array.from({ length: 10 }, mkLine); const idx = M.buildIndex(ents, bounds);
   ents.push({ type: "LINE", layer: "0", start: { x: 1, y: 1 }, end: { x: 990, y: 990 } });
-  assert.strictEqual(M.indexAppend(idx, ents, 10), true); assert.ok(idx.big.includes(10));
+  assert.strictEqual(M.indexAppend(idx, ents, 10), true);
+  const coarse = [...idx.bigCells.values()].some((a) => a.includes(10));
+  assert.ok(coarse || idx.huge.includes(10), "the long line must be filed on the coarse level or the huge list");
+  assert.ok(M.queryIndex(idx, 500, 500, 2).includes(10), "and it must still be a candidate where it crosses");
 });
 t("extendBounds: first geometry replaces the blank-drawing placeholder, later geometry unions", () => {
   const ph = { minX: 0, minY: 0, maxX: 100, maxY: 100 }, a = { minX: 0, minY: 0, maxX: 10, maxY: 4 }, b = { minX: 20, minY: -5, maxX: 30, maxY: 1 };

@@ -585,6 +585,17 @@ function modelGroupButton(): HTMLButtonElement {
   );
 }
 
+/**
+ * The site services (toposurface, building pad, property line, site
+ * components) are registered by the lazy module-globals boot step, about
+ * 10 s after the app is ready. A click before that used to toast
+ * "failed". Wait for the module (a no-op once it has loaded) instead.
+ */
+async function siteReady(): Promise<void> {
+  if ((ctx.features as any).propertyLine) return;
+  await import("../modules/module-globals");
+}
+
 function safe(fn: Action, label = "action"): Action {
   return async () => {
     try {
@@ -2216,7 +2227,8 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
     label: "Massing & Site",
     items: () => [
       groupLabel("Topo"),
-      b("topo", "Toposurface", safe(() => {
+      b("topo", "Toposurface", safe(async () => {
+        await siteReady();
         const points = [];
         const N = 8;
         for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) {
@@ -2226,7 +2238,8 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         }
         (ctx.features as any).toposurface.build({ points });
       }, "Toposurface"), { title: "Create TIN toposurface from sample points" }),
-      b("topo", "Building Pad", safe(() => {
+      b("topo", "Building Pad", safe(async () => {
+        await siteReady();
         (ctx.features as any).buildingPad.build({
           outline: [
             { x: 2, z: 2 }, { x: 6, z: 2 }, { x: 6, z: 6 }, { x: 2, z: 6 },
@@ -2238,7 +2251,8 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       }, "Building pad"), { title: "Create building pad with cut/fill slopes" }),
       sep(),
       groupLabel("Property"),
-      b("property", "Property Line", safe(() => {
+      b("property", "Property Line", safe(async () => {
+        await siteReady();
         (ctx.features as any).propertyLine.build({
           origin: { x: 0, z: 0 },
           segments: [
@@ -2251,22 +2265,28 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       }, "Property line"), { title: "Create property line from bearings + distances" }),
       sep(),
       groupLabel("Site"),
-      b("parking", "Parking", safe(() => {
+      b("parking", "Parking", safe(async () => {
+        await siteReady();
         (ctx.features as any).siteComponent.build({ type: "parking", position: { x: 5, z: 5 }, elevation: 0.3 });
       }, "Parking"), { title: "Place parking component" }),
-      b("tree", "Planting", safe(() => {
+      b("tree", "Planting", safe(async () => {
+        await siteReady();
         (ctx.features as any).siteComponent.build({ type: "tree", position: { x: 8, z: 4 }, elevation: 0.3 });
       }, "Tree"), { title: "Place a tree" }),
-      b("tree", "Shrub", safe(() => {
+      b("tree", "Shrub", safe(async () => {
+        await siteReady();
         (ctx.features as any).siteComponent.build({ type: "shrub", position: { x: 7, z: 4 }, elevation: 0.3 });
       }, "Shrub"), { title: "Place a shrub" }),
-      b("bench", "Bench", safe(() => {
+      b("bench", "Bench", safe(async () => {
+        await siteReady();
         (ctx.features as any).siteComponent.build({ type: "bench", position: { x: 4, z: 7 }, elevation: 0.3, rotation: Math.PI / 2 });
       }, "Bench"), { title: "Place a bench" }),
-      b("lightpole", "Light Pole", safe(() => {
+      b("lightpole", "Light Pole", safe(async () => {
+        await siteReady();
         (ctx.features as any).siteComponent.build({ type: "lightpole", position: { x: 1, z: 1 }, elevation: 0.3 });
       }, "Light pole"), { title: "Place a light pole" }),
-      b("fire", "Fire Hydrant", safe(() => {
+      b("fire", "Fire Hydrant", safe(async () => {
+        await siteReady();
         (ctx.features as any).siteComponent.build({ type: "firehydrant", position: { x: 0, z: 5 }, elevation: 0.3 });
       }, "Fire hydrant"), { title: "Place a fire hydrant" }),
       sep(),

@@ -178,5 +178,43 @@ t("one-shot override is consumed at the three snap-pick sites", () => {
   assert.ok(src.includes("resolveCadOverrideKeys"), "keydown handler must resolve override keys");
   assert.ok(src.includes("armCadSnapOverride"), "override arming must exist");
 });
+// ── PERPENDICULAR reach, hatch references and the single key-point pass ────
+// findSnap used to rebuild every candidate entity's key points and re-tessellate its
+// segments once per snap kind, and it ran a second, fromPt-anchored wide query for
+// PERPENDICULAR whose results `consider` then rejected. Both are gone (Phase 3 item 3,
+// pointer-move cost). These cases pin what the cheaper shape must still produce.
+t("perpendicular reaches a segment far from the anchor", () => {
+  const ents = [
+    { type: "LINE", layer: "0", start: { x: 0, y: 0 }, end: { x: 2000, y: 0 } },
+    { type: "LINE", layer: "0", start: { x: 0, y: 900 }, end: { x: 2000, y: 900 } },
+  ];
+  const ix = M.buildIndex(ents, { minX: -10, minY: -10, maxX: 2010, maxY: 910 });
+  // The anchor sits on the far wall; the foot that matters is 900 units away from it.
+  const s = M.findSnap(ix, ents, 1000, 0.4, 2, ["perpendicular"], undefined, { x: 1000, y: 900 });
+  assert.ok(s, "expected a perpendicular snap");
+  assert.strictEqual(s.kind, "perpendicular");
+  assert.ok(Math.abs(s.x - 1000) < 1e-9 && Math.abs(s.y) < 1e-9, JSON.stringify(s));
+});
+t("perpendicular offers a hatch boundary under the cursor", () => {
+  const ring = [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 200 }, { x: 0, y: 200 }];
+  const ents = [
+    { type: "LWPOLYLINE", layer: "H", closed: true, hatch: { solid: true, loops: [ring] }, points: ring },
+    { type: "LINE", layer: "0", start: { x: 100, y: 900 }, end: { x: 100, y: 950 } },
+  ];
+  const ix = M.buildIndex(ents, { minX: -10, minY: -10, maxX: 210, maxY: 960 });
+  // The anchor is 900 units above the hatch: only a cursor-side candidate set can see it.
+  const s = M.findSnap(ix, ents, 100, 0.5, 2, ["perpendicular"], undefined, { x: 100, y: 900 });
+  assert.ok(s, "expected a perpendicular snap onto the hatch edge");
+  assert.strictEqual(s.kind, "perpendicular");
+  assert.ok(Math.abs(s.x - 100) < 1e-9 && Math.abs(s.y) < 1e-9, JSON.stringify(s));
+});
+t("extension still fires now that key points are built once", () => {
+  const ents = [{ type: "LINE", layer: "0", start: { x: 0, y: 0 }, end: { x: 100, y: 0 } }];
+  const ix = M.buildIndex(ents, { minX: -10, minY: -10, maxX: 210, maxY: 10 });
+  const s = M.findSnap(ix, ents, 101.5, 0.5, 2, ["extension"]);
+  assert.ok(s, "expected an extension snap");
+  assert.strictEqual(s.kind, "extension");
+  assert.ok(Math.abs(s.x - 101.5) < 1e-9 && Math.abs(s.y) < 1e-9, JSON.stringify(s));
+});
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`);
 process.exit(fail ? 1 : 0);

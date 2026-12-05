@@ -74,6 +74,11 @@ async function calibrate(page: Page, box: { x: number; y: number; width: number;
 }
 
 test('2D-6 per-viewport freeze: one layer hidden in one viewport only', async ({ page }, testInfo) => {
+  // This spec opens the Drawing Editor, draws, does pixel checks and saves a
+  // DXF; on a loaded CI runner (the blocking suite measured an 8.1 min slow
+  // file on the same run) the 60 s default expired inside the QSAVE download
+  // wait, twice. The pixel assertions are unchanged; only the budget is.
+  test.setTimeout(180000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String((e as Error).stack || e)));
   await page.goto('/');
