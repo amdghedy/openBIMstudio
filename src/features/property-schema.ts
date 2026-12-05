@@ -482,6 +482,40 @@ export const SCHEMAS: Partial<Record<ElementType, ElementSchema>> = {
     ],
   },
 
+  // A plain wall opening: a hole with no frame and no panel. It is authored by
+  // the Hosted Opening dialog and by the Floor Plan Opening tool, so it needs
+  // its own schema or its properties panel says "No schema for opening" and
+  // the size cannot be edited after placement.
+  opening: {
+    type: "opening",
+    label: "Opening",
+    icon: "opening",
+    groups: [DIMENSIONS, CONSTRUCTION, CONSTRAINTS, IDENTITY, MATERIALS],
+    fields: [
+      num("width", "Width", DIMENSIONS, 0.05, 0.9),
+      num("height", "Height", DIMENSIONS, 0.05, 2.1),
+      num("sillHeight", "Sill height", CONSTRAINTS, 0.05, 0),
+      num("offsetAlongHost", "Offset along wall", CONSTRAINTS, 0.05, 0),
+      {
+        key: "openingKind",
+        label: "Opening use",
+        group: CONSTRUCTION,
+        type: "select",
+        target: "properties",
+        options: [
+          { value: "generic", label: "Generic" },
+          { value: "penetration", label: "MEP penetration" },
+          { value: "passage", label: "Passage / cased opening" },
+        ],
+        default: "generic",
+      },
+      nameField(),
+      typeMarkField(),
+      commentsField(),
+      colorField(),
+    ],
+  },
+
   window: {
     type: "window",
     label: "Window",

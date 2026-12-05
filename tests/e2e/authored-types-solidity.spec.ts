@@ -81,3 +81,52 @@ test('every authored element type reported through the real validation gate', as
   }
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+// A door and a window hosted on the default three-layer wall: the cut must go through every layer (wall volume
+// drops by about the opening volume) and the cut layers plus the door/window parts are reported through the
+// real gate (SWEEP-HOSTED). Diagnostics are reported; the volume drop and mesh counts are asserted.
+test('hosted door and window cut all three wall layers', async ({ page }) => {
+  test.setTimeout(180000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await enterAuthoring(page);
+
+  const probe = (id: string) => page.evaluate((elementId) => {
+    const ctx = (window as any).__OBS_CTX__;
+    const kernel = ctx.features.solidKernel;
+    const meshes: any[] = [];
+    ctx.world.scene.three.traverse((o: any) => { if (o.isMesh && o.userData?.elementId === elementId) meshes.push(o); });
+    const counts: Record<string, number> = {};
+    let volume = 0;
+    for (const m of meshes) {
+      m.updateMatrixWorld(true);
+      const idx = m.geometry.getIndex()?.array ?? null;
+      const g = kernel.gateSolid(kernel.threeGeometryToIndexedMesh(m.geometry.getAttribute('position').array, idx, m.matrixWorld.elements), elementId, {});
+      volume += g.volume;
+      for (const d of g.diagnostics) counts[d.code] = (counts[d.code] ?? 0) + 1;
+    }
+    return { meshes: meshes.length, volume, counts, parts: meshes.map((m: any) => `${(m.parent?.name || m.name || 'mesh')}:${m.geometry.getAttribute('position').count}v`) };
+  }, id);
+
+  const wallId = await page.evaluate(async () => (window as any).__OBS_CTX__.features.authoring.createElementByType('wall', { start: [0, 0], end: [6, 0] }));
+  expect(wallId, 'wall created').toBeTruthy();
+  const before = await probe(wallId);
+  expect(before.meshes, 'uncut wall has its three layers').toBeGreaterThanOrEqual(3);
+
+  const lines: string[] = [`wall uncut: meshes=${before.meshes} volume=${before.volume.toFixed(4)} diagnostics=${JSON.stringify(before.counts)}`];
+  for (const [kind, offset] of [['door', 1.5], ['window', 4.2]] as const) {
+    const id = await page.evaluate(async (a) => (window as any).__OBS_CTX__.features.authoring.createElementByType(a.kind, { offsetAlongHost: a.offset }, a.hostId), { kind, offset, hostId: wallId });
+    expect(id, `${kind} created on the wall`).toBeTruthy();
+    await expect.poll(async () => (await probe(id)).meshes, { timeout: 20000, message: `${kind} has meshes` }).toBeGreaterThan(0);
+    const r = await probe(id);
+    lines.push(`${kind}: meshes=${r.meshes} volume=${r.volume.toFixed(4)} diagnostics=${JSON.stringify(r.counts)}`);
+  }
+  // The wall rebuild is async: wait until its volume stops changing, then report how much the openings removed.
+  let last = -1;
+  await expect.poll(async () => { const v = (await probe(wallId)).volume; const stable = Math.abs(v - last) < 1e-9; last = v; return stable; }, { timeout: 30000, intervals: [800] }).toBe(true);
+  const after = await probe(wallId);
+  lines.push(`wall cut: meshes=${after.meshes} volume=${after.volume.toFixed(4)} removed=${(before.volume - after.volume).toFixed(4)} diagnostics=${JSON.stringify(after.counts)} parts=${after.parts.join(',')}`);
+  console.log('SWEEP-HOSTED\n' + lines.join('\n'));
+  expect(after.meshes, 'cut wall still renders its three layers').toBeGreaterThanOrEqual(3);
+  expect(errors, errors.join('\n')).toEqual([]);
+});

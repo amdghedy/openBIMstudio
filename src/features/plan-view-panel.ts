@@ -83,6 +83,8 @@ import {
   generatePlanView,
   listAvailableLevels,
 } from "../modules/drawings/plan-generator";
+import { mergePlanExtras } from "../modules/drawings/plan-extras-view";
+import { computePlanExtrasForPlan } from "../modules/bim-gaps/m3-register";
 import {
   computePlanDockLayout,
   parsePlanDockMode,
@@ -2492,6 +2494,7 @@ function divider() {
    ------------------------------------------------------------------------- */
 const STYLE = {
   cut:       { stroke: "#111827", width: 2.2, dash: "" },
+  fine:      { stroke: "#111827", width: 0.7, dash: "" },
   overhead:  { stroke: "#6b7280", width: 1.0, dash: "6 4" },
   below:     { stroke: "#9ca3af", width: 0.8, dash: "3 4" },
   grid:      { stroke: "#b91c1c", width: 1.0, dash: "24 4 4 4" },
@@ -3154,7 +3157,7 @@ function renderPlan(plan: PlanView) {
       "text-anchor",
       t.anchor === "end" ? "end" : t.anchor === "middle" ? "middle" : "start",
     );
-    el.setAttribute("fill", t.kind === "grid" ? "#a04a4a" : "#1a1a1a");
+    el.setAttribute("fill", t.color ?? (t.kind === "grid" ? "#a04a4a" : "#1a1a1a"));
     el.setAttribute("font-weight", t.kind === "grid" ? "600" : "400");
     el.setAttribute("dominant-baseline", "central");
     el.textContent = t.text;
@@ -3896,7 +3899,7 @@ async function createAuthoredLinear(x1: number, z1: number, x2: number, z2: numb
     try { authoredCache = (await import("./authoring")).getElements(); } catch { /* */ }
     // Soft refresh without full loading flash when chaining
     try {
-      const plan = await generatePlanView({
+      let plan = await generatePlanView({
         levelName: selected.name,
         levelElevation: selected.elevation,
         cutHeight,
@@ -3908,6 +3911,7 @@ async function createAuthoredLinear(x1: number, z1: number, x2: number, z2: numb
         includeBelow: true,
         maxSegments: 250_000,
       });
+      plan = withPlanExtras(plan, selected.elevation);
       currentPlan = plan;
       renderPlan(plan);
       applyCadUnderlay();
@@ -5731,6 +5735,32 @@ async function runRegenerate(): Promise<void> {
   }
 }
 
+/**
+ * R2 — merge the M3 plan symbols (stair treads + UP arrow, railing
+ * double-lines, room tags, door/window marks) into a freshly generated
+ * plan. The base generator draws those categories as thin boxes; the
+ * extras replace them. Never throws: on any failure the base plan is
+ * shown unchanged. Underlay plans are left alone — annotation does not
+ * belong on the greyed level below.
+ */
+function withPlanExtras(plan: PlanView, levelElevation: number): PlanView {
+  try {
+    const extras = computePlanExtrasForPlan({
+      levelElevation,
+      cutHeight,
+      topHeight: planViewRangeTop,
+      bottomDepth: planViewRangeBottom,
+      viewDepth: planViewRangeDepth,
+      scale: planViewScale,
+    });
+    if (!extras) return plan;
+    return mergePlanExtras(plan, extras, planViewScale);
+  } catch (err) {
+    console.warn("[plan] plan extras failed, showing base plan", err);
+    return plan;
+  }
+}
+
 async function regenerateNow() {
   if (generating) return;
   generating = true;
@@ -5741,7 +5771,7 @@ async function regenerateNow() {
   try {
     const levels = listAvailableLevels();
     const selected = levels[Number(levelSelect.value) || 0] ?? levels[0];
-    const plan = await generatePlanView({
+    let plan = await generatePlanView({
       levelName: selected.name,
       levelElevation: selected.elevation,
       cutHeight,
@@ -5756,6 +5786,7 @@ async function regenerateNow() {
       },
     });
     if (cancelHandle.cancelled) return;
+    plan = withPlanExtras(plan, selected.elevation);
     currentPlan = plan;
     // G9: Underlay "Below" — generate the level underneath (cached by
     // level + cut params) before the render so renderPlan can draw it.

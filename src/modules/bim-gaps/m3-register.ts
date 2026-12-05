@@ -62,6 +62,28 @@ export function computePlanExtras(def: Any): PlanExtras | null {
   return planExtras({ elements: elements(), rooms: roomsFor(def), cutElevation: b.cut, bandLow: b.low, bandHigh: b.high, scale: def.scale || 100, kind: def.kind === "rcp" ? "rcp" : "plan", options: getPlanOptions() });
 }
 
+/**
+ * R2 — same extras as computePlanExtras, for callers that have a level and
+ * a view range but no ViewDef (the interactive main plan canvas, which
+ * renders a PlanView directly instead of going through the view pipeline).
+ */
+export function computePlanExtrasForPlan(input: {
+  levelElevation: number; cutHeight: number; topHeight?: number;
+  bottomDepth?: number; viewDepth?: number; scale?: number;
+}): PlanExtras | null {
+  return computePlanExtras({
+    plan: {
+      levelElevation: input.levelElevation,
+      cutHeight: input.cutHeight,
+      topHeight: input.topHeight,
+      bottomDepth: input.bottomDepth,
+      viewDepth: input.viewDepth,
+    },
+    scale: input.scale ?? 100,
+    kind: "plan",
+  });
+}
+
 const POCHE: Record<string, string> = { wall: "#6b7280", slab: "#6b7280", roof: "#6b7280", column: "#6b7280", footing: "#6b7280" };
 const pocheFor = (type: string) => POCHE[type] ?? "#9ca3af";
 const LIGHT = { ...DEFAULT_STYLES, outline: { color: "#374151", widthPt: 0.18, dash: null }, crease: { color: "#6b7280", widthPt: 0.12, dash: null } };
