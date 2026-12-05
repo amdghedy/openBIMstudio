@@ -540,3 +540,74 @@ Back-to-back, same machine and harness (`node bench/probe-boxselect-decomp.mjs`,
 | this change | 0.1 / 0 / 0 / 0 / 0.1 ms | 36.5 / 11 / 10.6 / 10.3 / 10.4 ms |
 
 Scope: authored-only selections. Selections that include IFC/fragment items still clear and re-highlight as before.
+
+## 11. Two-level CAD spatial index and the snap hot path (2026-12-05, this pass)
+
+Phase 3 item 3 (CAD rendering and snapping optimization). Two separate costs, both on the
+per-pointer-move path.
+
+**11.1 The broad phase had a flat list of large entities.** `buildIndex` filed any entity
+spanning more than 8×8 fine cells into a flat `big` array, and *every* query walked that
+array end to end before filtering. Large entities are exactly the ones a real drawing has
+most of (walls, hatch boundaries, block outlines), so `queryIndex`, `queryIndexBox`,
+`pickEntity` and `findSnap` all degraded with the number of long entities rather than with
+what was near the cursor. Entities now live on a second grid 8× coarser, and only entities
+spanning more than 8×8 *coarse* cells (drawing-scale boundaries) stay in a flat `huge` list.
+
+`node bench/probe-big.cjs`, 20,000 entities in a 300×300 frame, `queryIndex` p50/p95:
+
+| build | large entities | queryIndex p50 / p95 |
+|---|---|---|
+| main ce65fab2 | 10,252 on the flat list | 0.837 / 1.655 ms |
+| this change | 0 on a flat list (1,024 coarse cells) | 0.014 / 0.045 ms |
+
+The same drawing with no large entity measures 0.0035 ms before and after, so the change
+costs the easy case nothing.
+
+**11.2 `findSnap` rebuilt its candidates once per snap kind.** Every pointer move rebuilt
+each candidate entity's key points twice (once for the general pass, once for EXTENSION),
+re-tessellated every entity's segments once per pass (intersection, perpendicular, parallel),
+allocated a fresh `Set` of the mode list, and ran a second fromPt-anchored wide query for
+PERPENDICULAR whose candidates `consider` then rejected — a foot inside the aperture is on a
+segment inside the aperture, so the entities under the cursor were already the complete set.
+
+Back to back, same machine, `node bench/probe-snap-default.cjs` (the bench's own metric:
+2,000 `findSnap` passes with a live anchor over 20,000 mixed entities, three runs each):
+
+| build | 2,000 default-mode snaps | per move | 500 all-mode snaps (PARALLEL on) |
+|---|---|---|---|
+| main ce65fab2 | 18,818 / 18,919 / 18,817 ms | ~9.4 ms | 6,478 / 6,318 / 5,900 ms |
+| this change | 452 / 324 / 253 ms | ~0.13–0.23 ms | 1,639 / 1,508 / 1,478 ms |
+
+Default snap modes are what a drawing command runs (PARALLEL is off by default), so the
+first column is the number a user feels: ~9 ms of pure script per mouse move at 20,000
+entities, now ~0.2 ms.
+
+**11.3 Equivalence, not just speed.** `node bench/probe-index-equiv.cjs` dumps 400 point
+queries, 200 window queries and 400 `findSnap` results (half with an anchor, every snap mode
+on) from a fixture that exercises all three index levels. Old and new builds produce
+**0 differences**. The candidate set is unchanged; only the work to produce it changed.
+
+Deliberate behaviour deltas, both narrow:
+
+- PERPENDICULAR now also offers a hatch boundary under the cursor. It used to see hatch
+  edges only when the anchor happened to be within 40 apertures of them, which made the same
+  snap appear or vanish depending on where the previous point was.
+- Candidate order inside one query can differ for large entities (they come off the coarse
+  grid instead of one list). `queryIndexBox` sorts, and `pickEntities` sorts by distance, so
+  nothing downstream depends on it; `pickEntity` keeps its own nearest-wins scan.
+
+Known gap found while measuring, **not** introduced or fixed here: EXTENSION only fires while
+the cursor is within one aperture of the entity's bounding box, because extension candidates
+come from the same aperture query. Projecting past an endpoint from further away returns
+nothing, in both builds (`probe-index-equiv.cjs` records `extensionBeyondEndpoint: null`).
+
+- Unit tests: `tests/cad-spatial-index-levels.test.cjs` (brute-force oracle for
+  `queryIndex` / `queryIndexBox` / `indexAppend` over a fixture with fine, coarse, huge and
+  infinite entities) plus three cases in `tests/cad-snap-a15.test.cjs` (perpendicular reach,
+  the hatch reference, extension after the single key-point pass).
+  `tests/cad-index-append.test.cjs` now asserts the long entity is findable and off the fine
+  grid rather than in the removed `big` array.
+- Budget gate: suite `snap-query` in `bench/bench-node.mjs`, `snapDenseQuery2000Ms` 4000 in
+  `scripts/budget.json` (measured 259.5 ms median, ~15× tripwire), wired in
+  `bench/check-budgets.mjs` and covered by `tests/perf-budget-gate.test.cjs`.
