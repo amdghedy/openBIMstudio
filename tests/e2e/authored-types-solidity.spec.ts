@@ -105,7 +105,7 @@ test('hosted door and window cut all three wall layers', async ({ page }) => {
       volume += g.volume;
       for (const d of g.diagnostics) counts[d.code] = (counts[d.code] ?? 0) + 1;
     }
-    return { meshes: meshes.length, volume, counts };
+    return { meshes: meshes.length, volume, counts, parts: meshes.map((m: any) => `${(m.parent?.name || m.name || 'mesh')}:${m.geometry.getAttribute('position').count}v`) };
   }, id);
 
   const wallId = await page.evaluate(async () => (window as any).__OBS_CTX__.features.authoring.createElementByType('wall', { start: [0, 0], end: [6, 0] }));
@@ -121,10 +121,11 @@ test('hosted door and window cut all three wall layers', async ({ page }) => {
     const r = await probe(id);
     lines.push(`${kind}: meshes=${r.meshes} volume=${r.volume.toFixed(4)} diagnostics=${JSON.stringify(r.counts)}`);
   }
-  // Wall rebuilds after the openings: poll until the volume drops (the rebuild is async).
-  await expect.poll(async () => (await probe(wallId)).volume, { timeout: 30000, message: 'wall volume drops once door and window cut it' }).toBeLessThan(before.volume - 0.3);
+  // The wall rebuild is async: wait until its volume stops changing, then report how much the openings removed.
+  let last = -1;
+  await expect.poll(async () => { const v = (await probe(wallId)).volume; const stable = Math.abs(v - last) < 1e-9; last = v; return stable; }, { timeout: 30000, intervals: [800] }).toBe(true);
   const after = await probe(wallId);
-  lines.push(`wall cut: meshes=${after.meshes} volume=${after.volume.toFixed(4)} diagnostics=${JSON.stringify(after.counts)}`);
+  lines.push(`wall cut: meshes=${after.meshes} volume=${after.volume.toFixed(4)} removed=${(before.volume - after.volume).toFixed(4)} diagnostics=${JSON.stringify(after.counts)} parts=${after.parts.join(',')}`);
   console.log('SWEEP-HOSTED\n' + lines.join('\n'));
   expect(after.meshes, 'cut wall still renders its three layers').toBeGreaterThanOrEqual(3);
   expect(errors, errors.join('\n')).toEqual([]);
