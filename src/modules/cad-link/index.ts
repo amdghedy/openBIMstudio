@@ -233,7 +233,6 @@ export async function readDwg(
 ): Promise<{ doc: DxfDocument; summary: string }> {
   assertFileAllowed("dwg", file.name, file.size, await readHead(file, 32));
   const bytes = await file.arrayBuffer();
-  if (generation !== dwgGeneration) throw dwgCancelledError(file.name);
   const id = ++nextParseId;
   const run = (): Promise<{ doc: DxfDocument; summary: string }> =>
     generation !== dwgGeneration

@@ -35,13 +35,12 @@ t("the reading overlay offers Cancel wired to cancelDwgParses", () => {
 });
 
 t("a parse started before the click cannot run on the fresh worker", () => {
-  assert.ok(
-    /if \(generation !== dwgGeneration\) throw dwgCancelledError\(file\.name\);/.test(cadLink),
-    "readDwg must refuse a stale generation before it posts to the worker",
-  );
+  // The stale check lives inside run(), which is what posts to the worker: the
+  // guard -> arrayBuffer -> post adjacency itself must stay untouched
+  // (tests/file-guard.test.cjs pins that sequence).
   assert.ok(
     /generation !== dwgGeneration\s*\?\s*Promise\.reject\(dwgCancelledError\(file\.name\)\)/.test(cadLink),
-    "a queued parse must fail fast when the generation is stale",
+    "a parse whose generation is stale must fail before it posts to the worker",
   );
 });
 
