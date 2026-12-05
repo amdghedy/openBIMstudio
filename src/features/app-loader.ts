@@ -49,7 +49,14 @@ class AppLoader {
     ov.style.cssText =
       "position:fixed;inset:0;z-index:99998;display:none;" +
       "align-items:center;justify-content:center;background:rgba(8,9,12,.72);" +
-      "backdrop-filter:blur(6px);cursor:progress;user-select:none";
+      "backdrop-filter:blur(6px);cursor:progress;user-select:none;" +
+      // begin() locks the shell with pointer-events:none on <body>, which this
+      // overlay is a child of, so without this line the overlay and its Cancel
+      // button inherit pointer-events:none and no click can reach them
+      // (measured: document.elementFromPoint at the button centre returned the
+      // document root, and a real mouse click did nothing while the button
+      // looked perfectly normal on screen).
+      "pointer-events:auto;";
 
     const card = document.createElement("div");
     card.style.cssText =
