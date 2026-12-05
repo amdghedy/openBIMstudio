@@ -237,6 +237,13 @@ export interface SketchOptions {
   elevation?: number;
   /** Label for the generated parameters. */
   label?: string;
+  /**
+   * The shape is a VOID: it cuts the family's solids instead of adding one.
+   * The engine subtracts it from its sibling parts at build time
+   * (`subtractVoids` in parametric-engine.ts), so the family must already have
+   * a solid to cut.
+   */
+  void?: boolean;
 }
 
 /** Ray-casting point-in-polygon (points exactly on an edge count as outside, which is what we want for holes). */
@@ -311,6 +318,12 @@ export function addShapeToFamily(def: FamilyDefinition, shape: ShapeInput, opts:
   if (!(opts.depth > 0) || !Number.isFinite(opts.depth) || opts.depth > 1000) return { ok: false, errors: ["Depth must be a positive length of at most 1000 m."] };
   const elev = opts.elevation ?? 0;
   if (!Number.isFinite(elev)) return { ok: false, errors: ["Elevation must be a number."] };
+  // A void only cuts: it needs a solid part already in the family, and the
+  // engine subtracts it at build time. Refuse it up front instead of writing a
+  // void that nothing can cut.
+  const hasSolid = !!def.geometry && !(def.geometry.kind === "custom" && !def.geometry.builder)
+    && (def.geometry.kind !== "composed" || def.geometry.parts.some((p) => (p as { kind: string }).kind !== "void"));
+  if (opts.void && !hasSolid) return { ok: false, errors: ["A void needs a solid to cut: add the solid part first, then draw the void."] };
   const names = new Set(def.parameters.map((p) => p.name));
   const take = (base: string) => { const n = uniqueName(names, base); names.add(n); return n; };
   const label = opts.label ? ` (${opts.label})` : "";
@@ -351,9 +364,13 @@ export function addShapeToFamily(def: FamilyDefinition, shape: ShapeInput, opts:
     sizeParams.push(r, a0, a1); area = v.area;
     part = { kind: "extrusion", profile: { kind: "arc", r: { ref: r }, startAngle: { ref: a0 }, endAngle: { ref: a1 }, segments: 64 }, depth: { ref: depthParam }, transform: { rotate: rot as any, translate: [{ const: round6(shape.cx) }, lift, { const: round6(shape.cy) }] } } as FamilyGeometrySpec;
   }
+  // A void is the same extrusion, wrapped so the engine treats it as a cutter.
+  // A void is an extended geometry kind, which a family carries at runtime
+  // (parametric-engine builds `family.geometry as ExtendedGeometrySpec`).
+  const partSpec = (opts.void ? { kind: "void", solid: part } : part) as FamilyGeometrySpec;
   const geometry: FamilyGeometrySpec = def.geometry && !(def.geometry.kind === "custom" && !def.geometry.builder)
-    ? (def.geometry.kind === "composed" ? { kind: "composed", parts: [...def.geometry.parts, part] } : { kind: "composed", parts: [def.geometry, part] })
-    : part;
+    ? (def.geometry.kind === "composed" ? { kind: "composed", parts: [...def.geometry.parts, partSpec] } : { kind: "composed", parts: [def.geometry, partSpec] })
+    : partSpec;
   return { ok: true, family: { ...def, parameters: [...def.parameters, ...params], geometry, builtIn: false }, depthParam, elevationParam: elevParam, area, sizeParams };
 }
 

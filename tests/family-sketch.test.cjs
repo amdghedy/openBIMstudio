@@ -7,7 +7,7 @@ const out = fs.mkdtempSync(path.join(__dirname, "..", ".sketch-test-"));
 fs.writeFileSync(path.join(out, "package.json"), '{"type":"commonjs"}'); // the repo is "type": "module"
 process.on("exit", () => { try { fs.rmSync(out, { recursive: true, force: true }); } catch { /* */ } });
 const build = (files) => { try { execSync(`npx tsc ${files} --outDir ${out} --module commonjs --target es2020 --skipLibCheck --moduleResolution node --esModuleInterop`, { stdio: "pipe" }); } catch (e) { /* type errors from missing packages locally still emit */ } };
-build("src/modules/families/sketch-core.ts src/modules/families/parametric-geometry.ts");
+build("src/modules/families/sketch-core.ts src/modules/families/parametric-geometry.ts src/modules/families/parametric-engine.ts");
 const find = (n) => { const w = (d) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) { const r = w(p); if (r) return r; } else if (f.name === n) return p; } }; return w(out); };
 const S = require(find("sketch-core.js"));
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
@@ -72,6 +72,15 @@ const pr2 = S.addShapeToFamily(pr.family, { kind: "rect", cx: 0, cy: 0, width: 1
 ok(pr2.sizeParams.join() === "sketchWidth2,sketchLength2", "unique size parameter names");
 const nr = S.newFamilyFromSketch({ id: "u.r", name: "Pad", shape: { kind: "rect", cx: 0, cy: 0, width: 2, length: 1 }, depth: 0.1 });
 ok(nr.ok && nr.family.geometry.kind === "extrusion", "new family from a parametric rect");
+// ---- void: a sketched void is a cutter, so it needs a solid to cut
+const bare = { id: "f0", name: "Bare", category: "generic", ifcEntity: "IfcBuildingElementProxy", schemaVersion: 1, builtIn: false,
+  parameters: [], types: [], geometry: { kind: "custom", builder: "" } };
+const noCut = S.addShapeToFamily(bare, { kind: "rect", cx: 0, cy: 0, width: 1, length: 1 }, { depth: 1, void: true });
+ok(!noCut.ok && /needs a solid/i.test(noCut.errors.join()), "a void is refused when the family has no solid to cut");
+const vSpec = S.addShapeToFamily(base, { kind: "rect", cx: 0, cy: 0, width: 1, length: 1 }, { depth: 1, void: true });
+ok(vSpec.ok && vSpec.family.geometry.kind === "composed", "a void joins the family as a composed part");
+ok(vSpec.family.geometry.parts.some((p) => p.kind === "void" && p.solid && p.solid.kind === "extrusion"), "the void part wraps the sketched extrusion");
+ok(vSpec.family.geometry.parts.some((p) => p.kind !== "void"), "the solid part stays beside the void");
 
 // ---- real geometry (needs the real three.js; skipped locally where only a stub is installed)
 let THREE = null; try { THREE = require("three"); if (typeof THREE.ExtrudeGeometry !== "function" || typeof THREE.Box3 !== "function") THREE = null; } catch { THREE = null; }
@@ -100,5 +109,30 @@ if (THREE) {
   const holed = S.newFamilyFromSketch({ id: "u.h", name: "H", points: outerSq, holes: [[[1, 1], [2, 1], [2, 2], [1, 2]]], depth: 1 });
   const cnt = (f) => { const g = G.buildParametricGeometry(f.family.geometry, params(f.family)); let c = 0; g.traverse((m) => { if (m.geometry) c += m.geometry.attributes.position.count; }); return c; };
   ok(cnt(holed) > cnt(solid), "hole adds wall geometry");
+  // void: the sketched void really cuts the family solid (the engine subtracts it)
+  const E = require(find("parametric-engine.js"));
+  const vol = (obj) => {
+    let v = 0; obj.updateMatrixWorld(true);
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    obj.traverse((m) => {
+      if (!m.isMesh || !m.geometry) return;
+      const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry;
+      const p = g.attributes.position;
+      for (let i = 0; i + 2 < p.count; i += 3) {
+        a.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld);
+        b.fromBufferAttribute(p, i + 1).applyMatrix4(m.matrixWorld);
+        c.fromBufferAttribute(p, i + 2).applyMatrix4(m.matrixWorld);
+        v += a.dot(b.clone().cross(c)) / 6;
+      }
+    });
+    return Math.abs(v);
+  };
+  const solidFam = S.newFamilyFromSketch({ id: "u.v0", name: "V0", shape: { kind: "rect", cx: 0, cy: 0, width: 2, length: 2 }, depth: 1 });
+  near(vol(E.buildExtendedGeometry(solidFam.family.geometry, params(solidFam.family))), 4, 1e-4);
+  const voided = S.addShapeToFamily(solidFam.family, { kind: "rect", cx: 0, cy: 0, width: 1, length: 1 }, { depth: 1, void: true });
+  ok(voided.ok, "a void can be added to a family that has a solid");
+  near(vol(E.buildExtendedGeometry(voided.family.geometry, params(voided.family))), 3, 1e-3);
+  const halfDepth = S.addShapeToFamily(solidFam.family, { kind: "rect", cx: 0, cy: 0, width: 1, length: 1 }, { depth: 0.5, void: true });
+  ok(halfDepth.ok && Math.abs(vol(E.buildExtendedGeometry(halfDepth.family.geometry, params(halfDepth.family))) - 3.5) < 1e-3, "a shallower void removes only the volume it covers (3.5 of 4)");
   console.log(`family-sketch: ${n} assertions passed (real geometry checked)`);
 } else console.log(`family-sketch: ${n} assertions passed (real three.js absent: geometry checks skipped here, they run in CI)`);
