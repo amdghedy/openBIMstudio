@@ -72,6 +72,8 @@ export function openFamilySketchEditor(opts: SketchEditorOptions = {}): void {
     <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:6px">
       <label>Depth (m) <input data-depth type="number" value="0.3" min="0.001" max="1000" step="0.05" style="width:70px"></label>
       <label>Elevation (m) <input data-elev type="number" value="0" step="0.05" style="width:70px"></label>
+      <label title="Turn the outline around the vertical axis instead of extruding it. In revolve mode the outline is a section: x is the distance from the axis (radius), y is the height along it."><input data-revolve type="checkbox"> Revolve</label>
+      <label>Angle (deg) <input data-angle type="number" value="360" min="1" max="360" step="15" style="width:70px" disabled></label>
       <label title="Rectangle / circle become family parameters (width, length, radius) so the shape resizes"><input data-param type="checkbox" checked> Size as parameters</label>
       ${target ? `<label title="A void cuts the family's solids instead of adding one"><input data-void type="checkbox"> Void (cuts the family)</label>` : ""}
       ${target ? "" : `<label>Name <input data-name type="text" value="Sketch family" maxlength="100" style="width:150px"></label>
@@ -91,6 +93,8 @@ export function openFamilySketchEditor(opts: SketchEditorOptions = {}): void {
   const status = root.querySelector("[data-status]") as HTMLElement;
   const hint = root.querySelector("[data-hint]") as HTMLElement;
   const q = <T extends HTMLElement>(s: string) => root.querySelector(s) as T;
+  /** Revolve mode: the outline is a section turned around the vertical axis. */
+  const revolveOn = () => !!q<HTMLInputElement>("[data-revolve]")?.checked;
 
   /** Angle of `p` seen from `c`, in degrees counter-clockwise from +X (the sketch convention). */
   const degOf = (c: Pt, p: Pt): number => { const d = (Math.atan2(p[1] - c[1], p[0] - c[0]) * 180) / Math.PI; return d < 0 ? d + 360 : d; };
@@ -114,9 +118,15 @@ export function openFamilySketchEditor(opts: SketchEditorOptions = {}): void {
     const step = grid * scale >= 8 ? grid : 1;
     for (let x = 0; x * scale < W / 2; x += step) for (const sx of x === 0 ? [W / 2] : [W / 2 + x * scale, W / 2 - x * scale]) svg.appendChild(el("line", { x1: sx, y1: 0, x2: sx, y2: H, stroke: Math.abs(x % 1) < 1e-9 ? "#2b3245" : "#1a2030", "stroke-width": 1 }));
     for (let y = 0; y * scale < H / 2; y += step) for (const sy of y === 0 ? [H / 2] : [H / 2 + y * scale, H / 2 - y * scale]) svg.appendChild(el("line", { x1: 0, y1: sy, x2: W, y2: sy, stroke: Math.abs(y % 1) < 1e-9 ? "#2b3245" : "#1a2030", "stroke-width": 1 }));
-    svg.appendChild(el("line", { x1: W / 2, y1: 0, x2: W / 2, y2: H, stroke: "#3b82f6", "stroke-width": 1, opacity: 0.6 }));
+    const revolveMode = revolveOn();
+    svg.appendChild(el("line", revolveMode
+      ? { x1: W / 2, y1: 0, x2: W / 2, y2: H, stroke: "#f97316", "stroke-width": 1.5, "stroke-dasharray": "7 5", opacity: 0.9 }
+      : { x1: W / 2, y1: 0, x2: W / 2, y2: H, stroke: "#3b82f6", "stroke-width": 1, opacity: 0.6 }));
+    if (revolveMode) svg.appendChild(el("text", { x: W / 2 + 6, y: 26, fill: "#f97316", "font-size": 10 }, "axis"));
     svg.appendChild(el("line", { x1: 0, y1: H / 2, x2: W, y2: H / 2, stroke: "#ef4444", "stroke-width": 1, opacity: 0.6 }));
-    svg.appendChild(el("text", { x: 6, y: 14, fill: "#94a3b8", "font-size": 10 }, "Plan view · +X right · +Y up (north) · origin at centre"));
+    svg.appendChild(el("text", { x: 6, y: 14, fill: "#94a3b8", "font-size": 10 }, revolveMode
+      ? "Section view · x = radius from the axis · y = height along it · the dashed line is the axis"
+      : "Plan view · +X right · +Y up (north) · origin at centre"));
     const ring = (r: Pt[], stroke: string, fill: string) => svg.appendChild(el("path", { d: r.map((p, i) => { const [x, y] = toScreen(p); return `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`; }).join(" ") + " Z", fill, stroke, "stroke-width": 2 }));
     if (outer) ring(outer, "#60a5fa", "rgba(59,130,246,.18)");
     holes.forEach((h) => ring(h, "#f97316", "#0b0e14"));
@@ -151,6 +161,7 @@ export function openFamilySketchEditor(opts: SketchEditorOptions = {}): void {
       : tool === "rect" ? (anchor ? "Click the opposite corner." : "Click the first corner.")
       : tool === "arc" ? (arcStart ? "Click to set the end angle (counter-clockwise from the start)." : anchor ? "Click to set the radius and start angle." : "Click the centre of the arc.")
       : (anchor ? "Click to set the radius." : "Click the centre.");
+    if (revolveMode) hint.textContent += " · Revolve: the outline is a section turned around the axis — draw it clear of the dashed line for a hollow part, touching it for a solid one.";
     root.querySelectorAll("[data-tool]").forEach((b) => ((b as HTMLElement).style.outline = (b as HTMLElement).getAttribute("data-tool") === tool ? "2px solid #3b82f6" : "none"));
   }
 
@@ -192,6 +203,16 @@ export function openFamilySketchEditor(opts: SketchEditorOptions = {}): void {
   root.querySelectorAll("[data-tool]").forEach((b) => b.addEventListener("click", () => reset((b as HTMLElement).getAttribute("data-tool") as Tool)));
   q("[data-grid]").addEventListener("change", (e) => { grid = parseFloat((e.target as HTMLSelectElement).value) || 0.25; draw(); });
   q<HTMLInputElement>("[data-snap]").addEventListener("change", (e) => { snapOn = (e.target as HTMLInputElement).checked; });
+  q<HTMLInputElement>("[data-revolve]").addEventListener("change", (e) => {
+    const on = (e.target as HTMLInputElement).checked;
+    // A revolve has no extrusion depth: say so instead of silently ignoring the field.
+    const depthField = q<HTMLInputElement>("[data-depth]");
+    depthField.disabled = on;
+    depthField.title = on ? "Not used in revolve mode: the angle turns the section" : "";
+    q<HTMLInputElement>("[data-angle]").disabled = !on;
+    if (on && outer) { status.style.color = "#fbbf24"; status.textContent = "Revolve mode turns one outline: press Clear and draw the section as a single outline."; }
+    draw();
+  });
   root.querySelectorAll("[data-zoom]").forEach((b) => b.addEventListener("click", () => { scale = Math.max(10, Math.min(400, scale * (b.getAttribute("data-zoom") === "1" ? 1.4 : 1 / 1.4))); draw(); }));
   q("[data-undo]").addEventListener("click", () => { if (closed) closed = false; else pts.pop(); draw(); });
   q("[data-clear]").addEventListener("click", () => reset());
@@ -233,15 +254,19 @@ export function openFamilySketchEditor(opts: SketchEditorOptions = {}): void {
     else if (useParams && lastShape && tool !== "polygon") shape = lastShape;
     else shape = { kind: "polygon", points: pts };
     if (outer && outerShape && outerShape.kind !== "polygon" && allHoles.length === 0) shape = useParams ? outerShape : { kind: "polygon", points: outer };
+    const revolveNow = revolveOn();
+    if (revolveNow && outer) { status.style.color = "#fbbf24"; status.textContent = "Revolve mode turns one outline: press Clear and draw the section as a single outline."; return; }
+    if (revolveNow) shape = { kind: "polygon", points: pts };
     const depth = parseFloat(q<HTMLInputElement>("[data-depth]").value);
     const elevation = parseFloat(q<HTMLInputElement>("[data-elev]").value || "0");
+    const revolve = revolveNow ? { angleDeg: parseFloat(q<HTMLInputElement>("[data-angle]").value || "360") } : undefined;
     // Void: the same outline, but it cuts the family's solids (the engine
     // subtracts it) instead of adding a part. Only offered when adding to an
     // existing family, because a new family has nothing to cut.
     const isVoid = !!target && q<HTMLInputElement>("[data-void]")?.checked;
     try {
       if (target) {
-        const r = addShapeToFamily(target, shape, { depth, elevation, label: isVoid ? "void" : "sketch", void: isVoid });
+        const r = addShapeToFamily(target, shape, { depth, elevation, label: isVoid ? "void" : "sketch", void: isVoid, revolve });
         if (!r.ok) { status.style.color = "#fbbf24"; status.textContent = r.errors.join("\n"); return; }
         let id = target.id;
         if (target.builtIn) { // built-in families are not edited in place: work on a copy
@@ -256,7 +281,7 @@ export function openFamilySketchEditor(opts: SketchEditorOptions = {}): void {
         close(); opts.onDone?.(id);
       } else {
         const name = q<HTMLInputElement>("[data-name]").value;
-        const r = newFamilyFromSketch({ id: "pending", name, category: q<HTMLSelectElement>("[data-cat]").value as Any, shape, depth, elevation });
+        const r = newFamilyFromSketch({ id: "pending", name, category: q<HTMLSelectElement>("[data-cat]").value as Any, shape, depth, elevation, revolve });
         if (!r.ok) { status.style.color = "#fbbf24"; status.textContent = r.errors.join("\n"); return; }
         const { id: _drop, schemaVersion: _s, builtIn: _b, ...rest } = r.family as Any;
         const tid = `t_${Date.now().toString(36)}`;
