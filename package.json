@@ -132,6 +132,7 @@
     "test:zip-inflate": "node tests/zip-inflate.test.cjs",
     "test:heap-budget": "node tests/heap-budget.test.cjs",
     "test:streaming-budget-wiring": "node tests/streaming-budget-wiring.test.cjs",
+    "test:import-cancel-overlay": "node tests/import-cancel-overlay.test.cjs",
     "test:import-timeout": "node tests/import-timeout.test.cjs",
     "test:model-unload-disposal": "node tests/model-unload-disposal.test.cjs",
     "test:ifc-link-limits": "node tests/ifc-link-limits.test.cjs",
