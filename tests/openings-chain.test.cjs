@@ -14,6 +14,7 @@ const auth = read("src/features/authoring.ts");
 const esc = read("src/core/escape-all.ts");
 const qty = read("src/modules/cost/quantities.ts");
 const sheets = read("src/features/sheets-2d-panel.ts");
+const planGen = read("src/modules/drawings/plan-generator.ts");
 
 t("plan door/window tools map to hosted types, not equipment", () => {
   assert.ok(/door: \{ type: "door" \}/.test(plan), "door must map to type door");
@@ -105,6 +106,23 @@ t("a wall-hosted opening is cut, gripped and exported like a door opening", () =
     "the IFC export must emit an IfcOpeningElement for an opening element");
   assert.ok(/if \(el\.type === "opening"\) \{[\s\S]{0,400}continue;/.test(ifc),
     "a plain opening must not also emit a filling product (that is a door/window)");
+});
+
+t("plain wall openings cut the plan drawing, not just the 3D wall", () => {
+  // The hosted-opening dialog writes an element of type "opening". If the plan
+  // generator only knows door/window it draws the wall solid straight across
+  // the hole, so the hole exists in 3D and the IFC but not in the drawing.
+  assert.ok(/\(el\.type === "door" \|\| el\.type === "window" \|\| el\.type === "opening"\) && el\.hostId/.test(planGen),
+    "hosted map must collect openings, or the wall never learns about them");
+  assert.ok(/\(h\.type === "door" \|\| h\.type === "window" \|\| h\.type === "opening"\)/.test(planGen),
+    "per-wall host filter must keep openings");
+  assert.ok(/openingEl\?\.type === "window" \|\| openingEl\?\.type === "opening"/.test(planGen),
+    "an opening must emit its two jambs so the gap reads as a real hole");
+});
+
+t("the opening element itself is not drawn as a plan object", () => {
+  const kase = planGen.slice(planGen.indexOf('case "door":'), planGen.indexOf('case "door":') + 400);
+  assert.ok(/case "opening":/.test(kase), "opening belongs with door/window: drawn by its host, not on its own");
 });
 
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`);
