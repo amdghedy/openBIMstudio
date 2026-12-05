@@ -122,6 +122,17 @@ test('import, edit, undo, save, reload: state is identical', async ({ page }) =>
   await expect.poll(async () => (await wallParams())?.start?.[0] ?? null, { timeout: 30000, message: 'wall moved' }).toBe(5);
 
   // 4. Ctrl+Z — the one keyboard undo path reverts the move.
+  //    Blur first: the global undo handler ignores keys typed into a field
+  //    (isTypingTarget), and this spec drives the app through the palette and
+  //    evaluate() calls, so where focus happens to sit is pure luck. It landed
+  //    on a field often enough to fail the smoke on both Chromium and WebKit
+  //    while the undo stack itself was healthy (the toolbar Undo button was
+  //    enabled at failure time). A user pressing Ctrl+Z has clicked in the
+  //    drawing first; this does the same thing without a stray pick.
+  await page.evaluate(() => {
+    const el = document.activeElement as HTMLElement | null;
+    if (el && typeof el.blur === 'function') el.blur();
+  });
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await wallParams())?.start?.[0] ?? null, { timeout: 30000, message: 'move undone' }).toBe(0);
   const beforeSave = await wallParams();
