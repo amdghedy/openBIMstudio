@@ -4616,6 +4616,9 @@ canvasWrap.addEventListener("mousedown", (e) => {
         // the sheets/PDF built from it (the main canvas renders model geometry
         // only). Say that instead of implying the main canvas shows it.
         footerStatus("Section created · its marker is in the Views-panel plan · open the view from the Views panel");
+        // The marker is new geometry for this plan: repaint so it appears now
+        // instead of on the next unrelated re-render.
+        try { if (currentPlan) renderPlan(currentPlan); } catch { /* repaint is best-effort */ }
         try { window.dispatchEvent(new CustomEvent("obs-toast", { detail: { message: "Section created — its marker is drawn in the Views-panel plan; open the view from the Views panel", kind: "success" } })); } catch { /* */ }
       } else if (result.feedback) {
         footerStatus(`${result.feedback} · ${toolState.getHint()}`);
