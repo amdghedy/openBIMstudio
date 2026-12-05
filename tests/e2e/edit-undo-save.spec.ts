@@ -99,6 +99,18 @@ test('import, edit, undo, save, reload: state is identical', async ({ page }) =>
     host.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
   }, WALL_IFC);
   await expect.poll(() => page.evaluate(() => (window as any).__OBS_CTX__.fragments.list.size), { timeout: 90000, message: 'IFC loaded' }).toBeGreaterThanOrEqual(1);
+  // The fragment counter reaches 1 while the import is still running (around
+  // 85%), and the import overlay is a modal that swallows every key while it
+  // is up: features/app-loader.ts installs a capture-phase keydown listener
+  // that preventDefault + stopImmediatePropagation on everything except
+  // Escape. On a slow runner the Ctrl+Z below therefore landed on the overlay
+  // and was dropped, while the undo stack itself was healthy (the toolbar
+  // Undo button was enabled and Redo still disabled at failure time). Wait for
+  // the import to actually finish before driving the keyboard.
+  await expect.poll(
+    () => page.evaluate(() => (window as any).__OBS_CTX__?.features?.appLoader?.isActive?.() ?? false),
+    { timeout: 120000, message: 'import overlay closed' },
+  ).toBe(false);
 
   // 3. Author a wall (0,0)→(4,0), then move it +5 in x through the real
   //    Move path (transformElements → history.push).
@@ -122,6 +134,15 @@ test('import, edit, undo, save, reload: state is identical', async ({ page }) =>
   await expect.poll(async () => (await wallParams())?.start?.[0] ?? null, { timeout: 30000, message: 'wall moved' }).toBe(5);
 
   // 4. Ctrl+Z — the one keyboard undo path reverts the move.
+  //    Blur first: the global undo handler ignores keys typed into a field
+  //    (isTypingTarget), and this spec drives the app through the palette and
+  //    evaluate() calls, so where focus happens to sit is pure luck. A user
+  //    pressing Ctrl+Z has clicked in the drawing first; this does the same
+  //    thing without a stray pick.
+  await page.evaluate(() => {
+    const el = document.activeElement as HTMLElement | null;
+    if (el && typeof el.blur === 'function') el.blur();
+  });
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await wallParams())?.start?.[0] ?? null, { timeout: 30000, message: 'move undone' }).toBe(0);
   const beforeSave = await wallParams();
