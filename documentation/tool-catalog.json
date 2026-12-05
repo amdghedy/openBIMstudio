@@ -3119,6 +3119,15 @@
       "verifiedScenarios": []
     },
     {
+      "id": "mep.panelCascade",
+      "name": "MEP — Panel feeder cascade & demand roll-up",
+      "discipline": "MEP",
+      "module": "src/features/mep-distribution-panel.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
       "id": "mep.sprinkler-demand",
       "name": "Sprinkler Design Demand",
       "discipline": "MEP",

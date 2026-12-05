@@ -79,17 +79,17 @@ t("REAL repository catalog is consistent", () => { const r = spawnSync(process.e
 t("REAL repository counts are pinned (gate sees every registration)", () => {
   const r = spawnSync(process.execPath, [script], { encoding: "utf8" });
   assert.strictEqual(r.status, 0, r.stderr);
-  // 642 registered commands: 502 with a literal id at the call site (incl.
+  // 643 registered commands: 502 with a literal id at the call site (incl.
   // table rows resolved from literal tables) + 139 resolved through
   // indirection (bridge tables, BimCommand catalog, modify map,
-  // fallback-chain tables). 645 catalog entries incl. 3 pattern entries
+  // fallback-chain tables). 646 catalog entries incl. 3 pattern entries
   // for the data-driven templates (clash.scenario.*, level.activate.*,
   // schedule.saved.*). 0 unresolved dynamic sites.
   // (Was 636 / 497 / 639 before the plan-graphics toggles: the five
   // rg-pl-* commands were re-registered once the M3 view-generator
   // anchors existed, after being removed as dead entries in PR #450.)
-  assert.match(r.stdout, /642 registered commands \(503 literal \+ 139 dynamic\)/);
-  assert.match(r.stdout, /645 catalog entries \(3 pattern\)/);
+  assert.match(r.stdout, /643 registered commands \(504 literal \+ 139 dynamic\)/);
+  assert.match(r.stdout, /646 catalog entries \(3 pattern\)/);
   assert.match(r.stdout, /0 unresolved dynamic site\(s\)/);
 });
 console.log(`=== tool catalog gate: ${n} passed ===`);
