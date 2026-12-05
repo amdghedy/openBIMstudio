@@ -187,6 +187,16 @@ assert.ok(fs.existsSync(registryJs), "compiled worker-registry.js not found");
     assert.ok(/unregisterWorker\(readerWorkerRegId\)/.test(reset));
   });
 
+  t("the Performance panel stacks above the CAD editor shell", () => {
+    // The CAD editor is a fullscreen shell at z-index 10050. The panel used to
+    // open at 9999, i.e. behind it, so a user who opened it from the CAD editor
+    // saw nothing. Sibling modals (Manage Links, section) sit at 99999.
+    const src = read("src/features/streaming-panel.ts");
+    const m = /inset: 0; z-index: (\d+);/.exec(src);
+    assert.ok(m, "panel overlay must declare a z-index");
+    assert.ok(Number(m[1]) > 10050, `panel z-index ${m[1]} must clear the CAD shell (10050)`);
+  });
+
   t("boot starts the idle sweeper once", () => {
     const src = read("src/main.ts");
     assert.ok(/startWorkerIdleSweeper\(\)/.test(src), "main.ts must start the sweeper");
