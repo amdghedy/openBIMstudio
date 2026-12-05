@@ -560,7 +560,7 @@ export const FEATURE_MATURITY: readonly FeatureMaturityEntry[] = [
     ],
     limitations: [
       "VG Filters-tab rules are evaluated per element in the plan generator and the 3D visibility bridge (hide, halftone, transparent by parameter value; equals/notEquals/contains/greater/less/exists). Section and elevation generators now apply the same VG resolution (category hide/halftone, phase/design option, filter rules; hidden hosted doors/windows no longer cut openings). Not covered: linked-IFC fragments, and the separate legacy view-filters registry (src/modules/view-filters) which has no renderer",
-      "lineColor/surfaceColor/pattern/lineWeight overrides (category and filter) are stored but not applied at render time",
+      "pattern overrides (surface / cut pattern) are stored but not applied at render time; line colour, surface colour and line weight now paint in plan, section and elevation",
       "Linked-IFC fragments are not VG-filtered in the plan generator; section/elevation colour overrides are not drawn",
       "The main plan canvas does not apply view templates — VG rendering is proven in the Views-panel plan, sheet SVG and sheet PDF",
       "At fit-to-window zoom the 0.15 pt halftone outline is sub-pixel: the visible halftone effect is the poché fill fading to 0.35 opacity, not a #9ca3af line — the outline only becomes a visible line when zoomed in",
