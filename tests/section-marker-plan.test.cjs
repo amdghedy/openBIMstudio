@@ -81,7 +81,7 @@ const callout = (over = {}) => ({
     const at = src.indexOf('this.active === "section-line"');
     assert.ok(at > 0, "section-line branch missing");
     const branch = src.slice(at, at + 2200);
-    assert.ok(/const markerViewId = viewId \|\| \(listViews\(\)\.find/.test(branch), "an empty view id from the main plan canvas must resolve to the plan view");
+    assert.ok(/const markerViewId = viewId \|\| firstPlanViewId\(\)/.test(branch), "an empty view id from the main plan canvas must resolve to the plan view");
     assert.ok(/nextCalloutLabel\(markerViewId\)/.test(branch), "label must come from the plan view's existing markers");
     assert.ok(/createView\("section", `Section \$\{label\}`\)/.test(branch), "the view must be named after its marker");
     assert.ok(/addCallout\(\{/.test(branch), "the marker must be created");
@@ -97,6 +97,27 @@ const callout = (over = {}) => ({
     assert.ok(/for \(const c of data\.callouts \?\? \[\]\)/.test(src), "deserialize must read markers, tolerating old payloads");
     assert.ok(/setCallouts\(v\.id, \[\]\)/.test(src), "deserialize must clear stale markers first");
     assert.ok(/setCallouts\(viewId, arr\)/.test(src), "deserialize must restore markers per view");
+  });
+
+
+  t("the plan canvas draws the markers for its plan view", () => {
+    const src = read("src/features/plan-view-panel.ts");
+    assert.ok(/import \{ getCallouts \} from "\.\.\/modules\/views\/annotations"/.test(src), "the plan panel must read the callout store");
+    assert.ok(/import \{ firstPlanViewId \} from "\.\.\/modules\/views\/store"/.test(src), "the plan panel must resolve the same plan view the tool used");
+    const at = src.indexOf("-- Section markers: drawn where the section was cut");
+    assert.ok(at > 0, "the plan renderer must draw section markers");
+    const block = src.slice(at, at + 5000);
+    assert.ok(/getCallouts\(markerViewId\)/.test(block), "markers must come from the plan view's callouts");
+    assert.ok(/createElementNS\(SVGNS, "line"\)/.test(block), "the cut line must be drawn");
+    assert.ok(/createElementNS\(SVGNS, "circle"\)/.test(block), "each end must carry a label bubble");
+    assert.ok(/lab\.textContent = c\.label/.test(block), "the marker letter must be drawn");
+  });
+
+  t("the store exposes one plan-view resolver shared by tool and panel", () => {
+    const store = read("src/modules/views/store.ts");
+    assert.ok(/export function firstPlanViewId\(\): string/.test(store), "store must export firstPlanViewId");
+    const tools = read("src/modules/views/tools.ts");
+    assert.ok(/firstPlanViewId/.test(tools), "the tool must use the shared resolver");
   });
 
   t("the plan renderer draws markers (line, arrows, label)", () => {

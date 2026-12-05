@@ -48,6 +48,8 @@ import {
   resolveClickMode,
 } from "./selection-semantics";
 import { buildTagAll, elementAnchor, leaderEnd, pointInBox, tagLabel, textBox, type TagMode } from "../modules/views/plan-tags";
+import { getCallouts } from "../modules/views/annotations";
+import { firstPlanViewId } from "../modules/views/store";
 import {
   areaAtPoint, areaTagLabel, chainLineForPoints, chainSegments, insulationBattingPoints,
   roomAtPoint, roomTagLabel, slopeLabel, slopeOfElement, tagModeLabel,
@@ -3537,6 +3539,64 @@ function renderPlan(plan: PlanView) {
       ts.textContent = ln; lab.appendChild(ts);
     });
     g.appendChild(lab);
+  }
+
+  // -- Section markers: drawn where the section was cut, in this plan --
+  {
+    const SVGNS = "http://www.w3.org/2000/svg";
+    const markerViewId = firstPlanViewId();
+    const callouts = markerViewId ? getCallouts(markerViewId) : [];
+    for (const c of callouts) {
+      const [sx, sz] = c.start;
+      const [ex, ez] = c.end;
+      const dx = ex - sx, dz = ez - sz;
+      const L = Math.hypot(dx, dz) || 1;
+      const sign = c.direction === "left" ? 1 : -1;
+      const px = (-dz / L) * sign;
+      const pz = (dx / L) * sign;
+      const color = c.color || "#dc2626";
+      const strokeW = dimensionWorldStroke(getDimensionStyle()) * 0.8;
+      const a2 = screen(sx, sz), b2 = screen(ex, ez);
+      const ln = document.createElementNS(SVGNS, "line");
+      ln.setAttribute("x1", String(a2.x)); ln.setAttribute("y1", String(a2.y));
+      ln.setAttribute("x2", String(b2.x)); ln.setAttribute("y2", String(b2.y));
+      ln.setAttribute("stroke", color);
+      ln.setAttribute("stroke-width", String(strokeW));
+      ln.setAttribute("pointer-events", "none");
+      g.appendChild(ln);
+      // Direction arrows and label bubbles at both ends.
+      const arrowWorld = paperMmToWorld(2.0);
+      for (const [cx, cz] of [[sx, sz], [ex, ez]] as [number, number][]) {
+        const from = screen(cx, cz);
+        const to = screen(cx + px * arrowWorld, cz + pz * arrowWorld);
+        const ar = document.createElementNS(SVGNS, "line");
+        ar.setAttribute("x1", String(from.x)); ar.setAttribute("y1", String(from.y));
+        ar.setAttribute("x2", String(to.x)); ar.setAttribute("y2", String(to.y));
+        ar.setAttribute("stroke", color);
+        ar.setAttribute("stroke-width", String(strokeW * 0.85));
+        ar.setAttribute("pointer-events", "none");
+        g.appendChild(ar);
+        const bubble = document.createElementNS(SVGNS, "circle");
+        bubble.setAttribute("cx", String(from.x)); bubble.setAttribute("cy", String(from.y));
+        bubble.setAttribute("r", String(paperMmToWorld(1.6)));
+        bubble.setAttribute("fill", "#ffffff");
+        bubble.setAttribute("stroke", color);
+        bubble.setAttribute("stroke-width", String(paperMmToWorld(0.3)));
+        bubble.setAttribute("pointer-events", "none");
+        g.appendChild(bubble);
+        const lab = document.createElementNS(SVGNS, "text");
+        lab.setAttribute("x", String(from.x)); lab.setAttribute("y", String(from.y));
+        lab.setAttribute("fill", color);
+        lab.setAttribute("font-size", String(TAG_H() * 0.9));
+        lab.setAttribute("font-family", "Arial,system-ui,sans-serif");
+        lab.setAttribute("font-weight", "600");
+        lab.setAttribute("text-anchor", "middle");
+        lab.setAttribute("dominant-baseline", "central");
+        lab.setAttribute("pointer-events", "none");
+        lab.textContent = c.label;
+        g.appendChild(lab);
+      }
+    }
   }
 
   // -- Selected annotation: dashed blue box --

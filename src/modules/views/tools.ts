@@ -19,7 +19,7 @@ import { getElements } from "../../features/authoring";
 import { isViewOnly } from "../collaboration/share-session";
 import { pickReference } from "./hit-test";
 import { addDimension, addTag, addCallout, nextCalloutLabel, DEFAULT_DIM_STYLES } from "./annotations";
-import { createView, updateView, listViews } from "./store";
+import { createView, updateView, firstPlanViewId } from "./store";
 import type { Dimension, Tag } from "./annotations";
 import type { Reference } from "./references";
 
@@ -119,7 +119,7 @@ class ToolStateImpl {
       // the Views panel's preview, which passes its own), so resolve the plan
       // view the marker belongs to — otherwise the callout would be stored
       // under "" and never drawn.
-      const markerViewId = viewId || (listViews().find((v) => v.kind === "plan")?.id ?? "");
+      const markerViewId = viewId || firstPlanViewId();
       // The label comes first: the section view is named after its marker
       // (Revit does the same), and the marker carries the same letter.
       const label = nextCalloutLabel(markerViewId);
