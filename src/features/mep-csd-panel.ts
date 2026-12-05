@@ -119,7 +119,7 @@ function candidateButtons(coordination: CsdCoordination, index: number): string 
 function movesTable(moves: CsdRunMove[]): string {
   if (!moves.length) return "";
   return `<table style="width:100%;border-collapse:collapse;font:11px ui-monospace,monospace;color:#cbd5e1">
-    <thead><tr style="color:#94a3b8;text-align:left">
+    <thead><tr style="color:#94a3b8;text-align:start">
       <th style="padding:4px 6px;font-weight:600">Run</th>
       <th style="padding:4px 6px;font-weight:600">Lateral (m)</th>
       <th style="padding:4px 6px;font-weight:600">Elevation (m)</th>
