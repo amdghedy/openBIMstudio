@@ -38,6 +38,7 @@ export const PLAN_COMMANDS: readonly PlanCommand[] = [
   c("Place", "EQUIPMENT", ["EQ"], "Place equipment", { tool: "equipment" }),
   c("Place", "DOOR", ["DR"], "Place doors", { tool: "door" }),
   c("Place", "WINDOW", ["WN"], "Place windows", { tool: "window" }),
+  c("Place", "OPENING", ["OP", "OPG"], "Place a plain wall opening (hosted, cuts the wall)", { tool: "opening" }),
   c("Annotate", "DIMALIGNED", ["DIM", "DI", "DAL"], "Aligned dimension", { tool: "dim-aligned" }),
   c("Annotate", "DIMLINEAR", ["DLI"], "Linear dimension", { tool: "dim-linear" }),
   c("Annotate", "DIMANGULAR", ["DAN"], "Angular dimension", { tool: "dim-angular" }),
