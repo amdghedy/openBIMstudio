@@ -81,10 +81,11 @@ const callout = (over = {}) => ({
     const at = src.indexOf('this.active === "section-line"');
     assert.ok(at > 0, "section-line branch missing");
     const branch = src.slice(at, at + 2200);
-    assert.ok(/nextCalloutLabel\(viewId\)/.test(branch), "label must come from the plan view's existing markers");
+    assert.ok(/const markerViewId = viewId \|\| \(listViews\(\)\.find/.test(branch), "an empty view id from the main plan canvas must resolve to the plan view");
+    assert.ok(/nextCalloutLabel\(markerViewId\)/.test(branch), "label must come from the plan view's existing markers");
     assert.ok(/createView\("section", `Section \$\{label\}`\)/.test(branch), "the view must be named after its marker");
     assert.ok(/addCallout\(\{/.test(branch), "the marker must be created");
-    assert.ok(/viewId,\s*\n\s*start: \[sx1, sz1\],/.test(branch), "the marker belongs to the plan view the user drew in");
+    assert.ok(/viewId: markerViewId,/.test(branch), "the marker belongs to the plan view the user drew in");
     assert.ok(/linkedViewId: sv\.id/.test(branch), "the marker must point at the section view it created");
     assert.ok(/direction: sv\.section\?\.lookDir/.test(branch), "marker arrows must match the section's look direction");
   });

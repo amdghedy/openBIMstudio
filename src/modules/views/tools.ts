@@ -19,7 +19,7 @@ import { getElements } from "../../features/authoring";
 import { isViewOnly } from "../collaboration/share-session";
 import { pickReference } from "./hit-test";
 import { addDimension, addTag, addCallout, nextCalloutLabel, DEFAULT_DIM_STYLES } from "./annotations";
-import { createView, updateView } from "./store";
+import { createView, updateView, listViews } from "./store";
 import type { Dimension, Tag } from "./annotations";
 import type { Reference } from "./references";
 
@@ -115,9 +115,14 @@ class ToolStateImpl {
       if (Math.hypot(sx2 - sx1, sz2 - sz1) < 0.5) {
         return { feedback: "Section line is too short - click further away." };
       }
+      // The main plan canvas forwards picks with an empty view id (it is not
+      // the Views panel's preview, which passes its own), so resolve the plan
+      // view the marker belongs to — otherwise the callout would be stored
+      // under "" and never drawn.
+      const markerViewId = viewId || (listViews().find((v) => v.kind === "plan")?.id ?? "");
       // The label comes first: the section view is named after its marker
       // (Revit does the same), and the marker carries the same letter.
-      const label = nextCalloutLabel(viewId);
+      const label = nextCalloutLabel(markerViewId);
       const sv = createView("section", `Section ${label}`);
       if (sv.section) {
         sv.section.cutLine = { x1: sx1, z1: sz1, x2: sx2, z2: sz2 };
@@ -126,9 +131,9 @@ class ToolStateImpl {
       // Draw the marker in the plan. Until now the cut line lived only on the
       // section view, so a drawn section left no trace where it was cut
       // (documented limitation: plan-annotations).
-      addCallout({
+      if (markerViewId) addCallout({
         id: `callout-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-        viewId,
+        viewId: markerViewId,
         start: [sx1, sz1],
         end: [sx2, sz2],
         direction: sv.section?.lookDir === "left" ? "left" : "right",
