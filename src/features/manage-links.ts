@@ -225,10 +225,25 @@ export function openManageLinks() {
         try {
           const m = ctx.fragments.list.get(modelId);
           if (m) {
-            if (typeof (m as any).dispose === "function") (m as any).dispose();
+            // Dispose through the fragments core first: it is the call the
+            // importer already uses on its failure paths, and it frees the
+            // model's GPU buffers instead of just dropping the reference.
+            const core = ctx.fragments.core as any;
+            let disposed = false;
+            if (typeof core?.disposeModel === "function") {
+              try { await core.disposeModel(modelId); disposed = true; } catch { /* fall through */ }
+            }
+            if (!disposed && typeof (m as any).dispose === "function") (m as any).dispose();
             ctx.fragments.list.delete(modelId);
+            // The offset registry and the streaming memory budget both key on
+            // modelId; without this the budget keeps counting an unloaded model
+            // as resident for the rest of the session.
+            try {
+              const { unregisterModel } = await import("./importer");
+              unregisterModel(modelId);
+            } catch { /* registry is advisory */ }
             notify("info", `Unloaded ${modelId}`);
-            renderTable(); 
+            renderTable();
           }
         } catch (e) {
           console.error("Failed to unload model", e);
