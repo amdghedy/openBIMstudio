@@ -118,8 +118,8 @@ export const FEATURE_MATURITY: readonly FeatureMaturityEntry[] = [
     source: ["src/modules/families/sketch-core.ts", "src/features/family-sketch-editor.ts"],
     evidence: ["tests/family-sketch.test.cjs", "tests/e2e/sketch-constraints.spec.ts"],
     limitations: [
-      "Plan outlines only: one straight-edged outline per extrusion (free circles are polygons), holes only as fixed polygons inside an outline, no splines, sweeps or revolves; sketch arcs, reference planes and dimension-driven constraints exist at node level (tests/sketch-arcs-constraints.test.cjs) but the editor exposes no constraint controls or arc tool yet",
-      "Free polygons are fixed data (only depth and elevation are parameters); rectangles and circles drawn as parametric shapes resize through width/length/radius parameters, but not when holes are present",
+      "Plan outlines: one outline per extrusion (a circle is a 48-sided polygon, an arc sector a sampled sector), holes only as fixed polygons inside an outline, no splines and no sweeps; Revolve mode turns one outline into a solid of revolution around the vertical axis with the sweep angle as a parameter, and reference planes and dimension-driven constraints exist at node level (tests/sketch-arcs-constraints.test.cjs) but the editor exposes no constraint controls",
+      "Free polygons are fixed data (only depth and elevation are parameters); rectangles, circles and arc sectors drawn as parametric shapes resize through width/length/radius/angle parameters, but not when holes are present, and a revolved section is always fixed data (only the revolve angle and elevation are parameters)",
       "The core is tested, and the 3-D result (footprint, height, elevation, orientation) is checked only where real three.js is installed (CI); the drawing window is now driven in a real browser by tests/e2e/sketch-constraints.spec.ts (rectangle sketch → parametric family → the width dimension drives the rebuild)",
       "Built-in families are copied before a sketch is added, so the original stays intact",
     ],
@@ -256,9 +256,9 @@ export const FEATURE_MATURITY: readonly FeatureMaturityEntry[] = [
     ],
     limitations: [
       "A void cuts only inside a composed group: its parts are subtracted from the sibling solids through the repo's three-csg-ts path, and a failed cut keeps the uncut solid and records a warning; previews skip the subtraction, so a preview shows the void as a solid",
-      "No UI authors a void: the Family sketch editor produces extrusions only, so a void part reaches a family through its spec or an imported family file",
+      "A void is authored from the Family sketch editor (its Void box wraps the sketch as a cutter), and it cuts only inside a composed group; a void that is a family's only part has nothing to cut and is refused at sketch time",
       "Loft stitches arc-length-resampled rings, not a NURBS loft; a sweep profile is rect / circle / polygon with a fixed point count, so an arc-driven sweep profile is still missing (the sketch editor's arc sectors are a separate extrusion path in src/modules/families/sketch-core.ts)",
-      "Sweep and revolve are proven by volume tests only; no browser workflow exercises them",
+      "A revolve is authored from the Family sketch editor (Revolve mode, angle in degrees) and driven live there; a sweep is still proven by volume tests only, with no authoring path, and a sweep profile stays rect / circle / polygon",
     ],
     affirmedIn: APP_VERSION,
   },
