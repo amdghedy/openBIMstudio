@@ -1247,10 +1247,9 @@ export function findSnap(
   // intersection, apparent-intersection and perpendicular passes all read the same list.
   // Hatched polylines keep their own list because only PERPENDICULAR has ever offered
   // them (a hatch edge must not win an endpoint or midpoint pick).
-  let segs: Array<[Pt, Pt]> | null = null;
-  let hatchSegs: Array<[Pt, Pt]> | null = null;
-  const nearSegs = (): Array<[Pt, Pt]> => {
-    if (segs && hatchSegs) return segs;
+  let segCache: { plain: Array<[Pt, Pt]>; hatched: Array<[Pt, Pt]> } | null = null;
+  const nearSegs = (): { plain: Array<[Pt, Pt]>; hatched: Array<[Pt, Pt]> } => {
+    if (segCache) return segCache;
     const plain: Array<[Pt, Pt]> = [], hatched: Array<[Pt, Pt]> = [];
     for (const i of near) {
       const e = entities[i];
@@ -1259,8 +1258,7 @@ export function findSnap(
       const target = isHatchEntity(e) ? hatched : plain;
       for (let k = 0; k < own.length; k++) target.push(own[k]!);
     }
-    segs = plain; hatchSegs = hatched;
-    return segs;
+    return (segCache = { plain, hatched });
   };
   // EXTENSION points come out of the same key-point pass as every other kind, so an
   // entity's key points are built once per call instead of once per pass.
@@ -1272,7 +1270,7 @@ export function findSnap(
     }
   }
   if (on.has("intersection") || on.has("apparent")) {
-    const list = nearSegs();
+    const list = nearSegs().plain;
     for (let i = 0; i < list.length && i < 80; i++) for (let j = i + 1; j < list.length && j < 80; j++) {
       const p = segSegIntersection(list[i]![0], list[i]![1], list[j]![0], list[j]![1]);
       if (p) consider({ ...p, kind: "intersection" });
@@ -1307,7 +1305,7 @@ export function findSnap(
   // the cursor are the complete candidate set — the extra fromPt-anchored wide query
   // this used to run only produced feet that `consider` then rejected.
   if (on.has("perpendicular") && fromPt) {
-    const list = nearSegs();
+    const { plain, hatched } = nearSegs();
     const seen = new Set<string>();
     const check = (a: Pt, b: Pt) => {
       const key = `${a.x},${a.y},${b.x},${b.y}`;
@@ -1315,8 +1313,8 @@ export function findSnap(
       seen.add(key);
       consider({ ...nearestOnSegment(fromPt, a, b), kind: "perpendicular" });
     };
-    for (const [a, b] of list) check(a!, b!);
-    if (hatchSegs) for (const [a, b] of hatchSegs) check(a!, b!);
+    for (const [a, b] of plain) check(a!, b!);
+    for (const [a, b] of hatched) check(a!, b!);
   }
   // TANGENT from fromPt to circle/arc
   if (on.has("tangent") && fromPt) {
