@@ -53,6 +53,28 @@ t("required feature ids are pinned (no silent removal)", () => {
   const required = ["authoring-tools", "modeling-panel", "modify-engine", "viewcube-navigation", "solid-kernel", "ifc-import-export", "dxf-import-export", "dwg-import", "dwg-export", "aps-conversion", "bcf-21", "ids-audit", "sheets-views-pdf", "schedules-cost", "clash-detection", "collaboration", "ai-assistant", "plugin-system", "encrypted-projects", "web-security", "pwa-offline", "parametric-engine", "family-type-instance-model", "family-type-propagation", "family-formula-engine", "family-nested-arrays", "family-geometry-kinds", "family-library", "family-type-catalogs-shared-params"];
   const ids = new Set(entries.map((e) => e.id)); assert.deepStrictEqual(required.filter((r) => !ids.has(r)), []);
 });
+t("no entry claims an absence the repo now contradicts (stale-absence ratchet)", () => {
+  // A limitation or an evidence line that says "no test covers X" goes stale the
+  // moment someone adds that test, and the maturity panel then tells the user a
+  // working capability is broken. Flag any such claim whose named source module
+  // is in fact referenced by a test file.
+  const testFiles = fs.readdirSync(path.join(root, "tests")).filter((f) => /\.(cjs|mjs)$/.test(f));
+  const bodies = testFiles.map((f) => [f, fs.readFileSync(path.join(root, "tests", f), "utf8")]);
+  const stale = [];
+  for (const e of entries) {
+    for (const claim of e.evidence.concat(e.limitations)) {
+      if (!/no test in tests\//i.test(claim)) continue;
+      // Only the modules the claim itself names are checkable; a claim that
+      // names no file cannot be verified mechanically.
+      for (const named of claim.match(/[a-z0-9-]+\.ts\b/gi) ?? []) {
+        const base = named.replace(/\.ts$/i, "");
+        const hit = bodies.find(([, body]) => body.includes(base));
+        if (hit) stale.push(`${e.id} claims no test covers ${named}, but tests/${hit[0]} references it`);
+      }
+    }
+  }
+  assert.deepStrictEqual(stale, []);
+});
 t("dwg-export is registered as limited, backed by the real-engine round-trip test, with limits", () => {
   const e = entries.find((x) => x.id === "dwg-export");
   assert.strictEqual(e.status, "limited");
