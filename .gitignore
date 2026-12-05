@@ -63,6 +63,7 @@ public/libredwg/
 .dwg-iso-*/
 .dwg-lifecycle-*/
 .section-marker-*/
+.worker-lifecycle-*/
 
 # Wrangler local dev cache
 .wrangler/
