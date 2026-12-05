@@ -135,6 +135,7 @@
     "test:import-cancel-overlay": "node tests/import-cancel-overlay.test.cjs",
     "test:dwg-parse-cancel": "node tests/dwg-parse-cancel.test.cjs",
     "test:import-timeout": "node tests/import-timeout.test.cjs",
+    "test:model-unload-disposal": "node tests/model-unload-disposal.test.cjs",
     "test:ifc-link-limits": "node tests/ifc-link-limits.test.cjs",
     "test:ifc-oom-explain": "node tests/ifc-oom-explain.test.cjs",
     "ifc-to-frag": "node scripts/ifc-to-frag.mjs",
