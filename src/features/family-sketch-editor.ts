@@ -47,6 +47,9 @@ export function openFamilySketchEditor(opts: SketchEditorOptions = {}): void {
   let outerShape: ShapeInput | null = null;
   let holes: Pt[][] = [];
   let lastShape: ShapeInput | null = null; // rect / circle just drawn, for parametric mode
+  // Sweep mode: the drawn outline is the profile, then the canvas takes the path.
+  let sweepStage: "profile" | "path" = "profile";
+  let sweepProfile: Pt[] | null = null;
 
   const root = document.createElement("div");
   root.setAttribute("data-sketch-editor", "");
@@ -74,6 +77,8 @@ export function openFamilySketchEditor(opts: SketchEditorOptions = {}): void {
       <label>Elevation (m) <input data-elev type="number" value="0" step="0.05" style="width:70px"></label>
       <label title="Turn the outline around the vertical axis instead of extruding it. In revolve mode the outline is a section: x is the distance from the axis (radius), y is the height along it."><input data-revolve type="checkbox"> Revolve</label>
       <label>Angle (deg) <input data-angle type="number" value="360" min="1" max="360" step="15" style="width:70px" disabled></label>
+      <label title="Carry the outline along a path instead of extruding it: draw the profile, press “Draw path”, then click the path waypoints."><input data-sweep type="checkbox"> Sweep along a path</label>
+      <button data-sweep-path type="button" disabled>Draw path</button>
       <label title="Rectangle / circle become family parameters (width, length, radius) so the shape resizes"><input data-param type="checkbox" checked> Size as parameters</label>
       ${target ? `<label title="A void cuts the family's solids instead of adding one"><input data-void type="checkbox"> Void (cuts the family)</label>` : ""}
       ${target ? "" : `<label>Name <input data-name type="text" value="Sketch family" maxlength="100" style="width:150px"></label>
@@ -95,6 +100,9 @@ export function openFamilySketchEditor(opts: SketchEditorOptions = {}): void {
   const q = <T extends HTMLElement>(s: string) => root.querySelector(s) as T;
   /** Revolve mode: the outline is a section turned around the vertical axis. */
   const revolveOn = () => !!q<HTMLInputElement>("[data-revolve]")?.checked;
+  /** Sweep mode: the outline is the profile, the next clicks are the path. */
+  const sweepOn = () => !!q<HTMLInputElement>("[data-sweep]")?.checked;
+  const pathStage = () => sweepOn() && sweepStage === "path";
 
   /** Angle of `p` seen from `c`, in degrees counter-clockwise from +X (the sketch convention). */
   const degOf = (c: Pt, p: Pt): number => { const d = (Math.atan2(p[1] - c[1], p[0] - c[0]) * 180) / Math.PI; return d < 0 ? d + 360 : d; };
@@ -161,6 +169,8 @@ export function openFamilySketchEditor(opts: SketchEditorOptions = {}): void {
       : tool === "rect" ? (anchor ? "Click the opposite corner." : "Click the first corner.")
       : tool === "arc" ? (arcStart ? "Click to set the end angle (counter-clockwise from the start)." : anchor ? "Click to set the radius and start angle." : "Click the centre of the arc.")
       : (anchor ? "Click to set the radius." : "Click the centre.");
+    if (pathStage()) hint.textContent = `Path: ${pts.length} waypoint(s) — click the waypoints in plan, then Apply. The profile is set; press Clear to start over.`;
+    else if (sweepOn()) hint.textContent = "Sweep: draw the profile outline, press “Draw path”, then click the path waypoints.";
     if (revolveMode) hint.textContent += " · Revolve: the outline is a section turned around the axis — draw it clear of the dashed line for a hollow part, touching it for a solid one.";
     root.querySelectorAll("[data-tool]").forEach((b) => ((b as HTMLElement).style.outline = (b as HTMLElement).getAttribute("data-tool") === tool ? "2px solid #3b82f6" : "none"));
   }
@@ -177,6 +187,7 @@ export function openFamilySketchEditor(opts: SketchEditorOptions = {}): void {
   svg.addEventListener("pointerdown", (e) => {
     const [sx, sy] = pointerPos(e); const p = toWorld(sx, sy);
     if (tool === "polygon") {
+      if (pathStage()) { pts.push(p); draw(); return; }
       if (closed) return;
       if (pts.length >= 3) { const [fx, fy] = toScreen(pts[0]); if (Math.hypot(fx - sx, fy - sy) < 9) { tryClose(); return; } }
       pts.push(p);
@@ -205,6 +216,11 @@ export function openFamilySketchEditor(opts: SketchEditorOptions = {}): void {
   q<HTMLInputElement>("[data-snap]").addEventListener("change", (e) => { snapOn = (e.target as HTMLInputElement).checked; });
   q<HTMLInputElement>("[data-revolve]").addEventListener("change", (e) => {
     const on = (e.target as HTMLInputElement).checked;
+    // One turning mode at a time: the core refuses a sketch that is both.
+    if (on) {
+      const other = q<HTMLInputElement>("[data-sweep]");
+      if (other?.checked) { other.checked = false; sweepStage = "profile"; sweepProfile = null; q<HTMLButtonElement>("[data-sweep-path]").disabled = true; }
+    }
     // A revolve has no extrusion depth: say so instead of silently ignoring the field.
     const depthField = q<HTMLInputElement>("[data-depth]");
     depthField.disabled = on;
@@ -212,6 +228,30 @@ export function openFamilySketchEditor(opts: SketchEditorOptions = {}): void {
     q<HTMLInputElement>("[data-angle]").disabled = !on;
     if (on && outer) { status.style.color = "#fbbf24"; status.textContent = "Revolve mode turns one outline: press Clear and draw the section as a single outline."; }
     draw();
+  });
+  q<HTMLInputElement>("[data-sweep]").addEventListener("change", (e) => {
+    const on = (e.target as HTMLInputElement).checked;
+    sweepStage = "profile"; sweepProfile = null;
+    // One turning mode at a time: the core refuses a sketch that is both.
+    if (on) {
+      const other = q<HTMLInputElement>("[data-revolve]");
+      if (other?.checked) { other.checked = false; q<HTMLInputElement>("[data-angle]").disabled = true; }
+    }
+    q<HTMLButtonElement>("[data-sweep-path]").disabled = !on;
+    // A sweep has no extrusion depth: say so instead of silently ignoring the field.
+    const depthField = q<HTMLInputElement>("[data-depth]");
+    depthField.disabled = on;
+    depthField.title = on ? "Not used in sweep mode: the path sets the length" : "";
+    reset("polygon");
+    status.textContent = on ? "Draw the profile outline, then press “Draw path”." : "";
+  });
+  q("[data-sweep-path]").addEventListener("click", () => {
+    const v = validateSketch(pts);
+    if (!v.ok) { status.style.color = "#fbbf24"; status.textContent = v.errors.join("\n"); return; }
+    sweepProfile = v.points; sweepStage = "path";
+    reset("polygon");
+    status.style.color = "#86efac";
+    status.textContent = "Profile set. Click the path waypoints in plan, then Apply.";
   });
   root.querySelectorAll("[data-zoom]").forEach((b) => b.addEventListener("click", () => { scale = Math.max(10, Math.min(400, scale * (b.getAttribute("data-zoom") === "1" ? 1.4 : 1 / 1.4))); draw(); }));
   q("[data-undo]").addEventListener("click", () => { if (closed) closed = false; else pts.pop(); draw(); });
@@ -257,6 +297,14 @@ export function openFamilySketchEditor(opts: SketchEditorOptions = {}): void {
     const revolveNow = revolveOn();
     if (revolveNow && outer) { status.style.color = "#fbbf24"; status.textContent = "Revolve mode turns one outline: press Clear and draw the section as a single outline."; return; }
     if (revolveNow) shape = { kind: "polygon", points: pts };
+    const sweepNow = sweepOn();
+    let sweep: { path: Pt[] } | undefined;
+    if (sweepNow) {
+      if (sweepStage !== "path" || !sweepProfile) { status.style.color = "#fbbf24"; status.textContent = "Press “Draw path” after drawing the profile."; return; }
+      if (pts.length < 2) { status.style.color = "#fbbf24"; status.textContent = "Click at least two path waypoints."; return; }
+      shape = { kind: "polygon", points: sweepProfile };
+      sweep = { path: pts.map((p) => [p[0], p[1]] as Pt) };
+    }
     const depth = parseFloat(q<HTMLInputElement>("[data-depth]").value);
     const elevation = parseFloat(q<HTMLInputElement>("[data-elev]").value || "0");
     const revolve = revolveNow ? { angleDeg: parseFloat(q<HTMLInputElement>("[data-angle]").value || "360") } : undefined;
@@ -266,7 +314,7 @@ export function openFamilySketchEditor(opts: SketchEditorOptions = {}): void {
     const isVoid = !!target && q<HTMLInputElement>("[data-void]")?.checked;
     try {
       if (target) {
-        const r = addShapeToFamily(target, shape, { depth, elevation, label: isVoid ? "void" : "sketch", void: isVoid, revolve });
+        const r = addShapeToFamily(target, shape, { depth, elevation, label: isVoid ? "void" : "sketch", void: isVoid, revolve, sweep });
         if (!r.ok) { status.style.color = "#fbbf24"; status.textContent = r.errors.join("\n"); return; }
         let id = target.id;
         if (target.builtIn) { // built-in families are not edited in place: work on a copy
@@ -281,7 +329,7 @@ export function openFamilySketchEditor(opts: SketchEditorOptions = {}): void {
         close(); opts.onDone?.(id);
       } else {
         const name = q<HTMLInputElement>("[data-name]").value;
-        const r = newFamilyFromSketch({ id: "pending", name, category: q<HTMLSelectElement>("[data-cat]").value as Any, shape, depth, elevation, revolve });
+        const r = newFamilyFromSketch({ id: "pending", name, category: q<HTMLSelectElement>("[data-cat]").value as Any, shape, depth, elevation, revolve, sweep });
         if (!r.ok) { status.style.color = "#fbbf24"; status.textContent = r.errors.join("\n"); return; }
         const { id: _drop, schemaVersion: _s, builtIn: _b, ...rest } = r.family as Any;
         const tid = `t_${Date.now().toString(36)}`;
