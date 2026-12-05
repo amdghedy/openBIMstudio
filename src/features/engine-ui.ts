@@ -1669,14 +1669,35 @@ export async function openHostedOpeningDialog(): Promise<void> {
       sillHeight: Number(r.sill), layerOffset: 0,
     };
     const placement = placeOpening(h, opening);
+    // Create the opening in the model. The dialog used to stop at validation
+    // and throw the result away, so the button reported success while nothing
+    // was written. It now goes through the same hosted-element path doors and
+    // windows use: the wall is really cut, and the opening is saved, listed
+    // and exported.
+    const createdId = ((await ((ctx.features as any).authoring?.createElementByType?.(
+      "opening",
+      {
+        width: opening.width,
+        height: opening.height,
+        sillHeight: opening.sillHeight,
+        offsetAlongHost: opening.s,
+        thickness: Number(p.width ?? 0.2),
+      },
+      String(r.host),
+    ) as Promise<string | null>))) ?? null;
+    if (!createdId) {
+      notify("error", "Opening validated, but the model refused to create it");
+      return;
+    }
     showReportCard("Opening Placed", [
       ["Host", String(r.host)],
+      ["Opening id", createdId],
       ["Centre s", `${fmtLength(opening.s)} (host L = ${fmtLength(L)})`],
       ["Size", `${fmtLength(opening.width)} × ${fmtLength(opening.height)} @ sill ${fmtLength(opening.sillHeight)}`],
       ["World centre", `(${placement.center[0].toFixed(2)}, ${placement.center[1].toFixed(2)})`],
       ["Elevation range", `${fmtLength(placement.zStart)} – ${fmtLength(placement.zEnd)}`],
-    ], "Placement validated against host length and layer bounds by the hosting engine.");
-    notify("success", `Opening placed on ${host.name ?? host.id}`);
+    ], "Cut into the wall by the hosting engine; the wall, its quantities and the IFC export follow the opening.");
+    notify("success", `Opening cut into ${host.name ?? host.id}`);
   } catch (e) {
     notify("error", `Opening failed: ${(e as Error).message}`);
   }

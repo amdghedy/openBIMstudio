@@ -180,7 +180,7 @@ export function stripProtoKeys<T>(value: T): T {
 export const ELEMENT_TYPES = [
   "wall", "slab", "column", "beam", "brace", "truss", "footing", "strip",
   "mline", "duct", "pipe", "cable-tray", "conduit", "equipment", "fitting",
-  "door", "window", "vertical-opening", "roof", "stairs", "railing", "ramp",
+  "door", "window", "opening", "vertical-opening", "roof", "stairs", "railing", "ramp",
   "room", "area", "ceiling", "terrain", "curtain-wall",
   "adaptive-component", "grid", "level", "generic",
 ] as const;

@@ -680,11 +680,11 @@ export function exportAuthoredToIfc(elementsIn: IfcElementInput[], opts: IfcExpo
       }
 
       /* ---- doors / windows (need an emitted host wall) ---- */
-      if (el.type === "door" || el.type === "window") {
+      if (el.type === "door" || el.type === "window" || el.type === "opening") {
         const host = el.hostId ? emitted.get(el.hostId) : undefined;
         if (!host?.wall) { skip(el, "no exported host wall"); continue; }
-        const w = Number(p.width) || (el.type === "door" ? 0.9 : 1.2);
-        const h = H || (el.type === "door" ? 2.1 : 1.4);
+        const w = Number(p.width) || (el.type === "window" ? 1.2 : 0.9);
+        const h = H || (el.type === "window" ? 1.4 : 2.1);
         const sill = Number(p.sillHeight ?? 0) || 0;
         const hw = host.wall;
         const hl = Math.hypot(hw.end[0] - hw.start[0], hw.end[1] - hw.start[1]);
@@ -706,6 +706,12 @@ export function exportAuthoredToIfc(elementsIn: IfcElementInput[], opts: IfcExpo
         ]);
         stats.openings++;
         f.add("IFCRELVOIDSELEMENT", [S(guid("void:" + el.id)), ref(oh), "$", "$", ref(host.id), ref(openId)]);
+        if (el.type === "opening") {
+          // A plain wall opening IS the void: no filling product and no
+          // IfcRelFillsElement. Doors and windows continue below.
+          emitted.set(el.id, { id: openId, storey: host.storey });
+          continue;
+        }
         // the door / window itself
         const solid = extrude({ k: "rect", cx: 0, cy: 0, xd: w, yd: Math.max(0.04, hw.t * 0.9) }, h);
         const tail = el.type === "door"
