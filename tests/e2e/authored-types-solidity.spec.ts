@@ -40,7 +40,7 @@ test('every authored element type reported through the real validation gate', as
       let id: any = null;
       try {
         id = await ctx.features.authoring.createElementByType(a.type, {
-          point: [a.x, a.z], start: [a.x, a.z], end: [a.x + 3, a.z], points: [[a.x, a.z], [a.x + 3, a.z], [a.x + 3, a.z + 3], [a.x, a.z + 3]],
+          point: [a.x, a.z], start: [a.x, a.z], end: [a.x + 3, a.z], polygon: [[a.x, a.z], [a.x + 3, a.z], [a.x + 3, a.z + 3], [a.x, a.z + 3]],
         });
       } catch (e) { return { created: false, error: String((e as Error).message || e) }; }
       if (!id) return { created: false, error: 'null' };
@@ -72,5 +72,12 @@ test('every authored element type reported through the real validation gate', as
   expect(wall.meshes, 'default wall renders its three layers').toBeGreaterThanOrEqual(3);
   expect(wall.counts, 'default wall diagnostics').toEqual({});
   expect(wall.volume, 'default wall has real volume (3 m long)').toBeGreaterThan(0.5);
+  // Floors, roofs and ceilings are created from a polygon: they must exist, be clean and have volume.
+  for (const t of ['slab', 'roof']) {
+    expect(byType[t]?.created, `${t} created from a polygon`).toBe(true);
+    expect(byType[t].meshes, `${t} has a mesh`).toBeGreaterThan(0);
+    expect(byType[t].counts, `${t} diagnostics`).toEqual({});
+    expect(byType[t].volume, `${t} volume`).toBeGreaterThan(0.5);
+  }
   expect(errors, errors.join('\n')).toEqual([]);
 });
