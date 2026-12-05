@@ -85,12 +85,12 @@ export function openMepDistributionPanel(): void {
       const feeder = r.feedBreakerA == null ? "—" : fmtA(Number(r.feedBreakerA));
       const bad = r.upstreamPanelId && r.feedBreakerA != null && r.totalDemandCurrentA > Number(r.feedBreakerA);
       return `<tr style="border-top:1px solid #1f2937">
-        <td style="padding:5px 6px"><span style="padding-left:${pad}px">${r.depth ? "↳ " : ""}<strong>${esc(p?.name ?? r.panelId)}</strong></span></td>
-        <td style="padding:5px 6px;text-align:right">${fmtVA(r.ownDemandVA)}</td>
-        <td style="padding:5px 6px;text-align:right">${fmtVA(r.downstreamDemandVA)}</td>
-        <td style="padding:5px 6px;text-align:right;color:#7dd3fc">${fmtVA(r.totalDemandVA)}</td>
-        <td style="padding:5px 6px;text-align:right">${fmtA(r.totalDemandCurrentA)}</td>
-        <td style="padding:5px 6px;text-align:right;color:${bad ? "#f87171" : "#cbd5e1"}">${feeder}${bad ? " ⚠" : ""}</td>
+        <td style="padding:5px 6px"><span style="padding-inline-start:${pad}px">${r.depth ? "↳ " : ""}<strong>${esc(p?.name ?? r.panelId)}</strong></span></td>
+        <td style="padding:5px 6px;text-align:end">${fmtVA(r.ownDemandVA)}</td>
+        <td style="padding:5px 6px;text-align:end">${fmtVA(r.downstreamDemandVA)}</td>
+        <td style="padding:5px 6px;text-align:end;color:#7dd3fc">${fmtVA(r.totalDemandVA)}</td>
+        <td style="padding:5px 6px;text-align:end">${fmtA(r.totalDemandCurrentA)}</td>
+        <td style="padding:5px 6px;text-align:end;color:${bad ? "#f87171" : "#cbd5e1"}">${feeder}${bad ? " ⚠" : ""}</td>
         <td style="padding:5px 6px;color:#94a3b8">${esc(r.upstreamPanelId ?? "source")}</td>
       </tr>`;
     }).join("");
@@ -114,13 +114,13 @@ export function openMepDistributionPanel(): void {
         ${(dist.leafPanelIds ?? []).length} leaf panel(s)
       </div>
       <table style="width:100%;border-collapse:collapse;font:11.5px ui-monospace,monospace">
-        <thead><tr style="color:#94a3b8;text-align:left">
+        <thead><tr style="color:#94a3b8;text-align:start">
           <th style="padding:4px 6px;font-weight:600">Panel</th>
-          <th style="padding:4px 6px;font-weight:600;text-align:right">Own</th>
-          <th style="padding:4px 6px;font-weight:600;text-align:right">Downstream</th>
-          <th style="padding:4px 6px;font-weight:600;text-align:right">Total</th>
-          <th style="padding:4px 6px;font-weight:600;text-align:right">Current</th>
-          <th style="padding:4px 6px;font-weight:600;text-align:right">Feeder</th>
+          <th style="padding:4px 6px;font-weight:600;text-align:end">Own</th>
+          <th style="padding:4px 6px;font-weight:600;text-align:end">Downstream</th>
+          <th style="padding:4px 6px;font-weight:600;text-align:end">Total</th>
+          <th style="padding:4px 6px;font-weight:600;text-align:end">Current</th>
+          <th style="padding:4px 6px;font-weight:600;text-align:end">Feeder</th>
           <th style="padding:4px 6px;font-weight:600">Fed from</th>
         </tr></thead>
         <tbody>${rows}</tbody>
