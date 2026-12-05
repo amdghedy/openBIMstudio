@@ -87,6 +87,7 @@ test('every other fitting kind is reported through the real validation gate', as
     combos.push({ kind, parentType: 'duct', thickness: 0.4, height: 0.3 });
   }
   const lines: string[] = [];
+  const volumes: Record<string, number> = {};
   for (const [i, c] of combos.entries()) {
     const id = await page.evaluate(async (a) => (window as any).__OBS_CTX__.features.authoring.createElementByType('fitting', {
       point: [a.x, 0], height: a.height, thickness: a.thickness, parentType: a.parentType, fittingKind: a.kind, angleIn: 0, angleOut: Math.PI / 2,
@@ -112,7 +113,13 @@ test('every other fitting kind is reported through the real validation gate', as
     await expect.poll(() => page.evaluate(probe, id), { timeout: 20000, message: `${c.parentType} ${c.kind} has a mesh in the scene` }).not.toBeNull();
     const r = (await page.evaluate(probe, id))!;
     lines.push(`${c.parentType} ${c.kind}: meshes=${r.meshes} volume=${r.volume.toFixed(5)} diagnostics=${JSON.stringify(r.counts)}`);
+    expect(r.counts, `${c.parentType} ${c.kind} diagnostics`).toEqual({});
+    expect(r.volume, `${c.parentType} ${c.kind} volume`).toBeGreaterThan(0);
+    volumes[`${c.parentType} ${c.kind}`] = r.volume;
   }
+  // A transition (reducer) and a union (coupling) are different parts; they used to be the same mesh.
+  expect(volumes['pipe transition'], 'pipe transition differs from union').not.toBeCloseTo(volumes['pipe union'], 4);
+  expect(volumes['duct transition'], 'duct transition differs from union').not.toBeCloseTo(volumes['duct union'], 4);
   console.log('SWEEP-FITTINGS\n' + lines.join('\n'));
   expect(errors, errors.join('\n')).toEqual([]);
 });

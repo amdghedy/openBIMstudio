@@ -37,3 +37,24 @@ export function loftRingsToMesh(rings: ReadonlyArray<ReadonlyArray<Corner>>): { 
   }
   return { positions, indices };
 }
+
+/**
+ * Two rings for a rectangular reducer (transition) running along the horizontal
+ * direction `angle`, from the larger section at the start to the smaller one at the end.
+ * Same corner order and `right = up × tangent` convention as the elbow rings, so
+ * `loftRingsToMesh` yields an outward-facing, consistently wound frustum.
+ * `cy` is the vertical centre of the section.
+ */
+export function transitionRings(
+  cx: number, cy: number, cz: number, angle: number, length: number,
+  halfW0: number, halfH0: number, halfW1: number, halfH1: number,
+): Corner[][] {
+  const tx = Math.cos(angle), tz = Math.sin(angle);
+  const rx = tz, rz = -tx; // up × tangent with up = (0,1,0)
+  const ring = (t: number, hw: number, hh: number): Corner[] => {
+    const px = cx + tx * t, pz = cz + tz * t;
+    const pt = (sr: number, su: number): Corner => [px + sr * hw * rx, cy + su * hh, pz + sr * hw * rz];
+    return [pt(1, -1), pt(1, 1), pt(-1, 1), pt(-1, -1)];
+  };
+  return [ring(-length / 2, halfW0, halfH0), ring(length / 2, halfW1, halfH1)];
+}
