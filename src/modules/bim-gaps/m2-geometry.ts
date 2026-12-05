@@ -887,23 +887,50 @@ export function stairParamsOf(el: GeoElement): StairParams | null {
 
 /** Geometry for an authored element of an M2 type (null when the type is not M2 or params are incomplete). */
 
-/** Parses a string like "Brick:0.1, Insulation:0.05, Gypsum:0.015" into layer objects */
+/**
+ * Parses wall layer strings into layers. Two formats are in use and BOTH must work:
+ *  - authoring / wall-type presets: "Exterior Finish 0.025|#c4b59a; Structure Core 0.20|#a8a29e" (";" separated,
+ *    "name thickness|colour", metres)
+ *  - legacy: "Brick:0.1, Insulation:0.05, Gypsum:0.015" ("," separated, "name:thickness")
+ * Layers with no usable thickness are dropped; if nothing usable remains a single core layer of the full
+ * thickness is returned. (A parser that only knew the legacy form turned every default wall into a
+ * zero-thickness sheet: NaN thickness -> 0, one layer, volume 0, non-manifold, inverted.)
+ */
 export function parseWallLayers(layerStr: string, totalThickness: number): Array<{name: string, thickness: number, color: string}> {
-  const parts = layerStr.split(",").map(s => s.trim()).filter(Boolean);
-  if (!parts.length) return [{name: "Core", thickness: totalThickness, color: "#d9d4c7"}];
-  
-  const colors = ["#d9d4c7", "#a8a29e", "#e5e7eb", "#fcd34d", "#f87171", "#60a5fa"];
-  let sum = 0;
-  const layers = parts.map((p, i) => {
-    const [name, tStr] = p.split(":");
-    const t = parseFloat(tStr) || 0;
-    sum += t;
-    return { name: name || `Layer ${i+1}`, thickness: t, color: colors[i % colors.length] };
+  const palette = ["#d9d4c7", "#a8a29e", "#e5e7eb", "#fcd34d", "#f87171", "#60a5fa"];
+  const core = [{ name: "Core", thickness: totalThickness, color: palette[0] }];
+  const text = String(layerStr ?? "").trim();
+  if (!text) return core;
+  const semicolons = text.includes(";");
+  const segments = (semicolons ? text.split(";") : text.includes("|") ? [text] : text.split(","))
+    .map((x) => x.trim()).filter(Boolean);
+  const layers: Array<{name: string, thickness: number, color: string}> = [];
+  segments.forEach((seg, i) => {
+    const [main, rawColor] = seg.split("|").map((x) => x.trim());
+    let name = "";
+    let thickness = NaN;
+    const colon = main.lastIndexOf(":");
+    if (colon > 0) {
+      name = main.slice(0, colon).trim();
+      thickness = parseFloat(main.slice(colon + 1));
+    } else {
+      const m = /^(.*?)\s+([0-9]*\.?[0-9]+)\s*(mm|cm|m)?$/i.exec(main);
+      if (m) {
+        name = m[1].trim();
+        thickness = parseFloat(m[2]);
+        const unit = (m[3] ?? "m").toLowerCase();
+        if (unit === "mm") thickness /= 1000; else if (unit === "cm") thickness /= 100;
+      }
+    }
+    if (!Number.isFinite(thickness) || thickness <= 0) return;
+    const color = rawColor && /^#[0-9a-f]{3,8}$/i.test(rawColor) ? rawColor : palette[i % palette.length];
+    layers.push({ name: name || `Layer ${i + 1}`, thickness, color });
   });
-  
+  if (!layers.length) return core;
+  const sum = layers.reduce((acc, l) => acc + l.thickness, 0);
   if (Math.abs(sum - totalThickness) > 0.01 && sum > 0) {
     const factor = totalThickness / sum;
-    layers.forEach(l => l.thickness *= factor);
+    layers.forEach((l) => { l.thickness *= factor; });
   }
   return layers;
 }
