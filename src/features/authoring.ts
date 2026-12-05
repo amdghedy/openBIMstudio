@@ -22,6 +22,7 @@ import { fittingArmLength } from "../modules/mep/fitting-outline";
 import { addTubeEndCaps } from "../modules/mep/tube-caps";
 import { loftRingsToMesh } from "../modules/mep/rect-loft";
 import { mitreEndFaces, type JoinPeer } from "../modules/geometry/linear-join";
+import { AuthoredWorldBoxCache } from "../modules/geometry/authored-box-cache";
 import { collectDeleteCascade } from "../modules/hosts/cascade";
 import { detectVerticalStacks, stackChains, validateStacks, type StackWall } from "../modules/wall-join/vertical-join";
 import {
@@ -7277,8 +7278,14 @@ export function setSelectedAuthored(
  * Compute the world-space AABB of one authored element.
  * Builds a temporary mesh, measures it, then disposes it — no scene
  * mutation. Used by box-selection.ts during rubber-band queries.
+ *
+ * Goes through `worldBoxCache` (see modules/geometry/authored-box-cache.ts):
+ * the mesh is rebuilt only when the element's own data changed since the
+ * last query, so a rubber-band selection over an unchanged project no
+ * longer rebuilds one throwaway mesh per element per gesture.
  */
-export function getElementWorldBox(el: AuthoredElement): THREE.Box3 | null {
+const worldBoxCache = new AuthoredWorldBoxCache<AuthoredElement>();
+function computeWorldBox(el: AuthoredElement): THREE.Box3 | null {
   let mesh: THREE.Object3D | null = null;
   try {
     mesh = createMesh(el);
@@ -7289,6 +7296,13 @@ export function getElementWorldBox(el: AuthoredElement): THREE.Box3 | null {
   const box = new THREE.Box3().setFromObject(mesh);
   disposeObj(mesh);
   return box.isEmpty() ? null : box;
+}
+export function getElementWorldBox(el: AuthoredElement): THREE.Box3 | null {
+  return worldBoxCache.get(el, computeWorldBox);
+}
+/** Diagnostics for the authored world-box cache (box-selection perf). */
+export function getWorldBoxCacheStats() {
+  return { ...worldBoxCache.stats };
 }
 export function rebuildAuthored(): void { rebuild(); markDirty(); }
 
@@ -8547,6 +8561,7 @@ export function setupAuthoring() {
     // success; selectAllAuthored above is the same replace.
     setSelectedIds: (ids: string[]) => setSelectedAuthored(ids, "replace"),
     getElementWorldBox,
+    getWorldBoxCacheStats,
     getAuthoredGroup,
 
     pinSelected, editSelectedParams, runUndoable, applyElementParamChange, reverseSelected, addWallSweepToSelected, clearWallSweepsSelected,
