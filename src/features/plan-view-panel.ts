@@ -4552,8 +4552,10 @@ canvasWrap.addEventListener("mousedown", (e) => {
       const result = toolState.click(w.x, w.z, "", planViewScale, tol, "plan");
       if (result.newSectionViewId) {
         toolState.setTool("select");
-        footerStatus("Section created · open it from the Views panel");
-        try { window.dispatchEvent(new CustomEvent("obs-toast", { detail: { message: "Section created — find it in the Views panel", kind: "success" } })); } catch { /* */ }
+        // The marker is drawn in this plan now, so say where it went: the
+        // section view is named after the marker letter.
+        footerStatus("Section created · marker placed in the plan · open the view from the Views panel");
+        try { window.dispatchEvent(new CustomEvent("obs-toast", { detail: { message: "Section created — its marker is in the plan; open the view from the Views panel", kind: "success" } })); } catch { /* */ }
       } else if (result.feedback) {
         footerStatus(`${result.feedback} · ${toolState.getHint()}`);
       }
