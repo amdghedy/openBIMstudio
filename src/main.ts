@@ -10,6 +10,9 @@ import { setupCadQueryPanel } from "./features/cad-query-panel";
 import { setupIfcToFrag } from "./features/ifc-to-frag";
 import { setupIfcSemantics } from "./features/ifc-semantics-service";
 import "./critical-gaps-boot";
+// Phase 3 item 4: dedicated workers register in one registry so idle ones are
+// released instead of holding geometry copies for the life of the tab.
+startWorkerIdleSweeper();
 import "./critical-gaps-boot-strength";
 import { setupPluginSystem } from "./plugins/boot";
 /**
@@ -19,6 +22,7 @@ import { setupPluginSystem } from "./plugins/boot";
  * steps below. See docs/ARCHITECTURE.md for how the code is organised.
  */
 import { setupViewer } from "./core/setup";
+import { startWorkerIdleSweeper } from "./core/worker-registry";
 import { installEscapeAll } from "./core/escape-all";
 import { setupInputRouter } from "./core/input-router";
 import { setupDiagnostics } from "./core/diagnostics";

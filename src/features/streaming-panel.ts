@@ -6,6 +6,12 @@
  */
 
 import { getMemoryBudgetManager } from "../modules/streaming/memory-budget-manager";
+import {
+  listWorkers,
+  onWorkersChanged,
+  releaseIdleWorkers,
+  WORKER_IDLE_TIMEOUT_MS,
+} from "../core/worker-registry";
 import { registerCommand } from "./command-palette";
 
 export function openStreamingOptimizerPanel(): void {
@@ -113,6 +119,23 @@ export function openStreamingOptimizerPanel(): void {
       </div>
     </div>
 
+      <!-- Background workers (Phase 3 item 4/5: worker lifecycle) -->
+      <div style="background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 16px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+          <div>
+            <div style="font-size: 14px; font-weight: 600; color: #e2e8f0;">Background workers</div>
+            <div style="font-size: 12px; color: #94a3b8; margin-top: 2px;">
+              Clash detection and the DWG / solid readers run off the main thread. Idle workers are released automatically after ${Math.round(WORKER_IDLE_TIMEOUT_MS / 1000)}s and respawn on the next run.
+            </div>
+          </div>
+          <button id="obs-stream-workers-release" style="background: #334155; color: #f8fafc; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 12px; white-space: nowrap;">
+            Release idle workers
+          </button>
+        </div>
+        <div id="obs-stream-workers" style="font-size: 12px; color: #94a3b8;"></div>
+      </div>
+    </div>
+
     <!-- Actions Footer -->
     <div style="padding: 12px 20px; background: #0f172a; border-top: 1px solid #334155; display: flex; justify-content: space-between; align-items: center;">
       <button id="obs-stream-purge-btn" style="background: #334155; color: #f8fafc; border: none; padding: 7px 14px; border-radius: 6px; cursor: pointer; font-size: 13px;">
@@ -126,10 +149,39 @@ export function openStreamingOptimizerPanel(): void {
   document.body.appendChild(overlay);
 
   // Handlers
-  document.getElementById("obs-stream-close-btn")?.addEventListener("click", () => overlay.remove());
-  overlay.addEventListener("click", (e) => {
-    if (e.target === overlay) overlay.remove();
+  document.getElementById("obs-stream-close-btn")?.addEventListener("click", () => {
+    stopWorkerWatchers();
+    overlay.remove();
   });
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) { stopWorkerWatchers(); overlay.remove(); }
+  });
+
+  // Background workers list: re-rendered once a second so the idle counter
+  // moves, and again whenever the registry changes (a worker spawned, a run
+  // finished, an idle worker was released).
+  const workerBox = document.getElementById("obs-stream-workers");
+  const renderWorkers = (): void => {
+    if (!workerBox) return;
+    const list = listWorkers();
+    if (!list.length) {
+      workerBox.innerHTML = '<div style="color: #94a3b8;">No background workers running.</div>';
+      return;
+    }
+    workerBox.innerHTML = list.map((w) => {
+      const state = w.busy
+        ? '<span style="color: #38bdf8;">running</span>'
+        : `<span style="color: #94a3b8;">idle ${Math.round(w.idleMs / 1000)}s</span>`;
+      return `<div style="display: flex; justify-content: space-between; padding: 2px 0;"><span>${w.label}</span><strong>${state}</strong></div>`;
+    }).join("");
+  };
+  renderWorkers();
+  const workerTicker = setInterval(renderWorkers, 1000);
+  const offWorkersChanged = onWorkersChanged(renderWorkers);
+  const stopWorkerWatchers = (): void => {
+    clearInterval(workerTicker);
+    offWorkersChanged();
+  };
 
   const slider = document.getElementById("obs-stream-budget-slider") as HTMLInputElement | null;
   const label = document.getElementById("obs-stream-budget-label");
@@ -139,6 +191,14 @@ export function openStreamingOptimizerPanel(): void {
     const val = parseInt(slider.value, 10);
     if (label) label.textContent = `${val} MB`;
     manager.setMaxMemoryMb(val);
+  });
+
+  document.getElementById("obs-stream-workers-release")?.addEventListener("click", () => {
+    const released = releaseIdleWorkers(0);
+    if (msg) msg.textContent = released.length
+      ? `Released ${released.length} idle worker${released.length === 1 ? "" : "s"}; the next run respawns them.`
+      : "Every worker is either busy or already released.";
+    renderWorkers();
   });
 
   document.getElementById("obs-stream-purge-btn")?.addEventListener("click", () => {

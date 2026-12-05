@@ -15,6 +15,7 @@ import {
   type SolidKind,
 } from "../modules/solids/solid-core";
 import type { SolidReaderRequest, SolidReaderResponse, SolidReaderSuccess } from "../modules/solids/solid-reader-protocol";
+import { registerWorker, unregisterWorker, setWorkerBusy } from "../core/worker-registry";
 
 const MAX_BYTES = 200 * 1024 * 1024;
 /** Worker parse timeout: large assemblies take a while; past this the request is cancelled. */
@@ -79,9 +80,16 @@ function failAllPending(message: string): void {
   pending.clear();
 }
 
+/** Registry id of the live reader worker (Performance panel + idle sweeper). */
+let readerWorkerRegId: string | null = null;
+
+function markReaderBusy(): void { if (readerWorkerRegId) setWorkerBusy(readerWorkerRegId, true); }
+function markReaderIdle(): void { if (readerWorkerRegId) setWorkerBusy(readerWorkerRegId, false); }
+
 function resetReaderWorker(): void {
   if (readerWorker) { try { readerWorker.terminate(); } catch { /* */ } }
   readerWorker = null;
+  if (readerWorkerRegId) { unregisterWorker(readerWorkerRegId); readerWorkerRegId = null; }
 }
 
 function ensureReaderWorker(): Worker {
@@ -98,6 +106,7 @@ function ensureReaderWorker(): Worker {
     readerWorkerFailed = true;
     throw new Error(`the solid reader worker could not start: ${err instanceof Error ? err.message : String(err)}`);
   }
+  readerWorkerRegId = registerWorker("solid-reader", "Solid reader", () => { resetReaderWorker(); });
   readerWorker.addEventListener("message", (ev: MessageEvent<SolidReaderResponse>) => {
     const res = ev.data;
     const p = res && typeof res.id === "number" ? pending.get(res.id) : undefined;
@@ -134,8 +143,10 @@ function parseInWorker(req: DistOmit<SolidReaderRequest, "id">, fileName: string
   const worker = ensureReaderWorker();
   const id = nextId++;
   return new Promise<SolidReaderSuccess>((resolve, reject) => {
+    markReaderBusy();
     pending.set(id, {
-      resolve, reject,
+      resolve: (r) => { markReaderIdle(); resolve(r); },
+      reject: (e) => { markReaderIdle(); reject(e); },
       timer: setTimeout(() => {
         pending.delete(id);
         reject(new Error(`${fileName}: the solid reader did not start in time and was cancelled.`));
