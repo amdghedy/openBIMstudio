@@ -982,7 +982,7 @@ export const FEATURE_MATURITY: readonly FeatureMaturityEntry[] = [
     ],
     limitations: [
       "Dimension text is paper-scaled (2.5 mm at 1:100 = 0.25 m world) and therefore tiny at fit-to-window zoom; it grows when zooming in but has no minimum on-screen size",
-      "Section markers now render in the plan (cut line, direction arrows, label A/B/…, named after the view), but the marker is not clickable — opening the section view still routes through the Views panel",
+      "Section markers now render in the Views-panel plan, sheets and PDF exports (cut line, direction arrows, label A/B/…, view named after the marker), but not on the main plan canvas, which draws model geometry only — same as dimensions and tags; the marker is not clickable, so opening the section still routes through the Views panel",
       "Tags render in the Views-panel plan (proven); the dimension default offset is still 400 mm paper — new dimensions land far from the element at small scales in the Views panel and on sheets (the tag offset was fixed from 150 mm to 10 mm in this rank)",
     ],
     affirmedIn: APP_VERSION,

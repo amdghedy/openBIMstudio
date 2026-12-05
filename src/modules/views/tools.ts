@@ -145,7 +145,7 @@ class ToolStateImpl {
       this.pendingPoint = null;
       return {
         newSectionViewId: sv.id,
-        feedback: `Section ${label} created - marker placed in the plan, opening view.`,
+        feedback: `Section ${label} created - its marker is drawn in the Views-panel plan, opening view.`,
       };
     }
 
