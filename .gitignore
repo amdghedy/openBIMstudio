@@ -62,6 +62,7 @@ public/libredwg/
 # temp dirs left by dwg isolation tests
 .dwg-iso-*/
 .dwg-lifecycle-*/
+.section-marker-*/
 .worker-lifecycle-*/
 
 # Wrangler local dev cache
