@@ -352,7 +352,7 @@ export const FEATURE_MATURITY: readonly FeatureMaturityEntry[] = [
     limitations: [
       "Doors/windows host on in-app walls (straight and curved); openings cut compound layers; linked-IFC hosts still limited",
       "Plan-placed doors/windows used to be authored as unhosted 'equipment' (schedules 0 rows, no 3D cut) — fixed and guarded; projects saved before the fix are repaired on load only when a wall lies under the old point",
-      "The ribbon 'Hosted Opening' dialog now writes a real hosted opening element (Architecture -> Hosted Opening): the host wall is cut by the same cutter doors use, the opening is saved with the project and exported as IfcOpeningElement voiding the wall. It has no geometry of its own, so it shows as the hole it makes in 3D and in the IFC export; the 2D plan drawing of the wall is not yet cut at the opening",
+      "The ribbon 'Hosted Opening' dialog now writes a real hosted opening element (Architecture -> Hosted Opening): the host wall is cut by the same cutter doors use, the opening is saved with the project and exported as IfcOpeningElement voiding the wall. It has no geometry of its own, so it shows as the hole it makes in 3D, in the 2D plan drawing (the wall outline, its poche and the two jambs break at the opening) and in the IFC export",
     ],
     affirmedIn: APP_VERSION,
   },
