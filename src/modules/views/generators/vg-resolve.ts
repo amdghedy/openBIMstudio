@@ -9,7 +9,7 @@
 import type { ViewDef } from "../types";
 import type { SceneEntity } from "../scene";
 import { viewTemplatesStore } from "../../view-templates/view-templates-store";
-import { resolveElementVisibility, type ElementVisibilityInput, type ResolvedElementVisibility } from "../../view-templates/vg-apply";
+import { lineWeightToPt, resolveElementVisibility, type ElementVisibilityInput, type ResolvedElementVisibility } from "../../view-templates/vg-apply";
 import { phasesStore } from "../../phases/phases";
 import { designOptionsStore } from "../../design-options/design-options";
 
@@ -30,6 +30,39 @@ export function buildVisibilityResolver(def: ViewDef): (el: ElementVisibilityInp
     }
     return r;
   };
+}
+
+/**
+ * Restyle entities with the view's category graphic overrides: projection line
+ * colour, surface colour and line weight. Elements with no override come back
+ * untouched (the same array, no copies), so views that use no overrides render
+ * exactly as before. Applied before halftone, which still wins: a halftoned
+ * element draws grey and thin whatever colour its category asks for.
+ */
+export function applyGraphicOverride(
+  list: SceneEntity[],
+  v: { lineColor?: string | null; surfaceColor?: string | null; lineWeight?: number | null },
+): SceneEntity[] {
+  const color = v.lineColor ?? null;
+  const surf = v.surfaceColor ?? null;
+  const pt = lineWeightToPt(v.lineWeight ?? null);
+  if (!color && !surf && pt === null) return list;
+  return list.map((e): SceneEntity => {
+    switch (e.kind) {
+      case "line": case "arc":
+        return { ...e, stroke: { ...e.stroke, ...(color ? { color } : {}), ...(pt !== null ? { widthPt: pt } : {}) } };
+      case "polyline": case "circle":
+        return {
+          ...e,
+          stroke: { ...e.stroke, ...(color ? { color } : {}), ...(pt !== null ? { widthPt: pt } : {}) },
+          ...(surf && e.fill ? { fill: { ...e.fill, color: surf } } : {}),
+        };
+      case "hatch":
+        return surf ? { ...e, color: surf } : e;
+      default:
+        return e;
+    }
+  });
 }
 
 /** Restyle entities produced for a halftone element: light grey thin strokes, faded fills. New objects; input untouched. */
