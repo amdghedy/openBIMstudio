@@ -4,6 +4,7 @@ export type PlanLineKind =
   | "cut"        // element cut by the plan plane
   | "overhead"   // element above the cut plane (dashed)
   | "below"      // element below (dashed, lighter)
+  | "fine"       // thin symbol line (R2: stair risers, arrows, tag circles)
   | "grid"       // grid line
   | "dimension"  // dimension line
   | "title";     // title-block line
@@ -70,6 +71,8 @@ export interface PlanText {
   rotation?: number;   // degrees
   anchor?: "start" | "middle" | "end";
   size?: number;       // metres (approximate)
+  /** Explicit text colour (R2: M3 symbol colours). Absent = renderer default for the kind. */
+  color?: string;
 }
 
 export interface PlanView {
