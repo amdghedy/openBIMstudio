@@ -10,8 +10,8 @@
  * replace.
  *
  * This module is the PlanView-side half of that wiring (the Scene2D half
- * is the `__obsViewExt` hook in modules/bim-gaps/m3-register.ts, called
- * from modules/views/generators/plan.ts). It is pure TypeScript: no DOM,
+ * is the M3 view-extension hook installed in modules/bim-gaps/m3-register.ts,
+ * called from modules/views/generators/plan.ts). It is pure TypeScript: no DOM,
  * no authoring singletons — the caller supplies the PlanView and the
  * already-computed PlanExtras.
  *
