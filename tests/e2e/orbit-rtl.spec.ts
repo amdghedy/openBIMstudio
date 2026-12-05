@@ -477,6 +477,46 @@ async function loadWallIfc(page: import('@playwright/test').Page): Promise<void>
   await page.waitForTimeout(500);
 }
 
+/**
+ * MEASURE pick helper — click a canvas point and wait until the pick commits.
+ *
+ * The pick handler is async (OBC raycast + LengthMeasurer.create + commitPoint),
+ * so a fixed 450/500 ms wait races the raycast under SwiftShader load and flakes
+ * (orbit-rtl:639 tripped three consecutive smoke runs: the state assertion read
+ * before the commit landed). Every measure click changes at least one of pending /
+ * pendingBalls / graphics / labels in __OBS_CTX__.features.measure.state() — distance/xyz commit or
+ * finish, angle advances its point count, chain adds a segment — so polling for ANY
+ * change proves the pick landed; a short settle then lets trailing async labels
+ * arrive. On timeout the error carries the before/after state for diagnosis.
+ */
+async function clickMeasurePoint(
+  page: import('@playwright/test').Page,
+  box: { x: number; y: number; width: number; height: number },
+  fx: number,
+  fy: number,
+): Promise<void> {
+  const st = () => page.evaluate(() => (window as any).__OBS_CTX__?.features?.measure.state());
+  const before = await st();
+  await page.mouse.click(box.x + box.width * fx, box.y + box.height * fy);
+  try {
+    await page.waitForFunction(
+      (prev: any) => {
+        const s = (window as any).__OBS_CTX__?.features?.measure.state();
+        return s.pending !== prev.pending || s.pendingBalls !== prev.pendingBalls ||
+          s.graphics !== prev.graphics || s.labels !== prev.labels;
+      },
+      before,
+      { timeout: 15000, polling: 50 },
+    );
+  } catch (e) {
+    const after = await st();
+    throw new Error(
+      `measure pick did not commit within 15 s (before ${JSON.stringify(before)} after ${JSON.stringify(after)}): ${(e as Error).message}`,
+    );
+  }
+  await page.waitForTimeout(250);
+}
+
 /** Minimal 8-bit non-interlaced PNG decoder (the page CSP blocks decoding inside the browser). Returns RGB(A) bytes. */
 function decodePng(buf: Buffer): { w: number; h: number; bpp: number; data: Buffer } {
   let o = 8, w = 0, h = 0, ct = 0; const idat: Buffer[] = [];
@@ -647,9 +687,8 @@ test('3D DIMENSION (Measure): one Esc cancels the active dimension command and i
   });
   await page.waitForTimeout(500);
   const box = (await page.locator('canvas').first().boundingBox())!;
-  const at = (fx: number, fy: number) => ({ x: box.x + box.width * fx, y: box.y + box.height * fy });
   const st = () => page.evaluate(() => (window as any).__OBS_CTX__?.features?.measure.state());
-  const click = async (fx: number, fy: number) => { const p = at(fx, fy); await page.mouse.click(p.x, p.y); await page.waitForTimeout(500); };
+  const click = (fx: number, fy: number) => clickMeasurePoint(page, box, fx, fy);
   await page.evaluate(() => { (window as any).__OBS_CTX__?.features?.measure.setMode('distance'); (window as any).__OBS_CTX__?.features?.measure.enable(); });
   await page.waitForTimeout(400);
 
@@ -691,7 +730,7 @@ test('3D DIMENSION (Measure): XYZ, angle and chain modes complete, Esc cancels e
   await page.waitForTimeout(500);
   const box = (await page.locator('canvas').first().boundingBox())!;
   const st = () => page.evaluate(() => (window as any).__OBS_CTX__?.features?.measure.state());
-  const click = async (fx: number, fy: number) => { await page.mouse.click(box.x + box.width * fx, box.y + box.height * fy); await page.waitForTimeout(450); };
+  const click = (fx: number, fy: number) => clickMeasurePoint(page, box, fx, fy);
   const start = (m: string) => page.evaluate((mode) => { const o = (window as any).__OBS_CTX__?.features?.measure; o.setMode(mode); o.enable(); }, m);
   const log: Record<string, unknown> = {};
 
