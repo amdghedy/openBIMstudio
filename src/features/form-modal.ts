@@ -103,10 +103,30 @@ function ensureOverlay(): HTMLDivElement {
 
 function closeFormModal(): void {
   if (overlay) {
+    // WebKit does not hand focus back when the focused node is removed: after
+    // a modal closes, document.activeElement stays on the detached field and
+    // every global shortcut (Ctrl+Z, Delete, Escape…) is swallowed until the
+    // user clicks something. Chromium and Firefox fall back to <body> on their
+    // own, which is why this only showed up as a WebKit-only undo failure.
+    const active = document.activeElement as HTMLElement | null;
+    const hadFocusInside = !!active && !!currentCard && currentCard.contains(active);
     overlay.style.display = "none";
     if (currentCard) {
       currentCard.remove();
       currentCard = null;
+    }
+    if (hadFocusInside) {
+      try {
+        active?.blur?.();
+        if (!document.activeElement || !document.activeElement.isConnected) {
+          // body is not focusable on its own; tabindex -1 makes it the focus
+          // target without adding it to the tab order.
+          document.body.setAttribute("tabindex", "-1");
+          document.body.focus({ preventScroll: true });
+        }
+      } catch {
+        /* focus restoration is best-effort */
+      }
     }
   }
 }
