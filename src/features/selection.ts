@@ -435,8 +435,27 @@ class SelectionManager {
   }
 
   // ── Rendering bridge ──
+  /** Styles that currently hold highlighted fragment items (so an empty-to-empty apply can skip the costly clear). */
+  private highlightedStyles = new Set<string>();
+
+  /** True when the highlighter itself still holds items for `style` (e.g. highlighted by its own click handler). Unknown shape counts as holding, so the clear is never wrongly skipped. */
+  private highlighterHolds(style: string): boolean {
+    try {
+      const sel = (ctx.highlighter as any)?.selection;
+      if (!sel || typeof sel !== "object") return true;
+      const m = sel[style];
+      if (!m) return false;
+      for (const v of Object.values(m as Record<string, Set<number>>)) if ((v as any)?.size) return true;
+      return false;
+    } catch { return true; }
+  }
+
   async applyToHighlighter(style = this.highlightStyle): Promise<void> {
+    // Authored-only selections (no fragment ids) used to pay a full highlighter clear on every
+    // gesture even though nothing was highlighted. Skip it when it is a guaranteed no-op.
+    if (this.isEmpty() && !this.highlightedStyles.has(String(style)) && !this.highlighterHolds(style)) return;
     try { await (ctx.highlighter as any).clear(style); } catch { /* */ }
+    this.highlightedStyles.delete(String(style));
     if (this.isEmpty()) return;
     const map: OBC.ModelIdMap = {};
     for (const [m, s] of Object.entries(this.map)) {
@@ -444,6 +463,7 @@ class SelectionManager {
     }
     try {
       await (ctx.highlighter as any).highlightByID(style, map, true);
+      this.highlightedStyles.add(String(style));
     } catch (e) {
       console.warn("[selection] highlighter", e);
     }

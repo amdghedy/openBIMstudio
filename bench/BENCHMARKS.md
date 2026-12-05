@@ -524,3 +524,19 @@ Honest reading:
   node budgets), wired in `bench/check-budgets.mjs`.
 - tsc clean; `__obs` ratchet unchanged (diagnostics ride the existing
   `ctx.features.authoring` object).
+
+### 10.5 Idle highlighter clear skipped (2026-12-05, follow-up)
+
+`selection.applyToHighlighter()` always called the highlighter `clear(style)` first, even for a selection
+with no fragment items (authored-only, the box-select case) where nothing was highlighted. That clear cost
+~240-250 ms per gesture at 480 authored walls. It is now skipped when the selection is empty, this class
+never highlighted that style, and the highlighter itself holds nothing for it (unknown shape = do not skip).
+
+Back-to-back, same machine and harness (`node bench/probe-boxselect-decomp.mjs`, preview on :4173, 480 walls, 5 repeats, SwiftShader):
+
+| build | applyToHighlighter | full commit |
+|---|---|---|
+| main 128fb811 | 249.9 / 248 / 252.3 / 241.6 ms (warm) | 290.5 / 261.5 / 257.1 / 252.4 / 265.7 ms |
+| this change | 0.1 / 0 / 0 / 0 / 0.1 ms | 36.5 / 11 / 10.6 / 10.3 / 10.4 ms |
+
+Scope: authored-only selections. Selections that include IFC/fragment items still clear and re-highlight as before.
