@@ -18,8 +18,8 @@ import { isReviewMode } from "../review/review-state";
 import { getElements } from "../../features/authoring";
 import { isViewOnly } from "../collaboration/share-session";
 import { pickReference } from "./hit-test";
-import { addDimension, addTag, DEFAULT_DIM_STYLES } from "./annotations";
-import { createView, updateView } from "./store";
+import { addDimension, addTag, addCallout, nextCalloutLabel, DEFAULT_DIM_STYLES } from "./annotations";
+import { createView, updateView, firstPlanViewId } from "./store";
 import type { Dimension, Tag } from "./annotations";
 import type { Reference } from "./references";
 
@@ -27,6 +27,14 @@ export type ActiveTool = "select" | "dim-aligned" | "dim-linear" | "tag-category
 
 export interface ToolClickResult {
   newSectionViewId?: string;
+  /** Set with newSectionViewId: the marker a plan canvas should draw. */
+  sectionMarker?: {
+    viewId: string;
+    start: [number, number];
+    end: [number, number];
+    label: string;
+    direction: "left" | "right";
+  };
   created?: Dimension | Tag;
   feedback?: string;
 }
@@ -115,15 +123,44 @@ class ToolStateImpl {
       if (Math.hypot(sx2 - sx1, sz2 - sz1) < 0.5) {
         return { feedback: "Section line is too short - click further away." };
       }
-      const sv = createView("section", "Section " + new Date().toLocaleTimeString());
+      // The main plan canvas forwards picks with an empty view id (it is not
+      // the Views panel's preview, which passes its own), so resolve the plan
+      // view the marker belongs to — otherwise the callout would be stored
+      // under "" and never drawn.
+      const markerViewId = viewId || firstPlanViewId();
+      // The label comes first: the section view is named after its marker
+      // (Revit does the same), and the marker carries the same letter.
+      const label = nextCalloutLabel(markerViewId);
+      const sv = createView("section", `Section ${label}`);
       if (sv.section) {
         sv.section.cutLine = { x1: sx1, z1: sz1, x2: sx2, z2: sz2 };
       }
       updateView(sv.id, { section: sv.section });
+      // Draw the marker in the plan. Until now the cut line lived only on the
+      // section view, so a drawn section left no trace where it was cut
+      // (documented limitation: plan-annotations).
+      if (markerViewId) addCallout({
+        id: `callout-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        viewId: markerViewId,
+        start: [sx1, sz1],
+        end: [sx2, sz2],
+        direction: sv.section?.lookDir === "left" ? "left" : "right",
+        label,
+        linkedViewId: sv.id,
+        color: "#dc2626",
+        createdAt: Date.now(),
+      });
       this.pendingPoint = null;
       return {
         newSectionViewId: sv.id,
-        feedback: "Section created - opening view.",
+        sectionMarker: {
+          viewId: markerViewId,
+          start: [sx1, sz1],
+          end: [sx2, sz2],
+          label,
+          direction: sv.section?.lookDir === "left" ? "left" : "right",
+        },
+        feedback: `Section ${label} created - its marker is drawn in the Views-panel plan, opening view.`,
       };
     }
 

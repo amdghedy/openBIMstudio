@@ -147,6 +147,13 @@ export function createView(kind: ViewKind, name: string, discipline: Discipline 
   return addView(def);
 }
 
+/** The plan view a plan canvas works against: the first plan in the store.
+ *  Shared by the annotation tools (which create section markers on it) and the
+ *  plan panel (which draws them), so both agree on the view id. */
+export function firstPlanViewId(): string {
+  return listViews().find((v) => v.kind === "plan")?.id ?? "";
+}
+
 export function onViewsChange(cb: () => void): () => void {
   listeners.add(cb);
   return () => listeners.delete(cb);
