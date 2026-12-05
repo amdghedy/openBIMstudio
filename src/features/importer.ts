@@ -964,11 +964,16 @@ function updateQueueSummary() {
   const q = importQueue.filter((t) => t.status === "queued").length;
   const act = importQueue.filter((t) => isActiveStatus(t.status)).length;
   const done = importQueue.filter((t) => t.status === "done").length;
-  const bad = importQueue.filter((t) => ["failed", "skipped", "cancelled"].includes(t.status)).length;
+  // Cancelled work is not a failure: a user who pressed Cancel must not read
+  // "12 failed" in the summary (seen on the deployed build right after the
+  // cancel landed, while every row correctly said cancelled).
+  const cancelled = importQueue.filter((t) => t.status === "cancelled").length;
+  const bad = importQueue.filter((t) => ["failed", "skipped"].includes(t.status)).length;
   const total = importQueue.reduce((a, t) => a + t.elapsedMs, 0);
   queueSummaryEl.innerHTML =
     `Queue: <b>${q}</b> pending · <b style="color:#38bdf8">${act}</b> active · ` +
     `<b style="color:#22c55e">${done}</b> done · <b style="color:#ef4444">${bad}</b> failed` +
+    (cancelled > 0 ? ` · <b style="color:#f59e0b">${cancelled}</b> cancelled` : "") +
     (total > 0 ? ` · total ${fmtDur(total)}` : "");
 }
 
