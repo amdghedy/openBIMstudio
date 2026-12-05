@@ -1,0 +1,113 @@
+/**
+ * Section markers in the plan (documented limitation: plan-annotations —
+ * "the section cut line is stored on the created view but is not drawn as a
+ * section marker in the plan").
+ *
+ * The callout model and its renderer already existed; nothing ever created a
+ * callout, and the annotation store did not persist them. This suite pins the
+ * behaviour that closes the gap: a real callout model (compiled from the real
+ * TypeScript), the tool wiring that creates one when a section is drawn, and
+ * the persistence path that keeps it after a reload.
+ */
+const { execSync } = require("child_process");
+const fs = require("fs");
+const path = require("path");
+const { pathToFileURL } = require("url");
+const assert = require("assert");
+
+const ROOT = path.join(__dirname, "..");
+let pass = 0, fail = 0;
+const t = (name, fn) => { try { fn(); pass++; console.log("  PASS " + name); } catch (e) { fail++; console.log("  FAIL " + name + ": " + e.message); } };
+const tAsync = async (name, fn) => { try { await fn(); pass++; console.log("  PASS " + name); } catch (e) { fail++; console.log("  FAIL " + name + ": " + e.message); } };
+const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
+
+const OUT = fs.mkdtempSync(path.join(ROOT, ".section-marker-"));
+fs.writeFileSync(path.join(OUT, "package.json"), JSON.stringify({ type: "module" }));
+execSync(
+  `npx tsc src/modules/views/annotations.ts --outDir "${OUT}" --module es2020 --target es2020 --moduleResolution node --skipLibCheck`,
+  { cwd: ROOT, stdio: "inherit" },
+);
+const findFile = (d, n) => {
+  for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+    const p = path.join(d, e.name);
+    if (e.isDirectory()) { const r = findFile(p, n); if (r) return r; }
+    else if (e.name === n) return p;
+  }
+  return null;
+};
+const annotationsJs = findFile(OUT, "annotations.js");
+assert.ok(annotationsJs, "compiled annotations.js not found");
+
+const callout = (over = {}) => ({
+  id: "c1", viewId: "view-plan", start: [0, 0], end: [5, 0], direction: "right",
+  label: "A", linkedViewId: "view-section", color: "#dc2626", createdAt: 1, ...over,
+});
+
+(async () => {
+  const A = await import(pathToFileURL(annotationsJs).href);
+
+  await tAsync("a fresh view labels its first marker A, then B", async () => {
+    assert.strictEqual(A.nextCalloutLabel("view-plan"), "A");
+    A.addCallout(callout());
+    assert.strictEqual(A.nextCalloutLabel("view-plan"), "B");
+    // A second view counts on its own.
+    assert.strictEqual(A.nextCalloutLabel("view-other"), "A");
+  });
+
+  await tAsync("callouts are stored per view, with their geometry and link", async () => {
+    A.setCallouts("view-plan", []);
+    A.addCallout(callout());
+    const list = A.getCallouts("view-plan");
+    assert.strictEqual(list.length, 1);
+    assert.deepStrictEqual(list[0].start, [0, 0]);
+    assert.deepStrictEqual(list[0].end, [5, 0]);
+    assert.strictEqual(list[0].linkedViewId, "view-section");
+    assert.deepStrictEqual(A.getCallouts("view-other"), []);
+  });
+
+  await tAsync("a marker can be flipped, relabelled and removed", async () => {
+    A.setCallouts("view-plan", [callout()]);
+    assert.strictEqual(A.updateCallout("view-plan", "c1", { direction: "left", label: "C" }), true);
+    const [c] = A.getCallouts("view-plan");
+    assert.strictEqual(c.direction, "left");
+    assert.strictEqual(c.label, "C");
+    assert.strictEqual(A.updateCallout("view-plan", "nope", { label: "Z" }), false);
+    A.removeCallout("view-plan", "c1");
+    assert.deepStrictEqual(A.getCallouts("view-plan"), []);
+  });
+
+  t("drawing a section creates a marker in the plan, linked to the new view", () => {
+    const src = read("src/modules/views/tools.ts");
+    const at = src.indexOf('this.active === "section-line"');
+    assert.ok(at > 0, "section-line branch missing");
+    const branch = src.slice(at, at + 2200);
+    assert.ok(/nextCalloutLabel\(viewId\)/.test(branch), "label must come from the plan view's existing markers");
+    assert.ok(/createView\("section", `Section \$\{label\}`\)/.test(branch), "the view must be named after its marker");
+    assert.ok(/addCallout\(\{/.test(branch), "the marker must be created");
+    assert.ok(/viewId,\s*\n\s*start: \[sx1, sz1\],/.test(branch), "the marker belongs to the plan view the user drew in");
+    assert.ok(/linkedViewId: sv\.id/.test(branch), "the marker must point at the section view it created");
+    assert.ok(/direction: sv\.section\?\.lookDir/.test(branch), "marker arrows must match the section's look direction");
+  });
+
+  t("the annotation store persists markers and restores them", () => {
+    const src = read("src/modules/views/annotation-store.ts");
+    assert.ok(/callouts\?: SectionCallout\[\]/.test(src), "payload must carry markers");
+    assert.ok(/for \(const c of getCallouts\(v\.id\)\) callouts\.push\(c\)/.test(src), "serialize must include markers");
+    assert.ok(/for \(const c of data\.callouts \?\? \[\]\)/.test(src), "deserialize must read markers, tolerating old payloads");
+    assert.ok(/setCallouts\(v\.id, \[\]\)/.test(src), "deserialize must clear stale markers first");
+    assert.ok(/setCallouts\(viewId, arr\)/.test(src), "deserialize must restore markers per view");
+  });
+
+  t("the plan renderer draws markers (line, arrows, label)", () => {
+    const src = read("src/modules/views/annotation-layer.ts");
+    assert.ok(/getCallouts\(viewId\)/.test(src), "the layer must read markers");
+    const at = src.indexOf("for (const callout of getCallouts(viewId))");
+    const block = src.slice(at, at + 2000);
+    assert.ok(/kind: "line"/.test(block), "the cut line must be drawn");
+    assert.ok(/Direction arrows at both ends/.test(block), "both ends must carry direction arrows");
+    assert.ok(/callout\.label/.test(block), "the marker must show its label");
+  });
+
+  console.log(`\nsection-marker-plan: ${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });
