@@ -14,7 +14,7 @@ import { ctx } from "../core/context";
 import { register as registerService } from "../core/services";
 import {
   listSheets, getSheet, createSheet, deleteSheet, updateSheet,
-  addViewport, removeViewport, onSheetsChange, getSheetSizeMm,
+  addViewport, removeViewport, updateViewport, onSheetsChange, getSheetSizeMm,
   ensureDefaultTitleblock, listTitleblocks,
   bootSheetsStore, cloneSheet, cloneTitleblock,
   addSheetAnnotation, updateSheetAnnotation, removeSheetAnnotation,
@@ -52,6 +52,7 @@ let panel: HTMLDivElement | null = null;
 let sheetListEl: HTMLDivElement | null = null;
 let canvasHost: HTMLDivElement | null = null;
 let viewPicker: HTMLSelectElement | null = null;
+let fitSelect: HTMLSelectElement | null = null;
 let statusEl: HTMLSpanElement | null = null;
 let currentSheetId: string | null = null;
 let selectedVpId: string | null = null;
@@ -186,6 +187,31 @@ export function setupSheets2dPanel(): void {
     "padding:4px 8px;background:#0e1017;border:1px solid #2a2e3a;border-radius:4px;" +
     "color:#e8eaf0;font:11px system-ui;max-width:220px";
 
+  // How the selected viewport is scaled. "content" (the default) fits the
+  // drawing to the viewport box; "scale" holds the view's paper scale, which
+  // is what a printed sheet at a declared scale needs. Only meaningful with a
+  // viewport selected, so it is disabled until then.
+  fitSelect = document.createElement("select");
+  fitSelect.title = "How the selected viewport is scaled: fit its content to the box, or hold the view's paper scale";
+  fitSelect.innerHTML = '<option value="content">Fit: content</option><option value="scale">Fit: paper scale</option>';
+  fitSelect.style.cssText =
+    "padding:3px 6px;background:#0e1017;border:1px solid #2a2e3a;border-radius:4px;" +
+    "color:#e8eaf0;font:11px system-ui";
+  fitSelect.disabled = true;
+  fitSelect.onchange = () => {
+    if (!currentSheetId || !selectedVpId || !fitSelect) return;
+    const sheet = getSheet(currentSheetId);
+    const vp = sheet?.viewports.find((v) => v.id === selectedVpId);
+    if (!sheet || !vp) return;
+    const next = fitSelect.value === "scale" ? "scale" : "content";
+    if ((vp.fitMode === "scale" ? "scale" : "content") === next) return;
+    const before = cloneSheet(sheet);
+    updateViewport(currentSheetId, selectedVpId, { fitMode: next });
+    const after = getSheet(currentSheetId);
+    pushSheetChange("Viewport fit", before, after ? cloneSheet(after) : null);
+    render();
+  };
+
   const addVpBtn = mkBtn("+ Viewport", () => addSelectedViewport());
   const newSheetBtn = mkBtn("+ Sheet", () => {
     const s = createSheet();
@@ -281,7 +307,7 @@ export function setupSheets2dPanel(): void {
 
   const closeBtn = mkBtn("Close", () => toggleSheets2dPanel());
 
-  header.append(title, viewPicker, addVpBtn, newSheetBtn, delSheetBtn, delVpBtn, addNoteBtn, delNoteBtn, tbBtn, qaBtn, exportBtn, pdfBtn, pdfAllBtn, printBtn, closeBtn);
+  header.append(title, viewPicker, fitSelect, addVpBtn, newSheetBtn, delSheetBtn, delVpBtn, addNoteBtn, delNoteBtn, tbBtn, qaBtn, exportBtn, pdfBtn, pdfAllBtn, printBtn, closeBtn);
 
   const body = document.createElement("div");
   body.style.cssText = "flex:1;display:flex;min-height:0";
@@ -486,6 +512,13 @@ function mkBtn(label: string, onclick: () => void): HTMLButtonElement {
 function render(): void {
   if (!panel || !sheetListEl || !canvasHost || !viewPicker) return;
   const sheets = listSheets();
+  // The fit control follows the selection: it only means something for a viewport.
+  if (fitSelect) {
+    const selSheet = sheets.find((s) => s.id === currentSheetId) ?? null;
+    const selVp = selSheet?.viewports.find((v) => v.id === selectedVpId) ?? null;
+    fitSelect.disabled = !selVp;
+    fitSelect.value = selVp?.fitMode === "scale" ? "scale" : "content";
+  }
 
   // View picker options
   const views = listViews();
