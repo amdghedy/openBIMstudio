@@ -421,6 +421,7 @@
     "test:native-twin-linear": "node tests/native-twin-linear-params.test.cjs",
     "test:dwg-isolation": "node tests/dwg-reader-isolation.test.cjs",
     "test:dwg-worker-lifecycle": "node tests/dwg-worker-lifecycle.test.cjs",
+    "test:section-marker-plan": "node tests/section-marker-plan.test.cjs",
     "test:worker-lifecycle": "node tests/worker-lifecycle.test.cjs",
     "test:collab": "node tests/enterprise-collaboration.test.cjs",
     "test:central-model": "node tests/central-model.test.cjs",

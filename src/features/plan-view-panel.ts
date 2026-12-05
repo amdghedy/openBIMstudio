@@ -1658,21 +1658,25 @@ interface PlanTag {
   mode?: TagMode;
 }
 interface PlanNote { x: number; z: number; text: string; width?: number }
+/** A section marker drawn in this plan: where the cut runs and which way it looks. */
+interface PlanCallout { start: [number, number]; end: [number, number]; label: string; direction: "left" | "right" }
 
 const planTags: PlanTag[] = [];
 const planNotes: PlanNote[] = [];
+const planCallouts: PlanCallout[] = [];
 
 // ── Annotation editing: select / drag / edit / delete / undo / save ──
 type PlanAnno = { kind: "tag"; obj: PlanTag } | { kind: "note"; obj: PlanNote };
 let planAnnoSel: PlanAnno | null = null;
 let planAnnoDrag: { sel: PlanAnno; dx: number; dz: number; before: string; moved: boolean; sx: number; sy: number } | null = null;
 
-function annoSnapshot(): string { return JSON.stringify({ tags: planTags, notes: planNotes }); }
+function annoSnapshot(): string { return JSON.stringify({ tags: planTags, notes: planNotes, callouts: planCallouts }); }
 function restoreAnno(json: string): void {
   try {
     const o = JSON.parse(json);
     planTags.length = 0; planTags.push(...(o.tags ?? []));
     planNotes.length = 0; planNotes.push(...(o.notes ?? []));
+    planCallouts.length = 0; planCallouts.push(...(o.callouts ?? []));
   } catch { /* */ }
   planAnnoSel = null;
   if (currentPlan) renderPlan(currentPlan);
@@ -1686,15 +1690,24 @@ function recordAnno(label: string, before: string): void {
 (ctx.features as any).planAnno = {
   serialize: () => JSON.parse(annoSnapshot()),
   load: (o: any) => {
-    planTags.length = 0; planNotes.length = 0;
-    if (o && typeof o === "object") { planTags.push(...(o.tags ?? [])); planNotes.push(...(o.notes ?? [])); }
+    planTags.length = 0; planNotes.length = 0; planCallouts.length = 0;
+    if (o && typeof o === "object") {
+      planTags.push(...(o.tags ?? []));
+      planNotes.push(...(o.notes ?? []));
+      planCallouts.push(...(o.callouts ?? []));
+    }
     planAnnoSel = null;
     if (currentPlan) renderPlan(currentPlan);
   },
 };
 try {
   const pend = (ctx.features as any).pendingPlanAnno;
-  if (pend) { planTags.push(...(pend.tags ?? [])); planNotes.push(...(pend.notes ?? [])); (ctx.features as any).pendingPlanAnno = undefined; }
+  if (pend) {
+    planTags.push(...(pend.tags ?? []));
+    planNotes.push(...(pend.notes ?? []));
+    planCallouts.push(...(pend.callouts ?? []));
+    (ctx.features as any).pendingPlanAnno = undefined;
+  }
 } catch { /* */ }
 
 // ── Filled / masking regions (BIM: Annotate > Detail > Region) ──
@@ -3542,6 +3555,64 @@ function renderPlan(plan: PlanView) {
     g.appendChild(lab);
   }
 
+  // -- Section markers: drawn where the section was cut, in this plan --
+  {
+    const SVGNS = "http://www.w3.org/2000/svg";
+    for (const c of planCallouts) {
+      const [sx, sz] = c.start;
+      const [ex, ez] = c.end;
+      const dx = ex - sx, dz = ez - sz;
+      const L = Math.hypot(dx, dz) || 1;
+      const sign = c.direction === "left" ? 1 : -1;
+      const px = (-dz / L) * sign;
+      const pz = (dx / L) * sign;
+      const color = "#dc2626";
+      const strokeW = dimensionWorldStroke(getDimensionStyle()) * 0.8;
+      const a2 = screen(sx, sz), b2 = screen(ex, ez);
+      const ln = document.createElementNS(SVGNS, "line");
+      ln.setAttribute("x1", String(a2.x)); ln.setAttribute("y1", String(a2.y));
+      ln.setAttribute("x2", String(b2.x)); ln.setAttribute("y2", String(b2.y));
+      ln.setAttribute("stroke", color);
+      ln.setAttribute("stroke-width", String(strokeW));
+      ln.setAttribute("pointer-events", "none");
+      g.appendChild(ln);
+      // Direction arrows and label bubbles at both ends.
+      const arrowWorld = paperMmToWorld(2.0);
+      for (const [cx, cz] of [[sx, sz], [ex, ez]] as [number, number][]) {
+        const from = screen(cx, cz);
+        // Bubble first, then the direction arrow inside it (Revit's marker):
+        // drawn the other way round the white bubble hid the arrow.
+        const bubble = document.createElementNS(SVGNS, "circle");
+        bubble.setAttribute("cx", String(from.x)); bubble.setAttribute("cy", String(from.y));
+        bubble.setAttribute("r", String(paperMmToWorld(1.6)));
+        bubble.setAttribute("fill", "#ffffff");
+        bubble.setAttribute("stroke", color);
+        bubble.setAttribute("stroke-width", String(paperMmToWorld(0.3)));
+        bubble.setAttribute("pointer-events", "none");
+        g.appendChild(bubble);
+        const to = screen(cx + px * arrowWorld, cz + pz * arrowWorld);
+        const ar = document.createElementNS(SVGNS, "line");
+        ar.setAttribute("x1", String(from.x)); ar.setAttribute("y1", String(from.y));
+        ar.setAttribute("x2", String(to.x)); ar.setAttribute("y2", String(to.y));
+        ar.setAttribute("stroke", color);
+        ar.setAttribute("stroke-width", String(strokeW * 0.85));
+        ar.setAttribute("pointer-events", "none");
+        g.appendChild(ar);
+        const lab = document.createElementNS(SVGNS, "text");
+        lab.setAttribute("x", String(from.x)); lab.setAttribute("y", String(from.y));
+        lab.setAttribute("fill", color);
+        lab.setAttribute("font-size", String(TAG_H() * 0.9));
+        lab.setAttribute("font-family", "Arial,system-ui,sans-serif");
+        lab.setAttribute("font-weight", "600");
+        lab.setAttribute("text-anchor", "middle");
+        lab.setAttribute("dominant-baseline", "central");
+        lab.setAttribute("pointer-events", "none");
+        lab.textContent = c.label;
+        g.appendChild(lab);
+      }
+    }
+  }
+
   // -- Selected annotation: dashed blue box --
   if (planAnnoSel && (planAnnoSel.kind === "tag" ? planTags.includes(planAnnoSel.obj as PlanTag) : planNotes.includes(planAnnoSel.obj as PlanNote))) {
     const bx = annoBox(planAnnoSel);
@@ -4555,8 +4626,24 @@ canvasWrap.addEventListener("mousedown", (e) => {
       const result = toolState.click(w.x, w.z, "", planViewScale, tol, "plan");
       if (result.newSectionViewId) {
         toolState.setTool("select");
-        footerStatus("Section created · open it from the Views panel");
-        try { window.dispatchEvent(new CustomEvent("obs-toast", { detail: { message: "Section created — find it in the Views panel", kind: "success" } })); } catch { /* */ }
+        // The marker is drawn where annotations live: the Views-panel plan and
+        // the sheets/PDF built from it (the main canvas renders model geometry
+        // only). Say that instead of implying the main canvas shows it.
+        if (result.sectionMarker) {
+          const before = annoSnapshot();
+          planCallouts.push({
+            start: result.sectionMarker.start,
+            end: result.sectionMarker.end,
+            label: result.sectionMarker.label,
+            direction: result.sectionMarker.direction,
+          });
+          recordAnno(`Section ${result.sectionMarker.label}`, before);
+        }
+        footerStatus(`Section ${result.sectionMarker?.label ?? ""} created · marker placed in this plan · open the view from the Views panel`);
+        // The marker is new geometry for this plan: repaint so it appears now
+        // instead of on the next unrelated re-render.
+        try { if (currentPlan) renderPlan(currentPlan); } catch { /* repaint is best-effort */ }
+        try { window.dispatchEvent(new CustomEvent("obs-toast", { detail: { message: "Section created — its marker is drawn in the Views-panel plan; open the view from the Views panel", kind: "success" } })); } catch { /* */ }
       } else if (result.feedback) {
         footerStatus(`${result.feedback} · ${toolState.getHint()}`);
       }

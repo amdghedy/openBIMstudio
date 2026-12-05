@@ -2,10 +2,10 @@
  * Annotation store - persistence, selection, and change events.
  */
 
-import type { Dimension, Tag, TextNote } from "./annotations";
+import type { Dimension, Tag, TextNote, SectionCallout } from "./annotations";
 import {
-  getDimensions, getTags, getNotes,
-  setDimensions, setTags, setNotes,
+  getDimensions, getTags, getNotes, getCallouts,
+  setDimensions, setTags, setNotes, setCallouts,
   removeDimension, removeTag,
 } from "./annotations";
 import { listViews } from "./store";
@@ -24,6 +24,8 @@ export interface SerializedAnnotations {
   dimensions: Dimension[];
   tags: Tag[];
   notes: TextNote[];
+  /** Section markers. Absent in payloads saved before markers were persisted. */
+  callouts?: SectionCallout[];
   updatedAt: number;
 }
 
@@ -62,12 +64,14 @@ export function serializeAll(): SerializedAnnotations {
   const dimensions: Dimension[] = [];
   const tags: Tag[] = [];
   const notes: TextNote[] = [];
+  const callouts: SectionCallout[] = [];
   for (const v of listViews()) {
     for (const d of getDimensions(v.id)) dimensions.push(d);
     for (const t of getTags(v.id)) tags.push(t);
     for (const n of getNotes(v.id)) notes.push(n);
+    for (const c of getCallouts(v.id)) callouts.push(c);
   }
-  return { dimensions, tags, notes, updatedAt: Date.now() };
+  return { dimensions, tags, notes, callouts, updatedAt: Date.now() };
 }
 
 export function deserializeAll(data: SerializedAnnotations | null | undefined): void {
@@ -75,12 +79,14 @@ export function deserializeAll(data: SerializedAnnotations | null | undefined): 
     setDimensions(v.id, []);
     setTags(v.id, []);
     setNotes(v.id, []);
+    setCallouts(v.id, []);
   }
   if (!data) { emit(); return; }
 
   const dims = new Map<string, Dimension[]>();
   const tags = new Map<string, Tag[]>();
   const notes = new Map<string, TextNote[]>();
+  const callouts = new Map<string, SectionCallout[]>();
 
   for (const d of data.dimensions ?? []) {
     const arr = dims.get(d.viewId) ?? [];
@@ -98,9 +104,16 @@ export function deserializeAll(data: SerializedAnnotations | null | undefined): 
     notes.set(n.viewId, arr);
   }
 
+  for (const c of data.callouts ?? []) {
+    const arr = callouts.get(c.viewId) ?? [];
+    arr.push(c);
+    callouts.set(c.viewId, arr);
+  }
+
   for (const [viewId, arr] of dims) setDimensions(viewId, arr);
   for (const [viewId, arr] of tags) setTags(viewId, arr);
   for (const [viewId, arr] of notes) setNotes(viewId, arr);
+  for (const [viewId, arr] of callouts) setCallouts(viewId, arr);
 
   emit();
 }
