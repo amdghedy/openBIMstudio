@@ -2,8 +2,8 @@
  *
  * This test exercises scripts/fuzz-capture-regressions.mjs end to end with
  * REAL parser behavior, not stubs:
- *   1. A genuine timeout probe — a 200k-entity DXF flood that really does
- *      take ~700 ms to parse, replayed under a 100 ms budget, so the child
+ *   1. A genuine timeout probe — a 1M-entity DXF flood that really does
+ *      take ~3.5 s to parse, replayed under a 1500 ms budget, so the child
  *      is killed by the harness timeout. The probe input is synthetic and
  *      its summary says so (kind "synthetic-timeout-probe"); it exercises
  *      the capture path, it is not a claim of a parser defect.
@@ -27,10 +27,14 @@ const artifactDir = path.join(work, "artifacts");
 const fixturesRoot = path.join(work, "fixtures");
 fs.mkdirSync(artifactDir, { recursive: true });
 
-// 200k LINE entities: ~6 MB, parses in ~700 ms on this VM — a genuine
-// timeout under the 100 ms replay budget below.
+// 1M LINE entities: ~30 MB, parses in ~3.5 s on this VM — a genuine
+// timeout under the 1500 ms replay budget below. The budget was 100 ms
+// with a 200k flood; on loaded CI runners the benign replay's parse stage
+// exceeded 100 ms, so it was wrongly promoted and the count assertion
+// flaked. Both margins are now wide: flood ~2.3x over budget, benign
+// replay ~75x under it.
 let flood = "0\nSECTION\n2\nENTITIES\n";
-for (let i = 0; i < 200000; i++) flood += "0\nLINE\n8\n0\n10\n0\n20\n0\n11\n1\n21\n1\n";
+for (let i = 0; i < 1000000; i++) flood += "0\nLINE\n8\n0\n10\n0\n20\n0\n11\n1\n21\n1\n";
 flood += "0\nENDSEC\n0\nEOF\n";
 fs.writeFileSync(path.join(artifactDir, "failure-0000.dxf"), flood);
 const benign = fs.readFileSync(path.join(ROOT, "tests/fixtures/dxf-corpus/entities_rich.dxf"));
@@ -45,7 +49,7 @@ fs.writeFileSync(path.join(artifactDir, "summary.json"), JSON.stringify({
   ],
 }, null, 2) + "\n");
 
-const env = { ...process.env, FUZZ_INIT_TIMEOUT_MS: "30000", FUZZ_CHILD_TIMEOUT_MS: "100" };
+const env = { ...process.env, FUZZ_INIT_TIMEOUT_MS: "30000", FUZZ_CHILD_TIMEOUT_MS: "1500" };
 const runCapture = () => execFileSync(process.execPath, [CAPTURE, "--format", "dxf", "--artifact-dir", artifactDir, "--fixtures-root", fixturesRoot], { cwd: ROOT, env, stdio: "pipe", encoding: "utf8" });
 
 let out = runCapture();
