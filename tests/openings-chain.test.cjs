@@ -145,5 +145,31 @@ t("the Floor Plan can place a plain opening on a wall", () => {
     "the ribbon Opening button must arm the plan tool when the Floor Plan is open");
 });
 
+// The plan type-defaults panel shows Width / Height for the armed point tool.
+// Those values used to be a generic 0.3 x 0.3 while the hosted placement used
+// its own defaults, so the panel disagreed with what got placed.
+t("the plan type-defaults size is the size the hosted placement uses", () => {
+  assert.ok(/door: \{ w: 0\.9, h: 2\.1 \}/.test(plan) && /opening: \{ w: 0\.9, h: 2\.1 \}/.test(plan),
+    "DEFAULT_SIZES must carry real door/window/opening sizes");
+  const armBlock = plan.slice(plan.indexOf('} else if (points[tool]) {'), plan.indexOf('} else if (points[tool]) {') + 700);
+  assert.ok(/applyDefaultSizeForTool\(tool\);/.test(armBlock),
+    "arming a point tool must seed planWidth / planHeight from its defaults");
+  assert.ok(/addHostedOpening\(kind, x, z, elev, \{ width: planWidth, height: planHeight \}\)/.test(plan),
+    "the plan must pass its panel size into the hosted placement");
+  assert.ok(/size\?: \{ width\?: number; height\?: number \}/.test(auth),
+    "addHostedOpening must accept the caller's size");
+  assert.ok(/width: size\?\.width \?\?/.test(auth) && /height: size\?\.height \?\?/.test(auth),
+    "the caller's size must win over the type defaults");
+  // The panel must show the seeded size in the Width / Height fields and an
+  // edit there must reach the placement. The point-tool schemas key the plan
+  // width as "width", so a field map that only knew "thickness" left Width
+  // blank and ignored the edit.
+  assert.ok(/if \(field\.key === "thickness" \|\| field\.key === "width"\) return String\(planWidth\)/.test(plan),
+    "the type-defaults panel must read its Width field from planWidth");
+  const applyBlock = plan.slice(plan.indexOf('if (!el) {'), plan.indexOf('if (!el) {') + 700);
+  assert.ok(/if \(field\.key === "thickness" \|\| field\.key === "width"\) \{[\s\S]{0,80}?planWidth = Number\(raw\)/.test(applyBlock),
+    "editing Width in the type-defaults panel must set planWidth");
+});
+
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`);
 process.exit(fail ? 1 : 0);

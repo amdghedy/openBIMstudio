@@ -7759,13 +7759,16 @@ export async function addHostedOpening(
   x: number,
   z: number,
   elev?: number,
+  /** Size from the calling tool's own defaults (the Floor Plan type-defaults panel). */
+  size?: { width?: number; height?: number },
 ): Promise<{ ok: boolean; reason?: "no-wall" | "rejected" }> {
   const host = hostedWallAt(x, z);
   if (!host) return { ok: false, reason: "no-wall" };
   if (elev != null) level = elev;
   const d: Record<string, any> = { ...DEFAULTS[kind], ...getTypeDefaults(kind).params };
   const el = await createElement(kind, {
-    width: d.width ?? (kind === "window" ? 1.2 : 0.9),
+    width: size?.width ?? d.width ?? (kind === "window" ? 1.2 : 0.9),
+    height: size?.height ?? d.height,
     offsetAlongHost: host.offset,
     sillHeight: d.sillHeight ?? (kind === "window" ? 0.9 : 0),
     frameThickness: kind === "window" ? 0.05 : kind === "door" ? 0.06 : undefined,

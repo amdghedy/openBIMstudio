@@ -72,6 +72,7 @@ export function openFamilySketchEditor(opts: SketchEditorOptions = {}): void {
       <label>Depth (m) <input data-depth type="number" value="0.3" min="0.001" max="1000" step="0.05" style="width:70px"></label>
       <label>Elevation (m) <input data-elev type="number" value="0" step="0.05" style="width:70px"></label>
       <label title="Rectangle / circle become family parameters (width, length, radius) so the shape resizes"><input data-param type="checkbox" checked> Size as parameters</label>
+      ${target ? `<label title="A void cuts the family's solids instead of adding one"><input data-void type="checkbox"> Void (cuts the family)</label>` : ""}
       ${target ? "" : `<label>Name <input data-name type="text" value="Sketch family" maxlength="100" style="width:150px"></label>
       <label>Category <select data-cat><option>generic</option><option>equipment</option><option>column</option><option>beam</option><option>slab</option><option>footing</option><option>fitting</option></select></label>`}
     </div>
@@ -210,9 +211,13 @@ export function openFamilySketchEditor(opts: SketchEditorOptions = {}): void {
     if (outer && outerShape && outerShape.kind !== "polygon" && allHoles.length === 0) shape = useParams ? outerShape : { kind: "polygon", points: outer };
     const depth = parseFloat(q<HTMLInputElement>("[data-depth]").value);
     const elevation = parseFloat(q<HTMLInputElement>("[data-elev]").value || "0");
+    // Void: the same outline, but it cuts the family's solids (the engine
+    // subtracts it) instead of adding a part. Only offered when adding to an
+    // existing family, because a new family has nothing to cut.
+    const isVoid = !!target && q<HTMLInputElement>("[data-void]")?.checked;
     try {
       if (target) {
-        const r = addShapeToFamily(target, shape, { depth, elevation, label: "sketch" });
+        const r = addShapeToFamily(target, shape, { depth, elevation, label: isVoid ? "void" : "sketch", void: isVoid });
         if (!r.ok) { status.style.color = "#fbbf24"; status.textContent = r.errors.join("\n"); return; }
         let id = target.id;
         if (target.builtIn) { // built-in families are not edited in place: work on a copy
@@ -221,7 +226,9 @@ export function openFamilySketchEditor(opts: SketchEditorOptions = {}): void {
           id = copy.id;
         }
         svc.update?.(id, { parameters: r.family.parameters, geometry: r.family.geometry });
-        toast("success", target.builtIn ? "Sketch added to a copy of the built-in family" : "Sketch added to the family");
+        toast("success", isVoid
+          ? `Void added: it cuts the solids of ${target.builtIn ? "a copy of the built-in family" : "the family"}`
+          : target.builtIn ? "Sketch added to a copy of the built-in family" : "Sketch added to the family");
         close(); opts.onDone?.(id);
       } else {
         const name = q<HTMLInputElement>("[data-name]").value;

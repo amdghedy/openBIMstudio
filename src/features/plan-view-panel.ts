@@ -309,8 +309,11 @@ function planFieldValue(field: PropertyField, el: any, typeKey: string): string 
     if (field.target === "params") return String((el.params as any)?.[field.key] ?? "");
     return String((el.properties as any)?.[field.key] ?? "");
   }
-  // Defaults from placement options / tool
-  if (field.key === "thickness") return String(planWidth);
+  // Defaults from placement options / tool. "width" is the same plan width
+  // the tool places with: the point-tool schemas (door / window / opening /
+  // column / footing / equipment) call it Width while the linear ones call it
+  // Thickness, and a blank Width field would claim the tool has no size.
+  if (field.key === "thickness" || field.key === "width") return String(planWidth);
   if (field.key === "height") return String(planHeight);
   if (field.key === "elevation") return String(planElevOffset);
   return field.default != null ? String(field.default) : "";
@@ -516,7 +519,7 @@ async function applyPlanField(field: PropertyField, raw: string, el: any, typeKe
   try {
     if (!el) {
       // Type defaults ? placement options
-      if (field.key === "thickness") {
+      if (field.key === "thickness" || field.key === "width") {
         planWidth = Number(raw) || planWidth;
         syncPlanLenInputs();
       }
@@ -4271,6 +4274,16 @@ const DEFAULT_SIZES: Record<string, { w: number; h: number }> = {
   conduit: { w: 0.025, h: 0.025 },
   mline: { w: 0.05, h: 0.05 },
   insulation: { w: 0.05, h: 0.05 },
+  // Point tools: the type-defaults panel shows these as Width / Height, so they
+  // must be the sizes a placement actually uses (they used to fall back to a
+  // generic 0.3 x 0.3 while a hosted door/window/opening was placed at its own
+  // defaults, so the panel disagreed with the result).
+  door: { w: 0.9, h: 2.1 },
+  window: { w: 1.2, h: 1.4 },
+  opening: { w: 0.9, h: 2.1 },
+  column: { w: 0.3, h: 3 },
+  footing: { w: 1.2, h: 0.4 },
+  equipment: { w: 0.8, h: 1.2 },
 };
 
 function applyDefaultSizeForTool(tool: string) {
@@ -4297,7 +4310,7 @@ async function createAuthoredPoint(x: number, z: number) {
     if (planPointType === "door" || planPointType === "window" || planPointType === "opening") {
       const kind = planPointType;
       const label = kind === "door" ? "Door" : kind === "window" ? "Window" : "Opening";
-      const r = await (auth as any).addHostedOpening(kind, x, z, elev);
+      const r = await (auth as any).addHostedOpening(kind, x, z, elev, { width: planWidth, height: planHeight });
       if (!r?.ok) {
         footerStatus(`${label}: click on a wall to insert`);
         return;
@@ -6210,6 +6223,9 @@ export function setPlanToolFromRibbon(tool: string) {
     planMode = "point";
     planPointType = points[tool].type;
     planPointPreset = points[tool].preset ?? null;
+    // Seed the tool size from the type defaults so the panel's Width / Height
+    // are the values this tool will place with.
+    applyDefaultSizeForTool(tool);
     canvasWrap.style.cursor = "crosshair";
     const hosted = planPointType === "door" || planPointType === "window" || planPointType === "opening";
     toolHint.textContent = hosted
