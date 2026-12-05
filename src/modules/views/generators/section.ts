@@ -19,7 +19,7 @@ import type { AuthoredElement } from "../../projects/types";
 import type { ViewDef } from "../types";
 import type { Scene2D, SceneEntity, StrokeStyle } from "../scene";
 import { emptyScene } from "../scene";
-import { buildVisibilityResolver, halftoneEntities } from "./vg-resolve";
+import { applyGraphicOverride, buildVisibilityResolver, halftoneEntities } from "./vg-resolve";
 import {
   hostedOpeningsForWall, openingAt, cutWallPieces,
   projectedTopEdge, projectedOpeningShapes, styleForNames,
@@ -84,7 +84,8 @@ export async function generateSectionScene(def: ViewDef): Promise<Scene2D> {
   for (const el of elements) {
     const cut = cutElement(el, plane, hostedByWall, hatchScale, cutTops);
     if (!cut) continue;
-    const slice = resolve(el).halftone ? halftoneEntities(cut) : cut;
+    const sliceVg = resolve(el);
+    const slice = sliceVg.halftone ? halftoneEntities(applyGraphicOverride(cut, sliceVg)) : applyGraphicOverride(cut, sliceVg);
     for (const e of slice) { scene.layers.cut.push(e); updateBoundsFromEntity(e, allX, allZ); }
   }
 
@@ -92,7 +93,8 @@ export async function generateSectionScene(def: ViewDef): Promise<Scene2D> {
   for (const el of elements) {
     const projected = projectElement(el, plane, def.section, hostedByWall, cutTops);
     if (!projected) continue;
-    const projection = resolve(el).halftone ? halftoneEntities(projected) : projected;
+    const projVg = resolve(el);
+    const projection = projVg.halftone ? halftoneEntities(applyGraphicOverride(projected, projVg)) : applyGraphicOverride(projected, projVg);
     for (const e of projection) { scene.layers.project.push(e); updateBoundsFromEntity(e, allX, allZ); }
   }
 
