@@ -83,5 +83,29 @@ t("plan cut-plane label is refreshed when the plan opens (units.boot reads saved
   assert.ok(i >= 0 && /cutLabel\.textContent = `Cut: \$\{fmtLength\(cutHeight\)\}`/.test(plan.slice(i, i + 400)), "label must be refreshed in the open path");
 });
 
+
+// The ribbon "Hosted Opening" dialog used to validate and then throw the
+// result away: it reported "Opening Placed" while nothing entered the model.
+// It now creates a real hosted "opening" element, which the wall cutter,
+// the host-following grips and the IFC export must all treat as hosted.
+t("the Hosted Opening dialog writes a real opening element", () => {
+  const ui = read("src/features/engine-ui.ts");
+  const dialog = ui.slice(ui.indexOf("export async function openHostedOpeningDialog"), ui.indexOf("export async function openHostFamilyDialog"));
+  assert.ok(/createElementByType\?\.\(\s*"opening"/.test(dialog) || /createElementByType\?\.\([\s\S]{0,80}"opening"/.test(dialog),
+    "the dialog must create the opening instead of only reporting it");
+  assert.ok(!/Placement validated against host length and layer bounds by the hosting engine\."\);\s*notify\(\s*"success", `Opening placed on/.test(dialog),
+    "the validation-only success path must stay dead");
+});
+
+t("a wall-hosted opening is cut, gripped and exported like a door opening", () => {
+  assert.ok(/\(e\.type === "door" \|\| e\.type === "window" \|\| e\.type === "opening"\) && e\.hostId === wallId/.test(auth),
+    "openingsForWall must include opening elements or the wall is never cut");
+  const ifc = read("src/modules/bim-gaps/authored-ifc.ts");
+  assert.ok(/el\.type === "door" \|\| el\.type === "window" \|\| el\.type === "opening"/.test(ifc),
+    "the IFC export must emit an IfcOpeningElement for an opening element");
+  assert.ok(/if \(el\.type === "opening"\) \{[\s\S]{0,400}continue;/.test(ifc),
+    "a plain opening must not also emit a filling product (that is a door/window)");
+});
+
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`);
 process.exit(fail ? 1 : 0);

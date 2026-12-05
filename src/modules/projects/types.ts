@@ -26,6 +26,7 @@ export type ElementType =
   | "fitting"
   | "door"
   | "window"
+  | "opening"
   | "vertical-opening"
   | "roof"
   | "stairs"

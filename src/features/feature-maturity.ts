@@ -352,7 +352,7 @@ export const FEATURE_MATURITY: readonly FeatureMaturityEntry[] = [
     limitations: [
       "Doors/windows host on in-app walls (straight and curved); openings cut compound layers; linked-IFC hosts still limited",
       "Plan-placed doors/windows used to be authored as unhosted 'equipment' (schedules 0 rows, no 3D cut) — fixed and guarded; projects saved before the fix are repaired on load only when a wall lies under the old point",
-      "The ribbon 'Hosted Opening' dialog (engine-ui.ts) is validation-only: it runs placeOpening() checks and shows a success report card, but discards the result — no opening is written to the model. The real hosted path is the Door/Window tools; the dialog must not be presented as a placement feature",
+      "The ribbon 'Hosted Opening' dialog now writes a real hosted opening element (Architecture -> Hosted Opening): the host wall is cut by the same cutter doors use, the opening is saved with the project and exported as IfcOpeningElement voiding the wall. It has no geometry of its own, so it shows as the hole it makes in 3D and in the IFC export; the 2D plan drawing of the wall is not yet cut at the opening",
     ],
     affirmedIn: APP_VERSION,
   },

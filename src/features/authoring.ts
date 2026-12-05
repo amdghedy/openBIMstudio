@@ -689,7 +689,7 @@ const COLORS: Record<string, string> = {
   footing: "#78849a", strip: "#8792a3", mline: "#facc15",
   duct: "#38bdf8", pipe: "#22c55e", "cable-tray": "#f59e0b",
   conduit: "#a3e635", equipment: "#c084fc",
-  door: "#92400e", window: "#0369a1",
+  door: "#92400e", window: "#0369a1", opening: "#b91c1c",
   fitting: "#38bdf8",
   "vertical-opening": "#ef4444",
 };
@@ -1430,13 +1430,13 @@ function buildFitting(el: AuthoredElement): THREE.Object3D | null {
 // ═══════════════════════════════════════════════════════════════════════════
 function getHostedForWall(wallId: string): AuthoredElement[] {
   return elements.filter(
-    (e) => (e.type === "door" || e.type === "window") && e.hostId === wallId,
+    (e) => (e.type === "door" || e.type === "window" || e.type === "opening") && e.hostId === wallId,
   );
 }
 
 /** Compute the wall-clamped offset for a hosted door/window. Pure - no mutations. */
 function computeClampedOffset(el: AuthoredElement, wallLength: number): number {
-  const w = el.params.width ?? (el.type === "door" ? 0.9 : 1.2);
+  const w = el.params.width ?? (el.type === "door" || el.type === "opening" ? 0.9 : 1.2);
   const half = w / 2;
   const raw = el.params.offsetAlongHost ?? wallLength / 2;
   if (wallLength <= w + 0.02) return wallLength / 2;
@@ -2453,6 +2453,11 @@ function createMeshBase(el: AuthoredElement): THREE.Object3D | null {
     return buildWallWithOpenings(el, []);
   }
 
+  // A wall opening carries no geometry of its own: the host wall is cut by
+  // openingsForWall (the same cutter doors and windows use), so the element
+  // stays out of the scene graph and is drawn only as the hole it makes.
+  if (el.type === "opening") return null;
+
   if (el.type === "door") {
     const host = el.hostId ? elements.find((e) => e.id === el.hostId) : null;
     if (!host || !host.params.start || !host.params.end) return null;
@@ -3181,7 +3186,7 @@ function buildGripsFor(el: AuthoredElement): GripSpec[] {
     });
   }
 
-  if ((el.type === "door" || el.type === "window") && el.hostId) {
+  if ((el.type === "door" || el.type === "window" || el.type === "opening") && el.hostId) {
     const host = elements.find((e) => e.id === el.hostId);
     if (host?.params.start && host?.params.end) {
       const [ax, az] = host.params.start;
@@ -3208,7 +3213,7 @@ function buildGripsFor(el: AuthoredElement): GripSpec[] {
   // Those types already show start/end or a single centre grip; stacking the
   // full engine set on the same mid-point caused the "congestion of points".
   const skipEngine =
-    el.type === "door" || el.type === "window" ||
+    el.type === "door" || el.type === "window" || el.type === "opening" ||
     isMepLinear || isFitting ||
     el.type === "beam"; // beams keep start/end only; use move tool for translate
   if (!skipEngine) {
@@ -5988,6 +5993,7 @@ function refreshEditor() {
     case "wall": addNum("Height (m)", "height", 0.1); addNum("Thickness (m)", "thickness", 0.05); break;
     case "door":
     case "window":
+    case "opening":
       addNum("Width (m)", "width", 0.05);
       addNum("Height (m)", "height", 0.05);
       addNum("Sill height (m)", "sillHeight", 0.05);
@@ -8735,7 +8741,7 @@ function buildEditableTempDims(): TempDimSpec[] {
         offset: sideOffset(idT, dir),
       });
     }
-    if ((el.type === "door" || el.type === "window") && el.hostId && p.offsetAlongHost != null) {
+    if ((el.type === "door" || el.type === "window" || el.type === "opening") && el.hostId && p.offsetAlongHost != null) {
       const hostEl = elements.find((e) => e.id === el.hostId);
       if (hostEl?.params.start && hostEl.params.end) {
         const hs = new THREE.Vector3(hostEl.params.start[0], elev, hostEl.params.start[1]);
