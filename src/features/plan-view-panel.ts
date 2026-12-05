@@ -309,8 +309,11 @@ function planFieldValue(field: PropertyField, el: any, typeKey: string): string 
     if (field.target === "params") return String((el.params as any)?.[field.key] ?? "");
     return String((el.properties as any)?.[field.key] ?? "");
   }
-  // Defaults from placement options / tool
-  if (field.key === "thickness") return String(planWidth);
+  // Defaults from placement options / tool. "width" is the same plan width
+  // the tool places with: the point-tool schemas (door / window / opening /
+  // column / footing / equipment) call it Width while the linear ones call it
+  // Thickness, and a blank Width field would claim the tool has no size.
+  if (field.key === "thickness" || field.key === "width") return String(planWidth);
   if (field.key === "height") return String(planHeight);
   if (field.key === "elevation") return String(planElevOffset);
   return field.default != null ? String(field.default) : "";
@@ -516,7 +519,7 @@ async function applyPlanField(field: PropertyField, raw: string, el: any, typeKe
   try {
     if (!el) {
       // Type defaults ? placement options
-      if (field.key === "thickness") {
+      if (field.key === "thickness" || field.key === "width") {
         planWidth = Number(raw) || planWidth;
         syncPlanLenInputs();
       }
