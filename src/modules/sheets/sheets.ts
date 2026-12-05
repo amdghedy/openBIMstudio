@@ -220,6 +220,21 @@ export function addSheetAnnotation(sheetId: string, input: SheetAnnotationInput)
   return ann;
 }
 
+/** Patch one viewport on a sheet (position, size, scale, fit mode). Returns false when either is missing. */
+export function updateViewport(
+  sheetId: string,
+  viewportId: string,
+  patch: Partial<SheetViewport>,
+): boolean {
+  const s = sheets.find((x) => x.id === sheetId);
+  const vp = s?.viewports.find((v) => v.id === viewportId);
+  if (!s || !vp) return false;
+  Object.assign(vp, patch);
+  s.updatedAt = Date.now();
+  notify();
+  return true;
+}
+
 export function updateSheetAnnotation(
   sheetId: string,
   annId: string,

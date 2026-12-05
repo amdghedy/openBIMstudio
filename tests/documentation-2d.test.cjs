@@ -214,6 +214,20 @@ t("viewport pinned to a different scale than the view keeps its own scale", () =
   assert.ok(approx(layout.onPaperMm(world, tf), 2.5));
 });
 
+t("the Sheets panel Fit control's two modes: content fits the drawing, paper scale holds the view scale", () => {
+  const sheet = mkSheet();
+  const view = mkView(100);
+  const scene = mkScene();
+  const base = { id: "vp4", viewId: "v1", viewType: "plan", x: 20, y: 20, width: 400, height: 250, title: "T" };
+  const content = layout.computeViewportTransform({ ...base }, sheet, view, scene);
+  const paper = layout.computeViewportTransform({ ...base, fitMode: "scale" }, sheet, view, scene);
+  assert.strictEqual(content.fitMode, "content", "content is the default");
+  assert.strictEqual(paper.fitMode, "scale", "fitMode scale is honoured");
+  assert.strictEqual(paper.scaleDenom, 100, "paper-scale mode holds the view's 1:100");
+  assert.ok(content.scaleDenom !== 100, "content mode recomputes the scale (" + content.scaleDenom + ")");
+  assert.ok(content.viewBox.w < paper.viewBox.w, "content mode shows a tighter window than the paper window");
+});
+
 t("formatScale renders canonical 1:N text", () => {
   assert.strictEqual(layout.formatScale(100), "1:100");
   assert.strictEqual(layout.formatScale(142.4), "1:142");
