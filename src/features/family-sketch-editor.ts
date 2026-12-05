@@ -5,12 +5,12 @@
  * Docs: docs/FAMILY-SKETCH.md. Never exercised in a real browser while it was written.
  */
 import {
-  addShapeToFamily, circlePoints, newFamilyFromSketch, rectPoints, type ShapeInput, snapPt, validateSketch, type Pt,
+  addShapeToFamily, circlePoints, newFamilyFromSketch, rectPoints, sectorPoints, type ShapeInput, snapPt, validateSketch, type Pt,
 } from "../modules/families/sketch-core";
 import { ctx } from "../core/context";
 
 type Any = any;
-type Tool = "polygon" | "rect" | "circle";
+type Tool = "polygon" | "rect" | "circle" | "arc";
 const W = 640, H = 420;
 const NS = "http://www.w3.org/2000/svg";
 
@@ -37,7 +37,8 @@ export function openFamilySketchEditor(opts: SketchEditorOptions = {}): void {
   let tool: Tool = "polygon";
   let pts: Pt[] = [];        // polygon vertices / rect+circle result once finished
   let closed = false;
-  let anchor: Pt | null = null; // first click of rect / circle
+  let anchor: Pt | null = null; // first click of rect / circle / arc (the centre)
+  let arcStart: { r: number; a0: number } | null = null; // arc: radius + start angle, set by the second click
   let hover: Pt | null = null;
   let scale = 80;            // pixels per metre
   let grid = 0.25;
@@ -58,7 +59,7 @@ export function openFamilySketchEditor(opts: SketchEditorOptions = {}): void {
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px">
       <span style="opacity:.7">Tool</span>
-      <button data-tool="polygon" type="button">Polygon</button><button data-tool="rect" type="button">Rectangle</button><button data-tool="circle" type="button">Circle</button>
+      <button data-tool="polygon" type="button">Polygon</button><button data-tool="rect" type="button">Rectangle</button><button data-tool="circle" type="button">Circle</button><button data-tool="arc" type="button" title="Arc sector: click the centre, then the radius and start angle, then the end angle">Arc</button>
       <span style="opacity:.7;margin-inline-start:8px">Grid</span>
       <select data-grid><option>0.05</option><option>0.1</option><option selected>0.25</option><option>0.5</option><option>1</option></select> m
       <label style="display:flex;gap:3px;align-items:center"><input data-snap type="checkbox" checked> Snap</label>
@@ -90,6 +91,8 @@ export function openFamilySketchEditor(opts: SketchEditorOptions = {}): void {
   const hint = root.querySelector("[data-hint]") as HTMLElement;
   const q = <T extends HTMLElement>(s: string) => root.querySelector(s) as T;
 
+  /** Angle of `p` seen from `c`, in degrees counter-clockwise from +X (the sketch convention). */
+  const degOf = (c: Pt, p: Pt): number => { const d = (Math.atan2(p[1] - c[1], p[0] - c[0]) * 180) / Math.PI; return d < 0 ? d + 360 : d; };
   const toScreen = (p: Pt): [number, number] => [W / 2 + p[0] * scale, H / 2 - p[1] * scale];
   const toWorld = (sx: number, sy: number): Pt => { const p: Pt = [(sx - W / 2) / scale, (H / 2 - sy) / scale]; return snapOn ? snapPt(p, grid) : p; };
   const el = (name: string, attrs: Record<string, string | number>, text?: string) => {
@@ -122,6 +125,11 @@ export function openFamilySketchEditor(opts: SketchEditorOptions = {}): void {
       if (tool === "polygon") preview.push(hover);
       else if (tool === "rect" && anchor) preview.splice(0, preview.length, ...rectPoints(anchor[0], anchor[1], hover[0], hover[1]));
       else if (tool === "circle" && anchor) preview.splice(0, preview.length, ...circlePoints(anchor[0], anchor[1], Math.hypot(hover[0] - anchor[0], hover[1] - anchor[1]) || 0.001));
+      else if (tool === "arc" && anchor) {
+        const st = arcStart ?? { r: Math.hypot(hover[0] - anchor[0], hover[1] - anchor[1]) || 0.001, a0: degOf(anchor, hover) };
+        const a1 = degOf(anchor, hover);
+        preview.splice(0, preview.length, ...sectorPoints(anchor[0], anchor[1], st.r, st.a0, a1 <= st.a0 ? a1 + 360 : a1));
+      }
     }
     if (preview.length > 1) {
       const d = preview.map((p, i) => { const [x, y] = toScreen(p); return `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`; }).join(" ") + (closed || tool !== "polygon" ? " Z" : "");
@@ -139,11 +147,13 @@ export function openFamilySketchEditor(opts: SketchEditorOptions = {}): void {
     else status.textContent = v.errors.join("\n");
     hint.textContent = tool === "polygon"
       ? (closed ? "Outline closed. Change tool or Clear to start again." : "Click to add points. Click the green first point, press Enter, or use “Close outline” to finish. Backspace removes the last point.")
-      : tool === "rect" ? (anchor ? "Click the opposite corner." : "Click the first corner.") : (anchor ? "Click to set the radius." : "Click the centre.");
+      : tool === "rect" ? (anchor ? "Click the opposite corner." : "Click the first corner.")
+      : tool === "arc" ? (arcStart ? "Click to set the end angle (counter-clockwise from the start)." : anchor ? "Click to set the radius and start angle." : "Click the centre of the arc.")
+      : (anchor ? "Click to set the radius." : "Click the centre.");
     root.querySelectorAll("[data-tool]").forEach((b) => ((b as HTMLElement).style.outline = (b as HTMLElement).getAttribute("data-tool") === tool ? "2px solid #3b82f6" : "none"));
   }
 
-  function reset(t?: Tool): void { if (t) tool = t; pts = []; closed = false; anchor = null; if (!t) { outer = null; outerShape = null; holes = []; } lastShape = null; draw(); }
+  function reset(t?: Tool): void { if (t) tool = t; pts = []; closed = false; anchor = null; arcStart = null; if (!t) { outer = null; outerShape = null; holes = []; } lastShape = null; draw(); }
   function tryClose(): void { if (tool === "polygon" && pts.length >= 3) { closed = true; draw(); } }
 
   function pointerPos(e: PointerEvent): [number, number] {
@@ -158,6 +168,20 @@ export function openFamilySketchEditor(opts: SketchEditorOptions = {}): void {
       if (closed) return;
       if (pts.length >= 3) { const [fx, fy] = toScreen(pts[0]); if (Math.hypot(fx - sx, fy - sy) < 9) { tryClose(); return; } }
       pts.push(p);
+    } else if (tool === "arc") {
+      // Three clicks: centre, then radius + start angle, then the end angle.
+      if (!anchor) { anchor = p; arcStart = null; pts = []; }
+      else if (!arcStart) {
+        const r = Math.hypot(p[0] - anchor[0], p[1] - anchor[1]) || 0.001;
+        arcStart = { r, a0: degOf(anchor, p) };
+        pts = sectorPoints(anchor[0], anchor[1], r, arcStart.a0, arcStart.a0 + 1);
+      } else {
+        const a1raw = degOf(anchor, p);
+        const a1 = a1raw <= arcStart.a0 ? a1raw + 360 : a1raw;
+        pts = sectorPoints(anchor[0], anchor[1], arcStart.r, arcStart.a0, a1);
+        lastShape = { kind: "arc", cx: anchor[0], cy: anchor[1], radius: arcStart.r, startAngle: arcStart.a0, endAngle: a1 };
+        anchor = null; arcStart = null;
+      }
     } else if (!anchor) { anchor = p; pts = []; }
     else if (tool === "rect") { pts = rectPoints(anchor[0], anchor[1], p[0], p[1]); lastShape = { kind: "rect", cx: (anchor[0] + p[0]) / 2, cy: (anchor[1] + p[1]) / 2, width: Math.abs(p[0] - anchor[0]), length: Math.abs(p[1] - anchor[1]) }; anchor = null; }
     else { const rad = Math.hypot(p[0] - anchor[0], p[1] - anchor[1]) || 0.001; pts = circlePoints(anchor[0], anchor[1], rad); lastShape = { kind: "circle", cx: anchor[0], cy: anchor[1], radius: rad }; anchor = null; }
