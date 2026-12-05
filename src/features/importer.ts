@@ -964,11 +964,16 @@ function updateQueueSummary() {
   const q = importQueue.filter((t) => t.status === "queued").length;
   const act = importQueue.filter((t) => isActiveStatus(t.status)).length;
   const done = importQueue.filter((t) => t.status === "done").length;
-  const bad = importQueue.filter((t) => ["failed", "skipped", "cancelled"].includes(t.status)).length;
+  // Cancelled work is not a failure: a user who pressed Cancel must not read
+  // "12 failed" in the summary (seen on the deployed build right after the
+  // cancel landed, while every row correctly said cancelled).
+  const cancelled = importQueue.filter((t) => t.status === "cancelled").length;
+  const bad = importQueue.filter((t) => ["failed", "skipped"].includes(t.status)).length;
   const total = importQueue.reduce((a, t) => a + t.elapsedMs, 0);
   queueSummaryEl.innerHTML =
     `Queue: <b>${q}</b> pending · <b style="color:#38bdf8">${act}</b> active · ` +
     `<b style="color:#22c55e">${done}</b> done · <b style="color:#ef4444">${bad}</b> failed` +
+    (cancelled > 0 ? ` · <b style="color:#f59e0b">${cancelled}</b> cancelled` : "") +
     (total > 0 ? ` · total ${fmtDur(total)}` : "");
 }
 
@@ -1225,8 +1230,19 @@ async function processQueue() {
   if (total) {
     // Full UI freeze until the queue finishes — avoids interrupting web-ifc
     // mid-StreamMeshes (OOM / abort). Progress is shown on the app loader.
+    //
+    // The overlay offers Cancel only when the conversion runs in the worker.
+    // terminate() is the one way to stop a conversion stuck inside a single
+    // synchronous WASM call, which the main-thread fallback cannot offer (see
+    // modules/ifc-semantics/import-timeout.ts). Without this the overlay froze
+    // the whole shell — including the import queue's own Cancel — so a slow or
+    // wedged import could only be escaped by reloading the page. Cancelling
+    // marks the running task and every queued task cancelled, kills the
+    // worker, and the finally block below resumes the render loop.
+    const killable = useConvertWorker();
     loader?.begin?.(`Linking IFC · ${total} file(s)…`, {
-      cancellable: false,
+      cancellable: killable,
+      onCancel: killable ? () => cancelQueueAll() : undefined,
     });
     try {
       restoreRenderer = pauseRenderLoop((ctx.world as any)?.renderer);
@@ -2297,30 +2313,37 @@ export function loadIfcFiles(files: FileList | File[]) {
   }
   void (async () => {
     const loader = (ctx.features as any).appLoader;
+    let expanded: File[] = [];
+    // The prepare overlay is closed BEFORE the queue starts. The queue opens
+    // its own overlay (processQueue -> begin "Linking IFC · N file(s)…",
+    // cancellable); keeping the prepare's begin/finish open across
+    // enqueueIfc() interleaved the two runs, and whichever finished first
+    // closed the other's overlay.
     try {
       try { (await import("./tool-windows")).openToolWindow("import"); } catch { /* */ }
       loader?.begin?.("Preparing IFC…", { cancellable: false });
-      const expanded = await expandIfcSources(list, (msg) => {
+      expanded = await expandIfcSources(list, (msg) => {
         try { loader?.set?.(msg, 0.08); } catch { /* */ }
       });
-      if (!expanded.length) {
-        uiAlert("No IFC models found. For .ifczip, the archive must contain at least one .ifc entry.");
-        return;
-      }
-      const totalMb = expanded.reduce((s, f) => s + f.size, 0) / (1024 * 1024);
-      if (totalMb > ifcSettings.browserSafeMaxMB) {
-        console.warn(
-          `[importer] large IFC payload ${totalMb.toFixed(0)} MB — above browser-safe limit ` +
-          `(${ifcSettings.browserSafeMaxMB} MB); will skip unless allowUnsafeLargeIfc is on`,
-        );
-      }
-      enqueueIfc(expanded);
     } catch (err: any) {
       console.error("[importer] expandIfcSources", err);
       uiAlert(errorMessage(err));
+      expanded = [];
     } finally {
       try { loader?.finish?.(); } catch { /* */ }
     }
+    if (!expanded.length) {
+      uiAlert("No IFC models found. For .ifczip, the archive must contain at least one .ifc entry.");
+      return;
+    }
+    const totalMb = expanded.reduce((s, f) => s + f.size, 0) / (1024 * 1024);
+    if (totalMb > ifcSettings.browserSafeMaxMB) {
+      console.warn(
+        `[importer] large IFC payload ${totalMb.toFixed(0)} MB — above browser-safe limit ` +
+        `(${ifcSettings.browserSafeMaxMB} MB); will skip unless allowUnsafeLargeIfc is on`,
+      );
+    }
+    enqueueIfc(expanded);
   })();
 }
 
