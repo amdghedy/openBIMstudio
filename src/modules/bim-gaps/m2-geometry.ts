@@ -887,23 +887,66 @@ export function stairParamsOf(el: GeoElement): StairParams | null {
 
 /** Geometry for an authored element of an M2 type (null when the type is not M2 or params are incomplete). */
 
-/** Parses a string like "Brick:0.1, Insulation:0.05, Gypsum:0.015" into layer objects */
+/**
+ * Parse a wall layer string into layers that add up to the wall thickness.
+ *
+ * The format every wall type writes (src/modules/architecture-depth/wall-types.ts
+ * presets and the default wall type in authoring.makeFactoryTypeDefaults) is
+ * `"Name thickness|#hex; Name thickness|#hex; ..."` — semicolons between
+ * layers, the thickness as the last word of the name, the colour after a pipe.
+ *
+ * This parser used to accept only the older `"Name:thickness,Name:thickness"`
+ * form, so the shipped presets parsed as ONE layer whose thickness was
+ * `parseFloat("Exterior Finish 0.025|#c4b59a; ...")` = NaN -> 0. That produced
+ * a zero-thickness compound layer: a degenerate solid with coincident caps,
+ * which fails the manifold gate and which the boolean cutter refuses, so every
+ * door, window and wall opening on a compound wall reported "the wall is shown
+ * uncut". Both formats are accepted now, and a layer that carries no usable
+ * thickness is dropped instead of becoming a zero-thickness slab.
+ */
 export function parseWallLayers(layerStr: string, totalThickness: number): Array<{name: string, thickness: number, color: string}> {
-  const parts = layerStr.split(",").map(s => s.trim()).filter(Boolean);
-  if (!parts.length) return [{name: "Core", thickness: totalThickness, color: "#d9d4c7"}];
-  
   const colors = ["#d9d4c7", "#a8a29e", "#e5e7eb", "#fcd34d", "#f87171", "#60a5fa"];
-  let sum = 0;
-  const layers = parts.map((p, i) => {
-    const [name, tStr] = p.split(":");
-    const t = parseFloat(tStr) || 0;
-    sum += t;
-    return { name: name || `Layer ${i+1}`, thickness: t, color: colors[i % colors.length] };
+  const text = String(layerStr ?? "").trim();
+  // Semicolons separate layers. A legacy segment may still use commas, which
+  // only split a layer when the segment carries the old `name:thickness` form.
+  const parts = text
+    .split(";")
+    .flatMap((seg) => (seg.includes(":") && !seg.includes("|") ? seg.split(",") : [seg]))
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const layers: Array<{ name: string; thickness: number; color: string }> = [];
+  parts.forEach((part, i) => {
+    let name = part;
+    let color = colors[i % colors.length];
+    const pipe = part.indexOf("|");
+    if (pipe >= 0) {
+      color = part.slice(pipe + 1).trim() || color;
+      name = part.slice(0, pipe).trim();
+    }
+    let thickness = NaN;
+    if (name.includes(":")) {
+      const [n, t] = name.split(":");
+      name = n.trim();
+      thickness = parseFloat(t);
+    }
+    if (!(thickness > 0)) {
+      // Canonical form: the thickness is the trailing number of the name.
+      const m = name.match(/(-?\d*\.?\d+)\s*$/);
+      if (m) {
+        thickness = parseFloat(m[1]);
+        name = name.slice(0, m.index).trim();
+      }
+    }
+    if (!(thickness > 0)) return; // a layer with no usable thickness is not a layer
+    layers.push({ name: name || `Layer ${i + 1}`, thickness, color });
   });
-  
-  if (Math.abs(sum - totalThickness) > 0.01 && sum > 0) {
+
+  if (!layers.length) return [{ name: "Core", thickness: totalThickness, color: colors[0] }];
+  const sum = layers.reduce((s, l) => s + l.thickness, 0);
+  if (sum > 0 && Math.abs(sum - totalThickness) > 0.001) {
     const factor = totalThickness / sum;
-    layers.forEach(l => l.thickness *= factor);
+    layers.forEach((l) => (l.thickness *= factor));
   }
   return layers;
 }
@@ -923,8 +966,14 @@ export function buildCompoundWall(p: any, layers: Array<{name: string, thickness
   
   const parts: Part[] = [];
   let currentOffset = -totalT / 2;
-  
-  for (const layer of layers) {
+  // A zero-thickness layer extrudes two coincident caps: a degenerate solid
+  // (non-manifold, every edge shared by four faces) that the boolean cutter
+  // refuses, so every door/window/opening on the wall reports "the wall is
+  // shown uncut". Never build one; fall back to a single solid core.
+  const usable = layers.filter((l) => l.thickness > 1e-6);
+  const built = usable.length ? usable : [{ name: "Core", thickness: totalT, color: colorFallback }];
+
+  for (const layer of built) {
     const t = layer.thickness;
     const offsetCenter = currentOffset + t / 2;
     
