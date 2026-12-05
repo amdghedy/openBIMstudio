@@ -1225,8 +1225,19 @@ async function processQueue() {
   if (total) {
     // Full UI freeze until the queue finishes — avoids interrupting web-ifc
     // mid-StreamMeshes (OOM / abort). Progress is shown on the app loader.
+    //
+    // The overlay offers Cancel only when the conversion runs in the worker.
+    // terminate() is the one way to stop a conversion stuck inside a single
+    // synchronous WASM call, which the main-thread fallback cannot offer (see
+    // modules/ifc-semantics/import-timeout.ts). Without this the overlay froze
+    // the whole shell — including the import queue's own Cancel — so a slow or
+    // wedged import could only be escaped by reloading the page. Cancelling
+    // marks the running task and every queued task cancelled, kills the
+    // worker, and the finally block below resumes the render loop.
+    const killable = useConvertWorker();
     loader?.begin?.(`Linking IFC · ${total} file(s)…`, {
-      cancellable: false,
+      cancellable: killable,
+      onCancel: killable ? () => cancelQueueAll() : undefined,
     });
     try {
       restoreRenderer = pauseRenderLoop((ctx.world as any)?.renderer);
