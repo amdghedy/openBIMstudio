@@ -10,7 +10,6 @@
  */
 
 import { promptLine } from "./form-modal";
-import * as THREE from "three";
 import { ctx } from "../core/context";
 import { notify } from "../core/notify";
 import { t as i18nT } from "../core/i18n";
@@ -20,10 +19,6 @@ import { t as i18nT } from "../core/i18n";
 let obsBimCompatibility: any;
 
 type Any = Record<string, any>;
-
-function scene(): THREE.Scene | null {
-  return (ctx as Any).world?.scene?.three ?? null;
-}
 
 function getAuthoring(): Any | null {
   return (ctx.features as Any)?.authoring ?? null;
@@ -61,71 +56,41 @@ function rebuild(): void {
   } catch { /* */ }
 }
 
-/* -- Geometry placement helpers ------------------------------------------ */
+/* -- Placement ------------------------------------------------------------ */
 
-const placedGroupName = "obs-compatibility-placed";
+/**
+ * Stairs, railings and curtain walls are placed by the M2 interactive tools
+ * (src/modules/bim-gaps/m2-tools.ts), which create a real authored element
+ * through the history stack: selectable, undoable, saved with the project and
+ * exported.
+ *
+ * These entry points used to build a THREE mesh and drop it into a loose
+ * scene group, so a "placed" stair was only pixels: it vanished on reload,
+ * never reached the model tree, schedules or IFC export, and Ctrl+Z could
+ * not remove it. The palette commands, the BIM
+ * command center and ctx.features.bimCompatibility all route here now, so
+ * every path to "Place Stair" produces a model element.
+ */
+type StairRunType = "straight" | "l-shape" | "u-shape";
 
-function placedRoot(): THREE.Group | null {
-  const s = scene();
-  if (!s) return null;
-  let g = s.getObjectByName(placedGroupName) as THREE.Group | undefined;
-  if (!g) {
-    g = new THREE.Group();
-    g.name = placedGroupName;
-    s.add(g);
-  }
-  return g;
+async function startM2Placement(
+  kind: "stairs" | "railing" | "curtain-wall",
+  shape: "straight" | "L" | "U" = "straight",
+): Promise<void> {
+  const m = await import("../modules/bim-gaps/m2-tools");
+  m.startM2Tool(kind, shape);
 }
 
-function placeObject(obj: THREE.Object3D, label: string): void {
-  const root = placedRoot();
-  if (!root) {
-    notify("warn", "Scene not ready");
-    return;
-  }
-  obj.userData.compatibilityPlaced = true;
-  obj.userData.label = label;
-  root.add(obj);
-  notify("success", `Placed ${label}`, { timeout: 1600 });
-}
-
-async function placeStair(runType: "straight" | "l-shape" | "u-shape" = "straight"): Promise<void> {
-  const m = await import("../modules/stairs/stairs");
-  const result = m.buildStair({
-    totalRise: 3.0,
-    width: 1.2,
-    runType,
-    origin: { x: 0, y: 0, z: 0 },
-  });
-  const comfort = m.stairComfort(result.riserHeight, 0.28);
-  placeObject(result.object, `Stair (${runType}, ${result.riserCount} risers)`);
-  if (!comfort.ok) notify("warn", comfort.message, { timeout: 3000 });
+async function placeStair(runType: StairRunType = "straight"): Promise<void> {
+  await startM2Placement("stairs", runType === "l-shape" ? "L" : runType === "u-shape" ? "U" : "straight");
 }
 
 async function placeRailing(): Promise<void> {
-  const m = await import("../modules/railings/railings");
-  const result = m.buildRailing({
-    path: [
-      { x: 0, z: 0 },
-      { x: 4, z: 0 },
-      { x: 4, z: 3 },
-    ],
-    height: 1.1,
-    balusterSpacing: 0.12,
-  });
-  placeObject(result.object, `Railing (${result.balusterCount} balusters)`);
+  await startM2Placement("railing");
 }
 
 async function placeCurtainWall(): Promise<void> {
-  const m = await import("../modules/curtain-wall/curtain-wall");
-  const result = m.buildCurtainWall({
-    width: 6,
-    height: 3.5,
-    vDivisions: 4,
-    hDivisions: 2,
-    origin: { x: 0, y: 0, z: 0 },
-  });
-  placeObject(result.object, `Curtain wall (${result.panelCount} panels)`);
+  await startM2Placement("curtain-wall");
 }
 
 /* -- Match Properties ---------------------------------------------------- */
