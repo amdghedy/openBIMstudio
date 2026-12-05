@@ -1211,8 +1211,21 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       // the DOOR tool - clicking it armed door placement. There is no separate
       // one-click wall-opening tool, so the button now opens the validated
       // hosted-opening dialog (same engine as "Hosted Opening").
-      b("opening", "Opening", safe(() => void openHostedOpeningDialog(), "Opening"), {
-        title: "Place a validated opening on a wall (overlap checks, layer offsets)",
+      // With Floor Plan open, arm the 2D opening tool: click on a wall in the
+      // plan and the opening is authored there (hosted, cuts the wall in plan
+      // and 3D). Otherwise open the validated hosted-opening dialog.
+      b("opening", "Opening", safe(() => {
+        try {
+          const pv = (ctx.features as any).planView;
+          if (pv?.isVisible?.()) {
+            pv.setTool?.("opening");
+            toast("Opening — click on a wall in Floor Plan (also cuts 3D)", "success", 2000);
+            return;
+          }
+        } catch { /* fall through to the dialog */ }
+        void openHostedOpeningDialog();
+      }, "Opening"), {
+        title: "Place an opening on a wall — in Floor Plan click the wall, else the validated opening dialog (overlap checks, layer offsets)",
       }),
       toolBtn("shaft", "Shaft", "shaft"),
       b("opening", "Hosted Opening", safe(() => void openHostedOpeningDialog(), "Hosted opening (v68)"), {
