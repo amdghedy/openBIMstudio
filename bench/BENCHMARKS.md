@@ -454,3 +454,73 @@ all three are fixed in the harness, none changed the app.
   (§9.2); federated multi-file sessions at scale; multi-model memory
   lifecycle; or performance on any other GPU than the one measured.
   Each of those needs its own target and its own run.
+
+## 10. Authored world-box cache (2026-12-05, this pass)
+
+### 10.1 The measured bottleneck
+
+`authoring.getElementWorldBox(el)` built a throwaway mesh (`createMesh`),
+measured it and disposed it on **every call**. Rubber-band box selection
+calls it once per authored element per gesture, so every selection
+rectangle over an authored project paid a full mesh-rebuild pass — and so
+did the second, third and tenth rectangle over the *unchanged* project.
+
+### 10.2 The fix
+
+`src/modules/geometry/authored-box-cache.ts` keeps the last Box3 per
+element object (WeakMap), keyed by a serialized signature of the element's
+own data. Any edit — parametric, transform, in-place mutation, undo/redo —
+changes the signature, so the next query recomputes exactly the changed
+elements; stale boxes are impossible by construction (nothing has to
+remember to invalidate). Elements that fail to serialize bypass the cache
+and are always computed fresh. `getElementWorldBox` now goes through the
+cache, so every caller benefits (box selection, selection centering,
+selection box, nav COG). Diagnostics via
+`ctx.features.authoring.getWorldBoxCacheStats()` — no new window global.
+
+### 10.3 Numbers (all reproducible)
+
+Node suite `authored-boxes` (`bench/bench-node.mjs`, representative wall
+compute, exact compute counts; correctness asserted inside the bench):
+
+| elements | cold (all computes) | warm (0 computes) | 1% churn |
+|---|---|---|---|
+| 2,000 | 51.7 ms (2000 computes) | 1.5 ms (0) | 1.0 ms (20 computes) |
+| 8,000 | 99.9 ms (8000) | 3.1 ms (0) | 3.8 ms (80) |
+| 20,000 | 191.3 ms (20000) | 8.8 ms (0) | 9.7 ms (200) |
+
+Browser, real app (`bench/probe-boxselect.mjs` + `box-select` suite in
+`bench/bench-browser.mjs`, 480 authored walls through the real
+`createElementByType` path, SwiftShader harness):
+
+| build | queryAuthored ×5 | commit ×5 |
+|---|---|---|
+| pre-cache (main `394394a1`) | 67.2 / 15.8 / 16.0 / 10.7 / 6.3 ms | 64.5 / 101.9 / 355 / 554.8 / 198 ms |
+| cached (this branch) | 32.9 / 7.8 / 5.5 / 4.4 / 1.7 ms | 379.4 / 115.5 / 1580.7 / 285.4 / 784.1 ms |
+
+Honest reading:
+
+- The cache eliminates mesh rebuilds on repeat queries — proven by
+  `getWorldBoxCacheStats()`: 4,800 queries, 4,320 hits, **480 computes**
+  (exactly the first pass). The pre-cache build has no such counter
+  because it recomputes every element every time.
+- Both builds get faster over repetitions from V8 JIT warmup; the
+  cached build's warm queries (~1.7–4.4 ms) are ~3–4× faster than the
+  pre-cache build's warm queries (~6.3–16 ms) at 480 elements, and the
+  gap widens with element count (Node table above: 23× at 20,000).
+- **The dominant cost in `commit()` is NOT the box query** — it is the
+  selection-apply/highlight path (commit minus query is 60–550 ms and
+  noisy under SwiftShader). That path is unchanged here and is the next
+  measured target; the commit numbers are recorded, not claimed as a win.
+
+### 10.4 Regression safety
+
+- Unit tests `tests/authored-box-cache.test.cjs` (7 assertions: hit/miss,
+  in-place mutation invalidation, identity keying, unserializable bypass,
+  null caching, clear, 1000-element warm pass with zero computes).
+  Registered as `test:authored-box-cache` in CI.
+- Budget gate: `authoredBoxesCold20000Ms` 3000 / `authoredBoxesWarm20000Ms`
+  200 in `scripts/budget.json` (same 10–25× tripwire shape as the other
+  node budgets), wired in `bench/check-budgets.mjs`.
+- tsc clean; `__obs` ratchet unchanged (diagnostics ride the existing
+  `ctx.features.authoring` object).

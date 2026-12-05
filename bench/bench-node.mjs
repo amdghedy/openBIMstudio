@@ -291,6 +291,106 @@ console.log(`[bench-node] label=${label} repeats=${repeats} node=${process.versi
 }
 
 // ═════════════════════════════════════════════════════════════════════════
+// Suite 3b: authored world-box cache (modules/geometry/authored-box-cache.ts)
+// ═════════════════════════════════════════════════════════════════════════
+// The box-selection path behind authoring.getElementWorldBox: before the
+// cache, every rubber-band gesture rebuilt one throwaway mesh per element;
+// after, a gesture over an unchanged project recomputes nothing. The
+// computeBox here mimics the real path's cost shape (build a wall mesh,
+// Box3.setFromObject, dispose) so the timings are representative, while the
+// compute COUNTS are exact — they are the claim.
+{
+  console.log("[suite] authored-boxes (world-box cache, box-selection path)");
+  const tmpOut = mkdtempSync(path.join(tmpdir(), "obs-bench-boxcache-"));
+  writeFileSync(path.join(tmpOut, "package.json"), '{"type":"commonjs"}');
+  const tsc = spawnSync(
+    "npx",
+    ["tsc", "--rootDir", "src", "--outDir", tmpOut, "--module", "commonjs",
+     "--moduleResolution", "node", "--target", "ES2022", "--skipLibCheck", "--noCheck",
+     "src/modules/geometry/authored-box-cache.ts"],
+    { cwd: root, stdio: "pipe", shell: true },
+  );
+  if (tsc.status === 0) {
+    const { AuthoredWorldBoxCache } = require(path.join(tmpOut, "modules/geometry/authored-box-cache.js"));
+    const THREE = require("three");
+    // Representative authored-wall compute: real geometry build + measure +
+    // dispose, the same shape as authoring.createMesh → Box3.setFromObject.
+    const mat = new THREE.MeshBasicMaterial();
+    const computeBox = (el) => {
+      const [x1, z1] = el.params.start, [x2, z2] = el.params.end;
+      const len = Math.hypot(x2 - x1, z2 - z1);
+      const geo = new THREE.BoxGeometry(len, el.params.height, el.params.thickness);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set((x1 + x2) / 2, el.params.height / 2, (z1 + z2) / 2);
+      mesh.rotation.y = -Math.atan2(z2 - z1, x2 - x1);
+      mesh.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(mesh);
+      geo.dispose();
+      return box;
+    };
+    const suite = {};
+    for (const n of [2000, 8000, 20000]) {
+      const make = () => {
+        const els = [];
+        for (let i = 0; i < n; i++) {
+          const gx = (i % 128) * 8, gz = Math.floor(i / 128) * 8;
+          els.push({
+            id: `w${i}`, type: "wall", name: `Wall ${i + 1}`,
+            params: { start: [gx, gz], end: [gx + 6, gz], height: 3, thickness: 0.255, elevation: 0 },
+          });
+        }
+        return els;
+      };
+      // Cold pass: every element computed (first gesture after edits).
+      const els = make();
+      const cache = new AuthoredWorldBoxCache();
+      const t0 = performance.now();
+      for (const el of els) cache.get(el, computeBox);
+      const coldMs = performance.now() - t0;
+      const coldComputes = cache.stats.computes;
+      // Warm passes: 5 gestures over the unchanged project.
+      const warmSamples = [];
+      for (let r = 0; r < Math.max(3, repeats); r++) {
+        const t1 = performance.now();
+        for (const el of els) cache.get(el, computeBox);
+        warmSamples.push(performance.now() - t1);
+      }
+      const warmComputes = cache.stats.computes - coldComputes;
+      // Churn pass: 1% of elements edited (the move tool mutates in place),
+      // then one gesture — only the edited elements may recompute.
+      const before = cache.stats.computes;
+      for (let i = 0; i < els.length; i += 100) els[i].params.end[0] += 0.5;
+      const t2 = performance.now();
+      for (const el of els) cache.get(el, computeBox);
+      const churnMs = performance.now() - t2;
+      const churnComputes = cache.stats.computes - before;
+      suite[`${n}-elements`] = {
+        n,
+        coldMs: Math.round(coldMs * 10) / 10,
+        coldComputes,
+        warmMs: stats(warmSamples),
+        warmComputes,
+        churnMs: Math.round(churnMs * 10) / 10,
+        churnComputes,
+        churnExpected: Math.ceil(n / 100),
+      };
+      console.log(
+        `  ${n} elements: cold ${coldMs.toFixed(1)} ms (${coldComputes} computes), ` +
+        `warm ${stats(warmSamples).median.toFixed(1)} ms (${warmComputes} computes), ` +
+        `churn ${churnMs.toFixed(1)} ms (${churnComputes} computes, expected ${Math.ceil(n / 100)})`,
+      );
+      // Correctness assertions inside the bench: a miscount here fails the run.
+      if (coldComputes !== n) throw new Error(`cold pass recomputed ${coldComputes}, expected ${n}`);
+      if (warmComputes !== 0) throw new Error(`warm pass recomputed ${warmComputes}, expected 0`);
+      if (churnComputes !== Math.ceil(n / 100)) throw new Error(`churn pass recomputed ${churnComputes}, expected ${Math.ceil(n / 100)}`);
+    }
+    bench.suites["authored-boxes"] = suite;
+  } else {
+    console.warn("  [authored-boxes] tsc compile failed, suite skipped");
+  }
+}
+
+// ═════════════════════════════════════════════════════════════════════════
 // Suite 4: properties panel snapshot at scale
 // ═════════════════════════════════════════════════════════════════════════
 {

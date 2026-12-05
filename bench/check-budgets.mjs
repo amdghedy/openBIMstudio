@@ -177,6 +177,8 @@ function readJson(file) {
       ["spatial-index 8000 buildMs", suites["spatial-index"]?.["8000-items"]?.buildMs?.median, budget.node?.spatialIndexBuild8000Ms],
       ["spatial-index 8000 query2000Ms", suites["spatial-index"]?.["8000-items"]?.query2000Ms?.median, budget.node?.spatialIndexQuery2000Ms],
       ["props-snapshot 5000 snapshotMs", suites["props-snapshot"]?.["5000-els"]?.snapshotMs?.median, budget.node?.propsSnapshot5000Ms],
+      ["authored-boxes 20000 coldMs", suites["authored-boxes"]?.["20000-elements"]?.coldMs, budget.node?.authoredBoxesCold20000Ms],
+      ["authored-boxes 20000 warmMs", suites["authored-boxes"]?.["20000-elements"]?.warmMs?.median, budget.node?.authoredBoxesWarm20000Ms],
     ];
     for (const [label, median, maxMs] of checks) {
       if (median === undefined) missing("node-suites", `no ${label} median in ${ndName}.json`);
