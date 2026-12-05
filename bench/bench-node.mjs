@@ -285,6 +285,42 @@ console.log(`[bench-node] label=${label} repeats=${repeats} node=${process.versi
       console.log(`  ${nItems} items: build ${stats(buildSamples).median.toFixed(1)} ms, 2000 queries ${stats(qSamples).median.toFixed(1)} ms`);
     }
     bench.suites["spatial-index"] = suite;
+    // Snapping is the index's other per-pointer-move consumer: findSnap with every mode
+    // on and a live anchor point (PERPENDICULAR / PARALLEL active, the drawing-command
+    // case), over a drawing that mixes short lines, full-width walls and big polylines so
+    // all three index levels are in play.
+    {
+      const dense = [];
+      for (let i = 0; i < 20000; i++) {
+        const gx = (i % 141) * 4.2, gy = Math.floor(i / 141) * 4.2;
+        if (i % 10 === 0) {
+          dense.push({ type: "LINE", layer: "W", start: { x: gx, y: gy }, end: { x: gx + 40, y: gy + 3 } });
+        } else if (i % 10 === 5) {
+          dense.push({ type: "LWPOLYLINE", layer: "P", closed: true, points: Array.from({ length: 40 }, (_, k) => ({ x: gx + Math.cos((k / 40) * Math.PI * 2) * 6, y: gy + Math.sin((k / 40) * Math.PI * 2) * 6 })) });
+        } else {
+          dense.push({ type: "LINE", layer: "0", start: { x: gx, y: gy }, end: { x: gx + 3.8, y: gy + 2.2 } });
+        }
+      }
+      const denseBounds = { minX: 0, minY: 0, maxX: 600, maxY: 600 };
+      const denseIdx = V.buildIndex(dense, denseBounds);
+      const passes = (modes, count) => {
+        const t0 = performance.now();
+        for (let q = 0; q < count; q++) {
+          const x = ((q * 37) % 580) + 10, z = ((q * 61) % 580) + 10;
+          V.findSnap(denseIdx, dense, x, z, 2, modes, undefined, { x: x + 3, y: z + 3 });
+        }
+        return performance.now() - t0;
+      };
+      // Two mode sets: the editor's default (no PARALLEL, so no anchor-anchored wide
+      // query) is the path a drawing command actually runs, and it is the budgeted one;
+      // ALL_SNAPS is the worst case with PARALLEL on, whose reference search is
+      // inherently a wide query, reported for visibility with a smaller sample.
+      const snapSamples = [], snapAllSamples = [];
+      for (let r = 0; r < repeats; r++) snapSamples.push(passes(V.DEFAULT_SNAP_MODES, 2000));
+      for (let r = 0; r < repeats; r++) snapAllSamples.push(passes(V.ALL_SNAPS, 500));
+      bench.suites["snap-query"] = { "dense-20000": { n: 20000, snap2000Ms: stats(snapSamples), snapAll500Ms: stats(snapAllSamples) } };
+      console.log(`  snap-query dense-20000: 2000 default-mode snaps ${stats(snapSamples).median.toFixed(1)} ms, 500 all-mode ${stats(snapAllSamples).median.toFixed(1)} ms`);
+    }
   } else {
     console.warn("  [spatial-index] tsc compile failed, suite skipped");
   }

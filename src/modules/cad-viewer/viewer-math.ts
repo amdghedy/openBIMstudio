@@ -852,22 +852,64 @@ export function coordDigitsForPrecisionLabel(precisionLabel: string): number {
 
 /* ───────────────────────── spatial index ───────────────────────── */
 
-export interface SpatialIndex { cell: number; minX: number; minY: number; cols: number; rows: number; cells: Map<number, number[]>; big: number[]; infinite: number[]; boxes: BBox[] }
+export interface SpatialIndex {
+  cell: number; minX: number; minY: number; cols: number; rows: number; cells: Map<number, number[]>;
+  /** Second level for entities too large for the fine grid: the same frame on a BIG_FACTOR-coarser grid. */
+  bigCell: number; bigCols: number; bigRows: number; bigCells: Map<number, number[]>;
+  /** Entities too large even for the coarse grid (drawing-scale boundaries), scanned per query. */
+  huge: number[];
+  infinite: number[];
+  boxes: BBox[];
+}
+
+/** Fine-grid cells one entity may occupy before it moves up a level (8x8). */
+const MAX_CELLS_PER_ENTITY = 64;
+/** Coarse-level stride, in fine cells. */
+const BIG_FACTOR = 8;
 
 export function buildIndex(entities: DxfEntity[], bounds: BBox, targetCells = 256): SpatialIndex {
   const w = Math.max(bounds.maxX - bounds.minX, 1e-9), h = Math.max(bounds.maxY - bounds.minY, 1e-9);
   const cell = Math.max(w, h) / targetCells;
   const cols = Math.ceil(w / cell) + 1, rows = Math.ceil(h / cell) + 1;
-  const idx: SpatialIndex = { cell, minX: bounds.minX, minY: bounds.minY, cols, rows, cells: new Map(), big: [], infinite: [], boxes: new Array(entities.length) };
-  entities.forEach((e, i) => {
+  const bigCell = cell * BIG_FACTOR;
+  const bigCols = Math.ceil(w / bigCell) + 1, bigRows = Math.ceil(h / bigCell) + 1;
+  const idx: SpatialIndex = {
+    cell, minX: bounds.minX, minY: bounds.minY, cols, rows, cells: new Map(),
+    bigCell, bigCols, bigRows, bigCells: new Map(),
+    huge: [], infinite: [], boxes: new Array(entities.length),
+  };
+  for (let i = 0; i < entities.length; i++) {
+    const e = entities[i]!;
     const b = entityBBox(e); idx.boxes[i] = b;
     if (e.type === "RAY" || e.type === "XLINE") idx.infinite.push(i);
-    const c0 = Math.floor((b.minX - bounds.minX) / cell), c1 = Math.floor((b.maxX - bounds.minX) / cell);
-    const r0 = Math.floor((b.minY - bounds.minY) / cell), r1 = Math.floor((b.maxY - bounds.minY) / cell);
-    if ((c1 - c0 + 1) * (r1 - r0 + 1) > 64) { idx.big.push(i); return; }
-    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) { const k = r * cols + c; const a = idx.cells.get(k); if (a) a.push(i); else idx.cells.set(k, [i]); }
-  });
+    insertIntoIndex(idx, i, b);
+  }
   return idx;
+}
+
+/**
+ * File one entity's box into the finest grid level that can hold it cheaply.
+ * Entities larger than 8x8 fine cells used to sit in a flat `big` list that every query
+ * walked end to end, so a drawing with thousands of long walls or hatch boundaries made
+ * each hover, snap and repaint scale with the count of large entities rather than with
+ * what was actually near the cursor. They now live on a coarser grid; only entities
+ * bigger than 8x8 coarse cells (drawing-scale boundaries) stay in a flat list.
+ */
+function insertIntoIndex(idx: SpatialIndex, i: number, b: BBox): void {
+  const c0 = Math.floor((b.minX - idx.minX) / idx.cell), c1 = Math.floor((b.maxX - idx.minX) / idx.cell);
+  const r0 = Math.floor((b.minY - idx.minY) / idx.cell), r1 = Math.floor((b.maxY - idx.minY) / idx.cell);
+  if ((c1 - c0 + 1) * (r1 - r0 + 1) <= MAX_CELLS_PER_ENTITY) {
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+      const k = r * idx.cols + c; const a = idx.cells.get(k); if (a) a.push(i); else idx.cells.set(k, [i]);
+    }
+    return;
+  }
+  const bc0 = Math.floor((b.minX - idx.minX) / idx.bigCell), bc1 = Math.floor((b.maxX - idx.minX) / idx.bigCell);
+  const br0 = Math.floor((b.minY - idx.minY) / idx.bigCell), br1 = Math.floor((b.maxY - idx.minY) / idx.bigCell);
+  if ((bc1 - bc0 + 1) * (br1 - br0 + 1) > MAX_CELLS_PER_ENTITY) { idx.huge.push(i); return; }
+  for (let r = br0; r <= br1; r++) for (let c = bc0; c <= bc1; c++) {
+    const k = r * idx.bigCols + c; const a = idx.bigCells.get(k); if (a) a.push(i); else idx.bigCells.set(k, [i]);
+  }
 }
 
 /**
@@ -888,28 +930,40 @@ export function indexAppend(idx: SpatialIndex, entities: DxfEntity[], from: numb
     const e = entities[i]!;
     idx.boxes[i] = b;
     if (e.type === "RAY" || e.type === "XLINE") idx.infinite.push(i);
-    const c0 = Math.floor((b.minX - idx.minX) / idx.cell), c1 = Math.floor((b.maxX - idx.minX) / idx.cell);
-    const r0 = Math.floor((b.minY - idx.minY) / idx.cell), r1 = Math.floor((b.maxY - idx.minY) / idx.cell);
-    if ((c1 - c0 + 1) * (r1 - r0 + 1) > 64) { idx.big.push(i); continue; }
-    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) { const k = r * idx.cols + c; const a2 = idx.cells.get(k); if (a2) a2.push(i); else idx.cells.set(k, [i]); }
+    insertIntoIndex(idx, i, b);
   }
   return true;
 }
 
 /** Entity indices whose bounding box could be within `radius` of (x, y). */
 export function queryIndex(idx: SpatialIndex, x: number, y: number, radius: number): number[] {
-  const infinite = new Set(idx.infinite);
-  const out = new Set<number>([...idx.big, ...idx.infinite]);
+  const out = new Set<number>();
+  for (let k = 0; k < idx.huge.length; k++) out.add(idx.huge[k]!);
+  for (let k = 0; k < idx.infinite.length; k++) out.add(idx.infinite[k]!);
   const c0 = Math.floor((x - radius - idx.minX) / idx.cell), c1 = Math.floor((x + radius - idx.minX) / idx.cell);
   const r0 = Math.floor((y - radius - idx.minY) / idx.cell), r1 = Math.floor((y + radius - idx.minY) / idx.cell);
   for (let r = Math.max(r0, 0); r <= Math.min(r1, idx.rows - 1); r++) for (let c = Math.max(c0, 0); c <= Math.min(c1, idx.cols - 1); c++) {
     const a = idx.cells.get(r * idx.cols + c); if (a) for (const i of a) out.add(i);
   }
-  return [...out].filter((i) => {
-    if (infinite.has(i)) return true;
+  collectCoarse(idx, out, x - radius, y - radius, x + radius, y + radius);
+  const res: number[] = [];
+  const infinite = idx.infinite.length ? new Set(idx.infinite) : null;
+  for (const i of out) {
+    if (infinite && infinite.has(i)) { res.push(i); continue; }
     const b = idx.boxes[i];
-    return !!b && x >= b.minX - radius && x <= b.maxX + radius && y >= b.minY - radius && y <= b.maxY + radius;
-  });
+    if (b && x >= b.minX - radius && x <= b.maxX + radius && y >= b.minY - radius && y <= b.maxY + radius) res.push(i);
+  }
+  return res;
+}
+
+/** Add the coarse-level cells overlapping a world-space box to `out`. */
+function collectCoarse(idx: SpatialIndex, out: Set<number>, minX: number, minY: number, maxX: number, maxY: number): void {
+  if (!idx.bigCells.size) return;
+  const c0 = Math.floor((minX - idx.minX) / idx.bigCell), c1 = Math.floor((maxX - idx.minX) / idx.bigCell);
+  const r0 = Math.floor((minY - idx.minY) / idx.bigCell), r1 = Math.floor((maxY - idx.minY) / idx.bigCell);
+  for (let r = Math.max(r0, 0); r <= Math.min(r1, idx.bigRows - 1); r++) for (let c = Math.max(c0, 0); c <= Math.min(c1, idx.bigCols - 1); c++) {
+    const a = idx.bigCells.get(r * idx.bigCols + c); if (a) for (const i of a) out.add(i);
+  }
 }
 
 /**
@@ -919,7 +973,8 @@ export function queryIndex(idx: SpatialIndex, x: number, y: number, radius: numb
  * returned because their anchor-only bounding boxes do not describe visibility.
  */
 export function queryIndexBox(idx: SpatialIndex, entities: DxfEntity[], box: BBox): number[] {
-  const candidates = new Set<number>(idx.big);
+  const candidates = new Set<number>();
+  for (let k = 0; k < idx.huge.length; k++) candidates.add(idx.huge[k]!);
   const c0 = Math.floor((box.minX - idx.minX) / idx.cell);
   const c1 = Math.floor((box.maxX - idx.minX) / idx.cell);
   const r0 = Math.floor((box.minY - idx.minY) / idx.cell);
@@ -932,6 +987,7 @@ export function queryIndexBox(idx: SpatialIndex, entities: DxfEntity[], box: BBo
   }
   const infinite = new Set(idx.infinite);
   for (const i of infinite) candidates.add(i);
+  collectCoarse(idx, candidates, box.minX, box.minY, box.maxX, box.maxY);
   const out = [...candidates].filter((i) => {
     if (infinite.has(i)) return true;
     const b = idx.boxes[i];
@@ -1151,6 +1207,17 @@ export function nearestOnSegment(p: Pt, a: Pt, b: Pt): Pt {
   return { x: a.x + t * dx, y: a.y + t * dy };
 }
 
+/**
+ * Snap-mode membership set. The editor passes the same mode array on every pointer move,
+ * so a one-entry memo keeps `new Set(modes)` off a path that runs per mouse event.
+ */
+let lastSnapModes: SnapKind[] | null = null;
+let lastSnapModeSet = new Set<SnapKind>();
+function snapModeSet(modes: SnapKind[]): Set<SnapKind> {
+  if (modes !== lastSnapModes) { lastSnapModes = modes; lastSnapModeSet = new Set(modes); }
+  return lastSnapModeSet;
+}
+
 export function findSnap(
   idx: SpatialIndex,
   entities: DxfEntity[],
@@ -1161,8 +1228,10 @@ export function findSnap(
   visible: (e: DxfEntity) => boolean = () => true,
   fromPt?: Pt | null,
 ): Snap | null {
-  const on = new Set(modes);
-  const ids = queryIndex(idx, x, y, tol).filter((i) => visible(entities[i]) && !isHatchEntity(entities[i]));
+  const on = snapModeSet(modes);
+  const near = queryIndex(idx, x, y, tol);
+  const ids: number[] = [];
+  for (const i of near) if (visible(entities[i]) && !isHatchEntity(entities[i])) ids.push(i);
   let best: Snap | null = null, bd = tol;
   // Nearest inside the aperture wins; tiers only break (near-)ties.
   const TIE_EPS = 1e-9;
@@ -1174,22 +1243,36 @@ export function findSnap(
     if (d < bd - TIE_EPS) { best = s; bd = d; return; }
     if (d <= bd + TIE_EPS && TIER[s.kind] < TIER[best.kind]) { best = s; bd = d; }
   };
-  // Parallel references live near the anchor point, not the cursor — the
-  // cursor may sit far from the entity being paralleled.
-  const referenceIds = on.has("parallel") && fromPt
-    ? queryIndex(idx, fromPt.x, fromPt.y, Math.max(tol * 40, 1)).filter((i) => visible(entities[i]) && !isHatchEntity(entities[i]))
-    : [];
+  // Segments of the entities under the cursor, tessellated at most once per call: the
+  // intersection, apparent-intersection and perpendicular passes all read the same list.
+  // Hatched polylines keep their own list because only PERPENDICULAR has ever offered
+  // them (a hatch edge must not win an endpoint or midpoint pick).
+  let segCache: { plain: Array<[Pt, Pt]>; hatched: Array<[Pt, Pt]> } | null = null;
+  const nearSegs = (): { plain: Array<[Pt, Pt]>; hatched: Array<[Pt, Pt]> } => {
+    if (segCache) return segCache;
+    const plain: Array<[Pt, Pt]> = [], hatched: Array<[Pt, Pt]> = [];
+    for (const i of near) {
+      const e = entities[i];
+      if (!visible(e)) continue;
+      const own = entitySegments(e);
+      const target = isHatchEntity(e) ? hatched : plain;
+      for (let k = 0; k < own.length; k++) target.push(own[k]!);
+    }
+    return (segCache = { plain, hatched });
+  };
+  // EXTENSION points come out of the same key-point pass as every other kind, so an
+  // entity's key points are built once per call instead of once per pass.
+  let extensionKeys: Array<{ i: number; k: Snap }> | null = null;
   for (const i of ids) {
-    for (const k of keyPoints(entities[i])) {
-      if (k.kind === "extension") continue; // projected below
+    for (const k of keyPoints(entities[i]!)) {
+      if (k.kind === "extension") { (extensionKeys ??= []).push({ i, k }); continue; }
       consider({ ...k, entityIndex: i });
     }
   }
   if (on.has("intersection") || on.has("apparent")) {
-    const segs: Array<[Pt, Pt]> = [];
-    for (const i of ids) segs.push(...entitySegments(entities[i]));
-    for (let i = 0; i < segs.length && i < 80; i++) for (let j = i + 1; j < segs.length && j < 80; j++) {
-      const p = segSegIntersection(segs[i][0], segs[i][1], segs[j][0], segs[j][1]);
+    const list = nearSegs().plain;
+    for (let i = 0; i < list.length && i < 80; i++) for (let j = i + 1; j < list.length && j < 80; j++) {
+      const p = segSegIntersection(list[i]![0], list[i]![1], list[j]![0], list[j]![1]);
       if (p) consider({ ...p, kind: "intersection" });
     }
     // APPARENT INTERSECTION (A15): the crossing of the infinite lines
@@ -1199,45 +1282,44 @@ export function findSnap(
     // never "apparent"; only the extension crossing is offered, and
     // only when it lands inside the aperture.
     if (on.has("apparent")) {
-      for (let i = 0; i < segs.length && i < 80; i++) for (let j = i + 1; j < segs.length && j < 80; j++) {
-        if (segSegIntersection(segs[i][0], segs[i][1], segs[j][0], segs[j][1])) continue;
-        const p = lineLineIntersection(segs[i][0], segs[i][1], segs[j][0], segs[j][1]);
+      for (let i = 0; i < list.length && i < 80; i++) for (let j = i + 1; j < list.length && j < 80; j++) {
+        if (segSegIntersection(list[i]![0], list[i]![1], list[j]![0], list[j]![1])) continue;
+        const p = lineLineIntersection(list[i]![0], list[i]![1], list[j]![0], list[j]![1]);
         if (p) consider({ ...p, kind: "apparent" });
       }
     }
   }
   // EXTENSION: project cursor onto infinite rays past endpoints
-  if (on.has("extension")) {
-    for (const i of ids) {
-      for (const k of keyPoints(entities[i])) {
-        if (k.kind !== "extension" || !k.direction) continue;
-        const t = (x - k.x) * k.direction.x + (y - k.y) * k.direction.y;
-        if (t < 0) continue;
-        consider({ x: k.x + t * k.direction.x, y: k.y + t * k.direction.y, kind: "extension", direction: k.direction, entityIndex: i });
-      }
+  if (on.has("extension") && extensionKeys) {
+    for (const { i, k } of extensionKeys) {
+      const dir = k.direction;
+      if (!dir) continue;
+      const t = (x - k.x) * dir.x + (y - k.y) * dir.y;
+      if (t < 0) continue;
+      consider({ x: k.x + t * dir.x, y: k.y + t * dir.y, kind: "extension", direction: dir, entityIndex: i });
     }
   }
-  // PERPENDICULAR (AutoCAD PERP): from the previous point drop a foot onto
-  // nearby segments; offer it when the cursor is close to that foot.
+  // PERPENDICULAR (AutoCAD PERP): from the previous point drop a foot onto nearby
+  // segments; offer it when the cursor is close to that foot. A foot inside the
+  // aperture means a point of its segment is inside the aperture, so the entities under
+  // the cursor are the complete candidate set — the extra fromPt-anchored wide query
+  // this used to run only produced feet that `consider` then rejected.
   if (on.has("perpendicular") && fromPt) {
-    const segs: Array<[Pt, Pt]> = [];
-    for (const i of ids) segs.push(...entitySegments(entities[i]));
-    const wide = queryIndex(idx, fromPt.x, fromPt.y, Math.max(tol * 40, 1)).filter((i) => visible(entities[i]));
-    for (const i of wide) segs.push(...entitySegments(entities[i]));
+    const { plain, hatched } = nearSegs();
     const seen = new Set<string>();
-    for (const [a, b] of segs) {
+    const check = (a: Pt, b: Pt) => {
       const key = `${a.x},${a.y},${b.x},${b.y}`;
-      if (seen.has(key)) continue;
+      if (seen.has(key)) return;
       seen.add(key);
-      const foot = nearestOnSegment(fromPt, a, b);
-      if (!foot) continue;
-      consider({ x: foot.x, y: foot.y, kind: "perpendicular" });
-    }
+      consider({ ...nearestOnSegment(fromPt, a, b), kind: "perpendicular" });
+    };
+    for (const [a, b] of plain) check(a!, b!);
+    for (const [a, b] of hatched) check(a!, b!);
   }
   // TANGENT from fromPt to circle/arc
   if (on.has("tangent") && fromPt) {
     for (const i of ids) {
-      const e = entities[i];
+      const e = entities[i]!;
       if (e.type !== "CIRCLE" && e.type !== "ARC") continue;
       const cx = e.center.x, cy = e.center.y, r = e.radius;
       const dx = fromPt.x - cx, dy = fromPt.y - cy;
@@ -1252,10 +1334,16 @@ export function findSnap(
       }
     }
   }
-  // PARALLEL: keep new segment parallel to a nearby segment
+  // PARALLEL: keep new segment parallel to a nearby segment. Parallel references live
+  // near the anchor point, not the cursor, so this is the one pass that needs the wide
+  // fromPt-anchored query — built once, and only when PARALLEL is on.
   if (on.has("parallel") && fromPt) {
-    for (const i of [...new Set([...ids, ...referenceIds])]) {
-      for (const [a, b] of entitySegments(entities[i])) {
+    const seenIds = new Set<number>(ids);
+    for (const i of queryIndex(idx, fromPt.x, fromPt.y, Math.max(tol * 40, 1))) {
+      if (visible(entities[i]) && !isHatchEntity(entities[i])) seenIds.add(i);
+    }
+    for (const i of seenIds) {
+      for (const [a, b] of entitySegments(entities[i]!)) {
         const L = Math.hypot(b.x - a.x, b.y - a.y);
         if (L < 1e-12) continue;
         const ux = (b.x - a.x) / L, uy = (b.y - a.y) / L;
@@ -1266,7 +1354,7 @@ export function findSnap(
   }
   if (!best && on.has("nearest")) {
     let nd = tol;
-    for (const i of ids) { const p = nearestOnEntity(entities[i], x, y); if (!p) continue; const d = Math.hypot(p.x - x, p.y - y); if (d < nd) { nd = d; best = { ...p, kind: "nearest" }; } }
+    for (const i of ids) { const p = nearestOnEntity(entities[i]!, x, y); if (!p) continue; const d = Math.hypot(p.x - x, p.y - y); if (d < nd) { nd = d; best = { ...p, kind: "nearest" }; } }
   }
   return best;
 }
