@@ -19,6 +19,12 @@ import {
   type ElementClash,
 } from "../modules/clash/clash-core";
 import { validateClashWorkerReply } from "../modules/clash/clash-worker-protocol";
+import {
+  registerWorker,
+  unregisterWorker,
+  touchWorker,
+  setWorkerBusy,
+} from "../core/worker-registry";
 import type { ClashCoreItem } from "../modules/clash/clash-core";
 
 // -- Unified cancel signal -----------------------------------------------
@@ -82,6 +88,9 @@ interface Pending {
 
 let worker: Worker | null = null;
 let workerFailed = false;
+/** Registry id of the live worker, so the Performance panel can list and
+ *  release it and the idle sweeper can terminate it when nothing is running. */
+let workerRegId: string | null = null;
 const pending = new Map<string, Pending>();
 let nextRequestId = 0;
 
@@ -96,11 +105,27 @@ function spawnWorker(): Worker | null {
     worker.addEventListener("message", onWorkerMessage);
     worker.addEventListener("error", onWorkerError);
     console.log("[clash-worker] spawned");
+    workerRegId = registerWorker("clash", "Clash detection", () => { terminateClashWorker(); });
     return worker;
   } catch (err) {
     workerFailed = true;
     console.warn("[clash-worker] could not spawn — using main thread", err);
     return null;
+  }
+}
+
+/** One teardown path for the clash worker: terminate it, forget it, and drop
+ *  its registry entry so the Performance panel never lists a dead worker. */
+function terminateClashWorker(): void {
+  if (worker) {
+    try { worker.removeEventListener("message", onWorkerMessage); } catch { /* */ }
+    try { worker.removeEventListener("error", onWorkerError); } catch { /* */ }
+    try { worker.terminate(); } catch { /* */ }
+    worker = null;
+  }
+  if (workerRegId) {
+    unregisterWorker(workerRegId);
+    workerRegId = null;
   }
 }
 
@@ -160,7 +185,7 @@ function onWorkerMessage(e: MessageEvent<InMessage>): void {
       const p = pending.get(checked.requestId);
       if (p) { pending.delete(checked.requestId); p.reject(new Error(checked.message)); }
     }
-    if (worker) { try { worker.terminate(); } catch { /* */ } worker = null; }
+    terminateClashWorker();
     return;
   }
   // The validator proved the shape; the local InMessage type is the same
@@ -188,8 +213,7 @@ function onWorkerMessage(e: MessageEvent<InMessage>): void {
 function onWorkerError(e: ErrorEvent): void {
   console.error("[clash-worker] fatal worker error", e.message, e.error);
   workerFailed = true;
-  worker?.terminate();
-  worker = null;
+  terminateClashWorker();
   const reason = new Error(`Clash worker crashed: ${e.message}`);
   for (const [, p] of pending) p.reject(reason);
   pending.clear();
@@ -300,10 +324,16 @@ export async function runClashOffThread(
       }
     };
 
+    if (workerRegId) setWorkerBusy(workerRegId, true);
+    const markIdle = (): void => {
+      if (workerRegId) setWorkerBusy(workerRegId, false);
+    };
+
     pending.set(requestId, {
-      resolve: (r) => { cleanup(); resolve(r); },
-      reject:  (e) => { cleanup(); reject(e); },
+      resolve: (r) => { cleanup(); markIdle(); resolve(r); },
+      reject:  (e) => { cleanup(); markIdle(); reject(e); },
       onProgress: (p) => {
+        if (workerRegId) touchWorker(workerRegId);
         onProg(p);
         // Belt-and-braces for both shapes: poll for cancel between ticks.
         if (isCancelled(signal)) sendCancel();
@@ -324,6 +354,7 @@ export async function runClashOffThread(
       w.postMessage(runMsg, transfer);
     } catch (err) {
       pending.delete(requestId);
+      markIdle();
       console.warn("[clash-worker] postMessage failed — falling back", err);
       // A single postMessage failure (e.g. detached buffer) is NOT a worker
       // crash. Leave workerFailed alone so the next clash run still tries
@@ -334,12 +365,7 @@ export async function runClashOffThread(
 }
 
 export function disposeClashWorker(): void {
-  if (worker) {
-    worker.removeEventListener("message", onWorkerMessage);
-    worker.removeEventListener("error", onWorkerError);
-    worker.terminate();
-    worker = null;
-  }
+  terminateClashWorker();
   for (const [, p] of pending) {
     p.reject(new Error("Clash worker disposed"));
   }
