@@ -36,6 +36,39 @@ const base = { id: "f1", name: "Base", category: "generic", ifcEntity: "IfcBuild
   parameters: [{ name: "width", type: "length", scope: "type", default: 1, editable: true }], types: [{ id: "t", name: "T", values: {} }],
   geometry: { kind: "box", w: { ref: "width" }, d: { const: 1 }, h: { const: 1 } } };
 const snapshot = JSON.stringify(base);
+// ---- revolve: the outline is a section turned around the axis
+const washer = [[0.1, 0], [0.5, 0], [0.5, 2], [0.1, 2]];
+const rev = S.newFamilyFromSketch({ id: "u.r", name: "R", shape: { kind: "polygon", points: washer }, depth: 0.3, revolve: { angleDeg: 90 } });
+ok(rev.ok && rev.family.geometry.kind === "revolve", "a revolved sketch builds a revolve geometry");
+ok(rev.family.geometry.axis === "y" && /sketchRevolveAngle/.test(JSON.stringify(rev.family.geometry.angle)), "the revolve turns around y and its angle is the sketchRevolveAngle parameter");
+ok(rev.family.geometry.segments === 48, "the revolve samples 48 segments by default");
+ok(rev.family.parameters.some((p) => p.name === "sketchRevolveAngle" && p.default === 90 && p.unit === "deg"), "the revolve angle is an editable angle parameter");
+ok(!rev.family.parameters.some((p) => p.name === "sketchDepth"), "a revolve creates no depth parameter");
+ok(rev.sizeParams.join() === "sketchRevolveAngle", "the revolve angle is the sketch's parametric size");
+ok(S.addSketchToFamily(base, washer, { depth: 0, revolve: {} }).ok, "a revolve needs no extrusion depth");
+ok(S.addSketchToFamily(base, washer, { depth: 0.3, revolve: {} }).ok, "the revolve angle defaults to 360");
+ok(/one side of the axis/.test(S.addSketchToFamily(base, [[-0.2, 0], [0.5, 0], [0.5, 1], [-0.2, 1]], { depth: 0.3, revolve: {} }).errors.join()), "a section that crosses the axis is refused");
+ok(/more than 0 and at most 360/.test(S.addSketchToFamily(base, washer, { depth: 0.3, revolve: { angleDeg: 400 } }).errors.join()), "an angle above 360 is refused");
+ok(/more than 0 and at most 360/.test(S.addSketchToFamily(base, washer, { depth: 0.3, revolve: { angleDeg: 0 } }).errors.join()), "a zero angle is refused");
+ok(/cannot have holes/.test(S.addShapeToFamily(base, { kind: "polygon", points: washer, holes: [[[0.2, 0.2], [0.3, 0.2], [0.3, 0.3]]] }, { depth: 0.3, revolve: {} }).errors.join()), "a revolved section with holes is refused");
+ok(/draw the section/.test(S.addShapeToFamily(base, { kind: "rect", cx: 0.3, cy: 1, width: 0.4, length: 2 }, { depth: 0.3, revolve: {} }).errors.join()), "a revolve takes an outline, not a rect spec");
+ok(S.addShapeToFamily(base, { kind: "polygon", points: washer }, { depth: 0.3, revolve: { angleDeg: 180 }, void: true }).family.geometry.parts.some((p) => p.kind === "void" && p.solid.kind === "revolve"), "a revolved void is a cutter around a revolve solid");
+ok(/not both/.test(S.addSketchToFamily(base, washer, { depth: 0.3, revolve: {}, sweep: { path: [[0, 0], [1, 0]] } }).errors.join()), "a sketch cannot be both swept and revolved");
+
+// ---- sweep: the outline is a profile carried along a path
+const sq = [[-0.1, -0.1], [0.1, -0.1], [0.1, 0.1], [-0.1, 0.1]];
+const sw = S.newFamilyFromSketch({ id: "u.s", name: "S", shape: { kind: "polygon", points: sq }, depth: 0.3, sweep: { path: [[0, 0], [2, 0], [2, 2]] } });
+ok(sw.ok && sw.family.geometry.kind === "sweep", "a swept sketch builds a sweep geometry");
+ok(sw.family.geometry.path.length === 3 && sw.family.geometry.path[1][0].const === 2 && sw.family.geometry.path[1][2].const === 0, "the path keeps its waypoints and maps sketch y to model z");
+ok(!sw.family.parameters.some((p) => p.name === "sketchDepth"), "a sweep creates no depth parameter");
+ok(S.addSketchToFamily(base, sq, { depth: 0.3, sweep: { path: [[0, 0], [1, 0]] } }).ok, "a two-waypoint path is enough for an open sweep");
+ok(S.addSketchToFamily(base, sq, { depth: 0, sweep: { path: [[0, 0], [1, 0]] } }).ok, "a sweep needs no extrusion depth");
+ok(/at least 2/.test(S.addSketchToFamily(base, sq, { depth: 0.3, sweep: { path: [[0, 0]] } }).errors.join()), "a one-waypoint path is refused");
+ok(/at least 3/.test(S.addSketchToFamily(base, sq, { depth: 0.3, sweep: { path: [[0, 0], [1, 0]], closed: true } }).errors.join()), "a closed sweep needs three waypoints");
+ok(/cannot have holes/.test(S.addShapeToFamily(base, { kind: "polygon", points: sq, holes: [[[0.01, 0.01], [0.05, 0.01], [0.05, 0.05]]] }, { depth: 0.3, sweep: { path: [[0, 0], [1, 0]] } }).errors.join()), "a swept profile with holes is refused");
+ok(/draw the profile/.test(S.addShapeToFamily(base, { kind: "rect", cx: 0, cy: 0, width: 0.2, length: 0.2 }, { depth: 0.3, sweep: { path: [[0, 0], [1, 0]] } }).errors.join()), "a sweep takes an outline, not a rect spec");
+ok(S.addSketchToFamily(base, sq, { depth: 0.3, sweep: { path: [[0, 0], [1, 0], [1, 1]], closed: true } }).ok, "a closed path is accepted");
+
 let r = S.addSketchToFamily(base, [[0, 0], [2, 0], [2, 1], [0, 1]], { depth: 0.3, elevation: 1 });
 ok(r.ok && JSON.stringify(base) === snapshot, "original family not mutated");
 ok(r.family.geometry.kind === "composed" && r.family.geometry.parts.length === 2 && r.family.geometry.parts[0].kind === "box" && r.family.geometry.parts[1].kind === "extrusion", "added as a second part");
@@ -134,5 +167,15 @@ if (THREE) {
   near(vol(E.buildExtendedGeometry(voided.family.geometry, params(voided.family))), 3, 1e-3);
   const halfDepth = S.addShapeToFamily(solidFam.family, { kind: "rect", cx: 0, cy: 0, width: 1, length: 1 }, { depth: 0.5, void: true });
   ok(halfDepth.ok && Math.abs(vol(E.buildExtendedGeometry(halfDepth.family.geometry, params(halfDepth.family))) - 3.5) < 1e-3, "a shallower void removes only the volume it covers (3.5 of 4)");
+  // revolve: a washer section turned a full circle is Pappus (area x 2 pi x centroid radius)
+  const revFull = S.newFamilyFromSketch({ id: "u.rv", name: "RV", shape: { kind: "polygon", points: washer }, depth: 0.3, revolve: { angleDeg: 360, segments: 64 } });
+  near(vol(E.buildExtendedGeometry(revFull.family.geometry, params(revFull.family))), 0.8 * 2 * Math.PI * 0.3, 1e-2);
+  const revHalf = S.newFamilyFromSketch({ id: "u.rh", name: "RH", shape: { kind: "polygon", points: washer }, depth: 0.3, revolve: { angleDeg: 180, segments: 64 } });
+  near(vol(E.buildExtendedGeometry(revHalf.family.geometry, params(revHalf.family))), 0.8 * Math.PI * 0.3, 1e-2);
+  const revQ = S.newFamilyFromSketch({ id: "u.rq", name: "RQ", shape: { kind: "polygon", points: washer }, depth: 0.3, revolve: { angleDeg: 90, segments: 64 } });
+  near(vol(E.buildExtendedGeometry(revQ.family.geometry, { ...params(revQ.family), sketchRevolveAngle: 180 })), 0.8 * Math.PI * 0.3, 1e-2);
+  // sweep: a 0.2 x 0.2 profile carried 2 m + 2 m round an L is 0.04 x 4 m3
+  const swept = S.newFamilyFromSketch({ id: "u.sw", name: "SW", shape: { kind: "polygon", points: sq }, depth: 0.3, sweep: { path: [[0, 0], [2, 0], [2, 2]] } });
+  near(vol(E.buildExtendedGeometry(swept.family.geometry, params(swept.family))), 0.04 * 4, 3e-2);
   console.log(`family-sketch: ${n} assertions passed (real geometry checked)`);
 } else console.log(`family-sketch: ${n} assertions passed (real three.js absent: geometry checks skipped here, they run in CI)`);

@@ -7,7 +7,8 @@
  * extrusion axis Z -> vertical) and translated so the solid's base sits at the elevation.
  * Shapes: a free polygon (optionally with polygon holes), or a PARAMETRIC rectangle / circle / arc-sector whose width, length, radius or
  * angles are family parameters (so it resizes). Limits (docs/FAMILY-SKETCH.md): one outer outline per extrusion, straight edges only
- * except arc sectors (a free circle is a polygon), no splines, no sweep/revolve, holes are fixed polygons inside a polygon outline.
+ * except arc sectors (a free circle is a polygon), no splines; an outline can be extruded, revolved around the vertical axis or swept
+ * along a drawn path, and holes are fixed polygons inside a polygon outline.
  */
 import type { FamilyCategory, FamilyDefinition, FamilyGeometrySpec, FamilyParameter } from "./types";
 import { solveConstraints, validateConstraints, type Constraint, type ConstraintResult } from "./constraint-graph";
@@ -245,6 +246,7 @@ export interface SketchOptions {
    */
   void?: boolean;
   /**
+  /**
    * Revolve the outline around an axis instead of extruding it. In revolve
    * mode the outline is read as a SECTION: x is the distance from the axis
    * (radius), y is the height along it, so a rectangle drawn clear of the
@@ -259,6 +261,19 @@ export interface SketchOptions {
     axis?: "x" | "y" | "z";
     /** Circumferential segments. Default 48. */
     segments?: number;
+  };
+  /**
+   * Sweep the outline along a path instead of extruding it. The outline is the
+   * profile carried along the polyline (a duct run, a handrail, a pipe), given
+   * in the sketch plane: x right, y north. The engine carries the profile with
+   * parallel-transport frames (`buildSweep`), so a plan corner is mitered
+   * rather than bulged.
+   */
+  sweep?: {
+    /** Path waypoints in the sketch plane (x right, y north / +Z in the model). */
+    path: Pt[];
+    /** Close the path back to its first point. */
+    closed?: boolean;
   };
 }
 
@@ -332,6 +347,8 @@ const angleParam = (name: string, label: string, value: number): FamilyParameter
 /** Add a shape to a family as a new extrusion (the original definition is not mutated). */
 export function addShapeToFamily(def: FamilyDefinition, shape: ShapeInput, opts: SketchOptions): SketchResult {
   const revolve = opts.revolve;
+  const sweep = opts.sweep;
+  if (revolve && sweep) return { ok: false, errors: ["A sketch is either swept or revolved, not both."] };
   const angleDeg = revolve ? (revolve.angleDeg ?? 360) : 0;
   if (revolve) {
     if (!Number.isFinite(angleDeg) || !(angleDeg > 0) || angleDeg > 360) return { ok: false, errors: ["Revolve angle must be more than 0 and at most 360 degrees."] };
@@ -340,7 +357,22 @@ export function addShapeToFamily(def: FamilyDefinition, shape: ShapeInput, opts:
     // every tool's outline into a polygon section before it gets here.
     if (shape.kind !== "polygon") return { ok: false, errors: ["A revolve turns a section outline: draw the section (the editor applies every tool as an outline)."] };
     if ((shape.holes?.length ?? 0) > 0) return { ok: false, errors: ["A revolve section cannot have holes: the section itself defines the hollow (draw a ring section clear of the axis)."] };
-  } else if (!(opts.depth > 0) || !Number.isFinite(opts.depth) || opts.depth > 1000) return { ok: false, errors: ["Depth must be a positive length of at most 1000 m."] };
+  }
+  if (!revolve && !sweep && (!(opts.depth > 0) || !Number.isFinite(opts.depth) || opts.depth > 1000)) return { ok: false, errors: ["Depth must be a positive length of at most 1000 m."] };
+  let sweepPath: Pt[] = [];
+  if (sweep) {
+    if (shape.kind !== "polygon") return { ok: false, errors: ["A sweep carries a profile outline along a path: draw the profile (the editor applies every tool as an outline)."] };
+    if ((shape.holes?.length ?? 0) > 0) return { ok: false, errors: ["A swept profile cannot have holes: draw a hollow profile as its own outline."] };
+    // Drop repeated waypoints (a zero-length segment has no direction) and
+    // refuse a path that cannot carry a solid.
+    for (const p of sweep.path ?? []) {
+      if (!Number.isFinite(p[0]) || !Number.isFinite(p[1])) continue;
+      const last = sweepPath[sweepPath.length - 1];
+      if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 1e-6) sweepPath.push([p[0], p[1]]);
+    }
+    const need = sweep.closed ? 3 : 2;
+    if (sweepPath.length < need) return { ok: false, errors: [`A ${sweep.closed ? "closed " : ""}sweep path needs at least ${need} different waypoints.`] };
+  }
   const elev = opts.elevation ?? 0;
   if (!Number.isFinite(elev)) return { ok: false, errors: ["Elevation must be a number."] };
   // A void only cuts: it needs a solid part already in the family, and the
@@ -352,13 +384,13 @@ export function addShapeToFamily(def: FamilyDefinition, shape: ShapeInput, opts:
   const names = new Set(def.parameters.map((p) => p.name));
   const take = (base: string) => { const n = uniqueName(names, base); names.add(n); return n; };
   const label = opts.label ? ` (${opts.label})` : "";
-  // A revolve has no extrusion depth, so it creates no depth parameter (and
-  // leaves the name free for a later extrusion sketch).
-  const depthParam = revolve ? "" : take("sketchDepth");
+  // A revolve or a sweep has no extrusion depth, so it creates no depth
+  // parameter (and leaves the name free for a later extrusion sketch).
+  const depthParam = revolve || sweep ? "" : take("sketchDepth");
   const elevParam = take("sketchElevation");
-  const params: FamilyParameter[] = revolve ? [] : [lengthParam(depthParam, "Sketch depth" + label, opts.depth)];
+  const params: FamilyParameter[] = revolve || sweep ? [] : [lengthParam(depthParam, "Sketch depth" + label, opts.depth)];
   params.push(lengthParam(elevParam, "Sketch elevation" + label, elev, -1000));
-  params[params.length - 1].min = undefined;
+  params[params.length - 1].min = undefined; // elevation may be negative
   let part: FamilyGeometrySpec; let area = 0; const sizeParams: string[] = [];
   const lift = { expr: `${elevParam} + ${depthParam} / 2` };
   const rot = [{ const: Math.PI / 2 }, { const: 0 }, { const: 0 }];
@@ -397,19 +429,31 @@ export function addShapeToFamily(def: FamilyDefinition, shape: ShapeInput, opts:
     // The section turns around the axis: every point must sit on one side of
     // it (radius >= 0), which the engine refuses anyway with a warning - say it
     // in the sketch instead, where the outline can be fixed.
-    const section = (shape as { points: Pt[] }).points;
-    if (section.some((p) => p[0] < -1e-9)) return { ok: false, errors: ["A revolve profile must stay on one side of the axis: keep the outline to the right of the vertical axis (radius 0 or more)."] };
+    const section = validateSketch((shape as { points: Pt[] }).points);
+    if (section.points.some((p) => p[0] < -1e-9)) return { ok: false, errors: ["A revolve profile must stay on one side of the axis: keep the outline to the right of the vertical axis (radius 0 or more)."] };
     const angleName = take("sketchRevolveAngle");
     params.push(angleParam(angleName, "Sketch revolve angle" + label, round6(angleDeg)));
     sizeParams.push(angleName);
-    area = validateSketch(section).area;
+    area = section.area;
     part = {
       kind: "revolve",
-      profile: poly(validateSketch(section).points),
+      profile: poly(section.points),
       axis: revolve.axis ?? "y",
       angle: { expr: `${angleName} * ${Math.PI / 180}` },
       segments: revolve.segments ?? 48,
       transform: { translate: [{ const: 0 }, { ref: elevParam }, { const: 0 }] },
+    } as unknown as FamilyGeometrySpec;
+  }
+  if (sweep) {
+    const section = validateSketch((shape as { points: Pt[] }).points);
+    area = section.area;
+    part = {
+      kind: "sweep",
+      profile: poly(section.points),
+      // The sketch's y is north, which is +Z in the model (the same mapping an
+      // extrusion uses); elevation lifts the whole run off the floor.
+      path: sweepPath.map(([x, y]) => [{ const: round6(x) }, { ref: elevParam }, { const: round6(y) }]),
+      ...(sweep.closed ? { closed: true } : {}),
     } as unknown as FamilyGeometrySpec;
   }
   // A void is the same extrusion, wrapped so the engine treats it as a cutter.
@@ -427,7 +471,7 @@ export function addSketchToFamily(def: FamilyDefinition, points: Pt[], opts: Ske
   return addShapeToFamily(def, { kind: "polygon", points, holes: opts.holes }, opts);
 }
 
-export interface NewFamilyInput { id: string; name: string; category?: FamilyCategory; ifcEntity?: string; points?: Pt[]; holes?: Pt[][]; shape?: ShapeInput; depth: number; elevation?: number; revolve?: SketchOptions["revolve"] }
+export interface NewFamilyInput { id: string; name: string; category?: FamilyCategory; ifcEntity?: string; points?: Pt[]; holes?: Pt[][]; shape?: ShapeInput; depth: number; elevation?: number; revolve?: SketchOptions["revolve"]; sweep?: SketchOptions["sweep"] }
 
 /** A brand-new user family whose whole geometry is the sketched extrusion, with one default type. */
 export function newFamilyFromSketch(input: NewFamilyInput): SketchResult {
@@ -437,7 +481,7 @@ export function newFamilyFromSketch(input: NewFamilyInput): SketchResult {
     id: input.id, name: input.name.trim().slice(0, 100), category: input.category ?? "generic", ifcEntity: input.ifcEntity ?? "IfcBuildingElementProxy",
     schemaVersion: 1, parameters: [], geometry: { kind: "custom", builder: "" }, types: [], builtIn: false,
   };
-  const r = addShapeToFamily(empty, shape, { depth: input.depth, elevation: input.elevation, revolve: input.revolve });
+  const r = addShapeToFamily(empty, shape, { depth: input.depth, elevation: input.elevation, revolve: input.revolve, sweep: input.sweep });
   if (!r.ok) return r;
   r.family.types = [{ id: `${input.id}.default`, name: "Default", values: {} }];
   return r;
