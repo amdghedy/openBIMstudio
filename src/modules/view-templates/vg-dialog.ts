@@ -189,6 +189,15 @@ function setCategoryOverride(cat: string, patch: Partial<CategoryGraphicOverride
   draftVg.categoryOverrides[cat] = { ...cur, ...patch };
 }
 
+/** Weight column: blank = the view default, else a BIM pen weight 1-16. */
+function weightOptions(cur: number | null | undefined): string {
+  let html = `<option value="" ${cur == null ? "selected" : ""}>default</option>`;
+  for (let w = 1; w <= 16; w++) {
+    html += `<option value="${w}" ${cur === w ? "selected" : ""}>${w}</option>`;
+  }
+  return html;
+}
+
 function renderCategoryTable(groups: string[]): string {
   const byGroup = new Map<string, typeof STANDARD_CATEGORIES>();
   for (const c of STANDARD_CATEGORIES) {
@@ -204,6 +213,9 @@ function renderCategoryTable(groups: string[]): string {
       <th>Category</th>
       <th style="width:70px">Halftone</th>
       <th style="width:80px">Transparent</th>
+      <th style="width:104px">Line colour</th>
+      <th style="width:104px">Surface</th>
+      <th style="width:76px">Weight</th>
     </tr></thead><tbody>`;
     for (const c of cats) {
       const ov = getCategoryOverride(c.id);
@@ -212,6 +224,15 @@ function renderCategoryTable(groups: string[]): string {
         <td>${c.label}</td>
         <td><input class="vg-check" type="checkbox" data-field="halftone" ${ov.halftone ? "checked" : ""}/></td>
         <td><input class="vg-check" type="checkbox" data-field="transparent" ${ov.transparent ? "checked" : ""}/></td>
+        <td>
+          <input class="vg-color" type="color" data-field="lineColor" value="${ov.lineColor ?? "#111827"}" title="Projection line colour"/>
+          <button class="vg-clear" type="button" data-clear="lineColor" title="Use the view default">x</button>
+        </td>
+        <td>
+          <input class="vg-color" type="color" data-field="surfaceColor" value="${ov.surfaceColor ?? "#e5e7eb"}" title="Surface colour"/>
+          <button class="vg-clear" type="button" data-clear="surfaceColor" title="Use the view default">x</button>
+        </td>
+        <td><select class="vg-weight" data-field="lineWeight">${weightOptions(ov.lineWeight)}</select></td>
       </tr>`;
     }
     html += `</tbody></table>`;
@@ -368,11 +389,31 @@ function wireEvents(dialog: HTMLElement): void {
 
   dialog.querySelectorAll("tr[data-cat]").forEach((tr) => {
     const cat = (tr as HTMLElement).dataset.cat!;
-    tr.querySelectorAll("input[data-field]").forEach((inp) => {
+    tr.querySelectorAll("input.vg-check[data-field]").forEach((inp) => {
       inp.addEventListener("change", () => {
         const field = (inp as HTMLInputElement).dataset.field!;
         const checked = (inp as HTMLInputElement).checked;
         setCategoryOverride(cat, { [field]: checked } as any);
+      });
+    });
+    // Graphic overrides: line colour, surface colour and line weight now paint
+    // in plan, section and elevation views (they used to be stored and ignored).
+    tr.querySelectorAll("input.vg-color").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        const field = (inp as HTMLInputElement).dataset.field!;
+        setCategoryOverride(cat, { [field]: (inp as HTMLInputElement).value } as any);
+      });
+    });
+    tr.querySelectorAll("button.vg-clear").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const field = (btn as HTMLElement).dataset.clear!;
+        setCategoryOverride(cat, { [field]: null } as any);
+      });
+    });
+    tr.querySelectorAll("select.vg-weight").forEach((sel) => {
+      sel.addEventListener("change", () => {
+        const raw = (sel as HTMLSelectElement).value;
+        setCategoryOverride(cat, { lineWeight: raw ? Number(raw) : null } as any);
       });
     });
   });

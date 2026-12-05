@@ -11,7 +11,7 @@ import type { ViewDef } from "../types";
 import type { Scene2D, SceneEntity, StrokeStyle } from "../scene";
 import { emptyScene } from "../scene";
 import { viewTemplatesStore } from "../../view-templates/view-templates-store";
-import { resolveElementVisibility } from "../../view-templates/vg-apply";
+import { lineWeightToPt, resolveElementVisibility } from "../../view-templates/vg-apply";
 import { phasesStore } from "../../phases/phases";
 import { designOptionsStore } from "../../design-options/design-options";
 
@@ -39,7 +39,14 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
   // exactly as before. Phase / design-option predicates come from the real
   // stores, so the plan honours the same combined filter as the 3D bridge.
   const vg = viewTemplatesStore.getEffectiveVg(def.id, def.templateId ?? null);
-  const resolved = new Map<string, { visible: boolean; halftone: boolean }>();
+  type Resolved = {
+    visible: boolean;
+    halftone: boolean;
+    lineColor?: string | null;
+    surfaceColor?: string | null;
+    lineWeight?: number | null;
+  };
+  const resolved = new Map<string, Resolved>();
   const resolve = (el: { id: string; type?: string; category?: string; phaseCreated?: string | null; phaseDemolished?: string | null; designOptionId?: string | null; properties?: Record<string, unknown> }) => {
     let r = resolved.get(el.id);
     if (!r) {
@@ -66,6 +73,15 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
     visibility: {
       isVisible: (el) => resolve(el).visible,
       halftone: (el) => resolve(el).halftone,
+      // View-graphics graphic overrides: the plan generator stamps these onto
+      // the geometry each element emits, and the scene mapping below paints
+      // them. No override means the default style, exactly as before.
+      style: (el) => {
+        const r = resolve(el);
+        return r.lineColor || r.surfaceColor || r.lineWeight != null
+          ? { lineColor: r.lineColor ?? null, surfaceColor: r.surfaceColor ?? null, lineWeight: r.lineWeight ?? null }
+          : null;
+      },
     },
   });
 
@@ -108,7 +124,7 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
         kind: "hatch",
         polygon: f.points,
         pattern: f.pattern,
-        color: f.halftone ? "#9ca3af" : POCHE_PATTERN_LINE,
+        color: f.halftone ? "#9ca3af" : (f.surfaceColor ?? POCHE_PATTERN_LINE),
         scale: Math.max(1, def.scale),
       });
     } else {
@@ -118,14 +134,18 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
         closed: true,
         stroke: f.halftone
           ? { color: "#9ca3af", widthPt: 0.12, dash: null }
-          : { color: POCHE_PATTERN_LINE, widthPt: 0.12, dash: null },
-        fill: { color: f.color, opacity: f.halftone ? 0.35 : 1 },
+          : { color: f.lineColor ?? POCHE_PATTERN_LINE, widthPt: lineWeightToPt(f.lineWeight) ?? 0.12, dash: null },
+        fill: { color: f.surfaceColor ?? f.color, opacity: f.halftone ? 0.35 : 1 },
       });
     }
   }
 
   for (const seg of planView.segments) {
-    const style = seg.halftone ? HALFTONE_STYLE : ((STYLE as any)[seg.kind] ?? STYLE.cut);
+    const base = seg.halftone ? HALFTONE_STYLE : ((STYLE as any)[seg.kind] ?? STYLE.cut);
+    const pt = seg.halftone ? null : lineWeightToPt(seg.lineWeight);
+    const style = !seg.halftone && (seg.lineColor || pt !== null)
+      ? { ...base, color: seg.lineColor ?? base.color, widthPt: pt ?? base.widthPt }
+      : base;
     // G7: insulation runs export as batting polylines, not plain lines.
     if (seg.lineStyle === "insulation") {
       const pts = insulationBattingPoints(seg.x1, seg.z1, seg.x2, seg.z2);
@@ -147,7 +167,12 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
 
   for (const arc of planView.arcs) {
     scene.layers.cut.push({
-      kind: "arc", cx: arc.cx, cz: arc.cz, r: arc.r, a0: arc.start, a1: arc.end, stroke: arc.halftone ? HALFTONE_STYLE : STYLE.cut,
+      kind: "arc", cx: arc.cx, cz: arc.cz, r: arc.r, a0: arc.start, a1: arc.end,
+      stroke: arc.halftone
+        ? HALFTONE_STYLE
+        : (arc.lineColor || arc.lineWeight != null
+          ? { ...STYLE.cut, color: arc.lineColor ?? STYLE.cut.color, widthPt: lineWeightToPt(arc.lineWeight) ?? STYLE.cut.widthPt }
+          : STYLE.cut),
     });
   }
 
