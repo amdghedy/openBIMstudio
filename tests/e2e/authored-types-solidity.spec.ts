@@ -31,6 +31,7 @@ test('every authored element type reported through the real validation gate', as
   await enterAuthoring(page);
 
   const lines: string[] = [];
+  const byType: Record<string, any> = {};
   let withMesh = 0;
   for (const [i, type] of TYPES.entries()) {
     const x = (i % 8) * 6, z = Math.floor(i / 8) * 6;
@@ -57,6 +58,7 @@ test('every authored element type reported through the real validation gate', as
       }
       return { created: true, meshes: meshes.length, volume, counts };
     }, { type, x, z });
+    byType[type] = res;
     if (res.created && (res as any).meshes > 0) withMesh++;
     lines.push(res.created
       ? `${type}: meshes=${(res as any).meshes} volume=${(res as any).volume.toFixed(4)} diagnostics=${JSON.stringify((res as any).counts)}`
@@ -64,5 +66,11 @@ test('every authored element type reported through the real validation gate', as
   }
   console.log('SWEEP-TYPES\n' + lines.join('\n'));
   expect(withMesh, 'at least the core types must produce meshes').toBeGreaterThan(10);
+  // The default wall is the most-used element in the app: three layers, each a clean solid, real volume.
+  const wall = byType.wall;
+  expect(wall?.created, 'default wall created').toBe(true);
+  expect(wall.meshes, 'default wall renders its three layers').toBeGreaterThanOrEqual(3);
+  expect(wall.counts, 'default wall diagnostics').toEqual({});
+  expect(wall.volume, 'default wall has real volume (3 m long)').toBeGreaterThan(0.5);
   expect(errors, errors.join('\n')).toEqual([]);
 });
