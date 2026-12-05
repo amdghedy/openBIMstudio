@@ -99,6 +99,13 @@ interface DwgThumbSuccess { mime: string; dataB64: string }
 let readerWorker: Worker | null = null;
 let readerWorkerFailed = false;
 let nextParseId = 0;
+/**
+ * Bumped by cancelDwgParses(). A parse remembers the generation it started
+ * under and fails fast once it is stale, so pressing Cancel drops the parse
+ * that is running and any queued behind it instead of letting the next one
+ * start on the fresh worker.
+ */
+let dwgGeneration = 0;
 /** DWG parses run serially: the reader worker handles one message at a time,
  *  so without a queue the second file's timeout would also cover the first
  *  file's whole parse (dropping several drawings made every timer dishonest). */
@@ -126,6 +133,23 @@ function resetReaderWorker(): void {
   if (readerWorker) { try { readerWorker.terminate(); } catch { /* */ } }
   readerWorker = null;
   if (readerWorkerRegId) { unregisterWorker(readerWorkerRegId); readerWorkerRegId = null; }
+}
+
+/**
+ * Cancel every DWG parse in flight — the Cancel button on the "Reading DWG…"
+ * overlay. Terminating the reader worker is the only way to stop a LibreDWG
+ * parse that is stuck inside one synchronous wasm call (the same reason the
+ * 120 s timeout terminates it), and every queued parse fails fast.
+ */
+export function cancelDwgParses(): void {
+  dwgGeneration++;
+  failAllPending("cancelled by user");
+  resetReaderWorker();
+}
+
+/** True while this parse's generation is still current (no Cancel since). */
+function dwgCancelledError(fileName: string): Error {
+  return new Error(`${fileName}: DWG read cancelled`);
 }
 
 function describeDwgError(res: { code: string; message: string; detail?: string }): string {
@@ -211,12 +235,18 @@ function ensureReaderWorker(): Worker {
 }
 
 /** Read a DWG through the isolated reader worker; converts to a DxfDocument. */
-export async function readDwg(file: File, opts: ReadCadOptions = {}): Promise<{ doc: DxfDocument; summary: string }> {
+export async function readDwg(
+  file: File,
+  opts: ReadCadOptions = {},
+  generation: number = dwgGeneration,
+): Promise<{ doc: DxfDocument; summary: string }> {
   assertFileAllowed("dwg", file.name, file.size, await readHead(file, 32));
   const bytes = await file.arrayBuffer();
   const id = ++nextParseId;
   const run = (): Promise<{ doc: DxfDocument; summary: string }> =>
-    new Promise((resolve, reject) => {
+    generation !== dwgGeneration
+      ? Promise.reject(dwgCancelledError(file.name))
+      : new Promise((resolve, reject) => {
       const worker = ensureReaderWorker();
       // Backstop until the worker acks; replaced by the real parse timeout on "started".
       const timer = setTimeout(() => {
@@ -316,9 +346,22 @@ export async function readCadFile(file: File, opts: ReadCadOptions = {}): Promis
   // container, so native CAD opens them directly ("recover from backup").
   const isDwg = e === "dwg" || e === "bak" || e === "sv$";
   if (isDwg) {
-    const r = await readDwg(file, opts);
-    const suffix = e === "dwg" ? "" : ` — recovered from DWG ${e === "bak" ? "backup" : "autosave"} (.${e})`;
-    return { ...r, summary: `${r.summary}${suffix}`, format: "dwg" };
+    // A DWG parse can run for the full 120 s timeout with no way out, so the
+    // reading overlay offers Cancel: it terminates the reader worker and drops
+    // every queued parse. The generation is captured here so a parse started
+    // before the click cannot sneak through on the fresh worker.
+    const generation = dwgGeneration;
+    const loader = (ctx.features as Any)?.appLoader as
+      | { begin?: (msg: string, o?: { cancellable?: boolean; onCancel?: () => void }) => void; finish?: () => void }
+      | undefined;
+    try { loader?.begin?.(`Reading ${file.name}…`, { cancellable: true, onCancel: () => cancelDwgParses() }); } catch { /* */ }
+    try {
+      const r = await readDwg(file, opts, generation);
+      const suffix = e === "dwg" ? "" : ` — recovered from DWG ${e === "bak" ? "backup" : "autosave"} (.${e})`;
+      return { ...r, summary: `${r.summary}${suffix}`, format: "dwg" };
+    } finally {
+      try { loader?.finish?.(); } catch { /* */ }
+    }
   }
   if (e === "dxf") {
     assertFileAllowed("dxf", file.name, file.size, await readHead(file, 256));
