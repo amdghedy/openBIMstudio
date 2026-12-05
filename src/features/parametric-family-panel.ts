@@ -87,6 +87,11 @@ function installStyle(): void {
   background:rgba(52,211,153,.08);border:1px solid rgba(52,211,153,.2);
   color:#6ee7b7;font-size:11px;
 }
+#obs-param-family-panel .pf-geom {
+  padding:6px 9px;margin-bottom:6px;border-radius:6px;
+  background:#0e1017;border:1px solid #2a2e3a;color:#cbd5e1;font-size:11px;line-height:1.45;
+}
+#obs-param-family-panel .pf-geom b { color:#e8eaf0;font-weight:600; }
 #obs-param-family-panel .pf-sec {
   font:700 9px/1 Inter,system-ui;letter-spacing:.6px;text-transform:uppercase;
   color:#6b7280;margin:10px 0 6px;
@@ -110,6 +115,8 @@ function buildPanel(): void {
       <select data-family></select>
       <div class="pf-sec">Type</div>
       <select data-type></select>
+      <div class="pf-sec">Geometry</div>
+      <div class="pf-geom" data-geom>—</div>
       <div class="pf-sec">Parameters</div>
       <div data-params></div>
       <div class="pf-actions">
@@ -308,6 +315,22 @@ function refreshParams(): void {
   if (!fam) {
     host.innerHTML = `<div style="color:#6b7280">No family selected.</div>`;
     return;
+  }
+  // What the family's geometry actually is, so a void (a cutter) is not
+  // mistaken for a solid part after it has been sketched in.
+  const geomHost = panel?.querySelector("[data-geom]") as HTMLElement | null;
+  if (geomHost) {
+    const geometry: Any = fam.geometry ?? null;
+    const parts: Any[] = geometry?.kind === "composed" ? geometry.parts ?? [] : geometry ? [geometry] : [];
+    const voids = parts.filter((p) => p.kind === "void").length;
+    const solids = parts.length - voids;
+    const kind = geometry?.kind === "custom" && !geometry.builder ? null : geometry?.kind ?? null;
+    geomHost.innerHTML = !kind
+      ? "No geometry yet — sketch a profile to give this family a shape."
+      : parts.length
+        ? `<b>${solids}</b> solid part${solids === 1 ? "" : "s"}${voids ? ` + <b>${voids}</b> void${voids === 1 ? "" : "s"} (subtracted from the solids)` : ""}`
+          + `<br><span style="color:#6b7280">${escapeHtml(kind)}</span>`
+        : `<b>${escapeHtml(kind)}</b>`;
   }
   const values =
     svc.resolveParametric?.(selectedFamilyId, selectedTypeId) ??
