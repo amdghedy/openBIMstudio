@@ -124,6 +124,12 @@ test('hosted door and window cut all three wall layers', async ({ page }) => {
   // The wall rebuild is async: wait until its volume stops changing, then report how much the openings removed.
   let last = -1;
   await expect.poll(async () => { const v = (await probe(wallId)).volume; const stable = Math.abs(v - last) < 1e-9; last = v; return stable; }, { timeout: 30000, intervals: [800] }).toBe(true);
+  const hosted = await page.evaluate((hostId) => {
+    const ctx = (window as any).__OBS_CTX__;
+    return ctx.features.authoring.getElements().filter((e: any) => e.hostId === hostId || e.id === hostId)
+      .map((e: any) => ({ type: e.type, hostId: e.hostId, params: e.params, layers: e.properties?.layers }));
+  }, wallId);
+  lines.push('elements=' + JSON.stringify(hosted));
   const after = await probe(wallId);
   lines.push(`wall cut: meshes=${after.meshes} volume=${after.volume.toFixed(4)} removed=${(before.volume - after.volume).toFixed(4)} diagnostics=${JSON.stringify(after.counts)} parts=${after.parts.join(',')}`);
   console.log('SWEEP-HOSTED\n' + lines.join('\n'));
