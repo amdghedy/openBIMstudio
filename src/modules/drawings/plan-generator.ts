@@ -124,6 +124,15 @@ export async function generatePlanView(
       for (let i = arcBefore; i < arcs.length; i++) arcs[i].halftone = true;
       for (let i = fillBefore; i < fills.length; i++) fills[i].halftone = true;
     }
+    // View-graphics graphic overrides (category line colour / surface colour /
+    // line weight): stamped the same way, so the scene generator can restyle
+    // exactly the geometry this element produced.
+    const gfx = opts.visibility?.style?.(el);
+    if (gfx && (gfx.lineColor || gfx.surfaceColor || gfx.lineWeight)) {
+      for (let i = segBefore; i < segments.length; i++) Object.assign(segments[i], gfx);
+      for (let i = arcBefore; i < arcs.length; i++) Object.assign(arcs[i], gfx);
+      for (let i = fillBefore; i < fills.length; i++) Object.assign(fills[i], gfx);
+    }
   }
 
   // ── 2. Fragments (triangle edge extraction) ──────────────────────────

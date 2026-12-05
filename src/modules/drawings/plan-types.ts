@@ -15,6 +15,10 @@ export interface PlanSegment {
   source?: string;
   /** True when the source element's view VG marks its category halftone. */
   halftone?: boolean;
+  /** View-graphics graphic overrides stamped from the element's category. */
+  lineColor?: string | null;
+  surfaceColor?: string | null;
+  lineWeight?: number | null;
   /** Detail-line style for mline runs (G7): "insulation" renders as batting
    *  in the plan view instead of the plain thick outline. Absent = plain. */
   lineStyle?: "insulation" | "detail";
@@ -32,6 +36,10 @@ export interface PlanArc {
   source?: string;
   /** True when the source element's view VG marks its category halftone. */
   halftone?: boolean;
+  /** View-graphics graphic overrides stamped from the element's category. */
+  lineColor?: string | null;
+  surfaceColor?: string | null;
+  lineWeight?: number | null;
 }
 
 /**
@@ -49,6 +57,10 @@ export interface PlanFill {
   color: string;
   /** True when the source element's view VG marks its category halftone. */
   halftone?: boolean;
+  /** View-graphics graphic overrides stamped from the element's category. */
+  lineColor?: string | null;
+  surfaceColor?: string | null;
+  lineWeight?: number | null;
 }
 
 export interface PlanText {
@@ -94,6 +106,12 @@ import type { AuthoredElement } from "../projects/types";
 export interface PlanVisibility {
   isVisible(el: AuthoredElement): boolean;
   halftone(el: AuthoredElement): boolean;
+  /** Optional per-element graphic override (line colour / surface colour / line weight). */
+  style?(el: AuthoredElement): {
+    lineColor?: string | null;
+    surfaceColor?: string | null;
+    lineWeight?: number | null;
+  } | null;
 }
 
 export interface PlanGenerationOptions {

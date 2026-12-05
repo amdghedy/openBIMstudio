@@ -55,6 +55,29 @@ export interface ResolvedElementVisibility {
   halftone: boolean;
   /** Set when a matching filter rule asks for transparency. */
   transparent?: boolean;
+  /** Category line-colour override (CSS hex), when the view sets one. */
+  lineColor?: string | null;
+  /** Category surface-colour override, when the view sets one. */
+  surfaceColor?: string | null;
+  /** Category line weight, BIM scale 1–16, when the view sets one. */
+  lineWeight?: number | null;
+}
+
+/**
+ * BIM line weights (1–16) as stroke width in points. Weight 1 is a hairline,
+ * 16 a heavy section line; the table is the paper-true pen ladder the VG
+ * dialog offers, so a plan drawn at 1:50 prints what the dialog promised.
+ */
+export const LINE_WEIGHT_PT: ReadonlyArray<number> = [
+  0.10, 0.13, 0.18, 0.25, 0.35, 0.50, 0.70, 0.90,
+  1.20, 1.50, 1.80, 2.10, 2.50, 3.00, 3.50, 4.00,
+];
+
+/** Clamp a BIM weight to the pen ladder and return its stroke width in points. */
+export function lineWeightToPt(w: number | null | undefined): number | null {
+  if (w === null || w === undefined || !Number.isFinite(Number(w))) return null;
+  const i = Math.min(LINE_WEIGHT_PT.length, Math.max(1, Math.round(Number(w)))) - 1;
+  return LINE_WEIGHT_PT[i];
 }
 
 /** Value of a named parameter on an element: properties, then params, then top-level scalars; case-insensitive. */
@@ -154,7 +177,14 @@ export function resolveElementVisibility(
   }
   const fx = resolveFilterEffects(el, vg.filters);
   if (fx.hide) return { visible: false, halftone: false };
-  return { visible: true, halftone: !!ov?.halftone || fx.halftone, ...(fx.transparent ? { transparent: true } : {}) };
+  return {
+    visible: true,
+    halftone: !!ov?.halftone || fx.halftone,
+    ...(fx.transparent ? { transparent: true } : {}),
+    ...(ov?.lineColor ? { lineColor: ov.lineColor } : {}),
+    ...(ov?.surfaceColor ? { surfaceColor: ov.surfaceColor } : {}),
+    ...(ov?.lineWeight != null ? { lineWeight: ov.lineWeight } : {}),
+  };
 }
 
 /** Annotation categories (dimensions, tags, notes, grids…) for a view. */
