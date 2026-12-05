@@ -244,6 +244,22 @@ export interface SketchOptions {
    * a solid to cut.
    */
   void?: boolean;
+  /**
+   * Revolve the outline around an axis instead of extruding it. In revolve
+   * mode the outline is read as a SECTION: x is the distance from the axis
+   * (radius), y is the height along it, so a rectangle drawn clear of the
+   * vertical axis becomes a tube and one touching it becomes a turned solid.
+   * The section is fixed data; the sweep angle becomes the `sketchRevolveAngle`
+   * parameter (degrees), and the elevation moves the section along the axis.
+   */
+  revolve?: {
+    /** Sweep in degrees, more than 0 and at most 360. Default 360. */
+    angleDeg?: number;
+    /** Axis to turn around. Default "y" (the sketch's vertical axis line). */
+    axis?: "x" | "y" | "z";
+    /** Circumferential segments. Default 48. */
+    segments?: number;
+  };
 }
 
 /** Ray-casting point-in-polygon (points exactly on an edge count as outside, which is what we want for holes). */
@@ -315,7 +331,16 @@ const angleParam = (name: string, label: string, value: number): FamilyParameter
 
 /** Add a shape to a family as a new extrusion (the original definition is not mutated). */
 export function addShapeToFamily(def: FamilyDefinition, shape: ShapeInput, opts: SketchOptions): SketchResult {
-  if (!(opts.depth > 0) || !Number.isFinite(opts.depth) || opts.depth > 1000) return { ok: false, errors: ["Depth must be a positive length of at most 1000 m."] };
+  const revolve = opts.revolve;
+  const angleDeg = revolve ? (revolve.angleDeg ?? 360) : 0;
+  if (revolve) {
+    if (!Number.isFinite(angleDeg) || !(angleDeg > 0) || angleDeg > 360) return { ok: false, errors: ["Revolve angle must be more than 0 and at most 360 degrees."] };
+    // A revolve turns one section outline; a rectangle / circle section is
+    // centred on its own origin, which would cross the axis. The editor turns
+    // every tool's outline into a polygon section before it gets here.
+    if (shape.kind !== "polygon") return { ok: false, errors: ["A revolve turns a section outline: draw the section (the editor applies every tool as an outline)."] };
+    if ((shape.holes?.length ?? 0) > 0) return { ok: false, errors: ["A revolve section cannot have holes: the section itself defines the hollow (draw a ring section clear of the axis)."] };
+  } else if (!(opts.depth > 0) || !Number.isFinite(opts.depth) || opts.depth > 1000) return { ok: false, errors: ["Depth must be a positive length of at most 1000 m."] };
   const elev = opts.elevation ?? 0;
   if (!Number.isFinite(elev)) return { ok: false, errors: ["Elevation must be a number."] };
   // A void only cuts: it needs a solid part already in the family, and the
@@ -327,9 +352,13 @@ export function addShapeToFamily(def: FamilyDefinition, shape: ShapeInput, opts:
   const names = new Set(def.parameters.map((p) => p.name));
   const take = (base: string) => { const n = uniqueName(names, base); names.add(n); return n; };
   const label = opts.label ? ` (${opts.label})` : "";
-  const depthParam = take("sketchDepth"), elevParam = take("sketchElevation");
-  const params: FamilyParameter[] = [lengthParam(depthParam, "Sketch depth" + label, opts.depth), lengthParam(elevParam, "Sketch elevation" + label, elev, -1000)];
-  params[1].min = undefined;
+  // A revolve has no extrusion depth, so it creates no depth parameter (and
+  // leaves the name free for a later extrusion sketch).
+  const depthParam = revolve ? "" : take("sketchDepth");
+  const elevParam = take("sketchElevation");
+  const params: FamilyParameter[] = revolve ? [] : [lengthParam(depthParam, "Sketch depth" + label, opts.depth)];
+  params.push(lengthParam(elevParam, "Sketch elevation" + label, elev, -1000));
+  params[params.length - 1].min = undefined;
   let part: FamilyGeometrySpec; let area = 0; const sizeParams: string[] = [];
   const lift = { expr: `${elevParam} + ${depthParam} / 2` };
   const rot = [{ const: Math.PI / 2 }, { const: 0 }, { const: 0 }];
@@ -364,6 +393,25 @@ export function addShapeToFamily(def: FamilyDefinition, shape: ShapeInput, opts:
     sizeParams.push(r, a0, a1); area = v.area;
     part = { kind: "extrusion", profile: { kind: "arc", r: { ref: r }, startAngle: { ref: a0 }, endAngle: { ref: a1 }, segments: 64 }, depth: { ref: depthParam }, transform: { rotate: rot as any, translate: [{ const: round6(shape.cx) }, lift, { const: round6(shape.cy) }] } } as FamilyGeometrySpec;
   }
+  if (revolve) {
+    // The section turns around the axis: every point must sit on one side of
+    // it (radius >= 0), which the engine refuses anyway with a warning - say it
+    // in the sketch instead, where the outline can be fixed.
+    const section = (shape as { points: Pt[] }).points;
+    if (section.some((p) => p[0] < -1e-9)) return { ok: false, errors: ["A revolve profile must stay on one side of the axis: keep the outline to the right of the vertical axis (radius 0 or more)."] };
+    const angleName = take("sketchRevolveAngle");
+    params.push(angleParam(angleName, "Sketch revolve angle" + label, round6(angleDeg)));
+    sizeParams.push(angleName);
+    area = validateSketch(section).area;
+    part = {
+      kind: "revolve",
+      profile: poly(validateSketch(section).points),
+      axis: revolve.axis ?? "y",
+      angle: { expr: `${angleName} * ${Math.PI / 180}` },
+      segments: revolve.segments ?? 48,
+      transform: { translate: [{ const: 0 }, { ref: elevParam }, { const: 0 }] },
+    } as unknown as FamilyGeometrySpec;
+  }
   // A void is the same extrusion, wrapped so the engine treats it as a cutter.
   // A void is an extended geometry kind, which a family carries at runtime
   // (parametric-engine builds `family.geometry as ExtendedGeometrySpec`).
@@ -379,7 +427,7 @@ export function addSketchToFamily(def: FamilyDefinition, points: Pt[], opts: Ske
   return addShapeToFamily(def, { kind: "polygon", points, holes: opts.holes }, opts);
 }
 
-export interface NewFamilyInput { id: string; name: string; category?: FamilyCategory; ifcEntity?: string; points?: Pt[]; holes?: Pt[][]; shape?: ShapeInput; depth: number; elevation?: number }
+export interface NewFamilyInput { id: string; name: string; category?: FamilyCategory; ifcEntity?: string; points?: Pt[]; holes?: Pt[][]; shape?: ShapeInput; depth: number; elevation?: number; revolve?: SketchOptions["revolve"] }
 
 /** A brand-new user family whose whole geometry is the sketched extrusion, with one default type. */
 export function newFamilyFromSketch(input: NewFamilyInput): SketchResult {
@@ -389,7 +437,7 @@ export function newFamilyFromSketch(input: NewFamilyInput): SketchResult {
     id: input.id, name: input.name.trim().slice(0, 100), category: input.category ?? "generic", ifcEntity: input.ifcEntity ?? "IfcBuildingElementProxy",
     schemaVersion: 1, parameters: [], geometry: { kind: "custom", builder: "" }, types: [], builtIn: false,
   };
-  const r = addShapeToFamily(empty, shape, { depth: input.depth, elevation: input.elevation });
+  const r = addShapeToFamily(empty, shape, { depth: input.depth, elevation: input.elevation, revolve: input.revolve });
   if (!r.ok) return r;
   r.family.types = [{ id: `${input.id}.default`, name: "Default", values: {} }];
   return r;
