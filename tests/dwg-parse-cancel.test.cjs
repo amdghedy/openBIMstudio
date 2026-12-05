@@ -51,4 +51,12 @@ t("the overlay always closes, including when the parse is cancelled", () => {
   );
 });
 
+t("the editor reports a cancelled read as cancelled, not as a failure", () => {
+  const viewer = fs.readFileSync(path.join(root, "src/features/cad-viewer.ts"), "utf8");
+  assert.ok(
+    /if \(\/cancel\/i\.test\(msg\)\) \{\s*logCmd\(`IMPORT cancelled: \$\{f\.name\}/.test(viewer),
+    "a cancelled DWG read must be logged as cancelled, not as IMPORT failed",
+  );
+});
+
 console.log(`\ndwg-parse-cancel: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

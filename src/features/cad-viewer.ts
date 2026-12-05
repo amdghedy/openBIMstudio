@@ -18750,8 +18750,16 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         scheduleSessionSave();
       }
     } catch (err) {
-      logCmd(`IMPORT failed: ${(err as Error).message}`);
-      status(`Could not import ${f.name}: ${(err as Error).message}`);
+      const msg = (err as Error).message;
+      // A user cancel is not a failure: the reading overlay's Cancel button
+      // stops the parse, so say cancelled instead of "IMPORT failed".
+      if (/cancel/i.test(msg)) {
+        logCmd(`IMPORT cancelled: ${f.name} — the read was stopped.`);
+        status(`${f.name}: import cancelled`);
+      } else {
+        logCmd(`IMPORT failed: ${msg}`);
+        status(`Could not import ${f.name}: ${msg}`);
+      }
       setTimeout(() => status(""), 7000);
     }
   }
