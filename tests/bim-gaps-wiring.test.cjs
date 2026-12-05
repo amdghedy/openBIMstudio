@@ -134,5 +134,20 @@ t("tool catalog contains all 31 wired ids", () => {
   for (const [id] of COMMANDS) assert.ok(ids.has(id), `catalog is missing ${id}`);
 });
 
+t("Place Stair / Railing / Curtain wall create model elements, not loose scene meshes", () => {
+  const bridge = read("src/features/bim-compatibility-bridge.ts");
+  // The compatibility commands used to build a THREE mesh into
+  // `obs-compatibility-placed`: only pixels, gone on reload, invisible to the
+  // model tree / schedules / IFC export and un-undoable. They must route to
+  // the M2 interactive tools, which create a real authored element through
+  // the history stack.
+  assert.ok(!bridge.includes("obs-compatibility-placed"), "the loose placement group is back in bim-compatibility-bridge.ts");
+  assert.match(bridge, /import\("\.\.\/modules\/bim-gaps\/m2-tools"\)/);
+  assert.match(bridge, /startM2Tool\(kind, shape\)/);
+  for (const kind of ["stairs", "railing", "curtain-wall"]) {
+    assert.ok(bridge.includes(`startM2Placement("${kind}"`), `no M2 placement for ${kind}`);
+  }
+});
+
 console.log(`  ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
