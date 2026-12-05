@@ -23,6 +23,7 @@ import { uiAlert } from "../../core/notify";
 import {
   validateDwgFailure, validateDwgParseSuccess, validateDwgThumbSuccess,
 } from "./dwg-reader-protocol";
+import { registerWorker, unregisterWorker, setWorkerBusy } from "../../core/worker-registry";
 
 export * from "./core";
 
@@ -122,9 +123,16 @@ function failAllPending(message: string): void {
   pendingParses.clear();
 }
 
+/** Registry id of the live reader worker (Performance panel + idle sweeper). */
+let readerWorkerRegId: string | null = null;
+
+function markReaderBusy(): void { if (readerWorkerRegId) setWorkerBusy(readerWorkerRegId, true); }
+function markReaderIdle(): void { if (readerWorkerRegId) setWorkerBusy(readerWorkerRegId, false); }
+
 function resetReaderWorker(): void {
   if (readerWorker) { try { readerWorker.terminate(); } catch { /* */ } }
   readerWorker = null;
+  if (readerWorkerRegId) { unregisterWorker(readerWorkerRegId); readerWorkerRegId = null; }
 }
 
 /**
@@ -166,6 +174,7 @@ function ensureReaderWorker(): Worker {
     readerWorkerFailed = true;
     throw new Error(`the DWG reader worker could not start: ${err instanceof Error ? err.message : String(err)}`);
   }
+  readerWorkerRegId = registerWorker("dwg-reader", "DWG reader", () => { resetReaderWorker(); });
   readerWorker.addEventListener("message", (ev: MessageEvent<any>) => {
     const res = ev.data;
     const p = res && typeof res.id === "number" ? pendingParses.get(res.id) : undefined;
@@ -245,7 +254,14 @@ export async function readDwg(
         resetReaderWorker();
         reject(new Error(`${file.name}: the DWG reader did not start within ${Math.round(DWG_START_BACKSTOP_MS / 1000)}s. Reload the page and retry.`));
       }, DWG_START_BACKSTOP_MS);
-      pendingParses.set(id, { kind: "parse", resolve: resolve as (r: DwgParseSuccess | DwgThumbSuccess) => void, reject, timer, fileName: file.name });
+      markReaderBusy();
+      pendingParses.set(id, {
+        kind: "parse",
+        resolve: ((r: DwgParseSuccess | DwgThumbSuccess) => { markReaderIdle(); (resolve as (v: DwgParseSuccess | DwgThumbSuccess) => void)(r); }),
+        reject: (e: Error) => { markReaderIdle(); reject(e); },
+        timer,
+        fileName: file.name,
+      });
       try {
         worker.postMessage({ id, kind: "parse", bytes, fileName: file.name, ...(opts.nativeBlocks ? { nativeBlocks: true } : {}) } satisfies import("./dwg-reader-protocol").DwgParseRequest, [bytes]);
       } catch (e) {
@@ -279,7 +295,14 @@ export async function readDwgThumbnail(file: File): Promise<DwgThumbSuccess> {
         resetReaderWorker();
         reject(new Error(`${file.name}: the DWG thumbnail reader did not start within ${Math.round(DWG_START_BACKSTOP_MS / 1000)}s. Reload the page and retry.`));
       }, DWG_START_BACKSTOP_MS);
-      pendingParses.set(id, { kind: "thumbnail", resolve: resolve as (r: DwgParseSuccess | DwgThumbSuccess) => void, reject, timer, fileName: file.name });
+      markReaderBusy();
+      pendingParses.set(id, {
+        kind: "thumbnail",
+        resolve: ((r: DwgParseSuccess | DwgThumbSuccess) => { markReaderIdle(); (resolve as (v: DwgParseSuccess | DwgThumbSuccess) => void)(r); }),
+        reject: (e: Error) => { markReaderIdle(); reject(e); },
+        timer,
+        fileName: file.name,
+      });
       try {
         worker.postMessage({ id, kind: "thumbnail", bytes, fileName: file.name }, [bytes]);
       } catch (e) {
