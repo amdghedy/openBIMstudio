@@ -1719,7 +1719,11 @@ function cutOpeningsInWallObject(
     let mesh = meshes[mi];
     const mat = mesh.material;
     for (const op of openings) {
-      const holeGeo = new THREE.BoxGeometry(op.width, T + 0.35, op.height);
+      // The hole is oriented in WORLD space by makeBasis(along, up, through) below: local X runs along the
+      // wall, local Y up and local Z through the thickness, so the box is (width, height, thickness+margin).
+      // It used to be (width, T+0.35, height): the vertical and through-wall extents were swapped, so a
+      // door cut a 0.6 m tall slot instead of a 2.1 m opening (only ~0.14 m3 of ~0.85 m3 removed).
+      const holeGeo = new THREE.BoxGeometry(op.width, op.height, T + 0.35);
       const holeMesh = new THREE.Mesh(holeGeo, new THREE.MeshLambertMaterial({ visible: false }));
       const cx = ax + dirX * op.offset;
       const cz = az + dirZ * op.offset;
@@ -1728,7 +1732,9 @@ function cutOpeningsInWallObject(
       // Orient hole: width along wall, thickness through wall, height up
       const up = new THREE.Vector3(0, 1, 0);
       const along = new THREE.Vector3(dirX, 0, dirZ);
-      const through = new THREE.Vector3(normalX, 0, normalZ);
+      // right-handed basis (along x up = through); the old (normalX, 0, normalZ) was its mirror image,
+      // which is not a rotation and gives setFromRotationMatrix an ill-defined result.
+      const through = new THREE.Vector3().crossVectors(along, up);
       const m = new THREE.Matrix4().makeBasis(along, up, through);
       holeMesh.quaternion.setFromRotationMatrix(m);
       holeMesh.updateMatrixWorld(true);
