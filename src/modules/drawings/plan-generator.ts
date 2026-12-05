@@ -100,10 +100,10 @@ export async function generatePlanView(
     return elev <= bandHigh && elev + h >= bandLow;
   });
 
-  // Build door/window map by host wall
+  // Build hosted-opening map by host wall (doors, windows and plain openings)
   const hostedByWall = new Map<string, AuthoredElement[]>();
   for (const el of authored) {
-    if ((el.type === "door" || el.type === "window") && el.hostId) {
+    if ((el.type === "door" || el.type === "window" || el.type === "opening") && el.hostId) {
       if (!hostedByWall.has(el.hostId)) hostedByWall.set(el.hostId, []);
       hostedByWall.get(el.hostId)!.push(el);
     }
@@ -436,7 +436,7 @@ function emitAuthoredSymbol(
       const endFaces = faceEndsAt(bx, bz, false);
 
       const hosts = (hostedByWall.get(el.id) ?? []).filter(
-        (h) => (h.type === "door" || h.type === "window") && (!visibility || visibility.isVisible(h)),
+        (h) => (h.type === "door" || h.type === "window" || h.type === "opening") && (!visibility || visibility.isVisible(h)),
       );
       const openings: { start: number; end: number; el: AuthoredElement }[] = [];
       for (const h of hosts) {
@@ -542,7 +542,7 @@ function emitAuthoredSymbol(
             x2: hingeX + nx * w, z2: hingeZ + nz * w,
             kind: "cut", source: openingEl.id,
           });
-        } else if (openingEl?.type === "window") {
+        } else if (openingEl?.type === "window" || openingEl?.type === "opening") {
           const l1x = ax + ux * o.start, l1z = az + uz * o.start;
           const l2x = ax + ux * o.end, l2z = az + uz * o.end;
           push({ x1: l1x + nx * t2, z1: l1z + nz * t2, x2: l1x - nx * t2, z2: l1z - nz * t2, kind: "cut" });
@@ -701,7 +701,10 @@ function emitAuthoredSymbol(
 
     case "door":
     case "window":
-      // Handled by host wall projection
+    case "opening":
+      // Handled by host wall projection: the host wall's outline, poché and
+      // jambs break at the opening span, so a plain opening is drawn as the
+      // hole it cuts rather than as an object of its own.
       break;
 
     default: {
