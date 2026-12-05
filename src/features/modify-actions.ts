@@ -118,7 +118,7 @@ export function runModifyAction(id: ModifyActionId): void {
 
   // The full-screen 2D plan covers the 3D canvas, so these two 3D pick tools
   // would wait for clicks that never reach it. Route them to the plan tools.
-  if (id === "copy" || id === "rotate" || id === "mirror" || id === "offset") {
+  if (id === "copy" || id === "rotate" || id === "mirror" || id === "offset" || id === "array") {
     const pv = (ctx.features as any)?.planView;
     if (pv?.isVisible?.() && !pv.isDocked?.()) {
       pv.setTool?.(id);
