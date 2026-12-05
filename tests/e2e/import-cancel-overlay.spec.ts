@@ -84,8 +84,24 @@ test('the import overlay stays up with a working Cancel while the queue runs', a
   expect(live.cancelText).toMatch(/cancel/i);
   expect(live.text).toMatch(/IFC/i);
 
-  // Pressing it cancels the import and closes the overlay.
-  await page.locator('#obs-app-loader button').click({ timeout: 60000 });
+  // The button must also be the element that receives the click: while the
+  // shell is frozen, a pointer-events:none inherited from <body> left the
+  // button painted but unhittable.
+  const centre = await page.evaluate(() => {
+    const btn = document.getElementById('obs-app-loader')?.querySelector('button');
+    const b = btn?.getBoundingClientRect();
+    if (!b) return null;
+    const x = Math.round(b.x + b.width / 2);
+    const y = Math.round(b.y + b.height / 2);
+    return { x, y, hitsButton: document.elementFromPoint(x, y) === btn };
+  });
+  expect(centre, 'the Cancel button must have a box').not.toBeNull();
+  expect(centre!.hitsButton, 'a click at the Cancel button centre must hit the button').toBe(true);
+
+  // Pressing it cancels the import and closes the overlay. A raw mouse click at
+  // the measured centre, because Playwright's actionability loop starves while
+  // the import saturates the main thread.
+  await page.mouse.click(centre!.x, centre!.y);
   await expect
     .poll(async () => (await overlayState(page)).display, { timeout: 60000, intervals: [100, 250, 500] })
     .not.toBe('flex');
