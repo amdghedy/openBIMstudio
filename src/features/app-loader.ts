@@ -28,6 +28,16 @@ class AppLoader {
   private cancelBtn: HTMLButtonElement | null = null;
   private percentEl: HTMLDivElement | null = null;
   private cancelCb: (() => void) | null = null;
+  /**
+   * Nested runs, outermost first. The import queue opens one long run
+   * ("Linking IFC · N file(s)…") and the per-file prepare opens a short one
+   * inside it ("Preparing IFC…"). Without a stack the inner finish() closed
+   * the queue's overlay about 1 ms into the import — measured live on the
+   * deployed build: begin(Preparing) → begin(Linking, cancellable) →
+   * finish() with displayBefore "flex" — so the overlay never reached the
+   * screen and its Cancel button was unreachable.
+   */
+  private stack: { message: string; cancellable: boolean; onCancel?: () => void }[] = [];
   private active = false;
   private lockedRoots: HTMLElement[] = [];
 
@@ -135,16 +145,16 @@ class AppLoader {
   begin(message: string, opts: { cancellable?: boolean; onCancel?: () => void } = {}): void {
     this.ensure();
     if (!this.overlay) return;
+    this.stack.push({ message, cancellable: !!opts.cancellable, onCancel: opts.onCancel });
     this.active = true;
-    if (this.messageEl) this.messageEl.textContent = message;
-    if (this.statusEl) this.statusEl.textContent = "Starting…";
-    if (this.progressEl) this.progressEl.style.width = "0%";
-    if (this.percentEl) this.percentEl.textContent = "0%";
-    if (this.cancelBtn) {
-      // IFC linking freezes UI until done unless explicitly cancellable.
-      this.cancelBtn.style.display = opts.cancellable ? "inline-block" : "none";
+    // Only the outermost begin resets progress: a nested begin (the per-file
+    // "Preparing IFC…") must not wipe the queue's progress and status.
+    if (this.stack.length === 1) {
+      if (this.statusEl) this.statusEl.textContent = "Starting…";
+      if (this.progressEl) this.progressEl.style.width = "0%";
+      if (this.percentEl) this.percentEl.textContent = "0%";
     }
-    this.cancelCb = opts.cancellable ? (opts.onCancel ?? null) : null;
+    this.applyStack();
     this.overlay.style.display = "flex";
     this.overlay.setAttribute("aria-busy", "true");
     this.overlay.setAttribute("aria-live", "polite");
@@ -180,9 +190,32 @@ class AppLoader {
     }
   }
 
+  /**
+   * Show the innermost message, and keep Cancel available while ANY active
+   * begin() asked for it. A nested non-cancellable begin must not hide the
+   * outer Cancel: that button is the only escape from a wedged conversion.
+   */
+  private applyStack(): void {
+    const top = this.stack[this.stack.length - 1];
+    if (top && this.messageEl) this.messageEl.textContent = top.message;
+    const cancellable = [...this.stack].reverse().find((e) => e.cancellable) ?? null;
+    this.cancelCb = cancellable ? (cancellable.onCancel ?? null) : null;
+    if (this.cancelBtn) this.cancelBtn.style.display = cancellable ? "inline-block" : "none";
+  }
+
   finish(): void {
     if (!this.overlay) return;
+    // A nested run ending restores the outer run instead of closing the
+    // overlay: only the outermost finish() hides it and unlocks the shell.
+    if (this.stack.length > 1) {
+      this.stack.pop();
+      this.applyStack();
+      return;
+    }
+    this.stack.pop();
     this.active = false;
+    this.cancelCb = null;
+    if (this.cancelBtn) this.cancelBtn.style.display = "none";
     this.overlay.style.display = "none";
     this.overlay.removeAttribute("aria-busy");
     for (const el of this.lockedRoots) {

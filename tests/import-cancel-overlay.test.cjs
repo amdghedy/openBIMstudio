@@ -47,10 +47,30 @@ t("a cancelled import is recorded as cancelled, never as a failure", () => {
   assert.ok(/if \(cancelled\) \{ t\.status = "cancelled"; t\.phase = "cancelled by user"; \}/.test(importer));
 });
 
-t("the loader shows Cancel and binds Escape only when the caller allows it", () => {
-  assert.ok(/this\.cancelBtn\.style\.display = opts\.cancellable \? "inline-block" : "none"/.test(loader));
-  assert.ok(/this\.cancelCb = opts\.cancellable \? \(opts\.onCancel \?\? null\) : null/.test(loader));
+t("the loader shows Cancel while any active run allows it, and binds Escape", () => {
+  assert.ok(
+    /this\.stack\.push\(\{ message, cancellable: !!opts\.cancellable, onCancel: opts\.onCancel \}\)/.test(loader),
+    "every begin() must push its own run onto the stack",
+  );
+  assert.ok(
+    /this\.cancelBtn\.style\.display = cancellable \? "inline-block" : "none"/.test(loader),
+    "the Cancel button follows the innermost cancellable run",
+  );
+  assert.ok(
+    /this\.cancelCb = cancellable \? \(cancellable\.onCancel \?\? null\) : null/.test(loader),
+    "the Cancel callback comes from that run",
+  );
   assert.ok(/e\.key === "Escape" && this\.cancelCb/.test(loader), "Escape must cancel a cancellable overlay");
+});
+
+t("a nested run cannot close the outer overlay", () => {
+  // Live defect: the per-file "Preparing IFC…" begin/finish pair closed the
+  // import queue's overlay 1 ms into the import, hiding Cancel.
+  assert.ok(
+    /if \(this\.stack\.length > 1\) \{\s*this\.stack\.pop\(\);\s*this\.applyStack\(\);\s*return;/.test(loader),
+    "finish() must pop a nested run and keep the overlay up",
+  );
+  assert.ok(/private applyStack\(\): void/.test(loader), "the loader must re-apply the surviving run");
 });
 
 console.log(`\nimport-cancel-overlay: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
