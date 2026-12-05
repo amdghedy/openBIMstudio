@@ -3577,14 +3577,8 @@ function renderPlan(plan: PlanView) {
       const arrowWorld = paperMmToWorld(2.0);
       for (const [cx, cz] of [[sx, sz], [ex, ez]] as [number, number][]) {
         const from = screen(cx, cz);
-        const to = screen(cx + px * arrowWorld, cz + pz * arrowWorld);
-        const ar = document.createElementNS(SVGNS, "line");
-        ar.setAttribute("x1", String(from.x)); ar.setAttribute("y1", String(from.y));
-        ar.setAttribute("x2", String(to.x)); ar.setAttribute("y2", String(to.y));
-        ar.setAttribute("stroke", color);
-        ar.setAttribute("stroke-width", String(strokeW * 0.85));
-        ar.setAttribute("pointer-events", "none");
-        g.appendChild(ar);
+        // Bubble first, then the direction arrow inside it (Revit's marker):
+        // drawn the other way round the white bubble hid the arrow.
         const bubble = document.createElementNS(SVGNS, "circle");
         bubble.setAttribute("cx", String(from.x)); bubble.setAttribute("cy", String(from.y));
         bubble.setAttribute("r", String(paperMmToWorld(1.6)));
@@ -3593,6 +3587,14 @@ function renderPlan(plan: PlanView) {
         bubble.setAttribute("stroke-width", String(paperMmToWorld(0.3)));
         bubble.setAttribute("pointer-events", "none");
         g.appendChild(bubble);
+        const to = screen(cx + px * arrowWorld, cz + pz * arrowWorld);
+        const ar = document.createElementNS(SVGNS, "line");
+        ar.setAttribute("x1", String(from.x)); ar.setAttribute("y1", String(from.y));
+        ar.setAttribute("x2", String(to.x)); ar.setAttribute("y2", String(to.y));
+        ar.setAttribute("stroke", color);
+        ar.setAttribute("stroke-width", String(strokeW * 0.85));
+        ar.setAttribute("pointer-events", "none");
+        g.appendChild(ar);
         const lab = document.createElementNS(SVGNS, "text");
         lab.setAttribute("x", String(from.x)); lab.setAttribute("y", String(from.y));
         lab.setAttribute("fill", color);
