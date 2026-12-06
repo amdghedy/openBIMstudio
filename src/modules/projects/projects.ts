@@ -686,6 +686,15 @@ export async function adoptSceneAsProject(name = "Untitled project"): Promise<Pr
     positioningMode: "origin-to-origin",
   } as ProjectDoc;
   detachedModels = 0;
+  // Bind the live stores to this document BEFORE the save (see
+  // bim-gaps/project-scope). The document is new, so project-scope has never
+  // seen it; without the binding the record is written without bimStores and
+  // the post-save adoption re-boots the stores and marks the document dirty
+  // again — the pill read UNSAVED seconds after the save reported success.
+  try {
+    const scope = await import("../bim-gaps/project-scope");
+    scope.bindLiveStoresToDoc();
+  } catch (e) { console.warn("[projects] store binding failed", e); }
   await saveProject(true);
   recordLastProjectId(current.id); // so the next boot can auto-reopen
   notify();
