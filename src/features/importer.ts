@@ -174,8 +174,9 @@ export type IfcSettings = {
   recenter: boolean;
   maxSizeMB: number;
   /**
-   * Soft ceiling for in-browser web-ifc conversion. Files above this are skipped
-   * unless allowUnsafeLargeIfc is true. The default 2500 MB is the user-facing
+   * Soft ceiling for in-browser web-ifc conversion. Files above this are
+   * attempted with a clear warning, never blocked (the only hard bound is the
+   * splitter's 4 GiB 32-bit offset ceiling). The default 2500 MB is the user-facing
    * "link IFC up to ~2.5 GB / multi-GB with unsafe or FRAG path" contract.
    * Multi-hundred-MB IFCs may still OOM some devices —
    * the ceiling is the attempt bound, not a success promise;
@@ -504,6 +505,21 @@ function errorMessage(err: any): string {
   if (err instanceof Error) return err.message;
   if (err?.message != null) return String(err.message);
   return String(err);
+}
+/**
+ * Translate web-ifc's embind abort on an unreadable STEP value. When the
+ * parser hits an invalid or unterminated STEP binary value it returns -1 for
+ * the broken line, and the next C++ call rejects it ("Passing a number -1
+ * from JS to C/C++ for an unsigned int"). The raw text names neither the file
+ * nor the cause; the user only sees a dead import.
+ */
+export function explainStepReadFailure(msg: string): string {
+  if (!/Passing a number [\-\d.]+ from JS to C\/C\+\+|Invalid or unterminated STEP/i.test(msg)) return msg;
+  return (
+    "web-ifc could not read this file: its parser reported an invalid or unterminated STEP binary value " +
+    "(usually a corrupt embedded blob or a truncated line in the source IFC) and then aborted on the broken line. " +
+    `The raw engine error was: ${msg}`
+  );
 }
 function normalizeProgress(progress: any): number {
   let pct = 0;
@@ -1227,9 +1243,9 @@ function enqueueIfc(files: File | File[]) {
       status: "queued", progress: 0, phase: "waiting in queue", elapsedMs: 0,
     };
     if (sizeMB > ifcSettings.maxSizeMB) {
-      t.status = "skipped";
-      t.phase = "skipped";
-      t.error = `File is ${sizeMB.toFixed(0)} MB (hard limit ${ifcSettings.maxSizeMB} MB). Convert to .frag offline, or raise max size in Importer settings.`;
+      // No blocking size gate: warn and attempt anyway. The only hard bound
+      // left is technical (the splitter indexes with 32-bit offsets, 4 GiB).
+      t.phase = `⚠️ ${sizeMB.toFixed(0)} MB — above the ${ifcSettings.maxSizeMB} MB settings bound, attempting anyway`;
     } else if (sizeMB > ifcSettings.browserSafeMaxMB && !ifcSettings.allowUnsafeLargeIfc) {
       // Do not pre-skip: runTask checks FRAG cache first (Convert & link may have filled it).
       t.phase = `large file (${sizeMB.toFixed(0)} MB) — will use FRAG cache if available`;
@@ -1419,18 +1435,15 @@ async function runTask(t: ImportTask) {
     }
 
     if (!fragBytes && t.sizeMB > ifcSettings.browserSafeMaxMB && !ifcSettings.allowUnsafeLargeIfc) {
-      t.status = "skipped";
-      t.phase = "skipped — too large for browser";
-      t.error =
-        `IFC is ${t.sizeMB.toFixed(0)} MB. Browser conversion is limited to ~${ifcSettings.browserSafeMaxMB} MB. ` +
-        `Use Convert & link (IFC→FRAG) once — next Link IFC will use the FRAG cache — or enable "Allow unsafe large IFC".`;
+      // No blocking size gate: warn honestly and attempt anyway. This used to
+      // skip the file with "too large for browser"; the parts path below is
+      // exactly what the unsafe flag enabled, so the flag no longer blocks.
+      t.phase = `⚠️ ${t.sizeMB.toFixed(0)} MB — above the ~${ifcSettings.browserSafeMaxMB} MB browser-safe bound, attempting anyway`;
+      console.warn(
+        `[importer] ${t.file.name} is ${t.sizeMB.toFixed(0)} MB, above the browser-safe bound ` +
+        `(${ifcSettings.browserSafeMaxMB} MB); attempting anyway via the parts path.`,
+      );
       refreshTaskRow(t);
-      try {
-        offerLargeIfcRecovery([t.file]);
-      } catch {
-        try { uiAlert(t.error); } catch { /* */ }
-      }
-      return;
     }
     if (!fragBytes && t.sizeMB > 200) {
       // Fires regardless of allowUnsafeLargeIfc: the default path attempts
@@ -1471,11 +1484,18 @@ async function runTask(t: ImportTask) {
           t.phase = summary.parts > 1
             ? `done · split into ${summary.parts} parts and linked · ${summary.schema}`
             : `done · linked · ${summary.schema}`;
+          if (summary.failedParts?.length) {
+            t.phase += ` · ${summary.failedParts.length} part(s) failed to convert`;
+            console.warn(
+              `[importer] ${t.file.name} · failed parts:\n` +
+              summary.failedParts.map((f) => `${f.fileName}: ${f.message}`).join("\n"),
+            );
+          }
           t.elapsedMs = performance.now() - t0;
           refreshTaskRow(t);
           console.log(`[importer] ${t.file.name} · ${t.sizeMB.toFixed(0)} MB · converted and linked in ${summary.parts} part(s)`);
         } catch (err: any) {
-          const msg = errorMessage(err);
+          const msg = explainStepReadFailure(errorMessage(err));
           t.elapsedMs = performance.now() - t0;
           t.status = cancelRequested || msg.toLowerCase().includes("cancel") ? "cancelled" : "failed";
           t.phase = t.status === "cancelled" ? "cancelled by user" : "failed";
@@ -1818,7 +1838,12 @@ settingsBox.innerHTML = `
     </label>
     <label style="display:grid;gap:2px">Browser-safe conversion limit (MB)
       <input id="ifcSafeMax" type="number" min="10" style="${inpCss}">
+<<<<<<< ship/ifc-limits-open2
+      <span style="opacity:.65;font-size:10px">Above this the import warns and attempts anyway — nothing is blocked by size. Default 2500 MB — IFC up to ~2.5 GB is accepted, and larger files too (the only hard bound is technical: 4 GiB for the 32-bit splitter offsets). A model too large for this tab to convert in one pass is split into parts and linked as each part lands, so a 130 MB model opens in 2 parts instead of crashing the tab. Honest caveat: what runs out is the browser's memory, not this setting. Measured on this site with a dense test model (one wall per ~400 bytes of IFC): 130 MB opened in 2 parts; 188 MB killed the tab during the second part, twice in a row. A part that fails with a timeout is retried at half the size, but a tab crash cannot be caught. For a dense model near or above ~130 MB, Convert &amp; link once (FRAG cache) or an offline .frag is the reliable path.</span>
+
+=======
       <span style="opacity:.65;font-size:10px">Above this, IFC needs Convert &amp; link or "Allow unsafe large IFC". Default 2500 MB — IFC up to ~2.5 GB is accepted, and up to the 8192 MB hard bound with the unsafe flag on. A model too large for this tab to convert in one pass is split into parts and linked as each part lands, so a 130 MB model opens in 2 parts instead of crashing the tab. Honest caveat: what runs out is the browser's memory, not this setting. Measured on this site with a dense test model (one wall per ~400 bytes of IFC): 130 MB opened in 2 parts; 188 MB killed the tab during the second part, twice in a row. A part that fails with a timeout is retried at half the size, but a tab crash cannot be caught. For a dense model near or above ~130 MB, Convert &amp; link once (FRAG cache) or an offline .frag is the reliable path.</span>
+>>>>>>> main
     </label>
     <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="ifcAllowUnsafe"> Allow unsafe large IFC (may crash the tab)</label>
     <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="ifcAutoHandoff"> Auto convert+link large IFC (skip dialog)</label>
@@ -1979,6 +2004,8 @@ export interface IfcToFragResult {
   /** True when the file was split into parts and each part converted. */
   split?: boolean;
   parts?: IfcToFragPartResult[];
+  /** Parts whose conversion failed while the rest kept going (split path). */
+  failedParts?: { fileName: string; message: string }[];
 }
 
 /** Debug/test hook: force the split path for files above this many MB. */
@@ -2205,6 +2232,7 @@ async function convertIfcToFragSplit(
   await ensureWasmAvailable();
 
   const results: IfcToFragPartResult[] = [];
+  const failedParts: { fileName: string; message: string }[] = [];
   let converted = 0;
   let linked = 0;
   // Part size adapts to this model and this machine. A part that fails with a
@@ -2242,7 +2270,21 @@ async function convertIfcToFragSplit(
         try { await setCachedFrag(partKey, frag); } catch { /* cache optional */ }
       } catch (e) {
         const why = e instanceof Error ? e.message : String(e);
-        if (!isRetryablePartFailure(why) || partSizeMB <= MIN_PART_MB) throw e;
+        if (/Cancelled by user/i.test(why)) throw e;
+        if (!isRetryablePartFailure(why) || partSizeMB <= MIN_PART_MB) {
+          // A part that cannot be fixed by making it smaller (a corrupt STEP
+          // value, a parse error) or one that already failed at the smallest
+          // size must not kill the whole model: record it with a clear,
+          // translated reason and keep converting the rest.
+          const msg = explainStepReadFailure(why);
+          failedParts.push({ fileName: `${label}.frag`, message: msg });
+          console.error(`[ifc-split] ${label} (${partSizeMB.toFixed(0)} MB) failed:`, e);
+          onProgress(
+            Math.min(98, Math.round(30 + (linked / Math.max(1, estParts)) * 68)),
+            `${label} failed · continuing with the rest`,
+          );
+          return 0;
+        }
         const half = Math.max(MIN_PART_MB, Math.round(Math.min(sourceMB, partSizeMB) / 2));
         console.warn(`[ifc-split] ${label} (${partSizeMB.toFixed(0)} MB) failed: ${why} — retrying as ${half} MB parts`);
         // Shrink what is still queued too: same model, same machine, so the
@@ -2290,7 +2332,15 @@ async function convertIfcToFragSplit(
     }
     await convertAndLink(part.bytes, partLabel(converted), currentPartMB);
   }
-  onProgress(100, `done · ${converted} parts`);
+  if (linked === 0 && failedParts.length) {
+    throw new Error(
+      `No part of the model could be converted. First failure (${failedParts[0].fileName}): ${failedParts[0].message}`,
+    );
+  }
+  onProgress(
+    100,
+    failedParts.length ? `done · ${converted} parts · ${failedParts.length} failed` : `done · ${converted} parts`,
+  );
   return {
     frag: results[0]?.frag ?? new Uint8Array(0),
     fileName: `${base}.frag`,
@@ -2298,6 +2348,7 @@ async function convertIfcToFragSplit(
     sizeMB,
     split: true,
     parts: results,
+    failedParts: failedParts.length ? failedParts : undefined,
   };
 }
 
@@ -2335,15 +2386,16 @@ export async function convertIfcToFragBytes(
   }
 
   if (sizeMB > ifcSettings.maxSizeMB) {
-    throw new Error(
-      `File is ${sizeMB.toFixed(0)} MB (hard limit ${ifcSettings.maxSizeMB} MB).`,
+    // Warn, never block: the only hard bound left is the splitter's 32-bit
+    // offset ceiling (4 GiB), enforced in ifc-splitter.ts.
+    console.warn(
+      `[ifc→frag] ${file.name} is ${sizeMB.toFixed(0)} MB, above the ${ifcSettings.maxSizeMB} MB settings bound; attempting anyway.`,
     );
   }
   if (sizeMB > ifcSettings.browserSafeMaxMB && !opts?.force && !ifcSettings.allowUnsafeLargeIfc) {
-    throw new Error(
-      `IFC is ${sizeMB.toFixed(0)} MB — above the browser-safe limit (${ifcSettings.browserSafeMaxMB} MB). ` +
-      `Enable "Allow unsafe large IFC" in Importer settings, or split the model. ` +
-      `Note: multi-hundred-MB IFCs usually crash the tab during conversion.`,
+    console.warn(
+      `[ifc→frag] ${file.name} is ${sizeMB.toFixed(0)} MB, above the browser-safe limit (${ifcSettings.browserSafeMaxMB} MB); ` +
+      `attempting anyway. Multi-hundred-MB IFCs can crash the tab during conversion.`,
     );
   }
 

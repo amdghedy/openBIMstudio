@@ -126,9 +126,12 @@ test("C2 settings render and input fallbacks use the new defaults", () => {
 });
 
 console.log("\nD. gates, guards and timeout all carry the raised numbers");
-test("D1 enqueueIfc hard gate reads ifcSettings.maxSizeMB", () => {
-  assert.ok(importer.includes("if (sizeMB > ifcSettings.maxSizeMB) {"), "hard gate");
-  assert.ok(importer.includes("if (sizeMB > ifcSettings.browserSafeMaxMB && !ifcSettings.allowUnsafeLargeIfc) {"), "safe gate");
+test("D1 size gates warn and attempt instead of blocking (limits open; only the 4 GiB splitter bound is hard)", () => {
+  assert.ok(importer.includes("if (sizeMB > ifcSettings.maxSizeMB) {"), "settings bound still read");
+  assert.ok(importer.includes("if (sizeMB > ifcSettings.browserSafeMaxMB && !ifcSettings.allowUnsafeLargeIfc) {"), "safe bound still read");
+  assert.ok(!importer.includes("skipped — too large for browser"), "no blocking skip remains");
+  assert.ok(!importer.includes("(hard limit ${ifcSettings.maxSizeMB} MB)"), "no hard-limit refusal remains");
+  assert.ok(importer.includes("attempting anyway"), "the gates warn and proceed");
 });
 test("D2 >200 MB high-risk warning fires on the default path (no allowUnsafe dependency)", () => {
   assert.ok(
@@ -217,7 +220,9 @@ test("G1 the split path halves a failed part down to a floor, then reports", () 
   const importer = fs.readFileSync(path.join(ROOT, "src/features/importer.ts"), "utf8");
   assert.ok(importer.includes("const MIN_PART_MB = 10;"), "a floor exists, so the retry cannot loop forever");
   assert.ok(importer.includes("function isRetryablePartFailure(message: string): boolean"), "only recoverable failures are retried");
-  assert.ok(/if \(!isRetryablePartFailure\(why\) \|\| partSizeMB <= MIN_PART_MB\) throw e;/.test(importer), "a real failure is still reported");
+  assert.ok(/if \(!isRetryablePartFailure\(why\) \|\| partSizeMB <= MIN_PART_MB\) \{/.test(importer), "non-retryable or floor-sized failures take the report-and-continue branch");
+  assert.ok(importer.includes("failedParts.push"), "a real failure is recorded and reported, not hidden");
+  assert.ok(importer.includes("/Cancelled by user/i.test(why)) throw e"), "cancellation still aborts the import");
   assert.ok(importer.includes("retrying as ${half} MB parts"), "the retry says what it is doing");
   assert.ok(importer.includes("currentPartMB = Math.min(currentPartMB, half);"), "the queued parts shrink with it");
   assert.ok(importer.includes("partMB: () => currentPartMB,"), "the splitter is given the live size");
@@ -228,6 +233,19 @@ test("G2 the splitter re-reads the part size at each boundary", () => {
   assert.ok(splitter.includes("partMB?: number | (() => number);"), "SplitOptions accepts a function");
   assert.ok(splitter.includes("const partBytesNow = (): number =>"), "the size is computed per part");
   assert.ok(splitter.includes("if (part.bytes + pendingBytes > partBytesNow()) {"), "the boundary uses the live size");
+});
+
+console.log("\nH. parts resilience + clear errors");
+test("H1 a part that cannot convert does not kill the split; failures are reported per part", () => {
+  assert.ok(importer.includes("failedParts.push({ fileName: `${label}.frag`, message: msg })"), "failed part recorded");
+  assert.ok(importer.includes("continuing with the rest"), "conversion continues after a failed part");
+  assert.ok(importer.includes("No part of the model could be converted"), "all-failed still errors clearly");
+  assert.ok(importer.includes("failedParts: failedParts.length ? failedParts : undefined"), "failed parts returned to the caller");
+});
+test("H2 the web-ifc unsigned-int abort is translated into a clear STEP-read error", () => {
+  assert.ok(importer.includes("export function explainStepReadFailure"), "translator exported");
+  assert.ok(importer.includes("Invalid or unterminated STEP"), "binary-value cause named");
+  assert.ok(/Passing a number/.test(importer), "raw embind error pattern matched");
 });
 
 console.log(`\n all ${passed} assertions passed`);
