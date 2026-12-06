@@ -88,8 +88,8 @@ t("REAL repository counts are pinned (gate sees every registration)", () => {
   // (Was 636 / 497 / 639 before the plan-graphics toggles: the five
   // rg-pl-* commands were re-registered once the M3 view-generator
   // anchors existed, after being removed as dead entries in PR #450.)
-  assert.match(r.stdout, /646 registered commands \(507 literal \+ 139 dynamic\)/);
-  assert.match(r.stdout, /649 catalog entries \(3 pattern\)/);
+  assert.match(r.stdout, /647 registered commands \(508 literal \+ 139 dynamic\)/);
+  assert.match(r.stdout, /650 catalog entries \(3 pattern\)/);
   assert.match(r.stdout, /0 unresolved dynamic site\(s\)/);
 });
 console.log(`=== tool catalog gate: ${n} passed ===`);
