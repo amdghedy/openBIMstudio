@@ -25,6 +25,8 @@ import {
 import type { ConnectorConnection, MepConnector, TopologyIssue } from "./connectors";
 import { buildPanelSchedule, validateElectricalDistribution } from "./electrical";
 import type { ElectricalLoad, ElectricalPanel, ElectricalDiagnostic, PanelSchedule } from "./electrical";
+import { buildDistributionSummary } from "./distribution";
+import type { DistributionDiagnostic, DistributionSummary, PanelLink } from "./distribution";
 
 export interface MepModelSnapshot {
   revision: number;
@@ -32,6 +34,8 @@ export interface MepModelSnapshot {
   connections: ConnectorConnection[];
   panels: ElectricalPanel[];
   loads: ElectricalLoad[];
+  /** Panel feeder hierarchy: each link feeds a downstream panel from an upstream one. */
+  panelLinks: PanelLink[];
 }
 
 export interface MepEditResult {
@@ -130,6 +134,7 @@ export class MepModelLifecycle {
   private connections: ConnectorConnection[] = [];
   private panels: ElectricalPanel[] = [];
   private loads: ElectricalLoad[] = [];
+  private panelLinks: PanelLink[] = [];
 
   getRevision(): number { return this.revision; }
 
@@ -139,6 +144,7 @@ export class MepModelLifecycle {
     this.connections = (snapshot.connections ?? []).map(cloneConnection);
     this.panels = (snapshot.panels ?? []).map(p => ({ ...p, circuits: p.circuits.map(c => ({ ...c, loadIds: [...c.loadIds] })) }));
     this.loads = (snapshot.loads ?? []).map(l => ({ ...l }));
+    this.panelLinks = (snapshot.panelLinks ?? []).map(l => ({ ...l }));
     this.reconcileConnectorEngagement();
     this.revision++;
   }
@@ -150,6 +156,7 @@ export class MepModelLifecycle {
       connections: this.connections.map(cloneConnection),
       panels: this.panels.map(p => ({ ...p, circuits: p.circuits.map(c => ({ ...c, loadIds: [...c.loadIds] })) })),
       loads: this.loads.map(l => ({ ...l })),
+      panelLinks: this.panelLinks.map(l => ({ ...l })),
     };
   }
 
@@ -338,6 +345,25 @@ export class MepModelLifecycle {
     this.loads = loads.map(l => ({ ...l }));
     this.revision++;
     return issues;
+  }
+
+  /**
+   * Replace the panel feeder hierarchy. Returns the cascade diagnostics the new
+   * hierarchy produces (cycles, duplicate parents, unknown panels, feeder
+   * breaker shortfalls) so a caller can surface them instead of storing a
+   * silently broken tree.
+   */
+  setPanelLinks(links: PanelLink[]): DistributionDiagnostic[] {
+    this.panelLinks = links.map(l => ({ ...l }));
+    this.revision++;
+    return this.getDistribution().diagnostics;
+  }
+
+  getPanelLinks(): PanelLink[] { return this.panelLinks.map(l => ({ ...l })); }
+
+  /** Demand roll-up, feeder checks and tree diagnostics across the panel hierarchy. */
+  getDistribution(): DistributionSummary {
+    return buildDistributionSummary(this.panels, this.loads, this.panelLinks);
   }
 
   getPanelSchedule(panelId: string): PanelSchedule {
