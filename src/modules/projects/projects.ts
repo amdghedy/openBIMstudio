@@ -31,8 +31,8 @@ import { exportConstraints, importConstraints } from "../parametric-constraints/
 import { getCostData, setCostData, onCostChanged } from "../cost/cost";
 import { uiAlert, notify as toast } from "../../core/notify";
 import { history } from "../../features/history";
-import { isQuotaError } from "./project-schema";
-import { checkProjectDocIntegrity, stampProjectIntegrity } from "./project-integrity";
+import { isQuotaError, repairProjectDocInPlace } from "./project-schema";
+import { checkProjectDocIntegrity, projectDocComparableJson, stampProjectIntegrity } from "./project-integrity";
 import { profileForPersistence } from "../mep/kb-csd-profile";
 import { recordLastProjectId, clearLastProjectId, readLastProjectId as readLastProjectIdSafe } from "./auto-reopen";
 
@@ -230,6 +230,20 @@ export async function verifySavedProject(expected: ProjectDoc): Promise<void> {
 /* ═════════════════════════════════════════════════════════════════════════
    Save
    ═════════════════════════════════════════════════════════════════════════ */
+
+/**
+ * Deep copy of a project document, so a save writes the document it stamped
+ * even if the live object keeps changing underneath it.
+ */
+function cloneProjectDoc(doc: ProjectDoc): ProjectDoc {
+  try {
+    return structuredClone(doc);
+  } catch {
+    // structuredClone refuses functions and class instances; the stored form
+    // is plain JSON, so a JSON round-trip is the faithful fallback.
+    return JSON.parse(JSON.stringify(doc)) as ProjectDoc;
+  }
+}
 export async function saveProject(silent = false) {
   if (!current) {
     if (!silent) uiAlert("No project is open.");
@@ -411,19 +425,45 @@ export async function saveProject(silent = false) {
       if (Array.isArray(pr)) current.planRegions2d = pr;
     } catch { /* plan dimensions optional */ }
 
+    // Pull the project-scoped stores into the document BEFORE it is
+    // snapshotted. project-scope.ts writes `doc.bimStores` and marks the
+    // project dirty from a store change, and a store change that landed
+    // inside the save used to do that between the checksum stamp and the
+    // write: the stored record then carried bimStores the stamp never
+    // covered ("Autosave failed: checksum mismatch"), and the dirty bump
+    // meant the save never declared itself clean, so the crash marker
+    // survived a clean save and the next boot reported a crash that never
+    // happened. Doing it here makes those bytes part of what is saved.
+    try {
+      const { syncProjectScopeToDoc } = await import("../bim-gaps/project-scope");
+      syncProjectScopeToDoc?.();
+    } catch { /* project scope not installed yet: nothing to pull */ }
+
     current.updatedAt = Date.now();
+    // Persist a snapshot, never the live document. Anything that mutates the
+    // live doc while the save awaits (a store sync, a late import) would
+    // otherwise change the bytes after the stamp was computed.
+    repairProjectDocInPlace(current); // idempotent; the stored form is explicit
+    const snapshot: ProjectDoc = cloneProjectDoc(current);
+    // Re-read the generation here: the store sync above is part of this save,
+    // so its dirty bump must not count as an edit made during the write.
+    const genAtWrite = dirtyGeneration;
     // Stored save checksum (P0-02 residual): stamp the hash of the exact
     // bytes about to be written (stamping repairs to the stored form
     // first). verifySavedProject below recomputes it from the re-read record.
-    await stampProjectIntegrity(current);
-    await store.putProject(current);
+    await stampProjectIntegrity(snapshot);
+    await store.putProject(snapshot);
     // P0-02: verify before declaring success. If the re-read fails,
     // the catch below keeps the project dirty and reports an error —
     // it must never show as saved.
-    await verifySavedProject(current);
-    // Only declare the document clean when nothing was edited while the write
-    // ran; otherwise the in-flight edits stay dirty for the next save.
-    if (dirtyGeneration === gen) dirty = false;
+    await verifySavedProject(snapshot);
+    // Clean means "what is in memory is what was stored". Comparing the two
+    // documents is what decides that: an edit during the write leaves them
+    // different and stays dirty, while a store sync that was folded into the
+    // snapshot no longer counts as unsaved work.
+    if (dirtyGeneration === genAtWrite || projectDocComparableJson(snapshot) === projectDocComparableJson(current)) {
+      dirty = false;
+    }
     setSaveState({ state: "saved", at: current.updatedAt });
     // Clear the crash marker HERE, before anything reacts to the save.
     // It used to be cleared by a listener on obs:project-saved, so any
