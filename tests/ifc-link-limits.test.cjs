@@ -57,7 +57,7 @@ test("A3 docstring states the contract, the FRAG-cache path and the runtime Stre
   assert.ok(/link IFC up to ~2\.5 GB/.test(importer), "2.5 GB contract documented");
   assert.ok(/conversion above ~700 MB risks running out of memory/.test(importer), "OOM caveat documented");
   assert.ok(/FRAG cache/.test(importer), "FRAG-cache path documented");
-  assert.ok(/maxSafeDirectIfcMB\(\), which refuses in-tab StreamMeshes above/.test(importer), "runtime cap documented in the docstring");
+  assert.ok(/maxSafeDirectIfcMB\(\), which marks the size above which/.test(importer), "runtime cap documented in the docstring");
 });
 test("A4 direct in-tab StreamMeshes is capped at ~120 MB regardless of the 2500 MB settings gate", () => {
   assert.ok(importer.includes("const WASM_STREAM_SAFE_MB = 120;"), "WASM ceiling is 120 MB");
@@ -110,9 +110,9 @@ test("B5 conservative hard bounds migrate up to the 8192 MB acceptance bound", (
 
 console.log("\nC. user-facing copy and settings fallbacks state the real numbers");
 test("C1 settings hint names the 2500 MB limit and the honest OOM caveat", () => {
-  assert.ok(importer.includes("Default 2500 MB — linking IFC up to ~2.5 GB (multi-GB needs FRAG path or Allow unsafe) and IFCZIP up to 700 MB converts in-browser"), "hint text");
+  assert.ok(importer.includes("Default 2500 MB — IFC up to ~2.5 GB is accepted"), "hint text");
   assert.ok(importer.includes("conversion above ~700 MB risks running out of memory (tab crash)"), "honest caveat in copy");
-  assert.ok(importer.includes("capped at ~120 MB by maxSafeDirectIfcMB()"), "runtime cap in copy");
+  assert.ok(importer.includes("is split into parts and linked as each part lands"), "parts split in copy");
 });
 test("C2 settings render and input fallbacks use the new defaults", () => {
   assert.ok(importer.includes('String(ifcSettings.browserSafeMaxMB ?? 2500)'), "render fallback");

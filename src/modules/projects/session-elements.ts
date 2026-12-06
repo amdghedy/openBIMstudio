@@ -169,6 +169,21 @@ export function sessionRestored(): boolean {
   return restoredThisBoot;
 }
 
+/**
+ * Is there anything in the session mirror to bring back?
+ *
+ * The restore notice is shown from this and nothing else, so a first visit —
+ * or a session that was left empty — never sees it.
+ */
+export function hasSessionMirror(): boolean {
+  if (readMirroredElements()) return true;
+  if (readMirroredList(SESSION_LEVELS_KEY) || readMirroredList(SESSION_GRIDS_KEY)) return true;
+  for (const key of [SESSION_PLAN_DIMS_KEY, SESSION_PLAN_ANNO_KEY, SESSION_PLAN_REGIONS_KEY, SESSION_DIMLOCKS_KEY, SESSION_CONSTRAINTS_KEY]) {
+    if (readMirroredJsonValue(key)) return true;
+  }
+  return false;
+}
+
 /** Drop the mirrored levels and grids (a project is authoritative from then on). */
 export function clearMirroredDatums(): void {
   const ls = storage();
