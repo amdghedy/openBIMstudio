@@ -1015,6 +1015,18 @@ bim-panel-section > * { min-width: 0; max-width: 100%; }
 }
 .obs-ribbon__project-status.is-saved { color: var(--success); background: var(--success-dim); border-color: rgba(34,197,94,.25); }
 .obs-ribbon__project-status.is-dirty { color: var(--warning); background: var(--warning-dim); border-color: rgba(245,158,11,.28); }
+.obs-ribbon__project-save {
+  font: 600 10px/1 var(--font-sans, inherit);
+  padding: 3px 8px;
+  border-radius: var(--r-pill);
+  border: 1px solid rgba(56,189,248,.35);
+  background: rgba(56,189,248,.12);
+  color: var(--text-primary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.obs-ribbon__project-save:hover { background: rgba(56,189,248,.22); }
+.obs-ribbon__project-save:disabled { opacity: .5; cursor: default; }
 .obs-ribbon__project-name {
   max-width: 180px;
   overflow: hidden;
