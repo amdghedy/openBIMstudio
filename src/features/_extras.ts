@@ -5,6 +5,8 @@ import { setupRevisionCloud } from "./revision-cloud";
 import { setupDraftingBridge } from "./drafting-bridge";
 import { setupMepJointHealer } from "./mep-joint-healer";
 import { setupModifyLive } from "./modify-live";
+// Side-effect import: registers the sheet-index palette command.
+import "./sheet-index-command";
 
 let installed = false;
 
