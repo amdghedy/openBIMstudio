@@ -156,6 +156,19 @@ export function revokeKbCsdRule(profile: KbCsdRuleProfile, ruleId: string): KbCs
   return updateKbCsdRule(profile, ruleId, { approval: "draft", approvedBy: undefined, approvedAt: undefined } as Partial<KbCsdRule>);
 }
 
+/**
+ * The profile a project save should store, given whatever the CSD panel holds.
+ *
+ * A profile with no rules is still project data: its header (name,
+ * jurisdiction, revision) is what the panel's "Save header" button edits, and
+ * an empty rules list is a legitimate state for a project that has not adopted
+ * clearances yet. Only a non-profile is dropped.
+ */
+export function profileForPersistence(profile: KbCsdRuleProfile | null | undefined): KbCsdRuleProfile | undefined {
+  if (!profile || !Array.isArray(profile.rules)) return undefined;
+  return profile;
+}
+
 export interface KbCsdProfileStats {
   total: number;
   approved: number;
