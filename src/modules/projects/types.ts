@@ -291,6 +291,23 @@ export interface TitleblockDef {
   fields: { key: string; label: string; value: string }[];
 }
 
+/**
+ * One issued drawing transmittal. The sheet rows are snapshots taken when the
+ * set went out, so a later renumber or revision never rewrites the history.
+ */
+export interface TransmittalRecord {
+  id: string;
+  issuedAt: string; // ISO timestamp
+  issuedTo: string;
+  issuedBy: string;
+  note: string;
+  format: "csv" | "html";
+  sheetCount: number;
+  /** Sheets that were not at a recorded revision when this one went out. */
+  outstanding: number;
+  sheets: { sheetId: string; number: string; name: string; revision: string }[];
+}
+
 // ── Automation rules ──────────────────────────────────────────────────────
 export interface AutomationRule {
   id: string;
@@ -377,6 +394,8 @@ export interface ProjectDoc {
   /** Production sheets. */
   sheets?: SheetDef[];
   titleblocks?: TitleblockDef[];
+  /** Issued transmittals — what went out, to whom, with which revisions. */
+  transmittals?: TransmittalRecord[];
   /** In-memory module stores (model groups, scope boxes, view filters, keynotes), keyed by module. */
   moduleState?: Record<string, unknown>;
   /** View templates + bindings, revisions + clouds (documentation system). */

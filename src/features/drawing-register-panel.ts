@@ -14,6 +14,12 @@ import { buildDrawingRegister, registerToCSV, registerToHTML, type DrawingRegist
 import { getSheet, listSheets, updateViewport } from "../modules/sheets/sheets";
 import { recordRevisionForSheets, sheetsNeedingRevision } from "../modules/revisions/currency";
 import { registerCommand } from "./command-palette";
+import { promptLine } from "./form-modal";
+import {
+  listTransmittals,
+  loadTransmittalLog,
+  recordTransmittal,
+} from "../modules/sheets/transmittal-log";
 
 const CURRENCY_STYLE: Record<string, { bg: string; fg: string; title: string }> = {
   current: {
@@ -59,6 +65,59 @@ function scaleCell(r: DrawingRegisterRow): string {
                 </span>`;
 }
 
+function esc(s: string): string {
+  return String(s ?? "").replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" } as Record<string, string>)[c]);
+}
+
+function transmittalWhen(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** Issued-transmittal history, newest first. Empty state explains itself. */
+function historyHtml(): string {
+  const log = listTransmittals();
+  if (!log.length) {
+    return `<div style="color:#94a3b8; font-size:13px; padding:8px 0;">
+      No transmittals issued yet. "Issue transmittal" records one here, with the sheets and revisions that went out.
+    </div>`;
+  }
+  return log
+    .slice(0, 20)
+    .map((r) => {
+      const revs = [...new Set(r.sheets.map((x) => x.revision).filter(Boolean))].join(", ");
+      return `<div style="display:flex; gap:10px; align-items:baseline; padding:6px 0; border-bottom:1px solid #334155; font-size:13px;">
+        <span style="color:#94a3b8; min-width:120px;">${esc(transmittalWhen(r.issuedAt))}</span>
+        <span style="font-weight:600; min-width:130px;">${esc(r.issuedTo)}</span>
+        <span>${r.sheetCount} sheet${r.sheetCount === 1 ? "" : "s"}</span>
+        ${revs ? `<span style="color:#94a3b8;">${esc(revs)}</span>` : ""}
+        ${r.outstanding ? `<span style="color:#fca5a5;">${r.outstanding} stale at issue</span>` : `<span style="color:#6ee7b7;">all current</span>`}
+        ${r.note ? `<span style="color:#94a3b8;">${esc(r.note)}</span>` : ""}
+      </div>`;
+    })
+    .join("");
+}
+
+function transmittalLogCsv(): string {
+  const rows = [["issued_at", "issued_to", "issued_by", "format", "sheet_count", "stale_at_issue", "sheets", "note"]];
+  for (const r of listTransmittals()) {
+    rows.push([
+      r.issuedAt,
+      r.issuedTo,
+      r.issuedBy,
+      r.format,
+      String(r.sheetCount),
+      String(r.outstanding),
+      r.sheets.map((s) => `${s.number} ${s.name} (${s.revision})`).join("; "),
+      r.note,
+    ]);
+  }
+  return rows.map((row) => row.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+}
+
 function toast(message: string, kind: "success" | "error" = "success") {
   window.dispatchEvent(new CustomEvent("obs-toast", { detail: { message, kind } }));
 }
@@ -66,6 +125,7 @@ function toast(message: string, kind: "success" | "error" = "success") {
 export function openDrawingRegisterPanel(): void {
   const existing = document.getElementById("obs-drawing-register-modal");
   if (existing) existing.remove();
+  loadTransmittalLog();
 
   const sheets = listSheets();
   const rows = buildDrawingRegister(sheets);
@@ -107,6 +167,7 @@ export function openDrawingRegisterPanel(): void {
     <div style="padding: 12px 20px; background: #0f172a; border-bottom: 1px solid #334155; display: flex; gap: 12px; align-items: center;">
       <button id="obs-reg-csv-btn" style="background: #334155; color: #f8fafc; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 13px;">Export CSV</button>
       <button id="obs-reg-html-btn" style="background: #334155; color: #f8fafc; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 13px;">Export Transmittal HTML</button>
+      <button id="obs-reg-issue-btn" title="Record this set as an issued transmittal, then download the transmittal HTML" style="background: #0f766e; color: #f8fafc; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 600;">Issue transmittal…</button>
       <button id="obs-reg-bump-all" ${outstanding ? "" : "disabled"} style="background: ${outstanding ? "#1d4ed8" : "#334155"}; color: ${outstanding ? "#fff" : "#94a3b8"}; border: none; padding: 6px 12px; border-radius: 6px; cursor: ${outstanding ? "pointer" : "not-allowed"}; font-size: 13px; font-weight: 600;">
         Record revision for ${outstanding} sheet${outstanding === 1 ? "" : "s"}
       </button>
@@ -162,6 +223,14 @@ export function openDrawingRegisterPanel(): void {
             .join("")}
         </tbody>
       </table>
+
+      <div style="margin-top:18px; border-top:1px solid #334155; padding-top:12px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
+          <h3 style="margin:0; font-size:14px; font-weight:600; color:#e2e8f0;">Issued transmittals</h3>
+          <button id="obs-reg-log-csv" style="background:#334155; color:#f8fafc; border:none; padding:4px 10px; border-radius:6px; cursor:pointer; font-size:12px;">Export history CSV</button>
+        </div>
+        <div id="obs-reg-history">${historyHtml()}</div>
+      </div>
     </div>
   `;
 
@@ -169,6 +238,33 @@ export function openDrawingRegisterPanel(): void {
   document.body.appendChild(overlay);
 
   card.querySelector("#obs-reg-close-btn")?.addEventListener("click", () => overlay.remove());
+
+  // Issue: prompt for the recipient, record the snapshot, then hand over the
+  // transmittal HTML. The record is written even if the download is blocked,
+  // because the point of the log is what was issued, not what was saved.
+  card.querySelector("#obs-reg-issue-btn")?.addEventListener("click", () => {
+    void promptLine("Issue transmittal", "Issued to (name / company)", "").then((to) => {
+      if (to == null) return;
+      recordTransmittal({
+        issuedTo: to,
+        format: "html",
+        outstanding,
+        sheets: rows.map((r) => ({
+          sheetId: r.sheetId,
+          number: r.sheetNumber,
+          name: r.sheetName,
+          revision: r.currentRevision,
+        })),
+      });
+      downloadFile(registerToHTML(rows), "transmittal.html", "text/html");
+      toast(`Transmittal recorded — ${rows.length} sheet${rows.length === 1 ? "" : "s"}`);
+      openDrawingRegisterPanel();
+    });
+  });
+
+  card.querySelector("#obs-reg-log-csv")?.addEventListener("click", () => {
+    downloadFile(transmittalLogCsv(), "transmittal-history.csv", "text/csv");
+  });
 
   card.querySelector("#obs-reg-csv-btn")?.addEventListener("click", () => {
     const csv = registerToCSV(rows);
