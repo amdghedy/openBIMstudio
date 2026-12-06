@@ -13,6 +13,10 @@ import {
   removeViewport,
   createDefaultSheetSet,
   ensureDefaultTitleblock,
+  getTitleblock,
+  listTitleblocks,
+  updateTitleblock,
+  cloneTitleblock,
   bootSheetsStore,
   insertSheet,
   onSheetsChange,
@@ -34,6 +38,9 @@ import { uiAlert } from "../core/notify";
 let panel: HTMLElement | null = null;
 let visible = false;
 let activeId: string | null = null;
+// Title-block editor disclosure state, kept across re-renders so editing a
+// field does not collapse the section under the cursor.
+let tbOpen = false;
 
 function esc(s: string) {
   return s.replace(/[&<>"']/g, (c) =>
@@ -115,6 +122,40 @@ function render() {
   panel.querySelector("[data-sheet-size]")?.addEventListener("change", paperChanged);
   panel.querySelector("[data-sheet-orient]")?.addEventListener("change", paperChanged);
 
+  panel.querySelector(".obs-sheets__tb")?.addEventListener("toggle", (e) => {
+    tbOpen = (e.target as HTMLDetailsElement).open;
+  });
+
+  // Title-block field edits: one undo step per committed change (change fires
+  // on blur/Enter, so a re-render never lands mid-word). The store persists on
+  // notify(), and updateTitleblock() bumps the sheets that use the block so
+  // previews and the exported SVG/PDF pick the new values up.
+  panel.querySelectorAll("[data-tbf]").forEach((el) => {
+    el.addEventListener("change", () => {
+      const cur = activeId ? getSheet(activeId) : undefined;
+      const tb = cur ? getTitleblock(cur.titleblockId) : undefined;
+      if (!tb) return;
+      const idx = Number((el as HTMLElement).dataset.tbf);
+      const part = (el as HTMLElement).dataset.tbfPart as "label" | "value" | undefined;
+      if (!part || !Number.isFinite(idx) || !tb.fields[idx]) return;
+      const next = (el as HTMLInputElement).value;
+      if (tb.fields[idx][part] === next) return;
+      const before = cloneTitleblock(tb).fields.map((f) => ({ ...f }));
+      const fields = tb.fields.map((f, i) => (i === idx ? { ...f, [part]: next } : { ...f }));
+      updateTitleblock(tb.id, { fields });
+      const after = getTitleblock(tb.id);
+      if (after) {
+        const afterFields = after.fields.map((f) => ({ ...f }));
+        history.push({
+          label: `Edit title block ${part}`,
+          apply: () => { updateTitleblock(tb.id, { fields: afterFields.map((f) => ({ ...f })) }); render(); },
+          revert: () => { updateTitleblock(tb.id, { fields: before.map((f) => ({ ...f })) }); render(); },
+        });
+      }
+      render();
+    });
+  });
+
   panel.querySelectorAll("[data-act]").forEach((el) => {
     const act = (el as HTMLElement).dataset.act!;
     const id = (el as HTMLElement).dataset.id;
@@ -173,6 +214,16 @@ function render() {
           if (activeId === id) activeId = null;
           render();
         });
+        return;
+      }
+      if (act === "tb-attach" && activeId) {
+        const tb = listTitleblocks()[0] ?? ensureDefaultTitleblock();
+        const before = cloneSheet(active!);
+        updateSheet(activeId, { titleblockId: tb.id });
+        const after = getSheet(activeId);
+        pushSheetChange("Attach title block", before, after ? cloneSheet(after) : null);
+        tbOpen = true;
+        render();
         return;
       }
       if (act === "add-vp" && activeId) {
@@ -274,8 +325,52 @@ function renderActive(s: SheetDef) {
             <button type="button" data-act="rm-vp" data-vpid="${esc(v.id)}">×</button>
           </li>`).join("")}
       </ul>
+      ${titleblockEditor(s)}
     </div>
   `;
+}
+
+/**
+ * Editable title-block fields for the active sheet. The sheet's own
+ * TitleblockDef is what titleblockRows() prints (SVG and PDF), so editing a
+ * label or value here changes the printed sheet; the store persists it in the
+ * session mirror and in the project file. Rows whose printed value is not the
+ * stored one say so: Scale comes from the placed viewports, a blank Date prints
+ * today, and the sheet number/name rows are printed as the sheet identity line.
+ */
+function titleblockEditor(s: SheetDef): string {
+  const tb = getTitleblock(s.titleblockId);
+  if (!tb) {
+    return `
+      <div class="obs-sheets__tb">
+        <div class="obs-sheets__tb-head">Title block</div>
+        <div class="obs-sheets__hint">This sheet has no title block record, so it prints the built-in default fields and they cannot be edited.</div>
+        <button type="button" data-act="tb-attach">Use the standard title block</button>
+      </div>`;
+  }
+  const rows = tb.fields.map((f, i) => {
+    const key = (f.label || "").trim().toLowerCase();
+    const note =
+      key === "scale"
+        ? "value printed from the placed viewports"
+        : key === "date"
+          ? "leave blank to print today's date"
+          : key === "sheet no." || key === "sheet no" || key === "sheet name"
+            ? "printed as the sheet number/name line"
+            : "";
+    return `
+      <div class="obs-sheets__tb-row">
+        <input class="obs-sheets__tb-label" data-tbf="${i}" data-tbf-part="label" value="${esc(f.label)}" aria-label="Title block field label" title="Field label">
+        <input class="obs-sheets__tb-value" data-tbf="${i}" data-tbf-part="value" value="${esc(f.value)}" aria-label="${esc(f.label || "Field")} value" placeholder="—"${key === "scale" ? " disabled" : ""}>
+        ${note ? `<span class="obs-sheets__tb-note">${esc(note)}</span>` : ""}
+      </div>`;
+  }).join("");
+  return `
+    <details class="obs-sheets__tb" data-tb-id="${esc(tb.id)}"${tbOpen ? " open" : ""}>
+      <summary class="obs-sheets__tb-head">Title block fields <span class="obs-sheets__meta">${esc(tb.name)}</span></summary>
+      <div class="obs-sheets__tb-rows">${rows}</div>
+      <div class="obs-sheets__hint">These values print in the sheet title block, in the SVG and the PDF export.</div>
+    </details>`;
 }
 
 function ensurePanel() {
@@ -292,6 +387,16 @@ function ensurePanel() {
   const style = document.createElement("style");
   style.textContent = `
     .obs-sheets__hint { font-size:11px; color:#94a3b8; margin-bottom:10px; }
+    .obs-sheets__tb { margin-top:10px; border:1px solid #334155; border-radius:8px; padding:6px 8px; background:#182031; }
+    .obs-sheets__tb-head { font-size:12px; font-weight:600; color:#e2e8f0; cursor:pointer; }
+    .obs-sheets__tb-head .obs-sheets__meta { font-weight:400; color:#94a3b8; }
+    .obs-sheets__tb-rows { display:flex; flex-direction:column; gap:4px; margin:8px 0 6px; }
+    .obs-sheets__tb-row { display:grid; grid-template-columns:96px 1fr; gap:4px; align-items:center; }
+    .obs-sheets__tb-row input { background:#0f172a; color:#e2e8f0; border:1px solid #334155; border-radius:4px; padding:3px 5px; font-size:11px; min-width:0; }
+    .obs-sheets__tb-row input:focus { outline:1px solid #38bdf8; border-color:#38bdf8; }
+    .obs-sheets__tb-row input:disabled { color:#94a3b8; background:#111827; }
+    .obs-sheets__tb-note { grid-column:1 / -1; font-size:10px; color:#94a3b8; }
+    .obs-sheets__tb button { background:#334155; border:1px solid #475569; color:#e2e8f0; border-radius:6px; padding:4px 8px; cursor:pointer; font-size:12px; }
     .obs-sheets__toolbar { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; }
     .obs-sheets__toolbar button {
       background:#334155; border:1px solid #475569; color:#e2e8f0; border-radius:6px;

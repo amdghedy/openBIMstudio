@@ -541,7 +541,8 @@
     "test:plan-extras-view": "node tests/run-tests.mjs plan-extras-view.test.cjs",
     "test:project-activity": "node tests/project-activity.test.cjs",
     "test:model-activity": "tsx tests/model-activity-tracking.test.ts",
-    "test:save-as-project": "node tests/save-as-project.test.cjs"
+    "test:save-as-project": "node tests/save-as-project.test.cjs",
+    "test:titleblock-fields": "node tests/titleblock-fields.test.cjs"
   },
   "dependencies": {
     "@emotion/react": "^11.11.4",
