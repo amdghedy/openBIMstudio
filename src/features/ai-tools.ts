@@ -80,6 +80,16 @@ export const TOOLS: ToolDef[] = [
     parameters: { type: "object", properties: {} },
   },
   {
+    name: "get_project_brief",
+    description:
+      "Returns what the open project contains, as facts: project name/units/status, " +
+      "authored element count by type, levels, sheets with their titleblocks, " +
+      "revision count and latest revision, and issue totals. Call this before " +
+      "answering any question about project scope, contents, drawings or status; " +
+      "never estimate those numbers.",
+    parameters: { type: "object", properties: {} },
+  },
+  {
     name: "list_commands",
     description:
       "Lists every command registered in the app. Each entry has an id, " +
@@ -450,6 +460,7 @@ export async function executeTool(call: ToolCall): Promise<ToolResult> {
   try {
     switch (call.name) {
       case "get_app_state": return { ok: true, data: await getAppState() };
+      case "get_project_brief": return await getProjectBriefTool();
       case "list_commands": return { ok: true, data: listCommands().map(cmdToBrief) };
       case "run_command": return await runCommandTool(String(call.args.id ?? ""));
 
@@ -829,6 +840,24 @@ async function runClashTestTool(_args: Record<string, any>): Promise<ToolResult>
     return { ok: true, data: { clashes: clash.getClashCount?.() ?? 0 } };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/**
+ * Project-level facts for the assistant. Deterministic: it reads the stores the
+ * UI reads, so an answer about "how many walls / which sheets / what revision"
+ * is quoted from the project instead of estimated.
+ */
+async function getProjectBriefTool(): Promise<ToolResult> {
+  try {
+    const brief = await import("../modules/ai/project-brief");
+    const facts = await brief.collectProjectBrief();
+    return {
+      ok: true,
+      data: { ...brief.briefFactsForTool(facts), text: brief.formatProjectBrief(facts) },
+    };
+  } catch (e) {
+    return { ok: false, error: `Project brief unavailable: ${e instanceof Error ? e.message : String(e)}` };
   }
 }
 

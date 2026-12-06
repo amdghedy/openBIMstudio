@@ -3758,6 +3758,15 @@
       "verifiedScenarios": []
     },
     {
+      "id": "project.brief",
+      "name": "AI — Project brief",
+      "discipline": "Project",
+      "module": "src/features/project-brief-panel.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
       "id": "project.home",
       "name": "Home screen",
       "discipline": "Project",

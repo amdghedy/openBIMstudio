@@ -282,6 +282,13 @@ Site components/topography plus daylight, energy and generative-design analysis.
       "site-components",
       "site-topo"
     ]
+  },
+  {
+    "name": "AI assistant and project intelligence",
+    "purpose": "Deterministic project facts the AI assistant reads (project brief), provider/tool plumbing and privacy gates. The brief itself calls no model: it reports what the project holds so an answer about scope, sheets or revisions is quoted, not guessed.",
+    "directories": [
+      "ai"
+    ]
   }
 ]
 ```
