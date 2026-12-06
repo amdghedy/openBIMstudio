@@ -540,6 +540,7 @@
     "test:plan-graphics-toggles": "node tests/run-tests.mjs plan-graphics-toggles.test.cjs",
     "test:plan-extras-view": "node tests/run-tests.mjs plan-extras-view.test.cjs",
     "test:project-activity": "node tests/project-activity.test.cjs",
+    "test:model-activity": "tsx tests/model-activity-tracking.test.ts",
     "test:save-as-project": "node tests/save-as-project.test.cjs"
   },
   "dependencies": {
