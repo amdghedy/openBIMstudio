@@ -1461,6 +1461,7 @@ async function runTask(t: ImportTask) {
           t.elapsedMs = performance.now() - t0;
           t.status = cancelRequested || msg.toLowerCase().includes("cancel") ? "cancelled" : "failed";
           t.phase = t.status === "cancelled" ? "cancelled by user" : "failed";
+          console.error(`[importer] ${t.file.name} · ${t.sizeMB.toFixed(0)} MB · parts conversion failed:`, err);
           t.error = t.status === "cancelled"
             ? undefined
             : `This IFC is ${t.sizeMB.toFixed(0)} MB and was being converted in parts. ` +
