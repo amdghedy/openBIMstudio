@@ -1427,21 +1427,47 @@ async function runTask(t: ImportTask) {
       // Refuse StreamMeshes when the file is above the realistic WASM ceiling.
       // Attempting it ends in bad_alloc / Aborted and a dead tab — hand off to FRAG.
       if (t.sizeMB > safeMb) {
-        t.status = "skipped";
+        // Too large for one in-tab StreamMeshes conversion — but not too large
+        // to open. The splitter converts the file in parts (150 MB by default),
+        // links each part as it lands and releases that part's bytes, so memory
+        // stays bounded and the model arrives. This used to skip the file with
+        // "over browser mesh limit (~N MB)" and tell the user to go convert it
+        // by hand, which read as "the app cannot open this model" — the parts
+        // path below opens it.
+        t.status = "converting";
         t.progress = 0;
-        t.phase = `skipped — over browser mesh limit (~${safeMb} MB)`;
-        t.error =
-          `This IFC is ${t.sizeMB.toFixed(0)} MB. In-browser web-ifc StreamMeshes usually runs out of memory ` +
-          `above ~${safeMb} MB (console: bad_alloc / Aborted). ` +
-          `Use Insert → IFC→FRAG (Convert & link), or link a pre-built .frag file.`;
-        t.elapsedMs = performance.now() - t0;
+        t.phase = `splitting into parts of about ${splitPartSizeMB()} MB and converting each…`;
         refreshTaskRow(t);
-        try { offerLargeIfcRecovery([t.file]); } catch { /* */ }
+        loader?.set?.(`Splitting ${t.file.name} and converting each part…`, 0.15);
         try {
-          const { showIfcToFragPanel, forceAutoLink } = await import("./ifc-to-frag");
-          forceAutoLink(true);
-          showIfcToFragPanel();
-        } catch { /* */ }
+          const { convertLargeIfcInParts } = await import("./ifc-to-frag");
+          const summary = await convertLargeIfcInParts(t.file, (pct, phase) => {
+            t.progress = Math.max(0, Math.min(99, Math.round(pct)));
+            t.phase = phase;
+            t.elapsedMs = performance.now() - t0;
+            refreshTaskRow(t);
+            loader?.set?.(`${phase} · ${t.progress}%`, 0.15 + 0.7 * (t.progress / 100));
+          });
+          t.progress = 100;
+          t.status = "done";
+          t.phase = summary.parts > 1
+            ? `done · split into ${summary.parts} parts and linked · ${summary.schema}`
+            : `done · linked · ${summary.schema}`;
+          t.elapsedMs = performance.now() - t0;
+          refreshTaskRow(t);
+          console.log(`[importer] ${t.file.name} · ${t.sizeMB.toFixed(0)} MB · converted and linked in ${summary.parts} part(s)`);
+        } catch (err: any) {
+          const msg = errorMessage(err);
+          t.elapsedMs = performance.now() - t0;
+          t.status = cancelRequested || msg.toLowerCase().includes("cancel") ? "cancelled" : "failed";
+          t.phase = t.status === "cancelled" ? "cancelled by user" : "failed";
+          t.error = t.status === "cancelled"
+            ? undefined
+            : `This IFC is ${t.sizeMB.toFixed(0)} MB and was being converted in parts. ` +
+              `${msg}. The parts that finished are linked already; convert the rest offline with ` +
+              `"node --max-old-space-size=8192 scripts/ifc-to-frag.mjs <file.ifc>" and use Insert → Link FRAG.`;
+          refreshTaskRow(t);
+        }
         return;
       }
 

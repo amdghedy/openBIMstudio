@@ -377,6 +377,51 @@ export async function queueFiles(files: File[]) {
   }
 }
 
+/**
+ * Convert an IFC that is too large for one in-tab conversion: split it into
+ * parts, convert each part, and link each part as it lands. Memory stays
+ * bounded by one part at a time (the part's source bytes are released as soon
+ * as its FRAG is written), so a model of any size the disk and the splitter can
+ * handle is opened the same way a small one is.
+ *
+ * Used by the import queue when a file exceeds the single-conversion ceiling:
+ * the queue used to skip such a file and ask the user to convert it by hand.
+ * Returns the number of parts and the schema it detected.
+ */
+export async function convertLargeIfcInParts(
+  file: File,
+  onProgress?: (pct: number, phase: string) => void,
+): Promise<{ parts: number; schema: string }> {
+  const previousAutoLink = autoLinkAfterConvert;
+  autoLinkAfterConvert = true;
+  let linked = 0;
+  try {
+    const result = await convertIfcToFragBytes(file, {
+      // The caller already decided this file must be converted; the per-part
+      // conversion is what keeps it inside the heap.
+      force: true,
+      onProgress: (pct, phase) => {
+        try { onProgress?.(pct, phase); } catch { /* a bad progress hook must not stop the conversion */ }
+      },
+      onPart: async (p) => {
+        linked = p.index;
+        await linkFragBytes(p.frag, p.fileName);
+      },
+    });
+    if (result.split) {
+      return { parts: result.parts?.length || linked || 1, schema: result.schema };
+    }
+    // The heap check let it through as one conversion: link it like the panel does.
+    if (result.frag && result.frag.byteLength) {
+      await linkFragBytes(result.frag, result.fileName);
+      return { parts: 1, schema: result.schema };
+    }
+    return { parts: linked || 1, schema: result.schema };
+  } finally {
+    autoLinkAfterConvert = previousAutoLink;
+  }
+}
+
 async function processJobs() {
   if (running) return;
   running = true;
