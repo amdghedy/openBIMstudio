@@ -31,6 +31,19 @@ export const SESSION_ELEMENTS_KEY = "obs.session.elements.v1";
  *  keys so a too-large geometry mirror never costs a session its levels. */
 export const SESSION_LEVELS_KEY = "obs.session.levels.v1";
 export const SESSION_GRIDS_KEY = "obs.session.grids.v1";
+/** Plan-view work is project data too: dimensions, annotations, 2D regions,
+ *  dimension locks and parametric constraints only live in the project
+ *  document, so a session with no project open used to lose all of it on a
+ *  reload while the geometry came back. One key each, so a too-large mirror
+ *  never costs the session its other plan data. */
+export const SESSION_PLAN_DIMS_KEY = "obs.session.plandims.v1";
+export const SESSION_PLAN_ANNO_KEY = "obs.session.plananno.v1";
+export const SESSION_PLAN_REGIONS_KEY = "obs.session.planregions.v1";
+export const SESSION_DIMLOCKS_KEY = "obs.session.dimlocks.v1";
+export const SESSION_CONSTRAINTS_KEY = "obs.session.constraints.v1";
+/** Ceiling for one plan-data mirror. localStorage is ~5 MB per origin and the
+ *  geometry mirror may already hold 2.5 MB of it. */
+export const SESSION_PLAN_MAX_BYTES = 500_000;
 /** Ceiling for the serialized mirror. localStorage is ~5 MB per origin; leave room for the other mirrors. */
 export const SESSION_ELEMENTS_MAX_BYTES = 2_500_000;
 const MIRROR_DEBOUNCE_MS = 1500;
@@ -45,6 +58,7 @@ export interface SessionElementsMirror {
 export type MirrorWriteStatus = "saved" | "empty" | "too-big" | "unavailable";
 
 let warnedTooBig = false;
+let warnedPlanTooBig = false;
 let warnedUnavailable = false;
 /** Set once this boot put mirrored state back, so the late fallback step
  *  never hydrates a second time over a live session. */
@@ -288,9 +302,11 @@ export async function setupSessionElementsMirror(): Promise<() => void> {
         if (getCurrentProject()) {
           clearMirroredElements();
           clearMirroredDatums();
+          clearMirroredPlanData();
         } else {
           mirrorAuthoredElements();
           void mirrorSessionDatums();
+          void mirrorSessionPlanData();
         }
       } catch { /* best effort — the project save path still covers a real project */ }
     }, MIRROR_DEBOUNCE_MS);
@@ -304,6 +320,162 @@ export async function setupSessionElementsMirror(): Promise<() => void> {
   };
 }
 
+/** Write one plan-data mirror (any JSON value: a list, or an object for the
+ *  annotation store). Same contract as the geometry mirror: an empty value
+ *  clears the key, an oversized one clears it and says so once, and nothing
+ *  ever throws. */
+function mirrorJsonValue(key: string, value: unknown, now: number): MirrorWriteStatus {
+  const ls = storage();
+  if (!ls) return "unavailable";
+  const isEmpty = value === null || value === undefined
+    || (Array.isArray(value) && value.length === 0)
+    || (typeof value === "object" && !Array.isArray(value) && Object.keys(value as object).length === 0);
+  if (isEmpty) {
+    try { ls.removeItem(key); } catch { /* */ }
+    return "empty";
+  }
+  let json: string;
+  try {
+    json = JSON.stringify({ version: MIRROR_VERSION, at: now, value });
+  } catch {
+    return "unavailable";
+  }
+  if (json.length > SESSION_PLAN_MAX_BYTES) {
+    try { ls.removeItem(key); } catch { /* */ }
+    if (!warnedPlanTooBig) {
+      warnedPlanTooBig = true;
+      toast("warn", `This session's plan annotations and dimensions are too large to keep across a reload ` +
+        `(${(json.length / 1_000_000).toFixed(1)} MB). Save it as a project to keep it — a reload will discard it.`);
+    }
+    return "too-big";
+  }
+  try {
+    ls.setItem(key, json);
+    return "saved";
+  } catch {
+    return "unavailable";
+  }
+}
+
+/** One mirrored plan-data value, or null when absent or unreadable. */
+export function readMirroredJsonValue(key: string): unknown | null {
+  const ls = storage();
+  if (!ls) return null;
+  let raw: string | null = null;
+  try { raw = ls.getItem(key); } catch { return null; }
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as { version?: number; value?: unknown };
+    if (!parsed || parsed.version !== MIRROR_VERSION) return null;
+    return parsed.value ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Mirror the session's plan-view work: dimensions, annotations, 2D regions,
+ * dimension locks and parametric constraints. Every store is optional — a
+ * module that is not loaded contributes an empty mirror rather than an error.
+ */
+export interface PlanMirrorSources {
+  /** Feature registry to read from. Defaults to ctx.features; tests pass a stub. */
+  features?: any;
+  /** Constraint export. Defaults to the parametric store; tests pass a stub. */
+  exportConstraints?: () => unknown;
+}
+
+export async function mirrorSessionPlanData(
+  now: number = Date.now(),
+  sources: PlanMirrorSources = {},
+): Promise<Record<string, MirrorWriteStatus>> {
+  const out: Record<string, MirrorWriteStatus> = {};
+  let f: any = sources.features ?? {};
+  if (!sources.features) {
+    try { f = (await import("../../core/context")).ctx.features; } catch { f = {}; }
+  }
+  try { out.planDims = mirrorJsonValue(SESSION_PLAN_DIMS_KEY, f.planDims?.serialize?.() ?? null, now); }
+  catch { out.planDims = "unavailable"; }
+  try { out.planAnno = mirrorJsonValue(SESSION_PLAN_ANNO_KEY, f.planAnno?.serialize?.() ?? null, now); }
+  catch { out.planAnno = "unavailable"; }
+  try { out.planRegions = mirrorJsonValue(SESSION_PLAN_REGIONS_KEY, f.planRegions?.serialize?.() ?? null, now); }
+  catch { out.planRegions = "unavailable"; }
+  try { out.dimLocks = mirrorJsonValue(SESSION_DIMLOCKS_KEY, f.authoring?.getDimLocks?.() ?? null, now); }
+  catch { out.dimLocks = "unavailable"; }
+  try {
+    const cons = sources.exportConstraints
+      ? sources.exportConstraints()
+      : (await import("../parametric-constraints/types")).exportConstraints();
+    out.constraints = mirrorJsonValue(SESSION_CONSTRAINTS_KEY, cons, now);
+  } catch { out.constraints = "unavailable"; }
+  return out;
+}
+
+/** Drop every mirrored plan-data key (a project is authoritative from then on). */
+export function clearMirroredPlanData(): void {
+  const ls = storage();
+  if (!ls) return;
+  for (const key of [SESSION_PLAN_DIMS_KEY, SESSION_PLAN_ANNO_KEY, SESSION_PLAN_REGIONS_KEY, SESSION_DIMLOCKS_KEY, SESSION_CONSTRAINTS_KEY]) {
+    try { ls.removeItem(key); } catch { /* */ }
+  }
+}
+
+/**
+ * Boot: put the session's plan-view work back, but only when no project
+ * opened. Restores through the same APIs a project open uses, so a mirrored
+ * session behaves exactly like a reopened project.
+ */
+export async function hydrateSessionPlanData(
+  opts: { features?: any; projectOpen?: boolean; importConstraints?: (value: unknown) => number } = {},
+): Promise<{ dims: number; anno: number; regions: number; dimLocks: number; constraints: number }> {
+  const none = { dims: 0, anno: 0, regions: 0, dimLocks: 0, constraints: 0 };
+  if (opts.projectOpen !== undefined) {
+    if (opts.projectOpen) return none;
+  } else {
+    const { getCurrentProject } = await import("./projects");
+    if (getCurrentProject()) return none;
+  }
+  const dims = readMirroredJsonValue(SESSION_PLAN_DIMS_KEY);
+  const anno = readMirroredJsonValue(SESSION_PLAN_ANNO_KEY);
+  const regions = readMirroredJsonValue(SESSION_PLAN_REGIONS_KEY);
+  const locks = readMirroredJsonValue(SESSION_DIMLOCKS_KEY);
+  const cons = readMirroredJsonValue(SESSION_CONSTRAINTS_KEY);
+  if (!dims && !anno && !regions && !locks && !cons) return none;
+  const out = { ...none };
+  try {
+    const f: any = opts.features ?? (await import("../../core/context")).ctx.features;
+    if (Array.isArray(dims) && dims.length) {
+      if (typeof f.planDims?.load === "function") f.planDims.load(dims);
+      else f.pendingPlanDims = dims;
+      out.dims = dims.length;
+    }
+    if (anno && typeof anno === "object") {
+      if (typeof f.planAnno?.load === "function") f.planAnno.load(anno);
+      else f.pendingPlanAnno = anno;
+      out.anno = Array.isArray((anno as any).annotations) ? (anno as any).annotations.length : 1;
+    }
+    if (Array.isArray(regions) && regions.length) {
+      if (typeof f.planRegions?.load === "function") f.planRegions.load(regions);
+      else f.pendingPlanRegions = regions;
+      out.regions = regions.length;
+    }
+    if (Array.isArray(locks) && locks.length) {
+      const restored = f.authoring?.setDimLocks?.(locks);
+      out.dimLocks = typeof restored === "number" ? restored : locks.length;
+    }
+    if (Array.isArray(cons) && cons.length) {
+      const importFn = opts.importConstraints
+        ?? (await import("../parametric-constraints/types")).importConstraints;
+      const n = importFn(cons);
+      out.constraints = typeof n === "number" ? n : cons.length;
+    }
+  } catch (e) {
+    console.warn("[session-elements] hydrating the mirrored plan data failed; starting without it", e);
+  }
+  if (out.dims || out.anno || out.regions || out.dimLocks || out.constraints) restoredThisBoot = true;
+  return out;
+}
+
 /** Test hook: write one small session list without loading the authoring scene. */
 export function mirrorSmallListForTest(key: string, records: unknown[], now: number): MirrorWriteStatus {
   return mirrorSmallList(key, records, now);
@@ -312,6 +484,7 @@ export function mirrorSmallListForTest(key: string, records: unknown[], now: num
 /** Test hook: forget the once-per-session warnings. */
 export function resetSessionElementsWarningsForTest(): void {
   warnedTooBig = false;
+  warnedPlanTooBig = false;
   warnedUnavailable = false;
   restoredThisBoot = false;
   listenerInstalled = false;
