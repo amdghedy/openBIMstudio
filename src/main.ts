@@ -103,6 +103,7 @@ import { setupWalkMode } from "./features/walk-mode";
 import { setupWalkMinimap } from "./features/walk-minimap";
 import { setupCommandPalette } from "./features/command-palette";
 import { setupCollaborationPanel } from "./features/collaboration-panel";
+import "./features/activity-panel";
 import { setupWorkshareLocks } from "./modules/collaboration/workshare-locks";
 import { setupSavedViews } from "./features/saved-views";
 import { setupCursorTracker } from "./features/cursor-tracker";

@@ -291,6 +291,24 @@ export interface TitleblockDef {
   fields: { key: string; label: string; value: string }[];
 }
 
+/** What kind of project event an activity entry records. */
+export type ActivityKind =
+  | "project-open"
+  | "project-save"
+  | "model-change"
+  | "revision-recorded"
+  | "sheet-issued"
+  | "share-link";
+
+/** One line in the project activity log: a summary written when it happened. */
+export interface ActivityEntry {
+  id: string;
+  at: string; // ISO timestamp
+  actor: string;
+  kind: ActivityKind;
+  summary: string;
+}
+
 // ── Automation rules ──────────────────────────────────────────────────────
 export interface AutomationRule {
   id: string;
@@ -377,6 +395,8 @@ export interface ProjectDoc {
   /** Production sheets. */
   sheets?: SheetDef[];
   titleblocks?: TitleblockDef[];
+  /** Project activity log — what happened to this project, in order. */
+  activity?: ActivityEntry[];
   /** In-memory module stores (model groups, scope boxes, view filters, keynotes), keyed by module. */
   moduleState?: Record<string, unknown>;
   /** View templates + bindings, revisions + clouds (documentation system). */
