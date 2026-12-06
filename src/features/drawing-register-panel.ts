@@ -11,7 +11,7 @@
  */
 
 import { buildDrawingRegister, registerToCSV, registerToHTML, type DrawingRegisterRow } from "../modules/sheets/sheet-register";
-import { listSheets } from "../modules/sheets/sheets";
+import { getSheet, listSheets, updateViewport } from "../modules/sheets/sheets";
 import { recordRevisionForSheets, sheetsNeedingRevision } from "../modules/revisions/currency";
 import { registerCommand } from "./command-palette";
 
@@ -146,6 +146,11 @@ export function openDrawingRegisterPanel(): void {
               <td style="padding: 8px;">${currencyCell(r)}</td>
               <td style="padding: 8px; text-align: end;">
                 ${
+                  r.scaleCheck === "fitted"
+                    ? `<button data-act="hold-scale" data-id="${r.sheetId}" title="Pin every viewport on this sheet to its paper scale, so the printed scale is the drawn scale" style="background: #334155; color: #f8fafc; border: none; padding: 4px 10px; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 600; margin-inline-end: 6px;">Hold scale</button>`
+                    : ""
+                }
+                ${
                   r.currency === "current"
                     ? ""
                     : `<button data-act="bump" data-id="${r.sheetId}" title="Record a revision that stamps this sheet's current content" style="background: #1d4ed8; color: #fff; border: none; padding: 4px 10px; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 600;">Bump rev</button>`
@@ -184,6 +189,23 @@ export function openDrawingRegisterPanel(): void {
   });
 
   card.addEventListener("click", (ev) => {
+    const hold = (ev.target as HTMLElement | null)?.closest?.("[data-act='hold-scale']") as HTMLElement | null;
+    if (hold) {
+      const sheet = getSheet(hold.dataset.id ?? "");
+      if (!sheet) return;
+      let n = 0;
+      for (const vp of sheet.viewports ?? []) {
+        if (updateViewport(sheet.id, vp.id, { fitMode: "scale" })) n++;
+      }
+      toast(
+        n
+          ? `${n} viewport(s) on ${sheet.number} now hold their paper scale`
+          : `${sheet.number} has no viewports to pin`,
+        n ? "success" : "error",
+      );
+      openDrawingRegisterPanel();
+      return;
+    }
     const btn = (ev.target as HTMLElement | null)?.closest?.("[data-act='bump']") as HTMLElement | null;
     if (!btn) return;
     const id = btn.dataset.id;
