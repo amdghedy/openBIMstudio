@@ -158,6 +158,7 @@
     "test:filled-regions": "node tests/filled-regions.test.cjs",
     "test:plan-poche": "node tests/plan-poche.test.cjs",
     "test:plan-openings-r7": "node tests/plan-openings-r7.test.cjs",
+    "test:plan-view-range-r10": "node tests/plan-view-range-r10.test.cjs",
     "test:section-elevation-doc": "node tests/section-elevation-doc.test.cjs",
     "test:section-authored-clip": "node tests/section-authored-clip.test.cjs",
     "test:schedule-sheet": "node tests/schedule-sheet.test.cjs",
@@ -538,6 +539,7 @@
     "test:bim-gaps-wiring": "node tests/bim-gaps-wiring.test.cjs",
     "test:plan-graphics-toggles": "node tests/run-tests.mjs plan-graphics-toggles.test.cjs",
     "test:plan-extras-view": "node tests/run-tests.mjs plan-extras-view.test.cjs",
+    "test:save-as-project": "node tests/save-as-project.test.cjs",
     "test:titleblock-fields": "node tests/titleblock-fields.test.cjs"
   },
   "dependencies": {
