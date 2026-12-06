@@ -1531,6 +1531,7 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       }),
       b("duct", "Coordinate Services", safe(() => openMepCsdPanel(), "MEP CSD coordination"), {
         title: "Pack the selected MEP runs into a corridor cross-section with the clearances you enter, and move them there in one undo step",
+      }),
       b("cable-tray", "Panel Cascade", safe(() => openMepDistributionPanel(), "MEP panel distribution cascade"), {
         title: "Link electrical panels into an upstream/downstream hierarchy and see each panel's rolled-up demand, feeder current and diagnostics",
       }),
