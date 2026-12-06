@@ -26,6 +26,14 @@ export interface RevisionRecord {
   status: RevisionStatus;
   sheetIds: string[]; // Specific sheets affected (or empty for project-wide)
   elementIds: string[]; // IDs of elements altered in this revision
+  /**
+   * Content fingerprint per sheet this revision covers, taken when the
+   * revision was recorded (see modules/sheets/sheet-fingerprint). A sheet
+   * whose current fingerprint no longer matches is stale and needs a new
+   * revision before it can be issued. Records made before fingerprints
+   * existed have no entry and read as "not stamped".
+   */
+  sheetFingerprints?: Record<string, string>;
   /** False hides the revision from tables/panels (kept, not deleted). */
   visible?: boolean;
 }
@@ -116,6 +124,7 @@ export function addRevisionRecord(data: Partial<RevisionRecord>): RevisionRecord
     status: data.status || "draft",
     sheetIds: data.sheetIds || [],
     elementIds: data.elementIds || [],
+    sheetFingerprints: { ...(data.sheetFingerprints ?? {}) },
     visible: data.visible ?? true,
   };
 
