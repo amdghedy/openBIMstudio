@@ -95,6 +95,7 @@ type ImportStatus =
   | "done" | "failed" | "cancelled" | "skipped";
 
 import { buildInteropReport, formatInteropReport, type IfcInteropReport } from "../modules/ifc-semantics/interop-report";
+import { reconstructFromStepBytes, type IfcMepReconstruction } from "../modules/mep/ifc-reconstruction";
 import { adoptGeorefFromIfcBytes } from "../modules/export/ifc-georef";
 import { buildImportFidelityReport } from "../modules/ifc-semantics/per-entity-report";
 import { openFidelityReportDialog } from "./fidelity-report-dialog";
@@ -130,6 +131,18 @@ function attachFidelity(report: IfcInteropReport | null, bytes: Uint8Array): Ifc
   return report;
 }
 
+/**
+ * Reconstruct MEP connectivity from the STEP text while the file is still in
+ * hand.
+ *
+ * The System Browser's imported-IFC section could only group by category,
+ * because the port graph was never recovered at import time. The text is
+ * already decoded for the interop report, so the reconstruction costs one more
+ * linear pass — but it holds the whole file as a string, so it is bounded: above
+ * MEP_RECONSTRUCTION_MAX_MB the import keeps the category grouping and says so.
+ */
+const attachMepReconstruction = reconstructFromStepBytes;
+
 interface ImportTask {
   uid: number;
   file: File;
@@ -145,6 +158,8 @@ interface ImportTask {
   elements?: number;
   /** Per-entity STEP inventory (ifc-import-export Phase 4 report). */
   interop?: IfcInteropReport;
+  /** MEP connectivity reconstructed from the file's port graph, kept for the System Browser. */
+  mep?: IfcMepReconstruction;
 }
 
 export type IfcSettings = {
@@ -1375,6 +1390,7 @@ async function runTask(t: ImportTask) {
         try {
           const cacheBytes = new Uint8Array(await t.file.arrayBuffer());
           t.interop = attachFidelity(buildInteropReport(t.file.name, cacheBytes), cacheBytes);
+          t.mep = attachMepReconstruction(cacheBytes) ?? undefined;
           adoptFileGeoref(t.file.name, cacheBytes);
         } catch { /* optional */ }
         refreshTaskRow(t);
@@ -1468,6 +1484,7 @@ async function runTask(t: ImportTask) {
       // Per-entity interop report: one linear scan of the STEP instance table,
       // plus the per-entity fidelity pass (#106) attached to the same report.
       try { t.interop = attachFidelity(buildInteropReport(t.file.name, bytes), bytes); } catch { /* optional */ }
+      t.mep = attachMepReconstruction(bytes) ?? undefined;
       adoptFileGeoref(t.file.name, bytes);
       refreshTaskRow(t);
 
@@ -2430,6 +2447,11 @@ export function setupImporter() {
     /** Interop reports of the last 50 imported IFC files (read-only). */
     interopReports: (): IfcInteropReport[] =>
       importQueue.map((t) => t.interop).filter(Boolean) as IfcInteropReport[],
+    /** MEP connectivity reconstructed at import, keyed by the loaded model id (read-only). */
+    mepReconstructions: (): Array<{ modelId?: string; file: string; reconstruction: IfcMepReconstruction }> =>
+      importQueue
+        .filter((t) => t.mep)
+        .map((t) => ({ modelId: t.modelId, file: t.file.name, reconstruction: t.mep as IfcMepReconstruction })),
   };
 
   console.log("[importer] ready · positioning modes + live offset control");

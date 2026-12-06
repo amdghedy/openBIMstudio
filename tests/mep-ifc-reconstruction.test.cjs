@@ -200,5 +200,31 @@ t("a file with no ports at all reconstructs nothing and says so", () => {
   assert.ok(r.diagnostics.some((d) => d.includes("no IfcDistributionPort")));
 });
 
+// ── reconstructFromStepBytes: the entry point the import path uses ──
+t("bytes entry point returns null for empty input", () => {
+  assert.equal(m.reconstructFromStepBytes(null), null);
+  assert.equal(m.reconstructFromStepBytes(new Uint8Array(0)), null);
+});
+
+t("bytes entry point returns null for a file that is not STEP", () => {
+  const notStep = new TextEncoder().encode("hello, not an ifc");
+  assert.equal(m.reconstructFromStepBytes(notStep), null);
+});
+
+t("bytes entry point decodes latin1 bytes and matches the text path", () => {
+  const text = twoDucts();
+  const bytes = new Uint8Array(Buffer.from(text, "latin1"));
+  const viaBytes = m.reconstructFromStepBytes(bytes);
+  const viaText = m.reconstructFromStepText(text);
+  assert.ok(viaBytes, "bytes path returned null for a valid STEP file");
+  assert.equal(viaBytes.counts.mepElements, viaText.counts.mepElements);
+  assert.equal(viaBytes.clusters.length, viaText.clusters.length);
+});
+
+t("bytes entry point refuses a file above the size bound instead of decoding it", () => {
+  const bytes = new Uint8Array(Buffer.from(twoDucts(), "latin1"));
+  assert.equal(m.reconstructFromStepBytes(bytes, 0), null, "an oversize file must not be decoded");
+});
+
 console.log(`\nmep-ifc-reconstruction: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
