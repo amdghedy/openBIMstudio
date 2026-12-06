@@ -2,11 +2,52 @@
  * Drawing Register Panel UI.
  *
  * Provides a formal drawing transmittal and sheet register table with CSV and HTML exports.
+ *
+ * Every row also says whether the sheet still matches the revision that covers
+ * it ("Revision currency"). A sheet that changed after its revision was
+ * recorded, or was never stamped, gets a "Bump rev" action that records a new
+ * revision carrying the sheet's current content fingerprint — so a transmittal
+ * can never quietly carry a stale sheet under an old revision label.
  */
 
 import { buildDrawingRegister, registerToCSV, registerToHTML, type DrawingRegisterRow } from "../modules/sheets/sheet-register";
 import { listSheets } from "../modules/sheets/sheets";
+import { recordRevisionForSheets, sheetsNeedingRevision } from "../modules/revisions/currency";
 import { registerCommand } from "./command-palette";
+
+const CURRENCY_STYLE: Record<string, { bg: string; fg: string; title: string }> = {
+  current: {
+    bg: "#064e3b",
+    fg: "#6ee7b7",
+    title: "Sheet content matches the revision that covers it",
+  },
+  stale: {
+    bg: "#7f1d1d",
+    fg: "#fca5a5",
+    title: "Sheet changed after its revision was recorded — record a new revision before issuing",
+  },
+  untracked: {
+    bg: "#78350f",
+    fg: "#fcd34d",
+    title: "The covering revision predates content fingerprints — record a revision to stamp it",
+  },
+  "never-issued": {
+    bg: "#78350f",
+    fg: "#fcd34d",
+    title: "No revision has ever covered this sheet",
+  },
+};
+
+function currencyCell(r: DrawingRegisterRow): string {
+  const s = CURRENCY_STYLE[r.currency] ?? CURRENCY_STYLE.untracked;
+  return `<span title="${s.title}" style="display:inline-block; padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: 700; background: ${s.bg}; color: ${s.fg};">
+                  ${r.currencyLabel}
+                </span>`;
+}
+
+function toast(message: string, kind: "success" | "error" = "success") {
+  window.dispatchEvent(new CustomEvent("obs-toast", { detail: { message, kind } }));
+}
 
 export function openDrawingRegisterPanel(): void {
   const existing = document.getElementById("obs-drawing-register-modal");
@@ -14,6 +55,7 @@ export function openDrawingRegisterPanel(): void {
 
   const sheets = listSheets();
   const rows = buildDrawingRegister(sheets);
+  const outstanding = rows.filter((r) => r.currency !== "current").length;
 
   const overlay = document.createElement("div");
   overlay.id = "obs-drawing-register-modal";
@@ -26,7 +68,7 @@ export function openDrawingRegisterPanel(): void {
   const card = document.createElement("div");
   card.style.cssText = `
     background: #1e293b; color: #f8fafc; border-radius: 12px;
-    width: 840px; max-width: 95vw; max-height: 85vh;
+    width: 940px; max-width: 95vw; max-height: 85vh;
     display: flex; flex-direction: column; overflow: hidden;
     border: 1px solid #334155; font-family: system-ui, sans-serif;
   `;
@@ -37,14 +79,21 @@ export function openDrawingRegisterPanel(): void {
         <h2 style="margin: 0; font-size: 18px; font-weight: 600; color: #38bdf8;">Drawing Register &amp; Sheet Index</h2>
         <div style="font-size: 13px; color: #94a3b8; margin-top: 4px;">
           Total Production Sheets: <strong>${rows.length}</strong>
+          &nbsp;·&nbsp;
+          <span id="obs-reg-outstanding" style="color: ${outstanding ? "#fca5a5" : "#6ee7b7"}; font-weight: 600;">
+            ${outstanding ? `${outstanding} need a revision` : "all sheets at a recorded revision"}
+          </span>
         </div>
       </div>
       <button id="obs-reg-close-btn" style="background: transparent; border: none; color: #94a3b8; font-size: 20px; cursor: pointer;">&times;</button>
     </div>
 
-    <div style="padding: 12px 20px; background: #0f172a; border-bottom: 1px solid #334155; display: flex; gap: 12px;">
+    <div style="padding: 12px 20px; background: #0f172a; border-bottom: 1px solid #334155; display: flex; gap: 12px; align-items: center;">
       <button id="obs-reg-csv-btn" style="background: #334155; color: #f8fafc; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 13px;">Export CSV</button>
       <button id="obs-reg-html-btn" style="background: #334155; color: #f8fafc; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 13px;">Export Transmittal HTML</button>
+      <button id="obs-reg-bump-all" ${outstanding ? "" : "disabled"} style="background: ${outstanding ? "#1d4ed8" : "#334155"}; color: ${outstanding ? "#fff" : "#94a3b8"}; border: none; padding: 6px 12px; border-radius: 6px; cursor: ${outstanding ? "pointer" : "not-allowed"}; font-size: 13px; font-weight: 600;">
+        Record revision for ${outstanding} sheet${outstanding === 1 ? "" : "s"}
+      </button>
     </div>
 
     <div style="flex: 1; overflow-y: auto; padding: 16px 20px;">
@@ -58,13 +107,15 @@ export function openDrawingRegisterPanel(): void {
             <th style="padding: 8px;">Size</th>
             <th style="padding: 8px;">Rev</th>
             <th style="padding: 8px;">Status</th>
+            <th style="padding: 8px;">Revision Currency</th>
+            <th style="padding: 8px;"></th>
           </tr>
         </thead>
         <tbody>
           ${rows
             .map(
               (r) => `
-            <tr style="border-bottom: 1px solid #334155;">
+            <tr style="border-bottom: 1px solid #334155;" data-row="${r.sheetId}">
               <td style="padding: 8px; font-weight: 700; color: #38bdf8;">${r.sheetNumber}</td>
               <td style="padding: 8px;">${r.sheetName}</td>
               <td style="padding: 8px;">${r.discipline}</td>
@@ -75,6 +126,14 @@ export function openDrawingRegisterPanel(): void {
                 <span style="display:inline-block; padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; background: #334155; color: #94a3b8;">
                   ${r.status}
                 </span>
+              </td>
+              <td style="padding: 8px;">${currencyCell(r)}</td>
+              <td style="padding: 8px; text-align: end;">
+                ${
+                  r.currency === "current"
+                    ? ""
+                    : `<button data-act="bump" data-id="${r.sheetId}" title="Record a revision that stamps this sheet's current content" style="background: #1d4ed8; color: #fff; border: none; padding: 4px 10px; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 600;">Bump rev</button>`
+                }
               </td>
             </tr>
           `
@@ -98,6 +157,26 @@ export function openDrawingRegisterPanel(): void {
   card.querySelector("#obs-reg-html-btn")?.addEventListener("click", () => {
     const html = registerToHTML(rows);
     downloadFile(html, "drawing-register.html", "text/html");
+  });
+
+  card.querySelector("#obs-reg-bump-all")?.addEventListener("click", () => {
+    const targets = sheetsNeedingRevision(sheets);
+    const rec = recordRevisionForSheets(targets);
+    if (!rec) return;
+    toast(`Recorded ${rec.sequenceLabel} for ${targets.length} sheet(s)`);
+    openDrawingRegisterPanel();
+  });
+
+  card.addEventListener("click", (ev) => {
+    const btn = (ev.target as HTMLElement | null)?.closest?.("[data-act='bump']") as HTMLElement | null;
+    if (!btn) return;
+    const id = btn.dataset.id;
+    const sheet = sheets.find((s) => s.id === id);
+    if (!sheet) return;
+    const rec = recordRevisionForSheets([sheet]);
+    if (!rec) return;
+    toast(`Recorded ${rec.sequenceLabel} for ${sheet.number}`);
+    openDrawingRegisterPanel();
   });
 }
 
