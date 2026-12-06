@@ -33,6 +33,7 @@ import { uiAlert, notify as toast } from "../../core/notify";
 import { history } from "../../features/history";
 import { isQuotaError } from "./project-schema";
 import { checkProjectDocIntegrity, stampProjectIntegrity } from "./project-integrity";
+import { profileForPersistence } from "../mep/kb-csd-profile";
 import { recordLastProjectId, clearLastProjectId, readLastProjectId as readLastProjectIdSafe } from "./auto-reopen";
 
 let current: ProjectDoc | null = null;
@@ -248,7 +249,12 @@ export async function saveProject(silent = false) {
       const kbRules = (ctx.features as any).kbCsdRulesPanel;
       if (typeof kbRules?.getProfile === "function") {
         const profile = kbRules.getProfile();
-        if (profile && Array.isArray(profile.rules) && profile.rules.length) current.kbCsdProfile = profile;
+        // Persist the profile whenever the panel holds one, including a profile
+        // with no rules yet: its header (name, jurisdiction, revision) is project
+        // data the panel offers to save, and dropping it made "Save header" look
+        // like it worked and then quietly revert on the next open.
+        const stored = profileForPersistence(profile);
+        if (stored) current.kbCsdProfile = stored;
         else delete (current as any).kbCsdProfile;
       }
       // P0-05: MEP topology commit gate. Blocking issues (dangling,
