@@ -27,6 +27,10 @@ import { hydrateKind, serializeKind } from "../../core/element-store";
 import { notify as toast } from "../../core/notify";
 
 export const SESSION_ELEMENTS_KEY = "obs.session.elements.v1";
+/** Levels and grids are small and travel with the geometry, but under their own
+ *  keys so a too-large geometry mirror never costs a session its levels. */
+export const SESSION_LEVELS_KEY = "obs.session.levels.v1";
+export const SESSION_GRIDS_KEY = "obs.session.grids.v1";
 /** Ceiling for the serialized mirror. localStorage is ~5 MB per origin; leave room for the other mirrors. */
 export const SESSION_ELEMENTS_MAX_BYTES = 2_500_000;
 const MIRROR_DEBOUNCE_MS = 1500;
@@ -121,10 +125,94 @@ export function readMirroredElements(): unknown[] | null {
   }
 }
 
+/** Drop the mirrored levels and grids (a project is authoritative from then on). */
+export function clearMirroredDatums(): void {
+  const ls = storage();
+  if (!ls) return;
+  try {
+    ls.removeItem(SESSION_LEVELS_KEY);
+    ls.removeItem(SESSION_GRIDS_KEY);
+  } catch { /* */ }
+}
+
 export function clearMirroredElements(): void {
   const ls = storage();
   if (!ls) return;
   try { ls.removeItem(SESSION_ELEMENTS_KEY); } catch { /* */ }
+}
+
+/** Write one small session list (levels, grids) — same validation contract as the geometry mirror. */
+function mirrorSmallList(key: string, records: unknown[], now: number): MirrorWriteStatus {
+  const ls = storage();
+  if (!ls) return "unavailable";
+  if (!records.length) {
+    try { ls.removeItem(key); } catch { /* */ }
+    return "empty";
+  }
+  try {
+    ls.setItem(key, JSON.stringify({ version: MIRROR_VERSION, at: now, elements: records }));
+    return "saved";
+  } catch {
+    return "unavailable";
+  }
+}
+
+/** Read one small session list, or null when absent or not usable as-is. */
+export function readMirroredList(key: string): unknown[] | null {
+  const ls = storage();
+  if (!ls) return null;
+  let raw: string | null = null;
+  try { raw = ls.getItem(key); } catch { return null; }
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<SessionElementsMirror>;
+    if (!parsed || parsed.version !== MIRROR_VERSION) return null;
+    if (!Array.isArray(parsed.elements) || !parsed.elements.length) return null;
+    for (const item of parsed.elements) {
+      if (!item || typeof item !== "object" || typeof (item as any).id !== "string") return null;
+    }
+    return parsed.elements;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Mirror the session's levels and grids. Loaded through a dynamic import so this
+ * module stays testable without the authoring scene.
+ */
+export async function mirrorSessionDatums(now: number = Date.now()): Promise<{ levels: MirrorWriteStatus; grids: MirrorWriteStatus }> {
+  let levels: unknown[] = [];
+  let grids: unknown[] = [];
+  try {
+    const authoring = await import("../../features/authoring");
+    levels = authoring.getLevels() ?? [];
+    grids = authoring.getGrids() ?? [];
+  } catch {
+    return { levels: "unavailable", grids: "unavailable" };
+  }
+  return { levels: mirrorSmallList(SESSION_LEVELS_KEY, levels, now), grids: mirrorSmallList(SESSION_GRIDS_KEY, grids, now) };
+}
+
+/**
+ * Boot: put the session's levels and grids back, but only when no project
+ * opened. Returns how many of each were hydrated.
+ */
+export async function hydrateSessionDatums(): Promise<{ levels: number; grids: number }> {
+  const { getCurrentProject } = await import("./projects");
+  if (getCurrentProject()) return { levels: 0, grids: 0 };
+  const levels = readMirroredList(SESSION_LEVELS_KEY);
+  const grids = readMirroredList(SESSION_GRIDS_KEY);
+  if (!levels && !grids) return { levels: 0, grids: 0 };
+  try {
+    const authoring = await import("../../features/authoring");
+    if (levels) authoring.setLevels(levels as any);
+    if (grids) authoring.setGrids(grids as any);
+    return { levels: levels?.length ?? 0, grids: grids?.length ?? 0 };
+  } catch (e) {
+    console.warn("[session-elements] hydrating the mirrored levels/grids failed; starting with the defaults", e);
+    return { levels: 0, grids: 0 };
+  }
 }
 
 /**
@@ -162,8 +250,13 @@ export async function setupSessionElementsMirror(): Promise<() => void> {
     timer = setTimeout(() => {
       timer = undefined;
       try {
-        if (getCurrentProject()) clearMirroredElements();
-        else mirrorAuthoredElements();
+        if (getCurrentProject()) {
+          clearMirroredElements();
+          clearMirroredDatums();
+        } else {
+          mirrorAuthoredElements();
+          void mirrorSessionDatums();
+        }
       } catch { /* best effort — the project save path still covers a real project */ }
     }, MIRROR_DEBOUNCE_MS);
   };
@@ -172,6 +265,11 @@ export async function setupSessionElementsMirror(): Promise<() => void> {
     active = false;
     if (timer !== undefined) clearTimeout(timer);
   };
+}
+
+/** Test hook: write one small session list without loading the authoring scene. */
+export function mirrorSmallListForTest(key: string, records: unknown[], now: number): MirrorWriteStatus {
+  return mirrorSmallList(key, records, now);
 }
 
 /** Test hook: forget the once-per-session warnings. */

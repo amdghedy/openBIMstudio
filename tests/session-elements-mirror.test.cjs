@@ -99,6 +99,37 @@ t("no storage at all is a status, not a crash", () => {
   mirror.clearMirroredElements();
 });
 
+t("levels and grids have their own keys, so a too-large geometry mirror cannot cost a session its levels", () => {
+  const ls = makeStorage();
+  globalThis.localStorage = ls;
+  const levels = [{ id: "lvl-1", name: "Level 0", elevation: 0 }, { id: "lvl-2", name: "Roof 2026", elevation: 12.5 }];
+  assert.strictEqual(mirror.mirrorSmallListForTest(mirror.SESSION_LEVELS_KEY, levels, 1), "saved");
+  const back = mirror.readMirroredList(mirror.SESSION_LEVELS_KEY);
+  assert.ok(back, "the level mirror must read back");
+  assert.strictEqual(back.length, 2);
+  assert.strictEqual(back[1].name, "Roof 2026");
+  assert.strictEqual(mirror.readMirroredList(mirror.SESSION_GRIDS_KEY), null);
+});
+
+t("an invalid level mirror is ignored rather than half-loaded", () => {
+  const ls = makeStorage();
+  globalThis.localStorage = ls;
+  ls.setItem(mirror.SESSION_LEVELS_KEY, JSON.stringify({ version: 1, elements: [{ name: "no id" }] }));
+  assert.strictEqual(mirror.readMirroredList(mirror.SESSION_LEVELS_KEY), null);
+  ls.setItem(mirror.SESSION_LEVELS_KEY, JSON.stringify({ version: 2, elements: [{ id: "a" }] }));
+  assert.strictEqual(mirror.readMirroredList(mirror.SESSION_LEVELS_KEY), null);
+});
+
+t("clearing the datums removes both keys", () => {
+  const ls = makeStorage();
+  globalThis.localStorage = ls;
+  mirror.mirrorSmallListForTest(mirror.SESSION_LEVELS_KEY, [{ id: "l" }], 1);
+  mirror.mirrorSmallListForTest(mirror.SESSION_GRIDS_KEY, [{ id: "g" }], 1);
+  mirror.clearMirroredDatums();
+  assert.strictEqual(ls.getItem(mirror.SESSION_LEVELS_KEY), null);
+  assert.strictEqual(ls.getItem(mirror.SESSION_GRIDS_KEY), null);
+});
+
 fs.rmSync(out, { recursive: true, force: true });
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -494,6 +494,10 @@ await step("project-auto-reopen", async () => {
 await step("session-elements-mirror", async () => {
   try {
     const mod = await import("./modules/projects/session-elements");
+    const datums = await mod.hydrateSessionDatums();
+    if (datums.levels || datums.grids) {
+      console.info(`[session-elements] restored ${datums.levels} level(s) and ${datums.grids} grid(s) from the session mirror`);
+    }
     const restored = await mod.hydrateSessionElements();
     if (restored > 0) {
       try { (ctx.features as any).authoring?.rebuildAuthored?.(); } catch { /* scene rebuild is best effort */ }
