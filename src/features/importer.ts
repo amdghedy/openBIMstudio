@@ -3,7 +3,7 @@ import { assertValidStepPreflightResult, assertValidStepFileHeader } from "../co
 import { assertFileAllowed, guardSize, guardZipDirectory, DEFAULT_ZIP_LIMITS } from "../core/file-guard";
 import { inflateZipEntryWithLimit, remainingInflateBudget } from "../modules/ifc-semantics/zip-inflate";
 import { checkHeapBeforeConversion, readHeapMB } from "../modules/ifc-semantics/heap-budget";
-import { splitIfcParts, blobSource } from "../modules/ifc-semantics/ifc-splitter";
+import { splitIfcParts, blobSource, bytesSource } from "../modules/ifc-semantics/ifc-splitter";
 import { prefetch } from "../modules/ifc-semantics/async-prefetch";
 import { partFragKey } from "../modules/ifc-semantics/part-frag-key";
 import { getMemoryBudgetManager } from "../modules/streaming/memory-budget-manager";
@@ -425,6 +425,22 @@ export function maxSafeDirectIfcMB(): number {
 
 function isWasmOomError(msg: string): boolean {
   return /bad_alloc|Aborted\(native|out of memory|\bOOM\b|memory access|RuntimeError/i.test(msg);
+}
+
+/** Smallest part the split path will shrink to before it reports a real failure. */
+const MIN_PART_MB = 10;
+
+/**
+ * A part failure that a smaller part can plausibly survive.
+ *
+ * A timeout or an out-of-memory says the part was too big for this machine, so
+ * halving it helps. A parse error, a missing STEP header or a cancelled run
+ * says the bytes or the request are wrong, and a smaller part would fail the
+ * same way — those are reported as they are.
+ */
+function isRetryablePartFailure(message: string): boolean {
+  if (/Cancelled by user/i.test(message)) return false;
+  return /conversion timeout|timed out|stall|bad_alloc|Aborted\(native|out of memory|\bOOM\b|memory access|RuntimeError/i.test(message);
 }
 
 
@@ -2202,13 +2218,69 @@ async function convertIfcToFragSplit(
 
   const results: IfcToFragPartResult[] = [];
   let converted = 0;
+  let linked = 0;
+  // Part size adapts to this model and this machine. A part that fails with a
+  // timeout or an out-of-memory is retried at half the size, down to
+  // MIN_PART_MB, and the parts still queued are assembled at the size that
+  // last worked. A fixed fraction of the heap was not enough: 90 MB parts on
+  // the deployed 1020 MB heap converted a 130 MB model in 2 parts, but part 3
+  // of a 188 MB model hit the 120 s stall bound and a 261 MB one killed the
+  // tab — a dense model needs more memory per MB than the heap figure alone
+  // suggests, so the right part size can only come from measurement.
+  let currentPartMB = partMB;
+  const partLabel = (n: number) => `${base}_part${String(n).padStart(2, "0")}`;
+
+  // Convert one part and link it. `bytes` is consumed (the conversion
+  // transfers the buffer to the worker), so a copy is kept for a retry.
+  const convertAndLink = async (bytes: Uint8Array, label: string, sourceMB: number): Promise<number> => {
+    const partSizeMB = bytes.byteLength / (1024 * 1024);
+    // A repeat import of the same model re-splits it, but each part comes out
+    // byte-identical, so its FRAG is already on disk: key the cache on the
+    // part's own bytes and skip the web-ifc conversion when it hits.
+    const partKey = partFragKey(bytes);
+    const cachedPart = await getCachedFrag(partKey);
+    let frag: Uint8Array;
+    if (cachedPart && cachedPart.byteLength > 32) {
+      frag = cachedPart;
+      onProgress(Math.min(98, Math.round(30 + (linked / Math.max(1, estParts)) * 68)), `${label} · loaded from FRAG cache`);
+    } else {
+      const keep = bytes.slice();
+      try {
+        frag = await convertIfcBytesCore(bytes, `${label}.ifc`, partSizeMB, (pct, phase) => {
+          const overall = Math.min(98, Math.round(30 + ((linked + pct / 100) / Math.max(1, estParts)) * 68));
+          onProgress(overall, `${label} · ${phase}`);
+        });
+        // Store this part's FRAG so the next import of the same file skips it.
+        try { await setCachedFrag(partKey, frag); } catch { /* cache optional */ }
+      } catch (e) {
+        const why = e instanceof Error ? e.message : String(e);
+        if (!isRetryablePartFailure(why) || partSizeMB <= MIN_PART_MB) throw e;
+        const half = Math.max(MIN_PART_MB, Math.round(Math.min(sourceMB, partSizeMB) / 2));
+        console.warn(`[ifc-split] ${label} (${partSizeMB.toFixed(0)} MB) failed: ${why} — retrying as ${half} MB parts`);
+        // Shrink what is still queued too: same model, same machine, so the
+        // next part would fail the same way.
+        currentPartMB = Math.min(currentPartMB, half);
+        onProgress(Math.min(98, Math.round(30 + (linked / Math.max(1, estParts)) * 68)), `${label} · retrying as ${half} MB parts`);
+        let n = 0;
+        for await (const sub of splitIfcParts(bytesSource(keep), { partMB: half, baseName: base })) {
+          if (cancelRequested) throw new Error("Cancelled by user");
+          n += await convertAndLink(sub.bytes, `${label}-${sub.index}`, half);
+        }
+        return n;
+      }
+    }
+    linked++;
+    const fileName = `${label}.frag`;
+    if (opts?.onPart) await opts.onPart({ index: linked, fileName, frag });
+    else results.push({ index: linked, fileName, frag });
+    return 1;
+  };
+
   // Assemble the next part while this one converts. The worker is busy for
   // the whole conversion and the main thread is idle, so the split of part
-  // N+1 runs behind the conversion of part N instead of after it. One extra
-  // part buffer (~partMB) is alive at a time; the loop already releases each
-  // part's source bytes as soon as its FRAG lands.
+  // N+1 runs behind the conversion of part N instead of after it.
   for await (const part of prefetch(splitIfcParts(blobSource(file), {
-    partMB,
+    partMB: () => currentPartMB,
     baseName: base,
     onProgress: (p) => {
       // A split can take minutes; "Cancel current" has to reach it. The
@@ -2222,39 +2294,13 @@ async function convertIfcToFragSplit(
   }))) {
     if (cancelRequested) throw new Error("Cancelled by user");
     converted++;
-    const partIfcName = `${base}_part${String(part.index).padStart(2, "0")}.ifc`;
-    const partFragName = partIfcName.replace(/\.ifc$/i, ".frag");
-    const partSizeMB = part.bytes.byteLength / (1024 * 1024);
     // Per-part STEP header check: a part the splitter assembled must still
     // be a parseable STEP file before it reaches web-ifc.
     const partHeader = parseStepHeader(part.bytes.subarray(0, Math.min(part.bytes.length, 4 * 1024 * 1024)));
     if (!partHeader.ok) {
       throw new Error(`Internal split error: part ${part.index} has no valid STEP header. The model was not converted.`);
     }
-    // A repeat import of the same model re-splits it, but each part comes out
-    // byte-identical, so its FRAG is already on disk: key the cache on the
-    // part's own bytes and skip the web-ifc conversion when it hits. The split
-    // still runs (it is what produces the parts); the minutes of conversion do
-    // not. The key is computed before the conversion, which transfers the
-    // buffer to the worker and detaches it here.
-    const partKey = partFragKey(part.bytes);
-    const cachedPart = await getCachedFrag(partKey);
-    let frag: Uint8Array;
-    if (cachedPart && cachedPart.byteLength > 32) {
-      frag = cachedPart;
-      onProgress(Math.min(98, Math.round(30 + (converted / estParts) * 68)), `part ${converted} · loaded from FRAG cache`);
-    } else {
-      frag = await convertIfcBytesCore(part.bytes, partIfcName, partSizeMB, (pct, phase) => {
-        const overall = Math.min(98, Math.round(30 + ((converted - 1 + pct / 100) / estParts) * 68));
-        onProgress(overall, `part ${converted} · ${phase}`);
-      });
-      // Store this part's FRAG so the next import of the same file skips it.
-      try { await setCachedFrag(partKey, frag); } catch { /* cache optional */ }
-    }
-    // Release the part's source bytes before linking / handing off.
-    (part as any).bytes = new Uint8Array(0);
-    if (opts?.onPart) await opts.onPart({ index: part.index, fileName: partFragName, frag });
-    else results.push({ index: part.index, fileName: partFragName, frag });
+    await convertAndLink(part.bytes, partLabel(converted), currentPartMB);
   }
   onProgress(100, `done · ${converted} parts`);
   return {
