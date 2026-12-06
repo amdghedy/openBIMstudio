@@ -20,77 +20,24 @@ import { normalizeProjectDoc, repairProjectDocInPlace } from "./project-schema";
 import { buildProjectFile, suggestedFileName } from "./project-file";
 import { backupProjectFile } from "./browser-recovery";
 import { appendProjectDeletion, appendProjectState, type QuarantinedJournalRecord } from "./indexeddb-journal";
-import { scopedDbName } from "../../core/account-scope";
+import {
+  openProjectDb,
+  STORE_PROJECTS,
+  STORE_MODEL_BLOBS,
+  STORE_JOURNAL,
+  STORE_JOURNAL_BLOBS,
+  STORE_OPERATION_JOURNAL,
+  STORE_OPERATION_SNAPSHOTS,
+  STORE_JOURNAL_QUARANTINE,
+} from "./project-db";
 
-const DB_NAME = "open-bim-studio";
-const DB_VERSION = 4;
-const S_PROJECTS = "projects";
-const S_BLOBS = "modelBlobs";
-const S_JOURNAL = "projectJournal";
-const S_JOURNAL_BLOBS = "projectJournalBlobs";
-const S_OPERATION_JOURNAL = "projectOps";
-const S_OPERATION_SNAPSHOTS = "projectOperationSnapshots";
-const S_JOURNAL_QUARANTINE = "projectJournalQuarantine";
-
-let dbPromise: Promise<IDBDatabase> | null = null;
-
-function openDb(): Promise<IDBDatabase> {
-  if (!dbPromise) {
-    const opening = new Promise<IDBDatabase>((resolve, reject) => {
-      const req = indexedDB.open(scopedDbName(DB_NAME), DB_VERSION);
-      req.onupgradeneeded = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains(S_PROJECTS)) {
-          db.createObjectStore(S_PROJECTS, { keyPath: "id" });
-        }
-        if (!db.objectStoreNames.contains(S_BLOBS)) {
-          const blobs = db.createObjectStore(S_BLOBS);
-          blobs.createIndex("projectId", "projectId", { unique: false });
-        }
-        if (!db.objectStoreNames.contains(S_JOURNAL)) {
-          const journal = db.createObjectStore(S_JOURNAL, { keyPath: "id", autoIncrement: true });
-          journal.createIndex("projectId", "projectId", { unique: false });
-        }
-        if (!db.objectStoreNames.contains(S_JOURNAL_BLOBS)) {
-          const archived = db.createObjectStore(S_JOURNAL_BLOBS, { keyPath: "key" });
-          archived.createIndex("projectId", "projectId", { unique: false });
-        }
-        if (!db.objectStoreNames.contains(S_OPERATION_JOURNAL)) {
-          const ops = db.createObjectStore(S_OPERATION_JOURNAL, { keyPath: "key" });
-          ops.createIndex("projectId", "projectId", { unique: false });
-        }
-        if (!db.objectStoreNames.contains(S_OPERATION_SNAPSHOTS)) {
-          const snapshots = db.createObjectStore(S_OPERATION_SNAPSHOTS, { keyPath: "key" });
-          snapshots.createIndex("projectId", "projectId", { unique: false });
-        }
-        if (!db.objectStoreNames.contains(S_JOURNAL_QUARANTINE)) {
-          const quarantine = db.createObjectStore(S_JOURNAL_QUARANTINE, { keyPath: "key" });
-          quarantine.createIndex("projectId", "projectId", { unique: false });
-        }
-      };
-      req.onsuccess = () => {
-        const db = req.result;
-        db.onversionchange = () => {
-          db.close();
-          dbPromise = null;
-        };
-        resolve(db);
-      };
-      req.onerror = () => {
-        reject(req.error ?? new Error("Unable to open the project database."));
-      };
-      req.onblocked = () => {
-        // Existing tabs may still hold an older connection. Keep the request
-        // pending; their onversionchange handlers close those connections.
-      };
-    });
-    dbPromise = opening;
-    void opening.catch(() => {
-      if (dbPromise === opening) dbPromise = null;
-    });
-  }
-  return dbPromise!;
-}
+const S_PROJECTS = STORE_PROJECTS;
+const S_BLOBS = STORE_MODEL_BLOBS;
+const S_JOURNAL = STORE_JOURNAL;
+const S_JOURNAL_BLOBS = STORE_JOURNAL_BLOBS;
+const S_OPERATION_JOURNAL = STORE_OPERATION_JOURNAL;
+const S_OPERATION_SNAPSHOTS = STORE_OPERATION_SNAPSHOTS;
+const S_JOURNAL_QUARANTINE = STORE_JOURNAL_QUARANTINE;
 
 function reqAs<T>(req: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -207,7 +154,7 @@ export async function putProject(doc: ProjectDoc): Promise<void> {
   // the opener can consume without further corruption triage.
   repairProjectDocInPlace(doc);
   await appendProjectState(doc);
-  const db = await openDb();
+  const db = await openProjectDb();
   const tx = db.transaction([S_PROJECTS, S_BLOBS, S_JOURNAL, S_JOURNAL_BLOBS], "readwrite");
   const done = transactionDone(tx);
   const projects = tx.objectStore(S_PROJECTS);
@@ -222,7 +169,7 @@ export async function putProject(doc: ProjectDoc): Promise<void> {
 }
 
 export async function getProject(id: string): Promise<ProjectDoc | undefined> {
-  const db = await openDb();
+  const db = await openProjectDb();
   const tx = db.transaction(S_PROJECTS, "readonly");
   const done = transactionDone(tx);
   const result = await reqAs(tx.objectStore(S_PROJECTS).get(id));
@@ -243,7 +190,7 @@ export async function getProject(id: string): Promise<ProjectDoc | undefined> {
  * corruption. Returns undefined when the record does not exist.
  */
 export async function readProjectRecord(id: string): Promise<unknown> {
-  const db = await openDb();
+  const db = await openProjectDb();
   const tx = db.transaction(S_PROJECTS, "readonly");
   const done = transactionDone(tx);
   const result = await reqAs(tx.objectStore(S_PROJECTS).get(id));
@@ -255,7 +202,7 @@ export async function readProjectRecord(id: string): Promise<unknown> {
 export async function loadProjectDoc(id: string): Promise<
   { loaded: true; doc: ProjectDoc; issues: string[]; migrations: string[] } | { loaded: false; fatal: string; issues: string[]; raw: unknown }
 > {
-  const db = await openDb();
+  const db = await openProjectDb();
   const tx = db.transaction(S_PROJECTS, "readonly");
   const done = transactionDone(tx);
   const result = await reqAs(tx.objectStore(S_PROJECTS).get(id));
@@ -285,7 +232,7 @@ export async function importProjectWithBlobs(
   const payloads = await Promise.all(
     blobs.map(async (b) => ({ modelId: b.modelId, name: b.name, bytes: await blobToBytes(b.blob) })),
   );
-  const db = await openDb();
+  const db = await openProjectDb();
   const tx = db.transaction([S_PROJECTS, S_BLOBS, S_JOURNAL, S_JOURNAL_BLOBS], "readwrite");
   const done = transactionDone(tx);
   const projects = tx.objectStore(S_PROJECTS);
@@ -316,7 +263,7 @@ export async function estimateStorage(): Promise<{ usage: number; quota: number;
 }
 
 export async function listProjectDocs(): Promise<ProjectDoc[]> {
-  const db = await openDb();
+  const db = await openProjectDb();
   const tx = db.transaction(S_PROJECTS, "readonly");
   const done = transactionDone(tx);
   const result = await reqAs(tx.objectStore(S_PROJECTS).getAll());
@@ -349,7 +296,7 @@ export async function deleteProjectRecord(id: string): Promise<void> {
     });
   }
   await appendProjectDeletion(id);
-  const db = await openDb();
+  const db = await openProjectDb();
   const tx = db.transaction([S_PROJECTS, S_BLOBS, S_JOURNAL, S_JOURNAL_BLOBS], "readwrite");
   const done = transactionDone(tx);
   const projects = tx.objectStore(S_PROJECTS);
@@ -384,7 +331,7 @@ export async function putModelBlob(
   // Persisted as raw bytes, never a Blob value (see the storage-shape
   // note above); converted before the transaction opens.
   const bytes = await blobToBytes(blob);
-  const db = await openDb();
+  const db = await openProjectDb();
   const tx = db.transaction([S_PROJECTS, S_BLOBS, S_JOURNAL, S_JOURNAL_BLOBS], "readwrite");
   const done = transactionDone(tx);
   const projects = tx.objectStore(S_PROJECTS);
@@ -414,7 +361,7 @@ export async function putImportedModel(
   // Persisted as raw bytes, never a Blob value (see the storage-shape
   // note above); converted before the transaction opens.
   const bytes = await blobToBytes(blob);
-  const db = await openDb();
+  const db = await openProjectDb();
   const tx = db.transaction([S_PROJECTS, S_BLOBS, S_JOURNAL, S_JOURNAL_BLOBS], "readwrite");
   const done = transactionDone(tx);
   const projects = tx.objectStore(S_PROJECTS);
@@ -454,7 +401,7 @@ export async function putImportedModel(
 export async function getModelBlobs(
   projectId: string,
 ): Promise<{ modelId: string; name: string; blob: Blob }[]> {
-  const db = await openDb();
+  const db = await openProjectDb();
   const tx = db.transaction(S_BLOBS, "readonly");
   const done = transactionDone(tx);
   const records: any[] = await reqAs(tx.objectStore(S_BLOBS).index("projectId").getAll(projectId));
@@ -468,7 +415,7 @@ export async function getModelBlobs(
 
 /** Retained for callers that intentionally remove only a project's model payloads. */
 export async function deleteModelBlobs(projectId: string): Promise<void> {
-  const db = await openDb();
+  const db = await openProjectDb();
   const tx = db.transaction(S_BLOBS, "readwrite");
   const done = transactionDone(tx);
   const blobs = tx.objectStore(S_BLOBS);
@@ -495,7 +442,7 @@ export async function deleteModelBlobs(projectId: string): Promise<void> {
  * verified checkpoint is always first: the offer is the last known-good.
  */
 export async function listProjectRecoverySnapshots(projectId: string): Promise<{ snapshots: ProjectRecoverySnapshot[]; quarantined: QuarantinedCheckpointSummary[] }> {
-  const db = await openDb();
+  const db = await openProjectDb();
   const tx = db.transaction(S_JOURNAL, "readonly");
   const done = transactionDone(tx);
   const records = await reqAs(tx.objectStore(S_JOURNAL).index("projectId").getAll(projectId)) as ProjectJournalRecord[];
@@ -536,7 +483,7 @@ export async function listProjectRecoverySnapshots(projectId: string): Promise<{
 
 /** Quarantined checkpoints for a project, newest first — the evidence of what listing or restore refused. */
 export async function listQuarantinedRecoverySnapshots(projectId: string): Promise<QuarantinedCheckpointSummary[]> {
-  const db = await openDb();
+  const db = await openProjectDb();
   const tx = db.transaction(S_JOURNAL_QUARANTINE, "readonly");
   const done = transactionDone(tx);
   const records = await reqAs(tx.objectStore(S_JOURNAL_QUARANTINE).index("projectId").getAll(projectId)) as QuarantinedJournalRecord[];
@@ -553,7 +500,7 @@ export async function listQuarantinedRecoverySnapshots(projectId: string): Promi
 
 /** Read the full journal records (with documents, for timeline diffs), newest first. */
 export async function listProjectJournalRecords(projectId: string): Promise<ProjectJournalRecord[]> {
-  const db = await openDb();
+  const db = await openProjectDb();
   const tx = db.transaction(S_JOURNAL, "readonly");
   const done = transactionDone(tx);
   const records = await reqAs(tx.objectStore(S_JOURNAL).index("projectId").getAll(projectId)) as ProjectJournalRecord[];
@@ -573,7 +520,7 @@ export async function recordProjectVersion(
   reason: ProjectJournalReason,
   label?: string,
 ): Promise<number> {
-  const db = await openDb();
+  const db = await openProjectDb();
   const tx = db.transaction([S_JOURNAL, S_JOURNAL_BLOBS, S_BLOBS], "readwrite");
   const done = transactionDone(tx);
   // appendProjectSnapshot writes via callbacks and returns nothing, so the
@@ -588,7 +535,7 @@ export async function recordProjectVersion(
 
 /** Restore a document and its matching archived model blobs in one transaction. */
 export async function restoreProjectSnapshot(projectId: string, snapshotId: number): Promise<{ restored: boolean; missingModelIds: string[]; quarantined?: boolean; refusedReason?: string }> {
-  const db = await openDb();
+  const db = await openProjectDb();
   const tx = db.transaction([S_PROJECTS, S_BLOBS, S_JOURNAL, S_JOURNAL_BLOBS, S_JOURNAL_QUARANTINE], "readwrite");
   const done = transactionDone(tx);
   const projects = tx.objectStore(S_PROJECTS);
