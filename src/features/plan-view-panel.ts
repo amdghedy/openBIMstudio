@@ -293,9 +293,12 @@ let planUnderlay: "None" | "Below" = "None";
 let underlayPlan: PlanView | null = null;
 let underlayPlanKey = "";
 let underlayPlanLevelName = "";
+// R10 — Revit out-of-the-box floor-plan view-range defaults (metres,
+// relative to the associated level): Top 2.3, Bottom 0, View Depth 0
+// (same as Bottom). Cut stays 1.2 (already Revit's default).
 let planViewRangeBottom = 0;
-let planViewRangeTop = 3;
-let planViewRangeDepth = 3;
+let planViewRangeTop = 2.3;
+let planViewRangeDepth = 0;
 
 function planFieldValue(field: PropertyField, el: any, typeKey: string): string {
   if (el) {
@@ -2500,6 +2503,10 @@ const STYLE = {
   fine:      { stroke: "#111827", width: 0.7, dash: "" },
   overhead:  { stroke: "#6b7280", width: 1.0, dash: "6 4" },
   below:     { stroke: "#9ca3af", width: 0.8, dash: "3 4" },
+  // R10 — Revit <Beyond> line style for the Bottom-to-View-Depth band:
+  // lighter and more sparsely dashed than below, so the bands read
+  // cut > below > beyond.
+  beyond:    { stroke: "#c3c8d0", width: 0.7, dash: "2 5" },
   grid:      { stroke: "#b91c1c", width: 1.0, dash: "24 4 4 4" },
   dimension: { stroke: "#1d4ed8", width: 0.7, dash: "" },
   title:     { stroke: "#333",    width: 0.5, dash: "" },
@@ -5789,6 +5796,13 @@ async function regenerateNow() {
       levelElevation: selected.elevation,
       cutHeight,
       cutDepth: Math.max(planViewRangeDepth, Math.abs(planViewRangeBottom)), // include more authored geometry at this level
+      // R10: the main regenerate path previously omitted the view-range
+      // offsets, so the Top control was ignored here (bandHigh stayed at
+      // the cut plane) while the soft-refresh and underlay paths passed
+      // them. Pass them so all three paths honour the same view range.
+      viewRangeTop: planViewRangeTop,
+      viewRangeBottom: planViewRangeBottom,
+      viewDepth: planViewRangeDepth,
       includeOverhead: true,
       includeBelow: true,
       maxSegments: 250_000,
