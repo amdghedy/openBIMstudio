@@ -399,6 +399,12 @@ export async function saveProject(silent = false) {
       current.titleblocks = snap.titleblocks;
     } catch (e) { console.warn("[projects] sheet snapshot failed", e); }
 
+    // Issued transmittals: the log is project data, not session data.
+    try {
+      const tl = await import("../sheets/transmittal-log");
+      current.transmittals = tl.serializeTransmittals();
+    } catch (e) { console.warn("[projects] transmittal log snapshot failed", e); }
+
     // Documentation system: view templates + view bindings, revisions +
     // clouds travel with the project (previously localStorage-only, so a
     // project moved between machines lost all of them).
@@ -478,6 +484,13 @@ export async function saveProject(silent = false) {
       } catch { /* best effort: the listener in persistence.ts still clears it */ }
     }
     notify();
+    // Project activity: record this save, then snapshot the log into the doc so
+    // the saved file carries its own history, including the save itself.
+    try {
+      const act = await import("../collaboration/activity-log");
+      act.recordActivity("project-save", silent ? "Project saved (auto-save)" : "Project saved");
+      current.activity = act.serializeActivity();
+    } catch (e) { console.warn("[projects] activity log snapshot failed", e); }
     try { window.dispatchEvent(new CustomEvent("obs:project-saved", { detail: { silent } })); } catch { /* */ }
   } catch (err) {
     // A failed save must never look like a successful one. Keep the dirty
@@ -686,6 +699,15 @@ export async function adoptSceneAsProject(name = "Untitled project"): Promise<Pr
     positioningMode: "origin-to-origin",
   } as ProjectDoc;
   detachedModels = 0;
+  // Bind the live stores to this document BEFORE the save (see
+  // bim-gaps/project-scope). The document is new, so project-scope has never
+  // seen it; without the binding the record is written without bimStores and
+  // the post-save adoption re-boots the stores and marks the document dirty
+  // again — the pill read UNSAVED seconds after the save reported success.
+  try {
+    const scope = await import("../bim-gaps/project-scope");
+    scope.bindLiveStoresToDoc();
+  } catch (e) { console.warn("[projects] store binding failed", e); }
   await saveProject(true);
   recordLastProjectId(current.id); // so the next boot can auto-reopen
   notify();
@@ -887,6 +909,10 @@ export async function openProject(id: string) {
       const sheetsMod = await import("../sheets/sheets");
       sheetsMod.loadSheetsFromProject(doc.sheets, doc.titleblocks);
     } catch (e) { console.warn("[projects] sheet restore failed", e); }
+    try {
+      const tl = await import("../sheets/transmittal-log");
+      tl.loadTransmittalsFromProject(doc.transmittals);
+    } catch (e) { console.warn("[projects] transmittal log restore failed", e); }
     // Documentation system: view templates + bindings, revisions + clouds
     // back into their stores. A malformed section is repaired entry by
     // entry (never throws); drops are logged, not silently swallowed.
@@ -899,6 +925,13 @@ export async function openProject(id: string) {
         console.log(`[projects] restored documentation: ${restored.counts.templates} template(s), ${restored.counts.revisions} revision(s), ${restored.counts.clouds} cloud(s)`);
       }
     } catch (e) { console.warn("[projects] documentation restore failed", e); }
+    // Project activity: the project's own log comes back first, then this open
+    // is appended to it, so the newest line is the open that just happened.
+    try {
+      const act = await import("../collaboration/activity-log");
+      act.loadActivityFromProject((doc as any).activity);
+      act.recordActivity("project-open", `Opened "${String((doc as any).name ?? "project")}"`);
+    } catch (e) { console.warn("[projects] activity log restore failed", e); }
     try {
       const msMod = await import("./module-state");
       (await import("./module-state-providers")).registerProjectModuleStates();

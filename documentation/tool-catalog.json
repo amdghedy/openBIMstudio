@@ -3749,6 +3749,24 @@
       "verifiedScenarios": []
     },
     {
+      "id": "project.activity",
+      "name": "Project — Activity log",
+      "discipline": "Project",
+      "module": "src/features/activity-panel.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "project.brief",
+      "name": "AI — Project brief",
+      "discipline": "Project",
+      "module": "src/features/project-brief-panel.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
       "id": "project.home",
       "name": "Home screen",
       "discipline": "Project",

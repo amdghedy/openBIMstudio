@@ -291,6 +291,42 @@ export interface TitleblockDef {
   fields: { key: string; label: string; value: string }[];
 }
 
+/** What kind of project event an activity entry records. */
+export type ActivityKind =
+  | "project-open"
+  | "project-save"
+  | "model-change"
+  | "revision-recorded"
+  | "sheet-issued"
+  | "share-link";
+
+/** One line in the project activity log: a summary written when it happened. */
+export interface ActivityEntry {
+  id: string;
+  at: string; // ISO timestamp
+  actor: string;
+  kind: ActivityKind;
+  summary: string;
+}
+
+
+/**
+ * One issued drawing transmittal. The sheet rows are snapshots taken when the
+ * set went out, so a later renumber or revision never rewrites the history.
+ */
+export interface TransmittalRecord {
+  id: string;
+  issuedAt: string; // ISO timestamp
+  issuedTo: string;
+  issuedBy: string;
+  note: string;
+  format: "csv" | "html";
+  sheetCount: number;
+  /** Sheets that were not at a recorded revision when this one went out. */
+  outstanding: number;
+  sheets: { sheetId: string; number: string; name: string; revision: string }[];
+}
+
 // ── Automation rules ──────────────────────────────────────────────────────
 export interface AutomationRule {
   id: string;
@@ -377,6 +413,11 @@ export interface ProjectDoc {
   /** Production sheets. */
   sheets?: SheetDef[];
   titleblocks?: TitleblockDef[];
+  /** Project activity log — what happened to this project, in order. */
+  activity?: ActivityEntry[];
+
+  /** Issued transmittals — what went out, to whom, with which revisions. */
+  transmittals?: TransmittalRecord[];
   /** In-memory module stores (model groups, scope boxes, view filters, keynotes), keyed by module. */
   moduleState?: Record<string, unknown>;
   /** View templates + bindings, revisions + clouds (documentation system). */

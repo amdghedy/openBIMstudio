@@ -93,10 +93,18 @@ export function recordRevisionForSheets(
     targets.length === 1
       ? `Sheet ${numbers[0] ?? targets[0].id} content changed`
       : `${targets.length} sheets updated (${numbers.slice(0, 4).join(", ")}${numbers.length > 4 ? ", …" : ""})`;
-  return addRevisionRecord({
+  const rec = addRevisionRecord({
     description: description?.trim() || auto,
     sheetIds: targets.map((s) => s.id),
     sheetFingerprints,
     status: status ?? "draft",
   });
+  if (rec) {
+    const label = rec.sequenceLabel;
+    const n = targets.length;
+    void import("../collaboration/activity-log")
+      .then((m) => m.recordActivity("revision-recorded", `${label} recorded for ${n} sheet${n === 1 ? "" : "s"}: ${rec.description}`))
+      .catch(() => { /* activity log is optional */ });
+  }
+  return rec;
 }

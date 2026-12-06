@@ -212,6 +212,7 @@ export type IfcSettings = {
 };
 
 const IFC_SETTINGS_KEY = "toc.ifc.settings.v1";
+const IFC_UNSAFE_USER_OFF_KEY = "toc.ifc.unsafeUserOff.v1";
 
 const defaultIfcSettings: IfcSettings = {
   cdn: "local", customPath: "",
@@ -251,6 +252,11 @@ try {
       ifcSettings.browserSafeMaxMB = 2500;
     }
     if (typeof ifcSettings.allowUnsafeLargeIfc !== "boolean") ifcSettings.allowUnsafeLargeIfc = false;
+    // Settings saved by older builds hold an old default of OFF. Treat the flag as ON
+    // unless the user explicitly unticked it after this change (recorded separately).
+    try {
+      if (localStorage.getItem(IFC_UNSAFE_USER_OFF_KEY) !== "1") ifcSettings.allowUnsafeLargeIfc = true;
+    } catch { /* */ }
     // Import timeout bounds: fall back to defaults on garbage, clamp absurd
     // values (a 1 s stall bound would fail every real import on a slow
     // machine; see computeImportTimeoutMs for the full rule).
@@ -1880,7 +1886,13 @@ settingsBox.addEventListener("change", (e) => {
     case "ifcFit": ifcSettings.autoFit = el.checked; break;
     case "ifcMax": ifcSettings.maxSizeMB = Math.max(1, Number(el.value) || 8192); break;
     case "ifcSafeMax": ifcSettings.browserSafeMaxMB = Math.max(10, Number(el.value) || 2500); break;
-    case "ifcAllowUnsafe": ifcSettings.allowUnsafeLargeIfc = el.checked; break;
+    case "ifcAllowUnsafe":
+      ifcSettings.allowUnsafeLargeIfc = el.checked;
+      try {
+        if (el.checked) localStorage.removeItem(IFC_UNSAFE_USER_OFF_KEY);
+        else localStorage.setItem(IFC_UNSAFE_USER_OFF_KEY, "1");
+      } catch { /* */ }
+      break;
     case "ifcAutoHandoff": try { localStorage.setItem(LARGE_IFC_AUTO_HANDOFF_KEY, el.checked ? "1" : "0"); } catch { /* */ } break;
   }
   saveIfcSettings();
