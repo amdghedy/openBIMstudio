@@ -32,6 +32,8 @@ export function bootViewsStore(): void {
 }
 
 function seedDefaultViews(): void {
+  // R10 — seeded plan view ranges use Revit's out-of-the-box defaults:
+  // Cut 1.2 m, Top 2.3 m, Bottom 0, View Depth 0 (same as Bottom).
   const now = Date.now();
   views = [
     {
@@ -41,7 +43,7 @@ function seedDefaultViews(): void {
       scale: 100,
       discipline: "COORD",
       crop: null,
-      plan: { levelId: "level-0", levelElevation: 0, cutHeight: 1.2, topHeight: 2.4, bottomDepth: 1.2, viewDepth: 4.0 },
+      plan: { levelId: "level-0", levelElevation: 0, cutHeight: 1.2, topHeight: 2.3, bottomDepth: 0, viewDepth: 0 },
       createdAt: now,
       updatedAt: now,
     },
@@ -52,7 +54,7 @@ function seedDefaultViews(): void {
       scale: 100,
       discipline: "COORD",
       crop: null,
-      plan: { levelId: "level-1", levelElevation: 3, cutHeight: 1.2, topHeight: 2.4, bottomDepth: 1.2, viewDepth: 4.0 },
+      plan: { levelId: "level-1", levelElevation: 3, cutHeight: 1.2, topHeight: 2.3, bottomDepth: 0, viewDepth: 0 },
       createdAt: now,
       updatedAt: now,
     },
@@ -136,7 +138,7 @@ export function createView(kind: ViewKind, name: string, discipline: Discipline 
     createdAt: now, updatedAt: now,
   };
   if (kind === "plan" || kind === "rcp") {
-    def.plan = { levelId: "level-0", levelElevation: 0, cutHeight: 1.2, topHeight: 2.4, bottomDepth: 1.2, viewDepth: 4.0 };
+    def.plan = { levelId: "level-0", levelElevation: 0, cutHeight: 1.2, topHeight: 2.3, bottomDepth: 0, viewDepth: 0 };
   }
   if (kind === "section") {
     def.section = { cutLine: { x1: -5, z1: 0, x2: 5, z2: 0 }, lookDir: "right", top: 6, bottom: -1, farClip: 30 };

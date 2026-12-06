@@ -23,6 +23,12 @@ const STYLE = {
   cut:      stroke("#111827", 0.35, null),
   overhead: stroke("#6b7280", 0.18, [1.2, 0.8]),
   below:    stroke("#9ca3af", 0.15, [0.6, 0.8]),
+  // R10 — Revit <Beyond> line style for the Bottom-to-View-Depth band:
+  // lighter and more sparsely dashed than the below/projection style, so
+  // the three below-cut bands read cut > below > beyond. Routed to the
+  // below layer (drawn first, underneath) — the SVG renderer itself is
+  // stroke-agnostic and needs no change.
+  beyond:   stroke("#b6bcc8", 0.12, [0.4, 1.0]),
   grid:     stroke("#b91c1c", 0.20, [3, 0.6, 0.6, 0.6]),
 };
 
@@ -161,7 +167,7 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
     };
     if (seg.kind === "grid") scene.layers.grid.push(entity);
     else if (seg.kind === "overhead") scene.layers.overhead.push(entity);
-    else if (seg.kind === "below") scene.layers.below.push(entity);
+    else if (seg.kind === "below" || seg.kind === "beyond") scene.layers.below.push(entity);
     else scene.layers.cut.push(entity);
   }
 
