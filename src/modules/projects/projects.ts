@@ -484,6 +484,13 @@ export async function saveProject(silent = false) {
       } catch { /* best effort: the listener in persistence.ts still clears it */ }
     }
     notify();
+    // Project activity: record this save, then snapshot the log into the doc so
+    // the saved file carries its own history, including the save itself.
+    try {
+      const act = await import("../collaboration/activity-log");
+      act.recordActivity("project-save", silent ? "Project saved (auto-save)" : "Project saved");
+      current.activity = act.serializeActivity();
+    } catch (e) { console.warn("[projects] activity log snapshot failed", e); }
     try { window.dispatchEvent(new CustomEvent("obs:project-saved", { detail: { silent } })); } catch { /* */ }
   } catch (err) {
     // A failed save must never look like a successful one. Keep the dirty
@@ -918,6 +925,13 @@ export async function openProject(id: string) {
         console.log(`[projects] restored documentation: ${restored.counts.templates} template(s), ${restored.counts.revisions} revision(s), ${restored.counts.clouds} cloud(s)`);
       }
     } catch (e) { console.warn("[projects] documentation restore failed", e); }
+    // Project activity: the project's own log comes back first, then this open
+    // is appended to it, so the newest line is the open that just happened.
+    try {
+      const act = await import("../collaboration/activity-log");
+      act.loadActivityFromProject((doc as any).activity);
+      act.recordActivity("project-open", `Opened "${String((doc as any).name ?? "project")}"`);
+    } catch (e) { console.warn("[projects] activity log restore failed", e); }
     try {
       const msMod = await import("./module-state");
       (await import("./module-state-providers")).registerProjectModuleStates();
