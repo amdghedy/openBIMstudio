@@ -183,13 +183,15 @@ export type IfcSettings = {
    * Users can raise this further in Importer settings.
    * Rebase note (2026-11-28): the P0-09 700 MB default is NOT restored here —
    * upstream (eac1e76) deliberately raised the ceiling for multi-GB work and
-   * added maxSafeDirectIfcMB(), which refuses in-tab StreamMeshes above
-   * ~120 MB (heap/8, capped at 120 MB) with a FRAG handoff. So the 2500 MB
-   * figure is the settings gate, and direct in-tab conversion is in practice
-   * capped far below it by that runtime guard plus the heap pre-check.
+   * added maxSafeDirectIfcMB(), which marks the size above which a single
+   * in-tab StreamMeshes pass is unsafe (~120 MB, heap/8 capped at 120 MB);
+   * above it the importer splits the file into parts and links each part as it
+   * lands, so the model still opens. So the 2500 MB figure is the settings
+   * gate, and a single in-tab conversion is in practice capped far below it by
+   * that runtime guard plus the heap pre-check.
    */
   browserSafeMaxMB: number;
-  /** User opts in to attempt conversion of files above browserSafeMaxMB. Default true (upstream multi-GB work); direct in-tab StreamMeshes is still capped by maxSafeDirectIfcMB() (~120 MB) with a FRAG handoff. */
+  /** User opts in to attempt conversion of files above browserSafeMaxMB. Default true (upstream multi-GB work); above maxSafeDirectIfcMB() (~120 MB) the file is split into parts and each part is linked as it lands, so no single in-tab pass is attempted. */
   allowUnsafeLargeIfc: boolean;
   /**
    * Browser conversion stall bound in ms: no progress callback for this long
@@ -1806,7 +1808,7 @@ settingsBox.innerHTML = `
     </label>
     <label style="display:grid;gap:2px">Browser-safe conversion limit (MB)
       <input id="ifcSafeMax" type="number" min="10" style="${inpCss}">
-      <span style="opacity:.65;font-size:10px">Above this, IFC is skipped unless "Allow unsafe large IFC" is on. Default 2500 MB — linking IFC up to ~2.5 GB (multi-GB needs FRAG path or Allow unsafe) and IFCZIP up to 700 MB converts in-browser. Honest caveat: conversion above ~700 MB risks running out of memory (tab crash) — for those, Convert &amp; link once (FRAG cache) or offline .frag is the reliable path. In-tab StreamMeshes is additionally capped at ~120 MB by maxSafeDirectIfcMB() with a FRAG handoff.</span>
+      <span style="opacity:.65;font-size:10px">Above this, IFC needs Convert &amp; link or "Allow unsafe large IFC". Default 2500 MB — IFC up to ~2.5 GB is accepted, and up to the 8192 MB hard bound with the unsafe flag on. A model too large for this tab to convert in one pass is split into parts and linked as each part lands, so a 130 MB model opens in 2 parts instead of crashing the tab. Honest caveat: the linked model still has to fit in the tab's memory, so conversion above ~700 MB risks running out of memory (tab crash) — for those, Convert &amp; link once (FRAG cache) or offline .frag is the reliable path.</span>
     </label>
     <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="ifcAllowUnsafe"> Allow unsafe large IFC (may crash the tab)</label>
     <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="ifcAutoHandoff"> Auto convert+link large IFC (skip dialog)</label>

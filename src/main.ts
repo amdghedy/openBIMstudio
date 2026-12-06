@@ -193,6 +193,18 @@ function step(name: string, fn: () => unknown | Promise<unknown>): Promise<void>
   return boot.step(name, fn).then(() => undefined);
 }
 
+// A reload into a session with no project open restores its work from the
+// session mirrors a few seconds into this chain. Say so from the first moment,
+// instead of leaving an empty viewport that reads as "my work is gone" — and
+// only when there is actually something to bring back.
+void (async () => {
+  try {
+    const mod = await import("./modules/projects/session-elements");
+    if (mod.reopenPending() || !mod.hasSessionMirror()) return;
+    (await import("./features/session-restore-notice")).showSessionRestoreNotice();
+  } catch { /* the notice is a nicety; boot must never depend on it */ }
+})();
+
 await step("secure-store", async () => (await import("./core/secure-store")).initSecureStore());
 await step("setupViewer (core)", async () => {
   if (!document.getElementById("app")) {
@@ -361,6 +373,7 @@ await step("session-mirror-early", async () => {
         console.info(`[session-elements] restored plan data: ${plan.dims} dimension(s), ${plan.regions} region(s), ${plan.dimLocks} lock(s), ${plan.constraints} constraint(s)`);
       }
     }
+    try { (await import("./features/session-restore-notice")).hideSessionRestoreNotice(); } catch { /* */ }
     await mod.setupSessionElementsMirror();
   } catch (e) {
     console.warn("[boot] early session mirror failed; the late step still runs", e);
@@ -541,6 +554,7 @@ await step("session-elements-mirror", async () => {
     if (plan.dims || plan.anno || plan.regions || plan.dimLocks || plan.constraints) {
       console.info(`[session-elements] restored plan data: ${plan.dims} dimension(s), ${plan.regions} region(s), ${plan.dimLocks} lock(s), ${plan.constraints} constraint(s)`);
     }
+    try { (await import("./features/session-restore-notice")).hideSessionRestoreNotice(); } catch { /* */ }
     await mod.setupSessionElementsMirror();
   } catch (e) {
     console.warn("[boot] session geometry mirror failed; continuing without it", e);
