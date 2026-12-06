@@ -1774,7 +1774,11 @@ function cutOpeningsInWallObject(
         const cutter = combinedCutter();
         combined = subtractThreeMeshGeneral(mesh, cutter, mat as THREE.Material, `wall:${el.id} all openings`);
         if (!combined.cut) combined = subtractThreeMesh(mesh, cutter, mat as THREE.Material, `wall:${el.id} all openings`);
-      } catch { combined = null; }
+      } catch (err) {
+        combined = null;
+        mesh.userData.combinedCutNote = `threw: ${err instanceof Error ? err.message : String(err)}`;
+      }
+      if (combined && !combined.cut) mesh.userData.combinedCutNote = combined.failure?.reason ?? "not cut";
       if (combined?.cut) {
         if (mesh.parent) {
           mesh.parent.add(combined.mesh);
