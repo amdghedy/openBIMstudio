@@ -121,9 +121,15 @@ test("C2 settings render and input fallbacks use the new defaults", () => {
 });
 
 console.log("\nD. gates, guards and timeout all carry the raised numbers");
-test("D1 enqueueIfc hard gate reads ifcSettings.maxSizeMB", () => {
-  assert.ok(importer.includes("if (sizeMB > ifcSettings.maxSizeMB) {"), "hard gate");
-  assert.ok(importer.includes("if (sizeMB > ifcSettings.browserSafeMaxMB && !ifcSettings.allowUnsafeLargeIfc) {"), "safe gate");
+test("D1 size gates warn and attempt instead of blocking (limits open; only the 4 GiB splitter bound is hard)", () => {
+  assert.ok(importer.includes("if (sizeMB > ifcSettings.maxSizeMB) {"), "settings bound still read");
+  assert.ok(
+    importer.includes("if (sizeMB > ifcSettings.browserSafeMaxMB && !ifcSettings.allowUnsafeLargeIfc) {"),
+    "safe bound still read",
+  );
+  assert.ok(!importer.includes("skipped — too large for browser"), "no blocking skip remains");
+  assert.ok(!importer.includes("(hard limit ${ifcSettings.maxSizeMB} MB)"), "no hard-limit refusal remains");
+  assert.ok(importer.includes("attempting anyway"), "the gates warn and proceed");
 });
 test("D2 >200 MB high-risk warning fires on the default path (no allowUnsafe dependency)", () => {
   assert.ok(
@@ -205,6 +211,19 @@ console.log("\nE. CI registration");
 test("E1 suite registered in package.json and battery", () => {
   assert.ok(pkg.scripts["test:ifc-link-limits"] === "node tests/ifc-link-limits.test.cjs", "package.json script");
   assert.ok(ci.includes('"test:ifc-link-limits"'), "battery entry");
+});
+
+console.log("\nG. parts resilience + clear errors");
+test("G1 one failed part does not kill the split conversion; failures are reported per part", () => {
+  assert.ok(importer.includes("failedParts.push({ index: part.index, fileName: partFragName, message: msg })"), "failed part recorded");
+  assert.ok(importer.includes("continuing with the rest"), "conversion continues after a failed part");
+  assert.ok(importer.includes("No part of the model could be converted"), "all-failed still errors clearly");
+  assert.ok(importer.includes("failedParts: failedParts.length ? failedParts : undefined"), "failed parts returned to the caller");
+});
+test("G2 the web-ifc unsigned-int abort is translated into a clear STEP-read error", () => {
+  assert.ok(importer.includes("export function explainStepReadFailure"), "translator exported");
+  assert.ok(importer.includes("Invalid or unterminated STEP"), "binary-value cause named");
+  assert.ok(/Passing a number/.test(importer), "raw embind error pattern matched");
 });
 
 console.log(`\n all ${passed} assertions passed`);
