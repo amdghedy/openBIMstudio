@@ -32,8 +32,12 @@ test("the action adopts the live scene, it never creates an empty project", () =
 test("authored work means elements, levels, grids or plan work", () => {
   assert.ok(mod.includes("getElements().length > 0"), "elements count");
   assert.ok(mod.includes("getGrids().length > 0"), "grids count");
-  assert.ok(mod.includes("getLevels().length > 0"), "levels count");
+  assert.ok(mod.includes("levelsAreSeededOnly(getLevels()"), "levels count only past the seeded defaults");
+  assert.ok(mod.includes("const SEEDED_LEVELS = ["), "the seeded defaults are named");
+  assert.ok(mod.includes("levels.length !== SEEDED_LEVELS.length"), "a different level count is authored work");
   assert.ok(mod.includes("obs.session.plandims.v1"), "plan dimensions mirror");
+  assert.ok(mod.includes("mirrorHasWork(localStorage.getItem(key))"), "mirrors are parsed, not measured by length");
+  assert.ok(!mod.includes("raw && raw.length > 2"), "a boot-written empty mirror must not count as work");
   assert.ok(mod.includes("obs.session.plananno.v1"), "plan annotations mirror");
 });
 
