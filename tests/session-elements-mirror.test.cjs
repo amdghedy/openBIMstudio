@@ -155,7 +155,63 @@ t("hydrating marks the session restored, so the late fallback step never runs tw
   assert.strictEqual(mirror.sessionRestored(), false, "the reset hook clears the restored flag");
 });
 
-fs.rmSync(out, { recursive: true, force: true });
+// ── plan-view work: dimensions, annotations, regions, dimension locks,
+//    parametric constraints. Same contract, one key each, and a session that
+//    reloads gets them back through the APIs a project open uses.
+(async () => {
+  const check = (n, ok, msg) => { if (ok) { pass++; console.log("  PASS " + n); } else { fail++; console.log("  FAIL " + n + (msg ? ": " + msg : "")); } };
+  const fakeFeatures = () => {
+    const restored = { dims: null, anno: null, regions: null, locks: null };
+    return {
+      restored,
+      planDims: { serialize: () => [{ id: "d1", kind: "linear" }], load: (v) => { restored.dims = v; } },
+      planAnno: { serialize: () => ({ annotations: [{ id: "a1" }] }), load: (v) => { restored.anno = v; } },
+      planRegions: { serialize: () => [{ id: "r1" }], load: (v) => { restored.regions = v; } },
+      authoring: { getDimLocks: () => [{ elementId: "el-1", param: "width", value: 5 }], setDimLocks: (v) => { restored.locks = v; return v.length; } },
+    };
+  };
 
-console.log(`\n${pass} passed, ${fail} failed`);
-process.exit(fail ? 1 : 0);
+  const ls = makeStorage();
+  globalThis.localStorage = ls;
+  mirror.resetSessionElementsWarningsForTest();
+  const f = fakeFeatures();
+  const wrote = await mirror.mirrorSessionPlanData(1000, { features: f, exportConstraints: () => [{ id: "c1", elementIds: ["el-1"] }] });
+  check("plan data mirrors under its own keys", wrote.planDims === "saved" && wrote.planAnno === "saved"
+    && wrote.planRegions === "saved" && wrote.dimLocks === "saved" && wrote.constraints === "saved", JSON.stringify(wrote));
+  check("every mirrored plan value reads back", Array.isArray(mirror.readMirroredJsonValue(mirror.SESSION_PLAN_DIMS_KEY))
+    && mirror.readMirroredJsonValue(mirror.SESSION_PLAN_ANNO_KEY).annotations.length === 1
+    && mirror.readMirroredJsonValue(mirror.SESSION_DIMLOCKS_KEY)[0].elementId === "el-1"
+    && mirror.readMirroredJsonValue(mirror.SESSION_CONSTRAINTS_KEY)[0].id === "c1");
+
+  const h = await mirror.hydrateSessionPlanData({ features: f, projectOpen: false, importConstraints: (v) => { f.restored.cons = v; return v.length; } });
+  check("hydrating restores each store through the project-open APIs",
+    h.dims === 1 && h.regions === 1 && h.dimLocks === 1 && h.constraints === 1 && h.anno === 1, JSON.stringify(h));
+  check("the restore actually reached the stores", f.restored.dims.length === 1 && f.restored.locks.length === 1
+    && f.restored.anno.annotations.length === 1);
+
+  const closed = await mirror.hydrateSessionPlanData({ features: fakeFeatures(), projectOpen: true });
+  check("a project that opened is authoritative: nothing is hydrated over it",
+    closed.dims === 0 && closed.anno === 0 && closed.regions === 0 && closed.dimLocks === 0 && closed.constraints === 0);
+
+  const empty = { planDims: { serialize: () => [] }, planAnno: { serialize: () => null }, planRegions: { serialize: () => [] }, authoring: { getDimLocks: () => [] } };
+  const cleared = await mirror.mirrorSessionPlanData(2000, { features: empty, exportConstraints: () => [] });
+  check("an empty session clears every plan key instead of keeping stale work",
+    cleared.planDims === "empty" && cleared.constraints === "empty"
+    && ls.getItem(mirror.SESSION_PLAN_DIMS_KEY) === null && ls.getItem(mirror.SESSION_CONSTRAINTS_KEY) === null);
+
+  mirror.resetSessionElementsWarningsForTest();
+  const huge = { planDims: { serialize: () => Array.from({ length: 60000 }, (_, i) => ({ id: "d" + i, pad: "x".repeat(20) })) }, planAnno: {}, planRegions: {}, authoring: {} };
+  const tooBig = await mirror.mirrorSessionPlanData(3000, { features: huge, exportConstraints: () => [] });
+  check("an oversized plan mirror is dropped, not half-written",
+    tooBig.planDims === "too-big" && ls.getItem(mirror.SESSION_PLAN_DIMS_KEY) === null);
+
+  await mirror.mirrorSessionPlanData(4000, { features: f, exportConstraints: () => [{ id: "c1" }] });
+  mirror.clearMirroredPlanData();
+  check("a project taking over clears the plan mirror",
+    [mirror.SESSION_PLAN_DIMS_KEY, mirror.SESSION_PLAN_ANNO_KEY, mirror.SESSION_PLAN_REGIONS_KEY, mirror.SESSION_DIMLOCKS_KEY, mirror.SESSION_CONSTRAINTS_KEY]
+      .every((k) => ls.getItem(k) === null));
+
+  fs.rmSync(out, { recursive: true, force: true });
+  console.log(`\n${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+})();
