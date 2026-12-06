@@ -488,6 +488,23 @@ await step("project-auto-reopen", async () => {
   }
 });
 
+// Session geometry mirror: a session with no project keeps authored geometry
+// in memory only, so a reload used to discard everything drawn there. Hydrate
+// the mirror when auto-reopen left no project open, then keep it in step.
+await step("session-elements-mirror", async () => {
+  try {
+    const mod = await import("./modules/projects/session-elements");
+    const restored = await mod.hydrateSessionElements();
+    if (restored > 0) {
+      try { (ctx.features as any).authoring?.rebuildAuthored?.(); } catch { /* scene rebuild is best effort */ }
+      console.info(`[session-elements] restored ${restored} authored element(s) from the session mirror`);
+    }
+    await mod.setupSessionElementsMirror();
+  } catch (e) {
+    console.warn("[boot] session geometry mirror failed; continuing without it", e);
+  }
+});
+
 // A published page always opens its own bundled model (replacing any local
 // copy): the published snapshot wins on every load, so a returning visitor
 // sees the published model, not their own earlier edits.
