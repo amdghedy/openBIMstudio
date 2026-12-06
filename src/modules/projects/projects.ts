@@ -243,6 +243,14 @@ export async function saveProject(silent = false) {
     try {
       const lifecycle = (ctx.features as any).mep?.lifecycle;
       if (typeof lifecycle?.snapshot === "function") current.mepLifecycle = lifecycle.snapshot();
+      // The CSD rule profile is project data too: an approved clearance that is
+      // not saved would silently fall back to a typed number on the next open.
+      const kbRules = (ctx.features as any).kbCsdRulesPanel;
+      if (typeof kbRules?.getProfile === "function") {
+        const profile = kbRules.getProfile();
+        if (profile && Array.isArray(profile.rules) && profile.rules.length) current.kbCsdProfile = profile;
+        else delete (current as any).kbCsdProfile;
+      }
       // P0-05: MEP topology commit gate. Blocking issues (dangling,
       // duplicate, incompatible/misaligned endpoints, invalid routes)
       // throw here, so saveProject()'s catch keeps the project dirty
@@ -792,6 +800,8 @@ export async function openProject(id: string) {
     try {
       const lifecycle = (ctx.features as any).mep?.lifecycle;
       if (typeof lifecycle?.hydrate === "function") lifecycle.hydrate(doc.mepLifecycle ?? {});
+      const kbRules = (ctx.features as any).kbCsdRulesPanel;
+      if (typeof kbRules?.setProfile === "function") kbRules.setProfile(doc.kbCsdProfile ?? null);
     } catch (e) { console.warn("[projects] MEP lifecycle restore failed", e); }
 
     // openbim-levels:ui-wired:projects

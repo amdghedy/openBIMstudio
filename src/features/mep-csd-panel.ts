@@ -22,6 +22,10 @@ import { registerCommand } from "./command-palette";
 import { getElements, getSelectedIds, transformElements } from "./authoring";
 import { notify } from "../core/notify";
 import {
+  compileKbCsdRules,
+  type KbCsdRuleProfile,
+} from "../modules/mep/kb-csd-rules";
+import {
   buildCsdCoordination,
   movesAreNoops,
   movesForCandidate,
@@ -151,14 +155,65 @@ export async function applyCsdMoves(moves: CsdRunMove[]): Promise<number> {
   return real.length;
 }
 
+export interface CsdRuleUse {
+  appliedRuleIds: string[];
+  blockedIds: string[];
+  pairClearance: number;
+  edgeClearance: number;
+  profileLabel: string;
+  diagnostics: string[];
+}
+
+/**
+ * The project's approved CSD rules, compiled for these runs.
+ *
+ * Only two kinds of rule can change what this panel packs: pair and edge
+ * clearances (which set the values below) and discipline restrictions (which
+ * block a service outright). The compilation needs a positive section boundary,
+ * so a neutral one is passed — the boundary is not what a clearance value
+ * depends on. Preferred-side and service-order rules are the solver's business
+ * and this panel does not claim to honour them.
+ */
+export function compileCsdRulesForRuns(runs: CsdRunInput[]): CsdRuleUse {
+  const empty: CsdRuleUse = { appliedRuleIds: [], blockedIds: [], pairClearance: 0, edgeClearance: 0, profileLabel: "", diagnostics: [] };
+  const handle = (ctx.features as any).kbCsdRulesPanel;
+  const profile: KbCsdRuleProfile | null = typeof handle?.getProfile === "function" ? handle.getProfile() : null;
+  if (!profile || !Array.isArray(profile.rules) || !profile.rules.length) return empty;
+  const compiled = compileKbCsdRules({
+    profile,
+    context: { discipline: "MEP", effectiveDate: new Date().toISOString().slice(0, 10) },
+    boundary: { width: 100, height: 100 },
+    items: runs.map((run) => ({ id: run.id, system: run.system || run.type, width: run.width, height: run.height })),
+  });
+  let pairClearance = 0;
+  let edgeClearance = 0;
+  for (const item of compiled.items) {
+    edgeClearance = Math.max(edgeClearance, item.edgeClearance ?? 0);
+    for (const value of Object.values(item.pairClearances ?? {})) pairClearance = Math.max(pairClearance, value);
+  }
+  return {
+    appliedRuleIds: compiled.appliedRuleIds,
+    blockedIds: compiled.blockedItemIds,
+    pairClearance,
+    edgeClearance,
+    profileLabel: compiled.appliedRuleIds.length || compiled.blockedItemIds.length ? `${profile.name} rev ${profile.revision}` : "",
+    diagnostics: compiled.diagnostics.filter((d) => d.severity !== "info").map((d) => d.message),
+  };
+}
+
 export function openMepCsdPanel(): void {
   document.getElementById(MODAL_ID)?.remove();
   const collected = collectCsdRuns();
+  const ruleUse = compileCsdRulesForRuns(collected.runs);
+  if (ruleUse.blockedIds.length) {
+    const blocked = new Set(ruleUse.blockedIds);
+    collected.runs = collected.runs.filter((run) => !blocked.has(run.id));
+  }
   const state = {
     width: 0,
     height: 0,
-    clearance: 0.05,
-    edge: 0.05,
+    clearance: ruleUse.pairClearance > 0 ? ruleUse.pairClearance : 0.05,
+    edge: ruleUse.edgeClearance > 0 ? ruleUse.edgeClearance : 0.05,
     vertical: "none" as "top" | "bottom" | "none",
     candidate: 0,
     coordination: null as CsdCoordination | null,
@@ -255,9 +310,17 @@ export function openMepCsdPanel(): void {
             background:${noop ? "#1f2937" : "#047857"};color:${noop ? "#6b7280" : "#fff"};border:0">
             ${noop ? "Already coordinated" : `Apply to ${moves.length} run(s)`}
           </button>
+          ${ruleUse.appliedRuleIds.length || ruleUse.blockedIds.length ? `<div style="margin-top:10px;font-size:11.5px;color:#93c5fd" data-csd-rules="${ruleUse.appliedRuleIds.length}">
+            ${ruleUse.appliedRuleIds.length} approved rule(s) applied from ${esc(ruleUse.profileLabel)}:
+            ${ruleUse.appliedRuleIds.map(esc).join(", ")}${ruleUse.pairClearance > 0 ? ` · strictest pair clearance ${fmt(ruleUse.pairClearance)} m` : ""}${ruleUse.edgeClearance > 0 ? ` · edge ${fmt(ruleUse.edgeClearance)} m` : ""}
+            ${ruleUse.blockedIds.length ? `<br><span style="color:#f87171">${ruleUse.blockedIds.length} run(s) blocked by a discipline restriction and left out: ${ruleUse.blockedIds.length}</span>` : ""}
+          </div>` : ""}
+          ${ruleUse.diagnostics.length ? `<div style="margin-top:6px;font-size:11px;color:#fbbf24">${ruleUse.diagnostics.map(esc).join("<br>")}</div>` : ""}
           <div style="margin-top:10px;font-size:11px;color:#6b7280;line-height:1.55">
-            Clearances are the values above — this build ships no jurisdiction's CSD rules.
-            Project rules with document/clause provenance live in the KB rule engine and are not read here yet.
+            ${ruleUse.appliedRuleIds.length
+              ? "The clearance values above come from the project's approved rules (Systems ▸ CSD Rules) and can be overridden here for this run."
+              : "Clearances are the values above — this build ships no jurisdiction's CSD rules, and this project has no approved rules yet (Systems ▸ CSD Rules)."}
+            The packer takes one clearance for every pair, so the strictest approved pair clearance is the one used.
             Runs at an angle to the section axis are listed and left where they are. Each apply is one undo step.
           </div>
         </div>
