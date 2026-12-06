@@ -106,6 +106,7 @@ import { getSelectionPrefs, setSelectionPref } from "../core/selection-prefs";
 import { toggleModelHealth } from "../features/model-health";
 import { openModelQADialog } from "../features/model-qa-summary";
 import { openMepBalancePanel } from "../features/mep-balance-panel";
+import { openMepCsdPanel } from "../features/mep-csd-panel";
 import { openMepLifecyclePanel } from "../features/mep-lifecycle-panel";
 import { openNLQueryModal } from "../features/nl-query-bar";
 import { openRebarClashReview } from "../features/rebar-clash-review";
@@ -1526,6 +1527,9 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       groupLabel("Engineering"),
       b("system", "MEP Systems", safe(() => openMepLifecyclePanel(), "MEP systems diagnostics"), {
         title: "Connector-network + electrical distribution diagnostics, panel schedules and load/circuit management for the native MEP model",
+      }),
+      b("duct", "Coordinate Services", safe(() => openMepCsdPanel(), "MEP CSD coordination"), {
+        title: "Pack the selected MEP runs into a corridor cross-section with the clearances you enter, and move them there in one undo step",
       }),
       b("duct-fitting", "Tray Fill Calc", safe(() => void openTrayFillDialog(), "Cable tray fill calculator"), {
         title: "NEC 392 tray fill ratio + suggested standard width for a cable bundle",
