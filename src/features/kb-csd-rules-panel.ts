@@ -22,8 +22,10 @@ import {
   bumpKbCsdProfileRevision,
   createKbCsdProfile,
   kbCsdProfileStats,
+  loadKbCsdProfileSession,
   parseKbCsdProfile,
   removeKbCsdRule,
+  saveKbCsdProfileSession,
   revokeKbCsdRule,
   serializeKbCsdProfile,
   type KbCsdProfileResult,
@@ -40,16 +42,32 @@ const num = (v: unknown, fallback = 0) => (Number.isFinite(Number(v)) ? Number(v
 
 /* ── the profile that belongs to the open project ───────────────────────── */
 let currentProfile: KbCsdRuleProfile | null = null;
+let hydrated = false;
 
-/** The project's CSD rule profile, or an empty one for a project that has none. */
+/**
+ * The project's CSD rule profile, or an empty one for a project that has none.
+ * Before any project is opened the profile comes from the session mirror, so an
+ * edit made in a session with no project file survives a reload.
+ */
 export function getKbCsdProfile(): KbCsdRuleProfile {
+  if (!hydrated) {
+    hydrated = true;
+    const mirrored = loadKbCsdProfileSession();
+    if (mirrored) currentProfile = mirrored;
+  }
   if (!currentProfile) currentProfile = createKbCsdProfile({ id: DEFAULT_ID, name: "Project CSD rules", jurisdiction: "project-defined" });
   return currentProfile;
 }
 
-/** Replace the profile — projects.ts calls this when a project is opened. */
+/**
+ * Replace the profile — projects.ts calls this when a project is opened. The
+ * project is authoritative from then on, so its copy (or its absence) replaces
+ * the session mirror too.
+ */
 export function setKbCsdProfile(profile: KbCsdRuleProfile | null | undefined): void {
+  hydrated = true;
   currentProfile = profile && Array.isArray(profile.rules) ? profile : null;
+  saveKbCsdProfileSession(currentProfile);
 }
 
 /** Apply a store result: keep the profile on success, surface the refusal. */
@@ -60,6 +78,7 @@ function commit(result: KbCsdProfileResult, okMessage: string): boolean {
     return false;
   }
   currentProfile = result.profile;
+  saveKbCsdProfileSession(currentProfile);
   notify("success", okMessage);
   return true;
 }
@@ -181,6 +200,7 @@ export function openKbCsdRulesPanel(): void {
       const revision = String((card.querySelector("#obs-kb-rev") as HTMLInputElement)?.value || "").trim();
       const renamed = { ...p, name: name || p.name, jurisdiction: jurisdiction || p.jurisdiction };
       currentProfile = renamed;
+      saveKbCsdProfileSession(currentProfile);
       if (revision && revision !== p.revision) {
         if (!commit(bumpKbCsdProfileRevision(renamed, revision), `Rule profile revision ${revision}`)) return;
       } else {
@@ -212,6 +232,7 @@ export function openKbCsdRulesPanel(): void {
           return;
         }
         currentProfile = parsed.profile;
+        saveKbCsdProfileSession(currentProfile);
         notify("success", `Rule profile imported — ${parsed.profile.rules.length} rule(s), revision ${parsed.profile.revision}`);
         render();
       });
@@ -296,6 +317,7 @@ export function openKbCsdRulesPanel(): void {
       b.addEventListener("click", () => {
         const id = (b as HTMLElement).dataset.kbRemove || "";
         currentProfile = removeKbCsdRule(getKbCsdProfile(), id).profile;
+        saveKbCsdProfileSession(currentProfile);
         notify("info", "Rule removed");
         render();
       });
