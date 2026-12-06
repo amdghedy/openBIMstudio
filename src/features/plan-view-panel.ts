@@ -1412,6 +1412,9 @@ let planRotateArmed = false;
 let planMirrorArmed = false;
 // Offset tool: select line elements, click once; copies are placed on the clicked side at the click distance.
 let planOffsetArmed = false;
+let planArrayArmed = false;
+let planArrayStart: { x: number; z: number } | null = null;
+const PLAN_ARRAY_COPIES = 3;
 let planMirrorStart: { x: number; z: number } | null = null;
 let planRotatePts: { x: number; z: number }[] = [];
 let planCopyStart: { x: number; z: number } | null = null;
@@ -5076,6 +5079,28 @@ canvasWrap.addEventListener("mousedown", (e) => {
       footerStatus("Select elements first (Modify | Select), then Move");
       return;
     }
+    if (planArrayArmed) {
+      e.preventDefault();
+      if (!planArrayStart) {
+        planArrayStart = hit;
+        footerStatus(`Array - click the second point, the spacing is the distance between the two points (${PLAN_ARRAY_COPIES} copies)`);
+        return;
+      }
+      const adx = hit.x - planArrayStart.x, adz = hit.z - planArrayStart.z;
+      planArrayStart = null;
+      if (Math.hypot(adx, adz) < 1e-6) { footerStatus("Array - pick a second point away from the first"); return; }
+      void import("./authoring").then((m) => {
+        const all: string[] = [];
+        for (let i = 1; i <= PLAN_ARRAY_COPIES; i++) all.push(...m.duplicateSelected(adx * i, adz * i));
+        m.rebuildAuthored();
+        m.markAuthoringDirty?.();
+        authoredCache = m.getElements();
+        if (all.length) setPlanSelectedIds(all);
+        footerStatus(all.length ? `Array: ${all.length} element(s) in ${PLAN_ARRAY_COPIES} copies, spacing ${Math.hypot(adx, adz).toFixed(3)} m - Ctrl+Z undo (one step per copy)` : "Nothing arrayed");
+        void regenerate();
+      });
+      return;
+    }
     if (planOffsetArmed) {
       const oc = hit;
       e.preventDefault();
@@ -6111,6 +6136,8 @@ export function setPlanToolFromRibbon(tool: string) {
   planRotateArmed = false; // likewise for rotate
   planMirrorArmed = false;
   planOffsetArmed = false;
+  planArrayArmed = false;
+  planArrayStart = null;
   planMirrorStart = null;
   planRotatePts = [];
   planCopyStart = null;
@@ -6256,6 +6283,15 @@ export function setPlanToolFromRibbon(tool: string) {
     canvasWrap.style.cursor = "copy";
     toolHint.textContent = "Modify | Copy · drag selected elements from a base point to the target";
     footerStatus(planSelectedIds.size ? `Copy ${planSelectedIds.size} element(s) · drag base to target` : "Select elements first, then Copy");
+    try { showWallOpts(false); } catch { /* */ }
+  } else if (tool === "array") {
+    planMode = "move";
+    planArrayArmed = true;
+    planChain = [];
+    planDrawStart = null;
+    canvasWrap.style.cursor = "crosshair";
+    toolHint.textContent = `Modify | Array · click a base point, then a second point: ${PLAN_ARRAY_COPIES} linear copies are placed at that spacing`;
+    footerStatus(planSelectedIds.size ? `Array ${planSelectedIds.size} element(s) · click the base point` : "Select elements first, then Array");
     try { showWallOpts(false); } catch { /* */ }
   } else if (tool === "offset") {
     planMode = "move";
@@ -6521,7 +6557,7 @@ function planPrompt(): string {
     case "tag": return "TAG  pick element";
     case "text": return "TEXT  specify location";
     case "region": return regionDraft && regionDraft.pts.length ? "REGION  next point / close" : "REGION  specify first point";
-    case "move": return planOffsetArmed ? "OFFSET  click the side and distance" : planMirrorArmed ? (planMirrorStart ? "MIRROR  specify second axis point" : "MIRROR  specify first axis point") : planRotateArmed ? (planRotatePts.length === 0 ? "ROTATE  specify centre" : planRotatePts.length === 1 ? "ROTATE  specify start ray" : "ROTATE  specify end ray") : planCopyArmed ? "COPY  drag selection from base to target" : "MOVE  drag selection";
+    case "move": return planArrayArmed ? (planArrayStart ? "ARRAY  specify second point (spacing)" : "ARRAY  specify base point") : planOffsetArmed ? "OFFSET  click the side and distance" : planMirrorArmed ? (planMirrorStart ? "MIRROR  specify second axis point" : "MIRROR  specify first axis point") : planRotateArmed ? (planRotatePts.length === 0 ? "ROTATE  specify centre" : planRotatePts.length === 1 ? "ROTATE  specify start ray" : "ROTATE  specify end ray") : planCopyArmed ? "COPY  drag selection from base to target" : "MOVE  drag selection";
     case "navigate": return "PAN  drag to pan";
     default: return "Command";
   }
