@@ -108,6 +108,7 @@ import { openModelQADialog } from "../features/model-qa-summary";
 import { openMepBalancePanel } from "../features/mep-balance-panel";
 import { openMepCsdPanel } from "../features/mep-csd-panel";
 import { openMepDistributionPanel } from "../features/mep-distribution-panel";
+import { openKbCsdRulesPanel } from "../features/kb-csd-rules-panel";
 import { openMepLifecyclePanel } from "../features/mep-lifecycle-panel";
 import { openNLQueryModal } from "../features/nl-query-bar";
 import { openRebarClashReview } from "../features/rebar-clash-review";
@@ -1534,6 +1535,9 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       }),
       b("cable-tray", "Panel Cascade", safe(() => openMepDistributionPanel(), "MEP panel distribution cascade"), {
         title: "Link electrical panels into an upstream/downstream hierarchy and see each panel's rolled-up demand, feeder current and diagnostics",
+      }),
+      b("clearance", "CSD Rules", safe(() => openKbCsdRulesPanel(), "CSD rule profile"), {
+        title: "Add, approve and export the project's CSD clearance rules; approved rules set what the CSD panel packs with",
       }),
       b("duct-fitting", "Tray Fill Calc", safe(() => void openTrayFillDialog(), "Cable tray fill calculator"), {
         title: "NEC 392 tray fill ratio + suggested standard width for a cable bundle",

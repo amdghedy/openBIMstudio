@@ -2,6 +2,7 @@ import type { WorkPlaneSnapshot } from "../work-planes/types";
 import type { Issue } from "../issues/types";
 import type { CostData } from "../cost/types";
 import type { MepModelSnapshot } from "../mep/model-lifecycle";
+import type { KbCsdRuleProfile } from "../mep/kb-csd-rules";
 import type { DocumentationSnapshot } from "../documentation/documentation-persistence";
 import type { FamilyDefinition } from "../families/types";
 
@@ -442,6 +443,9 @@ export interface ProjectDoc {
 
   /** Native MEP connector graph, electrical assignments and lifecycle revision. */
   mepLifecycle?: MepModelSnapshot;
+
+  /** The project's CSD rule profile — clearances the engineer approved, with provenance. */
+  kbCsdProfile?: KbCsdRuleProfile;
 
   /** Persisted 2D annotations (dimensions, tags, notes) keyed per view. */
   annotations?: {
