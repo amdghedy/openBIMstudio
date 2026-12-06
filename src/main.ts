@@ -356,6 +356,10 @@ await step("session-mirror-early", async () => {
         try { (ctx.features as any).authoring?.rebuildAuthored?.(); } catch { /* scene rebuild is best effort */ }
         console.info(`[session-elements] restored ${restored} authored element(s) from the session mirror`);
       }
+      const plan = await mod.hydrateSessionPlanData();
+      if (plan.dims || plan.anno || plan.regions || plan.dimLocks || plan.constraints) {
+        console.info(`[session-elements] restored plan data: ${plan.dims} dimension(s), ${plan.regions} region(s), ${plan.dimLocks} lock(s), ${plan.constraints} constraint(s)`);
+      }
     }
     await mod.setupSessionElementsMirror();
   } catch (e) {
@@ -532,6 +536,10 @@ await step("session-elements-mirror", async () => {
     if (restored > 0) {
       try { (ctx.features as any).authoring?.rebuildAuthored?.(); } catch { /* scene rebuild is best effort */ }
       console.info(`[session-elements] restored ${restored} authored element(s) from the session mirror`);
+    }
+    const plan = await mod.hydrateSessionPlanData();
+    if (plan.dims || plan.anno || plan.regions || plan.dimLocks || plan.constraints) {
+      console.info(`[session-elements] restored plan data: ${plan.dims} dimension(s), ${plan.regions} region(s), ${plan.dimLocks} lock(s), ${plan.constraints} constraint(s)`);
     }
     await mod.setupSessionElementsMirror();
   } catch (e) {

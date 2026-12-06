@@ -2001,13 +2001,21 @@ function useConvertWorker(): boolean {
 
 /** Part size for the split path (MB); localStorage override for tests. */
 export function splitPartSizeMB(): number {
+  let configured = 150;
   try {
     const v = Number(localStorage.getItem("obs.ifcToFrag.splitPartMB"));
-    if (Number.isFinite(v) && v >= 1 && v <= 500) return v;
+    if (Number.isFinite(v) && v >= 1 && v <= 500) configured = v;
   } catch {
     /* */
   }
-  return 150;
+  // A part is one in-tab conversion, so it has to fit the ceiling that decides
+  // whether a file can be converted at all. With the flat 150 MB default a
+  // 130 MB model became a single 150 MB part: the split changed nothing and the
+  // tab crashed on the deployed site (1 GB heap there, so maxSafeDirectIfcMB()
+  // is ~120 MB). Three quarters of the ceiling leaves headroom for the parser's
+  // working set without turning a 2 GB model into dozens of parts.
+  const safe = Math.max(8, Math.round(maxSafeDirectIfcMB() * 0.75));
+  return Math.min(configured, safe);
 }
 
 /**
