@@ -397,9 +397,13 @@ export async function convertLargeIfcInParts(
   let linked = 0;
   try {
     const result = await convertIfcToFragBytes(file, {
-      // The caller already decided this file must be converted; the per-part
-      // conversion is what keeps it inside the heap.
+      // The caller already decided this file must be converted, and it decided
+      // it because the file is above the single-conversion ceiling — so the
+      // split is not optional. Leaving it to the inner heap check crashed the
+      // tab on a 126 MB file: the check passed on a small heap and the whole
+      // model went into one in-tab conversion.
       force: true,
+      split: true,
       onProgress: (pct, phase) => {
         try { onProgress?.(pct, phase); } catch { /* a bad progress hook must not stop the conversion */ }
       },
