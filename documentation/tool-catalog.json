@@ -5226,6 +5226,15 @@
       "verifiedScenarios": []
     },
     {
+      "id": "sheets.write-index",
+      "name": "Sheets — Write the sheet index on the cover sheet",
+      "discipline": "Drawings",
+      "module": "src/features/sheet-index-command.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
       "id": "tool.array",
       "name": "Tool: Array",
       "discipline": "Authoring tools",
