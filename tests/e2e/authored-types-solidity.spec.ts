@@ -131,6 +131,9 @@ test('hosted door and window cut all three wall layers', async ({ page }) => {
       .map((e: any) => ({ type: e.type, hostId: e.hostId, params: e.params, layers: e.properties?.layers }));
   }, wallId);
   lines.push('elements=' + JSON.stringify(hosted));
+  const quarantined = await page.evaluate(() => (window as any).__OBS_CTX__.features.solidKernel.listQuarantinedSolids()
+    .map((q: any) => ({ id: q.id, volume: q.volume, diagnostics: q.diagnostics })));
+  lines.push('quarantined=' + JSON.stringify(quarantined));
   const after = await probe(wallId);
   lines.push(`wall cut: meshes=${after.meshes} volume=${after.volume.toFixed(4)} removed=${(before.volume - after.volume).toFixed(4)} cutFailed=${JSON.stringify(after.cutFailed)} diagnostics=${JSON.stringify(after.counts)} parts=${after.parts.join(',')}`);
   console.log('SWEEP-HOSTED\n' + lines.join('\n'));
