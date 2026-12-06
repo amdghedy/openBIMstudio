@@ -75,6 +75,16 @@ export function canonicalProjectJson(value: unknown): string {
   return JSON.stringify(value) ?? "null";
 }
 
+/**
+ * The document's comparable form: canonical JSON without its `integrity`
+ * field. Two documents with the same comparable JSON store the same bytes
+ * (modulo the checksum), which is how a save decides whether what is in
+ * memory is what was just written.
+ */
+export function projectDocComparableJson(doc: ProjectDoc): string {
+  return hashableProjectJson(doc);
+}
+
 /** The exact bytes the checksum covers: the doc without its integrity field. */
 function hashableProjectJson(doc: ProjectDoc): string {
   const { integrity: _omit, ...rest } = doc as ProjectDoc & { integrity?: unknown };

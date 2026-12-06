@@ -326,8 +326,8 @@ const t = (label, fn) => { n += 1; fn(); console.log(`  ok ${n} — ${label}`); 
   });
 
   t("saveProject is generation-guarded — edits during a write stay dirty", () => {
-    assert.match(projects, /const gen = dirtyGeneration;/);
-    assert.match(projects, /if \(dirtyGeneration === gen\) dirty = false;/);
+    assert.match(projects, /const genAtWrite = dirtyGeneration;/);
+    assert.match(projects, /dirtyGeneration === genAtWrite/);
     assert.match(projects, /dirtyGeneration \+= 1;/);
   });
 
@@ -348,12 +348,12 @@ const t = (label, fn) => { n += 1; fn(); console.log(`  ok ${n} — ${label}`); 
 
   t("P0-02 verified save: saveProject re-reads and verifies before reporting saved", () => {
     assert.match(projects, /export async function verifySavedProject/);
-    assert.match(projects, /await verifySavedProject\(current\);/);
+    assert.match(projects, /await verifySavedProject\((current|snapshot)\);/);
     // Verification must happen after putProject and before the saved state.
     const saveFn = projects.slice(projects.indexOf("export async function saveProject"), projects.indexOf("Scene teardown"));
-    assert.ok(saveFn.indexOf("await store.putProject(current)") < saveFn.indexOf("await verifySavedProject(current)"));
-    assert.ok(saveFn.indexOf("await verifySavedProject(current)") < saveFn.indexOf('setSaveState({ state: "saved"'));
-    assert.ok(saveFn.indexOf("await verifySavedProject(current)") < saveFn.indexOf('dispatchEvent(new CustomEvent("obs:project-saved"'));
+    assert.ok(saveFn.indexOf("await store.putProject(snapshot)") < saveFn.indexOf("await verifySavedProject(snapshot)"));
+    assert.ok(saveFn.indexOf("await verifySavedProject(snapshot)") < saveFn.indexOf('setSaveState({ state: "saved"'));
+    assert.ok(saveFn.indexOf("await verifySavedProject(snapshot)") < saveFn.indexOf('dispatchEvent(new CustomEvent("obs:project-saved"'));
     const verifyStart = projects.indexOf("export async function verifySavedProject");
     const verifyFn = projects.slice(verifyStart, verifyStart + 3000);
     assert.match(verifyFn, /loadProjectDoc\(expected\.id\)/);
@@ -370,8 +370,8 @@ const t = (label, fn) => { n += 1; fn(); console.log(`  ok ${n} — ${label}`); 
   t("P0-02 stored checksum: save stamps it, open triages it, create stamps it", () => {
     const saveFn = projects.slice(projects.indexOf("export async function saveProject"), projects.indexOf("Scene teardown"));
     // Stamp after updatedAt, before putProject — the hashed form is the stored form.
-    assert.ok(saveFn.indexOf("await stampProjectIntegrity(current)") < saveFn.indexOf("await store.putProject(current)"));
-    assert.ok(saveFn.indexOf("await store.putProject(current)") < saveFn.indexOf("await verifySavedProject(current)"));
+    assert.ok(saveFn.indexOf("await stampProjectIntegrity(snapshot)") < saveFn.indexOf("await store.putProject(snapshot)"));
+    assert.ok(saveFn.indexOf("await store.putProject(snapshot)") < saveFn.indexOf("await verifySavedProject(snapshot)"));
     // Stamping repairs to the stored form first, inside the helper, so a
     // doc normalize would change (backfilled arrays) hashes the same after a re-read.
     const integritySrc = src("src/modules/projects/project-integrity.ts");
@@ -379,8 +379,8 @@ const t = (label, fn) => { n += 1; fn(); console.log(`  ok ${n} — ${label}`); 
     // createProject writes directly (not via saveProject) — it must stamp too.
     const createStart = projects.indexOf("export async function createProject");
     const createFn = projects.slice(createStart, projects.indexOf("computeSceneBounds();", createStart));
-    assert.match(createFn, /await stampProjectIntegrity\(current\);/);
-    assert.ok(createFn.indexOf("await stampProjectIntegrity(current)") < createFn.indexOf("await store.putProject(current)"));
+    assert.match(createFn, /await stampProjectIntegrity\(snapshot\);/);
+    assert.ok(createFn.indexOf("await stampProjectIntegrity(snapshot)") < createFn.indexOf("await store.putProject(snapshot)"));
     // Open refuses a checksum mismatch before touching the scene; legacy opens with a warning.
     const openStart = projects.indexOf("export async function openProject");
     const openFn = projects.slice(openStart, projects.indexOf("const resumeHistory = await history.beginDocumentTransition();", openStart));

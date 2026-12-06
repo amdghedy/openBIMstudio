@@ -92,6 +92,17 @@ function syncToProject(): void {
   P.markDirty();
 }
 
+/**
+ * Bring the project-scoped stores into the document now.
+ *
+ * The save calls this before it snapshots, so a store change that would
+ * otherwise land in `doc.bimStores` from inside the save (between the
+ * checksum stamp and the write) is already part of the bytes being saved.
+ */
+export function syncProjectScopeToDoc(): void {
+  try { syncToProject(); } catch (e) { console.warn("[project-scope] sync before save failed", e); }
+}
+
 function onProject(): void {
   if (!P) return;
   const doc = P.getCurrentProject();
