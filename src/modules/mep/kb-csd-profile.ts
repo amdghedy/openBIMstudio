@@ -198,6 +198,58 @@ export function serializeKbCsdProfile(profile: KbCsdRuleProfile): string {
  * a previous revision. A profile that fails validation is returned with its
  * diagnostics and never silently repaired.
  */
+/* ── the session mirror ──────────────────────────────────────────────────────
+ * The profile as the browser keeps it between reloads, before (or without) a
+ * project file. Sheets, views and params work the same way (obs.sheets.v1,
+ * obs.project-params.v1): this app runs in a session where a project may never
+ * be open, so a header edit that lived only in module memory disappeared on
+ * reload. Opening a project replaces the mirror with the project's copy.
+ */
+export const KB_CSD_SESSION_KEY = "obs.kb-csd-profile.v1";
+
+function sessionStore(): Storage | null {
+  try {
+    const ls = (globalThis as any).localStorage;
+    return ls && typeof ls.getItem === "function" ? (ls as Storage) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Write the profile to the session mirror; null clears it. */
+export function saveKbCsdProfileSession(profile: KbCsdRuleProfile | null | undefined): void {
+  const ls = sessionStore();
+  if (!ls) return;
+  try {
+    if (!profile) {
+      ls.removeItem(KB_CSD_SESSION_KEY);
+      return;
+    }
+    ls.setItem(KB_CSD_SESSION_KEY, JSON.stringify(profile));
+  } catch {
+    /* storage full or unavailable — the project save path still covers it */
+  }
+}
+
+/**
+ * Read the session mirror. A stored profile that fails validation is ignored
+ * rather than repaired, so a corrupt mirror can never feed the solver.
+ */
+export function loadKbCsdProfileSession(): KbCsdRuleProfile | null {
+  const ls = sessionStore();
+  if (!ls) return null;
+  try {
+    const raw = ls.getItem(KB_CSD_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as KbCsdRuleProfile;
+    if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.rules)) return null;
+    if (errors(validateKbCsdRuleProfile(parsed)).length) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 export function parseKbCsdProfile(json: string): { profile: KbCsdRuleProfile | null; diagnostics: KbRuleDiagnostic[] } {
   let raw: unknown;
   try {
