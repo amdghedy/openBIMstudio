@@ -10,12 +10,24 @@ import type { SheetDef } from "../projects/types";
 import { getSheetRevisions, type RevisionRecord } from "../revisions/model";
 import { sheetCurrency, sheetCurrencyLabel, type SheetCurrency } from "../revisions/currency";
 
+/**
+ * Whether the scale printed in the register is the scale the sheet is drawn at.
+ *
+ * A viewport either holds the view's paper scale (fitMode "scale") or fits its
+ * content to the box (the default). Only the first honours the declared scale,
+ * so a register that prints "1:100" for a content-fitted viewport is stating
+ * something the drawing does not do.
+ */
+export type ScaleCheck = "exact" | "fitted" | "empty";
+
 export interface DrawingRegisterRow {
   sheetId: string;
   sheetNumber: string;
   sheetName: string;
   discipline: string;
   scale: string;
+  scaleCheck: ScaleCheck;
+  scaleNote: string;
   paperSize: string;
   currentRevision: string;
   revisionDate: string;
@@ -38,12 +50,26 @@ export function buildDrawingRegister(sheets: SheetDef[]): DrawingRegisterRow[] {
     if (s.number.startsWith("P-")) discipline = "Plumbing";
     if (s.number.startsWith("C-")) discipline = "Civil";
 
+    const vps = s.viewports ?? [];
+    const fitted = vps.filter((v) => (v.fitMode ?? "content") !== "scale").length;
+    const scaleCheck: ScaleCheck = vps.length === 0 ? "empty" : fitted === 0 ? "exact" : "fitted";
+    const declared = vps[0]?.scale || "As noted";
+    const scale = vps.length === 0 ? "As noted" : declared;
+    const scaleNote =
+      scaleCheck === "empty"
+        ? "No views placed on this sheet"
+        : scaleCheck === "exact"
+          ? `Every viewport holds its paper scale (${declared})`
+          : `${fitted} of ${vps.length} viewport(s) fit their content, so the drawn scale is not ${declared}`;
+
     return {
       sheetId: s.id,
       sheetNumber: s.number,
       sheetName: s.name,
       discipline,
-      scale: s.viewports[0]?.scale || "As noted",
+      scale,
+      scaleCheck,
+      scaleNote,
       paperSize: s.size,
       currentRevision: latestRev?.sequenceLabel || "-",
       revisionDate: latestRev?.date || "-",
@@ -60,6 +86,7 @@ export function registerToCSV(rows: DrawingRegisterRow[]): string {
     "Sheet Name",
     "Discipline",
     "Scale",
+    "Scale Check",
     "Size",
     "Current Rev",
     "Date",
@@ -71,6 +98,7 @@ export function registerToCSV(rows: DrawingRegisterRow[]): string {
     `"${r.sheetName}"`,
     `"${r.discipline}"`,
     `"${r.scale}"`,
+    `"${r.scaleCheck}"`,
     `"${r.paperSize}"`,
     `"${r.currentRevision}"`,
     `"${r.revisionDate}"`,
@@ -99,6 +127,10 @@ export function registerToHTML(rows: DrawingRegisterRow[], projectName: string =
     .cur-current { color: #15803d; }
     .cur-stale { color: #b91c1c; }
     .cur-untracked, .cur-never-issued { color: #b45309; }
+    .scl { font-size: 11px; font-weight: 700; text-transform: uppercase; }
+    .scl-exact { color: #15803d; }
+    .scl-fitted { color: #b45309; }
+    .scl-empty { color: #64748b; }
     .warn { margin-top: 12px; padding: 10px 14px; border: 1px solid #fca5a5; background: #fef2f2; color: #991b1b; font-size: 13px; }
   </style>
 </head>
@@ -112,7 +144,7 @@ export function registerToHTML(rows: DrawingRegisterRow[], projectName: string =
   }
   <table>
     <thead>
-      <tr><th>Sheet No.</th><th>Sheet Title</th><th>Discipline</th><th>Scale</th><th>Size</th><th>Rev</th><th>Rev Date</th><th>Status</th><th>Revision Currency</th></tr>
+      <tr><th>Sheet No.</th><th>Sheet Title</th><th>Discipline</th><th>Scale</th><th>Scale Check</th><th>Size</th><th>Rev</th><th>Rev Date</th><th>Status</th><th>Revision Currency</th></tr>
     </thead>
     <tbody>
       ${rows
@@ -123,6 +155,7 @@ export function registerToHTML(rows: DrawingRegisterRow[], projectName: string =
           <td>${r.sheetName}</td>
           <td>${r.discipline}</td>
           <td>${r.scale}</td>
+          <td><span class="scl scl-${r.scaleCheck}" title="${r.scaleNote}">${r.scaleCheck}</span></td>
           <td>${r.paperSize}</td>
           <td>${r.currentRevision}</td>
           <td>${r.revisionDate}</td>

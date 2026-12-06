@@ -45,6 +45,20 @@ function currencyCell(r: DrawingRegisterRow): string {
                 </span>`;
 }
 
+const SCALE_STYLE: Record<string, { bg: string; fg: string }> = {
+  exact: { bg: "#064e3b", fg: "#6ee7b7" },
+  fitted: { bg: "#78350f", fg: "#fcd34d" },
+  empty: { bg: "#334155", fg: "#94a3b8" },
+};
+
+function scaleCell(r: DrawingRegisterRow): string {
+  const st = SCALE_STYLE[r.scaleCheck] ?? SCALE_STYLE.empty;
+  return `<span style="font-weight:600;">${r.scale}</span>
+                <span title="${r.scaleNote}" style="display:inline-block; margin-inline-start:6px; padding: 1px 5px; border-radius: 4px; font-size: 10px; font-weight: 700; text-transform: uppercase; background: ${st.bg}; color: ${st.fg};">
+                  ${r.scaleCheck}
+                </span>`;
+}
+
 function toast(message: string, kind: "success" | "error" = "success") {
   window.dispatchEvent(new CustomEvent("obs-toast", { detail: { message, kind } }));
 }
@@ -56,6 +70,7 @@ export function openDrawingRegisterPanel(): void {
   const sheets = listSheets();
   const rows = buildDrawingRegister(sheets);
   const outstanding = rows.filter((r) => r.currency !== "current").length;
+  const notToScale = rows.filter((r) => r.scaleCheck === "fitted").length;
 
   const overlay = document.createElement("div");
   overlay.id = "obs-drawing-register-modal";
@@ -83,6 +98,7 @@ export function openDrawingRegisterPanel(): void {
           <span id="obs-reg-outstanding" style="color: ${outstanding ? "#fca5a5" : "#6ee7b7"}; font-weight: 600;">
             ${outstanding ? `${outstanding} need a revision` : "all sheets at a recorded revision"}
           </span>
+          ${notToScale ? `&nbsp;·&nbsp;<span id="obs-reg-scale-warning" title="Those sheets fit their views to the box, so the printed scale is not the drawn scale" style="color: #fcd34d; font-weight: 600;">${notToScale} not at their stated scale</span>` : ""}
         </div>
       </div>
       <button id="obs-reg-close-btn" style="background: transparent; border: none; color: #94a3b8; font-size: 20px; cursor: pointer;">&times;</button>
@@ -119,7 +135,7 @@ export function openDrawingRegisterPanel(): void {
               <td style="padding: 8px; font-weight: 700; color: #38bdf8;">${r.sheetNumber}</td>
               <td style="padding: 8px;">${r.sheetName}</td>
               <td style="padding: 8px;">${r.discipline}</td>
-              <td style="padding: 8px;">${r.scale}</td>
+              <td style="padding: 8px;">${scaleCell(r)}</td>
               <td style="padding: 8px;">${r.paperSize}</td>
               <td style="padding: 8px; font-weight: 600;">${r.currentRevision}</td>
               <td style="padding: 8px;">
