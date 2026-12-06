@@ -105,7 +105,8 @@ test('hosted door and window cut all three wall layers', async ({ page }) => {
       volume += g.volume;
       for (const d of g.diagnostics) counts[d.code] = (counts[d.code] ?? 0) + 1;
     }
-    return { meshes: meshes.length, volume, counts, parts: meshes.map((m: any) => `${(m.parent?.name || m.name || 'mesh')}:${m.geometry.getAttribute('position').count}v`) };
+    const cutFailed = meshes.map((m: any) => m.userData?.cutFailedOpenings).filter(Boolean);
+    return { meshes: meshes.length, volume, counts, cutFailed, parts: meshes.map((m: any) => `${(m.parent?.name || m.name || 'mesh')}:${m.geometry.getAttribute('position').count}v`) };
   }, id);
 
   const wallId = await page.evaluate(async () => (window as any).__OBS_CTX__.features.authoring.createElementByType('wall', { start: [0, 0], end: [6, 0] }));
@@ -131,7 +132,7 @@ test('hosted door and window cut all three wall layers', async ({ page }) => {
   }, wallId);
   lines.push('elements=' + JSON.stringify(hosted));
   const after = await probe(wallId);
-  lines.push(`wall cut: meshes=${after.meshes} volume=${after.volume.toFixed(4)} removed=${(before.volume - after.volume).toFixed(4)} diagnostics=${JSON.stringify(after.counts)} parts=${after.parts.join(',')}`);
+  lines.push(`wall cut: meshes=${after.meshes} volume=${after.volume.toFixed(4)} removed=${(before.volume - after.volume).toFixed(4)} cutFailed=${JSON.stringify(after.cutFailed)} diagnostics=${JSON.stringify(after.counts)} parts=${after.parts.join(',')}`);
   console.log('SWEEP-HOSTED\n' + lines.join('\n'));
   // A 0.9 x 2.1 door and a window (>= 1 m2) through a 0.255 m wall remove roughly 0.7-0.9 m3; the old swapped
   // hole box removed only 0.14. Bound it from both sides so neither under- nor over-cutting passes.
