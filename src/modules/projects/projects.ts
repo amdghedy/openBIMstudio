@@ -252,7 +252,6 @@ export async function saveProject(silent = false) {
   if (saving) return; // a write is already in flight; the generation check keeps newer edits dirty
   saving = true;
   setSaveState({ state: "saving", startedAt: Date.now() });
-  const gen = dirtyGeneration;
   try {
     current.elements = serializeKind("authored") as AuthoredElement[];
     try {
@@ -636,10 +635,14 @@ export async function createProject(name: string, options: CreateProjectOptions 
 
     loader?.set?.("Writing to storage…", 0.85);
     // Stored save checksum (P0-02 residual): a new project is verified
-    // like any other save — stamp before writing, verify after.
-    await stampProjectIntegrity(current);
-    await store.putProject(current);
-    await verifySavedProject(current);
+    // like any other save — stamp before writing, verify after — and, like
+    // saveProject, it writes a snapshot so a store that writes into the live
+    // document during the awaits cannot land bytes the stamp never covered.
+    repairProjectDocInPlace(current);
+    const snapshot: ProjectDoc = cloneProjectDoc(current);
+    await stampProjectIntegrity(snapshot);
+    await store.putProject(snapshot);
+    await verifySavedProject(snapshot);
     computeSceneBounds();
     try { void refreshModelSelectionUI(); } catch { /* */ }
     resetNorth();
