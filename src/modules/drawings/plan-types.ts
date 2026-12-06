@@ -41,6 +41,11 @@ export interface PlanArc {
   lineColor?: string | null;
   surfaceColor?: string | null;
   lineWeight?: number | null;
+  /** Line kind of the swing (cut/overhead/below): lets the Scene2D path
+   *  style an overhead door/window swing with the matching dashed style
+   *  instead of solid-cut. Absent = cut. The main canvas already draws
+   *  door swings dashed, so it ignores this. (R7) */
+  lineKind?: "cut" | "overhead" | "below";
 }
 
 /**

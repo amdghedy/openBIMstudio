@@ -166,13 +166,19 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
   }
 
   for (const arc of planView.arcs) {
+    // R7: swing arcs carry their opening's line kind — an overhead door
+    // swing draws dashed like its leaf instead of solid-cut. The VG
+    // overrides (lineColor/lineWeight) still apply on top of that base.
+    const arcBase = arc.lineKind && arc.lineKind !== "cut"
+      ? (STYLE as Record<string, StrokeStyle>)[arc.lineKind] ?? STYLE.cut
+      : STYLE.cut;
+    const arcStyle = arc.halftone
+      ? HALFTONE_STYLE
+      : (arc.lineColor || arc.lineWeight != null
+        ? { ...arcBase, color: arc.lineColor ?? arcBase.color, widthPt: lineWeightToPt(arc.lineWeight) ?? arcBase.widthPt }
+        : arcBase);
     scene.layers.cut.push({
-      kind: "arc", cx: arc.cx, cz: arc.cz, r: arc.r, a0: arc.start, a1: arc.end,
-      stroke: arc.halftone
-        ? HALFTONE_STYLE
-        : (arc.lineColor || arc.lineWeight != null
-          ? { ...STYLE.cut, color: arc.lineColor ?? STYLE.cut.color, widthPt: lineWeightToPt(arc.lineWeight) ?? STYLE.cut.widthPt }
-          : STYLE.cut),
+      kind: "arc", cx: arc.cx, cz: arc.cz, r: arc.r, a0: arc.start, a1: arc.end, stroke: arcStyle,
     });
   }
 
