@@ -64,7 +64,7 @@ import {
   threeGeometryToIndexedMesh, summarizeGateDiagnostics,
 } from "../modules/solid-kernel/validation-gate";
 import { recordBooleanCutFailure } from "../modules/solid-kernel/boolean-postcondition";
-import { subtractThreeMesh } from "../modules/solid-kernel/three-boolean";
+import { subtractThreeMesh, subtractThreeMeshGeneral } from "../modules/solid-kernel/three-boolean";
 import type { WallSweepPlacement } from "../modules/wall-sweeps/types";
 import { isValidBoundary } from "../modules/views/boundary-edit";
 import { pointFootprintHandles, resizePointFootprint, type FootprintGrip } from "../modules/views/grip-geometry";
@@ -1771,7 +1771,9 @@ function cutOpeningsInWallObject(
       let combined: ReturnType<typeof subtractThreeMesh> | null = null;
       try {
         mesh.updateMatrixWorld(true);
-        combined = subtractThreeMesh(mesh, combinedCutter(), mat as THREE.Material, `wall:${el.id} all openings`);
+        const cutter = combinedCutter();
+        combined = subtractThreeMeshGeneral(mesh, cutter, mat as THREE.Material, `wall:${el.id} all openings`);
+        if (!combined.cut) combined = subtractThreeMesh(mesh, cutter, mat as THREE.Material, `wall:${el.id} all openings`);
       } catch { combined = null; }
       if (combined?.cut) {
         if (mesh.parent) {

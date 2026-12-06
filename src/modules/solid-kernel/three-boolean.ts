@@ -36,6 +36,7 @@ import { CSG } from "three-csg-ts";
 import { meshVolume, type IndexedMesh } from "../adaptive";
 import type { GeometryDiagnostic } from "./validate";
 import { threeGeometryToIndexedMesh } from "./validation-gate";
+import { generalBoolean } from "./general-csg";
 import {
   postconditionThreeCsgResult,
   type BooleanEngine,
@@ -213,4 +214,51 @@ export function subtractThreeMesh(
   out.castShadow = true;
   out.receiveShadow = true;
   return { mesh: out, cut: true, fallbackUsed: true, engine: "general-kernel" };
+}
+
+/**
+ * Subtract with the GENERAL kernel only (pure TypeScript, deterministic, gated inside generalBoolean).
+ * Used for compound-wall layers: with a cutter made of several disjoint openings the three-csg-ts leg
+ * produced a result on the 0.20 m core layer that neither gated nor fell back cleanly in the browser, while
+ * this engine cuts the same layer + cutter exactly (verified in tests/wall-layers.test.cjs).
+ * Never returns an uncut mesh as a success: on any failure it returns the original with `cut: false`.
+ */
+export function subtractThreeMeshGeneral(
+  mesh: THREE.Mesh,
+  cutter: THREE.Mesh,
+  material: THREE.Material,
+  owner: string,
+): ThreeSubtractOutcome {
+  let before: IndexedMesh;
+  let cut: IndexedMesh;
+  let inv: THREE.Matrix4;
+  try {
+    before = meshToIndexed(mesh);
+    cut = meshToIndexed(cutter);
+    inv = new THREE.Matrix4().copy(mesh.matrix).invert();
+  } catch (err) {
+    return { mesh, cut: false, fallbackUsed: false, engine: null, failure: { reason: `${owner}: operands unreadable (${err instanceof Error ? err.message : String(err)})`, diagnostics: [], volumeBefore: NaN } };
+  }
+  const volumeBefore = meshVolume(before);
+  try {
+    const result = generalBoolean("subtract", before, cut);
+    if (Math.abs(volumeBefore) - Math.abs(meshVolume(result)) <= 1e-9) {
+      return { mesh, cut: false, fallbackUsed: false, engine: null, failure: { reason: `${owner}: general kernel removed no material`, diagnostics: [], volumeBefore } };
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(indexedMeshToPositions(result), 3));
+    geo.applyMatrix4(inv);
+    geo.computeVertexNormals();
+    geo.computeBoundingSphere();
+    geo.computeBoundingBox();
+    const out = new THREE.Mesh(geo, material);
+    out.matrix.copy(mesh.matrix);
+    out.matrix.decompose(out.position, out.quaternion, out.scale);
+    out.userData = { ...mesh.userData };
+    out.castShadow = true;
+    out.receiveShadow = true;
+    return { mesh: out, cut: true, fallbackUsed: true, engine: "general-kernel" };
+  } catch (err) {
+    return { mesh, cut: false, fallbackUsed: false, engine: null, failure: { reason: `${owner}: general kernel refused (${err instanceof Error ? err.message : String(err)})`, diagnostics: [], volumeBefore } };
+  }
 }
