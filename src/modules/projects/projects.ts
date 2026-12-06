@@ -399,6 +399,12 @@ export async function saveProject(silent = false) {
       current.titleblocks = snap.titleblocks;
     } catch (e) { console.warn("[projects] sheet snapshot failed", e); }
 
+    // Issued transmittals: the log is project data, not session data.
+    try {
+      const tl = await import("../sheets/transmittal-log");
+      current.transmittals = tl.serializeTransmittals();
+    } catch (e) { console.warn("[projects] transmittal log snapshot failed", e); }
+
     // Documentation system: view templates + view bindings, revisions +
     // clouds travel with the project (previously localStorage-only, so a
     // project moved between machines lost all of them).
@@ -896,6 +902,10 @@ export async function openProject(id: string) {
       const sheetsMod = await import("../sheets/sheets");
       sheetsMod.loadSheetsFromProject(doc.sheets, doc.titleblocks);
     } catch (e) { console.warn("[projects] sheet restore failed", e); }
+    try {
+      const tl = await import("../sheets/transmittal-log");
+      tl.loadTransmittalsFromProject(doc.transmittals);
+    } catch (e) { console.warn("[projects] transmittal log restore failed", e); }
     // Documentation system: view templates + bindings, revisions + clouds
     // back into their stores. A malformed section is repaired entry by
     // entry (never throws); drops are logged, not silently swallowed.
