@@ -207,4 +207,22 @@ test("E1 suite registered in package.json and battery", () => {
   assert.ok(ci.includes('"test:ifc-link-limits"'), "battery entry");
 });
 
+console.log("\nG. a part that fails is retried smaller instead of failing the import");
+test("G1 the split path halves a failed part down to a floor, then reports", () => {
+  const importer = fs.readFileSync(path.join(ROOT, "src/features/importer.ts"), "utf8");
+  assert.ok(importer.includes("const MIN_PART_MB = 10;"), "a floor exists, so the retry cannot loop forever");
+  assert.ok(importer.includes("function isRetryablePartFailure(message: string): boolean"), "only recoverable failures are retried");
+  assert.ok(/if \(!isRetryablePartFailure\(why\) \|\| partSizeMB <= MIN_PART_MB\) throw e;/.test(importer), "a real failure is still reported");
+  assert.ok(importer.includes("retrying as ${half} MB parts"), "the retry says what it is doing");
+  assert.ok(importer.includes("currentPartMB = Math.min(currentPartMB, half);"), "the queued parts shrink with it");
+  assert.ok(importer.includes("partMB: () => currentPartMB,"), "the splitter is given the live size");
+  assert.ok(importer.includes("bytesSource(keep)"), "the failed part is re-split from a kept copy (the conversion detaches the buffer)");
+});
+test("G2 the splitter re-reads the part size at each boundary", () => {
+  const splitter = fs.readFileSync(path.join(ROOT, "src/modules/ifc-semantics/ifc-splitter.ts"), "utf8");
+  assert.ok(splitter.includes("partMB?: number | (() => number);"), "SplitOptions accepts a function");
+  assert.ok(splitter.includes("const partBytesNow = (): number =>"), "the size is computed per part");
+  assert.ok(splitter.includes("if (part.bytes + pendingBytes > partBytesNow()) {"), "the boundary uses the live size");
+});
+
 console.log(`\n all ${passed} assertions passed`);
