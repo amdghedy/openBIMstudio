@@ -425,6 +425,19 @@ export async function saveProject(silent = false) {
     // ran; otherwise the in-flight edits stay dirty for the next save.
     if (dirtyGeneration === gen) dirty = false;
     setSaveState({ state: "saved", at: current.updatedAt });
+    // Clear the crash marker HERE, before anything reacts to the save.
+    // It used to be cleared by a listener on obs:project-saved, so any
+    // listener registered earlier that reopened the project (the model
+    // timeline does exactly that) still saw the marker and ran crash
+    // recovery on a session that had just saved cleanly — which announced
+    // "Previous session ended without a clean save" right after a save.
+    // The save is the event that ends the unsaved window; it owns the clear.
+    if (!dirty) {
+      try {
+        const { clearCrashMarker } = await import("./persistence");
+        clearCrashMarker();
+      } catch { /* best effort: the listener in persistence.ts still clears it */ }
+    }
     notify();
     try { window.dispatchEvent(new CustomEvent("obs:project-saved", { detail: { silent } })); } catch { /* */ }
   } catch (err) {
