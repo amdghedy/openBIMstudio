@@ -186,6 +186,10 @@ export function setupCollaborationPanel(): void {
     shareEditBtn.disabled = true;
     try {
       const created = await createShare(role);
+      try {
+        const act = await import("../modules/collaboration/activity-log");
+        act.recordActivity("share-link", `Created a ${role === "edit" ? "view + edit" : "view-only"} share link`);
+      } catch { /* activity log is optional */ }
       if (shareLinkInput) shareLinkInput.value = created.link;
       const copied = await copyText(created.link);
       if (statusEl) {
