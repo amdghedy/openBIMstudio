@@ -1,0 +1,120 @@
+/**
+ * Project brief panel — what this project contains, in one block you can quote.
+ *
+ * The AI assistant answers from tools, and its system prompt forbids inventing
+ * project facts. This panel is the same brief the assistant reads through the
+ * `get_project_brief` tool, shown to the person: counts and names for the
+ * model, levels, sheets, revisions and issues, with a Copy button for pasting
+ * into a chat, an email or a review.
+ *
+ * It is deterministic: no model is called, so it works with no API key and it
+ * says exactly what the project holds.
+ */
+import { collectProjectBrief, formatProjectBrief } from "../modules/ai/project-brief";
+import { registerCommand } from "./command-palette";
+
+const PANEL_ID = "obs-project-brief-modal";
+
+function esc(s: string): string {
+  return String(s ?? "").replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" } as Record<string, string>)[c]);
+}
+
+function ensurePanel(): HTMLElement {
+  let el = document.getElementById(PANEL_ID);
+  if (el) return el;
+  el = document.createElement("div");
+  el.id = PANEL_ID;
+  el.style.cssText = [
+    "position:fixed", "inset:0", "display:none", "align-items:center", "justify-content:center",
+    "background:rgba(4,6,12,.55)", "z-index:10050",
+  ].join(";");
+  document.body.appendChild(el);
+  return el;
+}
+
+export function closeProjectBrief(): void {
+  const el = document.getElementById(PANEL_ID);
+  if (el) el.style.display = "none";
+}
+
+export async function openProjectBrief(): Promise<void> {
+  const root = ensurePanel();
+  root.style.display = "flex";
+  root.innerHTML = `
+    <div style="width:min(680px,94vw); max-height:86vh; overflow:auto; background:#151821; color:#e8eaf0; border:1px solid #2a2e3a; border-radius:12px; box-shadow:0 24px 60px rgba(0,0,0,.6); font:13px system-ui,sans-serif;">
+      <div style="display:flex; align-items:center; gap:10px; padding:12px 16px; border-bottom:1px solid #2a2e3a; background:#11141c;">
+        <strong style="font-size:14px;">Project brief</strong>
+        <span style="color:#94a3b8;">what this project contains, as facts</span>
+        <button id="obs-brief-close" style="margin-inline-start:auto; background:transparent; border:none; color:#94a3b8; font-size:20px; cursor:pointer;">&times;</button>
+      </div>
+      <div style="padding:14px 16px;">
+        <pre id="obs-brief-text" style="margin:0; padding:12px; background:#0d1017; border:1px solid #242938; border-radius:8px; color:#cbd5e1; font:12.5px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace; white-space:pre-wrap;">Reading the project…</pre>
+        <div style="display:flex; gap:8px; margin-top:12px;">
+          <button id="obs-brief-copy" style="background:#0f766e; color:#f8fafc; border:none; padding:7px 14px; border-radius:6px; cursor:pointer; font-size:13px; font-weight:600;">Copy</button>
+          <button id="obs-brief-refresh" style="background:#334155; color:#f8fafc; border:none; padding:7px 14px; border-radius:6px; cursor:pointer; font-size:13px;">Refresh</button>
+          <span id="obs-brief-note" style="color:#94a3b8; align-self:center;"></span>
+        </div>
+        <div style="margin-top:12px; color:#94a3b8; line-height:1.6;">
+          Deterministic: no model is called. The AI assistant reads the same facts through its
+          <code>get_project_brief</code> tool, so a question about project scope is answered from these numbers.
+        </div>
+      </div>
+    </div>`;
+
+  const textEl = root.querySelector("#obs-brief-text") as HTMLElement;
+  const noteEl = root.querySelector("#obs-brief-note") as HTMLElement;
+
+  const load = async () => {
+    textEl.textContent = "Reading the project…";
+    try {
+      const facts = await collectProjectBrief();
+      textEl.textContent = formatProjectBrief(facts);
+    } catch (e) {
+      textEl.textContent = `Could not read the project: ${e instanceof Error ? e.message : String(e)}`;
+    }
+  };
+
+  root.querySelector("#obs-brief-close")?.addEventListener("click", closeProjectBrief);
+  root.querySelector("#obs-brief-refresh")?.addEventListener("click", () => { noteEl.textContent = ""; void load(); });
+  root.querySelector("#obs-brief-copy")?.addEventListener("click", async () => {
+    const text = textEl.textContent ?? "";
+    try {
+      await navigator.clipboard.writeText(text);
+      noteEl.textContent = "Copied.";
+    } catch {
+      // Clipboard blocked (permissions / non-secure context): select the text so
+      // the user can copy it with the keyboard instead of losing it.
+      try {
+        const range = document.createRange();
+        range.selectNodeContents(textEl);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(range);
+        noteEl.textContent = "Selected — press Ctrl+C.";
+      } catch {
+        noteEl.textContent = "Copy unavailable.";
+      }
+    }
+  });
+
+  void load();
+}
+
+export function setupProjectBriefPanel(): void {
+  try {
+    registerCommand({
+      id: "project.brief",
+      label: "AI — Project brief",
+      category: "Project",
+      hint: "What this project contains, as facts the assistant can quote",
+      run: () => { void openProjectBrief(); },
+    });
+  } catch {
+    /* command palette deferred */
+  }
+}
+
+// Self-registering: this module is imported for its command, so it must work
+// whether or not boot reaches a setup call.
+if (typeof document !== "undefined") setupProjectBriefPanel();
