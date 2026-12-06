@@ -130,6 +130,31 @@ t("clearing the datums removes both keys", () => {
   assert.strictEqual(ls.getItem(mirror.SESSION_GRIDS_KEY), null);
 });
 
+t("a saved project waiting to reopen holds the mirror back; a scratch session does not", () => {
+  const ls = makeStorage();
+  globalThis.localStorage = ls;
+  // No pointer: nothing will reopen, so the session mirror hydrates early.
+  assert.strictEqual(mirror.reopenPending(), false);
+  // A pointer means auto-reopen will put a project on screen; hydrating first
+  // would flash a scratch session's geometry over it.
+  ls.setItem("obs.projects.lastId", "proj-42");
+  assert.strictEqual(mirror.reopenPending(), true);
+  ls.removeItem("obs.projects.lastId");
+  assert.strictEqual(mirror.reopenPending(), false);
+});
+
+t("hydrating marks the session restored, so the late fallback step never runs twice", () => {
+  const ls = makeStorage();
+  globalThis.localStorage = ls;
+  mirror.resetSessionElementsWarningsForTest();
+  assert.strictEqual(mirror.sessionRestored(), false);
+  mirror.mirrorAuthoredElements(1);
+  assert.strictEqual(mirror.sessionRestored(), false, "writing the mirror is not restoring it");
+  assert.ok(mirror.readMirroredElements(), "the write above did leave a readable mirror");
+  mirror.resetSessionElementsWarningsForTest();
+  assert.strictEqual(mirror.sessionRestored(), false, "the reset hook clears the restored flag");
+});
+
 fs.rmSync(out, { recursive: true, force: true });
 
 console.log(`\n${pass} passed, ${fail} failed`);

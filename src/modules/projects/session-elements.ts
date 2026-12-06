@@ -46,6 +46,11 @@ export type MirrorWriteStatus = "saved" | "empty" | "too-big" | "unavailable";
 
 let warnedTooBig = false;
 let warnedUnavailable = false;
+/** Set once this boot put mirrored state back, so the late fallback step
+ *  never hydrates a second time over a live session. */
+let restoredThisBoot = false;
+/** The project-change listener is installed once per boot. */
+let listenerInstalled = false;
 
 function storage(): Storage | null {
   try {
@@ -123,6 +128,31 @@ export function readMirroredElements(): unknown[] | null {
   } catch {
     return null;
   }
+}
+
+/** localStorage pointer auto-reopen resolves at the end of boot. */
+const LAST_PROJECT_KEY = "obs.projects.lastId";
+
+/**
+ * True when a saved project is expected to reopen later in boot. The mirror
+ * then waits for it: hydrating first would put a scratch session's geometry on
+ * screen and replace it a moment later, and the project document is
+ * authoritative either way.
+ */
+export function reopenPending(): boolean {
+  const ls = storage();
+  if (!ls) return false;
+  try {
+    const lastId = ls.getItem(LAST_PROJECT_KEY);
+    return typeof lastId === "string" && lastId.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** True once this boot restored mirrored geometry, levels or grids. */
+export function sessionRestored(): boolean {
+  return restoredThisBoot;
 }
 
 /** Drop the mirrored levels and grids (a project is authoritative from then on). */
@@ -208,6 +238,7 @@ export async function hydrateSessionDatums(): Promise<{ levels: number; grids: n
     const authoring = await import("../../features/authoring");
     if (levels) authoring.setLevels(levels as any);
     if (grids) authoring.setGrids(grids as any);
+    if ((levels?.length ?? 0) || (grids?.length ?? 0)) restoredThisBoot = true;
     return { levels: levels?.length ?? 0, grids: grids?.length ?? 0 };
   } catch (e) {
     console.warn("[session-elements] hydrating the mirrored levels/grids failed; starting with the defaults", e);
@@ -226,6 +257,7 @@ export async function hydrateSessionElements(): Promise<number> {
   if (!elements) return 0;
   try {
     hydrateKind("authored", elements);
+    if (elements.length) restoredThisBoot = true;
     return elements.length;
   } catch (e) {
     console.warn("[session-elements] hydrating the mirrored geometry failed; starting empty", e);
@@ -239,6 +271,9 @@ export async function hydrateSessionElements(): Promise<number> {
  * dropped, because the project document is authoritative from then on.
  */
 export async function setupSessionElementsMirror(): Promise<() => void> {
+  // Installed once per boot: the early step and the late fallback step both
+  // call this, and two listeners would double every mirror write.
+  if (listenerInstalled) return () => { /* already listening */ };
   // Imported here rather than at the top: the mirror's own tests load this
   // module without the project store, the scene or the DOM.
   const { getCurrentProject, onProjectChanged } = await import("./projects");
@@ -261,8 +296,10 @@ export async function setupSessionElementsMirror(): Promise<() => void> {
     }, MIRROR_DEBOUNCE_MS);
   };
   onProjectChanged(onChange);
+  listenerInstalled = true;
   return () => {
     active = false;
+    listenerInstalled = false;
     if (timer !== undefined) clearTimeout(timer);
   };
 }
@@ -276,4 +313,6 @@ export function mirrorSmallListForTest(key: string, records: unknown[], now: num
 export function resetSessionElementsWarningsForTest(): void {
   warnedTooBig = false;
   warnedUnavailable = false;
+  restoredThisBoot = false;
+  listenerInstalled = false;
 }

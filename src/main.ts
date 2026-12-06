@@ -335,6 +335,33 @@ await step("publish-web", async () => (await import("./modules/publish/publish-w
 await step("project-recovery", async () => (await import("./features/project-recovery")).setupProjectRecovery());
 await step("model-timeline", async () => (await import("./modules/history/model-timeline")).setupModelTimeline());
 await step("authoring", () => setupAuthoring());
+// Session mirror, early: a reload into a scratch session must show its
+// geometry again within a second or two, not after the whole boot chain
+// (crash recovery plus the workflow packs take ~15-20s). A user who sees an
+// empty viewport that long concludes the work is gone.
+// When a saved project is expected to reopen (obs.projects.lastId is set) the
+// mirror waits instead, so a scratch session's geometry never flashes over a
+// project; the late "session-elements-mirror" step below then hydrates as the
+// fallback when no project actually opens.
+await step("session-mirror-early", async () => {
+  try {
+    const mod = await import("./modules/projects/session-elements");
+    if (!mod.reopenPending()) {
+      const datums = await mod.hydrateSessionDatums();
+      if (datums.levels || datums.grids) {
+        console.info(`[session-elements] restored ${datums.levels} level(s) and ${datums.grids} grid(s) from the session mirror`);
+      }
+      const restored = await mod.hydrateSessionElements();
+      if (restored > 0) {
+        try { (ctx.features as any).authoring?.rebuildAuthored?.(); } catch { /* scene rebuild is best effort */ }
+        console.info(`[session-elements] restored ${restored} authored element(s) from the session mirror`);
+      }
+    }
+    await mod.setupSessionElementsMirror();
+  } catch (e) {
+    console.warn("[boot] early session mirror failed; the late step still runs", e);
+  }
+});
 // Critical workflow packs 5 and 8 — NL query, NL modelling and the
 // generative grid study. These were registered but never invoked: the
 // only caller, setupBimGaps() (bim-gaps-boot.ts), is itself never called
@@ -494,6 +521,9 @@ await step("project-auto-reopen", async () => {
 await step("session-elements-mirror", async () => {
   try {
     const mod = await import("./modules/projects/session-elements");
+    // The early step already put the session back (or a project opened and is
+    // authoritative): never hydrate twice.
+    if (mod.sessionRestored()) return;
     const datums = await mod.hydrateSessionDatums();
     if (datums.levels || datums.grids) {
       console.info(`[session-elements] restored ${datums.levels} level(s) and ${datums.grids} grid(s) from the session mirror`);
