@@ -103,6 +103,33 @@ export function syncProjectScopeToDoc(): void {
   try { syncToProject(); } catch (e) { console.warn("[project-scope] sync before save failed", e); }
 }
 
+/**
+ * Bind the live stores to a document this module has never seen.
+ *
+ * adoptSceneAsProject() turns a live session into a project: the document is
+ * brand new, so it has no bimStores payload and `syncToProject()` above
+ * refuses it ("the cache may belong to another project"). The save therefore
+ * wrote a record with no store payload, and the post-save `onProject()`
+ * adoption then re-booted every store from an empty cache and called
+ * markDirty() — the document it had just saved went back to dirty, so the
+ * ribbon read UNSAVED a moment after "Saved this session as the project".
+ *
+ * Binding first makes the document the current one, so the save writes the
+ * store payload and the post-save adoption is a no-op. The live stores ARE
+ * this document's data on this path, which is why nothing here hydrates: a
+ * hydrate would replace the scene the user is saving.
+ */
+export function bindLiveStoresToDoc(): void {
+  if (!P) return;
+  const doc = P.getCurrentProject();
+  if (!doc) return;
+  lastProjectId = doc.id;
+  const payload = doc.bimStores as BIMStoresPayload | undefined;
+  if (payload?.data) return;
+  doc.bimStores = { v: 1, data: snapshotStores() } satisfies BIMStoresPayload;
+  P.markDirty();
+}
+
 function onProject(): void {
   if (!P) return;
   const doc = P.getCurrentProject();

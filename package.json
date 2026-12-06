@@ -541,6 +541,7 @@
     "test:plan-extras-view": "node tests/run-tests.mjs plan-extras-view.test.cjs",
     "test:project-activity": "node tests/project-activity.test.cjs",
     "test:save-as-project": "node tests/save-as-project.test.cjs",
+    "test:adopt-save-clean": "node tests/adopt-save-clean.test.cjs",
     "test:titleblock-fields": "node tests/titleblock-fields.test.cjs"
   },
   "dependencies": {
