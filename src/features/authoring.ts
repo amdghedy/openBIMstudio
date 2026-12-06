@@ -1652,6 +1652,7 @@ function subtractOpeningWithPostcondition(
   label: string,
   el: AuthoredElement,
   material: THREE.Material,
+  clearOnSuccess = true,
 ): THREE.Mesh {
   const elementId = el.id;
   const displayName = el.name ?? elementId;
@@ -1659,7 +1660,8 @@ function subtractOpeningWithPostcondition(
   if (out.cut) {
     // A cut that succeeds now clears a stale FAILED-TO-CUT record for
     // this opening (e.g. the user fixed the hosted element).
-    clearQuarantinedSolid(`${elementId}:cut:${label}`);
+    // (Compound walls cut several layers under the same record id, so they clear once after every layer.)
+    if (clearOnSuccess) clearQuarantinedSolid(`${elementId}:cut:${label}`);
     return out.mesh;
   }
   const failure = out.failure!;
@@ -1777,7 +1779,6 @@ function cutOpeningsInWallObject(
           mesh.parent.remove(mesh);
         }
         meshes[mi] = combined.mesh;
-        for (const op of openings) clearQuarantinedSolid(`${el.id}:cut:${`${op.kind ?? "opening"} ${op.hostId ?? ""}`.trim()}`);
         continue;
       }
     }
@@ -1807,7 +1808,7 @@ function cutOpeningsInWallObject(
       // AND flagged FAILED-TO-CUT (registry + toast), never displayed
       // as if the opening exists.
       const label = `${op.kind ?? "opening"} ${op.hostId ?? ""}`.trim();
-      const result = subtractOpeningWithPostcondition(mesh, holeMesh, label, el, mat as THREE.Material);
+      const result = subtractOpeningWithPostcondition(mesh, holeMesh, label, el, mat as THREE.Material, false);
       if (result !== mesh) {
         if (mesh.parent) {
           mesh.parent.add(result);
@@ -1817,6 +1818,13 @@ function cutOpeningsInWallObject(
         meshes[mi] = mesh;
       }
     }
+  }
+  // A record is stale only when NO layer failed that opening.
+  const failedLabels = new Set<string>();
+  for (const m of meshes) for (const l of (m.userData?.cutFailedOpenings as string[] | undefined) ?? []) failedLabels.add(l);
+  for (const op of openings) {
+    const label = `${op.kind ?? "opening"} ${op.hostId ?? ""}`.trim();
+    if (!failedLabels.has(label)) clearQuarantinedSolid(`${el.id}:cut:${label}`);
   }
   root.userData.elementId = el.id;
   return root;
