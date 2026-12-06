@@ -540,7 +540,8 @@
     "test:plan-graphics-toggles": "node tests/run-tests.mjs plan-graphics-toggles.test.cjs",
     "test:plan-extras-view": "node tests/run-tests.mjs plan-extras-view.test.cjs",
     "test:save-as-project": "node tests/save-as-project.test.cjs",
-    "test:transmittal-log": "node tests/transmittal-log.test.cjs"
+    "test:transmittal-log": "node tests/transmittal-log.test.cjs",
+    "test:titleblock-fields": "node tests/titleblock-fields.test.cjs"
   },
   "dependencies": {
     "@emotion/react": "^11.11.4",
