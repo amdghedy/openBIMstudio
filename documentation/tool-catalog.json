@@ -3056,6 +3056,15 @@
       "verifiedScenarios": []
     },
     {
+      "id": "mep.csdRuleProfile",
+      "name": "MEP — CSD rule profile (project clearances with provenance)",
+      "discipline": "MEP",
+      "module": "src/features/kb-csd-rules-panel.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
       "id": "mep.drainage-dfu",
       "name": "Drainage Size (DFU, IPC 710)",
       "discipline": "MEP",
