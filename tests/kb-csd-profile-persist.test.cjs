@@ -28,5 +28,39 @@ t("nothing at all is not persisted",()=>{
 t("a malformed object is not persisted",()=>{
   assert.strictEqual(kb.profileForPersistence({name:"no rules array"}),undefined);
 });
+t("the session mirror keeps a header edit that no project file has saved yet",()=>{
+  const store=new Map();
+  globalThis.localStorage={getItem:(k)=>store.has(k)?store.get(k):null,setItem:(k,v)=>store.set(k,String(v)),removeItem:(k)=>store.delete(k)};
+  const p=kb.createKbCsdProfile({id:"p1",name:"Site standards 2026",jurisdiction:"Cairo",revision:"B"});
+  kb.saveKbCsdProfileSession(p);
+  assert.ok(store.has(kb.KB_CSD_SESSION_KEY),"the mirror is written under its own key");
+  const back=kb.loadKbCsdProfileSession();
+  assert.ok(back,"a mirrored profile is read back");
+  assert.strictEqual(back.name,"Site standards 2026");
+  assert.strictEqual(back.jurisdiction,"Cairo");
+  assert.strictEqual(back.revision,"B");
+});
+t("clearing the mirror leaves nothing behind, so a project without a profile does not resurrect the old one",()=>{
+  const store=new Map();
+  globalThis.localStorage={getItem:(k)=>store.has(k)?store.get(k):null,setItem:(k,v)=>store.set(k,String(v)),removeItem:(k)=>store.delete(k)};
+  kb.saveKbCsdProfileSession(kb.createKbCsdProfile({id:"p1",name:"Old",jurisdiction:"Cairo"}));
+  kb.saveKbCsdProfileSession(null);
+  assert.strictEqual(kb.loadKbCsdProfileSession(),null);
+  assert.strictEqual(store.size,0);
+});
+t("a corrupt or invalid mirror is ignored rather than repaired",()=>{
+  const store=new Map([[kb.KB_CSD_SESSION_KEY,"{not json"]]);
+  globalThis.localStorage={getItem:(k)=>store.has(k)?store.get(k):null,setItem:(k,v)=>store.set(k,String(v)),removeItem:(k)=>store.delete(k)};
+  assert.strictEqual(kb.loadKbCsdProfileSession(),null);
+  store.set(kb.KB_CSD_SESSION_KEY,JSON.stringify({name:"no rules array"}));
+  assert.strictEqual(kb.loadKbCsdProfileSession(),null);
+  store.set(kb.KB_CSD_SESSION_KEY,JSON.stringify({schemaVersion:1,id:"x",name:"Bad",jurisdiction:"Cairo",revision:"",rules:[{id:"r",kind:"nope"}]}));
+  assert.strictEqual(kb.loadKbCsdProfileSession(),null,"a profile that fails validation must not feed the solver");
+});
+t("no storage at all is not a crash",()=>{
+  delete globalThis.localStorage;
+  kb.saveKbCsdProfileSession(kb.createKbCsdProfile({id:"p1",name:"x",jurisdiction:"y"}));
+  assert.strictEqual(kb.loadKbCsdProfileSession(),null);
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail?1:0);
