@@ -93,6 +93,24 @@ export function recordActivity(kind: ActivityKind, summary: string, actor?: stri
   return entry;
 }
 
+/**
+ * Rewrite one entry's summary in place.
+ *
+ * Continuous model edits coalesce into the row that is still inside its rate
+ * window (see features/model-activity-tracking) instead of appending a row per
+ * burst, so a long editing session stays readable. Returns false when the row
+ * is gone (log cleared, or replaced by a project load), which tells the caller
+ * to write a fresh entry rather than lose the edit.
+ */
+export function updateActivity(id: string, summary: string): boolean {
+  loadActivityLog();
+  const entry = entries.find((e) => e.id === id);
+  if (!entry) return false;
+  entry.summary = String(summary ?? "").trim();
+  notify();
+  return true;
+}
+
 /** Newest first. */
 export function listActivity(): ActivityEntry[] {
   loadActivityLog();
