@@ -1715,9 +1715,72 @@ function cutOpeningsInWallObject(
   });
   if (!meshes.length) return root;
 
+  // Hole box for one opening in world space: width along the wall, height up, thickness through it.
+  const holeFor = (op: WallOpening): THREE.Mesh => {
+    const holeMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(op.width, op.height, T + 0.35),
+      new THREE.MeshLambertMaterial({ visible: false }),
+    );
+    holeMesh.position.set(ax + dirX * op.offset, (p.elevation ?? 0) + op.sill + op.height / 2, az + dirZ * op.offset);
+    const along = new THREE.Vector3(dirX, 0, dirZ);
+    const up = new THREE.Vector3(0, 1, 0);
+    holeMesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(along, up, new THREE.Vector3().crossVectors(along, up)));
+    holeMesh.updateMatrixWorld(true);
+    return holeMesh;
+  };
+  // All openings of one layer as ONE cutter (disjoint closed boxes merged into a single geometry, world space).
+  const combinedCutter = (): THREE.Mesh => {
+    const pos: number[] = [], nor: number[] = [], uv: number[] = [], idx: number[] = [];
+    for (const op of openings) {
+      const h = holeFor(op);
+      const g = h.geometry as THREE.BoxGeometry;
+      const gp = g.getAttribute("position"), gn = g.getAttribute("normal"), gu = g.getAttribute("uv");
+      const base = pos.length / 3;
+      const v = new THREE.Vector3();
+      const nm = new THREE.Matrix3().getNormalMatrix(h.matrixWorld);
+      for (let i = 0; i < gp.count; i++) {
+        v.fromBufferAttribute(gp, i).applyMatrix4(h.matrixWorld);
+        pos.push(v.x, v.y, v.z);
+        v.fromBufferAttribute(gn, i).applyMatrix3(nm).normalize();
+        nor.push(v.x, v.y, v.z);
+        uv.push(gu.getX(i), gu.getY(i));
+      }
+      const gi = g.getIndex()!;
+      for (let i = 0; i < gi.count; i++) idx.push(base + gi.getX(i));
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
+    geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    const cm = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ visible: false }));
+    cm.updateMatrixWorld(true);
+    return cm;
+  };
+
   for (let mi = 0; mi < meshes.length; mi++) {
     let mesh = meshes[mi];
     const mat = mesh.material;
+    // Cutting openings one after another feeds each boolean the previous result, and the second cut on a
+    // layer that already has a door hole came back non-manifold from BOTH engines (window on a compound wall
+    // stayed uncut, flagged FAILED TO CUT). One boolean per layer avoids that; if it cannot be gated, fall
+    // back to the sequential path below, which records any failure exactly as before.
+    if (openings.length > 1) {
+      let combined: ReturnType<typeof subtractThreeMesh> | null = null;
+      try {
+        mesh.updateMatrixWorld(true);
+        combined = subtractThreeMesh(mesh, combinedCutter(), mat as THREE.Material, `wall:${el.id} all openings`);
+      } catch { combined = null; }
+      if (combined?.cut) {
+        if (mesh.parent) {
+          mesh.parent.add(combined.mesh);
+          mesh.parent.remove(mesh);
+        }
+        meshes[mi] = combined.mesh;
+        for (const op of openings) clearQuarantinedSolid(`${el.id}:cut:${`${op.kind ?? "opening"} ${op.hostId ?? ""}`.trim()}`);
+        continue;
+      }
+    }
     for (const op of openings) {
       // The hole is oriented in WORLD space by makeBasis(along, up, through) below: local X runs along the
       // wall, local Y up and local Z through the thickness, so the box is (width, height, thickness+margin).

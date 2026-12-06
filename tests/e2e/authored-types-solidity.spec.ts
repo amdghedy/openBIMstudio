@@ -141,6 +141,7 @@ test('hosted door and window cut all three wall layers', async ({ page }) => {
   // hole box removed only 0.14. Bound it from both sides so neither under- nor over-cutting passes.
   expect(before.volume - after.volume, 'door and window remove their opening volume from all layers').toBeGreaterThan(0.6);
   expect(before.volume - after.volume, 'cut stays inside the openings').toBeLessThan(1.1);
+  expect(after.cutFailed, 'no opening is flagged FAILED TO CUT on any layer').toEqual([]);
   expect(after.meshes, 'cut wall still renders its three layers').toBeGreaterThanOrEqual(3);
   expect(errors, errors.join('\n')).toEqual([]);
 });
