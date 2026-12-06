@@ -502,10 +502,14 @@ const t = (label, fn) => { n += 1; fn(); console.log(`  ok ${n} — ${label}`); 
     for (const fn of ["putProject", "getProject", "listProjectDocs", "deleteProjectRecord", "putModelBlob", "putImportedModel", "getModelBlobs", "deleteModelBlobs", "listProjectRecoverySnapshots", "restoreProjectSnapshot", "summarize"]) {
       assert.match(store, new RegExp(`export (async )?function ${fn}\\b`), fn);
     }
-    assert.match(store, /const DB_VERSION = 4;/, "DB version must include the operation-journal migration and the #101 quarantine store");
-    assert.match(store, /createObjectStore\(S_JOURNAL_QUARANTINE/);
+    // The schema lives in project-db.ts now: one opener, every store, so the
+    // project store and the operation journal cannot disagree about it.
+    assert.match(store, /openProjectDb\(\)/, "the project store must use the shared opener");
     assert.match(store, /await appendProjectState\(doc\)/, "project writes must enter the durable operation journal first");
-    assert.match(store, /createObjectStore\(S_PROJECTS, \{ keyPath: "id" \}\)/);
+    const db = src("src/modules/projects/project-db.ts");
+    assert.match(db, /export const PROJECT_DB_VERSION = 5;/, "DB version must include the operation-journal migration, the #101 quarantine store and the single-schema repair");
+    assert.match(db, /createObjectStore\(STORE_JOURNAL_QUARANTINE/);
+    assert.match(db, /createObjectStore\(STORE_PROJECTS, \{ keyPath: "id" \}\)/);
   });
 
   console.log("project-persistence: file IO & menus (real sources)");

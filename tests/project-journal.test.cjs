@@ -9,14 +9,21 @@ execSync(`npx tsc src/modules/projects/project-journal.ts --outDir "${out}" --mo
 const find = (dir, name) => { for (const entry of fs.readdirSync(dir, { withFileTypes: true })) { const file = path.join(dir, entry.name); if (entry.isDirectory()) { const nested = find(file, name); if (nested) return nested; } else if (entry.name === name) return file; } };
 const journal = require(find(out, "project-journal.js"));
 const storeSource = fs.readFileSync(path.join(root, "src/modules/projects/store.ts"), "utf8");
-assert.match(storeSource, /const DB_VERSION = 4;/); // v4: operation journal (v3) + #101 quarantine store
-assert.match(storeSource, /createObjectStore\(S_OPERATION_JOURNAL/);
-assert.match(storeSource, /createObjectStore\(S_OPERATION_SNAPSHOTS/);
-assert.match(storeSource, /createObjectStore\(S_JOURNAL_QUARANTINE/);
+// The schema has one owner now (project-db.ts). Before that, store.ts and
+// indexeddb-journal.ts each opened the database at version 4 with only their
+// own stores, and whichever opened first decided the schema — when the journal
+// won, `projects` did not exist and every save threw NotFoundError.
+const dbSource = fs.readFileSync(path.join(root, "src/modules/projects/project-db.ts"), "utf8");
+assert.match(dbSource, /export const PROJECT_DB_VERSION = 5;/); // v5: the split schema repaired (v4: operation journal + #101 quarantine)
+assert.match(dbSource, /createObjectStore\(STORE_OPERATION_JOURNAL/);
+assert.match(dbSource, /createObjectStore\(STORE_OPERATION_SNAPSHOTS/);
+assert.match(dbSource, /createObjectStore\(STORE_JOURNAL_QUARANTINE/);
+assert.match(dbSource, /createObjectStore\(STORE_JOURNAL_BLOBS/);
+assert.match(dbSource, /createObjectStore\(STORE_PROJECTS/);
 const journalStoreSource = fs.readFileSync(path.join(root, "src/modules/projects/indexeddb-journal.ts"), "utf8");
-assert.match(journalStoreSource, /const DB_VERSION = 4;/, "both openers of the same database must agree on the version");
-assert.match(journalStoreSource, /createObjectStore\(S_QUARANTINE/);
-assert.match(storeSource, /createObjectStore\(S_JOURNAL_BLOBS/);
+assert.match(journalStoreSource, /openProjectDb/, "the journal must take the shared connection");
+assert.ok(!/DB_VERSION\s*=/.test(journalStoreSource), "the journal must not carry its own database version");
+assert.ok(!/DB_VERSION\s*=/.test(storeSource), "the project store must not carry its own database version");
 assert.match(storeSource, /function appendProjectSnapshot/);
 assert.match(storeSource, /getModelBlobVersionKey\(doc\.id, model\.modelId, version\)/);
 assert.match(storeSource, /archive\.get\(key\)/);
