@@ -16,12 +16,13 @@ export type GuardedKind = "ifc" | "dxf" | "dwg" | "bcf" | "pdf" | "ids" | "stand
 const MiB = 1024 * 1024;
 /** Hard upper bounds per kind. Browser tabs cannot hold more than this in memory with a parser's working set anyway. */
 export const FILE_LIMITS: Record<GuardedKind, number> = {
-  // IFC link ceiling: the browser-safe conversion limit is 2500 MB
-  // (browserSafeMaxMB, upstream multi-GB work) and the importer accepts up to 8192 MB, so the guard
-  // must never be the layer that rejects what the importer queues.
-  // Direct in-tab StreamMeshes is in practice capped far lower, by
-  // maxSafeDirectIfcMB() (~120 MB) with a FRAG handoff (see importer.ts).
-  ifc: 4096 * MiB,
+  // IFC has no size ceiling of its own any more: a model larger than one
+  // in-tab conversion is split into parts and converted part by part, so the
+  // guard must never be the layer that refuses a model. 64 GiB is a sanity
+  // bound on nonsense (a number that cannot be a file), not a product limit —
+  // what actually bounds an import is the split path and the heap checks in
+  // importer.ts, which report honestly instead of rejecting on size.
+  ifc: 65536 * MiB,
   dxf: 512 * MiB,
   dwg: 256 * MiB,
   bcf: 256 * MiB,
@@ -30,7 +31,7 @@ export const FILE_LIMITS: Record<GuardedKind, number> = {
   "standards-pack": 5 * MiB,
   "point-cloud": 2048 * MiB,
   // FRAG is the binary cache of a converted IFC: same ceiling as the IFC it came from.
-  frag: 4096 * MiB,
+  frag: 65536 * MiB,
   // GeoJSON is JSON.parsed by gis-core (via safeLoad): 20 MB keeps the parse + projection cheap.
   geojson: 20 * MiB,
   // Shapefile (.shp + .dbf) is a binary record stream with its own 5M-vertex cap; 256 MB bounds the read.
@@ -46,7 +47,7 @@ export const FILE_LIMITS: Record<GuardedKind, number> = {
   // Family type catalogs: small TSV/CSV reference data.
   "type-catalog": 5 * MiB,
   // A project file embeds model blobs, so it shares the IFC bound.
-  obsproj: 4096 * MiB,
+  obsproj: 65536 * MiB,
 };
 
 export interface GuardResult { ok: boolean; reason?: string }

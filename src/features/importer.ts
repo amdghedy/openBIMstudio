@@ -3,7 +3,7 @@ import { assertValidStepPreflightResult, assertValidStepFileHeader } from "../co
 import { assertFileAllowed, guardSize, guardZipDirectory, DEFAULT_ZIP_LIMITS } from "../core/file-guard";
 import { inflateZipEntryWithLimit, remainingInflateBudget } from "../modules/ifc-semantics/zip-inflate";
 import { checkHeapBeforeConversion, readHeapMB } from "../modules/ifc-semantics/heap-budget";
-import { splitIfcParts, blobSource } from "../modules/ifc-semantics/ifc-splitter";
+import { splitIfcParts, blobSource, bytesSource } from "../modules/ifc-semantics/ifc-splitter";
 import { prefetch } from "../modules/ifc-semantics/async-prefetch";
 import { partFragKey } from "../modules/ifc-semantics/part-frag-key";
 import { getMemoryBudgetManager } from "../modules/streaming/memory-budget-manager";
@@ -95,6 +95,7 @@ type ImportStatus =
   | "done" | "failed" | "cancelled" | "skipped";
 
 import { buildInteropReport, formatInteropReport, type IfcInteropReport } from "../modules/ifc-semantics/interop-report";
+import { reconstructFromStepBytes, type IfcMepReconstruction } from "../modules/mep/ifc-reconstruction";
 import { adoptGeorefFromIfcBytes } from "../modules/export/ifc-georef";
 import { buildImportFidelityReport } from "../modules/ifc-semantics/per-entity-report";
 import { openFidelityReportDialog } from "./fidelity-report-dialog";
@@ -130,6 +131,18 @@ function attachFidelity(report: IfcInteropReport | null, bytes: Uint8Array): Ifc
   return report;
 }
 
+/**
+ * Reconstruct MEP connectivity from the STEP text while the file is still in
+ * hand.
+ *
+ * The System Browser's imported-IFC section could only group by category,
+ * because the port graph was never recovered at import time. The text is
+ * already decoded for the interop report, so the reconstruction costs one more
+ * linear pass — but it holds the whole file as a string, so it is bounded: above
+ * MEP_RECONSTRUCTION_MAX_MB the import keeps the category grouping and says so.
+ */
+const attachMepReconstruction = reconstructFromStepBytes;
+
 interface ImportTask {
   uid: number;
   file: File;
@@ -145,6 +158,8 @@ interface ImportTask {
   elements?: number;
   /** Per-entity STEP inventory (ifc-import-export Phase 4 report). */
   interop?: IfcInteropReport;
+  /** MEP connectivity reconstructed from the file's port graph, kept for the System Browser. */
+  mep?: IfcMepReconstruction;
 }
 
 export type IfcSettings = {
@@ -168,13 +183,15 @@ export type IfcSettings = {
    * Users can raise this further in Importer settings.
    * Rebase note (2026-11-28): the P0-09 700 MB default is NOT restored here —
    * upstream (eac1e76) deliberately raised the ceiling for multi-GB work and
-   * added maxSafeDirectIfcMB(), which refuses in-tab StreamMeshes above
-   * ~120 MB (heap/8, capped at 120 MB) with a FRAG handoff. So the 2500 MB
-   * figure is the settings gate, and direct in-tab conversion is in practice
-   * capped far below it by that runtime guard plus the heap pre-check.
+   * added maxSafeDirectIfcMB(), which marks the size above which a single
+   * in-tab StreamMeshes pass is unsafe (~120 MB, heap/8 capped at 120 MB);
+   * above it the importer splits the file into parts and links each part as it
+   * lands, so the model still opens. So the 2500 MB figure is the settings
+   * gate, and a single in-tab conversion is in practice capped far below it by
+   * that runtime guard plus the heap pre-check.
    */
   browserSafeMaxMB: number;
-  /** User opts in to attempt conversion of files above browserSafeMaxMB. Default true (upstream multi-GB work); direct in-tab StreamMeshes is still capped by maxSafeDirectIfcMB() (~120 MB) with a FRAG handoff. */
+  /** User opts in to attempt conversion of files above browserSafeMaxMB. Default true (upstream multi-GB work); above maxSafeDirectIfcMB() (~120 MB) the file is split into parts and each part is linked as it lands, so no single in-tab pass is attempted. */
   allowUnsafeLargeIfc: boolean;
   /**
    * Browser conversion stall bound in ms: no progress callback for this long
@@ -402,6 +419,22 @@ export function maxSafeDirectIfcMB(): number {
 
 function isWasmOomError(msg: string): boolean {
   return /bad_alloc|Aborted\(native|out of memory|\bOOM\b|memory access|RuntimeError/i.test(msg);
+}
+
+/** Smallest part the split path will shrink to before it reports a real failure. */
+const MIN_PART_MB = 10;
+
+/**
+ * A part failure that a smaller part can plausibly survive.
+ *
+ * A timeout or an out-of-memory says the part was too big for this machine, so
+ * halving it helps. A parse error, a missing STEP header or a cancelled run
+ * says the bytes or the request are wrong, and a smaller part would fail the
+ * same way — those are reported as they are.
+ */
+function isRetryablePartFailure(message: string): boolean {
+  if (/Cancelled by user/i.test(message)) return false;
+  return /conversion timeout|timed out|stall|bad_alloc|Aborted\(native|out of memory|\bOOM\b|memory access|RuntimeError/i.test(message);
 }
 
 
@@ -1375,6 +1408,7 @@ async function runTask(t: ImportTask) {
         try {
           const cacheBytes = new Uint8Array(await t.file.arrayBuffer());
           t.interop = attachFidelity(buildInteropReport(t.file.name, cacheBytes), cacheBytes);
+          t.mep = attachMepReconstruction(cacheBytes) ?? undefined;
           adoptFileGeoref(t.file.name, cacheBytes);
         } catch { /* optional */ }
         refreshTaskRow(t);
@@ -1411,21 +1445,48 @@ async function runTask(t: ImportTask) {
       // Refuse StreamMeshes when the file is above the realistic WASM ceiling.
       // Attempting it ends in bad_alloc / Aborted and a dead tab — hand off to FRAG.
       if (t.sizeMB > safeMb) {
-        t.status = "skipped";
+        // Too large for one in-tab StreamMeshes conversion — but not too large
+        // to open. The splitter converts the file in parts (150 MB by default),
+        // links each part as it lands and releases that part's bytes, so memory
+        // stays bounded and the model arrives. This used to skip the file with
+        // "over browser mesh limit (~N MB)" and tell the user to go convert it
+        // by hand, which read as "the app cannot open this model" — the parts
+        // path below opens it.
+        t.status = "converting";
         t.progress = 0;
-        t.phase = `skipped — over browser mesh limit (~${safeMb} MB)`;
-        t.error =
-          `This IFC is ${t.sizeMB.toFixed(0)} MB. In-browser web-ifc StreamMeshes usually runs out of memory ` +
-          `above ~${safeMb} MB (console: bad_alloc / Aborted). ` +
-          `Use Insert → IFC→FRAG (Convert & link), or link a pre-built .frag file.`;
-        t.elapsedMs = performance.now() - t0;
+        t.phase = `splitting into parts of about ${splitPartSizeMB()} MB and converting each…`;
         refreshTaskRow(t);
-        try { offerLargeIfcRecovery([t.file]); } catch { /* */ }
+        loader?.set?.(`Splitting ${t.file.name} and converting each part…`, 0.15);
         try {
-          const { showIfcToFragPanel, forceAutoLink } = await import("./ifc-to-frag");
-          forceAutoLink(true);
-          showIfcToFragPanel();
-        } catch { /* */ }
+          const { convertLargeIfcInParts } = await import("./ifc-to-frag");
+          const summary = await convertLargeIfcInParts(t.file, (pct, phase) => {
+            t.progress = Math.max(0, Math.min(99, Math.round(pct)));
+            t.phase = phase;
+            t.elapsedMs = performance.now() - t0;
+            refreshTaskRow(t);
+            loader?.set?.(`${phase} · ${t.progress}%`, 0.15 + 0.7 * (t.progress / 100));
+          });
+          t.progress = 100;
+          t.status = "done";
+          t.phase = summary.parts > 1
+            ? `done · split into ${summary.parts} parts and linked · ${summary.schema}`
+            : `done · linked · ${summary.schema}`;
+          t.elapsedMs = performance.now() - t0;
+          refreshTaskRow(t);
+          console.log(`[importer] ${t.file.name} · ${t.sizeMB.toFixed(0)} MB · converted and linked in ${summary.parts} part(s)`);
+        } catch (err: any) {
+          const msg = errorMessage(err);
+          t.elapsedMs = performance.now() - t0;
+          t.status = cancelRequested || msg.toLowerCase().includes("cancel") ? "cancelled" : "failed";
+          t.phase = t.status === "cancelled" ? "cancelled by user" : "failed";
+          console.error(`[importer] ${t.file.name} · ${t.sizeMB.toFixed(0)} MB · parts conversion failed:`, err);
+          t.error = t.status === "cancelled"
+            ? undefined
+            : `This IFC is ${t.sizeMB.toFixed(0)} MB and was being converted in parts. ` +
+              `${msg}. The parts that finished are linked already; convert the rest offline with ` +
+              `"node --max-old-space-size=8192 scripts/ifc-to-frag.mjs <file.ifc>" and use Insert → Link FRAG.`;
+          refreshTaskRow(t);
+        }
         return;
       }
 
@@ -1468,6 +1529,7 @@ async function runTask(t: ImportTask) {
       // Per-entity interop report: one linear scan of the STEP instance table,
       // plus the per-entity fidelity pass (#106) attached to the same report.
       try { t.interop = attachFidelity(buildInteropReport(t.file.name, bytes), bytes); } catch { /* optional */ }
+      t.mep = attachMepReconstruction(bytes) ?? undefined;
       adoptFileGeoref(t.file.name, bytes);
       refreshTaskRow(t);
 
@@ -1756,7 +1818,7 @@ settingsBox.innerHTML = `
     </label>
     <label style="display:grid;gap:2px">Browser-safe conversion limit (MB)
       <input id="ifcSafeMax" type="number" min="10" style="${inpCss}">
-      <span style="opacity:.65;font-size:10px">Above this, IFC is skipped unless "Allow unsafe large IFC" is on. Default 2500 MB — linking IFC up to ~2.5 GB (multi-GB needs FRAG path or Allow unsafe) and IFCZIP up to 700 MB converts in-browser. Honest caveat: conversion above ~700 MB risks running out of memory (tab crash) — for those, Convert &amp; link once (FRAG cache) or offline .frag is the reliable path. In-tab StreamMeshes is additionally capped at ~120 MB by maxSafeDirectIfcMB() with a FRAG handoff.</span>
+      <span style="opacity:.65;font-size:10px">Above this, IFC needs Convert &amp; link or "Allow unsafe large IFC". Default 2500 MB — IFC up to ~2.5 GB is accepted, and up to the 8192 MB hard bound with the unsafe flag on. A model too large for this tab to convert in one pass is split into parts and linked as each part lands, so a 130 MB model opens in 2 parts instead of crashing the tab. Honest caveat: what runs out is the browser's memory, not this setting. Measured on this site with a dense test model (one wall per ~400 bytes of IFC): 130 MB opened in 2 parts; 188 MB killed the tab during the second part, twice in a row. A part that fails with a timeout is retried at half the size, but a tab crash cannot be caught. For a dense model near or above ~130 MB, Convert &amp; link once (FRAG cache) or an offline .frag is the reliable path.</span>
     </label>
     <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="ifcAllowUnsafe"> Allow unsafe large IFC (may crash the tab)</label>
     <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="ifcAutoHandoff"> Auto convert+link large IFC (skip dialog)</label>
@@ -1945,13 +2007,21 @@ function useConvertWorker(): boolean {
 
 /** Part size for the split path (MB); localStorage override for tests. */
 export function splitPartSizeMB(): number {
+  let configured = 150;
   try {
     const v = Number(localStorage.getItem("obs.ifcToFrag.splitPartMB"));
-    if (Number.isFinite(v) && v >= 1 && v <= 500) return v;
+    if (Number.isFinite(v) && v >= 1 && v <= 500) configured = v;
   } catch {
     /* */
   }
-  return 150;
+  // A part is one in-tab conversion, so it has to fit the ceiling that decides
+  // whether a file can be converted at all. With the flat 150 MB default a
+  // 130 MB model became a single 150 MB part: the split changed nothing and the
+  // tab crashed on the deployed site (1 GB heap there, so maxSafeDirectIfcMB()
+  // is ~120 MB). Three quarters of the ceiling leaves headroom for the parser's
+  // working set without turning a 2 GB model into dozens of parts.
+  const safe = Math.max(8, Math.round(maxSafeDirectIfcMB() * 0.75));
+  return Math.min(configured, safe);
 }
 
 /**
@@ -2136,13 +2206,69 @@ async function convertIfcToFragSplit(
 
   const results: IfcToFragPartResult[] = [];
   let converted = 0;
+  let linked = 0;
+  // Part size adapts to this model and this machine. A part that fails with a
+  // timeout or an out-of-memory is retried at half the size, down to
+  // MIN_PART_MB, and the parts still queued are assembled at the size that
+  // last worked. A fixed fraction of the heap was not enough: 90 MB parts on
+  // the deployed 1020 MB heap converted a 130 MB model in 2 parts, but part 3
+  // of a 188 MB model hit the 120 s stall bound and a 261 MB one killed the
+  // tab — a dense model needs more memory per MB than the heap figure alone
+  // suggests, so the right part size can only come from measurement.
+  let currentPartMB = partMB;
+  const partLabel = (n: number) => `${base}_part${String(n).padStart(2, "0")}`;
+
+  // Convert one part and link it. `bytes` is consumed (the conversion
+  // transfers the buffer to the worker), so a copy is kept for a retry.
+  const convertAndLink = async (bytes: Uint8Array, label: string, sourceMB: number): Promise<number> => {
+    const partSizeMB = bytes.byteLength / (1024 * 1024);
+    // A repeat import of the same model re-splits it, but each part comes out
+    // byte-identical, so its FRAG is already on disk: key the cache on the
+    // part's own bytes and skip the web-ifc conversion when it hits.
+    const partKey = partFragKey(bytes);
+    const cachedPart = await getCachedFrag(partKey);
+    let frag: Uint8Array;
+    if (cachedPart && cachedPart.byteLength > 32) {
+      frag = cachedPart;
+      onProgress(Math.min(98, Math.round(30 + (linked / Math.max(1, estParts)) * 68)), `${label} · loaded from FRAG cache`);
+    } else {
+      const keep = bytes.slice();
+      try {
+        frag = await convertIfcBytesCore(bytes, `${label}.ifc`, partSizeMB, (pct, phase) => {
+          const overall = Math.min(98, Math.round(30 + ((linked + pct / 100) / Math.max(1, estParts)) * 68));
+          onProgress(overall, `${label} · ${phase}`);
+        });
+        // Store this part's FRAG so the next import of the same file skips it.
+        try { await setCachedFrag(partKey, frag); } catch { /* cache optional */ }
+      } catch (e) {
+        const why = e instanceof Error ? e.message : String(e);
+        if (!isRetryablePartFailure(why) || partSizeMB <= MIN_PART_MB) throw e;
+        const half = Math.max(MIN_PART_MB, Math.round(Math.min(sourceMB, partSizeMB) / 2));
+        console.warn(`[ifc-split] ${label} (${partSizeMB.toFixed(0)} MB) failed: ${why} — retrying as ${half} MB parts`);
+        // Shrink what is still queued too: same model, same machine, so the
+        // next part would fail the same way.
+        currentPartMB = Math.min(currentPartMB, half);
+        onProgress(Math.min(98, Math.round(30 + (linked / Math.max(1, estParts)) * 68)), `${label} · retrying as ${half} MB parts`);
+        let n = 0;
+        for await (const sub of splitIfcParts(bytesSource(keep), { partMB: half, baseName: base })) {
+          if (cancelRequested) throw new Error("Cancelled by user");
+          n += await convertAndLink(sub.bytes, `${label}-${sub.index}`, half);
+        }
+        return n;
+      }
+    }
+    linked++;
+    const fileName = `${label}.frag`;
+    if (opts?.onPart) await opts.onPart({ index: linked, fileName, frag });
+    else results.push({ index: linked, fileName, frag });
+    return 1;
+  };
+
   // Assemble the next part while this one converts. The worker is busy for
   // the whole conversion and the main thread is idle, so the split of part
-  // N+1 runs behind the conversion of part N instead of after it. One extra
-  // part buffer (~partMB) is alive at a time; the loop already releases each
-  // part's source bytes as soon as its FRAG lands.
+  // N+1 runs behind the conversion of part N instead of after it.
   for await (const part of prefetch(splitIfcParts(blobSource(file), {
-    partMB,
+    partMB: () => currentPartMB,
     baseName: base,
     onProgress: (p) => {
       // A split can take minutes; "Cancel current" has to reach it. The
@@ -2156,39 +2282,13 @@ async function convertIfcToFragSplit(
   }))) {
     if (cancelRequested) throw new Error("Cancelled by user");
     converted++;
-    const partIfcName = `${base}_part${String(part.index).padStart(2, "0")}.ifc`;
-    const partFragName = partIfcName.replace(/\.ifc$/i, ".frag");
-    const partSizeMB = part.bytes.byteLength / (1024 * 1024);
     // Per-part STEP header check: a part the splitter assembled must still
     // be a parseable STEP file before it reaches web-ifc.
     const partHeader = parseStepHeader(part.bytes.subarray(0, Math.min(part.bytes.length, 4 * 1024 * 1024)));
     if (!partHeader.ok) {
       throw new Error(`Internal split error: part ${part.index} has no valid STEP header. The model was not converted.`);
     }
-    // A repeat import of the same model re-splits it, but each part comes out
-    // byte-identical, so its FRAG is already on disk: key the cache on the
-    // part's own bytes and skip the web-ifc conversion when it hits. The split
-    // still runs (it is what produces the parts); the minutes of conversion do
-    // not. The key is computed before the conversion, which transfers the
-    // buffer to the worker and detaches it here.
-    const partKey = partFragKey(part.bytes);
-    const cachedPart = await getCachedFrag(partKey);
-    let frag: Uint8Array;
-    if (cachedPart && cachedPart.byteLength > 32) {
-      frag = cachedPart;
-      onProgress(Math.min(98, Math.round(30 + (converted / estParts) * 68)), `part ${converted} · loaded from FRAG cache`);
-    } else {
-      frag = await convertIfcBytesCore(part.bytes, partIfcName, partSizeMB, (pct, phase) => {
-        const overall = Math.min(98, Math.round(30 + ((converted - 1 + pct / 100) / estParts) * 68));
-        onProgress(overall, `part ${converted} · ${phase}`);
-      });
-      // Store this part's FRAG so the next import of the same file skips it.
-      try { await setCachedFrag(partKey, frag); } catch { /* cache optional */ }
-    }
-    // Release the part's source bytes before linking / handing off.
-    (part as any).bytes = new Uint8Array(0);
-    if (opts?.onPart) await opts.onPart({ index: part.index, fileName: partFragName, frag });
-    else results.push({ index: part.index, fileName: partFragName, frag });
+    await convertAndLink(part.bytes, partLabel(converted), currentPartMB);
   }
   onProgress(100, `done · ${converted} parts`);
   return {
@@ -2430,6 +2530,11 @@ export function setupImporter() {
     /** Interop reports of the last 50 imported IFC files (read-only). */
     interopReports: (): IfcInteropReport[] =>
       importQueue.map((t) => t.interop).filter(Boolean) as IfcInteropReport[],
+    /** MEP connectivity reconstructed at import, keyed by the loaded model id (read-only). */
+    mepReconstructions: (): Array<{ modelId?: string; file: string; reconstruction: IfcMepReconstruction }> =>
+      importQueue
+        .filter((t) => t.mep)
+        .map((t) => ({ modelId: t.modelId, file: t.file.name, reconstruction: t.mep as IfcMepReconstruction })),
   };
 
   console.log("[importer] ready · positioning modes + live offset control");

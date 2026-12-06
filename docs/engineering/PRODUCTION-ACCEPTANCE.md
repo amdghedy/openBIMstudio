@@ -233,10 +233,17 @@ FIXED.
 - **Rebase note (2026-11-28, onto `eac1e76`):** the P0-09 700 MB
   `browserSafeMaxMB` default was NOT restored over upstream's multi-GB work
   (2500 MB / 8192 MB, `allowUnsafeLargeIfc: true`). Upstream's own
-  `maxSafeDirectIfcMB()` now refuses in-tab StreamMeshes above ~120 MB with
-  a FRAG handoff, so direct conversion is in practice capped far below the
-  settings gate — that runtime guard, plus the P0 heap pre-check, is the
-  honest limit. `tests/ifc-link-limits.test.cjs` was updated to pin the
+  `maxSafeDirectIfcMB()` (~120 MB) marks where one in-tab StreamMeshes pass
+  stops being safe; above it the importer splits the file into parts and links
+  each part as it lands (#523, sized by #525, halved and retried on a
+  timeout by #529), so a large model opens instead of being refused. Measured
+  on the deployed site with dense grid fixtures (one wall per ~400 bytes of
+  IFC): a 130 MB, 348k-wall model converted in 2 parts in ~2.5 min with the
+  heap flat at 38 MB of a 1020 MB ceiling; a 188 MB, 500k-wall model killed
+  the tab during its second part, twice in a row, and no retry can catch that.
+  What remains is the linked model's own footprint in the tab — that, plus the
+  P0 heap pre-check, is the honest limit, and it is far below any figure the
+  settings gate suggests. `tests/ifc-link-limits.test.cjs` was updated to pin the
   reconciled contract.
 
 ### P0-10 — No comprehensive end-to-end engineering acceptance evidence — PARTIAL

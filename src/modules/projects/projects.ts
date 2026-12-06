@@ -31,8 +31,9 @@ import { exportConstraints, importConstraints } from "../parametric-constraints/
 import { getCostData, setCostData, onCostChanged } from "../cost/cost";
 import { uiAlert, notify as toast } from "../../core/notify";
 import { history } from "../../features/history";
-import { isQuotaError } from "./project-schema";
-import { checkProjectDocIntegrity, stampProjectIntegrity } from "./project-integrity";
+import { isQuotaError, repairProjectDocInPlace } from "./project-schema";
+import { checkProjectDocIntegrity, projectDocComparableJson, stampProjectIntegrity } from "./project-integrity";
+import { profileForPersistence } from "../mep/kb-csd-profile";
 import { recordLastProjectId, clearLastProjectId, readLastProjectId as readLastProjectIdSafe } from "./auto-reopen";
 
 let current: ProjectDoc | null = null;
@@ -229,6 +230,20 @@ export async function verifySavedProject(expected: ProjectDoc): Promise<void> {
 /* ═════════════════════════════════════════════════════════════════════════
    Save
    ═════════════════════════════════════════════════════════════════════════ */
+
+/**
+ * Deep copy of a project document, so a save writes the document it stamped
+ * even if the live object keeps changing underneath it.
+ */
+function cloneProjectDoc(doc: ProjectDoc): ProjectDoc {
+  try {
+    return structuredClone(doc);
+  } catch {
+    // structuredClone refuses functions and class instances; the stored form
+    // is plain JSON, so a JSON round-trip is the faithful fallback.
+    return JSON.parse(JSON.stringify(doc)) as ProjectDoc;
+  }
+}
 export async function saveProject(silent = false) {
   if (!current) {
     if (!silent) uiAlert("No project is open.");
@@ -237,12 +252,24 @@ export async function saveProject(silent = false) {
   if (saving) return; // a write is already in flight; the generation check keeps newer edits dirty
   saving = true;
   setSaveState({ state: "saving", startedAt: Date.now() });
-  const gen = dirtyGeneration;
   try {
     current.elements = serializeKind("authored") as AuthoredElement[];
     try {
       const lifecycle = (ctx.features as any).mep?.lifecycle;
       if (typeof lifecycle?.snapshot === "function") current.mepLifecycle = lifecycle.snapshot();
+      // The CSD rule profile is project data too: an approved clearance that is
+      // not saved would silently fall back to a typed number on the next open.
+      const kbRules = (ctx.features as any).kbCsdRulesPanel;
+      if (typeof kbRules?.getProfile === "function") {
+        const profile = kbRules.getProfile();
+        // Persist the profile whenever the panel holds one, including a profile
+        // with no rules yet: its header (name, jurisdiction, revision) is project
+        // data the panel offers to save, and dropping it made "Save header" look
+        // like it worked and then quietly revert on the next open.
+        const stored = profileForPersistence(profile);
+        if (stored) current.kbCsdProfile = stored;
+        else delete (current as any).kbCsdProfile;
+      }
       // P0-05: MEP topology commit gate. Blocking issues (dangling,
       // duplicate, incompatible/misaligned endpoints, invalid routes)
       // throw here, so saveProject()'s catch keeps the project dirty
@@ -397,20 +424,59 @@ export async function saveProject(silent = false) {
       if (Array.isArray(pr)) current.planRegions2d = pr;
     } catch { /* plan dimensions optional */ }
 
+    // Pull the project-scoped stores into the document BEFORE it is
+    // snapshotted. project-scope.ts writes `doc.bimStores` and marks the
+    // project dirty from a store change, and a store change that landed
+    // inside the save used to do that between the checksum stamp and the
+    // write: the stored record then carried bimStores the stamp never
+    // covered ("Autosave failed: checksum mismatch"), and the dirty bump
+    // meant the save never declared itself clean, so the crash marker
+    // survived a clean save and the next boot reported a crash that never
+    // happened. Doing it here makes those bytes part of what is saved.
+    try {
+      const { syncProjectScopeToDoc } = await import("../bim-gaps/project-scope");
+      syncProjectScopeToDoc?.();
+    } catch { /* project scope not installed yet: nothing to pull */ }
+
     current.updatedAt = Date.now();
+    // Persist a snapshot, never the live document. Anything that mutates the
+    // live doc while the save awaits (a store sync, a late import) would
+    // otherwise change the bytes after the stamp was computed.
+    repairProjectDocInPlace(current); // idempotent; the stored form is explicit
+    const snapshot: ProjectDoc = cloneProjectDoc(current);
+    // Re-read the generation here: the store sync above is part of this save,
+    // so its dirty bump must not count as an edit made during the write.
+    const genAtWrite = dirtyGeneration;
     // Stored save checksum (P0-02 residual): stamp the hash of the exact
     // bytes about to be written (stamping repairs to the stored form
     // first). verifySavedProject below recomputes it from the re-read record.
-    await stampProjectIntegrity(current);
-    await store.putProject(current);
+    await stampProjectIntegrity(snapshot);
+    await store.putProject(snapshot);
     // P0-02: verify before declaring success. If the re-read fails,
     // the catch below keeps the project dirty and reports an error —
     // it must never show as saved.
-    await verifySavedProject(current);
-    // Only declare the document clean when nothing was edited while the write
-    // ran; otherwise the in-flight edits stay dirty for the next save.
-    if (dirtyGeneration === gen) dirty = false;
+    await verifySavedProject(snapshot);
+    // Clean means "what is in memory is what was stored". Comparing the two
+    // documents is what decides that: an edit during the write leaves them
+    // different and stays dirty, while a store sync that was folded into the
+    // snapshot no longer counts as unsaved work.
+    if (dirtyGeneration === genAtWrite || projectDocComparableJson(snapshot) === projectDocComparableJson(current)) {
+      dirty = false;
+    }
     setSaveState({ state: "saved", at: current.updatedAt });
+    // Clear the crash marker HERE, before anything reacts to the save.
+    // It used to be cleared by a listener on obs:project-saved, so any
+    // listener registered earlier that reopened the project (the model
+    // timeline does exactly that) still saw the marker and ran crash
+    // recovery on a session that had just saved cleanly — which announced
+    // "Previous session ended without a clean save" right after a save.
+    // The save is the event that ends the unsaved window; it owns the clear.
+    if (!dirty) {
+      try {
+        const { clearCrashMarker } = await import("./persistence");
+        clearCrashMarker();
+      } catch { /* best effort: the listener in persistence.ts still clears it */ }
+    }
     notify();
     try { window.dispatchEvent(new CustomEvent("obs:project-saved", { detail: { silent } })); } catch { /* */ }
   } catch (err) {
@@ -569,10 +635,14 @@ export async function createProject(name: string, options: CreateProjectOptions 
 
     loader?.set?.("Writing to storage…", 0.85);
     // Stored save checksum (P0-02 residual): a new project is verified
-    // like any other save — stamp before writing, verify after.
-    await stampProjectIntegrity(current);
-    await store.putProject(current);
-    await verifySavedProject(current);
+    // like any other save — stamp before writing, verify after — and, like
+    // saveProject, it writes a snapshot so a store that writes into the live
+    // document during the awaits cannot land bytes the stamp never covered.
+    repairProjectDocInPlace(current);
+    const snapshot: ProjectDoc = cloneProjectDoc(current);
+    await stampProjectIntegrity(snapshot);
+    await store.putProject(snapshot);
+    await verifySavedProject(snapshot);
     computeSceneBounds();
     try { void refreshModelSelectionUI(); } catch { /* */ }
     resetNorth();
@@ -792,6 +862,8 @@ export async function openProject(id: string) {
     try {
       const lifecycle = (ctx.features as any).mep?.lifecycle;
       if (typeof lifecycle?.hydrate === "function") lifecycle.hydrate(doc.mepLifecycle ?? {});
+      const kbRules = (ctx.features as any).kbCsdRulesPanel;
+      if (typeof kbRules?.setProfile === "function") kbRules.setProfile(doc.kbCsdProfile ?? null);
     } catch (e) { console.warn("[projects] MEP lifecycle restore failed", e); }
 
     // openbim-levels:ui-wired:projects

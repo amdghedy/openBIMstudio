@@ -26,12 +26,20 @@ import {
 } from "../../features/authoring";
 import type { AuthoredElement } from "../projects/types";
 import type {
-  PlanArc, PlanFill, PlanGenerationOptions, PlanSegment, PlanText, PlanView, PlanVisibility,
+  PlanArc, PlanFill, PlanGenerationOptions, PlanLineKind, PlanSegment, PlanText, PlanView, PlanVisibility,
 } from "./plan-types";
 import {
   pocheStyleFor, rectQuad, spanQuad,
   type PocheFaces, type PocheSpan,
 } from "./plan-poche";
+import {
+  emitDoorSymbol, emitWindowSymbol, standaloneOpeningAnchor, windowLineKind,
+  type OpeningFrame, type OpeningLineKind,
+} from "./plan-openings";
+import {
+  classifyElevation, resolveViewRangePlanes,
+  type ViewRangePlanes,
+} from "./plan-view-range";
 
 const EDGE_ROUND = 1000; // 1 mm dedup
 const MIN_EDGE_LEN = 0.005; // 5 mm — kill degenerate projections
@@ -52,14 +60,17 @@ export async function generatePlanView(
   // BIM-like view range: Top is above the cut plane; Bottom and View Depth
   // control how far below the associated level the plan can see. Legacy cutDepth
   // remains the fallback for callers that only provide the original API.
-  const lowDepth = Math.max(
-    Math.abs(opts.viewRangeBottom ?? 0),
-    Math.abs(opts.viewDepth ?? opts.cutDepth),
-  );
-  const highDepth = Math.max(opts.cutHeight, Math.abs(opts.viewRangeTop ?? opts.cutHeight));
-  const bandLow = opts.levelElevation - lowDepth;
-  const bandHigh = opts.levelElevation + highDepth;
-  const cutElevation = opts.levelElevation + opts.cutHeight;
+  // R10: the absolute planes are resolved once here (see plan-view-range.ts)
+  // and drive both the band pre-filter and the per-element classification.
+  const planes = resolveViewRangePlanes(opts.levelElevation, opts.cutHeight, {
+    viewRangeTop: opts.viewRangeTop,
+    viewRangeBottom: opts.viewRangeBottom,
+    viewDepth: opts.viewDepth,
+    cutDepth: opts.cutDepth,
+  });
+  const bandLow = planes.depth;
+  const bandHigh = planes.top;
+  const cutElevation = planes.cut;
 
   const segments: PlanSegment[] = [];
   const arcs: PlanArc[] = [];
@@ -118,7 +129,8 @@ export async function generatePlanView(
     const segBefore = segments.length;
     const arcBefore = arcs.length;
     const fillBefore = fills.length;
-    emitAuthoredSymbol(el, segments, arcs, texts, pushSeg, pushFill, hostedByWall, cutElevation, bandLow, bandHigh, opts.visibility);
+    emitAuthoredSymbol(el, segments, arcs, texts, pushSeg, pushFill, hostedByWall,
+      planes, { includeOverhead: opts.includeOverhead, includeBelow: opts.includeBelow }, opts.visibility);
     if (opts.visibility?.halftone(el)) {
       for (let i = segBefore; i < segments.length; i++) segments[i].halftone = true;
       for (let i = arcBefore; i < arcs.length; i++) arcs[i].halftone = true;
@@ -306,7 +318,7 @@ function connectedToFitting(el: AuthoredElement, x: number, z: number): boolean 
 function emitLinearThick(
   push: (s: PlanSegment) => void,
   el: AuthoredElement,
-  kind: "cut" | "overhead" | "below",
+  kind: PlanLineKind,
   thickness: number,
 ): void {
   const p = el.params;
@@ -376,15 +388,23 @@ function emitAuthoredSymbol(
   push: (s: PlanSegment) => void,
   pushFill: (f: PlanFill) => void,
   hostedByWall: Map<string, AuthoredElement[]>,
-  cutElevation: number,
-  bandLow = 0,
-  bandHigh = 3,
+  planes: ViewRangePlanes,
+  rangeFlags: { includeOverhead: boolean; includeBelow: boolean },
   visibility?: PlanVisibility,
 ): void {
   const p = el.params;
   const elev = p.elevation ?? 0;
-  const elevKind: "cut" | "overhead" | "below" =
-    elev > cutElevation + 0.05 ? "overhead" : elev + (p.height ?? 0) < bandLow ? "below" : "cut";
+  // R10: classify by actual cut-plane intersection, not by base elevation
+  // alone — a low wall that never reaches the cut plane is BELOW, not CUT,
+  // and a wall whose base sits just above the cut is OVERHEAD. "hidden"
+  // covers elements outside the view-range volume and bands the caller
+  // suppressed via includeOverhead / includeBelow: emit nothing for them.
+  const elevKind = classifyElevation(elev, p.height ?? 0, planes, rangeFlags);
+  if (elevKind === "hidden") return;
+  // R7+R10 seam: opening symbols only know cut/overhead/below
+  // (plan-openings.ts) — a BEYOND host draws its openings with the below
+  // style, the same band the Scene2D adapter routes beyond segments to.
+  const openingKind: OpeningLineKind = elevKind === "beyond" ? "below" : elevKind;
 
   switch (el.type) {
     // miter-linear-v4
@@ -525,28 +545,31 @@ function emitAuthoredSymbol(
         });
       }
 
+      // R7 — opening symbols by panel type (plan-openings.ts). The leaf
+      // draws with the host wall's line kind — a door in an overhead wall
+      // draws overhead, not solid-cut — and windows are sill-height-aware
+      // (a high-sill window draws overhead, not as a cut opening).
       for (const o of merged) {
         const openingEl = openings.find((x) => x.start === o.start)?.el;
-        if (openingEl?.type === "door") {
-          const hingeX = ax + ux * o.start;
-          const hingeZ = az + uz * o.start;
-          const w = o.end - o.start;
-          arcs.push({
-            cx: hingeX, cz: hingeZ, r: w,
-            start: Math.atan2(nz, nx),
-            end: Math.atan2(uz, ux),
-            kind: "door-swing", source: openingEl.id,
-          });
-          push({
-            x1: hingeX, z1: hingeZ,
-            x2: hingeX + nx * w, z2: hingeZ + nz * w,
-            kind: "cut", source: openingEl.id,
-          });
+        if (!openingEl) continue;
+        const frame: OpeningFrame = {
+          hingeX: ax + ux * o.start, hingeZ: az + uz * o.start,
+          ux, uz, nx, nz, t2,
+        };
+        const w = o.end - o.start;
+        if (openingEl.type === "door") {
+          emitDoorSymbol(frame, w, openingEl.params.doorPanel, openingKind, openingEl.id, { push, arcs });
         } else if (openingEl?.type === "window" || openingEl?.type === "opening") {
-          const l1x = ax + ux * o.start, l1z = az + uz * o.start;
-          const l2x = ax + ux * o.end, l2z = az + uz * o.end;
-          push({ x1: l1x + nx * t2, z1: l1z + nz * t2, x2: l1x - nx * t2, z2: l1z - nz * t2, kind: "cut" });
-          push({ x1: l2x + nx * t2, z1: l2z + nz * t2, x2: l2x - nx * t2, z2: l2z - nz * t2, kind: "cut" });
+          if (openingEl.type === "window") {
+            const wkind = windowLineKind(elev, openingEl.params.sillHeight, openingEl.params.height, planes.cut, planes.depth, openingKind);
+            emitWindowSymbol(frame, w, openingEl.params.windowPanel, openingEl.params.mullion === true, wkind, openingEl.id, { push, arcs });
+          } else {
+            // Plain opening (main's branch, kept): two jamb lines.
+            const l1x = ax + ux * o.start, l1z = az + uz * o.start;
+            const l2x = ax + ux * o.end, l2z = az + uz * o.end;
+            push({ x1: l1x + nx * t2, z1: l1z + nz * t2, x2: l1x - nx * t2, z2: l1z - nz * t2, kind: "cut" });
+            push({ x1: l2x + nx * t2, z1: l2z + nz * t2, x2: l2x - nx * t2, z2: l2z - nz * t2, kind: "cut" });
+          }
         }
       }
       break;
@@ -559,13 +582,17 @@ function emitAuthoredSymbol(
       const d = p.depth ?? p.thickness;
       const x = p.point[0], z = p.point[1];
       const hw = w / 2, hd = d / 2;
-      push({ x1: x - hw, z1: z - hd, x2: x + hw, z2: z - hd, kind: "cut", source: el.id });
-      push({ x1: x + hw, z1: z - hd, x2: x + hw, z2: z + hd, kind: "cut", source: el.id });
-      push({ x1: x + hw, z1: z + hd, x2: x - hw, z2: z + hd, kind: "cut", source: el.id });
-      push({ x1: x - hw, z1: z + hd, x2: x - hw, z2: z - hd, kind: "cut", source: el.id });
+      // R10: point elements classify like everything else — a column on the
+      // floor above is OVERHEAD (or hidden), not CUT. Previously the outline
+      // was hardcoded "cut" at any elevation.
+      push({ x1: x - hw, z1: z - hd, x2: x + hw, z2: z - hd, kind: elevKind, source: el.id });
+      push({ x1: x + hw, z1: z - hd, x2: x + hw, z2: z + hd, kind: elevKind, source: el.id });
+      push({ x1: x + hw, z1: z + hd, x2: x - hw, z2: z + hd, kind: elevKind, source: el.id });
+      push({ x1: x - hw, z1: z + hd, x2: x - hw, z2: z - hd, kind: elevKind, source: el.id });
       // Poché: cut columns and footings read as solids (Revit parity);
       // equipment stays outline-only, like Revit's specialty equipment.
-      if (el.type === "column" || el.type === "footing") {
+      // Only CUT elements get poché — an overhead/below column is outline only.
+      if ((el.type === "column" || el.type === "footing") && elevKind === "cut") {
         const props = (el.properties ?? {}) as Record<string, unknown>;
         const pocheStyle = pocheStyleFor(
           el.type,
@@ -700,11 +727,36 @@ function emitAuthoredSymbol(
     }
 
     case "door":
-    case "window":
+    case "window": {
+      // R7 — unhosted openings: the old code drew nothing here. Draw a
+      // standalone symbol when the element carries a position (point from
+      // IFC reconstruction, start/end, or legacy x/z); with no anchor at
+      // all there is nothing to draw — the 3D builder returns null for
+      // these too, and the model checker flags them UNHOSTED.
+      const anchor = standaloneOpeningAnchor(p);
+      if (!anchor) break;
+      const ux = Math.cos(anchor.angle), uz = Math.sin(anchor.angle);
+      const nx = -uz, nz = ux;
+      const w = p.width ?? (el.type === "door" ? 0.9 : 1.2);
+      const t2 = Math.max(0.02, (p.thickness ?? 0.2) / 2);
+      const frame: OpeningFrame = {
+        hingeX: anchor.cx - ux * (w / 2), hingeZ: anchor.cz - uz * (w / 2),
+        ux, uz, nx, nz, t2,
+      };
+      if (el.type === "door") {
+        emitDoorSymbol(frame, w, p.doorPanel, openingKind, el.id, { push, arcs });
+      } else {
+        const wkind = windowLineKind(elev, p.sillHeight, p.height, planes.cut, planes.depth, openingKind);
+        emitWindowSymbol(frame, w, p.windowPanel, p.mullion === true, wkind, el.id, { push, arcs });
+      }
+      break;
+    }
+
     case "opening":
-      // Handled by host wall projection: the host wall's outline, poché and
-      // jambs break at the opening span, so a plain opening is drawn as the
-      // hole it cuts rather than as an object of its own.
+      // Handled by host wall projection (main's branch, kept): the host
+      // wall's outline, poché and jambs break at the opening span, so a
+      // plain opening is drawn as the hole it cuts rather than as an
+      // object of its own.
       break;
 
     default: {

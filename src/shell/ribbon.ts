@@ -64,6 +64,7 @@ import { openSelectionFilterDialog, selectPreviousCombined } from "../features/s
 import {
   getCurrentProject, saveProject, isDirty, onProjectChanged,
 } from "../modules/projects/projects";
+import { hasAuthoredWork, saveSessionAsProject } from "../features/save-as-project";
 import { showHome } from "./home-screen";
 import { toggleIssuesPanel, isIssuesPanelVisible } from "../features/issues-panel";
 import { toggleCostPanel, isCostPanelVisible, recalculateTakeoff, exportCostCsv } from "../features/cost-panel";
@@ -106,6 +107,9 @@ import { getSelectionPrefs, setSelectionPref } from "../core/selection-prefs";
 import { toggleModelHealth } from "../features/model-health";
 import { openModelQADialog } from "../features/model-qa-summary";
 import { openMepBalancePanel } from "../features/mep-balance-panel";
+import { openMepCsdPanel } from "../features/mep-csd-panel";
+import { openMepDistributionPanel } from "../features/mep-distribution-panel";
+import { openKbCsdRulesPanel } from "../features/kb-csd-rules-panel";
 import { openMepLifecyclePanel } from "../features/mep-lifecycle-panel";
 import { openNLQueryModal } from "../features/nl-query-bar";
 import { openRebarClashReview } from "../features/rebar-clash-review";
@@ -1526,6 +1530,15 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       groupLabel("Engineering"),
       b("system", "MEP Systems", safe(() => openMepLifecyclePanel(), "MEP systems diagnostics"), {
         title: "Connector-network + electrical distribution diagnostics, panel schedules and load/circuit management for the native MEP model",
+      }),
+      b("duct", "Coordinate Services", safe(() => openMepCsdPanel(), "MEP CSD coordination"), {
+        title: "Pack the selected MEP runs into a corridor cross-section with the clearances you enter, and move them there in one undo step",
+      }),
+      b("cable-tray", "Panel Cascade", safe(() => openMepDistributionPanel(), "MEP panel distribution cascade"), {
+        title: "Link electrical panels into an upstream/downstream hierarchy and see each panel's rolled-up demand, feeder current and diagnostics",
+      }),
+      b("clearance", "CSD Rules", safe(() => openKbCsdRulesPanel(), "CSD rule profile"), {
+        title: "Add, approve and export the project's CSD clearance rules; approved rules set what the CSD panel packs with",
       }),
       b("duct-fitting", "Tray Fill Calc", safe(() => void openTrayFillDialog(), "Cable tray fill calculator"), {
         title: "NEC 392 tray fill ratio + suggested standard width for a cable bundle",
@@ -3968,6 +3981,17 @@ function renderStripImpl() {
   }
 }
 
+/** Last (project open, authored work) pair the pill was built for. */
+let pillWorkState = "";
+
+function refreshPillForWork() {
+  let state: string;
+  try { state = `${!!getCurrentProject()}:${hasAuthoredWork()}`; } catch { return; }
+  if (state === pillWorkState) return;
+  pillWorkState = state;
+  updatePill();
+}
+
 function updatePill() {
   try {
     const p = getCurrentProject();
@@ -4000,6 +4024,32 @@ function updatePill() {
     name.textContent = p?.name ?? "No project";
     name.title = p?.name ?? "Open or create a project";
 
+    // Work in the session but no project: offer the action, not just the
+    // warning. Quiet when there is nothing authored, and it never creates a
+    // project on its own.
+    let saveAsProject: HTMLButtonElement | null = null;
+    if (!p && hasAuthoredWork()) {
+      saveAsProject = document.createElement("button");
+      saveAsProject.type = "button";
+      saveAsProject.className = "obs-ribbon__project-save";
+      saveAsProject.textContent = "Save as project";
+      saveAsProject.title = "Save the work in this session as a project so it survives a reload";
+      saveAsProject.onclick = () => {
+        // Saving a session into a project persists the whole document; on a
+        // slow origin that takes seconds, so say what is happening instead of
+        // leaving a dead button.
+        saveAsProject!.disabled = true;
+        saveAsProject!.textContent = "Saving…";
+        void saveSessionAsProject()
+          .then((saved) => { if (!saved && saveAsProject) saveAsProject.disabled = false; })
+          .catch((e) => console.warn("[ribbon] save as project failed", e))
+          // Rebuild either way, even on a failure: a project may have been
+          // created before the persist step failed, and the pill must show
+          // what is actually true.
+          .finally(() => { try { updatePill(); } catch { /* pill rebuild is best-effort */ } });
+      };
+    }
+
     const divider = document.createElement("span");
     divider.className = "obs-ribbon__pill-divider";
 
@@ -4026,7 +4076,8 @@ function updatePill() {
     descriptor.className = "obs-ribbon__workspace-hint";
     descriptor.textContent = workspace.caption;
 
-    pill.append(status, name, divider, select, descriptor);
+    pill.append(status, name, ...(saveAsProject ? [saveAsProject] : []), divider, select, descriptor);
+    pillWorkState = `${!!p}:${!!saveAsProject}`;
   } catch (err) {
     console.warn("[ribbon] updatePill failed", err);
     pill.textContent = "";
@@ -4169,6 +4220,10 @@ export function setupRibbon() {
 
   onProjectChanged(updatePill);
   updatePill();
+  // The pill is rebuilt on project changes only, but the "Save as project"
+  // offer depends on authored work appearing or going away. Rebuild when that
+  // state actually flips, not on every authoring tick.
+  onAuthoringChange(refreshPillForWork);
   // A12: Home is the default tab. A workspace the user explicitly saved
   // still lands on its tab; a first boot lands on Home.
   activeTab = workspaceSaved ? getWorkspaceDefinition(activeWorkspace).tab : "home";

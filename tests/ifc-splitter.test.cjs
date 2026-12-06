@@ -324,6 +324,27 @@ t("indexing hands the tab back to the browser (a macrotask runs during the pass)
   assert.ok(turnsAtFirstIndex > 0, `indexing yielded to the event loop (turns=${turnsAtFirstIndex})`);
 });
 
+t("partMB can be a function and is re-read at every part boundary", async () => {
+  // The importer shrinks the parts when one fails (a dense model needs smaller
+  // parts than the heap figure suggests), so the splitter has to read the size
+  // again for each part instead of freezing it when the generator starts.
+  const { text } = buildIfc(2600, 3500);
+  const src = latin1(text);
+  const calls = [];
+  const shrinking = () => { calls.push(1); return calls.length <= 1 ? 4 : 0.5; };
+  const adaptive = await collect(splitter.bytesSource(src), shrinking);
+  const fixedBig = await collect(splitter.bytesSource(src), 4);
+  const fixedSmall = await collect(splitter.bytesSource(src), 0.5);
+  assert.ok(calls.length > 1, `the size function is read per boundary (calls=${calls.length})`);
+  assert.ok(adaptive.parts.length > fixedBig.parts.length,
+    `shrinking mid-file produces more parts (${adaptive.parts.length} > ${fixedBig.parts.length})`);
+  assert.strictEqual(adaptive.parts.length, fixedSmall.parts.length,
+    "and lands on the same part count as splitting small from the start");
+  // Coverage still holds: the products add up across the parts.
+  assert.strictEqual(adaptive.parts.reduce((n, p) => n + p.products, 0),
+    fixedSmall.parts.reduce((n, p) => n + p.products, 0), "same products covered as a small split");
+});
+
 t("test registered in package.json and CI manifest", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
   assert.strictEqual(pkg.scripts["test:ifc-splitter"], "node tests/ifc-splitter.test.cjs");

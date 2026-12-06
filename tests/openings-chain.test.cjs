@@ -121,7 +121,11 @@ t("plain wall openings cut the plan drawing, not just the 3D wall", () => {
 });
 
 t("the opening element itself is not drawn as a plan object", () => {
-  const kase = planGen.slice(planGen.indexOf('case "door":'), planGen.indexOf('case "door":') + 400);
+  // Window is 1400, not 400: R7's standalone door/window block sits between
+  // the door/window cases and the opening case, so the opening case is ~1200
+  // chars on. The assertion is unchanged — opening must still sit in this
+  // same switch, drawn by its host, not on its own.
+  const kase = planGen.slice(planGen.indexOf('case "door":'), planGen.indexOf('case "door":') + 1400);
   assert.ok(/case "opening":/.test(kase), "opening belongs with door/window: drawn by its host, not on its own");
 });
 // The plan view could only place door/window points: there was no way to put a

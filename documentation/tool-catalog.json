@@ -3047,6 +3047,24 @@
       "verifiedScenarios": []
     },
     {
+      "id": "mep.csdCoordinate",
+      "name": "MEP — Coordinate services (CSD cross-section packing)",
+      "discipline": "MEP",
+      "module": "src/features/mep-csd-panel.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "mep.csdRuleProfile",
+      "name": "MEP — CSD rule profile (project clearances with provenance)",
+      "discipline": "MEP",
+      "module": "src/features/kb-csd-rules-panel.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
       "id": "mep.drainage-dfu",
       "name": "Drainage Size (DFU, IPC 710)",
       "discipline": "MEP",
@@ -3105,6 +3123,15 @@
       "name": "Panel Schedule \\u2014 Wire Size & Voltage Drop",
       "discipline": "MEP",
       "module": "src/features/mep-fabrication.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "mep.panelCascade",
+      "name": "MEP — Panel feeder cascade & demand roll-up",
+      "discipline": "MEP",
+      "module": "src/features/mep-distribution-panel.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -5194,6 +5221,15 @@
       "name": "Section Cut",
       "discipline": "View",
       "module": "src/main.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "sheets.write-index",
+      "name": "Sheets — Write the sheet index on the cover sheet",
+      "discipline": "Drawings",
+      "module": "src/features/sheet-index-command.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []

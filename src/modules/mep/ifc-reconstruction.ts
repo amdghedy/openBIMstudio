@@ -278,3 +278,29 @@ export function reconstructIfcMepNetworks(model: SemanticModel): IfcMepReconstru
 export function reconstructFromStepText(text: string): IfcMepReconstruction {
   return reconstructIfcMepNetworks(buildSemanticModel(text));
 }
+
+/**
+ * Reconstruction holds the whole file as one string, so the import path bounds
+ * it: above `maxMb` the caller keeps the category grouping instead and says so.
+ * Returns null for empty input, an oversize file, or a file that is not STEP.
+ */
+export const MEP_RECONSTRUCTION_MAX_MB = 200;
+export function reconstructFromStepBytes(
+  bytes: Uint8Array | null | undefined,
+  maxMb: number = MEP_RECONSTRUCTION_MAX_MB,
+): IfcMepReconstruction | null {
+  if (!bytes || !bytes.length) return null;
+  if (bytes.length / (1024 * 1024) > maxMb) return null;
+  let text: string;
+  try {
+    text = new TextDecoder("latin1").decode(bytes);
+  } catch {
+    return null;
+  }
+  if (!/ISO-10303-21/i.test(text.slice(0, 4096))) return null;
+  try {
+    return reconstructFromStepText(text);
+  } catch {
+    return null;
+  }
+}

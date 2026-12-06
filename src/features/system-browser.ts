@@ -34,6 +34,7 @@ import { syncStoredConnections } from "../modules/mep/stored-connectors";
 import type { ConnectorConnection } from "../modules/mep/connectors";
 import { colorFor } from "../modules/mep/types";
 import type { MepLike } from "../modules/mep/connectivity";
+import type { IfcMepReconstruction } from "../modules/mep/ifc-reconstruction";
 
 /** Session registry: names minted here survive refreshes via the stamps
  * written onto member properties (stampSystemNames); the stamps in turn
@@ -68,6 +69,11 @@ let visible = false;
 const expanded = new Set<string>();
 
 export function setupSystemBrowser(): void {
+  // Setup can run more than once (a second boot path, a hot reload of the
+  // module). Two panels with the same id leave every lookup by id — ours and
+  // any probe or CSS rule — pointing at the stale, empty one, so clear any
+  // previous panel first.
+  document.querySelectorAll("#obs-system-browser").forEach((el) => el.remove());
   panel = document.createElement("div");
   panel.id = "obs-system-browser";
   panel.style.cssText =
@@ -246,11 +252,14 @@ async function renderImportedSection(host: HTMLDivElement): Promise<{ groups: nu
     } catch { /* */ }
   }
   const groups = SYSTEMS.filter((s) => (counts.get(s.id) ?? 0) > 0);
-  if (!groups.length) return { groups: 0, elements: 0 };
+  const recons = reconstructedForLoadedModels();
+  if (!groups.length && !recons.length) return { groups: 0, elements: 0 };
 
   host.appendChild(sectionTitle(
     "Imported (IFC)",
-    "grouped by IFC category \u2014 connectivity is not re-derived for imported files",
+    recons.length
+      ? "grouped by IFC category; connectivity re-derived for " + recons.length + " file(s) below"
+      : "grouped by IFC category \u2014 connectivity is not re-derived for imported files",
   ));
   for (const sys of groups) {
     const count = counts.get(sys.id) ?? 0;
@@ -273,7 +282,105 @@ async function renderImportedSection(host: HTMLDivElement): Promise<{ groups: nu
     row.onclick = () => void selectImportedGroup(sys);
     host.appendChild(row);
   }
-  return { groups: groups.length, elements: groups.reduce((a, s) => a + (counts.get(s.id) ?? 0), 0) };
+  renderReconstructedSection(host, recons);
+  return {
+    groups: groups.length + recons.reduce((a, r) => a + r.reconstruction.clusters.length, 0),
+    elements: groups.reduce((a, s) => a + (counts.get(s.id) ?? 0), 0) + recons.reduce((a, r) => a + r.reconstruction.counts.mepElements, 0),
+  };
+}
+
+/**
+ * Reconstructed connectivity for the imported models that are loaded right now.
+ *
+ * The reconstruction happens at import time (importer.ts), while the STEP text
+ * is still in hand; this reads the result and matches it to the loaded model id.
+ * A file imported before this existed keeps its category grouping and simply
+ * does not appear here.
+ */
+function reconstructedForLoadedModels(): Array<{ modelId: string; file: string; reconstruction: IfcMepReconstruction }> {
+  const importer = (ctx.features as any).importer;
+  const all = typeof importer?.mepReconstructions === "function" ? importer.mepReconstructions() : [];
+  const loaded = new Set<string>([...ctx.fragments.list.keys()].map((k) => String(k)));
+  return (all as Array<{ modelId?: string; file: string; reconstruction: IfcMepReconstruction }>)
+    .filter((r): r is { modelId: string; file: string; reconstruction: IfcMepReconstruction } => !!r.modelId && loaded.has(String(r.modelId)));
+}
+
+const DOMAIN_LABEL: Record<string, { label: string; color: string }> = {
+  air: { label: "Air", color: "#38bdf8" },
+  water: { label: "Water", color: "#22c55e" },
+  electrical: { label: "Electrical", color: "#f59e0b" },
+  unknown: { label: "Undetermined", color: "#94a3b8" },
+};
+
+/** What the port graph actually gave back, per file: counts, not a completeness claim. */
+function renderReconstructedSection(
+  host: HTMLDivElement,
+  recons: Array<{ modelId: string; file: string; reconstruction: IfcMepReconstruction }>,
+): void {
+  if (!recons.length) return;
+  host.appendChild(sectionTitle(
+    "Reconstructed connectivity (IFC)",
+    "re-derived from each file's IFC port graph (IfcRelConnectsPorts / IfcRelNests) \u2014 files without ports report their MEP elements as unconnected",
+  ));
+  for (const entry of recons) {
+    const rec = entry.reconstruction;
+    const header = rowBase();
+    header.style.cursor = "default";
+    const name = document.createElement("span");
+    name.textContent = entry.file;
+    name.style.cssText = "flex:1;font-weight:600;font-size:11.5px";
+    const meta = document.createElement("span");
+    meta.textContent =
+      rec.counts.mepElements + " MEP \u00b7 " + rec.counts.ports + " ports \u00b7 " +
+      rec.counts.portConnections + " connections \u00b7 " + rec.clusters.length + " network(s)";
+    meta.style.cssText = "font:10px ui-monospace,monospace;color:#94a3b8";
+    header.append(name, meta);
+    host.appendChild(header);
+
+    for (const cluster of rec.clusters) {
+      const domain = DOMAIN_LABEL[String(cluster.domain)] ?? DOMAIN_LABEL.unknown;
+      const row = rowBase();
+      row.style.marginInlineStart = "10px";
+      const dot = document.createElement("span");
+      dot.textContent = "\u25CF";
+      dot.style.cssText = "color:" + domain.color + ";font-size:14px;flex-shrink:0";
+      const label = document.createElement("span");
+      label.textContent = domain.label + (cluster.suggestedSystem ? " \u00b7 default " + cluster.suggestedSystem : "");
+      label.style.cssText = "flex:1;font-size:11.5px";
+      const badge = document.createElement("span");
+      badge.textContent = String(cluster.members.length);
+      badge.style.cssText = "font:600 10px ui-monospace,monospace;color:#94a3b8;background:#1a1d27;padding:2px 7px;border-radius:10px";
+      row.append(dot, label, badge);
+      row.onclick = () => {
+        const ids = cluster.members.map((m) => Number(m.expressId)).filter((n) => Number.isFinite(n));
+        if (!ids.length) return;
+        selection.replace({ [entry.modelId]: new Set(ids) });
+        void selection.applyToHighlighter();
+        toast("Selected " + ids.length + " element(s) in " + domain.label.toLowerCase() + " network", "success");
+      };
+      host.appendChild(row);
+    }
+
+    if (rec.unconnected.length) {
+      const row = rowBase();
+      row.style.marginInlineStart = "10px";
+      row.style.cursor = "default";
+      const label = document.createElement("span");
+      label.textContent = "Unconnected MEP elements";
+      label.style.cssText = "flex:1;font-size:11.5px;color:#fbbf24";
+      const badge = document.createElement("span");
+      badge.textContent = String(rec.unconnected.length);
+      badge.style.cssText = "font:600 10px ui-monospace,monospace;color:#fbbf24;background:#1a1d27;padding:2px 7px;border-radius:10px";
+      row.append(label, badge);
+      host.appendChild(row);
+    }
+    for (const line of rec.diagnostics.slice(0, 3)) {
+      const note = document.createElement("div");
+      note.textContent = line;
+      note.style.cssText = "margin-inline-start:20px;font-size:10px;color:#6b7280;line-height:1.5";
+      host.appendChild(note);
+    }
+  }
 }
 
 async function renderTree(): Promise<void> {

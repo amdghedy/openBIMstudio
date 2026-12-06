@@ -193,6 +193,18 @@ function step(name: string, fn: () => unknown | Promise<unknown>): Promise<void>
   return boot.step(name, fn).then(() => undefined);
 }
 
+// A reload into a session with no project open restores its work from the
+// session mirrors a few seconds into this chain. Say so from the first moment,
+// instead of leaving an empty viewport that reads as "my work is gone" — and
+// only when there is actually something to bring back.
+void (async () => {
+  try {
+    const mod = await import("./modules/projects/session-elements");
+    if (mod.reopenPending() || !mod.hasSessionMirror()) return;
+    (await import("./features/session-restore-notice")).showSessionRestoreNotice();
+  } catch { /* the notice is a nicety; boot must never depend on it */ }
+})();
+
 await step("secure-store", async () => (await import("./core/secure-store")).initSecureStore());
 await step("setupViewer (core)", async () => {
   if (!document.getElementById("app")) {
@@ -335,6 +347,38 @@ await step("publish-web", async () => (await import("./modules/publish/publish-w
 await step("project-recovery", async () => (await import("./features/project-recovery")).setupProjectRecovery());
 await step("model-timeline", async () => (await import("./modules/history/model-timeline")).setupModelTimeline());
 await step("authoring", () => setupAuthoring());
+// Session mirror, early: a reload into a scratch session must show its
+// geometry again within a second or two, not after the whole boot chain
+// (crash recovery plus the workflow packs take ~15-20s). A user who sees an
+// empty viewport that long concludes the work is gone.
+// When a saved project is expected to reopen (obs.projects.lastId is set) the
+// mirror waits instead, so a scratch session's geometry never flashes over a
+// project; the late "session-elements-mirror" step below then hydrates as the
+// fallback when no project actually opens.
+await step("session-mirror-early", async () => {
+  try {
+    const mod = await import("./modules/projects/session-elements");
+    if (!mod.reopenPending()) {
+      const datums = await mod.hydrateSessionDatums();
+      if (datums.levels || datums.grids) {
+        console.info(`[session-elements] restored ${datums.levels} level(s) and ${datums.grids} grid(s) from the session mirror`);
+      }
+      const restored = await mod.hydrateSessionElements();
+      if (restored > 0) {
+        try { (ctx.features as any).authoring?.rebuildAuthored?.(); } catch { /* scene rebuild is best effort */ }
+        console.info(`[session-elements] restored ${restored} authored element(s) from the session mirror`);
+      }
+      const plan = await mod.hydrateSessionPlanData();
+      if (plan.dims || plan.anno || plan.regions || plan.dimLocks || plan.constraints) {
+        console.info(`[session-elements] restored plan data: ${plan.dims} dimension(s), ${plan.regions} region(s), ${plan.dimLocks} lock(s), ${plan.constraints} constraint(s)`);
+      }
+    }
+    try { (await import("./features/session-restore-notice")).hideSessionRestoreNotice(); } catch { /* */ }
+    await mod.setupSessionElementsMirror();
+  } catch (e) {
+    console.warn("[boot] early session mirror failed; the late step still runs", e);
+  }
+});
 // Critical workflow packs 5 and 8 — NL query, NL modelling and the
 // generative grid study. These were registered but never invoked: the
 // only caller, setupBimGaps() (bim-gaps-boot.ts), is itself never called
@@ -485,6 +529,35 @@ await step("project-auto-reopen", async () => {
     await autoReopenLastProject();
   } catch (e) {
     console.warn("[boot] project auto-reopen failed; welcome screen stays", e);
+  }
+});
+
+// Session geometry mirror: a session with no project keeps authored geometry
+// in memory only, so a reload used to discard everything drawn there. Hydrate
+// the mirror when auto-reopen left no project open, then keep it in step.
+await step("session-elements-mirror", async () => {
+  try {
+    const mod = await import("./modules/projects/session-elements");
+    // The early step already put the session back (or a project opened and is
+    // authoritative): never hydrate twice.
+    if (mod.sessionRestored()) return;
+    const datums = await mod.hydrateSessionDatums();
+    if (datums.levels || datums.grids) {
+      console.info(`[session-elements] restored ${datums.levels} level(s) and ${datums.grids} grid(s) from the session mirror`);
+    }
+    const restored = await mod.hydrateSessionElements();
+    if (restored > 0) {
+      try { (ctx.features as any).authoring?.rebuildAuthored?.(); } catch { /* scene rebuild is best effort */ }
+      console.info(`[session-elements] restored ${restored} authored element(s) from the session mirror`);
+    }
+    const plan = await mod.hydrateSessionPlanData();
+    if (plan.dims || plan.anno || plan.regions || plan.dimLocks || plan.constraints) {
+      console.info(`[session-elements] restored plan data: ${plan.dims} dimension(s), ${plan.regions} region(s), ${plan.dimLocks} lock(s), ${plan.constraints} constraint(s)`);
+    }
+    try { (await import("./features/session-restore-notice")).hideSessionRestoreNotice(); } catch { /* */ }
+    await mod.setupSessionElementsMirror();
+  } catch (e) {
+    console.warn("[boot] session geometry mirror failed; continuing without it", e);
   }
 });
 

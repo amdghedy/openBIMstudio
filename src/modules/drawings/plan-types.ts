@@ -4,6 +4,7 @@ export type PlanLineKind =
   | "cut"        // element cut by the plan plane
   | "overhead"   // element above the cut plane (dashed)
   | "below"      // element below (dashed, lighter)
+  | "beyond"     // element below Bottom but at/above View Depth: Revit <Beyond> line style
   | "fine"       // thin symbol line (R2: stair risers, arrows, tag circles)
   | "grid"       // grid line
   | "dimension"  // dimension line
@@ -41,6 +42,11 @@ export interface PlanArc {
   lineColor?: string | null;
   surfaceColor?: string | null;
   lineWeight?: number | null;
+  /** Line kind of the swing (cut/overhead/below): lets the Scene2D path
+   *  style an overhead door/window swing with the matching dashed style
+   *  instead of solid-cut. Absent = cut. The main canvas already draws
+   *  door swings dashed, so it ignores this. (R7) */
+  lineKind?: "cut" | "overhead" | "below";
 }
 
 /**
@@ -128,9 +134,13 @@ export interface PlanGenerationOptions {
   viewRangeTop?: number;
   viewRangeBottom?: number;
   viewDepth?: number;
-  /** Include elements above the cut in dashed lines. */
+  /** Include elements above the cut in dashed lines. When false, overhead
+   *  elements are not emitted at all (R10 — the flag was accepted but
+   *  never read before). */
   includeOverhead: boolean;
-  /** Include elements below the level. */
+  /** Include elements below the level. When false, below AND beyond
+   *  elements are not emitted at all (R10 — both bands are below-cut
+   *  projections, so the one flag covers both). */
   includeBelow: boolean;
   /** Hard cap on generated segments; stops extraction if exceeded. */
   maxSegments: number;

@@ -23,6 +23,12 @@ const STYLE = {
   cut:      stroke("#111827", 0.35, null),
   overhead: stroke("#6b7280", 0.18, [1.2, 0.8]),
   below:    stroke("#9ca3af", 0.15, [0.6, 0.8]),
+  // R10 — Revit <Beyond> line style for the Bottom-to-View-Depth band:
+  // lighter and more sparsely dashed than the below/projection style, so
+  // the three below-cut bands read cut > below > beyond. Routed to the
+  // below layer (drawn first, underneath) — the SVG renderer itself is
+  // stroke-agnostic and needs no change.
+  beyond:   stroke("#b6bcc8", 0.12, [0.4, 1.0]),
   grid:     stroke("#b91c1c", 0.20, [3, 0.6, 0.6, 0.6]),
 };
 
@@ -161,18 +167,24 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
     };
     if (seg.kind === "grid") scene.layers.grid.push(entity);
     else if (seg.kind === "overhead") scene.layers.overhead.push(entity);
-    else if (seg.kind === "below") scene.layers.below.push(entity);
+    else if (seg.kind === "below" || seg.kind === "beyond") scene.layers.below.push(entity);
     else scene.layers.cut.push(entity);
   }
 
   for (const arc of planView.arcs) {
+    // R7: swing arcs carry their opening's line kind — an overhead door
+    // swing draws dashed like its leaf instead of solid-cut. The VG
+    // overrides (lineColor/lineWeight) still apply on top of that base.
+    const arcBase = arc.lineKind && arc.lineKind !== "cut"
+      ? (STYLE as Record<string, StrokeStyle>)[arc.lineKind] ?? STYLE.cut
+      : STYLE.cut;
+    const arcStyle = arc.halftone
+      ? HALFTONE_STYLE
+      : (arc.lineColor || arc.lineWeight != null
+        ? { ...arcBase, color: arc.lineColor ?? arcBase.color, widthPt: lineWeightToPt(arc.lineWeight) ?? arcBase.widthPt }
+        : arcBase);
     scene.layers.cut.push({
-      kind: "arc", cx: arc.cx, cz: arc.cz, r: arc.r, a0: arc.start, a1: arc.end,
-      stroke: arc.halftone
-        ? HALFTONE_STYLE
-        : (arc.lineColor || arc.lineWeight != null
-          ? { ...STYLE.cut, color: arc.lineColor ?? STYLE.cut.color, widthPt: lineWeightToPt(arc.lineWeight) ?? STYLE.cut.widthPt }
-          : STYLE.cut),
+      kind: "arc", cx: arc.cx, cz: arc.cz, r: arc.r, a0: arc.start, a1: arc.end, stroke: arcStyle,
     });
   }
 

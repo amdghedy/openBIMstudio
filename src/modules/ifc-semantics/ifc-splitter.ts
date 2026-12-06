@@ -66,8 +66,13 @@ export interface SplitPart {
 }
 
 export interface SplitOptions {
-  /** Target maximum part size in MB (default 150). */
-  partMB?: number;
+  /**
+   * Target maximum part size in MB (default 150). A function is read at every
+   * part boundary, so the caller can shrink the parts as it learns how this
+   * machine and this model handle them (the importer does: a part that fails
+   * with a timeout is retried at half the size, and the queued parts follow).
+   */
+  partMB?: number | (() => number);
   /** Original file name, used for the FILE_NAME rewrite (optional). */
   baseName?: string;
   onProgress?: (p: SplitProgress) => void;
@@ -164,7 +169,8 @@ export async function* splitIfcParts(
 ): AsyncGenerator<SplitPart> {
   const size = source.size;
   if (size >= 2 ** 32) throw new Error("File is over 4 GiB; the splitter indexes with 32-bit offsets.");
-  const PART_BYTES = Math.max(0.01, opts.partMB ?? 150) * 1024 * 1024;
+  const partBytesNow = (): number =>
+    Math.max(0.01, (typeof opts.partMB === "function" ? opts.partMB() : opts.partMB) ?? 150) * 1024 * 1024;
   const onProgress = opts.onProgress ?? (() => {});
   const decode = latin1Decoder();
 
@@ -460,7 +466,7 @@ export async function* splitIfcParts(
   onProgress({ frac: 0, phase: "assembling parts" });
   for (let k = 0; k < products.length; k++) {
     const pid = products[k];
-    if (part.bytes + pendingBytes > PART_BYTES) {
+    if (part.bytes + pendingBytes > partBytesNow()) {
       await flush(part);
       part = await newPart();
     }

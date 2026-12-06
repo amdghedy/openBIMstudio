@@ -1,14 +1,13 @@
 import { Journal, type JournalStore, type Op } from "../../core/journal";
 import type { ProjectDoc } from "./types";
 import { normalizeProjectDoc } from "./project-schema";
-import { scopedDbName } from "../../core/account-scope";
-
-const DB_NAME = "open-bim-studio";
-const DB_VERSION = 4;
-const S_OPS = "projectOps";
-const S_SNAPSHOTS = "projectOperationSnapshots";
+import {
+  openProjectDb,
+  STORE_OPERATION_JOURNAL as S_OPS,
+  STORE_OPERATION_SNAPSHOTS as S_SNAPSHOTS,
+  STORE_JOURNAL_QUARANTINE as S_QUARANTINE,
+} from "./project-db";
 /** Quarantined journal entries: the tail replay stopped at, kept as evidence — never silently dropped. */
-const S_QUARANTINE = "projectJournalQuarantine";
 export const PROJECT_JOURNAL_QUARANTINE_KEEP = 50;
 
 type StoredOp = Op & { key: string; projectId: string };
@@ -29,33 +28,14 @@ function transactionDone(tx: IDBTransaction): Promise<void> {
   });
 }
 
-function openJournalDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(scopedDbName(DB_NAME), DB_VERSION);
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains(S_OPS)) {
-        const ops = db.createObjectStore(S_OPS, { keyPath: "key" });
-        ops.createIndex("projectId", "projectId", { unique: false });
-      }
-      if (!db.objectStoreNames.contains(S_SNAPSHOTS)) {
-        const snapshots = db.createObjectStore(S_SNAPSHOTS, { keyPath: "key" });
-        snapshots.createIndex("projectId", "projectId", { unique: false });
-      }
-      if (!db.objectStoreNames.contains(S_QUARANTINE)) {
-        const quarantine = db.createObjectStore(S_QUARANTINE, { keyPath: "key" });
-        quarantine.createIndex("projectId", "projectId", { unique: false });
-      }
-    };
-    request.onsuccess = () => {
-      const db = request.result;
-      db.onversionchange = () => db.close();
-      resolve(db);
-    };
-    request.onerror = () => reject(request.error ?? new Error("Unable to open the IndexedDB journal."));
-    request.onblocked = () => reject(new Error("IndexedDB journal upgrade is blocked by another tab."));
-  });
-}
+/**
+ * The connection comes from project-db.ts: this module used to open the same
+ * database at the same version with only its own three stores, which meant that
+ * when it opened first the project store never existed and every save failed.
+ * The shared connection is never closed here — closing it would close it for
+ * the project store too.
+ */
+const openJournalDb = openProjectDb;
 
 class ProjectJournalStore implements JournalStore {
   constructor(private readonly projectId: string) {}
@@ -65,7 +45,6 @@ class ProjectJournalStore implements JournalStore {
     const tx = db.transaction(storeName, "readonly");
     const result = await requestResult(tx.objectStore(storeName).index("projectId").getAll(this.projectId));
     await transactionDone(tx);
-    db.close();
     return result as T[];
   }
 
@@ -105,7 +84,6 @@ class ProjectJournalStore implements JournalStore {
     const tx = db.transaction(S_OPS, "readwrite");
     tx.objectStore(S_OPS).put({ ...op, projectId: this.projectId, key: `${this.projectId}:${op.seq}` } satisfies StoredOp);
     await transactionDone(tx);
-    db.close();
   }
 
   async writeSnapshot(seq: number, state: string): Promise<void> {
@@ -113,7 +91,6 @@ class ProjectJournalStore implements JournalStore {
     const tx = db.transaction(S_SNAPSHOTS, "readwrite");
     tx.objectStore(S_SNAPSHOTS).put({ key: `${this.projectId}:${seq}`, projectId: this.projectId, seq, state, createdAt: Date.now(), formatVersion: 1 } satisfies StoredSnapshot);
     await transactionDone(tx);
-    db.close();
   }
 
   async compactJournalBefore(seq: number): Promise<void> {
@@ -123,7 +100,6 @@ class ProjectJournalStore implements JournalStore {
     const ops = await requestResult(store.index("projectId").getAll(this.projectId)) as StoredOp[];
     for (const op of ops) if (op.seq <= seq) store.delete(op.key);
     await transactionDone(tx);
-    db.close();
   }
 }
 
@@ -277,7 +253,6 @@ export async function quarantineProjectJournalOps(
   const ops = tx.objectStore(S_OPS);
   for (const entry of tail) ops.delete(`${projectId}:${entry.seq}`);
   await transactionDone(tx);
-  db.close();
 }
 
 /** Quarantined entries for a project, newest first — the evidence of what replay refused. */
@@ -286,6 +261,5 @@ export async function listQuarantinedJournalOps(projectId: string): Promise<Quar
   const tx = db.transaction(S_QUARANTINE, "readonly");
   const result = await requestResult(tx.objectStore(S_QUARANTINE).index("projectId").getAll(projectId)) as QuarantinedJournalRecord[];
   await transactionDone(tx);
-  db.close();
   return result.sort((a, b) => b.seq - a.seq);
 }

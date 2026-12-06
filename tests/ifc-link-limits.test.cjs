@@ -55,9 +55,9 @@ test("A2 hard acceptance bound stays above the browser-safe ceiling, which is ex
 });
 test("A3 docstring states the contract, the FRAG-cache path and the runtime StreamMeshes cap", () => {
   assert.ok(/link IFC up to ~2\.5 GB/.test(importer), "2.5 GB contract documented");
-  assert.ok(/conversion above ~700 MB risks running out of memory/.test(importer), "OOM caveat documented");
+  assert.ok(/Multi-hundred-MB IFCs may still OOM some devices/.test(importer), "OOM caveat documented");
   assert.ok(/FRAG cache/.test(importer), "FRAG-cache path documented");
-  assert.ok(/maxSafeDirectIfcMB\(\), which refuses in-tab StreamMeshes above/.test(importer), "runtime cap documented in the docstring");
+  assert.ok(/maxSafeDirectIfcMB\(\), which marks the size above which/.test(importer), "runtime cap documented in the docstring");
 });
 test("A4 direct in-tab StreamMeshes is capped at ~120 MB regardless of the 2500 MB settings gate", () => {
   assert.ok(importer.includes("const WASM_STREAM_SAFE_MB = 120;"), "WASM ceiling is 120 MB");
@@ -109,10 +109,15 @@ test("B5 conservative hard bounds migrate up to the 8192 MB acceptance bound", (
 });
 
 console.log("\nC. user-facing copy and settings fallbacks state the real numbers");
-test("C1 settings hint names the 2500 MB limit and the honest OOM caveat", () => {
-  assert.ok(importer.includes("Default 2500 MB — linking IFC up to ~2.5 GB (multi-GB needs FRAG path or Allow unsafe) and IFCZIP up to 700 MB converts in-browser"), "hint text");
-  assert.ok(importer.includes("conversion above ~700 MB risks running out of memory (tab crash)"), "honest caveat in copy");
-  assert.ok(importer.includes("capped at ~120 MB by maxSafeDirectIfcMB()"), "runtime cap in copy");
+test("C1 settings hint names the 2500 MB limit and the measured ceiling", () => {
+  assert.ok(importer.includes("Default 2500 MB — IFC up to ~2.5 GB is accepted"), "hint text");
+  assert.ok(importer.includes("is split into parts and linked as each part lands"), "parts split in copy");
+  // The copy must carry the measured numbers, not a guess: 130 MB opened,
+  // 188 MB killed the tab twice on the deployed site.
+  assert.ok(importer.includes("130 MB opened in 2 parts"), "measured working size in copy");
+  assert.ok(importer.includes("188 MB killed the tab during the second part, twice in a row"), "measured crash size in copy");
+  assert.ok(!importer.includes("conversion above ~700 MB risks running out of memory"), "the old unmeasured claim is gone");
+  assert.ok(importer.includes("a tab crash cannot be caught"), "says why a retry cannot save it");
 });
 test("C2 settings render and input fallbacks use the new defaults", () => {
   assert.ok(importer.includes('String(ifcSettings.browserSafeMaxMB ?? 2500)'), "render fallback");
@@ -205,6 +210,24 @@ console.log("\nE. CI registration");
 test("E1 suite registered in package.json and battery", () => {
   assert.ok(pkg.scripts["test:ifc-link-limits"] === "node tests/ifc-link-limits.test.cjs", "package.json script");
   assert.ok(ci.includes('"test:ifc-link-limits"'), "battery entry");
+});
+
+console.log("\nG. a part that fails is retried smaller instead of failing the import");
+test("G1 the split path halves a failed part down to a floor, then reports", () => {
+  const importer = fs.readFileSync(path.join(ROOT, "src/features/importer.ts"), "utf8");
+  assert.ok(importer.includes("const MIN_PART_MB = 10;"), "a floor exists, so the retry cannot loop forever");
+  assert.ok(importer.includes("function isRetryablePartFailure(message: string): boolean"), "only recoverable failures are retried");
+  assert.ok(/if \(!isRetryablePartFailure\(why\) \|\| partSizeMB <= MIN_PART_MB\) throw e;/.test(importer), "a real failure is still reported");
+  assert.ok(importer.includes("retrying as ${half} MB parts"), "the retry says what it is doing");
+  assert.ok(importer.includes("currentPartMB = Math.min(currentPartMB, half);"), "the queued parts shrink with it");
+  assert.ok(importer.includes("partMB: () => currentPartMB,"), "the splitter is given the live size");
+  assert.ok(importer.includes("bytesSource(keep)"), "the failed part is re-split from a kept copy (the conversion detaches the buffer)");
+});
+test("G2 the splitter re-reads the part size at each boundary", () => {
+  const splitter = fs.readFileSync(path.join(ROOT, "src/modules/ifc-semantics/ifc-splitter.ts"), "utf8");
+  assert.ok(splitter.includes("partMB?: number | (() => number);"), "SplitOptions accepts a function");
+  assert.ok(splitter.includes("const partBytesNow = (): number =>"), "the size is computed per part");
+  assert.ok(splitter.includes("if (part.bytes + pendingBytes > partBytesNow()) {"), "the boundary uses the live size");
 });
 
 console.log(`\n all ${passed} assertions passed`);
