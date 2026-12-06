@@ -69,6 +69,11 @@ let visible = false;
 const expanded = new Set<string>();
 
 export function setupSystemBrowser(): void {
+  // Setup can run more than once (a second boot path, a hot reload of the
+  // module). Two panels with the same id leave every lookup by id — ours and
+  // any probe or CSS rule — pointing at the stale, empty one, so clear any
+  // previous panel first.
+  document.querySelectorAll("#obs-system-browser").forEach((el) => el.remove());
   panel = document.createElement("div");
   panel.id = "obs-system-browser";
   panel.style.cssText =
