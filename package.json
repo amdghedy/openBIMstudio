@@ -543,7 +543,8 @@
     "test:model-activity": "tsx tests/model-activity-tracking.test.ts",
     "test:save-as-project": "node tests/save-as-project.test.cjs",
     "test:adopt-save-clean": "node tests/adopt-save-clean.test.cjs",
-    "test:titleblock-fields": "node tests/titleblock-fields.test.cjs"
+    "test:titleblock-fields": "node tests/titleblock-fields.test.cjs",
+    "test:transmittal-log": "node tests/transmittal-log.test.cjs"
   },
   "dependencies": {
     "@emotion/react": "^11.11.4",
