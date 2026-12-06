@@ -44,6 +44,7 @@ import { loadProjectDoc, putProject } from "./store";
 import { stampProjectIntegrity } from "./project-integrity";
 import { clearCrashMarker } from "./persistence";
 import type { ProjectDoc } from "./types";
+export { isRecoveryWorthAnnouncing } from "./recovery-notice";
 
 /** localStorage key for the last crash-recovery outcome (summary only — never the document). */
 export const RECOVERY_OUTCOME_KEY = "obs.recovery.last";
