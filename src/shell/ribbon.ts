@@ -4035,7 +4035,11 @@ function updatePill() {
       saveAsProject.textContent = "Save as project";
       saveAsProject.title = "Save the work in this session as a project so it survives a reload";
       saveAsProject.onclick = () => {
+        // Saving a session into a project persists the whole document; on a
+        // slow origin that takes seconds, so say what is happening instead of
+        // leaving a dead button.
         saveAsProject!.disabled = true;
+        saveAsProject!.textContent = "Saving…";
         void saveSessionAsProject()
           .then((saved) => { if (!saved && saveAsProject) saveAsProject.disabled = false; })
           .catch((e) => console.warn("[ribbon] save as project failed", e))
