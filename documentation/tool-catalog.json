@@ -3047,6 +3047,15 @@
       "verifiedScenarios": []
     },
     {
+      "id": "mep.csdCoordinate",
+      "name": "MEP — Coordinate services (CSD cross-section packing)",
+      "discipline": "MEP",
+      "module": "src/features/mep-csd-panel.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
       "id": "mep.drainage-dfu",
       "name": "Drainage Size (DFU, IPC 710)",
       "discipline": "MEP",
@@ -3105,6 +3114,15 @@
       "name": "Panel Schedule \\u2014 Wire Size & Voltage Drop",
       "discipline": "MEP",
       "module": "src/features/mep-fabrication.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "mep.panelCascade",
+      "name": "MEP — Panel feeder cascade & demand roll-up",
+      "discipline": "MEP",
+      "module": "src/features/mep-distribution-panel.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
