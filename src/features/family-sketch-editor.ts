@@ -284,7 +284,11 @@ export function openFamilySketchEditor(opts: SketchEditorOptions = {}): void {
   root.addEventListener("pointerdown", (e) => { if (e.target === root) close(); });
 
   q("[data-apply]").addEventListener("click", () => {
-    const done = shapeDone();
+    // In sweep mode "Draw path" sets the finished profile aside and `pts` becomes
+    // the path waypoints, which are never closed — so the outline-completeness
+    // guard must not run in the path stage. The sweep branch below validates the
+    // saved profile and the waypoint count instead.
+    const done = shapeDone() || (sweepOn() && sweepStage === "path" && !!sweepProfile);
     if (!done && !outer) { status.style.color = "#fbbf24"; status.textContent = "Finish the outline first (close the polygon, or complete the rectangle / circle)."; return; }
     // Build the shape: with an outline set aside, whatever is drawn now is one more hole.
     const allHoles: Pt[][] = [...holes, ...(outer && done ? [pts] : [])];
