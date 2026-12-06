@@ -19,7 +19,6 @@ import type { ProjectRecoverySnapshot, QuarantinedCheckpointSummary } from "../m
 import { listBrowserRecoveryCopies, BROWSER_RECOVERY_KEEP } from "../modules/projects/browser-recovery";
 import { readCrashMarker } from "../modules/projects/persistence";
 import type { CrashRecoverySummary } from "../modules/projects/journal-recovery";
-import { isRecoveryWorthAnnouncing } from "../modules/projects/recovery-notice";
 import { confirmDialog } from "./form-modal";
 import { notify as toast } from "../core/notify";
 import { fmtDateTime } from "../core/region";
@@ -108,13 +107,6 @@ function showRecoveryBanner(): void {
  * the 30 s clock from the outcome, not from mid-boot creation.
  */
 export function updateRecoveryBanner(summary: CrashRecoverySummary): void {
-  // Nothing was actually recovered: the primary record already held the replayed
-  // state (a clean save does exactly this on the next boot). Take the banner
-  // away instead of announcing a session that ended without a clean save.
-  if (!isRecoveryWorthAnnouncing(summary)) {
-    document.getElementById("obs-recovery-banner")?.remove();
-    return;
-  }
   let banner: HTMLElement | null = document.getElementById("obs-recovery-banner");
   if (!banner) {
     if (bannerDismissedByUser) return;
