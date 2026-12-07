@@ -17,6 +17,7 @@
  * with the red chip on a card.
  */
 import { registerCommand } from "./command-palette";
+import { openTeamPanel } from "./team-panel";
 import { listTeam } from "../modules/projects/team";
 import { OVERDUE_MAX_ROWS, summarizeOverdue, type OverdueSummary } from "../modules/issues/deadlines-summary";
 
@@ -104,7 +105,13 @@ export async function openLateIssues(): Promise<void> {
     if (!team.length) {
       actionsEl.innerHTML =
         '<div style="font-size:12px; color:#94a3b8;">Nobody is on the project team yet. ' +
-        'Add the people who can own this work in "Project — Team &amp; roles", then reopen this list.</div>';
+        'Add the people who can own this work, then pick an owner here.</div>' +
+        '<button id="obs-late-open-team" style="align-self:flex-start; background:#334155; color:#f8fafc; ' +
+        'border:none; padding:5px 12px; border-radius:6px; cursor:pointer; font-size:12px;">' +
+        'Open Project — Team &amp; roles</button>';
+      actionsEl.querySelector("#obs-late-open-team")?.addEventListener("click", () => {
+        openTeamPanel(() => { void load(); });
+      });
       return;
     }
     actionsEl.innerHTML = rows

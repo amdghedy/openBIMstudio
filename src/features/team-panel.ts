@@ -87,7 +87,7 @@ function loadWorkload(): WorkloadSummary {
   return summarizeWorkload(listTeam(), getIssues() as Parameters<typeof summarizeWorkload>[1]);
 }
 
-export function openTeamPanel(): void {
+export function openTeamPanel(onClose?: () => void): void {
   document.getElementById(PANEL_ID)?.remove();
   loadTeam();
 
@@ -342,6 +342,7 @@ export function openTeamPanel(): void {
 
   const close = () => {
     overlay.remove();
+    onClose?.();
   };
   card.querySelector("#obs-team-close")?.addEventListener("click", close);
   overlay.addEventListener("click", (ev) => {
