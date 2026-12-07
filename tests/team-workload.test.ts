@@ -13,6 +13,7 @@ import {
   describeMemberLoad,
   describeWorkloadNotes,
   memberIssues,
+  offRosterCandidates,
   summarizeWorkload,
 } from "../src/modules/projects/workload";
 
@@ -91,6 +92,10 @@ assert.equal(
 );
 assert.equal(describeMemberIssue({ id: "x", title: "x", daysLate: null }), "no deadline", "no due date says so");
 
+// The footer can name off-roster work; the panel offers those names as the add form's input.
+assert.deepEqual(offRosterCandidates(summary), ["Khaled Mostafa"], "off-roster names are offered, most open work first");
+assert.deepEqual(offRosterCandidates(summarizeWorkload(team, [issues[0]], NOW)), [], "a clean project offers nothing to add");
+
 // The panel must use this module rather than recounting for itself.
 const panel = readFileSync(new URL("../src/features/team-panel.ts", import.meta.url), "utf8");
 assert.ok(panel.includes("summarizeWorkload(listTeam(), getIssues()"), "the panel reads the shared summary");
@@ -98,9 +103,11 @@ assert.ok(panel.includes("data-team-load"), "each roster row carries its load");
 assert.ok(panel.includes("obs-team-load-note"), "the footer shows the unassigned and off-roster lines");
 assert.ok(panel.includes("data-team-toggle"), "the load number is a control, not a dead label");
 assert.ok(panel.includes("data-team-issues"), "each row has somewhere to show its issues");
+assert.ok(panel.includes("data-offroster-add"), "an off-roster name is a control, not just a word in the footer");
+assert.ok(panel.includes("obs-team-add-names"), "the off-roster offers have their own line");
 
 // Lateness is the issues panel's rule, not a second opinion.
 const workloadSrc = readFileSync(new URL("../src/modules/projects/workload.ts", import.meta.url), "utf8");
 assert.ok(workloadSrc.includes('from "../issues/deadlines"'), "lateness comes from the shared deadline rule");
 
-console.log("team-workload: 18 assertions passed");
+console.log("team-workload: 22 assertions passed");

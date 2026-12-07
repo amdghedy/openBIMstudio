@@ -160,6 +160,16 @@ export function describeMemberLoad(m: MemberWorkload): string {
   return m.late ? `${open} · ${m.late} late` : open;
 }
 
+/**
+ * Names the footer reports as off-roster, most open work first, in the order
+ * `summarizeWorkload` already ranked them. The panel offers these as one-click
+ * fills for its add form: the work is real, so the fix is to put the person on
+ * the roster, not to retype their name from the footer.
+ */
+export function offRosterCandidates(summary: WorkloadSummary): string[] {
+  return summary.offRoster.map((p) => p.name);
+}
+
 /** One line for the panel footer, or null when there is nothing to say. */
 export function describeWorkloadNotes(summary: WorkloadSummary): string | null {
   const parts: string[] = [];
