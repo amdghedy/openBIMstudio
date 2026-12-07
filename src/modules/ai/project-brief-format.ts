@@ -20,7 +20,9 @@ export interface ProjectBriefFacts {
   levels: { count: number; names: string[] };
   sheets: { count: number; items: Array<{ number: string; name: string; titleblock?: string }> };
   revisions: { count: number; latest: string | null };
-  issues: { total: number; open: number };
+  issues: { total: number; open: number; overdue: number };
+  team: { count: number; members: Array<{ name: string; role: string }> };
+  transmittals: { count: number; latest: { to: string; at: string } | null };
 }
 
 /** How many distinct element types the model line names before it summarizes. */
@@ -29,6 +31,8 @@ export const BRIEF_NAMED_TYPES = 6;
 export const BRIEF_NAMED_SHEETS = 6;
 /** How many level names the brief lists. */
 export const BRIEF_NAMED_LEVELS = 8;
+/** How many team members the brief names before it summarizes. */
+export const BRIEF_NAMED_MEMBERS = 6;
 
 /** Elements per type, biggest group first; an untyped element counts as "element". */
 export function countElementTypes(elements: Array<{ type?: string }>): Array<[string, number]> {
@@ -72,7 +76,16 @@ export function formatProjectBrief(f: ProjectBriefFacts): string {
     : "none";
 
   const issues = f.issues.total
-    ? `${f.issues.total} (${f.issues.open} open)`
+    ? `${f.issues.total} (${f.issues.open} open${f.issues.overdue > 0 ? `, ${f.issues.overdue} overdue` : ""})`
+    : "none";
+
+  const namedMembers = f.team.members.slice(0, BRIEF_NAMED_MEMBERS).map((m) => `${m.name} (${m.role})`);
+  const team = f.team.count
+    ? `${f.team.count} — ${listOrNone(namedMembers, "unnamed")}${f.team.members.length > BRIEF_NAMED_MEMBERS ? `, +${f.team.members.length - BRIEF_NAMED_MEMBERS} more` : ""}`
+    : "none";
+
+  const transmittals = f.transmittals.count
+    ? `${f.transmittals.count} — last to ${f.transmittals.latest?.to ?? "unknown"}${f.transmittals.latest?.at ? ` on ${f.transmittals.latest.at}` : ""}`
     : "none";
 
   return [
@@ -83,6 +96,8 @@ export function formatProjectBrief(f: ProjectBriefFacts): string {
     `Sheets: ${sheets}`,
     `Revisions: ${revisions}`,
     `Issues: ${issues}`,
+    `Team: ${team}`,
+    `Transmittals: ${transmittals}`,
   ].join("\n");
 }
 
@@ -95,5 +110,7 @@ export function briefFactsForTool(f: ProjectBriefFacts): Record<string, unknown>
     sheets: { count: f.sheets.count, numbers: f.sheets.items.map((s) => s.number) },
     revisions: f.revisions,
     issues: f.issues,
+    team: { count: f.team.count, names: f.team.members.map((m) => m.name) },
+    transmittals: f.transmittals,
   };
 }
