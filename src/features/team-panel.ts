@@ -21,6 +21,7 @@ import {
   describeMemberLoad,
   describeWorkloadNotes,
   memberIssues,
+  offRosterCandidates,
   summarizeWorkload,
   type WorkloadSummary,
 } from "../modules/projects/workload";
@@ -125,6 +126,8 @@ export function openTeamPanel(): void {
     <div style="flex: 1; overflow-y: auto; padding: 12px 20px;">
       <div id="obs-team-rows">${rowsHtml(loadWorkload())}</div>
       <div id="obs-team-load-note" style="font-size: 12px; color: #94a3b8; padding-top: 10px; line-height: 1.6;"></div>
+      <div id="obs-team-add-names" style="font-size: 12px; color: #94a3b8; padding-top: 6px; line-height: 1.8; display: flex; flex-wrap: wrap; gap: 6px; align-items: center;"></div>
+      <div id="obs-team-hint" style="font-size: 12px; color: #7dd3fc; padding-top: 4px;"></div>
       <div id="obs-team-note" style="min-height: 18px; font-size: 12px; color: #fca5a5; padding-top: 6px;"></div>
     </div>
   `;
@@ -138,11 +141,46 @@ export function openTeamPanel(): void {
   const roleSelect = card.querySelector("#obs-team-role") as HTMLSelectElement | null;
 
   const loadNote = card.querySelector("#obs-team-load-note") as HTMLElement | null;
+  const addNames = card.querySelector("#obs-team-add-names") as HTMLElement | null;
+  const hint = card.querySelector("#obs-team-hint") as HTMLElement | null;
+
+  /** The footer can name off-roster work; this turns the name into the add form. */
+  const offerOffRoster = (load: WorkloadSummary) => {
+    if (!addNames) return;
+    const names = offRosterCandidates(load);
+    if (!names.length) {
+      addNames.innerHTML = "";
+      return;
+    }
+    addNames.innerHTML =
+      '<span>Add to the roster:</span>' +
+      names
+        .map(
+          (n) =>
+            '<button data-offroster-add="' + esc(n) + '" title="Put ' + esc(n) + ' on the project team" ' +
+            'style="background:#1e293b; color:#f8fafc; border:1px solid #334155; border-radius:999px; ' +
+            'padding:2px 10px; font-size:12px; cursor:pointer;">' + esc(n) + '</button>',
+        )
+        .join("");
+    addNames.querySelectorAll<HTMLButtonElement>("[data-offroster-add]").forEach((btn) => {
+      btn.onclick = () => {
+        const name = btn.getAttribute("data-offroster-add") ?? "";
+        if (nameInput) {
+          nameInput.value = name;
+          nameInput.focus();
+        }
+        roleSelect?.focus();
+        if (hint) hint.textContent = "Pick the discipline " + name + " answers for, then press Add.";
+      };
+    });
+  };
 
   const redraw = () => {
     const load = loadWorkload();
     if (host) host.innerHTML = rowsHtml(load);
     if (loadNote) loadNote.textContent = describeWorkloadNotes(load) ?? "";
+    if (hint) hint.textContent = "";
+    offerOffRoster(load);
     bindRows();
   };
 
