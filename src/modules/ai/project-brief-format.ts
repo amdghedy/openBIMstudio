@@ -114,3 +114,25 @@ export function briefFactsForTool(f: ProjectBriefFacts): Record<string, unknown>
     transmittals: f.transmittals,
   };
 }
+
+/**
+ * File name for a saved brief: the project, slugged, then the date.
+ *
+ * A person who quotes the brief in an email usually also wants to attach it,
+ * and the attachment should say which project and which day it describes
+ * without anyone retyping that. Slugged to [a-z0-9-] so the same name works on
+ * Windows, macOS and a phone.
+ */
+export function briefFileName(projectName: string, at: Date = new Date()): string {
+  const slug =
+    String(projectName ?? "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "project";
+  const ymd = [
+    at.getFullYear(),
+    String(at.getMonth() + 1).padStart(2, "0"),
+    String(at.getDate()).padStart(2, "0"),
+  ].join("-");
+  return `${slug}-brief-${ymd}.txt`;
+}

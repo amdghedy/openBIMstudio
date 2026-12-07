@@ -21,6 +21,7 @@ import {
   BRIEF_NAMED_SHEETS,
   BRIEF_NAMED_TYPES,
   briefFactsForTool,
+  briefFileName,
   countElementTypes,
   formatProjectBrief,
   type ProjectBriefFacts,
@@ -172,6 +173,22 @@ test("the brief never calls a model", () => {
   const collector = read("src/modules/ai/project-brief.ts");
   assert.ok(!/fetch\(|apiKey|anthropic|openai|ollama/i.test(collector), "deterministic: no network, no provider");
   assert.ok(!/markDirty|saveProject/.test(collector), "read-only: it never writes the project");
+});
+
+test("a saved brief is named after the project and the day, safely on any OS", () => {
+  const at = new Date(2026, 11, 7);
+  assert.strictEqual(briefFileName("Tower A", at), "tower-a-brief-2026-12-07.txt");
+  assert.strictEqual(briefFileName("  Cairo  Plaza / Block #2  ", at), "cairo-plaza-block-2-brief-2026-12-07.txt");
+  assert.strictEqual(briefFileName("", at), "project-brief-2026-12-07.txt", "an unnamed project still saves");
+  assert.ok(!/[^a-z0-9.\-]/.test(briefFileName("مشروع برج", at)), "no character a filesystem may reject");
+});
+
+test("the panel can save the brief, not only copy it", () => {
+  const panel = read("src/features/project-brief-panel.ts");
+  assert.ok(panel.includes('id="obs-brief-save"'), "there is a Save control next to Copy");
+  assert.ok(panel.includes("briefFileName("), "the saved name comes from the shared helper");
+  assert.ok(panel.includes("a.download = name"), "it downloads the brief text as a file");
+  assert.ok(panel.includes("URL.revokeObjectURL"), "the blob URL is released");
 });
 
 console.log(`\nproject-brief: ${passed} passed`);
