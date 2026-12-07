@@ -106,6 +106,7 @@ import { setupCollaborationPanel } from "./features/collaboration-panel";
 import "./features/activity-panel";
 import "./features/team-panel";
 import "./features/project-brief-panel";
+import "./features/late-issues-panel";
 // Continuous model-change tracking: turns the authoring change stream into
 // bounded activity-log entries. Imported for its subscription side effect.
 import "./features/model-activity-tracking";
