@@ -106,6 +106,16 @@ export const TOOLS: ToolDef[] = [
     parameters: { type: "object", properties: {} },
   },
   {
+    name: "get_team_workload",
+    description:
+      "Returns who is carrying the project's open work: every person on the roster with " +
+      "their open and late counts, the issues behind those counts (title and how late or " +
+      "when due), the work assigned to nobody, the assignees who are not on the roster, and " +
+      "totals. get_project_brief names the team but not their load; call this when the " +
+      "question is who is overloaded, who is late, or who owns a specific open issue.",
+    parameters: { type: "object", properties: {} },
+  },
+  {
     name: "list_commands",
     description:
       "Lists every command registered in the app. Each entry has an id, " +
@@ -479,6 +489,7 @@ export async function executeTool(call: ToolCall): Promise<ToolResult> {
       case "get_project_brief": return await getProjectBriefTool();
       case "list_overdue_issues": return await listOverdueIssuesTool();
       case "list_revisions": return await listRevisionsTool();
+      case "get_team_workload": return await getTeamWorkloadTool();
       case "list_commands": return { ok: true, data: listCommands().map(cmdToBrief) };
       case "run_command": return await runCommandTool(String(call.args.id ?? ""));
 
@@ -892,6 +903,19 @@ async function listRevisionsTool(): Promise<ToolResult> {
     return { ok: true, data: { ...history, text: histMod.formatRevisionHistory(history) } };
   } catch (e) {
     return { ok: false, error: `Revisions unavailable: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
+
+async function getTeamWorkloadTool(): Promise<ToolResult> {
+  try {
+    const teamMod = await import("../modules/projects/team");
+    const workloadMod = await import("../modules/projects/workload");
+    const issuesMod = await import("../modules/issues/issues");
+    const issues = issuesMod.getIssues();
+    const summary = workloadMod.summarizeWorkload(teamMod.listTeam(), issues);
+    return { ok: true, data: { ...summary, text: workloadMod.describeTeamWorkload(summary, issues) } };
+  } catch (e) {
+    return { ok: false, error: `Team workload unavailable: ${e instanceof Error ? e.message : String(e)}` };
   }
 }
 
