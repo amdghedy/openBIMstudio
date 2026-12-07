@@ -22,7 +22,9 @@ function empty(): ProjectBriefFacts {
     levels: { count: 0, names: [] },
     sheets: { count: 0, items: [] },
     revisions: { count: 0, latest: null },
-    issues: { total: 0, open: 0 },
+    issues: { total: 0, open: 0, overdue: 0 },
+    team: { count: 0, members: [] },
+    transmittals: { count: 0, latest: null },
   };
 }
 
@@ -89,12 +91,40 @@ export async function collectProjectBrief(): Promise<ProjectBriefFacts> {
 
   try {
     const issuesMod = await import("../issues/issues");
-    const issues = issuesMod.getIssues() as Array<{ status?: string }>;
+    const issues = issuesMod.getIssues() as Array<{ status?: string; dueDate?: number }>;
+    const deadlines = await import("../issues/deadlines");
     facts.issues = {
       total: issues.length,
       open: issues.filter((i) => String(i.status ?? "open").toLowerCase() !== "closed").length,
+      overdue: issues.filter((i) => deadlines.isOverdue(i as any)).length,
     };
   } catch { /* issues not installed */ }
+
+  // Collaboration facts: the roster the project carries, and what was actually
+  // issued. Both live in their own stores; a project without them reads "none".
+  try {
+    const teamMod = await import("../projects/team");
+    const team = teamMod.listTeam() as Array<{ name?: string; role?: string }>;
+    facts.team = {
+      count: team.length,
+      members: team.map((m) => ({ name: String(m.name ?? ""), role: String(m.role ?? "") })),
+    };
+  } catch { /* team roster not installed */ }
+
+  try {
+    const log = await import("../sheets/transmittal-log");
+    const records = log.listTransmittals() as Array<{ issuedTo?: string; issuedAt?: string }>;
+    const latest = records[0] ?? null;
+    facts.transmittals = {
+      count: records.length,
+      latest: latest
+        ? {
+            to: String(latest.issuedTo ?? ""),
+            at: latest.issuedAt ? String(latest.issuedAt).slice(0, 10) : "",
+          }
+        : null,
+    };
+  } catch { /* transmittal log not installed */ }
 
   return facts;
 }
