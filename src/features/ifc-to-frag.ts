@@ -391,7 +391,7 @@ export async function queueFiles(files: File[]) {
 export async function convertLargeIfcInParts(
   file: File,
   onProgress?: (pct: number, phase: string) => void,
-): Promise<{ parts: number; schema: string }> {
+): Promise<{ parts: number; schema: string; failedParts?: { fileName: string; message: string }[] }> {
   const previousAutoLink = autoLinkAfterConvert;
   autoLinkAfterConvert = true;
   let linked = 0;
@@ -413,14 +413,14 @@ export async function convertLargeIfcInParts(
       },
     });
     if (result.split) {
-      return { parts: result.parts?.length || linked || 1, schema: result.schema };
+      return { parts: result.parts?.length || linked || 1, schema: result.schema, failedParts: result.failedParts };
     }
     // The heap check let it through as one conversion: link it like the panel does.
     if (result.frag && result.frag.byteLength) {
       await linkFragBytes(result.frag, result.fileName);
-      return { parts: 1, schema: result.schema };
+      return { parts: 1, schema: result.schema, failedParts: result.failedParts };
     }
-    return { parts: linked || 1, schema: result.schema };
+    return { parts: linked || 1, schema: result.schema, failedParts: result.failedParts };
   } finally {
     autoLinkAfterConvert = previousAutoLink;
   }

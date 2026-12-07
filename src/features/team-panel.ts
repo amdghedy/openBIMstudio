@@ -16,6 +16,13 @@ import {
   setMemberRole,
 } from "../modules/projects/team";
 import type { TeamMember } from "../modules/projects/types";
+import {
+  describeMemberLoad,
+  describeWorkloadNotes,
+  summarizeWorkload,
+  type WorkloadSummary,
+} from "../modules/projects/workload";
+import { getIssues } from "../modules/issues/issues";
 import { registerCommand } from "./command-palette";
 
 const PANEL_ID = "obs-team-modal";
@@ -34,7 +41,7 @@ function esc(s: string): string {
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" } as Record<string, string>)[c]);
 }
 
-function rowsHtml(): string {
+function rowsHtml(load: WorkloadSummary): string {
   const team = listTeam();
   if (!team.length) {
     return `<div id="obs-team-empty" style="color:#94a3b8; font-size:13px; padding:10px 0; line-height:1.6;">
@@ -46,8 +53,13 @@ function rowsHtml(): string {
   return team
     .map((m: TeamMember) => {
       const c = ROLE_COLOR[m.role] ?? { bg: "#334155", fg: "#cbd5e1" };
+      const row = load.members.find((w) => w.id === m.id);
+      const label = row ? describeMemberLoad(row) : "no open issues";
+      const loadColor = row && row.late ? "#fca5a5" : "#94a3b8";
       return `<div data-team-row="${esc(m.id)}" style="display:flex; gap:10px; align-items:center; padding:7px 0; border-bottom:1px solid #334155; font-size:13px;">
         <span data-team-name="${esc(m.id)}" style="flex:1; color:#e2e8f0;">${esc(m.name)}</span>
+        <span data-team-load="${esc(m.id)}" title="Open issues assigned to ${esc(m.name)}, and how many are past their due date"
+          style="font-size:11px; color:${loadColor}; white-space:nowrap;">${esc(label)}</span>
         <span style="display:inline-block; padding:1px 7px; border-radius:4px; font-size:10px; font-weight:700; text-transform:uppercase; background:${c.bg}; color:${c.fg};">${esc(m.role)}</span>
         <select data-team-role="${esc(m.id)}" aria-label="Role for ${esc(m.name)}"
           style="background:#0f172a; color:#e2e8f0; border:1px solid #334155; border-radius:6px; padding:3px 6px; font-size:12px;">
@@ -58,6 +70,11 @@ function rowsHtml(): string {
       </div>`;
     })
     .join("");
+}
+
+/** Roster x issues: the same read the panel draws, so a test can assert on it. */
+function loadWorkload(): WorkloadSummary {
+  return summarizeWorkload(listTeam(), getIssues() as Parameters<typeof summarizeWorkload>[1]);
 }
 
 export function openTeamPanel(): void {
@@ -103,7 +120,8 @@ export function openTeamPanel(): void {
     </div>
 
     <div style="flex: 1; overflow-y: auto; padding: 12px 20px;">
-      <div id="obs-team-rows">${rowsHtml()}</div>
+      <div id="obs-team-rows">${rowsHtml(loadWorkload())}</div>
+      <div id="obs-team-load-note" style="font-size: 12px; color: #94a3b8; padding-top: 10px; line-height: 1.6;"></div>
       <div id="obs-team-note" style="min-height: 18px; font-size: 12px; color: #fca5a5; padding-top: 6px;"></div>
     </div>
   `;
@@ -116,8 +134,12 @@ export function openTeamPanel(): void {
   const nameInput = card.querySelector("#obs-team-name") as HTMLInputElement | null;
   const roleSelect = card.querySelector("#obs-team-role") as HTMLSelectElement | null;
 
+  const loadNote = card.querySelector("#obs-team-load-note") as HTMLElement | null;
+
   const redraw = () => {
-    if (host) host.innerHTML = rowsHtml();
+    const load = loadWorkload();
+    if (host) host.innerHTML = rowsHtml(load);
+    if (loadNote) loadNote.textContent = describeWorkloadNotes(load) ?? "";
     bindRows();
   };
 
@@ -172,7 +194,7 @@ export function openTeamPanel(): void {
     if (ev.target === overlay) close();
   });
 
-  bindRows();
+  redraw();
   nameInput?.focus();
 }
 
