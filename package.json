@@ -550,6 +550,7 @@
     "test:issue-deadlines": "tsx tests/issue-deadlines.test.ts",
     "test:issue-filters": "tsx tests/issue-filters.test.ts",
     "test:overdue-issues": "tsx tests/overdue-issues.test.ts",
+    "test:team-workload": "tsx tests/team-workload.test.ts",
     "test:project-team": "tsx tests/project-team.test.ts"
   },
   "dependencies": {
