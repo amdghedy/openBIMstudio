@@ -23,6 +23,14 @@ export interface CropRegion {
   enabled: boolean;
   /** False until the user/tool sets explicit bounds: the plan then fits the region to the model. */
   custom?: boolean;
+  /**
+   * Annotation crop boundary (R14): a separate, usually larger rect that
+   * clips annotation only. Null/absent = no explicit boundary — the
+   * annotation crop falls back to the model crop rect (see
+   * getAnnotationCropRect). Set when Annotation Crop is enabled; drag
+   * handles for it are a follow-up.
+   */
+  annotationCrop?: { minX: number; minY: number; maxX: number; maxY: number } | null;
 }
 
 import { notifyModuleStateChanged } from "../modules/projects/module-state";
@@ -104,6 +112,36 @@ export function pointInCrop(viewId: string, x: number, y: number): boolean {
   const r = cropRegions.get(viewId);
   if (!r || !r.enabled) return true;
   return x >= r.minX && x <= r.maxX && y >= r.minY && y <= r.maxY;
+}
+
+/**
+ * Set the annotation crop boundary for a view (R14). Null clears the
+ * explicit boundary, so the annotation crop falls back to the model crop
+ * rect again. Does not touch the model crop rect.
+ */
+export function setAnnotationCrop(
+  viewId: string,
+  rect: { minX: number; minY: number; maxX: number; maxY: number } | null,
+): CropRegion {
+  const r = getCropRegion(viewId);
+  r.annotationCrop = rect;
+  emit(viewId);
+  return r;
+}
+
+/**
+ * The annotation crop rect for a view (R14): the explicit boundary when
+ * one was set, otherwise the model crop rect when Crop View is on, else
+ * null (annotation is not clipped). The caller also checks the Annotation
+ * Crop toggle — this only resolves the boundary.
+ */
+export function getAnnotationCropRect(
+  viewId: string,
+): { minX: number; minY: number; maxX: number; maxY: number } | null {
+  const r = cropRegions.get(viewId);
+  if (!r || !r.enabled) return null;
+  if (r.annotationCrop) return { ...r.annotationCrop };
+  return { minX: r.minX, minY: r.minY, maxX: r.maxX, maxY: r.maxY };
 }
 
 /** Mark a view as the one whose crop is being edited (the plan draws handles for it). */

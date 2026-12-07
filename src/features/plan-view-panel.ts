@@ -28,9 +28,10 @@ let obsPlanSyncTimer: any;
 import * as THREE from "three";
 import { escapeHtml } from "../core/html-escape";
 import { constrainOrtho, pointAtLength, angleDeg, parseLength, isLengthChar } from "./plan-draw-math";
-import { getCropRegion, setCropRegion, setActiveView as setCropActiveView, onCropChanged, getActiveCropView, dragCropHandle, snapCrop } from "./crop-region";
+import { getCropRegion, setCropRegion, setActiveView as setCropActiveView, onCropChanged, getActiveCropView, dragCropHandle, snapCrop, getAnnotationCropRect, setAnnotationCrop } from "./crop-region";
 import {
   PLAN_VIEW_SCALE_OPTIONS,
+  PLAN_CROP_FALLBACK_VIEW_ID,
   UNDERLAY_OPACITY,
   UNDERLAY_STROKE,
   UNDERLAY_STROKE_WIDTH,
@@ -39,6 +40,9 @@ import {
   paperMmToWorldForScale,
   resolveUnderlayLevel,
 } from "../modules/views/plan-view-controls";
+import { getView, updateView } from "../modules/views/store";
+import { applyCropToPlanGeometry, resolvePlanCrop, rectToViewDefCrop, viewDefCropToRect } from "../modules/drawings/plan-crop";
+import { scopeBoxesForView } from "../modules/scope-box/scope-box";
 import { ctx } from "../core/context";
 import { selection } from "./selection";
 import {
@@ -97,7 +101,7 @@ import {
   type PlanDockMode,
 } from "../modules/views/plan-dock";
 import { PlanLiveSync } from "../modules/views/plan-live-sync";
-import type { PlanView } from "../modules/drawings/plan-types";
+import type { PlanCrop, PlanView } from "../modules/drawings/plan-types";
 import { POCHE_PATTERN_LINE } from "../modules/drawings/plan-poche";
 import { getPattern as getTilePattern } from "../modules/views/hatch-patterns";
 import { getSchema, type PropertyField } from "./property-schema";
@@ -276,7 +280,104 @@ let planPocheEnabled = (() => {
   } catch { return true; }
 })();
 let planCropView = false;
-const PLAN_CROP_ID = "plan-view-1";
+/**
+ * R14 — the live crop region is keyed by the current level's plan ViewDef
+ * id (`plan-level-0`, `plan-level-1`, …), NOT the old hard-coded
+ * "plan-view-1", which matched no seeded view. The id is resolved from
+ * the selected level at call time so the stored crop (ViewDef.crop) and
+ * the live region are the same crop. The "plan-view-1" fallback survives
+ * only as PLAN_CROP_FALLBACK_VIEW_ID for when no level is selected.
+ */
+function currentPlanCropViewId(): string {
+  try {
+    const levels = listAvailableLevels();
+    const selected = levels[Number(levelSelect.value) || 0] ?? levels[0];
+    if (selected?.id) return `plan-${selected.id}`;
+  } catch { /* fall through to the fallback */ }
+  return PLAN_CROP_FALLBACK_VIEW_ID;
+}
+/** View id the live crop was last synced from the store for (level switches only). */
+let lastCropSyncViewId: string | null = null;
+/**
+ * Adopt the stored crop for the current level into the live region, once
+ * per level switch. A stored crop means Crop View was on for that level;
+ * the live region takes its bounds (custom) and becomes the active view
+ * so the View tab crop buttons act on it. A null stored crop leaves the
+ * live region alone (default auto-fit on first use). The Annotation Crop
+ * toggle is restored from the stored annotationCrop the same way.
+ */
+function syncCropFromViewDef(): void {
+  const viewId = currentPlanCropViewId();
+  if (viewId === lastCropSyncViewId) return;
+  lastCropSyncViewId = viewId;
+  let def: ReturnType<typeof getView> = null;
+  try { def = getView(viewId); } catch { /* store unavailable — live region only */ }
+  if (!def) return;
+  const stored = viewDefCropToRect(def.crop);
+  if (stored) {
+    setCropRegion(viewId, {
+      minX: stored.minX, minY: stored.minZ, maxX: stored.maxX, maxY: stored.maxZ,
+      enabled: true, custom: true,
+    });
+    setCropActiveView(viewId);
+  }
+  const storedAnno = viewDefCropToRect(def.annotationCrop ?? null);
+  planAnnotationCrop = !!storedAnno;
+  if (storedAnno) {
+    setAnnotationCrop(viewId, {
+      minX: storedAnno.minX, minY: storedAnno.minZ, maxX: storedAnno.maxX, maxY: storedAnno.maxZ,
+    });
+  }
+}
+/**
+ * Persist a live crop change back to the store, debounced so a handle drag
+ * (one setCropRegion per pointer move) does not write localStorage on every
+ * pixel. The stored crop is the live region's rect while Crop View is on,
+ * null while it is off — stored and live stay the same crop.
+ */
+let cropPersistTimer: ReturnType<typeof setTimeout> | null = null;
+function persistCropToViewDef(viewId: string): void {
+  if (cropPersistTimer) clearTimeout(cropPersistTimer);
+  cropPersistTimer = setTimeout(() => {
+    cropPersistTimer = null;
+    try {
+      const def = getView(viewId);
+      if (!def) return;
+      const r = getCropRegion(viewId);
+      updateView(viewId, { crop: r.enabled ? rectToViewDefCrop({ minX: r.minX, minZ: r.minY, maxX: r.maxX, maxZ: r.maxY }) : null });
+    } catch { /* store unavailable — live region only */ }
+  }, 300);
+}
+try {
+  onCropChanged((viewId) => { try { persistCropToViewDef(viewId); } catch { /* */ } });
+} catch { /* crop module unavailable in this context */ }
+
+/**
+ * Annotation Crop toggle (R14 — now real). Revit only allows it while Crop
+ * View is on, so enabling it with Crop View off is refused and the
+ * checkbox reverts. Enabling stores the annotation boundary (the current
+ * model crop rect, unless an explicit one was set) on the view; disabling
+ * clears it. The boundary clips annotation only — see renderPlan.
+ */
+function setPlanAnnotationCrop(v: boolean): void {
+  const id = currentPlanCropViewId();
+  const crop = getCropRegion(id);
+  if (v && !crop.enabled) {
+    planAnnotationCrop = false;
+    try { renderPlanViewProperties(); } catch { /* */ }
+    return;
+  }
+  planAnnotationCrop = v;
+  if (v) {
+    const rect = getAnnotationCropRect(id) ?? { minX: crop.minX, minY: crop.minY, maxX: crop.maxX, maxY: crop.maxY };
+    setAnnotationCrop(id, rect);
+    try { updateView(id, { annotationCrop: rectToViewDefCrop({ minX: rect.minX, minZ: rect.minY, maxX: rect.maxX, maxZ: rect.maxY }) }); } catch { /* */ }
+  } else {
+    setAnnotationCrop(id, null);
+    try { updateView(id, { annotationCrop: null }); } catch { /* */ }
+  }
+  if (currentPlan) renderPlan(currentPlan);
+}
 /** Typed length while drawing a linear element (BIM authoring convention-style temporary dimension entry). */
 let planTypedLength = "";
 let planAnnotationCrop = false;
@@ -363,7 +464,9 @@ function renderPlanViewProperties() {
   const liveLevel = planPropsBody.lastElementChild?.querySelector("select") as HTMLSelectElement | null;
   if (liveLevel) {
     liveLevel.value = levelSelect.value;
-    liveLevel.onchange = () => { levelSelect.value = liveLevel.value; void regenerate(); };
+    // R14: the Crop View / Annotation Crop checkboxes are per-level now
+    // (live crop id follows the selected level), so refresh the panel too.
+    liveLevel.onchange = () => { levelSelect.value = liveLevel.value; void regenerate(); renderPlanViewProperties(); };
   }
   row("View Scale", select([...PLAN_VIEW_SCALE_OPTIONS] as [string, string][], String(planViewScale), v=>{ planViewScale=normalizePlanScale(Number(v), 100); try{localStorage.setItem(PLAN_SCALE_KEY,String(planViewScale));}catch{}; scaleSelect.value=String(planViewScale); if(currentPlan) renderPlan(currentPlan); }));
   row("Detail Level", select([["Coarse","Coarse"],["Medium","Medium"],["Fine","Fine"]], planDetailLevel, v=>{ planDetailLevel=v as any; if(currentPlan) renderPlan(currentPlan); }));
@@ -371,8 +474,8 @@ function renderPlanViewProperties() {
   section("Graphics");
   row("Display Model", check(planDisplayModel, v=>{planDisplayModel=v; if(currentPlan) renderPlan(currentPlan);}));
   row("Wall Poché", check(planPocheEnabled, v=>{planPocheEnabled=v; try{localStorage.setItem(PLAN_POCHE_KEY,v?"1":"0");}catch{}; if(currentPlan) renderPlan(currentPlan);}));
-  row("Crop View", check(getCropRegion(PLAN_CROP_ID).enabled, v=>{planCropView=v; setCropRegion(PLAN_CROP_ID,{enabled:v}); if(v) setCropActiveView(PLAN_CROP_ID); if(currentPlan) renderPlan(currentPlan);}));
-  row("Annotation Crop", check(planAnnotationCrop, v=>{planAnnotationCrop=v; if(currentPlan) renderPlan(currentPlan);}));
+  row("Crop View", check(getCropRegion(currentPlanCropViewId()).enabled, v=>{planCropView=v; const id=currentPlanCropViewId(); setCropRegion(id,{enabled:v}); if(v) setCropActiveView(id); if(currentPlan) renderPlan(currentPlan);}));
+  row("Annotation Crop", check(planAnnotationCrop, v=>{ setPlanAnnotationCrop(v); }));
   row("Underlay", select([["None","None"],["Below","Below"]], planUnderlay, v=>{ planUnderlay=v as "None" | "Below"; void refreshUnderlayAndRender(); }));
 
   section("View Range");
@@ -2482,7 +2585,7 @@ function footerStatus(msg: string) {
   } catch { /* */ }
 }
 
-levelSelect.onchange = () => void regenerate();
+levelSelect.onchange = () => { void regenerate(); renderPlanViewProperties(); };
 cutSlider.oninput = () => {
   cutHeight = Number(cutSlider.value);
   cutLabel.textContent = `Cut: ${fmtLength(cutHeight)}`;
@@ -2563,7 +2666,7 @@ function renderCropUi(crop: ReturnType<typeof getCropRegion>, zoomedW: number): 
   rect.setAttribute("pointer-events", "none");
   ui.appendChild(rect);
   svg.appendChild(ui);
-  if (getActiveCropView() !== PLAN_CROP_ID) return;
+  if (getActiveCropView() !== currentPlanCropViewId()) return;
 
   const hs = Math.max(zoomedW / 110, 0.01);
   const cx = (crop.minX + crop.maxX) / 2, cz = (crop.minY + crop.maxY) / 2;
@@ -2603,12 +2706,12 @@ function startCropDrag(ev: PointerEvent, handle: Parameters<typeof dragCropHandl
   ev.stopPropagation();
   const p0 = clientToPlan(ev);
   if (!p0) return;
-  const start = { ...getCropRegion(PLAN_CROP_ID) };
+  const start = { ...getCropRegion(currentPlanCropViewId()) };
   const move = (e: PointerEvent) => {
     const p = clientToPlan(e);
     if (!p) return;
     const r = dragCropHandle(start, handle, p.x - p0.x, p.z - p0.z, 1);
-    setCropRegion(PLAN_CROP_ID, {
+    setCropRegion(currentPlanCropViewId(), {
       minX: snapCrop(r.minX), maxX: snapCrop(r.maxX), minY: snapCrop(r.minY), maxY: snapCrop(r.maxY),
     });
   };
@@ -2759,7 +2862,7 @@ function renderPlan(plan: PlanView) {
     };
   }
   // Crop region (BIM authoring convention "Crop View"): fit to the model on first use, keep it in view.
-  const crop = getCropRegion(PLAN_CROP_ID);
+  const crop = getCropRegion(currentPlanCropViewId());
   if (crop.enabled) {
     const pb = plan.bounds;
     if (!crop.custom && isFinite(pb.minX) && pb.maxX - pb.minX >= 0.1) {
@@ -2834,6 +2937,12 @@ function renderPlan(plan: PlanView) {
 
   const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
   svg.appendChild(g);
+  // R14: Annotation Crop is a second clipPath on the annotation group only
+  // (created below, before the dimensions section). The model group keeps
+  // the model crop clip; the annotation group gets the annotation clip
+  // only while Annotation Crop is on — with it off, annotation is not
+  // clipped by the crop region at all (Revit behaviour).
+  const annoCropRect = planAnnotationCrop ? getAnnotationCropRect(currentPlanCropViewId()) : null;
   if (crop.enabled) {
     const NSC = "http://www.w3.org/2000/svg";
     const defs = document.createElementNS(NSC, "defs");
@@ -2845,6 +2954,16 @@ function renderPlan(plan: PlanView) {
     cr.setAttribute("width", String(crop.maxX - crop.minX));
     cr.setAttribute("height", String(crop.maxY - crop.minY));
     cp.appendChild(cr); defs.appendChild(cp);
+    if (annoCropRect) {
+      const acp = document.createElementNS(NSC, "clipPath");
+      acp.setAttribute("id", "obs-plan-anno-crop-clip");
+      const ar = document.createElementNS(NSC, "rect");
+      ar.setAttribute("x", String(annoCropRect.minX));
+      ar.setAttribute("y", String(-annoCropRect.maxY));
+      ar.setAttribute("width", String(annoCropRect.maxX - annoCropRect.minX));
+      ar.setAttribute("height", String(annoCropRect.maxY - annoCropRect.minY));
+      acp.appendChild(ar); defs.appendChild(acp);
+    }
     svg.insertBefore(defs, svg.firstChild);
     g.setAttribute("clip-path", "url(#obs-plan-crop-clip)");
     svg.querySelector("[data-obs-cad-link]")?.setAttribute("clip-path", "url(#obs-plan-crop-clip)");
@@ -3313,6 +3432,17 @@ function renderPlan(plan: PlanView) {
     }
   }
 
+  // -- Annotation group (R14): dimensions, tags, notes, temp dims and
+  // live previews draw here, not in the model group `g`, so Annotation
+  // Crop can clip annotation alone. The group paints after `g` (same
+  // order as before) and takes the annotation clip only while Annotation
+  // Crop is on; with it off there is no clip and annotation may extend
+  // past the crop region, as in Revit.
+  const ag = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  ag.setAttribute("data-obs-annotation", "1");
+  if (annoCropRect) ag.setAttribute("clip-path", "url(#obs-plan-anno-crop-clip)");
+  svg.appendChild(ag);
+
   // -- Plan dimensions — BIM style (all kinds) --
   const dimStyle = getDimensionStyle();
   const sw = dimensionWorldStroke(dimStyle);
@@ -3325,14 +3455,14 @@ function renderPlan(plan: PlanView) {
       leader.setAttribute("x1", String(p.x)); leader.setAttribute("y1", String(p.y));
       leader.setAttribute("x2", String(p.x)); leader.setAttribute("y2", String(ly));
       leader.setAttribute("stroke", dimStyle.color); leader.setAttribute("stroke-width", String(sw * 0.8));
-      g.appendChild(leader);
+      ag.appendChild(leader);
       const cross = document.createElementNS("http://www.w3.org/2000/svg", "circle");
       cross.setAttribute("cx", String(p.x)); cross.setAttribute("cy", String(p.y));
       cross.setAttribute("r", String(paperMmToWorld(1.2)));
       cross.setAttribute("fill", "none"); cross.setAttribute("stroke", dimStyle.color);
       cross.setAttribute("stroke-width", String(sw));
-      g.appendChild(cross);
-      g.appendChild(makeSvgText(p.x, ly - paperMmToWorld(1), d.label ?? "", dimStyle, dimScale));
+      ag.appendChild(cross);
+      ag.appendChild(makeSvgText(p.x, ly - paperMmToWorld(1), d.label ?? "", dimStyle, dimScale));
       continue;
     }
     // Angular
@@ -3346,8 +3476,8 @@ function renderPlan(plan: PlanView) {
       arc.setAttribute("fill", "none");
       arc.setAttribute("stroke", dimStyle.color);
       arc.setAttribute("stroke-width", String(sw));
-      g.appendChild(arc);
-      g.appendChild(makeSvgText(c.x + r * 0.3, c.y - r * 0.3, d.label ?? `${(d.value ?? 0).toFixed(1)} m`, dimStyle, dimScale));
+      ag.appendChild(arc);
+      ag.appendChild(makeSvgText(c.x + r * 0.3, c.y - r * 0.3, d.label ?? `${(d.value ?? 0).toFixed(1)} m`, dimStyle, dimScale));
       continue;
     }
     // Radial / Diameter
@@ -3359,9 +3489,9 @@ function renderPlan(plan: PlanView) {
       line.setAttribute("x2", String(b.x)); line.setAttribute("y2", String(b.y));
       line.setAttribute("stroke", dimStyle.color); line.setAttribute("stroke-width", String(sw));
       if (d.style === "radial") line.setAttribute("stroke-dasharray", `${paperMmToWorld(2)} ${paperMmToWorld(1.5)}`);
-      g.appendChild(line);
+      ag.appendChild(line);
       const mid = screen((d.x1 + d.x2) / 2, (d.z1 + d.z2) / 2);
-      g.appendChild(makeSvgText(mid.x, mid.y - paperMmToWorld(2), d.label ?? "", dimStyle, dimScale));
+      ag.appendChild(makeSvgText(mid.x, mid.y - paperMmToWorld(2), d.label ?? "", dimStyle, dimScale));
       continue;
     }
     // Slope (G7): the sloped run with its slope label at the midpoint —
@@ -3375,9 +3505,9 @@ function renderPlan(plan: PlanView) {
       line.setAttribute("x2", String(b.x)); line.setAttribute("y2", String(b.y));
       line.setAttribute("stroke", dimStyle.color); line.setAttribute("stroke-width", String(sw));
       line.setAttribute("data-obs-dim-style", "slope");
-      g.appendChild(line);
+      ag.appendChild(line);
       const mid = screen((d.x1 + d.x2) / 2, (d.z1 + d.z2) / 2);
-      g.appendChild(makeSvgText(mid.x, mid.y - paperMmToWorld(2), d.label ?? "", dimStyle, dimScale));
+      ag.appendChild(makeSvgText(mid.x, mid.y - paperMmToWorld(2), d.label ?? "", dimStyle, dimScale));
       continue;
     }
     // Arc length — curved-looking chord with arc mark
@@ -3388,9 +3518,9 @@ function renderPlan(plan: PlanView) {
       line.setAttribute("x1", String(a.x)); line.setAttribute("y1", String(a.y));
       line.setAttribute("x2", String(b.x)); line.setAttribute("y2", String(b.y));
       line.setAttribute("stroke", dimStyle.color); line.setAttribute("stroke-width", String(sw));
-      g.appendChild(line);
+      ag.appendChild(line);
       const mid = screen((d.x1 + d.x2) / 2, (d.z1 + d.z2) / 2);
-      g.appendChild(makeSvgText(mid.x, mid.y - paperMmToWorld(2), d.label ?? "", dimStyle, dimScale));
+      ag.appendChild(makeSvgText(mid.x, mid.y - paperMmToWorld(2), d.label ?? "", dimStyle, dimScale));
       continue;
     }
 
@@ -3444,7 +3574,7 @@ function renderPlan(plan: PlanView) {
       wl.setAttribute("x2", String(q.x)); wl.setAttribute("y2", String(q.y));
       wl.setAttribute("stroke", dimStyle.color);
       wl.setAttribute("stroke-width", String(sw * 0.7));
-      g.appendChild(wl);
+      ag.appendChild(wl);
     }
     // Dimension line
     const dl = document.createElementNS("http://www.w3.org/2000/svg", "line");
@@ -3452,17 +3582,17 @@ function renderPlan(plan: PlanView) {
     dl.setAttribute("x2", String(sb.x)); dl.setAttribute("y2", String(sb.y));
     dl.setAttribute("stroke", dimStyle.color);
     dl.setAttribute("stroke-width", String(sw));
-    g.appendChild(dl);
+    ag.appendChild(dl);
     // BIM-like dimension termini: diagonal tick / dot / arrowhead.
     const tick = paperMmToWorld(2.5);
     for (const [cx, cz] of [[a0x, a0z], [a1x, a1z]] as number[][]) {
       if (dimStyle.tick === "dot") {
         const cp = screen(cx,cz); const c=document.createElementNS("http://www.w3.org/2000/svg","circle");
-        c.setAttribute("cx",String(cp.x));c.setAttribute("cy",String(cp.y));c.setAttribute("r",String(sw*2.2));c.setAttribute("fill",dimStyle.color);g.appendChild(c);
+        c.setAttribute("cx",String(cp.x));c.setAttribute("cy",String(cp.y));c.setAttribute("r",String(sw*2.2));c.setAttribute("fill",dimStyle.color);ag.appendChild(c);
       } else if (dimStyle.tick === "arrow") {
         const cp = screen(cx,cz);
         const size = paperMmToWorld(2.5); const left = screen(cx - ux*size + nx*size*0.55, cz - uz*size + nz*size*0.55); const right = screen(cx - ux*size - nx*size*0.55, cz - uz*size - nz*size*0.55);
-        const poly=document.createElementNS("http://www.w3.org/2000/svg","polygon");poly.setAttribute("points",`${cp.x},${cp.y} ${left.x},${left.y} ${right.x},${right.y}`);poly.setAttribute("fill",dimStyle.color);g.appendChild(poly);
+        const poly=document.createElementNS("http://www.w3.org/2000/svg","polygon");poly.setAttribute("points",`${cp.x},${cp.y} ${left.x},${left.y} ${right.x},${right.y}`);poly.setAttribute("fill",dimStyle.color);ag.appendChild(poly);
       } else {
         const t1 = screen(cx - ux * tick * 0.3 - nx * tick, cz - uz * tick * 0.3 - nz * tick);
         const t2 = screen(cx + ux * tick * 0.3 + nx * tick, cz + uz * tick * 0.3 + nz * tick);
@@ -3471,11 +3601,11 @@ function renderPlan(plan: PlanView) {
         tk.setAttribute("x2", String(t2.x)); tk.setAttribute("y2", String(t2.y));
         tk.setAttribute("stroke", dimStyle.color);
         tk.setAttribute("stroke-width", String(sw * 1.2));
-        g.appendChild(tk);
+        ag.appendChild(tk);
       }
     }
     const mid = screen((a0x + a1x) / 2 + nx * 0.12, (a0z + a1z) / 2 + nz * 0.12);
-    g.appendChild(makeSvgText(mid.x, mid.y, d.textOverride ?? (dimShowsEq(d) ? "EQ" : formatPlanDimension(len, dimStyle)), dimStyle, dimScale));
+    ag.appendChild(makeSvgText(mid.x, mid.y, d.textOverride ?? (dimShowsEq(d) ? "EQ" : formatPlanDimension(len, dimStyle)), dimStyle, dimScale));
   }
 
   // -- Selected dimension (blue) --
@@ -3492,7 +3622,7 @@ function renderPlan(plan: PlanView) {
       hl.setAttribute("stroke", "#2563eb"); hl.setAttribute("stroke-opacity", isMain ? "0.55" : "0.25");
       hl.setAttribute("stroke-width", String(paperMmToWorld(isMain ? 1.4 : 0.9)));
       hl.setAttribute("stroke-linecap", "round"); hl.setAttribute("pointer-events", "none");
-      g.appendChild(hl);
+      ag.appendChild(hl);
       if (isMain) {
         for (const q of [a, b, hp.p1, hp.p2]) {
           const sp = screen(q.x, q.z);
@@ -3500,7 +3630,7 @@ function renderPlan(plan: PlanView) {
           c.setAttribute("cx", String(sp.x)); c.setAttribute("cy", String(sp.y));
           c.setAttribute("r", String(paperMmToWorld(1.1))); c.setAttribute("fill", "#2563eb");
           c.setAttribute("pointer-events", "none");
-          g.appendChild(c);
+          ag.appendChild(c);
         }
       }
     }
@@ -3527,11 +3657,11 @@ function renderPlan(plan: PlanView) {
           ln.setAttribute("x1", String(sa.x)); ln.setAttribute("y1", String(sa.y));
           ln.setAttribute("x2", String(se.x)); ln.setAttribute("y2", String(se.y));
           ln.setAttribute("stroke", tagColor); ln.setAttribute("stroke-width", String(dimensionWorldStroke(getDimensionStyle()) * 0.8));
-          g.appendChild(ln);
+          ag.appendChild(ln);
           const dot = document.createElementNS(SVGNS, "circle");
           dot.setAttribute("cx", String(sa.x)); dot.setAttribute("cy", String(sa.y));
           dot.setAttribute("r", String(paperMmToWorld(0.7))); dot.setAttribute("fill", tagColor);
-          g.appendChild(dot);
+          ag.appendChild(dot);
         }
       }
       const p = screen(t.x, t.z);
@@ -3547,7 +3677,7 @@ function renderPlan(plan: PlanView) {
         ts.setAttribute("x", String(p.x)); ts.setAttribute("dy", i === 0 ? "0" : String(TAG_H() * 1.2));
         ts.textContent = ln; lab.appendChild(ts);
       });
-      g.appendChild(lab);
+      ag.appendChild(lab);
     }
   }
 
@@ -3567,7 +3697,7 @@ function renderPlan(plan: PlanView) {
       ts.setAttribute("x", String(p.x)); ts.setAttribute("dy", i === 0 ? "0" : String(NOTE_H() * 1.2));
       ts.textContent = ln; lab.appendChild(ts);
     });
-    g.appendChild(lab);
+    ag.appendChild(lab);
   }
 
   // -- Section markers: drawn where the section was cut, in this plan --
@@ -3640,7 +3770,7 @@ function renderPlan(plan: PlanView) {
     r.setAttribute("stroke-width", String(paperMmToWorld(0.35)));
     r.setAttribute("stroke-dasharray", `${paperMmToWorld(1.2)} ${paperMmToWorld(0.8)}`);
     r.setAttribute("pointer-events", "none");
-    g.appendChild(r);
+    ag.appendChild(r);
   }
 
   // Empty guidance
@@ -3654,7 +3784,7 @@ function renderPlan(plan: PlanView) {
     tip.setAttribute("text-anchor", "middle");
     tip.setAttribute("font-family", "system-ui,sans-serif");
     tip.textContent = "Floor Plan · use Wall tool to draw · Link drawing to trace · or load an IFC model";
-    g.appendChild(tip);
+    ag.appendChild(tip);
   }
 
   // -- Chain dimension: picked boundaries (markers only - the dimensions appear when the line is placed) --
@@ -3668,7 +3798,7 @@ function renderPlan(plan: PlanView) {
       pl.setAttribute("stroke-width", String(dimensionWorldStroke(ds0) * 0.6));
       pl.setAttribute("stroke-dasharray", `${paperMmToWorld(1.5)} ${paperMmToWorld(1.2)}`);
       pl.setAttribute("pointer-events", "none");
-      g.appendChild(pl);
+      ag.appendChild(pl);
     }
     planDimChainPts.forEach((q, i) => {
       const sp = screen(q.x, q.z);
@@ -3677,8 +3807,8 @@ function renderPlan(plan: PlanView) {
       c.setAttribute("r", String(paperMmToWorld(1.3))); c.setAttribute("fill", "#2563eb");
       c.setAttribute("stroke", "#fff"); c.setAttribute("stroke-width", String(dimensionWorldStroke(ds0) * 0.5));
       c.setAttribute("pointer-events", "none");
-      g.appendChild(c);
-      g.appendChild(makeSvgText(sp.x + paperMmToWorld(2), sp.y - paperMmToWorld(2), String(i + 1), ds0, 1));
+      ag.appendChild(c);
+      ag.appendChild(makeSvgText(sp.x + paperMmToWorld(2), sp.y - paperMmToWorld(2), String(i + 1), ds0, 1));
     });
   }
 
@@ -3698,7 +3828,7 @@ function renderPlan(plan: PlanView) {
       const label = planDimStyle === "elevation"
         ? `EL ${formatPlanDimension(elev, ds)}`
         : `X ${formatPlanDimension(planCursor.x, ds)}  Z ${formatPlanDimension(planCursor.z, ds)}`;
-      g.appendChild(makeSvgText(pc.x, pc.y - paperMmToWorld(4), label, ds, dimScale));
+      ag.appendChild(makeSvgText(pc.x, pc.y - paperMmToWorld(4), label, ds, dimScale));
     }
     // Radial / diameter rubber band
     if ((planDimStyle === "radial" || planDimStyle === "diameter") && planDrawStart) {
@@ -3710,13 +3840,13 @@ function renderPlan(plan: PlanView) {
       line.setAttribute("stroke", ds.color); line.setAttribute("stroke-width", String(dsw));
       line.setAttribute("stroke-dasharray", `${paperMmToWorld(3)} ${paperMmToWorld(2)}`);
       line.setAttribute("opacity", "0.85");
-      g.appendChild(line);
+      ag.appendChild(line);
       const r = Math.hypot(planCursor.x - planDrawStart.x, planCursor.z - planDrawStart.z);
       const label = planDimStyle === "radial"
         ? `R ${formatPlanDimension(r, ds)}`
         : `? ${formatPlanDimension(r * 2, ds)}`;
       const mid = screen((planDrawStart.x + planCursor.x) / 2, (planDrawStart.z + planCursor.z) / 2);
-      g.appendChild(makeSvgText(mid.x, mid.y - paperMmToWorld(2), label, ds, dimScale));
+      ag.appendChild(makeSvgText(mid.x, mid.y - paperMmToWorld(2), label, ds, dimScale));
     }
     // Aligned / Linear / Arc rubber band
     if (planDrawStart && (planDimStyle === "aligned" || planDimStyle === "linear" || planDimStyle === "arc")) {
@@ -3740,10 +3870,10 @@ function renderPlan(plan: PlanView) {
         line.setAttribute("stroke", ds.color); line.setAttribute("stroke-width", String(dsw));
         line.setAttribute("stroke-dasharray", `${paperMmToWorld(3)} ${paperMmToWorld(2)}`);
         line.setAttribute("opacity", "0.8");
-        g.appendChild(line);
+        ag.appendChild(line);
         const mid = screen((a.x+b2.x)/2 + nx*0.12, (a.z+b2.z)/2 + nz*0.12);
         const prefix = planDimStyle === "arc" ? "? " : "";
-        g.appendChild(makeSvgText(mid.x, mid.y, prefix + formatPlanDimension(len, ds), ds, dimScale));
+        ag.appendChild(makeSvgText(mid.x, mid.y, prefix + formatPlanDimension(len, ds), ds, dimScale));
       }
     }
     // Angular: highlight first edge after first pick
@@ -3755,7 +3885,7 @@ function renderPlan(plan: PlanView) {
       line.setAttribute("x2", String(b.x)); line.setAttribute("y2", String(b.y));
       line.setAttribute("stroke", "#f59e0b"); line.setAttribute("stroke-width", String(dsw * 1.4));
       line.setAttribute("opacity", "0.9");
-      g.appendChild(line);
+      ag.appendChild(line);
     }
   }
 
@@ -3780,14 +3910,14 @@ function renderPlan(plan: PlanView) {
     poly.setAttribute("fill", planLinearType === "duct" ? "rgba(56,189,248,0.25)" : "rgba(148,163,184,0.35)");
     poly.setAttribute("stroke", planLinearType === "duct" ? "#0284c7" : "#475569");
     poly.setAttribute("stroke-width", String(0.03 * (zoomedW / 30)));
-    g.appendChild(poly);
+    ag.appendChild(poly);
     const rb = document.createElementNS("http://www.w3.org/2000/svg", "line");
     rb.setAttribute("x1", String(a.x)); rb.setAttribute("y1", String(a.y));
     rb.setAttribute("x2", String(c.x)); rb.setAttribute("y2", String(c.y));
     rb.setAttribute("stroke", "#f59e0b");
     rb.setAttribute("stroke-width", String(0.04 * (zoomedW / 30)));
     rb.setAttribute("stroke-dasharray", `${0.12 * (zoomedW / 30)} ${0.08 * (zoomedW / 30)}`);
-    g.appendChild(rb);
+    ag.appendChild(rb);
     // Ortho guide lines from start
     const gx1 = document.createElementNS("http://www.w3.org/2000/svg", "line");
     const pL = screen(planDrawStart.x - 40, planDrawStart.z);
@@ -3796,7 +3926,7 @@ function renderPlan(plan: PlanView) {
     gx1.setAttribute("x2", String(pR.x)); gx1.setAttribute("y2", String(pR.y));
     gx1.setAttribute("stroke", "#38bdf8"); gx1.setAttribute("stroke-width", String(0.02 * (zoomedW / 30)));
     gx1.setAttribute("stroke-dasharray", `${0.2 * (zoomedW / 30)} ${0.12 * (zoomedW / 30)}`);
-    g.appendChild(gx1);
+    ag.appendChild(gx1);
     const gz1 = document.createElementNS("http://www.w3.org/2000/svg", "line");
     const pB = screen(planDrawStart.x, planDrawStart.z - 40);
     const pT = screen(planDrawStart.x, planDrawStart.z + 40);
@@ -3804,7 +3934,7 @@ function renderPlan(plan: PlanView) {
     gz1.setAttribute("x2", String(pT.x)); gz1.setAttribute("y2", String(pT.y));
     gz1.setAttribute("stroke", "#38bdf8"); gz1.setAttribute("stroke-width", String(0.02 * (zoomedW / 30)));
     gz1.setAttribute("stroke-dasharray", `${0.2 * (zoomedW / 30)} ${0.12 * (zoomedW / 30)}`);
-    g.appendChild(gz1);
+    ag.appendChild(gz1);
     const len = Math.hypot(planCursor.x - planDrawStart.x, planCursor.z - planDrawStart.z);
     const mid = screen((planDrawStart.x + planCursor.x) / 2, (planDrawStart.z + planCursor.z) / 2);
     const lab = document.createElementNS("http://www.w3.org/2000/svg", "text");
@@ -3812,7 +3942,7 @@ function renderPlan(plan: PlanView) {
     lab.setAttribute("fill", "#b45309"); lab.setAttribute("font-size", String(0.28 * (zoomedW / 30)));
     lab.setAttribute("text-anchor", "middle"); lab.setAttribute("font-family", "system-ui,sans-serif");
     lab.textContent = `${(len * 1000).toFixed(0)}`;
-    g.appendChild(lab);
+    ag.appendChild(lab);
   }
     // Snap marker now rendered by updateSnapOverlay()
 
@@ -3911,6 +4041,18 @@ async function createAuthoredLinear(x1: number, z1: number, x2: number, z2: numb
     try { authoredCache = (await import("./authoring")).getElements(); } catch { /* */ }
     // Soft refresh without full loading flash when chaining
     try {
+      // R14: same effective crop as regenerateNow — the base generation
+      // and the merged plan extras are cropped to the same boundary, so a
+      // just-drawn run does not flash uncropped until the next regenerate.
+      syncCropFromViewDef();
+      const cropViewId = currentPlanCropViewId();
+      const liveCrop = getCropRegion(cropViewId);
+      const effectiveCrop = resolvePlanCrop({
+        viewCrop: liveCrop.enabled
+          ? { x: liveCrop.minX, y: liveCrop.minY, w: liveCrop.maxX - liveCrop.minX, h: liveCrop.maxY - liveCrop.minY }
+          : null,
+        scopeBoxes: scopeBoxesForView(cropViewId),
+      });
       let plan = await generatePlanView({
         levelName: selected.name,
         levelElevation: selected.elevation,
@@ -3922,8 +4064,9 @@ async function createAuthoredLinear(x1: number, z1: number, x2: number, z2: numb
         includeOverhead: true,
         includeBelow: true,
         maxSegments: 250_000,
+        crop: effectiveCrop,
       });
-      plan = withPlanExtras(plan, selected.elevation);
+      plan = withPlanExtras(plan, selected.elevation, effectiveCrop);
       currentPlan = plan;
       renderPlan(plan);
       applyCadUnderlay();
@@ -5798,8 +5941,12 @@ async function runRegenerate(): Promise<void> {
  * extras replace them. Never throws: on any failure the base plan is
  * shown unchanged. Underlay plans are left alone — annotation does not
  * belong on the greyed level below.
+ *
+ * R14: extras merge after generation, so they bypass the generator's
+ * crop — the same effective crop is applied to the merged plan, and the
+ * bounds are recomputed so they cover the cropped geometry only.
  */
-function withPlanExtras(plan: PlanView, levelElevation: number): PlanView {
+function withPlanExtras(plan: PlanView, levelElevation: number, crop?: PlanCrop | null): PlanView {
   try {
     const extras = computePlanExtrasForPlan({
       levelElevation,
@@ -5810,7 +5957,30 @@ function withPlanExtras(plan: PlanView, levelElevation: number): PlanView {
       scale: planViewScale,
     });
     if (!extras) return plan;
-    return mergePlanExtras(plan, extras, planViewScale);
+    const merged = mergePlanExtras(plan, extras, planViewScale);
+    if (!crop) return merged;
+    const cropped = applyCropToPlanGeometry(
+      { segments: merged.segments, arcs: merged.arcs, texts: merged.texts, fills: merged.fills },
+      crop,
+    );
+    let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+    const consider = (x: number, z: number) => {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (z < minZ) minZ = z;
+      if (z > maxZ) maxZ = z;
+    };
+    for (const s of cropped.segments) { consider(s.x1, s.z1); consider(s.x2, s.z2); }
+    for (const a of cropped.arcs) { consider(a.cx - a.r, a.cz - a.r); consider(a.cx + a.r, a.cz + a.r); }
+    for (const f of cropped.fills) for (const [x, z] of f.points) consider(x, z);
+    for (const t of cropped.texts) consider(t.x, t.z);
+    if (!Number.isFinite(minX)) { minX = 0; minZ = 0; maxX = 10; maxZ = 10; }
+    return {
+      ...merged,
+      ...cropped,
+      bounds: { minX, minZ, maxX, maxZ },
+      stats: { ...merged.stats, segments: cropped.segments.length },
+    };
   } catch (err) {
     console.warn("[plan] plan extras failed, showing base plan", err);
     return plan;
@@ -5825,6 +5995,22 @@ async function regenerateNow() {
   cancelHandle = { cancelled: false };
 
   try {
+    // R14: adopt the stored crop for this level (once per level switch),
+    // then crop the generated model to the live region + any scope box
+    // applied to this view. The underlay is generated separately below
+    // and stays uncropped at generation time — the visual crop clip in
+    // renderPlan still applies to it.
+    syncCropFromViewDef();
+    const cropViewId = currentPlanCropViewId();
+    const liveCrop = getCropRegion(cropViewId);
+    // R14: the effective crop for this view — the base generation and the
+    // merged plan extras are cropped to the same boundary.
+    const effectiveCrop = resolvePlanCrop({
+      viewCrop: liveCrop.enabled
+        ? { x: liveCrop.minX, y: liveCrop.minY, w: liveCrop.maxX - liveCrop.minX, h: liveCrop.maxY - liveCrop.minY }
+        : null,
+      scopeBoxes: scopeBoxesForView(cropViewId),
+    });
     const levels = listAvailableLevels();
     const selected = levels[Number(levelSelect.value) || 0] ?? levels[0];
     let plan = await generatePlanView({
@@ -5842,6 +6028,7 @@ async function regenerateNow() {
       includeOverhead: true,
       includeBelow: true,
       maxSegments: 250_000,
+      crop: effectiveCrop,
       signal: cancelHandle,
       onProgress: (p) => {
         loadingText.textContent = p.phase;
@@ -5849,7 +6036,7 @@ async function regenerateNow() {
       },
     });
     if (cancelHandle.cancelled) return;
-    plan = withPlanExtras(plan, selected.elevation);
+    plan = withPlanExtras(plan, selected.elevation, effectiveCrop);
     currentPlan = plan;
     // G9: Underlay "Below" — generate the level underneath (cached by
     // level + cut params) before the render so renderPlan can draw it.
@@ -6155,7 +6342,7 @@ export function togglePlanView() {
     unitSelect.value = getDimensionStyle().unit;
     // G9: the open plan is the active view, so the View tab Crop buttons
     // (which follow the active view) act on this plan.
-    setCropActiveView(PLAN_CROP_ID);
+    setCropActiveView(currentPlanCropViewId());
     planMode = "select";
     planDrawStart = null;
     planChain = [];

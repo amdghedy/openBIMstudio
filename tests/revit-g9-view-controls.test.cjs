@@ -213,10 +213,15 @@ t("renderPlan draws the greyed underlay beneath the live geometry", () => {
 t("plan marks itself the active crop view when it opens", () => {
   // togglePlanView (not just the Crop View checkbox row) must mark the
   // plan active, so the ribbon follows it from the moment the plan opens.
+  // R14: the active id is the current level's plan ViewDef id
+  // (plan-level-0/1, …), resolved per level — not the old hard-coded
+  // "plan-view-1", which matched no seeded view.
   const body = panelSrc.match(/export function togglePlanView\(\) \{[\s\S]*?\n\}/);
   assert.ok(body, "togglePlanView not found");
-  assert.ok(body[0].includes("setCropActiveView(PLAN_CROP_ID)"),
+  assert.ok(body[0].includes("setCropActiveView(currentPlanCropViewId())"),
     "togglePlanView does not mark the plan as the active crop view");
+  assert.ok(!body[0].includes("PLAN_CROP_ID"),
+    "togglePlanView still uses the hard-coded crop id");
 });
 
 t("ribbon Crop View group has no hardcoded view id", () => {

@@ -123,6 +123,26 @@ export interface PlanVisibility {
   } | null;
 }
 
+/**
+ * 2D crop for plan generation (R14 — Revit floor plan parity).
+ *
+ * World metres, XZ plane, axis-aligned. Geometry outside the rect is
+ * clipped (segments / fills) or culled (arcs / texts) by the generator, so
+ * Crop View clips the model, not just the picture. `minY` / `maxY` are an
+ * optional elevation band (a scope box): they further intersect the
+ * view-range band. A rect whose min exceeds its max (disjoint intersection
+ * of crop region and scope box) culls everything — that is the correct
+ * empty view, not "no crop".
+ */
+export interface PlanCrop {
+  minX: number;
+  minZ: number;
+  maxX: number;
+  maxZ: number;
+  minY?: number;
+  maxY?: number;
+}
+
 export interface PlanGenerationOptions {
   levelName: string;
   levelElevation: number;
@@ -144,6 +164,14 @@ export interface PlanGenerationOptions {
   includeBelow: boolean;
   /** Hard cap on generated segments; stops extraction if exceeded. */
   maxSegments: number;
+  /**
+   * 2D crop rect (world XZ metres) + optional elevation band (R14). When
+   * present, geometry outside the rect is clipped/culled by the generator
+   * and the returned bounds cover the cropped geometry only. Absent (or
+   * null) = no cropping — every caller that does not pass it behaves
+   * exactly as before.
+   */
+  crop?: PlanCrop | null;
   /** Optional per-view visibility (templates / VG). See PlanVisibility. */
   visibility?: PlanVisibility;
   onProgress?: (p: { phase: string; current: number; total: number }) => void;

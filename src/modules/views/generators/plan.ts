@@ -5,6 +5,8 @@
 
 import { generatePlanView } from "../../drawings/plan-generator";
 import type { PlanView } from "../../drawings/plan-types";
+import { resolvePlanCrop } from "../../drawings/plan-crop";
+import { scopeBoxesForView } from "../../scope-box/scope-box";
 import { insulationBattingPoints } from "../annotate-distinctions";
 import { POCHE_PATTERN_LINE } from "../../drawings/plan-poche";
 import type { ViewDef } from "../types";
@@ -76,6 +78,13 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
     includeOverhead: true,
     includeBelow: true,
     maxSegments: 250_000,
+    // R14: the stored crop (ViewDef.crop) is read here — it was write-only
+    // before — intersected with every scope box applied to this view, so
+    // Crop View and scope boxes clip the model in the canonical plan too.
+    crop: resolvePlanCrop({
+      viewCrop: def.crop,
+      scopeBoxes: scopeBoxesForView(def.id),
+    }),
     visibility: {
       isVisible: (el) => resolve(el).visible,
       halftone: (el) => resolve(el).halftone,

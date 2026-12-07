@@ -58,7 +58,21 @@ export interface ViewDef {
   scale: number;
   discipline: Discipline;
   templateId?: string;
+  /**
+   * Model crop rect, persisted: x = minX (world m), y = minZ (world m),
+   * w/h in metres. Null = no crop (the whole model). This is the stored
+   * form of the live crop region (R14): the plan panel adopts it on open
+   * and writes it back whenever the live region changes, so stored and
+   * live are the same crop. The canonical plan generator reads it.
+   */
   crop: { x: number; y: number; w: number; h: number } | null;
+  /**
+   * Annotation crop boundary (R14), same {x, y, w, h} convention as crop.
+   * Null (or absent) = Annotation Crop off: annotation is not clipped by
+   * the crop region. Non-null = annotation is clipped to this boundary
+   * only — a separate, usually larger boundary than the model crop.
+   */
+  annotationCrop?: { x: number; y: number; w: number; h: number } | null;
   plan?: PlanConfig;
   section?: SectionConfig;
   elevation?: ElevationConfig;

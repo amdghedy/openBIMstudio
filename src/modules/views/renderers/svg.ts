@@ -18,6 +18,12 @@ export interface SvgRenderOptions {
   padding: number;
   widthPx: number;
   heightPx: number;
+  /**
+   * Annotation crop boundary (R14), world XZ metres. When present, the
+   * annotation layer alone is clipped to it — model layers are untouched.
+   * Absent = annotation is not clipped (Revit with Annotation Crop off).
+   */
+  annotationCrop?: { minX: number; minZ: number; maxX: number; maxZ: number } | null;
 }
 
 export function renderSceneToSvg(scene: Scene2D, opts: SvgRenderOptions): SVGSVGElement {
@@ -68,9 +74,27 @@ export function renderSceneToSvg(scene: Scene2D, opts: SvgRenderOptions): SVGSVG
     ["annotation", scene.layers.annotation],
   ];
 
+  // R14: the annotation crop is a second clipPath on the annotation layer
+  // only — model layers are never clipped by it.
+  const annoCrop = opts.annotationCrop;
+  if (annoCrop && annoCrop.maxX > annoCrop.minX && annoCrop.maxZ > annoCrop.minZ) {
+    const cp = document.createElementNS(SVG_NS, "clipPath");
+    cp.setAttribute("id", "obs-anno-crop-clip");
+    const rect = document.createElementNS(SVG_NS, "rect");
+    rect.setAttribute("x", String(annoCrop.minX));
+    rect.setAttribute("y", String(-annoCrop.maxZ));
+    rect.setAttribute("width", String(annoCrop.maxX - annoCrop.minX));
+    rect.setAttribute("height", String(annoCrop.maxZ - annoCrop.minZ));
+    cp.appendChild(rect);
+    defs.appendChild(cp);
+  }
+
   for (const [name, entities] of order) {
     const g = document.createElementNS(SVG_NS, "g");
     g.setAttribute("data-layer", name);
+    if (name === "annotation" && annoCrop && annoCrop.maxX > annoCrop.minX && annoCrop.maxZ > annoCrop.minZ) {
+      g.setAttribute("clip-path", "url(#obs-anno-crop-clip)");
+    }
     for (const e of entities) drawEntity(g, e, opts.scale);
     svg.appendChild(g);
   }
