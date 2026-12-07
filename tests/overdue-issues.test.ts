@@ -147,6 +147,15 @@ test("the assistant has the tool, it is dispatched, and it is read-only", () => 
   assert.ok(read("documentation/tool-catalog.json").includes('"issues.late"'), "the command is catalogued");
 });
 
+test("late work can be handed out from the list itself", () => {
+  const panel = read("src/features/late-issues-panel.ts");
+  assert.ok(panel.includes("data-late-assign"), "each row carries an assignment control");
+  assert.ok(panel.includes("issuesMod.setAssignee(id, name)"), "it assigns through the issues module, not a copy of it");
+  assert.ok(panel.includes("listTeam()"), "the picker is filled from the project roster");
+  assert.ok(panel.includes("renderText(summary)"), "the text the assistant reads is still rendered from the shared summary");
+  assert.ok(panel.includes("Project — Team &amp; roles"), "an empty roster points at where to add people");
+});
+
 test("the tool and the panel share one lateness rule", () => {
   const summary = read("src/modules/issues/deadlines-summary.ts");
   assert.ok(summary.includes("isOverdue"), "uses the panel's rule");
