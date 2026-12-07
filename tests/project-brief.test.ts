@@ -16,6 +16,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  BRIEF_NAMED_MEMBERS,
   BRIEF_NAMED_LEVELS,
   BRIEF_NAMED_SHEETS,
   BRIEF_NAMED_TYPES,
@@ -42,7 +43,9 @@ function facts(over: Partial<ProjectBriefFacts> = {}): ProjectBriefFacts {
     levels: { count: 2, names: ["Level 0", "Level 1"] },
     sheets: { count: 1, items: [{ number: "A-001", name: "Ground floor", titleblock: "A1 Standard" }] },
     revisions: { count: 2, latest: "Rev B" },
-    issues: { total: 5, open: 2 },
+    issues: { total: 5, open: 2, overdue: 0 },
+    team: { count: 2, members: [{ name: "Amr Hassan", role: "Architect" }, { name: "Sara Fathy", role: "MEP engineer" }] },
+    transmittals: { count: 1, latest: { to: "Cairo Municipality", at: "2026-12-06" } },
     ...over,
   };
 }
@@ -78,7 +81,9 @@ test("an empty project says so instead of printing zeros with no nouns", () => {
       levels: { count: 0, names: [] },
       sheets: { count: 0, items: [] },
       revisions: { count: 0, latest: null },
-      issues: { total: 0, open: 0 },
+      issues: { total: 0, open: 0, overdue: 0 },
+      team: { count: 0, members: [] },
+      transmittals: { count: 0, latest: null },
     }),
   );
   assert.ok(text.includes("Project brief — Untitled project"), text);
@@ -87,6 +92,41 @@ test("an empty project says so instead of printing zeros with no nouns", () => {
   assert.ok(text.includes("Sheets: none"), text);
   assert.ok(text.includes("Revisions: none"), text);
   assert.ok(text.includes("Issues: none"), text);
+  assert.ok(text.includes("Team: none"), text);
+  assert.ok(text.includes("Transmittals: none"), text);
+});
+
+test("the brief names the team and the last transmittal", () => {
+  const lines = formatProjectBrief(facts()).split("\n");
+  assert.strictEqual(lines[6], "Issues: 5 (2 open)");
+  assert.strictEqual(lines[7], "Team: 2 — Amr Hassan (Architect), Sara Fathy (MEP engineer)");
+  assert.strictEqual(lines[8], "Transmittals: 1 — last to Cairo Municipality on 2026-12-06");
+});
+
+test("late issues are counted on the issue line", () => {
+  const text = formatProjectBrief(facts({ issues: { total: 5, open: 2, overdue: 1 } }));
+  assert.ok(text.includes("Issues: 5 (2 open, 1 overdue)"), text);
+});
+
+test("a long roster stops at the named-member limit", () => {
+  const members = Array.from({ length: BRIEF_NAMED_MEMBERS + 2 }, (_, i) => ({ name: `P${i}`, role: "Reviewer" }));
+  const text = formatProjectBrief(facts({ team: { count: members.length, members } }));
+  assert.ok(text.includes("+2 more"), text);
+});
+
+test("the collaboration facts are in the tool result too", () => {
+  const data: any = briefFactsForTool(facts({ issues: { total: 5, open: 2, overdue: 3 } }));
+  assert.strictEqual(data.issues.overdue, 3);
+  assert.deepStrictEqual(data.team.names, ["Amr Hassan", "Sara Fathy"]);
+  assert.strictEqual(data.transmittals.latest.to, "Cairo Municipality");
+});
+
+test("the collector reads the roster, the deadlines and the transmittal log", () => {
+  const collector = read("src/modules/ai/project-brief.ts");
+  assert.ok(collector.includes('import("../projects/team")'), "team roster");
+  assert.ok(collector.includes("deadlines.isOverdue"), "overdue count reuses the deadline rule");
+  assert.ok(collector.includes('import("../sheets/transmittal-log")'), "transmittal log");
+  assert.ok(read("src/features/ai-chat.ts").includes("past their due date"), "the assistant is told the brief has them");
 });
 
 test("a long model is summarized past the named-type limit", () => {
