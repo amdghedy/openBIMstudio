@@ -547,6 +547,7 @@
     "test:transmittal-log": "node tests/transmittal-log.test.cjs",
     "test:project-brief": "tsx tests/project-brief.test.ts",
     "test:issue-deadlines": "tsx tests/issue-deadlines.test.ts",
+    "test:issue-filters": "tsx tests/issue-filters.test.ts",
     "test:project-team": "tsx tests/project-team.test.ts"
   },
   "dependencies": {
