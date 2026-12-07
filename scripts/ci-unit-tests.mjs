@@ -47,6 +47,21 @@ const scripts = [
 
 const failed = [];
 const passed = [];
+
+// Ratchet: a test:* script that is in package.json but not listed above never runs in CI (a regression in it goes
+// unseen). The suites that were already unlisted are frozen in ungated-test-scripts.json; a NEW unlisted one fails.
+{
+  const listed = new Set(scripts);
+  const baseline = new Set(JSON.parse(readFileSync(join(root, "scripts", "ungated-test-scripts.json"), "utf8")).scripts);
+  const fresh = Object.keys(pkg.scripts || {}).filter((k) => k.startsWith("test:") && !listed.has(k) && !baseline.has(k));
+  for (const k of fresh) {
+    failed.push(k);
+    console.log(`UNWIRED  ${k} is a package.json test script that CI never runs: add it to the list in scripts/ci-unit-tests.mjs`);
+  }
+  const stale = [...baseline].filter((k) => listed.has(k) || !pkg.scripts?.[k]);
+  if (stale.length) console.log(`note: ${stale.length} entries in ungated-test-scripts.json are now wired or gone; remove them: ${stale.join(", ")}`);
+  console.log(`note: ${baseline.size} test scripts remain ungated (frozen baseline)`);
+}
 const skipped = [];
 
 for (const name of scripts) {
