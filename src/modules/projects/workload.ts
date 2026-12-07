@@ -192,6 +192,43 @@ export function offRosterCandidates(summary: WorkloadSummary): string[] {
   return summary.offRoster.map((p) => p.name);
 }
 
+/**
+ * The whole picture as plain text, for the assistant and for anyone who wants
+ * to paste it: every roster member with their load and the issues behind it,
+ * then the work the roster cannot account for, then the totals.
+ *
+ * Each member's list is capped so a project with hundreds of issues still gives
+ * an answer a model can read; the cap says how much it left out.
+ */
+export function describeTeamWorkload(
+  summary: WorkloadSummary,
+  issues: readonly Issue[],
+  now: number = Date.now(),
+  perMemberCap = 10,
+): string {
+  const lines: string[] = [];
+  const n = summary.members.length;
+  lines.push(`Team workload — ${n} ${n === 1 ? "person" : "people"} on the roster`);
+  if (!n) lines.push("Nobody is on the roster yet.");
+  for (const m of summary.members) {
+    lines.push(`${m.name} (${m.role}): ${describeMemberLoad(m)}`);
+    if (!m.open) continue;
+    const rows = memberIssues(issues, m.name, now);
+    for (const r of rows.slice(0, perMemberCap)) lines.push(`  - ${r.title} — ${describeMemberIssue(r)}`);
+    if (rows.length > perMemberCap) lines.push(`  … ${rows.length - perMemberCap} more not listed`);
+  }
+  if (summary.unassigned.open) {
+    lines.push(`Assigned to nobody: ${summary.unassigned.open} open, ${summary.unassigned.late} late`);
+  }
+  if (summary.offRoster.length) {
+    lines.push(
+      `Not on the roster: ${summary.offRoster.map((p) => `${p.name} (${p.open} open, ${p.late} late)`).join("; ")}`,
+    );
+  }
+  lines.push(`Totals: ${summary.totals.open} open, ${summary.totals.late} late`);
+  return lines.join("\n");
+}
+
 /** One line for the panel footer, or null when there is nothing to say. */
 export function describeWorkloadNotes(summary: WorkloadSummary): string | null {
   const parts: string[] = [];
