@@ -90,6 +90,14 @@ export const TOOLS: ToolDef[] = [
     parameters: { type: "object", properties: {} },
   },
   {
+    name: "list_overdue_issues",
+    description:
+      "Lists the issues that are past their due date, most late first: id, title, " +
+      "assignee and how many days late, capped at 20 rows. get_project_brief only " +
+      "counts late issues; call this when the question is which ones and who owns them.",
+    parameters: { type: "object", properties: {} },
+  },
+  {
     name: "list_commands",
     description:
       "Lists every command registered in the app. Each entry has an id, " +
@@ -461,6 +469,7 @@ export async function executeTool(call: ToolCall): Promise<ToolResult> {
     switch (call.name) {
       case "get_app_state": return { ok: true, data: await getAppState() };
       case "get_project_brief": return await getProjectBriefTool();
+      case "list_overdue_issues": return await listOverdueIssuesTool();
       case "list_commands": return { ok: true, data: listCommands().map(cmdToBrief) };
       case "run_command": return await runCommandTool(String(call.args.id ?? ""));
 
@@ -858,6 +867,24 @@ async function getProjectBriefTool(): Promise<ToolResult> {
     };
   } catch (e) {
     return { ok: false, error: `Project brief unavailable: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
+
+/**
+ * The late issues themselves. Same lateness rule as the issues panel, so the
+ * assistant and the red chip on a card never disagree.
+ */
+async function listOverdueIssuesTool(): Promise<ToolResult> {
+  try {
+    const issuesMod = await import("../modules/issues/issues");
+    const summaryMod = await import("../modules/issues/deadlines-summary");
+    const summary = summaryMod.summarizeOverdue(issuesMod.getIssues());
+    return {
+      ok: true,
+      data: { ...summary, text: summaryMod.describeOverdue(summary) ?? "No issue is past its due date." },
+    };
+  } catch (e) {
+    return { ok: false, error: `Overdue issues unavailable: ${e instanceof Error ? e.message : String(e)}` };
   }
 }
 

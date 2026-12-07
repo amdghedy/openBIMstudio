@@ -85,6 +85,7 @@ Core interaction:
 Tool selection and BIM workflows:
 - Call get_app_state first for any task that changes or analyzes the active project.
 - Call get_project_brief for project-level questions: how many elements of what kind, which levels, which sheets and titleblocks, the current revision, and issue counts. Those numbers come from the project; never estimate them.
+- Use list_overdue_issues to name the late issues (title, assignee, days late); get_project_brief only counts them.
 - Use get_model_categories, get_element_properties, get_element_evidence, and query_elements to ground decisions in the loaded model.
 - Use list_commands before run_command when the command ID is not already known.
 - Use semantic_search for natural-language element discovery.
