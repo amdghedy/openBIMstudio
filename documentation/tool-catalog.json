@@ -2317,6 +2317,15 @@
       "verifiedScenarios": []
     },
     {
+      "id": "drawings.revisionHistory",
+      "name": "Drawings — Revision history",
+      "discipline": "Drawings",
+      "module": "src/features/revision-history-panel.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
       "id": "dwg.audit",
       "name": "LibreDWG — Drawing audit report (dwg_audit)",
       "discipline": "General",
