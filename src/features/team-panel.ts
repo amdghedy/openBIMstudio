@@ -22,6 +22,7 @@ import {
   describeWorkloadNotes,
   memberIssues,
   offRosterCandidates,
+  unassignedIssues,
   summarizeWorkload,
   type WorkloadSummary,
 } from "../modules/projects/workload";
@@ -127,6 +128,7 @@ export function openTeamPanel(): void {
       <div id="obs-team-rows">${rowsHtml(loadWorkload())}</div>
       <div id="obs-team-load-note" style="font-size: 12px; color: #94a3b8; padding-top: 10px; line-height: 1.6;"></div>
       <div id="obs-team-add-names" style="font-size: 12px; color: #94a3b8; padding-top: 6px; line-height: 1.8; display: flex; flex-wrap: wrap; gap: 6px; align-items: center;"></div>
+      <div id="obs-team-unassigned" style="padding-top: 6px;"></div>
       <div id="obs-team-hint" style="font-size: 12px; color: #7dd3fc; padding-top: 4px;"></div>
       <div id="obs-team-note" style="min-height: 18px; font-size: 12px; color: #fca5a5; padding-top: 6px;"></div>
     </div>
@@ -142,6 +144,40 @@ export function openTeamPanel(): void {
 
   const loadNote = card.querySelector("#obs-team-load-note") as HTMLElement | null;
   const addNames = card.querySelector("#obs-team-add-names") as HTMLElement | null;
+  const unassignedHost = card.querySelector("#obs-team-unassigned") as HTMLElement | null;
+
+  /** "3 open issues assigned to nobody" becomes a control that shows those issues. */
+  const offerUnassigned = (load: WorkloadSummary) => {
+    if (!unassignedHost) return;
+    const n = load.unassigned.open;
+    if (!n) {
+      unassignedHost.innerHTML = "";
+      return;
+    }
+    unassignedHost.innerHTML =
+      '<button data-unassigned-toggle="1" title="Show the open issues nobody is assigned to" ' +
+      'style="background:#1e293b; color:#f8fafc; border:1px solid #334155; border-radius:999px; ' +
+      'padding:2px 10px; font-size:12px; cursor:pointer;">Show the ' + n + ' unassigned</button>' +
+      '<div data-unassigned-list="1" style="display:none; padding:6px 0 0 4px;"></div>';
+    const btn = unassignedHost.querySelector("[data-unassigned-toggle]") as HTMLButtonElement | null;
+    const list = unassignedHost.querySelector("[data-unassigned-list]") as HTMLElement | null;
+    if (!btn || !list) return;
+    btn.onclick = () => {
+      const open = list.style.display !== "none";
+      list.style.display = open ? "none" : "block";
+      if (open) return;
+      const rows = unassignedIssues(getIssues());
+      list.innerHTML = rows
+        .map(
+          (r) =>
+            '<div style="display:flex; gap:10px; font-size:12px; color:#cbd5e1; padding:2px 0;">' +
+            '<span style="flex:1;">' + esc(r.title) + '</span>' +
+            '<span style="color:' + (r.daysLate ? "#fca5a5" : "#94a3b8") + ';">' + esc(describeMemberIssue(r)) + '</span>' +
+            '</div>',
+        )
+        .join("");
+    };
+  };
   const hint = card.querySelector("#obs-team-hint") as HTMLElement | null;
 
   /** The footer can name off-roster work; this turns the name into the add form. */
@@ -181,6 +217,7 @@ export function openTeamPanel(): void {
     if (loadNote) loadNote.textContent = describeWorkloadNotes(load) ?? "";
     if (hint) hint.textContent = "";
     offerOffRoster(load);
+    offerUnassigned(load);
     bindRows();
   };
 
