@@ -1,0 +1,188 @@
+/**
+ * Project team panel — the roster: who is on the project and in what role.
+ *
+ * Opened from the command palette ("Project — Team & roles"). The roster is
+ * project data (see src/modules/projects/team.ts): it survives a reload and
+ * travels inside the project file, so the people an issue is assigned to are
+ * the people the project actually has.
+ */
+import {
+  TEAM_ROLES,
+  addMember,
+  clearTeam,
+  listTeam,
+  loadTeam,
+  removeMember,
+  setMemberRole,
+} from "../modules/projects/team";
+import type { TeamMember } from "../modules/projects/types";
+import { registerCommand } from "./command-palette";
+
+const PANEL_ID = "obs-team-modal";
+
+const ROLE_COLOR: Record<string, { bg: string; fg: string }> = {
+  Architect: { bg: "#1e3a8a", fg: "#bfdbfe" },
+  Structural: { bg: "#7c2d12", fg: "#fed7aa" },
+  "MEP engineer": { bg: "#065f46", fg: "#a7f3d0" },
+  Contractor: { bg: "#78350f", fg: "#fde68a" },
+  Reviewer: { bg: "#5b21b6", fg: "#ddd6fe" },
+  Client: { bg: "#334155", fg: "#cbd5e1" },
+};
+
+function esc(s: string): string {
+  return String(s ?? "").replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" } as Record<string, string>)[c]);
+}
+
+function rowsHtml(): string {
+  const team = listTeam();
+  if (!team.length) {
+    return `<div id="obs-team-empty" style="color:#94a3b8; font-size:13px; padding:10px 0; line-height:1.6;">
+      No one on the project yet. Add the people who work on it and the discipline each answers for;
+      the roster travels with the project file, so an issue assigned to them here still means
+      something after the project is moved or reopened.
+    </div>`;
+  }
+  return team
+    .map((m: TeamMember) => {
+      const c = ROLE_COLOR[m.role] ?? { bg: "#334155", fg: "#cbd5e1" };
+      return `<div data-team-row="${esc(m.id)}" style="display:flex; gap:10px; align-items:center; padding:7px 0; border-bottom:1px solid #334155; font-size:13px;">
+        <span data-team-name="${esc(m.id)}" style="flex:1; color:#e2e8f0;">${esc(m.name)}</span>
+        <span style="display:inline-block; padding:1px 7px; border-radius:4px; font-size:10px; font-weight:700; text-transform:uppercase; background:${c.bg}; color:${c.fg};">${esc(m.role)}</span>
+        <select data-team-role="${esc(m.id)}" aria-label="Role for ${esc(m.name)}"
+          style="background:#0f172a; color:#e2e8f0; border:1px solid #334155; border-radius:6px; padding:3px 6px; font-size:12px;">
+          ${TEAM_ROLES.map((r) => `<option value="${esc(r)}"${r === m.role ? " selected" : ""}>${esc(r)}</option>`).join("")}
+        </select>
+        <button data-team-remove="${esc(m.id)}" title="Remove ${esc(m.name)} from the project team"
+          style="background:transparent; border:none; color:#94a3b8; font-size:16px; cursor:pointer;">&times;</button>
+      </div>`;
+    })
+    .join("");
+}
+
+export function openTeamPanel(): void {
+  document.getElementById(PANEL_ID)?.remove();
+  loadTeam();
+
+  const overlay = document.createElement("div");
+  overlay.id = PANEL_ID;
+  overlay.style.cssText = `
+    position: fixed; inset: 0; z-index: 9999;
+    background: rgba(15, 23, 42, 0.65); backdrop-filter: blur(4px);
+    display: flex; align-items: center; justify-content: center;
+  `;
+
+  const card = document.createElement("div");
+  card.style.cssText = `
+    background: #1e293b; color: #f8fafc; border-radius: 12px;
+    width: 720px; max-width: 95vw; max-height: 82vh;
+    display: flex; flex-direction: column; overflow: hidden;
+    border: 1px solid #334155; font-family: system-ui, sans-serif;
+  `;
+
+  card.innerHTML = `
+    <div style="padding: 16px 20px; border-bottom: 1px solid #334155; display: flex; align-items: center; justify-content: space-between;">
+      <div>
+        <h2 style="margin: 0; font-size: 18px; font-weight: 600; color: #38bdf8;">Project team</h2>
+        <div style="font-size: 13px; color: #94a3b8; margin-top: 4px;">
+          Who is on this project and the discipline each answers for. The roster travels with the project file.
+        </div>
+      </div>
+      <button id="obs-team-close" style="background: transparent; border: none; color: #94a3b8; font-size: 20px; cursor: pointer;">&times;</button>
+    </div>
+
+    <div style="padding: 10px 20px; background: #0f172a; border-bottom: 1px solid #334155; display: flex; gap: 10px; align-items: center;">
+      <input id="obs-team-name" aria-label="Team member name" placeholder="Name…"
+        style="background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 6px; padding: 6px 8px; font-size: 13px; flex: 1;">
+      <select id="obs-team-role" aria-label="Team member role"
+        style="background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 6px; padding: 6px 8px; font-size: 13px;">
+        ${TEAM_ROLES.map((r) => `<option value="${esc(r)}">${esc(r)}</option>`).join("")}
+      </select>
+      <button id="obs-team-add" style="background: #2563eb; color: #fff; border: none; padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 600;">Add</button>
+      <button id="obs-team-clear" style="background: #334155; color: #f8fafc; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 13px;">Clear roster</button>
+    </div>
+
+    <div style="flex: 1; overflow-y: auto; padding: 12px 20px;">
+      <div id="obs-team-rows">${rowsHtml()}</div>
+      <div id="obs-team-note" style="min-height: 18px; font-size: 12px; color: #fca5a5; padding-top: 6px;"></div>
+    </div>
+  `;
+
+  overlay.appendChild(card);
+  document.body.appendChild(overlay);
+
+  const host = card.querySelector("#obs-team-rows") as HTMLElement | null;
+  const note = card.querySelector("#obs-team-note") as HTMLElement | null;
+  const nameInput = card.querySelector("#obs-team-name") as HTMLInputElement | null;
+  const roleSelect = card.querySelector("#obs-team-role") as HTMLSelectElement | null;
+
+  const redraw = () => {
+    if (host) host.innerHTML = rowsHtml();
+    bindRows();
+  };
+
+  const bindRows = () => {
+    host?.querySelectorAll<HTMLButtonElement>("[data-team-remove]").forEach((btn) => {
+      btn.onclick = () => {
+        const id = btn.getAttribute("data-team-remove") ?? "";
+        removeMember(id);
+        redraw();
+      };
+    });
+    host?.querySelectorAll<HTMLSelectElement>("[data-team-role]").forEach((sel) => {
+      sel.onchange = () => {
+        const id = sel.getAttribute("data-team-role") ?? "";
+        setMemberRole(id, sel.value);
+        redraw();
+      };
+    });
+  };
+
+  const submit = () => {
+    const name = nameInput?.value ?? "";
+    if (note) note.textContent = "";
+    if (!name.trim()) {
+      if (note) note.textContent = "Give the person a name first.";
+      nameInput?.focus();
+      return;
+    }
+    const added = addMember(name, roleSelect?.value ?? TEAM_ROLES[0]);
+    if (!added) {
+      if (note) note.textContent = "That name is already on the roster.";
+      return;
+    }
+    if (nameInput) nameInput.value = "";
+    redraw();
+  };
+
+  card.querySelector("#obs-team-add")?.addEventListener("click", submit);
+  nameInput?.addEventListener("keydown", (ev) => {
+    if ((ev as KeyboardEvent).key === "Enter") submit();
+  });
+  card.querySelector("#obs-team-clear")?.addEventListener("click", () => {
+    clearTeam();
+    redraw();
+  });
+
+  const close = () => {
+    overlay.remove();
+  };
+  card.querySelector("#obs-team-close")?.addEventListener("click", close);
+  overlay.addEventListener("click", (ev) => {
+    if (ev.target === overlay) close();
+  });
+
+  bindRows();
+  nameInput?.focus();
+}
+
+try {
+  registerCommand({
+    id: "project.team",
+    label: "Project — Team & roles",
+    category: "Project",
+    run: () => openTeamPanel(),
+  });
+} catch {
+  /* command palette deferred */
+}

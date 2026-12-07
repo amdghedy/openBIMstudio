@@ -314,6 +314,22 @@ export interface ActivityEntry {
  * One issued drawing transmittal. The sheet rows are snapshots taken when the
  * set went out, so a later renumber or revision never rewrites the history.
  */
+/** Disciplines a project roster can assign. */
+export type TeamRole =
+  | "Architect"
+  | "Structural"
+  | "MEP engineer"
+  | "Contractor"
+  | "Reviewer"
+  | "Client";
+
+/** One person on the project team, with the discipline they answer for. */
+export interface TeamMember {
+  id: string;
+  name: string;
+  role: TeamRole;
+}
+
 export interface TransmittalRecord {
   id: string;
   issuedAt: string; // ISO timestamp
@@ -418,6 +434,10 @@ export interface ProjectDoc {
 
   /** Issued transmittals — what went out, to whom, with which revisions. */
   transmittals?: TransmittalRecord[];
+  /** Project team: who works on this project and in what role. Travels with
+   *  the project so a project opened elsewhere keeps its roster (tolerantly
+   *  parsed on restore — see src/modules/projects/team.ts). */
+  team?: TeamMember[];
   /** In-memory module stores (model groups, scope boxes, view filters, keynotes), keyed by module. */
   moduleState?: Record<string, unknown>;
   /** View templates + bindings, revisions + clouds (documentation system). */

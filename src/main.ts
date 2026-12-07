@@ -104,6 +104,7 @@ import { setupWalkMinimap } from "./features/walk-minimap";
 import { setupCommandPalette } from "./features/command-palette";
 import { setupCollaborationPanel } from "./features/collaboration-panel";
 import "./features/activity-panel";
+import "./features/team-panel";
 import "./features/project-brief-panel";
 // Continuous model-change tracking: turns the authoring change stream into
 // bounded activity-log entries. Imported for its subscription side effect.
