@@ -98,6 +98,14 @@ export const TOOLS: ToolDef[] = [
     parameters: { type: "object", properties: {} },
   },
   {
+    name: "list_revisions",
+    description:
+      "Lists the project's revisions, newest first: label, date, status, the sheets each " +
+      "covered, who issued and approved it, and how many elements it changed. Use it when " +
+      "the question is which revision is current, what a revision covered, or who issued it.",
+    parameters: { type: "object", properties: {} },
+  },
+  {
     name: "list_commands",
     description:
       "Lists every command registered in the app. Each entry has an id, " +
@@ -470,6 +478,7 @@ export async function executeTool(call: ToolCall): Promise<ToolResult> {
       case "get_app_state": return { ok: true, data: await getAppState() };
       case "get_project_brief": return await getProjectBriefTool();
       case "list_overdue_issues": return await listOverdueIssuesTool();
+      case "list_revisions": return await listRevisionsTool();
       case "list_commands": return { ok: true, data: listCommands().map(cmdToBrief) };
       case "run_command": return await runCommandTool(String(call.args.id ?? ""));
 
@@ -874,6 +883,18 @@ async function getProjectBriefTool(): Promise<ToolResult> {
  * The late issues themselves. Same lateness rule as the issues panel, so the
  * assistant and the red chip on a card never disagree.
  */
+async function listRevisionsTool(): Promise<ToolResult> {
+  try {
+    const revMod = await import("../modules/revisions/model");
+    const histMod = await import("../modules/revisions/history");
+    const sheetsMod = await import("../modules/sheets/sheets");
+    const history = histMod.summarizeRevisions(revMod.listAllRevisions(), sheetsMod.listSheets());
+    return { ok: true, data: { ...history, text: histMod.formatRevisionHistory(history) } };
+  } catch (e) {
+    return { ok: false, error: `Revisions unavailable: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
+
 async function listOverdueIssuesTool(): Promise<ToolResult> {
   try {
     const issuesMod = await import("../modules/issues/issues");
