@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.74.0",
   "type": "module",
-  "description": "Open BIM Studio \u2014 professional local-first openBIM authoring, federation, coordination, documentation, 4D, 5D, IDS, BCF, automation, AI and linked-model Native Twin reconstruction.",
+  "description": "Open BIM Studio — professional local-first openBIM authoring, federation, coordination, documentation, 4D, 5D, IDS, BCF, automation, AI and linked-model Native Twin reconstruction.",
   "scripts": {
     "predev": "node scripts/copy-libredwg-wasm.mjs && node scripts/sync-ocr-assets.mjs",
     "dev": "vite",
@@ -188,6 +188,7 @@
     "test:undo-transaction": "node tests/undo-transaction-architecture.test.cjs",
     "test:uniqueness": "node tests/uniqueness.test.cjs",
     "test:boot-health": "node tests/boot-health.test.cjs",
+    "test:boot-failure-fallback": "node tests/boot-failure-fallback.test.cjs",
     "test:boot-architecture": "node tests/boot-architecture.test.cjs",
     "test:cursor-zoom": "node tests/cursor-zoom.test.cjs",
     "test:controls-target": "node tests/controls-target.test.cjs",
