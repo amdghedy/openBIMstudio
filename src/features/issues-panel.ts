@@ -6,6 +6,9 @@ import {
   goToViewpoint, getAuthor, setAuthor, onIssuesChanged,
 } from "../modules/issues/issues";
 import { describeDue, formatDueDateInput, isOverdue, parseDueDateInput } from "../modules/issues/deadlines";
+import {
+  ISSUE_FILTERS, ISSUE_FILTER_LABEL, filterIssues, issueCounts, type IssueFilter,
+} from "../modules/issues/filters";
 import { exportBCF, importBCF } from "../modules/issues/bcf";
 import type { Issue, IssueComment, IssuePriority, IssueStatus } from "../modules/issues/types";
 import { getCurrentProject } from "../modules/projects/projects";
@@ -24,6 +27,7 @@ panel.append(header, body);
 let expandedId: string | null = null;
 let newFormOpen = false;
 let bodyCollapsed = false;
+let activeFilter: IssueFilter = "all";
 const fileInput = document.createElement("input");
 fileInput.type = "file"; fileInput.accept = ".bcfzip,.zip,.bcf"; fileInput.style.display = "none";
 
@@ -46,8 +50,12 @@ function miniBtn(label: string, onclick: () => void, title = "") {
 
 function renderHeader() {
   header.innerHTML = "";
+  const all = getIssues();
+  const counts = issueCounts(all, getAuthor());
   const title = document.createElement("span");
-  title.textContent = `🗣 Issues (${getIssues().length})`;
+  title.textContent = activeFilter === "all"
+    ? `🗣 Issues (${counts.all})`
+    : `🗣 Issues (${filterIssues(all, activeFilter, getAuthor()).length} of ${counts.all})`;
   title.style.cssText = "font-weight:700;flex:1";
   header.appendChild(title);
   header.appendChild(miniBtn("＋ New", () => { newFormOpen = !newFormOpen; renderBody(); }, "Create issue from current view"));
@@ -258,9 +266,40 @@ function renderBody() {
 
   renderNewForm(body);
 
-  const list = getIssues();
-  if (!list.length && !newFormOpen) {
+  const all = getIssues();
+  if (!all.length && !newFormOpen) {
     body.innerHTML += `<div style="opacity:.5;font-size:11px;text-align:center;padding:14px;border:1px dashed #34353f;border-radius:8px">No issues yet.<br>Click <b>＋ New</b> to capture the current view as an issue.</div>`;
+    return;
+  }
+
+  // Filter row: the two questions an engineer actually asks of a long list are
+  // "which are mine" and "which are late", so those are one click, with counts.
+  const counts = issueCounts(all, getAuthor());
+  const filterRow = document.createElement("div");
+  filterRow.style.cssText = "display:flex;gap:4px;flex-wrap:wrap;margin-bottom:2px";
+  for (const f of ISSUE_FILTERS) {
+    const b = document.createElement("button");
+    b.textContent = `${ISSUE_FILTER_LABEL[f]} (${counts[f]})`;
+    b.setAttribute("data-issue-filter", f);
+    b.title = f === "mine" ? "Issues assigned to the author name above" : `Show ${ISSUE_FILTER_LABEL[f].toLowerCase()} issues`;
+    b.style.cssText = `padding:3px 8px;border-radius:5px;cursor:pointer;font-size:10px;border:1px solid ${activeFilter === f ? "#3b82f6" : "#34353f"};background:${activeFilter === f ? "#1d4ed8" : "#24252f"};color:${activeFilter === f ? "#fff" : "#cbd5e1"}`;
+    b.onclick = (e) => { e.stopPropagation(); activeFilter = f; renderAll(); };
+    filterRow.appendChild(b);
+  }
+  body.appendChild(filterRow);
+
+  const list = filterIssues(all, activeFilter, getAuthor());
+  if (!list.length) {
+    const none = document.createElement("div");
+    none.style.cssText = "opacity:.5;font-size:11px;text-align:center;padding:14px;border:1px dashed #34353f;border-radius:8px";
+    none.textContent = activeFilter === "mine"
+      ? "No issues are assigned to this author name."
+      : activeFilter === "overdue"
+        ? "No open issue is past its due date."
+        : activeFilter === "open"
+          ? "No open issues."
+          : "No issues yet.";
+    body.appendChild(none);
     return;
   }
   for (const issue of list) body.appendChild(issueNode(issue));
