@@ -223,10 +223,19 @@ await step("setupViewer (core)", async () => {
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const isWorker = /worker|wasm|fragments/i.test(message);
+    // A visitor following a link in a browser without WebGL2 (locked-down
+    // machine, old browser, disabled hardware acceleration) hits this exact
+    // screen; the hint must speak to them, not to a developer with a dev
+    // server.
+    const isWebGL = /webgl/i.test(message);
     renderBootFailure({
       title: "Open BIM Studio failed to start",
-      message: "The application could not initialize. This is usually a build or environment problem, not a bug in your models.",
-      hint: isWorker
+      message: isWebGL
+        ? "The 3D viewer could not start because this browser did not provide a WebGL2 context. Nothing was uploaded or changed — models stay on your device."
+        : "The application could not initialize. This is usually a build or environment problem, not a bug in your models.",
+      hint: isWebGL
+        ? "Open BIM Studio needs WebGL2 to draw 3D models. Open the link in a current version of Chrome, Edge, Firefox or Safari, make sure hardware acceleration is enabled in the browser settings, or try another device."
+        : isWorker
         ? "The Fragments worker failed to load. This is often caused by COEP/CORS headers being missing on the dev server, or by the wasm file being served as HTML (a 404). Restart Vite after `npm install` and check the browser Network tab for `web-ifc.wasm`."
         : "Check the browser console for the full stack trace. If you just pulled new code, run `npm install && npm run dev` again.",
       details: err instanceof Error ? (err.stack ?? message) : message,
