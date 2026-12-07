@@ -119,9 +119,12 @@ assert.ok(panel.includes("data-offroster-add"), "an off-roster name is a control
 assert.ok(panel.includes("obs-team-add-names"), "the off-roster offers have their own line");
 assert.ok(panel.includes("data-unassigned-toggle"), "the unassigned count is a control too");
 assert.ok(panel.includes("obs-team-unassigned"), "the unassigned list has somewhere to open");
+assert.ok(panel.includes("data-unassigned-assign"), "each unassigned row can be handed to somebody, not only named");
+assert.ok(panel.includes("setAssignee(id, name)"), "it assigns through the issues module, not a copy of it");
+assert.ok(panel.includes("unassignedOpen"), "a redraw leaves the open unassigned list open");
 
 // Lateness is the issues panel's rule, not a second opinion.
 const workloadSrc = readFileSync(new URL("../src/modules/projects/workload.ts", import.meta.url), "utf8");
 assert.ok(workloadSrc.includes('from "../issues/deadlines"'), "lateness comes from the shared deadline rule");
 
-console.log("team-workload: 27 assertions passed");
+console.log("team-workload: 30 assertions passed");
