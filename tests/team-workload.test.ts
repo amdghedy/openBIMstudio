@@ -1,0 +1,75 @@
+/**
+ * Team workload: the roster joined to the issues, counted per person.
+ *
+ * The panel must agree with the issues panel, so the interesting cases are the
+ * boundaries: a closed issue is not load, an issue due today is not late, an
+ * assignee with different spacing or case is the same person, and work assigned
+ * to a name the roster does not have must not vanish.
+ */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  describeMemberLoad,
+  describeWorkloadNotes,
+  summarizeWorkload,
+} from "../src/modules/projects/workload";
+
+const NOW = new Date(2026, 11, 7, 12, 0, 0).getTime(); // 2026-12-07 12:00 local
+const at = (y: number, m: number, d: number) => new Date(y, m - 1, d, 23, 59, 59, 999).getTime();
+
+const team = [
+  { id: "m1", name: "Sara Fathy", role: "MEP engineer" },
+  { id: "m2", name: "Amr Hassan", role: "Architect" },
+  { id: "m3", name: "Nadia Salem", role: "Reviewer" },
+] as any;
+
+const issue = (id: string, over: Record<string, unknown> = {}) =>
+  ({ id, title: id, status: "open", priority: "medium", author: "t", createdAt: 0, updatedAt: 0, comments: [], viewpoint: {}, ...over }) as any;
+
+const issues = [
+  issue("a", { assignee: "Sara Fathy", dueDate: at(2026, 12, 1) }), // late
+  issue("b", { assignee: "sara  fathy", dueDate: at(2026, 12, 20) }), // open, not late, same person
+  issue("c", { assignee: "Amr Hassan", dueDate: at(2026, 12, 7) }), // due today: not late
+  issue("d", { assignee: "Amr Hassan", status: "closed", dueDate: at(2026, 12, 1) }), // closed: not load
+  issue("e", { dueDate: at(2026, 12, 3) }), // unassigned and late
+  issue("f", {}), // unassigned, no deadline
+  issue("g", { assignee: "Khaled Mostafa", dueDate: at(2026, 12, 2) }), // not on the roster
+  issue("h", { assignee: "Khaled Mostafa" }),
+];
+
+const summary = summarizeWorkload(team, issues, NOW);
+
+assert.deepEqual(
+  summary.members.map((m) => [m.name, m.open, m.late]),
+  [
+    ["Sara Fathy", 2, 1],
+    ["Amr Hassan", 1, 0],
+    ["Nadia Salem", 0, 0],
+  ],
+  "per-member open/late counts, closed issues excluded, spacing and case folded",
+);
+assert.deepEqual(summary.unassigned, { open: 2, late: 1 }, "unassigned work is counted, not dropped");
+assert.deepEqual(summary.offRoster, [{ name: "Khaled Mostafa", open: 2, late: 1 }], "off-roster assignees are reported");
+assert.deepEqual(summary.totals, { open: 7, late: 3 }, "totals match the open issues (8 minus 1 closed), 3 of them late");
+
+assert.equal(describeMemberLoad(summary.members[0]), "2 open · 1 late", "late work is named");
+assert.equal(describeMemberLoad(summary.members[1]), "1 open", "no late suffix when nothing is late");
+assert.equal(describeMemberLoad(summary.members[2]), "no open issues", "a member with no work says so");
+assert.equal(
+  describeWorkloadNotes(summary),
+  "2 open issues assigned to nobody, 1 late; assigned to Khaled Mostafa (2), who is not on the roster.",
+  "the footer names the two things the roster alone cannot show",
+);
+assert.equal(describeWorkloadNotes(summarizeWorkload([], [], NOW)), null, "nothing to say on an empty project");
+
+// The panel must use this module rather than recounting for itself.
+const panel = readFileSync(new URL("../src/features/team-panel.ts", import.meta.url), "utf8");
+assert.ok(panel.includes("summarizeWorkload(listTeam(), getIssues()"), "the panel reads the shared summary");
+assert.ok(panel.includes("data-team-load"), "each roster row carries its load");
+assert.ok(panel.includes("obs-team-load-note"), "the footer shows the unassigned and off-roster lines");
+
+// Lateness is the issues panel's rule, not a second opinion.
+const workloadSrc = readFileSync(new URL("../src/modules/projects/workload.ts", import.meta.url), "utf8");
+assert.ok(workloadSrc.includes('from "../issues/deadlines"'), "lateness comes from the shared deadline rule");
+
+console.log("team-workload: 12 assertions passed");
