@@ -1394,7 +1394,7 @@ dockSideBtn.setAttribute("data-obs-plan-dock-side", "true");
 dockSideBtn.title = "Move the docked plan to the bottom edge";
 
 /* -- Plan modeling state (tools come from ribbon tabs only) -- */
-type PlanMode = "pan" | "select" | "navigate" | "move" | "linear" | "point" | "dim" | "tag" | "text" | "region" | "room";
+type PlanMode = "pan" | "select" | "navigate" | "move" | "linear" | "point" | "dim" | "tag" | "text" | "region" | "room" | "fillet";
 type LinearKind = "wall" | "beam" | "strip" | "duct" | "pipe" | "cable-tray" | "conduit" | "mline" | "brace" | "truss" | "insulation";
 type PointKind = "column" | "footing" | "equipment" | "door" | "window" | "opening";
 
@@ -1415,6 +1415,8 @@ let planRotateArmed = false;
 let planMirrorArmed = false;
 // Offset tool: select line elements, click once; copies are placed on the clicked side at the click distance.
 let planOffsetArmed = false;
+let planFilletFirst: { id: string; x: number; z: number } | null = null;
+let planFilletRadius = 0.3;
 let planArrayArmed = false;
 let planArrayStart: { x: number; z: number } | null = null;
 const PLAN_ARRAY_COPIES = 3;
@@ -5078,6 +5080,40 @@ canvasWrap.addEventListener("mousedown", (e) => {
     return;
   }
 
+  // -- Fillet tool: click two wall ends to join with an arc wall --
+  if (planMode === "fillet") {
+    const hit = clientToWorld(e.clientX, e.clientY);
+    if (!hit) return;
+    e.preventDefault();
+    const pick = nearestAuthoredAt(hit);
+    const el = pick.element;
+    if (!el || el.type !== "wall" || !el.params?.start || !el.params?.end) {
+      footerStatus("Fillet: click a wall, near the end to keep");
+      return;
+    }
+    if (planFilletFirst && String(el.id) === planFilletFirst.id) {
+      footerStatus("Fillet: click a different wall for the second pick");
+      return;
+    }
+    if (!planFilletFirst) {
+      planFilletFirst = { id: String(el.id), x: hit.x, z: hit.z };
+      footerStatus(`Fillet r=${planFilletRadius.toFixed(3)} m \u2014 click the second wall near the end to keep`);
+      return;
+    }
+    const first = planFilletFirst;
+    planFilletFirst = null;
+    void import("./authoring").then(async (m) => {
+      const r = await m.filletWalls(first.id, String(el.id), { x: first.x, z: first.z }, { x: hit.x, z: hit.z }, planFilletRadius);
+      authoredCache = m.getElements();
+      if (currentPlan) renderPlan(currentPlan);
+      footerStatus(r.ok
+        ? `Fillet r=${planFilletRadius.toFixed(3)} m placed \u2014 Ctrl+Z undo (one step)`
+        : `Fillet: ${r.reason}`);
+      void regenerate();
+    });
+    return;
+  }
+
   // -- Move tool: drag selected elements --
   if (planMode === "move") {
     const hit = clientToWorld(e.clientX, e.clientY);
@@ -6150,6 +6186,7 @@ export function setPlanToolFromRibbon(tool: string) {
   planRotateArmed = false; // likewise for rotate
   planMirrorArmed = false;
   planOffsetArmed = false;
+  planFilletFirst = null;
   planArrayArmed = false;
   planArrayStart = null;
   planMirrorStart = null;
@@ -6307,6 +6344,17 @@ export function setPlanToolFromRibbon(tool: string) {
     toolHint.textContent = `Modify | Array · click a base point, then a second point: ${PLAN_ARRAY_COPIES} linear copies are placed at that spacing`;
     footerStatus(planSelectedIds.size ? `Array ${planSelectedIds.size} element(s) · click the base point` : "Select elements first, then Array");
     try { showWallOpts(false); } catch { /* */ }
+  } else if (tool === "fillet") {
+    planMode = "fillet";
+    planFilletFirst = null;
+    planChain = [];
+    planDrawStart = null;
+    canvasWrap.style.cursor = "crosshair";
+    toolHint.textContent = "Modify | Fillet \u00b7 type a radius then Enter \u00b7 click the two wall ends to keep";
+    footerStatus(`Fillet radius ${planFilletRadius.toFixed(3)} m \u2014 click the first wall near the end to keep`);
+    try { showWallOpts(false); } catch { /* */ }
+    setPlanSelectedElement(null);
+    renderPlanProperties();
   } else if (tool === "offset") {
     planMode = "move";
     planOffsetArmed = true;
@@ -6515,6 +6563,7 @@ export function cancelAllPlan(): boolean {
   planMoveLast = null;
   planCopyStart = null;
   planRotatePts = [];
+  planFilletFirst = null;
   planMirrorStart = null;
 
   try { cancelDimChain(); } catch { /* */ }
@@ -6572,6 +6621,7 @@ function planPrompt(): string {
     case "text": return "TEXT  specify location";
     case "region": return regionDraft && regionDraft.pts.length ? "REGION  next point / close" : "REGION  specify first point";
     case "move": return planArrayArmed ? (planArrayStart ? "ARRAY  specify second point (spacing)" : "ARRAY  specify base point") : planOffsetArmed ? "OFFSET  click the side and distance" : planMirrorArmed ? (planMirrorStart ? "MIRROR  specify second axis point" : "MIRROR  specify first axis point") : planRotateArmed ? (planRotatePts.length === 0 ? "ROTATE  specify centre" : planRotatePts.length === 1 ? "ROTATE  specify start ray" : "ROTATE  specify end ray") : planCopyArmed ? "COPY  drag selection from base to target" : "MOVE  drag selection";
+    case "fillet": return planFilletFirst ? "FILLET  click the second wall" : `FILLET  radius ${planFilletRadius.toFixed(3)} m, click the first wall`;
     case "navigate": return "PAN  drag to pan";
     default: return "Command";
   }
@@ -6581,6 +6631,14 @@ function planDirectPoint(text: string): boolean {
   const last = planChain.length ? planChain[planChain.length - 1] : planDrawStart;
   const pe = parsePointEntry(text, last);
   if (!pe) return false;
+  if (planMode === "fillet") {
+    if (pe.kind !== "distance") return false;
+    const rl = parseLength(text);
+    if (rl == null) { footerStatus("Invalid radius \u2014 type e.g. 300mm or 0.3"); return true; }
+    planFilletRadius = Math.min(rl, 1000);
+    footerStatus(`Fillet radius ${planFilletRadius.toFixed(3)} m \u2014 click the first wall near the end to keep`);
+    return true;
+  }
   if (planMode === "point" && pe.kind === "point") {
     void createAuthoredPoint(pe.x, pe.z);
     return true;
