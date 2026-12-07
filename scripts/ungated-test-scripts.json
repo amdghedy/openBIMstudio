@@ -1,0 +1,28 @@
+{
+  "_note": "test:* scripts that exist in package.json but are NOT in scripts/ci-unit-tests.mjs, so CI never runs them. Frozen baseline: a NEW unlisted test script fails the gate. Wire an entry into ci-unit-tests.mjs and delete it here; never add to this list.",
+  "scripts": [
+    "test:ai-local-models",
+    "test:ai-ollama-request",
+    "test:base-survey-command",
+    "test:bim-gaps-wiring",
+    "test:cad-rect-2d8",
+    "test:cad-selection-2d15",
+    "test:cad-table-2d7",
+    "test:georef-command",
+    "test:gis-crs-reprojection",
+    "test:gis-placement",
+    "test:gis-point-picking",
+    "test:ifc-authored-external-roundtrip",
+    "test:ifc-oom-explain",
+    "test:ifc-schema-coverage",
+    "test:ifc-split-progress",
+    "test:ifc-splitter-reads",
+    "test:inspector-live-refresh",
+    "test:mep-fitting-arms",
+    "test:native-ifc-proxy-warning",
+    "test:native-twin-linear",
+    "test:plan-extras-view",
+    "test:plan-graphics-toggles",
+    "test:point-coordinate-system"
+  ]
+}

@@ -42,11 +42,26 @@ const scripts = [
   "test:browser-recovery", "test:cad-dimension", "test:classification", "test:critical-workflow-pack-2", "test:digital-twin-capabilities", "test:family-creator-elevation", "test:family-creator-outline", "test:linkedin-publishing-config", "test:mep-calculation-basis", "test:mep-connectivity-index", "test:mep-ifc-reconstruction", "test:mep-protection-coordination", "test:mep-system-tree", "test:mesh-plan-deform", "test:native-twin-preserve-geometry", "test:param-geometry-sync", "test:qto-rules", "test:source-archive", "test:workflow-pack-11", "test:workflow-pack-12", "test:workflow-pack-13-14",
   "test:ai-agent", "test:ai-embeddings", "test:ai-evidence", "test:cad-block-edit-a9", "test:cad-dim-tools", "test:cad-draw-order", "test:cad-dynblock-a9", "test:cad-dynvalues-xdata", "test:cad-layout-plot-a20", "test:cad-space-add-a9", "test:cad-workspace", "test:critical-workflow-pack-10", "test:hatch-engine", "test:libredwg-toolkit", "test:mep-code-reference-checks", "test:mep-stored-connectors", "test:native-twin", "test:openings-chain", "test:pdf-svg-fill", "test:pdf-vector", "test:pick-arbiter", "test:worker-audit-x3",
   "verify:v70", "verify:v71", "verify:v72", "verify:v73", "verify:v68",
-  "test:project-activity", "test:model-activity", "test:transmittal-log", "test:titleblock-fields", "test:project-brief", "test:issue-deadlines", "test:issue-filters", "test:project-team", "test:team-workload",
+  "test:project-activity", "test:model-activity", "test:transmittal-log", "test:titleblock-fields", "test:project-brief", "test:issue-deadlines", "test:issue-filters", "test:overdue-issues", "test:project-team", "test:team-workload",
 ];
 
 const failed = [];
 const passed = [];
+
+// Ratchet: a test:* script that is in package.json but not listed above never runs in CI (a regression in it goes
+// unseen). The suites that were already unlisted are frozen in ungated-test-scripts.json; a NEW unlisted one fails.
+{
+  const listed = new Set(scripts);
+  const baseline = new Set(JSON.parse(readFileSync(join(root, "scripts", "ungated-test-scripts.json"), "utf8")).scripts);
+  const fresh = Object.keys(pkg.scripts || {}).filter((k) => k.startsWith("test:") && !listed.has(k) && !baseline.has(k));
+  for (const k of fresh) {
+    failed.push(k);
+    console.log(`UNWIRED  ${k} is a package.json test script that CI never runs: add it to the list in scripts/ci-unit-tests.mjs`);
+  }
+  const stale = [...baseline].filter((k) => listed.has(k) || !pkg.scripts?.[k]);
+  if (stale.length) console.log(`note: ${stale.length} entries in ungated-test-scripts.json are now wired or gone; remove them: ${stale.join(", ")}`);
+  console.log(`note: ${baseline.size} test scripts remain ungated (frozen baseline)`);
+}
 const skipped = [];
 
 for (const name of scripts) {
