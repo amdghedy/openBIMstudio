@@ -7825,21 +7825,26 @@ export async function filletWalls(
   const wb = elements.find((e) => e.id === bId);
   if (!wa || !wb || wa === wb) return { ok: false, reason: "Pick two different walls" };
   for (const w of [wa, wb]) {
-    if (w.type !== "wall" || !w.params.start || !w.params.end) return { ok: false, reason: "Fillet works on walls only" };
+    if (w.type !== "wall") return { ok: false, reason: "Fillet works on walls only" };
     if (Math.abs(Number((w.params as any).arcHeight ?? 0)) > 0.05) return { ok: false, reason: "Fillet works on straight walls (arc height 0)" };
     if (w.properties?.pinned) return { ok: false, reason: "A pinned wall cannot be filleted" };
   }
+  const sa = wa.params.start, ea = wa.params.end, sb = wb.params.start, eb = wb.params.end;
+  if (!sa || !ea || !sb || !eb) return { ok: false, reason: "Fillet works on walls only" };
   if ((wa.levelId ?? null) !== (wb.levelId ?? null)) return { ok: false, reason: "Walls on different levels cannot be filleted" };
   const res = planFilletTwoLines(
-    { ax: wa.params.start[0], az: wa.params.start[1], bx: wa.params.end[0], bz: wa.params.end[1], pickX: pickA.x, pickZ: pickA.z },
-    { ax: wb.params.start[0], az: wb.params.start[1], bx: wb.params.end[0], bz: wb.params.end[1], pickX: pickB.x, pickZ: pickB.z },
+    { ax: sa[0], az: sa[1], bx: ea[0], bz: ea[1], pickX: pickA.x, pickZ: pickA.z },
+    { ax: sb[0], az: sb[1], bx: eb[0], bz: eb[1], pickX: pickB.x, pickZ: pickB.z },
     radius,
   );
   if (!res.ok) return { ok: false, reason: res.reason };
   await history.transaction("Fillet walls", async () => {
-    for (const [w, tp, move] of [[wa, res.tanA, res.moveA], [wb, res.tanB, res.moveB]] as const) {
-      const key = move === "start" ? "start" : "end";
-      const before = [...w.params[key]] as [number, number];
+    const trims = [
+      { w: wa, key: res.moveA, tp: res.tanA, cur: res.moveA === "start" ? sa : ea },
+      { w: wb, key: res.moveB, tp: res.tanB, cur: res.moveB === "start" ? sb : eb },
+    ];
+    for (const { w, key, tp, cur } of trims) {
+      const before: [number, number] = [cur[0], cur[1]];
       const after: [number, number] = [tp.x, tp.z];
       pushHistory({
         label: "Fillet trim",
