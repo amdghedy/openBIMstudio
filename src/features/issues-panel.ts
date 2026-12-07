@@ -2,9 +2,10 @@
 import { confirmDialog } from "./form-modal";
 import { ctx } from "../core/context";
 import {
-  getIssues, createIssue, addComment, setStatus, setPriority, deleteIssue,
+  getIssues, createIssue, addComment, setStatus, setPriority, setAssignee, setDueDate, deleteIssue,
   goToViewpoint, getAuthor, setAuthor, onIssuesChanged,
 } from "../modules/issues/issues";
+import { describeDue, formatDueDateInput, isOverdue, parseDueDateInput } from "../modules/issues/deadlines";
 import { exportBCF, importBCF } from "../modules/issues/bcf";
 import type { Issue, IssueComment, IssuePriority, IssueStatus } from "../modules/issues/types";
 import { getCurrentProject } from "../modules/projects/projects";
@@ -117,6 +118,7 @@ function issueNode(issue: Issue) {
 
   const head = document.createElement("div");
   head.style.cssText = "display:flex;align-items:center;gap:8px;padding:8px;cursor:pointer";
+  head.setAttribute("data-issue-head", issue.id);
   const dot = document.createElement("span");
   dot.style.cssText = `width:9px;height:9px;border-radius:50%;flex:none;background:${STATUS_COLOR[issue.status]}`;
   const title = document.createElement("span");
@@ -139,7 +141,30 @@ function issueNode(issue: Issue) {
     img.onclick = (e) => { e.stopPropagation(); goToViewpoint(issue.viewpoint); };
     meta.appendChild(img);
   }
-  card.append(head, meta);
+  // Assignment line: its own row, so a long name and the deadline stay readable
+  // in a 310 px panel instead of fighting the author, date and thumbnail.
+  const assignLine = document.createElement("div");
+  assignLine.style.cssText = "display:flex;gap:6px;align-items:center;padding:0 8px 8px;font-size:10px";
+  if (issue.assignee) {
+    const who = document.createElement("span");
+    who.textContent = `→ ${issue.assignee}`;
+    who.title = `Assigned to ${issue.assignee}`;
+    who.setAttribute("data-issue-assignee", issue.id);
+    who.style.cssText = "opacity:.75;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1";
+    assignLine.appendChild(who);
+  }
+  const due = describeDue(issue);
+  if (due) {
+    const chip = document.createElement("span");
+    chip.textContent = due;
+    chip.setAttribute("data-issue-due", issue.id);
+    chip.style.cssText = `margin-inline-start:auto;white-space:nowrap;padding:1px 5px;border-radius:4px;font-weight:600;${isOverdue(issue)
+      ? "background:#7f1d1d;color:#fecaca"
+      : "background:#24252f;color:#cbd5e1"}`;
+    assignLine.appendChild(chip);
+  }
+  if (assignLine.childElementCount) { meta.style.paddingBottom = "2px"; card.append(head, meta, assignLine); }
+  else card.append(head, meta);
 
   if (!expanded) return card;
 
@@ -166,6 +191,26 @@ function issueNode(issue: Issue) {
     miniBtn("🗑", () => { void confirmDialog("Delete issue", `Delete issue "${issue.title}"?`).then((ok) => { if (ok) { deleteIssue(issue.id); renderHeader(); } }); }, "Delete issue"),
   );
   details.appendChild(btns);
+
+  // Assignment: BCF AssignedTo / DueDate have been in the model and the import
+  // and export paths all along; this is the panel's control over them.
+  const assignRow = document.createElement("div");
+  assignRow.style.cssText = "display:flex;gap:6px;align-items:center";
+  const whoIn = document.createElement("input");
+  whoIn.value = issue.assignee ?? "";
+  whoIn.placeholder = "Assignee…";
+  whoIn.setAttribute("aria-label", "Issue assignee");
+  whoIn.style.cssText = INP + ";flex:1";
+  whoIn.onchange = () => { setAssignee(issue.id, whoIn.value); renderBody(); };
+  const dueIn = document.createElement("input");
+  dueIn.type = "date";
+  dueIn.value = formatDueDateInput(issue.dueDate);
+  dueIn.setAttribute("aria-label", "Issue due date");
+  dueIn.title = "Due date";
+  dueIn.style.cssText = INP + ";flex:none;width:128px";
+  dueIn.onchange = () => { setDueDate(issue.id, parseDueDateInput(dueIn.value)); renderBody(); };
+  assignRow.append(whoIn, dueIn);
+  details.appendChild(assignRow);
 
   if (issue.comments.length) {
     const list = document.createElement("div");
