@@ -111,6 +111,48 @@ export function summarizeWorkload(
   };
 }
 
+export interface MemberIssueRow {
+  id: string;
+  title: string;
+  /** Whole days late, or null when the issue has no deadline or is not late. */
+  daysLate: number | null;
+  dueDate?: number;
+}
+
+/**
+ * The open issues one person carries, most late first, then by title. This is
+ * what the load number means: the panel can open a row and show the work itself
+ * instead of only counting it.
+ */
+export function memberIssues(
+  issues: readonly Issue[],
+  name: string,
+  now: number = Date.now(),
+): MemberIssueRow[] {
+  const key = nameKey(name);
+  const rows: MemberIssueRow[] = [];
+  for (const issue of issues) {
+    if (!isOpen(issue)) continue;
+    if (nameKey(String(issue.assignee ?? "")) !== key) continue;
+    rows.push({
+      id: issue.id,
+      title: String(issue.title ?? ""),
+      daysLate: isOverdue(issue, now) ? Math.max(1, Math.ceil((now - (issue.dueDate as number)) / 86_400_000)) : null,
+      dueDate: issue.dueDate,
+    });
+  }
+  return rows.sort((a, b) => (b.daysLate ?? -1) - (a.daysLate ?? -1) || a.title.localeCompare(b.title));
+}
+
+/** "3 d late" / "due 2026-12-20" / "no deadline". */
+export function describeMemberIssue(row: MemberIssueRow): string {
+  if (row.daysLate) return `${row.daysLate} d late`;
+  if (row.dueDate && Number.isFinite(row.dueDate)) {
+    return `due ${new Date(row.dueDate).toISOString().slice(0, 10)}`;
+  }
+  return "no deadline";
+}
+
 /** "3 open · 1 late", or "no open issues". Late work is called out on its own. */
 export function describeMemberLoad(m: MemberWorkload): string {
   if (!m.open) return "no open issues";

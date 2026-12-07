@@ -17,8 +17,10 @@ import {
 } from "../modules/projects/team";
 import type { TeamMember } from "../modules/projects/types";
 import {
+  describeMemberIssue,
   describeMemberLoad,
   describeWorkloadNotes,
+  memberIssues,
   summarizeWorkload,
   type WorkloadSummary,
 } from "../modules/projects/workload";
@@ -58,8 +60,8 @@ function rowsHtml(load: WorkloadSummary): string {
       const loadColor = row && row.late ? "#fca5a5" : "#94a3b8";
       return `<div data-team-row="${esc(m.id)}" style="display:flex; gap:10px; align-items:center; padding:7px 0; border-bottom:1px solid #334155; font-size:13px;">
         <span data-team-name="${esc(m.id)}" style="flex:1; color:#e2e8f0;">${esc(m.name)}</span>
-        <span data-team-load="${esc(m.id)}" title="Open issues assigned to ${esc(m.name)}, and how many are past their due date"
-          style="font-size:11px; color:${loadColor}; white-space:nowrap;">${esc(label)}</span>
+        <button data-team-load="${esc(m.id)}" data-team-toggle="${esc(m.id)}" title="Show the open issues assigned to ${esc(m.name)}"
+          style="background:transparent; border:none; padding:0; cursor:${row && row.open ? "pointer" : "default"}; font-size:11px; color:${loadColor}; white-space:nowrap; text-decoration:${row && row.open ? "underline dotted" : "none"};">${esc(label)}</button>
         <span style="display:inline-block; padding:1px 7px; border-radius:4px; font-size:10px; font-weight:700; text-transform:uppercase; background:${c.bg}; color:${c.fg};">${esc(m.role)}</span>
         <select data-team-role="${esc(m.id)}" aria-label="Role for ${esc(m.name)}"
           style="background:#0f172a; color:#e2e8f0; border:1px solid #334155; border-radius:6px; padding:3px 6px; font-size:12px;">
@@ -67,7 +69,8 @@ function rowsHtml(load: WorkloadSummary): string {
         </select>
         <button data-team-remove="${esc(m.id)}" title="Remove ${esc(m.name)} from the project team"
           style="background:transparent; border:none; color:#94a3b8; font-size:16px; cursor:pointer;">&times;</button>
-      </div>`;
+      </div>
+      <div data-team-issues="${esc(m.id)}" style="display:none; padding:0 0 8px 12px; border-bottom:1px solid #334155;"></div>`;
     })
     .join("");
 }
@@ -143,7 +146,34 @@ export function openTeamPanel(): void {
     bindRows();
   };
 
+  const fillIssues = (id: string, detail: HTMLElement) => {
+    const member = listTeam().find((m) => m.id === id);
+    if (!member) return;
+    const rows = memberIssues(getIssues(), member.name);
+    detail.innerHTML = rows.length
+      ? rows
+          .map(
+            (r) =>
+              '<div style="display:flex; gap:10px; font-size:12px; color:#cbd5e1; padding:2px 0;">' +
+              '<span style="flex:1;">' + esc(r.title) + '</span>' +
+              '<span style="color:' + (r.daysLate ? "#fca5a5" : "#94a3b8") + ';">' + esc(describeMemberIssue(r)) + '</span>' +
+              '</div>',
+          )
+          .join("")
+      : '<div style="font-size:12px; color:#94a3b8;">No open issue is assigned to ' + esc(member.name) + '.</div>';
+  };
+
   const bindRows = () => {
+    host?.querySelectorAll<HTMLButtonElement>("[data-team-toggle]").forEach((btn) => {
+      btn.onclick = () => {
+        const id = btn.getAttribute("data-team-toggle") ?? "";
+        const detail = host?.querySelector<HTMLElement>('[data-team-issues="' + id + '"]');
+        if (!detail) return;
+        const open = detail.style.display !== "none";
+        detail.style.display = open ? "none" : "block";
+        if (!open) fillIssues(id, detail);
+      };
+    });
     host?.querySelectorAll<HTMLButtonElement>("[data-team-remove]").forEach((btn) => {
       btn.onclick = () => {
         const id = btn.getAttribute("data-team-remove") ?? "";

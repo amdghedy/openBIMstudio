@@ -9,8 +9,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  describeMemberIssue,
   describeMemberLoad,
   describeWorkloadNotes,
+  memberIssues,
   summarizeWorkload,
 } from "../src/modules/projects/workload";
 
@@ -62,14 +64,43 @@ assert.equal(
 );
 assert.equal(describeWorkloadNotes(summarizeWorkload([], [], NOW)), null, "nothing to say on an empty project");
 
+// A roster row opens the work behind the number: the same open issues, most late first.
+assert.deepEqual(
+  memberIssues(issues, "Sara Fathy", NOW).map((r) => [r.id, r.daysLate]),
+  [
+    ["a", 6],
+    ["b", null],
+  ],
+  "the two open issues of one person, the late one first, case and spacing folded",
+);
+assert.deepEqual(
+  memberIssues(issues, "Amr Hassan", NOW).map((r) => r.id),
+  ["c"],
+  "a closed issue is not work a person is carrying",
+);
+assert.deepEqual(memberIssues(issues, "Nadia Salem", NOW), [], "an idle roster member has an empty list, not an error");
+assert.equal(
+  describeMemberIssue(memberIssues(issues, "Sara Fathy", NOW)[0]),
+  "6 d late",
+  "lateness is spelled out the way the row does it",
+);
+assert.equal(
+  describeMemberIssue(memberIssues(issues, "Sara Fathy", NOW)[1]),
+  "due 2026-12-20",
+  "an issue that is not late shows its due date",
+);
+assert.equal(describeMemberIssue({ id: "x", title: "x", daysLate: null }), "no deadline", "no due date says so");
+
 // The panel must use this module rather than recounting for itself.
 const panel = readFileSync(new URL("../src/features/team-panel.ts", import.meta.url), "utf8");
 assert.ok(panel.includes("summarizeWorkload(listTeam(), getIssues()"), "the panel reads the shared summary");
 assert.ok(panel.includes("data-team-load"), "each roster row carries its load");
 assert.ok(panel.includes("obs-team-load-note"), "the footer shows the unassigned and off-roster lines");
+assert.ok(panel.includes("data-team-toggle"), "the load number is a control, not a dead label");
+assert.ok(panel.includes("data-team-issues"), "each row has somewhere to show its issues");
 
 // Lateness is the issues panel's rule, not a second opinion.
 const workloadSrc = readFileSync(new URL("../src/modules/projects/workload.ts", import.meta.url), "utf8");
 assert.ok(workloadSrc.includes('from "../issues/deadlines"'), "lateness comes from the shared deadline rule");
 
-console.log("team-workload: 12 assertions passed");
+console.log("team-workload: 18 assertions passed");
