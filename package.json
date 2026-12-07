@@ -551,6 +551,7 @@
     "test:issue-filters": "tsx tests/issue-filters.test.ts",
     "test:overdue-issues": "tsx tests/overdue-issues.test.ts",
     "test:revision-history": "tsx tests/revision-history.test.ts",
+    "test:revision-tool": "tsx tests/revision-tool.test.ts",
     "test:team-workload": "tsx tests/team-workload.test.ts",
     "test:project-team": "tsx tests/project-team.test.ts"
   },
