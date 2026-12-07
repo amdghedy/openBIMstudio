@@ -1,0 +1,131 @@
+/**
+ * Late issues panel — the issues past their due date, named.
+ *
+ * The project brief counts late issues ("2 overdue") but cannot name them, so
+ * the only answer to "what is late, and who owns it" used to be a number. This
+ * panel shows the same rows the assistant reads through the
+ * `list_overdue_issues` tool: title, owner and how many days late, most late
+ * first.
+ *
+ * Deterministic: no model is called, so it works with no API key, and the
+ * lateness rule is the issues panel's own, so a row here can never disagree
+ * with the red chip on a card.
+ */
+import { registerCommand } from "./command-palette";
+import { OVERDUE_MAX_ROWS, summarizeOverdue, type OverdueSummary } from "../modules/issues/deadlines-summary";
+
+const PANEL_ID = "obs-late-issues-modal";
+
+function ensurePanel(): HTMLElement {
+  let el = document.getElementById(PANEL_ID);
+  if (el) return el;
+  el = document.createElement("div");
+  el.id = PANEL_ID;
+  el.style.cssText = [
+    "position:fixed", "inset:0", "display:none", "align-items:center", "justify-content:center",
+    "background:rgba(4,6,12,.55)", "z-index:10050",
+  ].join(";");
+  document.body.appendChild(el);
+  return el;
+}
+
+export function closeLateIssues(): void {
+  const el = document.getElementById(PANEL_ID);
+  if (el) el.style.display = "none";
+}
+
+function renderText(summary: OverdueSummary): string {
+  if (!summary.total) return "No issue is past its due date.";
+  const lines = summary.rows.map((r, i) => {
+    const who = r.assignee ?? "unassigned";
+    return `${String(i + 1).padStart(2, " ")}. ${r.title} — ${who}, ${r.daysLate} d late`;
+  });
+  const head =
+    summary.total === 1
+      ? "1 issue is past its due date."
+      : `${summary.total} issues are past their due date.`;
+  const tail = summary.truncated
+    ? `\n\nShowing the ${summary.rows.length} latest-due of ${summary.total} (cap ${OVERDUE_MAX_ROWS}).`
+    : "";
+  return `${head}\n\n${lines.join("\n")}${tail}`;
+}
+
+export async function openLateIssues(): Promise<void> {
+  const root = ensurePanel();
+  root.style.display = "flex";
+  root.innerHTML = `
+    <div style="width:min(680px,94vw); max-height:86vh; overflow:auto; background:#151821; color:#e8eaf0; border:1px solid #2a2e3a; border-radius:12px; box-shadow:0 24px 60px rgba(0,0,0,.6); font:13px system-ui,sans-serif;">
+      <div style="display:flex; align-items:center; gap:10px; padding:12px 16px; border-bottom:1px solid #2a2e3a; background:#11141c;">
+        <strong style="font-size:14px;">Late issues</strong>
+        <span style="color:#94a3b8;">open issues past their due date, most late first</span>
+        <button id="obs-late-close" style="margin-inline-start:auto; background:transparent; border:none; color:#94a3b8; font-size:20px; cursor:pointer;">&times;</button>
+      </div>
+      <div style="padding:14px 16px;">
+        <pre id="obs-late-issues-text" style="margin:0; padding:12px; background:#0d1017; border:1px solid #242938; border-radius:8px; color:#cbd5e1; font:12.5px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace; white-space:pre-wrap;">Reading the issues…</pre>
+        <div style="display:flex; gap:8px; margin-top:12px;">
+          <button id="obs-late-copy" style="background:#0f766e; color:#f8fafc; border:none; padding:7px 14px; border-radius:6px; cursor:pointer; font-size:13px; font-weight:600;">Copy</button>
+          <button id="obs-late-refresh" style="background:#334155; color:#f8fafc; border:none; padding:7px 14px; border-radius:6px; cursor:pointer; font-size:13px;">Refresh</button>
+          <span id="obs-late-note" style="color:#94a3b8; align-self:center;"></span>
+        </div>
+        <div style="margin-top:12px; color:#94a3b8; line-height:1.6;">
+          Deterministic: no model is called. The AI assistant reads the same rows through its
+          <code>list_overdue_issues</code> tool, so "what is late and who owns it" is answered from this list.
+        </div>
+      </div>
+    </div>`;
+
+  const textEl = root.querySelector("#obs-late-issues-text") as HTMLElement;
+  const noteEl = root.querySelector("#obs-late-note") as HTMLElement;
+
+  const load = async () => {
+    textEl.textContent = "Reading the issues…";
+    try {
+      const issuesMod = await import("../modules/issues/issues");
+      const issues = (issuesMod.getIssues?.() ?? []) as Parameters<typeof summarizeOverdue>[0];
+      textEl.textContent = renderText(summarizeOverdue(issues));
+    } catch (e) {
+      textEl.textContent = `Could not read the issues: ${e instanceof Error ? e.message : String(e)}`;
+    }
+  };
+
+  root.querySelector("#obs-late-close")?.addEventListener("click", closeLateIssues);
+  root.querySelector("#obs-late-refresh")?.addEventListener("click", () => { noteEl.textContent = ""; void load(); });
+  root.querySelector("#obs-late-copy")?.addEventListener("click", async () => {
+    const text = textEl.textContent ?? "";
+    try {
+      await navigator.clipboard.writeText(text);
+      noteEl.textContent = "Copied.";
+    } catch {
+      try {
+        const range = document.createRange();
+        range.selectNodeContents(textEl);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(range);
+        noteEl.textContent = "Selected — press Ctrl+C.";
+      } catch {
+        noteEl.textContent = "Copy unavailable.";
+      }
+    }
+  });
+
+  void load();
+}
+
+export function setupLateIssuesPanel(): void {
+  try {
+    registerCommand({
+      id: "issues.late",
+      label: "Issues — Late (past due)",
+      category: "Issues",
+      hint: "The issues past their due date, with owner and days late",
+      run: () => { void openLateIssues(); },
+    });
+  } catch {
+    /* command palette deferred */
+  }
+}
+
+// Self-registering: this module is imported for its command, so it must work
+// whether or not boot reaches a setup call.
+if (typeof document !== "undefined") setupLateIssuesPanel();

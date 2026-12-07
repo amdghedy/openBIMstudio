@@ -3001,6 +3001,15 @@
       "verifiedScenarios": []
     },
     {
+      "id": "issues.late",
+      "name": "Issues — Late (past due)",
+      "discipline": "Issues",
+      "module": "src/features/late-issues-panel.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
       "id": "level.activate.*",
       "name": "Dynamic commands (level.activate.*)",
       "discipline": "Levels",
