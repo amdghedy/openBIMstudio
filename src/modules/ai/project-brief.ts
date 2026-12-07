@@ -12,7 +12,7 @@ import {
   type ProjectBriefFacts,
 } from "./project-brief-format";
 
-export { countElementTypes, formatProjectBrief, briefFactsForTool } from "./project-brief-format";
+export { countElementTypes, formatProjectBrief, briefFactsForTool, briefFileName } from "./project-brief-format";
 export type { ProjectBriefFacts } from "./project-brief-format";
 
 function empty(): ProjectBriefFacts {

@@ -10,7 +10,7 @@
  * It is deterministic: no model is called, so it works with no API key and it
  * says exactly what the project holds.
  */
-import { collectProjectBrief, formatProjectBrief } from "../modules/ai/project-brief";
+import { briefFileName, collectProjectBrief, formatProjectBrief, type ProjectBriefFacts } from "../modules/ai/project-brief";
 import { registerCommand } from "./command-palette";
 
 const PANEL_ID = "obs-project-brief-modal";
@@ -52,6 +52,7 @@ export async function openProjectBrief(): Promise<void> {
         <pre id="obs-brief-text" style="margin:0; padding:12px; background:#0d1017; border:1px solid #242938; border-radius:8px; color:#cbd5e1; font:12.5px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace; white-space:pre-wrap;">Reading the project…</pre>
         <div style="display:flex; gap:8px; margin-top:12px;">
           <button id="obs-brief-copy" style="background:#0f766e; color:#f8fafc; border:none; padding:7px 14px; border-radius:6px; cursor:pointer; font-size:13px; font-weight:600;">Copy</button>
+          <button id="obs-brief-save" style="background:#334155; color:#f8fafc; border:none; padding:7px 14px; border-radius:6px; cursor:pointer; font-size:13px;">Save .txt</button>
           <button id="obs-brief-refresh" style="background:#334155; color:#f8fafc; border:none; padding:7px 14px; border-radius:6px; cursor:pointer; font-size:13px;">Refresh</button>
           <span id="obs-brief-note" style="color:#94a3b8; align-self:center;"></span>
         </div>
@@ -65,10 +66,13 @@ export async function openProjectBrief(): Promise<void> {
   const textEl = root.querySelector("#obs-brief-text") as HTMLElement;
   const noteEl = root.querySelector("#obs-brief-note") as HTMLElement;
 
+  let lastFacts: ProjectBriefFacts | null = null;
+
   const load = async () => {
     textEl.textContent = "Reading the project…";
     try {
       const facts = await collectProjectBrief();
+      lastFacts = facts;
       textEl.textContent = formatProjectBrief(facts);
     } catch (e) {
       textEl.textContent = `Could not read the project: ${e instanceof Error ? e.message : String(e)}`;
@@ -77,6 +81,29 @@ export async function openProjectBrief(): Promise<void> {
 
   root.querySelector("#obs-brief-close")?.addEventListener("click", closeProjectBrief);
   root.querySelector("#obs-brief-refresh")?.addEventListener("click", () => { noteEl.textContent = ""; void load(); });
+  root.querySelector("#obs-brief-save")?.addEventListener("click", () => {
+    const text = textEl.textContent ?? "";
+    if (!text.trim()) {
+      noteEl.textContent = "Nothing to save yet.";
+      return;
+    }
+    const name = briefFileName(lastFacts?.project.name ?? "");
+    try {
+      const url = URL.createObjectURL(new Blob([`${text}\n`], { type: "text/plain;charset=utf-8" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      noteEl.textContent = `Saved ${name}.`;
+    } catch (e) {
+      noteEl.textContent = `Could not save: ${e instanceof Error ? e.message : String(e)}`;
+    }
+  });
+
   root.querySelector("#obs-brief-copy")?.addEventListener("click", async () => {
     const text = textEl.textContent ?? "";
     try {
