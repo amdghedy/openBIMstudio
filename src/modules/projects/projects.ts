@@ -405,6 +405,13 @@ export async function saveProject(silent = false) {
       current.transmittals = tl.serializeTransmittals();
     } catch (e) { console.warn("[projects] transmittal log snapshot failed", e); }
 
+    // Project team: the roster is project data too, so a project opened on
+    // another machine keeps the people its issues are assigned to.
+    try {
+      const team = await import("./team");
+      current.team = team.serializeTeam();
+    } catch (e) { console.warn("[projects] team snapshot failed", e); }
+
     // Documentation system: view templates + view bindings, revisions +
     // clouds travel with the project (previously localStorage-only, so a
     // project moved between machines lost all of them).
@@ -913,6 +920,11 @@ export async function openProject(id: string) {
       const tl = await import("../sheets/transmittal-log");
       tl.loadTransmittalsFromProject(doc.transmittals);
     } catch (e) { console.warn("[projects] transmittal log restore failed", e); }
+    try {
+      const team = await import("./team");
+      const kept = team.loadTeamFromProject((doc as any).team);
+      if (kept) console.log(`[projects] restored project team: ${kept} member(s)`);
+    } catch (e) { console.warn("[projects] team restore failed", e); }
     // Documentation system: view templates + bindings, revisions + clouds
     // back into their stores. A malformed section is repaired entry by
     // entry (never throws); drops are logged, not silently swallowed.
