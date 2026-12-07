@@ -1519,7 +1519,7 @@ let planMirrorArmed = false;
 // Offset tool: select line elements, click once; copies are placed on the clicked side at the click distance.
 let planOffsetArmed = false;
 let planFilletFirst: { id: string; x: number; z: number } | null = null;
-let planFilletRadius = 0.3;
+let planFilletRadius = 0.6;
 let planArrayArmed = false;
 let planArrayStart: { x: number; z: number } | null = null;
 const PLAN_ARRAY_COPIES = 3;
@@ -6922,7 +6922,7 @@ function ensurePlanCommandLine(): PlanCommandLine {
   planCmdLine = createPlanCommandLine({
     run: runPlanCommand,
     point: planDirectPoint,
-    isDrawing: () => planMode === "linear" || planMode === "point",
+    isDrawing: () => planMode === "linear" || planMode === "point" || planMode === "fillet",
     promptText: planPrompt,
     cancelAll: () => { if (!cancelAllPlan()) footerStatus("Nothing to cancel"); },
   });
