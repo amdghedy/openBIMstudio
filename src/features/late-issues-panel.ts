@@ -1,5 +1,5 @@
 /**
- * Late issues panel — the issues past their due date, named.
+ * Late issues panel — the issues past their due date, named, and handed out.
  *
  * The project brief counts late issues ("2 overdue") but cannot name them, so
  * the only answer to "what is late, and who owns it" used to be a number. This
@@ -7,11 +7,17 @@
  * `list_overdue_issues` tool: title, owner and how many days late, most late
  * first.
  *
+ * Reading the list was the end of the road: the one thing a project manager
+ * does next with late work is give it to somebody. Each row carries the roster
+ * as a picker, so the assignment happens where the problem is seen. The text
+ * block above stays exactly what the assistant reads.
+ *
  * Deterministic: no model is called, so it works with no API key, and the
  * lateness rule is the issues panel's own, so a row here can never disagree
  * with the red chip on a card.
  */
 import { registerCommand } from "./command-palette";
+import { listTeam } from "../modules/projects/team";
 import { OVERDUE_MAX_ROWS, summarizeOverdue, type OverdueSummary } from "../modules/issues/deadlines-summary";
 
 const PANEL_ID = "obs-late-issues-modal";
@@ -32,6 +38,11 @@ function ensurePanel(): HTMLElement {
 export function closeLateIssues(): void {
   const el = document.getElementById(PANEL_ID);
   if (el) el.style.display = "none";
+}
+
+function escAttr(s: string): string {
+  return String(s ?? "").replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" } as Record<string, string>)[c]);
 }
 
 function renderText(summary: OverdueSummary): string {
@@ -61,6 +72,7 @@ export async function openLateIssues(): Promise<void> {
         <button id="obs-late-close" style="margin-inline-start:auto; background:transparent; border:none; color:#94a3b8; font-size:20px; cursor:pointer;">&times;</button>
       </div>
       <div style="padding:14px 16px;">
+        <div id="obs-late-actions" style="margin-top:12px; display:flex; flex-direction:column; gap:6px;"></div>
         <pre id="obs-late-issues-text" style="margin:0; padding:12px; background:#0d1017; border:1px solid #242938; border-radius:8px; color:#cbd5e1; font:12.5px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace; white-space:pre-wrap;">Reading the issues…</pre>
         <div style="display:flex; gap:8px; margin-top:12px;">
           <button id="obs-late-copy" style="background:#0f766e; color:#f8fafc; border:none; padding:7px 14px; border-radius:6px; cursor:pointer; font-size:13px; font-weight:600;">Copy</button>
@@ -76,15 +88,74 @@ export async function openLateIssues(): Promise<void> {
 
   const textEl = root.querySelector("#obs-late-issues-text") as HTMLElement;
   const noteEl = root.querySelector("#obs-late-note") as HTMLElement;
+  const actionsEl = root.querySelector("#obs-late-actions") as HTMLElement;
+
+  /**
+   * One picker per late issue, filled from the project roster. Assigning here
+   * is the same call the issue card makes, so the card and this list cannot
+   * disagree about who owns the work.
+   */
+  const renderActions = (rows: Array<{ id: string; title: string; assignee?: string }>) => {
+    const team = listTeam();
+    if (!rows.length) {
+      actionsEl.innerHTML = "";
+      return;
+    }
+    if (!team.length) {
+      actionsEl.innerHTML =
+        '<div style="font-size:12px; color:#94a3b8;">Nobody is on the project team yet. ' +
+        'Add the people who can own this work in "Project — Team &amp; roles", then reopen this list.</div>';
+      return;
+    }
+    actionsEl.innerHTML = rows
+      .map((r, i) => {
+        const opts =
+          '<option value="">Unassigned</option>' +
+          team
+            .map(
+              (m) =>
+                '<option value="' + escAttr(m.name) + '"' + (m.name === r.assignee ? " selected" : "") + '>' +
+                escAttr(m.name) + " · " + escAttr(m.role) + "</option>",
+            )
+            .join("");
+        return (
+          '<div style="display:flex; gap:8px; align-items:center; font-size:12px; color:#cbd5e1;">' +
+          '<span style="min-width:18px; color:#64748b;">' + (i + 1) + '.</span>' +
+          '<span style="flex:1;">' + escAttr(r.title) + '</span>' +
+          '<select data-late-assign="' + escAttr(r.id) + '" aria-label="Assign ' + escAttr(r.title) + '" ' +
+          'style="background:#1e293b; color:#f8fafc; border:1px solid #334155; border-radius:6px; padding:3px 6px; font-size:12px;">' +
+          opts +
+          "</select></div>"
+        );
+      })
+      .join("");
+    actionsEl.querySelectorAll<HTMLSelectElement>("[data-late-assign]").forEach((sel) => {
+      sel.onchange = async () => {
+        const id = sel.getAttribute("data-late-assign") ?? "";
+        const name = sel.value;
+        try {
+          const issuesMod = await import("../modules/issues/issues");
+          issuesMod.setAssignee(id, name);
+          noteEl.textContent = name ? `Assigned to ${name}.` : "Assignee cleared.";
+          void load();
+        } catch (e) {
+          noteEl.textContent = `Could not assign: ${e instanceof Error ? e.message : String(e)}`;
+        }
+      };
+    });
+  };
 
   const load = async () => {
     textEl.textContent = "Reading the issues…";
     try {
       const issuesMod = await import("../modules/issues/issues");
       const issues = (issuesMod.getIssues?.() ?? []) as Parameters<typeof summarizeOverdue>[0];
-      textEl.textContent = renderText(summarizeOverdue(issues));
+      const summary = summarizeOverdue(issues);
+      textEl.textContent = renderText(summary);
+      renderActions(summary.rows as Array<{ id: string; title: string; assignee?: string }>);
     } catch (e) {
       textEl.textContent = `Could not read the issues: ${e instanceof Error ? e.message : String(e)}`;
+      actionsEl.innerHTML = "";
     }
   };
 
