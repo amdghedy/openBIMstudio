@@ -15,6 +15,7 @@ import {
   memberIssues,
   offRosterCandidates,
   summarizeWorkload,
+  unassignedIssues,
 } from "../src/modules/projects/workload";
 
 const NOW = new Date(2026, 11, 7, 12, 0, 0).getTime(); // 2026-12-07 12:00 local
@@ -96,6 +97,17 @@ assert.equal(describeMemberIssue({ id: "x", title: "x", daysLate: null }), "no d
 assert.deepEqual(offRosterCandidates(summary), ["Khaled Mostafa"], "off-roster names are offered, most open work first");
 assert.deepEqual(offRosterCandidates(summarizeWorkload(team, [issues[0]], NOW)), [], "a clean project offers nothing to add");
 
+// The footer also counts work nobody owns; that count opens the same way.
+assert.deepEqual(
+  unassignedIssues(issues, NOW).map((r) => [r.id, r.daysLate]),
+  [
+    ["e", 4],
+    ["f", null],
+  ],
+  "the unassigned open issues, the late one first",
+);
+assert.deepEqual(unassignedIssues([issues[0]], NOW), [], "work with an assignee is not unassigned");
+
 // The panel must use this module rather than recounting for itself.
 const panel = readFileSync(new URL("../src/features/team-panel.ts", import.meta.url), "utf8");
 assert.ok(panel.includes("summarizeWorkload(listTeam(), getIssues()"), "the panel reads the shared summary");
@@ -105,9 +117,11 @@ assert.ok(panel.includes("data-team-toggle"), "the load number is a control, not
 assert.ok(panel.includes("data-team-issues"), "each row has somewhere to show its issues");
 assert.ok(panel.includes("data-offroster-add"), "an off-roster name is a control, not just a word in the footer");
 assert.ok(panel.includes("obs-team-add-names"), "the off-roster offers have their own line");
+assert.ok(panel.includes("data-unassigned-toggle"), "the unassigned count is a control too");
+assert.ok(panel.includes("obs-team-unassigned"), "the unassigned list has somewhere to open");
 
 // Lateness is the issues panel's rule, not a second opinion.
 const workloadSrc = readFileSync(new URL("../src/modules/projects/workload.ts", import.meta.url), "utf8");
 assert.ok(workloadSrc.includes('from "../issues/deadlines"'), "lateness comes from the shared deadline rule");
 
-console.log("team-workload: 22 assertions passed");
+console.log("team-workload: 27 assertions passed");

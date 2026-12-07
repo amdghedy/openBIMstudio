@@ -124,6 +124,21 @@ export interface MemberIssueRow {
  * what the load number means: the panel can open a row and show the work itself
  * instead of only counting it.
  */
+function toRow(issue: Issue, now: number): MemberIssueRow {
+  const late = isOverdue(issue, now);
+  return {
+    id: issue.id,
+    title: String(issue.title ?? ""),
+    daysLate: late ? Math.max(1, Math.ceil((now - (issue.dueDate as number)) / 86_400_000)) : null,
+    dueDate: issue.dueDate,
+  };
+}
+
+/** Most late first, then by title: the same order for every list in the panel. */
+function byLateness(a: MemberIssueRow, b: MemberIssueRow): number {
+  return (b.daysLate ?? -1) - (a.daysLate ?? -1) || a.title.localeCompare(b.title);
+}
+
 export function memberIssues(
   issues: readonly Issue[],
   name: string,
@@ -134,14 +149,21 @@ export function memberIssues(
   for (const issue of issues) {
     if (!isOpen(issue)) continue;
     if (nameKey(String(issue.assignee ?? "")) !== key) continue;
-    rows.push({
-      id: issue.id,
-      title: String(issue.title ?? ""),
-      daysLate: isOverdue(issue, now) ? Math.max(1, Math.ceil((now - (issue.dueDate as number)) / 86_400_000)) : null,
-      dueDate: issue.dueDate,
-    });
+    rows.push(toRow(issue, now));
   }
-  return rows.sort((a, b) => (b.daysLate ?? -1) - (a.daysLate ?? -1) || a.title.localeCompare(b.title));
+  return rows.sort(byLateness);
+}
+
+/**
+ * The open issues nobody owns. The footer already counts them; this is the list
+ * behind the count, so the work can be read and handed out instead of only
+ * reported as a number.
+ */
+export function unassignedIssues(issues: readonly Issue[], now: number = Date.now()): MemberIssueRow[] {
+  return issues
+    .filter((issue) => isOpen(issue) && !String(issue.assignee ?? "").trim())
+    .map((issue) => toRow(issue, now))
+    .sort(byLateness);
 }
 
 /** "3 d late" / "due 2026-12-20" / "no deadline". */
