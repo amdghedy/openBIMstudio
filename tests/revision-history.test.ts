@@ -8,6 +8,7 @@
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { projectExportFileName } from "../src/modules/projects/export-name";
 import {
   describeRevision,
   formatRevisionHistory,
@@ -77,5 +78,12 @@ assert.ok(text.includes("First issue"), "the description is carried into the tex
 const panel = readFileSync(new URL("../src/features/revision-history-panel.ts", import.meta.url), "utf8");
 assert.ok(panel.includes("summarizeRevisions(listAllRevisions(), listSheets())"), "the panel reads the shared summary");
 assert.ok(panel.includes('id: "drawings.revisionHistory"'), "a palette command opens it");
+assert.ok(panel.includes('id="obs-rev-save"'), "the history can be saved as a file, not only copied");
+assert.ok(panel.includes('projectExportFileName(projectName, "revisions")'), "the saved name comes from the shared helper");
+assert.equal(
+  projectExportFileName("Tower A", "revisions", new Date(2026, 11, 7)),
+  "tower-a-revisions-2026-12-07.txt",
+  "the file says which project and which day it describes",
+);
 
-console.log("revision-history: 13 assertions passed");
+console.log("revision-history: 16 assertions passed");

@@ -14,6 +14,8 @@
  * and safe for the assistant to reuse. Collection lives in ./project-brief.
  */
 
+import { projectExportFileName } from "../projects/export-name";
+
 export interface ProjectBriefFacts {
   project: { name: string; units: string; status: string };
   model: { elements: number; byType: Array<[string, number]> };
@@ -120,19 +122,8 @@ export function briefFactsForTool(f: ProjectBriefFacts): Record<string, unknown>
  *
  * A person who quotes the brief in an email usually also wants to attach it,
  * and the attachment should say which project and which day it describes
- * without anyone retyping that. Slugged to [a-z0-9-] so the same name works on
- * Windows, macOS and a phone.
+ * without anyone retyping that.
  */
 export function briefFileName(projectName: string, at: Date = new Date()): string {
-  const slug =
-    String(projectName ?? "")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "") || "project";
-  const ymd = [
-    at.getFullYear(),
-    String(at.getMonth() + 1).padStart(2, "0"),
-    String(at.getDate()).padStart(2, "0"),
-  ].join("-");
-  return `${slug}-brief-${ymd}.txt`;
+  return projectExportFileName(projectName, "brief", at);
 }

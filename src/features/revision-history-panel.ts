@@ -3,8 +3,9 @@
  *
  * Revisions were recorded (the drawing register records one per sheet, and bumps
  * labels) but nothing showed them: no sequence, no issuer or approver, no list of
- * the sheets a revision covered. This panel shows exactly that, newest first, and
- * copies out as text for a transmittal cover or an email.
+ * the sheets a revision covered. This panel shows exactly that, newest first,
+ * copies out as text for a transmittal cover or an email, and saves the same
+ * text as a file named after the project and the day.
  *
  * Deterministic: no model is called, and the rows come from the same store the
  * drawing register writes, so the panel cannot disagree with what was recorded.
@@ -12,6 +13,8 @@
 import { listAllRevisions } from "../modules/revisions/model";
 import { formatRevisionHistory, summarizeRevisions } from "../modules/revisions/history";
 import { listSheets } from "../modules/sheets/sheets";
+import { getCurrentProject } from "../modules/projects/projects";
+import { projectExportFileName } from "../modules/projects/export-name";
 import { registerCommand } from "./command-palette";
 
 const PANEL_ID = "obs-revision-history-modal";
@@ -48,6 +51,7 @@ export function openRevisionHistory(): void {
         <pre id="obs-rev-history-text" style="margin:0; padding:12px; background:#0d1017; border:1px solid #242938; border-radius:8px; color:#cbd5e1; font:12.5px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace; white-space:pre-wrap;">Reading the revisions…</pre>
         <div style="display:flex; gap:8px; margin-top:12px;">
           <button id="obs-rev-copy" style="background:#0f766e; color:#f8fafc; border:none; padding:7px 14px; border-radius:6px; cursor:pointer; font-size:13px; font-weight:600;">Copy</button>
+          <button id="obs-rev-save" style="background:#334155; color:#f8fafc; border:none; padding:7px 14px; border-radius:6px; cursor:pointer; font-size:13px;">Save .txt</button>
           <button id="obs-rev-refresh" style="background:#334155; color:#f8fafc; border:none; padding:7px 14px; border-radius:6px; cursor:pointer; font-size:13px;">Refresh</button>
           <span id="obs-rev-note" style="color:#94a3b8; align-self:center;"></span>
         </div>
@@ -73,6 +77,35 @@ export function openRevisionHistory(): void {
 
   root.querySelector("#obs-rev-close")?.addEventListener("click", closeRevisionHistory);
   root.querySelector("#obs-rev-refresh")?.addEventListener("click", () => { noteEl.textContent = ""; load(); });
+  root.querySelector("#obs-rev-save")?.addEventListener("click", () => {
+    const text = textEl.textContent ?? "";
+    if (!text.trim()) {
+      noteEl.textContent = "Nothing to save yet.";
+      return;
+    }
+    let projectName = "";
+    try {
+      projectName = String((getCurrentProject() as { name?: string } | null)?.name ?? "");
+    } catch {
+      /* no open project: the helper falls back to a neutral name */
+    }
+    const name = projectExportFileName(projectName, "revisions");
+    try {
+      const url = URL.createObjectURL(new Blob([`${text}\n`], { type: "text/plain;charset=utf-8" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      noteEl.textContent = `Saved ${name}.`;
+    } catch (e) {
+      noteEl.textContent = `Could not save: ${e instanceof Error ? e.message : String(e)}`;
+    }
+  });
+
   root.querySelector("#obs-rev-copy")?.addEventListener("click", async () => {
     const text = textEl.textContent ?? "";
     try {
