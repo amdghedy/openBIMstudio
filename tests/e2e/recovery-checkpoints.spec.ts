@@ -141,6 +141,26 @@ async function primaryProject(page: Page): Promise<any> {
   return projects[0] ?? null;
 }
 
+/** The newest checkpoint a save wrote must hold `elements` elements.
+ *
+ *  A checkpoint newer than that one is allowed only when it is an autosave of
+ *  the live document (`liveElements`): the app autosaves on an interval
+ *  (AUTOSAVE_MS in src/modules/projects/persistence.ts), so a snapshot of the
+ *  live document can land between the save under test and this read. Asserting
+ *  `snapshots[0]` directly races that interval and flakes in CI, which is
+ *  exactly how this spec failed on #555. Do not tighten this back to a newest-row
+ *  assertion: the claim worth keeping is the ordering of the saves, not which
+ *  row happens to be on top when the read runs. */
+function assertNewestOfSaves(snapshots: Array<{ elementCount: number }>, elements: number, liveElements: number): void {
+  const at = snapshots.findIndex((s) => s.elementCount === elements);
+  expect(at, `a ${elements}-element checkpoint must exist`).toBeGreaterThanOrEqual(0);
+  const newer = snapshots.slice(0, at).map((s) => s.elementCount);
+  expect(
+    newer.every((n) => n === liveElements),
+    `only autosaves of the live ${liveElements}-element document may be newer than the ${elements}-element checkpoint (saw ${newer.join(',') || 'none'})`,
+  ).toBe(true);
+}
+
 /** Two walls, two saves: the second save snapshots the one-wall state as a checkpoint.
  *  Note the count is not asserted exactly: project creation itself
  *  persists an initial (zero-element) document, so the first save
@@ -154,7 +174,7 @@ async function twoWallsSaved(page: Page): Promise<string> {
   await saveProject(page);
   await expect.poll(async () => (await listSnapshots(page)).snapshots.some((s: any) => s.elementCount === 1), { timeout: 30000 }).toBe(true);
   const listed = await listSnapshots(page);
-  expect(listed.snapshots[0].elementCount, 'the newest checkpoint must hold the one-wall state').toBe(1);
+  assertNewestOfSaves(listed.snapshots, 1, 2);
   expect(listed.quarantined).toEqual([]);
   return projectId;
 }
@@ -177,7 +197,7 @@ test('corrupt checkpoint is quarantined on listing; the good one is offered and 
   let listed = await listSnapshots(page);
   const goodBefore = listed.snapshots.length;
   expect(goodBefore, 'the good checkpoints must still be listed').toBeGreaterThanOrEqual(1);
-  expect(listed.snapshots[0].elementCount).toBe(1);
+  assertNewestOfSaves(listed.snapshots, 1, 2);
   expect(listed.snapshots.some((s: any) => s.elementCount === 1), 'a one-wall checkpoint must be offered').toBe(true);
   expect(listed.quarantined.length, 'the corrupt checkpoint must be reported, not dropped').toBe(1);
   expect(listed.quarantined[0].id).toBe(corruptId);
@@ -213,7 +233,7 @@ test('corrupt checkpoint is quarantined on listing; the good one is offered and 
   expect((await primaryProject(page))?.elements?.length, 'the primary record must hold the restored state').toBe(1);
   listed = await listSnapshots(page);
   expect(listed.snapshots.length, 'the before-restore checkpoint must join the existing ones').toBe(goodBefore + 1);
-  expect(listed.snapshots[0].elementCount, 'newest checkpoint is the kept two-wall state').toBe(2);
+  assertNewestOfSaves(listed.snapshots, 2, 1);
   expect(listed.snapshots.some((s: any) => s.elementCount === 1), 'the restored one-wall checkpoint is still there').toBe(true);
   expect(listed.quarantined.length, 'the quarantined checkpoint is still reported').toBe(1);
   expect(errors, errors.join('\n')).toEqual([]);
@@ -249,7 +269,7 @@ test('restoring a corrupt checkpoint is refused and the live document is untouch
   expect(quarantine[0].raw, 'the raw corrupt record must be kept as evidence').toBeTruthy();
   const listed = await listSnapshots(page);
   expect(listed.snapshots.some((s: any) => s.elementCount === 1), 'the good checkpoint must still be offered').toBe(true);
-  expect(listed.snapshots[0].elementCount, 'the newest good checkpoint is the one-wall state').toBe(1);
+  assertNewestOfSaves(listed.snapshots, 1, 2);
   expect(listed.quarantined.length).toBe(1);
   expect(errors, errors.join('\n')).toEqual([]);
   stamp(t0, 'teardown done');
