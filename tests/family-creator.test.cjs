@@ -402,7 +402,12 @@ t("writeCreatorIfc with a subset of parts: only those solids, same family proper
   const sub = P.writeCreatorIfc(sheet.family, sheet.spec, built.params, keep);
   assert.strictEqual(ifcExtents(full.text).n, 12);
   assert.strictEqual(ifcExtents(sub.text).n, 7);
-  assert.strictEqual(full.text, sheet.ifcText, "the full export is byte-identical to what the pipeline wrote");
+  // FILE_NAME carries the export timestamp, so the same family exported a second
+  // apart differs only there. Compare everything else byte for byte: do not
+  // tighten this back to a raw string equality, it fails whenever the two exports
+  // straddle a second boundary (seen in CI on #555: 12:17:32 against 12:17:33).
+  const withoutExportStamp = (text) => text.replace(/(FILE_NAME\('[^']*',')[^']*(')/, "$1<stamp>$2");
+  assert.strictEqual(withoutExportStamp(full.text), withoutExportStamp(sheet.ifcText), "the full export is byte-identical to what the pipeline wrote, apart from the export timestamp");
   assert.deepStrictEqual(P.checkIfcStructure(sub.text, 7), []);
   assert.ok(/IFCPROPERTYSINGLEVALUE\('Doors',\$,IFCINTEGER\(3\)/.test(sub.text), "count properties still describe the whole family");
   near(ifcExtents(sub.text).size[0], 1.6, 1e-4);
