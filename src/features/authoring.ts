@@ -50,6 +50,7 @@ import { setMeasureEnabled } from "./measure";
 import { setSectionOn } from "./section";
 import { markDirty } from "../modules/projects/projects";
 import { history, type Command } from "./history";
+import { planFilletTwoLines } from "../modules/plan/plan-fillet";
 import { snapping } from "./snapping";
 import { isSnapFreshForEvent, SnapGeneration } from "./snap-freshness";
 import { gizmo } from "./gizmo";
@@ -7804,6 +7805,60 @@ export async function addLinearElement(
       }),
     );
   } catch { /* */ }
+}
+
+/**
+ * Fillet two straight walls with an arc wall of a typed radius (plan FILLET
+ * command). Each wall keeps the part on its picked side of the corner and is
+ * trimmed or extended to the tangent point; the arc wall spans the two
+ * tangent points with the same thickness/height/level as the first wall.
+ * Both trims and the new arc wall fold into ONE undo step.
+ */
+export async function filletWalls(
+  aId: string,
+  bId: string,
+  pickA: { x: number; z: number },
+  pickB: { x: number; z: number },
+  radius: number,
+): Promise<{ ok: boolean; reason?: string }> {
+  const wa = elements.find((e) => e.id === aId);
+  const wb = elements.find((e) => e.id === bId);
+  if (!wa || !wb || wa === wb) return { ok: false, reason: "Pick two different walls" };
+  for (const w of [wa, wb]) {
+    if (w.type !== "wall" || !w.params.start || !w.params.end) return { ok: false, reason: "Fillet works on walls only" };
+    if (Math.abs(Number((w.params as any).arcHeight ?? 0)) > 0.05) return { ok: false, reason: "Fillet works on straight walls (arc height 0)" };
+    if (w.properties?.pinned) return { ok: false, reason: "A pinned wall cannot be filleted" };
+  }
+  if ((wa.levelId ?? null) !== (wb.levelId ?? null)) return { ok: false, reason: "Walls on different levels cannot be filleted" };
+  const res = planFilletTwoLines(
+    { ax: wa.params.start[0], az: wa.params.start[1], bx: wa.params.end[0], bz: wa.params.end[1], pickX: pickA.x, pickZ: pickA.z },
+    { ax: wb.params.start[0], az: wb.params.start[1], bx: wb.params.end[0], bz: wb.params.end[1], pickX: pickB.x, pickZ: pickB.z },
+    radius,
+  );
+  if (!res.ok) return { ok: false, reason: res.reason };
+  await history.transaction("Fillet walls", async () => {
+    for (const [w, tp, move] of [[wa, res.tanA, res.moveA], [wb, res.tanB, res.moveB]] as const) {
+      const key = move === "start" ? "start" : "end";
+      const before = [...w.params[key]] as [number, number];
+      const after: [number, number] = [tp.x, tp.z];
+      pushHistory({
+        label: "Fillet trim",
+        apply: () => { w.params[key] = [...after]; rebuild(); markDirty(); },
+        revert: () => { w.params[key] = [...before]; rebuild(); markDirty(); },
+      });
+      w.params[key] = after;
+    }
+    const el = await createElement("wall", {
+      start: [res.arc.sx, res.arc.sz],
+      end: [res.arc.ex, res.arc.ez],
+      thickness: wa.params.thickness ?? 0.2,
+      height: wa.params.height ?? 3,
+      elevation: wa.params.elevation ?? level,
+      arcHeight: res.arc.arcHeight,
+    } as Partial<AuthoredElement["params"]>, { locationLine: "centerline", joinStatus: "disallow" });
+    if (el && wa.levelId) el.levelId = wa.levelId;
+  });
+  return { ok: true };
 }
 
 /** Place a standalone IFC-style fitting (elbow, tee, cross…). */
