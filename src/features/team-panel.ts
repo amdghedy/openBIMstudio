@@ -5,6 +5,10 @@
  * project data (see src/modules/projects/team.ts): it survives a reload and
  * travels inside the project file, so the people an issue is assigned to are
  * the people the project actually has.
+ *
+ * The footer counts the open work nobody owns; opening it lets the work be
+ * handed to somebody on the roster right there, through the issues module's
+ * own setAssignee, so the panel and the issue card cannot disagree.
  */
 import {
   TEAM_ROLES,
@@ -24,9 +28,10 @@ import {
   offRosterCandidates,
   unassignedIssues,
   summarizeWorkload,
+  type MemberIssueRow,
   type WorkloadSummary,
 } from "../modules/projects/workload";
-import { getIssues } from "../modules/issues/issues";
+import { getIssues, setAssignee } from "../modules/issues/issues";
 import { registerCommand } from "./command-palette";
 
 const PANEL_ID = "obs-team-modal";
@@ -146,12 +151,62 @@ export function openTeamPanel(): void {
   const addNames = card.querySelector("#obs-team-add-names") as HTMLElement | null;
   const unassignedHost = card.querySelector("#obs-team-unassigned") as HTMLElement | null;
 
-  /** "3 open issues assigned to nobody" becomes a control that shows those issues. */
+  /** Whether the unassigned list is open; kept so a redraw leaves it open. */
+  let unassignedOpen = false;
+
+  /** Rows for the unassigned list: each one can be handed to somebody on the roster. */
+  const unassignedRowsHtml = (rows: MemberIssueRow[]) => {
+    const team = listTeam();
+    if (!rows.length) {
+      return '<div style="font-size:12px; color:#94a3b8;">Every open issue has an owner.</div>';
+    }
+    if (!team.length) {
+      return (
+        '<div style="font-size:12px; color:#94a3b8;">Nobody is on the project team yet. ' +
+        'Add the people who can own this work above, then hand it out here.</div>'
+      );
+    }
+    return rows
+      .map((r) => {
+        const opts =
+          '<option value="">Unassigned</option>' +
+          team
+            .map((m) => '<option value="' + esc(m.name) + '">' + esc(m.name) + " · " + esc(m.role) + "</option>")
+            .join("");
+        return (
+          '<div style="display:flex; gap:10px; align-items:center; font-size:12px; color:#cbd5e1; padding:2px 0;">' +
+          '<span style="flex:1;">' + esc(r.title) + '</span>' +
+          '<span style="color:' + (r.daysLate ? "#fca5a5" : "#94a3b8") + ';">' + esc(describeMemberIssue(r)) + '</span>' +
+          '<select data-unassigned-assign="' + esc(r.id) + '" aria-label="Assign ' + esc(r.title) + '" ' +
+          'style="background:#1e293b; color:#f8fafc; border:1px solid #334155; border-radius:6px; padding:2px 6px; font-size:12px;">' +
+          opts +
+          "</select></div>"
+        );
+      })
+      .join("");
+  };
+
+  /** Fill the open list and wire each picker to the issues module's own setAssignee. */
+  const fillUnassigned = (list: HTMLElement) => {
+    list.innerHTML = unassignedRowsHtml(unassignedIssues(getIssues()));
+    list.querySelectorAll<HTMLSelectElement>("[data-unassigned-assign]").forEach((sel) => {
+      sel.onchange = () => {
+        const id = sel.getAttribute("data-unassigned-assign") ?? "";
+        const name = sel.value;
+        setAssignee(id, name);
+        if (note) note.textContent = name ? "Assigned to " + name + "." : "Assignee cleared.";
+        redraw();
+      };
+    });
+  };
+
+  /** "3 open issues assigned to nobody" becomes a control that hands them out. */
   const offerUnassigned = (load: WorkloadSummary) => {
     if (!unassignedHost) return;
     const n = load.unassigned.open;
     if (!n) {
       unassignedHost.innerHTML = "";
+      unassignedOpen = false;
       return;
     }
     unassignedHost.innerHTML =
@@ -162,20 +217,14 @@ export function openTeamPanel(): void {
     const btn = unassignedHost.querySelector("[data-unassigned-toggle]") as HTMLButtonElement | null;
     const list = unassignedHost.querySelector("[data-unassigned-list]") as HTMLElement | null;
     if (!btn || !list) return;
+    if (unassignedOpen) {
+      list.style.display = "block";
+      fillUnassigned(list);
+    }
     btn.onclick = () => {
-      const open = list.style.display !== "none";
-      list.style.display = open ? "none" : "block";
-      if (open) return;
-      const rows = unassignedIssues(getIssues());
-      list.innerHTML = rows
-        .map(
-          (r) =>
-            '<div style="display:flex; gap:10px; font-size:12px; color:#cbd5e1; padding:2px 0;">' +
-            '<span style="flex:1;">' + esc(r.title) + '</span>' +
-            '<span style="color:' + (r.daysLate ? "#fca5a5" : "#94a3b8") + ';">' + esc(describeMemberIssue(r)) + '</span>' +
-            '</div>',
-        )
-        .join("");
+      unassignedOpen = list.style.display === "none";
+      list.style.display = unassignedOpen ? "block" : "none";
+      if (unassignedOpen) fillUnassigned(list);
     };
   };
   const hint = card.querySelector("#obs-team-hint") as HTMLElement | null;
