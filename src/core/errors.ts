@@ -213,6 +213,24 @@ export function renderBootFailure(failure: BootFailure): void {
   actions.append(reload, copy);
   card.appendChild(actions);
 
+  // Project info: a visitor who followed a link into a browser that cannot
+  // run the app (no WebGL2, restricted environment) still gets a way to
+  // learn what Open BIM Studio is and where the project lives.
+  const about = document.createElement("p");
+  about.style.cssText =
+    "margin:16px 0 0;padding-top:12px;border-top:1px solid #2a2e3a;" +
+    "color:#94a3b8;font-size:12px;line-height:1.6";
+  about.textContent =
+    "Open BIM Studio is a free, open-source BIM workspace that runs locally in your browser. ";
+  const link = document.createElement("a");
+  link.href = "https://github.com/amdghedy/openBIMstudio";
+  link.textContent = "Project page and source code";
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.style.cssText = "color:#38bdf8";
+  about.appendChild(link);
+  card.appendChild(about);
+
   screen.appendChild(card);
   document.body.appendChild(screen);
 }
