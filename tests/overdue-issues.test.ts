@@ -156,6 +156,13 @@ test("late work can be handed out from the list itself", () => {
   assert.ok(panel.includes("Project — Team &amp; roles"), "an empty roster points at where to add people");
 });
 
+test("an empty roster opens the team panel instead of telling the user to go there", () => {
+  const panel = read("src/features/late-issues-panel.ts");
+  assert.ok(panel.includes('id="obs-late-open-team"'), "the empty state carries a control, not just an instruction");
+  assert.ok(panel.includes("openTeamPanel(() => { void load(); })"), "it opens the team panel and re-reads this list when that closes");
+  assert.ok(read("src/features/team-panel.ts").includes("onClose?.()"), "the team panel tells its caller it closed");
+});
+
 test("the tool and the panel share one lateness rule", () => {
   const summary = read("src/modules/issues/deadlines-summary.ts");
   assert.ok(summary.includes("isOverdue"), "uses the panel's rule");
