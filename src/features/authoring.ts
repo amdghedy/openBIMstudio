@@ -7866,6 +7866,37 @@ export async function filletWalls(
   return { ok: true };
 }
 
+/**
+ * Create a curved wall from an explicit chord plus sagitta. This is the one
+ * creation entry the Arc Wall Tool uses: it stores exactly what the plan and
+ * the 3D builder already understand (start, end, arcHeight), so a wall placed
+ * here behaves like a filleted one.
+ */
+export async function addArcWall(input: {
+  start: [number, number];
+  end: [number, number];
+  arcHeight: number;
+  thickness?: number;
+  height?: number;
+  elevation?: number;
+}): Promise<string | null> {
+  const chord = Math.hypot(input.end[0] - input.start[0], input.end[1] - input.start[1]);
+  if (!(chord > 0.05)) return null;
+  if (!Number.isFinite(input.arcHeight) || Math.abs(input.arcHeight) <= 0.05) return null;
+  const el = await createElement("wall", {
+    start: input.start,
+    end: input.end,
+    thickness: input.thickness ?? 0.2,
+    height: input.height ?? 3,
+    elevation: input.elevation ?? 0,
+    arcHeight: input.arcHeight,
+  } as Partial<AuthoredElement["params"]>, { locationLine: "centerline", joinStatus: "disallow" });
+  if (!el) return null;
+  rebuild();
+  markDirty();
+  return el.id;
+}
+
 /** Place a standalone IFC-style fitting (elbow, tee, cross…). */
 export async function addFittingElement(
   parentType: "duct" | "pipe" | "cable-tray" | "conduit",

@@ -10,9 +10,11 @@ import {
   resolveArcWallGeometry,
   generateArcWallMesh,
   generateArcWallPlanPolyline,
+  arcWallChordSagitta,
 } from "../modules/parametric/arc-wall";
 import { registerCommand } from "./command-palette";
 import { uiAlert } from "../core/notify";
+import { addArcWall } from "./authoring";
 
 export function openArcWallDialog(): void {
   const existing = document.getElementById("obs-arc-wall-modal");
@@ -137,8 +139,28 @@ export function openArcWallDialog(): void {
   document.getElementById("obs-arc-just")?.addEventListener("change", updateSummary);
 
   document.getElementById("obs-arc-place-btn")?.addEventListener("click", () => {
-    uiAlert("Arc wall parameters committed. Click on canvas to place wall center point.");
-    overlay.remove();
+    const radius = Math.max(0.05, parseFloat((document.getElementById("obs-arc-radius") as HTMLInputElement)?.value || "5"));
+    const sweepDeg = Math.min(360, Math.max(1, parseFloat((document.getElementById("obs-arc-sweep") as HTMLInputElement)?.value || "90")));
+    const thickness = Math.max(0.05, parseFloat((document.getElementById("obs-arc-thickness") as HTMLInputElement)?.value || "0.2"));
+    const height = Math.max(0.1, parseFloat((document.getElementById("obs-arc-height") as HTMLInputElement)?.value || "3"));
+    // A wall stores a chord plus a sagitta, and the apex sits on the chord, so
+    // the chord is centred on the placement point.
+    const { chord, sagitta } = arcWallChordSagitta(radius, (sweepDeg * Math.PI) / 180);
+    void addArcWall({
+      start: [-chord / 2, 0],
+      end: [chord / 2, 0],
+      arcHeight: sagitta,
+      thickness,
+      height,
+      elevation: 0,
+    }).then((id) => {
+      overlay.remove();
+      if (!id) {
+        uiAlert("Arc wall not placed: that sweep leaves no arc to store. Use a few degrees or more, or draw a straight wall.");
+        return;
+      }
+      uiAlert(`Arc wall placed at the origin on the current level: chord ${chord.toFixed(3)} m, sagitta ${sagitta.toFixed(3)} m (radius ${radius.toFixed(2)} m, ${sweepDeg.toFixed(0)}°). Move it with Modify > Move.`);
+    });
   });
 
   updateSummary();
