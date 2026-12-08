@@ -25,12 +25,16 @@ import {
   getElements,
   getLevels,
   onAuthoringChange,
+  rebuildAuthored,
   removeElementById,
 } from "../../features/authoring";
 import { getLockOwner, isElementLocked } from "./workshare-locks";
 import { getWorksharingEngine } from "./worksharing-engine";
 import {
+  PROP_FIELD_PREFIX,
   SYNC_PARAM_KEYS,
+  SYNC_PROPERTY_KEYS,
+  isSyncedPropertyField,
   type CentralElementLike,
   type CentralModelAdapter,
 } from "./central-binding";
@@ -39,12 +43,22 @@ function cloneJson<T>(v: T): T {
   return v === undefined ? (undefined as unknown as T) : JSON.parse(JSON.stringify(v));
 }
 
+function pickSyncedProperties(props: Record<string, unknown> | undefined): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const k of SYNC_PROPERTY_KEYS) {
+    const v = props?.[k];
+    if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") out[k] = v;
+  }
+  return out;
+}
+
 function toElementLike(el: {
   id: string;
   type: string;
   name: string;
   hostId?: string;
   params: Record<string, unknown>;
+  properties?: Record<string, unknown>;
 }): CentralElementLike {
   return {
     id: el.id,
@@ -52,6 +66,7 @@ function toElementLike(el: {
     name: el.name,
     hostId: el.hostId,
     params: cloneJson(el.params || {}),
+    properties: pickSyncedProperties(el.properties),
   };
 }
 
@@ -120,6 +135,7 @@ export function createAuthoringAdapter(): CentralModelAdapter {
       const patch: Record<string, unknown> = {};
       let name: string | undefined;
       let hostId: string | undefined;
+      const propPatch: Record<string, unknown> = {};
       let levelIds: Set<string>;
       try {
         levelIds = new Set(getLevels().map((l: any) => String(l.id)));
@@ -134,6 +150,11 @@ export function createAuthoringAdapter(): CentralModelAdapter {
         }
         if (k === "hostId") {
           hostId = String(v);
+          continue;
+        }
+        if (isSyncedPropertyField(k)) {
+          // null = the other side cleared it; only primitives are ever accepted
+          if (v === null || typeof v === "string" || typeof v === "number" || typeof v === "boolean") propPatch[k.slice(PROP_FIELD_PREFIX.length)] = v;
           continue;
         }
         if (!(SYNC_PARAM_KEYS as readonly string[]).includes(k)) continue;
@@ -151,9 +172,20 @@ export function createAuthoringAdapter(): CentralModelAdapter {
       }
       if (name !== undefined && el.name !== name) el.name = name;
       if (hostId !== undefined && el.hostId !== hostId) el.hostId = hostId;
+      // Properties are set BEFORE any param change so the geometry rebuild it triggers already uses them
+      // (a changed `layers` string re-cuts the compound wall).
+      const propKeys = Object.keys(propPatch);
+      if (propKeys.length) {
+        const props = ((el as any).properties ??= {}) as Record<string, unknown>;
+        for (const pk of propKeys) {
+          if (propPatch[pk] === null) delete props[pk];
+          else props[pk] = propPatch[pk];
+        }
+      }
       const keys = Object.keys(patch);
       if (!keys.length) {
-        if (name !== undefined || hostId !== undefined) notifyChange();
+        if (propKeys.length) rebuildAuthored();
+        if (name !== undefined || hostId !== undefined || propKeys.length) notifyChange();
         return { ok: true, skippedFields: skipped };
       }
       const anchor = keys[0];
@@ -183,7 +215,17 @@ export function createAuthoringAdapter(): CentralModelAdapter {
             ? fields.hostId
             : undefined;
         const id = await api.createElementByType(type, params, hostId);
-        return typeof id === "string" && id ? id : null;
+        if (typeof id !== "string" || !id) return null;
+        const created = getElementById(id) as any;
+        let hadProps = false;
+        for (const [k, v] of Object.entries(fields)) {
+          if (!isSyncedPropertyField(k)) continue;
+          if (typeof v !== "string" && typeof v !== "number" && typeof v !== "boolean") continue;
+          (created.properties ??= {})[k.slice(PROP_FIELD_PREFIX.length)] = v;
+          hadProps = true;
+        }
+        if (created && hadProps) rebuildAuthored();
+        return id;
       } catch {
         return null;
       }
@@ -194,7 +236,25 @@ export function createAuthoringAdapter(): CentralModelAdapter {
     },
 
     subscribeLocalChanges(cb: () => void): () => void {
-      return onAuthoringChange(cb);
+      const off = onAuthoringChange(cb);
+      // Property edits (inspector/plan panel) mutate `el.properties` and call rebuildAuthored(), which does not
+      // notify authoring listeners (97 call sites; notifying there risks update loops). While the binding is
+      // active, watch the synced properties with a cheap signature so those edits still reach the central model.
+      let last = "";
+      const sig = () => {
+        try {
+          return getElements().map((e: any) => JSON.stringify(pickSyncedProperties(e.properties))).join("|");
+        } catch {
+          return last;
+        }
+      };
+      last = sig();
+      const timer = setInterval(() => {
+        if (typeof document !== "undefined" && document.hidden) return;
+        const now = sig();
+        if (now !== last) { last = now; cb(); }
+      }, 1500);
+      return () => { off(); clearInterval(timer); };
     },
 
     isLocallyLocked(id: string): { locked: boolean; owner?: string } | null {

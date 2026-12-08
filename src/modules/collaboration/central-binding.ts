@@ -21,8 +21,8 @@
  *    ordering authority; local state is replaced by the server's whenever
  *    the two disagree (central wins at join, central wins on a failed push).
  *  - move geometry. The field set is explicit (`SYNC_PARAM_KEYS` below);
- *    anything outside it (sweeps, hosted-opening cuts, `properties`,
- *    families) stays local-only for this rank.
+ *    anything outside it (sweeps, hosted-opening cuts, families and every
+ *    `properties` key not in `SYNC_PROPERTY_KEYS`) stays local-only for this rank.
  *
  * Identity: local element ids are opaque (`uid()`). Central element ids are
  * the id the element had when it was first pushed — i.e. the *creating*
@@ -102,12 +102,31 @@ export const SYNC_PARAM_KEYS = [
   "topLevelId",
 ] as const;
 
+/**
+ * Element `properties` that sync, as central fields named `prop:<key>`. Only primitive values (string, number,
+ * boolean); `layers` (the compound-wall layer string) drives geometry, the rest are the labels users edit in the
+ * inspector. Anything else in `properties` (sweeps, cut state, families) stays local-only.
+ */
+export const SYNC_PROPERTY_KEYS = ["layers", "material", "Mark", "mark", "comments", "fireRating"] as const;
+export const PROP_FIELD_PREFIX = "prop:";
+
+export function isSyncedPropertyField(k: string): boolean {
+  return k.startsWith(PROP_FIELD_PREFIX) && (SYNC_PROPERTY_KEYS as readonly string[]).includes(k.slice(PROP_FIELD_PREFIX.length));
+}
+
+/** Every central field name the binding syncs: root fields, geometric params and allowlisted properties. */
+export function isSyncedField(k: string): boolean {
+  return k === "type" || k === "name" || k === "hostId" || (SYNC_PARAM_KEYS as readonly string[]).includes(k) || isSyncedPropertyField(k);
+}
+
 export type CentralElementLike = {
   id: string;
   type: string;
   name: string;
   hostId?: string;
   params: Record<string, unknown>;
+  /** Only the SYNC_PROPERTY_KEYS entries are read from here. */
+  properties?: Record<string, unknown>;
 };
 
 export interface CentralModelAdapter {
@@ -167,6 +186,10 @@ export function elementToCentralFields(
     const v = (el.params as any)[k];
     if (v !== undefined) fields[k] = cloneJson(v);
   }
+  for (const k of SYNC_PROPERTY_KEYS) {
+    const v = el.properties?.[k];
+    if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") fields[PROP_FIELD_PREFIX + k] = v;
+  }
   return fields;
 }
 
@@ -177,7 +200,7 @@ export function diffFields(
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(centralFields)) {
-    if (k !== "type" && k !== "name" && k !== "hostId" && !(SYNC_PARAM_KEYS as readonly string[]).includes(k)) continue;
+    if (!isSyncedField(k)) continue;
     if (!fieldsEqual(localFields[k], v)) out[k] = cloneJson(v);
   }
   return out;
@@ -567,7 +590,7 @@ export class CentralBinding {
   ): Record<string, unknown> {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(centralFields)) {
-      if (k !== "type" && k !== "name" && k !== "hostId" && !(SYNC_PARAM_KEYS as readonly string[]).includes(k)) continue;
+      if (!isSyncedField(k)) continue;
       if (fieldsEqual(known[k], v)) continue; // server did not change it
       if (!fieldsEqual(localFields[k], known[k])) continue; // local edit (pushed or not) — keep local
       out[k] = cloneJson(v);
