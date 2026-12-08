@@ -282,6 +282,48 @@ function renderPanel(): void {
   };
   body.appendChild(retryBtn);
 
+  const reportText = (): string => {
+    const rows = bootHealth.latestPerStep();
+    const bad = rows.filter((r) => !r.ok);
+    const slow = rows.slice().sort((a, b) => b.ms - a.ms).slice(0, 10);
+    return [
+      `openBIMstudio startup report (${new Date().toISOString()})`,
+      `${rows.length} steps, ${(st.totalMs / 1000).toFixed(1)}s total, ${bad.length} failed`,
+      "",
+      "Failed steps:",
+      ...(bad.length ? bad.map((r) => `- ${r.name}: ${r.error ?? "unknown error"}`) : ["- none"]),
+      "",
+      "Slowest 10 steps:",
+      ...slow.map((r) => `- ${r.name}: ${r.ms} ms`),
+    ].join("\n");
+  };
+  const mkBtn = (label: string): HTMLButtonElement => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    b.style.cssText =
+      "padding:6px 10px;border-radius:6px;border:1px solid #2a2e3a;background:#232634;color:#e8eaf0;" +
+      "font-weight:600;cursor:pointer;font-size:11px;margin:0 6px 10px 6px";
+    return b;
+  };
+  const copyBtn = mkBtn("Copy report");
+  copyBtn.setAttribute("data-boot-copy", "");
+  copyBtn.onclick = () => {
+    const text = reportText();
+    const done = () => { copyBtn.textContent = "Copied"; };
+    try {
+      void navigator.clipboard.writeText(text).then(done, () => { copyBtn.textContent = "Copy failed, use Email report"; });
+    } catch {
+      copyBtn.textContent = "Copy failed, use Email report";
+    }
+  };
+  const mailBtn = mkBtn("Email report");
+  mailBtn.setAttribute("data-boot-mail", "");
+  mailBtn.onclick = () => {
+    window.location.href = `mailto:?subject=${encodeURIComponent("openBIMstudio startup report")}&body=${encodeURIComponent(reportText())}`;
+  };
+  body.append(copyBtn, mailBtn);
+
   for (const r of bootHealth.latestPerStep().slice().reverse()) {
     const row = document.createElement("div");
     row.style.cssText =
