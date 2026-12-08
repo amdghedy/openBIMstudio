@@ -75,9 +75,16 @@ test("a document that already carries its payload is left alone", () => {
 });
 
 test("saveProject's clean decision is untouched", () => {
+  // The snapshot's canonical form is computed once and reused for the checksum
+  // and for this comparison, so the guard names that one string rather than
+  // calling projectDocComparableJson twice on the same bytes.
   assert.ok(
-    projects.includes("if (dirtyGeneration === genAtWrite || projectDocComparableJson(snapshot) === projectDocComparableJson(current)) {"),
+    projects.includes("if (dirtyGeneration === genAtWrite || snapshotCanonical === projectDocComparableJson(current)) {"),
     "cleanliness is still decided from the dirty generation and the written bytes",
+  );
+  assert.ok(
+    projects.includes("const snapshotCanonical = projectDocComparableJson(snapshot);"),
+    "the written bytes are canonicalized once and reused",
   );
   assert.ok(projects.includes("await verifySavedProject(snapshot);"), "the save still verifies the stored record before reporting success");
 });
