@@ -32,6 +32,7 @@ import {
   type WorkloadSummary,
 } from "../modules/projects/workload";
 import { getIssues, setAssignee } from "../modules/issues/issues";
+import { openIssueInPanel } from "./issues-panel";
 import { registerCommand } from "./command-palette";
 
 const PANEL_ID = "obs-team-modal";
@@ -274,17 +275,33 @@ export function openTeamPanel(onClose?: () => void): void {
     const member = listTeam().find((m) => m.id === id);
     if (!member) return;
     const rows = memberIssues(getIssues(), member.name);
+    // Each row opens the issue in the issues panel. Reading the title here and
+    // having nowhere to go from it was the dead end: the status, deadline and
+    // comment thread are in that panel, not in this one.
     detail.innerHTML = rows.length
       ? rows
           .map(
             (r) =>
-              '<div style="display:flex; gap:10px; font-size:12px; color:#cbd5e1; padding:2px 0;">' +
-              '<span style="flex:1;">' + esc(r.title) + '</span>' +
-              '<span style="color:' + (r.daysLate ? "#fca5a5" : "#94a3b8") + ';">' + esc(describeMemberIssue(r)) + '</span>' +
-              '</div>',
+              '<button data-team-issue-open="' + esc(r.id) + '" title="Open ' + esc(r.title) + ' in the issues panel"' +
+              ' style="display:flex; gap:10px; width:100%; box-sizing:border-box; text-align:start; background:transparent;' +
+              ' border:none; border-radius:5px; padding:3px 4px; cursor:pointer; font:inherit; font-size:12px; color:#cbd5e1;">' +
+              '<span style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-decoration:underline dotted; text-underline-offset:2px;">' + esc(r.title) + '</span>' +
+              '<span style="color:' + (r.daysLate ? "#fca5a5" : "#94a3b8") + '; white-space:nowrap;">' + esc(describeMemberIssue(r)) + '</span>' +
+              '<span aria-hidden="true" style="color:#64748b;">\u203a</span>' +
+              '</button>',
           )
           .join("")
       : '<div style="font-size:12px; color:#94a3b8;">No open issue is assigned to ' + esc(member.name) + '.</div>';
+
+    detail.querySelectorAll<HTMLButtonElement>("[data-team-issue-open]").forEach((btn) => {
+      btn.onclick = () => {
+        const issueId = btn.getAttribute("data-team-issue-open") ?? "";
+        // Close this panel without its onClose: the issues panel takes over, so
+        // a late list reopened underneath would sit on top of the issue.
+        overlay.remove();
+        if (!openIssueInPanel(issueId)) openTeamPanel();
+      };
+    });
   };
 
   const bindRows = () => {

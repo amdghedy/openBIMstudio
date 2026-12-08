@@ -326,6 +326,28 @@ export function toggleIssuesPanel() {
 }
 export function isIssuesPanelVisible() { return panel.style.display === "flex"; }
 
+/**
+ * Open the issues panel with one issue already expanded.
+ *
+ * The team panel lists a person's open work by title and lateness; those rows
+ * are useless unless they land on the issue itself, where the status, deadline,
+ * assignment and comment thread live. Returns false when the id is gone (an
+ * issue deleted in another tab), so the caller can stay where it was instead of
+ * showing an empty list.
+ */
+export function openIssueInPanel(issueId: string): boolean {
+  const id = String(issueId ?? "");
+  if (!id || !getIssues().some((i) => i.id === id)) return false;
+  panel.style.display = "flex";
+  expandedId = id;
+  renderAll();
+  requestAnimationFrame(() => {
+    const head = panel.querySelector(`[data-issue-head="${id.replace(/["\\]/g, "\\$&")}"]`);
+    head?.scrollIntoView({ block: "center" });
+  });
+  return true;
+}
+
 export function setupIssuesPanel() {
   ctx.rightHost.appendChild(panel);
   ctx.rightHost.appendChild(fileInput);
