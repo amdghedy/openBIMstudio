@@ -69,6 +69,11 @@ export function clearCrashMarker(): void {
 }
 
 const AUTOSAVE_MS = 25_000;
+/** Autosave delay after an edit. The 25 s interval stays as a backstop, but a
+ *  dirty document is written a couple of seconds after the change: a reload
+ *  (or a crash) inside the old 25 s window lost every edit made since the
+ *  last save, which is exactly what the live persistence check reproduced. */
+const AUTOSAVE_ON_CHANGE_MS = 2_000;
 const QUOTA_WARN_RATIO = 0.9;
 
 export function setupProjectPersistence(): void {
@@ -100,6 +105,25 @@ export function setupProjectPersistence(): void {
       "Autosaved checkpoints are available via File → Recovery checkpoints…");
     try { window.dispatchEvent(new CustomEvent("obs:recovery-available", { detail: { ...marker } })); } catch { /* */ }
   }
+
+  /* ── autosave on change: the dirty document is written within a couple of
+   * seconds of the edit, not up to 25 s later. One save per burst: the first
+   * change of a burst schedules the save and later changes join it, so a
+   * continuous drag still saves at most once per AUTOSAVE_ON_CHANGE_MS. The
+   * same guards as the interval apply — never during a restore, never over an
+   * in-flight write, never for a hidden tab. ─────────────────────────────── */
+  let changeSaveTimer: ReturnType<typeof setTimeout> | undefined;
+  onProjectChanged(() => {
+    if (changeSaveTimer !== undefined) return;
+    changeSaveTimer = setTimeout(() => {
+      changeSaveTimer = undefined;
+      if (document.hidden) return;
+      if (isTransitioning()) return;
+      if (getSaveState().state === "saving") return;
+      if (!getCurrentProject() || !isDirty()) return;
+      void saveProject(true);
+    }, AUTOSAVE_ON_CHANGE_MS);
+  });
 
   /* ── autosave: guarded on every axis the old bare interval missed ────── */
   setInterval(() => {
