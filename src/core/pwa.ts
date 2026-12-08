@@ -3,6 +3,7 @@
  * The service worker is only registered in production builds so the dev server keeps hot reload.
  */
 import { notify } from "./notify";
+import { anyUnsavedWork } from "./dirty-registry";
 
 let installEvent: any = null;
 const listeners = new Set<() => void>();
@@ -53,8 +54,40 @@ async function openLaunchedFiles(handles: any[]): Promise<void> {
   }
 }
 
+/** One-line prompt with a Reload button, shown instead of reloading when there are unsaved changes. */
+function showStaleBuildPrompt(): void {
+  if (document.getElementById("obs-stale-build-prompt")) return;
+  const bar = document.createElement("div");
+  bar.id = "obs-stale-build-prompt";
+  bar.setAttribute("role", "alert");
+  bar.style.cssText =
+    "position:fixed;left:50%;bottom:48px;transform:translateX(-50%);z-index:100000;display:flex;gap:10px;" +
+    "align-items:center;padding:8px 12px;border-radius:8px;background:#1c1e28;color:#e8eaf0;" +
+    "border:1px solid #2a2e3a;font:12px system-ui,sans-serif;box-shadow:0 8px 28px rgba(0,0,0,.5)";
+  const msg = document.createElement("span");
+  msg.textContent = "The app was updated and part of it did not load. You have unsaved changes, so it has not reloaded. Save first, then reload.";
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.textContent = "Reload now";
+  btn.setAttribute("data-stale-reload", "");
+  btn.style.cssText = "padding:4px 10px;border-radius:5px;border:1px solid #0284c7;background:#0369a1;color:#fff;cursor:pointer;font-size:11px";
+  btn.onclick = () => window.location.reload();
+  const close = document.createElement("button");
+  close.type = "button";
+  close.textContent = "Not now";
+  close.style.cssText = "padding:4px 10px;border-radius:5px;border:1px solid #2a2e3a;background:transparent;color:#9ca3af;cursor:pointer;font-size:11px";
+  close.onclick = () => bar.remove();
+  bar.append(msg, btn, close);
+  document.body.appendChild(bar);
+}
+
 /** One reload per tab session when a page asks for a script that the server no longer has (an old page after a new deploy). */
 function reloadOnceForStaleBuild(): boolean {
+  // Never reload over unsaved work: say so in one line and let the person choose.
+  if (anyUnsavedWork()) {
+    showStaleBuildPrompt();
+    return true;
+  }
   try {
     const k = "obs-stale-build-reload";
     if (sessionStorage.getItem(k)) return false;
