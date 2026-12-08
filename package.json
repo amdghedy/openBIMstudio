@@ -569,6 +569,7 @@
     "test:team-workload": "tsx tests/team-workload.test.ts",
     "test:team-issue-open": "tsx tests/team-issue-open.test.ts",
     "test:team-workload-tool": "tsx tests/team-workload-tool.test.ts",
+    "test:activity-links": "tsx tests/activity-panel-links.test.ts",
     "test:project-team": "tsx tests/project-team.test.ts"
   },
   "dependencies": {

@@ -18,6 +18,9 @@ import {
   type ActivityKind,
 } from "../modules/collaboration/activity-log";
 import { registerCommand } from "./command-palette";
+import { openDrawingRegisterPanel } from "./drawing-register-panel";
+import { openRevisionHistory } from "./revision-history-panel";
+import { openCollaborationPanel } from "./collaboration-panel";
 import { fmtDateTime } from "../core/region";
 
 const PANEL_ID = "obs-activity-modal";
@@ -44,8 +47,62 @@ function when(iso: string): string {
   }
 }
 
+/**
+ * Where a log line came from. A revision line belongs to the revision history,
+ * an issued line to the drawing register, a share line to the collaboration
+ * panel; the log names the event, so the row can take the reader to it. Open
+ * and save lines have no screen of their own and stay plain text.
+ */
+const OPENERS: Partial<Record<ActivityKind, () => void>> = {
+  "revision-recorded": openRevisionHistory,
+  "sheet-issued": openDrawingRegisterPanel,
+  "share-link": openCollaborationPanel,
+};
+
+type KindFilter = ActivityKind | "all";
+
+const OPEN_TITLE: Partial<Record<ActivityKind, string>> = {
+  "revision-recorded": "the revision history",
+  "sheet-issued": "the drawing register",
+  "share-link": "the collaboration panel",
+};
+let activeKind: KindFilter = "all";
+
+const FILTER_LABEL: Record<KindFilter, string> = {
+  all: "All",
+  "revision-recorded": "Revisions",
+  "sheet-issued": "Issued",
+  "share-link": "Shares",
+  "project-save": "Saves",
+  "project-open": "Opens",
+  "model-change": "Model",
+};
+
+function countKinds(): Record<KindFilter, number> {
+  const counts = { all: 0, "revision-recorded": 0, "sheet-issued": 0, "share-link": 0, "project-save": 0, "project-open": 0, "model-change": 0 } as Record<KindFilter, number>;
+  for (const e of listActivity()) {
+    counts.all += 1;
+    if (e.kind in counts) counts[e.kind as KindFilter] += 1;
+  }
+  return counts;
+}
+
+function filtersHtml(): string {
+  const counts = countKinds();
+  const order: KindFilter[] = ["all", "revision-recorded", "sheet-issued", "share-link", "project-save", "project-open", "model-change"];
+  return order
+    .filter((k) => k === "all" || counts[k] > 0)
+    .map((k) => {
+      const on = activeKind === k;
+      return `<button data-act-filter="${k}" title="Show ${FILTER_LABEL[k].toLowerCase()} entries"
+        style="padding:3px 9px; border-radius:5px; cursor:pointer; font-size:11px; border:1px solid ${on ? "#3b82f6" : "#334155"}; background:${on ? "#1d4ed8" : "#1e293b"}; color:${on ? "#fff" : "#cbd5e1"};">${FILTER_LABEL[k]} (${counts[k]})</button>`;
+    })
+    .join(" ");
+}
+
 function rowsHtml(): string {
-  const rows = listActivity();
+  const all = listActivity();
+  const rows = activeKind === "all" ? all : all.filter((e) => e.kind === activeKind);
   if (!rows.length) {
     return `<div style="color:#94a3b8; font-size:13px; padding:10px 0; line-height:1.6;">
       Nothing recorded yet. Opening or saving a project, recording a revision, issuing a transmittal
@@ -55,12 +112,22 @@ function rowsHtml(): string {
   return rows
     .map((e: ActivityEntry) => {
       const k = KIND_STYLE[e.kind] ?? { bg: "#334155", fg: "#cbd5e1", label: e.kind };
-      return `<div style="display:flex; gap:10px; align-items:baseline; padding:7px 0; border-bottom:1px solid #334155; font-size:13px;">
+      const opens = !!OPENERS[e.kind];
+      const tag = opens ? "button" : "div";
+      const openAttrs = opens
+        ? ` data-act-open="${esc(e.kind)}" title="Open ${esc(OPEN_TITLE[e.kind] ?? "the screen this line came from")}"`
+        : "";
+      const openStyle = opens
+        ? " width:100%; box-sizing:border-box; text-align:start; background:transparent; border:none; border-radius:5px; cursor:pointer; font:inherit;"
+        : "";
+      const chevron = opens ? `<span aria-hidden="true" style="color:#64748b;">›</span>` : "";
+      return `<${tag}${openAttrs} style="display:flex; gap:10px; align-items:baseline; padding:7px 0; border-bottom:1px solid #334155; font-size:13px;${openStyle}">
         <span style="color:#94a3b8; min-width:135px;">${esc(when(e.at))}</span>
         <span style="display:inline-block; padding:1px 7px; border-radius:4px; font-size:10px; font-weight:700; text-transform:uppercase; background:${k.bg}; color:${k.fg};">${esc(k.label)}</span>
         <span style="flex:1; color:#e2e8f0;">${esc(e.summary)}</span>
         <span style="color:#94a3b8; font-size:11px;">${esc(e.actor)}</span>
-      </div>`;
+        ${chevron}
+      </${tag}>`;
     })
     .join("");
 }
@@ -124,6 +191,7 @@ export function openActivityPanel(): void {
     </div>
 
     <div style="flex: 1; overflow-y: auto; padding: 12px 20px;">
+      <div id="obs-act-filters" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;">${filtersHtml()}</div>
       <div id="obs-act-rows">${rowsHtml()}</div>
     </div>
   `;
@@ -134,6 +202,8 @@ export function openActivityPanel(): void {
   const redraw = () => {
     const host = card.querySelector("#obs-act-rows");
     if (host) host.innerHTML = rowsHtml();
+    const filters = card.querySelector("#obs-act-filters");
+    if (filters) filters.innerHTML = filtersHtml();
   };
   const off = onActivityChange(redraw);
 
@@ -141,6 +211,24 @@ export function openActivityPanel(): void {
     off();
     overlay.remove();
   };
+
+  card.querySelector("#obs-act-filters")?.addEventListener("click", (ev) => {
+    const btn = (ev.target as HTMLElement | null)?.closest?.("[data-act-filter]") as HTMLElement | null;
+    if (!btn) return;
+    activeKind = (btn.getAttribute("data-act-filter") ?? "all") as KindFilter;
+    redraw();
+  });
+
+  card.querySelector("#obs-act-rows")?.addEventListener("click", (ev) => {
+    const btn = (ev.target as HTMLElement | null)?.closest?.("[data-act-open]") as HTMLElement | null;
+    if (!btn) return;
+    const opener = OPENERS[(btn.getAttribute("data-act-open") ?? "") as ActivityKind];
+    if (!opener) return;
+    // Close this panel first: its overlay is z-index 9999 and would sit on top
+    // of the screen it is opening (the same stacking mistake the team panel had).
+    close();
+    opener();
+  });
 
   card.querySelector("#obs-act-close")?.addEventListener("click", close);
   overlay.addEventListener("click", (ev) => {
