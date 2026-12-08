@@ -12,6 +12,11 @@
  */
 import { briefFileName, collectProjectBrief, formatProjectBrief, type ProjectBriefFacts } from "../modules/ai/project-brief";
 import { registerCommand } from "./command-palette";
+import { openLateIssues } from "./late-issues-panel";
+import { openDrawingRegisterPanel } from "./drawing-register-panel";
+import { openRevisionHistory } from "./revision-history-panel";
+import { openTeamPanel } from "./team-panel";
+import { openActivityPanel } from "./activity-panel";
 
 const PANEL_ID = "obs-project-brief-modal";
 
@@ -56,6 +61,14 @@ export async function openProjectBrief(): Promise<void> {
           <button id="obs-brief-refresh" style="background:#334155; color:#f8fafc; border:none; padding:7px 14px; border-radius:6px; cursor:pointer; font-size:13px;">Refresh</button>
           <span id="obs-brief-note" style="color:#94a3b8; align-self:center;"></span>
         </div>
+        <div id="obs-brief-open" style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; align-items:center;">
+          <span style="color:#94a3b8; font-size:12px;">Go to</span>
+          <button data-brief-open="late" title="Open the late issues panel" style="background:#334155; color:#f8fafc; border:none; padding:6px 12px; border-radius:6px; cursor:pointer; font-size:12px;">Late issues ›</button>
+          <button data-brief-open="register" title="Open the drawing register" style="background:#334155; color:#f8fafc; border:none; padding:6px 12px; border-radius:6px; cursor:pointer; font-size:12px;">Drawing register ›</button>
+          <button data-brief-open="revisions" title="Open the revision history" style="background:#334155; color:#f8fafc; border:none; padding:6px 12px; border-radius:6px; cursor:pointer; font-size:12px;">Revision history ›</button>
+          <button data-brief-open="team" title="Open the project team" style="background:#334155; color:#f8fafc; border:none; padding:6px 12px; border-radius:6px; cursor:pointer; font-size:12px;">Project team ›</button>
+          <button data-brief-open="activity" title="Open the project activity log" style="background:#334155; color:#f8fafc; border:none; padding:6px 12px; border-radius:6px; cursor:pointer; font-size:12px;">Activity log ›</button>
+        </div>
         <div style="margin-top:12px; color:#94a3b8; line-height:1.6;">
           Deterministic: no model is called. The AI assistant reads the same facts through its
           <code>get_project_brief</code> tool, so a question about project scope is answered from these numbers.
@@ -80,6 +93,20 @@ export async function openProjectBrief(): Promise<void> {
   };
 
   root.querySelector("#obs-brief-close")?.addEventListener("click", closeProjectBrief);
+  // The brief counts things (late issues, sheets, revisions, people, events);
+  // each count has a screen behind it, and the brief sits above those panels,
+  // so it closes first and then opens the one that was asked for.
+  root.querySelectorAll<HTMLButtonElement>("[data-brief-open]").forEach((btn) => {
+    btn.onclick = () => {
+      const target = btn.getAttribute("data-brief-open") ?? "";
+      closeProjectBrief();
+      if (target === "late") void openLateIssues();
+      else if (target === "register") openDrawingRegisterPanel();
+      else if (target === "revisions") openRevisionHistory();
+      else if (target === "team") openTeamPanel();
+      else if (target === "activity") openActivityPanel();
+    };
+  });
   root.querySelector("#obs-brief-refresh")?.addEventListener("click", () => { noteEl.textContent = ""; void load(); });
   root.querySelector("#obs-brief-save")?.addEventListener("click", () => {
     const text = textEl.textContent ?? "";
