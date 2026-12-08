@@ -81,6 +81,60 @@ function showStaleBuildPrompt(): void {
   document.body.appendChild(bar);
 }
 
+/**
+ * A new service worker installed, so this page is running the previous build.
+ * A bare "reload the app" toast ignored unsaved work and offered no button, so
+ * the same rule as the stale-build path applies here: with work to lose, say
+ * so and let the button save it first.
+ */
+function promptForNewVersion(): void {
+  if (document.getElementById("obs-update-ready-prompt")) return;
+  const dirty = anyUnsavedWork();
+  const bar = document.createElement("div");
+  bar.id = "obs-update-ready-prompt";
+  bar.setAttribute("role", "status");
+  bar.style.cssText =
+    "position:fixed;left:50%;bottom:48px;transform:translateX(-50%);z-index:100000;display:flex;gap:10px;" +
+    "align-items:center;padding:8px 12px;border-radius:8px;background:#1c1e28;color:#e8eaf0;" +
+    "border:1px solid #2a2e3a;font:12px system-ui,sans-serif;box-shadow:0 8px 28px rgba(0,0,0,.5)";
+  const msg = document.createElement("span");
+  msg.textContent = dirty
+    ? "A new version is ready. You have unsaved changes, so save them before reloading."
+    : "A new version is ready. Reload the app to use it.";
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.setAttribute("data-update-reload", "");
+  btn.textContent = dirty ? "Save and reload" : "Reload now";
+  btn.style.cssText = "padding:4px 10px;border-radius:5px;border:1px solid #0284c7;background:#0369a1;color:#fff;cursor:pointer;font-size:11px";
+  btn.onclick = async () => {
+    btn.disabled = true;
+    // Re-check at click time: work saved since the bar appeared needs no save.
+    if (anyUnsavedWork()) {
+      btn.textContent = "Saving...";
+      try {
+        const projects = await import("../modules/projects/projects");
+        await projects.saveProject(true);
+      } catch (e) { console.warn("[pwa] save before reload failed", e); }
+      if (anyUnsavedWork()) {
+        // Never reload over work the save did not clear.
+        btn.disabled = false;
+        btn.textContent = "Try save again";
+        msg.textContent = "The save did not finish, so the app has not reloaded. Save your work, then reload.";
+        return;
+      }
+    }
+    window.location.reload();
+  };
+  const close = document.createElement("button");
+  close.type = "button";
+  close.textContent = "Not now";
+  close.setAttribute("data-update-later", "");
+  close.style.cssText = "padding:4px 10px;border-radius:5px;border:1px solid #2a2e3a;background:transparent;color:#9ca3af;cursor:pointer;font-size:11px";
+  close.onclick = () => bar.remove();
+  bar.append(msg, btn, close);
+  document.body.appendChild(bar);
+}
+
 /** One reload per tab session when a page asks for a script that the server no longer has (an old page after a new deploy). */
 function reloadOnceForStaleBuild(): boolean {
   // Never reload over unsaved work: say so in one line and let the person choose.
@@ -148,7 +202,7 @@ export function setupPwa(): void {
         const w = reg.installing;
         w?.addEventListener("statechange", () => {
           if (w.state === "installed" && navigator.serviceWorker.controller) {
-            notify("info", "A new version is ready. Reload the app to use it.");
+            promptForNewVersion();
           }
         });
       });
