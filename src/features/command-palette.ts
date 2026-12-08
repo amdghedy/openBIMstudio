@@ -751,6 +751,7 @@ function registerPanelCommands(): void {
     ["planView", "Plan View", "Ctrl+2"],
     ["walkMode", "Walk Mode", ""],
     ["mepColoring", "MEP Discipline Colors", ""],
+    ["systemBrowser", "MEP — System Browser", ""],
     ["aiChat", "AI Assistant", ""],
     ["fragEdit", "Native Twin Panel", ""],
   ];
