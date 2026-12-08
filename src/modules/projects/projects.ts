@@ -219,7 +219,9 @@ export async function verifySavedProject(expected: ProjectDoc): Promise<void> {
   // corruption. When the save could not stamp a checksum (no WebCrypto)
   // there is nothing to compare and the older checks stand.
   if (expected.integrity) {
-    const raw = await store.readProjectRecord(expected.id);
+    // The record that was just re-read above, not a second read of the same
+    // bytes: a 10k-element project is 4.5 MB and every read is a full pass.
+    const raw = load.raw;
     const status = await checkProjectDocIntegrity(raw);
     if (status !== "ok") {
       throw new Error(`Save verification failed: stored checksum ${status} (expected ${expected.integrity.docSha256.slice(0, 12)}…)`);

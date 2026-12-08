@@ -200,7 +200,8 @@ export async function readProjectRecord(id: string): Promise<unknown> {
 
 /** Read a project with explicit triage for the open path. */
 export async function loadProjectDoc(id: string): Promise<
-  { loaded: true; doc: ProjectDoc; issues: string[]; migrations: string[] } | { loaded: false; fatal: string; issues: string[]; raw: unknown }
+  | { loaded: true; doc: ProjectDoc; issues: string[]; migrations: string[]; raw: unknown }
+  | { loaded: false; fatal: string; issues: string[]; raw: unknown }
 > {
   const db = await openProjectDb();
   const tx = db.transaction(S_PROJECTS, "readonly");
@@ -209,7 +210,10 @@ export async function loadProjectDoc(id: string): Promise<
   await done;
   if (result === undefined) return { loaded: false, fatal: "Project not found.", issues: [], raw: undefined };
   const parsed = normalizeProjectDoc(result);
-  if (parsed.ok) return { loaded: true, doc: parsed.doc, issues: parsed.issues, migrations: parsed.migrations };
+  // The raw stored record travels with the result: the save verifier hashes
+  // exactly these bytes, and reading a multi-megabyte record a second time to
+  // get them was a full extra read on every save.
+  if (parsed.ok) return { loaded: true, doc: parsed.doc, issues: parsed.issues, migrations: parsed.migrations, raw: result };
   return { loaded: false, fatal: parsed.fatal, issues: parsed.issues, raw: result };
 }
 
