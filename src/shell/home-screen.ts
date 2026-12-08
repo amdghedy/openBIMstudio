@@ -1158,6 +1158,49 @@ export function showLandingScreen(): void {
     setupHomeScreen();
   }
   showHome();
+  // The landing screen now opens before the boot chain, so the "still loading"
+  // state needs an end: if boot has not signalled ready by this deadline, say
+  // so plainly instead of leaving the cards inert with a hopeful sentence.
+  if (landingDeadline === undefined) {
+    landingDeadline = setTimeout(() => {
+      if (document.documentElement.dataset.obsHome !== "ready") {
+        markLandingFailed("The engine and panels did not finish loading");
+      }
+    }, LANDING_DEADLINE_MS);
+  }
+}
+
+/** How long the landing screen waits for the boot chain before it says so. */
+const LANDING_DEADLINE_MS = 60_000;
+let landingDeadline: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Boot did not finish: say so in one plain sentence, offer a retry, and keep the
+ * 2D drawing path usable. The workspace cards stay inert because entering a
+ * half-booted 3D editor is worse than being told it did not load. If boot lands
+ * later, markLandingReady() clears this again.
+ */
+export function markLandingFailed(reason: string): void {
+  delete overlay.dataset.booting;
+  overlay.dataset.bootFailed = "1";
+  document.documentElement.dataset.obsHome = "failed";
+  let note = overlay.querySelector("[data-home-booting-note]") as HTMLElement | null;
+  if (!note) {
+    note = document.createElement("p");
+    note.setAttribute("data-home-booting-note", "");
+    note.className = "obs-home__booting";
+    overlay.querySelector(".obs-project-center")?.prepend(note);
+  }
+  note.textContent = `${reason}. The 3D workspaces are disabled until it loads — drawing a 2D drawing or opening a file from the sections below still works.`;
+  if (!note.querySelector("[data-home-retry]")) {
+    const retry = document.createElement("button");
+    retry.setAttribute("data-home-retry", "");
+    retry.className = "obs-home__retry";
+    retry.textContent = "Retry loading";
+    retry.onclick = () => window.location.reload();
+    note.appendChild(document.createTextNode(" "));
+    note.appendChild(retry);
+  }
 }
 
 /**
@@ -1168,7 +1211,9 @@ export function showLandingScreen(): void {
  */
 export function markLandingReady(): void {
   delete overlay.dataset.booting;
+  delete overlay.dataset.bootFailed;
   const note = overlay.querySelector("[data-home-booting-note]");
   if (note) note.remove();
+  if (landingDeadline !== undefined) { clearTimeout(landingDeadline); landingDeadline = undefined; }
   document.documentElement.dataset.obsHome = "ready";
 }

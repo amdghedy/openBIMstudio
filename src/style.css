@@ -700,7 +700,13 @@ body.obs-fullscreen-peek .obs-ribbon { display: flex !important; }
 /* The landing screen opens before the boot chain finishes. It is readable
    immediately; the workspace cards only become enterable once the app says
    it is ready (markLandingReady removes data-booting). */
-.obs-home[data-booting] .obs-workspace-card { pointer-events: none; opacity: .55; }
+.obs-home[data-booting] .obs-workspace-card,
+.obs-home[data-boot-failed] .obs-workspace-card { pointer-events: none; opacity: .55; }
+.obs-home__retry {
+  margin-inline-start: 8px; padding: 2px 10px; border-radius: 4px; cursor: pointer;
+  background: var(--bg-hover, #232633); color: inherit;
+  border: 1px solid var(--border-default, #2a2e3a); font-size: 11px;
+}
 .obs-home__booting {
   margin: 0 0 10px; padding: 8px 10px; border-radius: 6px;
   border: 1px solid var(--border-default, #2a2e3a); background: var(--bg-hover, #232633);

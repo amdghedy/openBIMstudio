@@ -267,6 +267,12 @@ await step("setupViewer (core)", async () => {
 
 if (!ctx.world) {
   console.error("[Open BIM Studio] Viewer failed to initialize — aborting remaining boot steps.");
+  // The landing screen is already open at this point (it mounts before the boot
+  // chain), so it must say the engine did not start instead of leaving the
+  // workspace cards inert with a hopeful "still loading" line.
+  void import("./shell/home-screen")
+    .then((m) => m.markLandingFailed("The 3D viewer did not start"))
+    .catch(() => { /* the sentence is a nicety; the throw below is the truth */ });
   throw new Error("Boot aborted: viewer is not available.");
 }
 
