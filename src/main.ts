@@ -431,28 +431,19 @@ await step("session-mirror-early", async () => {
 // palette commands) is wired by the "bim-gaps-wiring" step. Both setups
 // only register palette commands and expose a features api — they read
 // authoring lazily per call.
-await step("critical-workflow-pack-5", async () => (await import("./modules/bim-gaps/critical-workflow-pack-5")).setupCriticalWorkflowPack5());
-await step("critical-workflow-pack-8", async () => (await import("./modules/bim-gaps/critical-workflow-pack-8")).setupCriticalWorkflowPack8());
 // Packs 1-4, 6 and 7 — schedules/tags/sheets, worksets, MEP and the remaining workflow commands. Same reason as 5/8-14: setupBimGaps()
 // is never invoked. Their setups only register palette commands and a features api (no listeners, timers or patches).
-await step("critical-workflow-pack-1", async () => (await import("./modules/bim-gaps/critical-workflow-pack")).setupCriticalWorkflowPack());
-await step("critical-workflow-pack-2", async () => (await import("./modules/bim-gaps/critical-workflow-pack-2")).setupCriticalWorkflowPack2());
-await step("critical-workflow-pack-3", async () => (await import("./modules/bim-gaps/critical-workflow-pack-3")).setupCriticalWorkflowPack3());
-await step("critical-workflow-pack-4", async () => (await import("./modules/bim-gaps/critical-workflow-pack-4")).setupCriticalWorkflowPack4());
-await step("critical-workflow-pack-6", async () => (await import("./modules/bim-gaps/critical-workflow-pack-6")).setupCriticalWorkflowPack6());
-await step("critical-workflow-pack-7", async () => (await import("./modules/bim-gaps/critical-workflow-pack-7")).setupCriticalWorkflowPack7());
 // Packs 9 and 10 — the 3D View commands (hide/isolate/section/zoom/wireframe/ortho/grids/levels/measure).
 // Same reason as 5/8/11-14: setupBimGaps() is never invoked, so without these steps the commands never existed in the app.
-await step("critical-workflow-pack-9", async () => (await import("./modules/bim-gaps/critical-workflow-pack-9")).setupCriticalWorkflowPack9());
-await step("critical-workflow-pack-10", async () => (await import("./modules/bim-gaps/critical-workflow-pack-10")).setupCriticalWorkflowPack10());
-await step("critical-workflow-pack-11", async () => (await import("./modules/bim-gaps/critical-workflow-pack-11")).setupCriticalWorkflowPack11());
-await step("critical-workflow-pack-12", async () => (await import("./modules/bim-gaps/critical-workflow-pack-12")).setupCriticalWorkflowPack12());
-await step("critical-workflow-pack-13", async () => (await import("./modules/bim-gaps/critical-workflow-pack-13")).setupCriticalWorkflowPack13());
-await step("critical-workflow-pack-14", async () => (await import("./modules/bim-gaps/critical-workflow-pack-14")).setupCriticalWorkflowPack14());
 // Room tool: setupBimGaps() (bim-gaps-boot) is never invoked, so without this
 // step the fully-implemented room tool (detectRoomAt / placeRoomAt) never
 // subscribes to authoring changes and the ribbon Room button was dead in the
 // shipped app. Wired directly here like packs 5/8/11-14 above.
+// The 14 critical workflow packs (5, 8, 1-4, 6, 7, 9-14) only register palette
+// commands and a ctx.features api (nothing in the boot chain reads either), so
+// they run AFTER the landing screen says ready, in the same order, as the same
+// tracked steps. Until they finish, the command palette says more commands are
+// still loading. See runDeferredCommandPacks() at the end of this file.
 await step("room-tool", async () => (await import("./modules/bim-gaps/room-tool")).setupRoomTool());
 // BIM-gaps wiring: the remaining setupBimGaps() steps (project scope,
 // visibility bridge, floor/roof/ceiling from walls, stairs between levels,
@@ -641,6 +632,7 @@ const bootSummary = boot.finalize();
 // Boot is over: the landing screen's workspace cards become enterable and the
 // document advertises readiness (the browser tests wait on this, not a selector).
 (await import("./shell/home-screen")).markLandingReady();
+void runDeferredCommandPacks().catch((e) => console.warn("[boot] deferred command packs failed to start", e));
 if (!bootSummary.ok) {
   console.warn(
     `[Open BIM Studio] boot finished with ${bootSummary.failed.length} failed step(s):`,
@@ -665,3 +657,36 @@ export function redo(): void { void history.redo(); }
 
 
 void ctx;
+
+// Deferred command packs: registered after ready, same order, same step names
+// (so the Startup health panel and retry still cover them).
+async function runDeferredCommandPacks(): Promise<void> {
+  const packs: Array<[string, () => unknown]> = [
+  ["critical-workflow-pack-5", async () => (await import("./modules/bim-gaps/critical-workflow-pack-5")).setupCriticalWorkflowPack5()],
+  ["critical-workflow-pack-8", async () => (await import("./modules/bim-gaps/critical-workflow-pack-8")).setupCriticalWorkflowPack8()],
+  ["critical-workflow-pack-1", async () => (await import("./modules/bim-gaps/critical-workflow-pack")).setupCriticalWorkflowPack()],
+  ["critical-workflow-pack-2", async () => (await import("./modules/bim-gaps/critical-workflow-pack-2")).setupCriticalWorkflowPack2()],
+  ["critical-workflow-pack-3", async () => (await import("./modules/bim-gaps/critical-workflow-pack-3")).setupCriticalWorkflowPack3()],
+  ["critical-workflow-pack-4", async () => (await import("./modules/bim-gaps/critical-workflow-pack-4")).setupCriticalWorkflowPack4()],
+  ["critical-workflow-pack-6", async () => (await import("./modules/bim-gaps/critical-workflow-pack-6")).setupCriticalWorkflowPack6()],
+  ["critical-workflow-pack-7", async () => (await import("./modules/bim-gaps/critical-workflow-pack-7")).setupCriticalWorkflowPack7()],
+  ["critical-workflow-pack-9", async () => (await import("./modules/bim-gaps/critical-workflow-pack-9")).setupCriticalWorkflowPack9()],
+  ["critical-workflow-pack-10", async () => (await import("./modules/bim-gaps/critical-workflow-pack-10")).setupCriticalWorkflowPack10()],
+  ["critical-workflow-pack-11", async () => (await import("./modules/bim-gaps/critical-workflow-pack-11")).setupCriticalWorkflowPack11()],
+  ["critical-workflow-pack-12", async () => (await import("./modules/bim-gaps/critical-workflow-pack-12")).setupCriticalWorkflowPack12()],
+  ["critical-workflow-pack-13", async () => (await import("./modules/bim-gaps/critical-workflow-pack-13")).setupCriticalWorkflowPack13()],
+  ["critical-workflow-pack-14", async () => (await import("./modules/bim-gaps/critical-workflow-pack-14")).setupCriticalWorkflowPack14()],
+  ];
+  const palette = await import("./features/command-palette");
+  palette.setCommandsLoading(packs.length);
+  let left = packs.length;
+  try {
+    for (const [name, run] of packs) {
+      await step(name, run);
+      palette.setCommandsLoading(--left);
+    }
+  } finally {
+    palette.setCommandsLoading(0);
+    boot.finalize(); // idempotent; re-emits so the chip reflects any pack that failed
+  }
+}
