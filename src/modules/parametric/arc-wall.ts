@@ -83,6 +83,17 @@ export function computeSweepAngle(startAngle: number, endAngle: number, ccw = tr
  * Solves a 3-point circular arc: returns center, radius, start angle, and end angle.
  * P1 = start, P2 = intermediate point on the arc, P3 = end.
  */
+/**
+ * Convert a centre-radius-sweep arc into the chord plus sagitta that an
+ * authored wall stores. The apex sits on the chord, so the chord runs from
+ * -chord/2 to +chord/2 about the placement point.
+ */
+export function arcWallChordSagitta(radius: number, sweepRad: number): { chord: number; sagitta: number } {
+  const r = Math.abs(radius);
+  const half = Math.abs(sweepRad) / 2;
+  return { chord: 2 * r * Math.sin(half), sagitta: r * (1 - Math.cos(half)) };
+}
+
 export function threePointArc(
   p1: [number, number],
   p2: [number, number],
