@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -33,10 +34,26 @@ const E2E_TOKEN = 'e2e-central-token-not-a-secret';
 let server: ChildProcess | null = null;
 let apiBase = '';
 let dataDir = '';
+// One operator-managed account per user (hashes only on disk), so the panel shows Alice and Bob by name.
+const userTokens: Record<string, string> = {};
 
 function spawnApiServer(): Promise<{ port: number; base: string }> {
   return new Promise((resolve, reject) => {
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'obs-central-e2e-'));
+    // Same record shape as server/users.mjs createUser: only the SHA-256 of the token is stored.
+    const userList = ['Alice', 'Bob'].map((name) => {
+      const token = 'usr_' + crypto.randomBytes(32).toString('hex');
+      userTokens[name] = token;
+      return {
+        id: 'u-' + crypto.randomBytes(8).toString('hex'),
+        name,
+        tokenHash: crypto.createHash('sha256').update(token, 'utf8').digest('hex'),
+        admin: false,
+        disabled: false,
+        createdAt: Date.now(),
+      };
+    });
+    fs.writeFileSync(path.join(dataDir, 'users.json'), JSON.stringify({ users: userList }));
     const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
     const child = spawn(process.execPath, [path.join(repoRoot, 'server', 'index.mjs')], {
       cwd: repoRoot,
@@ -46,6 +63,7 @@ function spawnApiServer(): Promise<{ port: number; base: string }> {
         HOST: '127.0.0.1',
         OBS_DATA_DIR: dataDir,
         OBS_SERVER_TOKEN: E2E_TOKEN,
+        OBS_USERS_FILE: path.join(dataDir, 'users.json'),
         OBS_RATE_MAX: '10000',
         OBS_RATE_MAX_MUTATION: '10000',
         // The app page (preview, usually :3000) is a different origin from
@@ -180,11 +198,11 @@ test.describe('central worksharing (two users)', () => {
     const bob = await bobCtx.newPage();
     alice.on('pageerror', (e) => errorsA.push(e.message));
     bob.on('pageerror', (e) => errorsB.push(e.message));
-    for (const p of [alice, bob]) {
+    for (const [p, who] of [[alice, 'Alice'], [bob, 'Bob']] as Array<[Page, string]>) {
       await p.addInitScript(({ base, token }: { base: string; token: string }) => {
         (window as any).__OPENBIM_COLLAB_API__ = base;
         (window as any).__OPENBIM_COLLAB_TOKEN__ = token;
-      }, { base: apiBase, token: E2E_TOKEN });
+      }, { base: apiBase, token: userTokens[who] });
     }
 
     try {
@@ -310,7 +328,7 @@ test.describe('central worksharing (two users)', () => {
       );
       await alice.waitForFunction(
         async ({ base, room }) => {
-          const r = await fetch(`${base}/central/${room}/state`);
+          const r = await fetch(`${base}/central/${room}/state`, { headers: { Authorization: `Bearer ${(window as any).__OPENBIM_COLLAB_TOKEN__}` } });
           const s = await r.json();
           return Object.values(s.elements).some((e: any) => e.fields?.height === 3.3);
         },
@@ -384,11 +402,11 @@ test.describe('central worksharing (two users)', () => {
     const bob = await bobCtx.newPage();
     alice.on('pageerror', (e) => errorsA.push(e.message));
     bob.on('pageerror', (e) => errorsB.push(e.message));
-    for (const p of [alice, bob]) {
+    for (const [p, who] of [[alice, 'Alice'], [bob, 'Bob']] as Array<[Page, string]>) {
       await p.addInitScript(({ base, token }: { base: string; token: string }) => {
         (window as any).__OPENBIM_COLLAB_API__ = base;
         (window as any).__OPENBIM_COLLAB_TOKEN__ = token;
-      }, { base: apiBase, token: E2E_TOKEN });
+      }, { base: apiBase, token: userTokens[who] });
     }
     const meshCount = (page: Page, id: string) =>
       page.evaluate((elId) => {
