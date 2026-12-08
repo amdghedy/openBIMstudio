@@ -81,7 +81,25 @@ export async function openProjectBrief(): Promise<void> {
 
   let lastFacts: ProjectBriefFacts | null = null;
 
+  // Reading the project takes a few seconds on a cold project (measured: about
+  // 3.5 s on the deployed build). Until it finishes the panel shows the
+  // placeholder "Reading the project…", so Copy and Save must not be usable:
+  // otherwise the clipboard or the .txt file holds that placeholder instead of
+  // the brief, which is a plausible-looking wrong answer.
+  const copyBtn = root.querySelector("#obs-brief-copy") as HTMLButtonElement | null;
+  const saveBtn = root.querySelector("#obs-brief-save") as HTMLButtonElement | null;
+  const setBusy = (busy: boolean) => {
+    for (const b of [copyBtn, saveBtn]) {
+      if (!b) continue;
+      b.disabled = busy;
+      b.style.opacity = busy ? "0.55" : "1";
+      b.title = busy ? "Wait until the project has been read" : "";
+    }
+  };
+
   const load = async () => {
+    lastFacts = null;
+    setBusy(true);
     textEl.textContent = "Reading the project…";
     try {
       const facts = await collectProjectBrief();
@@ -89,6 +107,8 @@ export async function openProjectBrief(): Promise<void> {
       textEl.textContent = formatProjectBrief(facts);
     } catch (e) {
       textEl.textContent = `Could not read the project: ${e instanceof Error ? e.message : String(e)}`;
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -110,8 +130,8 @@ export async function openProjectBrief(): Promise<void> {
   root.querySelector("#obs-brief-refresh")?.addEventListener("click", () => { noteEl.textContent = ""; void load(); });
   root.querySelector("#obs-brief-save")?.addEventListener("click", () => {
     const text = textEl.textContent ?? "";
-    if (!text.trim()) {
-      noteEl.textContent = "Nothing to save yet.";
+    if (lastFacts === null || !text.trim()) {
+      noteEl.textContent = "Nothing to save yet — the project has not been read.";
       return;
     }
     const name = briefFileName(lastFacts?.project.name ?? "");
@@ -133,6 +153,10 @@ export async function openProjectBrief(): Promise<void> {
 
   root.querySelector("#obs-brief-copy")?.addEventListener("click", async () => {
     const text = textEl.textContent ?? "";
+    if (lastFacts === null) {
+      noteEl.textContent = "Nothing to copy yet — the project has not been read.";
+      return;
+    }
     try {
       await navigator.clipboard.writeText(text);
       noteEl.textContent = "Copied.";
