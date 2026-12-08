@@ -170,6 +170,35 @@ function styleZoneChip(active: "3d" | "2d") {
     : off + ";border-radius:0 4px 4px 0";
 }
 
+/**
+ * Per-model object counts for the status bar.
+ *
+ * "Objects" used to render getElementCount() — authored elements only — so a
+ * loaded IFC read "Objects 0" while a whole building stood on screen. Count the
+ * imported geometry too: one async count per model, cached by model id and
+ * refreshed only when the set of loaded models changes, so the status bar stays
+ * synchronous on every project change.
+ */
+const modelItemCounts = new Map<string, number>();
+let countedModelKey = "";
+async function refreshModelCounts(): Promise<void> {
+  const ids = [...ctx.fragments.list.keys()];
+  const key = ids.join(",");
+  if (key === countedModelKey) return;
+  countedModelKey = key;
+  for (const id of ids) {
+    if (modelItemCounts.has(id)) continue;
+    let count = 0;
+    try {
+      const items = await (ctx.fragments.list.get(id) as any)?.getItemsIdsWithGeometry?.();
+      if (Array.isArray(items)) count = items.length;
+    } catch { /* a model that cannot report its items counts as 0, never as a guess */ }
+    modelItemCounts.set(id, count);
+  }
+  for (const id of [...modelItemCounts.keys()]) if (!ids.includes(id)) modelItemCounts.delete(id);
+  update();
+}
+
 function update() {
   styleZoneChip(isPlanViewVisible() || isSheets2dPanelVisible() ? "2d" : "3d");
   syncAidButtons();
@@ -198,7 +227,10 @@ function update() {
     elevHtml + toolHtml;
 
   const models = ctx.fragments.list.size;
-  const objects = getElementCount();
+  void refreshModelCounts();
+  const authored = getElementCount();
+  const imported = [...modelItemCounts.values()].reduce((sum, n) => sum + n, 0);
+  const objects = authored + imported;
   const proj = getProjection();
   center.innerHTML =
     `<span style="opacity:.55">Models</span> <b>${models}</b>` +
