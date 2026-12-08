@@ -33,7 +33,8 @@ export interface PlanArc {
   end: number;
   // "door-swing" → dashed thin indicator
   // "fitting"    → solid MEP elbow outer/inner boundary arc
-  kind: "door-swing" | "fitting";
+  // "wall-face"  → a curved wall's inner or outer face (real arc, not a chord)
+  kind: "door-swing" | "fitting" | "wall-face";
   /** Authored element that produced this arc (for selection highlight). */
   source?: string;
   /** True when the source element's view VG marks its category halftone. */

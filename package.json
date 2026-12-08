@@ -573,6 +573,7 @@
     "test:activity-links": "tsx tests/activity-panel-links.test.ts",
     "test:brief-open": "tsx tests/brief-open.test.ts",
     "test:brief-loading-guard": "tsx tests/brief-loading-guard.test.ts",
+    "test:arc-wall-plan": "tsx tests/arc-wall-plan.test.ts",
     "test:project-team": "tsx tests/project-team.test.ts"
   },
   "dependencies": {
