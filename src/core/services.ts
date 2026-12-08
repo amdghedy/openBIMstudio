@@ -238,6 +238,10 @@ export interface ClashService {
   clear(): Promise<void>;
   cancel(): void;
 
+  /** Replace both selection sets. Every panel control that changes A or B goes
+   *  through this, so a caller lands where a user's click does. */
+  setSelections(a: Iterable<string>, b: Iterable<string>): void;
+
   listClashes(): ElementClash[];
   getClashCount(): number;
   getActiveClashIndex(): number;
