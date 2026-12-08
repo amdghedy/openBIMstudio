@@ -43,6 +43,21 @@ function scheduleBannerDismiss(banner: HTMLElement): void {
   bannerDismissTimer = setTimeout(() => { if (banner.isConnected) banner.remove(); }, 30_000);
 }
 
+/**
+ * The banner's second line, which must not contradict the app it describes.
+ * Seen live: the card told the user to "open a project first" while a project
+ * was open and the header read SAVED. So the line is derived from the project
+ * actually loaded, and refreshed when the outcome lands (the banner can be
+ * created at boot before the project opens).
+ */
+function recoveryHintText(): string {
+  const cur = getCurrentProject();
+  if (cur) {
+    return `Autosaved checkpoints of “${esc(cur.name)}” are available — File → Recovery checkpoints… lists them and restores one.`;
+  }
+  return "Autosaved checkpoints are kept per project. Open the project you were working on, then use File → Recovery checkpoints… to restore one.";
+}
+
 /** Build the banner element (no latch, no timer — the callers own those). */
 function createRecoveryBanner(): HTMLDivElement {
   const id = "obs-recovery-banner";
@@ -57,7 +72,7 @@ function createRecoveryBanner(): HTMLDivElement {
     "box-shadow:0 12px 32px rgba(0,0,0,.45)";
   banner.innerHTML =
     `<div style="font-weight:700;margin-bottom:6px;color:var(--warning,#f59e0b)">⚠ Previous session ended without a clean save</div>` +
-    `<div style="font-size:11px;opacity:.85;margin-bottom:8px">Autosaved checkpoints of your project are available. Open a project first, then restore one.</div>` +
+    `<div data-recovery-hint style="font-size:11px;opacity:.85;margin-bottom:8px">${recoveryHintText()}</div>` +
     `<div data-recovery-outcome style="font-size:11px;opacity:.85;margin-bottom:8px">Checking the journal for unsaved work…</div>`;
   const row = document.createElement("div");
   row.style.cssText = "display:flex;gap:8px";
@@ -118,12 +133,16 @@ export function updateRecoveryBanner(summary: CrashRecoverySummary): void {
   banner.dataset.quarantinedCount = String(summary.quarantined.length);
   banner.dataset.restoredFrom = summary.restoredFrom;
   banner.dataset.recoveryRestored = summary.restored ? "1" : "0";
+  const hint = banner.querySelector("[data-recovery-hint]");
+  if (hint) hint.textContent = recoveryHintText();
   const line = banner.querySelector("[data-recovery-outcome]");
   if (!line) return;
   const n = summary.appliedSeqs.length;
   const q = summary.quarantined.length;
   if (summary.status === "full" && summary.restored && summary.restoredFrom === "journal") {
-    line.textContent = `Journal replay recovered ${n} change${n === 1 ? "" : "s"} (up to entry #${summary.lastAppliedSeq}) — your work is back.`;
+    // The journal holds whole pre-save snapshots, so the honest unit is the
+    // snapshot the document was restored to, not a count of "changes".
+    line.textContent = `Journal replay restored the project as it was at journal entry #${summary.lastAppliedSeq} (${n} whole snapshot${n === 1 ? "" : "s"} replayed) — your work is back.`;
   } else if (summary.status === "full") {
     // The replay applied every entry it had, but nothing was newer than the
     // saved record, so boot opened the saved copy and no unsaved edit came
@@ -136,7 +155,7 @@ export function updateRecoveryBanner(summary: CrashRecoverySummary): void {
       : "The project opened from its saved copy — no unsaved change was recovered.";
   } else if (summary.status === "partial") {
     line.textContent = n > 0
-      ? `Journal replay recovered up to entry #${summary.lastAppliedSeq}; ${q} damaged ${q === 1 ? "entry was" : "entries were"} set aside (quarantined), not silently dropped.`
+      ? `Journal replay restored the project as it was at journal entry #${summary.lastAppliedSeq} (${n} whole snapshot${n === 1 ? "" : "s"} replayed); ${q} damaged ${q === 1 ? "entry was" : "entries were"} set aside (quarantined), not silently dropped.`
       : `No journal entries could be replayed; ${q} damaged ${q === 1 ? "entry was" : "entries were"} set aside (quarantined). The last saved project was opened instead.`;
   } else if (summary.status === "deleted") {
     line.textContent = "The journal shows this project was deleted before the crash — nothing was restored.";

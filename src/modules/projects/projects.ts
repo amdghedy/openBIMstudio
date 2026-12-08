@@ -754,8 +754,8 @@ export async function openProject(id: string) {
       } else if (outcome.restored) {
         const n = outcome.appliedSeqs.length;
         toast("success", outcome.status === "partial"
-          ? `Journal replay recovered ${n} change${n === 1 ? "" : "s"} up to entry #${outcome.lastAppliedSeq}; ${outcome.quarantined.length} damaged ${outcome.quarantined.length === 1 ? "entry was" : "entries were"} set aside.`
-          : `Journal replay recovered ${n} change${n === 1 ? "" : "s"} — your work is back.`);
+          ? `Journal replay restored the project as it was at journal entry #${outcome.lastAppliedSeq} (${n} whole snapshot${n === 1 ? "" : "s"} replayed); ${outcome.quarantined.length} damaged ${outcome.quarantined.length === 1 ? "entry was" : "entries were"} set aside.`
+          : `Journal replay restored the project as it was at journal entry #${outcome.lastAppliedSeq} (${n} whole snapshot${n === 1 ? "" : "s"} replayed) — your work is back.`);
       }
     }
   } catch (e) {

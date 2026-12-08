@@ -288,7 +288,7 @@ test('crash mid-edit: banner appears and the saved edits are back', async ({ pag
   const banner = page2.locator('#obs-recovery-banner');
   await expect(banner).toBeVisible({ timeout: 60000 });
   await expect(banner).toContainText('Previous session ended without a clean save');
-  await expect(banner).toContainText('Journal replay recovered');
+  await expect(banner).toContainText('Journal replay restored the project as it was at journal entry #');
   expect(await banner.getAttribute('data-recovery-status'), 'banner must report full recovery').toBe('full');
   stamp(t0, 'banner visible, full recovery reported');
   const outcome = await recoveryOutcome(page2);
@@ -413,7 +413,7 @@ test('replay is idempotent: two crash-recovery cycles, same state', async ({ pag
   const page2 = await rebootFromCapturedCrash(browser, crashWindow);
   const banner1 = page2.locator('#obs-recovery-banner');
   await expect(banner1).toBeVisible({ timeout: 60000 });
-  await expect(banner1).toContainText('Journal replay recovered');
+  await expect(banner1).toContainText('Journal replay restored the project as it was at journal entry #');
   expect(await banner1.getAttribute('data-recovery-status')).toBe('full');
   const docAfterFirst = await primaryProject(page2);
   expect(docAfterFirst?.elements?.length).toBe(1);
@@ -433,7 +433,7 @@ test('replay is idempotent: two crash-recovery cycles, same state', async ({ pag
   const page3 = await rebootFromCapturedCrash(browser, crashWindow2);
   const banner2 = page3.locator('#obs-recovery-banner');
   await expect(banner2).toBeVisible({ timeout: 60000 });
-  await expect(banner2).toContainText('Journal replay recovered');
+  await expect(banner2).toContainText('Journal replay restored the project as it was at journal entry #');
   expect(await banner2.getAttribute('data-recovery-status')).toBe('full');
   const docAfterSecond = await primaryProject(page3);
   expect(docAfterSecond?.elements?.length, 'the unsaved second wall must be lost; the recovered wall stays').toBe(1);
