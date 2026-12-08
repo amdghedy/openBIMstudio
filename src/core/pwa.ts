@@ -67,6 +67,11 @@ function reloadOnceForStaleBuild(): boolean {
   return true;
 }
 
+/** Exported so a boot step whose lazy chunk did not load can use the same one-shot recovery. */
+export function recoverStaleBuildOnce(): boolean {
+  return reloadOnceForStaleBuild();
+}
+
 export function setupPwa(): void {
   // A lazy script that fails to load because the build changed under an open tab: refresh once
   // to get the new page. If that already happened this session, say so instead of looping.
