@@ -225,23 +225,31 @@ curl -X POST http://127.0.0.1:4000/api/admin/rooms/<room>/members \
 
 ## 6. Branch protection — the one setting this runbook assumes, and its status
 
-As of 2026-11-21, issue **#142 is still OPEN** (verified against the live
-tracker). Branch protection on `main` is a GitHub Settings state: no file in
-the repo can enforce it or prove it. The check is:
+Branch protection on `main` is enabled and is a GitHub Settings state: no file
+in the repo can enforce it or prove it. The check is:
 
 ```bash
 gh api repos/amdghedy/openBIMstudio/branches/main/protection
 ```
 
-or Settings → Branches → the `main` rule. The rule #142 asks for — require a
-PR, require the two real CI checks, require up-to-date branches, restrict force
-pushes/deletions — is the precondition for everything else in this runbook:
-without it, a direct push can bypass CI and ship to the live demo. **Do not
-use #142's check names verbatim** — "Unit tests", "golden-roundtrip" and
-"native-bim-validation" do not exist as CI job names; the real jobs are
-`Build and quality checks` and `Browser smoke (blocking, Chromium)`. Until the
-rule exists, treat every merge to `main` as ungated and verify CI green by hand
-before and after.
+or Settings → Branches → the `main` rule. The rule requires a pull request,
+requires the status checks below, and requires the branch to be up to date with
+`main` before it can merge. Without it, a direct push can bypass CI and ship to
+the live demo.
+
+Required status checks (verified against the protection API on 2026-12-08):
+
+1. `Build and quality checks`
+2. `Browser smoke (blocking, Chromium)`
+3. `Production acceptance chain (Chromium)` - the nine-leg chain in
+   `tests/e2e/production-acceptance.spec.ts`, run by
+   `.github/workflows/production-acceptance.yml`. It was added to the required
+   set only after all nine legs were real (no `test.skip` left) and the workflow
+   had passed consecutive runs.
+
+**Do not use #142's check names verbatim** - "Unit tests", "golden-roundtrip"
+and "native-bim-validation" do not exist as CI job names. A required context
+that never reports makes every PR unmergeable.
 
 ## 7. If the maintainer is unreachable
 
