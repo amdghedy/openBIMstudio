@@ -1,0 +1,35 @@
+name: Production acceptance chain
+
+# The end-to-end engineering chain (create -> author -> save -> reopen ->
+# export -> re-import) in one browser run. Separate from the blocking smoke
+# job so its evidence does not depend on the unit/quality job finishing green.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  acceptance:
+    name: Production acceptance chain (Chromium)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm i --no-save @playwright/test@1.57.0 && npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: npx playwright test --project=chromium tests/e2e/production-acceptance.spec.ts
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-acceptance-report
+          path: |
+            playwright-report/
+            test-results/

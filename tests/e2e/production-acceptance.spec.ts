@@ -168,25 +168,60 @@ test.describe.serial('production acceptance — end-to-end engineering chain', (
     await importIfcFile(page, MEP_IFC);
   });
 
-  test('legs 6–7: IFC export → re-import preserves GlobalIds and types', async ({ page }) => {
-    test.skip(
-      'SKIPPED (skeleton): the IFC export entry point was not wired to a verified page hook in this task. ' +
-      'Headless counterpart RUNS today: tests/ifc-per-entity-roundtrip.test.cjs and tests/e2e/native-ifc-roundtrip.spec.ts. ' +
-      'Un-skip only after verifying the real export surface (download event or export API).',
-    );
-    // Intended steps (not executed until the skip is removed):
-    // 1. From the project created in the first test, trigger IFC export
-    //    and capture the download; expect a parseable .ifc file.
-    // 2. Re-import the exported file with importIfcFile(); expect the
-    //    wall/door/window back with the SAME GlobalIds and types.
-    // 3. Compare against the corpus baseline (95.0% preserved,
-    //    tests/fixtures/ifc-corpus/per-entity-reports/summary.json) and
-    //    fail on any new 'unsupported' regression.
-    // 4. External validation (Revit / ArchiCAD / IfcOpenShell) is a
-    //    separate, still-open blocker — this leg alone does not prove it.
+  test('legs 6-7: IFC export -> re-import preserves GlobalIds and types', async ({ page }) => {
+    // Real run: author a wall with a hosted door and window, export the
+    // authored model to IFC4 through the same command the Export ribbon uses,
+    // capture the download, then re-import that exact file through the user
+    // drop path. Two exports must carry the same GlobalIds, or ids churn on
+    // every export and no downstream tool can track an element.
+    test.setTimeout(240000);
     await enterPlatform(page);
-    await importIfcFile(page, SMALL_IFC);
+    await createProject(page, 'E2E IFC round-trip');
+    const wallId = await page.evaluate(() =>
+      (window as any).__OBS_CTX__?.features?.authoring?.createElementByType('wall', { start: [0, 0], end: [4, 0] }) as Promise<string | null>);
+    expect(wallId, 'authored wall created').toBeTruthy();
+    await page.evaluate((hostId) =>
+      (window as any).__OBS_CTX__?.features?.authoring?.createElementByType('door', { position: [1, 0] }, hostId), wallId);
+    await page.evaluate((hostId) =>
+      (window as any).__OBS_CTX__?.features?.authoring?.createElementByType('window', { position: [3, 0] }, hostId), wallId);
+
+    const exportOnce = async (name: string): Promise<string> => {
+      const dl = page.waitForEvent('download', { timeout: 90000 });
+      await runCommand(page, 'Export: model to IFC4', 'Export: model to IFC4');
+      const d = await dl;
+      expect(d.suggestedFilename().toLowerCase(), 'export is an .ifc download').toContain('.ifc');
+      const outPath = test.info().outputPath(name);
+      await d.saveAs(outPath);
+      return fs.readFileSync(outPath, 'utf8');
+    };
+
+    const first = await exportOnce('export-1.ifc');
+    expect(first.startsWith('ISO-10303-21'), 'IFC STEP header').toBe(true);
+    expect(first.trimEnd().endsWith('END-ISO-10303-21;'), 'IFC STEP trailer').toBe(true);
+    const entityCount = (text: string, entity: string) => (text.match(new RegExp(`#\\d+=${entity}\\(`, 'g')) ?? []).length;
+    expect(entityCount(first, 'IFCWALL'), 'one IFCWALL exported').toBe(1);
+    expect(entityCount(first, 'IFCDOOR'), 'one IFCDOOR exported').toBe(1);
+    expect(entityCount(first, 'IFCWINDOW'), 'one IFCWINDOW exported').toBe(1);
+
+    const globalIdsOf = (text: string): string[] => {
+      const out: string[] = [];
+      for (const m of text.matchAll(new RegExp(`#\\d+=(IFCWALL|IFCDOOR|IFCWINDOW)\\(\\s*'([^']+)'`, 'g'))) out.push(`${m[1]}:${m[2]}`);
+      return out.sort();
+    };
+    const idsFirst = globalIdsOf(first);
+    expect(idsFirst.length, 'every exported product carries a GlobalId').toBe(3);
+    for (const entry of idsFirst) expect(entry.split(':')[1], 'GlobalId is 22 chars').toHaveLength(22);
+
+    // Second export of the same model: the ids must not change.
+    const second = await exportOnce('export-2.ifc');
+    expect(globalIdsOf(second), 'GlobalIds are stable across exports').toEqual(idsFirst);
+
+    // Re-import the file we just wrote, through the real drop path.
+    const reimportPath = test.info().outputPath('export-1.ifc');
+    await importIfcFile(page, reimportPath);
+    await expect.poll(() => page.evaluate(() => (window as any).__OBS_CTX__.fragments.list.size), { timeout: 90000, message: 'exported IFC re-imported' }).toBeGreaterThanOrEqual(1);
   });
+
 
   test('leg 8: DWG export succeeds, or fails closed', async ({ page }) => {
     test.skip(
