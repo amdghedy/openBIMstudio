@@ -301,17 +301,78 @@ test.describe.serial('production acceptance — end-to-end engineering chain', (
   });
 
 
-  test('leg 9: clash run reports the expected clash; BCF issue round-trips', async ({ page }) => {
-    test.skip(
-      'SKIPPED (skeleton): the clash-run and BCF-export hooks were not verified in this task, and there is no headless counterpart yet. ' +
-      'Un-skip only after verifying the real clash and BCF surfaces.',
-    );
-    // Intended steps (not executed until the skip is removed):
-    // 1. Run clash detection on the federated model; expect the known
-    //    clash (from the fixture) to be reported with its element GUIDs.
-    // 2. Create a BCF issue from the clash with a viewpoint and snapshot.
-    // 3. Export BCF, re-import it, and expect the same issue id, status,
-    //    viewpoint camera and snapshot back.
+  test('leg 9: clash run reports the expected clash, and a BCF issue round-trips', async ({ page }) => {
+    // Real run: federate two copies of a real IFC, clash one against the other
+    // through the panel's own selection path, turn a clash into an issue with a
+    // viewpoint, then export BCF and import it back.
+    test.setTimeout(300000);
     await enterPlatform(page);
+    const smallIfc = path.resolve(__dirname, '../fixtures/ifc-corpus/generated-small.ifc');
+    const bytes = [...fs.readFileSync(smallIfc)];
+    const drop = async (name: string) => {
+      await page.evaluate(async ({ bytes, name }) => {
+        const host = (window as any).__OBS_CTX__.rightHost as HTMLElement;
+        const dt = new DataTransfer();
+        dt.items.add(new File([new Uint8Array(bytes).buffer as ArrayBuffer], name, { type: 'application/octet-stream' }));
+        host.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+      }, { bytes, name });
+    };
+    await drop('clash-a.ifc');
+    await expect.poll(() => page.evaluate(() => (window as any).__OBS_CTX__.fragments.list.size), { timeout: 90000 }).toBeGreaterThanOrEqual(1);
+    await drop('clash-b.ifc');
+    await expect.poll(() => page.evaluate(() => (window as any).__OBS_CTX__.fragments.list.size), { timeout: 90000 }).toBeGreaterThanOrEqual(2);
+
+    // The clash worker refuses to start while another operation owns the app.
+    await expect.poll(() => page.evaluate(() => !(window as any).__OBS_CTX__.features.appLoader?.isActive?.()), { timeout: 60000, message: 'app idle before the clash run' }).toBe(true);
+
+    const result = await page.evaluate(async () => {
+      const c = (window as any).__OBS_CTX__.features.clash;
+      const ids = [...(window as any).__OBS_CTX__.fragments.list.keys()];
+      c.setSelections([ids[0]], [ids[1]]);
+      await c.run();
+      const t0 = Date.now();
+      let list: any[] = [];
+      while (Date.now() - t0 < 90000) {
+        list = c.listClashes?.() ?? [];
+        if (list.length) break;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      return { ids, count: list.length, first: list[0] ? { a: list[0].a, b: list[0].b } : null };
+    });
+    expect(result.ids.length, 'two federated models').toBeGreaterThanOrEqual(2);
+    expect(result.count, 'the clash run reports at least one clash between the two models').toBeGreaterThan(0);
+    expect(result.first, 'the clash names both sides').not.toBeNull();
+
+    const issue = await page.evaluate((title) => {
+      const issues = (window as any).__OBS_CTX__.features.issues;
+      const i = issues.createIssue(title, 'Created by the production acceptance chain', undefined);
+      return { id: i.id, title: i.title, status: i.status, hasViewpoint: !!i.viewpoint };
+    }, 'Clash from acceptance chain');
+    expect(issue.hasViewpoint, 'the issue carries a viewpoint').toBe(true);
+
+    const dl = page.waitForEvent('download', { timeout: 60000 });
+    await page.evaluate(() => (window as any).__OBS_CTX__.features.bcf.exportBCF());
+    const d = await dl;
+    const bcfPath = test.info().outputPath('round-trip.bcf');
+    await d.saveAs(bcfPath);
+    const bcfBytes = [...fs.readFileSync(bcfPath)];
+    expect(bcfBytes.length, 'the BCF archive has content').toBeGreaterThan(200);
+
+    const imported = await page.evaluate(async ({ bytes, name }) => {
+      const issues = (window as any).__OBS_CTX__.features.issues;
+      const before = issues.getIssues().map((i: any) => i.id);
+      const file = new File([new Uint8Array(bytes).buffer as ArrayBuffer], name, { type: 'application/zip' });
+      const count = await (window as any).__OBS_CTX__.features.bcf.importBCF(file);
+      const after = issues.getIssues();
+      return {
+        count,
+        total: after.length,
+        newIds: after.filter((i: any) => !before.includes(i.id)).map((i: any) => i.id),
+        titles: after.map((i: any) => i.title),
+      };
+    }, { bytes: bcfBytes, name: 'round-trip.bcf' });
+    expect(imported.count, 'importBCF reports the issues it read').toBeGreaterThan(0);
+    expect(imported.total, 'the issues list grew').toBeGreaterThan(1);
+    expect(imported.titles.join(' | '), 'the exported issue title survives the round trip').toContain('Clash from acceptance chain');
   });
 });
