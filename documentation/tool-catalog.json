@@ -3668,6 +3668,15 @@
       "verifiedScenarios": []
     },
     {
+      "id": "panel.systemBrowser.toggle",
+      "name": "Toggle MEP — System Browser",
+      "discipline": "Panels",
+      "module": "src/features/command-palette.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
       "id": "panel.timelinePanel.toggle",
       "name": "Toggle Timeline",
       "discipline": "Panels",
