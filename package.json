@@ -347,6 +347,7 @@
     "test:modeling-depth": "node tests/modeling-depth.test.cjs",
     "test:auth-ux": "node tests/auth-ux.test.cjs",
     "test:account-delete": "node tests/account-delete.test.cjs",
+    "test:collab-sync-properties": "node tests/collab-sync-properties.test.cjs",
     "test:family-creator-booster": "node tests/family-creator-booster.test.cjs",
     "test:family-creator-table": "node tests/family-creator-table.test.cjs",
     "test:kb-csd-profile-persist": "node tests/kb-csd-profile-persist.test.cjs",
@@ -575,7 +576,8 @@
     "test:brief-loading-guard": "tsx tests/brief-loading-guard.test.ts",
     "test:arc-wall-plan": "tsx tests/arc-wall-plan.test.ts",
     "test:arc-wall-3d": "tsx tests/arc-wall-3d.test.ts",
-    "test:project-team": "tsx tests/project-team.test.ts"
+    "test:project-team": "tsx tests/project-team.test.ts",
+    "test:module-load-failure": "node tests/module-load-failure.test.cjs"
   },
   "dependencies": {
     "@emotion/react": "^11.11.4",
