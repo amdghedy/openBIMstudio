@@ -18,6 +18,7 @@
  */
 import { registerCommand } from "./command-palette";
 import { openTeamPanel } from "./team-panel";
+import { openIssueInPanel } from "./issues-panel";
 import { listTeam } from "../modules/projects/team";
 import { OVERDUE_MAX_ROWS, summarizeOverdue, type OverdueSummary } from "../modules/issues/deadlines-summary";
 
@@ -131,7 +132,13 @@ export async function openLateIssues(): Promise<void> {
         return (
           '<div style="display:flex; gap:8px; align-items:center; font-size:12px; color:#cbd5e1;">' +
           '<span style="min-width:18px; color:#64748b;">' + (i + 1) + '.</span>' +
-          '<span style="flex:1;">' + escAttr(r.title) + '</span>' +
+          // The title opens the issue itself: the lateness and the owner are the
+          // question, but the status, deadline and comment thread are on the
+          // issue card in the issues panel, so a row has to lead there.
+          '<button data-late-open="' + escAttr(r.id) + '" title="Open ' + escAttr(r.title) + ' in the issues panel" ' +
+          'style="flex:1; text-align:start; background:transparent; border:none; padding:0; cursor:pointer; ' +
+          'font:inherit; font-size:12px; color:#cbd5e1; text-decoration:underline dotted; text-underline-offset:2px;">' +
+          escAttr(r.title) + ' <span aria-hidden="true" style="color:#64748b;">›</span></button>' +
           '<select data-late-assign="' + escAttr(r.id) + '" aria-label="Assign ' + escAttr(r.title) + '" ' +
           'style="background:#1e293b; color:#f8fafc; border:1px solid #334155; border-radius:6px; padding:3px 6px; font-size:12px;">' +
           opts +
@@ -139,6 +146,15 @@ export async function openLateIssues(): Promise<void> {
         );
       })
       .join("");
+    actionsEl.querySelectorAll<HTMLButtonElement>("[data-late-open]").forEach((btn) => {
+      btn.onclick = () => {
+        const id = btn.getAttribute("data-late-open") ?? "";
+        // Close this panel first: the issues panel takes over, and a late list
+        // left open would sit on top of the issue it opened.
+        closeLateIssues();
+        if (!openIssueInPanel(id)) void openLateIssues();
+      };
+    });
     actionsEl.querySelectorAll<HTMLSelectElement>("[data-late-assign]").forEach((sel) => {
       sel.onchange = async () => {
         const id = sel.getAttribute("data-late-assign") ?? "";
