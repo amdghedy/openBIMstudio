@@ -763,7 +763,12 @@ function registerPanelCommands(): void {
       category: "Panels",
       kbd: kbd || undefined,
       run: () => {
-        const svc = services.tryUse(key as any) as { toggle?: () => void } | null;
+        // Service registry first; then the feature namespace itself. Some panels
+        // (the System Browser) are exposed only on ctx.features, so a registry-only
+        // lookup reported "panel is not loaded" for a panel that exists and works.
+        const svc = (services.tryUse(key as any) as { toggle?: () => void } | null)
+          ?? ((ctx.features as any)[key] as { toggle?: () => void } | undefined)
+          ?? null;
         if (svc?.toggle) svc.toggle();
         else notify("warn", `${label} panel is not loaded`);
       },
