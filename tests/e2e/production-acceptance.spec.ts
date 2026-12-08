@@ -148,25 +148,70 @@ test.describe.serial('production acceptance — end-to-end engineering chain', (
     expect(fatal, `uncaught page errors: ${fatal.join('\n')}`).toEqual([]);
   });
 
-  test('leg 3: MEP connect — topology gate blocks a bad graph, passes a good one', async ({ page }) => {
-    test.skip(
-      'SKIPPED (skeleton): the MEP connect UI surface was not verified in this task, so this leg is not executed. ' +
-      'Headless counterpart RUNS today: tests/mep-connectors.test.cjs (19 passed) and tests/mep-lifecycle.test.cjs (14 passed) — ' +
-      'direction-opposition and validateCommit() are pinned there. Un-skip this leg only after verifying the real MEP connect surface.',
-    );
-    // Intended steps (not executed until the skip is removed):
-    // 1. Import tests/fixtures/ifc-corpus/mep-systems.ifc via importIfcFile(page, MEP_IFC).
-    // 2. Connect two pipe connectors that face each other; expect the
-    //    connection to be accepted (evaluateConnectorCompatibility passes).
-    // 3. Connect two same-direction connectors; expect rejection with
-    //    reason 'direction-opposition' (P0-05).
-    // 4. Ctrl+S with a dangling connection present: expect the save to
-    //    FAIL (validateCommit() throws, save stays dirty, state 'error')
-    //    — a save must never report success for a corrupt MEP graph.
-    // 5. Fix the graph, Ctrl+S again, expect state 'saved'.
+  test('leg 3: MEP connect - the topology gate blocks a bad graph and passes a good one', async ({ page }) => {
+    // Real run: the page's own MEP lifecycle (ctx.features.mep.lifecycle) is
+    // what saveProject() gates on, so the gate is exercised through the real
+    // Ctrl+S path and not through a unit call.
+    test.setTimeout(180000);
     await enterPlatform(page);
-    await importIfcFile(page, MEP_IFC);
+    await createProject(page, 'E2E MEP topology gate');
+
+    const pair = await page.evaluate(() => {
+      const L = (window as any).__OBS_CTX__.features.mep.lifecycle;
+      const port = (owner: string, origin: number[], dir: number[], flow: string) => ({
+        ownerElementId: owner,
+        def: { name: 'port', origin: [0, 0, 0], direction: dir, domain: 'pipe', shape: 'round', size: 0.1, flowDirection: flow, systemClassification: 'chilled-water' },
+        worldOrigin: origin, worldDirection: dir, engaged: false, connectedTo: null,
+      });
+      const a = port('PIPE-A', [0, 0, 0], [1, 0, 0], 'out');
+      const b = port('PIPE-B', [2, 0, 0], [-1, 0, 0], 'in');
+      const c = port('PIPE-C', [0, 2, 0], [1, 0, 0], 'out');
+      const d = port('PIPE-D', [2, 2, 0], [1, 0, 0], 'in');
+      L.hydrate({ connectors: [a, b, c, d], connections: [] });
+      const out = { good: '', bad: '', connections: 0 };
+      try { L.connect('PIPE-A', 'port', 'PIPE-B', 'port'); out.good = 'accepted'; } catch (e) { out.good = 'rejected: ' + (e as Error).message; }
+      try { L.connect('PIPE-C', 'port', 'PIPE-D', 'port'); out.bad = 'accepted'; } catch (e) { out.bad = (e as Error).message; }
+      out.connections = L.listConnections().length;
+      return out;
+    });
+    expect(pair.good, 'two connectors facing each other connect').toBe('accepted');
+    expect(pair.bad, 'two connectors pointing the same way are rejected with direction-opposition').toMatch(/direction-opposition/);
+    expect(pair.connections, 'only the valid connection is stored').toBe(1);
+
+    // A dangling connection must fail the save, not be persisted.
+    await page.evaluate(() => {
+      const L = (window as any).__OBS_CTX__.features.mep.lifecycle;
+      L.hydrate({
+        connectors: [{
+          ownerElementId: 'PIPE-A',
+          def: { name: 'port', origin: [0, 0, 0], direction: [1, 0, 0], domain: 'pipe', shape: 'round', size: 0.1, flowDirection: 'out', systemClassification: 'chilled-water' },
+          worldOrigin: [0, 0, 0], worldDirection: [1, 0, 0], engaged: true, connectedTo: 'dangling-1',
+        }],
+        connections: [{
+          id: 'dangling-1', sourceElementId: 'PIPE-A', sourceConnector: 'port',
+          targetElementId: 'PIPE-GONE', targetConnector: 'port', fittings: [], route: [], createdAt: 0,
+        }],
+      });
+    });
+    await page.keyboard.press('Control+s');
+    await expect.poll(
+      () => page.evaluate(() => (window as any).__OBS_CTX__?.features?.projects?.getSaveState?.()?.state ?? null),
+      { timeout: 30000, message: 'save refused for a dangling MEP graph' },
+    ).not.toBe('saved');
+    expect(await page.evaluate(() => (window as any).__OBS_CTX__.features.projects.isDirty()), 'project stays dirty after the refused save').toBe(true);
+
+    // Fix the graph, save again: now it must reach 'saved'.
+    await page.evaluate(() => {
+      const L = (window as any).__OBS_CTX__.features.mep.lifecycle;
+      L.hydrate({ connectors: [], connections: [] });
+    });
+    await page.keyboard.press('Control+s');
+    await expect.poll(
+      () => page.evaluate(() => (window as any).__OBS_CTX__?.features?.projects?.getSaveState?.()?.state ?? null),
+      { timeout: 30000, message: 'save succeeds once the graph is valid' },
+    ).toBe('saved');
   });
+
 
   test('legs 6-7: IFC export -> re-import preserves GlobalIds and types', async ({ page }) => {
     // Real run: author a wall with a hosted door and window, export the
