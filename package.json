@@ -347,6 +347,7 @@
     "test:modeling-depth": "node tests/modeling-depth.test.cjs",
     "test:auth-ux": "node tests/auth-ux.test.cjs",
     "test:account-delete": "node tests/account-delete.test.cjs",
+    "test:collab-sync-properties": "node tests/collab-sync-properties.test.cjs",
     "test:family-creator-booster": "node tests/family-creator-booster.test.cjs",
     "test:family-creator-table": "node tests/family-creator-table.test.cjs",
     "test:kb-csd-profile-persist": "node tests/kb-csd-profile-persist.test.cjs",
