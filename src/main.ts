@@ -141,6 +141,10 @@ import { setupStatusBarExtras } from "./features/status-bar-extras";
 import type { Dispatch } from 'react';
 import { Command } from './commands/CommandBase';
 import { installGlobalErrorHandlers, renderBootFailure, logError, setWindowErrorSurface, isBenignErrorMessage } from "./core/errors";
+
+// Tell the pre-entry boot guard (public/js/boot-guard.js) that the entry chunk
+// did execute, so its watchdog can never mistake a slow boot for a failed one.
+(window as unknown as { __OBS_BOOT_STARTED__?: boolean }).__OBS_BOOT_STARTED__ = true;
 import { isModuleLoadFailure, MODULE_LOAD_USER_MESSAGE } from "./core/module-load-failure";
 import { recoverStaleBuildOnce } from "./core/pwa";
 import { notify } from "./core/notify";
@@ -202,7 +206,12 @@ const boot = createBootStepper({
     if (isModuleLoadFailure(err)) {
       console.error(`[OpenBIMStudio] ${title}`, err);
       logError(err, title);
-      if (!recoverStaleBuildOnce()) notify("error", MODULE_LOAD_USER_MESSAGE);
+      // One visible surface for this class of failure, the same one the entry
+      // chunk gets: the plain sentence and a Retry. The toast alone was easy to
+      // miss and left the user staring at a half-booted app.
+      const guard = (window as unknown as { __OBS_BOOT_GUARD__?: { fail: () => void } }).__OBS_BOOT_GUARD__;
+      if (guard) guard.fail();
+      else if (!recoverStaleBuildOnce()) notify("error", MODULE_LOAD_USER_MESSAGE);
       return;
     }
     showError(title, err);
@@ -627,6 +636,8 @@ try { dumpServiceRegistry(); } catch { /* */ }
 // these steps, so "boot complete" was claimed before the app was ready).
 // Idempotent: late side-module finalize calls become no-ops.
 const bootSummary = boot.finalize();
+// Boot reached the end: drop the watchdog card if it was only waiting.
+(window as unknown as { __OBS_BOOT_GUARD__?: { clear: () => void } }).__OBS_BOOT_GUARD__?.clear();
 if (!bootSummary.ok) {
   console.warn(
     `[Open BIM Studio] boot finished with ${bootSummary.failed.length} failed step(s):`,

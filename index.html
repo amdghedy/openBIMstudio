@@ -26,6 +26,9 @@
   <body>
     <div id="app"></div>
     <script src="/webgpu-compat.js"></script>
+    <!-- Runs before the module entry so a chunk that never arrives still tells the
+         user one plain sentence with a Retry, instead of leaving a blank page. -->
+    <script src="/js/boot-guard.js"></script>
     <script type="module" src="/src/main.ts"></script>
   <!-- OPENBIMSTUDIO-PARAMETRIC-BRIDGE -->
 
