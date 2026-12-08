@@ -28,6 +28,8 @@ import { openPaletteWith } from './palette';
  */
 
 const ROOM = 'e2e-central-1';
+// The server refuses to start without a token (even on loopback). Throwaway value for the spawned server only.
+const E2E_TOKEN = 'e2e-central-token-not-a-secret';
 let server: ChildProcess | null = null;
 let apiBase = '';
 let dataDir = '';
@@ -43,6 +45,7 @@ function spawnApiServer(): Promise<{ port: number; base: string }> {
         PORT: '0',
         HOST: '127.0.0.1',
         OBS_DATA_DIR: dataDir,
+        OBS_SERVER_TOKEN: E2E_TOKEN,
         OBS_RATE_MAX: '10000',
         OBS_RATE_MAX_MUTATION: '10000',
         // The app page (preview, usually :3000) is a different origin from
@@ -76,7 +79,7 @@ function spawnApiServer(): Promise<{ port: number; base: string }> {
 }
 
 async function serverState(room: string = ROOM): Promise<any> {
-  const r = await fetch(`${apiBase}/central/${room}/state`);
+  const r = await fetch(`${apiBase}/central/${room}/state`, { headers: { Authorization: `Bearer ${E2E_TOKEN}` } });
   return r.json();
 }
 
@@ -178,9 +181,10 @@ test.describe('central worksharing (two users)', () => {
     alice.on('pageerror', (e) => errorsA.push(e.message));
     bob.on('pageerror', (e) => errorsB.push(e.message));
     for (const p of [alice, bob]) {
-      await p.addInitScript((base: string) => {
+      await p.addInitScript(({ base, token }: { base: string; token: string }) => {
         (window as any).__OPENBIM_COLLAB_API__ = base;
-      }, apiBase);
+        (window as any).__OPENBIM_COLLAB_TOKEN__ = token;
+      }, { base: apiBase, token: E2E_TOKEN });
     }
 
     try {
@@ -381,9 +385,10 @@ test.describe('central worksharing (two users)', () => {
     alice.on('pageerror', (e) => errorsA.push(e.message));
     bob.on('pageerror', (e) => errorsB.push(e.message));
     for (const p of [alice, bob]) {
-      await p.addInitScript((base: string) => {
+      await p.addInitScript(({ base, token }: { base: string; token: string }) => {
         (window as any).__OPENBIM_COLLAB_API__ = base;
-      }, apiBase);
+        (window as any).__OPENBIM_COLLAB_TOKEN__ = token;
+      }, { base: apiBase, token: E2E_TOKEN });
     }
     const meshCount = (page: Page, id: string) =>
       page.evaluate((elId) => {
