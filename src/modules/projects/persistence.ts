@@ -25,6 +25,12 @@ import {
   getCurrentProject, isDirty, isTransitioning, markDirty, saveProject, getSaveState, onProjectChanged,
 } from "./projects";
 import { estimateStorage } from "./store";
+import {
+  AUTOSAVE_RETRY_MS,
+  autosaveOnChangeDelayMs,
+  shouldDeferAutosave,
+} from "./autosave-policy";
+import { ctx } from "../../core/context";
 import { notify as toast } from "../../core/notify";
 
 /** localStorage key for the "ended without a clean save" marker. */
@@ -69,11 +75,6 @@ export function clearCrashMarker(): void {
 }
 
 const AUTOSAVE_MS = 25_000;
-/** Autosave delay after an edit. The 25 s interval stays as a backstop, but a
- *  dirty document is written a couple of seconds after the change: a reload
- *  (or a crash) inside the old 25 s window lost every edit made since the
- *  last save, which is exactly what the live persistence check reproduced. */
-const AUTOSAVE_ON_CHANGE_MS = 2_000;
 const QUOTA_WARN_RATIO = 0.9;
 
 export function setupProjectPersistence(): void {
@@ -113,16 +114,50 @@ export function setupProjectPersistence(): void {
    * same guards as the interval apply — never during a restore, never over an
    * in-flight write, never for a hidden tab. ─────────────────────────────── */
   let changeSaveTimer: ReturnType<typeof setTimeout> | undefined;
-  onProjectChanged(() => {
-    if (changeSaveTimer !== undefined) return;
+
+  /** Authored element count, or 0 when the feature is not up yet. */
+  function authoredCount(): number {
+    try {
+      const a = (ctx.features as Record<string, any>).authoring;
+      const n = typeof a?.getElementCount === "function" ? a.getElementCount() : 0;
+      return Number.isFinite(n) ? n : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  /** The tool the user is holding right now, or null when idle. */
+  function activeTool(): string | null {
+    try {
+      const a = (ctx.features as Record<string, any>).authoring;
+      if (typeof a?.isDrawToolActive === "function" && a.isDrawToolActive()) return "draw";
+      return typeof a?.getActiveTool === "function" ? (a.getActiveTool() ?? null) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function scheduleChangeSave(delayMs: number): void {
     changeSaveTimer = setTimeout(() => {
       changeSaveTimer = undefined;
       if (document.hidden) return;
       if (isTransitioning()) return;
       if (getSaveState().state === "saving") return;
       if (!getCurrentProject() || !isDirty()) return;
+      // Never start a write in the middle of a draw or drag: a 300 ms freeze
+      // the user did not ask for lands inside their work. Wait for the tool to
+      // settle, then write.
+      if (shouldDeferAutosave(activeTool())) {
+        scheduleChangeSave(AUTOSAVE_RETRY_MS);
+        return;
+      }
       void saveProject(true);
-    }, AUTOSAVE_ON_CHANGE_MS);
+    }, delayMs);
+  }
+
+  onProjectChanged(() => {
+    if (changeSaveTimer !== undefined) return;
+    scheduleChangeSave(autosaveOnChangeDelayMs(authoredCount()));
   });
 
   /* ── autosave: guarded on every axis the old bare interval missed ────── */
