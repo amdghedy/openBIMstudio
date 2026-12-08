@@ -39,6 +39,12 @@ t("isSyncedField accepts root, params and allowlisted props only", () => {
   for (const k of ["prop:splitFrom", "prop:", "layers", "properties", "length", "__proto__"]) assert.ok(!isSyncedField(k), k);
 });
 
+t("a property cleared on the other side (null) matches a local element that no longer has it", () => {
+  const local = elementToCentralFields(wall({}));
+  assert.deepStrictEqual(diffFields(local, { ...local, "prop:Mark": null }), {});
+  assert.deepStrictEqual(diffFields(elementToCentralFields(wall({ Mark: "A" })), { ...local, "prop:Mark": null }), { "prop:Mark": null });
+});
+
 t("the allowlist is the documented set", () => {
   assert.deepStrictEqual([...SYNC_PROPERTY_KEYS], ["layers", "material", "Mark", "mark", "comments", "fireRating"]);
 });
