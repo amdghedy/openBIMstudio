@@ -159,7 +159,8 @@ test("late work can be handed out from the list itself", () => {
 test("an empty roster opens the team panel instead of telling the user to go there", () => {
   const panel = read("src/features/late-issues-panel.ts");
   assert.ok(panel.includes('id="obs-late-open-team"'), "the empty state carries a control, not just an instruction");
-  assert.ok(panel.includes("openTeamPanel(() => { void load(); })"), "it opens the team panel and re-reads this list when that closes");
+  assert.ok(panel.includes("closeLateIssues();"), "this panel steps aside so the team panel is not hidden behind it");
+  assert.ok(panel.includes("openTeamPanel(() => { void openLateIssues(); })"), "it reopens this list, with the pickers, when the team panel closes");
   assert.ok(read("src/features/team-panel.ts").includes("onClose?.()"), "the team panel tells its caller it closed");
 });
 

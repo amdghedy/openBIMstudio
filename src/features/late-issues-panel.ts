@@ -110,7 +110,10 @@ export async function openLateIssues(): Promise<void> {
         'border:none; padding:5px 12px; border-radius:6px; cursor:pointer; font-size:12px;">' +
         'Open Project — Team &amp; roles</button>';
       actionsEl.querySelector("#obs-late-open-team")?.addEventListener("click", () => {
-        openTeamPanel(() => { void load(); });
+        // The team panel is a modal of its own; this one has to step aside or it
+        // covers it. Closing and reopening keeps the list the user came from.
+        closeLateIssues();
+        openTeamPanel(() => { void openLateIssues(); });
       });
       return;
     }
