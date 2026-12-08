@@ -228,6 +228,11 @@ void (async () => {
 })();
 
 await step("secure-store", async () => (await import("./core/secure-store")).initSecureStore());
+// The landing screen is the first thing a person sees and it needs none of the
+// viewer, the panels or the model. Mount it here, before the heavy chain, so a
+// slow machine gets a readable screen in about a second instead of after every
+// awaited import below; the workspace cards stay inert until markLandingReady().
+await step("landing-screen", async () => (await import("./shell/home-screen")).showLandingScreen());
 await step("setupViewer (core)", async () => {
   if (!document.getElementById("app")) {
     throw new Error('index.html has no <div id="app"> — check your HTML entry.');
@@ -627,6 +632,9 @@ try { dumpServiceRegistry(); } catch { /* */ }
 // these steps, so "boot complete" was claimed before the app was ready).
 // Idempotent: late side-module finalize calls become no-ops.
 const bootSummary = boot.finalize();
+// Boot is over: the landing screen's workspace cards become enterable and the
+// document advertises readiness (the browser tests wait on this, not a selector).
+(await import("./shell/home-screen")).markLandingReady();
 if (!bootSummary.ok) {
   console.warn(
     `[Open BIM Studio] boot finished with ${bootSummary.failed.length} failed step(s):`,

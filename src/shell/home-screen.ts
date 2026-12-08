@@ -16,6 +16,10 @@ const esc = (s: unknown) => String(s ?? "").replace(/[&<>\"']/g, (c) =>
 const overlay = document.createElement("div");
 overlay.className = "obs-home";
 overlay.dataset.role = "home";
+// Booting until the rest of the app says it is ready: the screen is
+// readable from the first second, but a workspace card cannot be
+// clicked into a half-booted editor.
+overlay.dataset.booting = "1";
 
 const inner = document.createElement("div");
 inner.className = "obs-home__inner obs-project-center";
@@ -940,6 +944,11 @@ function buildStatic() {
   });
 
   const ws = inner.querySelector("#obs-workspaces") as HTMLElement;
+  const bootingNote = document.createElement("p");
+  bootingNote.setAttribute("data-home-booting-note", "");
+  bootingNote.className = "obs-home__booting";
+  bootingNote.textContent = "Starting the workspace\u2026 the 3D engine and panels are still loading; this screen is ready.";
+  ws.parentElement?.insertBefore(bootingNote, ws);
   ws.innerHTML = `
     ${WORKSPACES.map(([id, label, description]) => `
     <button class="obs-workspace-card" data-workspace="${id}">
@@ -1133,4 +1142,33 @@ export function setupHomeScreen() {
   buildStatic();
   document.body.appendChild(overlay);
   onProjectChanged(() => { if (getCurrentProject()) hideHome(); });
+}
+
+let landingMounted = false;
+
+/**
+ * Mount and open the landing screen. It needs no viewer, no panels and no
+ * model, so the boot chain calls this as its first step instead of leaving a
+ * person on an empty 3D grid for however long a hundred awaited imports take
+ * on their machine. Everything else loads behind it.
+ */
+export function showLandingScreen(): void {
+  if (!landingMounted) {
+    landingMounted = true;
+    setupHomeScreen();
+  }
+  showHome();
+}
+
+/**
+ * The app is ready: the workspace cards may be entered. Called once at the end
+ * of the boot chain (main.ts, after boot.finalize()). `data-obs-home="ready"`
+ * on the document element is the readiness contract browser tests wait for —
+ * a selector alone races the boot, which is what it did before this existed.
+ */
+export function markLandingReady(): void {
+  delete overlay.dataset.booting;
+  const note = overlay.querySelector("[data-home-booting-note]");
+  if (note) note.remove();
+  document.documentElement.dataset.obsHome = "ready";
 }
