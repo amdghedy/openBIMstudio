@@ -398,7 +398,7 @@ function buildSelectionTree(
       catBox.querySelectorAll("input[type=checkbox]")
         .forEach((c) => ((c as HTMLInputElement).checked = false));
     }
-    persistSelections();
+    setSelections([...selectionA], [...selectionB]);
   };
 
   const modelLabel = document.createElement("span");
@@ -430,7 +430,7 @@ function buildSelectionTree(
       }
       const allOn = catNames.every((c) => set.has(catKey(modelId, c)));
       if (allOn) { set.add(modelId); modelCb.checked = true; }
-      persistSelections();
+      setSelections([...selectionA], [...selectionB]);
     };
     const span = document.createElement("span");
     const nice = cat.replace(/^IFC/i, "").replace(/^NATIVE_/i, "");
@@ -1153,11 +1153,7 @@ export async function loadScenario(id: string) {
   if (sc.method) setMethod(sc.method);
   cropMarginLabel.innerHTML = `Margin: <b style="color:#22d3ee">${(cropMargin * 100).toFixed(0)} cm</b>`;
 
-  selectionA.clear();
-  selectionB.clear();
-  for (const k of sc.selectionA || []) selectionA.add(k);
-  for (const k of sc.selectionB || []) selectionB.add(k);
-  persistSelections();
+  setSelections(sc.selectionA || [], sc.selectionB || []);
 
   await refreshModelSelectionUI();
 
@@ -1413,6 +1409,7 @@ export function setupClash() {
 
   const svc: ClashService = {
     run: runElementClashDetection,
+    setSelections,
     clear: clearClash,
     cancel: cancelClash,
 
@@ -1519,31 +1516,44 @@ async function addCurrentSelectionCategoriesTo(target: Set<string>): Promise<num
 }
 
 export async function addSelectionToA(): Promise<void> {
-  const added = await addCurrentSelectionCategoriesTo(selectionA);
+  const next = new Set(selectionA);
+  const added = await addCurrentSelectionCategoriesTo(next);
   if (!added) { clashToast("Nothing selected in the viewport.", "warn"); return; }
-  persistSelections();
-  await refreshModelSelectionUI();
+  setSelections(next, selectionB);
   clashStatusEl.textContent = `Added ${added} category selection(s) to A`;
   clashToast(`Added ${added} to Selection A`, "success", 1500);
 }
 
 export async function addSelectionToB(): Promise<void> {
-  const added = await addCurrentSelectionCategoriesTo(selectionB);
+  const next = new Set(selectionB);
+  const added = await addCurrentSelectionCategoriesTo(next);
   if (!added) { clashToast("Nothing selected in the viewport.", "warn"); return; }
-  persistSelections();
-  await refreshModelSelectionUI();
+  setSelections(selectionA, next);
   clashStatusEl.textContent = `Added ${added} category selection(s) to B`;
   clashToast(`Added ${added} to Selection B`, "success", 1500);
 }
 
-export function swapSelections(): void {
-  const temp = new Set(selectionA);
+/**
+ * Replace both clash selection sets at once.
+ *
+ * Every panel control that changes A or B goes through here - the tree
+ * checkboxes, Add to A / Add to B, Swap and Clear - so a caller that sets a
+ * selection lands in exactly the same place a user's click does.
+ */
+export function setSelections(a: Iterable<string>, b: Iterable<string>): void {
+  const nextA = [...a];
+  const nextB = [...b];
   selectionA.clear();
-  for (const k of selectionB) selectionA.add(k);
+  for (const k of nextA) selectionA.add(k);
   selectionB.clear();
-  for (const k of temp) selectionB.add(k);
+  for (const k of nextB) selectionB.add(k);
   persistSelections();
   void refreshModelSelectionUI();
+  try { updateSummary(); } catch { /* panel not built yet */ }
+}
+
+export function swapSelections(): void {
+  setSelections([...selectionB], [...selectionA]);
   clashStatusEl.textContent = "Swapped Selection A ↔ B";
   clashToast("Swapped A ↔ B", "info", 1500);
 }
@@ -1565,20 +1575,16 @@ export function setSelectionB(m: Record<string, Set<number | string>>): void { a
 
 export function clearSelectionA(): void {
   const n = selectionA.size + explicitA.size;
-  selectionA.clear();
   explicitA.clear();
-  persistSelections();
-  void refreshModelSelectionUI();
+  setSelections([], selectionB);
   clashStatusEl.textContent = "Cleared Selection A";
   clashToast(n ? `Cleared ${n} entries from A` : "A was already empty.", "info", 1500);
 }
 
 export function clearSelectionB(): void {
   const n = selectionB.size + explicitB.size;
-  selectionB.clear();
   explicitB.clear();
-  persistSelections();
-  void refreshModelSelectionUI();
+  setSelections(selectionA, []);
   clashStatusEl.textContent = "Cleared Selection B";
   clashToast(n ? `Cleared ${n} entries from B` : "B was already empty.", "info", 1500);
 }

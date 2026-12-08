@@ -434,7 +434,7 @@ has been run; the server is a single Node process with whole-state
 snapshots; per-user identity is enforced on the collab server (P0-03
 G1/G8, 2026-11-29 — roles are access control there), but rate limits are
 still per IP and agent orders are still broadcast to every connected
-studio; only 18 fields sync;
+studio; only the 18 geometric fields and six element properties (wall `layers`, `material`, `Mark`, `mark`, `comments`, `fireRating`, as `prop:<key>`) sync — families, sweeps, cut state and every other property stay local;
 there is no element-level permission model, no enterprise audit beyond
 the server `audit.jsonl`, and no multi-server story. The registry status
 stays `limited` for exactly these reasons.

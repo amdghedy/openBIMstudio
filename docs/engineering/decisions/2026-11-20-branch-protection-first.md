@@ -58,3 +58,20 @@ Nothing short of the rule existing with evidence attached to #142 (the
 protection JSON or a screenshot, plus the corrected check names) and #142
 closed on that evidence. If the rule is created with different checks than the
 two real jobs, this note and the runbook must be amended to say which, and why.
+
+## Amendment 2026-12-08: the required set is now three
+
+The rule was created with the two real job names, as this note required. The
+required set has since grown by one, and the same rule applies to it: the
+context is a job that really reports, and it was added only when the work behind
+it was complete.
+
+- `Production acceptance chain (Chromium)` was added once every leg of
+  `tests/e2e/production-acceptance.spec.ts` was real (create, author, MEP gate,
+  save and reopen, IFC export and re-import, DWG export, clash and BCF round
+  trip) and `.github/workflows/production-acceptance.yml` had passed consecutive
+  runs in CI at roughly three minutes each.
+- Verify the current set with the same command:
+  `gh api repos/amdghedy/openBIMstudio/branches/main/protection`.
+- `docs/engineering/RUNBOOK.md` §6 lists the three contexts and carries the same
+  warning about invented check names.
