@@ -363,7 +363,10 @@ const t = (label, fn) => { n += 1; fn(); console.log(`  ok ${n} — ${label}`); 
     assert.match(verifyFn, /blob size mismatch/);
     // Stored checksum: the re-read record must hash to the stamped checksum.
     assert.match(verifyFn, /checkProjectDocIntegrity/);
-    assert.match(verifyFn, /readProjectRecord\(expected\.id\)/);
+    // The raw record comes from the re-read loadProjectDoc already did, so the
+    // verifier never pays for a second full read of a multi-megabyte record.
+    assert.match(verifyFn, /const raw = load\.raw;/);
+    assert.doesNotMatch(verifyFn, /readProjectRecord\(expected\.id\)/);
     assert.match(verifyFn, /stored checksum/);
   });
 
