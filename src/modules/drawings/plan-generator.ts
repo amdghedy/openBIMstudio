@@ -32,6 +32,7 @@ import {
   pocheStyleFor, rectQuad, spanQuad,
   type PocheFaces, type PocheSpan,
 } from "./plan-poche";
+import { arcWallCentreline } from "./arc-wall-plan";
 import {
   emitDoorSymbol, emitWindowSymbol, standaloneOpeningAnchor, windowLineKind,
   type OpeningFrame, type OpeningLineKind,
@@ -491,6 +492,67 @@ function emitAuthoredSymbol(
         } else {
           merged.push({ ...o });
         }
+      }
+
+      // Curved wall: the stored chord plus a signed arcHeight describes a real
+      // arc (modules/drawings/arc-wall-plan.ts documents the convention and
+      // matches the 3D mesh). Emit that arc, its poché and its end caps instead
+      // of the straight footprint below, which would draw the chord.
+      const curved = arcWallCentreline(ax, az, bx, bz, Number((p as any).arcHeight ?? 0));
+      if (curved) {
+        // Opening spans are measured along the stored chord (the straight path
+        // below uses the same t / L), so map them by chord fraction; the wall's
+        // own ends land exactly on a0 and a1.
+        const angAt = (t: number) =>
+          curved.a0 + curved.sweep * (L > 1e-9 ? Math.min(1, Math.max(0, t / L)) : 0);
+        const faceR = (side: 1 | -1) => curved.r + curved.sign * side * t2;
+        const spans: Array<[number, number]> = [];
+        let spanCursor = 0;
+        for (const o of merged) { spans.push([spanCursor, o.start]); spanCursor = o.end; }
+        spans.push([spanCursor, L]);
+        const arcProps = (el.properties ?? {}) as Record<string, unknown>;
+        const arcPoche = elevKind === "cut"
+          ? pocheStyleFor(
+            el.type,
+            el.name,
+            typeof arcProps.wallType === "string" ? arcProps.wallType : "",
+            typeof arcProps.material === "string" ? arcProps.material : "",
+          )
+          : null;
+        for (const [t0, t1] of spans) {
+          if (t1 - t0 < 0.02) continue;
+          for (const side of [1, -1] as const) {
+            arcs.push({
+              cx: curved.cx, cz: curved.cz, r: faceR(side),
+              start: angAt(t0), end: angAt(t1), kind: "wall-face",
+              source: el.id, lineKind: openingKind,
+            });
+          }
+          if (arcPoche) {
+            const n = Math.max(8, Math.ceil((24 * (t1 - t0)) / Math.max(0.01, L)));
+            const pts: Array<[number, number]> = [];
+            for (let i = 0; i <= n; i++) {
+              const a = angAt(t0 + ((t1 - t0) * i) / n);
+              pts.push([curved.cx + Math.cos(a) * faceR(1), curved.cz + Math.sin(a) * faceR(1)]);
+            }
+            for (let i = n; i >= 0; i--) {
+              const a = angAt(t0 + ((t1 - t0) * i) / n);
+              pts.push([curved.cx + Math.cos(a) * faceR(-1), curved.cz + Math.sin(a) * faceR(-1)]);
+            }
+            pushFill({ points: pts, source: el.id, pattern: arcPoche.pattern, color: arcPoche.color });
+          }
+        }
+        // End caps close the footprint at both ends of the arc. A curved wall's
+        // ends meet other walls at a tangent, so they are never mitered.
+        for (const t of [0, L]) {
+          const a = angAt(t);
+          push({
+            x1: curved.cx + Math.cos(a) * faceR(1), z1: curved.cz + Math.sin(a) * faceR(1),
+            x2: curved.cx + Math.cos(a) * faceR(-1), z2: curved.cz + Math.sin(a) * faceR(-1),
+            kind: elevKind, source: el.id,
+          });
+        }
+        return;
       }
 
       const emitSides = (from: number, to: number) => {
