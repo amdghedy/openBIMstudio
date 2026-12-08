@@ -433,7 +433,9 @@ test('replay is idempotent: two crash-recovery cycles, same state', async ({ pag
   const page3 = await rebootFromCapturedCrash(browser, crashWindow2);
   const banner2 = page3.locator('#obs-recovery-banner');
   await expect(banner2).toBeVisible({ timeout: 60000 });
-  await expect(banner2).toContainText('Journal replay recovered');
+  // The second wall was never journaled, so replay has nothing newer than the saved
+  // copy. Since #579 the banner says exactly that instead of claiming a recovery.
+  await expect(banner2).toContainText('no unsaved change was recovered');
   expect(await banner2.getAttribute('data-recovery-status')).toBe('full');
   const docAfterSecond = await primaryProject(page3);
   expect(docAfterSecond?.elements?.length, 'the unsaved second wall must be lost; the recovered wall stays').toBe(1);
