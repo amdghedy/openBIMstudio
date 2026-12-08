@@ -179,21 +179,22 @@ jobs:
       - name: Production dependency audit
         run: npm audit --omit=dev --audit-level=high
 
-  browser-smoke:
-    name: Browser smoke (blocking, Chromium)
+  browser-smoke-shards:
+    name: Browser smoke shard ${{ matrix.shard }}/4
     needs: quality
     # Chromium gates the release. Firefox/WebKit: see cross-browser.yml (advisory).
     if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     # ubuntu-latest resolved to 26.04, which Playwright does not support yet
     # ("Playwright does not support chromium on ubuntu26.04-x64"); pin 24.04.
     runs-on: ubuntu-24.04
-    # 60: the suite outgrew the old 25 cap, then the 40 cap (2026-11-28: full
-    # chromium run took 22-27 min; 2026-12-02: 36 min once the 3D specs got
-    # their real time budgets). The heavy 3D file now runs alone and serial
-    # after the parallel set, so the wall time is the sum of both steps. The
-    # slow #101 recovery specs still live in their own parallel job below
-    # (browser-recovery).
-    timeout-minutes: 60
+    # 45: a shard runs about a quarter of the page-load and UI specs. Before
+    # sharding (2026-12-08) the single parallel step ran these 37 files in
+    # 22-27 min on top of ~10 min of setup, and the whole job took 33-35 min.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -206,32 +207,88 @@ jobs:
         run: npm i --no-save @playwright/test@1.57.0 && npx playwright install --with-deps chromium
       - name: Build production app for browser tests
         run: npm run build
-      - name: Run browser specs (shell, 2D and document chain)
-        # Everything except the heavy 3D file. These specs are page-load and UI
-        # checks: they do not care about frame rate, so they can run in parallel.
+      - name: Run browser specs (shell, 2D and document chain), shard ${{ matrix.shard }}/4
+        # Everything except the heavy 3D file, split four ways. These specs are
+        # page-load and UI checks: they do not care about frame rate, so they
+        # can run in parallel.
         # document-chain = the core authoring->documentation->export chain in a
         # real browser (production bundle).
         # rtl-ar = the #141 live-browser RTL proof (item 16): ar at 1280px,
         # named views, undo/redo + chevron mirroring by computed style.
-        run: npx playwright test --project=chromium tests/e2e/smoke.spec.ts tests/e2e/rtl-ar.spec.ts tests/e2e/native-ifc-roundtrip.spec.ts tests/e2e/document-chain.spec.ts tests/e2e/cad-ribbon.spec.ts tests/e2e/cad-native-blocks.spec.ts tests/e2e/import-timeout.spec.ts tests/e2e/import-cancel-overlay.spec.ts tests/e2e/family-store-bridge.spec.ts tests/e2e/rejected-import.spec.ts tests/e2e/options-bar-ribbon.spec.ts tests/e2e/cad-layer-lock.spec.ts tests/e2e/cad-grid-snap.spec.ts tests/e2e/cad-fillet-chamfer.spec.ts tests/e2e/cad-layouts.spec.ts tests/e2e/ribbon-a12.spec.ts tests/e2e/cad-snap-a15.spec.ts tests/e2e/cad-layer-manager-a16.spec.ts tests/e2e/cad-annotation-a10.spec.ts tests/e2e/cad-polyline-a7.spec.ts tests/e2e/cad-selection-a11.spec.ts tests/e2e/cad-selection-a18.spec.ts tests/e2e/cad-viewport-a8.spec.ts tests/e2e/cad-dead-code-a14.spec.ts tests/e2e/family-creator-gate.spec.ts tests/e2e/family-creator-drawing.spec.ts tests/e2e/project-browser-menu-g11.spec.ts tests/e2e/status-bar-aids-2d2.spec.ts tests/e2e/status-bar-selcount-2d32.spec.ts tests/e2e/cad-viewport-freeze-2d6.spec.ts tests/e2e/cad-anno-scale-2d30.spec.ts tests/e2e/form-length-units.spec.ts tests/e2e/georef-import.spec.ts tests/e2e/units-toast.spec.ts tests/e2e/palette-3d-commands.spec.ts tests/e2e/elbow-solidity.spec.ts tests/e2e/authored-types-solidity.spec.ts --reporter=list
-
-      - name: Run 3D specs (serial, one worker)
-        # orbit-rtl.spec.ts is the only file that asserts on rendered pixels and
-        # on per-frame walk motion. Run alone and with --workers=1: sharing the
-        # runner with 34 other spec files made a frame take 600 ms, and those
-        # measurements then failed for runner load rather than for the app
-        # (2026-12-02: SECTION BOX read an empty viewport, WALK MODE crossed
-        # three risers in one frame). Same job, so the required check still
-        # covers every spec.
-        run: npx playwright test --project=chromium tests/e2e/orbit-rtl.spec.ts --workers=1 --reporter=list
+        run: npx playwright test --project=chromium --shard=${{ matrix.shard }}/4 \
+            tests/e2e/smoke.spec.ts tests/e2e/rtl-ar.spec.ts tests/e2e/native-ifc-roundtrip.spec.ts tests/e2e/document-chain.spec.ts tests/e2e/cad-ribbon.spec.ts tests/e2e/cad-native-blocks.spec.ts \
+            tests/e2e/import-timeout.spec.ts tests/e2e/import-cancel-overlay.spec.ts tests/e2e/family-store-bridge.spec.ts tests/e2e/rejected-import.spec.ts tests/e2e/options-bar-ribbon.spec.ts tests/e2e/cad-layer-lock.spec.ts \
+            tests/e2e/cad-grid-snap.spec.ts tests/e2e/cad-fillet-chamfer.spec.ts tests/e2e/cad-layouts.spec.ts tests/e2e/ribbon-a12.spec.ts tests/e2e/cad-snap-a15.spec.ts tests/e2e/cad-layer-manager-a16.spec.ts \
+            tests/e2e/cad-annotation-a10.spec.ts tests/e2e/cad-polyline-a7.spec.ts tests/e2e/cad-selection-a11.spec.ts tests/e2e/cad-selection-a18.spec.ts tests/e2e/cad-viewport-a8.spec.ts tests/e2e/cad-dead-code-a14.spec.ts \
+            tests/e2e/family-creator-gate.spec.ts tests/e2e/family-creator-drawing.spec.ts tests/e2e/project-browser-menu-g11.spec.ts tests/e2e/status-bar-aids-2d2.spec.ts tests/e2e/status-bar-selcount-2d32.spec.ts tests/e2e/cad-viewport-freeze-2d6.spec.ts \
+            tests/e2e/cad-anno-scale-2d30.spec.ts tests/e2e/form-length-units.spec.ts tests/e2e/georef-import.spec.ts tests/e2e/units-toast.spec.ts tests/e2e/palette-3d-commands.spec.ts tests/e2e/elbow-solidity.spec.ts \
+            tests/e2e/authored-types-solidity.spec.ts
+          --reporter=list
 
       - name: Upload report and screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: browser-smoke-results-chromium
+          name: browser-smoke-results-chromium-shard-${{ matrix.shard }}
           path: test-results/
           if-no-files-found: ignore
+
+  browser-smoke-3d:
+    name: Browser smoke 3D (blocking, Chromium)
+    needs: quality
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Install Playwright and supported browsers
+        run: npm i --no-save @playwright/test@1.57.0 && npx playwright install --with-deps chromium
+      - name: Build production app for browser tests
+        run: npm run build
+      - name: Run 3D specs (serial, one worker)
+        # orbit-rtl.spec.ts is the only file that asserts on rendered pixels and
+        # on per-frame walk motion. Run alone and with --workers=1: sharing the
+        # runner with the page-load specs made a frame take 600 ms, and those
+        # measurements then failed for runner load rather than for the app
+        # (2026-12-02: SECTION BOX read an empty viewport, WALK MODE crossed
+        # three risers in one frame). It is its own job now so it runs beside
+        # the shards instead of after them.
+        run: npx playwright test --project=chromium --workers=1 tests/e2e/orbit-rtl.spec.ts --reporter=list
+
+      - name: Upload report and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-smoke-results-chromium-3d
+          path: test-results/
+          if-no-files-found: ignore
+
+  browser-smoke:
+    name: Browser smoke (blocking, Chromium)
+    # The required context for main keeps this exact name: it is the aggregate
+    # over the four shards and the 3D job, and it fails unless all five passed.
+    needs: [browser-smoke-shards, browser-smoke-3d]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify every Chromium shard and the 3D suite passed
+        run: |
+          echo "shards: ${{ needs.browser-smoke-shards.result }}"
+          echo "3d: ${{ needs.browser-smoke-3d.result }}"
+          if [ "${{ needs.browser-smoke-shards.result }}" != "success" ]; then
+            echo "::error::At least one Chromium shard did not pass."
+            exit 1
+          fi
+          if [ "${{ needs.browser-smoke-3d.result }}" != "success" ]; then
+            echo "::error::The Chromium 3D suite did not pass."
+            exit 1
+          fi
 
   browser-recovery:
     name: Browser recovery specs (blocking, Chromium)
