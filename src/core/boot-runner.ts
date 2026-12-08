@@ -55,6 +55,17 @@ export interface BootStepper {
   finalize(): BootFinalizeInfo;
 }
 
+/** A failed lazy chunk (network blip, deploy swap) as browsers word it. */
+export function isChunkLoadError(message: string): boolean {
+  return /dynamically imported module|Importing a module script failed|error loading dynamically|Failed to fetch|Load failed|NetworkError/i.test(message);
+}
+
+/** Pauses between in-step chunk retries, then between background recovery passes. */
+const CHUNK_RETRY_DELAYS_MS = [400, 1500];
+const RECOVERY_DELAYS_MS = [3000, 9000];
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
 export function createBootStepper(options: BootStepperOptions = {}): BootStepper {
   const log = options.log ?? ((line: string) => console.log(line));
 
@@ -63,8 +74,21 @@ export function createBootStepper(options: BootStepperOptions = {}): BootStepper
     // retry button re-executes the same work.
     trackedBootStep(name, fn);
     const t0 = Date.now();
+    // A chunk that fails to load is retried before the step is written off:
+    // a transient network hiccup must not disable the step (or its dependents).
+    const withChunkRetry = async () => {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          return await fn();
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (attempt >= CHUNK_RETRY_DELAYS_MS.length || !isChunkLoadError(msg)) throw err;
+          await sleep(CHUNK_RETRY_DELAYS_MS[attempt]);
+        }
+      }
+    };
     return bootHealth
-      .runStep(name, fn)
+      .runStep(name, withChunkRetry)
       .then((result) => {
         if (result.ok) {
           log(`[TOC boot] ✓ ${name} (${result.ms}ms${result.retried ? ", retried" : ""})`);
@@ -79,8 +103,26 @@ export function createBootStepper(options: BootStepperOptions = {}): BootStepper
       });
   }
 
+  let recovering = false;
+  /** Failed steps get background retries; the red chip goes away by itself
+   *  once they pass (the chip hides when no step's latest outcome failed). */
+  async function recover(): Promise<void> {
+    if (recovering) return;
+    recovering = true;
+    try {
+      for (const delay of RECOVERY_DELAYS_MS) {
+        await sleep(delay);
+        await bootHealth.retryFailed();
+        if (bootHealth.status().ok) break;
+      }
+    } finally {
+      recovering = false;
+    }
+  }
+
   function finalize(): BootFinalizeInfo {
     const status = bootHealth.finalize();
+    if (!status.ok) void recover();
     return {
       ok: status.ok,
       failed: status.failed,

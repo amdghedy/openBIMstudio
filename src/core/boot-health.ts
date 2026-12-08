@@ -235,7 +235,7 @@ function refreshChip(): void {
       return;
     }
     el.style.display = "block";
-    el.textContent = `${failed} startup failure${failed === 1 ? "" : "s"}`;
+    el.textContent = `${failed} startup step${failed === 1 ? "" : "s"} did not load, click to see which`;
   } catch {
     /* */
   }
@@ -253,8 +253,11 @@ function renderPanel(): void {
   body.innerHTML = "";
   const summary = document.createElement("div");
   summary.style.cssText = "font-size:11px;color:#cbd5e1;margin-bottom:8px";
+  const causes = new Set(
+    bootHealth.latestPerStep().filter((r) => !r.ok).map((r) => String(r.error ?? "").slice(0, 120)),
+  );
   summary.textContent =
-    `${st.ok ? "Boot complete" : "Boot finished with failures"} · ` +
+    `${st.ok ? "Boot complete" : `Boot finished with ${st.failed.length} failed step(s) from ${causes.size} distinct cause(s); retrying automatically`} · ` +
     `${st.steps.length} step(s) · ${(st.totalMs / 1000).toFixed(1)}s total`;
   body.appendChild(summary);
 

@@ -124,6 +124,23 @@ const ta = async (name, fn) => {
     assert.ok(bootHealth.status().ok);
   });
 
+  await ta("a transient chunk-load failure is retried before the step is written off", async () => {
+    bootHealth.reset();
+    const boot = createBootStepper({ log: () => {} });
+    let n = 0;
+    const ok = await boot.step("chunky", () => {
+      if (++n < 3) throw new Error("Failed to fetch dynamically imported module: /assets/x.js");
+    });
+    assert.strictEqual(ok, true);
+    assert.strictEqual(n, 3);
+    assert.ok(bootHealth.status().ok, "no failure recorded for a recovered chunk");
+    // A non-chunk error is NOT retried in place.
+    let m = 0;
+    const bad = await boot.step("logic-bug", () => { m++; throw new Error("x is undefined"); });
+    assert.strictEqual(bad, false);
+    assert.strictEqual(m, 1);
+  });
+
   await ta("runStep returns the full recorded result (incl. rawError)", async () => {
     bootHealth.reset();
     const res = await bootHealth.runStep("probe", () => { throw new Error("probe-fail"); });
@@ -382,7 +399,8 @@ const ta = async (name, fn) => {
     assert.ok(/return boot\.step\(name, fn\)/.test(main), "step() must delegate to the boot stepper");
     const runner = stripComments(readSrc("src", "core", "boot-runner.ts"));
     assert.ok(/trackedBootStep\(name, fn\)/.test(runner), "every stepper step must be retry-registered");
-    assert.ok(/bootHealth\s*\.\s*runStep\(name,\s*fn\)/.test(runner), "every stepper step must be health-tracked");
+    assert.ok(/bootHealth\s*\.\s*runStep\(name,\s*(fn|withChunkRetry)\)/.test(runner), "every stepper step must be health-tracked");
+    assert.ok(/const withChunkRetry[\s\S]*await fn\(\)/.test(runner), "the chunk-retry wrapper must run the original step fn");
   });
 
   console.log(`\nboot-architecture: ${pass} passed, ${fail} failed`);
