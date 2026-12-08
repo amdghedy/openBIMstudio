@@ -16,6 +16,8 @@ type Any = Record<string, any>;
 
 let installed = false;
 let panel: HTMLDivElement | null = null;
+/** True once a person has dragged the palette: from then on it stays where they put it. */
+let userMoved = false;
 let svgOverlay: SVGSVGElement | null = null;
 let hostEl: HTMLElement | null = null;
 let drawing = false;
@@ -529,6 +531,38 @@ function updatePanelActive(): void {
   }
 }
 
+/** Docked panels are absolutely positioned inside the viewport host, and this
+ *  palette is a fixed overlay on the same right edge, so it covered the right
+ *  half of the Sheets panel: the sheet list sat under it (live sweep,
+ *  2026-12-08). Place the palette clear of any visible docked panel that shares
+ *  its rows, keeping it inside the viewport. A palette the person has dragged
+ *  stays where they put it. */
+function placeClearOfDockPanels(): void {
+  if (!panel || !panel.classList.contains("is-open") || userMoved) return;
+  const gap = 12;
+  const vw = window.innerWidth;
+  const own = panel.getBoundingClientRect();
+  const w = own.width || 280;
+  let left = vw - 16 - w; // the CSS default (right: 16px)
+  // Two kinds of floating panel share this edge: dockable panels inside the
+  // viewport host, and body-level side panels such as the Sheets panel
+  // (.obs-side-panel, position:fixed, right:12px, src/features/sheets-panel.ts).
+  const panels = Array.from(
+    document.querySelectorAll<HTMLElement>("[data-obs-dock-panel], .obs-side-panel"),
+  );
+  for (const el of panels) {
+    if (el === panel || getComputedStyle(el).display === "none") continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) continue;
+    if (r.top >= own.bottom || r.bottom <= own.top) continue; // different rows
+    if (r.left + r.width / 2 > vw / 2) left = Math.min(left, r.left - gap - w);
+    else left = Math.max(left, r.right + gap);
+  }
+  left = Math.max(8, Math.min(left, vw - w - 8));
+  panel.style.right = "auto";
+  panel.style.left = `${Math.round(left)}px`;
+}
+
 function buildPanel(): void {
   if (panel) return;
   const style = document.createElement("style");
@@ -547,6 +581,9 @@ function buildPanel(): void {
   display:flex;align-items:center;gap:8px;padding:11px 12px;
   border-bottom:1px solid #1e2029;background:#181a23;cursor:grab;
   border-radius:12px 12px 0 0;
+}
+#obs-cad-panel .cad-grip {
+  color:#6b7280;font:12px/1 system-ui;letter-spacing:1px;cursor:grab;user-select:none;
 }
 #obs-cad-panel .cad-hdr b {
   flex:1;font-size:13px;
@@ -592,6 +629,7 @@ function buildPanel(): void {
   panel.id = "obs-cad-panel";
   panel.innerHTML = `
     <div class="cad-hdr">
+      <span class="cad-grip" title="Drag to move">⋮⋮</span>
       <b>CAD Tools</b>
       <button class="cad-close" type="button">-</button>
     </div>
@@ -767,6 +805,7 @@ function buildPanel(): void {
   });
   hdr.addEventListener("pointermove", (e) => {
     if (!dragging || !panel) return;
+    userMoved = true;
     panel.style.left = `${ox + e.clientX - sx}px`;
     panel.style.top = `${oy + e.clientY - sy}px`;
     panel.style.right = "auto";
@@ -776,15 +815,31 @@ function buildPanel(): void {
   });
 }
 
+/** Panels can open after the palette and land under it, so re-place while it is
+ *  on screen: a few cheap rect reads four times a second, and none when closed. */
+let watchTimer: number | null = null;
+function startOverlapWatch(): void {
+  if (watchTimer != null) return;
+  watchTimer = window.setInterval(placeClearOfDockPanels, 400);
+}
+function stopOverlapWatch(): void {
+  if (watchTimer == null) return;
+  window.clearInterval(watchTimer);
+  watchTimer = null;
+}
+
 export function openCadPanel(): void {
   buildPanel();
   ensureSvg();
   panel?.classList.add("is-open");
+  placeClearOfDockPanels();
+  startOverlapWatch();
   updatePanelActive();
 }
 
 export function closeCadPanel(): void {
   panel?.classList.remove("is-open");
+  stopOverlapWatch();
   cadEngine.setTool(null);
 }
 

@@ -113,6 +113,9 @@ export function makeDockable(panel: HTMLElement, opts: DockOptions): DockHandle 
   panel.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
 
   const id = opts.id;
+  // Marks the element so other floating chrome (e.g. the CAD palette) can find
+  // the panels it must not sit on top of.
+  panel.dataset.obsDockPanel = id;
   const host = opts.host ?? ctx.rightHost;
   const margin = opts.margin ?? 8;
   const snapThreshold = opts.snapThreshold ?? 24;
