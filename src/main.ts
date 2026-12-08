@@ -141,6 +141,9 @@ import { setupStatusBarExtras } from "./features/status-bar-extras";
 import type { Dispatch } from 'react';
 import { Command } from './commands/CommandBase';
 import { installGlobalErrorHandlers, renderBootFailure, logError, setWindowErrorSurface, isBenignErrorMessage } from "./core/errors";
+import { isModuleLoadFailure, MODULE_LOAD_USER_MESSAGE } from "./core/module-load-failure";
+import { recoverStaleBuildOnce } from "./core/pwa";
+import { notify } from "./core/notify";
 import { dumpServiceRegistry } from "./core/services";
 import { createBootStepper } from "./core/boot-runner";
 import { bootTheme } from "./core/theme";
@@ -192,7 +195,18 @@ setWindowErrorSurface(showError);
 // and retryable in the Startup health panel, and finalize() is called here
 // at the true end of boot — not by whichever side module finishes first.
 const boot = createBootStepper({
-  onStepError: (title, err) => showError(title, err),
+  onStepError: (title, err) => {
+    // A lazy chunk that did not arrive is a deploy/cache problem, not a step
+    // fault: keep the TypeError and its stack in the console, tell the user one
+    // plain sentence, and use the one-time stale-build reload first.
+    if (isModuleLoadFailure(err)) {
+      console.error(`[OpenBIMStudio] ${title}`, err);
+      logError(err, title);
+      if (!recoverStaleBuildOnce()) notify("error", MODULE_LOAD_USER_MESSAGE);
+      return;
+    }
+    showError(title, err);
+  },
 });
 
 function step(name: string, fn: () => unknown | Promise<unknown>): Promise<void> {
