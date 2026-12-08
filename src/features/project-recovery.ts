@@ -117,12 +117,23 @@ export function updateRecoveryBanner(summary: CrashRecoverySummary): void {
   banner.dataset.replayedCount = String(summary.appliedSeqs.length);
   banner.dataset.quarantinedCount = String(summary.quarantined.length);
   banner.dataset.restoredFrom = summary.restoredFrom;
+  banner.dataset.recoveryRestored = summary.restored ? "1" : "0";
   const line = banner.querySelector("[data-recovery-outcome]");
   if (!line) return;
   const n = summary.appliedSeqs.length;
   const q = summary.quarantined.length;
-  if (summary.status === "full") {
+  if (summary.status === "full" && summary.restored && summary.restoredFrom === "journal") {
     line.textContent = `Journal replay recovered ${n} change${n === 1 ? "" : "s"} (up to entry #${summary.lastAppliedSeq}) — your work is back.`;
+  } else if (summary.status === "full") {
+    // The replay applied every entry it had, but nothing was newer than the
+    // saved record, so boot opened the saved copy and no unsaved edit came
+    // back. The count here is journal entries, not the user's changes:
+    // saying "your work is back" on this path claimed a recovery that did
+    // not happen (seen live: an unsaved wall, banner claimed recovery, the
+    // project opened with 0 authored elements).
+    line.textContent = n > 0
+      ? `Journal replay applied ${n} journal entr${n === 1 ? "y" : "ies"} (last #${summary.lastAppliedSeq}), but the project opened from its saved copy — no unsaved change was recovered. Anything drawn after the last save has to be redrawn.`
+      : "The project opened from its saved copy — no unsaved change was recovered.";
   } else if (summary.status === "partial") {
     line.textContent = n > 0
       ? `Journal replay recovered up to entry #${summary.lastAppliedSeq}; ${q} damaged ${q === 1 ? "entry was" : "entries were"} set aside (quarantined), not silently dropped.`
