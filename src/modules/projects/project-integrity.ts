@@ -136,6 +136,29 @@ export async function checkProjectDocIntegrity(doc: unknown): Promise<ProjectInt
  * unavailable, in which case any stale integrity is removed and the doc
  * stays legacy.
  */
+/**
+ * Stamp a document whose canonical JSON the caller already computed.
+ *
+ * The bytes hashed are exactly the ones stampProjectIntegrity would hash:
+ * `canonicalProjectJson` is untouched and the caller must pass its output for
+ * this same document. This exists only so a save does not walk a multi-megabyte
+ * document twice to produce one hash and one comparison.
+ */
+export async function stampProjectIntegrityFromCanonical(
+  doc: ProjectDoc,
+  canonicalJson: string,
+): Promise<boolean> {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) {
+    delete (doc as { integrity?: unknown }).integrity;
+    return false;
+  }
+  const digest = await subtle.digest("SHA-256", new TextEncoder().encode(canonicalJson));
+  const hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  doc.integrity = { algorithm: "SHA-256", docSha256: hash, savedAt: doc.updatedAt };
+  return true;
+}
+
 export async function stampProjectIntegrity(doc: ProjectDoc): Promise<boolean> {
   repairProjectDocInPlace(doc);
   const hash = await computeProjectDocChecksum(doc);
