@@ -318,6 +318,25 @@ function makeWorker({ build = "testbuild1", webIfcVersion = "0.0.77", precache =
     assert.ok(src.includes("sessionStorage.getItem(k)") && src.includes("return false"), "no once-per-session guard");
   });
 
+  await t("a new version asks before reloading when there is unsaved work, and saves before it reloads", async () => {
+    const src = fs.readFileSync(path.join(root, "src/core/pwa.ts"), "utf8");
+    const start = src.indexOf("function promptForNewVersion");
+    assert.ok(start > 0, "pwa.ts has no promptForNewVersion");
+    // The new-worker branch must go through the prompt, not a bare toast that ignores unsaved work.
+    assert.ok(!src.slice(0, start).includes("A new version is ready"), "the service-worker update handler still shows a plain reload toast");
+    assert.ok(src.includes("promptForNewVersion();"), "the new-worker branch does not call promptForNewVersion");
+    const end = src.indexOf("\nfunction ", start + 1);
+    const fn = src.slice(start, end === -1 ? src.length : end);
+    assert.ok(fn.includes("anyUnsavedWork()"), "the new-version prompt ignores unsaved work");
+    assert.ok(fn.includes("saveProject(true)"), "Save and reload does not save first");
+    const saveAt = fn.indexOf("saveProject(true)");
+    const reloadAt = fn.indexOf("location.reload()");
+    assert.ok(reloadAt > saveAt, "reload happens before the save");
+    // A save that did not clear the unsaved state must not reload over the work.
+    assert.ok(fn.indexOf("anyUnsavedWork()", saveAt) > saveAt, "no post-save re-check before reloading");
+    assert.ok(fn.includes("data-update-reload"), "the bar has no reload button to click");
+  });
+
   console.log(`=== Result: ${pass} passed, ${fail} failed ===`);
   process.exit(fail ? 1 : 0);
 })();
