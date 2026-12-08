@@ -75,8 +75,8 @@ function spawnApiServer(): Promise<{ port: number; base: string }> {
   });
 }
 
-async function serverState(): Promise<any> {
-  const r = await fetch(`${apiBase}/central/${ROOM}/state`);
+async function serverState(room: string = ROOM): Promise<any> {
+  const r = await fetch(`${apiBase}/central/${room}/state`);
   return r.json();
 }
 
@@ -120,15 +120,15 @@ async function drawWall(page: Page): Promise<void> {
   await page.keyboard.press('Escape');
 }
 
-async function joinRoom(page: Page, name: string): Promise<void> {
+async function joinRoom(page: Page, name: string, room: string = ROOM): Promise<void> {
   const ok = await page.evaluate(
-    ({ room, user }) => (window as any).__OBS_CTX__.features.centralSync.join(room, user),
-    { room: ROOM, user: name },
+    ({ room: r, user }) => (window as any).__OBS_CTX__.features.centralSync.join(r, user),
+    { room, user: name },
   );
-  expect(ok, `${name} joins ${ROOM}`).toBe(true);
+  expect(ok, `${name} joins ${room}`).toBe(true);
   await page.waitForFunction(
     (roomId) => (window as any).__OBS_CTX__?.features?.centralSync?.getStatus?.().roomId === roomId,
-    ROOM,
+    room,
     { timeout: 15000 },
   );
 }
@@ -361,6 +361,114 @@ test.describe('central worksharing (two users)', () => {
       const st3 = await serverState();
       expect(st3.openConflictCount).toBe(0);
       expect(st3.elements[wallId].fields.height).toBe(3.9);
+
+      expect(errorsA, 'Alice page errors: ' + errorsA.join('\n')).toEqual([]);
+      expect(errorsB, 'Bob page errors: ' + errorsB.join('\n')).toEqual([]);
+    } finally {
+      await aliceCtx.close().catch(() => {});
+      await bobCtx.close().catch(() => {});
+    }
+  });
+
+  test('wall layers, mark and fire rating sync to the other user; local-only properties do not', async ({ browser }) => {
+    const room = 'e2e-central-props-1';
+    const errorsA: string[] = [];
+    const errorsB: string[] = [];
+    const aliceCtx: BrowserContext = await browser.newContext();
+    const bobCtx: BrowserContext = await browser.newContext();
+    const alice = await aliceCtx.newPage();
+    const bob = await bobCtx.newPage();
+    alice.on('pageerror', (e) => errorsA.push(e.message));
+    bob.on('pageerror', (e) => errorsB.push(e.message));
+    for (const p of [alice, bob]) {
+      await p.addInitScript((base: string) => {
+        (window as any).__OPENBIM_COLLAB_API__ = base;
+      }, apiBase);
+    }
+    const meshCount = (page: Page, id: string) =>
+      page.evaluate((elId) => {
+        let n = 0;
+        (window as any).__OBS_CTX__.world.scene.three.traverse((o: any) => {
+          if (o.isMesh && o.userData?.elementId === elId) n++;
+        });
+        return n;
+      }, id);
+    const props = (page: Page, id: string) =>
+      page.evaluate((elId) => {
+        const el = (window as any).__OBS_CTX__.features.authoring.getElements().find((e: any) => e.id === elId);
+        return el ? { ...(el.properties ?? {}) } : null;
+      }, id);
+
+    try {
+      await enterAuthoring(alice);
+      await enterAuthoring(bob);
+      await drawWall(alice);
+      const aliceWallId = (await listWalls(alice))[0].id;
+      await joinRoom(alice, 'Alice', room);
+      await joinRoom(bob, 'Bob', room);
+      await bob.waitForFunction(
+        () => (window as any).__OBS_CTX__?.features?.centralSync?.listLocalElements?.().some((e: any) => e.type === 'wall'),
+        null,
+        { timeout: 30000 },
+      );
+      const bobWallId = (await listWalls(bob))[0].id;
+      const layersBefore = (await props(bob, bobWallId))?.layers;
+      expect(await meshCount(bob, bobWallId), 'default wall renders its three layers').toBeGreaterThanOrEqual(3);
+
+      // Alice edits properties the way the inspector does: mutate el.properties, then rebuildAuthored()
+      // (which does not notify listeners — the adapter's signature watch must still push it).
+      await alice.evaluate((id) => {
+        const a = (window as any).__OBS_CTX__.features.authoring;
+        const el = a.getElements().find((e: any) => e.id === id);
+        el.properties = { ...(el.properties ?? {}), Mark: 'W-01', fireRating: 60, comments: 'check the lintel', splitFrom: 'local-only-xyz' };
+        a.rebuildAuthored();
+      }, aliceWallId);
+
+      await bob.waitForFunction(
+        (id) => {
+          const el = (window as any).__OBS_CTX__.features.authoring.getElements().find((e: any) => e.id === id);
+          return el?.properties?.Mark === 'W-01' && el?.properties?.fireRating === 60;
+        },
+        bobWallId,
+        { timeout: 30000 },
+      );
+      const bobProps = await props(bob, bobWallId);
+      expect(bobProps?.comments).toBe('check the lintel');
+      expect(bobProps?.splitFrom, 'a non-allowlisted property stays on Alice').toBeUndefined();
+      const st = await serverState(room);
+      const fields = st.elements[aliceWallId].fields;
+      expect(fields['prop:Mark']).toBe('W-01');
+      expect(fields['prop:fireRating']).toBe(60);
+      expect(Object.keys(fields).filter((k) => k.includes('splitFrom'))).toEqual([]);
+
+      // Alice replaces the layer stack; Bob's wall is rebuilt from it.
+      await alice.evaluate((id) => {
+        const a = (window as any).__OBS_CTX__.features.authoring;
+        const el = a.getElements().find((e: any) => e.id === id);
+        el.properties = { ...(el.properties ?? {}), layers: 'Single Core 0.3|#999999' };
+        a.rebuildAuthored();
+      }, aliceWallId);
+      await bob.waitForFunction(
+        (id) => (window as any).__OBS_CTX__.features.authoring.getElements().find((e: any) => e.id === id)?.properties?.layers === 'Single Core 0.3|#999999',
+        bobWallId,
+        { timeout: 30000 },
+      );
+      expect((await props(bob, bobWallId))?.layers).not.toBe(layersBefore);
+      await expect.poll(() => meshCount(bob, bobWallId), { timeout: 15000, message: 'Bob re-cut the wall to one layer' }).toBe(1);
+
+      // Bob clears the mark; Alice loses it too.
+      await bob.evaluate((id) => {
+        const a = (window as any).__OBS_CTX__.features.authoring;
+        const el = a.getElements().find((e: any) => e.id === id);
+        const { Mark, ...rest } = el.properties ?? {};
+        el.properties = rest;
+        a.rebuildAuthored();
+      }, bobWallId);
+      await alice.waitForFunction(
+        (id) => (window as any).__OBS_CTX__.features.authoring.getElements().find((e: any) => e.id === id)?.properties?.Mark === undefined,
+        aliceWallId,
+        { timeout: 30000 },
+      );
 
       expect(errorsA, 'Alice page errors: ' + errorsA.join('\n')).toEqual([]);
       expect(errorsB, 'Bob page errors: ' + errorsB.join('\n')).toEqual([]);

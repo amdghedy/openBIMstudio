@@ -201,6 +201,8 @@ export function diffFields(
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(centralFields)) {
     if (!isSyncedField(k)) continue;
+    // A property cleared on the other side is stored as null; an absent local property already matches it.
+    if (v === null && localFields[k] === undefined && isSyncedPropertyField(k)) continue;
     if (!fieldsEqual(localFields[k], v)) out[k] = cloneJson(v);
   }
   return out;
@@ -760,6 +762,11 @@ export class CentralBinding {
         const changed: Record<string, unknown> = {};
         for (const [k, v] of Object.entries(fields)) {
           if (!fieldsEqual(known[k], v) && !this.isPinned(centralId, k, v)) changed[k] = cloneJson(v);
+        }
+        // A synced property that was set and is now gone locally is pushed as null (cleared), otherwise the
+        // next central refresh would restore it.
+        for (const k of Object.keys(known)) {
+          if (isSyncedPropertyField(k) && known[k] !== null && fields[k] === undefined && !this.isPinned(centralId, k, null)) changed[k] = null;
         }
         if (Object.keys(changed).length) {
           await this.pushElement(el, centralId, false, changed);
