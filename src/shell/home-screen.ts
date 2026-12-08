@@ -16,6 +16,10 @@ const esc = (s: unknown) => String(s ?? "").replace(/[&<>\"']/g, (c) =>
 const overlay = document.createElement("div");
 overlay.className = "obs-home";
 overlay.dataset.role = "home";
+// Booting until the rest of the app says it is ready: the screen is
+// readable from the first second, but a workspace card cannot be
+// clicked into a half-booted editor.
+overlay.dataset.booting = "1";
 
 const inner = document.createElement("div");
 inner.className = "obs-home__inner obs-project-center";
@@ -940,6 +944,11 @@ function buildStatic() {
   });
 
   const ws = inner.querySelector("#obs-workspaces") as HTMLElement;
+  const bootingNote = document.createElement("p");
+  bootingNote.setAttribute("data-home-booting-note", "");
+  bootingNote.className = "obs-home__booting";
+  bootingNote.textContent = "Starting the workspace\u2026 the 3D engine and panels are still loading; this screen is ready.";
+  ws.parentElement?.insertBefore(bootingNote, ws);
   ws.innerHTML = `
     ${WORKSPACES.map(([id, label, description]) => `
     <button class="obs-workspace-card" data-workspace="${id}">
@@ -1133,4 +1142,80 @@ export function setupHomeScreen() {
   buildStatic();
   document.body.appendChild(overlay);
   onProjectChanged(() => { if (getCurrentProject()) hideHome(); });
+}
+
+let landingMounted = false;
+
+/**
+ * Mount and open the landing screen. It needs no viewer, no panels and no
+ * model, so the boot chain calls this as its first step instead of leaving a
+ * person on an empty 3D grid for however long a hundred awaited imports take
+ * on their machine. Everything else loads behind it.
+ */
+export function showLandingScreen(): void {
+  if (!landingMounted) {
+    landingMounted = true;
+    setupHomeScreen();
+    showHome();
+  }
+  // A later call (setupShell, mid-boot) must NOT reopen the screen: a person
+  // who already left it for the 2D engine or a drawing would have it pop back.
+  // The landing screen now opens before the boot chain, so the "still loading"
+  // state needs an end: if boot has not signalled ready by this deadline, say
+  // so plainly instead of leaving the cards inert with a hopeful sentence.
+  if (landingDeadline === undefined) {
+    landingDeadline = setTimeout(() => {
+      if (document.documentElement.dataset.obsHome !== "ready") {
+        markLandingFailed("The engine and panels did not finish loading");
+      }
+    }, LANDING_DEADLINE_MS);
+  }
+}
+
+/** How long the landing screen waits for the boot chain before it says so. */
+const LANDING_DEADLINE_MS = 60_000;
+let landingDeadline: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Boot did not finish: say so in one plain sentence, offer a retry, and keep the
+ * 2D drawing path usable. The workspace cards stay inert because entering a
+ * half-booted 3D editor is worse than being told it did not load. If boot lands
+ * later, markLandingReady() clears this again.
+ */
+export function markLandingFailed(reason: string): void {
+  delete overlay.dataset.booting;
+  overlay.dataset.bootFailed = "1";
+  document.documentElement.dataset.obsHome = "failed";
+  let note = overlay.querySelector("[data-home-booting-note]") as HTMLElement | null;
+  if (!note) {
+    note = document.createElement("p");
+    note.setAttribute("data-home-booting-note", "");
+    note.className = "obs-home__booting";
+    overlay.querySelector(".obs-project-center")?.prepend(note);
+  }
+  note.textContent = `${reason}. The 3D workspaces are disabled until it loads — drawing a 2D drawing or opening a file from the sections below still works.`;
+  if (!note.querySelector("[data-home-retry]")) {
+    const retry = document.createElement("button");
+    retry.setAttribute("data-home-retry", "");
+    retry.className = "obs-home__retry";
+    retry.textContent = "Retry loading";
+    retry.onclick = () => window.location.reload();
+    note.appendChild(document.createTextNode(" "));
+    note.appendChild(retry);
+  }
+}
+
+/**
+ * The app is ready: the workspace cards may be entered. Called once at the end
+ * of the boot chain (main.ts, after boot.finalize()). `data-obs-home="ready"`
+ * on the document element is the readiness contract browser tests wait for —
+ * a selector alone races the boot, which is what it did before this existed.
+ */
+export function markLandingReady(): void {
+  delete overlay.dataset.booting;
+  delete overlay.dataset.bootFailed;
+  const note = overlay.querySelector("[data-home-booting-note]");
+  if (note) note.remove();
+  if (landingDeadline !== undefined) { clearTimeout(landingDeadline); landingDeadline = undefined; }
+  document.documentElement.dataset.obsHome = "ready";
 }

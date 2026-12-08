@@ -192,6 +192,7 @@
     "test:boot-health": "node tests/boot-health.test.cjs",
     "test:boot-failure-fallback": "node tests/boot-failure-fallback.test.cjs",
     "test:boot-architecture": "node tests/boot-architecture.test.cjs",
+    "test:boot-deferred-packs": "node tests/boot-deferred-packs.test.cjs",
     "test:cursor-zoom": "node tests/cursor-zoom.test.cjs",
     "test:controls-target": "node tests/controls-target.test.cjs",
     "test:context-menu": "node tests/context-menu-model.test.cjs",

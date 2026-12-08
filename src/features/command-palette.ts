@@ -211,9 +211,30 @@ function filterCommands(query: string): Ranked[] {
   return out.slice(0, 40);
 }
 
+/** How many deferred command packs are still registering after boot said ready. */
+let commandsLoading = 0;
+/** Boot sets this while it registers the remaining commands after the workspace opened. */
+export function setCommandsLoading(remaining: number): void {
+  const was = commandsLoading;
+  commandsLoading = Math.max(0, remaining);
+  if (was !== commandsLoading && root && root.style.display !== "none" && input) {
+    try { updateResults(); } catch { /* the palette is a convenience; never break boot */ }
+  }
+}
+
 function renderResults(): void {
   if (!listEl) return;
   listEl.innerHTML = "";
+
+  if (commandsLoading > 0) {
+    const note = document.createElement("div");
+    note.setAttribute("data-palette-loading", "");
+    note.style.cssText =
+      "padding:6px 12px;font:11px/1.4 system-ui,sans-serif;color:var(--text-tertiary,#6b7280);" +
+      "border-bottom:1px solid rgba(255,255,255,.06)";
+    note.textContent = "More commands are still loading. Search again in a moment if you do not see one.";
+    listEl.appendChild(note);
+  }
 
   if (!results.length) {
     const empty = document.createElement("div");
