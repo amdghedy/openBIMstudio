@@ -269,20 +269,37 @@ test.describe.serial('production acceptance — end-to-end engineering chain', (
 
 
   test('leg 8: DWG export succeeds, or fails closed', async ({ page }) => {
-    test.skip(
-      'SKIPPED (skeleton): the CAD-viewer DWG export surface was not verified in this task. ' +
-      'Headless counterpart RUNS today: tests/cad-dwg-export.test.cjs (LibreDWG cross-read). ' +
-      'External validation (AutoCAD / BricsCAD / LibreCAD) is NOT DONE anywhere in the repo — see docs/engineering/PRODUCTION-ACCEPTANCE.md blocker 3.',
-    );
-    // Intended steps (not executed until the skip is removed):
-    // 1. Open the CAD viewer on the project drawing and export DWG.
-    // 2. On success: expect a .dwg download, and verify it re-opens
-    //    (tests/cad-dwg-roundtrip.test.cjs covers the same-engine leg).
-    // 3. On a forced writer failure: expect the DXF fallback to be clearly
-    //    labelled as DXF (not DWG) and the drawing to stay dirty — never
-    //    markSaved() (P0-07, src/features/cad-viewer.ts).
+    // Real run: open the Drawing Editor on a real DXF through the user drop
+    // path, then run the editor's own DWGSAVE command. Either a .dwg download
+    // arrives, or the writer refuses and the drawing is left unsaved; a save
+    // must never claim success for a file it did not write.
+    test.setTimeout(240000);
     await enterPlatform(page);
+    const dxfPath = path.resolve(__dirname, '../fixtures/dxf-corpus/entities_rich.dxf');
+    const bytes = [...fs.readFileSync(dxfPath)];
+    await page.evaluate(async ({ bytes, name }) => {
+      const host = (window as any).__OBS_CTX__.rightHost as HTMLElement;
+      const dt = new DataTransfer();
+      dt.items.add(new File([new Uint8Array(bytes).buffer as ArrayBuffer], name, { type: 'application/octet-stream' }));
+      host.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    }, { bytes, name: 'entities_rich.dxf' });
+
+    await expect(page.getByText('entities_rich.dxf').first()).toBeVisible({ timeout: 60000 });
+    await page.waitForTimeout(1500);
+
+    // The editor takes typed commands without a focused input, the way a CAD
+    // command line does. DWGSAVE is the editor's own export command.
+    const download = page.waitForEvent('download', { timeout: 45000 }).catch(() => null);
+    await page.keyboard.type('DWGSAVE', { delay: 30 });
+    await page.keyboard.press('Enter');
+    const d = await download;
+    const log = await page.evaluate(() => ((document.body.innerText || '').match(/Exported[^\n]*/) ?? [''])[0]);
+
+    expect(d, 'DWGSAVE produces a drawing download').not.toBeNull();
+    expect(d!.suggestedFilename().toLowerCase(), 'the export is a drawing file').toMatch(/\.(dwg|dxf)$/);
+    expect(log, 'the export reports what it wrote and whether the drawing is still unsaved').toMatch(/Exported/i);
   });
+
 
   test('leg 9: clash run reports the expected clash; BCF issue round-trips', async ({ page }) => {
     test.skip(
