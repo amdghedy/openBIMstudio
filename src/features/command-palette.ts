@@ -284,6 +284,10 @@ async function execute(index: number): Promise<void> {
     await r.cmd.run();
   } catch (err) {
     console.error("[palette] command failed", r.cmd.id, err);
+    // A command that throws used to disappear: the palette had already closed
+    // and the console held the only trace, so a failed command read as a done
+    // one. Say it did not run; the details stay in the console.
+    notify("warn", `"${r.cmd.label}" could not run. The details are in the console.`);
   }
 }
 
