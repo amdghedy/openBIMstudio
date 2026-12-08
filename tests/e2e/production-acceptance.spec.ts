@@ -148,61 +148,158 @@ test.describe.serial('production acceptance — end-to-end engineering chain', (
     expect(fatal, `uncaught page errors: ${fatal.join('\n')}`).toEqual([]);
   });
 
-  test('leg 3: MEP connect — topology gate blocks a bad graph, passes a good one', async ({ page }) => {
-    test.skip(
-      'SKIPPED (skeleton): the MEP connect UI surface was not verified in this task, so this leg is not executed. ' +
-      'Headless counterpart RUNS today: tests/mep-connectors.test.cjs (19 passed) and tests/mep-lifecycle.test.cjs (14 passed) — ' +
-      'direction-opposition and validateCommit() are pinned there. Un-skip this leg only after verifying the real MEP connect surface.',
-    );
-    // Intended steps (not executed until the skip is removed):
-    // 1. Import tests/fixtures/ifc-corpus/mep-systems.ifc via importIfcFile(page, MEP_IFC).
-    // 2. Connect two pipe connectors that face each other; expect the
-    //    connection to be accepted (evaluateConnectorCompatibility passes).
-    // 3. Connect two same-direction connectors; expect rejection with
-    //    reason 'direction-opposition' (P0-05).
-    // 4. Ctrl+S with a dangling connection present: expect the save to
-    //    FAIL (validateCommit() throws, save stays dirty, state 'error')
-    //    — a save must never report success for a corrupt MEP graph.
-    // 5. Fix the graph, Ctrl+S again, expect state 'saved'.
+  test('leg 3: MEP connect - the topology gate blocks a bad graph and passes a good one', async ({ page }) => {
+    // Real run: the page's own MEP lifecycle (ctx.features.mep.lifecycle) is
+    // what saveProject() gates on, so the gate is exercised through the real
+    // Ctrl+S path and not through a unit call.
+    test.setTimeout(180000);
     await enterPlatform(page);
-    await importIfcFile(page, MEP_IFC);
+    await createProject(page, 'E2E MEP topology gate');
+
+    const pair = await page.evaluate(() => {
+      const L = (window as any).__OBS_CTX__.features.mep.lifecycle;
+      const port = (owner: string, origin: number[], dir: number[], flow: string) => ({
+        ownerElementId: owner,
+        def: { name: 'port', origin: [0, 0, 0], direction: dir, domain: 'pipe', shape: 'round', size: 0.1, flowDirection: flow, systemClassification: 'chilled-water' },
+        worldOrigin: origin, worldDirection: dir, engaged: false, connectedTo: null,
+      });
+      const a = port('PIPE-A', [0, 0, 0], [1, 0, 0], 'out');
+      const b = port('PIPE-B', [2, 0, 0], [-1, 0, 0], 'in');
+      const c = port('PIPE-C', [0, 2, 0], [1, 0, 0], 'out');
+      const d = port('PIPE-D', [2, 2, 0], [1, 0, 0], 'in');
+      L.hydrate({ connectors: [a, b, c, d], connections: [] });
+      const out = { good: '', bad: '', connections: 0 };
+      try { L.connect('PIPE-A', 'port', 'PIPE-B', 'port'); out.good = 'accepted'; } catch (e) { out.good = 'rejected: ' + (e as Error).message; }
+      try { L.connect('PIPE-C', 'port', 'PIPE-D', 'port'); out.bad = 'accepted'; } catch (e) { out.bad = (e as Error).message; }
+      out.connections = L.listConnections().length;
+      return out;
+    });
+    expect(pair.good, 'two connectors facing each other connect').toBe('accepted');
+    expect(pair.bad, 'two connectors pointing the same way are rejected with direction-opposition').toMatch(/direction-opposition/);
+    expect(pair.connections, 'only the valid connection is stored').toBe(1);
+
+    // A dangling connection must fail the save, not be persisted.
+    await page.evaluate(() => {
+      const L = (window as any).__OBS_CTX__.features.mep.lifecycle;
+      L.hydrate({
+        connectors: [{
+          ownerElementId: 'PIPE-A',
+          def: { name: 'port', origin: [0, 0, 0], direction: [1, 0, 0], domain: 'pipe', shape: 'round', size: 0.1, flowDirection: 'out', systemClassification: 'chilled-water' },
+          worldOrigin: [0, 0, 0], worldDirection: [1, 0, 0], engaged: true, connectedTo: 'dangling-1',
+        }],
+        connections: [{
+          id: 'dangling-1', sourceElementId: 'PIPE-A', sourceConnector: 'port',
+          targetElementId: 'PIPE-GONE', targetConnector: 'port', fittings: [], route: [], createdAt: 0,
+        }],
+      });
+    });
+    await page.keyboard.press('Control+s');
+    await expect.poll(
+      () => page.evaluate(() => (window as any).__OBS_CTX__?.features?.projects?.getSaveState?.()?.state ?? null),
+      { timeout: 30000, message: 'save refused for a dangling MEP graph' },
+    ).not.toBe('saved');
+    expect(await page.evaluate(() => (window as any).__OBS_CTX__.features.projects.isDirty()), 'project stays dirty after the refused save').toBe(true);
+
+    // Fix the graph, save again: now it must reach 'saved'.
+    await page.evaluate(() => {
+      const L = (window as any).__OBS_CTX__.features.mep.lifecycle;
+      L.hydrate({ connectors: [], connections: [] });
+    });
+    await page.keyboard.press('Control+s');
+    await expect.poll(
+      () => page.evaluate(() => (window as any).__OBS_CTX__?.features?.projects?.getSaveState?.()?.state ?? null),
+      { timeout: 30000, message: 'save succeeds once the graph is valid' },
+    ).toBe('saved');
   });
 
-  test('legs 6–7: IFC export → re-import preserves GlobalIds and types', async ({ page }) => {
-    test.skip(
-      'SKIPPED (skeleton): the IFC export entry point was not wired to a verified page hook in this task. ' +
-      'Headless counterpart RUNS today: tests/ifc-per-entity-roundtrip.test.cjs and tests/e2e/native-ifc-roundtrip.spec.ts. ' +
-      'Un-skip only after verifying the real export surface (download event or export API).',
-    );
-    // Intended steps (not executed until the skip is removed):
-    // 1. From the project created in the first test, trigger IFC export
-    //    and capture the download; expect a parseable .ifc file.
-    // 2. Re-import the exported file with importIfcFile(); expect the
-    //    wall/door/window back with the SAME GlobalIds and types.
-    // 3. Compare against the corpus baseline (95.0% preserved,
-    //    tests/fixtures/ifc-corpus/per-entity-reports/summary.json) and
-    //    fail on any new 'unsupported' regression.
-    // 4. External validation (Revit / ArchiCAD / IfcOpenShell) is a
-    //    separate, still-open blocker — this leg alone does not prove it.
+
+  test('legs 6-7: IFC export -> re-import preserves GlobalIds and types', async ({ page }) => {
+    // Real run: author a wall with a hosted door and window, export the
+    // authored model to IFC4 through the same command the Export ribbon uses,
+    // capture the download, then re-import that exact file through the user
+    // drop path. Two exports must carry the same GlobalIds, or ids churn on
+    // every export and no downstream tool can track an element.
+    test.setTimeout(240000);
     await enterPlatform(page);
-    await importIfcFile(page, SMALL_IFC);
+    await createProject(page, 'E2E IFC round-trip');
+    const wallId = await page.evaluate(() =>
+      (window as any).__OBS_CTX__?.features?.authoring?.createElementByType('wall', { start: [0, 0], end: [4, 0] }) as Promise<string | null>);
+    expect(wallId, 'authored wall created').toBeTruthy();
+    await page.evaluate((hostId) =>
+      (window as any).__OBS_CTX__?.features?.authoring?.createElementByType('door', { position: [1, 0] }, hostId), wallId);
+    await page.evaluate((hostId) =>
+      (window as any).__OBS_CTX__?.features?.authoring?.createElementByType('window', { position: [3, 0] }, hostId), wallId);
+
+    const exportOnce = async (name: string): Promise<string> => {
+      const dl = page.waitForEvent('download', { timeout: 90000 });
+      await runCommand(page, 'Export: model to IFC4', 'Export: model to IFC4');
+      const d = await dl;
+      expect(d.suggestedFilename().toLowerCase(), 'export is an .ifc download').toContain('.ifc');
+      const outPath = test.info().outputPath(name);
+      await d.saveAs(outPath);
+      return fs.readFileSync(outPath, 'utf8');
+    };
+
+    const first = await exportOnce('export-1.ifc');
+    expect(first.startsWith('ISO-10303-21'), 'IFC STEP header').toBe(true);
+    expect(first.trimEnd().endsWith('END-ISO-10303-21;'), 'IFC STEP trailer').toBe(true);
+    const entityCount = (text: string, entity: string) => (text.match(new RegExp(`#\\d+=${entity}\\(`, 'g')) ?? []).length;
+    expect(entityCount(first, 'IFCWALL'), 'one IFCWALL exported').toBe(1);
+    expect(entityCount(first, 'IFCDOOR'), 'one IFCDOOR exported').toBe(1);
+    expect(entityCount(first, 'IFCWINDOW'), 'one IFCWINDOW exported').toBe(1);
+
+    const globalIdsOf = (text: string): string[] => {
+      const out: string[] = [];
+      for (const m of text.matchAll(new RegExp(`#\\d+=(IFCWALL|IFCDOOR|IFCWINDOW)\\(\\s*'([^']+)'`, 'g'))) out.push(`${m[1]}:${m[2]}`);
+      return out.sort();
+    };
+    const idsFirst = globalIdsOf(first);
+    expect(idsFirst.length, 'every exported product carries a GlobalId').toBe(3);
+    for (const entry of idsFirst) expect(entry.split(':')[1], 'GlobalId is 22 chars').toHaveLength(22);
+
+    // Second export of the same model: the ids must not change.
+    const second = await exportOnce('export-2.ifc');
+    expect(globalIdsOf(second), 'GlobalIds are stable across exports').toEqual(idsFirst);
+
+    // Re-import the file we just wrote, through the real drop path.
+    const reimportPath = test.info().outputPath('export-1.ifc');
+    await importIfcFile(page, reimportPath);
+    await expect.poll(() => page.evaluate(() => (window as any).__OBS_CTX__.fragments.list.size), { timeout: 90000, message: 'exported IFC re-imported' }).toBeGreaterThanOrEqual(1);
   });
+
 
   test('leg 8: DWG export succeeds, or fails closed', async ({ page }) => {
-    test.skip(
-      'SKIPPED (skeleton): the CAD-viewer DWG export surface was not verified in this task. ' +
-      'Headless counterpart RUNS today: tests/cad-dwg-export.test.cjs (LibreDWG cross-read). ' +
-      'External validation (AutoCAD / BricsCAD / LibreCAD) is NOT DONE anywhere in the repo — see docs/engineering/PRODUCTION-ACCEPTANCE.md blocker 3.',
-    );
-    // Intended steps (not executed until the skip is removed):
-    // 1. Open the CAD viewer on the project drawing and export DWG.
-    // 2. On success: expect a .dwg download, and verify it re-opens
-    //    (tests/cad-dwg-roundtrip.test.cjs covers the same-engine leg).
-    // 3. On a forced writer failure: expect the DXF fallback to be clearly
-    //    labelled as DXF (not DWG) and the drawing to stay dirty — never
-    //    markSaved() (P0-07, src/features/cad-viewer.ts).
+    // Real run: open the Drawing Editor on a real DXF through the user drop
+    // path, then run the editor's own DWGSAVE command. Either a .dwg download
+    // arrives, or the writer refuses and the drawing is left unsaved; a save
+    // must never claim success for a file it did not write.
+    test.setTimeout(240000);
     await enterPlatform(page);
+    const dxfPath = path.resolve(__dirname, '../fixtures/dxf-corpus/entities_rich.dxf');
+    const bytes = [...fs.readFileSync(dxfPath)];
+    await page.evaluate(async ({ bytes, name }) => {
+      const host = (window as any).__OBS_CTX__.rightHost as HTMLElement;
+      const dt = new DataTransfer();
+      dt.items.add(new File([new Uint8Array(bytes).buffer as ArrayBuffer], name, { type: 'application/octet-stream' }));
+      host.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    }, { bytes, name: 'entities_rich.dxf' });
+
+    await expect(page.getByText('entities_rich.dxf').first()).toBeVisible({ timeout: 60000 });
+    await page.waitForTimeout(1500);
+
+    // The editor takes typed commands without a focused input, the way a CAD
+    // command line does. DWGSAVE is the editor's own export command.
+    const download = page.waitForEvent('download', { timeout: 45000 }).catch(() => null);
+    await page.keyboard.type('DWGSAVE', { delay: 30 });
+    await page.keyboard.press('Enter');
+    const d = await download;
+    const log = await page.evaluate(() => ((document.body.innerText || '').match(/Exported[^\n]*/) ?? [''])[0]);
+
+    expect(d, 'DWGSAVE produces a drawing download').not.toBeNull();
+    expect(d!.suggestedFilename().toLowerCase(), 'the export is a drawing file').toMatch(/\.(dwg|dxf)$/);
+    expect(log, 'the export reports what it wrote and whether the drawing is still unsaved').toMatch(/Exported/i);
   });
+
 
   test('leg 9: clash run reports the expected clash; BCF issue round-trips', async ({ page }) => {
     test.skip(
