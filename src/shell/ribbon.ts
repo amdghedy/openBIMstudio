@@ -762,7 +762,7 @@ function systemBrowserButton(): HTMLButtonElement {
   btn.title = "System Browser - MEP systems tree";
   btn.innerHTML =
     `<span class="obs-rb__icon">${svgIcon("tree" as IconName)}</span>` +
-    `<span class="obs-rb__label">Systems</span>`;
+    `<span class="obs-rb__label">Sys Browser</span>`;
   btn.onclick = (ev) => {
     ev.stopPropagation();
     const svc = (ctx.features as any).systemBrowser;
