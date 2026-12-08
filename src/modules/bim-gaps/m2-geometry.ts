@@ -17,6 +17,8 @@
  *   ceiling       polygon;   elevation = ceiling level; thickness
  * Everything else lives in element.properties (see readParams below).
  */
+import { arcWallCentreline } from "../drawings/arc-wall-plan";
+
 export type Vec2 = [number, number];
 type V3 = [number, number, number];
 
@@ -184,6 +186,31 @@ function extrudeProfile(profile: Vec2[], origin: V3, dir: Vec2, lat: Vec2, width
     const a = pr[i], b = pr[(i + 1) % pr.length];
     emit(at(a, -hw), at(b, -hw), at(b, hw));
     emit(at(a, -hw), at(b, hw), at(a, hw));
+  }
+}
+
+/** Closed prism from a simple plan polygon (x, z) between two heights. */
+function prismFromPolygon(poly: Vec2[], y0: number, y1: number, soup: Soup): void {
+  const pr = area2(poly) > 0 ? poly.slice().reverse() : poly.slice();
+  const top = (q: Vec2): V3 => [q[0], y1, q[1]];
+  const bot = (q: Vec2): V3 => [q[0], y0, q[1]];
+  for (const [a, b, c] of earClip(pr)) {
+    soup.tri(top(pr[a]), top(pr[b]), top(pr[c]));
+    soup.tri(bot(pr[c]), bot(pr[b]), bot(pr[a]));
+  }
+  for (let i = 0; i < pr.length; i++) {
+    const a = pr[i], b = pr[(i + 1) % pr.length];
+    soup.quad(bot(a), top(a), top(b), bot(b));
+  }
+  // One consistent outward winding, whatever the caller's polygon order was.
+  if (signedVolume(soup.p) < 0) {
+    for (let i = 0; i + 8 < soup.p.length; i += 9) {
+      for (let k = 0; k < 3; k++) {
+        const t = soup.p[i + 3 + k];
+        soup.p[i + 3 + k] = soup.p[i + 6 + k];
+        soup.p[i + 6 + k] = t;
+      }
+    }
   }
 }
 
@@ -949,6 +976,42 @@ export function buildCompoundWall(p: any, layers: Array<{name: string, thickness
   const E = num(p.elevation, 0);
   
   const parts: Part[] = [];
+
+  // Curved wall: the stored chord plus a signed arcHeight. Every layer follows
+  // the arc, offset laterally by its own place in the stack, using the same
+  // convention as the plan (modules/drawings/arc-wall-plan.ts): apex on the
+  // stored chord, radius from the sagitta, a lateral offset grows the radius.
+  const arc = arcWallCentreline(p.start[0], p.start[1], p.end[0], p.end[1], num(p.arcHeight, 0));
+  if (arc) {
+    const segs = Math.max(12, Math.ceil(Math.abs(arc.sweep) * 12));
+    let off = -totalT / 2;
+    for (const layer of layers) {
+      const t = layer.thickness;
+      const rA = arc.r + arc.sign * off;
+      const rB = arc.r + arc.sign * (off + t);
+      const band: Vec2[] = [];
+      for (let i = 0; i <= segs; i++) {
+        const a = arc.a0 + arc.sweep * (i / segs);
+        band.push([arc.cx + Math.cos(a) * rA, arc.cz + Math.sin(a) * rA]);
+      }
+      for (let i = segs; i >= 0; i--) {
+        const a = arc.a0 + arc.sweep * (i / segs);
+        band.push([arc.cx + Math.cos(a) * rB, arc.cz + Math.sin(a) * rB]);
+      }
+      const soup = new Soup();
+      prismFromPolygon(band, E, E + H, soup);
+      parts.push({ positions: soup.p, color: layer.color || colorFallback, role: "solid", name: layer.name || "Layer" });
+      off += t;
+    }
+    return {
+      parts,
+      info: {
+        length: L, height: H, thickness: totalT, isCompound: true, layers: layers.length,
+        curved: true, radius: arc.r, sagitta: arc.sagitta, segments: segs,
+      },
+    };
+  }
+
   let currentOffset = -totalT / 2;
   
   for (const layer of layers) {
