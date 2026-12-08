@@ -32,7 +32,7 @@ import { getCostData, setCostData, onCostChanged } from "../cost/cost";
 import { uiAlert, notify as toast } from "../../core/notify";
 import { history } from "../../features/history";
 import { isQuotaError, repairProjectDocInPlace } from "./project-schema";
-import { checkProjectDocIntegrity, projectDocComparableJson, stampProjectIntegrity } from "./project-integrity";
+import { checkProjectDocIntegrity, projectDocComparableJson, stampProjectIntegrity, stampProjectIntegrityFromCanonical } from "./project-integrity";
 import { profileForPersistence } from "../mep/kb-csd-profile";
 import { recordLastProjectId, clearLastProjectId, readLastProjectId as readLastProjectIdSafe } from "./auto-reopen";
 
@@ -463,7 +463,11 @@ export async function saveProject(silent = false) {
     // Stored save checksum (P0-02 residual): stamp the hash of the exact
     // bytes about to be written (stamping repairs to the stored form
     // first). verifySavedProject below recomputes it from the re-read record.
-    await stampProjectIntegrity(snapshot);
+    // One canonical walk serves both the checksum and the dirty comparison
+    // below: the same bytes, hashed once instead of twice. A 10k-element
+    // project is 4.5 MB, and each extra walk was a synchronous block.
+    const snapshotCanonical = projectDocComparableJson(snapshot);
+    await stampProjectIntegrityFromCanonical(snapshot, snapshotCanonical);
     await store.putProject(snapshot);
     // P0-02: verify before declaring success. If the re-read fails,
     // the catch below keeps the project dirty and reports an error —
@@ -473,7 +477,7 @@ export async function saveProject(silent = false) {
     // documents is what decides that: an edit during the write leaves them
     // different and stays dirty, while a store sync that was folded into the
     // snapshot no longer counts as unsaved work.
-    if (dirtyGeneration === genAtWrite || projectDocComparableJson(snapshot) === projectDocComparableJson(current)) {
+    if (dirtyGeneration === genAtWrite || snapshotCanonical === projectDocComparableJson(current)) {
       dirty = false;
     }
     setSaveState({ state: "saved", at: current.updatedAt });
