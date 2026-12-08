@@ -1156,8 +1156,10 @@ export function showLandingScreen(): void {
   if (!landingMounted) {
     landingMounted = true;
     setupHomeScreen();
+    showHome();
   }
-  showHome();
+  // A later call (setupShell, mid-boot) must NOT reopen the screen: a person
+  // who already left it for the 2D engine or a drawing would have it pop back.
   // The landing screen now opens before the boot chain, so the "still loading"
   // state needs an end: if boot has not signalled ready by this deadline, say
   // so plainly instead of leaving the cards inert with a hopeful sentence.
