@@ -3,34 +3,6 @@
  * Authoring depth, stability, enterprise collaboration, and documentation modules.
  */
 
-import { getTransactionService } from "./modules/transaction";
-import { isCadHotkeyOwnerActive } from "./core/cad-hotkey-ownership";
-import { getPropertiesPanelService } from "./modules/properties-panel";
-import { getJoinsCleanupService } from "./modules/joins-cleanup";
-import { getLODPerformanceService } from "./modules/lod-performance";
-import { getViewTemplatesService } from "./modules/view-templates";
-import { getSiteTopoService } from "./modules/site-topo";
-import { getDetailingService } from "./modules/detailing";
-import { getValidationService } from "./modules/validation";
-import { getWorksharingEngine } from "./modules/collaboration/worksharing-engine";
-import { getMemoryBudgetManager } from "./modules/streaming/memory-budget-manager";
-import { generateBatchPlotPdf, downloadBatchPlotPdf } from "./modules/export/batch-plotter";
-import * as HatchPatterns from "./modules/detail-patterns/hatch-patterns";
-import * as ArcWall from "./modules/parametric/arc-wall";
-import * as GltfNativeTwin from "./modules/export/gltf-native-twin";
-import * as ModifyGroup2 from "./modules/modify/group2";
-import "./features/worksharing-panel";
-import "./features/streaming-panel";
-import "./features/batch-plot-panel";
-import { setupExportCadViews } from "./features/export-cad-views";
-import { setupPdfToDwg } from "./features/pdf-to-dwg";
-import { setupNavLowRes } from "./features/nav-lowres";
-import { setupLiveIfcLink } from "./features/live-ifc-link";
-import { setupSectionCaps } from "./features/section-caps";
-import "./features/hatch-panel";
-import "./features/arc-wall-tool";
-import "./features/gltf-export-tool";
-import "./features/modify-group2-tool";
 import { bootHealth, trackedBootStep } from "./core/boot-health";
 
 // legacy module-local state (formerly on window)
@@ -84,6 +56,68 @@ async function safeStep(label: string, fn: () => unknown): Promise<void> {
 }
 
 export async function bootStrengtheningModules(): Promise<void> {
+  // These used to be static imports of this module, so the entry graph carried
+  // every one of them and a first load fetched them before the app could run.
+  // They load here instead, in one batch, before the steps below: same work,
+  // same order, no longer part of the entry's static import graph.
+  const [
+    txnMod, cadHotkeyMod, propsMod, joinsMod, lodMod, viewsMod, siteMod, detailMod,
+    validationMod, worksharingMod, streamingMod, batchPlotMod, hatchPatterns, arcWall,
+    gltfTwin, modifyGroup2, cadViewsMod, pdfToDwgMod, navLowResMod, liveIfcLinkMod, sectionCapsMod,
+  ] = await Promise.all([
+    import("./modules/transaction"),
+    import("./core/cad-hotkey-ownership"),
+    import("./modules/properties-panel"),
+    import("./modules/joins-cleanup"),
+    import("./modules/lod-performance"),
+    import("./modules/view-templates"),
+    import("./modules/site-topo"),
+    import("./modules/detailing"),
+    import("./modules/validation"),
+    import("./modules/collaboration/worksharing-engine"),
+    import("./modules/streaming/memory-budget-manager"),
+    import("./modules/export/batch-plotter"),
+    import("./modules/detail-patterns/hatch-patterns"),
+    import("./modules/parametric/arc-wall"),
+    import("./modules/export/gltf-native-twin"),
+    import("./modules/modify/group2"),
+    import("./features/export-cad-views"),
+    import("./features/pdf-to-dwg"),
+    import("./features/nav-lowres"),
+    import("./features/live-ifc-link"),
+    import("./features/section-caps"),
+  ]);
+  // The panels register themselves on import; that is why they were static.
+  await Promise.all([
+    import("./features/worksharing-panel"),
+    import("./features/streaming-panel"),
+    import("./features/batch-plot-panel"),
+    import("./features/hatch-panel"),
+    import("./features/arc-wall-tool"),
+    import("./features/gltf-export-tool"),
+    import("./features/modify-group2-tool"),
+  ]);
+  const { getTransactionService } = txnMod;
+  const { isCadHotkeyOwnerActive } = cadHotkeyMod;
+  const { getPropertiesPanelService } = propsMod;
+  const { getJoinsCleanupService } = joinsMod;
+  const { getLODPerformanceService } = lodMod;
+  const { getViewTemplatesService } = viewsMod;
+  const { getSiteTopoService } = siteMod;
+  const { getDetailingService } = detailMod;
+  const { getValidationService } = validationMod;
+  const { getWorksharingEngine } = worksharingMod;
+  const { getMemoryBudgetManager } = streamingMod;
+  const { generateBatchPlotPdf, downloadBatchPlotPdf } = batchPlotMod;
+  const HatchPatterns = hatchPatterns;
+  const ArcWall = arcWall;
+  const GltfNativeTwin = gltfTwin;
+  const ModifyGroup2 = modifyGroup2;
+  const { setupExportCadViews } = cadViewsMod;
+  const { setupPdfToDwg } = pdfToDwgMod;
+  const { setupNavLowRes } = navLowResMod;
+  const { setupLiveIfcLink } = liveIfcLinkMod;
+  const { setupSectionCaps } = sectionCapsMod;
   await safeStep("strength:export-cad-views", () => setupExportCadViews());
   await safeStep("strength:pdf-to-dwg", () => setupPdfToDwg());
   await safeStep("strength:nav-lowres", () => setupNavLowRes());
@@ -178,17 +212,3 @@ bootStrengtheningModules().catch((err) => {
   console.error("[Strengthening] boot failed", err);
 });
 
-export {
-  getTransactionService,
-  getPropertiesPanelService,
-  getJoinsCleanupService,
-  getLODPerformanceService,
-  getViewTemplatesService,
-  getSiteTopoService,
-  getDetailingService,
-  getValidationService,
-  getWorksharingEngine,
-  getMemoryBudgetManager,
-  generateBatchPlotPdf,
-  downloadBatchPlotPdf,
-};
