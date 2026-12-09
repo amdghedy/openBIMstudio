@@ -89,9 +89,6 @@ import { setupOrthoHook } from "./features/ortho-hook";
 import { setupNewFeatureBadges } from "./features/new-feature-badges";
 import { setupViewCube } from "./features/viewcube";
 import { setupSystemBrowser } from "./features/system-browser";
-import { setupMepFabrication } from "./features/mep-fabrication";
-import { setupParametricTools } from "./features/parametric-tools";
-import { setupPidModeler } from "./features/pid-modeler";
 import { registerUiItems } from "./features/ui-items-register";
 
 import { setupIdsPanel } from "./features/ids-panel";
@@ -131,7 +128,6 @@ import { setupFamilyCreatorPanel } from "./features/family-creator-panel";
 import { setupProjectBrowser } from "./features/project-browser";
 import { setupBimToolbox } from "./features/bim-toolbox";
 import { refreshViewGraphics, setupViewGraphics } from "./features/view-graphics";
-import { setupBimExperience } from "./features/bim-experience";
 import { setupBimObjectStudio } from "./features/bim-object-studio";
 import { setupLevelChip } from "./features/level-chip";
 import { setupWorkspaceLayout } from "./features/workspace-boot";
@@ -496,7 +492,6 @@ await step("views-panel", () => setupViewsPanel());
 await step("sheets-2d-panel", () => setupSheets2dPanel());
 
 await step("view-graphics", () => { setupViewGraphics(); refreshViewGraphics(); });
-await step("bim-experience", () => setupBimExperience());
 await step("bim-object-studio", () => setupBimObjectStudio());
 await step("level-chip", () => setupLevelChip());
 await step("i18n", () => { registerSwitcherLocales(); setupLocale(); setupDomTranslate(); });
@@ -507,9 +502,6 @@ await step("ui-menu", () => setupUserInterfaceMenu());
 await step("viewcube", () => setupViewCube());
 await step("navigation-bar", () => setupNavigationBar());
 await step("system-browser", () => setupSystemBrowser());
-await step("mep-fabrication", () => setupMepFabrication());
-await step("parametric-tools", () => setupParametricTools());
-await step("pid-modeler", () => setupPidModeler());
 await step("ui-items", () => registerUiItems());
 await step("shortcuts-install", () => shortcuts.install());
 await step("shortcut-editor", () => setupShortcutEditor());
@@ -707,6 +699,16 @@ async function runDeferredCommandPacks(): Promise<void> {
       palette.setCommandsLoading(--left);
     }
   };
+  // Panels nothing on the landing screen or the engine path needs. They used to
+  // be static imports of this module, so their bytes were part of the entry
+  // graph and every first load paid for them before ready. They register here,
+  // after ready, still as tracked boot steps.
+  const postReadyPanels: Array<[string, () => unknown]> = [
+    ["bim-experience", async () => (await import("./features/bim-experience")).setupBimExperience()],
+    ["mep-fabrication", async () => (await import("./features/mep-fabrication")).setupMepFabrication()],
+    ["parametric-tools", async () => (await import("./features/parametric-tools")).setupParametricTools()],
+    ["pid-modeler", async () => (await import("./features/pid-modeler")).setupPidModeler()],
+  ];
   const entry = packs.filter(([name]) => ENTRY_CRITICAL_PACKS.includes(name));
   const behind = packs.filter(([name]) => !ENTRY_CRITICAL_PACKS.includes(name));
   try {
@@ -717,6 +719,7 @@ async function runDeferredCommandPacks(): Promise<void> {
     void import("./shell/home-screen").then((m) => m.markLandingReady());
   }
   try {
+    for (const [name, run] of postReadyPanels) await step(name, run);
     for (const pack of behind) await runPack(pack);
   } finally {
     palette.setCommandsLoading(0);
