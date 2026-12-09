@@ -458,6 +458,20 @@ const t = (label, fn) => { n += 1; fn(); console.log(`  ok ${n} — ${label}`); 
     assert.match(persistence, /document\.hidden/);
   });
 
+  t("a save in flight supersedes a scheduled autosave (one edit, one journal entry)", () => {
+    const persistence = src("src/modules/projects/persistence.ts");
+    // The scheduled save and an explicit Save both call saveProject, and the
+    // journal append is unconditional, so an armed timer let one edit append
+    // two identical entries and made the corrupt-tail recovery spec read an
+    // extra recovered wall about one run in six.
+    assert.match(persistence, /addEventListener\("obs:save-state"/);
+    assert.match(persistence, /if \(state !== "saving" \|\| changeSaveTimer === undefined\) return;/);
+    assert.match(persistence, /clearTimeout\(changeSaveTimer\);/);
+    // The append path itself stays unconditional; the dedupe is the supersede.
+    const journal = src("src/modules/projects/indexeddb-journal.ts");
+    assert.match(journal, /journal\.append\("replace-state", structuredClone\(doc\)\)/);
+  });
+
   t("unload guard: beforeunload warns and writes the crash marker", () => {
     const persistence = src("src/modules/projects/persistence.ts");
     assert.match(persistence, /addEventListener\("beforeunload"/);
