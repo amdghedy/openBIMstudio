@@ -129,18 +129,96 @@ async function installMarkerTrace(page: Page): Promise<void> {
     Storage.prototype.removeItem = function (k: string) { note('remove', k); return rem.call(this, k); };
   }, MARKER_KEY);
 }
-async function printMarkerTrace(page: Page, label: string): Promise<void> {
+/** Await a page call, but never forever: a crashed renderer leaves evaluate()
+ *  pending, and a diagnostic must not be able to hang the run. */
+const within = async <T>(p: Promise<T>, ms: number): Promise<T | undefined> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const log = await page.evaluate(() => (window as any).__markerTrace as string[] | undefined);
-    if (log?.length) console.log(`[marker-trace ${label}]\n` + log.join('\n'));
-  } catch { /* page may be gone (crashed on purpose) */ }
+    return await Promise.race([
+      p,
+      new Promise<undefined>((res) => { timer = setTimeout(() => res(undefined), ms); }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+};
+async function printMarkerTrace(page: Page, label: string): Promise<void> {
+  // A crashed renderer never answers evaluate(): the promise simply never
+  // settles. Race it, so a diagnostic can never hold the afterEach hook open —
+  // this hook once hung until the 300 s test timeout and printed nothing.
+  const log = await within(page.evaluate(() => (window as any).__markerTrace as string[] | undefined).catch(() => undefined), 5000);
+  if (log?.length) console.log(`[marker-trace ${label}]\n` + log.join('\n'));
+  else console.log(`[marker-trace ${label}] nothing recorded (page unresponsive, closed, or the trace was never installed)`);
+}
+/* ── log-only trace: every append to the project journal ───────────────────
+ * The intermittent failure is "recovered 2 walls where 1 was expected", which
+ * means the journal held one more entry at corruption time than the test put
+ * there. This records who appended it (with a short stack) and when, and the
+ * test prints the whole op list either side of the corruption. Print only. */
+async function installJournalTrace(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const log: string[] = [];
+    (window as any).__journalTrace = log;
+    const t0 = performance.now();
+    const add = IDBObjectStore.prototype.add;
+    const put = IDBObjectStore.prototype.put;
+    const note = (op: string, store: string, value: any) => {
+      if (store !== 'projectOps') return;
+      const seq = value && typeof value === 'object' ? value.seq : undefined;
+      const els = value && value.payload && Array.isArray(value.payload.elements) ? value.payload.elements.length : -1;
+      const stack = (new Error().stack || '').split('\n').slice(2, 7).map((l) => l.trim().replace(/\(?https?:\/\/[^/]+\//, '(')).join(' < ');
+      log.push(`${Math.round(performance.now() - t0)}ms ${op} seq=${seq} elements=${els} ${stack}`);
+    };
+    IDBObjectStore.prototype.add = function (value: any, key?: any) { note('add', this.name, value); return add.call(this, value, key); };
+    IDBObjectStore.prototype.put = function (value: any, key?: any) { note('put', this.name, value); return put.call(this, value, key); };
+  });
+}
+async function printJournalTrace(page: Page, label: string): Promise<void> {
+  const log = await within(page.evaluate(() => (window as any).__journalTrace as string[] | undefined).catch(() => undefined), 5000);
+  if (log?.length) console.log(`[journal-trace ${label}]\n` + log.join('\n'));
+  else console.log(`[journal-trace ${label}] nothing recorded (page unresponsive, closed, or the trace was never installed)`);
+}
+/** Every journal entry for a project, as the app stored it. Print only. */
+async function dumpJournalOps(page: Page, projectId: string, label: string): Promise<void> {
+  try {
+    const rows = await within(page.evaluate((pid) => new Promise<any[]>((resolve, reject) => {
+      const req = indexedDB.open('open-bim-studio');
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction('projectOps', 'readonly');
+        const all = tx.objectStore('projectOps').index('projectId').getAll(pid);
+        all.onsuccess = () => {
+          const ops = [...(all.result as any[])].sort((a, b) => a.seq - b.seq);
+          resolve(ops.map((o) => ({
+            seq: o.seq,
+            at: o.at ?? o.ts ?? null,
+            elements: o.payload && Array.isArray(o.payload.elements) ? o.payload.elements.length : -1,
+            hasPayload: !!o.payload,
+          })));
+        };
+        all.onerror = () => reject(all.error);
+      };
+      req.onerror = () => reject(req.error);
+    }), projectId), 15000);
+    if (!rows) { console.log(`[journal ${label}] dump timed out`); return; }
+    console.log(`[journal ${label}] ${rows.length} op(s): ` + rows.map((r: any) =>
+      `seq${r.seq} elements=${r.elements}${r.hasPayload ? '' : ' TORN'} at=${r.at ?? '-'}`).join(' | '));
+  } catch (e: any) {
+    console.log(`[journal ${label}] dump failed: ${e?.message || e}`);
+  }
 }
 test.afterEach(async ({ page }, info) => {
+  if (page.isClosed()) {
+    console.log(`[marker-trace ${info.title}] page already closed; trace not readable`);
+    return;
+  }
   await printMarkerTrace(page, `${info.title} (${info.status})`);
+  await printJournalTrace(page, `${info.title} (${info.status})`);
 });
 
 async function boot(page: Page): Promise<void> {
   await installMarkerTrace(page);
+  await installJournalTrace(page);
   await page.goto('/');
   await expect(page.locator('canvas').first()).toBeVisible({ timeout: 60000 });
   await expect(page.locator('.obs-ribbon')).toBeVisible({ timeout: 60000 });
@@ -352,12 +430,18 @@ test('crash with a corrupt journal tail: recovers up to the last good entry and 
   expect(doc?.elements?.length, 'two walls must be saved before the crash').toBe(2);
   const ops = await idbGetAll(page, 'projectOps');
   expect(ops.length).toBeGreaterThanOrEqual(2);
+  await dumpJournalOps(page, projectId, 'before corruption');
   stamp(t0, 'two walls saved');
 
   // SEEDED corruption: the last journal entry is torn (no document
   // payload), and the primary record is gone so recovery must come from
   // the journal alone.
   const corruptSeq = await idbCorruptLastOp(page, projectId);
+  await dumpJournalOps(page, projectId, `after corruption of seq ${corruptSeq}`);
+  // Print the traces while the renderer is still alive: after the crash
+  // evaluate() never returns, which is exactly how this hook used to hang.
+  await printMarkerTrace(page, 'corrupt tail test: before the crash');
+  await printJournalTrace(page, 'corrupt tail test: before the crash');
   await idbDeleteProjectRecord(page, projectId);
   // Go dirty again so the crash leaves its marker (see test 1).
   await makeDirty(page);
