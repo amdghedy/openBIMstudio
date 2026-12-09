@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { test, expect } from '@playwright/test';
+import { enterWorkspaceFromLanding } from './entry';
 import { decodePng, countPixels, countPixelsIn, colorNear, isDrawn, isGreenish, isReddish } from './png-pixels';
 
 /**
@@ -225,10 +226,7 @@ test('revit-8 documentation: tag pixels, template VG render, revision sheet PDF 
   // Boot takes 10–15 s in a quiet VM but >45 s under contention (WASM +
   // SwiftShader init): the card wait is generous on purpose.
   await page.goto('/', { timeout: 120000 });
-  await expect(page.locator('.obs-workspace-card[data-workspace="authoring"]')).toBeVisible({ timeout: 120000 });
-  await page.locator('.obs-workspace-card[data-workspace="authoring"]').click();
-  await page.waitForTimeout(1500);
-  await expect(page.locator('.obs-home.is-open')).toHaveCount(0);
+  await enterWorkspaceFromLanding(page, '.obs-workspace-card[data-workspace="authoring"]');
 
   const box = await page.evaluate(() => {
     const cs = [...document.querySelectorAll('canvas')].filter(

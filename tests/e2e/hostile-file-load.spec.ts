@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { enterWorkspaceFromLanding } from './entry';
 
 /**
  * Hostile file load — the runtime proof for issue #90 (Revit parity rank 3).
@@ -17,11 +18,7 @@ import { test, expect, type Page } from '@playwright/test';
  */
 
 async function enterAuthoring(page: Page): Promise<void> {
-  const card = page.locator('.obs-workspace-card[data-workspace="authoring"]');
-  await expect(card).toBeVisible({ timeout: 30000 });
-  await card.click();
-  await page.waitForTimeout(1500);
-  await expect(page.locator('.obs-home.is-open')).toHaveCount(0);
+  await enterWorkspaceFromLanding(page, '.obs-workspace-card[data-workspace="authoring"]');
 }
 
 async function viewportBox(page: Page) {
