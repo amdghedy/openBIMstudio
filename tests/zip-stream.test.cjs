@@ -237,26 +237,33 @@ const IFC_TEXT = "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nENDSEC;
     assert.equal(dir[0].uncompressedSize, 6442450944);
   });
 
-  await t("3 GiB entry passes the audit (one model may be up to 4 GiB - 1)", async () => {
+  await t("3 GiB entry passes the audit", async () => {
     const zip = buildZip([{ name: "model.ifc", data: Buffer.from(IFC_TEXT), declaredUncompressed: 3 * 2 ** 30, declaredCompressed: 3 * 2 ** 30 }]);
     const dir = await readZipDirectory(blob(zip));
     assert.equal(auditZipEntries(dir), null);
     assert.ok(IFC_ENTRY_MAX_BYTES >= 3 * 2 ** 30);
   });
 
-  await rejects("5 GiB entry is refused by the audit, with the reason and the bound", async () => {
+  await t("5 GiB entry passes the audit (the splitter no longer stops at 4 GiB)", async () => {
     const zip = buildZip([{ name: "model.ifc", data: Buffer.from(IFC_TEXT), declaredUncompressed: 5 * 2 ** 30, declaredCompressed: 5 * 2 ** 30 }]);
     const dir = await readZipDirectory(blob(zip));
-    const why = auditZipEntries(dir);
-    assert.ok(why && /5\.00 GiB when extracted/.test(why) && /32-bit offsets/.test(why), String(why));
-    throw new ZipReadError(why);
-  }, /5\.00 GiB when extracted/);
+    assert.equal(dir[0].uncompressedSize, 5 * 2 ** 30);
+    assert.equal(auditZipEntries(dir), null);
+  });
 
-  await rejects("inflating a declared 5 GiB entry stops with the limit message", () =>
+  await rejects("a 70 GiB entry is refused by the audit, with the reason and the bound", async () => {
+    const zip = buildZip([{ name: "model.ifc", data: Buffer.from(IFC_TEXT), declaredUncompressed: 70 * 2 ** 30, declaredCompressed: 70 * 2 ** 30 }]);
+    const dir = await readZipDirectory(blob(zip));
+    const why = auditZipEntries(dir);
+    assert.ok(why && /70\.00 GiB when extracted/.test(why) && /sanity bound/.test(why), String(why));
+    throw new ZipReadError(why);
+  }, /70\.00 GiB when extracted/);
+
+  await rejects("inflating an entry above the caller's byte limit stops with the limit message", () =>
     (async () => {
       const zip = buildZip([{ name: "model.ifc", data: Buffer.from(IFC_TEXT), declaredUncompressed: 5 * 2 ** 30, declaredCompressed: 5 * 2 ** 30 }]);
       const dir = await readZipDirectory(blob(zip));
-      return inflateEntryToBlob(blob(zip), dir[0]);
+      return inflateEntryToBlob(blob(zip), dir[0], { maxBytes: 2 ** 30 });
     })(), /above the .*GiB limit/);
 
   // ---- damaged archives -------------------------------------------------
