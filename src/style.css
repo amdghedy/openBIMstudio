@@ -700,12 +700,21 @@ body.obs-fullscreen-peek .obs-ribbon { display: flex !important; }
 /* The landing screen opens before the boot chain finishes. It is readable
    immediately; the workspace cards only become enterable once the app says
    it is ready (markLandingReady removes data-booting). */
+.obs-home[data-boot-failed] .obs-workspace-card,
+.obs-home[data-boot-failed] #obs-hero-3d,
+.obs-home[data-boot-failed] [data-open3d] { pointer-events: none; }
+/* While booting the entry points stay dim but clickable: a click is taken and
+   queued by home-screen.ts queueEntry, then runs when boot says ready. Silence
+   was the defect, not the guard. */
 .obs-home[data-booting] .obs-workspace-card,
 .obs-home[data-boot-failed] .obs-workspace-card,
 .obs-home[data-booting] #obs-hero-3d,
 .obs-home[data-boot-failed] #obs-hero-3d,
 .obs-home[data-booting] [data-open3d],
-.obs-home[data-boot-failed] [data-open3d] { pointer-events: none; opacity: .55; }
+.obs-home[data-boot-failed] [data-open3d] { opacity: .55; }
+.obs-home[data-booting] .obs-workspace-card[data-entry-queued],
+.obs-home[data-booting] #obs-hero-3d[data-entry-queued],
+.obs-home[data-booting] [data-open3d][data-entry-queued] { opacity: 1; border-color: var(--border-strong, #3a3f4f); }
 .obs-home__retry {
   margin-inline-start: 8px; padding: 2px 10px; border-radius: 4px; cursor: pointer;
   background: var(--bg-hover, #232633); color: inherit;
