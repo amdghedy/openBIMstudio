@@ -5,6 +5,7 @@
  * Link IFC, Link drawing, Link BIM, Point cloud, Topography, Family, Library.
  */
 import { ctx } from "../core/context";
+import { unpackIfcArchive } from "../modules/ifc-semantics/zip-stream";
 import { pickFiles, loadIfcFiles, loadFragFiles } from "./importer";
 import { pickAndImport, importFiles } from "./file-interop";
 
@@ -71,33 +72,11 @@ export function linkIfc() {
       if (/\.ifczip$/i.test(file.name) || /\.zip$/i.test(file.name)) {
         try {
           toast(`Unpacking ${file.name} (${(file.size / (1024 * 1024)).toFixed(0)} MB)…`, "info");
-          const JSZip = (await import("jszip")).default;
-          const archive = await JSZip.loadAsync(file, { createFolders: false });
-          const entries: string[] = [];
-          archive.forEach((path, entry) => {
-            if (!entry.dir && /\.ifc$/i.test(path)) entries.push(path);
+          // Streaming ZIP reader (zip-stream.ts): no 2 GiB entry ceiling, no whole-archive read.
+          const unpacked = await unpackIfcArchive(file, file.name, {
+            onProgress: (msg) => toast(msg, "info"),
           });
-
-          if (!entries.length) {
-            throw new Error(`No IFC model was found inside "${file.name}".`);
-          }
-          entries.sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b));
-
-          for (const path of entries) {
-            const entry = archive.file(path);
-            if (!entry) continue;
-            const bytes = await entry.async("uint8array");
-            if (!bytes.byteLength) {
-              console.warn(`[link-ifc] empty entry ${path}`);
-              continue;
-            }
-            const name = path.split("/").pop() || `${file.name}.ifc`;
-            const blob = new Blob([bytes as BlobPart], { type: "application/octet-stream" });
-            ifcFiles.push(new File([blob], name, { type: "application/octet-stream" }));
-          }
-          if (!ifcFiles.length) {
-            throw new Error(`All IFC entries inside "${file.name}" were empty.`);
-          }
+          for (const f of unpacked) ifcFiles.push(f);
         } catch (err: any) {
           toast(err?.message || String(err), "warn");
           throw err;

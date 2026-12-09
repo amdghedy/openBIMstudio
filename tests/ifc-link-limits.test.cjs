@@ -163,10 +163,18 @@ test("D5 IFCZIP expanded-payload gate reads browserSafeMaxMB", () => {
 });
 
 console.log("\nF. P0-08 / P0-09 wiring — inflate limit, heap pre-check, single FRAG copy, streaming budget");
+// 2026-12-09: the IFCZIP unpack moved off jszip to the streaming reader
+// (src/modules/ifc-semantics/zip-stream.ts), because jszip reads ZIP sizes with a
+// signed 32-bit shift and fails any entry of 2 GiB or more. The contract this pins
+// is unchanged: real inflated bytes are counted against the limit, the declared
+// size is verified, and nothing calls entry.async() on the whole archive.
 test("F1 IFCZIP expansion inflates with a byte-counted limit, not entry.async()", () => {
-  assert.ok(importer.includes("inflateZipEntryWithLimit(entry as any, entryBudget, path)"), "byte-counted inflate");
+  const reader = read("src/modules/ifc-semantics/zip-stream.ts");
+  assert.ok(reader.includes("if (total > maxBytes) throw new ZipReadError("), "inflate counts real bytes against the limit");
+  assert.ok(reader.includes("if (total !== entry.uncompressedSize) {"), "declared entry size is verified against real bytes");
+  assert.ok(reader.includes("if (((crc ^ 0xffffffff) >>> 0) !== entry.crc32)"), "CRC-32 is verified");
+  assert.ok(importer.includes("const unpacked = await unpackIfcArchive(file, name, {"), "expandIfcSources uses the streaming reader");
   assert.ok(!importer.includes('const bytes = await entry.async("uint8array");'), "unbounded entry.async() is gone from expandIfcSources");
-  assert.ok(importer.includes("remainingInflateBudget("), "archive total is enforced on real inflated bytes");
 });
 test("F2 pre-conversion heap check runs on both conversion paths", () => {
   assert.ok(importer.includes("checkHeapBeforeConversion(t.sizeMB, heapBefore.usedMB, heapBefore.limitMB)"), "queued-path heap check");

@@ -1,7 +1,7 @@
 import { preflightStep, parseStepHeader } from "../modules/ifc-semantics/step-preflight";
 import { assertValidStepPreflightResult, assertValidStepFileHeader } from "../core/safeLoad";
-import { assertFileAllowed, guardSize, guardZipDirectory, DEFAULT_ZIP_LIMITS } from "../core/file-guard";
-import { inflateZipEntryWithLimit, remainingInflateBudget } from "../modules/ifc-semantics/zip-inflate";
+import { assertFileAllowed, guardSize } from "../core/file-guard";
+import { unpackIfcArchive } from "../modules/ifc-semantics/zip-stream";
 import { checkHeapBeforeConversion, readHeapMB } from "../modules/ifc-semantics/heap-budget";
 import { splitIfcParts, blobSource, bytesSource } from "../modules/ifc-semantics/ifc-splitter";
 import { prefetch } from "../modules/ifc-semantics/async-prefetch";
@@ -1112,52 +1112,17 @@ export async function expandIfcSources(
       // multi-GB .ifczip used to be fully read before any guard ran.
       const sizeGuard = guardSize("ifc", file.size);
       if (!sizeGuard.ok) throw new Error(`${name}: ${sizeGuard.reason} The file was not opened and your project is unchanged.`);
-      const JSZip = (await import("jszip")).default;
-      const zipBytes = new Uint8Array(await file.arrayBuffer());
-      const zipGuard = guardZipDirectory(zipBytes);
-      if (!zipGuard.ok) throw new Error(`${name}: ${zipGuard.reason}`);
-      const archive = await JSZip.loadAsync(zipBytes, { createFolders: false });
-      const entries: string[] = [];
-      archive.forEach((path, entry) => {
-        if (!entry.dir && /\.ifc$/i.test(path)) entries.push(path);
+      // Streaming ZIP reader (modules/ifc-semantics/zip-stream.ts). It reads the central
+      // directory (ZIP64 included) and inflates each entry straight from Blob slices, counting
+      // real bytes against the limit and checking the CRC. jszip reads ZIP sizes with a signed
+      // 32-bit shift, so any entry of 2 GiB or more got a NEGATIVE declared size and failed with
+      // "Bug : uncompressed data size mismatch"; it also held the whole archive and the whole
+      // entry in memory. Neither happens on this path any more.
+      const unpacked = await unpackIfcArchive(file, name, {
+        onProgress,
+        lastModified: file.lastModified,
       });
-      if (!entries.length) {
-        throw new Error(`No .ifc model found inside "${name}".`);
-      }
-      // Prefer root / shortest path first (main model often not nested deep)
-      entries.sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b));
-
-      for (let i = 0; i < entries.length; i++) {
-        const path = entries[i];
-        onProgress?.(`Extracting ${i + 1}/${entries.length}: ${path.split("/").pop()}…`);
-        const entry = archive.file(path);
-        if (!entry) continue;
-        // P0-08: inflate with a byte-counted limit, not entry.async().
-        // Declared ZIP sizes can lie, so the guard above (which audits
-        // declared sizes) is not enough: an entry whose *actual*
-        // inflated size exceeds the limit is rejected mid-inflate and
-        // never materialised. The per-entry budget also shrinks by what
-        // earlier entries already inflated, so the archive total is
-        // enforced on real bytes, not declared ones.
-        const inflatedSoFar = out.reduce((s, f) => s + f.size, 0);
-        const entryBudget = remainingInflateBudget(
-          DEFAULT_ZIP_LIMITS.maxEntryBytes,
-          inflatedSoFar,
-          DEFAULT_ZIP_LIMITS.maxTotalBytes,
-        );
-        if (entryBudget <= 0) {
-          throw new Error(`"${name}": the archive is too large when extracted (total limit ${DEFAULT_ZIP_LIMITS.maxTotalBytes / (1024 * 1024)} MB).`);
-        }
-        const bytes = await inflateZipEntryWithLimit(entry as any, entryBudget, path);
-        if (!bytes.byteLength) {
-          console.warn(`[importer] empty IFC entry "${path}" in ${name}`);
-          continue;
-        }
-        // Blob avoids an extra full copy that `new File([uint8array])` can trigger.
-        const blob = new Blob([bytes as BlobPart], { type: "application/octet-stream" });
-        const leaf = path.split("/").pop() || `${name.replace(/\.(ifczip|zip)$/i, "")}.ifc`;
-        out.push(new File([blob], leaf, { type: "application/octet-stream", lastModified: file.lastModified }));
-      }
+      for (const f of unpacked) out.push(f);
     } catch (err: any) {
       const msg = err?.message || String(err);
       throw new Error(`Failed to unpack "${name}": ${msg}`);
