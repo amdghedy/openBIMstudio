@@ -106,7 +106,11 @@ before("src/modules/point-cloud/point-cloud.ts", 'assertFileAllowed("point-cloud
 before("src/modules/point-cloud/parsers.ts", "guardLasHeader(", "const vMajor", "LAS");
 before("src/modules/issues/bcf.ts", "guardZipDirectory(bcfBytes)", "JSZip.loadAsync(bcfBytes)", "BCF");
 before("src/modules/issues/bcf.ts", "guardZipDirectory(bcfBytes)", "const imported: Issue[]", "BCF state");
-before("src/features/importer.ts", "guardZipDirectory(zipBytes)", "JSZip.loadAsync(zipBytes", "IFCZIP");
+// 2026-12-09: IFCZIP unpacking moved to the streaming reader (zip-stream.ts), so the
+// ordering this pins is now "size guard before any unpack", and inside the reader the
+// central-directory audit must run before any entry is inflated.
+before("src/features/importer.ts", 'guardSize("ifc", file.size)', "unpackIfcArchive(", "IFCZIP");
+before("src/modules/ifc-semantics/zip-stream.ts", "auditZipEntries(dir, limits)", "inflateEntryToBlob(archive, e", "IFCZIP entry inflate");
 // 2026-11-28: literal widened from "preflightStep(bytes)" after ff47970 made
 // the preflight limit configurable (preflightStep(bytes, { ... })) — the
 // ordering contract this pins is unchanged.

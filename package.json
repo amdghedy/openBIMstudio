@@ -131,7 +131,7 @@
     "test:file-import-boundaries": "node tests/file-import-boundaries.test.cjs",
     "test:file-import-hostile": "node tests/file-import-hostile.test.cjs",
     "test:step-preflight": "node tests/step-preflight.test.cjs",
-    "test:zip-inflate": "node tests/zip-inflate.test.cjs",
+    "test:zip-stream": "node tests/zip-stream.test.cjs",
     "test:heap-budget": "node tests/heap-budget.test.cjs",
     "test:streaming-budget-wiring": "node tests/streaming-budget-wiring.test.cjs",
     "test:import-cancel-overlay": "node tests/import-cancel-overlay.test.cjs",
