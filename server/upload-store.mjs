@@ -271,7 +271,10 @@ export function sweepTempFiles(uploadsDir, maxAgeMs = 0, now = Date.now()) {
     if (!name.endsWith(".tmp")) continue;
     const full = path.join(uploadsDir, name);
     try {
-      if (now - fs.statSync(full).mtimeMs < maxAgeMs) continue;
+      // maxAgeMs 0 means "everything here is litter": compare nothing, because
+      // a file written a fraction of a millisecond before the scan can carry an
+      // mtime that rounds into the future and would otherwise be skipped.
+      if (maxAgeMs > 0 && now - fs.statSync(full).mtimeMs < maxAgeMs) continue;
       fs.rmSync(full, { force: true });
       removed.push(name);
     } catch { /* gone mid-scan */ }

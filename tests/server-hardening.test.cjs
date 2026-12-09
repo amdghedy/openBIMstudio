@@ -426,7 +426,9 @@ const uploadTests = (m) => {
 
   t("G6: an aborted request leaves no temp file", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "obs-stream-"));
-    const src = new Readable({ read() { this.push(Buffer.from("ISO-10303-21;\nHEADER;\n")); } });
+    // Push the head once and then stall: the client never finishes the body.
+    let sent = false;
+    const src = new Readable({ read() { if (sent) return; sent = true; this.push(Buffer.from("ISO-10303-21;\nHEADER;\n")); } });
     const pending = m.storeUploadStream(dir, src, { originalName: "cut.ifc", ext: ".ifc", maxBytes: 1024 * 1024 });
     await new Promise((r) => setTimeout(r, 60));
     src.destroy(); // the client went away without finishing the body
