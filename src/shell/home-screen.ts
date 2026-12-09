@@ -8,6 +8,7 @@ import { mountLanguageButton } from "../features/language-button";
 import { mountAccountButton } from "../features/cloud-account";
 import { clearRecentDrawings, getRecentDrawingBlob, listRecentDrawings, type RecentDrawing } from "../features/cad-recent";
 import { fmtNumber } from "../core/region";
+import { setShellInert } from "./shell-inert";
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>\"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" } as Record<string, string>)[c],
@@ -1138,8 +1139,16 @@ export function showHome() {
   void renderList();
   void render2dHistory();
   overlay.classList.add("is-open");
+  // The shell behind the overlay is covered, so take it out of hit-testing,
+  // tab order and the accessibility tree. Otherwise the invisible copy of the
+  // language button is the first one a screen reader or an automation tool
+  // finds, and clicking it does nothing.
+  setShellInert(true);
 }
-export function hideHome() { overlay.classList.remove("is-open"); }
+export function hideHome() {
+  overlay.classList.remove("is-open");
+  setShellInert(false);
+}
 export function setupHomeScreen() {
   buildStatic();
   document.body.appendChild(overlay);
