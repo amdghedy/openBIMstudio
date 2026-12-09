@@ -9,6 +9,7 @@
  * and canopy400.png (KJDD400) to run the second test. Set FC_SHOTS=/dir to keep screenshots and IFC files.
  */
 import { expect, test } from "@playwright/test";
+import { enterWorkspaceFromLanding } from "./entry";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as zlib from "node:zlib";
@@ -19,9 +20,7 @@ const shot = async (page: any, name: string) => { if (SHOTS) { fs.mkdirSync(SHOT
 
 async function enterAuthoring(page: any) {
   await page.goto("/");
-  const card = page.locator('.obs-workspace-card[data-workspace="authoring"]');
-  await card.waitFor({ state: "visible", timeout: 90000 });
-  await card.click();
+  await enterWorkspaceFromLanding(page, '.obs-workspace-card[data-workspace="authoring"]');
   await page.waitForFunction(() => (window as any).__OBS_CTX__?.features?.authoring && document.querySelector("canvas"), undefined, { timeout: 90000 });
 }
 async function openCreator(page: any) {

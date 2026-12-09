@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { enterWorkspaceFromLanding } from './entry';
 
 /**
  * family-store-bridge.spec.ts — browser proof for the two-way bridge
@@ -28,9 +29,7 @@ const DELETE_NAME = "Bridge Delete Me";
 
 async function enterAuthoring(page: Page): Promise<void> {
   await page.goto("/");
-  await page.waitForSelector(".obs-workspace-card[data-workspace=\"authoring\"]", { timeout: 20000 });
-  await page.locator(".obs-workspace-card[data-workspace=\"authoring\"]").click();
-  await expect(page.locator("#home-screen")).toBeHidden({ timeout: 20000 });
+  await enterWorkspaceFromLanding(page, '.obs-workspace-card[data-workspace="authoring"]');
   await page.waitForSelector("canvas", { timeout: 20000 });
 }
 
@@ -80,6 +79,11 @@ async function closeCreator(page: Page): Promise<void> {
 test("editor save appears in the panel and browser, persists once across reload", async ({
   page,
 }) => {
+  // This test boots the app twice (first entry, then entry after page.reload()),
+  // and each entry now waits for the app's own ready signal. Per-test budget =
+  // 2 boots x the 60 s boot budget + the editor steps, sized to the number of
+  // boots rather than a blanket bump. Only this spec is changed.
+  test.setTimeout(150000);
   const errors: string[] = [];
   page.on("pageerror", (err) => errors.push(String(err)));
 

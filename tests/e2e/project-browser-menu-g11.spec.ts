@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { enterWorkspaceFromLanding } from './entry';
 
 /**
  * Revit 2D environment audit gap G11 — Project Browser RIGHT-CLICK menu.
@@ -18,8 +19,7 @@ import { test, expect, type Page } from '@playwright/test';
 
 /** Leave the welcome screen the way a user does (the 3D BIM Platform card). */
 async function enterPlatform(page: Page): Promise<void> {
-  await page.locator('#obs-hero-3d').click({ timeout: 30000 });
-  await expect(page.locator('.obs-home.is-open')).toHaveCount(0, { timeout: 15000 });
+  await enterWorkspaceFromLanding(page, '#obs-hero-3d');
 }
 
 async function openProjectBrowser(page: Page): Promise<void> {

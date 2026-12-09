@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { enterWorkspaceFromLanding } from './entry';
 
 // Real-browser proof that a command toast follows the project length unit:
 // the BIM Command Center "Zoom Extents" button says "span 28 ft"-style text in an imperial project, and keeps metres in a metric one.
@@ -6,10 +7,7 @@ import { test, expect, type Page } from '@playwright/test';
 
 async function enterAuthoring(page: Page): Promise<void> {
   await page.goto('/');
-  const card = page.locator('.obs-workspace-card[data-workspace="authoring"]');
-  await expect(card).toBeVisible({ timeout: 90000 });
-  await card.click();
-  await expect(page.locator('.obs-home.is-open')).toHaveCount(0, { timeout: 15000 });
+  await enterWorkspaceFromLanding(page, '.obs-workspace-card[data-workspace="authoring"]');
   await expect(page.locator('canvas').first()).toBeVisible({ timeout: 90000 });
   await expect.poll(() => page.evaluate(() => !!(window as any).__OBS_CTX__?.features?.authoring?.createElementByType), { timeout: 30000 }).toBe(true);
 }

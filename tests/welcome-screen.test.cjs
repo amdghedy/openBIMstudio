@@ -203,11 +203,15 @@ t("showcase: every claim maps to a real module surface", () => {
   for (const c of claims) assert.ok(home.includes(c), `missing showcase claim: ${c}`);
 });
 
-t("showcase: page CTAs are wired", () => {
-  for (const attr of ["data-open2d", "data-open3d", "data-focus-create"]) {
-    assert.ok(home.includes(attr), `missing CTA ${attr}`);
-  }
-  assert.ok(home.includes("nameInput.scrollIntoView"), "page-3 CTA must focus the create field");
+t("showcase: no second door to the 2D engine or the 3D platform", () => {
+  // The doors are the hero buttons and the zone options rows, both on the first
+  // screen. The showcase pages used to repeat them at y=1822 and y=2940, which
+  // made the hero's "one click from here" point three screens down at the same
+  // two actions. The family browser has no other door and keeps its CTA.
+  assert.ok(!/cta: \["data-open2d"/.test(home), "the 2D showcase page must not repeat the 2D door");
+  assert.ok(!/cta: \["data-open3d"/.test(home), "the 3D showcase pages must not repeat the 3D door");
+  assert.ok(/cta: \["data-openfam"/.test(home), "the family browser keeps the only door it has");
+  assert.ok(home.includes("nameInput.scrollIntoView"), "the create helper must still focus the create field");
 });
 
 // ── 5. Stylesheet ships the visual system ────────────────────────────────
@@ -276,6 +280,31 @@ t("showcase: accordion state, ARIA and hidden panel stay synchronized", () => {
 t("showcase: all documented detail bullets are rendered", () => {
   assert.ok(home.includes("c.bullets.map((b) =>"));
   assert.ok(!home.includes("c.bullets.slice(0, 4)"), "detail bullets must not be truncated");
+});
+
+// ── 8. First frame is the final frame ───────────────────────────────────
+// The landing screen paints before the boot chain finishes, and three of its
+// blocks fill afterwards: the platform-info tiles, the recent-projects list and
+// the booting note (which is removed at ready). Each one reserves its space, so
+// the page does not move once it has been drawn. Measured before the fix:
+// section.obs-zones 569 -> 824 px at ~1.9 s, then 831 -> 780 px at ready.
+t("layout: platform-info tiles reserve their height from the first paint", () => {
+  assert.ok(/\.obs-zone__stats \{ min-height: 152px; \}/.test(css), "the stats blocks must reserve their filled height");
+});
+
+t("layout: the recent-projects block is one card row, whatever the count", () => {
+  const start = css.indexOf(".obs-home__grid--inzone {");
+  assert.ok(start > -1, "missing the in-zone grid rule");
+  const rule = css.slice(start, css.indexOf("}", start));
+  assert.ok(/height: 181px;/.test(rule), "the recent-projects block must reserve one card row");
+  assert.ok(/overflow-y: auto;/.test(rule), "more projects must scroll inside the block, not grow the page");
+  assert.ok(/grid-auto-rows: minmax\(181px, auto\)/.test(rule), "a card row is at least one card tall, and can scroll if taller");
+});
+
+t("layout: the booting note floats while booting, so removing it at ready moves nothing", () => {
+  const m = /\.obs-home\[data-booting\] \.obs-home__booting \{([^}]*)\}/.exec(css);
+  assert.ok(m, "missing the booting-note rule");
+  assert.ok(/position: fixed;/.test(m[1]), "the note must not occupy a slot that disappears at ready");
 });
 
 console.log(`\nwelcome-screen: ${pass} passed, ${fail} failed`);

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { enterWorkspaceFromLanding } from './entry';
 
 // Follow-up 7 — browser end-to-end proof for Slice 1 (type edits preserve
 // instance overrides), the acceptance test the node suite (T1–T5) could only
@@ -75,10 +76,7 @@ import { test, expect, type Page } from '@playwright/test';
 
 async function enterAuthoring(page: Page): Promise<void> {
   await page.goto('/');
-  const card = page.locator('.obs-workspace-card[data-workspace="authoring"]');
-  await expect(card).toBeVisible({ timeout: 30000 });
-  await card.click();
-  await expect(page.locator('.obs-home.is-open')).toHaveCount(0, { timeout: 15000 });
+  await enterWorkspaceFromLanding(page, '.obs-workspace-card[data-workspace="authoring"]');
   await expect(page.locator('canvas').first()).toBeVisible({ timeout: 30000 });
 }
 

@@ -89,9 +89,6 @@ import { setupOrthoHook } from "./features/ortho-hook";
 import { setupNewFeatureBadges } from "./features/new-feature-badges";
 import { setupViewCube } from "./features/viewcube";
 import { setupSystemBrowser } from "./features/system-browser";
-import { setupMepFabrication } from "./features/mep-fabrication";
-import { setupParametricTools } from "./features/parametric-tools";
-import { setupPidModeler } from "./features/pid-modeler";
 import { registerUiItems } from "./features/ui-items-register";
 
 import { setupIdsPanel } from "./features/ids-panel";
@@ -131,7 +128,6 @@ import { setupFamilyCreatorPanel } from "./features/family-creator-panel";
 import { setupProjectBrowser } from "./features/project-browser";
 import { setupBimToolbox } from "./features/bim-toolbox";
 import { refreshViewGraphics, setupViewGraphics } from "./features/view-graphics";
-import { setupBimExperience } from "./features/bim-experience";
 import { setupBimObjectStudio } from "./features/bim-object-studio";
 import { setupLevelChip } from "./features/level-chip";
 import { setupWorkspaceLayout } from "./features/workspace-boot";
@@ -496,7 +492,6 @@ await step("views-panel", () => setupViewsPanel());
 await step("sheets-2d-panel", () => setupSheets2dPanel());
 
 await step("view-graphics", () => { setupViewGraphics(); refreshViewGraphics(); });
-await step("bim-experience", () => setupBimExperience());
 await step("bim-object-studio", () => setupBimObjectStudio());
 await step("level-chip", () => setupLevelChip());
 await step("i18n", () => { registerSwitcherLocales(); setupLocale(); setupDomTranslate(); });
@@ -507,9 +502,6 @@ await step("ui-menu", () => setupUserInterfaceMenu());
 await step("viewcube", () => setupViewCube());
 await step("navigation-bar", () => setupNavigationBar());
 await step("system-browser", () => setupSystemBrowser());
-await step("mep-fabrication", () => setupMepFabrication());
-await step("parametric-tools", () => setupParametricTools());
-await step("pid-modeler", () => setupPidModeler());
 await step("ui-items", () => registerUiItems());
 await step("shortcuts-install", () => shortcuts.install());
 await step("shortcut-editor", () => setupShortcutEditor());
@@ -629,10 +621,19 @@ try { dumpServiceRegistry(); } catch { /* */ }
 // these steps, so "boot complete" was claimed before the app was ready).
 // Idempotent: late side-module finalize calls become no-ops.
 const bootSummary = boot.finalize();
-// Boot is over: the landing screen's workspace cards become enterable and the
-// document advertises readiness (the browser tests wait on this, not a selector).
-(await import("./shell/home-screen")).markLandingReady();
-void runDeferredCommandPacks().catch((e) => console.warn("[boot] deferred command packs failed to start", e));
+// Boot is over, but the command surface is not: the deferred command packs are
+// still registering when boot.finalize() returns. Ready must mean "the commands
+// a queued entry needs exist", otherwise a click taken during boot is entered
+// into a workspace whose Section and 3D visibility commands are not registered
+// yet. So readiness is advertised once those entry-critical packs settle
+// (success or failure), and the rest register behind the open workspace while
+// the palette says they are still loading. Export views to CAD and the
+// reference-line commands are registered by the main boot chain, before ready.
+// A boot that never gets to ready is caught by the landing screen's deadline.
+void runDeferredCommandPacks().catch((e) => {
+  console.warn("[boot] deferred command packs failed to start", e);
+  void import("./shell/home-screen").then((m) => m.markLandingReady());
+});
 if (!bootSummary.ok) {
   console.warn(
     `[Open BIM Studio] boot finished with ${bootSummary.failed.length} failed step(s):`,
@@ -659,7 +660,11 @@ export function redo(): void { void history.redo(); }
 void ctx;
 
 // Deferred command packs: registered after ready, same order, same step names
-// (so the Startup health panel and retry still cover them).
+// (so the Startup health panel and retry still cover them). Two groups: the
+// entry-critical packs, which readiness waits for, and the rest, which keep
+// registering behind the open workspace.
+const ENTRY_CRITICAL_PACKS = ["critical-workflow-pack-9"];
+
 async function runDeferredCommandPacks(): Promise<void> {
   const packs: Array<[string, () => unknown]> = [
   ["critical-workflow-pack-5", async () => (await import("./modules/bim-gaps/critical-workflow-pack-5")).setupCriticalWorkflowPack5()],
@@ -680,11 +685,42 @@ async function runDeferredCommandPacks(): Promise<void> {
   const palette = await import("./features/command-palette");
   palette.setCommandsLoading(packs.length);
   let left = packs.length;
-  try {
-    for (const [name, run] of packs) {
+  const runPack = async ([name, run]: [string, () => unknown]) => {
+    const started = performance.now();
+    try {
       await step(name, run);
+    } finally {
+      // Per-pack cost, readable in the page with
+      // performance.getEntriesByType("measure"). Diagnostics only: a browser
+      // without measure support must never hold a pack back.
+      try {
+        performance.measure(`obs-pack:${name}`, { start: started, end: performance.now() });
+      } catch { /* measurement is diagnostics only */ }
       palette.setCommandsLoading(--left);
     }
+  };
+  // Panels nothing on the landing screen or the engine path needs. They used to
+  // be static imports of this module, so their bytes were part of the entry
+  // graph and every first load paid for them before ready. They register here,
+  // after ready, still as tracked boot steps.
+  const postReadyPanels: Array<[string, () => unknown]> = [
+    ["bim-experience", async () => (await import("./features/bim-experience")).setupBimExperience()],
+    ["mep-fabrication", async () => (await import("./features/mep-fabrication")).setupMepFabrication()],
+    ["parametric-tools", async () => (await import("./features/parametric-tools")).setupParametricTools()],
+    ["pid-modeler", async () => (await import("./features/pid-modeler")).setupPidModeler()],
+  ];
+  const entry = packs.filter(([name]) => ENTRY_CRITICAL_PACKS.includes(name));
+  const behind = packs.filter(([name]) => !ENTRY_CRITICAL_PACKS.includes(name));
+  try {
+    for (const pack of entry) await runPack(pack);
+  } finally {
+    // Ready: a queued entry needs the Section and 3D visibility commands. The
+    // CAD, DWG and Drawings packs are still coming, behind the open workspace.
+    void import("./shell/home-screen").then((m) => m.markLandingReady());
+  }
+  try {
+    for (const [name, run] of postReadyPanels) await step(name, run);
+    for (const pack of behind) await runPack(pack);
   } finally {
     palette.setCommandsLoading(0);
     boot.finalize(); // idempotent; re-emits so the chip reflects any pack that failed

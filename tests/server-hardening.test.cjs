@@ -423,6 +423,46 @@ const uploadTests = (m) => {
     assert.deepStrictEqual(fs.readdirSync(dir), [], "rejected uploads leave nothing on disk");
     assert.strictEqual(m.uploadDirUsageBytes(dir), 0);
   });
+
+  t("G6: an aborted request leaves no temp file", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "obs-stream-"));
+    // Push the head once and then stall: the client never finishes the body.
+    let sent = false;
+    const src = new Readable({ read() { if (sent) return; sent = true; this.push(Buffer.from("ISO-10303-21;\nHEADER;\n")); } });
+    const pending = m.storeUploadStream(dir, src, { originalName: "cut.ifc", ext: ".ifc", maxBytes: 1024 * 1024 });
+    await new Promise((r) => setTimeout(r, 60));
+    src.destroy(); // the client went away without finishing the body
+    const r = await pending;
+    assert.strictEqual(r.ok, false);
+    assert.strictEqual(r.reason, "read-failed");
+    assert.deepStrictEqual(fs.readdirSync(dir), [], "an aborted upload leaves nothing on disk");
+  });
+
+  t("G6: a thrown error between write and rename leaves no temp file", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "obs-stream-"));
+    const realRename = fs.renameSync;
+    fs.renameSync = () => { throw new Error("disk went away"); };
+    try {
+      const good = [Buffer.from("ISO-10303-21;\nHEADER;\nDATA;\n"), Buffer.from("END-ISO-10303-21;\n")];
+      await assert.rejects(
+        () => m.storeUploadStream(dir, Readable.from(good), { originalName: "tower.ifc", ext: ".ifc", maxBytes: 1024 * 1024 }),
+        /disk went away/,
+      );
+    } finally { fs.renameSync = realRename; }
+    assert.deepStrictEqual(fs.readdirSync(dir), [], "a storage failure leaves nothing on disk");
+  });
+
+  t("G6: stale temp files left by a dead process are swept at startup", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "obs-tmp-"));
+    fs.writeFileSync(path.join(dir, "deadbeef.tmp"), "half an upload");
+    fs.writeFileSync(path.join(dir, "second.tmp"), "another");
+    // at boot nothing can be in flight, so every temp file goes
+    assert.deepStrictEqual(m.sweepTempFiles(dir).sort(), ["deadbeef.tmp", "second.tmp"]);
+    assert.deepStrictEqual(fs.readdirSync(dir), []);
+    fs.writeFileSync(path.join(dir, "in-flight.tmp"), "in flight");
+    assert.deepStrictEqual(m.sweepTempFiles(dir, 60_000), [], "a fresh temp file survives an age floor");
+    assert.strictEqual(fs.readdirSync(dir).length, 1);
+  });
 };
 
 /* ── Integration: spawned server (fail-closed + auth + limits) ──────── */

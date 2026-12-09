@@ -160,6 +160,22 @@ export function setupProjectPersistence(): void {
     scheduleChangeSave(autosaveOnChangeDelayMs(authoredCount()));
   });
 
+  /* ── a save in flight supersedes a scheduled autosave ──────────────────
+   * The scheduled save and an explicit Save both call saveProject, and
+   * appendProjectState writes a journal entry unconditionally. Leaving the
+   * timer armed let one edit append two entries with identical content: the
+   * autosave landed between the edit and the click, the explicit save wrote
+   * the same document again, and recovery from a torn tail then had a spare
+   * copy of the newer state to fall back on. Clearing the timer the moment any
+   * save starts makes "one edit, one save, one entry" true, and the next edit
+   * schedules a fresh one. */
+  window.addEventListener("obs:save-state", (e: Event) => {
+    const state = (e as CustomEvent).detail?.state;
+    if (state !== "saving" || changeSaveTimer === undefined) return;
+    clearTimeout(changeSaveTimer);
+    changeSaveTimer = undefined;
+  });
+
   /* ── autosave: guarded on every axis the old bare interval missed ────── */
   setInterval(() => {
     if (document.hidden) return;                    // background tabs are throttled anyway

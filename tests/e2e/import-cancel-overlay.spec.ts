@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { enterWorkspaceFromLanding } from './entry';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,17 +24,9 @@ const IFC = readFileSync(join(__dirname, '..', '..', 'bench', 'fixtures', 'large
 const COPIES = 3;
 
 async function enterPlatform(page: Page): Promise<void> {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      await page.locator('#obs-hero-3d').click({ timeout: 60000 });
-      break;
-    } catch (e) {
-      if ((await page.locator('.obs-home.is-open').count()) === 0) break;
-      if (attempt === 1) throw e;
-      await page.waitForTimeout(5000);
-    }
-  }
-  await expect(page.locator('.obs-home.is-open')).toHaveCount(0, { timeout: 15000 });
+  // Queued-entry contract: a click taken during boot is acknowledged at once and
+  // entered at ready, so wait on the app's ready signal rather than a fixed window.
+  await enterWorkspaceFromLanding(page, '#obs-hero-3d');
 }
 
 const overlayState = (page: Page) =>

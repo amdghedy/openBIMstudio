@@ -245,8 +245,13 @@ t("importer: IFCZIP size guard precedes the full read; convert path guards + pre
 });
 t("file-interop: ZIP audit precedes JSZip; geojson/solid/mesh size guards precede reads; restoreAux is bounded", () => {
   const src = read("src/features/file-interop.ts");
-  assert.ok(src.indexOf("guardZipDirectory(zipBytes)") < src.indexOf("JSZip.loadAsync(zipBytes)"));
-  assert.ok(src.indexOf('guardSize("ifc", file.size)') < src.indexOf("JSZip.loadAsync(zipBytes)"));
+  // 2026-12-09: the IFCZIP branch moved off jszip to the streaming reader
+  // (src/modules/ifc-semantics/zip-stream.ts). The ordering contract is the same:
+  // the size guard runs before anything reads the archive, and the reader audits the
+  // central directory before it inflates any entry.
+  assert.ok(src.indexOf('guardSize("ifc", file.size)') < src.indexOf("unpackIfcArchive(file, file.name"));
+  const zipReader = read("src/modules/ifc-semantics/zip-stream.ts");
+  assert.ok(zipReader.indexOf("auditZipEntries(dir, limits)") < zipReader.indexOf("inflateEntryToBlob(archive, e"));
   const geo = sliceFn(src, 'if (e === "geojson"', 'if (e === "step"');
   assert.ok(geo.indexOf('guardSize(') < geo.indexOf("file.arrayBuffer()"));
   const solid = sliceFn(src, 'if (e === "step"', 'if (e === "dbf"');

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { enterWorkspaceFromLanding } from './entry';
 
 // US imperial proof for the shared form: metre fields in engine dialogs follow the project unit.
 // Drives the REAL UI: Analyze tab → "RC Beam" dialog (fields Width b / Depth h / Effective depth d are metre fields).
@@ -8,10 +9,7 @@ import { test, expect, type Page } from '@playwright/test';
 
 async function enterAuthoring(page: Page): Promise<void> {
   await page.goto('/');
-  const card = page.locator('.obs-workspace-card[data-workspace="authoring"]');
-  await expect(card).toBeVisible({ timeout: 90000 });
-  await card.click();
-  await expect(page.locator('.obs-home.is-open')).toHaveCount(0, { timeout: 15000 });
+  await enterWorkspaceFromLanding(page, '.obs-workspace-card[data-workspace="authoring"]');
   await expect(page.locator('canvas').first()).toBeVisible({ timeout: 90000 });
 }
 

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { enterWorkspaceFromLanding } from './entry';
 
 /**
  * G5 double-click spec — Revit 2D environment, audit gap G5.
@@ -28,10 +29,7 @@ test('G5 double-click: wall opens Type Properties in 3D and plan; annotation sti
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
 
   await page.goto('/');
-  const authoringCard = page.locator('.obs-workspace-card[data-workspace="authoring"]');
-  await expect(authoringCard).toBeVisible({ timeout: 30000 });
-  await authoringCard.click();
-  await expect(page.locator('.obs-home.is-open')).toHaveCount(0);
+  await enterWorkspaceFromLanding(page, '.obs-workspace-card[data-workspace="authoring"]');
   await expect(page.locator('.obs-ribbon')).toBeVisible({ timeout: 30000 });
 
   const authoring = () =>
