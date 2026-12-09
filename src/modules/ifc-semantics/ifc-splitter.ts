@@ -168,7 +168,10 @@ export async function* splitIfcParts(
   opts: SplitOptions = {},
 ): AsyncGenerator<SplitPart> {
   const size = source.size;
-  if (size >= 2 ** 32) throw new Error("File is over 4 GiB; the splitter indexes with 32-bit offsets.");
+  // Offsets are split into a 32-bit low word and an 8-bit high word, so files
+  // beyond 4 GiB index correctly (up to 1 TiB, far past any file a browser can
+  // read). There is no size ceiling below that.
+  if (size >= 2 ** 40) throw new Error("File is over 1 TiB; the splitter indexes with 40-bit offsets.");
   const partBytesNow = (): number =>
     Math.max(0.01, (typeof opts.partMB === "function" ? opts.partMB() : opts.partMB) ?? 150) * 1024 * 1024;
   const onProgress = opts.onProgress ?? (() => {});
@@ -177,6 +180,7 @@ export async function* splitIfcParts(
   // ── Pass 1: index every entity (id -> byte offset, type), find products and relationships ──
   const MAXID_GUESS = Math.ceil(size / 36) + 1000;
   let offs = new Uint32Array(MAXID_GUESS);
+  let offsHi = new Uint8Array(MAXID_GUESS);
   let types = new Uint16Array(MAXID_GUESS);
   const typeIdx = new Map<string, number>([["", 0]]);
   const typeNames: string[] = [""];
@@ -193,6 +197,7 @@ export async function* splitIfcParts(
     let n = offs.length;
     while (n <= id) n = Math.ceil(n * 1.5);
     const o2 = new Uint32Array(n); o2.set(offs); offs = o2;
+    const h2 = new Uint8Array(n); h2.set(offsHi); offsHi = h2;
     const t2 = new Uint16Array(n); t2.set(types); types = t2;
   };
   const products: number[] = [];
@@ -225,7 +230,9 @@ export async function* splitIfcParts(
           if (id >= offs.length) grow(id);
           const paren = text.indexOf("(", eq);
           const tname = paren > eq ? text.slice(eq + 1, paren).trim() : "";
-          offs[id] = baseOff + i;
+          const absOff = baseOff + i;
+          offs[id] = absOff % 4294967296;
+          offsHi[id] = Math.floor(absOff / 4294967296);
           const t = tid(tname);
           types[id] = t;
           if (id > maxId) maxId = id;
@@ -313,7 +320,7 @@ export async function* splitIfcParts(
   let cacheBase = -1;
   let cacheBuf: Uint8Array = new Uint8Array(0);
   async function readLineBytes(id: number): Promise<Uint8Array | null> {
-    const o = offs[id];
+    const o = offsHi[id] * 4294967296 + offs[id];
     if (!o && id !== 0 && types[id] === 0) return null;
     for (;;) {
       if (cacheBase < 0 || o < cacheBase || o >= cacheBase + cacheBuf.length) {
