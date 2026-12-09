@@ -345,6 +345,48 @@ t("partMB can be a function and is re-read at every part boundary", async () => 
     fixedSmall.parts.reduce((n, p) => n + p.products, 0), "same products covered as a small split");
 });
 
+t("a file past 4 GiB splits with every entity indexed at its true offset", async () => {
+  // Real model text, but every entity sits after ~4.3 GiB of comment lines the
+  // splitter must scan and skip. A 32-bit offset table would wrap these
+  // offsets and read the wrong bytes (or throw); the 40-bit table must not.
+  const { text, walls } = buildIfc(60);
+  const cut = text.indexOf("DATA;\n") + "DATA;\n".length;
+  const head = latin1(text.slice(0, cut));
+  const tail = latin1(text.slice(cut));
+  const P = 1024 * 1024;
+  const line = new Uint8Array(P).fill(0x70);
+  line[0] = 0x2f; line[1] = 0x2a; line[P - 3] = 0x2a; line[P - 2] = 0x2f; line[P - 1] = 0x0a;
+  const pattern = new Uint8Array(P * 34);
+  for (let i = 0; i < 34; i++) pattern.set(line, i * P);
+  const PAD = 4300 * P; // about 4.2 GiB, a whole number of comment lines
+  const size = head.length + PAD + tail.length;
+  assert.ok(size > 2 ** 32, "virtual file is larger than 4 GiB");
+  const source = {
+    size,
+    async read(offset, length) {
+      const end = Math.min(size, offset + length);
+      const out = new Uint8Array(end - offset);
+      let w = 0, o = offset;
+      while (o < end) {
+        if (o < head.length) { const n = Math.min(end, head.length) - o; out.set(head.subarray(o, o + n), w); w += n; o += n; }
+        else if (o < head.length + PAD) {
+          const n = Math.min(end, head.length + PAD) - o;
+          const k = (o - head.length) % P;
+          out.set(pattern.subarray(k, k + n), w); w += n; o += n;
+        } else { const k = o - head.length - PAD; const n = end - o; out.set(tail.subarray(k, k + n), w); w += n; o += n; }
+      }
+      return out;
+    },
+  };
+  const { parts } = await collect(source, 0.02);
+  assert.ok(parts.length >= 2, `expected several parts, got ${parts.length}`);
+  assert.strictEqual(parts.reduce((n, p) => n + p.products, 0), walls.length, "all products found past 4 GiB");
+  for (const p of parts) {
+    const { sf } = partEntities(p);
+    assert.strictEqual(sf.schema, "IFC2X3", `part ${p.index} is a valid STEP file`);
+  }
+});
+
 t("test registered in package.json and CI manifest", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
   assert.strictEqual(pkg.scripts["test:ifc-splitter"], "node tests/ifc-splitter.test.cjs");
