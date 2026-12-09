@@ -631,14 +631,17 @@ try { dumpServiceRegistry(); } catch { /* */ }
 const bootSummary = boot.finalize();
 // Boot is over, but the command surface is not: the deferred command packs are
 // still registering when boot.finalize() returns. Ready must mean "the commands
-// a person or a test can now use exist", otherwise a click taken during boot is
-// entered into a workspace whose Section, Export-views and reference-line
-// commands are not registered yet. So readiness is advertised after the packs
-// settle (success or failure); a boot that never gets there is caught by the
-// landing screen's own deadline.
-void runDeferredCommandPacks()
-  .catch((e) => console.warn("[boot] deferred command packs failed to start", e))
-  .finally(() => { void import("./shell/home-screen").then((m) => m.markLandingReady()); });
+// a queued entry needs exist", otherwise a click taken during boot is entered
+// into a workspace whose Section and 3D visibility commands are not registered
+// yet. So readiness is advertised once those entry-critical packs settle
+// (success or failure), and the rest register behind the open workspace while
+// the palette says they are still loading. Export views to CAD and the
+// reference-line commands are registered by the main boot chain, before ready.
+// A boot that never gets to ready is caught by the landing screen's deadline.
+void runDeferredCommandPacks().catch((e) => {
+  console.warn("[boot] deferred command packs failed to start", e);
+  void import("./shell/home-screen").then((m) => m.markLandingReady());
+});
 if (!bootSummary.ok) {
   console.warn(
     `[Open BIM Studio] boot finished with ${bootSummary.failed.length} failed step(s):`,
@@ -665,7 +668,11 @@ export function redo(): void { void history.redo(); }
 void ctx;
 
 // Deferred command packs: registered after ready, same order, same step names
-// (so the Startup health panel and retry still cover them).
+// (so the Startup health panel and retry still cover them). Two groups: the
+// entry-critical packs, which readiness waits for, and the rest, which keep
+// registering behind the open workspace.
+const ENTRY_CRITICAL_PACKS = ["critical-workflow-pack-9"];
+
 async function runDeferredCommandPacks(): Promise<void> {
   const packs: Array<[string, () => unknown]> = [
   ["critical-workflow-pack-5", async () => (await import("./modules/bim-gaps/critical-workflow-pack-5")).setupCriticalWorkflowPack5()],
@@ -686,11 +693,31 @@ async function runDeferredCommandPacks(): Promise<void> {
   const palette = await import("./features/command-palette");
   palette.setCommandsLoading(packs.length);
   let left = packs.length;
-  try {
-    for (const [name, run] of packs) {
+  const runPack = async ([name, run]: [string, () => unknown]) => {
+    const started = performance.now();
+    try {
       await step(name, run);
+    } finally {
+      // Per-pack cost, readable in the page with
+      // performance.getEntriesByType("measure"). Diagnostics only: a browser
+      // without measure support must never hold a pack back.
+      try {
+        performance.measure(`obs-pack:${name}`, { start: started, end: performance.now() });
+      } catch { /* measurement is diagnostics only */ }
       palette.setCommandsLoading(--left);
     }
+  };
+  const entry = packs.filter(([name]) => ENTRY_CRITICAL_PACKS.includes(name));
+  const behind = packs.filter(([name]) => !ENTRY_CRITICAL_PACKS.includes(name));
+  try {
+    for (const pack of entry) await runPack(pack);
+  } finally {
+    // Ready: a queued entry needs the Section and 3D visibility commands. The
+    // CAD, DWG and Drawings packs are still coming, behind the open workspace.
+    void import("./shell/home-screen").then((m) => m.markLandingReady());
+  }
+  try {
+    for (const pack of behind) await runPack(pack);
   } finally {
     palette.setCommandsLoading(0);
     boot.finalize(); // idempotent; re-emits so the chip reflects any pack that failed
