@@ -343,15 +343,25 @@ test.describe('central worksharing (two users)', () => {
         null,
         { timeout: 30000 },
       );
-      await bob.waitForFunction(
-        (expected) => {
-          const els = (window as any).__OBS_CTX__?.features?.centralSync?.listLocalElements?.() ?? [];
-          const w = els.find((e: any) => e.type === 'wall');
-          return w ? Number(w.params.height) === expected : false;
-        },
-        3.3,
-        { timeout: 30000 },
-      );
+      try {
+        await bob.waitForFunction(
+          (expected) => {
+            const els = (window as any).__OBS_CTX__?.features?.centralSync?.listLocalElements?.() ?? [];
+            const w = els.find((e: any) => e.type === 'wall');
+            return w ? Number(w.params.height) === expected : false;
+          },
+          3.3,
+          { timeout: 30000 },
+        );
+      } catch (e) {
+        // Intermittent in CI (passes on retry): say what Bob's sync actually looked like when it gave up.
+        const snap = await bob.evaluate(() => {
+          const cs = (window as any).__OBS_CTX__?.features?.centralSync;
+          const els = cs?.listLocalElements?.() ?? [];
+          return { status: cs?.getStatus?.(), heights: els.filter((x: any) => x.type === 'wall').map((x: any) => x.params.height), online: navigator.onLine };
+        });
+        throw new Error('Bob did not converge on 3.3 after reconnect: ' + JSON.stringify(snap) + ' | ' + (e instanceof Error ? e.message.split('\n')[0] : String(e)));
+      }
       expect(await wallHeight(alice)).toBe(3.3);
       const st2 = await serverState();
       expect(st2.openConflictCount).toBe(1);
