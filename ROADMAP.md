@@ -26,7 +26,7 @@
 - [ ] **String extraction audit**: scan `src/**` for hardcoded UI strings (menus, tooltips, ribbons, dialogs, `docs/` links); produce `scripts/i18n-audit.mjs` reporting coverage % per module; wire into CI as a non-blocking report.
 - [ ] **Single translation key registry**: consolidate `src/locales/*.json` (19 langs) and `src/core/i18n-catalogs/*.gen.ts` (9 langs) into one pipeline so no language is missing a catalog half (today every `.gen.ts` language also has a `locales/*.json`; the two pipelines still differ in coverage — 9 catalogues vs 19 JSON locales).
 - [ ] **Translation memory format**: adopt standard XLIFF 2.0 / gettext PO files exported from JSON → enables Crowdin/Weblate/POEditor import.
-- [ ] **Pseudo-localization mode**: `?locale=xx-PS` build flag that stretches/accents strings to reveal un-localized spots (incl. canvas-dimension text, sheet title blocks).
+- [x] **Pseudo-localization mode**: `?locale=xx-PS` build flag that stretches/accents strings to reveal un-localized spots (incl. canvas-dimension text, sheet title blocks). — done, see `docs/PSEUDO-LOCALE.md`.
 - [ ] **Definition of Done update** in `CONTRIBUTING.md`: no new user-facing string without a key.
 
 **Exit criteria:** coverage dashboard ≥90% for en; every visible string keyed; XLIFF export works.

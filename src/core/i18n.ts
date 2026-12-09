@@ -51,12 +51,15 @@
 import { diagnostics } from "./diagnostics";
 
 import { formatIcu, hasIcuSyntax, type IcuVars } from "./icu-lite";
+import { isPseudoLocale, pseudoText } from "./pseudo-locale";
 
 export type Locale =
   | "en" | "ar" | "de" | "fr" | "es" | "pt-BR" | "it"
   | "zh-CN" | "zh-TW" | "ja" | "ko"
   | "ru" | "tr" | "pl" | "nl"
-  | "hi" | "he" | "fa" | "ur";
+  | "hi" | "he" | "fa" | "ur"
+  /** QA-only pseudo locale (?locale=xx-PS): accented, stretched strings. */
+  | "xx-PS";
 
 export type TextDirection = "ltr" | "rtl";
 
@@ -229,7 +232,9 @@ class I18nService {
     this.current = locale;
 
     try {
-      localStorage.setItem(STORAGE_KEY, locale);
+      // QA mode is session-scoped: a pseudo visit must not leave the browser
+      // mangled for the next normal one. The globe button switches it off.
+      if (!isPseudoLocale(locale)) localStorage.setItem(STORAGE_KEY, locale);
     } catch { /* */ }
 
     this.applyDocumentAttributes();
@@ -280,9 +285,9 @@ class I18nService {
     if (typeof value === "string") {
       // ICU subset ({n, plural, one {…} other {…}}, select, number, date) when present; plain strings keep the old path.
       if (hasIcuSyntax(value)) {
-        return formatIcu(value, (vars ?? {}) as IcuVars, this.current, (n) => this.pluralRule(this.current, n));
+        return this.finish(formatIcu(value, (vars ?? {}) as IcuVars, this.current, (n) => this.pluralRule(this.current, n)));
       }
-      return interpolate(value, vars);
+      return this.finish(interpolate(value, vars));
     }
 
     const count = vars?.count;
@@ -294,7 +299,16 @@ class I18nService {
       value.one ??
       Object.values(value)[0] ??
       key;
-    return interpolate(chosen, vars);
+    return this.finish(interpolate(chosen, vars));
+  }
+
+  /**
+   * Final step for every resolved string: the pseudo locale stretches and
+   * accents it so un-localized surfaces stand out. Everything else passes
+   * through untouched, so this costs one comparison per call.
+   */
+  private finish(text: string): string {
+    return isPseudoLocale(this.current) ? pseudoText(text) : text;
   }
 
   has(key: string): boolean {

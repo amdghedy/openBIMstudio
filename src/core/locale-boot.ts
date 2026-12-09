@@ -7,6 +7,7 @@ import { units, type UnitSystem } from "./units";
 import { register, type ServiceMap } from "./services";
 import { registerOption } from "./options-registry";
 import { region, detectRegionProfile } from "./region";
+import { PSEUDO_LOCALE, isPseudoLocale, pseudoFromSearch } from "./pseudo-locale";
 
 import en from "../locales/en.json";
 import ar from "../locales/ar.json";
@@ -70,23 +71,31 @@ function registerLocaleOptions(): void {
       "stay in their original form.",
     type: "select",
     default: i18n.getLocale(),
-    choices: i18n.listLocales()
-      // Only translated locales are offered. An untranslated locale in
-      // this list advertised a language the UI does not speak — worst
-      // case he/fa/ur, an RTL flip around an English UI. They return
-      // here when a dictionary + catalogue land for them (the audit
-      // gates the translated set; see scripts/i18n-audit.mjs).
-      .filter((l) => l.translated)
-      .map((l) => ({
-        value: l.id,
-        // Every translated locale other than English is still partial:
-        // each generated catalogue carries untranslated entries
-        // (measured per locale by scripts/i18n-audit.mjs). Say so in
-        // the list instead of implying a complete translation.
-        label: l.id === "en"
-          ? `${l.meta.nativeName}  ·  ${l.meta.name}`
-          : `${l.meta.nativeName}  ·  ${l.meta.name}  (partial translation)`,
-      })),
+    choices: [
+      ...i18n.listLocales()
+        // Only translated locales are offered. An untranslated locale in
+        // this list advertised a language the UI does not speak — worst
+        // case he/fa/ur, an RTL flip around an English UI. They return
+        // here when a dictionary + catalogue land for them (the audit
+        // gates the translated set; see scripts/i18n-audit.mjs).
+        .filter((l) => l.translated)
+        .map((l) => ({
+          value: l.id,
+          // Every translated locale other than English is still partial:
+          // each generated catalogue carries untranslated entries
+          // (measured per locale by scripts/i18n-audit.mjs). Say so in
+          // the list instead of implying a complete translation.
+          label: l.id === "en"
+            ? `${l.meta.nativeName}  ·  ${l.meta.name}`
+            : `${l.meta.nativeName}  ·  ${l.meta.name}  (partial translation)`,
+        })),
+      // QA switch, not a language: accented and stretched text marks every
+      // string the i18n pipeline reaches; plain English is a gap.
+      {
+        value: PSEUDO_LOCALE,
+        label: "Pseudo-locale  ·  xx-PS  (QA: stretches translated text, leaves gaps in English)",
+      },
+    ],
     apply: (v) => i18n.setLocale(v as Locale),
   });
 
@@ -207,6 +216,12 @@ export function setupLocale(): LocaleBootResult {
   i18n.register("he", he as Partial<Catalog>);
   i18n.register("fa", fa as Partial<Catalog>);
   i18n.register("ur", ur as Partial<Catalog>);
+  // QA pseudo locale: no strings of its own. Every resolved string is
+  // transformed by i18n.finish() and the DOM layer, so the catalog is a
+  // marker that keeps setLocale() from falling back to English.
+  i18n.register(PSEUDO_LOCALE, {
+    meta: { name: "Pseudo-locale", nativeName: "Pseudo-locale (QA)", dir: "ltr" },
+  } as Partial<Catalog>);
 
   i18n.boot();
   units.boot();
@@ -230,6 +245,16 @@ export function setupLocale(): LocaleBootResult {
         if (r.locale) i18n.setLocale(r.locale);
         if (r.unitSystem) units.setSystem(r.unitSystem);
       }
+    }
+  } catch { /* SSR/tests */ }
+
+  // ?locale=xx-PS wins over the saved profile and over region detection:
+  // a QA link has to land in pseudo mode no matter what this browser picked
+  // last time. It is a session locale like any other, so the globe button
+  // can switch back out of it.
+  try {
+    if (typeof location !== "undefined" && pseudoFromSearch(location.search)) {
+      i18n.setLocale(PSEUDO_LOCALE);
     }
   } catch { /* SSR/tests */ }
 

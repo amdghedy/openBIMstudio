@@ -9,6 +9,18 @@ let pass = 0, fail = 0;
 const t = (n, fn) => { try { fn(); pass++; console.log("  PASS", n); } catch (e) { fail++; console.log("  FAIL", n + ": " + e.message); } };
 const must = (c, m) => { if (!c) throw new Error(m); };
 
+t("Pseudo-locale (xx-PS) is reachable from the globe button, the Options list and a URL", () => {
+  const dom = read("src/core/dom-translate.ts"), boot = read("src/core/locale-boot.ts"),
+    i18nSrc = read("src/core/i18n.ts"), pseudo = read("src/core/pseudo-locale.ts");
+  must(/code: PSEUDO_LOCALE/.test(dom), "globe switcher has no pseudo entry");
+  must(/isPseudoLocale\(current\)/.test(dom), "DOM layer does not transform in pseudo mode");
+  must(/i18n\.register\(PSEUDO_LOCALE/.test(boot), "pseudo locale is not registered at boot");
+  must(/pseudoFromSearch\(location\.search\)/.test(boot), "?locale=xx-PS is not read at boot");
+  must(/value: PSEUDO_LOCALE/.test(boot), "Options language list has no pseudo choice");
+  must(/isPseudoLocale\(this\.current\) \? pseudoText\(text\)/.test(i18nSrc), "t() does not transform in pseudo mode");
+  must(/!isPseudoLocale\(locale\)\) localStorage\.setItem/.test(i18nSrc), "QA mode is persisted to the saved locale");
+  must(/OPEN/.test(pseudo) && /placeholder/i.test(pseudo), "pseudo transform lost its guard rules");
+});
 t("Export: Views -> CAD is reachable from the File menu and the command palette", () => {
   const fm = read("src/shell/file-menu.ts"), ex = read("src/features/export-cad-views.ts"), boot = read("src/critical-gaps-boot-strength.ts");
   must(/Views → CAD/.test(fm) && /export-cad-views/.test(fm), "file menu item missing");
