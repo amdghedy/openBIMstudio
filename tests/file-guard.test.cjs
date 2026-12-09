@@ -73,13 +73,40 @@ t("ZIP: normal archive accepted", () => assert.ok(G.guardZipDirectory(zip([{ nam
 for (const name of ["../evil.txt", "a/../../evil", "/abs/path", "C:\\x", "a\\b", "a\0b"]) t(`ZIP: unsafe path rejected: ${JSON.stringify(name)}`, () => assert.ok(!G.guardZipDirectory(zip([{ name }])).ok));
 t("ZIP: bomb ratio, huge entry, too many entries, no directory, truncation, ZIP64", () => {
   assert.ok(!G.guardZipDirectory(zip([{ name: "b", comp: 10, raw: 100_000_000 }])).ok);
-  assert.ok(G.guardZipDirectory(zip([{ name: "b", comp: 2_147_483_647, raw: 4_294_967_295 }])).ok); // a 4 GiB entry is accepted: no size ceiling below the 64 GiB sanity bound
+  assert.ok(G.guardZipDirectory(zip([{ name: "b", comp: 2_147_483_647, raw: 4_294_967_294 }])).ok); // a 4 GiB entry is accepted: no size ceiling below the 64 GiB sanity bound
   assert.ok(G.guardZipDirectory(zip([{ name: "a", comp: 2_200_000_000, raw: 2_200_000_000 }, { name: "b", comp: 2_200_000_000, raw: 2_200_000_000 }])).ok); // multi-GB total accepted
-  assert.ok(!G.guardZipDirectory(zip(Array.from({ length: 17 }, (_, i) => ({ name: "e" + i, comp: 2_147_483_647, raw: 4_294_967_295 })))).ok); // 17 x 4 GiB = 68 GiB: past the 64 GiB sanity bound
+  assert.ok(!G.guardZipDirectory(zip(Array.from({ length: 17 }, (_, i) => ({ name: "e" + i, comp: 2_147_483_647, raw: 4_294_967_294 })))).ok); // 17 x 4 GiB = 68 GiB: past the 64 GiB sanity bound
   assert.ok(!G.guardZipDirectory(zip([{ name: "a" }], { entries: 30000 })).ok);
   assert.ok(!G.guardZipDirectory(u8("PK\u0003\u0004 not really a zip at all, long enough to scan....")).ok);
   assert.ok(!G.guardZipDirectory(zip([{ name: "a" }]).subarray(0, 40)).ok);
   assert.ok(!G.guardZipDirectory(zip([{ name: "a" }], { entries: 0xffff })).ok);
+});
+/** A real ZIP64 archive: one entry whose sizes live in the 0x0001 extra field. */
+function zip64(entry) {
+  const name = Buffer.from(entry.name, "latin1"), data = Buffer.from(entry.data ?? "x");
+  const lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(45, 4); lh.writeUInt32LE(data.length, 18); lh.writeUInt32LE(data.length, 22); lh.writeUInt16LE(name.length, 26);
+  const local = Buffer.concat([lh, name, data]);
+  const extra = Buffer.alloc(4 + 16); extra.writeUInt16LE(0x0001, 0); extra.writeUInt16LE(16, 2);
+  extra.writeBigUInt64LE(BigInt(entry.raw), 4); extra.writeBigUInt64LE(BigInt(entry.comp), 12);
+  const ch = Buffer.alloc(46); ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(45, 4); ch.writeUInt16LE(45, 6);
+  ch.writeUInt32LE(0xffffffff, 20); ch.writeUInt32LE(0xffffffff, 24);
+  ch.writeUInt16LE(name.length, 28); ch.writeUInt16LE(extra.length, 30); ch.writeUInt32LE(0, 42);
+  const cd = Buffer.concat([ch, name, extra]);
+  const z64 = Buffer.alloc(56);
+  z64.writeUInt32LE(0x06064b50, 0); z64.writeBigUInt64LE(44n, 4); z64.writeUInt16LE(45, 12); z64.writeUInt16LE(45, 14);
+  z64.writeBigUInt64LE(1n, 24); z64.writeBigUInt64LE(1n, 32); z64.writeBigUInt64LE(BigInt(cd.length), 40); z64.writeBigUInt64LE(BigInt(local.length), 48);
+  const loc = Buffer.alloc(20);
+  loc.writeUInt32LE(0x07064b50, 0); loc.writeBigUInt64LE(BigInt(local.length + cd.length), 8); loc.writeUInt32LE(1, 16);
+  const eo = Buffer.alloc(22);
+  eo.writeUInt32LE(0x06054b50, 0); eo.writeUInt16LE(0xffff, 10); eo.writeUInt32LE(0xffffffff, 12); eo.writeUInt32LE(0xffffffff, 16);
+  return new Uint8Array(Buffer.concat([local, cd, z64, loc, eo]));
+}
+t("ZIP64: an archive with an entry past 4 GiB is audited on its real sizes instead of being refused", () => {
+  const fiveGiB = 5 * 1024 * 1024 * 1024;
+  assert.ok(G.guardZipDirectory(zip64({ name: "big.ifc", raw: fiveGiB, comp: 10_000_000 })).ok, "5 GiB entry accepted");
+  assert.ok(!G.guardZipDirectory(zip64({ name: "big.ifc", raw: 70 * 1024 * 1024 * 1024, comp: 100_000_000 })).ok, "70 GiB entry past the sanity bound");
+  assert.ok(!G.guardZipDirectory(zip64({ name: "../evil.ifc", raw: fiveGiB, comp: 10_000_000 })).ok, "path safety still applies inside ZIP64");
+  assert.ok(!G.guardZipDirectory(zip64({ name: "bomb.ifc", raw: fiveGiB, comp: 100 })).ok, "compression-ratio bound still applies inside ZIP64");
 });
 t("ZIP: guard is linear — 20000 entries audited quickly", () => {
   const e = Array.from({ length: 20000 }, (_, i) => ({ name: `f${i}.xml`, data: "x" })); const z = zip(e);
