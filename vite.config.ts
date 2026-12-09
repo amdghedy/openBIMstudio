@@ -34,17 +34,38 @@ export default defineConfig({
     chunkSizeWarningLimit: 4000,
     rollupOptions: {
       output: {
-        // Vite 8 / rolldown requires a function (object form throws TypeError).
-        manualChunks(id: string) {
-          if (!id.includes("node_modules")) return;
-          if (/node_modules\/(?:react|react-dom|react-redux|@reduxjs)\//.test(id)) return "react-vendor";
-          if (/node_modules\/(?:@mui|@emotion)\//.test(id)) return "mui-vendor";
-          if (/node_modules\/(?:three|three-mesh-bvh|three-csg-ts)\//.test(id)) return "three-vendor";
-          if (/node_modules\/@thatopen\//.test(id)) return "thatopen-vendor";
-          if (/node_modules\/@tldraw\//.test(id)) return "tldraw-vendor";
-          if (/node_modules\/monaco-editor\//.test(id)) return "monaco-vendor";
-          if (/node_modules\/web-ifc\//.test(id)) return "ifc-vendor";
-          if (/node_modules\/(?:yjs|y-websocket)\//.test(id)) return "yjs-vendor";
+        // Code splitting, in two parts.
+        //
+        // Vendors keep their own named chunks: a vendor update then invalidates
+        // only that chunk, and the app chunks stay cached.
+        //
+        // The entry's static graph is grouped into a few app chunks. It used to
+        // be split at every dynamic-import boundary, so a cold first load
+        // fetched 213 separate module files, almost none of which the landing
+        // path needed on its own. Each of those was a request, and the cold
+        // first load is request-bound: the same origin answered a 2 KB fetch in
+        // 1.0-4.4 s during the slowest measurement. Chunks that only a dynamic
+        // import reaches are left alone, so the deferred packs still arrive
+        // when they are used.
+        advancedChunks: {
+          groups: [
+            { name: "react-vendor", test: /node_modules\/(?:react|react-dom|react-redux|@reduxjs)\//, includeDependenciesRecursively: false },
+            { name: "mui-vendor", test: /node_modules\/(?:@mui|@emotion)\//, includeDependenciesRecursively: false },
+            { name: "three-vendor", test: /node_modules\/(?:three|three-mesh-bvh|three-csg-ts)\//, includeDependenciesRecursively: false },
+            { name: "thatopen-vendor", test: /node_modules\/@thatopen\//, includeDependenciesRecursively: false },
+            { name: "tldraw-vendor", test: /node_modules\/@tldraw\//, includeDependenciesRecursively: false },
+            { name: "monaco-vendor", test: /node_modules\/monaco-editor\//, includeDependenciesRecursively: false },
+            { name: "ifc-vendor", test: /node_modules\/web-ifc\//, includeDependenciesRecursively: false },
+            { name: "yjs-vendor", test: /node_modules\/(?:yjs|y-websocket)\//, includeDependenciesRecursively: false },
+            {
+              name: "app-initial",
+              tags: ["$initial" as const],
+              test: (id: string) => !id.includes("node_modules"),
+              includeDependenciesRecursively: false,
+              maxSize: 800_000,
+              minSize: 60_000,
+            },
+          ],
         },
       },
     },
