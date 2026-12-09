@@ -131,24 +131,42 @@ export function storeUploadStream(uploadsDir, input, { originalName, ext, maxByt
     let headLen = 0;
     const headChunks = [];
     let settled = false;
+    let settling = false;
+    let ended = false;
 
-    const cleanupTmp = () => { try { fs.rmSync(tmpPath, { force: true }); } catch { /* ignore */ } };
-    const settle = (result) => {
-      if (settled) return;
-      settled = true;
+    /* The temp file has to be gone before the caller is told the upload failed,
+       and the writer's descriptor has to be closed before the unlink is final:
+       destroy() can still complete an open that was already queued, and that
+       recreates the path after an immediate rm. That race is how a rejected
+       oversize upload left a `.tmp` behind (server-hardening G6). */
+    let tmpRemoved = false;
+    const rmTmp = () => { if (tmpRemoved) return; try { fs.rmSync(tmpPath, { force: true }); } catch { /* ignore */ } };
+    const dropTmp = () => new Promise((done) => {
+      const unlink = () => { rmTmp(); tmpRemoved = true; done(); };
+      if (out.closed) return unlink();
+      try { out.destroy(); } catch { /* ignore */ }
+      out.once("close", unlink);
+    });
+    const detach = () => {
       input.removeAllListeners("data");
       input.removeAllListeners("end");
       input.removeAllListeners("error");
-      resolve(result);
+      input.removeAllListeners("close");
+    };
+    const settle = (result, cleanup) => {
+      if (settled || settling) return;
+      settling = true;
+      detach();
+      const finish = () => { settled = true; settling = false; resolve(result); };
+      if (cleanup) cleanup().then(finish, finish);
+      else finish();
     };
     const failStorage = (error) => {
-      if (settled) return;
-      settled = true;
-      input.removeAllListeners("data");
-      input.removeAllListeners("end");
-      input.removeAllListeners("error");
-      cleanupTmp();
-      reject(error);
+      if (settled || settling) return;
+      settling = true;
+      detach();
+      const done = () => { settled = true; settling = false; reject(error); };
+      dropTmp().then(done, done);
     };
     out.on("error", failStorage);
 
@@ -160,10 +178,7 @@ export function storeUploadStream(uploadsDir, input, { originalName, ext, maxByt
         // the socket would kill the 413/429 response too (see the old
         // readBodyBuffer comment). The handler answers, and Node closes
         // the connection because the request stream is incomplete.
-        input.removeAllListeners("data");
-        try { out.destroy(); } catch { /* ignore */ }
-        cleanupTmp();
-        settle({ ok: false, reason: "too-large", size });
+        settle({ ok: false, reason: "too-large", size }, dropTmp);
         return;
       }
       if (headLen < SNIFF_HEAD_BYTES) {
@@ -179,6 +194,7 @@ export function storeUploadStream(uploadsDir, input, { originalName, ext, maxByt
       }
     });
     input.on("end", () => {
+      ended = true;
       input.removeAllListeners("data");
       input.removeAllListeners("error");
       out.end(() => {
@@ -186,14 +202,12 @@ export function storeUploadStream(uploadsDir, input, { originalName, ext, maxByt
         const head = Buffer.concat(headChunks);
         const sig = sniffSignature(head, String(ext || "").toLowerCase());
         if (!sig.ok) {
-          cleanupTmp();
-          settle({ ok: false, reason: "bad-signature", note: sig.note, size });
+          settle({ ok: false, reason: "bad-signature", note: sig.note, size }, dropTmp);
           return;
         }
         try {
           fs.renameSync(tmpPath, finalPath);
         } catch (error) {
-          cleanupTmp();
           failStorage(error);
           return;
         }
@@ -215,10 +229,12 @@ export function storeUploadStream(uploadsDir, input, { originalName, ext, maxByt
         settle({ ok: true, meta, signatureChecked: sig.signatureChecked });
       });
     });
-    input.on("error", () => {
-      try { out.destroy(); } catch { /* ignore */ }
-      cleanupTmp();
-      settle({ ok: false, reason: "read-failed", size });
+    input.on("error", () => settle({ ok: false, reason: "read-failed", size }, dropTmp));
+    // A client that aborts the request can close without ever emitting `end` or
+    // `error`. Without this the promise never settles and the temp file stays
+    // on disk until the retention sweep.
+    input.on("close", () => {
+      if (!ended && !settled && !settling) settle({ ok: false, reason: "read-failed", size }, dropTmp);
     });
   });
 }
@@ -242,6 +258,25 @@ export function deleteUpload(uploadsDir, id) {
   for (const suffix of ["", ".json"]) {
     try { fs.rmSync(path.join(uploadsDir, id + suffix), { force: true }); } catch { /* ignore */ }
   }
+}
+
+/** Remove leftover `<id>.tmp` files. Called at startup, where nothing can be in
+ * flight, so the default age is 0: every temp file there is litter from a
+ * process that died between write and rename. Returns the removed names. */
+export function sweepTempFiles(uploadsDir, maxAgeMs = 0, now = Date.now()) {
+  const removed = [];
+  let entries = [];
+  try { entries = fs.readdirSync(uploadsDir); } catch { return removed; }
+  for (const name of entries) {
+    if (!name.endsWith(".tmp")) continue;
+    const full = path.join(uploadsDir, name);
+    try {
+      if (now - fs.statSync(full).mtimeMs < maxAgeMs) continue;
+      fs.rmSync(full, { force: true });
+      removed.push(name);
+    } catch { /* gone mid-scan */ }
+  }
+  return removed;
 }
 
 /** Remove uploads (and sidecars) older than maxAgeMs. Returns removed ids. */
