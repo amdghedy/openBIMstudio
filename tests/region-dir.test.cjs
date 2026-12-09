@@ -26,6 +26,7 @@ const compile = (rel) => {
 compile("src/core/context.ts");
 compile("src/core/diagnostics.ts");
 compile("src/core/icu-lite.ts");
+compile("src/core/pseudo-locale.ts");
 compile("src/core/i18n.ts");
 compile("src/core/region.ts");
 compile("src/core/format.ts");
