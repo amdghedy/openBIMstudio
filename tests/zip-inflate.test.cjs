@@ -29,7 +29,7 @@ const find = (dir, name) => {
   }
 };
 const mod = require(find(out, "zip-inflate.js"));
-const { inflateZipEntryWithLimit, checkInflatedEntrySize, remainingInflateBudget } = mod;
+const { inflateZipEntryWithLimit, inflateZipEntryToBlob, checkInflatedEntrySize, remainingInflateBudget } = mod;
 
 let n = 0;
 const t = (label, fn) => { n += 1; fn(); console.log(`  ok ${n} — ${label}`); };
@@ -99,6 +99,24 @@ const bytes = (len, fill = 1) => new Uint8Array(len).fill(fill);
   });
   await at("entry with neither API rejects", async () => {
     await assert.rejects(() => inflateZipEntryWithLimit({ name: "x.ifc" }, 10), /cannot be inflated/);
+  });
+
+  console.log("zip-inflate: Blob output (no contiguous buffer)");
+  await at("streaming entry becomes a Blob with every byte, across the 64 MiB fold boundary", async () => {
+    const chunks = [bytes(40 * 1024 * 1024, 1), bytes(40 * 1024 * 1024, 2), bytes(7, 3)];
+    const blob = await inflateZipEntryToBlob(streamingEntry(chunks), 200 * 1024 * 1024);
+    assert.equal(blob.size, 80 * 1024 * 1024 + 7);
+    const tail = new Uint8Array(await blob.slice(blob.size - 7).arrayBuffer());
+    assert.deepEqual([...tail], [3, 3, 3, 3, 3, 3, 3]);
+    const mid = new Uint8Array(await blob.slice(40 * 1024 * 1024 - 1, 40 * 1024 * 1024 + 1).arrayBuffer());
+    assert.deepEqual([...mid], [1, 2]);
+  });
+  await at("Blob output still rejects an over-limit entry mid-stream", async () => {
+    await assert.rejects(() => inflateZipEntryToBlob(streamingEntry([bytes(6), bytes(6)]), 10), /above the .* inflate limit/);
+  });
+  await at("async-only entry falls back to a Blob", async () => {
+    const blob = await inflateZipEntryToBlob({ name: "a.ifc", async: async () => bytes(5) }, 10);
+    assert.equal(blob.size, 5);
   });
 
   console.log(`zip-inflate: ${n} passed`);
