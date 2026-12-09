@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, expect, type Page, type Browser, type BrowserContext } from '@playwright/test';
+import { enterWorkspaceFromLanding } from './entry';
 
 /**
  * Share-link E2E — differentiation item 1.
@@ -133,10 +134,7 @@ function assertNoRealErrors(errors: string[], label: string): void {
 
 async function enterAuthoring(page: Page): Promise<void> {
   await page.goto('/');
-  const card = page.locator('.obs-workspace-card[data-workspace="authoring"]');
-  await expect(card).toBeVisible({ timeout: 90000 });
-  await card.click();
-  await expect(page.locator('.obs-home.is-open')).toHaveCount(0, { timeout: 30000 });
+  await enterWorkspaceFromLanding(page, '.obs-workspace-card[data-workspace="authoring"]');
   await expect(page.locator('.obs-ribbon')).toBeVisible({ timeout: 60000 });
 }
 
@@ -240,13 +238,8 @@ async function enterWorkspaceIfNeeded(page: Page): Promise<void> {
   // moment. A hit-tested click on the workspace card then hangs when the
   // card vanishes mid-click (or the app loader intercepts it), so use a DOM
   // click and tolerate the home having closed in the meantime.
-  const home = page.locator('.obs-home.is-open');
-  if (await home.count()) {
-    await page
-      .locator('.obs-workspace-card[data-workspace="authoring"]')
-      .evaluate((el) => (el as HTMLElement).click())
-      .catch(() => {});
-    await expect(home).toHaveCount(0, { timeout: 30000 });
+  if (await page.locator('.obs-home.is-open').count()) {
+    await enterWorkspaceFromLanding(page, '.obs-workspace-card[data-workspace="authoring"]', { domClick: true });
   }
 }
 

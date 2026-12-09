@@ -21,17 +21,13 @@
 // Run: npx playwright test tests/e2e/snap-race.spec.ts --project=chromium
 
 import { test, expect, type Page } from '@playwright/test';
+import { enterWorkspaceFromLanding } from './entry';
 
 async function enterAuthoring(page: Page): Promise<void> {
   await page.goto('/');
-  const card = page.locator('.obs-workspace-card[data-workspace="authoring"]');
-  // 90 s, not 30 s: on this VM (1.5 shared CPUs, SwiftShader software GL)
-  // the app bundle can take 45 s+ before the home screen renders, so a
-  // 30 s wait flakes on boot, not on the race. This wait is only about
-  // boot; the race assertion below is unchanged.
-  await expect(card).toBeVisible({ timeout: 90000 });
-  await card.click();
-  await expect(page.locator('.obs-home.is-open')).toHaveCount(0, { timeout: 15000 });
+  // The helper keeps the same 90 s card wait (this VM's boot is slow) and then
+  // waits on the app's ready signal; the race assertion below is unchanged.
+  await enterWorkspaceFromLanding(page, '.obs-workspace-card[data-workspace="authoring"]');
   await expect(page.locator('canvas').first()).toBeVisible({ timeout: 30000 });
 }
 

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { enterWorkspaceFromLanding } from './entry';
 
 /**
  * family-store-bridge.spec.ts — browser proof for the two-way bridge
@@ -28,9 +29,7 @@ const DELETE_NAME = "Bridge Delete Me";
 
 async function enterAuthoring(page: Page): Promise<void> {
   await page.goto("/");
-  await page.waitForSelector(".obs-workspace-card[data-workspace=\"authoring\"]", { timeout: 20000 });
-  await page.locator(".obs-workspace-card[data-workspace=\"authoring\"]").click();
-  await expect(page.locator("#home-screen")).toBeHidden({ timeout: 20000 });
+  await enterWorkspaceFromLanding(page, '.obs-workspace-card[data-workspace="authoring"]');
   await page.waitForSelector("canvas", { timeout: 20000 });
 }
 

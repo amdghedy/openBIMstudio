@@ -17,6 +17,7 @@
  * itself needs no key (see the ai-modelling registry entry).
  */
 import { test, expect, type Page } from "@playwright/test";
+import { enterWorkspaceFromLanding } from './entry';
 
 test.setTimeout(600000);
 
@@ -54,13 +55,8 @@ function assertNoRealErrors(errors: string[], label: string): void {
 }
 
 async function enterAuthoring(page: Page): Promise<void> {
-  const home = page.locator(".obs-home.is-open");
-  if (await home.count()) {
-    await page
-      .locator('.obs-workspace-card[data-workspace="authoring"]')
-      .evaluate((el) => (el as HTMLElement).click())
-      .catch(() => {});
-    await expect(home).toHaveCount(0, { timeout: 30000 });
+  if (await page.locator('.obs-home.is-open').count()) {
+    await enterWorkspaceFromLanding(page, '.obs-workspace-card[data-workspace="authoring"]', { domClick: true });
   }
   await expect
     .poll(() => page.evaluate(() => !!(window as any).__OBS_CTX__?.features?.authoring), { timeout: 60000 })

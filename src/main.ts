@@ -629,10 +629,16 @@ try { dumpServiceRegistry(); } catch { /* */ }
 // these steps, so "boot complete" was claimed before the app was ready).
 // Idempotent: late side-module finalize calls become no-ops.
 const bootSummary = boot.finalize();
-// Boot is over: the landing screen's workspace cards become enterable and the
-// document advertises readiness (the browser tests wait on this, not a selector).
-(await import("./shell/home-screen")).markLandingReady();
-void runDeferredCommandPacks().catch((e) => console.warn("[boot] deferred command packs failed to start", e));
+// Boot is over, but the command surface is not: the deferred command packs are
+// still registering when boot.finalize() returns. Ready must mean "the commands
+// a person or a test can now use exist", otherwise a click taken during boot is
+// entered into a workspace whose Section, Export-views and reference-line
+// commands are not registered yet. So readiness is advertised after the packs
+// settle (success or failure); a boot that never gets there is caught by the
+// landing screen's own deadline.
+void runDeferredCommandPacks()
+  .catch((e) => console.warn("[boot] deferred command packs failed to start", e))
+  .finally(() => { void import("./shell/home-screen").then((m) => m.markLandingReady()); });
 if (!bootSummary.ok) {
   console.warn(
     `[Open BIM Studio] boot finished with ${bootSummary.failed.length} failed step(s):`,

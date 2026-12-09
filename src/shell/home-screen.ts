@@ -957,7 +957,11 @@ function buildStatic() {
       <span class="obs-workspace-card__arrow">→</span>
     </button>`).join("")}`;
   ws.querySelectorAll<HTMLButtonElement>("[data-workspace]").forEach((button) => {
-    button.onclick = () => emitWorkspace(button.dataset.workspace ?? "coordination");
+    button.onclick = () => queueEntry(
+      () => emitWorkspace(button.dataset.workspace ?? "coordination"),
+      button.querySelector("b")?.textContent?.trim() || "the workspace",
+      button,
+    );
   });
 
   /* ── 2D drafting zone: file options + drawing history ── */
@@ -1035,7 +1039,8 @@ function buildStatic() {
 
   /* Welcome-screen headline CTAs + showcase page CTAs */
   (inner.querySelector("#obs-hero-2d") as HTMLButtonElement | null)?.addEventListener("click", open2dEngine);
-  (inner.querySelector("#obs-hero-3d") as HTMLButtonElement | null)?.addEventListener("click", open3dPlatform);
+  const hero3d = inner.querySelector("#obs-hero-3d") as HTMLButtonElement | null;
+  hero3d?.addEventListener("click", () => queueEntry(open3dPlatform, "the 3D workspace", hero3d));
   inner.querySelectorAll<HTMLButtonElement>("[data-open2d]").forEach((b) => { b.onclick = open2dEngine; });
   inner.querySelectorAll<HTMLButtonElement>("[data-openfam]").forEach((b) => {
     b.onclick = () => {
@@ -1043,7 +1048,7 @@ function buildStatic() {
       void import("../features/family-browser").then((m) => m.openFamilyBrowser());
     };
   });
-  inner.querySelectorAll<HTMLButtonElement>("[data-open3d]").forEach((b) => { b.onclick = open3dPlatform; });
+  inner.querySelectorAll<HTMLButtonElement>("[data-open3d]").forEach((b) => { b.onclick = () => queueEntry(open3dPlatform, "the 3D workspace", b); });
   inner.querySelectorAll<HTMLButtonElement>("[data-focus-create]").forEach((b) => {
     b.onclick = () => {
       nameInput.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1144,6 +1149,37 @@ export function setupHomeScreen() {
 let landingMounted = false;
 
 /**
+ * A click taken while the app is still booting. The screen answers instead of
+ * ignoring it: the note says the click was taken, the control shows it, and the
+ * entry runs the moment boot signals ready. The guard that keeps people out of
+ * a half-booted editor stays; it just stops being silence.
+ */
+let pendingEntry: (() => void) | null = null;
+let pendingEntryLabel = "";
+
+function setBootingNote(text: string): void {
+  const note = overlay.querySelector("[data-home-booting-note]") as HTMLElement | null;
+  if (note) note.textContent = text;
+}
+
+function clearQueuedMarks(): void {
+  overlay.querySelectorAll("[data-entry-queued]").forEach((el) => el.removeAttribute("data-entry-queued"));
+  delete overlay.dataset.entryQueued;
+}
+
+function queueEntry(run: () => void, label: string, el?: Element | null): void {
+  if (!overlay.dataset.booting) { run(); return; }
+  pendingEntry = run;
+  pendingEntryLabel = label;
+  clearQueuedMarks();
+  el?.setAttribute("data-entry-queued", "");
+  // Machine-checkable acknowledgement: browser specs assert that a click taken
+  // during boot was accepted, not silently dropped.
+  overlay.dataset.entryQueued = label;
+  setBootingNote(`Opening ${label}. The engine is still starting, so this opens as soon as it is ready.`);
+}
+
+/**
  * Mount and open the landing screen. It needs no viewer, no panels and no
  * model, so the boot chain calls this as its first step instead of leaving a
  * person on an empty 3D grid for however long a hundred awaited imports take
@@ -1182,6 +1218,11 @@ let landingDeadline: ReturnType<typeof setTimeout> | undefined;
 export function markLandingFailed(reason: string): void {
   delete overlay.dataset.booting;
   overlay.dataset.bootFailed = "1";
+  // A queued entry cannot run now: say it was cancelled rather than dropping it silently.
+  const cancelled = pendingEntryLabel;
+  pendingEntry = null;
+  pendingEntryLabel = "";
+  clearQueuedMarks();
   document.documentElement.dataset.obsHome = "failed";
   let note = overlay.querySelector("[data-home-booting-note]") as HTMLElement | null;
   if (!note) {
@@ -1190,7 +1231,8 @@ export function markLandingFailed(reason: string): void {
     note.className = "obs-home__booting";
     overlay.querySelector(".obs-project-center")?.prepend(note);
   }
-  note.textContent = `${reason}. The 3D workspaces are disabled until it loads — drawing a 2D drawing or opening a file from the sections below still works.`;
+  note.textContent = `${reason}. The 3D workspaces are disabled until it loads — drawing a 2D drawing or opening a file from the sections below still works.` +
+    (cancelled ? ` Your click on ${cancelled} was cancelled.` : "");
   if (!note.querySelector("[data-home-retry]")) {
     const retry = document.createElement("button");
     retry.setAttribute("data-home-retry", "");
@@ -1215,4 +1257,10 @@ export function markLandingReady(): void {
   if (note) note.remove();
   if (landingDeadline !== undefined) { clearTimeout(landingDeadline); landingDeadline = undefined; }
   document.documentElement.dataset.obsHome = "ready";
+  // A click taken during boot runs now, once the editor can actually be entered.
+  const run = pendingEntry;
+  pendingEntry = null;
+  pendingEntryLabel = "";
+  clearQueuedMarks();
+  if (run) setTimeout(run, 0);
 }

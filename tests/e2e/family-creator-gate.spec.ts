@@ -7,6 +7,7 @@
  * Set FC_SHOTS=/some/dir to keep screenshots. Run in CI by the browser-smoke job.
  */
 import { expect, test } from "@playwright/test";
+import { enterWorkspaceFromLanding } from './entry';
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -15,9 +16,7 @@ const SHOTS = process.env.FC_SHOTS;
 
 async function enterAuthoring(page: any) {
   await page.goto("/");
-  const card = page.locator('.obs-workspace-card[data-workspace="authoring"]');
-  await card.waitFor({ state: "visible", timeout: 90000 });
-  await card.click();
+  await enterWorkspaceFromLanding(page, '.obs-workspace-card[data-workspace="authoring"]');
   await page.waitForFunction(() => (window as any).__OBS_CTX__?.features?.authoring && document.querySelector("canvas"), undefined, { timeout: 90000 });
 }
 

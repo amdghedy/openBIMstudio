@@ -1,4 +1,5 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { enterWorkspaceFromLanding } from './entry';
 
 /**
  * Automatic journal replay — issue #101.
@@ -112,11 +113,7 @@ async function boot(page: Page): Promise<void> {
 }
 
 async function createProject(page: Page, name: string): Promise<string> {
-  const authoringCard = page.locator('.obs-workspace-card[data-workspace="authoring"]');
-  await expect(authoringCard).toBeVisible({ timeout: 30000 });
-  await authoringCard.click();
-  await page.waitForTimeout(1500);
-  await expect(page.locator('.obs-home.is-open')).toHaveCount(0);
+  await enterWorkspaceFromLanding(page, '.obs-workspace-card[data-workspace="authoring"]');
   await page.keyboard.press('Control+n');
   const nameInput = page.locator('.obs-form-modal input[type="text"]').first();
   await expect(nameInput).toBeVisible({ timeout: 15000 });

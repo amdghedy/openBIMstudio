@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { enterWorkspaceFromLanding } from './entry';
 
 // Real-browser sweep: create one element of EVERY authored type with its defaults and run the real validation
 // gate on each mesh the renderer holds (the same per-mesh check the app's own commit and rebuild passes use).
@@ -7,10 +8,7 @@ import { test, expect, type Page } from '@playwright/test';
 
 async function enterAuthoring(page: Page): Promise<void> {
   await page.goto('/');
-  const card = page.locator('.obs-workspace-card[data-workspace="authoring"]');
-  await expect(card).toBeVisible({ timeout: 90000 });
-  await card.click();
-  await expect(page.locator('.obs-home.is-open')).toHaveCount(0, { timeout: 15000 });
+  await enterWorkspaceFromLanding(page, '.obs-workspace-card[data-workspace="authoring"]');
   await expect(page.locator('canvas').first()).toBeVisible({ timeout: 90000 });
   await expect.poll(() => page.evaluate(() => !!(window as any).__OBS_CTX__?.features?.authoring?.createElementByType), { timeout: 30000 }).toBe(true);
   await expect.poll(() => page.evaluate(() => typeof (window as any).__OBS_CTX__?.features?.solidKernel?.gateSolid === 'function'), { timeout: 60000 }).toBe(true);
