@@ -150,7 +150,6 @@ const SHOWCASE = [
       },
     ],
     chips: ["LINE", "PLINE", "OFFSET", "TRIM", "FILLET", "ARRAY", "HATCH", "MTEXT", "OSNAP", "ORTHO", "MATCHPROP", "PURGE", "QSAVE", "PLOT"],
-    cta: ["data-open2d", "Launch the 2D engine"],
     overviewTitle: "Topic 01 — 2D Drawing & Drafting",
     overviewBody:
       "This topic is the full CAD drafting workspace: open DWG/DXF, draw and edit with AutoCAD-like commands, " +
@@ -343,7 +342,6 @@ const SHOWCASE = [
       },
     ],
     chips: ["IFC", "FEDERATION", "SECTION BOX", "WALK MODE", "VIEWCUBE", "SCHEDULES", "SHEETS", "IDS", "WORKSETS", "DESIGN OPTIONS", "POINT CLOUD"],
-    cta: ["data-open3d", "Enter the 3D BIM platform"],
     overviewTitle: "Topic 03 — 3D BIM & Coordination",
     overviewBody:
       "Author, link IFC/FRAG models, coordinate disciplines, run clashes and deliver 4D/5D views. " +
@@ -450,7 +448,6 @@ const SHOWCASE = [
       },
     ],
     chips: ["IFC", "BCF", "IDS", "CLOUD", "PWA", "PLUGINS", "AI", "SCHEDULES", "SHEETS", "i18n"],
-    cta: ["data-open3d", "Open the full platform"],
     overviewTitle: "Topic 04 — Deliver, Automate & Scale",
     overviewBody:
       "Handover, formats, cloud, automation, AI and localization. Click any card for a guided explanation " +
@@ -898,7 +895,7 @@ function buildStatic() {
             </div>`).join("")}
           </div>
           <div class="obs-chiprow">${p.chips.map((c) => `<span class="obs-chip">${esc(c)}</span>`).join("")}</div>
-          <button class="obs-page__cta" ${p.cta[0]} type="button">${esc(p.cta[1])} <span aria-hidden="true">→</span></button>
+          ${"cta" in p ? `<button class="obs-page__cta" ${p.cta[0]} type="button">${esc(p.cta[1])} <span aria-hidden="true">→</span></button>` : ""}
         </div>
         <div class="obs-page__visual" aria-hidden="true">
           ${p.cls === "obs-page--2d" ? VISUAL_2D : p.cls === "obs-page--fam" ? VISUAL_FAM : p.cls === "obs-page--3d" ? VISUAL_3D : VISUAL_DEL}
