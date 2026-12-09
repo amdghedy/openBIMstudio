@@ -278,5 +278,30 @@ t("showcase: all documented detail bullets are rendered", () => {
   assert.ok(!home.includes("c.bullets.slice(0, 4)"), "detail bullets must not be truncated");
 });
 
+// ── 8. First frame is the final frame ───────────────────────────────────
+// The landing screen paints before the boot chain finishes, and three of its
+// blocks fill afterwards: the platform-info tiles, the recent-projects list and
+// the booting note (which is removed at ready). Each one reserves its space, so
+// the page does not move once it has been drawn. Measured before the fix:
+// section.obs-zones 569 -> 824 px at ~1.9 s, then 831 -> 780 px at ready.
+t("layout: platform-info tiles reserve their height from the first paint", () => {
+  assert.ok(/\.obs-zone__stats \{ min-height: 152px; \}/.test(css), "the stats blocks must reserve their filled height");
+});
+
+t("layout: the recent-projects block is one card row, whatever the count", () => {
+  const start = css.indexOf(".obs-home__grid--inzone {");
+  assert.ok(start > -1, "missing the in-zone grid rule");
+  const rule = css.slice(start, css.indexOf("}", start));
+  assert.ok(/height: 181px;/.test(rule), "the recent-projects block must reserve one card row");
+  assert.ok(/overflow-y: auto;/.test(rule), "more projects must scroll inside the block, not grow the page");
+  assert.ok(/grid-auto-rows: minmax\(181px, auto\)/.test(rule), "a card row is at least one card tall, and can scroll if taller");
+});
+
+t("layout: the booting note floats while booting, so removing it at ready moves nothing", () => {
+  const m = /\.obs-home\[data-booting\] \.obs-home__booting \{([^}]*)\}/.exec(css);
+  assert.ok(m, "missing the booting-note rule");
+  assert.ok(/position: fixed;/.test(m[1]), "the note must not occupy a slot that disappears at ready");
+});
+
 console.log(`\nwelcome-screen: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
