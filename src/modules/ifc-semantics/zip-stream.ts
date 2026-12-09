@@ -193,10 +193,12 @@ export interface InflateOptions {
 }
 
 const ARENA = 16 * MiB;
+const ROLL = 128 * MiB;
 
 /**
  * Inflate one entry to a Blob. Stored entries are returned as a slice of the source (no copy).
- * Deflate entries stream through DecompressionStream; output is gathered as Blob parts.
+ * Deflate entries stream through DecompressionStream; output settles into a new Blob every
+ * ROLL bytes so the browser can page it out of the JS heap.
  */
 export async function inflateEntryToBlob(source: Blob, entry: ZipEntryInfo, opts: InflateOptions = {}): Promise<Blob> {
   const maxBytes = opts.maxBytes ?? IFC_ENTRY_MAX_BYTES;
@@ -225,12 +227,22 @@ export async function inflateEntryToBlob(source: Blob, entry: ZipEntryInfo, opts
   }
   const reader = body.stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
   const parts: BlobPart[] = [];
+  const rolled: Blob[] = [];
+  let pending = 0;
   let arena = new Uint8Array(ARENA);
   let used = 0;
   let total = 0;
   let crc = 0xffffffff;
+  // Settle finished output into its own Blob every ROLL bytes. The browser moves a
+  // Blob's bytes out of the JS heap, so peak heap stays near ROLL instead of the
+  // whole inflated entry — that is what lets a multi-GiB entry unpack at all.
   const flush = () => {
-    if (used) { parts.push(arena.slice(0, used)); used = 0; }
+    if (used) { parts.push(arena.slice(0, used)); pending += used; used = 0; }
+    if (pending >= ROLL) {
+      rolled.push(new Blob(parts, { type: "application/octet-stream" }));
+      parts.length = 0;
+      pending = 0;
+    }
   };
   try {
     for (;;) {
@@ -257,6 +269,7 @@ export async function inflateEntryToBlob(source: Blob, entry: ZipEntryInfo, opts
   } catch (e) {
     try { await reader.cancel(); } catch { /* */ }
     parts.length = 0;
+    rolled.length = 0;
     throw e;
   }
   flush();
@@ -266,7 +279,7 @@ export async function inflateEntryToBlob(source: Blob, entry: ZipEntryInfo, opts
   if (((crc ^ 0xffffffff) >>> 0) !== entry.crc32) {
     throw new ZipReadError(`"${entry.name}" is damaged: its checksum does not match.`);
   }
-  return new Blob(parts, { type: "application/octet-stream" });
+  return new Blob([...rolled, ...parts], { type: "application/octet-stream" });
 }
 
 /**
