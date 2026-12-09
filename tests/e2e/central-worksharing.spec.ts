@@ -343,15 +343,25 @@ test.describe('central worksharing (two users)', () => {
         null,
         { timeout: 30000 },
       );
-      await bob.waitForFunction(
-        (expected) => {
-          const els = (window as any).__OBS_CTX__?.features?.centralSync?.listLocalElements?.() ?? [];
-          const w = els.find((e: any) => e.type === 'wall');
-          return w ? Number(w.params.height) === expected : false;
-        },
-        3.3,
-        { timeout: 30000 },
-      );
+      try {
+        await bob.waitForFunction(
+          (expected) => {
+            const els = (window as any).__OBS_CTX__?.features?.centralSync?.listLocalElements?.() ?? [];
+            const w = els.find((e: any) => e.type === 'wall');
+            return w ? Number(w.params.height) === expected : false;
+          },
+          3.3,
+          { timeout: 30000 },
+        );
+      } catch (e) {
+        // Intermittent in CI (passes on retry): say what Bob's sync actually looked like when it gave up.
+        const snap = await bob.evaluate(() => {
+          const cs = (window as any).__OBS_CTX__?.features?.centralSync;
+          const els = cs?.listLocalElements?.() ?? [];
+          return { status: cs?.getStatus?.(), heights: els.filter((x: any) => x.type === 'wall').map((x: any) => x.params.height), online: navigator.onLine };
+        });
+        throw new Error('Bob did not converge on 3.3 after reconnect: ' + JSON.stringify(snap) + ' | ' + (e instanceof Error ? e.message.split('\n')[0] : String(e)));
+      }
       expect(await wallHeight(alice)).toBe(3.3);
       const st2 = await serverState();
       expect(st2.openConflictCount).toBe(1);
@@ -471,11 +481,23 @@ test.describe('central worksharing (two users)', () => {
         el.properties = { ...(el.properties ?? {}), layers: 'Single Core 0.3|#999999' };
         a.rebuildAuthored();
       }, aliceWallId);
-      await bob.waitForFunction(
-        (id) => (window as any).__OBS_CTX__.features.authoring.getElements().find((e: any) => e.id === id)?.properties?.layers === 'Single Core 0.3|#999999',
-        bobWallId,
-        { timeout: 30000 },
-      );
+      try {
+        await bob.waitForFunction(
+          (id) => (window as any).__OBS_CTX__.features.authoring.getElements().find((e: any) => e.id === id)?.properties?.layers === 'Single Core 0.3|#999999',
+          bobWallId,
+          { timeout: 30000 },
+        );
+      } catch (e) {
+        // Intermittent: say where the layer edit is stuck (still on Alice, on the server, or received by Bob).
+        const snap = async (page: Page, id: string) => page.evaluate((elId) => {
+          const ctx = (window as any).__OBS_CTX__;
+          const el = ctx.features.authoring.getElements().find((x: any) => x.id === elId);
+          const st = ctx.features.centralSync.getStatus();
+          return { layers: el?.properties?.layers, mark: el?.properties?.Mark, revision: st.revision, queuedOps: st.queuedOps, joined: st.joined, conflicts: st.openConflictCount };
+        }, id);
+        const server = await serverState(room).then((s: any) => Object.values(s.elements).map((x: any) => ({ layers: x.fields?.['prop:layers'], mark: x.fields?.['prop:Mark'], version: x.version })), () => 'server state unreadable');
+        throw new Error('layer edit did not reach Bob. alice=' + JSON.stringify(await snap(alice, aliceWallId)) + ' bob=' + JSON.stringify(await snap(bob, bobWallId)) + ' server=' + JSON.stringify(server) + ' | ' + (e instanceof Error ? e.message.split('\n')[0] : String(e)));
+      }
       expect((await props(bob, bobWallId))?.layers).not.toBe(layersBefore);
       await expect.poll(() => meshCount(bob, bobWallId), { timeout: 15000, message: 'Bob re-cut the wall to one layer' }).toBe(1);
 
