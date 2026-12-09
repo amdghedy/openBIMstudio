@@ -1169,6 +1169,12 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       }, "Export FRAG"), {
         title: "Export loaded model(s) as ThatOpen Fragments (.frag) — official binary format",
       }),
+      b("file", "Views → CAD", safe(async () => {
+        const mod = await import("../features/export-cad-views");
+        mod.openExportCadDialog();
+      }, "Export views to CAD"), {
+        title: "Export plan, section and elevation views as DWG or DXF, like Revit's Export → CAD Formats. Same dialog as the palette's \"Export: Views to CAD (DWG / DXF)\".",
+      }),
       b("cost-takeoff", "Cost", safe(() => recalculateTakeoff(), "Cost")),
       b("issues", "Issues", safe(() => toggleIssuesPanel(), "Issues"), { active: isIssuesPanelVisible() }),
       sep(),
@@ -3068,6 +3074,12 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         await mod.exportFragFromMenu();
       }, "Export FRAG"), {
         title: "Export loaded model(s) as ThatOpen Fragments (.frag) — official binary format",
+      }),
+      b("file", "Views → CAD", safe(async () => {
+        const mod = await import("../features/export-cad-views");
+        mod.openExportCadDialog();
+      }, "Export views to CAD"), {
+        title: "Export plan, section and elevation views as DWG or DXF, like Revit's Export → CAD Formats. Same dialog as the palette's \"Export: Views to CAD (DWG / DXF)\".",
       }),
       sep(),
       groupLabel("Sheets"),

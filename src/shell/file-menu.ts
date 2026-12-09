@@ -19,7 +19,12 @@ import { fmtDateTime } from "../core/region";
 import { togglePlanView, isPlanViewVisible } from "../features/plan-view-panel";
 
 const menu = document.createElement("div");
-menu.style.cssText = "position:fixed;top:100px;left:10px;width:760px;max-width:calc(100vw - 20px);z-index:250;display:none;background:#1b1c26;border:1px solid #34353f;border-radius:10px;box-shadow:0 18px 50px rgba(0,0,0,.6);color:#e2e8f0;font:12px system-ui,sans-serif;overflow:hidden";
+// The menu is a fixed overlay under the ribbon: it must never grow past the viewport,
+// or the 2D Docs Zone items (Views → CAD, PDF → DWG, Print) end up clipped and
+// unclickable on any screen shorter than the menu's content (~1290px). Bound the
+// overlay to the viewport and let each column scroll inside it.
+const MENU_MAX_H = "max-height:calc(100vh - 112px);max-height:calc(100dvh - 112px)";
+menu.style.cssText = `position:fixed;top:100px;left:10px;width:760px;max-width:calc(100vw - 20px);${MENU_MAX_H};z-index:250;display:none;background:#1b1c26;border:1px solid #34353f;border-radius:10px;box-shadow:0 18px 50px rgba(0,0,0,.6);color:#e2e8f0;font:12px system-ui,sans-serif;overflow:hidden`;
 menu.addEventListener("mousedown", (e) => e.stopPropagation());
 
 const BTN = "display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px;background:transparent;color:#dbe2ea;border:none;border-radius:6px;cursor:pointer;font:500 12.5px system-ui,sans-serif;text-align:start";
@@ -221,7 +226,7 @@ function build() {
   const openSheets = () => { const svc = (ctx.features as any).sheets2dPanel; if (svc?.toggle) svc.toggle(); else uiAlert("Sheets 2D is still loading — try again in a moment."); };
 
   const left = document.createElement("div");
-  left.style.cssText = "width:320px;flex:none;border-inline-end:1px solid #24252f;padding:4px 6px 10px";
+  left.style.cssText = `width:320px;flex:none;border-inline-end:1px solid #24252f;padding:4px 6px 10px;${MENU_MAX_H};overflow-y:auto;overscroll-behavior:contain`;
   left.append(
     zoneHeader("3d", "3D Model Zone — files · options · info"),
     zitem("3d", "🆕", "New", () => showHome(), "Ctrl+N"),
@@ -254,7 +259,7 @@ function build() {
   );
 
   const right = document.createElement("div");
-  right.style.cssText = "flex:1;padding:10px 12px;overflow:auto";
+  right.style.cssText = `flex:1;padding:10px 12px;overflow:auto;${MENU_MAX_H}`;
   const rl = Object.assign(document.createElement("div"), { style: SECTION, textContent: "Recent Documents" });
   const list = document.createElement("div");
   list.id = "obs-filemenu-recent";
