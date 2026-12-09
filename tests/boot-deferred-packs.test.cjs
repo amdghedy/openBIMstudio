@@ -14,10 +14,17 @@ t("all 14 packs are deferred, in the original order, as named tracked steps", ()
   assert.deepStrictEqual(found, order);
   assert.ok(/await step\(name, run\)/.test(tail));
 });
-t("deferred run starts after markLandingReady and finalizes again", () => {
-  const r = main.indexOf("markLandingReady()"); const d = main.indexOf("void runDeferredCommandPacks()");
-  assert.ok(r > 0 && d > r);
-  assert.ok(/boot\.finalize\(\)/.test(main.slice(main.indexOf("async function runDeferredCommandPacks"))));
+t("ready waits for the entry-critical packs; the rest register behind the workspace", () => {
+  const head = main.slice(0, main.indexOf("async function runDeferredCommandPacks"));
+  assert.ok(head.indexOf("boot.finalize()") < head.indexOf("void runDeferredCommandPacks()"), "the packs must start after boot finalize");
+  assert.ok(/const ENTRY_CRITICAL_PACKS = \["critical-workflow-pack-9"\]/.test(main), "the entry-critical set must be named");
+  const tail = main.slice(main.indexOf("async function runDeferredCommandPacks"));
+  const entryLoop = tail.indexOf("for (const pack of entry) await runPack(pack);");
+  const ready = tail.indexOf("m.markLandingReady()");
+  const restLoop = tail.indexOf("for (const pack of behind) await runPack(pack);");
+  assert.ok(entryLoop > 0 && ready > entryLoop, "ready must fire after the entry-critical packs settle");
+  assert.ok(restLoop > ready, "the remaining packs must register after ready, behind the open workspace");
+  assert.ok(/boot\.finalize\(\)/.test(tail));
 });
 t("the palette tells the person more commands are loading", () => {
   assert.ok(/export function setCommandsLoading/.test(pal) && /data-palette-loading/.test(pal));
