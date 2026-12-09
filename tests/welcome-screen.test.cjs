@@ -203,11 +203,15 @@ t("showcase: every claim maps to a real module surface", () => {
   for (const c of claims) assert.ok(home.includes(c), `missing showcase claim: ${c}`);
 });
 
-t("showcase: page CTAs are wired", () => {
-  for (const attr of ["data-open2d", "data-open3d", "data-focus-create"]) {
-    assert.ok(home.includes(attr), `missing CTA ${attr}`);
-  }
-  assert.ok(home.includes("nameInput.scrollIntoView"), "page-3 CTA must focus the create field");
+t("showcase: no second door to the 2D engine or the 3D platform", () => {
+  // The doors are the hero buttons and the zone options rows, both on the first
+  // screen. The showcase pages used to repeat them at y=1822 and y=2940, which
+  // made the hero's "one click from here" point three screens down at the same
+  // two actions. The family browser has no other door and keeps its CTA.
+  assert.ok(!/cta: \["data-open2d"/.test(home), "the 2D showcase page must not repeat the 2D door");
+  assert.ok(!/cta: \["data-open3d"/.test(home), "the 3D showcase pages must not repeat the 3D door");
+  assert.ok(/cta: \["data-openfam"/.test(home), "the family browser keeps the only door it has");
+  assert.ok(home.includes("nameInput.scrollIntoView"), "the create helper must still focus the create field");
 });
 
 // ── 5. Stylesheet ships the visual system ────────────────────────────────
