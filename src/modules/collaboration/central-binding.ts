@@ -846,7 +846,12 @@ export class CentralBinding {
       // local model shows the winning value immediately.
       const localEl = this.adapter.getElement(this.centralToLocal.get(centralId) ?? el.id);
       if (localEl) {
-        const revert = diffFields(elementToCentralFields(localEl), centralEl.fields);
+        // Only the fields THIS push sent can have lost a conflict. A wider diff also saw an edit the user made
+        // while the push was in flight (it is not on the server yet) and silently reverted it.
+        const revert: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(diffFields(elementToCentralFields(localEl), centralEl.fields))) {
+          if (Object.prototype.hasOwnProperty.call(fields, k)) revert[k] = v;
+        }
         if (Object.keys(revert).length) {
           const before = elementToCentralFields(localEl);
           const r = withGuardSuspended(() =>
