@@ -87,13 +87,14 @@ export function setupProjectPersistence(): void {
    * clears it, the next edit writes it again). A crash at any point
    * after the first edit leaves the marker behind, and the next boot
    * surfaces the recovery notice. */
-  let markerProjectId: string | null = null;
+  // Single source of truth: the stored marker itself. No session-side
+  // "already marked" flag, so a clear from anywhere (projects.ts clears on a
+  // clean save) can never leave a stale guard behind.
   const ensureCrashMarker = () => {
     const cur = getCurrentProject();
     if (!cur || !isDirty()) return;
-    if (markerProjectId === cur.id) return;
+    if (readCrashMarker()?.projectId === cur.id) return;
     writeCrashMarker();
-    markerProjectId = cur.id;
   };
   onProjectChanged(ensureCrashMarker);
 
@@ -189,14 +190,12 @@ export function setupProjectPersistence(): void {
   window.addEventListener("beforeunload", (e) => {
     if (isDirty()) {
       writeCrashMarker(); // synchronous; survives the reload even if the user stays
-      markerProjectId = getCurrentProject()?.id ?? null;
       // Standard browser-native confirmation (not window.confirm).
       e.preventDefault();
       e.returnValue = "The project has unsaved changes.";
       return e.returnValue;
     }
     clearCrashMarker();
-    markerProjectId = null;
     return undefined;
   });
   // Mobile / instant-refresh path: beforeunload is not guaranteed to fire.
@@ -204,10 +203,8 @@ export function setupProjectPersistence(): void {
     if (document.visibilityState === "hidden") {
       if (isDirty()) {
         writeCrashMarker();
-        markerProjectId = getCurrentProject()?.id ?? null;
       } else {
         clearCrashMarker();
-        markerProjectId = null;
       }
     }
   });
@@ -216,7 +213,6 @@ export function setupProjectPersistence(): void {
   window.addEventListener("obs:project-saved", () => {
     if (!isDirty()) {
       clearCrashMarker();
-      markerProjectId = null;
     }
   });
 
