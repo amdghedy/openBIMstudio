@@ -1164,6 +1164,7 @@ function setBootingNote(text: string): void {
 
 function clearQueuedMarks(): void {
   overlay.querySelectorAll("[data-entry-queued]").forEach((el) => el.removeAttribute("data-entry-queued"));
+  delete overlay.dataset.entryQueued;
 }
 
 function queueEntry(run: () => void, label: string, el?: Element | null): void {
@@ -1172,6 +1173,9 @@ function queueEntry(run: () => void, label: string, el?: Element | null): void {
   pendingEntryLabel = label;
   clearQueuedMarks();
   el?.setAttribute("data-entry-queued", "");
+  // Machine-checkable acknowledgement: browser specs assert that a click taken
+  // during boot was accepted, not silently dropped.
+  overlay.dataset.entryQueued = label;
   setBootingNote(`Opening ${label}. The engine is still starting, so this opens as soon as it is ready.`);
 }
 

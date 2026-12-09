@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { test, expect } from '@playwright/test';
+import { enterWorkspaceFromLanding } from './entry';
 
 /**
  * Document chain E2E — the "most critical check".
@@ -63,9 +64,8 @@ test('document chain: wall → openings → schedules → section → sheets', a
   await page.screenshot({ path: '/tmp/e2e-art/01-boot.png' });
 
   // ── 2. Enter Authoring workspace like a user; the home overlay must close
-  await authoringCard.click();
-  await page.waitForTimeout(1500);
-  await expect(page.locator('.obs-home.is-open')).toHaveCount(0);
+  // A click taken while booting is acknowledged at once and entered at ready.
+  await enterWorkspaceFromLanding(page, '.obs-workspace-card[data-workspace="authoring"]');
 
   // Largest visible canvas = the 3D viewport
   const box = await page.evaluate(() => {

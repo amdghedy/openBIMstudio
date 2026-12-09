@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, expect, type Page, type BrowserContext } from '@playwright/test';
 import { openPaletteWith } from './palette';
+import { enterWorkspaceFromLanding } from './entry';
 
 /**
  * Central worksharing E2E — two REAL browser pages (two users) against a
@@ -111,8 +112,7 @@ async function enterAuthoring(page: Page): Promise<void> {
   // screen's re-renders defeat on a loaded machine. A real DOM click on
   // the resolved button fires the same handler; the assertions below
   // (home closes, ribbon visible) prove the click landed.
-  await card.evaluate((el: HTMLElement) => el.click());
-  await expect(page.locator('.obs-home.is-open')).toHaveCount(0, { timeout: 15000 });
+  await enterWorkspaceFromLanding(page, '.obs-workspace-card[data-workspace="authoring"]', { domClick: true });
   await expect(page.locator('.obs-ribbon')).toBeVisible({ timeout: 30000 });
 }
 
