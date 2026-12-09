@@ -106,7 +106,41 @@ async function idbCorruptLastOp(page: Page, projectId: string): Promise<number> 
 }
 
 /* ── app interaction ─────────────────────────────────────────────────── */
+/* ── log-only trace: who writes/clears the crash marker, and when ─────────
+ * Diagnostic for intermittent CI failures (marker present on a clean boot,
+ * one extra recovered wall). It records every write/clear of the crash marker
+ * with a short stack plus the document's dirty flag at that moment. It only
+ * prints; no assertion depends on it. */
+const MARKER_KEY = 'obs.session.unsaved';
+async function installMarkerTrace(page: Page): Promise<void> {
+  await page.addInitScript((key: string) => {
+    const log: string[] = [];
+    (window as any).__markerTrace = log;
+    const t0 = performance.now();
+    const note = (op: string, k: string) => {
+      if (k !== key) return;
+      const dirty = (window as any).__OBS_CTX__?.features?.projects?.isDirty?.();
+      const stack = (new Error().stack || '').split('\n').slice(2, 7).map((l) => l.trim().replace(/\(?https?:\/\/[^/]+\//, '(')).join(' < ');
+      log.push(`${Math.round(performance.now() - t0)}ms ${op} dirty=${dirty} ${stack}`);
+    };
+    const set = Storage.prototype.setItem;
+    const rem = Storage.prototype.removeItem;
+    Storage.prototype.setItem = function (k: string, v: string) { note('set', k); return set.call(this, k, v); };
+    Storage.prototype.removeItem = function (k: string) { note('remove', k); return rem.call(this, k); };
+  }, MARKER_KEY);
+}
+async function printMarkerTrace(page: Page, label: string): Promise<void> {
+  try {
+    const log = await page.evaluate(() => (window as any).__markerTrace as string[] | undefined);
+    if (log?.length) console.log(`[marker-trace ${label}]\n` + log.join('\n'));
+  } catch { /* page may be gone (crashed on purpose) */ }
+}
+test.afterEach(async ({ page }, info) => {
+  await printMarkerTrace(page, `${info.title} (${info.status})`);
+});
+
 async function boot(page: Page): Promise<void> {
+  await installMarkerTrace(page);
   await page.goto('/');
   await expect(page.locator('canvas').first()).toBeVisible({ timeout: 60000 });
   await expect(page.locator('.obs-ribbon')).toBeVisible({ timeout: 60000 });
