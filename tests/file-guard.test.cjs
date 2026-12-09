@@ -73,8 +73,9 @@ t("ZIP: normal archive accepted", () => assert.ok(G.guardZipDirectory(zip([{ nam
 for (const name of ["../evil.txt", "a/../../evil", "/abs/path", "C:\\x", "a\\b", "a\0b"]) t(`ZIP: unsafe path rejected: ${JSON.stringify(name)}`, () => assert.ok(!G.guardZipDirectory(zip([{ name }])).ok));
 t("ZIP: bomb ratio, huge entry, too many entries, no directory, truncation, ZIP64", () => {
   assert.ok(!G.guardZipDirectory(zip([{ name: "b", comp: 10, raw: 100_000_000 }])).ok);
-  assert.ok(!G.guardZipDirectory(zip([{ name: "b", comp: 4_294_967_295 / 2, raw: 4_294_967_295 }])).ok); // uint32-max entry: above the 4095 MiB/entry bound
-  assert.ok(!G.guardZipDirectory(zip([{ name: "a", comp: 2_200_000_000, raw: 2_200_000_000 }, { name: "b", comp: 2_200_000_000, raw: 2_200_000_000 }])).ok); // 2 × 2.05 GiB entries pass the per-entry bound but blow the 4096 MiB total
+  assert.ok(G.guardZipDirectory(zip([{ name: "b", comp: 2_147_483_647, raw: 4_294_967_295 }])).ok); // a 4 GiB entry is accepted: no size ceiling below the 64 GiB sanity bound
+  assert.ok(G.guardZipDirectory(zip([{ name: "a", comp: 2_200_000_000, raw: 2_200_000_000 }, { name: "b", comp: 2_200_000_000, raw: 2_200_000_000 }])).ok); // multi-GB total accepted
+  assert.ok(!G.guardZipDirectory(zip(Array.from({ length: 17 }, (_, i) => ({ name: "e" + i, comp: 2_147_483_647, raw: 4_294_967_295 })))).ok); // 17 x 4 GiB = 68 GiB: past the 64 GiB sanity bound
   assert.ok(!G.guardZipDirectory(zip([{ name: "a" }], { entries: 30000 })).ok);
   assert.ok(!G.guardZipDirectory(u8("PK\u0003\u0004 not really a zip at all, long enough to scan....")).ok);
   assert.ok(!G.guardZipDirectory(zip([{ name: "a" }]).subarray(0, 40)).ok);
