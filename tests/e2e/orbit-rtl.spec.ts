@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { enterWorkspaceFromLanding } from './entry';
 import zlib from 'node:zlib';
 import { openPaletteWith } from './palette';
 
@@ -93,17 +94,10 @@ async function waitForCanvasSettled(page: import('@playwright/test').Page): Prom
  * Same pattern as enterPlatform in import-timeout.spec.ts.
  */
 async function enterPlatform(page: import('@playwright/test').Page): Promise<void> {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      await page.locator('#obs-hero-3d').click({ timeout: 60000 });
-      break;
-    } catch (e) {
-      if ((await page.locator('.obs-home.is-open').count()) === 0) break;
-      if (attempt === 1) throw e;
-      await page.waitForTimeout(5000);
-    }
-  }
-  await expect(page.locator('.obs-home.is-open')).toHaveCount(0, { timeout: 15000 });
+  // The hero door obeys the queued-entry contract: a click taken while the app
+  // boots is acknowledged at once and entered at ready, so wait on the app's own
+  // ready signal instead of asserting the overlay closed inside a fixed window.
+  await enterWorkspaceFromLanding(page, '#obs-hero-3d');
 }
 
 test('editable grips show an open hand on hover and a closed hand while dragging, and the drag moves the vertex', async ({ page }) => {
