@@ -255,5 +255,10 @@ test("H2 the web-ifc unsigned-int abort is translated into a clear STEP-read err
   assert.ok(importer.includes("Invalid or unterminated STEP"), "binary-value cause named");
   assert.ok(/Passing a number/.test(importer), "raw embind error pattern matched");
 });
+test("H3 a read-back failure names the tab's memory ceiling instead of pasting the DOMException", () => {
+  assert.ok(importer.includes("The browser could not read the unpacked model back into memory."), "plain sentence present");
+  assert.ok(/could not be read|NotReadableError/.test(importer), "raw read error recognised");
+  assert.ok(importer.includes("Any parts that finished are linked already"), "true even when no part finished");
+});
 
 console.log(`\n all ${passed} assertions passed`);

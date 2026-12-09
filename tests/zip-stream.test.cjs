@@ -340,6 +340,34 @@ const IFC_TEXT = "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nENDSEC;
     assert.ok(!/from\s+["']jszip["']|require\(\s*["']jszip["']\s*\)/.test(src), "zip-stream.ts must not import jszip");
   });
 
+  // ---- the heap ceiling at ~2 GB ----------------------------------------
+  await t("a multi-arena entry (48 MB) reassembles and its slices read back", async () => {
+    const size = 48 * 1024 * 1024 + 12345; // spans four 16 MB arenas
+    const data = Buffer.alloc(size);
+    let seed = 12345;
+    for (let i = 0; i < size; i++) { seed = (seed * 1103515245 + 12345) & 0x7fffffff; data[i] = seed >>> 16; }
+    const zip = buildZip([{ name: "model.ifc", data, method: 8 }]);
+    const files = await unpackIfcArchive(blob(zip), "model.ifczip");
+    assert.equal(files[0].size, size);
+    assert.deepEqual(Buffer.from(await files[0].slice(0, 32).arrayBuffer()), data.subarray(0, 32));
+    assert.deepEqual(Buffer.from(await files[0].slice(size - 32).arrayBuffer()), data.subarray(size - 32));
+  });
+
+  await t("inflated bytes go to blob storage as Blob parts, never as retained Uint8Array parts", async () => {
+    // A Uint8Array part keeps the whole inflated entry in the JS heap until the
+    // final Blob is built. Measured on a 2,098 MB entry: 131 x 16 MB retained
+    // chunks plus the blob put 2,145 MB in the heap and every read of the result
+    // threw NotReadableError; the same bytes as Blob parts held 417 MB and read
+    // fine. This pins the shape so it cannot come back.
+    const src = fs.readFileSync(path.join(root, "src/modules/ifc-semantics/zip-stream.ts"), "utf8");
+    const start = src.indexOf("export async function inflateEntryToBlob");
+    assert.ok(start > 0, "inflateEntryToBlob found");
+    const body = src.slice(start, src.indexOf("\n}\n", start));
+    assert.ok(/const parts: Blob\[\] = \[\];/.test(body), "parts are Blobs");
+    assert.ok(/parts\.push\(new Blob\(\[/.test(body), "each filled arena becomes a Blob part");
+    assert.ok(!/parts\.push\(arena\.slice/.test(body), "no Uint8Array part is retained in the heap");
+  });
+
   // ---- opt-in: a real entry over 2 GiB ----------------------------------
   if (process.env.OBS_ZIP_BIG === "1") {
     await t("real 2.3 GB deflate entry inflates end to end", async () => {
