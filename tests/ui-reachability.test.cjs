@@ -16,6 +16,23 @@ t("Export: Views -> CAD is reachable from the File menu and the command palette"
   must(/setupExportCadViews\(\)/.test(boot), "setup not called at boot");
   must(/data-go/.test(ex) && /buildCadExport\(req\)/.test(ex), "dialog export button not wired");
 });
+t("Export: Views -> CAD also has a one-click ribbon button on the 3D File tab", () => {
+  // The File menu entry sits below the fold on short screens, so the same dialog
+  // gets a ribbon button in the File tab's Export group next to IFC4 / IFC2X3 / FRAG.
+  const ribbon = read("src/shell/ribbon.ts");
+  const hits = ribbon.match(/b\("file", "Views → CAD"/g) || [];
+  must(hits.length >= 2, `expected the button on every File tab definition, found ${hits.length}`);
+  must(/await import\("\.\.\/features\/export-cad-views"\)/.test(ribbon), "ribbon button does not open the export dialog");
+});
+t("File menu overlay stays inside the viewport and its columns scroll", () => {
+  // Regression: the overlay grew to its content height (~1190px) from a fixed 100px top,
+  // so on any viewport shorter than that the 2D Docs Zone items were clipped and unreachable.
+  const fm = read("src/shell/file-menu.ts");
+  must(/max-height:calc\(100vh - 112px\)/.test(fm), "menu overlay is not viewport-bounded");
+  must(/overflow-y:auto/.test(fm), "menu columns do not scroll");
+  const uses = fm.match(/\$\{MENU_MAX_H\}/g) || [];
+  must(uses.length >= 3, `viewport bound applied to only ${uses.length} of the overlay, left and right columns`);
+});
 t("CAD Insert tab: every new button has a ribbon entry AND a handler", () => {
   for (const id of ["blk-make", "blk-insert", "blk-file", "blk-write", "blk-lib", "blk-explode", "svg-import", "ins-field", "ins-table"]) {
     must(cad.includes(`data-a="${id}"`), `${id}: no ribbon button`);
