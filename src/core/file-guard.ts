@@ -127,7 +127,8 @@ export const DEFAULT_ZIP_LIMITS: ZipLimits = { maxEntries: 20000, maxEntryBytes:
 /**
  * ZIP central-directory audit WITHOUT inflating anything: entry count, declared sizes, compression ratio and path
  * safety (no `..`, absolute, drive-letter, backslash or NUL names). Declared sizes can lie; consumers must still
- * inflate with a limit. Handles ZIP64 EOCD markers conservatively (rejects: BCF/IFCZIP exports never need them).
+ * inflate with a limit. ZIP64 is read properly (end record, locator, per-entry 0x0001 extra field), so an archive
+ * whose entries or totals exceed 4 GiB is audited on its real sizes instead of being refused.
  */
 export function guardZipDirectory(bytes: Uint8Array, limits: ZipLimits = DEFAULT_ZIP_LIMITS): GuardResult {
   const n = bytes.length;
@@ -139,18 +140,54 @@ export function guardZipDirectory(bytes: Uint8Array, limits: ZipLimits = DEFAULT
     if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
   }
   if (eocd < 0) return bad("The archive has no central directory (corrupt or not a ZIP file).");
-  const entries = dv.getUint16(eocd + 10, true);
-  const cdSize = dv.getUint32(eocd + 12, true);
-  const cdOffset = dv.getUint32(eocd + 16, true);
-  if (entries === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) return bad("ZIP64 archives are not supported.");
+  let entries = dv.getUint16(eocd + 10, true);
+  let cdSize = dv.getUint32(eocd + 12, true);
+  let cdOffset = dv.getUint32(eocd + 16, true);
+  if (entries === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
+    // ZIP64: a large IFCZIP (or one entry past 4 GiB) stores the real counts in
+    // the ZIP64 end record, pointed at by a locator that sits just before the
+    // classic EOCD. Read them; the bounds below still apply to the real numbers.
+    const loc = eocd - 20;
+    if (loc < 0 || dv.getUint32(loc, true) !== 0x07064b50) return bad("The archive's ZIP64 locator is missing or malformed.");
+    const z64 = Number(dv.getBigUint64(loc + 8, true));
+    if (!Number.isSafeInteger(z64) || z64 < 0 || z64 + 56 > n) return bad("The archive's ZIP64 end record is out of range.");
+    if (dv.getUint32(z64, true) !== 0x06064b50) return bad("The archive's ZIP64 end record is malformed.");
+    entries = Number(dv.getBigUint64(z64 + 32, true));
+    cdSize = Number(dv.getBigUint64(z64 + 40, true));
+    cdOffset = Number(dv.getBigUint64(z64 + 48, true));
+    if (![entries, cdSize, cdOffset].every((v) => Number.isSafeInteger(v) && v >= 0)) {
+      return bad("The archive's ZIP64 sizes are not representable.");
+    }
+  }
   if (entries > limits.maxEntries) return bad(`The archive has ${entries} entries (limit ${limits.maxEntries}).`);
   if (cdOffset + cdSize > n) return bad("The archive's central directory is out of range.");
   let p = cdOffset, total = 0;
   for (let e = 0; e < entries; e++) {
     if (p + 46 > cdOffset + cdSize || dv.getUint32(p, true) !== 0x02014b50) return bad("The archive's central directory is malformed.");
-    const comp = dv.getUint32(p + 20, true), raw = dv.getUint32(p + 24, true);
+    let comp = dv.getUint32(p + 20, true), raw = dv.getUint32(p + 24, true);
     const nameLen = dv.getUint16(p + 28, true), extraLen = dv.getUint16(p + 30, true), cmtLen = dv.getUint16(p + 32, true);
     if (p + 46 + nameLen > n) return bad("The archive has a truncated entry name.");
+    if (raw === 0xffffffff || comp === 0xffffffff) {
+      // A ZIP64 entry keeps its real sizes in the 0x0001 extra field, in the
+      // order uncompressed then compressed, present only for the fields that
+      // hold 0xffffffff in the central directory.
+      const exStart = p + 46 + nameLen, exEnd = Math.min(n, exStart + extraLen);
+      let q = exStart, resolved = false;
+      while (q + 4 <= exEnd) {
+        const id = dv.getUint16(q, true), size = dv.getUint16(q + 2, true);
+        const data = q + 4;
+        if (data + size > exEnd) return bad("The archive has a malformed extra field.");
+        if (id === 0x0001) {
+          let d = data;
+          if (raw === 0xffffffff) { if (d + 8 > data + size) return bad("The archive's ZIP64 sizes are truncated."); raw = Number(dv.getBigUint64(d, true)); d += 8; }
+          if (comp === 0xffffffff) { if (d + 8 > data + size) return bad("The archive's ZIP64 sizes are truncated."); comp = Number(dv.getBigUint64(d, true)); d += 8; }
+          resolved = true;
+        }
+        q = data + size;
+      }
+      if (!resolved) return bad("A ZIP64 entry in the archive is missing its size record.");
+      if (![raw, comp].every((v) => Number.isSafeInteger(v) && v >= 0)) return bad("The archive's ZIP64 entry sizes are not representable.");
+    }
     let name = "";
     for (let k = 0; k < nameLen; k++) name += String.fromCharCode(bytes[p + 46 + k]);
     if (name.includes("\0") || name.includes("\\") || name.startsWith("/") || /^[A-Za-z]:/.test(name) || name.split("/").includes("..")) {
