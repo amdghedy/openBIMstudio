@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { enterWorkspaceFromLanding } from './entry';
 import { openPaletteWith } from './palette';
 
 /**
@@ -42,8 +43,7 @@ END-ISO-10303-21;
 
 async function enterPlatform(page: Page): Promise<void> {
   await page.goto('/');
-  await page.locator('#obs-hero-3d').click({ timeout: 30000 });
-  await expect(page.locator('.obs-home.is-open')).toHaveCount(0, { timeout: 15000 });
+  await enterWorkspaceFromLanding(page, '#obs-hero-3d');
 }
 
 /** Run a command palette entry: type a fragment, then click the exact row. */

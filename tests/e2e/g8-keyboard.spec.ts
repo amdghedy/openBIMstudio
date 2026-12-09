@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { enterWorkspaceFromLanding } from './entry';
 
 /**
  * G8 keyboard spec — Revit 2D keyboard conflicts (audit gap G8).
@@ -24,10 +25,7 @@ test('G8 keyboard: TR/TS/DI/CO/MI/AR/OF/SC/VG/TL work in the real app', async ({
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
 
   await page.goto('/');
-  const authoringCard = page.locator('.obs-workspace-card[data-workspace="authoring"]');
-  await expect(authoringCard).toBeVisible({ timeout: 30000 });
-  await authoringCard.click();
-  await expect(page.locator('.obs-home.is-open')).toHaveCount(0);
+  await enterWorkspaceFromLanding(page, '.obs-workspace-card[data-workspace="authoring"]');
   await expect(page.locator('.obs-ribbon')).toBeVisible({ timeout: 30000 });
 
   const authoring = () =>

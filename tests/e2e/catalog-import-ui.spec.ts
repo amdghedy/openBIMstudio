@@ -23,6 +23,7 @@
  * with a config pointing at a free port (see playwright.revit6.config.ts).
  */
 import { expect, test } from "@playwright/test";
+import { enterWorkspaceFromLanding } from './entry';
 
 test.setTimeout(300000); // the panel-handle wait alone takes ~124 s (120 s boot fallback)
 
@@ -46,9 +47,7 @@ const SHARED_PARAM_TEXT = [
 
 async function enterAuthoring(page: any) {
   await page.goto("/");
-  const card = page.locator('.obs-workspace-card[data-workspace="authoring"]');
-  await card.waitFor({ state: "visible", timeout: 90000 });
-  await card.click();
+  await enterWorkspaceFromLanding(page, '.obs-workspace-card[data-workspace="authoring"]');
   await page.waitForFunction(
     () => (window as any).__OBS_CTX__?.features?.authoring && document.querySelector("canvas"),
     undefined,

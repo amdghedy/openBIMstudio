@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { enterWorkspaceFromLanding } from './entry';
 
 // Revit parity Rank 6, item 3 — sketch-constraints browser proof.
 //
@@ -24,10 +25,7 @@ import { test, expect, type Page } from '@playwright/test';
 
 async function enterAuthoring(page: Page): Promise<void> {
   await page.goto('/');
-  const card = page.locator('.obs-workspace-card[data-workspace="authoring"]');
-  await expect(card).toBeVisible({ timeout: 90000 });
-  await card.click();
-  await expect(page.locator('.obs-home.is-open')).toHaveCount(0, { timeout: 15000 });
+  await enterWorkspaceFromLanding(page, '.obs-workspace-card[data-workspace="authoring"]');
   await expect(page.locator('canvas').first()).toBeVisible({ timeout: 90000 });
 }
 

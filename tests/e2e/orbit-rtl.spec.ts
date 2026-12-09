@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { enterWorkspaceFromLanding } from './entry';
 import zlib from 'node:zlib';
 import { openPaletteWith } from './palette';
 
@@ -9,7 +10,7 @@ test('Shift+drag orbit restores an upright camera and never applies more camera 
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
-  await page.locator('#obs-hero-3d').click({ timeout: 30000 });
+  await enterPlatform(page);
   await expect(page.locator('canvas').first()).toBeVisible({ timeout: 30000 });
   await page.waitForFunction(() => !!(window as any).__OBS_CTX__?.world?.camera?.controls, null, { timeout: 30000 });
 
@@ -93,17 +94,10 @@ async function waitForCanvasSettled(page: import('@playwright/test').Page): Prom
  * Same pattern as enterPlatform in import-timeout.spec.ts.
  */
 async function enterPlatform(page: import('@playwright/test').Page): Promise<void> {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      await page.locator('#obs-hero-3d').click({ timeout: 60000 });
-      break;
-    } catch (e) {
-      if ((await page.locator('.obs-home.is-open').count()) === 0) break;
-      if (attempt === 1) throw e;
-      await page.waitForTimeout(5000);
-    }
-  }
-  await expect(page.locator('.obs-home.is-open')).toHaveCount(0, { timeout: 15000 });
+  // The hero door obeys the queued-entry contract: a click taken while the app
+  // boots is acknowledged at once and entered at ready, so wait on the app's own
+  // ready signal instead of asserting the overlay closed inside a fixed window.
+  await enterWorkspaceFromLanding(page, '#obs-hero-3d');
 }
 
 test('editable grips show an open hand on hover and a closed hand while dragging, and the drag moves the vertex', async ({ page }) => {
@@ -172,7 +166,7 @@ test('Export > Views to CAD: dialog creates standard views and downloads real DX
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
-  await page.locator('#obs-hero-3d').click({ timeout: 30000 });
+  await enterPlatform(page);
   await page.waitForFunction(() => !!(window as any).__OBS_CTX__?.features?.authoring, null, { timeout: 30000 });
 
   // A wall so the views have something to draw.
@@ -241,7 +235,7 @@ test('3D export includes an imported IFC model, with the wall on layer A-WALL', 
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
-  await page.locator('#obs-hero-3d').click({ timeout: 30000 });
+  await enterPlatform(page);
   await expect.poll(() => page.evaluate(() => !!(window as any).__OBS_CTX__?.fragments), { timeout: 30000 }).toBe(true);
 
   // Drop the IFC file onto the viewport, as a user would.
@@ -321,7 +315,7 @@ test('PROFILE: orbit a 1,600-wall model with the CPU profiler on (prints the hot
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
-  await page.locator('#obs-hero-3d').click({ timeout: 30000 });
+  await enterPlatform(page);
   await expect.poll(() => page.evaluate(() => !!(window as any).__OBS_CTX__?.fragments), { timeout: 30000 }).toBe(true);
   const ifc = manyWallsIfc(40);
   await page.evaluate(async (text) => {
@@ -378,7 +372,7 @@ test('smooth navigation lowers the render resolution while dragging and restores
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
-  await page.locator('#obs-hero-3d').click({ timeout: 30000 });
+  await enterPlatform(page);
   await expect.poll(() => page.evaluate(() => !!(window as any).__OBS_CTX__?.world?.renderer?.three), { timeout: 30000 }).toBe(true);
   const ratio = () => page.evaluate(() => (window as any).__OBS_CTX__.world.renderer.three.getPixelRatio() as number);
   const before = await ratio();
@@ -400,7 +394,7 @@ test('Family sketch window: a parametric rectangle and a polygon with a hole cre
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
-  await page.locator('#obs-hero-3d').click({ timeout: 30000 });
+  await enterPlatform(page);
   await expect.poll(() => page.evaluate(() => !!(window as any).__OBS_CTX__?.features?.family), { timeout: 30000 }).toBe(true);
   const open = async () => {
     await openPaletteWith(page, 'Family sketch: new family');
@@ -452,7 +446,7 @@ test('Family sketch window: a parametric rectangle and a polygon with a hole cre
 // ---- 3D sectioning: does the Section Box really clip the model on screen?
 async function loadWallIfc(page: import('@playwright/test').Page): Promise<void> {
   await page.goto('/');
-  await page.locator('#obs-hero-3d').click({ timeout: 30000 });
+  await enterPlatform(page);
   await expect.poll(() => page.evaluate(() => !!(window as any).__OBS_CTX__?.fragments), { timeout: 30000 }).toBe(true);
   await page.evaluate(async (text) => {
     const host = (window as any).__OBS_CTX__.rightHost as HTMLElement;
@@ -878,7 +872,7 @@ test('PDF -> DWG: one step in the browser - real PDF in, real binary DWG downloa
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
-  await page.locator('#obs-hero-3d').click({ timeout: 30000 });
+  await enterPlatform(page);
   await expect.poll(() => page.evaluate(() => typeof (window as any).__OBS_CTX__?.features?.pdfToDwg?.run), { timeout: 30000 }).toBe('function');
   // A one-page vector PDF built in the page.
   const content = ['0 0 0 RG 1 w', '100 100 m 300 100 l 300 200 l S', '0 0 1 RG', '100 300 m 400 300 l S', 'BT /F1 12 Tf 100 500 Td (HELLO) Tj ET'].join('\n');
@@ -921,7 +915,7 @@ test('LIVE IFC LINK: writes edits to the linked file, never overwrites an outsid
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
-  await page.locator('#obs-hero-3d').click({ timeout: 30000 });
+  await enterPlatform(page);
   await expect.poll(() => page.evaluate(() => !!(window as any).__OBS_CTX__?.features?.liveIfcLink), { timeout: 30000 }).toBe(true);
   // An in-memory stand-in for the browser's file picker (the real one needs a human), driving the REAL link code.
   await page.evaluate(() => {
@@ -1143,7 +1137,7 @@ test('WALK MODE: walks up a staircase onto a raised landing without clipping thr
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
-  await page.locator('#obs-hero-3d').click({ timeout: 30000 });
+  await enterPlatform(page);
   await expect.poll(() => page.evaluate(() => !!(window as any).__OBS_CTX__?.fragments), { timeout: 30000 }).toBe(true);
   await page.evaluate(async (text) => {
     const host = (window as any).__OBS_CTX__.rightHost as HTMLElement;
@@ -1192,7 +1186,7 @@ test('WALK MODE: walks down the staircase from the landing, stepping down each r
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
-  await page.locator('#obs-hero-3d').click({ timeout: 30000 });
+  await enterPlatform(page);
   await expect.poll(() => page.evaluate(() => !!(window as any).__OBS_CTX__?.fragments), { timeout: 30000 }).toBe(true);
   await page.evaluate(async (text) => {
     const host = (window as any).__OBS_CTX__.rightHost as HTMLElement;
@@ -1306,7 +1300,7 @@ test('WALK MODE: climbs a full storey (18 risers, 3 m) to an upper deck', async 
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
-  await page.locator('#obs-hero-3d').click({ timeout: 30000 });
+  await enterPlatform(page);
   await expect.poll(() => page.evaluate(() => !!(window as any).__OBS_CTX__?.fragments), { timeout: 30000 }).toBe(true);
   await page.evaluate(async (text) => {
     const host = (window as any).__OBS_CTX__.rightHost as HTMLElement;
@@ -1572,7 +1566,7 @@ test('reference lines: the 3rd wall of a room closes square to the 1st, guides s
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
-  await page.locator('#obs-hero-3d').click({ timeout: 30000 });
+  await enterPlatform(page);
   await page.waitForFunction(() => !!(window as any).__OBS_CTX__?.features?.authoring && !!(window as any).__OBS_CTX__?.world?.camera?.three, null, { timeout: 30000 });
   // Look straight down so screen offsets map cleanly onto the ground.
   await page.evaluate(() => {
@@ -1629,7 +1623,7 @@ test('CAD viewer: SHX-styled text is drawn as thin strokes (lighter than the sam
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
-  await page.locator('#obs-hero-3d').click({ timeout: 30000 });
+  await enterPlatform(page);
   await expect.poll(() => page.evaluate(() => !!(window as any).__OBS_CTX__?.rightHost), { timeout: 30000 }).toBe(true);
   await page.evaluate((text) => {
     const host = (window as any).__OBS_CTX__.rightHost as HTMLElement;
@@ -1680,7 +1674,7 @@ test('reference lines: a new chain lines up with the end of a wall drawn earlier
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
-  await page.locator('#obs-hero-3d').click({ timeout: 30000 });
+  await enterPlatform(page);
   await page.waitForFunction(() => !!(window as any).__OBS_CTX__?.features?.authoring && !!(window as any).__OBS_CTX__?.world?.camera?.three, null, { timeout: 30000 });
   await page.evaluate(() => {
     const c = (window as any).__OBS_CTX__.world; const cam = c.camera.three;

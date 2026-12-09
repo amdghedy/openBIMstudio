@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { enterWorkspaceFromLanding } from './entry';
 
 /**
  * G10 — Properties palette Type Selector + dock-left (Revit 2D audit).
@@ -35,10 +36,7 @@ test('G10: wall Type Selector re-types the wall, Edit Type opens, palette docks 
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
 
   await page.goto('/');
-  const authoringCard = page.locator('.obs-workspace-card[data-workspace="authoring"]');
-  await expect(authoringCard).toBeVisible({ timeout: 30000 });
-  await authoringCard.click();
-  await expect(page.locator('.obs-home.is-open')).toHaveCount(0);
+  await enterWorkspaceFromLanding(page, '.obs-workspace-card[data-workspace="authoring"]');
   await expect(page.locator('.obs-ribbon')).toBeVisible({ timeout: 30000 });
 
   // ── Marker: this build (and only this build) exposes dockSide() ──
