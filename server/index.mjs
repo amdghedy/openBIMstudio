@@ -18,7 +18,7 @@ import {
   loadUsersFile, saveUsersFile, createUser, verifyUserToken, publicUser,
 } from "./users.mjs";
 import { issueShareToken, verifyShareToken, isShareRole, clampShareTtlMs, SHARE_TOKEN_DEFAULT_TTL_MS } from "./share-tokens.mjs";
-import { storeUploadStream, uploadDirUsageBytes, readUpload, sweepExpired } from "./upload-store.mjs";
+import { storeUploadStream, uploadDirUsageBytes, readUpload, sweepExpired, sweepTempFiles } from "./upload-store.mjs";
 import { findLastVerifiedBackup, quarantineFile, restoreBackup, snapshotOnLoad, writeJsonWithBackup } from "./backup.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -61,6 +61,10 @@ const projectsFile = path.join(dataDir, "projects.json");
 const roomsFile = path.join(dataDir, "rooms.json");
 const sharesFile = path.join(dataDir, "shares.json");
 const uploadsDir = path.join(dataDir, "uploads");
+// A rejected or interrupted upload could leave `<id>.tmp` behind (fixed in
+// storeUploadStream). Clear any a previous process left: nothing can be in
+// flight at boot, so every temp file here is litter.
+try { sweepTempFiles(uploadsDir); } catch { /* startup must not fail on litter */ }
 
 const PORT = Number(process.env.PORT || 4000);
 const HOST = CFG.host;
