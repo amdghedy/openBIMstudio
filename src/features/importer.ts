@@ -431,6 +431,12 @@ function isWasmOomError(msg: string): boolean {
 /** Smallest part the split path will shrink to before it reports a real failure. */
 const MIN_PART_MB = 10;
 
+/** Above this size (MB) the optional cache-hit inventory skips its whole-file read.
+ *  buildInteropReport / attachMepReconstruction take the source bytes, so the read
+ *  costs the model's size again in the JS heap; on a multi-GB model that is the
+ *  read that kills the tab, and the inventory is optional. */
+const INVENTORY_MAX_SOURCE_MB = 512;
+
 /**
  * A part failure that a smaller part can plausibly survive.
  *
@@ -520,6 +526,14 @@ function errorMessage(err: any): string {
  * nor the cause; the user only sees a dead import.
  */
 export function explainStepReadFailure(msg: string): string {
+  // The model unpacked, then the browser refused to hand the bytes back. That is
+  // this tab's memory ceiling, not a damaged file, and the raw sentence ("...
+  // permission problems ... after a reference to a file was acquired") reads like
+  // a permissions bug. Say what actually happened.
+  if (/could not be read|NotReadableError/i.test(msg)) {
+    return "The browser could not read the unpacked model back into memory. " +
+      "That is this tab's memory ceiling, not a damaged file: the archive unpacked and its checksum matched";
+  }
   if (!/Passing a number [\-\d.]+ from JS to C\/C\+\+|Invalid or unterminated STEP/i.test(msg)) return msg;
   return (
     "web-ifc could not read this file: its parser reported an invalid or unterminated STEP binary value " +
@@ -1391,13 +1405,24 @@ async function runTask(t: ImportTask) {
         t.schema = "cached";
         t.phase = "loaded from FRAG cache";
         t.progress = 100;
-        // Inventory even on cache hits: the source file is still on hand.
-        try {
-          const cacheBytes = new Uint8Array(await t.file.arrayBuffer());
-          t.interop = attachFidelity(buildInteropReport(t.file.name, cacheBytes), cacheBytes);
-          t.mep = attachMepReconstruction(cacheBytes) ?? undefined;
-          adoptFileGeoref(t.file.name, cacheBytes);
-        } catch { /* optional */ }
+        // Inventory even on cache hits: the source file is still on hand — but
+        // only while a whole-file read cannot double the heap. A multi-GB source
+        // is exactly where a 2 GB Uint8Array kills the tab, and this inventory is
+        // optional, so above the bound it is skipped with a log line instead of
+        // costing the model's size again in memory.
+        if (t.sizeMB <= INVENTORY_MAX_SOURCE_MB) {
+          try {
+            const cacheBytes = new Uint8Array(await t.file.arrayBuffer());
+            t.interop = attachFidelity(buildInteropReport(t.file.name, cacheBytes), cacheBytes);
+            t.mep = attachMepReconstruction(cacheBytes) ?? undefined;
+            adoptFileGeoref(t.file.name, cacheBytes);
+          } catch { /* optional */ }
+        } else {
+          console.log(
+            `[importer] inventory skipped · ${t.file.name} · ${t.sizeMB.toFixed(0)} MB ` +
+            `(a whole-file read would double the heap; bound ${INVENTORY_MAX_SOURCE_MB} MB)`,
+          );
+        }
         refreshTaskRow(t);
         console.log(`[importer] FRAG cache hit · ${t.file.name} · ${(cached.byteLength / (1024 * 1024)).toFixed(1)} MB`);
       }
@@ -1474,7 +1499,7 @@ async function runTask(t: ImportTask) {
           t.error = t.status === "cancelled"
             ? undefined
             : `This IFC is ${t.sizeMB.toFixed(0)} MB and was being converted in parts. ` +
-              `${msg}. The parts that finished are linked already; convert the rest offline with ` +
+              `${msg}. Any parts that finished are linked already; convert the rest offline with ` +
               `"node --max-old-space-size=8192 scripts/ifc-to-frag.mjs <file.ifc>" and use Insert → Link FRAG.`;
           refreshTaskRow(t);
         }

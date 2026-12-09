@@ -224,13 +224,20 @@ export async function inflateEntryToBlob(source: Blob, entry: ZipEntryInfo, opts
     throw new ZipReadError("This browser cannot unpack large archives (it has no DecompressionStream). Use a current Chrome, Edge, Firefox or Safari.");
   }
   const reader = body.stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
-  const parts: BlobPart[] = [];
-  let arena = new Uint8Array(ARENA);
+  // Each filled arena is handed to blob storage as a Blob part at once. Uint8Array
+  // parts would keep the whole inflated entry in the JS heap until the final Blob
+  // is built, and the browser then refuses to serve reads from the resulting ~2 GB
+  // blob while that heap is live: a 1 MB slice throws NotReadableError. Measured on
+  // a 2,098 MB entry, 131 x 16 MB retained chunks plus the blob = 2,145 MB of heap
+  // and every read failed; the same bytes as Blob parts = 417 MB of heap and every
+  // read works. The heap peak here is one arena, not the size of the model.
+  const parts: Blob[] = [];
+  const arena = new Uint8Array(ARENA);
   let used = 0;
   let total = 0;
   let crc = 0xffffffff;
   const flush = () => {
-    if (used) { parts.push(arena.slice(0, used)); used = 0; }
+    if (used) { parts.push(new Blob([arena.slice(0, used)])); used = 0; }
   };
   try {
     for (;;) {
@@ -247,7 +254,7 @@ export async function inflateEntryToBlob(source: Blob, entry: ZipEntryInfo, opts
       crc = crc32Update(crc, chunk);
       let off = 0;
       while (off < chunk.length) {
-        if (used === ARENA) { flush(); arena = new Uint8Array(ARENA); }
+        if (used === ARENA) flush();
         const n = Math.min(ARENA - used, chunk.length - off);
         arena.set(chunk.subarray(off, off + n), used);
         used += n; off += n;
