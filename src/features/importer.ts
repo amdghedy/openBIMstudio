@@ -1,7 +1,7 @@
 import { preflightStep, parseStepHeader } from "../modules/ifc-semantics/step-preflight";
 import { assertValidStepPreflightResult, assertValidStepFileHeader } from "../core/safeLoad";
 import { assertFileAllowed, guardSize, guardZipDirectory, DEFAULT_ZIP_LIMITS } from "../core/file-guard";
-import { inflateZipEntryWithLimit, remainingInflateBudget } from "../modules/ifc-semantics/zip-inflate";
+import { inflateZipEntryToBlob, remainingInflateBudget } from "../modules/ifc-semantics/zip-inflate";
 import { checkHeapBeforeConversion, readHeapMB } from "../modules/ifc-semantics/heap-budget";
 import { splitIfcParts, blobSource, bytesSource } from "../modules/ifc-semantics/ifc-splitter";
 import { prefetch } from "../modules/ifc-semantics/async-prefetch";
@@ -175,8 +175,8 @@ export type IfcSettings = {
   maxSizeMB: number;
   /**
    * Soft ceiling for in-browser web-ifc conversion. Files above this are
-   * attempted with a clear warning, never blocked (the only hard bound is the
-   * splitter's 4 GiB 32-bit offset ceiling). The default 2500 MB is the user-facing
+   * attempted with a clear warning, never blocked (the splitter indexes with 40-bit
+   * offsets, so there is no 4 GiB ceiling). The default 2500 MB is the user-facing
    * "link IFC up to ~2.5 GB / multi-GB with unsafe or FRAG path" contract.
    * Multi-hundred-MB IFCs may still OOM some devices —
    * the ceiling is the attempt bound, not a success promise;
@@ -1148,13 +1148,13 @@ export async function expandIfcSources(
         if (entryBudget <= 0) {
           throw new Error(`"${name}": the archive is too large when extracted (total limit ${DEFAULT_ZIP_LIMITS.maxTotalBytes / (1024 * 1024)} MB).`);
         }
-        const bytes = await inflateZipEntryWithLimit(entry as any, entryBudget, path);
-        if (!bytes.byteLength) {
+        const blob = await inflateZipEntryToBlob(entry as any, entryBudget, path);
+        if (!blob.size) {
           console.warn(`[importer] empty IFC entry "${path}" in ${name}`);
           continue;
         }
-        // Blob avoids an extra full copy that `new File([uint8array])` can trigger.
-        const blob = new Blob([bytes as BlobPart], { type: "application/octet-stream" });
+        // The entry stays a Blob built from the stream's chunks: no contiguous
+        // buffer, so entries past the typed-array ceiling still open.
         const leaf = path.split("/").pop() || `${name.replace(/\.(ifczip|zip)$/i, "")}.ifc`;
         out.push(new File([blob], leaf, { type: "application/octet-stream", lastModified: file.lastModified }));
       }
@@ -1249,8 +1249,7 @@ function enqueueIfc(files: File | File[]) {
       status: "queued", progress: 0, phase: "waiting in queue", elapsedMs: 0,
     };
     if (sizeMB > ifcSettings.maxSizeMB) {
-      // No blocking size gate: warn and attempt anyway. The only hard bound
-      // left is technical (the splitter indexes with 32-bit offsets, 4 GiB).
+      // No blocking size gate: warn and attempt anyway.
       t.phase = `⚠️ ${sizeMB.toFixed(0)} MB — above the ${ifcSettings.maxSizeMB} MB settings bound, attempting anyway`;
     } else if (sizeMB > ifcSettings.browserSafeMaxMB && !ifcSettings.allowUnsafeLargeIfc) {
       // Do not pre-skip: runTask checks FRAG cache first (Convert & link may have filled it).
@@ -1845,7 +1844,7 @@ settingsBox.innerHTML = `
     <label style="display:grid;gap:2px">Browser-safe conversion limit (MB)
       <input id="ifcSafeMax" type="number" min="10" style="${inpCss}">
 <<<<<<< ship/ifc-limits-open2
-      <span style="opacity:.65;font-size:10px">Above this the import warns and attempts anyway — nothing is blocked by size. Default 2500 MB — IFC up to ~2.5 GB is accepted, and larger files too (the only hard bound is technical: 4 GiB for the 32-bit splitter offsets). A model too large for this tab to convert in one pass is split into parts and linked as each part lands, so a 130 MB model opens in 2 parts instead of crashing the tab. Honest caveat: what runs out is the browser's memory, not this setting. Measured on this site with a dense test model (one wall per ~400 bytes of IFC): 130 MB opened in 2 parts; 188 MB killed the tab during the second part, twice in a row. A part that fails with a timeout is retried at half the size, but a tab crash cannot be caught. For a dense model near or above ~130 MB, Convert &amp; link once (FRAG cache) or an offline .frag is the reliable path.</span>
+      <span style="opacity:.65;font-size:10px">Above this the import warns and attempts anyway — nothing is blocked by size. Default 2500 MB — IFC up to ~2.5 GB is accepted, and larger files too (there is no size ceiling: the splitter indexes past 4 GiB). A model too large for this tab to convert in one pass is split into parts and linked as each part lands, so a 130 MB model opens in 2 parts instead of crashing the tab. Honest caveat: what runs out is the browser's memory, not this setting. Measured on this site with a dense test model (one wall per ~400 bytes of IFC): 130 MB opened in 2 parts; 188 MB killed the tab during the second part, twice in a row. A part that fails with a timeout is retried at half the size, but a tab crash cannot be caught. For a dense model near or above ~130 MB, Convert &amp; link once (FRAG cache) or an offline .frag is the reliable path.</span>
 
 =======
       <span style="opacity:.65;font-size:10px">Above this, IFC needs Convert &amp; link or "Allow unsafe large IFC". Default 2500 MB — IFC up to ~2.5 GB is accepted, and up to the 8192 MB hard bound with the unsafe flag on. A model too large for this tab to convert in one pass is split into parts and linked as each part lands, so a 130 MB model opens in 2 parts instead of crashing the tab. Honest caveat: what runs out is the browser's memory, not this setting. Measured on this site with a dense test model (one wall per ~400 bytes of IFC): 130 MB opened in 2 parts; 188 MB killed the tab during the second part, twice in a row. A part that fails with a timeout is retried at half the size, but a tab crash cannot be caught. For a dense model near or above ~130 MB, Convert &amp; link once (FRAG cache) or an offline .frag is the reliable path.</span>
@@ -2398,8 +2397,7 @@ export async function convertIfcToFragBytes(
   }
 
   if (sizeMB > ifcSettings.maxSizeMB) {
-    // Warn, never block: the only hard bound left is the splitter's 32-bit
-    // offset ceiling (4 GiB), enforced in ifc-splitter.ts.
+    // Warn, never block: nothing here refuses a file on size.
     console.warn(
       `[ifc→frag] ${file.name} is ${sizeMB.toFixed(0)} MB, above the ${ifcSettings.maxSizeMB} MB settings bound; attempting anyway.`,
     );
