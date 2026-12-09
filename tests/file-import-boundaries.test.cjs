@@ -243,10 +243,18 @@ t("importer: IFCZIP size guard precedes the full read; convert path guards + pre
   assert.ok(task.indexOf('assertFileAllowed("ifc", t.file.name, t.file.size)') >= 0);
   assert.ok(task.indexOf('assertFileAllowed("ifc", t.file.name, t.file.size)') < task.indexOf("t.file.arrayBuffer()"));
 });
-t("file-interop: ZIP audit precedes JSZip; geojson/solid/mesh size guards precede reads; restoreAux is bounded", () => {
+t("file-interop: the ZIP branch delegates to the guarded unpack; geojson/solid/mesh size guards precede reads; restoreAux is bounded", () => {
   const src = read("src/features/file-interop.ts");
-  assert.ok(src.indexOf("guardZipDirectory(zipBytes)") < src.indexOf("JSZip.loadAsync(zipBytes)"));
-  assert.ok(src.indexOf('guardSize("ifc", file.size)') < src.indexOf("JSZip.loadAsync(zipBytes)"));
+  // The IFCZIP branch used to inflate here with its own copy of the guard. It now
+  // hands the archive to the single guarded path in importer.ts (size bound,
+  // central-directory audit, byte-counted inflate into Blobs), so this module must
+  // not reach JSZip at all — the ordering invariant lives where the inflate lives.
+  assert.ok(!src.includes("JSZip.loadAsync"), "file-interop does not inflate a ZIP itself");
+  const zipBranch = sliceFn(src, 'if (e === "ifczip"', 'if (file.name.endsWith(".obs.json")');
+  assert.ok(zipBranch.includes("expandIfcSources("), "the IFCZIP branch delegates to expandIfcSources");
+  const imp = read("src/features/importer.ts");
+  assert.ok(imp.indexOf("guardZipDirectory(zipBytes)") < imp.indexOf("JSZip.loadAsync("), "the audit precedes JSZip in the one unpack path");
+  assert.ok(imp.indexOf('guardSize("ifc", file.size)') < imp.indexOf("file.arrayBuffer()"), "the archive size bound precedes the whole-archive read");
   const geo = sliceFn(src, 'if (e === "geojson"', 'if (e === "step"');
   assert.ok(geo.indexOf('guardSize(') < geo.indexOf("file.arrayBuffer()"));
   const solid = sliceFn(src, 'if (e === "step"', 'if (e === "dbf"');
