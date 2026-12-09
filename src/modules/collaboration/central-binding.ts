@@ -246,6 +246,8 @@ export class CentralBinding {
   private pushRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private pushing = false;
   private applyingRemote = false;
+  /** Newest central state that arrived while a remote apply was running; applied right after it. */
+  private pendingRemoteState: CentralState | null = null;
   private unsubLocal: (() => void) | null = null;
   private unregisterGuard: (() => void) | null = null;
   private statusListeners = new Set<(s: CentralBindingStatus) => void>();
@@ -401,6 +403,7 @@ export class CentralBinding {
 
   async leave(): Promise<void> {
     this.joined = false;
+    this.pendingRemoteState = null;
     this.roomId = "";
     this.client.stop();
     this.emitStatus();
@@ -672,7 +675,12 @@ export class CentralBinding {
   /** Apply a fresh central state to the local model (SSE / fetchState). */
   async applyRemoteState(state: CentralState): Promise<void> {
     if (!this.joined) return;
-    if (this.applyingRemote) return;
+    if (this.applyingRemote) {
+      // Do NOT drop it: a second SSE update (e.g. a property edit right after another) can land while the first
+      // is still being applied, and nothing re-sends it. States are full snapshots, so the newest one wins.
+      this.pendingRemoteState = state;
+      return;
+    }
     this.applyingRemote = true;
     try {
       // Remote deletes: known elements absent from the state are gone.
@@ -706,6 +714,9 @@ export class CentralBinding {
       this.emitStatus();
     } finally {
       this.applyingRemote = false;
+      const next = this.pendingRemoteState;
+      this.pendingRemoteState = null;
+      if (next && this.joined) void this.applyRemoteState(next);
     }
   }
 
