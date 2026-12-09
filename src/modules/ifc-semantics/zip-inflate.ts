@@ -125,6 +125,82 @@ export async function inflateZipEntryWithLimit(
   throw new Error(`IFC archive entry "${entryName}" cannot be inflated (no stream or async API).`);
 }
 
+/**
+ * Same byte-counted inflate as `inflateZipEntryWithLimit`, but the result is a
+ * Blob assembled from the stream's chunks. No single contiguous buffer is ever
+ * allocated, so an entry larger than the engine's typed-array ceiling (about
+ * 2 GiB in some browsers) and the extra full copy a Uint8Array needs are both
+ * avoided; the browser can keep large Blobs on disk.
+ */
+export async function inflateZipEntryToBlob(
+  entry: ZipEntryLike,
+  maxBytes: number,
+  entryName = entry.name ?? "entry",
+): Promise<Blob> {
+  if (typeof entry.internalStream !== "function") {
+    const bytes = await inflateZipEntryWithLimit(entry, maxBytes, entryName);
+    return new Blob([bytes as BlobPart], { type: "application/octet-stream" });
+  }
+  return new Promise<Blob>((resolve, reject) => {
+    let total = 0;
+    let settled = false;
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+    let helper: ReturnType<NonNullable<ZipEntryLike["internalStream"]>>;
+    try {
+      helper = entry.internalStream!("uint8array");
+    } catch (e) {
+      fail(e instanceof Error ? e : new Error(String(e)));
+      return;
+    }
+    // Fold small chunks into ~64 MiB Blobs as they arrive so the live array of
+    // JS buffers stays short and the browser can move the bytes out of the heap.
+    const FOLD = 64 * 1024 * 1024;
+    let pending: Uint8Array[] = [];
+    let pendingBytes = 0;
+    const blobs: Blob[] = [];
+    const fold = () => {
+      if (!pending.length) return;
+      blobs.push(new Blob(pending as BlobPart[], { type: "application/octet-stream" }));
+      pending = [];
+      pendingBytes = 0;
+    };
+    helper
+      .on("data", (data: Uint8Array) => {
+        if (settled) return;
+        const bytes = data instanceof Uint8Array ? data : new Uint8Array(data as any);
+        total += bytes.byteLength;
+        if (total > maxBytes) {
+          try { helper.pause(); } catch { /* */ }
+          pending = [];
+          blobs.length = 0;
+          fail(new Error(checkInflatedEntrySize(entryName, total, maxBytes) ?? "inflate limit exceeded"));
+          return;
+        }
+        pending.push(bytes);
+        pendingBytes += bytes.byteLength;
+        if (pendingBytes >= FOLD) fold();
+      })
+      .on("error", (err: any) => {
+        pending = [];
+        blobs.length = 0;
+        fail(err instanceof Error ? err : new Error(`Failed to inflate "${entryName}": ${String(err)}`));
+      })
+      .on("end", () => {
+        if (settled) return;
+        settled = true;
+        fold();
+        resolve(new Blob(blobs, { type: "application/octet-stream" }));
+      });
+    try { helper.resume(); } catch (e) {
+      fail(e instanceof Error ? e : new Error(String(e)));
+    }
+  });
+}
+
 /** Remaining per-entry budget once `alreadyInflatedBytes` of the archive total are spent. */
 export function remainingInflateBudget(
   maxEntryBytes: number,
