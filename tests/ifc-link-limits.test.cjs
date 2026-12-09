@@ -126,7 +126,7 @@ test("C2 settings render and input fallbacks use the new defaults", () => {
 });
 
 console.log("\nD. gates, guards and timeout all carry the raised numbers");
-test("D1 size gates warn and attempt instead of blocking (limits open; only the 4 GiB splitter bound is hard)", () => {
+test("D1 size gates warn and attempt instead of blocking (limits open; the splitter indexes past 4 GiB)", () => {
   assert.ok(importer.includes("if (sizeMB > ifcSettings.maxSizeMB) {"), "settings bound still read");
   assert.ok(importer.includes("if (sizeMB > ifcSettings.browserSafeMaxMB && !ifcSettings.allowUnsafeLargeIfc) {"), "safe bound still read");
   assert.ok(!importer.includes("skipped — too large for browser"), "no blocking skip remains");
@@ -155,8 +155,8 @@ test("D4 file-guard ceilings raised so the guard never blocks the link contract"
     assert.ok(m, `${kind} limit found`);
     assert.ok(Number(m[1]) >= 2300, `${kind} guard ${m[1]} MiB >= 2300 MiB`);
   }
-  assert.ok(/maxEntryBytes: 4095 \* MiB/.test(guard), "ZIP audit accepts a ~2.3 GB expanded IFCZIP entry (bound stays enforceable under the ZIP32 field ceiling)");
-  assert.ok(/maxTotalBytes: 4096 \* MiB/.test(guard), "ZIP total bound matches the per-entry bound");
+  assert.ok(/maxEntryBytes: 65536 \* MiB/.test(guard), "ZIP audit accepts any expanded IFCZIP entry up to the 64 GiB sanity bound");
+  assert.ok(/maxTotalBytes: 65536 \* MiB/.test(guard), "ZIP total bound matches the IFC sanity bound");
 });
 test("D5 IFCZIP expanded-payload gate reads browserSafeMaxMB", () => {
   assert.ok(importer.includes("if (totalMb > ifcSettings.browserSafeMaxMB) {"), "zip payload gate");
@@ -164,7 +164,7 @@ test("D5 IFCZIP expanded-payload gate reads browserSafeMaxMB", () => {
 
 console.log("\nF. P0-08 / P0-09 wiring — inflate limit, heap pre-check, single FRAG copy, streaming budget");
 test("F1 IFCZIP expansion inflates with a byte-counted limit, not entry.async()", () => {
-  assert.ok(importer.includes("inflateZipEntryWithLimit(entry as any, entryBudget, path)"), "byte-counted inflate");
+  assert.ok(importer.includes("inflateZipEntryToBlob(entry as any, entryBudget, path)"), "byte-counted inflate (streamed into a Blob)");
   assert.ok(!importer.includes('const bytes = await entry.async("uint8array");'), "unbounded entry.async() is gone from expandIfcSources");
   assert.ok(importer.includes("remainingInflateBudget("), "archive total is enforced on real inflated bytes");
 });
