@@ -44,10 +44,11 @@ export interface ZipAuditLimits {
 }
 
 /**
- * The splitter indexes the IFC text with 32-bit offsets (ifc-splitter.ts), so one IFC entry
- * cannot exceed 4 GiB - 1 today. That is the product bound for a single model, not a zip bound.
+ * The splitter indexes the IFC text with 40-bit offsets (ifc-splitter.ts), so it no longer
+ * bounds an entry at 4 GiB. This is the same 64 GiB sanity bound the file guard uses for an
+ * IFC: a number that cannot be a real model, not a product limit.
  */
-export const IFC_ENTRY_MAX_BYTES = 2 ** 32 - 1;
+export const IFC_ENTRY_MAX_BYTES = 64 * GiB;
 
 export const IFC_ARCHIVE_LIMITS: ZipAuditLimits = {
   maxEntries: 20000,
@@ -158,7 +159,7 @@ export function auditZipEntries(entries: ZipEntryInfo[], limits: ZipAuditLimits 
     }
     if (e.isDirectory) continue;
     if (e.uncompressedSize > limits.maxEntryBytes) {
-      return `"${e.name}" is ${(e.uncompressedSize / GiB).toFixed(2)} GiB when extracted, above the ${(limits.maxEntryBytes / GiB).toFixed(2)} GiB limit for one IFC model (the splitter indexes with 32-bit offsets).`;
+      return `"${e.name}" is ${(e.uncompressedSize / GiB).toFixed(2)} GiB when extracted, above the ${(limits.maxEntryBytes / GiB).toFixed(2)} GiB sanity bound for one IFC model.`;
     }
     total += e.uncompressedSize;
     if (total > limits.maxTotalBytes) return "The archive is too large when extracted.";
