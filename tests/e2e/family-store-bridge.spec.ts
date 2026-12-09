@@ -79,6 +79,11 @@ async function closeCreator(page: Page): Promise<void> {
 test("editor save appears in the panel and browser, persists once across reload", async ({
   page,
 }) => {
+  // This test boots the app twice (first entry, then entry after page.reload()),
+  // and each entry now waits for the app's own ready signal. Per-test budget =
+  // 2 boots x the 60 s boot budget + the editor steps, sized to the number of
+  // boots rather than a blanket bump. Only this spec is changed.
+  test.setTimeout(150000);
   const errors: string[] = [];
   page.on("pageerror", (err) => errors.push(String(err)));
 
