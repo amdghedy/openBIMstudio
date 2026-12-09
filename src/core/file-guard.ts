@@ -118,12 +118,11 @@ export function guardXmlText(text: string): GuardResult {
 }
 
 export interface ZipLimits { maxEntries: number; maxEntryBytes: number; maxTotalBytes: number; maxRatio: number }
-// maxEntryBytes sits just below the ZIP32 uint32 field ceiling so the bound
-// stays enforceable across the whole ZIP32 size domain, and above the
-// importer's 8192 MB acceptance bound: a 700 MB IFCZIP legitimately expands
-// to a ~2.3 GB STEP entry, and the audit must not reject what the import
-// queue accepts.
-export const DEFAULT_ZIP_LIMITS: ZipLimits = { maxEntries: 20000, maxEntryBytes: 4095 * MiB, maxTotalBytes: 4096 * MiB, maxRatio: 1000 };
+// The entry and total bounds equal the IFC sanity bound (64 GiB): the audit
+// must never refuse a model the importer accepts. A ZIP32 central directory
+// cannot declare an entry above 4 GiB, so for such entries the real guards
+// are the byte-counted inflate and the compression-ratio check below.
+export const DEFAULT_ZIP_LIMITS: ZipLimits = { maxEntries: 20000, maxEntryBytes: 65536 * MiB, maxTotalBytes: 65536 * MiB, maxRatio: 1000 };
 
 /**
  * ZIP central-directory audit WITHOUT inflating anything: entry count, declared sizes, compression ratio and path
