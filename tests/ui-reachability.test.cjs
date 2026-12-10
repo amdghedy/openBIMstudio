@@ -479,4 +479,77 @@ t("Tooltips: the English title attributes are translated", () => {
   }
 });
 
+t("Labels: the last English ribbon labels are translated", () => {
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const ribbon = read("src/shell/ribbon.ts");
+  const hand = [
+    ["View RVT Model", "عرض نموذج RVT"],
+    ["RVT Model Browser", "مستعرض نموذج RVT"],
+    ["Selection & Snapping", "التحديد والالتقاط"],
+    ["Curves", "المنحنيات"],
+    ["Import EPD", "استيراد EPD"],
+    ["P6 Planning", "تخطيط P6"],
+    ["BOQ", "جدول الكميات"],
+  ];
+  for (const [en, ar] of hand) {
+    must(ribbon.includes(`"${en}"`), `the ribbon no longer builds a "${en}" label, update this guard`);
+    must(arBlock.includes(`"${en}": "${ar}"`), `Arabic dictionary should read ${en} as ${ar}`);
+  }
+});
+
+t("Architecture tab: every tooltip has an Arabic entry", () => {
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const strings = [
+    "Add a 1.2 m wainscot panel to the selected walls",
+    "Add a 100 mm baseboard to the selected walls (both faces)",
+    "Add a crown moulding at the top of the selected walls",
+    "Align modeling tool",
+    "Array modeling tool",
+    "Ceiling (CL)",
+    "Column (CM)",
+    "Comp modeling tool",
+    "Convert a conceptual mass into native walls, floors and roof",
+    "Copy modeling tool",
+    "Curtain Wall (CW)",
+    "Cut a 10 mm groove into the selected straight walls",
+    "Delete (Del)",
+    "Door (DR)",
+    "Edit the selected adaptive component's placement points and profile; regenerate its native geometry",
+    "Extend modeling tool",
+    "Floor (SL)",
+    "Grid (GR)",
+    "Host a family instance on a wall or a face — it follows the host when the host moves",
+    "Level (LV)",
+    "Mirror modeling tool",
+    "Model Group (GP)",
+    "Model Line modeling tool",
+    "Move (G)",
+    "Offset modeling tool",
+    "Place an opening on a wall — in Floor Plan click the wall, else the validated opening dialog (overlap checks, layer offsets)",
+    "Push/Pull (PU)",
+    "Railing (RA)",
+    "Ramp modeling tool",
+    "Ref plane modeling tool",
+    "Remove baseboards, cornices, wainscots and reveals from the selected walls",
+    "Roof (RF)",
+    "Room (RM)",
+    "Rotate (R)",
+    "Select (Esc)",
+    "Shaft modeling tool",
+    "Split modeling tool",
+    "Stair (ST)",
+    "Stair L-Shape placement tool — click points in the viewport (Esc cancels)",
+    "Stair U-Shape placement tool — click points in the viewport (Esc cancels)",
+    "Trim modeling tool",
+    "Wall (WA)",
+    "Window (WN)",
+  ];
+  const missing = strings.filter((en) => !arBlock.includes(`"${en}": "`));
+  must(missing.length === 0, `Arabic dictionary is missing ${missing.length} architecture tooltips: ${missing.slice(0, 5).join(" / ")}`);
+});
+
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`); process.exit(fail ? 1 : 0);

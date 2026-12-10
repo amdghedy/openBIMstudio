@@ -335,6 +335,102 @@ test('the ribbon tooltips read Arabic', async ({ page }) => {
   });
   expect(english, 'no title attribute should still be English').toEqual([]);
 });
+
+// The last English labels in the ribbon: three on File, one on Edit, three on
+// the 5D tab, and the P6 Planning group heading.
+test('the last English ribbon labels read Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  const open = async (name: string, word: string) => {
+    await page.locator('.obs-ribbon__tab', { hasText: name }).click();
+    await expect(page.locator('.obs-ribbon')).toContainText(word, { timeout: 20000 });
+  };
+  await open('ملف', 'عرض نموذج RVT');
+  await expect(page.locator('.obs-ribbon')).toContainText('مستعرض نموذج RVT');
+  await open('تحرير', 'التحديد والالتقاط');
+  await open('بُعْد س', 'المنحنيات');
+  await expect(page.locator('.obs-ribbon')).toContainText('استيراد EPD');
+  await expect(page.locator('.obs-ribbon')).toContainText('تخطيط P6');
+  await expect(page.locator('.obs-ribbon')).toContainText('جدول الكميات');
+});
+
+// The Architecture tab carries 43 English tooltips while its buttons already
+// read Arabic. A tooltip is a title attribute, so the sweep has to look there.
+test('the Architecture tab tooltips read Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  await page.locator('.obs-ribbon__tab', { hasText: 'معماري' }).click();
+  await expect(page.locator('.obs-ribbon')).toContainText('جدار ستائري', { timeout: 20000 });
+
+  // The sweep has to be looking at something: the tab carries dozens of
+  // tooltips, so a handful would mean the selector stopped matching.
+  const titles = await page.locator('.obs-ribbon [title]').count();
+  expect(titles, 'the Architecture tab should carry tooltips').toBeGreaterThan(20);
+
+  const english = await page.evaluate((list: string[]) => {
+    const want = new Set(list);
+    return [...document.querySelectorAll('.obs-ribbon [title]')]
+      .map((e) => e.getAttribute('title') || "")
+      .filter((t) => want.has(t));
+  }, [
+  "Add a 1.2 m wainscot panel to the selected walls",
+  "Add a 100 mm baseboard to the selected walls (both faces)",
+  "Add a crown moulding at the top of the selected walls",
+  "Align modeling tool",
+  "Array modeling tool",
+  "Ceiling (CL)",
+  "Column (CM)",
+  "Comp modeling tool",
+  "Convert a conceptual mass into native walls, floors and roof",
+  "Copy modeling tool",
+  "Curtain Wall (CW)",
+  "Cut a 10 mm groove into the selected straight walls",
+  "Delete (Del)",
+  "Door (DR)",
+  "Edit the selected adaptive component's placement points and profile; regenerate its native geometry",
+  "Extend modeling tool",
+  "Floor (SL)",
+  "Grid (GR)",
+  "Host a family instance on a wall or a face — it follows the host when the host moves",
+  "Level (LV)",
+  "Mirror modeling tool",
+  "Model Group (GP)",
+  "Model Line modeling tool",
+  "Move (G)",
+  "Offset modeling tool",
+  "Place an opening on a wall — in Floor Plan click the wall, else the validated opening dialog (overlap checks, layer offsets)",
+  "Push/Pull (PU)",
+  "Railing (RA)",
+  "Ramp modeling tool",
+  "Ref plane modeling tool",
+  "Remove baseboards, cornices, wainscots and reveals from the selected walls",
+  "Roof (RF)",
+  "Room (RM)",
+  "Rotate (R)",
+  "Select (Esc)",
+  "Shaft modeling tool",
+  "Split modeling tool",
+  "Stair (ST)",
+  "Stair L-Shape placement tool — click points in the viewport (Esc cancels)",
+  "Stair U-Shape placement tool — click points in the viewport (Esc cancels)",
+  "Trim modeling tool",
+  "Wall (WA)",
+  "Window (WN)"
+  ]);
+  expect(english, 'no Architecture tooltip should still be English').toEqual([]);
+});
 // The View tab is the largest surface in the ribbon. The generated catalogue
 // already carried most of it; these seven labels never existed anywhere, so
 // the tab rendered them in English among Arabic neighbours.
