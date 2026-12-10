@@ -177,6 +177,7 @@ function drawEntity(parent: SVGGElement, e: SceneEntity, viewScale: number): voi
       el.setAttribute("x2", String(e.x2));
       el.setAttribute("y2", String(-e.z2));
       applyStroke(el, e.stroke, viewScale);
+      if (e.source) el.setAttribute("data-source", e.source);
       parent.appendChild(el);
       break;
     }
@@ -189,6 +190,7 @@ function drawEntity(parent: SVGGElement, e: SceneEntity, viewScale: number): voi
         el.setAttribute("fill-opacity", String(e.fill.opacity));
       } else el.setAttribute("fill", "none");
       applyStroke(el, e.stroke, viewScale);
+      if (e.source) el.setAttribute("data-source", e.source);
       parent.appendChild(el);
       break;
     }
@@ -206,6 +208,7 @@ function drawEntity(parent: SVGGElement, e: SceneEntity, viewScale: number): voi
       el.setAttribute("d", `M ${x0} ${y0} A ${r} ${r} 0 ${large} ${sweep} ${x1} ${y1}`);
       el.setAttribute("fill", "none");
       applyStroke(el, e.stroke, viewScale);
+      if (e.source) el.setAttribute("data-source", e.source);
       parent.appendChild(el);
       break;
     }
@@ -217,6 +220,7 @@ function drawEntity(parent: SVGGElement, e: SceneEntity, viewScale: number): voi
       el.setAttribute("fill", e.fill ? e.fill.color : "none");
       if (e.fill) el.setAttribute("fill-opacity", String(e.fill.opacity));
       applyStroke(el, e.stroke, viewScale);
+      if (e.source) el.setAttribute("data-source", e.source);
       parent.appendChild(el);
       break;
     }
@@ -289,6 +293,7 @@ function drawEntity(parent: SVGGElement, e: SceneEntity, viewScale: number): voi
       }
       el.setAttribute("stroke", e.color);
       el.setAttribute("stroke-width", "0");
+      if (e.source) el.setAttribute("data-source", e.source);
       parent.appendChild(el);
       break;
     }

@@ -16,11 +16,20 @@ t("names and aliases are unique across all commands", () => {
 });
 t("every command has a tool or an action", () => { for (const c of P.PLAN_COMMANDS) assert.ok(!!c.tool !== !!c.action, c.name); });
 t("the default shortcut sequences resolve to the same tools", () => {
-  const map = { wa: "wall", sl: null, cm: "column", bm: "beam", br: "brace", ts: "truss", ft: "footing", sf: "strip", du: "duct", pp: "pipe", dr: "door", wn: "window" };
+  const map = { wa: "wall", sl: "split", cm: "column", bm: "beam", br: "brace", ts: "truss", ft: "footing", sf: "strip", du: "duct", pp: "pipe", dr: "door", wn: "window" };
   for (const [k, tool] of Object.entries(map)) if (tool) assert.strictEqual(P.resolveCommand(k).command.tool, tool, k);
-  // G8: TR is Trim/Extend now, not a plan place command — the plan command
-  // line falls back to the shortcut registry for it (see runPlanCommand).
-  assert.strictEqual(P.resolveCommand("tr"), null, "TR must not resolve to Truss");
+  // R5: TR is Trim now (not a plan place command, and not the shortcut
+  // fallback the old comment claimed — no "tr" shortcut ever existed).
+  assert.strictEqual(P.resolveCommand("tr").command.tool, "trim", "TR must resolve to Trim");
+});
+t("R5 modify verbs resolve to their plan tools", () => {
+  const map = { co: "copy", mi: "mirror", ro: "rotate", aln: "align", tr: "trim", ex: "extend", sl: "split", o: "offset", ar: "array", arr: "array-radial" };
+  for (const [k, tool] of Object.entries(map)) assert.strictEqual(P.resolveCommand(k).command.tool, tool, k);
+  for (const name of ["COPY", "MIRROR", "ROTATE", "ALIGN", "TRIM", "EXTEND", "SPLIT", "OFFSET", "ARRAY", "ARRAYRADIAL"]) {
+    const c = P.PLAN_COMMANDS.find((x) => x.name === name);
+    assert.ok(c, `${name} missing from PLAN_COMMANDS`);
+    assert.strictEqual(c.group, "Modify", `${name} must be in the Modify group`);
+  }
 });
 t("resolve is case-insensitive and keeps the argument", () => {
   assert.strictEqual(P.resolveCommand("wall").command.name, "WALL");

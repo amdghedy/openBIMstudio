@@ -72,7 +72,8 @@ import { buildAutoDimensions, buildRangeDimension } from "../modules/views/auto-
 import { resolveElementRef } from "../modules/views/element-snap-points";
 import { getNorthState, onNorthChanged, planRotationDeg, setNorthState, formatNorthAngle } from "../modules/north/north";
 import { edgeMidpoint, insertVertex, removeVertex, moveVertex, isValidBoundary } from "../modules/views/boundary-edit";
-import { toolState } from "../modules/views/tools";
+import { toolState, type ActiveTool } from "../modules/views/tools";
+import { verbForTool, PLAN_MODIFY_VERBS } from "../modules/plan/plan-modify";
 import { findPlanSnap as findPlanFeatureSnap, snapSvgMarkup, type PlanSnapHit } from "../modules/views/plan-snap";
 import { resolveDoubleClickAction } from "../modules/double-click/double-click-dispatch";
 import {
@@ -4778,7 +4779,7 @@ canvasWrap.addEventListener("contextmenu", (e) => {
   window.addEventListener("pointerdown", close, true);
 });
 
-canvasWrap.addEventListener("mousedown", (e) => {
+canvasWrap.addEventListener("mousedown", async (e) => {
   if (e.button !== 0) return;
   // G14: a click abandons any half-typed override key sequence.
   clearPlanOverrideKeyBuffer();
@@ -4791,11 +4792,19 @@ canvasWrap.addEventListener("mousedown", (e) => {
   // such a tool is active, mirroring the Views panel's contract (world coords
   // + world tolerance, feedback string back to the footer).
   if (toolState.active !== "select") {
-    const w = clientToWorld(e.clientX, e.clientY);
+    let w = clientToWorld(e.clientX, e.clientY);
     if (w) {
       const vb = svg.viewBox.baseVal;
       const tol = vb.width && svg.clientWidth ? (vb.width / svg.clientWidth) * 8 : 0.3;
-      const result = toolState.click(w.x, w.z, "", planViewScale, tol, "plan");
+      // R5: modify picks snap like every other plan pick (endpoints,
+      // centres, faces) — a Copy base point or a Trim boundary that lands
+      // a pixel off the element is useless. Annotation tools keep their
+      // raw picks (their own snap behaviour is unchanged).
+      if (verbForTool(toolState.active)) {
+        const sn = findPlanSnap(w.x, w.z);
+        if (sn) w = { x: sn.x, z: sn.z };
+      }
+      const result = await toolState.click(w.x, w.z, "", planViewScale, tol, "plan");
       if (result.newSectionViewId) {
         toolState.setTool("select");
         // The marker is drawn where annotations live: the Views-panel plan and
@@ -4816,6 +4825,13 @@ canvasWrap.addEventListener("mousedown", (e) => {
         // instead of on the next unrelated re-render.
         try { if (currentPlan) renderPlan(currentPlan); } catch { /* repaint is best-effort */ }
         try { window.dispatchEvent(new CustomEvent("obs-toast", { detail: { message: "Section created — its marker is drawn in the Views-panel plan; open the view from the Views panel", kind: "success" } })); } catch { /* */ }
+      } else if (result.modelChanged) {
+        // R5: a modify commit changed the model — re-render the plan from
+        // it (the history mutation also notifies the live sync, this is
+        // the synchronous refresh so the result is visible at once).
+        try { await regenerate(); } catch { /* */ }
+        toolHint.textContent = "Modify | Select · click · drag box · Ctrl add · Delete remove";
+        footerStatus(result.feedback ?? "Changed.");
       } else if (result.feedback) {
         footerStatus(`${result.feedback} · ${toolState.getHint()}`);
       }
@@ -6577,6 +6593,36 @@ export function setPlanToolFromRibbon(tool: string) {
     toolHint.textContent = "Modify | Select · click · drag box · Ctrl add · Delete remove";
     footerStatus("Select · ready · L?R window · R?L crossing");
     try { showWallOpts(false); } catch { /* */ }
+  } else if (verbForTool(tool)) {
+    // R5: the remaining plan modify verbs ride the Views-panel tool state
+    // machine — the plan canvas forwards picks to it (mousedown handler
+    // above), so one implementation serves both plan surfaces. Copy /
+    // Mirror / Rotate / Offset never reach here: the main canvas has its
+    // own working tools for them (#456/#459/#461/#463) in the branches
+    // above. planMode stays "select" — the tool state carries the mode,
+    // and Esc disarms it via cancelAllPlan below.
+    const verb = verbForTool(tool)!;
+    const meta = PLAN_MODIFY_VERBS.find((v) => v.verb === verb)!;
+    if (meta.needsSelection && !planSelectedIds.size) {
+      planMode = "select";
+      planChain = [];
+      planDrawStart = null;
+      canvasWrap.style.cursor = "default";
+      toolHint.textContent = "Modify | Select · click · drag box · Ctrl add · Delete remove";
+      footerStatus(`Select elements first, then ${meta.label}`);
+      try { showWallOpts(false); } catch { /* */ }
+      return;
+    }
+    toolState.setSelection([...planSelectedIds]);
+    toolState.setTool(tool as ActiveTool);
+    if (toolState.active !== tool) return; // refused (view-only / review)
+    planMode = "select";
+    planChain = [];
+    planDrawStart = null;
+    canvasWrap.style.cursor = "crosshair";
+    toolHint.textContent = `Modify | ${meta.label} · ${toolState.getHint()}`;
+    footerStatus(toolState.getHint());
+    try { showWallOpts(false); } catch { /* */ }
   } else if (tool === "move") {
     planMode = "move";
     planCopyArmed = false;
@@ -6730,7 +6776,7 @@ export function cancelAllPlan(): boolean {
     planMode === "region" || planMode !== "select" || planChain.length > 0 || !!planDrawStart || !!planTypedLength ||
     planDimChainPts.length > 0 || !!planAutoPick?.p1 || !!planAutoPick?.p2 || !!planDimStartRef ||
     !!planDimSeg1 || !!planDimPendingRefs || planBoxDragging || planMoveDragging || !!planDimDrag || !!planAnnoDrag ||
-    !!regionDraft?.pts.length;
+    !!regionDraft?.pts.length || toolState.active !== "select";
   if (!active && !hadSelection) return false;
 
   // Roll back a drag that already changed something so Esc leaves no half edit.
