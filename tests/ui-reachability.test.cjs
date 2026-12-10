@@ -631,6 +631,8 @@ t("Status bar and plan compass: the words are translated, the acronyms stay Lati
   for (const [en, ar, src] of compass) {
     must(src.includes(en), `the source no longer builds "${en}", update this guard`);
     must(arBlock.includes(`"${en}": "${ar}"`), `Arabic dictionary should read ${en} as ${ar}`);
+  }
+
   // The 2D plan's View Properties panel: the header, the row labels, the
   // select options and the closing note are all Arabic in Arabic mode. The
   // four rows that carry a unit suffix build their label as t(base)+suffix, so
