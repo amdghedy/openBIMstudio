@@ -670,6 +670,28 @@ export const DICTS: Record<string, Dict> = {
     "Truss (TS)": "جملون (TS)",
     "View Tools (^⇧V)": "أدوات العرض (^⇧V)",
     "Wall (SF)": "جدار (SF)",
+    // Edit and Analyze tab tooltips. The shortcut and the standard names
+    // (BCF, COBie, LRFD, sDA, ASE, WWR) stay Latin inside the Arabic.
+    "Configure selection filters, object snap modes, snap priorities and drafting profiles (Ctrl+Shift+P)": "اضبط مرشحات التحديد وأوضاع الالتقاط بالأجسام وأولوياته وملفات الرسم (Ctrl+Shift+P)",
+    "Allow selecting elements in linked federation models": "السماح بتحديد العناصر في نماذج الاتحاد المرتبطة",
+    "Allow selecting pinned elements (Modify ▸ Pin to pin)": "السماح بتحديد العناصر المثبتة (تعديل ▸ تثبيت)",
+    "Auto-join geometry of authored elements (walls, floors, frames) and clean duplicate overlaps": "اربط هندسة العناصر المنشأة تلقائيًا (الجدران والأرضيات والهياكل) ونظّف التداخلات المكررة",
+    "Open the professional BIM Object Studio: searchable Architecture, Structure, MEP, Fire, Electrical, ELV, Site and Generic families": "افتح استوديو كائنات BIM الاحترافي: عائلات معمارية وإنشائية وMEP وحريق وكهرباء والتيار الخفيف والموقع والعامة، قابلة للبحث",
+    "Create professional Native Twins from linked IFC/FRAG elements while preserving the source object, exact geometry, dimensions and BIM metadata": "أنشئ توائم أصلية احترافية من عناصر IFC/FRAG المرتبطة مع الحفاظ على العنصر المصدر والهندسة الدقيقة والأبعاد وبيانات BIM",
+    "Mirror the selection about an axis; copy keeps originals": "اعكس التحديد حول محور؛ النسخ يُبقي الأصل",
+    "Group 1 Mirror: M = 2ddᵀ − I, θ' = 2φ − θ, relationship cloning (spec §6)": "مرآة المجموعة 1: M = 2ddᵀ − I، θ' = 2φ − θ، مع استنساخ العلاقات (المواصفة §6)",
+    "Acquire typed references with canonical frames; command eligibility check (spec §3)": "الحصول على مراجع مصنّفة بإطارات قياسية؛ فحص أهلية الأمر (المواصفة §3)",
+    "BIM QA dashboard — duplicate GlobalIds, missing names/properties, orphan geometry; findings are clickable": "لوحة فحص جودة BIM — معرّفات GlobalId مكررة، وأسماء أو خصائص ناقصة، وهندسة بلا أب؛ النتائج قابلة للنقر",
+    "Scan for unhosted doors/windows, zero-length beams, unclosed rooms, missing materials": "افحص الأبواب والنوافذ غير المستضافة، والكمرات بلا طول، والغرف غير المغلقة، والخامات الناقصة",
+    "Combined clashes + standards-compliance report (single HTML, printable / emailable)": "تقرير مجمّع للتعارضات ومطابقة المعايير (ملف HTML واحد، قابل للطباعة والإرسال)",
+    "Download the combined coordination report as an HTML file": "نزّل تقرير التنسيق المجمّع كملف HTML",
+    "Compute daylight factor + sDA + ASE for the default room": "احسب معامل الإضاءة الطبيعية وsDA وASE للغرفة الافتراضية",
+    "Run the default generative design study (WWR vs depth trade-off)": "شغّل دراسة التصميم التوليدي الافتراضية (المقايضة بين نسبة النوافذ والعمق)",
+    "Flow balancing, duct/pipe pressure drops and cable-tray fill inspection across authored systems": "موازنة التدفق، وفواقد الضغط في المجاري والمواسير، وفحص امتلاء صواني الكابلات في الأنظمة المنشأة",
+    "Export clash test results as a BCF 2.1 archive for BIMcollab / Bimplus / Revit round-trips": "صدّر نتائج اختبار التعارضات كأرشيف BCF 2.1 لرحلات العمل مع BIMcollab / Bimplus / Revit",
+    "Export a COBie 2.4 workbook (Facility / Floor / Space / Type / Component worksheets) from the loaded model": "صدّر مصنف COBie 2.4 (أوراق المنشأة والطابق والفراغ والنوع والمكوّن) من النموذج المحمّل",
+    "Ask questions about the loaded model in plain language — 'show walls thicker than 200mm' — and select the results": "اسأل عن النموذج المحمّل بلغة عادية — «أظهر الجدران الأسمك من 200 مم» — وحدّد النتائج",
+    "Auto-generate the analytical model from columns/beams/braces, sweep LRFD load combinations — governing axial, moment and deflection per member": "ولّد النموذج التحليلي تلقائياً من الأعمدة والكمرات والدعامات، وامسح تراكيب الأحمال LRFD — القوة المحورية والعزم والترخيم الحاكم لكل عنصر",
 
     // Systems (MEP) tooltips: the modeling tools, then the analysis buttons
     // whose labels already read Arabic. A tooltip that just names the tool
