@@ -134,7 +134,7 @@ function translateTextNode(node: Text): void {
   const baseRaw = orig ?? raw;
   const baseTrimmed = baseRaw.trim();
   if (!baseTrimmed) return;
-  const tr = dict[baseTrimmed] ?? tryNumTemplate(baseTrimmed);
+  const tr = dict[baseTrimmed] ?? dict[baseTrimmed.replace(/\s+/g, " ")] ?? tryNumTemplate(baseTrimmed);
   if (!tr || tr === baseTrimmed) return;
   const lead = baseRaw.slice(0, baseRaw.length - baseRaw.trimStart().length);
   const trail = baseRaw.slice(baseRaw.trimEnd().length);
@@ -172,7 +172,11 @@ function translateElementAttrs(el: Element): void {
     const base = rec?.get(attr) ?? val;
     const baseTrimmed = base.trim();
     if (!baseTrimmed) continue;
-    const tr = dict[baseTrimmed];
+    // The ribbon builds shortcut tooltips as `${label}  (${kbd})` with two
+    // spaces, so an exact lookup misses every "Wall  (WA)" and the title stays
+    // English while its button reads Arabic. Collapse runs of whitespace before
+    // giving up, so the dictionary keeps one canonical spelling.
+    const tr = dict[baseTrimmed] ?? dict[baseTrimmed.replace(/\s+/g, " ")];
     if (!tr || tr === baseTrimmed) continue;
     let store = rec;
     if (!store) { store = new Map(); originalAttrs.set(el, store); }

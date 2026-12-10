@@ -654,6 +654,23 @@ export const DICTS: Record<string, Dict> = {
     "P6 Planning": "تخطيط P6",
     "BOQ": "جدول الكميات",
 
+    // Shortcut-shaped tooltips that had no entry at all. The ones whose entry
+    // already existed (Wall (WA), Ceiling (CL), ...) were never reaching the
+    // page because the ribbon writes two spaces before the shortcut.
+    "Aligned (DI)": "محاذى (DI)",
+    "All (^A)": "الكل (^A)",
+    "Beam (BM)": "كمرة (BM)",
+    "Brace (BR)": "دعامة (BR)",
+    "Isolated (FT)": "منفرد (FT)",
+    "Next (])": "التالي (])",
+    "Prev ([)": "السابق ([)",
+    "Run Test (F5)": "تشغيل اختبار (F5)",
+    "Save (^S)": "حفظ (^S)",
+    "Save As File (^⇧S)": "حفظ كملف (^⇧S)",
+    "Truss (TS)": "جملون (TS)",
+    "View Tools (^⇧V)": "أدوات العرض (^⇧V)",
+    "Wall (SF)": "جدار (SF)",
+
     // Systems (MEP) tooltips: the modeling tools, then the analysis buttons
     // whose labels already read Arabic. A tooltip that just names the tool
     // uses the button's own word, per the rule that the button wins.
