@@ -45,6 +45,7 @@ try {
   compile("src/core/context.ts");
   compile("src/core/diagnostics.ts");
   compile("src/core/icu-lite.ts");
+  compile("src/core/pseudo-locale.ts");
   compile("src/core/i18n.ts");
   compile("src/core/units.ts");
   compile("src/core/region.ts");
@@ -76,8 +77,9 @@ try {
   const choices = option.choices;
   const values = choices.map((c) => c.value);
 
-  // Exactly the 10 translated locales — nothing else is offered.
-  ok(values.length === 10, `dropdown offers exactly 10 locales, got ${values.length}: ${values.join(", ")}`);
+  // Exactly the 10 translated locales plus the xx-PS QA switch — nothing else.
+  ok(values.length === 11, `dropdown offers 10 locales + the pseudo QA switch, got ${values.length}: ${values.join(", ")}`);
+  ok(values.includes("xx-PS"), "the pseudo-locale QA switch is offered");
   for (const loc of ["en", "ar", "de", "es", "fr", "hi", "ja", "pt-BR", "ru", "zh-CN"]) {
     ok(values.includes(loc), `${loc} is offered`);
   }
@@ -90,6 +92,11 @@ try {
   for (const c of choices) {
     if (c.value === "en") {
       ok(!/partial|untranslated/i.test(c.label), `en label carries no translation marker: ${c.label}`);
+    } else if (c.value === "xx-PS") {
+      // A QA switch, not a language: it must say so, and must not claim a
+      // partial translation the way a real catalogue does.
+      ok(/QA/.test(c.label), `xx-PS label marks it as a QA switch: ${c.label}`);
+      ok(!c.label.includes("(partial translation)"), `xx-PS is not a partial translation: ${c.label}`);
     } else {
       ok(c.label.includes("(partial translation)"), `${c.value} label marks partial translation: ${c.label}`);
     }

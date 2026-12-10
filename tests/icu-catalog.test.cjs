@@ -28,6 +28,7 @@ const compile = (rel) => {
 compile("src/core/context.ts");
 compile("src/core/diagnostics.ts");
 compile("src/core/icu-lite.ts");
+compile("src/core/pseudo-locale.ts");
 compile("src/core/i18n.ts");
 
 global.localStorage = { _s: {}, getItem(k) { return this._s[k] ?? null; }, setItem(k, v) { this._s[k] = String(v); }, removeItem(k) { delete this._s[k]; } };

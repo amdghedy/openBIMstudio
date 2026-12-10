@@ -142,3 +142,29 @@ test('ar: schedules table renders with no overflow', async ({ page }) => {
   await page.screenshot({ path: 'test-results/rtl-ar-4-schedules.png' });
   assertNoErrors(page);
 });
+
+// ROADMAP Phase 0 — pseudo-localization. ?locale=xx-PS has to mark the document,
+// stretch and accent the strings the i18n pipeline reaches (so anything still in
+// plain English is a gap), name the mode on the globe button, and stay out of the
+// saved locale so a QA visit does not leave the browser mangled.
+test('pseudo-locale (?locale=xx-PS) stretches the UI and does not persist', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/?locale=xx-PS');
+  await expect(page.locator('#obs-hero-3d')).toBeVisible({ timeout: 60000 });
+  // The i18n boot step runs after the landing shell paints, so wait for the
+  // locale to land instead of sampling the attribute the moment the hero shows.
+  await expect(page.locator('html')).toHaveAttribute('lang', 'xx-PS', { timeout: 60000 });
+  await expect(page.locator('body')).toHaveAttribute('data-locale', 'xx-PS');
+  await expect(page.locator('.obs-lang__code').first()).toHaveText('XX-PS');
+  // The ribbon tabs go through the i18n dictionaries, so they are what the mode
+  // must stretch. Landing-page copy that is still hardcoded stays plain English
+  // on purpose: that contrast is the gap report the mode exists to produce.
+  const fileTab = page.locator('.obs-ribbon__tab--file');
+  await expect(fileTab).toContainText('⟦', { timeout: 30000 });
+  const stretched = await fileTab.innerText();
+  expect(/[áéíóöüçñš]/.test(stretched), 'the tab text must carry accents').toBe(true);
+  expect(stretched.length, 'the tab text must grow').toBeGreaterThan('File'.length);
+  expect(await page.evaluate(() => localStorage.getItem('obs.locale')), 'QA mode must not be saved').toBeNull();
+  expect(errors.filter((e) => !/ResizeObserver/.test(e))).toEqual([]);
+});
