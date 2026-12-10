@@ -590,6 +590,7 @@ export const DICTS: Record<string, Dict> = {
     "Curves": "المنحنيات",
     "Import EPD": "استيراد EPD",
     "P6 Planning": "تخطيط P6",
+    "BOQ": "جدول الكميات",
   },
 
   zh: {

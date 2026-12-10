@@ -491,6 +491,7 @@ t("Labels: the last English ribbon labels are translated", () => {
     ["Curves", "المنحنيات"],
     ["Import EPD", "استيراد EPD"],
     ["P6 Planning", "تخطيط P6"],
+    ["BOQ", "جدول الكميات"],
   ];
   for (const [en, ar] of hand) {
     must(ribbon.includes(`"${en}"`), `the ribbon no longer builds a "${en}" label, update this guard`);

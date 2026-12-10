@@ -357,6 +357,7 @@ test('the last English ribbon labels read Arabic', async ({ page }) => {
   await open('بُعْد س', 'المنحنيات');
   await expect(page.locator('.obs-ribbon')).toContainText('استيراد EPD');
   await expect(page.locator('.obs-ribbon')).toContainText('تخطيط P6');
+  await expect(page.locator('.obs-ribbon')).toContainText('جدول الكميات');
 });
 // The View tab is the largest surface in the ribbon. The generated catalogue
 // already carried most of it; these seven labels never existed anywhere, so
