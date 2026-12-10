@@ -27,6 +27,7 @@ let obsPlanSyncTimer: any;
  */
 import * as THREE from "three";
 import { escapeHtml } from "../core/html-escape";
+import { t as i18nT } from "../core/i18n";
 import { constrainOrtho, pointAtLength, angleDeg, parseLength, isLengthChar } from "./plan-draw-math";
 import { getCropRegion, setCropRegion, setActiveView as setCropActiveView, onCropChanged, getActiveCropView, dragCropHandle, snapCrop, getAnnotationCropRect, setAnnotationCrop } from "./crop-region";
 import {
@@ -452,7 +453,7 @@ function renderPlanViewProperties() {
   // View Range values are stored in metres; show and edit them in the project's length unit.
   const lenNum = (valueM:number, step:number, onChange:(m:number)=>void) => {
     const i=num(Math.round(units.lengthToDisplay(valueM)*10000)/10000, step, ()=>{});
-    i.title=`Length in ${units.lengthUnitSuffix()}`;
+    i.title=`${i18nT("Length in")} ${units.lengthUnitSuffix()}`;
     i.onchange=()=>{ const v=Number(i.value); if(Number.isFinite(v)) onChange(units.lengthFromDisplay(v)); };
     return i;
   };
@@ -481,10 +482,10 @@ function renderPlanViewProperties() {
 
   section("View Range");
   const sfx = ` (${units.lengthUnitSuffix()})`;
-  row("Cut Plane"+sfx, lenNum(cutHeight,0.05,v=>{ if(Number.isFinite(v)){cutHeight=v; cutSlider.value=String(v); cutLabel.textContent=`Cut: ${fmtLength(v)}`; void regenerate(); }}));
-  row("Bottom"+sfx, lenNum(planViewRangeBottom,0.05,v=>{ planViewRangeBottom=Math.max(-20,v); void regenerate(); }));
-  row("Top"+sfx, lenNum(planViewRangeTop,0.05,v=>{ planViewRangeTop=Math.max(0.05,v); void regenerate(); }));
-  row("View Depth"+sfx, lenNum(planViewRangeDepth,0.1,v=>{ planViewRangeDepth=Math.max(0.1,v); void regenerate(); }));
+  row(i18nT("Cut Plane")+sfx, lenNum(cutHeight,0.05,v=>{ if(Number.isFinite(v)){cutHeight=v; cutSlider.value=String(v); cutLabel.textContent=`Cut: ${fmtLength(v)}`; void regenerate(); }}));
+  row(i18nT("Bottom")+sfx, lenNum(planViewRangeBottom,0.05,v=>{ planViewRangeBottom=Math.max(-20,v); void regenerate(); }));
+  row(i18nT("Top")+sfx, lenNum(planViewRangeTop,0.05,v=>{ planViewRangeTop=Math.max(0.05,v); void regenerate(); }));
+  row(i18nT("View Depth")+sfx, lenNum(planViewRangeDepth,0.1,v=>{ planViewRangeDepth=Math.max(0.1,v); void regenerate(); }));
 
   section("Annotations");
   row("Dimension Type", dimTypeSelect.cloneNode(true) as HTMLElement);

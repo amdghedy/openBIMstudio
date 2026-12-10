@@ -708,6 +708,33 @@ export const DICTS: Record<string, Dict> = {
     "Open view options menu": "فتح قائمة خيارات العرض",
     "ViewCube settings": "إعدادات مكعب العرض",
     "ViewCube navigation": "تنقل مكعب العرض",
+    // The 2D plan's View Properties panel: header, row labels, the select
+    // lists, the section headers and the closing note. The rows and field
+    // titles that carry a length unit build their base through t() so the
+    // suffix follows the project unit instead of being frozen here.
+    "Floor Plan · View Properties": "مخطط الأرضية · خصائص العرض",
+    "View Scale": "مقياس العرض",
+    "Detail Level": "مستوى التفصيل",
+    "Display Model": "عرض النموذج",
+    "Wall Poché": "تظليل الجدران",
+    "Crop View": "قص العرض",
+    "Annotation Crop": "قص التعليقات",
+    "Underlay": "الخلفية",
+    "Cut Plane": "مستوى القطع",
+    "Bottom": "الأسفل",
+    "Top": "الأعلى",
+    "View Depth": "عمق العرض",
+    "Dimension Type": "نوع الأبعاد",
+    "Dimension Units": "وحدات الأبعاد",
+    "Coarse": "خشن",
+    "Medium": "متوسط",
+    "Fine": "دقيق",
+    "None": "لا شيء",
+    "Below": "أسفل",
+    "BIM-style view properties: selection stays model-specific, dimensions and annotations are view-specific, and the active plan keeps its level/cut/graphics state.": "خصائص العرض على طريقة BIM: التحديد يخص النموذج، والأبعاد والتعليقات تخص العرض، والمخطط النشط يحتفظ بمنسوبه ومستوى قطعه وإعداداته الرسومية.",
+    "View Range": "نطاق العرض",
+    "Annotations": "التعليقات التوضيحية",
+    "Length in": "الطول بوحدة",
 
     // Shortcut-shaped tooltips that had no entry at all. The ones whose entry
     // already existed (Wall (WA), Ceiling (CL), ...) were never reaching the
