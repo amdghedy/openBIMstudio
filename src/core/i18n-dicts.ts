@@ -561,6 +561,17 @@ export const DICTS: Record<string, Dict> = {
     "Batch Plot": "طباعة دفعية",
     "Views → CAD": "المشاهد إلى CAD",
 
+    // Canvas strings every screenshot shows: the stale-build prompt, the
+    // select-tool hint and the compass caption.
+    "A new version is ready. You have unsaved changes, so save them before reloading.": "يتوفر إصدار جديد. لديك تغييرات غير محفوظة، فاحفظها قبل إعادة التحميل.",
+    "A new version is ready. Reload the app to use it.": "يتوفر إصدار جديد. أعد تحميل التطبيق لاستخدامه.",
+    "The app was updated and part of it did not load. You have unsaved changes, so it has not reloaded. Save first, then reload.": "تم تحديث التطبيق ولم يُحمَّل جزء منه. لديك تغييرات غير محفوظة، لذلك لم يُعاد التحميل. احفظ أولاً ثم أعد التحميل.",
+    "Save and reload": "حفظ وإعادة التحميل",
+    "Reload now": "إعادة التحميل الآن",
+    "Not now": "ليس الآن",
+    "Modify: click to select. Ctrl adds, Shift toggles, Alt removes. Tab cycles candidates.": "تعديل: انقر للتحديد. Ctrl يضيف، وShift يبدّل، وAlt يزيل، وTab يتنقل بين المرشحين.",
+    "True = Project N": "الشمال الحقيقي = شمال المشروع",
+    "True N": "الشمال الحقيقي",
   },
 
   zh: {

@@ -434,4 +434,29 @@ t("Output tab: the labels the generated catalogue left in English are translated
   }
 });
 
+t("Canvas strings: stale-build prompt, select hint and compass caption are translated", () => {
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const pwa = read("src/core/pwa.ts");
+  const hint = read("src/features/bim-experience.ts");
+  const north = read("src/features/north-ui.ts");
+  const strings = [
+    ["A new version is ready. You have unsaved changes, so save them before reloading.", pwa],
+    ["A new version is ready. Reload the app to use it.", pwa],
+    ["The app was updated and part of it did not load. You have unsaved changes, so it has not reloaded. Save first, then reload.", pwa],
+    ["Save and reload", pwa], ["Reload now", pwa], ["Not now", pwa],
+    ["Modify: click to select. Ctrl adds, Shift toggles, Alt removes. Tab cycles candidates.", hint],
+    ["True = Project N", north], ["True N", north],
+  ];
+  for (const [en, src] of strings) {
+    must(src.includes(en), `the source no longer builds "${en}", update this guard`);
+    must(arBlock.includes(`"${en}": "`), `Arabic dictionary is missing "${en}"`);
+  }
+  // The caption is refreshed every frame. It is written only when it changes,
+  // with the words and the angle in separate nodes so the words can translate.
+  must(/function setCompassCaption/.test(north) && /next === lastCaption/.test(north), "the compass caption must be written only when it changes");
+  must(!/label\.textContent = st\.trueNorthAngle/.test(north), "the per-frame caption write came back");
+});
+
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`); process.exit(fail ? 1 : 0);
