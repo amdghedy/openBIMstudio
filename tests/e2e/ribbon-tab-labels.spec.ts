@@ -239,6 +239,24 @@ test('the Massing & Site tab reads Arabic', async ({ page }) => {
   }
 });
 
+// Tenth slice: the Collaborate tab.
+test('the Collaborate tab reads Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  await page.locator('.obs-ribbon__tab', { hasText: 'تعاون' }).click();
+  await expect(page.locator('.obs-ribbon')).toContainText('مجموعات العمل', { timeout: 20000 });
+  const ribbonText = await page.locator('.obs-ribbon').innerText();
+  for (const word of ['المزامنة الحية', 'مجموعات العمل', 'تهيئة', 'جديد', 'قائمة', 'استعارة', 'فك الاستعارة']) {
+    expect(ribbonText, `the Collaborate tab should show ${word}`).toContain(word);
+  }
+});
+
 // The real invariant behind the tab-by-tab word lists: every visible ribbon
 // label is Arabic, or a pure acronym that the app keeps on purpose. The earlier
 // slices asserted a list of expected words, which is how four helper-built

@@ -522,6 +522,14 @@ export const DICTS: Record<string, Dict> = {
     "Light Pole": "عمود إنارة",
     "Fire Hydrant": "صنبور حريق",
 
+    // Collaborate tab — live sync and worksets.
+    "Live Sync": "المزامنة الحية",
+    "Worksets": "مجموعات العمل",
+    "Init": "تهيئة",
+    "List": "قائمة",
+    "Borrow": "استعارة",
+    "Release": "فك الاستعارة",
+
   },
 
   zh: {
