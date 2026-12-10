@@ -338,11 +338,28 @@ test.describe('central worksharing (two users)', () => {
       await bobCtx.setOffline(false);
       await bob.evaluate(() => (window as any).__OBS_CTX__.features.centralSync.syncNow());
       // The server kept Alice's 3.3; the conflict is open and both converge.
-      await bob.waitForFunction(
-        () => (window as any).__OBS_CTX__?.features?.centralSync?.getStatus?.().openConflictCount >= 1,
-        null,
-        { timeout: 30000 },
-      );
+      try {
+        await bob.waitForFunction(
+          () => (window as any).__OBS_CTX__?.features?.centralSync?.getStatus?.().openConflictCount >= 1,
+          null,
+          { timeout: 30000 },
+        );
+      } catch (e) {
+        // Fails in CI on both attempts on some runs: say what Bob, Alice and the server each saw.
+        const snapOf = (pg: Page) =>
+          pg.evaluate(() => {
+            const cs = (window as any).__OBS_CTX__?.features?.centralSync;
+            const els = cs?.listLocalElements?.() ?? [];
+            return { status: cs?.getStatus?.(), heights: els.filter((x: any) => x.type === 'wall').map((x: any) => x.params.height), online: navigator.onLine };
+          });
+        const srv = await serverState().catch((er) => ({ error: String(er) }));
+        throw new Error(
+          'Bob saw no conflict after reconnect: bob=' + JSON.stringify(await snapOf(bob)) +
+            ' alice=' + JSON.stringify(await snapOf(alice)) +
+            ' server=' + JSON.stringify(srv).slice(0, 1500) +
+            ' | ' + (e instanceof Error ? e.message.split('\n')[0] : String(e)),
+        );
+      }
       try {
         await bob.waitForFunction(
           (expected) => {
