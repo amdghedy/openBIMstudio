@@ -16,6 +16,13 @@
 const MODULE_LOAD_PATTERNS: readonly RegExp[] = [
   // `(await import(...)).setupX()` where the namespace came back empty.
   /Cannot read propert(?:y|ies) of (?:undefined|null) \(reading '(?:setup|init|register|install|open|mount)[A-Za-z0-9_]*'\)/,
+  // The same failure one bundler shape over: the namespace came back as an
+  // empty object instead of undefined, so the call site says the export "is
+  // not a function". Measured: a chunk answered with an empty body produces
+  // this exact message, and it reached the Startup health panel as an
+  // unclassified failure (no retry, no reload) before this line existed.
+  /\(intermediate value\)\.(?:setup|init|register|install|open|mount)[A-Za-z0-9_]* is not a function/,
+  /^\w*\.?(?:setup|init|register|install|open|mount)[A-Za-z0-9_]* is not a function$/, 
   /Failed to fetch dynamically imported module/i,
   /error loading dynamically imported module/i,
   /Importing a module script failed/i,
