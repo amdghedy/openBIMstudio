@@ -552,6 +552,9 @@ export const DICTS: Record<string, Dict> = {
     "Size 100m": "المقاس 100م",
     "Plan": "مسقط أفقي",
 
+    // Manage tab — the one button the generated catalogue never carried.
+    "CAD Editor": "محرر CAD",
+
   },
 
   zh: {
