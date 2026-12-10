@@ -582,6 +582,14 @@ export const DICTS: Record<string, Dict> = {
     "Redo (Ctrl+Y)": "إعادة التكرار (Ctrl+Y)",
     "No project is open. Create one via File → New Project.": "لا يوجد مشروع مفتوح. أنشئ مشروعًا من ملف → مشروع جديد.",
     "Double-click point A then point B. Red = X, green = Y, blue = Z, cyan = total": "انقر نقرًا مزدوجًا على النقطة A ثم النقطة B. الأحمر = X، والأخضر = Y، والأزرق = Z، والسماوي = الإجمالي",
+    // The last English labels in the ribbon. RVT, EPD and P6 are the file and
+    // schedule formats themselves, so they stay Latin inside the Arabic.
+    "View RVT Model": "عرض نموذج RVT",
+    "RVT Model Browser": "مستعرض نموذج RVT",
+    "Selection & Snapping": "التحديد والالتقاط",
+    "Curves": "المنحنيات",
+    "Import EPD": "استيراد EPD",
+    "P6 Planning": "تخطيط P6",
   },
 
   zh: {
