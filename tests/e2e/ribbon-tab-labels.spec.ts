@@ -153,6 +153,29 @@ test('the Insert tab reads Arabic', async ({ page }) => {
   }
 });
 
+// Sixth slice: the Annotate tab. Dimension and tag words follow the rest of the
+// Arabic UI (وسم for a tag, منسوب for a level), so an elevation dimension here
+// reads ارتفاع and not منسوب.
+test('the Annotate tab reads Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  await page.locator('.obs-ribbon__tab', { hasText: 'تعليق توضيحي' }).click();
+  await expect(page.locator('.obs-ribbon')).toContainText('الأبعاد', { timeout: 20000 });
+  const ribbonText = await page.locator('.obs-ribbon').innerText();
+  for (const word of ['الرسومات', 'السلسلة', 'الرموز التعريفية', 'التفاصيل', 'وسيلة إيضاحية', 'أوزان الخطوط',
+    'فقاعات الشبكة', 'أبعاد تلقائية', 'زاوي', 'شعاعي', 'قوس', 'ارتفاع', 'قطر', 'ميل', 'مستمر', 'خط الأساس',
+    'إسناد رمز تعريف', 'خط تفصيل', 'منطقة معبأة', 'نمط التهشير', 'منطقة حجب', 'منحنى نموذج', 'عزل حراري',
+    'خط مقطع', 'سحابة', 'نص ثلاثي الأبعاد', 'وسم الكل', 'المادة', 'وسم غرفة', 'متعدد الفئات', 'المساحة', 'رمز تعريف']) {
+    expect(ribbonText, `the Annotate tab should show ${word}`).toContain(word);
+  }
+});
+
 // The real invariant behind the tab-by-tab word lists: every visible ribbon
 // label is Arabic, or a pure acronym that the app keeps on purpose. The earlier
 // slices asserted a list of expected words, which is how four helper-built
@@ -170,7 +193,7 @@ test('no ribbon tab shows an English label', async ({ page }) => {
 
   // Tabs whose slices have landed. Add the tab here in the slice that
   // translates it; when every tab is in, this becomes the whole row.
-  const done = ['الرئيسية', 'معماري', 'إنشائي', 'الأنظمة', 'إدراج'];
+  const done = ['الرئيسية', 'معماري', 'إنشائي', 'الأنظمة', 'إدراج', 'تعليق توضيحي'];
   const problems = [];
   for (const tab of done) {
     await page.locator('.obs-ribbon__tab', { hasText: tab }).click();

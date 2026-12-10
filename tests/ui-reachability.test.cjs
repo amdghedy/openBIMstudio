@@ -292,4 +292,20 @@ t("Insert tab ribbon labels exist in the Arabic dictionary", () => {
   must(missing.length === 0, `Arabic dictionary is missing Insert tab labels: ${missing.join(", ")}`);
 });
 
+t("Annotate tab ribbon labels exist in the Arabic dictionary", () => {
+  const start = ribbon.indexOf('    id: "annotate"');
+  const end = ribbon.indexOf('    id: "parametric"', start);
+  must(start > 0 && end > start, "Annotate tab definition not found");
+  const block = ribbon.slice(start, end);
+  const labels = new Set();
+  for (const m of block.matchAll(/groupLabel\("([^"]+)"\)/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/\bb\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  must(labels.size >= 35, `expected the Annotate tab labels, found ${labels.size}`);
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const missing = [...labels].filter((l) => /[a-z]/.test(l) && !arBlock.includes(`"${l}":`));
+  must(missing.length === 0, `Arabic dictionary is missing Annotate tab labels: ${missing.join(", ")}`);
+});
+
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`); process.exit(fail ? 1 : 0);
