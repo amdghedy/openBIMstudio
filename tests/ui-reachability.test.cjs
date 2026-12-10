@@ -292,4 +292,68 @@ t("Insert tab ribbon labels exist in the Arabic dictionary", () => {
   must(missing.length === 0, `Arabic dictionary is missing Insert tab labels: ${missing.join(", ")}`);
 });
 
+t("Annotate tab ribbon labels exist in the Arabic dictionary", () => {
+  const start = ribbon.indexOf('    id: "annotate"');
+  const end = ribbon.indexOf('    id: "parametric"', start);
+  must(start > 0 && end > start, "Annotate tab definition not found");
+  const block = ribbon.slice(start, end);
+  const labels = new Set();
+  for (const m of block.matchAll(/groupLabel\("([^"]+)"\)/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/\bb\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  must(labels.size >= 35, `expected the Annotate tab labels, found ${labels.size}`);
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const missing = [...labels].filter((l) => /[a-z]/.test(l) && !arBlock.includes(`"${l}":`));
+  must(missing.length === 0, `Arabic dictionary is missing Annotate tab labels: ${missing.join(", ")}`);
+});
+
+t("Parametric tab ribbon labels exist in the Arabic dictionary", () => {
+  // Three of this tab's labels are built by helper functions, which is exactly
+  // how the Systems tab looked done while four of its buttons stayed English.
+  // The tab block and the helpers it calls are both checked.
+  const start = ribbon.indexOf('    id: "parametric"');
+  const end = ribbon.indexOf('    id: "analyze"', start);
+  must(start > 0 && end > start, "Parametric tab definition not found");
+  const block = ribbon.slice(start, end);
+  const labels = new Set();
+  for (const m of block.matchAll(/groupLabel\("([^"]+)"\)/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/\bb\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  must(/parametricToolkitButton\(\)/.test(block), "the toolkit button left the Parametric tab");
+  must(/lockDimensionButton\(\)/.test(block) && /equalityButton\(\)/.test(block), "the constraint buttons left the Parametric tab");
+  for (const helper of ["parametricToolkitButton", "lockDimensionButton", "equalityButton"]) {
+    const at = ribbon.indexOf(`function ${helper}(`);
+    must(at > 0, `${helper} not found`);
+    const body = ribbon.slice(at, ribbon.indexOf("\n}", at));
+    for (const m of body.matchAll(/obs-rb__label">([^<]+)</g)) labels.add(m[1]);
+    for (const m of body.matchAll(/\bb\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  }
+  must(labels.size >= 8, `expected the Parametric tab labels, found ${labels.size}`);
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const missing = [...labels].filter((l) => /[a-z]/.test(l) && !arBlock.includes(`"${l}":`));
+  must(missing.length === 0, `Arabic dictionary is missing Parametric tab labels: ${missing.join(", ")}`);
+});
+
+t("Analyze tab ribbon labels exist in the Arabic dictionary", () => {
+  const start = ribbon.indexOf('    id: "analyze"');
+  const end = ribbon.indexOf('    id: "massing-site"', start);
+  must(start > 0 && end > start, "Analyze tab definition not found");
+  const block = ribbon.slice(start, end);
+  const labels = new Set();
+  for (const m of block.matchAll(/groupLabel\("([^"]+)"\)/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/\bb\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/\btoolBtn\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  must(labels.size >= 30, `expected the Analyze tab labels, found ${labels.size}`);
+  // Format and standard names stay Latin on purpose: gbXML, BCF 2.1, COBie,
+  // ASCE. Everything else is Arabic, acronyms inside an Arabic label included.
+  const KEEP_LATIN = new Set(["gbXML", "BCF 2.1", "COBie", "ASCE"]);
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const missing = [...labels].filter((l) => !KEEP_LATIN.has(l) && /[a-z]/.test(l) && !arBlock.includes(`"${l}":`));
+  must(missing.length === 0, `Arabic dictionary is missing Analyze tab labels: ${missing.join(", ")}`);
+});
+
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`); process.exit(fail ? 1 : 0);

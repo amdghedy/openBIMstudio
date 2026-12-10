@@ -153,12 +153,81 @@ test('the Insert tab reads Arabic', async ({ page }) => {
   }
 });
 
+// Sixth slice: the Annotate tab. Dimension and tag words follow the rest of the
+// Arabic UI (وسم for a tag, منسوب for a level), so an elevation dimension here
+// reads ارتفاع and not منسوب.
+test('the Annotate tab reads Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  await page.locator('.obs-ribbon__tab', { hasText: 'تعليق توضيحي' }).click();
+  await expect(page.locator('.obs-ribbon')).toContainText('الأبعاد', { timeout: 20000 });
+  const ribbonText = await page.locator('.obs-ribbon').innerText();
+  for (const word of ['الرسومات', 'السلسلة', 'الرموز التعريفية', 'التفاصيل', 'وسيلة إيضاحية', 'أوزان الخطوط',
+    'فقاعات الشبكة', 'أبعاد تلقائية', 'زاوي', 'شعاعي', 'قوس', 'ارتفاع', 'قطر', 'ميل', 'مستمر', 'خط الأساس',
+    'إسناد رمز تعريف', 'خط تفصيل', 'منطقة معبأة', 'نمط التهشير', 'منطقة حجب', 'منحنى نموذج', 'عزل حراري',
+    'خط مقطع', 'سحابة', 'نص ثلاثي الأبعاد', 'وسم الكل', 'المادة', 'وسم غرفة', 'متعدد الفئات', 'المساحة', 'رمز تعريف']) {
+    expect(ribbonText, `the Annotate tab should show ${word}`).toContain(word);
+  }
+});
+
+// Seventh slice: the Parametric tab. Three of its nine labels are built by
+// helpers (the toolkit button, Lock Dim, Equality) rather than written in the
+// tab block, so this case reads the buttons on the tab instead of a word list.
+test('the Parametric tab reads Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  await page.locator('.obs-ribbon__tab', { hasText: 'بارامتري' }).click();
+  await expect(page.locator('.obs-ribbon')).toContainText('العائلات', { timeout: 20000 });
+  const ribbonText = await page.locator('.obs-ribbon').innerText();
+  for (const word of ['بارامتري', 'العائلات', 'القيود', 'منشئ العائلات', 'رسم عائلة', 'لوحة العائلة', 'تثبيت البُعد', 'تساوي المسافات']) {
+    expect(ribbonText, `the Parametric tab should show ${word}`).toContain(word);
+  }
+});
+
+// Eighth slice: the Analyze tab. Format and standard names stay Latin on
+// purpose (gbXML, BCF 2.1, COBie, ASCE); every word around them is Arabic.
+test('the Analyze tab reads Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  await page.locator('.obs-ribbon__tab', { hasText: 'تحليل' }).click();
+  await expect(page.locator('.obs-ribbon')).toContainText('فاحص النموذج', { timeout: 20000 });
+  const ribbonText = await page.locator('.obs-ribbon').innerText();
+  for (const word of ['فاحص النموذج', 'السلامة والجودة', 'الإضاءة الطبيعية', 'الطاقة', 'الأحمال', 'توليدي',
+    'تحليل MEP', 'الذكاء الاصطناعي', 'التحليل الإنشائي FEM', 'الهيدروليكا', 'تشغيل الفحص', 'قائمة القواعد',
+    'جودة النموذج', 'تقرير التنسيق', 'تصدير التقرير', 'تحليل شمسي', 'الفقد الحراري', 'حالات الأحمال',
+    'تركيبات ASCE', 'تشغيل الدراسة', 'اتزان MEP', 'اسأل النموذج', 'تحليل المبنى', 'حل الإطارات',
+    'فحص الفولاذ', 'كمرة خرسانية', 'هبوط ضغط المجرى', 'هبوط ضغط الماسورة', 'أسوأ المسارات']) {
+    expect(ribbonText, `the Analyze tab should show ${word}`).toContain(word);
+  }
+});
+
 // The real invariant behind the tab-by-tab word lists: every visible ribbon
 // label is Arabic, or a pure acronym that the app keeps on purpose. The earlier
 // slices asserted a list of expected words, which is how four helper-built
 // Systems buttons (MEP Toolkit, Sys Browser, Fab Parts) stayed English past a
 // green test. This case reads the buttons themselves.
-const LATIN_OK = /^(X Dim|MEP|CSD|BBS|P&ID|IFC|IDS|BCF|ESC|Del|Ctrl\+[A-Z]|[A-Z]{1,3})$/;
+// Format and standard names are kept Latin on purpose, because translating
+// them would make them harder to find: the IFC flavours, gbXML, BCF 2.1,
+// COBie, and the file types the app exports.
+const LATIN_OK = /^(X Dim|MEP|CSD|BBS|P&ID|IFC|IFC4|IFC2X3|IDS|BCF|BCF 2\.1|COBie|gbXML|HTML|CSV|XLS|ESC|Del|Ctrl\+[A-Z]|[A-Z]{1,3})$/;
 test('no ribbon tab shows an English label', async ({ page }) => {
   test.setTimeout(240000);
   await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
@@ -170,7 +239,7 @@ test('no ribbon tab shows an English label', async ({ page }) => {
 
   // Tabs whose slices have landed. Add the tab here in the slice that
   // translates it; when every tab is in, this becomes the whole row.
-  const done = ['الرئيسية', 'معماري', 'إنشائي', 'الأنظمة', 'إدراج'];
+  const done = ['الرئيسية', 'معماري', 'إنشائي', 'الأنظمة', 'إدراج', 'تعليق توضيحي', 'بارامتري', 'تحليل'];
   const problems = [];
   for (const tab of done) {
     await page.locator('.obs-ribbon__tab', { hasText: tab }).click();
