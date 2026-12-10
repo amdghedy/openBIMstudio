@@ -126,3 +126,119 @@ test('the Systems tab reads Arabic', async ({ page }) => {
     expect(ribbonText, `the Systems tab should show the ${group} group`).toContain(group);
   }
 });
+
+// Fifth slice: the Insert tab, the link / import tools. Product and format
+// names stay Latin on purpose (BIM, Navisworks, CAD, PDF, IFC, FRAG); every
+// word around them is Arabic.
+test('the Insert tab reads Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  await page.locator('.obs-ribbon__tab', { hasText: 'إدراج' }).click();
+  await expect(page.locator('.obs-ribbon')).toContainText('الاستيراد', { timeout: 20000 });
+  const ribbonText = await page.locator('.obs-ribbon').innerText();
+  for (const word of ['الربط / الاستيراد', 'التصنيع', 'التحميل من المكتبة', 'التموضع', 'الإضافات', 'التحليل', 'المشاهد',
+    'أي نموذج', 'سحابة نقطية', 'الطبوغرافيا', 'خلفية PDF', 'قطع مجاري الهواء', 'قطع المواسير', 'قطع التركيب',
+    'العائلة', 'المواد', 'المكتبة', 'الأصل↔الأصل', 'إعادة المركز', 'إعادة تعيين الإزاحات', 'محاذاة', 'النماذج',
+    'الملاحظات', 'التعارضات', 'التكلفة', 'تعبئة اللون', 'إعدادات الشمس', 'الظلال']) {
+    expect(ribbonText, `the Insert tab should show ${word}`).toContain(word);
+  }
+  for (const group of ['الربط / الاستيراد', 'ربط CAD / BIM', 'التصنيع', 'التحميل من المكتبة', 'التموضع', 'الإضافات', 'التحليل', 'المشاهد']) {
+    expect(ribbonText, `the Insert tab should show the ${group} group`).toContain(group);
+  }
+});
+
+// The real invariant behind the tab-by-tab word lists: every visible ribbon
+// label is Arabic, or a pure acronym that the app keeps on purpose. The earlier
+// slices asserted a list of expected words, which is how four helper-built
+// Systems buttons (MEP Toolkit, Sys Browser, Fab Parts) stayed English past a
+// green test. This case reads the buttons themselves.
+const LATIN_OK = /^(X Dim|MEP|CSD|BBS|P&ID|IFC|IDS|BCF|ESC|Del|Ctrl\+[A-Z]|[A-Z]{1,3})$/;
+test('no ribbon tab shows an English label', async ({ page }) => {
+  test.setTimeout(240000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  // Tabs whose slices have landed. Add the tab here in the slice that
+  // translates it; when every tab is in, this becomes the whole row.
+  const done = ['الرئيسية', 'معماري', 'إنشائي', 'الأنظمة', 'إدراج'];
+  const problems = [];
+  for (const tab of done) {
+    await page.locator('.obs-ribbon__tab', { hasText: tab }).click();
+    await page.waitForTimeout(600);
+    const labels = await page.evaluate(() =>
+      Array.from(document.querySelectorAll('.obs-ribbon button.obs-rb'))
+        .map((b) => b.textContent.trim())
+        .filter(Boolean),
+    );
+    for (const label of labels) {
+      if (/[\u0600-\u06FF]/.test(label)) continue;
+      if (LATIN_OK.test(label)) continue;
+      problems.push(`${tab}: ${label}`);
+    }
+  }
+  expect(problems, 'ribbon labels that are still English').toEqual([]);
+});
+
+// The BIM Command Center panel, opened from the ribbon's BIM Center button.
+test('the BIM Command Center reads Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  // The launcher lives on the View tab's Controls group.
+  await page.locator('.obs-ribbon__tab', { hasText: 'عرض' }).click();
+  await page.locator('.obs-ribbon button.obs-rb', { hasText: 'مركز BIM' }).first().click();
+  const panel = page.locator('#obs-bim-toolbox');
+  await expect(panel).toBeVisible({ timeout: 20000 });
+  const text = await panel.innerText();
+  for (const word of ['مركز أوامر BIM', 'أوامر النمذجة', 'جدار', 'كمرة / دعامة', 'أساس منفرد', 'تثبيت المحدد', 'بُعد محاذى', 'هيكل سلكي', 'عزل التحديد']) {
+    expect(text, `the BIM Command Center should show ${word}`).toContain(word);
+  }
+  // Pure acronyms (IDS, P&ID) are kept on purpose; anything with lowercase
+  // letters is a label that should have been translated.
+  // Any line with Latin letters and no Arabic at all is an English label; the
+  // pure acronyms the app keeps (IDS, P&ID, IFC) are a couple of letters only,
+  // so they are not lines of their own.
+  const latin = text.split('\n').map((l) => l.trim()).filter((l) => l.length > 6 && !/[\u0600-\u06FF]/.test(l) && /[A-Za-z]{2,}/.test(l));
+  expect(latin, 'panel lines that are still English').toEqual([]);
+});
+
+// A toast is built at runtime and never appears in the page markup, so the DOM
+// dictionary cannot reach it. On the Arabic panel the warnings used to come out
+// English; they are translated in the feature now.
+test('the BIM Command Center toasts read Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  await page.locator('.obs-ribbon__tab', { hasText: 'عرض' }).click();
+  await page.locator('.obs-ribbon button.obs-rb', { hasText: 'مركز BIM' }).first().click();
+  await expect(page.locator('#obs-bim-toolbox')).toBeVisible({ timeout: 20000 });
+
+  // Create Similar with nothing selected is the shortest path to a warning.
+  await page.locator('#obs-bim-toolbox button', { hasText: 'إنشاء مماثل' }).first().click();
+  const toast = page.locator('.obs-toast').first();
+  await expect(toast).toBeVisible({ timeout: 10000 });
+  const text = (await toast.innerText()).trim();
+  console.log('TOAST ' + JSON.stringify(text));
+  expect(text).toContain('حدّد');
+  expect(text, `toast still English: ${text}`).not.toMatch(/[A-Za-z]{2,}/);
+});

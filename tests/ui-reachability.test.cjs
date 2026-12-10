@@ -235,4 +235,61 @@ t("Systems tab ribbon labels exist in the Arabic dictionary", () => {
   const missing = [...labels].filter((l) => !arBlock.includes(`"${l}":`));
   must(missing.length === 0, `Arabic dictionary is missing Systems tab labels: ${missing.join(", ")}`);
 });
+t("BIM Command Center labels exist in the Arabic dictionary", () => {
+  // The panel main found still English on the live Arabic Structure tab lives
+  // in src/features/bim-toolbox.ts, not in the ribbon: about 110 actions, the
+  // section headings and the field / option labels inside the panel.
+  const tb = read("src/features/bim-toolbox.ts");
+  const labels = new Set();
+  for (const m of tb.matchAll(/\baction\("([^"]+)"/g)) labels.add(m[1]);
+  for (const m of tb.matchAll(/makeSection\("[^"]+",\s*"([^"]+)"/g)) labels.add(m[1]);
+  for (const m of tb.matchAll(/\bselect(?:<[^>]+>)?\("([^"]+)"/g)) labels.add(m[1]);
+  for (const m of tb.matchAll(/numberField\("([^"]+)"/g)) labels.add(m[1]);
+  for (const m of tb.matchAll(/label:\s*"([^"]+)"/g)) labels.add(m[1]);
+  must(labels.size >= 120, `expected the BIM Command Center labels, found ${labels.size}`);
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  // Acronyms (IDS, P&ID) are kept as they are on purpose, so only labels that
+  // contain lowercase letters have to be in the dictionary.
+  const missing = [...labels].filter((l) => /[a-z]/.test(l) && !arBlock.includes(`"${l}":`));
+  must(missing.length === 0, `Arabic dictionary is missing BIM Command Center labels: ${missing.join(", ")}`);
+});
+t("BIM Command Center toasts have Arabic copy", () => {
+  // The panel's labels go through the DOM dictionary, but a toast is built at
+  // runtime and never lands in the page markup, so the dictionary never sees
+  // it: "Select one authored element first." was still English on the Arabic
+  // panel after #627. Every toast now goes through tMsg(), and tMsg() only has
+  // Arabic when the sentence has an entry in the panel's MSG_AR table.
+  const tb = read("src/features/bim-toolbox.ts");
+  const raw = [...tb.matchAll(/toast\(["`]/g)].map((m) => tb.slice(m.index, m.index + 60));
+  must(raw.length === 0, `toast() call that skips tMsg(): ${raw.join(" | ")}`);
+  const keys = new Set();
+  for (const m of tb.matchAll(/tMsg\("((?:[^"\\]|\\.)*)"/g)) keys.add(m[1]);
+  must(keys.size >= 20, `expected the panel's toast sentences, found ${keys.size}`);
+  const table = new Set();
+  for (const m of tb.matchAll(/^  "((?:[^"\\]|\\.)*)":/gm)) table.add(m[1]);
+  const missing = [...keys].filter((k) => !table.has(k));
+  must(missing.length === 0, `no Arabic toast copy for: ${missing.join(", ")}`);
+  must(/currentDomLang\(\) === "ar"/.test(tb), "tMsg() does not switch on the live language");
+});
+
+t("Insert tab ribbon labels exist in the Arabic dictionary", () => {
+  const start = ribbon.indexOf('    id: "insert",');
+  const end = ribbon.indexOf('    id: "annotate"', start);
+  must(start > 0 && end > start, "Insert tab definition not found");
+  const block = ribbon.slice(start, end);
+  const labels = new Set();
+  for (const m of block.matchAll(/groupLabel\("([^"]+)"\)/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/\bb\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  must(labels.size >= 30, `expected the Insert tab labels, found ${labels.size}`);
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  // IFC, FRAG and the other format names are kept as they are on purpose, so
+  // only labels that contain lowercase letters have to be in the dictionary.
+  const missing = [...labels].filter((l) => /[a-z]/.test(l) && !arBlock.includes(`"${l}":`));
+  must(missing.length === 0, `Arabic dictionary is missing Insert tab labels: ${missing.join(", ")}`);
+});
+
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`); process.exit(fail ? 1 : 0);

@@ -6,7 +6,7 @@
  */
 
 import type { AuthoredElement } from "../projects/types";
-import { resolveReference } from "./references";
+import { resolveReference, type ReferenceContext } from "./references";
 import type { Tag } from "./annotations";
 import type { SceneEntity } from "./scene";
 import { paperToWorld } from "./scene";
@@ -49,11 +49,12 @@ export function resolveTag(
   tag: Tag,
   elements: readonly AuthoredElement[],
   viewScale: number,
+  ctx: ReferenceContext = {},
 ): ResolvedTag {
   const el = elements.find((e) => e.id === tag.ref.elementId) ?? null;
   const text = tagText(tag, el);
 
-  const anchor = resolveReference(tag.ref, elements);
+  const anchor = resolveReference(tag.ref, elements, ctx);
   if (!anchor) {
     return { entities: [], text, valid: false };
   }

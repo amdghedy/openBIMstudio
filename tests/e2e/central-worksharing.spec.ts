@@ -316,6 +316,20 @@ test.describe('central worksharing (two users)', () => {
       );
 
       // ── 5. Genuine conflict: Bob edits offline, Alice lands first, Bob replays ──
+      const bobNet: string[] = [];
+      const t0 = Date.now();
+      bob.on('requestfailed', (rq) => { if (rq.url().includes('/central/')) bobNet.push(`${Date.now() - t0}ms FAILED ${rq.method()} ${rq.url().split('/central/')[1]}`); });
+      bob.on('response', async (rs) => {
+        const rq = rs.request();
+        if (!rq.url().includes('/central/') || rq.method() !== 'POST') return;
+        const body = await rs.text().catch(() => '');
+        bobNet.push(`${Date.now() - t0}ms ${rs.status()} POST ${rq.url().split('/central/')[1]} req=${(rq.postData() || '').slice(0, 260)} res=${body.slice(0, 260)}`);
+      });
+      // setOffline alone is not airtight: an op POST can reach the server before the emulation bites and only its
+      // response is lost (seen in CI: Bob's 3.9 committed first, Alice then overwrote it, so no conflict ever formed).
+      // Abort Bob's op POSTs in the browser so an offline edit really stays offline.
+      const blockBobOps = (route: any) => route.abort('internetdisconnected');
+      await bobCtx.route(/\/central\/[^/]+\/op(\?|$)/, blockBobOps);
       await bobCtx.setOffline(true);
       await bob.evaluate(
         ({ id }) => (window as any).__OBS_CTX__.features.authoring.applyElementParamChange(id, 'height', 3.9),
@@ -335,14 +349,33 @@ test.describe('central worksharing (two users)', () => {
         { base: apiBase, room: ROOM },
         { timeout: 30000 },
       );
+      await bobCtx.unroute(/\/central\/[^/]+\/op(\?|$)/, blockBobOps).catch(() => bobCtx.unrouteAll());
       await bobCtx.setOffline(false);
       await bob.evaluate(() => (window as any).__OBS_CTX__.features.centralSync.syncNow());
       // The server kept Alice's 3.3; the conflict is open and both converge.
-      await bob.waitForFunction(
-        () => (window as any).__OBS_CTX__?.features?.centralSync?.getStatus?.().openConflictCount >= 1,
-        null,
-        { timeout: 30000 },
-      );
+      try {
+        await bob.waitForFunction(
+          () => (window as any).__OBS_CTX__?.features?.centralSync?.getStatus?.().openConflictCount >= 1,
+          null,
+          { timeout: 30000 },
+        );
+      } catch (e) {
+        // Fails in CI on both attempts on some runs: say what Bob, Alice and the server each saw.
+        const snapOf = (pg: Page) =>
+          pg.evaluate(() => {
+            const cs = (window as any).__OBS_CTX__?.features?.centralSync;
+            const els = cs?.listLocalElements?.() ?? [];
+            return { status: cs?.getStatus?.(), heights: els.filter((x: any) => x.type === 'wall').map((x: any) => x.params.height), online: navigator.onLine };
+          });
+        const srv = await serverState().catch((er) => ({ error: String(er) }));
+        throw new Error(
+          'Bob saw no conflict after reconnect: bob=' + JSON.stringify(await snapOf(bob)) +
+            ' alice=' + JSON.stringify(await snapOf(alice)) +
+            ' server=' + JSON.stringify(srv).slice(0, 1500) +
+            ' net=' + JSON.stringify(bobNet) +
+            ' | ' + (e instanceof Error ? e.message.split('\n')[0] : String(e)),
+        );
+      }
       try {
         await bob.waitForFunction(
           (expected) => {

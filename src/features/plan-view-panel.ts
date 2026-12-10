@@ -7156,14 +7156,18 @@ try {
       }
       if (e.key === "Escape") { e.preventDefault(); planDimSel = null; if (currentPlan) renderPlan(currentPlan); return; }
       if ((e.key === "e" || e.key === "E") && !e.ctrlKey && !e.metaKey && !e.altKey && planDimSel.chainId) {
-        // Toggle equality display (EQ) for the selected chain.
+        // Toggle equality display (EQ) for the selected chain. Display-only:
+        // EQ shows while the segments match but never constrains them —
+        // true enforcement needs dimension-span equality constraints in the
+        // solver bridge (the stored "equality" constraint covers whole
+        // element lengths, not dimension spans), a follow-up, not this flag.
         e.preventDefault(); e.stopImmediatePropagation();
         const beforeSnap = dimSnapshot();
         const on = !planDimSel.eq;
         for (const m of dimMembers(planDimSel)) m.eq = on;
         recordDims("Toggle EQ", beforeSnap);
         if (currentPlan) renderPlan(currentPlan);
-        footerStatus(on ? (dimShowsEq(planDimSel) ? "EQ on - segments are equal" : "EQ on - shows when all segments are equal") : "EQ off");
+        footerStatus(on ? (dimShowsEq(planDimSel) ? "EQ display on - segments are equal" : "EQ display on - shows EQ while segments match; it does not hold them equal") : "EQ display off");
         return;
       }
     }
