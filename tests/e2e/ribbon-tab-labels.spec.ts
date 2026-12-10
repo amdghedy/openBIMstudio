@@ -176,6 +176,26 @@ test('the Annotate tab reads Arabic', async ({ page }) => {
   }
 });
 
+// Seventh slice: the Parametric tab. Three of its nine labels are built by
+// helpers (the toolkit button, Lock Dim, Equality) rather than written in the
+// tab block, so this case reads the buttons on the tab instead of a word list.
+test('the Parametric tab reads Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  await page.locator('.obs-ribbon__tab', { hasText: 'بارامتري' }).click();
+  await expect(page.locator('.obs-ribbon')).toContainText('العائلات', { timeout: 20000 });
+  const ribbonText = await page.locator('.obs-ribbon').innerText();
+  for (const word of ['بارامتري', 'العائلات', 'القيود', 'منشئ العائلات', 'رسم عائلة', 'لوحة العائلة', 'تثبيت البُعد', 'تساوي المسافات']) {
+    expect(ribbonText, `the Parametric tab should show ${word}`).toContain(word);
+  }
+});
+
 // The real invariant behind the tab-by-tab word lists: every visible ribbon
 // label is Arabic, or a pure acronym that the app keeps on purpose. The earlier
 // slices asserted a list of expected words, which is how four helper-built
@@ -193,7 +213,7 @@ test('no ribbon tab shows an English label', async ({ page }) => {
 
   // Tabs whose slices have landed. Add the tab here in the slice that
   // translates it; when every tab is in, this becomes the whole row.
-  const done = ['الرئيسية', 'معماري', 'إنشائي', 'الأنظمة', 'إدراج', 'تعليق توضيحي'];
+  const done = ['الرئيسية', 'معماري', 'إنشائي', 'الأنظمة', 'إدراج', 'تعليق توضيحي', 'بارامتري'];
   const problems = [];
   for (const tab of done) {
     await page.locator('.obs-ribbon__tab', { hasText: tab }).click();

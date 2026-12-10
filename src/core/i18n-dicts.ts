@@ -466,6 +466,17 @@ export const DICTS: Record<string, Dict> = {
     "Area": "المساحة",
     "Keynote": "رمز تعريف",
 
+    // Parametric tab — the family tools.
+    "Families": "العائلات",
+    "Sketch Family": "رسم عائلة",
+    "Family Panel": "لوحة العائلة",
+
+    // Home / Architecture modify verbs (plan tools) that were still English.
+    "Align": "محاذاة",
+    "Trim": "تشذيب",
+    "Extend": "تمديد",
+    "Split": "تقسيم",
+
   },
 
   zh: {
