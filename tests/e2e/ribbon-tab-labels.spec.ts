@@ -103,3 +103,26 @@ test('the Structure tab reads Arabic', async ({ page }) => {
   // "تداخل" is a rebar lap, not a column splice plate connection.
   expect(ribbonText, 'Splice must read وصلة, not تداخل').not.toContain('تداخل');
 });
+
+// Fourth slice: the Systems tab, the MEP tools. Two words here are worth
+// pinning: ماسورة for a pipe and بريزة for an outlet are what an Egyptian site
+// says, not the textbook أنبوب and مأخذ.
+test('the Systems tab reads Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  await page.locator('.obs-ribbon__tab', { hasText: 'الأنظمة' }).click();
+  await expect(page.locator('.obs-ribbon')).toContainText('ماسورة', { timeout: 20000 });
+  const ribbonText = await page.locator('.obs-ribbon').innerText();
+  for (const word of ['مجرى هواء', 'صينية كابلات', 'مجرى كابلات', 'بريزة', 'لوحة', 'مولد', 'محول', 'مضخة', 'مرشة', 'تباعد الحمالات', 'حساب امتلاء الصينية', 'قواعد CSD', 'أنظمة MEP', 'تنسيق الخدمات']) {
+    expect(ribbonText, `the Systems tab should show ${word}`).toContain(word);
+  }
+  for (const group of ['التكييف', 'السباكة', 'الإطفاء', 'الحسابات', 'العرض']) {
+    expect(ribbonText, `the Systems tab should show the ${group} group`).toContain(group);
+  }
+});
