@@ -154,4 +154,23 @@ t("Every ribbon tab label is a dictionary key, so the tab row translates as one 
     }
   }
 });
+t("Home tab ribbon labels exist in the Arabic dictionary", () => {
+  // Arabic is the language this user reads, so it is the first dictionary to
+  // complete. The Home tab is the default tab: its group labels and tool
+  // buttons are the first thing anyone sees in the ribbon.
+  const dicts = read("src/core/i18n-dicts.ts");
+  const start = ribbon.indexOf('id: "home"');
+  const end = ribbon.indexOf('id: "file"');
+  must(start > 0 && end > start, "Home tab definition not found");
+  const block = ribbon.slice(start, end);
+  const labels = new Set();
+  for (const m of block.matchAll(/groupLabel\("([^"]+)"\)/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/toolBtn\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/\bb\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  must(labels.size >= 20, `expected the Home tab labels, found ${labels.size}`);
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const missing = [...labels].filter((l) => !arBlock.includes(`"${l}":`));
+  must(missing.length === 0, `Arabic dictionary is missing Home tab labels: ${missing.join(", ")}`);
+});
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`); process.exit(fail ? 1 : 0);

@@ -108,17 +108,23 @@ function translateTextNode(node: Text): void {
   // currently display a DIFFERENT language (e.g. switching ar → zh).
   const orig = originalText.get(node);
   if (isPseudoLocale(current)) {
-    // Transform what the node shows RIGHT NOW, never a remembered original:
-    // the app rewrites counters and status text constantly, and re-applying a
-    // stale transform over fresh text made the two fight forever.
+    // Transform what the node shows RIGHT NOW: the app rewrites counters and
+    // status text constantly, and re-applying a remembered original over fresh
+    // text made the two fight forever. When the node currently shows another
+    // language (switching ar -> xx-PS in a live session) its text is not an
+    // English key, so the recorded English original is the base instead —
+    // otherwise the whole page would stay Arabic in pseudo mode.
     const cur = raw.trim();
-    if (!cur || cur.includes("⟦") || !/[A-Za-z]/.test(cur)) return;
-    // Only text the pipeline can actually localize is stretched. Plain English
-    // next to it is a gap, which is the whole point of the mode.
-    if (!knownLocalizableStrings().has(cur)) return;
+    if (!cur || cur.includes("⟦")) return;
+    let base = cur;
+    if (!knownLocalizableStrings().has(base)) {
+      const english = orig?.trim();
+      if (!english || !knownLocalizableStrings().has(english)) return;
+      base = english;
+    }
     const lead = raw.slice(0, raw.length - raw.trimStart().length);
     const trail = raw.slice(raw.trimEnd().length);
-    node.nodeValue = lead + pseudoText(cur) + trail;
+    node.nodeValue = lead + pseudoText(base) + trail;
     return;
   }
   if (current === "en" || !dict) {
@@ -145,9 +151,15 @@ function translateElementAttrs(el: Element): void {
     const rec = originalAttrs.get(el);
     if (isPseudoLocale(current)) {
       const cur = val.trim();
-      if (!cur || cur.includes("⟦") || !/[A-Za-z]/.test(cur)) continue;
-      if (!knownLocalizableStrings().has(cur)) continue;
-      el.setAttribute(attr, pseudoText(cur));
+      if (!cur || cur.includes("⟦")) continue;
+      // Same rule as text nodes: an attribute that currently holds another
+      // language is stretched from its recorded English original.
+      const english = rec?.get(attr)?.trim();
+      const base = knownLocalizableStrings().has(cur)
+        ? cur
+        : english && knownLocalizableStrings().has(english) ? english : null;
+      if (!base) continue;
+      el.setAttribute(attr, pseudoText(base));
       continue;
     }
     if (current === "en" || !dict) {
