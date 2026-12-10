@@ -198,4 +198,23 @@ t("Architecture tab ribbon labels exist in the Arabic dictionary", () => {
   const missing = [...labels].filter((l) => !arBlock.includes(`"${l}":`));
   must(missing.length === 0, `Arabic dictionary is missing Architecture tab labels: ${missing.join(", ")}`);
 });
+t("Structure tab ribbon labels exist in the Arabic dictionary", () => {
+  // Third slice of the ribbon Arabic work. The Structure tab carries the
+  // framing, foundation, connection and reinforcement tools.
+  const dicts = read("src/core/i18n-dicts.ts");
+  const start = ribbon.indexOf('id: "structure"');
+  const end = ribbon.indexOf('id: "systems"');
+  must(start > 0 && end > start, "Structure tab definition not found");
+  const block = ribbon.slice(start, end);
+  const labels = new Set();
+  for (const m of block.matchAll(/groupLabel\("([^"]+)"\)/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/toolBtn\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/m2Btn\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/\bb\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  must(labels.size >= 20, `expected the Structure tab labels, found ${labels.size}`);
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const missing = [...labels].filter((l) => !arBlock.includes(`"${l}":`));
+  must(missing.length === 0, `Arabic dictionary is missing Structure tab labels: ${missing.join(", ")}`);
+});
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`); process.exit(fail ? 1 : 0);

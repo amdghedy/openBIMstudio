@@ -77,3 +77,29 @@ test('the Architecture tab reads Arabic', async ({ page }) => {
     expect(ribbonText, `the Architecture tab should show the ${group} group`).toContain(group);
   }
 });
+
+// Third slice: the Structure tab, the framing, foundation, connection and
+// reinforcement tools. A wrong word here (a "gate" for a door, a "storey" for a
+// floor) reads as a machine translation, so the words are asserted, not just
+// the presence of Arabic.
+test('the Structure tab reads Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  await page.locator('.obs-ribbon__tab', { hasText: 'إنشائي' }).click();
+  await expect(page.locator('.obs-ribbon')).toContainText('كمرة', { timeout: 20000 });
+  const ribbonText = await page.locator('.obs-ribbon').innerText();
+  for (const word of ['دعامة', 'جملون', 'منفرد', 'بلاطة', 'خازوق', 'عزم', 'قص', 'وصلة', 'لوح قاعدة', 'لوح تاج', 'توليد التسليح', 'تصدير BBS', 'مراجعة التعارضات']) {
+    expect(ribbonText, `the Structure tab should show ${word}`).toContain(word);
+  }
+  for (const group of ['التأطير', 'الأساسات', 'الوصلات', 'منشئ الجملونات', 'التسليح']) {
+    expect(ribbonText, `the Structure tab should show the ${group} group`).toContain(group);
+  }
+  // "تداخل" is a rebar lap, not a column splice plate connection.
+  expect(ribbonText, 'Splice must read وصلة, not تداخل').not.toContain('تداخل');
+});
