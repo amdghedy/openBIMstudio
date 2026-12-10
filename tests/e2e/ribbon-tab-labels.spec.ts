@@ -431,7 +431,6 @@ test('the Architecture tab tooltips read Arabic', async ({ page }) => {
   ]);
   expect(english, 'no Architecture tooltip should still be English').toEqual([]);
 });
-});
 // The View tab is the largest surface in the ribbon. The generated catalogue
 // already carried most of it; these seven labels never existed anywhere, so
 // the tab rendered them in English among Arabic neighbours.
