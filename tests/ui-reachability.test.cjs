@@ -255,4 +255,23 @@ t("BIM Command Center labels exist in the Arabic dictionary", () => {
   const missing = [...labels].filter((l) => /[a-z]/.test(l) && !arBlock.includes(`"${l}":`));
   must(missing.length === 0, `Arabic dictionary is missing BIM Command Center labels: ${missing.join(", ")}`);
 });
+t("BIM Command Center toasts have Arabic copy", () => {
+  // The panel's labels go through the DOM dictionary, but a toast is built at
+  // runtime and never lands in the page markup, so the dictionary never sees
+  // it: "Select one authored element first." was still English on the Arabic
+  // panel after #627. Every toast now goes through tMsg(), and tMsg() only has
+  // Arabic when the sentence has an entry in the panel's MSG_AR table.
+  const tb = read("src/features/bim-toolbox.ts");
+  const raw = [...tb.matchAll(/toast\(["`]/g)].map((m) => tb.slice(m.index, m.index + 60));
+  must(raw.length === 0, `toast() call that skips tMsg(): ${raw.join(" | ")}`);
+  const keys = new Set();
+  for (const m of tb.matchAll(/tMsg\("((?:[^"\\]|\\.)*)"/g)) keys.add(m[1]);
+  must(keys.size >= 20, `expected the panel's toast sentences, found ${keys.size}`);
+  const table = new Set();
+  for (const m of tb.matchAll(/^  "((?:[^"\\]|\\.)*)":/gm)) table.add(m[1]);
+  const missing = [...keys].filter((k) => !table.has(k));
+  must(missing.length === 0, `no Arabic toast copy for: ${missing.join(", ")}`);
+  must(/currentDomLang\(\) === "ar"/.test(tb), "tMsg() does not switch on the live language");
+});
+
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`); process.exit(fail ? 1 : 0);
