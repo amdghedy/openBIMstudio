@@ -356,4 +356,71 @@ t("Analyze tab ribbon labels exist in the Arabic dictionary", () => {
   must(missing.length === 0, `Arabic dictionary is missing Analyze tab labels: ${missing.join(", ")}`);
 });
 
+t("Massing & Site tab ribbon labels exist in the Arabic dictionary", () => {
+  const start = ribbon.indexOf('    id: "massing-site"');
+  const end = ribbon.indexOf('    id: "collaborate"', start);
+  must(start > 0 && end > start, "Massing & Site tab definition not found");
+  const block = ribbon.slice(start, end);
+  const labels = new Set();
+  for (const m of block.matchAll(/groupLabel\("([^"]+)"\)/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/\bb\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/\btoolBtn\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  must(labels.size >= 12, `expected the Massing & Site tab labels, found ${labels.size}`);
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const missing = [...labels].filter((l) => /[a-z]/.test(l) && !arBlock.includes(`"${l}":`));
+  must(missing.length === 0, `Arabic dictionary is missing Massing & Site tab labels: ${missing.join(", ")}`);
+});
+
+t("Collaborate tab ribbon labels exist in the Arabic dictionary", () => {
+  const start = ribbon.indexOf('    id: "collaborate"');
+  const end = ribbon.indexOf('    id: "view"', start);
+  must(start > 0 && end > start, "Collaborate tab definition not found");
+  const block = ribbon.slice(start, end);
+  const labels = new Set();
+  for (const m of block.matchAll(/groupLabel\("([^"]+)"\)/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/\bb\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/\btoolBtn\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  must(labels.size >= 6, `expected the Collaborate tab labels, found ${labels.size}`);
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const missing = [...labels].filter((l) => /[a-z]/.test(l) && !arBlock.includes(`"${l}":`));
+  must(missing.length === 0, `Arabic dictionary is missing Collaborate tab labels: ${missing.join(", ")}`);
+});
+
+t("View tab: the labels the generated catalogue left in English are translated", () => {
+  // The generated catalogue already covers most of the View ribbon. These
+  // seven did not exist in any catalogue, so the deployed tab rendered them
+  // in English: Graphic…, Consistent, Full Screen, Drawing Register,
+  // User Interface, Sheets 2D, Controls. Each one is asserted against the
+  // ribbon source too, so a label that moves fails here instead of silently
+  // going back to English.
+  const hand = ["Graphic…", "Consistent", "Full Screen", "Drawing Register", "User Interface", "Sheets 2D", "Controls"];
+  for (const label of hand) {
+    must(ribbon.includes(label), `the ribbon no longer builds a "${label}" label — update this guard with the new label`);
+  }
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const missing = hand.filter((l) => !arBlock.includes(`"${l}":`));
+  must(missing.length === 0, `Arabic dictionary is missing View tab labels: ${missing.join(", ")}`);
+  // The machine translations that read wrong in an Arabic ribbon are pinned
+  // here so a catalogue refresh cannot quietly bring them back.
+  for (const [en, ar] of [["Section Cut", "قطع المقطع"], ["Legends", "وسائل إيضاحية"], ["Render", "تصيير"], ["Reset Iso", "إعادة تعيين العزل"], ["Dependent", "منظر تابع"], ["List Boxes", "قائمة الصناديق"], ["Size 50m", "المقاس 50م"], ["Size 100m", "المقاس 100م"], ["Plan", "مسقط أفقي"]]) {
+    must(arBlock.includes(`"${en}": "${ar}"`), `Arabic dictionary should read "${en}" as "${ar}"`);
+  }
+});
+
+t("Manage tab: the label the generated catalogue left in English is translated", () => {
+  // On the deployed Arabic ribbon every Manage button was Arabic or mixed
+  // Arabic and a product acronym except one: CAD Editor, in no catalogue.
+  must(ribbon.includes("CAD Editor"), "the ribbon no longer builds a \"CAD Editor\" label, update this guard");
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  must(arBlock.includes('"CAD Editor": "محرر CAD"'), "Arabic dictionary should read CAD Editor as محرر CAD");
+});
+
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`); process.exit(fail ? 1 : 0);

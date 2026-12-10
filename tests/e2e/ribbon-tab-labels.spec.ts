@@ -219,6 +219,86 @@ test('the Analyze tab reads Arabic', async ({ page }) => {
   }
 });
 
+// Ninth slice: the Massing & Site tab.
+test('the Massing & Site tab reads Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  await page.locator('.obs-ribbon__tab', { hasText: 'الكتل والموقع' }).click();
+  await expect(page.locator('.obs-ribbon')).toContainText('الطبوغرافيا', { timeout: 20000 });
+  const ribbonText = await page.locator('.obs-ribbon').innerText();
+  for (const word of ['الطبوغرافيا', 'الملكية', 'الموقع', 'الكتل', 'سطح طبوغرافي', 'منصة المبنى',
+    'حد الملكية', 'مواقف السيارات', 'زراعة', 'شجيرة', 'مقعد', 'عمود إنارة', 'صنبور حريق',
+    'كتلة في الموقع', 'أرضيات الكتلة', 'الكتلة إلى عناصر']) {
+    expect(ribbonText, `the Massing & Site tab should show ${word}`).toContain(word);
+  }
+});
+
+// Tenth slice: the Collaborate tab.
+test('the Collaborate tab reads Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  await page.locator('.obs-ribbon__tab', { hasText: 'تعاون' }).click();
+  await expect(page.locator('.obs-ribbon')).toContainText('مجموعات العمل', { timeout: 20000 });
+  const ribbonText = await page.locator('.obs-ribbon').innerText();
+  for (const word of ['المزامنة الحية', 'مجموعات العمل', 'تهيئة', 'جديد', 'قائمة', 'استعارة', 'فك الاستعارة']) {
+    expect(ribbonText, `the Collaborate tab should show ${word}`).toContain(word);
+  }
+});
+
+test('the Manage tab reads Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  await page.locator('.obs-ribbon__tab', { hasText: 'إدارة' }).click();
+  await expect(page.locator('.obs-ribbon')).toContainText('محرر CAD', { timeout: 20000 });
+  const ribbonText = await page.locator('.obs-ribbon').innerText();
+  for (const word of ['مدير المعاملات', 'ذكاء النموذج', 'أدوات العرض', 'محرر CAD', 'الشمال الحقيقي']) {
+    expect(ribbonText, `the Manage tab should show ${word}`).toContain(word);
+  }
+});
+
+// The View tab is the largest surface in the ribbon. The generated catalogue
+// already carried most of it; these seven labels never existed anywhere, so
+// the tab rendered them in English among Arabic neighbours.
+test('the View tab reads Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  await page.locator('.obs-ribbon__tab', { hasText: 'عرض' }).click();
+  await expect(page.locator('.obs-ribbon')).toContainText('سجل اللوحات', { timeout: 20000 });
+  const ribbonText = await page.locator('.obs-ribbon').innerText();
+  for (const word of ['رسوميات…', 'ألوان متسقة', 'ملء الشاشة', 'سجل اللوحات', 'واجهة المستخدم', 'ألواح 2D', 'عناصر التحكم']) {
+    expect(ribbonText, `the View tab should show ${word}`).toContain(word);
+  }
+  // The machine translations that read wrong: a section cut is قطع المقطع,
+  // not the cut of the cutting, and a legend is a وسيلة إيضاحية.
+  for (const word of ['قطع المقطع', 'وسائل إيضاحية', 'قائمة الصناديق', 'المقاس 50م', 'مسقط أفقي']) {
+    expect(ribbonText, `the View tab should show ${word}`).toContain(word);
+  }
+});
+
 // The real invariant behind the tab-by-tab word lists: every visible ribbon
 // label is Arabic, or a pure acronym that the app keeps on purpose. The earlier
 // slices asserted a list of expected words, which is how four helper-built
@@ -239,7 +319,7 @@ test('no ribbon tab shows an English label', async ({ page }) => {
 
   // Tabs whose slices have landed. Add the tab here in the slice that
   // translates it; when every tab is in, this becomes the whole row.
-  const done = ['الرئيسية', 'معماري', 'إنشائي', 'الأنظمة', 'إدراج', 'تعليق توضيحي', 'بارامتري', 'تحليل'];
+  const done = ['الرئيسية', 'معماري', 'إنشائي', 'الأنظمة', 'إدراج', 'تعليق توضيحي', 'بارامتري', 'تحليل', 'الكتل والموقع', 'تعاون', 'عرض', 'إدارة'];
   const problems = [];
   for (const tab of done) {
     await page.locator('.obs-ribbon__tab', { hasText: tab }).click();

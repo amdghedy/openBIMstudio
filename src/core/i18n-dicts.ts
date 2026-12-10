@@ -508,6 +508,53 @@ export const DICTS: Record<string, Dict> = {
     "Pipe ΔP": "هبوط ضغط الماسورة",
     "Worst Path": "أسوأ المسارات",
 
+    // Massing & Site tab — toposurface, pads, property lines, site components.
+    "Topo": "الطبوغرافيا",
+    "Property": "الملكية",
+    "Site": "الموقع",
+    "Toposurface": "سطح طبوغرافي",
+    "Building Pad": "منصة المبنى",
+    "Property Line": "حد الملكية",
+    "Parking": "مواقف السيارات",
+    "Planting": "زراعة",
+    "Shrub": "شجيرة",
+    "Bench": "مقعد",
+    "Light Pole": "عمود إنارة",
+    "Fire Hydrant": "صنبور حريق",
+
+    // Collaborate tab — live sync and worksets.
+    "Live Sync": "المزامنة الحية",
+    "Worksets": "مجموعات العمل",
+    "Init": "تهيئة",
+    "List": "قائمة",
+    "Borrow": "استعارة",
+    "Release": "فك الاستعارة",
+
+    // View tab — the seven labels the generated catalogue never carried, so
+    // they came back English on the deployed ribbon.
+    "Graphic…": "رسوميات…",
+    "Consistent": "ألوان متسقة",
+    "Full Screen": "ملء الشاشة",
+    "Drawing Register": "سجل اللوحات",
+    "User Interface": "واجهة المستخدم",
+    "Sheets 2D": "ألواح 2D",
+    "Controls": "عناصر التحكم",
+
+    // View tab — hand corrections for machine translations that read wrong in
+    // an Arabic ribbon ("Section Cut" came out as the cut of the cutting).
+    "Section Cut": "قطع المقطع",
+    "Legends": "وسائل إيضاحية",
+    "Render": "تصيير",
+    "Reset Iso": "إعادة تعيين العزل",
+    "Dependent": "منظر تابع",
+    "List Boxes": "قائمة الصناديق",
+    "Size 50m": "المقاس 50م",
+    "Size 100m": "المقاس 100م",
+    "Plan": "مسقط أفقي",
+
+    // Manage tab — the one button the generated catalogue never carried.
+    "CAD Editor": "محرر CAD",
+
   },
 
   zh: {
