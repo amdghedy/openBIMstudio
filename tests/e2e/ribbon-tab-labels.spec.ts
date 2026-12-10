@@ -52,3 +52,28 @@ test('the Home tab reads Arabic, and pseudo mode still stretches it after the sw
   const tabs = await page.evaluate(() => Array.from(document.querySelectorAll('.obs-ribbon__tab')).map((t) => t.textContent.trim()));
   expect(tabs.filter((t) => !t.includes('⟦')), 'every tab must be stretched after switching from Arabic').toEqual([]);
 });
+
+// Second slice of the ribbon Arabic work: the Architecture tab. It is the tab
+// that carries the authoring tools, so its groups and buttons have to read
+// Arabic, not a mix of Arabic and English.
+test('the Architecture tab reads Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  await page.locator('.obs-ribbon__tab', { hasText: 'معماري' }).click();
+  await expect(page.locator('.obs-ribbon')).toContainText('جدار ستائري', { timeout: 20000 });
+  const ribbonText = await page.locator('.obs-ribbon').innerText();
+  for (const word of ['درابزين', 'منحدر', 'غرفة', 'فتحة مستضافة', 'مستوى مرجعي', 'النمذجة المباشرة', 'القيود', 'الكسوات', 'كتلة في الموقع']) {
+    expect(ribbonText, `the Architecture tab should show ${word}`).toContain(word);
+  }
+  // The group labels are the map of the tab; an untranslated one leaves an
+  // English word sitting in the Arabic ribbon.
+  for (const group of ['إنشاء', 'الفتحات', 'المرجعيات', 'الحركة', 'الكتل']) {
+    expect(ribbonText, `the Architecture tab should show the ${group} group`).toContain(group);
+  }
+});

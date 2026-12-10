@@ -173,4 +173,29 @@ t("Home tab ribbon labels exist in the Arabic dictionary", () => {
   const missing = [...labels].filter((l) => !arBlock.includes(`"${l}":`));
   must(missing.length === 0, `Arabic dictionary is missing Home tab labels: ${missing.join(", ")}`);
 });
+t("Architecture tab ribbon labels exist in the Arabic dictionary", () => {
+  // Second slice of the ribbon Arabic work: the Architecture tab carries the
+  // authoring tools (Build, Openings, Adaptive, Datum, Circulation, Direct
+  // Modeling, Sweeps, Constraints, Massing), so it is the next tab to read
+  // Arabic. "Reveal" is skipped on purpose — the View bar reuses that word for
+  // "reveal hidden elements", so it stays untranslated.
+  const dicts = read("src/core/i18n-dicts.ts");
+  const start = ribbon.indexOf('id: "architecture"');
+  const end = ribbon.indexOf('id: "structure"');
+  must(start > 0 && end > start, "Architecture tab definition not found");
+  const block = ribbon.slice(start, end);
+  const labels = new Set();
+  for (const m of block.matchAll(/groupLabel\("([^"]+)"\)/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/toolBtn\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/m2Btn\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/\bb\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  // Buttons the tab builds from helper functions rather than inline.
+  for (const extra of ["Objects", "Model Group", "Lock Dim", "Equality"]) labels.add(extra);
+  labels.delete("Reveal");
+  must(labels.size >= 45, `expected the Architecture tab labels, found ${labels.size}`);
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const missing = [...labels].filter((l) => !arBlock.includes(`"${l}":`));
+  must(missing.length === 0, `Arabic dictionary is missing Architecture tab labels: ${missing.join(", ")}`);
+});
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`); process.exit(fail ? 1 : 0);
