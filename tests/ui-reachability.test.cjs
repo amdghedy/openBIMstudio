@@ -459,4 +459,24 @@ t("Canvas strings: stale-build prompt, select hint and compass caption are trans
   must(!/label\.textContent = st\.trueNorthAngle/.test(north), "the per-frame caption write came back");
 });
 
+t("Tooltips: the English title attributes are translated", () => {
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const sources = read("src/shell/ribbon.ts") + read("src/features/cloud-account.ts") + read("src/features/cad-viewer.ts");
+  const strings = [
+    "Sign in to save your projects to the cloud",
+    "New project (home screen)",
+    "Open a file (any format)",
+    "Save project (Ctrl+S)",
+    "Redo (Ctrl+Y)",
+    "No project is open. Create one via File → New Project.",
+    "Double-click point A then point B. Red = X, green = Y, blue = Z, cyan = total",
+  ];
+  for (const en of strings) {
+    must(sources.includes(en), `the source no longer builds "${en}", update this guard`);
+    must(arBlock.includes(`"${en}": "`), `Arabic dictionary is missing the tooltip "${en}"`);
+  }
+});
+
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`); process.exit(fail ? 1 : 0);

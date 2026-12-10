@@ -572,6 +572,16 @@ export const DICTS: Record<string, Dict> = {
     "Modify: click to select. Ctrl adds, Shift toggles, Alt removes. Tab cycles candidates.": "تعديل: انقر للتحديد. Ctrl يضيف، وShift يبدّل، وAlt يزيل، وTab يتنقل بين المرشحين.",
     "True = Project N": "الشمال الحقيقي = شمال المشروع",
     "True N": "الشمال الحقيقي",
+
+    // Tooltips. These are title attributes, not labels, so they were the last
+    // English left on a screen whose buttons already read Arabic.
+    "Sign in to save your projects to the cloud": "سجّل الدخول لحفظ مشاريعك في السحابة",
+    "New project (home screen)": "مشروع جديد (الشاشة الرئيسية)",
+    "Open a file (any format)": "فتح ملف (أي صيغة)",
+    "Save project (Ctrl+S)": "حفظ المشروع (Ctrl+S)",
+    "Redo (Ctrl+Y)": "إعادة التكرار (Ctrl+Y)",
+    "No project is open. Create one via File → New Project.": "لا يوجد مشروع مفتوح. أنشئ مشروعًا من ملف → مشروع جديد.",
+    "Double-click point A then point B. Red = X, green = Y, blue = Z, cyan = total": "انقر نقرًا مزدوجًا على النقطة A ثم النقطة B. الأحمر = X، والأخضر = Y، والأزرق = Z، والسماوي = الإجمالي",
   },
 
   zh: {
