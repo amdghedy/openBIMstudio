@@ -734,3 +734,55 @@ test('no title attribute still shows an English dictionary key', async ({ page }
   const offenders = [...seen].filter((title) => keySet.has(title)).sort();
   expect(offenders, `titles that still read their English dictionary key: ${offenders.slice(0, 12).join(' | ')}`).toEqual([]);
 });
+
+// The Edit and Analyze tabs carry the longest English tooltips in the ribbon:
+// the Modify tools, the QA dashboards and the analysis runs. A tooltip is a
+// title attribute, so the sweep has to look there. BCF, COBie, LRFD, sDA, ASE
+// and WWR stay Latin on purpose.
+test('the Edit and Analyze tab tooltips read Arabic', async ({ page }) => {
+  test.setTimeout(240000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  const titles = page.locator('.obs-ribbon [title]');
+  const collect = async (tab: string) => {
+    await page.locator('.obs-ribbon__tab', { hasText: tab }).click();
+    await page.waitForTimeout(200);
+    return page.evaluate((list: string[]) => {
+      const want = new Set(list);
+      return [...document.querySelectorAll('.obs-ribbon [title]')]
+        .map((e) => e.getAttribute('title') || "")
+        .filter((t) => want.has(t));
+    }, [
+  "Configure selection filters, object snap modes, snap priorities and drafting profiles (Ctrl+Shift+P)",
+  "Allow selecting elements in linked federation models",
+  "Allow selecting pinned elements (Modify ▸ Pin to pin)",
+  "Auto-join geometry of authored elements (walls, floors, frames) and clean duplicate overlaps",
+  "Open the professional BIM Object Studio: searchable Architecture, Structure, MEP, Fire, Electrical, ELV, Site and Generic families",
+  "Create professional Native Twins from linked IFC/FRAG elements while preserving the source object, exact geometry, dimensions and BIM metadata",
+  "Mirror the selection about an axis; copy keeps originals",
+  "Group 1 Mirror: M = 2ddᵀ − I, θ' = 2φ − θ, relationship cloning (spec §6)",
+  "Acquire typed references with canonical frames; command eligibility check (spec §3)",
+  "BIM QA dashboard — duplicate GlobalIds, missing names/properties, orphan geometry; findings are clickable",
+  "Scan for unhosted doors/windows, zero-length beams, unclosed rooms, missing materials",
+  "Combined clashes + standards-compliance report (single HTML, printable / emailable)",
+  "Download the combined coordination report as an HTML file",
+  "Compute daylight factor + sDA + ASE for the default room",
+  "Run the default generative design study (WWR vs depth trade-off)",
+  "Flow balancing, duct/pipe pressure drops and cable-tray fill inspection across authored systems",
+  "Export clash test results as a BCF 2.1 archive for BIMcollab / Bimplus / Revit round-trips",
+  "Export a COBie 2.4 workbook (Facility / Floor / Space / Type / Component worksheets) from the loaded model",
+  "Ask questions about the loaded model in plain language — 'show walls thicker than 200mm' — and select the results",
+  "Auto-generate the analytical model from columns/beams/braces, sweep LRFD load combinations — governing axial, moment and deflection per member",
+    ]);
+  };
+
+  const editMisses = await collect('تحرير');
+  const analyzeMisses = await collect('تحليل');
+  expect(titles, 'the tabs should carry tooltips').toBeDefined();
+  expect([...editMisses, ...analyzeMisses], 'no Edit or Analyze tooltip should still be English').toEqual([]);
+});
