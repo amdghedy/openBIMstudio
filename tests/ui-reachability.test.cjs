@@ -93,7 +93,7 @@ t("Clash: native elements in the A/B tree, category dialog API, coverage line", 
 t("Earlier features stay reachable: plan command line, DWG version, place options, reveal, clash dock", () => {
   must(/ensurePlanCommandLine\(\)\.el/.test(plan), "plan command line not mounted");
   must(/PLACE_TOOLS/.test(ribbon) && /buildPlaceOptions/.test(bimx), "door/window place options not wired");
-  must(read("src/shell/ribbon.ts").includes('"Reveal"'), "Reveal button missing");
+  must(read("src/shell/ribbon.ts").includes('"Wall Reveal"'), "Wall Reveal button missing");
   must(/makeDockable/.test(read("src/features/clash-review.ts")), "clash review dock missing");
 });
 t("RVT view: routed from import, ribbon and palette entry points, honest fallback when the decoder is absent", () => {
@@ -172,5 +172,67 @@ t("Home tab ribbon labels exist in the Arabic dictionary", () => {
   const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
   const missing = [...labels].filter((l) => !arBlock.includes(`"${l}":`));
   must(missing.length === 0, `Arabic dictionary is missing Home tab labels: ${missing.join(", ")}`);
+});
+t("Architecture tab ribbon labels exist in the Arabic dictionary", () => {
+  // Second slice of the ribbon Arabic work: the Architecture tab carries the
+  // authoring tools (Build, Openings, Adaptive, Datum, Circulation, Direct
+  // Modeling, Sweeps, Constraints, Massing), so it is the next tab to read
+  // Arabic. The wall-sweep button is "Wall Reveal" so it does not collide with
+  // the View bar's "Reveal" (reveal hidden elements), which keeps its own
+  // wording.
+  const dicts = read("src/core/i18n-dicts.ts");
+  const start = ribbon.indexOf('id: "architecture"');
+  const end = ribbon.indexOf('id: "structure"');
+  must(start > 0 && end > start, "Architecture tab definition not found");
+  const block = ribbon.slice(start, end);
+  const labels = new Set();
+  for (const m of block.matchAll(/groupLabel\("([^"]+)"\)/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/toolBtn\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/m2Btn\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/\bb\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  // Buttons the tab builds from helper functions rather than inline.
+  for (const extra of ["Objects", "Model Group", "Lock Dim", "Equality"]) labels.add(extra);
+  must(labels.size >= 45, `expected the Architecture tab labels, found ${labels.size}`);
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const missing = [...labels].filter((l) => !arBlock.includes(`"${l}":`));
+  must(missing.length === 0, `Arabic dictionary is missing Architecture tab labels: ${missing.join(", ")}`);
+});
+t("Structure tab ribbon labels exist in the Arabic dictionary", () => {
+  // Third slice of the ribbon Arabic work. The Structure tab carries the
+  // framing, foundation, connection and reinforcement tools.
+  const dicts = read("src/core/i18n-dicts.ts");
+  const start = ribbon.indexOf('id: "structure"');
+  const end = ribbon.indexOf('id: "systems"');
+  must(start > 0 && end > start, "Structure tab definition not found");
+  const block = ribbon.slice(start, end);
+  const labels = new Set();
+  for (const m of block.matchAll(/groupLabel\("([^"]+)"\)/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/toolBtn\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/m2Btn\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/\bb\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  must(labels.size >= 20, `expected the Structure tab labels, found ${labels.size}`);
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const missing = [...labels].filter((l) => !arBlock.includes(`"${l}":`));
+  must(missing.length === 0, `Arabic dictionary is missing Structure tab labels: ${missing.join(", ")}`);
+});
+t("Systems tab ribbon labels exist in the Arabic dictionary", () => {
+  // Fourth slice of the ribbon Arabic work: the MEP tab.
+  const dicts = read("src/core/i18n-dicts.ts");
+  const start = ribbon.indexOf('id: "systems"');
+  const end = ribbon.indexOf('id: "insert"');
+  must(start > 0 && end > start, "Systems tab definition not found");
+  const block = ribbon.slice(start, end);
+  const labels = new Set();
+  for (const m of block.matchAll(/groupLabel\("([^"]+)"\)/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/toolBtn\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/m2Btn\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/\bb\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  must(labels.size >= 30, `expected the Systems tab labels, found ${labels.size}`);
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const missing = [...labels].filter((l) => !arBlock.includes(`"${l}":`));
+  must(missing.length === 0, `Arabic dictionary is missing Systems tab labels: ${missing.join(", ")}`);
 });
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`); process.exit(fail ? 1 : 0);
