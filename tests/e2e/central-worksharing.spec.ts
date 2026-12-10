@@ -325,6 +325,11 @@ test.describe('central worksharing (two users)', () => {
         const body = await rs.text().catch(() => '');
         bobNet.push(`${Date.now() - t0}ms ${rs.status()} POST ${rq.url().split('/central/')[1]} req=${(rq.postData() || '').slice(0, 260)} res=${body.slice(0, 260)}`);
       });
+      // setOffline alone is not airtight: an op POST can reach the server before the emulation bites and only its
+      // response is lost (seen in CI: Bob's 3.9 committed first, Alice then overwrote it, so no conflict ever formed).
+      // Abort Bob's op POSTs in the browser so an offline edit really stays offline.
+      const blockBobOps = (route: any) => route.abort('internetdisconnected');
+      await bobCtx.route(/\/central\/[^/]+\/op(\?|$)/, blockBobOps);
       await bobCtx.setOffline(true);
       await bob.evaluate(
         ({ id }) => (window as any).__OBS_CTX__.features.authoring.applyElementParamChange(id, 'height', 3.9),
@@ -344,6 +349,7 @@ test.describe('central worksharing (two users)', () => {
         { base: apiBase, room: ROOM },
         { timeout: 30000 },
       );
+      await bobCtx.unroute(/\/central\/[^/]+\/op(\?|$)/, blockBobOps).catch(() => bobCtx.unrouteAll());
       await bobCtx.setOffline(false);
       await bob.evaluate(() => (window as any).__OBS_CTX__.features.centralSync.syncNow());
       // The server kept Alice's 3.3; the conflict is open and both converge.
