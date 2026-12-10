@@ -604,7 +604,7 @@ export const DICTS: Record<string, Dict> = {
     "Grid (GR)": "شبكة (GR)",
     "Host a family instance on a wall or a face — it follows the host when the host moves": "استضف نسخة عائلة على جدار أو وجه — تتبع المضيف عند تحركه",
     "Level (LV)": "منسوب (LV)",
-    "Mirror modeling tool": "أداة مرآة",
+    "Mirror modeling tool": "أداة انعكاس",
     "Model Group (GP)": "مجموعة نموذج (GP)",
     "Model Line modeling tool": "أداة خط نموذج",
     "Move (G)": "نقل (G)",
