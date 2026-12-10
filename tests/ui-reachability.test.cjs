@@ -93,7 +93,7 @@ t("Clash: native elements in the A/B tree, category dialog API, coverage line", 
 t("Earlier features stay reachable: plan command line, DWG version, place options, reveal, clash dock", () => {
   must(/ensurePlanCommandLine\(\)\.el/.test(plan), "plan command line not mounted");
   must(/PLACE_TOOLS/.test(ribbon) && /buildPlaceOptions/.test(bimx), "door/window place options not wired");
-  must(read("src/shell/ribbon.ts").includes('"Reveal"'), "Reveal button missing");
+  must(read("src/shell/ribbon.ts").includes('"Wall Reveal"'), "Wall Reveal button missing");
   must(/makeDockable/.test(read("src/features/clash-review.ts")), "clash review dock missing");
 });
 t("RVT view: routed from import, ribbon and palette entry points, honest fallback when the decoder is absent", () => {
@@ -177,8 +177,9 @@ t("Architecture tab ribbon labels exist in the Arabic dictionary", () => {
   // Second slice of the ribbon Arabic work: the Architecture tab carries the
   // authoring tools (Build, Openings, Adaptive, Datum, Circulation, Direct
   // Modeling, Sweeps, Constraints, Massing), so it is the next tab to read
-  // Arabic. "Reveal" is skipped on purpose — the View bar reuses that word for
-  // "reveal hidden elements", so it stays untranslated.
+  // Arabic. The wall-sweep button is "Wall Reveal" so it does not collide with
+  // the View bar's "Reveal" (reveal hidden elements), which keeps its own
+  // wording.
   const dicts = read("src/core/i18n-dicts.ts");
   const start = ribbon.indexOf('id: "architecture"');
   const end = ribbon.indexOf('id: "structure"');
@@ -191,7 +192,6 @@ t("Architecture tab ribbon labels exist in the Arabic dictionary", () => {
   for (const m of block.matchAll(/\bb\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
   // Buttons the tab builds from helper functions rather than inline.
   for (const extra of ["Objects", "Model Group", "Lock Dim", "Equality"]) labels.add(extra);
-  labels.delete("Reveal");
   must(labels.size >= 45, `expected the Architecture tab labels, found ${labels.size}`);
   const arStart = dicts.indexOf("  ar: {");
   const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));

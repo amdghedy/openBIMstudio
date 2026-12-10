@@ -68,7 +68,7 @@ test('the Architecture tab reads Arabic', async ({ page }) => {
   await page.locator('.obs-ribbon__tab', { hasText: 'معماري' }).click();
   await expect(page.locator('.obs-ribbon')).toContainText('جدار ستائري', { timeout: 20000 });
   const ribbonText = await page.locator('.obs-ribbon').innerText();
-  for (const word of ['درابزين', 'منحدر', 'غرفة', 'فتحة مستضافة', 'مستوى مرجعي', 'النمذجة المباشرة', 'القيود', 'الكسوات', 'كتلة في الموقع']) {
+  for (const word of ['درابزين', 'منحدر', 'غرفة', 'فتحة مستضافة', 'مستوى مرجعي', 'النمذجة المباشرة', 'القيود', 'الكسوات', 'شق جداري', 'كتلة في الموقع']) {
     expect(ribbonText, `the Architecture tab should show ${word}`).toContain(word);
   }
   // The group labels are the map of the tab; an untranslated one leaves an
