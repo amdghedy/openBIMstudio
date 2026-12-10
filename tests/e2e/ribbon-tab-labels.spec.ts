@@ -1,4 +1,6 @@
 import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 // The ribbon tab row used to read as a mix: File / Architecture / Structure were
 // translated while Home / Systems / Parametric / Collaborate / Output stayed
@@ -677,4 +679,58 @@ test('the status bar reads Arabic and keeps the drafting acronyms', async ({ pag
   for (const word of ['OSNAP', 'ORTHO', 'POLAR', 'OTRACK', 'DUCS', 'LWT']) {
     await expect(bar, `${word} should stay Latin`).toContainText(word);
   }
+});
+
+// A dictionary entry is not evidence that anything translated. This case reads
+// the English keys straight out of src/core/i18n-dicts.ts, sweeps every ribbon
+// tab on the rendered page, and fails on any title that still shows one of
+// those keys. It is the check the tab-by-tab word lists could not do: they
+// asserted the strings a PR added, which is how 19 shortcut titles ("Wall  (WA)")
+// stayed English behind a green test, because the page never builds them with
+// the single space the dictionary used.
+test('no title attribute still shows an English dictionary key', async ({ page }) => {
+  test.setTimeout(300000);
+  const dictPath = fileURLToPath(new URL('../../src/core/i18n-dicts.ts', import.meta.url));
+  const src = readFileSync(dictPath, 'utf8');
+  const start = src.indexOf('  ar: {');
+  const arBlock = src.slice(start, src.indexOf('\n  },', start));
+  const keys = [...arBlock.matchAll(/^\s*"((?:[^"\\]|\\.)*)"\s*:/gm)]
+    .map((m) => m[1].replace(/\\"/g, '"').trim())
+    .filter(Boolean);
+  expect(keys.length, 'the Arabic dictionary should be readable from the spec').toBeGreaterThan(200);
+
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  // A project has to be open or the ribbon shows only the home tab.
+  const create = page.locator('button', { hasText: 'إنشاء مشروع' }).first();
+  if (await create.isVisible().catch(() => false)) await create.click();
+
+  const tabs = page.locator('.obs-ribbon__tab');
+  const count = await tabs.count();
+  expect(count, 'the ribbon should have its tabs').toBeGreaterThan(10);
+
+  const seen = new Set<string>();
+  let inspected = 0;
+  for (let i = 0; i < count; i += 1) {
+    await tabs.nth(i).click();
+    await page.waitForTimeout(120);
+    const titles = await page.locator('.obs-ribbon [title]').evaluateAll((els) =>
+      els.map((e) => e.getAttribute('title') || ''));
+    for (const title of titles) {
+      const collapsed = title.trim().replace(/\s+/g, ' ');
+      if (!collapsed) continue;
+      inspected += 1;
+      seen.add(collapsed);
+    }
+  }
+  expect(inspected, 'the sweep should have read titles on every tab').toBeGreaterThan(200);
+
+  const keySet = new Set(keys.map((k) => k.replace(/\s+/g, ' ')));
+  const offenders = [...seen].filter((title) => keySet.has(title)).sort();
+  expect(offenders, `titles that still read their English dictionary key: ${offenders.slice(0, 12).join(' | ')}`).toEqual([]);
 });
