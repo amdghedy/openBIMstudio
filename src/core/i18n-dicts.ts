@@ -627,6 +627,21 @@ export const DICTS: Record<string, Dict> = {
     "Trim modeling tool": "أداة تشذيب",
     "Wall (WA)": "جدار (WA)",
     "Window (WN)": "نافذة (WN)",
+    // The status bar, on screen in every view. The drafting acronyms (OSNAP,
+    // ORTHO, POLAR, OTRACK, DUCS, DYN, LWT, GRID, SNAP) stay Latin: that is
+    // what a Revit user reads. The words around them do not.
+    "3D MODEL": "نموذج 3D",
+    "2D DOCS": "مستندات 2D",
+    "METRIC": "متري",
+    "IMPERIAL": "إنجليزي",
+    "LMB confirm · Esc cancel · Enter end chain": "زر الفأرة الأيسر تأكيد · Esc إلغاء · Enter إنهاء السلسلة",
+    // Plan view compass. "True N:" is the words only; the angle is a separate
+    // node so the words can translate while the number keeps updating.
+    "True N:": "الشمال الحقيقي:",
+    "True North up": "الشمال الحقيقي أعلى",
+    "Project North up": "شمال المشروع أعلى",
+    "True North": "الشمال الحقيقي",
+    "Project North": "شمال المشروع",
     "No project is open. Create one via File → New Project.": "لا يوجد مشروع مفتوح. أنشئ مشروعًا من ملف → مشروع جديد.",
     "Double-click point A then point B. Red = X, green = Y, blue = Z, cyan = total": "انقر نقرًا مزدوجًا على النقطة A ثم النقطة B. الأحمر = X، والأخضر = Y، والأزرق = Z، والسماوي = الإجمالي",
     // The last English labels in the ribbon. RVT, EPD and P6 are the file and
