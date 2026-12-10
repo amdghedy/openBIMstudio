@@ -479,4 +479,24 @@ t("Tooltips: the English title attributes are translated", () => {
   }
 });
 
+t("Labels: the last English ribbon labels are translated", () => {
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const ribbon = read("src/shell/ribbon.ts");
+  const hand = [
+    ["View RVT Model", "عرض نموذج RVT"],
+    ["RVT Model Browser", "مستعرض نموذج RVT"],
+    ["Selection & Snapping", "التحديد والالتقاط"],
+    ["Curves", "المنحنيات"],
+    ["Import EPD", "استيراد EPD"],
+    ["P6 Planning", "تخطيط P6"],
+    ["BOQ", "جدول الكميات"],
+  ];
+  for (const [en, ar] of hand) {
+    must(ribbon.includes(`"${en}"`), `the ribbon no longer builds a "${en}" label, update this guard`);
+    must(arBlock.includes(`"${en}": "${ar}"`), `Arabic dictionary should read ${en} as ${ar}`);
+  }
+});
+
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`); process.exit(fail ? 1 : 0);

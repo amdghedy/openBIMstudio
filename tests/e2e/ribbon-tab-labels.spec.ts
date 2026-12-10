@@ -335,6 +335,30 @@ test('the ribbon tooltips read Arabic', async ({ page }) => {
   });
   expect(english, 'no title attribute should still be English').toEqual([]);
 });
+
+// The last English labels in the ribbon: three on File, one on Edit, three on
+// the 5D tab, and the P6 Planning group heading.
+test('the last English ribbon labels read Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  const open = async (name: string, word: string) => {
+    await page.locator('.obs-ribbon__tab', { hasText: name }).click();
+    await expect(page.locator('.obs-ribbon')).toContainText(word, { timeout: 20000 });
+  };
+  await open('ملف', 'عرض نموذج RVT');
+  await expect(page.locator('.obs-ribbon')).toContainText('مستعرض نموذج RVT');
+  await open('تحرير', 'التحديد والالتقاط');
+  await open('بُعْد س', 'المنحنيات');
+  await expect(page.locator('.obs-ribbon')).toContainText('استيراد EPD');
+  await expect(page.locator('.obs-ribbon')).toContainText('تخطيط P6');
+  await expect(page.locator('.obs-ribbon')).toContainText('جدول الكميات');
+});
 // The View tab is the largest surface in the ribbon. The generated catalogue
 // already carried most of it; these seven labels never existed anywhere, so
 // the tab rendered them in English among Arabic neighbours.
