@@ -123,12 +123,34 @@ self.addEventListener("fetch", (event) => {
       // load the module, and a cached copy would keep failing until the next build.
       const isCode = /\.(?:m?js|css)$/.test(p);
       const isHtml = (r) => /text\/html/i.test((r && r.headers && r.headers.get && r.headers.get("content-type")) || "");
+      // Zero bytes is not the file either, and it is the one bad answer the
+      // module loader cannot report: an empty script parses as a module with no
+      // exports, so `import()` RESOLVES with an empty namespace instead of
+      // failing, and the browser keeps that empty module for the URL for the
+      // life of the page (measured in Chromium: a second import made no new
+      // request and still came back empty). A boot step then dies on
+      // `undefined.setupX` and no retry can heal it. Answer an error instead:
+      // the loader treats it as a failed fetch, which is retryable and is
+      // never cached.
+      const isEmptyBody = async (r) => {
+        if (!r) return false;
+        if (r.headers.get("content-length") === "0") return true;
+        try {
+          const reader = r.clone().body.getReader();
+          const first = await reader.read();
+          reader.cancel().catch(() => {});
+          return !first || !first.value || first.value.byteLength === 0;
+        } catch {
+          return false;
+        }
+      };
+      const badCode = async (r) => isCode && (isHtml(r) || (await isEmptyBody(r)));
       const cached = await cache.match(req, { ignoreVary: true });
-      if (cached && !(isCode && isHtml(cached))) return cached;
+      if (cached && !(await badCode(cached))) return cached;
       if (cached) await cache.delete(req);
       try {
         const res = await fetch(req);
-        if (isCode && isHtml(res)) return Response.error();
+        if (await badCode(res)) return Response.error();
         if (res.ok && res.type === "basic") cache.put(req, res.clone());
         return res;
       } catch {
