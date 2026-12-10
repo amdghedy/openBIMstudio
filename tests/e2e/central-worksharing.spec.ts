@@ -316,6 +316,15 @@ test.describe('central worksharing (two users)', () => {
       );
 
       // ── 5. Genuine conflict: Bob edits offline, Alice lands first, Bob replays ──
+      const bobNet: string[] = [];
+      const t0 = Date.now();
+      bob.on('requestfailed', (rq) => { if (rq.url().includes('/central/')) bobNet.push(`${Date.now() - t0}ms FAILED ${rq.method()} ${rq.url().split('/central/')[1]}`); });
+      bob.on('response', async (rs) => {
+        const rq = rs.request();
+        if (!rq.url().includes('/central/') || rq.method() !== 'POST') return;
+        const body = await rs.text().catch(() => '');
+        bobNet.push(`${Date.now() - t0}ms ${rs.status()} POST ${rq.url().split('/central/')[1]} req=${(rq.postData() || '').slice(0, 260)} res=${body.slice(0, 260)}`);
+      });
       await bobCtx.setOffline(true);
       await bob.evaluate(
         ({ id }) => (window as any).__OBS_CTX__.features.authoring.applyElementParamChange(id, 'height', 3.9),
@@ -357,6 +366,7 @@ test.describe('central worksharing (two users)', () => {
           'Bob saw no conflict after reconnect: bob=' + JSON.stringify(await snapOf(bob)) +
             ' alice=' + JSON.stringify(await snapOf(alice)) +
             ' server=' + JSON.stringify(srv).slice(0, 1500) +
+            ' net=' + JSON.stringify(bobNet) +
             ' | ' + (e instanceof Error ? e.message.split('\n')[0] : String(e)),
         );
       }
