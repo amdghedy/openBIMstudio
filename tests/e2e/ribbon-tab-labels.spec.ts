@@ -18,3 +18,37 @@ test('ribbon tab row translates as one piece in pseudo mode', async ({ page }) =
   console.log('PLAIN ' + JSON.stringify(plain));
   expect(plain).toEqual([]);
 });
+
+// The Home tab is the default tab, and Arabic is the language this user reads,
+// so its group labels and tool buttons are the first ribbon strings that have
+// to land. Same spec also covers the switch from a translated locale to the
+// pseudo mode: the mode stretches the recorded English original, so the row
+// must not stay Arabic.
+test('the Home tab reads Arabic, and pseudo mode still stretches it after the switch', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  // The 3D workspace opens on its own tab; the first tab is Home, the one that
+  // holds the Draw and Modify tools this slice translates.
+  await page.locator('.obs-ribbon__tab').first().click();
+  await expect(page.locator('.obs-ribbon')).toContainText('جدار', { timeout: 20000 });
+  const ribbonText = await page.locator('.obs-ribbon').innerText();
+  for (const word of ['باب', 'نافذة', 'عمود', 'تحديد', 'نقل']) {
+    expect(ribbonText, `the Home tab should show ${word}`).toContain(word);
+  }
+
+  // ar -> xx-PS in a live session: the mode must stretch the English source,
+  // not leave the Arabic text alone.
+  const globe = page.locator('#app .obs-lang');
+  await globe.locator('.obs-lang__btn').click();
+  await globe.locator('.obs-lang__item[data-lang="xx-PS"]').click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'xx-PS', { timeout: 20000 });
+  await expect(page.locator('.obs-ribbon__tab').first()).toContainText('⟦', { timeout: 20000 });
+  const tabs = await page.evaluate(() => Array.from(document.querySelectorAll('.obs-ribbon__tab')).map((t) => t.textContent.trim()));
+  expect(tabs.filter((t) => !t.includes('⟦')), 'every tab must be stretched after switching from Arabic').toEqual([]);
+});
