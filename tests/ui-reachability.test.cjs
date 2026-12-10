@@ -574,6 +574,7 @@ t("Status bar and plan compass: the words are translated, the acronyms stay Lati
   must(arBlock.includes('"METRIC": "متري"'), "Arabic dictionary is missing the METRIC chip");
   // The compass angle must stay a separate node, or the words cannot translate.
   must(/trueNorthValue\.textContent !== angleText/.test(plan), "the plan compass angle must be written only when it changes");
+  must(!/^const trueNorthWords = document\.createElement/m.test(plan), "the compass nodes must not be created at module load, where the Cloudflare build has no document");
   must(!/trueNorthBtn\.textContent = st\.trueNorthAngle/.test(plan), "the plan compass words and angle are one string again");
 });
 
