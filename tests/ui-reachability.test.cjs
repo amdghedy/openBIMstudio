@@ -134,4 +134,24 @@ t("Family sketch editor is reachable from the Parametric Families panel and the 
   must(/data-act="sketch"/.test(pf) && /data-act="sketch-new"/.test(pf) && /family-sketch-editor/.test(pf), "panel has no sketch buttons");
   must(/family\.sketch-new/.test(read("src/features/command-palette.ts")), "no palette command for the family sketch");
 });
+t("Every ribbon tab label is a dictionary key, so the tab row translates as one piece", () => {
+  // Regression: the ribbon tabs read as a mix — File / Architecture / Structure
+  // were translated while Home / Systems / Parametric / Collaborate / Output
+  // stayed English, because those five were never added to the dictionaries.
+  // "X Dim" is a product name and stays untranslated on purpose (see the header
+  // of src/core/i18n-dicts.ts).
+  const dicts = read("src/core/i18n-dicts.ts");
+  const tabs = [...ribbon.matchAll(/\{\s*\n\s*id:\s*"[a-z0-9-]+",\s*\n\s*label:\s*"([^"]+)"/g)].map((m) => m[1]);
+  must(tabs.length >= 15, `expected the tab definitions, found ${tabs.length}`);
+  const langs = [...dicts.matchAll(/^  ([a-z]{2}): \{$/gm)].map((m) => m[1]);
+  must(langs.length >= 9, `expected every dictionary, found ${langs.length}`);
+  for (const lang of langs) {
+    const start = dicts.indexOf(`  ${lang}: {`);
+    const block = dicts.slice(start, dicts.indexOf("\n  },", start));
+    for (const label of tabs) {
+      if (label === "X Dim") continue;
+      must(block.includes(`"${label}":`), `${lang} dictionary is missing the ribbon tab "${label}"`);
+    }
+  }
+});
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`); process.exit(fail ? 1 : 0);
