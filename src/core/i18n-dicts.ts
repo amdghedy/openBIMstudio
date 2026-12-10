@@ -103,9 +103,10 @@ export const DICTS: Record<string, Dict> = {
     "Tag": "وسم",
     "Text": "نص",
     // Architecture tab — group labels and the tools behind them.
-    // "Reveal" is deliberately not here: the View bar uses the same
-    // word for "reveal hidden elements", so one dictionary entry would
-    // mistranslate it there.
+    // The wall-sweep button is "Wall Reveal", not "Reveal": the View bar uses
+    // the bare word for "reveal hidden elements", so one entry for "Reveal"
+    // would mistranslate one of the two. The catalogue entry for "Reveal" is
+    // إظهار (to show), which is the wrong sense for a groove in a wall.
     "Build": "إنشاء",
     "Openings": "الفتحات",
     "Adaptive": "التكيّفية",
@@ -144,6 +145,7 @@ export const DICTS: Record<string, Dict> = {
     "Cornice": "كورنيش",
     "Wainscot": "بطانة الحائط",
     "Clear Sweeps": "مسح الكسوات",
+    "Wall Reveal": "شق جداري",
     "Lock Dim": "تثبيت البُعد",
     "Equality": "تساوي المسافات",
     "Clear": "مسح",

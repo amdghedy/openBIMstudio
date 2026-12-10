@@ -1303,7 +1303,7 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         const n = addWallSweepToSelected({ profileId: "wainscot-1200", height: 0, face: "both" });
         toast(n ? `Wainscot added to ${n} wall(s)` : "Select one or more walls first", n ? "success" : "warn");
       }, "Wainscot"), { title: "Add a 1.2 m wainscot panel to the selected walls" }),
-      b("wall", "Reveal", safe(async () => {
+      b("wall", "Wall Reveal", safe(async () => {
         const { promptLine } = await import("../features/form-modal");
         const v = await promptLine("Wall reveal", "Height above the wall base (m)", "1.0", undefined, "A 10 mm groove is cut into both faces of the selected walls.");
         if (v == null) return;
