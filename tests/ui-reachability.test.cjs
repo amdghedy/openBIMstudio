@@ -551,6 +551,46 @@ t("Architecture tab: every tooltip has an Arabic entry", () => {
   const missing = strings.filter((en) => !arBlock.includes(`"${en}": "`));
   must(missing.length === 0, `Arabic dictionary is missing ${missing.length} architecture tooltips: ${missing.slice(0, 5).join(" / ")}`);
 });
+t("ViewCube: every view name and tooltip has an Arabic line", () => {
+  const cube = read("src/features/viewcube.ts");
+  const enh = read("src/features/viewcube-enhancements.ts");
+  const types = read("src/modules/navigation/types.ts");
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  // The cube builds each label as "<directions> view" from these ids, so the
+  // guard spells them out, checks the source still has them, and asks the
+  // dictionary for the English the cube would render.
+  const ids = [
+    "front", "back", "left", "right", "top", "bottom",
+    "front-right", "back-right", "front-left", "back-left",
+    "top-front", "top-back", "top-right", "top-left",
+    "bottom-front", "bottom-back", "bottom-right", "bottom-left",
+    "top-front-right", "top-front-left", "top-back-right", "top-back-left",
+    "bottom-front-right", "bottom-front-left", "bottom-back-right", "bottom-back-left",
+  ];
+  must((cube.match(/view`/g) || []).length >= 3, "the cube no longer builds its labels as <directions> view");
+  for (const id of ids) {
+    must(types.includes(`"${id}"`), `types.ts no longer declares the cube id ${id}`);
+    const english = id.split("-").map((w) => w[0].toUpperCase() + w.slice(1)).join(" ") + " view";
+    must(arBlock.includes(`"${english}": `), `Arabic dictionary should carry the ViewCube view ${english}`);
+  }
+  for (const tooltip of [
+    "Rotate left (counterclockwise) — hold to repeat",
+    "Rotate right (clockwise) — hold to repeat",
+    "Rotate up — hold to repeat",
+    "Rotate down — hold to repeat",
+    "Go Home (restore the saved Home view)",
+    "View options (right-click the cube)",
+    "ViewCube settings",
+    "ViewCube navigation",
+    "Open view options menu",
+  ]) {
+    must(cube.includes(tooltip) || enh.includes(tooltip), `viewcube.ts no longer sets the tooltip ${tooltip}`);
+    must(arBlock.includes(`"${tooltip}": `), `Arabic dictionary should carry the ViewCube tooltip ${tooltip}`);
+  }
+});
+
 t("Status bar and plan compass: the words are translated, the acronyms stay Latin", () => {
   const dicts = read("src/core/i18n-dicts.ts");
   const arStart = dicts.indexOf("  ar: {");

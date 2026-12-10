@@ -654,6 +654,47 @@ export const DICTS: Record<string, Dict> = {
     "P6 Planning": "تخطيط P6",
     "BOQ": "جدول الكميات",
 
+    // The ViewCube: the 26 view names it offers (6 faces, 12 edges, 8 corners),
+    // the four rotation arrows, the Home button and the options menu. The view
+    // names are built from the cube ids as "Top Front view", so each one is a
+    // key here; the Arabic reads منظر then the directions, vertical first.
+    "Front view": "منظر أمامي",
+    "Back view": "منظر خلفي",
+    "Left view": "منظر أيسر",
+    "Right view": "منظر أيمن",
+    "Top view": "منظر علوي",
+    "Bottom view": "منظر سفلي",
+    "Front Right view": "منظر أمامي أيمن",
+    "Back Right view": "منظر خلفي أيمن",
+    "Front Left view": "منظر أمامي أيسر",
+    "Back Left view": "منظر خلفي أيسر",
+    "Top Front view": "منظر علوي أمامي",
+    "Top Back view": "منظر علوي خلفي",
+    "Top Right view": "منظر علوي أيمن",
+    "Top Left view": "منظر علوي أيسر",
+    "Bottom Front view": "منظر سفلي أمامي",
+    "Bottom Back view": "منظر سفلي خلفي",
+    "Bottom Right view": "منظر سفلي أيمن",
+    "Bottom Left view": "منظر سفلي أيسر",
+    "Top Front Right view": "منظر علوي أمامي أيمن",
+    "Top Front Left view": "منظر علوي أمامي أيسر",
+    "Top Back Right view": "منظر علوي خلفي أيمن",
+    "Top Back Left view": "منظر علوي خلفي أيسر",
+    "Bottom Front Right view": "منظر سفلي أمامي أيمن",
+    "Bottom Front Left view": "منظر سفلي أمامي أيسر",
+    "Bottom Back Right view": "منظر سفلي خلفي أيمن",
+    "Bottom Back Left view": "منظر سفلي خلفي أيسر",
+    "Rotate left (counterclockwise) — hold to repeat": "تدوير لليسار (عكس عقارب الساعة) — استمر بالضغط للتكرار",
+    "Rotate right (clockwise) — hold to repeat": "تدوير لليمين (مع عقارب الساعة) — استمر بالضغط للتكرار",
+    "Rotate up — hold to repeat": "تدوير لأعلى — استمر بالضغط للتكرار",
+    "Rotate down — hold to repeat": "تدوير لأسفل — استمر بالضغط للتكرار",
+    "Go Home (restore the saved Home view)": "الرئيسية (استعادة منظر الرئيسية المحفوظ)",
+    "Go Home": "الرئيسية",
+    "View options (right-click the cube)": "خيارات العرض (انقر بزر الفأرة الأيمن على المكعب)",
+    "Open view options menu": "فتح قائمة خيارات العرض",
+    "ViewCube settings": "إعدادات مكعب العرض",
+    "ViewCube navigation": "تنقل مكعب العرض",
+
     // Shortcut-shaped tooltips that had no entry at all. The ones whose entry
     // already existed (Wall (WA), Ceiling (CL), ...) were never reaching the
     // page because the ribbon writes two spaces before the shortcut.
