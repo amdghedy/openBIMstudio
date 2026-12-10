@@ -658,3 +658,23 @@ test('the View tab tooltips read Arabic', async ({ page }) => {
   ]);
   expect(english, 'no View tab tooltip should still be English').toEqual([]);
 });
+
+// The status bar is on screen in every view. The drafting acronyms stay Latin
+// because that is the convention; the words around them do not.
+test('the status bar reads Arabic and keeps the drafting acronyms', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  const bar = page.locator('.bb-status').first();
+  await expect(bar).toContainText('نموذج 3D', { timeout: 30000 });
+  await expect(bar).toContainText('مستندات 2D');
+  // The acronyms are the app's convention and must stay as they are.
+  for (const word of ['OSNAP', 'ORTHO', 'POLAR', 'OTRACK', 'DUCS', 'LWT']) {
+    await expect(bar, `${word} should stay Latin`).toContainText(word);
+  }
+});

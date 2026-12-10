@@ -2190,11 +2190,23 @@ northArrow.innerHTML =
   '<text y="-12" font-size="9" text-anchor="middle" fill="#fff" font-family="system-ui" font-weight="700">N</text></g></svg><div id="obs-pn-label"></div>';
 canvasWrap.appendChild(northArrow);
 
+/**
+ * The compass angle is a word plus a number. Written as one string the words
+ * could never be translated, so the words and the angle are separate nodes and
+ * only the angle node is rewritten as north changes.
+ */
+const trueNorthWords = document.createElement("span");
+trueNorthWords.textContent = "True N:";
+const trueNorthValue = document.createElement("span");
+trueNorthValue.textContent = "0°";
+trueNorthBtn.append(trueNorthWords, " ", trueNorthValue);
+
 function applyPlanOrientation(): void {
   const st = getNorthState();
   const rot = planRotationDeg(st);
   orientSelect.value = st.planOrientation;
-  trueNorthBtn.textContent = st.trueNorthAngle === 0 ? "True N: 0°" : "True N: " + formatNorthAngle(st.trueNorthAngle);
+  const angleText = formatNorthAngle(st.trueNorthAngle);
+  if (trueNorthValue.textContent !== angleText) trueNorthValue.textContent = angleText;
   const t = rot === 0 ? "" : `rotate(${rot}deg)`;
   for (const el of [svg as unknown as HTMLElement, __planCursorSvg as unknown as HTMLElement | null]) {
     if (!el) continue;

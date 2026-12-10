@@ -551,5 +551,30 @@ t("Architecture tab: every tooltip has an Arabic entry", () => {
   const missing = strings.filter((en) => !arBlock.includes(`"${en}": "`));
   must(missing.length === 0, `Arabic dictionary is missing ${missing.length} architecture tooltips: ${missing.slice(0, 5).join(" / ")}`);
 });
+t("Status bar and plan compass: the words are translated, the acronyms stay Latin", () => {
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const bar = read("src/shell/status-bar.ts");
+  const plan = read("src/features/plan-view-panel.ts");
+  const hand = [
+    ["3D MODEL", "نموذج 3D", bar],
+    ["2D DOCS", "مستندات 2D", bar],
+    ["LMB confirm · Esc cancel · Enter end chain", "زر الفأرة الأيسر تأكيد · Esc إلغاء · Enter إنهاء السلسلة", bar],
+    ["True N:", "الشمال الحقيقي:", plan],
+    ["True North up", "الشمال الحقيقي أعلى", plan],
+    ["Project North up", "شمال المشروع أعلى", plan],
+  ];
+  for (const [en, ar, src] of hand) {
+    must(src.includes(en), `the source no longer builds "${en}", update this guard`);
+    must(arBlock.includes(`"${en}": "${ar}"`), `Arabic dictionary should read ${en} as ${ar}`);
+  }
+  // The units chip is built from the unit id, so the dictionary has to carry
+  // the upper-case form the chip actually renders.
+  must(arBlock.includes('"METRIC": "متري"'), "Arabic dictionary is missing the METRIC chip");
+  // The compass angle must stay a separate node, or the words cannot translate.
+  must(/trueNorthValue\.textContent !== angleText/.test(plan), "the plan compass angle must be written only when it changes");
+  must(!/trueNorthBtn\.textContent = st\.trueNorthAngle/.test(plan), "the plan compass words and angle are one string again");
+});
 
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`); process.exit(fail ? 1 : 0);
