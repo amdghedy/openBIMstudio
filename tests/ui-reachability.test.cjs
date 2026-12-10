@@ -423,4 +423,60 @@ t("Manage tab: the label the generated catalogue left in English is translated",
   must(arBlock.includes('"CAD Editor": "محرر CAD"'), "Arabic dictionary should read CAD Editor as محرر CAD");
 });
 
+t("Output tab: the labels the generated catalogue left in English are translated", () => {
+  const hand = [["Print", "طباعة"], ["Batch Plot", "طباعة دفعية"], ["Views → CAD", "المشاهد إلى CAD"]];
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  for (const [en, ar] of hand) {
+    must(ribbon.includes(`"${en}"`), `the ribbon no longer builds a "${en}" label, update this guard`);
+    must(arBlock.includes(`"${en}": "${ar}"`), `Arabic dictionary should read ${en} as ${ar}`);
+  }
+});
+
+t("Canvas strings: stale-build prompt, select hint and compass caption are translated", () => {
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const pwa = read("src/core/pwa.ts");
+  const hint = read("src/features/bim-experience.ts");
+  const north = read("src/features/north-ui.ts");
+  const strings = [
+    ["A new version is ready. You have unsaved changes, so save them before reloading.", pwa],
+    ["A new version is ready. Reload the app to use it.", pwa],
+    ["The app was updated and part of it did not load. You have unsaved changes, so it has not reloaded. Save first, then reload.", pwa],
+    ["Save and reload", pwa], ["Reload now", pwa], ["Not now", pwa],
+    ["Modify: click to select. Ctrl adds, Shift toggles, Alt removes. Tab cycles candidates.", hint],
+    ["True = Project N", north], ["True N", north],
+  ];
+  for (const [en, src] of strings) {
+    must(src.includes(en), `the source no longer builds "${en}", update this guard`);
+    must(arBlock.includes(`"${en}": "`), `Arabic dictionary is missing "${en}"`);
+  }
+  // The caption is refreshed every frame. It is written only when it changes,
+  // with the words and the angle in separate nodes so the words can translate.
+  must(/function setCompassCaption/.test(north) && /next === lastCaption/.test(north), "the compass caption must be written only when it changes");
+  must(!/label\.textContent = st\.trueNorthAngle/.test(north), "the per-frame caption write came back");
+});
+
+t("Tooltips: the English title attributes are translated", () => {
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const sources = read("src/shell/ribbon.ts") + read("src/features/cloud-account.ts") + read("src/features/cad-viewer.ts");
+  const strings = [
+    "Sign in to save your projects to the cloud",
+    "New project (home screen)",
+    "Open a file (any format)",
+    "Save project (Ctrl+S)",
+    "Redo (Ctrl+Y)",
+    "No project is open. Create one via File → New Project.",
+    "Double-click point A then point B. Red = X, green = Y, blue = Z, cyan = total",
+  ];
+  for (const en of strings) {
+    must(sources.includes(en), `the source no longer builds "${en}", update this guard`);
+    must(arBlock.includes(`"${en}": "`), `Arabic dictionary is missing the tooltip "${en}"`);
+  }
+});
+
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`); process.exit(fail ? 1 : 0);

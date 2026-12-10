@@ -274,6 +274,67 @@ test('the Manage tab reads Arabic', async ({ page }) => {
   }
 });
 
+test('the Output tab reads Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  await page.locator('.obs-ribbon__tab', { hasText: 'الإخراج' }).click();
+  await expect(page.locator('.obs-ribbon')).toContainText('طباعة دفعية', { timeout: 20000 });
+  const ribbonText = await page.locator('.obs-ribbon').innerText();
+  for (const word of ['طباعة', 'طباعة دفعية', 'المشاهد إلى CAD', 'ورقة جديدة', 'سجل اللوحات']) {
+    expect(ribbonText, `the Output tab should show ${word}`).toContain(word);
+  }
+});
+
+// Two English strings sat on the canvas of every Arabic screenshot: the select
+// hint under the viewport and the compass caption. The caption was rewritten
+// every animation frame, so the translation never stuck.
+test('the canvas hint and the compass caption read Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  await expect(page.locator('#obs-nc-label')).toHaveText('الشمال الحقيقي = شمال المشروع', { timeout: 30000 });
+  // Still Arabic a second later, after many frames have run.
+  await page.waitForTimeout(1500);
+  await expect(page.locator('#obs-nc-label')).toHaveText('الشمال الحقيقي = شمال المشروع');
+  await expect(page.locator('.obs-bim-prompt')).toContainText('انقر للتحديد', { timeout: 30000 });
+});
+
+
+// Tooltips are title attributes. They were the last English on a screen whose
+// buttons already read Arabic, because a tooltip set after the button was on
+// the page was never translated.
+test('the ribbon tooltips read Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  await page.locator('.obs-ribbon__tab', { hasText: 'تنسيق' }).click();
+  const measure = page.locator('[aria-label="قياس"]');
+  await expect(measure).toHaveAttribute('title', /نقرًا مزدوجًا/, { timeout: 30000 });
+
+  const english = await page.evaluate(() => {
+    const english = [/^Save project/, /^Open a file/, /^New project/, /^No project is open/, /^Sign in to save/, /^Redo \(/, /^Double-click point A/];
+    return [...document.querySelectorAll('[title]')]
+      .map((e) => e.getAttribute('title') || "")
+      .filter((t) => english.some((re) => re.test(t)));
+  });
+  expect(english, 'no title attribute should still be English').toEqual([]);
+});
 // The View tab is the largest surface in the ribbon. The generated catalogue
 // already carried most of it; these seven labels never existed anywhere, so
 // the tab rendered them in English among Arabic neighbours.
@@ -319,7 +380,7 @@ test('no ribbon tab shows an English label', async ({ page }) => {
 
   // Tabs whose slices have landed. Add the tab here in the slice that
   // translates it; when every tab is in, this becomes the whole row.
-  const done = ['الرئيسية', 'معماري', 'إنشائي', 'الأنظمة', 'إدراج', 'تعليق توضيحي', 'بارامتري', 'تحليل', 'الكتل والموقع', 'تعاون', 'عرض', 'إدارة'];
+  const done = ['الرئيسية', 'معماري', 'إنشائي', 'الأنظمة', 'إدراج', 'تعليق توضيحي', 'بارامتري', 'تحليل', 'الكتل والموقع', 'تعاون', 'عرض', 'إدارة', 'الإخراج'];
   const problems = [];
   for (const tab of done) {
     await page.locator('.obs-ribbon__tab', { hasText: tab }).click();
