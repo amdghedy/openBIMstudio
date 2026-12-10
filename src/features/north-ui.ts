@@ -45,10 +45,32 @@ export function promptTrueNorth(): Promise<boolean> {
 }
 
 /* ── 3D compass ─────────────────────────────────────────────────────────── */
+
 let compass: HTMLDivElement | null = null;
 let projNeedle: SVGGElement | null = null;
 let trueNeedle: SVGGElement | null = null;
 let label: HTMLDivElement | null = null;
+
+/**
+ * The caption is refreshed every animation frame. Write only when it changes,
+ * and keep the fixed words and the angle in separate nodes: the words are a
+ * dictionary key, the angle ("12.5° E") is a number the dictionary cannot
+ * hold, so one combined string could never be translated.
+ */
+let lastCaption = "";
+function setCompassCaption(angle: number): void {
+  if (!label) return;
+  const next = angle === 0 ? "True = Project N" : `True N ${formatNorthAngle(angle)}`;
+  if (next === lastCaption && label.firstChild) return;
+  lastCaption = next;
+  label.textContent = "";
+  if (angle === 0) { label.textContent = "True = Project N"; return; }
+  const words = document.createElement("span");
+  words.textContent = "True N";
+  const value = document.createElement("span");
+  value.textContent = formatNorthAngle(angle);
+  label.append(words, " ", value);
+}
 let raf: number | null = null;
 
 function build(): HTMLDivElement | null {
@@ -113,7 +135,7 @@ function tick(): void {
       const tn = screenAngle(Math.sin(th), Math.cos(th), fx, fz);
       projNeedle?.setAttribute("transform", `rotate(${pn.toFixed(1)})`);
       trueNeedle?.setAttribute("transform", `rotate(${tn.toFixed(1)})`);
-      if (label) label.textContent = st.trueNorthAngle === 0 ? "True = Project N" : `True N ${formatNorthAngle(st.trueNorthAngle)}`;
+      if (label) setCompassCaption(st.trueNorthAngle);
     } catch { /* camera not ready yet */ }
   }
   raf = requestAnimationFrame(tick);

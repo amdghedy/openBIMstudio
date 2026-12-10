@@ -291,6 +291,25 @@ test('the Output tab reads Arabic', async ({ page }) => {
   }
 });
 
+// Two English strings sat on the canvas of every Arabic screenshot: the select
+// hint under the viewport and the compass caption. The caption was rewritten
+// every animation frame, so the translation never stuck.
+test('the canvas hint and the compass caption read Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  await expect(page.locator('#obs-nc-label')).toHaveText('الشمال الحقيقي = شمال المشروع', { timeout: 30000 });
+  // Still Arabic a second later, after many frames have run.
+  await page.waitForTimeout(1500);
+  await expect(page.locator('#obs-nc-label')).toHaveText('الشمال الحقيقي = شمال المشروع');
+  await expect(page.locator('.obs-bim-prompt')).toContainText('انقر للتحديد', { timeout: 30000 });
+});
+
 // The View tab is the largest surface in the ribbon. The generated catalogue
 // already carried most of it; these seven labels never existed anywhere, so
 // the tab rendered them in English among Arabic neighbours.
