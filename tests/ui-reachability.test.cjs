@@ -616,6 +616,22 @@ t("Status bar and plan compass: the words are translated, the acronyms stay Lati
   must(/trueNorthValue\.textContent !== angleText/.test(plan), "the plan compass angle must be written only when it changes");
   must(!/^const trueNorthWords = document\.createElement/m.test(plan), "the compass nodes must not be created at module load, where the Cloudflare build has no document");
   must(!/trueNorthBtn\.textContent = st\.trueNorthAngle/.test(plan), "the plan compass words and angle are one string again");
+
+  // The compass tooltips and the legend: the three sentences main found around
+  // the compass, in both spellings the app builds them.
+  const north = read("src/features/north-ui.ts");
+  const ribbonSrc = read("src/shell/ribbon.ts");
+  const compass = [
+    ["Set the angle between Project North and True North", "اضبط الزاوية بين شمال المشروع والشمال الحقيقي", plan],
+    ["Set the angle between Project North (top of the plan) and True North", "اضبط الزاوية بين شمال المشروع (أعلى المخطط) والشمال الحقيقي", ribbonSrc],
+    ["Red = True North · Blue = Project North (the top of the plan)", "الأحمر = الشمال الحقيقي · الأزرق = شمال المشروع (أعلى المخطط)", north],
+    ["Red = True North · Blue = Project North", "الأحمر = الشمال الحقيقي · الأزرق = شمال المشروع", plan],
+    ["Plan orientation: Project North keeps the model's own up; True North turns the plan so real north is up", "اتجاه المخطط: شمال المشروع يُبقي أعلى النموذج، والشمال الحقيقي يدير المخطط بحيث يكون الشمال الحقيقي أعلى", plan],
+  ];
+  for (const [en, ar, src] of compass) {
+    must(src.includes(en), `the source no longer builds "${en}", update this guard`);
+    must(arBlock.includes(`"${en}": "${ar}"`), `Arabic dictionary should read ${en} as ${ar}`);
+  }
 });
 
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`); process.exit(fail ? 1 : 0);
