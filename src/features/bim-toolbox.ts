@@ -8,6 +8,7 @@
  * panel stays consistent with ribbon and keyboard workflows.
  */
 import { ctx } from "../core/context";
+import { currentDomLang } from "../core/dom-translate";
 import { makeDockable, type DockHandle } from "./dockable";
 import {
   setAuthoringTool,
@@ -133,7 +134,7 @@ function action(label: string, run: () => void | Promise<void>, accent = false):
   b.onmouseleave = () => { b.style.background = accent ? "var(--accent-dim)" : "var(--bg-inset)"; b.style.color = accent ? "var(--accent)" : "var(--text-secondary)"; };
   b.onclick = async () => {
     try { await run(); refresh(); }
-    catch (err) { console.error("[bim-toolbox] action failed", err); toast("Action failed — see console.", "warn"); }
+    catch (err) { console.error("[bim-toolbox] action failed", err); toast(tMsg("Action failed — see console."), "warn"); }
   };
   return b;
 }
@@ -173,6 +174,57 @@ function numberField(label: string, value: number, step: number, on: (v: number)
   return wrap;
 }
 
+/**
+ * Toast copy. The English sentence is the key, the Arabic one is the
+ * translation; a sentence that carries a count or a type name uses
+ * {placeholders} so one key serves every value ("Joined 3 wall run(s).").
+ * English stays the source string everywhere else in this file too — the
+ * labels go through the DOM dictionary, toasts cannot, because they are
+ * built at runtime and never appear in the page markup.
+ */
+const MSG_AR: Record<string, string> = {
+  "Action failed — see console.": "فشل الإجراء — راجع وحدة التحكم.",
+  "No previous command to repeat.": "لا يوجد أمر سابق لتكراره.",
+  "Select one authored element first.": "حدّد عنصرًا منشأً واحدًا أولًا.",
+  "Create Similar → {type}": "إنشاء مشابه → {type}",
+  "Wall chain enabled.": "تسلسل الجدران مفعّل.",
+  "Wall chain disabled.": "تسلسل الجدران معطّل.",
+  "Joined {n} wall run(s).": "تم ضم {n} من مقاطع الجدران.",
+  "Select authored walls near a corner.": "حدّد جدرانًا منشأة قرب زاوية.",
+  "Reference planes module not loaded yet.": "وحدة مستويات الإسناد لم تُحمَّل بعد.",
+  "Work plane: Floor (XY)": "مستوى العمل: الأرضية (XY)",
+  "Work plane: Front (XZ)": "مستوى العمل: الواجهة (XZ)",
+  "Pinned {n} element(s).": "تم تثبيت {n} عنصر.",
+  "Select authored element(s).": "حدّد عناصر منشأة.",
+  "Unpinned {n} element(s).": "تم إلغاء تثبيت {n} عنصر.",
+  "No authored selection.": "لا يوجد تحديد لعناصر منشأة.",
+  "Split {n} line-based element(s).": "تم تقسيم {n} عنصر خطي.",
+  "Select wall / beam / MEP run(s) first.": "حدّد جدارًا أو كمرة أو مسار MEP أولًا.",
+  "Processed {n} wall join(s).": "تمت معالجة {n} وصلة جدار.",
+  "No joinable authored walls found.": "لا توجد جدران منشأة قابلة للضم.",
+  "Aligned {n} element(s) to the first selection.": "تمت محاذاة {n} عنصر إلى أول تحديد.",
+  "Select at least two authored elements.": "حدّد عنصرين منشأين على الأقل.",
+  "Native IFC workflow still loading…": "مسار IFC الأصلي لا يزال قيد التحميل…",
+  "Constraint tools still loading…": "أدوات القيود لا تزال قيد التحميل…",
+  "Keynote/label data is driven from element properties and schedules.":
+    "بيانات الرموز والتسميات تأتي من خصائص العناصر والجداول.",
+  "Sun enabled.": "الشمس مفعّلة.",
+  "Sun disabled.": "الشمس معطّلة.",
+  "MEP colors enabled.": "ألوان MEP مفعّلة.",
+  "MEP colors disabled.": "ألوان MEP معطّلة.",
+  "Use the Model Tree eye controls for category/object visibility and review.":
+    "استخدم أيقونات العين في شجرة النموذج لإظهار الفئات والكائنات ومراجعتها.",
+  "Selected {n} objects.": "تم تحديد {n} كائن.",
+};
+
+/** Localize one toast sentence; `{name}` placeholders come from `vars`. */
+function tMsg(en: string, vars?: Record<string, string | number>): string {
+  const tpl = (currentDomLang() === "ar" ? MSG_AR[en] : undefined) ?? en;
+  return vars
+    ? tpl.replace(/\{(\w+)\}/g, (_m, k: string) => String(vars[k] ?? ""))
+    : tpl;
+}
+
 function toast(message: string, kind: "info" | "success" | "warn" = "info") {
   window.dispatchEvent(new CustomEvent("obs-toast", { detail: { message, kind } }));
 }
@@ -203,10 +255,10 @@ const modeling = makeSection("modeling", "1 · Modeling Orders", "place → cons
 modeling.content.append(
   row(
     action("Select / Esc", () => setAuthoringTool("select"), true),
-    action("Repeat Last", () => { const cmd = getLastCommand(); if (cmd) setAuthoringTool(cmd); else toast("No previous command to repeat."); }),
+    action("Repeat Last", () => { const cmd = getLastCommand(); if (cmd) setAuthoringTool(cmd); else toast(tMsg("No previous command to repeat.")); }),
   ),
   row(
-    action("Create Similar", () => { const type = createSimilarFromSelection(); if (!type) toast("Select one authored element first.", "warn"); else toast(`Create Similar → ${type}`, "success"); }),
+    action("Create Similar", () => { const type = createSimilarFromSelection(); if (!type) toast(tMsg("Select one authored element first."), "warn"); else toast(tMsg("Create Similar → {type}", { type }), "success"); }),
     action("Finish / Cancel", () => setAuthoringTool(null)),
   ),
   row(
@@ -267,15 +319,15 @@ constraints.content.append(
     ], (v) => setWallJoinStatus(v as any)),
   ),
   row(
-    action("Chain: ON / OFF", () => { setWallChain(!getWallChain()); toast(`Wall chain ${getWallChain() ? "enabled" : "disabled"}.`, "success"); }),
+    action("Chain: ON / OFF", () => { setWallChain(!getWallChain()); toast(tMsg(getWallChain() ? "Wall chain enabled." : "Wall chain disabled."), "success"); }),
     numberField("Wall Offset (m)", getWallOffset(), 0.01, (v) => setWallOffset(v)),
   ),
   row(
-    action("Join Selected Walls", () => { const n = joinSelectedWalls(); toast(n ? `Joined ${n} wall run(s).` : "Select authored walls near a corner.", n ? "success" : "warn"); }),
-    action("Work Plane XY", () => { const rp = (ctx.features as any)?.refPlanes; if (!rp?.setActiveWorkPlane) { toast("Reference planes module not loaded yet.", "warn"); return; } rp.setActiveWorkPlane("rp-xy"); toast("Work plane: Floor (XY)", "success"); }),
+    action("Join Selected Walls", () => { const n = joinSelectedWalls(); toast(n ? tMsg("Joined {n} wall run(s).", { n }) : tMsg("Select authored walls near a corner."), n ? "success" : "warn"); }),
+    action("Work Plane XY", () => { const rp = (ctx.features as any)?.refPlanes; if (!rp?.setActiveWorkPlane) { toast(tMsg("Reference planes module not loaded yet."), "warn"); return; } rp.setActiveWorkPlane("rp-xy"); toast(tMsg("Work plane: Floor (XY)"), "success"); }),
   ),
   row(
-    action("Work Plane XZ (Front)", () => { const rp = (ctx.features as any)?.refPlanes; if (!rp?.setActiveWorkPlane) { toast("Reference planes module not loaded yet.", "warn"); return; } rp.setActiveWorkPlane("rp-xz"); toast("Work plane: Front (XZ)", "success"); }),
+    action("Work Plane XZ (Front)", () => { const rp = (ctx.features as any)?.refPlanes; if (!rp?.setActiveWorkPlane) { toast(tMsg("Reference planes module not loaded yet."), "warn"); return; } rp.setActiveWorkPlane("rp-xz"); toast(tMsg("Work plane: Front (XZ)"), "success"); }),
     action("Level / Datum", () => setAuthoringTool("level")),
   ),
   row(
@@ -287,46 +339,46 @@ constraints.content.append(
 const modify = makeSection("modify", "3 · Modify & Constraints", "selection aware");
 modify.content.append(
   row(
-    action("Pin Selected", () => { const n = pinSelected(true); toast(n ? `Pinned ${n} element(s).` : "Select authored element(s).", n ? "success" : "warn"); }),
-    action("Unpin Selected", () => { const n = pinSelected(false); toast(n ? `Unpinned ${n} element(s).` : "No authored selection.", n ? "success" : "warn"); }),
+    action("Pin Selected", () => { const n = pinSelected(true); toast(n ? tMsg("Pinned {n} element(s).", { n }) : tMsg("Select authored element(s)."), n ? "success" : "warn"); }),
+    action("Unpin Selected", () => { const n = pinSelected(false); toast(n ? tMsg("Unpinned {n} element(s).", { n }) : tMsg("No authored selection."), n ? "success" : "warn"); }),
   ),
   row(
-    action("Split @ Midpoint", () => { const n = splitSelectedAtMidpoint(); toast(n ? `Split ${n} line-based element(s).` : "Select wall / beam / MEP run(s) first.", n ? "success" : "warn"); }),
-    action("Join / Heal Walls", () => { const n = joinSelectedWalls(); toast(n ? `Processed ${n} wall join(s).` : "No joinable authored walls found.", n ? "success" : "warn"); }),
+    action("Split @ Midpoint", () => { const n = splitSelectedAtMidpoint(); toast(n ? tMsg("Split {n} line-based element(s).", { n }) : tMsg("Select wall / beam / MEP run(s) first."), n ? "success" : "warn"); }),
+    action("Join / Heal Walls", () => { const n = joinSelectedWalls(); toast(n ? tMsg("Processed {n} wall join(s).", { n }) : tMsg("No joinable authored walls found."), n ? "success" : "warn"); }),
   ),
   row(
-    action("Align X", () => { const n = alignSelectedAxis("x"); toast(n ? `Aligned ${n} element(s) to the first selection.` : "Select at least two authored elements.", n ? "success" : "warn"); }),
-    action("Align Z", () => { const n = alignSelectedAxis("z"); toast(n ? `Aligned ${n} element(s) to the first selection.` : "Select at least two authored elements.", n ? "success" : "warn"); }),
+    action("Align X", () => { const n = alignSelectedAxis("x"); toast(n ? tMsg("Aligned {n} element(s) to the first selection.", { n }) : tMsg("Select at least two authored elements."), n ? "success" : "warn"); }),
+    action("Align Z", () => { const n = alignSelectedAxis("z"); toast(n ? tMsg("Aligned {n} element(s) to the first selection.", { n }) : tMsg("Select at least two authored elements."), n ? "success" : "warn"); }),
   ),
   row(
     action("Native IFC: Make editable", () => {
       const n = (ctx as any).features?.nativeIfc;
-      if (!n?.makeModelEditable) { toast("Native IFC workflow still loading…", "warn"); return; }
+      if (!n?.makeModelEditable) { toast(tMsg("Native IFC workflow still loading…"), "warn"); return; }
       void n.makeModelEditable();
     }),
     action("Native IFC: Export IFC4", () => {
       const n = (ctx as any).features?.nativeIfc;
-      if (!n?.exportUpdatedIfc) { toast("Native IFC workflow still loading…", "warn"); return; }
+      if (!n?.exportUpdatedIfc) { toast(tMsg("Native IFC workflow still loading…"), "warn"); return; }
       n.exportUpdatedIfc();
     }),
     action("Native IFC: Workflow panel", () => {
       const n = (ctx as any).features?.nativeIfc;
-      if (!n?.open) { toast("Native IFC workflow still loading…", "warn"); return; }
+      if (!n?.open) { toast(tMsg("Native IFC workflow still loading…"), "warn"); return; }
       n.open();
     }),
-    action("Lock Distance", () => { const t = (ctx as any).features?.constraintTools; if (!t) { toast("Constraint tools still loading…", "warn"); return; } t.lockDistance(); }),
-    action("Equal Length", () => { const t = (ctx as any).features?.constraintTools; if (!t) { toast("Constraint tools still loading…", "warn"); return; } t.equalLength(); }),
+    action("Lock Distance", () => { const t = (ctx as any).features?.constraintTools; if (!t) { toast(tMsg("Constraint tools still loading…"), "warn"); return; } t.lockDistance(); }),
+    action("Equal Length", () => { const t = (ctx as any).features?.constraintTools; if (!t) { toast(tMsg("Constraint tools still loading…"), "warn"); return; } t.equalLength(); }),
   ),
   row(
-    action("Parallel", () => { const t = (ctx as any).features?.constraintTools; if (!t) { toast("Constraint tools still loading…", "warn"); return; } t.parallel(); }),
-    action("Perpendicular", () => { const t = (ctx as any).features?.constraintTools; if (!t) { toast("Constraint tools still loading…", "warn"); return; } t.perpendicular(); }),
+    action("Parallel", () => { const t = (ctx as any).features?.constraintTools; if (!t) { toast(tMsg("Constraint tools still loading…"), "warn"); return; } t.parallel(); }),
+    action("Perpendicular", () => { const t = (ctx as any).features?.constraintTools; if (!t) { toast(tMsg("Constraint tools still loading…"), "warn"); return; } t.perpendicular(); }),
   ),
   row(
-    action("Align (Constraint)", () => { const t = (ctx as any).features?.constraintTools; if (!t) { toast("Constraint tools still loading…", "warn"); return; } t.alignment(); }),
-    action("Manage Constraints", () => { const t = (ctx as any).features?.constraintTools; if (!t) { toast("Constraint tools still loading…", "warn"); return; } t.manage(); }),
+    action("Align (Constraint)", () => { const t = (ctx as any).features?.constraintTools; if (!t) { toast(tMsg("Constraint tools still loading…"), "warn"); return; } t.alignment(); }),
+    action("Manage Constraints", () => { const t = (ctx as any).features?.constraintTools; if (!t) { toast(tMsg("Constraint tools still loading…"), "warn"); return; } t.manage(); }),
   ),
   row(
-    action("Solve Constraints", () => { const t = (ctx as any).features?.constraintTools; if (!t) { toast("Constraint tools still loading…", "warn"); return; } t.solve(); }),
+    action("Solve Constraints", () => { const t = (ctx as any).features?.constraintTools; if (!t) { toast(tMsg("Constraint tools still loading…"), "warn"); return; } t.solve(); }),
     action("Properties", () => { if (!isPropertyPaletteVisible()) togglePropertyPalette(); }),
   ),
   row(
@@ -354,7 +406,7 @@ annotation.content.append(
   ),
   row(
     action("Revision Cloud", () => { void import("./revision-cloud").then((m) => m.beginCloudPlacement()); }),
-    action("Keynote / Label", () => { if (!isPropertyPaletteVisible()) togglePropertyPalette(); toast("Keynote/label data is driven from element properties and schedules."); }),
+    action("Keynote / Label", () => { if (!isPropertyPaletteVisible()) togglePropertyPalette(); toast(tMsg("Keynote/label data is driven from element properties and schedules.")); }),
   ),
   row(
     action("Schedules", () => { if (!isSchedulesVisible()) toggleSchedules(); }),
@@ -382,14 +434,14 @@ graphics.content.append(
   ),
   row(
     numberField("Transparency %", getSceneTransparency(), 5, (v) => setSceneTransparency(Math.max(0, Math.min(90, v)))),
-    action("Sun / Shadows", () => { setSunEnabled(!isSunEnabled()); toast(`Sun ${isSunEnabled() ? "enabled" : "disabled"}.`); }),
+    action("Sun / Shadows", () => { setSunEnabled(!isSunEnabled()); toast(tMsg(isSunEnabled() ? "Sun enabled." : "Sun disabled.")); }),
   ),
   row(
-    action("MEP Discipline Colors", () => { toggleMepColors(); toast(`MEP colors ${isMepColoringActive() ? "enabled" : "disabled"}.`); }),
+    action("MEP Discipline Colors", () => { toggleMepColors(); toast(tMsg(isMepColoringActive() ? "MEP colors enabled." : "MEP colors disabled.")); }),
     action("Saved Views / Gallery", () => { if (!isSavedViewsPanelVisible()) toggleSavedViewsPanel(); }),
   ),
   row(
-    action("Category Visibility", () => { if (!isModelTreePanelVisible()) toggleModelTreePanel(); toast("Use the Model Tree eye controls for category/object visibility and review."); }),
+    action("Category Visibility", () => { if (!isModelTreePanelVisible()) toggleModelTreePanel(); toast(tMsg("Use the Model Tree eye controls for category/object visibility and review.")); }),
     action("Reveal / Show All", () => { try { (ctx.hider as any)?.show?.(); } catch {} }),
   ),
   row(
@@ -428,7 +480,7 @@ graphics.content.append(
 const visibility = makeSection("visibility", "6 · Visibility & Selection", "temporary review controls");
 visibility.content.append(
   row(
-    action("Select All", async () => { const r = await selectAllObjects(); toast(`Selected ${r.fragments + r.authored} objects.`, "success"); }),
+    action("Select All", async () => { const r = await selectAllObjects(); toast(tMsg("Selected {n} objects.", { n: r.fragments + r.authored }), "success"); }),
     action("Clear Selection", () => { void clearAllSelection(); }),
   ),
   row(

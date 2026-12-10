@@ -190,3 +190,29 @@ test('the BIM Command Center reads Arabic', async ({ page }) => {
   const latin = text.split('\n').map((l) => l.trim()).filter((l) => l.length > 6 && !/[\u0600-\u06FF]/.test(l) && /[A-Za-z]{2,}/.test(l));
   expect(latin, 'panel lines that are still English').toEqual([]);
 });
+
+// A toast is built at runtime and never appears in the page markup, so the DOM
+// dictionary cannot reach it. On the Arabic panel the warnings used to come out
+// English; they are translated in the feature now.
+test('the BIM Command Center toasts read Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  await page.locator('.obs-ribbon__tab', { hasText: 'عرض' }).click();
+  await page.locator('.obs-ribbon button.obs-rb', { hasText: 'مركز BIM' }).first().click();
+  await expect(page.locator('#obs-bim-toolbox')).toBeVisible({ timeout: 20000 });
+
+  // Create Similar with nothing selected is the shortest path to a warning.
+  await page.locator('#obs-bim-toolbox button', { hasText: 'إنشاء مماثل' }).first().click();
+  const toast = page.locator('.obs-toast').first();
+  await expect(toast).toBeVisible({ timeout: 10000 });
+  const text = (await toast.innerText()).trim();
+  console.log('TOAST ' + JSON.stringify(text));
+  expect(text).toContain('حدّد');
+  expect(text, `toast still English: ${text}`).not.toMatch(/[A-Za-z]{2,}/);
+});
