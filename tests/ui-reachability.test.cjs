@@ -413,4 +413,14 @@ t("View tab: the labels the generated catalogue left in English are translated",
   }
 });
 
+t("Manage tab: the label the generated catalogue left in English is translated", () => {
+  // On the deployed Arabic ribbon every Manage button was Arabic or mixed
+  // Arabic and a product acronym except one: CAD Editor, in no catalogue.
+  must(ribbon.includes("CAD Editor"), "the ribbon no longer builds a \"CAD Editor\" label, update this guard");
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  must(arBlock.includes('"CAD Editor": "محرر CAD"'), "Arabic dictionary should read CAD Editor as محرر CAD");
+});
+
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`); process.exit(fail ? 1 : 0);
