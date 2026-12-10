@@ -667,7 +667,12 @@ export const DICTS: Record<string, Dict> = {
     "IFC · BCF · IDS · 4D/5D · MEP & REBAR · SHEETS": "IFC · BCF · IDS · 4D/5D · MEP والحديد · الألواح",
     "Quick launch": "بدء سريع",
     "Supported standards": "المعايير المدعومة",
-
+    // The plan's command bar and canvas hint, and the ViewCube's full container
+    // title (the cube sets a short aria-label and a long title; the long one
+    // needs its own line). Command tokens stay Latin so they still type.
+    "Type a command (WA wall, L line, DI dimension, Z zoom, U undo, ? help)": "اكتب أمرًا (WA جدار، L خط، DI بعد، Z تكبير، U تراجع، ? مساعدة)",
+    "Floor Plan · use Wall tool to draw · Link drawing to trace · or load an IFC model": "مخطط الأرضية · استخدم أداة الجدار للرسم · اربط الرسم للتتبع · أو حمّل نموذج IFC",
+    "ViewCube navigation · Click faces, edges or corners to navigate · Right-click for options": "تنقل مكعب العرض · انقر الأوجه أو الحواف أو الأركان للتنقل · انقر بزر الفأرة الأيمن للخيارات",
     // The ViewCube: the 26 view names it offers (6 faces, 12 edges, 8 corners),
     // the four rotation arrows, the Home button and the options menu. The view
     // names are built from the cube ids as "Top Front view", so each one is a
