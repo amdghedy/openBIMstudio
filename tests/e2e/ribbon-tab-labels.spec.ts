@@ -310,6 +310,31 @@ test('the canvas hint and the compass caption read Arabic', async ({ page }) => 
   await expect(page.locator('.obs-bim-prompt')).toContainText('انقر للتحديد', { timeout: 30000 });
 });
 
+
+// Tooltips are title attributes. They were the last English on a screen whose
+// buttons already read Arabic, because a tooltip set after the button was on
+// the page was never translated.
+test('the ribbon tooltips read Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  await page.locator('.obs-ribbon__tab', { hasText: 'تنسيق' }).click();
+  const measure = page.locator('[aria-label="قياس"]');
+  await expect(measure).toHaveAttribute('title', /نقرًا مزدوجًا/, { timeout: 30000 });
+
+  const english = await page.evaluate(() => {
+    const english = [/^Save project/, /^Open a file/, /^New project/, /^No project is open/, /^Sign in to save/, /^Redo \(/, /^Double-click point A/];
+    return [...document.querySelectorAll('[title]')]
+      .map((e) => e.getAttribute('title') || "")
+      .filter((t) => english.some((re) => re.test(t)));
+  });
+  expect(english, 'no title attribute should still be English').toEqual([]);
+});
 // The View tab is the largest surface in the ribbon. The generated catalogue
 // already carried most of it; these seven labels never existed anywhere, so
 // the tab rendered them in English among Arabic neighbours.
