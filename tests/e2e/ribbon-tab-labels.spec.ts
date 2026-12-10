@@ -608,3 +608,53 @@ test('the Systems tab tooltips read Arabic', async ({ page }) => {
   ]);
   expect(english, 'no Systems tab tooltip should still be English').toEqual([]);
 });
+
+// The View tab carries English tooltips over Arabic buttons: the display
+// styles, the crop and isolate commands, and the sheet register. A tooltip is
+// a title attribute, so the sweep has to look there. NE / NW / SE / SW are the
+// view-cube directions and stay Latin on purpose.
+test('the View tab tooltips read Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  await page.locator('.obs-ribbon__tab', { hasText: 'عرض' }).click();
+  await expect(page.locator('.obs-ribbon')).toContainText('هيكل سلكي', { timeout: 20000 });
+
+  // The sweep has to be looking at something: this tab carries dozens of
+  // tooltips, so a handful would mean the selector stopped matching.
+  const titles = await page.locator('.obs-ribbon [title]').count();
+  expect(titles, 'the View tab should carry tooltips').toBeGreaterThan(20);
+
+  const english = await page.evaluate((list: string[]) => {
+    const want = new Set(list);
+    return [...document.querySelectorAll('.obs-ribbon [title]')]
+      .map((e) => e.getAttribute('title') || "")
+      .filter((t) => want.has(t));
+  }, [
+  "Section Box  (^B)",
+  "Sel. Box  (^⇧B)",
+  "Crop to Sel  (^⇧R)",
+  "Zoom Sel  (^⇧Z)",
+  "Isolate  (^I)",
+  "Reset Iso  (^⇧I)",
+  "Modify  (Esc)",
+  "Graphic Display Options — style, background, sun, transparency",
+  "Wireframe display",
+  "Hidden Line — pale faces + edges",
+  "Shaded display",
+  "Consistent Colors — flat shading",
+  "Realistic materials and soft shadows",
+  "Ray Trace approximation — stronger tone mapping & shadows",
+  "Capture view (HD)",
+  "Full Screen — hides the command bars; move the mouse to the top edge to reveal the ribbon (F11)",
+  "Formal sheet register + transmittal table with CSV / HTML export",
+  "Fit  (F)",
+  "Cmd  (^P)",
+  ]);
+  expect(english, 'no View tab tooltip should still be English').toEqual([]);
+});

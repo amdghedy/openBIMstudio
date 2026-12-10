@@ -673,6 +673,27 @@ export const DICTS: Record<string, Dict> = {
     "Add, approve and export the project's CSD clearance rules; approved rules set what the CSD panel packs with": "أضف قواعد خلوص CSD للمشروع واعتمدها وصدّرها؛ القواعد المعتمدة تحدد ما تحزمه لوحة CSD",
     "NEC 392 tray fill ratio + suggested standard width for a cable bundle": "نسبة امتلاء الصينية حسب NEC 392 مع العرض القياسي المقترح لحزمة الكابلات",
     "SMACNA / MSS SP-69 hanger count, spacing and rod sizing for a straight run": "عدد الحمالات وتباعدها ومقاس القضيب حسب SMACNA / MSS SP-69 لمسار مستقيم",
+    // View tab tooltips. The command buttons carry their shortcut in the
+    // tooltip, so the words are translated and the shortcut stays Latin.
+    "Section Box  (^B)": "صندوق المقطع (^B)",
+    "Sel. Box  (^⇧B)": "صندوق التحديد (^⇧B)",
+    "Crop to Sel  (^⇧R)": "اقتصاص إلى التحديد (^⇧R)",
+    "Zoom Sel  (^⇧Z)": "تكبير التحديد (^⇧Z)",
+    "Isolate  (^I)": "عزل (^I)",
+    "Reset Iso  (^⇧I)": "إعادة تعيين العزل (^⇧I)",
+    "Modify  (Esc)": "تعديل (Esc)",
+    "Graphic Display Options — style, background, sun, transparency": "خيارات العرض الرسومي — النمط والخلفية والشمس والشفافية",
+    "Wireframe display": "عرض هيكل سلكي",
+    "Hidden Line — pale faces + edges": "خط مخفي — أوجه باهتة مع الحواف",
+    "Shaded display": "عرض مظلل",
+    "Consistent Colors — flat shading": "ألوان متسقة — تظليل مسطح",
+    "Realistic materials and soft shadows": "خامات واقعية وظلال ناعمة",
+    "Ray Trace approximation — stronger tone mapping & shadows": "تقريب تتبع الأشعة — تعيين ألوان وظلال أقوى",
+    "Capture view (HD)": "تصيير المشهد بدقة عالية",
+    "Full Screen — hides the command bars; move the mouse to the top edge to reveal the ribbon (F11)": "ملء الشاشة — يخفي أشرطة الأوامر؛ حرّك الفأرة إلى الحافة العلوية لإظهار الشريط (F11)",
+    "Formal sheet register + transmittal table with CSV / HTML export": "سجل اللوحات الرسمي مع جدول إرسال وتصدير CSV / HTML",
+    "Fit  (F)": "ملائمة (F)",
+    "Cmd  (^P)": "أمر (^P)",
   },
 
   zh: {
