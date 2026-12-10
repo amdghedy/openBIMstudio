@@ -555,6 +555,12 @@ export const DICTS: Record<string, Dict> = {
     // Manage tab — the one button the generated catalogue never carried.
     "CAD Editor": "محرر CAD",
 
+    // Output tab — three buttons no catalogue carried. The arrow in the third
+    // is spelled out so it cannot flip direction in a right-to-left ribbon.
+    "Print": "طباعة",
+    "Batch Plot": "طباعة دفعية",
+    "Views → CAD": "المشاهد إلى CAD",
+
   },
 
   zh: {

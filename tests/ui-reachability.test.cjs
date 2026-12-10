@@ -423,4 +423,15 @@ t("Manage tab: the label the generated catalogue left in English is translated",
   must(arBlock.includes('"CAD Editor": "محرر CAD"'), "Arabic dictionary should read CAD Editor as محرر CAD");
 });
 
+t("Output tab: the labels the generated catalogue left in English are translated", () => {
+  const hand = [["Print", "طباعة"], ["Batch Plot", "طباعة دفعية"], ["Views → CAD", "المشاهد إلى CAD"]];
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  for (const [en, ar] of hand) {
+    must(ribbon.includes(`"${en}"`), `the ribbon no longer builds a "${en}" label, update this guard`);
+    must(arBlock.includes(`"${en}": "${ar}"`), `Arabic dictionary should read ${en} as ${ar}`);
+  }
+});
+
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`); process.exit(fail ? 1 : 0);

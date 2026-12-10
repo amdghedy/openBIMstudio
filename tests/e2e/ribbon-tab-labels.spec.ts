@@ -274,6 +274,23 @@ test('the Manage tab reads Arabic', async ({ page }) => {
   }
 });
 
+test('the Output tab reads Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  await page.locator('.obs-ribbon__tab', { hasText: 'الإخراج' }).click();
+  await expect(page.locator('.obs-ribbon')).toContainText('طباعة دفعية', { timeout: 20000 });
+  const ribbonText = await page.locator('.obs-ribbon').innerText();
+  for (const word of ['طباعة', 'طباعة دفعية', 'المشاهد إلى CAD', 'ورقة جديدة', 'سجل اللوحات']) {
+    expect(ribbonText, `the Output tab should show ${word}`).toContain(word);
+  }
+});
+
 // The View tab is the largest surface in the ribbon. The generated catalogue
 // already carried most of it; these seven labels never existed anywhere, so
 // the tab rendered them in English among Arabic neighbours.
@@ -319,7 +336,7 @@ test('no ribbon tab shows an English label', async ({ page }) => {
 
   // Tabs whose slices have landed. Add the tab here in the slice that
   // translates it; when every tab is in, this becomes the whole row.
-  const done = ['الرئيسية', 'معماري', 'إنشائي', 'الأنظمة', 'إدراج', 'تعليق توضيحي', 'بارامتري', 'تحليل', 'الكتل والموقع', 'تعاون', 'عرض', 'إدارة'];
+  const done = ['الرئيسية', 'معماري', 'إنشائي', 'الأنظمة', 'إدراج', 'تعليق توضيحي', 'بارامتري', 'تحليل', 'الكتل والموقع', 'تعاون', 'عرض', 'إدارة', 'الإخراج'];
   const problems = [];
   for (const tab of done) {
     await page.locator('.obs-ribbon__tab', { hasText: tab }).click();
