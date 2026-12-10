@@ -187,6 +187,18 @@ function setPlanTool(tool: string): void {
   pv?.setTool?.(tool);
 }
 
+// The state pill and the selection line read in Arabic like the rest of the
+// panel. The tool ids themselves are internal, so they are named here rather
+// than shown raw.
+const TOOL_NAMES_AR: Record<string, string> = {
+  select: "تحديد", move: "نقل", copy: "نسخ", rotate: "تدوير", mirror: "انعكاس",
+  array: "مصفوفة", offset: "إزاحة", wall: "جدار", slab: "أرضية",
+  "vertical-opening": "فتحة رأسية", beam: "كمرة", column: "عمود",
+  footing: "أساس منفرد", duct: "مجرى هواء", pipe: "ماسورة",
+  "cable-tray": "صينية كابلات", conduit: "مجرى كابلات", door: "باب",
+  window: "نافذة", level: "منسوب", grid: "شبكة", ramp: "منحدر",
+};
+
 const modeling = makeSection("modeling", "1 · Modeling Orders", "place → constrain → modify");
 modeling.content.append(
   row(
@@ -600,17 +612,17 @@ function refresh(): void {
   const authored = selectedAuthored().filter(Boolean);
   const tool = getActiveTool();
   statePill.textContent = authored.length
-    ? `${authored.length} authored selected`
+    ? `${authored.length} عنصر محرَّر محدد`
     : selection.size()
-      ? `${selection.size()} model objects selected`
-      : tool ? `Order: ${tool}` : "Ready";
+      ? `${selection.size()} عنصر نموذج محدد`
+      : tool ? `الأمر: ${TOOL_NAMES_AR[tool] ?? tool}` : "جاهز";
 
   const first = authored[0];
   selectionInfo.textContent = first
-    ? `Selection: ${first.name} · category=${first.type} · ${first.properties?.pinned ? "PINNED" : "editable"}`
+    ? `التحديد: ${first.name} · الفئة=${first.type} · ${first.properties?.pinned ? "مثبت" : "قابل للتحرير"}`
     : selection.size()
-      ? `Selection: ${selection.size()} federated object(s) across ${selection.modelCount()} model(s)`
-      : "Selection: none · Start with Select, then place / modify / annotate in order.";
+      ? `التحديد: ${selection.size()} عنصر مدمج في ${selection.modelCount()} نموذج`
+      : "التحديد: لا شيء · ابدأ بـ تحديد ثم أدرج أو عدّل أو علّق بالترتيب.";
 }
 
 export function toggleBimToolbox(): void {
