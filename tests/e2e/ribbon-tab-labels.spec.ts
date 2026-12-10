@@ -548,3 +548,113 @@ test('the BIM Command Center toasts read Arabic', async ({ page }) => {
   expect(text).toContain('حدّد');
   expect(text, `toast still English: ${text}`).not.toMatch(/[A-Za-z]{2,}/);
 });
+
+// The Systems (MEP) tab carries 30 English tooltips while its buttons already
+// read Arabic. A tooltip is a title attribute, so the sweep has to look there.
+test('the Systems tab tooltips read Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  await page.locator('.obs-ribbon__tab', { hasText: 'الأنظمة' }).click();
+  await expect(page.locator('.obs-ribbon')).toContainText('مجرى هواء', { timeout: 20000 });
+
+  // The sweep has to be looking at something: the tab carries dozens of
+  // tooltips, so a handful would mean the selector stopped matching.
+  const titles = await page.locator('.obs-ribbon [title]').count();
+  expect(titles, 'the Systems tab should carry tooltips').toBeGreaterThan(20);
+
+  const english = await page.evaluate((list: string[]) => {
+    const want = new Set(list);
+    return [...document.querySelectorAll('.obs-ribbon [title]')]
+      .map((e) => e.getAttribute('title') || "")
+      .filter((t) => want.has(t));
+  }, [
+  "Duct  (DU)",
+  "Pipe  (PP)",
+  "Fitting modeling tool",
+  "Terminal modeling tool",
+  "Flex modeling tool",
+  "Accessory modeling tool",
+  "Equip modeling tool",
+  "Fixture modeling tool",
+  "Sprinkler modeling tool",
+  "Main modeling tool",
+  "Pump modeling tool",
+  "Cable tray modeling tool",
+  "Tray Ftg modeling tool",
+  "Conduit modeling tool",
+  "Cond Ftg modeling tool",
+  "Wire modeling tool",
+  "Panel modeling tool",
+  "Switch modeling tool",
+  "Outlet modeling tool",
+  "Box modeling tool",
+  "Emergency modeling tool",
+  "Transformer modeling tool",
+  "Generator modeling tool",
+  "P&ID Modeler - 2D process diagram",
+  "MEP Design Toolkit — Hunter fixture-unit demand, sprinkler hydraulics, voltage drop, insulation heat loss, duct equivalents, ACH, water hammer and unit conversions",
+  "Connector-network + electrical distribution diagnostics, panel schedules and load/circuit management for the native MEP model",
+  "Pack the selected MEP runs into a corridor cross-section with the clearances you enter, and move them there in one undo step",
+  "Link electrical panels into an upstream/downstream hierarchy and see each panel's rolled-up demand, feeder current and diagnostics",
+  "Add, approve and export the project's CSD clearance rules; approved rules set what the CSD panel packs with",
+  "NEC 392 tray fill ratio + suggested standard width for a cable bundle",
+  "SMACNA / MSS SP-69 hanger count, spacing and rod sizing for a straight run",
+  ]);
+  expect(english, 'no Systems tab tooltip should still be English').toEqual([]);
+});
+
+// The View tab carries English tooltips over Arabic buttons: the display
+// styles, the crop and isolate commands, and the sheet register. A tooltip is
+// a title attribute, so the sweep has to look there. NE / NW / SE / SW are the
+// view-cube directions and stay Latin on purpose.
+test('the View tab tooltips read Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  await page.locator('.obs-ribbon__tab', { hasText: 'عرض' }).click();
+  await expect(page.locator('.obs-ribbon')).toContainText('هيكل سلكي', { timeout: 20000 });
+
+  // The sweep has to be looking at something: this tab carries dozens of
+  // tooltips, so a handful would mean the selector stopped matching.
+  const titles = await page.locator('.obs-ribbon [title]').count();
+  expect(titles, 'the View tab should carry tooltips').toBeGreaterThan(20);
+
+  const english = await page.evaluate((list: string[]) => {
+    const want = new Set(list);
+    return [...document.querySelectorAll('.obs-ribbon [title]')]
+      .map((e) => e.getAttribute('title') || "")
+      .filter((t) => want.has(t));
+  }, [
+  "Section Box  (^B)",
+  "Sel. Box  (^⇧B)",
+  "Crop to Sel  (^⇧R)",
+  "Zoom Sel  (^⇧Z)",
+  "Isolate  (^I)",
+  "Reset Iso  (^⇧I)",
+  "Modify  (Esc)",
+  "Graphic Display Options — style, background, sun, transparency",
+  "Wireframe display",
+  "Hidden Line — pale faces + edges",
+  "Shaded display",
+  "Consistent Colors — flat shading",
+  "Realistic materials and soft shadows",
+  "Ray Trace approximation — stronger tone mapping & shadows",
+  "Capture view (HD)",
+  "Full Screen — hides the command bars; move the mouse to the top edge to reveal the ribbon (F11)",
+  "Formal sheet register + transmittal table with CSV / HTML export",
+  "Fit  (F)",
+  "Cmd  (^P)",
+  ]);
+  expect(english, 'no View tab tooltip should still be English').toEqual([]);
+});
