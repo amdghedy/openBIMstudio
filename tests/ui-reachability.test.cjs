@@ -356,4 +356,21 @@ t("Analyze tab ribbon labels exist in the Arabic dictionary", () => {
   must(missing.length === 0, `Arabic dictionary is missing Analyze tab labels: ${missing.join(", ")}`);
 });
 
+t("Massing & Site tab ribbon labels exist in the Arabic dictionary", () => {
+  const start = ribbon.indexOf('    id: "massing-site"');
+  const end = ribbon.indexOf('    id: "collaborate"', start);
+  must(start > 0 && end > start, "Massing & Site tab definition not found");
+  const block = ribbon.slice(start, end);
+  const labels = new Set();
+  for (const m of block.matchAll(/groupLabel\("([^"]+)"\)/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/\bb\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  for (const m of block.matchAll(/\btoolBtn\("[^"]+",\s*"([^"]+)"\s*,/g)) labels.add(m[1]);
+  must(labels.size >= 12, `expected the Massing & Site tab labels, found ${labels.size}`);
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const missing = [...labels].filter((l) => /[a-z]/.test(l) && !arBlock.includes(`"${l}":`));
+  must(missing.length === 0, `Arabic dictionary is missing Massing & Site tab labels: ${missing.join(", ")}`);
+});
+
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`); process.exit(fail ? 1 : 0);
