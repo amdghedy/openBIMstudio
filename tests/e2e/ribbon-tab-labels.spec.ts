@@ -219,6 +219,26 @@ test('the Analyze tab reads Arabic', async ({ page }) => {
   }
 });
 
+// Ninth slice: the Massing & Site tab.
+test('the Massing & Site tab reads Arabic', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 120000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  await page.locator('.obs-ribbon__tab', { hasText: 'الكتل والموقع' }).click();
+  await expect(page.locator('.obs-ribbon')).toContainText('الطبوغرافيا', { timeout: 20000 });
+  const ribbonText = await page.locator('.obs-ribbon').innerText();
+  for (const word of ['الطبوغرافيا', 'الملكية', 'الموقع', 'الكتل', 'سطح طبوغرافي', 'منصة المبنى',
+    'حد الملكية', 'مواقف السيارات', 'زراعة', 'شجيرة', 'مقعد', 'عمود إنارة', 'صنبور حريق',
+    'كتلة في الموقع', 'أرضيات الكتلة', 'الكتلة إلى عناصر']) {
+    expect(ribbonText, `the Massing & Site tab should show ${word}`).toContain(word);
+  }
+});
+
 // The real invariant behind the tab-by-tab word lists: every visible ribbon
 // label is Arabic, or a pure acronym that the app keeps on purpose. The earlier
 // slices asserted a list of expected words, which is how four helper-built

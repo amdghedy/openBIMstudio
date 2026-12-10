@@ -508,6 +508,20 @@ export const DICTS: Record<string, Dict> = {
     "Pipe ΔP": "هبوط ضغط الماسورة",
     "Worst Path": "أسوأ المسارات",
 
+    // Massing & Site tab — toposurface, pads, property lines, site components.
+    "Topo": "الطبوغرافيا",
+    "Property": "الملكية",
+    "Site": "الموقع",
+    "Toposurface": "سطح طبوغرافي",
+    "Building Pad": "منصة المبنى",
+    "Property Line": "حد الملكية",
+    "Parking": "مواقف السيارات",
+    "Planting": "زراعة",
+    "Shrub": "شجيرة",
+    "Bench": "مقعد",
+    "Light Pole": "عمود إنارة",
+    "Fire Hydrant": "صنبور حريق",
+
   },
 
   zh: {
