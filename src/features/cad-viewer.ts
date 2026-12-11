@@ -5966,7 +5966,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (had) {
       setTool("select");
       multipleMode = false; // pack
-      logCmd("*Cancel*");
+      logCmd(domT("*Cancel*"));
       draw();
     }
   }
@@ -6305,7 +6305,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       return;
     }
     polyNextW.end = v;
-    logCmd(`PLINE: next segment width ${fmt(polyNextW.start)} → ${fmt(polyNextW.end)}.`);
+    logCmd(`${domT("PLINE: next segment width")} ${fmt(polyNextW.start)} → ${fmt(polyNextW.end)}.`);
     showAcadPrompt();
   }
 
@@ -6341,7 +6341,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     rectChamfer = { d1: rectChamfer?.d1 ?? 0, d2: v };
     rectFillet = null;
     pendingNumeric = null;
-    logCmd(`RECT: chamfer distances = ${fmt(rectChamfer.d1)} × ${fmt(rectChamfer.d2)}.`);
+    logCmd(`${domT("RECT: chamfer distances =")} ${fmt(rectChamfer.d1)} × ${fmt(rectChamfer.d2)}.`);
     showAcadPrompt();
   }
   function onRectFilletTyped(v: number): void {
@@ -6368,7 +6368,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     }
     rectElevation = v;
     pendingNumeric = null;
-    logCmd(`RECT: elevation = ${fmt(v)}.`);
+    logCmd(`${domT("RECT: elevation =")} ${fmt(v)}.`);
     showAcadPrompt();
   }
   function onRectThicknessTyped(v: number): void {
@@ -6381,7 +6381,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     }
     rectThickness = v;
     pendingNumeric = null;
-    logCmd(`RECT: thickness = ${fmt(v)}.`);
+    logCmd(`${domT("RECT: thickness =")} ${fmt(v)}.`);
     showAcadPrompt();
   }
   function onRectWidthTyped(v: number): void {
@@ -6422,7 +6422,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     rectArea = { area: rectAreaPending, length: v };
     rectAreaAwaitingDim = false;
     pendingNumeric = null;
-    logCmd(`RECT: rectangle area = ${fmt(rectArea.area)}, length = ${fmt(v)} (width ${fmt(rectArea.area / v)}).`);
+    logCmd(`${domT("RECT: rectangle area =")} ${fmt(rectArea.area)}, ${domT("length =")} ${fmt(v)} (${domT("width")} ${fmt(rectArea.area / v)}).`);
     showAcadPrompt();
   }
   function onRectAreaWidthTyped(v: number): void {
@@ -6436,7 +6436,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     rectArea = { area: rectAreaPending, width: v };
     rectAreaAwaitingDim = false;
     pendingNumeric = null;
-    logCmd(`RECT: rectangle area = ${fmt(rectArea.area)}, width = ${fmt(v)} (length ${fmt(rectArea.area / v)}).`);
+    logCmd(`${domT("RECT: rectangle area =")} ${fmt(rectArea.area)}, ${domT("width =")} ${fmt(v)} (${domT("length")} ${fmt(rectArea.area / v)}).`);
     showAcadPrompt();
   }
 
@@ -6488,7 +6488,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       case "setChamfer":
         rectChamfer = { d1: act.d1, d2: act.d2 };
         rectFillet = null;
-        logCmd(`RECT: chamfer distances = ${fmt(act.d1)} × ${fmt(act.d2)}.`);
+        logCmd(`${domT("RECT: chamfer distances =")} ${fmt(act.d1)} × ${fmt(act.d2)}.`);
         showAcadPrompt();
         return true;
       case "promptFillet":
@@ -6509,7 +6509,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         return true;
       case "setElevation":
         rectElevation = act.value;
-        logCmd(`RECT: elevation = ${fmt(act.value)}.`);
+        logCmd(`${domT("RECT: elevation =")} ${fmt(act.value)}.`);
         showAcadPrompt();
         return true;
       case "promptThickness":
@@ -6519,7 +6519,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         return true;
       case "setThickness":
         rectThickness = act.value;
-        logCmd(`RECT: thickness = ${fmt(act.value)}.`);
+        logCmd(`${domT("RECT: thickness =")} ${fmt(act.value)}.`);
         showAcadPrompt();
         return true;
       case "promptWidth":
@@ -10838,7 +10838,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         if (pts.length === 2) {
           const pair = AcadParity.mlinePair(pts[0], pts[1], mlineWidth, currentLayer, newObjectProps());
           addEntities(pair);
-          logCmd(`MLINE: width=${mlineWidth}, length=${fmt(M.distance(pts[0], pts[1]))}`);
+          logCmd(`${domT("MLINE: width")}=${mlineWidth}, ${domT("length")}=${fmt(M.distance(pts[0], pts[1]))}`);
           pts = [p];
         }
         showAcadPrompt();
@@ -11027,7 +11027,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           if (built.appliedFillet != null) {
             notes.push(`fillet r=${fmt(built.appliedFillet)}`);
             if (rectFillet != null && built.appliedFillet < rectFillet) {
-              logCmd(`RECT: fillet radius clamped to ${fmt(built.appliedFillet)} (half the shorter side).`);
+              logCmd(`${domT("RECT: fillet radius clamped to")} ${fmt(built.appliedFillet)} ${domT("(half the shorter side).")}`);
             }
           }
           if (built.appliedChamfer) {
@@ -11037,7 +11037,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
               (built.appliedChamfer.d1 < rectChamfer.d1 || built.appliedChamfer.d2 < rectChamfer.d2)
             ) {
               logCmd(
-                `RECT: chamfer distances clamped to ${fmt(built.appliedChamfer.d1)} × ${fmt(built.appliedChamfer.d2)} (half the side).`,
+                `${domT("RECT: chamfer distances clamped to")} ${fmt(built.appliedChamfer.d1)} × ${fmt(built.appliedChamfer.d2)} ${domT("(half the side).")}`,
               );
             }
           }
@@ -12263,7 +12263,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     // setTool may preserve selection for noun-verb; force clear
     setSel([]);
     selected = -1;
-    logCmd(`*Cancel* — all tools and selection cleared (${reason})`);
+    logCmd(`${domT("*Cancel* — all tools and selection cleared")} (${reason})`);
     try {
       showProps();
     } catch {
@@ -13536,7 +13536,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       if (Number.isFinite(w) && w > 0) mlineWidth = w;
       pts = [];
       setTool("mline");
-      logCmd(`MLINE: width=${mlineWidth} — specify first point.`);
+      logCmd(`${domT("MLINE: width")}=${mlineWidth} — ${domT("specify first point.")}`);
       return;
     }
     if (cmd === "REPLACE" || cmd === "FINDREPLACE") {
