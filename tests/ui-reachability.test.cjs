@@ -707,6 +707,35 @@ t("Plan panel toolbar: every button and its tooltip read Arabic", () => {
   }
 });
 
+t("Drawing workspace: the side panels and the command window read Arabic", () => {
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const cad = read("src/features/cad-viewer.ts");
+  for (const text of [
+    "Drawing Engine Ready — Drop a DWG, DXF or vector PDF file here",
+    "or click Open from the Quick Access toolbar",
+    "Layers",
+    "Manager (LA)",
+    "Filter layers…",
+    "All on",
+    "All off",
+    "Isolate the selected object's layer",
+    "Measurements & History",
+    "Command: Drawing engine initialized. Type a command or alias (L, C, REC, Z, DI, LA...)",
+    "Command:",
+    "Type a command or press Enter to repeat",
+    "Save (BCLOSE)",
+    "Discard",
+  ]) {
+    // The heading is written as an HTML entity in the template, so the source
+    // carries &amp; while the rendered text, and the dictionary key, carry &.
+    const inSource = text === "Measurements & History" ? cad.includes("Measurements &amp; History") : cad.includes(text);
+    must(inSource, `cad-viewer.ts no longer carries ${text}`);
+    must(arBlock.includes(`"${text}": `), `Arabic dictionary should carry the drawing workspace string ${text}`);
+  }
+});
+
 t("Status bar and plan compass: the words are translated, the acronyms stay Latin", () => {
   const dicts = read("src/core/i18n-dicts.ts");
   const arStart = dicts.indexOf("  ar: {");
