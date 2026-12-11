@@ -1211,7 +1211,7 @@ export const DICTS: Record<string, Dict> = {
     "0 found.": "لم يُعثر على شيء.",
     "0 found — select objects first.": "لم يُعثر على شيء — حدّد العناصر أولًا.",
     "0 found — select the objects first, then run BLOCK.": "لم يُعثر على شيء — حدّد العناصر أولًا ثم شغّل BLOCK.",
-    "found": "عُثر على",
+    "found": "موجود",
     "1 found": "عُثر على واحد",
     "total": "الإجمالي",
     // The 2D plan's View Properties panel: header, row labels, the select

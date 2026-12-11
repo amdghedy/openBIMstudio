@@ -5941,7 +5941,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       }
       mod.ghostOf = [...sel];
       mod.stage = "base";
-      logCmd(`${domT("found")} ${sel.size}`);
+      logCmd(`${sel.size} ${domT("found")}`);
       logCmd(modPrompt());
     } else if (mod.stage === "second" && (mod.kind === "copy" || mod.kind === "paste")) {
       const wasPaste = mod.kind === "paste";

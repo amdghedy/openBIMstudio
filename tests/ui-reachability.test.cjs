@@ -1100,10 +1100,10 @@ t("Command window: the 0 found result line is Arabic and the command name stays 
   must(!/logCmd\("0 found"\)/.test(cad), "a bare 0 found line is still untranslated");
   must(!/logCmd\("Command: EXPLODE — 0 found"\)/.test(cad), "the EXPLODE 0 found line is still a bare literal");
   must(/logCmd\(`Command: EXPLODE — \$\{domT\("0 found"\)\}`\)/.test(cad), "the EXPLODE line lost its command name");
-  must(/logCmd\(`\$\{domT\("found"\)\} \$\{sel\.size\}`\)/.test(cad), "the selection count line is not translated");
+  must(/logCmd\(`\$\{sel\.size\} \$\{domT\("found"\)\}`\)/.test(cad), "the selection count line is not translated");
   const dict = read("src/core/i18n-dicts.ts");
   must(dict.includes('"0 found": "لم يُعثر على شيء"'), "no Arabic entry for 0 found");
-  must(dict.includes('"found": "عُثر على"'), "no Arabic entry for found");
+  must(dict.includes('"found": "موجود"'), "no Arabic entry for found");
 });
 t("Status bar and plan compass: the words are translated, the acronyms stay Latin", () => {
   const dicts = read("src/core/i18n-dicts.ts");
