@@ -185,8 +185,8 @@ const texts = () => ([
   { x: 12, z: 5, text: "G1", kind: "grid", anchor: "middle", size: 0.6 },
 ]);
 const fills = () => ([
-  { points: [[2, 2], [8, 2], [8, 8], [2, 8]], color: "#c9cfd6" },
-  { points: [[20, 20], [30, 20], [30, 30], [20, 30]], color: "#c9cfd6" },
+  { points: [[2, 2], [8, 2], [8, 8], [2, 8]], color: "#6b7280" },
+  { points: [[20, 20], [30, 20], [30, 30], [20, 30]], color: "#6b7280" },
 ]);
 
 t("applyCropToPlanGeometry: crossing wall clipped, outside wall dropped, swing kept/cut", () => {
@@ -214,7 +214,7 @@ t("applyCropToPlanGeometry: fills clipped to the rect, outside fills dropped", (
   assert.deepStrictEqual(out.fills[0].points, [[2, 2], [8, 2], [8, 8], [2, 8]]);
   const partial = m.applyCropToPlanGeometry({
     segments: [], arcs: [], texts: [],
-    fills: [{ points: [[5, 5], [15, 5], [15, 15], [5, 15]], color: "#c9cfd6" }],
+    fills: [{ points: [[5, 5], [15, 5], [15, 15], [5, 15]], color: "#6b7280" }],
   }, rect);
   assert.strictEqual(partial.fills.length, 1);
   for (const [x, z] of partial.fills[0].points) {
