@@ -1205,6 +1205,15 @@ export const DICTS: Record<string, Dict> = {
     "point pick": "التقاط نقطة",
     "project browser menu": "قائمة مستعرض المشروع",
     "tab cycle": "تدوير التبويبات",
+// The result line a command prints when its pick finds nothing: "0 found"
+// and the shapes it appears in. The command name stays Latin in front.
+    "0 found": "لم يُعثر على شيء",
+    "0 found.": "لم يُعثر على شيء.",
+    "0 found — select objects first.": "لم يُعثر على شيء — حدّد العناصر أولًا.",
+    "0 found — select the objects first, then run BLOCK.": "لم يُعثر على شيء — حدّد العناصر أولًا ثم شغّل BLOCK.",
+    "found": "عُثر على",
+    "1 found": "عُثر على واحد",
+    "total": "الإجمالي",
     // The 2D plan's View Properties panel: header, row labels, the select
     // lists, the section headers and the closing note. The rows and field
     // titles that carry a length unit build their base through t() so the
