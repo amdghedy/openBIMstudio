@@ -9,6 +9,7 @@ import { mountAccountButton } from "../features/cloud-account";
 import { clearRecentDrawings, getRecentDrawingBlob, listRecentDrawings, type RecentDrawing } from "../features/cad-recent";
 import { fmtNumber } from "../core/region";
 import { setShellInert } from "./shell-inert";
+import { getDomLang } from "../core/dom-translate";
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>\"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" } as Record<string, string>)[c],
@@ -769,7 +770,7 @@ function buildStatic() {
 
     <section class="obs-hero" aria-label="Quick launch">
       <div class="obs-hero__eyebrow">ONE PLATFORM · 2D + 3D · OPEN STANDARDS</div>
-      <h1 class="obs-hero__title">Your <em>CAD engine</em> and your <em>BIM platform</em> — one click from here.</h1>
+      <h1 class="obs-hero__title">${heroTitle()}</h1>
       <p class="obs-hero__sub">No more buried tools. Launch a full drafting session or the complete 3D BIM environment straight from the welcome screen — no project setup required.</p>
       <div class="obs-hero__cta-row">
         <button class="obs-mega obs-mega--2d" id="obs-hero-2d" type="button">
@@ -1135,6 +1136,18 @@ async function renderList() {
   for (const doc of docs) grid.appendChild(projectCard(doc));
 }
 
+/**
+ * The hero sentence carries two emphasised words, and Arabic orders them
+ * differently than English does. Translating it a text node at a time would
+ * leave a fragment on each side of each <em>, so the sentence is written once
+ * per language here, with the same emphasis in both.
+ */
+function heroTitle(): string {
+  return getDomLang() === "ar"
+    ? "منصّتك: محرّك <em>CAD</em> ومنصّة <em>BIM</em>، من هنا بنقرة واحدة."
+    : "Your <em>CAD engine</em> and your <em>BIM platform</em> — one click from here.";
+}
+
 export function showHome() {
   void renderList();
   void render2dHistory();
@@ -1152,6 +1165,14 @@ export function hideHome() {
 export function setupHomeScreen() {
   buildStatic();
   document.body.appendChild(overlay);
+  // The hero sentence is markup, written once per language (see heroTitle), so
+  // it does not travel through the text-node dictionary. This screen is built
+  // before the saved locale is applied, so without this the sentence stayed
+  // English on a page that was already right-to-left Arabic.
+  window.addEventListener("obs-locale-changed", () => {
+    const title = inner.querySelector(".obs-hero__title");
+    if (title) title.innerHTML = heroTitle();
+  });
   onProjectChanged(() => { if (getCurrentProject()) hideHome(); });
 }
 

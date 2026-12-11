@@ -654,6 +654,20 @@ export const DICTS: Record<string, Dict> = {
     "P6 Planning": "تخطيط P6",
     "BOQ": "جدول الكميات",
 
+    // The landing hero and its two primary cards. The h1 is not here: it is
+    // built per language in home-screen.ts because Arabic orders the two
+    // emphasised words differently and a text-node entry would be a fragment.
+    "ONE PLATFORM · 2D + 3D · OPEN STANDARDS": "منصّة واحدة · 2D + 3D · معايير مفتوحة",
+    "No more buried tools. Launch a full drafting session or the complete 3D BIM environment straight from the welcome screen — no project setup required.": "لا مزيد من الأدوات المدفونة. ابدأ جلسة رسم كاملة أو بيئة BIM ثلاثية الأبعاد من شاشة الترحيب مباشرة، دون إعداد مشروع.",
+    "Drawing Engine": "محرّك الرسم",
+    "Draw, annotate and plot in a full-screen drafting session — opens instantly, even without a project.": "ارسم وأضف التعليقات واطبع في جلسة رسم بملء الشاشة، تفتح فورًا حتى بدون مشروع.",
+    "200+ COMMANDS · DWG/DXF r13–r2018 · LAYERS · HATCHES · PLOT": "أكثر من 200 أمر · DWG/DXF r13–r2018 · طبقات · تهشير · طباعة",
+    "3D BIM Platform": "منصّة BIM ثلاثية الأبعاد",
+    "Author, federate, clash-check and deliver — the complete openBIM environment.": "أنشئ وادمج وافحص التعارضات وسلّم — بيئة openBIM كاملة.",
+    "IFC · BCF · IDS · 4D/5D · MEP & REBAR · SHEETS": "IFC · BCF · IDS · 4D/5D · MEP والحديد · الألواح",
+    "Quick launch": "بدء سريع",
+    "Supported standards": "المعايير المدعومة",
+
     // The ViewCube: the 26 view names it offers (6 faces, 12 edges, 8 corners),
     // the four rotation arrows, the Home button and the options menu. The view
     // names are built from the cube ids as "Top Front view", so each one is a
@@ -694,6 +708,33 @@ export const DICTS: Record<string, Dict> = {
     "Open view options menu": "فتح قائمة خيارات العرض",
     "ViewCube settings": "إعدادات مكعب العرض",
     "ViewCube navigation": "تنقل مكعب العرض",
+    // The 2D plan's View Properties panel: header, row labels, the select
+    // lists, the section headers and the closing note. The rows and field
+    // titles that carry a length unit build their base through t() so the
+    // suffix follows the project unit instead of being frozen here.
+    "Floor Plan · View Properties": "مخطط الأرضية · خصائص العرض",
+    "View Scale": "مقياس العرض",
+    "Detail Level": "مستوى التفصيل",
+    "Display Model": "عرض النموذج",
+    "Wall Poché": "تظليل الجدران",
+    "Crop View": "قص العرض",
+    "Annotation Crop": "قص التعليقات",
+    "Underlay": "الخلفية",
+    "Cut Plane": "مستوى القطع",
+    "Bottom": "الأسفل",
+    "Top": "الأعلى",
+    "View Depth": "عمق العرض",
+    "Dimension Type": "نوع الأبعاد",
+    "Dimension Units": "وحدات الأبعاد",
+    "Coarse": "خشن",
+    "Medium": "متوسط",
+    "Fine": "دقيق",
+    "None": "لا شيء",
+    "Below": "أسفل",
+    "BIM-style view properties: selection stays model-specific, dimensions and annotations are view-specific, and the active plan keeps its level/cut/graphics state.": "خصائص العرض على طريقة BIM: التحديد يخص النموذج، والأبعاد والتعليقات تخص العرض، والمخطط النشط يحتفظ بمنسوبه ومستوى قطعه وإعداداته الرسومية.",
+    "View Range": "نطاق العرض",
+    "Annotations": "التعليقات التوضيحية",
+    "Length in": "الطول بوحدة",
 
     // Shortcut-shaped tooltips that had no entry at all. The ones whose entry
     // already existed (Wall (WA), Ceiling (CL), ...) were never reaching the
