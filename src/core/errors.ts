@@ -129,8 +129,10 @@ export function renderBootFailure(failure: BootFailure): void {
   // Remove any prior screen (idempotent).
   document.getElementById("obs-boot-failure")?.remove();
 
-  const app = document.getElementById("app");
-  if (!app) {
+  // Mounted on the body, not inside #app: the landing screen makes the shell
+  // inert, and `inert` cannot be lifted by a descendant, so a failure screen
+  // inside #app would render with dead buttons exactly when they are needed.
+  if (!document.body) {
     notify("error", `${failure.title}: ${failure.message}`);
     return;
   }

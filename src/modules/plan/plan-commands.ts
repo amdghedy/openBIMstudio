@@ -67,9 +67,22 @@ export const PLAN_COMMANDS: readonly PlanCommand[] = [
   c("Modify", "COPY", ["CO", "CP"], "Copy the selected elements (drag base point to target)", { tool: "copy" }),
   c("Modify", "ROTATE", ["RO"], "Rotate the selected elements (click centre, start ray, end ray)", { tool: "rotate" }),
   c("Modify", "MIRROR", ["MI"], "Mirror the selected elements across an axis (click two points)", { tool: "mirror" }),
-  c("Modify", "OFFSET", ["OF"], "Offset the selected line elements (click the side and distance)", { tool: "offset" }),
+  c("Modify", "OFFSET", ["OF", "O"], "Offset the selected line elements (click the side and distance)", { tool: "offset" }),
   c("Modify", "FILLET", ["FI"], "Fillet two walls with an arc wall of a typed radius (type the radius, then click the two wall ends to keep)", { tool: "fillet" }),
   c("Modify", "ARRAY", ["AR"], "Linear array of the selected elements (click base point, then second point for spacing; 3 copies)", { tool: "array" }),
+  // R5: the remaining plan modify verbs — Copy / Rotate / Mirror /
+  // Offset already work on the main plan canvas (#456/#459/#461/#463),
+  // and ARRAY's linear flow is #469's (3 copies at the picked spacing)
+  // on the main canvas, so only the five verbs below are new here.
+  // The Views-panel Array tool (count + spacing prompts, one undoable
+  // step) still rides the state machine. TR is Trim now (the old
+  // TRUSS alias is TS); SL is Split (the ribbon Floor button keeps its
+  // own "SL" key shortcut on a different channel).
+  c("Modify", "ALIGN", ["ALN"], "Align a picked element to a target point", { tool: "align" }),
+  c("Modify", "TRIM", ["TR"], "Trim a picked element to a boundary element", { tool: "trim" }),
+  c("Modify", "EXTEND", ["EX"], "Extend a picked element to a boundary element", { tool: "extend" }),
+  c("Modify", "SPLIT", ["SL"], "Split a picked element at the picked point", { tool: "split" }),
+  c("Modify", "ARRAYRADIAL", ["ARR"], "Array the selected elements around a centre point", { tool: "array-radial" }),
   c("Modify", "ERASE", ["E", "DEL", "DELETE"], "Delete the selected elements", { action: "delete" }),
   c("Modify", "UNDO", ["U"], "Undo the last change", { action: "undo" }),
   c("Modify", "REDO", ["RED"], "Redo", { action: "redo" }),

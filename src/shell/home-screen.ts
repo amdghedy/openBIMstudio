@@ -8,6 +8,8 @@ import { mountLanguageButton } from "../features/language-button";
 import { mountAccountButton } from "../features/cloud-account";
 import { clearRecentDrawings, getRecentDrawingBlob, listRecentDrawings, type RecentDrawing } from "../features/cad-recent";
 import { fmtNumber } from "../core/region";
+import { setShellInert } from "./shell-inert";
+import { getDomLang } from "../core/dom-translate";
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>\"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" } as Record<string, string>)[c],
@@ -149,6 +151,9 @@ const SHOWCASE = [
         howTo: "Type PLOT or use File → Plot… in the 2D engine.",
       },
     ],
+    // These are command tokens a person types, not prose: the dictionary must
+    // leave them Latin, so the chip row is skipped by the DOM pass below.
+    chipsAreCommands: true,
     chips: ["LINE", "PLINE", "OFFSET", "TRIM", "FILLET", "ARRAY", "HATCH", "MTEXT", "OSNAP", "ORTHO", "MATCHPROP", "PURGE", "QSAVE", "PLOT"],
     overviewTitle: "Topic 01 — 2D Drawing & Drafting",
     overviewBody:
@@ -768,7 +773,7 @@ function buildStatic() {
 
     <section class="obs-hero" aria-label="Quick launch">
       <div class="obs-hero__eyebrow">ONE PLATFORM · 2D + 3D · OPEN STANDARDS</div>
-      <h1 class="obs-hero__title">Your <em>CAD engine</em> and your <em>BIM platform</em> — one click from here.</h1>
+      <h1 class="obs-hero__title" data-i18n-skip>${heroTitle()}</h1>
       <p class="obs-hero__sub">No more buried tools. Launch a full drafting session or the complete 3D BIM environment straight from the welcome screen — no project setup required.</p>
       <div class="obs-hero__cta-row">
         <button class="obs-mega obs-mega--2d" id="obs-hero-2d" type="button">
@@ -883,7 +888,7 @@ function buildStatic() {
             ${p.cards.map((c, i) => `
             <div class="obs-fcard" data-topic="${p.num}" data-card="${i}" data-accordion="1" role="button" tabindex="0" aria-expanded="false" aria-controls="obs-fcard-panel-${p.num}-${i}">
               <div class="obs-fcard__toggle">
-                <span class="obs-fcard__icon" aria-hidden="true">${esc(c.icon)}</span>
+                <span class="obs-fcard__icon" data-i18n-skip="1" aria-hidden="true">${esc(c.icon)}</span>
                 <span class="obs-fcard__body"><b>${esc(c.title)}</b><small>${esc(c.desc)}</small></span>
                 <span class="obs-fcard__chev" aria-hidden="true"></span>
               </div>
@@ -894,7 +899,7 @@ function buildStatic() {
               </div>
             </div>`).join("")}
           </div>
-          <div class="obs-chiprow">${p.chips.map((c) => `<span class="obs-chip">${esc(c)}</span>`).join("")}</div>
+          <div class="obs-chiprow"${"chipsAreCommands" in p ? ' data-i18n-skip="1"' : ""}>${p.chips.map((c) => `<span class="obs-chip">${esc(c)}</span>`).join("")}</div>
           ${"cta" in p ? `<button class="obs-page__cta" ${p.cta[0]} type="button">${esc(p.cta[1])} <span aria-hidden="true">→</span></button>` : ""}
         </div>
         <div class="obs-page__visual" aria-hidden="true">
@@ -1134,15 +1139,44 @@ async function renderList() {
   for (const doc of docs) grid.appendChild(projectCard(doc));
 }
 
+/**
+ * The hero sentence carries two emphasised words, and Arabic orders them
+ * differently than English does. Translating it a text node at a time would
+ * leave a fragment on each side of each <em>, so the sentence is written once
+ * per language here, with the same emphasis in both.
+ */
+function heroTitle(): string {
+  return getDomLang() === "ar"
+    ? "منصّتك: محرّك <em>CAD</em> ومنصّة <em>BIM</em>، من هنا بنقرة واحدة."
+    : "Your <em>CAD engine</em> and your <em>BIM platform</em> — one click from here.";
+}
+
 export function showHome() {
   void renderList();
   void render2dHistory();
   overlay.classList.add("is-open");
+  // The shell behind the overlay is covered, so take it out of hit-testing,
+  // tab order and the accessibility tree. Otherwise the invisible copy of the
+  // language button is the first one a screen reader or an automation tool
+  // finds, and clicking it does nothing.
+  setShellInert(true);
 }
-export function hideHome() { overlay.classList.remove("is-open"); }
+export function hideHome() {
+  overlay.classList.remove("is-open");
+  setShellInert(false);
+}
 export function setupHomeScreen() {
   buildStatic();
   document.body.appendChild(overlay);
+  // The hero sentence is markup, written once per language (see heroTitle), so
+  // it does not travel through the text-node dictionary. This screen is built
+  // before the saved locale is applied, so without this the sentence stayed
+  // English on a page that was already right-to-left Arabic. obs-dom-lang-changed
+  // is fired by setDomLang, at boot and on every later language switch.
+  window.addEventListener("obs-dom-lang-changed", () => {
+    const title = inner.querySelector(".obs-hero__title");
+    if (title) title.innerHTML = heroTitle();
+  });
   onProjectChanged(() => { if (getCurrentProject()) hideHome(); });
 }
 

@@ -24,6 +24,7 @@ export interface DimensionStyle {
 export const DEFAULT_DIM_STYLES: DimensionStyle[] = [
   { id: "aligned-mm", name: "Aligned 2.5 mm", unit: "mm", precision: 0, textSizePt: 2.5, color: "#1d4ed8", tick: "diagonal" },
   { id: "eng-mm", name: "Engineering 3 mm", unit: "mm", precision: 0, textSizePt: 3, color: "#1e40af", tick: "diagonal" },
+  { id: "dot-mm", name: "Dot 2.5 mm", unit: "mm", precision: 0, textSizePt: 2.5, color: "#1d4ed8", tick: "dot" },
   { id: "decimal-m", name: "Decimal meters", unit: "m", precision: 3, textSizePt: 2.5, color: "#1d4ed8", tick: "arrow" },
   { id: "imperial-ft", name: "Imperial feet", unit: "ft", precision: 2, textSizePt: 2.5, color: "#1d4ed8", tick: "arrow" },
 ];
@@ -40,6 +41,14 @@ export interface Dimension {
   override?: string;
   label?: string;
   createdAt: number;
+  // No `eq` field by design (R17): EQ constrains the segments of a chain
+  // to stay equal, and this engine has no chains — a single dimension has
+  // nothing to be equal to. The stored "equality" constraint
+  // (parametric-constraints) covers whole element lengths, not dimension
+  // spans, so wiring EQ here would need a new dimension-span constraint
+  // type in the solver bridge — a follow-up, not a silent display flag.
+  // Display-only EQ lives where chains live: PlanDimension.eq in the plan
+  // canvas, documented there as equality *display*, not a constraint.
 }
 
 export type TagKind = "category" | "material" | "room" | "custom";

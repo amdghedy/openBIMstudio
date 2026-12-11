@@ -27,6 +27,8 @@ let obsPlanSyncTimer: any;
  */
 import * as THREE from "three";
 import { escapeHtml } from "../core/html-escape";
+import { domT } from "../core/dom-translate";
+import { t as i18nT } from "../core/i18n";
 import { constrainOrtho, pointAtLength, angleDeg, parseLength, isLengthChar } from "./plan-draw-math";
 import { getCropRegion, setCropRegion, setActiveView as setCropActiveView, onCropChanged, getActiveCropView, dragCropHandle, snapCrop, getAnnotationCropRect, setAnnotationCrop } from "./crop-region";
 import {
@@ -72,7 +74,8 @@ import { buildAutoDimensions, buildRangeDimension } from "../modules/views/auto-
 import { resolveElementRef } from "../modules/views/element-snap-points";
 import { getNorthState, onNorthChanged, planRotationDeg, setNorthState, formatNorthAngle } from "../modules/north/north";
 import { edgeMidpoint, insertVertex, removeVertex, moveVertex, isValidBoundary } from "../modules/views/boundary-edit";
-import { toolState } from "../modules/views/tools";
+import { toolState, type ActiveTool } from "../modules/views/tools";
+import { verbForTool, PLAN_MODIFY_VERBS } from "../modules/plan/plan-modify";
 import { findPlanSnap as findPlanFeatureSnap, snapSvgMarkup, type PlanSnapHit } from "../modules/views/plan-snap";
 import { resolveDoubleClickAction } from "../modules/double-click/double-click-dispatch";
 import {
@@ -433,10 +436,19 @@ function renderPlanViewProperties() {
     h.textContent = title;
     planPropsBody.appendChild(h);
   };
-  const row = (label: string, control: HTMLElement) => {
+  const row = (label: string, control: HTMLElement, unit = "") => {
     const r = document.createElement("div");
     r.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:0;border-bottom:1px solid #e5e7eb;min-height:30px";
     const l = document.createElement("div"); l.textContent = label; l.style.cssText = "padding:6px 10px;color:#374151;background:#f9fafb;display:flex;align-items:center";
+    // The unit suffix stays its own node: the label is a dictionary entry and
+    // "Cut Plane (m)" as one string is not. Latin units read the same in every
+    // language, so only the name is translated.
+    if (unit) {
+      const u = document.createElement("span");
+      u.textContent = unit;
+      u.style.cssText = "color:#6b7280;margin-inline-start:4px";
+      l.appendChild(u);
+    }
     const c = document.createElement("div"); c.style.cssText = "padding:3px 6px;background:#fff;display:flex;align-items:center"; c.appendChild(control);
     r.append(l,c); planPropsBody.appendChild(r);
   };
@@ -451,7 +463,7 @@ function renderPlanViewProperties() {
   // View Range values are stored in metres; show and edit them in the project's length unit.
   const lenNum = (valueM:number, step:number, onChange:(m:number)=>void) => {
     const i=num(Math.round(units.lengthToDisplay(valueM)*10000)/10000, step, ()=>{});
-    i.title=`Length in ${units.lengthUnitSuffix()}`;
+    i.title=`${i18nT("Length in")} ${units.lengthUnitSuffix()}`;
     i.onchange=()=>{ const v=Number(i.value); if(Number.isFinite(v)) onChange(units.lengthFromDisplay(v)); };
     return i;
   };
@@ -479,11 +491,11 @@ function renderPlanViewProperties() {
   row("Underlay", select([["None","None"],["Below","Below"]], planUnderlay, v=>{ planUnderlay=v as "None" | "Below"; void refreshUnderlayAndRender(); }));
 
   section("View Range");
-  const sfx = ` (${units.lengthUnitSuffix()})`;
-  row("Cut Plane"+sfx, lenNum(cutHeight,0.05,v=>{ if(Number.isFinite(v)){cutHeight=v; cutSlider.value=String(v); cutLabel.textContent=`Cut: ${fmtLength(v)}`; void regenerate(); }}));
-  row("Bottom"+sfx, lenNum(planViewRangeBottom,0.05,v=>{ planViewRangeBottom=Math.max(-20,v); void regenerate(); }));
-  row("Top"+sfx, lenNum(planViewRangeTop,0.05,v=>{ planViewRangeTop=Math.max(0.05,v); void regenerate(); }));
-  row("View Depth"+sfx, lenNum(planViewRangeDepth,0.1,v=>{ planViewRangeDepth=Math.max(0.1,v); void regenerate(); }));
+  const sfx = `(${units.lengthUnitSuffix()})`;
+  row("Cut Plane", lenNum(cutHeight,0.05,v=>{ if(Number.isFinite(v)){cutHeight=v; cutSlider.value=String(v); cutLabel.textContent=`Cut: ${fmtLength(v)}`; void regenerate(); }}), sfx);
+  row("Bottom", lenNum(planViewRangeBottom,0.05,v=>{ planViewRangeBottom=Math.max(-20,v); void regenerate(); }), sfx);
+  row("Top", lenNum(planViewRangeTop,0.05,v=>{ planViewRangeTop=Math.max(0.05,v); void regenerate(); }), sfx);
+  row("View Depth", lenNum(planViewRangeDepth,0.1,v=>{ planViewRangeDepth=Math.max(0.1,v); void regenerate(); }), sfx);
 
   section("Annotations");
   row("Dimension Type", dimTypeSelect.cloneNode(true) as HTMLElement);
@@ -2189,11 +2201,33 @@ northArrow.innerHTML =
   '<text y="-12" font-size="9" text-anchor="middle" fill="#fff" font-family="system-ui" font-weight="700">N</text></g></svg><div id="obs-pn-label"></div>';
 canvasWrap.appendChild(northArrow);
 
+/**
+ * The compass angle is a word plus a number. Written as one string the words
+ * could never be translated, so the words and the angle are separate nodes and
+ * only the angle node is rewritten as north changes.
+ *
+ * Built on first use, not at module load: this module is imported by code that
+ * runs where there is no document (the Cloudflare build), and a top-level
+ * createElement there fails the whole build.
+ */
+let trueNorthValue: HTMLSpanElement | null = null;
+function ensureTrueNorthNodes(): void {
+  if (trueNorthValue) return;
+  const words = document.createElement("span");
+  words.textContent = "True N:";
+  const value = document.createElement("span");
+  value.textContent = "0°";
+  trueNorthBtn.replaceChildren(words, " ", value);
+  trueNorthValue = value;
+}
+
 function applyPlanOrientation(): void {
   const st = getNorthState();
   const rot = planRotationDeg(st);
   orientSelect.value = st.planOrientation;
-  trueNorthBtn.textContent = st.trueNorthAngle === 0 ? "True N: 0°" : "True N: " + formatNorthAngle(st.trueNorthAngle);
+  ensureTrueNorthNodes();
+  const angleText = formatNorthAngle(st.trueNorthAngle);
+  if (trueNorthValue && trueNorthValue.textContent !== angleText) trueNorthValue.textContent = angleText;
   const t = rot === 0 ? "" : `rotate(${rot}deg)`;
   for (const el of [svg as unknown as HTMLElement, __planCursorSvg as unknown as HTMLElement | null]) {
     if (!el) continue;
@@ -3957,22 +3991,24 @@ function renderPlan(plan: PlanView) {
   tt.setAttribute("fill", "#333");
   tt.setAttribute("font-family", "system-ui, sans-serif");
   tt.setAttribute("text-anchor", "end");
-  tt.textContent = `Plan: ${plan.level.name}  ·  Cut +${fmtLength(plan.cutElevation)}`;
+  tt.textContent = `${domT("Plan:")} ${plan.level.name}  ·  ${domT("Cut +")}${fmtLength(plan.cutElevation)}`;
   g.appendChild(tt);
 
   // -- Footer --
   footer.innerHTML = "";
   const info = document.createElement("span");
   info.style.cssText = "opacity:.7";
+  // Counts are numbers and the words are dictionary strings. A sentence built
+  // from both is never a key, so each word goes through domT instead.
   info.textContent =
-    `${plan.stats.authoredElements} authored · ` +
-    `${plan.stats.fragmentElements} fragments · ` +
-    `${plan.segments.length} segments · ` +
-    `zoom ${(currentZoom * 100).toFixed(0)}%` +
-    (plan.truncated ? " · truncated" : "");
+    `${plan.stats.authoredElements} ${domT("authored")} · ` +
+    `${plan.stats.fragmentElements} ${domT("fragments")} · ` +
+    `${plan.segments.length} ${domT("segments")} · ` +
+    `${domT("zoom")} ${(currentZoom * 100).toFixed(0)}%` +
+    (plan.truncated ? ` · ${domT("truncated")}` : "");
   const hint = document.createElement("span");
   hint.style.cssText = "margin-inline-start:auto;opacity:.55";
-  hint.textContent = "Wheel: zoom · MMB pan · Shift+LMB pan · Dbl-click: fit · Esc: cancel";
+  hint.textContent = domT("Wheel: zoom · MMB pan · Shift+LMB pan · Dbl-click: fit · Esc: cancel");
   footer.append(info, hint);
   // Restore the live tool status across this rebuild so multi-pick flows
   // (dimension third point, section ends, tag target) keep their prompt.
@@ -4778,7 +4814,7 @@ canvasWrap.addEventListener("contextmenu", (e) => {
   window.addEventListener("pointerdown", close, true);
 });
 
-canvasWrap.addEventListener("mousedown", (e) => {
+canvasWrap.addEventListener("mousedown", async (e) => {
   if (e.button !== 0) return;
   // G14: a click abandons any half-typed override key sequence.
   clearPlanOverrideKeyBuffer();
@@ -4791,11 +4827,19 @@ canvasWrap.addEventListener("mousedown", (e) => {
   // such a tool is active, mirroring the Views panel's contract (world coords
   // + world tolerance, feedback string back to the footer).
   if (toolState.active !== "select") {
-    const w = clientToWorld(e.clientX, e.clientY);
+    let w = clientToWorld(e.clientX, e.clientY);
     if (w) {
       const vb = svg.viewBox.baseVal;
       const tol = vb.width && svg.clientWidth ? (vb.width / svg.clientWidth) * 8 : 0.3;
-      const result = toolState.click(w.x, w.z, "", planViewScale, tol, "plan");
+      // R5: modify picks snap like every other plan pick (endpoints,
+      // centres, faces) — a Copy base point or a Trim boundary that lands
+      // a pixel off the element is useless. Annotation tools keep their
+      // raw picks (their own snap behaviour is unchanged).
+      if (verbForTool(toolState.active)) {
+        const sn = findPlanSnap(w.x, w.z);
+        if (sn) w = { x: sn.x, z: sn.z };
+      }
+      const result = await toolState.click(w.x, w.z, "", planViewScale, tol, "plan");
       if (result.newSectionViewId) {
         toolState.setTool("select");
         // The marker is drawn where annotations live: the Views-panel plan and
@@ -4816,6 +4860,13 @@ canvasWrap.addEventListener("mousedown", (e) => {
         // instead of on the next unrelated re-render.
         try { if (currentPlan) renderPlan(currentPlan); } catch { /* repaint is best-effort */ }
         try { window.dispatchEvent(new CustomEvent("obs-toast", { detail: { message: "Section created — its marker is drawn in the Views-panel plan; open the view from the Views panel", kind: "success" } })); } catch { /* */ }
+      } else if (result.modelChanged) {
+        // R5: a modify commit changed the model — re-render the plan from
+        // it (the history mutation also notifies the live sync, this is
+        // the synchronous refresh so the result is visible at once).
+        try { await regenerate(); } catch { /* */ }
+        toolHint.textContent = "Modify | Select · click · drag box · Ctrl add · Delete remove";
+        footerStatus(result.feedback ?? "Changed.");
       } else if (result.feedback) {
         footerStatus(`${result.feedback} · ${toolState.getHint()}`);
       }
@@ -6577,6 +6628,36 @@ export function setPlanToolFromRibbon(tool: string) {
     toolHint.textContent = "Modify | Select · click · drag box · Ctrl add · Delete remove";
     footerStatus("Select · ready · L?R window · R?L crossing");
     try { showWallOpts(false); } catch { /* */ }
+  } else if (verbForTool(tool)) {
+    // R5: the remaining plan modify verbs ride the Views-panel tool state
+    // machine — the plan canvas forwards picks to it (mousedown handler
+    // above), so one implementation serves both plan surfaces. Copy /
+    // Mirror / Rotate / Offset never reach here: the main canvas has its
+    // own working tools for them (#456/#459/#461/#463) in the branches
+    // above. planMode stays "select" — the tool state carries the mode,
+    // and Esc disarms it via cancelAllPlan below.
+    const verb = verbForTool(tool)!;
+    const meta = PLAN_MODIFY_VERBS.find((v) => v.verb === verb)!;
+    if (meta.needsSelection && !planSelectedIds.size) {
+      planMode = "select";
+      planChain = [];
+      planDrawStart = null;
+      canvasWrap.style.cursor = "default";
+      toolHint.textContent = "Modify | Select · click · drag box · Ctrl add · Delete remove";
+      footerStatus(`Select elements first, then ${meta.label}`);
+      try { showWallOpts(false); } catch { /* */ }
+      return;
+    }
+    toolState.setSelection([...planSelectedIds]);
+    toolState.setTool(tool as ActiveTool);
+    if (toolState.active !== tool) return; // refused (view-only / review)
+    planMode = "select";
+    planChain = [];
+    planDrawStart = null;
+    canvasWrap.style.cursor = "crosshair";
+    toolHint.textContent = `Modify | ${meta.label} · ${toolState.getHint()}`;
+    footerStatus(toolState.getHint());
+    try { showWallOpts(false); } catch { /* */ }
   } else if (tool === "move") {
     planMode = "move";
     planCopyArmed = false;
@@ -6730,7 +6811,7 @@ export function cancelAllPlan(): boolean {
     planMode === "region" || planMode !== "select" || planChain.length > 0 || !!planDrawStart || !!planTypedLength ||
     planDimChainPts.length > 0 || !!planAutoPick?.p1 || !!planAutoPick?.p2 || !!planDimStartRef ||
     !!planDimSeg1 || !!planDimPendingRefs || planBoxDragging || planMoveDragging || !!planDimDrag || !!planAnnoDrag ||
-    !!regionDraft?.pts.length;
+    !!regionDraft?.pts.length || toolState.active !== "select";
   if (!active && !hadSelection) return false;
 
   // Roll back a drag that already changed something so Esc leaves no half edit.
@@ -6810,7 +6891,7 @@ function planPrompt(): string {
     case "move": return planArrayArmed ? (planArrayStart ? "ARRAY  specify second point (spacing)" : "ARRAY  specify base point") : planOffsetArmed ? "OFFSET  click the side and distance" : planMirrorArmed ? (planMirrorStart ? "MIRROR  specify second axis point" : "MIRROR  specify first axis point") : planRotateArmed ? (planRotatePts.length === 0 ? "ROTATE  specify centre" : planRotatePts.length === 1 ? "ROTATE  specify start ray" : "ROTATE  specify end ray") : planCopyArmed ? "COPY  drag selection from base to target" : "MOVE  drag selection";
     case "fillet": return planFilletFirst ? "FILLET  click the second wall" : `FILLET  radius ${planFilletRadius.toFixed(3)} m, click the first wall`;
     case "navigate": return "PAN  drag to pan";
-    default: return "Command";
+    default: return domT("Command");
   }
 }
 
@@ -7156,14 +7237,18 @@ try {
       }
       if (e.key === "Escape") { e.preventDefault(); planDimSel = null; if (currentPlan) renderPlan(currentPlan); return; }
       if ((e.key === "e" || e.key === "E") && !e.ctrlKey && !e.metaKey && !e.altKey && planDimSel.chainId) {
-        // Toggle equality display (EQ) for the selected chain.
+        // Toggle equality display (EQ) for the selected chain. Display-only:
+        // EQ shows while the segments match but never constrains them —
+        // true enforcement needs dimension-span equality constraints in the
+        // solver bridge (the stored "equality" constraint covers whole
+        // element lengths, not dimension spans), a follow-up, not this flag.
         e.preventDefault(); e.stopImmediatePropagation();
         const beforeSnap = dimSnapshot();
         const on = !planDimSel.eq;
         for (const m of dimMembers(planDimSel)) m.eq = on;
         recordDims("Toggle EQ", beforeSnap);
         if (currentPlan) renderPlan(currentPlan);
-        footerStatus(on ? (dimShowsEq(planDimSel) ? "EQ on - segments are equal" : "EQ on - shows when all segments are equal") : "EQ off");
+        footerStatus(on ? (dimShowsEq(planDimSel) ? "EQ display on - segments are equal" : "EQ display on - shows EQ while segments match; it does not hold them equal") : "EQ display off");
         return;
       }
     }

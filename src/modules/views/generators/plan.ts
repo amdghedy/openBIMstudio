@@ -141,6 +141,7 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
         pattern: f.pattern,
         color: f.halftone ? "#9ca3af" : (f.surfaceColor ?? POCHE_PATTERN_LINE),
         scale: Math.max(1, def.scale),
+        source: f.source,
       });
     } else {
       scene.layers.cut.push({
@@ -151,6 +152,7 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
           ? { color: "#9ca3af", widthPt: 0.12, dash: null }
           : { color: f.lineColor ?? POCHE_PATTERN_LINE, widthPt: lineWeightToPt(f.lineWeight) ?? 0.12, dash: null },
         fill: { color: f.surfaceColor ?? f.color, opacity: f.halftone ? 0.35 : 1 },
+        source: f.source,
       });
     }
   }
@@ -166,13 +168,13 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
       const pts = insulationBattingPoints(seg.x1, seg.z1, seg.x2, seg.z2);
       const entity: SceneEntity = {
         kind: "polyline", points: pts.map((q) => [q.x, q.z] as [number, number]),
-        closed: false, stroke: style,
+        closed: false, stroke: style, source: seg.source,
       };
       scene.layers.cut.push(entity);
       continue;
     }
     const entity: SceneEntity = {
-      kind: "line", x1: seg.x1, z1: seg.z1, x2: seg.x2, z2: seg.z2, stroke: style,
+      kind: "line", x1: seg.x1, z1: seg.z1, x2: seg.x2, z2: seg.z2, stroke: style, source: seg.source,
     };
     if (seg.kind === "grid") scene.layers.grid.push(entity);
     else if (seg.kind === "overhead") scene.layers.overhead.push(entity);
@@ -194,6 +196,7 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
         : arcBase);
     scene.layers.cut.push({
       kind: "arc", cx: arc.cx, cz: arc.cz, r: arc.r, a0: arc.start, a1: arc.end, stroke: arcStyle,
+      source: arc.source,
     });
   }
 

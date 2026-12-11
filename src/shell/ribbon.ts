@@ -1069,6 +1069,10 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       toolBtn("mirror", "Mirror", "mirror"),
       toolBtn("array", "Array", "array"),
       toolBtn("offset", "Offset", "offset"),
+      toolBtn("align", "Align", "align"),
+      toolBtn("trim", "Trim", "trim"),
+      toolBtn("extend", "Extend", "extend"),
+      toolBtn("break", "Split", "split"),
       b("delete", "Delete", safe(() => deleteSelectedElement(), "Delete"), { kbd: "Del" }),
       sep(),
       groupLabel("Annotate"),
@@ -1168,6 +1172,12 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         await mod.exportFragFromMenu();
       }, "Export FRAG"), {
         title: "Export loaded model(s) as ThatOpen Fragments (.frag) — official binary format",
+      }),
+      b("file", "Views → CAD", safe(async () => {
+        const mod = await import("../features/export-cad-views");
+        mod.openExportCadDialog();
+      }, "Export views to CAD"), {
+        title: "Export plan, section and elevation views as DWG or DXF, like Revit's Export → CAD Formats. Same dialog as the palette's \"Export: Views to CAD (DWG / DXF)\".",
       }),
       b("cost-takeoff", "Cost", safe(() => recalculateTakeoff(), "Cost")),
       b("issues", "Issues", safe(() => toggleIssuesPanel(), "Issues"), { active: isIssuesPanelVisible() }),
@@ -1297,7 +1307,7 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         const n = addWallSweepToSelected({ profileId: "wainscot-1200", height: 0, face: "both" });
         toast(n ? `Wainscot added to ${n} wall(s)` : "Select one or more walls first", n ? "success" : "warn");
       }, "Wainscot"), { title: "Add a 1.2 m wainscot panel to the selected walls" }),
-      b("wall", "Reveal", safe(async () => {
+      b("wall", "Wall Reveal", safe(async () => {
         const { promptLine } = await import("../features/form-modal");
         const v = await promptLine("Wall reveal", "Height above the wall base (m)", "1.0", undefined, "A 10 mm groove is cut into both faces of the selected walls.");
         if (v == null) return;
@@ -1323,6 +1333,10 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       toolBtn("mirror", "Mirror", "mirror"),
       toolBtn("array", "Array", "array"),
       toolBtn("offset", "Offset", "offset"),
+      toolBtn("align", "Align", "align"),
+      toolBtn("trim", "Trim", "trim"),
+      toolBtn("extend", "Extend", "extend"),
+      toolBtn("break", "Split", "split"),
       sep(),
       b("delete", "Delete", safe(() => deleteSelectedElement(), "Delete"), { kbd: "Del" }),
       b("clear", "Clear", safe(() => clearAllElements(), "Clear")),
@@ -1909,7 +1923,7 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         if (!pv.isVisible?.()) { toast("Filled Region needs a plan view — open one from the 2D zone (Menu → Floor Plan (2D))", "warn"); return; }
         pv.startRegion("filled");
       }, "Filled region"), { title: "Draw a filled region with hatch pattern (plan view)" }),
-      b("hatch", "Hatch Pattern\u2026", safe(async () => {
+      b("hatch", "Hatch Pattern…", safe(async () => {
         const { openHatchPatternPanel } = await import("../features/hatch-panel");
         openHatchPatternPanel();
       }, "Hatch pattern"), { title: "Pick a standard hatch pattern (ANSI/ISO), then apply it to the selected region or draw a new filled region" }),
@@ -3068,6 +3082,12 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         await mod.exportFragFromMenu();
       }, "Export FRAG"), {
         title: "Export loaded model(s) as ThatOpen Fragments (.frag) — official binary format",
+      }),
+      b("file", "Views → CAD", safe(async () => {
+        const mod = await import("../features/export-cad-views");
+        mod.openExportCadDialog();
+      }, "Export views to CAD"), {
+        title: "Export plan, section and elevation views as DWG or DXF, like Revit's Export → CAD Formats. Same dialog as the palette's \"Export: Views to CAD (DWG / DXF)\".",
       }),
       sep(),
       groupLabel("Sheets"),

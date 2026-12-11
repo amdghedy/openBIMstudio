@@ -20,6 +20,7 @@
  */
 
 import { bootHealth, trackedBootStep } from "./boot-health";
+import { runStepWithModuleRetry } from "./boot-step-retry";
 
 export interface BootStepperOptions {
   /**
@@ -58,25 +59,26 @@ export interface BootStepper {
 export function createBootStepper(options: BootStepperOptions = {}): BootStepper {
   const log = options.log ?? ((line: string) => console.log(line));
 
-  function step(name: string, fn: () => unknown | Promise<unknown>): Promise<boolean> {
+  async function step(name: string, fn: () => unknown | Promise<unknown>): Promise<boolean> {
     // Register the ORIGINAL runner first so the Startup health panel's
     // retry button re-executes the same work.
     trackedBootStep(name, fn);
     const t0 = Date.now();
-    return bootHealth
-      .runStep(name, fn)
-      .then((result) => {
-        if (result.ok) {
-          log(`[TOC boot] ✓ ${name} (${result.ms}ms${result.retried ? ", retried" : ""})`);
-          return true;
-        }
-        log(`[TOC boot] ✗ ${name} (${Date.now() - t0}ms)`);
-        options.onStepError?.(
-          `Step failed: ${name} (viewer continues without it)`,
-          result.rawError ?? new Error(result.error ?? "boot step failed"),
-        );
-        return false;
-      });
+    // A lazy chunk that did not arrive is a failed fetch, not a broken step:
+    // run the step once more before it costs the session a dead feature and a
+    // red pill the person can see. See boot-step-retry.ts for why only that
+    // error class is retried.
+    const result = await runStepWithModuleRetry(() => bootHealth.runStep(name, fn));
+    if (result.ok) {
+      log(`[TOC boot] ✓ ${name} (${result.ms}ms${result.retried ? ", retried" : ""})`);
+      return true;
+    }
+    log(`[TOC boot] ✗ ${name} (${Date.now() - t0}ms)`);
+    options.onStepError?.(
+      `Step failed: ${name} (viewer continues without it)`,
+      result.rawError ?? new Error(result.error ?? "boot step failed"),
+    );
+    return false;
   }
 
   function finalize(): BootFinalizeInfo {

@@ -10,7 +10,7 @@
  * through the same SVG renderer as wall lines.
  */
 
-import { getElements } from "../../features/authoring";
+import { getElements, getGrids, getLevels } from "../../features/authoring";
 import type { AuthoredElement } from "../projects/types";
 import { getDimensions, getTags, getNotes, getCallouts } from "./annotations";
 import { resolveDimension } from "./dimension-engine";
@@ -61,8 +61,12 @@ export function buildAnnotationLayer(
     return { entities, stats };
   }
 
+  // Datum context for dimension/tag references: grids and levels live in
+  // the authoring datum stores, not in the element list (references.ts).
+  const refCtx = { grids: getGrids(), levels: getLevels() };
+
   for (const dim of getDimensions(viewId)) {
-    const r = resolveDimension(dim, elements, viewScale);
+    const r = resolveDimension(dim, elements, viewScale, refCtx);
     if (!r.valid) {
       stats.dimensionsInvalid += 1;
       continue;
@@ -72,7 +76,7 @@ export function buildAnnotationLayer(
   }
 
   for (const tag of getTags(viewId)) {
-    const r = resolveTag(tag, elements, viewScale);
+    const r = resolveTag(tag, elements, viewScale, refCtx);
     if (!r.valid) {
       stats.tagsInvalid += 1;
       continue;

@@ -22,6 +22,7 @@
  */
 import { i18n, t, type Locale } from "./i18n";
 import { DICTS, ensureGenDicts, hasGenDict } from "./i18n-dicts";
+import { PSEUDO_LOCALE, isPseudoLocale, pseudoText } from "./pseudo-locale";
 
 export interface DomLangDef {
   code: string;
@@ -44,6 +45,10 @@ export const LANGS: DomLangDef[] = [
   { code: "ru", native: "Русский", dir: "ltr", serviceLocale: "ru" },
   { code: "ja", native: "日本語", dir: "ltr", serviceLocale: "ja" },
   { code: "hi", native: "हिन्दी", dir: "ltr", serviceLocale: "hi" },
+  // QA-only: stretches and accents everything the pipeline reaches, so the
+  // strings it never touches stay plain English and stand out. Not a
+  // translation; offered last so it is never mistaken for a language.
+  { code: PSEUDO_LOCALE, native: "Pseudo-locale (QA)", dir: "ltr", serviceLocale: PSEUDO_LOCALE },
 ];
 
 const SKIP_TAGS = new Set([
@@ -75,6 +80,8 @@ const COUNT_KEYS: Record<string, string> = {
   "element(s)": "counts.elements",
   "selected": "counts.selected",
   "authored selected": "counts.authoredSelected",
+  // The 2D canvas right-click menu header: "3 OBJECT(S) SELECTED".
+  "OBJECT(S) SELECTED": "counts.objectsSelected",
 };
 
 function tryNumTemplate(text: string): string | null {
@@ -102,6 +109,26 @@ function translateTextNode(node: Text): void {
   // The recorded English original is the lookup base — the node may
   // currently display a DIFFERENT language (e.g. switching ar → zh).
   const orig = originalText.get(node);
+  if (isPseudoLocale(current)) {
+    // Transform what the node shows RIGHT NOW: the app rewrites counters and
+    // status text constantly, and re-applying a remembered original over fresh
+    // text made the two fight forever. When the node currently shows another
+    // language (switching ar -> xx-PS in a live session) its text is not an
+    // English key, so the recorded English original is the base instead —
+    // otherwise the whole page would stay Arabic in pseudo mode.
+    const cur = raw.trim();
+    if (!cur || cur.includes("⟦")) return;
+    let base = cur;
+    if (!knownLocalizableStrings().has(base)) {
+      const english = orig?.trim();
+      if (!english || !knownLocalizableStrings().has(english)) return;
+      base = english;
+    }
+    const lead = raw.slice(0, raw.length - raw.trimStart().length);
+    const trail = raw.slice(raw.trimEnd().length);
+    node.nodeValue = lead + pseudoText(base) + trail;
+    return;
+  }
   if (current === "en" || !dict) {
     if (orig !== undefined) node.nodeValue = orig;
     return;
@@ -109,12 +136,14 @@ function translateTextNode(node: Text): void {
   const baseRaw = orig ?? raw;
   const baseTrimmed = baseRaw.trim();
   if (!baseTrimmed) return;
-  const tr = dict[baseTrimmed] ?? tryNumTemplate(baseTrimmed);
+  const tr = dict[baseTrimmed] ?? dict[baseTrimmed.replace(/\s+/g, " ")] ?? tryNumTemplate(baseTrimmed);
   if (!tr || tr === baseTrimmed) return;
   const lead = baseRaw.slice(0, baseRaw.length - baseRaw.trimStart().length);
   const trail = baseRaw.slice(baseRaw.trimEnd().length);
   if (orig === undefined) originalText.set(node, raw);
-  node.nodeValue = lead + tr + trail;}
+  const next = lead + tr + trail;
+  if (node.nodeValue !== next) node.nodeValue = next;
+}
 
 function translateElementAttrs(el: Element): void {
   if (skipSubtree(el)) return;
@@ -122,6 +151,19 @@ function translateElementAttrs(el: Element): void {
     const val = el.getAttribute(attr);
     if (!val) continue;
     const rec = originalAttrs.get(el);
+    if (isPseudoLocale(current)) {
+      const cur = val.trim();
+      if (!cur || cur.includes("⟦")) continue;
+      // Same rule as text nodes: an attribute that currently holds another
+      // language is stretched from its recorded English original.
+      const english = rec?.get(attr)?.trim();
+      const base = knownLocalizableStrings().has(cur)
+        ? cur
+        : english && knownLocalizableStrings().has(english) ? english : null;
+      if (!base) continue;
+      el.setAttribute(attr, pseudoText(base));
+      continue;
+    }
     if (current === "en" || !dict) {
       const orig = rec?.get(attr);
       if (orig !== undefined) el.setAttribute(attr, orig);
@@ -132,12 +174,16 @@ function translateElementAttrs(el: Element): void {
     const base = rec?.get(attr) ?? val;
     const baseTrimmed = base.trim();
     if (!baseTrimmed) continue;
-    const tr = dict[baseTrimmed];
+    // The ribbon builds shortcut tooltips as `${label}  (${kbd})` with two
+    // spaces, so an exact lookup misses every "Wall  (WA)" and the title stays
+    // English while its button reads Arabic. Collapse runs of whitespace before
+    // giving up, so the dictionary keeps one canonical spelling.
+    const tr = dict[baseTrimmed] ?? dict[baseTrimmed.replace(/\s+/g, " ")];
     if (!tr || tr === baseTrimmed) continue;
     let store = rec;
     if (!store) { store = new Map(); originalAttrs.set(el, store); }
     if (!store.has(attr)) store.set(attr, val);
-    el.setAttribute(attr, tr);
+    if (el.getAttribute(attr) !== tr) el.setAttribute(attr, tr);
   }
 }
 
@@ -164,10 +210,27 @@ export function translateRoot(root: ParentNode): void {
 export function setDomLang(code: string): void {
   const def = langDef(code);
   current = def.code;
-  dict = def.code === "en" ? null : DICTS[def.code] ?? null;
+  dict = def.code === "en"
+    ? null
+    // The pseudo locale has no dictionary of its own: every string the shim
+    // sees is transformed in place (see translateTextNode), so an empty map
+    // keeps the "no dictionary yet" restore path from firing.
+    : isPseudoLocale(def.code)
+      ? {}
+      : DICTS[def.code] ?? null;
   translateRoot(document.body);
+  // The DOM language is applied: announce it. This is the one moment the
+  // dictionary is in force and getDomLang() is correct, which is what a
+  // surface that builds its own markup per language needs to know. It fires
+  // at boot (setDomLang from setupDomTranslate) and on every later switch.
+  try { window.dispatchEvent(new CustomEvent("obs-dom-lang-changed")); } catch { /* */ }
   // Machine catalog not merged yet? Fetch it, then re-apply this language.
-  if (def.code !== "en" && !hasGenDict(def.code)) {
+  // The pseudo locale has no catalog at all: pseudoText() transforms every
+  // resolved string, so there is nothing to fetch. Asking anyway re-entered
+  // setDomLang from a resolved promise for a locale that never gains a
+  // dictionary, which is an endless microtask loop — the page froze during
+  // boot, before any timer or animation frame could run.
+  if (def.code !== "en" && !isPseudoLocale(def.code) && !hasGenDict(def.code)) {
     void ensureGenDicts(def.code).then(() => {
       if (current === def.code) setDomLang(def.code);
     });
@@ -182,9 +245,55 @@ export function domLangFromLocale(locale: string): string {
   return LANGS.some((l) => l.code === base) ? base : "en";
 }
 
+/**
+ * Translate one string through the active DOM dictionary.
+ *
+ * For text the code builds itself: a sentence assembled from a count and a word
+ * is never a dictionary key, so the pass over the DOM can never translate it.
+ * Callers keep the numbers and format names in the string and pass only the
+ * words through here.
+ */
+export function domT(text: string): string {
+  if (current === "en" || !dict) return text;
+  const hit = dict[text];
+  return hit && hit !== text ? hit : text;
+}
+
+/**
+ * Translate one string against a named language's dictionary, without reading
+ * the module's shared current/dict state. Surfaces that compose text from a
+ * word plus decoration need this: the shared state is swapped by a listener on
+ * the same event that asks them to redraw, and listener order decides whether
+ * they read the old language or the new one.
+ */
+export function domTIn(code: string, text: string): string {
+  const d = DICTS[code];
+  if (!d) return text;
+  const hit = d[text];
+  return hit && hit !== text ? hit : text;
+}
+
 /** The dictionary code matching the current service locale. */
 export function currentDomLang(): string {
   return domLangFromLocale(i18n.getLocale());
+}
+
+/**
+ * Every English source string the DOM layer can localize, taken from the
+ * shipped dictionaries (their keys ARE those strings). Pseudo mode uses it
+ * to transform exactly the localizable text and leave the rest alone, which
+ * is what makes the gaps visible — and keeps the pass bounded to a few
+ * hundred nodes instead of every text node on the page.
+ */
+let localizableStrings: Set<string> | null = null;
+function knownLocalizableStrings(): Set<string> {
+  if (!localizableStrings) {
+    localizableStrings = new Set<string>();
+    for (const d of Object.values(DICTS)) {
+      if (d) for (const key of Object.keys(d)) localizableStrings.add(key);
+    }
+  }
+  return localizableStrings;
 }
 
 /** Register the switcher languages that have no catalog yet (meta-only). */
@@ -212,9 +321,22 @@ function startObserver(): void {
     scheduled = false;
     const roots = Array.from(pending);
     pending.clear();
-    for (const root of roots) {
-      if (root instanceof Element && !root.isConnected) continue;
-      translateRoot(root);
+    // Stop watching while we write. A write queues a characterData record even
+    // when the value does not change, so leaving the observer connected makes
+    // every pass schedule the next one. In pseudo mode, which rewrites every
+    // text node on the page, that fed itself hard enough to block the main
+    // thread; with the watch paused, only the app's own changes wake us.
+    const obs = observer;
+    obs?.disconnect();
+    try {
+      for (const root of roots) {
+        if (root instanceof Element && !root.isConnected) continue;
+        translateRoot(root);
+      }
+    } finally {
+      if (obs && observer === obs) {
+        obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+      }
     }
   };
   const schedule = () => {
