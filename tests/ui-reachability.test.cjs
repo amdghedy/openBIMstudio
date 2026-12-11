@@ -591,6 +591,12 @@ t("ViewCube: every view name and tooltip has an Arabic line", () => {
     must(cube.includes(tooltip) || enh.includes(tooltip) || cube.includes(`${tooltip} — hold to repeat`), `viewcube.ts no longer sets the tooltip ${tooltip}`);
     must(arBlock.includes(`"${tooltip}": `), `Arabic dictionary should carry the ViewCube tooltip ${tooltip}`);
   }
+  // The container tooltip is written once, at build. It used to be rewritten on
+  // every render, which put the English literal back over the Arabic text the
+  // translator had already written there, so the tooltip never followed the UI.
+  const renderBody = cube.slice(cube.indexOf("const render = () =>"), cube.indexOf("const markDirty"));
+  must(!renderBody.includes("container.title"), "the ViewCube container tooltip must not be rewritten inside render()");
+  must(cube.includes("translateRoot(refs.container)"), "the ViewCube must translate itself when it is built");
 });
 
 t("Status bar and plan compass: the words are translated, the acronyms stay Latin", () => {

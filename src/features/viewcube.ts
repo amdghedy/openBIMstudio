@@ -25,6 +25,7 @@ import {
 import { syncOrthoZoom } from "../core/ortho-zoom";
 import { installViewCubeEnhancements } from "./viewcube-enhancements";
 import { getNorthState, onNorthChanged } from "../modules/north/north";
+import { translateRoot } from "../core/dom-translate";
 import { getCurrentProject, onProjectChanged } from "../modules/projects/projects";
 import { APP_VERSION } from "../version";
 import {
@@ -364,6 +365,8 @@ export function setupViewCube(): void {
   } catch { /* */ }
 
   const refs = buildWidget(controller, adapter);
+  // The cube is built after the boot-time pass, so translate it now.
+  translateRoot(refs.container);
   menuOpener = (x, y) => openNavigationMenu(controller, adapter, x, y, refs);
   wireTransitionLoop(controller);
   wireRenderLoop(controller, refs);
@@ -393,6 +396,9 @@ function buildWidget(
     "pointer-events:none;user-select:none;-webkit-user-select:none");
   container.id = "obs-viewcube";
   container.setAttribute("aria-label", "ViewCube navigation");
+  // Set once, here. Rewriting it on every render overwrote whatever the DOM
+  // translator had put there, so the tooltip stayed English in Arabic mode.
+  container.setAttribute("title", "ViewCube navigation · Click faces, edges or corners to navigate · Right-click for options");
 
   const card = el("div", "pointer-events:auto;display:flex;flex-direction:column;gap:5px;" +
     "padding:7px 8px 8px;background:rgba(20,22,30,.88);border:1px solid #2a2e3a;" +
@@ -747,8 +753,6 @@ function wireRenderLoop(controller: NavigationController, refs: WidgetRefs): voi
       t.setAttribute("opacity", (0.9 - 0.55 * p.behind).toFixed(3));
     }
 
-    // Keep the ViewCube compact: the live orientation/projection description is intentionally hidden.
-    refs.container.title = "ViewCube navigation · Click faces, edges or corners to navigate · Right-click for options";
   };
 
   const markDirty = () => {

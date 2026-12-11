@@ -1,0 +1,14 @@
+import { chromium } from '@playwright/test';
+const b = await chromium.launch({ args: ['--use-gl=swiftshader'] });
+const page = await b.newPage({ viewport: { width: 1400, height: 900 } });
+page.on('console', (m) => { const t = m.text(); if (/ribbon|save as project|save-as-project/i.test(t)) console.log('C', m.type(), t.slice(0, 200)); });
+await page.goto('http://127.0.0.1:3000/', { waitUntil: 'domcontentloaded', timeout: 60000 });
+await page.waitForFunction(() => !!window.__OBS_CTX__?.features?.authoring?.createElementByType, null, { timeout: 90000 });
+await page.waitForTimeout(6000);
+console.log('before:', JSON.stringify(await page.evaluate(() => document.querySelector('.obs-ribbon__pill')?.textContent ?? null)));
+await page.evaluate(() => { window.__OBS_CTX__.features.authoring.createElementByType('wall', { start: [0, 0], end: [5, 0], height: 3, thickness: 0.2 }); });
+await page.waitForTimeout(5000);
+console.log('after:', JSON.stringify(await page.evaluate(() => document.querySelector('.obs-ribbon__pill')?.textContent ?? null)));
+console.log('els:', await page.evaluate(() => window.__OBS_CTX__?.features?.authoring?.getElements?.()?.length ?? null));
+console.log('html:', (await page.evaluate(() => document.querySelector('.obs-ribbon__pill')?.innerHTML ?? '')).slice(0, 400));
+await b.close();

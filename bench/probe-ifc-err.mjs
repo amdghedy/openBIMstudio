@@ -1,0 +1,18 @@
+import { chromium } from '@playwright/test';
+const b = await chromium.launch({ args: ['--use-gl=swiftshader'] });
+const page = await b.newPage({ viewport: { width: 1400, height: 950 } });
+const all = [];
+page.on('console', (m) => all.push(m.text().slice(0, 240)));
+page.on('pageerror', (e) => all.push('PAGEERROR ' + String(e).slice(0, 240)));
+await page.goto('http://127.0.0.1:3000/', { waitUntil: 'domcontentloaded', timeout: 90000 });
+await page.waitForFunction(() => !!window.__OBS_CTX__?.features?.importer?.loadIfcFiles, null, { timeout: 120000 });
+await page.evaluate(() => { try { localStorage.setItem('obs.ifcToFrag.splitPartMB', '25'); } catch {} });
+await page.waitForTimeout(4000);
+await page.evaluate(() => { const i = document.createElement('input'); i.type = 'file'; i.id = 'pifc'; document.body.appendChild(i); });
+await page.setInputFiles('#pifc', '/tmp/ifcbig/big-125mb.ifc');
+await page.evaluate(() => { const i = document.getElementById('pifc'); window.__OBS_CTX__.features.importer.loadIfcFiles(i.files); });
+await page.waitForTimeout(25000);
+const body = await page.evaluate(() => (document.body.innerText || '').replace(/\n{2,}/g, '\n').slice(0, 2500));
+console.log('=== BODY ===\n' + body);
+console.log('=== LOGS ===\n' + all.filter((l) => !/TOC boot|trust-gates|cad-query|family-bridge|families:library/.test(l)).slice(-18).join('\n'));
+await b.close();
