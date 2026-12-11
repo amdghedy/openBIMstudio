@@ -636,6 +636,48 @@ t("Home screen: the workspace and file zones read Arabic", () => {
   }
 });
 
+t("Plan footer and prompt: the words are translated, the numbers are not", () => {
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const plan = read("src/features/plan-view-panel.ts");
+  const shim = read("src/core/dom-translate.ts");
+  // A sentence built from a count and a word is never a dictionary key, so the
+  // DOM pass can never translate it. The words go through domT instead.
+  must(shim.includes("export function domT("), "dom-translate.ts should export domT for text built in code");
+  for (const word of ["authored", "fragments", "segments", "zoom", "truncated", "Command", "Plan:", "Cut +"]) {
+    must(plan.includes(`domT("${word}")`), `plan-view-panel.ts should look up ${word} through domT`);
+    must(arBlock.includes(`"${word}": `), `Arabic dictionary should carry the plan word ${word}`);
+  }
+  must(plan.includes('domT("Wheel: zoom · MMB pan · Shift+LMB pan · Dbl-click: fit · Esc: cancel")'), "the plan footer hint should go through domT");
+  must(arBlock.includes('"Wheel: zoom · MMB pan · Shift+LMB pan · Dbl-click: fit · Esc: cancel": '), "Arabic dictionary should carry the plan footer hint");
+});
+
+t("Welcome showcase: command tokens and card codes stay Latin in Arabic mode", () => {
+  const home = read("src/shell/home-screen.ts");
+  const gen = read("src/core/i18n-catalogs/ar.gen.ts");
+  // The generated Arabic catalogue translates bare command tokens ("LINE" ->
+  // "خط", "OFFSET" -> "إزاحة", "FAM" -> "عائلة"). On the welcome screen those
+  // are command names and card codes, so they must not be translated: the
+  // chip row for the drafting topic and every card icon opt out of the DOM pass.
+  for (const token of ['\\"LINE\\":', '\\"OFFSET\\":', '\\"FAM\\":']) {
+    must(gen.includes(token), `the generated catalogue no longer carries ${token}, update this guard`);
+  }
+  must(
+    home.includes('class="obs-fcard__icon" data-i18n-skip="1"'),
+    "showcase card icons are codes (FAM, LAY, HAT...): they must opt out of the DOM translation pass",
+  );
+  must(
+    home.includes('chipsAreCommands: true'),
+    "the drafting topic's chips are command tokens and must be marked as such",
+  );
+  must(
+    home.includes('${"chipsAreCommands" in p ? \' data-i18n-skip="1"\' : ""}'),
+    "the chip row must carry data-i18n-skip when its chips are command tokens",
+  );
+  must(home.includes('chips: ["LINE", "PLINE", "OFFSET"'), "the drafting topic chips are no longer the command tokens this guard covers");
+});
+
 t("Status bar and plan compass: the words are translated, the acronyms stay Latin", () => {
   const dicts = read("src/core/i18n-dicts.ts");
   const arStart = dicts.indexOf("  ar: {");

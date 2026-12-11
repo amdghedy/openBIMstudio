@@ -729,7 +729,18 @@ export const DICTS: Record<string, Dict> = {
     "Open view options menu": "فتح قائمة خيارات العرض",
     "ViewCube settings": "إعدادات مكعب العرض",
     "ViewCube navigation": "تنقل مكعب العرض",
-    // The 2D plan's View Properties panel: header, row labels, the select
+        // The plan footer and prompt are built from counts plus words, so the
+    // words are looked up by code (domT) rather than matched in the DOM.
+    "authored": "منشأة",
+    "fragments": "أجزاء",
+    "segments": "مقاطع",
+    "zoom": "تكبير",
+    "truncated": "مقتطع",
+    "Plan:": "المخطط:",
+    "Cut +": "القطع +",
+    "Command": "الأمر",
+    "Wheel: zoom · MMB pan · Shift+LMB pan · Dbl-click: fit · Esc: cancel": "العجلة: تكبير · زر الفأرة الأوسط: تحريك · Shift + زر الفأرة الأيسر: تحريك · نقر مزدوج: ملاءمة · Esc إلغاء",
+// The 2D plan's View Properties panel: header, row labels, the select
     // lists, the section headers and the closing note. The rows and field
     // titles that carry a length unit build their base through t() so the
     // suffix follows the project unit instead of being frozen here.
