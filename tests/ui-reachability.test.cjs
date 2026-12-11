@@ -784,6 +784,82 @@ t("2D canvas right-click menu: every section and item is Arabic, the shortcut hi
     "the shortcut hint must stay its own node so it is never translated");
 });
 
+t("Ribbon tooltips: the sentences that are their own string read Arabic", () => {
+  const dict = read("src/core/i18n-dicts.ts");
+  const arBlock = dict.slice(dict.indexOf("ar: {"));
+  const src = ["src/shell/ribbon.ts", "src/shell/modify-tab-model.ts", "src/shell/ribbon-draw-order.ts", "src/shell/viewport-toolbar.ts"].map(read).join("\n");
+  // A ribbon button whose tooltip is a sentence, rather than its label plus a
+  // shortcut, is its own dictionary key. Command, format and product names
+  // inside those sentences stay Latin.
+  const tips = [
+    "Convert one conceptual mass into native walls, floors and roof.",
+    "Group the selected elements into a model group (Revit: Model Group)",
+    "Save the whole project (models, dimensions, tags...) to a .obsproj file on your computer. Ctrl+S then keeps that file up to date.",
+    "Open a .rvt / .rfa file for viewing only. Decoded inside your browser, nothing is uploaded. Geometry is a reconstruction and can be incomplete.",
+    "Search, group, select, hide and isolate the elements of an opened RVT model; export them to CSV",
+    "Export loaded model(s) as ThatOpen Fragments (.frag) — official binary format",
+    "Export plan, section and elevation views as DWG or DXF, like Revit's Export → CAD Formats. Same dialog as the palette's \\\"Export: Views to CAD (DWG / DXF)\\\".",
+    "Interactive rebar clash, lap-splice and standards review (EC2 / ACI / BS) for the generated rebar",
+    "Import .rvt / .nwd / .nwc / .nwf — converts to IFC locally with your Navisworks (or via APS)",
+    "Convert IFC / IFCZIP to .frag and download — then Link FRAG (best for large models)",
+    "Select many files at once, any mix of formats (IFC, RVT/RFA, DWG/DXF, GLB/OBJ/FBX…): each kind is linked in one step",
+    "DXF / SVG / PNG underlay for plan tracing, or 3D drawing reference",
+    "Query linked drawings by layer, element type, name / text, colour, linetype",
+    "Auto Dimension: pick the first edge and the last edge - every wall, column, door and window between them is dimensioned",
+    "Radial Dimension: pick center then edge — R =",
+    "Draw a filled region with hatch pattern (plan view)",
+    "Pick a standard hatch pattern (ANSI/ISO), then apply it to the selected region or draw a new filled region",
+    "Draw a masking region to hide geometry (plan view)",
+    "Place a revision cloud in the active plan view",
+    "Parametric Family Creator — parameters, constraints, extrusion / revolve / sweep geometry, library save",
+    "Draw a plan outline and create a parametric family from it",
+    "Inspect and edit family parameters, rebuild geometry, open sketch",
+    "New view filter",
+    "Elements matching the rule get these graphics overrides",
+    "Print the current view",
+    "Batch-plot sheets to PDF",
+    "Copy the selection to the clipboard, then delete it",
+    "Place copies of the clipboard slightly offset from the originals",
+    "Large cost and carbon S-curves; click or drag to move the 4D date",
+    "Import carbon factors from a CSV or JSON file (type, unit, kgCO2e per unit)",
+    "Finish placing and return to Modify",
+    "Finish the current chain and keep the tool",
+    "Cancel the current segment / chain",
+    "Continue drawing from the last end point",
+    "Join the selected walls",
+    "Select every element of the same type",
+    "Keep only the checked categories in the current selection",
+    "Restore the previous selection (Revit: Ctrl+Left)",
+    "Copy: place copies at new points",
+    "Align the selected elements on X",
+    "Align the selected elements on Z",
+    "Trim or extend two line elements to a corner",
+    "Reverse the drawing direction",
+    "Join walls that meet at a corner",
+    "Tab: select the branch, then the whole network, then back to one run",
+    "Temporary isolate",
+    "Temporary hide",
+    "Modify | Linked Selection",
+  ];
+  for (const tip of tips) {
+    must(arBlock.includes(`"${tip}": `), `Arabic dictionary should carry the ribbon tooltip: ${tip.slice(0, 60)}`);
+    const probe = tip.length > 70 ? tip.slice(0, 50) : tip;
+    must(src.includes(probe.replace(/\\"/g, '"')), `no ribbon source builds the tooltip starting "${probe.slice(0, 40)}", update this guard`);
+  }
+});
+
+t("Plan command line: the prompt label follows the locale", () => {
+  const src = read("src/features/plan-command-line.ts");
+  const plan = read("src/features/plan-view-panel.ts");
+  // The label is built before the locale is applied at boot and only rewrites
+  // when the prompt changes, so a cold Arabic boot showed "Command ›".
+  must(
+    src.includes('window.addEventListener("obs-locale-changed", refresh)'),
+    "the command line label must redraw when the locale changes",
+  );
+  must(plan.includes('default: return domT("Command")'), "the idle prompt must resolve through domT");
+});
+
 t("Status bar and plan compass: the words are translated, the acronyms stay Latin", () => {
   const dicts = read("src/core/i18n-dicts.ts");
   const arStart = dicts.indexOf("  ar: {");
