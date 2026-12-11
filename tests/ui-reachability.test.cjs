@@ -599,6 +599,43 @@ t("ViewCube: every view name and tooltip has an Arabic line", () => {
   must(cube.includes("translateRoot(refs.container)"), "the ViewCube must translate itself when it is built");
 });
 
+t("Home screen: the workspace and file zones read Arabic", () => {
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const home = read("src/shell/home-screen.ts");
+  // The two file zones are the first thing a person sees after the hero, and
+  // they are static text, so the dictionary alone should cover them. Every key
+  // is checked against the literal in the source: an em dash or a middle dot
+  // that differs by one character is an English string that never translates.
+  for (const text of [
+    "2D DRAWING FILES",
+    "Drafting drawings",
+    "Open a drawing straight into the full-screen drafting engine — no project setup, no hunting through tabs.",
+    "3D BIM PROJECT FILES",
+    "Create a workspace or reopen a project — data stays in your browser unless you explicitly export it.",
+    "History — recent drawings",
+    "History — recent projects",
+    "2D and 3D files",
+    "Open DWG / DXF / PDF…",
+    "Open a DWG, DXF, PDF or LandXML file in the drafting engine",
+    "LAYERS · LTYPES · STYLES",
+    "HATCH · DIMS · LEADERS",
+    "BATCH PLOT → PDF",
+    "AUDIT · TABLES · CENSUS",
+    "Open a DWG / DXF file or start a new drawing — everything you open or save shows up here for one-click reopen.",
+    "Starting the workspace… the 3D engine and panels are still loading; this screen is ready.",
+  ]) {
+    // The booting note is written with a \u2026 escape in the source, so it is
+    // present as the rendered character only after the module runs.
+    const inSource = text.startsWith("Starting the workspace")
+      ? home.includes("Starting the workspace\\u2026 the 3D engine and panels are still loading; this screen is ready.")
+      : home.includes(text);
+    must(inSource, `home-screen.ts no longer carries the string ${text}`);
+    must(arBlock.includes(`"${text}": `), `Arabic dictionary should carry the home string ${text}`);
+  }
+});
+
 t("Status bar and plan compass: the words are translated, the acronyms stay Latin", () => {
   const dicts = read("src/core/i18n-dicts.ts");
   const arStart = dicts.indexOf("  ar: {");
