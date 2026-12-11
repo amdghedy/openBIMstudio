@@ -1081,6 +1081,24 @@ t("Drawing units: the word for a unitless drawing is Arabic, the unit tokens sta
   must(!/row\("Units", doc\.units \?\? "unitless"\)/.test(cad), "the properties panel still prints the raw unit");
   must(read("src/core/i18n-dicts.ts").includes('"unitless": "بدون وحدة"'), "no Arabic entry for unitless");
 });
+t("Point prompt: the sentence is Arabic and the bracketed keys stay Latin", () => {
+  // The prompt under the command window is one sentence per tool and stage.
+  // One wrapper puts the whole set through domT; the option keys inside the
+  // brackets must survive exactly.
+  must(/function toolPrompt\(\): string \{\s*return domT\(toolPromptRaw\(\)\);/.test(cad),
+    "toolPrompt no longer routes the whole prompt set through domT");
+  must(/c\.fillText\(domT\(text2\)/.test(cad), "the in-canvas prompt is not translated");
+  const dict = read("src/core/i18n-dicts.ts");
+  for (const [en, ar] of [
+    ["Specify next point or [Close/Undo]:", "[Close/Undo]:"],
+    ["Specify start point of arc or [C/E]:", "[C/E]:"],
+    ["Specify first corner point or [Chamfer/Elevation/Fillet/Thickness/Width/Area]:", "[Chamfer/Elevation/Fillet/Thickness/Width/Area]:"],
+  ]) {
+    must(dict.includes('"' + en + '"'), `no entry for: ${en}`);
+    const i = dict.indexOf('"' + en + '": "');
+    must(i > -1 && dict.slice(i, i + 400).includes(ar), `the Arabic for ${en} lost its bracket keys`);
+  }
+});
 t("Status bar and plan compass: the words are translated, the acronyms stay Latin", () => {
   const dicts = read("src/core/i18n-dicts.ts");
   const arStart = dicts.indexOf("  ar: {");

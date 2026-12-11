@@ -3555,7 +3555,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     c.fillText(text1, cp.x + xOffset + 7, cp.y + yOffset + 14);
     if (text2) {
       c.fillStyle = "#cbd5e1";
-      c.fillText(text2, cp.x + xOffset + 7, cp.y + yOffset + 28);
+      c.fillText(domT(text2), cp.x + xOffset + 7, cp.y + yOffset + 28);
     }
     c.restore();
   }
@@ -10230,7 +10230,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
 
   /** drawing workspace-style command prompt for the active tool and stage. */
-  function toolPrompt(): string {
+  function toolPromptRaw(): string {
     const n = pts.length;
     switch (tool) {
       case "line":
@@ -10289,6 +10289,15 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         if (tool === "offset") return offsetPrompt() || "";
         return "";
     }
+  }
+
+  /**
+   * The point prompt under the command window. The prompts are fixed sentences
+   * per tool and stage, so the whole set goes through domT at one place: the
+   * bracketed option keys and the colon stay exactly as they are.
+   */
+  function toolPrompt(): string {
+    return domT(toolPromptRaw());
   }
 
   function showAcadPrompt(msg?: string): void {
