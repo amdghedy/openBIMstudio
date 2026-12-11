@@ -8182,7 +8182,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       setTool("select");
       showMeas();
 
-      logCmd(`${domT("Loaded:")} ${file.name} (${doc.entities.length} ${domT("entities")}, ${doc.layers.length} ${domT("layers")}, ${doc.units || "mm"})`);
+      logCmd(`${domT("Loaded:")} ${file.name} (${doc.entities.length} ${domT("entities")}, ${doc.layers.length} ${domT("layers")}, ${unitWord(doc.units)})`);
       // markSaved would overwrite session with current; only mark clean
       dirty = false;
       hooks.onDirty(false);
@@ -8945,7 +8945,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     const e = ents[selected];
     if (!e) {
       propsEl.innerHTML = doc
-        ? `<table>${row("File", name)}${row("Units", doc.units ?? "unitless")}${row(
+        ? `<table>${row("File", name)}${row("Units", unitWord(doc.units))}${row(
             "Objects",
             String(ents.length),
           )}${row("Layers", String(doc.layers.length))}${[...M.countByType(ents)]
@@ -9121,6 +9121,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     `${M.convertLength(p.x, doc?.units, du).toFixed(3)}, ${M.convertLength(p.y, doc?.units, du).toFixed(
       3,
     )}`;
+
+  /** A drawing with no declared unit is the one case where the unit is a word. */
+  const unitWord = (u?: string): string => (u && u !== "unitless" ? u : domT("unitless"));
 
   function showMeas() {
     measEl.innerHTML = results.length

@@ -1071,6 +1071,16 @@ t("Command window: ESC cancels instead of printing an unknown command", () => {
   must(/domT\("Unknown command"\)/.test(cad), "the unknown-command line is not translated");
   must(!/logCmd\(`Unknown command "\$\{trimmed\}"\. Press \?/.test(cad), "the unknown-command line is still a bare English template");
 });
+t("Drawing units: the word for a unitless drawing is Arabic, the unit tokens stay Latin", () => {
+  // The load line and the properties panel print the drawing's unit inside an
+  // Arabic sentence. "unitless" is the only one that is a word; mm, cm, m, in
+  // and ft are tokens and must not be looked up.
+  must(/const unitWord = \(u\?: string\): string => \(u && u !== "unitless" \? u : domT\("unitless"\)\)/.test(cad),
+    "the unit word helper no longer keeps the tokens and translates only unitless");
+  must(!/\$\{doc\.units \|\| "mm"\}/.test(cad), "the load line still prints the raw unit");
+  must(!/row\("Units", doc\.units \?\? "unitless"\)/.test(cad), "the properties panel still prints the raw unit");
+  must(read("src/core/i18n-dicts.ts").includes('"unitless": "بدون وحدة"'), "no Arabic entry for unitless");
+});
 t("Status bar and plan compass: the words are translated, the acronyms stay Latin", () => {
   const dicts = read("src/core/i18n-dicts.ts");
   const arStart = dicts.indexOf("  ar: {");

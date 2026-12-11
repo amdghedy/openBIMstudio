@@ -1154,6 +1154,7 @@ export const DICTS: Record<string, Dict> = {
 // sentence around it is Arabic.
     "Unknown command": "أمر غير معروف",
     "Press ? for drawing workspace command list.": "اضغط ? لعرض قائمة أوامر مساحة الرسم.",
+    "unitless": "بدون وحدة",
     // The 2D plan's View Properties panel: header, row labels, the select
     // lists, the section headers and the closing note. The rows and field
     // titles that carry a length unit build their base through t() so the
