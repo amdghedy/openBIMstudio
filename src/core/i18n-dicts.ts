@@ -1142,6 +1142,19 @@ export const DICTS: Record<string, Dict> = {
     "INSERT: no blocks yet. Use BLOCK on selected objects, or 'Insert file as block' to bring in a DWG / DXF.": "INSERT: لا توجد كتل بعد. استخدم BLOCK على العناصر المحددة، أو 'Insert file as block' لإدراج ملف DWG / DXF.",
     "WBLOCK: open or start a drawing first.": "WBLOCK: افتح رسمًا أو ابدأ رسمًا جديدًا أولًا.",
     "DIMSPACE: give a positive gap in drawing units, e.g. DIMSPACE 10.": "DIMSPACE: أعطِ فجوة موجبة بوحدات الرسم، مثل DIMSPACE 10.",
+// The command window's composed lines: the sentences the engine builds at
+// run time with the command's own name in front. Only the words go through
+// domT; the command name and the numbers stay as they are.
+    "not available inside BEDIT — close the session with BCLOSE first.": "غير متاح داخل BEDIT — أغلق الجلسة بـ BCLOSE أولًا.",
+    "select a table first (or draw one — this command needs exactly one table when nothing is selected).": "حدّد جدولًا أولًا (أو ارسم واحدًا — يحتاج هذا الأمر إلى جدول واحد بالضبط عند عدم وجود تحديد).",
+    "select two or more objects.": "حدّد عنصرين أو أكثر.",
+    "object(s) centred.": "تم توسيط العناصر:",
+    "Drawing controls ready. Wheel zooms, drag pans, click selects. Type commands or pick tools.": "عناصر التحكم في الرسم جاهزة. عجلة الفأرة تُكبّر، والسحب يُحرّك العرض، والنقر يحدّد. اكتب أمرًا أو اختر أداة.",
+// The unknown-command line: the typed word stays as it was typed, the
+// sentence around it is Arabic.
+    "Unknown command": "أمر غير معروف",
+    "Press ? for drawing workspace command list.": "اضغط ? لعرض قائمة أوامر مساحة الرسم.",
+    "unitless": "بدون وحدة",
     // The 2D plan's View Properties panel: header, row labels, the select
     // lists, the section headers and the closing note. The rows and field
     // titles that carry a length unit build their base through t() so the
