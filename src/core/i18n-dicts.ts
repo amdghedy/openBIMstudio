@@ -757,6 +757,22 @@ export const DICTS: Record<string, Dict> = {
     "Dock the plan beside the 3D view": "أرسِ المخطط بجانب عرض 3D",
     "Move the docked plan to the bottom edge": "انقل المخطط المرسى إلى الحافة السفلية",
     "Open the AI engine (same agent as 3D) docked in this Floor Plan": "افتح محرّك الذكاء الاصطناعي (الوكيل نفسه كما في 3D) مرسيًا في مخطط الأرضية هذا",
+        // The drawing workspace's side panels, its command window and the block
+    // edit banner. Shortcut codes and the LISP-style aliases stay Latin.
+    "Drawing Engine Ready — Drop a DWG, DXF or vector PDF file here": "محرّك الرسم جاهز: أفلِت ملف DWG أو DXF أو PDF متجهي هنا",
+    "or click Open from the Quick Access toolbar": "أو انقر فتح من شريط الوصول السريع",
+    "Layers": "الطبقات",
+    "Manager (LA)": "المدير (LA)",
+    "Filter layers…": "تصفية الطبقات…",
+    "All on": "تشغيل الكل",
+    "All off": "إيقاف الكل",
+    "Isolate the selected object's layer": "اعزل طبقة العنصر المحدد",
+    "Measurements & History": "القياسات والسجل",
+    "Command: Drawing engine initialized. Type a command or alias (L, C, REC, Z, DI, LA...)": "الأمر: تم تهيئة محرّك الرسم. اكتب أمرًا أو اسمًا مستعارًا (L, C, REC, Z, DI, LA...)",
+    "Command:": "الأمر:",
+    "Type a command or press Enter to repeat": "اكتب أمرًا أو اضغط Enter للتكرار",
+    "Save (BCLOSE)": "حفظ (BCLOSE)",
+    "Discard": "تجاهل",
 // The 2D plan's View Properties panel: header, row labels, the select
     // lists, the section headers and the closing note. The rows and field
     // titles that carry a length unit build their base through t() so the
