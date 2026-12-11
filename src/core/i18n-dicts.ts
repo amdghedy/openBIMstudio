@@ -740,6 +740,23 @@ export const DICTS: Record<string, Dict> = {
     "Cut +": "القطع +",
     "Command": "الأمر",
     "Wheel: zoom · MMB pan · Shift+LMB pan · Dbl-click: fit · Esc: cancel": "العجلة: تكبير · زر الفأرة الأوسط: تحريك · Shift + زر الفأرة الأيسر: تحريك · نقر مزدوج: ملاءمة · Esc إلغاء",
+        // The plan panel's own toolbar. The leading question marks are the
+    // product's own icon placeholders and stay exactly as they are.
+    "? Regenerate": "? إعادة التوليد",
+    "?? Link drawing": "?? ربط رسم",
+    "Clear CAD": "مسح رسم CAD",
+    "?? Print": "?? طباعة",
+    "? Close": "? إغلاق",
+    "Dock": "إرساء",
+    "Filter…": "تصفية…",
+    "Select Previous": "تحديد السابق",
+    "Select All Instances": "تحديد كل النسخ",
+    "Filter the current selection by category": "صفِّ التحديد الحالي حسب الفئة",
+    "Restore the previous selection (Ctrl+Left)": "استعد التحديد السابق (Ctrl + السهم الأيسر)",
+    "Select all instances of the selected element's type visible in this view": "حدّد كل نسخ نوع العنصر المحدد الظاهرة في هذا العرض",
+    "Dock the plan beside the 3D view": "أرسِ المخطط بجانب عرض 3D",
+    "Move the docked plan to the bottom edge": "انقل المخطط المرسى إلى الحافة السفلية",
+    "Open the AI engine (same agent as 3D) docked in this Floor Plan": "افتح محرّك الذكاء الاصطناعي (الوكيل نفسه كما في 3D) مرسيًا في مخطط الأرضية هذا",
 // The 2D plan's View Properties panel: header, row labels, the select
     // lists, the section headers and the closing note. The rows and field
     // titles that carry a length unit build their base through t() so the
