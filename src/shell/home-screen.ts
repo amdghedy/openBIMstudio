@@ -151,6 +151,9 @@ const SHOWCASE = [
         howTo: "Type PLOT or use File → Plot… in the 2D engine.",
       },
     ],
+    // These are command tokens a person types, not prose: the dictionary must
+    // leave them Latin, so the chip row is skipped by the DOM pass below.
+    chipsAreCommands: true,
     chips: ["LINE", "PLINE", "OFFSET", "TRIM", "FILLET", "ARRAY", "HATCH", "MTEXT", "OSNAP", "ORTHO", "MATCHPROP", "PURGE", "QSAVE", "PLOT"],
     overviewTitle: "Topic 01 — 2D Drawing & Drafting",
     overviewBody:
@@ -885,7 +888,7 @@ function buildStatic() {
             ${p.cards.map((c, i) => `
             <div class="obs-fcard" data-topic="${p.num}" data-card="${i}" data-accordion="1" role="button" tabindex="0" aria-expanded="false" aria-controls="obs-fcard-panel-${p.num}-${i}">
               <div class="obs-fcard__toggle">
-                <span class="obs-fcard__icon" aria-hidden="true">${esc(c.icon)}</span>
+                <span class="obs-fcard__icon" data-i18n-skip="1" aria-hidden="true">${esc(c.icon)}</span>
                 <span class="obs-fcard__body"><b>${esc(c.title)}</b><small>${esc(c.desc)}</small></span>
                 <span class="obs-fcard__chev" aria-hidden="true"></span>
               </div>
@@ -896,7 +899,7 @@ function buildStatic() {
               </div>
             </div>`).join("")}
           </div>
-          <div class="obs-chiprow">${p.chips.map((c) => `<span class="obs-chip">${esc(c)}</span>`).join("")}</div>
+          <div class="obs-chiprow"${"chipsAreCommands" in p ? ' data-i18n-skip="1"' : ""}>${p.chips.map((c) => `<span class="obs-chip">${esc(c)}</span>`).join("")}</div>
           ${"cta" in p ? `<button class="obs-page__cta" ${p.cta[0]} type="button">${esc(p.cta[1])} <span aria-hidden="true">→</span></button>` : ""}
         </div>
         <div class="obs-page__visual" aria-hidden="true">
