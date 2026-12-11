@@ -1150,6 +1150,10 @@ export const DICTS: Record<string, Dict> = {
     "select two or more objects.": "حدّد عنصرين أو أكثر.",
     "object(s) centred.": "تم توسيط العناصر:",
     "Drawing controls ready. Wheel zooms, drag pans, click selects. Type commands or pick tools.": "عناصر التحكم في الرسم جاهزة. عجلة الفأرة تُكبّر، والسحب يُحرّك العرض، والنقر يحدّد. اكتب أمرًا أو اختر أداة.",
+// The unknown-command line: the typed word stays as it was typed, the
+// sentence around it is Arabic.
+    "Unknown command": "أمر غير معروف",
+    "Press ? for drawing workspace command list.": "اضغط ? لعرض قائمة أوامر مساحة الرسم.",
     // The 2D plan's View Properties panel: header, row labels, the select
     // lists, the section headers and the closing note. The rows and field
     // titles that carry a length unit build their base through t() so the

@@ -13090,6 +13090,15 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       f(trimmed);
       return;
     }
+    // ESC is a key, not a command: the capture handler swallows the real key,
+    // but a pasted or scripted "ESC" reached the parser and printed an
+    // unknown-command error for the cancel key. Treat it as the cancel it means.
+    if (/^ESC(APE)?$/i.test(trimmed)) {
+      cmdInput.value = "";
+      cmdAutoEl.style.display = "none";
+      onEscape();
+      return;
+    }
     cmdHistory.push(trimmed);
     cmdHistoryIdx = cmdHistory.length;
     cmdInput.value = "";
@@ -15811,7 +15820,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       return;
     }
 
-    logCmd(`Unknown command "${trimmed}". Press ? for drawing workspace command list.`);
+    logCmd(`${domT("Unknown command")} "${trimmed}". ${domT("Press ? for drawing workspace command list.")}`);
   }
 
   cmdInput.addEventListener("input", () => {

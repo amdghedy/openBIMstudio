@@ -1061,6 +1061,16 @@ t("Command window: a composed line keeps the command's own name Latin", () => {
   }
   must(/object\(s\) centred\.\": \"تم توسيط العناصر:/.test(dict), "the centred line has no Arabic label");
 });
+t("Command window: ESC cancels instead of printing an unknown command", () => {
+  // The capture handler swallows the real key, but a pasted or scripted "ESC"
+  // reached the parser and answered with an unknown-command error for the
+  // cancel key. The parser now treats it as the cancel it means.
+  must(/if \(\/\^ESC\(APE\)\?\$\/i\.test\(trimmed\)\)/.test(cad), "the parser no longer treats a typed ESC as cancel");
+  const body = cad.slice(cad.indexOf("if (/^ESC(APE)?$/i.test(trimmed))"), cad.indexOf("if (/^ESC(APE)?$/i.test(trimmed))") + 200);
+  must(/onEscape\(\)/.test(body), "the typed ESC branch does not call the cancel handler");
+  must(/domT\("Unknown command"\)/.test(cad), "the unknown-command line is not translated");
+  must(!/logCmd\(`Unknown command "\$\{trimmed\}"\. Press \?/.test(cad), "the unknown-command line is still a bare English template");
+});
 t("Status bar and plan compass: the words are translated, the acronyms stay Latin", () => {
   const dicts = read("src/core/i18n-dicts.ts");
   const arStart = dicts.indexOf("  ar: {");
