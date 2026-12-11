@@ -1003,6 +1003,48 @@ t("Drawing engine file and load lines: the words are Arabic, the command tokens 
   }
 });
 
+t("2D plan tool hints: the line under the drawing reads Arabic", () => {
+  const dict = read("src/core/i18n-dicts.ts");
+  const arBlock = dict.slice(dict.indexOf("ar: {"));
+  const plan = read("src/features/plan-view-panel.ts");
+  // Every tool writes its own status line under the plan. Keys, tool names and
+  // unit symbols inside them stay as they are (Delete, Ctrl+Z, Tab, Esc, H/V).
+  const probes = [
+    "Use Architecture / Annotate tabs to model",
+    "Modify | Select",
+    "Modify | Place Room",
+    "Pan ",
+    "Modify | Copy",
+    "Modify | Fillet",
+    "Modify | Offset",
+    "Modify | Mirror",
+    "Modify | Rotate",
+    "Modify | Move",
+    "Modify | Place Linear Dimension",
+    "Modify | Place Angular Dimension",
+    "Modify | Place Radial Dimension",
+    "Modify | Place Diameter Dimension",
+    "Modify | Place Arc Length Dimension",
+    "Modify | Spot Elevation",
+    "Modify | Spot Coordinate",
+    "Modify | Slope Dimension",
+    "Modify | Place Aligned Dimension",
+    "Modify | Auto Dimension",
+    "Text ",
+    "Masking Region",
+  ];
+  for (const probe of probes) {
+    must(plan.includes(probe), `no plan tool builds the hint starting "${probe}", update this guard`);
+  }
+  // The dictionary side: one entry per hint the panel writes.
+  const hints = read("src/features/plan-view-panel.ts").match(/toolHint\.textContent = ("(?:[^"\\]|\\.)*")/g) || [];
+  must(hints.length > 15, "the plan's tool hints are no longer assigned through toolHint.textContent");
+  const arabicHints = (arBlock.match(/"تعديل \|/g) || []).length;
+  must(arabicHints >= 18, `the Arabic dictionary should carry the plan's Modify hints, found ${arabicHints}`);
+  must(arBlock.includes('"منطقة حجب: انقر نقاط المضلع'), "Arabic dictionary should carry the masking region hint");
+  must(arBlock.includes('"نص · انقر لوضع ملاحظة"'), "Arabic dictionary should carry the text tool hint");
+});
+
 t("Status bar and plan compass: the words are translated, the acronyms stay Latin", () => {
   const dicts = read("src/core/i18n-dicts.ts");
   const arStart = dicts.indexOf("  ar: {");
