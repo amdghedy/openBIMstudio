@@ -80,6 +80,8 @@ const COUNT_KEYS: Record<string, string> = {
   "element(s)": "counts.elements",
   "selected": "counts.selected",
   "authored selected": "counts.authoredSelected",
+  // The 2D canvas right-click menu header: "3 OBJECT(S) SELECTED".
+  "OBJECT(S) SELECTED": "counts.objectsSelected",
 };
 
 function tryNumTemplate(text: string): string | null {

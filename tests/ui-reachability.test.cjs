@@ -678,6 +678,112 @@ t("Welcome showcase: command tokens and card codes stay Latin in Arabic mode", (
   must(home.includes('chips: ["LINE", "PLINE", "OFFSET"'), "the drafting topic chips are no longer the command tokens this guard covers");
 });
 
+t("Plan panel toolbar: every button and its tooltip read Arabic", () => {
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const plan = read("src/features/plan-view-panel.ts");
+  // The leading question marks are the product's own icon placeholders, so the
+  // dictionary key keeps them: strip them and the button never translates.
+  for (const text of [
+    "? Regenerate",
+    "?? Link drawing",
+    "Clear CAD",
+    "?? Print",
+    "? Close",
+    "Dock",
+    "Filter…",
+    "Select Previous",
+    "Select All Instances",
+    "Filter the current selection by category",
+    "Restore the previous selection (Ctrl+Left)",
+    "Select all instances of the selected element's type visible in this view",
+    "Dock the plan beside the 3D view",
+    "Move the docked plan to the bottom edge",
+    "Open the AI engine (same agent as 3D) docked in this Floor Plan",
+  ]) {
+    must(plan.includes(text), `plan-view-panel.ts no longer carries ${text}`);
+    must(arBlock.includes(`"${text}": `), `Arabic dictionary should carry the plan toolbar string ${text}`);
+  }
+});
+
+t("Drawing workspace: the side panels and the command window read Arabic", () => {
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const cad = read("src/features/cad-viewer.ts");
+  for (const text of [
+    "Drawing Engine Ready — Drop a DWG, DXF or vector PDF file here",
+    "or click Open from the Quick Access toolbar",
+    "Layers",
+    "Manager (LA)",
+    "Filter layers…",
+    "All on",
+    "All off",
+    "Isolate the selected object's layer",
+    "Measurements & History",
+    "Command: Drawing engine initialized. Type a command or alias (L, C, REC, Z, DI, LA...)",
+    "Command:",
+    "Type a command or press Enter to repeat",
+    "Save (BCLOSE)",
+    "Discard",
+  ]) {
+    // The heading is written as an HTML entity in the template, so the source
+    // carries &amp; while the rendered text, and the dictionary key, carry &.
+    const inSource = text === "Measurements & History" ? cad.includes("Measurements &amp; History") : cad.includes(text);
+    must(inSource, `cad-viewer.ts no longer carries ${text}`);
+    must(arBlock.includes(`"${text}": `), `Arabic dictionary should carry the drawing workspace string ${text}`);
+  }
+});
+
+t("2D canvas right-click menu: every section and item is Arabic, the shortcut hints stay Latin", () => {
+  const cad = read("src/features/cad-viewer.ts");
+  const dict = read("src/core/i18n-dicts.ts");
+  const arBlock = dict.slice(dict.indexOf("ar: {"));
+  // The idle menu and the snap-override menu that replaces it while a tool
+  // waits for a pick. Headers first, then one entry per item: a menu that is
+  // half English reads worse than one that is all English, so every label is
+  // covered in one block.
+  const labels = [
+    "DRAWING COMMANDS", "SELECTION", "VISIBILITY", "CLIPBOARD & TRANSFORM",
+    "EDIT GEOMETRY", "LAYERS", "DRAWING & SHAPES", "ANNOTATION & DIMENSIONS", "DRAWING",
+    "SNAP OVERRIDES — NEXT PICK ONLY",
+    "Zoom to Selected", "Zoom Extents", "Zoom Previous", "Pan",
+    "Select All", "Select Similar (Type + Layer)", "Invert Selection", "Deselect All",
+    "Select Previous", "Quick Select…", "Selection Filter…", "Fence Select…", "Lasso Select…",
+    "Hide Selected", "Isolate Selected", "Show All", "Restore Previous Visibility",
+    "Copy", "Copy to Clipboard", "Paste", "Paste at Original Coordinates", "Move", "Rotate",
+    "Mirror", "Scale", "Select Similar", "Array", "Polar Array", "Path Array", "Offset",
+    "Bring to Front", "Send to Back", "Match Properties", "Erase Selected",
+    "Trim", "Extend", "Break", "Fillet", "Chamfer", "Join", "Explode", "Stretch", "Align",
+    "Lengthen", "Divide", "Measure",
+    "Isolate Object Layer", "Turn Off Object Layer", "Lock Object Layer",
+    "Unlock Object Layer", "Move to Source Layer", "Layer Properties",
+    "Line", "Polyline", "Circle", "Rectangle", "Arc", "Polygon", "Spline", "Ellipse",
+    "Donut", "Point", "XLine", "Ray", "Hatch", "Wipeout",
+    "Boundary from Pick…", "Hatch & Boundaries Panel…", "Edit Hatch…",
+    "Text", "Multiline Text", "Edit Text", "Leader", "Multileader", "Table", "Dimension",
+    "Linear Dimension", "Ordinate Dimension", "Angular Dimension", "Arc Length Dimension",
+    "Diameter Dimension", "Center Mark", "Continue Dimension", "Baseline Dimension",
+    "Dimension Style…", "Object Properties", "Undo", "Redo", "Clear override",
+    "Endpoint", "Midpoint", "Center", "Intersection", "Nearest",
+  ];
+  for (const label of labels) {
+    must(cad.includes(`"${label}"`), `the context menu no longer builds "${label}", update this guard`);
+    must(arBlock.includes(`"${label}": `), `Arabic dictionary should carry the context menu label ${label}`);
+  }
+  // The selection header is built as `${sel.size} OBJECT(S) SELECTED`, so it
+  // resolves through the count templates rather than a dictionary entry.
+  must(cad.includes("OBJECT(S) SELECTED`"), "the context menu selection header changed shape");
+  must(read("src/core/dom-translate.ts").includes('"OBJECT(S) SELECTED": "counts.objectsSelected"'),
+    "the OBJECT(S) SELECTED header should resolve through the counts.objectsSelected message");
+  const arLocale = read("src/locales/ar.json");
+  must(arLocale.includes('"objectsSelected"'), "Arabic locale should carry the counts.objectsSelected message");
+  // Shortcut hints are separate nodes (ZS, Ctrl+A, SE) and stay Latin.
+  must(cad.includes('addItem("Zoom to Selected",zoomSelection,!hasSelection,false,"ZS")'),
+    "the shortcut hint must stay its own node so it is never translated");
+});
+
 t("Status bar and plan compass: the words are translated, the acronyms stay Latin", () => {
   const dicts = read("src/core/i18n-dicts.ts");
   const arStart = dicts.indexOf("  ar: {");
