@@ -736,6 +736,54 @@ t("Drawing workspace: the side panels and the command window read Arabic", () =>
   }
 });
 
+t("2D canvas right-click menu: every section and item is Arabic, the shortcut hints stay Latin", () => {
+  const cad = read("src/features/cad-viewer.ts");
+  const dict = read("src/core/i18n-dicts.ts");
+  const arBlock = dict.slice(dict.indexOf("ar: {"));
+  // The idle menu and the snap-override menu that replaces it while a tool
+  // waits for a pick. Headers first, then one entry per item: a menu that is
+  // half English reads worse than one that is all English, so every label is
+  // covered in one block.
+  const labels = [
+    "DRAWING COMMANDS", "SELECTION", "VISIBILITY", "CLIPBOARD & TRANSFORM",
+    "EDIT GEOMETRY", "LAYERS", "DRAWING & SHAPES", "ANNOTATION & DIMENSIONS", "DRAWING",
+    "SNAP OVERRIDES — NEXT PICK ONLY",
+    "Zoom to Selected", "Zoom Extents", "Zoom Previous", "Pan",
+    "Select All", "Select Similar (Type + Layer)", "Invert Selection", "Deselect All",
+    "Select Previous", "Quick Select…", "Selection Filter…", "Fence Select…", "Lasso Select…",
+    "Hide Selected", "Isolate Selected", "Show All", "Restore Previous Visibility",
+    "Copy", "Copy to Clipboard", "Paste", "Paste at Original Coordinates", "Move", "Rotate",
+    "Mirror", "Scale", "Select Similar", "Array", "Polar Array", "Path Array", "Offset",
+    "Bring to Front", "Send to Back", "Match Properties", "Erase Selected",
+    "Trim", "Extend", "Break", "Fillet", "Chamfer", "Join", "Explode", "Stretch", "Align",
+    "Lengthen", "Divide", "Measure",
+    "Isolate Object Layer", "Turn Off Object Layer", "Lock Object Layer",
+    "Unlock Object Layer", "Move to Source Layer", "Layer Properties",
+    "Line", "Polyline", "Circle", "Rectangle", "Arc", "Polygon", "Spline", "Ellipse",
+    "Donut", "Point", "XLine", "Ray", "Hatch", "Wipeout",
+    "Boundary from Pick…", "Hatch & Boundaries Panel…", "Edit Hatch…",
+    "Text", "Multiline Text", "Edit Text", "Leader", "Multileader", "Table", "Dimension",
+    "Linear Dimension", "Ordinate Dimension", "Angular Dimension", "Arc Length Dimension",
+    "Diameter Dimension", "Center Mark", "Continue Dimension", "Baseline Dimension",
+    "Dimension Style…", "Object Properties", "Undo", "Redo", "Clear override",
+    "Endpoint", "Midpoint", "Center", "Intersection", "Nearest",
+  ];
+  for (const label of labels) {
+    must(cad.includes(`"${label}"`), `the context menu no longer builds "${label}", update this guard`);
+    must(arBlock.includes(`"${label}": `), `Arabic dictionary should carry the context menu label ${label}`);
+  }
+  // The selection header is built as `${sel.size} OBJECT(S) SELECTED`, so it
+  // resolves through the count templates rather than a dictionary entry.
+  must(cad.includes("OBJECT(S) SELECTED`"), "the context menu selection header changed shape");
+  must(read("src/core/dom-translate.ts").includes('"OBJECT(S) SELECTED": "counts.objectsSelected"'),
+    "the OBJECT(S) SELECTED header should resolve through the counts.objectsSelected message");
+  const arLocale = read("src/locales/ar.json");
+  must(arLocale.includes('"objectsSelected"'), "Arabic locale should carry the counts.objectsSelected message");
+  // Shortcut hints are separate nodes (ZS, Ctrl+A, SE) and stay Latin.
+  must(cad.includes('addItem("Zoom to Selected",zoomSelection,!hasSelection,false,"ZS")'),
+    "the shortcut hint must stay its own node so it is never translated");
+});
+
 t("Status bar and plan compass: the words are translated, the acronyms stay Latin", () => {
   const dicts = read("src/core/i18n-dicts.ts");
   const arStart = dicts.indexOf("  ar: {");
