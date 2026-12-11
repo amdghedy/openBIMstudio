@@ -259,6 +259,20 @@ export function domT(text: string): string {
   return hit && hit !== text ? hit : text;
 }
 
+/**
+ * Translate one string against a named language's dictionary, without reading
+ * the module's shared current/dict state. Surfaces that compose text from a
+ * word plus decoration need this: the shared state is swapped by a listener on
+ * the same event that asks them to redraw, and listener order decides whether
+ * they read the old language or the new one.
+ */
+export function domTIn(code: string, text: string): string {
+  const d = DICTS[code];
+  if (!d) return text;
+  const hit = d[text];
+  return hit && hit !== text ? hit : text;
+}
+
 /** The dictionary code matching the current service locale. */
 export function currentDomLang(): string {
   return domLangFromLocale(i18n.getLocale());
