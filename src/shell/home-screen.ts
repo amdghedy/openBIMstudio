@@ -1165,6 +1165,14 @@ export function hideHome() {
 export function setupHomeScreen() {
   buildStatic();
   document.body.appendChild(overlay);
+  // The hero sentence is markup, written once per language (see heroTitle), so
+  // it does not travel through the text-node dictionary. This screen is built
+  // before the saved locale is applied, so without this the sentence stayed
+  // English on a page that was already right-to-left Arabic.
+  window.addEventListener("obs-locale-changed", () => {
+    const title = inner.querySelector(".obs-hero__title");
+    if (title) title.innerHTML = heroTitle();
+  });
   onProjectChanged(() => { if (getCurrentProject()) hideHome(); });
 }
 
