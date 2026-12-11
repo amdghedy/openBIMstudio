@@ -4778,7 +4778,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
   function eraseSelected(): void {
     if (!sel.size) {
-      logCmd("Command: ERASE — 0 found");
+      logCmd(`Command: ERASE — ${domT("0 found")}`);
       return;
     }
     const fixedSel = [...sel].map((i) => ents[i]).filter((e): e is DxfEntity => !!e && fixedEnts.has(e));
@@ -5151,7 +5151,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     }
     const picked = new Set([...sel].map((i) => ents[i]).filter((e): e is DxfEntity => !!e));
     if (!picked.size) {
-      logCmd("DRAWORDER: 0 found.");
+      logCmd(`DRAWORDER: ${domT("0 found.")}`);
       return;
     }
     const orderBefore = ents.slice();
@@ -5936,12 +5936,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (!mod) return;
     if (mod.stage === "select") {
       if (!sel.size) {
-        logCmd("0 found");
+        logCmd(domT("0 found"));
         return;
       }
       mod.ghostOf = [...sel];
       mod.stage = "base";
-      logCmd(`${sel.size} found`);
+      logCmd(`${sel.size} ${domT("found")}`);
       logCmd(modPrompt());
     } else if (mod.stage === "second" && (mod.kind === "copy" || mod.kind === "paste")) {
       const wasPaste = mod.kind === "paste";
@@ -7095,16 +7095,16 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       case "extend": {
         if (pick.stage === "edges") {
           if (hit < 0) {
-            logCmd("0 found");
+            logCmd(domT("0 found"));
             return true;
           }
           if (!pick.edges.includes(hit)) pick.edges.push(hit);
           setSel([hit], true);
-          logCmd(`1 found (${pick.edges.length} total)`);
+          logCmd(`${domT("1 found")} (${pick.edges.length} ${domT("total")})`);
           return true;
         }
         if (hit < 0) {
-          logCmd("0 found");
+          logCmd(domT("0 found"));
           return true;
         }
         const e = ents[hit];
@@ -7129,7 +7129,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       case "break": {
         if (pick.stage === "obj") {
           if (hit < 0) {
-            logCmd("0 found");
+            logCmd(domT("0 found"));
             return true;
           }
           pick.obj = hit;
@@ -7155,7 +7155,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       case "fillet":
       case "chamfer": {
         if (hit < 0) {
-          logCmd("0 found");
+          logCmd(domT("0 found"));
           return true;
         }
         pick.edges.push(hit);
@@ -7169,13 +7169,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       }
       case "join": {
         if (hit < 0) {
-          logCmd("0 found");
+          logCmd(domT("0 found"));
           return true;
         }
         if (!pick.edges.includes(hit)) {
           pick.edges.push(hit);
           setSel([hit], true);
-          logCmd(`1 found (${pick.edges.length} total)`);
+          logCmd(`${domT("1 found")} (${pick.edges.length} ${domT("total")})`);
         }
         return true;
       }
@@ -7260,7 +7260,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       case "matchlayer": {
         if (pick.stage === "edges") {
           if (hit < 0) {
-            logCmd("0 found");
+            logCmd(domT("0 found"));
             return true;
           }
           pick.srcLayer = ents[hit].layer;
@@ -7323,7 +7323,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       case "divide":
       case "measure": {
         if (hit < 0) {
-          logCmd("0 found");
+          logCmd(domT("0 found"));
           return true;
         }
         const e = ents[hit];
@@ -7356,7 +7356,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       }
       case "ddedit": {
         if (hit < 0) {
-          logCmd("0 found");
+          logCmd(domT("0 found"));
           return true;
         }
         const e = ents[hit];
@@ -7387,7 +7387,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       }
       case "layiso": {
         if (hit < 0) {
-          logCmd("0 found");
+          logCmd(domT("0 found"));
           return true;
         }
         const layerName = ents[hit].layer;
@@ -7402,7 +7402,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       }
       case "layoff": {
         if (hit < 0) {
-          logCmd("0 found");
+          logCmd(domT("0 found"));
           return true;
         }
         hidden.add(ents[hit].layer);
@@ -7415,7 +7415,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       case "laylck":
       case "layunlck": {
         if (hit < 0) {
-          logCmd("0 found");
+          logCmd(domT("0 found"));
           return true;
         }
         const layerName = ents[hit].layer;
@@ -7488,7 +7488,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           pk.con === "equal" || pk.con === "dcangular";
         if (pk.stage === "obj") {
           if (hit < 0) {
-            logCmd("0 found");
+            logCmd(domT("0 found"));
             return true;
           }
           const src = ents[hit];
@@ -7607,7 +7607,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       case "confix": {
         // FIX / UNFIX — pin or release the picked object
         if (hit < 0) {
-          logCmd("0 found");
+          logCmd(domT("0 found"));
           return true;
         }
         const src = ents[hit];
@@ -7624,7 +7624,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       }
       case "txt2mtxt": {
         if (hit < 0) {
-          logCmd("0 found");
+          logCmd(domT("0 found"));
           return true;
         }
         const src = ents[hit];
@@ -7640,7 +7640,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       }
       case "explodetext": {
         if (hit < 0) {
-          logCmd("0 found");
+          logCmd(domT("0 found"));
           return true;
         }
         const src = ents[hit];
@@ -7656,7 +7656,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       }
       case "textmask": {
         if (hit < 0) {
-          logCmd("0 found");
+          logCmd(domT("0 found"));
           return true;
         }
         const src = ents[hit];
@@ -7673,7 +7673,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       case "laymrg": {
         if (pick.stage === "obj") {
           if (hit < 0) {
-            logCmd("0 found");
+            logCmd(domT("0 found"));
             return true;
           }
           const src = ents[hit];
@@ -7708,7 +7708,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       }
       case "laydel": {
         if (hit < 0) {
-          logCmd("0 found");
+          logCmd(domT("0 found"));
           return true;
         }
         const src = ents[hit];
@@ -7814,7 +7814,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   /** EXPLODE: break selection into simpler entities (polylines → lines). */
   function explodeSelection(): void {
     if (!sel.size) {
-      logCmd("Command: EXPLODE — 0 found");
+      logCmd(`Command: EXPLODE — ${domT("0 found")}`);
       return;
     }
     const before = [...sel].map((i) => ents[i]).filter((e): e is DxfEntity => !!e);
@@ -7876,7 +7876,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         }
         const i = idx ? M.pickEntity(idx, ents, wp.x, wp.y, 10 / view.scale, pickable) : -1;
         if (i < 0) {
-          logCmd("0 found");
+          logCmd(domT("0 found"));
           return true;
         }
         offTarget = i;
@@ -7933,7 +7933,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (mod.stage === "select") {
       const i = idx ? M.pickEntity(idx, ents, wp.x, wp.y, 10 / view.scale, pickable) : -1;
       if (i >= 0) setSel([i], true);
-      else logCmd("0 found");
+      else logCmd(domT("0 found"));
       return true;
     }
     if (mod.stage === "base") {
@@ -17476,7 +17476,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
   function copySelection(): boolean {
     if (!sel.size) {
-      logCmd("COPYCLIP: 0 found — select objects first.");
+      logCmd(`COPYCLIP: ${domT("0 found — select objects first.")}`);
       return false;
     }
     const list = [...sel].map((i) => ents[i]).filter(Boolean);
@@ -18038,7 +18038,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
   async function createBlockCmd(args: string[]): Promise<void> {
     if (!doc) { logCmd("BLOCK: open or start a drawing first."); return; }
-    if (!sel.size) { logCmd("BLOCK: 0 found — select the objects first, then run BLOCK."); return; }
+    if (!sel.size) { logCmd(`BLOCK: ${domT("0 found — select the objects first, then run BLOCK.")}`); return; }
     const list = [...sel].map((i) => ents[i]).filter(Boolean);
     const b = idx ? M.bboxOfSet(idx, sel) : null;
     const r = await openFormModal({
@@ -18358,7 +18358,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const picked = await pickFromList("Write Block", "No objects selected. Export which library block?", blockLib.names().map((n) => ({ value: n, label: n })));
       if (!picked) { logCmd("WBLOCK cancelled."); return; }
       def = blockLib.get(picked);
-    } else { logCmd("WBLOCK: 0 found — select objects first."); return; }
+    } else { logCmd(`WBLOCK: ${domT("0 found — select objects first.")}`); return; }
     if (!def) return;
     const fn = `${def.name}.dxf`;
     downloadDxf(blockToDocument(def, doc.units), fn);
