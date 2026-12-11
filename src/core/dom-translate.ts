@@ -243,6 +243,20 @@ export function domLangFromLocale(locale: string): string {
   return LANGS.some((l) => l.code === base) ? base : "en";
 }
 
+/**
+ * Translate one string through the active DOM dictionary.
+ *
+ * For text the code builds itself: a sentence assembled from a count and a word
+ * is never a dictionary key, so the pass over the DOM can never translate it.
+ * Callers keep the numbers and format names in the string and pass only the
+ * words through here.
+ */
+export function domT(text: string): string {
+  if (current === "en" || !dict) return text;
+  const hit = dict[text];
+  return hit && hit !== text ? hit : text;
+}
+
 /** The dictionary code matching the current service locale. */
 export function currentDomLang(): string {
   return domLangFromLocale(i18n.getLocale());

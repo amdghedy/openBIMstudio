@@ -27,6 +27,7 @@ let obsPlanSyncTimer: any;
  */
 import * as THREE from "three";
 import { escapeHtml } from "../core/html-escape";
+import { domT } from "../core/dom-translate";
 import { t as i18nT } from "../core/i18n";
 import { constrainOrtho, pointAtLength, angleDeg, parseLength, isLengthChar } from "./plan-draw-math";
 import { getCropRegion, setCropRegion, setActiveView as setCropActiveView, onCropChanged, getActiveCropView, dragCropHandle, snapCrop, getAnnotationCropRect, setAnnotationCrop } from "./crop-region";
@@ -3990,22 +3991,24 @@ function renderPlan(plan: PlanView) {
   tt.setAttribute("fill", "#333");
   tt.setAttribute("font-family", "system-ui, sans-serif");
   tt.setAttribute("text-anchor", "end");
-  tt.textContent = `Plan: ${plan.level.name}  ·  Cut +${fmtLength(plan.cutElevation)}`;
+  tt.textContent = `${domT("Plan:")} ${plan.level.name}  ·  ${domT("Cut +")}${fmtLength(plan.cutElevation)}`;
   g.appendChild(tt);
 
   // -- Footer --
   footer.innerHTML = "";
   const info = document.createElement("span");
   info.style.cssText = "opacity:.7";
+  // Counts are numbers and the words are dictionary strings. A sentence built
+  // from both is never a key, so each word goes through domT instead.
   info.textContent =
-    `${plan.stats.authoredElements} authored · ` +
-    `${plan.stats.fragmentElements} fragments · ` +
-    `${plan.segments.length} segments · ` +
-    `zoom ${(currentZoom * 100).toFixed(0)}%` +
-    (plan.truncated ? " · truncated" : "");
+    `${plan.stats.authoredElements} ${domT("authored")} · ` +
+    `${plan.stats.fragmentElements} ${domT("fragments")} · ` +
+    `${plan.segments.length} ${domT("segments")} · ` +
+    `${domT("zoom")} ${(currentZoom * 100).toFixed(0)}%` +
+    (plan.truncated ? ` · ${domT("truncated")}` : "");
   const hint = document.createElement("span");
   hint.style.cssText = "margin-inline-start:auto;opacity:.55";
-  hint.textContent = "Wheel: zoom · MMB pan · Shift+LMB pan · Dbl-click: fit · Esc: cancel";
+  hint.textContent = domT("Wheel: zoom · MMB pan · Shift+LMB pan · Dbl-click: fit · Esc: cancel");
   footer.append(info, hint);
   // Restore the live tool status across this rebuild so multi-pick flows
   // (dimension third point, section ends, tag target) keep their prompt.
@@ -6888,7 +6891,7 @@ function planPrompt(): string {
     case "move": return planArrayArmed ? (planArrayStart ? "ARRAY  specify second point (spacing)" : "ARRAY  specify base point") : planOffsetArmed ? "OFFSET  click the side and distance" : planMirrorArmed ? (planMirrorStart ? "MIRROR  specify second axis point" : "MIRROR  specify first axis point") : planRotateArmed ? (planRotatePts.length === 0 ? "ROTATE  specify centre" : planRotatePts.length === 1 ? "ROTATE  specify start ray" : "ROTATE  specify end ray") : planCopyArmed ? "COPY  drag selection from base to target" : "MOVE  drag selection";
     case "fillet": return planFilletFirst ? "FILLET  click the second wall" : `FILLET  radius ${planFilletRadius.toFixed(3)} m, click the first wall`;
     case "navigate": return "PAN  drag to pan";
-    default: return "Command";
+    default: return domT("Command");
   }
 }
 

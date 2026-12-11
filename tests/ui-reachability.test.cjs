@@ -636,6 +636,23 @@ t("Home screen: the workspace and file zones read Arabic", () => {
   }
 });
 
+t("Plan footer and prompt: the words are translated, the numbers are not", () => {
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const plan = read("src/features/plan-view-panel.ts");
+  const shim = read("src/core/dom-translate.ts");
+  // A sentence built from a count and a word is never a dictionary key, so the
+  // DOM pass can never translate it. The words go through domT instead.
+  must(shim.includes("export function domT("), "dom-translate.ts should export domT for text built in code");
+  for (const word of ["authored", "fragments", "segments", "zoom", "truncated", "Command", "Plan:", "Cut +"]) {
+    must(plan.includes(`domT("${word}")`), `plan-view-panel.ts should look up ${word} through domT`);
+    must(arBlock.includes(`"${word}": `), `Arabic dictionary should carry the plan word ${word}`);
+  }
+  must(plan.includes('domT("Wheel: zoom · MMB pan · Shift+LMB pan · Dbl-click: fit · Esc: cancel")'), "the plan footer hint should go through domT");
+  must(arBlock.includes('"Wheel: zoom · MMB pan · Shift+LMB pan · Dbl-click: fit · Esc: cancel": '), "Arabic dictionary should carry the plan footer hint");
+});
+
 t("Status bar and plan compass: the words are translated, the acronyms stay Latin", () => {
   const dicts = read("src/core/i18n-dicts.ts");
   const arStart = dicts.indexOf("  ar: {");
