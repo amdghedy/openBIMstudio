@@ -1059,6 +1059,17 @@ export const DICTS: Record<string, Dict> = {
     "FIELD: the height must be a positive number.": "FIELD: يجب أن يكون الارتفاع رقمًا موجبًا.",
     "DIMOVERRIDE: unknown property or value — TEXTHEIGHT, ARROWSIZE, PRECISION (0-8), COLOR (ACI 1-256), SCALE, SUFFIX <text>": "DIMOVERRIDE: خاصية أو قيمة غير معروفة — TEXTHEIGHT، ARROWSIZE، PRECISION (0-8)، COLOR (ACI 1-256)، SCALE، SUFFIX <text>",
     "PAGESETUP: the setup needs a valid name (at most 64 characters, no <>\"/\\|?*).": "PAGESETUP: يحتاج الإعداد إلى اسم صالح (64 حرفًا على الأكثر، بدون <>\"/\\|?*).",
+// The drawing engine's file and load messages: the lines the command window
+// prints when a drawing opens or a file is refused. Command names and format
+// names inside them stay Latin.
+    "Opened on the view saved in the drawing.": "فُتح على العرض المحفوظ في الرسم.",
+    "EXPORTSEL: nothing selected.": "EXPORTSEL: لا شيء محدد.",
+    "OPENPL: select polylines first.": "OPENPL: حدّد خطوطًا متعددة أولًا.",
+    "IMPORT: not available inside BEDIT — close the session with BCLOSE first.": "IMPORT: غير متاح داخل BEDIT، فأغلق الجلسة بـBCLOSE أولًا.",
+    "EXPORT SVG: use SVGSAVE.": "EXPORT SVG: استخدم SVGSAVE.",
+    "EXPORT PNG: use SHAREVIEW.": "EXPORT PNG: استخدم SHAREVIEW.",
+    "EXPORT PDF: use PLOT.": "EXPORT PDF: استخدم PLOT.",
+    "Nothing to export — the model has no drawable entities.": "لا شيء للتصدير: النموذج ليس فيه عناصر قابلة للرسم.",
     // The 2D plan's View Properties panel: header, row labels, the select
     // lists, the section headers and the closing note. The rows and field
     // titles that carry a length unit build their base through t() so the

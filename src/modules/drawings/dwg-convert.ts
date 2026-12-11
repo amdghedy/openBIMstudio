@@ -11,6 +11,7 @@
  * Pure TypeScript, no DOM, no THREE.
  */
 import type { DxfDocument, DxfEntity, DxfHatch, DxfLayer, DxfLayout, DxfPoint, DxfViewport } from "./dxf-types";
+import { t as i18nT } from "../../core/i18n";
 import {
   arcPoints, computeExtents, ellipsePoints, evalBSpline, expandBulges, insUnitsToUnits,
   transformEntity, flipEntityX, isMirroredOcs, type InsertXform,
@@ -617,8 +618,8 @@ export function dwgDatabaseToDxfDocument(
 
   const skippedText = Object.entries(skipped).map(([k, v]) => `${v}×${k}`).join(", ");
   const summary =
-    `${entities.length} drawable entities on ${layers.length} layers` +
-    (skippedText ? `; not drawn: ${skippedText}` : "") +
-    (model.length === 0 ? "; model space was empty" : "");
+    i18nT("cad.summary", { entities: entities.length, layers: layers.length }) +
+    (skippedText ? i18nT("cad.notDrawn", { list: skippedText }) : "") +
+    (model.length === 0 ? i18nT("cad.modelEmpty") : "");
   return { doc, summary };
 }

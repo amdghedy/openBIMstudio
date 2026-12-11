@@ -1,4 +1,5 @@
 import { exportConstraints, verifyConstraints } from "../modules/cad-viewer/constraint-store";
+import { t as i18nT } from "../core/i18n";
 import { registerDirtyCheck } from "../core/dirty-registry"; registerDirtyCheck(() => tabs.some((t) => t.engine.isDirty()));
 import { registerEscapeScope } from "../core/escape-all";
 /**
@@ -8023,7 +8024,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
   /* ── Load Document ── */
   async function load(file: File): Promise<void> {
-    status(`Reading ${file.name}…`);
+    status(i18nT("cad.reading", { name: file.name }));
     // OpenCADStudio absorption: paint the DWG's embedded preview instantly so a
     // big drawing opens like native CAD (image first, parse runs underneath).
     previewInfo = await readDwgPreview(file).catch(() => null);
@@ -8181,7 +8182,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       setTool("select");
       showMeas();
 
-      logCmd(`Loaded: ${file.name} (${doc.entities.length} entities, ${doc.layers.length} layers, ${doc.units || "mm"})`);
+      logCmd(i18nT("cad.loaded", { name: file.name, entities: doc.entities.length, layers: doc.layers.length, units: doc.units || "mm" }));
       // markSaved would overwrite session with current; only mark clean
       dirty = false;
       hooks.onDirty(false);

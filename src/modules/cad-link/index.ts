@@ -7,6 +7,7 @@
  * registry, file reading and the link dialog.
  */
 import { assertFileAllowed, readHead } from "../../core/file-guard";
+import { t as i18nT } from "../../core/i18n";
 import * as THREE from "three";
 import { ctx } from "../../core/context";
 import type { DxfDocument } from "../drawings/dxf-types";
@@ -368,8 +369,8 @@ export async function readCadFile(file: File, opts: ReadCadOptions = {}): Promis
     const doc = parseDxf(await readDxfText(file, opts), { nativeBlocks: opts.nativeBlocks === true });
     const skipped = doc.skipped
       ? Object.entries(doc.skipped).map(([k, v]) => `${v}×${k}`).join(", ") : "";
-    const summary = `${doc.entities.length} drawable entities on ${doc.layers.length} layers` +
-      (skipped ? `; not drawn: ${skipped}` : "");
+    const summary = i18nT("cad.summary", { entities: doc.entities.length, layers: doc.layers.length }) +
+      (skipped ? i18nT("cad.notDrawn", { list: skipped }) : "");
     return { doc, summary, format: "dxf" };
   }
   if (e === "xml") throw new Error("LandXML files import as survey points — use LANDXMLIN or drop the .xml onto a drawing");

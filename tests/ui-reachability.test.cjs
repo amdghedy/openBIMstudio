@@ -970,6 +970,38 @@ t("2D drawing workspace: its own tooltips read Arabic", () => {
   }
 });
 
+t("Drawing engine file and load lines: the words are Arabic, the command tokens Latin", () => {
+  const dict = read("src/core/i18n-dicts.ts");
+  const arBlock = dict.slice(dict.indexOf("ar: {"));
+  const cad = read("src/features/cad-viewer.ts");
+  const convert = read("src/modules/drawings/dwg-convert.ts");
+  const link = read("src/modules/cad-link/index.ts");
+  const arLocale = read("src/locales/ar.json");
+  // Composed lines go through the key service so the counts and the file name
+  // can sit inside an Arabic sentence; the static ones are dictionary entries.
+  for (const key of ["reading", "loaded", "summary", "notDrawn", "modelEmpty"]) {
+    must(arLocale.includes('"' + key + '"'), "Arabic locale should carry cad." + key);
+  }
+  must(cad.includes('i18nT("cad.reading"'), "the Reading line should go through cad.reading");
+  must(cad.includes('i18nT("cad.loaded"'), "the Loaded line should go through cad.loaded");
+  must(convert.includes('i18nT("cad.summary"'), "the DWG summary should go through cad.summary");
+  must(link.includes('i18nT("cad.summary"'), "the DXF link summary should go through cad.summary");
+  const statics = [
+    "Opened on the view saved in the drawing.",
+    "EXPORTSEL: nothing selected.",
+    "OPENPL: select polylines first.",
+    "IMPORT: not available inside BEDIT — close the session with BCLOSE first.",
+    "EXPORT SVG: use SVGSAVE.",
+    "EXPORT PNG: use SHAREVIEW.",
+    "EXPORT PDF: use PLOT.",
+    "Nothing to export — the model has no drawable entities.",
+  ];
+  for (const line of statics) {
+    must(cad.includes(line), "the drawing engine no longer prints " + line.slice(0, 40));
+    must(arBlock.includes('"' + line + '": '), "Arabic dictionary should carry the line " + line.slice(0, 40));
+  }
+});
+
 t("Status bar and plan compass: the words are translated, the acronyms stay Latin", () => {
   const dicts = read("src/core/i18n-dicts.ts");
   const arStart = dicts.indexOf("  ar: {");
