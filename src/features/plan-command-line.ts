@@ -80,10 +80,15 @@ export function createPlanCommandLine(host: PlanCmdHost): PlanCommandLine {
     label.textContent = host.promptText() + " ›";
   };
   // The label is written once while the command line is built, and the prompt
-  // only rewrites when the tool changes — so on a cold Arabic boot, and on a
-  // live language switch, it kept the English word the dictionary had already
-  // translated. Follow the locale event and redraw it.
-  window.addEventListener("obs-locale-changed", refresh);
+  // only rewrites when the tool changes — so it kept the word of whichever
+  // language was current at that moment. Two races to cover:
+  //  - boot applies the saved locale before this panel mounts, so redraw once
+  //    after the current task;
+  //  - a live switch fires obs-locale-changed and the DOM dictionary swaps on
+  //    that same event, so redrawing inside the handler reads the OLD language
+  //    and leaves the label one switch behind (measured on the deployed build).
+  setTimeout(refresh, 0);
+  window.addEventListener("obs-locale-changed", () => queueMicrotask(refresh));
 
   const hideHint = () => { hint.style.display = "none"; hint.textContent = ""; sugg = []; };
   const showHint = () => {
