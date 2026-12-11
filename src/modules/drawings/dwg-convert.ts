@@ -11,6 +11,7 @@
  * Pure TypeScript, no DOM, no THREE.
  */
 import type { DxfDocument, DxfEntity, DxfHatch, DxfLayer, DxfLayout, DxfPoint, DxfViewport } from "./dxf-types";
+import { domT } from "../../core/dom-translate";
 import {
   arcPoints, computeExtents, ellipsePoints, evalBSpline, expandBulges, insUnitsToUnits,
   transformEntity, flipEntityX, isMirroredOcs, type InsertXform,
@@ -617,8 +618,8 @@ export function dwgDatabaseToDxfDocument(
 
   const skippedText = Object.entries(skipped).map(([k, v]) => `${v}×${k}`).join(", ");
   const summary =
-    `${entities.length} drawable entities on ${layers.length} layers` +
-    (skippedText ? `; not drawn: ${skippedText}` : "") +
-    (model.length === 0 ? "; model space was empty" : "");
+    `${entities.length} ${domT("drawable entities on")} ${layers.length} ${domT("layers")}` +
+    (skippedText ? `; ${domT("not drawn:")} ${skippedText}` : "") +
+    (model.length === 0 ? `; ${domT("model space was empty")}` : "");
   return { doc, summary };
 }

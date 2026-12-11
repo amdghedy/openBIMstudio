@@ -970,6 +970,39 @@ t("2D drawing workspace: its own tooltips read Arabic", () => {
   }
 });
 
+t("Drawing engine file and load lines: the words are Arabic, the command tokens Latin", () => {
+  const dict = read("src/core/i18n-dicts.ts");
+  const arBlock = dict.slice(dict.indexOf("ar: {"));
+  const cad = read("src/features/cad-viewer.ts");
+  const convert = read("src/modules/drawings/dwg-convert.ts");
+  const link = read("src/modules/cad-link/index.ts");
+  // The composed lines are glued from domT words around the file name and the
+  // counts, so the sentence reads Arabic and the numbers stay numbers. domT
+  // returns its input when no dictionary is loaded, which is what keeps the
+  // engine's own unit tests reading English.
+  for (const word of ["Reading", "Loaded:", "entities", "layers", "drawable entities on", "not drawn:", "model space was empty"]) {
+    must(arBlock.includes('"' + word + '": '), "Arabic dictionary should carry the composed-line word: " + word);
+  }
+  must(cad.includes('domT("Loaded:")'), "the Loaded line should glue its words through domT");
+  must(cad.includes('domT("Reading")'), "the Reading line should glue its words through domT");
+  must(convert.includes('domT("drawable entities on")'), "the DWG summary should glue its words through domT");
+  must(link.includes('domT("drawable entities on")'), "the DXF link summary should glue its words through domT");
+  const statics = [
+    "Opened on the view saved in the drawing.",
+    "EXPORTSEL: nothing selected.",
+    "OPENPL: select polylines first.",
+    "IMPORT: not available inside BEDIT — close the session with BCLOSE first.",
+    "EXPORT SVG: use SVGSAVE.",
+    "EXPORT PNG: use SHAREVIEW.",
+    "EXPORT PDF: use PLOT.",
+    "Nothing to export — the model has no drawable entities.",
+  ];
+  for (const line of statics) {
+    must(cad.includes(line), "the drawing engine no longer prints " + line.slice(0, 40));
+    must(arBlock.includes('"' + line + '": '), "Arabic dictionary should carry the line " + line.slice(0, 40));
+  }
+});
+
 t("Status bar and plan compass: the words are translated, the acronyms stay Latin", () => {
   const dicts = read("src/core/i18n-dicts.ts");
   const arStart = dicts.indexOf("  ar: {");
