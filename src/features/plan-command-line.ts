@@ -10,6 +10,7 @@
  *  - Up / Down walk the history, Tab completes, Esc cancels everything.
  */
 import { PLAN_COMMANDS, resolveCommand, suggest, type PlanCommand } from "../modules/plan/plan-commands";
+import { domTIn, currentDomLang } from "../core/dom-translate";
 
 export interface PlanCmdHost {
   /** Run a command line (already non-empty). Returns a status message. */
@@ -77,7 +78,12 @@ export function createPlanCommandLine(host: PlanCmdHost): PlanCommandLine {
   let sel = 0;
 
   const refresh = () => {
-    label.textContent = host.promptText() + " ›";
+    // The idle prompt is the word for "Command"; resolve it against the current
+    // language directly rather than through domT's shared dictionary, which a
+    // listener on the same event swaps underneath us. Tool prompts are already
+    // full sentences and pass through unchanged.
+    const prompt = host.promptText();
+    label.textContent = (prompt === "Command" ? domTIn(currentDomLang(), "Command") : prompt) + " ›";
   };
   // The label is written once while the command line is built, and the prompt
   // only rewrites when the tool changes — so it kept the word of whichever

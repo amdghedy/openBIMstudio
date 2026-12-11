@@ -858,6 +858,11 @@ t("Plan command line: the prompt label follows the locale", () => {
     "the command line label must redraw AFTER the DOM dictionary swaps, not inside the event",
   );
   must(src.includes("setTimeout(refresh, 0)"), "the label must also redraw once after boot");
+  must(
+    src.includes('domTIn(currentDomLang(), "Command")'),
+    "the idle prompt must resolve its word against the current language directly, not the shared dictionary",
+  );
+  must(read("src/core/dom-translate.ts").includes("export function domTIn("), "domTIn is the direct-lookup helper this depends on");
   must(plan.includes('default: return domT("Command")'), "the idle prompt must resolve through domT");
 });
 
