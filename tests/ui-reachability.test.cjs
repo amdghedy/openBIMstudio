@@ -860,6 +860,110 @@ t("Plan command line: the prompt label follows the locale", () => {
   must(plan.includes('default: return domT("Command")'), "the idle prompt must resolve through domT");
 });
 
+t("2D drawing workspace: its own tooltips read Arabic", () => {
+  const dict = read("src/core/i18n-dicts.ts");
+  const arBlock = dict.slice(dict.indexOf("ar: {"));
+  const cad = read("src/features/cad-viewer.ts");
+  // The drawing workspace's ribbon buttons, layer and text panels, zoom
+  // controls and clipboard actions. Command names, shortcuts and format names
+  // inside them stay Latin.
+  const tips = [
+    "AI Copilot — ask questions or run commands in this drawing",
+    "Annotation scale (CANNOSCALE) — text, leaders and dimension arrowheads render at this scale; click to cycle 1:1 → 1:2 → 1:5 → 1:10 → 1:20 → 1:50 → 1:100",
+    "Application menu",
+    "Arc (A)",
+    "Box (B)",
+    "Choose between overlapping entities (SELECTIONCYCLING / Ctrl+W)",
+    "Circle (C)",
+    "Close drawing",
+    "Copy (CO)",
+    "Copy selection to the cross-drawing clipboard (Ctrl+C / Ctrl+Shift+C / COPYCLIP)",
+    "Cut selection to the clipboard (Ctrl+X)",
+    "Dynamic Input (F12)",
+    "Dynamic UCS (F6)",
+    "Edit the text content of a picked TEXT / MTEXT object (ED / DDEDIT)",
+    "Entity count per layer (LAYERSTATS)",
+    "Erase (E)",
+    "Erase Sel",
+    "Erase selected (DEL / E)",
+    "Fence (FE)",
+    "Full Screen (Ctrl+0)",
+    "Grid (F7)",
+    "Hide ALL layers of the current selection at once (LAYHIDEM / HM)",
+    "Hide Multi",
+    "Hide layers by name pattern (LAYFILTER A-*)",
+    "Invert on/off visibility of every layer (LAYINV)",
+    "Isolate the layer of a picked object — hide every other layer (LAYISO)",
+    "Lasso (LSO)",
+    "Lay List",
+    "Lay Stats",
+    "Leader (Y)",
+    "Line (L)",
+    "Linetype Manager: load linetypes, set current, global scale (LT)",
+    "List layers and ON/OFF state (LAYLIST)",
+    "MLeader (MLD)",
+    "Match Layer",
+    "Match Properties (MA)",
+    "Mirror (MI)",
+    "Move (M)",
+    "New layout",
+    "New tool",
+    "Object Snap (F3)",
+    "Offset (O)",
+    "Open a DWG or DXF drawing",
+    "Open drawing",
+    "Open drawings",
+    "Ortho (F8)",
+    "Paint the selection over everything else — control what hatches and wipes cover (DRAWORDER Front)",
+    "Pan (P)",
+    "Paste clipboard at original coordinates (Ctrl+Alt+V / PASTEORIG)",
+    "Paste clipboard at the cursor — click to place, click again for another copy (Ctrl+V / Ctrl+Shift+V / PASTECLIP)",
+    "Paste to Origin",
+    "Place multiline text (MTEXT)",
+    "Pline (PL)",
+    "Plot to PDF / paper",
+    "Polar Tracking (F10)",
+    "Quick Measure",
+    "Rectang (REC)",
+    "Reference line tracking (axis guides while drawing)",
+    "Restore the layers hidden by LAYISO (LAYUNISO)",
+    "Rotate (RO)",
+    "Rotate 90° CCW",
+    "Rotate 90° CW",
+    "Save DXF (QSAVE)",
+    "Scale (SC)",
+    "Select (S)",
+    "Select every object on the layers of the selection (SELBYLAYER)",
+    "Select objects matching the selected set by type, layer, colour, linetype or lineweight (SELECTSIMILAR)",
+    "Send the selection behind all other objects (DRAWORDER Back)",
+    "Show Multi",
+    "Show all layers of the selection (LAYSHOWM)",
+    "Snap to grid (F9)",
+    "Text (T)",
+    "Text Style Manager: fonts, heights, presets (ST)",
+    "Text Styles",
+    "To Back",
+    "To Front",
+    "Toggle model/paper space",
+    "Turn off the layer of a picked object (LAYOFF)",
+    "UCS display — ON applies the drawing's saved view rotation (like AutoCAD); OFF shows raw world coordinates",
+    "Undo (Ctrl+Z / U)",
+    "ViewCube — Top View / Extents (Home)",
+    "Zoom Extents (Z E)",
+    "Zoom Previous (Backspace)",
+    "Zoom Window (Z W)",
+    "Zoom extents (Z E)",
+    "drawing workspace Layer Properties Manager (LA)",
+  ];
+  for (const tip of tips) {
+    must(arBlock.includes(`"${tip}": `), `Arabic dictionary should carry the drawing workspace tooltip: ${tip.slice(0, 50)}`);
+  }
+  const probes = ["Application menu", "Open a DWG or DXF drawing", "Plot to PDF / paper", "Zoom Previous (Backspace)"];
+  for (const probe of probes) {
+    must(cad.includes(probe), `the drawing workspace no longer builds the tooltip "${probe}", update this guard`);
+  }
+});
+
 t("Status bar and plan compass: the words are translated, the acronyms stay Latin", () => {
   const dicts = read("src/core/i18n-dicts.ts");
   const arStart = dicts.indexOf("  ar: {");
