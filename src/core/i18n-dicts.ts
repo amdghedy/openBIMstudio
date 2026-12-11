@@ -1194,6 +1194,17 @@ export const DICTS: Record<string, Dict> = {
     "RECT: chamfer distances clamped to": "RECT: تم تقييد مسافات الشطب إلى",
     "(half the side).": "(نصف الضلع).",
     "specify first point.": "حدّد النقطة الأولى.",
+// The cancel toast and footer line: the scope names are internal ids, so
+// they get words a person reads.
+    "Cancelled": "إلغاء",
+    "Cancelled — all commands ended": "أُلغي — انتهت كل الأوامر",
+    "plan view": "عرض المخطط",
+    "authoring tool": "أداة الإنشاء",
+    "grip menu": "قائمة المقابض",
+    "report dialog": "نافذة التقرير",
+    "point pick": "التقاط نقطة",
+    "project browser menu": "قائمة مستعرض المشروع",
+    "tab cycle": "تدوير التبويبات",
     // The 2D plan's View Properties panel: header, row labels, the select
     // lists, the section headers and the closing note. The rows and field
     // titles that carry a length unit build their base through t() so the

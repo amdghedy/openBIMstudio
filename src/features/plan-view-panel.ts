@@ -6868,7 +6868,7 @@ export function cancelAllPlan(): boolean {
   try { updateSnapOverlay(); } catch { /* */ }
   try { clearPlanCursorOverlay(); } catch { /* */ }
   if (currentPlan) renderPlan(currentPlan);
-  footerStatus("Cancelled \u2014 all commands ended");
+  footerStatus(domT("Cancelled \u2014 all commands ended"));
   planCmdLine?.refresh();
   return true;
 }
