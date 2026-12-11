@@ -733,6 +733,15 @@ export const DICTS: Record<string, Dict> = {
     "Export a COBie 2.4 workbook (Facility / Floor / Space / Type / Component worksheets) from the loaded model": "صدّر مصنف COBie 2.4 (أوراق المنشأة والطابق والفراغ والنوع والمكوّن) من النموذج المحمّل",
     "Ask questions about the loaded model in plain language — 'show walls thicker than 200mm' — and select the results": "اسأل عن النموذج المحمّل بلغة عادية — «أظهر الجدران الأسمك من 200 مم» — وحدّد النتائج",
     "Auto-generate the analytical model from columns/beams/braces, sweep LRFD load combinations — governing axial, moment and deflection per member": "ولّد النموذج التحليلي تلقائياً من الأعمدة والكمرات والدعامات، وامسح تراكيب الأحمال LRFD — القوة المحورية والعزم والترخيم الحاكم لكل عنصر",
+    // The plan compass: the angle button, the orientation picker and the
+    // legend on the 3D compass. The sentences are shortened on purpose - a
+    // tooltip is read at a glance. PNN stays Latin: it is the acronym the
+    // legend uses.
+    "Set the angle between Project North and True North": "اضبط الزاوية بين شمال المشروع والشمال الحقيقي",
+    "Set the angle between Project North (top of the plan) and True North": "اضبط الزاوية بين شمال المشروع (أعلى المخطط) والشمال الحقيقي",
+    "Red = True North · Blue = Project North (the top of the plan)": "الأحمر = الشمال الحقيقي · الأزرق = شمال المشروع (أعلى المخطط)",
+    "Red = True North · Blue = Project North": "الأحمر = الشمال الحقيقي · الأزرق = شمال المشروع",
+    "Plan orientation: Project North keeps the model's own up; True North turns the plan so real north is up": "اتجاه المخطط: شمال المشروع يُبقي أعلى النموذج، والشمال الحقيقي يدير المخطط بحيث يكون الشمال الحقيقي أعلى",
 
     // Systems (MEP) tooltips: the modeling tools, then the analysis buttons
     // whose labels already read Arabic. A tooltip that just names the tool
