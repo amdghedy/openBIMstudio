@@ -770,7 +770,7 @@ function buildStatic() {
 
     <section class="obs-hero" aria-label="Quick launch">
       <div class="obs-hero__eyebrow">ONE PLATFORM · 2D + 3D · OPEN STANDARDS</div>
-      <h1 class="obs-hero__title">${heroTitle()}</h1>
+      <h1 class="obs-hero__title" data-i18n-skip>${heroTitle()}</h1>
       <p class="obs-hero__sub">No more buried tools. Launch a full drafting session or the complete 3D BIM environment straight from the welcome screen — no project setup required.</p>
       <div class="obs-hero__cta-row">
         <button class="obs-mega obs-mega--2d" id="obs-hero-2d" type="button">
@@ -1168,8 +1168,9 @@ export function setupHomeScreen() {
   // The hero sentence is markup, written once per language (see heroTitle), so
   // it does not travel through the text-node dictionary. This screen is built
   // before the saved locale is applied, so without this the sentence stayed
-  // English on a page that was already right-to-left Arabic.
-  window.addEventListener("obs-locale-changed", () => {
+  // English on a page that was already right-to-left Arabic. obs-dom-lang-changed
+  // is fired by setDomLang, at boot and on every later language switch.
+  window.addEventListener("obs-dom-lang-changed", () => {
     const title = inner.querySelector(".obs-hero__title");
     if (title) title.innerHTML = heroTitle();
   });
