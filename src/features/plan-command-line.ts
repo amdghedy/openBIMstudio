@@ -79,6 +79,11 @@ export function createPlanCommandLine(host: PlanCmdHost): PlanCommandLine {
   const refresh = () => {
     label.textContent = host.promptText() + " ›";
   };
+  // The label is written once while the command line is built, and the prompt
+  // only rewrites when the tool changes — so on a cold Arabic boot, and on a
+  // live language switch, it kept the English word the dictionary had already
+  // translated. Follow the locale event and redraw it.
+  window.addEventListener("obs-locale-changed", refresh);
 
   const hideHint = () => { hint.style.display = "none"; hint.textContent = ""; sugg = []; };
   const showHint = () => {
