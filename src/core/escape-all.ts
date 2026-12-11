@@ -38,6 +38,7 @@
 import { inputRouter } from "./input-router";
 import { forceResumeCameraControls } from "./camera-gate";
 import { ctx } from "./context";
+import { domT } from "./dom-translate";
 
 type Any = Record<string, any>;
 
@@ -133,7 +134,7 @@ class EscapeAllImpl {
       e.stopImmediatePropagation();
       try {
         window.dispatchEvent(new CustomEvent("obs-toast", {
-          detail: { kind: "info", message: "Cancelled: " + canceled.join(", "), timeout: 1400 },
+          detail: { kind: "info", message: domT("Cancelled") + ": " + canceled.map(scopeLabel).join(", "), timeout: 1400 },
         }));
       } catch { /* */ }
     }
@@ -141,6 +142,20 @@ class EscapeAllImpl {
 }
 
 export const escapeAll = new EscapeAllImpl();
+
+/** The cancel scopes are internal ids; the toast shows what the person sees. */
+const SCOPE_LABEL: Record<string, string> = {
+  "plan-view": "plan view",
+  "authoring-tool": "authoring tool",
+  "cad-grip-menu": "grip menu",
+  "fidelity-report-dialog": "report dialog",
+  "gis-point-pick": "point pick",
+  "project-browser-menu": "project browser menu",
+  "tab-cycle": "tab cycle",
+};
+function scopeLabel(id: string): string {
+  return domT(SCOPE_LABEL[id] ?? id);
+}
 
 export function registerEscapeScope(scope: EscapeScope): () => void {
   return escapeAll.register(scope);

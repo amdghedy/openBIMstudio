@@ -62,6 +62,7 @@ function coreShim(windowStub, over) {
     "./input-router": { inputRouter: { cancelAll: () => 0, releaseGesture() {} } },
     "./camera-gate": { forceResumeCameraControls() {} },
     "./context": { ctx: { features: {}, lengthMeasurer: { enabled: false } } },
+    "./dom-translate": { domT: (t) => t },
     "../features/modify-live": { isModifyLiveActive: () => false, modifyLiveEscape: () => false },
     "../features/rotate-tool": { isRotateActive: () => false, cancelRotate: () => false },
     "../features/array-tool": { isArrayActive: () => false, cancelArray: () => false },
