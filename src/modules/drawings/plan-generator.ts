@@ -43,6 +43,9 @@ import {
 } from "./plan-view-range";
 import { applyCropToPlanGeometry } from "./plan-crop";
 
+/** Storey height assumed for a linear element that declares none (an imported wall). */
+const DEFAULT_LINEAR_HEIGHT = 3;
+
 const EDGE_ROUND = 1000; // 1 mm dedup
 const MIN_EDGE_LEN = 0.005; // 5 mm — kill degenerate projections
 
@@ -418,7 +421,17 @@ function emitAuthoredSymbol(
   // and a wall whose base sits just above the cut is OVERHEAD. "hidden"
   // covers elements outside the view-range volume and bands the caller
   // suppressed via includeOverhead / includeBelow: emit nothing for them.
-  const elevKind = classifyElevation(elev, p.height ?? 0, planes, rangeFlags);
+  // A linear element with no declared height is still a solid in plan: an
+  // imported IFC wall carries its footprint but not always a height, and with
+  // height 0 it classified as BELOW, so it drew as two light outlines with no
+  // poche - a wall that reads as a wireframe. Fall back to a storey height so
+  // the cut plane passes through it, which is what the element is.
+  const isLinear = el.type === "wall" || el.type === "beam" || el.type === "strip" ||
+    el.type === "duct" || el.type === "pipe" || el.type === "cable-tray" ||
+    el.type === "conduit" || el.type === "mline" || el.type === "brace" ||
+    el.type === "truss";
+  const height = p.height ?? (isLinear ? DEFAULT_LINEAR_HEIGHT : 0);
+  const elevKind = classifyElevation(elev, height, planes, rangeFlags);
   if (elevKind === "hidden") return;
   // R7+R10 seam: opening symbols only know cut/overhead/below
   // (plan-openings.ts) — a BEYOND host draws its openings with the below
