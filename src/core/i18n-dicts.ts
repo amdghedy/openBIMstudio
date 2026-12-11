@@ -654,6 +654,20 @@ export const DICTS: Record<string, Dict> = {
     "P6 Planning": "تخطيط P6",
     "BOQ": "جدول الكميات",
 
+    // The landing hero and its two primary cards. The h1 is not here: it is
+    // built per language in home-screen.ts because Arabic orders the two
+    // emphasised words differently and a text-node entry would be a fragment.
+    "ONE PLATFORM · 2D + 3D · OPEN STANDARDS": "منصّة واحدة · 2D + 3D · معايير مفتوحة",
+    "No more buried tools. Launch a full drafting session or the complete 3D BIM environment straight from the welcome screen — no project setup required.": "لا مزيد من الأدوات المدفونة. ابدأ جلسة رسم كاملة أو بيئة BIM ثلاثية الأبعاد من شاشة الترحيب مباشرة، دون إعداد مشروع.",
+    "Drawing Engine": "محرّك الرسم",
+    "Draw, annotate and plot in a full-screen drafting session — opens instantly, even without a project.": "ارسم وأضف التعليقات واطبع في جلسة رسم بملء الشاشة، تفتح فورًا حتى بدون مشروع.",
+    "200+ COMMANDS · DWG/DXF r13–r2018 · LAYERS · HATCHES · PLOT": "أكثر من 200 أمر · DWG/DXF r13–r2018 · طبقات · تهشير · طباعة",
+    "3D BIM Platform": "منصّة BIM ثلاثية الأبعاد",
+    "Author, federate, clash-check and deliver — the complete openBIM environment.": "أنشئ وادمج وافحص التعارضات وسلّم — بيئة openBIM كاملة.",
+    "IFC · BCF · IDS · 4D/5D · MEP & REBAR · SHEETS": "IFC · BCF · IDS · 4D/5D · MEP والحديد · الألواح",
+    "Quick launch": "بدء سريع",
+    "Supported standards": "المعايير المدعومة",
+
     // The ViewCube: the 26 view names it offers (6 faces, 12 edges, 8 corners),
     // the four rotation arrows, the Home button and the options menu. The view
     // names are built from the cube ids as "Top Front view", so each one is a
