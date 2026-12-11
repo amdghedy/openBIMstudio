@@ -678,6 +678,35 @@ t("Welcome showcase: command tokens and card codes stay Latin in Arabic mode", (
   must(home.includes('chips: ["LINE", "PLINE", "OFFSET"'), "the drafting topic chips are no longer the command tokens this guard covers");
 });
 
+t("Plan panel toolbar: every button and its tooltip read Arabic", () => {
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  const plan = read("src/features/plan-view-panel.ts");
+  // The leading question marks are the product's own icon placeholders, so the
+  // dictionary key keeps them: strip them and the button never translates.
+  for (const text of [
+    "? Regenerate",
+    "?? Link drawing",
+    "Clear CAD",
+    "?? Print",
+    "? Close",
+    "Dock",
+    "Filter…",
+    "Select Previous",
+    "Select All Instances",
+    "Filter the current selection by category",
+    "Restore the previous selection (Ctrl+Left)",
+    "Select all instances of the selected element's type visible in this view",
+    "Dock the plan beside the 3D view",
+    "Move the docked plan to the bottom edge",
+    "Open the AI engine (same agent as 3D) docked in this Floor Plan",
+  ]) {
+    must(plan.includes(text), `plan-view-panel.ts no longer carries ${text}`);
+    must(arBlock.includes(`"${text}": `), `Arabic dictionary should carry the plan toolbar string ${text}`);
+  }
+});
+
 t("Status bar and plan compass: the words are translated, the acronyms stay Latin", () => {
   const dicts = read("src/core/i18n-dicts.ts");
   const arStart = dicts.indexOf("  ar: {");
