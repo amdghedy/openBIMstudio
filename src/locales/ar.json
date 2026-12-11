@@ -2,7 +2,11 @@
   "standards": {
     "title": "المعايير"
   },
-  "meta": { "name": "Arabic", "nativeName": "العربية", "dir": "rtl" },
+  "meta": {
+    "name": "Arabic",
+    "nativeName": "العربية",
+    "dir": "rtl"
+  },
   "app": {
     "name": "أوبن بي آي إم ستوديو",
     "loading": "جارٍ التحميل…",

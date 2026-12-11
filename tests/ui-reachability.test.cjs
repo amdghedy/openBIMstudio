@@ -970,6 +970,81 @@ t("2D drawing workspace: its own tooltips read Arabic", () => {
   }
 });
 
+t("Drawing engine file and load lines: the words are Arabic, the command tokens Latin", () => {
+  const dict = read("src/core/i18n-dicts.ts");
+  const arBlock = dict.slice(dict.indexOf("ar: {"));
+  const cad = read("src/features/cad-viewer.ts");
+  const convert = read("src/modules/drawings/dwg-convert.ts");
+  const link = read("src/modules/cad-link/index.ts");
+  // The composed lines are glued from domT words around the file name and the
+  // counts, so the sentence reads Arabic and the numbers stay numbers. domT
+  // returns its input when no dictionary is loaded, which is what keeps the
+  // engine's own unit tests reading English.
+  for (const word of ["Reading", "Loaded:", "entities", "layers", "drawable entities on", "not drawn:", "model space was empty"]) {
+    must(arBlock.includes('"' + word + '": '), "Arabic dictionary should carry the composed-line word: " + word);
+  }
+  must(cad.includes('domT("Loaded:")'), "the Loaded line should glue its words through domT");
+  must(cad.includes('domT("Reading")'), "the Reading line should glue its words through domT");
+  must(convert.includes('domT("drawable entities on")'), "the DWG summary should glue its words through domT");
+  must(link.includes('domT("drawable entities on")'), "the DXF link summary should glue its words through domT");
+  const statics = [
+    "Opened on the view saved in the drawing.",
+    "EXPORTSEL: nothing selected.",
+    "OPENPL: select polylines first.",
+    "IMPORT: not available inside BEDIT — close the session with BCLOSE first.",
+    "EXPORT SVG: use SVGSAVE.",
+    "EXPORT PNG: use SHAREVIEW.",
+    "EXPORT PDF: use PLOT.",
+    "Nothing to export — the model has no drawable entities.",
+  ];
+  for (const line of statics) {
+    must(cad.includes(line), "the drawing engine no longer prints " + line.slice(0, 40));
+    must(arBlock.includes('"' + line + '": '), "Arabic dictionary should carry the line " + line.slice(0, 40));
+  }
+});
+
+t("2D plan tool hints: the line under the drawing reads Arabic", () => {
+  const dict = read("src/core/i18n-dicts.ts");
+  const arBlock = dict.slice(dict.indexOf("ar: {"));
+  const plan = read("src/features/plan-view-panel.ts");
+  // Every tool writes its own status line under the plan. Keys, tool names and
+  // unit symbols inside them stay as they are (Delete, Ctrl+Z, Tab, Esc, H/V).
+  const probes = [
+    "Use Architecture / Annotate tabs to model",
+    "Modify | Select",
+    "Modify | Place Room",
+    "Pan ",
+    "Modify | Copy",
+    "Modify | Fillet",
+    "Modify | Offset",
+    "Modify | Mirror",
+    "Modify | Rotate",
+    "Modify | Move",
+    "Modify | Place Linear Dimension",
+    "Modify | Place Angular Dimension",
+    "Modify | Place Radial Dimension",
+    "Modify | Place Diameter Dimension",
+    "Modify | Place Arc Length Dimension",
+    "Modify | Spot Elevation",
+    "Modify | Spot Coordinate",
+    "Modify | Slope Dimension",
+    "Modify | Place Aligned Dimension",
+    "Modify | Auto Dimension",
+    "Text ",
+    "Masking Region",
+  ];
+  for (const probe of probes) {
+    must(plan.includes(probe), `no plan tool builds the hint starting "${probe}", update this guard`);
+  }
+  // The dictionary side: one entry per hint the panel writes.
+  const hints = read("src/features/plan-view-panel.ts").match(/toolHint\.textContent = ("(?:[^"\\]|\\.)*")/g) || [];
+  must(hints.length > 15, "the plan's tool hints are no longer assigned through toolHint.textContent");
+  const arabicHints = (arBlock.match(/"تعديل \|/g) || []).length;
+  must(arabicHints >= 18, `the Arabic dictionary should carry the plan's Modify hints, found ${arabicHints}`);
+  must(arBlock.includes('"منطقة حجب: انقر نقاط المضلع'), "Arabic dictionary should carry the masking region hint");
+  must(arBlock.includes('"نص · انقر لوضع ملاحظة"'), "Arabic dictionary should carry the text tool hint");
+});
+
 t("Status bar and plan compass: the words are translated, the acronyms stay Latin", () => {
   const dicts = read("src/core/i18n-dicts.ts");
   const arStart = dicts.indexOf("  ar: {");
