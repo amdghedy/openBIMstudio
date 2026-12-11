@@ -854,9 +854,15 @@ t("Plan command line: the prompt label follows the locale", () => {
   // The label is built before the locale is applied at boot and only rewrites
   // when the prompt changes, so a cold Arabic boot showed "Command ›".
   must(
-    src.includes('window.addEventListener("obs-locale-changed", refresh)'),
-    "the command line label must redraw when the locale changes",
+    src.includes('window.addEventListener("obs-locale-changed", () => queueMicrotask(refresh))'),
+    "the command line label must redraw AFTER the DOM dictionary swaps, not inside the event",
   );
+  must(src.includes("setTimeout(refresh, 0)"), "the label must also redraw once after boot");
+  must(
+    src.includes('domTIn(currentDomLang(), "Command")'),
+    "the idle prompt must resolve its word against the current language directly, not the shared dictionary",
+  );
+  must(read("src/core/dom-translate.ts").includes("export function domTIn("), "domTIn is the direct-lookup helper this depends on");
   must(plan.includes('default: return domT("Command")'), "the idle prompt must resolve through domT");
 });
 
