@@ -551,6 +551,46 @@ t("Architecture tab: every tooltip has an Arabic entry", () => {
   const missing = strings.filter((en) => !arBlock.includes(`"${en}": "`));
   must(missing.length === 0, `Arabic dictionary is missing ${missing.length} architecture tooltips: ${missing.slice(0, 5).join(" / ")}`);
 });
+t("ViewCube: every view name and tooltip has an Arabic line", () => {
+  const cube = read("src/features/viewcube.ts");
+  const enh = read("src/features/viewcube-enhancements.ts");
+  const types = read("src/modules/navigation/types.ts");
+  const dicts = read("src/core/i18n-dicts.ts");
+  const arStart = dicts.indexOf("  ar: {");
+  const arBlock = dicts.slice(arStart, dicts.indexOf("\n  },", arStart));
+  // The cube builds each label as "<directions> view" from these ids, so the
+  // guard spells them out, checks the source still has them, and asks the
+  // dictionary for the English the cube would render.
+  const ids = [
+    "front", "back", "left", "right", "top", "bottom",
+    "front-right", "back-right", "front-left", "back-left",
+    "top-front", "top-back", "top-right", "top-left",
+    "bottom-front", "bottom-back", "bottom-right", "bottom-left",
+    "top-front-right", "top-front-left", "top-back-right", "top-back-left",
+    "bottom-front-right", "bottom-front-left", "bottom-back-right", "bottom-back-left",
+  ];
+  must((cube.match(/view`/g) || []).length >= 3, "the cube no longer builds its labels as <directions> view");
+  for (const id of ids) {
+    must(types.includes(`"${id}"`), `types.ts no longer declares the cube id ${id}`);
+    const english = id.split("-").map((w) => w[0].toUpperCase() + w.slice(1)).join(" ") + " view";
+    must(arBlock.includes(`"${english}": `), `Arabic dictionary should carry the ViewCube view ${english}`);
+  }
+  for (const tooltip of [
+    "Rotate left (counterclockwise) — hold to repeat",
+    "Rotate right (clockwise) — hold to repeat",
+    "Rotate up — hold to repeat",
+    "Rotate down — hold to repeat",
+    "Go Home (restore the saved Home view)",
+    "View options (right-click the cube)",
+    "ViewCube settings",
+    "ViewCube navigation",
+    "Open view options menu",
+  ]) {
+    must(cube.includes(tooltip) || enh.includes(tooltip), `viewcube.ts no longer sets the tooltip ${tooltip}`);
+    must(arBlock.includes(`"${tooltip}": `), `Arabic dictionary should carry the ViewCube tooltip ${tooltip}`);
+  }
+});
+
 t("Status bar and plan compass: the words are translated, the acronyms stay Latin", () => {
   const dicts = read("src/core/i18n-dicts.ts");
   const arStart = dicts.indexOf("  ar: {");
@@ -576,6 +616,22 @@ t("Status bar and plan compass: the words are translated, the acronyms stay Lati
   must(/trueNorthValue\.textContent !== angleText/.test(plan), "the plan compass angle must be written only when it changes");
   must(!/^const trueNorthWords = document\.createElement/m.test(plan), "the compass nodes must not be created at module load, where the Cloudflare build has no document");
   must(!/trueNorthBtn\.textContent = st\.trueNorthAngle/.test(plan), "the plan compass words and angle are one string again");
+
+  // The compass tooltips and the legend: the three sentences main found around
+  // the compass, in both spellings the app builds them.
+  const north = read("src/features/north-ui.ts");
+  const ribbonSrc = read("src/shell/ribbon.ts");
+  const compass = [
+    ["Set the angle between Project North and True North", "اضبط الزاوية بين شمال المشروع والشمال الحقيقي", plan],
+    ["Set the angle between Project North (top of the plan) and True North", "اضبط الزاوية بين شمال المشروع (أعلى المخطط) والشمال الحقيقي", ribbonSrc],
+    ["Red = True North · Blue = Project North (the top of the plan)", "الأحمر = الشمال الحقيقي · الأزرق = شمال المشروع (أعلى المخطط)", north],
+    ["Red = True North · Blue = Project North", "الأحمر = الشمال الحقيقي · الأزرق = شمال المشروع", plan],
+    ["Plan orientation: Project North keeps the model's own up; True North turns the plan so real north is up", "اتجاه المخطط: شمال المشروع يُبقي أعلى النموذج، والشمال الحقيقي يدير المخطط بحيث يكون الشمال الحقيقي أعلى", plan],
+  ];
+  for (const [en, ar, src] of compass) {
+    must(src.includes(en), `the source no longer builds "${en}", update this guard`);
+    must(arBlock.includes(`"${en}": "${ar}"`), `Arabic dictionary should read ${en} as ${ar}`);
+  }
 });
 
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`); process.exit(fail ? 1 : 0);
