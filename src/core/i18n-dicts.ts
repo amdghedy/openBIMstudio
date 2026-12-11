@@ -735,7 +735,12 @@ export const DICTS: Record<string, Dict> = {
     "View Range": "نطاق العرض",
     "Annotations": "التعليقات التوضيحية",
     "Length in": "الطول بوحدة",
-
+    // The clipboard buttons on تحرير carry their shortcut, and the ribbon writes
+    // two spaces before it; the whitespace collapse in dom-translate makes this
+    // single-spaced key match.
+    "Copy (Ctrl+C)": "نسخ (Ctrl+C)",
+    "Cut (Ctrl+X)": "قص (Ctrl+X)",
+    "Paste (Ctrl+V)": "لصق (Ctrl+V)",
     // Shortcut-shaped tooltips that had no entry at all. The ones whose entry
     // already existed (Wall (WA), Ceiling (CL), ...) were never reaching the
     // page because the ribbon writes two spaces before the shortcut.
