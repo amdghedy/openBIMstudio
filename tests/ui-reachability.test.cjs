@@ -576,17 +576,19 @@ t("ViewCube: every view name and tooltip has an Arabic line", () => {
     must(arBlock.includes(`"${english}": `), `Arabic dictionary should carry the ViewCube view ${english}`);
   }
   for (const tooltip of [
-    "Rotate left (counterclockwise) — hold to repeat",
-    "Rotate right (clockwise) — hold to repeat",
-    "Rotate up — hold to repeat",
-    "Rotate down — hold to repeat",
+    "Rotate left (counterclockwise)",
+    "Rotate right (clockwise)",
+    "Rotate up",
+    "Rotate down",
     "Go Home (restore the saved Home view)",
     "View options (right-click the cube)",
     "ViewCube settings",
     "ViewCube navigation",
     "Open view options menu",
   ]) {
-    must(cube.includes(tooltip) || enh.includes(tooltip), `viewcube.ts no longer sets the tooltip ${tooltip}`);
+    // The arrows are declared with a hold-to-repeat note and the tooltip is set
+    // from that declaration with the note stripped, so the key is the short form.
+    must(cube.includes(tooltip) || enh.includes(tooltip) || cube.includes(`${tooltip} — hold to repeat`), `viewcube.ts no longer sets the tooltip ${tooltip}`);
     must(arBlock.includes(`"${tooltip}": `), `Arabic dictionary should carry the ViewCube tooltip ${tooltip}`);
   }
 });
