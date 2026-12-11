@@ -1070,6 +1070,17 @@ export const DICTS: Record<string, Dict> = {
     "EXPORT PNG: use SHAREVIEW.": "EXPORT PNG: استخدم SHAREVIEW.",
     "EXPORT PDF: use PLOT.": "EXPORT PDF: استخدم PLOT.",
     "Nothing to export — the model has no drawable entities.": "لا شيء للتصدير: النموذج ليس فيه عناصر قابلة للرسم.",
+// The drawing engine's composed status lines: the words around the file
+// name and the counts. Short words on purpose — they are glued into a
+// sentence, so the sentence reads Arabic while the numbers and the file
+// name stay as they are.
+    "Reading": "جارٍ القراءة",
+    "Loaded:": "تم التحميل:",
+    "entities": "عناصر",
+    "layers": "طبقات",
+    "drawable entities on": "عناصر قابلة للرسم على",
+    "not drawn:": "لم تُرسم:",
+    "model space was empty": "فضاء النموذج كان فارغًا",
     // The 2D plan's View Properties panel: header, row labels, the select
     // lists, the section headers and the closing note. The rows and field
     // titles that carry a length unit build their base through t() so the

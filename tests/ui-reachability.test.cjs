@@ -976,16 +976,17 @@ t("Drawing engine file and load lines: the words are Arabic, the command tokens 
   const cad = read("src/features/cad-viewer.ts");
   const convert = read("src/modules/drawings/dwg-convert.ts");
   const link = read("src/modules/cad-link/index.ts");
-  const arLocale = read("src/locales/ar.json");
-  // Composed lines go through the key service so the counts and the file name
-  // can sit inside an Arabic sentence; the static ones are dictionary entries.
-  for (const key of ["reading", "loaded", "summary", "notDrawn", "modelEmpty"]) {
-    must(arLocale.includes('"' + key + '"'), "Arabic locale should carry cad." + key);
+  // The composed lines are glued from domT words around the file name and the
+  // counts, so the sentence reads Arabic and the numbers stay numbers. domT
+  // returns its input when no dictionary is loaded, which is what keeps the
+  // engine's own unit tests reading English.
+  for (const word of ["Reading", "Loaded:", "entities", "layers", "drawable entities on", "not drawn:", "model space was empty"]) {
+    must(arBlock.includes('"' + word + '": '), "Arabic dictionary should carry the composed-line word: " + word);
   }
-  must(cad.includes('i18nT("cad.reading"'), "the Reading line should go through cad.reading");
-  must(cad.includes('i18nT("cad.loaded"'), "the Loaded line should go through cad.loaded");
-  must(convert.includes('i18nT("cad.summary"'), "the DWG summary should go through cad.summary");
-  must(link.includes('i18nT("cad.summary"'), "the DXF link summary should go through cad.summary");
+  must(cad.includes('domT("Loaded:")'), "the Loaded line should glue its words through domT");
+  must(cad.includes('domT("Reading")'), "the Reading line should glue its words through domT");
+  must(convert.includes('domT("drawable entities on")'), "the DWG summary should glue its words through domT");
+  must(link.includes('domT("drawable entities on")'), "the DXF link summary should glue its words through domT");
   const statics = [
     "Opened on the view saved in the drawing.",
     "EXPORTSEL: nothing selected.",

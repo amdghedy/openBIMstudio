@@ -414,12 +414,5 @@
     "solveAdjusted": "{what}: solved, {n, plural, one{# element} other{# elements}} adjusted",
     "objectsSelected": "{n, plural, one{# object selected} other{# objects selected}}",
     "solveCompleteAdjusted": "{n, plural, one{Solve complete — # element adjusted} other{Solve complete — # elements adjusted}}"
-  },
-  "cad": {
-    "reading": "Reading {name}…",
-    "loaded": "Loaded: {name} ({entities} entities, {layers} layers, {units})",
-    "summary": "{entities} drawable entities on {layers} layers",
-    "notDrawn": "; not drawn: {list}",
-    "modelEmpty": "; model space was empty"
   }
 }
