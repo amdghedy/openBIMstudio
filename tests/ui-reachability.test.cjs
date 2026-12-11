@@ -637,8 +637,9 @@ t("Status bar and plan compass: the words are translated, the acronyms stay Lati
 
   // The 2D plan's View Properties panel: the header, the row labels, the
   // select options and the closing note are all Arabic in Arabic mode. The
-  // four rows that carry a unit suffix build their label as t(base)+suffix, so
-  // the guard checks the base through t() and the suffix stays in the app.
+  // four rows that carry a unit suffix pass the label to row() as a dictionary
+  // string and the suffix as its own node, so the guard checks both halves:
+  // the label goes through the dictionary and the unit stays Latin.
   const propsRows = ["Level", "View Scale", "Detail Level", "Display Model", "Wall Poché", "Crop View", "Annotation Crop", "Underlay", "Dimension Type", "Dimension Units"];
 
   for (const sec of ["View Range", "Annotations"]) {
@@ -650,9 +651,10 @@ t("Status bar and plan compass: the words are translated, the acronyms stay Lati
     must(arBlock.includes(`"${row}": `), `Arabic dictionary should carry the View Properties row ${row}`);
   }
   for (const row of ["Cut Plane", "Bottom", "Top", "View Depth"]) {
-    must(plan.includes(`row(i18nT("${row}")+sfx`), `the ${row} row should translate its label base and keep the unit suffix`);
+    must(plan.includes(`row("${row}", lenNum(`), `the ${row} row should pass its label to row() and its unit as a separate node`);
     must(arBlock.includes(`"${row}": `), `Arabic dictionary should carry the View Properties row ${row}`);
   }
+  must(plan.includes("const sfx = `(${units.lengthUnitSuffix()})`"), "the View Range rows should keep the unit suffix in the project unit");
   must(plan.includes('Floor Plan · View Properties'), "the View Properties header text is gone");
   must(arBlock.includes('"Floor Plan · View Properties": '), "Arabic dictionary should carry the View Properties header");
   must(plan.includes('BIM-style view properties'), "the View Properties note is gone");
