@@ -1093,6 +1093,18 @@ t("Cancel toast and footer: the scope ids are words, not internal names", () => 
   must(dict.includes('"Cancelled — all commands ended": "أُلغي — انتهت كل الأوامر"'), "no Arabic for the footer cancel line");
   must(/footerStatus\(domT\("Cancelled \\u2014 all commands ended"\)\)/.test(plan), "the plan footer cancel line is not translated");
 });
+t("Command window: the 0 found result line is Arabic and the command name stays Latin", () => {
+  // "EXPLODE — 0 found" fired on every command whose pick found nothing and was
+  // outside the five ${cmd} lines: some sites are prefixed with the command name
+  // in the literal, some are a bare "0 found".
+  must(!/logCmd\("0 found"\)/.test(cad), "a bare 0 found line is still untranslated");
+  must(!/logCmd\("Command: EXPLODE — 0 found"\)/.test(cad), "the EXPLODE 0 found line is still a bare literal");
+  must(/logCmd\(`Command: EXPLODE — \$\{domT\("0 found"\)\}`\)/.test(cad), "the EXPLODE line lost its command name");
+  must(/logCmd\(`\$\{sel\.size\} \$\{domT\("found"\)\}`\)/.test(cad), "the selection count line is not translated");
+  const dict = read("src/core/i18n-dicts.ts");
+  must(dict.includes('"0 found": "لم يُعثر على شيء"'), "no Arabic entry for 0 found");
+  must(dict.includes('"found": "موجود"'), "no Arabic entry for found");
+});
 t("Status bar and plan compass: the words are translated, the acronyms stay Latin", () => {
   const dicts = read("src/core/i18n-dicts.ts");
   const arStart = dicts.indexOf("  ar: {");

@@ -195,7 +195,7 @@ t("wiring: locking a layer prunes the live selection (manager + LAYLCK)", () => 
 
 t("wiring: offset / modify-select / match / erase picks use pickable", () => {
   mustContain("offTarget = i;", "offset pick target");
-  const offsetPick = viewer.includes("M.pickEntity(idx, ents, wp.x, wp.y, 10 / view.scale, pickable) : -1;\n        if (i < 0) {\n          logCmd(\"0 found\");\n          return true;\n        }\n        offTarget = i;");
+  const offsetPick = viewer.includes("M.pickEntity(idx, ents, wp.x, wp.y, 10 / view.scale, pickable) : -1;\n        if (i < 0) {\n          logCmd(domT(\"0 found\"));\n          return true;\n        }\n        offTarget = i;");
   assert.ok(offsetPick, "offset pickObj not gated on pickable");
   const modPick = viewer.includes('if (mod.stage === "select") {\n      const i = idx ? M.pickEntity(idx, ents, wp.x, wp.y, 10 / view.scale, pickable) : -1;');
   assert.ok(modPick, "modify select-stage pick not gated on pickable");
