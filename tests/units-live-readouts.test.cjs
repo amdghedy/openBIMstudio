@@ -35,7 +35,9 @@ t("ribbon Level input converts metres to the project unit and back", () => {
 t("plan View Range inputs convert metres to the project length unit", () => {
   const p = rd("src/features/plan-view-panel.ts");
   assert(/units\.lengthToDisplay\(valueM\)/.test(p) && /units\.lengthFromDisplay\(v\)/.test(p));
-  for (const l of ["Cut Plane", "Bottom", "Top", "View Depth"]) assert(p.includes(`row("${l}"+sfx, lenNum(`), l);
+  for (const l of ["Cut Plane", "Bottom", "Top", "View Depth"]) assert(p.includes(`row(i18nT("${l}")+sfx, lenNum(`), l);
+  // The label base is translated and the unit suffix still comes from the project units.
+  assert(/import \{ t as i18nT \} from "\.\.\/core\/i18n"/.test(p));
   assert(!/row\("Cut Plane", num\(/.test(p));
 });
 console.log(`units-live-readouts: ${n} passed`);

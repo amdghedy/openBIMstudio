@@ -632,6 +632,33 @@ t("Status bar and plan compass: the words are translated, the acronyms stay Lati
     must(src.includes(en), `the source no longer builds "${en}", update this guard`);
     must(arBlock.includes(`"${en}": "${ar}"`), `Arabic dictionary should read ${en} as ${ar}`);
   }
+
+  // The 2D plan's View Properties panel: the header, the row labels, the
+  // select options and the closing note are all Arabic in Arabic mode. The
+  // four rows that carry a unit suffix build their label as t(base)+suffix, so
+  // the guard checks the base through t() and the suffix stays in the app.
+  const propsRows = ["Level", "View Scale", "Detail Level", "Display Model", "Wall Poché", "Crop View", "Annotation Crop", "Underlay", "Dimension Type", "Dimension Units"];
+
+  for (const sec of ["View Range", "Annotations"]) {
+    must(plan.includes(`section("${sec}")`), `the View Properties panel no longer has the ${sec} section`);
+    must(arBlock.includes(`"${sec}": `), `Arabic dictionary should carry the ${sec} section`);
+  }
+  for (const row of propsRows) {
+    must(plan.includes(`row("${row}"`), `the View Properties panel no longer has the ${row} row`);
+    must(arBlock.includes(`"${row}": `), `Arabic dictionary should carry the View Properties row ${row}`);
+  }
+  for (const row of ["Cut Plane", "Bottom", "Top", "View Depth"]) {
+    must(plan.includes(`row(i18nT("${row}")+sfx`), `the ${row} row should translate its label base and keep the unit suffix`);
+    must(arBlock.includes(`"${row}": `), `Arabic dictionary should carry the View Properties row ${row}`);
+  }
+  must(plan.includes('Floor Plan · View Properties'), "the View Properties header text is gone");
+  must(arBlock.includes('"Floor Plan · View Properties": '), "Arabic dictionary should carry the View Properties header");
+  must(plan.includes('BIM-style view properties'), "the View Properties note is gone");
+  must(plan.includes('i18nT("Length in")'), "the length fields should translate their title and keep the unit suffix");
+  must(arBlock.includes('"BIM-style view properties'), "Arabic dictionary should carry the View Properties note");
+  for (const opt of ["Coarse", "Medium", "Fine", "None", "Below"]) {
+    must(arBlock.includes(`"${opt}": `), `Arabic dictionary should carry the ${opt} option label`);
+  }
 });
 
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`); process.exit(fail ? 1 : 0);
