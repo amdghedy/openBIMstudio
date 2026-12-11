@@ -667,7 +667,12 @@ export const DICTS: Record<string, Dict> = {
     "IFC · BCF · IDS · 4D/5D · MEP & REBAR · SHEETS": "IFC · BCF · IDS · 4D/5D · MEP والحديد · الألواح",
     "Quick launch": "بدء سريع",
     "Supported standards": "المعايير المدعومة",
-
+    // The plan's command bar and canvas hint, and the ViewCube's full container
+    // title (the cube sets a short aria-label and a long title; the long one
+    // needs its own line). Command tokens stay Latin so they still type.
+    "Type a command (WA wall, L line, DI dimension, Z zoom, U undo, ? help)": "اكتب أمرًا (WA جدار، L خط، DI بعد، Z تكبير، U تراجع، ? مساعدة)",
+    "Floor Plan · use Wall tool to draw · Link drawing to trace · or load an IFC model": "مخطط الأرضية · استخدم أداة الجدار للرسم · اربط الرسم للتتبع · أو حمّل نموذج IFC",
+    "ViewCube navigation · Click faces, edges or corners to navigate · Right-click for options": "تنقل مكعب العرض · انقر الأوجه أو الحواف أو الأركان للتنقل · انقر بزر الفأرة الأيمن للخيارات",
     // The ViewCube: the 26 view names it offers (6 faces, 12 edges, 8 corners),
     // the four rotation arrows, the Home button and the options menu. The view
     // names are built from the cube ids as "Top Front view", so each one is a
@@ -698,10 +703,10 @@ export const DICTS: Record<string, Dict> = {
     "Bottom Front Left view": "منظر سفلي أمامي أيسر",
     "Bottom Back Right view": "منظر سفلي خلفي أيمن",
     "Bottom Back Left view": "منظر سفلي خلفي أيسر",
-    "Rotate left (counterclockwise) — hold to repeat": "تدوير لليسار (عكس عقارب الساعة) — استمر بالضغط للتكرار",
-    "Rotate right (clockwise) — hold to repeat": "تدوير لليمين (مع عقارب الساعة) — استمر بالضغط للتكرار",
-    "Rotate up — hold to repeat": "تدوير لأعلى — استمر بالضغط للتكرار",
-    "Rotate down — hold to repeat": "تدوير لأسفل — استمر بالضغط للتكرار",
+    "Rotate left (counterclockwise)": "تدوير لليسار (عكس عقارب الساعة)",
+    "Rotate right (clockwise)": "تدوير لليمين (مع عقارب الساعة)",
+    "Rotate up": "تدوير لأعلى",
+    "Rotate down": "تدوير لأسفل",
     "Go Home (restore the saved Home view)": "الرئيسية (استعادة منظر الرئيسية المحفوظ)",
     "Go Home": "الرئيسية",
     "View options (right-click the cube)": "خيارات العرض (انقر بزر الفأرة الأيمن على المكعب)",
@@ -735,7 +740,12 @@ export const DICTS: Record<string, Dict> = {
     "View Range": "نطاق العرض",
     "Annotations": "التعليقات التوضيحية",
     "Length in": "الطول بوحدة",
-
+    // The clipboard buttons on تحرير carry their shortcut, and the ribbon writes
+    // two spaces before it; the whitespace collapse in dom-translate makes this
+    // single-spaced key match.
+    "Copy (Ctrl+C)": "نسخ (Ctrl+C)",
+    "Cut (Ctrl+X)": "قص (Ctrl+X)",
+    "Paste (Ctrl+V)": "لصق (Ctrl+V)",
     // Shortcut-shaped tooltips that had no entry at all. The ones whose entry
     // already existed (Wall (WA), Ceiling (CL), ...) were never reaching the
     // page because the ribbon writes two spaces before the shortcut.

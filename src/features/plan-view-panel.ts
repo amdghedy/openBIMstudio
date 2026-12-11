@@ -435,10 +435,19 @@ function renderPlanViewProperties() {
     h.textContent = title;
     planPropsBody.appendChild(h);
   };
-  const row = (label: string, control: HTMLElement) => {
+  const row = (label: string, control: HTMLElement, unit = "") => {
     const r = document.createElement("div");
     r.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:0;border-bottom:1px solid #e5e7eb;min-height:30px";
     const l = document.createElement("div"); l.textContent = label; l.style.cssText = "padding:6px 10px;color:#374151;background:#f9fafb;display:flex;align-items:center";
+    // The unit suffix stays its own node: the label is a dictionary entry and
+    // "Cut Plane (m)" as one string is not. Latin units read the same in every
+    // language, so only the name is translated.
+    if (unit) {
+      const u = document.createElement("span");
+      u.textContent = unit;
+      u.style.cssText = "color:#6b7280;margin-inline-start:4px";
+      l.appendChild(u);
+    }
     const c = document.createElement("div"); c.style.cssText = "padding:3px 6px;background:#fff;display:flex;align-items:center"; c.appendChild(control);
     r.append(l,c); planPropsBody.appendChild(r);
   };
@@ -481,11 +490,11 @@ function renderPlanViewProperties() {
   row("Underlay", select([["None","None"],["Below","Below"]], planUnderlay, v=>{ planUnderlay=v as "None" | "Below"; void refreshUnderlayAndRender(); }));
 
   section("View Range");
-  const sfx = ` (${units.lengthUnitSuffix()})`;
-  row(i18nT("Cut Plane")+sfx, lenNum(cutHeight,0.05,v=>{ if(Number.isFinite(v)){cutHeight=v; cutSlider.value=String(v); cutLabel.textContent=`Cut: ${fmtLength(v)}`; void regenerate(); }}));
-  row(i18nT("Bottom")+sfx, lenNum(planViewRangeBottom,0.05,v=>{ planViewRangeBottom=Math.max(-20,v); void regenerate(); }));
-  row(i18nT("Top")+sfx, lenNum(planViewRangeTop,0.05,v=>{ planViewRangeTop=Math.max(0.05,v); void regenerate(); }));
-  row(i18nT("View Depth")+sfx, lenNum(planViewRangeDepth,0.1,v=>{ planViewRangeDepth=Math.max(0.1,v); void regenerate(); }));
+  const sfx = `(${units.lengthUnitSuffix()})`;
+  row("Cut Plane", lenNum(cutHeight,0.05,v=>{ if(Number.isFinite(v)){cutHeight=v; cutSlider.value=String(v); cutLabel.textContent=`Cut: ${fmtLength(v)}`; void regenerate(); }}), sfx);
+  row("Bottom", lenNum(planViewRangeBottom,0.05,v=>{ planViewRangeBottom=Math.max(-20,v); void regenerate(); }), sfx);
+  row("Top", lenNum(planViewRangeTop,0.05,v=>{ planViewRangeTop=Math.max(0.05,v); void regenerate(); }), sfx);
+  row("View Depth", lenNum(planViewRangeDepth,0.1,v=>{ planViewRangeDepth=Math.max(0.1,v); void regenerate(); }), sfx);
 
   section("Annotations");
   row("Dimension Type", dimTypeSelect.cloneNode(true) as HTMLElement);
