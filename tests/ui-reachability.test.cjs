@@ -1081,6 +1081,18 @@ t("Drawing units: the word for a unitless drawing is Arabic, the unit tokens sta
   must(!/row\("Units", doc\.units \?\? "unitless"\)/.test(cad), "the properties panel still prints the raw unit");
   must(read("src/core/i18n-dicts.ts").includes('"unitless": "بدون وحدة"'), "no Arabic entry for unitless");
 });
+t("Cancel toast and footer: the scope ids are words, not internal names", () => {
+  // The toast used to print "Cancelled: plan-view, authoring-tool" - internal
+  // scope ids, in any language. The ids map to words and go through domT.
+  const esc = read("src/core/escape-all.ts");
+  must(/canceled\.map\(scopeLabel\)/.test(esc), "the toast no longer maps scope ids to words");
+  must(/"plan-view": "plan view"/.test(esc), "plan-view has no label");
+  must(/"authoring-tool": "authoring tool"/.test(esc), "authoring-tool has no label");
+  const dict = read("src/core/i18n-dicts.ts");
+  must(dict.includes('"plan view": "عرض المخطط"'), "no Arabic for plan view");
+  must(dict.includes('"Cancelled — all commands ended": "أُلغي — انتهت كل الأوامر"'), "no Arabic for the footer cancel line");
+  must(/footerStatus\(domT\("Cancelled \\u2014 all commands ended"\)\)/.test(plan), "the plan footer cancel line is not translated");
+});
 t("Status bar and plan compass: the words are translated, the acronyms stay Latin", () => {
   const dicts = read("src/core/i18n-dicts.ts");
   const arStart = dicts.indexOf("  ar: {");
