@@ -1045,6 +1045,42 @@ t("2D plan tool hints: the line under the drawing reads Arabic", () => {
   must(arBlock.includes('"نص · انقر لوضع ملاحظة"'), "Arabic dictionary should carry the text tool hint");
 });
 
+t("Command window: a composed line keeps the command's own name Latin", () => {
+  // The lines the engine builds at run time put the command name in front of a
+  // sentence. The name has to stay outside domT, or a bulk pass could translate
+  // the one token that makes the line usable.
+  const hits = cad.match(/\$\{cmd\}: \$\{domT\(/g) || [];
+  must(hits.length >= 4, "expected the command-name lines to keep the token outside domT, found " + hits.length);
+  must(!/\$\{domT\(`\$\{cmd\}/.test(cad), "a composed line puts the command name inside the translated text");
+  const dict = read("src/core/i18n-dicts.ts");
+  for (const k of ["select two or more objects.", "object(s) centred.",
+    "not available inside BEDIT — close the session with BCLOSE first.",
+    "select a table first (or draw one — this command needs exactly one table when nothing is selected).",
+    "Drawing controls ready. Wheel zooms, drag pans, click selects. Type commands or pick tools."]) {
+    must(dict.includes(k), `no dictionary entry for: ${k}`);
+  }
+  must(/object\(s\) centred\.\": \"تم توسيط العناصر:/.test(dict), "the centred line has no Arabic label");
+});
+t("Command window: ESC cancels instead of printing an unknown command", () => {
+  // The capture handler swallows the real key, but a pasted or scripted "ESC"
+  // reached the parser and answered with an unknown-command error for the
+  // cancel key. The parser now treats it as the cancel it means.
+  must(/if \(\/\^ESC\(APE\)\?\$\/i\.test\(trimmed\)\)/.test(cad), "the parser no longer treats a typed ESC as cancel");
+  const body = cad.slice(cad.indexOf("if (/^ESC(APE)?$/i.test(trimmed))"), cad.indexOf("if (/^ESC(APE)?$/i.test(trimmed))") + 200);
+  must(/onEscape\(\)/.test(body), "the typed ESC branch does not call the cancel handler");
+  must(/domT\("Unknown command"\)/.test(cad), "the unknown-command line is not translated");
+  must(!/logCmd\(`Unknown command "\$\{trimmed\}"\. Press \?/.test(cad), "the unknown-command line is still a bare English template");
+});
+t("Drawing units: the word for a unitless drawing is Arabic, the unit tokens stay Latin", () => {
+  // The load line and the properties panel print the drawing's unit inside an
+  // Arabic sentence. "unitless" is the only one that is a word; mm, cm, m, in
+  // and ft are tokens and must not be looked up.
+  must(/const unitWord = \(u\?: string\): string => \(u && u !== "unitless" \? u : domT\("unitless"\)\)/.test(cad),
+    "the unit word helper no longer keeps the tokens and translates only unitless");
+  must(!/\$\{doc\.units \|\| "mm"\}/.test(cad), "the load line still prints the raw unit");
+  must(!/row\("Units", doc\.units \?\? "unitless"\)/.test(cad), "the properties panel still prints the raw unit");
+  must(read("src/core/i18n-dicts.ts").includes('"unitless": "بدون وحدة"'), "no Arabic entry for unitless");
+});
 t("Status bar and plan compass: the words are translated, the acronyms stay Latin", () => {
   const dicts = read("src/core/i18n-dicts.ts");
   const arStart = dicts.indexOf("  ar: {");

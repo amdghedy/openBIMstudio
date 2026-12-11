@@ -8182,7 +8182,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       setTool("select");
       showMeas();
 
-      logCmd(`${domT("Loaded:")} ${file.name} (${doc.entities.length} ${domT("entities")}, ${doc.layers.length} ${domT("layers")}, ${doc.units || "mm"})`);
+      logCmd(`${domT("Loaded:")} ${file.name} (${doc.entities.length} ${domT("entities")}, ${doc.layers.length} ${domT("layers")}, ${unitWord(doc.units)})`);
       // markSaved would overwrite session with current; only mark clean
       dirty = false;
       hooks.onDirty(false);
@@ -8945,7 +8945,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     const e = ents[selected];
     if (!e) {
       propsEl.innerHTML = doc
-        ? `<table>${row("File", name)}${row("Units", doc.units ?? "unitless")}${row(
+        ? `<table>${row("File", name)}${row("Units", unitWord(doc.units))}${row(
             "Objects",
             String(ents.length),
           )}${row("Layers", String(doc.layers.length))}${[...M.countByType(ents)]
@@ -9122,11 +9122,14 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       3,
     )}`;
 
+  /** A drawing with no declared unit is the one case where the unit is a word. */
+  const unitWord = (u?: string): string => (u && u !== "unitless" ? u : domT("unitless"));
+
   function showMeas() {
     measEl.innerHTML = results.length
       ? results.map((r) => `<div>${escapeHtml(r)}</div>`).join("") +
         `<div style="display:flex;gap:4px;margin-top:6px"><button data-r="mclr">Clear</button><button data-r="mcopy">Copy</button><button data-r="mcsv">CSV</button></div>`
-      : `<span style="color:#778">Drawing controls ready. Wheel zooms, drag pans, click selects. Type commands or pick tools.</span>`;
+      : `<span style="color:#778">${domT("Drawing controls ready. Wheel zooms, drag pans, click selects. Type commands or pick tools.")}</span>`;
     const b = measEl.querySelector<HTMLButtonElement>("[data-r=mclr]");
     if (b)
       b.onclick = () => {
@@ -13090,6 +13093,15 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       f(trimmed);
       return;
     }
+    // ESC is a key, not a command: the capture handler swallows the real key,
+    // but a pasted or scripted "ESC" reached the parser and printed an
+    // unknown-command error for the cancel key. Treat it as the cancel it means.
+    if (/^ESC(APE)?$/i.test(trimmed)) {
+      cmdInput.value = "";
+      cmdAutoEl.style.display = "none";
+      onEscape();
+      return;
+    }
     cmdHistory.push(trimmed);
     cmdHistoryIdx = cmdHistory.length;
     cmdInput.value = "";
@@ -13236,7 +13248,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     // buttons and keyboard shortcuts are covered too. UNDO / REDO are NOT
     // blocked: they are session-scoped in the underlying functions (2D-21).
     if (blockEdit && ["QSAVE", "SAVE", "SAVEAS", "SA", "DWGSAVE", "EXPORTDWG", "SVGSAVE", "EXPORTSVG", "PLOT", "PRINT", "REFEDIT", "REFCLOSE", "RCLOSE", "NEW", "CLOSE", "LAYOUT", "LO", "IMPORT", "IMP", "PURGE", "PU"].includes(cmd)) {
-      logCmd(`${cmd}: not available inside BEDIT — close the session with BCLOSE first.`);
+      logCmd(`${cmd}: ${domT("not available inside BEDIT — close the session with BCLOSE first.")}`);
       return;
     }
 
@@ -14611,7 +14623,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (cmd === "TABLEADDROW" || cmd === "TABLEDELROW" || cmd === "TABLEADDCOL" || cmd === "TABLEDELCOL") {
       const sel = selectedTable();
       if (!sel) {
-        logCmd(`${cmd}: select a table first (or draw one — this command needs exactly one table when nothing is selected).`);
+        logCmd(`${cmd}: ${domT("select a table first (or draw one — this command needs exactly one table when nothing is selected).")}`);
         return;
       }
       const isRow = cmd.endsWith("ROW");
@@ -15300,10 +15312,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       return;
     }
     if (cmd === "ALIGNCX" || cmd === "ALIGNCY") {
-      if (sel.size < 2) { logCmd(`${cmd}: select two or more objects.`); return; }
+      if (sel.size < 2) { logCmd(`${cmd}: ${domT("select two or more objects.")}`); return; }
       const n = alignCenters(ents, [...sel], cmd === "ALIGNCX" ? "x" : "y");
       if (n) { markDirty(); draw(); }
-      logCmd(`${cmd}: ${n} object(s) centred.`);
+      logCmd(`${cmd}: ${domT("object(s) centred.")} ${n}`);
       return;
     }
     if (cmd === "CIRCLE2PL" || cmd === "CIRCLETOPL") {
@@ -15811,7 +15823,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       return;
     }
 
-    logCmd(`Unknown command "${trimmed}". Press ? for drawing workspace command list.`);
+    logCmd(`${domT("Unknown command")} "${trimmed}". ${domT("Press ? for drawing workspace command list.")}`);
   }
 
   cmdInput.addEventListener("input", () => {
