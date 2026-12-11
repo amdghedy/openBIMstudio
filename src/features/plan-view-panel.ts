@@ -2638,16 +2638,19 @@ function divider() {
    SVG rendering
    ------------------------------------------------------------------------- */
 const STYLE = {
-  cut:       { stroke: "#111827", width: 2.2, dash: "" },
-  fine:      { stroke: "#111827", width: 0.7, dash: "" },
-  overhead:  { stroke: "#6b7280", width: 1.0, dash: "6 4" },
-  below:     { stroke: "#9ca3af", width: 0.8, dash: "3 4" },
+  // Line weight hierarchy, in the order a drawing set reads it: cut edges are
+  // the heaviest, then fine detail, then the overhead and below bands, then the
+  // beyond band. The ratios matter more than the absolute numbers.
+  cut:       { stroke: "#111827", width: 2.8, dash: "" },
+  fine:      { stroke: "#111827", width: 0.55, dash: "" },
+  overhead:  { stroke: "#6b7280", width: 0.7, dash: "6 4" },
+  below:     { stroke: "#9ca3af", width: 0.5, dash: "3 4" },
   // R10 — Revit <Beyond> line style for the Bottom-to-View-Depth band:
   // lighter and more sparsely dashed than below, so the bands read
   // cut > below > beyond.
-  beyond:    { stroke: "#c3c8d0", width: 0.7, dash: "2 5" },
+  beyond:    { stroke: "#c3c8d0", width: 0.4, dash: "2 5" },
   grid:      { stroke: "#b91c1c", width: 1.0, dash: "24 4 4 4" },
-  dimension: { stroke: "#1d4ed8", width: 0.7, dash: "" },
+  dimension: { stroke: "#1d4ed8", width: 0.55, dash: "" },
   title:     { stroke: "#333",    width: 0.5, dash: "" },
 };
 
@@ -3980,9 +3983,12 @@ function renderPlan(plan: PlanView) {
   }
     // Snap marker now rendered by updateSnapOverlay()
 
-  // -- Title block (bottom-right of drawn extents) --
-  const titleX = b.maxX - 6;
-  const titleZ = b.minZ + 0.5;
+  // -- View tag (bottom-left, clear of the drawn extents) --
+  // It used to drop inside the drawing at b.minZ + 0.5 and land on the wall it
+  // labels. A paper-true offset below the extents keeps it off the geometry at
+  // any zoom or scale.
+  const titleX = b.minX;
+  const titleZ = b.minZ - paperMmToWorld(9);
   const p = screen(titleX, titleZ);
   const tt = document.createElementNS("http://www.w3.org/2000/svg", "text");
   tt.setAttribute("x", String(p.x));
@@ -3990,7 +3996,7 @@ function renderPlan(plan: PlanView) {
   tt.setAttribute("font-size", String(0.35 * (zoomedW / 30)));
   tt.setAttribute("fill", "#333");
   tt.setAttribute("font-family", "system-ui, sans-serif");
-  tt.setAttribute("text-anchor", "end");
+  tt.setAttribute("text-anchor", "start");
   tt.textContent = `${domT("Plan:")} ${plan.level.name}  ·  ${domT("Cut +")}${fmtLength(plan.cutElevation)}`;
   g.appendChild(tt);
 
