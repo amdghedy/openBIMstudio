@@ -217,6 +217,11 @@ export function setDomLang(code: string): void {
       ? {}
       : DICTS[def.code] ?? null;
   translateRoot(document.body);
+  // The DOM language is applied: announce it. This is the one moment the
+  // dictionary is in force and getDomLang() is correct, which is what a
+  // surface that builds its own markup per language needs to know. It fires
+  // at boot (setDomLang from setupDomTranslate) and on every later switch.
+  try { window.dispatchEvent(new CustomEvent("obs-dom-lang-changed")); } catch { /* */ }
   // Machine catalog not merged yet? Fetch it, then re-apply this language.
   // The pseudo locale has no catalog at all: pseudoText() transforms every
   // resolved string, so there is nothing to fetch. Asking anyway re-entered
