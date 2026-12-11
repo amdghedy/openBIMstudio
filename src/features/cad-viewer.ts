@@ -9126,7 +9126,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     measEl.innerHTML = results.length
       ? results.map((r) => `<div>${escapeHtml(r)}</div>`).join("") +
         `<div style="display:flex;gap:4px;margin-top:6px"><button data-r="mclr">Clear</button><button data-r="mcopy">Copy</button><button data-r="mcsv">CSV</button></div>`
-      : `<span style="color:#778">Drawing controls ready. Wheel zooms, drag pans, click selects. Type commands or pick tools.</span>`;
+      : `<span style="color:#778">${domT("Drawing controls ready. Wheel zooms, drag pans, click selects. Type commands or pick tools.")}</span>`;
     const b = measEl.querySelector<HTMLButtonElement>("[data-r=mclr]");
     if (b)
       b.onclick = () => {
@@ -13236,7 +13236,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     // buttons and keyboard shortcuts are covered too. UNDO / REDO are NOT
     // blocked: they are session-scoped in the underlying functions (2D-21).
     if (blockEdit && ["QSAVE", "SAVE", "SAVEAS", "SA", "DWGSAVE", "EXPORTDWG", "SVGSAVE", "EXPORTSVG", "PLOT", "PRINT", "REFEDIT", "REFCLOSE", "RCLOSE", "NEW", "CLOSE", "LAYOUT", "LO", "IMPORT", "IMP", "PURGE", "PU"].includes(cmd)) {
-      logCmd(`${cmd}: not available inside BEDIT — close the session with BCLOSE first.`);
+      logCmd(`${cmd}: ${domT("not available inside BEDIT — close the session with BCLOSE first.")}`);
       return;
     }
 
@@ -14611,7 +14611,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (cmd === "TABLEADDROW" || cmd === "TABLEDELROW" || cmd === "TABLEADDCOL" || cmd === "TABLEDELCOL") {
       const sel = selectedTable();
       if (!sel) {
-        logCmd(`${cmd}: select a table first (or draw one — this command needs exactly one table when nothing is selected).`);
+        logCmd(`${cmd}: ${domT("select a table first (or draw one — this command needs exactly one table when nothing is selected).")}`);
         return;
       }
       const isRow = cmd.endsWith("ROW");
@@ -15300,10 +15300,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       return;
     }
     if (cmd === "ALIGNCX" || cmd === "ALIGNCY") {
-      if (sel.size < 2) { logCmd(`${cmd}: select two or more objects.`); return; }
+      if (sel.size < 2) { logCmd(`${cmd}: ${domT("select two or more objects.")}`); return; }
       const n = alignCenters(ents, [...sel], cmd === "ALIGNCX" ? "x" : "y");
       if (n) { markDirty(); draw(); }
-      logCmd(`${cmd}: ${n} object(s) centred.`);
+      logCmd(`${cmd}: ${domT("object(s) centred.")} ${n}`);
       return;
     }
     if (cmd === "CIRCLE2PL" || cmd === "CIRCLETOPL") {

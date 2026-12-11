@@ -1045,6 +1045,22 @@ t("2D plan tool hints: the line under the drawing reads Arabic", () => {
   must(arBlock.includes('"نص · انقر لوضع ملاحظة"'), "Arabic dictionary should carry the text tool hint");
 });
 
+t("Command window: a composed line keeps the command's own name Latin", () => {
+  // The lines the engine builds at run time put the command name in front of a
+  // sentence. The name has to stay outside domT, or a bulk pass could translate
+  // the one token that makes the line usable.
+  const hits = cad.match(/\$\{cmd\}: \$\{domT\(/g) || [];
+  must(hits.length >= 4, "expected the command-name lines to keep the token outside domT, found " + hits.length);
+  must(!/\$\{domT\(`\$\{cmd\}/.test(cad), "a composed line puts the command name inside the translated text");
+  const dict = read("src/core/i18n-dicts.ts");
+  for (const k of ["select two or more objects.", "object(s) centred.",
+    "not available inside BEDIT — close the session with BCLOSE first.",
+    "select a table first (or draw one — this command needs exactly one table when nothing is selected).",
+    "Drawing controls ready. Wheel zooms, drag pans, click selects. Type commands or pick tools."]) {
+    must(dict.includes(k), `no dictionary entry for: ${k}`);
+  }
+  must(/object\(s\) centred\.\": \"تم توسيط العناصر:/.test(dict), "the centred line has no Arabic label");
+});
 t("Status bar and plan compass: the words are translated, the acronyms stay Latin", () => {
   const dicts = read("src/core/i18n-dicts.ts");
   const arStart = dicts.indexOf("  ar: {");
