@@ -848,6 +848,18 @@ t("Ribbon tooltips: the sentences that are their own string read Arabic", () => 
   }
 });
 
+t("Plan command line: the prompt label follows the locale", () => {
+  const src = read("src/features/plan-command-line.ts");
+  const plan = read("src/features/plan-view-panel.ts");
+  // The label is built before the locale is applied at boot and only rewrites
+  // when the prompt changes, so a cold Arabic boot showed "Command ›".
+  must(
+    src.includes('window.addEventListener("obs-locale-changed", refresh)'),
+    "the command line label must redraw when the locale changes",
+  );
+  must(plan.includes('default: return domT("Command")'), "the idle prompt must resolve through domT");
+});
+
 t("Status bar and plan compass: the words are translated, the acronyms stay Latin", () => {
   const dicts = read("src/core/i18n-dicts.ts");
   const arStart = dicts.indexOf("  ar: {");
