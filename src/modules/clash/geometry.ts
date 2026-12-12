@@ -29,6 +29,8 @@ export function triangleBudgetOk(triangleCount: number, cap = MAX_TRIS_PER_ITEM)
 }
 
 const cacheByModel = new WeakMap<object, Map<number, Tri[] | null>>();
+/** Every live cache map, so clearTriangleCache can empty them (a WeakMap cannot be iterated). */
+const liveTriCaches = new Set<Map<number, Tri[] | null>>();
 
 function getIdRanges(mesh: any): Map<number, { start: number; end: number }> | null {
   const cands: any[] = [mesh.geometry?.userData, mesh.userData, mesh];
@@ -66,6 +68,7 @@ export function getElementTriangles(modelObj: any, localId: number): Tri[] | nul
   if (!cache) {
     cache = new Map();
     cacheByModel.set(modelObj, cache);
+    liveTriCaches.add(cache);
   }
   if (cache.has(localId)) return cache.get(localId) ?? null;
 
@@ -148,8 +151,18 @@ export function getElementTriangles(modelObj: any, localId: number): Tri[] | nul
   });
 
   const result = out.length && !overBudget ? out : null;
+  // Only a real answer is remembered. "This item has no triangles yet" is a
+  // transient state - the plan can ask in the window between a model reaching
+  // the fragments list and its meshes reaching the scene graph - and caching it
+  // made every later call return null for the life of the model: the plan then
+  // drew box footprints forever and Regenerate could not recover. A miss is
+  // cheap to repeat (one traverse of an empty tree), so it is not cached; the
+  // reason is still recorded for the coverage report.
   if (!result) markNoTriangles(modelObj, localId, overBudget ? "too-many" : "no-geometry");
-  cache.set(localId, result);
+  else {
+    cache.set(localId, result);
+    noTriangleReason.get(modelObj)?.delete(localId);
+  }
   return result;
 }
 
@@ -157,6 +170,7 @@ export function getElementTriangles(modelObj: any, localId: number): Tri[] | nul
 // BVH cache — lives alongside the triangle cache, same lifecycle.
 // ═════════════════════════════════════════════════════════════════════════
 const bvhByModel = new WeakMap<object, Map<number, TriangleBVH | null>>();
+const liveBvhCaches = new Set<Map<number, TriangleBVH | null>>();
 
 /**
  * Build (or reuse) the triangle BVH for one element.
@@ -171,6 +185,7 @@ export function getElementBVH(modelObj: any, localId: number): TriangleBVH | nul
   if (!cache) {
     cache = new Map();
     bvhByModel.set(modelObj, cache);
+    liveBvhCaches.add(cache);
   }
   if (cache.has(localId)) return cache.get(localId) ?? null;
 
@@ -185,9 +200,19 @@ export function getElementBVH(modelObj: any, localId: number): TriangleBVH | nul
   return bvh;
 }
 
-/** Clear triangle + BVH caches (after models change). */
+/**
+ * Clear triangle + BVH caches (after models change).
+ *
+ * This used to be a comment claiming the WeakMaps would clear with GC, which
+ * they do not while the model object is still alive and keyed - so a model that
+ * had been asked for triangles too early kept its empty answers for the whole
+ * session. It now empties every live cache map, and the no-triangle reasons with
+ * them, so the next query re-reads the scene graph.
+ */
 export function clearTriangleCache() {
-  // WeakMaps clear with GC; no strong refs to clear.
+  for (const m of liveTriCaches) m.clear();
+  for (const m of liveBvhCaches) m.clear();
+  noTriangleReason.clear();
 }
 
 // ── vector helpers ──
