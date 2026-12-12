@@ -19,6 +19,7 @@ import * as THREE from "three";
 import { ctx } from "../../core/context";
 import { fmtLength } from "../../core/units";
 import { getElementTriangles } from "../clash/geometry";
+import { extractElementGeometry } from "../native-twin/geometry-extract";
 import {
   getElements,
   getGrids,
@@ -167,6 +168,8 @@ export async function generatePlanView(
   let fragmentOpenChains = 0;
   let fragmentDuplicateItems = 0;
   let fragmentNoGeometry = 0;
+  let fragmentApiGeometry = 0;
+  let fragmentSceneGeometry = 0;
   for (const [modelId, model] of ctx.fragments.list) {
     mi++;
     opts.onProgress?.({ phase: `Model: ${modelId}`, current: mi, total: ctx.fragments.list.size });
@@ -205,6 +208,24 @@ export async function generatePlanView(
       } catch {
         tris = null;
       }
+
+      // Fragments 3.x keeps element geometry in tile samples, and the viewport
+      // meshes it uploads carry GPU-only position attributes with no CPU array
+      // once the upload lands. The walk above then finds nothing for a model
+      // that is completely intact, and every element was drawn as its bounding
+      // box. Ask the model's own geometry API before calling the element empty:
+      // that is where its triangles actually live, and it is the same extractor
+      // the Native Twin conversion uses.
+      let fromApi = false;
+      if (!tris || !tris.length) {
+        const api = await extractElementGeometry(model, ids[i], String(modelId), { quiet: true });
+        if (api.ok && api.tris.length) {
+          tris = api.tris;
+          fromApi = true;
+          fragmentApiGeometry++;
+        }
+      }
+      if (tris && tris.length && !fromApi) fragmentSceneGeometry++;
 
       if (!tris || !tris.length) {
         fragmentElements++;
@@ -354,6 +375,8 @@ export async function generatePlanView(
       fragmentOpenChains,
       fragmentDuplicateItems,
       fragmentNoGeometry,
+      fragmentApiGeometry,
+      fragmentSceneGeometry,
     },
   };
 }
