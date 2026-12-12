@@ -60,6 +60,32 @@
       }
     },
     {
+      "file": "bare-wall-no-representation.ifc",
+      "kind": "valid",
+      "schema": "IFC4",
+      "report": "bare-wall-no-representation.ifc.json",
+      "totalProducts": 5,
+      "totals": {
+        "preserved": 4,
+        "transformed": 0,
+        "approximated": 1,
+        "unsupported": 0,
+        "skipped": 0,
+        "failed": 0,
+        "preservedPct": 80,
+        "degradedPct": 20,
+        "lostPct": 0
+      },
+      "definitions": 0,
+      "webIfc": {
+        "opened": true,
+        "productsSeen": 9,
+        "globalIdsMatched": 5,
+        "globalIdsMissing": [],
+        "typeMismatches": []
+      }
+    },
+    {
       "file": "extended/ifc2x3-classified.ifc",
       "kind": "valid",
       "schema": "IFC2X3",
@@ -468,6 +494,32 @@
         "opened": true,
         "productsSeen": 30,
         "globalIdsMatched": 9,
+        "globalIdsMissing": [],
+        "typeMismatches": []
+      }
+    },
+    {
+      "file": "generated-plan-fill-4800-triangles.ifc",
+      "kind": "valid",
+      "schema": "IFC4",
+      "report": "generated-plan-fill-4800-triangles.ifc.json",
+      "totalProducts": 404,
+      "totals": {
+        "preserved": 404,
+        "transformed": 0,
+        "approximated": 0,
+        "unsupported": 0,
+        "skipped": 0,
+        "failed": 0,
+        "preservedPct": 100,
+        "degradedPct": 0,
+        "lostPct": 0
+      },
+      "definitions": 0,
+      "webIfc": {
+        "opened": true,
+        "productsSeen": 408,
+        "globalIdsMatched": 404,
         "globalIdsMissing": [],
         "typeMismatches": []
       }
@@ -1071,14 +1123,14 @@
     }
   ],
   "totals": {
-    "files": 42,
-    "reported": 40,
+    "files": 44,
+    "reported": 42,
     "unreported": 2,
-    "products": 2740,
+    "products": 3149,
     "definitions": 1126,
-    "preserved": 2602,
+    "preserved": 3010,
     "transformed": 76,
-    "approximated": 33,
+    "approximated": 34,
     "unsupported": 26,
     "skipped": 1,
     "failed": 2
