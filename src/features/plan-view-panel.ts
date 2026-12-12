@@ -47,6 +47,7 @@ import { applyCropToPlanGeometry, resolvePlanCrop, rectToViewDefCrop, viewDefCro
 import { scopeBoxesForView } from "../modules/scope-box/scope-box";
 import { ctx } from "../core/context";
 import { getElementTriangles, getNoTriangleReason } from "../modules/clash/geometry";
+import { extractElementGeometry } from "../modules/native-twin/geometry-extract";
 import { selection } from "./selection";
 import {
   applyClickToMany,
@@ -6518,6 +6519,8 @@ export interface PlanDiagModel {
   reasons: Record<string, number>;
   /** Errors thrown by getElementTriangles, which the reason recorder never sees. */
   errors: Record<string, number>;
+  /** Probes whose triangles came from the model's geometry API, not the scene walk. */
+  viaApi: number;
 }
 
 export interface PlanDiag {
@@ -6569,6 +6572,7 @@ export async function getPlanDiag(sampleSize = 8): Promise<PlanDiag> {
         withoutTriangles: 0,
         reasons: {},
         errors: {},
+        viaApi: 0,
       };
       try {
         const ids: number[] = (await model.getItemsIdsWithGeometry?.()) ?? [];
@@ -6610,6 +6614,14 @@ export async function getPlanDiag(sampleSize = 8): Promise<PlanDiag> {
           }
           if (tris && tris.length) entry.withTriangles++;
           else {
+            // The scene walk finding nothing is not the same as the element
+            // having no geometry: Fragments 3.x keeps it in tile samples. Ask
+            // the model's API so the diag reports what the plan can draw.
+            const api = await extractElementGeometry(model, ids[i], String(entry.modelId), { quiet: true });
+            if (api.ok && api.tris.length) {
+              entry.viaApi++;
+              continue;
+            }
             entry.withoutTriangles++;
             const why = getNoTriangleReason(model.object, ids[i]) ?? "unknown";
             entry.reasons[why] = (entry.reasons[why] ?? 0) + 1;
