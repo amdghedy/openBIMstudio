@@ -161,6 +161,7 @@
     "test:filled-regions": "node tests/filled-regions.test.cjs",
     "test:plan-poche": "node tests/plan-poche.test.cjs",
     "test:plan-fragment-fill": "node tests/plan-fragment-fill.test.cjs",
+    "test:clash-triangle-cache": "node tests/clash-triangle-cache.test.cjs",
     "test:plan-fill-fixtures": "node tests/plan-fill-fixtures.test.cjs",
     "test:plan-refresh-on-import": "node tests/plan-refresh-on-import.test.cjs",
     "test:plan-openings-r7": "node tests/plan-openings-r7.test.cjs",
