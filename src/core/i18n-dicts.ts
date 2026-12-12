@@ -13,6 +13,7 @@ export type Dict = Record<string, string>;
 
 export const DICTS: Record<string, Dict> = {
   ar: {
+    "Original model colors": "ألوان النموذج الأصلية",
     "Import IFC file": "استيراد ملف IFC",
     "Load .frag file(s)": "تحميل ملفات ‎.frag",
     "Model alignment…": "محاذاة النماذج…",
