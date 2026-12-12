@@ -55,12 +55,15 @@ t("the page has a documented entry point, installed at setup", () => {
 
 t("the diagnostic reports why geometry is missing, per model", () => {
   const fn = at(panel, "export async function getPlanDiag(sampleSize = 8): Promise<PlanDiag> {");
-  const body = panel.slice(fn, fn + 2200);
+  const body = panel.slice(fn, fn + 3200);
   assert.ok(/objectChildren: model\?\.object\?\.children\?\.length \?\? 0/.test(body), "reports whether the model object has children");
   assert.ok(/getItemsIdsWithGeometry/.test(body), "asks the worker how many items exist");
   assert.ok(/getElementTriangles\(model\.object, ids\[i\]\)/.test(body), "probes the same call the plan makes");
   assert.ok(/getNoTriangleReason\(model\.object, ids\[i\]\)/.test(body), "records why an item had none");
-  assert.ok(/entry\.sampled < sampleSize/.test(body), "bounded sample, not every item");
+  assert.ok(/probes\.length < sampleSize/.test(body), "bounded sample, not every item");
+  assert.ok(/for \(let i = 0; i < ids\.length && probes\.length < sampleSize; i \+= step\)/.test(body),
+    "strides across the whole list, not the first N");
+  assert.ok(/getBoxes/.test(body), "and probes the largest element by box volume, the cap-tripping candidate");
   assert.ok(/__obsPlanDiag = getPlanDiag/.test(panel), "reachable from the page");
 });
 

@@ -6552,8 +6552,28 @@ export async function getPlanDiag(sampleSize = 8): Promise<PlanDiag> {
       try {
         const ids: number[] = (await model.getItemsIdsWithGeometry?.()) ?? [];
         entry.items = ids.length;
+        // Stride across the whole list, never the first N: if ranges are missing
+        // per item, the leading items can all look healthy while the rest are
+        // empty. Then add the largest element by box volume, which is the one
+        // most likely to trip the per-item triangle cap - the other way an item
+        // can answer "no triangles".
         const step = Math.max(1, Math.floor(ids.length / Math.max(1, sampleSize)));
-        for (let i = 0; i < ids.length && entry.sampled < sampleSize; i += step) {
+        const probes: number[] = [];
+        for (let i = 0; i < ids.length && probes.length < sampleSize; i += step) probes.push(i);
+        if (ids.length > 1) probes.push(ids.length - 1);
+        try {
+          const boxes: any[] = (await model.getBoxes?.(ids)) ?? [];
+          let biggest = -1, biggestVol = -1;
+          for (let i = 0; i < boxes.length; i++) {
+            const b = boxes[i];
+            const sz = b?.getSize?.();
+            const vol = sz ? Math.abs(sz.x * sz.y * sz.z) : -1;
+            if (vol > biggestVol) { biggestVol = vol; biggest = i; }
+          }
+          if (biggest >= 0 && !probes.includes(biggest)) probes.push(biggest);
+        } catch { /* boxes are a convenience, not a requirement */ }
+        for (const i of probes) {
+          if (!ids[i]) continue;
           entry.sampled++;
           let tris: any = null;
           try {
