@@ -57,7 +57,10 @@ test('renderer crash with unsaved changes shows the recovery banner on reload', 
   // Make the document dirty: 2D plan → wall tool → two clicks place a wall.
   const ribbon = page.locator('.obs-ribbon');
   await ribbon.getByRole('button', { name: 'View', exact: true }).click();
-  await ribbon.getByRole('button', { name: 'Plan', exact: true }).click();
+  // The View tab carries two Plan toggles (Create and Windows groups, #696); both
+  // call togglePlanView(). Scope to the visible strip and take the first, so the
+  // locator cannot resolve to two buttons.
+  await page.locator('.obs-ribbon__strip').getByRole('button', { name: 'Plan', exact: true }).first().click();
   const line = page.locator('#obs-plan-cmdline input');
   await expect(line).toBeVisible({ timeout: 15000 });
   await page.mouse.move(600, 400);
