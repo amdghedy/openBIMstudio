@@ -83,5 +83,21 @@ t("the cut plane and the view range already regenerate on change", () => {
   }
 });
 
+
+t("the importer announces the model again once it is loaded", () => {
+  const imp = require("fs").readFileSync(require("path").join(__dirname, "..", "src/features/importer.ts"), "utf8");
+  // The fragments list signal fires before the meshes are in the scene graph, so
+  // a plan listening only to that can read an empty scene and draw box
+  // footprints. The importer must announce again after core.load resolves.
+  const load = imp.indexOf("await ctx.fragments.core.load(fragBytes.slice(), { modelId });");
+  assert.ok(load >= 0, "the load call is where we expect it");
+  const after = imp.slice(load, load + 1400);
+  assert.ok(/notifyModelsChanged\(\);/.test(after), "announced after the model is loaded");
+  assert.ok(after.indexOf("clearTriangleCache();") < after.indexOf("notifyModelsChanged();"),
+    "cache dropped before the announcement, so the listener cannot read a stale null");
+  assert.ok(/function notifyModelsChanged\(\): void/.test(imp), "helper exists");
+  assert.ok(/window\.dispatchEvent\(new CustomEvent\("obs-models-changed"\)\)/.test(imp), "same event the plan listens for");
+});
+
 console.log(`\nplan-refresh-on-import: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
