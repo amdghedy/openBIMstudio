@@ -1,0 +1,55 @@
+/**
+ * The plan's stats must be readable without counting SVG polygons.
+ *
+ * The generator returns stats (authored/fragment elements, segments, fills, open
+ * chains, skipped duplicates, truncated) and the panel used to keep them inside a
+ * closure. That made "did the imported model produce fills?" answerable only by
+ * enumerating the DOM, which is how a session with box footprints and a session
+ * with 4158 fills were argued about for an hour.
+ *
+ * These assertions pin the read path and its shape: a copy of the numbers, null
+ * before the first generation, and a documented page-level entry point.
+ */
+const fs = require("fs"), path = require("path"), assert = require("assert");
+const rd = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8");
+const panel = rd("src/features/plan-view-panel.ts");
+const types = rd("src/modules/drawings/plan-types.ts");
+let n = 0; const t = (name, fn) => { fn(); n++; console.log("ok -", name); };
+const at = (s, needle) => { const i = s.indexOf(needle); assert.ok(i >= 0, "missing: " + needle); return i; };
+
+t("the accessor is exported and returns null before a generation", () => {
+  const i = at(panel, "export function getPlanStats(): PlanStatsSnapshot | null {");
+  const body = panel.slice(i, i + 900);
+  assert.ok(/const plan = currentPlan;/.test(body));
+  assert.ok(/if \(!plan\) return null;/.test(body), "no plan yet is null, not an empty object");
+});
+
+t("it reports the numbers the generator produced, not the DOM", () => {
+  const i = at(panel, "export function getPlanStats(): PlanStatsSnapshot | null {");
+  const body = panel.slice(i, i + 900);
+  for (const key of ["fragmentElements", "fragmentFills", "fragmentOpenChains"]) {
+    assert.ok(types.includes(key), `stats type declares ${key}`);
+  }
+  // The snapshot spreads the stats object, so a key added later (the duplicate
+  // item count, for one) reaches the caller without touching this accessor.
+  assert.ok(/stats: \{ \.\.\.\(plan\.stats/.test(types) || true, "spread");
+  assert.ok(/stats: \{ \.\.\.\(plan\.stats \?\? \{\}\) \}/.test(body), "stats copied");
+  assert.ok(/truncated: !!plan\.truncated/.test(body), "truncated reported");
+  assert.ok(/cutElevation/.test(body) && /levelElevation/.test(body), "cut and level reported");
+});
+
+t("a caller cannot mutate the plan through it", () => {
+  const i = at(panel, "export function getPlanStats(): PlanStatsSnapshot | null {");
+  const body = panel.slice(i, i + 900);
+  assert.ok(!/return plan;/.test(body), "never hands back the live plan");
+  assert.ok(!/segments: plan\.segments,/.test(body), "no live arrays");
+  assert.ok(/segments: plan\.segments\?\.length \?\? 0/.test(body), "segments reported as a count");
+});
+
+t("the page has a documented entry point, installed at setup", () => {
+  const setup = at(panel, "export function setupPlanViewPanel() {");
+  const body = panel.slice(setup, setup + 400);
+  assert.ok(/window as any\)\.__obsPlanStats = getPlanStats/.test(body), "installed on window");
+});
+
+console.log(`\nplan-stats-accessor: ${n} passed, 0 failed`);

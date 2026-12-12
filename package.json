@@ -161,6 +161,7 @@
     "test:filled-regions": "node tests/filled-regions.test.cjs",
     "test:plan-poche": "node tests/plan-poche.test.cjs",
     "test:plan-fragment-fill": "node tests/plan-fragment-fill.test.cjs",
+    "test:plan-stats-accessor": "node tests/plan-stats-accessor.test.cjs",
     "test:plan-fill-fixtures": "node tests/plan-fill-fixtures.test.cjs",
     "test:plan-openings-r7": "node tests/plan-openings-r7.test.cjs",
     "test:plan-view-range-r10": "node tests/plan-view-range-r10.test.cjs",

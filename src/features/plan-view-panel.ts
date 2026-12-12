@@ -6422,6 +6422,47 @@ export function togglePlanView() {
   }
 }
 
+/** What the plan's instrumentation reports: numbers only, no live arrays. */
+export interface PlanStatsSnapshot {
+  generatedAt: number;
+  levelName: string;
+  levelElevation: number;
+  cutElevation: number;
+  truncated: boolean;
+  segments: number;
+  fills: number;
+  stats: NonNullable<PlanView["stats"]>;
+}
+
+/**
+ * Read-only accessor for the plan the panel last generated.
+ *
+ * The generator builds a stats object (authored and fragment element counts,
+ * segments, fills, open chains, skipped duplicate items, truncated) and hands it
+ * to the panel, where it used to stay inside a closure - so the only way to ask
+ * "did the imported model actually produce fills?" was to count SVG polygons.
+ * This returns a copy of those numbers, never the plan itself, so a caller
+ * cannot mutate what is on screen.
+ *
+ * Documented read paths: `window.__obsPlanStats()` from the page (installed by
+ * setupPlanViewPanel, see docs), and this function for anything inside the app.
+ * Returns null before the first successful generation.
+ */
+export function getPlanStats(): PlanStatsSnapshot | null {
+  const plan = currentPlan;
+  if (!plan) return null;
+  return {
+    generatedAt: plan.generatedAt,
+    levelName: plan.level?.name ?? "",
+    levelElevation: plan.level?.elevation ?? 0,
+    cutElevation: plan.cutElevation,
+    truncated: !!plan.truncated,
+    segments: plan.segments?.length ?? 0,
+    fills: plan.fills?.length ?? 0,
+    stats: { ...(plan.stats ?? {}) } as NonNullable<PlanView["stats"]>,
+  };
+}
+
 export function isPlanViewVisible() {
   return overlay.style.display === "flex";
 }
@@ -7024,6 +7065,14 @@ function ensurePlanCommandLine(): PlanCommandLine {
 }
 
 export function setupPlanViewPanel() {
+  // Documented page-level read path for the plan's instrumentation; see
+  // getPlanStats(). Kept as a plain function so it costs nothing until called.
+  try {
+    (window as any).__obsPlanStats = getPlanStats;
+  } catch {
+    /* non-browser context */
+  }
+
 
 // Keep the authored element cache fresh for snap lookups.
 try {
