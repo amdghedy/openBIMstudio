@@ -2572,11 +2572,11 @@ export function setupImporter() {
     dragDepth = Math.max(0, dragDepth - 1);
     if (!dragDepth) dropHint.style.display = "none";
   });
-  // One router for every drop, wherever it lands. The landing screen covers
-  // the shell, so a file dropped on it never reached the rightHost listener
-  // below and simply vanished - the one failure this app cannot afford, since
-  // dragging the IFC onto the page is the first thing a person does.
-  const routeDroppedFiles = (files: File[]) => {
+  ctx.rightHost.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dragDepth = 0;
+    dropHint.style.display = "none";
+    const files = Array.from(e.dataTransfer?.files ?? []);
     if (!files.length) return;
     const fragFiles = files.filter((f) => /\.frag$/i.test(f.name));
     const ifcFiles = files.filter((f) => /\.(ifc|ifczip)$/i.test(f.name));
@@ -2594,47 +2594,6 @@ export function setupImporter() {
     // batches same-kind files and shows an honest message for formats it cannot read, instead of ignoring the drop.
     const others = files.filter((f) => !/\.(frag|ifc|ifczip|dwg|dxf)$/i.test(f.name));
     if (others.length) void import("./file-interop").then((m) => m.importFiles(others));
-  };
-
-  ctx.rightHost.addEventListener("drop", (e) => {
-    e.preventDefault();
-    dragDepth = 0;
-    dropHint.style.display = "none";
-    routeDroppedFiles(Array.from(e.dataTransfer?.files ?? []));
-  });
-
-  // A drop anywhere else - the landing screen above all - takes the same path.
-  // The browser would otherwise navigate away from the app to the file, so both
-  // events are cancelled at the document, and a drop inside a panel that handles
-  // its own files (chat, standards) is left alone.
-  const viewerIsUp = () => {
-    try { return !!(ctx.world as any)?.renderer || !!document.querySelector("canvas"); } catch { return false; }
-  };
-  const whenViewerReady = (timeoutMs = 12000) => new Promise<void>((resolve) => {
-    const started = performance.now();
-    const tick = () => {
-      if (viewerIsUp() || performance.now() - started > timeoutMs) { resolve(); return; }
-      setTimeout(tick, 150);
-    };
-    tick();
-  });
-  document.addEventListener("dragover", (e) => {
-    if (Array.from(e.dataTransfer?.types ?? []).includes("Files")) e.preventDefault();
-  });
-  document.addEventListener("drop", (e) => {
-    const target = e.target as Node | null;
-    if (target && ctx.rightHost?.contains(target)) return;          // handled above
-    if (target && (target as Element).closest?.("#obs-ai-chat, #obs-standards-panel")) return;
-    const files = Array.from(e.dataTransfer?.files ?? []);
-    if (!files.length) return;
-    e.preventDefault();
-    // Show the person their file was taken before anything slow happens: the
-    // panel opens (which also dismisses the landing) and the row appears as soon
-    // as the importer queues it.
-    void import("./tool-windows").then((m) => { try { m.openToolWindow("import"); } catch { /* */ } });
-    // A drop can land before the viewer exists; the import needs it. Wait for it
-    // rather than letting the file die on a half-booted page.
-    void whenViewerReady().then(() => routeDroppedFiles(files));
   });
 
   ctx.features.importer = {
