@@ -1,0 +1,243 @@
+/**
+ * Cut-plane poché for imported models — the fill an IFC wall needs to read as a
+ * solid in a floor plan.
+ *
+ * The plan generator reads authored elements as parametric footprints, so it can
+ * fill them directly (plan-poche.ts). An imported model is only triangles, and
+ * the fragments path used to emit every triangle edge inside the cut band: a
+ * wireframe of the element's own triangulation with a white interior. This
+ * module turns those triangles into what a cut wall shows in Revit — the
+ * cross-section loop at the cut plane, filled with the poché — plus the
+ * footprint of any triangle that sits wholly inside the band.
+ *
+ * Pure module: no DOM, no ctx, no three.js — compiled and unit-tested directly
+ * by tests/plan-fragment-fill.test.cjs.
+ *
+ * Triangles are world-space `[x,y,z, x,y,z, x,y,z]`, the shape
+ * `src/modules/clash/geometry.ts` `getElementTriangles` returns.
+ *
+ * Loops are chained per element by the caller, never across elements, so two
+ * touching walls stay two filled shapes instead of merging into one blob.
+ */
+
+export interface FragmentCutOptions {
+  /** Cut plane elevation, world Y in metres. */
+  cutY: number;
+  /** Lowest elevation the plan can see. */
+  bandLow: number;
+  /** Highest elevation the plan can see. */
+  bandHigh: number;
+}
+
+export interface FragmentCutResult {
+  /** Closed polygons in world XZ, ready for PlanFill.points. */
+  fills: Array<Array<[number, number]>>;
+  /** Loop boundary as [x1,z1,x2,z2] — the outline the fill sits under. */
+  outline: Array<[number, number, number, number]>;
+  /** Triangles that crossed the cut plane. */
+  crossed: number;
+  /** Triangles wholly inside the band that contributed a footprint. */
+  inside: number;
+  /** Chains that did not close — the caller falls back to the raw edges. */
+  openChains: number;
+}
+
+const ROUND = 1000; // 1 mm endpoint dedup, same as the generator
+const MIN_LEN = 0.005; // 5 mm — drop slivers
+const MIN_AREA = 1e-4; // 1 cm² — a degenerate loop is not a cut solid
+
+const key = (x: number, z: number) => `${Math.round(x * ROUND)},${Math.round(z * ROUND)}`;
+
+function ringArea(pts: Array<[number, number]>): number {
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    const q = pts[(i + 1) % pts.length];
+    a += p[0] * q[1] - q[0] * p[1];
+  }
+  return Math.abs(a) / 2;
+}
+
+/**
+ * Drop vertices that sit on the straight line between their neighbours. A face
+ * diagonal meeting the cut line leaves one behind, and a poché polygon has no
+ * use for it: the fill and its outline are the same shape either way, with
+ * fewer points and no visible vertex.
+ */
+function simplifyRing(pts: Array<[number, number]>): Array<[number, number]> {
+  if (pts.length < 4) return pts;
+  const out: Array<[number, number]> = [];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[(i - 1 + pts.length) % pts.length];
+    const b = pts[i];
+    const c = pts[(i + 1) % pts.length];
+    const abx = b[0] - a[0], abz = b[1] - a[1];
+    const bcx = c[0] - b[0], bcz = c[1] - b[1];
+    const lab = Math.hypot(abx, abz), lbc = Math.hypot(bcx, bcz);
+    if (lab < 1e-9 || lbc < 1e-9) continue;
+    const sin = Math.abs(abx * bcz - abz * bcx) / (lab * lbc);
+    const dot = (abx * bcx + abz * bcz) / (lab * lbc);
+    // Collinear and continuing the same way: not a corner.
+    if (sin < 1e-3 && dot > 0) continue;
+    out.push(b);
+  }
+  return out.length >= 3 ? out : pts;
+}
+
+export function fragmentCutFills(
+  tris: ArrayLike<ArrayLike<number>> | null | undefined,
+  opts: FragmentCutOptions,
+): FragmentCutResult {
+  const res: FragmentCutResult = { fills: [], outline: [], crossed: 0, inside: 0, openChains: 0 };
+  if (!tris || !tris.length) return res;
+  const { cutY, bandLow, bandHigh } = opts;
+
+  const segs: number[][] = [];
+  const footprints: Array<Array<[number, number]>> = [];
+  const seenFootprint = new Set<string>();
+
+  for (let i = 0; i < tris.length; i++) {
+    const t = tris[i];
+    if (!t || t.length < 9) continue;
+    const y0 = t[1], y1 = t[4], y2 = t[7];
+    const minY = Math.min(y0, y1, y2);
+    const maxY = Math.max(y0, y1, y2);
+    if (maxY < bandLow || minY > bandHigh) continue;
+
+    if (minY < cutY && maxY > cutY) {
+      res.crossed++;
+      // Where this triangle meets the horizontal cut plane: the two edges whose
+      // endpoints straddle it each give one point.
+      const px: number[] = [];
+      const pz: number[] = [];
+      for (let e = 0; e < 3; e++) {
+        const a = e * 3;
+        const b = ((e + 1) % 3) * 3;
+        const ya = t[a + 1];
+        const yb = t[b + 1];
+        if (ya === yb) continue; // edge lies in the plane: the other edges carry it
+        if ((ya < cutY && yb < cutY) || (ya > cutY && yb > cutY)) continue;
+        const f = (cutY - ya) / (yb - ya);
+        if (f < 0 || f > 1) continue;
+        px.push(t[a] + (t[b] - t[a]) * f);
+        pz.push(t[a + 2] + (t[b + 2] - t[a + 2]) * f);
+      }
+      if (px.length >= 2) {
+        const x1 = px[0], z1 = pz[0], x2 = px[1], z2 = pz[1];
+        if (Math.hypot(x2 - x1, z2 - z1) >= MIN_LEN) segs.push([x1, z1, x2, z2]);
+      }
+      continue;
+    }
+
+    // Wholly inside the band (a slab, a low wall, a sill): its own footprint is
+    // part of what the plan shows as a cut solid. Buffered, not pushed: an
+    // element the cut plane passes through must fill from its cross-section
+    // only, or a box would fill its bottom face as well as its ring.
+    if (minY >= bandLow && maxY <= bandHigh) {
+      const pts: Array<[number, number]> = [[t[0], t[2]], [t[3], t[5]], [t[6], t[8]]];
+      if (ringArea(pts) < MIN_AREA) continue;
+      const sig = pts.map(([x, z]) => key(x, z)).sort().join("|");
+      if (seenFootprint.has(sig)) continue;
+      seenFootprint.add(sig);
+      res.inside++;
+      footprints.push(pts);
+    }
+  }
+
+  // No triangle meets the cut plane: this element sits wholly inside the band,
+  // so its own footprint is the cut solid.
+  if (!segs.length) {
+    res.fills = footprints;
+    return res;
+  }
+
+  // Endpoint → segment indices, so a chain walk is a lookup rather than a scan.
+  const buckets = new Map<string, number[]>();
+  const addBucket = (k: string, i: number) => {
+    const list = buckets.get(k);
+    if (list) list.push(i);
+    else buckets.set(k, [i]);
+  };
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i];
+    addBucket(key(s[0], s[1]), i);
+    addBucket(key(s[2], s[3]), i);
+  }
+
+  const used = new Uint8Array(segs.length);
+  for (let i = 0; i < segs.length; i++) {
+    if (used[i]) continue;
+    used[i] = 1;
+    const s = segs[i];
+    const startKey = key(s[0], s[1]);
+    let curKey = key(s[2], s[3]);
+    const pts: Array<[number, number]> = [[s[0], s[1]], [s[2], s[3]]];
+    let closed = false;
+    // Bounded by the segment count: a chain never visits a segment twice.
+    for (let guard = segs.length + 2; guard > 0; guard--) {
+      if (curKey === startKey) {
+        closed = true;
+        break;
+      }
+      // Where a triangulation puts several segments on one vertex (the point
+      // where a face diagonal meets the cut line, or two faces of a corner),
+      // follow the straightest continuation. Picking the first unused segment
+      // would close a sub-ring and split one wall into two fills.
+      const cands = buckets.get(curKey) ?? [];
+      const prev = pts[pts.length - 1];
+      const inX = prev[0] - pts[pts.length - 2][0];
+      const inZ = prev[1] - pts[pts.length - 2][1];
+      const inLen = Math.hypot(inX, inZ) || 1;
+      let next = -1;
+      let bestDot = -Infinity;
+      for (let c = 0; c < cands.length; c++) {
+        const j = cands[c];
+        if (used[j]) continue;
+        const s3 = segs[j];
+        const otherX = key(s3[0], s3[1]) === curKey ? s3[2] : s3[0];
+        const otherZ = key(s3[0], s3[1]) === curKey ? s3[3] : s3[1];
+        const outX = otherX - prev[0];
+        const outZ = otherZ - prev[1];
+        const outLen = Math.hypot(outX, outZ) || 1;
+        const dot = (inX * outX + inZ * outZ) / (inLen * outLen);
+        if (dot > bestDot) {
+          bestDot = dot;
+          next = j;
+        }
+      }
+      if (next < 0) break;
+      used[next] = 1;
+      const s2 = segs[next];
+      if (key(s2[0], s2[1]) === curKey) {
+        pts.push([s2[2], s2[3]]);
+        curKey = key(s2[2], s2[3]);
+      } else {
+        pts.push([s2[0], s2[1]]);
+        curKey = key(s2[0], s2[1]);
+      }
+    }
+    if (!closed) {
+      // Dirty triangulation: the caller keeps the raw edges for this element
+      // rather than filling a shape that is not there.
+      res.openChains++;
+      continue;
+    }
+    if (pts.length < 3 || ringArea(pts) < MIN_AREA) continue;
+    // The walk closes by pushing the vertex it started from; a polygon does not
+    // repeat its first point, and a duplicate makes the simplifier drop corners.
+    if (pts.length > 3 && key(pts[0][0], pts[0][1]) === key(pts[pts.length - 1][0], pts[pts.length - 1][1])) {
+      pts.pop();
+    }
+    const ring = simplifyRing(pts);
+    if (ring.length < 3 || ringArea(ring) < MIN_AREA) continue;
+    res.fills.push(ring);
+    for (let p = 0; p < ring.length; p++) {
+      const a = ring[p];
+      const b = ring[(p + 1) % ring.length];
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) < MIN_LEN) continue;
+      res.outline.push([a[0], a[1], b[0], b[1]]);
+    }
+  }
+
+  return res;
+}
