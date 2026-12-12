@@ -285,7 +285,10 @@ export async function generatePlanView(
       // An edge two triangles share is their tessellation - the bay diagonals
       // and the doubled outlines came from stroking those - so it is counted
       // and dropped here instead of being drawn.
-      const projected = projectedBoundaryEdges(tris, (t) => {
+      // Where the element produced a cut fill, its own outline is the drawing:
+      // stroking the projected triangle boundaries as well put a second line a
+      // hair outside the fill with the page showing through the gap.
+      const projected = cutFill.outline.length ? { boundary: [], interior: 0 } : projectedBoundaryEdges(tris, (t) => {
         const y0 = t[1], y1 = t[4], y2 = t[7];
         const minY = Math.min(y0, y1, y2);
         const maxY = Math.max(y0, y1, y2);
