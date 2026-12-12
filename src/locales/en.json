@@ -81,7 +81,12 @@
     "repeat": "Repeat: {cmd}",
     "noPreviousCommand": "No previous command to repeat … pick a tool first",
     "nativeTwinCreated": "Editable Native Twin created: {name}",
-    "nativeTwinFailed": "Native Twin could not be created for {modelId} / {localId}."
+    "nativeTwinFailed": "Native Twin could not be created for {modelId} / {localId}.",
+    "placed": "{type} placed",
+    "placedWithFittings": "{type} placed (+ fittings)",
+    "placedFromPlan": "{type} placed from Floor Plan",
+    "kindPlaced": "{parentType} {kind} placed",
+    "kindPlacedFromPlan": "{kind} placed from Floor Plan"
   },
   "camera": {
     "homeSaved": "Home view saved",

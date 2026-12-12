@@ -45,6 +45,19 @@ import { inputRouter, type Gesture, type Mods } from "../core/input-router";
 import { notify } from "../core/notify";
 import { checkEditAllowed } from "../modules/collaboration/edit-guard";
 import { t as i18nT } from "../core/i18n";
+import { domT } from "../core/dom-translate";
+
+/**
+ * The name a person reads for an element type: "wall" -> "Wall" -> "جدار".
+ * The toast used to interpolate the raw type id, so an Arabic workspace showed
+ * "wall placed" at the exact moment the wall appeared.
+ */
+function typeDisplayName(id: string): string {
+  const spaced = String(id || "").replace(/[-_]/g, " ").trim();
+  if (!spaced) return "";
+  return domT(spaced.charAt(0).toUpperCase() + spaced.slice(1));
+}
+
 import { isReviewMode } from "../modules/review/review-state";
 import { setMeasureEnabled } from "./measure";
 import { setSectionOn } from "./section";
@@ -7801,7 +7814,13 @@ export async function addLinearElement(
   try {
     window.dispatchEvent(
       new CustomEvent("obs-toast", {
-        detail: { message: `${type} placed` + (FITTED_TYPES.has(type as ElementType) ? " (+ fittings)" : ""), kind: "success" },
+        detail: {
+          message: i18nT(
+            FITTED_TYPES.has(type as ElementType) ? "authoring.placedWithFittings" : "authoring.placed",
+            { type: typeDisplayName(type) },
+          ),
+          kind: "success",
+        },
       }),
     );
   } catch { /* */ }
@@ -7924,7 +7943,13 @@ export async function addFittingElement(
   try {
     window.dispatchEvent(
       new CustomEvent("obs-toast", {
-        detail: { message: `${parentType} ${kind} placed`, kind: "success" },
+        detail: {
+          message: i18nT("authoring.kindPlaced", {
+            parentType: typeDisplayName(parentType),
+            kind: typeDisplayName(kind),
+          }),
+          kind: "success",
+        },
       }),
     );
   } catch { /* */ }
@@ -7952,7 +7977,10 @@ export async function addPointElement(
   try {
     window.dispatchEvent(
       new CustomEvent("obs-toast", {
-        detail: { message: `${preset || type} placed from Floor Plan`, kind: "success" },
+        detail: {
+          message: i18nT("authoring.placedFromPlan", { type: typeDisplayName(preset || type) }),
+          kind: "success",
+        },
       }),
     );
   } catch { /* */ }
@@ -8016,7 +8044,10 @@ export async function addHostedOpening(
   try {
     window.dispatchEvent(
       new CustomEvent("obs-toast", {
-        detail: { message: `${kind} placed from Floor Plan`, kind: "success" },
+        detail: {
+          message: i18nT("authoring.kindPlacedFromPlan", { kind: typeDisplayName(kind) }),
+          kind: "success",
+        },
       }),
     );
   } catch { /* */ }
