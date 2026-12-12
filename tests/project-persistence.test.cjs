@@ -320,10 +320,69 @@ const t = (label, fn) => { n += 1; fn(); console.log(`  ok ${n} — ${label}`); 
 
   const projects = src("src/modules/projects/projects.ts");
 
-  t("saveProject has an in-flight guard — overlapping autosave writes impossible", () => {
-    assert.match(projects, /if \(saving\) return; \/\/ a write is already in flight/);
-    assert.match(projects, /saving = false;/);
-  });
+  // Run the real lifecycle module, holding the primary read-back open after
+  // the simulated journal append. No timers or real IndexedDB scheduling.
+  {
+    const ts = require("typescript");
+    const { runInNewContext } = require("node:vm");
+    const camera = { three: { position: { x: 0, y: 0, z: 0 } }, controls: {} };
+    const empty = () => [];
+    let doc, verification, reachedVerification, writes = 0, marker = false;
+    const noop = () => {};
+    const stubs = {
+      "../../core/context": { ctx: { features: {}, world: { camera } } },
+      "../../core/element-store": { serializeKind: empty },
+      "../north/north": { getNorthState: noop },
+      "../../features/authoring": { getGrids: empty, getLevels: empty },
+      "../issues/issues": { getIssues: empty },
+      "../cost/cost": { getCostData: noop },
+      "../parametric-constraints/types": { exportConstraints: empty },
+      "./project-schema": schema,
+      "./project-integrity": integrity,
+      "./auto-reopen": { recordLastProjectId: noop },
+      "../bim-gaps/project-scope": { bindLiveStoresToDoc: noop },
+      "./persistence": { clearCrashMarker: () => { marker = false; } },
+      "./store": {
+        putProject: async (snapshot) => { doc = snapshot; writes++; },
+        loadProjectDoc: async () => {
+          reachedVerification?.();
+          await verification;
+          return { loaded: true, doc, raw: doc };
+        },
+      },
+    };
+    const { outputText } = ts.transpileModule(projects, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    });
+    const api = {};
+    runInNewContext(outputText, {
+      exports: api, require: (id) => stubs[id] ?? {}, crypto: globalThis.crypto, structuredClone,
+      console: { warn: noop, error: (message) => assert.fail(message) },
+    });
+    await api.adoptSceneAsProject("Save overlap fixture");
+    const before = writes;
+    api.markDirty();
+    marker = true;
+    let release;
+    verification = new Promise((resolve) => { release = resolve; });
+    const readBackStarted = new Promise((resolve) => { reachedVerification = resolve; });
+    const autosave = api.saveProject(true);
+    await Promise.race([readBackStarted, autosave.then(() => assert.fail("save ended without verifying"))]);
+    let explicitReturned = false;
+    const explicit = api.saveProject().then(() => { explicitReturned = true; });
+    await new Promise(setImmediate);
+    const returnedBeforeVerification = explicitReturned;
+    const markerBeforeVerification = marker;
+    release();
+    await Promise.all([autosave, explicit]);
+    t("an overlapping Save waits for verification and the crash marker clear without writing twice", () => {
+      assert.equal(returnedBeforeVerification, false, "Save resolved while the prior save still held the crash marker");
+      assert.equal(markerBeforeVerification, true, "an unverified save must still be recoverable");
+      assert.equal(marker, false, "verified clean save clears the marker");
+      assert.equal(api.isDirty(), false);
+      assert.equal(writes, before + 1);
+    });
+  }
 
   t("saveProject is generation-guarded — edits during a write stay dirty", () => {
     assert.match(projects, /const genAtWrite = dirtyGeneration;/);
