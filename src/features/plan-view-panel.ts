@@ -4007,7 +4007,7 @@ function renderPlan(plan: PlanView) {
   tt.setAttribute("font-size", String(0.35 * (zoomedW / 30)));
   tt.setAttribute("fill", "#333");
   tt.setAttribute("font-family", "system-ui, sans-serif");
-  tt.setAttribute("text-anchor", "start");
+  tt.setAttribute("text-anchor", "end");
   // The level's own elevation lives here now, outside the extents, formatted by
   // the same formatter as every other length: it used to be drawn on the plan
   // itself, on top of the geometry.

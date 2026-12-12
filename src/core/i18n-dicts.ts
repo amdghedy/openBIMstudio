@@ -740,6 +740,7 @@ export const DICTS: Record<string, Dict> = {
     "Cut +": "القطع +",
     "Command": "الأمر",
     "Wheel: zoom · MMB pan · Shift+LMB pan · Dbl-click: fit · Esc: cancel": "العجلة: تكبير · زر الفأرة الأوسط: تحريك · Shift + زر الفأرة الأيسر: تحريك · نقر مزدوج: ملاءمة · Esc إلغاء",
+// The 2D plan's View Properties panel: header, row labels, the select
         // The plan panel's own toolbar. The leading question marks are the
     // product's own icon placeholders and stay exactly as they are.
     "? Regenerate": "? إعادة التوليد",
