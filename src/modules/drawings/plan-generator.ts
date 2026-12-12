@@ -166,6 +166,7 @@ export async function generatePlanView(
   let fragmentFillCount = 0;
   let fragmentOpenChains = 0;
   let fragmentDuplicateItems = 0;
+  let fragmentNoGeometry = 0;
   for (const [modelId, model] of ctx.fragments.list) {
     mi++;
     opts.onProgress?.({ phase: `Model: ${modelId}`, current: mi, total: ctx.fragments.list.size });
@@ -207,6 +208,10 @@ export async function generatePlanView(
 
       if (!tris || !tris.length) {
         fragmentElements++;
+        // Counted: a model whose geometry has not reached the scene graph yet
+        // answers "no triangles" for every item, and the caller uses this to
+        // know the drawing is a set of footprints rather than a real plan.
+        fragmentNoGeometry++;
         // Fallback — footprint of the bounding box
         emitBoxFootprint(world, pushSeg, "cut");
         continue;
@@ -348,6 +353,7 @@ export async function generatePlanView(
       fragmentFills: fragmentFillCount,
       fragmentOpenChains,
       fragmentDuplicateItems,
+      fragmentNoGeometry,
     },
   };
 }

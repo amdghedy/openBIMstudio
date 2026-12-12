@@ -1,0 +1,48 @@
+{
+  "summaryEntry": {
+    "file": "arch-classified.ifc",
+    "kind": "valid",
+    "schema": "IFC4",
+    "report": "arch-classified.ifc.json",
+    "totalProducts": 10,
+    "totals": {
+      "preserved": 10,
+      "transformed": 0,
+      "approximated": 0,
+      "unsupported": 0,
+      "skipped": 0,
+      "failed": 0,
+      "preservedPct": 100,
+      "degradedPct": 0,
+      "lostPct": 0
+    },
+    "definitions": 3,
+    "webIfc": {
+      "opened": true,
+      "productsSeen": 35,
+      "globalIdsMatched": 10,
+      "globalIdsMissing": [],
+      "typeMismatches": []
+    }
+  },
+  "delta": {
+    "totalProducts": 10,
+    "reported": 1,
+    "totalDefinitions": 3,
+    "totals": {
+      "preserved": 10,
+      "transformed": 0,
+      "approximated": 0,
+      "unsupported": 0,
+      "skipped": 0,
+      "failed": 0,
+      "preservedPct": 100,
+      "degradedPct": 0,
+      "lostPct": 0
+    }
+  },
+  "webIfc": {
+    "available": true,
+    "version": "0.0.81"
+  }
+}

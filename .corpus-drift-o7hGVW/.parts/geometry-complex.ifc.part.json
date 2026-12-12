@@ -1,0 +1,48 @@
+{
+  "summaryEntry": {
+    "file": "geometry-complex.ifc",
+    "kind": "valid",
+    "schema": "IFC4",
+    "report": "geometry-complex.ifc.json",
+    "totalProducts": 15,
+    "totals": {
+      "preserved": 15,
+      "transformed": 0,
+      "approximated": 0,
+      "unsupported": 0,
+      "skipped": 0,
+      "failed": 0,
+      "preservedPct": 100,
+      "degradedPct": 0,
+      "lostPct": 0
+    },
+    "definitions": 9,
+    "webIfc": {
+      "opened": true,
+      "productsSeen": 55,
+      "globalIdsMatched": 15,
+      "globalIdsMissing": [],
+      "typeMismatches": []
+    }
+  },
+  "delta": {
+    "totalProducts": 15,
+    "reported": 1,
+    "totalDefinitions": 9,
+    "totals": {
+      "preserved": 15,
+      "transformed": 0,
+      "approximated": 0,
+      "unsupported": 0,
+      "skipped": 0,
+      "failed": 0,
+      "preservedPct": 100,
+      "degradedPct": 0,
+      "lostPct": 0
+    }
+  },
+  "webIfc": {
+    "available": true,
+    "version": "0.0.81"
+  }
+}

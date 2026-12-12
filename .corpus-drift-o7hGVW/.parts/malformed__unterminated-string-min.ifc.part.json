@@ -1,0 +1,29 @@
+{
+  "summaryEntry": {
+    "file": "malformed/unterminated-string-min.ifc",
+    "kind": "malformed",
+    "schema": "UNKNOWN",
+    "report": null,
+    "reason": "no product entities readable (not STEP-shaped, empty, or unreadable)",
+    "totalProducts": 0,
+    "totals": null,
+    "webIfc": null
+  },
+  "delta": {
+    "totalProducts": 0,
+    "reported": 0,
+    "totalDefinitions": 0,
+    "totals": {
+      "preserved": 0,
+      "transformed": 0,
+      "approximated": 0,
+      "unsupported": 0,
+      "skipped": 0,
+      "failed": 0
+    }
+  },
+  "webIfc": {
+    "available": true,
+    "version": "0.0.81"
+  }
+}
