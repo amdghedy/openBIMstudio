@@ -164,6 +164,8 @@
     "test:clash-triangle-cache": "node tests/clash-triangle-cache.test.cjs",
     "test:plan-fill-fixtures": "node tests/plan-fill-fixtures.test.cjs",
     "test:plan-refresh-on-import": "node tests/plan-refresh-on-import.test.cjs",
+    "test:plan-geometry-retry": "node tests/plan-geometry-retry.test.cjs",
+    "test:ribbon-view-plan-toggle": "node tests/ribbon-view-plan-toggle.test.cjs",
     "test:plan-openings-r7": "node tests/plan-openings-r7.test.cjs",
     "test:plan-view-range-r10": "node tests/plan-view-range-r10.test.cjs",
     "test:section-elevation-doc": "node tests/section-elevation-doc.test.cjs",
