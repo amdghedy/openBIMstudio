@@ -98,6 +98,10 @@ export interface PlanView {
     fragmentElements: number;
     segments: number;
     fragmentEdgeCount: number;
+    /** Imported-model cut fills emitted (poche polygons). */
+    fragmentFills?: number;
+    /** Cut-plane chains that did not close — those elements keep their edges. */
+    fragmentOpenChains?: number;
   };
 }
 

@@ -42,6 +42,7 @@ import {
   type ViewRangePlanes,
 } from "./plan-view-range";
 import { applyCropToPlanGeometry } from "./plan-crop";
+import { fragmentCutFills } from "./plan-fragment-fill";
 
 /** Storey height assumed for a linear element that declares none (an imported wall). */
 const DEFAULT_LINEAR_HEIGHT = 3;
@@ -162,6 +163,8 @@ export async function generatePlanView(
   let mi = 0;
   let fragmentElements = 0;
   let fragmentEdgeCount = 0;
+  let fragmentFillCount = 0;
+  let fragmentOpenChains = 0;
   for (const [modelId, model] of ctx.fragments.list) {
     mi++;
     opts.onProgress?.({ phase: `Model: ${modelId}`, current: mi, total: ctx.fragments.list.size });
@@ -206,11 +209,30 @@ export async function generatePlanView(
         continue;
       }
 
+      // Cut-plane poche: an imported wall reads as a cut solid only when the
+      // plane's cross-section is filled, not just its triangulation drawn.
+      // Loops are chained per element here, never across elements, so two
+      // touching walls stay two filled shapes.
+      const cutFill = fragmentCutFills(tris, { cutY: cutElevation, bandLow, bandHigh });
+      fragmentOpenChains += cutFill.openChains;
+      if (cutFill.outline.length) {
+        for (const [x1, z1, x2, z2] of cutFill.outline) pushSeg({ x1, z1, x2, z2, kind: "cut" });
+        const cutStyle = pocheStyleFor("wall");
+        for (const points of cutFill.fills) {
+          pushFill({ points, color: cutStyle.color, pattern: cutStyle.pattern });
+          fragmentFillCount++;
+        }
+      }
+      // Where every loop closed, the crossing triangles' own edges are the
+      // triangulation, not the wall: the loop outline above is the wall.
+      const skipCrossingEdges = cutFill.outline.length > 0 && cutFill.openChains === 0;
+
       for (const t of tris) {
         const y0 = t[1], y1 = t[4], y2 = t[7];
         const minY = Math.min(y0, y1, y2);
         const maxY = Math.max(y0, y1, y2);
         if (maxY < bandLow || minY > bandHigh) continue;
+        if (skipCrossingEdges && minY < cutElevation && maxY > cutElevation) continue;
 
         const verts = [
           [t[0], t[1], t[2]],
@@ -305,6 +327,8 @@ export async function generatePlanView(
       fragmentElements,
       segments: segments.length,
       fragmentEdgeCount,
+      fragmentFills: fragmentFillCount,
+      fragmentOpenChains,
     },
   };
 }
