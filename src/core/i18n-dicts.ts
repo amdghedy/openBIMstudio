@@ -1684,6 +1684,9 @@ export const DICTS: Record<string, Dict> = {
     "boundary": "حد",
     "Snap override:": "تجاوز الالتقاط:",
     "next pick only · Esc cancels": "للاختيار التالي فقط · Esc للإلغاء",
+    "Modify | Place": "تعديل | إدراج",
+    "Enter finish path · Esc cancel · Space repeat": "Enter لإنهاء المسار · Esc للإلغاء · Space للتكرار",
+    "click to enter start point · snaps ON": "انقر لإدخال نقطة البداية · الالتقاط مفعّل",
   },
 
   zh: {

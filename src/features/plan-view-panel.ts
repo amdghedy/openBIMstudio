@@ -6533,8 +6533,8 @@ export function setPlanToolFromRibbon(tool: string) {
     applyDefaultSizeForTool(tool === "brace" || tool === "truss" ? "beam" : tool);
     canvasWrap.style.cursor = "crosshair";
     // BIM Place order: Type active ? click start ? click end ? continue chain
-    toolHint.textContent = `Modify | Place ${tool} · Enter finish path · Esc cancel · Space repeat`;
-    footerStatus(`Place ${tool}: click to enter start point · snaps ON`);
+    toolHint.textContent = `${domT("Modify | Place")} ${tool} · ${domT("Enter finish path · Esc cancel · Space repeat")}`;
+    footerStatus(`${domT("Place")} ${tool}: ${domT("click to enter start point · snaps ON")}`);
     setPlanSelectedElement(null);
     renderPlanProperties();
     try {
