@@ -100,6 +100,8 @@ export interface PlanView {
     fragmentEdgeCount: number;
     /** Imported-model cut fills emitted (poche polygons). */
     fragmentFills?: number;
+    /** Items that answered "no triangles" and drew a bounding-box footprint. */
+    fragmentNoGeometry?: number;
     /** Cut-plane chains that did not close — those elements keep their edges. */
     fragmentOpenChains?: number;
   };

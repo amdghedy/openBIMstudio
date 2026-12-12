@@ -6047,6 +6047,39 @@ function withPlanExtras(plan: PlanView, levelElevation: number, crop?: PlanCrop 
   }
 }
 
+/**
+ * A plan opened while a model is still settling generates once, sees "no
+ * triangles" for every item, and draws one bounding-box footprint per element -
+ * four segments each, no fills. Nothing asks again, so the drawing stays wrong
+ * even though the model is fine a moment later.
+ *
+ * When a generation produced footprints instead of geometry, ask once more,
+ * briefly and a bounded number of times, and stop as soon as a pass produces
+ * real geometry. The importer's announcement covers the case where the plan is
+ * already open; this covers the order people actually use, import first and
+ * open the plan afterwards.
+ */
+const GEOMETRY_RETRY_DELAY_MS = 600;
+const GEOMETRY_RETRY_LIMIT = 4;
+let geometryRetries = 0;
+let geometryRetryTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleGeometryRetry(plan: PlanView): void {
+  const missing = plan.stats?.fragmentNoGeometry ?? 0;
+  const elements = plan.stats?.fragmentElements ?? 0;
+  if (!missing || !elements || !isPlanViewVisible()) {
+    geometryRetries = 0;
+    return;
+  }
+  if (geometryRetries >= GEOMETRY_RETRY_LIMIT) return;
+  if (geometryRetryTimer) clearTimeout(geometryRetryTimer);
+  geometryRetryTimer = setTimeout(() => {
+    geometryRetryTimer = null;
+    geometryRetries++;
+    void regenerate();
+  }, GEOMETRY_RETRY_DELAY_MS);
+}
+
 async function regenerateNow() {
   if (generating) return;
   generating = true;
@@ -6113,6 +6146,7 @@ async function regenerateNow() {
     }
     renderPlan(plan);
     applyCadUnderlay();
+    scheduleGeometryRetry(plan);
   } catch (err) {
     console.error("[plan] generation failed", err);
     uiAlert("Plan generation failed · see console. Check model is loaded.");
@@ -7444,6 +7478,16 @@ try {
     if (!isPlanViewVisible()) return;
     // Rebuild plan after undo/redo without resetting zoom/pan
     void regenerate();
+  });
+
+  // An imported model is not an authored edit: it arrives through the
+  // fragments list, which fires obs-models-changed, never onAuthoringChange.
+  // Without this the plan after an import showed the model the person had
+  // before, or an empty sheet — worse than a slow plan, because it reads as a
+  // failed import. Coalesced the same way as authored edits.
+  window.addEventListener("obs-models-changed", () => {
+    if (!isPlanViewVisible()) return;
+    planLiveSync.notify();
   });
 
   ctx.features.planView = {
