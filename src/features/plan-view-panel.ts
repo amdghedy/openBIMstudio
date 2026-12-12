@@ -46,6 +46,7 @@ import { getView, updateView } from "../modules/views/store";
 import { applyCropToPlanGeometry, resolvePlanCrop, rectToViewDefCrop, viewDefCropToRect } from "../modules/drawings/plan-crop";
 import { scopeBoxesForView } from "../modules/scope-box/scope-box";
 import { ctx } from "../core/context";
+import { getElementTriangles, getNoTriangleReason } from "../modules/clash/geometry";
 import { selection } from "./selection";
 import {
   applyClickToMany,
@@ -6497,6 +6498,85 @@ export function getPlanStats(): PlanStatsSnapshot | null {
   };
 }
 
+/** One model's triangle availability, as the plan sees it. */
+export interface PlanDiagModel {
+  modelId: string;
+  hasObject: boolean;
+  objectChildren: number;
+  items: number;
+  sampled: number;
+  withTriangles: number;
+  withoutTriangles: number;
+  reasons: Record<string, number>;
+}
+
+export interface PlanDiag {
+  plan: PlanStatsSnapshot | null;
+  models: PlanDiagModel[];
+}
+
+/**
+ * Why a plan has no fills, answered without counting polygons.
+ *
+ * The plan reads an imported model's geometry by walking the model's three.js
+ * object (getElementTriangles). When that walk finds nothing it draws one
+ * bounding-box footprint per item - four segments each - and the drawing looks
+ * like an empty plan. This reports, per model, whether the object has children
+ * at all, how many items the worker reports, and for a sample of items whether
+ * triangles come back and, if not, the recorded reason.
+ *
+ * Read it as window.__obsPlanDiag() from the page. It is a measurement, not a
+ * fix: it exists so the next report says which of those it was instead of
+ * "the plan is empty".
+ */
+export async function getPlanDiag(sampleSize = 8): Promise<PlanDiag> {
+  const models: PlanDiagModel[] = [];
+  let list: any = null;
+  try {
+    list = (ctx.fragments as any)?.list;
+  } catch {
+    list = null;
+  }
+  if (list && typeof list[Symbol.iterator] === "function") {
+    for (const [modelId, model] of list as Iterable<[string, any]>) {
+      const entry: PlanDiagModel = {
+        modelId: String(modelId),
+        hasObject: !!model?.object,
+        objectChildren: model?.object?.children?.length ?? 0,
+        items: 0,
+        sampled: 0,
+        withTriangles: 0,
+        withoutTriangles: 0,
+        reasons: {},
+      };
+      try {
+        const ids: number[] = (await model.getItemsIdsWithGeometry?.()) ?? [];
+        entry.items = ids.length;
+        const step = Math.max(1, Math.floor(ids.length / Math.max(1, sampleSize)));
+        for (let i = 0; i < ids.length && entry.sampled < sampleSize; i += step) {
+          entry.sampled++;
+          let tris: any = null;
+          try {
+            tris = getElementTriangles(model.object, ids[i]);
+          } catch {
+            tris = null;
+          }
+          if (tris && tris.length) entry.withTriangles++;
+          else {
+            entry.withoutTriangles++;
+            const why = getNoTriangleReason(model.object, ids[i]) ?? "unknown";
+            entry.reasons[why] = (entry.reasons[why] ?? 0) + 1;
+          }
+        }
+      } catch {
+        /* a model that cannot answer is reported with items: 0 */
+      }
+      models.push(entry);
+    }
+  }
+  return { plan: getPlanStats(), models };
+}
+
 export function isPlanViewVisible() {
   return overlay.style.display === "flex";
 }
@@ -7103,6 +7183,7 @@ export function setupPlanViewPanel() {
   // getPlanStats(). Kept as a plain function so it costs nothing until called.
   try {
     (window as any).__obsPlanStats = getPlanStats;
+    (window as any).__obsPlanDiag = getPlanDiag;
   } catch {
     /* non-browser context */
   }
