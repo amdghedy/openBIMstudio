@@ -85,7 +85,12 @@
     "repeat": "تكرار: {cmd}",
     "noPreviousCommand": "لا يوجد أمر سابق للتكرار — اختر أداة أولاً",
     "nativeTwinCreated": "تم إنشاء نسخة أصلية قابلة للتحرير: {name}",
-    "nativeTwinFailed": "تعذر إنشاء النسخة الأصلية لـ {modelId} / {localId}."
+    "nativeTwinFailed": "تعذر إنشاء النسخة الأصلية لـ {modelId} / {localId}.",
+    "placed": "تم إدراج {type}",
+    "placedWithFittings": "تم إدراج {type} (+ التجهيزات)",
+    "placedFromPlan": "تم إدراج {type} من مخطط الطابق",
+    "kindPlaced": "تم إدراج {parentType} {kind}",
+    "kindPlacedFromPlan": "تم إدراج {kind} من مخطط الطابق"
   },
   "camera": {
     "homeSaved": "تم حفظ العرض الرئيسي",
