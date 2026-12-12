@@ -53,13 +53,13 @@ function strategySelect(): HTMLSelectElement {
   for (const [v, label] of [
     ["discipline", "Color by discipline"],
     ["model", "Color by model"],
-    ["neutral", "Neutral colors"],
+    ["neutral", "Original model colors"],
   ] as Array<[string, string]>) {
     const o = document.createElement("option");
     o.value = v; o.textContent = label;
     sel.appendChild(o);
   }
-  sel.value = String((federation as Any).strategy ?? "discipline");
+  sel.value = federation.getStrategy();
   sel.onchange = () => { federation.setStrategy(sel.value as "discipline" | "model" | "neutral"); };
   return sel;
 }
