@@ -4121,7 +4121,7 @@ async function createAuthoredLinear(x1: number, z1: number, x2: number, z2: numb
     // here left a stale "click next point" hint over a cancelled tool.
     if (planMode === "linear") {
       footerStatus(
-        `${planLinearType} · ${fmtLength(Math.hypot(x2 - x1, z2 - z1))} · click next point (Enter/Esc to finish)`,
+        `${planLinearType} · ${fmtLength(Math.hypot(x2 - x1, z2 - z1))} · ${domT("click next point (Enter/Esc to finish)")}`,
       );
     }
   } catch (err) {
@@ -6884,19 +6884,23 @@ function planKey(key: string): void {
 }
 
 function planPrompt(): string {
+  // The authoring prompt in the plan: the tool's own name stays Latin in front,
+  // the instruction after it is translated. This is the line a person reads
+  // while placing a wall, so it is the most-seen text in the view.
+  const T = planLinearType.toUpperCase();
   switch (planMode) {
     case "linear":
       return planChain.length
-        ? `${planLinearType.toUpperCase()}  next point or length`
-        : `${planLinearType.toUpperCase()}  specify start point`;
-    case "point": return `${(planPointPreset || planPointType).toUpperCase()}  specify insertion point`;
-    case "dim": return planDimStyle === "auto" ? "AUTODIM  pick edges" : "DIM  pick boundary";
-    case "tag": return "TAG  pick element";
-    case "text": return "TEXT  specify location";
-    case "region": return regionDraft && regionDraft.pts.length ? "REGION  next point / close" : "REGION  specify first point";
-    case "move": return planArrayArmed ? (planArrayStart ? "ARRAY  specify second point (spacing)" : "ARRAY  specify base point") : planOffsetArmed ? "OFFSET  click the side and distance" : planMirrorArmed ? (planMirrorStart ? "MIRROR  specify second axis point" : "MIRROR  specify first axis point") : planRotateArmed ? (planRotatePts.length === 0 ? "ROTATE  specify centre" : planRotatePts.length === 1 ? "ROTATE  specify start ray" : "ROTATE  specify end ray") : planCopyArmed ? "COPY  drag selection from base to target" : "MOVE  drag selection";
-    case "fillet": return planFilletFirst ? "FILLET  click the second wall" : `FILLET  radius ${planFilletRadius.toFixed(3)} m, click the first wall`;
-    case "navigate": return "PAN  drag to pan";
+        ? `${T}  ${domT("next point or length")}`
+        : `${T}  ${domT("specify start point")}`;
+    case "point": return `${(planPointPreset || planPointType).toUpperCase()}  ${domT("specify insertion point")}`;
+    case "dim": return planDimStyle === "auto" ? `AUTODIM  ${domT("pick edges")}` : `DIM  ${domT("pick boundary")}`;
+    case "tag": return `TAG  ${domT("pick element")}`;
+    case "text": return `TEXT  ${domT("specify location")}`;
+    case "region": return regionDraft && regionDraft.pts.length ? `REGION  ${domT("next point / close")}` : `REGION  ${domT("specify first point")}`;
+    case "move": return planArrayArmed ? (planArrayStart ? `ARRAY  ${domT("specify second point (spacing)")}` : `ARRAY  ${domT("specify base point")}`) : planOffsetArmed ? `OFFSET  ${domT("click the side and distance")}` : planMirrorArmed ? (planMirrorStart ? `MIRROR  ${domT("specify second axis point")}` : `MIRROR  ${domT("specify first axis point")}`) : planRotateArmed ? (planRotatePts.length === 0 ? `ROTATE  ${domT("specify centre")}` : planRotatePts.length === 1 ? `ROTATE  ${domT("specify start ray")}` : `ROTATE  ${domT("specify end ray")}`) : planCopyArmed ? `COPY  ${domT("drag selection from base to target")}` : `MOVE  ${domT("drag selection")}`;
+    case "fillet": return planFilletFirst ? `FILLET  ${domT("click the second wall")}` : `FILLET  ${domT("radius")} ${planFilletRadius.toFixed(3)} m, ${domT("click the first wall")}`;
+    case "navigate": return `PAN  ${domT("drag to pan")}`;
     default: return domT("Command");
   }
 }
