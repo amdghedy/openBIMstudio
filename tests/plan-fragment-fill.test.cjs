@@ -222,5 +222,27 @@ t("projectedBoundaryEdges: the accept filter decides which triangles count", () 
   assert.strictEqual(filtered.interior, 1, "and it is dropped as interior");
 });
 
+t("dropSegmentsInsideFills: an edge through a fill goes, a boundary edge stays", () => {
+  const fill = { points: [[0, 0], [4, 0], [4, 2], [0, 2]] };
+  const segs = [
+    { x1: 0, z1: 0, x2: 4, z2: 0, kind: "cut" },   // boundary edge
+    { x1: 0, z1: 1, x2: 4, z2: 1, kind: "cut" },   // runs through the fill
+    { x1: 0, z1: 9, x2: 4, z2: 9, kind: "cut" },   // outside it
+    { x1: 0, z1: 1, x2: 4, z2: 1, kind: "grid" },  // another layer, untouched
+  ];
+  const { kept, dropped } = m.dropSegmentsInsideFills(segs, [fill], "cut");
+  assert.strictEqual(dropped, 1, "one covered edge dropped");
+  assert.strictEqual(kept.length, 3, "the rest survive");
+  assert.ok(kept.some((s) => s.z1 === 0), "the fill's own boundary is still drawn");
+  assert.ok(kept.some((s) => s.kind === "grid" && s.z1 === 1), "only the cut layer is filtered");
+});
+
+t("dropSegmentsInsideFills: nothing to do without fills", () => {
+  const segs = [{ x1: 0, z1: 1, x2: 4, z2: 1, kind: "cut" }];
+  const r = m.dropSegmentsInsideFills(segs, [], "cut");
+  assert.strictEqual(r.dropped, 0);
+  assert.strictEqual(r.kept.length, 1);
+});
+
 console.log(`\nplan-fragment-fill: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
