@@ -2754,6 +2754,10 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
 
       // ── Windows / UI ────────────────────────────────────────────────
       groupLabel("Windows"),
+      // The plan toggle belongs here, with the other view windows. It used to
+      // live only on Documentation, so once the plan was closed the View tab -
+      // the place anyone looks - had no way back to it.
+      planButton(),
       projectBrowserButton(),
       treeButton(),
       propertiesButton(),
