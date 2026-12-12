@@ -1230,4 +1230,4 @@ export function setupProjects() {
   // NOTE: the autosave interval intentionally lives in ./persistence.ts
   // (setupProjectPersistence), which adds an in-flight guard, a transition
   // guard and unload safety. All time-based writes stay behind one owner.
-    }
+        }
