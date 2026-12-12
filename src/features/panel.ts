@@ -36,24 +36,23 @@ export const TOOL_SECTIONS: Record<ToolWindowId, ToolSection> = {
     title: 'Load Models',
     icon: "mdi:folder-open",
     render: () => BUI.html`
-          <div style="font-size:11px;margin:6px 10px 2px;opacity:.85;font-weight:600;color:var(--text-secondary)">
+          <div class="obs-import-panel__label">
             Positioning (linking)
           </div>
           ${positioningSelect}
-          <div style="font-size:10.5px;margin:-4px 10px 8px;opacity:.55;line-height:1.5">
+          <div class="obs-import-panel__help">
             How to place the next file relative to those already loaded.
             <b>Origin to Origin</b> preserves IFC shared coordinates.
             <b>Center to Center</b> always stacks files visually.
             <b>Manual</b> leaves each file where its own origin sits.
           </div>
 
-          <bim-button label="📄  Import IFC file"
-            @click=${() => pickFiles(".ifc,application/x-step,application/octet-stream", true, loadIfcFiles)}></bim-button>
-          <bim-button label="📦  Load .frag file(s)"
-            @click=${() => pickFiles(".frag,application/octet-stream", true, loadFragFiles)}></bim-button>
-          <bim-button label="⛓  Model alignment…"
-            @click=${() => toggleAlign()}></bim-button>
-          <div style="font-size:11px;opacity:.6;margin:8px 10px 4px;line-height:1.5">
+          <div class="obs-import-panel__actions">
+            <button type="button" @click=${() => pickFiles(".ifc,application/x-step,application/octet-stream", true, loadIfcFiles)}>Import IFC file</button>
+            <button type="button" @click=${() => pickFiles(".frag,application/octet-stream", true, loadFragFiles)}>Load .frag file(s)</button>
+            <button type="button" @click=${() => toggleAlign()}>Model alignment…</button>
+          </div>
+          <div class="obs-import-panel__help">
             IFC → FRAG conversion runs in the browser.
             You can also <b>drag &amp; drop</b> files onto the 3D view.
           </div>
@@ -245,7 +244,11 @@ export function buildToolSection(id: ToolWindowId): HTMLElement {
   const hit = cache.get(id);
   if (hit) return hit;
   const sec = TOOL_SECTIONS[id];
-  const el = BUI.Component.create(() => BUI.html`
+  // The import window already has its own title. Use light DOM here so the
+  // action labels inherit editor text colors and can switch languages live.
+  const el = BUI.Component.create(() => id === "import" ? BUI.html`
+    <div class="obs-import-panel">${sec.render()}</div>
+  ` : BUI.html`
     <bim-panel active style="width:100%">
       <bim-panel-section label=${sec.title} icon=${sec.icon}>
         ${sec.render()}
