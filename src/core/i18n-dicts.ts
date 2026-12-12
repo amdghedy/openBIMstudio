@@ -1825,6 +1825,21 @@ export const DICTS: Record<string, Dict> = {
     "Join: Extended": "الوصل: ممتد",
     "Join: Chamfer": "الوصل: مشطوف",
     "Join: Butt": "الوصل: ملاصق",
+    // Tool-window dock bar (the header of every floating panel).
+    "Left": "يسار",
+    "Float": "عائم",
+    "Dock left": "إرساء لليسار",
+    "Dock right": "إرساء لليمين",
+    "Dock top": "إرساء للأعلى",
+    "Dock bottom": "إرساء للأسفل",
+    "Float window": "نافذة عائمة",
+    // The positioning select renders "Auto — <mode>" as ONE text node, so the
+    // composed string is the key that can match; the parts never will.
+    "Auto — Origin to Origin": "تلقائي — من نقطة الأصل إلى نقطة الأصل",
+    "Auto — By Shared Coordinates": "تلقائي — بالإحداثيات المشتركة",
+    "Auto — Center to Center": "تلقائي — من المركز إلى المركز",
+    "Auto — Project Base to Project Base": "تلقائي — من نقطة الأساس إلى نقطة الأساس",
+    "Auto — Manual": "تلقائي — يدوي",
     // Import panel (Insert / Load Models) — the first chrome on every model.
     "How to place the next model relative to the ones already loaded": "كيف يوضع المودل التالي بالنسبة للمودلات المحمّلة",
     "Auto": "تلقائي",
