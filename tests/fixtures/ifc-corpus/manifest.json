@@ -46,6 +46,27 @@
       ]
     },
     {
+      "file": "bare-wall-no-representation.ifc",
+      "kind": "valid",
+      "schema": "IFC4",
+      "purpose": "one IfcWall with no representation, no style and no property set - the element that has a footprint and no declared height (the case #683 exists for)",
+      "source": "project fixture generator (scripts/generate-ifc-plan-fill-fixtures.mjs)",
+      "licence": "MIT",
+      "independent": false,
+      "expect": {
+        "preflight": "ok",
+        "semanticErrors": 0
+      },
+      "bytes": 2001,
+      "sha256": "3ff37044111402fd86e7f88b852d02e7b391645573279903b7fa3a57938de40a",
+      "entities": 30,
+      "coverage": [
+        "ifc4",
+        "architecture",
+        "plan-fill"
+      ]
+    },
+    {
       "file": "extended/ifc2x3-classified.ifc",
       "kind": "valid",
       "schema": "IFC2X3",
@@ -375,6 +396,28 @@
       "coverage": [
         "ifc2x3",
         "architecture"
+      ]
+    },
+    {
+      "file": "generated-plan-fill-4800-triangles.ifc",
+      "kind": "valid",
+      "schema": "IFC4",
+      "purpose": "generated synthetic import for the plan fill: 400 IfcWall, each an extruded 0.2 x 4 x 3 m rectangle, 4800 triangles in total",
+      "source": "project fixture generator (scripts/generate-ifc-plan-fill-fixtures.mjs)",
+      "licence": "MIT",
+      "independent": false,
+      "expect": {
+        "preflight": "ok",
+        "semanticErrors": 0
+      },
+      "bytes": 191294,
+      "sha256": "b524b324b3206f7523d84e92f2ee4a736794d6d973671650d1093e15eaec01b5",
+      "entities": 4028,
+      "coverage": [
+        "ifc4",
+        "architecture",
+        "scale",
+        "plan-fill"
       ]
     },
     {
