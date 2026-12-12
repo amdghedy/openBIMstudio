@@ -550,9 +550,12 @@ function renderPlanProperties() {
   }
 
   const schema = getSchema(typeKey);
+  // The header is "Basic Wall (type defaults)" or "Basic Wall · Wall 1": the
+  // schema label goes through domT, the element's own name never does.
+  const schemaLabel = schema?.label ? domT(schema.label) : typeKey;
   const title = el
-    ? `${schema?.label ?? typeKey} · ${el.name ?? el.id}`
-    : `${schema?.label ?? typeKey} (type defaults)`;
+    ? `${schemaLabel} · ${el.name ?? el.id}`
+    : `${schemaLabel} (${domT("type defaults")})`;
   planPropsHeader.innerHTML = `<span style="flex:1">${escapeHtml(title)}</span>`;
 
   if (!schema) {
@@ -566,7 +569,7 @@ function renderPlanProperties() {
     const gh = document.createElement("div");
     gh.style.cssText =
       "padding:6px 12px;background:#dbeafe;color:#1e3a8a;font-weight:600;font-size:11px;border-bottom:1px solid #bfdbfe";
-    gh.textContent = group;
+    gh.textContent = domT(group);
     planPropsBody.appendChild(gh);
 
     for (const field of fields) {
@@ -575,7 +578,7 @@ function renderPlanProperties() {
         "display:grid;grid-template-columns:1fr 1fr;gap:0;border-bottom:1px solid #e5e7eb;min-height:28px";
       const lab = document.createElement("div");
       lab.style.cssText = "padding:5px 10px;color:#374151;display:flex;align-items:center;background:#f9fafb";
-      lab.textContent = field.label + (field.unit ? ` (${field.unit})` : "");
+      lab.textContent = domT(field.label) + (field.unit ? ` (${field.unit})` : "");
       const cell = document.createElement("div");
       cell.style.cssText = "padding:2px 6px;display:flex;align-items:center;background:#fff";
 
