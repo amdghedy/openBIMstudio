@@ -314,6 +314,7 @@
     "test:block-library-store": "node tests/block-library-store.test.cjs",
     "test:ui-reachability": "node tests/ui-reachability.test.cjs",
     "test:clash-engine": "node tests/clash-engine.test.cjs",
+    "test:plan-fragment-gpu-attribute": "tsx tests/plan-fragment-gpu-attribute.test.ts",
     "test:clash-selection": "node tests/clash-selection-plan.test.cjs",
     "test:clash-scenarios": "node tests/clash-scenarios.test.cjs",
     "test:ai-modeling": "node tests/ai-native-modeling.test.cjs",

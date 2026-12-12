@@ -56,7 +56,9 @@ t("the read path is a typed feature entry, not a new window global", () => {
 
 t("the diagnostic reports why geometry is missing, per model", () => {
   const fn = at(panel, "export async function getPlanDiag(sampleSize = 8): Promise<PlanDiag> {");
-  const body = panel.slice(fn, fn + 3200);
+  // Wide enough to hold the whole probe loop, including the geometry-API check
+  // that now sits between the scene walk and the reason recorder.
+  const body = panel.slice(fn, fn + 4400);
   assert.ok(/objectChildren: kids\.length/.test(body), "reports whether the model object has children");
   assert.ok(/const kids: any\[\] = model\?\.object\?\.children \?\? \[\]/.test(body), "from the object's own children");
   assert.ok(/getItemsIdsWithGeometry/.test(body), "asks the worker how many items exist");
@@ -72,6 +74,7 @@ t("the diagnostic reports why geometry is missing, per model", () => {
   assert.ok(/errors: Record<string, number>/.test(panel), "records errors the reason recorder never sees");
   assert.ok(/firstIds/.test(panel) && /firstProbeId/.test(panel), "reports the ids asked for and the ids the worker holds");
   assert.ok(/childKinds/.test(panel), "and what kind of children the walk actually met");
+  assert.ok(/viaApi/.test(panel), "and whether the model's geometry API could answer where the walk could not");
 });
 
 console.log(`\nplan-stats-accessor: ${n} passed, 0 failed`);

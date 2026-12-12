@@ -102,6 +102,10 @@ export interface PlanView {
     fragmentFills?: number;
     /** Items that answered "no triangles" and drew a bounding-box footprint. */
     fragmentNoGeometry?: number;
+    /** Items whose triangles came from the model's geometry API (Fragments 3.x tiles). */
+    fragmentApiGeometry?: number;
+    /** Items whose triangles came from the viewport meshes (CPU position arrays present). */
+    fragmentSceneGeometry?: number;
     /** Cut-plane chains that did not close — those elements keep their edges. */
     fragmentOpenChains?: number;
     /** Item ids skipped because their triangle set repeated within the model. */
