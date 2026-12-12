@@ -37,6 +37,7 @@ import { refreshModelSelectionUI } from "./clash";
 import { uiAlert, notify } from "../core/notify";
 import { fmtNumber } from "../core/region";
 import { pauseRenderLoop } from "../core/renderer-lifecycle";
+import { clearTriangleCache } from "../modules/clash/geometry";
 
 // Injected by vite.config.ts (define) from node_modules/web-ifc/package.json.
 // The WASM is served from /web-ifc/<version>/ so a build can never be paired
@@ -1662,6 +1663,10 @@ async function runTask(t: ImportTask) {
     // back after a reload.
     await ctx.fragments.core.load(fragBytes.slice(), { modelId });
     fragLoadMs = performance.now() - fragLoadT0;
+    // The plan may have asked this model for triangles while it was still
+    // arriving; drop whatever it cached so the next regeneration reads the
+    // scene graph that now exists instead of the empty one it saw.
+    clearTriangleCache();
 
     registerModel(modelId);
 
@@ -1938,6 +1943,7 @@ export async function loadFragFiles(files: FileList | File[]) {
         catch { id = modelId; }
 
         await ctx.fragments.core.load(buffer, { modelId: id });
+        clearTriangleCache();
         registerModel(id);
 
         // Same treatment as the IFC path: the drawable-item count is a worker
