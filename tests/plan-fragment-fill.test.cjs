@@ -244,5 +244,37 @@ t("dropSegmentsInsideFills: nothing to do without fills", () => {
   assert.strictEqual(r.kept.length, 1);
 });
 
+t("joinOutlineSegments: two collinear pieces become one stroke", () => {
+  const segs = [
+    { x1: 0, z1: 0, x2: 4, z2: 0, kind: "cut" },
+    { x1: 4, z1: 0, x2: 9.5, z2: 0, kind: "cut" },
+  ];
+  const r = m.joinOutlineSegments(segs, "cut");
+  assert.strictEqual(r.joined, 1, "the second piece is absorbed");
+  assert.strictEqual(r.segments.length, 1, "one stroke remains");
+  const s0 = r.segments[0];
+  assert.ok(Math.abs(Math.abs(s0.x2 - s0.x1) - 9.5) < 1e-9, "and it spans both pieces");
+});
+
+t("joinOutlineSegments: a corner stays a corner", () => {
+  const segs = [
+    { x1: 0, z1: 0, x2: 4, z2: 0, kind: "cut" },
+    { x1: 4, z1: 0, x2: 4, z2: 3, kind: "cut" },
+  ];
+  const r = m.joinOutlineSegments(segs, "cut");
+  assert.strictEqual(r.joined, 0, "perpendicular pieces are not merged");
+  assert.strictEqual(r.segments.length, 2);
+});
+
+t("joinOutlineSegments: other layers are untouched", () => {
+  const segs = [
+    { x1: 0, z1: 0, x2: 4, z2: 0, kind: "cut" },
+    { x1: 4, z1: 0, x2: 9, z2: 0, kind: "grid" },
+  ];
+  const r = m.joinOutlineSegments(segs, "cut");
+  assert.strictEqual(r.joined, 0);
+  assert.strictEqual(r.segments.length, 2);
+});
+
 console.log(`\nplan-fragment-fill: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

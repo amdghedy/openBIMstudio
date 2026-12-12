@@ -224,6 +224,85 @@ export function dropSegmentsInsideFills<T extends { x1: number; z1: number; x2: 
   return { kept, dropped };
 }
 
+/**
+ * Join touching outline segments into runs and stroke each run once.
+ *
+ * Two elements that meet draw their own outlines, and where one element's edge
+ * ends at the next element's edge the two strokes meet at a point rather than
+ * continuing: at plotting scale that is a hairline break in a line that should
+ * be one line. Segments whose ends coincide (within `tol`) and that continue in
+ * the same direction become one segment, so the run is stroked once.
+ *
+ * A turn is not merged - a corner stays two segments sharing their exact end,
+ * which is what a plan shows - and segments of another layer are left alone.
+ */
+export function joinOutlineSegments<T extends { x1: number; z1: number; x2: number; z2: number; kind?: string }>(
+  segments: T[],
+  kind = "cut",
+  tol = 0.002,
+): { segments: T[]; joined: number } {
+  const mine: T[] = [];
+  const others: T[] = [];
+  for (const s of segments) (s.kind === kind ? mine : others).push(s);
+  if (mine.length < 2) return { segments, joined: 0 };
+
+  const key = (x: number, z: number) => `${Math.round(x / tol)},${Math.round(z / tol)}`;
+  // Directed runs: each segment consumed at most once.
+  const used = new Array(mine.length).fill(false);
+  const at = new Map<string, number[]>();
+  for (let i = 0; i < mine.length; i++) {
+    for (const k of [key(mine[i].x1, mine[i].z1), key(mine[i].x2, mine[i].z2)]) {
+      const arr = at.get(k);
+      if (arr) arr.push(i);
+      else at.set(k, [i]);
+    }
+  }
+  const len = (s: T) => Math.hypot(s.x2 - s.x1, s.z2 - s.z1);
+  const collinear = (a: T, b: T, ax: number, az: number): boolean => {
+    const a1 = Math.atan2(a.z2 - a.z1, a.x2 - a.x1);
+    // b's direction, pointing away from the shared point
+    const bx = Math.abs(b.x1 - ax) < tol && Math.abs(b.z1 - az) < tol ? b.x2 : b.x1;
+    const bz = Math.abs(b.x1 - ax) < tol && Math.abs(b.z1 - az) < tol ? b.z2 : b.z1;
+    const a2 = Math.atan2(bz - az, bx - ax);
+    let d = Math.abs(a1 - a2) % (Math.PI * 2);
+    if (d > Math.PI) d = Math.PI * 2 - d;
+    return d < 0.01 || Math.abs(d - Math.PI) < 0.01;
+  };
+
+  const out: T[] = [];
+  let joined = 0;
+  for (let i = 0; i < mine.length; i++) {
+    if (used[i]) continue;
+    used[i] = true;
+    let cur = { ...mine[i] };
+    // Extend forward from the current end, then backward from the start.
+    for (let guard = 0; guard < 512; guard++) {
+      const k = key(cur.x2, cur.z2);
+      const cands = (at.get(k) ?? []).filter((j) => !used[j] && collinear(cur, mine[j], cur.x2, cur.z2));
+      if (!cands.length) break;
+      const j = cands.sort((a2, b2) => len(mine[b2]) - len(mine[a2]))[0];
+      const seg = mine[j];
+      const fromStart = Math.abs(seg.x1 - cur.x2) < tol && Math.abs(seg.z1 - cur.z2) < tol;
+      cur = { ...cur, x2: fromStart ? seg.x2 : seg.x1, z2: fromStart ? seg.z2 : seg.z1 };
+      used[j] = true;
+      joined++;
+    }
+    for (let guard = 0; guard < 512; guard++) {
+      const k = key(cur.x1, cur.z1);
+      const cands = (at.get(k) ?? []).filter((j) => !used[j] && collinear(cur, mine[j], cur.x1, cur.z1));
+      if (!cands.length) break;
+      const j = cands[0];
+      const seg = mine[j];
+      const fromStart = Math.abs(seg.x1 - cur.x1) < tol && Math.abs(seg.z1 - cur.z1) < tol;
+      cur = { ...cur, x1: fromStart ? seg.x2 : seg.x1, z1: fromStart ? seg.z2 : seg.z1 };
+      used[j] = true;
+      joined++;
+    }
+    out.push(cur as T);
+  }
+  return { segments: [...others, ...out], joined };
+}
+
 export function triSetSignature(tris: ArrayLike<ArrayLike<number>> | null | undefined): string {
   const n = tris ? tris.length : 0;
   if (!n) return "0:1:0";
