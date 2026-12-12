@@ -1122,7 +1122,7 @@ function finishAutoRange(linePos?: number): void {
   recordDims("Auto dimension", beforeSnap);
   if (currentPlan) renderPlan(currentPlan);
   const n = res.filter((r) => !r.overall).length;
-  footerStatus(`Auto Dimension: ${n} dimension(s) + overall - pick the next first edge (Esc = Select)`);
+  footerStatus(`${domT("Auto Dimension:")} ${n} ${domT("dimension(s) + overall - pick the next first edge (Esc = Select)")}`);
 }
 
 function handleAutoDimClick(w: { x: number; z: number }): void {
@@ -1139,7 +1139,7 @@ function handleAutoDimClick(w: { x: number; z: number }): void {
     if (Math.hypot(dx, dz) < 0.02) { footerStatus("Auto Dimension: last edge is the same as the first - pick another"); return; }
     planAutoPick.p2 = pt;
     planAutoPick.axis = Math.abs(dx) >= Math.abs(dz) ? "x" : "z";
-    footerStatus(`Auto Dimension (${planAutoPick.axis === "x" ? "horizontal" : "vertical"}): click to place the dimension line, or Enter for 50 cm outside`);
+    footerStatus(`${domT("Auto Dimension")} (${planAutoPick.axis === "x" ? domT("horizontal") : domT("vertical")}): ${domT("click to place the dimension line, or Enter for 50 cm outside")}`);
     return;
   }
   finishAutoRange(planAutoPick.axis === "x" ? w.z : w.x);
@@ -1171,7 +1171,7 @@ async function runAutoDimension(): Promise<void> {
     recordDims("Dimension all", beforeSnap);
     if (currentPlan) renderPlan(currentPlan);
     const nx = res.filter((r) => r.axis === "x" && !r.overall).length, nz = res.filter((r) => r.axis === "z" && !r.overall).length;
-    footerStatus(`Auto Dimension: ${nx} X + ${nz} Y dimensions at ${cm} cm (plus overall rows)`);
+    footerStatus(`${domT("Auto Dimension:")} ${nx} X + ${nz} Y ${domT("dimensions at")} ${cm} cm ${domT("(plus overall rows)")}`);
     planMode = "select";
   } catch (err) {
     console.warn("[plan] auto dimension", err);
@@ -1768,7 +1768,7 @@ function finishDimChain(at?: { x: number; z: number }): void {
   planDimChainPts = [];
   planDrawStart = null; planDimStartRef = null; planDimPendingRefs = null;
   if (currentPlan) renderPlan(currentPlan);
-  footerStatus(`${planDimChainKind === "baseline" ? "Baseline" : "Chain"}: ${made} dimension(s) placed - pick the first boundary of the next chain (Esc = Select)`);
+  footerStatus(`${planDimChainKind === "baseline" ? domT("Baseline") : domT("Chain")}: ${made} ${domT("dimension(s) placed - pick the first boundary of the next chain (Esc = Select)")}`);
 }
 /** Angular placement: first segment endpoints */
 let planDimSeg1: { x1: number; z1: number; x2: number; z2: number } | null = null;
@@ -1903,7 +1903,7 @@ function finishRegionDraft(): void {
   recordRegions(filled ? "Add filled region" : "Add masking region", before);
   regionDraft = { type: d.type, pts: [] };
   if (currentPlan) renderPlan(currentPlan);
-  footerStatus(`${filled ? "Filled" : "Masking"} region placed (${r.id}) — draw next, Enter/Esc to end`);
+  footerStatus(`${filled ? domT("Filled") : domT("Masking")} ${domT("region placed")} (${r.id}) — ${domT("draw next, Enter/Esc to end")}`);
 }
 
 function selectRegion(id: string | null): void {
@@ -1973,7 +1973,7 @@ async function runTagAll(): Promise<void> {
   planTags.push(...added);
   recordAnno("Tag all", before);
   if (currentPlan) renderPlan(currentPlan);
-  footerStatus(`Tag All: ${added.length} tag(s) placed${only ? " (selection)" : ""} - drag a tag to move it, double-click to edit, Delete to remove`);
+  footerStatus(`${domT("Tag All:")} ${added.length} ${domT("tag(s) placed")}${only ? domT(" (selection)") : ""} ${domT("- drag a tag to move it, double-click to edit, Delete to remove")}`);
 }
 
 const SNAP_TOL = 0.35; // meters
@@ -4453,10 +4453,10 @@ function finishPlanChain() {
   void import("./authoring").then((m) => m.clearLastPlanLinear?.()).catch(() => {});
   // BIM behavior: path finished but tool stays active for next chain until Esc
   if (planMode === "linear") {
-    footerStatus(`${planLinearType} path finished · click start of next path · Esc = Modify`);
-    toolHint.textContent = `Place ${planLinearType} · continuous path · Enter finish · Esc cancel`;
+    footerStatus(`${planLinearType} ${domT("path finished · click start of next path · Esc = Modify")}`);
+    toolHint.textContent = `${domT("Place")} ${planLinearType} · ${domT("continuous path · Enter finish · Esc cancel")}`;
   } else {
-    footerStatus(`${planLinearType} path finished`);
+    footerStatus(`${planLinearType} ${domT("path finished")}`);
   }
   if (currentPlan) renderPlan(currentPlan);
 }
@@ -4509,12 +4509,12 @@ async function createAuthoredPoint(x: number, z: number) {
       const label = kind === "door" ? "Door" : kind === "window" ? "Window" : "Opening";
       const r = await (auth as any).addHostedOpening(kind, x, z, elev, { width: planWidth, height: planHeight });
       if (!r?.ok) {
-        footerStatus(`${label}: click on a wall to insert`);
+        footerStatus(`${label}: ${domT("click on a wall to insert")}`);
         return;
       }
       auth.setAuthoringTool("select");
       await regenerate();
-      footerStatus(`${kind} placed — hosted in wall, synced to 3D`);
+      footerStatus(`${kind} ${domT("placed — hosted in wall, synced to 3D")}`);
       return;
     }
     const fitKinds = ["elbow", "tee", "cross", "transition", "cap", "union", "wye", "fitting"];
@@ -4533,7 +4533,7 @@ async function createAuthoredPoint(x: number, z: number) {
     }
     auth.setAuthoringTool("select");
     await regenerate();
-    footerStatus(`${planPointPreset || planPointType} placed · synced to 3D`);
+    footerStatus(`${planPointPreset || planPointType} ${domT("placed · synced to 3D")}`);
   } catch (err) {
     console.error("[plan] create point failed", err);
     footerStatus("Could not place point element");
@@ -4945,7 +4945,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         planChain.push(w);
         planDrawStart = w;
         planTypedLength = "";
-        footerStatus(`Click to enter ${planLinearType} next point (Shift = ortho, type a length + Enter)`);
+        footerStatus(`${domT("Click to enter")} ${planLinearType} ${domT("next point (Shift = ortho, type a length + Enter)")}`);
       } else {
         const prev = planChain[planChain.length - 1];
         if (e.shiftKey) w = constrainOrtho(prev, w);
@@ -5439,13 +5439,13 @@ canvasWrap.addEventListener("mousedown", async (e) => {
     if (planCopyArmed) {
       planCopyStart = hit;
       e.preventDefault();
-      footerStatus(`Copying ${planSelectedIds.size} element(s) - release at the target point`);
+      footerStatus(`${domT("Copying")} ${planSelectedIds.size} ${domT("element(s) - release at the target point")}`);
       return;
     }
     planMoveDragging = true;
     planMoveLast = hit;
     e.preventDefault();
-    footerStatus(`Moving ${planSelectedIds.size} element(s)·`);
+    footerStatus(`${domT("Moving")} ${planSelectedIds.size} ${domT("element(s)")}·`);
     return;
   }
 
@@ -5476,7 +5476,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         setPlanSelectedElement(null);
         planDimSel = dh;
         planDimDrag = { members: dimMembers(dh), before: dimSnapshot(), moved: false, sx: e.clientX, sy: e.clientY };
-        footerStatus(`Dimension selected${dh.chainId ? " (chain - drag moves it, E toggles EQ)" : ""} - Delete removes, double-click edits text, Esc deselects`);
+        footerStatus(`${domT("Dimension selected")}${dh.chainId ? " " + domT("(chain - drag moves it, E toggles EQ)") : ""} ${domT("- Delete removes, double-click edits text, Esc deselects")}`);
         requestPlanRender();
         e.preventDefault();
         return;
@@ -5490,7 +5490,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         planDimSel = null;
         planAnnoSel = ah;
         planAnnoDrag = { sel: ah, dx: ah.obj.x - hit.x, dz: ah.obj.z - hit.z, before: annoSnapshot(), moved: false, sx: e.clientX, sy: e.clientY };
-        footerStatus(`${ah.kind === "tag" ? "Tag" : "Note"} selected - drag to move, double-click to edit, Delete removes`);
+        footerStatus(`${ah.kind === "tag" ? domT("Tag") : domT("Note")} ${domT("selected - drag to move, double-click to edit, Delete removes")}`);
         requestPlanRender();
         e.preventDefault();
         return;
@@ -5790,7 +5790,7 @@ window.addEventListener("mousemove", (e) => {
           if (e.shiftKey) { planCursor = constrainOrtho(planDrawStart, planCursor); planSnap = null; }
           if (!planTypedLength) {
             const len = Math.hypot(planCursor.x - planDrawStart.x, planCursor.z - planDrawStart.z);
-            footerStatus(`${planLinearType}  length ${fmtLength(len)}  angle ${angleDeg(planDrawStart, planCursor).toFixed(1)}°${e.shiftKey ? "  (ortho)" : ""}${planOverrideFooterSuffix()}`);
+            footerStatus(`${planLinearType}  ${domT("length")} ${fmtLength(len)}  ${domT("angle")} ${angleDeg(planDrawStart, planCursor).toFixed(1)}°${e.shiftKey ? "  " + domT("(ortho)") : ""}${planOverrideFooterSuffix()}`);
           }
         }
       }
@@ -6567,8 +6567,8 @@ export function setPlanToolFromRibbon(tool: string) {
     applyDefaultSizeForTool(tool === "brace" || tool === "truss" ? "beam" : tool);
     canvasWrap.style.cursor = "crosshair";
     // BIM Place order: Type active ? click start ? click end ? continue chain
-    toolHint.textContent = `Modify | Place ${tool} · Enter finish path · Esc cancel · Space repeat`;
-    footerStatus(`Place ${tool}: click to enter start point · snaps ON`);
+    toolHint.textContent = `${domT("Modify | Place")} ${tool} · ${domT("Enter finish path · Esc cancel · Space repeat")}`;
+    footerStatus(`${domT("Place")} ${tool}: ${domT("click to enter start point · snaps ON")}`);
     setPlanSelectedElement(null);
     renderPlanProperties();
     try {
@@ -6967,7 +6967,7 @@ function planDirectPoint(text: string): boolean {
   if (!last) {
     planChain.push(p);
     planDrawStart = p;
-    footerStatus(`Start ${p.x.toFixed(3)}, ${p.z.toFixed(3)} m \u2014 next point (x,z  @dx,dz  d<angle) or a length`);
+    footerStatus(`${domT("Start")} ${p.x.toFixed(3)}, ${p.z.toFixed(3)} m \u2014 ${domT("next point (x,z  @dx,dz  d<angle) or a length")}`);
   } else {
     if (Math.hypot(p.x - last.x, p.z - last.z) < 0.001) { footerStatus("Zero-length segment ignored"); return true; }
     planChain.push(p);
@@ -7017,7 +7017,7 @@ function runPlanCommand(text: string): string | void {
           a.setSelectedAuthored(ids, "replace");
           renderPlanProperties();
           if (currentPlan) renderPlan(currentPlan);
-          footerStatus(`${ids.length} element(s) selected on all levels`);
+          footerStatus(`${ids.length} ${domT("element(s) selected on all levels")}`);
         } catch (err) { console.warn("[plan] select all", err); }
       })();
       return;
@@ -7097,7 +7097,7 @@ try {
         planSnap = { x: hit.point.x, z: hit.point.z, kind: String(h.kind ?? "face"),
           label: h.label ? String(h.label) + (h.alt ? `  (Tab ${h.alt.index}/${h.alt.count})` : "") : undefined, ref: hit.ref };
         updateSnapOverlay();
-        footerStatus(`Snap: ${h.label ?? "boundary"}${h.alt ? ` (${h.alt.index}/${h.alt.count}) - Tab for next` : ""}`);
+        footerStatus(`${domT("Snap:")} ${h.label ?? domT("boundary")}${h.alt ? ` (${h.alt.index}/${h.alt.count}) - Tab for next` : ""}`);
       }
       return;
     }
@@ -7161,7 +7161,7 @@ try {
       const startsEntry = /^[0-9.,]$/.test(e.key);
       if ((planTypedLength ? isLengthChar(e.key) : startsEntry)) {
         planTypedLength += e.key;
-        footerStatus(`Length: ${planTypedLength}   (Enter = place, Esc = clear)`);
+        footerStatus(`${domT("Length:")} ${planTypedLength}   ${domT("(Enter = place, Esc = clear)")}`);
         e.preventDefault(); e.stopImmediatePropagation();
         return;
       }
@@ -7260,7 +7260,7 @@ try {
         planAnnoSel = null;
         recordAnno(sel.kind === "tag" ? "Delete tag" : "Delete note", beforeAnno);
         if (currentPlan) renderPlan(currentPlan);
-        footerStatus(`${sel.kind === "tag" ? "Tag" : "Note"} deleted - Ctrl+Z undo`);
+        footerStatus(`${sel.kind === "tag" ? domT("Tag") : domT("Note")} ${domT("deleted - Ctrl+Z undo")}`);
         return;
       }
       if (e.key === "Escape") { e.preventDefault(); planAnnoSel = null; if (currentPlan) renderPlan(currentPlan); return; }
@@ -7276,7 +7276,7 @@ try {
         planDimSel = null;
         recordDims("Delete dimension", beforeSnap);
         if (currentPlan) renderPlan(currentPlan);
-        footerStatus(`Deleted ${gone.size} dimension(s) - Ctrl+Z undo`);
+        footerStatus(`${domT("Deleted")} ${gone.size} ${domT("dimension(s) - Ctrl+Z undo")}`);
         return;
       }
       if (e.key === "Escape") { e.preventDefault(); planDimSel = null; if (currentPlan) renderPlan(currentPlan); return; }
@@ -7314,7 +7314,7 @@ try {
             deleteSelectedElement();
             planSelectedIds.clear();
             renderPlanProperties();
-            footerStatus(`Deleted ${n} element(s) · Ctrl+Z undo`);
+            footerStatus(`${domT("Deleted")} ${n} ${domT("element(s) · Ctrl+Z undo")}`);
             void regenerate();
           } catch (err) {
             console.warn("[plan] delete", err);
@@ -7377,7 +7377,7 @@ try {
         const kind = resolveOverrideKeys(first, k, true);
         if (kind) {
           planSnapOverride.arm(kind);
-          footerStatus(`Snap override: ${planSnapOverrideLabel(kind)} — next pick only · Esc cancels`);
+          footerStatus(`${domT("Snap override:")} ${planSnapOverrideLabel(kind)} — ${domT("next pick only · Esc cancels")}`);
           updateSnapOverlay();
           e.preventDefault();
           e.stopImmediatePropagation();

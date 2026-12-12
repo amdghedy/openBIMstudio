@@ -1,0 +1,50 @@
+{
+  "summaryEntry": {
+    "file": "malformed/broken-enum-shift-min.ifc",
+    "kind": "malformed",
+    "schema": "IFC4",
+    "report": "malformed/broken-enum-shift-min.ifc.json",
+    "totalProducts": 1,
+    "totals": {
+      "preserved": 0,
+      "transformed": 0,
+      "approximated": 1,
+      "unsupported": 0,
+      "skipped": 0,
+      "failed": 0,
+      "preservedPct": 0,
+      "degradedPct": 100,
+      "lostPct": 0
+    },
+    "definitions": 0,
+    "webIfc": {
+      "opened": true,
+      "productsSeen": 0,
+      "globalIdsMatched": 0,
+      "globalIdsMissing": [
+        "1qNFsAkCE5yepN1jH0I7wi"
+      ],
+      "typeMismatches": []
+    }
+  },
+  "delta": {
+    "totalProducts": 1,
+    "reported": 1,
+    "totalDefinitions": 0,
+    "totals": {
+      "preserved": 0,
+      "transformed": 0,
+      "approximated": 1,
+      "unsupported": 0,
+      "skipped": 0,
+      "failed": 0,
+      "preservedPct": 0,
+      "degradedPct": 100,
+      "lostPct": 0
+    }
+  },
+  "webIfc": {
+    "available": true,
+    "version": "0.0.81"
+  }
+}

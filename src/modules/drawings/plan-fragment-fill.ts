@@ -84,6 +84,47 @@ function simplifyRing(pts: Array<[number, number]>): Array<[number, number]> {
   return out.length >= 3 ? out : pts;
 }
 
+const SIG_QUANT = 1000; // 1 mm, the same grid the loop chaining uses
+const SIG_STRIDE_ABOVE = 200000; // triangles; above this the hash strides
+
+/**
+ * Identity of a triangle set — used by the plan to recognise the case where a
+ * merged mesh carries no per-element index ranges and `getElementTriangles`
+ * therefore returns the whole mesh for *every* item id. Without this the plan
+ * chains and fills the same geometry once per item, which multiplies both the
+ * work and the emitted poche by the item count.
+ *
+ * A triangle count alone would be wrong: two different elements can hold the
+ * same number of triangles. So the signature is a 64-bit FNV-1a hash over the
+ * quantised vertex data (1 mm grid), with the count and the stride mixed in and
+ * the last triangle always hashed so a strided set cannot collide on its tail.
+ * The vertex data is hashed rather than the index range because the caller has
+ * no range to hash: the whole point of the guard is the case where ranges are
+ * missing. Very large sets hash every k-th triangle, which keeps the cost the
+ * same order as the chaining pass that follows it.
+ */
+export function triSetSignature(tris: ArrayLike<ArrayLike<number>> | null | undefined): string {
+  const n = tris ? tris.length : 0;
+  if (!n) return "0:1:0";
+  const stride = n > SIG_STRIDE_ABOVE ? Math.ceil(n / SIG_STRIDE_ABOVE) : 1;
+  let h = 0x811c9dc5 >>> 0;
+  const mix = (v: number) => {
+    const q = Math.round((Number.isFinite(v) ? v : 0) * SIG_QUANT) | 0;
+    for (let s = 0; s < 32; s += 8) {
+      h ^= (q >>> s) & 0xff;
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+  };
+  for (let i = 0; i < n; i += stride) {
+    const t = tris![i];
+    if (!t) continue;
+    for (let k = 0; k < 9; k++) mix(t[k] as number);
+  }
+  const last = tris![n - 1];
+  if (last) for (let k = 0; k < 9; k++) mix(last[k] as number);
+  return `${n}:${stride}:${h.toString(16)}`;
+}
+
 export function fragmentCutFills(
   tris: ArrayLike<ArrayLike<number>> | null | undefined,
   opts: FragmentCutOptions,

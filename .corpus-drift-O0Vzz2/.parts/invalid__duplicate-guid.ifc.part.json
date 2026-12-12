@@ -1,0 +1,48 @@
+{
+  "summaryEntry": {
+    "file": "invalid/duplicate-guid.ifc",
+    "kind": "invalid",
+    "schema": "IFC4",
+    "report": "invalid/duplicate-guid.ifc.json",
+    "totalProducts": 8,
+    "totals": {
+      "preserved": 7,
+      "transformed": 0,
+      "approximated": 0,
+      "unsupported": 0,
+      "skipped": 1,
+      "failed": 0,
+      "preservedPct": 87.5,
+      "degradedPct": 0,
+      "lostPct": 12.5
+    },
+    "definitions": 2,
+    "webIfc": {
+      "opened": true,
+      "productsSeen": 24,
+      "globalIdsMatched": 8,
+      "globalIdsMissing": [],
+      "typeMismatches": []
+    }
+  },
+  "delta": {
+    "totalProducts": 8,
+    "reported": 1,
+    "totalDefinitions": 2,
+    "totals": {
+      "preserved": 7,
+      "transformed": 0,
+      "approximated": 0,
+      "unsupported": 0,
+      "skipped": 1,
+      "failed": 0,
+      "preservedPct": 87.5,
+      "degradedPct": 0,
+      "lostPct": 12.5
+    }
+  },
+  "webIfc": {
+    "available": true,
+    "version": "0.0.81"
+  }
+}
