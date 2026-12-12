@@ -166,6 +166,64 @@ export function projectedBoundaryEdges(
   return { boundary, interior };
 }
 
+/**
+ * Drop cut segments that fall inside a poché fill.
+ *
+ * Two bands meeting at a junction each draw their own cross-section outline, and
+ * the part of one band's outline that runs through the other band's fill is not
+ * a line in the drawing: it is what made the junction read as a small
+ * checkerboard. An edge whose midpoint is strictly inside a fill is covered by
+ * that fill, so it goes; an edge on the fill's own boundary is kept, which
+ * leaves the union outline.
+ */
+export function dropSegmentsInsideFills<T extends { x1: number; z1: number; x2: number; z2: number; kind?: string }>(
+  segments: T[],
+  fills: Array<{ points: Array<[number, number]> }>,
+  kind = "cut",
+): { kept: T[]; dropped: number } {
+  if (!fills.length) return { kept: segments, dropped: 0 };
+  // A point exactly on a polygon edge counts as inside for the ray test, so an
+  // edge that lies on the fill's own boundary is recognised first and kept.
+  const onBoundary = (x: number, z: number, pts: Array<[number, number]>): boolean => {
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const ax = pts[j][0], az = pts[j][1], bx = pts[i][0], bz = pts[i][1];
+      const dx = bx - ax, dz = bz - az;
+      const len2 = dx * dx + dz * dz;
+      if (len2 < 1e-12) continue;
+      let t = ((x - ax) * dx + (z - az) * dz) / len2;
+      t = Math.max(0, Math.min(1, t));
+      const px = ax + t * dx, pz = az + t * dz;
+      if (Math.hypot(x - px, z - pz) < 1e-6) return true;
+    }
+    return false;
+  };
+  const inside = (x: number, z: number): boolean => {
+    for (const f of fills) {
+      const pts = f.points;
+      if (!pts || pts.length < 3) continue;
+      if (onBoundary(x, z, pts)) return false;
+      let hit = false;
+      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        const xi = pts[i][0], zi = pts[i][1];
+        const xj = pts[j][0], zj = pts[j][1];
+        if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) hit = !hit;
+      }
+      if (hit) return true;
+    }
+    return false;
+  };
+  const kept: T[] = [];
+  let dropped = 0;
+  for (const s of segments) {
+    if (s.kind === kind && inside((s.x1 + s.x2) / 2, (s.z1 + s.z2) / 2)) {
+      dropped++;
+      continue;
+    }
+    kept.push(s);
+  }
+  return { kept, dropped };
+}
+
 export function triSetSignature(tris: ArrayLike<ArrayLike<number>> | null | undefined): string {
   const n = tris ? tris.length : 0;
   if (!n) return "0:1:0";

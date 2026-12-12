@@ -43,7 +43,7 @@ import {
   type ViewRangePlanes,
 } from "./plan-view-range";
 import { applyCropToPlanGeometry } from "./plan-crop";
-import { fragmentCutFills, projectedBoundaryEdges, triSetSignature } from "./plan-fragment-fill";
+import { dropSegmentsInsideFills, fragmentCutFills, projectedBoundaryEdges, triSetSignature } from "./plan-fragment-fill";
 
 /** Storey height assumed for a linear element that declares none (an imported wall). */
 const DEFAULT_LINEAR_HEIGHT = 3;
@@ -171,6 +171,7 @@ export async function generatePlanView(
   let fragmentApiGeometry = 0;
   let fragmentSceneGeometry = 0;
   let fragmentInteriorEdges = 0;
+  let fragmentCoveredEdges = 0;
   for (const [modelId, model] of ctx.fragments.list) {
     mi++;
     opts.onProgress?.({ phase: `Model: ${modelId}`, current: mi, total: ctx.fragments.list.size });
@@ -309,6 +310,18 @@ export async function generatePlanView(
     await new Promise((r) => setTimeout(r, 0));
   }
 
+  // The junction: one band's cross-section outline runs through the other
+  // band's fill, which is what made the crossings read as a small checkerboard.
+  // Anything covered by a fill is not a line in the drawing.
+  {
+    const filtered = dropSegmentsInsideFills(segments, fills, "cut");
+    if (filtered.dropped) {
+      segments.length = 0;
+      segments.push(...filtered.kept);
+      fragmentCoveredEdges = filtered.dropped;
+    }
+  }
+
   // ── 3. Grid lines ────────────────────────────────────────────────────
   for (const gr of getGrids()) {
     // Extend grid to just past the plan bounds (will be clamped later)
@@ -390,6 +403,7 @@ export async function generatePlanView(
       fragmentApiGeometry,
       fragmentSceneGeometry,
       fragmentInteriorEdges,
+      fragmentCoveredEdges,
     },
   };
 }
