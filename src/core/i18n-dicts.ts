@@ -13,6 +13,11 @@ export type Dict = Record<string, string>;
 
 export const DICTS: Record<string, Dict> = {
   ar: {
+    "Import IFC file": "استيراد ملف IFC",
+    "Load .frag file(s)": "تحميل ملفات ‎.frag",
+    "Model alignment…": "محاذاة النماذج…",
+    "Location Line (BIM)": "خط تموضع الجدار (BIM)",
+    "Wall Join Status": "حالة اتصال الجدار",
     "Model import could not start. Drop the files again once the workspace is ready.": "تعذّر بدء استيراد النماذج. أفلِت الملفات مجددًا عندما تصبح مساحة العمل جاهزة.",
     "Drop an IFC, IFCZIP or FRAG model here.": "أفلِت نموذج IFC أو IFCZIP أو FRAG هنا.",
     "Models received. Waiting for the workspace to start.": "تم استلام النماذج. جارٍ انتظار بدء مساحة العمل.",
