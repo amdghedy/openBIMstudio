@@ -107,6 +107,18 @@ export function closeToolWindow(id: ToolWindowId): void {
 }
 
 export function openToolWindow(id: ToolWindowId): void {
+  // The landing screen puts the whole shell inert (shell-inert.ts), so a tool
+  // window that opens while it is up is painted but cannot take a single
+  // click - its own close button included. That is the state a person lands in
+  // when a file is dropped on the landing screen and the import queue opens
+  // over it: a panel they can see and cannot dismiss. Opening a work panel
+  // means they are working, so the landing steps aside first.
+  try {
+    void import("../shell/home-screen")
+      .then((mod) => { try { mod.hideHome(); } catch { /* not booted yet */ } })
+      .catch(() => { /* home screen not in this build */ });
+  } catch { /* dynamic import unavailable */ }
+
   const existing = open.get(id);
   if (existing) {
     existing.el.style.zIndex = String(++zTop);
