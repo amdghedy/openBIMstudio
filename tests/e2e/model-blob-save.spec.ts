@@ -51,6 +51,7 @@ END-ISO-10303-21;
 /** Leave the welcome screen the way a user does (the 3D BIM Platform card). */
 async function enterPlatform(page: Page): Promise<void> {
   await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 90000 });
   await page.locator('#obs-hero-3d').click({ timeout: 30000 });
   await expect(page.locator('.obs-home.is-open')).toHaveCount(0, { timeout: 15000 });
 }
@@ -83,6 +84,33 @@ test('model blob persists: import, save, reload', async ({ page }) => {
   const projectId = (await page.evaluate(() => localStorage.getItem('obs.projects.lastId'))) as string;
   await expect.poll(() => page.evaluate(() => (window as any).__OBS_CTX__?.features?.projects?.isTransitioning?.() ?? false), { timeout: 30000 }).toBe(false);
 
+  // Watch committed database writes, not the document after Ctrl+S. A later
+  // full save can hide the import transaction's stale checksum.
+  await page.evaluate((id) => {
+    const seen: Array<Promise<boolean>> = [];
+    const canonical = (value: any): string => {
+      if (value == null) return "null";
+      if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+      if (typeof value === "object") return `{${Object.keys(value).sort()
+        .filter((key) => !["undefined", "function", "symbol"].includes(typeof value[key]))
+        .map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}`;
+      return JSON.stringify(value) ?? "null";
+    };
+    const original = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      const request = original.call(this, value, key);
+      if (this.name === "projects" && value?.id === id && value.models?.length) {
+        const { integrity, ...doc } = value;
+        const encoded = new TextEncoder().encode(canonical(doc));
+        const verified = crypto.subtle.digest("SHA-256", encoded).then((digest) =>
+          [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("") === integrity?.docSha256);
+        this.transaction.addEventListener("complete", () => { seen.push(verified); });
+      }
+      return request;
+    };
+    (window as any).__testImportIntegrity = seen;
+  }, projectId);
+
   // 2. Import the IFC as a user drop (the real import path). The import
   // stores the model payload via putImportedModel — the call that aborted
   // its transaction on WebKit while payloads were Blobs.
@@ -93,6 +121,12 @@ test('model blob persists: import, save, reload', async ({ page }) => {
     host.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
   }, WALL_IFC);
   await expect.poll(() => page.evaluate(() => (window as any).__OBS_CTX__.fragments.list.size), { timeout: 90000, message: 'IFC loaded' }).toBeGreaterThanOrEqual(1);
+
+  await expect.poll(() => page.evaluate(() => (window as any).__testImportIntegrity.length), {
+    timeout: 30000, message: 'import metadata reached storage',
+  }).toBeGreaterThan(0);
+  const committedChecks = await page.evaluate(() => Promise.all((window as any).__testImportIntegrity));
+  expect(committedChecks.every(Boolean), 'all committed model metadata writes have matching checksums').toBe(true);
 
   // 3. Ctrl+S — the save must reach "saved", not stick at "saving".
   await page.keyboard.press('Control+s');
