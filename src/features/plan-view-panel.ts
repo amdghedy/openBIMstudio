@@ -2326,16 +2326,22 @@ function makeGroupLabel(text: string): HTMLElement {
 }
 function makeGroup(label: string, ...els: (HTMLElement | null)[]): HTMLElement {
   const g = document.createElement("div");
-  g.style.cssText = "display:flex;align-items:center;gap:6px;padding:0 8px;border-inline-end:1px solid var(--border-subtle,#2a2e3a);height:100%;";
+  // flex:0 0 auto keeps a group whole: without it the groups shrink and their
+  // own contents squeeze instead of moving to the next row.
+  g.style.cssText = "display:flex;align-items:center;gap:6px;padding:0 8px;border-inline-end:1px solid var(--border-subtle,#2a2e3a);height:100%;flex:0 0 auto;";
   if (label) g.appendChild(makeGroupLabel(label));
   for (const el of els) if (el) g.appendChild(el);
   return g;
 }
 
+// The toolbar wraps instead of scrolling sideways. At 1280 wide its groups
+// measure ~2700px, and a horizontal scroll hid the trailing half - including
+// the plan's own close button, which sat 1400px off-screen in RTL with nothing
+// on screen to say so. A row that wraps is visible; a row that scrolls is not.
 header.style.cssText =
-  "display:flex;align-items:center;gap:0;padding:0 4px 0 8px;" +
+  "display:flex;align-items:center;flex-wrap:wrap;gap:0;padding:0 4px 0 8px;" +
   "background:var(--bg-surface,#12141b);border-bottom:1px solid var(--border-default,#2a2e3a);" +
-  "height:40px;flex:none;overflow-x:auto;overflow-y:hidden;";
+  "min-height:40px;flex:none;overflow:visible;row-gap:2px;";
 
 const titleEl = document.createElement("div");
 titleEl.style.cssText = "font:700 12px system-ui;color:var(--text-primary,#e8eaf0);padding:0 10px 0 4px;white-space:nowrap;border-inline-end:1px solid var(--border-subtle,#2a2e3a);height:100%;display:flex;align-items:center;";
