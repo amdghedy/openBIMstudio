@@ -183,5 +183,66 @@ t("126 items returning the same mesh emit one set of fills, not 126", () => {
   assert.strictEqual(fills.length, once.fills.length, "fills equal a single pass");
 });
 
+t("projectedBoundaryEdges: a quad keeps its outline and drops the diagonal", () => {
+  // One wall face, two triangles, the diagonal being the edge they share.
+  const a = [0, 0, 0], b = [4, 0, 0], c = [4, 0, 2], d = [0, 0, 2];
+  const tris = [[...a, ...b, ...c], [...a, ...c, ...d]];
+  const { boundary, interior } = m.projectedBoundaryEdges(tris);
+  assert.strictEqual(interior, 1, "the shared diagonal is counted as interior");
+  assert.strictEqual(boundary.length, 4, "the four outline edges remain");
+  const ends = boundary.map((e) => [Math.round(e.x1 * 1000), Math.round(e.z1 * 1000), Math.round(e.x2 * 1000), Math.round(e.z2 * 1000)].sort((x, y) => x - y).join(","));
+  assert.ok(!ends.includes("0,0,2000,4000"), "the diagonal is not stroked");
+});
+
+t("projectedBoundaryEdges: a vertical face keeps its outline when its diagonal collapses onto it", () => {
+  // A wall face standing up: 4 m long, 2.1 m high, at z = 0. In plan both the
+  // bottom edge and the diagonal project onto the same segment, so counting in
+  // the projection would drop the outline the drawing needs.
+  const tris = [
+    [0, 0, 0, 4, 0, 0, 4, 2.1, 0],
+    [0, 0, 0, 4, 2.1, 0, 0, 2.1, 0],
+  ];
+  const { boundary, interior } = m.projectedBoundaryEdges(tris);
+  assert.strictEqual(interior, 1, "the diagonal is interior in 3D");
+  assert.ok(boundary.length >= 3, "the face outline survives");
+  const bottom = boundary.some((e) => Math.abs(e.z1) < 1e-9 && Math.abs(e.z2) < 1e-9 && Math.abs(Math.abs(e.x2 - e.x1) - 4) < 1e-9);
+  assert.ok(bottom, "the 4 m bottom edge is still a line in the drawing");
+});
+
+t("projectedBoundaryEdges: the accept filter decides which triangles count", () => {
+  const tris = [
+    [0, 0, 0, 4, 0, 0, 4, 0, 2],
+    [0, 0, 0, 4, 0, 2, 0, 0, 2],
+    [0, 9, 0, 4, 9, 0, 4, 9, 2], // far above the band
+  ];
+  const all = m.projectedBoundaryEdges(tris);
+  const filtered = m.projectedBoundaryEdges(tris, (t) => t[1] < 5);
+  assert.strictEqual(all.boundary.length, 7, "three triangles, nine edges, one pair shared");
+  assert.strictEqual(filtered.boundary.length, 4, "the two in-band triangles share an edge");
+  assert.strictEqual(filtered.interior, 1, "and it is dropped as interior");
+});
+
+t("dropSegmentsInsideFills: an edge through a fill goes, a boundary edge stays", () => {
+  const fill = { points: [[0, 0], [4, 0], [4, 2], [0, 2]] };
+  const segs = [
+    { x1: 0, z1: 0, x2: 4, z2: 0, kind: "cut" },   // boundary edge
+    { x1: 0, z1: 1, x2: 4, z2: 1, kind: "cut" },   // runs through the fill
+    { x1: 0, z1: 9, x2: 4, z2: 9, kind: "cut" },   // outside it
+    { x1: 0, z1: 1, x2: 4, z2: 1, kind: "grid" },  // another layer, untouched
+  ];
+  const { kept, dropped } = m.dropSegmentsInsideFills(segs, [fill], "cut");
+  assert.strictEqual(dropped, 1, "one covered edge dropped");
+  assert.strictEqual(kept.length, 3, "the rest survive");
+  assert.ok(kept.some((s) => s.z1 === 0), "the fill's own boundary is still drawn");
+  assert.ok(kept.some((s) => s.kind === "grid" && s.z1 === 1), "only the cut layer is filtered");
+});
+
+t("dropSegmentsInsideFills: nothing to do without fills", () => {
+  const segs = [{ x1: 0, z1: 1, x2: 4, z2: 1, kind: "cut" }];
+  const r = m.dropSegmentsInsideFills(segs, [], "cut");
+  assert.strictEqual(r.dropped, 0);
+  assert.strictEqual(r.kept.length, 1);
+});
+
 console.log(`\nplan-fragment-fill: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

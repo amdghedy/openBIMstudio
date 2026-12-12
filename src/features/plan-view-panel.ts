@@ -3118,7 +3118,13 @@ function renderPlan(plan: PlanView) {
       const poly = document.createElementNS(NSP, "polygon");
       poly.setAttribute("points", ptsAttr);
       poly.setAttribute("fill", usePattern ? `url(#obs-poche-${f.pattern})` : f.color);
-      poly.setAttribute("stroke", "none");
+      // The fill is stroked with its own colour at a hairline weight. Two bands
+      // that meet share an edge but not their last millimetres, and the page
+      // showed through the junction as a white wedge; the same stroke also
+      // closes the gap between the fill and the outline drawn on its boundary.
+      poly.setAttribute("stroke", f.color);
+      poly.setAttribute("stroke-width", "0.03");
+      poly.setAttribute("stroke-linejoin", "round");
       poly.setAttribute("pointer-events", "none");
       poly.setAttribute("data-obs-poche", f.source ?? "1");
       g.appendChild(poly);
