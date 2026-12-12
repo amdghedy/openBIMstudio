@@ -1828,6 +1828,18 @@ export const DICTS: Record<string, Dict> = {
     "Auto — Center to Center": "تلقائي — من المركز إلى المركز",
     "Auto — Project Base to Project Base": "تلقائي — من نقطة الأساس إلى نقطة الأساس",
     "Auto — Manual": "تلقائي — يدوي",
+    // Import panel (Insert / Load Models) — the first chrome on every model.
+    "How to place the next model relative to the ones already loaded": "كيف يوضع المودل التالي بالنسبة للمودلات المحمّلة",
+    "Auto": "تلقائي",
+    "Origin to Origin": "من نقطة الأصل إلى نقطة الأصل",
+    "By Shared Coordinates": "بالإحداثيات المشتركة",
+    "Center to Center": "من المركز إلى المركز",
+    "Project Base to Project Base": "من نقطة الأساس إلى نقطة الأساس",
+    "Manual": "يدوي",
+    "Importer settings": "إعدادات الاستيراد",
+    "Cancel current": "إلغاء الحالي",
+    "Cancel all": "إلغاء الكل",
+    "Clear finished": "مسح المنتهية",
   },
 
   zh: {
