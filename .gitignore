@@ -99,3 +99,7 @@ src/**/*.js
 tmp-repro/
 bench/drafts/
 pw-prod.config.mjs
+
+# Generated fixture dumps (scripts/generate-ifc-plan-fill-fixtures.mjs, ifc-per-entity-report.mjs)
+.corpus-drift-*/
+.per-entity-report-*/
