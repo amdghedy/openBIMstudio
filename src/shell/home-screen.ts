@@ -10,6 +10,7 @@ import { clearRecentDrawings, getRecentDrawingBlob, listRecentDrawings, type Rec
 import { fmtNumber } from "../core/region";
 import { setShellInert } from "./shell-inert";
 import { getDomLang } from "../core/dom-translate";
+import { ctx } from "../core/context";
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>\"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" } as Record<string, string>)[c],
@@ -26,6 +27,92 @@ overlay.dataset.booting = "1";
 const inner = document.createElement("div");
 inner.className = "obs-home__inner obs-project-center";
 overlay.appendChild(inner);
+
+const landingImportStatus = document.createElement("div");
+landingImportStatus.className = "obs-home__booting obs-home__import-status";
+landingImportStatus.dataset.homeImportStatus = "";
+landingImportStatus.setAttribute("role", "status");
+landingImportStatus.hidden = true;
+overlay.prepend(landingImportStatus);
+let pendingModelFiles: File[] = [];
+let handingOffModels = false;
+
+function showLandingImportStatus(message: string, files: readonly File[] = []): void {
+  const label = document.createElement("span");
+  label.textContent = message;
+  landingImportStatus.replaceChildren(label);
+  if (files.length) {
+    const list = document.createElement("ul");
+    for (const file of files) {
+      const item = document.createElement("li");
+      const name = document.createElement("bdi");
+      name.textContent = file.name;
+      item.appendChild(name);
+      list.appendChild(item);
+    }
+    landingImportStatus.appendChild(list);
+  }
+  landingImportStatus.hidden = false;
+}
+
+const landingDropFailed = "Model import could not start. Drop the files again once the workspace is ready.";
+
+async function handOffLandingModels(): Promise<void> {
+  if (handingOffModels || !pendingModelFiles.length ||
+      document.documentElement.dataset.obsHome !== "ready") return;
+  handingOffModels = true;
+  try {
+    // The landing and importer have separate readiness checks: the boot chain
+    // can mark the shell ready even if an individual feature failed to start.
+    const importer = ctx.features.importer as typeof import("../features/importer") | undefined;
+    if (!importer) throw new Error("Importer did not initialize");
+    const tools = await import("../features/tool-windows");
+    tools.openToolWindow("import");
+    if (!tools.isToolWindowOpen("import")) throw new Error("Import panel did not open");
+    const files = pendingModelFiles;
+    pendingModelFiles = [];
+    landingImportStatus.hidden = true;
+    hideHome();
+    const fragments = files.filter((file) => /\.frag$/i.test(file.name));
+    const ifc = files.filter((file) => /\.(ifc|ifczip)$/i.test(file.name));
+    if (fragments.length) await importer.loadFragFiles(fragments);
+    if (ifc.length) importer.loadIfcFiles(ifc);
+  } catch (error) {
+    console.error("[landing-import]", error);
+    pendingModelFiles = [];
+    if (overlay.classList.contains("is-open")) showLandingImportStatus(landingDropFailed);
+    else (await import("../core/notify")).notify("error", landingDropFailed);
+  } finally {
+    handingOffModels = false;
+    if (pendingModelFiles.length) void handOffLandingModels();
+  }
+}
+
+// Capture on the landing itself, before setupImporter installs the independent
+// viewport listener. File references are held, not read, while boot finishes.
+overlay.addEventListener("dragover", (event) => {
+  if (!event.defaultPrevented && event.dataTransfer?.types.includes("Files")) event.preventDefault();
+});
+overlay.addEventListener("drop", (event) => {
+  if (event.defaultPrevented) return;
+  const files = Array.from(event.dataTransfer?.files ?? []);
+  if (!files.length) return;
+  event.preventDefault();
+  const models = files.filter((file) => /\.(ifc|ifczip|frag)$/i.test(file.name));
+  if (!models.length) {
+    if (!pendingModelFiles.length) showLandingImportStatus("Drop an IFC, IFCZIP or FRAG model here.");
+    return;
+  }
+  if (overlay.dataset.bootFailed) {
+    showLandingImportStatus(landingDropFailed, models);
+    return;
+  }
+  pendingModelFiles.push(...models);
+  showLandingImportStatus(files.length === models.length
+    ? "Models received. Waiting for the workspace to start."
+    : "Models received. Other file types were not imported.", pendingModelFiles);
+  void handOffLandingModels();
+});
 
 const TEMPLATE_LABELS: Record<ProjectTemplate, { label: string; note: string }> = {
   blank: { label: "Blank BIM", note: "Clean authoring and open coordination workspace" },
@@ -1258,6 +1345,10 @@ export function markLandingFailed(reason: string): void {
   pendingEntryLabel = "";
   clearQueuedMarks();
   document.documentElement.dataset.obsHome = "failed";
+  if (pendingModelFiles.length) {
+    showLandingImportStatus(landingDropFailed, pendingModelFiles);
+    pendingModelFiles = [];
+  }
   let note = overlay.querySelector("[data-home-booting-note]") as HTMLElement | null;
   if (!note) {
     note = document.createElement("p");
@@ -1296,5 +1387,6 @@ export function markLandingReady(): void {
   pendingEntry = null;
   pendingEntryLabel = "";
   clearQueuedMarks();
-  if (run) setTimeout(run, 0);
+  if (pendingModelFiles.length) void handOffLandingModels();
+  else if (run) setTimeout(run, 0);
 }

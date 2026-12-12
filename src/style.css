@@ -214,6 +214,18 @@ bim-panel-section > div {
 /* Preserve our inline margins (queue summary etc.) */
 bim-panel-section > div[style*="font-size:11px"] { padding: 0; }
 
+.obs-import-panel { padding: 10px; color: var(--text-primary); }
+.obs-import-panel__label { font-weight: 600; margin-block-end: 4px; }
+.obs-import-panel__help { color: var(--text-secondary); line-height: 1.55; margin-block: 4px 10px; }
+.obs-import-panel__actions { display: grid; gap: 6px; margin-block: 10px; }
+.obs-import-panel__actions button {
+  font: inherit; color: var(--text-primary); background: var(--bg-elevated);
+  border: 1px solid var(--border-default); border-radius: var(--r-md);
+  min-height: 32px; padding: 6px 10px; cursor: pointer;
+}
+.obs-import-panel__actions button:hover { background: var(--bg-hover); }
+.obs-import-panel__actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 /* ── Buttons ──────────────────────────────────────────────────────── */
 bim-button {
   --bim-button_bg:              var(--bg-elevated);
@@ -725,6 +737,12 @@ body.obs-fullscreen-peek .obs-ribbon { display: flex !important; }
   border: 1px solid var(--border-default, #2a2e3a); background: var(--bg-hover, #232633);
   color: var(--text-secondary, #aab2c5); font-size: 11px;
 }
+
+.obs-home__import-status {
+  position: sticky; inset-block-start: 0; z-index: 2;
+  max-width: min(100%, 40rem); max-height: 25vh; overflow: auto; overflow-wrap: anywhere;
+}
+.obs-home__import-status ul { margin: 4px 0 0; padding-inline-start: 1.5em; }
 
 .obs-home__inner {
   width: 100%;
