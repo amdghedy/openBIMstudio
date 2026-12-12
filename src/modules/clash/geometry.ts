@@ -32,6 +32,18 @@ const cacheByModel = new WeakMap<object, Map<number, Tri[] | null>>();
 /** Every live cache map, so clearTriangleCache can empty them (a WeakMap cannot be iterated). */
 const liveTriCaches = new Set<Map<number, Tri[] | null>>();
 
+/**
+ * True when a position attribute can actually be read on the CPU: a plain
+ * BufferAttribute keeps its array, an interleaved one keeps it on its data
+ * buffer, and a GPU-only one keeps neither.
+ */
+function positionIsReadable(attr: any): boolean {
+  if (!attr) return false;
+  if (attr.array && typeof attr.count === "number" && attr.count > 0) return true;
+  if (attr.isInterleavedBufferAttribute && attr.data?.array) return true;
+  return false;
+}
+
 function getIdRanges(mesh: any): Map<number, { start: number; end: number }> | null {
   const cands: any[] = [mesh.geometry?.userData, mesh.userData, mesh];
   const keys = ["idRanges", "idsRanges", "idMap", "ranges"];
@@ -87,6 +99,13 @@ export function getElementTriangles(modelObj: any, localId: number): Tri[] | nul
     if (!obj?.isMesh) return;
     const geo = obj.geometry;
     if (!geo?.attributes?.position) return;
+    // Fragments 3.x leaves a GPU-only position attribute behind once the tile
+    // is uploaded: the object is there, its CPU array is not, and reading it
+    // throws inside getX ("Cannot read properties of undefined (reading '0')")
+    // before a single triangle is built. There is nothing to read from this
+    // mesh, so skip it here and let the caller ask the model's own geometry
+    // API - the walk must never throw on a healthy model.
+    if (!positionIsReadable(geo.attributes.position)) return;
 
     const ranges = getIdRanges(obj);
     const pos = geo.attributes.position as THREE.BufferAttribute;
@@ -479,6 +498,7 @@ export function getElementTrianglesExact(modelObj: any, localId: number): Tri[] 
     if (!obj?.isMesh) return;
     const geo = obj.geometry;
     if (!geo?.attributes?.position) return;
+    if (!positionIsReadable(geo.attributes.position)) return;
 
     const ranges = getIdRanges(obj);
     const pos = geo.attributes.position as THREE.BufferAttribute;
