@@ -57,7 +57,8 @@ t("the read path is a typed feature entry, not a new window global", () => {
 t("the diagnostic reports why geometry is missing, per model", () => {
   const fn = at(panel, "export async function getPlanDiag(sampleSize = 8): Promise<PlanDiag> {");
   const body = panel.slice(fn, fn + 3200);
-  assert.ok(/objectChildren: model\?\.object\?\.children\?\.length \?\? 0/.test(body), "reports whether the model object has children");
+  assert.ok(/objectChildren: kids\.length/.test(body), "reports whether the model object has children");
+  assert.ok(/const kids: any\[\] = model\?\.object\?\.children \?\? \[\]/.test(body), "from the object's own children");
   assert.ok(/getItemsIdsWithGeometry/.test(body), "asks the worker how many items exist");
   assert.ok(/getElementTriangles\(model\.object, ids\[i\]\)/.test(body), "probes the same call the plan makes");
   assert.ok(/getNoTriangleReason\(model\.object, ids\[i\]\)/.test(body), "records why an item had none");
@@ -68,6 +69,9 @@ t("the diagnostic reports why geometry is missing, per model", () => {
   assert.ok(/diag: getPlanDiag/.test(panel), "reachable through the same feature entry");
   assert.ok(/importBusy: importing\.length > 0/.test(panel), "reports whether an import is still in flight");
   assert.ok(/lastImportPhases/.test(panel), "from the importer's own phase log");
+  assert.ok(/errors: Record<string, number>/.test(panel), "records errors the reason recorder never sees");
+  assert.ok(/firstIds/.test(panel) && /firstProbeId/.test(panel), "reports the ids asked for and the ids the worker holds");
+  assert.ok(/childKinds/.test(panel), "and what kind of children the walk actually met");
 });
 
 console.log(`\nplan-stats-accessor: ${n} passed, 0 failed`);

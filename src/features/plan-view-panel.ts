@@ -6504,11 +6504,20 @@ export interface PlanDiagModel {
   modelId: string;
   hasObject: boolean;
   objectChildren: number;
+  /** Kind of the first few children: type, whether it is a mesh, whether it has
+   *  a position attribute. Tells a shallow walk over groups from a real mesh. */
+  childKinds: string[];
   items: number;
+  /** The first ids the worker reports, to compare with the id we ask for. */
+  firstIds: number[];
+  /** The first id this diag asked getElementTriangles about. */
+  firstProbeId: number | null;
   sampled: number;
   withTriangles: number;
   withoutTriangles: number;
   reasons: Record<string, number>;
+  /** Errors thrown by getElementTriangles, which the reason recorder never sees. */
+  errors: Record<string, number>;
 }
 
 export interface PlanDiag {
@@ -6545,19 +6554,26 @@ export async function getPlanDiag(sampleSize = 8): Promise<PlanDiag> {
   }
   if (list && typeof list[Symbol.iterator] === "function") {
     for (const [modelId, model] of list as Iterable<[string, any]>) {
+      const kids: any[] = model?.object?.children ?? [];
       const entry: PlanDiagModel = {
         modelId: String(modelId),
         hasObject: !!model?.object,
-        objectChildren: model?.object?.children?.length ?? 0,
+        objectChildren: kids.length,
+        childKinds: kids.slice(0, 6).map((c: any) =>
+          `${c?.type ?? "?"}${c?.isMesh ? "/mesh" : ""}${c?.geometry?.attributes?.position ? "/pos" : ""}${c?.children?.length ? `/kids:${c.children.length}` : ""}`),
         items: 0,
+        firstIds: [],
+        firstProbeId: null,
         sampled: 0,
         withTriangles: 0,
         withoutTriangles: 0,
         reasons: {},
+        errors: {},
       };
       try {
         const ids: number[] = (await model.getItemsIdsWithGeometry?.()) ?? [];
         entry.items = ids.length;
+        entry.firstIds = ids.slice(0, 5);
         // Stride across the whole list, never the first N: if ranges are missing
         // per item, the leading items can all look healthy while the rest are
         // empty. Then add the largest element by box volume, which is the one
@@ -6581,10 +6597,15 @@ export async function getPlanDiag(sampleSize = 8): Promise<PlanDiag> {
         for (const i of probes) {
           if (!ids[i]) continue;
           entry.sampled++;
+          if (entry.firstProbeId === null) entry.firstProbeId = ids[i];
           let tris: any = null;
           try {
             tris = getElementTriangles(model.object, ids[i]);
-          } catch {
+          } catch (err: any) {
+            // A throw inside the walk never reaches the reason recorder, so it
+            // lands as "unknown" - record it here, it is the whole answer.
+            const key = `${err?.name ?? "Error"}: ${String(err?.message ?? err).slice(0, 120)}`;
+            entry.errors[key] = (entry.errors[key] ?? 0) + 1;
             tris = null;
           }
           if (tris && tris.length) entry.withTriangles++;
