@@ -92,6 +92,11 @@ export async function setupViewer() {
     model.useCamera(world.camera.three);
     world.scene.three.add(model.object);
     await fragments.core.update(true);
+    // A model arriving in the scene is a model-level change, not an authored
+    // edit: an imported IFC never fires the authoring signal, so the open plan
+    // kept showing the previous model (or an empty sheet) after an import.
+    // Anything that projects the model reads this.
+    try { window.dispatchEvent(new CustomEvent("obs-models-changed")); } catch { /* */ }
   });
   fragments.core.models.materials.list.onItemSet.add(({ value: material }) => {
     if (!("isLodMaterial" in material && (material as any).isLodMaterial)) {

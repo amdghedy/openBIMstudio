@@ -1,0 +1,106 @@
+{
+  "schema": "IFC4",
+  "classes": [
+    {
+      "name": "IFCAPPLICATION",
+      "count": 1
+    },
+    {
+      "name": "IFCAXIS2PLACEMENT2D",
+      "count": 400
+    },
+    {
+      "name": "IFCAXIS2PLACEMENT3D",
+      "count": 404
+    },
+    {
+      "name": "IFCBUILDING",
+      "count": 1
+    },
+    {
+      "name": "IFCBUILDINGSTOREY",
+      "count": 1
+    },
+    {
+      "name": "IFCCARTESIANPOINT",
+      "count": 401
+    },
+    {
+      "name": "IFCDIRECTION",
+      "count": 400
+    },
+    {
+      "name": "IFCEXTRUDEDAREASOLID",
+      "count": 400
+    },
+    {
+      "name": "IFCGEOMETRICREPRESENTATIONCONTEXT",
+      "count": 1
+    },
+    {
+      "name": "IFCGEOMETRICREPRESENTATIONSUBCONTEXT",
+      "count": 1
+    },
+    {
+      "name": "IFCLOCALPLACEMENT",
+      "count": 403
+    },
+    {
+      "name": "IFCORGANIZATION",
+      "count": 1
+    },
+    {
+      "name": "IFCOWNERHISTORY",
+      "count": 1
+    },
+    {
+      "name": "IFCPERSON",
+      "count": 1
+    },
+    {
+      "name": "IFCPERSONANDORGANIZATION",
+      "count": 1
+    },
+    {
+      "name": "IFCPRODUCTDEFINITIONSHAPE",
+      "count": 400
+    },
+    {
+      "name": "IFCPROJECT",
+      "count": 1
+    },
+    {
+      "name": "IFCRECTANGLEPROFILEDEF",
+      "count": 400
+    },
+    {
+      "name": "IFCRELAGGREGATES",
+      "count": 3
+    },
+    {
+      "name": "IFCRELCONTAINEDINSPATIALSTRUCTURE",
+      "count": 1
+    },
+    {
+      "name": "IFCSHAPEREPRESENTATION",
+      "count": 400
+    },
+    {
+      "name": "IFCSITE",
+      "count": 1
+    },
+    {
+      "name": "IFCSIUNIT",
+      "count": 4
+    },
+    {
+      "name": "IFCUNITASSIGNMENT",
+      "count": 1
+    },
+    {
+      "name": "IFCWALL",
+      "count": 400
+    }
+  ],
+  "geomHash": "0bd0dd9d7d38b0a0"
+}

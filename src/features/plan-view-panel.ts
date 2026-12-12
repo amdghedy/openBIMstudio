@@ -7394,6 +7394,16 @@ try {
     void regenerate();
   });
 
+  // An imported model is not an authored edit: it arrives through the
+  // fragments list, which fires obs-models-changed, never onAuthoringChange.
+  // Without this the plan after an import showed the model the person had
+  // before, or an empty sheet — worse than a slow plan, because it reads as a
+  // failed import. Coalesced the same way as authored edits.
+  window.addEventListener("obs-models-changed", () => {
+    if (!isPlanViewVisible()) return;
+    planLiveSync.notify();
+  });
+
   ctx.features.planView = {
     toggle: togglePlanView,
     isVisible: isPlanViewVisible,

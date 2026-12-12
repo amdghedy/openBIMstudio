@@ -37,6 +37,7 @@ import { refreshModelSelectionUI } from "./clash";
 import { uiAlert, notify } from "../core/notify";
 import { fmtNumber } from "../core/region";
 import { pauseRenderLoop } from "../core/renderer-lifecycle";
+import { clearTriangleCache } from "../modules/clash/geometry";
 
 // Injected by vite.config.ts (define) from node_modules/web-ifc/package.json.
 // The WASM is served from /web-ifc/<version>/ so a build can never be paired
@@ -1662,6 +1663,16 @@ async function runTask(t: ImportTask) {
     // back after a reload.
     await ctx.fragments.core.load(fragBytes.slice(), { modelId });
     fragLoadMs = performance.now() - fragLoadT0;
+    // The plan may have asked this model for triangles while it was still
+    // arriving; drop whatever it cached so the next regeneration reads the
+    // scene graph that now exists instead of the empty one it saw.
+    clearTriangleCache();
+    // The fragments list fires obs-models-changed when the model is added, which
+    // is before its meshes reach the scene graph - a plan that regenerates on
+    // that signal alone can ask for triangles too early and draw box footprints.
+    // Announce the model again now that it is loaded, so the plan has a second
+    // chance at the geometry it could not read the first time.
+    notifyModelsChanged();
 
     registerModel(modelId);
 
@@ -1938,6 +1949,8 @@ export async function loadFragFiles(files: FileList | File[]) {
         catch { id = modelId; }
 
         await ctx.fragments.core.load(buffer, { modelId: id });
+        clearTriangleCache();
+        notifyModelsChanged();
         registerModel(id);
 
         // Same treatment as the IFC path: the drawable-item count is a worker
@@ -2499,6 +2512,22 @@ export function loadIfcFiles(files: FileList | File[]) {
     }
     enqueueIfc(expanded);
   })();
+}
+
+/**
+ * Tell the rest of the app that the model list changed.
+ *
+ * The fragments list fires its own signal when a model is added, which happens
+ * before the model's meshes are in the scene graph. Anything that reads geometry
+ * - the plan above all - needs a second signal once loading has finished, or it
+ * gets one early look at an empty scene graph and draws bounding-box footprints.
+ */
+function notifyModelsChanged(): void {
+  try {
+    window.dispatchEvent(new CustomEvent("obs-models-changed"));
+  } catch {
+    /* non-browser context */
+  }
 }
 
 export function pickFiles(
