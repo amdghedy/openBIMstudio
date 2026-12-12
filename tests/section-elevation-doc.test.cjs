@@ -83,7 +83,7 @@ t("window → sill + head slices, slivers dropped", () => {
 
 // ── cutWallPieces ────────────────────────────────────────────────────────
 const BRICK = { pattern: "brick", color: poche.PATTERN_TINT ? poche.PATTERN_TINT.brick : "#e7ded6" };
-const SOLID = { pattern: null, color: "#c9cfd6" };
+const SOLID = { pattern: null, color: "#6b7280" };
 
 t("solid wall cut: outline + brick hatch, no fill on outline", () => {
   const es = m.cutWallPieces({
@@ -108,7 +108,7 @@ t("generic wall cut: single opaque solid-poche rect", () => {
   });
   assert.strictEqual(es.length, 1);
   assert.strictEqual(es[0].kind, "polyline");
-  assert.strictEqual(es[0].fill.color, "#c9cfd6");
+  assert.strictEqual(es[0].fill.color, "#6b7280");
   assert.strictEqual(es[0].fill.opacity, 1);
 });
 t("cut through a door: lintel above, open passage, reveal lines", () => {
@@ -238,7 +238,7 @@ t("styleForNames: material signal, type fallback, solid fallback", () => {
   assert.strictEqual(m.styleForNames("column", "Column", "", "").pattern, "concrete");
   const generic = m.styleForNames("wall", "Wall", "", "");
   assert.strictEqual(generic.pattern, null);
-  assert.strictEqual(generic.color, "#c9cfd6");
+  assert.strictEqual(generic.color, "#6b7280");
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

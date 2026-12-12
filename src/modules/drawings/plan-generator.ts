@@ -18,7 +18,8 @@ import { transitionOutlineSegments, unionOutlineSegments, capOutlineSegments, fi
 import * as THREE from "three";
 import { ctx } from "../../core/context";
 import { fmtLength } from "../../core/units";
-import { getElementTriangles } from "../clash/geometry";
+import { getElementTriangles, modelHasItemRanges } from "../clash/geometry";
+import { extractElementGeometry } from "../native-twin/geometry-extract";
 import {
   getElements,
   getGrids,
@@ -42,6 +43,10 @@ import {
   type ViewRangePlanes,
 } from "./plan-view-range";
 import { applyCropToPlanGeometry } from "./plan-crop";
+import { dropSegmentsInsideFills, fragmentCutFills, joinOutlineSegments, projectedBoundaryEdges, triSetSignature } from "./plan-fragment-fill";
+
+/** Storey height assumed for a linear element that declares none (an imported wall). */
+const DEFAULT_LINEAR_HEIGHT = 3;
 
 const EDGE_ROUND = 1000; // 1 mm dedup
 const MIN_EDGE_LEN = 0.005; // 5 mm — kill degenerate projections
@@ -159,6 +164,15 @@ export async function generatePlanView(
   let mi = 0;
   let fragmentElements = 0;
   let fragmentEdgeCount = 0;
+  let fragmentFillCount = 0;
+  let fragmentOpenChains = 0;
+  let fragmentDuplicateItems = 0;
+  let fragmentNoGeometry = 0;
+  let fragmentApiGeometry = 0;
+  let fragmentSceneGeometry = 0;
+  let fragmentInteriorEdges = 0;
+  let fragmentCoveredEdges = 0;
+  let fragmentJoinedEdges = 0;
   for (const [modelId, model] of ctx.fragments.list) {
     mi++;
     opts.onProgress?.({ phase: `Model: ${modelId}`, current: mi, total: ctx.fragments.list.size });
@@ -177,6 +191,16 @@ export async function generatePlanView(
       model.object.updateMatrixWorld(true);
     } catch { /* */ }
     const mw: THREE.Matrix4 = model.object.matrixWorld?.clone?.() ?? new THREE.Matrix4();
+    // Fragments merges many elements into one tile mesh and leaves no per-element
+    // index ranges on it. The walk then answers "this element is the whole mesh"
+    // for every id, which drew one element carrying the entire model: every bay
+    // got a diagonal and every member a doubled outline. When the ranges are
+    // missing the walk cannot answer, so each element is asked for its own
+    // geometry instead.
+    const sceneHasRanges = modelHasItemRanges(model.object);
+    // Per model, never across models: two models can legitimately hold identical
+    // geometry (the same wall imported twice) and both must still draw.
+    const seenTriSets = new Set<string>();
 
     for (let i = 0; i < ids.length; i++) {
       if (opts.signal?.cancelled) break;
@@ -188,44 +212,124 @@ export async function generatePlanView(
       // Quick reject: box outside the cut band
       if (world.max.y < bandLow || world.min.y > bandHigh) continue;
 
-      fragmentElements++;
-
       let tris: any[] | null = null;
-      try {
-        tris = getElementTriangles(model.object, ids[i]);
-      } catch {
-        tris = null;
+      if (sceneHasRanges) {
+        try {
+          tris = getElementTriangles(model.object, ids[i]);
+        } catch {
+          tris = null;
+        }
       }
 
+      // Fragments 3.x keeps element geometry in tile samples, and the viewport
+      // meshes it uploads carry GPU-only position attributes with no CPU array
+      // once the upload lands. The walk above then finds nothing for a model
+      // that is completely intact, and every element was drawn as its bounding
+      // box. Ask the model's own geometry API before calling the element empty:
+      // that is where its triangles actually live, and it is the same extractor
+      // the Native Twin conversion uses.
+      let fromApi = false;
       if (!tris || !tris.length) {
+        const api = await extractElementGeometry(model, ids[i], String(modelId), { quiet: true });
+        if (api.ok && api.tris.length) {
+          tris = api.tris;
+          fromApi = true;
+          fragmentApiGeometry++;
+        }
+      }
+      if (tris && tris.length && !fromApi) fragmentSceneGeometry++;
+
+      if (!tris || !tris.length) {
+        fragmentElements++;
+        // Counted: a model whose geometry has not reached the scene graph yet
+        // answers "no triangles" for every item, and the caller uses this to
+        // know the drawing is a set of footprints rather than a real plan.
+        fragmentNoGeometry++;
         // Fallback — footprint of the bounding box
         emitBoxFootprint(world, pushSeg, "cut");
         continue;
       }
 
-      for (const t of tris) {
+      // A merged mesh with no per-element index ranges makes getElementTriangles
+      // return the whole mesh for every item id, so the same triangles would be
+      // chained and filled once per item — items x elements work and poche
+      // polygons stacked on each other. Signature the set and skip a repeat.
+      // The skip is counted, not silent: a guard that drops work invisibly is
+      // how the next duplication hides.
+      const triSig = triSetSignature(tris);
+      if (seenTriSets.has(triSig)) {
+        fragmentDuplicateItems++;
+        continue;
+      }
+      seenTriSets.add(triSig);
+
+      fragmentElements++;
+
+      // Cut-plane poche: an imported wall reads as a cut solid only when the
+      // plane's cross-section is filled, not just its triangulation drawn.
+      // Loops are chained per element here, never across elements, so two
+      // touching walls stay two filled shapes.
+      const cutFill = fragmentCutFills(tris, { cutY: cutElevation, bandLow, bandHigh });
+      fragmentOpenChains += cutFill.openChains;
+      if (cutFill.outline.length) {
+        for (const [x1, z1, x2, z2] of cutFill.outline) pushSeg({ x1, z1, x2, z2, kind: "cut" });
+        const cutStyle = pocheStyleFor("wall");
+        for (const points of cutFill.fills) {
+          pushFill({ points, color: cutStyle.color, pattern: cutStyle.pattern });
+          fragmentFillCount++;
+        }
+      }
+      // Where every loop closed, the crossing triangles' own edges are the
+      // triangulation, not the wall: the loop outline above is the wall.
+      const skipCrossingEdges = cutFill.outline.length > 0 && cutFill.openChains === 0;
+
+      // Only the boundary of the projected surface is a line in the drawing.
+      // An edge two triangles share is their tessellation - the bay diagonals
+      // and the doubled outlines came from stroking those - so it is counted
+      // and dropped here instead of being drawn.
+      // Where the element produced a cut fill, its own outline is the drawing:
+      // stroking the projected triangle boundaries as well put a second line a
+      // hair outside the fill with the page showing through the gap.
+      const projected = cutFill.outline.length ? { boundary: [], interior: 0 } : projectedBoundaryEdges(tris, (t) => {
         const y0 = t[1], y1 = t[4], y2 = t[7];
         const minY = Math.min(y0, y1, y2);
         const maxY = Math.max(y0, y1, y2);
-        if (maxY < bandLow || minY > bandHigh) continue;
-
-        const verts = [
-          [t[0], t[1], t[2]],
-          [t[3], t[4], t[5]],
-          [t[6], t[7], t[8]],
-        ];
-        for (let e = 0; e < 3; e++) {
-          const a = verts[e];
-          const b2 = verts[(e + 1) % 3];
-          const k = edgeKey(a[0], a[2], b2[0], b2[2]);
-          if (edgeSeen.has(k)) continue;
-          edgeSeen.add(k);
-          fragmentEdgeCount++;
-          pushSeg({ x1: a[0], z1: a[2], x2: b2[0], z2: b2[2], kind: "cut" });
-        }
+        if (maxY < bandLow || minY > bandHigh) return false;
+        if (skipCrossingEdges && minY < cutElevation && maxY > cutElevation) return false;
+        return true;
+      });
+      fragmentInteriorEdges += projected.interior;
+      for (const e of projected.boundary) {
+        const k = edgeKey(e.x1, e.z1, e.x2, e.z2);
+        // Another element of this model may already have drawn this line.
+        if (edgeSeen.has(k)) continue;
+        edgeSeen.add(k);
+        fragmentEdgeCount++;
+        pushSeg({ x1: e.x1, z1: e.z1, x2: e.x2, z2: e.z2, kind: "cut" });
       }
     }
     await new Promise((r) => setTimeout(r, 0));
+  }
+
+  // The junction: one band's cross-section outline runs through the other
+  // band's fill, which is what made the crossings read as a small checkerboard.
+  // Anything covered by a fill is not a line in the drawing.
+  {
+    const filtered = dropSegmentsInsideFills(segments, fills, "cut");
+    if (filtered.dropped) {
+      segments.length = 0;
+      segments.push(...filtered.kept);
+      fragmentCoveredEdges = filtered.dropped;
+    }
+    // Touching elements each end their own outline at the other's edge, so a
+    // line that should run the length of a wall is stroked in pieces and shows
+    // a hairline break at every join. Collinear runs become one stroke.
+    const joined = joinOutlineSegments(segments, "cut");
+    if (joined.joined) {
+      segments.length = 0;
+      segments.push(...joined.segments);
+      fragmentJoinedEdges = joined.joined;
+    }
   }
 
   // ── 3. Grid lines ────────────────────────────────────────────────────
@@ -253,14 +357,11 @@ export async function generatePlanView(
     });
   }
 
-  // ── 4. Level text annotation ─────────────────────────────────────────
-  texts.push({
-    x: 0, z: 0,
-    text: `${opts.levelName}  (+${fmtLength(opts.levelElevation)})`,
-    kind: "level",
-    anchor: "start",
-    size: 0.5,
-  });
+  // ── 4. Level annotation ──────────────────────────────────────────────
+  // The level is named in the panel's own tag line under the drawing
+  // ("Plan: <level> · Cut +<height>"), which is placed outside the extents by the
+  // panel that owns the sheet. A second copy at the plan origin sat on top of
+  // the geometry - half on the poché, half off it - and said the same thing.
 
   // ── 4b. Crop (R14): the crop region clips the model, not just the
   // picture. Segments/fills are clipped to the boundary, arcs survive
@@ -302,6 +403,15 @@ export async function generatePlanView(
       fragmentElements,
       segments: segments.length,
       fragmentEdgeCount,
+      fragmentFills: fragmentFillCount,
+      fragmentOpenChains,
+      fragmentDuplicateItems,
+      fragmentNoGeometry,
+      fragmentApiGeometry,
+      fragmentSceneGeometry,
+      fragmentInteriorEdges,
+      fragmentCoveredEdges,
+      fragmentJoinedEdges,
     },
   };
 }
@@ -418,7 +528,17 @@ function emitAuthoredSymbol(
   // and a wall whose base sits just above the cut is OVERHEAD. "hidden"
   // covers elements outside the view-range volume and bands the caller
   // suppressed via includeOverhead / includeBelow: emit nothing for them.
-  const elevKind = classifyElevation(elev, p.height ?? 0, planes, rangeFlags);
+  // A linear element with no declared height is still a solid in plan: an
+  // imported IFC wall carries its footprint but not always a height, and with
+  // height 0 it classified as BELOW, so it drew as two light outlines with no
+  // poche - a wall that reads as a wireframe. Fall back to a storey height so
+  // the cut plane passes through it, which is what the element is.
+  const isLinear = el.type === "wall" || el.type === "beam" || el.type === "strip" ||
+    el.type === "duct" || el.type === "pipe" || el.type === "cable-tray" ||
+    el.type === "conduit" || el.type === "mline" || el.type === "brace" ||
+    el.type === "truss";
+  const height = p.height ?? (isLinear ? DEFAULT_LINEAR_HEIGHT : 0);
+  const elevKind = classifyElevation(elev, height, planes, rangeFlags);
   if (elevKind === "hidden") return;
   // R7+R10 seam: opening symbols only know cut/overhead/below
   // (plan-openings.ts) — a BEYOND host draws its openings with the below

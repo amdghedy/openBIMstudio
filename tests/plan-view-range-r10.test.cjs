@@ -162,7 +162,7 @@ const store = read("src/modules/views/store.ts");
 const planTypes = read("src/modules/drawings/plan-types.ts");
 
 pin("generator: resolves planes via resolveViewRangePlanes", /resolveViewRangePlanes\(opts\.levelElevation, opts\.cutHeight/, generator);
-pin("generator: classifies by cut-plane intersection", /classifyElevation\(elev, p\.height \?\? 0, planes, rangeFlags\)/, generator);
+pin("generator: classifies by cut-plane intersection", /classifyElevation\(elev, height, planes, rangeFlags\)/, generator);
 pin("generator: hidden elements emit nothing", /if \(elevKind === "hidden"\) return;/, generator);
 t("generator: old +0.05 tolerance expression is gone", () => {
   assert.ok(!/elev > cutElevation \+ 0\.05/.test(generator), "legacy classification still present");
@@ -172,7 +172,7 @@ pin("generator: column/footing poché only when CUT", /\(el\.type === "column" \
 pin("types: PlanLineKind includes beyond", /"beyond"\s+\/\/ element below Bottom but at\/above View Depth/, planTypes);
 pin("adapter: Beyond has its own line style", /beyond:\s+stroke\("#b6bcc8", 0\.12, \[0\.4, 1\.0\]\)/, adapter);
 pin("adapter: beyond segments route to the below layer", /seg\.kind === "below" \|\| seg\.kind === "beyond"\) scene\.layers\.below\.push\(entity\)/, adapter);
-pin("panel: Beyond style in the main-canvas STYLE table", /beyond:\s+\{ stroke: "#c3c8d0", width: 0\.7, dash: "2 5" \}/, panel);
+pin("panel: Beyond style in the main-canvas STYLE table", /beyond:\s+\{ stroke: "#c3c8d0", width: 0\.4, dash: "2 5" \}/, panel);
 pin("panel: Revit defaults Top 2.3 / View Depth 0", /let planViewRangeTop = 2\.3;\nlet planViewRangeDepth = 0;/, panel);
 pin("panel: main regenerate path passes the view-range offsets", /viewRangeTop: planViewRangeTop,\n\s+viewRangeBottom: planViewRangeBottom,\n\s+viewDepth: planViewRangeDepth,/, panel);
 t("store: all three seeded plan defaults are Revit's (Top 2.3, Bottom 0, Depth 0)", () => {

@@ -288,6 +288,7 @@ export async function extractElementGeometry(
   model: any,
   localId: number,
   modelId = "?",
+  opts: { quiet?: boolean } = {},
 ): Promise<ExtractResult> {
   const empty = (reason: ExtractFailureReason, detail: string, path = "none"): ExtractResult => ({
     ok: false,
@@ -309,7 +310,7 @@ export async function extractElementGeometry(
       const ids: number[] = await model.getItemsIdsWithGeometry();
       hasGeomFlag = Array.isArray(ids) && ids.includes(localId);
       if (hasGeomFlag === false) {
-        console.info(
+        if (!opts.quiet) console.info(
           `[native-twin] localId ${localId} not in getItemsIdsWithGeometry (${ids?.length ?? 0} geometric items)`,
         );
       }
@@ -326,7 +327,7 @@ export async function extractElementGeometry(
     if (built?.tris.length) {
       let vertexCount = 0;
       for (const m of api.meshes) vertexCount += Math.floor((m.positions?.length ?? 0) / 3);
-      console.info(
+      if (!opts.quiet) console.info(
         `[native-twin] extracted ${modelId}/${localId} via ${api.path}: ${built.tris.length} tris, ${api.meshes.length} mesh(es)`,
       );
       return {
@@ -347,7 +348,7 @@ export async function extractElementGeometry(
   // Path B — exclusive single-item viewport tiles (real mesh, not a box)
   const tileHit = extractViaSingleItemTiles(model, localId);
   if (tileHit?.tris.length) {
-    console.info(
+    if (!opts.quiet) console.info(
       `[native-twin] extracted ${modelId}/${localId} via ${tileHit.path}: ${tileHit.tris.length} tris`,
     );
     return {
@@ -378,7 +379,7 @@ export async function extractElementGeometry(
         }
       }
       if (!box.isEmpty()) {
-        console.info(
+        if (!opts.quiet) console.info(
           `[native-twin] extracted ${modelId}/${localId} via ${path}: ${tris.length} tris`,
         );
         return {
@@ -401,7 +402,7 @@ export async function extractElementGeometry(
       ? `Element ${localId} is not listed in getItemsIdsWithGeometry for model ${modelId}; no exclusive tile mesh and no idRanges mapping were found.`
       : `All geometry retrieval paths returned empty for ${modelId} / ${localId}. Checked getItemsGeometry, single-item tiles, and viewport idRanges.`;
 
-  console.warn(`[native-twin] ${detail}`);
+  if (!opts.quiet) console.warn(`[native-twin] ${detail}`);
   return empty(reason, detail, "exhausted");
 }
 

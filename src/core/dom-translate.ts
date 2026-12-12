@@ -80,6 +80,8 @@ const COUNT_KEYS: Record<string, string> = {
   "element(s)": "counts.elements",
   "selected": "counts.selected",
   "authored selected": "counts.authoredSelected",
+  // The 2D canvas right-click menu header: "3 OBJECT(S) SELECTED".
+  "OBJECT(S) SELECTED": "counts.objectsSelected",
 };
 
 function tryNumTemplate(text: string): string | null {
@@ -254,6 +256,20 @@ export function domLangFromLocale(locale: string): string {
 export function domT(text: string): string {
   if (current === "en" || !dict) return text;
   const hit = dict[text];
+  return hit && hit !== text ? hit : text;
+}
+
+/**
+ * Translate one string against a named language's dictionary, without reading
+ * the module's shared current/dict state. Surfaces that compose text from a
+ * word plus decoration need this: the shared state is swapped by a listener on
+ * the same event that asks them to redraw, and listener order decides whether
+ * they read the old language or the new one.
+ */
+export function domTIn(code: string, text: string): string {
+  const d = DICTS[code];
+  if (!d) return text;
+  const hit = d[text];
   return hit && hit !== text ? hit : text;
 }
 

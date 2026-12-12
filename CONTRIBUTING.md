@@ -114,6 +114,21 @@ reproduction steps, and browser console output (look for
 issues, a minimal file that reproduces it — or the smallest anonymized
 fragment of one.
 
+## Translating UI strings
+
+Two mechanisms, and the choice matters. Strings that live in the key
+catalogues (`src/locales/*.json`) go through `t()` from `src/core/i18n`, which
+needs the locale catalogues booted — true in the app, not true in a module's
+own unit test. Strings that a module composes at runtime, or that are plain
+English literals in the DOM, go through `domT()` from
+`src/core/dom-translate`, which returns its input when no dictionary is
+loaded. **A module with its own unit test uses `domT`, not the key service**,
+or its English assertions break the moment the line is translated.
+
+Composed lines glue words through `domT` around the values that must not
+change (file names, counts, units, command names), so the sentence reads
+Arabic and the values stay as they are.
+
 ## Code of conduct
 
 See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).

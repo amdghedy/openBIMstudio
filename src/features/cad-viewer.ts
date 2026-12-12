@@ -1,4 +1,5 @@
 import { exportConstraints, verifyConstraints } from "../modules/cad-viewer/constraint-store";
+import { domT } from "../core/dom-translate";
 import { registerDirtyCheck } from "../core/dirty-registry"; registerDirtyCheck(() => tabs.some((t) => t.engine.isDirty()));
 import { registerEscapeScope } from "../core/escape-all";
 /**
@@ -3554,7 +3555,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     c.fillText(text1, cp.x + xOffset + 7, cp.y + yOffset + 14);
     if (text2) {
       c.fillStyle = "#cbd5e1";
-      c.fillText(text2, cp.x + xOffset + 7, cp.y + yOffset + 28);
+      c.fillText(domT(text2), cp.x + xOffset + 7, cp.y + yOffset + 28);
     }
     c.restore();
   }
@@ -4777,7 +4778,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
   function eraseSelected(): void {
     if (!sel.size) {
-      logCmd("Command: ERASE — 0 found");
+      logCmd(`Command: ERASE — ${domT("0 found")}`);
       return;
     }
     const fixedSel = [...sel].map((i) => ents[i]).filter((e): e is DxfEntity => !!e && fixedEnts.has(e));
@@ -5150,7 +5151,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     }
     const picked = new Set([...sel].map((i) => ents[i]).filter((e): e is DxfEntity => !!e));
     if (!picked.size) {
-      logCmd("DRAWORDER: 0 found.");
+      logCmd(`DRAWORDER: ${domT("0 found.")}`);
       return;
     }
     const orderBefore = ents.slice();
@@ -5935,12 +5936,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (!mod) return;
     if (mod.stage === "select") {
       if (!sel.size) {
-        logCmd("0 found");
+        logCmd(domT("0 found"));
         return;
       }
       mod.ghostOf = [...sel];
       mod.stage = "base";
-      logCmd(`${sel.size} found`);
+      logCmd(`${sel.size} ${domT("found")}`);
       logCmd(modPrompt());
     } else if (mod.stage === "second" && (mod.kind === "copy" || mod.kind === "paste")) {
       const wasPaste = mod.kind === "paste";
@@ -5965,7 +5966,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (had) {
       setTool("select");
       multipleMode = false; // pack
-      logCmd("*Cancel*");
+      logCmd(domT("*Cancel*"));
       draw();
     }
   }
@@ -6304,7 +6305,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       return;
     }
     polyNextW.end = v;
-    logCmd(`PLINE: next segment width ${fmt(polyNextW.start)} → ${fmt(polyNextW.end)}.`);
+    logCmd(`${domT("PLINE: next segment width")} ${fmt(polyNextW.start)} → ${fmt(polyNextW.end)}.`);
     showAcadPrompt();
   }
 
@@ -6340,7 +6341,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     rectChamfer = { d1: rectChamfer?.d1 ?? 0, d2: v };
     rectFillet = null;
     pendingNumeric = null;
-    logCmd(`RECT: chamfer distances = ${fmt(rectChamfer.d1)} × ${fmt(rectChamfer.d2)}.`);
+    logCmd(`${domT("RECT: chamfer distances =")} ${fmt(rectChamfer.d1)} × ${fmt(rectChamfer.d2)}.`);
     showAcadPrompt();
   }
   function onRectFilletTyped(v: number): void {
@@ -6367,7 +6368,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     }
     rectElevation = v;
     pendingNumeric = null;
-    logCmd(`RECT: elevation = ${fmt(v)}.`);
+    logCmd(`${domT("RECT: elevation =")} ${fmt(v)}.`);
     showAcadPrompt();
   }
   function onRectThicknessTyped(v: number): void {
@@ -6380,7 +6381,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     }
     rectThickness = v;
     pendingNumeric = null;
-    logCmd(`RECT: thickness = ${fmt(v)}.`);
+    logCmd(`${domT("RECT: thickness =")} ${fmt(v)}.`);
     showAcadPrompt();
   }
   function onRectWidthTyped(v: number): void {
@@ -6421,7 +6422,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     rectArea = { area: rectAreaPending, length: v };
     rectAreaAwaitingDim = false;
     pendingNumeric = null;
-    logCmd(`RECT: rectangle area = ${fmt(rectArea.area)}, length = ${fmt(v)} (width ${fmt(rectArea.area / v)}).`);
+    logCmd(`${domT("RECT: rectangle area =")} ${fmt(rectArea.area)}, ${domT("length =")} ${fmt(v)} (${domT("width")} ${fmt(rectArea.area / v)}).`);
     showAcadPrompt();
   }
   function onRectAreaWidthTyped(v: number): void {
@@ -6435,7 +6436,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     rectArea = { area: rectAreaPending, width: v };
     rectAreaAwaitingDim = false;
     pendingNumeric = null;
-    logCmd(`RECT: rectangle area = ${fmt(rectArea.area)}, width = ${fmt(v)} (length ${fmt(rectArea.area / v)}).`);
+    logCmd(`${domT("RECT: rectangle area =")} ${fmt(rectArea.area)}, ${domT("width =")} ${fmt(v)} (${domT("length")} ${fmt(rectArea.area / v)}).`);
     showAcadPrompt();
   }
 
@@ -6487,7 +6488,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       case "setChamfer":
         rectChamfer = { d1: act.d1, d2: act.d2 };
         rectFillet = null;
-        logCmd(`RECT: chamfer distances = ${fmt(act.d1)} × ${fmt(act.d2)}.`);
+        logCmd(`${domT("RECT: chamfer distances =")} ${fmt(act.d1)} × ${fmt(act.d2)}.`);
         showAcadPrompt();
         return true;
       case "promptFillet":
@@ -6508,7 +6509,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         return true;
       case "setElevation":
         rectElevation = act.value;
-        logCmd(`RECT: elevation = ${fmt(act.value)}.`);
+        logCmd(`${domT("RECT: elevation =")} ${fmt(act.value)}.`);
         showAcadPrompt();
         return true;
       case "promptThickness":
@@ -6518,7 +6519,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         return true;
       case "setThickness":
         rectThickness = act.value;
-        logCmd(`RECT: thickness = ${fmt(act.value)}.`);
+        logCmd(`${domT("RECT: thickness =")} ${fmt(act.value)}.`);
         showAcadPrompt();
         return true;
       case "promptWidth":
@@ -7094,16 +7095,16 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       case "extend": {
         if (pick.stage === "edges") {
           if (hit < 0) {
-            logCmd("0 found");
+            logCmd(domT("0 found"));
             return true;
           }
           if (!pick.edges.includes(hit)) pick.edges.push(hit);
           setSel([hit], true);
-          logCmd(`1 found (${pick.edges.length} total)`);
+          logCmd(`${domT("1 found")} (${pick.edges.length} ${domT("total")})`);
           return true;
         }
         if (hit < 0) {
-          logCmd("0 found");
+          logCmd(domT("0 found"));
           return true;
         }
         const e = ents[hit];
@@ -7128,7 +7129,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       case "break": {
         if (pick.stage === "obj") {
           if (hit < 0) {
-            logCmd("0 found");
+            logCmd(domT("0 found"));
             return true;
           }
           pick.obj = hit;
@@ -7154,7 +7155,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       case "fillet":
       case "chamfer": {
         if (hit < 0) {
-          logCmd("0 found");
+          logCmd(domT("0 found"));
           return true;
         }
         pick.edges.push(hit);
@@ -7168,13 +7169,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       }
       case "join": {
         if (hit < 0) {
-          logCmd("0 found");
+          logCmd(domT("0 found"));
           return true;
         }
         if (!pick.edges.includes(hit)) {
           pick.edges.push(hit);
           setSel([hit], true);
-          logCmd(`1 found (${pick.edges.length} total)`);
+          logCmd(`${domT("1 found")} (${pick.edges.length} ${domT("total")})`);
         }
         return true;
       }
@@ -7259,7 +7260,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       case "matchlayer": {
         if (pick.stage === "edges") {
           if (hit < 0) {
-            logCmd("0 found");
+            logCmd(domT("0 found"));
             return true;
           }
           pick.srcLayer = ents[hit].layer;
@@ -7322,7 +7323,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       case "divide":
       case "measure": {
         if (hit < 0) {
-          logCmd("0 found");
+          logCmd(domT("0 found"));
           return true;
         }
         const e = ents[hit];
@@ -7355,7 +7356,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       }
       case "ddedit": {
         if (hit < 0) {
-          logCmd("0 found");
+          logCmd(domT("0 found"));
           return true;
         }
         const e = ents[hit];
@@ -7386,7 +7387,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       }
       case "layiso": {
         if (hit < 0) {
-          logCmd("0 found");
+          logCmd(domT("0 found"));
           return true;
         }
         const layerName = ents[hit].layer;
@@ -7401,7 +7402,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       }
       case "layoff": {
         if (hit < 0) {
-          logCmd("0 found");
+          logCmd(domT("0 found"));
           return true;
         }
         hidden.add(ents[hit].layer);
@@ -7414,7 +7415,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       case "laylck":
       case "layunlck": {
         if (hit < 0) {
-          logCmd("0 found");
+          logCmd(domT("0 found"));
           return true;
         }
         const layerName = ents[hit].layer;
@@ -7487,7 +7488,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           pk.con === "equal" || pk.con === "dcangular";
         if (pk.stage === "obj") {
           if (hit < 0) {
-            logCmd("0 found");
+            logCmd(domT("0 found"));
             return true;
           }
           const src = ents[hit];
@@ -7606,7 +7607,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       case "confix": {
         // FIX / UNFIX — pin or release the picked object
         if (hit < 0) {
-          logCmd("0 found");
+          logCmd(domT("0 found"));
           return true;
         }
         const src = ents[hit];
@@ -7623,7 +7624,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       }
       case "txt2mtxt": {
         if (hit < 0) {
-          logCmd("0 found");
+          logCmd(domT("0 found"));
           return true;
         }
         const src = ents[hit];
@@ -7639,7 +7640,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       }
       case "explodetext": {
         if (hit < 0) {
-          logCmd("0 found");
+          logCmd(domT("0 found"));
           return true;
         }
         const src = ents[hit];
@@ -7655,7 +7656,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       }
       case "textmask": {
         if (hit < 0) {
-          logCmd("0 found");
+          logCmd(domT("0 found"));
           return true;
         }
         const src = ents[hit];
@@ -7672,7 +7673,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       case "laymrg": {
         if (pick.stage === "obj") {
           if (hit < 0) {
-            logCmd("0 found");
+            logCmd(domT("0 found"));
             return true;
           }
           const src = ents[hit];
@@ -7707,7 +7708,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       }
       case "laydel": {
         if (hit < 0) {
-          logCmd("0 found");
+          logCmd(domT("0 found"));
           return true;
         }
         const src = ents[hit];
@@ -7813,7 +7814,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   /** EXPLODE: break selection into simpler entities (polylines → lines). */
   function explodeSelection(): void {
     if (!sel.size) {
-      logCmd("Command: EXPLODE — 0 found");
+      logCmd(`Command: EXPLODE — ${domT("0 found")}`);
       return;
     }
     const before = [...sel].map((i) => ents[i]).filter((e): e is DxfEntity => !!e);
@@ -7875,7 +7876,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         }
         const i = idx ? M.pickEntity(idx, ents, wp.x, wp.y, 10 / view.scale, pickable) : -1;
         if (i < 0) {
-          logCmd("0 found");
+          logCmd(domT("0 found"));
           return true;
         }
         offTarget = i;
@@ -7932,7 +7933,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (mod.stage === "select") {
       const i = idx ? M.pickEntity(idx, ents, wp.x, wp.y, 10 / view.scale, pickable) : -1;
       if (i >= 0) setSel([i], true);
-      else logCmd("0 found");
+      else logCmd(domT("0 found"));
       return true;
     }
     if (mod.stage === "base") {
@@ -8023,7 +8024,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
   /* ── Load Document ── */
   async function load(file: File): Promise<void> {
-    status(`Reading ${file.name}…`);
+    status(`${domT("Reading")} ${file.name}…`);
     // OpenCADStudio absorption: paint the DWG's embedded preview instantly so a
     // big drawing opens like native CAD (image first, parse runs underneath).
     previewInfo = await readDwgPreview(file).catch(() => null);
@@ -8181,7 +8182,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       setTool("select");
       showMeas();
 
-      logCmd(`Loaded: ${file.name} (${doc.entities.length} entities, ${doc.layers.length} layers, ${doc.units || "mm"})`);
+      logCmd(`${domT("Loaded:")} ${file.name} (${doc.entities.length} ${domT("entities")}, ${doc.layers.length} ${domT("layers")}, ${unitWord(doc.units)})`);
       // markSaved would overwrite session with current; only mark clean
       dirty = false;
       hooks.onDirty(false);
@@ -8944,7 +8945,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     const e = ents[selected];
     if (!e) {
       propsEl.innerHTML = doc
-        ? `<table>${row("File", name)}${row("Units", doc.units ?? "unitless")}${row(
+        ? `<table>${row("File", name)}${row("Units", unitWord(doc.units))}${row(
             "Objects",
             String(ents.length),
           )}${row("Layers", String(doc.layers.length))}${[...M.countByType(ents)]
@@ -9121,11 +9122,14 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       3,
     )}`;
 
+  /** A drawing with no declared unit is the one case where the unit is a word. */
+  const unitWord = (u?: string): string => (u && u !== "unitless" ? u : domT("unitless"));
+
   function showMeas() {
     measEl.innerHTML = results.length
       ? results.map((r) => `<div>${escapeHtml(r)}</div>`).join("") +
         `<div style="display:flex;gap:4px;margin-top:6px"><button data-r="mclr">Clear</button><button data-r="mcopy">Copy</button><button data-r="mcsv">CSV</button></div>`
-      : `<span style="color:#778">Drawing controls ready. Wheel zooms, drag pans, click selects. Type commands or pick tools.</span>`;
+      : `<span style="color:#778">${domT("Drawing controls ready. Wheel zooms, drag pans, click selects. Type commands or pick tools.")}</span>`;
     const b = measEl.querySelector<HTMLButtonElement>("[data-r=mclr]");
     if (b)
       b.onclick = () => {
@@ -10226,7 +10230,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
 
   /** drawing workspace-style command prompt for the active tool and stage. */
-  function toolPrompt(): string {
+  function toolPromptRaw(): string {
     const n = pts.length;
     switch (tool) {
       case "line":
@@ -10285,6 +10289,15 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         if (tool === "offset") return offsetPrompt() || "";
         return "";
     }
+  }
+
+  /**
+   * The point prompt under the command window. The prompts are fixed sentences
+   * per tool and stage, so the whole set goes through domT at one place: the
+   * bracketed option keys and the colon stay exactly as they are.
+   */
+  function toolPrompt(): string {
+    return domT(toolPromptRaw());
   }
 
   function showAcadPrompt(msg?: string): void {
@@ -10834,7 +10847,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         if (pts.length === 2) {
           const pair = AcadParity.mlinePair(pts[0], pts[1], mlineWidth, currentLayer, newObjectProps());
           addEntities(pair);
-          logCmd(`MLINE: width=${mlineWidth}, length=${fmt(M.distance(pts[0], pts[1]))}`);
+          logCmd(`${domT("MLINE: width")}=${mlineWidth}, ${domT("length")}=${fmt(M.distance(pts[0], pts[1]))}`);
           pts = [p];
         }
         showAcadPrompt();
@@ -11023,7 +11036,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           if (built.appliedFillet != null) {
             notes.push(`fillet r=${fmt(built.appliedFillet)}`);
             if (rectFillet != null && built.appliedFillet < rectFillet) {
-              logCmd(`RECT: fillet radius clamped to ${fmt(built.appliedFillet)} (half the shorter side).`);
+              logCmd(`${domT("RECT: fillet radius clamped to")} ${fmt(built.appliedFillet)} ${domT("(half the shorter side).")}`);
             }
           }
           if (built.appliedChamfer) {
@@ -11033,7 +11046,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
               (built.appliedChamfer.d1 < rectChamfer.d1 || built.appliedChamfer.d2 < rectChamfer.d2)
             ) {
               logCmd(
-                `RECT: chamfer distances clamped to ${fmt(built.appliedChamfer.d1)} × ${fmt(built.appliedChamfer.d2)} (half the side).`,
+                `${domT("RECT: chamfer distances clamped to")} ${fmt(built.appliedChamfer.d1)} × ${fmt(built.appliedChamfer.d2)} ${domT("(half the side).")}`,
               );
             }
           }
@@ -12259,7 +12272,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     // setTool may preserve selection for noun-verb; force clear
     setSel([]);
     selected = -1;
-    logCmd(`*Cancel* — all tools and selection cleared (${reason})`);
+    logCmd(`${domT("*Cancel* — all tools and selection cleared")} (${reason})`);
     try {
       showProps();
     } catch {
@@ -13089,6 +13102,15 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       f(trimmed);
       return;
     }
+    // ESC is a key, not a command: the capture handler swallows the real key,
+    // but a pasted or scripted "ESC" reached the parser and printed an
+    // unknown-command error for the cancel key. Treat it as the cancel it means.
+    if (/^ESC(APE)?$/i.test(trimmed)) {
+      cmdInput.value = "";
+      cmdAutoEl.style.display = "none";
+      onEscape();
+      return;
+    }
     cmdHistory.push(trimmed);
     cmdHistoryIdx = cmdHistory.length;
     cmdInput.value = "";
@@ -13235,7 +13257,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     // buttons and keyboard shortcuts are covered too. UNDO / REDO are NOT
     // blocked: they are session-scoped in the underlying functions (2D-21).
     if (blockEdit && ["QSAVE", "SAVE", "SAVEAS", "SA", "DWGSAVE", "EXPORTDWG", "SVGSAVE", "EXPORTSVG", "PLOT", "PRINT", "REFEDIT", "REFCLOSE", "RCLOSE", "NEW", "CLOSE", "LAYOUT", "LO", "IMPORT", "IMP", "PURGE", "PU"].includes(cmd)) {
-      logCmd(`${cmd}: not available inside BEDIT — close the session with BCLOSE first.`);
+      logCmd(`${cmd}: ${domT("not available inside BEDIT — close the session with BCLOSE first.")}`);
       return;
     }
 
@@ -13523,7 +13545,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       if (Number.isFinite(w) && w > 0) mlineWidth = w;
       pts = [];
       setTool("mline");
-      logCmd(`MLINE: width=${mlineWidth} — specify first point.`);
+      logCmd(`${domT("MLINE: width")}=${mlineWidth} — ${domT("specify first point.")}`);
       return;
     }
     if (cmd === "REPLACE" || cmd === "FINDREPLACE") {
@@ -14610,7 +14632,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (cmd === "TABLEADDROW" || cmd === "TABLEDELROW" || cmd === "TABLEADDCOL" || cmd === "TABLEDELCOL") {
       const sel = selectedTable();
       if (!sel) {
-        logCmd(`${cmd}: select a table first (or draw one — this command needs exactly one table when nothing is selected).`);
+        logCmd(`${cmd}: ${domT("select a table first (or draw one — this command needs exactly one table when nothing is selected).")}`);
         return;
       }
       const isRow = cmd.endsWith("ROW");
@@ -15299,10 +15321,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       return;
     }
     if (cmd === "ALIGNCX" || cmd === "ALIGNCY") {
-      if (sel.size < 2) { logCmd(`${cmd}: select two or more objects.`); return; }
+      if (sel.size < 2) { logCmd(`${cmd}: ${domT("select two or more objects.")}`); return; }
       const n = alignCenters(ents, [...sel], cmd === "ALIGNCX" ? "x" : "y");
       if (n) { markDirty(); draw(); }
-      logCmd(`${cmd}: ${n} object(s) centred.`);
+      logCmd(`${cmd}: ${domT("object(s) centred.")} ${n}`);
       return;
     }
     if (cmd === "CIRCLE2PL" || cmd === "CIRCLETOPL") {
@@ -15810,7 +15832,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       return;
     }
 
-    logCmd(`Unknown command "${trimmed}". Press ? for drawing workspace command list.`);
+    logCmd(`${domT("Unknown command")} "${trimmed}". ${domT("Press ? for drawing workspace command list.")}`);
   }
 
   cmdInput.addEventListener("input", () => {
@@ -17463,7 +17485,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
   function copySelection(): boolean {
     if (!sel.size) {
-      logCmd("COPYCLIP: 0 found — select objects first.");
+      logCmd(`COPYCLIP: ${domT("0 found — select objects first.")}`);
       return false;
     }
     const list = [...sel].map((i) => ents[i]).filter(Boolean);
@@ -18025,7 +18047,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
   async function createBlockCmd(args: string[]): Promise<void> {
     if (!doc) { logCmd("BLOCK: open or start a drawing first."); return; }
-    if (!sel.size) { logCmd("BLOCK: 0 found — select the objects first, then run BLOCK."); return; }
+    if (!sel.size) { logCmd(`BLOCK: ${domT("0 found — select the objects first, then run BLOCK.")}`); return; }
     const list = [...sel].map((i) => ents[i]).filter(Boolean);
     const b = idx ? M.bboxOfSet(idx, sel) : null;
     const r = await openFormModal({
@@ -18345,7 +18367,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const picked = await pickFromList("Write Block", "No objects selected. Export which library block?", blockLib.names().map((n) => ({ value: n, label: n })));
       if (!picked) { logCmd("WBLOCK cancelled."); return; }
       def = blockLib.get(picked);
-    } else { logCmd("WBLOCK: 0 found — select objects first."); return; }
+    } else { logCmd(`WBLOCK: ${domT("0 found — select objects first.")}`); return; }
     if (!def) return;
     const fn = `${def.name}.dxf`;
     downloadDxf(blockToDocument(def, doc.units), fn);
