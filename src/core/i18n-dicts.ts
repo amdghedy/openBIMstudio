@@ -13,6 +13,10 @@ export type Dict = Record<string, string>;
 
 export const DICTS: Record<string, Dict> = {
   ar: {
+    "Model import could not start. Drop the files again once the workspace is ready.": "تعذّر بدء استيراد النماذج. أفلِت الملفات مجددًا عندما تصبح مساحة العمل جاهزة.",
+    "Drop an IFC, IFCZIP or FRAG model here.": "أفلِت نموذج IFC أو IFCZIP أو FRAG هنا.",
+    "Models received. Waiting for the workspace to start.": "تم استلام النماذج. جارٍ انتظار بدء مساحة العمل.",
+    "Models received. Other file types were not imported.": "تم استلام النماذج. لم تُستورد الملفات من الصيغ الأخرى.",
     "Professional openBIM project environment": "بيئة مشاريع openBIM احترافية",
     "START A PROJECT": "ابدأ مشروعًا",
     "Set up a BIM workspace": "أنشئ مساحة عمل BIM",

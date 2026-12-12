@@ -726,6 +726,12 @@ body.obs-fullscreen-peek .obs-ribbon { display: flex !important; }
   color: var(--text-secondary, #aab2c5); font-size: 11px;
 }
 
+.obs-home__import-status {
+  position: sticky; inset-block-start: 0; z-index: 2;
+  max-width: min(100%, 40rem); max-height: 25vh; overflow: auto; overflow-wrap: anywhere;
+}
+.obs-home__import-status ul { margin: 4px 0 0; padding-inline-start: 1.5em; }
+
 .obs-home__inner {
   width: 100%;
   max-width: 880px;
