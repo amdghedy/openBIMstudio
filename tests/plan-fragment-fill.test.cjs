@@ -138,5 +138,143 @@ t("a 4000-triangle body stays well under a second", () => {
   assert.ok(ms < 1000, `took ${ms} ms`);
 });
 
+// ── triangle-set signature (the item-duplication guard) ──────────────────
+t("the same triangle set always signs the same", () => {
+  const tris = box(0, 0, 4, 0.2, 0, 3);
+  assert.strictEqual(m.triSetSignature(tris), m.triSetSignature(tris.slice()));
+});
+
+t("two different elements with the same triangle count sign differently", () => {
+  const a = box(0, 0, 4, 0.2, 0, 3);
+  const b = box(10, 10, 14, 10.2, 0, 3);
+  assert.strictEqual(a.length, b.length, "same count on purpose");
+  assert.notStrictEqual(m.triSetSignature(a), m.triSetSignature(b));
+});
+
+t("a moved vertex changes the signature", () => {
+  const a = box(0, 0, 4, 0.2, 0, 3);
+  const b = a.map((t) => t.slice());
+  b[0][0] = b[0][0] + 0.05;
+  assert.notStrictEqual(m.triSetSignature(a), m.triSetSignature(b));
+});
+
+t("an empty set signs, it does not throw", () => {
+  assert.strictEqual(m.triSetSignature(null), "0:1:0");
+  assert.strictEqual(m.triSetSignature([]), "0:1:0");
+});
+
+// The bug this guard exists for, end to end on the pure module: a merged mesh
+// with no per-element ranges hands the whole mesh back for every item id. 126
+// items x the same triangles used to mean 126 copies of every fill.
+t("126 items returning the same mesh emit one set of fills, not 126", () => {
+  const mesh = [...box(0, 0, 4, 0.2, 0, 3), ...box(4, 0, 4.2, 3, 0, 3)];
+  const once = m.fragmentCutFills(mesh, OPTS);
+  assert.ok(once.fills.length > 0, "one pass fills");
+  const seen = new Set();
+  const fills = [];
+  let skipped = 0;
+  for (let item = 0; item < 126; item++) {
+    const sig = m.triSetSignature(mesh);
+    if (seen.has(sig)) { skipped++; continue; }
+    seen.add(sig);
+    fills.push(...m.fragmentCutFills(mesh, OPTS).fills);
+  }
+  assert.strictEqual(skipped, 125, "125 of 126 items skipped");
+  assert.strictEqual(fills.length, once.fills.length, "fills equal a single pass");
+});
+
+t("projectedBoundaryEdges: a quad keeps its outline and drops the diagonal", () => {
+  // One wall face, two triangles, the diagonal being the edge they share.
+  const a = [0, 0, 0], b = [4, 0, 0], c = [4, 0, 2], d = [0, 0, 2];
+  const tris = [[...a, ...b, ...c], [...a, ...c, ...d]];
+  const { boundary, interior } = m.projectedBoundaryEdges(tris);
+  assert.strictEqual(interior, 1, "the shared diagonal is counted as interior");
+  assert.strictEqual(boundary.length, 4, "the four outline edges remain");
+  const ends = boundary.map((e) => [Math.round(e.x1 * 1000), Math.round(e.z1 * 1000), Math.round(e.x2 * 1000), Math.round(e.z2 * 1000)].sort((x, y) => x - y).join(","));
+  assert.ok(!ends.includes("0,0,2000,4000"), "the diagonal is not stroked");
+});
+
+t("projectedBoundaryEdges: a vertical face keeps its outline when its diagonal collapses onto it", () => {
+  // A wall face standing up: 4 m long, 2.1 m high, at z = 0. In plan both the
+  // bottom edge and the diagonal project onto the same segment, so counting in
+  // the projection would drop the outline the drawing needs.
+  const tris = [
+    [0, 0, 0, 4, 0, 0, 4, 2.1, 0],
+    [0, 0, 0, 4, 2.1, 0, 0, 2.1, 0],
+  ];
+  const { boundary, interior } = m.projectedBoundaryEdges(tris);
+  assert.strictEqual(interior, 1, "the diagonal is interior in 3D");
+  assert.ok(boundary.length >= 3, "the face outline survives");
+  const bottom = boundary.some((e) => Math.abs(e.z1) < 1e-9 && Math.abs(e.z2) < 1e-9 && Math.abs(Math.abs(e.x2 - e.x1) - 4) < 1e-9);
+  assert.ok(bottom, "the 4 m bottom edge is still a line in the drawing");
+});
+
+t("projectedBoundaryEdges: the accept filter decides which triangles count", () => {
+  const tris = [
+    [0, 0, 0, 4, 0, 0, 4, 0, 2],
+    [0, 0, 0, 4, 0, 2, 0, 0, 2],
+    [0, 9, 0, 4, 9, 0, 4, 9, 2], // far above the band
+  ];
+  const all = m.projectedBoundaryEdges(tris);
+  const filtered = m.projectedBoundaryEdges(tris, (t) => t[1] < 5);
+  assert.strictEqual(all.boundary.length, 7, "three triangles, nine edges, one pair shared");
+  assert.strictEqual(filtered.boundary.length, 4, "the two in-band triangles share an edge");
+  assert.strictEqual(filtered.interior, 1, "and it is dropped as interior");
+});
+
+t("dropSegmentsInsideFills: an edge through a fill goes, a boundary edge stays", () => {
+  const fill = { points: [[0, 0], [4, 0], [4, 2], [0, 2]] };
+  const segs = [
+    { x1: 0, z1: 0, x2: 4, z2: 0, kind: "cut" },   // boundary edge
+    { x1: 0, z1: 1, x2: 4, z2: 1, kind: "cut" },   // runs through the fill
+    { x1: 0, z1: 9, x2: 4, z2: 9, kind: "cut" },   // outside it
+    { x1: 0, z1: 1, x2: 4, z2: 1, kind: "grid" },  // another layer, untouched
+  ];
+  const { kept, dropped } = m.dropSegmentsInsideFills(segs, [fill], "cut");
+  assert.strictEqual(dropped, 1, "one covered edge dropped");
+  assert.strictEqual(kept.length, 3, "the rest survive");
+  assert.ok(kept.some((s) => s.z1 === 0), "the fill's own boundary is still drawn");
+  assert.ok(kept.some((s) => s.kind === "grid" && s.z1 === 1), "only the cut layer is filtered");
+});
+
+t("dropSegmentsInsideFills: nothing to do without fills", () => {
+  const segs = [{ x1: 0, z1: 1, x2: 4, z2: 1, kind: "cut" }];
+  const r = m.dropSegmentsInsideFills(segs, [], "cut");
+  assert.strictEqual(r.dropped, 0);
+  assert.strictEqual(r.kept.length, 1);
+});
+
+t("joinOutlineSegments: two collinear pieces become one stroke", () => {
+  const segs = [
+    { x1: 0, z1: 0, x2: 4, z2: 0, kind: "cut" },
+    { x1: 4, z1: 0, x2: 9.5, z2: 0, kind: "cut" },
+  ];
+  const r = m.joinOutlineSegments(segs, "cut");
+  assert.strictEqual(r.joined, 1, "the second piece is absorbed");
+  assert.strictEqual(r.segments.length, 1, "one stroke remains");
+  const s0 = r.segments[0];
+  assert.ok(Math.abs(Math.abs(s0.x2 - s0.x1) - 9.5) < 1e-9, "and it spans both pieces");
+});
+
+t("joinOutlineSegments: a corner stays a corner", () => {
+  const segs = [
+    { x1: 0, z1: 0, x2: 4, z2: 0, kind: "cut" },
+    { x1: 4, z1: 0, x2: 4, z2: 3, kind: "cut" },
+  ];
+  const r = m.joinOutlineSegments(segs, "cut");
+  assert.strictEqual(r.joined, 0, "perpendicular pieces are not merged");
+  assert.strictEqual(r.segments.length, 2);
+});
+
+t("joinOutlineSegments: other layers are untouched", () => {
+  const segs = [
+    { x1: 0, z1: 0, x2: 4, z2: 0, kind: "cut" },
+    { x1: 4, z1: 0, x2: 9, z2: 0, kind: "grid" },
+  ];
+  const r = m.joinOutlineSegments(segs, "cut");
+  assert.strictEqual(r.joined, 0);
+  assert.strictEqual(r.segments.length, 2);
+});
+
 console.log(`\nplan-fragment-fill: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

@@ -37,6 +37,7 @@ import { refreshModelSelectionUI } from "./clash";
 import { uiAlert, notify } from "../core/notify";
 import { fmtNumber } from "../core/region";
 import { pauseRenderLoop } from "../core/renderer-lifecycle";
+import { clearTriangleCache } from "../modules/clash/geometry";
 
 // Injected by vite.config.ts (define) from node_modules/web-ifc/package.json.
 // The WASM is served from /web-ifc/<version>/ so a build can never be paired
@@ -1662,6 +1663,16 @@ async function runTask(t: ImportTask) {
     // back after a reload.
     await ctx.fragments.core.load(fragBytes.slice(), { modelId });
     fragLoadMs = performance.now() - fragLoadT0;
+    // The plan may have asked this model for triangles while it was still
+    // arriving; drop whatever it cached so the next regeneration reads the
+    // scene graph that now exists instead of the empty one it saw.
+    clearTriangleCache();
+    // The fragments list fires obs-models-changed when the model is added, which
+    // is before its meshes reach the scene graph - a plan that regenerates on
+    // that signal alone can ask for triangles too early and draw box footprints.
+    // Announce the model again now that it is loaded, so the plan has a second
+    // chance at the geometry it could not read the first time.
+    notifyModelsChanged();
 
     registerModel(modelId);
 
@@ -1834,12 +1845,7 @@ settingsBox.innerHTML = `
     </label>
     <label style="display:grid;gap:2px">Browser-safe conversion limit (MB)
       <input id="ifcSafeMax" type="number" min="10" style="${inpCss}">
-<<<<<<< ship/ifc-limits-open2
-      <span style="opacity:.65;font-size:10px">Above this the import warns and attempts anyway — nothing is blocked by size. Default 2500 MB — IFC up to ~2.5 GB is accepted, and larger files too (the only hard bound is technical: 4 GiB for the 32-bit splitter offsets). A model too large for this tab to convert in one pass is split into parts and linked as each part lands, so a 130 MB model opens in 2 parts instead of crashing the tab. Honest caveat: what runs out is the browser's memory, not this setting. Measured on this site with a dense test model (one wall per ~400 bytes of IFC): 130 MB opened in 2 parts; 188 MB killed the tab during the second part, twice in a row. A part that fails with a timeout is retried at half the size, but a tab crash cannot be caught. For a dense model near or above ~130 MB, Convert &amp; link once (FRAG cache) or an offline .frag is the reliable path.</span>
-
-=======
       <span style="opacity:.65;font-size:10px">Above this, IFC needs Convert &amp; link or "Allow unsafe large IFC". Default 2500 MB — IFC up to ~2.5 GB is accepted, and up to the 8192 MB hard bound with the unsafe flag on. A model too large for this tab to convert in one pass is split into parts and linked as each part lands, so a 130 MB model opens in 2 parts instead of crashing the tab. Honest caveat: what runs out is the browser's memory, not this setting. Measured on this site with a dense test model (one wall per ~400 bytes of IFC): 130 MB opened in 2 parts; 188 MB killed the tab during the second part, twice in a row. A part that fails with a timeout is retried at half the size, but a tab crash cannot be caught. For a dense model near or above ~130 MB, Convert &amp; link once (FRAG cache) or an offline .frag is the reliable path.</span>
->>>>>>> main
     </label>
     <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="ifcAllowUnsafe"> Allow unsafe large IFC (may crash the tab)</label>
     <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="ifcAutoHandoff"> Auto convert+link large IFC (skip dialog)</label>
@@ -1938,6 +1944,8 @@ export async function loadFragFiles(files: FileList | File[]) {
         catch { id = modelId; }
 
         await ctx.fragments.core.load(buffer, { modelId: id });
+        clearTriangleCache();
+        notifyModelsChanged();
         registerModel(id);
 
         // Same treatment as the IFC path: the drawable-item count is a worker
@@ -2499,6 +2507,22 @@ export function loadIfcFiles(files: FileList | File[]) {
     }
     enqueueIfc(expanded);
   })();
+}
+
+/**
+ * Tell the rest of the app that the model list changed.
+ *
+ * The fragments list fires its own signal when a model is added, which happens
+ * before the model's meshes are in the scene graph. Anything that reads geometry
+ * - the plan above all - needs a second signal once loading has finished, or it
+ * gets one early look at an empty scene graph and draws bounding-box footprints.
+ */
+function notifyModelsChanged(): void {
+  try {
+    window.dispatchEvent(new CustomEvent("obs-models-changed"));
+  } catch {
+    /* non-browser context */
+  }
 }
 
 export function pickFiles(

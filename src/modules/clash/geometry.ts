@@ -29,6 +29,20 @@ export function triangleBudgetOk(triangleCount: number, cap = MAX_TRIS_PER_ITEM)
 }
 
 const cacheByModel = new WeakMap<object, Map<number, Tri[] | null>>();
+/** Every live cache map, so clearTriangleCache can empty them (a WeakMap cannot be iterated). */
+const liveTriCaches = new Set<Map<number, Tri[] | null>>();
+
+/**
+ * True when a position attribute can actually be read on the CPU: a plain
+ * BufferAttribute keeps its array, an interleaved one keeps it on its data
+ * buffer, and a GPU-only one keeps neither.
+ */
+function positionIsReadable(attr: any): boolean {
+  if (!attr) return false;
+  if (attr.array && typeof attr.count === "number" && attr.count > 0) return true;
+  if (attr.isInterleavedBufferAttribute && attr.data?.array) return true;
+  return false;
+}
 
 function getIdRanges(mesh: any): Map<number, { start: number; end: number }> | null {
   const cands: any[] = [mesh.geometry?.userData, mesh.userData, mesh];
@@ -59,6 +73,25 @@ function getIdRanges(mesh: any): Map<number, { start: number; end: number }> | n
   return null;
 }
 
+/**
+ * True when at least one mesh of the model carries per-element index ranges.
+ *
+ * Without them the triangle walk cannot attribute triangles to an element: it
+ * falls back to "this element is the whole mesh", so every element of a merged
+ * tile gets the tile's entire triangulation - other elements' geometry included.
+ * A caller that needs one element's own triangles has to ask the model's
+ * geometry API instead, and this is how it knows to.
+ */
+export function modelHasItemRanges(modelObj: any): boolean {
+  if (!modelObj?.traverse) return false;
+  let found = false;
+  modelObj.traverse((obj: any) => {
+    if (found || !obj?.isMesh) return;
+    if (getIdRanges(obj)) found = true;
+  });
+  return found;
+}
+
 /** Extract world-space triangles for one element (null → fall back to bbox). */
 export function getElementTriangles(modelObj: any, localId: number): Tri[] | null {
   if (!modelObj) return null;
@@ -66,6 +99,7 @@ export function getElementTriangles(modelObj: any, localId: number): Tri[] | nul
   if (!cache) {
     cache = new Map();
     cacheByModel.set(modelObj, cache);
+    liveTriCaches.add(cache);
   }
   if (cache.has(localId)) return cache.get(localId) ?? null;
 
@@ -84,6 +118,13 @@ export function getElementTriangles(modelObj: any, localId: number): Tri[] | nul
     if (!obj?.isMesh) return;
     const geo = obj.geometry;
     if (!geo?.attributes?.position) return;
+    // Fragments 3.x leaves a GPU-only position attribute behind once the tile
+    // is uploaded: the object is there, its CPU array is not, and reading it
+    // throws inside getX ("Cannot read properties of undefined (reading '0')")
+    // before a single triangle is built. There is nothing to read from this
+    // mesh, so skip it here and let the caller ask the model's own geometry
+    // API - the walk must never throw on a healthy model.
+    if (!positionIsReadable(geo.attributes.position)) return;
 
     const ranges = getIdRanges(obj);
     const pos = geo.attributes.position as THREE.BufferAttribute;
@@ -148,8 +189,18 @@ export function getElementTriangles(modelObj: any, localId: number): Tri[] | nul
   });
 
   const result = out.length && !overBudget ? out : null;
+  // Only a real answer is remembered. "This item has no triangles yet" is a
+  // transient state - the plan can ask in the window between a model reaching
+  // the fragments list and its meshes reaching the scene graph - and caching it
+  // made every later call return null for the life of the model: the plan then
+  // drew box footprints forever and Regenerate could not recover. A miss is
+  // cheap to repeat (one traverse of an empty tree), so it is not cached; the
+  // reason is still recorded for the coverage report.
   if (!result) markNoTriangles(modelObj, localId, overBudget ? "too-many" : "no-geometry");
-  cache.set(localId, result);
+  else {
+    cache.set(localId, result);
+    noTriangleReason.get(modelObj)?.delete(localId);
+  }
   return result;
 }
 
@@ -157,6 +208,7 @@ export function getElementTriangles(modelObj: any, localId: number): Tri[] | nul
 // BVH cache — lives alongside the triangle cache, same lifecycle.
 // ═════════════════════════════════════════════════════════════════════════
 const bvhByModel = new WeakMap<object, Map<number, TriangleBVH | null>>();
+const liveBvhCaches = new Set<Map<number, TriangleBVH | null>>();
 
 /**
  * Build (or reuse) the triangle BVH for one element.
@@ -171,6 +223,7 @@ export function getElementBVH(modelObj: any, localId: number): TriangleBVH | nul
   if (!cache) {
     cache = new Map();
     bvhByModel.set(modelObj, cache);
+    liveBvhCaches.add(cache);
   }
   if (cache.has(localId)) return cache.get(localId) ?? null;
 
@@ -185,9 +238,19 @@ export function getElementBVH(modelObj: any, localId: number): TriangleBVH | nul
   return bvh;
 }
 
-/** Clear triangle + BVH caches (after models change). */
+/**
+ * Clear triangle + BVH caches (after models change).
+ *
+ * This used to be a comment claiming the WeakMaps would clear with GC, which
+ * they do not while the model object is still alive and keyed - so a model that
+ * had been asked for triangles too early kept its empty answers for the whole
+ * session. It now empties every live cache map, and the no-triangle reasons with
+ * them, so the next query re-reads the scene graph.
+ */
 export function clearTriangleCache() {
-  // WeakMaps clear with GC; no strong refs to clear.
+  for (const m of liveTriCaches) m.clear();
+  for (const m of liveBvhCaches) m.clear();
+  noTriangleReason.clear();
 }
 
 // ── vector helpers ──
@@ -454,6 +517,7 @@ export function getElementTrianglesExact(modelObj: any, localId: number): Tri[] 
     if (!obj?.isMesh) return;
     const geo = obj.geometry;
     if (!geo?.attributes?.position) return;
+    if (!positionIsReadable(geo.attributes.position)) return;
 
     const ranges = getIdRanges(obj);
     const pos = geo.attributes.position as THREE.BufferAttribute;

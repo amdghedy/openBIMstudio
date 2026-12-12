@@ -100,8 +100,22 @@ export interface PlanView {
     fragmentEdgeCount: number;
     /** Imported-model cut fills emitted (poche polygons). */
     fragmentFills?: number;
+    /** Items that answered "no triangles" and drew a bounding-box footprint. */
+    fragmentNoGeometry?: number;
+    /** Items whose triangles came from the model's geometry API (Fragments 3.x tiles). */
+    fragmentApiGeometry?: number;
+    /** Items whose triangles came from the viewport meshes (CPU position arrays present). */
+    fragmentSceneGeometry?: number;
+    /** Triangle edges dropped because a second triangle shares them: interior, not a line. */
+    fragmentInteriorEdges?: number;
+    /** Cut edges dropped because a poché fill covers them (the junction seam). */
+    fragmentCoveredEdges?: number;
+    /** Collinear outline pieces joined into one stroke (the hairline breaks at joins). */
+    fragmentJoinedEdges?: number;
     /** Cut-plane chains that did not close — those elements keep their edges. */
     fragmentOpenChains?: number;
+    /** Item ids skipped because their triangle set repeated within the model. */
+    fragmentDuplicateItems?: number;
   };
 }
 

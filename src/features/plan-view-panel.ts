@@ -46,6 +46,8 @@ import { getView, updateView } from "../modules/views/store";
 import { applyCropToPlanGeometry, resolvePlanCrop, rectToViewDefCrop, viewDefCropToRect } from "../modules/drawings/plan-crop";
 import { scopeBoxesForView } from "../modules/scope-box/scope-box";
 import { ctx } from "../core/context";
+import { getElementTriangles, getNoTriangleReason } from "../modules/clash/geometry";
+import { extractElementGeometry } from "../modules/native-twin/geometry-extract";
 import { selection } from "./selection";
 import {
   applyClickToMany,
@@ -1125,7 +1127,7 @@ function finishAutoRange(linePos?: number): void {
   recordDims("Auto dimension", beforeSnap);
   if (currentPlan) renderPlan(currentPlan);
   const n = res.filter((r) => !r.overall).length;
-  footerStatus(`Auto Dimension: ${n} dimension(s) + overall - pick the next first edge (Esc = Select)`);
+  footerStatus(`${domT("Auto Dimension:")} ${n} ${domT("dimension(s) + overall - pick the next first edge (Esc = Select)")}`);
 }
 
 function handleAutoDimClick(w: { x: number; z: number }): void {
@@ -1142,7 +1144,7 @@ function handleAutoDimClick(w: { x: number; z: number }): void {
     if (Math.hypot(dx, dz) < 0.02) { footerStatus("Auto Dimension: last edge is the same as the first - pick another"); return; }
     planAutoPick.p2 = pt;
     planAutoPick.axis = Math.abs(dx) >= Math.abs(dz) ? "x" : "z";
-    footerStatus(`Auto Dimension (${planAutoPick.axis === "x" ? "horizontal" : "vertical"}): click to place the dimension line, or Enter for 50 cm outside`);
+    footerStatus(`${domT("Auto Dimension")} (${planAutoPick.axis === "x" ? domT("horizontal") : domT("vertical")}): ${domT("click to place the dimension line, or Enter for 50 cm outside")}`);
     return;
   }
   finishAutoRange(planAutoPick.axis === "x" ? w.z : w.x);
@@ -1174,7 +1176,7 @@ async function runAutoDimension(): Promise<void> {
     recordDims("Dimension all", beforeSnap);
     if (currentPlan) renderPlan(currentPlan);
     const nx = res.filter((r) => r.axis === "x" && !r.overall).length, nz = res.filter((r) => r.axis === "z" && !r.overall).length;
-    footerStatus(`Auto Dimension: ${nx} X + ${nz} Y dimensions at ${cm} cm (plus overall rows)`);
+    footerStatus(`${domT("Auto Dimension:")} ${nx} X + ${nz} Y ${domT("dimensions at")} ${cm} cm ${domT("(plus overall rows)")}`);
     planMode = "select";
   } catch (err) {
     console.warn("[plan] auto dimension", err);
@@ -1771,7 +1773,7 @@ function finishDimChain(at?: { x: number; z: number }): void {
   planDimChainPts = [];
   planDrawStart = null; planDimStartRef = null; planDimPendingRefs = null;
   if (currentPlan) renderPlan(currentPlan);
-  footerStatus(`${planDimChainKind === "baseline" ? "Baseline" : "Chain"}: ${made} dimension(s) placed - pick the first boundary of the next chain (Esc = Select)`);
+  footerStatus(`${planDimChainKind === "baseline" ? domT("Baseline") : domT("Chain")}: ${made} ${domT("dimension(s) placed - pick the first boundary of the next chain (Esc = Select)")}`);
 }
 /** Angular placement: first segment endpoints */
 let planDimSeg1: { x1: number; z1: number; x2: number; z2: number } | null = null;
@@ -1906,7 +1908,7 @@ function finishRegionDraft(): void {
   recordRegions(filled ? "Add filled region" : "Add masking region", before);
   regionDraft = { type: d.type, pts: [] };
   if (currentPlan) renderPlan(currentPlan);
-  footerStatus(`${filled ? "Filled" : "Masking"} region placed (${r.id}) — draw next, Enter/Esc to end`);
+  footerStatus(`${filled ? domT("Filled") : domT("Masking")} ${domT("region placed")} (${r.id}) — ${domT("draw next, Enter/Esc to end")}`);
 }
 
 function selectRegion(id: string | null): void {
@@ -1976,7 +1978,7 @@ async function runTagAll(): Promise<void> {
   planTags.push(...added);
   recordAnno("Tag all", before);
   if (currentPlan) renderPlan(currentPlan);
-  footerStatus(`Tag All: ${added.length} tag(s) placed${only ? " (selection)" : ""} - drag a tag to move it, double-click to edit, Delete to remove`);
+  footerStatus(`${domT("Tag All:")} ${added.length} ${domT("tag(s) placed")}${only ? domT(" (selection)") : ""} ${domT("- drag a tag to move it, double-click to edit, Delete to remove")}`);
 }
 
 const SNAP_TOL = 0.35; // meters
@@ -3116,7 +3118,13 @@ function renderPlan(plan: PlanView) {
       const poly = document.createElementNS(NSP, "polygon");
       poly.setAttribute("points", ptsAttr);
       poly.setAttribute("fill", usePattern ? `url(#obs-poche-${f.pattern})` : f.color);
-      poly.setAttribute("stroke", "none");
+      // The fill is stroked with its own colour at a hairline weight. Two bands
+      // that meet share an edge but not their last millimetres, and the page
+      // showed through the junction as a white wedge; the same stroke also
+      // closes the gap between the fill and the outline drawn on its boundary.
+      poly.setAttribute("stroke", f.color);
+      poly.setAttribute("stroke-width", "0.03");
+      poly.setAttribute("stroke-linejoin", "round");
       poly.setAttribute("pointer-events", "none");
       poly.setAttribute("data-obs-poche", f.source ?? "1");
       g.appendChild(poly);
@@ -3999,8 +4007,11 @@ function renderPlan(plan: PlanView) {
   tt.setAttribute("font-size", String(0.35 * (zoomedW / 30)));
   tt.setAttribute("fill", "#333");
   tt.setAttribute("font-family", "system-ui, sans-serif");
-  tt.setAttribute("text-anchor", "start");
-  tt.textContent = `${domT("Plan:")} ${plan.level.name}  ·  ${domT("Cut +")}${fmtLength(plan.cutElevation)}`;
+  tt.setAttribute("text-anchor", "end");
+  // The level's own elevation lives here now, outside the extents, formatted by
+  // the same formatter as every other length: it used to be drawn on the plan
+  // itself, on top of the geometry.
+  tt.textContent = `${domT("Plan:")} ${plan.level.name} (+${fmtLength(plan.level.elevation)})  ·  ${domT("Cut +")}${fmtLength(plan.cutElevation)}`;
   g.appendChild(tt);
 
   // -- Footer --
@@ -4456,10 +4467,10 @@ function finishPlanChain() {
   void import("./authoring").then((m) => m.clearLastPlanLinear?.()).catch(() => {});
   // BIM behavior: path finished but tool stays active for next chain until Esc
   if (planMode === "linear") {
-    footerStatus(`${planLinearType} path finished · click start of next path · Esc = Modify`);
-    toolHint.textContent = `Place ${planLinearType} · continuous path · Enter finish · Esc cancel`;
+    footerStatus(`${planLinearType} ${domT("path finished · click start of next path · Esc = Modify")}`);
+    toolHint.textContent = `${domT("Place")} ${planLinearType} · ${domT("continuous path · Enter finish · Esc cancel")}`;
   } else {
-    footerStatus(`${planLinearType} path finished`);
+    footerStatus(`${planLinearType} ${domT("path finished")}`);
   }
   if (currentPlan) renderPlan(currentPlan);
 }
@@ -4512,12 +4523,12 @@ async function createAuthoredPoint(x: number, z: number) {
       const label = kind === "door" ? "Door" : kind === "window" ? "Window" : "Opening";
       const r = await (auth as any).addHostedOpening(kind, x, z, elev, { width: planWidth, height: planHeight });
       if (!r?.ok) {
-        footerStatus(`${label}: click on a wall to insert`);
+        footerStatus(`${label}: ${domT("click on a wall to insert")}`);
         return;
       }
       auth.setAuthoringTool("select");
       await regenerate();
-      footerStatus(`${kind} placed — hosted in wall, synced to 3D`);
+      footerStatus(`${kind} ${domT("placed — hosted in wall, synced to 3D")}`);
       return;
     }
     const fitKinds = ["elbow", "tee", "cross", "transition", "cap", "union", "wye", "fitting"];
@@ -4536,7 +4547,7 @@ async function createAuthoredPoint(x: number, z: number) {
     }
     auth.setAuthoringTool("select");
     await regenerate();
-    footerStatus(`${planPointPreset || planPointType} placed · synced to 3D`);
+    footerStatus(`${planPointPreset || planPointType} ${domT("placed · synced to 3D")}`);
   } catch (err) {
     console.error("[plan] create point failed", err);
     footerStatus("Could not place point element");
@@ -4948,7 +4959,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         planChain.push(w);
         planDrawStart = w;
         planTypedLength = "";
-        footerStatus(`Click to enter ${planLinearType} next point (Shift = ortho, type a length + Enter)`);
+        footerStatus(`${domT("Click to enter")} ${planLinearType} ${domT("next point (Shift = ortho, type a length + Enter)")}`);
       } else {
         const prev = planChain[planChain.length - 1];
         if (e.shiftKey) w = constrainOrtho(prev, w);
@@ -5442,13 +5453,13 @@ canvasWrap.addEventListener("mousedown", async (e) => {
     if (planCopyArmed) {
       planCopyStart = hit;
       e.preventDefault();
-      footerStatus(`Copying ${planSelectedIds.size} element(s) - release at the target point`);
+      footerStatus(`${domT("Copying")} ${planSelectedIds.size} ${domT("element(s) - release at the target point")}`);
       return;
     }
     planMoveDragging = true;
     planMoveLast = hit;
     e.preventDefault();
-    footerStatus(`Moving ${planSelectedIds.size} element(s)·`);
+    footerStatus(`${domT("Moving")} ${planSelectedIds.size} ${domT("element(s)")}·`);
     return;
   }
 
@@ -5479,7 +5490,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         setPlanSelectedElement(null);
         planDimSel = dh;
         planDimDrag = { members: dimMembers(dh), before: dimSnapshot(), moved: false, sx: e.clientX, sy: e.clientY };
-        footerStatus(`Dimension selected${dh.chainId ? " (chain - drag moves it, E toggles EQ)" : ""} - Delete removes, double-click edits text, Esc deselects`);
+        footerStatus(`${domT("Dimension selected")}${dh.chainId ? " " + domT("(chain - drag moves it, E toggles EQ)") : ""} ${domT("- Delete removes, double-click edits text, Esc deselects")}`);
         requestPlanRender();
         e.preventDefault();
         return;
@@ -5493,7 +5504,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         planDimSel = null;
         planAnnoSel = ah;
         planAnnoDrag = { sel: ah, dx: ah.obj.x - hit.x, dz: ah.obj.z - hit.z, before: annoSnapshot(), moved: false, sx: e.clientX, sy: e.clientY };
-        footerStatus(`${ah.kind === "tag" ? "Tag" : "Note"} selected - drag to move, double-click to edit, Delete removes`);
+        footerStatus(`${ah.kind === "tag" ? domT("Tag") : domT("Note")} ${domT("selected - drag to move, double-click to edit, Delete removes")}`);
         requestPlanRender();
         e.preventDefault();
         return;
@@ -5793,7 +5804,7 @@ window.addEventListener("mousemove", (e) => {
           if (e.shiftKey) { planCursor = constrainOrtho(planDrawStart, planCursor); planSnap = null; }
           if (!planTypedLength) {
             const len = Math.hypot(planCursor.x - planDrawStart.x, planCursor.z - planDrawStart.z);
-            footerStatus(`${planLinearType}  length ${fmtLength(len)}  angle ${angleDeg(planDrawStart, planCursor).toFixed(1)}°${e.shiftKey ? "  (ortho)" : ""}${planOverrideFooterSuffix()}`);
+            footerStatus(`${planLinearType}  ${domT("length")} ${fmtLength(len)}  ${domT("angle")} ${angleDeg(planDrawStart, planCursor).toFixed(1)}°${e.shiftKey ? "  " + domT("(ortho)") : ""}${planOverrideFooterSuffix()}`);
           }
         }
       }
@@ -6047,6 +6058,39 @@ function withPlanExtras(plan: PlanView, levelElevation: number, crop?: PlanCrop 
   }
 }
 
+/**
+ * A plan opened while a model is still settling generates once, sees "no
+ * triangles" for every item, and draws one bounding-box footprint per element -
+ * four segments each, no fills. Nothing asks again, so the drawing stays wrong
+ * even though the model is fine a moment later.
+ *
+ * When a generation produced footprints instead of geometry, ask once more,
+ * briefly and a bounded number of times, and stop as soon as a pass produces
+ * real geometry. The importer's announcement covers the case where the plan is
+ * already open; this covers the order people actually use, import first and
+ * open the plan afterwards.
+ */
+const GEOMETRY_RETRY_DELAY_MS = 600;
+const GEOMETRY_RETRY_LIMIT = 4;
+let geometryRetries = 0;
+let geometryRetryTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleGeometryRetry(plan: PlanView): void {
+  const missing = plan.stats?.fragmentNoGeometry ?? 0;
+  const elements = plan.stats?.fragmentElements ?? 0;
+  if (!missing || !elements || !isPlanViewVisible()) {
+    geometryRetries = 0;
+    return;
+  }
+  if (geometryRetries >= GEOMETRY_RETRY_LIMIT) return;
+  if (geometryRetryTimer) clearTimeout(geometryRetryTimer);
+  geometryRetryTimer = setTimeout(() => {
+    geometryRetryTimer = null;
+    geometryRetries++;
+    void regenerate();
+  }, GEOMETRY_RETRY_DELAY_MS);
+}
+
 async function regenerateNow() {
   if (generating) return;
   generating = true;
@@ -6113,6 +6157,7 @@ async function regenerateNow() {
     }
     renderPlan(plan);
     applyCadUnderlay();
+    scheduleGeometryRetry(plan);
   } catch (err) {
     console.error("[plan] generation failed", err);
     uiAlert("Plan generation failed · see console. Check model is loaded.");
@@ -6422,6 +6467,199 @@ export function togglePlanView() {
   }
 }
 
+/** What the plan's instrumentation reports: numbers only, no live arrays. */
+export interface PlanStatsSnapshot {
+  generatedAt: number;
+  levelName: string;
+  levelElevation: number;
+  cutElevation: number;
+  truncated: boolean;
+  segments: number;
+  fills: number;
+  stats: NonNullable<PlanView["stats"]>;
+}
+
+/**
+ * Read-only accessor for the plan the panel last generated.
+ *
+ * The generator builds a stats object (authored and fragment element counts,
+ * segments, fills, open chains, skipped duplicate items, truncated) and hands it
+ * to the panel, where it used to stay inside a closure - so the only way to ask
+ * "did the imported model actually produce fills?" was to count SVG polygons.
+ * This returns a copy of those numbers, never the plan itself, so a caller
+ * cannot mutate what is on screen.
+ *
+ * Documented read path: `ctx.features.planInspect.stats()` (installed by
+ * setupPlanViewPanel), reachable from the page as
+ * `__OBS_CTX__.features.planInspect.stats()`. Returns null before the first
+ * successful generation.
+ */
+export function getPlanStats(): PlanStatsSnapshot | null {
+  const plan = currentPlan;
+  if (!plan) return null;
+  return {
+    generatedAt: plan.generatedAt,
+    levelName: plan.level?.name ?? "",
+    levelElevation: plan.level?.elevation ?? 0,
+    cutElevation: plan.cutElevation,
+    truncated: !!plan.truncated,
+    segments: plan.segments?.length ?? 0,
+    fills: plan.fills?.length ?? 0,
+    stats: { ...(plan.stats ?? {}) } as NonNullable<PlanView["stats"]>,
+  };
+}
+
+/** One model's triangle availability, as the plan sees it. */
+export interface PlanDiagModel {
+  modelId: string;
+  hasObject: boolean;
+  objectChildren: number;
+  /** Kind of the first few children: type, whether it is a mesh, whether it has
+   *  a position attribute. Tells a shallow walk over groups from a real mesh. */
+  childKinds: string[];
+  items: number;
+  /** The first ids the worker reports, to compare with the id we ask for. */
+  firstIds: number[];
+  /** The first id this diag asked getElementTriangles about. */
+  firstProbeId: number | null;
+  sampled: number;
+  withTriangles: number;
+  withoutTriangles: number;
+  reasons: Record<string, number>;
+  /** Errors thrown by getElementTriangles, which the reason recorder never sees. */
+  errors: Record<string, number>;
+  /** Probes whose triangles came from the model's geometry API, not the scene walk. */
+  viaApi: number;
+}
+
+export interface PlanDiag {
+  plan: PlanStatsSnapshot | null;
+  /** True while any import task is still converting or linking. */
+  importBusy: boolean;
+  /** One entry per import task still in flight, so a diag taken mid-import is
+   *  never read as if it were taken after the import finalized. */
+  importing: Array<{ file: string; phase: string; status: string }>;
+  models: PlanDiagModel[];
+}
+
+/**
+ * Why a plan has no fills, answered without counting polygons.
+ *
+ * The plan reads an imported model's geometry by walking the model's three.js
+ * object (getElementTriangles). When that walk finds nothing it draws one
+ * bounding-box footprint per item - four segments each - and the drawing looks
+ * like an empty plan. This reports, per model, whether the object has children
+ * at all, how many items the worker reports, and for a sample of items whether
+ * triangles come back and, if not, the recorded reason.
+ *
+ * Read it from the page as `__OBS_CTX__.features.planInspect.diag()`. It is a
+ * measurement, not a fix: it exists so the next report says which of those it
+ * was instead of "the plan is empty".
+ */
+export async function getPlanDiag(sampleSize = 8): Promise<PlanDiag> {
+  const models: PlanDiagModel[] = [];
+  let list: any = null;
+  try {
+    list = (ctx.fragments as any)?.list;
+  } catch {
+    list = null;
+  }
+  if (list && typeof list[Symbol.iterator] === "function") {
+    for (const [modelId, model] of list as Iterable<[string, any]>) {
+      const kids: any[] = model?.object?.children ?? [];
+      const entry: PlanDiagModel = {
+        modelId: String(modelId),
+        hasObject: !!model?.object,
+        objectChildren: kids.length,
+        childKinds: kids.slice(0, 6).map((c: any) =>
+          `${c?.type ?? "?"}${c?.isMesh ? "/mesh" : ""}${c?.geometry?.attributes?.position ? "/pos" : ""}${c?.children?.length ? `/kids:${c.children.length}` : ""}`),
+        items: 0,
+        firstIds: [],
+        firstProbeId: null,
+        sampled: 0,
+        withTriangles: 0,
+        withoutTriangles: 0,
+        reasons: {},
+        errors: {},
+        viaApi: 0,
+      };
+      try {
+        const ids: number[] = (await model.getItemsIdsWithGeometry?.()) ?? [];
+        entry.items = ids.length;
+        entry.firstIds = ids.slice(0, 5);
+        // Stride across the whole list, never the first N: if ranges are missing
+        // per item, the leading items can all look healthy while the rest are
+        // empty. Then add the largest element by box volume, which is the one
+        // most likely to trip the per-item triangle cap - the other way an item
+        // can answer "no triangles".
+        const step = Math.max(1, Math.floor(ids.length / Math.max(1, sampleSize)));
+        const probes: number[] = [];
+        for (let i = 0; i < ids.length && probes.length < sampleSize; i += step) probes.push(i);
+        if (ids.length > 1) probes.push(ids.length - 1);
+        try {
+          const boxes: any[] = (await model.getBoxes?.(ids)) ?? [];
+          let biggest = -1, biggestVol = -1;
+          for (let i = 0; i < boxes.length; i++) {
+            const b = boxes[i];
+            const sz = b?.getSize?.();
+            const vol = sz ? Math.abs(sz.x * sz.y * sz.z) : -1;
+            if (vol > biggestVol) { biggestVol = vol; biggest = i; }
+          }
+          if (biggest >= 0 && !probes.includes(biggest)) probes.push(biggest);
+        } catch { /* boxes are a convenience, not a requirement */ }
+        for (const i of probes) {
+          if (!ids[i]) continue;
+          entry.sampled++;
+          if (entry.firstProbeId === null) entry.firstProbeId = ids[i];
+          let tris: any = null;
+          try {
+            tris = getElementTriangles(model.object, ids[i]);
+          } catch (err: any) {
+            // A throw inside the walk never reaches the reason recorder, so it
+            // lands as "unknown" - record it here, it is the whole answer.
+            const key = `${err?.name ?? "Error"}: ${String(err?.message ?? err).slice(0, 120)}`;
+            entry.errors[key] = (entry.errors[key] ?? 0) + 1;
+            tris = null;
+          }
+          if (tris && tris.length) entry.withTriangles++;
+          else {
+            // The scene walk finding nothing is not the same as the element
+            // having no geometry: Fragments 3.x keeps it in tile samples. Ask
+            // the model's API so the diag reports what the plan can draw.
+            const api = await extractElementGeometry(model, ids[i], String(entry.modelId), { quiet: true });
+            if (api.ok && api.tris.length) {
+              entry.viaApi++;
+              continue;
+            }
+            entry.withoutTriangles++;
+            const why = getNoTriangleReason(model.object, ids[i]) ?? "unknown";
+            entry.reasons[why] = (entry.reasons[why] ?? 0) + 1;
+          }
+        }
+      } catch {
+        /* a model that cannot answer is reported with items: 0 */
+      }
+      models.push(entry);
+    }
+  }
+  // A diag taken mid-import and one taken after finalize are different
+  // measurements: mid-import the model's geometry is being written, and the
+  // plan can see triangles that are gone (or not yet attached) a moment later.
+  const importing: Array<{ file: string; phase: string; status: string }> = [];
+  try {
+    const phases = (ctx.features as any)?.importer?.lastImportPhases?.() ?? [];
+    for (const p of phases as any[]) {
+      const status = String(p?.status ?? "");
+      if (status && !/done|failed|cancelled/i.test(status)) {
+        importing.push({ file: String(p?.file ?? ""), phase: String(p?.phase ?? ""), status });
+      }
+    }
+  } catch {
+    /* importer not ready */
+  }
+  return { plan: getPlanStats(), importBusy: importing.length > 0, importing, models };
+}
+
 export function isPlanViewVisible() {
   return overlay.style.display === "flex";
 }
@@ -6536,8 +6774,8 @@ export function setPlanToolFromRibbon(tool: string) {
     applyDefaultSizeForTool(tool === "brace" || tool === "truss" ? "beam" : tool);
     canvasWrap.style.cursor = "crosshair";
     // BIM Place order: Type active ? click start ? click end ? continue chain
-    toolHint.textContent = `Modify | Place ${tool} · Enter finish path · Esc cancel · Space repeat`;
-    footerStatus(`Place ${tool}: click to enter start point · snaps ON`);
+    toolHint.textContent = `${domT("Modify | Place")} ${tool} · ${domT("Enter finish path · Esc cancel · Space repeat")}`;
+    footerStatus(`${domT("Place")} ${tool}: ${domT("click to enter start point · snaps ON")}`);
     setPlanSelectedElement(null);
     renderPlanProperties();
     try {
@@ -6936,7 +7174,7 @@ function planDirectPoint(text: string): boolean {
   if (!last) {
     planChain.push(p);
     planDrawStart = p;
-    footerStatus(`Start ${p.x.toFixed(3)}, ${p.z.toFixed(3)} m \u2014 next point (x,z  @dx,dz  d<angle) or a length`);
+    footerStatus(`${domT("Start")} ${p.x.toFixed(3)}, ${p.z.toFixed(3)} m \u2014 ${domT("next point (x,z  @dx,dz  d<angle) or a length")}`);
   } else {
     if (Math.hypot(p.x - last.x, p.z - last.z) < 0.001) { footerStatus("Zero-length segment ignored"); return true; }
     planChain.push(p);
@@ -6986,7 +7224,7 @@ function runPlanCommand(text: string): string | void {
           a.setSelectedAuthored(ids, "replace");
           renderPlanProperties();
           if (currentPlan) renderPlan(currentPlan);
-          footerStatus(`${ids.length} element(s) selected on all levels`);
+          footerStatus(`${ids.length} ${domT("element(s) selected on all levels")}`);
         } catch (err) { console.warn("[plan] select all", err); }
       })();
       return;
@@ -7024,6 +7262,16 @@ function ensurePlanCommandLine(): PlanCommandLine {
 }
 
 export function setupPlanViewPanel() {
+  // Documented read path for the plan's instrumentation: a typed entry on the
+  // feature registry, reachable from the page through the existing context
+  // bridge (globalThis.__OBS_CTX__.features.planInspect) rather than a new
+  // window global - this repo keeps a ratchet on those.
+  try {
+    (ctx.features as any).planInspect = { stats: getPlanStats, diag: getPlanDiag };
+  } catch {
+    /* ctx not ready */
+  }
+
 
 // Keep the authored element cache fresh for snap lookups.
 try {
@@ -7066,7 +7314,7 @@ try {
         planSnap = { x: hit.point.x, z: hit.point.z, kind: String(h.kind ?? "face"),
           label: h.label ? String(h.label) + (h.alt ? `  (Tab ${h.alt.index}/${h.alt.count})` : "") : undefined, ref: hit.ref };
         updateSnapOverlay();
-        footerStatus(`Snap: ${h.label ?? "boundary"}${h.alt ? ` (${h.alt.index}/${h.alt.count}) - Tab for next` : ""}`);
+        footerStatus(`${domT("Snap:")} ${h.label ?? domT("boundary")}${h.alt ? ` (${h.alt.index}/${h.alt.count}) - Tab for next` : ""}`);
       }
       return;
     }
@@ -7130,7 +7378,7 @@ try {
       const startsEntry = /^[0-9.,]$/.test(e.key);
       if ((planTypedLength ? isLengthChar(e.key) : startsEntry)) {
         planTypedLength += e.key;
-        footerStatus(`Length: ${planTypedLength}   (Enter = place, Esc = clear)`);
+        footerStatus(`${domT("Length:")} ${planTypedLength}   ${domT("(Enter = place, Esc = clear)")}`);
         e.preventDefault(); e.stopImmediatePropagation();
         return;
       }
@@ -7229,7 +7477,7 @@ try {
         planAnnoSel = null;
         recordAnno(sel.kind === "tag" ? "Delete tag" : "Delete note", beforeAnno);
         if (currentPlan) renderPlan(currentPlan);
-        footerStatus(`${sel.kind === "tag" ? "Tag" : "Note"} deleted - Ctrl+Z undo`);
+        footerStatus(`${sel.kind === "tag" ? domT("Tag") : domT("Note")} ${domT("deleted - Ctrl+Z undo")}`);
         return;
       }
       if (e.key === "Escape") { e.preventDefault(); planAnnoSel = null; if (currentPlan) renderPlan(currentPlan); return; }
@@ -7245,7 +7493,7 @@ try {
         planDimSel = null;
         recordDims("Delete dimension", beforeSnap);
         if (currentPlan) renderPlan(currentPlan);
-        footerStatus(`Deleted ${gone.size} dimension(s) - Ctrl+Z undo`);
+        footerStatus(`${domT("Deleted")} ${gone.size} ${domT("dimension(s) - Ctrl+Z undo")}`);
         return;
       }
       if (e.key === "Escape") { e.preventDefault(); planDimSel = null; if (currentPlan) renderPlan(currentPlan); return; }
@@ -7283,7 +7531,7 @@ try {
             deleteSelectedElement();
             planSelectedIds.clear();
             renderPlanProperties();
-            footerStatus(`Deleted ${n} element(s) · Ctrl+Z undo`);
+            footerStatus(`${domT("Deleted")} ${n} ${domT("element(s) · Ctrl+Z undo")}`);
             void regenerate();
           } catch (err) {
             console.warn("[plan] delete", err);
@@ -7346,7 +7594,7 @@ try {
         const kind = resolveOverrideKeys(first, k, true);
         if (kind) {
           planSnapOverride.arm(kind);
-          footerStatus(`Snap override: ${planSnapOverrideLabel(kind)} — next pick only · Esc cancels`);
+          footerStatus(`${domT("Snap override:")} ${planSnapOverrideLabel(kind)} — ${domT("next pick only · Esc cancels")}`);
           updateSnapOverlay();
           e.preventDefault();
           e.stopImmediatePropagation();
@@ -7395,6 +7643,16 @@ try {
     if (!isPlanViewVisible()) return;
     // Rebuild plan after undo/redo without resetting zoom/pan
     void regenerate();
+  });
+
+  // An imported model is not an authored edit: it arrives through the
+  // fragments list, which fires obs-models-changed, never onAuthoringChange.
+  // Without this the plan after an import showed the model the person had
+  // before, or an empty sheet — worse than a slow plan, because it reads as a
+  // failed import. Coalesced the same way as authored edits.
+  window.addEventListener("obs-models-changed", () => {
+    if (!isPlanViewVisible()) return;
+    planLiveSync.notify();
   });
 
   ctx.features.planView = {
