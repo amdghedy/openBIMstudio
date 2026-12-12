@@ -357,14 +357,11 @@ export async function generatePlanView(
     });
   }
 
-  // ── 4. Level text annotation ─────────────────────────────────────────
-  texts.push({
-    x: 0, z: 0,
-    text: `${opts.levelName}  (+${fmtLength(opts.levelElevation)})`,
-    kind: "level",
-    anchor: "start",
-    size: 0.5,
-  });
+  // ── 4. Level annotation ──────────────────────────────────────────────
+  // The level is named in the panel's own tag line under the drawing
+  // ("Plan: <level> · Cut +<height>"), which is placed outside the extents by the
+  // panel that owns the sheet. A second copy at the plan origin sat on top of
+  // the geometry - half on the poché, half off it - and said the same thing.
 
   // ── 4b. Crop (R14): the crop region clips the model, not just the
   // picture. Segments/fills are clipped to the boundary, arcs survive
