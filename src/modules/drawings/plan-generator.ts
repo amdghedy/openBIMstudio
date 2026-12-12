@@ -169,6 +169,7 @@ export async function generatePlanView(
   let fragmentDuplicateItems = 0;
   let fragmentNoGeometry = 0;
   let fragmentApiGeometry = 0;
+  let fragmentSceneGeometry = 0;
   for (const [modelId, model] of ctx.fragments.list) {
     mi++;
     opts.onProgress?.({ phase: `Model: ${modelId}`, current: mi, total: ctx.fragments.list.size });
@@ -215,13 +216,16 @@ export async function generatePlanView(
       // box. Ask the model's own geometry API before calling the element empty:
       // that is where its triangles actually live, and it is the same extractor
       // the Native Twin conversion uses.
+      let fromApi = false;
       if (!tris || !tris.length) {
         const api = await extractElementGeometry(model, ids[i], String(modelId), { quiet: true });
         if (api.ok && api.tris.length) {
           tris = api.tris;
+          fromApi = true;
           fragmentApiGeometry++;
         }
       }
+      if (tris && tris.length && !fromApi) fragmentSceneGeometry++;
 
       if (!tris || !tris.length) {
         fragmentElements++;
@@ -372,6 +376,7 @@ export async function generatePlanView(
       fragmentDuplicateItems,
       fragmentNoGeometry,
       fragmentApiGeometry,
+      fragmentSceneGeometry,
     },
   };
 }
