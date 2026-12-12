@@ -66,6 +66,8 @@ t("the diagnostic reports why geometry is missing, per model", () => {
     "strides across the whole list, not the first N");
   assert.ok(/getBoxes/.test(body), "and probes the largest element by box volume, the cap-tripping candidate");
   assert.ok(/diag: getPlanDiag/.test(panel), "reachable through the same feature entry");
+  assert.ok(/importBusy: importing\.length > 0/.test(panel), "reports whether an import is still in flight");
+  assert.ok(/lastImportPhases/.test(panel), "from the importer's own phase log");
 });
 
 console.log(`\nplan-stats-accessor: ${n} passed, 0 failed`);

@@ -6513,6 +6513,11 @@ export interface PlanDiagModel {
 
 export interface PlanDiag {
   plan: PlanStatsSnapshot | null;
+  /** True while any import task is still converting or linking. */
+  importBusy: boolean;
+  /** One entry per import task still in flight, so a diag taken mid-import is
+   *  never read as if it were taken after the import finalized. */
+  importing: Array<{ file: string; phase: string; status: string }>;
   models: PlanDiagModel[];
 }
 
@@ -6595,7 +6600,22 @@ export async function getPlanDiag(sampleSize = 8): Promise<PlanDiag> {
       models.push(entry);
     }
   }
-  return { plan: getPlanStats(), models };
+  // A diag taken mid-import and one taken after finalize are different
+  // measurements: mid-import the model's geometry is being written, and the
+  // plan can see triangles that are gone (or not yet attached) a moment later.
+  const importing: Array<{ file: string; phase: string; status: string }> = [];
+  try {
+    const phases = (ctx.features as any)?.importer?.lastImportPhases?.() ?? [];
+    for (const p of phases as any[]) {
+      const status = String(p?.status ?? "");
+      if (status && !/done|failed|cancelled/i.test(status)) {
+        importing.push({ file: String(p?.file ?? ""), phase: String(p?.phase ?? ""), status });
+      }
+    }
+  } catch {
+    /* importer not ready */
+  }
+  return { plan: getPlanStats(), importBusy: importing.length > 0, importing, models };
 }
 
 export function isPlanViewVisible() {
