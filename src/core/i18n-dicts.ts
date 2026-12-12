@@ -1813,6 +1813,18 @@ export const DICTS: Record<string, Dict> = {
     "Modify | Place": "تعديل | إدراج",
     "Enter finish path · Esc cancel · Space repeat": "Enter لإنهاء المسار · Esc للإلغاء · Space للتكرار",
     "click to enter start point · snaps ON": "انقر لإدخال نقطة البداية · الالتقاط مفعّل",
+    // Place Wall: location line and join options (plan-view panel selects).
+    "Finish: Exterior": "التشطيب: خارجي",
+    "Finish: Interior": "التشطيب: داخلي",
+    "Core: Exterior": "النواة: خارجي",
+    "Core: Interior": "النواة: داخلي",
+    "Location Line": "خط الموقع",
+    "End / Join connection": "نهاية / وصلة الجدار",
+    "Join: Allow": "الوصل: مسموح",
+    "Join: Disallow": "الوصل: غير مسموح",
+    "Join: Extended": "الوصل: ممتد",
+    "Join: Chamfer": "الوصل: مشطوف",
+    "Join: Butt": "الوصل: ملاصق",
   },
 
   zh: {
