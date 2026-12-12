@@ -104,6 +104,8 @@ export interface PlanView {
     fragmentNoGeometry?: number;
     /** Cut-plane chains that did not close — those elements keep their edges. */
     fragmentOpenChains?: number;
+    /** Item ids skipped because their triangle set repeated within the model. */
+    fragmentDuplicateItems?: number;
   };
 }
 

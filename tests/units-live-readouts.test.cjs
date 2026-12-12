@@ -16,7 +16,12 @@ t("the drawing-tool readouts no longer hard-code metres", () => {
 });
 t("wall/line drag readout, plan footer and level list use fmtLength", () => {
   assert(rd("src/features/authoring.ts").includes("${fmtLength(len)}  ·  ${ang.toFixed(1)}°"));
-  assert(rd("src/features/plan-view-panel.ts").includes("length ${fmtLength(len)}  angle"));
+  // The words around the numbers are translated (i18n), the numbers are not:
+  // the readout must still go through fmtLength, so pin the formatter and the
+  // two labels rather than the exact sentence.
+  const footer = rd("src/features/plan-view-panel.ts");
+  assert(footer.includes('domT("length")} ${fmtLength(len)}'));
+  assert(footer.includes('domT("angle")} ${angleDeg('));
   assert(rd("src/features/plan-view-panel.ts").includes("(+${fmtLength(l.elevation)})"));
   assert(rd("src/features/constraint-tools.ts").includes("Distance locked (${fmtLength(d)}"));
 });
