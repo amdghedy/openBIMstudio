@@ -43,7 +43,7 @@ import {
   type ViewRangePlanes,
 } from "./plan-view-range";
 import { applyCropToPlanGeometry } from "./plan-crop";
-import { fragmentCutFills, projectedBoundaryEdges, triSetSignature } from "./plan-fragment-fill";
+import { dropSegmentsInsideFills, fragmentCutFills, joinOutlineSegments, projectedBoundaryEdges, triSetSignature } from "./plan-fragment-fill";
 
 /** Storey height assumed for a linear element that declares none (an imported wall). */
 const DEFAULT_LINEAR_HEIGHT = 3;
@@ -171,6 +171,8 @@ export async function generatePlanView(
   let fragmentApiGeometry = 0;
   let fragmentSceneGeometry = 0;
   let fragmentInteriorEdges = 0;
+  let fragmentCoveredEdges = 0;
+  let fragmentJoinedEdges = 0;
   for (const [modelId, model] of ctx.fragments.list) {
     mi++;
     opts.onProgress?.({ phase: `Model: ${modelId}`, current: mi, total: ctx.fragments.list.size });
@@ -285,7 +287,10 @@ export async function generatePlanView(
       // An edge two triangles share is their tessellation - the bay diagonals
       // and the doubled outlines came from stroking those - so it is counted
       // and dropped here instead of being drawn.
-      const projected = projectedBoundaryEdges(tris, (t) => {
+      // Where the element produced a cut fill, its own outline is the drawing:
+      // stroking the projected triangle boundaries as well put a second line a
+      // hair outside the fill with the page showing through the gap.
+      const projected = cutFill.outline.length ? { boundary: [], interior: 0 } : projectedBoundaryEdges(tris, (t) => {
         const y0 = t[1], y1 = t[4], y2 = t[7];
         const minY = Math.min(y0, y1, y2);
         const maxY = Math.max(y0, y1, y2);
@@ -304,6 +309,27 @@ export async function generatePlanView(
       }
     }
     await new Promise((r) => setTimeout(r, 0));
+  }
+
+  // The junction: one band's cross-section outline runs through the other
+  // band's fill, which is what made the crossings read as a small checkerboard.
+  // Anything covered by a fill is not a line in the drawing.
+  {
+    const filtered = dropSegmentsInsideFills(segments, fills, "cut");
+    if (filtered.dropped) {
+      segments.length = 0;
+      segments.push(...filtered.kept);
+      fragmentCoveredEdges = filtered.dropped;
+    }
+    // Touching elements each end their own outline at the other's edge, so a
+    // line that should run the length of a wall is stroked in pieces and shows
+    // a hairline break at every join. Collinear runs become one stroke.
+    const joined = joinOutlineSegments(segments, "cut");
+    if (joined.joined) {
+      segments.length = 0;
+      segments.push(...joined.segments);
+      fragmentJoinedEdges = joined.joined;
+    }
   }
 
   // ── 3. Grid lines ────────────────────────────────────────────────────
@@ -387,6 +413,8 @@ export async function generatePlanView(
       fragmentApiGeometry,
       fragmentSceneGeometry,
       fragmentInteriorEdges,
+      fragmentCoveredEdges,
+      fragmentJoinedEdges,
     },
   };
 }
