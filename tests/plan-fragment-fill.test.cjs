@@ -138,5 +138,50 @@ t("a 4000-triangle body stays well under a second", () => {
   assert.ok(ms < 1000, `took ${ms} ms`);
 });
 
+// ── triangle-set signature (the item-duplication guard) ──────────────────
+t("the same triangle set always signs the same", () => {
+  const tris = box(0, 0, 4, 0.2, 0, 3);
+  assert.strictEqual(m.triSetSignature(tris), m.triSetSignature(tris.slice()));
+});
+
+t("two different elements with the same triangle count sign differently", () => {
+  const a = box(0, 0, 4, 0.2, 0, 3);
+  const b = box(10, 10, 14, 10.2, 0, 3);
+  assert.strictEqual(a.length, b.length, "same count on purpose");
+  assert.notStrictEqual(m.triSetSignature(a), m.triSetSignature(b));
+});
+
+t("a moved vertex changes the signature", () => {
+  const a = box(0, 0, 4, 0.2, 0, 3);
+  const b = a.map((t) => t.slice());
+  b[0][0] = b[0][0] + 0.05;
+  assert.notStrictEqual(m.triSetSignature(a), m.triSetSignature(b));
+});
+
+t("an empty set signs, it does not throw", () => {
+  assert.strictEqual(m.triSetSignature(null), "0:1:0");
+  assert.strictEqual(m.triSetSignature([]), "0:1:0");
+});
+
+// The bug this guard exists for, end to end on the pure module: a merged mesh
+// with no per-element ranges hands the whole mesh back for every item id. 126
+// items x the same triangles used to mean 126 copies of every fill.
+t("126 items returning the same mesh emit one set of fills, not 126", () => {
+  const mesh = [...box(0, 0, 4, 0.2, 0, 3), ...box(4, 0, 4.2, 3, 0, 3)];
+  const once = m.fragmentCutFills(mesh, OPTS);
+  assert.ok(once.fills.length > 0, "one pass fills");
+  const seen = new Set();
+  const fills = [];
+  let skipped = 0;
+  for (let item = 0; item < 126; item++) {
+    const sig = m.triSetSignature(mesh);
+    if (seen.has(sig)) { skipped++; continue; }
+    seen.add(sig);
+    fills.push(...m.fragmentCutFills(mesh, OPTS).fills);
+  }
+  assert.strictEqual(skipped, 125, "125 of 126 items skipped");
+  assert.strictEqual(fills.length, once.fills.length, "fills equal a single pass");
+});
+
 console.log(`\nplan-fragment-fill: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

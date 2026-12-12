@@ -42,7 +42,7 @@ import {
   type ViewRangePlanes,
 } from "./plan-view-range";
 import { applyCropToPlanGeometry } from "./plan-crop";
-import { fragmentCutFills } from "./plan-fragment-fill";
+import { fragmentCutFills, triSetSignature } from "./plan-fragment-fill";
 
 /** Storey height assumed for a linear element that declares none (an imported wall). */
 const DEFAULT_LINEAR_HEIGHT = 3;
@@ -165,6 +165,7 @@ export async function generatePlanView(
   let fragmentEdgeCount = 0;
   let fragmentFillCount = 0;
   let fragmentOpenChains = 0;
+  let fragmentDuplicateItems = 0;
   for (const [modelId, model] of ctx.fragments.list) {
     mi++;
     opts.onProgress?.({ phase: `Model: ${modelId}`, current: mi, total: ctx.fragments.list.size });
@@ -183,6 +184,9 @@ export async function generatePlanView(
       model.object.updateMatrixWorld(true);
     } catch { /* */ }
     const mw: THREE.Matrix4 = model.object.matrixWorld?.clone?.() ?? new THREE.Matrix4();
+    // Per model, never across models: two models can legitimately hold identical
+    // geometry (the same wall imported twice) and both must still draw.
+    const seenTriSets = new Set<string>();
 
     for (let i = 0; i < ids.length; i++) {
       if (opts.signal?.cancelled) break;
@@ -194,8 +198,6 @@ export async function generatePlanView(
       // Quick reject: box outside the cut band
       if (world.max.y < bandLow || world.min.y > bandHigh) continue;
 
-      fragmentElements++;
-
       let tris: any[] | null = null;
       try {
         tris = getElementTriangles(model.object, ids[i]);
@@ -204,10 +206,26 @@ export async function generatePlanView(
       }
 
       if (!tris || !tris.length) {
+        fragmentElements++;
         // Fallback — footprint of the bounding box
         emitBoxFootprint(world, pushSeg, "cut");
         continue;
       }
+
+      // A merged mesh with no per-element index ranges makes getElementTriangles
+      // return the whole mesh for every item id, so the same triangles would be
+      // chained and filled once per item — items x elements work and poche
+      // polygons stacked on each other. Signature the set and skip a repeat.
+      // The skip is counted, not silent: a guard that drops work invisibly is
+      // how the next duplication hides.
+      const triSig = triSetSignature(tris);
+      if (seenTriSets.has(triSig)) {
+        fragmentDuplicateItems++;
+        continue;
+      }
+      seenTriSets.add(triSig);
+
+      fragmentElements++;
 
       // Cut-plane poche: an imported wall reads as a cut solid only when the
       // plane's cross-section is filled, not just its triangulation drawn.
@@ -329,6 +347,7 @@ export async function generatePlanView(
       fragmentEdgeCount,
       fragmentFills: fragmentFillCount,
       fragmentOpenChains,
+      fragmentDuplicateItems,
     },
   };
 }
