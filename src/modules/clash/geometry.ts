@@ -73,6 +73,25 @@ function getIdRanges(mesh: any): Map<number, { start: number; end: number }> | n
   return null;
 }
 
+/**
+ * True when at least one mesh of the model carries per-element index ranges.
+ *
+ * Without them the triangle walk cannot attribute triangles to an element: it
+ * falls back to "this element is the whole mesh", so every element of a merged
+ * tile gets the tile's entire triangulation - other elements' geometry included.
+ * A caller that needs one element's own triangles has to ask the model's
+ * geometry API instead, and this is how it knows to.
+ */
+export function modelHasItemRanges(modelObj: any): boolean {
+  if (!modelObj?.traverse) return false;
+  let found = false;
+  modelObj.traverse((obj: any) => {
+    if (found || !obj?.isMesh) return;
+    if (getIdRanges(obj)) found = true;
+  });
+  return found;
+}
+
 /** Extract world-space triangles for one element (null → fall back to bbox). */
 export function getElementTriangles(modelObj: any, localId: number): Tri[] | null {
   if (!modelObj) return null;

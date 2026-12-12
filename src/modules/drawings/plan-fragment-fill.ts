@@ -103,6 +103,69 @@ const SIG_STRIDE_ABOVE = 200000; // triangles; above this the hash strides
  * missing. Very large sets hash every k-th triangle, which keeps the cost the
  * same order as the chaining pass that follows it.
  */
+export interface ProjectedEdge {
+  x1: number;
+  z1: number;
+  x2: number;
+  z2: number;
+}
+
+/**
+ * Project triangles onto the plan (XZ) and keep only the edges that bound the
+ * projected surface.
+ *
+ * An edge used by two triangles is interior to a face: it is how the face was
+ * tessellated, not a line in the building. Stroking every edge drew a diagonal
+ * across every bay of every wall and a second outline beside every member, which
+ * reads as a mesh preview rather than a drawing. An edge used an odd number of
+ * times is a boundary, and only boundaries are drawn.
+ *
+ * Coordinates are quantised to the millimetre, the same resolution the plan
+ * dedupes at, so two triangles that meet along a shared edge key to one edge.
+ */
+export function projectedBoundaryEdges(
+  tris: ArrayLike<ArrayLike<number>> | null | undefined,
+  accept?: (tri: ArrayLike<number>) => boolean,
+): { boundary: ProjectedEdge[]; interior: number } {
+  const q = (v: number) => Math.round(v * 1000);
+  // Counted in 3D, drawn in 2D. Two triangles share an edge only when they
+  // share both its ends in space; counting the projection instead would treat a
+  // wall face's bottom edge and its diagonal as the same line (both collapse to
+  // the same segment on the plan) and drop the outline the drawing needs.
+  const counts = new Map<string, { edge: ProjectedEdge; count: number }>();
+  const list = tris ?? [];
+  for (let i = 0; i < list.length; i++) {
+    const t = list[i];
+    if (!t || t.length < 9) continue;
+    if (accept && !accept(t)) continue;
+    for (let e = 0; e < 3; e++) {
+      const j = (e + 1) % 3;
+      const ka = `${q(t[e * 3])},${q(t[e * 3 + 1])},${q(t[e * 3 + 2])}`;
+      const kb = `${q(t[j * 3])},${q(t[j * 3 + 1])},${q(t[j * 3 + 2])}`;
+      if (ka === kb) continue;
+      const key = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+      const rec = counts.get(key);
+      if (rec) rec.count++;
+      else {
+        counts.set(key, {
+          edge: { x1: t[e * 3], z1: t[e * 3 + 2], x2: t[j * 3], z2: t[j * 3 + 2] },
+          count: 1,
+        });
+      }
+    }
+  }
+  const boundary: ProjectedEdge[] = [];
+  let interior = 0;
+  for (const rec of counts.values()) {
+    if (rec.count % 2 === 0) {
+      interior++;
+      continue;
+    }
+    boundary.push(rec.edge);
+  }
+  return { boundary, interior };
+}
+
 export function triSetSignature(tris: ArrayLike<ArrayLike<number>> | null | undefined): string {
   const n = tris ? tris.length : 0;
   if (!n) return "0:1:0";
