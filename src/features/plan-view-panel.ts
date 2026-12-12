@@ -46,6 +46,7 @@ import { getView, updateView } from "../modules/views/store";
 import { applyCropToPlanGeometry, resolvePlanCrop, rectToViewDefCrop, viewDefCropToRect } from "../modules/drawings/plan-crop";
 import { scopeBoxesForView } from "../modules/scope-box/scope-box";
 import { ctx } from "../core/context";
+import { getElementTriangles, getNoTriangleReason } from "../modules/clash/geometry";
 import { selection } from "./selection";
 import {
   applyClickToMany,
@@ -550,9 +551,12 @@ function renderPlanProperties() {
   }
 
   const schema = getSchema(typeKey);
+  // The header is "Basic Wall (type defaults)" or "Basic Wall · Wall 1": the
+  // schema label goes through domT, the element's own name never does.
+  const schemaLabel = schema?.label ? domT(schema.label) : typeKey;
   const title = el
-    ? `${schema?.label ?? typeKey} · ${el.name ?? el.id}`
-    : `${schema?.label ?? typeKey} (type defaults)`;
+    ? `${schemaLabel} · ${el.name ?? el.id}`
+    : `${schemaLabel} (${domT("type defaults")})`;
   planPropsHeader.innerHTML = `<span style="flex:1">${escapeHtml(title)}</span>`;
 
   if (!schema) {
@@ -566,7 +570,7 @@ function renderPlanProperties() {
     const gh = document.createElement("div");
     gh.style.cssText =
       "padding:6px 12px;background:#dbeafe;color:#1e3a8a;font-weight:600;font-size:11px;border-bottom:1px solid #bfdbfe";
-    gh.textContent = group;
+    gh.textContent = domT(group);
     planPropsBody.appendChild(gh);
 
     for (const field of fields) {
@@ -575,7 +579,7 @@ function renderPlanProperties() {
         "display:grid;grid-template-columns:1fr 1fr;gap:0;border-bottom:1px solid #e5e7eb;min-height:28px";
       const lab = document.createElement("div");
       lab.style.cssText = "padding:5px 10px;color:#374151;display:flex;align-items:center;background:#f9fafb";
-      lab.textContent = field.label + (field.unit ? ` (${field.unit})` : "");
+      lab.textContent = domT(field.label) + (field.unit ? ` (${field.unit})` : "");
       const cell = document.createElement("div");
       cell.style.cssText = "padding:2px 6px;display:flex;align-items:center;background:#fff";
 
@@ -6453,6 +6457,167 @@ export function togglePlanView() {
   }
 }
 
+/** What the plan's instrumentation reports: numbers only, no live arrays. */
+export interface PlanStatsSnapshot {
+  generatedAt: number;
+  levelName: string;
+  levelElevation: number;
+  cutElevation: number;
+  truncated: boolean;
+  segments: number;
+  fills: number;
+  stats: NonNullable<PlanView["stats"]>;
+}
+
+/**
+ * Read-only accessor for the plan the panel last generated.
+ *
+ * The generator builds a stats object (authored and fragment element counts,
+ * segments, fills, open chains, skipped duplicate items, truncated) and hands it
+ * to the panel, where it used to stay inside a closure - so the only way to ask
+ * "did the imported model actually produce fills?" was to count SVG polygons.
+ * This returns a copy of those numbers, never the plan itself, so a caller
+ * cannot mutate what is on screen.
+ *
+ * Documented read path: `ctx.features.planInspect.stats()` (installed by
+ * setupPlanViewPanel), reachable from the page as
+ * `__OBS_CTX__.features.planInspect.stats()`. Returns null before the first
+ * successful generation.
+ */
+export function getPlanStats(): PlanStatsSnapshot | null {
+  const plan = currentPlan;
+  if (!plan) return null;
+  return {
+    generatedAt: plan.generatedAt,
+    levelName: plan.level?.name ?? "",
+    levelElevation: plan.level?.elevation ?? 0,
+    cutElevation: plan.cutElevation,
+    truncated: !!plan.truncated,
+    segments: plan.segments?.length ?? 0,
+    fills: plan.fills?.length ?? 0,
+    stats: { ...(plan.stats ?? {}) } as NonNullable<PlanView["stats"]>,
+  };
+}
+
+/** One model's triangle availability, as the plan sees it. */
+export interface PlanDiagModel {
+  modelId: string;
+  hasObject: boolean;
+  objectChildren: number;
+  items: number;
+  sampled: number;
+  withTriangles: number;
+  withoutTriangles: number;
+  reasons: Record<string, number>;
+}
+
+export interface PlanDiag {
+  plan: PlanStatsSnapshot | null;
+  /** True while any import task is still converting or linking. */
+  importBusy: boolean;
+  /** One entry per import task still in flight, so a diag taken mid-import is
+   *  never read as if it were taken after the import finalized. */
+  importing: Array<{ file: string; phase: string; status: string }>;
+  models: PlanDiagModel[];
+}
+
+/**
+ * Why a plan has no fills, answered without counting polygons.
+ *
+ * The plan reads an imported model's geometry by walking the model's three.js
+ * object (getElementTriangles). When that walk finds nothing it draws one
+ * bounding-box footprint per item - four segments each - and the drawing looks
+ * like an empty plan. This reports, per model, whether the object has children
+ * at all, how many items the worker reports, and for a sample of items whether
+ * triangles come back and, if not, the recorded reason.
+ *
+ * Read it from the page as `__OBS_CTX__.features.planInspect.diag()`. It is a
+ * measurement, not a fix: it exists so the next report says which of those it
+ * was instead of "the plan is empty".
+ */
+export async function getPlanDiag(sampleSize = 8): Promise<PlanDiag> {
+  const models: PlanDiagModel[] = [];
+  let list: any = null;
+  try {
+    list = (ctx.fragments as any)?.list;
+  } catch {
+    list = null;
+  }
+  if (list && typeof list[Symbol.iterator] === "function") {
+    for (const [modelId, model] of list as Iterable<[string, any]>) {
+      const entry: PlanDiagModel = {
+        modelId: String(modelId),
+        hasObject: !!model?.object,
+        objectChildren: model?.object?.children?.length ?? 0,
+        items: 0,
+        sampled: 0,
+        withTriangles: 0,
+        withoutTriangles: 0,
+        reasons: {},
+      };
+      try {
+        const ids: number[] = (await model.getItemsIdsWithGeometry?.()) ?? [];
+        entry.items = ids.length;
+        // Stride across the whole list, never the first N: if ranges are missing
+        // per item, the leading items can all look healthy while the rest are
+        // empty. Then add the largest element by box volume, which is the one
+        // most likely to trip the per-item triangle cap - the other way an item
+        // can answer "no triangles".
+        const step = Math.max(1, Math.floor(ids.length / Math.max(1, sampleSize)));
+        const probes: number[] = [];
+        for (let i = 0; i < ids.length && probes.length < sampleSize; i += step) probes.push(i);
+        if (ids.length > 1) probes.push(ids.length - 1);
+        try {
+          const boxes: any[] = (await model.getBoxes?.(ids)) ?? [];
+          let biggest = -1, biggestVol = -1;
+          for (let i = 0; i < boxes.length; i++) {
+            const b = boxes[i];
+            const sz = b?.getSize?.();
+            const vol = sz ? Math.abs(sz.x * sz.y * sz.z) : -1;
+            if (vol > biggestVol) { biggestVol = vol; biggest = i; }
+          }
+          if (biggest >= 0 && !probes.includes(biggest)) probes.push(biggest);
+        } catch { /* boxes are a convenience, not a requirement */ }
+        for (const i of probes) {
+          if (!ids[i]) continue;
+          entry.sampled++;
+          let tris: any = null;
+          try {
+            tris = getElementTriangles(model.object, ids[i]);
+          } catch {
+            tris = null;
+          }
+          if (tris && tris.length) entry.withTriangles++;
+          else {
+            entry.withoutTriangles++;
+            const why = getNoTriangleReason(model.object, ids[i]) ?? "unknown";
+            entry.reasons[why] = (entry.reasons[why] ?? 0) + 1;
+          }
+        }
+      } catch {
+        /* a model that cannot answer is reported with items: 0 */
+      }
+      models.push(entry);
+    }
+  }
+  // A diag taken mid-import and one taken after finalize are different
+  // measurements: mid-import the model's geometry is being written, and the
+  // plan can see triangles that are gone (or not yet attached) a moment later.
+  const importing: Array<{ file: string; phase: string; status: string }> = [];
+  try {
+    const phases = (ctx.features as any)?.importer?.lastImportPhases?.() ?? [];
+    for (const p of phases as any[]) {
+      const status = String(p?.status ?? "");
+      if (status && !/done|failed|cancelled/i.test(status)) {
+        importing.push({ file: String(p?.file ?? ""), phase: String(p?.phase ?? ""), status });
+      }
+    }
+  } catch {
+    /* importer not ready */
+  }
+  return { plan: getPlanStats(), importBusy: importing.length > 0, importing, models };
+}
+
 export function isPlanViewVisible() {
   return overlay.style.display === "flex";
 }
@@ -7055,6 +7220,16 @@ function ensurePlanCommandLine(): PlanCommandLine {
 }
 
 export function setupPlanViewPanel() {
+  // Documented read path for the plan's instrumentation: a typed entry on the
+  // feature registry, reachable from the page through the existing context
+  // bridge (globalThis.__OBS_CTX__.features.planInspect) rather than a new
+  // window global - this repo keeps a ratchet on those.
+  try {
+    (ctx.features as any).planInspect = { stats: getPlanStats, diag: getPlanDiag };
+  } catch {
+    /* ctx not ready */
+  }
+
 
 // Keep the authored element cache fresh for snap lookups.
 try {
