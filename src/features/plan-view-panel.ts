@@ -6479,9 +6479,10 @@ export interface PlanStatsSnapshot {
  * This returns a copy of those numbers, never the plan itself, so a caller
  * cannot mutate what is on screen.
  *
- * Documented read paths: `window.__obsPlanStats()` from the page (installed by
- * setupPlanViewPanel, see docs), and this function for anything inside the app.
- * Returns null before the first successful generation.
+ * Documented read path: `ctx.features.planInspect.stats()` (installed by
+ * setupPlanViewPanel), reachable from the page as
+ * `__OBS_CTX__.features.planInspect.stats()`. Returns null before the first
+ * successful generation.
  */
 export function getPlanStats(): PlanStatsSnapshot | null {
   const plan = currentPlan;
@@ -6525,9 +6526,9 @@ export interface PlanDiag {
  * at all, how many items the worker reports, and for a sample of items whether
  * triangles come back and, if not, the recorded reason.
  *
- * Read it as window.__obsPlanDiag() from the page. It is a measurement, not a
- * fix: it exists so the next report says which of those it was instead of
- * "the plan is empty".
+ * Read it from the page as `__OBS_CTX__.features.planInspect.diag()`. It is a
+ * measurement, not a fix: it exists so the next report says which of those it
+ * was instead of "the plan is empty".
  */
 export async function getPlanDiag(sampleSize = 8): Promise<PlanDiag> {
   const models: PlanDiagModel[] = [];
@@ -7199,13 +7200,14 @@ function ensurePlanCommandLine(): PlanCommandLine {
 }
 
 export function setupPlanViewPanel() {
-  // Documented page-level read path for the plan's instrumentation; see
-  // getPlanStats(). Kept as a plain function so it costs nothing until called.
+  // Documented read path for the plan's instrumentation: a typed entry on the
+  // feature registry, reachable from the page through the existing context
+  // bridge (globalThis.__OBS_CTX__.features.planInspect) rather than a new
+  // window global - this repo keeps a ratchet on those.
   try {
-    (window as any).__obsPlanStats = getPlanStats;
-    (window as any).__obsPlanDiag = getPlanDiag;
+    (ctx.features as any).planInspect = { stats: getPlanStats, diag: getPlanDiag };
   } catch {
-    /* non-browser context */
+    /* ctx not ready */
   }
 
 

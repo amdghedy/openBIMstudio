@@ -46,10 +46,11 @@ t("a caller cannot mutate the plan through it", () => {
   assert.ok(/segments: plan\.segments\?\.length \?\? 0/.test(body), "segments reported as a count");
 });
 
-t("the page has a documented entry point, installed at setup", () => {
+t("the read path is a typed feature entry, not a new window global", () => {
   const setup = at(panel, "export function setupPlanViewPanel() {");
-  const body = panel.slice(setup, setup + 400);
-  assert.ok(/window as any\)\.__obsPlanStats = getPlanStats/.test(body), "installed on window");
+  const body = panel.slice(setup, setup + 900);
+  assert.ok(/planInspect = \{ stats: getPlanStats, diag: getPlanDiag \}/.test(body), "registered on the feature registry");
+  assert.ok(!/window as any\)\.__obs/.test(panel), "no new window global - the repo keeps a ratchet on those");
 });
 
 
@@ -64,7 +65,7 @@ t("the diagnostic reports why geometry is missing, per model", () => {
   assert.ok(/for \(let i = 0; i < ids\.length && probes\.length < sampleSize; i \+= step\)/.test(body),
     "strides across the whole list, not the first N");
   assert.ok(/getBoxes/.test(body), "and probes the largest element by box volume, the cap-tripping candidate");
-  assert.ok(/__obsPlanDiag = getPlanDiag/.test(panel), "reachable from the page");
+  assert.ok(/diag: getPlanDiag/.test(panel), "reachable through the same feature entry");
 });
 
 console.log(`\nplan-stats-accessor: ${n} passed, 0 failed`);
