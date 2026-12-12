@@ -75,3 +75,45 @@ test('a click where the covered shell globe sits does not open its menu', async 
   expect(shellOpen, 'the covered shell menu must not open').toBe(false);
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 });
+
+// Dispatch at first paint of the landing, before the real boot-ready signal.
+// This exercises the landing listener rather than calling the importer API.
+test('an IFC drop on the landing is acknowledged and imports once when ready', async ({ page }) => {
+  test.setTimeout(180000);
+  const { readFileSync } = await import('node:fs');
+  const fixture = readFileSync(new URL('../fixtures/ifc-corpus/generated-small.ifc', import.meta.url), 'utf8');
+  await page.addInitScript((text) => {
+    const watch = new MutationObserver(() => {
+      const landing = document.querySelector('.obs-home.is-open');
+      if (!landing) return;
+      watch.disconnect();
+      const root = document.documentElement;
+      root.dataset.testDropBootState = root.dataset.obsHome ?? 'starting';
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File([text], 'landing-test.ifc'));
+      const drag = new DragEvent('dragover', { dataTransfer, bubbles: true, cancelable: true });
+      landing.dispatchEvent(drag);
+      root.dataset.testDragAccepted = String(drag.defaultPrevented);
+      const drop = new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true });
+      landing.dispatchEvent(drop);
+      root.dataset.testDropAccepted = String(drop.defaultPrevented);
+      const status = landing.querySelector<HTMLElement>('[data-home-import-status]');
+      root.dataset.testDropStatus = status && !status.hidden ? status.innerText : '';
+    });
+    watch.observe(document, { childList: true, subtree: true });
+  }, fixture);
+  await page.goto('/');
+  const root = page.locator('html');
+  await expect(root).toHaveAttribute('data-test-drop-boot-state', 'starting');
+  await expect(root).toHaveAttribute('data-test-drag-accepted', 'true');
+  await expect(root).toHaveAttribute('data-test-drop-accepted', 'true');
+  await expect(root).toHaveAttribute('data-test-drop-status', /landing-test\.ifc/);
+  await expect(page.locator('.obs-home')).not.toHaveClass(/is-open/, { timeout: 90000 });
+  const panel = page.locator('[data-tool-window="import"]');
+  await expect(panel).toBeVisible();
+  await expect(panel.locator('[data-uid]')).toHaveCount(1);
+  await expect(panel.locator('[data-uid]')).toContainText('landing-test.ifc');
+  await expect.poll(() => page.evaluate(() =>
+    (window as any).__OBS_CTX__?.features?.importer?.listRegisteredModels().length ?? 0,
+  ), { timeout: 90000 }).toBe(1);
+});
