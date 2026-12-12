@@ -41,10 +41,12 @@ export interface PocheStyle {
 }
 
 /**
- * Default wall poché: Revit's generic wall cut — a light, cool gray that
- * reads as a solid cut face without shouting over annotation.
+ * Default wall poché: Revit's generic wall cut. It has to read as a cut solid
+ * at plan scale, so it is a mid slate gray rather than the near-white tint it
+ * used to be — at 1:100 the old value disappeared into the paper and the walls
+ * read as a wireframe with a wide outline.
  */
-export const DEFAULT_POCHE_COLOR = "#c9cfd6";
+export const DEFAULT_POCHE_COLOR = "#6b7280";
 
 /** Cut-pattern line color on tinted patterns (Revit cut lines are near-black). */
 export const POCHE_PATTERN_LINE = "#374151";

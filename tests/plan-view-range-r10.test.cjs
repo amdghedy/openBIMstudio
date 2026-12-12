@@ -162,7 +162,7 @@ const store = read("src/modules/views/store.ts");
 const planTypes = read("src/modules/drawings/plan-types.ts");
 
 pin("generator: resolves planes via resolveViewRangePlanes", /resolveViewRangePlanes\(opts\.levelElevation, opts\.cutHeight/, generator);
-pin("generator: classifies by cut-plane intersection", /classifyElevation\(elev, p\.height \?\? 0, planes, rangeFlags\)/, generator);
+pin("generator: classifies by cut-plane intersection", /classifyElevation\(elev, height, planes, rangeFlags\)/, generator);
 pin("generator: hidden elements emit nothing", /if \(elevKind === "hidden"\) return;/, generator);
 t("generator: old +0.05 tolerance expression is gone", () => {
   assert.ok(!/elev > cutElevation \+ 0\.05/.test(generator), "legacy classification still present");
