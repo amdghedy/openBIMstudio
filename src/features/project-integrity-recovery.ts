@@ -19,6 +19,7 @@
  * be worse than its absence.
  */
 import { t } from "../core/i18n";
+import { fmtDateTime } from "../core/region";
 import { offeredIntegrityRecoveryActions, type IntegrityRecoveryAction } from "./project-integrity-actions";
 
 export type { IntegrityRecoveryAction };
@@ -43,8 +44,10 @@ const PRIMARY_CSS = `${BTN_CSS} border-color: #1d4ed8; background: #1d4ed8; colo
 const QUIET_CSS = `${BTN_CSS} border-color: transparent; background: transparent; color: #4b5563; text-align: end;`;
 
 function formatWhen(at: number): string {
+  // The app's own date formatter: a browser-locale toLocaleString in UI code is
+  // what test:region-format exists to catch.
   try {
-    return new Date(at).toLocaleString();
+    return fmtDateTime(at);
   } catch {
     return new Date(at).toISOString();
   }

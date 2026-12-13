@@ -448,7 +448,12 @@ const t = (label, fn) => { n += 1; fn(); console.log(`  ok ${n} — ${label}`); 
     const openFn = projects.slice(openStart, projects.indexOf("const resumeHistory = await history.beginDocumentTransition();", openStart));
     assert.match(openFn, /checkProjectDocIntegrity\(rawRecord\)/);
     assert.match(openFn, /integrityStatus === "mismatch"/);
-    assert.match(openFn, /failed its integrity check/);
+    // The refusal offers the way back rather than naming a menu path: the
+    // newest verified checkpoint, or an export of the damaged record, with the
+    // stored record itself left untouched.
+    assert.match(openFn, /showIntegrityRecoveryOffer/);
+    assert.match(openFn, /store\.restoreProjectSnapshot\(id, newest\.id\)/);
+    assert.match(openFn, /exportRawProjectRecord/);
     assert.match(openFn, /integrityStatus === "legacy"/);
     assert.match(openFn, /saved before integrity checks/);
     // The raw record read exists so verification never hashes the normalized doc.
