@@ -52,6 +52,7 @@ const M = require(find("migration.js"));
 const PM = require(find("part-map.js", "creator"));
 const K = require(find("catalogue.js", "creator"));
 const L = require(find("layout.js", "creator"));
+const S = require(find("preview-svg.js", "creator"));
 const T = require(find("templates.js", "creator"));
 
 const deps = {
@@ -119,7 +120,8 @@ function ifcExtents(text) {
     else { const [w, d] = rect.get(s.prof); ext = [w / 2, d / 2, 0]; }
     for (let i = 0; i < 3; i++) { mn[i] = Math.min(mn[i], p[i] - ext[i], end[i] - ext[i]); mx[i] = Math.max(mx[i], p[i] + ext[i], end[i] + ext[i]); }
   }
-  return { mn, mx, count: solids.length };
+  const breps = (text.match(/IFCFACETEDBREP\(/g) ?? []).length;
+  return { mn, mx, count: solids.length + breps };
 }
 
 let sheet;
@@ -247,6 +249,62 @@ t("valve actuators: gear housing, stem and handwheel per pump, on the suction si
   assert.ok(w.cz < iso.cz, "wheel on the suction (-Z) side");
   assert.ok(Math.abs(w.cx - iso.cx) < 1e-6 && Math.abs(w.cy - iso.cy) < 1e-6, "wheel on the valve axis");
   assert.ok(w.cz + w.h / 2 < man.cz - man.r || w.cy + w.r < man.cy - man.r, "wheel clear of the discharge manifold");
+});
+t("booster part edits preserve the selected row and envelope and produce different preview and IFC geometry", () => {
+  const synthetic = K.readBoosterSheet([SHEET[0].replace(/^C .*$/m, "C 74 74 74 74 74 74 74 74")]);
+  const choice = { variantId: "half-3~460", depthRow: "J" };
+  const { spec, provenance } = K.boosterSpecFromSheet(synthetic, choice);
+  const edit = { ValveBodyLength: 0.09, ValveBodyDiameter: 0.14, ValveOperatorDiameter: 0.11, BendCenterlineRadius: 0.12 };
+  const volumes = [];
+  function generate(spec) {
+    const r = P.runCreator({ name: spec.name, spec }, deps);
+    assert.strictEqual(r.status.completed, 4, JSON.stringify(r.status.stages));
+    const eng = deps.buildInEngine(r.family, r.family.types[0]);
+    const parts = L.resolveParts(B.templateFor(spec), eng.params);
+    const pick = (id) => parts.find((p) => p.id === `${id}-1`);
+    const bend = pick("discharge-bend"), riser = pick("riser"), valve = pick("isolation-valve"), wheel = pick("valve-wheel");
+    near(bend.cy, riser.cy + riser.h / 2); near(bend.cz + bend.centerlineR, riser.cz);
+    near(bend.cy + bend.centerlineR, parts.find((p) => p.id === "manifold-discharge").cy);
+    near(valve.cz, riser.cz); near(wheel.cy, valve.cy);
+    assert.strictEqual((r.ifcText.match(/IFCFACETEDBREP\(/g) ?? []).length, 3);
+    const bounds = ifcExtents(r.ifcText);
+    assert.strictEqual(bounds.count, parts.length);
+    volumes.push({ eng, r, bend, valve, wheel, svg: S.renderThreeViews(parts, { w: spec.widthM, d: spec.depthM, h: spec.heightM }) });
+  }
+  generate(spec);
+  generate({ ...spec, params: { ...spec.params, ...edit } });
+  const [a, b] = volumes;
+  assert.deepStrictEqual(a.eng.bbox, b.eng.bbox);
+  near(b.valve.h, edit.ValveBodyLength); near(b.valve.r * 2, edit.ValveBodyDiameter);
+  near(b.wheel.r * 2, edit.ValveOperatorDiameter); near(b.bend.centerlineR, edit.BendCenterlineRadius);
+  near(a.bend.r, b.bend.r); // the bend radius is not a change in pipe diameter
+  near(a.bend.centerlineR, 0.1); near(a.valve.h, 0.08);
+  for (const key of Object.keys(edit)) {
+    assert.match(b.r.family.parameters.find((p) => p.name === key).label, /inferred/);
+    assert.ok(!provenance.some((p) => p.param === key));
+  }
+  for (const title of ["Isolation valve 1", "Valve handwheel 1", "Discharge bend 1"]) {
+    const boxes = (svg) => [...svg.matchAll(/<rect [^>]+><title>([^<]+)<\/title>/g)].filter((m) => m[1] === title).map((m) => m[0]);
+    assert.notDeepStrictEqual(boxes(a.svg), boxes(b.svg), title);
+  }
+  assert.notStrictEqual(a.r.ifcText.match(/IFCCARTESIANPOINT[^\n]+/g).join("\n"), b.r.ifcText.match(/IFCCARTESIANPOINT[^\n]+/g).join("\n"));
+  assert.ok(provenance.some((p) => p.param === "Height" && p.source.includes("row C")));
+  if (process.env.BEND_IFC_DIR) {
+    fs.mkdirSync(process.env.BEND_IFC_DIR, { recursive: true });
+    fs.writeFileSync(path.join(process.env.BEND_IFC_DIR, "synthetic-booster-base.ifc"), a.r.ifcText);
+    fs.writeFileSync(path.join(process.env.BEND_IFC_DIR, "synthetic-booster-edited.ifc"), b.r.ifcText);
+  }
+});
+t("booster refuses a missing chosen dimension and out-of-range or non-fitting part edits", () => {
+  const bad = K.readBoosterSheet([SHEET[0].replace(/^J .*$/m, "J 36.4 36.4 36.4 36.4 33.4 33.4 x 33.4")]);
+  const choice = { variantId: "half-3~460", depthRow: "J" };
+  assert.throws(() => K.boosterSpecFromSheet(bad, choice), /Row J has no value/);
+  const { spec } = K.boosterSpecFromSheet(sheet, choice);
+  for (const params of [{ ValveOperatorDiameter: 1 }, { ValveBodyLength: 0.14, BendCenterlineRadius: 0.2 }, { InletDia: 0.4, BendCenterlineRadius: 0.06 }]) {
+    const r = P.runCreator({ name: "bad", spec: { ...spec, params: { ...spec.params, ...params } } }, deps);
+    assert.strictEqual(r.status.stages[0].state, "failed");
+    assert.strictEqual(r.ifcText, undefined);
+  }
 });
 t("pipe bend: engine mesh bounds, preview bounds and the IFC faceted solid agree for every turn axis and angle", () => {
   const BR = T.BEND_RATIO;
