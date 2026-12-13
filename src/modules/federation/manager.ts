@@ -47,7 +47,9 @@ export function guessDiscipline(name: string): Discipline {
 class FederationManager {
   private entries = new Map<string, FederationEntry>();
   private isolated = new Set<string>();
-  private strategy: FederationState["strategy"] = "discipline";
+  // Registration can happen after the model is already visible. Treat the
+  // imported materials as the default, not the guessed discipline color.
+  private strategy: FederationState["strategy"] = "neutral";
   private listeners = new Set<() => void>();
   private initialized = false;
 
@@ -190,9 +192,11 @@ class FederationManager {
   }
 
   setStrategy(strategy: FederationState["strategy"]): void {
+    if (strategy === this.strategy) return;
     this.strategy = strategy;
     for (const e of this.entries.values()) this.applyEntry(e);
     this.emit();
+    markDirty();
   }
 
   isolate(modelIds: string[]): void {
@@ -229,17 +233,12 @@ class FederationManager {
     }
 
     // Colour strategy
-    const targetColor = this.pickColor(e);
-    if (this.strategy === "discipline" || this.strategy === "model") {
-      applyColorToModel(model, targetColor, e.opacity);
-    } else {
-      applyColorToModel(model, null, e.opacity);
-    }
+    applyColorToModel(model, this.pickColor(e), e.opacity);
   }
 
   private pickColor(e: FederationEntry): string | null {
-    if (this.strategy === "neutral") return null;
     if (e.color) return e.color;
+    if (this.strategy === "neutral") return null;
     if (this.strategy === "discipline") return DISCIPLINE_COLORS[e.discipline];
     // model strategy — deterministic hash-based
     return hashColor(e.modelId);
@@ -273,7 +272,7 @@ class FederationManager {
     if (!state) return;
     this.entries.clear();
     this.isolated = new Set(state.isolated ?? []);
-    this.strategy = state.strategy ?? "discipline";
+    this.strategy = state.strategy ?? "neutral";
     for (const e of state.entries ?? []) {
       this.entries.set(e.modelId, { ...e });
     }

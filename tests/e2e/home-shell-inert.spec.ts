@@ -116,4 +116,20 @@ test('an IFC drop on the landing is acknowledged and imports once when ready', a
   await expect.poll(() => page.evaluate(() =>
     (window as any).__OBS_CTX__?.features?.importer?.listRegisteredModels().length ?? 0,
   ), { timeout: 90000 }).toBe(1);
+  // Federation initializes independently of the landing ready marker. It
+  // must not replace the fixture's original colors with the Other tint.
+  await expect.poll(() => page.evaluate(() =>
+    !!(window as any).__OBS_CTX__?.features?.federationPanel,
+  ), { timeout: 90000 }).toBe(true);
+  await expect.poll(() => page.evaluate(() => {
+    const model = [...(window as any).__OBS_CTX__.fragments.list.values()][0];
+    const colors = new Set<string>();
+    model.object.traverse((obj: any) => {
+      if (!obj.isMesh || !obj.visible) return;
+      for (const material of Array.isArray(obj.material) ? obj.material : [obj.material]) {
+        if (material?.color) colors.add(material.color.getHexString());
+      }
+    });
+    return [...colors].sort();
+  }), { timeout: 30000 }).toEqual(expect.arrayContaining(['d8d4c6', '8a6b49']));
 });
