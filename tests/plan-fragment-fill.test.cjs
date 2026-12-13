@@ -204,19 +204,38 @@ t("projectedBoundaryEdges: a quad keeps its outline and drops the diagonal", () 
   assert.ok(!ends.includes("0,0,2000,4000"), "the diagonal is not stroked");
 });
 
-t("projectedBoundaryEdges: a vertical face keeps its outline when its diagonal collapses onto it", () => {
-  // A wall face standing up: 4 m long, 2.1 m high, at z = 0. In plan both the
-  // bottom edge and the diagonal project onto the same segment, so counting in
-  // the projection would drop the outline the drawing needs.
+t("projectedBoundaryEdges: a vertical face draws one line, not its vertical edges", () => {
+  // A wall face standing up: 4 m long, 2.1 m high, at z = 0. Its two vertical
+  // edges project onto a point, and its top and bottom edges project onto the
+  // same line, so the face is one line in the drawing.
   const tris = [
     [0, 0, 0, 4, 0, 0, 4, 2.1, 0],
     [0, 0, 0, 4, 2.1, 0, 0, 2.1, 0],
   ];
-  const { boundary, interior } = m.projectedBoundaryEdges(tris);
-  assert.strictEqual(interior, 1, "the diagonal is interior in 3D");
-  assert.ok(boundary.length >= 3, "the face outline survives");
-  const bottom = boundary.some((e) => Math.abs(e.z1) < 1e-9 && Math.abs(e.z2) < 1e-9 && Math.abs(Math.abs(e.x2 - e.x1) - 4) < 1e-9);
-  assert.ok(bottom, "the 4 m bottom edge is still a line in the drawing");
+  const r = m.projectedBoundaryEdges(tris);
+  assert.strictEqual(r.interior, 1, "the diagonal is interior in 3D");
+  assert.strictEqual(r.boundary.length, 1, `one line, got ${r.boundary.length}`);
+  const bottom = r.boundary.some((e) => Math.abs(e.z1) < 1e-9 && Math.abs(e.z2) < 1e-9 && Math.abs(Math.abs(e.x2 - e.x1) - 4) < 1e-9);
+  assert.ok(bottom, "the 4 m edge is still a line in the drawing");
+  assert.strictEqual(r.degenerate, 2, `two vertical edges dropped, got ${r.degenerate}`);
+  assert.strictEqual(r.duplicate, 1, `the top edge collapses onto the bottom one, got ${r.duplicate}`);
+  for (const e of r.boundary) assert.ok(Math.hypot(e.x2 - e.x1, e.z2 - e.z1) >= 0.005, "no zero-length segment is drawn");
+});
+
+t("projectedBoundaryEdges: two stacked faces draw their shared line once", () => {
+  // The bottom and the top face of one wall face, both spanning the same 4 m
+  // line in plan: the drawing gets one line, and the counter says why.
+  const tris = [
+    [0, 0, 0, 4, 0, 0, 4, 0, 0.2],
+    [0, 0, 0, 4, 0, 0.2, 0, 0, 0.2],
+    [0, 3, 0, 4, 3, 0, 4, 3, 0.2],
+    [0, 3, 0, 4, 3, 0.2, 0, 3, 0.2],
+  ];
+  const r = m.projectedBoundaryEdges(tris);
+  const lines = r.boundary.filter((e) => Math.abs(e.z1) < 1e-9 && Math.abs(e.z2) < 1e-9);
+  assert.strictEqual(lines.length, 1, `one 4 m line, got ${lines.length}`);
+  assert.strictEqual(r.duplicate, 4, `every edge of the upper face is a copy, got ${r.duplicate}`);
+  for (const e of r.boundary) assert.ok(Math.hypot(e.x2 - e.x1, e.z2 - e.z1) >= 0.005, "no zero-length segment");
 });
 
 t("projectedBoundaryEdges: the accept filter decides which triangles count", () => {
@@ -227,7 +246,10 @@ t("projectedBoundaryEdges: the accept filter decides which triangles count", () 
   ];
   const all = m.projectedBoundaryEdges(tris);
   const filtered = m.projectedBoundaryEdges(tris, (t) => t[1] < 5);
-  assert.strictEqual(all.boundary.length, 7, "three triangles, nine edges, one pair shared");
+  // Seven edges across the four triangles, but two of the far triangle's lie on
+  // the quad's own lines, so the drawing gets five.
+  assert.strictEqual(all.boundary.length, 5, `five lines, got ${all.boundary.length}`);
+  assert.strictEqual(all.duplicate, 2, `two collapsed onto a neighbour, got ${all.duplicate}`);
   assert.strictEqual(filtered.boundary.length, 4, "the two in-band triangles share an edge");
   assert.strictEqual(filtered.interior, 1, "and it is dropped as interior");
 });

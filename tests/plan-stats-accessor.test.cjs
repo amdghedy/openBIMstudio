@@ -59,7 +59,7 @@ t("a caller cannot mutate the plan through it", () => {
 
 t("the read path is a typed feature entry, not a new window global", () => {
   const body = bodyOf(panel, "export function setupPlanViewPanel() {");
-  assert.ok(/planInspect = \{ stats: getPlanStats, diag: getPlanDiag \}/.test(body), "registered on the feature registry");
+  assert.ok(/planInspect = \{ stats: getPlanStats, diag: getPlanDiag, outlineDiag: getPlanOutlineDiag \}/.test(body), "registered on the feature registry");
   assert.ok(!/window as any\)\.__obs/.test(panel), "no new window global - the repo keeps a ratchet on those");
 });
 
