@@ -1185,7 +1185,7 @@ function projectCard(doc: any): HTMLElement {
     <div class="obs-card__title">${esc(s.name)}</div>
     <div class="obs-project-card__template">${esc(template)}</div>
     <div class="obs-card__meta">
-      <span>${fmtNumber(s.elementCount)} objects</span><span class="sep">·</span>
+      <span>${fmtNumber(s.elementCount)} authored</span><span class="sep">·</span>
       <span>${fmtNumber(s.modelCount)} model(s)</span><span class="sep">·</span>
       <span>${fmtNumber(s.issueCount)} issue(s)</span>
     </div>
