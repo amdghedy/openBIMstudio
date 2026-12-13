@@ -79,7 +79,21 @@ export interface TransformSpec {
   scale?: [NumberRef, NumberRef, NumberRef];
 }
 
+/** Circular or polygon profile swept around a fixed axis. */
+export interface RevolveGeometrySpec {
+  kind: "revolve";
+  profile: ProfileSpec;
+  axis: "x" | "y" | "z";
+  angle: NumberRef;
+  /** Radial offset of the profile before revolution, in metres. */
+  radialOffset?: NumberRef;
+  segments?: number;
+  transform?: TransformSpec;
+  visibleWhen?: string;
+}
+
 export type FamilyGeometrySpec =
+  | RevolveGeometrySpec
   | { kind: "box"; w: NumberRef; d: NumberRef; h: NumberRef; transform?: TransformSpec }
   | { kind: "cylinder"; r: NumberRef; h: NumberRef; segments?: number; transform?: TransformSpec }
   | { kind: "extrusion"; profile: ProfileSpec; depth: NumberRef; holes?: ProfileSpec[]; transform?: TransformSpec }
