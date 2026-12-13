@@ -198,6 +198,24 @@ export async function generatePlanView(
       continue;
     }
 
+    // Volumes, not construction: the fragments model knows its categories
+    // directly, and that is the source the model tree itself builds from. The
+    // tree is not reliable here because it is refreshed on its own schedule —
+    // asking it at plan time skipped 5 of duplex-a's 21 spaces and left the
+    // rest filling the plate.
+    const nonConstructionIds = new Set<number>();
+    try {
+      const byCategory = await (model as any).getItemsOfCategories?.([
+        /^IFCSPACE$/i, /^IFCSPATIALZONE$/i, /^IFCOPENINGELEMENT$/i,
+      ]);
+      for (const [category, list] of Object.entries(byCategory ?? {})) {
+        if (!isNonConstructionCategory(category)) continue;
+        for (const id of (list as number[]) ?? []) nonConstructionIds.add(id);
+      }
+    } catch {
+      /* older model: the per-item category lookup below still applies */
+    }
+
     try {
       model.object.updateMatrixWorld(true);
     } catch { /* */ }
@@ -230,7 +248,7 @@ export async function generatePlanView(
       // coverings at all yet still filled. Nothing a space contributes belongs
       // in a plan drawing, so it is skipped before any geometry is read, for
       // its fills and for its outlines alike.
-      if (isNonConstructionCategory(categoryOfItem(String(modelId), ids[i]))) {
+      if (nonConstructionIds.has(ids[i]) || isNonConstructionCategory(categoryOfItem(String(modelId), ids[i]))) {
         fragmentSpacesSkipped++;
         continue;
       }
