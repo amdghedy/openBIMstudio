@@ -812,7 +812,7 @@ function drawViewport(
   capText.setAttribute("font-weight", "600");
   capText.setAttribute("fill", "#334155");
   capText.setAttribute("font-family", "system-ui, sans-serif");
-  capText.textContent = viewTitleText(vp, viewDef.name);
+  capText.textContent = viewTitleText(vp, viewDef.name, tf.scaleDenom);
   svg.appendChild(capText);
   if (vp.viewType !== "schedule") {
     const layout = scaleBarLayout(tf.scaleDenom);
