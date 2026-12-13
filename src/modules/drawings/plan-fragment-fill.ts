@@ -46,6 +46,23 @@ const ROUND = 1000; // 1 mm endpoint dedup, same as the generator
 const MIN_LEN = 0.005; // 5 mm — drop slivers
 const MIN_AREA = 1e-4; // 1 cm² — a degenerate loop is not a cut solid
 
+/**
+ * IFC categories that describe a volume or a void, never construction.
+ *
+ * A space's cross-section at the cut plane is the whole room, so treating it as
+ * a cut solid filled the plan plate on every real building: on duplex-a the six
+ * largest poche polygons matched its six IfcSpace boxes, and duplex-mep has 42
+ * spaces with no walls, slabs or coverings at all and still filled. The walls
+ * only fixture could never show it.
+ */
+const NON_CONSTRUCTION_CATEGORIES = new Set([
+  "IFCSPACE", "IFCSPATIALZONE", "IFCSPATIALELEMENT", "IFCOPENINGELEMENT",
+]);
+
+export function isNonConstructionCategory(category: string): boolean {
+  return NON_CONSTRUCTION_CATEGORIES.has(String(category ?? "").trim().toUpperCase());
+}
+
 const key = (x: number, z: number) => `${Math.round(x * ROUND)},${Math.round(z * ROUND)}`;
 
 function ringArea(pts: Array<[number, number]>): number {
