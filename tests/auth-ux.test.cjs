@@ -156,6 +156,26 @@ t("wrangler.jsonc: assets.run_worker_first routes /api/* to the Worker (Google s
   assert.ok(!rwf.some((p) => p === "/*" || p === "/"), "run_worker_first must stay scoped to /api/* so static assets stay free");
 });
 
+// ── 4c. Proxied host: the Google OAuth origin must be the browser origin ──
+// Vercel rewrites /api/* to the Worker, so request.url is the Worker host. A
+// redirect_uri built from it sends Google back to the Worker host, where the
+// nonce cookie set on the proxied host is missing and the callback fails the
+// state check: the reported symptom is "Google sign-in only works on the
+// Worker host".
+t("publicOrigin: OAuth origin comes from x-forwarded-host so a proxied host signs in", () => {
+  assert.ok(/export function publicOrigin\(request: Request\)/.test(auth),
+    "worker/auth.ts must export publicOrigin(request)");
+  assert.ok(auth.includes("x-forwarded-host"), "publicOrigin must read x-forwarded-host");
+  assert.ok(auth.includes("x-forwarded-proto"), "publicOrigin must read x-forwarded-proto");
+  const setup = src(auth, "export function googleSetupPage(", "const redirectUri");
+  assert.ok(setup.includes("publicOrigin(request)"), "googleSetupPage must build its origin with publicOrigin");
+  const start = src(auth, "export function googleStartUrl(", "const popup =");
+  assert.ok(start.includes("publicOrigin(request)"), "googleStartUrl must build redirect_uri from publicOrigin");
+  const cb = src(auth, "export async function googleCallback(", "const tokenRes = await fetch");
+  assert.ok(cb.includes("publicOrigin(request)"), "googleCallback must exchange the code with the same origin");
+  assert.ok(!auth.includes("redirect_uri: `" + "${url.origin}"), "no OAuth call may keep building redirect_uri from the Worker host");
+});
+
 // ── 5. CI registration ──
 t("test is registered in package.json and ci-unit-tests.mjs", () => {
   assert.ok(pkg.scripts["test:auth-ux"], "package.json script test:auth-ux missing");
