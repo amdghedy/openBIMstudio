@@ -65,7 +65,7 @@ export interface FederationEntry {
   /** Original file name. */
   name: string;
   discipline: Discipline;
-  /** Colour override. Falls back to DISCIPLINE_COLORS[discipline]. */
+  /** Explicit colour override. Otherwise use the active display strategy. */
   color?: string;
   /** 4×4 column-major transform. null → identity. */
   transform: number[] | null;
@@ -85,7 +85,7 @@ export interface FederationState {
   entries: FederationEntry[];
   /** Currently active isolate-set (model IDs). Empty = show all. */
   isolated: string[];
-  /** Colour strategy. */
+  /** Colour strategy. `neutral` leaves the original model colors in place. */
   strategy: "discipline" | "model" | "neutral";
   updatedAt: number;
 }
