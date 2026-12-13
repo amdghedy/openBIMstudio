@@ -70,17 +70,6 @@ export type ExtendedGeometrySpec =
       visibleWhen?: string;
     }
   | {
-      kind: "revolve";
-      profile: ProfileSpec;
-      axis: "x" | "y" | "z";
-      angle: NumberRef;
-      /** Radial offset of the profile before revolution, in metres. */
-      radialOffset?: NumberRef;
-      segments?: number;
-      transform?: TransformSpec;
-      visibleWhen?: string;
-    }
-  | {
       kind: "loft";
       profiles: ProfileSpec[];
       /**
