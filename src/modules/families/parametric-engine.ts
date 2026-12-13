@@ -74,6 +74,8 @@ export type ExtendedGeometrySpec =
       profile: ProfileSpec;
       axis: "x" | "y" | "z";
       angle: NumberRef;
+      /** Radial offset of the profile before revolution, in metres. */
+      radialOffset?: NumberRef;
       segments?: number;
       transform?: TransformSpec;
       visibleWhen?: string;
@@ -497,10 +499,15 @@ function buildRevolve(
   segments: number,
   params: Record<string, any>,
   warnings: string[] = [],
+  radialOffset = 0,
 ): THREE.Object3D | null {
   const theta = resolveNumber(angle, params);
   if (!Number.isFinite(theta) || theta <= 1e-9 || theta > Math.PI * 2 + 1e-9) {
     warnings.push(`revolve angle must be in (0, 2π], got ${theta}`);
+    return null;
+  }
+  if (!Number.isFinite(radialOffset)) {
+    warnings.push("revolve radial offset must be finite");
     return null;
   }
   const ring = profileRing(profile, params, 64);
@@ -509,6 +516,7 @@ function buildRevolve(
     return null;
   }
   for (const p of ring) {
+    p.x += radialOffset;
     if (p.x < -1e-9) {
       warnings.push(
         `revolve profile crosses the revolution axis (radius ${p.x.toFixed(3)} < 0); ` +
@@ -891,6 +899,7 @@ export function buildExtendedGeometry(
         spec.segments ?? 32,
         params,
         options.warnings ?? [],
+        spec.radialOffset === undefined ? 0 : resolveNumber(spec.radialOffset, params),
       );
       if (!mesh) return null;
       const wrap = resolveTransform(spec.transform, params);
