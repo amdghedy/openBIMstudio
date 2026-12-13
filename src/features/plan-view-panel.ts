@@ -93,7 +93,7 @@ import {
   listAvailableLevels,
 } from "../modules/drawings/plan-generator";
 import { mergePlanExtras } from "../modules/drawings/plan-extras-view";
-import { computePlanExtrasForPlan } from "../modules/bim-gaps/m3-register";
+import { computePlanExtrasForPlan, getPlanOptions, setPlanOption, refreshViews, PLAN_OPTIONS_STORAGE_KEY } from "../modules/bim-gaps/m3-register";
 import {
   computePlanDockLayout,
   parsePlanDockMode,
@@ -277,13 +277,22 @@ let planViewScale = (() => {
 })();
 let planDetailLevel: "Coarse" | "Medium" | "Fine" = "Medium";
 let planDisplayModel = true;
-/** Wall poché (Revit cut-fill) on floor plans; persisted like the view scale. */
-const PLAN_POCHE_KEY = "obs.bim.plan-poche.v1";
-let planPocheEnabled = (() => {
-  try {
-    return localStorage.getItem(PLAN_POCHE_KEY) !== "0";
-  } catch { return true; }
-})();
+/** Wall poché (Revit cut-fill) on floor plans — single source of truth is
+ * PlanOptions.poche (modules/bim-gaps/m3-register.ts), shared with the
+ * palette toggle, so the workspace checkbox and the toggle can never
+ * disagree. One-time migration of the workspace's old local key
+ * (obs.bim.plan-poche.v1): if the M3 options never stored an explicit
+ * poche value, the legacy value wins; the legacy key is removed either
+ * way, so from here on there is exactly one poche switch. */
+try {
+  const legacyPoche = localStorage.getItem("obs.bim.plan-poche.v1");
+  if (legacyPoche !== null) {
+    let hasExplicitPoche = false;
+    try { hasExplicitPoche = Object.prototype.hasOwnProperty.call(JSON.parse(localStorage.getItem(PLAN_OPTIONS_STORAGE_KEY) || "{}"), "poche"); } catch { /* */ }
+    if (!hasExplicitPoche) setPlanOption("poche", legacyPoche !== "0");
+    localStorage.removeItem("obs.bim.plan-poche.v1");
+  }
+} catch { /* poche defaults on */ }
 let planCropView = false;
 /**
  * R14 — the live crop region is keyed by the current level's plan ViewDef
@@ -487,7 +496,7 @@ function renderPlanViewProperties() {
 
   section("Graphics");
   row("Display Model", check(planDisplayModel, v=>{planDisplayModel=v; if(currentPlan) renderPlan(currentPlan);}));
-  row("Wall Poché", check(planPocheEnabled, v=>{planPocheEnabled=v; try{localStorage.setItem(PLAN_POCHE_KEY,v?"1":"0");}catch{}; if(currentPlan) renderPlan(currentPlan);}));
+  row("Wall Poché", check(getPlanOptions().poche, v=>{ setPlanOption("poche", v); void refreshViews(); }));
   row("Crop View", check(getCropRegion(currentPlanCropViewId()).enabled, v=>{planCropView=v; const id=currentPlanCropViewId(); setCropRegion(id,{enabled:v}); if(v) setCropActiveView(id); if(currentPlan) renderPlan(currentPlan);}));
   row("Annotation Crop", check(planAnnotationCrop, v=>{ setPlanAnnotationCrop(v); }));
   row("Underlay", select([["None","None"],["Below","Below"]], planUnderlay, v=>{ planUnderlay=v as "None" | "Below"; void refreshUnderlayAndRender(); }));
@@ -2328,7 +2337,7 @@ function makeGroup(label: string, ...els: (HTMLElement | null)[]): HTMLElement {
   const g = document.createElement("div");
   // flex:0 0 auto keeps a group whole: without it the groups shrink and their
   // own contents squeeze instead of moving to the next row.
-  g.style.cssText = "display:flex;align-items:center;gap:6px;padding:0 8px;border-inline-end:1px solid var(--border-subtle,#2a2e3a);height:100%;flex:0 0 auto;";
+  g.style.cssText = "display:flex;align-items:center;gap:6px;padding:0 8px;border-inline-end:1px solid var(--border-subtle,#2a2e3a);min-height:36px;max-width:100%;box-sizing:border-box;flex:0 0 auto;flex-wrap:wrap;";
   if (label) g.appendChild(makeGroupLabel(label));
   for (const el of els) if (el) g.appendChild(el);
   return g;
@@ -2344,7 +2353,7 @@ header.style.cssText =
   "min-height:40px;flex:none;overflow:visible;row-gap:2px;";
 
 const titleEl = document.createElement("div");
-titleEl.style.cssText = "font:700 12px system-ui;color:var(--text-primary,#e8eaf0);padding:0 10px 0 4px;white-space:nowrap;border-inline-end:1px solid var(--border-subtle,#2a2e3a);height:100%;display:flex;align-items:center;";
+titleEl.style.cssText = "font:700 12px system-ui;color:var(--text-primary,#e8eaf0);padding:0 10px 0 4px;white-space:nowrap;border-inline-end:1px solid var(--border-subtle,#2a2e3a);min-height:36px;display:flex;align-items:center;";
 titleEl.textContent = "Floor Plan";
 titleEl.title = "2D Floor Plan · international BIM drafting environment";
 
@@ -3069,7 +3078,11 @@ function renderPlan(plan: PlanView) {
   }
 
   // -- Wall poché (Revit cut-fill): filled cut faces under the outline --
-  if (planPocheEnabled && planDisplayModel) {
+  // Gated on the shared PlanOptions.poche (same switch as the palette
+  // toggle) — the fills stay in the merged plan, so a re-render alone
+  // would flip them, but the toggle path regenerates (refreshViews), which
+  // also re-applies the other four toggles' merges.
+  if (getPlanOptions().poche && planDisplayModel) {
     const NSP = "http://www.w3.org/2000/svg";
     // Paper-true pattern scale: pattern tiles are defined in paper mm at 1:1,
     // so a brick tile reads the same size at 1:50 and 1:200 (like regions).
@@ -3183,15 +3196,22 @@ function renderPlan(plan: PlanView) {
     g.appendChild(line);
   }
 
-  // -- Room / Area boundaries (G7): rooms and areas are not authored
-  // elements, so the plan generator never emits them — but a Room / Area tag
-  // has to be clickable somewhere. Boundaries draw as faint dashed outlines
-  // with the room / area name, so the tag tool has a visible target.
-  // Limit: no level filtering — the rooms store's levelId does not match
-  // the plan's level list, so every room / area on the project is shown.
+  // -- Area boundaries (G7): areas are not authored elements, so the plan
+  // generator never emits them — but an Area tag has to be clickable
+  // somewhere. Boundaries draw as faint dashed outlines with the area
+  // name, so the tag tool has a visible target. Rooms are NOT drawn here:
+  // they come from the M3 plan extras merge (withPlanExtras), level-
+  // filtered and gated by the PlanOptions roomTags / roomBoundaries
+  // toggles — drawing them here too would double the tag (M3 3-line tag +
+  // this 1-line label) and double the boundary (the merge drops the
+  // stroke colour, so the M3 boundary renders grey dashed while this one
+  // is blue). Areas have no toggle and stay as-is (still unfiltered by
+  // level — the rooms store's levelId does not match the plan's level
+  // list, so every area on the project is shown). (Tag picking itself
+  // hit-tests the rooms store, not these outlines, so dropping the room
+  // outlines changes nothing about placing a room tag.)
   if (planDisplayModel) {
     const store: any = (ctx.features as any).rooms ?? (ctx.features as any).rooms;
-    const rooms = store?.listRooms?.() ?? [];
     const areas = store?.listAreas?.() ?? [];
     const drawBoundary = (pts: Array<{ x: number; z: number }>, label: string, kind: string, color: string) => {
       if (!pts || pts.length < 3) return;
@@ -3217,7 +3237,6 @@ function renderPlan(plan: PlanView) {
       text.textContent = label;
       g.appendChild(text);
     };
-    for (const r of rooms) drawBoundary(r.boundary, `${r.number} ${r.name}`, "room", "#2563eb");
     for (const a of areas) drawBoundary(a.boundary, `${a.number} ${a.name}`, "area", "#059669");
   }
 
@@ -7304,6 +7323,17 @@ try {
   // Global Select Previous (Ctrl+Left) delegates to the plan's own
   // previous-selection store while the plan is open.
   (ctx.features as any).planSelectPrevious = () => isPlanViewVisible() && selectPlanPrevious();
+  // Plan-graphics toggles (modules/bim-gaps/m3-register.ts refreshViews)
+  // regenerate the open workspace: a toggle changes no model, so the
+  // live sync (model changes only) never fires. No-op while the workspace
+  // is closed. The properties panel is re-rendered afterwards so the
+  // shared Wall Poché checkbox tracks the palette toggle.
+  (ctx.features as any).planViewPanel = {
+    regenerate: () => {
+      if (!isPlanViewVisible()) return Promise.resolve();
+      return regenerate().then(() => { try { renderPlanViewProperties(); } catch { /* */ } });
+    },
+  };
 
   window.addEventListener("keydown", (e) => {
     if (!isPlanViewVisible()) return;

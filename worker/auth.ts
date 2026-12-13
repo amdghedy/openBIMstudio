@@ -562,7 +562,7 @@ function esc(text: string): string {
  * turns Google sign-in on.
  */
 export function googleSetupPage(request: Request, opts: { reason?: string; status?: number } = {}): Response {
-  const origin = new URL(request.url).origin;
+  const origin = publicOrigin(request);
   const redirectUri = `${origin}/api/auth/google/callback`;
   const reason = opts.reason
     ? `<p class="reason">${esc(opts.reason)}</p>`
@@ -632,7 +632,7 @@ export function googleSetupPage(request: Request, opts: { reason?: string; statu
 export function googleStartUrl(request: Request, env: AuthEnv, nonce = ""): string | null {
   if (!env.GOOGLE_CLIENT_ID) return null;
   const url = new URL(request.url);
-  const origin = url.origin;
+  const origin = publicOrigin(request);
   // Popup flow: carry the marker in the OAuth `state` (Google echoes it back
   // verbatim) so the callback can message + close the opener window instead
   // of navigating the whole app away. `prompt=select_account` makes Google
@@ -737,7 +737,7 @@ export async function googleCallback(request: Request, env: AuthEnv): Promise<{ 
   const code = url.searchParams.get("code");
   if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) throw new Error("google-not-configured");
   if (!code) throw new Error("missing-code");
-  const origin = url.origin;
+  const origin = publicOrigin(request);
   const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -765,4 +765,25 @@ export async function googleCallback(request: Request, env: AuthEnv): Promise<{ 
   if (!info.email) throw new Error("no-email");
   if (info.email_verified !== true && info.email_verified !== "true") throw new Error("email-not-verified");
   return { email: info.email, name: info.name ?? info.email.split("@")[0], sub: info.sub };
+}
+/**
+ * The origin the browser is actually on.
+ *
+ * Behind a proxy (Vercel rewrites /api/* to this Worker) request.url carries
+ * this Worker host, so a redirect_uri built from it sends Google back here:
+ * the OAuth nonce cookie was set on the proxied host, the callback on this
+ * host cannot see it, and sign-in dies with a state mismatch. Proxies
+ * announce the public host in x-forwarded-host / x-forwarded-proto. Google
+ * still enforces its registered redirect URIs, so a spoofed header cannot
+ * widen the OAuth surface.
+ */
+export function publicOrigin(request: Request): string {
+  const url = new URL(request.url);
+  const raw = request.headers.get("x-forwarded-host");
+  if (!raw) return url.origin;
+  const host = raw.split(",")[0].trim().toLowerCase();
+  if (!host || !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d+)?$/.test(host)) return url.origin;
+  const protoHeader = (request.headers.get("x-forwarded-proto") || "").split(",")[0].trim().toLowerCase();
+  const proto = protoHeader === "http" ? "http" : "https";
+  return proto + "://" + host;
 }
