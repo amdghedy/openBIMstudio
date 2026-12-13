@@ -1,0 +1,81 @@
+Submittal Data Sheet
+Packaged Booster Systems
+Wilo-WiBooster
+Project:
+Engineer:
+Contractor:
+Submitted By: Date:
+Approved By: Date:
+Tag # Model # Flow Head HP/Pump Cycle Phase Voltage
+WiBooster 3/323/A 7.5 60Hz
+Product Info
+Brand Wilo
+Product Description WiBooster 3/323/A
+Construction Materials
+Pump Volute 304 Stainless Steel
+Impeller 304 Stainless Steel
+Shaft 304 Stainless Steel
+Elastomers EPDM
+Isolation Valves Butterfly, SS Stem/Disc, EPDM Seal
+Manifolds 304 Stainless Steel, ANSI-Flanged
+Check Valves Stainless Steel, Non-Slam, Plunger
+Type with EPDM Seal
+Mechanical Seal Type 21
+Pressure Transducers 316 Stainless Steel
+Pressure Gauges 304/316 Stainless Steel
+System Base Nickel Plated Steel
+Vibration Isolators Neoprene, Height-Adjustable
+Motor Data
+Motor Power Supply 3~208-230/460/575V
+Enclosure ODP/TEFC
+Efficiency NEMA Premium
+Horsepower/Pump 7.5
+Enclosure Material Rolled Steel/Cast Iron
+Motor Protection Class IP54
+Insulation Class F
+Hydraulic Data
+Max Operating Pressure 150 PSI
+Max Inlet Pressure 75 PSI
+Min. Fluid Temp. 40°F
+Max Fluid Temp. 140°F
+Min. Ambient Temp 32°F
+Max. Ambient Temp 104°F
+Panel Info
+Power Supply 1~230, 3~208-230/460/575
+Enclosure NEMA 12 (3R Available on Request)
+Standard Meets UL 508A
+VFD’s Danfoss FC-51 / FC-101
+Full Flow Connection (in) Half Flow Connection (in)
+PLC Info
+Dimensions 1-3~230 3~208-230 3~460 3~575 1-3~230 3~208-230 3~460 3~575
+User Interface 7” Color Touchscreen
+System Connection (150#) 6 6 6 6 4 4 4 4
+Display Resolution 800 x 480 Pixels
+A 67.2 67.2 67.2 67.2 66.9 66.9 66.9 66.9
+Supply Voltage 24VDC
+A1 2.8 x x x 3 x x x
+Max Current 320mA @24V
+B 57 57 57 57 57 57 57 57
+Analog Inputs/Outputs 9/2
+C 75 75 75 75 75 75 75 75
+Digital Inputs/Outputs 18/17
+D 9.4 9.4 9.4 9.4 9.4 9.4 9.4 9.4
+Communications ModBUS Standard
+E 21.4 21.4 21.4 21.4 19.4 19.4 19.4 19.4 (BacNET, LONWorks Optional)
+F 8.7 8.7 8.7 10 7.7 7.7 7.7 9 Ethernet Port RJ45 (10/100Mbps)
+G 24.4 24.4 24.4 24.4 24.4 24.4 24.4 24.4 Addtional Ports USB 2.0, Micro-SD
+H 31.1 31.1 31.1 31.1 29.1 29.1 29.1 29.1
+I 12 12 12 12 10 10 10 10
+J 36.4 36.4 36.4 36.4 33.4 33.4 33.4 33.4
+J1 x x x x x x x x
+Panel Dimensions (HxWxD) 30x39x12 30X30X10 30X24X10 30X30X10 30x39x12 30X30X10 30X24X10 30X30X10
+Approval Stamp
+Full Load Amps (per pump) 19.2-17.3 19.2-17.3 8.67 6.94 19.2-17.3 19.2-17.3 8.67 6.94
+Full Load Amps (System) 124-115.6 64-55 34 25.9 124-115.6 64-55 34 25.9
+Panel Weight (lbs) 162.7 162.7 112.7 150.0 162.7 162.7 112.7 150
+Pump Weight (ea - lbs) 133 133 133 133 133 133 133 133
+System Weight (lbs) 1180 1180 1130 1170 1090 1090 1040 1080
+102626 WILO USA LLC WILO Canada Inc. WILO Mexico
++1 262-204-6600 +1 403-276-9456 +52 442 167 00 32
+www.wilo-usa.com www.wilo-canada.com www.wilo-mexico.com
+info.us@wilo.com info.ca@wilo.com info@wilo.com.mx
