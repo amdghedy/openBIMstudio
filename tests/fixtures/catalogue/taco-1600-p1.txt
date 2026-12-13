@@ -1,0 +1,35 @@
+301-003
+Submittal Data Information
+1600 Series Pumps (1615 Custom Model)
+EFFECTIVE: October 4, 2013June 29, 2020 SUPERSEDES: July 1, 2011October 4, 2013 1750 RPM MODEL 1615
+JOB ENGINEER
+CONTRACTOR REP.
+ITEM NO. MODEL NO. IMPELLER DIA. G.P.M. T.D.H. H.P. ELEC. CHAR.
+WEIGHT PUMP/MOTOR
+B (Approximate) A
+TAPPED
+HOLE
+1/4” NPT
+D
+C
+TAPPED
+HOLE
+1/4” NPT
+DIMENSIONS: * 1/4 and 1/3 HP AVAILABLE IN 1 PHASE ONLY
+DIMENSIONS: Dimensions* 1/3 HP AVAILABLE IN 1 PHASE ONLY
+Custom Model No. Flange Size Power HP (KW) Weight
+CUSTOM MODEL FLANGE POWER A B DIMENSIONSC D
+NUMBER SIZE HP (KW) A B C D
+1/3* (.25) 18 (457)
+1 18.0 (457)
+⁄31/2 (.37)(0.25) * 18-1/2 (470) 89
+1615 1-1/2 (38) 1 3-1/8 (79)
+⁄2 (0.37) 18.5 (470)
+1 3/4 (.56) 1 19 (483) 13-1/2 (343)1 16-1/8 (410) 1 91
+1615 1 ⁄2 (38) 3 ⁄8 (79) 13 ⁄2 (343) 16 ⁄8 (410)
+3
+⁄4 (0.56) 19.0 (483)
+1 (.75) 19-1/2 (495)
+1 (0.75) 19.5 (495)
+English dimensions are in inches. Metric dimensions are in millimeters. Metric data is presented in ( ).
+Do not use for construction purposes unless certified.
