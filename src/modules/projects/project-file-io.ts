@@ -13,7 +13,7 @@ import type { ProjectDoc } from "./types";
 import { normalizeProjectDoc } from "./project-schema";
 import { checkProjectDocIntegrity, stampProjectIntegrity } from "./project-integrity";
 import { buildProjectFile, parseProjectFile, ProjectFileError, PROJECT_FILE_EXT, PROJECT_FILE_MIME, suggestedFileName } from "./project-file";
-import { getCurrentProject, openProject, saveProject } from "./projects";
+import { getCurrentProject, isQuarantineReadOnly, openProject, saveProject } from "./projects";
 import { decryptProjectBlob, encryptProjectBlob, isEncryptedProjectBlob, WrongPasswordError } from "./project-crypto";
 import { askPassword } from "./password-dialog";
 import { backupExistingFileHandle, backupProjectFile } from "./browser-recovery";
@@ -84,9 +84,22 @@ async function ensurePermission(handle: Handle, prompt: boolean): Promise<boolea
 export async function snapshotProjectFile(): Promise<{ blob: Blob; doc: ProjectDoc } | null> {
   const cur = getCurrentProject();
   if (!cur) { toast("warn", "Open or create a project first."); return null; }
+  const blobs = await store.getModelBlobs(cur.id);
+  // A quarantined project is open read-only: its stored record is the damaged
+  // one the checksum rejected, and saveProject refuses to write it, so the
+  // stored record cannot be the source of the copy. The live document is —
+  // that is the only place the "opened read-only … unverified" note exists.
+  // Reading the stored record here silently dropped the warning from the very
+  // copy the bar tells the user to save, so the next person to open it had no
+  // way to know. The copy is stamped as a new file whose checksum describes
+  // the bytes it actually carries, so it opens and the note travels with it.
+  if (isQuarantineReadOnly()) {
+    const doc: ProjectDoc = { ...cur, updatedAt: Date.now() };
+    await stampProjectIntegrity(doc);
+    return { blob: buildProjectFile(doc, blobs), doc };
+  }
   await saveProject(true);                       // flush live state into the project database
   const doc = (await store.getProject(cur.id)) ?? cur;
-  const blobs = await store.getModelBlobs(cur.id);
   return { blob: buildProjectFile(doc, blobs), doc };
 }
 
