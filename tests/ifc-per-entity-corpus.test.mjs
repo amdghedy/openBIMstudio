@@ -70,6 +70,9 @@ async function regenerate(withWebIfc) {
 }
 
 let run = await regenerate(true);
+// The drift scratch dir must not outlive the run, including the failure paths
+// below: a plain `git add -A` used to sweep these dumps into the index.
+process.on("exit", () => { try { rmSync(run.dir, { recursive: true, force: true }); } catch { /* best effort */ } });
 if (!run.ok) {
   // The web-ifc leg cannot complete on this runner (OOM-killed mid-parse).
   // Degrade exactly as the documented no-web-ifc path does: regenerate the
