@@ -44,6 +44,7 @@ import {
 } from "../modules/views/plan-view-controls";
 import { getView, updateView } from "../modules/views/store";
 import { applyCropToPlanGeometry, resolvePlanCrop, rectToViewDefCrop, viewDefCropToRect } from "../modules/drawings/plan-crop";
+import { dropSegmentsInsideFills, fragmentCutFills, projectedBoundaryEdges } from "../modules/drawings/plan-fragment-fill";
 import { scopeBoxesForView } from "../modules/scope-box/scope-box";
 import { ctx } from "../core/context";
 import { getElementTriangles, getNoTriangleReason } from "../modules/clash/geometry";
@@ -6685,6 +6686,132 @@ export async function getPlanDiag(sampleSize = 8): Promise<PlanDiag> {
   return { plan: getPlanStats(), importBusy: importing.length > 0, importing, models };
 }
 
+/** One element's outline pipeline, counted stage by stage. */
+export interface PlanOutlineDiag {
+  modelId: string;
+  itemId: number | null;
+  cutElevation: number;
+  band: [number, number];
+  triangles: number;
+  /** Triangles the plan's band filter accepts. */
+  accepted: number;
+  /** Edges the 3D parity count keeps as boundaries. */
+  boundary: number;
+  /** Edges it drops because two triangles share them. */
+  interior: number;
+  /** Boundary edges whose projection is shorter than the plan's minimum. */
+  degenerate: number;
+  /** Boundary edges whose 2D line another edge already draws. */
+  duplicate: number;
+  cutFills: number;
+  cutOutline: number;
+  openChains: number;
+  /** Boundary edges dropped because a poché fill covers their midpoint. */
+  coveredByFill: number;
+  /** Distinct lines left to draw after every filter. */
+  drawn: number;
+  longest: Array<{ x1: number; z1: number; x2: number; z2: number; len: number }>;
+}
+
+/**
+ * Outline diagnostic for one element: where its lines come from and what each
+ * stage removes.
+ *
+ * The plan's segments go through four filters (band accept, 3D parity, the 5 mm
+ * projection minimum, fill coverage) and a count of what is on screen cannot say
+ * which one took a line. This reports the stages in order for a single element,
+ * so a missing line is attributable instead of guessed.
+ *
+ * Read it as `__OBS_CTX__.features.planInspect.outlineDiag(itemId?)`. No UI, no
+ * window global, and it never mutates the plan: a measurement, not a fix.
+ */
+export async function getPlanOutlineDiag(itemId?: number): Promise<PlanOutlineDiag | null> {
+  const plan = currentPlan;
+  const cutY = plan?.cutElevation ?? 1.2;
+  const bandLow = cutY - 0.6, bandHigh = cutY + 0.6;
+  let list: any = null;
+  try {
+    list = (ctx.fragments as any)?.list ?? null;
+  } catch {
+    list = null;
+  }
+  if (!list || typeof list[Symbol.iterator] !== "function") return null;
+  for (const [modelId, model] of list as Iterable<[string, any]>) {
+    let ids: number[] = [];
+    try {
+      ids = (await model.getItemsIdsWithGeometry?.()) ?? [];
+    } catch {
+      continue;
+    }
+    if (!ids.length) continue;
+    let target = itemId ?? null;
+    if (target == null) {
+      // The largest element by box volume: on a building that is a slab or a
+      // long wall, which is what the drawing is mostly made of.
+      try {
+        const boxes: any[] = (await model.getBoxes?.(ids)) ?? [];
+        let best = -1, bestVol = -1;
+        for (let i = 0; i < boxes.length; i++) {
+          const sz = boxes[i]?.getSize?.();
+          const vol = sz ? Math.abs(sz.x * sz.y * sz.z) : -1;
+          if (vol > bestVol) { bestVol = vol; best = i; }
+        }
+        target = best >= 0 ? ids[best] : ids[0];
+      } catch {
+        target = ids[0];
+      }
+    }
+    if (target == null) return null;
+    let tris: any = null;
+    try {
+      tris = getElementTriangles(model.object, target);
+    } catch {
+      tris = null;
+    }
+    if (!tris || !tris.length) {
+      const api = await extractElementGeometry(model, target, String(modelId), { quiet: true });
+      tris = api.ok && api.tris.length ? api.tris : null;
+    }
+    const out: PlanOutlineDiag = {
+      modelId: String(modelId), itemId: target, cutElevation: cutY, band: [bandLow, bandHigh],
+      triangles: tris ? tris.length : 0, accepted: 0, boundary: 0, interior: 0,
+      degenerate: 0, duplicate: 0, cutFills: 0, cutOutline: 0, openChains: 0,
+      coveredByFill: 0, drawn: 0, longest: [],
+    };
+    if (!tris || !tris.length) return out;
+    const cut = fragmentCutFills(tris, { cutY, bandLow, bandHigh });
+    const skipCrossing = cut.outline.length > 0 && cut.openChains === 0;
+    const accepted = (t: any) => {
+      const minY = Math.min(t[1], t[4], t[7]);
+      const maxY = Math.max(t[1], t[4], t[7]);
+      if (maxY < bandLow || minY > bandHigh) return false;
+      if (skipCrossing && minY < cutY && maxY > cutY) return false;
+      return true;
+    };
+    for (const t of tris as any[]) if (t && t.length >= 9 && accepted(t)) out.accepted++;
+    const proj = projectedBoundaryEdges(tris, accepted);
+    out.boundary = proj.boundary.length;
+    out.interior = proj.interior;
+    out.degenerate = proj.degenerate;
+    out.duplicate = proj.duplicate;
+    out.cutFills = cut.fills.length;
+    out.cutOutline = cut.outline.length;
+    out.openChains = cut.openChains;
+    const covered = dropSegmentsInsideFills(
+      proj.boundary.map((e) => ({ ...e, kind: "cut" })), cut.fills.map((points) => ({ points })), "cut",
+    );
+    out.coveredByFill = covered.dropped;
+    out.drawn = covered.kept.length;
+    out.longest = covered.kept
+      .map((e) => ({ x1: e.x1, z1: e.z1, x2: e.x2, z2: e.z2, len: Math.hypot(e.x2 - e.x1, e.z2 - e.z1) }))
+      .sort((a, b) => b.len - a.len)
+      .slice(0, 8)
+      .map((e) => ({ ...e, len: Math.round(e.len * 1000) / 1000 }));
+    return out;
+  }
+  return null;
+}
+
 export function isPlanViewVisible() {
   return overlay.style.display === "flex";
 }
@@ -7292,7 +7419,7 @@ export function setupPlanViewPanel() {
   // bridge (globalThis.__OBS_CTX__.features.planInspect) rather than a new
   // window global - this repo keeps a ratchet on those.
   try {
-    (ctx.features as any).planInspect = { stats: getPlanStats, diag: getPlanDiag };
+    (ctx.features as any).planInspect = { stats: getPlanStats, diag: getPlanDiag, outlineDiag: getPlanOutlineDiag };
   } catch {
     /* ctx not ready */
   }
