@@ -104,7 +104,10 @@ const callout = (over = {}) => ({
     const src = read("src/features/plan-view-panel.ts");
     assert.ok(/const planCallouts: PlanCallout\[\] = \[\]/.test(src), "the plan keeps its own marker list");
     assert.ok(/callouts: planCallouts/.test(src), "markers must be part of the plan's annotation snapshot");
-    assert.ok(/planCallouts\.push\(\{\s*\n\s*start: result\.sectionMarker\.start/.test(src), "the pick handler must store the marker the tool reported");
+    // The stored marker also carries the plan view it belongs to, so a viewId
+    // line may come before the fields the tool reported; those fields must
+    // still be the tool's, not re-derived here.
+    assert.ok(/planCallouts\.push\(\{\s*\n(\s*viewId: annoViewId\(\),\s*\n)?\s*start: result\.sectionMarker\.start/.test(src), "the pick handler must store the marker the tool reported");
     assert.ok(/recordAnno\(`Section \$\{result\.sectionMarker\.label\}`/.test(src), "placing a marker must be undoable like other annotations");
     const at = src.indexOf("-- Section markers: drawn where the section was cut");
     assert.ok(at > 0, "the plan renderer must draw section markers");

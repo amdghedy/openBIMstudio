@@ -312,6 +312,20 @@ function currentPlanCropViewId(): string {
   } catch { /* fall through to the fallback */ }
   return PLAN_CROP_FALLBACK_VIEW_ID;
 }
+/**
+ * Annotations belong to the plan they were drawn on.
+ *
+ * These records used to be project-global: a dimension drawn on Level 0 also
+ * drew on Level 1, and there was no way to say which view's sheet it belonged
+ * to. New records carry the view id. Records saved before this carry none and
+ * keep drawing in every plan, so opening an older project does not make its
+ * dimensions disappear.
+ */
+function annoInView(rec: { viewId?: string }): boolean {
+  return !rec.viewId || rec.viewId === currentPlanCropViewId();
+}
+/** View id stamped on a newly drawn annotation. */
+function annoViewId(): string { return currentPlanCropViewId(); }
 /** View id the live crop was last synced from the store for (level switches only). */
 let lastCropSyncViewId: string | null = null;
 /**
@@ -1130,6 +1144,7 @@ function finishAutoRange(linePos?: number): void {
   const cMain = newChainId(), cAll = newChainId();
   for (const r of res) {
     planDims.push({
+      viewId: annoViewId(),
       x1: r.x1, z1: r.z1, x2: r.x2, z2: r.z2, style: "linear", offsetMm: DIM_OFFSET_MM,
       ref1: r.ref1 as PlanDimensionRef, ref2: r.ref2 as PlanDimensionRef,
       axis: r.axis, linePos: r.linePos, chainId: r.overall ? cAll : cMain,
@@ -1179,6 +1194,7 @@ async function runAutoDimension(): Promise<void> {
     for (const r of res) {
       const key = r.axis + (r.overall ? "o" : "");
       planDims.push({
+        viewId: annoViewId(),
         x1: r.x1, z1: r.z1, x2: r.x2, z2: r.z2, style: "linear", offsetMm: DIM_OFFSET_MM,
         ref1: r.ref1 as PlanDimensionRef, ref2: r.ref2 as PlanDimensionRef,
         axis: r.axis, linePos: r.linePos, auto: true, chainId: (cids[key] ??= newChainId()),
@@ -1626,6 +1642,9 @@ type PlanDimKind =
   | "slope";       // 1 click on a sloped run: slope % + 1:N (G7 — distinct from spot elevation)
 
 interface PlanDimension {
+  /** Plan view this dimension belongs to (`plan-<levelId>`). Absent on records
+   *  saved before view scoping, which keep drawing in every plan. */
+  viewId?: string;
   x1: number; z1: number; x2: number; z2: number;
   style: PlanDimKind;
   /** Stored in paper mm so changing the view scale also changes annotation scale. */
@@ -1711,6 +1730,7 @@ function hitDimension(wx: number, wz: number): PlanDimension | null {
   const pt = { x: wx, z: wz };
   for (let i = planDims.length - 1; i >= 0; i--) {
     const d = planDims[i];
+    if (!annoInView(d)) continue;
     const ends = dimEndsFor(d);
     if (ends) {
       if (distToSegment(pt, ends.a, ends.b) <= tol) return d;
@@ -1775,6 +1795,7 @@ function finishDimChain(at?: { x: number; z: number }): void {
   for (const s of segs) {
     const p = pts[s.i1], q = pts[s.i2];
     planDims.push({
+      viewId: annoViewId(),
       x1: s.x1, z1: s.z1, x2: s.x2, z2: s.z2, style: linear ? "linear" : "aligned",
       offsetMm: DIM_OFFSET_MM, ref1: p.ref, ref2: q.ref, fixedLine: { ...line }, chainId,
     });
@@ -1791,6 +1812,8 @@ let planDimSeg1: { x1: number; z1: number; x2: number; z2: number } | null = nul
 const DIM_OFFSET_MM = 12; // paper-space offset from geometry; converted by view scale
 
 interface PlanTag {
+  /** Plan view this tag belongs to; absent on records saved before view scoping. */
+  viewId?: string;
   x: number;
   z: number;
   text: string;
@@ -1798,9 +1821,9 @@ interface PlanTag {
   leader?: boolean;
   mode?: TagMode;
 }
-interface PlanNote { x: number; z: number; text: string; width?: number }
+interface PlanNote { viewId?: string; x: number; z: number; text: string; width?: number }
 /** A section marker drawn in this plan: where the cut runs and which way it looks. */
-interface PlanCallout { start: [number, number]; end: [number, number]; label: string; direction: "left" | "right" }
+interface PlanCallout { viewId?: string; start: [number, number]; end: [number, number]; label: string; direction: "left" | "right" }
 
 const planTags: PlanTag[] = [];
 const planNotes: PlanNote[] = [];
@@ -1961,10 +1984,12 @@ function annoBox(a: PlanAnno) {
 function hitAnnotation(wx: number, wz: number): PlanAnno | null {
   const pad = worldPerPixel() * 5;
   for (let i = planNotes.length - 1; i >= 0; i--) {
+    if (!annoInView(planNotes[i])) continue;
     const a: PlanAnno = { kind: "note", obj: planNotes[i] };
     if (pointInBox(wx, wz, annoBox(a), pad)) return a;
   }
   for (let i = planTags.length - 1; i >= 0; i--) {
+    if (!annoInView(planTags[i])) continue;
     const a: PlanAnno = { kind: "tag", obj: planTags[i] };
     if (pointInBox(wx, wz, annoBox(a), pad)) return a;
   }
@@ -1986,6 +2011,7 @@ async function runTagAll(): Promise<void> {
   const before = annoSnapshot();
   const added = buildTagAll(els, planTags, { mode, only });
   if (!added.length) { footerStatus("Tag All: nothing new to tag"); return; }
+  for (const t of added as PlanTag[]) t.viewId ??= annoViewId();
   planTags.push(...added);
   recordAnno("Tag all", before);
   if (currentPlan) renderPlan(currentPlan);
@@ -3522,6 +3548,7 @@ function renderPlan(plan: PlanView) {
   const dimStyle = getDimensionStyle();
   const sw = dimensionWorldStroke(dimStyle);
   for (const d of planDims) {
+    if (!annoInView(d)) continue;
     // Spot Elevation / Coordinate
     if (d.style === "elevation" || d.style === "coordinate") {
       const p = screen(d.x1, d.z1);
@@ -3720,6 +3747,7 @@ function renderPlan(plan: PlanView) {
     const tagColor = "#0f766e";
     const els = authoredEls();
     for (const t of planTags) {
+      if (!annoInView(t)) continue;
       const text = liveTagText(t);
       const box = textBox(t.x, t.z, text, TAG_H());
       if (t.leader && t.elementId) {
@@ -3758,6 +3786,7 @@ function renderPlan(plan: PlanView) {
 
   // -- Text notes (multi-line, halo) --
   for (const n of planNotes) {
+    if (!annoInView(n)) continue;
     const p = screen(n.x, n.z);
     const lab = document.createElementNS("http://www.w3.org/2000/svg", "text");
     lab.setAttribute("x", String(p.x));
@@ -3779,6 +3808,7 @@ function renderPlan(plan: PlanView) {
   {
     const SVGNS = "http://www.w3.org/2000/svg";
     for (const c of planCallouts) {
+      if (!annoInView(c)) continue;
       const [sx, sz] = c.start;
       const [ex, ez] = c.end;
       const dx = ex - sx, dz = ez - sz;
@@ -4895,6 +4925,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         if (result.sectionMarker) {
           const before = annoSnapshot();
           planCallouts.push({
+            viewId: annoViewId(),
             start: result.sectionMarker.start,
             end: result.sectionMarker.end,
             label: result.sectionMarker.label,
@@ -5015,6 +5046,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
           ? `EL ${formatPlanDimension(pt.elev, getDimensionStyle())}`
           : `X ${formatPlanDimension(pt.x, getDimensionStyle())}  Z ${formatPlanDimension(pt.z, getDimensionStyle())}`;
         planDims.push({
+          viewId: annoViewId(),
           x1: pt.x, z1: pt.z, x2: pt.x, z2: pt.z,
           style: planDimStyle, offsetMm: DIM_OFFSET_MM,
           label, value: planDimStyle === "elevation" ? pt.elev : undefined,
@@ -5039,6 +5071,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
           const s2 = { x1: seg.x1, z1: seg.z1, x2: seg.x2, z2: seg.z2 };
           const { deg, vx, vz } = segmentAngleDeg(planDimSeg1, s2);
           planDims.push({
+            viewId: annoViewId(),
             x1: planDimSeg1.x1, z1: planDimSeg1.z1,
             x2: s2.x1, z2: s2.z1,
             style: "angular", offsetMm: DIM_OFFSET_MM,
@@ -5067,6 +5100,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         }
         const label = slopeLabel(slope.percent);
         { const beforeSnap = dimSnapshot(); planDims.push({
+          viewId: annoViewId(),
           x1: slope.x1, z1: slope.z1, x2: slope.x2, z2: slope.z2,
           style: "slope", offsetMm: DIM_OFFSET_MM,
           value: slope.percent, label,
@@ -5302,7 +5336,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
       const nx = w.x, nz = w.z;
       void promptLine("Text note", "Text note (use \\n for a new line)", "Note").then((note) => {
         if (note != null && note.trim()) {
-          { const beforeAnno = annoSnapshot(); planNotes.push({ x: nx, z: nz, text: note.trim().replace(/\\n/g, "\n") }); recordAnno("Place note", beforeAnno); }
+          { const beforeAnno = annoSnapshot(); planNotes.push({ viewId: annoViewId(), x: nx, z: nz, text: note.trim().replace(/\\n/g, "\n") }); recordAnno("Place note", beforeAnno); }
           if (currentPlan) renderPlan(currentPlan);
           footerStatus(`Text placed`);
         }
