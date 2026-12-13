@@ -12,7 +12,7 @@ import { t } from "../core/i18n";
 import { buildParametricFamily } from "../modules/families/parametric-engine";
 import { familyStore } from "../modules/families/store";
 import { runCreator, writeCreatorIfc, checkIfcStructure, type CreatorResult, type CreatorStatus } from "../modules/families/creator/pipeline";
-import { templateFor, type ProductSpec } from "../modules/families/creator/build";
+import { templateFor, buildFamilyFromSpecs, typeById, type ProductSpec } from "../modules/families/creator/build";
 import { TEMPLATES } from "../modules/families/creator/templates";
 import { resolveParts } from "../modules/families/creator/layout";
 import { checkPartMap } from "../modules/families/creator/part-map";
@@ -21,7 +21,8 @@ import { fetchSheetFromUrl } from "../modules/families/creator/url-intake";
 import { recognizeImage, tidyOcrText } from "../modules/families/creator/ocr";
 import { drawingHtml, bindDrawing } from "./family-creator-drawing";
 import { createPreview3D, type Preview3D } from "./family-creator-preview";
-import { readBoosterSheets, boosterSpecFromSheet, sheetValueUnchanged, type BoosterSheet } from "../modules/families/creator/catalogue";
+import { readBoosterSheets, boosterSpecFromSheet, boosterSpecsFromSheet, sheetValueUnchanged, type BoosterSheet } from "../modules/families/creator/catalogue";
+import { storeTypeSpecs, restoreTypeSpecs, type TypeProvRow } from "../modules/families/creator/type-specs";
 import { renderThreeViews } from "../modules/families/creator/preview-svg";
 import type { FamilyDefinition } from "../modules/families/types";
 
@@ -83,6 +84,18 @@ function tplId(): ProductSpec["templateId"] {
 
 let sheetNote = "";
 let sheetProv: Array<{ param: string; valueM: number; source: string }> = [];
+/** Sizes left out of the last "all sizes" build, with the reason. Empty after a single-size build. */
+let sheetSkipped: Array<{ variantId: string; reason: string }> = [];
+/** The type of the current family that the preview, views, parameters and exports show. Reset to the first type whenever a family is built or reopened. */
+let shownTypeId: string | null = null;
+/** For an all-sizes result: each type's own spec and sheet provenance, by type id. Empty for a one-size result. */
+let typeSpecs = new Map<string, ProductSpec>();
+let typeProv = new Map<string, Array<{ param: string; valueM: number; source: string }>>();
+type CreatorType = FamilyDefinition["types"][number];
+/** The type being looked at: the chosen one, or the first when the choice no longer exists. */
+function shownType(): CreatorType | null { return result?.family ? typeById(result.family, shownTypeId) : null; }
+/** The spec behind the shown type. A one-size result has just result.spec. */
+function shownSpec(): ProductSpec | undefined { const ty = shownType(); return (ty && typeSpecs.get(ty.id)) || result?.spec; }
 function sheetsNow(): BoosterSheet[] { try { return form.pages.length ? readBoosterSheets(form.pages) : []; } catch { return []; } }
 function catalogueHtml(): string {
   const sheets = sheetsNow();
@@ -92,6 +105,9 @@ function catalogueHtml(): string {
   const flowLabel = (f: string) => t(f === "full" ? "familyCreator.cat.full" : "familyCreator.cat.half");
   const vOpts = sh.variants.map((v) => `<option value="${esc(v.id)}"${form.sheetVariant === v.id ? " selected" : ""}>${esc(`${flowLabel(v.flow)}, ${v.voltage} (${t("familyCreator.cat.conn")} ${inch(v.connectionIn ?? undefined)} in, A ${inch(v.dimsIn.A)} in)`)}</option>`).join("");
   const v0 = sh.variants.find((v) => v.id === form.sheetVariant) ?? sh.variants[0];
+  // The size count on the "all sizes" button: the buildable ones once the depth row is chosen, otherwise every column on the sheet.
+  let nAll = sh.variants.length;
+  if (form.sheetDepth === "J" || form.sheetDepth === "H") { try { nAll = boosterSpecsFromSheet(sh, { depthRow: form.sheetDepth }).specs.length; } catch { /* the count stays at the column count */ } }
   const dOpts = [["J", t("familyCreator.cat.depthJ")], ["H", t("familyCreator.cat.depthH")]].map(([k, lab]) => `<option value="${k}"${form.sheetDepth === k ? " selected" : ""}>${esc(`${k} = ${inch(v0.dimsIn[k])} in, ${lab}`)}</option>`).join("");
   return `<div class="obs-fc-sec" data-fc="catalogue"><div class="obs-fc-h">${esc(t("familyCreator.cat.title"))}</div>` +
     `<div class="obs-fc-detail">${esc(t("familyCreator.cat.found", { n: sheets.length, model: sh.model ?? "" }))}</div>` +
@@ -100,15 +116,17 @@ function catalogueHtml(): string {
     `<label class="obs-fc-detail" style="display:block">${esc(t("familyCreator.cat.depth"))}<select class="obs-fc-in" data-f="sheetDepth"><option value="">${esc(t("familyCreator.cat.choose"))}</option>${dOpts}</select></label>` +
     `<div class="obs-fc-detail">${esc(sh.unitBasis)}</div>` +
     `<div class="obs-fc-detail">${esc(t("familyCreator.cat.inferred"))}</div>` +
-    `<button type="button" class="obs-fc-btn" data-act="catalogue-create" style="margin-top:6px">${esc(t("familyCreator.cat.create"))}</button>` +
+    `<button type="button" class="obs-fc-btn" data-act="catalogue-create" style="margin-top:6px">${esc(t("familyCreator.cat.create"))}</button> ` +
+    `<button type="button" class="obs-fc-btn" data-act="catalogue-create-all" style="margin-top:6px">${esc(t("familyCreator.cat.createAll", { n: nAll }))}</button>` +
     (sheetNote ? `<div class="obs-fc-detail" data-fc="catalogue-note" style="color:#f59e0b">${esc(sheetNote)}</div>` : "") +
+    (sheetSkipped.length ? `<div class="obs-fc-detail" data-fc="catalogue-skipped" style="color:#f59e0b"><div>${esc(t("familyCreator.cat.allSkippedTitle", { n: sheetSkipped.length }))}</div>${sheetSkipped.map((x) => `<div data-fc="catalogue-skipped-row"><bdi dir="ltr">${esc(x.variantId)}</bdi>: ${esc(x.reason)}</div>`).join("")}</div>` : "") +
     (sheetProv.length ? `<div class="obs-fc-detail" data-fc="catalogue-sources">${sheetProv.map((p) => `<div><bdi dir="ltr">${esc(p.param)} = ${p.param === "Pumps" ? p.valueM : Math.round(p.valueM * 10000) / 10}${p.param === "Pumps" ? "" : " mm"}</bdi> - ${esc(p.source)}</div>`).join("")}</div>` : "") +
     `</div>`;
 }
 function runCatalogue() {
   const sheets = sheetsNow();
   const sh = sheets[Math.min(Number(form.sheetIdx) || 0, sheets.length - 1)];
-  sheetNote = ""; sheetProv = [];
+  sheetNote = ""; sheetProv = []; sheetSkipped = [];
   if (!sh) { sheetNote = t("familyCreator.cat.none"); return; }
   if (!form.sheetVariant || (form.sheetDepth !== "J" && form.sheetDepth !== "H")) { sheetNote = t("familyCreator.cat.needChoice"); return; }
   try {
@@ -120,8 +138,64 @@ function runCatalogue() {
   } catch (e) { sheetNote = (e as Error).message; }
 }
 
+/**
+ * One family with one type per spec, with every type built in the engine at its
+ * own overall size before it is trusted. Throws naming the size that failed.
+ * Used both when the sizes come from the sheet and when they come back from the
+ * library, so a reopened family is checked the same way a fresh one is.
+ */
+function manyTypeFamily(specs: ProductSpec[], labels: string[]): FamilyDefinition {
+  const family = buildFamilyFromSpecs(specs, labels);
+  const TOL = 1e-6;
+  for (let i = 0; i < family.types.length; i++) {
+    const sp = specs[i];
+    const b = deps.buildInEngine(family, family.types[i]);
+    if (b.errors.length || !b.bbox) throw new Error(t("familyCreator.cat.allEngine", { label: labels[i], message: b.errors.join("; ") || "no geometry" }));
+    const got = [b.bbox[3] - b.bbox[0], b.bbox[5] - b.bbox[2], b.bbox[4] - b.bbox[1]];
+    const want = [sp.widthM, sp.depthM, sp.heightM];
+    if (got.some((g, k) => Math.abs(g - want[k]) > TOL)) throw new Error(t("familyCreator.cat.allEngine", { label: labels[i], message: `${got.map((g) => Math.round(g * 1000)).join(" x ")} mm, expected ${want.map((g) => Math.round(g * 1000)).join(" x ")} mm (W x D x H)` }));
+  }
+  return family;
+}
+
+/**
+ * Every buildable column of the sheet as one family with a type per size. The first size goes through the
+ * ordinary pipeline (intake, family, engine, IFC); the family is then rebuilt with all sizes as types, and
+ * each type is built in the engine and its overall size checked against its own spec before it is shown.
+ * If any type fails, nothing is swapped in and the single-size result stays as it was built.
+ */
+function runCatalogueAll() {
+  const sheets = sheetsNow();
+  const sh = sheets[Math.min(Number(form.sheetIdx) || 0, sheets.length - 1)];
+  sheetNote = ""; sheetProv = []; sheetSkipped = [];
+  if (!sh) { sheetNote = t("familyCreator.cat.none"); return; }
+  if (form.sheetDepth !== "J" && form.sheetDepth !== "H") { sheetNote = t("familyCreator.cat.needDepth"); return; }
+  try {
+    const depthRow = form.sheetDepth as "J" | "H";
+    const all = boosterSpecsFromSheet(sh, { depthRow, namePrefix: form.name.trim() || undefined });
+    sheetSkipped = all.skipped;
+    if (!all.specs.length) { sheetNote = t("familyCreator.cat.allNone"); return; }
+    const first = all.specs[0];
+    sheetProv = boosterSpecFromSheet(sh, { variantId: first.variantId, depthRow, name: first.spec.name }).provenance;
+    form.templateId = "booster"; form.name = first.spec.name; form.manufacturer = first.spec.manufacturer ?? form.manufacturer; form.model = first.spec.model ?? form.model;
+    form.wMm = String(Math.round(first.spec.widthM * 10000) / 10); form.dMm = String(Math.round(first.spec.depthM * 10000) / 10); form.hMm = String(Math.round(first.spec.heightM * 10000) / 10);
+    run(first.spec);
+    if (!result?.family || !result.status.platformReady) return; // the pipeline shows why the first size failed
+    const family = manyTypeFamily(all.specs.map((x) => x.spec), all.specs.map((x) => x.label));
+    result.family = family;
+    shownTypeId = family.types[0]?.id ?? null;
+    typeSpecs = new Map(family.types.map((ty, i) => [ty.id, all.specs[i].spec]));
+    typeProv = new Map(family.types.map((ty, i) => [ty.id, boosterSpecFromSheet(sh, { variantId: all.specs[i].variantId, depthRow, name: all.specs[i].spec.name }).provenance]));
+    const famStage = result.status.stages.find((x) => x.id === "family");
+    if (famStage) { famStage.detailKey = "familyCreator.cat.allFamilyDetail"; famStage.detailVars = { n: family.parameters.length, types: family.types.length }; }
+    notice = t("familyCreator.cat.allResult", { n: family.types.length, names: family.types.map((x) => x.name).join(", ") });
+  } catch (e) { sheetNote = (e as Error).message; }
+}
+
 function run(spec?: ProductSpec) {
   notice = "";
+  // A new family: back to the first type, and forget the per-type specs of the one before.
+  shownTypeId = null; typeSpecs = new Map(); typeProv = new Map();
   const useSpec = spec ?? (() => {
     const w = mm(form.wMm), d = mm(form.dMm), h = mm(form.hMm);
     return w !== null && d !== null && h !== null
@@ -145,11 +219,12 @@ function run(spec?: ProductSpec) {
 
 interface PartView { parts: ReturnType<typeof resolveParts>; params: Record<string, number> | null }
 function currentParts(): PartView | null {
-  if (!result?.family || !result.spec) return null;
+  const ty = shownType(), sp = shownSpec();
+  if (!result?.family || !sp || !ty) return null;
   try {
-    const built = deps.buildInEngine(result.family, result.family.types[0]);
+    const built = deps.buildInEngine(result.family, ty);
     const params = built.params as Record<string, number>;
-    return { parts: resolveParts(templateFor(result.spec), params), params };
+    return { parts: resolveParts(templateFor(sp), params), params };
   } catch { return null; }
 }
 /** The preview nodes in part order, only when each node sits at its part's centre; otherwise null and the parts cannot be switched. */
@@ -159,9 +234,10 @@ function partNodes(obj: THREE.Object3D, parts: ReturnType<typeof resolveParts>):
 /** Whether the parts of the current result can be switched on and off safely. */
 function partsSwitchable(): boolean {
   const pv = currentParts();
-  if (!pv || !result?.family) return false;
+  const ty = shownType();
+  if (!pv || !result?.family || !ty) return false;
   try {
-    const obj = deps.buildInEngine(result.family, result.family.types[0]).object;
+    const obj = deps.buildInEngine(result.family, ty).object;
     return !!obj && checkPartMap(obj.children, pv.parts).ok;
   } catch { return false; }
 }
@@ -174,8 +250,9 @@ function updatePreview(fit: boolean) {
   if (!previewTried) { previewTried = true; preview = createPreview3D(); }
   if (!preview) return;
   let obj: THREE.Object3D | null = null;
-  if (result?.family && result.status.platformReady) {
-    try { obj = deps.buildInEngine(result.family, result.family.types[0]).object ?? null; } catch { obj = null; }
+  const shown = shownType();
+  if (result?.family && shown && result.status.platformReady) {
+    try { obj = deps.buildInEngine(result.family, shown).object ?? null; } catch { obj = null; }
   }
   if (obj && result?.spec) {
     const pv = currentParts();
@@ -265,6 +342,14 @@ function chips(s: CreatorStatus): string {
   }).join("");
 }
 
+/** The size chooser: only when the family has more than one type. Same select markup as the library's type select. */
+function typePickHtml(family: FamilyDefinition, shown: CreatorType): string {
+  if (family.types.length < 2) return "";
+  return `<div class="obs-fc-sec" data-fc="type-pick"><label class="obs-fc-detail" style="display:block">${esc(t("familyCreator.typePick.label"))}` +
+    `<select class="obs-fc-in" data-fc="shown-type">${family.types.map((x) => `<option value="${esc(x.id)}"${x.id === shown.id ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>` +
+    `<div class="obs-fc-detail">${esc(t("familyCreator.typePick.help"))}</div></div>`;
+}
+
 function resultHtml(r: CreatorResult): string {
   const s = r.status;
   let html = `<div class="obs-fc-sec"><div class="obs-fc-h">${esc(t("familyCreator.status"))}</div>${chips(s)}` +
@@ -274,17 +359,19 @@ function resultHtml(r: CreatorResult): string {
     `<div>${esc(t("familyCreator.dest.ifc"))}: <b>${esc(t(s.exports.ifc2x3.state === "structure-checked" ? "familyCreator.dest.ifcOk" : s.exports.ifc2x3.state === "failed" ? "familyCreator.dest.ifcFailed" : "familyCreator.dest.ifcNot"))}</b></div>` +
     `<div>${esc(t("familyCreator.dest.revit"))}: <b>${esc(t("familyCreator.dest.revitNot"))}</b> <span class="obs-fc-detail">${esc(t("familyCreator.dest.revitNote"))}</span></div></div>`;
   if (r.family && r.spec && s.platformReady) {
-    const tpl = templateFor(r.spec);
+    const ty = typeById(r.family, shownTypeId) as CreatorType;
+    const sp = (typeSpecs.get(ty.id) ?? r.spec) as ProductSpec;
+    const tpl = templateFor(sp);
     let resolved: Record<string, number> = {};
-    try { resolved = deps.buildInEngine(r.family, r.family.types[0]).params as Record<string, number>; } catch { /* shown as the type value */ }
-    const values = { ...(r.family.types[0].values as Record<string, number>), ...resolved };
-    const srcs = r.spec.sources ?? [];
+    try { resolved = deps.buildInEngine(r.family, ty).params as Record<string, number>; } catch { /* shown as the type value */ }
+    const values = { ...(ty.values as Record<string, number>), ...resolved };
+    const srcs = sp.sources ?? [];
     const tagOf = (p: { name: string; label?: string; editable?: boolean }): string => {
       if (p.editable === false) return "";
       const sized = p.name === "Width" || p.name === "Depth" || p.name === "Height";
-      const edited = !sized && r.spec!.params?.[p.name] !== undefined && !srcs.some((x) => x.label === p.label);
-      const cur = sized ? (p.name === "Width" ? r.spec!.widthM : p.name === "Depth" ? r.spec!.depthM : r.spec!.heightM) : r.spec!.params?.[p.name];
-      const key = r.spec!.templateId === "booster" && cur !== undefined && sheetValueUnchanged(sheetProv, p.name, cur) ? "sheet" : sized ? (srcs.some((x) => x.label === p.name) ? "sheet" : (form.wMm && form.dMm && form.hMm) || !(srcs.length || reopened) ? "typed" : "edited")
+      const edited = !sized && sp.params?.[p.name] !== undefined && !srcs.some((x) => x.label === p.label);
+      const cur = sized ? (p.name === "Width" ? sp.widthM : p.name === "Depth" ? sp.depthM : sp.heightM) : sp.params?.[p.name];
+      const key = sp.templateId === "booster" && cur !== undefined && sheetValueUnchanged(sheetProv, p.name, cur) ? "sheet" : sized ? (srcs.some((x) => x.label === p.name) ? "sheet" : (form.wMm && form.dMm && form.hMm) || !(srcs.length || reopened) ? "typed" : "edited")
         : srcs.some((x) => x.label === p.label) ? "sheet" : edited ? "edited" : "default";
       return ` <span class="obs-fc-detail" data-tag="${key}">(${esc(t("familyCreator.tag." + key))})</span>`;
     };
@@ -297,16 +384,17 @@ function resultHtml(r: CreatorResult): string {
           ? `<input type="number" step="1" min="${isInt ? 0 : 1}" data-param="${esc(p.name)}" data-int="${isInt ? 1 : 0}" value="${mmv}" class="obs-fc-in" style="width:84px">${isInt ? "" : " mm"}${tagOf(p)}`
           : `${mmv} mm <span class="obs-fc-detail">${esc(t("familyCreator.formula"))}</span>`) + `</td></tr>`;
     }).join("");
+    html += typePickHtml(r.family, ty);
     html += `<div class="obs-fc-sec"><div class="obs-fc-h">${esc(t("familyCreator.params", { template: tpl.label }))}</div><table class="obs-fc-tbl">${rows}</table></div>`;
     html += `<div class="obs-fc-sec"><div class="obs-fc-h" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>${esc(t("familyCreator.preview3d"))}</span> <button type="button" class="obs-fc-btn" data-act="fit">${esc(t("familyCreator.fit"))}</button></div>` +
       (preview ? `<div data-fc-slot="preview3d"></div><div class="obs-fc-detail">${esc(t("familyCreator.preview3dHelp"))}</div>` : `<div class="obs-fc-detail" data-fc="no3d">${esc(t("familyCreator.preview3dUnavailable"))}</div>`) + `</div>`;
     // Views from the engine-resolved parts.
     try {
-      const built = deps.buildInEngine(r.family, r.family.types[0]);
+      const built = deps.buildInEngine(r.family, ty);
       const parts = resolveParts(tpl, built.params);
       pruneHidden(parts);
       const shownParts = parts.filter((q) => !hiddenParts.has(q.name));
-      html += `<div class="obs-fc-sec"><div class="obs-fc-h">${esc(t("familyCreator.views"))}</div><div data-fc="views">${renderThreeViews(shownParts, { w: r.spec.widthM, d: r.spec.depthM, h: r.spec.heightM }, { front: t("familyCreator.front"), side: t("familyCreator.side"), top: t("familyCreator.top") })}</div>` +
+      html += `<div class="obs-fc-sec"><div class="obs-fc-h">${esc(t("familyCreator.views"))}</div><div data-fc="views">${renderThreeViews(shownParts, { w: sp.widthM, d: sp.depthM, h: sp.heightM }, { front: t("familyCreator.front"), side: t("familyCreator.side"), top: t("familyCreator.top") })}</div>` +
         `<div class="obs-fc-detail"><bdi>${esc(t("familyCreator.partsLine", { n: parts.length, names: parts.map((p) => p.name).join(", ") }))}</bdi></div></div>`;
       html += partsHtml(parts);
     } catch (e) { html += `<div class="obs-fc-detail">${esc(t("familyCreator.viewsUnavailable", { message: (e as Error).message }))}</div>`; }
@@ -445,6 +533,13 @@ function render() {
     const b = panel?.querySelector<HTMLButtonElement>('[data-act="fetch-url"]');
     if (b) b.disabled = !(form.urlConsent && form.url.trim());
   });
+  panel.querySelector<HTMLSelectElement>('[data-fc="shown-type"]')?.addEventListener("change", (ev) => {
+    shownTypeId = (ev.target as HTMLSelectElement).value;
+    const ty = shownType();
+    if (ty && typeProv.has(ty.id)) sheetProv = typeProv.get(ty.id) ?? sheetProv; // the sheet source lines follow the size shown
+    updatePreview(true);
+    render();
+  });
   panel.querySelector<HTMLSelectElement>('[data-fc="reopen-family"]')?.addEventListener("change", (ev) => {
     const fam = familyStore.get((ev.target as HTMLSelectElement).value);
     const ts = panel?.querySelector<HTMLSelectElement>('[data-fc="reopen-type"]');
@@ -478,8 +573,9 @@ function render() {
 }
 
 function editParam(name: string, valueM: number) {
-  if (!result?.spec || !Number.isFinite(valueM)) return;
-  const spec: ProductSpec = { ...result.spec, params: { ...(result.spec.params ?? {}) } };
+  const base = shownSpec();
+  if (!base || !Number.isFinite(valueM)) return;
+  const spec: ProductSpec = { ...base, params: { ...(base.params ?? {}) } };
   if (name === "Width") spec.widthM = valueM;
   else if (name === "Depth") spec.depthM = valueM;
   else if (name === "Height") spec.heightM = valueM;
@@ -488,18 +584,28 @@ function editParam(name: string, valueM: number) {
   const tp = templateFor(spec).params;
   const label = tp.find((x) => x.name === name)?.label ?? name;
   if (spec.sources) spec.sources = spec.sources.filter((x) => x.label !== label);
+  const manySizes = (result?.family?.types.length ?? 0) > 1;
   run(spec);
+  // An edit rebuilds the family from this one size. Say so, so the other sizes are not lost without a word.
+  if (manySizes) { notice = t("familyCreator.cat.allEdited"); render(); }
+}
+
+/** File name stem for an export: the family name, plus the size name when the family has several. */
+function exportBase(sp: ProductSpec, ty: CreatorType): string {
+  const many = (result?.family?.types.length ?? 0) > 1;
+  return (many ? `${sp.name}_${ty.name}` : sp.name).replace(/[^A-Za-z0-9._-]+/g, "_");
 }
 
 /** GLB of the same engine geometry as the preview. Metres, Y up, one named node per part. A viewer format only. */
 async function downloadGlb() {
-  if (!result?.family || !result.spec) return;
+  const ty = shownType(), sp = shownSpec();
+  if (!result?.family || !sp || !ty) return;
   try {
-    const built = deps.buildInEngine(result.family, result.family.types[0]);
+    const built = deps.buildInEngine(result.family, ty);
     const obj = built.object;
     if (!obj) throw new Error(t("familyCreator.glbNoGeometry"));
     // Name each part node, but only where the node sits exactly at the part's centre. Otherwise leave it unnamed.
-    const parts = resolveParts(templateFor(result.spec), built.params as Record<string, number>);
+    const parts = resolveParts(templateFor(sp), built.params as Record<string, number>);
     if (parts.length === obj.children.length) {
       obj.children.forEach((k, i) => {
         const q = parts[i];
@@ -519,7 +625,7 @@ async function downloadGlb() {
     const blob = new Blob([buf as ArrayBuffer], { type: "model/gltf-binary" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    const file = `${result.spec.name.replace(/[^A-Za-z0-9._-]+/g, "_")}.glb`;
+    const file = `${exportBase(sp, ty)}.glb`;
     link.href = url; link.download = file;
     document.body.appendChild(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
@@ -557,6 +663,22 @@ function reopenSelected() {
   form.wMm = ""; form.dMm = ""; form.hMm = ""; form.templateId = spec.templateId ?? "";
   libId = fam.id; libTypeId = type?.id ?? null; reopened = true;
   run(spec);
+  // A family saved from a catalogue sheet comes back with every size it was
+  // saved with, and opens on the size that was picked here, not on the first.
+  const restored = restoreTypeSpecs(
+    fam.creatorTypeSpecs ? { specs: fam.creatorTypeSpecs, prov: fam.creatorTypeProv } : null,
+    fam.types.map((x) => ({ id: x.id, name: x.name })),
+  );
+  if (restored && result?.family && result.status.platformReady) {
+    try {
+      const family = manyTypeFamily(restored.ordered, restored.labels);
+      result.family = family;
+      typeSpecs = new Map(family.types.map((ty) => [ty.id, restored.byType.get(ty.id) as ProductSpec]));
+      typeProv = new Map(family.types.map((ty) => [ty.id, restored.provByType.get(ty.id) ?? [] as TypeProvRow[]]));
+      shownTypeId = type && family.types.some((x) => x.id === type.id) ? type.id : family.types[0]?.id ?? null;
+      sheetProv = typeProv.get(shownTypeId ?? "") ?? [];
+    } catch (e) { notice = (e as Error).message; }
+  }
   notice = t("familyCreator.lib.reopened", { name: fam.name, type: type?.name ?? "" });
   render();
 }
@@ -565,8 +687,13 @@ function reopenSelected() {
 function saveToLibrary() {
   if (!result?.family || !result.spec || !libId || !reopened) return;
   const f = result.family;
-  const fam = familyStore.update(libId, { name: f.name, parameters: f.parameters, geometry: f.geometry, creatorSpec: JSON.parse(JSON.stringify(result.spec)) as Record<string, unknown> });
-  if (fam && libTypeId) familyStore.updateType(libId, libTypeId, { values: { ...(f.types[0].values as Record<string, unknown>) } });
+  const perType = storeTypeSpecs(f.types, typeSpecs, typeProv);
+  const fam = familyStore.update(libId, {
+    name: f.name, parameters: f.parameters, geometry: f.geometry,
+    creatorSpec: JSON.parse(JSON.stringify(shownSpec() ?? result.spec)) as Record<string, unknown>,
+    ...(perType ? { creatorTypeSpecs: perType.specs, ...(perType.prov ? { creatorTypeProv: perType.prov } : {}) } : {}),
+  });
+  if (fam && libTypeId) familyStore.updateType(libId, libTypeId, { values: { ...((shownType() ?? f.types[0]).values as Record<string, unknown>) } });
   notice = fam ? t("familyCreator.lib.saved", { name: f.name }) : t("familyCreator.lib.missing");
   render();
 }
@@ -580,9 +707,10 @@ function addSize() {
   if (!name) { notice = t("familyCreator.lib.sizeNeedsName"); render(); return; }
   if (fam.types.some((x) => x.name.toLowerCase() === name.toLowerCase())) { notice = t("familyCreator.lib.sizeTaken", { name }); render(); return; }
   const base = (fam.creatorSpec.params ?? {}) as Record<string, number>;
-  const countChanged = templateFor(result.spec).params.some((q) => q.integer && q.formula === undefined && (result!.spec!.params?.[q.name] ?? q.default) !== (base[q.name] ?? q.default));
+  const sp = shownSpec() ?? result.spec;
+  const countChanged = templateFor(sp).params.some((q) => q.integer && q.formula === undefined && (sp.params?.[q.name] ?? q.default) !== (base[q.name] ?? q.default));
   if (countChanged) { notice = t("familyCreator.lib.sizeCountDiffers"); render(); return; }
-  familyStore.createType(fam.id, name, { ...(result.family.types[0].values as Record<string, unknown>) });
+  familyStore.createType(fam.id, name, { ...((shownType() ?? result.family.types[0]).values as Record<string, unknown>) });
   notice = t("familyCreator.lib.sizeAdded", { name });
   sizeName = "";
   render();
@@ -618,15 +746,18 @@ function act(a: string) {
   if (a === "close") setVisible(false);
   else if (a === "create") run();
   else if (a === "catalogue-create") { runCatalogue(); render(); }
+  else if (a === "catalogue-create-all") { runCatalogueAll(); render(); }
   else if (a === "fetch-url") { if (form.urlConsent && form.url.trim()) void loadFromUrl(); }
   else if (a === "fit") preview?.fit();
   else if (a === "review" && result?.family) { reviewed = true; render(); }
   else if (a === "add" && result?.family && reviewed) {
     const f = result.family;
+    const perType = storeTypeSpecs(f.types, typeSpecs, typeProv);
     const made = familyStore.create({
       name: f.name, category: f.category, ifcEntity: f.ifcEntity, sourceElementType: f.sourceElementType,
       group: f.group, parameters: f.parameters, geometry: f.geometry, types: f.types,
       ...(result.spec ? { creatorSpec: JSON.parse(JSON.stringify(result.spec)) as Record<string, unknown> } : {}),
+      ...(perType ? { creatorTypeSpecs: perType.specs, ...(perType.prov ? { creatorTypeProv: perType.prov } : {}) } : {}),
     } as Parameters<typeof familyStore.create>[0]);
     libId = made.id; libTypeId = made.types[0]?.id ?? null; reopened = false;
     notice = t("familyCreator.added", { name: f.name });
@@ -638,21 +769,26 @@ function act(a: string) {
   else if (a === "glb" && result?.family && result.spec) void downloadGlb();
   else if (a === "ifc" && result?.ifcText && result.spec) {
     let text = result.ifcText, omittedNote = "";
-    const pv = exportShownOnly && hiddenParts.size ? currentParts() : null;
-    if (exportShownOnly && hiddenParts.size && !partsSwitchable()) { notice = t("familyCreator.parts.unavailable"); render(); return; }
+    const sp = shownSpec() ?? result.spec, ty = shownType();
+    // result.ifcText was written for the first type. Any other shown type gets its own IFC, from its own resolved parameters.
+    const otherType = !!ty && !!result.family && ty !== result.family.types[0];
+    const hide = exportShownOnly && hiddenParts.size > 0;
+    const pv = hide || otherType ? currentParts() : null;
+    if (hide && !partsSwitchable()) { notice = t("familyCreator.parts.unavailable"); render(); return; }
+    if (otherType && !pv) { notice = t("familyCreator.typePick.noGeometry"); render(); return; }
     if (pv && result.family) {
-      const keep = pv.parts.filter((q) => !hiddenParts.has(q.name));
+      const keep = hide ? pv.parts.filter((q) => !hiddenParts.has(q.name)) : pv.parts;
       if (!keep.length) { notice = t("familyCreator.parts.allHidden"); render(); return; }
-      const out = writeCreatorIfc(result.family, result.spec, pv.params ?? {}, keep);
+      const out = writeCreatorIfc(result.family, sp, pv.params ?? {}, keep);
       const bad = checkIfcStructure(out.text, keep.length);
       if (bad.length) { notice = t("familyCreator.glbFailed", { message: bad.join("; ") }); render(); return; }
       text = out.text;
-      omittedNote = " " + t("familyCreator.parts.omitted", { omitted: pv.parts.length - keep.length, n: pv.parts.length });
+      if (hide) omittedNote = " " + t("familyCreator.parts.omitted", { omitted: pv.parts.length - keep.length, n: pv.parts.length });
     }
     const blob = new Blob([text], { type: "application/octet-stream" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    lastIfcName = `${result.spec.name.replace(/[^A-Za-z0-9._-]+/g, "_")}.ifc`;
+    lastIfcName = `${ty ? exportBase(sp, ty) : sp.name.replace(/[^A-Za-z0-9._-]+/g, "_")}.ifc`;
     link.href = url; link.download = lastIfcName;
     document.body.appendChild(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 5000);

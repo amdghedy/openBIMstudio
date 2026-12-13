@@ -133,7 +133,7 @@ export function writeIfc2x3(input: IfcCreatorInput): IfcWriteResult {
       for (let i = 0; i <= steps; i++) {
         const phi = ((p.h * Math.PI) / 180) * (i / steps), ring: number[] = [];
         for (let k = 0; k < around; k++) {
-          const t = (k / around) * Math.PI * 2, rad = BEND_RATIO * p.r + p.r * Math.cos(t), y = p.r * Math.sin(t);
+          const t = (k / around) * Math.PI * 2, rad = (p.centerlineR ?? BEND_RATIO * p.r) + p.r * Math.cos(t), y = p.r * Math.sin(t);
           const lx = rad * Math.sin(phi), ly = y, lz = rad * Math.cos(phi);
           const ex = p.cx + lx * fr.lx[0] + ly * fr.ly[0] + lz * fr.lz[0], ey = p.cy + lx * fr.lx[1] + ly * fr.ly[1] + lz * fr.lz[1], ez = p.cz + lx * fr.lx[2] + ly * fr.ly[2] + lz * fr.lz[2];
           ring.push(add(`IFCCARTESIANPOINT((${f(ex)},${f(-ez)},${f(ey)}))`));
@@ -204,7 +204,8 @@ export function writeIfc2x3(input: IfcCreatorInput): IfcWriteResult {
       : add(`IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,${stepString(input.name)},${ref(outer)})`);
     solids.push(add(`IFCEXTRUDEDAREASOLID(${ref(profile)},${ref(pos)},${ref(dz)},${f(o.thicknessM)})`));
   }
-  const rep = add(`IFCSHAPEREPRESENTATION(${ref(ctx)},'Body','SweptSolid',(${solids.map(ref).join(",")}))`);
+  const repKind = input.parts.some((p) => p.shape === "bend") ? "SolidModel" : "SweptSolid";
+  const rep = add(`IFCSHAPEREPRESENTATION(${ref(ctx)},'Body','${repKind}',(${solids.map(ref).join(",")}))`);
   const pds = add(`IFCPRODUCTDEFINITIONSHAPE($,$,(${ref(rep)}))`);
   const elPl = add(`IFCLOCALPLACEMENT(${ref(stPl)},${ref(wcs)})`);
   const elName = stepString(input.name);
