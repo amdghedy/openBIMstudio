@@ -96,20 +96,30 @@ t("a missing triangle reports an open chain and fills nothing for it", () => {
   }
 });
 
-// ── a body wholly inside the band fills from its footprint ───────────────
-t("a slab wholly inside the band fills from its footprint", () => {
+// ── a body wholly inside the band is a projection, not a cut solid ───────
+t("a slab wholly inside the band is not poche", () => {
   const r = m.fragmentCutFills(box(0, 0, 2, 2, 0, 0.2), OPTS);
   assert.strictEqual(r.crossed, 0, `crossed ${r.crossed}`);
-  assert.ok(r.fills.length >= 1, "footprint fill");
+  assert.strictEqual(r.fills.length, 0, `fills ${r.fills.length} (a floor slab used to fill the whole plate)`);
+  assert.strictEqual(r.outline.length, 0, "no cut outline either");
   assert.ok(r.inside >= 1, `inside ${r.inside}`);
 });
 
-t("a slab is deduped: two coincident footprints do not double-fill", () => {
-  const slab = box(0, 0, 2, 2, 0, 0.2);
-  const doubled = slab.concat(slab.map((t) => t.slice()));
-  const one = m.fragmentCutFills(slab, OPTS);
-  const two = m.fragmentCutFills(doubled, OPTS);
-  assert.strictEqual(two.fills.length, one.fills.length, "same fill count");
+t("a whole floor plate inside the band fills nothing, however many slabs", () => {
+  const plate = box(0, 0, 30, 20, 0, 0.2);
+  const ceiling = box(0, 0, 30, 20, 2.3, 2.4);
+  const r = m.fragmentCutFills(plate.concat(ceiling), OPTS);
+  assert.strictEqual(r.fills.length, 0, `fills ${r.fills.length}`);
+});
+
+t("a wall the plane cuts still fills while a slab beside it does not", () => {
+  const wall = box(0, 0, 0.2, 4, 0, 3);
+  const slab = box(0, 0, 6, 4, 0, 0.2);
+  const wallOnly = m.fragmentCutFills(wall, OPTS);
+  const both = m.fragmentCutFills(wall.concat(slab), OPTS);
+  assert.strictEqual(wallOnly.fills.length, 1, "the wall fills");
+  assert.strictEqual(both.fills.length, 1, `the slab adds no fill, got ${both.fills.length}`);
+  assert.strictEqual(both.inside, wallOnly.inside + 12, `the slab triangles are counted, got ${both.inside}`);
 });
 
 // ── nothing in the band contributes nothing ──────────────────────────────

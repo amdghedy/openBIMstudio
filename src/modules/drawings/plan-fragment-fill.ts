@@ -334,8 +334,6 @@ export function fragmentCutFills(
   const { cutY, bandLow, bandHigh } = opts;
 
   const segs: number[][] = [];
-  const footprints: Array<Array<[number, number]>> = [];
-  const seenFootprint = new Set<string>();
 
   for (let i = 0; i < tris.length; i++) {
     const t = tris[i];
@@ -370,27 +368,19 @@ export function fragmentCutFills(
       continue;
     }
 
-    // Wholly inside the band (a slab, a low wall, a sill): its own footprint is
-    // part of what the plan shows as a cut solid. Buffered, not pushed: an
-    // element the cut plane passes through must fill from its cross-section
-    // only, or a box would fill its bottom face as well as its ring.
-    if (minY >= bandLow && maxY <= bandHigh) {
-      const pts: Array<[number, number]> = [[t[0], t[2]], [t[3], t[5]], [t[6], t[8]]];
-      if (ringArea(pts) < MIN_AREA) continue;
-      const sig = pts.map(([x, z]) => key(x, z)).sort().join("|");
-      if (seenFootprint.has(sig)) continue;
-      seenFootprint.add(sig);
-      res.inside++;
-      footprints.push(pts);
-    }
+    // Wholly inside the band (a floor slab, a ceiling, a low wall, a sill): the
+    // cut plane does not pass through it, so it is a projected body in this
+    // plan, not a cut solid. It used to fill from its own footprint here, and
+    // on a real building that is the whole floor plate: every slab, covering
+    // and piece of furniture inside the band filled the plan solid, which is
+    // exactly what the fixture could never show, because it is walls only. The
+    // caller draws these elements from their projected boundary edges instead.
+    if (minY >= bandLow && maxY <= bandHigh) res.inside++;
   }
 
-  // No triangle meets the cut plane: this element sits wholly inside the band,
-  // so its own footprint is the cut solid.
-  if (!segs.length) {
-    res.fills = footprints;
-    return res;
-  }
+  // Nothing meets the cut plane: this element is a projected body, not a cut
+  // solid, so it contributes no poché. The caller keeps its outline.
+  if (!segs.length) return res;
 
   // Endpoint → segment indices, so a chain walk is a lookup rather than a scan.
   const buckets = new Map<string, number[]>();
