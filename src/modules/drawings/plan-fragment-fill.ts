@@ -126,7 +126,7 @@ export interface ProjectedEdge {
 export function projectedBoundaryEdges(
   tris: ArrayLike<ArrayLike<number>> | null | undefined,
   accept?: (tri: ArrayLike<number>) => boolean,
-): { boundary: ProjectedEdge[]; interior: number } {
+): { boundary: ProjectedEdge[]; interior: number; degenerate: number; duplicate: number } {
   const q = (v: number) => Math.round(v * 1000);
   // Counted in 3D, drawn in 2D. Two triangles share an edge only when they
   // share both its ends in space; counting the projection instead would treat a
@@ -156,14 +156,35 @@ export function projectedBoundaryEdges(
   }
   const boundary: ProjectedEdge[] = [];
   let interior = 0;
+  let degenerate = 0;
+  let duplicate = 0;
+  const drawn = new Set<string>();
   for (const rec of counts.values()) {
     if (rec.count % 2 === 0) {
       interior++;
       continue;
     }
-    boundary.push(rec.edge);
+    const e = rec.edge;
+    // A vertical edge is a boundary of its own face, but it projects onto a
+    // single point: it cannot draw anything, and on a real model it was more
+    // than half the drawn elements (224 of 373 on duplex-a). Counted, dropped.
+    if (Math.hypot(e.x2 - e.x1, e.z2 - e.z1) < MIN_LEN) {
+      degenerate++;
+      continue;
+    }
+    // The top and bottom edge of one tall face project onto the same line, and
+    // so do the two faces of a wall: the drawing needs one line, not two.
+    const k1 = `${q(e.x1)},${q(e.z1)},${q(e.x2)},${q(e.z2)}`;
+    const k2 = `${q(e.x2)},${q(e.z2)},${q(e.x1)},${q(e.z1)}`;
+    const k = k1 < k2 ? k1 : k2;
+    if (drawn.has(k)) {
+      duplicate++;
+      continue;
+    }
+    drawn.add(k);
+    boundary.push(e);
   }
-  return { boundary, interior };
+  return { boundary, interior, degenerate, duplicate };
 }
 
 /**
