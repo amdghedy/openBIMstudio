@@ -76,6 +76,36 @@ t("the same saved dimension is what an empty element set used to produce: a fals
   // linked-IFC-only model, so a reopen marked every such dimension orphaned.
   assert.strictEqual(m.planDimOrphaned(SAVED_DIM,[]),true);
 });
+// angular dimensions follow the edges they name
+// angular dimensions follow the edges they name
+const WALL_C={ id:"wall-c", params:{ start:[0,0], end:[4,0], thickness:0.2 } };
+const WALL_D={ id:"wall-d", params:{ start:[0,0], end:[0,4], thickness:0.2 } };
+const ANG={ id:"a1", style:"angular", x1:0, z1:0, x2:0, z2:4, value:90, vx:0, vz:0,
+  segRef1:{ elementId:"wall-c" }, segRef2:{ elementId:"wall-d" } };
+
+t("angular: the live angle comes from the two edges",()=>{
+  const deg=m.planAngularDegrees(ANG,[WALL_C,WALL_D]);
+  assert.ok(Math.abs(deg-90)<0.01,"expected 90, got "+deg);
+});
+t("angular: rotating an edge changes the angle",()=>{
+  const rotated={ id:"wall-d", params:{ start:[0,0], end:[2.309,4], thickness:0.2 } };
+  const deg=m.planAngularDegrees(ANG,[WALL_C,rotated]);
+  assert.ok(Math.abs(deg-60)<0.5,"expected ~60, got "+deg);
+});
+t("angular: a dimension naming no edges keeps its stored value",()=>{
+  assert.strictEqual(m.planAngularDegrees({ id:"a2", style:"angular", x1:0,z1:0,x2:1,z2:1, value:45 },[WALL_C]), null);
+});
+t("angular: a missing edge is orphaned and the sheet prints the mark",()=>{
+  assert.strictEqual(m.planDimOrphaned(ANG,[WALL_C]),true);
+  const ents=m.planAnnotationEntities({dims:[ANG],tags:[],notes:[],callouts:[]},"plan-x",100,[WALL_C]);
+  assert.ok(ents.filter(e=>e.kind==="text").some(e=>e.text===m.ORPHAN_DIM_TEXT),"expected the orphan mark");
+});
+t("angular: the sheet prints the live angle, not the stored one",()=>{
+  const rotated={ id:"wall-d", params:{ start:[0,0], end:[2.309,4], thickness:0.2 } };
+  const ents=m.planAnnotationEntities({dims:[ANG],tags:[],notes:[],callouts:[]},"plan-x",100,[WALL_C,rotated]);
+  const texts=ents.filter(e=>e.kind==="text").map(e=>e.text);
+  assert.ok(texts.some(t=>/^60\.\d°$/.test(t)),"expected a live 60 deg label, got "+JSON.stringify(texts));
+});
 
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`);
 if(fail) process.exit(1);
