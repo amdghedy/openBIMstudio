@@ -56,7 +56,7 @@ async function drawViewportOnPage(
   pageH: number,
   regular: PDFFont,
   bold: PDFFont,
-): Promise<void> {
+): Promise<number | undefined> {
   const view = getView(vp.viewId);
   if (!view) {
     page.drawRectangle({
@@ -68,7 +68,7 @@ async function drawViewportOnPage(
       borderColor: rgb(0.8, 0.2, 0.2),
       borderDashArray: [3, 2],
     });
-    return;
+    return undefined;
   }
 
   // Annotations must be built at the viewport's EFFECTIVE scale (the scale
@@ -147,6 +147,10 @@ async function drawViewportOnPage(
       });
     }
   }
+
+  // The scale this viewport was drawn at, so the titleblock Scale row can print
+  // the same number as the caption and the scale bar above it.
+  return scaleDenom;
 }
 
 function drawTitleblock(
@@ -156,6 +160,7 @@ function drawTitleblock(
   pageH: number,
   regular: PDFFont,
   bold: PDFFont,
+  drawnScales: Array<number | undefined> = [],
 ): void {
   void pageH;
   const tbW = 180 * MM_TO_PT;
@@ -178,7 +183,7 @@ function drawTitleblock(
   // hardcoded "Scale: as noted". Live overrides: sheet scales, today's date.
   const tb = listTitleblocks().find((t) => t.id === sheet.titleblockId);
   const today = new Date().toISOString().slice(0, 10);
-  const rows = titleblockRows(tb, sheet, today, sheet.viewports.map((v) => v.scale));
+  const rows = titleblockRows(tb, sheet, today, sheet.viewports.map((v) => v.scale), drawnScales);
 
   const pad = 3 * MM_TO_PT;
   const projectRow = rows.find((r) => r.label.trim().toLowerCase() === "project");
@@ -368,11 +373,12 @@ export async function exportSheetToPdf(sheetId: string): Promise<Uint8Array | nu
     borderColor: rgb(0.06, 0.09, 0.16),
   });
 
+  const drawnScales: Array<number | undefined> = [];
   for (const vp of sheet.viewports) {
-    await drawViewportOnPage(page, sheet, vp, pageH, regular, bold);
+    drawnScales.push(await drawViewportOnPage(page, sheet, vp, pageH, regular, bold));
   }
   drawSheetAnnotations(page, sheet, regular);
-  drawTitleblock(page, sheet, pageW, pageH, regular, bold);
+  drawTitleblock(page, sheet, pageW, pageH, regular, bold, drawnScales);
   drawRevisionTable(page, sheet, pageW, regular, bold);
   drawNorthArrow(page, sheet, sizeMm, bold);
 
@@ -403,11 +409,12 @@ export async function exportAllSheetsToPdf(
       borderColor: rgb(0.06, 0.09, 0.16),
     });
 
+    const drawnScales: Array<number | undefined> = [];
     for (const vp of sheet.viewports) {
-      await drawViewportOnPage(page, sheet, vp, pageH, regular, bold);
+      drawnScales.push(await drawViewportOnPage(page, sheet, vp, pageH, regular, bold));
     }
     drawSheetAnnotations(page, sheet, regular);
-    drawTitleblock(page, sheet, pageW, pageH, regular, bold);
+    drawTitleblock(page, sheet, pageW, pageH, regular, bold, drawnScales);
     drawRevisionTable(page, sheet, pageW, regular, bold);
     drawNorthArrow(page, sheet, sizeMm, bold);
   }

@@ -646,9 +646,34 @@ async function drawSheet(sheet: SheetDef): Promise<void> {
   };
   addText(tbX + 3, tbY + 8, "Sheet: " + sheet.number, 5, 700, "#111827");
   addText(tbX + 3, tbY + 15, sheet.name, 4, 400, "#111827");
+  // Resolve every viewport's scene and the scale it will be drawn at BEFORE the
+  // titleblock fields are written: the Scale row has to print the same number as
+  // each viewport's caption and scale bar, and a content-fit viewport is drawn at
+  // a different scale from the one it declares.
+  const drawn: Array<{ vp: SheetViewport; viewDef: ViewDef | null; scene: Scene2D; drawnScale?: number }> = [];
+  for (const vp of sheet.viewports) {
+    const viewDef = getView(vp.viewId);
+    if (!viewDef) {
+      drawn.push({ vp, viewDef: null, scene: emptyScene() });
+      continue;
+    }
+    let scene: Scene2D;
+    try {
+      scene = await getSceneForView(viewDef);
+    } catch (err) {
+      console.warn("[sheets-2d] scene failed for", viewDef.id, err);
+      scene = emptyScene();
+    }
+    drawn.push({ vp, viewDef, scene, drawnScale: computeViewportTransform(vp, sheet, viewDef, scene).scaleDenom });
+  }
+
   // Real titleblock fields — same source of truth as the SVG / PDF exports
   const tbDef = listTitleblocks().find((t) => t.id === sheet.titleblockId);
-  const rows = titleblockRows(tbDef, sheet, new Date().toISOString().slice(0, 10), sheet.viewports.map((v) => v.scale));
+  const rows = titleblockRows(
+    tbDef, sheet, new Date().toISOString().slice(0, 10),
+    sheet.viewports.map((v) => v.scale),
+    drawn.map((d) => d.drawnScale),
+  );
   const priority = ["scale", "date", "rev", "drawn", "checked"];
   const picked = rows
     .filter((r) => r.label.trim().toLowerCase() !== "project")
@@ -664,20 +689,12 @@ async function drawSheet(sheet: SheetDef): Promise<void> {
   addText(tbX + 3, tbY + 34, "Open BIM Studio", 3, 400, "#94a3b8");
 
   // Draw viewports
-  for (const vp of sheet.viewports) {
-    const viewDef = getView(vp.viewId);
-    if (!viewDef) {
-      drawMissingViewport(svg, vp);
+  for (const d of drawn) {
+    if (!d.viewDef) {
+      drawMissingViewport(svg, d.vp);
       continue;
     }
-    let scene: Scene2D;
-    try {
-      scene = await getSceneForView(viewDef);
-    } catch (err) {
-      console.warn("[sheets-2d] scene failed for", viewDef.id, err);
-      scene = emptyScene();
-    }
-    drawViewport(svg, sheet, vp, viewDef, scene);
+    drawViewport(svg, sheet, d.vp, d.viewDef, d.scene);
   }
 
   // Sheet-level notes (SheetDef.annotations) — same source the exports render.
