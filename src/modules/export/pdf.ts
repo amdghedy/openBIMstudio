@@ -5,7 +5,7 @@
  * Stroke / fill / dash are passed as options on every drawing call.
  */
 
-import { PDFDocument, PDFPage, PDFFont, StandardFonts, rgb } from "pdf-lib";
+import { PDFDocument, PDFPage, PDFFont, StandardFonts, rgb, pushGraphicsState, popGraphicsState, rectangle, clip, endPath } from "pdf-lib";
 import type { Scene2D, SceneEntity, StrokeStyle } from "../views/scene";
 import { generateHatchLines } from "../views/hatch-patterns";
 import { clipLinesToPolygon } from "../filled-regions/polygon";
@@ -91,6 +91,10 @@ export function drawScene2DToPdf(
   worldToPt: number,
   originX: number,
   originY: number,
+  /** Viewport rectangle in PDF points; the scene is clipped to it, exactly as the
+   *  SVG composer clips each viewport. Without it a plan annotation whose geometry
+   *  leaves the viewport (an orphaned dimension especially) prints across the sheet. */
+  clipRect?: { x: number; y: number; w: number; h: number },
 ): void {
   const ctx: PdfPageContext = {
     page,
@@ -100,6 +104,15 @@ export function drawScene2DToPdf(
     originX,
     originY,
   };
+
+  if (clipRect) {
+    page.pushOperators(
+      pushGraphicsState(),
+      rectangle(clipRect.x, clipRect.y, clipRect.w, clipRect.h),
+      clip(),
+      endPath(),
+    );
+  }
 
   const layers: Array<{ name: string; entities: SceneEntity[] }> = [
     { name: "below",      entities: scene.layers.below },
@@ -116,6 +129,8 @@ export function drawScene2DToPdf(
       drawEntity(ctx, e);
     }
   }
+
+  if (clipRect) page.pushOperators(popGraphicsState());
 }
 
 function drawEntity(ctx: PdfPageContext, e: SceneEntity): void {

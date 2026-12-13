@@ -130,7 +130,14 @@ async function drawViewportOnPage(
   const originX = vpCxMm * MM_TO_PT - sceneCx * worldToPt;
   const originY = vpCyBottomUpPt - -sceneCz * worldToPt;
 
-  drawScene2DToPdf(page, regular, bold, scene, worldToPt, originX, originY);
+  // Same viewport clip as the single-sheet export: a batch plot is the copy
+  // that gets issued, so nothing may print outside the frame.
+  drawScene2DToPdf(page, regular, bold, scene, worldToPt, originX, originY, {
+    x: vp.x * MM_TO_PT,
+    y: pageH - (vp.y + vp.height) * MM_TO_PT,
+    w: vp.width * MM_TO_PT,
+    h: vp.height * MM_TO_PT,
+  });
 
   // Viewport border
   page.drawRectangle({
