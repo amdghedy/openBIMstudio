@@ -31,12 +31,12 @@ export interface TemplatePart {
   shape: "box" | "cylinder" | "prism" | "bend";
   // bend: a pipe elbow (torus sector). r = pipe radius, h = sweep angle in DEGREES (1..360),
   // axis = the axis the bend turns about (y: elbow lies in the horizontal plane). The centre-line
-  // radius is fixed at BEND_RATIO x r (a 1.5D elbow), because the engine scales the profile uniformly.
+  // radius defaults to BEND_RATIO x r (a 1.5D elbow), or uses the centerlineR formula.
   // x/y/z = the centre of revolution. Sweep starts on the local +Z side heading +X, then turns.
   // box: w (X), d (Z), h (Y). cylinder: r, h (axis Y).
   // prism: a closed outline (points, profile units, x right, y up) scaled by r and extruded h along Z.
   points?: Array<[number, number]>;
-  w?: string; d?: string; h?: string; r?: string;
+  w?: string; d?: string; h?: string; r?: string; centerlineR?: string;
   x: string; y: string; z: string;
   /**
    * Make one copy per unit of the named integer parameter. In the expressions,
@@ -174,6 +174,10 @@ export const BOOSTER_TEMPLATE: PartTemplate = {
     { name: "PumpSetLength", label: "Pump and motor length (sheet row G)", default: 0.6198, min: 0.2, max: 2 },
     { name: "ManifoldSpacing", label: "Manifold spacing in depth (sheet row I)", default: 0.254, min: 0.1, max: 1 },
     { name: "FlangeBolts", label: "Bolts per flange (inferred, not on the sheet)", default: 8, min: 4, max: 16, integer: true },
+    { name: "ValveBodyLength", label: "Isolation valve body length (inferred)", default: 0.08, min: 0.04, max: 0.14 },
+    { name: "ValveBodyDiameter", label: "Isolation valve body diameter (inferred)", default: 0.12, min: 0.07, max: 0.22 },
+    { name: "ValveOperatorDiameter", label: "Isolation valve handwheel diameter (inferred)", default: 0.09, min: 0.06, max: 0.14 },
+    { name: "BendCenterlineRadius", label: "Discharge bend centerline radius (inferred)", default: 0.1, min: 0.06, max: 0.2 },
     { name: "GaugeRise", label: "Gauge fitting top above the discharge axis (value: sheet table row F; that row F means this height is my reading of the drawing)", default: 0.2, min: 0.1, max: 0.6 },
     { name: "PostCount", label: "Panel rack posts (three in the sheet drawing)", default: 3, min: 1, max: 6, integer: true },
     { name: "SeamCount", label: "Panel door seams (three doors in the sheet drawing)", default: 2, min: 0, max: 6, integer: true },
@@ -200,6 +204,8 @@ export const BOOSTER_TEMPLATE: PartTemplate = {
     { name: "DischargeZ", label: "Discharge manifold depth position (suction + row I)", default: 0, formula: "= SuctionZ + ManifoldSpacing" },
     { name: "HeadZ", label: "Pump head depth position", default: 0, formula: "= PumpStartZ + HeadLength / 2" },
     { name: "MotorZ", label: "Motor depth position", default: 0, formula: "= PumpStartZ + HeadLength + MotorLength / 2" },
+    { name: "RiserZ", label: "Riser depth before turning into the manifold", default: 0, formula: "= DischargeZ + BendCenterlineRadius" },
+    { name: "ValveY", label: "Isolation valve centre height", default: 0, formula: "= PumpAxisY + (RiserLength - BendCenterlineRadius) * 0.75" },
     { name: "RiserLength", label: "Discharge riser length", default: 0, formula: "= DischargeY - PumpAxisY" },
   ],
   parts: [
@@ -213,9 +219,10 @@ export const BOOSTER_TEMPLATE: PartTemplate = {
     { id: "motor-fins", name: "Motor cooling-fin ring", shape: "cylinder", axis: "z", r: "MotorRadius * 1.12", h: "MotorLength * 0.7", x: "0 - ManifoldLength / 2 + (K - 0.5) * ManifoldLength / Pumps", y: "PumpAxisY", z: "MotorZ + MotorLength * 0.05", repeat: { count: "Pumps" }, basis: "inferred" },
     { id: "motor-box", name: "Motor terminal box", shape: "box", w: "MotorRadius * 0.9", d: "MotorLength * 0.25", h: "MotorRadius * 0.7", x: "0 - ManifoldLength / 2 + (K - 0.5) * ManifoldLength / Pumps", y: "PumpAxisY + MotorRadius * 1.12 + MotorRadius * 0.3", z: "MotorZ", repeat: { count: "Pumps" }, basis: "inferred" },
     { id: "suction-branch", name: "Suction branch", shape: "cylinder", axis: "z", r: "ManifoldR * 0.7", h: "HeadLength * 0.5", x: "0 - ManifoldLength / 2 + (K - 0.5) * ManifoldLength / Pumps", y: "PumpAxisY", z: "SuctionZ + HeadLength * 0.25", repeat: { count: "Pumps" }, basis: "inferred" },
-    { id: "riser", name: "Discharge riser", shape: "cylinder", axis: "y", r: "ManifoldR * 0.7", h: "RiserLength", x: "0 - ManifoldLength / 2 + (K - 0.5) * ManifoldLength / Pumps", y: "PumpAxisY + RiserLength / 2", z: "DischargeZ", repeat: { count: "Pumps" }, basis: "inferred" },
-    { id: "check-valve", name: "Check valve", shape: "cylinder", axis: "y", r: "ManifoldR * 0.95", h: "0.12", x: "0 - ManifoldLength / 2 + (K - 0.5) * ManifoldLength / Pumps", y: "PumpAxisY + RiserLength * 0.45", z: "DischargeZ", repeat: { count: "Pumps" }, basis: "inferred" },
-    { id: "isolation-valve", name: "Isolation valve", shape: "cylinder", axis: "y", r: "ManifoldR * 0.95", h: "0.08", x: "0 - ManifoldLength / 2 + (K - 0.5) * ManifoldLength / Pumps", y: "PumpAxisY + RiserLength * 0.75", z: "DischargeZ", repeat: { count: "Pumps" }, basis: "inferred" },
+    { id: "riser", name: "Discharge riser", shape: "cylinder", axis: "y", r: "ManifoldR * 0.7", h: "RiserLength - BendCenterlineRadius", x: "0 - ManifoldLength / 2 + (K - 0.5) * ManifoldLength / Pumps", y: "PumpAxisY + (RiserLength - BendCenterlineRadius) / 2", z: "RiserZ", repeat: { count: "Pumps" }, basis: "inferred" },
+    { id: "discharge-bend", name: "Discharge bend", shape: "bend", axis: "x", r: "ManifoldR * 0.7", centerlineR: "BendCenterlineRadius", h: "90", x: "0 - ManifoldLength / 2 + (K - 0.5) * ManifoldLength / Pumps", y: "DischargeY - BendCenterlineRadius", z: "DischargeZ", repeat: { count: "Pumps" }, basis: "inferred" },
+    { id: "check-valve", name: "Check valve", shape: "cylinder", axis: "y", r: "ManifoldR * 0.95", h: "0.12", x: "0 - ManifoldLength / 2 + (K - 0.5) * ManifoldLength / Pumps", y: "PumpAxisY + (RiserLength - BendCenterlineRadius) * 0.45", z: "RiserZ", repeat: { count: "Pumps" }, basis: "inferred" },
+    { id: "isolation-valve", name: "Isolation valve", shape: "cylinder", axis: "y", r: "ValveBodyDiameter / 2", h: "ValveBodyLength", x: "0 - ManifoldLength / 2 + (K - 0.5) * ManifoldLength / Pumps", y: "ValveY", z: "RiserZ", repeat: { count: "Pumps" }, basis: "inferred" },
     { id: "manifold-suction", name: "Suction manifold", shape: "cylinder", axis: "x", r: "ManifoldR", h: "ManifoldLength", x: "0", y: "PumpAxisY", z: "SuctionZ", basis: "catalogue" },
     { id: "manifold-discharge", name: "Discharge manifold", shape: "cylinder", axis: "x", r: "ManifoldR", h: "ManifoldLength", x: "0", y: "DischargeY", z: "DischargeZ", basis: "catalogue" },
     { id: "flange-s-l", name: "Suction flange left", shape: "cylinder", axis: "x", r: "ManifoldR * 1.35", h: "FlangeT", x: "0 - ManifoldLength / 2 - FlangeT / 2", y: "PumpAxisY", z: "SuctionZ", basis: "inferred" },
@@ -226,15 +233,15 @@ export const BOOSTER_TEMPLATE: PartTemplate = {
     { id: "bolts-s-r", name: "Suction flange right bolt", shape: "cylinder", axis: "x", r: "0.008", h: "FlangeT * 1.5", x: "ManifoldLength / 2 + FlangeT / 4", y: "SuctionAxisH + ManifoldR * 1.1 * sind(K * 360 / FlangeBolts)", z: "SuctionZ + ManifoldR * 1.1 * cosd(K * 360 / FlangeBolts)", repeat: { count: "FlangeBolts" }, basis: "inferred" },
     { id: "bolts-d-l", name: "Discharge flange left bolt", shape: "cylinder", axis: "x", r: "0.008", h: "FlangeT * 1.5", x: "0 - ManifoldLength / 2 - FlangeT / 4", y: "DischargeY + ManifoldR * 1.1 * sind(K * 360 / FlangeBolts)", z: "DischargeZ + ManifoldR * 1.1 * cosd(K * 360 / FlangeBolts)", repeat: { count: "FlangeBolts" }, basis: "inferred" },
     { id: "bolts-d-r", name: "Discharge flange right bolt", shape: "cylinder", axis: "x", r: "0.008", h: "FlangeT * 1.5", x: "ManifoldLength / 2 + FlangeT / 4", y: "DischargeY + ManifoldR * 1.1 * sind(K * 360 / FlangeBolts)", z: "DischargeZ + ManifoldR * 1.1 * cosd(K * 360 / FlangeBolts)", repeat: { count: "FlangeBolts" }, basis: "inferred" },
-    { id: "valve-handle", name: "Isolation valve lever", shape: "box", w: "0.14", d: "0.015", h: "0.015", x: "0 - ManifoldLength / 2 + (K - 0.5) * ManifoldLength / Pumps - 0.09", y: "PumpAxisY + RiserLength * 0.75 + 0.06", z: "DischargeZ", repeat: { count: "Pumps" }, basis: "inferred" },
+    { id: "valve-handle", name: "Isolation valve lever", shape: "box", w: "0.14", d: "0.015", h: "0.015", x: "0 - ManifoldLength / 2 + (K - 0.5) * ManifoldLength / Pumps - 0.09", y: "ValveY + ValveBodyLength / 2 + 0.02", z: "RiserZ", repeat: { count: "Pumps" }, basis: "inferred" },
     { id: "gauge-stem", name: "Pressure gauge stem", shape: "cylinder", axis: "y", r: "0.008", h: "GaugeStemH", x: "0", y: "DischargeY + ManifoldR + GaugeStemH / 2", z: "DischargeZ", basis: "inferred" },
     { id: "gauge-dial", name: "Pressure gauge dial", shape: "cylinder", axis: "z", r: "0.035", h: "0.02", x: "0", y: "GaugeDialY", z: "DischargeZ - 0.02", basis: "inferred" },
     { id: "motor-rib", name: "Motor cooling rib", shape: "cylinder", axis: "z", r: "MotorRadius * 1.25", h: "MotorLength * 0.05", x: "0 - ManifoldLength / 2 + (floor((K - 1) / FinCount) + 0.5) * ManifoldLength / Pumps", y: "PumpAxisY", z: "MotorZ - MotorLength * 0.38 + (K - FinCount * floor((K - 1) / FinCount) - 0.5) * MotorLength * 0.76 / FinCount", repeat: { count: "RibCount" }, basis: "inferred" },
     { id: "volute-neck", name: "Pump discharge neck", shape: "cylinder", axis: "y", r: "MotorRadius * 0.5", h: "MotorRadius * 1.6", x: "0 - ManifoldLength / 2 + (K - 0.5) * ManifoldLength / Pumps", y: "PumpAxisY + MotorRadius * 1.5", z: "HeadZ", repeat: { count: "Pumps" }, basis: "inferred" },
     { id: "neck-flange", name: "Pump discharge flange", shape: "cylinder", axis: "y", r: "MotorRadius * 0.8", h: "0.02", x: "0 - ManifoldLength / 2 + (K - 0.5) * ManifoldLength / Pumps", y: "PumpAxisY + MotorRadius * 1.5 + MotorRadius * 0.8 + 0.01", z: "HeadZ", repeat: { count: "Pumps" }, basis: "inferred" },
-    { id: "valve-gear", name: "Valve gear housing", shape: "box", w: "0.06", d: "0.06", h: "0.06", x: "0 - ManifoldLength / 2 + (K - 0.5) * ManifoldLength / Pumps", y: "PumpAxisY + RiserLength * 0.75", z: "DischargeZ - ManifoldR * 0.95 - 0.03", repeat: { count: "Pumps" }, basis: "inferred" },
-    { id: "valve-stem", name: "Valve operating stem", shape: "cylinder", axis: "z", r: "0.012", h: "0.1", x: "0 - ManifoldLength / 2 + (K - 0.5) * ManifoldLength / Pumps", y: "PumpAxisY + RiserLength * 0.75", z: "DischargeZ - ManifoldR * 0.95 - 0.11", repeat: { count: "Pumps" }, basis: "inferred" },
-    { id: "valve-wheel", name: "Valve handwheel", shape: "cylinder", axis: "z", r: "0.045", h: "0.01", x: "0 - ManifoldLength / 2 + (K - 0.5) * ManifoldLength / Pumps", y: "PumpAxisY + RiserLength * 0.75", z: "DischargeZ - ManifoldR * 0.95 - 0.165", repeat: { count: "Pumps" }, basis: "inferred" },
+    { id: "valve-gear", name: "Valve gear housing", shape: "box", w: "0.06", d: "0.06", h: "0.06", x: "0 - ManifoldLength / 2 + (K - 0.5) * ManifoldLength / Pumps", y: "ValveY", z: "RiserZ - ValveBodyDiameter / 2 - 0.03", repeat: { count: "Pumps" }, basis: "inferred" },
+    { id: "valve-stem", name: "Valve operating stem", shape: "cylinder", axis: "z", r: "0.012", h: "0.1", x: "0 - ManifoldLength / 2 + (K - 0.5) * ManifoldLength / Pumps", y: "ValveY", z: "RiserZ - ValveBodyDiameter / 2 - 0.11", repeat: { count: "Pumps" }, basis: "inferred" },
+    { id: "valve-wheel", name: "Valve handwheel", shape: "cylinder", axis: "z", r: "ValveOperatorDiameter / 2", h: "0.01", x: "0 - ManifoldLength / 2 + (K - 0.5) * ManifoldLength / Pumps", y: "ValveY", z: "RiserZ - ValveBodyDiameter / 2 - 0.165", repeat: { count: "Pumps" }, basis: "inferred" },
     { id: "saddle", name: "Suction manifold saddle", shape: "box", w: "0.05", d: "ManifoldR * 2.2", h: "PumpAxisY - RailHeight - 0.012", x: "0 - ManifoldLength / 2 + K * ManifoldLength / Pumps", y: "RailHeight + 0.012 + (PumpAxisY - RailHeight - 0.012) / 2", z: "SuctionZ", repeat: { count: "SaddleCount" }, basis: "inferred" },
     { id: "post", name: "Panel rack post", shape: "cylinder", axis: "y", r: "0.022", h: "PanelBottomY - RailHeight", x: "(K - 2) * PanelW * 0.33", y: "RailHeight + (PanelBottomY - RailHeight) / 2", z: "0 - Depth / 2 + 0.04", repeat: { count: "PostCount" }, basis: "inferred" },
     { id: "door-seam", name: "Panel door seam", shape: "box", w: "0.004", d: "0.004", h: "PanelH", x: "(K - 1.5) * PanelW * 0.34", y: "Height - PanelH / 2", z: "PanelFrontZ + 0.002", repeat: { count: "SeamCount" }, basis: "inferred" },
@@ -278,7 +285,7 @@ export function expandTemplate(tpl: PartTemplate, counts: Record<string, number>
     const n = Math.max(0, Math.round(counts[p.repeat.count] ?? def?.default ?? 0));
     for (let k = 1; k <= n; k++) {
       const sub = (e: string | undefined) => (e === undefined ? e : e.replace(/\bK\b/g, String(k)));
-      parts.push({ ...p, id: `${p.id}-${k}`, name: n > 1 ? `${p.name} ${k}` : p.name, w: sub(p.w), d: sub(p.d), h: sub(p.h), r: sub(p.r), x: sub(p.x) as string, y: sub(p.y) as string, z: sub(p.z) as string, repeat: undefined });
+      parts.push({ ...p, id: `${p.id}-${k}`, name: n > 1 ? `${p.name} ${k}` : p.name, w: sub(p.w), d: sub(p.d), h: sub(p.h), r: sub(p.r), centerlineR: sub(p.centerlineR), x: sub(p.x) as string, y: sub(p.y) as string, z: sub(p.z) as string, repeat: undefined });
     }
   }
   return { ...tpl, parts };
