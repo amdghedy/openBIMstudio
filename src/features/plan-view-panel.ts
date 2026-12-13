@@ -2337,7 +2337,7 @@ function makeGroup(label: string, ...els: (HTMLElement | null)[]): HTMLElement {
   const g = document.createElement("div");
   // flex:0 0 auto keeps a group whole: without it the groups shrink and their
   // own contents squeeze instead of moving to the next row.
-  g.style.cssText = "display:flex;align-items:center;gap:6px;padding:0 8px;border-inline-end:1px solid var(--border-subtle,#2a2e3a);height:100%;flex:0 0 auto;";
+  g.style.cssText = "display:flex;align-items:center;gap:6px;padding:0 8px;border-inline-end:1px solid var(--border-subtle,#2a2e3a);min-height:36px;max-width:100%;box-sizing:border-box;flex:0 0 auto;flex-wrap:wrap;";
   if (label) g.appendChild(makeGroupLabel(label));
   for (const el of els) if (el) g.appendChild(el);
   return g;
@@ -2353,7 +2353,7 @@ header.style.cssText =
   "min-height:40px;flex:none;overflow:visible;row-gap:2px;";
 
 const titleEl = document.createElement("div");
-titleEl.style.cssText = "font:700 12px system-ui;color:var(--text-primary,#e8eaf0);padding:0 10px 0 4px;white-space:nowrap;border-inline-end:1px solid var(--border-subtle,#2a2e3a);height:100%;display:flex;align-items:center;";
+titleEl.style.cssText = "font:700 12px system-ui;color:var(--text-primary,#e8eaf0);padding:0 10px 0 4px;white-space:nowrap;border-inline-end:1px solid var(--border-subtle,#2a2e3a);min-height:36px;display:flex;align-items:center;";
 titleEl.textContent = "Floor Plan";
 titleEl.title = "2D Floor Plan · international BIM drafting environment";
 
