@@ -5,7 +5,7 @@
 // and geometry made of boxes and cylinders whose sizes are formulas. The
 // user edits it in OpenBIMStudio like any other family.
 
-import type { FamilyDefinition, FamilyGeometrySpec, FamilyParameter } from "../types";
+import type { FamilyDefinition, FamilyGeometrySpec, FamilyParameter, FamilyType } from "../types";
 import { BEND_RATIO, chooseTemplate, expandTemplate, TEMPLATES, type PartTemplate, type TemplatePart } from "./templates";
 
 export interface ProductSpec {
@@ -111,12 +111,8 @@ export function partSpec(p: TemplatePart): FamilyGeometrySpec {
   return { kind: "box", w: ex(p.w as string), d: ex(p.d as string), h: ex(p.h as string), transform };
 }
 
-export function buildFamilyFromSpec(spec: ProductSpec): FamilyDefinition {
-  const problems = validateSpec(spec);
-  if (problems.length) throw new Error(`Invalid product spec: ${problems.map((p) => `${p.field}: ${p.message}`).join("; ")}`);
-  const tpl = templateFor(spec);
-  const id = `creator-${slug(spec.name)}-${hash(JSON.stringify([spec.name, spec.model, spec.widthM, spec.depthM, spec.heightM, tpl.id, spec.params ?? null]))}`;
-
+/** The type parameters of one spec and that spec's value for each editable one. Shared by the one-size and the many-size builders. */
+function parametersAndValues(spec: ProductSpec, tpl: PartTemplate): { parameters: FamilyParameter[]; typeValues: Record<string, number> } {
   const dim = (name: string, label: string, value: number): FamilyParameter => ({
     name, label, type: "length", scope: "type", default: value, editable: true,
     min: MIN_M, max: MAX_M, step: 0.01, unit: "m", group: "Dimensions",
@@ -137,6 +133,15 @@ export function buildFamilyFromSpec(spec: ProductSpec): FamilyDefinition {
     });
     if (!derived) typeValues[tp.name] = value;
   }
+  return { parameters, typeValues };
+}
+
+export function buildFamilyFromSpec(spec: ProductSpec): FamilyDefinition {
+  const problems = validateSpec(spec);
+  if (problems.length) throw new Error(`Invalid product spec: ${problems.map((p) => `${p.field}: ${p.message}`).join("; ")}`);
+  const tpl = templateFor(spec);
+  const id = `creator-${slug(spec.name)}-${hash(JSON.stringify([spec.name, spec.model, spec.widthM, spec.depthM, spec.heightM, tpl.id, spec.params ?? null]))}`;
+  const { parameters, typeValues } = parametersAndValues(spec, tpl);
 
   const geometry: FamilyGeometrySpec = { kind: "composed", parts: tpl.parts.map(partSpec) };
   return {
@@ -151,4 +156,63 @@ export function buildFamilyFromSpec(spec: ProductSpec): FamilyDefinition {
     geometry,
     types: [{ id: `${id}-type-default`, name: "Default", values: typeValues }],
   };
+}
+
+/**
+ * One family with one type per spec, the way a manufacturer family has a type per size.
+ * Parameters and geometry are built once, from the first spec; every type then carries its own
+ * values for those parameters. `labels[i]` is the type name for `specs[i]`.
+ *
+ * All specs must use the same template and make the same set of parts. A part count (pumps, doors,
+ * ribs) is written into the geometry, so a type cannot change it: specs whose counts differ are
+ * refused, not squeezed into one family. Errors name the size by its label.
+ */
+export function buildFamilyFromSpecs(specs: ProductSpec[], labels: string[]): FamilyDefinition {
+  if (!specs.length) throw new Error("No product specs to build a family from");
+  if (labels.length !== specs.length) throw new Error(`Got ${labels.length} type names for ${specs.length} specs`);
+  const seen = new Set<string>();
+  for (let i = 0; i < specs.length; i++) {
+    const label = String(labels[i] ?? "").trim();
+    if (!label) throw new Error(`Size ${i + 1} has no type name`);
+    if (seen.has(label.toLowerCase())) throw new Error(`Two sizes are named "${label}": type names must be different`);
+    seen.add(label.toLowerCase());
+  }
+  for (let i = 0; i < specs.length; i++) {
+    const problems = validateSpec(specs[i]);
+    if (problems.length) throw new Error(`Invalid product spec for size "${labels[i]}": ${problems.map((p) => `${p.field}: ${p.message}`).join("; ")}`);
+  }
+  const tpls = specs.map((s) => templateFor(s));
+  const first = specs[0];
+  const partIds = (t: PartTemplate) => t.parts.map((q) => q.id).join(",");
+  for (let i = 1; i < specs.length; i++) {
+    if (tpls[i].id !== tpls[0].id) throw new Error(`Size "${labels[i]}" uses the ${tpls[i].id} template, but "${labels[0]}" uses ${tpls[0].id}: one family needs one template`);
+    if (partIds(tpls[i]) !== partIds(tpls[0])) throw new Error(`Size "${labels[i]}" has a different number of parts than "${labels[0]}" (a count such as pumps or ribs differs): one family needs the same counts`);
+  }
+  const id = `creator-${slug(first.name)}-${hash(JSON.stringify(specs.map((s, i) => [labels[i], s.name, s.model, s.widthM, s.depthM, s.heightM, s.templateId ?? null, s.params ?? null])))}`;
+  const { parameters } = parametersAndValues(first, tpls[0]);
+  const geometry: FamilyGeometrySpec = { kind: "composed", parts: tpls[0].parts.map(partSpec) };
+  const typeIds = new Set<string>();
+  const types = specs.map((s, i) => {
+    let tid = `${id}-type-${slug(labels[i])}`;
+    if (typeIds.has(tid)) tid = `${tid}-${i + 1}`;
+    typeIds.add(tid);
+    return { id: tid, name: labels[i].trim(), values: parametersAndValues(s, tpls[i]).typeValues };
+  });
+  return {
+    id,
+    name: first.name,
+    category: tpls[0].category,
+    ifcEntity: tpls[0].ifcEntity === "IfcFurnishingElement" ? "IfcFurnishingElement" : "IfcBuildingElementProxy",
+    schemaVersion: 2,
+    builtIn: false,
+    group: "Created",
+    parameters,
+    geometry,
+    types,
+  };
+}
+
+/** The type with this id, or the first type when the id is empty or no longer in the family. Null only for a family with no types. */
+export function typeById(family: FamilyDefinition, id: string | null | undefined): FamilyType | null {
+  return family.types.find((x) => x.id === id) ?? family.types[0] ?? null;
 }
