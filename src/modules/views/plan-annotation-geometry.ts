@@ -32,6 +32,37 @@ export interface PlanRefLike {
 export interface PlanDimRecord extends DimLike {
   ref1?: PlanRefLike;
   ref2?: PlanRefLike;
+  /** The two edges an angular dimension measures between. Stored so the angle
+   *  follows a wall that rotates instead of freezing at placement. */
+  segRef1?: { elementId?: string };
+  segRef2?: { elementId?: string };
+}
+
+/** Start/end of the authored element a segment reference names, or null. */
+function segmentOf(ref: { elementId?: string } | undefined, elements: readonly any[]): [number, number, number, number] | null {
+  if (!ref?.elementId) return null;
+  const el = elements.find((e) => String(e?.id) === String(ref.elementId));
+  const p = el?.params;
+  if (!p?.start || !p?.end) return null;
+  return [Number(p.start[0]), Number(p.start[1]), Number(p.end[0]), Number(p.end[1])];
+}
+
+/**
+ * The live interior angle of an angular dimension, in degrees.
+ *
+ * Null when the dimension names no edges (records saved before this existed) or
+ * when an edge it names is gone — the caller marks that case rather than
+ * printing the angle it was placed with.
+ */
+export function planAngularDegrees(d: PlanDimRecord, elements: readonly any[]): number | null {
+  const a = segmentOf(d.segRef1, elements);
+  const b = segmentOf(d.segRef2, elements);
+  if (!a || !b) return null;
+  const a1 = Math.atan2(a[3] - a[1], a[2] - a[0]);
+  const a2 = Math.atan2(b[3] - b[1], b[2] - b[0]);
+  let deg = Math.abs((a1 - a2) * 180 / Math.PI);
+  if (deg > 180) deg = 360 - deg;
+  return deg;
 }
 
 /**
@@ -92,7 +123,9 @@ export const ORPHAN_DIM_COLOR = "#b45309";
 export function planDimOrphaned(d: PlanDimRecord, elements: readonly any[]): boolean {
   const r1 = d.ref1 ? resolvePlanRef(d.ref1, elements) : null;
   const r2 = d.ref2 ? resolvePlanRef(d.ref2, elements) : null;
-  return (!!d.ref1 && !r1) || (!!d.ref2 && !r2);
+  const s1 = d.segRef1 ? segmentOf(d.segRef1, elements) : null;
+  const s2 = d.segRef2 ? segmentOf(d.segRef2, elements) : null;
+  return (!!d.ref1 && !r1) || (!!d.ref2 && !r2) || (!!d.segRef1 && !s1) || (!!d.segRef2 && !s2);
 }
 
 /** The two points a plan dimension measures between: resolved refs, else its stored points. */
@@ -204,14 +237,20 @@ export function planAnnotationEntities(
       out.push({ kind: "line", x1: p2.x, z1: p2.z, x2: ends.b.x, z2: ends.b.z, stroke: { color, widthPt: 0.13, dash } });
       const mx = (ends.a.x + ends.b.x) / 2, mz = (ends.a.z + ends.b.z) / 2;
       const len = Math.hypot(p2.x - p1.x, p2.z - p1.z);
-      const text = orphaned ? ORPHAN_DIM_TEXT : (d.label || formatMetres(len));
+      const liveAng = d.style === "angular" ? planAngularDegrees(d, elements) : null;
+      const text = orphaned
+        ? ORPHAN_DIM_TEXT
+        : liveAng != null ? `${liveAng.toFixed(1)}°` : (d.label || formatMetres(len));
       out.push({ kind: "text", x: mx, z: mz, text, anchor: "middle", sizePt: 2.5, rotation: 0, color });
     } else {
       // Radial / angular / spot dimensions: the canvas draws the line between
       // the two points and labels it; the sheet draws the same pair.
       out.push({ kind: "line", x1: p1.x, z1: p1.z, x2: p2.x, z2: p2.z, stroke: { color, widthPt: 0.18, dash } });
       const len = Math.hypot(p2.x - p1.x, p2.z - p1.z);
-      const text = orphaned ? ORPHAN_DIM_TEXT : (d.label || formatMetres(len));
+      const liveAng = d.style === "angular" ? planAngularDegrees(d, elements) : null;
+      const text = orphaned
+        ? ORPHAN_DIM_TEXT
+        : liveAng != null ? `${liveAng.toFixed(1)}°` : (d.label || formatMetres(len));
       out.push({ kind: "text", x: (p1.x + p2.x) / 2, z: (p1.z + p2.z) / 2, text, anchor: "middle", sizePt: 2.5, rotation: 0, color });
     }
   }

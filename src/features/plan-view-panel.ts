@@ -64,7 +64,7 @@ import {
   TAG_MODE_DEFS, type AnnotateTagMode, type ChainKind,
 } from "../modules/views/annotate-distinctions";
 import { dimLineEnds, distToSegment, moveDimLineTo } from "../modules/views/plan-dim-geometry";
-import { ORPHAN_DIM_COLOR, ORPHAN_DIM_TEXT, planDimLineEnds, planDimOrphaned, planDimPoints, resolvePlanRef } from "../modules/views/plan-annotation-geometry";
+import { ORPHAN_DIM_COLOR, ORPHAN_DIM_TEXT, planAngularDegrees, planDimLineEnds, planDimOrphaned, planDimPoints, resolvePlanRef } from "../modules/views/plan-annotation-geometry";
 import { setPlanAnnotationProvider } from "../modules/views/plan-annotation-source";
 import {
   computePlanTempDims,
@@ -1649,6 +1649,10 @@ interface PlanDimension {
   offsetMm?: number;
   ref1?: PlanDimensionRef;
   ref2?: PlanDimensionRef;
+  /** Angular dimensions: the two edges measured, so the angle follows a design
+   *  change instead of freezing at placement. */
+  segRef1?: { elementId?: string };
+  segRef2?: { elementId?: string };
   /** Angular: degrees; Radial/Diameter: radius metres; Arc: arc length metres */
   value?: number;
   /** Spot labels override numeric format */
@@ -1809,6 +1813,8 @@ function finishDimChain(at?: { x: number; z: number }): void {
 }
 /** Angular placement: first segment endpoints */
 let planDimSeg1: { x1: number; z1: number; x2: number; z2: number } | null = null;
+/** Authored element the first angular edge came from (undefined for traced/IFC segments). */
+let planDimSeg1ElementId: string | undefined;
 const DIM_OFFSET_MM = 12; // paper-space offset from geometry; converted by view scale
 
 interface PlanTag {
@@ -3584,6 +3590,10 @@ function renderPlan(plan: PlanView) {
     }
     // Angular
     if (d.style === "angular") {
+      const angEls = planDimResolveElements();
+      const liveDeg = planAngularDegrees(d as any, angEls);
+      const orphanedAng = planDimOrphaned(d as any, angEls);
+      const angColor = orphanedAng ? ORPHAN_DIM_COLOR : dimStyle.color;
       const vx = d.vx ?? d.x1, vz = d.vz ?? d.z1;
       const c = screen(vx, vz);
       const r = paperMmToWorld(12);
@@ -3591,10 +3601,14 @@ function renderPlan(plan: PlanView) {
       // Simple open arc indicator
       arc.setAttribute("d", `M ${c.x + r} ${c.y} A ${r} ${r} 0 0 1 ${c.x} ${c.y - r}`);
       arc.setAttribute("fill", "none");
-      arc.setAttribute("stroke", dimStyle.color);
+      arc.setAttribute("stroke", angColor);
       arc.setAttribute("stroke-width", String(sw));
+      if (orphanedAng) arc.setAttribute("stroke-dasharray", "2 1");
       ag.appendChild(arc);
-      ag.appendChild(makeSvgText(c.x + r * 0.3, c.y - r * 0.3, d.label ?? `${(d.value ?? 0).toFixed(1)} m`, dimStyle, dimScale));
+      const angLabel = orphanedAng
+        ? ORPHAN_DIM_TEXT
+        : (liveDeg != null ? `${liveDeg.toFixed(1)}°` : (d.label ?? `${(d.value ?? 0).toFixed(1)}°`));
+      ag.appendChild(makeSvgText(c.x + r * 0.3, c.y - r * 0.3, angLabel, { ...dimStyle, color: angColor }, dimScale));
       continue;
     }
     // Radial / Diameter
@@ -5088,6 +5102,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         }
         if (!planDimSeg1) {
           planDimSeg1 = { x1: seg.x1, z1: seg.z1, x2: seg.x2, z2: seg.z2 };
+          planDimSeg1ElementId = seg.elementId;
           planDrawStart = { x: (seg.x1 + seg.x2) / 2, z: (seg.z1 + seg.z2) / 2 };
           footerStatus("Angular: pick second line / edge");
         } else {
@@ -5100,8 +5115,11 @@ canvasWrap.addEventListener("mousedown", async (e) => {
             style: "angular", offsetMm: DIM_OFFSET_MM,
             value: deg, vx, vz,
             label: `${deg.toFixed(1)}°`,
+            segRef1: planDimSeg1ElementId ? { elementId: planDimSeg1ElementId } : undefined,
+            segRef2: seg.elementId ? { elementId: seg.elementId } : undefined,
           });
           planDimSeg1 = null;
+          planDimSeg1ElementId = undefined;
           planDrawStart = null;
           planDimStartRef = null;
           if (currentPlan) renderPlan(currentPlan);
