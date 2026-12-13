@@ -49,6 +49,7 @@ import { scopeBoxesForView } from "../modules/scope-box/scope-box";
 import { ctx } from "../core/context";
 import { getElementTriangles, getNoTriangleReason } from "../modules/clash/geometry";
 import { extractElementGeometry } from "../modules/native-twin/geometry-extract";
+import { probeElementTriangles, triangleSignature } from "../modules/drawings/plan-element-probe";
 import { selection } from "./selection";
 import {
   applyClickToMany,
@@ -6710,6 +6711,13 @@ export interface PlanOutlineDiag {
   coveredByFill: number;
   /** Distinct lines left to draw after every filter. */
   drawn: number;
+  /** The id whose geometry was actually measured (equals itemId unless it was resolved). */
+  measuredItemId: number | null;
+  /** Where the measured triangles came from: "ranges" = this element's own,
+   *  "api" = the model's geometry API, "none" = nothing measurable. */
+  geometrySource: "ranges" | "api" | "none";
+  /** Hash of the measured triangles, so two ids returning the same data are visible. */
+  geometrySignature: string | null;
   longest: Array<{ x1: number; z1: number; x2: number; z2: number; len: number }>;
 }
 
@@ -6762,21 +6770,24 @@ export async function getPlanOutlineDiag(itemId?: number): Promise<PlanOutlineDi
       }
     }
     if (target == null) return null;
-    let tris: any = null;
-    try {
-      tris = getElementTriangles(model.object, target);
-    } catch {
-      tris = null;
-    }
+    // The probe refuses whole-mesh triangles as one element's geometry: on a
+    // merged tile with no per-element id ranges `getElementTriangles` returns
+    // the tile for every id, and reporting that under 56 different ids is how
+    // this diagnostic lied. Without ranges we ask the model's geometry API.
+    const probe = probeElementTriangles(model.object, target);
+    let tris: any = probe.tris;
+    let geometrySource: "ranges" | "api" | "none" = probe.source === "ranges" ? "ranges" : "none";
     if (!tris || !tris.length) {
       const api = await extractElementGeometry(model, target, String(modelId), { quiet: true });
       tris = api.ok && api.tris.length ? api.tris : null;
+      geometrySource = tris ? "api" : "none";
     }
     const out: PlanOutlineDiag = {
       modelId: String(modelId), itemId: target, cutElevation: cutY, band: [bandLow, bandHigh],
       triangles: tris ? tris.length : 0, accepted: 0, boundary: 0, interior: 0,
       degenerate: 0, duplicate: 0, cutFills: 0, cutOutline: 0, openChains: 0,
       coveredByFill: 0, drawn: 0, longest: [],
+      measuredItemId: target, geometrySource, geometrySignature: triangleSignature(tris),
     };
     if (!tris || !tris.length) return out;
     const cut = fragmentCutFills(tris, { cutY, bandLow, bandHigh });
