@@ -107,5 +107,32 @@ t("angular: the sheet prints the live angle, not the stored one",()=>{
   assert.ok(texts.some(t=>/^60\.\d°$/.test(t)),"expected a live 60 deg label, got "+JSON.stringify(texts));
 });
 
+// A plan piece of a linked model is identified by the model element it was cut
+// from; the slot name an older build used (`synth-N`) stays as an alias.
+const MODEL_WALL={ id:"0x2b7f1", sourceId:"0x2b7f1", aliases:["synth-46"], type:"wall",
+  params:{ start:[0,6.1], end:[7.825,6.1], height:0, thickness:0.15 } };
+const MODEL_WALL2={ id:"0x2c9a4", sourceId:"0x2c9a4", aliases:["synth-97"], type:"wall",
+  params:{ start:[7.825,0], end:[7.825,6.1], height:0, thickness:0.15 } };
+const BY_SLOT={ id:"d-slot", style:"linear", offsetMm:-12.25, x1:0, z1:6.1, x2:7.825, z2:6.1,
+  ref1:{ kind:"linear-cap", elementId:"synth-97", side:"start", t:0, n:0 },
+  ref2:{ kind:"linear-cap", elementId:"synth-46", side:"end", t:1, n:0 } };
+const BY_MODEL={ id:"d-model", style:"linear", offsetMm:-12.25, x1:0, z1:6.1, x2:7.825, z2:6.1,
+  ref1:{ kind:"linear-cap", elementId:"0x2c9a4", side:"start", t:0, n:0 },
+  ref2:{ kind:"linear-cap", elementId:"0x2b7f1", side:"end", t:1, n:0 } };
+
+t("a reference saved by an older build finds the piece by its old slot alias",()=>{
+  assert.strictEqual(m.planDimOrphaned(BY_SLOT,[MODEL_WALL,MODEL_WALL2]),false);
+  assert.strictEqual(m.planDimOrphaned(BY_MODEL,[MODEL_WALL,MODEL_WALL2]),false);
+});
+t("a reference to the model element still resolves after the piece is renamed",()=>{
+  const renamed={ ...MODEL_WALL2, aliases:["synth-12"] };
+  assert.strictEqual(m.planDimOrphaned(BY_MODEL,[MODEL_WALL,renamed]),false);
+  assert.strictEqual(m.planDimOrphaned(BY_SLOT,[MODEL_WALL,renamed]),true);
+});
+t("an element that is gone is orphaned even with aliases in play",()=>{
+  assert.strictEqual(m.planDimOrphaned(BY_SLOT,[MODEL_WALL]),true);
+  assert.strictEqual(m.findPlanElement([MODEL_WALL],"0x2c9a4"),null);
+});
+
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`);
 if(fail) process.exit(1);

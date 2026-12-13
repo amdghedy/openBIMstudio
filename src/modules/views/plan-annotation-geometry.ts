@@ -28,6 +28,25 @@ export interface PlanRefLike {
   z?: number;
 }
 
+/**
+ * Find the element a stored reference names.
+ *
+ * A plan piece of a linked model is identified by the model element it was cut
+ * from, and it keeps the slot name the plan used before that (`synth-N`) as an
+ * alias, so a reference saved by an older build still finds it.
+ */
+export function findPlanElement(elements: readonly any[], id: unknown): any | null {
+  if (id == null) return null;
+  const key = String(id);
+  for (const e of elements) {
+    if (!e) continue;
+    if (String(e.id) === key) return e;
+    const al = (e as any).aliases;
+    if (Array.isArray(al) && al.some((a: unknown) => String(a) === key)) return e;
+  }
+  return null;
+}
+
 /** A plan dimension record as the plan workspace stores it. */
 export interface PlanDimRecord extends DimLike {
   ref1?: PlanRefLike;
@@ -81,7 +100,7 @@ export function resolvePlanRef(ref: PlanRefLike | undefined, elements: readonly 
   if (ref.kind === "polygon-vertex" || ref.kind === "hosted") {
     return resolveElementRef(ref as any, elements);
   }
-  const el = elements.find((e) => String(e?.id) === String(ref.elementId));
+  const el = findPlanElement(elements, ref.elementId);
   if (!el?.params) return null;
   const p = el.params;
   if (ref.kind === "linear-side" || ref.kind === "linear-cap") {
@@ -211,7 +230,7 @@ export function planAnnotationEntities(
     if (!inView(t) || !t.text) continue;
     const color = "#0f766e";
     if (t.leader && t.elementId) {
-      const el = elements.find((e) => String(e?.id) === String(t.elementId));
+      const el = findPlanElement(elements, t.elementId);
       const anchor = el ? elementCentre(el) : null;
       if (anchor) {
         out.push({ kind: "line", x1: t.x, z1: t.z, x2: anchor.x, z2: anchor.z, stroke: { color, widthPt: 0.25, dash: null } });
