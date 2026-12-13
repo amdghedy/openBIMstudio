@@ -35,7 +35,7 @@ import { isQuotaError, repairProjectDocInPlace } from "./project-schema";
 import { checkProjectDocIntegrity, projectDocComparableJson, stampProjectIntegrity, stampProjectIntegrityFromCanonical } from "./project-integrity";
 import { profileForPersistence } from "../mep/kb-csd-profile";
 import { recordLastProjectId, clearLastProjectId, readLastProjectId as readLastProjectIdSafe } from "./auto-reopen";
-import { showIntegrityRecoveryOffer } from "../../features/project-integrity-recovery";
+import { setReadOnlyBanner, showIntegrityRecoveryOffer } from "../../features/project-integrity-recovery";
 import { fmtDateTime } from "../../core/region";
 
 let current: ProjectDoc | null = null;
@@ -908,6 +908,11 @@ export async function openProject(id: string) {
   if (quarantineOpen && quarantineOpen.projectId === id) {
     const note = quarantineNote(quarantineOpen.at);
     doc.description = doc.description ? `${doc.description}\n${note}` : note;
+    // The dialog warned once; this keeps the warning visible while the project
+    // is open, because the title bar would otherwise still read "SAVED".
+    setReadOnlyBanner(true, doc.name);
+  } else {
+    setReadOnlyBanner(false);
   }
   const resumeHistory = await history.beginDocumentTransition();
   transitioning = true; // hydration must not flag the document dirty (set after the await above so a rejection cannot latch it on)

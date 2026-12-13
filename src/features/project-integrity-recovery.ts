@@ -151,3 +151,38 @@ export function showIntegrityRecoveryOffer(offer: IntegrityRecoveryOffer): Promi
     }
   });
 }
+
+/**
+ * A persistent read-only marker for a quarantined project.
+ *
+ * The dialog warns once, and then it is gone: the title bar went on saying
+ * "SAVED" for a project that cannot be saved, which leaves the user to find out
+ * at the moment they lose work. This bar stays for as long as the project is
+ * open read-only and says the same thing the dialog did.
+ */
+const BANNER_ID = "obs-readonly-banner";
+
+export function setReadOnlyBanner(active: boolean, projectName?: string): void {
+  try {
+    const existing = document.getElementById(BANNER_ID);
+    if (!active) {
+      existing?.remove();
+      return;
+    }
+    const bar = existing ?? document.createElement("div");
+    bar.id = BANNER_ID;
+    bar.setAttribute("role", "status");
+    bar.style.cssText = `
+      position: fixed; top: 0; inset-inline: 0; z-index: 100002;
+      padding: 6px 12px; text-align: center;
+      background: #b45309; color: #ffffff;
+      font: 600 12px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    `;
+    bar.textContent = t("Read-only: {project} failed its checksum, so anything you see may be wrong. File → Save As… keeps a copy — the damaged record is not modified.", {
+      project: projectName || t("this project"),
+    });
+    if (!existing) document.body.appendChild(bar);
+  } catch {
+    /* a missing banner must never block opening */
+  }
+}
