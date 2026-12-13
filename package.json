@@ -569,6 +569,7 @@
     "test:cad-rect-2d8": "node tests/cad-rect-2d8.test.cjs",
     "test:bim-gaps-wiring": "node tests/bim-gaps-wiring.test.cjs",
     "test:plan-graphics-toggles": "node tests/run-tests.mjs plan-graphics-toggles.test.cjs",
+    "test:plan-workspace-toggles": "node tests/run-tests.mjs plan-workspace-toggles.test.cjs",
     "test:plan-extras-view": "node tests/run-tests.mjs plan-extras-view.test.cjs",
     "test:project-activity": "node tests/project-activity.test.cjs",
     "test:model-activity": "tsx tests/model-activity-tracking.test.ts",

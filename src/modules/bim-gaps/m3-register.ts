@@ -23,7 +23,10 @@ let obsM3: any;
 
 type Any = Record<string, any>;
 const authoring = (): Any | null => ((ctx.features as Any).authoring ?? null);
-const KEY = "obs.m3.planOptions";
+/** localStorage key for the persisted PlanOptions (exported so the plan
+ * workspace can migrate its legacy poche key into this one store). */
+export const PLAN_OPTIONS_STORAGE_KEY = "obs.m3.planOptions";
+const KEY = PLAN_OPTIONS_STORAGE_KEY;
 
 export function getPlanOptions(): PlanOptions {
   try { return { ...DEFAULT_PLAN_OPTIONS, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { return { ...DEFAULT_PLAN_OPTIONS }; }
@@ -136,6 +139,14 @@ export async function refreshViews(): Promise<void> {
   // sheet. The panel may not be open (or the call may come from a test),
   // so this is optional-chained.
   (ctx.features as Any)?.sheets2dPanel?.invalidateCache?.();
+  // The 2D Plan Workspace renders from its own merged PlanView
+  // (features/plan-view-panel.ts) and only regenerates on model changes —
+  // a toggle changes no model, so without this the workspace would stay
+  // stale until the next edit. The panel's regenerate handle no-ops while
+  // the workspace is closed (and re-renders its properties panel, so the
+  // shared Wall Poché checkbox tracks the palette toggle). Optional-
+  // chained like the sheets panel: the call may come from a test.
+  void (ctx.features as Any)?.planViewPanel?.regenerate?.();
 }
 
 let installed = false;

@@ -48,6 +48,7 @@ const BIM_GAP_TESTS = [
   "m3-register.test.cjs",
   "plan-extras-view.test.cjs",
   "plan-graphics-toggles.test.cjs",
+  "plan-workspace-toggles.test.cjs",
 ];
 
 // Optional single-file filter, so `node tests/run-tests.mjs
