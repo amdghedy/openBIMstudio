@@ -64,7 +64,7 @@ import {
   TAG_MODE_DEFS, type AnnotateTagMode, type ChainKind,
 } from "../modules/views/annotate-distinctions";
 import { dimLineEnds, distToSegment, moveDimLineTo } from "../modules/views/plan-dim-geometry";
-import { planDimLineEnds, planDimPoints, resolvePlanRef } from "../modules/views/plan-annotation-geometry";
+import { ORPHAN_DIM_COLOR, ORPHAN_DIM_TEXT, planDimLineEnds, planDimOrphaned, planDimPoints, resolvePlanRef } from "../modules/views/plan-annotation-geometry";
 import { setPlanAnnotationProvider } from "../modules/views/plan-annotation-source";
 import {
   computePlanTempDims,
@@ -3626,6 +3626,12 @@ function renderPlan(plan: PlanView) {
 
     const r1 = resolvePlanDimensionRef(d.ref1);
     const r2 = resolvePlanDimensionRef(d.ref2);
+    // A dimension that lost the element it measured keeps its stored points, so
+    // it would otherwise draw a clean number for a distance to where the element
+    // used to be. Mark it instead: amber, dashed, and "?" in place of the value,
+    // the same mark the sheet and the PDF print.
+    const orphaned = planDimOrphaned(d as any, authoredCache as any[]);
+    const dimColor = orphaned ? ORPHAN_DIM_COLOR : dimStyle.color;
     let x1 = r1?.x ?? d.x1, z1 = r1?.z ?? d.z1, x2 = r2?.x ?? d.x2, z2 = r2?.z ?? d.z2;
     const axisDim = (d.axis && d.linePos != null) || !!d.fixedLine;
     if (d.style === "linear" && !axisDim) {
@@ -3672,7 +3678,7 @@ function renderPlan(plan: PlanView) {
       const wl = document.createElementNS("http://www.w3.org/2000/svg", "line");
       wl.setAttribute("x1", String(pg.x)); wl.setAttribute("y1", String(pg.y));
       wl.setAttribute("x2", String(q.x)); wl.setAttribute("y2", String(q.y));
-      wl.setAttribute("stroke", dimStyle.color);
+      wl.setAttribute("stroke", dimColor);
       wl.setAttribute("stroke-width", String(sw * 0.7));
       ag.appendChild(wl);
     }
@@ -3680,32 +3686,34 @@ function renderPlan(plan: PlanView) {
     const dl = document.createElementNS("http://www.w3.org/2000/svg", "line");
     dl.setAttribute("x1", String(sa.x)); dl.setAttribute("y1", String(sa.y));
     dl.setAttribute("x2", String(sb.x)); dl.setAttribute("y2", String(sb.y));
-    dl.setAttribute("stroke", dimStyle.color);
+    dl.setAttribute("stroke", dimColor);
     dl.setAttribute("stroke-width", String(sw));
+    if (orphaned) dl.setAttribute("stroke-dasharray", "2 1");
     ag.appendChild(dl);
     // BIM-like dimension termini: diagonal tick / dot / arrowhead.
     const tick = paperMmToWorld(2.5);
     for (const [cx, cz] of [[a0x, a0z], [a1x, a1z]] as number[][]) {
       if (dimStyle.tick === "dot") {
         const cp = screen(cx,cz); const c=document.createElementNS("http://www.w3.org/2000/svg","circle");
-        c.setAttribute("cx",String(cp.x));c.setAttribute("cy",String(cp.y));c.setAttribute("r",String(sw*2.2));c.setAttribute("fill",dimStyle.color);ag.appendChild(c);
+        c.setAttribute("cx",String(cp.x));c.setAttribute("cy",String(cp.y));c.setAttribute("r",String(sw*2.2));c.setAttribute("fill",dimColor);ag.appendChild(c);
       } else if (dimStyle.tick === "arrow") {
         const cp = screen(cx,cz);
         const size = paperMmToWorld(2.5); const left = screen(cx - ux*size + nx*size*0.55, cz - uz*size + nz*size*0.55); const right = screen(cx - ux*size - nx*size*0.55, cz - uz*size - nz*size*0.55);
-        const poly=document.createElementNS("http://www.w3.org/2000/svg","polygon");poly.setAttribute("points",`${cp.x},${cp.y} ${left.x},${left.y} ${right.x},${right.y}`);poly.setAttribute("fill",dimStyle.color);ag.appendChild(poly);
+        const poly=document.createElementNS("http://www.w3.org/2000/svg","polygon");poly.setAttribute("points",`${cp.x},${cp.y} ${left.x},${left.y} ${right.x},${right.y}`);poly.setAttribute("fill",dimColor);ag.appendChild(poly);
       } else {
         const t1 = screen(cx - ux * tick * 0.3 - nx * tick, cz - uz * tick * 0.3 - nz * tick);
         const t2 = screen(cx + ux * tick * 0.3 + nx * tick, cz + uz * tick * 0.3 + nz * tick);
         const tk = document.createElementNS("http://www.w3.org/2000/svg", "line");
         tk.setAttribute("x1", String(t1.x)); tk.setAttribute("y1", String(t1.y));
         tk.setAttribute("x2", String(t2.x)); tk.setAttribute("y2", String(t2.y));
-        tk.setAttribute("stroke", dimStyle.color);
+        tk.setAttribute("stroke", dimColor);
         tk.setAttribute("stroke-width", String(sw * 1.2));
         ag.appendChild(tk);
       }
     }
     const mid = screen((a0x + a1x) / 2 + nx * 0.12, (a0z + a1z) / 2 + nz * 0.12);
-    ag.appendChild(makeSvgText(mid.x, mid.y, d.textOverride ?? (dimShowsEq(d) ? "EQ" : formatPlanDimension(len, dimStyle)), dimStyle, dimScale));
+    const dimText = orphaned ? ORPHAN_DIM_TEXT : (d.textOverride ?? (dimShowsEq(d) ? "EQ" : formatPlanDimension(len, dimStyle)));
+    ag.appendChild(makeSvgText(mid.x, mid.y, dimText, { ...dimStyle, color: dimColor }, dimScale));
   }
 
   // -- Selected dimension (blue) --
