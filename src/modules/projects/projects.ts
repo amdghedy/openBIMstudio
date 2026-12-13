@@ -35,6 +35,7 @@ import { isQuotaError, repairProjectDocInPlace } from "./project-schema";
 import { checkProjectDocIntegrity, projectDocComparableJson, stampProjectIntegrity, stampProjectIntegrityFromCanonical } from "./project-integrity";
 import { profileForPersistence } from "../mep/kb-csd-profile";
 import { recordLastProjectId, clearLastProjectId, readLastProjectId as readLastProjectIdSafe } from "./auto-reopen";
+import { showIntegrityRecoveryOffer } from "../../features/project-integrity-recovery";
 
 let current: ProjectDoc | null = null;
 let dirty = false;
@@ -740,6 +741,33 @@ export async function adoptSceneAsProject(name = "Untitled project"): Promise<Pr
 /* ═════════════════════════════════════════════════════════════════════════
    Open project
    ═════════════════════════════════════════════════════════════════════════ */
+/**
+ * Save the stored record exactly as it is, so a damaged project can leave the
+ * browser. No normalization, no repair, no re-stamp: what the user gets is the
+ * bytes the checksum rejected, which is what a bug report needs.
+ */
+async function exportRawProjectRecord(projectId: string, projectName: string): Promise<void> {
+  try {
+    const raw = await store.readProjectRecord(projectId);
+    if (!raw) {
+      uiAlert("The stored record could not be read, so there is nothing to export.");
+      return;
+    }
+    const blob = new Blob([JSON.stringify(raw, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${(projectName || "project").replace(/[^\w.-]+/g, "_")}.damaged.obs.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 8000);
+  } catch (error) {
+    console.error("[projects] exporting the damaged record failed", projectId, error);
+    uiAlert("The damaged record could not be exported. Your project is still stored exactly as it is.");
+  }
+}
+
 export async function openProject(id: string) {
   const loader = (ctx.features as any).appLoader;
   if (loader?.isActive?.()) return;
@@ -805,7 +833,41 @@ export async function openProject(id: string) {
   const integrityStatus = await checkProjectDocIntegrity(rawRecord);
   if (integrityStatus === "mismatch") {
     console.error("[projects] refusing to open project with checksum mismatch", id);
-    uiAlert(`This project's stored data failed its integrity check — the saved bytes no longer match the checksum recorded at save time, so the project may be corrupted.\n\nYour data was NOT deleted — restore a checkpoint via File → Recovery checkpoints…, or open a .obsproj backup.`);
+    // The refusal offers the way back instead of naming a menu path: the newest
+    // verified checkpoint (restored here, with the damaged record left exactly
+    // as it is) or an export of the damaged record itself. Nothing is deleted
+    // on any path out of this branch.
+    let newest: { id: number; createdAt: number; elementCount: number } | null = null;
+    try {
+      const listed = await store.listProjectRecoverySnapshots(id);
+      const first = listed.snapshots[0];
+      if (first) newest = { id: first.id, createdAt: first.createdAt, elementCount: first.elementCount };
+    } catch (error) {
+      console.error("[projects] could not list recovery checkpoints for a damaged project", id, error);
+    }
+    const choice = await showIntegrityRecoveryOffer({
+      projectName: doc.name,
+      checkpoint: newest ? { at: newest.createdAt, elementCount: newest.elementCount } : null,
+    });
+    if (choice === "restore" && newest) {
+      // Store-level restore on this project id: `current` is still the previous
+      // project here, so the project-scoped restore helper would target the
+      // wrong record.
+      const result = await store.restoreProjectSnapshot(id, newest.id);
+      if (result.restored) {
+        toast("info", "Checkpoint restored — reopening the project.");
+        await openProject(id);
+      } else {
+        uiAlert(result.refusedReason
+          ? `That checkpoint could not be restored: ${result.refusedReason}`
+          : "That checkpoint could not be restored. Your damaged record is untouched — export it, or open a .obsproj backup through File → Open File.");
+      }
+      return;
+    }
+    if (choice === "export") {
+      await exportRawProjectRecord(id, doc.name);
+      return;
+    }
     return;
   }
   if (integrityStatus === "legacy") {
