@@ -23,7 +23,7 @@ ok(/untranslated \(9\): fa, he, it, ko, nl, pl, tr, ur, zh-TW/.test(out), "9 unt
 for (const loc of ["fa", "he", "ur"]) {
   ok(new RegExp(`^${loc}\\s+UNTRANSLATED\\s+rtl→ltr`, "m").test(out), `${loc} is rtl in catalogue but held LTR`);
 }
-ok(/hi \(857 untranslated entries\)/.test(out), "Hindi's 857 untranslated catalogue entries are reported, not hidden");
+ok(/hi \(859 untranslated entries\)/.test(out), "Hindi's 859 untranslated catalogue entries are reported, not hidden");
 
 // Item 15: the report carries coverage % per language, the dead-key
 // report, and the CSS-fragment-key count (not just the gates).
@@ -36,11 +36,11 @@ ok(/coverage/.test(out), "report has a coverage column");
 // called from src/features/authoring.ts, so the authoring namespace is no longer
 // dead and ar's translated-key count moved 87 → 92. Coverage % is unchanged.
 // 2026-12-13: the checksum-refusal strings (item 4, A/D then B) grew the union
-// 3465→3473. They are hand-written Arabic, so ar's translated count and its
+// 3465→3475. They are hand-written Arabic, so ar's translated count and its
 // untranslated marker count are unchanged; hi simply has seven more English
 // fallbacks.
-ok(/^ar\s+translated\s+rtl→rtl\s+92\s+5\s+3473\s+74\s+yes\s+97\.9%/m.test(out), "ar coverage is 97.9%");
-ok(/^hi\s+translated\s+ltr→ltr\s+15\s+4\s+3473\s+857\s+yes\s+75\.3%/m.test(out), "hi coverage is 75.3%");
+ok(/^ar\s+translated\s+rtl→rtl\s+92\s+5\s+3475\s+74\s+yes\s+97\.9%/m.test(out), "ar coverage is 97.9%");
+ok(/^hi\s+translated\s+ltr→ltr\s+15\s+4\s+3475\s+859\s+yes\s+75\.3%/m.test(out), "hi coverage is 75.3%");
 ok(/css-fragment keys: 0 in all catalogues/.test(out), "CSS-fragment keys reported (0)");
 ok(/dead-key report \(JSON namespaces with no call site in src\/ — kept, key migration pending\): app \(17 keys\), clash \(32 keys\), camera \(4 keys\), cost \(6 keys\), options \(6 keys\)/.test(out), "dead-key report names the six dead namespaces");
 
