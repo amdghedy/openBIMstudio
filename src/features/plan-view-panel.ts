@@ -64,6 +64,8 @@ import {
   TAG_MODE_DEFS, type AnnotateTagMode, type ChainKind,
 } from "../modules/views/annotate-distinctions";
 import { dimLineEnds, distToSegment, moveDimLineTo } from "../modules/views/plan-dim-geometry";
+import { planDimLineEnds, planDimPoints, resolvePlanRef } from "../modules/views/plan-annotation-geometry";
+import { setPlanAnnotationProvider } from "../modules/views/plan-annotation-source";
 import {
   computePlanTempDims,
   formatPlanTempDim,
@@ -1107,37 +1109,8 @@ function capturePlanDimensionRef(point: {x:number;z:number}): PlanDimensionRef |
 }
 
 function resolvePlanDimensionRef(ref?: PlanDimensionRef): {x:number;z:number} | null {
-  if (!ref) return null;
-  if (ref.kind === "static-boundary" && ref.x != null && ref.z != null) {
-    return {x:Number(ref.x),z:Number(ref.z)};
-  }
-  if (!ref.elementId) return null;
-  if (ref.kind === "polygon-vertex" || ref.kind === "hosted") {
-    return resolveElementRef(ref as any, authoredCache as any[]);
-  }
-  const els=authoredCache as any[];
-  const el=els.find((e)=>String(e?.id)===String(ref.elementId));
-  if (!el?.params) return null;
-  const p=el.params;
-  if (ref.kind === "linear-side" || ref.kind === "linear-cap") {
-    if (!p.start || !p.end) return null;
-    const [ax,az]=p.start,[bx,bz]=p.end;
-    const dx=bx-ax,dz=bz-az,L=Math.hypot(dx,dz)||1;
-    const ux=dx/L,uz=dz/L,nx=-uz,nz=ux;
-    const half=Math.max(0.01,Number(p.thickness ?? p.width ?? 0.2)/2);
-    if (ref.kind === "linear-side") {
-      const t=Math.max(0,Math.min(1,Number(ref.t ?? 0)));
-      const side=ref.side === "right" ? -1 : 1;
-      return {x:ax+dx*t+nx*half*side,z:az+dz*t+nz*half*side};
-    }
-    const n=Math.max(-half,Math.min(half,Number(ref.n ?? 0)));
-    const t=ref.side === "end" ? 1 : 0;
-    return {x:ax+dx*t+nx*n,z:az+dz*t+nz*n};
-  }
-  if (p.point && ref.dx != null && ref.dz != null) {
-    return {x:Number(p.point[0])+Number(ref.dx),z:Number(p.point[1])+Number(ref.dz)};
-  }
-  return null;
+  // One implementation, shared with the sheet: resolvePlanRef in plan-dim-geometry.
+  return resolvePlanRef(ref as any, authoredCache as any[]);
 }
 
 /** Dimension every column and wall: X and Y chains `offset` away from the model, plus overall rows. */
@@ -1724,12 +1697,12 @@ try {
 } catch { /* */ }
 
 function resolvedDimPoints(d: PlanDimension): { p1: { x: number; z: number }; p2: { x: number; z: number } } {
-  const r1 = resolvePlanDimensionRef(d.ref1), r2 = resolvePlanDimensionRef(d.ref2);
-  return { p1: { x: r1?.x ?? d.x1, z: r1?.z ?? d.z1 }, p2: { x: r2?.x ?? d.x2, z: r2?.z ?? d.z2 } };
+  // Shared with the sheet so both resolve the same reference to the same point.
+  return planDimPoints(d as any, authoredCache as any[]);
 }
 function dimEndsFor(d: PlanDimension) {
-  const { p1, p2 } = resolvedDimPoints(d);
-  return dimLineEnds(d, p1, p2, paperMmToWorld(d.offsetMm ?? DIM_OFFSET_MM));
+  // Shared with the sheet, so a dimension cannot land differently on its sheet.
+  return planDimLineEnds(d as any, authoredCache as any[], planViewScale, DIM_OFFSET_MM);
 }
 function worldPerPixel(): number {
   const rect = canvasWrap.getBoundingClientRect();
@@ -1842,6 +1815,13 @@ interface PlanCallout { viewId?: string; start: [number, number]; end: [number, 
 const planTags: PlanTag[] = [];
 const planNotes: PlanNote[] = [];
 const planCallouts: PlanCallout[] = [];
+
+// The sheet, the single PDF and the batch plot render through
+// buildAnnotationLayer; hand it the records this panel owns so a dimension
+// drawn here is drawn there too, from the same geometry functions.
+setPlanAnnotationProvider(() => ({
+  dims: planDims as any, tags: planTags as any, notes: planNotes as any, callouts: planCallouts as any,
+}));
 
 // ── Annotation editing: select / drag / edit / delete / undo / save ──
 type PlanAnno = { kind: "tag"; obj: PlanTag } | { kind: "note"; obj: PlanNote };

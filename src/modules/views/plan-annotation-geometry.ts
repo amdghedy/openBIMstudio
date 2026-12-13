@@ -1,0 +1,195 @@
+/**
+ * Plan annotations as the sheet sees them: the same records, the same geometry.
+ *
+ * The plan workspace keeps its annotations (dimensions, tags, notes, section
+ * callouts) in its own stores. A sheet has to draw them too, and it must draw
+ * them the same way, so the geometry lives here and both sides call it: the
+ * canvas for its SVG, `buildAnnotationLayer` for the sheet SVG, the single PDF
+ * and the batch plot.
+ *
+ * Pure: no DOM, no store access. Callers pass the records and the elements.
+ */
+import { dimLineEnds, type DimLike, type Pt } from "./plan-dim-geometry";
+import { paperMmToWorldForScale } from "./plan-view-controls";
+import { resolveElementRef } from "./element-snap-points";
+import type { SceneEntity } from "./scene";
+
+/** A plan dimension's stored boundary reference (structural form of the panel's type). */
+export interface PlanRefLike {
+  kind: string;
+  elementId?: string;
+  t?: number;
+  n?: number;
+  side?: "left" | "right" | "start" | "end" | "top" | "bottom";
+  index?: number;
+  dx?: number;
+  dz?: number;
+  x?: number;
+  z?: number;
+}
+
+/** A plan dimension record as the plan workspace stores it. */
+export interface PlanDimRecord extends DimLike {
+  ref1?: PlanRefLike;
+  ref2?: PlanRefLike;
+}
+
+/**
+ * Resolve a plan boundary reference against the authored elements.
+ *
+ * Shared with the sheet: the canvas and the sheet must resolve the same
+ * reference to the same point, or the dimension on the sheet disagrees with the
+ * dimension on the plan it came from.
+ */
+export function resolvePlanRef(ref: PlanRefLike | undefined, elements: readonly any[]): Pt | null {
+  if (!ref) return null;
+  if (ref.kind === "static-boundary" && ref.x != null && ref.z != null) {
+    return { x: Number(ref.x), z: Number(ref.z) };
+  }
+  if (!ref.elementId) return null;
+  if (ref.kind === "polygon-vertex" || ref.kind === "hosted") {
+    return resolveElementRef(ref as any, elements);
+  }
+  const el = elements.find((e) => String(e?.id) === String(ref.elementId));
+  if (!el?.params) return null;
+  const p = el.params;
+  if (ref.kind === "linear-side" || ref.kind === "linear-cap") {
+    if (!p.start || !p.end) return null;
+    const [ax, az] = p.start, [bx, bz] = p.end;
+    const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1;
+    const ux = dx / L, uz = dz / L, nx = -uz, nz = ux;
+    const half = Math.max(0.01, Number(p.thickness ?? p.width ?? 0.2) / 2);
+    if (ref.kind === "linear-side") {
+      const t = Math.max(0, Math.min(1, Number(ref.t ?? 0)));
+      const side = ref.side === "right" ? -1 : 1;
+      return { x: ax + dx * t + nx * half * side, z: az + dz * t + nz * half * side };
+    }
+    const n = Math.max(-half, Math.min(half, Number(ref.n ?? 0)));
+    const t = ref.side === "end" ? 1 : 0;
+    return { x: ax + dx * t + nx * n, z: az + dz * t + nz * n };
+  }
+  if (p.point && ref.dx != null && ref.dz != null) {
+    return { x: Number(p.point[0]) + Number(ref.dx), z: Number(p.point[1]) + Number(ref.dz) };
+  }
+  return null;
+}
+
+/** The two points a plan dimension measures between: resolved refs, else its stored points. */
+export function planDimPoints(d: PlanDimRecord, elements: readonly any[]): { p1: Pt; p2: Pt } {
+  const r1 = resolvePlanRef(d.ref1, elements);
+  const r2 = resolvePlanRef(d.ref2, elements);
+  return { p1: r1 ?? { x: d.x1, z: d.z1 }, p2: r2 ?? { x: d.x2, z: d.z2 } };
+}
+
+/** The dimension line of a plan dimension, at a given view scale (1:viewScale). */
+export function planDimLineEnds(
+  d: PlanDimRecord, elements: readonly any[], viewScale: number, fallbackOffsetMm = 12,
+): { a: Pt; b: Pt } | null {
+  const { p1, p2 } = planDimPoints(d, elements);
+  return dimLineEnds(d, p1, p2, paperMmToWorldForScale(d.offsetMm ?? fallbackOffsetMm, viewScale));
+}
+
+
+/** Structural shape of a plan tag / note / callout record (the plan panel's own types). */
+export interface PlanTagLike { viewId?: string; x: number; z: number; text: string; elementId?: string; leader?: boolean }
+export interface PlanNoteLike { viewId?: string; x: number; z: number; text: string }
+export interface PlanCalloutLike { viewId?: string; start: [number, number]; end: [number, number]; label: string; direction: "left" | "right" }
+export interface PlanDimRecordWithView extends PlanDimRecord { viewId?: string; label?: string; value?: number }
+
+export interface PlanAnnotationSet {
+  dims: readonly PlanDimRecordWithView[];
+  tags: readonly PlanTagLike[];
+  notes: readonly PlanNoteLike[];
+  callouts: readonly PlanCalloutLike[];
+}
+
+/**
+ * Turn the plan's own annotation records into scene entities for one view.
+ *
+ * Read at render time from the records the plan workspace owns, filtered by the
+ * view id, so an edit on the canvas reaches the sheet with no copy step. The
+ * geometry comes from the same functions the canvas uses (planDimLineEnds and
+ * resolvePlanRef), so a dimension cannot sit differently on its sheet.
+ *
+ * A record with no viewId was saved before plan annotations were view-scoped;
+ * the canvas draws those on every plan, so the sheet does too.
+ */
+export function planAnnotationEntities(
+  set: PlanAnnotationSet, viewId: string, viewScale: number, elements: readonly any[],
+): SceneEntity[] {
+  const out: SceneEntity[] = [];
+  const inView = (r: { viewId?: string }) => !r.viewId || r.viewId === viewId;
+
+  for (const n of set.notes) {
+    if (!inView(n) || !n.text) continue;
+    out.push({ kind: "text", x: n.x, z: n.z, text: n.text, anchor: "start", sizePt: 2.5, rotation: 0, color: "#334155" });
+  }
+
+  for (const c of set.callouts) {
+    if (!inView(c)) continue;
+    const [sx, sz] = c.start, [ex, ez] = c.end;
+    const dx = ex - sx, dz = ez - sz, L = Math.hypot(dx, dz) || 1;
+    const sign = c.direction === "left" ? 1 : -1;
+    const px = (-dz / L) * sign, pz = (dx / L) * sign;
+    const color = "#dc2626";
+    out.push({ kind: "line", x1: sx, z1: sz, x2: ex, z2: ez, stroke: { color, widthPt: 0.35, dash: null } });
+    const arrow = paperMmToWorldForScale(2.0, viewScale);
+    for (const [cx, cz] of [[sx, sz], [ex, ez]] as [number, number][]) {
+      out.push({ kind: "line", x1: cx, z1: cz, x2: cx + px * arrow, z2: cz + pz * arrow, stroke: { color, widthPt: 0.3, dash: null } });
+    }
+    const off = paperMmToWorldForScale(3, viewScale);
+    // The canvas draws the bare label for a plan's own section marker, so the
+    // sheet does too: parity means the same text, not a nicer one.
+    out.push({ kind: "text", x: (sx + ex) / 2 + px * off, z: (sz + ez) / 2 + pz * off, text: c.label, anchor: "middle", sizePt: 3, rotation: 0, color });
+  }
+
+  for (const t of set.tags) {
+    if (!inView(t) || !t.text) continue;
+    const color = "#0f766e";
+    if (t.leader && t.elementId) {
+      const el = elements.find((e) => String(e?.id) === String(t.elementId));
+      const anchor = el ? elementCentre(el) : null;
+      if (anchor) {
+        out.push({ kind: "line", x1: t.x, z1: t.z, x2: anchor.x, z2: anchor.z, stroke: { color, widthPt: 0.25, dash: null } });
+      }
+    }
+    out.push({ kind: "text", x: t.x, z: t.z, text: t.text, anchor: "start", sizePt: 2.5, rotation: 0, color });
+  }
+
+  for (const d of set.dims) {
+    if (!inView(d)) continue;
+    const color = "#1d4ed8";
+    const ends = planDimLineEnds(d, elements, viewScale);
+    const { p1, p2 } = planDimPoints(d, elements);
+    if (ends) {
+      out.push({ kind: "line", x1: ends.a.x, z1: ends.a.z, x2: ends.b.x, z2: ends.b.z, stroke: { color, widthPt: 0.18, dash: null } });
+      // Extension lines from the measured points to the dimension line.
+      out.push({ kind: "line", x1: p1.x, z1: p1.z, x2: ends.a.x, z2: ends.a.z, stroke: { color, widthPt: 0.13, dash: null } });
+      out.push({ kind: "line", x1: p2.x, z1: p2.z, x2: ends.b.x, z2: ends.b.z, stroke: { color, widthPt: 0.13, dash: null } });
+      const mx = (ends.a.x + ends.b.x) / 2, mz = (ends.a.z + ends.b.z) / 2;
+      const len = Math.hypot(p2.x - p1.x, p2.z - p1.z);
+      out.push({ kind: "text", x: mx, z: mz, text: d.label || formatMetres(len), anchor: "middle", sizePt: 2.5, rotation: 0, color });
+    } else {
+      // Radial / angular / spot dimensions: the canvas draws the line between
+      // the two points and labels it; the sheet draws the same pair.
+      out.push({ kind: "line", x1: p1.x, z1: p1.z, x2: p2.x, z2: p2.z, stroke: { color, widthPt: 0.18, dash: null } });
+      const len = Math.hypot(p2.x - p1.x, p2.z - p1.z);
+      out.push({ kind: "text", x: (p1.x + p2.x) / 2, z: (p1.z + p2.z) / 2, text: d.label || formatMetres(len), anchor: "middle", sizePt: 2.5, rotation: 0, color });
+    }
+  }
+  return out;
+}
+
+/** Centre of an authored element, for a tag leader. */
+function elementCentre(el: any): Pt | null {
+  const c = el?.bbox?.center ?? el?.center;
+  if (Array.isArray(c) && c.length >= 2) return { x: Number(c[0]), z: Number(c[2] ?? c[1]) };
+  const p = el?.params?.point ?? el?.params?.start;
+  if (Array.isArray(p) && p.length >= 2) return { x: Number(p[0]), z: Number(p[1]) };
+  return null;
+}
+
+/** Label for a measured length, matching the plan canvas's default (mm, 0 dp, no unit). */
+function formatMetres(metres: number): string {
+  return (metres * 1000).toFixed(0);
+}
