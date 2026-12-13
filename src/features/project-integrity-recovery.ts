@@ -13,10 +13,9 @@
  *     the feature is broken.
  *   - exporting the damaged record as a file, always available, so nothing he
  *     may want to keep is trapped in the browser.
- *
- * A read-only quarantine open is the third action and is deliberately not here
- * yet; it needs read-only to reach the open path, and a half-wired button would
- * be worse than its absence.
+ *   - a read-only quarantine open, last, behind a clear warning that anything
+ *     on screen may be wrong. The damaged record is never written: Save As is
+ *     the only way forward from it.
  */
 import { t } from "../core/i18n";
 import { fmtDateTime } from "../core/region";
@@ -125,6 +124,11 @@ export function showIntegrityRecoveryOffer(offer: IntegrityRecoveryOffer): Promi
       button(
         t("Export the damaged record as a file, so you can keep it or send it."),
         offer.checkpoint ? BTN_CSS : PRIMARY_CSS, "export",
+      );
+
+      button(
+        t("Open it read-only after a clear warning - anything you see may be wrong - and use Save As to make a new copy."),
+        BTN_CSS, "quarantine",
       );
 
       const foot = document.createElement("p");

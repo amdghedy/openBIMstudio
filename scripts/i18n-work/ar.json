@@ -3476,6 +3476,7 @@
     "Open the newest verified checkpoint (saved {when}, {count} elements) - the damaged record stays untouched.": "افتح أحدث نسخة تحقق منها النظام (محفوظة بتاريخ {when}، {count} عنصرًا) — يبقى السجل التالف كما هو دون أي تغيير.",
     "Export the damaged record as a file, so you can keep it or send it.": "صدّر السجل التالف كملف، لترسله أو تحتفظ به.",
     "Fastest way back: open a .obsproj backup through File then Open File.": "أسرع طريق للعودة: افتح نسخة .obsproj احتياطية من «ملف ← فتح ملف».",
-    "Not now": "ليس الآن"
+    "Not now": "ليس الآن",
+    "Open it read-only after a clear warning - anything you see may be wrong - and use Save As to make a new copy.": "افتحه للقراءة فقط بعد تحذير واضح — أي شيء تراه على الشاشة قد يكون غير صحيح — واستخدم «حفظ باسم» لإنشاء نسخة جديدة."
   }
 }
