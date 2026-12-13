@@ -113,7 +113,7 @@ export function partSpec(p: TemplatePart): FamilyGeometrySpec {
       kind: "revolve", profile: { kind: "circle", r: ex(radius), segments: 32 }, axis: p.axis ?? "y",
       radialOffset: ex(p.centerlineR ?? `${BEND_RATIO} * (${radius})`),
       angle: ex(`(${p.h}) * 0.017453292519943295`), segments: 32, transform,
-    } as FamilyGeometrySpec;
+    };
   }
   if (p.shape === "cylinder") {
     const rotate = p.axis === "x" ? [{ const: 0 }, { const: 0 }, { const: Math.PI / 2 }] : p.axis === "z" ? [{ const: Math.PI / 2 }, { const: 0 }, { const: 0 }] : undefined;
