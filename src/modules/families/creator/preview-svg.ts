@@ -20,9 +20,10 @@ function partBoxes(p: ResolvedPart): { x: [number, number]; y: [number, number];
     const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]), zs = pts.map((q) => q[2]);
     return { x: [Math.min(...xs), Math.max(...xs)], y: [Math.min(...ys), Math.max(...ys)], z: [Math.min(...zs), Math.max(...zs)] };
   }
-  const hx = p.shape === "cylinder" ? p.r : p.w / 2;
-  const hz = p.shape === "cylinder" ? p.r : p.d / 2;
-  return { x: [p.cx - hx, p.cx + hx], y: [p.cy - p.h / 2, p.cy + p.h / 2], z: [p.cz - hz, p.cz + hz] };
+  const axis = p.axis ?? "y";
+  const half = (dim: "x" | "y" | "z", box: number) => p.shape === "cylinder" ? (axis === dim ? p.h / 2 : p.r) : box / 2;
+  const hx = half("x", p.w), hy = half("y", p.h), hz = half("z", p.d);
+  return { x: [p.cx - hx, p.cx + hx], y: [p.cy - hy, p.cy + hy], z: [p.cz - hz, p.cz + hz] };
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" } as Record<string, string>)[c]);

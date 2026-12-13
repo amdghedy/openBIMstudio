@@ -135,8 +135,9 @@ export function checkIfcStructure(text: string, expectedParts: number): string[]
   const count = (name: string) => [...file.entities.values()].filter((e) => e.name === name).length;
   const elements = count("IFCFURNISHINGELEMENT") + count("IFCBUILDINGELEMENTPROXY");
   if (elements !== 1) problems.push(`expected 1 building element, found ${elements}`);
-  if (count("IFCEXTRUDEDAREASOLID") !== expectedParts) {
-    problems.push(`expected ${expectedParts} solids, found ${count("IFCEXTRUDEDAREASOLID")}`);
+  const solidCount = count("IFCEXTRUDEDAREASOLID") + count("IFCFACETEDBREP");
+  if (solidCount !== expectedParts) {
+    problems.push(`expected ${expectedParts} solids, found ${solidCount}`);
   }
   for (const need of ["IFCPROJECT", "IFCSITE", "IFCBUILDING", "IFCBUILDINGSTOREY", "IFCOWNERHISTORY", "IFCUNITASSIGNMENT"]) {
     if (count(need) !== 1) problems.push(`expected 1 ${need}, found ${count(need)}`);
