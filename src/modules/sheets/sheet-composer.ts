@@ -73,13 +73,16 @@ function missingViewportSvg(vp: SheetViewport, message: string): string {
 }
 
 /** Compose one viewport: clipped scene content + border + Revit-style caption + scale bar. */
-async function viewportSvg(sheet: SheetDef, vp: SheetViewport, drawingBottomMm: number): Promise<string> {
+async function viewportSvg(
+  sheet: SheetDef, vp: SheetViewport, drawingBottomMm: number,
+): Promise<{ svg: string; drawnScale: number | undefined }> {
   const view = getView(vp.viewId);
   const parts: string[] = [];
   let barLengthMm = 0;
   let captionTitle = "";
   let caption: { titleY: number; barBaselineY: number; clamped: boolean } | null = null;
   let scaleDenom = 100;
+  let drawnScale: number | undefined;
 
   if (!view) {
     parts.push(missingViewportSvg(vp, "View missing: " + vp.viewId));
@@ -90,6 +93,7 @@ async function viewportSvg(sheet: SheetDef, vp: SheetViewport, drawingBottomMm: 
     const base = await baseSceneForView(vp.viewId);
     const tf = computeViewportTransform(vp, sheet, view, base);
     scaleDenom = tf.scaleDenom;
+    drawnScale = tf.scaleDenom;
     const ann = buildAnnotationLayer(view.id, scaleDenom);
     const scene: Scene2D = { ...base, layers: { ...base.layers, annotation: ann.entities } };
     if (sceneEntityCount(scene) === 0) {
@@ -134,7 +138,7 @@ async function viewportSvg(sheet: SheetDef, vp: SheetViewport, drawingBottomMm: 
       parts.push(scaleBarSvg(vp.x + BAR_INSET_MM, caption.barBaselineY, layout));
     }
   }
-  return parts.join("\n");
+  return { svg: parts.join("\n"), drawnScale };
 }
 
 /**
@@ -151,11 +155,14 @@ export async function renderSheetSvg(sheetId: string): Promise<string> {
   const today = new Date().toISOString().slice(0, 10);
 
   const vpParts: string[] = [];
+  const drawnScales: Array<number | undefined> = [];
   for (const vp of sheet.viewports) {
-    vpParts.push(await viewportSvg(sheet, vp, drawingBottomMm));
+    const part = await viewportSvg(sheet, vp, drawingBottomMm);
+    vpParts.push(part.svg);
+    drawnScales.push(part.drawnScale);
   }
 
-  const rows = titleblockRows(tb, sheet, today, sheet.viewports.map((v) => v.scale));
+  const rows = titleblockRows(tb, sheet, today, sheet.viewports.map((v) => v.scale), drawnScales);
   const na = northArrowPlacement(w, h, MARGIN_MM, NORTH_ARROW_R_MM, sheet.viewports);
   const naSvg = na.visible ? northArrowSvg(na.cx, na.cy, NORTH_ARROW_R_MM) : "";
   const fields = rows

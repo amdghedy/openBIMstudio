@@ -116,6 +116,30 @@ t("scale row reflects the placed viewports (deduped)",()=>{
   const scale=rows.find(r=>r.label==="Scale");
   assert.strictEqual(scale.value,"1:100");
 });
+t("scale row prints the scale the viewport is DRAWN at",()=>{
+  const rows=m.titleblockRows(TB,SHEET,"2026-11-11",["1:100"],[34]);
+  const scale=rows.find(r=>r.label==="Scale");
+  assert.strictEqual(scale.value,"1:34 (fitted)");
+});
+t("scale row keeps the declared scale when the viewport is drawn at it",()=>{
+  const rows=m.titleblockRows(TB,SHEET,"2026-11-11",["1:100"],[100]);
+  assert.strictEqual(rows.find(r=>r.label==="Scale").value,"1:100");
+});
+t("scale row lists each viewport's drawn scale, deduped",()=>{
+  const rows=m.titleblockRows(TB,SHEET,"2026-11-11",["1:100","1:50"],[34,50]);
+  assert.strictEqual(rows.find(r=>r.label==="Scale").value,"1:34 (fitted), 1:50");
+});
+t("viewportScaleText agrees with the caption",()=>{
+  assert.strictEqual(m.viewportScaleText("1:100",34),"1:34 (fitted)");
+  assert.strictEqual(m.viewportScaleText("1:100",100),"1:100");
+  assert.strictEqual(m.viewportScaleText("",34),"1:34");
+  assert.strictEqual(m.viewportScaleText("1:100",undefined),"1:100");
+});
+t("caption and titleblock row state one scale for the same viewport",()=>{
+  const cap=m.viewTitleText({title:"Level 0 Plan",scale:"1:100"},"Level 0 Plan",34);
+  const row=m.titleblockRows(TB,SHEET,"2026-11-11",["1:100"],[34]).find(r=>r.label==="Scale").value;
+  assert.strictEqual(cap,"Level 0 Plan · "+row);
+});
 t("empty date falls back to today",()=>{
   const rows=m.titleblockRows(TB,SHEET,"2026-11-11",[]);
   assert.strictEqual(rows.find(r=>r.label==="Date").value,"2026-11-11");

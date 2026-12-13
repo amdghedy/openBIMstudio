@@ -43,14 +43,28 @@ export function normalizeScaleText(scale: string | number | undefined): string {
  * the two differ the caption states the drawn scale and marks it, so caption,
  * bar and drawing all say one thing.
  */
+/**
+ * The scale a viewport is drawn at, as printed: `1:100` when the viewport is
+ * drawn at its declared scale, `1:34 (fitted)` when content-fit moved it.
+ *
+ * One builder for every place a scale appears on the sheet — the viewport
+ * caption, the titleblock Scale row — so a sheet cannot state two different
+ * scales for the same viewport.
+ */
+export function viewportScaleText(
+  declaredScale: string | number | undefined, drawnScaleDenom?: number,
+): string {
+  const declared = normalizeScaleText(declaredScale);
+  const drawn = normalizeScaleText(drawnScaleDenom);
+  if (drawn && declared && drawn !== declared) return `${drawn} (fitted)`;
+  return declared || drawn;
+}
+
 export function viewTitleText(
   vp: Pick<SheetViewport, "title" | "scale">, viewName: string, drawnScaleDenom?: number,
 ): string {
   const name = (vp.title || viewName || "View").trim();
-  const declared = normalizeScaleText(vp.scale);
-  const drawn = normalizeScaleText(drawnScaleDenom);
-  if (drawn && declared && drawn !== declared) return `${name} · ${drawn} (fitted)`;
-  const scale = declared || drawn;
+  const scale = viewportScaleText(vp.scale, drawnScaleDenom);
   return scale ? `${name} · ${scale}` : name;
 }
 
@@ -280,7 +294,10 @@ function dedupe(values: string[]): string[] {
  * Titleblock rows for a sheet — the sheet's own TitleblockDef is the source
  * of truth (its editable fields), with live overrides:
  *   - sheet number / name fields are dropped (drawn prominently elsewhere)
- *   - the Scale row reflects the scales actually placed on the sheet
+ *   - the Scale row reflects the scale each viewport is DRAWN at
+ *     (`viewportDrawnScales`, aligned by index with `viewportScales`), the same
+ *     value the viewport caption and graphic scale bar print — a fitted
+ *     viewport used to leave the titleblock claiming the declared scale
  *   - an empty Date falls back to today
  */
 export function titleblockRows(
@@ -288,6 +305,7 @@ export function titleblockRows(
   sheet: SheetDef,
   fallbackDate: string,
   viewportScales: string[],
+  viewportDrawnScales?: Array<number | undefined>,
 ): TitleblockRow[] {
   const fields = tb?.fields?.length
     ? tb.fields.map((f) => ({ label: f.label, value: f.value }))
@@ -301,7 +319,9 @@ export function titleblockRows(
     .map((f) => {
       const key = (f.label || "").trim().toLowerCase();
       if (key === "scale") {
-        const live = dedupe(viewportScales.map(normalizeScaleText));
+        const live = dedupe(
+          viewportScales.map((s, i) => viewportScaleText(s, viewportDrawnScales?.[i])),
+        );
         return { label: f.label, value: live.length ? live.join(", ") : f.value || "As noted" };
       }
       if (key === "date") return { label: f.label, value: f.value || fallbackDate };
