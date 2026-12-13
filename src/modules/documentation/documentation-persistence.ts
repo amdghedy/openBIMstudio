@@ -25,11 +25,20 @@ import {
   type RevisionCloudDef,
   type RevisionStatus,
 } from "../revisions/model";
+import * as viewsStore from "../views/store";
+import type { ViewDef } from "../views/types";
 
 export const DOCUMENTATION_SNAPSHOT_VERSION = 1;
 
 export interface DocumentationSnapshot {
   version: 1;
+  /**
+   * The canonical view collection. Optional so a project written before this
+   * field existed still loads; absent means "keep the views this browser has".
+   */
+  views?: {
+    views: ViewDef[];
+  };
   viewTemplates: {
     templates: unknown[];
     bindings: Record<string, unknown>;
@@ -124,6 +133,7 @@ export function serializeDocumentation(): DocumentationSnapshot {
   const rev = serializeRevisions();
   return {
     version: 1,
+    views: { views: viewsStore.serializeViews() },
     viewTemplates: { templates: vt.templates, bindings: vt.bindings },
     revisions: { revisions: rev.revisions, clouds: rev.clouds },
   };
@@ -134,7 +144,7 @@ export interface RestoreResult {
   applied: boolean;
   /** One line per dropped entry / repair, for the open log. */
   issues: string[];
-  counts: { templates: number; bindings: number; revisions: number; clouds: number };
+  counts: { templates: number; bindings: number; revisions: number; clouds: number; views: number };
 }
 
 /**
@@ -146,7 +156,7 @@ export function restoreDocumentation(data: unknown): RestoreResult {
   const empty: RestoreResult = {
     applied: false,
     issues: [],
-    counts: { templates: 0, bindings: 0, revisions: 0, clouds: 0 },
+    counts: { templates: 0, bindings: 0, revisions: 0, clouds: 0, views: 0 },
   };
   if (!isRecord(data)) {
     return { ...empty, issues: ["documentation snapshot is not an object — kept current documentation"] };
@@ -155,6 +165,17 @@ export function restoreDocumentation(data: unknown): RestoreResult {
     return { ...empty, issues: [`documentation snapshot version ${String(data.version)} is not supported — kept current documentation`] };
   }
   const issues: string[] = [];
+
+  // Views: the project's own collection wins over whatever this browser holds,
+  // because a sheet in the file references these ids.
+  let viewCount = 0;
+  if (isRecord(data.views)) {
+    const restored = viewsStore.restoreViews((data.views as Record<string, unknown>).views);
+    issues.push(...restored.issues);
+    viewCount = restored.count;
+  } else if (data.views !== undefined) {
+    issues.push("views section is not an object — kept the current views");
+  }
 
   // View templates + bindings (validated inside the store).
   let templateCount = 0;
@@ -204,6 +225,6 @@ export function restoreDocumentation(data: unknown): RestoreResult {
   return {
     applied: true,
     issues,
-    counts: { templates: templateCount, bindings: bindingCount, revisions: revCount, clouds: cloudCount },
+    counts: { templates: templateCount, bindings: bindingCount, revisions: revCount, clouds: cloudCount, views: viewCount },
   };
 }
