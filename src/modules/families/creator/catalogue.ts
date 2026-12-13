@@ -10,7 +10,7 @@
 // "Connection (in)" and weights say "lbs"; `unitBasis` carries that so it can be shown.
 // If the table is not found in the expected shape, `ok` is false with the reason.
 
-import type { ProductSpec } from "./build";
+import { validateSpec, type ProductSpec } from "./build";
 import { readDimensionTable, type TableProfile } from "./catalogue-table";
 
 /** The booster sheet layout as a generic table profile: header "Dimensions" with 8 voltage columns, lettered rows. */
@@ -142,6 +142,50 @@ export function boosterSpecFromSheet(sheet: BoosterSheet, choice: BoosterChoice)
     spec: { name: choice.name ?? `${model} ${v.flow} flow ${v.voltage}`, manufacturer: "Wilo", model, widthM, depthM, heightM, templateId: "booster", params },
     provenance: prov,
   };
+}
+
+/** The type name for a variant: flow and voltage as printed on the sheet, e.g. "Full 3~460V". The sheet's own voltage text is kept whole, so two columns never get the same name by dropping the phase. */
+export function boosterTypeLabel(v: BoosterVariant): string {
+  const volts = /v$/i.test(v.voltage.trim()) ? v.voltage.trim() : `${v.voltage.trim()}V`;
+  return `${v.flow === "full" ? "Full" : "Half"} ${volts}`;
+}
+
+export interface BoosterSizesChoice {
+  /** Which sheet row is the overall depth, as for one size. No default. */
+  depthRow: "J" | "H";
+  /** The family name. Falls back to the model name from the sheet. */
+  namePrefix?: string;
+}
+export interface BoosterSizeEntry { spec: ProductSpec; label: string; variantId: string }
+export interface BoosterSizesResult { specs: BoosterSizeEntry[]; skipped: Array<{ variantId: string; reason: string }> }
+
+/**
+ * Every column of the sheet as a size of ONE family: one entry per variant that can be built, in sheet order.
+ * A variant is built only from values on the sheet (rows A, C and the chosen depth row must be present, and the
+ * spec must pass validateSpec). A variant that cannot be built goes to `skipped` with the reason; nothing is filled in.
+ * All entries share the family name, so they can go to buildFamilyFromSpecs together.
+ */
+export function boosterSpecsFromSheet(sheet: BoosterSheet, choice: BoosterSizesChoice): BoosterSizesResult {
+  if (!sheet.ok) throw new Error(sheet.reason ?? "Sheet not read");
+  const familyName = choice.namePrefix?.trim() || sheet.model || "WiBooster";
+  const specs: BoosterSizeEntry[] = [];
+  const skipped: BoosterSizesResult["skipped"] = [];
+  const taken = new Map<string, string>();
+  for (const v of sheet.variants) {
+    const label = boosterTypeLabel(v);
+    try {
+      const { spec } = boosterSpecFromSheet(sheet, { variantId: v.id, depthRow: choice.depthRow, name: familyName });
+      const problems = validateSpec(spec);
+      if (problems.length) { skipped.push({ variantId: v.id, reason: problems.map((p) => `${p.field}: ${p.message}`).join("; ") }); continue; }
+      const clash = taken.get(label.toLowerCase());
+      if (clash) { skipped.push({ variantId: v.id, reason: `Same type name "${label}" as ${clash}` }); continue; }
+      taken.set(label.toLowerCase(), v.id);
+      specs.push({ spec, label, variantId: v.id });
+    } catch (e) {
+      skipped.push({ variantId: v.id, reason: (e as Error).message });
+    }
+  }
+  return { specs, skipped };
 }
 
 /** One sheet per page that holds a table (a submittal has one page per model). The first with a table is the default for a single-model file. */
