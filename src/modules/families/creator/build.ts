@@ -46,6 +46,15 @@ export function validateSpec(spec: ProductSpec): SpecProblem[] {
       out.push({ field: `params.${k}`, message: `Outside ${tp.min} to ${tp.max}${tp.integer ? "" : " m"}` });
     }
   }
+  if (tpl.id === "booster") {
+    const val = (name: string) => spec.params?.[name] ?? tpl.params.find((p) => p.name === name)!.default;
+    const bend = val("BendCenterlineRadius"), straight = val("DischargeRise") - bend;
+    if (bend <= val("InletDia") * 0.35 || straight <= 0) {
+      out.push({ field: "params.BendCenterlineRadius", message: "Must exceed the riser pipe radius and fit below the discharge manifold" });
+    } else if (val("ValveBodyLength") / 2 > straight * 0.25 || (0.12 + val("ValveBodyLength")) / 2 > straight * 0.3) {
+      out.push({ field: "params.ValveBodyLength", message: "Does not fit between the check valve and the bend" });
+    }
+  }
   if (tpl.id === "cabinet" && typeof spec.heightM === "number") {
     const plinth = spec.params?.PlinthHeight ?? tpl.params.find((x) => x.name === "PlinthHeight")!.default;
     if (spec.heightM <= plinth + 0.05) out.push({ field: "heightM", message: "Too short for the plinth and door" });
@@ -99,10 +108,12 @@ export function partSpec(p: TemplatePart): FamilyGeometrySpec {
     return { kind: "extrusion", profile: { kind: "polygon", points: p.points ?? [] }, depth: ex(p.h as string), transform: { ...transform, scale: [ex(p.r as string), ex(p.r as string), { const: 1 }] as [any, any, any] } };
   }
   if (p.shape === "bend") {
-    // Unit pipe circle centred BEND_RATIO from the axis; the uniform scale sets both the pipe and bend radius.
-    const pts: Array<[number, number]> = [];
-    for (let i = 0; i < 32; i++) { const a = (i / 32) * Math.PI * 2; pts.push([BEND_RATIO + Math.cos(a), Math.sin(a)]); }
-    return { kind: "revolve", profile: { kind: "polygon", points: pts }, axis: p.axis ?? "y", angle: ex(`(${p.h}) * 0.017453292519943295`), segments: 32, transform: { ...transform, scale: [ex(p.r as string), ex(p.r as string), ex(p.r as string)] as [any, any, any] } } as any;
+    const radius = p.r as string;
+    return {
+      kind: "revolve", profile: { kind: "circle", r: ex(radius), segments: 32 }, axis: p.axis ?? "y",
+      radialOffset: ex(p.centerlineR ?? `${BEND_RATIO} * (${radius})`),
+      angle: ex(`(${p.h}) * 0.017453292519943295`), segments: 32, transform,
+    } as FamilyGeometrySpec;
   }
   if (p.shape === "cylinder") {
     const rotate = p.axis === "x" ? [{ const: 0 }, { const: 0 }, { const: Math.PI / 2 }] : p.axis === "z" ? [{ const: Math.PI / 2 }, { const: 0 }, { const: 0 }] : undefined;
