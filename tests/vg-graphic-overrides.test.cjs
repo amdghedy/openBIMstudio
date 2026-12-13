@@ -18,6 +18,9 @@ const tAsync = async (name, fn) => { try { await fn(); pass++; console.log("  PA
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
 const OUT = fs.mkdtempSync(path.join(ROOT, ".vg-graphic-"));
+// The scratch compile output must not outlive the run: a plain `git add -A`
+// used to sweep these dumps into the index.
+process.on("exit", () => { try { fs.rmSync(OUT, { recursive: true, force: true }); } catch { /* best effort */ } });
 fs.writeFileSync(path.join(OUT, "package.json"), JSON.stringify({ type: "commonjs" }));
 execSync(
   `npx tsc src/modules/view-templates/vg-apply.ts --outDir "${OUT}" --module commonjs --target es2020 --moduleResolution node --skipLibCheck`,
