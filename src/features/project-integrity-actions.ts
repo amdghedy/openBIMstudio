@@ -4,14 +4,18 @@
  * Pure and separate from the dialog so the rule can be tested without a DOM:
  * a verified checkpoint is offered only when one exists. It is absent, never a
  * greyed-out button, because a dead option teaches the user the feature is
- * broken; when there is no checkpoint the export leads instead.
+ * broken; when there is no checkpoint the export leads instead. The read-only
+ * quarantine open is always offered last, after the two ways that do not put
+ * unverified data in front of the user as if it were his project.
  */
-export type IntegrityRecoveryAction = "restore" | "export" | "dismiss";
+export type IntegrityRecoveryAction = "restore" | "export" | "quarantine" | "dismiss";
 
 export function offeredIntegrityRecoveryActions(
   checkpoint: { at: number; elementCount: number } | null | undefined,
 ): IntegrityRecoveryAction[] {
-  return checkpoint ? ["restore", "export", "dismiss"] : ["export", "dismiss"];
+  return checkpoint
+    ? ["restore", "export", "quarantine", "dismiss"]
+    : ["export", "quarantine", "dismiss"];
 }
 
 /**

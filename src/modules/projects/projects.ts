@@ -36,6 +36,7 @@ import { checkProjectDocIntegrity, projectDocComparableJson, stampProjectIntegri
 import { profileForPersistence } from "../mep/kb-csd-profile";
 import { recordLastProjectId, clearLastProjectId, readLastProjectId as readLastProjectIdSafe } from "./auto-reopen";
 import { showIntegrityRecoveryOffer } from "../../features/project-integrity-recovery";
+import { fmtDateTime } from "../../core/region";
 
 let current: ProjectDoc | null = null;
 let dirty = false;
@@ -250,6 +251,14 @@ function cloneProjectDoc(doc: ProjectDoc): ProjectDoc {
 export async function saveProject(silent = false) {
   if (!current) {
     if (!silent) uiAlert("No project is open.");
+    return;
+  }
+  if (quarantineOpen && quarantineOpen.projectId === current.id) {
+    // The stored record is damaged; writing it would destroy the evidence the
+    // checksum rejected. Save As is the way forward.
+    if (!silent) {
+      uiAlert("This project is open read-only because its stored data failed its checksum. Use File → Save As… to keep a copy — the damaged record is not modified.");
+    }
     return;
   }
   // Join the write already in progress. Its journal can commit before the
@@ -742,6 +751,24 @@ export async function adoptSceneAsProject(name = "Untitled project"): Promise<Pr
    Open project
    ═════════════════════════════════════════════════════════════════════════ */
 /**
+ * Set while a checksum-damaged project is open read-only (item 4, choice B).
+ *
+ * The record on disk is never written in this mode: saves and autosaves are
+ * refused with the way forward (Save As), and the note that the contents are
+ * unverified is carried into the copy the user makes.
+ */
+let quarantineOpen: { projectId: string; at: number } | null = null;
+
+export function isQuarantineReadOnly(): boolean {
+  return !!quarantineOpen;
+}
+
+/** The note a quarantined project carries into the copy the user saves. */
+export function quarantineNote(at: number): string {
+  return `Opened read-only after the stored record failed its checksum (${fmtDateTime(at)}). Treat everything here as unverified.`;
+}
+
+/**
  * Save the stored record exactly as it is, so a damaged project can leave the
  * browser. No normalization, no repair, no re-stamp: what the user gets is the
  * bytes the checksum rejected, which is what a bug report needs.
@@ -868,10 +895,19 @@ export async function openProject(id: string) {
       await exportRawProjectRecord(id, doc.name);
       return;
     }
-    return;
+    if (choice !== "quarantine") return;
+    // Read-only from here: the record is hydrated so the user can see what is
+    // in it, but every write is refused (see saveProject) and the note travels
+    // into whatever copy he saves.
+    quarantineOpen = { projectId: id, at: Date.now() };
+    toast("warn", "Read-only: this project failed its checksum. File → Save As… keeps a copy; the damaged record is not modified.");
   }
   if (integrityStatus === "legacy") {
     toast("warn", "This project was saved before integrity checks — it will be verified from its next save.");
+  }
+  if (quarantineOpen && quarantineOpen.projectId === id) {
+    const note = quarantineNote(quarantineOpen.at);
+    doc.description = doc.description ? `${doc.description}\n${note}` : note;
   }
   const resumeHistory = await history.beginDocumentTransition();
   transitioning = true; // hydration must not flag the document dirty (set after the await above so a rejection cannot latch it on)
