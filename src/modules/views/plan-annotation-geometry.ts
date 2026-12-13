@@ -74,6 +74,27 @@ export function resolvePlanRef(ref: PlanRefLike | undefined, elements: readonly 
   return null;
 }
 
+/** Marker printed in place of a dimension's value when a reference no longer resolves. */
+export const ORPHAN_DIM_TEXT = "?";
+
+/** Warning colour for a dimension that lost the element it measured. */
+export const ORPHAN_DIM_COLOR = "#b45309";
+
+/**
+ * True when the dimension still names an element that is gone.
+ *
+ * A reference that resolves is fine — move the wall and the dimension follows.
+ * A reference that does NOT resolve is the dangerous case: the dimension keeps
+ * drawing at the coordinates it was placed with, so it measures a distance to a
+ * point where an element used to be. Left alone it prints that stale number as
+ * if it were true, on the sheet and in the PDF someone builds from.
+ */
+export function planDimOrphaned(d: PlanDimRecord, elements: readonly any[]): boolean {
+  const r1 = d.ref1 ? resolvePlanRef(d.ref1, elements) : null;
+  const r2 = d.ref2 ? resolvePlanRef(d.ref2, elements) : null;
+  return (!!d.ref1 && !r1) || (!!d.ref2 && !r2);
+}
+
 /** The two points a plan dimension measures between: resolved refs, else its stored points. */
 export function planDimPoints(d: PlanDimRecord, elements: readonly any[]): { p1: Pt; p2: Pt } {
   const r1 = resolvePlanRef(d.ref1, elements);
@@ -158,23 +179,30 @@ export function planAnnotationEntities(
 
   for (const d of set.dims) {
     if (!inView(d)) continue;
-    const color = "#1d4ed8";
+    // A dimension that lost the element it measured is marked, never printed as
+    // a clean number: the sheet and the PDF built from it would otherwise state
+    // a distance to a point where an element used to be.
+    const orphaned = planDimOrphaned(d, elements);
+    const color = orphaned ? ORPHAN_DIM_COLOR : "#1d4ed8";
+    const dash = orphaned ? [2, 1] : null;
     const ends = planDimLineEnds(d, elements, viewScale);
     const { p1, p2 } = planDimPoints(d, elements);
     if (ends) {
-      out.push({ kind: "line", x1: ends.a.x, z1: ends.a.z, x2: ends.b.x, z2: ends.b.z, stroke: { color, widthPt: 0.18, dash: null } });
+      out.push({ kind: "line", x1: ends.a.x, z1: ends.a.z, x2: ends.b.x, z2: ends.b.z, stroke: { color, widthPt: 0.18, dash } });
       // Extension lines from the measured points to the dimension line.
-      out.push({ kind: "line", x1: p1.x, z1: p1.z, x2: ends.a.x, z2: ends.a.z, stroke: { color, widthPt: 0.13, dash: null } });
-      out.push({ kind: "line", x1: p2.x, z1: p2.z, x2: ends.b.x, z2: ends.b.z, stroke: { color, widthPt: 0.13, dash: null } });
+      out.push({ kind: "line", x1: p1.x, z1: p1.z, x2: ends.a.x, z2: ends.a.z, stroke: { color, widthPt: 0.13, dash } });
+      out.push({ kind: "line", x1: p2.x, z1: p2.z, x2: ends.b.x, z2: ends.b.z, stroke: { color, widthPt: 0.13, dash } });
       const mx = (ends.a.x + ends.b.x) / 2, mz = (ends.a.z + ends.b.z) / 2;
       const len = Math.hypot(p2.x - p1.x, p2.z - p1.z);
-      out.push({ kind: "text", x: mx, z: mz, text: d.label || formatMetres(len), anchor: "middle", sizePt: 2.5, rotation: 0, color });
+      const text = orphaned ? ORPHAN_DIM_TEXT : (d.label || formatMetres(len));
+      out.push({ kind: "text", x: mx, z: mz, text, anchor: "middle", sizePt: 2.5, rotation: 0, color });
     } else {
       // Radial / angular / spot dimensions: the canvas draws the line between
       // the two points and labels it; the sheet draws the same pair.
-      out.push({ kind: "line", x1: p1.x, z1: p1.z, x2: p2.x, z2: p2.z, stroke: { color, widthPt: 0.18, dash: null } });
+      out.push({ kind: "line", x1: p1.x, z1: p1.z, x2: p2.x, z2: p2.z, stroke: { color, widthPt: 0.18, dash } });
       const len = Math.hypot(p2.x - p1.x, p2.z - p1.z);
-      out.push({ kind: "text", x: (p1.x + p2.x) / 2, z: (p1.z + p2.z) / 2, text: d.label || formatMetres(len), anchor: "middle", sizePt: 2.5, rotation: 0, color });
+      const text = orphaned ? ORPHAN_DIM_TEXT : (d.label || formatMetres(len));
+      out.push({ kind: "text", x: (p1.x + p2.x) / 2, z: (p1.z + p2.z) / 2, text, anchor: "middle", sizePt: 2.5, rotation: 0, color });
     }
   }
   return out;
