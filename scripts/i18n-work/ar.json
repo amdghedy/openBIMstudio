@@ -3477,6 +3477,8 @@
     "Export the damaged record as a file, so you can keep it or send it.": "صدّر السجل التالف كملف، لترسله أو تحتفظ به.",
     "Fastest way back: open a .obsproj backup through File then Open File.": "أسرع طريق للعودة: افتح نسخة .obsproj احتياطية من «ملف ← فتح ملف».",
     "Not now": "ليس الآن",
-    "Open it read-only after a clear warning - anything you see may be wrong - and use Save As to make a new copy.": "افتحه للقراءة فقط بعد تحذير واضح — أي شيء تراه على الشاشة قد يكون غير صحيح — واستخدم «حفظ باسم» لإنشاء نسخة جديدة."
+    "Open it read-only after a clear warning - anything you see may be wrong - and use Save As to make a new copy.": "افتحه للقراءة فقط بعد تحذير واضح — أي شيء تراه على الشاشة قد يكون غير صحيح — واستخدم «حفظ باسم» لإنشاء نسخة جديدة.",
+    "Read-only: {project} failed its checksum, so anything you see may be wrong. File → Save As… keeps a copy — the damaged record is not modified.": "للقراءة فقط: فشل التحقق من بصمة (checksum) «{project}»، لذا قد يكون أي شيء تراه غير صحيح. «ملف ← حفظ باسم» يحتفظ بنسخة — والسجل التالف لا يُعدَّل.",
+    "this project": "هذا المشروع"
   }
 }

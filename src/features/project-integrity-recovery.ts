@@ -151,3 +151,71 @@ export function showIntegrityRecoveryOffer(offer: IntegrityRecoveryOffer): Promi
     }
   });
 }
+
+/**
+ * A persistent read-only marker for a quarantined project.
+ *
+ * The dialog warns once, and then it is gone: the title bar went on saying
+ * "SAVED" for a project that cannot be saved, which leaves the user to find out
+ * at the moment they lose work. This bar stays for as long as the project is
+ * open read-only and says the same thing the dialog did.
+ *
+ * The bar reserves its own height at the top of the shell. It used to be laid
+ * over the ribbon, and because the tab row starts at the same top edge it
+ * covered the File tab: the bar said "File -> Save As keeps a copy" and then
+ * swallowed the click on File, so the one way out of a read-only project was
+ * unreachable from the bar that announced it. `#app` is a column flex, so its
+ * own top padding moves the ribbon, the model row and the status bar down
+ * together and the flex row absorbs the difference.
+ */
+const BANNER_ID = "obs-readonly-banner";
+
+/** Keep the shell clear of the bar: its height as `#app`'s top padding, or none. */
+function syncBannerSpace(): void {
+  const app = document.getElementById("app");
+  if (!app) return;
+  const bar = document.getElementById(BANNER_ID);
+  app.style.paddingTop = bar ? `${Math.ceil(bar.getBoundingClientRect().height)}px` : "";
+}
+
+/** The bar's height depends on its wrapped text, so re-measure when the width changes. */
+const syncBannerSpaceOnResize = () => syncBannerSpace();
+let bannerResizeBound = false;
+
+export function setReadOnlyBanner(active: boolean, projectName?: string): void {
+  try {
+    const existing = document.getElementById(BANNER_ID);
+    if (!active) {
+      existing?.remove();
+      syncBannerSpace();
+      if (bannerResizeBound) {
+        window.removeEventListener("resize", syncBannerSpaceOnResize);
+        bannerResizeBound = false;
+      }
+      return;
+    }
+    const bar = existing ?? document.createElement("div");
+    bar.id = BANNER_ID;
+    bar.setAttribute("role", "status");
+    bar.style.cssText = `
+      position: fixed; top: 0; inset-inline: 0; z-index: 100002;
+      padding: 6px 12px; text-align: center;
+      background: #b45309; color: #ffffff;
+      font: 600 12px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    `;
+    // t() hands back the source sentence with its placeholders intact, so the
+    // name is filled here rather than trusted to the catalogue.
+    bar.textContent = fillLabel(
+      t("Read-only: {project} failed its checksum, so anything you see may be wrong. File → Save As… keeps a copy — the damaged record is not modified."),
+      { project: projectName || t("this project") },
+    );
+    if (!existing) document.body.appendChild(bar);
+    syncBannerSpace();
+    if (!bannerResizeBound) {
+      window.addEventListener("resize", syncBannerSpaceOnResize);
+      bannerResizeBound = true;
+    }
+  } catch {
+    /* a missing banner must never block opening */
+  }
+}
