@@ -36,6 +36,8 @@ landingImportStatus.hidden = true;
 overlay.prepend(landingImportStatus);
 let pendingModelFiles: File[] = [];
 let handingOffModels = false;
+/** Set while a drop that arrived during boot waits for the shell's ready mark. */
+let waitingForHomeReady = false;
 
 function showLandingImportStatus(message: string, files: readonly File[] = []): void {
   const label = document.createElement("span");
@@ -58,8 +60,39 @@ function showLandingImportStatus(message: string, files: readonly File[] = []): 
 const landingDropFailed = "Model import could not start. Drop the files again once the workspace is ready.";
 
 async function handOffLandingModels(): Promise<void> {
-  if (handingOffModels || !pendingModelFiles.length ||
-      document.documentElement.dataset.obsHome !== "ready") return;
+  if (handingOffModels || !pendingModelFiles.length) return;
+  if (document.documentElement.dataset.obsHome !== "ready") {
+    // A drop can land while the shell is still booting. Returning here used to
+    // strand the files: the status line said "Waiting for the workspace to
+    // start" and nothing ever started it, because this function is only called
+    // again by another drop. Wait for the ready mark and hand off then.
+    if (!waitingForHomeReady) {
+      waitingForHomeReady = true;
+      const poll = window.setInterval(() => {
+        if (document.documentElement.dataset.obsHome === "ready") {
+          window.clearInterval(poll);
+          waitingForHomeReady = false;
+          void handOffLandingModels();
+          return;
+        }
+        // A boot that genuinely failed must say so now, not after the timeout:
+        // the same failure text the drop handler uses when it sees the mark.
+        if (overlay.dataset.bootFailed) {
+          window.clearInterval(poll);
+          waitingForHomeReady = false;
+          pendingModelFiles = [];
+          showLandingImportStatus(landingDropFailed);
+        }
+      }, 150);
+      // Give up quietly after a minute: boot has failed in that case and the
+      // landing's own failure path reports it.
+      window.setTimeout(() => {
+        window.clearInterval(poll);
+        waitingForHomeReady = false;
+      }, 60000);
+    }
+    return;
+  }
   handingOffModels = true;
   try {
     // The landing and importer have separate readiness checks: the boot chain
