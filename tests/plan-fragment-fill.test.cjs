@@ -48,6 +48,27 @@ function box(x0, z0, x1, z1, y0, y1) {
 const OPTS = { cutY: 1.2, bandLow: -1.2, bandHigh: 2.4 };
 
 // ── a wall box fills as one closed ring ──────────────────────────────────
+t("a space is never a cut solid, a wall is", () => {
+  assert.strictEqual(m.isNonConstructionCategory("IFCSPACE"), true, "a space");
+  assert.strictEqual(m.isNonConstructionCategory(" ifcspace "), true, "case and padding");
+  assert.strictEqual(m.isNonConstructionCategory("IFCOPENINGELEMENT"), true, "a void");
+  assert.strictEqual(m.isNonConstructionCategory("IFCWALLSTANDARDCASE"), false, "a wall");
+  assert.strictEqual(m.isNonConstructionCategory("IFCSLAB"), false, "a slab is construction, the cut plane decides");
+  assert.strictEqual(m.isNonConstructionCategory(""), false, "an unknown category is not excluded");
+});
+
+
+t("a loop with a sliver edge still closes", () => {
+  // A 4 mm thin body: its two end edges are shorter than the plan minimum. They
+  // used to be dropped before the walk, which broke the ring and left the
+  // element with a sparse fallback outline.
+  const r = m.fragmentCutFills(box(0, 0, 0.004, 2, 0, 3), OPTS);
+  assert.ok(r.slivers >= 2, `sliver edges kept for the walk, got ${r.slivers}`);
+  assert.strictEqual(r.openChains, 0, `the ring closes, open chains ${r.openChains}`);
+  assert.strictEqual(r.fills.length, 1, `one fill, got ${r.fills.length}`);
+  assert.strictEqual(r.outline.length, 2, `the two long edges are the outline, got ${r.outline.length}`);
+});
+
 t("a 0.2 x 4 m wall cut at 1.2 m gives exactly one closed ring", () => {
   const r = m.fragmentCutFills(box(0, 0, 0.2, 4, 0, 3), OPTS);
   assert.strictEqual(r.fills.length, 1, `fills ${r.fills.length}`);

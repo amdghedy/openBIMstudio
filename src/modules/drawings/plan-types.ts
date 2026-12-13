@@ -104,6 +104,8 @@ export interface PlanView {
     fragmentNoGeometry?: number;
     /** Items whose triangles came from the model's geometry API (Fragments 3.x tiles). */
     fragmentApiGeometry?: number;
+    /** Items skipped because they are volumes, not construction (IfcSpace and friends). */
+    fragmentSpacesSkipped?: number;
     /** Items whose triangles came from the viewport meshes (CPU position arrays present). */
     fragmentSceneGeometry?: number;
     /** Triangle edges dropped because a second triangle shares them: interior, not a line. */

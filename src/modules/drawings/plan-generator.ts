@@ -43,7 +43,17 @@ import {
   type ViewRangePlanes,
 } from "./plan-view-range";
 import { applyCropToPlanGeometry } from "./plan-crop";
-import { dropSegmentsInsideFills, fragmentCutFills, joinOutlineSegments, projectedBoundaryEdges, triSetSignature } from "./plan-fragment-fill";
+import { dropSegmentsInsideFills, fragmentCutFills, isNonConstructionCategory, joinOutlineSegments, projectedBoundaryEdges, triSetSignature } from "./plan-fragment-fill";
+import { getTree } from "../model-tree/tree";
+
+/** The IFC category the model tree holds for one item, or "" when it has none. */
+function categoryOfItem(modelId: string, itemId: number): string {
+  try {
+    return getTree(modelId)?.byLocalId.get(itemId)?.category ?? "";
+  } catch {
+    return "";
+  }
+}
 
 /** Storey height assumed for a linear element that declares none (an imported wall). */
 const DEFAULT_LINEAR_HEIGHT = 3;
@@ -169,6 +179,7 @@ export async function generatePlanView(
   let fragmentDuplicateItems = 0;
   let fragmentNoGeometry = 0;
   let fragmentApiGeometry = 0;
+  let fragmentSpacesSkipped = 0;
   let fragmentSceneGeometry = 0;
   let fragmentInteriorEdges = 0;
   let fragmentCoveredEdges = 0;
@@ -211,6 +222,18 @@ export async function generatePlanView(
       const world = b.clone().applyMatrix4(mw);
       // Quick reject: box outside the cut band
       if (world.max.y < bandLow || world.min.y > bandHigh) continue;
+
+      // A space is not a construction element. It is a closed volume whose
+      // cross-section at the cut plane is the whole room, so cutting it filled
+      // the plan solid: on duplex-a the six largest fills matched its six
+      // IfcSpace boxes, and duplex-mep has 42 spaces and no walls, slabs or
+      // coverings at all yet still filled. Nothing a space contributes belongs
+      // in a plan drawing, so it is skipped before any geometry is read, for
+      // its fills and for its outlines alike.
+      if (isNonConstructionCategory(categoryOfItem(String(modelId), ids[i]))) {
+        fragmentSpacesSkipped++;
+        continue;
+      }
 
       let tris: any[] | null = null;
       if (sceneHasRanges) {
@@ -275,7 +298,7 @@ export async function generatePlanView(
         for (const [x1, z1, x2, z2] of cutFill.outline) pushSeg({ x1, z1, x2, z2, kind: "cut" });
         const cutStyle = pocheStyleFor("wall");
         for (const points of cutFill.fills) {
-          pushFill({ points, color: cutStyle.color, pattern: cutStyle.pattern });
+          pushFill({ points, color: cutStyle.color, pattern: cutStyle.pattern, source: String(ids[i]) });
           fragmentFillCount++;
         }
       }
@@ -408,6 +431,7 @@ export async function generatePlanView(
       fragmentDuplicateItems,
       fragmentNoGeometry,
       fragmentApiGeometry,
+      fragmentSpacesSkipped,
       fragmentSceneGeometry,
       fragmentInteriorEdges,
       fragmentCoveredEdges,
