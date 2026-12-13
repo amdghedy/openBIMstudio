@@ -13,3 +13,18 @@ export function offeredIntegrityRecoveryActions(
 ): IntegrityRecoveryAction[] {
   return checkpoint ? ["restore", "export", "dismiss"] : ["export", "dismiss"];
 }
+
+/**
+ * Fill {name} placeholders in a translated label.
+ *
+ * `t()` returns the source key verbatim when the current locale has no entry,
+ * and for the source language that key IS the English sentence with its
+ * placeholders still in it. Trusting the catalogue to substitute left the
+ * checkpoint button reading "saved {when}, {count} elements" on the deployed
+ * build, so the values are filled here whatever the catalogue did.
+ */
+export function fillLabel(label: string, vars: Record<string, string | number>): string {
+  let out = label;
+  for (const [key, value] of Object.entries(vars)) out = out.split(`{${key}}`).join(String(value));
+  return out;
+}
