@@ -160,3 +160,50 @@ export function onViewsChange(cb: () => void): () => void {
   listeners.add(cb);
   return () => listeners.delete(cb);
 }
+
+/**
+ * The canonical view collection, as plain data for the project snapshot.
+ *
+ * Views used to live only in localStorage (`obs.views.v1`), so a project that
+ * referenced a view id could be reopened — in the same browser — and look
+ * right, while the same `.obsproj` opened in a clean profile had sheets
+ * pointing at views that did not exist. This is the portable form.
+ */
+export function serializeViews(): ViewDef[] {
+  return JSON.parse(JSON.stringify(views)) as ViewDef[];
+}
+
+export interface ViewsRestoreResult {
+  applied: boolean;
+  count: number;
+  issues: string[];
+}
+
+/**
+ * Replace the collection from a project snapshot.
+ *
+ * Entries without an id or a kind are skipped and reported rather than dropped
+ * silently, and an unusable list leaves the current views alone: a project file
+ * that predates this field must not wipe the views the user already has.
+ */
+export function restoreViews(list: unknown): ViewsRestoreResult {
+  if (!Array.isArray(list)) {
+    return { applied: false, count: 0, issues: ["views is not an array — kept the current views"] };
+  }
+  const good: ViewDef[] = [];
+  const issues: string[] = [];
+  for (const entry of list) {
+    if (!entry || typeof entry !== "object") { issues.push("skipped a view that is not an object"); continue; }
+    const v = entry as ViewDef;
+    if (typeof v.id !== "string" || !v.id) { issues.push("skipped a view without an id"); continue; }
+    if (typeof v.kind !== "string" || !v.kind) { issues.push(`skipped view ${v.id}: no kind`); continue; }
+    good.push(v);
+  }
+  if (!good.length) {
+    return { applied: false, count: 0, issues: [...issues, "no usable views in the snapshot — kept the current views"] };
+  }
+  views = good;
+  persist();
+  notify();
+  return { applied: true, count: good.length, issues };
+}
