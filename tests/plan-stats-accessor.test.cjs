@@ -16,17 +16,29 @@ const panel = rd("src/features/plan-view-panel.ts");
 const types = rd("src/modules/drawings/plan-types.ts");
 let n = 0; const t = (name, fn) => { fn(); n++; console.log("ok -", name); };
 const at = (s, needle) => { const i = s.indexOf(needle); assert.ok(i >= 0, "missing: " + needle); return i; };
+/**
+ * The body of one top-level function, found by structure instead of by a fixed
+ * character count. The old slices were 900 and 4400 characters: every assertion
+ * on a body only held while the function happened to be that long, so a body
+ * that grew past its slice quietly asserted against the next function, and one
+ * that shrank failed for no real reason. A body ends at the first line that
+ * closes it at column 0, which is how this file is formatted.
+ */
+const bodyOf = (src, signature) => {
+  const rest = src.slice(at(src, signature));
+  const close = rest.match(/\n\}\n/);
+  assert.ok(close, "no closing brace at column 0 for: " + signature);
+  return rest.slice(0, close.index + 2);
+};
 
 t("the accessor is exported and returns null before a generation", () => {
-  const i = at(panel, "export function getPlanStats(): PlanStatsSnapshot | null {");
-  const body = panel.slice(i, i + 900);
+  const body = bodyOf(panel, "export function getPlanStats(): PlanStatsSnapshot | null {");
   assert.ok(/const plan = currentPlan;/.test(body));
   assert.ok(/if \(!plan\) return null;/.test(body), "no plan yet is null, not an empty object");
 });
 
 t("it reports the numbers the generator produced, not the DOM", () => {
-  const i = at(panel, "export function getPlanStats(): PlanStatsSnapshot | null {");
-  const body = panel.slice(i, i + 900);
+  const body = bodyOf(panel, "export function getPlanStats(): PlanStatsSnapshot | null {");
   for (const key of ["fragmentElements", "fragmentFills", "fragmentOpenChains"]) {
     assert.ok(types.includes(key), `stats type declares ${key}`);
   }
@@ -39,26 +51,21 @@ t("it reports the numbers the generator produced, not the DOM", () => {
 });
 
 t("a caller cannot mutate the plan through it", () => {
-  const i = at(panel, "export function getPlanStats(): PlanStatsSnapshot | null {");
-  const body = panel.slice(i, i + 900);
+  const body = bodyOf(panel, "export function getPlanStats(): PlanStatsSnapshot | null {");
   assert.ok(!/return plan;/.test(body), "never hands back the live plan");
   assert.ok(!/segments: plan\.segments,/.test(body), "no live arrays");
   assert.ok(/segments: plan\.segments\?\.length \?\? 0/.test(body), "segments reported as a count");
 });
 
 t("the read path is a typed feature entry, not a new window global", () => {
-  const setup = at(panel, "export function setupPlanViewPanel() {");
-  const body = panel.slice(setup, setup + 900);
+  const body = bodyOf(panel, "export function setupPlanViewPanel() {");
   assert.ok(/planInspect = \{ stats: getPlanStats, diag: getPlanDiag \}/.test(body), "registered on the feature registry");
   assert.ok(!/window as any\)\.__obs/.test(panel), "no new window global - the repo keeps a ratchet on those");
 });
 
 
 t("the diagnostic reports why geometry is missing, per model", () => {
-  const fn = at(panel, "export async function getPlanDiag(sampleSize = 8): Promise<PlanDiag> {");
-  // Wide enough to hold the whole probe loop, including the geometry-API check
-  // that now sits between the scene walk and the reason recorder.
-  const body = panel.slice(fn, fn + 4400);
+  const body = bodyOf(panel, "export async function getPlanDiag(sampleSize = 8): Promise<PlanDiag> {");
   assert.ok(/objectChildren: kids\.length/.test(body), "reports whether the model object has children");
   assert.ok(/const kids: any\[\] = model\?\.object\?\.children \?\? \[\]/.test(body), "from the object's own children");
   assert.ok(/getItemsIdsWithGeometry/.test(body), "asks the worker how many items exist");
