@@ -149,6 +149,65 @@ export function createView(kind: ViewKind, name: string, discipline: Discipline 
   return addView(def);
 }
 
+export interface PlanLevelRef { id: string; name: string; elevation: number }
+
+/**
+ * The one plan view a level has.
+ *
+ * A sheet names a view by id, so the plan workspace and the sheet have to name
+ * the same view. Plan views used to be seeded against the literals "level-0" /
+ * "level-1" while a project's real levels carry their own ids, so the plan
+ * workspace's view id matched no ViewDef at all and a sheet could not name what
+ * the canvas was drawing. Created on demand, when a plan is opened for a level,
+ * never for every level of an imported model: a real building has forty of them.
+ */
+export function ensurePlanViewForLevel(level: PlanLevelRef): ViewDef {
+  const existing = views.find((v) => v.kind === "plan" && v.plan?.levelId === level.id);
+  if (existing) return existing;
+  const now = Date.now();
+  return addView({
+    id: `plan-${level.id}`,
+    kind: "plan",
+    name: `${level.name} Plan`,
+    scale: 100,
+    discipline: "COORD",
+    crop: null,
+    plan: {
+      levelId: level.id, levelElevation: level.elevation,
+      cutHeight: 1.2, topHeight: 2.3, bottomDepth: 0, viewDepth: 0,
+    },
+    createdAt: now, updatedAt: now,
+  });
+}
+
+/**
+ * Repair seeded plan views whose level does not exist in this project.
+ *
+ * The seeded "Level 0 Plan" and "Level 1 Plan" bind level ids a real project
+ * does not have, so they draw nothing and no sheet can usefully reference them.
+ * A view whose level id resolves to no level is matched to the level with the
+ * same name and repaired to that level's id. When nothing matches it is left
+ * exactly as it is: deleting a view the user may still have on a sheet would be
+ * worse than a view that draws nothing.
+ */
+export function reconcilePlanViews(levels: readonly PlanLevelRef[]): { repaired: { id: string; levelId: string }[] } {
+  const repaired: { id: string; levelId: string }[] = [];
+  if (!levels.length) return { repaired };
+  const known = new Set(levels.map((l) => l.id));
+  for (const v of views) {
+    if (v.kind !== "plan" || !v.plan) continue;
+    if (known.has(v.plan.levelId)) continue;
+    const name = v.name.replace(/\s+Plan$/i, "").trim().toLowerCase();
+    const match = levels.find((l) => l.name.trim().toLowerCase() === name);
+    if (!match) continue;
+    v.plan = { ...v.plan, levelId: match.id, levelElevation: match.elevation };
+    v.updatedAt = Date.now();
+    repaired.push({ id: v.id, levelId: match.id });
+  }
+  if (repaired.length) { persist(); notify(); }
+  return { repaired };
+}
+
 /** The plan view a plan canvas works against: the first plan in the store.
  *  Shared by the annotation tools (which create section markers on it) and the
  *  plan panel (which draws them), so both agree on the view id. */

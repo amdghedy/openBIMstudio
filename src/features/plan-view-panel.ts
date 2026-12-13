@@ -42,7 +42,7 @@ import {
   paperMmToWorldForScale,
   resolveUnderlayLevel,
 } from "../modules/views/plan-view-controls";
-import { getView, updateView } from "../modules/views/store";
+import { ensurePlanViewForLevel, getView, reconcilePlanViews, updateView } from "../modules/views/store";
 import { applyCropToPlanGeometry, resolvePlanCrop, rectToViewDefCrop, viewDefCropToRect } from "../modules/drawings/plan-crop";
 import { dropSegmentsInsideFills, fragmentCutFills, projectedBoundaryEdges } from "../modules/drawings/plan-fragment-fill";
 import { scopeBoxesForView } from "../modules/scope-box/scope-box";
@@ -321,11 +321,24 @@ function currentPlanCropViewId(): string {
  * keep drawing in every plan, so opening an older project does not make its
  * dimensions disappear.
  */
-function annoInView(rec: { viewId?: string }): boolean {
-  return !rec.viewId || rec.viewId === currentPlanCropViewId();
+function annoInView(rec: { viewId?: string }, view: string = annoViewId()): boolean {
+  return !rec.viewId || rec.viewId === view;
 }
-/** View id stamped on a newly drawn annotation. */
-function annoViewId(): string { return currentPlanCropViewId(); }
+/**
+ * The view a new annotation belongs to: the plan view of the level on screen.
+ *
+ * That view is the one a sheet names, so the canvas and the sheet agree on the
+ * id. It is created on demand for the level being opened; when the store cannot
+ * be reached the crop id is still a stable answer for this session.
+ */
+function annoViewId(): string {
+  try {
+    const levels = listAvailableLevels();
+    const selected = levels[Number(levelSelect.value) || 0] ?? levels[0];
+    if (selected?.id) return ensurePlanViewForLevel(selected).id;
+  } catch { /* fall through to the crop id */ }
+  return currentPlanCropViewId();
+}
 /** View id the live crop was last synced from the store for (level switches only). */
 let lastCropSyncViewId: string | null = null;
 /**
@@ -1727,10 +1740,11 @@ function worldPerPixel(): number {
 /** Topmost dimension within ~7 px of a world point. */
 function hitDimension(wx: number, wz: number): PlanDimension | null {
   const tol = worldPerPixel() * 7;
+  const annoView = annoViewId();
   const pt = { x: wx, z: wz };
   for (let i = planDims.length - 1; i >= 0; i--) {
     const d = planDims[i];
-    if (!annoInView(d)) continue;
+    if (!annoInView(d, annoView)) continue;
     const ends = dimEndsFor(d);
     if (ends) {
       if (distToSegment(pt, ends.a, ends.b) <= tol) return d;
@@ -1983,13 +1997,14 @@ function annoBox(a: PlanAnno) {
 }
 function hitAnnotation(wx: number, wz: number): PlanAnno | null {
   const pad = worldPerPixel() * 5;
+  const annoView = annoViewId();
   for (let i = planNotes.length - 1; i >= 0; i--) {
-    if (!annoInView(planNotes[i])) continue;
+    if (!annoInView(planNotes[i], annoView)) continue;
     const a: PlanAnno = { kind: "note", obj: planNotes[i] };
     if (pointInBox(wx, wz, annoBox(a), pad)) return a;
   }
   for (let i = planTags.length - 1; i >= 0; i--) {
-    if (!annoInView(planTags[i])) continue;
+    if (!annoInView(planTags[i], annoView)) continue;
     const a: PlanAnno = { kind: "tag", obj: planTags[i] };
     if (pointInBox(wx, wz, annoBox(a), pad)) return a;
   }
@@ -3545,10 +3560,13 @@ function renderPlan(plan: PlanView) {
   svg.appendChild(ag);
 
   // -- Plan dimensions — BIM style (all kinds) --
+  // One view id for the whole render, the same id a new annotation is stamped
+  // with, so what the canvas draws and what it stamps cannot drift apart.
+  const annoView = annoViewId();
   const dimStyle = getDimensionStyle();
   const sw = dimensionWorldStroke(dimStyle);
   for (const d of planDims) {
-    if (!annoInView(d)) continue;
+    if (!annoInView(d, annoView)) continue;
     // Spot Elevation / Coordinate
     if (d.style === "elevation" || d.style === "coordinate") {
       const p = screen(d.x1, d.z1);
@@ -3747,7 +3765,7 @@ function renderPlan(plan: PlanView) {
     const tagColor = "#0f766e";
     const els = authoredEls();
     for (const t of planTags) {
-      if (!annoInView(t)) continue;
+      if (!annoInView(t, annoView)) continue;
       const text = liveTagText(t);
       const box = textBox(t.x, t.z, text, TAG_H());
       if (t.leader && t.elementId) {
@@ -3786,7 +3804,7 @@ function renderPlan(plan: PlanView) {
 
   // -- Text notes (multi-line, halo) --
   for (const n of planNotes) {
-    if (!annoInView(n)) continue;
+    if (!annoInView(n, annoView)) continue;
     const p = screen(n.x, n.z);
     const lab = document.createElementNS("http://www.w3.org/2000/svg", "text");
     lab.setAttribute("x", String(p.x));
@@ -3808,7 +3826,7 @@ function renderPlan(plan: PlanView) {
   {
     const SVGNS = "http://www.w3.org/2000/svg";
     for (const c of planCallouts) {
-      if (!annoInView(c)) continue;
+      if (!annoInView(c, annoView)) continue;
       const [sx, sz] = c.start;
       const [ex, ez] = c.end;
       const dx = ex - sx, dz = ez - sz;
@@ -6160,6 +6178,16 @@ async function regenerateNow() {
   cancelHandle = { cancelled: false };
 
   try {
+    // A level has one plan view and a sheet names it by id, so make that view
+    // exist for the level being opened (never for every level of the model) and
+    // repair seeded views whose level does not exist in this project. Done
+    // before the crop sync so both resolve the same view.
+    try {
+      const levels = listAvailableLevels();
+      reconcilePlanViews(levels);
+      const sel = levels[Number(levelSelect.value) || 0] ?? levels[0];
+      if (sel?.id) ensurePlanViewForLevel(sel);
+    } catch { /* view store unavailable - the crop id still works this session */ }
     // R14: adopt the stored crop for this level (once per level switch),
     // then crop the generated model to the live region + any scope box
     // applied to this view. The underlay is generated separately below
