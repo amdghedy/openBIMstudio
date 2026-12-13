@@ -24,13 +24,13 @@ const m = require(compiled);
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log("ok -", name); };
 
-t("a verified checkpoint is offered first, then export, then dismiss", () => {
-  assert.deepStrictEqual(m.offeredIntegrityRecoveryActions({ at: 1, elementCount: 12 }), ["restore", "export", "dismiss"]);
+t("a verified checkpoint is offered first, then export, then the read-only open, then dismiss", () => {
+  assert.deepStrictEqual(m.offeredIntegrityRecoveryActions({ at: 1, elementCount: 12 }), ["restore", "export", "quarantine", "dismiss"]);
 });
 
 t("with no checkpoint the restore option is absent, not disabled", () => {
   const actions = m.offeredIntegrityRecoveryActions(null);
-  assert.deepStrictEqual(actions, ["export", "dismiss"]);
+  assert.deepStrictEqual(actions, ["export", "quarantine", "dismiss"]);
   assert.ok(!actions.includes("restore"));
 });
 
@@ -40,7 +40,17 @@ t("export is always offered: the damaged record is never trapped", () => {
 });
 
 t("a checkpoint with zero elements still counts as a checkpoint", () => {
-  assert.deepStrictEqual(m.offeredIntegrityRecoveryActions({ at: 1, elementCount: 0 }), ["restore", "export", "dismiss"]);
+  assert.deepStrictEqual(m.offeredIntegrityRecoveryActions({ at: 1, elementCount: 0 }), ["restore", "export", "quarantine", "dismiss"]);
+});
+
+t("the read-only open is offered on both branches, always after the two safe ways", () => {
+  const withCp = m.offeredIntegrityRecoveryActions({ at: 1, elementCount: 3 });
+  const noCp = m.offeredIntegrityRecoveryActions(null);
+  assert.ok(withCp.includes("quarantine") && noCp.includes("quarantine"));
+  assert.ok(withCp.indexOf("quarantine") > withCp.indexOf("export"));
+  assert.ok(noCp.indexOf("quarantine") > noCp.indexOf("export"));
+  assert.strictEqual(withCp[withCp.length - 1], "dismiss");
+  assert.strictEqual(noCp[noCp.length - 1], "dismiss");
 });
 
 t("a label keeps no raw placeholder when the catalogue did not substitute", () => {
