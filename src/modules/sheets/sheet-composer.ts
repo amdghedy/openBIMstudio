@@ -113,9 +113,9 @@ async function viewportSvg(sheet: SheetDef, vp: SheetViewport, drawingBottomMm: 
         `</g>`,
       );
     }
-    captionTitle = viewTitleText(vp, view.name);
+    captionTitle = viewTitleText(vp, view.name, tf.scaleDenom);
   }
-  if (!captionTitle) captionTitle = viewTitleText(vp, vp.viewType || "View");
+  if (!captionTitle) captionTitle = viewTitleText(vp, vp.viewType || "View", scaleDenom);
 
   // Border + caption + scale bar (mirrors the PDF composer exactly)
   parts.push(

@@ -108,7 +108,7 @@ async function drawViewportOnPage(
   const sheetHMm = sizeMmH(sheet);
   const drawingBottomMm = sheetHMm - 6; // page margin
   const caption = viewportCaptionY(vp.y + vp.height, drawingBottomMm);
-  const captionTitle = viewTitleText(vp, view.name);
+  const captionTitle = viewTitleText(vp, view.name, scaleDenom);
   page.drawText(captionTitle, {
     x: vp.x * MM_TO_PT,
     y: pageH - caption.titleY * MM_TO_PT,

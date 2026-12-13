@@ -33,10 +33,24 @@ export function normalizeScaleText(scale: string | number | undefined): string {
 
 // ── view title caption ────────────────────────────────────────────────────
 
-/** Revit-style viewport caption: `Name · 1:100` below the viewport. */
-export function viewTitleText(vp: Pick<SheetViewport, "title" | "scale">, viewName: string): string {
+/**
+ * Revit-style viewport caption: `Name · 1:100` below the viewport.
+ *
+ * `drawnScaleDenom` is the scale the viewport is actually drawn at. A viewport
+ * that fits its content is not drawn at its declared scale, and the graphic
+ * scale bar below the caption is built from the drawn scale: captions that kept
+ * printing the declared number disagreed with the bar on the same sheet. When
+ * the two differ the caption states the drawn scale and marks it, so caption,
+ * bar and drawing all say one thing.
+ */
+export function viewTitleText(
+  vp: Pick<SheetViewport, "title" | "scale">, viewName: string, drawnScaleDenom?: number,
+): string {
   const name = (vp.title || viewName || "View").trim();
-  const scale = normalizeScaleText(vp.scale);
+  const declared = normalizeScaleText(vp.scale);
+  const drawn = normalizeScaleText(drawnScaleDenom);
+  if (drawn && declared && drawn !== declared) return `${name} · ${drawn} (fitted)`;
+  const scale = declared || drawn;
   return scale ? `${name} · ${scale}` : name;
 }
 
