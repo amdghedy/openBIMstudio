@@ -133,3 +133,26 @@ test('an IFC drop on the landing is acknowledged and imports once when ready', a
     return [...colors].sort();
   }), { timeout: 30000 }).toEqual(expect.arrayContaining(['d8d4c6', '8a6b49']));
 });
+
+test('the wrapped Arabic plan toolbar leaves Close clickable at 1280px', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await page.addInitScript(() => localStorage.setItem('obs.locale', 'ar'));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-obs-home', 'ready', { timeout: 90000 });
+  await page.locator('#obs-hero-3d').click();
+  await expect(page.locator('.obs-home.is-open')).toHaveCount(0);
+  await page.getByRole('button', { name: 'ملف', exact: true }).click();
+  await page.getByRole('button', { name: 'مسقط أفقي', exact: true }).click();
+  const plan = page.locator('.obs-plan-overlay');
+  await expect(plan).toBeVisible();
+  await page.getByRole('button', { name: 'معماري', exact: true }).click();
+  await page.locator('.obs-ribbon__strip').getByRole('button', { name: 'جدار', exact: true }).click();
+  const header = plan.locator(':scope > div').first();
+  const close = header.getByRole('button', { name: /إغلاق/ });
+  await expect(close).toBeInViewport();
+  const fits = await header.evaluate((el) => el.scrollWidth <= el.clientWidth);
+  expect(fits).toBe(true);
+  await close.click({ timeout: 5000 });
+  await expect(plan).toBeHidden();
+});
