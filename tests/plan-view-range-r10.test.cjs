@@ -175,9 +175,15 @@ pin("adapter: beyond segments route to the below layer", /seg\.kind === "below" 
 pin("panel: Beyond style in the main-canvas STYLE table", /beyond:\s+\{ stroke: "#c3c8d0", width: 0\.4, dash: "2 5" \}/, panel);
 pin("panel: Revit defaults Top 2.3 / View Depth 0", /let planViewRangeTop = 2\.3;\nlet planViewRangeDepth = 0;/, panel);
 pin("panel: main regenerate path passes the view-range offsets", /viewRangeTop: planViewRangeTop,\n\s+viewRangeBottom: planViewRangeBottom,\n\s+viewDepth: planViewRangeDepth,/, panel);
-t("store: all three seeded plan defaults are Revit's (Top 2.3, Bottom 0, Depth 0)", () => {
-  const hits = store.match(/topHeight: 2\.3, bottomDepth: 0, viewDepth: 0/g) ?? [];
-  assert.strictEqual(hits.length, 3, `expected 3 seeded defaults, found ${hits.length}`);
+t("store: every plan view it creates gets Revit's defaults (Top 2.3, Bottom 0, Depth 0)", () => {
+  // Named creators rather than a bare count: the seeds, createView, and the plan
+  // view a level gets on demand all have to agree on the same defaults.
+  for (const marker of ["function seedDefaultViews", "export function createView", "export function ensurePlanViewForLevel"]) {
+    const at = store.indexOf(marker);
+    assert.ok(at >= 0, `${marker} is missing from the view store`);
+    const body = store.slice(at, at + 2500);
+    assert.ok(/topHeight: 2\.3, bottomDepth: 0, viewDepth: 0/.test(body), `${marker} must use Revit's plan defaults`);
+  }
   assert.ok(!/topHeight: 2\.4, bottomDepth: 1\.2, viewDepth: 4\.0/.test(store), "old seed defaults still present");
 });
 
