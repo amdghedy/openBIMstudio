@@ -54,5 +54,28 @@ t("moving a wall keeps the dimension live, with no mark",()=>{
   assert.ok(!ents.filter(e=>e.kind==="text").some(e=>e.text===m.ORPHAN_DIM_TEXT));
 });
 
+// A linked-IFC plan has no authored elements: its dimension references point at
+// the synthetic walls the plan frame builds from its own cut segments. This is
+// the shape a reopened project carries (synth-46 / synth-97, x2-x1 = 7.825 m).
+const SYNTH_A={ id:"synth-46", type:"wall", name:"IFC segment", params:{ start:[0,6.1], end:[7.825,6.1], height:0, thickness:0.15 } };
+const SYNTH_B={ id:"synth-97", type:"wall", name:"IFC segment", params:{ start:[7.825,0], end:[7.825,6.1], height:0, thickness:0.15 } };
+const SAVED_DIM={
+  id:"d-saved", style:"linear", offsetMm:-12.25, x1:0, z1:6.1, x2:7.825, z2:6.1,
+  ref1:{ kind:"linear-cap", elementId:"synth-97", side:"start", t:0, n:0 },
+  ref2:{ kind:"linear-cap", elementId:"synth-46", side:"end", t:1, n:0 },
+};
+t("a dimension saved against a synthetic plan segment is live when the plan's own elements resolve it",()=>{
+  assert.strictEqual(m.planDimOrphaned(SAVED_DIM,[SYNTH_A,SYNTH_B]),false);
+  const ents=m.planAnnotationEntities({dims:[SAVED_DIM],tags:[],notes:[],callouts:[],elements:[SYNTH_A,SYNTH_B]},"plan-x",100,[SYNTH_A,SYNTH_B]);
+  const text=ents.filter(e=>e.kind==="text").map(e=>e.text);
+  assert.ok(text.some(v=>/^\d+$/.test(v)),"expected a numeric label, got "+JSON.stringify(text));
+  assert.ok(!text.includes(m.ORPHAN_DIM_TEXT),"a live dimension must not print the orphan mark");
+});
+t("the same saved dimension is what an empty element set used to produce: a false orphan mark",()=>{
+  // The panel used to resolve against authoredCache, which is empty for a
+  // linked-IFC-only model, so a reopen marked every such dimension orphaned.
+  assert.strictEqual(m.planDimOrphaned(SAVED_DIM,[]),true);
+});
+
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`);
 if(fail) process.exit(1);

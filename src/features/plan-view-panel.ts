@@ -1108,9 +1108,23 @@ function capturePlanDimensionRef(point: {x:number;z:number}): PlanDimensionRef |
   return findDimensionBoundary(point)?.ref;
 }
 
+/**
+ * The element set a stored plan-dimension reference resolves against.
+ *
+ * Placement picks references against getPlanSnapElements() (authored elements,
+ * else the synthetic walls the plan frame builds from its own cut segments).
+ * Resolution has to read that same set: on a linked-IFC-only project there are
+ * no authored elements, so resolving against authoredCache alone left every
+ * dimension that was placed against a synthetic segment unresolved after a
+ * reopen, and #743 then marked a live dimension as orphaned.
+ */
+function planDimResolveElements(): any[] {
+  return getPlanSnapElements();
+}
+
 function resolvePlanDimensionRef(ref?: PlanDimensionRef): {x:number;z:number} | null {
   // One implementation, shared with the sheet: resolvePlanRef in plan-dim-geometry.
-  return resolvePlanRef(ref as any, authoredCache as any[]);
+  return resolvePlanRef(ref as any, planDimResolveElements());
 }
 
 /** Dimension every column and wall: X and Y chains `offset` away from the model, plus overall rows. */
@@ -1120,9 +1134,9 @@ let planAutoPick: { p1?: { x: number; z: number; ref?: PlanDimensionRef }; p2?: 
 function finishAutoRange(linePos?: number): void {
   const pk = planAutoPick;
   if (!pk?.p1 || !pk.p2 || !pk.axis) return;
-  const auth: any = (ctx.features as any).authoring;
-  const els: any[] = (auth?.getElements?.() ?? authoredCache) as any[];
-  authoredCache = els;
+  // Placement set, not the authored store: a linked-IFC plan has no authored
+  // elements, so reading only that found nothing to dimension.
+  const els: any[] = getPlanSnapElements();
   const res = buildRangeDimension(els, { axis: pk.axis, p1: pk.p1 as any, p2: pk.p2 as any, linePos, offset: 0.5, stack: 0.5 });
   planAutoPick = null;
   if (!res.length) { footerStatus("Auto Dimension: nothing between those edges - pick the first edge again"); return; }
@@ -1169,9 +1183,7 @@ async function runAutoDimension(): Promise<void> {
     if (raw == null) return;
     const cm = parseFloat(raw);
     if (!Number.isFinite(cm) || cm < 0) { footerStatus("Auto Dimension: invalid distance"); return; }
-    const auth: any = (ctx.features as any).authoring;
-    const els: any[] = (auth?.getElements?.() ?? authoredCache) as any[];
-    authoredCache = els;
+    const els: any[] = getPlanSnapElements();
     const res = buildAutoDimensions(els, { offset: cm / 100, stack: cm / 100, categories: ["column", "wall"] });
     if (!res.length) { footerStatus("Auto Dimension: no columns or walls found"); return; }
     const beforeSnap = dimSnapshot();
@@ -1697,12 +1709,13 @@ try {
 } catch { /* */ }
 
 function resolvedDimPoints(d: PlanDimension): { p1: { x: number; z: number }; p2: { x: number; z: number } } {
-  // Shared with the sheet so both resolve the same reference to the same point.
-  return planDimPoints(d as any, authoredCache as any[]);
+  // Shared with the sheet so both resolve the same reference to the same point,
+  // against the element set the dimension was placed on.
+  return planDimPoints(d as any, planDimResolveElements());
 }
 function dimEndsFor(d: PlanDimension) {
   // Shared with the sheet, so a dimension cannot land differently on its sheet.
-  return planDimLineEnds(d as any, authoredCache as any[], planViewScale, DIM_OFFSET_MM);
+  return planDimLineEnds(d as any, planDimResolveElements(), planViewScale, DIM_OFFSET_MM);
 }
 function worldPerPixel(): number {
   const rect = canvasWrap.getBoundingClientRect();
@@ -1821,6 +1834,10 @@ const planCallouts: PlanCallout[] = [];
 // drawn here is drawn there too, from the same geometry functions.
 setPlanAnnotationProvider(() => ({
   dims: planDims as any, tags: planTags as any, notes: planNotes as any, callouts: planCallouts as any,
+  // The sheet and the PDF resolve a stored reference against this set. It has
+  // to be the placement set (authored elements, else the plan frame's synthetic
+  // walls), not the authored store, which is empty on a linked-IFC-only project.
+  elements: getPlanSnapElements() as any,
 }));
 
 // ── Annotation editing: select / drag / edit / delete / undo / save ──
@@ -3630,7 +3647,7 @@ function renderPlan(plan: PlanView) {
     // it would otherwise draw a clean number for a distance to where the element
     // used to be. Mark it instead: amber, dashed, and "?" in place of the value,
     // the same mark the sheet and the PDF print.
-    const orphaned = planDimOrphaned(d as any, authoredCache as any[]);
+    const orphaned = planDimOrphaned(d as any, planDimResolveElements());
     const dimColor = orphaned ? ORPHAN_DIM_COLOR : dimStyle.color;
     let x1 = r1?.x ?? d.x1, z1 = r1?.z ?? d.z1, x2 = r2?.x ?? d.x2, z2 = r2?.z ?? d.z2;
     const axisDim = (d.axis && d.linePos != null) || !!d.fixedLine;

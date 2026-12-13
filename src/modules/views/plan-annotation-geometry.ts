@@ -122,6 +122,16 @@ export interface PlanAnnotationSet {
   tags: readonly PlanTagLike[];
   notes: readonly PlanNoteLike[];
   callouts: readonly PlanCalloutLike[];
+  /** The element set these records were placed against.
+   *
+   *  A dimension stores references into the elements it was picked on, and a
+   *  linked-IFC plan has no authored elements at all: its picks resolve to the
+   *  synthetic walls the plan frame builds from its own cut segments. The set
+   *  that resolved a reference at placement has to be the set that resolves it
+   *  later, or a saved dimension comes back looking orphaned. The provider
+   *  supplies it so the sheet and the PDF read the same elements as the canvas
+   *  instead of the authored store, which is empty for those models. */
+  elements?: readonly any[];
 }
 
 /**
