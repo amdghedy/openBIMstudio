@@ -367,7 +367,8 @@ inputRow.insertBefore(modeNote, inputTools);
 
 function attachmentLabel(a: ChatAttachment): string {
   const pages = `${a.pageCount} page${a.pageCount === 1 ? "" : "s"}`;
-  if (a.noText) return `${a.name} (${pages}, no text layer, not readable)`;
+  if (a.ocr) return `${a.name} (${pages}, read by OCR, ${a.ocrPages ?? 0} page${a.ocrPages === 1 ? "" : "s"}${a.truncated ? ", cut to fit" : ""})`;
+  if (a.noText) return `${a.name} (${pages}, no text layer, not readable${a.ocrError ? ", OCR failed" : ""})`;
   if (!a.text && a.chars === 0 && !a.noText) return `${a.name} (${pages})`;
   return `${a.name} (${pages}${a.truncated ? ", cut to fit" : ""})`;
 }
@@ -412,8 +413,9 @@ async function addPdfFiles(files: FileList | File[]): Promise<void> {
     attachBtn.disabled = true;
     attachBtn.textContent = "Reading PDF…";
     try {
-      const a = await readPdfAttachment(f);
-      if (a.noText) notify("warn", `${f.name} has no text layer (it looks scanned). There is no OCR here, so nothing can be read from it.`);
+      const a = await readPdfAttachment(f, undefined, (m) => { attachBtn.textContent = m; });
+      if (a.ocr) notify("info", `${f.name} has no text layer, so its first ${a.ocrPages} page${a.ocrPages === 1 ? "" : "s"} were read by OCR on this device. OCR can make mistakes: check any numbers.`);
+      else if (a.noText) notify("warn", `${f.name} has no text layer (it looks scanned)${a.ocrError ? `, and reading it by OCR on this device failed: ${a.ocrError}` : ""}, so nothing could be read from it.`);
       pendingAttachments.push(a);
     } catch (err) {
       notify("error", `Could not read ${f.name}: ${err instanceof Error ? err.message : String(err)}`);
