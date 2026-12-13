@@ -1711,12 +1711,13 @@ try {
 } catch { /* */ }
 
 function resolvedDimPoints(d: PlanDimension): { p1: { x: number; z: number }; p2: { x: number; z: number } } {
-  // Shared with the sheet so both resolve the same reference to the same point.
-  return planDimPoints(d as any, authoredCache as any[]);
+  // Shared with the sheet so both resolve the same reference to the same point,
+  // against the element set the dimension was placed on.
+  return planDimPoints(d as any, planDimResolveElements());
 }
 function dimEndsFor(d: PlanDimension) {
   // Shared with the sheet, so a dimension cannot land differently on its sheet.
-  return planDimLineEnds(d as any, authoredCache as any[], planViewScale, DIM_OFFSET_MM);
+  return planDimLineEnds(d as any, planDimResolveElements(), planViewScale, DIM_OFFSET_MM);
 }
 function worldPerPixel(): number {
   const rect = canvasWrap.getBoundingClientRect();
