@@ -48,6 +48,15 @@ function box(x0, z0, x1, z1, y0, y1) {
 const OPTS = { cutY: 1.2, bandLow: -1.2, bandHigh: 2.4 };
 
 // ── a wall box fills as one closed ring ──────────────────────────────────
+t("a space is never a cut solid, a wall is", () => {
+  assert.strictEqual(m.isNonConstructionCategory("IFCSPACE"), true, "a space");
+  assert.strictEqual(m.isNonConstructionCategory(" ifcspace "), true, "case and padding");
+  assert.strictEqual(m.isNonConstructionCategory("IFCOPENINGELEMENT"), true, "a void");
+  assert.strictEqual(m.isNonConstructionCategory("IFCWALLSTANDARDCASE"), false, "a wall");
+  assert.strictEqual(m.isNonConstructionCategory("IFCSLAB"), false, "a slab is construction, the cut plane decides");
+  assert.strictEqual(m.isNonConstructionCategory(""), false, "an unknown category is not excluded");
+});
+
 t("a 0.2 x 4 m wall cut at 1.2 m gives exactly one closed ring", () => {
   const r = m.fragmentCutFills(box(0, 0, 0.2, 4, 0, 3), OPTS);
   assert.strictEqual(r.fills.length, 1, `fills ${r.fills.length}`);
