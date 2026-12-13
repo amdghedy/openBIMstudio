@@ -160,7 +160,10 @@ export function buildAnnotationLayer(
   // Same geometry functions as the canvas, so the two cannot disagree.
   const planSet = planAnnotationSet();
   if (planSet) {
-    const planEntities = planAnnotationEntities(planSet, viewId, viewScale, elements);
+    // The plan's own records resolve against the set they were placed on, which
+    // for a linked-IFC-only project is the plan frame's synthetic walls, not the
+    // authored store this layer defaults to.
+    const planEntities = planAnnotationEntities(planSet, viewId, viewScale, planSet.elements ?? elements);
     for (const e of planEntities) entities.push(e);
     stats.planAnnotations = planEntities.length;
   }
