@@ -51,7 +51,7 @@ let restoringWorkPlanes = false;
  * them — they can no longer be silently declared saved.
  */
 let dirtyGeneration = 0;
-let saving = false;
+let saveInFlight: Promise<void> | undefined;
 /** Guards open/create transitions: hydration must never mark the document
  * dirty (a half-restored doc must not be autosaved). */
 let transitioning = false;
@@ -251,9 +251,22 @@ export async function saveProject(silent = false) {
     if (!silent) uiAlert("No project is open.");
     return;
   }
-  if (saving) return; // a write is already in flight; the generation check keeps newer edits dirty
-  saving = true;
+  // Join the write already in progress. Its journal can commit before the
+  // primary record is verified and the crash marker is cleared.
+  if (saveInFlight) return saveInFlight;
+  // Set the guard before the synchronous save-state listeners can re-enter.
+  const flight = Promise.resolve().then(() => writeProject(silent)).finally(() => {
+    saveInFlight = undefined;
+    notify();
+  });
+  saveInFlight = flight;
   setSaveState({ state: "saving", startedAt: Date.now() });
+  return flight;
+}
+
+async function writeProject(silent: boolean) {
+  // The caller has already checked that a project is open.
+  if (!current) return;
   try {
     current.elements = serializeKind("authored") as AuthoredElement[];
     try {
@@ -527,9 +540,6 @@ export async function saveProject(silent = false) {
         : `Autosave failed: ${message}`);
     }
     try { window.dispatchEvent(new CustomEvent("obs:save-failed", { detail: { message, quota, silent } })); } catch { /* */ }
-  } finally {
-    saving = false;
-    notify();
   }
 }
 
