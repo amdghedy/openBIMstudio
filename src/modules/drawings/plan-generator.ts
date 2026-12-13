@@ -44,16 +44,6 @@ import {
 } from "./plan-view-range";
 import { applyCropToPlanGeometry } from "./plan-crop";
 import { dropSegmentsInsideFills, fragmentCutFills, isNonConstructionCategory, joinOutlineSegments, projectedBoundaryEdges, triSetSignature } from "./plan-fragment-fill";
-import { getTree } from "../model-tree/tree";
-
-/** The IFC category the model tree holds for one item, or "" when it has none. */
-function categoryOfItem(modelId: string, itemId: number): string {
-  try {
-    return getTree(modelId)?.byLocalId.get(itemId)?.category ?? "";
-  } catch {
-    return "";
-  }
-}
 
 /** Storey height assumed for a linear element that declares none (an imported wall). */
 const DEFAULT_LINEAR_HEIGHT = 3;
@@ -180,6 +170,7 @@ export async function generatePlanView(
   let fragmentNoGeometry = 0;
   let fragmentApiGeometry = 0;
   let fragmentSpacesSkipped = 0;
+  let fragmentSpacesUnknown = 0;
   let fragmentSceneGeometry = 0;
   let fragmentInteriorEdges = 0;
   let fragmentCoveredEdges = 0;
@@ -197,6 +188,33 @@ export async function generatePlanView(
     } catch {
       continue;
     }
+
+    // Volumes, not construction: the fragments model knows its categories
+    // directly, and that is the source the model tree itself builds from. The
+    // tree is not reliable here because it is refreshed on its own schedule —
+    // asking it at plan time skipped 5 of duplex-a's 21 spaces and left the
+    // rest filling the plate.
+    const nonConstructionIds = new Set<number>();
+    let categoriesKnown = false;
+    try {
+      const byCategory = await (model as any).getItemsOfCategories?.([
+        /^IFCSPACE$/i, /^IFCSPATIALZONE$/i, /^IFCOPENINGELEMENT$/i,
+      ]);
+      if (byCategory) {
+        categoriesKnown = true;
+        for (const [category, list] of Object.entries(byCategory)) {
+          if (!isNonConstructionCategory(category)) continue;
+          for (const id of (list as number[]) ?? []) nonConstructionIds.add(id);
+        }
+      }
+    } catch {
+      categoriesKnown = false;
+    }
+    // The model is the only source of truth here. There is deliberately no
+    // per-item fallback: the model tree holds a partial answer while it
+    // refreshes, and a fallback that silently wins on some models is worse than
+    // a counted unknown. When the model cannot answer, the count says so.
+    if (!categoriesKnown) fragmentSpacesUnknown++;
 
     try {
       model.object.updateMatrixWorld(true);
@@ -230,7 +248,7 @@ export async function generatePlanView(
       // coverings at all yet still filled. Nothing a space contributes belongs
       // in a plan drawing, so it is skipped before any geometry is read, for
       // its fills and for its outlines alike.
-      if (isNonConstructionCategory(categoryOfItem(String(modelId), ids[i]))) {
+      if (nonConstructionIds.has(ids[i])) {
         fragmentSpacesSkipped++;
         continue;
       }
@@ -432,6 +450,7 @@ export async function generatePlanView(
       fragmentNoGeometry,
       fragmentApiGeometry,
       fragmentSpacesSkipped,
+      fragmentSpacesUnknown,
       fragmentSceneGeometry,
       fragmentInteriorEdges,
       fragmentCoveredEdges,
