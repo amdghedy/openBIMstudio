@@ -13,6 +13,8 @@
 import { getElements, getGrids, getLevels } from "../../features/authoring";
 import type { AuthoredElement } from "../projects/types";
 import { getDimensions, getTags, getNotes, getCallouts } from "./annotations";
+import { planAnnotationEntities } from "./plan-annotation-geometry";
+import { planAnnotationSet } from "./plan-annotation-source";
 import { resolveDimension } from "./dimension-engine";
 import { resolveTag } from "./tag-engine";
 import type { SceneEntity } from "./scene";
@@ -32,6 +34,8 @@ export interface AnnotationStats {
   tagsInvalid: number;
   notes: number;
   callouts: number;
+  /** Entities projected from the plan workspace's own annotation records. */
+  planAnnotations?: number;
 }
 
 export interface AnnotationLayerResult {
@@ -148,6 +152,17 @@ export function buildAnnotationLayer(
       rotation: 0,
       color: callout.color,
     });
+  }
+
+  // The plan workspace's own annotations, drawn from the records it owns.
+  // Without this the canvas showed a dimension the sheet never did: the sheet
+  // read only the canonical store, which the plan canvas does not write to.
+  // Same geometry functions as the canvas, so the two cannot disagree.
+  const planSet = planAnnotationSet();
+  if (planSet) {
+    const planEntities = planAnnotationEntities(planSet, viewId, viewScale, elements);
+    for (const e of planEntities) entities.push(e);
+    stats.planAnnotations = planEntities.length;
   }
 
   // Revision clouds bound to this view (or unassigned): scalloped closed
