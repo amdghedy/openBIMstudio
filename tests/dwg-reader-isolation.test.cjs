@@ -38,6 +38,9 @@ const FIXTURES = path.join(__dirname, "fixtures");
 /* Windows symlink/junction.                                           */
 /* ------------------------------------------------------------------ */
 const OUT = fs.mkdtempSync(path.join(ROOT, ".dwg-iso-"));
+// The scratch compile output must not outlive the run: a plain `git add -A`
+// used to sweep these dumps into the index.
+process.on("exit", () => { try { fs.rmSync(OUT, { recursive: true, force: true }); } catch { /* best effort */ } });
 fs.writeFileSync(path.join(OUT, "package.json"), JSON.stringify({ type: "module" }));
 execSync(
   `npx tsc src/modules/cad-link/dwg-parse-core.ts src/modules/cad-link/dwg-reader-protocol.ts` +
