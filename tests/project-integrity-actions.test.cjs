@@ -43,4 +43,19 @@ t("a checkpoint with zero elements still counts as a checkpoint", () => {
   assert.deepStrictEqual(m.offeredIntegrityRecoveryActions({ at: 1, elementCount: 0 }), ["restore", "export", "dismiss"]);
 });
 
+t("a label keeps no raw placeholder when the catalogue did not substitute", () => {
+  const key = "Open the newest verified checkpoint (saved {when}, {count} elements) - the damaged record stays untouched.";
+  const filled = m.fillLabel(key, { when: "13/12/2026, 10:54:00", count: 169 });
+  assert.ok(!filled.includes("{when}"), "when placeholder left raw");
+  assert.ok(!filled.includes("{count}"), "count placeholder left raw");
+  assert.ok(filled.includes("169"));
+  assert.ok(filled.includes("13/12/2026"));
+});
+
+t("fillLabel leaves an already-substituted label alone", () => {
+  const once = m.fillLabel("saved {when}", { when: "today" });
+  assert.strictEqual(once, "saved today");
+  assert.strictEqual(m.fillLabel(once, { when: "today" }), "saved today");
+});
+
 console.log(`\n${n} tests passed`);

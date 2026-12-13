@@ -20,7 +20,7 @@
  */
 import { t } from "../core/i18n";
 import { fmtDateTime } from "../core/region";
-import { offeredIntegrityRecoveryActions, type IntegrityRecoveryAction } from "./project-integrity-actions";
+import { fillLabel, offeredIntegrityRecoveryActions, type IntegrityRecoveryAction } from "./project-integrity-actions";
 
 export type { IntegrityRecoveryAction };
 
@@ -112,11 +112,13 @@ export function showIntegrityRecoveryOffer(offer: IntegrityRecoveryOffer): Promi
       // "absent, not greyed" rule has a test that does not need a browser.
       const offered = offeredIntegrityRecoveryActions(offer.checkpoint);
       if (offered.includes("restore") && offer.checkpoint) {
+        const when = formatWhen(offer.checkpoint.at);
+        const count = offer.checkpoint.elementCount;
         button(
-          t("Open the newest verified checkpoint (saved {when}, {count} elements) - the damaged record stays untouched.", {
-            when: formatWhen(offer.checkpoint.at),
-            count: offer.checkpoint.elementCount,
-          }),
+          fillLabel(
+            t("Open the newest verified checkpoint (saved {when}, {count} elements) - the damaged record stays untouched.", { when, count }),
+            { when, count },
+          ),
           PRIMARY_CSS, "restore",
         );
       }
