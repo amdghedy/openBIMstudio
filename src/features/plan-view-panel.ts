@@ -1134,9 +1134,9 @@ let planAutoPick: { p1?: { x: number; z: number; ref?: PlanDimensionRef }; p2?: 
 function finishAutoRange(linePos?: number): void {
   const pk = planAutoPick;
   if (!pk?.p1 || !pk.p2 || !pk.axis) return;
-  const auth: any = (ctx.features as any).authoring;
-  const els: any[] = (auth?.getElements?.() ?? authoredCache) as any[];
-  authoredCache = els;
+  // Placement set, not the authored store: a linked-IFC plan has no authored
+  // elements, so reading only that found nothing to dimension.
+  const els: any[] = getPlanSnapElements();
   const res = buildRangeDimension(els, { axis: pk.axis, p1: pk.p1 as any, p2: pk.p2 as any, linePos, offset: 0.5, stack: 0.5 });
   planAutoPick = null;
   if (!res.length) { footerStatus("Auto Dimension: nothing between those edges - pick the first edge again"); return; }
@@ -1183,9 +1183,7 @@ async function runAutoDimension(): Promise<void> {
     if (raw == null) return;
     const cm = parseFloat(raw);
     if (!Number.isFinite(cm) || cm < 0) { footerStatus("Auto Dimension: invalid distance"); return; }
-    const auth: any = (ctx.features as any).authoring;
-    const els: any[] = (auth?.getElements?.() ?? authoredCache) as any[];
-    authoredCache = els;
+    const els: any[] = getPlanSnapElements();
     const res = buildAutoDimensions(els, { offset: cm / 100, stack: cm / 100, categories: ["column", "wall"] });
     if (!res.length) { footerStatus("Auto Dimension: no columns or walls found"); return; }
     const beforeSnap = dimSnapshot();
