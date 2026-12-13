@@ -79,7 +79,21 @@ export interface TransformSpec {
   scale?: [NumberRef, NumberRef, NumberRef];
 }
 
+/** Circular or polygon profile swept around a fixed axis. */
+export interface RevolveGeometrySpec {
+  kind: "revolve";
+  profile: ProfileSpec;
+  axis: "x" | "y" | "z";
+  angle: NumberRef;
+  /** Radial offset of the profile before revolution, in metres. */
+  radialOffset?: NumberRef;
+  segments?: number;
+  transform?: TransformSpec;
+  visibleWhen?: string;
+}
+
 export type FamilyGeometrySpec =
+  | RevolveGeometrySpec
   | { kind: "box"; w: NumberRef; d: NumberRef; h: NumberRef; transform?: TransformSpec }
   | { kind: "cylinder"; r: NumberRef; h: NumberRef; segments?: number; transform?: TransformSpec }
   | { kind: "extrusion"; profile: ProfileSpec; depth: NumberRef; holes?: ProfileSpec[]; transform?: TransformSpec }
@@ -128,6 +142,15 @@ export interface FamilyDefinition {
    * be reopened in the creator with its sourced / edited values intact.
    */
   creatorSpec?: Record<string, unknown>;
+  /**
+   * Set only for a creator family built from several catalogue sizes: each
+   * type's own product spec, keyed by type id. `creatorSpec` then holds the
+   * first size, and this map is what lets every type reopen at its own size
+   * with its own sheet source lines. Absent on one-size families.
+   */
+  creatorTypeSpecs?: Record<string, Record<string, unknown>>;
+  /** Per-type sheet source lines for the same multi-size family, keyed by type id. */
+  creatorTypeProv?: Record<string, Array<{ param: string; valueM: number; source: string }>>;
   parameters: FamilyParameter[];
   geometry: FamilyGeometrySpec;
   types: FamilyType[];

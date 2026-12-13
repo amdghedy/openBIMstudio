@@ -15,7 +15,6 @@ import type { Constraint } from "./constraint-graph";
 export type ExtendedGeometrySpec =
   | FamilyGeometrySpec
   | SweepSpec
-  | RevolveSpec
   | LoftSpec
   | VoidSpec
   | ConditionalSpec
@@ -31,15 +30,7 @@ export interface SweepSpec {
   visibleWhen?: string;
 }
 
-export interface RevolveSpec {
-  kind: "revolve";
-  profile: ProfileSpec;
-  axis: "x" | "y" | "z";
-  angle: NumberRef;
-  segments?: number;
-  transform?: TransformSpec;
-  visibleWhen?: string;
-}
+export type { RevolveGeometrySpec as RevolveSpec } from "./types";
 
 export interface LoftSpec {
   kind: "loft";

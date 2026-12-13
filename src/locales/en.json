@@ -389,7 +389,20 @@
       "inferred": "Control panel and manifolds follow the sheet and catalogue values. Motors, pump heads, valves, flanges, frame and posts are proportions chosen here, marked inferred in the parts list. Manifold length is not on the sheet.",
       "create": "Create from the table",
       "none": "No dimensions table was found.",
-      "needChoice": "Choose the type and the depth row first. Nothing is chosen for you."
+      "needChoice": "Choose the type and the depth row first. Nothing is chosen for you.",
+      "createAll": "Create family with all {n} sizes",
+      "needDepth": "Choose the depth row first. Nothing is chosen for you.",
+      "allNone": "No size on this sheet could be built. The reasons are listed below.",
+      "allResult": "Built one family with {n} sizes (types): {names}. Review it, then add it to the library.",
+      "allSkippedTitle": "{n} size(s) left out, because the sheet does not give what they need:",
+      "allEngine": "Size \"{label}\" did not build correctly: {message}. The family was not changed.",
+      "allFamilyDetail": "{n} parameters, {types} types",
+      "allEdited": "Editing a value rebuilds the family from the one size shown. The other sizes are not kept. Press the all-sizes button again to get them back."
+    },
+    "typePick": {
+      "label": "Size shown",
+      "help": "The preview, views, parameters, IFC and GLB follow the size chosen here.",
+      "noGeometry": "This size could not be built, so no IFC was written."
     }
   },
   "counts": {

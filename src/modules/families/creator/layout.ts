@@ -19,6 +19,7 @@ export interface ResolvedPart {
   cx: number; cy: number; cz: number;
   /** box: w (X), d (Z), h (Y). cylinder: r, h. */
   w: number; d: number; h: number; r: number;
+  centerlineR?: number;
 }
 
 function num(expr: string | undefined, values: Record<string, any>, what: string): number {
@@ -33,6 +34,7 @@ export function resolveParts(tpl: PartTemplate, values: Record<string, any>): Re
     id: p.id, name: p.name, shape: p.shape, points: p.shape === "prism" ? p.points : undefined, axis: p.shape === "cylinder" || p.shape === "bend" ? (p.axis ?? "y") : "y", basis: p.basis,
     cx: num(p.x, values, `${p.id}.x`), cy: num(p.y, values, `${p.id}.y`), cz: num(p.z, values, `${p.id}.z`),
     w: num(p.w, values, `${p.id}.w`), d: num(p.d, values, `${p.id}.d`),
+    centerlineR: p.centerlineR === undefined ? undefined : num(p.centerlineR, values, `${p.id}.centerlineR`),
     h: num(p.h, values, `${p.id}.h`), r: num(p.r, values, `${p.id}.r`),
   }));
 }
@@ -45,14 +47,14 @@ export function bendFrame(axis: "x" | "y" | "z"): { lx: [number, number, number]
 }
 
 /** World (engine axes) points on the elbow's outer skin, for bounds. Revolve about local Y, sweep from +Z toward +X. */
-export function bendSamplePoints(p: { cx: number; cy: number; cz: number; r: number; h: number; axis?: "x" | "y" | "z" }, steps = 48): Array<[number, number, number]> {
+export function bendSamplePoints(p: { cx: number; cy: number; cz: number; r: number; h: number; centerlineR?: number; axis?: "x" | "y" | "z" }, steps = 48): Array<[number, number, number]> {
   const f = bendFrame(p.axis ?? "y"), out: Array<[number, number, number]> = [];
   const ang = (p.h * Math.PI) / 180;
   for (let i = 0; i <= steps; i++) {
     const phi = (ang * i) / steps;
     for (let k = 0; k < 24; k++) {
       const t = (k / 24) * Math.PI * 2;
-      const rad = BEND_RATIO * p.r + p.r * Math.cos(t), y = p.r * Math.sin(t);
+      const rad = (p.centerlineR ?? BEND_RATIO * p.r) + p.r * Math.cos(t), y = p.r * Math.sin(t);
       const lx = rad * Math.sin(phi), ly = y, lz = rad * Math.cos(phi);
       out.push([
         p.cx + lx * f.lx[0] + ly * f.ly[0] + lz * f.lz[0],
