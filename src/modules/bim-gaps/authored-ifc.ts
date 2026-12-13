@@ -106,6 +106,36 @@ export interface IfcExportOptions {
   classifications?: IfcClassificationInput[];
   /** Map coordinate system for the model origin (IFC4: IfcProjectedCRS + IfcMapConversion). */
   georef?: Georef | null;
+  /** Authored MEP ports, one per stored connector, nested under their element. */
+  mepPorts?: IfcMepPortInput[];
+  /** Stored port-to-port edges. Written as IfcRelConnectsPorts between the ports
+   *  above, so the network can be rebuilt from the file by any consumer —
+   *  including this app's own importer. Omit both fields and the output is
+   *  byte-identical to an export of the same model without MEP data. */
+  mepConnections?: IfcMepConnectionInput[];
+}
+
+export interface IfcMepPortInput {
+  /** Stable id, used for the port's GlobalId. */
+  id: string;
+  /** Element the connector belongs to. */
+  elementId: string;
+  name?: string;
+  /** IfcDistributionPort PredefinedType (DUCT, PIPE, CABLE_TRAY, CONDUIT, …). */
+  predefinedType?: string;
+  /** SOURCE, SINK, SOURCEANDSINK or NOTDEFINED. */
+  flowDirection?: string;
+  /** IFC4 IfcDistributionPort.SystemType enum (DUCT, PIPING, …); ignored on IFC2X3. */
+  systemType?: string;
+  /** World-space port centre. Omitted means the port carries no placement. */
+  position?: [number, number, number];
+}
+
+export interface IfcMepConnectionInput {
+  id: string;
+  portAId: string;
+  portBId: string;
+  name?: string;
 }
 
 export interface IfcExportStats {
@@ -888,6 +918,45 @@ export function exportAuthoredToIfc(elementsIn: IfcElementInput[], opts: IfcExpo
   }
   for (const [mat, objs] of materialPending) {
     if (objs.length) f.add("IFCRELASSOCIATESMATERIAL", [S(guid("mat:" + mat)), ref(oh), "$", "$", L(objs.map(ref)), ref(mat)]);
+  }
+
+  /* MEP connectivity — one IfcDistributionPort per authored connector, nested
+   * under its element with IfcRelNests, then one IfcRelConnectsPorts per stored
+   * edge. Attribute order per vendored schema: IFC4 IfcDistributionPort
+   * (PredefinedType, FlowDirection, SystemType) after the object attributes;
+   * IFC2X3 has no PredefinedType and no SystemType. A port with no stored
+   * position carries no placement rather than a made-up origin. */
+  if (opts.mepPorts?.length) {
+    const portEntity = new Map<string, number>();
+    for (const port of opts.mepPorts) {
+      const owner = emitted.get(port.elementId);
+      if (!owner) {
+        stats.skipped.push({ id: port.id, type: "mep-port", reason: `host element ${port.elementId} not exported` });
+        continue;
+      }
+      try {
+        const pl = port.position ? ref(place(null, axisAt(port.position[0], port.position[1], port.position[2]))) : "$";
+        const attrs = v4
+          ? [S(guid("port:" + port.id)), ref(oh), S(port.name || port.id), "$", "$", pl, "$", `.${port.predefinedType || "NOTDEFINED"}.`, `.${port.flowDirection || "NOTDEFINED"}.`, port.systemType ? `.${port.systemType}.` : "$"]
+          : [S(guid("port:" + port.id)), ref(oh), S(port.name || port.id), "$", "$", pl, "$", `.${port.flowDirection || "NOTDEFINED"}.`];
+        const id = f.add("IFCDISTRIBUTIONPORT", attrs);
+        portEntity.set(port.id, id);
+        f.add("IFCRELNESTS", [S(guid("portnest:" + port.id)), ref(oh), "$", "$", ref(owner.id), L([ref(id)])]);
+        bump("IFCDISTRIBUTIONPORT");
+      } catch (e) {
+        stats.skipped.push({ id: port.id, type: "mep-port", reason: "exception: " + (e instanceof Error ? e.message : String(e)) });
+      }
+    }
+    for (const c of opts.mepConnections ?? []) {
+      const a = portEntity.get(c.portAId);
+      const b = portEntity.get(c.portBId);
+      if (a == null || b == null) {
+        stats.skipped.push({ id: c.id, type: "mep-connection", reason: "port not exported" });
+        continue;
+      }
+      f.add("IFCRELCONNECTSPORTS", [S(guid("ports:" + c.id)), ref(oh), c.name ? S(c.name) : "$", "$", ref(a), ref(b), "$"]);
+      bump("IFCRELCONNECTSPORTS");
+    }
   }
 
   /* classifications — IfcClassification + IfcClassificationReference +
