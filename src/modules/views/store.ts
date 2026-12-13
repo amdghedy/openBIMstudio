@@ -200,6 +200,16 @@ export function restoreViews(list: unknown): ViewsRestoreResult {
     good.push(v);
   }
   if (!good.length) {
+    // An explicitly empty list is a real answer: the project has no views, so
+    // the project's state wins and the browser's are cleared. Anything else
+    // (a list whose every entry was malformed) is not an answer, and the
+    // current views stay.
+    if (list.length === 0) {
+      views = [];
+      persist();
+      notify();
+      return { applied: true, count: 0, issues };
+    }
     return { applied: false, count: 0, issues: [...issues, "no usable views in the snapshot — kept the current views"] };
   }
   views = good;

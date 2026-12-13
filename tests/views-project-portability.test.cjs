@@ -60,11 +60,19 @@ t("restoring a project's views replaces the collection", () => {
 
 t("an unusable list never wipes the views the browser already has", () => {
   const before = store.listViews().map((v) => v.id);
-  for (const bad of [undefined, null, "nope", [], [null, 42, { name: "no id" }]]) {
+  for (const bad of [undefined, null, "nope", [null, 42, { name: "no id" }]]) {
     const res = store.restoreViews(bad);
     assert.strictEqual(res.applied, false, `should not apply: ${JSON.stringify(bad)}`);
     assert.deepStrictEqual(store.listViews().map((v) => v.id), before);
   }
+});
+
+t("an explicitly empty list is the project's answer and clears the views", () => {
+  const res = store.restoreViews([]);
+  assert.strictEqual(res.applied, true);
+  assert.strictEqual(res.count, 0);
+  assert.deepStrictEqual(res.issues, []);
+  assert.deepStrictEqual(store.listViews(), []);
 });
 
 t("a malformed entry is skipped and reported, the rest still loads", () => {
