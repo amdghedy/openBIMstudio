@@ -43,6 +43,12 @@ import {
   resolveUnderlayLevel,
 } from "../modules/views/plan-view-controls";
 import { ensurePlanViewForLevel, getView, reconcilePlanViews, updateView } from "../modules/views/store";
+import { viewTemplatesStore } from "../modules/view-templates/view-templates-store";
+import { resolveElementVisibility } from "../modules/view-templates/vg-apply";
+import { phasesStore } from "../modules/phases/phases";
+import { designOptionsStore } from "../modules/design-options/design-options";
+import type { PlanVisibility } from "../modules/drawings/plan-types";
+import type { AuthoredElement } from "../modules/projects/types";
 import { applyCropToPlanGeometry, resolvePlanCrop, rectToViewDefCrop, viewDefCropToRect } from "../modules/drawings/plan-crop";
 import { dropSegmentsInsideFills, fragmentCutFills, projectedBoundaryEdges } from "../modules/drawings/plan-fragment-fill";
 import { scopeBoxesForView } from "../modules/scope-box/scope-box";
@@ -4310,6 +4316,7 @@ async function createAuthoredLinear(x1: number, z1: number, x2: number, z2: numb
       const regionCut = planRegionCutPlaneAt(wsViewId, selected.elevation + cutHeight) ?? undefined;
       const regionTop = planRegionHighestCut(wsViewId);
       let plan = await generatePlanView({
+        visibility: planVisibilityFor(currentPlanCropViewId()),
         levelName: selected.name,
         levelElevation: selected.elevation,
         cutHeight,
@@ -6337,6 +6344,49 @@ function scheduleGeometryRetry(plan: PlanView): void {
   }, GEOMETRY_RETRY_DELAY_MS);
 }
 
+/**
+ * The view's Visibility/Graphics, in the shape the plan generator takes.
+ *
+ * The sheet path has always passed this (modules/views/generators/plan.ts); the
+ * workspace never did, so a category set to Projection - or hidden, or
+ * halftone, or given a colour - changed the sheet and the Views panel while the
+ * workspace kept drawing the model cut. The workspace is where the drawing is
+ * edited, so it has to draw the same view the sheet draws. With no template and
+ * no overrides this resolves to everything visible and nothing halftone, which
+ * is exactly what the workspace drew before.
+ */
+function planVisibilityFor(viewId: string): PlanVisibility | undefined {
+  try {
+    const def = getView(viewId);
+    const vg = viewTemplatesStore.getEffectiveVg(viewId, def?.templateId ?? null);
+    const cache = new Map<string, ReturnType<typeof resolveElementVisibility>>();
+    const res = (el: AuthoredElement) => {
+      let r = cache.get(el.id);
+      if (!r) {
+        r = resolveElementVisibility(el, vg, {
+          phaseVisible: (a) => phasesStore.isVisible(a),
+          designOptionVisible: (id) => designOptionsStore.isVisible(id),
+        });
+        cache.set(el.id, r);
+      }
+      return r;
+    };
+    return {
+      isVisible: (el: AuthoredElement) => res(el).visible,
+      halftone: (el: AuthoredElement) => res(el).halftone,
+      cut: (el: AuthoredElement) => res(el).cut !== "projection",
+      style: (el: AuthoredElement) => {
+        const r = res(el);
+        return r.lineColor || r.surfaceColor || r.lineWeight != null
+          ? { lineColor: r.lineColor ?? null, surfaceColor: r.surfaceColor ?? null, lineWeight: r.lineWeight ?? null }
+          : null;
+      },
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 async function regenerateNow() {
   if (generating) return;
   generating = true;
@@ -6379,6 +6429,8 @@ async function regenerateNow() {
     const regionCut = planRegionCutPlaneAt(regionViewId, selected.elevation + cutHeight) ?? undefined;
     const regionTopCut = planRegionHighestCut(regionViewId);
     let plan = await generatePlanView({
+      // The workspace draws the view the sheet draws: same Visibility/Graphics.
+      visibility: planVisibilityFor(currentPlanCropViewId()),
       levelName: selected.name,
       levelElevation: selected.elevation,
       cutHeight,
