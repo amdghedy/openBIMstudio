@@ -206,6 +206,28 @@ export function estimatePrincipalAngle(entities: DxfEntity[], sampleCap = 12000)
 }
 
 /** Axis-aligned bounds ignoring the farthest 2% of entity centres (outlier junk). */
+/**
+ * Bounds of everything the drawing contains, with no outlier rejection.
+ *
+ * This is what fit and the zoom floor use. robustEntityBounds below drops
+ * geometry whose centre sits beyond the 98th percentile distance from the
+ * median, which is right for a scale bar on a georeferenced file and wrong for
+ * navigation: a real drawing can hold two legitimate clusters (a site plan at
+ * grid coordinates and a detail block near the origin), and fitting to the
+ * trimmed bounds leaves the other cluster off screen with no way to reach it
+ * except blind panning.
+ */
+export function contentBounds(entities: DxfEntity[]): BBox | null {
+  let out: BBox | null = null;
+  for (const e of entities) {
+    const b = entityBBox(e);
+    if (!Number.isFinite(b.minX + b.maxX + b.minY + b.maxY)) continue;
+    if (b.maxX - b.minX > 1e15 || b.maxY - b.minY > 1e15) continue;
+    out = unionBBox(out, b);
+  }
+  return out;
+}
+
 export function robustEntityBounds(entities: DxfEntity[]): BBox | null {
   const centers: Pt[] = [];
   const boxes: BBox[] = [];

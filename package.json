@@ -185,6 +185,7 @@
     "test:print-text": "node tests/print-text-arabic.test.cjs",
     "test:dwg-polyline-bulge": "node tests/dwg-polyline-bulge.test.cjs",
     "test:cad-no-auto-rotate": "node tests/cad-no-auto-rotate.test.cjs",
+    "test:cad-fit-all-content": "node tests/cad-fit-all-content.test.cjs",
     "test:sheet-furniture": "node tests/sheet-furniture.test.cjs",
     "test:documentation-2d": "node tests/documentation-2d.test.cjs",
     "test:view-templates": "node tests/view-templates.test.cjs",

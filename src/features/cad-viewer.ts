@@ -1800,6 +1800,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   let ents: DxfEntity[] = [],
     idx: M.SpatialIndex | null = null,
     bounds: M.BBox | null = null;
+  /** What the first open fits to: the drawing's main cluster. */
+  let openFitBounds: M.BBox | null = null;
   let view: M.View = { cx: 0, cy: 0, scale: 1, w: 800, h: 600 };
   const history: M.View[] = [];
   let tool: Tool = "select";
@@ -4555,10 +4557,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const eb = M.entityBBox(e);
       if (Number.isFinite(eb.minX + eb.maxX + eb.minY + eb.maxY)) b = M.unionBBox(b, eb);
     }
-    try {
-      const rb = M.robustEntityBounds?.(ents);
-      if (rb) b = rb;
-    } catch { /* */ }
+    // Everything drawn decides the bounds, for the same reason as on open: a
+    // second cluster far from the median has to stay reachable.
+    const content = M.contentBounds?.(ents) ?? b;
+    b = content ?? b;
     bounds = b;
     if (layoutI < 0) {
       modelBounds = b;
@@ -8071,12 +8073,19 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         if (Number.isFinite(eb.minX + eb.maxX + eb.minY + eb.maxY)) b = M.unionBBox(b, eb);
       }
       if (!b && !doc.layouts?.length) throw new Error("The file has no drawable geometry");
-      // Robust extents: drop far outliers that explode the scale bar (georef junk)
-      try {
-        const rb = M.robustEntityBounds?.(modelEnts) ?? null;
-        if (rb) b = rb;
-      } catch { /* */ }
-      modelBounds = b ?? { minX: 0, minY: 0, maxX: 1, maxY: 1 };
+      // Fit and the zoom floor use the bounds of everything drawn, not trimmed
+      // bounds. robustEntityBounds (kept for the scale bar) drops geometry far
+      // from the median centre, and a real drawing can hold two legitimate
+      // clusters - a site plan at grid coordinates plus a detail block near the
+      // origin - so a fit to the trimmed box leaves the second cluster off
+      // screen and out of reach except by blind panning.
+      const content = M.contentBounds?.(modelEnts) ?? b;
+      modelBounds = content ?? b ?? { minX: 0, minY: 0, maxX: 1, maxY: 1 };
+      // The working view opens on the drawing's main cluster (the trimmed box),
+      // as the native viewer does, while bounds stay the whole drawing so the
+      // zoom percentage, the zoom floor and Zoom Extents are relative to
+      // everything drawn and the far cluster is one zoom-out away.
+      openFitBounds = M.robustEntityBounds?.(modelEnts) ?? modelBounds;
       modelIdx = M.buildIndex(modelEnts, modelBounds);
       layoutIdxCache.clear();
       hidden.clear();
@@ -8141,7 +8150,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         // First open, no saved session: fit the drawing as it is. No uprighting
         // here either — the view is turned only by an explicit command.
         uprightRot = 0;
-        if (bounds) view = M.fitView(bounds, view.w, view.h, 0.06, uprightRot);
+        const fitTo = openFitBounds ?? bounds;
+        if (fitTo) view = M.fitView(fitTo, view.w, view.h, 0.06, uprightRot);
         draw();
       }
       setTool("select");
