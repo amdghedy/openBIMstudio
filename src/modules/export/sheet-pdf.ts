@@ -19,7 +19,7 @@ import { generateScheduleScene } from "../views/generators/schedule";
 import { buildAnnotationLayer } from "../views/annotation-layer";
 import { emptyScene, type Scene2D } from "../views/scene";
 import { createPdfDocument, drawScene2DToPdf, MM_TO_PT, downloadPdf } from "./pdf";
-import { computeViewportTransform } from "../views/sheet-layout";
+import { computeViewportTransform, sceneWithAnnotationBounds } from "../views/sheet-layout";
 import { getSheetRevisions } from "../revisions/model";
 
 async function baseSceneForView(viewId: string): Promise<Scene2D> {
@@ -76,7 +76,12 @@ async function drawViewportOnPage(
   // scaleDenom from the scene bounds, so the view's declared scale is wrong
   // whenever they differ. Keep the SVG / live-panel / PDF paths identical.
   const base = await baseSceneForView(vp.viewId);
-  const tf = computeViewportTransform(vp, sheet, view, base);
+  // Frame against what the viewport draws, annotations included: a dimension
+  // or note outside the model outline used to fall outside the fitted viewBox
+  // and be clipped away, so the PDF showed a gap where the canvas shows a mark.
+  const probe = buildAnnotationLayer(vp.viewId, parseScale(vp.scale, view.scale));
+  const framing = sceneWithAnnotationBounds(base, probe.entities);
+  const tf = computeViewportTransform(vp, sheet, view, framing);
   const scaleDenom = tf.scaleDenom;
   const ann = buildAnnotationLayer(vp.viewId, scaleDenom);
   const scene: Scene2D = { ...base, layers: { ...base.layers, annotation: ann.entities } };

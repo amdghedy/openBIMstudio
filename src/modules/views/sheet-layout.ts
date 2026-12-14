@@ -9,7 +9,7 @@
 
 import type { SheetDef, SheetViewport } from "../projects/types";
 import type { ViewDef } from "./types";
-import type { Scene2D } from "./scene";
+import type { Scene2D, SceneEntity } from "./scene";
 
 export interface ViewportTransform {
   x: number;
@@ -44,6 +44,40 @@ function sceneExtents(scene: Scene2D): { cx: number; cz: number; w: number; h: n
     w,
     h,
   };
+}
+
+/**
+ * A scene whose bounds also cover the annotations it will draw.
+ *
+ * The viewport is fitted to the scene's bounds, and the annotation layer is
+ * built afterwards. A dimension or a note placed outside the model outline was
+ * therefore outside the fitted frame and the viewport clip cut it away: the
+ * canvas showed a mark the sheet and the PDF never printed. Framing against
+ * this scene keeps those marks inside the frame.
+ */
+export function sceneWithAnnotationBounds(
+  scene: Scene2D, entities: readonly SceneEntity[],
+): Scene2D {
+  const b = scene?.bounds;
+  if (!b || !entities.length) return scene;
+  let minX = Number(b.minX), maxX = Number(b.maxX);
+  let minZ = Number(b.minZ), maxZ = Number(b.maxZ);
+  const take = (x: number, z: number) => {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (z < minZ) minZ = z;
+    if (z > maxZ) maxZ = z;
+  };
+  for (const e of entities) {
+    if (e.kind === "line") { take(e.x1, e.z1); take(e.x2, e.z2); }
+    else if (e.kind === "text" || e.kind === "symbol") take(e.x, e.z);
+    else if (e.kind === "polyline") for (const [x, z] of e.points) take(x, z);
+    else if (e.kind === "hatch") for (const [x, z] of e.polygon) take(x, z);
+    else if (e.kind === "circle" || e.kind === "arc") { take(e.cx - e.r, e.cz - e.r); take(e.cx + e.r, e.cz + e.r); }
+  }
+  if (minX === Number(b.minX) && maxX === Number(b.maxX) && minZ === Number(b.minZ) && maxZ === Number(b.maxZ)) return scene;
+  return { ...scene, bounds: { ...(b as any), minX, minZ, maxX, maxZ } };
 }
 
 export function computeViewportTransform(

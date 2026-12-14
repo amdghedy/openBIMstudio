@@ -21,7 +21,7 @@ import { generateElevationScene } from "../views/generators/elevation";
 import { generateScheduleScene } from "../views/generators/schedule";
 import { renderSceneToSvg } from "../views/renderers/svg";
 import { buildAnnotationLayer } from "../views/annotation-layer";
-import { computeViewportTransform } from "../views/sheet-layout";
+import { computeViewportTransform, parseScale, sceneWithAnnotationBounds } from "../views/sheet-layout";
 import { emptyScene, type Scene2D } from "../views/scene";
 import type { SheetDef, SheetViewport } from "../projects/types";
 import {
@@ -91,7 +91,15 @@ async function viewportSvg(
     // the viewport actually shows), not the view's declared scale — a
     // content-fit viewport recomputes scaleDenom from the scene bounds.
     const base = await baseSceneForView(vp.viewId);
-    const tf = computeViewportTransform(vp, sheet, view, base);
+    // Frame the viewport against what it will actually draw, annotations
+    // included. A dimension or note placed outside the model outline was
+    // outside the fitted viewBox, so the clip cut it off and the sheet showed
+    // an empty space where the canvas shows a mark. The probe is built at the
+    // view's declared scale because the effective one is not known until the
+    // extents are.
+    const probe = buildAnnotationLayer(view.id, parseScale(vp.scale, view.scale));
+    const framing = sceneWithAnnotationBounds(base, probe.entities);
+    const tf = computeViewportTransform(vp, sheet, view, framing);
     scaleDenom = tf.scaleDenom;
     drawnScale = tf.scaleDenom;
     const ann = buildAnnotationLayer(view.id, scaleDenom);
