@@ -21,8 +21,8 @@ import type { SceneEntity } from "./scene";
 import { paperToWorld } from "./scene";
 import { viewTemplatesStore } from "../view-templates/view-templates-store";
 import { annotationsVisible } from "../view-templates/vg-apply";
-import { listCloudsVisibleInView } from "../revisions/model";
-import { cloudPolygonToPolyline } from "../revisions/cloud-renderer";
+import { listAllRevisions, listCloudsVisibleInView } from "../revisions/model";
+import { cloudPolygonToPolyline, revisionDeltaTag } from "../revisions/cloud-renderer";
 
 /** Revision-cloud stroke (red) — matches the SVG cloud renderer. */
 const CLOUD_COLOR = "#ef4444";
@@ -168,10 +168,13 @@ export function buildAnnotationLayer(
     stats.planAnnotations = planEntities.length;
   }
 
-  // Revision clouds bound to this view (or unassigned): scalloped closed
-  // polylines in revision red. Because this layer feeds the Views-panel
-  // plan SVG, the sheet SVG composer and the sheet PDF alike, one wiring
-  // point renders clouds on all three documentation surfaces.
+  // Revision clouds bound to this exact view: scalloped closed
+  // polylines in revision red, each with its delta tag showing the
+  // revision sequence. Because this layer feeds the Views-panel plan
+  // SVG, the sheet SVG composer and the sheet PDF alike, one wiring
+  // point renders clouds on all three documentation surfaces — and a
+  // cloud bound to another view (or to no view) renders on none.
+  const revisionById = new Map(listAllRevisions().map((r) => [r.id, r]));
   for (const cloud of listCloudsVisibleInView(viewId)) {
     const pts = cloudPolygonToPolyline(cloud.points, paperToWorld(2.5, viewScale));
     if (pts.length < 3) continue;
@@ -181,6 +184,27 @@ export function buildAnnotationLayer(
       closed: true,
       stroke: { color: CLOUD_COLOR, widthPt: 0.25, dash: null },
     });
+    const revision = revisionById.get(cloud.revisionId);
+    const tag = revisionDeltaTag(cloud.points, paperToWorld(7, viewScale));
+    if (revision && tag) {
+      entities.push({
+        kind: "polyline",
+        points: tag.triangle,
+        closed: true,
+        stroke: { color: CLOUD_COLOR, widthPt: 0.35, dash: null },
+        fill: { color: "#ffffff", opacity: 1 },
+      });
+      entities.push({
+        kind: "text",
+        x: tag.center[0],
+        z: tag.center[1] - paperToWorld(0.6, viewScale),
+        text: String(revision.sequence),
+        anchor: "middle",
+        sizePt: 3.2,
+        rotation: 0,
+        color: CLOUD_COLOR,
+      });
+    }
   }
 
   return { entities, stats };

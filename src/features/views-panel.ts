@@ -23,6 +23,7 @@ import { buildAnnotationLayer } from "../modules/views/annotation-layer";
 import { toolState, type ActiveTool } from "../modules/views/tools";
 import { attachAnnotationInteractions } from "../modules/views/annotation-interactions";
 import { bootAnnotationStore, onAnnotationChange } from "../modules/views/annotation-store";
+import { onRevisionStoreChange } from "../modules/revisions/model";
 import { makeDockable, type DockHandle } from "./dockable";
 import { uiAlert } from "../core/notify";
 
@@ -230,6 +231,7 @@ export function setupViewsPanel(): void {
 
   onViewsChange(() => { if (visible) render(); });
   onAnnotationChange(() => { if (visible) void renderCurrent(); });
+  onRevisionStoreChange(() => { if (visible) void renderCurrent(); });
   // VG dialog saves (template applied / local overrides changed) re-render
   // the affected view. Without this the dialog's obs:vg-changed event had
   // no listener and the plan kept showing the old graphics until the next

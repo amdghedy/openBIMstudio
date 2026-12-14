@@ -22,6 +22,7 @@ import { createPdfDocument, drawScene2DToPdf, MM_TO_PT, downloadPdf } from "./pd
 import { computeViewportTransform } from "../views/sheet-layout";
 import { getSheetRevisions } from "../revisions/model";
 import { createPlotTextRenderer, loadPlotFont, type PlotTextRenderer } from "./print-text";
+import { getNorthState } from "../north/north";
 
 async function baseSceneForView(viewId: string): Promise<Scene2D> {
   const v = getView(viewId);
@@ -250,12 +251,13 @@ function drawTitleblock(
 }
 
 /** North arrow at the sheet's top-right (inside the border, skipped on viewport collision). */
-function drawNorthArrow(page: PDFPage, sheet: SheetDef, sizeMm: { w: number; h: number }, bold: PDFFont, plotText: PlotTextRenderer): void {
+export function drawNorthArrow(page: PDFPage, sheet: SheetDef, sizeMm: { w: number; h: number }, bold: PDFFont, plotText: PlotTextRenderer): void {
   const r = 8;
   const margin = 6;
-  const na = northArrowPlacement(sizeMm.w, sizeMm.h, margin, r, sheet.viewports);
+  const trueNorthAngle = getNorthState().trueNorthAngle;
+  const na = northArrowPlacement(sizeMm.w, sizeMm.h, margin, r, sheet.viewports, trueNorthAngle);
   if (!na.visible) return;
-  const g = northArrowGeometry(r);
+  const g = northArrowGeometry(r, trueNorthAngle);
   const pt = (p: [number, number]) => ({
     x: (na.cx + p[0]) * MM_TO_PT,
     y: (sizeMm.h - na.cy - p[1]) * MM_TO_PT, // geometry y-negative = north/up
@@ -283,8 +285,10 @@ function drawNorthArrow(page: PDFPage, sheet: SheetDef, sizeMm: { w: number; h: 
   const nSize = 5;
   const nW = plotText.width(nText, nSize, bold);
   plotText.draw(page, nText, {
-    x: na.cx * MM_TO_PT - nW / 2,
-    y: (sizeMm.h - (na.cy - r - 1.2)) * MM_TO_PT,
+    x: (na.cx + g.labelPos[0]) * MM_TO_PT - nW / 2,
+    // labelPos is the glyph centre in top-down sheet mm; PDF text y is a
+    // bottom-up baseline, hence the flip and the 0.35em centre offset.
+    y: (sizeMm.h - (na.cy + g.labelPos[1])) * MM_TO_PT - nSize * 0.35,
     size: nSize,
     font: bold,
     color: rgb(0.06, 0.09, 0.16),

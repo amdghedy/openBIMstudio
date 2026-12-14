@@ -11,7 +11,7 @@
  */
 import * as THREE from "three";
 import { ctx } from "../../core/context";
-import { getElements } from "../../features/authoring";
+import { getElements, getLevels } from "../../features/authoring";
 import { getElementTriangles } from "../clash/geometry";
 import { computeTakeoff, getRows as getTakeoffRows } from "../cost/quantities";
 import { computeLine } from "../cost/cost";
@@ -31,6 +31,8 @@ import {
   UNCODED_LABEL,
 } from "./schedule-classification";
 import { getAssignments, listSystems } from "../classification";
+import { authoredMatchesCategory } from "./schedule-category";
+import { roomsStore, type Room } from "../rooms/rooms";
 
 /* ═════════════════════════════════════════════════════════════════════════
    Geometry math (shared with quantities.ts)
@@ -101,29 +103,69 @@ function lookupTakeoff(key: string) {
 /* ═════════════════════════════════════════════════════════════════════════
    Authored rows
    ═════════════════════════════════════════════════════════════════════════ */
+/**
+ * Category membership lives in schedule-category.ts. The old inline map
+ * returned true for every category it did not know, so most catalog
+ * categories (Room Schedule included) listed the whole authored model.
+ * Unmapped now means empty, never everything.
+ */
 function matchesCategory(el: AuthoredElement, category: string | null): boolean {
-  if (!category) return true;
-  const c = category.toUpperCase();
-  const t = el.type.toUpperCase();
-  if (c === "IFCDOOR") return t === "DOOR";
-  if (c === "IFCWINDOW") return t === "WINDOW";
-  if (c === "IFCWALL") return t === "WALL";
-  if (c === "IFCSLAB") return t === "SLAB";
-  if (c === "IFCCOLUMN") return t === "COLUMN";
-  if (c === "IFCBEAM") return t === "BEAM";
-  if (c === "IFCMEMBER") return t === "BRACE" || t === "TRUSS";
-  if (c === "IFCFOOTING") return t === "FOOTING" || t === "STRIP";
-  if (c === "IFCDUCTSEGMENT") return t === "DUCT";
-  if (c === "IFCPIPESEGMENT") return t === "PIPE";
-  if (c === "IFCCABLECARRIERSEGMENT") return t === "CABLE-TRAY";
-  if (c === "IFCCONDUITSEGMENT") return t === "CONDUIT";
-  return true;
+  return authoredMatchesCategory(el, category);
+}
+
+/** Display name for a room's level; blank when the room has no level. */
+function roomLevelName(room: Room): string {
+  if (!room.levelId) return "";
+  const lvl = getLevels().find((l) => l.id === room.levelId);
+  if (lvl) return lvl.name;
+  // Fallback level ids (level-0, level-1, ...) when no datum levels exist.
+  const m = /^level-(\d+)$/.exec(room.levelId);
+  return m ? `Level ${m[1]}` : "";
+}
+
+/**
+ * Rooms live in the rooms store, not the authored element list, so a
+ * Room Schedule (IFCSPACE) — and an all-elements schedule — must read
+ * them from there. Without this the category fix alone would leave the
+ * Room Schedule honestly empty instead of listing the actual rooms.
+ */
+function roomRows(def: ScheduleDefinition): ScheduleRow[] {
+  if (def.category && def.category.toUpperCase() !== "IFCSPACE") return [];
+  try { roomsStore.boot(); } catch { /* store already booted */ }
+  const out: ScheduleRow[] = [];
+  for (const room of roomsStore.listRooms()) {
+    const level = roomLevelName(room);
+    if (def.levelName && level !== def.levelName) continue;
+    const row: ScheduleRow = {
+      id: `room:${room.id}`,
+      source: "authored",
+      values: {
+        mark: room.number,
+        number: room.number,
+        name: room.name,
+        type: "Room",
+        category: "SPACE",
+        level,
+        area: r3(room.area),
+        volume: r3(room.area * room.height),
+        perimeter: r3(room.perimeter),
+        height: r3(room.height),
+        department: room.department ?? "",
+        occupancy: room.occupancy ?? "",
+        count: 1,
+      },
+    };
+    if (def.useCostData) attachCost(row);
+    out.push(row);
+  }
+  return out;
 }
 
 function authoredRow(el: AuthoredElement, def: ScheduleDefinition): ScheduleRow {
   const p = el.params;
   const values: Record<string, string | number | null> = {
     mark: el.name,
+    number: String((el.properties as any)?.number ?? el.name),
     name: el.name,
     type: p.doorPanel || p.windowPanel ? `${el.type} (${p.doorPanel ?? p.windowPanel})` : el.type,
     level: levelNameForElevation(p.elevation),
@@ -262,11 +304,28 @@ export function clearIfcScheduleCache(): void {
   takeoffCacheAt = 0;
 }
 
+/**
+ * Imported IFC rows match their category exactly, plus the alias sets
+ * where the catalog name and the IFC class differ. The old prefix rule
+ * leaked (an IFCBUILDING schedule matched storeys and proxies because
+ * their class names start with the wanted string).
+ */
+const IFC_CATEGORY_ALIASES: Record<string, string[]> = {
+  IFCWALL: ["IFCWALL", "IFCWALLSTANDARDCASE"],
+  IFCWALLSTANDARDCASE: ["IFCWALL", "IFCWALLSTANDARDCASE"],
+  IFCCEILING: ["IFCCEILING", "IFCCOVERING"],
+  IFCFLOWSEGMENT: ["IFCFLOWSEGMENT", "IFCDUCTSEGMENT", "IFCPIPESEGMENT", "IFCCABLECARRIERSEGMENT", "IFCCONDUITSEGMENT"],
+  IFCFLOWFITTING: ["IFCFLOWFITTING", "IFCDUCTFITTING", "IFCPIPEFITTING", "IFCCABLECARRIERFITTING", "IFCCONDUITFITTING"],
+  IFCFLOWTERMINAL: ["IFCFLOWTERMINAL", "IFCAIRTERMINAL", "IFCSANITARYTERMINAL", "IFCFIRESUPPRESSIONTERMINAL"],
+  IFCFLOWMOVINGDEVICE: ["IFCFLOWMOVINGDEVICE", "IFCPUMP", "IFCFAN"],
+};
+
 function matchesIfcCategory(rawCat: string, wanted: string | null): boolean {
   if (!wanted) return true;
-  const w = wanted.toUpperCase();
-  const c = rawCat.toUpperCase();
-  return c === w || c.startsWith(w);
+  const w = wanted.trim().toUpperCase();
+  const c = rawCat.trim().toUpperCase();
+  const aliases = IFC_CATEGORY_ALIASES[w];
+  return aliases ? aliases.includes(c) : c === w;
 }
 
 async function ifcRows(def: ScheduleDefinition, signal?: { cancelled: boolean }): Promise<ScheduleRow[]> {
@@ -603,6 +662,9 @@ export async function runSchedule(
     if (def.useCostData) attachCost(row);
     authoredRows.push(row);
   }
+
+  // Rooms from the rooms store (IFCSPACE / all-elements schedules only).
+  for (const row of roomRows(def)) authoredRows.push(row);
 
   onProg({ phase: "Reading IFC elements", current: 1, total: 3 });
   const ifc = await ifcRows(def, opts.signal);

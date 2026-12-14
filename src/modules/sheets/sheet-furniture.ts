@@ -209,21 +209,41 @@ export function scaleBarSvg(xMm: number, baselineYMm: number, layout: ScaleBarLa
 
 export interface NorthArrowGeometry {
   r: number;
-  /** All points centered on (0,0), y negative = north/up. */
+  /** Clockwise degrees from sheet-up to true north. */
+  angleDeg: number;
+  /** All points centered on (0,0), in top-down sheet coordinates. */
   needleTip: [number, number];
   needleLeft: [number, number];
   needleRight: [number, number];
   southTip: [number, number];
+  /** Centre of the upright N glyph, just beyond the needle tip. */
+  labelPos: [number, number];
 }
 
-/** Classic two-triangle needle inside a circle of radius r. */
-export function northArrowGeometry(r: number): NorthArrowGeometry {
+/**
+ * Classic two-triangle needle inside a circle of radius r.
+ *
+ * Sheet plan scenes are drawn project-north-up, so true north sits
+ * `angleDeg` clockwise from sheet-up. Rotating in top-down sheet
+ * coordinates is the same transform as SVG rotate(angleDeg).
+ */
+export function northArrowGeometry(r: number, angleDeg = 0): NorthArrowGeometry {
+  const a = Number.isFinite(angleDeg) ? angleDeg : 0;
+  const rad = (a * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const rot = (p: [number, number]): [number, number] => [
+    p[0] * cos - p[1] * sin,
+    p[0] * sin + p[1] * cos,
+  ];
   return {
     r,
-    needleTip: [0, -r * 0.92],
-    needleLeft: [-r * 0.28, r * 0.3],
-    needleRight: [r * 0.28, r * 0.3],
-    southTip: [0, r * 0.62],
+    angleDeg: a,
+    needleTip: rot([0, -r * 0.92]),
+    needleLeft: rot([-r * 0.28, r * 0.3]),
+    needleRight: rot([r * 0.28, r * 0.3]),
+    southTip: rot([0, r * 0.62]),
+    labelPos: rot([0, -(r + 3)]),
   };
 }
 
@@ -241,14 +261,18 @@ export function northArrowPlacement(
   margin: number,
   r: number,
   viewports: SheetViewport[],
+  angleDeg = 0,
 ): NorthArrowPlacement {
   const cx = sheetW - margin - r - 2;
   const cy = margin + r + 3;
   const pad = 2;
-  const top = cy - r - 4; // includes the N label above the circle
-  const bottom = cy + r + pad;
-  const left = cx - r - pad;
-  const right = cx + r + pad;
+  const label = northArrowGeometry(r, angleDeg).labelPos;
+  // The N glyph travels with the needle, so reserve space on whichever
+  // side of the circle it lands (above at 0 degrees, below at 180).
+  const top = Math.min(cy - r - pad, cy + label[1] - 4);
+  const bottom = Math.max(cy + r + pad, cy + label[1] + 4);
+  const left = Math.min(cx - r - pad, cx + label[0] - 4);
+  const right = Math.max(cx + r + pad, cx + label[0] + 4);
   const overlaps = viewports.some(
     (v) => v.x < right && v.x + v.width > left && v.y < bottom && v.y + v.height > top,
   );
@@ -256,16 +280,23 @@ export function northArrowPlacement(
   return { cx, cy, visible: !overlaps };
 }
 
-export function northArrowSvg(cxMm: number, cyMm: number, rMm: number, stroke = "#0f172a"): string {
-  const g = northArrowGeometry(rMm);
+export function northArrowSvg(
+  cxMm: number,
+  cyMm: number,
+  rMm: number,
+  angleDeg = 0,
+  stroke = "#0f172a",
+): string {
+  const g = northArrowGeometry(rMm, angleDeg);
   const P = (p: [number, number]) => `${(cxMm + p[0]).toFixed(3)},${(cyMm + p[1]).toFixed(3)}`;
+  const fontSize = rMm * 0.62;
   return (
-    `<g class="north-arrow" pointer-events="none">` +
+    `<g class="north-arrow" data-north-angle="${g.angleDeg}" pointer-events="none">` +
     `<circle cx="${cxMm.toFixed(3)}" cy="${cyMm.toFixed(3)}" r="${rMm.toFixed(3)}" fill="none" stroke="${stroke}" stroke-width="0.5"/>` +
     `<polygon points="${P(g.needleTip)} ${P(g.needleLeft)} ${P(g.southTip)}" fill="${stroke}"/>` +
     `<polygon points="${P(g.needleTip)} ${P(g.needleRight)} ${P(g.southTip)}" fill="#ffffff" stroke="${stroke}" stroke-width="0.4"/>` +
-    `<text x="${cxMm.toFixed(3)}" y="${(cyMm - rMm - 1.2).toFixed(3)}" text-anchor="middle" ` +
-    `font-size="${(rMm * 0.62).toFixed(2)}" font-weight="700" fill="${stroke}" font-family="sans-serif">N</text>` +
+    `<text x="${(cxMm + g.labelPos[0]).toFixed(3)}" y="${(cyMm + g.labelPos[1] + fontSize * 0.35).toFixed(3)}" text-anchor="middle" ` +
+    `font-size="${fontSize.toFixed(2)}" font-weight="700" fill="${stroke}" font-family="sans-serif">N</text>` +
     `</g>`
   );
 }
