@@ -1199,7 +1199,14 @@ async function runAutoDimension(): Promise<void> {
     const cm = parseFloat(raw);
     if (!Number.isFinite(cm) || cm < 0) { footerStatus("Auto Dimension: invalid distance"); return; }
     const els: any[] = getPlanSnapElements();
-    const res = buildAutoDimensions(els, { offset: cm / 100, stack: cm / 100, categories: ["column", "wall"] });
+    // The label has to fit in the gap it measures, so the chain is built with
+    // the annotation text height it will print at: gaps too narrow for a
+    // readable number are left to the overall dimension, and the rows are
+    // spaced for two rows of text.
+    const res = buildAutoDimensions(els, {
+      offset: cm / 100, stack: cm / 100, categories: ["column", "wall"],
+      textHeight: paperMmToWorld(getDimensionStyle().textSize),
+    });
     if (!res.length) { footerStatus("Auto Dimension: no columns or walls found"); return; }
     const beforeSnap = dimSnapshot();
     for (let i = planDims.length - 1; i >= 0; i--) if (planDims[i].auto) planDims.splice(i, 1);
