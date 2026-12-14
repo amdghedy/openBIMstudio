@@ -197,6 +197,13 @@ export interface PlanGenerationOptions {
   crop?: PlanCrop | null;
   /** Optional per-view visibility (templates / VG). See PlanVisibility. */
   visibility?: PlanVisibility;
+  /**
+   * Plan regions: the cut plane elevation at a point, in metres above the
+   * datum. Absent = one cut plane for the whole view (every caller before plan
+   * regions behaves exactly as before). The generator resolves it at each
+   * element's anchor point, because it classifies one element at a time.
+   */
+  cutPlaneAt?: (x: number, z: number) => number;
   onProgress?: (p: { phase: string; current: number; total: number }) => void;
   signal?: { cancelled: boolean };
 }

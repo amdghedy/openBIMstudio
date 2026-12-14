@@ -16,6 +16,7 @@ import { mirrorScene } from "../mirror-scene";
 import { viewTemplatesStore } from "../../view-templates/view-templates-store";
 import { lineWeightToPt, resolveElementVisibility } from "../../view-templates/vg-apply";
 import { phasesStore } from "../../phases/phases";
+import { cutPlaneRegionsForView } from "../../filled-regions/types";
 import { designOptionsStore } from "../../design-options/design-options";
 
 function stroke(color: string, widthPt: number, dash: number[] | null = null): StrokeStyle {
@@ -40,6 +41,9 @@ const HALFTONE_STYLE = stroke("#9ca3af", 0.15, null);
 
 export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
   if (!def.plan) return emptyScene();
+  // Captured for the plan-region callback below: TypeScript does not carry the
+  // narrowing into a closure.
+  const planCfg = def.plan;
 
   // Per-view Visibility/Graphics: the view's effective VG (applied template
   // + local overrides) decides which elements draw and which draw halftone.
@@ -68,12 +72,40 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
     return r;
   };
 
+  // Plan regions: a closed outline that overrides the view's cut plane inside
+  // itself (Revit's Plan Region). Only regions carrying a cut plane count, so a
+  // filled or masking region still just draws.
+  const cutRegions = cutPlaneRegionsForView(def.id);
+  const cutPlaneAt = cutRegions.length
+    ? (x: number, z: number): number => {
+        // Region boundaries are [x, y] with y = -world Z (see Region2D).
+        for (const r of cutRegions) {
+          let inside = false;
+          const poly = r.boundary;
+          for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+            const xi = poly[i][0], yi = poly[i][1];
+            const xj = poly[j][0], yj = poly[j][1];
+            const crosses = (yi > -z) !== (yj > -z) && x < ((xj - xi) * (-z - yi)) / (yj - yi + 1e-12) + xi;
+            if (crosses) inside = !inside;
+          }
+          if (inside) return r.cutPlane;
+        }
+        return planCfg.levelElevation + planCfg.cutHeight;
+      }
+    : undefined;
+  // A region may cut higher than the view's own top; widen the band so those
+  // elements are not pre-filtered out before classification sees them.
+  const regionTop = cutRegions.length ? Math.max(...cutRegions.map((r) => r.cutPlane)) : 0;
+  const topHeight = cutRegions.length
+    ? Math.max(def.plan.topHeight, regionTop - def.plan.levelElevation)
+    : def.plan.topHeight;
+
   const planView: PlanView = await generatePlanView({
     levelName: def.name,
     levelElevation: def.plan.levelElevation,
     cutHeight: def.plan.cutHeight,
     cutDepth: def.plan.bottomDepth,
-    viewRangeTop: def.plan.topHeight,
+    viewRangeTop: topHeight,
     viewRangeBottom: def.plan.bottomDepth,
     viewDepth: def.plan.viewDepth,
     includeOverhead: true,
