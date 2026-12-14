@@ -8170,11 +8170,20 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         }
       }
       if (!restored) {
-        // First open, no saved session: fit the drawing as it is. No uprighting
-        // here either — the view is turned only by an explicit command.
+        // Frame the drawing. No uprighting here — the view is turned only by an
+        // explicit command or by the file's own rotation.
         uprightRot = 0;
         const fitTo = openFitBounds ?? bounds;
-        if (fitTo) view = M.fitView(fitTo, view.w, view.h, 0.06, uprightRot);
+        // The file's saved rotation still applies when we frame the drawing
+        // instead of using its stored centre and zoom: the native viewer shows
+        // the drawing turned by that angle, so dropping it here leaves the
+        // corridor diagonal on a file whose stored view is useless. Same sign as
+        // savedViewToView: the drawing turns the other way by the stored angle.
+        const fitTwist = ucsActive && doc.savedView?.twist && Math.abs(doc.savedView.twist % 360) > 0.01
+          ? doc.savedView.twist
+          : 0;
+        if (fitTo) view = M.fitView(fitTo, view.w, view.h, 0.06, fitTwist ? -fitTwist : 0);
+        if (fitTwist) logCmd(`Fitted the drawing, turned by the file's own saved rotation of ${fitTwist.toFixed(1)}°.`);
         draw();
       }
       setTool("select");
