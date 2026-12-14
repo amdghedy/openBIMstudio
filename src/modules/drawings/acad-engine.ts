@@ -585,11 +585,26 @@ function convertEntity(e: Any, cx: Ctx, depth: number, insertLayer: string | nul
         cx.skip(`${type} (<2 vertices)`);
         return [];
       }
-      // A7: the engine hands us vertices with bulges — keep them on the
-      // entity instead of tessellating here. (The DWG writer path goes
-      // through writeDxf, so the bulges round-trip to DWG as well.)
-      const points = verts.map((v) => pt(v));
-      const bulges = verts.map((v) => Number(Array.isArray(v) ? v[2] : v.bulge) || 0);
+      // The engine's vertex slots are not the same for every polyline type
+      // (cad-engine-rust/src/json.rs): LWPOLYLINE (write_lwpolyline) and
+      // POLYLINE2D (write_polyline2d) write [x, y, bulge], while POLYLINE3D
+      // and the legacy POLYLINE (write_polyline3d / write_legacy_polyline)
+      // write [x, y, z]. Reading slot 2 as a bulge for all four turned a
+      // vertex elevation into a bulge, and the renderer sweeps a bulge b as
+      // 4*atan(b): a 3D polyline at z=30 drew 352 degrees of arc per segment
+      // and a legacy polyline at z=0.5 drew 106, which is how a DWG of a
+      // straight run of pipe came in as giant arcs and circles while the same
+      // geometry as DXF (which reads group 42) drew correctly. Only the two
+      // types that carry a bulge get one, and only they take their Z from the
+      // entity elevation rather than from the bulge slot.
+      const carriesBulge = type === "LWPOLYLINE" || type === "POLYLINE2D";
+      const polyElev = Number(e.elevation ?? 0) || 0;
+      const points = carriesBulge
+        ? verts.map((v) => { const q = pt(v); return { x: q.x, y: q.y, z: polyElev }; })
+        : verts.map((v) => pt(v));
+      const bulges = carriesBulge
+        ? verts.map((v) => Number(Array.isArray(v) ? v[2] : v.bulge) || 0)
+        : [];
       const ent: DxfEntity = { ...c, type: "LWPOLYLINE", points, closed: e.closed === true };
       if (bulges.some((b) => b)) ent.bulges = bulges;
       // 2D-10: the engine emits the DXF group 43 constant width as
