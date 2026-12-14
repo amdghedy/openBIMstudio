@@ -1817,6 +1817,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     bounds: M.BBox | null = null;
   /** What the first open fits to: the drawing's main cluster. */
   let openFitBounds: M.BBox | null = null;
+  /** The view the drawing opened on, kept so Home can return to it exactly. */
+  let openedView: M.View | null = null;
   let view: M.View = { cx: 0, cy: 0, scale: 1, w: 800, h: 600 };
   const history: M.View[] = [];
   let tool: Tool = "select";
@@ -4539,11 +4541,21 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
    */
   function homeView() {
     const target = openFitBounds ?? bounds;
-    if (!target) return;
+    if (!target && !openedView) return;
     pushView();
-    uprightRot = 0;
-    view = M.fitView(target, view.w, view.h, 0.06, uprightRot);
+    // Home returns to the view the drawing opened on: the exact view, not a
+    // re-fit of the same box. Re-fitting loses the rotation (his corridor came
+    // up diagonal) and, since the open fits the geometry in view space, it also
+    // lands at a different scale than the frame the user started from.
+    if (openedView) {
+      uprightRot = openedView.rot ?? 0;
+      view = { ...openedView, w: view.w, h: view.h };
+    } else {
+      uprightRot = view.rot ?? uprightRot ?? 0;
+      view = M.fitView(target!, view.w, view.h, 0.06, uprightRot);
+    }
     draw();
+    updateStatus();
     logCmd("ViewCube: Home — the view the drawing opened on");
     scheduleSessionSave();
   }
@@ -4551,6 +4563,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   function zoomExtents() {
     if (!bounds) return;
     pushView();
+    // Zoom Extents keeps the view the user is looking through, rotation included.
+    uprightRot = view.rot ?? uprightRot ?? 0;
     view = M.fitView(bounds, view.w, view.h, 0.06, uprightRot);
     draw();
     logCmd("Command: _ZOOM _EXTENTS");
@@ -8232,6 +8246,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         if (fitTwist) logCmd(`Fitted the drawing, turned by the file's own saved rotation of ${fitTwist.toFixed(1)}°.`);
         draw();
       }
+      openedView = { ...view };
       setTool("select");
       showMeas();
 

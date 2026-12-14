@@ -17,7 +17,9 @@ t("Home fits the working view, not everything drawn", () => {
   const body = p.match(/function homeView\(\) \{[\s\S]*?\n  \}/);
   assert.ok(body, "homeView not found");
   assert.ok(body[0].includes("const target = openFitBounds ?? bounds;"), "Home must fit the working view");
-  assert.ok(body[0].includes("M.fitView(target,"), "Home must fit that target");
+  // Home now restores the exact view the open produced; the fit target is the
+  // fallback for a drawing opened before this was recorded.
+  assert.ok(/openedView|M\.fitView\(target!,/.test(body[0]), "Home must return to the opened view");
   assert.ok(!/fitView\(bounds,/.test(body[0]), "Home must not fit the whole content box");
 });
 
@@ -36,6 +38,32 @@ t("Zoom Extents still shows everything", () => {
 
 t("the tooltips say what the control does", () => {
   assert.ok(p.includes("Home — the view the drawing opened on"), "the tooltip must name the new behaviour");
+});
+
+
+t("Home keeps the view's rotation", () => {
+  const body = p.match(/function homeView\(\) \{[\s\S]*?\n  \}/);
+  assert.ok(body, "homeView not found");
+  assert.ok(/uprightRot = view\.rot \?\? uprightRot \?\? 0;/.test(body[0]),
+    "Home must keep the rotation the drawing is shown with, or a file with a saved twist comes up diagonal");
+  assert.ok(!/uprightRot = 0;/.test(body[0]), "Home must not reset the rotation to zero");
+});
+
+t("Zoom Extents keeps the view's rotation too", () => {
+  const body = p.match(/function zoomExtents\(\) \{[\s\S]*?\n  \}/);
+  assert.ok(body, "zoomExtents not found");
+  assert.ok(/uprightRot = view\.rot \?\? uprightRot \?\? 0;/.test(body[0]),
+    "Zoom Extents must fit in the rotation the user is looking through");
+});
+
+
+t("Home restores the view the open produced, not a re-fit of its box", () => {
+  const body = p.match(/function homeView\(\) \{[\s\S]*?\n  \}/);
+  assert.ok(body, "homeView not found");
+  assert.ok(/if \(openedView\) \{/.test(body[0]), "Home must restore the opened view when it has one");
+  assert.ok(/view = \{ \.\.\.openedView, w: view\.w, h: view\.h \};/.test(body[0]),
+    "Home must restore its centre, scale and rotation");
+  assert.ok(/openedView = \{ \.\.\.view \};/.test(p), "the open must record the view it produced");
 });
 
 console.log(`\ncad-viewcube-home: ${pass} passed, ${fail} failed`);
