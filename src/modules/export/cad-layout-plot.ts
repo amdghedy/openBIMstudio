@@ -389,7 +389,8 @@ export function drawCadLayoutOnPage(
   geom: CadLayoutPlotGeometry,
   regular: PDFFont,
   bold: PDFFont,
-  plotText: PlotTextRenderer,
+  /** Draws text in any script; without it a non-Latin label cannot be plotted. */
+  plotText?: PlotTextRenderer,
 ): void {
   for (const s of geom.segments) {
     page.drawLine({
@@ -401,7 +402,7 @@ export function drawCadLayoutOnPage(
   }
   for (const t of geom.texts) {
     const font = t.bold ? bold : regular;
-    const w = plotText.width(t.value, t.size, font);
+    const w = plotText ? plotText.width(t.value, t.size, font) : font.widthOfTextAtSize(t.value, t.size);
     // Anchor shift in the text's local frame (x along the text, y up
     // from the baseline). Cap height ~0.7 * size; descender ~0.25 * size.
     let dx = 0;
@@ -414,14 +415,16 @@ export function drawCadLayoutOnPage(
     const a = (t.rotation * Math.PI) / 180;
     const x = t.x * MM_TO_PT + dx * Math.cos(a) - dy * Math.sin(a);
     const y = t.y * MM_TO_PT + dx * Math.sin(a) + dy * Math.cos(a);
-    plotText.draw(page, t.value, {
+    const textOpts = {
       x,
       y,
       size: t.size,
       font,
       rotate: degrees(t.rotation),
       color: rgb(t.color.r, t.color.g, t.color.b),
-    });
+    };
+    if (plotText) plotText.draw(page, t.value, textOpts);
+    else page.drawText(t.value, textOpts);
   }
 }
 
