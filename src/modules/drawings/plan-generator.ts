@@ -287,7 +287,7 @@ export async function generatePlanView(
         // know the drawing is a set of footprints rather than a real plan.
         fragmentNoGeometry++;
         // Fallback — footprint of the bounding box
-        emitBoxFootprint(world, pushSeg, "cut");
+        emitBoxFootprint(world, pushSeg, "cut", String(ids[i]));
         continue;
       }
 
@@ -313,7 +313,10 @@ export async function generatePlanView(
       const cutFill = fragmentCutFills(tris, { cutY: cutElevation, bandLow, bandHigh });
       fragmentOpenChains += cutFill.openChains;
       if (cutFill.outline.length) {
-        for (const [x1, z1, x2, z2] of cutFill.outline) pushSeg({ x1, z1, x2, z2, kind: "cut" });
+        // The element id goes on the line, not only on the fill: the plan's
+        // synthetic pick targets are built from these segments, and a segment
+        // without a source can only be named by its slot in the list.
+        for (const [x1, z1, x2, z2] of cutFill.outline) pushSeg({ x1, z1, x2, z2, kind: "cut", source: String(ids[i]) });
         const cutStyle = pocheStyleFor("wall");
         for (const points of cutFill.fills) {
           pushFill({ points, color: cutStyle.color, pattern: cutStyle.pattern, source: String(ids[i]) });
@@ -346,7 +349,7 @@ export async function generatePlanView(
         if (edgeSeen.has(k)) continue;
         edgeSeen.add(k);
         fragmentEdgeCount++;
-        pushSeg({ x1: e.x1, z1: e.z1, x2: e.x2, z2: e.z2, kind: "cut" });
+        pushSeg({ x1: e.x1, z1: e.z1, x2: e.x2, z2: e.z2, kind: "cut", source: String(ids[i]) });
       }
     }
     await new Promise((r) => setTimeout(r, 0));
@@ -1035,12 +1038,13 @@ function emitBoxFootprint(
   box: THREE.Box3,
   push: (s: PlanSegment) => void,
   kind: "cut" | "overhead" | "below",
+  source?: string,
 ): void {
   const minX = box.min.x, minZ = box.min.z, maxX = box.max.x, maxZ = box.max.z;
-  push({ x1: minX, z1: minZ, x2: maxX, z2: minZ, kind });
-  push({ x1: maxX, z1: minZ, x2: maxX, z2: maxZ, kind });
-  push({ x1: maxX, z1: maxZ, x2: minX, z2: maxZ, kind });
-  push({ x1: minX, z1: maxZ, x2: minX, z2: minZ, kind });
+  push({ x1: minX, z1: minZ, x2: maxX, z2: minZ, kind, source });
+  push({ x1: maxX, z1: minZ, x2: maxX, z2: maxZ, kind, source });
+  push({ x1: maxX, z1: maxZ, x2: minX, z2: maxZ, kind, source });
+  push({ x1: minX, z1: maxZ, x2: minX, z2: minZ, kind, source });
 }
 
 // ══════════════════════════════════════════════════════════════════════════
