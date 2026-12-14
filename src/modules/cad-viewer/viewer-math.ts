@@ -261,6 +261,43 @@ export function robustEntityBounds(entities: DxfEntity[]): BBox | null {
   return out ?? boxes.reduce((a, b) => unionBBox(a, b)!, boxes[0]);
 }
 
+/**
+ * What a view actually shows: how many drawable entities sit inside the world
+ * rectangle the view covers.
+ *
+ * A drawing can carry a saved view that points at empty space - a view record
+ * from a session spent in an empty corner - and opening on it leaves the user
+ * staring at a blank canvas with the drawing loaded. The bounds guard in
+ * savedViewToView cannot catch that: the empty corner is inside the content
+ * bounds whenever the file also holds anything near the origin. Counting what
+ * is in the box is the only honest test, and it is cheap.
+ *
+ * "Drawable" matters: a box full of zero-extent POINTs and ATTDEFs draws
+ * nothing, so an entity counts only when it intersects the box and has extent.
+ * The box is axis-aligned in screen space, so a rotated view covers a slightly
+ * larger world rectangle; the extra corners are included rather than
+ * under-reporting what is visible.
+ */
+export function viewShowsContent(v: View, entities: DxfEntity[]): { shown: number; total: number; share: number } {
+  const scale = Math.max(v.scale, 1e-12);
+  const hw = v.w / (2 * scale), hh = v.h / (2 * scale);
+  const a = ((v.rot ?? 0) * Math.PI) / 180;
+  const ca = Math.abs(Math.cos(a)), sa = Math.abs(Math.sin(a));
+  const ex = ca * hw + sa * hh, ey = sa * hw + ca * hh;
+  const minX = v.cx - ex, maxX = v.cx + ex, minY = v.cy - ey, maxY = v.cy + ey;
+  let shown = 0, total = 0;
+  for (const e of entities) {
+    const b = entityBBox(e);
+    if (!Number.isFinite(b.minX + b.maxX + b.minY + b.maxY)) continue;
+    if (b.maxX - b.minX > 1e15 || b.maxY - b.minY > 1e15) continue;
+    total++;
+    if (!(b.maxX - b.minX > 0) && !(b.maxY - b.minY > 0)) continue; // a point draws nothing
+    if (b.maxX < minX || b.minX > maxX || b.maxY < minY || b.minY > maxY) continue;
+    shown++;
+  }
+  return { shown, total, share: total ? shown / total : 0 };
+}
+
 export function zoomAt(v: View, sx: number, sy: number, factor: number, minScale = 1e-9, maxScale = 1e9): View {
   const before = screenToWorld(v, sx, sy);
   const scale = Math.min(maxScale, Math.max(minScale, v.scale * factor));

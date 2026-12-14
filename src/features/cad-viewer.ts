@@ -8138,7 +8138,21 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       if (!restored && startLayout < 0) {
         // No session of ours: open on the view saved inside the file (what the native app shows).
         const sv = M.savedViewToView(doc.savedView, modelBounds, view.w, view.h, ucsActive);
-        if (sv) {
+        // A saved view can point at empty space: a real file carries a view
+        // record from a session spent in an empty corner of the drawing, and
+        // opening on it shows a blank canvas with the drawing loaded. The bounds
+        // guard in savedViewToView cannot catch it, because the empty corner is
+        // inside the content bounds whenever the file also holds geometry near
+        // the origin. Ask the view what it shows; if the answer is nothing, fit
+        // the drawing and say so rather than opening on nothing.
+        const shown = sv ? M.viewShowsContent(sv, modelEnts) : null;
+        const svShowsNothing = !!shown && shown.shown === 0;
+        if (sv && svShowsNothing) {
+          logCmd(
+            `The view saved in the drawing looks at empty space (${shown!.shown} of ${shown!.total} objects in view) — fitted the drawing instead.`,
+          );
+        }
+        if (sv && !svShowsNothing) {
           uprightRot = 0;
           view = sv;
           draw();
