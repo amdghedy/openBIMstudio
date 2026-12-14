@@ -756,6 +756,21 @@ function registerCadAliasApi(): void {
   unregisterCadAliasEditorOpener = registerCadAliasEditorOpener(openEditor);
 }
 
+/**
+ * What an option letter means once ZOOM has asked for one.
+ *
+ * Kept as a pure function so the option table is pinned by a test: these
+ * letters are answers to a prompt, never commands. E is EXTENTS here and
+ * ERASE everywhere else, which is exactly the confusion this table prevents.
+ */
+export function cadZoomOption(option: string): "extents" | "window" | "previous" | null {
+  const o = String(option ?? "").trim().toUpperCase();
+  if (o === "E" || o === "EXTENTS" || o === "A" || o === "ALL") return "extents";
+  if (o === "W" || o === "WINDOW") return "window";
+  if (o === "P" || o === "PREVIOUS") return "previous";
+  return null;
+}
+
 export function openCadViewer(file?: File): void {
   registerCadAliasApi();
   ensureShell();
@@ -13100,6 +13115,16 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     return CAD_COMMANDS.some((command) => command.name === resolved);
   }
 
+  /**
+   * A command waiting for its option letter.
+   *
+   * ZOOM used to leave its prompt open with nothing listening: the next line
+   * was resolved as a command of its own, and E is ERASE - so answering ZOOM's
+   * prompt with E deleted objects ("ERASE - E - found"). While a prompt is
+   * open the next line is that prompt's answer and is never dispatched.
+   */
+  let pendingOption: { cmd: string; accept: (option: string) => boolean } | null = null;
+
   function executeDrawingCommand(rawInput: string): void {
     if (rawInput && !/^MULTIPLE\b/i.test(rawInput.trim())) lastCommandRaw = rawInput.trim();
     const trimmed = rawInput.trim();
@@ -13158,6 +13183,19 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     const parts = imp.text.split(/\s+/);
     const cmd = resolveCadToken(parts[0], CAD_COMMANDS);
     const arg = parts.slice(1).join(" ");
+
+    // A command that asked for an option takes this line as that option. This
+    // runs before any dispatch, so a single letter can never start a command
+    // while a prompt is open.
+    if (pendingOption) {
+      const want = pendingOption;
+      pendingOption = null;
+      const option = (parts[0] ?? "").toUpperCase();
+      if (!want.accept(option)) {
+        logCmd(`${want.cmd}: "${option}" is not an option here - cancelled.`, true);
+      }
+      return;
+    }
 
     // A18: P at a "Select objects:" prompt restores the previous
     // selection instead of panning (P is the PAN alias everywhere else).
@@ -13379,8 +13417,24 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         zoomExtents();
         return;
       }
-      setTool("zoomwin");
-      logCmd("Specify corner of window, enter a scale factor, or [All/Extents/Previous/Window] <real time>:");
+      // No option on the line: ask for one and take the next line as the
+      // answer. The prompt must not fall through to dispatch - see
+      // pendingOption.
+      logCmd("ZOOM: specify option [All/Extents/Previous/Window]:", true);
+      pendingOption = {
+        cmd: "ZOOM",
+        accept: (option: string) => {
+          const what = cadZoomOption(option);
+          if (what === "extents") { zoomExtents(); return true; }
+          if (what === "window") { setTool("zoomwin"); return true; }
+          if (what === "previous") {
+            const v = history.pop();
+            if (v) { view = { ...v, w: view.w, h: view.h }; draw(); }
+            return true;
+          }
+          return false;
+        },
+      };
       return;
     }
     if (cmd === "LT" || cmd === "LTYPE" || cmd === "LINETYPE") {
