@@ -1117,6 +1117,22 @@ function findDimensionBoundary(point: { x: number; z: number }) {
       }
     }
   }
+  // A wall the user can select has to be a wall they can dimension. The
+  // tolerances above are about 0.2 m in world units, while the rest of the
+  // panel picks with findNearestSegment's 0.8 m radius, so a click that
+  // selected a wall was refused here with "dimensions cannot terminate in
+  // empty space". Fall back to that same pick radius and snap to the nearest
+  // side of the element the click landed on, keeping the element reference so
+  // the dimension still follows the wall.
+  if (!best) {
+    const near = findNearestSegment(point);
+    const nearId = near?.elementId;
+    if (nearId) {
+      const el = els.find((e: any) => String(e?.id) === String(nearId));
+      const c = el ? linearBoundaryCandidate(el, point) : null;
+      if (c) best = { point: c.point, distance: c.distance, ref: c.ref as any };
+    }
+  }
   return best;
 }
 function capturePlanDimensionRef(point: {x:number;z:number}): PlanDimensionRef | undefined {
