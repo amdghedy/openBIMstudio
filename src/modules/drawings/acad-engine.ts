@@ -369,6 +369,33 @@ export async function exportDxfToDwg(dxf: string): Promise<Uint8Array> {
 }
 
 /**
+ * Phase timing for opening a drawing.
+ *
+ * Opening a real drawing is dominated by four phases that used to be invisible
+ * from outside: getting the engine (fetch the 8.7 MB wasm and compile it),
+ * the wasm read itself, parsing the JSON envelope the engine returns, and
+ * mapping that into platform entities (which is where block references are
+ * expanded). A caller that times the whole open cannot tell which of them to
+ * fix, and the only measurement available was a stopwatch around the drop.
+ *
+ * Marks are `performance.measure` entries named "cad-open:<phase>", so they
+ * show up in the page's performance timeline with no API change and cost
+ * nothing when the page is not being profiled. Guarded for node tests, where
+ * `performance` has no `mark`.
+ */
+function phaseMark(name: string, from: string | null): string {
+  try {
+    const pf = typeof performance !== "undefined" ? performance : null;
+    if (!pf || typeof pf.mark !== "function") return name;
+    pf.mark(name);
+    if (from && typeof pf.measure === "function") pf.measure(`cad-open:${name}`, from, name);
+    return name;
+  } catch {
+    return name;
+  }
+}
+
+/**
  * Read a drawing buffer (DWG or DXF, ASCII or binary) with the acadrust
  * engine. Returns null when the engine is unavailable; throws nothing —
  * engine failures come back as { ok: false } and are surfaced via the
@@ -379,7 +406,9 @@ export async function parseWithAcadEngine(
   fileName: string,
   opts: { nativeBlocks?: boolean } = {},
 ): Promise<AcadParseResult | null> {
+  let t = phaseMark("start", null);
   const inst = await loadAcadEngine();
+  t = phaseMark("engine-ready", t);
   if (!inst) return null;
   const ex = inst.exports;
   let ptr = 0;
@@ -389,7 +418,11 @@ export async function parseWithAcadEngine(
     if (!ptr) throw new Error("engine scratch alloc failed");
     new Uint8Array(ex.memory.buffer, ptr, bytes.length).set(bytes);
     resPtr = ex.obim_read(ptr, bytes.length);
-    const json = JSON.parse(readFrame(inst, resPtr)) as Any;
+    t = phaseMark("engine-read", t);
+    const frame = readFrame(inst, resPtr);
+    t = phaseMark("frame-copy", t);
+    const json = JSON.parse(frame) as Any;
+    t = phaseMark("json-parse", t);
     if (!json || json.ok !== true) {
       const err = String(json?.error ?? "unknown engine failure");
       return {
@@ -402,6 +435,7 @@ export async function parseWithAcadEngine(
       };
     }
     const doc = mapDocument(json.document ?? {}, json.format === "dwg" ? "dwg" : "dxf", opts);
+    phaseMark("map-document", t);
     const stats = (json.stats ?? null) as AcadStats | null;
     const entityCount = doc.entities.length;
     const ver = String(stats?.sourceVersion ?? json.document?.version ?? "");
