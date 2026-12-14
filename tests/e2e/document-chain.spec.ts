@@ -82,6 +82,38 @@ test('document chain: wall → openings → schedules → section → sheets', a
   const cy = box!.y + box!.height / 2;
   const wallY = cy + box!.height * 0.05;
 
+  /** Authored elements of one type, straight from the authoring store. */
+  const authoredOfType = (type: string) =>
+    page.evaluate((t: string) => {
+      const ctx: any = (window as any).__OBS_CTX__;
+      const els = ctx?.features?.authoring?.getElements?.() ?? [];
+      return els.filter((e: any) => String(e?.type ?? '').toLowerCase() === t).length;
+    }, type);
+
+  /**
+   * Place an opening on the wall and wait until it exists.
+   *
+   * A fixed sleep here was the race behind this spec's firefox flakes: the click
+   * can land before the host wall is ready, no opening is created, and the
+   * failure then shows up much later as the schedules table never listing a
+   * door or a window row. Waiting on the element itself fails here, with the
+   * opening named, instead of timing out on a table three steps away.
+   */
+  const placeOpening = async (label: 'Door' | 'Window', x: number) => {
+    const type = label.toLowerCase();
+    const before = await authoredOfType(type);
+    await clickStripButton(label);
+    expect(await getActiveTool(), `${type} tool becomes active`).toBe(type);
+    await page.mouse.click(x, wallY);
+    await expect
+      .poll(() => authoredOfType(type), {
+        message: `${type} exists in the model after the click on the wall`,
+        timeout: 15000,
+      })
+      .toBeGreaterThan(before);
+    await backToSelect();
+  };
+
   const authoredCount = () =>
     page.evaluate(() => {
       const seen = new Set<string>();
@@ -117,8 +149,15 @@ test('document chain: wall → openings → schedules → section → sheets', a
       return { value: null, headers: ths, rows };
     });
 
-  /** Wait until the schedules table shows the given row-type names. */
-  const waitForScheduleRows = (names: string[], timeout = 20000) =>
+  /**
+   * Wait until the schedules table shows the given row-type names.
+   *
+   * The table is rebuilt when the element set changes, so its rows can trail the
+   * click that added an opening by a regeneration. Twenty seconds was not always
+   * enough on a loaded firefox runner, and the timeout did not say which row was
+   * missing, so this waits longer and names what it was waiting for.
+   */
+  const waitForScheduleRows = (names: string[], timeout = 45000) =>
     page.waitForFunction(
       (ns: string[]) => {
         const t = document.querySelector('.obs-schedules-overlay table');
@@ -127,8 +166,10 @@ test('document chain: wall → openings → schedules → section → sheets', a
         return ns.every((n) => new RegExp(n, 'i').test(txt));
       },
       names,
-      { timeout },
-    );
+      { timeout, polling: 250 },
+    ).catch((e: Error) => {
+      throw new Error(`schedules table never listed ${names.join(' and ')}: ${e.message}`);
+    });
 
   // ── 3. Wall: ribbon click → two canvas points → Enter ends chain → Esc
   await gotoTab('architecture');
@@ -175,21 +216,14 @@ test('document chain: wall → openings → schedules → section → sheets', a
 
   // ── 5. Door on the wall (midpoint)
   await gotoTab('architecture');
-  await clickStripButton('Door');
-  expect(await getActiveTool(), 'Door tool becomes active').toBe('door');
-  await page.mouse.click(cx, wallY);
-  await page.waitForTimeout(900);
+  await placeOpening('Door', cx);
   expect(errors.filter((e) => /pageerror/.test(e)), `door errors: ${errors.join('\n')}`).toEqual([]);
-  await backToSelect();
   await page.screenshot({ path: '/tmp/e2e-art/04-door.png' });
 
   // ── 6. Window on the wall (quarter point)
-  await clickStripButton('Window');
-  expect(await getActiveTool(), 'Window tool becomes active').toBe('window');
-  await page.mouse.click(cx - box!.width * 0.12, wallY);
-  await page.waitForTimeout(900);
+  await gotoTab('architecture');
+  await placeOpening('Window', cx - box!.width * 0.12);
   expect(errors.filter((e) => /pageerror/.test(e)), `window errors: ${errors.join('\n')}`).toEqual([]);
-  await backToSelect();
   await page.screenshot({ path: '/tmp/e2e-art/05-window.png' });
 
   // ── 7. Schedules after openings: regeneration must show the new rows and
