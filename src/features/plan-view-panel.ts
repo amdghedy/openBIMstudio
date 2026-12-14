@@ -336,6 +336,10 @@ function annoInView(rec: { viewId?: string }, view: string = annoViewId()): bool
  * be reached the crop id is still a stable answer for this session.
  */
 function annoViewId(): string {
+  // A view opened in the workspace owns what is drawn in it: an annotation
+  // made on a ceiling plan belongs to that ceiling plan, not to the level's
+  // floor plan, or the sheet it lands on shows it in the wrong view.
+  if (boundPlanViewId) return boundPlanViewId;
   try {
     const levels = listAvailableLevels();
     const selected = levels[Number(levelSelect.value) || 0] ?? levels[0];
@@ -4339,26 +4343,39 @@ async function createAuthoredLinear(x1: number, z1: number, x2: number, z2: numb
       // Plan regions cut at their own plane inside their outline. The workspace
       // and the sheet must agree, so this reads the same store the canonical
       // scene generator reads.
-      const wsViewId = `plan:${selected.name}`;
-      const regionCut = planRegionCutPlaneAt(wsViewId, selected.elevation + cutHeight) ?? undefined;
+      // The soft refresh draws the same view the last regenerate did: a bound
+      // ceiling plan stays a ceiling plan here too, or placing one element
+      // flashes the floor-plan reading over a correct drawing.
+      const bound = boundView();
+      const rcpCfg = bound && bound.kind === "rcp" ? bound.plan ?? null : null;
+      const isRcp = !!rcpCfg;
+      const levelName = bound && rcpCfg ? bound.name : selected.name;
+      const levelElevation = rcpCfg ? rcpCfg.levelElevation : selected.elevation;
+      const viewCut = rcpCfg ? rcpCfg.cutHeight : cutHeight;
+      const viewTop = rcpCfg ? rcpCfg.topHeight : planViewRangeTop;
+      const viewBottom = rcpCfg ? rcpCfg.bottomDepth : planViewRangeBottom;
+      const viewDepthRange = rcpCfg ? rcpCfg.viewDepth : planViewRangeDepth;
+      const wsViewId = `plan:${levelName}`;
+      const regionCut = planRegionCutPlaneAt(wsViewId, levelElevation + viewCut) ?? undefined;
       const regionTop = planRegionHighestCut(wsViewId);
       let plan = await generatePlanView({
-        levelName: selected.name,
-        levelElevation: selected.elevation,
-        cutHeight,
-        cutDepth: Math.max(planViewRangeDepth, Math.abs(planViewRangeBottom)),
+        levelName,
+        levelElevation,
+        cutHeight: viewCut,
+        cutDepth: Math.max(viewDepthRange, Math.abs(viewBottom)),
         viewRangeTop: regionTop
-          ? Math.max(planViewRangeTop, regionTop - selected.elevation)
-          : planViewRangeTop,
-        viewRangeBottom: planViewRangeBottom,
-        viewDepth: planViewRangeDepth,
+          ? Math.max(viewTop, regionTop - levelElevation)
+          : viewTop,
+        viewRangeBottom: viewBottom,
+        viewDepth: viewDepthRange,
         includeOverhead: true,
-        includeBelow: true,
+        includeBelow: !isRcp,
         cutPlaneAt: regionCut,
         maxSegments: 250_000,
         crop: effectiveCrop,
       });
-      plan = withPlanExtras(plan, selected.elevation, effectiveCrop);
+      plan = withPlanExtras(plan, levelElevation, effectiveCrop);
+      if (isRcp) plan = mirrorPlanView(plan);
       currentPlan = plan;
       renderPlan(plan);
       applyCadUnderlay();
