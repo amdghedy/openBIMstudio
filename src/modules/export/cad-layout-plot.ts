@@ -37,6 +37,7 @@
 // on white paper ACI 7 is black, not white (the exporter's white
 // foreground is for dark SVG backgrounds).
 import { rgb, degrees, type PDFPage, type PDFFont } from "pdf-lib";
+import { createPlotTextRenderer, loadPlotFont, type PlotTextRenderer } from "./print-text";
 import { createPdfDocument, MM_TO_PT } from "./pdf";
 import {
   resolveLayoutSetup,
@@ -388,6 +389,8 @@ export function drawCadLayoutOnPage(
   geom: CadLayoutPlotGeometry,
   regular: PDFFont,
   bold: PDFFont,
+  /** Draws text in any script; without it a non-Latin label cannot be plotted. */
+  plotText?: PlotTextRenderer,
 ): void {
   for (const s of geom.segments) {
     page.drawLine({
@@ -399,7 +402,7 @@ export function drawCadLayoutOnPage(
   }
   for (const t of geom.texts) {
     const font = t.bold ? bold : regular;
-    const w = font.widthOfTextAtSize(t.value, t.size);
+    const w = plotText ? plotText.width(t.value, t.size, font) : font.widthOfTextAtSize(t.value, t.size);
     // Anchor shift in the text's local frame (x along the text, y up
     // from the baseline). Cap height ~0.7 * size; descender ~0.25 * size.
     let dx = 0;
@@ -412,14 +415,16 @@ export function drawCadLayoutOnPage(
     const a = (t.rotation * Math.PI) / 180;
     const x = t.x * MM_TO_PT + dx * Math.cos(a) - dy * Math.sin(a);
     const y = t.y * MM_TO_PT + dx * Math.sin(a) + dy * Math.cos(a);
-    page.drawText(t.value, {
+    const textOpts = {
       x,
       y,
       size: t.size,
       font,
       rotate: degrees(t.rotation),
       color: rgb(t.color.r, t.color.g, t.color.b),
-    });
+    };
+    if (plotText) plotText.draw(page, t.value, textOpts);
+    else page.drawText(t.value, textOpts);
   }
 }
 
@@ -460,7 +465,7 @@ export async function downloadCadLayoutPdf(
   const { doc, regular, bold } = await createPdfDocument();
   const page = doc.addPage([geom.pageW, geom.pageH]);
   page.drawRectangle({ x: 0, y: 0, width: geom.pageW, height: geom.pageH, color: rgb(1, 1, 1) });
-  drawCadLayoutOnPage(page, geom, regular, bold);
+  drawCadLayoutOnPage(page, geom, regular, bold, createPlotTextRenderer(await loadPlotFont()));
   const bytes = await doc.save();
   const blob = new Blob([bytes as unknown as BlobPart], { type: "application/pdf" });
   const url = URL.createObjectURL(blob);

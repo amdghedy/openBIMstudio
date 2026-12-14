@@ -21,6 +21,7 @@ import { emptyScene, type Scene2D } from "../views/scene";
 import { createPdfDocument, drawScene2DToPdf, MM_TO_PT, downloadPdf } from "./pdf";
 import { computeViewportTransform } from "../views/sheet-layout";
 import { getSheetRevisions } from "../revisions/model";
+import { createPlotTextRenderer, loadPlotFont, type PlotTextRenderer } from "./print-text";
 
 async function baseSceneForView(viewId: string): Promise<Scene2D> {
   const v = getView(viewId);
@@ -56,6 +57,7 @@ async function drawViewportOnPage(
   pageH: number,
   regular: PDFFont,
   bold: PDFFont,
+  plotText: PlotTextRenderer,
 ): Promise<number | undefined> {
   const view = getView(vp.viewId);
   if (!view) {
@@ -99,7 +101,7 @@ async function drawViewportOnPage(
     y: pageH - (vp.y + vp.height) * MM_TO_PT,
     w: vp.width * MM_TO_PT,
     h: vp.height * MM_TO_PT,
-  });
+  }, plotText);
 
   // Viewport border
   page.drawRectangle({
@@ -116,7 +118,7 @@ async function drawViewportOnPage(
   const drawingBottomMm = sheetHMm - 6; // page margin
   const caption = viewportCaptionY(vp.y + vp.height, drawingBottomMm);
   const captionTitle = viewTitleText(vp, view.name, scaleDenom);
-  page.drawText(captionTitle, {
+  plotText.draw(page, captionTitle, {
     x: vp.x * MM_TO_PT,
     y: pageH - caption.titleY * MM_TO_PT,
     size: 6,
@@ -143,9 +145,9 @@ async function drawViewportOnPage(
     }
     for (const l of layout.labels) {
       const size = 4.5;
-      const wPx = regular.widthOfTextAtSize(l.text, size);
+      const wPx = plotText.width(l.text, size, regular);
       const x = barX + l.offsetMm * MM_TO_PT - (l.offsetMm > 0 ? wPx / 2 : 0);
-      page.drawText(l.text, {
+      plotText.draw(page, l.text, {
         x,
         y: barBottomY + segH + SCALE_BAR_LABEL_GAP_MM * MM_TO_PT,
         size,
@@ -168,6 +170,7 @@ function drawTitleblock(
   regular: PDFFont,
   bold: PDFFont,
   drawnScales: Array<number | undefined> = [],
+  plotText: PlotTextRenderer,
 ): void {
   void pageH;
   const tbW = 180 * MM_TO_PT;
@@ -195,7 +198,7 @@ function drawTitleblock(
   const pad = 3 * MM_TO_PT;
   const projectRow = rows.find((r) => r.label.trim().toLowerCase() === "project");
   if (projectRow && projectRow.value && projectRow.value !== "—") {
-    page.drawText(projectRow.value, {
+    plotText.draw(page, projectRow.value, {
       x: tbX + pad,
       y: tbY + tbH - 8 * MM_TO_PT,
       size: 7.5,
@@ -203,14 +206,14 @@ function drawTitleblock(
       color: rgb(0.06, 0.09, 0.16),
     });
   }
-  page.drawText(sheetIdentityText(sheet), {
+  plotText.draw(page, sheetIdentityText(sheet), {
     x: tbX + pad,
     y: tbY + tbH - 15 * MM_TO_PT,
     size: 9,
     font: bold,
     color: rgb(0.06, 0.09, 0.16),
   });
-  page.drawText("Open BIM Studio · Production Sheet", {
+  plotText.draw(page, "Open BIM Studio · Production Sheet", {
     x: tbX + pad,
     y: tbY + 5 * MM_TO_PT,
     size: 4.5,
@@ -229,14 +232,14 @@ function drawTitleblock(
     const row = i % perCol;
     const x = colX0 + col * colW;
     const y = tbY + tbH - 8 * MM_TO_PT - row * 5.5 * MM_TO_PT;
-    page.drawText(r.label + ":", {
+    plotText.draw(page, r.label + ":", {
       x,
       y,
       size: 4.5,
       font: bold,
       color: rgb(0.3, 0.35, 0.42),
     });
-    page.drawText(r.value, {
+    plotText.draw(page, r.value, {
       x: x + labelW,
       y,
       size: 4.5,
@@ -247,7 +250,7 @@ function drawTitleblock(
 }
 
 /** North arrow at the sheet's top-right (inside the border, skipped on viewport collision). */
-function drawNorthArrow(page: PDFPage, sheet: SheetDef, sizeMm: { w: number; h: number }, bold: PDFFont): void {
+function drawNorthArrow(page: PDFPage, sheet: SheetDef, sizeMm: { w: number; h: number }, bold: PDFFont, plotText: PlotTextRenderer): void {
   const r = 8;
   const margin = 6;
   const na = northArrowPlacement(sizeMm.w, sizeMm.h, margin, r, sheet.viewports);
@@ -278,8 +281,8 @@ function drawNorthArrow(page: PDFPage, sheet: SheetDef, sizeMm: { w: number; h: 
   }
   const nText = "N";
   const nSize = 5;
-  const nW = bold.widthOfTextAtSize(nText, nSize);
-  page.drawText(nText, {
+  const nW = plotText.width(nText, nSize, bold);
+  plotText.draw(page, nText, {
     x: na.cx * MM_TO_PT - nW / 2,
     y: (sizeMm.h - (na.cy - r - 1.2)) * MM_TO_PT,
     size: nSize,
@@ -289,11 +292,11 @@ function drawNorthArrow(page: PDFPage, sheet: SheetDef, sizeMm: { w: number; h: 
 }
 
 /** Sheet-level notes (text placed outside viewports) — same source as the SVG composer. */
-function drawSheetAnnotations(page: PDFPage, sheet: SheetDef, regular: PDFFont): void {
+function drawSheetAnnotations(page: PDFPage, sheet: SheetDef, regular: PDFFont, plotText: PlotTextRenderer): void {
   const sheetHMm = sizeMmH(sheet);
   for (const ann of sheet.annotations ?? []) {
     if (typeof ann.text !== "string" || !ann.text) continue;
-    page.drawText(ann.text, {
+    plotText.draw(page, ann.text, {
       x: ann.x * MM_TO_PT,
       y: (sheetHMm - ann.y) * MM_TO_PT,
       size: 3.2 * MM_TO_PT,
@@ -316,6 +319,7 @@ function drawRevisionTable(
   pageW: number,
   regular: PDFFont,
   bold: PDFFont,
+  plotText: PlotTextRenderer,
 ): void {
   const revs = getSheetRevisions(sheet.id).slice(-6);
   if (!revs.length) return;
@@ -340,7 +344,7 @@ function drawRevisionTable(
   });
   const headerY = tableY + tableH - rowH + 1.6 * MM_TO_PT;
   for (const [text, x] of [["REV", colRev], ["DATE", colDate], ["DESCRIPTION", colDesc], ["BY", colBy]] as [string, number][]) {
-    page.drawText(text, { x, y: headerY, size: 4.5, font: bold, color: rgb(0.06, 0.09, 0.16) });
+    plotText.draw(page, text, { x, y: headerY, size: 4.5, font: bold, color: rgb(0.06, 0.09, 0.16) });
   }
   revs.forEach((rev, i) => {
     const y = tableY + (revs.length - 1 - i) * rowH;
@@ -351,10 +355,10 @@ function drawRevisionTable(
     });
     const textY = y + 1.6 * MM_TO_PT;
     const desc = rev.description.length > 60 ? rev.description.slice(0, 58) + ".." : rev.description;
-    page.drawText(rev.sequenceLabel, { x: colRev, y: textY, size: 4.5, font: bold, color: rgb(0.06, 0.09, 0.16) });
-    page.drawText(rev.date, { x: colDate, y: textY, size: 4.5, font: regular, color: rgb(0.28, 0.33, 0.4) });
-    page.drawText(desc, { x: colDesc, y: textY, size: 4.5, font: regular, color: rgb(0.06, 0.09, 0.16) });
-    page.drawText(rev.issuedBy || "AU", { x: colBy, y: textY, size: 4.5, font: regular, color: rgb(0.28, 0.33, 0.4) });
+    plotText.draw(page, rev.sequenceLabel, { x: colRev, y: textY, size: 4.5, font: bold, color: rgb(0.06, 0.09, 0.16) });
+    plotText.draw(page, rev.date, { x: colDate, y: textY, size: 4.5, font: regular, color: rgb(0.28, 0.33, 0.4) });
+    plotText.draw(page, desc, { x: colDesc, y: textY, size: 4.5, font: regular, color: rgb(0.06, 0.09, 0.16) });
+    plotText.draw(page, rev.issuedBy || "AU", { x: colBy, y: textY, size: 4.5, font: regular, color: rgb(0.28, 0.33, 0.4) });
   });
 }
 
@@ -362,6 +366,7 @@ export async function exportSheetToPdf(sheetId: string): Promise<Uint8Array | nu
   const sheet = getSheet(sheetId);
   if (!sheet) return null;
   const { doc, regular, bold } = await createPdfDocument();
+  const plotText = createPlotTextRenderer(await loadPlotFont());
 
   const sizeMm = getSheetSizeMm(sheet.size, sheet.orientation);
   const pageW = sizeMm.w * MM_TO_PT;
@@ -382,12 +387,12 @@ export async function exportSheetToPdf(sheetId: string): Promise<Uint8Array | nu
 
   const drawnScales: Array<number | undefined> = [];
   for (const vp of sheet.viewports) {
-    drawnScales.push(await drawViewportOnPage(page, sheet, vp, pageH, regular, bold));
+    drawnScales.push(await drawViewportOnPage(page, sheet, vp, pageH, regular, bold, plotText));
   }
-  drawSheetAnnotations(page, sheet, regular);
-  drawTitleblock(page, sheet, pageW, pageH, regular, bold, drawnScales);
-  drawRevisionTable(page, sheet, pageW, regular, bold);
-  drawNorthArrow(page, sheet, sizeMm, bold);
+  drawSheetAnnotations(page, sheet, regular, plotText);
+  drawTitleblock(page, sheet, pageW, pageH, regular, bold, drawnScales, plotText);
+  drawRevisionTable(page, sheet, pageW, regular, bold, plotText);
+  drawNorthArrow(page, sheet, sizeMm, bold, plotText);
 
   return await doc.save();
 }
@@ -397,6 +402,7 @@ export async function exportAllSheetsToPdf(
   filename = "open-bim-studio-sheets.pdf",
 ): Promise<void> {
   const { doc, regular, bold } = await createPdfDocument();
+  const plotText = createPlotTextRenderer(await loadPlotFont());
 
   for (const sheet of sheets) {
     const sizeMm = getSheetSizeMm(sheet.size, sheet.orientation);
@@ -418,12 +424,12 @@ export async function exportAllSheetsToPdf(
 
     const drawnScales: Array<number | undefined> = [];
     for (const vp of sheet.viewports) {
-      drawnScales.push(await drawViewportOnPage(page, sheet, vp, pageH, regular, bold));
+      drawnScales.push(await drawViewportOnPage(page, sheet, vp, pageH, regular, bold, plotText));
     }
-    drawSheetAnnotations(page, sheet, regular);
-    drawTitleblock(page, sheet, pageW, pageH, regular, bold, drawnScales);
-    drawRevisionTable(page, sheet, pageW, regular, bold);
-    drawNorthArrow(page, sheet, sizeMm, bold);
+    drawSheetAnnotations(page, sheet, regular, plotText);
+    drawTitleblock(page, sheet, pageW, pageH, regular, bold, drawnScales, plotText);
+    drawRevisionTable(page, sheet, pageW, regular, bold, plotText);
+    drawNorthArrow(page, sheet, sizeMm, bold, plotText);
   }
 
   await downloadPdf(doc, filename);
