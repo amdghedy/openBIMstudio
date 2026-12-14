@@ -163,6 +163,19 @@ export function planDimPoints(d: PlanDimRecord, elements: readonly any[]): { p1:
   return { p1: r1 ?? { x: d.x1, z: d.z1 }, p2: r2 ?? { x: d.x2, z: d.z2 } };
 }
 
+/**
+ * Live radius of a radial / diameter dimension, in metres.
+ *
+ * The centre and the edge point come from the elements the picks referenced
+ * (planDimPoints), so a round element that moves or is resized takes its radius
+ * dimension with it. Null when the two points coincide.
+ */
+export function planRadialRadius(d: PlanDimRecord, elements: readonly any[]): number | null {
+  const { p1, p2 } = planDimPoints(d, elements);
+  const r = Math.hypot(p2.x - p1.x, p2.z - p1.z);
+  return Number.isFinite(r) && r > 0 ? r : null;
+}
+
 /** The dimension line of a plan dimension, at a given view scale (1:viewScale). */
 export function planDimLineEnds(
   d: PlanDimRecord, elements: readonly any[], viewScale: number, fallbackOffsetMm = 12,
@@ -268,7 +281,10 @@ export function planAnnotationEntities(
       const liveAng = d.style === "angular" ? planAngularDegrees(d, elements) : null;
       const text = orphaned
         ? ORPHAN_DIM_TEXT
-        : liveAng != null ? `${liveAng.toFixed(1)}°` : (d.label || formatMetres(len));
+        : liveAng != null ? `${liveAng.toFixed(1)}°`
+        : d.style === "radial" ? `R ${formatMetres(len)}`
+        : d.style === "diameter" ? `Ø ${formatMetres(len * 2)}`
+        : (d.label || formatMetres(len));
       out.push({ kind: "text", x: mx, z: mz, text, anchor: "middle", sizePt: ANNOTATION_TEXT_MM, rotation: 0, color });
     } else {
       // Radial / angular / spot dimensions: the canvas draws the line between
