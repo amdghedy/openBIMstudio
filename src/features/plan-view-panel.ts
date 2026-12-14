@@ -5250,8 +5250,23 @@ canvasWrap.addEventListener("mousedown", async (e) => {
           // The edge pick keeps its own reference when it landed on an element
           // boundary, so a resized round element moves the edge too.
           const edgeHit = findDimensionBoundary(w);
-          const edgeRef = edgeHit && (edgeHit as any).ref && resolvePlanDimensionRef((edgeHit as any).ref)
-            ? (edgeHit as any).ref as PlanDimensionRef : null;
+          const rawEdge = edgeHit ? (edgeHit as any).ref as PlanDimensionRef | undefined : undefined;
+          // A boundary that landed on a plan segment comes back as a static
+          // point that happens to name the element. Keep the element instead:
+          // rebuild it as a side reference so the radius follows a wall that
+          // moves or a round element that is resized, rather than freezing at
+          // the coordinates the click happened to hit.
+          let edgeRef: PlanDimensionRef | null = null;
+          if (rawEdge) {
+            if (rawEdge.kind === "static-boundary" && rawEdge.elementId) {
+              const el = planDimResolveElements().find((e: any) => String(e?.id) === String(rawEdge.elementId));
+              const c = el ? linearBoundaryCandidate(el, w) : null;
+              edgeRef = c ? c.ref as PlanDimensionRef : null;
+            } else {
+              edgeRef = rawEdge;
+            }
+            if (edgeRef && !resolvePlanDimensionRef(edgeRef)) edgeRef = null;
+          }
           planDims.push({
             x1: planDrawStart.x, z1: planDrawStart.z,
             x2: w.x, z2: w.z,
