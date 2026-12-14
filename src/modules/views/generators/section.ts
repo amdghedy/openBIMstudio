@@ -18,6 +18,7 @@ import { getElements } from "../../../features/authoring";
 import type { AuthoredElement } from "../../projects/types";
 import type { ViewDef } from "../types";
 import type { Scene2D, SceneEntity, StrokeStyle } from "../scene";
+import { clipSceneToBand } from "../scene-band";
 import { emptyScene } from "../scene";
 import { applyGraphicOverride, buildVisibilityResolver, halftoneEntities } from "./vg-resolve";
 import {
@@ -98,6 +99,10 @@ export async function generateSectionScene(def: ViewDef): Promise<Scene2D> {
     for (const e of projection) { scene.layers.project.push(e); updateBoundsFromEntity(e, allX, allZ); }
   }
 
+  // A section shows the vertical slice between its Top and Bottom. Both were
+  // stored on the view and never read here, so the cut drew the whole height of
+  // whatever it passed through.
+  const clipped = clipSceneToBand(scene, def.section.bottom, def.section.top);
   if (allX.length) {
     scene.bounds = {
       minX: Math.min(...allX), minZ: Math.min(...allZ),
@@ -105,7 +110,7 @@ export async function generateSectionScene(def: ViewDef): Promise<Scene2D> {
     };
   }
   scene.generatedAt = Date.now();
-  return scene;
+  return clipped === scene ? scene : { ...clipped, generatedAt: scene.generatedAt };
 }
 
 function cutElement(
