@@ -33,6 +33,40 @@ function axisForDir(dir: string): [number, number] {
   }
 }
 
+/** The direction the viewer looks, per elevation direction (the axis is the width). */
+function lookDirFor(dir: string): [number, number] {
+  switch (dir) {
+    case "south": return [0, -1];  // stands to the south, looks north (-z)
+    case "north": return [0, 1];
+    case "east":  return [-1, 0];
+    case "west":  return [1, 0];
+    default:      return [0, -1];
+  }
+}
+
+/**
+ * Distance from the elevation's own origin along the direction it looks, in
+ * metres. Negative means the element is behind the viewer.
+ */
+function depthFromOrigin(el: AuthoredElement, origin: [number, number, number], look: [number, number]): number {
+  const p = el.params;
+  let cx = 0;
+  let cz = 0;
+  if (p.start && p.end) {
+    cx = (p.start[0] + p.end[0]) / 2;
+    cz = (p.start[1] + p.end[1]) / 2;
+  } else if (p.point) {
+    cx = p.point[0];
+    cz = p.point[1];
+  } else if (p.polygon && p.polygon.length) {
+    cx = p.polygon.reduce((a, q) => a + q[0], 0) / p.polygon.length;
+    cz = p.polygon.reduce((a, q) => a + q[1], 0) / p.polygon.length;
+  } else {
+    return 0;
+  }
+  return (cx - origin[0]) * look[0] + (cz - origin[2]) * look[1];
+}
+
 export async function generateElevationScene(def: ViewDef): Promise<Scene2D> {
   const scene = emptyScene();
   if (!def.elevation) return scene;
@@ -54,7 +88,18 @@ export async function generateElevationScene(def: ViewDef): Promise<Scene2D> {
     hostedByWall.get(el.hostId)!.push(el);
   }
 
+  // The view's own origin and far clip decide what is in the elevation: an
+  // element behind the viewer is not in the drawing, and one past the far clip
+  // is out of the view. Both were stored on the view and never read here, so an
+  // elevation drew every element in the model however it was set.
+  const look = lookDirFor(def.elevation.direction);
+  const origin = def.elevation.origin;
+  const farClip = def.elevation.farClip;
+
   for (const el of elements) {
+    const depth = depthFromOrigin(el, origin, look);
+    if (depth < 0) continue;              // behind the viewer
+    if (Number.isFinite(farClip) && depth > farClip) continue; // past the clip
     const raw = projectElement(el, axis, hostedByWall);
     if (!raw) continue;
     const elVg = resolve(el);
