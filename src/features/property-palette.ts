@@ -517,16 +517,15 @@ function fieldRow(
       if (field.max != null) i.max = String(field.max);
       // Values are stored in SI (m / m2 / m3); show and edit lengths,
       // areas and volumes in the project's display unit.
-      const n0 = Number(getValue());
+      let n0 = Number(getValue());
       // Three decimals, whatever the unit and whatever path the value came
       // from: a computed length carries float noise (9.550000190734863) and a
       // properties row is not the place to show it.
-      const shown = Number.isFinite(n0) ? Math.round(n0 * 1000) / 1000 : null;
-      i.value = shown == null ? String(getValue() ?? "")
-        : field.unit === "m" ? units.formatLength(shown, { withUnit: false })
-        : field.unit === "m2" ? units.formatArea(shown, { withUnit: false })
-        : field.unit === "m3" ? units.formatVolume(shown, { withUnit: false })
-        : String(shown);
+      if (Number.isFinite(n0)) n0 = Math.round(n0 * 1000) / 1000;
+      i.value = field.unit === "m" && Number.isFinite(n0) ? units.formatLength(n0, { withUnit: false })
+        : field.unit === "m2" && Number.isFinite(n0) ? units.formatArea(n0, { withUnit: false })
+        : field.unit === "m3" && Number.isFinite(n0) ? units.formatVolume(n0, { withUnit: false })
+        : String(getValue() ?? "");
       i.style.cssText = INPUT_CSS + ";text-align:end";
       i.onchange = () => {
         let v = Number(i.value);
