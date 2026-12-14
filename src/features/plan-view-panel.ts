@@ -446,26 +446,37 @@ let planViewRangeBottom = 0;
 let planViewRangeTop = 2.3;
 let planViewRangeDepth = 0;
 
+/**
+ * A plan property row's text. A number rounds to three decimals before it is
+ * printed: a computed length carries float noise (9.550000190734863) and a
+ * properties row is not the place to show it. Same rule as the property
+ * palette, so both panels read the same number.
+ */
+function planFieldText(v: unknown): string {
+  if (typeof v === "number" && Number.isFinite(v)) return String(Math.round(v * 1000) / 1000);
+  return String(v ?? "");
+}
+
 function planFieldValue(field: PropertyField, el: any, typeKey: string): string {
   if (el) {
     if (typeof field.compute === "function") {
       try {
         const v = field.compute(el);
-        if (v !== undefined && v !== null) return String(v);
+        if (v !== undefined && v !== null) return planFieldText(v);
       } catch { /* fall through to stored value */ }
     }
-    if (field.target === "root") return String((el as any)[field.key] ?? "");
-    if (field.target === "params") return String((el.params as any)?.[field.key] ?? "");
-    return String((el.properties as any)?.[field.key] ?? "");
+    if (field.target === "root") return planFieldText((el as any)[field.key] ?? "");
+    if (field.target === "params") return planFieldText((el.params as any)?.[field.key] ?? "");
+    return planFieldText((el.properties as any)?.[field.key] ?? "");
   }
   // Defaults from placement options / tool. "width" is the same plan width
   // the tool places with: the point-tool schemas (door / window / opening /
   // column / footing / equipment) call it Width while the linear ones call it
   // Thickness, and a blank Width field would claim the tool has no size.
-  if (field.key === "thickness" || field.key === "width") return String(planWidth);
-  if (field.key === "height") return String(planHeight);
-  if (field.key === "elevation") return String(planElevOffset);
-  return field.default != null ? String(field.default) : "";
+  if (field.key === "thickness" || field.key === "width") return planFieldText(planWidth);
+  if (field.key === "height") return planFieldText(planHeight);
+  if (field.key === "elevation") return planFieldText(planElevOffset);
+  return field.default != null ? planFieldText(field.default) : "";
 }
 
 function renderPlanViewProperties() {
