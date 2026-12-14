@@ -189,6 +189,7 @@
     "test:vg-category-cut": "node tests/vg-category-cut.test.cjs",
     "test:sheet-furniture": "node tests/sheet-furniture.test.cjs",
     "test:documentation-2d": "node tests/documentation-2d.test.cjs",
+    "test:elevation-farclip": "node tests/elevation-farclip.test.cjs",
     "test:view-templates": "node tests/view-templates.test.cjs",
     "test:vg-graphic-overrides": "node tests/vg-graphic-overrides.test.cjs",
     "test:revisions": "node tests/revisions.test.cjs",
