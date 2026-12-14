@@ -32,7 +32,9 @@ export interface PropertyField {
   default?: string | number | boolean;
   helpText?: string;
   readOnly?: boolean;
-  compute?: (el: any) => string | number | boolean;
+  /** Computed value. Null means the inputs are not available, and the panel
+   *  says "not computed" rather than printing a 0 nobody measured. */
+  compute?: (el: any) => string | number | boolean | null;
 }
 
 export interface ElementSchema {
@@ -162,10 +164,13 @@ export const SCHEMAS: Partial<Record<ElementType, ElementSchema>> = {
       // Read-only computed
       { key: "length", label: "Length", group: DIMENSIONS, type: "number", unit: "m", step: 0.001, target: "params", min: 0.01,
         compute: (el: any) => { const a = el?.params?.start, b = el?.params?.end; if (!a || !b) return 0; return Math.hypot(b[0]-a[0], b[1]-a[1]); } },
+      // Null, not 0, when the inputs are not there: a plan piece of a linked
+      // model carries no height, and "0 m2" reads as a broken wall where "not
+      // computed" reads as an answer the app does not have.
       { key: "surfaceArea", label: "Surface Area", group: DIMENSIONS, type: "number", unit: "m2", step: 0.001, target: "params", readOnly: true,
-        compute: (el: any) => { const a = el?.params?.start, b = el?.params?.end; const h = el?.params?.height ?? 0; if (!a || !b) return 0; return Math.hypot(b[0]-a[0], b[1]-a[1]) * h; } },
+        compute: (el: any) => { const a = el?.params?.start, b = el?.params?.end; const h = Number(el?.params?.height); if (!a || !b || !(h > 0)) return null; return Math.hypot(b[0]-a[0], b[1]-a[1]) * h; } },
       { key: "volume", label: "Volume", group: DIMENSIONS, type: "number", unit: "m3", step: 0.001, target: "params", readOnly: true,
-        compute: (el: any) => { const a = el?.params?.start, b = el?.params?.end; const h = el?.params?.height ?? 0; const t = el?.params?.thickness ?? 0; if (!a || !b) return 0; return Math.hypot(b[0]-a[0], b[1]-a[1]) * h * t; } },
+        compute: (el: any) => { const a = el?.params?.start, b = el?.params?.end; const h = Number(el?.params?.height), t = Number(el?.params?.thickness); if (!a || !b || !(h > 0) || !(t > 0)) return null; return Math.hypot(b[0]-a[0], b[1]-a[1]) * h * t; } },
 
       // Identity Data
       { key: "image",    label: "Image",    group: IDENTITY, type: "text", target: "properties" },

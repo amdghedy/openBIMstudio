@@ -510,6 +510,16 @@ function fieldRow(
 
   switch (field.type) {
     case "number": {
+      const raw0 = getValue();
+      // A read-only value the app cannot compute says so instead of printing 0.
+      if (field.readOnly && (raw0 === null || raw0 === undefined || raw0 === "")) {
+        const none = document.createElement("span");
+        none.textContent = "not computed";
+        none.title = "This value is not derived from the model geometry for this element.";
+        none.style.cssText = "font-size:11px;color:var(--text-tertiary,#6b7280);font-style:italic";
+        input = none;
+        break;
+      }
       const i = document.createElement("input");
       i.type = "number";
       i.step = String(field.step ?? 0.1);
