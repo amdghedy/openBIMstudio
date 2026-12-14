@@ -143,5 +143,25 @@ const nonZeroBulges = (e) => (e.bulges || []).filter((b) => Math.abs(Number(b) |
     assert.ok(Math.abs(dMax - wMax) < 1e-6, `DXF max z ${dMax} vs DWG max z ${wMax}`);
   });
 
+  // ── the legacy polyline's elevation ────────────────────────────────────
+  // The DXF keeps it: POLYLINE header group 30 = 12.5, applied to the vertices
+  // by the TypeScript reader. The DWG does not: the engine reports this entity
+  // as POLYLINE2D and its JSON writer (cad-engine-rust/src/json.rs,
+  // write_polyline2d) emits only [x, y, bulge], so the elevation never reaches
+  // the mapper. The mapper is already ready for it — acad-engine.ts takes a
+  // LWPOLYLINE/POLYLINE2D vertex's Z from `e.elevation` — so the DWG matches
+  // the DXF as soon as the writer emits that field. This case pins the current
+  // behaviour and names the follow-up; when the writer starts emitting the
+  // elevation it will fail, and the assertion below flips to 12.5.
+  const legacyDxf = dDoc.entities.filter((e) => (e.points || []).length === 3 && zOf(e).every((z) => z === 12.5));
+  await t("DXF control: the legacy polyline sits at its elevation, z=12.5", () => {
+    assert.strictEqual(legacyDxf.length, 1, `expected one polyline at z=12.5, got ${legacyDxf.length}`);
+  });
+
+  await t("DWG known gap: the engine JSON carries no elevation, so the same polyline comes back at z=0", () => {
+    const wLegacy = wPolys.filter((e) => (e.points || []).length === 3 && zOf(e).every((z) => z === 0));
+    assert.ok(wLegacy.length >= 1, "the DWG polyline is no longer at z=0 - the engine now emits the elevation, flip this case to assert 12.5");
+  });
+
   console.log(`\n${pass} passed, ${fail} failed`);
 })();
