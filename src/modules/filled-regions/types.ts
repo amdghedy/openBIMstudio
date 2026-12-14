@@ -232,6 +232,43 @@ export function cutPlaneRegionsForView(viewId: string): Array<{
     .map((r) => ({ id: r.id, boundary: r.boundary, cutPlane: r.cutPlane as number }));
 }
 
+/**
+ * A cut-plane function for one view: the region's plane inside its outline, the
+ * view's own plane everywhere else. Null when the view has no plan regions, so
+ * callers keep their existing single-plane path.
+ *
+ * The boundary is [x, y] with y = -world Z (see Region2D), and the caller's
+ * fallback cut is absolute metres.
+ */
+export function planRegionCutPlaneAt(
+  viewId: string,
+  fallbackCut: number,
+): ((x: number, z: number) => number) | null {
+  const regions = cutPlaneRegionsForView(viewId);
+  if (!regions.length) return null;
+  return (x: number, z: number): number => {
+    const y = -z;
+    for (const r of regions) {
+      const poly = r.boundary;
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i][0], yi = poly[i][1];
+        const xj = poly[j][0], yj = poly[j][1];
+        const crosses = (yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-12) + xi;
+        if (crosses) inside = !inside;
+      }
+      if (inside) return r.cutPlane;
+    }
+    return fallbackCut;
+  };
+}
+
+/** Highest cut plane among a view's plan regions (absolute metres), 0 when none. */
+export function planRegionHighestCut(viewId: string): number {
+  const regions = cutPlaneRegionsForView(viewId);
+  return regions.length ? Math.max(...regions.map((r) => r.cutPlane)) : 0;
+}
+
 /** Serialize every region of every view for project persistence. */
 export function serializeRegions(): Region2D[] {
   const all: Region2D[] = [];

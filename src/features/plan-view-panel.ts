@@ -116,6 +116,7 @@ import { getPattern as getTilePattern } from "../modules/views/hatch-patterns";
 import { getSchema, type PropertyField } from "./property-schema";
 import {
   addRegion, getRegions, removeRegion, updateRegion, moveRegion, hitTestRegion,
+  planRegionCutPlaneAt, planRegionHighestCut,
   serializeRegions, loadRegions, regionsToEntities, type Region2D,
 } from "../modules/filled-regions/types";
 import { getPattern } from "../modules/detail-patterns/hatch-patterns";
@@ -2016,6 +2017,9 @@ function finishRegionDraft(): void {
     });
     recordRegions("Add plan region", before);
     regionDraft = { type: d.type, pts: [] };
+    // A region changes no model, so the cached plan geometry is still cut at the
+    // view's own plane: regenerate, or the workspace would disagree with the sheet.
+    void regenerate();
     if (currentPlan) renderPlan(currentPlan);
     footerStatus(`${domT("Plan region placed")} (${pr.id}) — ${domT("cut plane")} ${cut.toFixed(2)} m — ${domT("draw next, Enter/Esc to end")}`);
     return;
@@ -4299,16 +4303,25 @@ async function createAuthoredLinear(x1: number, z1: number, x2: number, z2: numb
           : null,
         scopeBoxes: scopeBoxesForView(cropViewId),
       });
+      // Plan regions cut at their own plane inside their outline. The workspace
+      // and the sheet must agree, so this reads the same store the canonical
+      // scene generator reads.
+      const wsViewId = `plan:${selected.name}`;
+      const regionCut = planRegionCutPlaneAt(wsViewId, selected.elevation + cutHeight) ?? undefined;
+      const regionTop = planRegionHighestCut(wsViewId);
       let plan = await generatePlanView({
         levelName: selected.name,
         levelElevation: selected.elevation,
         cutHeight,
         cutDepth: Math.max(planViewRangeDepth, Math.abs(planViewRangeBottom)),
-        viewRangeTop: planViewRangeTop,
+        viewRangeTop: regionTop
+          ? Math.max(planViewRangeTop, regionTop - selected.elevation)
+          : planViewRangeTop,
         viewRangeBottom: planViewRangeBottom,
         viewDepth: planViewRangeDepth,
         includeOverhead: true,
         includeBelow: true,
+        cutPlaneAt: regionCut,
         maxSegments: 250_000,
         crop: effectiveCrop,
       });
@@ -6360,6 +6373,11 @@ async function regenerateNow() {
     });
     const levels = listAvailableLevels();
     const selected = levels[Number(levelSelect.value) || 0] ?? levels[0];
+    // Plan regions cut at their own plane inside their outline; the workspace and
+    // the sheet read the same store, so the two surfaces cannot disagree.
+    const regionViewId = `plan:${selected.name}`;
+    const regionCut = planRegionCutPlaneAt(regionViewId, selected.elevation + cutHeight) ?? undefined;
+    const regionTopCut = planRegionHighestCut(regionViewId);
     let plan = await generatePlanView({
       levelName: selected.name,
       levelElevation: selected.elevation,
@@ -6369,11 +6387,14 @@ async function regenerateNow() {
       // offsets, so the Top control was ignored here (bandHigh stayed at
       // the cut plane) while the soft-refresh and underlay paths passed
       // them. Pass them so all three paths honour the same view range.
-      viewRangeTop: planViewRangeTop,
+      viewRangeTop: regionTopCut
+        ? Math.max(planViewRangeTop, regionTopCut - selected.elevation)
+        : planViewRangeTop,
       viewRangeBottom: planViewRangeBottom,
       viewDepth: planViewRangeDepth,
       includeOverhead: true,
       includeBelow: true,
+      cutPlaneAt: regionCut,
       maxSegments: 250_000,
       crop: effectiveCrop,
       signal: cancelHandle,
@@ -8092,6 +8113,7 @@ try {
       const updated = updateRegion(viewId, planRegionSel, { cutPlane });
       if (!updated) return false;
       recordRegions("Plan region cut plane", before);
+      void regenerate();
       if (currentPlan) renderPlan(currentPlan);
       return true;
     },
