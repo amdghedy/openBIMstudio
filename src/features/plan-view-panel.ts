@@ -64,7 +64,7 @@ import {
   TAG_MODE_DEFS, type AnnotateTagMode, type ChainKind,
 } from "../modules/views/annotate-distinctions";
 import { dimLineEnds, distToSegment, moveDimLineTo } from "../modules/views/plan-dim-geometry";
-import { ORPHAN_DIM_COLOR, ORPHAN_DIM_TEXT, planAngularDegrees, planDimLineEnds, planDimOrphaned, planDimPoints, resolvePlanRef } from "../modules/views/plan-annotation-geometry";
+import { ORPHAN_DIM_COLOR, ORPHAN_DIM_TEXT, planAngularDegrees, planDimLineEnds, planDimOrphaned, planDimPoints, planRadialRadius, resolvePlanRef } from "../modules/views/plan-annotation-geometry";
 import { setPlanAnnotationProvider } from "../modules/views/plan-annotation-source";
 import {
   computePlanTempDims,
@@ -3666,16 +3666,30 @@ function renderPlan(plan: PlanView) {
     }
     // Radial / Diameter
     if (d.style === "radial" || d.style === "diameter") {
-      const a = screen(d.x1, d.z1);
-      const b = screen(d.x2, d.z2);
+      // Live geometry: the centre and the edge come from the elements the picks
+      // referenced, so a column that moves or grows takes its radius with it,
+      // and a centre whose element is gone is marked instead of printing the
+      // radius it was placed with.
+      const radEls = planDimResolveElements();
+      const radPts = planDimPoints(d as any, radEls);
+      const radOrphan = planDimOrphaned(d as any, radEls);
+      const radius = planRadialRadius(d as any, radEls);
+      const radColor = radOrphan ? ORPHAN_DIM_COLOR : dimStyle.color;
+      const a = screen(radPts.p1.x, radPts.p1.z);
+      const b = screen(radPts.p2.x, radPts.p2.z);
       const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
       line.setAttribute("x1", String(a.x)); line.setAttribute("y1", String(a.y));
       line.setAttribute("x2", String(b.x)); line.setAttribute("y2", String(b.y));
-      line.setAttribute("stroke", dimStyle.color); line.setAttribute("stroke-width", String(sw));
-      if (d.style === "radial") line.setAttribute("stroke-dasharray", `${paperMmToWorld(2)} ${paperMmToWorld(1.5)}`);
+      line.setAttribute("stroke", radColor); line.setAttribute("stroke-width", String(sw));
+      if (radOrphan) line.setAttribute("stroke-dasharray", "2 1");
+      else if (d.style === "radial") line.setAttribute("stroke-dasharray", `${paperMmToWorld(2)} ${paperMmToWorld(1.5)}`);
       ag.appendChild(line);
-      const mid = screen((d.x1 + d.x2) / 2, (d.z1 + d.z2) / 2);
-      ag.appendChild(makeSvgText(mid.x, mid.y - paperMmToWorld(2), d.label ?? "", dimStyle, dimScale));
+      const radLabel = radOrphan ? ORPHAN_DIM_TEXT
+        : radius == null ? (d.label ?? "")
+        : d.style === "radial" ? `R ${formatPlanDimension(radius)}`
+        : `Ø ${formatPlanDimension(radius * 2)}`;
+      const mid = screen((radPts.p1.x + radPts.p2.x) / 2, (radPts.p1.z + radPts.p2.z) / 2);
+      ag.appendChild(makeSvgText(mid.x, mid.y - paperMmToWorld(2), radLabel, { ...dimStyle, color: radColor }, dimScale));
       continue;
     }
     // Slope (G7): the sloped run with its slope label at the midpoint —
@@ -5212,8 +5226,15 @@ canvasWrap.addEventListener("mousedown", async (e) => {
       // -- Radial / Diameter: center then edge (or edge of round element) --
       if (planDimStyle === "radial" || planDimStyle === "diameter") {
         if (!planDrawStart) {
-          const center = findNearestPointElement(w) ?? { x: w.x, z: w.z, elev: 0 };
+          const picked = findNearestPointElement(w);
+          const center = { x: picked?.x ?? w.x, z: picked?.z ?? w.z, elementId: picked?.elementId };
           planDrawStart = { x: center.x, z: center.z };
+          // Keep the element the centre was picked on, so the radius follows it
+          // instead of freezing where it was measured.
+          const centreRef = center.elementId
+            ? { kind: "point-edge" as const, elementId: center.elementId, dx: 0, dz: 0 } as PlanDimensionRef
+            : null;
+          planDimStartRef = centreRef && resolvePlanDimensionRef(centreRef) ? centreRef : null;
           footerStatus(`${planDimStyle === "radial" ? "Radial" : "Diameter"}: pick edge / radius point`);
         } else {
           const r = Math.hypot(w.x - planDrawStart.x, w.z - planDrawStart.z);
@@ -5226,13 +5247,21 @@ canvasWrap.addEventListener("mousedown", async (e) => {
           const label = isRad
             ? `R ${formatPlanDimension(r, getDimensionStyle())}`
             : `? ${formatPlanDimension(val, getDimensionStyle())}`;
+          // The edge pick keeps its own reference when it landed on an element
+          // boundary, so a resized round element moves the edge too.
+          const edgeHit = findDimensionBoundary(w);
+          const edgeRef = edgeHit && (edgeHit as any).ref && resolvePlanDimensionRef((edgeHit as any).ref)
+            ? (edgeHit as any).ref as PlanDimensionRef : null;
           planDims.push({
             x1: planDrawStart.x, z1: planDrawStart.z,
             x2: w.x, z2: w.z,
             style: planDimStyle, offsetMm: DIM_OFFSET_MM,
+            ref1: planDimStartRef ?? undefined,
+            ref2: edgeRef ?? undefined,
             value: val, label,
           });
           planDrawStart = null;
+          planDimStartRef = null;
           if (currentPlan) renderPlan(currentPlan);
           footerStatus(`${label} · click next center · Esc = Select`);
         }
