@@ -1949,7 +1949,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     const savedTwist = doc?.savedView?.twist ?? 0;
     if (layoutI < 0 && (savedTwist || view.rot)) {
       const next: M.View = { ...view };
-      if (on && savedTwist) next.rot = savedTwist;
+      // Same sign as savedViewToView: VIEWTWIST is the rotation of the view, so
+      // the drawing turns the other way by that angle. Toggling UCS used to
+      // reintroduce the old sign and turn the drawing twice again.
+      if (on && savedTwist) next.rot = -savedTwist;
       else delete next.rot;
       view = next;
     }
@@ -8141,7 +8144,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           draw();
           restored = true;
           const svTwist = doc.savedView?.twist ?? 0;
-          if (svTwist && ucsActive) logCmd(`Opened on the view saved in the drawing (saved rotation ${svTwist.toFixed(1)}° applied — as the native app shows it).`);
+          if (svTwist && ucsActive) logCmd(`Opened on the view saved in the drawing (its saved rotation of ${svTwist.toFixed(1)}° applied with the file's own sign, as the native app shows it).`);
           else if (svTwist) logCmd(`Opened on the saved view's centre and zoom; the drawing carries a saved rotation of ${svTwist.toFixed(1)}° that is NOT applied (UCS display is OFF — run UCSVIEW to apply it).`);
           else logCmd("Opened on the view saved in the drawing.");
         }
