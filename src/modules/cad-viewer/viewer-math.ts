@@ -94,7 +94,7 @@ export function usableExtentsBox(ex: { min?: Pt | null; max?: Pt | null } | null
 
 
 /**
- * Fit the drawing inside the frame the user actually sees.
+ * The extent of the geometry in the frame the user actually sees.
  *
  * fitView() fits the axis-aligned world box, so on a rotated view it fits the
  * box's rotated corners - a diamond - and zooms out to twice the drawing's real
@@ -104,16 +104,15 @@ export function usableExtentsBox(ex: { min?: Pt | null; max?: Pt | null } | null
  * a band across 38% of the window; his native viewer fills the width.
  *
  * This measures the geometry in view space instead: every entity box is rotated
- * by the view rotation, the union of those boxes is what gets fitted, and the
- * centre is mapped back to world coordinates.
+ * by the view rotation, and the union of those boxes is what gets fitted. The
+ * centre is mapped back to world coordinates by the caller.
  *
  * `within` keeps the fit to the part of the drawing the file declares as its
  * extents, so stray geometry 3 million units away cannot pull the frame open.
  */
-export function fitViewToGeometry(
-  boxes: BBox[], w: number, h: number, margin = 0.06, rot = 0, within?: BBox | null,
-  trim = false,
-): View | null {
+export function viewSpaceExtent(
+  boxes: BBox[], rot = 0, within?: BBox | null, trim = false,
+): BBox | null {
   const a = (rot * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   let keep = boxes;
@@ -148,14 +147,63 @@ export function fitViewToGeometry(
       if (vy < minY) minY = vy; if (vy > maxY) maxY = vy;
     }
   }
-  if (!(maxX > minX) && !(maxY > minY)) return null;
   if (!Number.isFinite(minX + minY + maxX + maxY)) return null;
-  const bw = Math.max(maxX - minX, 1e-9), bh = Math.max(maxY - minY, 1e-9);
+  return { minX, minY, maxX, maxY };
+}
+
+/**
+ * The extent of the geometry in the frame the user sees, and the view that fits
+ * it there.
+ */
+export function fitViewToGeometry(
+  boxes: BBox[], w: number, h: number, margin = 0.06, rot = 0, within?: BBox | null,
+  trim = false,
+): View | null {
+  const ext = viewSpaceExtent(boxes, rot, within, trim);
+  if (!ext) return null;
+  if (!(ext.maxX > ext.minX) && !(ext.maxY > ext.minY)) return null;
+  const a = (rot * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+  const bw = Math.max(ext.maxX - ext.minX, 1e-9), bh = Math.max(ext.maxY - ext.minY, 1e-9);
   const scale = Math.min((w * (1 - 2 * margin)) / bw, (h * (1 - 2 * margin)) / bh);
   if (!Number.isFinite(scale) || scale <= 0) return null;
-  const vcx = (minX + maxX) / 2, vcy = (minY + maxY) / 2;
+  const vcx = (ext.minX + ext.maxX) / 2, vcy = (ext.minY + ext.maxY) / 2;
   // View space -> world: the inverse of the +rot used above.
   return { cx: vcx * c + vcy * s, cy: -vcx * s + vcy * c, scale, w, h, ...(rot ? { rot } : {}) };
+}
+
+/**
+ * The frame a saved view's zoom gives when it is centred on `box`.
+ *
+ * A file can carry a view record that points at empty space and still holds the
+ * zoom the native app opens at: his file stores height 1472.23 ft centred at
+ * (960.07, 25.64), 610,000 ft away from its geometry at (610,000, 810,000), and
+ * his native viewer opens on the geometry at that same height. Keep the stored
+ * zoom, put the centre on the drawing.
+ */
+export function recentreSavedView(
+  sv: { height: number; twist?: number } | null | undefined, box: BBox | null,
+  w: number, h: number, applyTwist = true,
+): View | null {
+  if (!sv || !box || !(w > 0) || !(h > 0)) return null;
+  if (!Number.isFinite(sv.height) || !(sv.height > 0)) return null;
+  const twist = sv.twist && Math.abs(sv.twist % 360) > 0.01 ? norm180(sv.twist) : 0;
+  return {
+    cx: (box.minX + box.maxX) / 2, cy: (box.minY + box.maxY) / 2,
+    scale: h / sv.height, w, h, ...(twist && applyTwist ? { rot: twist } : {}),
+  };
+}
+
+/**
+ * How much of the drawing a frame covers in its tighter dimension: 0.2 means the
+ * frame holds a fifth of it, 4 means the frame is four times the drawing and the
+ * drawing is a speck inside it. Used to refuse a stored zoom that would open on
+ * a sliver or on nothing.
+ */
+export function frameCoverage(v: View, extent: BBox): number {
+  const scale = Math.max(v.scale, 1e-12);
+  const fw = v.w / scale, fh = v.h / scale;
+  const bw = Math.max(extent.maxX - extent.minX, 1e-9), bh = Math.max(extent.maxY - extent.minY, 1e-9);
+  return Math.min(fw / bw, fh / bh);
 }
 
 export function fitView(b: BBox, w: number, h: number, margin = 0.06, rot = 0): View {

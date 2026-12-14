@@ -55,10 +55,15 @@ t("opening a drawing does not set an upright rotation", () => {
   const branch = src.slice(openIdx, openIdx + 900);
   assert.match(branch, /uprightRot = 0;/, "the first-open branch must leave the view unturned");
   assert.ok(!/uprightRot = ang/.test(branch), "the first-open branch still applies an estimated angle");
-  // The only rotation the first open applies is the file's own saved twist,
-  // never an estimated uprighting angle.
-  assert.match(branch, /fitTwist = ucsActive && doc\.savedView\?\.twist/,
-    "the first open may only apply the file's own saved rotation");
+  // The only rotation the open applies is the file's own saved twist, never an
+  // estimated uprighting angle. It is computed once for the whole open path
+  // (the stored-view branch, the kept-zoom guard and the fit all use it), so the
+  // assertion is on the open path rather than inside the fit branch.
+  assert.match(src, /const fitTwist = ucsActive && doc\.savedView\?\.twist/,
+    "the open may only apply the file's own saved rotation");
+  assert.strictEqual((src.match(/const fitTwist = /g) ?? []).length, 1,
+    "the open computes the saved rotation once, so every branch turns the same way");
+  assert.ok(!/uprightRot = M\.estimatePrincipalAngle/.test(src), "the open never uprights by an estimated angle");
 });
 
 t("switching layout does not recompute an upright rotation", () => {
