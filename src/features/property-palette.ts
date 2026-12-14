@@ -527,11 +527,9 @@ function fieldRow(
       if (field.max != null) i.max = String(field.max);
       // Values are stored in SI (m / m2 / m3); show and edit lengths,
       // areas and volumes in the project's display unit.
-      let n0 = Number(getValue());
-      // Three decimals, whatever the unit and whatever path the value came
-      // from: a computed length carries float noise (9.550000190734863) and a
-      // properties row is not the place to show it.
-      if (Number.isFinite(n0)) n0 = Math.round(n0 * 1000) / 1000;
+      // Three decimals through the shared rule, whatever the unit and whatever
+      // path the value came from.
+      let n0 = Number(displayNumber(getValue()));
       i.value = field.unit === "m" && Number.isFinite(n0) ? units.formatLength(n0, { withUnit: false })
         : field.unit === "m2" && Number.isFinite(n0) ? units.formatArea(n0, { withUnit: false })
         : field.unit === "m3" && Number.isFinite(n0) ? units.formatVolume(n0, { withUnit: false })
@@ -807,7 +805,7 @@ function makeFamilyIdentityBlock(element: AuthoredElement): HTMLElement {
         const inp = document.createElement("input");
         inp.type = typeof current === "number" ? "number" : "text";
         if (typeof current === "number") inp.step = String(p.step ?? 0.01);
-        inp.value = String(current);
+        inp.value = displayNumber(current);
         inp.style.cssText =
           "width:100%;box-sizing:border-box;padding:4px 6px;text-align:end;" +
           "background:var(--bg-inset,#0e1017);border:1px solid var(--border-default,#2a2e3a);" +
@@ -815,7 +813,7 @@ function makeFamilyIdentityBlock(element: AuthoredElement): HTMLElement {
         inp.onchange = () => {
           const isNum = typeof current === "number";
           const v = isNum ? Number(inp.value) : inp.value;
-          if (isNum && !Number.isFinite(v)) { inp.value = String(current); return; }
+          if (isNum && !Number.isFinite(v)) { inp.value = displayNumber(current); return; }
           void (async () => {
             try {
               const mod: any = await import("../modules/families/placement");
@@ -976,6 +974,27 @@ function coreLayersSupported(elementType: string): boolean {
 }
 
 /** Unit suffix shown next to a number field, in the project's display unit. */
+/**
+ * The text a numeric property shows, in one place.
+ *
+ * Three decimals: a computed length carries float noise (9.550000190734863) and
+ * a property row is not the place to show it. Every numeric surface in the app
+ * goes through this so the palette, the plan inspector and the family parameter
+ * grid cannot drift apart again.
+ */
+export function displayNumber(v: unknown): string {
+  if (typeof v === "number") return Number.isFinite(v) ? String(Math.round(v * 1000) / 1000) : String(v);
+  if (typeof v === "string") {
+    const t = v.trim();
+    if (t !== "" && /^-?\d+(\.\d+)?$/.test(t)) {
+      const n = Number(t);
+      if (Number.isFinite(n)) return String(Math.round(n * 1000) / 1000);
+    }
+    return v;
+  }
+  return v == null ? "" : String(v);
+}
+
 function displayUnitSuffix(unit: string | undefined): string {
   if (unit === "m") { try { return units.lengthUnitSuffix(); } catch { /* */ } }
   if (unit === "m2") { try { return units.formatArea(1).replace(/^[0-9.,\s]+/, ""); } catch { /* */ } }
@@ -987,8 +1006,8 @@ function displayUnitSuffix(unit: string | undefined): string {
 function formatPanelNumber(field: ToolPanelField, v: any): string {
   const n = Number(v);
   if (!Number.isFinite(n)) return v == null ? "" : String(v);
-  // Same three-decimal rule as the property rows: no float noise on screen.
-  const shown = Math.round(n * 1000) / 1000;
+  // Same rule as the property rows, from the same function.
+  const shown = Number(displayNumber(n));
   if (field.unit === "m") {
     try { return units.formatLength(shown, { withUnit: false }); } catch { return String(shown); }
   }
