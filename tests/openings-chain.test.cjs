@@ -168,7 +168,7 @@ t("the plan type-defaults size is the size the hosted placement uses", () => {
   // edit there must reach the placement. The point-tool schemas key the plan
   // width as "width", so a field map that only knew "thickness" left Width
   // blank and ignored the edit.
-  assert.ok(/if \(field\.key === "thickness" \|\| field\.key === "width"\) return String\(planWidth\)/.test(plan),
+  assert.ok(/if \(field\.key === "thickness" \|\| field\.key === "width"\) return planFieldText\(planWidth\)/.test(plan),
     "the type-defaults panel must read its Width field from planWidth");
   const applyBlock = plan.slice(plan.indexOf('if (!el) {'), plan.indexOf('if (!el) {') + 700);
   assert.ok(/if \(field\.key === "thickness" \|\| field\.key === "width"\) \{[\s\S]{0,80}?planWidth = Number\(raw\)/.test(applyBlock),
