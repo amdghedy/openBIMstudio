@@ -68,6 +68,7 @@
     "test:plan-temp-dims": "node tests/plan-temp-dimensions.test.cjs",
     "test:plan-dock-live-sync-g12": "node tests/plan-dock-live-sync-g12.test.cjs",
     "test:snap-points": "node tests/element-snap-points.test.cjs",
+    "test:section-band": "node tests/section-band.test.cjs",
     "test:section-plane": "node tests/section-plane-math.test.cjs",
     "test:auto-dim": "node tests/auto-dim-chains.test.cjs",
     "test:annotate-distinctions": "node tests/annotate-distinctions.test.cjs",
