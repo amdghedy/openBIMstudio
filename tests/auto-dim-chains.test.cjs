@@ -30,4 +30,32 @@ t("range: chain contiguous",()=>{const c=R.filter(a=>!a.overall).sort((a,b)=>a.x
 t("range: explicit line position honoured",()=>{const e=m.buildRangeDimension(room,{axis:"x",p1:{x:-0.1,z:0},p2:{x:10.1,z:0},linePos:-2});assert.ok(e.filter(a=>!a.overall).every(a=>a.linePos===-2))});
 t("range: sub-range only dimensions inside the picks",()=>{const e=m.buildRangeDimension(room,{axis:"x",p1:{x:1.5,z:0},p2:{x:5.2,z:0}});const c=e.filter(a=>!a.overall).sort((a,b)=>a.x1-b.x1);near(c[0].x1,1.5);near(c[c.length-1].x2,5.2);assert.ok(c.every(a=>a.x2<=5.2+1e-9))});
 t("range: vertical direction",()=>{const e=m.buildRangeDimension(room,{axis:"z",p1:{x:0,z:-0.1},p2:{x:0,z:5}});assert.ok(e.length>0&&e.every(a=>a.axis==="z"))});
+// ── legible chains: a label has to fit in the gap it measures ──
+const tight=[C("a",0,0),C("b",0.065,0),C("c",0.13,0),C("d",5,0)];
+t("without a text height every gap is dimensioned",()=>{
+  assert.strictEqual(m.buildAutoDimensions(tight).filter(a=>a.axis==="x"&&!a.overall).length,7);
+});
+t("with a text height the gaps too narrow for a label are left out",()=>{
+  const e=m.buildAutoDimensions(tight,{textHeight:0.25});
+  const x=e.filter(a=>a.axis==="x"&&!a.overall);
+  assert.strictEqual(x.length,1,"only the 4.47 m gap can carry a label");
+  near(x[0].x2-x[0].x1,4.47);
+});
+t("the overall dimension still spans the whole run",()=>{
+  const e=m.buildAutoDimensions(tight,{textHeight:0.25});
+  const o=e.find(a=>a.axis==="x"&&a.overall);
+  assert.ok(o,"overall kept");
+  near(o.x1,-0.2); near(o.x2,5.2);
+});
+t("rows are spaced for two rows of text, not the old 0.5 m",()=>{
+  const e=m.buildAutoDimensions(tight,{textHeight:0.25});
+  const chain=e.find(a=>a.axis==="x"&&!a.overall);
+  const overall=e.find(a=>a.axis==="x"&&a.overall);
+  assert.ok(Math.abs(chain.linePos-overall.linePos)>=0.25*2.2-1e-9);
+});
+t("a chain with nothing legible keeps no overall row",()=>{
+  const all=[C("a",0,0),C("b",0.05,0),C("c",0.1,0)];
+  assert.strictEqual(m.buildAutoDimensions(all,{textHeight:0.25}).filter(a=>a.axis==="x").length,0);
+});
+
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`);process.exit(fail?1:0);

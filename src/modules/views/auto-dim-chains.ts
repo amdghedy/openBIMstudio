@@ -29,6 +29,14 @@ export interface AutoDimOptions {
   /** Ignore dimensions shorter than this (m). Default 0.01. */
   minLength?: number;
   overall?: boolean;
+  /** Height of the annotation text on the drawing, in world metres.
+   *
+   *  A gap narrower than the label that has to sit in it cannot be read: the
+   *  numbers land on top of each other and the chain turns into a smear. Given
+   *  this, gaps too narrow for a legible label are left out of the chain (the
+   *  overall dimension still spans them) and the rows are spaced far enough
+   *  apart for two rows of text. */
+  textHeight?: number;
 }
 
 interface Key { v: number; x: number; z: number; ref: SnapRef }
@@ -59,18 +67,29 @@ export function buildAutoDimensions(elements: readonly any[], opts: AutoDimOptio
   for (const p of pts) { minX = Math.min(minX, p.x); minZ = Math.min(minZ, p.z); }
 
   const out: AutoDim[] = [];
+  // A label needs room for about five characters, at 0.6 of the text height per
+  // character. Without a text height the old behaviour is kept.
+  const textH = Math.max(0, opts.textHeight ?? 0);
+  const labelGap = textH > 0 ? textH * 3 : minLen;
+  const rowGap = textH > 0 ? Math.max(stack, textH * 2.2) : stack;
   const chain = (axis: "x" | "z") => {
     const keys = dedupe(pts.map((p) => ({ v: axis === "x" ? p.x : p.z, x: p.x, z: p.z, ref: p.ref })), tol);
     if (keys.length < 2) return;
     const base = axis === "x" ? minZ - offset : minX - offset;
+    let placed = 0;
     for (let i = 0; i + 1 < keys.length; i++) {
       const a = keys[i], b = keys[i + 1];
-      if (b.v - a.v < minLen) continue;
+      const gap = b.v - a.v;
+      if (gap < minLen) continue;
+      // Too narrow for its own label: leave it out of the chain rather than
+      // print a number nobody can read. The overall dimension still spans it.
+      if (gap < labelGap) continue;
       out.push({ axis, linePos: base, x1: a.x, z1: a.z, x2: b.x, z2: b.z, ref1: a.ref, ref2: b.ref, overall: false });
+      placed++;
     }
-    if ((opts.overall ?? true) && keys.length > 2) {
+    if ((opts.overall ?? true) && keys.length > 2 && placed > 0) {
       const a = keys[0], b = keys[keys.length - 1];
-      out.push({ axis, linePos: base - stack, x1: a.x, z1: a.z, x2: b.x, z2: b.z, ref1: a.ref, ref2: b.ref, overall: true });
+      out.push({ axis, linePos: base - rowGap, x1: a.x, z1: a.z, x2: b.x, z2: b.z, ref1: a.ref, ref2: b.ref, overall: true });
     }
   };
   chain("x");
