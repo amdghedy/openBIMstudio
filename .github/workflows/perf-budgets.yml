@@ -45,7 +45,7 @@ jobs:
         run: npm ci --legacy-peer-deps
 
       - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
+        run: (npx playwright install --with-deps chromium || npx playwright install chromium)
 
       - name: Production build
         run: npm run build
