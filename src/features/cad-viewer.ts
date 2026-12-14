@@ -8026,11 +8026,25 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
   /* ── Load Document ── */
   async function load(file: File): Promise<void> {
+    // Phase marks for the whole open, not just the engine half: the drawing
+    // preview is read before the parse and the document is walked after it, so
+    // a stopwatch around the drop cannot say which of the three takes the time.
+    // Same "cad-open:" prefix as the engine marks in acad-engine.ts.
+    const mk = (n: string, from: string | null): string => {
+      try {
+        if (typeof performance === "undefined" || typeof performance.mark !== "function") return n;
+        performance.mark(n);
+        if (from && typeof performance.measure === "function") performance.measure(`cad-open:${n}`, from, n);
+      } catch { /* timing is diagnostics only */ }
+      return n;
+    };
+    let phase = mk("drop", null);
     status(`${domT("Reading")} ${file.name}…`);
     // OpenCADStudio absorption: paint the DWG's embedded preview instantly so a
     // big drawing opens like native CAD (image first, parse runs underneath).
     previewInfo = await readDwgPreview(file).catch(() => null);
     if (previewInfo) showPreviewPlaceholder(previewInfo);
+    phase = mk("preview", phase);
     // Large DWGs can legitimately take a while: show the elapsed seconds so
     // the editor is visibly alive instead of silently stuck on one line.
     const t0 = Date.now();
@@ -8040,6 +8054,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     );
     try {
       const r = await readCadFile(file, { nativeBlocks: nativeBlocksOn() });
+      phase = mk("document", phase);
       doc = r.doc;
       if (doc.blocks) bindDocumentBlocks(doc);
       name = file.name;
@@ -8072,6 +8087,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         const eb = M.entityBBox(e);
         if (Number.isFinite(eb.minX + eb.maxX + eb.minY + eb.maxY)) b = M.unionBBox(b, eb);
       }
+      phase = mk("extents", phase);
       if (!b && !doc.layouts?.length) throw new Error("The file has no drawable geometry");
       // Fit and the zoom floor use the bounds of everything drawn, not trimmed
       // bounds. robustEntityBounds (kept for the scale bar) drops geometry far
