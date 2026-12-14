@@ -102,7 +102,14 @@ t("the first open uses the declared extents, and Zoom Extents still covers every
   assert.ok(M.viewShowsContent(all, corridor).shown > 0, "Zoom Extents must still show the drawing");
   const p = fs.readFileSync(path.join(root, "src/features/cad-viewer.ts"), "utf8");
   assert.ok(p.includes("openFitBounds = declared ??"), "the first open uses the file's declared extents");
-  assert.ok(p.includes("const declared = ((): M.BBox | null =>"), "the declared extents are read from the document");
+  assert.ok(p.includes("const declared = M.usableExtentsBox(doc.extents);"),
+    "the declared extents are read from the document through the guard");
+  // The guard rejects a box with no extent in one axis: a DXF whose extents come
+  // from insertion points only reports height 0, and fitting that divides by zero.
+  assert.strictEqual(M.usableExtentsBox({ min: { x: 0, y: 0 }, max: { x: 200, y: 0 } }), null,
+    "a zero-height box is not a view");
+  assert.deepStrictEqual(M.usableExtentsBox({ min: { x: declared.minX, y: declared.minY }, max: { x: declared.maxX, y: declared.maxY } }), declared,
+    "the corridor extents pass through the guard unchanged");
 });
 
 console.log(`\ncad-open-view-fallback: ${pass} passed, ${fail} failed`);
