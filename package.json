@@ -179,6 +179,7 @@
     "test:section-authored-clip": "node tests/section-authored-clip.test.cjs",
     "test:schedule-sheet": "node tests/schedule-sheet.test.cjs",
     "test:project-file": "node tests/project-file.test.cjs",
+    "test:rcp-mirror": "node tests/rcp-mirror.test.cjs",
     "test:print-text": "node tests/print-text-arabic.test.cjs",
     "test:sheet-furniture": "node tests/sheet-furniture.test.cjs",
     "test:documentation-2d": "node tests/documentation-2d.test.cjs",
