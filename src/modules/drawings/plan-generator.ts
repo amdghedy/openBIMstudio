@@ -141,7 +141,8 @@ export async function generatePlanView(
     const arcBefore = arcs.length;
     const fillBefore = fills.length;
     emitAuthoredSymbol(el, segments, arcs, texts, pushSeg, pushFill, hostedByWall,
-      planes, { includeOverhead: opts.includeOverhead, includeBelow: opts.includeBelow }, opts.visibility);
+      planesForElement(el, planes, opts.cutPlaneAt),
+      { includeOverhead: opts.includeOverhead, includeBelow: opts.includeBelow }, opts.visibility);
     if (opts.visibility?.halftone(el)) {
       for (let i = segBefore; i < segments.length; i++) segments[i].halftone = true;
       for (let i = arcBefore; i < arcs.length; i++) arcs[i].halftone = true;
@@ -553,6 +554,44 @@ function emitLinearThick(
   if (!(joinable && connectedToFitting(el, bx, bz))) {
     push({ x1: bx + nx * t2, z1: bz + nz * t2, x2: bx - nx * t2, z2: bz - nz * t2, kind, source: el.id });
   }
+}
+
+/**
+ * A plan region moves the cut plane for what is inside its boundary. The
+ * generator classifies one element at a time, so the plane is resolved at the
+ * element's own anchor point (midpoint of a run, position of a point element).
+ *
+ * Documented limitation: an element that straddles a region boundary takes the
+ * plane at its anchor, so a long wall crossing the boundary is cut or not cut as
+ * a whole. Clipping the geometry at the boundary is the next slice.
+ */
+function elementAnchorPoint(el: AuthoredElement): [number, number] | null {
+  const p = (el.params ?? {}) as Record<string, unknown>;
+  const a = p.start;
+  const b = p.end;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return [(Number(a[0]) + Number(b[0])) / 2, (Number(a[1]) + Number(b[1])) / 2];
+  }
+  if (Array.isArray(a)) return [Number(a[0]), Number(a[1])];
+  if (typeof p.x === "number" && typeof p.z === "number") return [p.x, p.z];
+  const pos = (el as unknown as { position?: number[] }).position;
+  if (Array.isArray(pos)) return [Number(pos[0]), Number(pos[2] ?? pos[1])];
+  return null;
+}
+
+function planesForElement(
+  el: AuthoredElement,
+  planes: ViewRangePlanes,
+  cutPlaneAt?: (x: number, z: number) => number,
+): ViewRangePlanes {
+  if (!cutPlaneAt) return planes;
+  const pt = elementAnchorPoint(el);
+  if (!pt) return planes;
+  const cut = cutPlaneAt(pt[0], pt[1]);
+  if (!Number.isFinite(cut) || Math.abs(cut - planes.cut) < 1e-9) return planes;
+  // The top plane never sits below the cut plane (resolveViewRangePlanes keeps
+  // that invariant for the view; a region has to keep it too).
+  return { ...planes, cut, top: Math.max(planes.top, cut) };
 }
 
 function emitAuthoredSymbol(

@@ -20,7 +20,7 @@ import {
 export interface Region2D {
   id: string;
   viewId: string;
-  type: "filled" | "masking";
+  type: "filled" | "masking" | "plan-region";
   /** Closed polygon boundary [x, y] in the view's world units (plan: x = world X, y = -world Z). */
   boundary: Array<[number, number]>;
   /** For filled regions: hatch pattern ID (from hatch-patterns.ts). */
@@ -39,6 +39,13 @@ export interface Region2D {
   lineWeightMm: number;
   /** Boundary line color. */
   lineColor: string;
+  /**
+   * Plan region only: the cut plane elevation (metres, absolute) this boundary
+   * overrides the view's cut plane with. Revit's Plan Region tool does exactly
+   * this: a low soffit or a raised counter shows cut inside the outline while
+   * the rest of the view keeps the view's own cut plane.
+   */
+  cutPlane?: number;
   createdAt: number;
 }
 
@@ -174,7 +181,12 @@ export function regionsToEntities(viewId: string, unitPerMm = 1): RegionEntity[]
       lineColor: r.lineColor,
       lineWeightMm: r.lineWeightMm,
     };
-    if (r.type === "masking") {
+    if (r.type === "plan-region") {
+      // A plan region is a cut-plane override, not a drawing: it shows its
+      // boundary (so it can be selected and moved) and nothing else.
+      out.push(entity);
+      continue;
+    } else if (r.type === "masking") {
       entity.maskOpacity = r.maskOpacity ?? 1;
     } else {
       const pat = getPattern(r.pattern ?? "ANSI31");
@@ -201,6 +213,60 @@ export function regionsToEntities(viewId: string, unitPerMm = 1): RegionEntity[]
     out.push(entity);
   }
   return out;
+}
+
+/**
+ * Plan regions of one view, as cut-plane overrides.
+ *
+ * Only regions that carry a cut plane are returned: a filled or masking region
+ * is a drawing, and must not move the cut plane of anything.
+ */
+export function cutPlaneRegionsForView(viewId: string): Array<{
+  id: string;
+  /** Closed boundary as [x, y] with y = -world Z, like Region2D.boundary. */
+  boundary: Array<[number, number]>;
+  cutPlane: number;
+}> {
+  return getRegions(viewId)
+    .filter((r) => typeof r.cutPlane === "number" && Number.isFinite(r.cutPlane) && r.boundary.length >= 3)
+    .map((r) => ({ id: r.id, boundary: r.boundary, cutPlane: r.cutPlane as number }));
+}
+
+/**
+ * A cut-plane function for one view: the region's plane inside its outline, the
+ * view's own plane everywhere else. Null when the view has no plan regions, so
+ * callers keep their existing single-plane path.
+ *
+ * The boundary is [x, y] with y = -world Z (see Region2D), and the caller's
+ * fallback cut is absolute metres.
+ */
+export function planRegionCutPlaneAt(
+  viewId: string,
+  fallbackCut: number,
+): ((x: number, z: number) => number) | null {
+  const regions = cutPlaneRegionsForView(viewId);
+  if (!regions.length) return null;
+  return (x: number, z: number): number => {
+    const y = -z;
+    for (const r of regions) {
+      const poly = r.boundary;
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i][0], yi = poly[i][1];
+        const xj = poly[j][0], yj = poly[j][1];
+        const crosses = (yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-12) + xi;
+        if (crosses) inside = !inside;
+      }
+      if (inside) return r.cutPlane;
+    }
+    return fallbackCut;
+  };
+}
+
+/** Highest cut plane among a view's plan regions (absolute metres), 0 when none. */
+export function planRegionHighestCut(viewId: string): number {
+  const regions = cutPlaneRegionsForView(viewId);
+  return regions.length ? Math.max(...regions.map((r) => r.cutPlane)) : 0;
 }
 
 /** Serialize every region of every view for project persistence. */

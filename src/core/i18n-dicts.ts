@@ -464,6 +464,7 @@ export const DICTS: Record<string, Dict> = {
     "Filled Region": "منطقة معبأة",
     "Hatch Pattern…": "نمط التهشير…",
     "Masking Region": "منطقة حجب",
+    "Plan Region": "منطقة المخطط",
     "Model Curve": "منحنى نموذج",
     "Insulation": "عزل حراري",
     "Section Line": "خط مقطع",
@@ -859,6 +860,8 @@ export const DICTS: Record<string, Dict> = {
     "Modify | Place Aligned Dimension · 2 boundaries · snaps ON": "تعديل | إدراج بُعد محاذٍ · حدّان · الالتقاط مفعّل",
     "Text · click to place note": "نص · انقر لوضع ملاحظة",
     "Masking Region - click polygon points, close on the first point or Enter": "منطقة حجب: انقر نقاط المضلع، وأغلق على النقطة الأولى أو بـEnter",
+    "Plan region": "منطقة المخطط",
+    "Cut plane above the level (m)": "مستوى القطع فوق المنسوب (م)",
     "Elev": "المنسوب",
 // The 2D plan's View Properties panel: header, row labels, the select
     // The 2D drawing canvas right-click menu: its section headers and every

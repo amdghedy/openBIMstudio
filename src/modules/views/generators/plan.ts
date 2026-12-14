@@ -16,6 +16,7 @@ import { mirrorScene } from "../mirror-scene";
 import { viewTemplatesStore } from "../../view-templates/view-templates-store";
 import { lineWeightToPt, resolveElementVisibility } from "../../view-templates/vg-apply";
 import { phasesStore } from "../../phases/phases";
+import { planRegionCutPlaneAt, planRegionHighestCut } from "../../filled-regions/types";
 import { designOptionsStore } from "../../design-options/design-options";
 
 function stroke(color: string, widthPt: number, dash: number[] | null = null): StrokeStyle {
@@ -40,6 +41,9 @@ const HALFTONE_STYLE = stroke("#9ca3af", 0.15, null);
 
 export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
   if (!def.plan) return emptyScene();
+  // Captured for the plan-region callback below: TypeScript does not carry the
+  // narrowing into a closure.
+  const planCfg = def.plan;
 
   // Per-view Visibility/Graphics: the view's effective VG (applied template
   // + local overrides) decides which elements draw and which draw halftone.
@@ -68,12 +72,23 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
     return r;
   };
 
+  // Plan regions: a closed outline that overrides the view's cut plane inside
+  // itself (Revit's Plan Region). Only regions carrying a cut plane count, so a
+  // filled or masking region still just draws.
+  const cutPlaneAt = planRegionCutPlaneAt(def.id, planCfg.levelElevation + planCfg.cutHeight) ?? undefined;
+  // A region may cut higher than the view's own top; widen the band so those
+  // elements are not pre-filtered out before classification sees them.
+  const regionTop = planRegionHighestCut(def.id);
+  const topHeight = regionTop
+    ? Math.max(planCfg.topHeight, regionTop - planCfg.levelElevation)
+    : planCfg.topHeight;
+
   const planView: PlanView = await generatePlanView({
     levelName: def.name,
     levelElevation: def.plan.levelElevation,
     cutHeight: def.plan.cutHeight,
     cutDepth: def.plan.bottomDepth,
-    viewRangeTop: def.plan.topHeight,
+    viewRangeTop: topHeight,
     viewRangeBottom: def.plan.bottomDepth,
     viewDepth: def.plan.viewDepth,
     includeOverhead: true,
@@ -81,6 +96,8 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
     // below the cut plane is behind the viewer, so it does not draw. The bands
     // above the cut plane (the ceiling and what hangs under it) do.
     includeBelow: def.kind !== "rcp",
+    // Plan regions: a closed outline cuts at its own plane inside itself.
+    cutPlaneAt,
     maxSegments: 250_000,
     // R14: the stored crop (ViewDef.crop) is read here — it was write-only
     // before — intersected with every scope box applied to this view, so
