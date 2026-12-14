@@ -1,0 +1,50 @@
+/**
+ * A command prompt owns its option letters.
+ *
+ * Typing ZOOM and then E at the prompt used to end the ZOOM prompt, resolve E
+ * as a command of its own and run ERASE ("ERASE - E - found"). On a real
+ * drawing that deletes objects from a keystroke that meant "zoom to extents".
+ * While a command is waiting for an option, the next line is that option and is
+ * never dispatched as a command.
+ */
+const fs = require("fs"), path = require("path"), assert = require("assert");
+const root = path.resolve(__dirname, "..");
+const src = fs.readFileSync(path.join(root, "src/features/cad-viewer.ts"), "utf8");
+
+let pass = 0, fail = 0;
+const t = (n, f) => { try { f(); pass++; console.log("  ok  " + n); } catch (e) { fail++; console.log("  FAIL " + n + ": " + e.message); process.exitCode = 1; } };
+
+t("the option table maps E to extents, never to erase", () => {
+  const body = src.match(/export function cadZoomOption\(option: string\)[\s\S]*?\n\}/);
+  assert.ok(body, "cadZoomOption not found");
+  const code = body[0];
+  assert.ok(/o === "E" \|\| o === "EXTENTS"/.test(code), "E must mean EXTENTS at the ZOOM prompt");
+  assert.ok(/o === "A" \|\| o === "ALL"/.test(code), "A must mean ALL");
+  assert.ok(/o === "W" \|\| o === "WINDOW"/.test(code), "W must mean WINDOW");
+  assert.ok(/o === "P" \|\| o === "PREVIOUS"/.test(code), "P must mean PREVIOUS");
+  assert.ok(/return null;/.test(code), "an unknown letter must be refused");
+});
+
+t("the prompt's answer is consumed before any command dispatch", () => {
+  const i = src.indexOf("if (pendingOption) {");
+  assert.ok(i > 0, "the pending-option consumer is missing");
+  const consumer = src.slice(i, i + 700);
+  assert.ok(/pendingOption = null;/.test(consumer), "the prompt must close once answered");
+  assert.ok(/want\.accept\(option\)/.test(consumer), "the answer must go to the command that asked");
+  assert.ok(/return;/.test(consumer), "the answer must not fall through to dispatch");
+  // The consumer must sit above the command dispatch chain, i.e. before the
+  // first `if (cmd === ...)` comparison in the same handler.
+  const dispatchAt = src.indexOf('if (cmd === "L" || cmd === "LINE"', i);
+  assert.ok(dispatchAt > i, "the consumer must run before the command dispatch");
+  assert.ok(i < dispatchAt, "the consumer must be the first thing the handler does with the line");
+});
+
+t("ZOOM with no option on the line asks for one", () => {
+  const body = src.match(/if \(cmd === "Z" \|\| cmd === "ZOOM"\) \{[\s\S]*?\n    \}/);
+  assert.ok(body, "the ZOOM branch not found");
+  assert.ok(/ZOOM: specify option/.test(body[0]), "ZOOM must prompt for its option");
+  assert.ok(/pendingOption = \{/.test(body[0]), "ZOOM must register the pending option");
+  assert.ok(/cadZoomOption\(option\)/.test(body[0]), "the answer must go through the option table");
+});
+
+console.log(`\ncad-command-options: ${pass} passed, ${fail} failed`);
