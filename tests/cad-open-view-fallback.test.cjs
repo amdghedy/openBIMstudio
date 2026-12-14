@@ -117,19 +117,19 @@ t("framing the drawing keeps the file's own rotation", () => {
   const p = fs.readFileSync(path.join(root, "src/features/cad-viewer.ts"), "utf8");
   assert.ok(p.includes("const fitTwist = ucsActive && doc.savedView?.twist"),
     "the fit must take the file's saved rotation when UCS display is on");
-  assert.ok(p.includes("view = M.fitView(fitTo, view.w, view.h, 0.06, fitTwist ? -fitTwist : 0)"),
-    "the fit must pass that rotation with the file's own sign");
+  assert.ok(p.includes("view = M.fitView(fitTo, view.w, view.h, 0.06, fitTwist)"),
+    "the fit must pass that rotation as the view's rotation");
 });
 
 t("a fit at the file's rotation turns his corridor horizontal, not vertical", () => {
   const W = 1200, H = 700, twist = 41.449;
   const declared = { minX: 605937.4689457719, minY: 807121.7468769313, maxX: 613862.9365772246, maxY: 812759.2388 };
   const corridor = { minX: 607343, minY: 807121, maxX: 607343 + 199 * 30, maxY: 807121 + 199 * 25 };
-  const v = M.fitView(declared, W, H, 0.06, -twist);
-  assert.strictEqual(v.rot, -twist, "the view rotation is the file's rotation, negated");
-  // Screen angle is world angle + view rotation. His longest corridor line sits
-  // at -142.88 deg in world space; with the old sign it came up near vertical.
-  const screen = -142.88 + v.rot;
+  const v = M.fitView(declared, W, H, 0.06, twist);
+  assert.strictEqual(v.rot, twist, "the view rotation is the file's saved rotation");
+  // Screen angle is world angle + view rotation (rotPair). His corridor's long
+  // axis is -37.1 deg; +4.3 is horizontal, -78.6 would be vertical.
+  const screen = -37.12 + v.rot;
   const off = Math.abs((((screen % 180) + 180) % 180) - 0);
   const dist = Math.min(off, 180 - off);
   assert.ok(dist < 10, `the corridor must lie near horizontal on screen, got ${screen.toFixed(1)} deg`);

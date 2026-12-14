@@ -1952,7 +1952,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       // Same sign as savedViewToView: VIEWTWIST is the rotation of the view, so
       // the drawing turns the other way by that angle. Toggling UCS used to
       // reintroduce the old sign and turn the drawing twice again.
-      if (on && savedTwist) next.rot = -savedTwist;
+      if (on && savedTwist) next.rot = savedTwist;
       else delete next.rot;
       view = next;
     }
@@ -8182,7 +8182,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         const fitTwist = ucsActive && doc.savedView?.twist && Math.abs(doc.savedView.twist % 360) > 0.01
           ? doc.savedView.twist
           : 0;
-        if (fitTo) view = M.fitView(fitTo, view.w, view.h, 0.06, fitTwist ? -fitTwist : 0);
+        if (fitTo) view = M.fitView(fitTo, view.w, view.h, 0.06, fitTwist);
         if (fitTwist) logCmd(`Fitted the drawing, turned by the file's own saved rotation of ${fitTwist.toFixed(1)}°.`);
         draw();
       }

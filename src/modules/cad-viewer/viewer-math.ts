@@ -143,12 +143,12 @@ export function savedViewToView(sv: { cx: number; cy: number; height: number; tw
   const dim = Math.max(bh, 1e-9);
   if (sv.height > dim * 20 || sv.height < dim / 5000) return null;
   const twist = sv.twist && Math.abs(sv.twist % 360) > 0.01 ? norm180(sv.twist) : 0;
-  // VIEWTWIST is the rotation of the view, not of the drawing: the native app
-  // shows the drawing turned the other way by that angle. Applying it with the
-  // sign it is stored in turns the drawing twice - his corridor sits at 41.4
-  // degrees in world space and came up at 82.8, which is near vertical, while
-  // his own viewer shows it horizontal.
-  return { cx: sv.cx, cy: sv.cy, scale: h / sv.height, w, h, ...(twist && applyTwist ? { rot: -twist } : {}) };
+  // VIEWTWIST is applied as a view rotation, and View.rot turns world points by
+  // +rot before projection (rotPair). His corridor lies at -37.1 degrees in
+  // world space and the stored twist is 41.4, so rot = +twist puts it at +4.3 -
+  // horizontal, as his native viewer shows it. rot = -twist put it at -78.6,
+  // which is vertical; measured on his file by pixels, both ways.
+  return { cx: sv.cx, cy: sv.cy, scale: h / sv.height, w, h, ...(twist && applyTwist ? { rot: twist } : {}) };
 }
 
 /**
