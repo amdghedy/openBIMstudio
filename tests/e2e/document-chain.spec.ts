@@ -103,6 +103,7 @@ test('document chain: wall → openings → schedules → section → sheets', a
     const type = label.toLowerCase();
     const before = await authoredOfType(type);
     await clickStripButton(label);
+    expect(await getActiveTool(), `${type} tool becomes active`).toBe(type);
     await page.mouse.click(x, wallY);
     await expect
       .poll(() => authoredOfType(type), {
@@ -215,15 +216,12 @@ test('document chain: wall → openings → schedules → section → sheets', a
 
   // ── 5. Door on the wall (midpoint)
   await gotoTab('architecture');
-  await clickStripButton('Door');
-  expect(await getActiveTool(), 'Door tool becomes active').toBe('door');
   await placeOpening('Door', cx);
   expect(errors.filter((e) => /pageerror/.test(e)), `door errors: ${errors.join('\n')}`).toEqual([]);
   await page.screenshot({ path: '/tmp/e2e-art/04-door.png' });
 
   // ── 6. Window on the wall (quarter point)
-  await clickStripButton('Window');
-  expect(await getActiveTool(), 'Window tool becomes active').toBe('window');
+  await gotoTab('architecture');
   await placeOpening('Window', cx - box!.width * 0.12);
   expect(errors.filter((e) => /pageerror/.test(e)), `window errors: ${errors.join('\n')}`).toEqual([]);
   await page.screenshot({ path: '/tmp/e2e-art/05-window.png' });
