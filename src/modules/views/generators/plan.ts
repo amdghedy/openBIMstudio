@@ -12,6 +12,7 @@ import { POCHE_PATTERN_LINE } from "../../drawings/plan-poche";
 import type { ViewDef } from "../types";
 import type { Scene2D, SceneEntity, StrokeStyle } from "../scene";
 import { emptyScene } from "../scene";
+import { mirrorScene } from "../mirror-scene";
 import { viewTemplatesStore } from "../../view-templates/view-templates-store";
 import { lineWeightToPt, resolveElementVisibility } from "../../view-templates/vg-apply";
 import { phasesStore } from "../../phases/phases";
@@ -76,7 +77,10 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
     viewRangeBottom: def.plan.bottomDepth,
     viewDepth: def.plan.viewDepth,
     includeOverhead: true,
-    includeBelow: true,
+    // A reflected ceiling plan looks up: the floor and everything standing on it
+    // below the cut plane is behind the viewer, so it does not draw. The bands
+    // above the cut plane (the ceiling and what hangs under it) do.
+    includeBelow: def.kind !== "rcp",
     maxSegments: 250_000,
     // R14: the stored crop (ViewDef.crop) is read here — it was write-only
     // before — intersected with every scope box applied to this view, so
@@ -214,5 +218,8 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
 
   scene.generatedAt = Date.now();
   viewExt?.plan?.(def, scene);
-  return scene;
+  // A ceiling plan is the reflected plan: same model, mirrored about the view's
+  // vertical axis, because the view looks up instead of down. Applied last, so
+  // every layer (model, poché, symbols) goes through the same mapping.
+  return def.kind === "rcp" ? mirrorScene(scene) : scene;
 }

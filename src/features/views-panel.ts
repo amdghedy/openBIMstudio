@@ -94,11 +94,11 @@ export function setupViewsPanel(): void {
   typeSelect.style.cssText =
     "padding:4px 8px;background:#0e1017;border:1px solid #2a2e3a;border-radius:4px;" +
     "color:#e8eaf0;font:11px system-ui;cursor:pointer";
-  const kinds: ViewKind[] = ["plan", "section", "elevation", "detail", "3d"];
+  const kinds: ViewKind[] = ["plan", "rcp", "section", "elevation", "detail", "3d"];
   for (const k of kinds) {
     const opt = document.createElement("option");
     opt.value = k;
-    opt.textContent = k.charAt(0).toUpperCase() + k.slice(1);
+    opt.textContent = k === "rcp" ? "Ceiling plan (RCP)" : k.charAt(0).toUpperCase() + k.slice(1);
     typeSelect.appendChild(opt);
   }
 

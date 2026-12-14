@@ -139,6 +139,9 @@ export function createView(kind: ViewKind, name: string, discipline: Discipline 
   };
   if (kind === "plan" || kind === "rcp") {
     def.plan = { levelId: "level-0", levelElevation: 0, cutHeight: 1.2, topHeight: 2.3, bottomDepth: 0, viewDepth: 0 };
+    // A ceiling plan looks up, so its view range has to reach the ceiling: the
+    // ceiling sits about 3 m above the level, above a floor plan's 2.3 m top.
+    if (kind === "rcp") def.plan.topHeight = 3.2;
   }
   if (kind === "section") {
     def.section = { cutLine: { x1: -5, z1: 0, x2: 5, z2: 0 }, lookDir: "right", top: 6, bottom: -1, farClip: 30 };
