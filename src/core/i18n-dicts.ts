@@ -446,6 +446,8 @@ export const DICTS: Record<string, Dict> = {
     "Detail": "التفاصيل",
     "Legend": "وسيلة إيضاحية",
     "Line Weights": "أوزان الخطوط",
+    "Cut": "القطع",
+    "Projection": "الإسقاط",
     "Grid Bubbles": "فقاعات الشبكة",
     "Auto Dim": "أبعاد تلقائية",
     "Dim All": "أبعاد الكل",

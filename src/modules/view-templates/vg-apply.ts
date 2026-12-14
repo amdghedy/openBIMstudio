@@ -21,6 +21,7 @@
 
 import type { VisibilityGraphicsState, ViewFilterRule } from "./types";
 import { toVgCategory } from "./category-map";
+import { resolveCategoryCut } from "./vg-cut";
 
 export interface ElementVisibilityInput {
   id: string;
@@ -61,6 +62,8 @@ export interface ResolvedElementVisibility {
   surfaceColor?: string | null;
   /** Category line weight, BIM scale 1–16, when the view sets one. */
   lineWeight?: number | null;
+  /** Set only when the category is drawn as a projection instead of cut. */
+  cut?: "cut" | "projection";
 }
 
 /**
@@ -180,6 +183,7 @@ export function resolveElementVisibility(
   return {
     visible: true,
     halftone: !!ov?.halftone || fx.halftone,
+    ...(resolveCategoryCut(ov) === "projection" ? { cut: "projection" as const } : {}),
     ...(fx.transparent ? { transparent: true } : {}),
     ...(ov?.lineColor ? { lineColor: ov.lineColor } : {}),
     ...(ov?.surfaceColor ? { surfaceColor: ov.surfaceColor } : {}),

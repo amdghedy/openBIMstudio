@@ -43,6 +43,7 @@ import {
   type ViewRangePlanes,
 } from "./plan-view-range";
 import { applyCropToPlanGeometry } from "./plan-crop";
+import { demoteCut } from "../view-templates/vg-cut";
 import { dropSegmentsInsideFills, fragmentCutFills, isNonConstructionCategory, joinOutlineSegments, projectedBoundaryEdges, triSetSignature } from "./plan-fragment-fill";
 
 /** Storey height assumed for a linear element that declares none (an imported wall). */
@@ -623,8 +624,12 @@ function emitAuthoredSymbol(
     el.type === "conduit" || el.type === "mline" || el.type === "brace" ||
     el.type === "truss";
   const height = p.height ?? (isLinear ? DEFAULT_LINEAR_HEIGHT : 0);
-  const elevKind = classifyElevation(elev, height, planes, rangeFlags);
+  let elevKind = classifyElevation(elev, height, planes, rangeFlags);
   if (elevKind === "hidden") return;
+  // V/G cuttability: where the cut plane meets a category the view draws as a
+  // projection, the element belongs to the below-cut band (dashed, no poche)
+  // instead of the cut band. Every other classification is untouched.
+  if (visibility?.cut && !visibility.cut(el)) elevKind = demoteCut(elevKind, "projection");
   // R7+R10 seam: opening symbols only know cut/overhead/below
   // (plan-openings.ts) — a BEYOND host draws its openings with the below
   // style, the same band the Scene2D adapter routes beyond segments to.

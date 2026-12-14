@@ -190,6 +190,15 @@ function setCategoryOverride(cat: string, patch: Partial<CategoryGraphicOverride
 }
 
 /** Weight column: blank = the view default, else a BIM pen weight 1-16. */
+/** Cut column: what the view does where the cut plane meets the category. */
+function cutOptions(cur: "cut" | "projection" | null | undefined): string {
+  const mode = cur === "projection" ? "projection" : "cut";
+  return (
+    `<option value="cut" ${mode === "cut" ? "selected" : ""}>Cut</option>` +
+    `<option value="projection" ${mode === "projection" ? "selected" : ""}>Projection</option>`
+  );
+}
+
 function weightOptions(cur: number | null | undefined): string {
   let html = `<option value="" ${cur == null ? "selected" : ""}>default</option>`;
   for (let w = 1; w <= 16; w++) {
@@ -216,6 +225,7 @@ function renderCategoryTable(groups: string[]): string {
       <th style="width:104px">Line colour</th>
       <th style="width:104px">Surface</th>
       <th style="width:76px">Weight</th>
+      <th style="width:104px">Cut</th>
     </tr></thead><tbody>`;
     for (const c of cats) {
       const ov = getCategoryOverride(c.id);
@@ -233,6 +243,7 @@ function renderCategoryTable(groups: string[]): string {
           <button class="vg-clear" type="button" data-clear="surfaceColor" title="Use the view default">x</button>
         </td>
         <td><select class="vg-weight" data-field="lineWeight">${weightOptions(ov.lineWeight)}</select></td>
+        <td><select class="vg-cut" data-field="cut" title="What the view does where the cut plane meets this category">${cutOptions(ov.cut)}</select></td>
       </tr>`;
     }
     html += `</tbody></table>`;
@@ -414,6 +425,12 @@ function wireEvents(dialog: HTMLElement): void {
       sel.addEventListener("change", () => {
         const raw = (sel as HTMLSelectElement).value;
         setCategoryOverride(cat, { lineWeight: raw ? Number(raw) : null } as any);
+      });
+    });
+    tr.querySelectorAll("select.vg-cut").forEach((sel) => {
+      sel.addEventListener("change", () => {
+        const raw = (sel as HTMLSelectElement).value;
+        setCategoryOverride(cat, { cut: raw === "projection" ? "projection" : "cut" } as any);
       });
     });
   });
