@@ -6,6 +6,7 @@
  */
 
 import { PDFDocument, PDFPage, PDFFont, StandardFonts, rgb, pushGraphicsState, popGraphicsState, rectangle, clip, endPath } from "pdf-lib";
+import type { PlotTextRenderer } from "./print-text";
 import type { Scene2D, SceneEntity, StrokeStyle } from "../views/scene";
 import { generateHatchLines } from "../views/hatch-patterns";
 import { clipLinesToPolygon } from "../filled-regions/polygon";
@@ -95,6 +96,8 @@ export function drawScene2DToPdf(
    *  SVG composer clips each viewport. Without it a plan annotation whose geometry
    *  leaves the viewport (an orphaned dimension especially) prints across the sheet. */
   clipRect?: { x: number; y: number; w: number; h: number },
+  /** Draws text in any script; without it a non-Latin string cannot be plotted. */
+  plotText?: PlotTextRenderer,
 ): void {
   const ctx: PdfPageContext = {
     page,
@@ -126,14 +129,14 @@ export function drawScene2DToPdf(
 
   for (const layer of layers) {
     for (const e of layer.entities) {
-      drawEntity(ctx, e);
+      drawEntity(ctx, e, plotText);
     }
   }
 
   if (clipRect) page.pushOperators(popGraphicsState());
 }
 
-function drawEntity(ctx: PdfPageContext, e: SceneEntity): void {
+function drawEntity(ctx: PdfPageContext, e: SceneEntity, plotText?: PlotTextRenderer): void {
   switch (e.kind) {
     case "line": {
       const [x1, y1] = worldToPdf(ctx, e.x1, -e.z1);
@@ -266,17 +269,21 @@ function drawEntity(ctx: PdfPageContext, e: SceneEntity): void {
       const fontSize = Math.max(4, e.sizePt * MM_TO_PT);
       const c = hexToRgb(e.color);
       const anchor = e.anchor ?? "start";
-      const textWidth = ctx.font.widthOfTextAtSize(e.text, fontSize);
+      const textWidth = plotText
+        ? plotText.width(e.text, fontSize, ctx.font)
+        : ctx.font.widthOfTextAtSize(e.text, fontSize);
       let drawX = tx;
       if (anchor === "middle") drawX = tx - textWidth / 2;
       else if (anchor === "end") drawX = tx - textWidth;
-      ctx.page.drawText(e.text, {
+      const textOpts = {
         x: drawX,
         y: ty - fontSize / 3,
         size: fontSize,
         font: ctx.font,
         color: rgb(c.r, c.g, c.b),
-      });
+      };
+      if (plotText) plotText.draw(ctx.page, e.text, textOpts);
+      else ctx.page.drawText(e.text, textOpts);
       break;
     }
     default:

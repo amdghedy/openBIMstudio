@@ -19,6 +19,7 @@ import { generateElevationScene } from "../views/generators/elevation";
 import { buildAnnotationLayer } from "../views/annotation-layer";
 import { emptyScene, type Scene2D } from "../views/scene";
 import { createPdfDocument, drawScene2DToPdf, MM_TO_PT } from "./pdf";
+import { createPlotTextRenderer, loadPlotFont, type PlotTextRenderer } from "./print-text";
 import {
   collectCadLayoutGeometry,
   drawCadLayoutOnPage,
@@ -98,7 +99,8 @@ async function drawViewportOnPage(
   vp: SheetViewport,
   pageH: number,
   regular: PDFFont,
-  bold: PDFFont
+  bold: PDFFont,
+  plotText: PlotTextRenderer
 ): Promise<void> {
   const view = getView(vp.viewId);
   if (!view) {
@@ -137,7 +139,7 @@ async function drawViewportOnPage(
     y: pageH - (vp.y + vp.height) * MM_TO_PT,
     w: vp.width * MM_TO_PT,
     h: vp.height * MM_TO_PT,
-  });
+  }, plotText);
 
   // Viewport border
   page.drawRectangle({
@@ -150,7 +152,7 @@ async function drawViewportOnPage(
   });
 
   // Viewport title label
-  page.drawText((vp.title || view.name) + " - " + (vp.scale || "1:" + view.scale), {
+  plotText.draw(page, (vp.title || view.name) + " - " + (vp.scale || "1:" + view.scale), {
     x: vp.x * MM_TO_PT,
     y: pageH - vp.y * MM_TO_PT + 3,
     size: 6,
@@ -165,6 +167,7 @@ function drawWatermark(
   pageW: number,
   pageH: number,
   font: PDFFont,
+  plotText: PlotTextRenderer,
   colorScheme = "red",
   opacity = 0.15
 ): void {
@@ -176,7 +179,7 @@ function drawWatermark(
   }
 
   const fontSize = Math.min(pageW, pageH) * 0.08;
-  const textWidth = font.widthOfTextAtSize(text, fontSize);
+  const textWidth = plotText.width(text, fontSize, font);
 
   // Center diagonal
   const angle = 32;
@@ -188,7 +191,7 @@ function drawWatermark(
   const x = cx - (textWidth / 2) * Math.cos(rad);
   const y = cy - (textWidth / 2) * Math.sin(rad);
 
-  page.drawText(text, {
+  plotText.draw(page, text, {
     x,
     y,
     size: fontSize,
@@ -208,7 +211,8 @@ function drawEnterpriseTitleblock(
   pageH: number,
   regular: PDFFont,
   bold: PDFFont,
-  options: BatchPlotOptions
+  options: BatchPlotOptions,
+  plotText: PlotTextRenderer
 ): void {
   void pageH;
   const tbW = 200 * MM_TO_PT;
@@ -233,14 +237,14 @@ function drawEnterpriseTitleblock(
   // Project Header
   const projName = options.projectName || "OPENBIM ARCHITECTURAL PROJECT";
   const clientName = options.clientName || "ENTERPRISE CLIENT";
-  page.drawText(clientName.toUpperCase(), {
+  plotText.draw(page, clientName.toUpperCase(), {
     x: tbX + pad,
     y: tbY + tbH - 7 * MM_TO_PT,
     size: 4.5,
     font: regular,
     color: rgb(0.4, 0.45, 0.5),
   });
-  page.drawText(projName, {
+  plotText.draw(page, projName, {
     x: tbX + pad,
     y: tbY + tbH - 12 * MM_TO_PT,
     size: 6.5,
@@ -249,7 +253,7 @@ function drawEnterpriseTitleblock(
   });
 
   // Sheet Title & Number
-  page.drawText(sheet.name.toUpperCase(), {
+  plotText.draw(page, sheet.name.toUpperCase(), {
     x: tbX + pad,
     y: tbY + tbH - 19 * MM_TO_PT,
     size: 7,
@@ -259,7 +263,7 @@ function drawEnterpriseTitleblock(
 
   // Status & Issue info
   const dateStr = new Date().toISOString().slice(0, 10);
-  page.drawText(`Status: ${options.watermarkText || "APPROVED FOR ISSUE"}`, {
+  plotText.draw(page, `Status: ${options.watermarkText || "APPROVED FOR ISSUE"}`, {
     x: tbX + pad,
     y: tbY + tbH - 25 * MM_TO_PT,
     size: 5,
@@ -267,7 +271,7 @@ function drawEnterpriseTitleblock(
     color: rgb(0.2, 0.3, 0.4),
   });
 
-  page.drawText(`Date: ${dateStr}   |   Scale: as noted   |   Drawn: ${options.drawnBy || "BIM Dept"}`, {
+  plotText.draw(page, `Date: ${dateStr}   |   Scale: as noted   |   Drawn: ${options.drawnBy || "BIM Dept"}`, {
     x: tbX + pad,
     y: tbY + tbH - 31 * MM_TO_PT,
     size: 4.5,
@@ -288,7 +292,7 @@ function drawEnterpriseTitleblock(
     color: rgb(0.95, 0.96, 0.98),
   });
 
-  page.drawText("SHEET NO.", {
+  plotText.draw(page, "SHEET NO.", {
     x: numBoxX + 2 * MM_TO_PT,
     y: tbY + tbH - 6 * MM_TO_PT,
     size: 4,
@@ -296,7 +300,7 @@ function drawEnterpriseTitleblock(
     color: rgb(0.4, 0.45, 0.5),
   });
 
-  page.drawText(sheet.number, {
+  plotText.draw(page, sheet.number, {
     x: numBoxX + 2 * MM_TO_PT,
     y: tbY + tbH - 14 * MM_TO_PT,
     size: 8.5,
@@ -304,7 +308,7 @@ function drawEnterpriseTitleblock(
     color: rgb(0.06, 0.1, 0.2),
   });
 
-  page.drawText(`Sheet ${pageIndex} of ${totalSheets}`, {
+  plotText.draw(page, `Sheet ${pageIndex} of ${totalSheets}`, {
     x: numBoxX + 2 * MM_TO_PT,
     y: tbY + tbH - 22 * MM_TO_PT,
     size: 5,
@@ -312,7 +316,7 @@ function drawEnterpriseTitleblock(
     color: rgb(0.3, 0.35, 0.4),
   });
 
-  page.drawText("REV: P01", {
+  plotText.draw(page, "REV: P01", {
     x: numBoxX + 2 * MM_TO_PT,
     y: tbY + tbH - 30 * MM_TO_PT,
     size: 5.5,
@@ -321,7 +325,7 @@ function drawEnterpriseTitleblock(
   });
 
   // Footer Tag
-  page.drawText("OPENBIMSTUDIO CAD/BIM PLATFORM", {
+  plotText.draw(page, "OPENBIMSTUDIO CAD/BIM PLATFORM", {
     x: tbX + pad,
     y: tbY + 2 * MM_TO_PT,
     size: 3.5,
@@ -335,7 +339,8 @@ function drawCoverSheetAndIndex(
   sheets: SheetDef[],
   regular: PDFFont,
   bold: PDFFont,
-  options: BatchPlotOptions
+  options: BatchPlotOptions,
+  plotText: PlotTextRenderer
 ): void {
   // ISO A3 Landscape standard cover: 420mm x 297mm
   const pageW = 420 * MM_TO_PT;
@@ -357,7 +362,7 @@ function drawCoverSheetAndIndex(
   });
 
   // Header Title
-  page.drawText((options.clientName || "ENTERPRISE CLIENT").toUpperCase(), {
+  plotText.draw(page, (options.clientName || "ENTERPRISE CLIENT").toUpperCase(), {
     x: m + 15 * MM_TO_PT,
     y: pageH - m - 20 * MM_TO_PT,
     size: 10,
@@ -365,7 +370,7 @@ function drawCoverSheetAndIndex(
     color: rgb(0.4, 0.45, 0.5),
   });
 
-  page.drawText((options.projectName || "PROJECT DRAWING TRANSMITTAL").toUpperCase(), {
+  plotText.draw(page, (options.projectName || "PROJECT DRAWING TRANSMITTAL").toUpperCase(), {
     x: m + 15 * MM_TO_PT,
     y: pageH - m - 32 * MM_TO_PT,
     size: 16,
@@ -373,7 +378,7 @@ function drawCoverSheetAndIndex(
     color: rgb(0.06, 0.1, 0.2),
   });
 
-  page.drawText(`DRAWING REGISTER & SHEET INDEX  |  PACKAGE: ${options.discipline || "GENERAL ARCHITECTURE"}`, {
+  plotText.draw(page, `DRAWING REGISTER & SHEET INDEX  |  PACKAGE: ${options.discipline || "GENERAL ARCHITECTURE"}`, {
     x: m + 15 * MM_TO_PT,
     y: pageH - m - 42 * MM_TO_PT,
     size: 8,
@@ -391,7 +396,7 @@ function drawCoverSheetAndIndex(
   const headers = ["SHEET NO.", "SHEET TITLE", "SCALE", "REVISION", "ISSUE DATE"];
   let currX = tableX;
   for (let i = 0; i < headers.length; i++) {
-    page.drawText(headers[i], {
+    plotText.draw(page, headers[i], {
       x: currX,
       y: tableY,
       size: 6.5,
@@ -418,7 +423,7 @@ function drawCoverSheetAndIndex(
     const cols = [s.number, s.name, "As Noted", "P01", dateStr];
 
     for (let c = 0; c < cols.length; c++) {
-      page.drawText(cols[c], {
+      plotText.draw(page, cols[c], {
         x: currX,
         y: curY,
         size: 6,
@@ -445,6 +450,7 @@ function drawCoverSheetAndIndex(
  */
 export async function generateBatchPlotPdf(options: BatchPlotOptions = {}): Promise<Uint8Array> {
   const { doc, regular, bold } = await createPdfDocument();
+  const plotText = createPlotTextRenderer(await loadPlotFont());
 
   // Resolve target sheets
   let sheets: SheetDef[] = [];
@@ -482,7 +488,7 @@ export async function generateBatchPlotPdf(options: BatchPlotOptions = {}): Prom
 
   // Cover sheet & Table of contents
   if (options.includeCoverSheet !== false && coverSheets.length > 0) {
-    drawCoverSheetAndIndex(doc, coverSheets, regular, bold, options);
+    drawCoverSheetAndIndex(doc, coverSheets, regular, bold, options, plotText);
   }
 
   const totalSheets = sheets.length + cadLayouts.length;
@@ -511,7 +517,7 @@ export async function generateBatchPlotPdf(options: BatchPlotOptions = {}): Prom
 
     // Viewports
     for (const vp of sheet.viewports) {
-      await drawViewportOnPage(page, sheet, vp, pageH, regular, bold);
+      await drawViewportOnPage(page, sheet, vp, pageH, regular, bold, plotText);
     }
 
     // Titleblock with revisions and page count
@@ -524,7 +530,8 @@ export async function generateBatchPlotPdf(options: BatchPlotOptions = {}): Prom
       pageH,
       regular,
       bold,
-      options
+      options,
+      plotText
     );
 
     // Diagonal watermark stamp if specified
@@ -535,6 +542,7 @@ export async function generateBatchPlotPdf(options: BatchPlotOptions = {}): Prom
         pageW,
         pageH,
         bold,
+        plotText,
         options.watermarkColor || "red",
         options.watermarkOpacity ?? 0.12
       );
@@ -552,7 +560,7 @@ export async function generateBatchPlotPdf(options: BatchPlotOptions = {}): Prom
     const geom = collectCadLayoutGeometry(input);
     const page = doc.addPage([geom.pageW, geom.pageH]);
     page.drawRectangle({ x: 0, y: 0, width: geom.pageW, height: geom.pageH, color: rgb(1, 1, 1) });
-    drawCadLayoutOnPage(page, geom, regular, bold);
+    drawCadLayoutOnPage(page, geom, regular, bold, plotText);
     if (options.watermarkText) {
       drawWatermark(
         page,
@@ -560,6 +568,7 @@ export async function generateBatchPlotPdf(options: BatchPlotOptions = {}): Prom
         geom.pageW,
         geom.pageH,
         bold,
+        plotText,
         options.watermarkColor || "red",
         options.watermarkOpacity ?? 0.12
       );
