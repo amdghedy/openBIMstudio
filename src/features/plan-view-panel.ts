@@ -1997,8 +1997,13 @@ function applyPatternToSelectedRegion(pattern: string, scale: number, rotation: 
   return true;
 }
 
-const TAG_H = () => paperMmToWorld(3.0);
-const NOTE_H = () => paperMmToWorld(2.5);
+// One annotation text height for the plan: tags and notes follow the same
+// dimension text size the ribbon's DIM control sets, so a tag is not a size
+// larger than the note beside it and changing the annotation size moves all of
+// them together. Paper millimetres, converted at the view scale, which is what
+// keeps text the same size on paper when the view scale changes.
+const TAG_H = () => paperMmToWorld(getDimensionStyle().textSize);
+const NOTE_H = () => paperMmToWorld(getDimensionStyle().textSize);
 function authoredEls(): any[] { return authoredCache as any[]; }
 /** Tag text follows the element (Mark, size, elevation...) unless it is a free-text tag. */
 function liveTagText(t: PlanTag): string {

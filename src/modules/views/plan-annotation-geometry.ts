@@ -47,6 +47,15 @@ export function findPlanElement(elements: readonly any[], id: unknown): any | nu
   return null;
 }
 
+
+/** Annotation text height on paper, in millimetres.
+ *
+ *  Dimensions, tags, notes and callouts all print at this height; the sheet
+ *  scales it by the view scale the same way the canvas does, so one number
+ *  decides how large every annotation reads.
+ */
+export const ANNOTATION_TEXT_MM = 2.5;
+
 /** A plan dimension record as the plan workspace stores it. */
 export interface PlanDimRecord extends DimLike {
   ref1?: PlanRefLike;
@@ -205,7 +214,7 @@ export function planAnnotationEntities(
 
   for (const n of set.notes) {
     if (!inView(n) || !n.text) continue;
-    out.push({ kind: "text", x: n.x, z: n.z, text: n.text, anchor: "start", sizePt: 2.5, rotation: 0, color: "#334155" });
+    out.push({ kind: "text", x: n.x, z: n.z, text: n.text, anchor: "start", sizePt: ANNOTATION_TEXT_MM, rotation: 0, color: "#334155" });
   }
 
   for (const c of set.callouts) {
@@ -223,7 +232,7 @@ export function planAnnotationEntities(
     const off = paperMmToWorldForScale(3, viewScale);
     // The canvas draws the bare label for a plan's own section marker, so the
     // sheet does too: parity means the same text, not a nicer one.
-    out.push({ kind: "text", x: (sx + ex) / 2 + px * off, z: (sz + ez) / 2 + pz * off, text: c.label, anchor: "middle", sizePt: 3, rotation: 0, color });
+    out.push({ kind: "text", x: (sx + ex) / 2 + px * off, z: (sz + ez) / 2 + pz * off, text: c.label, anchor: "middle", sizePt: ANNOTATION_TEXT_MM, rotation: 0, color });
   }
 
   for (const t of set.tags) {
@@ -236,7 +245,7 @@ export function planAnnotationEntities(
         out.push({ kind: "line", x1: t.x, z1: t.z, x2: anchor.x, z2: anchor.z, stroke: { color, widthPt: 0.25, dash: null } });
       }
     }
-    out.push({ kind: "text", x: t.x, z: t.z, text: t.text, anchor: "start", sizePt: 2.5, rotation: 0, color });
+    out.push({ kind: "text", x: t.x, z: t.z, text: t.text, anchor: "start", sizePt: ANNOTATION_TEXT_MM, rotation: 0, color });
   }
 
   for (const d of set.dims) {
@@ -260,7 +269,7 @@ export function planAnnotationEntities(
       const text = orphaned
         ? ORPHAN_DIM_TEXT
         : liveAng != null ? `${liveAng.toFixed(1)}°` : (d.label || formatMetres(len));
-      out.push({ kind: "text", x: mx, z: mz, text, anchor: "middle", sizePt: 2.5, rotation: 0, color });
+      out.push({ kind: "text", x: mx, z: mz, text, anchor: "middle", sizePt: ANNOTATION_TEXT_MM, rotation: 0, color });
     } else {
       // Radial / angular / spot dimensions: the canvas draws the line between
       // the two points and labels it; the sheet draws the same pair.
@@ -270,7 +279,7 @@ export function planAnnotationEntities(
       const text = orphaned
         ? ORPHAN_DIM_TEXT
         : liveAng != null ? `${liveAng.toFixed(1)}°` : (d.label || formatMetres(len));
-      out.push({ kind: "text", x: (p1.x + p2.x) / 2, z: (p1.z + p2.z) / 2, text, anchor: "middle", sizePt: 2.5, rotation: 0, color });
+      out.push({ kind: "text", x: (p1.x + p2.x) / 2, z: (p1.z + p2.z) / 2, text, anchor: "middle", sizePt: ANNOTATION_TEXT_MM, rotation: 0, color });
     }
   }
   return out;
