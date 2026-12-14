@@ -1121,15 +1121,25 @@ function findDimensionBoundary(point: { x: number; z: number }) {
   // tolerances above are about 0.2 m in world units, while the rest of the
   // panel picks with findNearestSegment's 0.8 m radius, so a click that
   // selected a wall was refused here with "dimensions cannot terminate in
-  // empty space". Fall back to that same pick radius and snap to the nearest
-  // side of the element the click landed on, keeping the element reference so
-  // the dimension still follows the wall.
+  // empty space". Fall back to that same pick radius, measured on the element
+  // list this function already holds, and snap to the nearest side of the
+  // element the click landed on, keeping the element reference so the
+  // dimension still follows the wall.
   if (!best) {
-    const near = findNearestSegment(point);
-    const nearId = near?.elementId;
-    if (nearId) {
-      const el = els.find((e: any) => String(e?.id) === String(nearId));
-      const c = el ? linearBoundaryCandidate(el, point) : null;
+    const pickRadius = 0.8;
+    let near: { el: any; d: number } | null = null;
+    for (const el of els) {
+      const p = el?.params;
+      if (!p?.start || !p?.end) continue;
+      const [ax, az] = p.start, [bx, bz] = p.end;
+      const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1;
+      let t = ((point.x - ax) * dx + (point.z - az) * dz) / L2;
+      t = Math.max(0, Math.min(1, t));
+      const d = Math.hypot(point.x - (ax + t * dx), point.z - (az + t * dz));
+      if (d <= pickRadius && (!near || d < near.d)) near = { el, d };
+    }
+    if (near) {
+      const c = linearBoundaryCandidate(near.el, point);
       if (c) best = { point: c.point, distance: c.distance, ref: c.ref as any };
     }
   }
