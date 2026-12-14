@@ -181,7 +181,12 @@ export function regionsToEntities(viewId: string, unitPerMm = 1): RegionEntity[]
       lineColor: r.lineColor,
       lineWeightMm: r.lineWeightMm,
     };
-    if (r.type === "masking") {
+    if (r.type === "plan-region") {
+      // A plan region is a cut-plane override, not a drawing: it shows its
+      // boundary (so it can be selected and moved) and nothing else.
+      out.push(entity);
+      continue;
+    } else if (r.type === "masking") {
       entity.maskOpacity = r.maskOpacity ?? 1;
     } else {
       const pat = getPattern(r.pattern ?? "ANSI31");

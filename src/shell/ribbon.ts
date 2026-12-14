@@ -1933,6 +1933,17 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         if (!pv.isVisible?.()) { toast("Masking Region needs a plan view — open one from the 2D zone (Menu → Floor Plan (2D))", "warn"); return; }
         pv.startRegion("masking");
       }, "Masking region"), { title: "Draw a masking region to hide geometry (plan view)" }),
+      b("filled-region", "Plan Region", safe(async () => {
+        const pv = (ctx.features as any).planView;
+        if (!pv?.startRegion) { toast("Plan view engine not loaded", "warn"); return; }
+        if (!pv.isVisible?.()) { toast("Plan Region needs a plan view — open one from the 2D zone (Menu → Floor Plan (2D))", "warn"); return; }
+        const { promptLine } = await import("../features/form-modal");
+        const answer = await promptLine("Plan region", "Cut plane above the level (m)", "2.4");
+        if (answer == null || answer.trim() === "") return;
+        const offset = Number(answer);
+        if (!Number.isFinite(offset)) { toast("Cut plane must be a number of metres above the level", "warn"); return; }
+        pv.startRegion("plan-region", undefined, undefined, undefined, offset);
+      }, "Plan region"), { title: "Draw a plan region: inside its outline the view cuts at a different plane (plan view)" }),
       b("model-curve", "Model Curve", safe(() => {
         const mc = (ctx.features as any).modelCurves;
         if (!mc) { toast("Model curves module not loaded", "warn"); return; }

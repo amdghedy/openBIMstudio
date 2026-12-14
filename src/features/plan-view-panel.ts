@@ -1956,9 +1956,11 @@ function planRegionViewId(p: PlanView): string {
   return `plan:${p.level?.name ?? "Level"}`;
 }
 interface RegionDraftState {
-  type: "filled" | "masking";
+  type: "filled" | "masking" | "plan-region";
   pts: { x: number; z: number }[];
 }
+/** Cut plane (absolute metres) the next plan region will cut at. */
+let pendingRegionCutPlane: number | null = null;
 let regionDraft: RegionDraftState | null = null;
 let planRegionSel: string | null = null;
 let planRegionDrag: { id: string; viewId: string; lastW: { x: number; z: number }; before: string; moved: boolean } | null = null;
@@ -2002,6 +2004,22 @@ function finishRegionDraft(): void {
   const viewId = currentPlan ? planRegionViewId(currentPlan) : "plan:default";
   const before = regionSnapshot();
   const filled = d.type === "filled";
+  if (d.type === "plan-region") {
+    const cut = pendingRegionCutPlane ?? ((currentPlan?.level?.elevation ?? 0) + 2.4);
+    const pr = addRegion({
+      viewId,
+      type: "plan-region",
+      boundary: d.pts.map((p) => [p.x, p.z] as [number, number]),
+      cutPlane: cut,
+      lineWeightMm: 0.35,
+      lineColor: "#7c3aed",
+    });
+    recordRegions("Add plan region", before);
+    regionDraft = { type: d.type, pts: [] };
+    if (currentPlan) renderPlan(currentPlan);
+    footerStatus(`${domT("Plan region placed")} (${pr.id}) — ${domT("cut plane")} ${cut.toFixed(2)} m — ${domT("draw next, Enter/Esc to end")}`);
+    return;
+  }
   const r = addRegion({
     viewId,
     type: d.type,
@@ -7373,9 +7391,12 @@ export function setPlanToolFromRibbon(tool: string) {
     planMode = "text";
     canvasWrap.style.cursor = "crosshair";
     toolHint.textContent = "Text · click to place note";
-  } else if (tool === "filled-region" || tool === "masking-region" || tool === "region") {
+  } else if (tool === "filled-region" || tool === "masking-region" || tool === "plan-region" || tool === "region") {
     planMode = "region";
-    regionDraft = { type: tool === "masking-region" ? "masking" : "filled", pts: [] };
+    regionDraft = {
+      type: tool === "masking-region" ? "masking" : tool === "plan-region" ? "plan-region" : "filled",
+      pts: [],
+    };
     planChain = [];
     planDrawStart = null;
     canvasWrap.style.cursor = "crosshair";
@@ -8039,7 +8060,10 @@ try {
     setDockMode: (mode: PlanDockMode) => setPlanDockMode(mode),
     setTool: setPlanToolFromRibbon,
     /** Start the filled/masking region tool, optionally priming the hatch pattern (from the hatch panel or ribbon). */
-    startRegion: (type: "filled" | "masking", pattern?: string, scale?: number, rotation?: number) => {
+    startRegion: (
+      type: "filled" | "masking" | "plan-region",
+      pattern?: string, scale?: number, rotation?: number, cutPlane?: number,
+    ) => {
       if (pattern) {
         pendingRegionPattern = {
           pattern,
@@ -8047,7 +8071,28 @@ try {
           patternRotation: ((rotation ?? 0) % 360 + 360) % 360,
         };
       }
-      setPlanToolFromRibbon(type === "masking" ? "masking-region" : "filled-region");
+      if (type === "plan-region") pendingRegionCutPlane = cutPlane ?? null;
+      setPlanToolFromRibbon(
+        type === "masking" ? "masking-region" : type === "plan-region" ? "plan-region" : "filled-region",
+      );
+      return true;
+    },
+    /** Cut plane (absolute metres) the selected plan region cuts at; null when none is selected. */
+    selectedPlanRegionCutPlane: (): number | null => {
+      if (!planRegionSel || !currentPlan) return null;
+      const viewId = planRegionViewId(currentPlan);
+      const r = getRegions(viewId).find((x) => x.id === planRegionSel);
+      return r && typeof r.cutPlane === "number" ? r.cutPlane : null;
+    },
+    /** Move the selected plan region's cut plane (metres, absolute). */
+    setSelectedPlanRegionCutPlane: (cutPlane: number): boolean => {
+      if (!planRegionSel || !currentPlan || !Number.isFinite(cutPlane)) return false;
+      const viewId = planRegionViewId(currentPlan);
+      const before = regionSnapshot();
+      const updated = updateRegion(viewId, planRegionSel, { cutPlane });
+      if (!updated) return false;
+      recordRegions("Plan region cut plane", before);
+      if (currentPlan) renderPlan(currentPlan);
       return true;
     },
     /** Apply a pattern to the currently selected region; false when nothing is selected. */

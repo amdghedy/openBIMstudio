@@ -113,6 +113,8 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
     // below the cut plane is behind the viewer, so it does not draw. The bands
     // above the cut plane (the ceiling and what hangs under it) do.
     includeBelow: def.kind !== "rcp",
+    // Plan regions: a closed outline cuts at its own plane inside itself.
+    cutPlaneAt,
     maxSegments: 250_000,
     // R14: the stored crop (ViewDef.crop) is read here — it was write-only
     // before — intersected with every scope box applied to this view, so
