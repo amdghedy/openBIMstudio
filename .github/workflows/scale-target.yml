@@ -31,7 +31,7 @@ jobs:
         run: |
           sha256sum bench/fixtures/xlarge.ifc | tee bench/results-fixture-sha.txt
           grep -c "^#" bench/fixtures/xlarge.ifc || true
-      - run: npm i --no-save @playwright/test@1.57.0 && npx playwright install --with-deps chromium
+      - run: npm i --no-save @playwright/test@1.57.0 && (npx playwright install --with-deps chromium || npx playwright install chromium)
       - name: Browser bench (xlarge)
         run: npm run bench:browser -- --label scale-target --sizes xlarge --repeats "${{ inputs.repeats }}"
       - name: Node parse bench

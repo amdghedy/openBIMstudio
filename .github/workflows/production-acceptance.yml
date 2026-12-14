@@ -22,7 +22,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm i --no-save @playwright/test@1.57.0 && npx playwright install --with-deps chromium
+      - run: npm i --no-save @playwright/test@1.57.0 && (npx playwright install --with-deps chromium || npx playwright install chromium)
       - run: npm run build
       - run: npx playwright test --project=chromium tests/e2e/production-acceptance.spec.ts
       - name: Upload report
