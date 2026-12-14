@@ -8093,14 +8093,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       //
       // A file with no declared extents (or extents that are not finite) falls
       // back to the trimmed cluster, then to the content.
-      const declared = ((): M.BBox | null => {
-        const ex = doc.extents;
-        if (!ex || !ex.min || !ex.max) return null;
-        const b: M.BBox = { minX: ex.min.x, minY: ex.min.y, maxX: ex.max.x, maxY: ex.max.y };
-        if (!Number.isFinite(b.minX + b.minY + b.maxX + b.maxY)) return null;
-        if (!(b.maxX > b.minX) && !(b.maxY > b.minY)) return null;
-        return b;
-      })();
+      const declared = M.usableExtentsBox(doc.extents);
       openFitBounds = declared ?? M.robustEntityBounds?.(modelEnts) ?? modelBounds;
       modelIdx = M.buildIndex(modelEnts, modelBounds);
       layoutIdxCache.clear();

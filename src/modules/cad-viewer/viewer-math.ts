@@ -72,6 +72,26 @@ export function extendBounds(current: BBox | null, wasEmpty: boolean, added: BBo
   return wasEmpty || !current ? added : unionBBox(current, added);
 }
 
+/**
+ * The box a file declares as its extents, or null when it cannot say where the
+ * drawing sits.
+ *
+ * Both axes must have real extent. A DXF without a HEADER section reports
+ * extents from entity insertion points only, so its box has height 0 (and stops
+ * at the last insertion point, not at the glyphs). Fitting that box divides by
+ * a zero height: the open frames nothing, the drawing fills the screen at a
+ * random zoom, and a two-text file renders both texts at a size where a thin
+ * stroke and a bold one cover the same pixels. Such a box is not an answer to
+ * "where am I", so the caller falls back to the drawing's own geometry.
+ */
+export function usableExtentsBox(ex: { min?: Pt | null; max?: Pt | null } | null | undefined): BBox | null {
+  if (!ex || !ex.min || !ex.max) return null;
+  const b: BBox = { minX: ex.min.x, minY: ex.min.y, maxX: ex.max.x, maxY: ex.max.y };
+  if (!Number.isFinite(b.minX + b.minY + b.maxX + b.maxY)) return null;
+  if (!(b.maxX > b.minX) || !(b.maxY > b.minY)) return null;
+  return b;
+}
+
 export function fitView(b: BBox, w: number, h: number, margin = 0.06, rot = 0): View {
   const a = (rot * Math.PI) / 180;
   const c = Math.cos(a), s = Math.sin(a);
