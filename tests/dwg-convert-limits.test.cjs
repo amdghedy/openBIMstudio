@@ -107,7 +107,7 @@ t("saved view maps to a screen view and stale ones are rejected", () => {
   // Twisted views are honoured (the file's DVIEW rotation displays via rot),
   // not discarded — applyTwist=false is the raw-coordinates variant.
   const tv = savedViewToView({ cx: 200, cy: 100, height: 100, twist: 30 }, b, 800, 500);
-  assert.ok(tv && tv.rot === 30 && tv.scale === 5, "twisted view is honoured via rot");
+  assert.ok(tv && tv.rot === -30 && tv.scale === 5, "twisted view is honoured via rot, with the native sign");
   assert.strictEqual(savedViewToView({ cx: 200, cy: 100, height: 100, twist: 30 }, b, 800, 500, false).rot, undefined, "applyTwist=false drops the rotation");
   assert.strictEqual(savedViewToView(undefined, b, 800, 500), null);
 });
