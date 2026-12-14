@@ -1,0 +1,42 @@
+{
+  "source": "https://www.74mph.com/faq/FAQ00065.html (AutoCAD command list 2000-2026, third-party, last updated 2026-09-25)",
+  "note": "Hand-maintained. state: identical | different | missing. Only commands actually compared are listed here; everything else is reported as 'present, not yet compared'.",
+  "commands": {
+    "ZOOM": {
+      "state": "different",
+      "gap": "We accept A/ALL, E/EXTENTS, P/PREVIOUS, W/WINDOW only. AutoCAD also has scale factor (nX / nXP), C/Center, L/Left, R/Right, M/Mid, T/Top, B/Bottom, D/Dynamic, S/Scale, O/Object, I/In, Out."
+    },
+    "PAN": {
+      "state": "different",
+      "gap": "Real-time pan only; AutoCAD's -PAN point-pair form is not accepted."
+    },
+    "LINE": {
+      "state": "different",
+      "gap": "Segments and close/undo exist; AutoCAD's A (arc), L (length), W (width) options at the next-point prompt are not offered."
+    },
+    "ERASE": {
+      "state": "different",
+      "gap": "Selection erase only; the 'E - found' log line is the whole flow. AutoCAD reports selected/found counts per pick and supports the -ERASE window/crossing/polygon selection grammar."
+    },
+    "PURGE": {
+      "state": "different",
+      "gap": "Purges unused blocks/layers/styles; AutoCAD's nested-items, orphan-data, zero-length geometry and registered-app purges are absent."
+    },
+    "LAYER": {
+      "state": "different",
+      "gap": "Layer manager panel exists with on/off, freeze, lock, colour, linetype, lineweight, plot. AutoCAD's LAYER dialog also carries description, transparency, VP freeze per viewport, and the -LAYER command-line form is not accepted."
+    },
+    "DIMSTYLE": {
+      "state": "different",
+      "gap": "Dimension style editing is limited to the style manager; AutoCAD's per-family overrides, annotative scale, and the -DIMSTYLE command-line form are absent."
+    },
+    "HATCH": {
+      "state": "different",
+      "gap": "Solid and pattern fills exist; AutoCAD's gradient, boundary island detection, associativity and HATCHEDIT are absent."
+    },
+    "PLOT": {
+      "state": "different",
+      "gap": "Plot/print pipeline exists for sheets; AutoCAD's page setup per layout, plot styles (CTB/STB), and PUBLISH batch plotting are absent."
+    }
+  }
+}

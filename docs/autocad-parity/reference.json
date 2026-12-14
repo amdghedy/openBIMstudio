@@ -1,0 +1,3066 @@
+[
+{
+"command": "3D",
+"description": "Creates 3D polygon mesh objects",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "3DARRAY",
+"description": "Creates a 3D array",
+"status": "REMOVED ~2012",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "Folded into the ARRAY command (Rectangular / Polar / Path types added in 2012)"
+},
+{
+"command": "3DCLIP",
+"description": "Opens Adjust Clipping Planes window in 3D view",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Part of 3D navigation suite"
+},
+{
+"command": "3DCORBIT",
+"description": "Sets objects into continuous motion in 3D view",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Part of 3D navigation suite"
+},
+{
+"command": "3DDISTANCE",
+"description": "Makes objects appear closer or farther in 3D view",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "3DFACE",
+"description": "Creates a 3D face",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "3DMESH",
+"description": "Creates a free-form polygon mesh",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Legacy mesh creation"
+},
+{
+"command": "3DORBIT",
+"description": "Controls interactive 3D viewing",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Core 3D navigation command"
+},
+{
+"command": "3DPAN",
+"description": "Horizontal/vertical drag in 3D view",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "3DPOLY",
+"description": "Creates a 3D polyline using CONTINUOUS linetype",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "3DSIN",
+"description": "Imports a 3D Studio (3DS) file",
+"status": "REMOVED ~2014",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "Use IMPORT instead"
+},
+{
+"command": "3DSOUT",
+"description": "Exports to a 3D Studio (3DS) file",
+"status": "REMOVED ~2014",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "Use EXPORT instead"
+},
+{
+"command": "3DSWIVEL",
+"description": "Simulates turning the camera in 3D view",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "3DZOOM",
+"description": "Zooms in and out in 3D view",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "ABOUT",
+"description": "Displays information about AutoCAD",
+"status": "Present",
+"dialog": "Yes, info dialog",
+"script": "NO",
+"note": "Opens About dialog; requires dismissal; no scripting use"
+},
+{
+"command": "ACISIN",
+"description": "Imports an ACIS file",
+"status": "Present",
+"dialog": "File dialog",
+"script": "FILEDIA=0",
+"note": "Set FILEDIA 0 before command to use a command-line filename instead of a dialog"
+},
+{
+"command": "ACISOUT",
+"description": "Exports solid objects to an ACIS file",
+"status": "Present",
+"dialog": "File dialog",
+"script": "FILEDIA=0",
+"note": "Set FILEDIA 0 before command"
+},
+{
+"command": "ADCCLOSE",
+"description": "Closes AutoCAD DesignCenter",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "DesignCenter still available as a palette"
+},
+{
+"command": "ADCENTER",
+"description": "Manages content (DesignCenter)",
+"status": "Present",
+"dialog": "Opens palette",
+"script": "NO",
+"note": "Opens DesignCenter palette; interactive only"
+},
+{
+"command": "ADCNAVIGATE",
+"description": "Directs DesignCenter to a specified path",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Takes a path as a command-line argument"
+},
+{
+"command": "ALIGN",
+"description": "Aligns objects with other objects in 2D and 3D",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "AMECONVERT",
+"description": "Converts AME solid models to AutoCAD solid objects",
+"status": "REMOVED",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "AME solid modeling discontinued"
+},
+{
+"command": "APERTURE",
+"description": "Controls size of the object snap target box",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Prompts on the command line"
+},
+{
+"command": "APPLOAD",
+"description": "Loads/unloads applications; defines startup apps",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "Always opens Load/Unload Applications dialog"
+},
+{
+"command": "ARC",
+"description": "Creates an arc",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "AREA",
+"description": "Calculates area and perimeter of objects or areas",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "MEASUREGEOM (2010+) is an enhanced replacement; AREA still works"
+},
+{
+"command": "ARRAY",
+"description": "Creates multiple copies of objects in a pattern",
+"status": "CHANGED 2012",
+"dialog": "Yes, dialog (2012+)",
+"script": "HYPHEN",
+"note": "Pre-2012: command line. 2012+: opens ribbon/dialog. Use -ARRAY for scripts. Now has Rectangular, Polar, and Path types. 3DARRAY was removed and folded in."
+},
+{
+"command": "ARX",
+"description": "Loads/unloads ObjectARX applications",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "ATTDEF",
+"description": "Creates an attribute definition",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "HYPHEN",
+"note": "Attribute Definition dialog by default; -ATTDEF uses the command line"
+},
+{
+"command": "ATTDISP",
+"description": "Globally controls attribute visibility",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "ATTEDIT",
+"description": "Changes attribute information",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "HYPHEN",
+"note": "Opens attribute edit dialog; -ATTEDIT uses the command line"
+},
+{
+"command": "ATTEXT",
+"description": "Extracts attribute data",
+"status": "Present (deprecated)",
+"dialog": "Yes, dialog",
+"script": "HYPHEN",
+"note": "Superseded by DATAEXTRACTION (2008+); still works in most versions"
+},
+{
+"command": "ATTREDEF",
+"description": "Redefines a block and updates associated attributes",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "AUDIT",
+"description": "Evaluates the integrity of a drawing",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Core maintenance command; works perfectly in Hurricane scripts"
+},
+{
+"command": "BACKGROUND",
+"description": "Sets up the background for a scene",
+"status": "REMOVED ~2009",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "Now controlled via RENDERENVIRONMENT / Visual Styles"
+},
+{
+"command": "BASE",
+"description": "Sets the insertion base point for the current drawing",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "BHATCH",
+"description": "Fills an enclosed area with a hatch pattern",
+"status": "ALIAS for HATCH",
+"dialog": "Yes, dialog",
+"script": "HYPHEN",
+"note": "BHATCH is now an alias for HATCH. Use -HATCH for command-line scripting."
+},
+{
+"command": "BLIPMODE",
+"description": "Controls the display of marker blips",
+"status": "REMOVED 2015",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "Blips feature permanently removed"
+},
+{
+"command": "BLOCK",
+"description": "Creates a block definition from objects you select",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "HYPHEN",
+"note": "-BLOCK uses the command line; main BLOCK command opens the Block Definition dialog"
+},
+{
+"command": "BLOCKICON",
+"description": "Generates preview images for blocks (Release 14 or earlier)",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Mostly irrelevant for modern drawings"
+},
+{
+"command": "BMPOUT",
+"description": "Saves selected objects to a BMP file",
+"status": "Present",
+"dialog": "File dialog",
+"script": "FILEDIA=0",
+"note": "Opens file save dialog; FILEDIA 0 allows command-line filename"
+},
+{
+"command": "BOUNDARY",
+"description": "Creates a region or polyline from an enclosed area",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "HYPHEN",
+"note": "-BOUNDARY provides command-line prompts"
+},
+{
+"command": "BOX",
+"description": "Creates a 3D solid box",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "BREAK",
+"description": "Erases parts of objects or splits an object in two",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "BROWSER",
+"description": "Launches the default web browser",
+"status": "REMOVED ~2015",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": ""
+},
+{
+"command": "CAL",
+"description": "Evaluates mathematical and geometric expressions",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "CAMERA",
+"description": "Sets a camera and target location",
+"status": "Present",
+"dialog": "No, interactive",
+"script": "YES",
+"note": "Sets camera via command-line prompts and 3D gizmo"
+},
+{
+"command": "CHAMFER",
+"description": "Bevels the edges of objects",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "CHANGE",
+"description": "Changes the properties of existing objects",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Legacy command; CHPROP and PROPERTIES are preferred"
+},
+{
+"command": "CHPROP",
+"description": "Changes color, layer, linetype, lineweight, and thickness of an object",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "CIRCLE",
+"description": "Creates a circle",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "CLOSE",
+"description": "Closes the current drawing",
+"status": "Present",
+"dialog": "Possible (unsaved changes)",
+"script": "YES",
+"note": "May prompt to save if there are unsaved changes; precede with QSAVE in scripts"
+},
+{
+"command": "COLOR",
+"description": "Defines color for new objects",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "HYPHEN",
+"note": "-COLOR accepts a color number or name on the command line (e.g. -COLOR 3 or -COLOR Red)"
+},
+{
+"command": "COMPILE",
+"description": "Compiles shape files and PostScript font files",
+"status": "REMOVED ~2010",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "Shape/SHX compilation is now handled differently"
+},
+{
+"command": "CONE",
+"description": "Creates a 3D solid cone",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "CONVERT",
+"description": "Optimizes 2D polylines and hatches from Release 13 or earlier",
+"status": "Present (legacy)",
+"dialog": "No",
+"script": "YES",
+"note": "Largely irrelevant for modern drawings"
+},
+{
+"command": "COPY",
+"description": "Duplicates objects",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "COPYBASE",
+"description": "Copies objects with a specified base point",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "COPYCLIP",
+"description": "Copies objects to the Clipboard",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "COPYHIST",
+"description": "Copies command line history to the Clipboard",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "COPYLINK",
+"description": "Copies the current view to the Clipboard for OLE linking",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "CUTCLIP",
+"description": "Copies objects to the Clipboard and erases them from the drawing",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "CYLINDER",
+"description": "Creates a 3D solid cylinder",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "DBCCLOSE",
+"description": "Closes the dbConnect Manager",
+"status": "REMOVED ~2015",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "Database connectivity removed from AutoCAD"
+},
+{
+"command": "DBCONNECT",
+"description": "Provides an interface to external database tables",
+"status": "REMOVED ~2015",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "Database connectivity removed from AutoCAD"
+},
+{
+"command": "DBLIST",
+"description": "Lists database information for each object in the drawing",
+"status": "Present",
+"dialog": "No, text output",
+"script": "YES",
+"note": "Outputs to the command line / text window"
+},
+{
+"command": "DDEDIT",
+"description": "Edits text and attribute definitions",
+"status": "CHANGED ~2016",
+"dialog": "Yes, text editor",
+"script": "NO",
+"note": "Replaced by TEXTEDIT in newer versions; opens the in-place text editor"
+},
+{
+"command": "DDPTYPE",
+"description": "Specifies the display mode and size of point objects",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "No hyphen variant; dialog only. PTYPE is an alternative (also dialog-based)."
+},
+{
+"command": "DDVPOINT",
+"description": "Sets the 3D viewing direction",
+"status": "CHANGED ~2006",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "Largely replaced by ViewCube and 3DORBIT; dialog only"
+},
+{
+"command": "DELAY",
+"description": "Provides a timed pause within a script",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Essential script command for pacing operations"
+},
+{
+"command": "DIM",
+"description": "Accesses Dimensioning mode",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Legacy dim mode; individual DIM* commands are preferred"
+},
+{
+"command": "DIMALIGNED",
+"description": "Creates an aligned linear dimension",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "DIMANGULAR",
+"description": "Creates an angular dimension",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "DIMBASELINE",
+"description": "Creates a dimension from the baseline of the previous dimension",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "DIMCENTER",
+"description": "Creates a center mark or centerlines of circles and arcs",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "DIMCONTINUE",
+"description": "Creates a dimension from the second extension line of the previous dimension",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "DIMDIAMETER",
+"description": "Creates diameter dimensions for circles and arcs",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "DIMEDIT",
+"description": "Edits dimensions",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "DIMLINEAR",
+"description": "Creates linear dimensions",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "DIMORDINATE",
+"description": "Creates ordinate point dimensions",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "DIMOVERRIDE",
+"description": "Overrides dimension system variables",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "DIMRADIUS",
+"description": "Creates radial dimensions for circles and arcs",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "DIMSTYLE",
+"description": "Creates and modifies dimension styles",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "HYPHEN",
+"note": "-DIMSTYLE provides command-line dimension style management"
+},
+{
+"command": "DIMTEDIT",
+"description": "Moves and rotates dimension text",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "DIST",
+"description": "Measures the distance and angle between two points",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "MEASUREGEOM (2010+) is an enhanced version; DIST still works"
+},
+{
+"command": "DIVIDE",
+"description": "Places evenly spaced point objects or blocks along an object",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "DONUT",
+"description": "Draws filled circles and rings",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "DRAGMODE",
+"description": "Controls how AutoCAD displays dragged objects",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "System variable, still in AutoCAD 2026: 0=off 1=on when you enter DRAG 2=auto (default)"
+},
+{
+"command": "DRAWORDER",
+"description": "Changes the display order of images and other objects",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Works well in scripts"
+},
+{
+"command": "DSETTINGS",
+"description": "Specifies Snap, Grid, Polar, and Object Snap tracking settings",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "Drafting Settings dialog; no hyphen variant. Use system variables directly instead."
+},
+{
+"command": "DSVIEWER",
+"description": "Opens the Aerial View window",
+"status": "REMOVED ~2014",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "Aerial View feature discontinued"
+},
+{
+"command": "DVIEW",
+"description": "Defines parallel projection or perspective views",
+"status": "Present (legacy)",
+"dialog": "No, interactive",
+"script": "YES",
+"note": "Largely replaced by ViewCube / 3DORBIT; still functional"
+},
+{
+"command": "DWGPROPS",
+"description": "Sets and displays the properties of the current drawing",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "Drawing Properties dialog; no hyphen variant"
+},
+{
+"command": "DXBIN",
+"description": "Imports specially coded binary files",
+"status": "Present (legacy)",
+"dialog": "File dialog",
+"script": "FILEDIA=0",
+"note": ""
+},
+{
+"command": "EDGE",
+"description": "Changes the visibility of 3D face edges",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "EDGESURF",
+"description": "Creates a 3D polygon mesh from 4 edge curves",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "ELEV",
+"description": "Sets elevation and extrusion thickness for new objects",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "ELLIPSE",
+"description": "Creates an ellipse or an elliptical arc",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "ERASE",
+"description": "Removes objects from a drawing",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Core edit command"
+},
+{
+"command": "EXPLODE",
+"description": "Breaks a compound object into its component objects",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "EXPORT",
+"description": "Saves objects to other file formats",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "FILEDIA=0",
+"note": "Set FILEDIA 0 to suppress; then specify format and filename on the command line"
+},
+{
+"command": "EXPRESSTOOLS",
+"description": "Activates Express Tools if currently unavailable",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "EXTEND",
+"description": "Extends an object to meet another object",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "EXTRUDE",
+"description": "Creates solids by extruding 2D objects",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "FILL",
+"description": "Controls filling of multilines, traces, solids, hatches, and wide polylines",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "FILLET",
+"description": "Rounds and fillets the edges of objects",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "FILTER",
+"description": "Creates reusable filters to select objects based on properties",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "Object Selection Filter dialog; no hyphen variant"
+},
+{
+"command": "FIND",
+"description": "Finds, replaces, selects, or zooms to specified text",
+"status": "CHANGED, 2026 added -FIND",
+"dialog": "Yes, dialog",
+"script": "HYPHEN",
+"note": "Dialog only through AutoCAD 2025. AutoCAD 2026 added -FIND for command-line text find and replace, a major addition for Hurricane batch scripting."
+},
+{
+"command": "FOG",
+"description": "Provides visual cues for the apparent distance of objects",
+"status": "REMOVED ~2009",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "Replaced by Render Environment atmosphere effects"
+},
+{
+"command": "GRAPHSCR",
+"description": "Switches from the text window to the drawing area",
+"status": "REMOVED ~2015",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "Text/graphics window split removed in modern interface"
+},
+{
+"command": "GRID",
+"description": "Displays a dot grid in the current viewport",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "GROUP",
+"description": "Creates a named selection set of objects",
+"status": "CHANGED 2012",
+"dialog": "Yes, dialog (2012+)",
+"script": "HYPHEN",
+"note": "Pre-2012: command line only. 2012+: opens Object Grouping dialog. Use -GROUP for scripts."
+},
+{
+"command": "HATCH",
+"description": "Fills a specified boundary with a pattern",
+"status": "CHANGED 2011",
+"dialog": "Yes, Ribbon (2011+)",
+"script": "HYPHEN",
+"note": "Pre-2011: command line. 2011+: opens Hatch Creation ribbon tab. Use -HATCH for scripts. Much enhanced pattern library."
+},
+{
+"command": "HATCHEDIT",
+"description": "Modifies an existing hatch object",
+"status": "CHANGED 2011",
+"dialog": "Yes, dialog / ribbon",
+"script": "NO",
+"note": "Opens Hatch Editor; no hyphen variant for silent scripting"
+},
+{
+"command": "HELP",
+"description": "Displays online help",
+"status": "Present",
+"dialog": "Yes, browser / dialog",
+"script": "NO",
+"note": "Opens help documentation"
+},
+{
+"command": "HIDE",
+"description": "Regenerates a 3D model with hidden lines suppressed",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "HYPERLINK",
+"description": "Attaches a hyperlink to a graphical object",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "Hyperlink dialog; no hyphen variant"
+},
+{
+"command": "HYPERLINKOPTIONS",
+"description": "Controls visibility of the hyperlink cursor and tooltips",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": ""
+},
+{
+"command": "ID",
+"description": "Displays the coordinate values of a location",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "IMAGE",
+"description": "Manages images",
+"status": "CHANGED",
+"dialog": "Yes, dialog",
+"script": "HYPHEN",
+"note": "IMAGE opens References Manager; -IMAGE provides command-line image management"
+},
+{
+"command": "IMAGEADJUST",
+"description": "Controls brightness, contrast, and fade of images",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "Image Adjust dialog; no hyphen variant"
+},
+{
+"command": "IMAGEATTACH",
+"description": "Attaches a new image to the current drawing",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "File attach dialog; cannot be scripted silently"
+},
+{
+"command": "IMAGECLIP",
+"description": "Creates new clipping boundaries for an image object",
+"status": "Present",
+"dialog": "No, interactive",
+"script": "YES",
+"note": "Works on the command line with interactive prompts"
+},
+{
+"command": "IMAGEFRAME",
+"description": "Controls whether AutoCAD displays the image frame",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "System variable IMAGEFRAME is also settable via SETVAR"
+},
+{
+"command": "IMAGEQUALITY",
+"description": "Controls the display quality of images",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "IMPORT",
+"description": "Imports files in various formats into AutoCAD",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "FILEDIA=0",
+"note": "File open dialog; FILEDIA 0 allows format and filename specification on the command line"
+},
+{
+"command": "INSERT",
+"description": "Places a named block or drawing into the current drawing",
+"status": "CHANGED 2020",
+"dialog": "Yes, Blocks palette (2020+)",
+"script": "HYPHEN",
+"note": "2020+ opens the Blocks palette instead of the classic dialog. CLASSICINSERT (2020+) restores the old dialog. -INSERT always uses the command line, critical for Hurricane scripts."
+},
+{
+"command": "INSERTOBJ",
+"description": "Inserts a linked or embedded OLE object",
+"status": "Present",
+"dialog": "Yes, OLE dialog",
+"script": "NO",
+"note": "OLE Insert dialog; no scripting equivalent"
+},
+{
+"command": "INTERFERE",
+"description": "Creates a composite 3D solid from the common volume of two or more solids",
+"status": "CHANGED",
+"dialog": "Yes, results dialog",
+"script": "NO",
+"note": "Interference detection now shows an interactive results dialog"
+},
+{
+"command": "INTERSECT",
+"description": "Creates composite solids or regions from the intersection of two or more solids",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "ISOPLANE",
+"description": "Specifies the current isometric plane",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "LAYER",
+"description": "Manages layers and layer properties",
+"status": "Present",
+"dialog": "Yes, Layer Manager",
+"script": "HYPHEN",
+"note": "-LAYER is essential for Hurricane scripts: create, set, freeze, and thaw layers from the command line without opening the Layer Properties Manager"
+},
+{
+"command": "LAYOUT",
+"description": "Creates, renames, copies, saves, or deletes layouts",
+"status": "Present",
+"dialog": "Partial dialog",
+"script": "HYPHEN",
+"note": "-LAYOUT allows command-line layout creation and management"
+},
+{
+"command": "LAYOUTWIZARD",
+"description": "Starts the Layout wizard for page and plot settings",
+"status": "REMOVED ~2010",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "Use LAYOUT or PAGESETUP instead"
+},
+{
+"command": "LEADER",
+"description": "Creates a line connecting annotation to a feature",
+"status": "Present (deprecated)",
+"dialog": "No",
+"script": "YES",
+"note": "Superseded by MLEADER (2008+); LEADER still works"
+},
+{
+"command": "LENGTHEN",
+"description": "Lengthens an object",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "LIGHT",
+"description": "Manages lights and lighting effects",
+"status": "CHANGED",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "Render Lights Manager in modern versions; dialog-based"
+},
+{
+"command": "LIMITS",
+"description": "Sets and controls drawing boundaries and grid display",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "LINE",
+"description": "Creates straight line segments",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "LINETYPE",
+"description": "Creates, loads, and sets linetypes",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "HYPHEN",
+"note": "-LINETYPE provides command-line linetype loading and setting"
+},
+{
+"command": "LIST",
+"description": "Displays database information for selected objects",
+"status": "Present",
+"dialog": "No, text output",
+"script": "YES",
+"note": ""
+},
+{
+"command": "LOAD",
+"description": "Makes shapes available for use by the SHAPE command",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "Shape file load dialog"
+},
+{
+"command": "LOGFILEOFF",
+"description": "Closes the log file opened by LOGFILEON",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "LOGFILEON",
+"description": "Writes the text window contents to a file",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "LSEDIT",
+"description": "Edits a landscape object",
+"status": "REMOVED ~2000",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "Landscape Objects feature discontinued"
+},
+{
+"command": "LSLIB",
+"description": "Maintains libraries of landscape objects",
+"status": "REMOVED ~2000",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "Landscape Objects feature discontinued"
+},
+{
+"command": "LSNEW",
+"description": "Adds landscape items such as trees and bushes to drawings",
+"status": "REMOVED ~2000",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "Landscape Objects feature discontinued"
+},
+{
+"command": "LTSCALE",
+"description": "Sets the linetype scale factor",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "System variable LTSCALE is also settable via SETVAR"
+},
+{
+"command": "LWEIGHT",
+"description": "Sets current lineweight, display options, and units",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "HYPHEN",
+"note": "-LWEIGHT provides command-line lineweight management"
+},
+{
+"command": "MASSPROP",
+"description": "Calculates and displays mass properties of regions or solids",
+"status": "Present",
+"dialog": "No, text output",
+"script": "YES",
+"note": ""
+},
+{
+"command": "MATCHPROP",
+"description": "Copies properties from one object to one or more others",
+"status": "Present",
+"dialog": "No, interactive",
+"script": "YES",
+"note": ""
+},
+{
+"command": "MATLIB",
+"description": "Imports and exports materials to and from a library",
+"status": "REMOVED ~2009",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "Replaced by the MATERIALS command and Materials Browser"
+},
+{
+"command": "MEASURE",
+"description": "Places point objects or blocks at measured intervals on an object",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "MENU",
+"description": "Loads a menu file",
+"status": "Present (limited)",
+"dialog": "Yes, dialog",
+"script": "HYPHEN",
+"note": "Largely obsolete with the ribbon interface; -MENU for command-line loading"
+},
+{
+"command": "MENULOAD",
+"description": "Loads partial menu files",
+"status": "Present (limited)",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "MENUUNLOAD",
+"description": "Unloads partial menu files",
+"status": "Present (limited)",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "MINSERT",
+"description": "Inserts multiple instances of a block in a rectangular array",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "MIRROR",
+"description": "Creates a mirror image copy of objects",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "MIRROR3D",
+"description": "Creates a mirror image of objects about a plane",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "MLEDIT",
+"description": "Edits multiple parallel lines",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "Multiline Edit Tools dialog; no hyphen variant. Note: MLINE is largely deprecated."
+},
+{
+"command": "MLINE",
+"description": "Creates multiple parallel lines",
+"status": "Present (deprecated)",
+"dialog": "No",
+"script": "YES",
+"note": "Multilines largely superseded by other methods; MLINE itself is command-line"
+},
+{
+"command": "MLSTYLE",
+"description": "Defines a style for multiple parallel lines",
+"status": "Present (deprecated)",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "Multiline Style dialog; no hyphen variant"
+},
+{
+"command": "MODEL",
+"description": "Switches from a layout tab to the Model tab",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "MOVE",
+"description": "Displaces objects a specified distance in a specified direction",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "MSLIDE",
+"description": "Creates a slide file of the current viewport",
+"status": "Present (legacy)",
+"dialog": "File dialog",
+"script": "FILEDIA=0",
+"note": ""
+},
+{
+"command": "MSPACE",
+"description": "Switches from paper space to a model space viewport",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "MTEXT",
+"description": "Creates multiline text",
+"status": "Present (enhanced)",
+"dialog": "Yes, in-place editor",
+"script": "HYPHEN",
+"note": "-MTEXT allows command-line text creation; main MTEXT opens the rich text editor"
+},
+{
+"command": "MULTIPLE",
+"description": "Repeats the next command until canceled",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Useful in interactive use; less relevant in scripts"
+},
+{
+"command": "MVIEW",
+"description": "Creates floating viewports and turns on existing floating viewports",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "MVSETUP",
+"description": "Sets up the specifications of a drawing",
+"status": "Present",
+"dialog": "No, prompts",
+"script": "YES",
+"note": "Works via command-line prompts"
+},
+{
+"command": "NEW",
+"description": "Creates a new drawing file",
+"status": "Present",
+"dialog": "Yes, dialog / template selector",
+"script": "NO",
+"note": "Always opens the New Drawing dialog or template selector"
+},
+{
+"command": "OFFSET",
+"description": "Creates concentric circles, parallel lines, and parallel curves",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "OLELINKS",
+"description": "Updates, changes, and cancels existing OLE links",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "OLE Links dialog"
+},
+{
+"command": "OLESCALE",
+"description": "Displays the OLE Properties dialog box",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": ""
+},
+{
+"command": "OOPS",
+"description": "Restores erased objects",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "OPEN",
+"description": "Opens an existing drawing file",
+"status": "Present",
+"dialog": "Yes, file dialog",
+"script": "NO",
+"note": "File open dialog; FILEDIA 0 behavior varies. Not suitable for Hurricane scripts."
+},
+{
+"command": "OPTIONS",
+"description": "Customizes the AutoCAD settings",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "Options dialog; no hyphen variant"
+},
+{
+"command": "ORTHO",
+"description": "Constrains cursor movement",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "OSNAP",
+"description": "Sets object snap modes",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "HYPHEN",
+"note": "-OSNAP allows command-line snap mode setting"
+},
+{
+"command": "PAGESETUP",
+"description": "Specifies the layout, plotting device, paper size, and settings",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "HYPHEN",
+"note": "-PAGESETUP allows command-line page setup management"
+},
+{
+"command": "PAN",
+"description": "Moves the drawing display in the current viewport",
+"status": "Present",
+"dialog": "No, interactive",
+"script": "YES",
+"note": "Transparent command ('PAN); interactive panning"
+},
+{
+"command": "PARTIALOAD",
+"description": "Loads additional geometry into a partially opened drawing",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": ""
+},
+{
+"command": "PARTIALOPEN",
+"description": "Loads geometry from a selected view or layer into a drawing",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": ""
+},
+{
+"command": "PASTEBLOCK",
+"description": "Pastes a copied block into a new drawing",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "PASTECLIP",
+"description": "Inserts data from the Clipboard",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "PASTEORIG",
+"description": "Pastes a copied object using the coordinates from the original drawing",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "PASTESPEC",
+"description": "Inserts data from the Clipboard and controls the format of the data",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "Paste Special dialog"
+},
+{
+"command": "PCINWIZARD",
+"description": "Imports PCP/PC2 configuration file plot settings",
+"status": "REMOVED ~2010",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "Old pen configuration wizard; replaced by PC3 plotter files"
+},
+{
+"command": "PEDIT",
+"description": "Edits polylines and 3D polygon meshes",
+"status": "Present",
+"dialog": "No, prompts",
+"script": "YES",
+"note": ""
+},
+{
+"command": "PFACE",
+"description": "Creates a 3D polyface mesh vertex by vertex",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "PLAN",
+"description": "Displays the plan view of a user coordinate system",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "PLINE",
+"description": "Creates two-dimensional polylines",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "PLOT",
+"description": "Plots a drawing to a plotting device or file",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "HYPHEN",
+"note": "-PLOT is critical for Hurricane batch plotting: specify the device, paper size, and layout from the command line without the Plot dialog"
+},
+{
+"command": "PLOTSTYLE",
+"description": "Sets the current plot style for new or selected objects",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": ""
+},
+{
+"command": "PLOTTERMANAGER",
+"description": "Displays the Plotter Manager",
+"status": "Present",
+"dialog": "Yes, window",
+"script": "NO",
+"note": "Opens a file system folder with plotter configuration files"
+},
+{
+"command": "POINT",
+"description": "Creates a point object",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "POLYGON",
+"description": "Creates an equilateral closed polyline",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "PREVIEW",
+"description": "Shows how the drawing will look when printed or plotted",
+"status": "Present",
+"dialog": "No, preview window",
+"script": "YES",
+"note": "Preview window; closes with ESC or Enter"
+},
+{
+"command": "PROPERTIES",
+"description": "Controls properties of existing objects",
+"status": "Present",
+"dialog": "Yes, palette",
+"script": "NO",
+"note": "Opens Properties palette; use CHPROP or CHANGE for scripting instead"
+},
+{
+"command": "PROPERTIESCLOSE",
+"description": "Closes the Properties window",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "PSDRAG",
+"description": "Controls the appearance of a PostScript image as it is dragged with PSIN",
+"status": "Present (legacy)",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "PSETUPIN",
+"description": "Imports a user-defined page setup into a new drawing layout",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": ""
+},
+{
+"command": "PSFILL",
+"description": "Fills a 2D polyline outline with a PostScript pattern",
+"status": "Present (legacy)",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "PSIN",
+"description": "Imports a PostScript file",
+"status": "Present (legacy)",
+"dialog": "File dialog",
+"script": "FILEDIA=0",
+"note": ""
+},
+{
+"command": "PSOUT",
+"description": "Creates an encapsulated PostScript file",
+"status": "Present (legacy)",
+"dialog": "File dialog",
+"script": "FILEDIA=0",
+"note": ""
+},
+{
+"command": "PSPACE",
+"description": "Switches from a model space viewport to paper space",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "PURGE",
+"description": "Removes unused named objects such as blocks or layers from the drawing database",
+"status": "CHANGED 2020",
+"dialog": "Yes, dialog / palette (2015+)",
+"script": "HYPHEN",
+"note": "-PURGE is critical for Hurricane. Command: -PURGE All * No (purges all unused items, wildcard match, no confirmation). The 2020+ Purge palette UI is enhanced but -PURGE is unchanged."
+},
+{
+"command": "QDIM",
+"description": "Quickly creates a dimension",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "QLEADER",
+"description": "Quickly creates a leader and leader annotation",
+"status": "Present (deprecated)",
+"dialog": "No",
+"script": "YES",
+"note": "Superseded by MLEADER (2008+)"
+},
+{
+"command": "QSAVE",
+"description": "Quickly saves the current drawing",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Critical for Hurricane scripts: save after each drawing operation"
+},
+{
+"command": "QSELECT",
+"description": "Creates selection sets based on filtering criteria",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "Quick Select dialog; no hyphen variant"
+},
+{
+"command": "QTEXT",
+"description": "Controls the display and plotting of text and attribute objects",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "QUIT",
+"description": "Exits AutoCAD",
+"status": "Present",
+"dialog": "Possible (unsaved changes)",
+"script": "YES",
+"note": "In scripts: use after QSAVE to ensure a clean exit"
+},
+{
+"command": "RAY",
+"description": "Creates a semi-infinite line",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "RECOVER",
+"description": "Repairs a damaged drawing",
+"status": "Present",
+"dialog": "Yes, file dialog",
+"script": "NO",
+"note": "File open dialog; not suitable for batch scripting"
+},
+{
+"command": "RECTANG",
+"description": "Draws a rectangular polyline",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "REDEFINE",
+"description": "Restores AutoCAD internal commands overridden by UNDEFINE",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "REDO",
+"description": "Reverses the effects of the previous UNDO or U command",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "REDRAW",
+"description": "Refreshes the display in the current viewport",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "REDRAWALL",
+"description": "Refreshes the display in all viewports",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "REFCLOSE",
+"description": "Saves back or discards changes made during in-place editing of a reference",
+"status": "Present",
+"dialog": "No, prompts",
+"script": "YES",
+"note": ""
+},
+{
+"command": "REFEDIT",
+"description": "Selects a reference for in-place editing",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "Reference Edit dialog; no hyphen variant"
+},
+{
+"command": "REFSET",
+"description": "Adds or removes objects from a working set during in-place editing",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "REGEN",
+"description": "Regenerates the drawing and refreshes the current viewport",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "REGENALL",
+"description": "Regenerates the drawing and refreshes all viewports",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "REGENAUTO",
+"description": "Controls automatic regeneration of a drawing",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "REGION",
+"description": "Creates a region object from a selection set of existing objects",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "REINIT",
+"description": "Reinitializes the digitizer, port, and program parameters file",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "Re-initialization dialog"
+},
+{
+"command": "RENAME",
+"description": "Changes the names of objects",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "HYPHEN",
+"note": "-RENAME allows command-line renaming of layers, blocks, styles, and other named objects"
+},
+{
+"command": "RENDER",
+"description": "Creates a photorealistic or realistically shaded image",
+"status": "CHANGED",
+"dialog": "Yes, dialog / window",
+"script": "NO",
+"note": "Modern AutoCAD uses the Render Window; significantly changed from the AutoCAD 2000 version"
+},
+{
+"command": "RENDSCR",
+"description": "Redisplays the last rendering created with the RENDER command",
+"status": "REMOVED ~2009",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "Replaced by the Render Window"
+},
+{
+"command": "REPLAY",
+"description": "Displays a BMP, TGA, or TIFF image",
+"status": "REMOVED ~2009",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "Use image attach tools instead"
+},
+{
+"command": "RESUME",
+"description": "Continues an interrupted script",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "REVOLVE",
+"description": "Creates solids by revolving 2D objects about an axis",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "REVSURF",
+"description": "Creates a revolved surface about a selected axis",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "RMAT",
+"description": "Manages rendering materials",
+"status": "REMOVED ~2009",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "Replaced by the MATERIALS command and Materials Browser"
+},
+{
+"command": "ROTATE",
+"description": "Moves objects about a base point",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "ROTATE3D",
+"description": "Moves objects about a three-dimensional axis",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "RPREF",
+"description": "Sets rendering preferences",
+"status": "CHANGED",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "Render Presets Manager in modern versions; dialog-based"
+},
+{
+"command": "RSCRIPT",
+"description": "Creates a script that repeats continuously",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Useful for looping scripts"
+},
+{
+"command": "RULESURF",
+"description": "Creates a ruled surface between two curves",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "SAVE",
+"description": "Saves the drawing under the current file name or a specified name",
+"status": "Present",
+"dialog": "No (or dialog if first save)",
+"script": "YES",
+"note": "Use QSAVE in scripts for reliable silent saving"
+},
+{
+"command": "SAVEAS",
+"description": "Saves an unnamed drawing with a file name or renames the current drawing",
+"status": "Present",
+"dialog": "Yes, file dialog",
+"script": "FILEDIA=0",
+"note": "Always opens the Save As dialog normally; FILEDIA 0 may allow command-line filename entry"
+},
+{
+"command": "SAVEIMG",
+"description": "Saves a rendered image to a file",
+"status": "REMOVED ~2009",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "Use SAVESHOT or screenshot tools instead"
+},
+{
+"command": "SCALE",
+"description": "Enlarges or reduces selected objects equally in X, Y, and Z",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "SCENE",
+"description": "Manages scenes in model space",
+"status": "REMOVED ~2009",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "Render Scenes concept removed; use Visual Styles and Render presets"
+},
+{
+"command": "SCRIPT",
+"description": "Executes a sequence of commands from a script file",
+"status": "Present",
+"dialog": "File dialog (with FILEDIA 1)",
+"script": "FILEDIA=0",
+"note": "Set FILEDIA 0 to specify the script filename on the command line without a dialog"
+},
+{
+"command": "SECTION",
+"description": "Uses the intersection of a plane and solids to create a region",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "SELECT",
+"description": "Places selected objects in the Previous selection set",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "SETUV",
+"description": "Maps materials onto objects",
+"status": "REMOVED ~2009",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "Material mapping is now done via the Materials Browser"
+},
+{
+"command": "SETVAR",
+"description": "Lists or changes the values of system variables",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Essential for scripting: SETVAR FILEDIA 0, SETVAR ATTDIA 0, etc."
+},
+{
+"command": "SHADEMODE",
+"description": "Shades the objects in the current viewport",
+"status": "CHANGED",
+"dialog": "No",
+"script": "YES",
+"note": "Now an alias or variant of VSCURRENT; still accepted"
+},
+{
+"command": "SHAPE",
+"description": "Inserts a shape",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "SHELL",
+"description": "Accesses operating system commands",
+"status": "Present",
+"dialog": "No, opens CMD window",
+"script": "YES",
+"note": "Opens the Windows command prompt; useful for OS-level operations in scripts"
+},
+{
+"command": "SHOWMAT",
+"description": "Lists the material type and attachment method for a selected object",
+"status": "REMOVED ~2009",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": ""
+},
+{
+"command": "SKETCH",
+"description": "Creates a series of freehand line segments",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "SLICE",
+"description": "Slices a set of solids with a plane",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "SNAP",
+"description": "Restricts cursor movement to specified intervals",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "SOLDRAW",
+"description": "Generates profiles and sections in viewports created with SOLVIEW",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "SOLID",
+"description": "Creates solid-filled polygons",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "SOLIDEDIT",
+"description": "Edits faces and edges of 3D solid objects",
+"status": "Present",
+"dialog": "No, prompts",
+"script": "YES",
+"note": ""
+},
+{
+"command": "SOLPROF",
+"description": "Creates profile images of three-dimensional solids",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "SOLVIEW",
+"description": "Creates floating viewports for multi-view solid drawings",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "SPELL",
+"description": "Checks spelling in a drawing",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "Spell Check dialog"
+},
+{
+"command": "SPHERE",
+"description": "Creates a three-dimensional solid sphere",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "SPLINE",
+"description": "Creates a quadratic or cubic spline (NURBS) curve",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "SPLINEDIT",
+"description": "Edits a spline object",
+"status": "Present",
+"dialog": "No, prompts",
+"script": "YES",
+"note": ""
+},
+{
+"command": "STATS",
+"description": "Displays rendering statistics",
+"status": "REMOVED ~2009",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": ""
+},
+{
+"command": "STATUS",
+"description": "Displays drawing statistics, modes, and extents",
+"status": "Present",
+"dialog": "No, text output",
+"script": "YES",
+"note": ""
+},
+{
+"command": "STLOUT",
+"description": "Stores a solid in an ASCII or binary file",
+"status": "Present",
+"dialog": "File dialog",
+"script": "FILEDIA=0",
+"note": ""
+},
+{
+"command": "STRETCH",
+"description": "Moves or stretches objects",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "STYLE",
+"description": "Creates or modifies named text styles",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "HYPHEN",
+"note": "-STYLE allows command-line text style creation and modification"
+},
+{
+"command": "STYLESMANAGER",
+"description": "Displays the Plot Style Manager",
+"status": "Present",
+"dialog": "Yes, Explorer window",
+"script": "NO",
+"note": "Opens the CTB/STB file folder"
+},
+{
+"command": "SUBTRACT",
+"description": "Creates a composite region or solid by subtraction",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "SYSWINDOWS",
+"description": "Arranges windows",
+"status": "Present (limited)",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "TABLET",
+"description": "Calibrates, configures, and turns on and off an attached digitizing tablet",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "Tablet calibration dialog"
+},
+{
+"command": "TABSURF",
+"description": "Creates a tabulated surface from a path curve and a direction vector",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "TEXT",
+"description": "Displays text on screen as it is entered",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Single-line text; works perfectly in scripts"
+},
+{
+"command": "TEXTSCR",
+"description": "Opens the AutoCAD text window",
+"status": "CHANGED ~2015",
+"dialog": "No",
+"script": "YES",
+"note": "Text/command window behavior changed in newer versions"
+},
+{
+"command": "TIME",
+"description": "Displays the date and time statistics of a drawing",
+"status": "Present",
+"dialog": "No, text output",
+"script": "YES",
+"note": ""
+},
+{
+"command": "TOLERANCE",
+"description": "Creates geometric tolerances",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "Geometric Tolerance (GD&T) dialog; no hyphen variant"
+},
+{
+"command": "TOOLBAR",
+"description": "Displays, hides, and customizes toolbars",
+"status": "Present (limited)",
+"dialog": "Yes, dialog",
+"script": "HYPHEN",
+"note": "-TOOLBAR allows command-line toolbar show/hide; largely obsolete with the ribbon"
+},
+{
+"command": "TORUS",
+"description": "Creates a donut-shaped solid",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "TRACE",
+"description": "Creates solid lines",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "TRANSPARENCY",
+"description": "Controls whether background pixels in an image are transparent or opaque",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "TREESTAT",
+"description": "Displays information about the drawing's current spatial index",
+"status": "Present",
+"dialog": "No, text output",
+"script": "YES",
+"note": ""
+},
+{
+"command": "TRIM",
+"description": "Trims objects at a cutting edge defined by other objects",
+"status": "CHANGED 2021",
+"dialog": "No",
+"script": "YES",
+"note": "2021+ changed the default behavior: all objects are selected as cutting edges by default. Still fully command-line; Hurricane compatible."
+},
+{
+"command": "UCS",
+"description": "Manages user coordinate systems",
+"status": "Present",
+"dialog": "No, prompts",
+"script": "YES",
+"note": ""
+},
+{
+"command": "UCSICON",
+"description": "Controls the visibility and placement of the UCS icon",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "UCSMAN",
+"description": "Manages defined user coordinate systems",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "UCS dialog; no hyphen variant. Use the UCS command for scripting."
+},
+{
+"command": "UNDEFINE",
+"description": "Allows an application-defined command to override an internal AutoCAD command",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "UNDO",
+"description": "Reverses the effect of commands",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "UNION",
+"description": "Creates a composite region or solid by addition",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "UNITS",
+"description": "Controls coordinate and angle display formats and determines precision",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "HYPHEN",
+"note": "-UNITS allows command-line units configuration"
+},
+{
+"command": "VBAIDE",
+"description": "Displays the Visual Basic Editor",
+"status": "REMOVED 2015",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "VBA support removed from AutoCAD 2015. VBA requires a separate install and is discontinued."
+},
+{
+"command": "VBALOAD",
+"description": "Loads a global VBA project into the current AutoCAD session",
+"status": "REMOVED 2015",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "See VBAIDE note"
+},
+{
+"command": "VBAMAN",
+"description": "Loads, unloads, saves, creates, embeds, and extracts VBA projects",
+"status": "REMOVED 2015",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "See VBAIDE note"
+},
+{
+"command": "VBARUN",
+"description": "Runs a VBA macro",
+"status": "REMOVED 2015",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "See VBAIDE note"
+},
+{
+"command": "VBASTMT",
+"description": "Executes a VBA statement on the AutoCAD command line",
+"status": "REMOVED 2015",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "See VBAIDE note"
+},
+{
+"command": "VBAUNLOAD",
+"description": "Unloads a global VBA project",
+"status": "REMOVED 2015",
+"dialog": "n/a",
+"script": "REMOVED",
+"note": "See VBAIDE note"
+},
+{
+"command": "VIEW",
+"description": "Saves and restores named views",
+"status": "Present",
+"dialog": "Yes, View Manager",
+"script": "HYPHEN",
+"note": "-VIEW allows command-line view save and restore (e.g. -VIEW R MyViewName to restore)"
+},
+{
+"command": "VIEWRES",
+"description": "Sets the resolution for objects in the current viewport",
+"status": "Present",
+"dialog": "No, prompts",
+"script": "YES",
+"note": ""
+},
+{
+"command": "VLISP",
+"description": "Displays the Visual LISP interactive development environment (IDE)",
+"status": "Present",
+"dialog": "Yes, IDE window",
+"script": "NO",
+"note": "Opens the VLISP IDE; interactive only"
+},
+{
+"command": "VPCLIP",
+"description": "Clips viewport objects",
+"status": "Present",
+"dialog": "No, interactive",
+"script": "YES",
+"note": ""
+},
+{
+"command": "VPLAYER",
+"description": "Sets layer visibility within viewports",
+"status": "Present",
+"dialog": "No, prompts",
+"script": "YES",
+"note": ""
+},
+{
+"command": "VPOINT",
+"description": "Sets the viewing direction for a 3D visualization of the drawing",
+"status": "Present (legacy)",
+"dialog": "No",
+"script": "YES",
+"note": "Largely superseded by ViewCube / 3DORBIT"
+},
+{
+"command": "VPORTS",
+"description": "Divides the drawing area into multiple tiled or floating viewports",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "HYPHEN",
+"note": "-VPORTS allows command-line viewport creation"
+},
+{
+"command": "VSLIDE",
+"description": "Displays an image slide file in the current viewport",
+"status": "Present (legacy)",
+"dialog": "File dialog",
+"script": "FILEDIA=0",
+"note": "Slide files are largely obsolete"
+},
+{
+"command": "WBLOCK",
+"description": "Writes objects or a block to a new drawing file",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "HYPHEN",
+"note": "-WBLOCK allows command-line block-to-file export; specify block name and filename"
+},
+{
+"command": "WEDGE",
+"description": "Creates a 3D solid with a sloped face tapering along the X axis",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "WHOHAS",
+"description": "Displays ownership information for opened drawing files",
+"status": "Present",
+"dialog": "Yes, info dialog",
+"script": "NO",
+"note": "Shows file lock info; dialog-based"
+},
+{
+"command": "WMFIN",
+"description": "Imports a Windows metafile",
+"status": "Present (legacy)",
+"dialog": "File dialog",
+"script": "FILEDIA=0",
+"note": ""
+},
+{
+"command": "WMFOPTS",
+"description": "Sets options for WMFIN",
+"status": "Present (legacy)",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": ""
+},
+{
+"command": "WMFOUT",
+"description": "Saves objects to a Windows metafile",
+"status": "Present (legacy)",
+"dialog": "File dialog",
+"script": "FILEDIA=0",
+"note": ""
+},
+{
+"command": "XATTACH",
+"description": "Attaches an external reference to the current drawing",
+"status": "Present",
+"dialog": "Yes, file attach dialog",
+"script": "HYPHEN",
+"note": "No direct -XATTACH. Use -XREF with the A (Attach) option for command-line xref attachment."
+},
+{
+"command": "XBIND",
+"description": "Binds dependent symbols of an xref to a drawing",
+"status": "Present",
+"dialog": "Yes, dialog",
+"script": "HYPHEN",
+"note": "-XBIND allows command-line xref symbol binding"
+},
+{
+"command": "XCLIP",
+"description": "Defines an xref or block clipping boundary",
+"status": "Present",
+"dialog": "No, interactive",
+"script": "YES",
+"note": "May prompt for boundary type on the command line"
+},
+{
+"command": "XLINE",
+"description": "Creates an infinite line",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "XPLODE",
+"description": "Breaks a compound object into its component objects",
+"status": "Present",
+"dialog": "No, prompts",
+"script": "YES",
+"note": "More control than EXPLODE; allows attribute text and layer control"
+},
+{
+"command": "XREF",
+"description": "Controls external references to drawing files",
+"status": "CHANGED",
+"dialog": "Yes, palette",
+"script": "HYPHEN",
+"note": "Main XREF command opens the External References palette. -XREF provides command-line xref management (Attach, Detach, Reload, Bind, etc.), essential for scripts."
+},
+{
+"command": "ZOOM",
+"description": "Increases or decreases the apparent size of objects in the current viewport",
+"status": "Present",
+"dialog": "No, transparent",
+"script": "YES",
+"note": "Transparent command ('ZOOM). Use ZOOM E (Extents) in scripts after drawing operations."
+},
+{
+"command": "-PURGE",
+"description": "Purges all unused items without any dialog or confirmation",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Command: -PURGE All * No Most used Hurricane batch command for drawing cleanup."
+},
+{
+"command": "-LAYER",
+"description": "Full layer management from the command line",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Examples: -LAYER S LayerName (set current) \u2022 -LAYER N LayerName (new layer) \u2022 -LAYER F LayerName (freeze)"
+},
+{
+"command": "-INSERT",
+"description": "Inserts a block without any dialog",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Essential for Hurricane block insertion. Specify block name, insertion point, X scale, Y scale, and rotation angle."
+},
+{
+"command": "-HATCH",
+"description": "Applies hatching from the command line",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Specify pattern name, scale, and angle. Select objects or pick points."
+},
+{
+"command": "-PLOT",
+"description": "Plots or exports to PDF without the Plot dialog",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Specify plotter, paper size, layout, and all other settings. Use Hurricane's Command Capture to record the exact prompt sequence."
+},
+{
+"command": "-BLOCK",
+"description": "Creates a block definition from the command line",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Specify block name, base point, and select objects."
+},
+{
+"command": "-RENAME",
+"description": "Renames any named object from the command line",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Examples: -RENAME Layer OldName NewName \u2022 -RENAME Block OldName NewName"
+},
+{
+"command": "-ARRAY",
+"description": "Command-line array (replaces dialog added in 2012)",
+"status": "Present (2012+)",
+"dialog": "No",
+"script": "YES",
+"note": "Rectangular, polar, or path array from the command line"
+},
+{
+"command": "-ATTEDIT",
+"description": "Edits attributes from the command line",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Global or individual attribute editing without dialog"
+},
+{
+"command": "-COLOR",
+"description": "Sets the current color from the command line",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Examples: -COLOR 3 (green) \u2022 -COLOR Red \u2022 -COLOR BYLAYER"
+},
+{
+"command": "-DIMSTYLE",
+"description": "Dimension style management from the command line",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Create, modify, and set current dimension style"
+},
+{
+"command": "-GROUP",
+"description": "Creates or edits groups from the command line",
+"status": "Present (2012+)",
+"dialog": "No",
+"script": "YES",
+"note": "Replaces dialog added in 2012"
+},
+{
+"command": "-LINETYPE",
+"description": "Loads and sets linetypes from the command line",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Examples: -LINETYPE Load HIDDEN acadiso.lin \u2022 -LINETYPE Set HIDDEN"
+},
+{
+"command": "-LWEIGHT",
+"description": "Sets lineweight from the command line",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "-MTEXT",
+"description": "Creates multiline text from the command line",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Avoids the in-place text editor"
+},
+{
+"command": "-OSNAP",
+"description": "Sets object snap modes from the command line",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Example: -OSNAP End,Mid,Cen,Int,Per"
+},
+{
+"command": "-PAGESETUP",
+"description": "Manages page setups from the command line",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "-STYLE",
+"description": "Creates or modifies text styles from the command line",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Specify style name, font, height, width factor, oblique angle"
+},
+{
+"command": "-UNITS",
+"description": "Configures drawing units from the command line",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Specify unit type, precision, angle type, angle precision, direction"
+},
+{
+"command": "-VIEW",
+"description": "Saves and restores named views from the command line",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Example: -VIEW R MyViewName (restore) \u2022 -VIEW S MyViewName (save)"
+},
+{
+"command": "-VPORTS",
+"description": "Creates viewport configurations from the command line",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "-WBLOCK",
+"description": "Writes a block to a file from the command line",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Specify block name and output file path"
+},
+{
+"command": "-XBIND",
+"description": "Binds xref symbols from the command line",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "-XREF",
+"description": "Full xref management from the command line",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Options: Attach, Detach, Reload, Unload, Bind, Path, List"
+},
+{
+"command": "ETRANSMIT",
+"description": "Creates a transmittal package (eTransmit)",
+"status": "Present (2001+)",
+"dialog": "Yes, wizard",
+"script": "NO",
+"note": "eTransmit wizard dialog"
+},
+{
+"command": "CHECKSTANDARDS",
+"description": "Checks the drawing against CAD standards files",
+"status": "Present (2004+)",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "CAD Standards checking dialog"
+},
+{
+"command": "PUBLISH",
+"description": "Publishes multiple drawing sheets to DWF, PDF, or printer",
+"status": "Present (2004+)",
+"dialog": "Yes, dialog",
+"script": "HYPHEN",
+"note": "Batch publishing; -PUBLISH uses a DSD file for command-line publishing. Core of sheet-set publishing workflow."
+},
+{
+"command": "REVCLOUD",
+"description": "Creates a revision cloud polyline",
+"status": "Present (2004+)",
+"dialog": "No",
+"script": "YES",
+"note": "Much enhanced in 2020+ with REVCLOUDLAYER and REVCLOUDSCALEMODE system variables"
+},
+{
+"command": "TOOLPALETTES",
+"description": "Displays the Tool Palettes window",
+"status": "Present (2004+)",
+"dialog": "Opens palette",
+"script": "NO",
+"note": ""
+},
+{
+"command": "JOIN",
+"description": "Joins collinear lines, arcs, or splines into a single object",
+"status": "Present (2006+)",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "BEDIT",
+"description": "Opens the Block Editor for editing block definitions",
+"status": "Present (2006+)",
+"dialog": "Yes, editor",
+"script": "NO",
+"note": "Block Editor environment; interactive only"
+},
+{
+"command": "SWEEP",
+"description": "Creates a 3D solid by sweeping a profile along a path",
+"status": "Present (2007+)",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "LOFT",
+"description": "Creates a 3D solid by lofting between two or more cross-sections",
+"status": "Present (2007+)",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "HELIX",
+"description": "Creates a 2D spiral or 3D helix",
+"status": "Present (2007+)",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "SECTIONPLANE",
+"description": "Creates a section plane object that intersects 3D objects",
+"status": "Present (2007+)",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "FLATSHOT",
+"description": "Creates a flattened 2D representation of a 3D model",
+"status": "Present (2007+)",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "Flatshot dialog"
+},
+{
+"command": "EXTERNALREFERENCES",
+"description": "Opens the External References palette",
+"status": "Present (2007+)",
+"dialog": "Opens palette",
+"script": "NO",
+"note": "Replaces the old XREF dialog; use -XREF for command-line xref management"
+},
+{
+"command": "XOPEN",
+"description": "Opens a selected xref for editing in a new window",
+"status": "Present (2007+)",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "MLEADER",
+"description": "Creates a multileader object",
+"status": "Present (2008+)",
+"dialog": "No",
+"script": "YES",
+"note": "Preferred replacement for LEADER and QLEADER"
+},
+{
+"command": "MLEADERSTYLE",
+"description": "Creates and modifies multileader styles",
+"status": "Present (2008+)",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "Multileader Style Manager dialog"
+},
+{
+"command": "DATAEXTRACTION",
+"description": "Extracts attribute and object data to a table or external file",
+"status": "Present (2008+)",
+"dialog": "Yes, wizard",
+"script": "NO",
+"note": "Data Extraction wizard; replaces ATTEXT for modern workflows"
+},
+{
+"command": "RIBBON",
+"description": "Displays the ribbon",
+"status": "Present (2009+)",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "RIBBONCLOSE",
+"description": "Hides the ribbon",
+"status": "Present (2009+)",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "ACTRECORD",
+"description": "Starts the Action Recorder to record a macro",
+"status": "Present (2009+)",
+"dialog": "No",
+"script": "YES",
+"note": "Records user actions as reusable macros"
+},
+{
+"command": "ACTSTOP",
+"description": "Stops recording an action macro",
+"status": "Present (2009+)",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "MEASUREGEOM",
+"description": "Measures distances, radii, angles, areas, and volumes",
+"status": "Present (2010+)",
+"dialog": "No",
+"script": "YES",
+"note": "Enhanced replacement for DIST and AREA commands"
+},
+{
+"command": "PDFATTACH",
+"description": "Attaches a PDF file as an underlay",
+"status": "Present (2010+)",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "PDF Attach dialog; similar to XATTACH"
+},
+{
+"command": "SELECTSIMILAR",
+"description": "Selects all objects similar to the currently selected object",
+"status": "Present (2011+)",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "SETBYLAYER",
+"description": "Changes the properties of selected objects to ByLayer",
+"status": "Present (2011+)",
+"dialog": "Partial dialog",
+"script": "YES",
+"note": ""
+},
+{
+"command": "ISOLATEOBJECTS",
+"description": "Hides all objects except the selected objects",
+"status": "Present (2012+)",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "UNISOLATEOBJECTS",
+"description": "Restores all objects hidden with ISOLATEOBJECTS",
+"status": "Present (2012+)",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "TEXTALIGN",
+"description": "Aligns multiple text objects to each other",
+"status": "Present (2018+)",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "BLOCKSPALETTE",
+"description": "Opens the Blocks palette for inserting blocks",
+"status": "Present (2020+)",
+"dialog": "Opens palette",
+"script": "NO",
+"note": "New Blocks palette replaced the INSERT dialog. Use -INSERT or CLASSICINSERT for scripting."
+},
+{
+"command": "BLOCKSPALETTECLOSE",
+"description": "Closes the Blocks palette",
+"status": "Present (2020+)",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "CLASSICINSERT",
+"description": "Opens the classic Insert dialog (pre-2020 style)",
+"status": "Present (2020+)",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": "Restores the AutoCAD 2019 INSERT dialog. Use -INSERT for scripting."
+},
+{
+"command": "COMPARECLOSE",
+"description": "Closes the DWG Compare session",
+"status": "Present (2020+)",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "COMPAREEXPORT",
+"description": "Exports DWG Compare results to a new drawing",
+"status": "Present (2020+)",
+"dialog": "File dialog",
+"script": "NO",
+"note": ""
+},
+{
+"command": "COMPAREIMPORT",
+"description": "Imports a drawing for DWG Compare",
+"status": "Present (2020+)",
+"dialog": "File dialog",
+"script": "NO",
+"note": ""
+},
+{
+"command": "COMPARETOGGLEREFERENCE",
+"description": "Toggles the display of the reference drawing in DWG Compare",
+"status": "Present (2020+)",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "ERECEIVE",
+"description": "Receives eTransmit packages",
+"status": "Present (2020+)",
+"dialog": "Yes, dialog",
+"script": "NO",
+"note": ""
+},
+{
+"command": "ACTIVITYINSIGHTSOPEN",
+"description": "Opens the Activity Insights panel (drawing history)",
+"status": "Present (2024+)",
+"dialog": "Opens panel",
+"script": "NO",
+"note": "Shows who accessed and edited the drawing (Autodesk cloud feature)"
+},
+{
+"command": "ACTIVITYINSIGHTSCLOSE",
+"description": "Closes the Activity Insights panel",
+"status": "Present (2024+)",
+"dialog": "No",
+"script": "YES",
+"note": ""
+}
+]
