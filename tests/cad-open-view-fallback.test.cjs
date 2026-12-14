@@ -88,4 +88,21 @@ t("the zoom percentage is measured against the working view, not junk-widened bo
   assert.ok(!/fitView\(bounds, view\.w, view\.h\)\.scale \* 100/.test(p), "the percentage must not divide by a fit of the whole content box");
 });
 
+
+t("the first open uses the declared extents, and Zoom Extents still covers everything", () => {
+  // His file declares the corridor as its extents and puts stray geometry
+  // 610,000 ft away at the origin, so contentBounds is 3 million units wide.
+  const declared = { minX: 605937.4689457719, minY: 807121.7468769313, maxX: 613862.9365772246, maxY: 812759.2388 };
+  const content = { minX: -610657.6879278137, minY: 163.8563, maxX: 2450896.020966953, maxY: 3248622.8148 };
+  const open = M.fitView(declared, W, H, 0.06, 0);
+  const all = M.fitView(content, W, H, 0.06, 0);
+  const openShown = M.viewShowsContent(open, all.length ? all : corridor);
+  assert.ok(open.scale / all.scale > 100, "opening on the declared extents must be far closer than fitting everything");
+  assert.ok(M.viewShowsContent(open, corridor).shown > 0, "the declared extents must show the drawing");
+  assert.ok(M.viewShowsContent(all, corridor).shown > 0, "Zoom Extents must still show the drawing");
+  const p = fs.readFileSync(path.join(root, "src/features/cad-viewer.ts"), "utf8");
+  assert.ok(p.includes("openFitBounds = declared ??"), "the first open uses the file's declared extents");
+  assert.ok(p.includes("const declared = ((): M.BBox | null =>"), "the declared extents are read from the document");
+});
+
 console.log(`\ncad-open-view-fallback: ${pass} passed, ${fail} failed`);

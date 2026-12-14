@@ -8084,11 +8084,24 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       // screen and out of reach except by blind panning.
       const content = M.contentBounds?.(modelEnts) ?? b;
       modelBounds = content ?? b ?? { minX: 0, minY: 0, maxX: 1, maxY: 1 };
-      // The working view opens on the drawing's main cluster (the trimmed box),
-      // as the native viewer does, while bounds stay the whole drawing so the
+      // The first open uses the drawing's own answer to "where am I": the
+      // extents the file declares, which is what the native viewer frames, and
+      // which is the corridor on a georeferenced file whose stray geometry sits
+      // 610,000 ft away at the origin. bounds stays the whole content so the
       // zoom percentage, the zoom floor and Zoom Extents are relative to
-      // everything drawn and the far cluster is one zoom-out away.
-      openFitBounds = M.robustEntityBounds?.(modelEnts) ?? modelBounds;
+      // everything drawn and the far cluster is one Zoom Extents away.
+      //
+      // A file with no declared extents (or extents that are not finite) falls
+      // back to the trimmed cluster, then to the content.
+      const declared = ((): M.BBox | null => {
+        const ex = doc.extents;
+        if (!ex || !ex.min || !ex.max) return null;
+        const b: M.BBox = { minX: ex.min.x, minY: ex.min.y, maxX: ex.max.x, maxY: ex.max.y };
+        if (!Number.isFinite(b.minX + b.minY + b.maxX + b.maxY)) return null;
+        if (!(b.maxX > b.minX) && !(b.maxY > b.minY)) return null;
+        return b;
+      })();
+      openFitBounds = declared ?? M.robustEntityBounds?.(modelEnts) ?? modelBounds;
       modelIdx = M.buildIndex(modelEnts, modelBounds);
       layoutIdxCache.clear();
       hidden.clear();
