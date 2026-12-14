@@ -189,6 +189,7 @@
     "test:cad-command-options": "node tests/cad-command-options.test.cjs",
     "test:cad-saved-view-twist": "node tests/cad-saved-view-twist.test.cjs",
     "test:cad-declared-extents": "node tests/cad-declared-extents.test.cjs",
+    "test:cad-viewcube-home": "node tests/cad-viewcube-home.test.cjs",
     "test:vg-category-cut": "node tests/vg-category-cut.test.cjs",
     "test:cad-open-view-fallback": "node tests/cad-open-view-fallback.test.cjs",
     "test:sheet-furniture": "node tests/sheet-furniture.test.cjs",
