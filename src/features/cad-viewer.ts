@@ -8060,39 +8060,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       modelEnts = doc.entities;
       // Phase 4c: verify stored constraints against the objects as read (before any straighten rewrites them).
       const restoredCons = verifyConstraints(doc.constraints, modelEnts);
-      // Skip auto-straighten when we have a saved session for this file (preserve last scene).
-      const hasSession = !!loadSessionMap()[sessionKeyFor(file.name)] || !!doc.savedView;
-      // Physical straighten: rotate world geometry so schedules/sheets are axis-aligned
-      // (view-only rotation was not enough for large DWGs with mixed edge noise).
-      try {
-        const ang0 = hasSession ? 0 : M.estimatePrincipalAngle(modelEnts);
-        if (ang0 && Math.abs(ang0) >= 1.5) {
-          let cx = 0, cy = 0, n = 0;
-          for (const e of modelEnts) {
-            const eb = M.entityBBox(e);
-            if (!Number.isFinite(eb.minX + eb.maxX + eb.minY + eb.maxY)) continue;
-            cx += (eb.minX + eb.maxX) * 0.5;
-            cy += (eb.minY + eb.maxY) * 0.5;
-            n++;
-          }
-          if (n > 0) {
-            cx /= n; cy /= n;
-            modelEnts = modelEnts.map((e) => X.rotateEnt(e, cx, cy, ang0));
-            doc.entities = modelEnts;
-            if (doc.layouts?.length) {
-              for (const L of doc.layouts) {
-                if (L.entities?.length) {
-                  L.entities = L.entities.map((e) => X.rotateEnt(e, cx, cy, ang0));
-                }
-              }
-            }
-            uprightRot = 0; // world is already upright
-            logCmd(`Straightened drawing ${ang0 >= 0 ? "+" : ""}${ang0.toFixed(1)}° to match native preview orientation.`);
-          }
-        }
-      } catch (err) {
-        console.warn("[cad] straighten failed", err);
-      }
+      // The drawing opens exactly as it is stored. It used to be rotated on
+      // open — the world geometry rewritten to the principal axis, and the view
+      // turned to match — so a sheet drawn at an angle came up turned, with no
+      // command having asked for it. Rotation is an explicit command now: PLAN
+      // straightens the drawing, and the view commands turn it.
       let b: M.BBox | null = null;
       for (const e of modelEnts) {
         const eb = M.entityBBox(e);
@@ -8166,18 +8138,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         }
       }
       if (!restored) {
-        // First open: auto-upright only when no saved session
-        try {
-          const ang = M.estimatePrincipalAngle(ents);
-          if (ang && bounds) {
-            uprightRot = ang;
-            view = M.fitView(bounds, view.w, view.h, 0.06, uprightRot);
-            draw();
-            logCmd(`View upright ${ang >= 0 ? "+" : ""}${ang.toFixed(1)}° (matches native preview orientation).`);
-          } else {
-            uprightRot = 0;
-          }
-        } catch { /* optional */ }
+        // First open, no saved session: fit the drawing as it is. No uprighting
+        // here either — the view is turned only by an explicit command.
+        uprightRot = 0;
+        if (bounds) view = M.fitView(bounds, view.w, view.h, 0.06, uprightRot);
+        draw();
       }
       setTool("select");
       showMeas();
@@ -8247,10 +8212,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       }
       idx = ix;
     }
-    // Recompute upright for this layout's entities so paper sheets straighten too
-    try {
-      uprightRot = M.estimatePrincipalAngle(ents) || 0;
-    } catch { uprightRot = 0; }
+    // A layout opens as drawn: no uprighting on switch. Turning the view is an
+    // explicit command.
+    uprightRot = 0;
     view = M.fitView(bounds!, view.w, view.h, 0.06, uprightRot);
     tabsEl
       .querySelectorAll<HTMLButtonElement>("button")
