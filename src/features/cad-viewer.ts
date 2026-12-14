@@ -8218,7 +8218,17 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         const fitTwist = ucsActive && doc.savedView?.twist && Math.abs(doc.savedView.twist % 360) > 0.01
           ? doc.savedView.twist
           : 0;
-        if (fitTo) view = M.fitView(fitTo, view.w, view.h, 0.06, fitTwist);
+        // Fit the geometry in the frame the user sees, not the world box: on a
+        // rotated view the world box's corners are a diamond and fitting them
+        // zooms out to about twice the drawing's real footprint.
+        const boxes: M.BBox[] = [];
+        for (const e of modelEnts) {
+          const b = M.entityBBox?.(e);
+          if (b) boxes.push(b);
+        }
+        const fitted = boxes.length ? M.fitViewToGeometry?.(boxes, view.w, view.h, 0.06, fitTwist, declared, true) : null;
+        if (fitted) view = fitted;
+        else if (fitTo) view = M.fitView(fitTo, view.w, view.h, 0.06, fitTwist);
         if (fitTwist) logCmd(`Fitted the drawing, turned by the file's own saved rotation of ${fitTwist.toFixed(1)}°.`);
         draw();
       }

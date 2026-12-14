@@ -92,6 +92,72 @@ export function usableExtentsBox(ex: { min?: Pt | null; max?: Pt | null } | null
   return b;
 }
 
+
+/**
+ * Fit the drawing inside the frame the user actually sees.
+ *
+ * fitView() fits the axis-aligned world box, so on a rotated view it fits the
+ * box's rotated corners - a diamond - and zooms out to twice the drawing's real
+ * footprint. His file is the case that shows it: the corridor's world box is
+ * 7,925 x 5,637 ft but the corridor itself is about 8,800 x 2,000 ft once turned
+ * by the 41.4 degrees the file stores. Fitting the world box leaves the corridor
+ * a band across 38% of the window; his native viewer fills the width.
+ *
+ * This measures the geometry in view space instead: every entity box is rotated
+ * by the view rotation, the union of those boxes is what gets fitted, and the
+ * centre is mapped back to world coordinates.
+ *
+ * `within` keeps the fit to the part of the drawing the file declares as its
+ * extents, so stray geometry 3 million units away cannot pull the frame open.
+ */
+export function fitViewToGeometry(
+  boxes: BBox[], w: number, h: number, margin = 0.06, rot = 0, within?: BBox | null,
+  trim = false,
+): View | null {
+  const a = (rot * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  let keep = boxes;
+  if (trim && boxes.length >= 40) {
+    // Drop boxes that sit far from the bulk of the drawing, measured in the
+    // frame the user sees. This is the same idea as robustEntityBounds, but it
+    // has to happen after the rotation: a box that is near the corridor in world
+    // space can be far from it once the view is turned.
+    const vc = boxes.map((b) => {
+      const x = (b.minX + b.maxX) / 2, y = (b.minY + b.maxY) / 2;
+      return { b, x: x * c - y * s, y: x * s + y * c };
+    });
+    const med = (a2: number[]) => a2.slice().sort((p, q) => p - q)[Math.floor(a2.length / 2)];
+    const mx = med(vc.map((v) => v.x)), my = med(vc.map((v) => v.y));
+    const dist = vc.map((v) => Math.hypot(v.x - mx, v.y - my)).sort((p, q) => p - q);
+    const limit = dist[Math.floor(dist.length * 0.98)] * 1.05 + 1e-6;
+    keep = vc.filter((v) => Math.hypot(v.x - mx, v.y - my) <= limit).map((v) => v.b);
+    if (!keep.length) keep = boxes;
+  }
+  for (const b of keep) {
+    if (!Number.isFinite(b.minX + b.minY + b.maxX + b.maxY)) continue;
+    if (within && (b.maxX < within.minX || b.minX > within.maxX || b.maxY < within.minY || b.minY > within.maxY)) continue;
+    // Clip to the declared extents: an entity that merely crosses them (a long
+    // construction line, a leader back to the origin) must not pull the frame
+    // open to its own size.
+    const cb = within
+      ? { minX: Math.max(b.minX, within.minX), minY: Math.max(b.minY, within.minY), maxX: Math.min(b.maxX, within.maxX), maxY: Math.min(b.maxY, within.maxY) }
+      : b;
+    for (const [x, y] of [[cb.minX, cb.minY], [cb.maxX, cb.minY], [cb.minX, cb.maxY], [cb.maxX, cb.maxY]] as [number, number][]) {
+      const vx = x * c - y * s, vy = x * s + y * c;
+      if (vx < minX) minX = vx; if (vx > maxX) maxX = vx;
+      if (vy < minY) minY = vy; if (vy > maxY) maxY = vy;
+    }
+  }
+  if (!(maxX > minX) && !(maxY > minY)) return null;
+  if (!Number.isFinite(minX + minY + maxX + maxY)) return null;
+  const bw = Math.max(maxX - minX, 1e-9), bh = Math.max(maxY - minY, 1e-9);
+  const scale = Math.min((w * (1 - 2 * margin)) / bw, (h * (1 - 2 * margin)) / bh);
+  if (!Number.isFinite(scale) || scale <= 0) return null;
+  const vcx = (minX + maxX) / 2, vcy = (minY + maxY) / 2;
+  // View space -> world: the inverse of the +rot used above.
+  return { cx: vcx * c + vcy * s, cy: -vcx * s + vcy * c, scale, w, h, ...(rot ? { rot } : {}) };
+}
+
 export function fitView(b: BBox, w: number, h: number, margin = 0.06, rot = 0): View {
   const a = (rot * Math.PI) / 180;
   const c = Math.cos(a), s = Math.sin(a);
