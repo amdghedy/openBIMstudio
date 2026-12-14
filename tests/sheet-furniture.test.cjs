@@ -86,6 +86,35 @@ t("northArrowSvg carries circle, needle and N",()=>{
   assert.ok(svg.includes("<circle")); assert.ok(svg.includes("<polygon"));
   assert.ok(svg.includes(">N</text>")); assert.ok(svg.includes('pointer-events="none"'));
 });
+t("north arrow rotates clockwise by the true-north angle",()=>{
+  const r=10;
+  const g30=m.northArrowGeometry(r,30);
+  assert.ok(Math.abs(g30.needleTip[0]-0.92*r*Math.sin(Math.PI/6))<1e-9);
+  assert.ok(Math.abs(g30.needleTip[1]+0.92*r*Math.cos(Math.PI/6))<1e-9);
+  assert.ok(g30.labelPos[0]>0&&g30.labelPos[1]<0,"N label follows the needle");
+  const gWest=m.northArrowGeometry(r,-45);
+  assert.ok(gWest.needleTip[0]<0&&gWest.labelPos[0]<0);
+  const g90=m.northArrowGeometry(r,90);
+  assert.ok(Math.abs(g90.needleTip[0]-0.92*r)<1e-9&&Math.abs(g90.needleTip[1])<1e-9);
+  const g0=m.northArrowGeometry(r);
+  assert.deepStrictEqual(g0.needleTip,[0,-0.92*r]);
+  assert.deepStrictEqual(g0.labelPos,[0,-(r+3)]);
+});
+t("northArrowSvg needle and N move with the angle",()=>{
+  const svg=m.northArrowSvg(100,50,8,30);
+  assert.ok(svg.includes('data-north-angle="30"'));
+  const tipX=(100+0.92*8*0.5).toFixed(3);
+  assert.ok(svg.includes(tipX+","),"rotated tip x in polygon: "+svg);
+  const text=/<text x="([\d.]+)"/.exec(svg);
+  assert.ok(text&&Number(text[1])>100,"N label east of centre at +30 degrees");
+});
+t("north arrow placement reserves space for the rotated N label",()=>{
+  // Viewport just below the circle: clear at 0 degrees, colliding with the
+  // N label when true north points down the sheet (180 degrees).
+  const below=[{x:800,y:34,width:30,height:20}];
+  assert.strictEqual(m.northArrowPlacement(841,594,10,8,below,0).visible,true);
+  assert.strictEqual(m.northArrowPlacement(841,594,10,8,below,180).visible,false);
+});
 t("north arrow placement avoids viewport collisions",()=>{
   const far=m.northArrowPlacement(841,594,10,8,[{x:50,y:200,width:300,height:200}]);
   assert.ok(far.visible); assert.ok(Math.abs(far.cx-(841-10-8-2))<1e-9);

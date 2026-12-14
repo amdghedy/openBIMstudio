@@ -26,6 +26,7 @@ import {
   cadLayoutPaperLabel,
   type CadLayoutPlotInput,
 } from "./cad-layout-plot";
+import { drawNorthArrow } from "./sheet-pdf";
 
 export type WatermarkStatus =
   | "FOR CONSTRUCTION"
@@ -519,6 +520,9 @@ export async function generateBatchPlotPdf(options: BatchPlotOptions = {}): Prom
     for (const vp of sheet.viewports) {
       await drawViewportOnPage(page, sheet, vp, pageH, regular, bold, plotText);
     }
+
+    // Same truthful north arrow as the single-sheet PDF.
+    drawNorthArrow(page, sheet, sizeMm, bold, plotText);
 
     // Titleblock with revisions and page count
     drawEnterpriseTitleblock(

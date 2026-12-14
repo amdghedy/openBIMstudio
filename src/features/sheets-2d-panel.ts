@@ -44,6 +44,8 @@ import { confirmDialog, promptLine, openFormModal } from "./form-modal";
 import { pushSheetChange, pushTitleblockChange } from "../modules/sheets/sheet-undo";
 import { exportSheetToPdf } from "../modules/export/sheet-pdf";
 import type { SheetAnnotation } from "../modules/sheets/sheets";
+import { getNorthState, onNorthChanged } from "../modules/north/north";
+import { onRevisionStoreChange } from "../modules/revisions/model";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const PANEL_ID = "obs-sheets-2d-panel";
@@ -337,6 +339,10 @@ export function setupSheets2dPanel(): void {
   ctx.rightHost.appendChild(panel);
 
   onSheetsChange(() => { if (visible) scheduleRender(); });
+  onNorthChanged(() => { if (visible) scheduleRender(); });
+  // Revision clouds live in the annotation layer, which the scene cache
+  // would otherwise serve stale for up to 15 s after a cloud is placed.
+  onRevisionStoreChange(() => { invalidateSceneCaches(); if (visible) scheduleRender(); });
 
   (ctx.features as any).sheets2dPanel = {
     open: () => { visible = true; if (panel) panel.style.display = "flex"; render(); },
@@ -626,10 +632,11 @@ async function drawSheet(sheet: SheetDef): Promise<void> {
   svg.appendChild(tb);
 
   // North arrow — top-right inside the border, same placement as the exports
-  const na = northArrowPlacement(sheetWmm, sheetHmm, 6, 8, sheet.viewports);
+  const trueNorthAngle = getNorthState().trueNorthAngle;
+  const na = northArrowPlacement(sheetWmm, sheetHmm, 6, 8, sheet.viewports, trueNorthAngle);
   if (na.visible) {
     const naG = document.createElementNS(SVG_NS, "g");
-    naG.innerHTML = northArrowSvg(na.cx, na.cy, 8);
+    naG.innerHTML = northArrowSvg(na.cx, na.cy, 8, trueNorthAngle);
     svg.appendChild(naG);
   }
 

@@ -44,16 +44,30 @@ t("getSheetRevisions: project-wide + sheet-specific, hidden excluded",()=>{
   assert.ok(!forS1.includes(s2.id)&&!forS1.includes(hidden.id));
   assert.strictEqual(model.getSheetRevisions("sheet-2").length,2);
 });
-t("cloud visibility: bound clouds stay in their view, unassigned show everywhere",()=>{
+t("cloud visibility: only clouds bound to the exact view draw there",()=>{
   model.replaceAllRevisions([],[]);
   const r=model.addRevisionRecord({description:"R"});
   model.addRevisionCloudDef({revisionId:r.id,points:[[0,0],[2,0],[2,1],[0,1]],viewId:"plan-level-0",sheetId:null});
-  model.addRevisionCloudDef({revisionId:r.id,points:[[0,0],[2,0],[2,1],[0,1]],viewId:null,sheetId:null});
+  // Legacy unassigned cloud (the old origin rectangle): kept in the
+  // store, drawn nowhere — never in every view again.
+  model.addRevisionCloudDef({revisionId:r.id,points:[[-2.5,-1.5],[2.5,-1.5],[2.5,1.5],[-2.5,1.5]],viewId:null,sheetId:null});
   model.addRevisionCloudDef({revisionId:r.id,points:[[0,0],[2,0],[2,1],[0,1]],viewId:"plan-level-1",sheetId:null});
+  model.addRevisionCloudDef({revisionId:r.id,points:[[0,0],[2,0],[2,1],[0,1]],viewId:null,sheetId:"sheet-1"});
+  assert.strictEqual(model.listAllClouds().length,4);
   assert.strictEqual(model.listCloudsForView("plan-level-0").length,1);
-  assert.strictEqual(model.listCloudsVisibleInView("plan-level-0").length,2);
-  assert.strictEqual(model.listCloudsVisibleInView("plan-level-1").length,2);
-  assert.strictEqual(model.listCloudsVisibleInView("section-a").length,1);
+  assert.strictEqual(model.listCloudsVisibleInView("plan-level-0").length,1);
+  assert.strictEqual(model.listCloudsVisibleInView("plan-level-1").length,1);
+  assert.strictEqual(model.listCloudsVisibleInView("section-a").length,0);
+});
+t("clouds of a hidden revision do not draw",()=>{
+  model.replaceAllRevisions([],[]);
+  const shown=model.addRevisionRecord({description:"Shown"});
+  const hidden=model.addRevisionRecord({description:"Hidden",visible:false});
+  model.addRevisionCloudDef({revisionId:shown.id,points:[[0,0],[2,0],[2,1],[0,1]],viewId:"plan-level-0",sheetId:null});
+  model.addRevisionCloudDef({revisionId:hidden.id,points:[[0,0],[2,0],[2,1],[0,1]],viewId:"plan-level-0",sheetId:null});
+  const vis=model.listCloudsVisibleInView("plan-level-0");
+  assert.strictEqual(vis.length,1);
+  assert.strictEqual(vis[0].revisionId,shown.id);
 });
 t("replaceAll + serialize round-trip; empty stays empty",()=>{
   model.replaceAllRevisions([],[]);
@@ -103,6 +117,31 @@ t("renderCloudsSvg emits one red path per cloud",()=>{
   ]);
   assert.strictEqual((svg.match(/<path /g)||[]).length,2);
   assert.ok(svg.includes('stroke="#ef4444"'));
+});
+
+t("scallops bulge outward for both click windings",()=>{
+  const ccw=[[0,0],[10,0],[10,10],[0,10]];
+  const cw=[...ccw].reverse();
+  for (const poly of [ccw,cw]) {
+    const pts=clouds.cloudPolygonToPolyline(poly,2,6);
+    let maxOut=0,inside=0;
+    for (const [x,y] of pts) {
+      maxOut=Math.max(maxOut,-x,x-10,-y,y-10);
+      if (x>0.01&&x<9.99&&y>0.01&&y<9.99) inside++;
+    }
+    assert.ok(maxOut>0.5,"expected outward bulge, maxOut="+maxOut);
+    assert.strictEqual(inside,0,"scallop dipped inside the polygon");
+  }
+});
+t("delta tag sits outside the cloud's top-right corner, apex north",()=>{
+  const tag=clouds.revisionDeltaTag([[10,20],[14,20],[14,23],[10,23]],0.7);
+  assert.ok(tag);
+  assert.ok(tag.center[0]>14&&tag.center[1]>23,"centre north-east of bbox: "+tag.center);
+  const apex=tag.triangle[0];
+  assert.ok(apex[1]>tag.center[1],"apex points north");
+  assert.ok(Math.abs(tag.triangle[1][0]-(tag.center[0]-0.35))<1e-9);
+  assert.strictEqual(clouds.revisionDeltaTag([[0,0],[1,1]],0.7),null);
+  assert.strictEqual(clouds.revisionDeltaTag([[0,0],[1,0],[1,1]],0),null);
 });
 
 // ── titleblock ──────────────────────────────────────────────────────────

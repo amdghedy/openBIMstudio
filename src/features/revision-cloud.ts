@@ -94,9 +94,29 @@ export function removeRevision(id: string): void {
   removeRevisionRecord(id);
 }
 
-export function placeCloud(revisionId: string, points: [number, number][]): RevCloud | null {
+/**
+ * Place a cloud in a specific view. A cloud with no view is wrong data
+ * waiting to happen — it used to render in every view and on every
+ * sheet — so placement without a view (explicit, or the plan view
+ * currently on screen) refuses instead of guessing.
+ */
+export function placeCloud(
+  revisionId: string,
+  points: [number, number][],
+  viewId?: string | null,
+): RevCloud | null {
   if (!points || points.length < 3) return null;
-  const c = addRevisionCloudDef({ revisionId, points, viewId: null, sheetId: null });
+  let boundView = viewId ?? null;
+  if (!boundView) {
+    try {
+      const pv = (ctx.features as Record<string, unknown>).planView as
+        | { currentViewId?: () => string }
+        | undefined;
+      boundView = typeof pv?.currentViewId === "function" ? pv.currentViewId() : null;
+    } catch { boundView = null; }
+  }
+  if (!boundView) return null;
+  const c = addRevisionCloudDef({ revisionId, points, viewId: boundView, sheetId: null });
   return toCloud(c);
 }
 
@@ -180,30 +200,55 @@ export async function beginCloudPlacement(): Promise<void> {
     if (!ok) return;
     addRevision({ description: "Initial revision" });
   }
-  const all = listRevisions();
-  const active = all[all.length - 1];
+  const visibleNow = listRevisions().filter(function (r) { return r.visible; });
+  const active = visibleNow[visibleNow.length - 1];
+  if (!active) return;
+
+  const pv = (ctx.features as Record<string, unknown>).planView as
+    | {
+        beginPolygonCapture?: (
+          kind: string,
+          onComplete: (pts: [number, number][], viewId?: string) => void,
+        ) => boolean;
+      }
+    | undefined;
+  if (!pv || typeof pv.beginPolygonCapture !== "function") {
+    // No capture surface: say so and place nothing. The old fallback
+    // silently dropped a fixed 5x3 m rectangle at the origin, bound to
+    // no view, so it appeared in every view and on every sheet.
+    window.dispatchEvent(new CustomEvent("obs-toast", {
+      detail: {
+        message: "Revision cloud not placed: the plan view is not available for polygon capture.",
+        kind: "error",
+      },
+    }));
+    return;
+  }
 
   window.dispatchEvent(new CustomEvent("obs-toast", {
     detail: {
-      message: "Revision " + active.sequence + " - click 3+ points, then double-click to close.",
+      message: "Revision " + active.sequence + " - click 3+ points around the change, then click the first point or press Enter to close. Esc cancels.",
       kind: "info",
     },
   }));
 
-  const pv: any = (ctx.features as any).planView;
-  if (pv && typeof pv.beginPolygonCapture === "function") {
-    pv.beginPolygonCapture("revision-cloud", function (pts: [number, number][]) {
-      placeCloud(active.id, pts);
+  const started = pv.beginPolygonCapture(
+    "revision-cloud",
+    function (pts: [number, number][], viewId?: string) {
+      const cloud = placeCloud(active.id, pts, viewId ?? null);
       window.dispatchEvent(new CustomEvent("obs-toast", {
-        detail: { message: "Revision cloud placed.", kind: "success" },
+        detail: cloud
+          ? { message: "Revision cloud placed in this view.", kind: "success" }
+          : { message: "Revision cloud not placed: no view to bind it to.", kind: "error" },
       }));
-    });
-  } else {
-    const w = 5;
-    const h = 3;
-    placeCloud(active.id, [[-w/2, -h/2], [w/2, -h/2], [w/2, h/2], [-w/2, h/2]]);
+    },
+  );
+  if (!started) {
     window.dispatchEvent(new CustomEvent("obs-toast", {
-      detail: { message: "Revision cloud placed at origin (no plan-view polygon capture).", kind: "info" },
+      detail: {
+        message: "Revision cloud not placed: polygon capture could not start.",
+        kind: "error",
+      },
     }));
   }
 }

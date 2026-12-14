@@ -79,6 +79,8 @@ import { pauseRenderLoop } from "../core/renderer-lifecycle";
 import { buildAutoDimensions, buildRangeDimension } from "../modules/views/auto-dim-chains";
 import { resolveElementRef } from "../modules/views/element-snap-points";
 import { getNorthState, onNorthChanged, planRotationDeg, setNorthState, formatNorthAngle } from "../modules/north/north";
+import { listAllRevisions, listCloudsVisibleInView, onRevisionStoreChange } from "../modules/revisions/model";
+import { cloudPolygonToPolyline, revisionDeltaTag } from "../modules/revisions/cloud-renderer";
 import { edgeMidpoint, insertVertex, removeVertex, moveVertex, isValidBoundary } from "../modules/views/boundary-edit";
 import { toolState, type ActiveTool } from "../modules/views/tools";
 import { verbForTool, PLAN_MODIFY_VERBS } from "../modules/plan/plan-modify";
@@ -1957,8 +1959,12 @@ function planRegionViewId(p: PlanView): string {
   return `plan:${p.level?.name ?? "Level"}`;
 }
 interface RegionDraftState {
-  type: "filled" | "masking" | "plan-region";
+  type: "filled" | "masking" | "plan-region" | "revision-cloud";
   pts: { x: number; z: number }[];
+  /** Revision-cloud capture: called with the closed polygon and the view it was drawn in. */
+  onComplete?: (pts: [number, number][], viewId: string) => void;
+  /** View the capture was started in — the cloud binds to this view only. */
+  captureViewId?: string;
 }
 /** Cut plane (absolute metres) the next plan region will cut at. */
 let pendingRegionCutPlane: number | null = null;
@@ -1999,7 +2005,22 @@ function finishRegionDraft(): void {
   const d = regionDraft;
   if (!d) return;
   if (d.pts.length < 3) {
-    footerStatus("Region: at least 3 points needed — keep clicking, or Esc to cancel");
+    footerStatus(d.type === "revision-cloud"
+      ? "Revision cloud: at least 3 points needed — keep clicking, or Esc to cancel"
+      : "Region: at least 3 points needed — keep clicking, or Esc to cancel");
+    return;
+  }
+  if (d.type === "revision-cloud") {
+    const pts = d.pts.map((p) => [p.x, p.z] as [number, number]);
+    const viewId = d.captureViewId ?? annoViewId();
+    const done = d.onComplete;
+    regionDraft = null;
+    planMode = "select";
+    canvasWrap.style.cursor = "default";
+    if (currentPlan) renderPlan(currentPlan);
+    done?.(pts, viewId);
+    if (currentPlan) renderPlan(currentPlan);
+    footerStatus("Revision cloud placed in this view");
     return;
   }
   const viewId = currentPlan ? planRegionViewId(currentPlan) : "plan:default";
@@ -4000,6 +4021,52 @@ function renderPlan(plan: PlanView) {
     }
   }
 
+  // -- Revision clouds bound to this view, with delta tags --
+  // Same geometry as the sheet annotation layer (scalloped polyline +
+  // delta triangle), so the canvas, Views panel and sheet cannot
+  // disagree about where a cloud is or which revision it marks.
+  {
+    const SVGNS = "http://www.w3.org/2000/svg";
+    const revisionById = new Map(listAllRevisions().map((r) => [r.id, r]));
+    for (const cloud of listCloudsVisibleInView(annoView)) {
+      const pts = cloudPolygonToPolyline(cloud.points, paperMmToWorld(2.5));
+      if (pts.length < 3) continue;
+      const pl = document.createElementNS(SVGNS, "polyline");
+      pl.setAttribute("points", pts.map(([x, z]) => { const sp = screen(x, z); return `${sp.x},${sp.y}`; }).join(" "));
+      pl.setAttribute("fill", "none");
+      pl.setAttribute("stroke", "#ef4444");
+      pl.setAttribute("stroke-width", String(paperMmToWorld(0.35)));
+      pl.setAttribute("pointer-events", "none");
+      pl.setAttribute("data-obs-revision-cloud", cloud.id);
+      ag.appendChild(pl);
+      const revision = revisionById.get(cloud.revisionId);
+      const tag = revisionDeltaTag(cloud.points, paperMmToWorld(7));
+      if (revision && tag) {
+        const tri = document.createElementNS(SVGNS, "polygon");
+        tri.setAttribute("points", tag.triangle.map(([x, z]) => { const sp = screen(x, z); return `${sp.x},${sp.y}`; }).join(" "));
+        tri.setAttribute("fill", "#ffffff");
+        tri.setAttribute("stroke", "#ef4444");
+        tri.setAttribute("stroke-width", String(paperMmToWorld(0.35)));
+        tri.setAttribute("pointer-events", "none");
+        tri.setAttribute("data-obs-revision-delta", String(revision.sequence));
+        ag.appendChild(tri);
+        const c = screen(tag.center[0], tag.center[1] - paperMmToWorld(0.6));
+        const lab = document.createElementNS(SVGNS, "text");
+        lab.setAttribute("x", String(c.x));
+        lab.setAttribute("y", String(c.y));
+        lab.setAttribute("fill", "#ef4444");
+        lab.setAttribute("font-size", String(paperMmToWorld(3.2)));
+        lab.setAttribute("font-family", "Arial,system-ui,sans-serif");
+        lab.setAttribute("font-weight", "700");
+        lab.setAttribute("text-anchor", "middle");
+        lab.setAttribute("dominant-baseline", "central");
+        lab.setAttribute("pointer-events", "none");
+        lab.textContent = String(revision.sequence);
+        ag.appendChild(lab);
+      }
+    }
+  }
+
   // -- Selected annotation: dashed blue box --
   if (planAnnoSel && (planAnnoSel.kind === "tag" ? planTags.includes(planAnnoSel.obj as PlanTag) : planNotes.includes(planAnnoSel.obj as PlanNote))) {
     const bx = annoBox(planAnnoSel);
@@ -4533,7 +4600,7 @@ function updateSnapOverlayLegacy(): void {
   // Rubber-band + committed vertices for the region polygon draft (cheap overlay path)
   if (planMode === "region" && regionDraft && regionDraft.pts.length > 0) {
     const committed = regionDraft.pts;
-    const stroke = regionDraft.type === "masking" ? "#e2e8f0" : "#f59e0b";
+    const stroke = regionDraft.type === "masking" ? "#e2e8f0" : regionDraft.type === "revision-cloud" ? "#ef4444" : "#f59e0b";
     const lw = Math.max(zoomedW * 0.0009, 0.004);
     if (committed.length >= 2) {
       let d = "";
@@ -5129,7 +5196,11 @@ canvasWrap.addEventListener("mousedown", async (e) => {
     // -- Room: click inside an enclosed wall loop (no snapping wanted) --
     if (planMode === "room") {
       const px = w.x, pz = w.z;
-      const lvl = { id: null, elevation: Number(currentPlan?.level?.elevation) || 0 };
+      const selectedLevel = listAvailableLevels()[Number(levelSelect.value) || 0];
+      const lvl = {
+        id: selectedLevel?.id ?? null,
+        elevation: Number(currentPlan?.level?.elevation ?? selectedLevel?.elevation) || 0,
+      };
       void import("../modules/bim-gaps/room-tool").then((m) => {
         const room = m.placeRoomAt(px, pz, lvl);
         if (room) {
@@ -5158,7 +5229,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
       }
       regionDraft.pts.push({ x: w.x, z: w.z });
       if (currentPlan) renderPlan(currentPlan);
-      footerStatus(`Region: ${regionDraft.pts.length} point(s) — close by clicking the first point or Enter, Esc cancels`);
+      footerStatus(`${regionDraft.type === "revision-cloud" ? "Revision cloud" : "Region"}: ${regionDraft.pts.length} point(s) — close by clicking the first point or Enter, Esc cancels`);
       return;
     }
 
@@ -7541,7 +7612,10 @@ function planPrompt(): string {
     case "dim": return planDimStyle === "auto" ? `AUTODIM  ${domT("pick edges")}` : `DIM  ${domT("pick boundary")}`;
     case "tag": return `TAG  ${domT("pick element")}`;
     case "text": return `TEXT  ${domT("specify location")}`;
-    case "region": return regionDraft && regionDraft.pts.length ? `REGION  ${domT("next point / close")}` : `REGION  ${domT("specify first point")}`;
+    case "region": {
+      const label = regionDraft?.type === "revision-cloud" ? "REVISION CLOUD" : "REGION";
+      return regionDraft && regionDraft.pts.length ? `${label}  ${domT("next point / close")}` : `${label}  ${domT("specify first point")}`;
+    }
     case "move": return planArrayArmed ? (planArrayStart ? `ARRAY  ${domT("specify second point (spacing)")}` : `ARRAY  ${domT("specify base point")}`) : planOffsetArmed ? `OFFSET  ${domT("click the side and distance")}` : planMirrorArmed ? (planMirrorStart ? `MIRROR  ${domT("specify second axis point")}` : `MIRROR  ${domT("specify first axis point")}`) : planRotateArmed ? (planRotatePts.length === 0 ? `ROTATE  ${domT("specify centre")}` : planRotatePts.length === 1 ? `ROTATE  ${domT("specify start ray")}` : `ROTATE  ${domT("specify end ray")}`) : planCopyArmed ? `COPY  ${domT("drag selection from base to target")}` : `MOVE  ${domT("drag selection")}`;
     case "fillet": return planFilletFirst ? `FILLET  ${domT("click the second wall")}` : `FILLET  ${domT("radius")} ${planFilletRadius.toFixed(3)} m, ${domT("click the first wall")}`;
     case "navigate": return `PAN  ${domT("drag to pan")}`;
@@ -8069,6 +8143,11 @@ try {
     planLiveSync.notify();
   });
 
+  // A cloud placed or removed elsewhere (panel, API) redraws the open plan.
+  onRevisionStoreChange(() => {
+    if (isPlanViewVisible() && currentPlan) renderPlan(currentPlan);
+  });
+
   ctx.features.planView = {
     toggle: togglePlanView,
     isVisible: isPlanViewVisible,
@@ -8080,6 +8159,33 @@ try {
     isDocked: () => planDockMode !== "modal",
     setDockMode: (mode: PlanDockMode) => setPlanDockMode(mode),
     setTool: setPlanToolFromRibbon,
+    /** View id annotations placed on the plan right now belong to. */
+    currentViewId: () => annoViewId(),
+    /**
+     * Polygon capture for annotation tools that place by clicking points
+     * (revision cloud). Opens the plan if needed, arms the region-draft
+     * machinery, and calls back with the closed polygon in world XZ and
+     * the view it was drawn in. Esc cancels with no callback. Returns
+     * false when the capture kind is not supported — callers must not
+     * fall back to placing anything.
+     */
+    beginPolygonCapture: (
+      kind: string,
+      onComplete: (pts: [number, number][], viewId: string) => void,
+    ): boolean => {
+      if (kind !== "revision-cloud" || typeof onComplete !== "function") return false;
+      if (!isPlanViewVisible()) togglePlanView();
+      planMode = "region";
+      regionDraft = { type: "revision-cloud", pts: [], onComplete, captureViewId: annoViewId() };
+      planChain = [];
+      planDrawStart = null;
+      canvasWrap.style.cursor = "crosshair";
+      try { showWallOpts(false); } catch { /* */ }
+      toolHint.textContent = "Revision Cloud - click points around the change, close on the first point or Enter";
+      footerStatus("Revision cloud: click at least 3 points, close by clicking the first point or Enter, Esc cancels");
+      if (currentPlan) renderPlan(currentPlan);
+      return true;
+    },
     /** Start the filled/masking region tool, optionally priming the hatch pattern (from the hatch panel or ribbon). */
     startRegion: (
       type: "filled" | "masking" | "plan-region",

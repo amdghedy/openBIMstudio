@@ -7,8 +7,27 @@
 
 import type { RevisionCloudDef } from "./model";
 
-export function polygonToCloudSvgPath(points: [number, number][], arcRadius: number = 8): string {
-  if (!points || points.length < 3) return "";
+
+/**
+ * Order vertices so the scallop normal (-dy, dx) points outward.
+ * That normal is the left side of travel: outward for a clockwise
+ * polygon in drawing coordinates, inward for counter-clockwise.
+ * Normalising by signed area makes the cloud look the same whichever
+ * way round the user clicked.
+ */
+function outwardWinding(points: [number, number][]): [number, number][] {
+  let area = 0;
+  for (let i = 0; i < points.length; i++) {
+    const [x1, y1] = points[i];
+    const [x2, y2] = points[(i + 1) % points.length];
+    area += x1 * y2 - x2 * y1;
+  }
+  return area > 0 ? [...points].reverse() : points;
+}
+
+export function polygonToCloudSvgPath(rawPoints: [number, number][], arcRadius: number = 8): string {
+  if (!rawPoints || rawPoints.length < 3) return "";
+  const points = outwardWinding(rawPoints);
 
   const pathParts: string[] = [];
 
@@ -72,11 +91,12 @@ export function renderCloudsSvg(clouds: RevisionCloudDef[], strokeColor: string 
  * (SceneEntity polyline `closed: true`). Returns [] for < 3 points.
  */
 export function cloudPolygonToPolyline(
-  points: [number, number][],
+  rawPoints: [number, number][],
   arcRadius: number = 8,
   stepsPerArc: number = 6,
 ): [number, number][] {
-  if (!points || points.length < 3) return [];
+  if (!rawPoints || rawPoints.length < 3) return [];
+  const points = outwardWinding(rawPoints);
   const out: [number, number][] = [];
   const steps = Math.max(1, Math.floor(stepsPerArc));
   for (let i = 0; i < points.length; i++) {
@@ -112,4 +132,42 @@ export function cloudPolygonToPolyline(
     }
   }
   return out;
+}
+
+export interface RevisionDeltaTag {
+  /** Tag centre in drawing coordinates (x east, second axis north). */
+  center: [number, number];
+  /** Triangle vertices, apex pointing north. */
+  triangle: Array<[number, number]>;
+}
+
+/**
+ * Delta tag geometry for a cloud: the revision triangle sits just
+ * outside the cloud's top-right (north-east) corner, the conventional
+ * spot, sized `size` drawing units wide. Callers convert their paper
+ * size to drawing units, so the tag is the same size on paper at any
+ * view scale. Returns null for a degenerate polygon.
+ */
+export function revisionDeltaTag(
+  points: [number, number][],
+  size: number,
+): RevisionDeltaTag | null {
+  if (!points || points.length < 3 || !(size > 0)) return null;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const [x, y] of points) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+  }
+  if (!Number.isFinite(maxX) || !Number.isFinite(maxY)) return null;
+  const center: [number, number] = [maxX + size * 0.75, maxY + size * 0.75];
+  return {
+    center,
+    triangle: [
+      [center[0], center[1] + size * 0.5],
+      [center[0] - size * 0.5, center[1] - size * 0.5],
+      [center[0] + size * 0.5, center[1] - size * 0.5],
+    ],
+  };
 }

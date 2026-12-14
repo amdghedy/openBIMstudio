@@ -582,7 +582,7 @@ export const FEATURE_MATURITY: readonly FeatureMaturityEntry[] = [
       "The two parallel revision stores (obs.revisions.v1 panel store vs obs.revisions.records.v2 model store) are unified: the panel layer now delegates to modules/revisions/model.ts with a one-time v1→v2 migration; renderCloudsSvg and injectRevisionTableIntoSvg finally have callers (plan annotation layer, sheet SVG composer, sheet PDF)",
     ],
     limitations: [
-      "Revision clouds render in the Views-panel plan, sheet SVG and sheet PDF — not on the main plan canvas",
+      "Revision clouds are captured by clicking their polygon in the plan view and bind to that view only, with delta tags in the plan workspace, Views panel, sheet SVG and PDF (Batch 0a, live-checked); legacy unassigned clouds draw nowhere and cannot yet be reassigned in the UI",
       "Keynotes (src/modules/keynotes/) remain a module with no registry entry, no tests and no browser proof — recorded as remaining work",
       "Phases and design options have panels and their predicates feed the plan VG resolver, but no dedicated browser proof or workflow work was done in this rank",
     ],

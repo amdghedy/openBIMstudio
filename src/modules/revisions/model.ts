@@ -162,14 +162,24 @@ export function listCloudsForView(viewId: string | null): RevisionCloudDef[] {
 }
 
 /**
- * Clouds that draw in a view: clouds bound to that view, plus unassigned
- * clouds (viewId null — placed before any view was active, e.g. from the
- * plan-view polygon capture). A cloud bound to a *different* view stays
- * hidden here.
+ * Clouds that draw in a view: only clouds bound to that exact view.
+ *
+ * Unassigned clouds (viewId null) draw nowhere. They are legacy records
+ * from when placement silently dropped a fixed rectangle at the origin
+ * and, because null meant "everywhere", that rectangle appeared in
+ * every view and on every sheet — wrong data on issued drawings. The
+ * record is kept (not deleted) but it no longer asserts a revision
+ * where nobody placed one. Sheet-bound clouds (sheetId set, viewId
+ * null) likewise stay out of views, and a cloud whose revision is
+ * hidden does not draw — the revision table excludes hidden revisions,
+ * so the drawing must agree.
  */
 export function listCloudsVisibleInView(viewId: string): RevisionCloudDef[] {
   if (!loaded) loadRevisionStore();
-  return currentClouds.filter((c) => c.viewId === viewId || c.viewId === null);
+  const hidden = new Set(
+    currentRevisions.filter((r) => r.visible === false).map((r) => r.id),
+  );
+  return currentClouds.filter((c) => c.viewId === viewId && !hidden.has(c.revisionId));
 }
 
 export function removeCloudDef(id: string): void {

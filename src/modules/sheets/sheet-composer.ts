@@ -30,6 +30,7 @@ import {
 } from "./sheet-furniture";
 import { getSheetRevisions } from "../revisions/model";
 import { injectRevisionTableIntoSvg } from "../revisions/titleblock";
+import { getNorthState } from "../north/north";
 
 const MARGIN_MM = 10;
 const TITLEBLOCK_H_MM = 40;
@@ -163,8 +164,9 @@ export async function renderSheetSvg(sheetId: string): Promise<string> {
   }
 
   const rows = titleblockRows(tb, sheet, today, sheet.viewports.map((v) => v.scale), drawnScales);
-  const na = northArrowPlacement(w, h, MARGIN_MM, NORTH_ARROW_R_MM, sheet.viewports);
-  const naSvg = na.visible ? northArrowSvg(na.cx, na.cy, NORTH_ARROW_R_MM) : "";
+  const trueNorthAngle = getNorthState().trueNorthAngle;
+  const na = northArrowPlacement(w, h, MARGIN_MM, NORTH_ARROW_R_MM, sheet.viewports, trueNorthAngle);
+  const naSvg = na.visible ? northArrowSvg(na.cx, na.cy, NORTH_ARROW_R_MM, trueNorthAngle) : "";
   const fields = rows
     .map(
       (r, i) =>
