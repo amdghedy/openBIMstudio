@@ -1005,10 +1005,25 @@ function getPlanSnapElements(): any[] {
     if (!__synthSnapCache || __synthSnapCache.at !== currentPlan.generatedAt) {
       const synth: any[] = [];
       let sid = 0;
+      // Identity comes from the model, not from the segment's position in the
+      // list. Every plan segment carries the element it was cut from
+      // (`PlanSegment.source`), so a synthetic wall is that element: picking it
+      // selects the real object, and a saved dimension reference names a real
+      // object instead of list slot 97, which moved whenever the cut changed.
+      // A wall cut into several pieces gets `source#k` per piece, and keeps the
+      // old `synth-N` slot as an alias so projects saved before this still
+      // resolve.
+      const seen = new Map<string, number>();
       for (const seg of currentPlan.segments) {
         if (seg.kind === "grid") continue;
+        const src = seg.source ? String(seg.source) : "";
+        const k = src ? (seen.get(src) ?? 0) : 0;
+        if (src) seen.set(src, k + 1);
+        const slot = "synth-" + sid++;
         synth.push({
-          id: "synth-" + (sid++),
+          id: src ? (k === 0 ? src : src + "#" + k) : slot,
+          sourceId: src || undefined,
+          aliases: [slot],
           type: "wall",
           name: "IFC segment",
           params: {
@@ -4735,9 +4750,11 @@ async function commitPlanBoxSelect(mods: { ctrl?: boolean; meta?: boolean; shift
   if (dx < 6 && dy < 6) {
     const hit = a;
     try {
-      const { getElements } = await import("./authoring");
-      const els = getElements();
-      authoredCache = els;
+      // The placement set, not the authored store: on a linked-IFC plan there
+      // are no authored elements, and reading only that made every click in
+      // the plan miss. Synthetic plan walls carry the model element they were
+      // cut from, so a pick lands on the real object.
+      const els = getPlanSnapElements();
       // Prefer thickness-aware nearest pick (ducts/walls easier to click)
       const near = nearestAuthoredAt(hit);
       // G3: a Tab-cycled candidate owns the click, not the topmost hit.
@@ -4768,9 +4785,12 @@ async function commitPlanBoxSelect(mods: { ctrl?: boolean; meta?: boolean; shift
         if (bestD > 0.9) best = null;
       }
       if (best) {
+        // A plan piece selected by its own id still selects the model element
+        // behind it; `sourceId` is that element's id.
+        const pickEl = (best as any).sourceId ? { ...best, id: (best as any).sourceId } : best;
         // Revit click semantics: Ctrl/Cmd adds, Shift removes, plain replaces.
-        setPlanSelectedElement(best, resolveClickMode(mods));
-        footerStatus(planSelectedIds.size > 1 ? `${planSelectedIds.size} selected` : `Selected ${best.type}${best.name ? " · " + best.name : ""}`);
+        setPlanSelectedElement(pickEl, resolveClickMode(mods));
+        footerStatus(planSelectedIds.size > 1 ? `${planSelectedIds.size} selected` : `Selected ${pickEl.type}${pickEl.name ? " · " + pickEl.name : ""}`);
       } else if (resolveClickMode(mods) === "replace") {
         setPlanSelectedElement(null);
         footerStatus("Nothing selected · click a wall, duct, or object");
@@ -4788,13 +4808,13 @@ async function commitPlanBoxSelect(mods: { ctrl?: boolean; meta?: boolean; shift
   const minZ = Math.min(a.z, b.z), maxZ = Math.max(a.z, b.z);
   const crossing = planBoxCur.x < planBoxStart.x;
   try {
-    const { getElements } = await import("./authoring");
-    const els = getElements();
+    const els = getPlanSnapElements();
     const hits = els.filter((el: any) =>
       selection.matchesAuthoredCategoryFilter(el?.type ?? "", el?.properties) &&
       elementInPlanBox(el, minX, maxX, minZ, maxZ, crossing),
     );
-    const ids = hits.map((el: any) => el.id);
+    // One model element can be several plan pieces: select it once.
+    const ids = [...new Set(hits.map((el: any) => String((el as any).sourceId ?? el.id)))];
     // Revit box modifiers: Ctrl/Cmd adds, Shift removes, plain replaces.
     // setPlanSelectedIds syncs the authored selection via the bridge.
     const mode = resolveClickMode(mods);
