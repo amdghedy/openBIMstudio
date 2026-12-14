@@ -265,7 +265,10 @@ t("pin: merged plan extras are cropped to the same crop as the base plan", () =>
   assert.ok(body[0].includes("crop?: PlanCrop | null"), "withPlanExtras takes no crop");
   assert.ok(body[0].includes("applyCropToPlanGeometry"), "merged extras are not cropped");
   assert.ok(body[0].includes("bounds: { minX, minZ, maxX, maxZ }"), "cropped extras do not recompute the bounds");
-  const calls = p.match(/withPlanExtras\(plan, selected\.elevation, effectiveCrop\)/g) ?? [];
+  // Both merge sites: the regenerate path passes the selected level's elevation
+  // and the soft refresh passes the bound view's level elevation, which is the
+  // same number for a floor plan and the view's own level for a ceiling plan.
+  const calls = p.match(/withPlanExtras\(plan, (?:selected\.elevation|viewLevelElevation|levelElevation), effectiveCrop\)/g) ?? [];
   assert.strictEqual(calls.length, 2, `both merge sites must pass the effective crop (found ${calls.length})`);
 });
 
