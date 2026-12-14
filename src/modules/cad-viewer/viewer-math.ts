@@ -112,10 +112,28 @@ export function usableExtentsBox(ex: { min?: Pt | null; max?: Pt | null } | null
  */
 export function fitViewToGeometry(
   boxes: BBox[], w: number, h: number, margin = 0.06, rot = 0, within?: BBox | null,
+  trim = false,
 ): View | null {
   const a = (rot * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const b of boxes) {
+  let keep = boxes;
+  if (trim && boxes.length >= 40) {
+    // Drop boxes that sit far from the bulk of the drawing, measured in the
+    // frame the user sees. This is the same idea as robustEntityBounds, but it
+    // has to happen after the rotation: a box that is near the corridor in world
+    // space can be far from it once the view is turned.
+    const vc = boxes.map((b) => {
+      const x = (b.minX + b.maxX) / 2, y = (b.minY + b.maxY) / 2;
+      return { b, x: x * c - y * s, y: x * s + y * c };
+    });
+    const med = (a2: number[]) => a2.slice().sort((p, q) => p - q)[Math.floor(a2.length / 2)];
+    const mx = med(vc.map((v) => v.x)), my = med(vc.map((v) => v.y));
+    const dist = vc.map((v) => Math.hypot(v.x - mx, v.y - my)).sort((p, q) => p - q);
+    const limit = dist[Math.floor(dist.length * 0.98)] * 1.05 + 1e-6;
+    keep = vc.filter((v) => Math.hypot(v.x - mx, v.y - my) <= limit).map((v) => v.b);
+    if (!keep.length) keep = boxes;
+  }
+  for (const b of keep) {
     if (!Number.isFinite(b.minX + b.minY + b.maxX + b.maxY)) continue;
     if (within && (b.maxX < within.minX || b.minX > within.maxX || b.maxY < within.minY || b.minY > within.maxY)) continue;
     // Clip to the declared extents: an entity that merely crosses them (a long

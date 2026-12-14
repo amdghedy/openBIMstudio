@@ -63,4 +63,24 @@ t("no rotation, no difference", () => {
   assert.strictEqual(v.rot, undefined, "no rotation means no rot field");
 });
 
+
+t("the trim ignores outliers in view space but keeps the drawing", () => {
+  // 200 boxes in a tight band plus a handful far away in the rotated frame.
+  const bulk = [];
+  for (let i = 0; i < 200; i++) bulk.push({ minX: 606500 + i * 20, minY: 807500, maxX: 606500 + i * 20 + 15, maxY: 807900 });
+  const far = { minX: 606500, minY: 812000, maxX: 607000, maxY: 812400 };
+  const noTrim = M.fitViewToGeometry([...bulk, far], W, H, 0.06, TWIST, declared, false);
+  const trimmed = M.fitViewToGeometry([...bulk, far], W, H, 0.06, TWIST, declared, true);
+  assert.ok(noTrim && trimmed, "both fits must produce a view");
+  assert.ok(trimmed.scale > noTrim.scale * 1.05, `the trim must frame the bulk closer: ${trimmed.scale} vs ${noTrim.scale}`);
+  // Every box of the bulk is still inside the trimmed view.
+  for (const b of [bulk[0], bulk[100], bulk[199]]) {
+    const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2;
+    const a2 = (TWIST * Math.PI) / 180;
+    const vx = cx * Math.cos(a2) - cy * Math.sin(a2), vy = cx * Math.sin(a2) + cy * Math.cos(a2);
+    const c2 = (trimmed.cx * Math.cos(a2) - trimmed.cy * Math.sin(a2));
+    assert.ok(Math.abs(vx - c2) < W / trimmed.scale / 2, "the bulk must stay in frame");
+  }
+});
+
 console.log(`\ncad-open-fit-frame: ${pass} passed, ${fail} failed`);

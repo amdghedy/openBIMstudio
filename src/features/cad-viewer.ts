@@ -8226,7 +8226,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           const b = M.entityBBox?.(e);
           if (b) boxes.push(b);
         }
-        const fitted = boxes.length ? M.fitViewToGeometry?.(boxes, view.w, view.h, 0.06, fitTwist, declared) : null;
+        const fitted = boxes.length ? M.fitViewToGeometry?.(boxes, view.w, view.h, 0.06, fitTwist, declared, true) : null;
         if (fitted) view = fitted;
         else if (fitTo) view = M.fitView(fitTo, view.w, view.h, 0.06, fitTwist);
         if (fitTwist) logCmd(`Fitted the drawing, turned by the file's own saved rotation of ${fitTwist.toFixed(1)}°.`);
