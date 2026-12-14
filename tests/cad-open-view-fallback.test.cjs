@@ -82,4 +82,10 @@ t("the viewer asks the question and fits instead of opening on nothing", () => {
   assert.ok(/if \(sv && !svShowsNothing\)/.test(p), "the saved view is only applied when it shows something");
 });
 
+t("the zoom percentage is measured against the working view, not junk-widened bounds", () => {
+  const p = fs.readFileSync(path.join(root, "src/features/cad-viewer.ts"), "utf8");
+  assert.ok(p.includes("const zoomBase = openFitBounds ?? bounds;"), "the zoom baseline is the working fit");
+  assert.ok(!/fitView\(bounds, view\.w, view\.h\)\.scale \* 100/.test(p), "the percentage must not divide by a fit of the whole content box");
+});
+
 console.log(`\ncad-open-view-fallback: ${pass} passed, ${fail} failed`);

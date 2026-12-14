@@ -12738,7 +12738,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
   function updateStatus(p?: M.Pt) {
     const c = p ?? cursor;
-    const zoomPct = doc && bounds ? Math.round((view.scale / M.fitView(bounds, view.w, view.h).scale) * 100) : 100;
+    // 100% is the working view of the drawing, not a fit of the content box.
+    // contentBounds is the union of everything drawn, which a georeferenced
+    // file can widen by millions of units of junk: measured against that, an
+    // ordinary view of the corridor reads 250,737% and the number means
+    // nothing. The working fit (openFitBounds) is what the eye compares to.
+    const zoomBase = openFitBounds ?? bounds;
+    const zoomPct = doc && zoomBase ? Math.round((view.scale / M.fitView(zoomBase, view.w, view.h).scale) * 100) : 100;
     const unit = doc ? M.unitLabel(doc.units, du) : "-";
     let xy = "0.0000, 0.0000, 0.0000";
 
