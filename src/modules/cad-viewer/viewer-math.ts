@@ -72,6 +72,26 @@ export function extendBounds(current: BBox | null, wasEmpty: boolean, added: BBo
   return wasEmpty || !current ? added : unionBBox(current, added);
 }
 
+/**
+ * The box a file declares as its extents, or null when it cannot say where the
+ * drawing sits.
+ *
+ * Both axes must have real extent. A DXF without a HEADER section reports
+ * extents from entity insertion points only, so its box has height 0 (and stops
+ * at the last insertion point, not at the glyphs). Fitting that box divides by
+ * a zero height: the open frames nothing, the drawing fills the screen at a
+ * random zoom, and a two-text file renders both texts at a size where a thin
+ * stroke and a bold one cover the same pixels. Such a box is not an answer to
+ * "where am I", so the caller falls back to the drawing's own geometry.
+ */
+export function usableExtentsBox(ex: { min?: Pt | null; max?: Pt | null } | null | undefined): BBox | null {
+  if (!ex || !ex.min || !ex.max) return null;
+  const b: BBox = { minX: ex.min.x, minY: ex.min.y, maxX: ex.max.x, maxY: ex.max.y };
+  if (!Number.isFinite(b.minX + b.minY + b.maxX + b.maxY)) return null;
+  if (!(b.maxX > b.minX) || !(b.maxY > b.minY)) return null;
+  return b;
+}
+
 export function fitView(b: BBox, w: number, h: number, margin = 0.06, rot = 0): View {
   const a = (rot * Math.PI) / 180;
   const c = Math.cos(a), s = Math.sin(a);
@@ -123,12 +143,12 @@ export function savedViewToView(sv: { cx: number; cy: number; height: number; tw
   const dim = Math.max(bh, 1e-9);
   if (sv.height > dim * 20 || sv.height < dim / 5000) return null;
   const twist = sv.twist && Math.abs(sv.twist % 360) > 0.01 ? norm180(sv.twist) : 0;
-  // VIEWTWIST is the rotation of the view, not of the drawing: the native app
-  // shows the drawing turned the other way by that angle. Applying it with the
-  // sign it is stored in turns the drawing twice - his corridor sits at 41.4
-  // degrees in world space and came up at 82.8, which is near vertical, while
-  // his own viewer shows it horizontal.
-  return { cx: sv.cx, cy: sv.cy, scale: h / sv.height, w, h, ...(twist && applyTwist ? { rot: -twist } : {}) };
+  // VIEWTWIST is applied as a view rotation, and View.rot turns world points by
+  // +rot before projection (rotPair). His corridor lies at -37.1 degrees in
+  // world space and the stored twist is 41.4, so rot = +twist puts it at +4.3 -
+  // horizontal, as his native viewer shows it. rot = -twist put it at -78.6,
+  // which is vertical; measured on his file by pixels, both ways.
+  return { cx: sv.cx, cy: sv.cy, scale: h / sv.height, w, h, ...(twist && applyTwist ? { rot: twist } : {}) };
 }
 
 /**
@@ -259,6 +279,43 @@ export function robustEntityBounds(entities: DxfEntity[]): BBox | null {
     out = unionBBox(out, boxes[i]);
   }
   return out ?? boxes.reduce((a, b) => unionBBox(a, b)!, boxes[0]);
+}
+
+/**
+ * What a view actually shows: how many drawable entities sit inside the world
+ * rectangle the view covers.
+ *
+ * A drawing can carry a saved view that points at empty space - a view record
+ * from a session spent in an empty corner - and opening on it leaves the user
+ * staring at a blank canvas with the drawing loaded. The bounds guard in
+ * savedViewToView cannot catch that: the empty corner is inside the content
+ * bounds whenever the file also holds anything near the origin. Counting what
+ * is in the box is the only honest test, and it is cheap.
+ *
+ * "Drawable" matters: a box full of zero-extent POINTs and ATTDEFs draws
+ * nothing, so an entity counts only when it intersects the box and has extent.
+ * The box is axis-aligned in screen space, so a rotated view covers a slightly
+ * larger world rectangle; the extra corners are included rather than
+ * under-reporting what is visible.
+ */
+export function viewShowsContent(v: View, entities: DxfEntity[]): { shown: number; total: number; share: number } {
+  const scale = Math.max(v.scale, 1e-12);
+  const hw = v.w / (2 * scale), hh = v.h / (2 * scale);
+  const a = ((v.rot ?? 0) * Math.PI) / 180;
+  const ca = Math.abs(Math.cos(a)), sa = Math.abs(Math.sin(a));
+  const ex = ca * hw + sa * hh, ey = sa * hw + ca * hh;
+  const minX = v.cx - ex, maxX = v.cx + ex, minY = v.cy - ey, maxY = v.cy + ey;
+  let shown = 0, total = 0;
+  for (const e of entities) {
+    const b = entityBBox(e);
+    if (!Number.isFinite(b.minX + b.maxX + b.minY + b.maxY)) continue;
+    if (b.maxX - b.minX > 1e15 || b.maxY - b.minY > 1e15) continue;
+    total++;
+    if (!(b.maxX - b.minX > 0) && !(b.maxY - b.minY > 0)) continue; // a point draws nothing
+    if (b.maxX < minX || b.minX > maxX || b.maxY < minY || b.minY > maxY) continue;
+    shown++;
+  }
+  return { shown, total, share: total ? shown / total : 0 };
 }
 
 export function zoomAt(v: View, sx: number, sy: number, factor: number, minScale = 1e-9, maxScale = 1e9): View {

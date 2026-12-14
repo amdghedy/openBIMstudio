@@ -67,19 +67,28 @@ t("fitting to contentBounds puts both clusters on screen", () => {
   }
 });
 
-t("bounds are the whole drawing while the working view opens on the main cluster", () => {
+t("bounds are the whole drawing while the first open uses the file's own view", () => {
   const s = fs.readFileSync(path.join(root, "src/features/cad-viewer.ts"), "utf8");
   assert.match(s, /M\.contentBounds\?\.\(modelEnts\)/, "bounds must come from the content bounds");
   assert.match(s, /M\.contentBounds\?\.\(ents\)/, "the re-fit path must use the content bounds");
   assert.ok(!/if \(rb\) b = rb/.test(s), "a trimmed box still overrides the bounds");
-  assert.match(s, /openFitBounds = M\.robustEntityBounds\?\.\(modelEnts\)/, "the open fit must use the main cluster");
+  // The open frames what the file declares - the extents its own viewer shows -
+  // falling back to the trimmed cluster and then the content. Fitting the whole
+  // content opened his georeferenced file on a speck: its stray geometry is
+  // 3 million units from the drawing.
+  assert.match(s, /openFitBounds = declared \?\? M\.robustEntityBounds\?\.\(modelEnts\) \?\? modelBounds/,
+    "the open fit must use the declared extents, then the main cluster");
   assert.match(s, /const fitTo = openFitBounds \?\? bounds;/, "the first open must fit to openFitBounds");
 });
 
-t("the status-bar zoom percentage is relative to the whole drawing", () => {
+t("the status-bar zoom percentage is relative to the working view", () => {
   const s = fs.readFileSync(path.join(root, "src/features/cad-viewer.ts"), "utf8");
-  assert.match(s, /const zoomPct = doc && bounds \? Math\.round\(\(view\.scale \/ M\.fitView\(bounds, view\.w, view\.h\)\.scale\) \* 100\)/,
-    "the zoom percentage must be measured against the whole drawing's fit");
+  // Measured against a fit of the content box, his drawing reads 250,737% at an
+  // ordinary view, because the content box is widened by stray geometry.
+  assert.match(s, /const zoomBase = openFitBounds \?\? bounds;/,
+    "the zoom baseline must be the working view");
+  assert.match(s, /Math\.round\(\(view\.scale \/ M\.fitView\(zoomBase, view\.w, view\.h\)\.scale\) \* 100\)/,
+    "the zoom percentage must be measured against that baseline");
 });
 
 t("Zoom Extents goes to the whole drawing, so the way back is one command", () => {

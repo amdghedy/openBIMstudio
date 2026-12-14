@@ -86,15 +86,16 @@ t("savedViewToView maps the saved twist onto View.rot (no more rejection)", () =
   const sv = { cx: 100, cy: 200, height: 50, twist: -39.84 };
   const v = M.savedViewToView(sv, { minX: 0, minY: 0, maxX: 400, maxY: 400 }, 800, 600);
   assert.ok(v, "a valid twisted saved view must not be rejected");
-  // VIEWTWIST is the rotation of the view: the drawing turns the other way.
-  assert.ok(Math.abs(v.rot - 39.84) < 1e-9, `rot=${v.rot}`);
+  // View.rot turns world points by +rot before projection, so the stored twist
+  // goes onto the view with its own sign (measured on his file by pixels).
+  assert.ok(Math.abs(v.rot - (-39.84)) < 1e-9, `rot=${v.rot}`);
   assert.ok(Math.abs(v.scale - 600 / 50) < 1e-9, `scale=${v.scale}`);
 });
 
 t("savedViewToView normalises twist to (-180, 180]", () => {
   const M = loadTsc("src/modules/cad-viewer/viewer-math.ts");
   const v = M.savedViewToView({ cx: 0, cy: 0, height: 10, twist: -200 }, { minX: -50, minY: -50, maxX: 50, maxY: 50 }, 800, 600);
-  assert.ok(Math.abs(v.rot - (-160)) < 1e-9, `rot=${v.rot}`);
+  assert.ok(Math.abs(v.rot - 160) < 1e-9, `rot=${v.rot}`);
 });
 
 t("applyTwist=false restores centre/height only (raw coordinates)", () => {
@@ -130,7 +131,7 @@ t("setUcs applies/removes the saved twist live and syncs the ribbon", () => {
   const m = src.match(/function setUcs\(on: boolean\): void \{[\s\S]*?\n  \}/);
   assert.ok(m, "setUcs not found");
   const body = m[0];
-  assert(body.includes("next.rot = -savedTwist"), "ON must apply the saved twist with the native sign");
+  assert(body.includes("next.rot = savedTwist"), "ON must apply the saved twist with the file's own sign");
   assert(body.includes("delete next.rot"), "OFF must remove the rotation");
   assert(body.includes('classList.toggle("on", ucsActive)'), "ribbon sync missing");
 });

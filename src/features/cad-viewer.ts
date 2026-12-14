@@ -1952,7 +1952,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       // Same sign as savedViewToView: VIEWTWIST is the rotation of the view, so
       // the drawing turns the other way by that angle. Toggling UCS used to
       // reintroduce the old sign and turn the drawing twice again.
-      if (on && savedTwist) next.rot = -savedTwist;
+      if (on && savedTwist) next.rot = savedTwist;
       else delete next.rot;
       view = next;
     }
@@ -8084,11 +8084,17 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       // screen and out of reach except by blind panning.
       const content = M.contentBounds?.(modelEnts) ?? b;
       modelBounds = content ?? b ?? { minX: 0, minY: 0, maxX: 1, maxY: 1 };
-      // The working view opens on the drawing's main cluster (the trimmed box),
-      // as the native viewer does, while bounds stay the whole drawing so the
+      // The first open uses the drawing's own answer to "where am I": the
+      // extents the file declares, which is what the native viewer frames, and
+      // which is the corridor on a georeferenced file whose stray geometry sits
+      // 610,000 ft away at the origin. bounds stays the whole content so the
       // zoom percentage, the zoom floor and Zoom Extents are relative to
-      // everything drawn and the far cluster is one zoom-out away.
-      openFitBounds = M.robustEntityBounds?.(modelEnts) ?? modelBounds;
+      // everything drawn and the far cluster is one Zoom Extents away.
+      //
+      // A file with no declared extents (or extents that are not finite) falls
+      // back to the trimmed cluster, then to the content.
+      const declared = M.usableExtentsBox(doc.extents);
+      openFitBounds = declared ?? M.robustEntityBounds?.(modelEnts) ?? modelBounds;
       modelIdx = M.buildIndex(modelEnts, modelBounds);
       layoutIdxCache.clear();
       hidden.clear();
@@ -8138,7 +8144,21 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       if (!restored && startLayout < 0) {
         // No session of ours: open on the view saved inside the file (what the native app shows).
         const sv = M.savedViewToView(doc.savedView, modelBounds, view.w, view.h, ucsActive);
-        if (sv) {
+        // A saved view can point at empty space: a real file carries a view
+        // record from a session spent in an empty corner of the drawing, and
+        // opening on it shows a blank canvas with the drawing loaded. The bounds
+        // guard in savedViewToView cannot catch it, because the empty corner is
+        // inside the content bounds whenever the file also holds geometry near
+        // the origin. Ask the view what it shows; if the answer is nothing, fit
+        // the drawing and say so rather than opening on nothing.
+        const shown = sv ? M.viewShowsContent(sv, modelEnts) : null;
+        const svShowsNothing = !!shown && shown.shown === 0;
+        if (sv && svShowsNothing) {
+          logCmd(
+            `The view saved in the drawing looks at empty space (${shown!.shown} of ${shown!.total} objects in view) — fitted the drawing instead.`,
+          );
+        }
+        if (sv && !svShowsNothing) {
           uprightRot = 0;
           view = sv;
           draw();
@@ -8150,11 +8170,20 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         }
       }
       if (!restored) {
-        // First open, no saved session: fit the drawing as it is. No uprighting
-        // here either — the view is turned only by an explicit command.
+        // Frame the drawing. No uprighting here — the view is turned only by an
+        // explicit command or by the file's own rotation.
         uprightRot = 0;
         const fitTo = openFitBounds ?? bounds;
-        if (fitTo) view = M.fitView(fitTo, view.w, view.h, 0.06, uprightRot);
+        // The file's saved rotation still applies when we frame the drawing
+        // instead of using its stored centre and zoom: the native viewer shows
+        // the drawing turned by that angle, so dropping it here leaves the
+        // corridor diagonal on a file whose stored view is useless. Same sign as
+        // savedViewToView: the drawing turns the other way by the stored angle.
+        const fitTwist = ucsActive && doc.savedView?.twist && Math.abs(doc.savedView.twist % 360) > 0.01
+          ? doc.savedView.twist
+          : 0;
+        if (fitTo) view = M.fitView(fitTo, view.w, view.h, 0.06, fitTwist);
+        if (fitTwist) logCmd(`Fitted the drawing, turned by the file's own saved rotation of ${fitTwist.toFixed(1)}°.`);
         draw();
       }
       setTool("select");
@@ -12724,7 +12753,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
   function updateStatus(p?: M.Pt) {
     const c = p ?? cursor;
-    const zoomPct = doc && bounds ? Math.round((view.scale / M.fitView(bounds, view.w, view.h).scale) * 100) : 100;
+    // 100% is the working view of the drawing, not a fit of the content box.
+    // contentBounds is the union of everything drawn, which a georeferenced
+    // file can widen by millions of units of junk: measured against that, an
+    // ordinary view of the corridor reads 250,737% and the number means
+    // nothing. The working fit (openFitBounds) is what the eye compares to.
+    const zoomBase = openFitBounds ?? bounds;
+    const zoomPct = doc && zoomBase ? Math.round((view.scale / M.fitView(zoomBase, view.w, view.h).scale) * 100) : 100;
     const unit = doc ? M.unitLabel(doc.units, du) : "-";
     let xy = "0.0000, 0.0000, 0.0000";
 

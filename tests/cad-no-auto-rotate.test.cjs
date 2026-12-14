@@ -50,11 +50,15 @@ t("opening a drawing does not rotate the world geometry", () => {
 
 t("opening a drawing does not set an upright rotation", () => {
   assert.ok(!/View upright/.test(src), "the open path still uprights the view");
-  const openIdx = src.indexOf("First open, no saved session");
+  const openIdx = src.indexOf("Frame the drawing.");
   assert.ok(openIdx > 0, "the first-open branch is gone; check this test still points at real code");
-  const branch = src.slice(openIdx, openIdx + 400);
+  const branch = src.slice(openIdx, openIdx + 900);
   assert.match(branch, /uprightRot = 0;/, "the first-open branch must leave the view unturned");
   assert.ok(!/uprightRot = ang/.test(branch), "the first-open branch still applies an estimated angle");
+  // The only rotation the first open applies is the file's own saved twist,
+  // never an estimated uprighting angle.
+  assert.match(branch, /fitTwist = ucsActive && doc\.savedView\?\.twist/,
+    "the first open may only apply the file's own saved rotation");
 });
 
 t("switching layout does not recompute an upright rotation", () => {
