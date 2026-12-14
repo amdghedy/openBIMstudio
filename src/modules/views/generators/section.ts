@@ -83,7 +83,11 @@ export async function generateSectionScene(def: ViewDef): Promise<Scene2D> {
   // projected top edges that would sit inside cut poché.
   const cutTops: CutTop[] = [];
   for (const el of elements) {
-    const cut = cutElement(el, plane, hostedByWall, hatchScale, cutTops);
+    // V/G cuttability: a category the view draws as a projection is never cut;
+    // pass 2 still projects it, so it draws in the view rather than vanishing.
+    const cut = resolve(el).cut === "projection"
+      ? null
+      : cutElement(el, plane, hostedByWall, hatchScale, cutTops);
     if (!cut) continue;
     const sliceVg = resolve(el);
     const slice = sliceVg.halftone ? halftoneEntities(applyGraphicOverride(cut, sliceVg)) : applyGraphicOverride(cut, sliceVg);

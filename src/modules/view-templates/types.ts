@@ -28,6 +28,9 @@ export interface CategoryGraphicOverride {
   /** Pattern name or null = default. */
   surfacePattern?: string | null;
   cutPattern?: string | null;
+  /** What the view does where the cut plane meets this category: cut it, or
+   *  draw it as a projection. Undefined keeps the default (cut). */
+  cut?: "cut" | "projection";
 }
 
 /** Filter rule applied inside a view or template. */
@@ -157,5 +160,6 @@ export function defaultCategoryOverride(): CategoryGraphicOverride {
     lineWeight: null,
     surfacePattern: null,
     cutPattern: null,
+    cut: "cut",
   };
 }

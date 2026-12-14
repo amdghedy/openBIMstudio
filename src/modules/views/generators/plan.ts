@@ -58,6 +58,8 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
     lineColor?: string | null;
     surfaceColor?: string | null;
     lineWeight?: number | null;
+    /** Set when the category is drawn as a projection instead of cut. */
+    cut?: "cut" | "projection";
   };
   const resolved = new Map<string, Resolved>();
   const resolve = (el: { id: string; type?: string; category?: string; phaseCreated?: string | null; phaseDemolished?: string | null; designOptionId?: string | null; properties?: Record<string, unknown> }) => {
@@ -109,6 +111,8 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
     visibility: {
       isVisible: (el) => resolve(el).visible,
       halftone: (el) => resolve(el).halftone,
+      // V/G cuttability: a category the view sets to Projection is not cut.
+      cut: (el) => resolve(el).cut !== "projection",
       // View-graphics graphic overrides: the plan generator stamps these onto
       // the geometry each element emits, and the scene mapping below paints
       // them. No override means the default style, exactly as before.

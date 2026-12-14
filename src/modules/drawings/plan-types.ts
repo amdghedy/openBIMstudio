@@ -138,6 +138,11 @@ import type { AuthoredElement } from "../projects/types";
 export interface PlanVisibility {
   isVisible(el: AuthoredElement): boolean;
   halftone(el: AuthoredElement): boolean;
+  /**
+   * False when the view draws this element as a projection instead of cutting
+   * it (a V/G category set to Projection). Absent means "cut as usual".
+   */
+  cut?(el: AuthoredElement): boolean;
   /** Optional per-element graphic override (line colour / surface colour / line weight). */
   style?(el: AuthoredElement): {
     lineColor?: string | null;
