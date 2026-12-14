@@ -1618,12 +1618,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
       <!-- In-Canvas ViewCube -->
       <div class="obs-cad-viewcube">
-        <div class="vc-box" data-r="vc-home" title="ViewCube — Top View / Extents (Home)">
+        <div class="vc-box" data-r="vc-home" title="ViewCube — Home (the view the drawing opened on)">
           <div class="vc-compass">N</div>
           <div class="vc-label">TOP</div>
           <div class="vc-controls">
             <button class="vc-btn" data-r="vc-rot-ccw" title="Rotate 90° CCW">↺</button>
-            <button class="vc-btn" data-r="vc-home-btn" title="Zoom Extents">⌂</button>
+            <button class="vc-btn" data-r="vc-home-btn" title="Home — the view the drawing opened on">⌂</button>
             <button class="vc-btn" data-r="vc-rot-cw" title="Rotate 90° CW">↻</button>
           </div>
         </div>
@@ -4525,6 +4525,27 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     overlay.addEventListener("click", (e) => {
       if (e.target === overlay) overlay.remove();
     });
+  }
+
+  /**
+   * The ViewCube Home button: the view the drawing opened on.
+   *
+   * Home used to fit everything drawn, which on a georeferenced file is a box
+   * millions of units wide - the drawing came back as a speck and the only way
+   * to find it again was wheel-zooming blindly. Home now fits what the open
+   * fits (openFitBounds: the view the drawing opened on), and Zoom Extents
+   * (_ZOOM _EXTENTS) stays the command that shows everything, far cluster
+   * included.
+   */
+  function homeView() {
+    const target = openFitBounds ?? bounds;
+    if (!target) return;
+    pushView();
+    uprightRot = 0;
+    view = M.fitView(target, view.w, view.h, 0.06, uprightRot);
+    draw();
+    logCmd("ViewCube: Home — the view the drawing opened on");
+    scheduleSessionSave();
   }
 
   function zoomExtents() {
@@ -12911,10 +12932,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   window.addEventListener("beforeunload", () => {
     try { captureDrawingSession(); } catch { /* */ }
   });
-  root.querySelector("[data-r=vc-home]")?.addEventListener("click", zoomExtents);
+  root.querySelector("[data-r=vc-home]")?.addEventListener("click", homeView);
   root.querySelector("[data-r=vc-home-btn]")?.addEventListener("click", (e) => {
     e.stopPropagation();
-    zoomExtents();
+    homeView();
   });
   root.querySelector("[data-r=vc-rot-ccw]")?.addEventListener("click", (e) => {
     e.stopPropagation();
