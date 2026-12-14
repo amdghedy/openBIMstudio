@@ -95,8 +95,22 @@ t("Zoom Extents goes to the whole drawing, so the way back is one command", () =
   const s = fs.readFileSync(path.join(root, "src/features/cad-viewer.ts"), "utf8");
   const i = s.indexOf("function zoomExtents()");
   assert.ok(i > 0, "zoomExtents not found");
-  const body = s.slice(i, i + 400);
-  assert.match(body, /M\.fitView\(bounds, view\.w, view\.h, 0\.06, uprightRot\)/, "Zoom Extents must fit to bounds (the whole drawing)");
+  const body = s.slice(i, s.indexOf("function zoomAll()"));
+  // The whole drawing, measured in the frame the user sees: the raw content box
+  // holds geometry a million feet out on a georeferenced file, so fitting it
+  // literally lands on a speck. The trimmed fit still covers the drawing.
+  assert.match(body, /M\.fitViewToGeometry\?\.\(boxes, view\.w, view\.h, 0\.06, uprightRot, null, true\)/,
+    "Zoom Extents must fit the whole drawing's geometry in view space");
+  assert.match(body, /M\.fitView\(bounds, view\.w, view\.h, 0\.06, uprightRot\)/,
+    "with no geometry to measure, Zoom Extents still fits to bounds");
+  // A layout's bounds are the sheet. Fitting the model's geometry there would
+  // put the sheet off screen and break every paper-space flow after ZOOM E.
+  assert.match(body, /const boxes = layoutI < 0 \? entityBoxes\(\) : \[\];/,
+    "paper space keeps the plain sheet fit");
+  const a = s.indexOf("function zoomAll()");
+  assert.ok(a > i, "ZOOM ALL is the untrimmed box");
+  assert.match(s.slice(a, a + 600), /M\.fitView\(bounds, view\.w, view\.h, 0\.06, uprightRot\)/,
+    "ZOOM ALL still fits the raw content box, outliers included");
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

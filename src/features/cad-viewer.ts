@@ -4560,14 +4560,49 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     scheduleSessionSave();
   }
 
+  /** The boxes of every entity, for a fit measured in the frame the user sees. */
+  function entityBoxes(): M.BBox[] {
+    const boxes: M.BBox[] = [];
+    for (const e of modelEnts) {
+      const b = M.entityBBox?.(e);
+      if (b) boxes.push(b);
+    }
+    return boxes;
+  }
+
   function zoomExtents() {
     if (!bounds) return;
     pushView();
     // Zoom Extents keeps the view the user is looking through, rotation included.
     uprightRot = view.rot ?? uprightRot ?? 0;
+    // Extents means "show me the drawing", and on a georeferenced file the raw
+    // content box also holds something a million feet out: fitted that way his
+    // file lands at a 1,000,000 ft scale bar and the drawing is a speck. Fit the
+    // geometry in view space and trim the outliers, the same way the open does.
+    // Paper space has no such problem - a layout's bounds are the sheet - and
+    // fitting the model's geometry there would put the sheet off screen, so the
+    // sheet keeps the plain fit.
+    const boxes = layoutI < 0 ? entityBoxes() : [];
+    const fitted = boxes.length ? M.fitViewToGeometry?.(boxes, view.w, view.h, 0.06, uprightRot, null, true) : null;
+    view = fitted ?? M.fitView(bounds, view.w, view.h, 0.06, uprightRot);
+    draw();
+    updateStatus();
+    logCmd(fitted
+      ? "Command: _ZOOM _EXTENTS — fitted the drawing, ignoring geometry far outside it (ZOOM ALL shows the raw box)"
+      : "Command: _ZOOM _EXTENTS");
+    scheduleSessionSave();
+  }
+
+  /** ZOOM ALL: everything drawn, outliers included - the untrimmed box. */
+  function zoomAll() {
+    if (!bounds) return;
+    pushView();
+    // The untrimmed box is the whole drawing, so the view rotation still applies.
+    uprightRot = view.rot ?? uprightRot ?? 0;
     view = M.fitView(bounds, view.w, view.h, 0.06, uprightRot);
     draw();
-    logCmd("Command: _ZOOM _EXTENTS");
+    updateStatus();
+    logCmd("Command: _ZOOM _ALL — everything drawn, including geometry far outside the drawing");
     scheduleSessionSave();
   }
 
@@ -13460,7 +13495,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         return;
       }
       if (sub === "A" || sub === "ALL") {
-        zoomExtents();
+        zoomAll();
         return;
       }
       // No option on the line: ask for one and take the next line as the
