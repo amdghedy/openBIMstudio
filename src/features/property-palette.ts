@@ -527,7 +527,11 @@ function fieldRow(
       if (field.max != null) i.max = String(field.max);
       // Values are stored in SI (m / m2 / m3); show and edit lengths,
       // areas and volumes in the project's display unit.
-      const n0 = Number(getValue());
+      let n0 = Number(getValue());
+      // Three decimals, whatever the unit and whatever path the value came
+      // from: a computed length carries float noise (9.550000190734863) and a
+      // properties row is not the place to show it.
+      if (Number.isFinite(n0)) n0 = Math.round(n0 * 1000) / 1000;
       i.value = field.unit === "m" && Number.isFinite(n0) ? units.formatLength(n0, { withUnit: false })
         : field.unit === "m2" && Number.isFinite(n0) ? units.formatArea(n0, { withUnit: false })
         : field.unit === "m3" && Number.isFinite(n0) ? units.formatVolume(n0, { withUnit: false })
@@ -983,10 +987,12 @@ function displayUnitSuffix(unit: string | undefined): string {
 function formatPanelNumber(field: ToolPanelField, v: any): string {
   const n = Number(v);
   if (!Number.isFinite(n)) return v == null ? "" : String(v);
+  // Same three-decimal rule as the property rows: no float noise on screen.
+  const shown = Math.round(n * 1000) / 1000;
   if (field.unit === "m") {
-    try { return units.formatLength(n, { withUnit: false }); } catch { return String(n); }
+    try { return units.formatLength(shown, { withUnit: false }); } catch { return String(shown); }
   }
-  return String(n);
+  return String(shown);
 }
 
 /** Parse user input to SI using the app's unit grammar (§2.3). */
