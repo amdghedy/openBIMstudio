@@ -22,6 +22,12 @@ t("the option table maps E to extents, never to erase", () => {
   assert.ok(/o === "A" \|\| o === "ALL"/.test(code), "A must mean ALL");
   assert.ok(/o === "W" \|\| o === "WINDOW"/.test(code), "W must mean WINDOW");
   assert.ok(/o === "P" \|\| o === "PREVIOUS"/.test(code), "P must mean PREVIOUS");
+  assert.ok(/o === "IN"/.test(code) && /o === "OUT"/.test(code), "IN and OUT must be options");
+  assert.ok(/o === "L" \|\| o === "LEFT"/.test(code), "L must mean LEFT");
+  assert.ok(/o === "R" \|\| o === "RIGHT"/.test(code), "R must mean RIGHT");
+  assert.ok(/o === "M" \|\| o === "MID"/.test(code), "M must mean MID");
+  assert.ok(/o === "T" \|\| o === "TOP"/.test(code), "T must mean TOP");
+  assert.ok(/o === "B" \|\| o === "BOTTOM"/.test(code), "B must mean BOTTOM");
   assert.ok(/return null;/.test(code), "an unknown letter must be refused");
 });
 
@@ -44,7 +50,29 @@ t("ZOOM with no option on the line asks for one", () => {
   assert.ok(body, "the ZOOM branch not found");
   assert.ok(/ZOOM: specify option/.test(body[0]), "ZOOM must prompt for its option");
   assert.ok(/pendingOption = \{/.test(body[0]), "ZOOM must register the pending option");
-  assert.ok(/cadZoomOption\(option\)/.test(body[0]), "the answer must go through the option table");
+  assert.ok(/runZoomOption\(option\)/.test(body[0]), "the answer must go through the shared option handler");
+});
+
+
+t("A runs ZOOM ALL, the untrimmed box, not the trimmed extents", () => {
+  const body = src.match(/function runZoomOption\(option: string\)[\s\S]*?\n  \}/);
+  assert.ok(body, "runZoomOption not found");
+  assert.ok(/what === "all"\) \{ zoomAll\(\);/.test(body[0]), "ALL must run zoomAll, which keeps the far geometry");
+  assert.ok(/what === "extents"\) \{ zoomExtents\(\);/.test(body[0]), "E must run zoomExtents, which trims the outliers");
+  assert.ok(!/o === "E" \|\| o === "EXTENTS" \|\| o === "A"/.test(src), "ALL must not be folded into EXTENTS");
+});
+
+t("a scale factor is a number, and only a number", () => {
+  const body = src.match(/export function cadZoomScaleFactor\(option: string\)[\s\S]*?\n\}/);
+  assert.ok(body, "cadZoomScaleFactor not found");
+  assert.ok(/match\(/.test(body[0]), "the factor must be matched, not parsed loosely");
+});
+
+t("both the typed option and the prompt run the same handler", () => {
+  assert.ok(/pendingOption = \{ cmd: "ZOOM", accept: \(option: string\) => runZoomOption\(option\) \};/.test(src),
+    "the prompt must call the shared handler");
+  assert.ok(/if \(sub && runZoomOption\(sub\)\) return;/.test(src),
+    "the inline form must call the same handler");
 });
 
 console.log(`\ncad-command-options: ${pass} passed, ${fail} failed`);

@@ -763,12 +763,41 @@ function registerCadAliasApi(): void {
  * letters are answers to a prompt, never commands. E is EXTENTS here and
  * ERASE everywhere else, which is exactly the confusion this table prevents.
  */
-export function cadZoomOption(option: string): "extents" | "window" | "previous" | null {
+export type CadZoomOption =
+  | "extents" | "all" | "window" | "previous"
+  | "in" | "out"
+  | "left" | "right" | "mid" | "top" | "bottom";
+
+/**
+ * What an option means at the ZOOM prompt. A scale factor ("2", "2X", "0.5XP")
+ * is not in this table because it carries a number: see cadZoomScaleFactor.
+ */
+export function cadZoomOption(option: string): CadZoomOption | null {
   const o = String(option ?? "").trim().toUpperCase();
-  if (o === "E" || o === "EXTENTS" || o === "A" || o === "ALL") return "extents";
+  if (o === "E" || o === "EXTENTS") return "extents";
+  if (o === "A" || o === "ALL") return "all";
   if (o === "W" || o === "WINDOW") return "window";
   if (o === "P" || o === "PREVIOUS") return "previous";
+  if (o === "IN") return "in";
+  if (o === "OUT") return "out";
+  if (o === "L" || o === "LEFT") return "left";
+  if (o === "R" || o === "RIGHT") return "right";
+  if (o === "M" || o === "MID" || o === "MIDDLE") return "mid";
+  if (o === "T" || o === "TOP") return "top";
+  if (o === "B" || o === "BOTTOM") return "bottom";
   return null;
+}
+
+/**
+ * A ZOOM scale factor: "2", "2X" or "2XP" (paper-space form, same factor here).
+ * Returns null when the text is not a factor, so the caller can fall through to
+ * the option table and then to "not an option here".
+ */
+export function cadZoomScaleFactor(option: string): number | null {
+  const m = String(option ?? "").trim().toUpperCase().match(/^([0-9]*\.?[0-9]+)\s*X?P?$/);
+  if (!m) return null;
+  const f = Number(m[1]);
+  return Number.isFinite(f) && f > 0 ? f : null;
 }
 
 export function openCadViewer(file?: File): void {
@@ -13206,6 +13235,60 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
    */
   let pendingOption: { cmd: string; accept: (option: string) => boolean } | null = null;
 
+  /** Zoom about the view centre by a factor. */
+  function zoomByFactor(factor: number): void {
+    if (!Number.isFinite(factor) || factor <= 0) return;
+    view = { ...view, scale: view.scale * factor };
+    draw();
+    updateStatus();
+  }
+
+  /**
+   * Align the drawing to one side of the window the way ZOOM Left/Right/Mid/
+   * Top/Bottom do. The reference is the view the drawing opened on, so a
+   * georeferenced file's stray cluster cannot drag the alignment.
+   */
+  function zoomAlign(where: "left" | "right" | "mid" | "top" | "bottom"): void {
+    const b = openFitBounds ?? bounds;
+    if (!b) return;
+    const halfW = view.w / (2 * view.scale), halfH = view.h / (2 * view.scale);
+    let { cx, cy } = view;
+    if (where === "left") cx = b.minX + halfW;
+    else if (where === "right") cx = b.maxX - halfW;
+    else if (where === "mid") { cx = (b.minX + b.maxX) / 2; cy = (b.minY + b.maxY) / 2; }
+    else if (where === "top") cy = b.maxY - halfH;
+    else cy = b.minY + halfH;
+    view = { ...view, cx, cy };
+    draw();
+    updateStatus();
+  }
+
+  /**
+   * Run one ZOOM option. Shared by the inline form (ZOOM E) and the prompt, so
+   * both accept the same letters and neither can fall through to a command.
+   */
+  function runZoomOption(option: string): boolean {
+    const what = cadZoomOption(option);
+    if (what === "extents") { zoomExtents(); return true; }
+    // ALL is the untrimmed box: everything drawn, outliers included.
+    if (what === "all") { zoomAll(); return true; }
+    if (what === "window") { setTool("zoomwin"); return true; }
+    if (what === "previous") {
+      const v = history.pop();
+      if (v) { view = { ...v, w: view.w, h: view.h }; draw(); }
+      return true;
+    }
+    if (what === "in") { zoomByFactor(2); return true; }
+    if (what === "out") { zoomByFactor(0.5); return true; }
+    if (what === "left" || what === "right" || what === "mid" || what === "top" || what === "bottom") {
+      zoomAlign(what);
+      return true;
+    }
+    const f = cadZoomScaleFactor(option);
+    if (f !== null) { zoomByFactor(f); return true; }
+    return false;
+  }
+
   function executeDrawingCommand(rawInput: string): void {
     if (rawInput && !/^MULTIPLE\b/i.test(rawInput.trim())) lastCommandRaw = rawInput.trim();
     const trimmed = rawInput.trim();
@@ -13478,44 +13561,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     }
     if (cmd === "Z" || cmd === "ZOOM") {
       const sub = (arg || "").toUpperCase();
-      if (sub === "E" || sub === "EXTENTS") {
-        zoomExtents();
-        return;
-      }
-      if (sub === "W" || sub === "WINDOW") {
-        setTool("zoomwin");
-        return;
-      }
-      if (sub === "P" || sub === "PREVIOUS") {
-        const v = history.pop();
-        if (v) {
-          view = { ...v, w: view.w, h: view.h };
-          draw();
-        }
-        return;
-      }
-      if (sub === "A" || sub === "ALL") {
-        zoomAll();
-        return;
-      }
+      if (sub && runZoomOption(sub)) return;
       // No option on the line: ask for one and take the next line as the
       // answer. The prompt must not fall through to dispatch - see
       // pendingOption.
-      logCmd("ZOOM: specify option [All/Extents/Previous/Window]:", true);
-      pendingOption = {
-        cmd: "ZOOM",
-        accept: (option: string) => {
-          const what = cadZoomOption(option);
-          if (what === "extents") { zoomExtents(); return true; }
-          if (what === "window") { setTool("zoomwin"); return true; }
-          if (what === "previous") {
-            const v = history.pop();
-            if (v) { view = { ...v, w: view.w, h: view.h }; draw(); }
-            return true;
-          }
-          return false;
-        },
-      };
+      logCmd("ZOOM: specify option [All/Extents/Previous/Window/In/Out/Left/Right/Mid/Top/Bottom/scale factor]:", true);
+      pendingOption = { cmd: "ZOOM", accept: (option: string) => runZoomOption(option) };
       return;
     }
     if (cmd === "LT" || cmd === "LTYPE" || cmd === "LINETYPE") {
