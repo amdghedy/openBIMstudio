@@ -1335,6 +1335,31 @@ pub fn document_json(doc: &CadDocument) -> String {
     w.key("header");
     write_header(&mut w, &doc.header);
 
+    // Every VPORT record, so a caller can see which one the native app treats
+    // as current instead of taking the first "*Active" it finds. A drawing with
+    // paper-space layouts carries one record per layout, and a layout's view is
+    // in paper units: picking the wrong one opens the drawing on empty space.
+    w.begin_arr("views");
+    for vp in doc.vports.iter() {
+        w.begin_obj();
+        w.kv_str("name", &vp.name);
+        w.key("lowerLeft");
+        w.point2(vp.lower_left.x, vp.lower_left.y);
+        w.awaiting_value = false;
+        w.key("upperRight");
+        w.point2(vp.upper_right.x, vp.upper_right.y);
+        w.awaiting_value = false;
+        w.key("viewCenter");
+        w.point2(vp.view_center.x, vp.view_center.y);
+        w.awaiting_value = false;
+        w.kv_num("viewHeight", vp.view_height);
+        w.kv_num("viewTwist", vp.view_twist);
+        w.kv_num("aspectRatio", vp.aspect_ratio);
+        w.kv_point("viewDirection", &vp.view_direction);
+        w.end_obj();
+    }
+    w.end_arr();
+
     // Saved model view (active viewport): what the native app shows when the file is opened.
     if let Some(vp) = doc.vports.iter().find(|v| v.name.eq_ignore_ascii_case("*Active")) {
         w.key("savedView");
