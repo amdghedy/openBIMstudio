@@ -213,7 +213,7 @@ pin("ribbon: Diameter activates dim-diameter (not dim-radial)", /"Diameter"[\s\S
 pin("ribbon: Slope activates dim-slope (not spot-elev)", /"Slope"[\s\S]{0,400}?setTool\?\.\("dim-slope"\)/, ribbon);
 pin("ribbon: Continuous activates dim-continuous", /"Continuous"[\s\S]{0,400}?setTool\?\.\("dim-continuous"\)/, ribbon);
 pin("ribbon: Baseline activates dim-baseline", /"Baseline"[\s\S]{0,400}?setTool\?\.\("dim-baseline"\)/, ribbon);
-pin("ribbon: Material activates tag-material", /"Material"[\s\S]{0,400}?setTool\?\.\("tag-material"\)/, ribbon);
+pin("ribbon: Material activates material-tag", /"Material"[\s\S]{0,400}?setTool\?\.\("material-tag"\)/, ribbon);
 pin("ribbon: Room tag activates room-tag", /"Room tag"[\s\S]{0,400}?setTool\?\.\("room-tag"\)/, ribbon);
 pin("ribbon: Multi-Cat activates tag-multi", /"Multi-Cat"[\s\S]{0,400}?setTool\?\.\("tag-multi"\)/, ribbon);
 pin("ribbon: Area activates tag-area", /"Area"[\s\S]{0,400}?setTool\?\.\("tag-area"\)/, ribbon);
@@ -242,6 +242,41 @@ pin("panel: slope click places a slope dimension from the element", /planDimStyl
 pin("panel: insulation segments render as batting", /s\.lineStyle === "insulation"[\s\S]{0,600}?data-obs-insulation/, panel);
 pin("panel: room / area tags hit-test the rooms store", /roomAtPoint\(list, w\.x, w\.z\)/, panel);
 pin("generator: insulation mline emits a batting segment", /lineStyle === "insulation"[\s\S]{0,300}?lineStyle: "insulation"/, generator);
+
+// ── Cross-check: every plan tool the ribbon names must exist ─────────────
+// Batch 0b: the Material button sent setTool("tag-material") while the plan
+// handler is "material-tag" — the click silently did nothing, and the pin
+// above enshrined the bug. This catches the whole mismatch class: extract
+// every literal pv.setTool("…") / planView?.setTool("…") from the ribbon and
+// assert each is in the plan's accepted set — the tool === "…" literals,
+// the linear table and the points table keys inside setPlanToolFromRibbon,
+// plus the PLAN_MODIFY_VERBS tools (claimed via verbForTool before the
+// chain ends). Scoped to pv.setTool literals only: toolBtn's dual dispatch
+// (setAuthoringTool + pv.setTool(tool)) passes authoring ids dynamically,
+// and 20 of those (slab, grid, level, ramp, shaft, curtain-wall, the MEP
+// fitting/accessory ids, …) have no plan handler — that adjacent class is
+// deliberately out of scope here; the plan now toasts Unknown plan tool
+// for them instead of staying silent.
+t("cross-check: every ribbon pv.setTool literal is a plan tool the panel accepts", () => {
+  const ribbonTools = [...ribbon.matchAll(/(?:\bpv|planView)\??\.setTool\?\.\("([^"]+)"\)/g)].map((mm) => mm[1]);
+  assert.ok(ribbonTools.length >= 20, `expected the ribbon's plan-tool literals, found ${ribbonTools.length}`);
+  const start = panel.indexOf("export function setPlanToolFromRibbon");
+  assert.ok(start >= 0, "setPlanToolFromRibbon not found");
+  const body = panel.slice(start, panel.indexOf("export function cancelAllPlan", start));
+  const accepted = new Set([...body.matchAll(/tool === "([^"]+)"/g)].map((mm) => mm[1]));
+  const linear = body.match(/const linear = \[([\s\S]*?)\];/);
+  assert.ok(linear, "linear table not found");
+  for (const mm of linear[1].matchAll(/"([^"]+)"/g)) accepted.add(mm[1]);
+  const points = body.match(/const points:[^{]*\{([\s\S]*?)\n  \};/);
+  assert.ok(points, "points table not found");
+  for (const mm of points[1].matchAll(/(?:^|\n)\s*(?:"([^"]+)"|([A-Za-z][\w-]*)):\s*\{/g)) accepted.add(mm[1] ?? mm[2]);
+  const modify = fs.readFileSync(path.join(root, "src/modules/plan/plan-modify.ts"), "utf8");
+  const verbs = modify.slice(modify.indexOf("PLAN_MODIFY_VERBS"));
+  for (const mm of verbs.matchAll(/tool: "([^"]+)"/g)) accepted.add(mm[1]);
+  const unknown = [...new Set(ribbonTools)].filter((tool) => !accepted.has(tool));
+  assert.deepStrictEqual(unknown, [], `ribbon sends plan tools the panel does not accept: ${unknown.join(", ")}`);
+});
+pin("panel: unknown plan tools toast instead of falling through silently", /Unknown plan tool/, panel);
 
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`);
 process.exit(fail ? 1 : 0);

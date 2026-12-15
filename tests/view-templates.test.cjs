@@ -1,6 +1,6 @@
 const { execSync } = require("child_process"); const fs=require("fs"),os=require("os"),path=require("path"),assert=require("assert");
 const out=fs.mkdtempSync(path.join(os.tmpdir(),"vt-"));
-execSync(`npx tsc src/modules/view-templates/category-map.ts src/modules/view-templates/vg-apply.ts src/modules/view-templates/view-templates-store.ts src/modules/revisions/model.ts src/modules/documentation/documentation-persistence.ts --outDir ${out} --module commonjs --target es2020 --skipLibCheck --ignoreDeprecations 5.0`,{stdio:"inherit"});
+execSync(`npx tsc src/modules/view-templates/category-map.ts src/modules/view-templates/vg-apply.ts src/modules/view-templates/view-templates-store.ts src/modules/revisions/model.ts src/modules/documentation/documentation-persistence.ts src/modules/views/plan-annotation-geometry.ts --outDir ${out} --module commonjs --target es2020 --skipLibCheck --ignoreDeprecations 5.0`,{stdio:"inherit"});
 // In-memory localStorage so the stores exercise their real persist/load
 // path in node instead of warning on every write.
 globalThis.localStorage={_m:new Map(),getItem(k){return this._m.has(k)?this._m.get(k):null},setItem(k,v){this._m.set(k,String(v))},removeItem(k){this._m.delete(k)},clear(){this._m.clear()}};
@@ -203,5 +203,56 @@ t("normalizeRevisionRecord/Cloud reject hostile shapes",()=>{
   assert.strictEqual(docMod.normalizeRevisionCloud({id:"c",revisionId:"r",points:[[0,0],[1,0]]}),null);
   assert.strictEqual(docMod.normalizeRevisionCloud({id:"c",revisionId:"r",points:[[0,0],[1,0],[0,Infinity]]}),null);
   assert.strictEqual(docMod.normalizeRevisionCloud({id:"c",revisionId:"r",points:[[0,0],[2,0],[0,2]]}).viewId,null);
+});
+
+// ── per-category annotation visibility (Batch 0b fix 4) ─────────────────
+const typesMod=require(path.join(out,"modules/view-templates/types.js"));
+const planAnno=require(path.join(out,"modules/views/plan-annotation-geometry.js"));
+
+t("annotation categories include Sections + RevisionClouds in the Annotation group",()=>{
+  const ann=typesMod.STANDARD_CATEGORIES.filter((c)=>c.group==="Annotation").map((c)=>c.id);
+  assert.deepStrictEqual(ann,["Grids","Levels","Dimensions","Tags","TextNotes","DetailItems","Sections","RevisionClouds"]);
+  assert.deepStrictEqual(typesMod.ANNOTATION_CATEGORIES,ann);
+});
+t("annotationCategoryVisible truth table: master AND category, absent = visible",()=>{
+  const v=baseVg();
+  // master on, no override
+  assert.strictEqual(vgApply.annotationCategoryVisible(v,"Dimensions"),true);
+  // master on, category explicitly visible / hidden
+  v.categoryOverrides.Dimensions={visible:true,halftone:false,transparent:false};
+  assert.strictEqual(vgApply.annotationCategoryVisible(v,"Dimensions"),true);
+  v.categoryOverrides.Dimensions.visible=false;
+  assert.strictEqual(vgApply.annotationCategoryVisible(v,"Dimensions"),false);
+  // hiding one category leaves the others alone
+  assert.strictEqual(vgApply.annotationCategoryVisible(v,"Tags"),true);
+  // master off gates everything, even an explicitly visible category
+  v.showAnnotations=false;
+  v.categoryOverrides.Tags={visible:true,halftone:false,transparent:false};
+  assert.strictEqual(vgApply.annotationCategoryVisible(v,"Tags"),false);
+  assert.strictEqual(vgApply.annotationCategoryVisible(v,"Grids"),false);
+  assert.strictEqual(vgApply.annotationCategoryVisible(v,"RevisionClouds"),false);
+  // master back on restores per-category answers (no stale state)
+  v.showAnnotations=true;
+  assert.strictEqual(vgApply.annotationCategoryVisible(v,"Tags"),true);
+  assert.strictEqual(vgApply.annotationCategoryVisible(v,"Dimensions"),false);
+});
+t("planAnnotationEntities predicate gates each kind independently",()=>{
+  const set={
+    dims:[{style:"aligned",x1:0,z1:0,x2:4,z2:0,label:"4000"}],
+    tags:[{x:1,z:1,text:"D1"}],
+    notes:[{x:2,z:2,text:"note"}],
+    callouts:[{start:[0,3],end:[4,3],label:"A",direction:"left"}],
+  };
+  const texts=(ents)=>ents.filter((e)=>e.kind==="text").map((e)=>e.text);
+  // default: everything draws
+  assert.deepStrictEqual(texts(planAnno.planAnnotationEntities(set,"v1",100,[])).sort(),["4000","A","D1","note"]);
+  // each kind off removes only its own entities
+  const without=(kind)=>texts(planAnno.planAnnotationEntities(set,"v1",100,[],(k)=>k!==kind));
+  assert.ok(!without("dimensions").includes("4000")&&without("dimensions").includes("D1"));
+  assert.ok(!without("tags").includes("D1")&&without("tags").includes("note"));
+  assert.ok(!without("notes").includes("note")&&without("notes").includes("A"));
+  assert.ok(!without("callouts").includes("A")&&without("callouts").includes("4000"));
+  // all off: nothing at all
+  assert.strictEqual(planAnno.planAnnotationEntities(set,"v1",100,[],()=>false).length,0);
 });
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`);process.exit(fail?1:0);

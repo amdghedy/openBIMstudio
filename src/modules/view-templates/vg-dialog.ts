@@ -155,6 +155,10 @@ function injectCss(): void {
 #obs-vg-dialog .vg-hint {
   font-size: 11px; color: ${TOKENS.TextMutedBrush}; margin-top: 4px;
 }
+#obs-vg-dialog td.vg-dead { opacity: 0.45; }
+#obs-vg-dialog td.vg-dead input, #obs-vg-dialog td.vg-dead select, #obs-vg-dialog td.vg-dead button {
+  cursor: not-allowed;
+}
 `;
   document.head.appendChild(s);
 }
@@ -207,7 +211,14 @@ function weightOptions(cur: number | null | undefined): string {
   return html;
 }
 
-function renderCategoryTable(groups: string[]): string {
+function renderCategoryTable(groups: string[], annotation = false): string {
+  // Annotation rows: only Visibility is read by any renderer today.
+  // Halftone / transparent / colour / weight / cut stay visible but
+  // disabled with the reason on hover, instead of silently doing nothing.
+  const dead = annotation
+    ? ' class="vg-dead" title="Not applied to annotation categories yet — only Visibility takes effect"'
+    : "";
+  const dis = annotation ? " disabled" : "";
   const byGroup = new Map<string, typeof STANDARD_CATEGORIES>();
   for (const c of STANDARD_CATEGORIES) {
     if (!groups.includes(c.group)) continue;
@@ -232,18 +243,18 @@ function renderCategoryTable(groups: string[]): string {
       html += `<tr data-cat="${c.id}">
         <td><input class="vg-check" type="checkbox" data-field="visible" ${ov.visible ? "checked" : ""}/></td>
         <td>${c.label}</td>
-        <td><input class="vg-check" type="checkbox" data-field="halftone" ${ov.halftone ? "checked" : ""}/></td>
-        <td><input class="vg-check" type="checkbox" data-field="transparent" ${ov.transparent ? "checked" : ""}/></td>
-        <td>
-          <input class="vg-color" type="color" data-field="lineColor" value="${ov.lineColor ?? "#111827"}" title="Projection line colour"/>
-          <button class="vg-clear" type="button" data-clear="lineColor" title="Use the view default">x</button>
+        <td${dead}><input class="vg-check" type="checkbox" data-field="halftone" ${ov.halftone ? "checked" : ""}${dis}/></td>
+        <td${dead}><input class="vg-check" type="checkbox" data-field="transparent" ${ov.transparent ? "checked" : ""}${dis}/></td>
+        <td${dead}>
+          <input class="vg-color" type="color" data-field="lineColor" value="${ov.lineColor ?? "#111827"}" title="Projection line colour"${dis}/>
+          <button class="vg-clear" type="button" data-clear="lineColor" title="Use the view default"${dis}>x</button>
         </td>
-        <td>
-          <input class="vg-color" type="color" data-field="surfaceColor" value="${ov.surfaceColor ?? "#e5e7eb"}" title="Surface colour"/>
-          <button class="vg-clear" type="button" data-clear="surfaceColor" title="Use the view default">x</button>
+        <td${dead}>
+          <input class="vg-color" type="color" data-field="surfaceColor" value="${ov.surfaceColor ?? "#e5e7eb"}" title="Surface colour"${dis}/>
+          <button class="vg-clear" type="button" data-clear="surfaceColor" title="Use the view default"${dis}>x</button>
         </td>
-        <td><select class="vg-weight" data-field="lineWeight">${weightOptions(ov.lineWeight)}</select></td>
-        <td><select class="vg-cut" data-field="cut" title="What the view does where the cut plane meets this category">${cutOptions(ov.cut)}</select></td>
+        <td${dead}><select class="vg-weight" data-field="lineWeight"${dis}>${weightOptions(ov.lineWeight)}</select></td>
+        <td${dead}><select class="vg-cut" data-field="cut" title="What the view does where the cut plane meets this category"${dis}>${cutOptions(ov.cut)}</select></td>
       </tr>`;
     }
     html += `</tbody></table>`;
@@ -312,6 +323,7 @@ function renderOptionsTab(): string {
       <div class="vg-row">
         <label>Show Annotations</label>
         <input class="vg-check" type="checkbox" data-opt="showAnnotations" ${draftVg.showAnnotations ? "checked" : ""}/>
+        <span class="vg-hint">Master switch: off gates all annotation categories, whatever the Annotation tab says.</span>
       </div>
     </div>`;
 }
@@ -340,7 +352,12 @@ function renderBody(): void {
   if (activeTab === "model") {
     tabContent = renderCategoryTable(["Architecture", "Structure", "MEP", "Spatial", "Model"]);
   } else if (activeTab === "annotation") {
-    tabContent = renderCategoryTable(["Annotation"]);
+    tabContent =
+      `<div class="vg-hint" style="margin-bottom:8px">Visibility is per category. ` +
+      `Show Annotations (Options tab) is the master switch: off hides every annotation category, ` +
+      `whatever these rows say. Halftone, colour, weight and cut do not apply to annotation ` +
+      `categories yet, so those columns are disabled.</div>` +
+      renderCategoryTable(["Annotation"], true);
   } else if (activeTab === "filters") {
     tabContent = renderFiltersTab();
   } else {

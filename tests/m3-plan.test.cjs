@@ -117,4 +117,76 @@ t("rooms: number, name and area stacked at the label point; boundaries optional;
   const noLp = run([], { rooms: [{ ...room, labelPoint: undefined }] }).symbols.filter((e) => e.kind === "text")[1];
   near(noLp.x, 3, 1e-9); near(noLp.z, 2, 1e-9);
 });
+
+// Per-view VG gating (Batch 0b fix 4): tagsVisible = Tags category,
+// roomsVisible = Rooms category, resolved by m3-register. PlanOptions
+// remains the second, global AND gate.
+t("VG Tags off: door marks + room tags removed, stair UP remains", () => {
+  const els = [wall("w", [0, 0], [8, 0]), door("d", "w"),
+    { id: "st", type: "stairs", params: { height: 3, thickness: 0.15, elevation: 0, start: [0, 2], end: [5, 2], width: 1.2 } }];
+  const room = { id: "r1", name: "Office", number: "101", area: 24, levelId: null, boundary: [{ x: 0, z: 0 }, { x: 6, z: 0 }, { x: 6, z: 4 }, { x: 0, z: 4 }], labelPoint: [3, 2] };
+  const on = run(els, { rooms: [room] });
+  assert.strictEqual(on.stats.doorTags, 1); assert.strictEqual(on.stats.roomsTagged, 1);
+  assert.ok(texts(on.symbols).includes("D1") && texts(on.symbols).includes("UP"));
+  const off = run(els, { rooms: [room], tagsVisible: false });
+  assert.strictEqual(off.stats.doorTags, 0, "door mark survived Tags off");
+  assert.strictEqual(off.stats.roomsTagged, 0, "room tag survived Tags off");
+  assert.ok(!texts(off.symbols).includes("D1") && !texts(off.symbols).includes("101"));
+  // The stair is model graphics, not annotation: symbol + UP stay, and
+  // the base geometry stays suppressed (no double-draw, no vanish).
+  assert.ok(texts(off.symbols).includes("UP"), "stair UP vanished with Tags off");
+  assert.strictEqual(off.stats.stairs, 1); assert.ok(off.suppressIds.has("st"));
+});
+t("VG Rooms off: boundaries + colour fill removed only, room tag stays", () => {
+  const room = { id: "r1", name: "Office", number: "101", area: 24, levelId: null, department: "Admin", boundary: [{ x: 0, z: 0 }, { x: 6, z: 0 }, { x: 6, z: 4 }, { x: 0, z: 4 }], labelPoint: [3, 2] };
+  const opts = { rooms: [room], options: { roomBoundaries: true, colorFill: true } };
+  const on = run([], opts);
+  assert.strictEqual(polys(on.symbols).length, 1, "boundary missing");
+  assert.strictEqual(on.under.length, 1, "colour fill missing");
+  assert.strictEqual(on.stats.roomsTagged, 1);
+  const off = run([], { ...opts, roomsVisible: false });
+  assert.strictEqual(polys(off.symbols).length, 0, "boundary survived Rooms off");
+  assert.strictEqual(off.under.length, 0, "colour fill survived Rooms off");
+  assert.strictEqual(off.stats.roomsTagged, 1, "room tag is Tags, not Rooms — it must stay");
+});
+// Colour fill end-to-end (live-proof bug B): the ribbon called a
+// non-existent ap.list() and never set PlanOptions.colorFill, and the
+// fill itself lazy-required area-plans/types inside try/catch, which
+// silently no-ops in the Vite bundle (require does not exist there)
+// while this CommonJS harness stayed green.
+t("colour fill: distinct department values get distinct colours in one batch", () => {
+  const mk = (id, dept, x) => ({ id, name: id, number: id, area: 24, levelId: null, department: dept,
+    boundary: [{ x, z: 0 }, { x: x + 6, z: 0 }, { x: x + 6, z: 4 }, { x, z: 4 }] });
+  const r = run([], { rooms: [mk("a", "Admin", 0), mk("b", "Sales", 10), mk("c", "Admin", 20)],
+    options: { colorFill: true, colorFillScheme: "by-department" } });
+  assert.strictEqual(r.under.length, 3, "one fill per room");
+  const colors = r.under.map((e) => e.fill.color);
+  assert.strictEqual(colors[0], colors[2], "same department, same colour");
+  assert.notStrictEqual(colors[0], colors[1], "different department, different colour (per-room calls made all rooms colour #1)");
+  assert.ok(r.under.every((e) => e.fill.opacity > 0 && e.fill.opacity < 1), "semi-transparent");
+  assert.strictEqual(run([], { rooms: [mk("a", "Admin", 0)] }).under.length, 0,
+    "fill off by default (PlanOptions.colorFill gate)");
+});
+t("colour fill wiring: static import (no require), ribbon calls the real API and enables the fill", () => {
+  const fs = require("fs"), path = require("path");
+  const root = path.join(__dirname, "..");
+  const m3 = fs.readFileSync(path.join(root, "src/modules/bim-gaps/m3-plan.ts"), "utf8");
+  assert.ok(m3.includes('import { generateColorFill, getScheme } from "../area-plans/types";'),
+    "area-plans/types statically imported so Vite bundles it");
+  const m3Code = m3.split("\n").filter((l) => !/^\s*(\/\/|\*)/.test(l)).join("\n");
+  assert.ok(!m3Code.includes("require("), "no lazy require left to silently fail in the browser");
+  const ribbon = fs.readFileSync(path.join(root, "src/shell/ribbon.ts"), "utf8");
+  const cf = ribbon.slice(ribbon.indexOf('"Color Fill"'), ribbon.indexOf('"Sun Settings"'))
+    .split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
+  assert.ok(cf.includes("ap.listSchemeOptions()"), "ribbon calls the service method that exists");
+  assert.ok(!cf.includes("ap.list()"), "the throwing ap.list() call is gone");
+  assert.ok(cf.includes('setPlanOption("colorFill", true)'), "ribbon actually enables PlanOptions.colorFill");
+  assert.ok(cf.includes('setPlanOption("colorFillScheme", choice)'), "chosen scheme persisted");
+  assert.ok(cf.includes("refreshViews()"), "views/sheets/workspace regenerated");
+  const svc = fs.readFileSync(path.join(root, "src/modules/area-plans/index.ts"), "utf8");
+  assert.ok(svc.includes("listSchemeOptions"), "service really exposes listSchemeOptions");
+  const reg = fs.readFileSync(path.join(root, "src/modules/bim-gaps/m3-register.ts"), "utf8");
+  assert.ok(reg.includes("department: r.department") && reg.includes("occupancy: r.occupancy"),
+    "roomsFor passes scheme inputs through (was stripped to name/number/boundary)");
+});
 console.log(`${passed} passed`);

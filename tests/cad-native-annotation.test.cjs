@@ -14,7 +14,7 @@
 //   2. Rotated-linear DIMENSION (no block) -> 2 extension lines, dim line,
 //      2 filled arrows, measurement text with the style's text height.
 //   3. Aligned DIMENSION -> measurement along the true point distance.
-//   4. Radius / diameter DIMENSION -> R / ⌀ prefix, arrow on the curve.
+//   4. Radius / diameter DIMENSION -> R / Ø prefix, arrow on the curve.
 //   5. DIMENSION with an anonymous block still expands the block (no double draw).
 //   6. LEADER: arrowhead triangle + inline text; no arrow when flag 71 = 0.
 //   7. cad-viewer draws real text down to 0.75 px (drift guard).
@@ -96,7 +96,7 @@ t("aligned DIMENSION measures the true point distance", () => {
   assert.ok(!d.skipped?.DIMENSION);
 });
 
-t("radius / diameter DIMENSION get R / ⌀ text and an arrow on the curve", () => {
+t("radius / diameter DIMENSION get R / Ø text and an arrow on the curve", () => {
   const rad = parseDxf(file({ tables: DIMSTYLE_TABLE, ents: D(
     "0", "DIMENSION", "8", "DIM", "70", "4", "3", "ISO-25",
     "10", "0", "20", "0", "15", "25", "25", "0", "40", "10",
@@ -112,7 +112,7 @@ t("radius / diameter DIMENSION get R / ⌀ text and an arrow on the curve", () =
   ) }));
   const dt = dia.entities.find((e) => e.type === "TEXT");
   assert.ok(dt, "diameter text missing");
-  assert.strictEqual(dt.value, "⌀50.00");
+  assert.strictEqual(dt.value, "Ø50.00");
   assert.strictEqual(dia.entities.filter((e) => e.type === "LINE").length, 1);
 });
 

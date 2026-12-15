@@ -71,6 +71,7 @@ import { toggleCostPanel, isCostPanelVisible, recalculateTakeoff, exportCostCsv 
 import { toggleIdsPanel, isIdsPanelVisible } from "../features/ids-panel";
 import { toggleModelTreePanel, isModelTreePanelVisible } from "../features/model-tree-panel";
 import { togglePlanView, isPlanViewVisible } from "../features/plan-view-panel";
+import { getPlanOptions, setPlanOption, refreshViews } from "../modules/bim-gaps/m3-register";
 import {
   toggleOptionsBar, isOptionsBarVisible,
   toggleContextualBar, isContextualBarVisible,
@@ -1706,17 +1707,28 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       b("system", "Color Fill", safe(async () => {
         const ap = (ctx.features as any).areaPlans;
         if (!ap) { toast("Area plans module not loaded", "warn"); return; }
-        const schemes = ap.list();
+        // The area-plans service exposes listSchemeOptions() — this
+        // called a non-existent ap.list() and threw on every click.
+        const schemes = ap.listSchemeOptions() as Array<{ id: string; label: string }>;
+        if (!schemes.length) { toast("No color fill schemes available", "warn"); return; }
+        const current = getPlanOptions().colorFillScheme;
         const { pickFromList } = await import("../features/form-modal");
         const choice = await pickFromList(
           "Color Fill Scheme",
           "Color rooms by which scheme?",
-          schemes.map((s: any) => ({ value: s.id, label: s.label })),
-          "by-department",
+          schemes.map((s) => ({ value: s.id, label: s.label })),
+          schemes.some((s) => s.id === current) ? current : "by-department",
         );
         if (!choice) return;
+        // Actually enable the fill: PlanOptions.colorFill is the gate
+        // planExtras reads (Views panel, sheets and Plan Workspace all
+        // render through it); picking a scheme alone drew nothing.
+        setPlanOption("colorFillScheme", choice);
+        setPlanOption("colorFill", true);
+        await refreshViews();
         if (!isPlanViewVisible()) togglePlanView();
-        toast(`Color fill enabled: ${choice}. Open Plan View to see rooms colored.`, "success");
+        const label = schemes.find((s) => s.id === choice)?.label ?? choice;
+        toast(`Color fill enabled: ${label}. Rooms are colored in plan views.`, "success");
       }, "Color fill"), { title: "Color fill plan — color rooms by department/occupancy/area type" }),
       b("sun", "Sun Settings", safe(async () => {
         const sun = (ctx.features as any).sun;
@@ -2023,7 +2035,7 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       // all call setTool("tag").
       b("material-tag", "Material", safe(() => {
         const pv = (ctx.features as any).planView;
-        if (pv?.isVisible?.()) { pv.setTool?.("tag-material"); return; }
+        if (pv?.isVisible?.()) { pv.setTool?.("material-tag"); return; }
         openFamilyLibrary();
         toast("Material tags — assign from materials library", "info");
       }, "Material tag")),

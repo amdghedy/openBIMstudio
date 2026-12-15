@@ -78,7 +78,7 @@ export async function sceneForView(viewId: string): Promise<Scene2D> {
   else if (v.kind === "section") scene = await generateSectionScene(v);
   else if (v.kind === "elevation") scene = await generateElevationScene(v);
   else scene = emptyScene();
-  const ann = buildAnnotationLayer(v.id, v.scale);
+  const ann = buildAnnotationLayer(v.id, v.scale, undefined, { fallbackTemplateId: v.templateId ?? null });
   scene.layers.annotation = ann.entities;
   return scene;
 }

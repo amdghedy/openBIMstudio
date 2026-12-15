@@ -119,10 +119,14 @@ const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 
 const norm360 = (d: number): number => ((d % 360) + 360) % 360;
 
-/** Text prefix for a dimension mode (AutoCAD DIMPOST R / ⌀ equivalents). */
+/** Text prefix for a dimension mode (AutoCAD DIMPOST R / Ø equivalents).
+ *  Ø is U+00D8 (WinAnsi-safe), not ⌀ U+2300, which the bundled PDF font
+ *  cannot print. Arc length takes ASCII "ARC" for the same reason (⌒
+ *  U+2312 would print as a box); callers add the separating space. */
 export function dimPrefix(mode: DimMode): string {
   if (mode === "radial") return "R";
-  if (mode === "diameter") return "\u2300";
+  if (mode === "diameter") return "Ø";
+  if (mode === "arclen") return "ARC";
   return "";
 }
 

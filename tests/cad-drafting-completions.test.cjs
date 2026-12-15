@@ -29,7 +29,8 @@ try {
 
   // ── dimPrefix / formatAngleMeasurement ──
   assert.strictEqual(sys.dimPrefix("radial"), "R");
-  assert.strictEqual(sys.dimPrefix("diameter"), "\u2300");
+  assert.strictEqual(sys.dimPrefix("diameter"), "Ø");
+  assert.strictEqual(sys.dimPrefix("arclen"), "ARC");
   assert.strictEqual(sys.dimPrefix("linear"), "");
   assert.strictEqual(sys.dimPrefix("angular"), "");
   assert.strictEqual(sys.formatAngleMeasurement(90, style), "90.00\u00B0");

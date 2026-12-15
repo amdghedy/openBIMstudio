@@ -153,7 +153,11 @@ export function deleteAnnotation(ref: AnnotationRef): boolean {
   if (selection && selection.kind === ref.kind && selection.id === ref.id) {
     selection = null;
   }
-  saveToLocalStorage();
+  // No localStorage write here: the snapshot under STORAGE_KEY is global
+  // (not per-project) and nothing reads it back — project persistence
+  // (serializeAll/deserializeAll via projects.ts) is the record. The old
+  // saveToLocalStorage() call only maintained an orphan snapshot that a
+  // future boot could have resurrected into the wrong project.
   emit();
   return true;
 }
@@ -163,6 +167,14 @@ function removeNoteById(viewId: string, id: string): void {
   setNotes(viewId, arr);
 }
 
+/**
+ * Deliberately NOT wired (Batch 0b fix 5): annotations already persist
+ * inside the project file, while this localStorage snapshot is global
+ * across projects and emit coverage is incomplete (the annotation
+ * mutators are silent), so booting it would resurrect another project's
+ * annotations into the open one. Do not call without making the
+ * snapshot per-project first.
+ */
 export function bootAnnotationStore(): void {
   if (booted) return;
   booted = true;

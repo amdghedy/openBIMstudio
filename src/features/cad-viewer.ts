@@ -1815,13 +1815,15 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   function dimTextFor(rec: DIM.DimRecord, style: DIM.DimStyle): string {
     if (rec.mode === "angular") return DIM.formatAngleMeasurement(DIM.measureRecord(rec), style);
     const prefix = DIM.dimPrefix(rec.mode);
-    if (!doc) return prefix + DIM.formatMeasurement(DIM.measureRecord(rec), style);
+    // R / Ø attach directly to the number; the word prefix needs its space.
+    const head = prefix === "ARC" ? "ARC " : prefix;
+    if (!doc) return head + DIM.formatMeasurement(DIM.measureRecord(rec), style);
     const measured = DIM.measureRecord(rec);
     const value = M.convertLength(measured * scaleCal, doc.units, du);
     const label = DIM.formatMeasurement(value, style);
     const unit = M.unitLabel(doc.units, du);
     // A style suffix is the user's explicit unit statement — don't double it.
-    return prefix + (unit === "units" || style.suffix ? label : label + " " + unit);
+    return head + (unit === "units" || style.suffix ? label : label + " " + unit);
   }
   /** Registers a record and returns its tagged entities (caller commits). */
   function commitDimRecord(rec: DIM.DimRecord): DxfEntity[] {
@@ -4094,7 +4096,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         c.strokeStyle = "#ef4444";
         c.fillStyle = "#ef4444";
       } else if (m.kind === "dimdia" && m.pts.length >= 2) {
-        // Diameter dimension: full diameter line through the center + ⌀ label
+        // Diameter dimension: full diameter line through the center + Ø label
         const c0 = M.worldToScreen(v, m.pts[0].x, m.pts[0].y);
         const e1 = M.worldToScreen(v, m.pts[1].x, m.pts[1].y);
         const ex = e1.x - c0.x,

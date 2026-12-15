@@ -17,6 +17,9 @@ import { snapping } from "../features/snapping";
 import { gizmo, type GizmoMode } from "../features/gizmo";
 import { shortcuts } from "../features/shortcuts";
 import { accuDraw } from "../features/accudraw";
+import {
+  annotationDeleteClaimed, deleteSelectedAnnotation,
+} from "../modules/views/annotation-interactions";
 
 import { saveProject, createProject, getCurrentProject } from "../modules/projects/projects";
 import { pickAndImport } from "../features/file-interop";
@@ -202,6 +205,23 @@ export function registerDefaultShortcuts(): void {
         );
       } catch { /* */ }
     },
+  });
+  // Views-panel annotation Delete/Backspace, registered BEFORE
+  // delete-selection: matchExact returns the first shortcut whose
+  // `when` passes, so while the panel is active with an annotation
+  // selected the annotation is deleted (and the registry's
+  // stopImmediatePropagation keeps the element path from also
+  // firing); otherwise the claim fails and delete-selection below
+  // behaves exactly as before (Plan Workspace, 3D, no selection).
+  shortcuts.register({
+    id: "delete-annotation", label: "Delete selected annotation", keys: "delete", category: "edit",
+    when: annotationDeleteClaimed,
+    handler: () => { deleteSelectedAnnotation(); },
+  });
+  shortcuts.register({
+    id: "delete-annotation-backspace", label: "Delete selected annotation", keys: "backspace", category: "edit",
+    when: annotationDeleteClaimed,
+    handler: () => { deleteSelectedAnnotation(); },
   });
   shortcuts.register({
     id: "delete-selection", label: "Delete selection", keys: "delete", category: "edit",

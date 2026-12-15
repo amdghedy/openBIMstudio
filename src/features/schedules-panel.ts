@@ -61,6 +61,7 @@ import { promptLine } from "./form-modal";
 import { fmtDateTime, fmtTime } from "../core/region";
 import { units } from "../core/units";
 import { formatScheduleValue, scheduleHeaderText, scheduleUnitsFromConfig } from "../modules/schedules/schedule-display";
+import { nextSortForColumn, primarySortKey } from "../modules/schedules/schedule-sort";
 
 /* ═════════════════════════════════════════════════════════════════════════
    State
@@ -75,8 +76,6 @@ let currentDefinition: ScheduleDefinition = cloneTemplate(
   getTemplate("tpl-qto") ?? BUILT_IN_TEMPLATES[0],
 );
 let currentRun: ScheduleRun | null = null;
-let sortKey: string | null = null;
-let sortDir: 1 | -1 = 1;
 let visibleColumns = new Set<string>();
 let running = false;
 let cancelHandle: { cancelled: boolean } | null = null;
@@ -544,6 +543,9 @@ function renderTable(): void {
   const headRow = document.createElement("tr");
   headRow.style.cssText = "background:var(--bg-surface,#12141b)";
 
+  // The arrow derives from the definition's sort keys — the same keys the
+  // generator sorts by — so it always describes the actual row order.
+  const primarySort = primarySortKey(currentDefinition);
   for (const col of cols) {
     const th = document.createElement("th");
     th.style.cssText =
@@ -551,17 +553,24 @@ function renderTable(): void {
       "color:var(--text-secondary,#a0a6b5);text-transform:uppercase;letter-spacing:0.5px;" +
       "border-bottom:1px solid var(--border-default,#2a2e3a);cursor:pointer;white-space:nowrap;" +
       `width:${col.width ?? 120}px`;
-    const arrow = sortKey === col.key ? (sortDir === 1 ? " ▲" : " ▼") : "";
+    const arrow =
+      primarySort?.key === col.key ? (primarySort.dir === "asc" ? " ▲" : " ▼") : "";
     const fn = col.format === "formula" ? " ƒ" : "";
     th.textContent = scheduleHeaderText(col, scheduleUnitsFromConfig(units.getConfig())) + fn + arrow;
-    if (col.help) th.title = col.help;
+    th.title = col.help ?? `Sort by ${col.header}`;
     th.onclick = () => {
-      if (sortKey === col.key) sortDir = sortDir === 1 ? -1 : 1;
-      else {
-        sortKey = col.key;
-        sortDir = 1;
+      // Sorting is part of the definition (Revit Sorting/Grouping): write
+      // it there and regenerate, like the grouping chips. Reordering the
+      // rendered rows here would shred interleaved group/subtotal rows.
+      const next = nextSortForColumn(currentDefinition, col.key);
+      currentDefinition.sortKeys = [next];
+      currentDefinition.sortBy = col.key;
+      // A saved schedule placed on a sheet re-runs its stored definition,
+      // so persist the new order or the sheet would print a different one.
+      if (listSavedSchedules().some((s) => s.id === currentDefinition.id)) {
+        saveSchedule(currentDefinition);
       }
-      renderTable();
+      void regenerate();
     };
     headRow.appendChild(th);
   }
@@ -771,8 +780,6 @@ async function regenerate(): Promise<void> {
     if (cancelHandle.cancelled) return;
     currentRun = run;
     lastRunAuthored = authoredSignal();
-    sortKey = currentDefinition.sortBy ?? null;
-    sortDir = 1;
     currentDiff = null;
     renderTable();
     renderFooter();
