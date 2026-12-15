@@ -1,0 +1,260 @@
+#!/usr/bin/env node
+/**
+ * Batch 0c — panels honesty: no command may claim success and do nothing.
+ *
+ * Pins, per surface:
+ *  1. Detail / drafting / legend / stored-3d views have no generator and
+ *     render empty everywhere, so no creation menu/dropdown offers them;
+ *     existing saved views of those kinds still list (and open empty).
+ *  2. Project Browser Duplicate of a stored view is labelled
+ *     "Duplicate view (no annotations)" — the copy drops view-bound
+ *     annotations.
+ *  3. VG Detail Level is disabled (no renderer reads it); category
+ *     Transparent is labelled 3D-only, and the resolver carries it.
+ *  4. Batch Plot seeds identity from the current project, invents none in
+ *     fallbacks, plots schedule viewports, and refuses an empty plot.
+ *  5. Project template notes admit the choice is a label only.
+ *  6. Schedules panel wires export/import to the store, honestly.
+ *  7. View Tools Manager can apply/remove a scope box on plan views.
+ *  8. Titleblock dialog says the edit applies to all sheets sharing it.
+ *
+ * Behavioural where the module is pure (menu/tree model, VG resolver,
+ * schedule store — compiled with tsc and executed), static pins for the
+ * DOM panels, in the house style.
+ */
+const { execSync } = require("child_process");
+const fs = require("fs"), path = require("path"), assert = require("assert");
+const os = require("os");
+
+const ROOT = path.join(__dirname, "..");
+let pass = 0, fail = 0;
+const t = (name, fn) => {
+  try { fn(); pass++; console.log("  PASS " + name); }
+  catch (e) { fail++; console.log("  FAIL " + name + ": " + e.message); }
+};
+const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
+
+/* ── Compile the pure modules and execute them ────────────────────────── */
+const OUT = fs.mkdtempSync(path.join(os.tmpdir(), "batch0c-"));
+process.on("exit", () => { try { fs.rmSync(OUT, { recursive: true, force: true }); } catch { /* best effort */ } });
+fs.writeFileSync(path.join(OUT, "package.json"), JSON.stringify({ type: "commonjs" }));
+execSync(
+  `npx tsc src/features/project-browser-menu.ts src/features/project-browser-tree.ts ` +
+  `src/modules/view-templates/vg-apply.ts src/modules/schedules/schedule-store.ts ` +
+  `--outDir "${OUT}" --module commonjs --target es2020 --moduleResolution node --skipLibCheck`,
+  { cwd: ROOT, stdio: "pipe" },
+);
+const findJs = (name) => {
+  const hits = [];
+  const walk = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name === name) hits.push(p);
+    }
+  };
+  walk(OUT);
+  assert.strictEqual(hits.length, 1, `compiled ${name} not found uniquely`);
+  return hits[0];
+};
+const { menuItemsForNode } = require(findJs("project-browser-menu.js"));
+const tree = require(findJs("project-browser-tree.js"));
+const vg = require(findJs("vg-apply.js"));
+
+// schedule-store persists to localStorage; stub it before requiring.
+const store = new Map();
+global.localStorage = {
+  getItem: (k) => (store.has(k) ? store.get(k) : null),
+  setItem: (k, v) => store.set(k, String(v)),
+  removeItem: (k) => store.delete(k),
+};
+const schedules = require(findJs("schedule-store.js"));
+
+const node = (kind, id, label, meta) => ({ id, kind, label, icon: "·", ...(meta ? { meta } : {}) });
+const ids = (items) => (items ?? []).map((i) => i.id);
+
+/* ── 1. Empty view kinds are not creatable ────────────────────────────── */
+t("creation menus offer no New View for detail / drafting / legend / stored-3d groups", () => {
+  for (const [id, label] of [
+    ["views-detail", "Detail Views"],
+    ["views-drafting", "Drafting Views"],
+    ["views-legend", "Legends"],
+    ["views-3d", "3D Views"],
+  ]) {
+    const items = menuItemsForNode(node("view-group", id, label));
+    assert.ok(!ids(items).includes("new-view"), `${label} must not offer creation`);
+  }
+  assert.deepStrictEqual(
+    [...tree.NON_CREATABLE_VIEW_KINDS].sort(),
+    ["3d", "detail", "drafting", "legend"],
+  );
+});
+
+t("creatable kinds still offer New View (plan / rcp / section / elevation)", () => {
+  for (const [id, label] of [
+    ["views-plan", "Floor Plans"],
+    ["views-rcp", "Ceiling Plans"],
+    ["views-section", "Sections"],
+    ["views-elevation", "Elevations"],
+  ]) {
+    assert.ok(ids(menuItemsForNode(node("view-group", id, label))).includes("new-view"), label);
+  }
+});
+
+t("existing saved views of empty kinds still list in the tree (open-empty, not vanished)", () => {
+  const built = tree.buildProjectBrowserTree({
+    links: [], savedViews: [], sheets: [], materials: [], families: [],
+    groups: [], phases: [],
+    views: [
+      { id: "d1", kind: "detail", name: "Old Detail" },
+      { id: "l1", kind: "legend", name: "Old Legend" },
+      { id: "t1", kind: "3d", name: "Old 3D" },
+    ],
+  });
+  const views = built.find((n) => n.id === "views");
+  const groupIds = views.children.map((n) => n.id);
+  for (const g of ["views-detail", "views-legend", "views-3d"]) {
+    assert.ok(groupIds.includes(g), `${g} subgroup must still render for existing views`);
+  }
+  const detail = views.children.find((n) => n.id === "views-detail");
+  assert.deepStrictEqual(detail.children.map((n) => n.label), ["Old Detail"]);
+});
+
+t("Views panel dropdown creates only kinds with a generator", () => {
+  const src = read("src/features/views-panel.ts");
+  const m = src.match(/const kinds: ViewKind\[\] = \[([^\]]+)\]/);
+  assert.ok(m, "kinds array not found");
+  assert.strictEqual(m[1].replace(/\s+/g, ""), '"plan","rcp","section","elevation"');
+  // The empty-state renderer for existing views stays.
+  assert.ok(/else scene = emptyScene\(\);/.test(src), "empty-state render must remain");
+});
+
+t("Project Browser create action itself refuses empty kinds (defence in depth)", () => {
+  const src = read("src/features/project-browser.ts");
+  assert.ok(/NON_CREATABLE_VIEW_KINDS\.includes\(kind\)/.test(src));
+  assert.ok(/would open blank/.test(src), "refusal must explain why");
+});
+
+/* ── 2. Duplicate label ───────────────────────────────────────────────── */
+t("stored-view Duplicate is labelled '(no annotations)'; other leaves stay plain", () => {
+  const viewItems = menuItemsForNode(node("view-def", "viewdef-p1", "Level 0 Plan", { viewId: "p1" }));
+  assert.strictEqual(viewItems.find((i) => i.id === "duplicate").label, "Duplicate view (no annotations)");
+  const sheetItems = menuItemsForNode(node("sheet", "sheet-s1", "A-101", { sheetId: "s1" }));
+  assert.strictEqual(sheetItems.find((i) => i.id === "duplicate").label, "Duplicate");
+  const src = read("src/features/project-browser.ts");
+  assert.ok(/annotations not copied/.test(src), "duplicate toast must say annotations were not copied");
+});
+
+/* ── 3. VG dialog honesty ─────────────────────────────────────────────── */
+t("VG Detail Level select is disabled with the reason", () => {
+  const src = read("src/modules/view-templates/vg-dialog.ts");
+  assert.ok(/<select data-opt="detailLevel" disabled/.test(src), "detail level must be disabled");
+  assert.ok(/Detail level is not applied by any renderer yet/.test(src));
+});
+
+t("category Transparent is labelled 3D-only in the VG dialog", () => {
+  const src = read("src/modules/view-templates/vg-dialog.ts");
+  assert.ok(src.includes('title="3D only — 2D transparency not yet rendered"'));
+});
+
+t("VG resolver carries category transparency (3D filter consumes it; 2D does not yet)", () => {
+  const state = {
+    categoryOverrides: { Walls: { visible: true, halftone: false, transparent: true } },
+    filters: [], showAnnotations: true, showModel: true,
+    detailLevel: "medium", modelDisplay: "hiddenLine",
+  };
+  const r = vg.resolveElementVisibility({ id: "w1", type: "wall" }, state);
+  assert.strictEqual(r.visible, true);
+  assert.strictEqual(r.transparent, true, "category transparent must not be dropped by the resolver");
+});
+
+/* ── 4. Batch Plot honesty ────────────────────────────────────────────── */
+t("batch plot defaults contain no invented identity", () => {
+  const panel = read("src/features/batch-plot-panel.ts");
+  const plotter = read("src/modules/export/batch-plotter.ts");
+  for (const invented of [
+    "OpenBIM Headquarters Project", "Ministry of Infrastructure",
+    "Architecture &amp; Structure", "BIM Engineering Dept",
+    "OPENBIM ARCHITECTURAL PROJECT", "ENTERPRISE CLIENT", "BIM Dept",
+    "GENERAL ARCHITECTURE", "APPROVED FOR ISSUE", "REV: P01", '"P01"',
+  ]) {
+    assert.ok(!panel.includes(invented), `panel still invents: ${invented}`);
+    assert.ok(!plotter.includes(invented), `plotter still invents: ${invented}`);
+  }
+});
+
+t("batch plot panel seeds identity from the current project", () => {
+  const panel = read("src/features/batch-plot-panel.ts");
+  assert.ok(/getCurrentProject\(\)/.test(panel));
+  assert.ok(/seedProjectName = project\?\.name/.test(panel));
+  assert.ok(/seedClientName = project\?\.client/.test(panel));
+  assert.ok(panel.includes('value="${esc(seedProjectName)}"'));
+  assert.ok(panel.includes('value="${esc(seedClientName)}"'));
+});
+
+t("batch plotter dispatches schedule viewports to the schedule generator", () => {
+  const plotter = read("src/modules/export/batch-plotter.ts");
+  assert.ok(/import \{ generateScheduleScene \}/.test(plotter));
+  assert.ok(/v\.kind === "schedule"\) scene = await generateScheduleScene\(v\)/.test(plotter));
+});
+
+t("empty batch plot is blocked honestly in panel and plotter", () => {
+  const panel = read("src/features/batch-plot-panel.ts");
+  assert.ok(/Nothing to plot: this project has no sheets/.test(panel));
+  assert.ok(/sheetIds: selectedIds,/.test(panel), "panel must pass the explicit selection, not undefined=all");
+  const plotter = read("src/modules/export/batch-plotter.ts");
+  assert.ok(/options\.sheetIds !== undefined/.test(plotter), "explicit empty selection must be honoured");
+  assert.ok(/throw new Error\(\s*"Nothing to plot:/.test(plotter));
+});
+
+/* ── 5. Project template notes ────────────────────────────────────────── */
+t("project template notes admit the choice is a label only", () => {
+  const src = read("src/shell/home-screen.ts");
+  const block = src.match(/const TEMPLATE_LABELS[\s\S]*?\n\};/);
+  assert.ok(block, "TEMPLATE_LABELS not found");
+  const notes = [...block[0].matchAll(/note: "([^"]+)"/g)].map((m) => m[1]);
+  assert.strictEqual(notes.length, 5);
+  for (const note of notes) assert.ok(/^Label only/.test(note), `note must be honest: ${note}`);
+  assert.ok(!src.includes("Views, sheets, schedules and production"));
+});
+
+/* ── 6. Schedule export/import ────────────────────────────────────────── */
+t("schedules panel wires Export/Import to the store with honest outcomes", () => {
+  const src = read("src/features/schedules-panel.ts");
+  assert.ok(/exportSchedules,/.test(src) && /importSchedules,/.test(src), "store API must be imported");
+  assert.ok(/new Blob\(\[exportSchedules\(\)\]/.test(src), "Export downloads the store JSON");
+  assert.ok(/a\.download = "schedules\.json"/.test(src));
+  assert.ok(/No saved schedules to export/.test(src), "empty export must not claim success");
+  assert.ok(/input\.type = "file"/.test(src), "Import file-picks");
+  assert.ok(/const count = importSchedules\(text\)/.test(src));
+  assert.ok(/Import failed: no schedules imported/.test(src));
+  assert.ok(/Imported \$\{count\} schedule/.test(src));
+});
+
+t("schedule store import rejects junk and counts only real definitions", () => {
+  assert.strictEqual(schedules.importSchedules("not json"), 0);
+  assert.strictEqual(schedules.importSchedules('{"name":"x"}'), 0, "non-array imports nothing");
+  assert.strictEqual(schedules.importSchedules('[{"foo":1},{"name":"No columns"}]'), 0);
+  const good = JSON.stringify([{ id: "sch-t1", name: "Doors", category: "IfcDoor", levelName: null, columns: [] }]);
+  assert.strictEqual(schedules.importSchedules(good), 1);
+  assert.strictEqual(schedules.listSavedSchedules().length, 1);
+  assert.strictEqual(JSON.parse(schedules.exportSchedules())[0].name, "Doors");
+});
+
+/* ── 7. Scope box apply UI ────────────────────────────────────────────── */
+t("view-tools-manager calls applyToView / removeFromView from a plan-view picker", () => {
+  const src = read("src/features/view-tools-manager.ts");
+  assert.ok(/applyToView\(sb\.id, picker\.value\)/.test(src), "Apply must call the engine");
+  assert.ok(/removeFromView\(sb\.id, viewId\)/.test(src), "chip remove must call the engine");
+  assert.ok(/v\.kind === "plan" \|\| v\.kind === "rcp"/.test(src), "picker lists plan/ceiling-plan views");
+  assert.ok(/Apply to view:/.test(src));
+});
+
+/* ── 8. Titleblock label ──────────────────────────────────────────────── */
+t("titleblock dialog says the edit applies to all sheets sharing it", () => {
+  const src = read("src/features/sheets-2d-panel.ts");
+  assert.ok(/shared titleblock — applies to all sheets using it/.test(src));
+});
+
+console.log(`\nbatch0c-panels-honesty: ${pass} passed, ${fail} failed`);
+if (fail) process.exit(1);

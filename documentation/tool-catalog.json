@@ -1974,7 +1974,7 @@
     {
       "id": "clash.run",
       "name": "Run clash detection",
-      "discipline": "Coordination",
+      "discipline": "Clash",
       "module": "src/features/command-palette.ts",
       "status": "tested",
       "tests": [
@@ -2426,8 +2426,8 @@
     },
     {
       "id": "edit.delete",
-      "name": "Delete selected authored elements",
-      "discipline": "Edit",
+      "name": "Delete",
+      "discipline": "Modify",
       "module": "src/features/command-palette.ts",
       "status": "unverified",
       "tests": [],
@@ -3921,7 +3921,7 @@
     },
     {
       "id": "rg-autotag",
-      "name": "Tag all doors/windows/rooms",
+      "name": "Assign marks to doors/windows/columns/rooms",
       "discipline": "Documentation",
       "module": "src/modules/bim-gaps/critical-workflow-pack.ts",
       "status": "unverified",
@@ -3950,7 +3950,7 @@
       "id": "rg-ceiling",
       "name": "Ceiling: draw outline",
       "discipline": "Architecture",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "module": "src/modules/bim-gaps/bim-gaps-wiring.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -3959,7 +3959,7 @@
       "id": "rg-ceiling-walls",
       "name": "Ceiling: create from wall loops",
       "discipline": "Architecture",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "module": "src/modules/bim-gaps/bim-gaps-wiring.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -3968,7 +3968,7 @@
       "id": "rg-ceilings-rooms",
       "name": "Ceiling: place one in every room of this level",
       "discipline": "Architecture",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "module": "src/modules/bim-gaps/bim-gaps-wiring.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4040,7 +4040,7 @@
       "id": "rg-curtain-wall",
       "name": "Curtain wall: place",
       "discipline": "Architecture",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "module": "src/modules/bim-gaps/bim-gaps-wiring.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4076,16 +4076,7 @@
       "id": "rg-design-option",
       "name": "Design option: assign selection",
       "discipline": "Phasing",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
-    },
-    {
-      "id": "rg-details",
-      "name": "Details: seed catalog",
-      "discipline": "Documentation",
-      "module": "src/modules/bim-gaps/critical-workflow-pack-6.ts",
+      "module": "src/modules/bim-gaps/bim-gaps-wiring.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4130,7 +4121,7 @@
       "id": "rg-export-ifc2x3",
       "name": "Export: model to IFC2X3 (BIM 2020)",
       "discipline": "Export",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "module": "src/modules/bim-gaps/bim-gaps-wiring.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4139,7 +4130,7 @@
       "id": "rg-export-ifc4",
       "name": "Export: model to IFC4",
       "discipline": "Export",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "module": "src/modules/bim-gaps/bim-gaps-wiring.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4155,7 +4146,7 @@
     },
     {
       "id": "rg-families",
-      "name": "Families: load built-in catalog",
+      "name": "Families: library status",
       "discipline": "Families",
       "module": "src/modules/bim-gaps/critical-workflow-pack-6.ts",
       "status": "unverified",
@@ -4172,28 +4163,10 @@
       "verifiedScenarios": []
     },
     {
-      "id": "rg-filled",
-      "name": "Filled region: from room/slab",
-      "discipline": "Documentation",
-      "module": "src/modules/bim-gaps/critical-workflow-pack-7.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
-    },
-    {
-      "id": "rg-filter-doors",
-      "name": "View filter: emphasize doors",
-      "discipline": "View",
-      "module": "src/modules/bim-gaps/critical-workflow-pack-4.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
-    },
-    {
       "id": "rg-floor-walls",
       "name": "Floor: create from wall loops",
       "discipline": "Architecture",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "module": "src/modules/bim-gaps/bim-gaps-wiring.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4220,7 +4193,7 @@
       "id": "rg-georef",
       "name": "Project: set coordinate system (IFC georeference)",
       "discipline": "Export",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "module": "src/modules/gis/point-pick-mode.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4229,7 +4202,7 @@
       "id": "rg-gis-base-survey",
       "name": "GIS: set project base point & survey point",
       "discipline": "Export",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "module": "src/modules/gis/point-pick-mode.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4238,16 +4211,7 @@
       "id": "rg-gis-inspect",
       "name": "GIS: inspect point coordinates",
       "discipline": "Export",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
-    },
-    {
-      "id": "rg-gis-origin",
-      "name": "GIS: set project origin",
-      "discipline": "Site",
-      "module": "src/modules/bim-gaps/critical-workflow-pack-6.ts",
+      "module": "src/modules/gis/point-pick-mode.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4257,15 +4221,6 @@
       "name": "GIS: pick a point in the 3D view",
       "discipline": "Export",
       "module": "src/modules/gis/point-pick-mode.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
-    },
-    {
-      "id": "rg-grid-bubbles",
-      "name": "Grid bubbles: ensure all",
-      "discipline": "Documentation",
-      "module": "src/modules/bim-gaps/critical-workflow-pack-4.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4283,7 +4238,7 @@
       "id": "rg-hide",
       "name": "Visibility: hide selection",
       "discipline": "Visibility",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "module": "src/modules/bim-gaps/bim-gaps-wiring.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4319,7 +4274,7 @@
       "id": "rg-isolate",
       "name": "Visibility: isolate selection",
       "discipline": "Visibility",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "module": "src/modules/bim-gaps/bim-gaps-wiring.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4343,15 +4298,6 @@
       "verifiedScenarios": []
     },
     {
-      "id": "rg-keynotes",
-      "name": "Keynotes: load sample set",
-      "discipline": "Documentation",
-      "module": "src/modules/bim-gaps/critical-workflow-pack-3.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
-    },
-    {
       "id": "rg-lock",
       "name": "Lock selection",
       "discipline": "Modify",
@@ -4370,28 +4316,10 @@
       "verifiedScenarios": []
     },
     {
-      "id": "rg-lw-print",
-      "name": "Line weights: print preset",
-      "discipline": "Documentation",
-      "module": "src/modules/bim-gaps/critical-workflow-pack-4.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
-    },
-    {
       "id": "rg-mass",
       "name": "Mass: place building envelope",
       "discipline": "Architecture",
       "module": "src/modules/bim-gaps/critical-workflow-pack-7.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
-    },
-    {
-      "id": "rg-matchline",
-      "name": "Matchline: create ML-1",
-      "discipline": "Documentation",
-      "module": "src/modules/bim-gaps/critical-workflow-pack-5.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4508,7 +4436,7 @@
       "id": "rg-phase-created",
       "name": "Phase: set 'phase created' on selection",
       "discipline": "Phasing",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "module": "src/modules/bim-gaps/bim-gaps-wiring.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4517,7 +4445,7 @@
       "id": "rg-phase-demolished",
       "name": "Phase: set 'phase demolished' on selection",
       "discipline": "Phasing",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "module": "src/modules/bim-gaps/bim-gaps-wiring.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4586,15 +4514,6 @@
       "verifiedScenarios": []
     },
     {
-      "id": "rg-plugins",
-      "name": "Plugins: list marketplace",
-      "discipline": "Project",
-      "module": "src/modules/bim-gaps/critical-workflow-pack-6.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
-    },
-    {
       "id": "rg-purge",
       "name": "Purge zero-length elements",
       "discipline": "QA",
@@ -4607,7 +4526,7 @@
       "id": "rg-rail-stair",
       "name": "Railing: on last stair",
       "discipline": "Architecture",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "module": "src/modules/bim-gaps/bim-gaps-wiring.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4616,7 +4535,7 @@
       "id": "rg-railing",
       "name": "Railing: draw path",
       "discipline": "Architecture",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "module": "src/modules/bim-gaps/bim-gaps-wiring.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4625,7 +4544,7 @@
       "id": "rg-ramp",
       "name": "Ramp: place",
       "discipline": "Architecture",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "module": "src/modules/bim-gaps/bim-gaps-wiring.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4634,7 +4553,7 @@
       "id": "rg-reset-vis",
       "name": "Visibility: reset temporary hide/isolate",
       "discipline": "Visibility",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "module": "src/modules/bim-gaps/bim-gaps-wiring.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4652,7 +4571,7 @@
       "id": "rg-roof",
       "name": "Roof: draw footprint (gable / shed)",
       "discipline": "Architecture",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "module": "src/modules/bim-gaps/bim-gaps-wiring.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4661,7 +4580,7 @@
       "id": "rg-roof-walls",
       "name": "Roof: create from wall loops",
       "discipline": "Architecture",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "module": "src/modules/bim-gaps/bim-gaps-wiring.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4670,7 +4589,7 @@
       "id": "rg-room-auto",
       "name": "Room: place rooms automatically",
       "discipline": "Rooms",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "module": "src/modules/bim-gaps/bim-gaps-wiring.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4679,7 +4598,7 @@
       "id": "rg-room-place",
       "name": "Room: place (click inside walls)",
       "discipline": "Rooms",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "module": "src/modules/bim-gaps/bim-gaps-wiring.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4760,7 +4679,7 @@
       "id": "rg-stairs",
       "name": "Stairs: straight run",
       "discipline": "Architecture",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "module": "src/modules/bim-gaps/bim-gaps-wiring.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4769,7 +4688,7 @@
       "id": "rg-stairs-l",
       "name": "Stairs: L-shape (quarter turn)",
       "discipline": "Architecture",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "module": "src/modules/bim-gaps/bim-gaps-wiring.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4778,7 +4697,7 @@
       "id": "rg-stairs-levels",
       "name": "Stairs: between levels (auto)",
       "discipline": "Architecture",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "module": "src/modules/bim-gaps/bim-gaps-wiring.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4787,7 +4706,7 @@
       "id": "rg-stairs-u",
       "name": "Stairs: U-shape (half turn)",
       "discipline": "Architecture",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "module": "src/modules/bim-gaps/bim-gaps-wiring.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4796,7 +4715,7 @@
       "id": "rg-status",
       "name": "BIM gaps: show status",
       "discipline": "Help",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "module": "src/modules/bim-gaps/bim-gaps-wiring.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4859,7 +4778,7 @@
       "id": "rg-views-refresh",
       "name": "Views: regenerate all views and sheets",
       "discipline": "Documentation",
-      "module": "src/modules/bim-gaps/bim-gaps-boot.ts",
+      "module": "src/modules/bim-gaps/bim-gaps-wiring.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []

@@ -8,7 +8,8 @@
  * stores that own the data — nothing here is a stub or a "planned" entry.
  *
  * Menu rules (Revit-style):
- * - Named leaves (stored view, saved view, sheet, family, family type,
+ * - Named leaves (stored view — Duplicate labelled "(no annotations)",
+ *   saved view, sheet, family, family type,
  *   selection set, phase) get Open / Rename / Duplicate / Delete.
  * - Built-in families keep Rename and Duplicate but Delete is disabled
  *   with a reason: the family store refuses to remove built-ins.
@@ -23,7 +24,10 @@
  *   Sheet Set / Create Default Phases); guidance-only placeholders
  *   (save-a-set-first, no-models) get no menu.
  */
-import type { ProjectBrowserNode } from "./project-browser-tree";
+import {
+  NON_CREATABLE_VIEW_KINDS,
+  type ProjectBrowserNode,
+} from "./project-browser-tree";
 
 export type ProjectBrowserMenuActionId =
   | "open"
@@ -73,6 +77,9 @@ function item(
 const OPEN = item("open", "Open", { icon: "↗" });
 const RENAME = item("rename", "Rename…", { icon: "✎" });
 const DUPLICATE = item("duplicate", "Duplicate", { icon: "⧉" });
+// Duplicating a stored view copies the ViewDef only; its view-bound
+// annotations stay with the original, so the label must say so up front.
+const DUPLICATE_VIEW = item("duplicate", "Duplicate view (no annotations)", { icon: "⧉" });
 const DELETE = item("delete", "Delete", { icon: "🗑", danger: true });
 const EXPAND_ALL = item("expand-all", "Expand All", { icon: "⤢" });
 
@@ -114,6 +121,7 @@ export function menuItemsForNode(
 
   switch (node.kind) {
     case "view-def":
+      return [OPEN, RENAME, DUPLICATE_VIEW, DELETE];
     case "view-saved":
     case "sheet":
     case "family-type":
@@ -150,6 +158,12 @@ export function menuItemsForNode(
       // creates a stored view of that kind.
       if (node.id === "views-saved") {
         return [item("save-view", "Save Current View", { icon: "＋" }), EXPAND_ALL];
+      }
+      // Detail / drafting / legend / stored-3d views have no generator and
+      // render empty everywhere: existing ones still list and open, but
+      // creating another would claim success and produce a blank view.
+      if (NON_CREATABLE_VIEW_KINDS.includes(node.id.replace(/^views-/, ""))) {
+        return [EXPAND_ALL];
       }
       return [
         item("new-view", newViewLabel(node.label), { icon: "＋" }),

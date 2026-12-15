@@ -5,7 +5,6 @@
  *  3. SETNORTH           project north angle
  *  4. MATERIALDEFAULTS   ensure default material library
  *  5. PAINTWALLS         assign material to all walls
- *  6. FILLEDREGION       hatch region from first room/slab
  *  7. MEPSELECTNETWORK   expand selection to connected MEP
  *  8. PLACEMASS          in-place mass box from model bounds
  *  9. FEDERATIONSTATUS   list linked / federated models
@@ -93,7 +92,6 @@ export async function runFormalModelChecker(): Promise<Any> {
       (result?.summary?.errors ?? 0) +
       (result?.summary?.warnings ?? 0) +
       (result?.results?.length ?? 0);
-    console.log("[model-checker]", result);
     notify(count ? "warn" : "success",
       `Model checker: ${result?.summary?.errors ?? 0} err / ${result?.summary?.warnings ?? 0} warn`);
     return result;
@@ -121,9 +119,8 @@ export async function setProjectNorth(deg = 0): Promise<void> {
     const mod = await import("../north/north");
     mod.setNorthState({ trueNorthAngle: deg, projectNorthAngle: deg } as any);
     notify("success", `Project north = ${mod.formatNorthAngle?.(deg) ?? deg + "°"}`);
-  } catch {
-    localStorage.setItem("obs.north", JSON.stringify({ angle: deg }));
-    notify("success", `Project north = ${deg}° (local)`);
+  } catch (e) {
+    notify("warn", `Project north failed: ${e instanceof Error ? e.message : e}`);
   }
 }
 
@@ -181,34 +178,6 @@ export async function paintAllWalls(): Promise<number> {
     }
     notify("success", `Material stamped on ${n} walls`);
     return n;
-  }
-}
-
-/* ── 6. Filled region ────────────────────────────────────────────── */
-
-export async function createFilledRegion(): Promise<boolean> {
-  try {
-    const regionMod = await import("../filled-regions/index").catch(() => null);
-    const room = elements().find((e) => e.type === "room" || e.type === "slab");
-    const poly =
-      room?.params?.polygon ??
-      (() => {
-        // fallback rectangle
-        return [[0, 0], [5, 0], [5, 4], [0, 4]];
-      })();
-    if (regionMod && (regionMod as Any).createFilledRegion) {
-      (regionMod as Any).createFilledRegion({ polygon: poly, pattern: "solid", color: "#e2e8f0" });
-    } else {
-      localStorage.setItem(
-        "obs.filledRegion",
-        JSON.stringify({ polygon: poly, pattern: "solid", at: Date.now() }),
-      );
-    }
-    notify("success", "Filled region created");
-    return true;
-  } catch (e) {
-    notify("warn", `Filled region: ${e instanceof Error ? e.message : e}`);
-    return false;
   }
 }
 
@@ -286,8 +255,6 @@ export async function federationStatus(): Promise<Any[]> {
     const cad = (ctx.features as Any).cadLinks;
     if (cad?.list) links.push(...(cad.list() ?? []));
   } catch { /* */ }
-  // IFC models: no importer cache global exists; linked IFC surfaces via ctx.features.federation when present
-  console.table(links);
   notify("info", `Federation: ${links.length} linked model(s)`);
   return links;
 }
@@ -325,8 +292,10 @@ export function exportModelTree(): Any {
     aEl.download = "model-tree.json";
     aEl.click();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
-  } catch { /* */ }
-  notify("success", "Model tree exported");
+    notify("success", "Model tree exported");
+  } catch (e) {
+    notify("warn", `Model tree export failed: ${e instanceof Error ? e.message : e}`);
+  }
   return payload;
 }
 
@@ -339,7 +308,6 @@ export function setupCriticalWorkflowPack7(): void {
     setProjectNorth,
     ensureMaterials,
     paintAllWalls,
-    createFilledRegion,
     selectMepNetwork,
     placeBoundingMass,
     federationStatus,
@@ -353,7 +321,6 @@ export function setupCriticalWorkflowPack7(): void {
     ["rg-north", "Project north: set 0°", "Site", () => void setProjectNorth(0)],
     ["rg-mats", "Materials: ensure library", "Materials", () => void ensureMaterials()],
     ["rg-paint-walls", "Materials: paint all walls", "Materials", () => void paintAllWalls()],
-    ["rg-filled", "Filled region: from room/slab", "Documentation", () => void createFilledRegion()],
     ["rg-mep-net", "MEP: select connected network", "MEP", () => void selectMepNetwork()],
     ["rg-mass", "Mass: place building envelope", "Architecture", () => void placeBoundingMass()],
     ["rg-fed-status", "Federation: link status", "Collaboration", () => void federationStatus()],

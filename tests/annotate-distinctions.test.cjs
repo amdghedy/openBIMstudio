@@ -213,10 +213,12 @@ pin("ribbon: Diameter activates dim-diameter (not dim-radial)", /"Diameter"[\s\S
 pin("ribbon: Slope activates dim-slope (not spot-elev)", /"Slope"[\s\S]{0,400}?setTool\?\.\("dim-slope"\)/, ribbon);
 pin("ribbon: Continuous activates dim-continuous", /"Continuous"[\s\S]{0,400}?setTool\?\.\("dim-continuous"\)/, ribbon);
 pin("ribbon: Baseline activates dim-baseline", /"Baseline"[\s\S]{0,400}?setTool\?\.\("dim-baseline"\)/, ribbon);
-pin("ribbon: Material activates material-tag", /"Material"[\s\S]{0,400}?setTool\?\.\("material-tag"\)/, ribbon);
-pin("ribbon: Room tag activates room-tag", /"Room tag"[\s\S]{0,400}?setTool\?\.\("room-tag"\)/, ribbon);
-pin("ribbon: Multi-Cat activates tag-multi", /"Multi-Cat"[\s\S]{0,400}?setTool\?\.\("tag-multi"\)/, ribbon);
-pin("ribbon: Area activates tag-area", /"Area"[\s\S]{0,400}?setTool\?\.\("tag-area"\)/, ribbon);
+// Batch 0c: tag buttons go through openPlanAnnotationTool, which opens
+// the Floor Plan first when it is closed, then arms the same plan tool.
+pin("ribbon: Material activates material-tag", /"Material"[\s\S]{0,400}?openPlanAnnotationTool\("material-tag",/, ribbon);
+pin("ribbon: Room tag activates room-tag", /"Room tag"[\s\S]{0,400}?openPlanAnnotationTool\("room-tag",/, ribbon);
+pin("ribbon: Multi-Cat activates tag-multi", /"Multi-Cat"[\s\S]{0,400}?openPlanAnnotationTool\("tag-multi",/, ribbon);
+pin("ribbon: Area activates tag-area", /"Area"[\s\S]{0,400}?openPlanAnnotationTool\("tag-area",/, ribbon);
 // A12: the Space button is gone entirely — no space model exists, so the
 // ribbon offers no Space tag at all instead of an honest stub. The model
 // still records why a Space tag is not done (see "space tag records why
@@ -231,7 +233,7 @@ t("ribbon: no Space tag button is offered (no space model exists)", () => {
 // (Material / Room / Multi-Cat / Area) still each have their own tool and
 // do not collapse into the generic one; only the plain Tag buttons use it.
 t("ribbon: only the plain Tag buttons use the generic tag tool (Home + Annotate)", () => {
-  const uses = ribbon.match(/setTool\?\.\("tag"\)/g) ?? [];
+  const uses = ribbon.match(/openPlanAnnotationTool\("tag",/g) ?? [];
   assert.strictEqual(uses.length, 2, `expected 2 generic tag uses (Home + Annotate), found ${uses.length}`);
 });
 pin("ribbon: Insulation routes to the insulation plan tool", /"Insulation"[\s\S]{0,400}?setTool\?\.\("insulation"\)/, ribbon);
@@ -251,14 +253,15 @@ pin("generator: insulation mline emits a batting segment", /lineStyle === "insul
 // assert each is in the plan's accepted set — the tool === "…" literals,
 // the linear table and the points table keys inside setPlanToolFromRibbon,
 // plus the PLAN_MODIFY_VERBS tools (claimed via verbForTool before the
-// chain ends). Scoped to pv.setTool literals only: toolBtn's dual dispatch
-// (setAuthoringTool + pv.setTool(tool)) passes authoring ids dynamically,
-// and 20 of those (slab, grid, level, ramp, shaft, curtain-wall, the MEP
-// fitting/accessory ids, …) have no plan handler — that adjacent class is
-// deliberately out of scope here; the plan now toasts Unknown plan tool
-// for them instead of staying silent.
+// chain ends). Scoped to pv.setTool / openPlanAnnotationTool literals:
+// toolBtn's dual dispatch (setAuthoringTool + pv.setTool(tool)) passes
+// authoring ids dynamically. Batch 0c closed that adjacent class too —
+// the MEP fitting/accessory ids have plan branches, slab/grid/level/
+// ramp/shaft/curtain-wall warn "3D only", and setPlanToolFromRibbon
+// returns whether it claimed the tool so the ribbon never toasts success
+// over a rejection (tests/batch0c-ribbon-honesty.test.cjs).
 t("cross-check: every ribbon pv.setTool literal is a plan tool the panel accepts", () => {
-  const ribbonTools = [...ribbon.matchAll(/(?:\bpv|planView)\??\.setTool\?\.\("([^"]+)"\)/g)].map((mm) => mm[1]);
+  const ribbonTools = [...ribbon.matchAll(/(?:(?:\bpv|planView)\??\.setTool\?\.|openPlanAnnotationTool)\("([^"]+)"[,)]/g)].map((mm) => mm[1]);
   assert.ok(ribbonTools.length >= 20, `expected the ribbon's plan-tool literals, found ${ribbonTools.length}`);
   const start = panel.indexOf("export function setPlanToolFromRibbon");
   assert.ok(start >= 0, "setPlanToolFromRibbon not found");

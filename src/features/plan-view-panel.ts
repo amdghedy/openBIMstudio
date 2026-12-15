@@ -7192,8 +7192,17 @@ export function isPlanViewVisible() {
 }
 
 /** Called when user picks Architecture Wall etc. while plan is open. */
-export function setPlanToolFromRibbon(tool: string) {
-  if (!isPlanViewVisible()) return;
+/**
+ * Arm a plan tool. Returns true when the plan claimed the tool; false
+ * when it rejected it (plan closed, view-only, review mode, a tool that
+ * only exists in 3D, or an unknown id) — in which case the specific
+ * reason has already been shown here and the caller must not toast
+ * success over it (Batch 0c: no command may claim success and do
+ * nothing; the ribbon used to toast "draw in Floor Plan" for the 20
+ * tool ids that had no plan branch and only warned "unknown tool").
+ */
+export function setPlanToolFromRibbon(tool: string): boolean {
+  if (!isPlanViewVisible()) return false;
   planCopyArmed = false; // re-armed below only by the copy tool
   planRotateArmed = false; // likewise for rotate
   planMirrorArmed = false;
@@ -7213,13 +7222,13 @@ export function setPlanToolFromRibbon(tool: string) {
         detail: { message: "View-only share link — editing is disabled for this link.", kind: "error" },
       }));
     } catch { /* */ }
-    return;
+    return false;
   }
   // Review mode (differentiation item 8) is view-only: select / pan /
   // navigate only. ("measure" is a dimension alias, not a read-only tool.)
   if (isReviewMode() && tool !== "select" && tool !== "pan" && tool !== "navigate") {
     notify("warn", "Review mode is view-only — add an issue instead of editing the model.");
-    return;
+    return false;
   }
   planDrawStart = null;
   planSnap = null;
@@ -7230,7 +7239,25 @@ export function setPlanToolFromRibbon(tool: string) {
   const linear = [
     "wall", "beam", "strip", "duct", "pipe", "cable-tray", "conduit", "mline",
     "brace", "truss", "insulation",
+    // Batch 0c: ribbon runs whose 3D tool is an alias of a plan linear
+    // kind (authoring TOOL_ALIASES maps them the same way in 3D), so the
+    // plan draws the same real run instead of warning "unknown tool".
+    "flex-duct", "sprinkler-main", "wire",
   ];
+  // Insulation is deliberately absent: planLinearType stays "insulation"
+  // so createAuthoredLinear draws it as an mline with the batting style.
+  const linearAlias: Record<string, LinearKind> = {
+    brace: "beam", truss: "beam",
+    "flex-duct": "duct", "sprinkler-main": "pipe", "wire": "conduit",
+  };
+  // Ribbon tools with no plan placement: datum/area/vertical tools the
+  // plan engine cannot create. Curtain wall is here because the plan
+  // linear engine has no curtain-wall kind — drawing a plain wall and
+  // calling it a curtain wall would be a fake. These warn honestly
+  // instead of arming nothing under a success toast.
+  const planThreeDOnly = new Set([
+    "slab", "grid", "level", "ref-plane", "shaft", "ramp", "curtain-wall",
+  ]);
   const points: Record<string, { type: PointKind; preset?: string }> = {
     column: { type: "column" },
     footing: { type: "footing" },
@@ -7267,6 +7294,27 @@ export function setPlanToolFromRibbon(tool: string) {
     // Plain wall opening: a hole with no frame or panel. Reuses the hosted
     // path so it cuts the wall in plan and in 3D like a door/window does.
     opening: { type: "opening" },
+    // Batch 0c: MEP accessories / fixtures / fittings the ribbon sends
+    // that had no plan branch. Accessories and fixtures place real
+    // equipment carrying the preset as its category/family (the same
+    // element the 3D tool places); fittings place a real fitting on
+    // their parent run kind via createAuthoredPoint.
+    "duct-accessory": { type: "equipment", preset: "duct-accessory" },
+    "pipe-accessory": { type: "equipment", preset: "pipe-accessory" },
+    "plumbing-fixture": { type: "equipment", preset: "plumbing-fixture" },
+    "emergency-light": { type: "equipment", preset: "emergency-light" },
+    "fire-pump": { type: "equipment", preset: "fire-pump" },
+    "lighting-switch": { type: "equipment", preset: "lighting-switch" },
+    "duct-fitting": { type: "equipment", preset: "fitting" },
+    "pipe-fitting": { type: "equipment", preset: "fitting" },
+    "conduit-fitting": { type: "equipment", preset: "fitting" },
+    "cable-tray-fitting": { type: "equipment", preset: "fitting" },
+  };
+  // Parent run kind for a manual fitting (createAuthoredPoint reads
+  // planLinearType to decide what the fitting connects to).
+  const fittingParent: Record<string, LinearKind> = {
+    "duct-fitting": "duct", "pipe-fitting": "pipe",
+    "conduit-fitting": "conduit", "cable-tray-fitting": "cable-tray",
   };
   // Remember for Backspace repeat
   try {
@@ -7289,16 +7337,18 @@ export function setPlanToolFromRibbon(tool: string) {
     setPlanSelectedElement(null);
     renderPlanProperties();
     try { showWallOpts(false); } catch { /* */ }
-    return;
+    return true;
+  }
+  if (planThreeDOnly.has(tool)) {
+    notify("warn", `${tool} is 3D only — switch to 3D to place it`);
+    return false;
   }
   if (linear.includes(tool)) {
     planMode = "linear";
-    planLinearType = (tool === "brace" || tool === "truss" ? "beam" : tool) as LinearKind;
-    if (tool === "brace" || tool === "truss") planLinearType = "beam";
-    else planLinearType = tool as LinearKind;
+    planLinearType = linearAlias[tool] ?? (tool as LinearKind);
     planChain = [];
     planDrawStart = null;
-    applyDefaultSizeForTool(tool === "brace" || tool === "truss" ? "beam" : tool);
+    applyDefaultSizeForTool(linearAlias[tool] ?? tool);
     canvasWrap.style.cursor = "crosshair";
     // BIM Place order: Type active ? click start ? click end ? continue chain
     toolHint.textContent = `${domT("Modify | Place")} ${tool} · ${domT("Enter finish path · Esc cancel · Space repeat")}`;
@@ -7313,6 +7363,7 @@ export function setPlanToolFromRibbon(tool: string) {
     planMode = "point";
     planPointType = points[tool].type;
     planPointPreset = points[tool].preset ?? null;
+    if (fittingParent[tool]) planLinearType = fittingParent[tool];
     // Seed the tool size from the type defaults so the panel's Width / Height
     // are the values this tool will place with.
     applyDefaultSizeForTool(tool);
@@ -7420,11 +7471,11 @@ export function setPlanToolFromRibbon(tool: string) {
       toolHint.textContent = "Modify | Select · click · drag box · Ctrl add · Delete remove";
       footerStatus(`Select elements first, then ${meta.label}`);
       try { showWallOpts(false); } catch { /* */ }
-      return;
+      return false;
     }
     toolState.setSelection([...planSelectedIds]);
     toolState.setTool(tool as ActiveTool);
-    if (toolState.active !== tool) return; // refused (view-only / review)
+    if (toolState.active !== tool) return false; // refused (view-only / review)
     planMode = "select";
     planChain = [];
     planDrawStart = null;
@@ -7573,8 +7624,10 @@ export function setPlanToolFromRibbon(tool: string) {
     // "tag-material" for the "material-tag" handler) used to die here with
     // no feedback at all. Modify verbs never reach this else — verbForTool
     // claims them above — so this only fires for truly unknown ids.
-    notify("warn", `Unknown plan tool "${tool}"`);
+    notify("warn", `Unknown plan tool "${tool}" — nothing was armed`);
+    return false;
   }
+  return true;
 }
 
 

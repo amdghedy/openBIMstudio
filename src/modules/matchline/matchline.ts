@@ -1,10 +1,10 @@
 /**
- * Matchline — sheet composition annotation marking view overlap region.
+ * Matchline — a 3D line builder, not a sheet annotation yet.
  *
- * BIM-equivalent of RVT's "Matchline" tool. A matchline is a polyline drawn
- * in a view that, when the view is split across multiple sheets, marks where
- * the views overlap and shows a "View Reference" annotation pointing to the
- * adjacent sheet.
+ * buildMatchline() returns a THREE polyline group (with end ticks) plus
+ * left/right label strings. The labels are never drawn, and nothing here
+ * renders in a view, on a sheet or in a PDF, marks a view-overlap region,
+ * or shows a "View Reference" annotation to an adjacent sheet.
  */
 
 import * as THREE from "three";

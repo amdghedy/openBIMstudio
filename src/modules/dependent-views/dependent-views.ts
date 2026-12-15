@@ -1,14 +1,11 @@
 /**
- * Dependent Views — primary/dependent view pairs for sheet composition.
+ * Dependent Views — an in-memory record registry only.
  *
- * BIM-equivalent of RVT's "Dependent View" feature. A dependent view
- * shares all properties of its primary (geometry, annotations, dimensions)
- * but has its own crop region, so the same model can be split across
- * multiple sheets while staying synchronised.
- *
- * Implementation: a primary view holds a list of dependent view IDs; any
- * property change broadcast to the primary propagates to all dependents
- * EXCEPT crop region, scope box binding and view position on sheet.
+ * This module stores primary/dependent records (id, name, crop region,
+ * optional sheet placement) in Maps. It creates no real views and shares
+ * no geometry, annotations or dimensions with a primary; propagateChange()
+ * is a stub that returns the dependent ids without applying the change.
+ * Nothing here splits a model across sheets or keeps views synchronised.
  */
 
 export interface DependentView {

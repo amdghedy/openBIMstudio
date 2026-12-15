@@ -17,6 +17,7 @@ import {
   listCropRegions, setCropRegion, deleteCropRegion,
 } from "./crop-region";
 import { openFormModal, confirmDialog } from "./form-modal";
+import { bootViewsStore, listViews } from "../modules/views/store";
 
 let panelEl: HTMLDivElement | null = null;
 let overlayEl: HTMLDivElement | null = null;
@@ -133,9 +134,14 @@ function renderScopeBoxes(host: HTMLElement): void {
     return;
   }
   host.innerHTML = "";
+  // The plan generator crops a plan/ceiling-plan view by every scope box
+  // applied to it (scopeBoxesForView) — but until now no UI called
+  // applyToView, so a box could never take effect. Picker below wires it.
+  if (!listViews().length) bootViewsStore();
+  const planViews = listViews().filter((v) => v.kind === "plan" || v.kind === "rcp");
   for (const sb of list) {
     const row = document.createElement("div");
-    row.style.cssText = "display:flex;align-items:center;gap:10px;padding:10px;border-bottom:1px solid #242734";
+    row.style.cssText = "display:flex;align-items:center;gap:10px;padding:10px;border-bottom:1px solid #242734;flex-wrap:wrap";
     const info = document.createElement("div");
     info.style.flex = "1";
     info.innerHTML = `
@@ -187,6 +193,68 @@ function renderScopeBoxes(host: HTMLElement): void {
       }
     };
     row.appendChild(del);
+    // Apply-to-view: picker of plan / ceiling-plan views not yet applied,
+    // plus a removable chip per applied view (stale ids included, so an
+    // application to a deleted view can still be removed).
+    const applyWrap = document.createElement("div");
+    applyWrap.style.cssText = "flex-basis:100%;display:flex;align-items:center;gap:6px;flex-wrap:wrap";
+    const applyLabel = document.createElement("span");
+    applyLabel.textContent = "Apply to view:";
+    applyLabel.style.cssText = "font-size:11px;color:#94a3b8";
+    applyWrap.appendChild(applyLabel);
+    const unapplied = planViews.filter((v) => !sb.appliedToViews.includes(v.id));
+    if (unapplied.length) {
+      const picker = document.createElement("select");
+      picker.style.cssText =
+        "background:#0e1017;border:1px solid #2a2e3a;border-radius:4px;color:#e8eaf0;" +
+        "font-size:12px;padding:4px 6px;cursor:pointer;max-width:240px";
+      picker.title = "Plan / ceiling-plan view this scope box will crop";
+      for (const v of unapplied) {
+        const opt = document.createElement("option");
+        opt.value = v.id;
+        opt.textContent = `${v.name} (${v.kind === "rcp" ? "ceiling plan" : "plan"})`;
+        picker.appendChild(opt);
+      }
+      const applyBtn = document.createElement("button");
+      applyBtn.textContent = "Apply";
+      applyBtn.style.cssText = btnStyle(true);
+      applyBtn.onclick = () => {
+        if (picker.value && applyToView(sb.id, picker.value)) {
+          (ctx.features as any).scopeBoxViz?.refresh?.();
+          openViewToolsManager();
+        }
+      };
+      applyWrap.append(picker, applyBtn);
+    } else {
+      const none = document.createElement("span");
+      none.textContent = planViews.length
+        ? "applied to every plan / ceiling-plan view"
+        : "no plan / ceiling-plan views exist yet";
+      none.style.cssText = "font-size:11px;color:#64748b";
+      applyWrap.appendChild(none);
+    }
+    for (const viewId of sb.appliedToViews) {
+      const view = planViews.find((v) => v.id === viewId);
+      const chip = document.createElement("span");
+      chip.style.cssText =
+        "display:inline-flex;align-items:center;gap:4px;font-size:11px;color:#7dd3fc;" +
+        "border:1px solid #155e75;border-radius:10px;padding:2px 4px 2px 8px";
+      chip.textContent = view ? view.name : viewId;
+      const remove = document.createElement("button");
+      remove.textContent = "✕";
+      remove.title = `Remove this scope box from ${view ? view.name : viewId}`;
+      remove.style.cssText =
+        "background:transparent;border:none;color:#94a3b8;cursor:pointer;font-size:11px;padding:0 2px";
+      remove.onclick = () => {
+        if (removeFromView(sb.id, viewId)) {
+          (ctx.features as any).scopeBoxViz?.refresh?.();
+          openViewToolsManager();
+        }
+      };
+      chip.appendChild(remove);
+      applyWrap.appendChild(chip);
+    }
+    row.appendChild(applyWrap);
     host.appendChild(row);
   }
 }

@@ -1,12 +1,11 @@
 /**
- * Critical workflow pack 5 — cost, groups, LOD, topo, generative, matchline:
+ * Critical workflow pack 5 — cost, groups, LOD, topo, generative:
  *  1. COSTCATALOG       seed standard cost items
  *  2. COSTTAKEOFF       assign costs from material takeoff
  *  3. GROUPSELECTION    group selected elements
  *  4. UNGROUPSEL        ungroup
  *  5. LODMEDIUM         set medium LOD / performance mode
  *  6. TOPOFLAT          flat toposurface under model
- *  7. MATCHLINE         matchline across model bounds
  *  8. GENGRIDSTUDY      generative grid spacing study
  *  9. COPYMONRULE       copy/monitor rule for linked model categories
  * 10. FAMILYPINS        pin all families of selected type
@@ -25,7 +24,6 @@ export const pack5 = {
   lodWireframe: false,
   costTakeoff: null as Any | null,
   topo: null as Any | null,
-  matchline: null as Any | null,
   genStudy: null as Any | null,
 };
 
@@ -121,8 +119,7 @@ export async function runCostTakeoff(): Promise<Any> {
       lines.push({ key: r.key, qty: +r.qty.toFixed(2), rate: r.item.rate, line: +line.toFixed(2), item: r.item.name });
     }
     pack5.costTakeoff = { lines, total: +total.toFixed(2) };
-    console.table(lines);
-    notify("success", `Cost takeoff total ≈ ${total.toFixed(0)} (see console)`);
+    notify("success", `Cost takeoff total ≈ ${total.toFixed(0)}`);
     return { lines, total };
   } catch (e) {
     notify("warn", `Takeoff failed: ${e instanceof Error ? e.message : e}`);
@@ -141,17 +138,16 @@ export function groupSelection(name?: string): string | null {
       return null;
     }
     const label = name || `Group ${Date.now().toString(36).slice(-4)}`;
-    let id: string | null = null;
-    if (typeof store?.create === "function") {
-      const g = store.create(label, ids);
-      id = g?.id ?? null;
-    } else if (typeof store?.createGroup === "function") {
-      id = store.createGroup({ name: label, elementIds: ids })?.id ?? null;
-    } else {
-      id = `grp-${Date.now().toString(36)}`;
-      const list = JSON.parse(localStorage.getItem("obs.groups.local") || "[]");
-      list.push({ id, name: label, elementIds: ids });
-      localStorage.setItem("obs.groups.local", JSON.stringify(list));
+    // Real store API is createFromSelection(name, memberIds) -> {type, instance}.
+    if (typeof store?.createFromSelection !== "function") {
+      notify("warn", "Groups store not ready — nothing grouped");
+      return null;
+    }
+    const made = store.createFromSelection(label, ids);
+    const id: string | null = made?.instance?.id ?? made?.type?.id ?? null;
+    if (!id) {
+      notify("warn", "Grouping failed");
+      return null;
     }
     for (const el of elements()) {
       if (ids.includes(el.id)) el.properties = { ...(el.properties ?? {}), groupId: id };
@@ -200,11 +196,9 @@ export async function setLodMedium(): Promise<void> {
         }
       });
     } catch { /* */ }
-    localStorage.setItem("obs.lod", "medium");
     notify("success", "LOD set to medium");
-  } catch {
-    localStorage.setItem("obs.lod", "medium");
-    notify("success", "LOD medium (stored)");
+  } catch (e) {
+    notify("warn", `LOD failed: ${e instanceof Error ? e.message : e}`);
   }
 }
 
@@ -259,45 +253,6 @@ export async function createFlatTopo(): Promise<boolean> {
   }
 }
 
-/* ── 7. Matchline ────────────────────────────────────────────────── */
-
-export async function createMatchline(): Promise<boolean> {
-  try {
-    const mod = await import("../matchline/matchline");
-    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-    for (const el of elements()) {
-      const p = el.params ?? {};
-      for (const pt of [p.start, p.end, p.point].filter(Boolean) as Array<[number, number]>) {
-        minX = Math.min(minX, pt[0]); maxX = Math.max(maxX, pt[0]);
-        minZ = Math.min(minZ, pt[1]); maxZ = Math.max(maxZ, pt[1]);
-      }
-    }
-    if (!Number.isFinite(minX)) {
-      notify("warn", "No geometry for matchline");
-      return false;
-    }
-    const midX = (minX + maxX) / 2;
-    const result = mod.buildMatchline({
-      points: [
-        { x: midX, z: minZ - 2 },
-        { x: midX, z: maxZ + 2 },
-      ],
-      labels: { left: "ML-1", right: "ML-1" },
-    });
-    pack5.matchline = result;
-    notify("success", "Matchline ML-1 created");
-    return true;
-  } catch (e) {
-    // Local fallback
-    localStorage.setItem(
-      "obs.matchline",
-      JSON.stringify({ id: "ML-1", at: Date.now() }),
-    );
-    notify("success", "Matchline ML-1 recorded");
-    return true;
-  }
-}
-
 /* ── 8. Generative grid study ────────────────────────────────────── */
 
 export async function runGridSpacingStudy(): Promise<Any> {
@@ -326,7 +281,6 @@ export async function runGridSpacingStudy(): Promise<Any> {
   });
   candidates.sort((a, b) => a.score - b.score);
   pack5.genStudy = candidates;
-  console.table(candidates);
   notify("success", `Best spacing ≈ ${candidates[0]?.spacing != null ? fmtLength(Number(candidates[0].spacing)) : "n/a"}`);
   return candidates;
 }
@@ -336,22 +290,29 @@ export async function runGridSpacingStudy(): Promise<Any> {
 export function ensureCopyMonitorRule(): void {
   try {
     const store = (ctx.features as Any).copyMonitor ?? copyMonitorStore;
-    if (store?.addRule) {
-      store.addRule({
-        name: "Grids & Levels",
-        categories: ["grid", "level"],
-        autoUpdate: true,
-      });
-    } else {
-      localStorage.setItem(
-        "obs.copyMonitor.rules",
-        JSON.stringify([
-          { name: "Grids & Levels", categories: ["grid", "level"], autoUpdate: true },
-          { name: "Walls", categories: ["wall"], autoUpdate: false },
-        ]),
-      );
+    if (!store?.addRule || !store?.listRules) {
+      notify("warn", "Copy/Monitor store not ready");
+      return;
     }
-    notify("success", "Copy/Monitor rules ready (Grids & Levels, Walls)");
+    if (store.listRules().some((r: Any) => r.name === "Grids & Levels")) {
+      notify("info", "Copy/Monitor rule 'Grids & Levels' already exists");
+      return;
+    }
+    // A rule only syncs against a linked source model; without one it would
+    // sit inert while claiming success, so refuse honestly.
+    const links = (ctx.features as Any).federation?.list?.() ?? [];
+    const sourceModelId = links[0]?.id ?? links[0]?.modelId ?? null;
+    if (!sourceModelId) {
+      notify("warn", "Link a model first — Copy/Monitor needs a source model");
+      return;
+    }
+    store.addRule({
+      name: "Grids & Levels",
+      sourceModelId: String(sourceModelId),
+      categoryFilter: "grid|level",
+      autoCopy: true,
+    });
+    notify("success", "Copy/Monitor rule 'Grids & Levels' created");
   } catch (e) {
     notify("warn", `Copy/Monitor: ${e instanceof Error ? e.message : e}`);
   }
@@ -387,7 +348,6 @@ export function setupCriticalWorkflowPack5(): void {
     ungroupSelection,
     setLodMedium,
     createFlatTopo,
-    createMatchline,
     runGridSpacingStudy,
     ensureCopyMonitorRule,
     pinSimilarToSelection,
@@ -401,7 +361,6 @@ export function setupCriticalWorkflowPack5(): void {
     ["rg-ungroup", "Ungroup selection", "Modify", () => void ungroupSelection()],
     ["rg-lod", "LOD: medium performance", "View", () => void setLodMedium()],
     ["rg-topo", "Site: flat toposurface", "Site", () => void createFlatTopo()],
-    ["rg-matchline", "Matchline: create ML-1", "Documentation", () => void createMatchline()],
     ["rg-gen-grid", "Generative: grid spacing study", "Analysis", () => void runGridSpacingStudy()],
     ["rg-copymon", "Copy/Monitor: default rules", "Collaboration", () => void ensureCopyMonitorRule()],
     ["rg-pin-type", "Pin all of selected type", "Modify", () => void pinSimilarToSelection()],

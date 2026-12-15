@@ -316,11 +316,10 @@ await step("frag-edit", () => setupFragEdit());
 
 await step("measure", () => setupMeasure());
 // GIS point picking: setupGisPointPick() is wired directly here like the
-// room tool, because setupBimGaps() (bim-gaps-boot.ts) — where the GIS
-// inspector commands were first registered — is never invoked, so without
-// this step the inspector and the pick mode would stay unwired in the
-// shipped app. The setup registers the "GIS: inspect point coordinates"
-// and "GIS: pick a point in the 3D view" commands itself.
+// room tool. The GIS inspector commands were first registered in the old
+// setupBimGaps() (bim-gaps-boot.ts), which has been deleted; this step is
+// what registers the "GIS: inspect point coordinates" and "GIS: pick a
+// point in the 3D view" commands in the shipped app.
 await step("gis-point-pick", async () => (await import("./modules/gis/point-pick-mode")).setupGisPointPick());
 await step("drawing", () => setupDrawing());
 await step("section", () => setupSection());
@@ -417,33 +416,23 @@ await step("session-mirror-early", async () => {
     console.warn("[boot] early session mirror failed; the late step still runs", e);
   }
 });
-// Critical workflow packs 5 and 8 — NL query, NL modelling and the
-// generative grid study. These were registered but never invoked: the
-// only caller, setupBimGaps() (bim-gaps-boot.ts), is itself never called
-// (docs/engineering/BASELINE.md:83 — the whole M2 boot stays unwired as a
-// separate task). Packs 5 and 8 are wired directly here because the AI
-// surface depends on them; the other packs are wired the same way below,
-// and the rest of what setupBimGaps() used to own (its setup steps and
-// palette commands) is wired by the "bim-gaps-wiring" step. Both setups
-// only register palette commands and expose a features api — they read
-// authoring lazily per call.
-// Packs 1-4, 6 and 7 — schedules/tags/sheets, worksets, MEP and the remaining workflow commands. Same reason as 5/8-14: setupBimGaps()
-// is never invoked. Their setups only register palette commands and a features api (no listeners, timers or patches).
-// Packs 9 and 10 — the 3D View commands (hide/isolate/section/zoom/wireframe/ortho/grids/levels/measure).
-// Same reason as 5/8/11-14: setupBimGaps() is never invoked, so without these steps the commands never existed in the app.
-// Room tool: setupBimGaps() (bim-gaps-boot) is never invoked, so without this
-// step the fully-implemented room tool (detectRoomAt / placeRoomAt) never
-// subscribes to authoring changes and the ribbon Room button was dead in the
-// shipped app. Wired directly here like packs 5/8/11-14 above.
-// The 14 critical workflow packs (5, 8, 1-4, 6, 7, 9-14) only register palette
-// commands and a ctx.features api (nothing in the boot chain reads either), so
-// they run AFTER the landing screen says ready, in the same order, as the same
-// tracked steps. Until they finish, the command palette says more commands are
-// still loading. See runDeferredCommandPacks() at the end of this file.
+// The 14 critical workflow packs (1-14: NL query/modelling and the grid
+// study in 5/8, schedules/tags/sheets, worksets, MEP, the 3D View commands
+// in 9/10, and the remaining workflow commands) only register palette
+// commands and a ctx.features api (nothing in the boot chain reads either),
+// so they run deferred via runDeferredCommandPacks() at the end of this
+// file — after the landing screen says ready, in the same order, as the
+// same tracked steps; only the entry-critical pack gates readiness. Until
+// they finish, the command palette says more commands are still loading.
+// setupBimGaps() (bim-gaps-boot.ts), their original caller, is deleted:
+// the packs are wired individually there and the rest of what it used to
+// own (setup steps and palette commands) by the "bim-gaps-wiring" step.
+// Room tool: wired directly here so it subscribes to authoring changes
+// (detectRoomAt / placeRoomAt) and the ribbon Room button works.
 await step("room-tool", async () => (await import("./modules/bim-gaps/room-tool")).setupRoomTool());
 // BIM-gaps wiring: the remaining setupBimGaps() steps (project scope,
 // visibility bridge, floor/roof/ceiling from walls, stairs between levels,
-// M2 elements, M3 views) and its 26 palette commands, wired here instead
+// M2 elements, M3 views) and its 31 palette commands, wired here instead
 // of by invoking setupBimGaps() — that function is deleted, because the
 // pack setups have no idempotency guard and a second run would
 // double-register their commands and listeners. See bim-gaps-wiring.ts.

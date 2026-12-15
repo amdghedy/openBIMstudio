@@ -123,7 +123,12 @@ export function setupViewsPanel(): void {
   typeSelect.style.cssText =
     "padding:4px 8px;background:#0e1017;border:1px solid #2a2e3a;border-radius:4px;" +
     "color:#e8eaf0;font:11px system-ui;cursor:pointer";
-  const kinds: ViewKind[] = ["plan", "rcp", "section", "elevation", "detail", "3d"];
+  // Only kinds with a real generator are creatable here. Detail / drafting /
+  // legend / 3d ViewDefs render emptyScene() on every surface (Views panel,
+  // sheets, PDF, batch plot), so offering them would claim success and
+  // produce a blank view. Existing saved views of those kinds still list
+  // and open (empty state) below — they just cannot be newly created.
+  const kinds: ViewKind[] = ["plan", "rcp", "section", "elevation"];
   for (const k of kinds) {
     const opt = document.createElement("option");
     opt.value = k;

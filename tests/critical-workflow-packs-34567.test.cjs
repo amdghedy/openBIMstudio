@@ -2,7 +2,10 @@
  * tests/critical-workflow-packs-34567.test.cjs
  *
  * Regression tests for critical workflow packs 3–7
- * (src/modules/bim-gaps/critical-workflow-pack-{3,4,5,6,7}.ts — 50 commands).
+ * (src/modules/bim-gaps/critical-workflow-pack-{3,4,5,6,7}.ts — 41 commands;
+ * Batch 0c removed 9 false-success commands: rg-keynotes, rg-filter-doors,
+ * rg-grid-bubbles, rg-lw-print, rg-matchline, rg-details, rg-gis-origin,
+ * rg-plugins, rg-filled).
  *
  * Why this file exists: packs 3–7 shipped their commands through a
  * window.dispatchEvent(new CustomEvent("obs-register-command", …)) channel
@@ -10,7 +13,7 @@
  * class that tests/critical-workflow-pack.test.cjs was written to prevent
  * for pack 1. All 50 commands were therefore invisible in the command
  * palette. These tests pin the corrected behaviour:
- *   1. all 5 packs register exactly 10 commands each into the real palette
+ *   1. all 5 packs register their commands into the real palette (9+7+9+7+9)
  *   2. running the commands never writes window.__obs* globals
  *   3. the takeoff / GIS-centroid / topo / matchline / grid-study / daylight /
  *      materials / mass math is correct on fixtures, against the REAL
@@ -104,11 +107,18 @@ const ctxMock = {
         rebuildAuthored: () => {},
       },
       groups: {
-        create: (label, ids) => { groupCalls.push({ label, ids }); return { id: "g-1" }; },
+        createFromSelection: (label, ids) => { groupCalls.push({ label, ids }); return { type: { id: "gt-1" }, instance: { id: "g-1" } }; },
       },
       copyMonitor: {
         addRule: (rule) => { copyMonRules.push(rule); },
+        listRules: () => copyMonRules,
       },
+      federation: { list: () => [{ id: "linked-1", name: "Linked" }] },
+      family: { list: () => [
+        { id: "f1", name: "Door-Standard", category: "door" },
+        { id: "f2", name: "Window-Fixed", category: "window" },
+        { id: "f3", name: "Column-Rect", category: "column" },
+      ] },
       snappingEngine: {
         calls: [],
         setEnabled(v) { this.calls.push(["setEnabled", v]); },
@@ -253,8 +263,8 @@ Module._load = function (request, parent, isMain) {
   if (request === "../../core/context") return ctxMock;
   if (request === "../../core/units") return { fmtLength: (m) => `${Number(m).toFixed(3)} m` };
   if (request === "../../core/notify") return { notify: (kind, msg) => notices.push({ kind, msg }) };
-  if (request === "../groups/groups") return { groupsStore: { create: ctxMock.ctx.features.groups.create } };
-  if (request === "../copy-monitor/copy-monitor") return { copyMonitorStore: { addRule: ctxMock.ctx.features.copyMonitor.addRule } };
+  if (request === "../groups/groups") return { groupsStore: { createFromSelection: ctxMock.ctx.features.groups.createFromSelection } };
+  if (request === "../copy-monitor/copy-monitor") return { copyMonitorStore: ctxMock.ctx.features.copyMonitor };
   if (request === "../phases/phases") return stubs["../phases/phases"];
   if (request === "../design-options/design-options") return stubs["../design-options/design-options"];
   if (request === "three") return threeStub;
@@ -278,13 +288,17 @@ for (const key of Object.keys(compiled)) {
 // runtime. #102 removed the duplicate row, so pack 3 registers 10 like the
 // other four packs and the total is 50, not 51. rg-isolate itself is not
 // gone: it still registers via bim-gaps-boot.ts in the real app.
-t("packs 3–7 register their commands into the real palette (10+10+10+10+10 = 50)", () => {
+t("packs 3–7 register their commands into the real palette (9+7+9+7+9 = 41)", () => {
   for (const key of ["p3", "p4", "p5", "p6", "p7"]) {
     const setup = packs[key][`setupCriticalWorkflowPack${key.slice(1)}`];
     assert(typeof setup === "function", `${key}: setup export missing`);
     setup();
   }
-  assert(registered.length === 50, `expected 50 commands, got ${registered.length}`);
+  assert(registered.length === 41, `expected 41 commands, got ${registered.length}`);
+  for (const gone of ["rg-keynotes", "rg-filter-doors", "rg-grid-bubbles", "rg-lw-print",
+    "rg-matchline", "rg-details", "rg-gis-origin", "rg-plugins", "rg-filled"]) {
+    assert(!registered.some((c) => c.id === gone), `${gone} must not register (Batch 0c)`);
+  }
   // Pin the duplicate removal: rg-isolate must not come back as an 11th
   // pack-3 row (it lives in bim-gaps-boot.ts).
   assert(!registered.some((c) => c.id === "rg-isolate"), "rg-isolate registered twice: pack row + boot");
@@ -330,7 +344,7 @@ t("pack-5 group/ungroup stamps groupId via the groups service", () => {
 t("pack-5 LOD medium drives the real service and persists the choice", async () => {
   await packs.p5.setLodMedium();
   assert(lodCalls.includes(1), "service.setLOD(1) not called");
-  assert(lsStore.get("obs.lod") === "medium", "obs.lod not persisted");
+  assert(!lsStore.has("obs.lod"), "obs.lod is unread — must not be written");
 });
 
 t("pack-5 flat topo pads model bounds by 5 m and places a terrain slab", async () => {
@@ -347,13 +361,8 @@ t("pack-5 flat topo pads model bounds by 5 m and places a terrain slab", async (
   assert(terrain.opts.polygon.length === 4 && approx(terrain.opts.height, 0.05), "terrain slab spec wrong");
 });
 
-t("pack-5 matchline runs through model bounds centre", async () => {
-  const okr = await packs.p5.createMatchline();
-  assert(okr === true, "createMatchline returned false");
-  const spec = matchlineCalls[0];
-  assert(approx(spec.points[0].x, 5), "matchline not at centre x");
-  assert(approx(spec.points[0].z, -2) && approx(spec.points[1].z, 11), "matchline z ends wrong (minZ-2 .. maxZ+2)");
-  assert(spec.labels.left === "ML-1" && spec.labels.right === "ML-1", "labels wrong");
+t("pack-5 matchline command removed (object was never added to the scene)", () => {
+  assert(typeof packs.p5.createMatchline === "undefined", "createMatchline must be gone");
 });
 
 t("pack-5 generative grid study scores spacings and picks the best", async () => {
@@ -366,8 +375,11 @@ t("pack-5 generative grid study scores spacings and picks the best", async () =>
 t("pack-5 copy/monitor rule registered on the real store", () => {
   packs.p5.ensureCopyMonitorRule();
   assert(copyMonRules.length === 1, "addRule not called");
-  assert(copyMonRules[0].name === "Grids & Levels" && copyMonRules[0].autoUpdate === true, "rule content wrong");
-  assert(copyMonRules[0].categories.includes("grid") && copyMonRules[0].categories.includes("level"), "rule categories wrong");
+  assert(copyMonRules[0].name === "Grids & Levels" && copyMonRules[0].autoCopy === true, "rule content wrong");
+  assert(copyMonRules[0].sourceModelId === "linked-1", "rule must target the linked model");
+  assert(/grid/.test(copyMonRules[0].categoryFilter) && /level/.test(copyMonRules[0].categoryFilter), "rule filter wrong");
+  packs.p5.ensureCopyMonitorRule();
+  assert(copyMonRules.length === 1, "second run must not duplicate the rule");
 });
 
 t("pack-5 pin-all-of-type pins every element of the selected type", () => {
@@ -378,11 +390,10 @@ t("pack-5 pin-all-of-type pins every element of the selected type", () => {
 });
 
 /* ── 3. Pack 6 — families / daylight / GIS / collab ─────────────────── */
-t("pack-6 loads built-in families and caches the catalog", async () => {
+t("pack-6 families command reports the live registry, no unread cache", async () => {
   const n = await packs.p6.loadBuiltinFamilies();
   assert(n === 3, `expected 3 families, got ${n}`);
-  const cached = JSON.parse(lsStore.get("obs.families.builtin") || "[]");
-  assert(cached.length === 3 && cached[0].name === "Door-Standard", "family catalog not cached");
+  assert(!lsStore.has("obs.families.builtin"), "family catalog must not go to unread localStorage");
 });
 
 t("pack-6 fabrication elbow builds a real part and places a fitting", async () => {
@@ -401,14 +412,9 @@ t("pack-6 daylight study derives room size and window area from the model", asyn
   assert(approx(spec.windowArea, 1.5), "window area wrong (1 window × 1.5 m²)");
 });
 
-t("pack-6 GIS origin is the centroid of point/linear elements", () => {
-  packs.p6.setGisProjectOrigin();
-  // columns mids: (0,0)(4,0)(8,0); wall mids: (5,0)(0,6.5)(5,2) → n=6, cx=22/6, cz=8.5/6
-  const o = JSON.parse(lsStore.get("obs.gis.origin") || "null");
-  assert(!!o, "obs.gis.origin not persisted");
-  assert(approx(o.localX, 22 / 6, 0.002), `localX ${o.localX}`);
-  assert(approx(o.localZ, 8.5 / 6, 0.002), `localZ ${o.localZ}`);
-  assert(ctxMock.ctx.gisOrigin === o || (ctxMock.ctx.gisOrigin && approx(ctxMock.ctx.gisOrigin.localX, 22 / 6, 0.002)), "ctx.gisOrigin not set");
+t("pack-6 GIS origin command removed (unread store + hardcoded demo coords)", () => {
+  assert(typeof packs.p6.setGisProjectOrigin === "undefined", "setGisProjectOrigin must be gone");
+  assert(!lsStore.has("obs.gis.origin"), "obs.gis.origin must not be written");
 });
 
 t("pack-6 workshare lock stamps selection through the lock engine", async () => {
@@ -418,11 +424,8 @@ t("pack-6 workshare lock stamps selection through the lock engine", async () => 
   assert(authored.find((e) => e.id === "wa2").properties.workshareLocked === true, "wa2 not stamped");
 });
 
-t("pack-6 detail catalog seeds 5 defaults when module list is empty", async () => {
-  const n = await packs.p6.seedDetailCatalog();
-  assert(n === 5, `expected 5 seeds, got ${n}`);
-  const stored = JSON.parse(lsStore.get("obs.details.catalog") || "[]");
-  assert(stored.length === 5 && stored[0].id === "dt-wall-section", "seed not persisted");
+t("pack-6 detail catalog command removed (seed went to unread localStorage)", () => {
+  assert(typeof packs.p6.seedDetailCatalog === "undefined", "seedDetailCatalog must be gone");
 });
 
 t("pack-6 fine snaps configures the real snapping engine (50 mm grid)", () => {
@@ -430,7 +433,7 @@ t("pack-6 fine snaps configures the real snapping engine (50 mm grid)", () => {
   const snap = ctxMock.ctx.features.snappingEngine;
   assert(snap.calls.some((c) => c[0] === "setGridSize" && c[1] === 0.05), "grid size 0.05 not set");
   assert(snap.calls.some((c) => c[0] === "enableAllTypes"), "all snap types not enabled");
-  assert(JSON.parse(lsStore.get("obs.snap")).grid === 0.05, "snap choice not persisted");
+  assert(!lsStore.has("obs.snap"), "obs.snap is unread — must not be written");
 });
 
 t("pack-6 wall justification sets exterior finish face with real shift", async () => {
@@ -529,13 +532,9 @@ t("pack-7 MEP network select expands through the connectivity engine", async () 
   assert(n === 0, `stub returns empty network, expected 0 selected, got ${n}`);
 });
 
-t("pack-7 filled region falls back to a rectangle when the room has no polygon", async () => {
-  const okr = await packs.p7.createFilledRegion();
-  assert(okr === true, "createFilledRegion returned false");
-  assert(filledRegionCalls.length === 1, "createFilledRegion not called on the module");
-  const spec = filledRegionCalls[0];
-  assert(spec.pattern === "solid" && spec.polygon.length === 4, "spec wrong");
-  assert(approx(spec.polygon[0][0], 0) && approx(spec.polygon[2][0], 5), "fallback rectangle wrong");
+t("pack-7 filled region command removed (fixed rect to unread localStorage)", () => {
+  assert(typeof packs.p7.createFilledRegion === "undefined", "createFilledRegion must be gone");
+  assert(filledRegionCalls.length === 0, "filled region module must not be called");
 });
 
 t("pack-7 model tree export returns the full payload", () => {

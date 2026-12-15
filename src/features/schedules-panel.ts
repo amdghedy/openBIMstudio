@@ -26,6 +26,8 @@ import {
   saveSchedule,
   deleteSchedule,
   duplicateSchedule,
+  exportSchedules,
+  importSchedules,
   type StoredSchedule,
 } from "../modules/schedules/schedule-store";
 import {
@@ -235,6 +237,10 @@ function renderHeader(): void {
   const runBtn = btn("⟳ Run", () => void regenerate(), true);
   const newBtn = btn("＋ New", () => openNewDialog());
   const saveBtn = btn("💾 Save", () => saveCurrent());
+  const exportBtn = btn("⬇ Export", () => exportSavedSchedules());
+  exportBtn.title = "Download all saved schedule definitions as JSON";
+  const importBtn = btn("⬆ Import", () => importSavedSchedules());
+  importBtn.title = "Import schedule definitions from a JSON file exported here";
   const snapshotBtn = btn("📷 Snapshot", takeSnapshotNow);
   const diffBtn = btn("⇄ Diff", showLatestDiff);
   const closeBtn = btn("✕", () => toggleSchedules());
@@ -243,7 +249,7 @@ function renderHeader(): void {
     title, divider(),
     savedSel, tplSel,
     spacer,
-    runBtn, newBtn, saveBtn, snapshotBtn, diffBtn, closeBtn,
+    runBtn, newBtn, saveBtn, exportBtn, importBtn, snapshotBtn, diffBtn, closeBtn,
   );
 }
 
@@ -385,6 +391,52 @@ async function saveCurrent(): Promise<void> {
   currentDefinition = stored;
   uiAlert(`Saved as "${stored.name}".`);
   renderHeader();
+}
+
+/* ═════════════════════════════════════════════════════════════════════════
+   Export / import saved definitions (schedule-store exportSchedules /
+   importSchedules — previously exported by the store with no caller)
+   ═════════════════════════════════════════════════════════════════════════ */
+function exportSavedSchedules(): void {
+  const saved = listSavedSchedules();
+  if (!saved.length) {
+    uiAlert("No saved schedules to export. Save a schedule first.");
+    return;
+  }
+  const blob = new Blob([exportSchedules()], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "schedules.json";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 8000);
+  uiAlert(`Exported ${saved.length} saved schedule${saved.length === 1 ? "" : "s"} to schedules.json.`);
+}
+
+function importSavedSchedules(): void {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = ".json,application/json";
+  input.onchange = () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    void file.text().then((text) => {
+      const count = importSchedules(text);
+      if (count === 0) {
+        uiAlert(
+          "Import failed: no schedules imported. The file must be a JSON array of schedule definitions exported from here.",
+        );
+        return;
+      }
+      uiAlert(`Imported ${count} schedule${count === 1 ? "" : "s"}.`);
+      renderHeader();
+    }).catch(() => {
+      uiAlert("Import failed: the selected file could not be read.");
+    });
+  };
+  input.click();
 }
 
 /* ═════════════════════════════════════════════════════════════════════════

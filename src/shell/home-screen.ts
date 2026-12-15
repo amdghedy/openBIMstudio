@@ -169,12 +169,16 @@ overlay.addEventListener("drop", (event) => {
   void handOffLandingModels();
 });
 
+// Honest scope: choosing a template only stores this label on the project
+// (projects.ts createProject) — it seeds no views, sheets, schedules or
+// other content, and every choice starts from the same empty project.
+// The notes say so instead of implying a pre-built workspace.
 const TEMPLATE_LABELS: Record<ProjectTemplate, { label: string; note: string }> = {
-  blank: { label: "Blank BIM", note: "Clean authoring and open coordination workspace" },
-  coordination: { label: "Coordination", note: "Federation, alignment, clash and BCF review" },
-  "mep-delivery": { label: "MEP Delivery", note: "MEP authoring, systems and coordination" },
-  documentation: { label: "Documentation", note: "Views, sheets, schedules and production" },
-  construction: { label: "Construction", note: "4D sequencing, 5D quantities and automation" },
+  blank: { label: "Blank BIM", note: "Label only — starts empty; nothing is pre-created" },
+  coordination: { label: "Coordination", note: "Label only — records a coordination focus; no content is pre-created" },
+  "mep-delivery": { label: "MEP Delivery", note: "Label only — records an MEP focus; no content is pre-created" },
+  documentation: { label: "Documentation", note: "Label only — records a documentation focus; no views, sheets or schedules are pre-created" },
+  construction: { label: "Construction", note: "Label only — records a construction focus; no content is pre-created" },
 };
 
 const WORKSPACES = [

@@ -1,5 +1,12 @@
 # OpenBIMStudio - BIM gaps, Milestone 3 (part 1): drawings that show the model
 
+> **Superseded 2026-12-15 — historical milestone note, not current status.**
+> Most of the "Still open in M3" list at the end has since been implemented or
+> superseded (view templates / VG, automatic dimensions, schedules, section
+> and elevation markers); detail, drafting and legend views still render
+> empty. Treat the findings and limits below as history and re-check current
+> main for today's state.
+
 M3 is the documentation milestone. Before building anything I traced the real drawing pipeline (views -> scene -> sheet SVG /
 PDF). Findings, then what this package changes.
 

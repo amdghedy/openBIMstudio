@@ -6,12 +6,13 @@
  * "05 10 00.A"), a title, and is organized hierarchically by
  * division → section → topic.
  *
- * The keynote system supports:
- *   - Loading a keynote file (tab-delimited: code \t title)
- *   - Assigning keynotes to elements by element ID
- *   - Rendering keynote tags in views (similar to text tags but
- *     showing the keynote code instead of element name)
- *   - Exporting a keynote legend (sorted list of all used keynotes)
+ * This module supports:
+ *   - Parsing a keynote file's text (tab-delimited: code \t title)
+ *   - Assigning keynotes to elements by element ID (records only)
+ *   - Exporting a keynote legend / CSV (sorted list of used keynotes)
+ *
+ * It does not draw keynote tags: no view, sheet or PDF renders an
+ * assignment yet, so a keynote is data + legend, not an annotation.
  */
 
 import { notifyModuleStateChanged } from "../projects/module-state";

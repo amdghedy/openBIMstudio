@@ -55,6 +55,7 @@ import {
 import type { ViewKind } from "../modules/views/types";
 import {
   buildProjectBrowserTree,
+  NON_CREATABLE_VIEW_KINDS,
   filterProjectBrowserTree,
   type ProjectBrowserNode,
   type ProjectBrowserTreeInput,
@@ -408,6 +409,16 @@ async function runMenuAction(node: BrowserNode, action: ProjectBrowserMenuAction
         if (node.kind === "view-group") {
           // A kind subgroup creates a stored view of that kind.
           const kind = node.id.replace(/^views-/, "") as ViewKind;
+          // Defence in depth (the menu already omits these): detail /
+          // drafting / legend / stored-3d views render empty everywhere,
+          // so never create one and claim success.
+          if (NON_CREATABLE_VIEW_KINDS.includes(kind)) {
+            notifyBrowser(
+              `${node.label} cannot be created yet — that view kind has no renderer and would open blank.`,
+              "warn",
+            );
+            return;
+          }
           const label = newViewLabel(node.label);
           const name = await promptName(label, "View name", `${label.replace(/^New /, "")} ${listViews().length + 1}`);
           if (name == null) return;
@@ -538,7 +549,7 @@ async function runMenuAction(node: BrowserNode, action: ProjectBrowserMenuAction
           }
           case "view-def": {
             const copy = duplicateStoredView(String(node.meta?.viewId ?? ""));
-            if (copy) notifyBrowser(`Duplicated view as "${copy.name}".`);
+            if (copy) notifyBrowser(`Duplicated view as "${copy.name}" (annotations not copied).`);
             break;
           }
           case "view-saved": {

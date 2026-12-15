@@ -1,5 +1,11 @@
 # Revit 2D Environment — Audit & Ranked Gap List
 
+> **Superseded 2026-12-15 — historical audit, not current status.** This is the
+> 2026-11-21 audit at `29c222b`, kept as history. Its findings on ribbon
+> aliases / planned stubs, the crop hardcode and the Legends node are now
+> stale (changed, wired or removed since), so do not use the gap list below as
+> the current state — re-audit current main instead.
+
 Base: `amdghedy/openBIMstudio` @ `29c222b` ("fix(camera): fitAll empty-bounds retry is bounded (10×) with a single timer and one warning (#259)").
 Audit date: 2026-11-21. Auditor: read-only code audit of the repo at that commit; no live Revit available.
 

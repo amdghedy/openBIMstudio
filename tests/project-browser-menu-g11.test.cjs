@@ -59,7 +59,12 @@ t("view-def, view-saved and sheet nodes get Open / Rename / Duplicate / Delete",
     assert.strictEqual(byId(items, "delete").danger, true, "Delete must be flagged danger");
     assert.strictEqual(byId(items, "open").label, "Open");
     assert.strictEqual(byId(items, "rename").label, "Rename…");
-    assert.strictEqual(byId(items, "duplicate").label, "Duplicate");
+    // Batch 0c: a stored view's duplicate drops its view-bound annotations,
+    // so its label says so; saved views and sheets keep plain "Duplicate".
+    assert.strictEqual(
+      byId(items, "duplicate").label,
+      n.kind === "view-def" ? "Duplicate view (no annotations)" : "Duplicate",
+    );
     assert.strictEqual(byId(items, "delete").label, "Delete");
     assert.ok(!items.some((i) => i.disabled), "no item disabled for a plain leaf");
   }
@@ -111,7 +116,15 @@ t("Views root offers New View + Expand All; kind subgroups offer New <kind> View
   );
   assert.strictEqual(byId(menuItemsForNode(node("view-group", "views-plan", "Floor Plans")), "new-view").label, "New Floor Plan View");
   assert.strictEqual(byId(menuItemsForNode(node("view-group", "views-elevation", "Elevations")), "new-view").label, "New Elevation View");
-  assert.strictEqual(byId(menuItemsForNode(node("view-group", "views-3d", "3D Views")), "new-view").label, "New 3D View");
+  // Batch 0c: a stored kind-"3d" view has no generator and renders empty
+  // everywhere, so its group offers no creation (existing ones still list
+  // and open; the built-in 3D View leaf is the real viewport).
+  assert.ok(!byId(menuItemsForNode(node("view-group", "views-3d", "3D Views")), "new-view"),
+    "3D Views group must not offer New 3D View");
+  for (const [id, label] of [["views-detail", "Detail Views"], ["views-drafting", "Drafting Views"], ["views-legend", "Legends"]]) {
+    assert.ok(!byId(menuItemsForNode(node("view-group", id, label)), "new-view"),
+      `${label} must not offer creation — that kind renders empty`);
+  }
   assert.strictEqual(byId(menuItemsForNode(node("view-group", "views-section", "Sections")), "new-view").label, "New Section View");
 });
 

@@ -54,7 +54,7 @@ export interface VisibilityPredicates {
 export interface ResolvedElementVisibility {
   visible: boolean;
   halftone: boolean;
-  /** Set when a matching filter rule asks for transparency. */
+  /** Set when the category override or a matching filter rule asks for transparency. */
   transparent?: boolean;
   /** Category line-colour override (CSS hex), when the view sets one. */
   lineColor?: string | null;
@@ -184,7 +184,11 @@ export function resolveElementVisibility(
     visible: true,
     halftone: !!ov?.halftone || fx.halftone,
     ...(resolveCategoryCut(ov) === "projection" ? { cut: "projection" as const } : {}),
-    ...(fx.transparent ? { transparent: true } : {}),
+    // Category transparency is carried on the result like a filter rule's;
+    // the 3D visibility filter applies it (opacity), but no 2D generator
+    // reads it yet (SceneEntity strokes have no opacity) — the VG dialog
+    // labels the checkbox "3D only" for exactly that reason.
+    ...(ov?.transparent || fx.transparent ? { transparent: true } : {}),
     ...(ov?.lineColor ? { lineColor: ov.lineColor } : {}),
     ...(ov?.surfaceColor ? { surfaceColor: ov.surfaceColor } : {}),
     ...(ov?.lineWeight != null ? { lineWeight: ov.lineWeight } : {}),
