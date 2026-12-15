@@ -15093,6 +15093,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       return;
     }
     if (cmd === "DIMSTYLE" || cmd === "D" || cmd === "DST" || cmd === "DSTYLE") {
+      // Bare DIMSTYLE opens the manager, as it always has. With arguments it is
+      // AutoCAD's -DIMSTYLE: list the styles, make one current, or edit a field.
+      const args = parts.slice(1);
+      if (args.length) { dimStyleCmd(args); return; }
       openDimStyleManager();
       return;
     }
@@ -17077,6 +17081,83 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   }
 
   /* ── Dimension Style Manager (DIMSTYLE) ─────────────────────────────── */
+  /**
+   * AutoCAD's -DIMSTYLE command-line form over the fields this editor carries:
+   *   DIMSTYLE ?                         list every style and its fields
+   *   DIMSTYLE <name>                    make an existing style current
+   *   DIMSTYLE SET <name> <field> <val>  edit one field
+   * Fields: TH|TEXTHEIGHT, AR|TICK, PR|DEC, SUF|SUFFIX, LF|FACTOR, COLOR.
+   * A change applies to dimensions placed afterwards; DIMUPDATE restyles a
+   * selection that is already on the drawing.
+   */
+  function dimStyleCmd(args: string[]): void {
+    const fmt = (st: DIM.DimStyle): string =>
+      `${st.name}: text ${st.textHeight}, tick ${st.arrowSize}, dec ${st.precision}, suffix "${st.suffix}", factor ${st.linearScale}${st.colorAci != null ? `, colour ${st.colorAci}` : ""}`;
+    const head = (args[0] ?? "").toUpperCase();
+    if (head === "?") {
+      if (!dimStyleList.length) { logCmd("DIMSTYLE: no styles."); return; }
+      for (const st of dimStyleList) logCmd(`${st.name === currentDimStyleName ? "* " : "  "}${fmt(st)}`);
+      logCmd(`DIMSTYLE: ${dimStyleList.length} style${dimStyleList.length === 1 ? "" : "s"} (* = current).`);
+      return;
+    }
+    if (head === "SET") {
+      const name = args[1] ?? "";
+      const field = (args[2] ?? "").toUpperCase();
+      const value = args.slice(3).join(" ");
+      const style = dimStyleList.find((st) => st.name.toLowerCase() === name.toLowerCase());
+      if (!style) { logCmd(`DIMSTYLE: no style "${name}" — DIMSTYLE ? lists them.`); return; }
+      if (!field) { logCmd("DIMSTYLE SET: give a field — TH, AR, PR, SUF, LF or COLOR."); return; }
+      const num = (v: string): number | null => {
+        const n = Number(String(v).replace(",", "."));
+        return Number.isFinite(n) ? n : null;
+      };
+      switch (field) {
+        case "TH": case "TEXTHEIGHT": {
+          const n = num(value);
+          if (n == null || n <= 0) { logCmd("DIMSTYLE SET TH: text height must be a positive number."); return; }
+          style.textHeight = n; break;
+        }
+        case "AR": case "TICK": case "ARROWSIZE": {
+          const n = num(value);
+          if (n == null || n < 0) { logCmd("DIMSTYLE SET AR: tick size must be zero or positive."); return; }
+          style.arrowSize = n; break;
+        }
+        case "PR": case "DEC": case "PRECISION": {
+          const n = num(value);
+          if (n == null || n < 0 || n > 6 || Math.round(n) !== n) { logCmd("DIMSTYLE SET PR: decimals must be a whole number 0-6."); return; }
+          style.precision = n; break;
+        }
+        case "SUF": case "SUFFIX":
+          style.suffix = value;
+          break;
+        case "LF": case "FACTOR": case "DIMLFAC": {
+          const n = num(value);
+          if (n == null || n <= 0) { logCmd("DIMSTYLE SET LF: the factor must be positive."); return; }
+          style.linearScale = n; break;
+        }
+        case "COLOR": case "COLOUR": {
+          if (!value || /^(BYLAYER|NONE|OFF)$/i.test(value)) { style.colorAci = undefined; break; }
+          const n = num(value);
+          if (n == null || n < 0 || n > 256 || Math.round(n) !== n) { logCmd("DIMSTYLE SET COLOR: give an ACI number 0-256, or BYLAYER."); return; }
+          style.colorAci = n; break;
+        }
+        default:
+          logCmd(`DIMSTYLE SET: unknown field "${field}" — use TH, AR, PR, SUF, LF or COLOR.`);
+          return;
+      }
+      logCmd(`${fmt(style)} — applies to dimensions placed from now on (DIMUPDATE restyles a selection).`);
+      return;
+    }
+    const wanted = args[0] ?? "";
+    const style = dimStyleList.find((st) => st.name.toLowerCase() === wanted.toLowerCase());
+    if (!style) {
+      logCmd(`DIMSTYLE: no style "${wanted}" — ${dimStyleList.map((st) => st.name).join(", ") || "none defined"}.`);
+      return;
+    }
+    currentDimStyleName = style.name;
+    logCmd(`DIMSTYLE: current style is "${style.name}" (${fmt(style)}).`);
+  }
+
   function openDimStyleManager(): void {
     if (!doc) return;
     const style = currentDimStyle();
