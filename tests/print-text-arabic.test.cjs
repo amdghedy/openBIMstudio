@@ -65,6 +65,15 @@ check("WinAnsi strings stay text: ASCII, Latin-1, CP1252 extras", () => {
   assert.strictEqual(pt.isWinAnsiSafe("€ 12.00"), true);
 });
 
+check("diameter Ø (U+00D8) is WinAnsi-safe, ⌀/⌒ are not", () => {
+  // Batch 0b: diameter dimensions print Ø so the PDF standard font can
+  // carry them as searchable text; ⌀ (U+2300) and ⌒ (U+2312) cannot.
+  assert.strictEqual(pt.isWinAnsiSafe("Ø 2000"), true);
+  assert.strictEqual(pt.isWinAnsiSafe("ARC 1500"), true);
+  assert.strictEqual(pt.isWinAnsiSafe("\u2300 2000"), false);
+  assert.strictEqual(pt.isWinAnsiSafe("\u2312 1500"), false);
+});
+
 check("Arabic, Hebrew and CJK need outlines", () => {
   assert.strictEqual(pt.isWinAnsiSafe("م"), false);
   assert.strictEqual(pt.isWinAnsiSafe("שלום"), false);

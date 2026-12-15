@@ -22,11 +22,16 @@
 import type { SceneEntity, StrokeStyle } from "../views/scene";
 import { paperToWorld } from "../views/scene";
 import { stairLayout, stairParamsOf, type Vec2 } from "./m2-geometry";
+import { generateColorFill, getScheme } from "../area-plans/types";
 import type { SolidElement } from "./m3-solids";
 
 export interface PlanRoom {
   id: string; name: string; number: string; area: number; levelId: string | null;
-  boundary: Array<{ x: number; z: number }>; labelPoint?: Vec2;
+  boundary: Array<{ x: number; z: number }>; labelPoint?: Vec2 | undefined;
+  /** Colour-fill scheme inputs (area-plans/types getRoomValue). */
+  department?: string | undefined; occupancy?: string | undefined;
+  areaType?: string | undefined; phaseId?: string | null | undefined;
+  properties?: Record<string, unknown> | undefined;
 }
 
 export interface PlanOptions {
@@ -61,6 +66,15 @@ export interface PlanExtrasInput {
   scale: number;
   kind: "plan" | "rcp";
   options?: Partial<PlanOptions>;
+  /** Per-view VG answers, resolved by the caller (m3-register) so this
+   *  module stays pure. Undefined means visible. tagsVisible is the Tags
+   *  annotation category (door/window marks + room tags); roomsVisible is
+   *  the Rooms category (room boundaries + colour fill). Both AND with
+   *  the global PlanOptions toggles. Stair symbols/UP are model graphics
+   *  and are deliberately NOT gated here — hiding Tags must not make a
+   *  stair vanish. */
+  tagsVisible?: boolean;
+  roomsVisible?: boolean;
 }
 
 export interface PlanExtras {
@@ -129,6 +143,8 @@ function classify(out: PlanExtras, base: number, top: number, cutY: number): { l
 
 export function planExtras(input: PlanExtrasInput): PlanExtras {
   const o: PlanOptions = { ...DEFAULT_PLAN_OPTIONS, ...(input.options ?? {}) };
+  const tagsVisible = input.tagsVisible !== false;
+  const roomsVisible = input.roomsVisible !== false;
   const out: PlanExtras = { under: [], cut: [], overhead: [], symbols: [], suppressIds: new Set(), stats: { stairs: 0, roomsTagged: 0, doorTags: 0 } };
   const cutY = input.cutElevation;
   const mm = (v: number) => paperToWorld(v, input.scale);
@@ -256,8 +272,8 @@ export function planExtras(input: PlanExtrasInput): PlanExtras {
     }
   }
 
-  /* ---- door / window marks ---- */
-  if (o.doorTags) {
+  /* ---- door / window marks (Tags category) ---- */
+  if (o.doorTags && tagsVisible) {
     const marks = autoMarks(input.elements);
     const byId = new Map(input.elements.map((e) => [e.id, e]));
     for (const e of input.elements) {
@@ -281,41 +297,41 @@ export function planExtras(input: PlanExtrasInput): PlanExtras {
   }
 
   /* ---- rooms ---- */
+  // Colour fill: semi-transparent room fills under everything else.
+  // Generated for all rooms in ONE call so autoAssignColors sees every
+  // distinct scheme value and gives each its own colour (per-room calls
+  // made every room the first palette colour). This used to lazy-
+  // `require("../area-plans/types")` inside try/catch: `require` does
+  // not exist in the Vite browser bundle, so the fill silently never
+  // rendered in the app while the CommonJS unit test stayed green.
+  // area-plans/types imports nothing, so the static import is cycle-free.
+  if (o.colorFill && roomsVisible) {
+    const scheme = getScheme(o.colorFillScheme);
+    if (scheme) {
+      const roomObjs = input.rooms
+        .filter((r) => r.boundary.length >= 3)
+        .map((r) => ({
+          name: r.name, number: r.number, boundary: r.boundary, area: r.area,
+          department: r.department, occupancy: r.occupancy,
+          areaType: r.areaType, phaseId: r.phaseId ?? undefined,
+          properties: r.properties ?? {},
+        }));
+      for (const fill of generateColorFill(roomObjs, scheme)) {
+        out.under.push({
+          kind: "polyline",
+          points: fill.boundary,
+          closed: true,
+          stroke: { color: fill.color, widthPt: 0, dash: null },
+          fill: { color: fill.color, opacity: fill.opacity },
+        });
+      }
+    }
+  }
   for (const r of input.rooms) {
     if (r.boundary.length < 3) continue;
-    if (o.roomBoundaries) out.symbols.push({ kind: "polyline", points: r.boundary.map((b) => [b.x, b.z] as [number, number]), closed: true, stroke: { color: "#2563eb", widthPt: 0.12, dash: [2, 1] } });
+    if (o.roomBoundaries && roomsVisible) out.symbols.push({ kind: "polyline", points: r.boundary.map((b) => [b.x, b.z] as [number, number]), closed: true, stroke: { color: "#2563eb", widthPt: 0.12, dash: [2, 1] } });
 
-    // Color fill: if enabled, render a semi-transparent fill behind the room.
-    if (o.colorFill) {
-      try {
-        const { generateColorFill, getScheme } = require("../area-plans/types") as typeof import("../area-plans/types");
-        const scheme = getScheme(o.colorFillScheme);
-        if (scheme) {
-          // Use the room's properties for color fill.
-          const roomObj = {
-            name: r.name,
-            number: r.number,
-            boundary: r.boundary,
-            area: r.area,
-            department: (r as any).department,
-            occupancy: (r as any).occupancy,
-            properties: (r as any).properties ?? {},
-          };
-          const fills = generateColorFill([roomObj], scheme);
-          for (const fill of fills) {
-            out.under.push({
-              kind: "polyline",
-              points: fill.boundary,
-              closed: true,
-              stroke: { color: fill.color, widthPt: 0, dash: null },
-              fill: { color: fill.color, opacity: fill.opacity },
-            });
-          }
-        }
-      } catch { /* area-plans module not loaded */ }
-    }
-
-    if (!o.roomTags) continue;
+    if (!o.roomTags || !tagsVisible) continue;
     const lp: Vec2 = r.labelPoint ?? [r.boundary.reduce((a, b) => a + b.x, 0) / r.boundary.length, r.boundary.reduce((a, b) => a + b.z, 0) / r.boundary.length];
     const lh = mm(3.4);
     out.symbols.push(txt(lp[0], lp[1] + lh, r.number, 2.8, "#1d4ed8"));

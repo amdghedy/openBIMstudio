@@ -123,6 +123,9 @@ import {
 } from "../modules/filled-regions/types";
 import { getPattern } from "../modules/detail-patterns/hatch-patterns";
 import { isViewOnly } from "../modules/collaboration/share-session";
+import { viewTemplatesStore } from "../modules/view-templates/view-templates-store";
+import { annotationCategoryVisible } from "../modules/view-templates/vg-apply";
+import type { VisibilityGraphicsState } from "../modules/view-templates/types";
 
 /* -------------------------------------------------------------------------
    State
@@ -343,6 +346,18 @@ function annoViewId(): string {
     if (selected?.id) return ensurePlanViewForLevel(selected).id;
   } catch { /* fall through to the crop id */ }
   return currentPlanCropViewId();
+}
+/**
+ * This plan view's effective VG (template + local overrides, with the
+ * ViewDef's templateId as fallback for an unbound view) — the same
+ * resolution the sheet and Views panel use, so an annotation category
+ * hidden there is hidden here. Model categories are NOT gated in the
+ * workspace yet (separate gap); this answers annotation categories only.
+ */
+function planVgFor(viewId: string): VisibilityGraphicsState {
+  let templateId: string | null = null;
+  try { templateId = getView(viewId)?.templateId ?? null; } catch { /* store unavailable */ }
+  return viewTemplatesStore.getEffectiveVg(viewId, templateId);
 }
 /** View id the live crop was last synced from the store for (level switches only). */
 let lastCropSyncViewId: string | null = null;
@@ -1793,6 +1808,7 @@ function worldPerPixel(): number {
 function hitDimension(wx: number, wz: number): PlanDimension | null {
   const tol = worldPerPixel() * 7;
   const annoView = annoViewId();
+  if (!annotationCategoryVisible(planVgFor(annoView), "Dimensions")) return null;
   const pt = { x: wx, z: wz };
   for (let i = planDims.length - 1; i >= 0; i--) {
     const d = planDims[i];
@@ -2108,12 +2124,15 @@ function annoBox(a: PlanAnno) {
 function hitAnnotation(wx: number, wz: number): PlanAnno | null {
   const pad = worldPerPixel() * 5;
   const annoView = annoViewId();
-  for (let i = planNotes.length - 1; i >= 0; i--) {
+  // A hidden category is not hit-testable either: clicking where a tag
+  // would be must not select an invisible tag.
+  const vg = planVgFor(annoView);
+  for (let i = annotationCategoryVisible(vg, "TextNotes") ? planNotes.length - 1 : -1; i >= 0; i--) {
     if (!annoInView(planNotes[i], annoView)) continue;
     const a: PlanAnno = { kind: "note", obj: planNotes[i] };
     if (pointInBox(wx, wz, annoBox(a), pad)) return a;
   }
-  for (let i = planTags.length - 1; i >= 0; i--) {
+  for (let i = annotationCategoryVisible(vg, "Tags") ? planTags.length - 1 : -1; i >= 0; i--) {
     if (!annoInView(planTags[i], annoView)) continue;
     const a: PlanAnno = { kind: "tag", obj: planTags[i] };
     if (pointInBox(wx, wz, annoBox(a), pad)) return a;
@@ -3054,6 +3073,13 @@ function requestPlanRender(): void {
 
 function renderPlan(plan: PlanView) {
   svg.innerHTML = "";
+  // Per-category annotation visibility for this view, resolved once per
+  // render. Every annotation kind below (grids, areas, regions, dims,
+  // tags, notes, callouts, clouds) consults catVis; model geometry,
+  // selection, temp dims and the CAD underlay stay ungated.
+  const vgViewId = annoViewId();
+  const vg = planVgFor(vgViewId);
+  const catVis = (cat: string) => annotationCategoryVisible(vg, cat);
 
   let b = plan.bounds;
   // Empty model: show a usable paper area
@@ -3193,6 +3219,7 @@ function renderPlan(plan: PlanView) {
     if (crop.enabled) ug.setAttribute("clip-path", "url(#obs-plan-crop-clip)");
     const usw = UNDERLAY_STROKE_WIDTH * (zoomedW / 1200);
     for (const s of greyUnderlaySegments(underlayPlan.segments)) {
+      if (s.kind === "grid" && !catVis("Grids")) continue;
       const p1 = screen(s.x1, s.z1);
       const p2 = screen(s.x2, s.z2);
       const line = document.createElementNS(NSU, "line");
@@ -3305,6 +3332,7 @@ function renderPlan(plan: PlanView) {
 
   // -- Segments --
   if (planDisplayModel) for (const s of plan.segments) {
+    if (s.kind === "grid" && !catVis("Grids")) continue;
     const st = STYLE[s.kind] ?? STYLE.cut;
     const detailWeight = planDetailLevel === "Coarse" ? 0.8 : planDetailLevel === "Fine" ? 1.15 : 1;
     const p1 = screen(s.x1, s.z1);
@@ -3363,7 +3391,7 @@ function renderPlan(plan: PlanView) {
   // list, so every area on the project is shown). (Tag picking itself
   // hit-tests the rooms store, not these outlines, so dropping the room
   // outlines changes nothing about placing a room tag.)
-  if (planDisplayModel) {
+  if (planDisplayModel && catVis("Areas")) {
     const store: any = (ctx.features as any).rooms ?? (ctx.features as any).rooms;
     const areas = store?.listAreas?.() ?? [];
     const drawBoundary = (pts: Array<{ x: number; z: number }>, label: string, kind: string, color: string) => {
@@ -3499,8 +3527,10 @@ function renderPlan(plan: PlanView) {
     renderBoundaryUi(selectedPlans[0].id, zoomedW);
   }
 
-  // -- Text --
+  // -- Text -- (grid bubbles follow Grids; M3 mark/tag texts were gated
+  // when the extras were computed, so they are not re-gated here)
   for (const t of plan.texts) {
+    if (t.kind === "grid" && !catVis("Grids")) continue;
     const p = screen(t.x, t.z);
     const el = document.createElementNS("http://www.w3.org/2000/svg", "text");
     el.setAttribute("x", String(p.x));
@@ -3576,7 +3606,7 @@ function renderPlan(plan: PlanView) {
     // so the hatch stays paper-true while zooming (1 unit = unitPerMm paper mm).
     const unitPerMm = Math.max(1, planViewScale) / 1000;
 
-    for (const ent of regionsToEntities(regionViewId, unitPerMm)) {
+    for (const ent of catVis("DetailItems") ? regionsToEntities(regionViewId, unitPerMm) : []) {
       const reg = ent.region;
       if (!reg.boundary || reg.boundary.length < 3) continue;
       const gEl = document.createElementNS(NSR, "g");
@@ -3672,10 +3702,10 @@ function renderPlan(plan: PlanView) {
   // -- Plan dimensions — BIM style (all kinds) --
   // One view id for the whole render, the same id a new annotation is stamped
   // with, so what the canvas draws and what it stamps cannot drift apart.
-  const annoView = annoViewId();
+  const annoView = vgViewId;
   const dimStyle = getDimensionStyle();
   const sw = dimensionWorldStroke(dimStyle);
-  for (const d of planDims) {
+  for (const d of catVis("Dimensions") ? planDims : []) {
     if (!annoInView(d, annoView)) continue;
     // Spot Elevation / Coordinate
     if (d.style === "elevation" || d.style === "coordinate") {
@@ -3738,8 +3768,16 @@ function renderPlan(plan: PlanView) {
       if (radOrphan) line.setAttribute("stroke-dasharray", "2 1");
       else if (d.style === "radial") line.setAttribute("stroke-dasharray", `${paperMmToWorld(2)} ${paperMmToWorld(1.5)}`);
       ag.appendChild(line);
+      // radius == null (centre and edge coincide): never surface the frozen
+      // label — records saved before the Ø fix carry "? 2000" there. The
+      // stored value is the radius for radial, the diameter for diameter
+      // (placement stores val = isRad ? r : r * 2), so it recomputes the
+      // same text; with no value there is nothing honest but the orphan mark.
       const radLabel = radOrphan ? ORPHAN_DIM_TEXT
-        : radius == null ? (d.label ?? "")
+        : radius == null
+          ? (typeof d.value === "number" && Number.isFinite(d.value) && d.value > 0
+            ? (d.style === "radial" ? `R ${formatPlanDimension(d.value)}` : `Ø ${formatPlanDimension(d.value)}`)
+            : ORPHAN_DIM_TEXT)
         : d.style === "radial" ? `R ${formatPlanDimension(radius)}`
         : `Ø ${formatPlanDimension(radius * 2)}`;
       const mid = screen((radPts.p1.x + radPts.p2.x) / 2, (radPts.p1.z + radPts.p2.z) / 2);
@@ -3762,17 +3800,32 @@ function renderPlan(plan: PlanView) {
       ag.appendChild(makeSvgText(mid.x, mid.y - paperMmToWorld(2), d.label ?? "", dimStyle, dimScale));
       continue;
     }
-    // Arc length — curved-looking chord with arc mark
+    // Arc length — chord between the resolved picks, labelled ARC + the
+    // chord length placement measured. Recomputed from the resolved points
+    // (like radial above), never the frozen label: records saved before the
+    // ARC fix carry "? 1500" there. ⌒ (U+2312) is not in the bundled PDF
+    // font, so the prefix is ASCII. Orphaned arcs mirror radial: amber,
+    // dashed, "?" instead of a stale number.
     if (d.style === "arc") {
-      const a = screen(d.x1, d.z1);
-      const b = screen(d.x2, d.z2);
+      const arcEls = planDimResolveElements();
+      const arcPts = planDimPoints(d as any, arcEls);
+      const arcOrphan = planDimOrphaned(d as any, arcEls);
+      const arcColor = arcOrphan ? ORPHAN_DIM_COLOR : dimStyle.color;
+      const a = screen(arcPts.p1.x, arcPts.p1.z);
+      const b = screen(arcPts.p2.x, arcPts.p2.z);
       const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
       line.setAttribute("x1", String(a.x)); line.setAttribute("y1", String(a.y));
       line.setAttribute("x2", String(b.x)); line.setAttribute("y2", String(b.y));
-      line.setAttribute("stroke", dimStyle.color); line.setAttribute("stroke-width", String(sw));
+      line.setAttribute("stroke", arcColor); line.setAttribute("stroke-width", String(sw));
+      if (arcOrphan) line.setAttribute("stroke-dasharray", "2 1");
       ag.appendChild(line);
-      const mid = screen((d.x1 + d.x2) / 2, (d.z1 + d.z2) / 2);
-      ag.appendChild(makeSvgText(mid.x, mid.y - paperMmToWorld(2), d.label ?? "", dimStyle, dimScale));
+      const arcLen = Math.hypot(arcPts.p2.x - arcPts.p1.x, arcPts.p2.z - arcPts.p1.z);
+      const arcLabel = arcOrphan ? ORPHAN_DIM_TEXT
+        : arcLen > 0 ? `ARC ${formatPlanDimension(arcLen)}`
+        : (typeof d.value === "number" && Number.isFinite(d.value) && d.value > 0
+          ? `ARC ${formatPlanDimension(d.value)}` : ORPHAN_DIM_TEXT);
+      const mid = screen((arcPts.p1.x + arcPts.p2.x) / 2, (arcPts.p1.z + arcPts.p2.z) / 2);
+      ag.appendChild(makeSvgText(mid.x, mid.y - paperMmToWorld(2), arcLabel, { ...dimStyle, color: arcColor }, dimScale));
       continue;
     }
 
@@ -3904,7 +3957,7 @@ function renderPlan(plan: PlanView) {
     const SVGNS = "http://www.w3.org/2000/svg";
     const tagColor = "#0f766e";
     const els = authoredEls();
-    for (const t of planTags) {
+    for (const t of catVis("Tags") ? planTags : []) {
       if (!annoInView(t, annoView)) continue;
       const text = liveTagText(t);
       const box = textBox(t.x, t.z, text, TAG_H());
@@ -3943,7 +3996,7 @@ function renderPlan(plan: PlanView) {
   }
 
   // -- Text notes (multi-line, halo) --
-  for (const n of planNotes) {
+  for (const n of catVis("TextNotes") ? planNotes : []) {
     if (!annoInView(n, annoView)) continue;
     const p = screen(n.x, n.z);
     const lab = document.createElementNS("http://www.w3.org/2000/svg", "text");
@@ -3965,7 +4018,7 @@ function renderPlan(plan: PlanView) {
   // -- Section markers: drawn where the section was cut, in this plan --
   {
     const SVGNS = "http://www.w3.org/2000/svg";
-    for (const c of planCallouts) {
+    for (const c of catVis("Sections") ? planCallouts : []) {
       if (!annoInView(c, annoView)) continue;
       const [sx, sz] = c.start;
       const [ex, ez] = c.end;
@@ -4028,7 +4081,7 @@ function renderPlan(plan: PlanView) {
   {
     const SVGNS = "http://www.w3.org/2000/svg";
     const revisionById = new Map(listAllRevisions().map((r) => [r.id, r]));
-    for (const cloud of listCloudsVisibleInView(annoView)) {
+    for (const cloud of catVis("RevisionClouds") ? listCloudsVisibleInView(annoView) : []) {
       const pts = cloudPolygonToPolyline(cloud.points, paperMmToWorld(2.5));
       if (pts.length < 3) continue;
       const pl = document.createElementNS(SVGNS, "polyline");
@@ -4153,7 +4206,7 @@ function renderPlan(plan: PlanView) {
       const r = Math.hypot(planCursor.x - planDrawStart.x, planCursor.z - planDrawStart.z);
       const label = planDimStyle === "radial"
         ? `R ${formatPlanDimension(r, ds)}`
-        : `? ${formatPlanDimension(r * 2, ds)}`;
+        : `Ø ${formatPlanDimension(r * 2, ds)}`;
       const mid = screen((planDrawStart.x + planCursor.x) / 2, (planDrawStart.z + planCursor.z) / 2);
       ag.appendChild(makeSvgText(mid.x, mid.y - paperMmToWorld(2), label, ds, dimScale));
     }
@@ -4181,7 +4234,7 @@ function renderPlan(plan: PlanView) {
         line.setAttribute("opacity", "0.8");
         ag.appendChild(line);
         const mid = screen((a.x+b2.x)/2 + nx*0.12, (a.z+b2.z)/2 + nz*0.12);
-        const prefix = planDimStyle === "arc" ? "? " : "";
+        const prefix = planDimStyle === "arc" ? "ARC " : "";
         ag.appendChild(makeSvgText(mid.x, mid.y, prefix + formatPlanDimension(len, ds), ds, dimScale));
       }
     }
@@ -5359,7 +5412,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
           const val = isRad ? r : r * 2;
           const label = isRad
             ? `R ${formatPlanDimension(r, getDimensionStyle())}`
-            : `? ${formatPlanDimension(val, getDimensionStyle())}`;
+            : `Ø ${formatPlanDimension(val, getDimensionStyle())}`;
           // The edge pick keeps its own reference when it landed on an element
           // boundary, so a resized round element moves the edge too.
           const edgeHit = findDimensionBoundary(w);
@@ -5423,7 +5476,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
             x1: planDrawStart.x, z1: planDrawStart.z, x2: pt.x, z2: pt.z,
             style: "arc", offsetMm: DIM_OFFSET_MM,
             ref1: planDimStartRef, ref2: ref as PlanDimensionRef,
-            value: len, label: `? ${formatPlanDimension(len, getDimensionStyle())}`,
+            value: len, label: `ARC ${formatPlanDimension(len, getDimensionStyle())}`,
           });
           planDrawStart = null;
           planDimStartRef = null;
@@ -6336,6 +6389,7 @@ async function runRegenerate(): Promise<void> {
  */
 function withPlanExtras(plan: PlanView, levelElevation: number, crop?: PlanCrop | null): PlanView {
   try {
+    const viewId = annoViewId();
     const extras = computePlanExtrasForPlan({
       levelElevation,
       cutHeight,
@@ -6343,6 +6397,8 @@ function withPlanExtras(plan: PlanView, levelElevation: number, crop?: PlanCrop 
       bottomDepth: planViewRangeBottom,
       viewDepth: planViewRangeDepth,
       scale: planViewScale,
+      viewId,
+      templateId: (() => { try { return getView(viewId)?.templateId ?? null; } catch { return null; } })(),
     });
     if (!extras) return plan;
     const merged = mergePlanExtras(plan, extras, planViewScale);
@@ -7511,6 +7567,13 @@ export function setPlanToolFromRibbon(tool: string) {
     recordAnno("Clear annotations", beforeAnno);
     if (currentPlan) renderPlan(currentPlan);
     footerStatus("Annotations cleared");
+  } else {
+    // No branch claimed this id. Say so instead of silently doing nothing:
+    // a ribbon button wired to a misspelled plan tool (Material Tag sent
+    // "tag-material" for the "material-tag" handler) used to die here with
+    // no feedback at all. Modify verbs never reach this else — verbForTool
+    // claims them above — so this only fires for truly unknown ids.
+    notify("warn", `Unknown plan tool "${tool}"`);
   }
 }
 
@@ -8146,6 +8209,14 @@ try {
   // A cloud placed or removed elsewhere (panel, API) redraws the open plan.
   onRevisionStoreChange(() => {
     if (isPlanViewVisible() && currentPlan) renderPlan(currentPlan);
+  });
+
+  // A VG save changes annotation-category visibility for this view.
+  // Regenerate, not just re-render: M3 marks/room graphics are merged
+  // into the plan at generation time, so a re-render alone would keep
+  // showing tags the dialog just hid.
+  window.addEventListener("obs:vg-changed", () => {
+    if (isPlanViewVisible()) void regenerate();
   });
 
   ctx.features.planView = {

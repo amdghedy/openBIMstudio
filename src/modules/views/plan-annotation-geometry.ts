@@ -218,19 +218,27 @@ export interface PlanAnnotationSet {
  *
  * A record with no viewId was saved before plan annotations were view-scoped;
  * the canvas draws those on every plan, so the sheet does too.
+ *
+ * `visible` is the view's per-category VG answer (Dimensions / Tags /
+ * TextNotes / Sections); it defaults to all-visible so pure geometry
+ * callers and tests need no VG state.
  */
+/** The four annotation kinds the plan workspace records, for VG gating. */
+export type PlanAnnotationKind = "dimensions" | "tags" | "notes" | "callouts";
+
 export function planAnnotationEntities(
   set: PlanAnnotationSet, viewId: string, viewScale: number, elements: readonly any[],
+  visible: (kind: PlanAnnotationKind) => boolean = () => true,
 ): SceneEntity[] {
   const out: SceneEntity[] = [];
   const inView = (r: { viewId?: string }) => !r.viewId || r.viewId === viewId;
 
-  for (const n of set.notes) {
+  for (const n of visible("notes") ? set.notes : []) {
     if (!inView(n) || !n.text) continue;
     out.push({ kind: "text", x: n.x, z: n.z, text: n.text, anchor: "start", sizePt: ANNOTATION_TEXT_MM, rotation: 0, color: "#334155" });
   }
 
-  for (const c of set.callouts) {
+  for (const c of visible("callouts") ? set.callouts : []) {
     if (!inView(c)) continue;
     const [sx, sz] = c.start, [ex, ez] = c.end;
     const dx = ex - sx, dz = ez - sz, L = Math.hypot(dx, dz) || 1;
@@ -248,7 +256,7 @@ export function planAnnotationEntities(
     out.push({ kind: "text", x: (sx + ex) / 2 + px * off, z: (sz + ez) / 2 + pz * off, text: c.label, anchor: "middle", sizePt: ANNOTATION_TEXT_MM, rotation: 0, color });
   }
 
-  for (const t of set.tags) {
+  for (const t of visible("tags") ? set.tags : []) {
     if (!inView(t) || !t.text) continue;
     const color = "#0f766e";
     if (t.leader && t.elementId) {
@@ -261,7 +269,7 @@ export function planAnnotationEntities(
     out.push({ kind: "text", x: t.x, z: t.z, text: t.text, anchor: "start", sizePt: ANNOTATION_TEXT_MM, rotation: 0, color });
   }
 
-  for (const d of set.dims) {
+  for (const d of visible("dimensions") ? set.dims : []) {
     if (!inView(d)) continue;
     // A dimension that lost the element it measured is marked, never printed as
     // a clean number: the sheet and the PDF built from it would otherwise state
@@ -278,13 +286,11 @@ export function planAnnotationEntities(
       out.push({ kind: "line", x1: p2.x, z1: p2.z, x2: ends.b.x, z2: ends.b.z, stroke: { color, widthPt: 0.13, dash } });
       const mx = (ends.a.x + ends.b.x) / 2, mz = (ends.a.z + ends.b.z) / 2;
       const len = Math.hypot(p2.x - p1.x, p2.z - p1.z);
-      const liveAng = d.style === "angular" ? planAngularDegrees(d, elements) : null;
-      const text = orphaned
-        ? ORPHAN_DIM_TEXT
-        : liveAng != null ? `${liveAng.toFixed(1)}°`
-        : d.style === "radial" ? `R ${formatMetres(len)}`
-        : d.style === "diameter" ? `Ø ${formatMetres(len * 2)}`
-        : (d.label || formatMetres(len));
+      // dimLineEnds only returns ends for aligned / linear, so this branch
+      // never sees radial / diameter / arc / angular — those recompute in
+      // the else branch below. Aligned / linear keep their stored label
+      // (textOverride is honoured on the canvas for these kinds).
+      const text = orphaned ? ORPHAN_DIM_TEXT : (d.label || formatMetres(len));
       out.push({ kind: "text", x: mx, z: mz, text, anchor: "middle", sizePt: ANNOTATION_TEXT_MM, rotation: 0, color });
     } else {
       // Radial / angular / spot dimensions: the canvas draws the line between
@@ -292,9 +298,22 @@ export function planAnnotationEntities(
       out.push({ kind: "line", x1: p1.x, z1: p1.z, x2: p2.x, z2: p2.z, stroke: { color, widthPt: 0.18, dash } });
       const len = Math.hypot(p2.x - p1.x, p2.z - p1.z);
       const liveAng = d.style === "angular" ? planAngularDegrees(d, elements) : null;
+      // Radial / diameter / arc recompute from the resolved points, never
+      // the frozen label: records saved before the glyph fix carry
+      // "? 2000" / "? 1500" there, and the sheet / PDF must not print that.
+      // Ø (U+00D8) is WinAnsi-safe; ⌒ (U+2312) is not in the bundled PDF
+      // font, so arc length takes the ASCII "ARC " prefix. A degenerate
+      // (coincident) pair falls back to the stored value — radius for
+      // radial, diameter for diameter, chord length for arc, as placement
+      // stored it. Slope / spot kinds keep their stored label below.
+      const stored = typeof d.value === "number" && Number.isFinite(d.value) && d.value > 0 ? d.value : null;
       const text = orphaned
         ? ORPHAN_DIM_TEXT
-        : liveAng != null ? `${liveAng.toFixed(1)}°` : (d.label || formatMetres(len));
+        : liveAng != null ? `${liveAng.toFixed(1)}°`
+        : d.style === "radial" ? (len > 0 || stored != null ? `R ${formatMetres(len > 0 ? len : stored!)}` : ORPHAN_DIM_TEXT)
+        : d.style === "diameter" ? (len > 0 || stored != null ? `Ø ${formatMetres(len > 0 ? len * 2 : stored!)}` : ORPHAN_DIM_TEXT)
+        : d.style === "arc" ? (len > 0 || stored != null ? `ARC ${formatMetres(len > 0 ? len : stored!)}` : ORPHAN_DIM_TEXT)
+        : (d.label || formatMetres(len));
       out.push({ kind: "text", x: (p1.x + p2.x) / 2, z: (p1.z + p2.z) / 2, text, anchor: "middle", sizePt: ANNOTATION_TEXT_MM, rotation: 0, color });
     }
   }

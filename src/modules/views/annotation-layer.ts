@@ -13,14 +13,15 @@
 import { getElements, getGrids, getLevels } from "../../features/authoring";
 import type { AuthoredElement } from "../projects/types";
 import { getDimensions, getTags, getNotes, getCallouts } from "./annotations";
-import { planAnnotationEntities } from "./plan-annotation-geometry";
+import { planAnnotationEntities, type PlanAnnotationKind } from "./plan-annotation-geometry";
 import { planAnnotationSet } from "./plan-annotation-source";
 import { resolveDimension } from "./dimension-engine";
 import { resolveTag } from "./tag-engine";
 import type { SceneEntity } from "./scene";
 import { paperToWorld } from "./scene";
 import { viewTemplatesStore } from "../view-templates/view-templates-store";
-import { annotationsVisible } from "../view-templates/vg-apply";
+import { annotationCategoryVisible } from "../view-templates/vg-apply";
+import type { VisibilityGraphicsState } from "../view-templates/types";
 import { listAllRevisions, listCloudsVisibleInView } from "../revisions/model";
 import { cloudPolygonToPolyline, revisionDeltaTag } from "../revisions/cloud-renderer";
 
@@ -43,10 +44,21 @@ export interface AnnotationLayerResult {
   stats: AnnotationStats;
 }
 
+export interface AnnotationLayerOptions {
+  /** Effective VG already resolved by the caller; wins over fallbackTemplateId. */
+  vg?: VisibilityGraphicsState;
+  /** The ViewDef's templateId, for views with no store binding yet — the
+   *  same fallback the plan generator passes (generators/plan.ts). Without
+   *  it a template assigned only on the ViewDef hid model categories in
+   *  the plan but never hid a dimension on the sheet. */
+  fallbackTemplateId?: string | null;
+}
+
 export function buildAnnotationLayer(
   viewId: string,
   viewScale: number,
   elements: readonly AuthoredElement[] = getElements(),
+  options: AnnotationLayerOptions = {},
 ): AnnotationLayerResult {
   const entities: SceneEntity[] = [];
   const stats: AnnotationStats = {
@@ -58,18 +70,20 @@ export function buildAnnotationLayer(
     callouts: 0,
   };
 
-  // View templates / VG: a template (or local override) can switch
-  // annotations off for a view. With no template this resolves to the
-  // default VG (showAnnotations: true), so existing views are unaffected.
-  if (!annotationsVisible(viewTemplatesStore.getEffectiveVg(viewId))) {
-    return { entities, stats };
-  }
+  // View templates / VG, per annotation category: the showAnnotations
+  // master switch AND each category's own override (Dimensions, Tags,
+  // TextNotes, Sections, RevisionClouds). With no template this resolves
+  // to the default VG (everything visible), so existing views are
+  // unaffected. A hidden kind contributes no entities and no stats.
+  const vg = options.vg
+    ?? viewTemplatesStore.getEffectiveVg(viewId, options.fallbackTemplateId ?? null);
+  const catVisible = (cat: string) => annotationCategoryVisible(vg, cat);
 
   // Datum context for dimension/tag references: grids and levels live in
   // the authoring datum stores, not in the element list (references.ts).
   const refCtx = { grids: getGrids(), levels: getLevels() };
 
-  for (const dim of getDimensions(viewId)) {
+  for (const dim of catVisible("Dimensions") ? getDimensions(viewId) : []) {
     const r = resolveDimension(dim, elements, viewScale, refCtx);
     if (!r.valid) {
       stats.dimensionsInvalid += 1;
@@ -79,7 +93,7 @@ export function buildAnnotationLayer(
     for (const e of r.entities) entities.push(e);
   }
 
-  for (const tag of getTags(viewId)) {
+  for (const tag of catVisible("Tags") ? getTags(viewId) : []) {
     const r = resolveTag(tag, elements, viewScale, refCtx);
     if (!r.valid) {
       stats.tagsInvalid += 1;
@@ -89,7 +103,7 @@ export function buildAnnotationLayer(
     for (const e of r.entities) entities.push(e);
   }
 
-  for (const note of getNotes(viewId)) {
+  for (const note of catVisible("TextNotes") ? getNotes(viewId) : []) {
     stats.notes += 1;
     // Include leader + arrowhead data in the text entity.
     // The SVG renderer checks for these optional fields and renders
@@ -110,7 +124,7 @@ export function buildAnnotationLayer(
   }
 
   // Section callouts: render as a cut line + direction arrows + label.
-  for (const callout of getCallouts(viewId)) {
+  for (const callout of catVisible("Sections") ? getCallouts(viewId) : []) {
     stats.callouts += 1;
     const [sx, sz] = callout.start;
     const [ex, ez] = callout.end;
@@ -163,7 +177,13 @@ export function buildAnnotationLayer(
     // The plan's own records resolve against the set they were placed on, which
     // for a linked-IFC-only project is the plan frame's synthetic walls, not the
     // authored store this layer defaults to.
-    const planEntities = planAnnotationEntities(planSet, viewId, viewScale, planSet.elements ?? elements);
+    const kindCategory: Record<PlanAnnotationKind, string> = {
+      dimensions: "Dimensions", tags: "Tags", notes: "TextNotes", callouts: "Sections",
+    };
+    const planEntities = planAnnotationEntities(
+      planSet, viewId, viewScale, planSet.elements ?? elements,
+      (kind) => catVisible(kindCategory[kind]),
+    );
     for (const e of planEntities) entities.push(e);
     stats.planAnnotations = planEntities.length;
   }
@@ -175,7 +195,7 @@ export function buildAnnotationLayer(
   // point renders clouds on all three documentation surfaces — and a
   // cloud bound to another view (or to no view) renders on none.
   const revisionById = new Map(listAllRevisions().map((r) => [r.id, r]));
-  for (const cloud of listCloudsVisibleInView(viewId)) {
+  for (const cloud of catVisible("RevisionClouds") ? listCloudsVisibleInView(viewId) : []) {
     const pts = cloudPolygonToPolyline(cloud.points, paperToWorld(2.5, viewScale));
     if (pts.length < 3) continue;
     entities.push({

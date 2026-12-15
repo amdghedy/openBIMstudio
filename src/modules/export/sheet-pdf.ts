@@ -81,7 +81,7 @@ async function drawViewportOnPage(
   const base = await baseSceneForView(vp.viewId);
   const tf = computeViewportTransform(vp, sheet, view, base);
   const scaleDenom = tf.scaleDenom;
-  const ann = buildAnnotationLayer(vp.viewId, scaleDenom);
+  const ann = buildAnnotationLayer(vp.viewId, scaleDenom, undefined, { fallbackTemplateId: view.templateId ?? null });
   const scene: Scene2D = { ...base, layers: { ...base.layers, annotation: ann.entities } };
   const worldToPt = (tf.widthMm * MM_TO_PT) / Math.max(tf.viewBox.w, 1e-9);
 

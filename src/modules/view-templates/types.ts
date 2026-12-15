@@ -144,6 +144,8 @@ export const STANDARD_CATEGORIES: { id: string; label: string; group: string }[]
   { id: "Tags", label: "Tags", group: "Annotation" },
   { id: "TextNotes", label: "Text Notes", group: "Annotation" },
   { id: "DetailItems", label: "Detail Items", group: "Annotation" },
+  { id: "Sections", label: "Sections", group: "Annotation" },
+  { id: "RevisionClouds", label: "Revision Clouds", group: "Annotation" },
   { id: "GenericModels", label: "Generic Models", group: "Model" },
   { id: "Mass", label: "Mass", group: "Model" },
   { id: "Site", label: "Site", group: "Model" },
@@ -163,3 +165,12 @@ export function defaultCategoryOverride(): CategoryGraphicOverride {
     cut: "cut",
   };
 }
+
+/** Annotation category ids, in dialog order. Visibility for these is the
+ *  AND of the view's showAnnotations master switch and the category's own
+ *  override — see annotationCategoryVisible in ./vg-apply. Rooms/Areas are
+ *  Spatial categories, but their plan graphics (boundaries, colour fill)
+ *  follow the same AND rule at their render sites. */
+export const ANNOTATION_CATEGORIES: string[] = STANDARD_CATEGORIES
+  .filter((c) => c.group === "Annotation")
+  .map((c) => c.id);

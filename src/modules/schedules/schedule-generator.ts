@@ -26,6 +26,12 @@ import type {
 import { compileFormula, validateFormula } from "./schedule-formula";
 import { summableColumnKeys } from "./schedule-totals";
 import {
+  resolveSortKeys,
+  sortGroupKeys,
+  sortScheduleRows,
+  type ScheduleSortKey,
+} from "./schedule-sort";
+import {
   classificationRowValues,
   classificationGroup,
   UNCODED_LABEL,
@@ -559,6 +565,7 @@ function buildGroupedRows(
   rows: ScheduleRow[],
   levels: GroupLevel[],
   numericColumns: string[],
+  sortKeys: readonly ScheduleSortKey[] = [],
 ): ScheduleRow[] {
   if (!levels.length) return rows;
 
@@ -575,9 +582,11 @@ function buildGroupedRows(
       arr.push(r);
       buckets.set(key, arr);
     }
-    const sortedKeys = [...buckets.keys()].sort((a, b) =>
-      String(a).localeCompare(String(b)),
-    );
+    // Group order follows the sort direction when a sort key names this
+    // level's column (Revit Sorting/Grouping); other levels ascend.
+    // Header/data/subtotal rows are emitted per bucket below, so flipping
+    // bucket order keeps each subtotal attached to its own group.
+    const sortedKeys = sortGroupKeys([...buckets.keys()], levels[level]!.key, sortKeys);
 
     for (const k of sortedKeys) {
       const group = buckets.get(k)!;
@@ -673,30 +682,19 @@ export async function runSchedule(
   onProg({ phase: "Grouping and totals", current: 2, total: 3 });
   let all: ScheduleRow[] = [...authoredRows, ...ifc];
 
-  // Sorting
-  const sortKeys = def.sortKeys ?? (def.sortBy ? [{ key: def.sortBy, dir: "asc" } as const] : []);
-  if (sortKeys.length) {
-    all.sort((a, b) => {
-      for (const sk of sortKeys) {
-        const va = headerValue(a, sk.key);
-        const vb = headerValue(b, sk.key);
-        if (va == null && vb == null) continue;
-        if (va == null) return sk.dir === "asc" ? 1 : -1;
-        if (vb == null) return sk.dir === "asc" ? -1 : 1;
-        if (typeof va === "number" && typeof vb === "number") {
-          if (va !== vb) return (va - vb) * (sk.dir === "asc" ? 1 : -1);
-        } else {
-          const cmp = String(va).localeCompare(String(vb));
-          if (cmp !== 0) return cmp * (sk.dir === "asc" ? 1 : -1);
-        }
-      }
-      return 0;
-    });
-  }
-
-  // Formula columns
+  // Formula columns — evaluated BEFORE sorting so a formula column can be
+  // the sort (or grouping) key; previously its values were still absent at
+  // sort time and every row compared equal. Formula aggregates are
+  // order-independent, and totals/grouping below already ran after
+  // evaluation, so nothing else depends on the old order.
   const compiled = compileFormulaColumns(def);
   if (compiled.length) evaluateFormulas(all, compiled);
+
+  // Sorting (policy in schedule-sort.ts). Pre-grouping: bucket insertion
+  // preserves this order within each group, and buildGroupedRows orders
+  // the buckets themselves when the sort key is a grouping level.
+  const sortKeys = resolveSortKeys(def);
+  sortScheduleRows(all, sortKeys);
 
   // Grand totals (before grouping so we don't count subtotal rows).
   // Only quantity columns are totalled — summing per-element dimensions
@@ -718,7 +716,7 @@ export async function runSchedule(
   // Grouping
   if (def.grouping?.length) {
     assignGroupPath(all, def.grouping);
-    all = buildGroupedRows(all, def.grouping, numericCols);
+    all = buildGroupedRows(all, def.grouping, numericCols, sortKeys);
   }
 
   onProg({ phase: "Done", current: 3, total: 3 });

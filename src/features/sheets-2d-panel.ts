@@ -46,6 +46,7 @@ import { exportSheetToPdf } from "../modules/export/sheet-pdf";
 import type { SheetAnnotation } from "../modules/sheets/sheets";
 import { getNorthState, onNorthChanged } from "../modules/north/north";
 import { onRevisionStoreChange } from "../modules/revisions/model";
+import { onAnnotationChange } from "../modules/views/annotation-store";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const PANEL_ID = "obs-sheets-2d-panel";
@@ -343,6 +344,19 @@ export function setupSheets2dPanel(): void {
   // Revision clouds live in the annotation layer, which the scene cache
   // would otherwise serve stale for up to 15 s after a cloud is placed.
   onRevisionStoreChange(() => { invalidateSceneCaches(); if (visible) scheduleRender(); });
+  // Canonical annotation changes (delete in the Views panel, project
+  // load) live in the annotation layer, which both caches would
+  // otherwise serve stale — the scene cache for 15 s, the
+  // annotation-scale cache forever. Drags/rotations mutate silently
+  // and reach here through the Views panel's onCommit invalidation.
+  onAnnotationChange(() => { invalidateSceneCaches(); if (visible) scheduleRender(); });
+  // A VG save changes what a view draws (annotation categories included)
+  // without changing any sheet or view record: the 15 s scene cache and
+  // the no-expiry annotation cache would both serve the old graphics.
+  window.addEventListener("obs:vg-changed", () => {
+    invalidateSceneCaches();
+    if (visible) scheduleRender();
+  });
 
   (ctx.features as any).sheets2dPanel = {
     open: () => { visible = true; if (panel) panel.style.display = "flex"; render(); },
@@ -882,7 +896,7 @@ function getSceneAtScale(viewDef: ViewDef, base: Scene2D, scaleDenom: number): S
   const key = viewDef.id + ":" + scaleDenom;
   const hit = annotationScaleCache.get(key);
   if (hit) return hit;
-  const ann = buildAnnotationLayer(viewDef.id, scaleDenom);
+  const ann = buildAnnotationLayer(viewDef.id, scaleDenom, undefined, { fallbackTemplateId: viewDef.templateId ?? null });
   const scene: Scene2D = { ...base, layers: { ...base.layers, annotation: ann.entities } };
   annotationScaleCache.set(key, scene);
   return scene;

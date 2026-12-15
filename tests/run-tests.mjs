@@ -32,7 +32,10 @@ const tsc = spawnSync(
     // Plan-graphics toggles: generatePlanScene and its whole chain
     // (base plan generator, view stores, phases / design options), so the
     // toggles test can drive the real generator with the M3 hook installed.
-    "src/modules/views/generators/plan.ts"],
+    "src/modules/views/generators/plan.ts",
+    // m3-plan colour fill statically imports this (it used to lazy-
+    // require it, which silently no-opped in the Vite bundle).
+    "src/modules/area-plans/types.ts"],
   { cwd: root, stdio: "inherit", shell: true },
 );
 if (tsc.status !== 0) { console.error("tsc failed"); process.exit(1); }

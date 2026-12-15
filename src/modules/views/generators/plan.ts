@@ -14,7 +14,7 @@ import type { Scene2D, SceneEntity, StrokeStyle } from "../scene";
 import { emptyScene } from "../scene";
 import { mirrorScene } from "../mirror-scene";
 import { viewTemplatesStore } from "../../view-templates/view-templates-store";
-import { lineWeightToPt, resolveElementVisibility } from "../../view-templates/vg-apply";
+import { annotationCategoryVisible, lineWeightToPt, resolveElementVisibility } from "../../view-templates/vg-apply";
 import { phasesStore } from "../../phases/phases";
 import { planRegionCutPlaneAt, planRegionHighestCut } from "../../filled-regions/types";
 import { designOptionsStore } from "../../design-options/design-options";
@@ -182,7 +182,13 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
     }
   }
 
+  // Grids are an annotation category: the VG Grids row (AND the
+  // showAnnotations master) decides whether grid lines and bubbles draw.
+  // The plan generator emits them unconditionally; this scene mapping is
+  // where the view's answer applies.
+  const gridsVisible = annotationCategoryVisible(vg, "Grids");
   for (const seg of planView.segments) {
+    if (seg.kind === "grid" && !gridsVisible) continue;
     const base = seg.halftone ? HALFTONE_STYLE : ((STYLE as any)[seg.kind] ?? STYLE.cut);
     const pt = seg.halftone ? null : lineWeightToPt(seg.lineWeight);
     const style = !seg.halftone && (seg.lineColor || pt !== null)
@@ -226,6 +232,7 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
   }
 
   for (const t of planView.texts) {
+    if (t.kind === "grid" && !gridsVisible) continue;
     scene.layers.symbols.push({
       kind: "text",
       x: t.x, z: t.z,

@@ -450,7 +450,7 @@ function nativeDimension(d: Data, styles: Record<string, DxfDimStyle>): DxfEntit
       out.push(arrow(b, -ux, -uy));
       out.push({
         type: "TEXT", position: { x: pp.x + ux * (txtH / 2 + gap), y: pp.y + uy * (txtH / 2 + gap), z: pp.z },
-        height: txtH, value: measText(meas, "⌀"), rotation: textRot(Math.atan2(uy, ux) / DEG), align: "left", valign: "bottom",
+        height: txtH, value: measText(meas, "Ø"), rotation: textRot(Math.atan2(uy, ux) / DEG), align: "left", valign: "bottom",
       } as DxfEntity);
     } else {
       const lead = d.n(40, 0) || arrowSz;

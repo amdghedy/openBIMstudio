@@ -10,7 +10,9 @@ import {
   type CategoryGraphicOverride,
   createDefaultVg,
   defaultCategoryOverride,
+  ANNOTATION_CATEGORIES,
 } from "./types";
+import { annotationCategoryVisible } from "./vg-apply";
 import { ctx } from "../../core/context";
 
 type Listener = () => void;
@@ -499,6 +501,7 @@ class ViewTemplatesStore {
       if (!vf || typeof vf.setCategoryOverride !== "function") return;
       const vg = this.getEffectiveVg(viewId);
       for (const [cat, ov] of Object.entries(vg.categoryOverrides)) {
+        if (ANNOTATION_CATEGORIES.includes(cat)) continue; // derived below
         vf.setCategoryOverride(cat, {
           visible: ov.visible,
           halftone: ov.halftone,
@@ -507,11 +510,19 @@ class ViewTemplatesStore {
       }
       // View-filter rules (hide / halftone by parameter value) — evaluated per element by the filter.
       vf.setFilterRules?.(vg.filters ?? []);
-      // Also respect showAnnotations / showModel at a high level
-      if (!vg.showAnnotations) {
-        for (const cat of ["Dimensions", "Tags", "TextNotes", "DetailItems", "Grids"]) {
-          vf.setCategoryOverride?.(cat, { visible: false });
-        }
+      // Annotation categories always get their derived visibility written
+      // (master switch AND the category override), for every category —
+      // Levels, Sections and RevisionClouds included. Writing only
+      // `visible: false` while the master was off left a stale false in
+      // the filter after the master came back on, so the category stayed
+      // hidden in 3D with nothing in the dialog saying why.
+      for (const cat of ANNOTATION_CATEGORIES) {
+        const ov = vg.categoryOverrides[cat];
+        vf.setCategoryOverride(cat, {
+          visible: annotationCategoryVisible(vg, cat),
+          halftone: ov?.halftone ?? false,
+          transparent: ov?.transparent ?? false,
+        });
       }
       if (!vg.showModel) {
         // leave individual categories; caller can decide

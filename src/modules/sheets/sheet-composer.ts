@@ -95,7 +95,7 @@ async function viewportSvg(
     const tf = computeViewportTransform(vp, sheet, view, base);
     scaleDenom = tf.scaleDenom;
     drawnScale = tf.scaleDenom;
-    const ann = buildAnnotationLayer(view.id, scaleDenom);
+    const ann = buildAnnotationLayer(view.id, scaleDenom, undefined, { fallbackTemplateId: view.templateId ?? null });
     const scene: Scene2D = { ...base, layers: { ...base.layers, annotation: ann.entities } };
     if (sceneEntityCount(scene) === 0) {
       parts.push(missingViewportSvg(vp, (vp.title || view.name) + " — empty view"));

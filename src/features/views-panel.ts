@@ -21,8 +21,8 @@ import { renderSceneToSvg } from "../modules/views/renderers/svg";
 import { emptyScene, paperToWorld, type Scene2D } from "../modules/views/scene";
 import { buildAnnotationLayer } from "../modules/views/annotation-layer";
 import { toolState, type ActiveTool } from "../modules/views/tools";
-import { attachAnnotationInteractions } from "../modules/views/annotation-interactions";
-import { bootAnnotationStore, onAnnotationChange } from "../modules/views/annotation-store";
+import { attachAnnotationInteractions, annotationBounds } from "../modules/views/annotation-interactions";
+import { onAnnotationChange, getSelection, clearSelection } from "../modules/views/annotation-store";
 import { onRevisionStoreChange } from "../modules/revisions/model";
 import { makeDockable, type DockHandle } from "./dockable";
 import { uiAlert } from "../core/notify";
@@ -38,6 +38,34 @@ const toolButtonEls = new Map<ActiveTool, HTMLButtonElement>();
 let templateSelectEl: HTMLSelectElement | null = null;
 let toolbarHint: HTMLSpanElement | null = null;
 let statusLine: HTMLSpanElement | null = null;
+
+// Annotation interaction callbacks (Batch 0b fix 5). Module-level and
+// stable so re-attaching after every render never leaves the global
+// Delete-key handler holding a stale closure; renderCurrent reads
+// currentViewId fresh each run.
+const rerenderAnnotations = (): void => { void renderCurrent(); };
+// A committed annotation change (drag end, delete, rotate…) must drop
+// the sheets panel's cached scenes — 15 s scene cache plus a no-expiry
+// annotation-scale cache would otherwise keep the moved/deleted
+// annotation on an open sheet. Same invalidation m3-register's
+// refreshViews performs; never called per mousemove.
+const commitAnnotations = (): void => {
+  const sheets = ctx.features.sheets2dPanel as
+    { invalidateCache?: () => void } | undefined;
+  sheets?.invalidateCache?.();
+};
+// Interactions stand down while the panel is hidden (the Plan Workspace
+// and 3D view own Delete then) or a creation/modify tool is armed (the
+// armed tool owns the click).
+const annotationInteractionsActive = (): boolean =>
+  visible && toolState.active === "select";
+
+/** Switch the shown view; an annotation selection belongs to its view. */
+function setCurrentView(viewId: string | null): void {
+  if (currentViewId === viewId) return;
+  currentViewId = viewId;
+  clearSelection();
+}
 
 function refreshToolbar(): void {
   for (const [id, el] of toolButtonEls) {
@@ -108,7 +136,7 @@ export function setupViewsPanel(): void {
     void promptLine("New " + kind + " view", "View name", "New " + kind).then((name) => {
       if (!name) return;
       const v = createView(kind, name);
-      currentViewId = v.id;
+      setCurrentView(v.id);
       render();
     });
   }, true);
@@ -263,7 +291,7 @@ function render(): void {
   // still null here, so the select stayed empty (no template assignable)
   // until the user clicked a view row. Default first, then populate.
   if (!currentViewId && views.length) {
-    currentViewId = views[0].id;
+    setCurrentView(views[0].id);
   }
 
   // Update template dropdown for the active view
@@ -286,7 +314,7 @@ function render(): void {
       "padding:7px 10px;cursor:pointer;border-bottom:1px solid #1a1d27;" +
       (active ? "background:#16233a;color:#38bdf8;" : "color:#cbd5e1;");
     row.textContent = v.name + "  (" + v.kind + ")";
-    row.onclick = () => { currentViewId = v.id; void renderCurrent(); render(); };
+    row.onclick = () => { setCurrentView(v.id); void renderCurrent(); render(); };
 
     const del = document.createElement("button");
     del.textContent = "x";
@@ -297,7 +325,7 @@ function render(): void {
       void confirmDialog("Delete view", 'Delete "' + v.name + '"?').then((yes) => {
         if (!yes) return;
         deleteView(v.id);
-        if (currentViewId === v.id) currentViewId = null;
+        if (currentViewId === v.id) setCurrentView(null);
         render();
       });
     };
@@ -309,7 +337,34 @@ function render(): void {
   }
 }
 
+let renderInFlight = false;
+let renderQueued = false;
+
+/**
+ * Coalescing wrapper: annotation drags re-render per mousemove and the
+ * scene generation is async, so overlapping calls used to race (an
+ * earlier, slower render could land after a later one). One render runs
+ * at a time; calls arriving mid-render queue exactly one more, which
+ * reads the then-current view/annotation state — so the settled frame
+ * is always the final state, including the forced render on drag end.
+ */
 async function renderCurrent(): Promise<void> {
+  if (renderInFlight) {
+    renderQueued = true;
+    return;
+  }
+  renderInFlight = true;
+  try {
+    do {
+      renderQueued = false;
+      await renderCurrentOnce();
+    } while (renderQueued);
+  } finally {
+    renderInFlight = false;
+  }
+}
+
+async function renderCurrentOnce(): Promise<void> {
   if (!canvasHost || !currentViewId) return;
   const view: ViewDef | null = getView(currentViewId);
   if (!view) return;
@@ -320,7 +375,7 @@ async function renderCurrent(): Promise<void> {
   else if (view.kind === "elevation") scene = await generateElevationScene(view);
   else scene = emptyScene();
 
-  const annotation = buildAnnotationLayer(view.id, view.scale);
+  const annotation = buildAnnotationLayer(view.id, view.scale, undefined, { fallbackTemplateId: view.templateId ?? null });
   scene.layers.annotation = annotation.entities;
 
   canvasHost.innerHTML = "";
@@ -345,6 +400,23 @@ async function renderCurrent(): Promise<void> {
     "width:100%;height:100%;background:#f8fafc;display:block;cursor:crosshair";
   canvasHost.appendChild(svg);
   applySelectionHighlight(svg, view.scale);
+  drawAnnotationSelection(svg, view);
+  // Canonical dimensions/tags/notes are selectable, draggable and
+  // deletable on plan-like views. (Section/elevation annotation is not
+  // covered; Plan Workspace records projected in via #738 draw but are
+  // not hit-testable here.) bootAnnotationStore is deliberately not
+  // called anywhere: annotations persist in the project file, and its
+  // global localStorage snapshot would resurrect another project's
+  // annotations into this one.
+  if (view.kind === "plan" || view.kind === "rcp") {
+    attachAnnotationInteractions({
+      svg,
+      view,
+      onRerender: rerenderAnnotations,
+      onCommit: commitAnnotations,
+      isActive: annotationInteractionsActive,
+    });
+  }
 
   svg.addEventListener("click", async (ev) => {
     const rect = svg.getBoundingClientRect();
@@ -362,7 +434,7 @@ async function renderCurrent(): Promise<void> {
       shift: ev.shiftKey,
     });
     if (result.newSectionViewId) {
-      currentViewId = result.newSectionViewId;
+      setCurrentView(result.newSectionViewId);
       toolState.setTool("select");
       render();
       return;
@@ -408,8 +480,38 @@ function applySelectionHighlight(svg: SVGSVGElement, viewScale: number): void {
   }
 }
 
+/**
+ * Dashed overlay around the selected annotation (dimension / tag /
+ * note), so a click-select is visible before Delete or a drag. Drawn
+ * in SVG coords (x = world x, y = -world z, as the renderer emits);
+ * the render rebuilds the SVG from scratch, so nothing needs erasing.
+ */
+function drawAnnotationSelection(svg: SVGSVGElement, view: ViewDef): void {
+  const sel = getSelection();
+  if (!sel || sel.viewId !== view.id) return;
+  const b = annotationBounds(view, sel);
+  if (!b) return;
+  const pad = paperToWorld(1.5, view.scale);
+  const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+  rect.setAttribute("x", String(b.minX - pad));
+  rect.setAttribute("y", String(-(b.maxZ + pad)));
+  rect.setAttribute("width", String(b.maxX - b.minX + pad * 2));
+  rect.setAttribute("height", String(b.maxZ - b.minZ + pad * 2));
+  rect.setAttribute("fill", "none");
+  rect.setAttribute("stroke", "#2563eb");
+  rect.setAttribute("stroke-width", String(paperToWorld(0.35, view.scale)));
+  rect.setAttribute(
+    "stroke-dasharray",
+    paperToWorld(2, view.scale) + " " + paperToWorld(1.2, view.scale),
+  );
+  rect.setAttribute("pointer-events", "none");
+  rect.setAttribute("data-annotation-selection", sel.kind + ":" + sel.id);
+  svg.appendChild(rect);
+}
+
 export function toggleViewsPanel(): void {
   visible = !visible;
+  if (!visible) clearSelection();
   if (dock) {
     if (visible) dock.show(); else dock.hide();
   } else if (panel) {
@@ -427,12 +529,13 @@ export function openViewsPanel(): void {
 
 /** G11: open the Views panel with one stored view selected and rendered. */
 export function openViewInPanel(viewId: string): void {
-  if (getView(viewId)) currentViewId = viewId;
+  if (getView(viewId)) setCurrentView(viewId);
   openViewsPanel();
 }
 
 export function closeViewsPanel(): void {
   visible = false;
+  clearSelection();
   if (dock) dock.hide();
   else if (panel) panel.style.display = "none";
 }

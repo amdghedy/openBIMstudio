@@ -16,6 +16,8 @@ import { elementSolids, type SolidElement } from "./m3-solids";
 import { cutSolids, capEntities, datumEntities, elevationFrame, entitiesBounds, projectSolids, sectionFrame, DEFAULT_STYLES } from "./m3-project";
 import { DEFAULT_PLAN_OPTIONS, planExtras, type PlanExtras, type PlanOptions, type PlanRoom } from "./m3-plan";
 import { fillPolygonPdf } from "./m3-pdf-fill";
+import { viewTemplatesStore } from "../view-templates/view-templates-store";
+import { annotationCategoryVisible } from "../view-templates/vg-apply";
 
 // legacy module-local state (formerly on window)
 // eslint-disable-next-line no-unused-vars
@@ -56,13 +58,24 @@ function roomsFor(def: Any): PlanRoom[] {
   const elev = def.plan.levelElevation;
   return roomsStore.listRooms()
     .filter((r) => Math.abs(levelElevation(r.levelId) - elev) < 0.05)
-    .map((r) => ({ id: r.id, name: r.name, number: r.number, area: r.area, levelId: r.levelId, boundary: r.boundary, labelPoint: r.properties?.labelPoint as [number, number] | undefined }));
+    .map((r) => ({ id: r.id, name: r.name, number: r.number, area: r.area, levelId: r.levelId, boundary: r.boundary, labelPoint: r.properties?.labelPoint as [number, number] | undefined, department: r.department, occupancy: r.occupancy, phaseId: r.phaseId, properties: r.properties }));
+}
+
+/** The view's VG answer for one annotation category. A def with no id
+ *  (a caller that has no view identity) keeps the old all-visible answer. */
+function vgCategoryVisible(def: Any, category: string): boolean {
+  if (!def?.id) return true;
+  const vg = viewTemplatesStore.getEffectiveVg(def.id, def.templateId ?? null);
+  return annotationCategoryVisible(vg, category);
 }
 
 export function computePlanExtras(def: Any): PlanExtras | null {
   if (!def?.plan) return null;
   const b = planBand(def);
-  return planExtras({ elements: elements(), rooms: roomsFor(def), cutElevation: b.cut, bandLow: b.low, bandHigh: b.high, scale: def.scale || 100, kind: def.kind === "rcp" ? "rcp" : "plan", options: getPlanOptions() });
+  // Per-view VG: door/window marks + room tags follow the Tags category,
+  // room boundaries + colour fill follow Rooms. PlanOptions remains the
+  // second, global AND gate inside planExtras.
+  return planExtras({ elements: elements(), rooms: roomsFor(def), cutElevation: b.cut, bandLow: b.low, bandHigh: b.high, scale: def.scale || 100, kind: def.kind === "rcp" ? "rcp" : "plan", options: getPlanOptions(), tagsVisible: vgCategoryVisible(def, "Tags"), roomsVisible: vgCategoryVisible(def, "Rooms") });
 }
 
 /**
@@ -73,8 +86,13 @@ export function computePlanExtras(def: Any): PlanExtras | null {
 export function computePlanExtrasForPlan(input: {
   levelElevation: number; cutHeight: number; topHeight?: number;
   bottomDepth?: number; viewDepth?: number; scale?: number;
+  /** The plan view this canvas is showing, so its VG (Tags / Rooms)
+   *  applies to the merged extras exactly as on a sheet. */
+  viewId?: string; templateId?: string | null;
 }): PlanExtras | null {
   return computePlanExtras({
+    id: input.viewId,
+    templateId: input.templateId ?? null,
     plan: {
       levelElevation: input.levelElevation,
       cutHeight: input.cutHeight,
@@ -109,7 +127,12 @@ async function sectionScene(def: Any): Promise<Any | null> {
   const b = entitiesBounds([...scene.layers.project, ...scene.layers.cut]);
   if (!b) return null;
   const lv = levels().filter((l) => l.elevation >= (def.section.bottom ?? -1e9) - 0.01 && l.elevation <= (def.section.top ?? 1e9) + 0.01);
-  scene.layers.annotation.push(...datumEntities(lv, b.minX - 0.5, b.maxX + 0.5));
+  // Level datums are the Levels annotation category. (These hooks are
+  // not the live section/elevation path today; gating them here means
+  // datums cannot come back ungated when they are wired.)
+  if (vgCategoryVisible(def, "Levels")) {
+    scene.layers.annotation.push(...datumEntities(lv, b.minX - 0.5, b.maxX + 0.5));
+  }
   finishScene(scene, scene.layers.annotation);
   return scene;
 }
@@ -123,7 +146,9 @@ async function elevationScene(def: Any): Promise<Any | null> {
   scene.layers.project.push(...projectSolids(solids, frame, { farClip: def.elevation.farClip ?? 100 }));
   const b = entitiesBounds(scene.layers.project);
   if (!b) return null;
-  scene.layers.annotation.push(...datumEntities(levels().filter((l) => l.elevation >= b.minZ - 0.5 && l.elevation <= b.maxZ + 0.5), b.minX - 0.5, b.maxX + 0.5));
+  if (vgCategoryVisible(def, "Levels")) {
+    scene.layers.annotation.push(...datumEntities(levels().filter((l) => l.elevation >= b.minZ - 0.5 && l.elevation <= b.maxZ + 0.5), b.minX - 0.5, b.maxX + 0.5));
+  }
   finishScene(scene, scene.layers.annotation);
   return scene;
 }

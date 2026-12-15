@@ -195,3 +195,19 @@ export function resolveElementVisibility(
 export function annotationsVisible(vg: VisibilityGraphicsState): boolean {
   return !!vg.showAnnotations;
 }
+
+/**
+ * Is one annotation category visible in a view? AND semantics: the
+ * showAnnotations master switch gates every annotation category, and the
+ * category's own override can hide it on top of that. A category with no
+ * override is visible (when the master is on). Every annotation render
+ * site — annotation layer, plan grids, M3 marks/room graphics, the Plan
+ * Workspace — answers through this one predicate so the VG dialog's
+ * Annotation tab cannot promise a toggle no renderer reads.
+ */
+export function annotationCategoryVisible(
+  vg: VisibilityGraphicsState,
+  category: string,
+): boolean {
+  return !!vg.showAnnotations && vg.categoryOverrides[category]?.visible !== false;
+}
