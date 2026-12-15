@@ -29,7 +29,7 @@ import * as THREE from "three";
 import { escapeHtml } from "../core/html-escape";
 import { domT } from "../core/dom-translate";
 import { t as i18nT } from "../core/i18n";
-import { constrainOrtho, pointAtLength, angleDeg, parseLength, isLengthChar } from "./plan-draw-math";
+import { constrainOrtho, pointAtLength, angleDeg, isLengthChar } from "./plan-draw-math";
 import { getCropRegion, setCropRegion, setActiveView as setCropActiveView, onCropChanged, getActiveCropView, dragCropHandle, snapCrop, getAnnotationCropRect, setAnnotationCrop } from "./crop-region";
 import {
   PLAN_VIEW_SCALE_OPTIONS,
@@ -7625,11 +7625,11 @@ function planPrompt(): string {
 
 function planDirectPoint(text: string): boolean {
   const last = planChain.length ? planChain[planChain.length - 1] : planDrawStart;
-  const pe = parsePointEntry(text, last);
+  const pe = parsePointEntry(text, last, (raw) => units.parseLength(raw));
   if (!pe) return false;
   if (planMode === "fillet") {
     if (pe.kind !== "distance") return false;
-    const rl = parseLength(text);
+    const rl = units.parseLength(text);
     if (rl == null) { footerStatus("Invalid radius \u2014 type e.g. 300mm or 0.3"); return true; }
     planFilletRadius = Math.min(rl, 1000);
     footerStatus(`Fillet radius ${planFilletRadius.toFixed(3)} m \u2014 click the first wall near the end to keep`);
@@ -7644,14 +7644,14 @@ function planDirectPoint(text: string): boolean {
   if (pe.kind === "point") p = { x: pe.x, z: pe.z };
   else {
     if (!last) { footerStatus("Enter a start point first, for example 0,0"); return true; }
-    const len = parseLength(text);
+    const len = units.parseLength(text);
     if (len == null) { footerStatus("Invalid length"); return true; }
     p = pointAtLength(last, planCursor ?? { x: last.x + 1, z: last.z }, len);
   }
   if (!last) {
     planChain.push(p);
     planDrawStart = p;
-    footerStatus(`${domT("Start")} ${p.x.toFixed(3)}, ${p.z.toFixed(3)} m \u2014 ${domT("next point (x,z  @dx,dz  d<angle) or a length")}`);
+    footerStatus(`${domT("Start")} ${units.formatLength(p.x, { precision: 3 })}, ${units.formatLength(p.z, { precision: 3 })} \u2014 ${domT("next point (x,z  @dx,dz  d<angle) or a length")} (${units.lengthUnitSuffix()})`);
   } else {
     if (Math.hypot(p.x - last.x, p.z - last.z) < 0.001) { footerStatus("Zero-length segment ignored"); return true; }
     planChain.push(p);
@@ -7877,7 +7877,7 @@ try {
         return;
       }
       if (planTypedLength && e.key === "Enter") {
-        const len = parseLength(planTypedLength);
+        const len = units.parseLength(planTypedLength);
         planTypedLength = "";
         e.preventDefault(); e.stopImmediatePropagation();
         if (len == null) { footerStatus("Invalid length"); return; }

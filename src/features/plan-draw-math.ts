@@ -35,7 +35,11 @@ export function parseLength(raw: string): number | null {
   return r > 0 ? r : null;
 }
 
-/** True for keys that can be part of a typed length ("12.5", "3500mm"). */
+/**
+ * True for keys that can be part of a typed length ("12.5", "3500mm", "8'",
+ * `5'-6"`). The unit-aware parser accepts feet and inches, so the digits entry
+ * has to accept their characters too.
+ */
 export function isLengthChar(key: string): boolean {
-  return /^[0-9.,mc]$/i.test(key);
+  return /^[0-9.,mcftin'"\u2019-]$/i.test(key);
 }
