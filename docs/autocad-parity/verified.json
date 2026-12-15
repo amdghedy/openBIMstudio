@@ -16,7 +16,7 @@
     },
     "ERASE": {
       "state": "different",
-      "gap": "Selection erase only; the 'E - found' log line is the whole flow. AutoCAD reports selected/found counts per pick and supports the -ERASE window/crossing/polygon selection grammar."
+      "gap": "Selection erase only; the 'E - found' log line is the whole flow. AutoCAD reports selected/found counts per pick. The pick grammar at \"Select objects:\" now matches: A/R add and remove, P previous, L last, ALL, W window, C crossing, F fence, WP window polygon and CP crossing polygon."
     },
     "PURGE": {
       "state": "different",
