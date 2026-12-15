@@ -1281,6 +1281,47 @@ export const ALL_SNAPS: SnapKind[] = [
   "endpoint", "midpoint", "center", "quadrant", "intersection", "perpendicular", "nearest",
   "extension", "parallel", "tangent", "node", "insertion", "apparent", "geometric-center",
 ];
+/**
+ * AutoCAD's OSNAP mode names, as typed on the command line. Long names are
+ * accepted too, so "ENDPOINT" and "END" both mean the same snap.
+ */
+export const SNAP_MODE_NAMES: Readonly<Record<string, SnapKind>> = {
+  end: "endpoint", endpoint: "endpoint",
+  mid: "midpoint", midpoint: "midpoint",
+  cen: "center", center: "center", centre: "center",
+  nod: "node", node: "node",
+  qua: "quadrant", quadrant: "quadrant",
+  int: "intersection", intersection: "intersection",
+  ext: "extension", extension: "extension",
+  ins: "insertion", insertion: "insertion",
+  per: "perpendicular", perpendicular: "perpendicular",
+  tan: "tangent", tangent: "tangent",
+  nea: "nearest", nearest: "nearest",
+  app: "apparent", apparent: "apparent",
+  par: "parallel", parallel: "parallel",
+  gcen: "geometric-center", "geometric-center": "geometric-center",
+};
+
+/**
+ * Parses an OSNAP mode list ("END,MID,CEN" or "END MID CEN") into snap kinds.
+ * "NONE" gives an empty list, "ALL" gives every mode. Returns null when any
+ * token is not a snap name, so the caller can report it instead of silently
+ * dropping it.
+ */
+export function parseSnapModeList(text: string): SnapKind[] | null {
+  const tokens = String(text ?? "").split(/[\s,;]+/).map((t) => t.trim().toLowerCase()).filter(Boolean);
+  if (!tokens.length) return null;
+  if (tokens.length === 1 && (tokens[0] === "none" || tokens[0] === "off")) return [];
+  if (tokens.length === 1 && (tokens[0] === "all" || tokens[0] === "*")) return [...ALL_SNAPS];
+  const out: SnapKind[] = [];
+  for (const t of tokens) {
+    const k = SNAP_MODE_NAMES[t];
+    if (!k) return null;
+    if (!out.includes(k)) out.push(k);
+  }
+  return out;
+}
+
 /** Default modes for new drawings (AutoCAD-like). */
 export const DEFAULT_SNAP_MODES: SnapKind[] = [
   "endpoint", "midpoint", "center", "intersection", "perpendicular", "extension", "nearest",

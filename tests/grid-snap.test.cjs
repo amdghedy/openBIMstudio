@@ -265,8 +265,12 @@ t("F3 / OSNAP still drive the OSNAP master only", () => {
   has('if (key === "F3")', "F3 key handler still exists");
   has('if (cmd === "OSNAP")', "OSNAP command still exists");
   const i = viewer.indexOf('if (cmd === "OSNAP")');
-  const block = viewer.slice(i, i + 200);
-  assert.ok(block.includes("snapOn = !snapOn"), "OSNAP command toggles snapOn");
+  // The OSNAP handler now reads a mode list first, so the toggle lives a little
+  // further in; slice to the next command so the check stays about OSNAP only.
+  const j = viewer.indexOf('if (cmd === "POLAR")', i);
+  const block = viewer.slice(i, j > i ? j : i + 1400);
+  assert.ok(block.includes('snapOn = argUp === "ON" ? true : argUp === "OFF" ? false : !snapOn;'),
+    "OSNAP command toggles snapOn when no mode list is given");
   assert.ok(!block.includes("gridSnapOn"), "OSNAP command must not touch gridSnapOn");
 });
 
