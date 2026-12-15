@@ -43,7 +43,7 @@ user-visible, proved on the live build. Those rows are the work queue.
 
 | Command | What AutoCAD does | What is missing in ours |
 |---|---|---|
-| DIMSTYLE | Creates and modifies dimension styles | Dimension style editing is limited to the style manager; AutoCAD's per-family overrides, annotative scale, and the -DIMSTYLE command-line form are absent. |
+| DIMSTYLE | Creates and modifies dimension styles | DIMSTYLE lists, selects and edits existing styles in the command line as well as the manager. AutoCAD's -DIMSTYLE option sequence, per-family overrides and annotative scale are not matched. |
 | ERASE | Removes objects from a drawing | Selection erase only; the 'E - found' log line is the whole flow. AutoCAD reports selected/found counts per pick. The pick grammar at "Select objects:" now matches: A/R add and remove, P previous, L last, ALL, W window, C crossing, F fence, WP window polygon and CP crossing polygon. |
 | HATCH | Fills a specified boundary with a pattern | Solid and pattern fills exist; AutoCAD's gradient, boundary island detection, associativity and HATCHEDIT are absent. |
 | LAYER | Manages layers and layer properties | Layer manager panel exists with on/off, freeze, lock, colour, linetype, lineweight, plot. AutoCAD's LAYER dialog also carries description, transparency, VP freeze per viewport, and the -LAYER command-line form is not accepted. |
@@ -56,7 +56,7 @@ user-visible, proved on the live build. Those rows are the work queue.
 | -LAYER | Full layer management from the command line | Layer manager panel exists with on/off, freeze, lock, colour, linetype, lineweight, plot. AutoCAD's LAYER dialog also carries description, transparency, VP freeze per viewport, and the -LAYER command-line form is not accepted. |
 | -HATCH | Applies hatching from the command line | Solid and pattern fills exist; AutoCAD's gradient, boundary island detection, associativity and HATCHEDIT are absent. |
 | -PLOT | Plots or exports to PDF without the Plot dialog | Plot/print pipeline exists for sheets; AutoCAD's page setup per layout, plot styles (CTB/STB), and PUBLISH batch plotting are absent. |
-| -DIMSTYLE | Dimension style management from the command line | Dimension style editing is limited to the style manager; AutoCAD's per-family overrides, annotative scale, and the -DIMSTYLE command-line form are absent. |
+| -DIMSTYLE | Dimension style management from the command line | DIMSTYLE lists, selects and edits existing styles in the command line as well as the manager. AutoCAD's -DIMSTYLE option sequence, per-family overrides and annotative scale are not matched. |
 
 ## File reopen parity
 
