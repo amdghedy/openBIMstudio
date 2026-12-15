@@ -36,6 +36,45 @@ try {
   assert.strictEqual(sys.measureRecord({ mode: "linear", p1: { x: 0, y: 0 }, p2: { x: 3, y: 4 } }), 4, "linear = max(dx,dy)");
   assert.strictEqual(sys.measureRecord({ mode: "aligned", p1: { x: 0, y: 0 }, p2: { x: 3, y: 4 } }), 5, "aligned = hypot");
 
+  // ── DIMLINEAR direction: the dimension line's pick decides the axis ──
+  // Picks at different heights, dimension line placed above → horizontal (dx).
+  assert.strictEqual(sys.linearAxis({ x: 0, y: 0 }, { x: 100, y: 88 }, { x: 50, y: 95 }), "x", "above the points measures dx");
+  assert.strictEqual(sys.linearAxis({ x: 0, y: 0 }, { x: 100, y: 88 }, { x: 50, y: -30 }), "x", "below the points measures dx");
+  assert.strictEqual(sys.linearAxis({ x: 0, y: 0 }, { x: 100, y: 88 }, { x: 160, y: 44 }), "y", "to the right measures dy");
+  assert.strictEqual(sys.linearAxis({ x: 0, y: 0 }, { x: 100, y: 88 }, { x: -40, y: 44 }), "y", "to the left measures dy");
+  assert.strictEqual(sys.linearAxis({ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 50, y: 40 }), "x", "a level pair placed above stays horizontal");
+  assert.strictEqual(sys.linearAxis({ x: 0, y: 0 }, { x: 0, y: 100 }, { x: 40, y: 50 }), "y", "a vertical pair placed to the side stays vertical");
+
+  // The stored axis is what the dimension measures: dx for "x", dy for "y".
+  const tall = { mode: "linear", p1: { x: 0, y: 0 }, p2: { x: 88, y: 100 }, placement: { x: 44, y: 112 } };
+  assert.strictEqual(sys.measureRecord({ ...tall, axis: "x" }), 88, "a horizontal linear dimension reads dx, not the taller delta");
+  assert.strictEqual(sys.measureRecord({ ...tall, axis: "y" }), 100, "a vertical linear dimension reads dy");
+  assert.strictEqual(sys.measureRecord(tall), 100, "a record from before the axis was stored keeps the larger-delta reading");
+
+  // The geometry follows the same axis, so the drawn dimension line is the one measured.
+  const horiz = sys.buildDimEntities({ ...tall, id: "dim-h", styleName: "ISO-25", layer: "DIMS", axis: "x" }, styles[0], "88.00");
+  const hLine = horiz.find((e) => e.meta && e.meta.role === "dimline");
+  assert.strictEqual(Math.abs(hLine.end.y - hLine.start.y) < 1e-9, true, "axis x draws a level dimension line");
+  assert.strictEqual(Math.abs(hLine.end.x - hLine.start.x), 88, "axis x dimension line spans dx");
+  const vert = sys.buildDimEntities({ ...tall, id: "dim-v", styleName: "ISO-25", layer: "DIMS", axis: "y" }, styles[0], "100.00");
+  const vLine = vert.find((e) => e.meta && e.meta.role === "dimline");
+  assert.strictEqual(Math.abs(vLine.end.x - vLine.start.x) < 1e-9, true, "axis y draws an upright dimension line");
+  assert.strictEqual(Math.abs(vLine.end.y - vLine.start.y), 100, "axis y dimension line spans dy");
+  // The label the entities carry is the one the caller reports, so the two cannot drift.
+  assert.strictEqual(horiz.find((e) => e.type === "TEXT").value, "88.00", "the drawn text is the reported text");
+
+  // A saved DIMENSION recovers its direction, so reopening keeps the reading.
+  const savedLinear = {
+    type: "DIMENSION", layer: "DIMS", dimType: 0,
+    extOrigin1: { x: 0, y: 0 }, extOrigin2: { x: 88, y: 100 }, defPoint: { x: 44, y: 112 },
+  };
+  const recovered = sys.dimRecordOfDimension(savedLinear);
+  assert.strictEqual(recovered.axis, "x", "a reopened horizontal linear dimension recovers axis x");
+  assert.strictEqual(sys.measureRecord(recovered), 88, "and measures the same value it was placed with");
+  const recoveredVertical = sys.dimRecordOfDimension({ ...savedLinear, defPoint: { x: 160, y: 50 } });
+  assert.strictEqual(recoveredVertical.axis, "y", "a reopened vertical linear dimension recovers axis y");
+  assert.strictEqual(sys.measureRecord(recoveredVertical), 100, "and measures dy");
+
   // ── buildDimEntities: tagged roles + style-driven geometry ──
   const style = styles[0];
   const rec = {

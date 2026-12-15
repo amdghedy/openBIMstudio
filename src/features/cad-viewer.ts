@@ -2159,7 +2159,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   let lastPointerScreen: M.Pt = { x: 24, y: 24 };
   let pts: M.Pt[] = [];
   let results: string[] = [];
-  let drawn: Array<{ kind: Tool; pts: M.Pt[]; bulges?: number[]; closed?: boolean }> = [];
+  let drawn: Array<{ kind: Tool; pts: M.Pt[]; bulges?: number[]; closed?: boolean; label?: string }> = [];
   // A7 — PLINE in-progress state: per-segment bulges/widths for the
   // polyline being drawn (segments 0..pts.length-2), the pending 3-point
   // arc (A), and the width of the NEXT segment (W sets start then end;
@@ -4209,6 +4209,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           d.bulges?.some((b) => b)
             ? Poly.displayPoints({ type: "LWPOLYLINE", layer: currentLayer, points: d.pts, bulges: d.bulges, closed: !!d.closed } as Poly.PolylineEntity)
             : d.pts,
+          d.label,
         );
       }
       // A7: the in-progress PLINE preview tessellates arc segments (and
@@ -4318,6 +4319,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     v: M.View,
     kind: Tool,
     p: M.Pt[],
+    shownLabel?: string,
   ): void {
     if (!p.length) return;
     const S = p.map((q) => M.worldToScreen(v, q.x, q.y));
@@ -4356,7 +4358,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
     let label = "";
     const last = S[S.length - 1];
-    if (kind === "dist" && p.length >= 2) label = fmt(M.distance(p[0], p[1]));
+    // A dimension command passes the text its entities already carry, so the
+    // overlay and the dimension can never show two different numbers for the
+    // same pair of picks. DIST has no dimension text, so it measures.
+    if (kind === "dist" && shownLabel) label = shownLabel;
+    else if (kind === "dist" && p.length >= 2) label = fmt(M.distance(p[0], p[1]));
     else if (kind === "poly" && p.length >= 2) label = fmt(M.pathLength(p));
     else if (kind === "area" && p.length >= 3)
       label = fmt(M.polygonArea(p), 2);
@@ -11482,6 +11488,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           const entities = createDimEntities({
             first, second, placement,
             mode: tool === "dimlinear" ? "linear" : "aligned",
+            // AutoCAD reads the direction from where the dimension line goes:
+            // above or below the points measures dx, to the side measures dy.
+            ...(tool === "dimlinear" ? { axis: DIM.linearAxis(first, second, placement) } : {}),
           });
           if (entities.length) {
             addEntities(entities);
@@ -11495,7 +11504,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
             // style suffix and skips the automatic unit label when present.
             const label = rec ? dimTextFor(rec, style) : "";
             results.push("Dimension: " + label);
-            drawn.push({ kind: "dist", pts: [first, second] });
+            drawn.push({ kind: "dist", pts: [first, second], label });
             logCmd((tool === "dimlinear" ? "DIMLINEAR" : "DIMALIGNED") + ": " + label + ". Dimension placed [" + style.name + "].");
           } else logCmd("Dimension could not be created — check the picked points.");
           pts = [];
@@ -11518,7 +11527,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
             const style = currentDimStyle();
             const label = rec ? dimTextFor(rec, style) : "";
             results.push("Ordinate dimension: " + label);
-            drawn.push({ kind: "dist", pts: [feature, leaderEnd] });
+            drawn.push({ kind: "dist", pts: [feature, leaderEnd], label });
             logCmd(`DIMORDINATE (${axis === "x" ? "X" : "Y"}): ${label}. Dimension placed [${style.name}].`);
           } else logCmd("Dimension could not be created — check the picked points.");
           pts = [];
