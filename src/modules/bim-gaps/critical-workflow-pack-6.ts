@@ -21,9 +21,6 @@ export const pack6 = {
   fabPart: null as Any | null,
   daylight: null as Any | null,
   diagnostics: null as Any | null,
-  gisOrigin: null as Any | null,
-  details: null as Any | null,
-  marketplace: null as Any | null,
 };
 
 function authoring(): Any | null {
@@ -166,8 +163,9 @@ export async function lockSelectionWorkshare(): Promise<number> {
 export function enableFineSnaps(): void {
   try {
     const snapping = (ctx.features as Any)?.snappingEngine;
-    // The engine is present in the app; the optional-call chain is what makes
-    // this work across its versions, so a missing method must not abort it.
+    // The engine is mounted on ctx.features (src/features/engine-ui.ts); the
+    // optional-call chain is what keeps this working across its versions, so a
+    // missing method must not abort the command.
     snapping?.setEnabled?.(true);
     snapping?.enableAllTypes?.();
     snapping?.setGridSize?.(0.05);
@@ -256,81 +254,6 @@ export function diagnosticsReport(): Any {
   return report;
 }
 
-/* ── 4. GIS origin ───────────────────────────────────────────────── */
-
-export function setGisProjectOrigin(): void {
-  let cx = 0, cz = 0, n = 0;
-  for (const el of elements()) {
-    const p = el.params ?? {};
-    if (p.point) { cx += p.point[0]; cz += p.point[1]; n++; }
-    else if (p.start && p.end) {
-      cx += (p.start[0] + p.end[0]) / 2;
-      cz += (p.start[1] + p.end[1]) / 2;
-      n++;
-    }
-  }
-  if (n) { cx /= n; cz /= n; }
-  const origin = {
-    localX: +cx.toFixed(3),
-    localZ: +cz.toFixed(3),
-    // Default Cairo-ish if not set
-    lat: 30.0444,
-    lon: 31.2357,
-    updatedAt: Date.now(),
-  };
-  localStorage.setItem("obs.gis.origin", JSON.stringify(origin));
-  pack6.gisOrigin = origin;
-  (ctx as Any).gisOrigin = origin;
-  notify("success", `GIS origin @ local (${origin.localX}, ${origin.localZ}) → ${origin.lat}, ${origin.lon}`);
-}
-
-/* ── 6. Detail catalog ───────────────────────────────────────────── */
-
-export async function seedDetailCatalog(): Promise<number> {
-  try {
-    const mod = await import("../detail-components/types");
-    const list = mod.listComponents?.() ?? [];
-    if (list.length) {
-      pack6.details = list;
-      notify("success", `Detail components: ${list.length}`);
-      return list.length;
-    }
-  } catch { /* */ }
-  const seed = [
-    { id: "dt-wall-section", name: "Wall section", category: "Wall" },
-    { id: "dt-door-jamb", name: "Door jamb", category: "Door" },
-    { id: "dt-window-sill", name: "Window sill", category: "Window" },
-    { id: "dt-parapet", name: "Parapet", category: "Roof" },
-    { id: "dt-foundation", name: "Foundation detail", category: "Structure" },
-  ];
-  localStorage.setItem("obs.details.catalog", JSON.stringify(seed));
-  pack6.details = seed;
-  notify("success", `Detail catalog seeded (${seed.length})`);
-  return seed.length;
-}
-
-/* ── 9. Marketplace list ─────────────────────────────────────────── */
-
-export async function listPlugins(): Promise<Any[]> {
-  try {
-    const mod = await import("../plugin-marketplace/types");
-    const list = mod.listMarketplace?.() ?? [];
-    pack6.marketplace = list;
-    console.table(list.slice(0, 20));
-    notify("success", `Marketplace: ${list.length} plugin(s)`);
-    return list;
-  } catch {
-    const seed = [
-      { id: "ifc-tools", name: "IFC Tools", status: "available" },
-      { id: "cost-plus", name: "Cost Plus", status: "available" },
-      { id: "clash-pro", name: "Clash Pro", status: "available" },
-    ];
-    pack6.marketplace = seed;
-    notify("success", `Marketplace seed: ${seed.length}`);
-    return seed;
-  }
-}
-
 /* ── Boot ────────────────────────────────────────────────────────── */
 
 export function setupCriticalWorkflowPack6(): void {
@@ -346,16 +269,13 @@ export function setupCriticalWorkflowPack6(): void {
   (ctx.features as Any).workflowPack6 = api;
 
   const cmds: Array<[string, string, string, () => void]> = [
-    ["rg-families", "Families: load built-in catalog (library status)", "Families", () => void loadBuiltinFamilies()],
+    ["rg-families", "Families: library status", "Families", () => void loadBuiltinFamilies()],
     ["rg-fab-elbow", "Fabrication: sample elbow", "MEP", () => void placeFabElbow()],
     ["rg-daylight", "Daylight: DF / sDA study", "Analysis", () => void runDaylightStudy()],
     ["rg-ws-lock", "Workshare: lock selection", "Collaboration", () => void lockSelectionWorkshare()],
     ["rg-snap-fine", "Snaps: fine 50mm all modes", "Modify", () => void enableFineSnaps()],
     ["rg-wall-ext", "Walls: exterior finish face", "Architecture", () => void setWallsExteriorFace()],
     ["rg-diag", "Diagnostics: health report", "QA", () => void diagnosticsReport()],
-    ["rg-gis-origin", "GIS: set project origin", "Site", () => void setGisProjectOrigin()],
-    ["rg-details", "Details: seed catalog", "Documentation", () => void seedDetailCatalog()],
-    ["rg-plugins", "Plugins: list marketplace", "Exchange", () => void listPlugins()],
   ];
 
   for (const [id, label, category, run] of cmds) {

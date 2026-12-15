@@ -299,34 +299,6 @@ export function exportModelTree(): Any {
   return payload;
 }
 
-/* ── 6. Filled region ────────────────────────────────────────────── */
-
-export async function createFilledRegion(): Promise<boolean> {
-  try {
-    const regionMod = await import("../filled-regions/index").catch(() => null);
-    const room = elements().find((e) => e.type === "room" || e.type === "slab");
-    const poly =
-      room?.params?.polygon ??
-      (() => {
-        // fallback rectangle
-        return [[0, 0], [5, 0], [5, 4], [0, 4]];
-      })();
-    if (regionMod && (regionMod as Any).createFilledRegion) {
-      (regionMod as Any).createFilledRegion({ polygon: poly, pattern: "solid", color: "#e2e8f0" });
-    } else {
-      localStorage.setItem(
-        "obs.filledRegion",
-        JSON.stringify({ polygon: poly, pattern: "solid", at: Date.now() }),
-      );
-    }
-    notify("success", "Filled region created");
-    return true;
-  } catch (e) {
-    notify("warn", `Filled region: ${e instanceof Error ? e.message : e}`);
-    return false;
-  }
-}
-
 /* ── Boot ────────────────────────────────────────────────────────── */
 
 export function setupCriticalWorkflowPack7(): void {
@@ -353,7 +325,6 @@ export function setupCriticalWorkflowPack7(): void {
     ["rg-mass", "Mass: place building envelope", "Architecture", () => void placeBoundingMass()],
     ["rg-fed-status", "Federation: link status", "Collaboration", () => void federationStatus()],
     ["rg-model-tree", "Model tree: export JSON", "Data", () => void exportModelTree()],
-    ["rg-filled", "Filled region: from room/slab", "Documentation", () => void createFilledRegion()],
   ];
 
   for (const [id, label, category, run] of cmds) {

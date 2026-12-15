@@ -91,3 +91,21 @@ NOT verified, please check on your machine:
 Wall joins and profile edit (the engine already has corner join helpers; not touched), room placement and tags in the **plan panel**,
 phases / design options in the Properties palette (today: palette commands from M1), and shaft / floor openings for stairs.
 Next milestones are unchanged: M3 documentation (views, sheets, tags, schedules), M4 BIM 2020 round trip, M5 worksharing, M6 hardening.
+
+## Missing palette commands (Batch 0c, 2026-12-15)
+
+Batch 0c removed nine command-palette rows whose handlers claimed success without doing anything a user could see. They are missing features, not removed features to forget: each needs a real implementation before its row returns, and the palette sweep in `tests/e2e/palette-3d-commands.spec.ts` no longer asserts them until then.
+
+| Command | Why the old row went |
+|---|---|
+| Line weights: print preset | Set line weights through a module nothing reads. |
+| Keynotes: load sample set | Loaded a sample file into a store with no reader. |
+| Grid bubbles: ensure all | Added bubbles and level markers that nothing draws. |
+| Matchline: create ML-1 | The matchline object was never added to the scene. |
+| GIS: set project origin | Unread store plus hardcoded demo coordinates. |
+| Details: seed catalog | The seed went to an unread localStorage key. |
+| Plugins: list marketplace | The marketplace listing was fabricated. |
+| Filled region: from room/slab | Placed a fixed rectangle into unread localStorage. |
+| Tag all doors/windows/rooms | The function survives as "Tag all doors/windows/rooms/columns" - marks are real; only the old label went. |
+
+Real work that stayed: snapping (`Snaps: fine 50mm all modes`) now drives the mounted engine again instead of warning that it is "not ready".

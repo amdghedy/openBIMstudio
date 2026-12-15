@@ -304,46 +304,6 @@ export async function duplicateSelection(offset = 1): Promise<number> {
   return n;
 }
 
-export async function loadSampleKeynotesAsync(): Promise<number> {
-  try {
-    const mod = await import("../keynotes/types");
-    const n = mod.loadKeynoteFile(SAMPLE_KEYNOTES);
-    for (const el of elements()) {
-      if (el.type === "door") {
-        mod.assignKeynote({
-          code: "04.01", elementId: String(el.id), viewId: null,
-          offsetMm: [0, 0], leader: true,
-        });
-      }
-      if (el.type === "window") {
-        mod.assignKeynote({
-          code: "04.02", elementId: String(el.id), viewId: null,
-          offsetMm: [0, 0], leader: true,
-        });
-      }
-    }
-    try {
-      localStorage.setItem("obs.keynotes.legend", mod.legendToCSV());
-    } catch { /* */ }
-    notify("success", `Keynotes loaded (${n})`);
-    return n;
-  } catch (e) {
-    notify("warn", `Keynotes failed: ${e instanceof Error ? e.message : e}`);
-    return 0;
-  }
-}
-
-const SAMPLE_KEYNOTES = `01.01\tConcrete\tCast-in-place concrete
-01.02\tRebar\tReinforcing steel
-02.01\tCMU\tConcrete masonry unit
-03.01\tStud\tMetal stud framing
-03.02\tGWB\tGypsum wall board
-04.01\tDoor\tInterior door assembly
-04.02\tWindow\tAluminum window system
-05.01\tFloor\tFinished floor
-06.01\tCeiling\tSuspended acoustic ceiling
-`;
-
 /* ── Boot ────────────────────────────────────────────────────────── */
 
 export function setupCriticalWorkflowPack3(): void {
@@ -370,7 +330,6 @@ export function setupCriticalWorkflowPack3(): void {
     ["rg-hide-cat", "Hide selected category", "View", () => void hideSelectedCategory()],
     ["rg-show-all", "Show all categories", "View", () => void showAllCategories()],
     ["rg-lock", "Lock selection", "Modify", () => void lockSelection(true)],
-    ["rg-keynotes", "Keynotes: load sample set", "Documentation", () => void loadSampleKeynotesAsync()],
     ["rg-dup", "Duplicate selection (+1m X)", "Modify", () => void duplicateSelection(1)],
   ];
 
