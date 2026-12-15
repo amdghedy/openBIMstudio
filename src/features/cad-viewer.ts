@@ -17091,8 +17091,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
    * selection that is already on the drawing.
    */
   function dimStyleCmd(args: string[]): void {
+    const fields = "TH, AR, PR, SUF, LF, COLOR, ARROW, EXO, EXE or GAP";
     const fmt = (st: DIM.DimStyle): string =>
-      `${st.name}: text ${st.textHeight}, tick ${st.arrowSize}, dec ${st.precision}, suffix "${st.suffix}", factor ${st.linearScale}${st.colorAci != null ? `, colour ${st.colorAci}` : ""}`;
+      `${st.name}: text ${st.textHeight}, tick ${st.arrowSize}, dec ${st.precision}, suffix "${st.suffix}", factor ${st.linearScale}${st.colorAci != null ? `, colour ${st.colorAci}` : ""}` +
+      `, heads ${st.arrowType ?? "tick"}, exo ${st.extOffset ?? 0}, exe ${st.extExtend ?? "auto"}, gap ${st.textGap ?? "auto"}`;
     const head = (args[0] ?? "").toUpperCase();
     if (head === "?") {
       if (!dimStyleList.length) { logCmd("DIMSTYLE: no styles."); return; }
@@ -17106,7 +17108,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const value = args.slice(3).join(" ");
       const style = dimStyleList.find((st) => st.name.toLowerCase() === name.toLowerCase());
       if (!style) { logCmd(`DIMSTYLE: no style "${name}" — DIMSTYLE ? lists them.`); return; }
-      if (!field) { logCmd("DIMSTYLE SET: give a field — TH, AR, PR, SUF, LF or COLOR."); return; }
+      if (!field) { logCmd(`DIMSTYLE SET: give a field: ${fields}.`); return; }
       const num = (v: string): number | null => {
         const n = Number(String(v).replace(",", "."));
         return Number.isFinite(n) ? n : null;
@@ -17121,6 +17123,24 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           const n = num(value);
           if (n == null || n < 0) { logCmd("DIMSTYLE SET AR: tick size must be zero or positive."); return; }
           style.arrowSize = n; break;
+        }
+        case "ARROW": case "ARROWTYPE": case "BLK": case "DIMBLK": {
+          const option = value.trim().toLowerCase().replace(/[\s_]+/g, "-").replace(/^-/, "");
+          const form = option === "." || option === "closed-filled" ? "arrow" : option === "closedblank" ? "closed-blank" : option;
+          if (form !== "tick" && form !== "arrow" && form !== "dot" && form !== "open" && form !== "closed-blank" && form !== "none") {
+            logCmd("DIMSTYLE SET ARROW: use TICK, ARROW, DOT, OPEN, CLOSED-BLANK or NONE."); return;
+          }
+          style.arrowType = form; break;
+        }
+        case "EXO": case "DIMEXO": case "EXTOFFSET":
+        case "EXE": case "DIMEXE": case "EXTEXTEND":
+        case "GAP": case "DIMGAP": case "TEXTGAP": {
+          const key = /EXO|OFFSET/.test(field) ? "extOffset" : /EXE|EXTEND/.test(field) ? "extExtend" : "textGap";
+          const input = value.trim();
+          if (input.toUpperCase() === "AUTO") { delete style[key]; break; }
+          const n = /^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:e[+-]?\d+)?$/i.test(input) ? num(input) : null;
+          if (n == null || n < 0) { logCmd(`DIMSTYLE SET ${field}: enter a non-negative number in drawing units, or AUTO.`); return; }
+          style[key] = n; break;
         }
         case "PR": case "DEC": case "PRECISION": {
           const n = num(value);
@@ -17142,7 +17162,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           style.colorAci = n; break;
         }
         default:
-          logCmd(`DIMSTYLE SET: unknown field "${field}" — use TH, AR, PR, SUF, LF or COLOR.`);
+          logCmd(`DIMSTYLE SET: unknown field "${field}". Use ${fields}.`);
           return;
       }
       logCmd(`${fmt(style)} — applies to dimensions placed from now on (DIMUPDATE restyles a selection).`);
@@ -17870,7 +17890,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         decimals: s.precision,
         ...(s.suffix ? { postFix: s.suffix } : {}),
         ...(s.linearScale !== 1 ? { linearFactor: s.linearScale } : {}),
-        ...(s.extOffset ? { extOffset: s.extOffset } : {}),
+        ...(s.extOffset != null ? { extOffset: s.extOffset } : {}),
         ...(s.extExtend != null ? { extExtend: s.extExtend } : {}),
         ...(s.textGap != null ? { textGap: s.textGap } : {}),
       };

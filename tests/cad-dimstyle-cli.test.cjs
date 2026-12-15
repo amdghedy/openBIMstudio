@@ -42,7 +42,7 @@ t("bad values are refused with a reason", () => {
   assert.ok(/decimals must be a whole number 0-6/.test(cad), "no precision validation");
   assert.ok(/the factor must be positive/.test(cad), "no factor validation");
   assert.ok(/give an ACI number 0-256, or BYLAYER/.test(cad), "no colour validation");
-  assert.ok(/unknown field "\$\{field\}" — use TH, AR, PR, SUF, LF or COLOR/.test(cad), "an unknown field is not reported");
+  assert.ok(cad.includes('unknown field "${field}". Use ${fields}.'), "an unknown field is not reported");
 });
 
 t("the change says it applies to new dimensions and points at DIMUPDATE", () => {
@@ -52,6 +52,58 @@ t("the change says it applies to new dimensions and points at DIMUPDATE", () => 
 
 t("the catalogue entry still describes DIMSTYLE", () => {
   assert.ok(/name: "DIMSTYLE", aliases: \["D", "DST", "DSTYLE"\]/.test(cad), "DIMSTYLE lost its aliases");
+});
+
+// Run the actual command handler in a small harness with drawing-local styles.
+const vm = require("node:vm");
+const ts = require("typescript");
+const cmdStart = cad.indexOf("  function dimStyleCmd(");
+const cmdEnd = cad.indexOf("  function openDimStyleManager(", cmdStart);
+assert.ok(cmdStart >= 0 && cmdEnd > cmdStart);
+const handler = new vm.Script(ts.transpile(cad.slice(cmdStart, cmdEnd)));
+function commandHarness() {
+  const style = {name: "Style", textHeight: 2.5, arrowSize: 2.5, precision: 2, suffix: "", linearScale: 1};
+  const lines = [];
+  const ctx = vm.createContext({dimStyleList: [style], currentDimStyleName: style.name, logCmd: (s) => lines.push(s)});
+  handler.runInContext(ctx);
+  return {style, lines, set: (field, ...args) => ctx.dimStyleCmd(["SET", "Style", field, ...args]), list: () => ctx.dimStyleCmd(["?"])};
+}
+
+t("DIMBLK, BLK and ARROW set visible forms and reject unknown forms", () => {
+  const {style, set, lines} = commandHarness();
+  for (const [alias, input, expected] of [
+    ["ARROW", ["closed", "filled"], "arrow"], ["DIMBLK", ["."], "arrow"], ["BLK", ["_DOT"], "dot"],
+    ["DIMBLK", ["_OPEN"], "open"], ["BLK", ["_CLOSEDBLANK"], "closed-blank"], ["ARROW", ["NONE"], "none"], ["ARROW", ["TICK"], "tick"],
+  ]) {
+    set(alias, ...input);
+    assert.strictEqual(style.arrowType, expected);
+  }
+  set("ARROW", "unsupported");
+  assert.strictEqual(style.arrowType, "tick");
+  assert.match(lines.at(-1), /use TICK, ARROW, DOT, OPEN, CLOSED-BLANK or NONE/);
+});
+
+t("DIMEXO, DIMEXE and DIMGAP distinguish zero, AUTO and invalid input", () => {
+  const {style, set, list, lines} = commandHarness();
+  set("DIMEXO", ",5"); set("EXE", "2.25"); set("DIMGAP", "0");
+  assert.strictEqual(style.extOffset, 0.5);
+  assert.strictEqual(style.extExtend, 2.25);
+  assert.strictEqual(style.textGap, 0);
+  list();
+  assert.ok(lines.some(l => /heads tick, exo 0.5, exe 2.25, gap 0/.test(l)));
+  for (const [field, input] of [["EXO", "-1"], ["EXE", ""], ["GAP", "Infinity"], ["EXO", "12mm"]]) {
+    set(field, input);
+    assert.match(lines.at(-1), /non-negative number.*AUTO/);
+  }
+  assert.strictEqual(style.extOffset, 0.5);
+  assert.strictEqual(style.extExtend, 2.25);
+  assert.strictEqual(style.textGap, 0);
+  set("EXO", "0"); set("DIMEXE", "AUTO"); set("GAP", "auto");
+  assert.strictEqual(style.extOffset, 0);
+  assert.strictEqual(style.extExtend, undefined);
+  assert.strictEqual(style.textGap, undefined);
+  list();
+  assert.ok(lines.some(l => /exo 0, exe auto, gap auto/.test(l)));
 });
 
 console.log(`cad-dimstyle-cli: ${pass} passed, ${fail} failed`);
