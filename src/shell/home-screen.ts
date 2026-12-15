@@ -16,6 +16,28 @@ const esc = (s: unknown) => String(s ?? "").replace(/[&<>\"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" } as Record<string, string>)[c],
 );
 
+/**
+ * What the home screen answers when a command is typed before any drawing is
+ * open.
+ *
+ * The editor's command line only exists once a drawing is open, so typing on the
+ * home screen used to do nothing at all: the first thing a new user tries was
+ * met with silence, and the log showed nothing had happened. The home screen now
+ * carries a command line of its own and answers in its log.
+ */
+export function homeCommandAnswer(text: string): { message: string; action?: "open" | "new" } {
+  const t = String(text ?? "").trim();
+  if (!t) return { message: "" };
+  const u = t.toUpperCase();
+  if (u === "OPEN" || u === "O" || u === "OPENFILE" || u === "CTRL+O") {
+    return { message: "Open a drawing: choose a file below, or press Ctrl+O.", action: "open" };
+  }
+  if (u === "NEW" || u === "QNEW") {
+    return { message: "Create a project: name it and pick a template below.", action: "new" };
+  }
+  return { message: `No drawing open — open or create one first. (${t})` };
+}
+
 const overlay = document.createElement("div");
 overlay.className = "obs-home";
 overlay.dataset.role = "home";
@@ -1028,6 +1050,17 @@ function buildStatic() {
       </article>`).join("")}
     </div>
 
+    <div class="obs-home__cmd" role="group" aria-label="Command line"
+      style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 4px 2px">
+      <label for="obs-home-cmd" class="obs-home__cmd-label"
+        style="color:#94a3b8;font:12px ui-monospace,monospace">Command</label>
+      <input id="obs-home-cmd" data-home-cmd="" type="text" autocomplete="off" spellcheck="false"
+        placeholder="Type a command — a drawing must be open for it to run"
+        style="flex:1 1 420px;padding:6px 8px;border-radius:6px;border:1px solid #334155;background:#0b1220;color:#e2e8f0;font:12px ui-monospace,monospace">
+      <div id="obs-home-cmd-log" data-home-cmd-log="" role="log" aria-live="polite"
+        style="flex-basis:100%;min-height:16px;color:#94a3b8;font:12px ui-monospace,monospace"></div>
+    </div>
+
     <footer class="obs-home__footer">
       <span>Open BIM Studio · local-first · <a href="https://github.com/amdghedy/openBIMstudio" target="_blank" rel="noopener noreferrer" style="color:#93c5fd;text-decoration:none">GitHub</a> · <a href="https://github.com/amdghedy/openBIMstudio" target="_blank" rel="noopener noreferrer" style="color:#fbbf24;text-decoration:none">⭐ Star</a> · <a href="https://github.com/amdghedy/openBIMstudio/issues/new/choose" target="_blank" rel="noopener noreferrer" style="color:#93c5fd;text-decoration:none">Report issue</a></span>
       <span class="obs-home__visits" id="obs-visits" aria-live="polite"></span>
@@ -1035,6 +1068,31 @@ function buildStatic() {
     </footer>`;
 
   restoreShowcaseExpansion();
+
+  // The home screen's own command line: it keeps the line present before any
+  // drawing exists, and every command typed there is answered in the log rather
+  // than swallowed.
+  const homeCmd = inner.querySelector<HTMLInputElement>("[data-home-cmd]");
+  const homeCmdLog = inner.querySelector<HTMLElement>("[data-home-cmd-log]");
+  const answerHomeCommand = (raw: string): void => {
+    const answer = homeCommandAnswer(raw);
+    if (!answer.message) return;
+    if (homeCmdLog) {
+      homeCmdLog.textContent = answer.message;
+      homeCmdLog.dataset.lastCommand = raw.trim();
+    }
+    if (answer.action === "open") (inner.querySelector("#obs-open-file") as HTMLButtonElement | null)?.focus();
+    if (answer.action === "new") (inner.querySelector("#obs-new-name") as HTMLInputElement | null)?.focus();
+  };
+  if (homeCmd) {
+    homeCmd.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Enter") return;
+      ev.preventDefault();
+      const typed = homeCmd.value;
+      homeCmd.value = "";
+      answerHomeCommand(typed);
+    });
+  }
 
   mountLanguageButton(inner.querySelector(".obs-center-header"));
   mountAccountButton(inner.querySelector(".obs-center-header") as HTMLElement);
