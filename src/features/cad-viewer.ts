@@ -46,6 +46,7 @@ import {
 } from "../modules/cad-viewer/clipboard";
 import type { DxfAttDef, DxfBlockDef, DxfDimStyle, DxfDocument, DxfEntity, DxfInsert, DxfPageSetup, DxfPoint, DxfViewport, PlotArea } from "../modules/drawings/dxf-types";
 import { escapeHtml } from "../core/html-escape";
+import { writeDxfDimTolerance } from "../modules/drawings/dxf-dimstyle-tolerance";
 import { safeLoad, MarkupsFileSchema } from "../core/safeLoad";
 import { setCadHotkeyOwner } from "../core/cad-hotkey-ownership";
 import { resolveDblClick } from "../shell/ribbon-collapse";
@@ -1825,10 +1826,23 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     // A style suffix is the user's explicit unit statement — don't double it.
     return head + (unit === "units" || style.suffix ? label : label + " " + unit);
   }
+  /** Display tolerances separately from the raw measurement history. */
+  function dimLabelFor(rec: DIM.DimRecord, style: DIM.DimStyle): DIM.DimLabel {
+    const nominal = dimTextFor(rec, style);
+    if (!style.tolerance || style.tolerance.mode === "none" || rec.mode === "center") return nominal;
+    const measured = DIM.measureRecord(rec);
+    if (rec.mode === "angular") return DIM.toleranceLabel(nominal, measured, style, "", "°", true);
+    const prefix = DIM.dimPrefix(rec.mode);
+    const head = prefix === "ARC" ? "ARC " : prefix;
+    const unit = doc ? M.unitLabel(doc.units, du) : "units";
+    const trailer = style.suffix || (unit === "units" ? "" : " " + unit);
+    const value = doc ? M.convertLength(measured * scaleCal, doc.units, du) : measured;
+    return DIM.toleranceLabel(nominal, value, style, head, trailer);
+  }
   /** Registers a record and returns its tagged entities (caller commits). */
   function commitDimRecord(rec: DIM.DimRecord): DxfEntity[] {
     const style = dimStyleOf(rec);
-    const entities = DIM.buildDimEntities(rec, style, dimTextFor(rec, style));
+    const entities = DIM.buildDimEntities(rec, style, dimLabelFor(rec, style));
     if (entities.length) dimRecords.set(rec.id, rec);
     return entities;
   }
@@ -1869,7 +1883,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const old = DIM.entitiesOfDim(ents, rec.id);
       if (!old.length || old.some((e) => movedSet.has(e))) continue; // moved manually this commit
       if (old.some((e) => isLayerLocked(e.layer))) continue; // locked-layer dims do not follow a move
-      const fresh = DIM.buildDimEntities(rec, style, dimTextFor(rec, style));
+      const fresh = DIM.buildDimEntities(rec, style, dimLabelFor(rec, style));
       if (!fresh.length) continue;
       dimRecords.set(rec.id, rec);
       extBefore.push(...old);
@@ -15112,7 +15126,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const st = currentDimStyle();
       const converted = targets.map((r) => (r.styleName === st.name ? r : { ...r, styleName: st.name }));
       for (const rec of converted) dimRecords.set(rec.id, rec);
-      const batch = DIM.restyleBatch(converted, new Map(dimStyleList.map((s) => [s.name, s])), ents, (r, s) => dimTextFor(r, s));
+      const batch = DIM.restyleBatch(converted, new Map(dimStyleList.map((s) => [s.name, s])), ents, (r, s) => dimLabelFor(r, s));
       if (batch.before.length) { commitReplace(batch.before, batch.after); logCmd(`DIMUPDATE: ${converted.length} dimension(s) re-rendered with style "${st.name}".`); }
       return;
     }
@@ -17093,10 +17107,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
    * selection that is already on the drawing.
    */
   function dimStyleCmd(args: string[]): void {
-    const fields = "TH, AR, PR, SUF, LF, COLOR, ARROW, EXO, EXE or GAP";
+    const fields = "TH, AR, PR, SUF, LF, COLOR, ARROW, EXO, EXE, GAP, TOL, DIMTOL, DIMLIM, DIMTP or DIMTM";
     const fmt = (st: DIM.DimStyle): string =>
       `${st.name}: text ${st.textHeight}, tick ${st.arrowSize}, dec ${st.precision}, suffix "${st.suffix}", factor ${st.linearScale}${st.colorAci != null ? `, colour ${st.colorAci}` : ""}` +
-      `, heads ${st.arrowType ?? "tick"}, exo ${st.extOffset ?? 0}, exe ${st.extExtend ?? "auto"}, gap ${st.textGap ?? "auto"}`;
+      `, heads ${st.arrowType ?? "tick"}, exo ${st.extOffset ?? 0}, exe ${st.extExtend ?? "auto"}, gap ${st.textGap ?? "auto"}` +
+      (st.tolerance ? `, tol ${st.tolerance.mode}, upper ${st.tolerance.upper}, lower ${st.tolerance.lower}` : "");
     const head = (args[0] ?? "").toUpperCase();
     if (head === "?") {
       if (!dimStyleList.length) { logCmd("DIMSTYLE: no styles."); return; }
@@ -17115,7 +17130,39 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         const n = Number(String(v).replace(",", "."));
         return Number.isFinite(n) ? n : null;
       };
+      const currentTolerance = (): DIM.DimTolerance => style.tolerance ?? { mode: "none", upper: 0, lower: 0 };
+      const activeTolerance = (t: DIM.DimTolerance): DIM.DimTolerance => ({ ...t, mode: t.upper === t.lower ? "symmetrical" : "deviation" });
       switch (field) {
+        case "TOL": case "TOLERANCE": {
+          const mode = value.trim().toLowerCase();
+          if (mode !== "none" && mode !== "symmetrical" && mode !== "deviation" && mode !== "limits") {
+            logCmd("DIMSTYLE SET TOL: use NONE, SYMMETRICAL, DEVIATION or LIMITS."); return;
+          }
+          const t = currentTolerance();
+          const lower = mode === "symmetrical" ? t.upper : t.lower;
+          style.tolerance = { ...t, mode: mode === "deviation" && t.upper === lower ? "symmetrical" : mode, lower };
+          break;
+        }
+        case "DIMTOL": case "DIMLIM": {
+          const v = value.trim().toUpperCase();
+          if (v !== "0" && v !== "1" && v !== "OFF" && v !== "ON") {
+            logCmd(`DIMSTYLE SET ${field}: use 0 (OFF) or 1 (ON).`); return;
+          }
+          const on = v === "1" || v === "ON";
+          const t = currentTolerance();
+          style.tolerance = field === "DIMTOL"
+            ? on ? activeTolerance(t) : t.mode === "limits" ? t : { ...t, mode: "none" }
+            : { ...t, mode: on ? "limits" : t.mode === "limits" ? "none" : t.mode };
+          break;
+        }
+        case "DIMTP": case "DIMTM": {
+          const input = value.trim();
+          const n = /^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:e[+-]?\d+)?$/i.test(input) ? num(input) : null;
+          if (n == null) { logCmd(`DIMSTYLE SET ${field}: enter a signed number in the dimension's units.`); return; }
+          const t = { ...currentTolerance(), [field === "DIMTP" ? "upper" : "lower"]: n };
+          style.tolerance = t.mode === "symmetrical" || t.mode === "deviation" ? activeTolerance(t) : t;
+          break;
+        }
         case "TH": case "TEXTHEIGHT": {
           const n = num(value);
           if (n == null || n <= 0) { logCmd("DIMSTYLE SET TH: text height must be a positive number."); return; }
@@ -17183,6 +17230,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   function openDimStyleManager(): void {
     if (!doc) return;
     const style = currentDimStyle();
+    const tolerance = style.tolerance ?? { mode: "none", upper: 0, lower: 0 };
     const rows = dimStyleList.map((s) =>
       `<tr data-style="${escapeHtml(s.name)}" style="cursor:pointer;background:${s.name === currentDimStyleName ? "#0e3a4a" : "transparent"}">
         <td style="padding:4px 8px;${s.name === currentDimStyleName ? "color:#38bdf8;font-weight:700" : ""}">${escapeHtml(s.name)}${s.name === currentDimStyleName ? " ◀ current" : ""}</td>
@@ -17211,6 +17259,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         <label>Ext. line offset (DIMEXO):</label><input data-d="exo" type="number" min="0" step="0.5" value="${style.extOffset ?? 0}" style="width:110px" title="Gap between the measured point and its extension line">
         <label>Ext. line beyond dim (DIMEXE):</label><input data-d="exe" type="number" min="0" step="0.5" value="${style.extExtend ?? ""}" placeholder="auto" style="width:110px">
         <label>Text gap (DIMGAP):</label><input data-d="gap" type="number" min="0" step="0.5" value="${style.textGap ?? ""}" placeholder="auto" style="width:110px">
+        <label>Tolerance method:</label><select data-d="tol">${[ ["none", "None"], ["symmetrical", "Symmetrical ±"], ["deviation", "Deviation"], ["limits", "Limits"] ].map(([v, l]) => `<option value="${v}" ${tolerance.mode === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+        <label>Upper tolerance (DIMTP):</label><input data-d="tp" type="number" step="any" value="${tolerance.upper}" style="width:110px">
+        <label>Lower tolerance (DIMTM):</label><input data-d="tm" type="number" step="any" value="${tolerance.lower}" style="width:110px" title="Subtracts this value from the nominal measurement; a negative value adds to it">
       </div>
       <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
         <button data-d="save" style="padding:6px 12px;background:#0284c7;color:#fff;border:none;border-radius:4px;font-weight:600">Save changes to style</button>
@@ -17223,6 +17274,17 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       <div style="font-size:11px;color:#7c8593;margin-top:8px">${dimRecords.size} associative dimension(s) in this drawing · DIMLINEAR/DIMALIGNED follow moved geometry automatically.</div>
     `);
     const gD = (k: string) => panel.querySelector<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>(`[data-d=${k}]`)!;
+    const readTolerance = (): DIM.DimTolerance | undefined => {
+      const mode = gD("tol").value as DIM.DimTolerance["mode"];
+      const numberOr = (key: string, previous: number): number => {
+        const n = (gD(key) as HTMLInputElement).valueAsNumber;
+        return Number.isFinite(n) ? n : previous;
+      };
+      const upper = numberOr("tp", tolerance.upper);
+      const lower = mode === "symmetrical" ? upper : numberOr("tm", tolerance.lower);
+      if (!style.tolerance && mode === "none" && upper === 0 && lower === 0) return undefined;
+      return { mode: mode === "deviation" && upper === lower ? "symmetrical" : mode, upper, lower };
+    };
     const readEdits = (): DIM.DimStyle => ({
       ...style,
       textHeight: Math.max(0.1, parseFloat(gD("th").value) || style.textHeight),
@@ -17234,6 +17296,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       extOffset: Math.max(0, parseFloat(gD("exo").value) || 0),
       ...(gD("exe").value.trim() ? { extExtend: Math.max(0, parseFloat(gD("exe").value) || 0) } : { extExtend: undefined }),
       ...(gD("gap").value.trim() ? { textGap: Math.max(0, parseFloat(gD("gap").value) || 0) } : { textGap: undefined }),
+      tolerance: readTolerance(),
     });
     const applyStyleTo = (targets: DIM.DimRecord[], label: string, convert: boolean): void => {
       const st = currentDimStyle();
@@ -17249,7 +17312,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         return;
       }
       for (const rec of converted) dimRecords.set(rec.id, rec);
-      const batch = DIM.restyleBatch(converted, new Map(dimStyleList.map((s) => [s.name, s])), ents, (r, s) => dimTextFor(r, s));
+      const batch = DIM.restyleBatch(converted, new Map(dimStyleList.map((s) => [s.name, s])), ents, (r, s) => dimLabelFor(r, s));
       if (!batch.before.length) { logCmd("No dimension entities found to update."); return; }
       commitReplace(batch.before, batch.after);
       const switched = convert ? converted.filter((r, i) => targets[i].styleName !== st.name).length : 0;
@@ -17901,6 +17964,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         ...(s.extExtend != null ? { extExtend: s.extExtend } : {}),
         ...(s.textGap != null ? { textGap: s.textGap } : {}),
       };
+      if (s.tolerance) writeDxfDimTolerance(table[key], s.tolerance);
     }
     return table;
   }
@@ -19540,7 +19604,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (!rec) return false;
     const old = DIM.entitiesOfDim(ents, recId);
     const style = dimStyleOf(rec);
-    const fresh = DIM.buildDimEntities(rec, style, dimTextFor(rec, style));
+    const fresh = DIM.buildDimEntities(rec, style, dimLabelFor(rec, style));
     if (!old.length || !fresh.length) return false;
     applyDimReplace(old, fresh);
     return true;

@@ -23,6 +23,9 @@
  * Everything here is pure and DOM-free so it can be unit-tested headlessly.
  */
 import type { DxfDocument, DxfEntity } from "../drawings/dxf-types";
+import { readDxfDimTolerance, type DimTolerance } from "../drawings/dxf-dimstyle-tolerance";
+import { textBox } from "./viewer-math";
+export type { DimTolerance } from "../drawings/dxf-dimstyle-tolerance";
 import {
   buildLinearDimension,
   buildRadialDimension,
@@ -65,6 +68,8 @@ export interface DimStyle {
   extExtend?: number;
   /** DIMGAP — gap between the dimension line and its text (unset = 0.8 × text height, the historical look). */
   textGap?: number;
+  /** Tolerance display and signed values; unset preserves the legacy label. */
+  tolerance?: DimTolerance;
 }
 
 export interface DimRecord {
@@ -118,6 +123,7 @@ export function dimStylesFromDxf(doc: Pick<DxfDocument, "dimStyleTable" | "dimSt
     // DIMPOST may have a native prefix and the <> measurement placeholder.
     // The current editor field represents only the suffix after that placeholder.
     const postFix = native.postFix;
+    const tolerance = readDxfDimTolerance(native);
     const placeholder = postFix?.indexOf("<>") ?? -1;
     styles.set(key, {
       ...base, name: originalNames.get(key) ?? label.trim(),
@@ -129,13 +135,14 @@ export function dimStylesFromDxf(doc: Pick<DxfDocument, "dimStyleTable" | "dimSt
       ...(nonnegative(native.extOffset) ? { extOffset: native.extOffset } : {}),
       ...(nonnegative(native.extExtend) ? { extExtend: native.extExtend } : {}),
       ...(nonnegative(native.textGap) ? { textGap: native.textGap } : {}),
+      ...(tolerance ? { tolerance } : {}),
     });
   }
   return [...styles.values()];
 }
 
 export function cloneStyle(s: DimStyle): DimStyle {
-  return { ...s };
+  return { ...s, ...(s.tolerance ? { tolerance: { ...s.tolerance } } : {}) };
 }
 
 /** Measurement endpoints / anchors of any entity the editor transforms. */
@@ -190,6 +197,66 @@ export function formatMeasurement(value: number, style: DimStyle): string {
   return style.suffix ? text + style.suffix : text;
 }
 
+/** One ordinary dimension label, or a pair of stacked tolerance values. */
+export type DimLabel = string | { kind: "deviation"; nominal: string; upper: string; lower: string } |
+  { kind: "limits"; upper: string; lower: string };
+
+export function toleranceLabel(
+  nominal: string, value: number, style: DimStyle, head: string, trailer: string, angular = false,
+): DimLabel {
+  const t = style.tolerance;
+  if (!t || t.mode === "none") return nominal;
+  const p = Math.max(0, Math.min(MAX_DIM_PRECISION, Math.round(style.precision)));
+  const fixed = (n: number): string => n.toFixed(p);
+  const signed = (n: number): string => (n < 0 ? "−" : "+") + fixed(Math.abs(n));
+  if (t.mode === "symmetrical") return `${nominal} ±${fixed(Math.abs(t.upper))}${angular ? "°" : ""}`;
+  if (t.mode === "deviation") {
+    const degree = angular ? "°" : "";
+    return { kind: "deviation", nominal, upper: signed(t.upper) + degree, lower: signed(-t.lower) + degree };
+  }
+  const factor = Number.isFinite(style.linearScale) && style.linearScale !== 0 ? style.linearScale : 1;
+  const total = angular ? norm360(value) : value * factor;
+  return { kind: "limits", upper: head + fixed(total + t.upper) + trailer, lower: head + fixed(total - t.lower) + trailer };
+}
+
+type DimText = Extract<DxfEntity, { type: "TEXT" }>;
+
+/** Offset along the text's own baseline/normal, preserving entity tags for save and restyle. */
+function moveLabel(e: DimText, x: number, y: number): DimText {
+  const rot = (e.rotation ?? 0) * Math.PI / 180;
+  const c = Math.cos(rot), s = Math.sin(rot);
+  return { ...e, position: { ...e.position, x: e.position.x + x * c - y * s, y: e.position.y + x * s + y * c } };
+}
+
+function stackToleranceLabels(entities: DxfEntity[], label: Exclude<DimLabel, string>): DxfEntity[] {
+  const i = entities.findIndex((e) => e.type === "TEXT");
+  if (i < 0) return entities;
+  const first = entities[i] as DimText;
+  const line = entities.find((e): e is Extract<DxfEntity, { type: "LINE" }> => e.type === "LINE" && e.meta?.role === "dimline");
+  const rot = (first.rotation ?? 0) * Math.PI / 180;
+  const projectedOffset = line
+    ? (first.position.x - line.start.x) * -Math.sin(rot) + (first.position.y - line.start.y) * Math.cos(rot)
+    : 0;
+  const side = projectedOffset < 0 ? -1 : 1;
+  let texts: DimText[];
+  if (label.kind === "deviation") {
+    const upper = { ...first, value: label.upper, height: first.height * 0.67, align: "left" as const, valign: "middle" as const };
+    const lower = { ...upper, value: label.lower };
+    const width = Math.max(textBox(upper).w, textBox(lower).w);
+    const gap = first.height * 0.24;
+    const stackLeft = textBox(first).w / 2 + gap - (gap + width) / 2;
+    const pitch = upper.height * 0.63;
+    // Keep the lower stack from eating the clearance the nominal label had.
+    const clearance = side * Math.max(0, pitch + upper.height / 2 - first.height / 2);
+    const nominalLeft = moveLabel(first, -(gap + width) / 2, clearance);
+    texts = [nominalLeft, moveLabel(upper, stackLeft, clearance + pitch), moveLabel(lower, stackLeft, clearance - pitch)];
+  } else {
+    const pitch = first.height * 1.12;
+    texts = [moveLabel(first, 0, side > 0 ? pitch : 0), moveLabel({ ...first, value: label.lower }, 0, side < 0 ? -pitch : 0)];
+  }
+  return [...entities.slice(0, i), ...texts, ...entities.slice(i + 1)];
+}
+
 /** Raw measurement of a record, mirroring the DIM* tool maths. */
 export function measureRecord(rec: Pick<DimRecord, "mode" | "p1" | "p2" | "placement" | "axis">): number {
   const dx = Math.abs(rec.p2.x - rec.p1.x);
@@ -227,7 +294,8 @@ export function measureRecord(rec: Pick<DimRecord, "mode" | "p1" | "p2" | "place
 }
 
 /** Builds the tagged drawing entities for a record under a style. */
-export function buildDimEntities(rec: DimRecord, style: DimStyle, text: string): DxfEntity[] {
+export function buildDimEntities(rec: DimRecord, style: DimStyle, label: DimLabel): DxfEntity[] {
+  const text = typeof label === "string" ? label : label.kind === "deviation" ? label.nominal : label.upper;
   const common = {
     layer: rec.layer,
     text,
@@ -268,6 +336,7 @@ export function buildDimEntities(rec: DimRecord, style: DimStyle, text: string):
         ...common,
       });
   }
+  if (typeof label !== "string") built = stackToleranceLabels(built, label);
   return built.map((e) => (style.colorAci !== undefined ? { ...e, color: style.colorAci } : e));
 }
 
@@ -428,7 +497,7 @@ export function restyleBatch(
   records: DimRecord[],
   styles: Map<string, DimStyle>,
   all: DxfEntity[],
-  textFor: (rec: DimRecord, style: DimStyle) => string,
+  textFor: (rec: DimRecord, style: DimStyle) => DimLabel,
 ): { before: DxfEntity[]; after: DxfEntity[] } {
   const before: DxfEntity[] = [];
   const after: DxfEntity[] = [];

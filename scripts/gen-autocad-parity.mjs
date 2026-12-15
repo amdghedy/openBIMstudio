@@ -112,6 +112,7 @@ ${table(different, [["Command", (r) => r.command], ["What AutoCAD does", (r) => 
 |---|---|
 | DXF DIMSTYLE round-trip | The manager loads the drawing's named styles, including supported text, size, precision, suffix, factor and spacing values. Existing DXF dimension geometry remains authoritative. |
 | DXF DIMBLK round-trip | The chosen arrowhead remains visible on a saved dimension through its geometry, but the editable arrowhead setting does not round-trip. Modern DXF DIMSTYLE references the arrow block by handle (group 342), which still needs reader and writer support. |
+| Dimension tolerances | DIMTOL/DIMLIM select symmetrical or stacked deviations and upper/lower limits, with signed DIMTP/DIMTM values. The saved settings reopen from DXF. Boxed Basic and independent tolerance precision, height, and justification are not matched. |
 
 ## Missing
 

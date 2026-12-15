@@ -17,6 +17,7 @@ import { assertFileAllowed, readHead } from "../../core/file-guard";
 import { assertValidDxfDocument } from "../../core/safeLoad";
 import { lineweightFromDxf } from "./cad-styles";
 import { parseWithAcadEngine } from "./acad-engine";
+import { writeDxfDimTolerance } from "./dxf-dimstyle-tolerance";
 import type { DxfAttDef, DxfAttrib, DxfBlockDef, DxfDimStyle, DxfDocument, DxfEntity, DxfHatch, DxfLayer, DxfLayout, DxfPoint, DxfTextStyle, DxfUnits, DxfViewport, DxfXrefDecl } from "./dxf-types";
 import {
   arcPoints, computeExtents, ellipsePoints, evalBSpline, expandBulges,
@@ -576,7 +577,7 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
           dimStyleNames.push(nm);
           // Dimension variables the native renderer needs (DXF reference):
           // DIMSCALE 40, DIMTXT 140, DIMASZ 41, DIMEXO 42, DIMEXE 44, DIMGAP 147.
-          dimStyleTable[nm.toUpperCase()] = {
+          const nativeStyle: DxfDimStyle = {
             ...(d.has(40) && d.n(40) !== 1 ? { scale: d.n(40) } : {}),
             ...(d.has(140) ? { textHeight: d.n(140) } : {}),
             ...(d.has(41) ? { arrowSize: d.n(41) } : {}),
@@ -587,6 +588,12 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
             ...(d.has(3) ? { postFix: d.s(3) } : {}),
             ...(d.has(143) && d.n(143) > 0 ? { linearFactor: d.n(143) } : {}),
           };
+          if ([47, 48, 71, 72].some((group) => d.has(group))) {
+            const upper = d.n(47, 0), lower = d.n(48, 0);
+            const mode = d.n(72, 0) ? "limits" : !d.n(71, 0) ? "none" : upper === lower ? "symmetrical" : "deviation";
+            writeDxfDimTolerance(nativeStyle, { mode, upper, lower });
+          }
+          dimStyleTable[nm.toUpperCase()] = nativeStyle;
         }
       } else if (r.type === "BLOCK_RECORD" && table === "BLOCK_RECORD") {
         const d = new Data(r.pairs);

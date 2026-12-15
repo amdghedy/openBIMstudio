@@ -58,6 +58,7 @@ try {
   const sys = require(locate(out, "dimension-system.js"));
   const { writeDxf } = require(locate(out, "dxf-writer.js"));
   const { parseDxf } = require(locate(out, "dxf-reader.js"));
+  const { writeDxfDimTolerance } = require(locate(out, "dxf-dimstyle-tolerance.js"));
 
   // ── DXF text helpers: split into code/value pairs, then records.
   // DXF values may be empty (BLOCK group 1, STYLE group 4), so lines are
@@ -227,6 +228,50 @@ try {
     assert.strictEqual(styles[0].arrowSize, 0);
     assert.strictEqual(styles[0].extOffset, undefined);
     assert.strictEqual(sys.defaultDimStyles()[0].textHeight, 2.5, "defaults are document-local");
+  });
+
+  t("default, symmetrical, deviation and limits keep signed arithmetic separate", () => {
+    const style = { ...sys.defaultDimStyles()[0], linearScale: 1.25 };
+    const nominal = "50.00 mm";
+    const label = (mode, upper, lower) => sys.toleranceLabel(nominal, 40, { ...style, tolerance: { mode, upper, lower } }, "", " mm");
+    assert.strictEqual(sys.toleranceLabel(nominal, 40, style, "", " mm"), nominal);
+    assert.strictEqual(label("none", 0.25, 0.15), nominal);
+    assert.strictEqual(label("symmetrical", 0.25, 0.25), "50.00 mm ±0.25");
+    assert.deepStrictEqual(label("deviation", -0.10, -0.25), { kind: "deviation", nominal, upper: "−0.10", lower: "+0.25" });
+    assert.deepStrictEqual(label("limits", 0.25, 0.15), { kind: "limits", upper: "50.25 mm", lower: "49.85 mm" });
+  });
+
+  t("the tolerance stack keeps the original dimension geometry and group", () => {
+    const s = { ...sys.defaultDimStyles()[0], tolerance: { mode: "deviation", upper: 0.25, lower: 0.15 } };
+    const layout = sys.toleranceLabel("100.00 mm", 100, s, "", " mm");
+    const e = sys.buildDimEntities(recLinear, s, layout);
+    assert.deepStrictEqual(e.filter(x => x.type !== "TEXT"), gLinear.filter(x => x.type !== "TEXT"));
+    const texts = e.filter(x => x.type === "TEXT");
+    assert.deepStrictEqual(texts.map(x => x.value), ["100.00 mm", "+0.25", "−0.15"]);
+    assert.ok(texts[1].position.x > texts[0].position.x);
+    assert.ok(texts[1].position.y > texts[2].position.y);
+    assert.ok(texts.every(x => x.meta.dimId === recLinear.id && x.meta.role === "text"));
+  });
+
+  t("standard DXF flags and signed values round-trip without adding fields to the project object", () => {
+    const nativeStyle = { ...doc.dimStyleTable["ISO-25"] };
+    const s = { mode: "limits", upper: 0.25, lower: -0.15 };
+    writeDxfDimTolerance(nativeStyle, s);
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(nativeStyle)), doc.dimStyleTable["ISO-25"]);
+    const style = { ...sys.defaultDimStyles()[0], tolerance: s };
+    const label = sys.toleranceLabel("100.00 mm", 100, style, "", " mm");
+    const e = sys.buildDimEntities(recLinear, style, label);
+    const expected = e.filter(x => x.type === "TEXT").map(x => x.value);
+    assert.deepStrictEqual(expected, ["100.25 mm", "100.15 mm"]);
+    const text = writeDxf({ ...doc, dimStyleTable: { "ISO-25": nativeStyle }, entities: [...e, dimEnt(recLinear, 0, textOf(e))] });
+    const entry = recordsOf(text).find((r) => r.type === "DIMSTYLE");
+    assert.strictEqual(recNum(entry, 71), 0);
+    assert.strictEqual(recNum(entry, 72), 1);
+    assert.strictEqual(recNum(entry, 47), 0.25);
+    assert.strictEqual(recNum(entry, 48), -0.15);
+    const reopened = parseDxf(text);
+    assert.deepStrictEqual(sys.dimStylesFromDxf(reopened)[0].tolerance, s);
+    assert.deepStrictEqual(textsOf(reopened), expected);
   });
 
   // ── Round trip through the real reader ──
