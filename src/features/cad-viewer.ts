@@ -17200,13 +17200,19 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           const input = value.trim();
           const n = /^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:e[+-]?\d+)?$/i.test(input) ? num(input) : null;
           if (n == null) { logCmd(`DIMSTYLE SET ${field}: enter a signed number in the dimension's units.`); return; }
-          const t = { ...currentTolerance(), [field === "DIMTP" ? "upper" : "lower"]: n };
-          // A symmetrical tolerance is one value shown on both sides, so DIMTP
-          // sets it and DIMTM keeps it in step instead of turning the pair into
-          // a deviation of +5/−0.
-          style.tolerance = t.mode === "symmetrical"
-            ? { ...t, mode: "symmetrical", upper: Math.abs(n), lower: Math.abs(n) }
-            : t.mode === "deviation" ? { ...t, mode: "deviation" } : t;
+          const t = { ...currentTolerance() };
+          if (field === "DIMTP") {
+            // A symmetrical tolerance is one value shown on both sides, so the
+            // plus side keeps them in step instead of leaving a +5/−0 pair.
+            t.upper = n;
+            if (t.mode === "symmetrical") t.lower = n;
+          } else {
+            // DIMTM sets the minus side on its own: giving it a different value
+            // is how an asymmetric deviation is written, in AutoCAD too.
+            t.lower = n;
+            if (t.mode === "symmetrical" && t.lower !== t.upper) t.mode = "deviation";
+          }
+          style.tolerance = t;
           break;
         }
         case "TH": case "TEXTHEIGHT": {

@@ -195,7 +195,9 @@ function expect(cond, msg) {
     expect(flow.includes("M.pickEntity"), "flow must pick an entity");
     expect(flow.includes('e.type === "CIRCLE" || e.type === "ARC"'), "flow must accept circle/arc");
     expect(flow.includes('mode: "radial"'), "flow must create a radial dimension");
-    expect(flow.includes("dimTextFor"), "flow must label from the dimension text");
+    // dimReportLabel is dimTextFor's tolerant sibling: the same nominal text plus
+    // the tolerance the drawing prints, so the panel and the entity cannot drift.
+    expect(/dimReportLabel|dimTextFor/.test(flow), "flow must label from the dimension text");
     expect(!flow.includes("pts.push(p)"), "old 2-point probe still present");
   });
 
