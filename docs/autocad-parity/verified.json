@@ -4,7 +4,7 @@
   "commands": {
     "ZOOM": {
       "state": "different",
-      "gap": "We accept A/ALL, E/EXTENTS, P/PREVIOUS, W/WINDOW only. AutoCAD also has scale factor (nX / nXP), C/Center, L/Left, R/Right, M/Mid, T/Top, B/Bottom, D/Dynamic, S/Scale, O/Object, I/In, Out."
+      "gap": "We take A/ALL, E/EXTENTS, P/PREVIOUS, W/WINDOW, I/IN, OUT, L/LEFT, R/RIGHT, M/MID, T/TOP, B/BOTTOM, a scale factor (nX / nXP), C/CENTER, O/OBJECT and S/SCALE with the Reference form. AutoCAD also has D/DYNAMIC, the live resize drag."
     },
     "PAN": {
       "state": "different",
