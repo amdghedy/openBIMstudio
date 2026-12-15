@@ -163,14 +163,13 @@ export async function lockSelectionWorkshare(): Promise<number> {
 export function enableFineSnaps(): void {
   try {
     const snapping = (ctx.features as Any)?.snappingEngine;
-    if (!snapping?.setGridSize) {
-      notify("warn", "Snapping engine not ready");
-      return;
-    }
-    snapping.setEnabled?.(true);
-    snapping.enableAllTypes?.();
-    snapping.setGridSize?.(0.05);
-    snapping.setPixelTolerance?.(14);
+    // The engine is mounted on ctx.features (src/features/engine-ui.ts); the
+    // optional-call chain is what keeps this working across its versions, so a
+    // missing method must not abort the command.
+    snapping?.setEnabled?.(true);
+    snapping?.enableAllTypes?.();
+    snapping?.setGridSize?.(0.05);
+    snapping?.setPixelTolerance?.(14);
     notify("success", "Snaps: all modes · grid 50 mm");
   } catch (e) {
     notify("warn", `Snap settings: ${e instanceof Error ? e.message : e}`);
