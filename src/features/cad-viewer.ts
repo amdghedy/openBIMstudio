@@ -17166,6 +17166,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         <td style="padding:4px 8px;${s.name === currentDimStyleName ? "color:#38bdf8;font-weight:700" : ""}">${s.name}${s.name === currentDimStyleName ? " ◀ current" : ""}</td>
         <td style="padding:4px 8px;text-align:end">${s.textHeight}</td>
         <td style="padding:4px 8px;text-align:end">${s.arrowSize || "auto"}</td>
+        <td style="padding:4px 8px">${s.arrowType ?? "tick"}</td>
         <td style="padding:4px 8px;text-align:end">${s.precision}</td>
         <td style="padding:4px 8px">${s.suffix || "—"}</td>
         <td style="padding:4px 8px;text-align:end">${s.linearScale}</td>
@@ -17175,7 +17176,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       <b style="font-size:15px;color:#38bdf8">Dimension Style Manager</b>
       <div style="font-size:11px;color:#9aa4b2;margin-top:2px">Styles drive every associative dimension — applying a style re-renders and re-measures its dimensions.</div>
       <table style="width:100%;border-collapse:collapse;margin-top:10px;font-size:12px;border:1px solid #2a3340">
-        <thead><tr style="color:#9aa4b2;text-align:start"><th style="padding:4px 8px">Style</th><th style="padding:4px 8px;text-align:end">Text ht</th><th style="padding:4px 8px;text-align:end">Tick</th><th style="padding:4px 8px;text-align:end">Dec</th><th style="padding:4px 8px">Suffix</th><th style="padding:4px 8px;text-align:end">Factor</th></tr></thead>
+        <thead><tr style="color:#9aa4b2;text-align:start"><th style="padding:4px 8px">Style</th><th style="padding:4px 8px;text-align:end">Text ht</th><th style="padding:4px 8px;text-align:end">Tick</th><th style="padding:4px 8px">Form</th><th style="padding:4px 8px;text-align:end">Dec</th><th style="padding:4px 8px">Suffix</th><th style="padding:4px 8px;text-align:end">Factor</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
       <div style="display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin-top:12px;align-items:center;font-size:12px">
@@ -17184,6 +17185,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         <label>Decimals:</label><select data-d="pr">${[0,1,2,3,4,5,6].map((p) => `<option ${p === style.precision ? "selected" : ""}>${p}</option>`).join("")}</select>
         <label>Suffix:</label><input data-d="suf" type="text" value="${style.suffix}" style="width:110px" placeholder='e.g. " mm"'>
         <label>Factor (DIMLFAC):</label><input data-d="lf" type="number" min="0.0001" step="0.1" value="${style.linearScale}" style="width:110px">
+        <label>Arrowheads:</label><select data-d="at">${[["tick", "Tick (architectural)"], ["arrow", "Closed arrow"], ["dot", "Dot"], ["none", "None"]].map(([v, l]) => `<option value="${v}" ${(style.arrowType ?? "tick") === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+        <label>Ext. line offset (DIMEXO):</label><input data-d="exo" type="number" min="0" step="0.5" value="${style.extOffset ?? 0}" style="width:110px" title="Gap between the measured point and its extension line">
+        <label>Ext. line beyond dim (DIMEXE):</label><input data-d="exe" type="number" min="0" step="0.5" value="${style.extExtend ?? ""}" placeholder="auto" style="width:110px">
+        <label>Text gap (DIMGAP):</label><input data-d="gap" type="number" min="0" step="0.5" value="${style.textGap ?? ""}" placeholder="auto" style="width:110px">
       </div>
       <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
         <button data-d="save" style="padding:6px 12px;background:#0284c7;color:#fff;border:none;border-radius:4px;font-weight:600">Save changes to style</button>
@@ -17203,6 +17208,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       precision: Math.max(0, Math.min(6, parseInt(gD("pr").value, 10) || 0)),
       suffix: gD("suf").value,
       linearScale: Math.max(1e-4, parseFloat(gD("lf").value) || 1),
+      arrowType: (gD("at").value as DIM.DimStyle["arrowType"]) ?? "tick",
+      extOffset: Math.max(0, parseFloat(gD("exo").value) || 0),
+      ...(gD("exe").value.trim() ? { extExtend: Math.max(0, parseFloat(gD("exe").value) || 0) } : { extExtend: undefined }),
+      ...(gD("gap").value.trim() ? { textGap: Math.max(0, parseFloat(gD("gap").value) || 0) } : { textGap: undefined }),
     });
     const applyStyleTo = (targets: DIM.DimRecord[], label: string, convert: boolean): void => {
       const st = currentDimStyle();
@@ -17861,6 +17870,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         decimals: s.precision,
         ...(s.suffix ? { postFix: s.suffix } : {}),
         ...(s.linearScale !== 1 ? { linearFactor: s.linearScale } : {}),
+        ...(s.extOffset ? { extOffset: s.extOffset } : {}),
+        ...(s.extExtend != null ? { extExtend: s.extExtend } : {}),
+        ...(s.textGap != null ? { textGap: s.textGap } : {}),
       };
     }
     return table;

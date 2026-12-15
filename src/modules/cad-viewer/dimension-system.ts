@@ -31,6 +31,7 @@ import {
   buildArcLengthDimension,
   buildCenterMark,
   buildOrdinateDimension,
+  type ArrowType,
   type LinearDimensionMode,
 } from "./dimension-tools";
 
@@ -54,6 +55,18 @@ export interface DimStyle {
   linearScale: number;
   /** ACI colour override for the whole dimension; undefined = BYLAYER. */
   colorAci?: number;
+  /**
+   * Arrowhead form (AutoCAD's DIMBLK family): the architectural tick every
+   * dimension used before styles carried a form, a closed arrow, a dot, or
+   * none. Unset = tick, so existing drawings keep their look.
+   */
+  arrowType?: ArrowType;
+  /** DIMEXO — clearance between the measured point and its extension line (unset = touching, the historical look). */
+  extOffset?: number;
+  /** DIMEXE — how far an extension line runs past the dimension line (unset = derived from text height and arrow size). */
+  extExtend?: number;
+  /** DIMGAP — gap between the dimension line and its text (unset = 0.8 × text height, the historical look). */
+  textGap?: number;
 }
 
 export interface DimRecord {
@@ -188,6 +201,7 @@ export function buildDimEntities(rec: DimRecord, style: DimStyle, text: string):
     text,
     textHeight: Math.max(1e-6, style.textHeight),
     arrowSize: style.arrowSize > 0 ? style.arrowSize : undefined,
+    arrowType: style.arrowType,
     dimId: rec.id,
   };
   let built: DxfEntity[];
@@ -216,6 +230,9 @@ export function buildDimEntities(rec: DimRecord, style: DimStyle, text: string):
         second: rec.p2,
         placement: rec.placement,
         mode: rec.mode,
+        extOffset: style.extOffset,
+        extExtend: style.extExtend,
+        textGap: style.textGap,
         ...common,
       });
   }
