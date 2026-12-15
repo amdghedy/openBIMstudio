@@ -112,7 +112,9 @@ const callout = (over = {}) => ({
     const at = src.indexOf("-- Section markers: drawn where the section was cut");
     assert.ok(at > 0, "the plan renderer must draw section markers");
     const block = src.slice(at, at + 5000);
-    assert.ok(/for \(const c of planCallouts\)/.test(block), "markers must come from the plan's own list");
+    assert.ok(/for \(const c of catVis\("Sections"\) \? planCallouts : \[\]\)/.test(block),
+      "markers must come from the plan's own list only when Sections is visible");
+    assert.ok(/if \(!annoInView\(c, annoView\)\) continue;/.test(block), "markers must belong to this view");
     assert.ok(/createElementNS\(SVGNS, "line"\)/.test(block), "the cut line must be drawn");
     assert.ok(/createElementNS\(SVGNS, "circle"\)/.test(block), "each end must carry a label bubble");
     assert.ok(/lab\.textContent = c\.label/.test(block), "the marker letter must be drawn");
@@ -133,8 +135,8 @@ const callout = (over = {}) => ({
 
   t("the plan renderer draws markers (line, arrows, label)", () => {
     const src = read("src/modules/views/annotation-layer.ts");
-    assert.ok(/getCallouts\(viewId\)/.test(src), "the layer must read markers");
-    const at = src.indexOf("for (const callout of getCallouts(viewId))");
+    const at = src.indexOf("for (const callout of catVisible(\"Sections\") ? getCallouts(viewId) : [])");
+    assert.ok(at >= 0, "the layer must read this view's markers only when Sections is visible");
     const block = src.slice(at, at + 2000);
     assert.ok(/kind: "line"/.test(block), "the cut line must be drawn");
     assert.ok(/Direction arrows at both ends/.test(block), "both ends must carry direction arrows");
