@@ -177,6 +177,18 @@ try {
   cloned.alternate.factor = 2;
   assert.strictEqual(inchAlt.factor, 1 / 25.4, "cloning a style does not share the alternate settings");
 
+  // ── Tolerance reaches the label the drawing prints ──
+  const symStyle = { ...style, tolerance: { mode: "symmetrical", upper: 5, lower: 5 } };
+  assert.strictEqual(sys.toleranceLabel("600.00 mm", 600, symStyle, "", " mm"), "600.00 mm ±5.00", "a symmetrical tolerance rides in the drawn label");
+  const devLabel = sys.toleranceLabel("600.00 mm", 600, { ...style, tolerance: { mode: "deviation", upper: 5, lower: 2 } }, "", " mm");
+  assert.deepStrictEqual(devLabel, { kind: "deviation", nominal: "600.00 mm", upper: "+5.00", lower: "−2.00" }, "a deviation splits into the stacked pair");
+  const limitsLabel = sys.toleranceLabel("600.00 mm", 600, { ...style, tolerance: { mode: "limits", upper: 5, lower: 5 } }, "", " mm");
+  assert.deepStrictEqual(limitsLabel, { kind: "limits", upper: "605.00 mm", lower: "595.00 mm" }, "limits print the two boundary readings");
+  const symEnts = sys.buildDimEntities({ id: "dim-tol", styleName: "ISO-25", mode: "linear", layer: "DIMS", p1: { x: 0, y: 0 }, p2: { x: 600, y: 0 }, placement: { x: 300, y: 120 }, axis: "x" }, symStyle, sys.toleranceLabel("600.00 mm", 600, symStyle, "", " mm"));
+  assert.strictEqual(symEnts.find((e) => e.type === "TEXT").value, "600.00 mm ±5.00", "the entity text carries the tolerance the style asks for");
+  const devEnts = sys.buildDimEntities({ id: "dim-dev", styleName: "ISO-25", mode: "linear", layer: "DIMS", p1: { x: 0, y: 0 }, p2: { x: 600, y: 0 }, placement: { x: 300, y: 120 }, axis: "x" }, { ...style, tolerance: { mode: "deviation", upper: 5, lower: 2 } }, devLabel);
+  assert.ok(devEnts.filter((e) => e.type === "TEXT").length >= 2, "a deviation stacks two texts on the dimension");
+
   console.log("DIMSTYLE + associative dimension system tests passed.");
 } finally {
   fs.rmSync(out, { recursive: true, force: true });
