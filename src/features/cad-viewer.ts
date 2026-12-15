@@ -8363,6 +8363,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       hiddenEntities.clear();
       for (const e of doc.entities) if (e.invisible) hiddenEntities.add(e);
       markups = [];
+      dimStyleList = r.format === "dxf" ? DIM.dimStylesFromDxf(doc) : DIM.defaultDimStyles();
+      currentDimStyleName = dimStyleList[0].name;
       dimRecords.clear();
       dimSeq = 0;
       lastLinearRecord = null; // chain roots belong to the loaded drawing
@@ -17144,7 +17146,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         }
         case "PR": case "DEC": case "PRECISION": {
           const n = num(value);
-          if (n == null || n < 0 || n > 6 || Math.round(n) !== n) { logCmd("DIMSTYLE SET PR: decimals must be a whole number 0-6."); return; }
+          if (n == null || n < 0 || n > DIM.MAX_DIM_PRECISION || Math.round(n) !== n) { logCmd(`DIMSTYLE SET PR: decimals must be a whole number 0-${DIM.MAX_DIM_PRECISION}.`); return; }
           style.precision = n; break;
         }
         case "SUF": case "SUFFIX":
@@ -17182,13 +17184,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (!doc) return;
     const style = currentDimStyle();
     const rows = dimStyleList.map((s) =>
-      `<tr data-style="${s.name}" style="cursor:pointer;background:${s.name === currentDimStyleName ? "#0e3a4a" : "transparent"}">
-        <td style="padding:4px 8px;${s.name === currentDimStyleName ? "color:#38bdf8;font-weight:700" : ""}">${s.name}${s.name === currentDimStyleName ? " ◀ current" : ""}</td>
+      `<tr data-style="${escapeHtml(s.name)}" style="cursor:pointer;background:${s.name === currentDimStyleName ? "#0e3a4a" : "transparent"}">
+        <td style="padding:4px 8px;${s.name === currentDimStyleName ? "color:#38bdf8;font-weight:700" : ""}">${escapeHtml(s.name)}${s.name === currentDimStyleName ? " ◀ current" : ""}</td>
         <td style="padding:4px 8px;text-align:end">${s.textHeight}</td>
         <td style="padding:4px 8px;text-align:end">${s.arrowSize || "auto"}</td>
         <td style="padding:4px 8px">${s.arrowType ?? "tick"}</td>
         <td style="padding:4px 8px;text-align:end">${s.precision}</td>
-        <td style="padding:4px 8px">${s.suffix || "—"}</td>
+        <td style="padding:4px 8px">${escapeHtml(s.suffix || "—")}</td>
         <td style="padding:4px 8px;text-align:end">${s.linearScale}</td>
       </tr>`,
     ).join("");
@@ -17202,8 +17204,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       <div style="display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin-top:12px;align-items:center;font-size:12px">
         <label>Text height:</label><input data-d="th" type="number" min="0.1" step="0.5" value="${style.textHeight}" style="width:110px">
         <label>Tick size:</label><input data-d="ar" type="number" min="0" step="0.5" value="${style.arrowSize}" style="width:110px" title="0 = derive from text height">
-        <label>Decimals:</label><select data-d="pr">${[0,1,2,3,4,5,6].map((p) => `<option ${p === style.precision ? "selected" : ""}>${p}</option>`).join("")}</select>
-        <label>Suffix:</label><input data-d="suf" type="text" value="${style.suffix}" style="width:110px" placeholder='e.g. " mm"'>
+        <label>Decimals:</label><select data-d="pr">${Array.from({ length: DIM.MAX_DIM_PRECISION + 1 }, (_, p) => p).map((p) => `<option ${p === style.precision ? "selected" : ""}>${p}</option>`).join("")}</select>
+        <label>Suffix:</label><input data-d="suf" type="text" value="${escapeHtml(style.suffix)}" style="width:110px" placeholder='e.g. " mm"'>
         <label>Factor (DIMLFAC):</label><input data-d="lf" type="number" min="0.0001" step="0.1" value="${style.linearScale}" style="width:110px">
         <label>Arrowheads:</label><select data-d="at">${[["tick", "Tick (architectural)"], ["arrow", "Closed filled"], ["dot", "Dot"], ["open", "Open"], ["closed-blank", "Closed blank"], ["none", "None"]].map(([v, l]) => `<option value="${v}" ${(style.arrowType ?? "tick") === v ? "selected" : ""}>${l}</option>`).join("")}</select>
         <label>Ext. line offset (DIMEXO):</label><input data-d="exo" type="number" min="0" step="0.5" value="${style.extOffset ?? 0}" style="width:110px" title="Gap between the measured point and its extension line">
@@ -17225,7 +17227,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       ...style,
       textHeight: Math.max(0.1, parseFloat(gD("th").value) || style.textHeight),
       arrowSize: Math.max(0, parseFloat(gD("ar").value) || 0),
-      precision: Math.max(0, Math.min(6, parseInt(gD("pr").value, 10) || 0)),
+      precision: Math.max(0, Math.min(DIM.MAX_DIM_PRECISION, parseInt(gD("pr").value, 10) || 0)),
       suffix: gD("suf").value,
       linearScale: Math.max(1e-4, parseFloat(gD("lf").value) || 1),
       arrowType: (gD("at").value as DIM.DimStyle["arrowType"]) ?? "tick",
@@ -17266,7 +17268,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       void promptLine("New dimension style", "Style name", `${style.name} copy`).then((nm) => {
         const trimmed = (nm ?? "").trim();
         if (!trimmed) return;
-        if (dimStyleList.some((s) => s.name === trimmed)) { logCmd(`A style named "${trimmed}" already exists.`); return; }
+        if (dimStyleList.some((s) => s.name.toUpperCase() === trimmed.toUpperCase())) { logCmd(`A style named "${trimmed}" already exists.`); return; }
         dimStyleList.push({ ...readEdits(), name: trimmed });
         currentDimStyleName = trimmed;
         logCmd(`DIMSTYLE: created and switched to "${trimmed}". New DIMLINEAR/DIMALIGNED dimensions use it.`);
@@ -17884,11 +17886,16 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   function dimStyleTableForSave(): Record<string, DxfDimStyle> {
     const table: Record<string, DxfDimStyle> = { ...(doc?.dimStyleTable ?? {}) };
     for (const s of dimStyleList) {
-      table[s.name.toUpperCase()] = {
+      const key = s.name.toUpperCase();
+      const saved = table[key];
+      const placeholder = saved?.postFix?.indexOf("<>") ?? -1;
+      const postFix = placeholder < 0 ? s.suffix : `${saved.postFix!.slice(0, placeholder)}<>${s.suffix}`;
+      table[key] = {
+        ...(saved?.scale != null ? { scale: saved.scale } : {}),
         textHeight: s.textHeight,
         arrowSize: s.arrowSize,
         decimals: s.precision,
-        ...(s.suffix ? { postFix: s.suffix } : {}),
+        ...(postFix ? { postFix } : {}),
         ...(s.linearScale !== 1 ? { linearFactor: s.linearScale } : {}),
         ...(s.extOffset != null ? { extOffset: s.extOffset } : {}),
         ...(s.extExtend != null ? { extExtend: s.extExtend } : {}),
@@ -19722,6 +19729,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   function startBlank(): void {
     if (doc) return;
     doc = { units: "mm", layers: [{ name: "0", color: 7 }], entities: [], linetypes: {}, sourceFormat: "cad-engine" };
+    dimStyleList = DIM.defaultDimStyles();
+    currentDimStyleName = dimStyleList[0].name;
     relations.length = 0;
     name = "";
     modelEnts = doc.entities;

@@ -203,6 +203,32 @@ try {
     assert.strictEqual(recNum(recs[0], 271), 2);
   });
 
+  t("editor styles reopen with named DXF values without rebuilding saved geometry", () => {
+    const styleName = "Reopen Style";
+    const withStyle = writeDxf({ ...doc, dimStyleTable: {
+      ...doc.dimStyleTable,
+      [styleName]: { textHeight: 3.5, arrowSize: 4, decimals: 8, postFix: "REF <>mm", linearFactor: 1.25,
+        extOffset: 0, extExtend: 1.5, textGap: 2.5 },
+    } });
+    const reopened = parseDxf(withStyle);
+    const before = JSON.stringify(reopened.entities);
+    const style = sys.dimStylesFromDxf(reopened).find((s) => s.name === styleName);
+    assert.deepStrictEqual(style, { name: styleName, textHeight: 3.5, arrowSize: 4, precision: 8,
+      suffix: "mm", linearScale: 1.25, extOffset: 0, extExtend: 1.5, textGap: 2.5 });
+    assert.strictEqual(JSON.stringify(reopened.entities), before, "loading editor styles cannot change saved dimension geometry");
+    assert.deepStrictEqual(textsOf(reopened), textsOf(parseDxf(dxf)), "measurements still come from each saved geometry block");
+  });
+  t("files without styles keep stock values; existing names match case-insensitively", () => {
+    assert.deepStrictEqual(sys.dimStylesFromDxf({}), sys.defaultDimStyles());
+    const styles = sys.dimStylesFromDxf({ dimStyles: ["iso-25"], dimStyleTable: { "ISO-25": { textHeight: 3, arrowSize: 0, extOffset: -1 } } });
+    assert.strictEqual(styles.length, 3);
+    assert.strictEqual(styles[0].name, "iso-25");
+    assert.strictEqual(styles[0].textHeight, 3);
+    assert.strictEqual(styles[0].arrowSize, 0);
+    assert.strictEqual(styles[0].extOffset, undefined);
+    assert.strictEqual(sys.defaultDimStyles()[0].textHeight, 2.5, "defaults are document-local");
+  });
+
   // ── Round trip through the real reader ──
   const back = parseDxf(dxf);
   t("round trip: nothing skipped, no DIMENSION lost to the skip count", () => {
