@@ -17185,7 +17185,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         <label>Decimals:</label><select data-d="pr">${[0,1,2,3,4,5,6].map((p) => `<option ${p === style.precision ? "selected" : ""}>${p}</option>`).join("")}</select>
         <label>Suffix:</label><input data-d="suf" type="text" value="${style.suffix}" style="width:110px" placeholder='e.g. " mm"'>
         <label>Factor (DIMLFAC):</label><input data-d="lf" type="number" min="0.0001" step="0.1" value="${style.linearScale}" style="width:110px">
-        <label>Arrowheads:</label><select data-d="at">${[["tick", "Tick (architectural)"], ["arrow", "Closed arrow"], ["dot", "Dot"], ["none", "None"]].map(([v, l]) => `<option value="${v}" ${(style.arrowType ?? "tick") === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+        <label>Arrowheads:</label><select data-d="at">${[["tick", "Tick (architectural)"], ["arrow", "Closed filled"], ["dot", "Dot"], ["open", "Open"], ["closed-blank", "Closed blank"], ["none", "None"]].map(([v, l]) => `<option value="${v}" ${(style.arrowType ?? "tick") === v ? "selected" : ""}>${l}</option>`).join("")}</select>
         <label>Ext. line offset (DIMEXO):</label><input data-d="exo" type="number" min="0" step="0.5" value="${style.extOffset ?? 0}" style="width:110px" title="Gap between the measured point and its extension line">
         <label>Ext. line beyond dim (DIMEXE):</label><input data-d="exe" type="number" min="0" step="0.5" value="${style.extExtend ?? ""}" placeholder="auto" style="width:110px">
         <label>Text gap (DIMGAP):</label><input data-d="gap" type="number" min="0" step="0.5" value="${style.textGap ?? ""}" placeholder="auto" style="width:110px">

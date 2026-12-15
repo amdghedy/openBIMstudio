@@ -33,7 +33,7 @@ const base = {
   mode: "linear", layer: "DIM", text: "10.00", textHeight: 1, dimId: "d0",
 };
 const build = (extra) => tools.buildLinearDimension({ ...base, ...extra });
-const roles = (ents, role) => ents.filter((e) => e.type === "LINE" && e.meta && e.meta.role === role);
+const roles = (ents, role) => ents.filter((e) => e.meta?.role === role);
 
 t("no new setting = the historical tick dimension, unchanged", () => {
   const e = build({});
@@ -46,15 +46,36 @@ t("tick is the default form and also what arrowType tick asks for", () => {
   assert.deepStrictEqual(JSON.stringify(build({ arrowType: "tick" })), JSON.stringify(build({})));
 });
 
-t("arrow draws a closed arrowhead at each end", () => {
+t("arrow fills a triangular head at each end", () => {
   const e = build({ arrowType: "arrow" });
-  assert.strictEqual(roles(e, "arrow").length, 6, "three strokes per end");
-  assert.strictEqual(e.length, 10);
+  assert.strictEqual(roles(e, "arrow").length, 2);
+  for (const head of roles(e, "arrow")) {
+    assert.strictEqual(head.type, "LWPOLYLINE");
+    assert.strictEqual(head.closed, true);
+    assert.strictEqual(head.hatch.solid, true);
+    assert.deepStrictEqual(head.hatch.loops, [head.points]);
+    assert.strictEqual(head.points.length, 3);
+  }
 });
 
-t("dot draws a small diamond at each end", () => {
-  const e = build({ arrowType: "dot" });
-  assert.strictEqual(roles(e, "arrow").length, 8, "four strokes per end");
+t("dot draws filled round heads with their vertices equidistant from the tip", () => {
+  const dots = roles(build({ arrowType: "dot" }), "arrow");
+  assert.strictEqual(dots.length, 2);
+  dots.forEach((dot, i) => {
+    assert.strictEqual(dot.hatch.solid, true);
+    assert.strictEqual(dot.points.length, 32);
+    for (const pt of dot.points) assert.ok(Math.abs(Math.hypot(pt.x - i * 10, pt.y - 4) - 0.375) < 1e-9);
+  });
+});
+
+t("open uses two narrow strokes; closed blank adds the base without fill", () => {
+  const open = roles(build({ arrowType: "open" }), "arrow");
+  const blank = roles(build({ arrowType: "closed-blank" }), "arrow");
+  assert.strictEqual(open.length, 4);
+  assert.strictEqual(blank.length, 6);
+  assert.deepStrictEqual(blank.filter((_, i) => i % 3 !== 2), open);
+  assert.ok(blank.every((e) => e.type === "LINE"));
+  assert.notDeepStrictEqual(open, roles(build({ arrowType: "tick" }), "arrow"));
 });
 
 t("none leaves the dimension without arrowheads", () => {
@@ -101,7 +122,7 @@ t("a style carries all four settings through buildDimEntities", () => {
   const style = { name: "S", textHeight: 1, arrowSize: 1, precision: 2, suffix: "", linearScale: 1, arrowType: "arrow", extOffset: 0.25, extExtend: 2, textGap: 0.5 };
   const rec = { id: "d1", styleName: "S", mode: "linear", layer: "DIM", p1: { x: 0, y: 0 }, p2: { x: 10, y: 0 }, placement: { x: 0, y: 4 } };
   const e = system.buildDimEntities(rec, style, "10.00");
-  assert.strictEqual(roles(e, "arrow").length, 6, "closed arrowheads from the style");
+  assert.strictEqual(roles(e, "arrow").length, 2, "closed arrowheads from the style");
   const ext = roles(e, "ext");
   const near = ext.map((l) => Math.min(Math.hypot(l.start.x - 0, l.start.y), Math.hypot(l.start.x - 10, l.start.y))).sort((a, b) => a - b);
   near.forEach((d) => assert.ok(Math.abs(d - 0.25) < 1e-9, `style extOffset should apply, got ${d}`));
@@ -123,7 +144,7 @@ t("the radial, diameter, angular and arc-length builders honour the form too", (
   const r = tools.buildRadialDimension({ center: { x: 0, y: 0 }, edge: { x: 5, y: 0 }, layer: "D", text: "R5", textHeight: 1, arrowType: "none", dimId: "d1" });
   assert.strictEqual(roles(r, "arrow").length, 0);
   const a = tools.buildAngularDimension({ vertex: { x: 0, y: 0 }, a: { x: 5, y: 0 }, b: { x: 0, y: 5 }, layer: "D", text: "90", textHeight: 1, arrowType: "arrow", dimId: "d1" });
-  assert.strictEqual(roles(a, "arrow").length, 6);
+  assert.strictEqual(roles(a, "arrow").length, 2);
 });
 
 console.log(`cad-dim-arrows-ext: ${pass} passed, ${fail} failed`);

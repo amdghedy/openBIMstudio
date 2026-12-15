@@ -56,9 +56,7 @@ export interface DimStyle {
   /** ACI colour override for the whole dimension; undefined = BYLAYER. */
   colorAci?: number;
   /**
-   * Arrowhead form (AutoCAD's DIMBLK family): the architectural tick every
-   * dimension used before styles carried a form, a closed arrow, a dot, or
-   * none. Unset = tick, so existing drawings keep their look.
+   * DIMBLK form. Unset keeps the legacy tick so existing drawings retain their look.
    */
   arrowType?: ArrowType;
   /** DIMEXO — clearance between the measured point and its extension line (unset = touching, the historical look). */
@@ -194,7 +192,7 @@ export function measureRecord(rec: Pick<DimRecord, "mode" | "p1" | "p2" | "place
   }
 }
 
-/** Builds the tagged LINE/TEXT entities for a record under a style. */
+/** Builds the tagged drawing entities for a record under a style. */
 export function buildDimEntities(rec: DimRecord, style: DimStyle, text: string): DxfEntity[] {
   const common = {
     layer: rec.layer,
