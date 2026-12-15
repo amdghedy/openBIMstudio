@@ -3921,7 +3921,7 @@
     },
     {
       "id": "rg-autotag",
-      "name": "Assign marks to doors/windows/columns/rooms",
+      "name": "Tag all doors/windows/rooms/columns",
       "discipline": "Documentation",
       "module": "src/modules/bim-gaps/critical-workflow-pack.ts",
       "status": "unverified",
@@ -4163,6 +4163,15 @@
       "verifiedScenarios": []
     },
     {
+      "id": "rg-filter-doors",
+      "name": "View filter: emphasize doors",
+      "discipline": "View",
+      "module": "src/modules/bim-gaps/critical-workflow-pack-4.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
       "id": "rg-floor-walls",
       "name": "Floor: create from wall loops",
       "discipline": "Architecture",
@@ -4221,6 +4230,15 @@
       "name": "GIS: pick a point in the 3D view",
       "discipline": "Export",
       "module": "src/modules/gis/point-pick-mode.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "rg-grid-bubbles",
+      "name": "Grid bubbles: ensure all",
+      "discipline": "Documentation",
+      "module": "src/modules/bim-gaps/critical-workflow-pack-4.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4311,6 +4329,15 @@
       "name": "LOD: medium performance",
       "discipline": "View",
       "module": "src/modules/bim-gaps/critical-workflow-pack-5.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "rg-lw-print",
+      "name": "Line weights: print preset",
+      "discipline": "Documentation",
+      "module": "src/modules/bim-gaps/critical-workflow-pack-4.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
