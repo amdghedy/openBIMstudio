@@ -131,6 +131,12 @@ export type PointEntry =
 const NUM = "[-+]?(?:\\d+\\.?\\d*|\\.\\d+)";
 
 /**
+ * A length token: a number with an optional unit suffix, so a typed length can
+ * say "300mm", "8'" or `5'-6"` and be read in the project's own unit.
+ */
+const NUMU = `${NUM}(?:\\s*(?:mm|cm|m|ft|in|'|")|\\s*'-\\s*[\\d.]+\\s*")?`;
+
+/**
  * Direct coordinate entry while drawing, like a CAD command line.
  *   "5,3"       absolute point (x east, z north)
  *   "@2,0"      relative to the last point
@@ -139,19 +145,38 @@ const NUM = "[-+]?(?:\\d+\\.?\\d*|\\.\\d+)";
  *   "2500"      a distance (the tool applies it along the current direction)
  * `last` is the previous point (or the origin when there is none).
  */
-export function parsePointEntry(text: string, last: { x: number; z: number } | null): PointEntry | null {
+const plainLength = (s: string): number | null => {
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+};
+
+export function parsePointEntry(
+  text: string,
+  last: { x: number; z: number } | null,
+  /**
+   * Parses one typed length into the drawing unit. The plan workspace passes a
+   * unit-aware parser so "8'" is eight feet in an Imperial project; the default
+   * keeps the plain-number behaviour every other caller relies on.
+   */
+  len: (s: string) => number | null = plainLength,
+): PointEntry | null {
   const t = text.trim().replace(/\s+/g, "");
   if (!t) return null;
   const base = last ?? { x: 0, z: 0 };
   let m: RegExpExecArray | null;
-  if ((m = new RegExp(`^@?(${NUM})<(${NUM})$`).exec(t))) {
-    const d = Number(m[1]), a = (Number(m[2]) * Math.PI) / 180;
+  if ((m = new RegExp(`^@?(${NUMU})<(${NUM})$`).exec(t))) {
+    const d = len(m[1]), a = (Number(m[2]) * Math.PI) / 180;
+    if (d == null || !Number.isFinite(a)) return null;
     return { kind: "point", x: base.x + d * Math.cos(a), z: base.z + d * Math.sin(a) };
   }
-  if ((m = new RegExp(`^(@)?(${NUM}),(${NUM})$`).exec(t))) {
-    const x = Number(m[2]), z = Number(m[3]);
+  if ((m = new RegExp(`^(@)?(${NUMU}),(${NUMU})$`).exec(t))) {
+    const x = len(m[2]), z = len(m[3]);
+    if (x == null || z == null) return null;
     return m[1] ? { kind: "point", x: base.x + x, z: base.z + z } : { kind: "point", x, z };
   }
-  if ((m = new RegExp(`^(${NUM})$`).exec(t))) return { kind: "distance", value: Number(m[1]) };
+  if ((m = new RegExp(`^(${NUMU})$`).exec(t))) {
+    const v = len(m[1]);
+    return v == null ? null : { kind: "distance", value: v };
+  }
   return null;
 }
