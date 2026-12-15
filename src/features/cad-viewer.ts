@@ -47,6 +47,7 @@ import {
 import type { DxfAttDef, DxfBlockDef, DxfDimStyle, DxfDocument, DxfEntity, DxfInsert, DxfPageSetup, DxfPoint, DxfViewport, PlotArea } from "../modules/drawings/dxf-types";
 import { escapeHtml } from "../core/html-escape";
 import { writeDxfDimTolerance } from "../modules/drawings/dxf-dimstyle-tolerance";
+import { writeDxfDimAlternate } from "../modules/drawings/dxf-dimstyle-alternate";
 import { safeLoad, MarkupsFileSchema } from "../core/safeLoad";
 import { setCadHotkeyOwner } from "../core/cad-hotkey-ownership";
 import { resolveDblClick } from "../shell/ribbon-collapse";
@@ -1818,13 +1819,19 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     const prefix = DIM.dimPrefix(rec.mode);
     // R / Ø attach directly to the number; the word prefix needs its space.
     const head = prefix === "ARC" ? "ARC " : prefix;
-    if (!doc) return head + DIM.formatMeasurement(DIM.measureRecord(rec), style);
+    // DIMALT rides in the same text as the primary reading so the pair cannot
+    // drift apart; angular dimensions and centre marks carry no alternate.
+    const alt = (primary: number): string => {
+      const text = rec.mode === "center" ? undefined : DIM.formatAlternate(primary, style);
+      return text ? " " + text : "";
+    };
+    if (!doc) { const raw = DIM.measureRecord(rec); return head + DIM.formatMeasurement(raw, style) + alt(raw); }
     const measured = DIM.measureRecord(rec);
     const value = M.convertLength(measured * scaleCal, doc.units, du);
     const label = DIM.formatMeasurement(value, style);
     const unit = M.unitLabel(doc.units, du);
     // A style suffix is the user's explicit unit statement — don't double it.
-    return head + (unit === "units" || style.suffix ? label : label + " " + unit);
+    return head + (unit === "units" || style.suffix ? label : label + " " + unit) + alt(value);
   }
   /** Display tolerances separately from the raw measurement history. */
   function dimLabelFor(rec: DIM.DimRecord, style: DIM.DimStyle): DIM.DimLabel {
@@ -1837,7 +1844,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     const unit = doc ? M.unitLabel(doc.units, du) : "units";
     const trailer = style.suffix || (unit === "units" ? "" : " " + unit);
     const value = doc ? M.convertLength(measured * scaleCal, doc.units, du) : measured;
-    return DIM.toleranceLabel(nominal, value, style, head, trailer);
+    const label = DIM.toleranceLabel(nominal, value, style, head, trailer);
+    // A limits pair stacks two readings, so each one carries its own alternate
+    // value; deviation values stay in primary units (DIMALTF does not apply).
+    return typeof label === "string" || label.kind !== "limits" ? label : DIM.alternateLimits(label, value, style);
   }
   /** Registers a record and returns its tagged entities (caller commits). */
   function commitDimRecord(rec: DIM.DimRecord): DxfEntity[] {
@@ -17107,11 +17117,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
    * selection that is already on the drawing.
    */
   function dimStyleCmd(args: string[]): void {
-    const fields = "TH, AR, PR, SUF, LF, COLOR, ARROW, EXO, EXE, GAP, TOL, DIMTOL, DIMLIM, DIMTP or DIMTM";
+    const fields = "TH, AR, PR, SUF, LF, COLOR, ARROW, EXO, EXE, GAP, TOL, DIMTOL, DIMLIM, DIMTP, DIMTM, DIMALT, DIMALTU, DIMALTF, DIMALTD or DIMAPOST";
     const fmt = (st: DIM.DimStyle): string =>
       `${st.name}: text ${st.textHeight}, tick ${st.arrowSize}, dec ${st.precision}, suffix "${st.suffix}", factor ${st.linearScale}${st.colorAci != null ? `, colour ${st.colorAci}` : ""}` +
       `, heads ${st.arrowType ?? "tick"}, exo ${st.extOffset ?? 0}, exe ${st.extExtend ?? "auto"}, gap ${st.textGap ?? "auto"}` +
-      (st.tolerance ? `, tol ${st.tolerance.mode}, upper ${st.tolerance.upper}, lower ${st.tolerance.lower}` : "");
+      (st.tolerance ? `, tol ${st.tolerance.mode}, upper ${st.tolerance.upper}, lower ${st.tolerance.lower}` : "") +
+      (st.alternate ? `, alt ${st.alternate.enabled ? "on" : "off"} ×${st.alternate.factor} @${st.alternate.precision}${st.alternate.suffix ? ` "${st.alternate.suffix}"` : ""}` : "");
     const head = (args[0] ?? "").toUpperCase();
     if (head === "?") {
       if (!dimStyleList.length) { logCmd("DIMSTYLE: no styles."); return; }
@@ -17199,6 +17210,39 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         case "SUF": case "SUFFIX":
           style.suffix = value;
           break;
+        case "ALT": case "DIMALT": {
+          const v = value.trim().toUpperCase();
+          if (v !== "0" && v !== "1" && v !== "OFF" && v !== "ON") {
+            logCmd("DIMSTYLE SET DIMALT: use 0 (OFF) or 1 (ON)."); return;
+          }
+          const enabled = v === "1" || v === "ON";
+          style.alternate = { ...(style.alternate ?? { enabled, factor: 1, precision: 2, suffix: "" }), enabled };
+          break;
+        }
+        case "ALTU": case "DIMALTU": case "ALTFORMAT": {
+          const v = value.trim().toUpperCase();
+          if (v !== "2" && v !== "DECIMAL" && v !== "DEC") {
+            logCmd("DIMSTYLE SET DIMALTU: only DECIMAL (2) alternate units are supported."); return;
+          }
+          break;
+        }
+        case "ALTF": case "DIMALTF": case "ALTFACTOR": {
+          const n = num(value);
+          if (n == null || n <= 0) { logCmd("DIMSTYLE SET DIMALTF: the alternate multiplier must be positive."); return; }
+          style.alternate = { ...(style.alternate ?? { enabled: false, precision: 2, suffix: "" }), factor: n };
+          break;
+        }
+        case "ALTD": case "DIMALTD": case "ALTPR": {
+          const n = num(value);
+          if (n == null || n < 0 || n > DIM.MAX_DIM_PRECISION || Math.round(n) !== n) { logCmd(`DIMSTYLE SET DIMALTD: decimals must be a whole number 0-${DIM.MAX_DIM_PRECISION}.`); return; }
+          style.alternate = { ...(style.alternate ?? { enabled: false, factor: 1, suffix: "" }), precision: n };
+          break;
+        }
+        case "ALTS": case "ALTSUF": case "DIMAPOST": {
+          const suffix = value.trim() === "." ? "" : value;
+          style.alternate = { ...(style.alternate ?? { enabled: false, factor: 1, precision: 2 }), suffix };
+          break;
+        }
         case "LF": case "FACTOR": case "DIMLFAC": {
           const n = num(value);
           if (n == null || n <= 0) { logCmd("DIMSTYLE SET LF: the factor must be positive."); return; }
@@ -17262,6 +17306,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         <label>Tolerance method:</label><select data-d="tol">${[ ["none", "None"], ["symmetrical", "Symmetrical ±"], ["deviation", "Deviation"], ["limits", "Limits"] ].map(([v, l]) => `<option value="${v}" ${tolerance.mode === v ? "selected" : ""}>${l}</option>`).join("")}</select>
         <label>Upper tolerance (DIMTP):</label><input data-d="tp" type="number" step="any" value="${tolerance.upper}" style="width:110px">
         <label>Lower tolerance (DIMTM):</label><input data-d="tm" type="number" step="any" value="${tolerance.lower}" style="width:110px" title="Subtracts this value from the nominal measurement; a negative value adds to it">
+        <label>Alternate units (DIMALT):</label><select data-d="alto"><option value="0" ${style.alternate?.enabled ? "" : "selected"}>Off</option><option value="1" ${style.alternate?.enabled ? "selected" : ""}>On — decimal</option></select>
+        <label>Alt. multiplier (DIMALTF):</label><input data-d="altf" type="number" min="0.000001" step="any" value="${style.alternate?.factor ?? 1}" style="width:110px" title="Converts the primary reading to the alternate one, e.g. 0.0393700787 for mm to inches">
+        <label>Alt. decimals (DIMALTD):</label><input data-d="altd" type="number" min="0" max="${DIM.MAX_DIM_PRECISION}" step="1" value="${style.alternate?.precision ?? 2}" style="width:110px">
+        <label>Alt. suffix (DIMAPOST):</label><input data-d="alts" type="text" value="${escapeHtml(style.alternate?.suffix ?? "")}" style="width:110px" placeholder='e.g. " in"'>
       </div>
       <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
         <button data-d="save" style="padding:6px 12px;background:#0284c7;color:#fff;border:none;border-radius:4px;font-weight:600">Save changes to style</button>
@@ -17285,6 +17333,20 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       if (!style.tolerance && mode === "none" && upper === 0 && lower === 0) return undefined;
       return { mode: mode === "deviation" && upper === lower ? "symmetrical" : mode, upper, lower };
     };
+    const readAlternate = (): DIM.DimAlternate | undefined => {
+      const numberOr = (key: string, previous: number): number => {
+        const n = (gD(key) as HTMLInputElement).valueAsNumber;
+        return Number.isFinite(n) ? n : previous;
+      };
+      const current = style.alternate;
+      const enabled = gD("alto").value === "1";
+      const factor = numberOr("altf", current?.factor ?? 1);
+      const precision = Math.max(0, Math.min(DIM.MAX_DIM_PRECISION, Math.round(numberOr("altd", current?.precision ?? 2))));
+      const suffix = (gD("alts") as HTMLInputElement).value;
+      // An untouched Off row leaves the style exactly as it was.
+      if (!current && !enabled && factor === 1 && precision === 2 && !suffix) return undefined;
+      return { enabled, factor: factor > 0 ? factor : 1, precision, suffix };
+    };
     const readEdits = (): DIM.DimStyle => ({
       ...style,
       textHeight: Math.max(0.1, parseFloat(gD("th").value) || style.textHeight),
@@ -17297,6 +17359,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       ...(gD("exe").value.trim() ? { extExtend: Math.max(0, parseFloat(gD("exe").value) || 0) } : { extExtend: undefined }),
       ...(gD("gap").value.trim() ? { textGap: Math.max(0, parseFloat(gD("gap").value) || 0) } : { textGap: undefined }),
       tolerance: readTolerance(),
+      alternate: readAlternate(),
     });
     const applyStyleTo = (targets: DIM.DimRecord[], label: string, convert: boolean): void => {
       const st = currentDimStyle();
@@ -17965,6 +18028,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         ...(s.textGap != null ? { textGap: s.textGap } : {}),
       };
       if (s.tolerance) writeDxfDimTolerance(table[key], s.tolerance);
+      if (s.alternate) writeDxfDimAlternate(table[key], s.alternate);
     }
     return table;
   }

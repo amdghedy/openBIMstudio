@@ -164,9 +164,18 @@ t("cad-viewer draws real glyphs down to 0.75 px (drift guard)", () => {
   assert.ok(src.includes("Native CAD keeps drawing real glyphs at any zoom"), "explanatory comment missing");
 });
 
-// Measurement formatting: DIMDEC (271), DIMPOST (3) and DIMLFAC (143) from the
-// DIMSTYLE table, with the per-entity 271 override, like native CAD.
+// Measurement formatting: DIMDEC (271), DIMPOST (3) and DIMLFAC (144) from the
+// DIMSTYLE table, with the per-entity 271 override, like native CAD. Group 143
+// is DIMALTF (the alternate-units multiplier), so a style that carries a
+// primary factor states it in 144.
 const DIMSTYLE_FMT = sec("TABLES", D(
+  D("0", "TABLE", "2", "DIMSTYLE", "70", "1",
+    "0", "DIMSTYLE", "2", "SITE", "70", "0", "40", "1", "140", "3.5", "271", "0", "3", " mm", "144", "2",
+    "0", "ENDTAB"),
+));
+// The same style with the multiplier in 143 instead: that is DIMALTF, and it
+// must not scale the primary measurement.
+const DIMSTYLE_ALT_ONLY = sec("TABLES", D(
   D("0", "TABLE", "2", "DIMSTYLE", "70", "1",
     "0", "DIMSTYLE", "2", "SITE", "70", "0", "40", "1", "140", "3.5", "271", "0", "3", " mm", "143", "2",
     "0", "ENDTAB"),
@@ -196,6 +205,9 @@ t("measurement text honours DIMDEC / DIMPOST / DIMLFAC from the style", () => {
   const d3 = parseDxf(file({ tables: DIMSTYLE_FMT, ents: LIN_DIM_OVR }));
   const t3 = d3.entities.filter((e) => e.type === "TEXT");
   assert.strictEqual(t3[0].value, "EL. 200 mm above datum");
+  // 143 is the alternate multiplier, so it never scales the primary reading.
+  const d4 = parseDxf(file({ tables: DIMSTYLE_ALT_ONLY, ents: LIN_DIM_SITE }));
+  assert.strictEqual(d4.entities.filter((e) => e.type === "TEXT")[0].value, "100 mm");
 });
 
 fs.rmSync(out, { recursive: true, force: true });

@@ -115,6 +115,29 @@ try {
   assert.ok(typeof dxf === "string" && dxf.includes("3000.00"), "dimension text exports to DXF");
   assert.ok(!dxf.includes("dimId") && !dxf.includes("dim-test-1"), "in-memory meta is never serialized to DXF");
 
+  // ── DIMALT: the bracketed alternate reading ──
+  const inchAlt = { enabled: true, factor: 1 / 25.4, precision: 2, suffix: " in" };
+  assert.strictEqual(sys.formatAlternate(100, { ...style, alternate: inchAlt }), "[3.94 in]", "100 mm reads 3.94 in");
+  assert.strictEqual(sys.formatAlternate(100, style), undefined, "a style without alternate units adds nothing");
+  assert.strictEqual(sys.formatAlternate(100, { ...style, alternate: { ...inchAlt, enabled: false } }), undefined, "the reading stays off until it is turned on");
+  assert.strictEqual(
+    sys.formatAlternate(10, { ...style, linearScale: 0.5, alternate: { enabled: true, factor: 1000, precision: 0, suffix: " mm" } }),
+    "[5000 mm]", "DIMLFAC applies before the alternate multiplier",
+  );
+  assert.strictEqual(sys.alternateText(2.54, { enabled: true, factor: 1, precision: 1, suffix: "" }), "[2.5]", "the alternate value uses its own precision");
+  const limitsStyle = { ...style, tolerance: { mode: "limits", upper: 0.35, lower: 0.1 }, alternate: inchAlt };
+  const limitPair = sys.alternateLimits({ kind: "limits", upper: "40.35", lower: "39.90" }, 40, limitsStyle);
+  assert.strictEqual(limitPair.upper, "40.35 [1.59 in]", "the upper limit carries its own alternate reading");
+  assert.strictEqual(limitPair.lower, "39.90 [1.57 in]", "the lower limit carries its own alternate reading");
+  assert.deepStrictEqual(
+    sys.alternateLimits({ kind: "limits", upper: "a", lower: "b" }, 40, { ...style, tolerance: { mode: "limits", upper: 0, lower: 0 } }),
+    { kind: "limits", upper: "a", lower: "b" }, "no alternate units leaves the pair untouched",
+  );
+  assert.ok(!("alternate" in style), "the stock styles start with alternate units off");
+  const cloned = sys.cloneStyle({ ...style, alternate: inchAlt });
+  cloned.alternate.factor = 2;
+  assert.strictEqual(inchAlt.factor, 1 / 25.4, "cloning a style does not share the alternate settings");
+
   console.log("DIMSTYLE + associative dimension system tests passed.");
 } finally {
   fs.rmSync(out, { recursive: true, force: true });

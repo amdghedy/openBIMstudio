@@ -59,6 +59,7 @@ try {
   const { writeDxf } = require(locate(out, "dxf-writer.js"));
   const { parseDxf } = require(locate(out, "dxf-reader.js"));
   const { writeDxfDimTolerance } = require(locate(out, "dxf-dimstyle-tolerance.js"));
+  const { writeDxfDimAlternate, readDxfDimAlternate, alternateSuffixFromPost, alternatePostFor } = require(locate(out, "dxf-dimstyle-alternate.js"));
 
   // ── DXF text helpers: split into code/value pairs, then records.
   // DXF values may be empty (BLOCK group 1, STYLE group 4), so lines are
@@ -81,6 +82,7 @@ try {
     }
     return recs;
   };
+  const encodeRecords = (rs) => rs.flatMap(({type, pairs}) => [["0", type], ...pairs]).flat().join("\n") + "\n";
   const recVal = (rec, code, n = 0) => {
     const hits = rec.pairs.filter(([c]) => c === String(code)).map(([, v]) => v);
     return hits[n];
@@ -202,6 +204,107 @@ try {
     assert.strictEqual(recNum(recs[0], 140), 2.5);
     assert.strictEqual(recNum(recs[0], 41), 2.5);
     assert.strictEqual(recNum(recs[0], 271), 2);
+  });
+
+  t("DIMLFAC uses modern group 144 and never falls back to native DIMALTF", () => {
+    const text = writeDxf({ ...doc, dimStyleTable: { "ISO-25": { linearFactor: 1.25 } } });
+    const rs = recordsOf(text);
+    const dimstyle = rs.find(r => r.type === "DIMSTYLE");
+    assert.ok(recVal(dimstyle, 105));
+    assert.strictEqual(recVal(dimstyle, 5), undefined);
+    assert.strictEqual(recNum(dimstyle, 144), 1.25);
+    assert.strictEqual(recVal(dimstyle, 143), undefined);
+    assert.strictEqual(parseDxf(text).dimStyleTable["ISO-25"].linearFactor, 1.25);
+    dimstyle.pairs = dimstyle.pairs.filter(([k]) => k !== "144");
+    dimstyle.pairs.push(["143", "25.4"]);
+    assert.strictEqual(parseDxf(encodeRecords(rs)).dimStyleTable["ISO-25"].linearFactor, undefined);
+  });
+
+  t("only the complete old editor style signature interprets group 143 as a primary factor", () => {
+    const text = writeDxf({ ...doc, dimStyleTable: { "ISO-25": { linearFactor: 1.25 }, "ISO-25 LARGE": {}, "SITE (M)": {} } });
+    const rs = recordsOf(text);
+    const dimstyles = rs.filter(r => r.type === "DIMSTYLE");
+    assert.ok(dimstyles.length === 3);
+    for (const record of dimstyles) record.pairs = record.pairs.map(([k,v]) => [k === "105" ? "5" : k === "144" ? "143" : k, v]);
+    assert.strictEqual(parseDxf(encodeRecords(rs)).dimStyleTable["ISO-25"].linearFactor, 1.25);
+    const appRecord = dimstyles[0];
+    appRecord.pairs.push(["170", "1"]);
+    assert.strictEqual(parseDxf(encodeRecords(rs)).dimStyleTable["ISO-25"].linearFactor, undefined);
+    appRecord.pairs.pop();
+    const last = dimstyles[2].pairs.find(([k]) => k === "2");
+    last[1] = "OTHER";
+    assert.strictEqual(parseDxf(encodeRecords(rs)).dimStyleTable["ISO-25"].linearFactor, undefined);
+  });
+
+  t("this editor's own earlier export keeps its primary factor and gains no alternate one", () => {
+    // Real file written by the editor before DIMLFAC moved to group 144: group 5
+    // DIMSTYLE handles, the three stock styles, the factor in 143.
+    const text = fs.readFileSync(path.join(__dirname, "fixtures", "dimstyle-legacy-app.dxf"), "utf8");
+    const table = parseDxf(text).dimStyleTable;
+    assert.strictEqual(table.REOPEN_STYLE.linearFactor, 1.25, "the old export's primary factor survives");
+    assert.strictEqual(readDxfDimAlternate(table.REOPEN_STYLE), undefined, "its 143 is not mistaken for DIMALTF");
+    assert.strictEqual(table["ISO-25"].linearFactor, undefined, "stock styles keep the default factor");
+  });
+
+  t("DIMALT keeps its own groups while the primary factor stays in 144", () => {
+    const altStyle = {};
+    writeDxfDimAlternate(altStyle, { enabled: true, factor: 25.4, precision: 2, suffix: " mm" });
+    altStyle.linearFactor = 1.25;
+    const text = writeDxf({ ...doc, dimStyleTable: { "ISO-25": altStyle } });
+    const rec = recordsOf(text).find((r) => r.type === "DIMSTYLE");
+    assert.strictEqual(recVal(rec, 4), "[] mm", "DIMAPOST carries the suffix");
+    assert.strictEqual(recNum(rec, 143), 25.4, "DIMALTF owns group 143");
+    assert.strictEqual(recNum(rec, 144), 1.25, "DIMLFAC owns group 144");
+    assert.strictEqual(recNum(rec, 170), 1, "DIMALT is on");
+    assert.strictEqual(recNum(rec, 171), 2, "DIMALTD is the alternate decimals");
+    assert.strictEqual(recNum(rec, 273), 2, "DIMALTU is the decimal format");
+    const reopened = parseDxf(text).dimStyleTable["ISO-25"];
+    assert.strictEqual(reopened.linearFactor, 1.25, "the primary factor survives the pair");
+    assert.deepStrictEqual(readDxfDimAlternate(reopened), { enabled: true, factor: 25.4, precision: 2, suffix: " mm" });
+  });
+
+  t("an alternate reading saved off reopens off, settings intact", () => {
+    const altStyle = {};
+    writeDxfDimAlternate(altStyle, { enabled: false, factor: 0.0393700787, precision: 3, suffix: " in" });
+    const reopened = parseDxf(writeDxf({ ...doc, dimStyleTable: { "ISO-25": altStyle } })).dimStyleTable["ISO-25"];
+    assert.deepStrictEqual(readDxfDimAlternate(reopened), { enabled: false, factor: 0.0393700787, precision: 3, suffix: " in" });
+    assert.strictEqual(reopened.linearFactor, undefined, "turning the alternate reading off says nothing about DIMLFAC");
+  });
+
+  t("a native style carrying only 143 reads it as DIMALTF, never as DIMLFAC", () => {
+    const altStyle = {};
+    writeDxfDimAlternate(altStyle, { enabled: true, factor: 25.4, precision: 2, suffix: " mm" });
+    const rs = recordsOf(writeDxf({ ...doc, dimStyleTable: { "ISO-25": altStyle } }));
+    const reopened = parseDxf(encodeRecords(rs)).dimStyleTable["ISO-25"];
+    assert.strictEqual(reopened.linearFactor, undefined, "group 143 is the alternate multiplier, not the primary factor");
+    assert.strictEqual(readDxfDimAlternate(reopened).factor, 25.4);
+  });
+
+  t("an alternate format this editor cannot draw is left unread instead of shown wrong", () => {
+    const altStyle = {};
+    writeDxfDimAlternate(altStyle, { enabled: true, factor: 25.4, precision: 2, suffix: " mm" });
+    const rs = recordsOf(writeDxf({ ...doc, dimStyleTable: { "ISO-25": altStyle } }));
+    const rec = rs.find((r) => r.type === "DIMSTYLE");
+    rec.pairs = rec.pairs.map(([k, v]) => (k === "273" ? ["273", "4"] : [k, v]));
+    assert.strictEqual(readDxfDimAlternate(parseDxf(encodeRecords(rs)).dimStyleTable["ISO-25"]), undefined,
+      "an architectural alternate format is not rendered as decimal");
+  });
+
+  t("DIMAPOST yields a suffix only from its bracketed form", () => {
+    assert.strictEqual(alternateSuffixFromPost("[] in"), " in");
+    assert.strictEqual(alternateSuffixFromPost("Ø[]"), "", "a prefix-only string carries no suffix");
+    assert.strictEqual(alternateSuffixFromPost("Ø<>"), "", "the placeholder form is not a suffix this editor draws");
+    assert.strictEqual(alternateSuffixFromPost("."), "", "a single period clears it");
+    assert.strictEqual(alternateSuffixFromPost(undefined), "");
+    assert.strictEqual(alternatePostFor(" in"), "[] in");
+  });
+
+  t("viewer shows the alternate reading and saves it with the style (source markers)", () => {
+    const viewer = fs.readFileSync(path.join(root, "src/features/cad-viewer.ts"), "utf8");
+    assert.ok(viewer.includes("DIM.formatAlternate(primary, style)"), "dimTextFor does not render the alternate reading");
+    assert.ok(viewer.includes("DIM.alternateLimits(label, value, style)"), "a limits pair carries no alternate reading");
+    assert.ok(viewer.includes("writeDxfDimAlternate(table[key], s.alternate)"), "the alternate settings are not saved with the style");
+    assert.ok(viewer.includes("readAlternate()"), "the manager has no alternate-units fields");
   });
 
   t("editor styles reopen with named DXF values without rebuilding saved geometry", () => {

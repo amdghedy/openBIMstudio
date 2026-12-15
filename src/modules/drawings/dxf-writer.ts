@@ -4,6 +4,7 @@
  */
 
 import { readDxfDimTolerance } from "./dxf-dimstyle-tolerance";
+import { readDxfDimAlternate, alternatePostFor, DIMALTU_DECIMAL } from "./dxf-dimstyle-alternate";
 import type { DxfDimStyle, DxfDocument, DxfEntity, DxfLayer, DxfLayout, DxfPoint, DxfViewport } from "./dxf-types";
 import { ensureLinetypes, fontDxfFile, isTrueTypeFont, lineweightToDxf, linetypesInUse } from "./cad-styles";
 import { PAPER_MM, TEXT_LINE_PITCH } from "../cad-viewer/viewer-math";
@@ -785,7 +786,7 @@ function dimstyleTable(styles: Record<string, DxfDimStyle>): string {
   for (const name of names) {
     const st = styles[name];
     s += pair(0, "DIMSTYLE");
-    s += pair(5, nextHandle());
+    s += pair(105, nextHandle());
     s += pair(100, "AcDbSymbolTableRecord");
     s += pair(100, "AcDbDimStyleTableRecord");
     s += pair(2, name);
@@ -804,8 +805,18 @@ function dimstyleTable(styles: Record<string, DxfDimStyle>): string {
     if (st.textHeight != null) s += pair(140, st.textHeight);
     if (st.textGap != null) s += pair(147, st.textGap);
     if (st.decimals != null) s += pair(271, st.decimals);
-    if (st.linearFactor != null) s += pair(143, st.linearFactor);
+    if (st.linearFactor != null) s += pair(144, st.linearFactor);
     if (st.postFix != null) s += pair(3, st.postFix);
+    // DIMALT: 143 is the alternate multiplier (144 above is the primary one),
+    // 171 its decimals, 4 its suffix and 273 the decimal format.
+    const alternate = readDxfDimAlternate(st);
+    if (alternate) {
+      s += pair(4, alternatePostFor(alternate.suffix));
+      s += pair(143, alternate.factor);
+      s += pair(170, alternate.enabled ? 1 : 0);
+      s += pair(171, alternate.precision);
+      s += pair(273, DIMALTU_DECIMAL);
+    }
   }
   s += pair(0, "ENDTAB");
   return s;

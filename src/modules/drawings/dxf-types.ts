@@ -504,7 +504,7 @@ export interface DxfDimStyle {
   decimals?: number;
   /** DIMPOST (group 3) — suffix / prefix for the measurement ("<>" is the measurement). */
   postFix?: string;
-  /** DIMLFAC (group 143) — linear measurement scale factor. */
+  /** DIMLFAC (group 144) — linear measurement scale factor. DIMALTF owns group 143; see dxf-dimstyle-alternate.ts. */
   linearFactor?: number;
 }
 
