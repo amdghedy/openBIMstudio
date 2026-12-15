@@ -204,7 +204,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Install Playwright and supported browsers
-        run: npm i --no-save @playwright/test@1.57.0 && (npx playwright install --with-deps chromium || npx playwright install chromium)
+        run: npm i --no-save @playwright/test@1.57.0 && (npx playwright install --with-deps chromium || (sudo apt-get install -y libegl1 libgl1-mesa-dri mesa-utils xvfb && npx playwright install chromium))
       - name: Build production app for browser tests
         run: npm run build
       - name: Run browser specs (shell, 2D and document chain), shard ${{ matrix.shard }}/4
@@ -248,7 +248,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Install Playwright and supported browsers
-        run: npm i --no-save @playwright/test@1.57.0 && (npx playwright install --with-deps chromium || npx playwright install chromium)
+        run: npm i --no-save @playwright/test@1.57.0 && (npx playwright install --with-deps chromium || (sudo apt-get install -y libegl1 libgl1-mesa-dri mesa-utils xvfb && npx playwright install chromium))
       - name: Build production app for browser tests
         run: npm run build
       - name: Run 3D specs (serial, one worker)
@@ -312,7 +312,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Install Playwright and supported browsers
-        run: npm i --no-save @playwright/test@1.57.0 && (npx playwright install --with-deps chromium || npx playwright install chromium)
+        run: npm i --no-save @playwright/test@1.57.0 && (npx playwright install --with-deps chromium || (sudo apt-get install -y libegl1 libgl1-mesa-dri mesa-utils xvfb && npx playwright install chromium))
       - name: Build production app for browser tests
         run: npm run build
       - name: Run recovery browser specs
@@ -353,7 +353,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Install Playwright and supported browsers
-        run: npm i --no-save @playwright/test@1.57.0 && (npx playwright install --with-deps chromium || npx playwright install chromium)
+        run: npm i --no-save @playwright/test@1.57.0 && (npx playwright install --with-deps chromium || (sudo apt-get install -y libegl1 libgl1-mesa-dri mesa-utils xvfb && npx playwright install chromium))
       - name: Build production app for browser tests
         run: npm run build
       - name: Run collaboration browser specs
