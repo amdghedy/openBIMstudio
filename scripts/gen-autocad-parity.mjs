@@ -91,7 +91,7 @@ user-visible, proved on the live build. Those rows are the work queue.
 
 ## Ten widest user-visible gaps
 
-1. **ZOOM options** - we take All, Extents, Previous, Window. AutoCAD also takes a scale factor, Center, Left/Right/Mid/Top/Bottom, Dynamic, Object and In/Out.
+1. **ZOOM options** - we take All, Extents, Previous, Window, In/Out, Left/Right/Mid/Top/Bottom, a scale factor (nX / nXP), Center, Object, and Scale with the Reference form. AutoCAD also takes Dynamic, the live resize drag.
 2. **Selection grammar** - window, crossing, fence, polygon, previous, last, add/remove are not accepted at "Select objects:"; AutoCAD's whole pick vocabulary is missing.
 3. **GRIP editing** - no multi-grip stretch with the spacebar cycle; AutoCAD's grip menu (stretch, move, rotate, scale, mirror) is absent.
 4. **Object snap set** - endpoint, midpoint, center, node, quadrant, intersection, extension, insertion, perpendicular, tangent, nearest, apparent intersection are not all present or switchable per pick.

@@ -75,4 +75,41 @@ t("both the typed option and the prompt run the same handler", () => {
     "the inline form must call the same handler");
 });
 
+
+t("C, O and S are ZOOM options too, and each one does its own thing", () => {
+  const table = src.match(/export function cadZoomOption\(option: string\)[\s\S]*?\n\}/);
+  assert.ok(table, "cadZoomOption not found");
+  assert.ok(/o === "C" \|\| o === "CENTER"/.test(table[0]), "C must mean Center");
+  assert.ok(/o === "O" \|\| o === "OBJECT"/.test(table[0]), "O must mean Object");
+  assert.ok(/o === "S" \|\| o === "SCALE"/.test(table[0]), "S must mean Scale");
+  const body = src.match(/function runZoomOption\(option: string\)[\s\S]*?\n  \}/);
+  assert.ok(body, "runZoomOption not found");
+  assert.ok(/what === "center"\) \{[\s\S]{0,200}setTool\("zoomcenter"\)/.test(body[0]),
+    "Center must ask for a point and set the view centre on it");
+  assert.ok(/what === "object"\) \{[\s\S]{0,300}setTool\("zoomobject"\)/.test(body[0]),
+    "Object must ask for the object to frame");
+  assert.ok(/what === "object"\) \{[\s\S]{0,120}if \(idx && sel\.size\) \{ zoomToBox\(M\.bboxOfSet\(idx, sel\)\)/.test(body[0]),
+    "an existing selection is the object set, as in AutoCAD");
+  assert.ok(/what === "scale"\) \{ askZoomScale\(\)/.test(body[0]),
+    "Scale must ask for a factor, with Reference available");
+  // Reference is two lengths: the factor is new / reference.
+  const ref = src.match(/function askZoomScaleReference\(\)[\s\S]*?\n  \}/);
+  assert.ok(ref, "askZoomScaleReference not found");
+  assert.ok(/zoomByFactor\(next \/ ref\)/.test(ref[0]), "Reference must scale by new / reference");
+});
+
+t("the ZOOM prompt lists every option it now takes", () => {
+  assert.ok(src.includes("ZOOM: specify option [All/Extents/Previous/Window/In/Out/Left/Right/Mid/Top/Bottom/Center/Object/Scale/scale factor]:"),
+    "the prompt must name the options the handler accepts");
+});
+
+t("ZOOM Center and Object are pick tools with their own prompts", () => {
+  assert.ok(/case "zoomcenter":/.test(src) && /case "zoomobject":/.test(src),
+    "the status bar must prompt for the point and the object");
+  assert.ok(/tool === "zoomcenter"\) \{[\s\S]{0,400}view = \{ \.\.\.view, cx: at\.x, cy: at\.y \}/.test(src),
+    "Center must move the view centre to the picked point without changing the zoom");
+  assert.ok(/tool === "zoomobject"\) \{[\s\S]{0,400}zoomToBox\(box\)/.test(src),
+    "Object must frame the picked object");
+});
+
 console.log(`\ncad-command-options: ${pass} passed, ${fail} failed`);

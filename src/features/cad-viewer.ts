@@ -199,6 +199,8 @@ type Tool =
   | "fence"
   | "lasso"
   | "zoomwin"
+  | "zoomcenter"
+  | "zoomobject"
   | "dist"
   | "chain"
   | "poly"
@@ -766,7 +768,8 @@ function registerCadAliasApi(): void {
 export type CadZoomOption =
   | "extents" | "all" | "window" | "previous"
   | "in" | "out"
-  | "left" | "right" | "mid" | "top" | "bottom";
+  | "left" | "right" | "mid" | "top" | "bottom"
+  | "center" | "object" | "scale";
 
 /**
  * What an option means at the ZOOM prompt. A scale factor ("2", "2X", "0.5XP")
@@ -785,6 +788,9 @@ export function cadZoomOption(option: string): CadZoomOption | null {
   if (o === "M" || o === "MID" || o === "MIDDLE") return "mid";
   if (o === "T" || o === "TOP") return "top";
   if (o === "B" || o === "BOTTOM") return "bottom";
+  if (o === "C" || o === "CENTER" || o === "CENTRE") return "center";
+  if (o === "O" || o === "OBJECT") return "object";
+  if (o === "S" || o === "SCALE") return "scale";
   return null;
 }
 
@@ -10390,6 +10396,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   function toolPromptRaw(): string {
     const n = pts.length;
     switch (tool) {
+      case "zoomcenter":
+        return "Specify the centre point for the view:";
+      case "zoomobject":
+        return "Select the object to frame:";
       case "line":
         return n === 0 ? "Specify first point:" : "Specify next point or [Undo]:";
       case "circle":
@@ -10954,6 +10964,32 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (tool === "zoomwin") {
       winStart = winNow = sp;
       capture(ev.pointerId);
+      return;
+    }
+    // ZOOM Center: the picked point becomes the view centre, zoom unchanged.
+    if (tool === "zoomcenter") {
+      const at = snapped(wp) ?? wp;
+      pushView();
+      view = { ...view, cx: at.x, cy: at.y };
+      setTool("select");
+      draw();
+      updateStatus();
+      logCmd(`Command: _ZOOM _CENTER — centred on ${fmt(at.x)}, ${fmt(at.y)}`);
+      scheduleSessionSave();
+      return;
+    }
+    // ZOOM Object: frame the object under the pick, with the same hit test the
+    // select tool uses.
+    if (tool === "zoomobject") {
+      const hit = idx ? M.pickEntity(idx, ents, wp.x, wp.y, 10 / view.scale, pickable) : -1;
+      const box = hit >= 0 ? M.entityBBox(ents[hit]) : null;
+      if (box && Number.isFinite(box.minX + box.maxX + box.minY + box.maxY) && (box.maxX > box.minX || box.maxY > box.minY)) {
+        setTool("select");
+        zoomToBox(box);
+        logCmd("Command: _ZOOM _OBJECT — framed the object under the pick");
+        return;
+      }
+      logCmd("ZOOM Object: nothing there — pick an object, or Esc to cancel.", true);
       return;
     }
 
@@ -13310,9 +13346,66 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       zoomAlign(what);
       return true;
     }
+    // C / CENTER: put the view centre on a point. Click in the drawing, or type
+    // the coordinates at the prompt (the tool's typed-point path handles x,y).
+    if (what === "center") {
+      logCmd("ZOOM Center: specify the centre point (click, or type x,y):", true);
+      setTool("zoomcenter");
+      return true;
+    }
+    // O / OBJECT: frame one object, picked with the same hit test the select
+    // tool uses.
+    if (what === "object") {
+      // A selection made before the command is the object set, as in AutoCAD.
+      if (idx && sel.size) { zoomToBox(M.bboxOfSet(idx, sel)); logCmd("Command: _ZOOM _OBJECT — framed the selected objects"); return true; }
+      logCmd("ZOOM Object: select the object to frame:", true);
+      setTool("zoomobject");
+      return true;
+    }
+    // S / SCALE: a factor, or R for Reference (two lengths, AutoCAD's form).
+    if (what === "scale") { askZoomScale(); return true; }
     const f = cadZoomScaleFactor(option);
     if (f !== null) { zoomByFactor(f); return true; }
     return false;
+  }
+
+  /**
+   * ZOOM Scale, AutoCAD's form: a factor, or R for Reference followed by the
+   * reference length and the new length (factor = new / reference).
+   */
+  function askZoomScale(): void {
+    logCmd("ZOOM Scale: enter a scale factor, or R for Reference <1>:", true);
+    pendingOption = {
+      cmd: "ZOOM",
+      accept: (opt: string) => {
+        const f = cadZoomScaleFactor(opt);
+        if (f !== null) { zoomByFactor(f); return true; }
+        if (opt === "R" || opt === "REFERENCE") { askZoomScaleReference(); return true; }
+        return false;
+      },
+    };
+  }
+
+  function askZoomScaleReference(): void {
+    logCmd("ZOOM Scale Reference: reference length:", true);
+    pendingOption = {
+      cmd: "ZOOM",
+      accept: (opt: string) => {
+        const ref = cadZoomScaleFactor(opt);
+        if (ref === null) return false;
+        logCmd("ZOOM Scale Reference: new length:", true);
+        pendingOption = {
+          cmd: "ZOOM",
+          accept: (opt2: string) => {
+            const next = cadZoomScaleFactor(opt2);
+            if (next === null || !(ref > 0)) return false;
+            zoomByFactor(next / ref);
+            return true;
+          },
+        };
+        return true;
+      },
+    };
   }
 
   function executeDrawingCommand(rawInput: string): void {
@@ -13591,7 +13684,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       // No option on the line: ask for one and take the next line as the
       // answer. The prompt must not fall through to dispatch - see
       // pendingOption.
-      logCmd("ZOOM: specify option [All/Extents/Previous/Window/In/Out/Left/Right/Mid/Top/Bottom/scale factor]:", true);
+      logCmd("ZOOM: specify option [All/Extents/Previous/Window/In/Out/Left/Right/Mid/Top/Bottom/Center/Object/Scale/scale factor]:", true);
       pendingOption = { cmd: "ZOOM", accept: (option: string) => runZoomOption(option) };
       return;
     }
