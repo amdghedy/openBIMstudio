@@ -7625,7 +7625,7 @@ function planPrompt(): string {
 
 function planDirectPoint(text: string): boolean {
   const last = planChain.length ? planChain[planChain.length - 1] : planDrawStart;
-  const pe = parsePointEntry(text, last, units.parseLength);
+  const pe = parsePointEntry(text, last, (raw) => units.parseLength(raw));
   if (!pe) return false;
   if (planMode === "fillet") {
     if (pe.kind !== "distance") return false;

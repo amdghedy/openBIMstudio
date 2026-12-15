@@ -76,7 +76,7 @@ t("a rejected number yields no entry instead of a NaN point", () => {
 
 t("the plan workspace wires the unit-aware parser and names the unit", () => {
   const plan = read("src/features/plan-view-panel.ts");
-  assert.ok(plan.includes("parsePointEntry(text, last, units.parseLength)"),
+  assert.ok(plan.includes("parsePointEntry(text, last, (raw) => units.parseLength(raw))"),
     "the typed point entry is not unit-aware");
   assert.ok(/const rl = units\.parseLength\(text\)/.test(plan), "the fillet radius is not unit-aware");
   assert.ok(/const len = units\.parseLength\(text\)/.test(plan), "the typed distance is not unit-aware");
