@@ -4,7 +4,7 @@
   "commands": {
     "ZOOM": {
       "state": "different",
-      "gap": "We take A/ALL, E/EXTENTS, P/PREVIOUS, W/WINDOW, I/IN, OUT, L/LEFT, R/RIGHT, M/MID, T/TOP, B/BOTTOM, a scale factor (nX / nXP), C/CENTER, O/OBJECT and S/SCALE with the Reference form. AutoCAD also has D/DYNAMIC, the live resize drag."
+      "gap": "Every option AutoCAD's ZOOM prompt takes is now accepted: A/ALL, E/EXTENTS, P/PREVIOUS, W/WINDOW, I/IN, OUT, L/LEFT, R/RIGHT, M/MID, T/TOP, B/BOTTOM, a scale factor (nX / nXP), C/CENTER, O/OBJECT, S/SCALE with Reference, D/DYNAMIC. The one gesture that still differs: our Dynamic resizes by dragging vertically, where AutoCAD drags the view box by its corner."
     },
     "PAN": {
       "state": "different",

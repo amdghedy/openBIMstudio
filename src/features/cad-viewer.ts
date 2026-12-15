@@ -201,6 +201,7 @@ type Tool =
   | "zoomwin"
   | "zoomcenter"
   | "zoomobject"
+  | "zoomdynamic"
   | "dist"
   | "chain"
   | "poly"
@@ -769,7 +770,7 @@ export type CadZoomOption =
   | "extents" | "all" | "window" | "previous"
   | "in" | "out"
   | "left" | "right" | "mid" | "top" | "bottom"
-  | "center" | "object" | "scale";
+  | "center" | "object" | "scale" | "dynamic";
 
 /**
  * What an option means at the ZOOM prompt. A scale factor ("2", "2X", "0.5XP")
@@ -791,6 +792,7 @@ export function cadZoomOption(option: string): CadZoomOption | null {
   if (o === "C" || o === "CENTER" || o === "CENTRE") return "center";
   if (o === "O" || o === "OBJECT") return "object";
   if (o === "S" || o === "SCALE") return "scale";
+  if (o === "D" || o === "DYNAMIC") return "dynamic";
   return null;
 }
 
@@ -10400,6 +10402,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         return "Specify the centre point for the view:";
       case "zoomobject":
         return "Select the object to frame:";
+      case "zoomdynamic":
+        return "Drag to resize the view, release to accept:";
       case "line":
         return n === 0 ? "Specify first point:" : "Specify next point or [Undo]:";
       case "circle":
@@ -10963,6 +10967,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     }
     if (tool === "zoomwin") {
       winStart = winNow = sp;
+      capture(ev.pointerId);
+      return;
+    }
+    // ZOOM Dynamic: drag to resize the view, live, release to accept.
+    if (tool === "zoomdynamic") {
+      pushView();
+      dynStart = { y: sp.y, scale: view.scale };
       capture(ev.pointerId);
       return;
     }
@@ -12001,6 +12012,14 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       return;
     }
 
+    if (dynStart) {
+      // 120 px of drag is a factor of e; up zooms in, down zooms out.
+      const f = Math.max(0.05, Math.min(40, Math.exp((dynStart.y - sp.y) / 120)));
+      view = { ...view, scale: dynStart.scale * f };
+      draw();
+      updateStatus();
+      return;
+    }
     if (winStart) {
       winNow = sp;
       draw();
@@ -12274,6 +12293,17 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (dragging) {
       dragging = null;
       cv.style.cursor = tool === "pan" ? "grab" : "crosshair";
+    }
+    if (dynStart) {
+      dynStart = null;
+      setTool("select");
+      draw();
+      updateStatus();
+      const zoomBase = openFitBounds ?? bounds;
+      const pct = zoomBase ? Math.round((view.scale / (M.fitView(zoomBase, view.w, view.h).scale || 1)) * 100) : null;
+      logCmd(`Command: _ZOOM _DYNAMIC — the view resized by dragging${pct === null ? "" : `, now ${pct}%`}`);
+      scheduleSessionSave();
+      return;
     }
     if (winStart && winNow) {
       const a = winStart,
@@ -13297,6 +13327,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
    */
   let pendingOption: { cmd: string; accept: (option: string) => boolean } | null = null;
 
+  /** ZOOM Dynamic: the drag's start, so the live scale is relative to it. */
+  let dynStart: { y: number; scale: number } | null = null;
+
   /** Zoom about the view centre by a factor. */
   function zoomByFactor(factor: number): void {
     if (!Number.isFinite(factor) || factor <= 0) return;
@@ -13364,6 +13397,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     }
     // S / SCALE: a factor, or R for Reference (two lengths, AutoCAD's form).
     if (what === "scale") { askZoomScale(); return true; }
+    // D / DYNAMIC: drag to resize the view live; release to accept.
+    if (what === "dynamic") {
+      logCmd("ZOOM Dynamic: drag up to zoom in, down to zoom out, release to accept:", true);
+      setTool("zoomdynamic");
+      return true;
+    }
     const f = cadZoomScaleFactor(option);
     if (f !== null) { zoomByFactor(f); return true; }
     return false;
@@ -13684,7 +13723,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       // No option on the line: ask for one and take the next line as the
       // answer. The prompt must not fall through to dispatch - see
       // pendingOption.
-      logCmd("ZOOM: specify option [All/Extents/Previous/Window/In/Out/Left/Right/Mid/Top/Bottom/Center/Object/Scale/scale factor]:", true);
+      logCmd("ZOOM: specify option [All/Extents/Previous/Window/In/Out/Left/Right/Mid/Top/Bottom/Center/Dynamic/Object/Scale/scale factor]:", true);
       pendingOption = { cmd: "ZOOM", accept: (option: string) => runZoomOption(option) };
       return;
     }
