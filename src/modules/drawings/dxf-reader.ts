@@ -341,7 +341,7 @@ function nativeDimension(d: Data, styles: Record<string, DxfDimStyle>): DxfEntit
   // group 3 of a DIMENSION entity is the style NAME, never DIMPOST.
   const decimals = Math.max(0, Math.min(8, d.has(271) ? d.n(271) : st?.decimals ?? 2));
   const postFix = st?.postFix ?? "";
-  const linFac = d.has(143) && d.n(143) > 0 ? d.n(143) : st?.linearFactor ?? 1;
+  const linFac = st?.linearFactor ?? 1;
 
   const arrow = (tip: DxfPoint, ux: number, uy: number): DxfEntity => {
     const tri = [
@@ -490,6 +490,11 @@ export interface ParseDxfOptions {
   nativeBlocks?: boolean;
 }
 
+function legacyDimStyleRecord(d: Data): boolean {
+  return !d.has(105) && /^[0-9a-f]+$/i.test(d.s(5)?.trim() ?? "") &&
+    d.all(100).includes("AcDbDimStyleTableRecord") && ![4, 170, 171, 273].some((group) => d.has(group));
+}
+
 export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocument {
   const native = options.nativeBlocks === true;
   const pairs = tokenize(text);
@@ -501,6 +506,21 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
     if (p.code === 0) { cur = { type: p.value.trim(), pairs: [] }; recs.push(cur); }
     else if (cur) cur.pairs.push(p);
   }
+
+  // Older editor exports used group 5 for DIMSTYLE handles and put the
+  // primary factor in 143. Recognize that writer by its R2010 header and
+  // complete built-in style set with that record shape, never by 143 alone.
+  const header = recs.find((r) => r.type === "SECTION" && r.pairs[0]?.code === 2 && r.pairs[0].value.trim() === "HEADER");
+  const version = header?.pairs.findIndex((p) => p.code === 9 && p.value.trim() === "$ACADVER") ?? -1;
+  const legacyStyles = new Set<string>();
+  if (version >= 0 && header?.pairs[version + 1]?.code === 1 && header.pairs[version + 1].value.trim() === "AC1024") {
+    for (const r of recs) {
+      if (r.type !== "DIMSTYLE") continue;
+      const d = new Data(r.pairs);
+      if (legacyDimStyleRecord(d)) legacyStyles.add(d.s(2)?.trim().toUpperCase() ?? "");
+    }
+  }
+  const legacyEditorStyleTable = ["ISO-25", "ISO-25 LARGE", "SITE (M)"].every((name) => legacyStyles.has(name));
 
   // 2. Sort records into header / layers / blocks / model space.
   const layers: DxfLayer[] = [];
@@ -577,6 +597,8 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
           dimStyleNames.push(nm);
           // Dimension variables the native renderer needs (DXF reference):
           // DIMSCALE 40, DIMTXT 140, DIMASZ 41, DIMEXO 42, DIMEXE 44, DIMGAP 147.
+          const oldFactor = legacyEditorStyleTable && legacyDimStyleRecord(d) && !d.has(144);
+          const linearFactor = d.n(oldFactor ? 143 : 144, 0);
           const nativeStyle: DxfDimStyle = {
             ...(d.has(40) && d.n(40) !== 1 ? { scale: d.n(40) } : {}),
             ...(d.has(140) ? { textHeight: d.n(140) } : {}),
@@ -586,7 +608,7 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
             ...(d.has(147) ? { textGap: d.n(147) } : {}),
             ...(d.has(271) ? { decimals: Math.max(0, Math.min(8, d.n(271))) } : {}),
             ...(d.has(3) ? { postFix: d.s(3) } : {}),
-            ...(d.has(143) && d.n(143) > 0 ? { linearFactor: d.n(143) } : {}),
+            ...(linearFactor > 0 ? { linearFactor } : {}),
           };
           if ([47, 48, 71, 72].some((group) => d.has(group))) {
             const upper = d.n(47, 0), lower = d.n(48, 0);

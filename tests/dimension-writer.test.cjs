@@ -81,6 +81,7 @@ try {
     }
     return recs;
   };
+  const encodeRecords = (rs) => rs.flatMap(({type, pairs}) => [["0", type], ...pairs]).flat().join("\n") + "\n";
   const recVal = (rec, code, n = 0) => {
     const hits = rec.pairs.filter(([c]) => c === String(code)).map(([, v]) => v);
     return hits[n];
@@ -202,6 +203,36 @@ try {
     assert.strictEqual(recNum(recs[0], 140), 2.5);
     assert.strictEqual(recNum(recs[0], 41), 2.5);
     assert.strictEqual(recNum(recs[0], 271), 2);
+  });
+
+  t("DIMLFAC uses modern group 144 and never falls back to native DIMALTF", () => {
+    const text = writeDxf({ ...doc, dimStyleTable: { "ISO-25": { linearFactor: 1.25 } } });
+    const rs = recordsOf(text);
+    const dimstyle = rs.find(r => r.type === "DIMSTYLE");
+    assert.ok(recVal(dimstyle, 105));
+    assert.strictEqual(recVal(dimstyle, 5), undefined);
+    assert.strictEqual(recNum(dimstyle, 144), 1.25);
+    assert.strictEqual(recVal(dimstyle, 143), undefined);
+    assert.strictEqual(parseDxf(text).dimStyleTable["ISO-25"].linearFactor, 1.25);
+    dimstyle.pairs = dimstyle.pairs.filter(([k]) => k !== "144");
+    dimstyle.pairs.push(["143", "25.4"]);
+    assert.strictEqual(parseDxf(encodeRecords(rs)).dimStyleTable["ISO-25"].linearFactor, undefined);
+  });
+
+  t("only the complete old editor style signature interprets group 143 as a primary factor", () => {
+    const text = writeDxf({ ...doc, dimStyleTable: { "ISO-25": { linearFactor: 1.25 }, "ISO-25 LARGE": {}, "SITE (M)": {} } });
+    const rs = recordsOf(text);
+    const dimstyles = rs.filter(r => r.type === "DIMSTYLE");
+    assert.ok(dimstyles.length === 3);
+    for (const record of dimstyles) record.pairs = record.pairs.map(([k,v]) => [k === "105" ? "5" : k === "144" ? "143" : k, v]);
+    assert.strictEqual(parseDxf(encodeRecords(rs)).dimStyleTable["ISO-25"].linearFactor, 1.25);
+    const appRecord = dimstyles[0];
+    appRecord.pairs.push(["170", "1"]);
+    assert.strictEqual(parseDxf(encodeRecords(rs)).dimStyleTable["ISO-25"].linearFactor, undefined);
+    appRecord.pairs.pop();
+    const last = dimstyles[2].pairs.find(([k]) => k === "2");
+    last[1] = "OTHER";
+    assert.strictEqual(parseDxf(encodeRecords(rs)).dimStyleTable["ISO-25"].linearFactor, undefined);
   });
 
   t("editor styles reopen with named DXF values without rebuilding saved geometry", () => {
