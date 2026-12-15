@@ -1833,6 +1833,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     // A style suffix is the user's explicit unit statement — don't double it.
     return head + (unit === "units" || style.suffix ? label : label + " " + unit) + alt(value);
   }
+  /** The label exactly as the drawing prints it, flattened for the panel and the command line. */
+  function dimReportLabel(rec: DIM.DimRecord, style: DIM.DimStyle): string {
+    const label = dimLabelFor(rec, style);
+    if (typeof label === "string") return label;
+    return label.kind === "deviation" ? `${label.nominal} ${label.upper}/${label.lower}` : `${label.upper} / ${label.lower}`;
+  }
   /** Display tolerances separately from the raw measurement history. */
   function dimLabelFor(rec: DIM.DimRecord, style: DIM.DimStyle): DIM.DimLabel {
     const nominal = dimTextFor(rec, style);
@@ -11502,7 +11508,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
             const style = currentDimStyle();
             // Report exactly what the entity shows — dimTextFor honours the
             // style suffix and skips the automatic unit label when present.
-            const label = rec ? dimTextFor(rec, style) : "";
+            const label = rec ? dimReportLabel(rec, style) : "";
             results.push("Dimension: " + label);
             drawn.push({ kind: "dist", pts: [first, second], label });
             logCmd((tool === "dimlinear" ? "DIMLINEAR" : "DIMALIGNED") + ": " + label + ". Dimension placed [" + style.name + "].");
@@ -11525,7 +11531,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
             addEntities(entities);
             const rec = dimRecords.get(entities[0].meta?.dimId ?? "");
             const style = currentDimStyle();
-            const label = rec ? dimTextFor(rec, style) : "";
+            const label = rec ? dimReportLabel(rec, style) : "";
             results.push("Ordinate dimension: " + label);
             drawn.push({ kind: "dist", pts: [feature, leaderEnd], label });
             logCmd(`DIMORDINATE (${axis === "x" ? "X" : "Y"}): ${label}. Dimension placed [${style.name}].`);
@@ -11611,7 +11617,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
             if (entities.length) {
               addEntities(entities);
               const rec = dimRecords.get(entities[0].meta?.dimId ?? "");
-              const label = rec ? dimTextFor(rec, currentDimStyle()) : "";
+              const label = rec ? dimReportLabel(rec, currentDimStyle()) : "";
               results.push(`Radius: ${label}`);
               showMeas();
               logCmd(`DIMRADIUS: ${label} placed [${currentDimStyle().name}].`);
@@ -11948,7 +11954,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
             if (entities.length) {
               addEntities(entities);
               const rec = dimRecords.get(entities[0].meta?.dimId ?? "");
-              const label = rec ? dimTextFor(rec, currentDimStyle()) : "";
+              const label = rec ? dimReportLabel(rec, currentDimStyle()) : "";
               results.push(`Arc length: ${label}`);
               showMeas();
               logCmd(`DIMARC: ${label} placed [${currentDimStyle().name}].`);
@@ -11969,7 +11975,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
             if (entities.length) {
               addEntities(entities);
               const rec = dimRecords.get(entities[0].meta?.dimId ?? "");
-              const label = rec ? dimTextFor(rec, currentDimStyle()) : "";
+              const label = rec ? dimReportLabel(rec, currentDimStyle()) : "";
               results.push(`Diameter: ${label}`);
               showMeas();
               logCmd(`DIMDIAMETER: ${label} placed [${currentDimStyle().name}].`);
@@ -12048,7 +12054,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         if (entities.length) {
           addEntities(entities);
           lastLinearRecord = rec;
-          const label = dimTextFor(rec, style);
+          const label = dimReportLabel(rec, style);
           results.push(`Continued dimension: ${label}`);
           showMeas();
           logCmd(`DIMCONTINUE: ${label}. Click the next chain point, or press Esc to end.`);
@@ -12075,7 +12081,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         if (entities.length) {
           addEntities(entities);
           lastBaselineRecord = rec;
-          const label = dimTextFor(rec, style);
+          const label = dimReportLabel(rec, style);
           results.push(`Baseline dimension: ${label}`);
           showMeas();
           logCmd(`DIMBASELINE: ${label}. Click the next baseline point, or press Esc to end.`);
@@ -15127,6 +15133,21 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       setTool("matchlayer");
       return;
     }
+    // AutoCAD system variables typed bare — DIMTOL 1, DIMTP 5, DIMTM 2 … — edit
+    // the current style exactly like DIMSTYLE SET <style> <field> <value>, so
+    // the form he knows from AutoCAD works here too.
+    const dimSysVar: Record<string, string> = {
+      DIMTOL: "DIMTOL", DIMLIM: "DIMLIM", DIMTP: "DIMTP", DIMTM: "DIMTM",
+      DIMDEC: "PR", DIMTXT: "TH", DIMASZ: "AR", DIMLFAC: "LF", DIMCLRD: "COLOR",
+      DIMPOST: "SUF", DIMEXO: "EXO", DIMEXE: "EXE", DIMGAP: "GAP",
+      DIMALT: "DIMALT", DIMALTU: "DIMALTU", DIMALTF: "DIMALTF", DIMALTD: "DIMALTD",
+    };
+    if (dimSysVar[cmd]) {
+      const args = parts.slice(1);
+      if (!args.length) { dimStyleCmd([currentDimStyleName]); return; }
+      dimStyleCmd(["SET", currentDimStyleName, dimSysVar[cmd], ...args]);
+      return;
+    }
     if (cmd === "DIMSTYLE" || cmd === "D" || cmd === "DST" || cmd === "DSTYLE") {
       // Bare DIMSTYLE opens the manager, as it always has. With arguments it is
       // AutoCAD's -DIMSTYLE: list the styles, make one current, or edit a field.
@@ -17179,8 +17200,19 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           const input = value.trim();
           const n = /^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:e[+-]?\d+)?$/i.test(input) ? num(input) : null;
           if (n == null) { logCmd(`DIMSTYLE SET ${field}: enter a signed number in the dimension's units.`); return; }
-          const t = { ...currentTolerance(), [field === "DIMTP" ? "upper" : "lower"]: n };
-          style.tolerance = t.mode === "symmetrical" || t.mode === "deviation" ? activeTolerance(t) : t;
+          const t = { ...currentTolerance() };
+          if (field === "DIMTP") {
+            // A symmetrical tolerance is one value shown on both sides, so the
+            // plus side keeps them in step instead of leaving a +5/−0 pair.
+            t.upper = n;
+            if (t.mode === "symmetrical") t.lower = n;
+          } else {
+            // DIMTM sets the minus side on its own: giving it a different value
+            // is how an asymmetric deviation is written, in AutoCAD too.
+            t.lower = n;
+            if (t.mode === "symmetrical" && t.lower !== t.upper) t.mode = "deviation";
+          }
+          style.tolerance = t;
           break;
         }
         case "TH": case "TEXTHEIGHT": {
