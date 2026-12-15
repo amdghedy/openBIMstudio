@@ -265,8 +265,14 @@ export function formatLengthValue(value: number, opts: DimLengthFormatOptions): 
     case "scientific": return scientificText(v, p);
     case "engineering": return engineeringText(v, p);
     // Architectural and fractional pick their fraction from the precision the
-    // same way AutoCAD's 1/1 … 1/256 list does.
-    case "architectural": return formatFeetInches(v, 2 ** Math.min(8, p));
+    // same way AutoCAD's 1/1 … 1/256 list does. Architectural always states
+    // the feet, so a reading under a foot is "0'-5 7/8\"" and not the bare
+    // inches the fractional format shows.
+    case "architectural": {
+      const text = formatFeetInches(v, 2 ** Math.min(8, p));
+      if (text.includes("'")) return text;
+      return text.startsWith("-") ? "-0'-" + text.slice(1) : "0'-" + text;
+    }
     case "fractional": return fractionInchesText(v, 2 ** Math.min(8, p));
     default: return suppressZeros(v.toFixed(p), opts.zeroSuppress);
   }

@@ -203,12 +203,13 @@ try {
   assert.strictEqual(fmt(3.25, { format: "engineering", precision: 2 }), "0'-3.25\"");
   assert.strictEqual(fmt(63.25, { format: "architectural", precision: 2 }), '5\'-3 1/4"', "architectural stacks the inch fraction");
   assert.strictEqual(fmt(3.25, { format: "fractional", precision: 2 }), '3 1/4"', "fractional is inches only");
+  assert.strictEqual(fmt(3.25, { format: "architectural", precision: 2 }), '0\'-3 1/4"', "architectural always states the feet");
   assert.strictEqual(fmt(63.25, { format: "fractional", precision: 2 }), '63 1/4"');
   assert.strictEqual(fmt(3.13, { precision: 2, rounding: 0.25 }), "3.25", "DIMALTRND rounds to the multiple");
   assert.strictEqual(fmt(3.13, { precision: 2, rounding: 0 }), "3.13", "a zero rounding leaves the value alone");
   assert.strictEqual(sys.alternateText(100, { enabled: true, factor: 1, precision: 2, suffix: "", format: "architectural" }), '[8\'-4"]',
     "the alternate reading honours the format");
-  assert.strictEqual(sys.alternateText(3.937, { enabled: true, factor: 1, precision: 4, suffix: "", format: "architectural" }), '[3 15/16"]',
+  assert.strictEqual(sys.alternateText(3.937, { enabled: true, factor: 1, precision: 4, suffix: "", format: "architectural" }), '[0\'-3 15/16"]',
     "precision picks the fraction denominator");
 
   console.log("DIMSTYLE + associative dimension system tests passed.");
