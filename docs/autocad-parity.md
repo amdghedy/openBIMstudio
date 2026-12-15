@@ -28,7 +28,7 @@ user-visible, proved on the live build. Those rows are the work queue.
 
 ## Ten widest user-visible gaps
 
-1. **ZOOM options** - we take All, Extents, Previous, Window, In/Out, Left/Right/Mid/Top/Bottom, a scale factor (nX / nXP), Center, Object, and Scale with the Reference form. AutoCAD also takes Dynamic, the live resize drag.
+1. **ZOOM options** - every option AutoCAD's ZOOM prompt takes is now accepted, including Center, Object, Scale with Reference and Dynamic. The one gesture that still differs: our Dynamic resizes by dragging vertically, where AutoCAD drags the view box by its corner.
 2. **Selection grammar** - window, crossing, fence, polygon, previous, last, add/remove are not accepted at "Select objects:"; AutoCAD's whole pick vocabulary is missing.
 3. **GRIP editing** - no multi-grip stretch with the spacebar cycle; AutoCAD's grip menu (stretch, move, rotate, scale, mirror) is absent.
 4. **Object snap set** - endpoint, midpoint, center, node, quadrant, intersection, extension, insertion, perpendicular, tangent, nearest, apparent intersection are not all present or switchable per pick.
@@ -51,7 +51,7 @@ user-visible, proved on the live build. Those rows are the work queue.
 | PAN | Moves the drawing display in the current viewport | Real-time pan only; AutoCAD's -PAN point-pair form is not accepted. |
 | PLOT | Plots a drawing to a plotting device or file | Plot/print pipeline exists for sheets; AutoCAD's page setup per layout, plot styles (CTB/STB), and PUBLISH batch plotting are absent. |
 | PURGE | Removes unused named objects such as blocks or layers from the drawing database | Purges unused blocks/layers/styles; AutoCAD's nested-items, orphan-data, zero-length geometry and registered-app purges are absent. |
-| ZOOM | Increases or decreases the apparent size of objects in the current viewport | We take A/ALL, E/EXTENTS, P/PREVIOUS, W/WINDOW, I/IN, OUT, L/LEFT, R/RIGHT, M/MID, T/TOP, B/BOTTOM, a scale factor (nX / nXP), C/CENTER, O/OBJECT and S/SCALE with the Reference form. AutoCAD also has D/DYNAMIC, the live resize drag. |
+| ZOOM | Increases or decreases the apparent size of objects in the current viewport | Every option AutoCAD's ZOOM prompt takes is now accepted: A/ALL, E/EXTENTS, P/PREVIOUS, W/WINDOW, I/IN, OUT, L/LEFT, R/RIGHT, M/MID, T/TOP, B/BOTTOM, a scale factor (nX / nXP), C/CENTER, O/OBJECT, S/SCALE with Reference, D/DYNAMIC. The one gesture that still differs: our Dynamic resizes by dragging vertically, where AutoCAD drags the view box by its corner. |
 | -PURGE | Purges all unused items without any dialog or confirmation | Purges unused blocks/layers/styles; AutoCAD's nested-items, orphan-data, zero-length geometry and registered-app purges are absent. |
 | -LAYER | Full layer management from the command line | Layer manager panel exists with on/off, freeze, lock, colour, linetype, lineweight, plot. AutoCAD's LAYER dialog also carries description, transparency, VP freeze per viewport, and the -LAYER command-line form is not accepted. |
 | -HATCH | Applies hatching from the command line | Solid and pattern fills exist; AutoCAD's gradient, boundary island detection, associativity and HATCHEDIT are absent. |

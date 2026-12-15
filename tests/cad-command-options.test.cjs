@@ -98,8 +98,22 @@ t("C, O and S are ZOOM options too, and each one does its own thing", () => {
   assert.ok(/zoomByFactor\(next \/ ref\)/.test(ref[0]), "Reference must scale by new / reference");
 });
 
+t("D is Dynamic, the live resize drag", () => {
+  const table = src.match(/export function cadZoomOption\(option: string\)[\s\S]*?\n\}/);
+  assert.ok(table && /o === "D" \|\| o === "DYNAMIC"/.test(table[0]), "D must mean Dynamic");
+  const body = src.match(/function runZoomOption\(option: string\)[\s\S]*?\n  \}/);
+  assert.ok(body && /what === "dynamic"\) \{[\s\S]{0,200}setTool\("zoomdynamic"\)/.test(body[0]),
+    "Dynamic must enter the drag tool");
+  // The drag changes the scale live and commits on release.
+  assert.ok(/tool === "zoomdynamic"\) \{[\s\S]{0,200}dynStart = \{ y: sp\.y, scale: view\.scale \}/.test(src),
+    "the drag records the scale it started from");
+  assert.ok(/if \(dynStart\) \{[\s\S]{0,200}view = \{ \.\.\.view, scale: dynStart\.scale \* f \}/.test(src),
+    "the drag resizes the view live");
+  assert.ok(/_ZOOM _DYNAMIC/.test(src), "the drag says what it did");
+});
+
 t("the ZOOM prompt lists every option it now takes", () => {
-  assert.ok(src.includes("ZOOM: specify option [All/Extents/Previous/Window/In/Out/Left/Right/Mid/Top/Bottom/Center/Object/Scale/scale factor]:"),
+  assert.ok(src.includes("ZOOM: specify option [All/Extents/Previous/Window/In/Out/Left/Right/Mid/Top/Bottom/Center/Dynamic/Object/Scale/scale factor]:"),
     "the prompt must name the options the handler accepts");
 });
 
