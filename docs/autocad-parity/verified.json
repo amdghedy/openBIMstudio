@@ -28,7 +28,7 @@
     },
     "DIMSTYLE": {
       "state": "different",
-      "gap": "Dimension style editing is limited to the style manager; AutoCAD's per-family overrides, annotative scale, and the -DIMSTYLE command-line form are absent."
+      "gap": "DIMSTYLE lists, selects and edits existing styles in the command line as well as the manager. AutoCAD's -DIMSTYLE option sequence, per-family overrides and annotative scale are not matched."
     },
     "HATCH": {
       "state": "different",

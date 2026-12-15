@@ -106,6 +106,12 @@ user-visible, proved on the live build. Those rows are the work queue.
 
 ${table(different, [["Command", (r) => r.command], ["What AutoCAD does", (r) => r.description], ["What is missing in ours", (r) => r.gap]])}
 
+## File reopen parity
+
+| Workflow | What still differs |
+|---|---|
+| DXF DIMSTYLE round-trip | The DXF reader parses the named style table, but the Dimension Style Manager initializes from built-in styles instead of loading the drawing's styles. Verify separately that a saved dimension still looks the same and that its named style and values are editable after close and reopen. |
+
 ## Missing
 
 ${table(missing, [["Command", (r) => r.command], ["What AutoCAD does", (r) => r.description], ["Scriptable in AutoCAD", (r) => r.script]])}

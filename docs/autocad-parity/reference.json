@@ -3062,5 +3062,149 @@
 "dialog": "No",
 "script": "YES",
 "note": ""
+},
+{
+"command": "CECOLOR",
+"description": "Sets the colour of new objects: BYLAYER, BYBLOCK, an ACI number or a true colour",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "The appearance half of ByLayer/ByBlock resolution lives here and on the object's colour property."
+},
+{
+"command": "CLAYER",
+"description": "Sets the current layer new objects are created on",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "CELTSCALE",
+"description": "Sets the linetype scale of new objects",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": "Object scale multiplies LTSCALE."
+},
+{
+"command": "CELWEIGHT",
+"description": "Sets the lineweight of new objects",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "LWDISPLAY",
+"description": "Turns lineweight display on or off in model space",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "LAYISO",
+"description": "Isolates the layers of selected objects, locking and fading the rest",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "LAYUNISO",
+"description": "Restores the layers LAYISO hid",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "LAYFRZ",
+"description": "Freezes the layers of selected objects",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "LAYOFF",
+"description": "Turns off the layers of selected objects",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "LAYON",
+"description": "Turns all layers back on",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "LAYTHW",
+"description": "Thaws all frozen layers",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "LAYCUR",
+"description": "Moves selected objects to the current layer",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "LAYMRG",
+"description": "Merges one layer into another and deletes the first",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "LAYDEL",
+"description": "Deletes a layer and everything on it",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "LAYERSTATE",
+"description": "Saves, restores and edits named layer states",
+"status": "Present",
+"dialog": "Yes",
+"script": "YES",
+"note": "-LAYERSTATE is the command-line form."
+},
+{
+"command": "VSCURRENT",
+"description": "Sets the visual style: 2D wireframe, hidden, shaded, realistic",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
+},
+{
+"command": "GRADIENT",
+"description": "Fills a closed boundary with a gradient",
+"status": "Present",
+"dialog": "Yes",
+"script": "YES",
+"note": "2011+ opens the Gradient dialog; -GRADIENT is the command-line form."
+},
+{
+"command": "CONVERTPSTYLES",
+"description": "Converts a drawing between named and colour-dependent plot styles (STB and CTB)",
+"status": "Present",
+"dialog": "No",
+"script": "YES",
+"note": ""
 }
 ]
