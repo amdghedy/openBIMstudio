@@ -124,6 +124,33 @@ export function ensureGroup(
   return g;
 }
 
+/**
+ * The group an entity belongs to, or null. AutoCAD selects a whole group when
+ * any member is picked, so the pick path asks this first.
+ */
+export function groupContaining(
+  groups: Map<string, CadGroup>,
+  entity: DxfEntity | undefined,
+): CadGroup | null {
+  if (!entity) return null;
+  for (const g of groups.values()) if (g.members.has(entity)) return g;
+  return null;
+}
+
+/**
+ * Indices of a group's members in the current entity array, in drawing order.
+ * Stops as soon as every member has been found, so a big drawing costs one pass
+ * at most.
+ */
+export function groupMemberIndices(group: CadGroup, entities: DxfEntity[]): number[] {
+  const out: number[] = [];
+  const wanted = new Set(group.members);
+  for (let i = 0; i < entities.length && out.length < wanted.size; i++) {
+    if (wanted.has(entities[i]!)) out.push(i);
+  }
+  return out;
+}
+
 export function ungroup(
   groups: Map<string, CadGroup>,
   name?: string,

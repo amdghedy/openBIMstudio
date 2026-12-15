@@ -343,6 +343,7 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "ORTHO", aliases: ["ORTHOMODE", "F8"], description: "Constrain cursor movement horizontally/vertically" },
   { name: "NEW", aliases: [], description: "Start a new blank drawing (the current one is abandoned — save first)" },
   { name: "GROUP", aliases: [], description: "Create a named group from the selection (GROUP <name>), list groups (GROUP), or recall a group's selection (GROUP <existing>)" },
+  { name: "PICKSTYLE", aliases: [], description: "Group selection: PICKSTYLE 1 (default) makes a pick on any member select the whole group, PICKSTYLE 0 selects single objects" },
   { name: "LIMITS", aliases: [], description: "Set/report the drawing limits rectangle (LIMITS 0,0 420,297)" },
   { name: "QDIM", aliases: [], description: "Quick dimension: aligned dimensions on every selected LINE" },
   { name: "UCSVIEW", aliases: ["UCSV"], description: "Toggle UCS display — ON applies the drawing's saved view rotation (like AutoCAD), OFF shows raw world coordinates" },
@@ -1987,6 +1988,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (ucsSaved != null) ucsActive = ucsSaved === "1";
   } catch { /* */ }
   const namedGroups = new Map<string, number[]>(); // GROUP name -> indices into ents (session scope)
+  /** PICKSTYLE 1 (AutoCAD default): picking one member selects the whole group. */
+  let groupPickOn = true;
   // Per-dimension style overrides (DIMOVERRIDE) — kept outside DimRecord so
   // record shapes stay stable; merged wherever a record's style is resolved.
   const dimOverrides = new Map<string, Partial<DIM.DimStyle>>();
@@ -5524,6 +5527,15 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     const entity = ents[index];
     if (!entity) return;
     closeSelectionCycle();
+    // AutoCAD: a pick on any member takes the whole group (PICKSTYLE 1).
+    const group = groupPickOn ? AcadParity.groupContaining(cadGroups, entity) : null;
+    if (group) {
+      const ids = AcadParity.groupMemberIndices(group, ents);
+      setSel(ids.length ? ids : [index], add);
+      logCmd(`Selected GROUP "${group.name}" (${ids.length || 1} object${(ids.length || 1) === 1 ? "" : "s"}).`);
+      draw();
+      return;
+    }
     setSel([index], add);
     logCmd("Selected " + entity.type + " on layer " + entity.layer + ".");
     draw();
@@ -14724,6 +14736,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (cmd === "UCSVIEW" || cmd === "UCSV") { setUcs(!ucsActive); return; }
     if (cmd === "NEW") { newDrawing(); return; }
     if (cmd === "GROUP") { groupCmd(parts.slice(1)); return; }
+    if (cmd === "PICKSTYLE") {
+      const v = (parts[1] ?? "").trim();
+      if (!v) { logCmd(`PICKSTYLE = ${groupPickOn ? 1 : 0} (1 = picking one member selects its group)`); return; }
+      groupPickOn = v !== "0" && v.toUpperCase() !== "OFF";
+      logCmd(`PICKSTYLE = ${groupPickOn ? 1 : 0} (1 = picking one member selects its group)`);
+      return;
+    }
     if (cmd === "LIMITS") { limitsCmd(parts.slice(1)); return; }
     if (cmd === "QDIM") { qdim(); return; }
     if (cmd === "DIMSPACE") { dimspaceCmd(parts.slice(1)); return; }
