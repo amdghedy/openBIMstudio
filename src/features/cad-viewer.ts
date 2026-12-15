@@ -78,6 +78,8 @@ import {
   isOverrideFirstKey as isCadOverrideFirstKey,
   CAD_SNAP_OVERRIDE_ENTRIES,
   cadSnapOverrideLabel,
+  cadSnapOverrideByName,
+  CAD_SNAP_OVERRIDE_NAMES,
   type CadSnapOverrideKind,
 } from "../modules/cad-viewer/cad-snap-override";
 import { resolvedOf, bindDocumentBlocks, setActiveBlocks, touchBlocks, explodeInsert, findBlock, blocksOf, resolveInsert } from "../modules/drawings/block-refs";
@@ -8875,6 +8877,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     for (const entry of CAD_SNAP_OVERRIDE_ENTRIES) {
       addItem(entry.label, () => armCadSnapOverride(entry.kind), cadSnapOverride.active === entry.kind, entry.keys.toUpperCase(), entry.kind);
     }
+    // The rest of AutoCAD's overrides are armed by typing their name while a
+    // tool is waiting for a point; the menu lists them with that name.
+    for (const [kind, name] of Object.entries(CAD_SNAP_OVERRIDE_NAMES) as [CadSnapOverrideKind, string][]) {
+      if (CAD_SNAP_OVERRIDE_ENTRIES.some((e) => e.kind === kind)) continue;
+      addItem(cadSnapOverrideLabel(kind), () => armCadSnapOverride(kind), cadSnapOverride.active === kind, name, kind);
+    }
     addSep();
     addItem("Clear override", () => clearCadSnapOverride(), !cadSnapOverride.active, "Esc");
     document.body.appendChild(menu);
@@ -13610,6 +13618,19 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     cmdAutoEl.style.display = "none";
 
     logCmd(`Command: ${trimmed}`, true);
+
+    // AutoCAD's typed snap overrides: while a drafting tool is waiting for a
+    // point, END / MID / CEN / NOD / QUA / INT / INS / PER / TAN / NEA / APP /
+    // PAR / EXT / GCEN arm a one-shot override. The gate matters: at the
+    // command prompt the same words are commands, so PARALLEL (PAR), TANGENT
+    // (TAN) and EXTRUDE (EXT) keep working exactly as before.
+    if (isCadOverrideToolActive()) {
+      const snapKind = cadSnapOverrideByName(trimmed);
+      if (snapKind) {
+        armCadSnapOverride(snapKind);
+        return;
+      }
+    }
 
     // Typed point (x,y / @dx,dy / d<a / @d<a) while a drawing or modify tool is waiting for a point.
     if (!["select", "box", "pan", "zoomwin", "lasso"].includes(tool as string)) {
