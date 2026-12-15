@@ -181,7 +181,10 @@ const visitsPost = (ip, ua, extra = {}) => req("https://studio.example/api/visit
     assert.strictEqual(await storage.get("r:hash2"), undefined);
   });
 
-  await t("X-3 reset: no-mail forgot returns the code, never a URL", async () => {
+  await t("reset: no-mail forgot never returns the token to the requester", async () => {
+    // Anyone can POST anyone's email here; returning the token when mail
+    // is unconfigured (or delivery fails) handed a stranger a one-time
+    // password reset for that account. The token must stay server-side.
     const authStub = {
       fetch: async () => new Response(JSON.stringify({ ok: true, hasAccount: true, token: "tok-abc" }), {
         status: 200, headers: { "content-type": "application/json" },
@@ -194,8 +197,74 @@ const visitsPost = (ip, ua, extra = {}) => req("https://studio.example/api/visit
     assert.strictEqual(res.status, 200);
     const body = await res.json();
     assert.strictEqual(body.mailSent, false);
-    assert.strictEqual(body.resetToken, "tok-abc");
+    assert.ok(!("resetToken" in body), `resetToken must never be returned, got ${JSON.stringify(body)}`);
     assert.ok(!("resetUrl" in body), `resetUrl must be gone, got ${JSON.stringify(body)}`);
+    assert.ok(!JSON.stringify(body).includes("tok-abc"), "the token value must not appear anywhere in the response");
+  });
+
+  await t("reset: unknown-account forgot answers the same uniform shape", async () => {
+    const authStub = {
+      fetch: async () => new Response(JSON.stringify({ ok: true, hasAccount: false }), {
+        status: 200, headers: { "content-type": "application/json" },
+      }),
+    };
+    const env = workerEnv({ authStub });
+    const res = await W.default.fetch(req("https://studio.example/api/auth/forgot", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "nobody@example.com" }),
+    }), env);
+    assert.strictEqual(res.status, 200);
+    assert.deepStrictEqual(await res.json(), { ok: true, mailSent: false });
+  });
+
+  await t("auth allowlist: external google-upsert is 404 and sets no session", async () => {
+    // google-upsert issues a session for a supplied email; its only
+    // legitimate caller is the Google callback inside the worker.
+    // Reached from outside it was account impersonation by email alone.
+    let reached = false;
+    const authStub = {
+      fetch: async () => {
+        reached = true;
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json", "set-cookie": "session=forged; Path=/" },
+        });
+      },
+    };
+    const env = workerEnv({ authStub });
+    const res = await W.default.fetch(req("https://studio.example/api/auth/google-upsert", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "victim@example.com", name: "Victim" }),
+    }), env);
+    assert.strictEqual(res.status, 404);
+    assert.strictEqual(res.headers.get("set-cookie"), null, "no session cookie may be issued");
+    assert.strictEqual(reached, false, "the request must never reach the AuthVault");
+  });
+
+  await t("auth allowlist: external fetch-slot and unknown auth routes are 404", async () => {
+    let reached = false;
+    const authStub = { fetch: async () => { reached = true; return new Response("{}", { status: 200 }); } };
+    const env = workerEnv({ authStub });
+    for (const p of ["/api/auth/fetch-slot", "/api/auth/some-future-internal-route"]) {
+      const res = await W.default.fetch(req("https://studio.example" + p, { method: "POST" }), env);
+      assert.strictEqual(res.status, 404, p + " must be default-denied");
+    }
+    assert.strictEqual(reached, false, "denied routes must never reach the AuthVault");
+  });
+
+  await t("auth allowlist: public routes still forward to the AuthVault", async () => {
+    const seen = [];
+    const authStub = {
+      fetch: async (r) => {
+        seen.push(new URL(r.url).pathname);
+        return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+      },
+    };
+    const env = workerEnv({ authStub });
+    for (const [method, p] of [["POST", "/api/auth/login"], ["GET", "/api/auth/me"], ["POST", "/api/auth/reset"], ["GET", "/api/projects"]]) {
+      const res = await W.default.fetch(req("https://studio.example" + p, { method }), env);
+      assert.strictEqual(res.status, 200, p + " must still work");
+    }
+    assert.deepStrictEqual(seen, ["/api/auth/login", "/api/auth/me", "/api/auth/reset", "/api/projects"]);
   });
 
   console.log(`\n${pass} passed, ${fail} failed`);

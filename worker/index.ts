@@ -344,11 +344,13 @@ export default {
       }
     }
     if (url.pathname === "/api/auth/forgot" && request.method === "POST") {
-      // Orchestrated here (not the raw DO forward) so the worker can email the
-      // reset link when RESEND_API_KEY exists, or return the one-time code to
-      // the UI when the deployment has no mail delivery — X-3: the code is
-      // never put in a URL (no ?reset= link, nothing in history, referers
-      // or server logs); the UI opens the reset form directly with it.
+      // Orchestrated here (not the raw DO forward) so the worker can email
+      // the reset link when RESEND_API_KEY exists. The reset token itself
+      // is NEVER returned to the requester: anyone can POST any email
+      // here, so handing the token back would let a stranger reset (and
+      // take over) any password account whenever mail is unconfigured or
+      // delivery fails. No mail configured means no self-service reset —
+      // the UI says so; the deployment owner configures RESEND_API_KEY.
       try {
         const raw = await request.text();
         const stub = env.AUTH.get(env.AUTH.idFromName("global"));
@@ -363,10 +365,11 @@ export default {
           const email = (((JSON.parse(raw || "{}") as { email?: string }).email ?? "")).trim().toLowerCase();
           const resetUrl = `${url.origin}/?reset=${encodeURIComponent(body.token)}`;
           const mailed = await sendResetEmail(env, email, resetUrl);
-          // The emailed link still carries ?reset= — email links cannot
-          // avoid it — and the landing strips it from the address bar on
-          // arrival (handleAuthUrlParams). The no-mail code never does.
-          return json({ ok: true, mailSent: mailed, resetToken: mailed ? undefined : body.token });
+          // The emailed link carries ?reset= — email links cannot avoid
+          // it — and the landing strips it from the address bar on
+          // arrival (handleAuthUrlParams). The token never appears in
+          // this response, mailed or not.
+          return json({ ok: true, mailSent: mailed });
         }
         return json({ ok: true, mailSent: false });
       } catch (cause) {
@@ -375,6 +378,27 @@ export default {
       }
     }
     if (url.pathname.startsWith("/api/auth/") || url.pathname.startsWith("/api/projects") || url.pathname.startsWith("/api/user/")) {
+      // Public allowlist, default-deny. The AuthVault also serves
+      // internal-only routes that must never be reachable from outside:
+      // google-upsert issues a session for a supplied email (its only
+      // legitimate caller is the Google callback above, after the code
+      // exchange proved the address) and fetch-slot is called by the
+      // worker itself. Forwarding every /api/auth/* path let anyone
+      // POST {email} to google-upsert and receive a 30-day session
+      // cookie for that account. Only the routes the UI actually calls
+      // are forwarded; anything else under /api/auth/ is a 404, so a
+      // future internal route is private by default.
+      const PUBLIC_AUTH_ROUTES = new Set([
+        "/api/auth/register",
+        "/api/auth/login",
+        "/api/auth/me",
+        "/api/auth/logout",
+        "/api/auth/delete-account",
+        "/api/auth/reset",
+      ]);
+      if (url.pathname.startsWith("/api/auth/") && !PUBLIC_AUTH_ROUTES.has(url.pathname)) {
+        return json({ error: "not found" }, 404);
+      }
       // X-3: same-origin cookie sessions never preflight, so this answers
       // 204 with NO CORS headers — a cross-origin preflight fails closed
       // instead of receiving an `*` grant.

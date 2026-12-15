@@ -791,26 +791,21 @@ async function openForgotDialog(presetEmail = ""): Promise<void> {
         out.textContent = "Enter a valid email address — for example you@example.com";
         return;
       }
-      const res = await api<{ ok: true; mailSent?: boolean; resetToken?: string }>("/api/auth/forgot", {
+      const res = await api<{ ok: true; mailSent?: boolean }>("/api/auth/forgot", {
         method: "POST",
         body: JSON.stringify({ email }),
       });
       out.classList.add("obs-acct-ok");
       if (res.mailSent) {
         out.textContent = `Reset link sent to ${email} — check your inbox (and spam). It works once and expires in 30 minutes.`;
-      } else if (res.resetToken) {
-        // No mail provider on this deployment: open the reset form
-        // directly with the one-time code held in memory — X-3: it never
-        // enters a URL (no ?reset= link, nothing in history, referers or
-        // server logs). The code works once and expires in 30 minutes.
-        close();
-        void openResetDialog(res.resetToken);
-        return;
       } else {
-        // Uniform wording — never confirms whether the address exists. Points
-        // Google-only accounts at the Google button instead.
+        // Uniform wording — never confirms whether the address exists.
+        // The reset token is never returned to the requester (anyone can
+        // ask for anyone's email), so when mail is not configured there
+        // is no self-service reset; say so plainly. Points Google-only
+        // accounts at the Google button instead.
         out.textContent =
-          "If that email has an account, its reset link has been created. Signed up with Google? Just use “Continue with Google”.";
+          "If that email has an account, a reset link has been sent to it. Nothing arrived? This deployment may not have email configured — contact its owner. Signed up with Google? Just use “Continue with Google”.";
       }
       submit.style.display = "none";
       emailInput.parentElement!.style.display = "none";
