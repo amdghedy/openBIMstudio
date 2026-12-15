@@ -92,10 +92,14 @@ export interface DimRecord {
   p2: Pt;
   placement: Pt;
   /**
-   * Ordinate datum: "x" measures the feature's X coordinate from the
-   * drawing origin, "y" its Y coordinate. Set by DIMORDINATE from the
-   * leader endpoint (see ordinateAxis in cad-annotation.ts); always set
-   * for ordinate records.
+   * Which measurement a record carries. For ordinate it is the datum:
+   * "x" measures the feature's X coordinate from the drawing origin, "y"
+   * its Y coordinate (set by DIMORDINATE from the leader endpoint, see
+   * ordinateAxis in cad-annotation.ts; always set for ordinate records).
+   * For linear it is the direction picked by where the dimension line was
+   * placed: "x" = horizontal dim line measuring dx, "y" = vertical dim
+   * line measuring dy (see linearAxis). Unset on older records keeps the
+   * historical larger-delta rule.
    */
   axis?: "x" | "y";
 }
@@ -292,12 +296,37 @@ function stackToleranceLabels(entities: DxfEntity[], label: Exclude<DimLabel, st
   return [...entities.slice(0, i), ...texts, ...entities.slice(i + 1)];
 }
 
+/**
+ * Direction of a linear dimension, from where the third pick put the
+ * dimension line — the same rule AutoCAD's DIMLINEAR uses. A pointer that
+ * sits beyond the measured points vertically asks for a horizontal
+ * dimension line measuring dx; beyond them horizontally asks for a vertical
+ * one measuring dy. A pointer off both sides at once takes the larger
+ * offset relative to the span, so a diagonal drag still resolves.
+ */
+export function linearAxis(p1: Pt, p2: Pt, placement: Pt): "x" | "y" {
+  const loX = Math.min(p1.x, p2.x), hiX = Math.max(p1.x, p2.x);
+  const loY = Math.min(p1.y, p2.y), hiY = Math.max(p1.y, p2.y);
+  const beyondY = placement.y < loY || placement.y > hiY;
+  const beyondX = placement.x < loX || placement.x > hiX;
+  if (beyondY && !beyondX) return "x";
+  if (beyondX && !beyondY) return "y";
+  const midX = (p1.x + p2.x) / 2, midY = (p1.y + p2.y) / 2;
+  const spanX = Math.abs(p2.x - p1.x) || 1, spanY = Math.abs(p2.y - p1.y) || 1;
+  return Math.abs(placement.y - midY) / spanY >= Math.abs(placement.x - midX) / spanX ? "x" : "y";
+}
+
 /** Raw measurement of a record, mirroring the DIM* tool maths. */
 export function measureRecord(rec: Pick<DimRecord, "mode" | "p1" | "p2" | "placement" | "axis">): number {
   const dx = Math.abs(rec.p2.x - rec.p1.x);
   const dy = Math.abs(rec.p2.y - rec.p1.y);
   switch (rec.mode) {
     case "linear":
+      // A placed linear dimension carries the direction its dimension line
+      // was put in; records from before that was stored keep the historical
+      // larger-delta reading.
+      if (rec.axis === "x") return dx;
+      if (rec.axis === "y") return dy;
       return Math.max(dx, dy);
     case "ordinate":
       // Datum dimension: the feature's WCS coordinate from the origin.
@@ -365,6 +394,7 @@ export function buildDimEntities(rec: DimRecord, style: DimStyle, label: DimLabe
         second: rec.p2,
         placement: rec.placement,
         mode: rec.mode,
+        ...(rec.mode === "linear" && rec.axis ? { axis: rec.axis } : {}),
         extOffset: style.extOffset,
         extExtend: style.extExtend,
         textGap: style.textGap,
@@ -400,6 +430,9 @@ export function dimRecordOfDimension(e: Extract<DxfEntity, { type: "DIMENSION" }
         p1: { ...e.extOrigin1 },
         p2: { ...e.extOrigin2 },
         placement: { ...e.defPoint },
+        // Reopened linear dimensions recover their direction from the saved
+        // dimension-line location, so the reading survives the round trip.
+        ...(e.dimType === 0 ? { axis: linearAxis(e.extOrigin1, e.extOrigin2, e.defPoint) } : {}),
       };
     }
     case 3:

@@ -26,6 +26,8 @@ export function buildLinearDimension(args: {
   second: DimensionPoint;
   placement: DimensionPoint;
   mode: LinearDimensionMode;
+  /** Linear only: "x" draws a horizontal dimension line measuring dx, "y" a vertical one measuring dy. */
+  axis?: "x" | "y";
   layer: string;
   text: string;
   textHeight: number;
@@ -48,7 +50,11 @@ export function buildLinearDimension(args: {
 
   let q1: DimensionPoint, q2: DimensionPoint;
   if (mode === "linear") {
-    if (Math.abs(dx) >= Math.abs(dy)) {
+    // The direction comes from the pick that placed the dimension line when
+    // the record carries one (DIMLINEAR); older records keep the
+    // larger-delta rule they were drawn with.
+    const horizontal = args.axis ? args.axis === "x" : Math.abs(dx) >= Math.abs(dy);
+    if (horizontal) {
       q1 = { x: p1.x, y: placement.y };
       q2 = { x: p2.x, y: placement.y };
     } else {
