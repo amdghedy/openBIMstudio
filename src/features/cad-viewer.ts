@@ -804,7 +804,8 @@ export function cadZoomOption(option: string): CadZoomOption | null {
 /** What an option means at AutoCAD's "Select objects:" prompt. */
 export type CadSelectOption =
   | "add" | "remove" | "previous" | "last" | "all"
-  | "window" | "crossing" | "fence";
+  | "window" | "crossing" | "fence"
+  | "window-polygon" | "crossing-polygon";
 
 /**
  * The pick vocabulary AutoCAD accepts at "Select objects:". Typed at the prompt,
@@ -822,6 +823,8 @@ export function cadSelectOption(input: string): CadSelectOption | null {
   if (t === "W" || t === "WINDOW") return "window";
   if (t === "C" || t === "CROSSING") return "crossing";
   if (t === "F" || t === "FENCE") return "fence";
+  if (t === "WP" || t === "WINDOWPOLYGON") return "window-polygon";
+  if (t === "CP" || t === "CROSSINGPOLYGON") return "crossing-polygon";
   return null;
 }
 
@@ -5606,6 +5609,22 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   function finishFence(): void {
     const fencePts = [...pts];
     pts = [];
+    // WP/CP reuse this point collection: the points are a closed polygon and the
+    // selection is by containment (window) or by touch (crossing).
+    const polyMode = selectPolyMode;
+    selectPolyMode = null;
+    if (polyMode && fencePts.length >= 3 && idx) {
+      const ids = Sel11.selectByLasso(idx, ents, fencePts, polyMode, pickable);
+      setSel(ids);
+      logCmd(
+        polyMode === "window"
+          ? `Window polygon selected ${ids.length} object(s) (fully inside)`
+          : `Crossing polygon selected ${ids.length} object(s) (any touch)`,
+      );
+      setTool("select");
+      logCmd("Command: *Complete*");
+      return;
+    }
     if (fencePts.length >= 2 && idx) {
       const ids = Sel11.selectByFence(idx, ents, fencePts, pickable, 8 / view.scale);
       setSel(ids);
@@ -5846,6 +5865,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   let selectAddMode = true;
   /** A typed W/C at the Select objects prompt forces the next band's mode. */
   let selectBandMode: "window" | "crossing" | null = null;
+  /**
+   * WP / CP at the Select objects prompt: the fence point collection becomes a
+   * closed polygon, and the selection is by containment instead of by crossing.
+   */
+  let selectPolyMode: "window" | "crossing" | null = null;
 
   /**
    * AutoCAD's Select objects grammar, typed at the prompt.
@@ -5862,6 +5886,15 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (!inModSelect && !inToolSelect) return false;
     const what = cadSelectOption(raw);
     if (!what) return false;
+    if (what === "window-polygon" || what === "crossing-polygon") {
+      selectPolyMode = what === "window-polygon" ? "window" : "crossing";
+      selectBandMode = null;
+      setTool("fence");
+      logCmd(
+        `${what === "window-polygon" ? "WP" : "CP"}: pick polygon points, Enter to close (Esc cancels).`,
+      );
+      return true;
+    }
     if (inToolSelect && (what === "window" || what === "crossing" || what === "fence")) {
       logCmd(`${what === "fence" ? "FENCE" : what.toUpperCase()}: drag the ${what} on the drawing, or press Enter to finish the selection first.`, true);
       return true;
@@ -10523,6 +10556,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       case "chain":
         return n === 0 ? "Specify first point:" : "Specify next point or [Undo]:";
       case "fence":
+        if (selectPolyMode) {
+          return n === 0
+            ? `Specify first polygon point (${selectPolyMode === "window" ? "WP" : "CP"}):`
+            : "Specify next polygon point or [Enter to close]:";
+        }
         return n === 0 ? "Specify first fence point:" : "Specify next fence point or [Enter to finish]:";
       case "lasso":
         return "Press and drag to draw the lasso loop:";
@@ -12534,6 +12572,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     offsetEntity = -1;
     offDist = null;
     pts = [];
+    selectPolyMode = null;
     // A8: Esc also leaves the active viewport and cancels a PLOT Window pick.
     activeViewport = null;
     plotWindowPick = false;

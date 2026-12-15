@@ -44,7 +44,7 @@ user-visible, proved on the live build. Those rows are the work queue.
 | Command | What AutoCAD does | What is missing in ours |
 |---|---|---|
 | DIMSTYLE | Creates and modifies dimension styles | Dimension style editing is limited to the style manager; AutoCAD's per-family overrides, annotative scale, and the -DIMSTYLE command-line form are absent. |
-| ERASE | Removes objects from a drawing | Selection erase only; the 'E - found' log line is the whole flow. AutoCAD reports selected/found counts per pick and supports the -ERASE window/crossing/polygon selection grammar. |
+| ERASE | Removes objects from a drawing | Selection erase only; the 'E - found' log line is the whole flow. AutoCAD reports selected/found counts per pick. The pick grammar at "Select objects:" now matches: A/R add and remove, P previous, L last, ALL, W window, C crossing, F fence, WP window polygon and CP crossing polygon. |
 | HATCH | Fills a specified boundary with a pattern | Solid and pattern fills exist; AutoCAD's gradient, boundary island detection, associativity and HATCHEDIT are absent. |
 | LAYER | Manages layers and layer properties | Layer manager panel exists with on/off, freeze, lock, colour, linetype, lineweight, plot. AutoCAD's LAYER dialog also carries description, transparency, VP freeze per viewport, and the -LAYER command-line form is not accepted. |
 | LINE | Creates straight line segments | Segments and close/undo exist; AutoCAD's A (arc), L (length), W (width) options at the next-point prompt are not offered. |
