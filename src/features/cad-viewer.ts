@@ -14758,10 +14758,33 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       return;
     }
     if (cmd === "OSNAP") {
-      snapOn = !snapOn;
+      // AutoCAD's -OSNAP takes a mode list ("OSNAP END,MID,CEN"), "NONE" or
+      // "ALL". Bare OSNAP keeps the historical toggle, and ON/OFF say it out loud.
+      const arg = (parts.slice(1).join(" ") ?? "").trim();
+      const argUp = arg.toUpperCase();
+      if (arg === "?" || argUp === "MODES") {
+        const on = [...snapModes];
+        logCmd(`OSNAP: ${snapOn ? "ON" : "OFF"} — ${on.length ? on.join(", ") : "no modes"}`);
+        return;
+      }
+      if (!arg || argUp === "ON" || argUp === "OFF") {
+        snapOn = argUp === "ON" ? true : argUp === "OFF" ? false : !snapOn;
+        updateStatus();
+        draw();
+        logCmd(`OSNAP: <${snapOn ? "ON" : "OFF"}>`);
+        return;
+      }
+      const modes = M.parseSnapModeList(arg);
+      if (!modes) {
+        logCmd(`OSNAP: "${arg}" is not a snap mode — use END, MID, CEN, NOD, QUA, INT, EXT, INS, PER, TAN, NEA, APP, PAR, GCEN, NONE or ALL.`);
+        return;
+      }
+      snapModes.clear();
+      for (const k of modes) snapModes.add(k);
+      snapOn = true;
       updateStatus();
       draw();
-      logCmd(`OSNAP: <${snapOn ? "ON" : "OFF"}>`);
+      logCmd(`OSNAP: ${modes.length ? modes.join(", ") : "none"} (object snapping ON)`);
       return;
     }
     if (cmd === "POLAR") {
