@@ -3,6 +3,7 @@
  * Pure TypeScript - no native deps.
  */
 
+import { readDxfDimTolerance } from "./dxf-dimstyle-tolerance";
 import type { DxfDimStyle, DxfDocument, DxfEntity, DxfLayer, DxfLayout, DxfPoint, DxfViewport } from "./dxf-types";
 import { ensureLinetypes, fontDxfFile, isTrueTypeFont, lineweightToDxf, linetypesInUse } from "./cad-styles";
 import { PAPER_MM, TEXT_LINE_PITCH } from "../cad-viewer/viewer-math";
@@ -793,6 +794,13 @@ function dimstyleTable(styles: Record<string, DxfDimStyle>): string {
     if (st.arrowSize != null) s += pair(41, st.arrowSize);
     if (st.extOffset != null) s += pair(42, st.extOffset);
     if (st.extExtend != null) s += pair(44, st.extExtend);
+    const tolerance = readDxfDimTolerance(st);
+    if (tolerance) {
+      s += pair(47, tolerance.upper);
+      s += pair(48, tolerance.mode === "symmetrical" ? tolerance.upper : tolerance.lower);
+      s += pair(71, tolerance.mode === "symmetrical" || tolerance.mode === "deviation" ? 1 : 0);
+      s += pair(72, tolerance.mode === "limits" ? 1 : 0);
+    }
     if (st.textHeight != null) s += pair(140, st.textHeight);
     if (st.textGap != null) s += pair(147, st.textGap);
     if (st.decimals != null) s += pair(271, st.decimals);

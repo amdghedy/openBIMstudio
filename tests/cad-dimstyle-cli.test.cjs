@@ -106,5 +106,28 @@ t("DIMEXO, DIMEXE and DIMGAP distinguish zero, AUTO and invalid input", () => {
   assert.ok(lines.some(l => /exo 0, exe auto, gap auto/.test(l)));
 });
 
+t("DIMTOL and DIMLIM select display, and DIMTP/DIMTM retain signed values", () => {
+  const {style, set, list, lines} = commandHarness();
+  set("DIMTP", "0.2"); set("DIMTM", "0.2"); set("DIMTOL", "1");
+  assert.strictEqual(style.tolerance.mode, "symmetrical");
+  set("DIMTM", "-0.1");
+  assert.strictEqual(style.tolerance.mode, "deviation");
+  assert.strictEqual(style.tolerance.lower, -0.1);
+  set("DIMLIM", "ON");
+  assert.strictEqual(style.tolerance.mode, "limits");
+  list();
+  assert.ok(lines.some(l => /tol limits, upper 0.2, lower -0.1/.test(l)));
+  set("DIMTOL", "OFF");
+  assert.strictEqual(style.tolerance.mode, "limits", "disabling tolerances does not disable limits");
+  set("DIMLIM", "0");
+  assert.strictEqual(style.tolerance.mode, "none");
+  set("DIMTP", "NaN");
+  assert.strictEqual(style.tolerance.upper, 0.2);
+  assert.match(lines.at(-1), /enter a signed number/);
+  set("TOL", "SYMMETRICAL");
+  assert.strictEqual(style.tolerance.mode, "symmetrical");
+  assert.strictEqual(style.tolerance.lower, 0.2);
+});
+
 console.log(`cad-dimstyle-cli: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
