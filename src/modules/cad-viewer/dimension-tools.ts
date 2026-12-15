@@ -1,7 +1,7 @@
 /**
  * Persistent 2D CAD dimension geometry.
  *
- * Dimensions are committed as ordinary DXF LINE + TEXT entities so they remain
+ * Dimensions are committed as ordinary DXF geometry and TEXT entities so they remain
  * visible, selectable, undoable, and exportable in DXF/DWG workflows that do
  * not preserve application-specific annotation objects.
  */
@@ -30,6 +30,14 @@ export function buildLinearDimension(args: {
   text: string;
   textHeight: number;
   arrowSize?: number;
+  /** Arrowhead form (DIMBLK family); default tick, the look every existing dimension has. */
+  arrowType?: ArrowType;
+  /** DIMEXO — gap between the measured point and the start of its extension line. */
+  extOffset?: number;
+  /** DIMEXE — how far an extension line runs past the dimension line. */
+  extExtend?: number;
+  /** DIMGAP — gap between the dimension line and its text. */
+  textGap?: number;
   /** Group id — when set, every emitted entity carries meta {dimId, role}. */
   dimId?: string;
 }): DxfEntity[] {
@@ -63,25 +71,38 @@ export function buildLinearDimension(args: {
   const offset = (placement.x - p1.x) * nx + (placement.y - p1.y) * ny;
   const sign = offset >= 0 ? 1 : -1;
   const arrow = Math.max(args.arrowSize ?? textHeight * 2.5, textHeight);
-  const ext = Math.max(textHeight * 0.6, arrow * 0.18);
+  const arrowType = resolveArrowType(args.arrowType);
+  // DIMEXE: the extension past the dimension line. Unset keeps the historical
+  // derivation so no existing dimension changes shape.
+  const ext = Math.max(0, args.extExtend ?? Math.max(textHeight * 0.6, arrow * 0.18));
+  const extOffset = Math.max(0, args.extOffset ?? 0);
   const out: DxfEntity[] = [];
+
+  // DIMEXO: start each extension line `extOffset` away from the measured point
+  // instead of on it (AutoCAD's clearance from the object).
+  const startOf = (p: DimensionPoint, end: DimensionPoint): DimensionPoint => {
+    if (extOffset <= 0) return p;
+    const ex = end.x - p.x, ey = end.y - p.y;
+    const len = Math.hypot(ex, ey);
+    if (len <= extOffset) return p;
+    return { x: p.x + (ex / len) * extOffset, y: p.y + (ey / len) * extOffset };
+  };
 
   const e1 = { x: q1.x + nx * sign * ext, y: q1.y + ny * sign * ext };
   const e2 = { x: q2.x + nx * sign * ext, y: q2.y + ny * sign * ext };
-  if (Math.hypot(e1.x - p1.x, e1.y - p1.y) > 1e-9) out.push(lineTagged(layer, p1, e1, dimId, "ext"));
-  if (Math.hypot(e2.x - p2.x, e2.y - p2.y) > 1e-9) out.push(lineTagged(layer, p2, e2, dimId, "ext"));
+  const s1 = startOf(p1, e1), s2 = startOf(p2, e2);
+  if (Math.hypot(e1.x - s1.x, e1.y - s1.y) > 1e-9) out.push(lineTagged(layer, s1, e1, dimId, "ext"));
+  if (Math.hypot(e2.x - s2.x, e2.y - s2.y) > 1e-9) out.push(lineTagged(layer, s2, e2, dimId, "ext"));
   out.push(lineTagged(layer, q1, q2, dimId, "dimline"));
 
-  // Closed-looking architectural ticks: two strokes at each measured endpoint.
+  // Arrowheads at the measured ends, in the style's form (tick by default).
   for (const [tip, direction] of [[q1, 1], [q2, -1]] as Array<[DimensionPoint, number]>) {
-    const bx = tip.x + ux * arrow * direction;
-    const by = tip.y + uy * arrow * direction;
-    const half = arrow * 0.32;
-    out.push(lineTagged(layer, tip, { x: bx + nx * half, y: by + ny * half }, dimId, "arrow"));
-    out.push(lineTagged(layer, tip, { x: bx - nx * half, y: by - ny * half }, dimId, "arrow"));
+    out.push(...arrowAt(layer, tip, ux, uy, arrow, dimId, direction, arrowType));
   }
 
-  const mid = { x: (q1.x + q2.x) / 2 + nx * sign * textHeight * 0.8, y: (q1.y + q2.y) / 2 + ny * sign * textHeight * 0.8 };
+  // DIMGAP: the text sits this far off the dimension line (unset = historical).
+  const gap = Math.max(0, args.textGap ?? textHeight * 0.8);
+  const mid = { x: (q1.x + q2.x) / 2 + nx * sign * gap, y: (q1.y + q2.y) / 2 + ny * sign * gap };
   let rotation = Math.atan2(uy, ux) * 180 / Math.PI;
   if (rotation > 90) rotation -= 180;
   if (rotation < -90) rotation += 180;
@@ -95,32 +116,60 @@ export function buildLinearDimension(args: {
 
 /* ── Radial / diameter / angular / arc-length / center-mark dimensions ──
  * These builders mirror buildLinearDimension's entity contract: ordinary
- * DXF LINE + TEXT entities tagged with meta {dimId, role} so the dimension
+ * DXF geometry and TEXT entities tagged with meta {dimId, role} so the dimension
  * stays selectable, undoable, exportable and rebuildable from its record. */
 
-/**
- * One architectural tick at `tip` matching buildLinearDimension's idiom: two
- * strokes from the tip running `dir` along the dimension line (inward) plus a
- * perpendicular half-stroke, forming the closed arrowhead look.
- * `dir` = -1 when the line runs outward from the tip toward the geometry.
- */
-function tickAt(
+/** The supported DIMBLK arrowhead forms. Tick retains the legacy drawing. */
+export const ARROW_TYPES = ["tick", "arrow", "dot", "open", "closed-blank", "none"] as const;
+export type ArrowType = typeof ARROW_TYPES[number];
+
+/** Resolves an arrow form, defaulting to the legacy tick. */
+export function resolveArrowType(t?: ArrowType): ArrowType {
+  return t && ARROW_TYPES.includes(t) ? t : "tick";
+}
+
+/** Retain fills through the existing DXF solid hatch path. */
+function filledArrow(layer: string, points: DimensionPoint[], dimId?: string): DxfEntity {
+  return {
+    type: "LWPOLYLINE", layer, points, closed: true,
+    hatch: { solid: true, pattern: "SOLID", loops: [points] },
+    ...(dimId ? { meta: { dimId, role: "arrow" as const } } : {}),
+  };
+}
+
+/** `dir` points from the tip toward the arrow base along the dimension line. */
+function arrowAt(
   layer: string,
   tip: DimensionPoint,
   ux: number,
   uy: number,
   arrow: number,
   dimId: string | undefined,
-  dir = 1,
+  dir: number,
+  requestedType?: ArrowType,
 ): DxfEntity[] {
-  const half = arrow * 0.32;
+  const type = resolveArrowType(requestedType);
+  if (type === "none" || !(arrow > 0)) return [];
+  if (type === "dot") {
+    const radius = arrow * 0.15;
+    // Solid HATCH uses polyline loops. A 32-sided loop reads as a circle
+    // at dimension scale without needing a new entity or file field.
+    const circle = Array.from({ length: 32 }, (_, i) => {
+      const theta = i * 2 * Math.PI / 32;
+      return { x: tip.x + radius * Math.cos(theta), y: tip.y + radius * Math.sin(theta) };
+    });
+    return [filledArrow(layer, circle, dimId)];
+  }
   const nx = -uy, ny = ux;
   const bx = tip.x + ux * arrow * dir;
   const by = tip.y + uy * arrow * dir;
-  return [
-    lineTagged(layer, tip, { x: bx + nx * half, y: by + ny * half }, dimId, "arrow"),
-    lineTagged(layer, tip, { x: bx - nx * half, y: by - ny * half }, dimId, "arrow"),
-  ];
+  const half = arrow * (type === "tick" ? 0.32 : 0.17);
+  const b1 = { x: bx + nx * half, y: by + ny * half };
+  const b2 = { x: bx - nx * half, y: by - ny * half };
+  if (type === "arrow") return [filledArrow(layer, [tip, b1, b2], dimId)];
+  const strokes = [lineTagged(layer, tip, b1, dimId, "arrow"), lineTagged(layer, tip, b2, dimId, "arrow")];
+  if (type === "closed-blank") strokes.push(lineTagged(layer, b1, b2, dimId, "arrow"));
+  return strokes;
 }
 
 /**
@@ -140,6 +189,8 @@ export function buildOrdinateDimension(args: {
   text: string;
   textHeight: number;
   arrowSize?: number;
+  /** Arrowhead form; default tick. */
+  arrowType?: ArrowType;
   dimId?: string;
 }): DxfEntity[] {
   const { feature, leaderEnd, axis, layer, text, textHeight, dimId } = args;
@@ -167,7 +218,7 @@ export function buildOrdinateDimension(args: {
     : { x: leaderEnd.x + s * over, y: feature.y };
   const out: DxfEntity[] = [lineTagged(layer, dimStart, dimEnd, dimId, "dimline")];
   out.push(lineTagged(layer, extStart, extEnd, dimId, "ext"));
-  out.push(...tickAt(layer, dimStart, isX ? t : 0, isX ? 0 : t, arrow, dimId, 1));
+  out.push(...arrowAt(layer, dimStart, isX ? t : 0, isX ? 0 : t, arrow, dimId, 1, args.arrowType));
   const textPos: DimensionPoint = isX
     ? { x: dimEnd.x + t * textHeight * 0.25, y: leaderEnd.y }
     : { x: leaderEnd.x, y: dimEnd.y + t * textHeight * 0.25 };
@@ -187,6 +238,8 @@ export function buildRadialDimension(args: {
   text: string;
   textHeight: number;
   arrowSize?: number;
+  /** Arrowhead form; default tick. */
+  arrowType?: ArrowType;
   dimId?: string;
 }): DxfEntity[] {
   const { center, edge, layer, text, textHeight, dimId } = args;
@@ -196,7 +249,7 @@ export function buildRadialDimension(args: {
   const nx = -uy, ny = ux;
   const arrow = Math.max(args.arrowSize ?? textHeight * 2.5, textHeight);
   const out: DxfEntity[] = [lineTagged(layer, center, edge, dimId, "dimline")];
-  out.push(...tickAt(layer, edge, ux, uy, arrow, dimId, -1));
+  out.push(...arrowAt(layer, edge, ux, uy, arrow, dimId, -1, args.arrowType));
   const mid = { x: (center.x + edge.x) / 2 + nx * textHeight * 0.8, y: (center.y + edge.y) / 2 + ny * textHeight * 0.8 };
   let rotation = Math.atan2(uy, ux) * 180 / Math.PI;
   if (rotation > 90) rotation -= 180;
@@ -217,6 +270,8 @@ export function buildDiameterDimension(args: {
   text: string;
   textHeight: number;
   arrowSize?: number;
+  /** Arrowhead form; default tick. */
+  arrowType?: ArrowType;
   dimId?: string;
 }): DxfEntity[] {
   const { center, edge, layer, text, textHeight, dimId } = args;
@@ -227,8 +282,8 @@ export function buildDiameterDimension(args: {
   const far = { x: center.x - ux * r, y: center.y - uy * r };
   const arrow = Math.max(args.arrowSize ?? textHeight * 2.5, textHeight);
   const out: DxfEntity[] = [lineTagged(layer, edge, far, dimId, "dimline")];
-  out.push(...tickAt(layer, edge, ux, uy, arrow, dimId, -1));
-  out.push(...tickAt(layer, far, ux, uy, arrow, dimId, 1));
+  out.push(...arrowAt(layer, edge, ux, uy, arrow, dimId, -1, args.arrowType));
+  out.push(...arrowAt(layer, far, ux, uy, arrow, dimId, 1, args.arrowType));
   const mid = { x: center.x + nx * textHeight * 0.8, y: center.y + ny * textHeight * 0.8 };
   let rotation = Math.atan2(ux, uy) * 180 / Math.PI;
   if (rotation > 90) rotation -= 180;
@@ -254,6 +309,8 @@ export function buildAngularDimension(args: {
   text: string;
   textHeight: number;
   arrowSize?: number;
+  /** Arrowhead form; default tick. */
+  arrowType?: ArrowType;
   dimId?: string;
   segments?: number;
 }): DxfEntity[] {
@@ -281,7 +338,7 @@ export function buildAngularDimension(args: {
   for (const [ang, dir] of [[startAng, 1], [startAng + sweep, -1]] as Array<[number, number]>) {
     const tip = { x: vertex.x + r * Math.cos(ang), y: vertex.y + r * Math.sin(ang) };
     const tx = -Math.sin(ang), ty = Math.cos(ang);
-    out.push(...tickAt(layer, tip, tx, ty, arrow, dimId, dir));
+    out.push(...arrowAt(layer, tip, tx, ty, arrow, dimId, dir, args.arrowType));
   }
   const midAng = startAng + sweep / 2;
   const mid = {
@@ -308,6 +365,8 @@ export function buildArcLengthDimension(args: {
   text: string;
   textHeight: number;
   arrowSize?: number;
+  /** Arrowhead form; default tick. */
+  arrowType?: ArrowType;
   dimId?: string;
   segments?: number;
 }): DxfEntity[] {
@@ -332,7 +391,7 @@ export function buildArcLengthDimension(args: {
   for (const [ang, dir] of [[startAng, 1], [startAng + sweep, -1]] as Array<[number, number]>) {
     const tip = { x: center.x + r * Math.cos(ang), y: center.y + r * Math.sin(ang) };
     const tx = -Math.sin(ang), ty = Math.cos(ang);
-    out.push(...tickAt(layer, tip, tx, ty, arrow, dimId, dir));
+    out.push(...arrowAt(layer, tip, tx, ty, arrow, dimId, dir, args.arrowType));
   }
   const midAng = startAng + sweep / 2;
   const mid = {

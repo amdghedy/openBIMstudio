@@ -31,6 +31,7 @@ import {
   buildArcLengthDimension,
   buildCenterMark,
   buildOrdinateDimension,
+  type ArrowType,
   type LinearDimensionMode,
 } from "./dimension-tools";
 
@@ -54,6 +55,16 @@ export interface DimStyle {
   linearScale: number;
   /** ACI colour override for the whole dimension; undefined = BYLAYER. */
   colorAci?: number;
+  /**
+   * DIMBLK form. Unset keeps the legacy tick so existing drawings retain their look.
+   */
+  arrowType?: ArrowType;
+  /** DIMEXO — clearance between the measured point and its extension line (unset = touching, the historical look). */
+  extOffset?: number;
+  /** DIMEXE — how far an extension line runs past the dimension line (unset = derived from text height and arrow size). */
+  extExtend?: number;
+  /** DIMGAP — gap between the dimension line and its text (unset = 0.8 × text height, the historical look). */
+  textGap?: number;
 }
 
 export interface DimRecord {
@@ -181,13 +192,14 @@ export function measureRecord(rec: Pick<DimRecord, "mode" | "p1" | "p2" | "place
   }
 }
 
-/** Builds the tagged LINE/TEXT entities for a record under a style. */
+/** Builds the tagged drawing entities for a record under a style. */
 export function buildDimEntities(rec: DimRecord, style: DimStyle, text: string): DxfEntity[] {
   const common = {
     layer: rec.layer,
     text,
     textHeight: Math.max(1e-6, style.textHeight),
     arrowSize: style.arrowSize > 0 ? style.arrowSize : undefined,
+    arrowType: style.arrowType,
     dimId: rec.id,
   };
   let built: DxfEntity[];
@@ -216,6 +228,9 @@ export function buildDimEntities(rec: DimRecord, style: DimStyle, text: string):
         second: rec.p2,
         placement: rec.placement,
         mode: rec.mode,
+        extOffset: style.extOffset,
+        extExtend: style.extExtend,
+        textGap: style.textGap,
         ...common,
       });
   }
