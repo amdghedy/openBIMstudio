@@ -47,7 +47,55 @@ export type CadSnapOverrideKind =
   | "midpoint"
   | "center"
   | "intersection"
-  | "nearest";
+  | "nearest"
+  | "quadrant"
+  | "node"
+  | "insertion"
+  | "extension"
+  | "perpendicular"
+  | "tangent"
+  | "parallel"
+  | "apparent"
+  | "geometric-center";
+
+/**
+ * AutoCAD's typed name for each override, which is how the drawing editor arms
+ * one from the command line while a tool is waiting for a point.
+ */
+export const CAD_SNAP_OVERRIDE_NAMES: Readonly<Record<CadSnapOverrideKind, string>> = {
+  endpoint: "END",
+  midpoint: "MID",
+  center: "CEN",
+  intersection: "INT",
+  nearest: "NEA",
+  quadrant: "QUA",
+  node: "NOD",
+  insertion: "INS",
+  extension: "EXT",
+  perpendicular: "PER",
+  tangent: "TAN",
+  parallel: "PAR",
+  apparent: "APP",
+  "geometric-center": "GCEN",
+};
+
+const CAD_SNAP_OVERRIDE_NAME_LOOKUP: Readonly<Record<string, CadSnapOverrideKind>> =
+  Object.fromEntries(
+    Object.entries(CAD_SNAP_OVERRIDE_NAMES).flatMap(([kind, name]) => [
+      [name.toLowerCase(), kind as CadSnapOverrideKind],
+      [kind, kind as CadSnapOverrideKind],
+    ]),
+  ) as Record<string, CadSnapOverrideKind>;
+
+/**
+ * The override a typed word names, or null. Callers must gate this on a
+ * drafting tool being active: at the command prompt the same words are
+ * commands (PARALLEL, TANGENT, EXTRUDE all answer to PAR, TAN, EXT).
+ */
+export function cadSnapOverrideByName(word: string): CadSnapOverrideKind | null {
+  const t = String(word ?? "").trim().toLowerCase();
+  return t ? CAD_SNAP_OVERRIDE_NAME_LOOKUP[t] ?? null : null;
+}
 
 export interface CadSnapOverrideEntry {
   readonly kind: CadSnapOverrideKind;
@@ -95,9 +143,27 @@ export const OMITTED_OVERRIDE_KEYS: readonly OmittedOverrideKey[] = [
   { keys: "sv", label: "Vertex", reason: "no vertex snap kind in the CAD snapper (polyline vertices surface as endpoints)" },
 ];
 
+/** Display label for every override, including the name-armed ones. */
+export const CAD_SNAP_OVERRIDE_LABELS: Readonly<Record<CadSnapOverrideKind, string>> = {
+  endpoint: "Endpoint",
+  midpoint: "Midpoint",
+  center: "Center",
+  intersection: "Intersection",
+  nearest: "Nearest",
+  quadrant: "Quadrant",
+  node: "Node",
+  insertion: "Insertion",
+  extension: "Extension",
+  perpendicular: "Perpendicular",
+  tangent: "Tangent",
+  parallel: "Parallel",
+  apparent: "Apparent Intersection",
+  "geometric-center": "Geometric Center",
+};
+
 export function cadSnapOverrideLabel(kind: CadSnapOverrideKind): string {
   const entry = CAD_SNAP_OVERRIDE_ENTRIES.find((e) => e.kind === kind);
-  return entry ? entry.label : kind;
+  return entry ? entry.label : CAD_SNAP_OVERRIDE_LABELS[kind] ?? kind;
 }
 
 /**

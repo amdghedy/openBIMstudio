@@ -195,6 +195,7 @@
     "test:cad-open-saved-zoom": "node tests/cad-open-saved-zoom.test.cjs",
     "test:cad-group-pick": "node tests/cad-group-pick.test.cjs", "test:cad-select-polygon": "node tests/cad-select-polygon.test.cjs", "test:cad-select-grammar": "node tests/cad-select-grammar.test.cjs",
     "test:cad-osnap-list": "node tests/cad-osnap-list.test.cjs", "test:cad-select-polygon": "node tests/cad-select-polygon.test.cjs", "test:cad-select-grammar": "node tests/cad-select-grammar.test.cjs",
+    "test:cad-snap-override-names": "node tests/cad-snap-override-names.test.cjs", "test:cad-osnap-list": "node tests/cad-osnap-list.test.cjs", "test:cad-select-polygon": "node tests/cad-select-polygon.test.cjs", "test:cad-select-grammar": "node tests/cad-select-grammar.test.cjs",
     "test:home-command-line": "node tests/home-command-line.test.cjs",
     "test:sheet-furniture": "node tests/sheet-furniture.test.cjs",
     "test:documentation-2d": "node tests/documentation-2d.test.cjs",
