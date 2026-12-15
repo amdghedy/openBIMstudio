@@ -58,6 +58,12 @@ user-visible, proved on the live build. Those rows are the work queue.
 | -PLOT | Plots or exports to PDF without the Plot dialog | Plot/print pipeline exists for sheets; AutoCAD's page setup per layout, plot styles (CTB/STB), and PUBLISH batch plotting are absent. |
 | -DIMSTYLE | Dimension style management from the command line | Dimension style editing is limited to the style manager; AutoCAD's per-family overrides, annotative scale, and the -DIMSTYLE command-line form are absent. |
 
+## File reopen parity
+
+| Workflow | What still differs |
+|---|---|
+| DXF DIMSTYLE round-trip | The DXF reader parses the named style table, but the Dimension Style Manager initializes from built-in styles instead of loading the drawing's styles. Verify separately that a saved dimension still looks the same and that its named style and values are editable after close and reopen. |
+
 ## Missing
 
 | Command | What AutoCAD does | Scriptable in AutoCAD |
