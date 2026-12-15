@@ -5869,20 +5869,20 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (what === "add") { selectAddMode = true; logCmd("Add mode — click objects, or type W/C/F/P/L/ALL."); return true; }
     if (what === "remove") { selectAddMode = false; logCmd("Remove mode — click objects to take them out of the selection."); return true; }
     if (what === "previous") {
-      if (restorePreviousSelection()) logCmd(`${sel.size} found`);
+      if (restorePreviousSelection()) logCmd(`${sel.size} ${domT("found")}`);
       else logCmd("No previous selection.");
       return true;
     }
     if (what === "last") {
       const i = ents.length - 1;
-      if (i >= 0 && pickable(ents[i])) { setSel([i], selectAddMode); logCmd("1 found"); }
-      else logCmd("0 found");
+      if (i >= 0 && pickable(ents[i])) { setSel([i], selectAddMode); logCmd(domT("1 found")); }
+      else logCmd(domT("0 found"));
       return true;
     }
     if (what === "all") {
       const ids = ents.map((_, i) => i).filter((i) => pickable(ents[i]));
       setSel(ids, selectAddMode);
-      logCmd(`${ids.length} found`);
+      logCmd(`${ids.length} ${domT("found")}`);
       return true;
     }
     if (what === "window" || what === "crossing") {
