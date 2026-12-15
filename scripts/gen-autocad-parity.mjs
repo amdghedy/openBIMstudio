@@ -92,7 +92,7 @@ user-visible, proved on the live build. Those rows are the work queue.
 ## Ten widest user-visible gaps
 
 1. **ZOOM options** - every option AutoCAD's ZOOM prompt takes is now accepted, including Center, Object, Scale with Reference and Dynamic. The one gesture that still differs: our Dynamic resizes by dragging vertically, where AutoCAD drags the view box by its corner.
-2. **Selection grammar** - window, crossing, fence, polygon, previous, last, add/remove are not accepted at "Select objects:"; AutoCAD's whole pick vocabulary is missing.
+2. **Selection grammar** - W (window), C (crossing), F (fence), P (previous), L (last), ALL, A (add) and R (remove) are now accepted at "Select objects:" and are never dispatched as commands. Still missing: the polygonal forms WP and CP, and GROUP (G).
 3. **GRIP editing** - no multi-grip stretch with the spacebar cycle; AutoCAD's grip menu (stretch, move, rotate, scale, mirror) is absent.
 4. **Object snap set** - endpoint, midpoint, center, node, quadrant, intersection, extension, insertion, perpendicular, tangent, nearest, apparent intersection are not all present or switchable per pick.
 5. **DIMSTYLE** - no per-family overrides, no annotative scale, no -DIMSTYLE command-line form.

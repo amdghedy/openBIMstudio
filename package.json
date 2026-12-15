@@ -193,6 +193,7 @@
     "test:vg-category-cut": "node tests/vg-category-cut.test.cjs",
     "test:cad-open-view-fallback": "node tests/cad-open-view-fallback.test.cjs",
     "test:cad-open-saved-zoom": "node tests/cad-open-saved-zoom.test.cjs",
+    "test:cad-select-grammar": "node tests/cad-select-grammar.test.cjs",
     "test:sheet-furniture": "node tests/sheet-furniture.test.cjs",
     "test:documentation-2d": "node tests/documentation-2d.test.cjs",
     "test:view-templates": "node tests/view-templates.test.cjs",

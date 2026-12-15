@@ -801,6 +801,30 @@ export function cadZoomOption(option: string): CadZoomOption | null {
  * Returns null when the text is not a factor, so the caller can fall through to
  * the option table and then to "not an option here".
  */
+/** What an option means at AutoCAD's "Select objects:" prompt. */
+export type CadSelectOption =
+  | "add" | "remove" | "previous" | "last" | "all"
+  | "window" | "crossing" | "fence";
+
+/**
+ * The pick vocabulary AutoCAD accepts at "Select objects:". Typed at the prompt,
+ * these letters select; they must never be dispatched as commands (R is REDO,
+ * A is ARC, L is LINE, C is CIRCLE, W is WBLOCK, F is FILLET - typing one at a
+ * prompt used to start that command).
+ */
+export function cadSelectOption(input: string): CadSelectOption | null {
+  const t = String(input ?? "").trim().toUpperCase();
+  if (t === "A" || t === "ADD") return "add";
+  if (t === "R" || t === "REMOVE") return "remove";
+  if (t === "P" || t === "PREVIOUS") return "previous";
+  if (t === "L" || t === "LAST") return "last";
+  if (t === "ALL") return "all";
+  if (t === "W" || t === "WINDOW") return "window";
+  if (t === "C" || t === "CROSSING") return "crossing";
+  if (t === "F" || t === "FENCE") return "fence";
+  return null;
+}
+
 export function cadZoomScaleFactor(option: string): number | null {
   const m = String(option ?? "").trim().toUpperCase().match(/^([0-9]*\.?[0-9]+)\s*X?P?$/);
   if (!m) return null;
@@ -5814,6 +5838,62 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
             .map((i) => ents[i])
             .filter((e): e is DxfEntity => !!e)
       : [];
+
+  /** Tools that prompt "Select objects:" from the tool itself, not from `mod`. */
+  const SELECT_STAGE_TOOLS: ReadonlySet<string> = new Set(["erase", "join", "confix"]);
+
+  /** True while the Select objects prompt is adding; false in Remove mode. */
+  let selectAddMode = true;
+  /** A typed W/C at the Select objects prompt forces the next band's mode. */
+  let selectBandMode: "window" | "crossing" | null = null;
+
+  /**
+   * AutoCAD's Select objects grammar, typed at the prompt.
+   *
+   * The letters are pick options, not commands: R is REDO, A is ARC, L is LINE,
+   * C is CIRCLE, W is WBLOCK and F is FILLET everywhere else, so a line typed at
+   * this prompt must be consumed here and never dispatched.
+   */
+  function consumeSelectStageInput(raw: string): boolean {
+    // The modify tools keep their select stage in `mod`; the pick tools (ERASE,
+    // JOIN, FIX) prompt from the tool itself. Both are Select objects prompts.
+    const inModSelect = !!mod && mod.stage === "select";
+    const inToolSelect = !mod && SELECT_STAGE_TOOLS.has(tool as string);
+    if (!inModSelect && !inToolSelect) return false;
+    const what = cadSelectOption(raw);
+    if (!what) return false;
+    if (inToolSelect && (what === "window" || what === "crossing" || what === "fence")) {
+      logCmd(`${what === "fence" ? "FENCE" : what.toUpperCase()}: drag the ${what} on the drawing, or press Enter to finish the selection first.`, true);
+      return true;
+    }
+    if (what === "add") { selectAddMode = true; logCmd("Add mode — click objects, or type W/C/F/P/L/ALL."); return true; }
+    if (what === "remove") { selectAddMode = false; logCmd("Remove mode — click objects to take them out of the selection."); return true; }
+    if (what === "previous") {
+      if (restorePreviousSelection()) logCmd(`${sel.size} ${domT("found")}`);
+      else logCmd("No previous selection.");
+      return true;
+    }
+    if (what === "last") {
+      const i = ents.length - 1;
+      if (i >= 0 && pickable(ents[i])) { setSel([i], selectAddMode); logCmd(domT("1 found")); }
+      else logCmd(domT("0 found"));
+      return true;
+    }
+    if (what === "all") {
+      const ids = ents.map((_, i) => i).filter((i) => pickable(ents[i]));
+      setSel(ids, selectAddMode);
+      logCmd(`${ids.length} ${domT("found")}`);
+      return true;
+    }
+    if (what === "window" || what === "crossing") {
+      selectBandMode = what;
+      setTool("box");
+      logCmd(what === "window" ? "Specify first corner of the window:" : "Specify first corner of the crossing:");
+      return true;
+    }
+    if (what === "fence") { setTool("fence"); logCmd("Specify first fence point:"); return true; }
+    return false;
+  }
 
   function modPrompt(): string {
     if (!mod) return "";
@@ -12257,8 +12337,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         else { pts = []; setTool("select"); draw(); }
       } else if (press.band && press.moved && rband && idx && ev.type === "pointerup") {
         // Screen X direction decides mode (drawing workspace): L→R window, R→L crossing
+        // A typed W/C at the prompt decides the mode; a drag without one keeps
+        // the direction rule (left to right is a window, right to left crossing).
         const isWindow = rband.b.x >= rband.a.x;
-        const mode: "window" | "crossing" = isWindow ? "window" : "crossing";
+        const mode: "window" | "crossing" = selectBandMode ?? (isWindow ? "window" : "crossing");
+        selectBandMode = null;
         const a = M.screenToWorld(view, rband.a.x, rband.a.y);
         const b = M.screenToWorld(view, rband.b.x, rband.b.y);
         const rect = M.rectOf(a, b);
@@ -13518,6 +13601,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       }
       return;
     }
+
+    // AutoCAD's Select objects options are typed at the prompt: they are pick
+    // options, never commands. This runs before the dispatch chain so A, R, L,
+    // C, W and F cannot start ARC, REDO, LINE, CIRCLE, WBLOCK or FILLET.
+    if (consumeSelectStageInput(imp.text)) return;
 
     // A18: P at a "Select objects:" prompt restores the previous
     // selection instead of panning (P is the PAN alias everywhere else).
