@@ -83,9 +83,15 @@ const authored = [
 ];
 let columnCreateCalls = [];
 
+const schedulePanelCalls = { definitions: [], toggles: 0, visible: false };
 const ctxMock = {
   ctx: {
     features: {
+      schedules: {
+        setDefinition: (def) => schedulePanelCalls.definitions.push(def),
+        isVisible: () => schedulePanelCalls.visible,
+        toggle: () => { schedulePanelCalls.toggles++; schedulePanelCalls.visible = !schedulePanelCalls.visible; },
+      },
       authoring: {
         getElements: () => authored,
         getLevels: () => [{ id: "L0", name: "Ground", elevation: 0 }, { id: "L1", name: "First", elevation: 3.2 }],
@@ -113,10 +119,10 @@ Module._load = function (request, parent, isMain) {
   if (request === "../../core/notify") {
     return { notify: (kind, msg) => notices.push({ kind, msg }) };
   }
-  if (request === "../views/plan-tags") {
+  if (request === "../schedules/schedule-templates") {
     return {
-      buildTagAll: (targets) =>
-        targets.map((e) => ({ id: e.id, type: e.type, mark: e.properties?.Mark ?? e.properties?.mark ?? "" })),
+      getTemplate: (id) => ({ id, templateId: id, name: id, columns: [] }),
+      cloneTemplate: (tpl) => ({ ...tpl, id: tpl.id + "-clone" }),
     };
   }
   if (request === "../sheets/sheets") {
@@ -166,7 +172,7 @@ t("every registered command has label, category and a runnable function", () => 
 t("service API published on ctx.features.workflowPack with result getters", () => {
   const svc = ctxMock.ctx.features.workflowPack;
   assert(!!svc, "workflowPack service key missing");
-  for (const fn of ["autoTagAll", "buildDoorSchedule", "materialTakeoff", "getAutoTags", "getLastSchedule", "getLastTakeoff"]) {
+  for (const fn of ["autoTagAll", "buildDoorSchedule", "materialTakeoff", "getLastSchedule", "getLastTakeoff"]) {
     assert(typeof svc[fn] === "function", `service missing ${fn}`);
   }
 });
@@ -183,19 +189,20 @@ t("running the pack never writes window globals", () => {
 });
 
 /* ── 3. Auto-tag behaviour ──────────────────────────────────────────── */
-t("autoTagAll assigns marks only to unmarked elements and returns tag count", () => {
+t("autoTagAll assigns marks only to unmarked elements and returns marked count", () => {
   // Reset marks from any earlier run.
   for (const e of authored) { delete e.properties.Mark; }
   authored[1].properties.Mark = "D07";
   const n = pack.autoTagAll();
-  assert(n === authored.filter((e) => ["door", "window", "column", "room", "equipment", "stairs"].includes(e.type)).length,
-    `tag count ${n}`);
+  // 8 targets (3 doors, 1 window, 3 columns, 1 room); d2 already marked.
+  assert(n === 7, `marked count ${n}`);
   assert(authored[0].properties.Mark === "D01", `door mark = ${authored[0].properties.Mark}`);
   assert(authored[1].properties.Mark === "D07", "existing mark overwritten");
   assert(authored[3].properties.Mark === "W01", `window mark = ${authored[3].properties.Mark}`);
   assert(authored[4].properties.Mark === "C01", `column mark = ${authored[4].properties.Mark}`);
-  const svc = ctxMock.ctx.features.workflowPack;
-  assert(Array.isArray(svc.getAutoTags()) && svc.getAutoTags().length === n, "getAutoTags state mismatch");
+  assert(!lsStore.has("obs.plan.autoTags"), "auto-tags must not be written to unread localStorage");
+  const toast = notices[notices.length - 1];
+  assert(/mark/i.test(toast.msg) && /Tag All/.test(toast.msg), `toast must say marks + Tag All: ${toast.msg}`);
 });
 
 /* ── 4. Schedules ───────────────────────────────────────────────────── */
@@ -209,7 +216,10 @@ t("door schedule groups by mark+size and counts instances", () => {
   const last = ctxMock.ctx.features.workflowPack.getLastSchedule();
   assert(last && last.title === "Door Schedule" && last.rows.length === 3 && typeof last.at === "number",
     "getLastSchedule state wrong");
-  assert(lsStore.has("obs.schedule.Door_Schedule"), "schedule not persisted to localStorage");
+  assert(!lsStore.has("obs.schedule.Door_Schedule"), "schedule must not go to unread localStorage");
+  const defs = schedulePanelCalls.definitions;
+  assert(defs.some((d) => d.templateId === "tpl-door"), "door schedule template not applied to Schedules panel");
+  assert(schedulePanelCalls.visible === true, "Schedules panel not opened");
 });
 
 t("wall schedule accumulates length per type+thickness", () => {
@@ -234,6 +244,8 @@ t("material takeoff computes wall length/area, slab area and counts", () => {
   assert(out.find((r) => r.category === "Doors").qty === 3, "door count");
   assert(out.find((r) => r.category === "Windows").qty === 1, "window count");
   assert(out.find((r) => r.category === "Columns").qty === 3, "column count");
+  assert(schedulePanelCalls.definitions.some((d) => d.templateId === "tpl-material"),
+    "material takeoff template not applied to Schedules panel");
   const svc = ctxMock.ctx.features.workflowPack;
   assert(svc.getLastTakeoff().length === out.length, "getLastTakeoff state mismatch");
 });

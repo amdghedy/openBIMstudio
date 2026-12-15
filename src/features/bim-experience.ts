@@ -818,10 +818,24 @@ function createCommandCatalog() {
     run: () => {
       const pv = (ctx.features as any).planView;
       if (pv?.isVisible?.()) { pv.setTool?.(tool); return; }
-      // G7: insulation is not an authoring tool — in 3D it is an mline run
-      // carrying the insulation style, as on the ribbon.
+      // Detail Line / Insulation are real 3D tools (mline runs, the
+      // latter carrying the insulation style) — as on the ribbon.
+      if (tool === "mline") { activateTool("mline"); return; }
       if (tool === "insulation") { setNextMlineLineStyle("insulation"); activateTool("mline"); return; }
-      activateTool(tool);
+      // Batch 0c: every other annotation tool only exists in the Floor
+      // Plan. With the plan closed this used to arm a dead authoring
+      // tool silently; now it opens the plan and arms the real plan
+      // tool, like the ribbon dimension buttons. If the plan cannot
+      // open, say so instead of arming nothing.
+      if (!isPlanViewVisible()) togglePlanView();
+      setTimeout(() => {
+        const plan = (ctx.features as any).planView;
+        if (!plan?.isVisible?.() || typeof plan.setTool !== "function") {
+          toast(`${label}: could not open the Floor Plan — nothing was placed`, "warn");
+          return;
+        }
+        plan.setTool(tool);
+      }, 40);
     },
   });
 
@@ -993,15 +1007,28 @@ function renderViewBar() {
   viewBar.append(spacer);
 
   const label = (t: string) => smallLabel(t);
-  viewBar.append(label("Scale"), selectControl(state.scale, ["Fit", "1:20", "1:50", "1:100", "1:200", "1:500"], (v) => { state.scale = v; emit(); }, 90), separator());
-  viewBar.append(label("Detail"), selectControl(state.detail, ["Coarse", "Medium", "Fine"], (v) => { state.detail = v as any; emit(); }, 80), separator());
-  viewBar.append(label("Discipline"), selectControl(state.discipline, ["Coordination", "Architecture", "Structure", "Mechanical", "Electrical", "Plumbing"], (v) => { state.discipline = v as any; emit(); }, 112), separator());
+  // Batch 0c: Scale / Detail / Discipline wrote state that no renderer
+  // reads — changing them claimed a view change that never happened.
+  // They stay visible (layout, template snapshots) but disabled with
+  // the reason, until a renderer actually applies them.
+  const notApplied = "Not yet applied to views";
+  const scaleSelect = selectControl(state.scale, ["Fit", "1:20", "1:50", "1:100", "1:200", "1:500"], (v) => { state.scale = v; emit(); }, 90);
+  scaleSelect.disabled = true; scaleSelect.title = notApplied;
+  viewBar.append(label("Scale"), scaleSelect, separator());
+  const detailSelect = selectControl(state.detail, ["Coarse", "Medium", "Fine"], (v) => { state.detail = v as any; emit(); }, 80);
+  detailSelect.disabled = true; detailSelect.title = notApplied;
+  viewBar.append(label("Detail"), detailSelect, separator());
+  const disciplineSelect = selectControl(state.discipline, ["Coordination", "Architecture", "Structure", "Mechanical", "Electrical", "Plumbing"], (v) => { state.discipline = v as any; emit(); }, 112);
+  disciplineSelect.disabled = true; disciplineSelect.title = notApplied;
+  viewBar.append(label("Discipline"), disciplineSelect, separator());
   viewBar.append(button("Shaded", "S", () => setVisualPreset("shaded"), getVisualPreset() === "shaded"));
   viewBar.append(button("Shaded + Edges", "SE", () => setVisualPreset("shaded-edges"), getVisualPreset() === "shaded-edges"));
   viewBar.append(button("Wireframe", "W", () => setVisualPreset("wireframe"), getVisualPreset() === "wireframe"));
   viewBar.append(button("Hidden Line", "HL", () => setVisualPreset("hidden-line"), getVisualPreset() === "hidden-line"));
   viewBar.append(separator());
-  viewBar.append(button("Crop", "⌗", () => { state.crop = !state.crop; emit(); }, state.crop));
+  const cropButton = button("Crop", "⌗", () => { state.crop = !state.crop; emit(); }, state.crop);
+  cropButton.disabled = true; cropButton.title = "Crop — not yet applied to views";
+  viewBar.append(cropButton);
   viewBar.append(button("Temporary Hide/Isolate", "◌", () => { state.temporaryMode = state.temporaryMode === "none" ? "isolate" : "none"; emit(); }, state.temporaryMode !== "none"));
   viewBar.append(button("Reveal", "R", revealAll, state.temporaryMode === "reveal"));
   viewBar.append(button("Sun", "☀", () => setSunEnabled(!isSunEnabled()), isSunEnabled()));

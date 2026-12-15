@@ -25,7 +25,7 @@
 | LOD / Performance | ✅ Strengthened | `lod-performance` |
 | View Templates | ✅ Strengthened | `view-templates` |
 | Site / Topo | ✅ v1 | `site-topo` |
-| Detailing | ✅ v1 | `detailing` |
+| Detailing | ⚠️ Partial | `detailing` — filled regions/hatches work, but detail components cannot be placed yet and keynote tags are not drawn (assignment + CSV legend only) |
 | Validation | ✅ Interactive | `validation` |
 | Worksharing & Central Sync | ✅ v1 — small-team only | `collaboration/worksharing-engine` + `features/worksharing-panel` — server-sequenced merge, no CRDT; multi-user worksharing at Revit scale unproven (Revit parity rank 7) |
 | Out-of-Core Streaming & Octree | ⚠️ Library only — not wired into the load path | `streaming/spatial-octree` + `streaming/memory-budget-manager` — modules + monitoring panel exist, but nothing in the importer or render loop calls them; no automatic LOD / unloading; unmeasured on any large model |

@@ -495,7 +495,61 @@ function hint(text: string): HTMLElement {
   return s;
 }
 
-function toolBtn(icon: IconName, label: string, tool: string, kbd = ""): HTMLButtonElement {
+/* ── Batch 0c: no command may claim success and do nothing ──────────────
+ * Annotation tools only exist in the Floor Plan. A ribbon annotation
+ * button clicked with the plan closed used to prompt/toast/arm a dead
+ * 3D tool and store nothing. It now opens the plan and arms the real
+ * plan tool (the dimension buttons' pattern), or warns honestly. */
+function openPlanAnnotationTool(tool: string, label: string): void {
+  if (!isPlanViewVisible()) togglePlanView();
+  setTimeout(() => {
+    const pv = (ctx.features as any).planView;
+    if (!pv?.isVisible?.() || typeof pv.setTool !== "function") {
+      toast(`${label}: could not open the Floor Plan — nothing was placed`, "warn");
+      return;
+    }
+    // setTool returns false when the plan rejects the tool (view-only,
+    // review mode, unknown id) and has already shown the specific reason;
+    // do not add a success toast on top of that.
+    pv.setTool(tool);
+  }, 40);
+}
+
+/** Open the real Visibility/Graphics dialog (the Views panel's opener).
+ *  openVgDialog has no tab parameter, so for Filters we click the
+ *  dialog's own Filters tab once it renders; if that tab is absent the
+ *  dialog still opens and the toast says where to click. */
+async function openVg(tab?: "filters"): Promise<void> {
+  try {
+    const m = await import("../modules/view-templates/vg-dialog");
+    m.openVgDialog();
+  } catch {
+    toast("Visibility/Graphics dialog could not be loaded — nothing was changed", "warn");
+    return;
+  }
+  if (tab === "filters") {
+    const btn = document.querySelector<HTMLButtonElement>(
+      '#obs-vg-dialog .vg-tab[data-tab="filters"]',
+    );
+    if (btn) btn.click();
+    else toast("Visibility/Graphics opened — use its Filters tab to edit view filters", "info");
+  }
+}
+
+/** Create a real sheet and show it. "New Sheet" used to only open the
+ *  Sheets panel and toast as if a sheet existed. */
+async function createNewSheet(): Promise<void> {
+  try {
+    const m = await import("../modules/sheets/sheets");
+    const sheet = m.createSheet();
+    if (!isSheetsPanelVisible()) toggleSheetsPanel();
+    toast(`Sheet ${sheet.number} created`, "success");
+  } catch {
+    toast("Sheet could not be created — nothing was changed", "warn");
+  }
+}
+
+function toolBtn(icon: IconName, label: string, tool: string, kbd = "", title = ""): HTMLButtonElement {
   let active = false;
   try {
     // Match internal tool or ribbon preset name
@@ -516,19 +570,29 @@ function toolBtn(icon: IconName, label: string, tool: string, kbd = ""): HTMLBut
         try { preset = (ctx.features as any).authoring?.getActivePreset?.() ?? null; } catch { /* */ }
         if (cur === tool || preset === tool) {
           setAuthoringTool(null);
+          // Turning a tool off must also disarm it in the plan, or the
+          // plan keeps placing while the ribbon claims it is off.
+          try {
+            const pv = (ctx.features as any).planView;
+            if (pv?.isVisible?.()) pv.setTool?.("select");
+          } catch { /* */ }
           toast(`${label} off`, "info", 1200);
         } else {
           setAuthoringTool(tool as any);
-          // If Floor Plan is open, route tool into 2D plan (BIM behaviour)
-          try {
-            const pv = (ctx.features as any).planView;
-            if (pv?.isVisible?.()) {
-              pv.setTool?.(tool);
-              toast(`${label} — draw in Floor Plan (also creates 3D)`, "success", 2000);
+          // If Floor Plan is open, route tool into 2D plan (BIM behaviour).
+          // Batch 0c: setTool returns whether the plan claimed the tool.
+          // On rejection (3D-only tool, view-only, review mode) the plan
+          // has already shown the specific warning — never toast success
+          // over it, and disarm the 3D tool so nothing stays half-armed.
+          const pv = (ctx.features as any).planView;
+          if (pv?.isVisible?.()) {
+            const handled = typeof pv.setTool === "function" ? pv.setTool(tool) : false;
+            if (handled === false) {
+              setAuthoringTool(null);
             } else {
-              toast(`${label} — click in the viewport to place`, "success", 1800);
+              toast(`${label} — draw in Floor Plan (also creates 3D)`, "success", 2000);
             }
-          } catch {
+          } else {
             toast(`${label} — click in the viewport to place`, "success", 1800);
           }
         }
@@ -537,7 +601,7 @@ function toolBtn(icon: IconName, label: string, tool: string, kbd = ""): HTMLBut
         console.warn("[ribbon] tool failed", tool, e);
       }
     }, label),
-    { active, kbd, title: `${label} modeling tool` },
+    { active, kbd, title: title || `${label} modeling tool` },
   );
 }
 
@@ -1089,24 +1153,10 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       }, "Linear dimension"), {
         title: "Linear Dimension: horizontal / vertical between two boundaries",
       }),
-      b("tag", "Tag", safe(() => {
-        const pv = (ctx.features as any).planView;
-        if (pv?.isVisible?.()) { pv.setTool?.("tag"); return; }
-        toast("Tag: select an element — properties show category / type / id", "info");
-        try { (ctx.features as any).propertyPalette?.show?.(); } catch { /* */ }
-      }, "Tag")),
-      b("text", "Text", safe(async () => {
-        const pv = (ctx.features as any).planView;
-        if (pv?.isVisible?.()) { pv.setTool?.("text"); return; }
-        const { promptLine } = await import("../features/form-modal");
-        const t = await promptLine(
-          "Text Note",
-          "Annotation text",
-          "Note",
-          "Type your note here",
-        );
-        if (t != null && t.trim()) toast(`Text note saved: “${t.trim()}”`, "success");
-      }, "Text note")),
+      b("tag", "Tag", safe(() => openPlanAnnotationTool("tag", "Tag"), "Tag"),
+        { title: "Tag by category — opens the Floor Plan and arms the tag tool" }),
+      b("text", "Text", safe(() => openPlanAnnotationTool("text", "Text"), "Text note"),
+        { title: "Text note — opens the Floor Plan; click to place the note" }),
       sep(),
       groupLabel("History"),
       historyUndoButton(),
@@ -1144,10 +1194,8 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       sep(),
       groupLabel("New"),
       b("home", "New Project", safe(() => showHome(), "New project")),
-      b("new-sheet", "New Sheet", safe(() => {
-        toggleSheetsPanel();
-        toast("Sheets panel open — create production sheets", "info");
-      }, "New sheet")),
+      b("new-sheet", "New Sheet", safe(() => createNewSheet(), "New sheet"),
+        { title: "Create a new drawing sheet" }),
       sep(),
       groupLabel("Open"),
       b("file", "IFC", safe(() => pickFiles(".ifc", true, loadIfcFiles), "IFC")),
@@ -1264,7 +1312,7 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       groupLabel("Datum"),
       toolBtn("grid", "Grid", "grid", "GR"),
       toolBtn("level", "Level", "level", "LV"),
-      toolBtn("ref-plane", "Ref plane", "ref-plane"),
+      toolBtn("ref-plane", "Level datum", "ref-plane", "", "Reference planes are not available yet — this places a level datum"),
       levelInput(),
       sep(),
       groupLabel("Circulation"),
@@ -1894,9 +1942,43 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
           "MasterFormat / UniFormat code",
         );
         if (!code) return;
+        if (typeof k.assign !== "function") { toast("Keynotes module not loaded — nothing was assigned", "warn"); return; }
         k.assign({ elementId: ids[0], viewId: null, code, offsetMm: [50, 50], leader: true });
-        toast(`Keynote "${code}" assigned to element`, "success");
-      }, "Assign keynote"), { title: "Assign a keynote to the selected element" }),
+        toast(`Keynote "${code}" assigned — recorded for the legend CSV; keynote tags are not drawn on views yet`, "success", 4000);
+      }, "Assign keynote"), { title: "Assign a keynote to the selected element (recorded for the legend; tags are not drawn yet)" }),
+      b("text", "Load keynote file", safe(async () => {
+        const k = (ctx.features as any).keynotes;
+        if (typeof k?.loadFile !== "function") { toast("Keynotes module not loaded — no file was loaded", "warn"); return; }
+        const input = document.createElement("input");
+        input.type = "file";
+        input.accept = ".txt,.tsv,.csv,text/plain";
+        input.onchange = async () => {
+          const file = input.files?.[0];
+          if (!file) return;
+          try {
+            const text = await file.text();
+            // loadFile clears the current set before parsing, so validate
+            // first: a file with no tab-separated code/title lines must
+            // not wipe the loaded keynotes and then claim success.
+            const usable = text.split(/\r?\n/).filter((line) => {
+              const t = line.trim();
+              if (!t || t.startsWith("#")) return false;
+              const parts = t.split("\t");
+              return parts.length >= 2 && parts[0].trim().length > 0;
+            }).length;
+            if (!usable) {
+              toast(`No keynotes loaded from "${file.name}" — expected tab-separated code and title lines; existing keynotes kept`, "warn", 4000);
+              return;
+            }
+            const count = k.loadFile(text);
+            if (count > 0) toast(`Loaded ${count} keynote(s) from "${file.name}"`, "success");
+            else toast(`No keynotes loaded from "${file.name}"`, "warn");
+          } catch {
+            toast(`Keynote file "${file.name}" could not be read — nothing was loaded`, "warn");
+          }
+        };
+        input.click();
+      }, "Load keynote file"), { title: "Load a keynote file (tab-separated code and title per line), replacing the current set" }),
       b("text", "Keynote Legend", safe(() => {
         const legend = keynoteLegend();
         if (!legend.length) { toast("No keynotes assigned yet", "info"); return; }
@@ -1915,20 +1997,9 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         setAuthoringTool("mline");
         toast("Detail line — click points to draw", "success");
       }, "Detail line")),
-      b("detail-component", "Detail Comp…", safe(async () => {
-        const dc = (ctx.features as any).detailComponents;
-        if (!dc) { toast("Detail components module not loaded", "warn"); return; }
-        const list = dc.list();
-        const { pickFromList } = await import("../features/form-modal");
-        const choice = await pickFromList(
-          "Detail Components",
-          "Pick a component to place",
-          list.map((c: any) => ({ value: c.name, label: `${c.name} (${c.category})` })),
-        );
-        if (!choice) return;
-        toast(`Detail component "${choice}" selected. Click to place.`, "success");
-        setAuthoringTool("equipment");
-      }, "Detail component"), { title: "Pick a detail component from the library" }),
+      b("detail-component", "Detail Comp…", safe(() => {
+        toast("Detail components cannot be placed yet — nothing was armed", "warn");
+      }, "Detail component"), { title: "Detail components cannot be placed yet" }),
       b("filled-region", "Filled Region", safe(() => {
         const pv = (ctx.features as any).planView;
         if (!pv?.startRegion) { toast("Plan view engine not loaded", "warn"); return; }
@@ -1957,13 +2028,8 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         pv.startRegion("plan-region", undefined, undefined, undefined, offset);
       }, "Plan region"), { title: "Draw a plan region: inside its outline the view cuts at a different plane (plan view)" }),
       b("model-curve", "Model Curve", safe(() => {
-        const mc = (ctx.features as any).modelCurves;
-        if (!mc) { toast("Model curves module not loaded", "warn"); return; }
-        const auth = (ctx.features as any).authoring;
-        const ids = auth?.getSelectedIds?.() ?? [];
-        if (!ids.length) { toast("Select an element face first, then draw curves on it", "warn"); return; }
-        toast(`Model curve mode: click on face of "${ids[0]}" to draw curves`, "success");
-      }, "Model curve"), { title: "Draw 2D curves on element faces for push-pull or hosted placement" }),
+        toast("Model curves cannot be drawn yet — nothing was armed", "warn");
+      }, "Model curve"), { title: "Model curves cannot be drawn yet" }),
       b("insulation", "Insulation", safe(() => {
         const pv = (ctx.features as any).planView;
         if (pv?.isVisible?.()) { pv.setTool?.("insulation"); return; }
@@ -1993,68 +2059,26 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       }, "Revision cloud"), { title: "Place a revision cloud in the active plan view" }),
       sep(),
       groupLabel("Text"),
-      b("text", "Text", safe(async () => {
-        const pv = (ctx.features as any).planView;
-        if (pv?.isVisible?.()) { pv.setTool?.("text"); return; }
-        const { promptLine } = await import("../features/form-modal");
-        const t = await promptLine(
-          "Text Note",
-          "Annotation text",
-          "Note",
-          "Type your note here",
-        );
-        if (t != null && t.trim()) toast(`Text note saved: “${t.trim()}”`, "success");
-      }, "Text note")),
-      b("model-text", "3D text", safe(async () => {
-        const { promptLine } = await import("../features/form-modal");
-        const t = await promptLine(
-          "3D Model Text",
-          "Text content",
-          "ROOM",
-          "e.g. ROOM, OFFICE, EXIT",
-        );
-        if (t != null && t.trim()) {
-          setAuthoringTool("equipment");
-          toast(`3D text “${t.trim()}” — place equipment marker as host`, "info");
-        }
-      }, "3D text")),
-      b("tag", "Tag", safe(() => {
-        const pv = (ctx.features as any).planView;
-        if (pv?.isVisible?.()) { pv.setTool?.("tag"); return; }
-        toast("Tag: select an element — properties show category / type / id", "info");
-        try { (ctx.features as any).propertyPalette?.show?.(); } catch { /* */ }
-      }, "Tag")),
-      b("tag-all", "Tag all", safe(() => {
-        const pv = (ctx.features as any).planView;
-        if (pv?.isVisible?.()) { pv.setTool?.("tag-all"); return; }
-        toast("Tag all: open the plan view to tag every element, or use Schedules", "info");
-        try { toggleSchedules(); } catch { /* */ }
-      }, "Tag all")),
+      b("text", "Text", safe(() => openPlanAnnotationTool("text", "Text"), "Text note"),
+        { title: "Text note — opens the Floor Plan; click to place the note" }),
+      b("model-text", "3D text", safe(() => {
+        toast("3D model text is not available yet — nothing was armed. Use Text for a plan note.", "warn");
+      }, "3D text"), { title: "3D model text is not available yet" }),
+      b("tag", "Tag", safe(() => openPlanAnnotationTool("tag", "Tag"), "Tag"),
+        { title: "Tag by category — opens the Floor Plan and arms the tag tool" }),
+      b("tag-all", "Tag all", safe(() => openPlanAnnotationTool("tag-all", "Tag all"), "Tag all"),
+        { title: "Tag every element — opens the Floor Plan and tags all" }),
       // G7: each tag mode is now its own plan tool — the mode filters which
       // categories the tag accepts and which label it renders. They used to
       // all call setTool("tag").
-      b("material-tag", "Material", safe(() => {
-        const pv = (ctx.features as any).planView;
-        if (pv?.isVisible?.()) { pv.setTool?.("material-tag"); return; }
-        openFamilyLibrary();
-        toast("Material tags — assign from materials library", "info");
-      }, "Material tag")),
-      b("room-tag", "Room tag", safe(() => {
-        const pv = (ctx.features as any).planView;
-        if (pv?.isVisible?.()) { pv.setTool?.("room-tag"); return; }
-        setAuthoringTool("equipment");
-        toast("Room tag — place a marker; name it in Properties", "success");
-      }, "Room tag")),
-      b("tag", "Multi-Cat", safe(() => {
-        const pv = (ctx.features as any).planView;
-        if (pv?.isVisible?.()) { pv.setTool?.("tag-multi"); return; }
-        toast("Multi-Category tag: click elements", "info");
-      }, "Multi-Category tag")),
-      b("area", "Area", safe(() => {
-        const pv = (ctx.features as any).planView;
-        if (pv?.isVisible?.()) { pv.setTool?.("tag-area"); return; }
-        toast("Area tag: place an area marker", "info");
-      }, "Area tag")),
+      b("material-tag", "Material", safe(() => openPlanAnnotationTool("material-tag", "Material tag"), "Material tag"),
+        { title: "Material tag — opens the Floor Plan and arms the material tag tool" }),
+      b("room-tag", "Room tag", safe(() => openPlanAnnotationTool("room-tag", "Room tag"), "Room tag"),
+        { title: "Room tag — opens the Floor Plan and arms the room tag tool" }),
+      b("tag", "Multi-Cat", safe(() => openPlanAnnotationTool("tag-multi", "Multi-Category tag"), "Multi-Category tag"),
+        { title: "Multi-Category tag — opens the Floor Plan and arms the tag tool" }),
+      b("area", "Area", safe(() => openPlanAnnotationTool("tag-area", "Area tag"), "Area tag"),
+        { title: "Area tag — opens the Floor Plan and arms the area tag tool" }),
       sep(),
       groupLabel("Legend"),
       b("text", "Keynote", safe(() => {
@@ -2442,12 +2466,16 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       sep(),
       groupLabel("Crop"),
       b("crop", "Scope Box", safe(() => {
-        (ctx.features as any).scopeBox?.create?.({ name: `Scope Box ${((ctx.features as any).scopeBox?.list?.() ?? []).length + 1}`, min: { x: 0, y: 0, z: 0 }, max: { x: 10, y: 4, z: 10 } });
+        const sb = (ctx.features as any).scopeBox;
+        if (typeof sb?.create !== "function") { toast("Scope boxes are not available — nothing was created", "warn"); return; }
+        sb.create({ name: `Scope Box ${(sb.list?.() ?? []).length + 1}`, min: { x: 0, y: 0, z: 0 }, max: { x: 10, y: 4, z: 10 } });
         (ctx.features as any).scopeBoxViz?.enable?.();
-        toast("Scope box created (10×4×10 m) — visualizer ON, drag handles to resize", "success");
-      }, "Scope box"), { title: "Create a scope box + enable 3D visualizer with drag handles" }),
+        toast("Scope box created (10×4×10 m) at the origin — visualizer ON, drag handles or Edit to resize/move it", "success");
+      }, "Scope box"), { title: "Create a scope box at the origin + enable 3D visualizer with drag handles" }),
       b("crop", "Show Boxes", safe(() => {
-        const on = (ctx.features as any).scopeBoxViz?.toggle?.();
+        const viz = (ctx.features as any).scopeBoxViz;
+        if (typeof viz?.toggle !== "function") { toast("Scope box visualizer is not available", "warn"); return; }
+        const on = viz.toggle();
         refreshRibbon();
         toast(on ? "Scope Box visualizer ON — drag handles to resize" : "Scope Box visualizer OFF", "success");
       }, "Show boxes"), {
@@ -2455,19 +2483,28 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         title: "Toggle 3D visualization of all scope boxes (with corner/face/center handles)",
       }),
       b("crop", "List Boxes", safe(() => {
-        const list = (ctx.features as any).scopeBox?.list?.() ?? [];
+        const sb = (ctx.features as any).scopeBox;
+        if (typeof sb?.list !== "function") { toast("Scope boxes are not available", "warn"); return; }
+        const list = sb.list() ?? [];
         if (!list.length) { toast("No scope boxes — click Scope Box to create one", "warn"); return; }
-        // Open the unified View Tools Manager panel (replaces console.log dump).
-        (ctx.features as any).openViewToolsManager?.();
+        const open = (ctx.features as any).openViewToolsManager;
+        if (typeof open !== "function") { toast(`${list.length} scope box(es) exist, but the View Tools Manager is not available`, "warn"); return; }
+        open();
       }, "List boxes"), { title: "Open the View Tools Manager panel with all scope boxes / filters / crop regions" }),
-      b("crop", "Plan Region", safe(() => {
-        (ctx.features as any)?.planRegion?.build?.({
-          outline: [{ x: 0, z: 0 }, { x: 5, z: 0 }, { x: 5, z: 5 }, { x: 0, z: 5 }],
-          viewCutPlane: 1.0,
-          regionCutPlane: 1.8,
-        });
-        toast("Plan region created — cut plane raised to 1.8 m inside region", "success");
-      }, "Plan region"), { title: "Override cut plane in a 2D region of a plan view" }),
+      b("filled-region", "Plan Region", safe(async () => {
+        const pv = (ctx.features as any).planView;
+        if (!pv?.startRegion) { toast("Plan view engine not loaded — nothing was created", "warn"); return; }
+        const { promptLine } = await import("../features/form-modal");
+        const answer = await promptLine("Plan region", "Cut plane above the level (m)", "2.4");
+        if (answer == null || answer.trim() === "") return;
+        const offset = Number(answer);
+        if (!Number.isFinite(offset)) { toast("Cut plane must be a number of metres above the level", "warn"); return; }
+        if (!isPlanViewVisible()) togglePlanView();
+        setTimeout(() => {
+          if (!pv.isVisible?.()) { toast("Plan Region: could not open the Floor Plan — nothing was created", "warn"); return; }
+          pv.startRegion("plan-region", undefined, undefined, undefined, offset);
+        }, 40);
+      }, "Plan region"), { title: "Draw a plan region in the Floor Plan: inside its outline the view cuts at a different plane" }),
       sep(),
       groupLabel("Crop View"),
       b("crop", "Toggle", safe(() => {
@@ -2514,41 +2551,15 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         (ctx.features as any).selectionBox?.resetIsolation?.();
       }, "Reset isolation"), { kbd: "^⇧I", title: "Restore all hidden elements — Ctrl+Shift+I" }),
       b("view", "Dependent", safe(() => {
-        (ctx.features as any).dependentViews?.create?.("primary-view-1", { name: "Dependent View 1" });
-        toast("Dependent view created from primary", "success");
-      }, "Dependent view"), { title: "Create a dependent view sharing primary geometry" }),
+        toast("Dependent views are not available yet — Duplicate creates an independent copy", "warn");
+      }, "Dependent view"), { title: "Dependent views are not available yet" }),
       sep(),
       groupLabel("Filters"),
-      b("system", "Create Filter", safe(async () => {
-        const vf = (ctx.features as any).viewFilters;
-        if (!vf?.create) { toast("View filters not loaded", "warn"); return; }
-        const { openFormModal } = await import("../features/form-modal");
-        const v = await openFormModal({
-          title: "New view filter",
-          subtitle: "Elements matching the rule get these graphics overrides",
-          fields: [
-            { kind: "text", key: "name", label: "Filter name", default: "New Filter", validate: (x) => String(x).trim() ? null : "Name is required" },
-            { kind: "select", key: "category", label: "Category", default: "walls", options: [["walls", "Walls"], ["doors", "Doors"], ["windows", "Windows"], ["floors", "Floors"], ["columns", "Columns"], ["beams", "Beams"], ["ducts", "Ducts"], ["pipes", "Pipes"]] },
-            { kind: "text", key: "parameter", label: "Parameter", default: "FireRating" },
-            { kind: "select", key: "operator", label: "Operator", default: "equals", options: [["equals", "equals"], ["not-equals", "does not equal"], ["greater", "greater than"], ["less", "less than"], ["contains", "contains"]] },
-            { kind: "text", key: "value", label: "Value", default: "" },
-            { kind: "text", key: "color", label: "Override colour (hex)", default: "#dc2626", validate: (x) => /^#[0-9a-f]{6}$/i.test(String(x)) ? null : "Use a hex colour like #dc2626" },
-          ],
-          submitLabel: "Create filter",
-        });
-        if (!v) return;
-        vf.create({
-          name: String(v.name).trim(),
-          categories: [v.category],
-          rules: [{ parameter: String(v.parameter).trim(), operator: v.operator, value: v.value }],
-          overrides: { projectionColor: parseInt(String(v.color).slice(1), 16), cutColor: parseInt(String(v.color).slice(1), 16), lineWeight: 4, surfacePattern: null, cutPattern: null, transparency: 0, halftone: false, visible: true },
-        });
-        toast(`Filter "${String(v.name).trim()}" created — apply it from Visibility/Graphics → Filters`, "success", 4000);
-      }, "View filter"), { title: "Create a rule-based view graphics filter" }),
+      b("system", "Create Filter", safe(() => openVg("filters"), "Create filter"),
+        { title: "Create a view filter — opens Visibility/Graphics on the Filters tab, where filters are defined and applied" }),
       b("system", "Matchline", safe(() => {
-        (ctx.features as any).matchline?.build?.({ points: [{ x: 0, z: 0 }, { x: 10, z: 0 }, { x: 12, z: 2 }] });
-        toast("Matchline created — used when splitting a view across sheets", "success");
-      }, "Matchline"), { title: "Draw a matchline for sheet-split views" }),
+        toast("Matchlines are not available yet — nothing was created", "warn");
+      }, "Matchline"), { title: "Matchlines are not available yet" }),
       sep(),
       groupLabel("Schedules"),
       b("schedules", "Element Schedule", () => (ctx.features as any).openSchedules?.(), { title: "View quantity takeoffs and schedules" }),
@@ -2620,16 +2631,11 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         active: getVisualPreset() === "ray-trace",
         title: "Ray Trace approximation — stronger tone mapping & shadows",
       }),
-      b("tree", "Visibility", safe(() => {
-        try { toggleModelTreePanel(); } catch { /* */ }
-        toast("Visibility/Graphics — use Model Tree eye icons to hide categories", "info");
-      }, "Visibility/Graphics"), {
-        title: "Visibility/Graphics overrides — Model Tree category visibility",
+      b("tree", "Visibility", safe(() => openVg(), "Visibility/Graphics"), {
+        title: "Visibility/Graphics overrides for the active view",
       }),
-      b("system", "Filters", safe(() => {
-        try { toggleModelTreePanel(); } catch { /* */ }
-        toast("Filters — filter by category in Model Tree / search", "info");
-      }, "View filters"), { title: "View filters by category" }),
+      b("system", "Filters", safe(() => openVg("filters"), "View filters"),
+        { title: "View filters — opens Visibility/Graphics on the Filters tab" }),
       b("mline", "Thin Lines", safe(async () => {
         const vg = await import("../features/view-graphics");
         const on = !vg.isThinLines();
@@ -2710,9 +2716,8 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         toast("View duplicated to Saved Views", "success");
       }, "Duplicate view"), { title: "Duplicate current camera to Saved Views" }),
       b("new-sheet", "Legends", safe(() => {
-        toggleSchedules();
-        toast("Legends / schedules panel", "info");
-      }, "Legends"), { title: "Legends via Schedules panel" }),
+        toast("Legend views are not available yet", "warn");
+      }, "Legends"), { title: "Legend views are not available yet" }),
       sep(),
 
       // ── Schedules ───────────────────────────────────────────────────
@@ -2725,30 +2730,19 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
 
       // ── Sheet composition ───────────────────────────────────────────
       groupLabel("Sheets"),
-      b("new-sheet", "Sheet", safe(async () => {
-        try {
-          const m = await import("../modules/sheets/sheets");
-          m.createSheet();
-        } catch { /* */ }
-        toggleSheetsPanel();
-      }, "Sheet"), { title: "Create / manage drawing sheets" }),
+      b("new-sheet", "Sheet", safe(() => createNewSheet(), "Sheet"),
+        { title: "Create a new drawing sheet" }),
       b("report", "Drawing Register", safe(() => openDrawingRegisterPanel(), "Drawing register" ), {
         title: "Formal sheet register + transmittal table with CSV / HTML export",
       }),
-      b("new-sheet", "Title blk", safe(() => {
-        toggleSheetsPanel();
-        toast("Title blocks — edit in Sheets panel", "info");
-      }, "Title block"), { title: "Title block on sheets" }),
+      b("new-sheet", "Sheets / Title blocks", safe(() => {
+        if (!isSheetsPanelVisible()) toggleSheetsPanel();
+      }, "Sheets / Title blocks"), { title: "Open the Sheets panel to manage sheets and their title blocks" }),
       b("issues", "Revisions", safe(() => toggleIssuesPanel(), "Revisions"), {
         active: isIssuesPanelVisible(),
         title: "Issues / revision clouds",
       }),
-      b("grid", "Guide grid", safe(() => {
-        try {
-          setAuthoringTool("grid");
-          toast("Guide grid — click start → end", "success");
-        } catch { /* */ }
-      }, "Guide grid"), { title: "Draw a guide grid line" }),
+      toolBtn("grid", "Grid", "grid", "GR"),
       sep(),
 
       // ── Orient ──────────────────────────────────────────────────────
@@ -3119,10 +3113,8 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       sep(),
       groupLabel("Sheets"),
       b("new-sheet", "Sheets", safe(() => toggleSheetsPanel(), "Sheets"), { active: isSheetsPanelVisible() }),
-      b("new-sheet", "New Sheet", safe(() => {
-        toggleSheetsPanel();
-        toast("Sheets panel open — create production sheets", "info");
-      }, "New sheet")),
+      b("new-sheet", "New Sheet", safe(() => createNewSheet(), "New sheet"),
+        { title: "Create a new drawing sheet" }),
       b("report", "Drawing Register", safe(() => openDrawingRegisterPanel(), "Drawing register"), {
         title: "Formal sheet register + transmittal table with CSV / HTML export",
       }),

@@ -137,10 +137,11 @@ the four suites + verify script are wired into the CI batch runner
 2. **Tangential snapping** remains unimplemented: the platform has no arc/curve
    authored elements yet, so there is no geometry it could apply to (§4.1 "where
    geometrically applicable"). It stays in the settings panel as a reserved toggle.
-3. **M2 boot (`setupBimGaps`) remains unwired** — the stairs/railing/ramp/roof/ceiling
-   module + room tool exist in the repo but their bootstrap is dead code. Wiring it
-   changes ribbon routing for several tools and is a separate integration task; the
-   design spec's tool list is fully covered by the wired tools above.
+3. **M2 boot is wired (supersedes the earlier deviation)** — `setupBimGaps()` has
+   been deleted; the stairs/railing/ramp/roof/ceiling module runs via
+   `setupBimGapsWiring()` from a `main.ts` boot step, the room tool has its own
+   boot step, and the workflow packs register after ready. It is no longer dead
+   code.
 4. **Rotation propagation** for endpoint-constrained walls: translation moves are
    applied to dependents; rotation keeps the existing registry-eval reporting path
    (consistent with the v71 Group-1 behavior).

@@ -16,6 +16,8 @@ import { getView } from "../views/store";
 import { generatePlanScene } from "../views/generators/plan";
 import { generateSectionScene } from "../views/generators/section";
 import { generateElevationScene } from "../views/generators/elevation";
+import { generateScheduleScene } from "../views/generators/schedule";
+import { getSheetRevisions } from "../revisions/model";
 import { buildAnnotationLayer } from "../views/annotation-layer";
 import { emptyScene, type Scene2D } from "../views/scene";
 import { createPdfDocument, drawScene2DToPdf, MM_TO_PT } from "./pdf";
@@ -77,6 +79,9 @@ export async function sceneForView(viewId: string): Promise<Scene2D> {
   if (v.kind === "plan" || v.kind === "rcp") scene = await generatePlanScene(v);
   else if (v.kind === "section") scene = await generateSectionScene(v);
   else if (v.kind === "elevation") scene = await generateElevationScene(v);
+  // Schedule viewports plot their table (same dispatch as sheet-pdf /
+  // sheet-composer); without this branch they plotted blank.
+  else if (v.kind === "schedule") scene = await generateScheduleScene(v);
   else scene = emptyScene();
   const ann = buildAnnotationLayer(v.id, v.scale, undefined, { fallbackTemplateId: v.templateId ?? null });
   scene.layers.annotation = ann.entities;
@@ -203,6 +208,13 @@ function drawWatermark(
   });
 }
 
+/** Latest recorded revision label for a sheet, or "—" when none is recorded (never invented). */
+function sheetRevisionLabel(sheetId: string): string {
+  if (sheetId.startsWith("cad:")) return "—";
+  const revs = getSheetRevisions(sheetId);
+  return revs.length ? revs[revs.length - 1].sequenceLabel : "—";
+}
+
 function drawEnterpriseTitleblock(
   page: PDFPage,
   sheet: SheetDef,
@@ -236,8 +248,10 @@ function drawEnterpriseTitleblock(
   const pad = 3 * MM_TO_PT;
 
   // Project Header
-  const projName = options.projectName || "OPENBIM ARCHITECTURAL PROJECT";
-  const clientName = options.clientName || "ENTERPRISE CLIENT";
+  // No invented identity: unset project/client print blank, exactly as
+  // the panel seeded them from Project Info.
+  const projName = options.projectName || "";
+  const clientName = options.clientName || "";
   plotText.draw(page, clientName.toUpperCase(), {
     x: tbX + pad,
     y: tbY + tbH - 7 * MM_TO_PT,
@@ -264,7 +278,7 @@ function drawEnterpriseTitleblock(
 
   // Status & Issue info
   const dateStr = new Date().toISOString().slice(0, 10);
-  plotText.draw(page, `Status: ${options.watermarkText || "APPROVED FOR ISSUE"}`, {
+  plotText.draw(page, `Status: ${options.watermarkText || "—"}`, {
     x: tbX + pad,
     y: tbY + tbH - 25 * MM_TO_PT,
     size: 5,
@@ -272,7 +286,7 @@ function drawEnterpriseTitleblock(
     color: rgb(0.2, 0.3, 0.4),
   });
 
-  plotText.draw(page, `Date: ${dateStr}   |   Scale: as noted   |   Drawn: ${options.drawnBy || "BIM Dept"}`, {
+  plotText.draw(page, `Date: ${dateStr}   |   Scale: as noted   |   Drawn: ${options.drawnBy || "—"}`, {
     x: tbX + pad,
     y: tbY + tbH - 31 * MM_TO_PT,
     size: 4.5,
@@ -317,7 +331,7 @@ function drawEnterpriseTitleblock(
     color: rgb(0.3, 0.35, 0.4),
   });
 
-  plotText.draw(page, "REV: P01", {
+  plotText.draw(page, `REV: ${sheetRevisionLabel(sheet.id)}`, {
     x: numBoxX + 2 * MM_TO_PT,
     y: tbY + tbH - 30 * MM_TO_PT,
     size: 5.5,
@@ -363,7 +377,7 @@ function drawCoverSheetAndIndex(
   });
 
   // Header Title
-  plotText.draw(page, (options.clientName || "ENTERPRISE CLIENT").toUpperCase(), {
+  plotText.draw(page, (options.clientName || "").toUpperCase(), {
     x: m + 15 * MM_TO_PT,
     y: pageH - m - 20 * MM_TO_PT,
     size: 10,
@@ -371,7 +385,7 @@ function drawCoverSheetAndIndex(
     color: rgb(0.4, 0.45, 0.5),
   });
 
-  plotText.draw(page, (options.projectName || "PROJECT DRAWING TRANSMITTAL").toUpperCase(), {
+  plotText.draw(page, (options.projectName || "DRAWING TRANSMITTAL").toUpperCase(), {
     x: m + 15 * MM_TO_PT,
     y: pageH - m - 32 * MM_TO_PT,
     size: 16,
@@ -379,7 +393,7 @@ function drawCoverSheetAndIndex(
     color: rgb(0.06, 0.1, 0.2),
   });
 
-  plotText.draw(page, `DRAWING REGISTER & SHEET INDEX  |  PACKAGE: ${options.discipline || "GENERAL ARCHITECTURE"}`, {
+  plotText.draw(page, `DRAWING REGISTER & SHEET INDEX${options.discipline ? `  |  PACKAGE: ${options.discipline}` : ""}`, {
     x: m + 15 * MM_TO_PT,
     y: pageH - m - 42 * MM_TO_PT,
     size: 8,
@@ -421,7 +435,7 @@ function drawCoverSheetAndIndex(
 
   for (const s of sheets) {
     currX = tableX;
-    const cols = [s.number, s.name, "As Noted", "P01", dateStr];
+    const cols = [s.number, s.name, "As Noted", sheetRevisionLabel(s.id), dateStr];
 
     for (let c = 0; c < cols.length; c++) {
       plotText.draw(page, cols[c], {
@@ -455,7 +469,9 @@ export async function generateBatchPlotPdf(options: BatchPlotOptions = {}): Prom
 
   // Resolve target sheets
   let sheets: SheetDef[] = [];
-  if (options.sheetIds && options.sheetIds.length > 0) {
+  if (options.sheetIds !== undefined) {
+    // An explicit selection is honoured exactly — including an empty one
+    // (CAD-layouts-only plots). Only an omitted sheetIds means "all".
     for (const id of options.sheetIds) {
       const s = getSheet(id);
       if (s) sheets.push(s);
@@ -466,6 +482,13 @@ export async function generateBatchPlotPdf(options: BatchPlotOptions = {}): Prom
   // A20: CAD layouts of the current drawing publish as vector pages.
   const cadLayouts = options.cadLayouts ?? [];
   if (options.cadLayoutsOnly) sheets = [];
+  if (sheets.length === 0 && cadLayouts.length === 0) {
+    // An empty plot must fail honestly, not download a blank/cover-only
+    // PDF that the panel then reports as "generation complete".
+    throw new Error(
+      "Nothing to plot: no sheets selected (or none exist in this project) and no CAD layouts selected.",
+    );
+  }
   // The cover index lists the BIM sheets and the CAD layouts together;
   // a CAD layout is a synthetic entry (the cover only reads number +
   // name). Its size is the layout's paper when it is a BIM sheet size,

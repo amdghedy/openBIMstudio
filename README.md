@@ -177,11 +177,11 @@ npm run deploy
 - Worksets & linked-model management
 
 ### Document
-- Plans, sections, elevations, RCPs, details, plan regions
+- Plans, sections, elevations, RCPs (created from the Views panel / Project Browser), plan regions; detail, drafting and legend views are not yet available (they render empty)
 - Dimensions (linear, aligned, angular, radial, spot…) and **auto dimension chains**
-- Tags (elements, rooms, materials), keynotes
-- Sheets, viewports, title blocks, revisions, matchlines
-- View templates, view filters & graphic overrides, filled regions, detail components, hatch patterns
+- Tags (elements, rooms, materials); keynote assignment + CSV legend (keynote tags not yet drawn in views)
+- Sheets, viewports, title blocks, revisions; matchlines not yet available on sheets
+- View templates, view filters & graphic overrides, filled regions, hatch patterns; detail components not yet placeable
 - **PDF** export · drawing import/export paths · PDF underlay
 
 ### Quantify & plan
@@ -259,12 +259,15 @@ Use the **ribbon**, **bottom toolbar**, **Command Center (RC)**, or **Ctrl+P** c
 
 | Command | What it does |
 |---------|----------------|
-| Plan / Section / Elevation / RCP | Create views |
+| Plan / Section / Elevation | Create views |
+| RCP | Create from the Views panel / Project Browser (no ribbon button) |
 | Dimensions & Tags / Auto Dimensions | Annotate |
-| Sheets & Viewports / Matchlines | Layout drawings |
-| Title Blocks / Revisions / Keynotes | Issue control |
+| Sheets & Viewports | Layout drawings |
+| Matchlines | Not yet available on sheets |
+| Title Blocks / Revisions | Issue control |
+| Keynotes | Assign keynotes + CSV legend (tags not yet drawn) |
 | View Templates / View Filters | Apply graphic standards |
-| Filled Regions / Detail Components / Hatches | 2D detailing |
+| Filled Regions / Hatches | 2D detailing (detail components not yet placeable) |
 | Export PDF | Issue sheets |
 
 ### Coordination, QA & output

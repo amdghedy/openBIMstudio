@@ -223,7 +223,7 @@ These workflows are covered by unit tests but have not been exercised by the bro
 ## 9. Documentation: views, sheets and PDF
 
 - Create plans, sections, elevations and reflected ceiling plans.
-- Add dimensions, tags, keynotes and auto-dimension chains.
+- Add dimensions, tags and auto-dimension chains; assign keynotes and export a CSV keynote legend (keynote tags are not yet drawn in views).
 - Arrange views on **sheets** with title blocks and revisions, then **export PDF**.
 - View templates and view filters apply graphic standards consistently.
 

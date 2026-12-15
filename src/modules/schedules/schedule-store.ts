@@ -99,6 +99,10 @@ export function importSchedules(json: string): number {
     let count = 0;
     for (const s of incoming) {
       if (!s || typeof s !== "object") continue;
+      // A schedule definition needs at least a name and its columns;
+      // anything else is not importable and must not enter the store.
+      if (typeof s.name !== "string" || !s.name.trim()) continue;
+      if (!Array.isArray(s.columns)) continue;
       if (!s.id) s.id = `sch-${Date.now()}-${Math.random().toString(16).slice(2)}`;
       byId.set(s.id, s);
       count++;

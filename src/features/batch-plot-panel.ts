@@ -10,6 +10,7 @@ import { downloadBatchPlotPdf, type BatchPlotOptions, type WatermarkStatus } fro
 import { getCurrentCadDoc } from "../modules/cad-viewer/cad-current-doc";
 import { cadLayoutPaperLabel } from "../modules/export/cad-layout-plot";
 import { registerCommand } from "./command-palette";
+import { getCurrentProject } from "../modules/projects/projects";
 import { uiAlert } from "../core/notify";
 
 export function openBatchPlotPanel(): void {
@@ -17,6 +18,14 @@ export function openBatchPlotPanel(): void {
   if (existing) existing.remove();
 
   const sheets = listSheets();
+  // Seed identity from the current project (Project Info), never invented:
+  // these strings print on the cover and every titleblock, so a made-up
+  // project/client would issue drawings under a false identity. Fields the
+  // project does not carry start blank for the user to fill in.
+  const project = getCurrentProject();
+  const seedProjectName = project?.name ?? "";
+  const seedClientName = project?.client ?? "";
+  const seedDrawnBy = project?.owner ?? "";
   // A20: CAD layouts of the current drawing, read live when the panel opens.
   const cadDoc = getCurrentCadDoc();
   const cadLayouts = cadDoc?.doc.layouts ?? [];
@@ -55,19 +64,19 @@ export function openBatchPlotPanel(): void {
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; background: #0f172a; padding: 14px; border-radius: 8px; border: 1px solid #334155;">
         <div>
           <label style="font-size: 12px; color: #94a3b8; display: block; margin-bottom: 4px;">Project Name:</label>
-          <input type="text" id="obs-bp-proj-name" value="OpenBIM Headquarters Project" style="width: 100%; box-sizing: border-box; background: #1e293b; border: 1px solid #475569; color: #f8fafc; padding: 6px 10px; border-radius: 6px; font-size: 13px;" />
+          <input type="text" id="obs-bp-proj-name" value="${esc(seedProjectName)}" placeholder="Project name (from Project Info)" style="width: 100%; box-sizing: border-box; background: #1e293b; border: 1px solid #475569; color: #f8fafc; padding: 6px 10px; border-radius: 6px; font-size: 13px;" />
         </div>
         <div>
           <label style="font-size: 12px; color: #94a3b8; display: block; margin-bottom: 4px;">Client / Owner:</label>
-          <input type="text" id="obs-bp-client-name" value="Ministry of Infrastructure" style="width: 100%; box-sizing: border-box; background: #1e293b; border: 1px solid #475569; color: #f8fafc; padding: 6px 10px; border-radius: 6px; font-size: 13px;" />
+          <input type="text" id="obs-bp-client-name" value="${esc(seedClientName)}" placeholder="Client / owner" style="width: 100%; box-sizing: border-box; background: #1e293b; border: 1px solid #475569; color: #f8fafc; padding: 6px 10px; border-radius: 6px; font-size: 13px;" />
         </div>
         <div>
           <label style="font-size: 12px; color: #94a3b8; display: block; margin-bottom: 4px;">Discipline / Package:</label>
-          <input type="text" id="obs-bp-discipline" value="Architecture &amp; Structure" style="width: 100%; box-sizing: border-box; background: #1e293b; border: 1px solid #475569; color: #f8fafc; padding: 6px 10px; border-radius: 6px; font-size: 13px;" />
+          <input type="text" id="obs-bp-discipline" value="" placeholder="Discipline / package" style="width: 100%; box-sizing: border-box; background: #1e293b; border: 1px solid #475569; color: #f8fafc; padding: 6px 10px; border-radius: 6px; font-size: 13px;" />
         </div>
         <div>
           <label style="font-size: 12px; color: #94a3b8; display: block; margin-bottom: 4px;">Drawn By / Dept:</label>
-          <input type="text" id="obs-bp-drawn-by" value="BIM Engineering Dept" style="width: 100%; box-sizing: border-box; background: #1e293b; border: 1px solid #475569; color: #f8fafc; padding: 6px 10px; border-radius: 6px; font-size: 13px;" />
+          <input type="text" id="obs-bp-drawn-by" value="${esc(seedDrawnBy)}" placeholder="Drawn by / department" style="width: 100%; box-sizing: border-box; background: #1e293b; border: 1px solid #475569; color: #f8fafc; padding: 6px 10px; border-radius: 6px; font-size: 13px;" />
         </div>
       </div>
 
@@ -185,8 +194,15 @@ export function openBatchPlotPanel(): void {
     const cadNames = Array.from(cadCbs).map((cb) => cb.getAttribute("data-name") || "").filter(Boolean);
     const cadOnly = (document.getElementById("obs-bp-cad-mode") as HTMLSelectElement)?.value === "only";
 
-    if (selectedIds.length === 0 && cadNames.length === 0 && (sheets.length > 0 || cadLayouts.length > 0)) {
-      uiAlert("Please select at least one sheet or CAD layout to plot.");
+    if (selectedIds.length === 0 && cadNames.length === 0) {
+      // Nothing to plot — including "the project has no sheets and no CAD
+      // drawing is open", which used to fall through and report a
+      // completed plot of nothing (or of every sheet).
+      uiAlert(
+        sheets.length === 0 && cadLayouts.length === 0
+          ? "Nothing to plot: this project has no sheets and no CAD drawing with layouts is open. Create a sheet first."
+          : "Please select at least one sheet or CAD layout to plot.",
+      );
       return;
     }
 
@@ -200,7 +216,10 @@ export function openBatchPlotPanel(): void {
 
     try {
       const options: BatchPlotOptions = {
-        sheetIds: selectedIds.length > 0 ? selectedIds : undefined,
+        // Always explicit (possibly empty when only CAD layouts are
+        // checked): undefined means "plot every sheet" in the plotter,
+        // which would override the user's unchecking.
+        sheetIds: selectedIds,
         watermarkText: (document.getElementById("obs-bp-watermark") as HTMLSelectElement)?.value as WatermarkStatus,
         watermarkColor: (document.getElementById("obs-bp-watermark-color") as HTMLSelectElement)?.value as "red" | "gray" | "blue",
         includeCoverSheet: (document.getElementById("obs-bp-cover-cb") as HTMLInputElement)?.checked,

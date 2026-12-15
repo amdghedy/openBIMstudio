@@ -103,9 +103,16 @@ async function editTitleblock(): Promise<void> {
   if (!sheet) return;
   const tb = listTitleblocks().find((t) => t.id === sheet.titleblockId);
   if (!tb) { uiAlert("This sheet has no titleblock."); return; }
+  // Every sheet is created with the same titleblock (titleblocks[0]) and
+  // there is no per-sheet titleblock assignment UI, so editing these
+  // fields changes every sheet that shares it — say so in the dialog
+  // instead of implying the edit is local to this sheet.
+  const sharing = listSheets().filter((s) => s.titleblockId === tb.id).length;
   const values = await openFormModal({
     title: "Edit Titleblock",
-    subtitle: sheet.number + " - " + sheet.name,
+    subtitle:
+      sheet.number + " - " + sheet.name +
+      ` · shared titleblock — applies to all sheets using it (${sharing} sheet${sharing === 1 ? "" : "s"})`,
     fields: tb.fields.map((f) => ({
       kind: "text" as const,
       key: f.key,

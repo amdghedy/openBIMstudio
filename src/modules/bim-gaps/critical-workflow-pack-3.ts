@@ -1,10 +1,9 @@
 /**
- * Critical workflow pack 3 — phases, issues, COBie, worksets, keynotes, revisions, visibility:
+ * Critical workflow pack 3 — phases, issues, COBie, worksets, revisions, visibility:
  *  1. DEFAULTPHASES     New / Existing / Demolition
  *  2. ISSUEFROMSEL      issue from selection
  *  3. COBIEEXPORT       COBie spreadsheet from model
  *  4. WORKSETPACK       Architecture / Structure / MEP worksets + assign by type
- *  5. KEYNOTESAMPLE     load sample keynotes + legend CSV
  *  6. REVISIONNOW       add revision record on active sheet pack
  *  7. HIDECATEGORY      hide selected category in authoring
  *  8. ISOLATESEL        isolate selection
@@ -71,17 +70,13 @@ export function issueFromSelection(): string | null {
     const body = ids.length
       ? `Related elements: ${ids.slice(0, 12).join(", ")}`
       : "No selection — general note";
-    let id: string | null = null;
-    if (typeof issues?.createIssue === "function") {
-      const iss = issues.createIssue(title, body);
-      id = iss?.id ?? null;
-    } else {
-      // Fallback local store
-      const list: Any[] = JSON.parse(localStorage.getItem("obs.issues.local") || "[]");
-      id = `iss-${Date.now().toString(36)}`;
-      list.push({ id, title, description: body, elementIds: ids, status: "open", createdAt: Date.now() });
-      localStorage.setItem("obs.issues.local", JSON.stringify(list));
+    if (typeof issues?.createIssue !== "function") {
+      // No unread-localStorage fallback: an issue nobody can open is not created.
+      notify("warn", "Issues module not ready — issue not created");
+      return null;
     }
+    const iss = issues.createIssue(title, body);
+    const id: string | null = iss?.id ?? null;
     notify("success", `Issue created${id ? `: ${id}` : ""}`);
     return id;
   } catch (e) {
@@ -175,49 +170,6 @@ function hashId(id: string): number {
   return Math.abs(h) || 1;
 }
 
-/* ── 5. Sample keynotes ──────────────────────────────────────────── */
-
-const SAMPLE_KEYNOTES = `01.01\tConcrete\tCast-in-place concrete
-01.02\tRebar\tReinforcing steel
-02.01\tCMU\tConcrete masonry unit
-03.01\tStud\tMetal stud framing
-03.02\tGWB\tGypsum wall board
-04.01\tDoor\tInterior door assembly
-04.02\tWindow\tAluminum window system
-05.01\tFloor\tFinished floor
-06.01\tCeiling\tSuspended acoustic ceiling
-`;
-
-// Use real dynamic import in async path for keynotes
-export async function loadSampleKeynotesAsync(): Promise<number> {
-  try {
-    const mod = await import("../keynotes/types");
-    const n = mod.loadKeynoteFile(SAMPLE_KEYNOTES);
-    for (const el of elements()) {
-      if (el.type === "door") {
-        mod.assignKeynote({
-          code: "04.01", elementId: String(el.id), viewId: null,
-          offsetMm: [0, 0], leader: true,
-        });
-      }
-      if (el.type === "window") {
-        mod.assignKeynote({
-          code: "04.02", elementId: String(el.id), viewId: null,
-          offsetMm: [0, 0], leader: true,
-        });
-      }
-    }
-    try {
-      localStorage.setItem("obs.keynotes.legend", mod.legendToCSV());
-    } catch { /* */ }
-    notify("success", `Keynotes loaded (${n})`);
-    return n;
-  } catch (e) {
-    notify("warn", `Keynotes failed: ${e instanceof Error ? e.message : e}`);
-    return 0;
-  }
-}
-
 /* ── 6. Revision now ─────────────────────────────────────────────── */
 
 export async function addRevisionNow(): Promise<string | null> {
@@ -231,13 +183,8 @@ export async function addRevisionNow(): Promise<string | null> {
     notify("success", `Revision ${rec?.sequenceLabel ?? ""} recorded`);
     return rec?.id ?? null;
   } catch (e) {
-    // local fallback
-    const list: Any[] = JSON.parse(localStorage.getItem("obs.revisions.local") || "[]");
-    const id = `rev-${Date.now().toString(36)}`;
-    list.push({ id, number: String(list.length + 1), description: "Snapshot", date: new Date().toISOString() });
-    localStorage.setItem("obs.revisions.local", JSON.stringify(list));
-    notify("success", `Revision ${list.length} recorded (local)`);
-    return id;
+    notify("warn", `Revision failed: ${e instanceof Error ? e.message : e}`);
+    return null;
   }
 }
 
@@ -365,7 +312,6 @@ export function setupCriticalWorkflowPack3(): void {
     issueFromSelection,
     exportCobieFromModel,
     setupWorksetPack,
-    loadSampleKeynotesAsync,
     addRevisionNow,
     hideSelectedCategory,
     showAllCategories,
@@ -380,7 +326,6 @@ export function setupCriticalWorkflowPack3(): void {
     ["rg-issue", "Issue from selection", "Project", () => void issueFromSelection()],
     ["rg-cobie", "Export COBie", "Exchange", () => void exportCobieFromModel()],
     ["rg-worksets", "Worksets: Arch/Struct/MEP pack", "Project", () => void setupWorksetPack()],
-    ["rg-keynotes", "Keynotes: load sample set", "Documentation", () => void loadSampleKeynotesAsync()],
     ["rg-revision", "Revision: record snapshot", "Documentation", () => void addRevisionNow()],
     ["rg-hide-cat", "Hide selected category", "View", () => void hideSelectedCategory()],
     ["rg-show-all", "Show all categories", "View", () => void showAllCategories()],

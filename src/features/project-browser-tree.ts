@@ -112,6 +112,18 @@ export const VIEW_KIND_GROUPS: readonly {
   { kind: "legend", label: "Legends", icon: "📜" },
 ];
 
+/**
+ * View kinds with no generator: a stored view of one of these kinds renders
+ * an empty scene on every surface (Views panel, sheets, PDF, batch plot).
+ * Their subgroups stay so existing saved views still list and open, but no
+ * creation menu may offer them — creating one would claim success and
+ * produce a blank view. (The built-in "3D View" quick entry is the app's
+ * real 3D viewport, not a stored kind-"3d" ViewDef, and stays.)
+ */
+export const NON_CREATABLE_VIEW_KINDS: readonly string[] = [
+  "detail", "drafting", "legend", "3d",
+];
+
 const MAX_MATERIALS = 40;
 
 function viewDefNode(v: { id: string; name: string }): ProjectBrowserNode {

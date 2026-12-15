@@ -10,12 +10,13 @@ elements. This package is cumulative (M1 + M2).
 > **The installer is retired.** `scripts/install-bim-gaps.mjs` was deleted on
 > 2026-11-21 (hardening plan item 21; see
 > `docs/engineering/decisions/2026-11-21-installer-patch-retired.md`). The
-> package is in-tree now. The M2 hook call sites the installer used to inject
+> package is in-tree now. That installer-era wiring description is superseded:
+> `setupBimGaps()` has been deleted, and its setup steps and palette commands
+> now run via `setupBimGapsWiring()` from a `main.ts` boot step (the workflow
+> packs register separately, after ready), which wires `m2-register.ts` /
+> `m2-tools.ts` directly. The hook call sites the installer used to inject
 > (cost-takeoff `__obsM2Quantities` rows, the three feature-alignment buttons'
-> `__obsM2.start` calls) were never inserted into this tree — the M2 hooks are
-> registered by `m2-register.ts` / `m2-tools.ts` but have no production
-> callers, and `setupBimGaps()` itself is never invoked. Re-enabling them is
-> a separate implementation task with tests, not an installer run.
+> `__obsM2.start` calls) were never inserted into this tree and are not needed.
 
 1. Copy `src/modules/bim-gaps/` over your project's folder (10 files, all plain ASCII). (Historical step — the package is in-tree now.)
 2. `npx tsc --noEmit`, `npm run dev`. Console: `[bim-gaps] 1.1.0-m2: 6/6 steps started` (7/7 with M3).

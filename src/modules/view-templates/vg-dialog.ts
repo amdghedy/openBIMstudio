@@ -244,7 +244,7 @@ function renderCategoryTable(groups: string[], annotation = false): string {
         <td><input class="vg-check" type="checkbox" data-field="visible" ${ov.visible ? "checked" : ""}/></td>
         <td>${c.label}</td>
         <td${dead}><input class="vg-check" type="checkbox" data-field="halftone" ${ov.halftone ? "checked" : ""}${dis}/></td>
-        <td${dead}><input class="vg-check" type="checkbox" data-field="transparent" ${ov.transparent ? "checked" : ""}${dis}/></td>
+        <td${annotation ? dead : ' title="3D only — 2D transparency not yet rendered"'}><input class="vg-check" type="checkbox" data-field="transparent" ${ov.transparent ? "checked" : ""}${dis}${annotation ? "" : ' title="3D only — 2D transparency not yet rendered"'}/></td>
         <td${dead}>
           <input class="vg-color" type="color" data-field="lineColor" value="${ov.lineColor ?? "#111827"}" title="Projection line colour"${dis}/>
           <button class="vg-clear" type="button" data-clear="lineColor" title="Use the view default"${dis}>x</button>
@@ -299,13 +299,14 @@ function renderFiltersTab(): string {
 function renderOptionsTab(): string {
   return `
     <div class="vg-card">
-      <div class="vg-row">
+      <div class="vg-row" title="Detail level is not applied by any renderer yet — the stored value is kept, but changing it would do nothing">
         <label>Detail Level</label>
-        <select data-opt="detailLevel">
+        <select data-opt="detailLevel" disabled title="Detail level is not applied by any renderer yet">
           <option value="coarse" ${draftVg.detailLevel === "coarse" ? "selected" : ""}>Coarse</option>
           <option value="medium" ${draftVg.detailLevel === "medium" ? "selected" : ""}>Medium</option>
           <option value="fine" ${draftVg.detailLevel === "fine" ? "selected" : ""}>Fine</option>
         </select>
+        <span class="vg-hint">Not applied by any renderer yet, so this is disabled rather than silently doing nothing.</span>
       </div>
       <div class="vg-row">
         <label>Model Display</label>

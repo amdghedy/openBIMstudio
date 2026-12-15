@@ -4,10 +4,7 @@
  *  2. ENERGYREPORT      zones from rooms/slabs + heat loss
  *  3. AREACOLORFILL     auto color rooms by area
  *  4. VIEWTEMPLATEARCH  architectural view template defaults
- *  5. FILTERDOORS       view filter: emphasize doors
- *  6. GRIDBUBBLES       ensure bubbles on all grids
  *  7. DESIGNOPTIONMAIN  ensure primary design option
- *  8. LINEWEIGHTPRINT   print line-weight preset
  *  9. ZOOMEXTENTS       fit camera to model bounds
  * 10. BUILDINGPAD       pad from wall envelope (slab-like site pad)
  */
@@ -103,14 +100,8 @@ export async function runEnergyReport(): Promise<Any[]> {
       });
     }
     pack4.lastEnergyReport = zones;
-    console.table(zones);
-    try {
-      const gbxml = mod.exportGbXML?.(zones as any, "OpenBIMStudio");
-      if (gbxml) {
-        localStorage.setItem("obs.energy.gbxml", gbxml.slice(0, 50000));
-      }
-    } catch { /* */ }
-    notify("success", `Energy report: ${zones.length} zone(s) — console.table / pack4.lastEnergyReport`);
+    const heatLoss = zones.reduce((sum, z) => sum + (Number(z.heatLoss) || 0), 0);
+    notify("success", `Energy report: ${zones.length} zone(s), heat loss ≈ ${heatLoss.toFixed(0)} W`);
     return zones;
   } catch (e) {
     notify("warn", `Energy report failed: ${e instanceof Error ? e.message : e}`);
@@ -183,99 +174,26 @@ export async function applyAreaColorFill(): Promise<number> {
 export async function ensureArchViewTemplate(): Promise<void> {
   try {
     const mod = await import("../view-templates/view-templates-store");
-    const svc = (mod as Any).getViewTemplatesService?.() ?? (mod as Any).viewTemplatesStore;
-    if (svc?.createTemplate) {
-      svc.createTemplate({
-        name: "Architectural",
-        discipline: "ARCH",
-        scale: 100,
-      });
-    } else if (typeof (mod as Any).createTemplate === "function") {
-      (mod as Any).createTemplate({ name: "Architectural" });
+    const store = (mod as Any).viewTemplatesStore;
+    if (!store?.listTemplates || !store?.createTemplate) {
+      notify("warn", "View templates store not ready");
+      return;
     }
-    // VG defaults in localStorage
-    localStorage.setItem(
-      "obs.viewTemplate.Architectural",
-      JSON.stringify({
-        name: "Architectural",
-        scale: 100,
-        categories: {
-          wall: { visible: true, lineWeight: 0.35 },
-          door: { visible: true, lineWeight: 0.25 },
-          window: { visible: true, lineWeight: 0.25 },
-          furniture: { visible: false },
-          duct: { visible: false },
-          pipe: { visible: false },
-        },
-      }),
-    );
-    notify("success", "Architectural view template ready");
-  } catch (e) {
-    localStorage.setItem("obs.viewTemplate.Architectural", JSON.stringify({ name: "Architectural", scale: 100 }));
-    notify("success", "Architectural view template (local) ready");
-  }
-}
-
-/* ── 5. Door emphasis filter ─────────────────────────────────────── */
-
-export async function createDoorFilter(): Promise<void> {
-  try {
-    const mod = await import("../view-filters/view-filters");
-    const f = mod.createViewFilter({
-      name: "Emphasize Doors",
-      rules: [{ field: "category", op: "equals", value: "door" }],
-      override: { color: "#dc2626", lineWeight: 0.5, transparency: 0 },
-    } as any);
-    notify("success", `Filter created: ${f?.name ?? "Emphasize Doors"}`);
-  } catch (e) {
-    localStorage.setItem(
-      "obs.viewFilter.doors",
-      JSON.stringify({ name: "Emphasize Doors", category: "door", color: "#dc2626" }),
-    );
-    notify("success", "Door filter stored locally");
-  }
-}
-
-/* ── 6. Grid bubbles ─────────────────────────────────────────────── */
-
-export async function ensureGridBubbles(): Promise<number> {
-  try {
-    const mod = await import("../grid-bubbles/types");
-    const grids = authoring()?.getGrids?.() ?? [];
-    let n = 0;
-    for (const g of grids) {
-      try {
-        mod.addGridBubble({
-          gridId: g.id,
-          label: g.name || g.label || "G",
-          end: "start",
-          visible: true,
-        } as any);
-        mod.addGridBubble({
-          gridId: g.id,
-          label: g.name || g.label || "G",
-          end: "end",
-          visible: true,
-        } as any);
-        n += 2;
-      } catch { /* */ }
+    // The store seeds "Architectural Plan" on first boot; never pile up a
+    // duplicate default template per run.
+    const existing = store.listTemplates().find((t: Any) => /^architectural/i.test(String(t.name)));
+    if (existing) {
+      notify("info", `View template "${existing.name}" already exists`);
+      return;
     }
-    // Level markers
-    for (const lv of authoring()?.getLevels?.() ?? []) {
-      try {
-        mod.addLevelMarker({
-          levelId: lv.id,
-          label: lv.name,
-          elevation: lv.elevation,
-          visible: true,
-        } as any);
-      } catch { /* */ }
-    }
-    notify("success", `Grid bubbles: ${n} ends tagged`);
-    return n;
+    const created = store.createTemplate({
+      name: "Architectural",
+      description: "Architectural plan defaults — walls, doors, windows, rooms.",
+      appliesTo: ["plan", "ceiling"],
+    });
+    notify("success", `View template "${created.name}" created`);
   } catch (e) {
-    notify("warn", `Grid bubbles failed: ${e instanceof Error ? e.message : e}`);
-    return 0;
+    notify("warn", `View template failed: ${e instanceof Error ? e.message : e}`);
   }
 }
 
@@ -284,44 +202,19 @@ export async function ensureGridBubbles(): Promise<number> {
 export function ensurePrimaryDesignOption(): void {
   try {
     const store = (ctx.features as Any).designOptions ?? designOptionsStore;
-    if (!store) {
-      localStorage.setItem(
-        "obs.designOptions",
-        JSON.stringify([{ id: "primary", name: "Main Model", isPrimary: true }]),
-      );
-      notify("success", "Primary design option (local) ready");
+    if (!store?.listSets || !store?.createSet) {
+      notify("warn", "Design options store not ready");
       return;
     }
-    const list = store.list?.() ?? store.listOptions?.() ?? [];
-    if (!list.length) {
-      store.create?.("Main Model") ?? store.add?.({ name: "Main Model", isPrimary: true });
+    if (store.listSets().length) {
+      notify("info", "Design options already set up");
+      return;
     }
-    notify("success", "Primary design option ready");
+    // createSet seeds the set with a Primary option, active.
+    const set = store.createSet("Main Model");
+    notify("success", `Design option set "${set.name}" created with Primary option`);
   } catch (e) {
     notify("warn", `Design options: ${e instanceof Error ? e.message : e}`);
-  }
-}
-
-/* ── 8. Print line weights ───────────────────────────────────────── */
-
-export async function applyPrintLineWeights(): Promise<void> {
-  try {
-    const mod = await import("../line-weights/types");
-    const preset: Array<[string, number, string]> = [
-      ["wall", 0.5, "#111827"],
-      ["curtain-wall", 0.35, "#1e293b"],
-      ["door", 0.3, "#111827"],
-      ["window", 0.25, "#334155"],
-      ["column", 0.5, "#111827"],
-      ["beam", 0.35, "#334155"],
-      ["slab", 0.25, "#64748b"],
-      ["grid", 0.18, "#b91c1c"],
-      ["default", 0.18, "#334155"],
-    ];
-    for (const [t, w, c] of preset) mod.setLineWeight(t, w, c);
-    notify("success", "Print line weights applied");
-  } catch (e) {
-    notify("warn", `Line weights failed: ${e instanceof Error ? e.message : e}`);
   }
 }
 
@@ -437,10 +330,7 @@ export function setupCriticalWorkflowPack4(): void {
     runEnergyReport,
     applyAreaColorFill,
     ensureArchViewTemplate,
-    createDoorFilter,
-    ensureGridBubbles,
     ensurePrimaryDesignOption,
-    applyPrintLineWeights,
     zoomExtents,
     createBuildingPadFromWalls,
   };
@@ -451,10 +341,7 @@ export function setupCriticalWorkflowPack4(): void {
     ["rg-energy", "Energy: zone heat-loss report", "Analysis", () => void runEnergyReport()],
     ["rg-area-fill", "Area plan: color fill rooms", "Documentation", () => void applyAreaColorFill()],
     ["rg-vt-arch", "View template: Architectural", "View", () => void ensureArchViewTemplate()],
-    ["rg-filter-doors", "View filter: emphasize doors", "View", () => void createDoorFilter()],
-    ["rg-grid-bubbles", "Grid bubbles: ensure all", "Documentation", () => void ensureGridBubbles()],
     ["rg-design-opt", "Design option: primary", "Project", () => void ensurePrimaryDesignOption()],
-    ["rg-lw-print", "Line weights: print preset", "Documentation", () => void applyPrintLineWeights()],
     ["rg-zoom-ext", "Zoom extents (fit model)", "View", () => void zoomExtents()],
     ["rg-bldg-pad", "Building pad from walls", "Site", () => void createBuildingPadFromWalls()],
   ];

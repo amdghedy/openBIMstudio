@@ -20,6 +20,13 @@
 //    A pattern is only accepted when the loop's source is provably
 //    non-literal (a call such as listScenarios() / levels.list()).
 //
+// Boot reachability (Batch 0c): importReachableFiles() walks the static +
+// dynamic import graph from src/main.ts so the gate can fail when a file
+// that registers commands is never loaded at boot (the setupBimGaps class
+// of dead registration). Side-effect imports count; bare specifiers
+// (packages) are leaves; relative specifiers resolve with extension and
+// index-file probing.
+//
 // Resolution is scope-aware: a template variable is resolved from the
 // supplier whose body ENCLOSES the registration (the loop or helper it
 // sits in), so two tables binding the same variable name in one file
@@ -28,7 +35,7 @@
 // an UNRESOLVED site: the gate fails on it rather than silently ignoring
 // it. An ambiguous supplier (two literal tables of the same name, a
 // missing cross-file registry) also reports unresolved — fail closed.
-import { readFileSync, readdirSync, existsSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
 import path from "node:path";
 
 export function walk(dir, out = []) {
@@ -814,4 +821,97 @@ export function scanSource(root) {
     patterns.push(...r.patterns);
   }
   return { commands, dynamicSites, patterns };
+}
+
+/* ── boot import reachability ──────────────────────────────────────── */
+
+/** Remove // and block comments, preserving strings/templates verbatim. */
+function stripComments(src) {
+  let out = "";
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (ch === '"' || ch === "'" || ch === "`") {
+      const end = skipString(src, i);
+      out += src.slice(i, end);
+      i = end - 1;
+      continue;
+    }
+    if (ch === "/" && (src[i + 1] === "/" || src[i + 1] === "*")) {
+      const end = skipComment(src, i);
+      out += src.slice(i, end).replace(/[^\n]/g, " ");
+      i = end - 1;
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+/** Literal import specifiers in one file: static, re-export, side-effect, dynamic import("..."). */
+function importSpecifiers(src) {
+  const code = stripComments(src);
+  // String/template spans: an "import" keyword inside a literal (a code
+  // sample in a string) is not an import. The specifier string itself
+  // starts after the keyword, so checking the match start is enough.
+  const spans = [];
+  for (let i = 0; i < code.length; i++) {
+    const ch = code[i];
+    if (ch === '"' || ch === "'" || ch === "`") { const end = skipString(code, i); spans.push([i, end]); i = end - 1; }
+  }
+  const inString = (idx) => { // spans are sorted and disjoint: binary search
+    let lo = 0, hi = spans.length - 1;
+    while (lo <= hi) { const mid = (lo + hi) >> 1; if (idx < spans[mid][0]) hi = mid - 1; else if (idx >= spans[mid][1]) lo = mid + 1; else return true; }
+    return false;
+  };
+  const specs = new Set();
+  const add = (m) => { if (!inString(m.index) && m[2] && !m[2].includes("${")) specs.add(m[2]); };
+  for (const m of code.matchAll(/\bimport\s*\(\s*(["'`])([^"'`]+)\1\s*\)/g)) add(m);
+  for (const m of code.matchAll(/\b(?:import|export)\b[^;"']*?\bfrom\s*(["'])([^"']+)\1/g)) add(m);
+  for (const m of code.matchAll(/\bimport\s*(["'])([^"']+)\1/g)) add(m);
+  return specs;
+}
+
+const CODE_EXTS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"];
+const isFile = (f) => { try { return statSync(f).isFile(); } catch { return false; } };
+
+/** Resolve a relative/root-relative specifier to an absolute file, or null. */
+function resolveSpecifier(root, fromFile, spec) {
+  let base;
+  if (spec.startsWith("./") || spec.startsWith("../")) base = path.resolve(path.dirname(fromFile), spec);
+  else if (spec.startsWith("/")) base = path.join(root, spec);
+  else return null; // bare specifier: package leaf, never a registration file
+  const candidates = [base];
+  for (const ext of [...CODE_EXTS, ".json"]) candidates.push(base + ext);
+  // Bundler-style ".js" specifier naming a TypeScript source.
+  if (/\.(js|mjs)$/.test(base)) candidates.push(base.replace(/\.(js|mjs)$/, ".ts"), base.replace(/\.(js|mjs)$/, ".tsx"));
+  for (const ext of CODE_EXTS) candidates.push(path.join(base, `index${ext}`));
+  return candidates.find(isFile) ?? null;
+}
+
+/**
+ * Files import-reachable from the boot entry (default src/main.ts),
+ * as root-relative POSIX paths including the entry itself.
+ * Returns null when the entry file does not exist.
+ */
+export function importReachableFiles(root, entry = "src/main.ts") {
+  const entryAbs = path.join(root, entry);
+  if (!isFile(entryAbs)) return null;
+  const rel = (f) => path.relative(root, f).split(path.sep).join("/");
+  const seen = new Set([rel(entryAbs)]);
+  const queue = [entryAbs];
+  while (queue.length) {
+    const file = queue.pop();
+    if (!CODE_EXTS.some((ext) => file.endsWith(ext))) continue;
+    let src;
+    try { src = readFileSync(file, "utf8"); } catch { continue; }
+    for (const spec of importSpecifiers(src)) {
+      const target = resolveSpecifier(root, file, spec);
+      if (!target) continue;
+      const r = rel(target);
+      if (seen.has(r)) continue;
+      seen.add(r);
+      queue.push(target);
+    }
+  }
+  return seen;
 }

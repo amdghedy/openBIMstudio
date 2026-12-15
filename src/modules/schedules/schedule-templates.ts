@@ -13,7 +13,7 @@
 import type { ScheduleDefinition, GroupLevel, ConditionalRule } from "./schedule-types";
 import { getColumnTemplate } from "./schedule-builder";
 import { notify } from "../../core/notify";
-import { services } from "../../core/services";
+import { ctx } from "../../core/context";
 
 const C = (key: string, overrides: Record<string, any> = {}) => {
   const tpl = getColumnTemplate(key);
@@ -300,6 +300,23 @@ export function cloneTemplate(tpl: ScheduleDefinition): ScheduleDefinition {
 
 /* ── Command palette registration (Week 5) ───────────────────────────── */
 
+/**
+ * Apply a definition to the Schedules panel and make sure it is open.
+ * The panel handle carrying setDefinition lives on ctx.features.schedules;
+ * the "schedulesPanel" service facade only exposes toggle/isVisible, and
+ * toggle() would close an already-open panel. Order matters: setDefinition
+ * first (it kicks off regeneration for the new definition), then open only
+ * if closed. Returns false when the panel is not ready so callers can warn
+ * instead of toasting success for a schedule nobody sees.
+ */
+function applyToSchedulesPanel(def: ScheduleDefinition): boolean {
+  const panel = (ctx.features as Record<string, any>)?.schedules;
+  if (typeof panel?.setDefinition !== "function") return false;
+  panel.setDefinition(def);
+  if (typeof panel.isVisible === "function" && !panel.isVisible()) panel.toggle?.();
+  return true;
+}
+
 let scheduleCommandsRegistered = false;
 
 export function registerScheduleCommands(): void {
@@ -327,15 +344,9 @@ export function registerScheduleCommands(): void {
         label: `Schedule: ${tpl.name}`,
         category: "Schedules",
         hint: (tpl as any).description,
-        run: async () => {
-          services.tryUse("schedulesPanel")?.toggle();
-          try {
-            const genMod: any = await import("./schedule-generator");
-            const run = await genMod.runSchedule(tpl);
-            const dataRows = (run?.rows ?? []).filter((r: any) => !r.subtotal);
-            notify("success", `${tpl.name}: ${dataRows.length} row(s)`);
-          } catch (err) {
-            notify("error", `Schedule failed: ${(err as Error).message}`);
+        run: () => {
+          if (!applyToSchedulesPanel(cloneTemplate(tpl))) {
+            notify("warn", `${tpl.name}: Schedules panel not ready`);
           }
         },
       });
@@ -352,14 +363,19 @@ export function registerScheduleCommands(): void {
           label: `Saved schedule: ${s.name}`,
           category: "Schedules",
           hint: `${s.category ?? "All"}`,
-          run: async () => {
-            services.tryUse("schedulesPanel")?.toggle();
-            try {
-              const genMod: any = await import("./schedule-generator");
-              const run = await genMod.runSchedule(s);
-              notify("success", `${s.name}: ${(run?.rows ?? []).length} row(s)`);
-            } catch (err) {
-              notify("error", `Schedule failed: ${(err as Error).message}`);
+          run: () => {
+            const panel = (ctx.features as Record<string, any>)?.schedules;
+            // load(id) restores the saved definition by identity (snapshots
+            // stay keyed to it); fall back to applying the definition as-is.
+            let applied = false;
+            if (typeof panel?.load === "function" && panel.load(s.id)) {
+              if (typeof panel.isVisible === "function" && !panel.isVisible()) panel.toggle?.();
+              applied = true;
+            } else {
+              applied = applyToSchedulesPanel(s);
+            }
+            if (!applied) {
+              notify("warn", `${s.name}: Schedules panel not ready`);
             }
           },
         });

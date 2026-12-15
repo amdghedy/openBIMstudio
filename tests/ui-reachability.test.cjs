@@ -814,8 +814,6 @@ t("Ribbon tooltips: the sentences that are their own string read Arabic", () => 
     "Parametric Family Creator — parameters, constraints, extrusion / revolve / sweep geometry, library save",
     "Draw a plan outline and create a parametric family from it",
     "Inspect and edit family parameters, rebuild geometry, open sketch",
-    "New view filter",
-    "Elements matching the rule get these graphics overrides",
     "Print the current view",
     "Batch-plot sheets to PDF",
     "Copy the selection to the clipboard, then delete it",

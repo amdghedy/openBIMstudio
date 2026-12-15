@@ -1,26 +1,26 @@
 /**
  * Critical workflow pack — 10 documentation / production gaps closed as one unit:
- *  1. AUTOTAGALL        tags on doors, windows, rooms, columns
- *  2. DOORSCHEDULE      door schedule from model
- *  3. WINDOWSCHEDULE    window schedule
- *  4. WALLSCHEDULE      wall type/length schedule
+ *  1. AUTOTAGALL        assign Marks to doors, windows, rooms, columns
+ *                         (drawn tags are Plan Workspace Tag All's job)
+ *  2. DOORSCHEDULE      open the Door Schedule template in the Schedules panel
+ *  3. WINDOWSCHEDULE    open the Window Schedule template in the panel
+ *  4. WALLSCHEDULE      open the Wall Schedule template in the panel
  *  5. CREATESHEETPACK   standard A-101/A-201/A-301 sheets
  *  6. CREATEVIEWS       plan per level + 4 elevations
- *  7. MATERIALTAKEOFF   simple quantity report
+ *  7. MATERIALTAKEOFF   open the Material Takeoff template in the panel
  *  8. COLUMNSONGRID     columns at grid intersections
  *  9. MATCHPROP         copy type props between same-category elements
  * 10. SPACEELEMENTS     equal spacing along a line for selected point elements
  */
 import { ctx } from "../../core/context";
 import { notify } from "../../core/notify";
-import { buildTagAll } from "../views/plan-tags";
 import { createSheet, listSheets } from "../sheets/sheets";
 import { createView, listViews } from "../views/store";
 import { registerCommand } from "../../features/command-palette";
+import { cloneTemplate, getTemplate } from "../schedules/schedule-templates";
 import { undoable } from "../../core/undoable";
 
 /* ── Module-local result state (retrieved via ctx.features.workflowPack) ── */
-let lastTags: Any[] = [];
 let lastSchedule: { title: string; rows: ScheduleRow[]; at: number } | null = null;
 let lastTakeoff: Array<{ category: string; qty: number; unit: string }> = [];
 
@@ -42,17 +42,16 @@ function grids(): Any[] {
   return authoring()?.getGrids?.() ?? [];
 }
 
-/* ── 1. Auto tag all ─────────────────────────────────────────────── */
-
-const TAG_KEY = "obs.plan.autoTags";
+/* ── 1. Assign marks ─────────────────────────────────────────────── */
+// Honest scope: this only stamps missing Mark properties. It does not draw
+// tags — drawn tags belong to the plan view (Plan Workspace Tag All), and a
+// previous version wrote tag records to an unread localStorage key while
+// toasting "Tagged N" for tags nothing rendered.
 
 export function autoTagAll(): number {
-  const els = elements();
-  const targets = els.filter((e) =>
+  const targets = elements().filter((e) =>
     ["door", "window", "column", "room", "equipment", "stairs"].includes(e.type),
   );
-  const tags = buildTagAll(targets, [], { mode: "category" });
-  // Persist marks on elements when missing
   let marked = 0;
   const byType = new Map<string, number>();
   for (const e of targets) {
@@ -64,14 +63,15 @@ export function autoTagAll(): number {
     marked++;
   }
   try {
-    localStorage.setItem(TAG_KEY, JSON.stringify(tags));
-  } catch { /* */ }
-  lastTags = tags;
-  try {
     authoring()?.rebuildAuthored?.() ?? authoring()?.rebuild?.();
   } catch { /* */ }
-  notify("success", `Tagged ${targets.length} element(s), assigned ${marked} new mark(s)`);
-  return tags.length;
+  notify(
+    marked ? "success" : "info",
+    marked
+      ? `Assigned ${marked} mark(s) — use Plan Workspace Tag All for drawn tags`
+      : "All doors/windows/columns/rooms already have marks — use Plan Workspace Tag All for drawn tags",
+  );
+  return marked;
 }
 
 /* ── 2–4. Schedules ──────────────────────────────────────────────── */
@@ -130,27 +130,34 @@ function wallRows(): ScheduleRow[] {
   return [...map.values()];
 }
 
-function emitSchedule(title: string, rows: ScheduleRow[]): ScheduleRow[] {
+/**
+ * Open a built-in schedule template in the real Schedules panel. The panel
+ * handle with setDefinition lives on ctx.features.schedules (the
+ * "schedulesPanel" service facade only exposes toggle/isVisible).
+ * Returns false (with a warn toast) when the panel is not ready — never a
+ * success toast for a schedule nobody can see.
+ */
+function openScheduleTemplate(templateId: string, title: string): boolean {
+  const panel = (ctx.features as Any)?.schedules;
+  const tpl = getTemplate(templateId);
+  if (!tpl || typeof panel?.setDefinition !== "function") {
+    notify("warn", `${title}: Schedules panel not ready`);
+    return false;
+  }
+  panel.setDefinition(cloneTemplate(tpl));
+  if (typeof panel.isVisible === "function" && !panel.isVisible()) panel.toggle?.();
+  return true;
+}
+
+function emitSchedule(title: string, rows: ScheduleRow[], templateId: string): ScheduleRow[] {
   lastSchedule = { title, rows, at: Date.now() };
-  console.table(rows);
-  notify(
-    "success",
-    rows.length
-      ? `${title}: ${rows.length} row(s)`
-      : `${title}: no matching elements`,
-  );
-  try {
-    localStorage.setItem(
-      `obs.schedule.${title.replace(/\s+/g, "_")}`,
-      JSON.stringify({ title, rows }),
-    );
-  } catch { /* */ }
+  openScheduleTemplate(templateId, title);
   return rows;
 }
 
-export const buildDoorSchedule = () => emitSchedule("Door Schedule", doorWindowRows("door"));
-export const buildWindowSchedule = () => emitSchedule("Window Schedule", doorWindowRows("window"));
-export const buildWallSchedule = () => emitSchedule("Wall Schedule", wallRows());
+export const buildDoorSchedule = () => emitSchedule("Door Schedule", doorWindowRows("door"), "tpl-door");
+export const buildWindowSchedule = () => emitSchedule("Window Schedule", doorWindowRows("window"), "tpl-window");
+export const buildWallSchedule = () => emitSchedule("Wall Schedule", wallRows(), "tpl-wall");
 
 /* ── 5. Sheet pack ───────────────────────────────────────────────── */
 
@@ -254,9 +261,8 @@ export function materialTakeoff(): Array<{ category: string; qty: number; unit: 
     { category: "Windows", qty: winN, unit: "ea" },
     { category: "Columns", qty: colN, unit: "ea" },
   );
-  console.table(out);
   lastTakeoff = out;
-  notify("success", `Material takeoff ready — ${out.length} categories`);
+  openScheduleTemplate("tpl-material", "Material takeoff");
   return out;
 }
 
@@ -409,14 +415,13 @@ export function setupCriticalWorkflowPack(): void {
     matchProperties,
     matchPropertiesFromSelection,
     spaceElementsEvenly,
-    getAutoTags: () => lastTags,
     getLastSchedule: () => lastSchedule,
     getLastTakeoff: () => lastTakeoff,
   };
   (ctx.features as Any).workflowPack = api;
 
   const cmds: Array<[string, string, string, () => void]> = [
-    ["rg-autotag", "Tag all doors/windows/rooms", "Documentation", () => void autoTagAll()],
+    ["rg-autotag", "Assign marks to doors/windows/columns/rooms", "Documentation", () => void autoTagAll()],
     ["rg-door-sch", "Schedule: doors", "Documentation", () => void buildDoorSchedule()],
     ["rg-win-sch", "Schedule: windows", "Documentation", () => void buildWindowSchedule()],
     ["rg-wall-sch", "Schedule: walls", "Documentation", () => void buildWallSchedule()],
