@@ -82,7 +82,10 @@ test('a sweep of wired model commands gives feedback and no failure text', async
     (window as any).__toasts = [];
     window.addEventListener('obs-toast', (e: any) => (window as any).__toasts.push(String(e.detail?.message ?? '')));
   });
-  const labels = ['Worksets: Arch/Struct/MEP pack', 'View template: Architectural', 'Line weights: print preset', 'Diagnostics: health report', 'Model checker: run rules', 'Materials: ensure library', 'Sun: apply default settings', 'Families: load built-in catalog', 'Keynotes: load sample set', 'Grid bubbles: ensure all'];
+  // #810 removed the commands that claimed success and did nothing (rg-lw-print,
+  // rg-keynotes, rg-grid-bubbles) and renamed rg-families, so this sweep lists only
+  // commands that still exist in the palette.
+  const labels = ['Worksets: Arch/Struct/MEP pack', 'View template: Architectural', 'Diagnostics: health report', 'Model checker: run rules', 'Materials: ensure library', 'Sun: apply default settings', 'Families: library status'];
   const report: string[] = [];
   for (const label of labels) {
     const before = await page.evaluate(() => ((window as any).__toasts as string[]).length);
@@ -154,7 +157,9 @@ test('a sweep of the remaining pack 1/2/4/6/7 commands gives feedback and no fai
     (window as any).__toasts = [];
     window.addEventListener('obs-toast', (e: any) => (window as any).__toasts.push(String(e.detail?.message ?? '')));
   });
-  const labels = ['Tag all doors/windows/rooms', 'Schedule: doors', 'Schedule: windows', 'Schedule: walls', 'Sheets: create standard pack', 'Views: plans + elevations', 'Material takeoff', 'Columns on grid intersections', 'Match properties (selection)', 'Space elements evenly', 'Model quality check', 'Soft clash detection', 'Ortho-align walls/beams', 'Align selection to X', 'Align selection to Z', 'Split walls at midpoint', 'Mirror selection (X axis)', 'Select similar', 'Purge zero-length elements', 'Area plan: color fill rooms', 'View filter: emphasize doors', 'Design option: primary', 'Zoom extents (fit model)', 'Building pad from walls', 'GIS: set project origin', 'Workshare: lock selection', 'Details: seed catalog', 'Plugins: list marketplace', 'Filled region: from room/slab'];
+  // #810 renamed rg-autotag and removed rg-filled, rg-filter-doors, rg-gis-origin,
+  // rg-details and rg-plugins, so they are no longer swept here.
+  const labels = ['Assign marks to doors/windows/columns/rooms', 'Schedule: doors', 'Schedule: windows', 'Schedule: walls', 'Sheets: create standard pack', 'Views: plans + elevations', 'Material takeoff', 'Columns on grid intersections', 'Match properties (selection)', 'Space elements evenly', 'Model quality check', 'Soft clash detection', 'Ortho-align walls/beams', 'Align selection to X', 'Align selection to Z', 'Split walls at midpoint', 'Mirror selection (X axis)', 'Select similar', 'Purge zero-length elements', 'Area plan: color fill rooms', 'Design option: primary', 'Zoom extents (fit model)', 'Building pad from walls', 'Workshare: lock selection'];
   const report: string[] = [];
   for (const label of labels) {
     const before = await page.evaluate(() => ((window as any).__toasts as string[]).length);
