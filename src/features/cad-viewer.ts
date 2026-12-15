@@ -17152,7 +17152,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       `${st.name}: text ${st.textHeight}, tick ${st.arrowSize}, dec ${st.precision}, suffix "${st.suffix}", factor ${st.linearScale}${st.colorAci != null ? `, colour ${st.colorAci}` : ""}` +
       `, heads ${st.arrowType ?? "tick"}, exo ${st.extOffset ?? 0}, exe ${st.extExtend ?? "auto"}, gap ${st.textGap ?? "auto"}` +
       (st.tolerance ? `, tol ${st.tolerance.mode}, upper ${st.tolerance.upper}, lower ${st.tolerance.lower}` : "") +
-      (st.alternate ? `, alt ${st.alternate.enabled ? "on" : "off"} ×${st.alternate.factor} @${st.alternate.precision}${st.alternate.suffix ? ` "${st.alternate.suffix}"` : ""}` : "");
+      (st.alternate ? `, alt ${st.alternate.enabled ? "on" : "off"} ${st.alternate.format ?? "decimal"} ×${st.alternate.factor} @${st.alternate.precision}${st.alternate.zeroSuppress ? ` zeros ${st.alternate.zeroSuppress}` : ""}${st.alternate.rounding ? ` round ${st.alternate.rounding}` : ""}${st.alternate.suffix ? ` "${st.alternate.suffix}"` : ""}` : "");
     const head = (args[0] ?? "").toUpperCase();
     if (head === "?") {
       if (!dimStyleList.length) { logCmd("DIMSTYLE: no styles."); return; }
@@ -17261,10 +17261,33 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           break;
         }
         case "ALTU": case "DIMALTU": case "ALTFORMAT": {
-          const v = value.trim().toUpperCase();
-          if (v !== "2" && v !== "DECIMAL" && v !== "DEC") {
-            logCmd("DIMSTYLE SET DIMALTU: only DECIMAL (2) alternate units are supported."); return;
+          const key = value.trim().toUpperCase();
+          const byName: Record<string, DIM.DimLengthFormat> = {
+            "1": "scientific", SCIENTIFIC: "scientific", SCI: "scientific",
+            "2": "decimal", DECIMAL: "decimal", DEC: "decimal",
+            "3": "engineering", ENGINEERING: "engineering", ENG: "engineering",
+            "4": "architectural", "6": "architectural", ARCHITECTURAL: "architectural", ARCH: "architectural",
+            "5": "fractional", "7": "fractional", FRACTIONAL: "fractional", FRAC: "fractional",
+          };
+          const format = byName[key];
+          if (!format) {
+            logCmd("DIMSTYLE SET DIMALTU: use SCIENTIFIC, DECIMAL, ENGINEERING, ARCHITECTURAL or FRACTIONAL (or 1-7; the Windows desktop form 8 is not carried)."); return;
           }
+          style.alternate = { ...(style.alternate ?? { enabled: false, factor: 1, precision: 2, suffix: "" }), format };
+          break;
+        }
+        case "ALTZ": case "DIMALTZ": {
+          const v = value.trim().toUpperCase();
+          const byName: Record<string, number> = { "0": 0, OFF: 0, NONE: 0, "8": 8, LEADING: 8, "12": 12, TRAILING: 12, "4": 4, BOTH: 4 };
+          const code = byName[v];
+          if (code === undefined) { logCmd("DIMSTYLE SET DIMALTZ: use OFF, LEADING, TRAILING, BOTH, or 0/8/12/4."); return; }
+          style.alternate = { ...(style.alternate ?? { enabled: false, factor: 1, precision: 2, suffix: "" }), zeroSuppress: code };
+          break;
+        }
+        case "ALTRND": case "DIMALTRND": case "ALTROUND": {
+          const n = num(value);
+          if (n == null || n < 0) { logCmd("DIMSTYLE SET DIMALTRND: the rounding value must be zero or positive."); return; }
+          style.alternate = { ...(style.alternate ?? { enabled: false, factor: 1, precision: 2, suffix: "" }), rounding: n };
           break;
         }
         case "ALTF": case "DIMALTF": case "ALTFACTOR": {
@@ -17351,6 +17374,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         <label>Alt. multiplier (DIMALTF):</label><input data-d="altf" type="number" min="0.000001" step="any" value="${style.alternate?.factor ?? 1}" style="width:110px" title="Converts the primary reading to the alternate one, e.g. 0.0393700787 for mm to inches">
         <label>Alt. decimals (DIMALTD):</label><input data-d="altd" type="number" min="0" max="${DIM.MAX_DIM_PRECISION}" step="1" value="${style.alternate?.precision ?? 2}" style="width:110px">
         <label>Alt. suffix (DIMAPOST):</label><input data-d="alts" type="text" value="${escapeHtml(style.alternate?.suffix ?? "")}" style="width:110px" placeholder='e.g. " in"'>
+        <label>Alt. format (DIMALTU):</label><select data-d="altfmt">${[["decimal", "Decimal"], ["scientific", "Scientific"], ["engineering", "Engineering (feet + decimal inches)"], ["architectural", "Architectural (feet + fraction)"], ["fractional", "Fractional (inches)"]].map(([v, l]) => `<option value="${v}" ${(style.alternate?.format ?? "decimal") === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+        <label>Alt. zero suppression (DIMALTZ):</label><select data-d="altz">${[["0", "None"], ["8", "Leading"], ["12", "Trailing"], ["4", "Both"]].map(([v, l]) => `<option value="${v}" ${String(style.alternate?.zeroSuppress ?? 0) === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+        <label>Alt. rounding (DIMALTRND):</label><input data-d="altrnd" type="number" min="0" step="any" value="${style.alternate?.rounding ?? 0}" style="width:110px" title="Rounds the alternate value to this multiple; 0 leaves it alone">
       </div>
       <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
         <button data-d="save" style="padding:6px 12px;background:#0284c7;color:#fff;border:none;border-radius:4px;font-weight:600">Save changes to style</button>
@@ -17384,9 +17410,16 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const factor = numberOr("altf", current?.factor ?? 1);
       const precision = Math.max(0, Math.min(DIM.MAX_DIM_PRECISION, Math.round(numberOr("altd", current?.precision ?? 2))));
       const suffix = (gD("alts") as HTMLInputElement).value;
+      const format = (gD("altfmt").value as DIM.DimLengthFormat) ?? "decimal";
+      const zeroSuppress = Math.max(0, Math.round(numberOr("altz", current?.zeroSuppress ?? 0)));
+      const rounding = Math.max(0, numberOr("altrnd", current?.rounding ?? 0));
       // An untouched Off row leaves the style exactly as it was.
-      if (!current && !enabled && factor === 1 && precision === 2 && !suffix) return undefined;
-      return { enabled, factor: factor > 0 ? factor : 1, precision, suffix };
+      if (!current && !enabled && factor === 1 && precision === 2 && !suffix && format === "decimal" && !zeroSuppress && !rounding) return undefined;
+      return {
+        enabled, factor: factor > 0 ? factor : 1, precision, suffix, format,
+        ...(zeroSuppress ? { zeroSuppress } : {}),
+        ...(rounding ? { rounding } : {}),
+      };
     };
     const readEdits = (): DIM.DimStyle => ({
       ...style,

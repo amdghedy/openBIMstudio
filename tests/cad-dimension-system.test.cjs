@@ -189,6 +189,28 @@ try {
   const devEnts = sys.buildDimEntities({ id: "dim-dev", styleName: "ISO-25", mode: "linear", layer: "DIMS", p1: { x: 0, y: 0 }, p2: { x: 600, y: 0 }, placement: { x: 300, y: 120 }, axis: "x" }, { ...style, tolerance: { mode: "deviation", upper: 5, lower: 2 } }, devLabel);
   assert.ok(devEnts.filter((e) => e.type === "TEXT").length >= 2, "a deviation stacks two texts on the dimension");
 
+
+  // ── DIMALTU formats, DIMALTZ zero suppression, DIMALTRND rounding ──
+  const fmt = (v, o) => sys.formatLengthValue(v, o);
+  assert.strictEqual(fmt(1234.5678, { precision: 2 }), "1234.57", "decimal is the default format");
+  assert.strictEqual(fmt(0.5, { precision: 4, zeroSuppress: 8 }), ".5000", "leading zeros drop on DIMALTZ 8");
+  assert.strictEqual(fmt(12.5, { precision: 4, zeroSuppress: 12 }), "12.5", "trailing zeros drop on DIMALTZ 12");
+  assert.strictEqual(fmt(30, { precision: 4, zeroSuppress: 4 }), "30", "DIMALTZ 4 drops both and the bare point");
+  assert.strictEqual(fmt(0.5, { precision: 4, zeroSuppress: 4 }), ".5");
+  assert.strictEqual(fmt(1234.5678, { format: "scientific", precision: 3 }), "1.235E+03", "scientific keeps a two-digit exponent");
+  assert.strictEqual(fmt(0.0123, { format: "scientific", precision: 2 }), "1.23E-02");
+  assert.strictEqual(fmt(63.25, { format: "engineering", precision: 2 }), "5'-3.25\"", "engineering is feet plus decimal inches");
+  assert.strictEqual(fmt(3.25, { format: "engineering", precision: 2 }), "0'-3.25\"");
+  assert.strictEqual(fmt(63.25, { format: "architectural", precision: 2 }), '5\'-3 1/4"', "architectural stacks the inch fraction");
+  assert.strictEqual(fmt(3.25, { format: "fractional", precision: 2 }), '3 1/4"', "fractional is inches only");
+  assert.strictEqual(fmt(63.25, { format: "fractional", precision: 2 }), '63 1/4"');
+  assert.strictEqual(fmt(3.13, { precision: 2, rounding: 0.25 }), "3.25", "DIMALTRND rounds to the multiple");
+  assert.strictEqual(fmt(3.13, { precision: 2, rounding: 0 }), "3.13", "a zero rounding leaves the value alone");
+  assert.strictEqual(sys.alternateText(100, { enabled: true, factor: 1, precision: 2, suffix: "", format: "architectural" }), '[8\'-4"]',
+    "the alternate reading honours the format");
+  assert.strictEqual(sys.alternateText(3.937, { enabled: true, factor: 1, precision: 4, suffix: "", format: "architectural" }), '[3 15/16"]',
+    "precision picks the fraction denominator");
+
   console.log("DIMSTYLE + associative dimension system tests passed.");
 } finally {
   fs.rmSync(out, { recursive: true, force: true });

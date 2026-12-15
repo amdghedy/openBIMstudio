@@ -18,7 +18,7 @@ import { assertValidDxfDocument } from "../../core/safeLoad";
 import { lineweightFromDxf } from "./cad-styles";
 import { parseWithAcadEngine } from "./acad-engine";
 import { writeDxfDimTolerance } from "./dxf-dimstyle-tolerance";
-import { writeDxfDimAlternate, alternateSuffixFromPost, DIMALTU_DECIMAL } from "./dxf-dimstyle-alternate";
+import { writeDxfDimAlternate, alternateSuffixFromPost, DIMALTU_DEFAULT, dimAltFormatFromCode } from "./dxf-dimstyle-alternate";
 import type { DxfAttDef, DxfAttrib, DxfBlockDef, DxfDimStyle, DxfDocument, DxfEntity, DxfHatch, DxfLayer, DxfLayout, DxfPoint, DxfTextStyle, DxfUnits, DxfViewport, DxfXrefDecl } from "./dxf-types";
 import {
   arcPoints, computeExtents, ellipsePoints, evalBSpline, expandBulges,
@@ -615,15 +615,18 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
           // multiplier, 171 its decimals, 4 its prefix/suffix and 273 its
           // format. A format this editor cannot draw (anything but decimal)
           // is left unread instead of rendered in the wrong notation.
-          const altFormat = d.has(273) ? d.n(273) : DIMALTU_DECIMAL;
+          const altFormat = dimAltFormatFromCode(d.has(273) ? d.n(273) : DIMALTU_DEFAULT);
           // A legacy editor record puts the primary factor in 143 and never
           // wrote alternate groups, so its 143 must not become DIMALTF.
-          if (!legacyRecord && [4, 143, 170, 171, 273].some((group) => d.has(group)) && altFormat === DIMALTU_DECIMAL) {
+          if (!legacyRecord && altFormat && [4, 143, 170, 171, 273, 285, 148].some((group) => d.has(group))) {
             writeDxfDimAlternate(nativeStyle, {
               enabled: d.n(170, 0) !== 0,
               factor: d.n(143, 0) > 0 ? d.n(143) : 1,
               precision: d.has(171) ? Math.max(0, Math.min(8, Math.round(d.n(171)))) : 2,
               suffix: alternateSuffixFromPost(d.s(4)),
+              format: altFormat,
+              ...(d.has(285) ? { zeroSuppress: Math.max(0, Math.round(d.n(285))) } : {}),
+              ...(d.n(148, 0) > 0 ? { rounding: d.n(148) } : {}),
             });
           }
           if ([47, 48, 71, 72].some((group) => d.has(group))) {

@@ -24,7 +24,7 @@
  */
 import type { DxfDocument, DxfEntity } from "../drawings/dxf-types";
 import { readDxfDimTolerance, type DimTolerance } from "../drawings/dxf-dimstyle-tolerance";
-import { textBox } from "./viewer-math";
+import { textBox, formatFeetInches } from "./viewer-math";
 export type { DimTolerance } from "../drawings/dxf-dimstyle-tolerance";
 import { readDxfDimAlternate, type DimAlternate } from "../drawings/dxf-dimstyle-alternate";
 export type { DimAlternate } from "../drawings/dxf-dimstyle-alternate";
@@ -207,14 +207,84 @@ export function formatMeasurement(value: number, style: DimStyle): string {
   return style.suffix ? text + style.suffix : text;
 }
 
+/** The length formats DIMALTU asks for that this editor draws. */
+export type DimLengthFormat = NonNullable<DimAlternate["format"]>;
+
+export interface DimLengthFormatOptions {
+  /** Number format; unset reads as decimal. */
+  format?: DimLengthFormat;
+  /** Decimal places, or the fraction denominator exponent for the stacked forms. */
+  precision: number;
+  /** DIMALTZ: 4 suppresses both, 8 leading, 12 trailing zeros (0-3 are feet-inch only). */
+  zeroSuppress?: number;
+  /** DIMALTRND: round the value to this multiple; 0 leaves it alone. */
+  rounding?: number;
+}
+
+const gcdInt = (a: number, b: number): number => (b ? gcdInt(b, a % b) : a);
+
+/** 1.2345E+01 — AutoCAD's scientific notation, exponent always two digits. */
+function scientificText(v: number, p: number): string {
+  const [mantissa, exponent] = v.toExponential(p).split("e");
+  const sign = exponent.startsWith("-") ? "-" : "+";
+  return `${mantissa}E${sign}${exponent.replace(/^[-+]/, "").padStart(2, "0")}`;
+}
+
+/** Leading (8 or 4) and trailing (12 or 4) zero suppression, as DIMALTZ defines them. */
+function suppressZeros(text: string, code: number | undefined): string {
+  let out = text;
+  if (code === 4 || code === 8) out = out.replace(/^(-?)0\./, "$1.");
+  if ((code === 4 || code === 12) && out.includes(".")) out = out.replace(/0+$/, "").replace(/\.$/, "");
+  return out;
+}
+
+/** Inches only, as a stacked fraction: 3 1/4" (the fractional format). */
+function fractionInchesText(v: number, denom: number): string {
+  const units = Math.round(Math.abs(v) * denom);
+  const whole = Math.floor(units / denom);
+  let num = units % denom, den = denom;
+  if (num) { const g = gcdInt(num, den); num /= g; den /= g; }
+  const frac = num ? `${num}/${den}` : "";
+  const body = whole && frac ? `${whole} ${frac}"` : whole ? `${whole}"` : frac ? `${frac}"` : `0"`;
+  return (v < 0 ? "-" : "") + body;
+}
+
+/** Feet and decimal inches: 5'-3.25" (the engineering format). */
+function engineeringText(v: number, p: number): string {
+  const abs = Math.abs(v);
+  const feet = Math.floor(abs / 12);
+  return `${v < 0 ? "-" : ""}${feet}'-${(abs - feet * 12).toFixed(p)}"`;
+}
+
+/** One measured length in the requested format — the shared number formatter. */
+export function formatLengthValue(value: number, opts: DimLengthFormatOptions): string {
+  const p = Math.max(0, Math.min(MAX_DIM_PRECISION, Math.round(opts.precision)));
+  const r = opts.rounding;
+  const v = r != null && r > 0 ? Math.round(value / r) * r : value;
+  switch (opts.format ?? "decimal") {
+    case "scientific": return scientificText(v, p);
+    case "engineering": return engineeringText(v, p);
+    // Architectural and fractional pick their fraction from the precision the
+    // same way AutoCAD's 1/1 … 1/256 list does.
+    case "architectural": return formatFeetInches(v, 2 ** Math.min(8, p));
+    case "fractional": return fractionInchesText(v, 2 ** Math.min(8, p));
+    default: return suppressZeros(v.toFixed(p), opts.zeroSuppress);
+  }
+}
+
 /**
  * The alternate reading in brackets, e.g. "[3.94 in]". `primary` is the value
  * already shown in the primary units (DIMLFAC applied); DIMALTF converts it.
  */
 export function alternateText(primary: number, alt: DimAlternate): string {
   const factor = Number.isFinite(alt.factor) && alt.factor > 0 ? alt.factor : 1;
-  const p = Math.max(0, Math.min(MAX_DIM_PRECISION, Math.round(alt.precision)));
-  return `[${(primary * factor).toFixed(p)}${alt.suffix}]`;
+  const text = formatLengthValue(primary * factor, {
+    ...(alt.format ? { format: alt.format } : {}),
+    precision: alt.precision,
+    ...(alt.zeroSuppress != null ? { zeroSuppress: alt.zeroSuppress } : {}),
+    ...(alt.rounding != null ? { rounding: alt.rounding } : {}),
+  });
+  return `[${text}${alt.suffix}]`;
 }
 
 /** DIMALT for one measurement: undefined when the style shows no alternate units. */
