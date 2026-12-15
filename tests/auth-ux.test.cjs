@@ -72,12 +72,26 @@ t("auth.ts: google start carries state=popup; callback page postMessages + close
   assert.ok(/obs-oauth/.test(cb), "popup message must use the obs-oauth type");
 });
 
-t("index.ts: forgot is orchestrated (mail when key set, resetToken otherwise)", () => {
+t("index.ts: forgot is orchestrated and never returns the token", () => {
   const fn = src(worker, 'url.pathname === "/api/auth/forgot"', 'url.pathname.startsWith("/api/auth/")');
   assert.ok(fn.includes("sendResetEmail(env, email, resetUrl)"), "worker must try to email the link");
-  assert.ok(fn.includes("resetToken: mailed ? undefined : body.token"), "no-mail deployments must return the one-time code, never a URL");
-  assert.ok(!fn.includes("resetUrl: mailed"), "no-mail deployments must not return a reset URL");
-  assert.ok(fn.includes("hasAccount && body.token"), "resetToken must only be returned for real accounts");
+  // Anyone can POST anyone's email: returning the token when mail is
+  // unconfigured was account takeover. It must never be in the response.
+  assert.ok(!fn.includes("resetToken"), "the reset token must never be returned to the requester");
+  assert.ok(fn.includes("mailSent: mailed"), "the response reports only whether mail was sent");
+  assert.ok(fn.includes("hasAccount && body.token"), "mail is attempted only for real accounts");
+});
+
+t("index.ts: auth forwarding is a public allowlist, default-deny", () => {
+  const fn = src(worker, 'url.pathname.startsWith("/api/auth/")', "return env.ASSETS.fetch(request);");
+  assert.ok(fn.includes("PUBLIC_AUTH_ROUTES"), "forwarding must check an explicit allowlist");
+  for (const p of ["/api/auth/register", "/api/auth/login", "/api/auth/me", "/api/auth/logout", "/api/auth/delete-account", "/api/auth/reset"]) {
+    assert.ok(fn.includes(`"${p}"`), p + " must stay public");
+  }
+  // Internal-only routes must not be allowlisted: google-upsert issues a
+  // session for a supplied email (callback-only), fetch-slot is worker-only.
+  assert.ok(!fn.includes('"/api/auth/google-upsert"'), "google-upsert must never be externally reachable");
+  assert.ok(!fn.includes('"/api/auth/fetch-slot"'), "fetch-slot must never be externally reachable");
 });
 
 t("index.ts: callback branches popup vs top-level /?signedin=1", () => {
@@ -89,12 +103,14 @@ t("index.ts: callback branches popup vs top-level /?signedin=1", () => {
 });
 
 // ── 3. client: forgot dialog, reset dialog, URL landings ──
-t("cloud-account: forgot dialog requests /api/auth/forgot and opens the reset form or mail message", () => {
+t("cloud-account: forgot dialog requests /api/auth/forgot and shows the mail message", () => {
   assert.ok(acct.includes('async function openForgotDialog'), "openForgotDialog missing");
   const fn = src(acct, "async function openForgotDialog", "// ── URL landings");
   assert.ok(fn.includes('"/api/auth/forgot"'), "forgot dialog must call the endpoint");
-  assert.ok(fn.includes("res.resetToken"), "no-mail path must use the one-time code");
-  assert.ok(fn.includes("openResetDialog(res.resetToken)"), "no-mail path must open the reset form directly");
+  // The token is never returned to the requester, so the dialog must not
+  // expect one; the reset form opens only from the emailed ?reset= link.
+  assert.ok(!fn.includes("res.resetToken"), "the dialog must not expect a returned token");
+  assert.ok(fn.includes("res.mailSent"), "the dialog reports whether mail was sent");
   assert.ok(!fn.includes("res.resetUrl"), "the reset token must never be rendered as a link");
   assert.ok(fn.includes("Enter a valid email address"), "email pre-validation missing");
   assert.ok(fn.includes("← Back to sign in"), "back navigation missing");
