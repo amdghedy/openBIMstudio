@@ -90,6 +90,18 @@ test('document chain: wall → openings → schedules → section → sheets', a
       return els.filter((e: any) => String(e?.type ?? '').toLowerCase() === t).length;
     }, type);
 
+  /** The largest visible canvas: the 3D viewport, measured fresh. */
+  const viewportBox = async () =>
+    page.evaluate(() => {
+      const cs = [...document.querySelectorAll('canvas')].filter(
+        (c) => c.offsetWidth > 200 && c.offsetHeight > 200,
+      );
+      cs.sort((a, b) => b.offsetWidth * b.offsetHeight - a.offsetWidth * a.offsetHeight);
+      if (!cs[0]) return null;
+      const r = cs[0].getBoundingClientRect();
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
+    });
+
   /**
    * Place an opening on the wall and wait until it exists.
    *
@@ -104,13 +116,33 @@ test('document chain: wall → openings → schedules → section → sheets', a
     const before = await authoredOfType(type);
     await clickStripButton(label);
     expect(await getActiveTool(), `${type} tool becomes active`).toBe(type);
-    await page.mouse.click(x, wallY);
-    await expect
-      .poll(() => authoredOfType(type), {
-        message: `${type} exists in the model after the click on the wall`,
-        timeout: 15000,
-      })
-      .toBeGreaterThan(before);
+    // Re-measure the viewport for every opening. The box is taken once at boot, but the ribbon's
+    // content changes between tabs, so the canvas origin can move by tens of pixels after a tab
+    // switch; a click aimed with the boot-time box then lands beside the wall, the app correctly
+    // places nothing, and the failure reads as a missing opening rather than a missed click.
+    const vp = (await viewportBox()) ?? box!;
+    const y = vp.y + vp.height * 0.55;
+    // Three points along the wall, all inside the span it was drawn across (centre ±20% of the
+    // width): the requested point, then a step either side. The first that hosts the opening wins,
+    // and if none does the message carries every point tried so the next failure names itself.
+    const tried: Array<[number, number]> = [];
+    let placed = false;
+    for (const px of [x, x + vp.width * 0.05, x - vp.width * 0.05]) {
+      await page.mouse.click(px, y);
+      tried.push([Math.round(px), Math.round(y)]);
+      try {
+        await expect
+          .poll(() => authoredOfType(type), { timeout: 8000 })
+          .toBeGreaterThan(before);
+        placed = true;
+        break;
+      } catch { /* try the next point along the wall */ }
+    }
+    expect(
+      placed,
+      `${type} exists in the model after clicking the wall at ${JSON.stringify(tried)} ` +
+        `(viewport ${Math.round(vp.x)},${Math.round(vp.y)} ${Math.round(vp.width)}x${Math.round(vp.height)})`,
+    ).toBe(true);
     await backToSelect();
   };
 
