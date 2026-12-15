@@ -22,7 +22,7 @@
  *
  * Everything here is pure and DOM-free so it can be unit-tested headlessly.
  */
-import type { DxfEntity } from "../drawings/dxf-types";
+import type { DxfDocument, DxfEntity } from "../drawings/dxf-types";
 import {
   buildLinearDimension,
   buildRadialDimension,
@@ -100,6 +100,40 @@ export function defaultDimStyles(): DimStyle[] {
   ];
 }
 
+/** Editor precision matches the existing DXF DIMDEC reader's supported range. */
+export const MAX_DIM_PRECISION = 8;
+
+/** Seed a document's editor styles without rebuilding its loaded dimension geometry. */
+export function dimStylesFromDxf(doc: Pick<DxfDocument, "dimStyleTable" | "dimStyles">): DimStyle[] {
+  const defaults = defaultDimStyles();
+  const styles = new Map(defaults.map((style) => [style.name.toUpperCase(), style]));
+  const originalNames = new Map((doc.dimStyles ?? []).map((name) => [name.toUpperCase(), name]));
+  const nonnegative = (value: number | undefined): value is number =>
+    value != null && Number.isFinite(value) && value >= 0;
+  const positive = (value: number | undefined): value is number => nonnegative(value) && value > 0;
+  for (const [label, native] of Object.entries(doc.dimStyleTable ?? {})) {
+    const key = label.trim().toUpperCase();
+    if (!key) continue;
+    const base = styles.get(key) ?? defaults[0];
+    // DIMPOST may have a native prefix and the <> measurement placeholder.
+    // The current editor field represents only the suffix after that placeholder.
+    const postFix = native.postFix;
+    const placeholder = postFix?.indexOf("<>") ?? -1;
+    styles.set(key, {
+      ...base, name: originalNames.get(key) ?? label.trim(),
+      textHeight: positive(native.textHeight) ? native.textHeight : base.textHeight,
+      arrowSize: nonnegative(native.arrowSize) ? native.arrowSize : base.arrowSize,
+      precision: nonnegative(native.decimals) ? Math.min(MAX_DIM_PRECISION, Math.round(native.decimals)) : base.precision,
+      suffix: postFix == null ? base.suffix : placeholder < 0 ? postFix : postFix.slice(placeholder + 2),
+      linearScale: positive(native.linearFactor) ? native.linearFactor : base.linearScale,
+      ...(nonnegative(native.extOffset) ? { extOffset: native.extOffset } : {}),
+      ...(nonnegative(native.extExtend) ? { extExtend: native.extExtend } : {}),
+      ...(nonnegative(native.textGap) ? { textGap: native.textGap } : {}),
+    });
+  }
+  return [...styles.values()];
+}
+
 export function cloneStyle(s: DimStyle): DimStyle {
   return { ...s };
 }
@@ -143,7 +177,7 @@ export function dimPrefix(mode: DimMode): string {
 
 /** Formats an angular measurement (DIMDEC precision + degree sign). */
 export function formatAngleMeasurement(deg: number, style: DimStyle): string {
-  const p = Math.max(0, Math.min(6, Math.round(style.precision)));
+  const p = Math.max(0, Math.min(MAX_DIM_PRECISION, Math.round(style.precision)));
   const text = norm360(deg).toFixed(p);
   return text + "\u00B0";
 }
@@ -151,7 +185,7 @@ export function formatAngleMeasurement(deg: number, style: DimStyle): string {
 /** Formats a converted measurement value with the style's precision + suffix. */
 export function formatMeasurement(value: number, style: DimStyle): string {
   const v = value * (Number.isFinite(style.linearScale) && style.linearScale !== 0 ? style.linearScale : 1);
-  const p = Math.max(0, Math.min(6, Math.round(style.precision)));
+  const p = Math.max(0, Math.min(MAX_DIM_PRECISION, Math.round(style.precision)));
   const text = v.toFixed(p);
   return style.suffix ? text + style.suffix : text;
 }

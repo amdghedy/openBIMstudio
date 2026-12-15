@@ -39,7 +39,7 @@ t("DIMSTYLE SET edits each field the model carries", () => {
 
 t("bad values are refused with a reason", () => {
   assert.ok(/text height must be a positive number/.test(cad), "no text-height validation");
-  assert.ok(/decimals must be a whole number 0-6/.test(cad), "no precision validation");
+  assert.ok(/decimals must be a whole number 0-\$\{DIM\.MAX_DIM_PRECISION\}/.test(cad), "no precision validation");
   assert.ok(/the factor must be positive/.test(cad), "no factor validation");
   assert.ok(/give an ACI number 0-256, or BYLAYER/.test(cad), "no colour validation");
   assert.ok(cad.includes('unknown field "${field}". Use ${fields}.'), "an unknown field is not reported");
@@ -64,7 +64,7 @@ const handler = new vm.Script(ts.transpile(cad.slice(cmdStart, cmdEnd)));
 function commandHarness() {
   const style = {name: "Style", textHeight: 2.5, arrowSize: 2.5, precision: 2, suffix: "", linearScale: 1};
   const lines = [];
-  const ctx = vm.createContext({dimStyleList: [style], currentDimStyleName: style.name, logCmd: (s) => lines.push(s)});
+  const ctx = vm.createContext({DIM: {MAX_DIM_PRECISION: 8}, dimStyleList: [style], currentDimStyleName: style.name, logCmd: (s) => lines.push(s)});
   handler.runInContext(ctx);
   return {style, lines, set: (field, ...args) => ctx.dimStyleCmd(["SET", "Style", field, ...args]), list: () => ctx.dimStyleCmd(["?"])};
 }

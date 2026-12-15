@@ -110,7 +110,8 @@ ${table(different, [["Command", (r) => r.command], ["What AutoCAD does", (r) => 
 
 | Workflow | What still differs |
 |---|---|
-| DXF DIMSTYLE round-trip | The DXF reader parses the named style table, but the Dimension Style Manager initializes from built-in styles instead of loading the drawing's styles. Verify separately that a saved dimension still looks the same and that its named style and values are editable after close and reopen. |
+| DXF DIMSTYLE round-trip | The manager loads the drawing's named styles, including supported text, size, precision, suffix, factor and spacing values. Existing DXF dimension geometry remains authoritative. |
+| DXF DIMBLK round-trip | The chosen arrowhead remains visible on a saved dimension through its geometry, but the editable arrowhead setting does not round-trip. Modern DXF DIMSTYLE references the arrow block by handle (group 342), which still needs reader and writer support. |
 
 ## Missing
 
