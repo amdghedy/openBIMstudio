@@ -3921,7 +3921,7 @@
     },
     {
       "id": "rg-autotag",
-      "name": "Assign marks to doors/windows/columns/rooms",
+      "name": "Tag all doors/windows/rooms/columns",
       "discipline": "Documentation",
       "module": "src/modules/bim-gaps/critical-workflow-pack.ts",
       "status": "unverified",
@@ -4146,7 +4146,7 @@
     },
     {
       "id": "rg-families",
-      "name": "Families: library status",
+      "name": "Families: load built-in catalog (library status)",
       "discipline": "Families",
       "module": "src/modules/bim-gaps/critical-workflow-pack-6.ts",
       "status": "unverified",

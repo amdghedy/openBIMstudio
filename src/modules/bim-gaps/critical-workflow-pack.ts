@@ -421,7 +421,7 @@ export function setupCriticalWorkflowPack(): void {
   (ctx.features as Any).workflowPack = api;
 
   const cmds: Array<[string, string, string, () => void]> = [
-    ["rg-autotag", "Assign marks to doors/windows/columns/rooms", "Documentation", () => void autoTagAll()],
+    ["rg-autotag", "Tag all doors/windows/rooms/columns", "Documentation", () => void autoTagAll()],
     ["rg-door-sch", "Schedule: doors", "Documentation", () => void buildDoorSchedule()],
     ["rg-win-sch", "Schedule: windows", "Documentation", () => void buildWindowSchedule()],
     ["rg-wall-sch", "Schedule: walls", "Documentation", () => void buildWallSchedule()],

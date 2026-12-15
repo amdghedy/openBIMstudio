@@ -269,7 +269,7 @@ export function setupCriticalWorkflowPack6(): void {
   (ctx.features as Any).workflowPack6 = api;
 
   const cmds: Array<[string, string, string, () => void]> = [
-    ["rg-families", "Families: library status", "Families", () => void loadBuiltinFamilies()],
+    ["rg-families", "Families: load built-in catalog (library status)", "Families", () => void loadBuiltinFamilies()],
     ["rg-fab-elbow", "Fabrication: sample elbow", "MEP", () => void placeFabElbow()],
     ["rg-daylight", "Daylight: DF / sDA study", "Analysis", () => void runDaylightStudy()],
     ["rg-ws-lock", "Workshare: lock selection", "Collaboration", () => void lockSelectionWorkshare()],
