@@ -26,6 +26,8 @@ import type { DxfDocument, DxfEntity } from "../drawings/dxf-types";
 import { readDxfDimTolerance, type DimTolerance } from "../drawings/dxf-dimstyle-tolerance";
 import { textBox } from "./viewer-math";
 export type { DimTolerance } from "../drawings/dxf-dimstyle-tolerance";
+import { readDxfDimAlternate, type DimAlternate } from "../drawings/dxf-dimstyle-alternate";
+export type { DimAlternate } from "../drawings/dxf-dimstyle-alternate";
 import {
   buildLinearDimension,
   buildRadialDimension,
@@ -70,6 +72,8 @@ export interface DimStyle {
   textGap?: number;
   /** Tolerance display and signed values; unset preserves the legacy label. */
   tolerance?: DimTolerance;
+  /** Alternate units (DIMALT); unset = off, the legacy single reading. */
+  alternate?: DimAlternate;
 }
 
 export interface DimRecord {
@@ -124,6 +128,7 @@ export function dimStylesFromDxf(doc: Pick<DxfDocument, "dimStyleTable" | "dimSt
     // The current editor field represents only the suffix after that placeholder.
     const postFix = native.postFix;
     const tolerance = readDxfDimTolerance(native);
+    const alternate = readDxfDimAlternate(native);
     const placeholder = postFix?.indexOf("<>") ?? -1;
     styles.set(key, {
       ...base, name: originalNames.get(key) ?? label.trim(),
@@ -136,13 +141,14 @@ export function dimStylesFromDxf(doc: Pick<DxfDocument, "dimStyleTable" | "dimSt
       ...(nonnegative(native.extExtend) ? { extExtend: native.extExtend } : {}),
       ...(nonnegative(native.textGap) ? { textGap: native.textGap } : {}),
       ...(tolerance ? { tolerance } : {}),
+      ...(alternate ? { alternate } : {}),
     });
   }
   return [...styles.values()];
 }
 
 export function cloneStyle(s: DimStyle): DimStyle {
-  return { ...s, ...(s.tolerance ? { tolerance: { ...s.tolerance } } : {}) };
+  return { ...s, ...(s.tolerance ? { tolerance: { ...s.tolerance } } : {}), ...(s.alternate ? { alternate: { ...s.alternate } } : {}) };
 }
 
 /** Measurement endpoints / anchors of any entity the editor transforms. */
@@ -195,6 +201,35 @@ export function formatMeasurement(value: number, style: DimStyle): string {
   const p = Math.max(0, Math.min(MAX_DIM_PRECISION, Math.round(style.precision)));
   const text = v.toFixed(p);
   return style.suffix ? text + style.suffix : text;
+}
+
+/**
+ * The alternate reading in brackets, e.g. "[3.94 in]". `primary` is the value
+ * already shown in the primary units (DIMLFAC applied); DIMALTF converts it.
+ */
+export function alternateText(primary: number, alt: DimAlternate): string {
+  const factor = Number.isFinite(alt.factor) && alt.factor > 0 ? alt.factor : 1;
+  const p = Math.max(0, Math.min(MAX_DIM_PRECISION, Math.round(alt.precision)));
+  return `[${(primary * factor).toFixed(p)}${alt.suffix}]`;
+}
+
+/** DIMALT for one measurement: undefined when the style shows no alternate units. */
+export function formatAlternate(primary: number, style: DimStyle): string | undefined {
+  const alt = style.alternate;
+  if (!alt || !alt.enabled) return undefined;
+  const scale = Number.isFinite(style.linearScale) && style.linearScale !== 0 ? style.linearScale : 1;
+  return alternateText(primary * scale, alt);
+}
+
+/** DIMALT on a limits pair: one alternate reading per stacked line. */
+export function alternateLimits(
+  label: Extract<DimLabel, { kind: "limits" }>, value: number, style: DimStyle,
+): Extract<DimLabel, { kind: "limits" }> {
+  const alt = style.alternate, t = style.tolerance;
+  if (!alt || !alt.enabled || !t) return label;
+  const scale = Number.isFinite(style.linearScale) && style.linearScale !== 0 ? style.linearScale : 1;
+  const withAlt = (text: string, limit: number): string => `${text} ${alternateText(limit * scale, alt)}`;
+  return { kind: "limits", upper: withAlt(label.upper, value + t.upper), lower: withAlt(label.lower, value - t.lower) };
 }
 
 /** One ordinary dimension label, or a pair of stacked tolerance values. */

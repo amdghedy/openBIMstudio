@@ -18,6 +18,7 @@ import { assertValidDxfDocument } from "../../core/safeLoad";
 import { lineweightFromDxf } from "./cad-styles";
 import { parseWithAcadEngine } from "./acad-engine";
 import { writeDxfDimTolerance } from "./dxf-dimstyle-tolerance";
+import { writeDxfDimAlternate, alternateSuffixFromPost, DIMALTU_DECIMAL } from "./dxf-dimstyle-alternate";
 import type { DxfAttDef, DxfAttrib, DxfBlockDef, DxfDimStyle, DxfDocument, DxfEntity, DxfHatch, DxfLayer, DxfLayout, DxfPoint, DxfTextStyle, DxfUnits, DxfViewport, DxfXrefDecl } from "./dxf-types";
 import {
   arcPoints, computeExtents, ellipsePoints, evalBSpline, expandBulges,
@@ -597,8 +598,8 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
           dimStyleNames.push(nm);
           // Dimension variables the native renderer needs (DXF reference):
           // DIMSCALE 40, DIMTXT 140, DIMASZ 41, DIMEXO 42, DIMEXE 44, DIMGAP 147.
-          const oldFactor = legacyEditorStyleTable && legacyDimStyleRecord(d) && !d.has(144);
-          const linearFactor = d.n(oldFactor ? 143 : 144, 0);
+          const legacyRecord = legacyEditorStyleTable && legacyDimStyleRecord(d);
+          const linearFactor = d.n(legacyRecord && !d.has(144) ? 143 : 144, 0);
           const nativeStyle: DxfDimStyle = {
             ...(d.has(40) && d.n(40) !== 1 ? { scale: d.n(40) } : {}),
             ...(d.has(140) ? { textHeight: d.n(140) } : {}),
@@ -610,6 +611,21 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
             ...(d.has(3) ? { postFix: d.s(3) } : {}),
             ...(linearFactor > 0 ? { linearFactor } : {}),
           };
+          // DIMALT: group 170 turns the alternate reading on, 143 is its
+          // multiplier, 171 its decimals, 4 its prefix/suffix and 273 its
+          // format. A format this editor cannot draw (anything but decimal)
+          // is left unread instead of rendered in the wrong notation.
+          const altFormat = d.has(273) ? d.n(273) : DIMALTU_DECIMAL;
+          // A legacy editor record puts the primary factor in 143 and never
+          // wrote alternate groups, so its 143 must not become DIMALTF.
+          if (!legacyRecord && [4, 143, 170, 171, 273].some((group) => d.has(group)) && altFormat === DIMALTU_DECIMAL) {
+            writeDxfDimAlternate(nativeStyle, {
+              enabled: d.n(170, 0) !== 0,
+              factor: d.n(143, 0) > 0 ? d.n(143) : 1,
+              precision: d.has(171) ? Math.max(0, Math.min(8, Math.round(d.n(171)))) : 2,
+              suffix: alternateSuffixFromPost(d.s(4)),
+            });
+          }
           if ([47, 48, 71, 72].some((group) => d.has(group))) {
             const upper = d.n(47, 0), lower = d.n(48, 0);
             const mode = d.n(72, 0) ? "limits" : !d.n(71, 0) ? "none" : upper === lower ? "symmetrical" : "deviation";

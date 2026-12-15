@@ -129,5 +129,32 @@ t("DIMTOL and DIMLIM select display, and DIMTP/DIMTM retain signed values", () =
   assert.strictEqual(style.tolerance.lower, 0.2);
 });
 
+t("DIMALT, DIMALTF, DIMALTD, DIMALTU and DIMAPOST configure the alternate reading", () => {
+  const {style, set, list, lines} = commandHarness();
+  set("DIMALTF", "0,0393700787");
+  assert.strictEqual(style.alternate.factor, 0.0393700787);
+  assert.strictEqual(style.alternate.enabled, false, "setting the multiplier does not turn the reading on");
+  set("DIMALT", "1");
+  assert.strictEqual(style.alternate.enabled, true);
+  set("DIMALTD", "3");
+  assert.strictEqual(style.alternate.precision, 3);
+  set("DIMAPOST", " in");
+  assert.strictEqual(style.alternate.suffix, " in");
+  set("DIMALTU", "DECIMAL");
+  list();
+  assert.ok(lines.some(l => l.includes('alt on ×0.0393700787 @3 " in"')), "the listing omits the alternate settings");
+  set("DIMALTU", "ARCHITECTURAL");
+  assert.match(lines.at(-1), /only DECIMAL \(2\) alternate units are supported/);
+  set("DIMALTF", "0");
+  assert.match(lines.at(-1), /alternate multiplier must be positive/);
+  set("DIMALTD", "9");
+  assert.match(lines.at(-1), /decimals must be a whole number 0-8/);
+  set("DIMAPOST", ".");
+  assert.strictEqual(style.alternate.suffix, "", "a single period clears the suffix");
+  set("DIMALT", "OFF");
+  assert.strictEqual(style.alternate.enabled, false);
+  assert.strictEqual(style.alternate.factor, 0.0393700787, "turning the reading off keeps the settings");
+});
+
 console.log(`cad-dimstyle-cli: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
