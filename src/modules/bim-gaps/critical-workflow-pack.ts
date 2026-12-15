@@ -151,7 +151,9 @@ function openScheduleTemplate(templateId: string, title: string): boolean {
 
 function emitSchedule(title: string, rows: ScheduleRow[], templateId: string): ScheduleRow[] {
   lastSchedule = { title, rows, at: Date.now() };
-  openScheduleTemplate(templateId, title);
+  // The panel is the work, but a command that shows nothing in the command
+  // line reads as a no-op — report the rows that reached the panel.
+  if (openScheduleTemplate(templateId, title)) notify("success", `${title}: ${rows.length} row(s) in the Schedules panel`);
   return rows;
 }
 
@@ -262,7 +264,8 @@ export function materialTakeoff(): Array<{ category: string; qty: number; unit: 
     { category: "Columns", qty: colN, unit: "ea" },
   );
   lastTakeoff = out;
-  openScheduleTemplate("tpl-material", "Material takeoff");
+  if (openScheduleTemplate("tpl-material", "Material takeoff"))
+    notify("success", `Material takeoff: ${out.length} categories in the Schedules panel`);
   return out;
 }
 
