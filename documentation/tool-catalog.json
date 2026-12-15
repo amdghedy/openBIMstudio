@@ -3921,7 +3921,7 @@
     },
     {
       "id": "rg-autotag",
-      "name": "Tag all doors/windows/rooms/columns",
+      "name": "Assign marks to doors/windows/columns/rooms",
       "discipline": "Documentation",
       "module": "src/modules/bim-gaps/critical-workflow-pack.ts",
       "status": "unverified",
@@ -4082,15 +4082,6 @@
       "verifiedScenarios": []
     },
     {
-      "id": "rg-details",
-      "name": "Details: seed catalog",
-      "discipline": "Documentation",
-      "module": "src/modules/bim-gaps/critical-workflow-pack-6.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
-    },
-    {
       "id": "rg-diag",
       "name": "Diagnostics: health report",
       "discipline": "QA",
@@ -4155,7 +4146,7 @@
     },
     {
       "id": "rg-families",
-      "name": "Families: load built-in catalog (library status)",
+      "name": "Families: library status",
       "discipline": "Families",
       "module": "src/modules/bim-gaps/critical-workflow-pack-6.ts",
       "status": "unverified",
@@ -4167,24 +4158,6 @@
       "name": "Federation: link status",
       "discipline": "Collaboration",
       "module": "src/modules/bim-gaps/critical-workflow-pack-7.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
-    },
-    {
-      "id": "rg-filled",
-      "name": "Filled region: from room/slab",
-      "discipline": "Documentation",
-      "module": "src/modules/bim-gaps/critical-workflow-pack-7.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
-    },
-    {
-      "id": "rg-filter-doors",
-      "name": "View filter: emphasize doors",
-      "discipline": "View",
-      "module": "src/modules/bim-gaps/critical-workflow-pack-4.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4244,28 +4217,10 @@
       "verifiedScenarios": []
     },
     {
-      "id": "rg-gis-origin",
-      "name": "GIS: set project origin",
-      "discipline": "Site",
-      "module": "src/modules/bim-gaps/critical-workflow-pack-6.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
-    },
-    {
       "id": "rg-gis-pick",
       "name": "GIS: pick a point in the 3D view",
       "discipline": "Export",
       "module": "src/modules/gis/point-pick-mode.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
-    },
-    {
-      "id": "rg-grid-bubbles",
-      "name": "Grid bubbles: ensure all",
-      "discipline": "Documentation",
-      "module": "src/modules/bim-gaps/critical-workflow-pack-4.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4343,15 +4298,6 @@
       "verifiedScenarios": []
     },
     {
-      "id": "rg-keynotes",
-      "name": "Keynotes: load sample set",
-      "discipline": "Documentation",
-      "module": "src/modules/bim-gaps/critical-workflow-pack-3.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
-    },
-    {
       "id": "rg-lock",
       "name": "Lock selection",
       "discipline": "Modify",
@@ -4370,28 +4316,10 @@
       "verifiedScenarios": []
     },
     {
-      "id": "rg-lw-print",
-      "name": "Line weights: print preset",
-      "discipline": "Documentation",
-      "module": "src/modules/bim-gaps/critical-workflow-pack-4.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
-    },
-    {
       "id": "rg-mass",
       "name": "Mass: place building envelope",
       "discipline": "Architecture",
       "module": "src/modules/bim-gaps/critical-workflow-pack-7.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
-    },
-    {
-      "id": "rg-matchline",
-      "name": "Matchline: create ML-1",
-      "discipline": "Documentation",
-      "module": "src/modules/bim-gaps/critical-workflow-pack-5.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4581,15 +4509,6 @@
       "name": "Plan graphics: toggle stair symbols",
       "discipline": "Documentation",
       "module": "src/modules/bim-gaps/bim-gaps-wiring.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
-    },
-    {
-      "id": "rg-plugins",
-      "name": "Plugins: list marketplace",
-      "discipline": "Exchange",
-      "module": "src/modules/bim-gaps/critical-workflow-pack-6.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
