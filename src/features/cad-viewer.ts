@@ -3841,7 +3841,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           for (let gi = 0; gi < grips.length && budget > 0; gi++, budget--) {
             const g = grips[gi];
             const hot = gripHover && gripHover.i === i && gripHover.gi === gi;
-            drawGrip(g.x, g.y, hot ? "#22c55e" : "#3b82f6");
+            const isHot = hotGrips.has(`${i}:${gi}`);
+            drawGrip(g.x, g.y, hot ? "#22c55e" : isHot ? "#ef4444" : "#3b82f6");
           }
           if (budget <= 0) break;
         }
@@ -5377,8 +5378,16 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
      * "awaitNew" previews against refPt and commits on the next click.
      */
     refStage: "off" | "awaitRef" | "awaitNew";
+    /**
+     * Other hot grips dragged with this one. Each carries its own index, grip
+     * and pre-drag entity, so a multi-grip stretch moves every hot grip at once
+     * (AutoCAD's multi-grip edit) while a plain drag leaves this empty.
+     */
+    extra: { i: number; gi: number; orig: DxfEntity }[];
   }
   let gripDrag: GripDrag | null = null;
+  /** Grips made hot by a click: "entityIndex:gripIndex". Shift+click adds more. */
+  const hotGrips = new Set<string>();
   let gripHover: { i: number; gi: number } | null = null;
 
   /** Screen-space hit-test on the grips of the current selection (≤ 400 grips, drawing workspace behaviour). */
@@ -11049,14 +11058,30 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         }
         const g = gripAt(sp);
         if (g && ents[g.i]) {
+          const gkey = `${g.i}:${g.gi}`;
+          // Shift+click makes a grip hot without starting a drag, so several
+          // grips can be stretched together (AutoCAD's multi-grip edit).
+          if (ev.shiftKey) {
+            if (hotGrips.has(gkey)) hotGrips.delete(gkey); else hotGrips.add(gkey);
+            draw();
+            return;
+          }
+          if (!hotGrips.has(gkey)) { hotGrips.clear(); hotGrips.add(gkey); }
           const w0 = M.screenToWorld(view, sp.x, sp.y);
           const grips = M.entityGrips(ents[g.i]);
           const gp = grips[g.gi];
+          const extra: { i: number; gi: number; orig: DxfEntity }[] = [];
+          for (const k of hotGrips) {
+            const [ei, egi] = k.split(":").map(Number);
+            if (ei === g.i || !ents[ei!]) continue;
+            extra.push({ i: ei!, gi: egi!, orig: ents[ei!]! });
+          }
           gripDrag = {
             i: g.i, gi: g.gi, orig: ents[g.i], startW: { x: w0.x, y: w0.y }, moved: false,
             mode: "stretch",
             baseW: gp ? { x: gp.x, y: gp.y } : { x: w0.x, y: w0.y },
             refAngle: null, refDist: null, refPt: null, refStage: "off",
+            extra,
           };
           gripHover = null;
           capture(ev.pointerId);
@@ -12179,6 +12204,21 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           gripDrag.refDist = res.ref ? res.ref.dist : null;
           gripDrag.moved = true;
         }
+        // Every other hot grip follows the same drag and mode.
+        for (const x of gripDrag.extra) {
+          if (!ents[x.i]) continue;
+          const r2 = Sel11.applyGripMode(
+            x.orig,
+            gripDrag.mode,
+            gripDrag.baseW,
+            gripDrag.refAngle === null ? null : { angleDeg: gripDrag.refAngle, dist: gripDrag.refDist ?? 0 },
+            to,
+            x.gi,
+            4 / view.scale,
+            gripDrag.refPt,
+          );
+          if (r2) ents[x.i] = r2.entity;
+        }
       }
       draw();
       return;
@@ -12288,8 +12328,15 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     }
     // Grip drag release: commit as a single modify undo action (drawing workspace grip edit).
     if (gripDrag) {
+      // Every grip this drag moved: the grabbed one plus the other hot grips.
+      const moved: { before: DxfEntity; after: DxfEntity }[] = [];
       const after = ents[gripDrag.i];
-      if (gripDrag.moved && after && after !== gripDrag.orig) {
+      if (gripDrag.moved && after && after !== gripDrag.orig) moved.push({ before: gripDrag.orig, after });
+      for (const x of gripDrag.extra) {
+        const a = ents[x.i];
+        if (a && a !== x.orig) moved.push({ before: x.orig, after: a });
+      }
+      if (moved.length) {
         // 2D-33: re-check the lock at release. The start gate (gripAt →
         // pickable) only proves the layer was unlocked when the drag
         // began; the layer can be locked — or the entity hidden — while
@@ -12297,25 +12344,40 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         // of the selection, so pruneLockedFromSel does not stop it).
         // Aborting restores the pre-drag geometry and writes nothing to
         // the locked layer, instead of committing the edit.
-        if (!pickable(after)) {
-          ents[gripDrag.i] = gripDrag.orig;
+        const blocked = moved.find((p) => !pickable(p.after));
+        if (blocked) {
+          for (const p of moved) {
+            const at = ents.indexOf(p.after);
+            if (at >= 0) ents[at] = p.before;
+          }
           logCmd(
-            `Grip edit aborted — the object${isLayerLocked(after.layer) ? `'s layer "${after.layer}" was locked` : " was hidden"} during the drag.`,
+            `Grip edit aborted — the object${isLayerLocked(blocked.after.layer) ? `'s layer "${blocked.after.layer}" was locked` : " was hidden"} during the drag.`,
           );
         } else {
-          const ext = withAssociativeDims([gripDrag.orig], [after]);
+          const ext = withAssociativeDims(moved.map((p) => p.before), moved.map((p) => p.after));
           for (let i = 0; i < ext.before.length; i++) replaceEntity(ext.before[i], ext.after[i]);
           pushUndoAct({ type: "modify", before: ext.before, after: ext.after });
           markDirty();
           redoStack.length = 0;
-          const nb = M.entityBBox(after);
-          if (nb) bounds = bounds ? M.unionBBox(bounds, nb) : nb;
+          for (const p of moved) {
+            const nb = M.entityBBox(p.after);
+            if (nb) bounds = bounds ? M.unionBBox(bounds, nb) : nb;
+          }
           rebuildIndex();
           showProps();
-          logCmd("Grip edit: object updated (Ctrl+Z to undo).");
+          logCmd(
+            moved.length === 1
+              ? "Grip edit: object updated (Ctrl+Z to undo)."
+              : `Grip edit: ${moved.length} objects updated (Ctrl+Z to undo).`,
+          );
         }
       } else {
-        ents[gripDrag.i] = gripDrag.orig; // click without drag — nothing changed
+        // click without drag — nothing changed
+        ents[gripDrag.i] = gripDrag.orig;
+        for (const x of gripDrag.extra) {
+          const at = ents.indexOf(ents[x.i]!);
+          if (at >= 0) ents[at] = x.orig;
+        }
       }
       gripDrag = null;
       cv.style.cursor = tool === "pan" ? "grab" : "crosshair";
@@ -12573,6 +12635,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     offDist = null;
     pts = [];
     selectPolyMode = null;
+    hotGrips.clear();
     // A8: Esc also leaves the active viewport and cancels a PLOT Window pick.
     activeViewport = null;
     plotWindowPick = false;
