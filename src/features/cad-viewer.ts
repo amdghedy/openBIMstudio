@@ -8255,6 +8255,14 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       activate(startLayout);
       // Restore last view + layer visibility for this file name (same scene, off/frozen layers)
       let restored = restoreDrawingSession(file.name);
+      // The file's saved rotation applies whenever we frame the drawing instead
+      // of using its stored centre and zoom: the native viewer shows the drawing
+      // turned by that angle, so dropping it here leaves the corridor diagonal on
+      // a file whose stored view is useless. Same sign as savedViewToView: the
+      // drawing turns the other way by the stored angle.
+      const fitTwist = ucsActive && doc.savedView?.twist && Math.abs(doc.savedView.twist % 360) > 0.01
+        ? doc.savedView.twist
+        : 0;
       if (!restored && startLayout < 0) {
         // No session of ours: open on the view saved inside the file (what the native app shows).
         const sv = M.savedViewToView(doc.savedView, modelBounds, view.w, view.h, ucsActive);
@@ -8263,13 +8271,39 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         // opening on it shows a blank canvas with the drawing loaded. The bounds
         // guard in savedViewToView cannot catch it, because the empty corner is
         // inside the content bounds whenever the file also holds geometry near
-        // the origin. Ask the view what it shows; if the answer is nothing, fit
-        // the drawing and say so rather than opening on nothing.
+        // the origin. Ask the view what it shows; if the answer is nothing, the
+        // stored centre is not usable and the frame has to move onto the drawing.
         const shown = sv ? M.viewShowsContent(sv, modelEnts) : null;
         const svShowsNothing = !!shown && shown.shown === 0;
-        if (sv && svShowsNothing) {
+        // An empty centre does not make the stored zoom wrong: the native app
+        // opens his file at the stored 1,472 ft height, centred on the corridor
+        // instead of on the empty corner the record names. Keep that zoom, put
+        // the centre on the drawing, and refuse the zoom when the frame it makes
+        // would open on a sliver of the drawing or leave it a speck.
+        const keptZoom = sv && svShowsNothing
+          ? M.recentreSavedView?.(doc.savedView, openFitBounds ?? modelBounds, view.w, view.h, ucsActive) ?? null
+          : null;
+        const keptBoxes: M.BBox[] = [];
+        for (const e of modelEnts) {
+          const b = M.entityBBox?.(e);
+          if (b) keptBoxes.push(b);
+        }
+        const keptExtent = keptZoom ? M.viewSpaceExtent?.(keptBoxes, fitTwist, declared, true) ?? null : null;
+        const keptCoverage = keptZoom && keptExtent ? M.frameCoverage(keptZoom, keptExtent) : 0;
+        if (keptZoom && keptCoverage >= 0.1 && keptCoverage <= 3) {
+          uprightRot = 0;
+          view = keptZoom;
+          draw();
+          restored = true;
           logCmd(
-            `The view saved in the drawing looks at empty space (${shown!.shown} of ${shown!.total} objects in view) — fitted the drawing instead.`,
+            `The view saved in the drawing looks at empty space (${shown!.shown} of ${shown!.total} objects in view) — kept its saved zoom of ${Math.round(doc.savedView!.height)} ft and centred it on the drawing, the way the native app opens it. ZOOM EXTENTS frames the whole drawing.`,
+          );
+        } else if (sv && svShowsNothing) {
+          const what = keptCoverage > 3
+            ? "would leave the drawing a speck"
+            : `would show only ${(keptCoverage * 100).toFixed(1)}% of the drawing`;
+          logCmd(
+            `The view saved in the drawing looks at empty space (${shown!.shown} of ${shown!.total} objects in view) and its saved zoom ${what} — fitted the drawing instead.`,
           );
         }
         if (sv && !svShowsNothing) {
@@ -8288,14 +8322,6 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         // explicit command or by the file's own rotation.
         uprightRot = 0;
         const fitTo = openFitBounds ?? bounds;
-        // The file's saved rotation still applies when we frame the drawing
-        // instead of using its stored centre and zoom: the native viewer shows
-        // the drawing turned by that angle, so dropping it here leaves the
-        // corridor diagonal on a file whose stored view is useless. Same sign as
-        // savedViewToView: the drawing turns the other way by the stored angle.
-        const fitTwist = ucsActive && doc.savedView?.twist && Math.abs(doc.savedView.twist % 360) > 0.01
-          ? doc.savedView.twist
-          : 0;
         // Fit the geometry in the frame the user sees, not the world box: on a
         // rotated view the world box's corners are a diamond and fitting them
         // zooms out to about twice the drawing's real footprint.
