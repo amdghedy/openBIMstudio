@@ -1,0 +1,90 @@
+diff --git a/src/features/cad-viewer.ts b/src/features/cad-viewer.ts
+index 8bfebb36..7688e0d1 100644
+--- a/src/features/cad-viewer.ts
++++ b/src/features/cad-viewer.ts
+@@ -355,9 +355,7 @@ const CAD_COMMANDS: CadCommandDef[] = [
+   { name: "LIMITS", aliases: [], description: "Set/report the drawing limits rectangle (LIMITS 0,0 420,297)" },
+   { name: "QDIM", aliases: [], description: "Quick dimension: aligned dimensions on every selected LINE" },
+   { name: "UCSVIEW", aliases: ["UCSV"], description: "Toggle UCS display — ON applies the drawing's saved view rotation (like AutoCAD), OFF shows raw world coordinates" },
+-  { name: "VIEWS", aliases: ["VIEWLIST"], description: "List the named views stored in the drawing (VIEW table)" },
+-  { name: "VIEW", aliases: [], description: "Restore a named view from the drawing (VIEW <name>), or list them (VIEW)" },
+-  { name: "UCS", aliases: [], description: "Report the drawing's own UCS (name, origin, axes); world when the file stores none" },
++  { name: "NAMEDVIEWS", aliases: ["VIEWFILE"], description: "List the named views stored in the drawing file (its VIEW table)" },
+   { name: "DUCS", aliases: ["F6"], description: "Toggle Dynamic UCS (F6) — the UCS follows the plane of the entity under the cursor; in this 2D viewer the switch is live and persisted, the 3D face alignment has no 3D surface to act on" },
+   { name: "DIMSPACE", aliases: [], description: "Even spacing between selected linear/aligned dimensions (DIMSPACE <gap> or DIMSPACE AUTO)" },
+   { name: "DIMBREAK", aliases: [], description: "Break dimension lines where selected geometry crosses them" },
+@@ -2139,21 +2137,15 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
+     logCmd(`VIEWS: ${list.length} named view${list.length === 1 ? "" : "s"} in the drawing — ${list.map((v) => v.name).join(", ")}. Run VIEW <name> to restore one.`);
+   }
+ 
+-  /** VIEW <name>: restore a named view stored in the drawing. */
+-  function viewCmd(args: string[]): void {
+-    const list = fileNamedViews();
+-    if (!list.length) { logCmd("VIEW: this drawing stores no named views."); return; }
+-    const want = args.join(" ").trim();
+-    if (!want) { listNamedViews(); return; }
+-    if (layoutI >= 0) { logCmd(`VIEW: "${want}" is a model-space view — switch to the Model tab to restore it.`); return; }
+-    const nv = list.find((v) => v.name.toUpperCase() === want.toUpperCase())
+-      ?? list.find((v) => v.name.toUpperCase().startsWith(want.toUpperCase()));
+-    if (!nv) { logCmd(`VIEW: no named view "${want}". The drawing has: ${list.map((v) => v.name).join(", ")}.`); return; }
++  /** Restore one of the drawing's own named views (VIEW <name>). */
++  function restoreFileNamedView(nv: NonNullable<DxfDocument["namedViews"]>[number]): void {
++    if (layoutI >= 0) { logCmd(`VIEW: "${nv.name}" is a model-space view — switch to the Model tab to restore it.`); return; }
+     const restored = M.savedViewToView(
+       { cx: nv.center.x, cy: nv.center.y, height: nv.height, ...(nv.twist ? { twist: nv.twist } : {}) },
+       modelBounds, view.w, view.h, ucsActive,
+     );
+     if (!restored) { logCmd(`VIEW: "${nv.name}" could not be restored — its stored extent is not usable.`); return; }
++    pushView();
+     view = restored;
+     draw();
+     updateStatus();
+@@ -14945,6 +14937,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
+ 
+ 
+     if (cmd === "UCS") {
++      if (docUcs) ucsCmd();
+       setTool("origin");
+       logCmd("Specify origin of UCS <0,0,0>:");
+       return;
+@@ -15020,9 +15013,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
+       return;
+     }
+     if (cmd === "UCSVIEW" || cmd === "UCSV") { setUcs(!ucsActive); return; }
+-    if (cmd === "UCS") { ucsCmd(); return; }
+-    if (cmd === "VIEWS" || cmd === "VIEWLIST") { listNamedViews(); return; }
+-    if (cmd === "VIEW") { viewCmd(parts.slice(1)); return; }
++    if (cmd === "NAMEDVIEWS" || cmd === "VIEWFILE") { listNamedViews(); return; }
+     if (cmd === "NEW") { newDrawing(); return; }
+     if (cmd === "GROUP") { groupCmd(parts.slice(1)); return; }
+     if (cmd === "PICKSTYLE") {
+@@ -19049,6 +19040,16 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
+   function viewCommand(rest: string[]): void {
+     const sub = (rest[0] ?? "").toUpperCase();
+     const k = rest.slice(1).join(" ").trim();
++    // A name the file itself defines ("VIEW <name>") restores the drawing's own
++    // named view; VIEW S / VIEW R keep their existing meaning for saved views.
++    if (k && !["S", "SAVE", "R", "RESTORE"].includes(sub)) {
++      const fileView = fileNamedViews().find((v) => v.name.toUpperCase() === `${sub} ${k}`.trim().toUpperCase());
++      if (fileView) { restoreFileNamedView(fileView); return; }
++    }
++    if (!k && sub && !["S", "SAVE", "R", "RESTORE"].includes(sub)) {
++      const fileView = fileNamedViews().find((v) => v.name.toUpperCase() === sub);
++      if (fileView) { restoreFileNamedView(fileView); return; }
++    }
+     if (sub === "S" || sub === "SAVE") {
+       if (k) {
+         namedViews.set(k, { ...view });
+@@ -19071,7 +19072,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
+       return;
+     }
+     const names = [...namedViews.keys()];
+-    logCmd(names.length ? `VIEW: saved views — ${names.join(", ")}` : "VIEW: no saved views (VIEW S <name>).");
++    const fileNames = fileNamedViews().map((v) => v.name);
++    const parts: string[] = [];
++    if (names.length) parts.push(`saved views — ${names.join(", ")}`);
++    if (fileNames.length) parts.push(`named views in the drawing — ${fileNames.join(", ")} (VIEW <name> restores one)`);
++    logCmd(parts.length ? `VIEW: ${parts.join("; ")}` : "VIEW: no saved views (VIEW S <name>) and this drawing stores none.");
+   }
+ 
+   /* ── Layer states (LAYERSTATE S / R, A16) ──
