@@ -18100,6 +18100,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         ...(s.extOffset != null ? { extOffset: s.extOffset } : {}),
         ...(s.extExtend != null ? { extExtend: s.extExtend } : {}),
         ...(s.textGap != null ? { textGap: s.textGap } : {}),
+        // DIMBLK rides on the style: without it every head comes back as a tick.
+        ...(s.arrowType ? { arrowType: s.arrowType } : {}),
       };
       if (s.tolerance) writeDxfDimTolerance(table[key], s.tolerance);
       if (s.alternate) writeDxfDimAlternate(table[key], s.alternate);

@@ -18,6 +18,7 @@ import { assertValidDxfDocument } from "../../core/safeLoad";
 import { lineweightFromDxf } from "./cad-styles";
 import { parseWithAcadEngine } from "./acad-engine";
 import { writeDxfDimTolerance } from "./dxf-dimstyle-tolerance";
+import { arrowTypeOfBlockName } from "./dxf-writer";
 import { writeDxfDimAlternate, alternateSuffixFromPost, DIMALTU_DEFAULT, dimAltFormatFromCode } from "./dxf-dimstyle-alternate";
 import type { DxfAttDef, DxfAttrib, DxfBlockDef, DxfDimStyle, DxfDocument, DxfEntity, DxfHatch, DxfLayer, DxfLayout, DxfPoint, DxfTextStyle, DxfUnits, DxfViewport, DxfXrefDecl } from "./dxf-types";
 import {
@@ -536,6 +537,8 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
   const docTextStyles: Record<string, DxfTextStyle> = {};
   const dimStyleNames: string[] = [];
   dimStyleTable = {};
+  const blockNameByRecordHandle = new Map<string, string>();
+  const pendingArrow: Array<{ key: string; handle?: string; name?: string }> = [];
   const layoutNames: Array<{ name: string; order: number }> = [];
   /** BLOCK_RECORD table: block name (upper) -> associated LAYOUT object handle (group 340). */
   const layoutHandleByBlock = new Map<string, string>();
@@ -634,6 +637,11 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
             const mode = d.n(72, 0) ? "limits" : !d.n(71, 0) ? "none" : upper === lower ? "symmetrical" : "deviation";
             writeDxfDimTolerance(nativeStyle, { mode, upper, lower });
           }
+          // DIMBLK: group 342 is the arrowhead block's record handle (what
+          // AutoCAD writes); group 5 is its name, which older files carry.
+          const arrowHandle = d.s(342)?.trim().toUpperCase();
+          const arrowName = d.s(5)?.trim();
+          if (arrowHandle || arrowName) pendingArrow.push({ key: nm.toUpperCase(), handle: arrowHandle, name: arrowName });
           dimStyleTable[nm.toUpperCase()] = nativeStyle;
         }
       } else if (r.type === "BLOCK_RECORD" && table === "BLOCK_RECORD") {
@@ -641,6 +649,10 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
         const nm = d.s(2)?.trim().toUpperCase();
         const lay = d.s(340)?.trim().toUpperCase();
         if (nm && lay) layoutHandleByBlock.set(nm, lay);
+        // DIMBLK points at an arrowhead block by handle (group 342), so keep
+        // the handle-to-name map to resolve those pointers after the tables.
+        const recHandle = d.s(5)?.trim().toUpperCase();
+        if (recHandle && nm) blockNameByRecordHandle.set(recHandle, d.s(2)!.trim());
       } else if (r.type === "LAYER" && table === "LAYER") {
         const d = new Data(r.pairs);
         const rawColor = d.n(62, 7);
@@ -879,6 +891,15 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
     for (const bd of Object.values(blockTable)) for (const e of bd.entities) if (!known.has(e.layer)) { known.add(e.layer); layers.push({ name: e.layer, color: 7 }); }
   }
   const extentSource = native && blockTable ? flattenForExtents(entities, blockTable) : entities;
+
+  // DIMBLK resolution: a handle is authoritative (it names a real block in the
+  // file), the legacy name is the fallback for files written before 2000.
+  for (const { key, handle, name } of pendingArrow) {
+    const blockName = (handle && blockNameByRecordHandle.get(handle)) || name || "";
+    const form = blockName ? arrowTypeOfBlockName(blockName) : undefined;
+    const style = dimStyleTable[key];
+    if (style && form) style.arrowType = form;
+  }
 
   const doc: DxfDocument = {
     layers,
