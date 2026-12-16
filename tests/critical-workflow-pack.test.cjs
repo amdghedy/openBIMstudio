@@ -86,7 +86,6 @@ let columnCreateCalls = [];
 const schedulePanelCalls = { definitions: [], toggles: 0, visible: false };
 const gridBubbleToggles = [];
 const annotationNotices = [];
-const annotationNotices = [];
 const ctxMock = {
   ctx: {
     features: {
@@ -160,9 +159,6 @@ Module._load = function (request, parent, isMain) {
           n += Math.hypot(r.points[i].x - r.points[i - 1].x, r.points[i].z - r.points[i - 1].z);
         }
         return n;
-      },
-    };
-  }
       },
     };
   }
