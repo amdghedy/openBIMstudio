@@ -45,10 +45,10 @@ test('Detail Comp… places the built-in components in a drawing it opens itself
   });
 
   // The ribbon button, exactly as a user reaches it: Annotate → Detail Comp…
+  // One click pair only: the first Detail Comp opens the Drawing Editor, whose
+  // own ribbon then covers the workspace ribbon, so a second click would wait
+  // forever for a button it can no longer reach.
   const ribbon = page.locator('.obs-ribbon');
-  await ribbon.getByRole('button', { name: 'Annotate', exact: true }).click();
-  await ribbon.getByRole('button', { name: /Detail Comp/ }).first().click();
-
   await ribbon.getByRole('button', { name: 'Annotate', exact: true }).click();
   await ribbon.getByRole('button', { name: /Detail Comp/ }).first().click();
 
