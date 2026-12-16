@@ -33,14 +33,17 @@ test('Emphasize Doors writes the rule and the plan draws the doors lifted', asyn
   await page.locator('.obs-plan-overlay').waitFor({ timeout: 20000 });
   await page.waitForTimeout(1500);
 
-  // Open the VG dialog and add the preset.
-  await page.evaluate(() => { (window as any).__OBS_CTX__.features.viewTemplates?.openVgDialog?.(); });
-  const dialog = page.locator('.obs-vg-dialog, [data-vgdialog]').first();
-  if (!(await dialog.count())) {
-    // Fall back to the ribbon's Visibility/Graphics row.
-    await ribbon.getByRole('button', { name: 'Visibility/Graphics', exact: true }).first().click().catch(() => {});
-  }
-  await page.waitForTimeout(1000);
+  // Open the VG dialog through its command-palette row, the way a user does.
+  await page.keyboard.press('Control+p');
+  const pal = page.locator('#obs-command-palette');
+  await pal.waitFor({ state: 'visible', timeout: 15000 });
+  const pin = pal.locator('input');
+  await pin.fill('');
+  await pin.pressSequentially('Visibility/Graphics');
+  await page.waitForTimeout(700);
+  await pin.press('Enter');
+  await page.waitForTimeout(1500);
+
   const preset = page.locator('button[data-act="emphasize-doors"]').first();
   await expect(preset, 'the Emphasize Doors row exists').toHaveCount(1);
   await preset.click();
