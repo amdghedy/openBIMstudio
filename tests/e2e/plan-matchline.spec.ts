@@ -20,6 +20,22 @@ import { openPaletteWith } from './palette';
 
 const MATCHLINE_COLOR = '#7c2d12';
 
+/** The geometry attributes of the drawn matchline: the placement path and the
+ *  reload path must produce the same line, not merely "a line". */
+async function matchlineAttrs(page: import('@playwright/test').Page) {
+  return page.evaluate((color) => {
+    const svg = document.querySelector('.obs-plan-overlay svg');
+    const poly = svg ? [...svg.querySelectorAll('polyline')].find((p) => p.getAttribute('stroke') === color) : null;
+    if (!poly) return null;
+    return {
+      points: poly.getAttribute('points'),
+      strokeWidth: poly.getAttribute('stroke-width'),
+      dash: poly.getAttribute('stroke-dasharray'),
+      fill: poly.getAttribute('fill'),
+    };
+  }, MATCHLINE_COLOR);
+}
+
 async function matchlines(page: import('@playwright/test').Page) {
   return page.evaluate((color) => {
     const svg = document.querySelector('.obs-plan-overlay svg');
@@ -72,6 +88,10 @@ test('matchline: placed, drawn with its labels, and still there after a reload',
   expect(drawn.labels.sort()).toEqual(['A', 'B']);
   await page.locator('.obs-plan-overlay').screenshot({ path: '../e2e-art/matchline-placed.png' }).catch(() => {});
 
+  const placedAttrs = await matchlineAttrs(page);
+  expect(placedAttrs, 'no matchline polyline was found on the plan').not.toBeNull();
+  expect(placedAttrs!.dash, 'the placed matchline is not dashed').toBeTruthy();
+
   // 3. It is annotation: nothing was added to the model.
   const elementsAfter = await page.evaluate(() => (window as any).__OBS_CTX__.features.authoring.getElements().length);
   expect(elementsAfter, 'the matchline entered the element count').toBe(elementsBefore);
@@ -97,6 +117,14 @@ test('matchline: placed, drawn with its labels, and still there after a reload',
   await expect.poll(async () => (await matchlines(page)).lines, { timeout: 30000 }).toBe(1);
   const afterReload = await matchlines(page);
   expect(afterReload.labels.sort(), `labels after reload: ${JSON.stringify(afterReload.labels)}`).toEqual(['A', 'B']);
+  // The reload path must draw the same line the placement path drew - same
+  // points, same weight, same dash - not merely "a line exists".
+  const reloadedAttrs = await matchlineAttrs(page);
+  expect(reloadedAttrs, 'no matchline polyline after reload').not.toBeNull();
+  expect(reloadedAttrs!.points, 'the reloaded matchline has different geometry').toBe(placedAttrs!.points);
+  expect(reloadedAttrs!.strokeWidth, 'the reloaded matchline has a different weight').toBe(placedAttrs!.strokeWidth);
+  expect(reloadedAttrs!.dash, 'the reloaded matchline has a different dash pattern').toBe(placedAttrs!.dash);
+  expect(reloadedAttrs!.fill, 'the reloaded matchline has a different fill').toBe(placedAttrs!.fill);
   await page.locator('.obs-plan-overlay').screenshot({ path: '../e2e-art/matchline-reloaded.png' }).catch(() => {});
 
   expect(errors, `page errors: ${errors.join('\n')}`).toEqual([]);
