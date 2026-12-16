@@ -19735,6 +19735,26 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       // Carried-over invisible objects (DXF group 60) stay hidden here too.
       for (const e of incoming) if (e.invisible) hiddenEntities.add(e);
       buildLayers();
+      // DIMSTYLE: a merge carries the file's dimension styles, which the reader
+      // has already parsed. When the import IS the drawing they become its
+      // styles; into an existing drawing the host's definitions win, as with
+      // layers, and only names the host does not have arrive. Without this a
+      // style saved with the drawing came back as the stock tick.
+      const incomingStyles = r.doc.dimStyleTable && Object.keys(r.doc.dimStyleTable).length
+        ? DIM.dimStylesFromDxf(r.doc)
+        : [];
+      if (incomingStyles.length) {
+        if (wasEmpty) dimStyleList = incomingStyles;
+        else {
+          const haveStyle = new Set(dimStyleList.map((st) => st.name.toUpperCase()));
+          for (const st of incomingStyles) if (!haveStyle.has(st.name.toUpperCase())) dimStyleList.push(st);
+        }
+        if (!dimStyleList.some((st) => st.name === currentDimStyleName)) currentDimStyleName = dimStyleList[0].name;
+        logCmd(
+          `DIMSTYLE: ${incomingStyles.length} style(s) from ${f.name} — ` +
+          incomingStyles.map((st) => `${st.name} heads ${st.arrowType ?? "tick"}`).join(", ") + ".",
+        );
+      }
       logCmd(`IMPORT: merged ${f.name} — ${incoming.length} entities, ${r.doc.layers.length} layer definitions.`);
       status(`${f.name} merged: ${incoming.length} entities`);
       setTimeout(() => status(""), 5000);
