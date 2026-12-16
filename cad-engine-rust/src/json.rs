@@ -762,6 +762,14 @@ fn write_polyline2d(w: &mut W, x: &Polyline2D) {
     w.kv_str("type", "POLYLINE2D");
     write_common(w, &x.common);
     w.kv_bool("closed", x.flags.is_closed());
+    // The elevation lives on the polyline, not on its vertices (a 2D polyline's
+    // vertices carry x, y and a bulge). Without it the app draws the polyline at
+    // ground level: a legacy polyline at 12.5 m came back as z=0 in DWG while
+    // the same entity as DXF kept its elevation. write_lwpolyline already emits
+    // this field; the mapper reads `elevation` for both types.
+    if x.elevation != 0.0 {
+        w.kv_num("elevation", x.elevation);
+    }
     w.begin_arr("vertices");
     for v in &x.vertices {
         w.sep();

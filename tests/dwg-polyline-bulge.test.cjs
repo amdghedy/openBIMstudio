@@ -143,5 +143,30 @@ const nonZeroBulges = (e) => (e.bulges || []).filter((b) => Math.abs(Number(b) |
     assert.ok(Math.abs(dMax - wMax) < 1e-6, `DXF max z ${dMax} vs DWG max z ${wMax}`);
   });
 
+  // ── the legacy polyline's elevation ────────────────────────────────────
+  // A 2D polyline carries its elevation on the polyline, not on its vertices:
+  // POLYLINE header group 30 in DXF, and in the engine JSON the `elevation`
+  // field that write_polyline2d now emits (it used to emit only [x, y, bulge],
+  // so the elevation never left the engine and a DWG drew the polyline at
+  // ground level while the same entity as DXF kept its height).
+  await t("DXF control: the legacy polyline sits at its elevation, z=12.5", () => {
+    const legacy = dDoc.entities.filter((e) => (e.points || []).length === 3 && zOf(e).every((z) => z === 12.5));
+    assert.strictEqual(legacy.length, 1, `expected one polyline at z=12.5, got ${legacy.length}`);
+  });
+
+  await t("DWG: the same legacy polyline keeps z=12.5", () => {
+    const legacy = wPolys.filter((e) => (e.points || []).length === 3 && zOf(e).every((z) => z === 12.5));
+    assert.strictEqual(legacy.length, 1,
+      `the DWG polyline came back at ${JSON.stringify(wPolys.map(zOf))}; the engine must emit elevation for POLYLINE2D`);
+  });
+
+  await t("DWG and DXF agree on every vertex of every polyline", () => {
+    const norm = (doc) => (doc.entities || [])
+      .filter((e) => Array.isArray(e.points) && e.points.length >= 2)
+      .map((e) => e.points.map((p) => [Math.round(p.x * 1000) / 1000, Math.round(p.y * 1000) / 1000, Math.round((p.z || 0) * 1000) / 1000]))
+      .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+    assert.deepStrictEqual(norm(wRes.doc), norm(dDoc));
+  });
+
   console.log(`\n${pass} passed, ${fail} failed`);
 })();
