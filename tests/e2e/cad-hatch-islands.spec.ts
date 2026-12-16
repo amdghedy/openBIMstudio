@@ -74,7 +74,7 @@ test('HATCH cuts out the island it finds, names it, and records the style it app
   await run('HATCH ANSI31 1 0');
   await pick(20, 20);
   await expect.poll(hist, { timeout: 15000 }).toMatch(/HATCH: ANSI31 scale 1 angle 0° — boundary from the enclosing object/);
-  await expect.poll(hist, { timeout: 15000 }).toMatch(/1 island\(s\) found: depth 1 \(area 400\.0 mm\)/);
+  await expect.poll(hist, { timeout: 15000 }).toMatch(/1 island\(s\) found: depth 1 \(area 400.00 mm\)/);
   await expect.poll(hist, { timeout: 15000 }).toMatch(/cut out — island detection Normal/);
   await page.screenshot({ path: testInfo.outputPath('hatch-islands-normal.png') });
 
