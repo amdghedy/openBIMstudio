@@ -1,0 +1,42 @@
+name: Apply saved-state patch (temporary)
+
+# Temporary: applies saved-state.patch (text and fixture changes), rebuilds the CAD engine wasm
+# from cad-engine-rust, regenerates its manifest with the repo's own script, and commits the
+# result to this branch. Removed again in the next commit on the branch.
+on:
+  push:
+    branches: [feat/cad-saved-state]
+    paths: [saved-state.patch]
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Apply the patch
+        run: |
+          git apply --index saved-state.patch
+          git rm -q -f saved-state.patch
+      - name: Build the engine and regenerate its manifest
+        run: |
+          cargo build --locked --release --target wasm32-unknown-unknown --manifest-path cad-engine-rust/Cargo.toml
+          node scripts/copy-cad-engine-wasm.mjs
+          node scripts/generate-cad-engine-manifest.mjs
+          node scripts/check-cad-engine-wasm.mjs
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "CAD viewer: open a drawing with the state it was saved in (UCS, named views)"
+          git push origin HEAD:feat/cad-saved-state
