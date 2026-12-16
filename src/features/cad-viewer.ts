@@ -55,6 +55,7 @@ import { sanitizeSessionUi, sessionUiSignature, hiddenEntityIndexes, sanitizeHid
 import * as M from "../modules/cad-viewer/viewer-math";
 import { rewriteImperialInput, directNumberFromInput } from "../modules/cad-viewer/imperial";
 import { parseTypedPoint } from "../modules/cad-viewer/typed-point";
+import { stepDimStyle, dimStyleArgsStep } from "../modules/cad-viewer/dimstyle-continuation";
 import { auditNcsLayers } from "../modules/cad-viewer/ncs-layers";
 import {
   cellAt,
@@ -8422,6 +8423,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       for (const e of doc.entities) if (e.invisible) hiddenEntities.add(e);
       markups = [];
       dimStyleList = r.format === "dxf" ? DIM.dimStylesFromDxf(doc) : DIM.defaultDimStyles();
+      // A DXF with no DIMSTYLE table silently gets the built-in styles, which
+      // reads as "the style I set up did not survive the save". Say which
+      // styles are in use, so a correct file never looks like a broken one.
+      if (r.format === "dxf" && !Object.keys(doc.dimStyleTable ?? {}).length) {
+        logCmd(`This file carries no DIMSTYLE table — using the built-in ${dimStyleList[0].name}.`);
+      }
       currentDimStyleName = dimStyleList[0].name;
       dimRecords.clear();
       dimSeq = 0;
@@ -13534,6 +13541,15 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
    */
   let pendingOption: { cmd: string; accept: (option: string) => boolean } | null = null;
 
+  /**
+   * -DIMSTYLE typed in pieces: the arguments the open prompt still owes.
+   * `null` means no prompt is open; an empty array means the prompt is open
+   * with nothing typed yet (bare DIMSTYLE just opened the manager). Typing at
+   * speed splits the documented one-line form, and the tail used to arrive as
+   * an unknown command.
+   */
+  let pendingDimStyle: string[] | null = null;
+
   /** ZOOM Dynamic: the drag's start, so the live scale is relative to it. */
   let dynStart: { y: number; scale: number } | null = null;
 
@@ -13725,6 +13741,19 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     const parts = imp.text.split(/\s+/);
     const cmd = resolveCadToken(parts[0], CAD_COMMANDS);
     const arg = parts.slice(1).join(" ");
+
+    // -DIMSTYLE keeps its prompt open after a bare command, so the arguments
+    // typed after it still land. A line that starts another command releases
+    // the prompt and runs as typed (stepDimStyle never eats a command).
+    if (pendingDimStyle) {
+      const step = stepDimStyle(pendingDimStyle, imp.text, {
+        isCommand: (token: string) => CAD_COMMANDS.some((c) => c.name === resolveCadToken(token, CAD_COMMANDS)),
+        hasStyle: (name: string) => dimStyleList.some((st) => st.name.toLowerCase() === name.toLowerCase()),
+      });
+      if (step.kind === "run") { pendingDimStyle = null; dimStyleCmd(step.args); return; }
+      if (step.kind === "owe") { pendingDimStyle = step.args; logCmd(step.prompt, true); return; }
+      pendingDimStyle = null;
+    }
 
     // A command that asked for an option takes this line as that option. This
     // runs before any dispatch, so a single letter can never start a command
@@ -15174,8 +15203,18 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       // Bare DIMSTYLE opens the manager, as it always has. With arguments it is
       // AutoCAD's -DIMSTYLE: list the styles, make one current, or edit a field.
       const args = parts.slice(1);
-      if (args.length) { dimStyleCmd(args); return; }
-      openDimStyleManager();
+      if (!args.length) {
+        openDimStyleManager();
+        // Keep the -DIMSTYLE prompt open: the rest of a line typed at speed
+        // arrives after this one, and it belongs to DIMSTYLE, not to a command.
+        pendingDimStyle = [];
+        logCmd("DIMSTYLE: ? to list, a style name to make it current, or SET <style> <field> <value>.", true);
+        return;
+      }
+      // A half-typed argument list asks for the rest instead of failing.
+      const step = dimStyleArgsStep(args);
+      if (step.kind === "owe") { pendingDimStyle = step.args; logCmd(step.prompt, true); return; }
+      dimStyleCmd(args);
       return;
     }
     if (cmd === "DIMUPDATE" || cmd === "DIMUPD") {

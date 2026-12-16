@@ -13,8 +13,19 @@ let pass = 0, fail = 0;
 const t = (n, f) => { try { f(); pass++; console.log("  PASS " + n); } catch (e) { fail++; console.log("  FAIL " + n + ": " + e.message); } };
 
 t("bare DIMSTYLE still opens the manager", () => {
-  assert.ok(/if \(args\.length\) \{ dimStyleCmd\(args\); return; \}\s*openDimStyleManager\(\);/.test(cad),
-    "bare DIMSTYLE no longer opens the manager, or the arguments do not route to dimStyleCmd");
+  assert.ok(/if \(!args\.length\) \{\s*openDimStyleManager\(\);/.test(cad),
+    "bare DIMSTYLE no longer opens the manager");
+  assert.ok(/if \(step\.kind === "owe"\) \{ pendingDimStyle = step\.args; logCmd\(step\.prompt, true\); return; \}\s*dimStyleCmd\(args\);/.test(cad),
+    "DIMSTYLE with arguments no longer routes them to dimStyleCmd");
+});
+
+t("bare DIMSTYLE keeps the prompt open so a split line still lands", () => {
+  assert.ok(/pendingDimStyle = \[\];/.test(cad), "bare DIMSTYLE does not keep the -DIMSTYLE prompt open");
+  assert.ok(/stepDimStyle\(pendingDimStyle, imp\.text, \{/.test(cad), "the open prompt does not consume the next line");
+  assert.ok(/if \(step\.kind === "run"\) \{ pendingDimStyle = null; dimStyleCmd\(step\.args\); return; \}/.test(cad),
+    "a completed continuation does not reach dimStyleCmd");
+  assert.ok(/from "\.\.\/modules\/cad-viewer\/dimstyle-continuation"/.test(cad),
+    "the continuation helpers are not imported");
 });
 
 t("DIMSTYLE ? lists every style with its fields", () => {
@@ -48,6 +59,13 @@ t("bad values are refused with a reason", () => {
 t("the change says it applies to new dimensions and points at DIMUPDATE", () => {
   assert.ok(/applies to dimensions placed from now on \(DIMUPDATE restyles a selection\)/.test(cad),
     "the command does not say what it affects");
+});
+
+t("a file with no DIMSTYLE table says which styles are in use", () => {
+  assert.ok(/r\.format === "dxf" && !Object\.keys\(doc\.dimStyleTable \?\? \{\}\)\.length/.test(cad),
+    "opening a DXF without a DIMSTYLE table does not say so");
+  assert.ok(/carries no DIMSTYLE table — using the built-in \$\{dimStyleList\[0\]\.name\}/.test(cad),
+    "the notice does not name the built-in style in use");
 });
 
 t("the catalogue entry still describes DIMSTYLE", () => {
