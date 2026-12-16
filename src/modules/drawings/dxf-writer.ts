@@ -322,7 +322,7 @@ function writeHatch(e: Extract<DxfEntity, { type: "LWPOLYLINE" }>): string {
     for (const p of loop) s += pair(10, p.x) + pair(20, p.y);
     s += pair(97, 0);
   });
-  s += pair(75, 0); // hatch style: normal
+  s += pair(75, h.islandStyle === "outer" ? 1 : h.islandStyle === "ignore" ? 2 : 0); // hatch style: normal / outer / ignore
   s += pair(76, 1); // pattern type: predefined
   if (!solid) {
     // Pattern-space families (authored hatches, DXF HATCH imports) still carry

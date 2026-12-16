@@ -181,7 +181,7 @@ import {
 import { isLandXml, parseLandXmlPoints } from "../modules/drawings/landxml";
 import { assertFileAllowed, guardSize, guardXmlText, readHead } from "../core/file-guard";
 import { HATCH_PATTERN_NAMES, DEFAULT_HATCH_PATTERN, isKnownHatchPattern, patternDefinition, transformToDrawingSpace, type HatchFamilyDef } from "../modules/drawings/hatch-patterns";
-import { collectHatchGeometry, detectLoopAt, type BoundaryResult } from "../modules/drawings/hatch-boundary";
+import { collectHatchGeometry, detectLoopAt, detectLoopsAt, islandLoopsFor, isIslandStyle, type BoundaryResult, type IslandStyle, type LoopsResult } from "../modules/drawings/hatch-boundary";
 import * as P from "./cad-params";
 import * as DIM from "../modules/cad-viewer/dimension-system";
 import { buildDetailCatalog } from "../modules/cad-viewer/detail-catalog";
@@ -2136,7 +2136,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   let scaleCal = 1;
 
   /* ── HATCH 2.0 — pattern hatching, boundary detection, hatch panel ── */
-  interface HatchSettings { pattern: string; scale: number; angle: number }
+  interface HatchSettings { pattern: string; scale: number; angle: number; island: IslandStyle }
   const HATCH_DEFAULTS_KEY = "obs.cad.hatchDefaults";
   function loadHatchDefaults(): HatchSettings {
     try {
@@ -2144,9 +2144,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const pattern = typeof raw.pattern === "string" && isKnownHatchPattern(raw.pattern) ? raw.pattern.toUpperCase() : DEFAULT_HATCH_PATTERN;
       const scale = Number.isFinite(raw.scale) && (raw.scale as number) > 0 ? (raw.scale as number) : 1;
       const angle = Number.isFinite(raw.angle) ? (raw.angle as number) : 0;
-      return { pattern, scale, angle };
+      const island: IslandStyle = typeof raw.island === "string" && isIslandStyle(raw.island) ? raw.island : "normal";
+      return { pattern, scale, angle, island };
     } catch {
-      return { pattern: DEFAULT_HATCH_PATTERN, scale: 1, angle: 0 };
+      return { pattern: DEFAULT_HATCH_PATTERN, scale: 1, angle: 0, island: "normal" };
     }
   }
   const hatchDefaults: HatchSettings = loadHatchDefaults();
@@ -2156,7 +2157,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   /** "fill" hatches what the click hits; "boundary" (BOUNDARY/BPOLY) only creates the outline. */
   let hatchMode: "fill" | "boundary" = "fill";
   /** DxfHatch authored from the panel settings for one boundary loop (pattern space). */
-  function authoredHatchFor(loops: DxfPoint[][]): Extract<DxfEntity, { type: "LWPOLYLINE" }>["hatch"] {
+  function authoredHatchFor(loops: DxfPoint[][], islandStyle?: IslandStyle): Extract<DxfEntity, { type: "LWPOLYLINE" }>["hatch"] {
     const solid = hatchDefaults.pattern === "SOLID";
     return {
       solid,
@@ -2164,6 +2165,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       angle: hatchDefaults.angle,
       scale: hatchDefaults.scale,
       loops,
+      ...(islandStyle && islandStyle !== "normal" ? { islandStyle } : {}),
       ...(solid
         ? {}
         : {
@@ -2181,6 +2183,21 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   function detectBoundaryAt(wp: M.Pt): BoundaryResult {
     const geom = collectHatchGeometry(ents, visible);
     return detectLoopAt(geom, { x: wp.x, y: wp.y });
+  }
+  /** Boundary plus the islands inside it, for the island-aware hatch pick. */
+  function detectLoopsHere(wp: M.Pt): LoopsResult {
+    const geom = collectHatchGeometry(ents, visible);
+    return detectLoopsAt(geom, { x: wp.x, y: wp.y });
+  }
+  /** One history clause naming the islands found, the style applied, and any nesting the pick landed in. */
+  function islandNote(res: Extract<LoopsResult, { ok: true }>): string {
+    const style = hatchDefaults.island;
+    const kept = style === "ignore" ? 0 : style === "outer" ? res.islands.filter((i) => i.depth === 1).length : res.islands.length;
+    const nest = res.nest > 1 ? ` The pick landed inside ${res.nest - 1} closed object(s) nested in the boundary; the innermost is the one hatched.` : "";
+    if (!res.islands.length) return nest;
+    const found = res.islands.map((i) => `depth ${i.depth} (area ${fmt(i.area)})`).join(", ");
+    const verdict = kept === 0 ? "filled over — island detection Ignore" : `cut out — island detection ${style === "outer" ? "Outer" : "Normal"}`;
+    return ` ${res.islands.length} island(s) found: ${found}; ${verdict}.${nest}`;
   }
 
   let selected = -1,
@@ -11907,7 +11924,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           logCmd("HATCH: that object is not a closed polyline — pick inside an enclosed area instead (rooms of loose lines work too).");
           break;
         }
-        const res = detectBoundaryAt(wp);
+        const res = detectLoopsHere(wp);
         if (!res.ok) {
           logCmd(
             res.reason === "too-complex"
@@ -11916,16 +11933,17 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           );
           break;
         }
+        const loops = islandLoopsFor(res, hatchDefaults.island);
         addDraftEntity({
           type: "LWPOLYLINE",
           layer: currentLayer,
           ...newObjectProps(),
-          points: res.loop,
+          points: loops[0],
           closed: true,
-          hatch: authoredHatchFor([res.loop]),
+          hatch: authoredHatchFor(loops, hatchDefaults.island),
         });
         logCmd(
-          `HATCH: ${hatchLabel()} — boundary ${res.source === "entity" ? "from the enclosing object" : "traced through crossings"}, area ${fmt(res.area)}.`,
+          `HATCH: ${hatchLabel()} — boundary ${res.source === "entity" ? "from the enclosing object" : "traced through crossings"}, area ${fmt(res.area)}.${islandNote(res)}`,
         );
         break;
       }
@@ -15090,6 +15108,21 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         }
         if (p === "REMOVE") {
           hatchEditCmd("REMOVE");
+          return;
+        }
+        if (p === "ISLAND") {
+          const want = (argParts[1] ?? "").toLowerCase();
+          if (!want) {
+            logCmd(`HATCH: island detection is ${hatchDefaults.island} — HATCH ISLAND NORMAL | OUTER | IGNORE sets it (NORMAL alternates the fill, OUTER stops at the first island, IGNORE fills over them).`);
+            return;
+          }
+          if (!isIslandStyle(want)) {
+            logCmd(`HATCH: island style must be NORMAL, OUTER or IGNORE, not "${argParts[1]}".`);
+            return;
+          }
+          hatchDefaults.island = want;
+          saveHatchDefaults();
+          logCmd(`HATCH: island detection ${want}.`);
           return;
         }
         if (!isKnownHatchPattern(p)) {

@@ -1208,10 +1208,13 @@ export interface PickCandidate { index: number; distance: number }
 /** True when (x, y) lands inside the fill of a closed hatched polyline (even-odd over its loops). */
 export function hatchFillHit(e: DxfEntity, x: number, y: number): boolean {
   if (e.type !== "LWPOLYLINE" || !e.hatch || !e.closed || e.hatch.wipeout) return false;
+  // Even-odd across the loops, the way the fill is drawn: a click in an island
+  // hole passes through to whatever is under it instead of selecting the hatch.
+  let inside = false;
   for (const loop of e.hatch.loops) {
-    if (pointInPolygon({ x, y }, loop)) return true;
+    if (pointInPolygon({ x, y }, loop)) inside = !inside;
   }
-  return false;
+  return inside;
 }
 
 /**
