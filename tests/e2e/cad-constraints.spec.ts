@@ -51,9 +51,10 @@ test('2D editor: constraints are recorded and solvable from the ribbon', async (
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
-// Regression: a blank drawing starts with a placeholder frame (0,0)-(100,100). ZOOM EXTENTS after adding a small
-// line used to fit that frame instead of the line, so the line sat tiny off-centre and every pick said "0 found".
-test('2D editor: ZOOM EXTENTS fits the first geometry of a blank drawing, so a centre click picks it', async ({ page }) => {
+// Regression: a blank drawing sits on a 100 mm placeholder frame, so an import used to leave the drawing off screen
+// and every pick answered "0 found" until the user ran ZOOM EXTENTS. An import into a blank drawing IS the drawing,
+// so it now opens on the file's own extents - no ZOOM E in this test, because the import has to stand on its own.
+test('2D editor: an imported drawing opens on its own extents, so a centre click picks its first line', async ({ page }) => {
   test.setTimeout(150000);
   await page.goto('/');
   await page.locator('#obs-hero-3d').click({ timeout: 30000 });
@@ -66,7 +67,6 @@ test('2D editor: ZOOM EXTENTS fits the first geometry of a blank drawing, so a c
   const hist = async () => page.locator('[data-r=cmdhist]').first().innerText();
   await page.locator('[data-r=importfile]').first().setInputFiles({ name: 'one.dxf', mimeType: 'text/plain', buffer: Buffer.from(one) });
   await expect.poll(async () => { await run('CENSUS'); return /LINE=1/.test(await hist()); }, { timeout: 15000 }).toBe(true);
-  await run('ZOOM E');
   await page.waitForTimeout(600);
   await run('HORIZONTAL');
   const box = (await page.locator('[data-r=cv]').first().boundingBox())!;
