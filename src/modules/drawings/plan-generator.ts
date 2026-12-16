@@ -19,6 +19,7 @@ import * as THREE from "three";
 import { ctx } from "../../core/context";
 import { fmtLength } from "../../core/units";
 import { GRID_BUBBLE_RADIUS_MM, resolveGridBubbles } from "../grid-bubbles/types";
+import { visibleMatchlines } from "../matchline/matchline-store";
 import { getElementTriangles, modelHasItemRanges } from "../clash/geometry";
 import { extractElementGeometry } from "../native-twin/geometry-extract";
 import {
@@ -446,6 +447,12 @@ export async function generatePlanView(
   for (const a of arcs) { consider(a.cx - a.r, a.cz - a.r); consider(a.cx + a.r, a.cz + a.r); }
   if (!Number.isFinite(minX)) { minX = 0; minZ = 0; maxX = 10; maxZ = 10; }
 
+  // Matchlines are annotation: they ride the plan view so every surface that
+  // draws the plan draws them, and they are read from the saved store so a
+  // matchline that was placed is still there after a reload.
+  const matchlines = visibleMatchlines()
+    .map((m) => ({ id: m.id, points: m.points, leftLabel: m.leftLabel, rightLabel: m.rightLabel }));
+
   return {
     level: { name: opts.levelName, elevation: opts.levelElevation },
     cutElevation,
@@ -453,6 +460,7 @@ export async function generatePlanView(
     arcs,
     texts,
     fills,
+    matchlines,
     bounds: { minX, minZ, maxX, maxZ },
     generatedAt: Date.now(),
     truncated,

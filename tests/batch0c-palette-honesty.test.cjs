@@ -43,7 +43,6 @@ const packs = { pack1, pack3, pack4, pack5, pack6, pack7 };
 // these ids are reconciled by the coordinator; here we pin the source side.
 const REMOVED = [
   "rg-filled",        // pack-7: fixed rect to unread localStorage
-  "rg-matchline",     // pack-5: object never added to scene
   "rg-filter-doors",  // pack-4: dead legacy filter store
   "rg-lw-print",      // pack-4: line-weight store no renderer reads
   "rg-keynotes",      // pack-3: sample set + demo codes on all doors/windows

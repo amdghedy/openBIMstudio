@@ -88,12 +88,23 @@ export interface PlanText {
   bubbleRadiusMm?: number;
 }
 
+/** A matchline as the plan carries it: a heavy dashed polyline with a label
+ *  at each end. Annotation, not model geometry - see matchline-store.ts. */
+export interface PlanMatchline {
+  id: string;
+  points: Array<{ x: number; z: number }>;
+  leftLabel: string;
+  rightLabel: string;
+}
+
 export interface PlanView {
   level: { name: string; elevation: number };
   cutElevation: number;
   segments: PlanSegment[];
   arcs: PlanArc[];
   texts: PlanText[];
+  /** Matchlines bound to this plan (annotation; drawn on the annotation layer). */
+  matchlines?: PlanMatchline[];
   /** Wall poché: cut fills rendered under the outline segments. */
   fills: PlanFill[];
   bounds: { minX: number; minZ: number; maxX: number; maxZ: number };

@@ -126,6 +126,9 @@ import { isViewOnly } from "../modules/collaboration/share-session";
 import { viewTemplatesStore } from "../modules/view-templates/view-templates-store";
 import { annotationCategoryVisible } from "../modules/view-templates/vg-apply";
 import { GRID_BUBBLE_RADIUS_MM } from "../modules/grid-bubbles/types";
+
+/** Matchline stroke: the drawing-convention heavy dash, dark red-brown. */
+const MATCHLINE_COLOR = "#7c2d12";
 import type { VisibilityGraphicsState } from "../modules/view-templates/types";
 
 /* -------------------------------------------------------------------------
@@ -3566,6 +3569,56 @@ function renderPlan(plan: PlanView) {
       g.appendChild(circle);
       // Move text into bubble
       el.setAttribute("fill", "#a04a4a");
+    }
+  }
+
+  // -- Matchlines -- a heavy dashed line with a label at each end, drawn from
+  // the saved store through the plan view. Annotation: it never joins the
+  // element list, and its labels follow the view scale like a dimension.
+  for (const ml of plan.matchlines ?? []) {
+    if (ml.points.length < 2) continue;
+    const pts = ml.points.map((q) => screen(q.x, q.z));
+    const poly = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+    poly.setAttribute("points", pts.map((q) => `${q.x},${q.y}`).join(" "));
+    poly.setAttribute("fill", "none");
+    poly.setAttribute("stroke", MATCHLINE_COLOR);
+    // Screen-space dashes: a matchline reads as a heavy dash at any zoom, the
+    // way a drawing-convention line does, instead of turning solid when the
+    // plan is zoomed out or into hatching when it is zoomed in.
+    // The SVG group is scaled, so the dash and the weight are given in the
+    // group's own units: 60 / 30 land as a readable heavy dash at the plan's
+    // fit zoom instead of collapsing into a solid bar.
+    // The SVG group is scaled up (roughly 25x at the fit zoom), so the weight
+    // and the dashes are given in the group's own units: 0.1 wide and a
+    // 0.4 / 0.2 dash land as a ~2.5 px heavy dash with ~10 / 5 px dashes.
+    poly.setAttribute("stroke-width", "0.1");
+    poly.setAttribute("stroke-dasharray", "0.4 0.2");
+    poly.setAttribute("data-obs-matchline", ml.id);
+    g.appendChild(poly);
+    const first = ml.points[0];
+    const last = ml.points[ml.points.length - 1];
+    const dx = last.x - first.x, dz = last.z - first.z;
+    const L = Math.hypot(dx, dz) || 1;
+    const ux = dx / L, uz = dz / L;
+    const off = paperMmToWorld(5);
+    const ends: Array<[string, number, number]> = [
+      [ml.leftLabel, first.x - ux * off, first.z - uz * off],
+      [ml.rightLabel, last.x + ux * off, last.z + uz * off],
+    ];
+    for (const [label, x, z] of ends) {
+      const q = screen(x, z);
+      const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      t.setAttribute("x", String(q.x));
+      t.setAttribute("y", String(q.y));
+      t.setAttribute("font-size", String((3 / 1000) * planViewScale * (zoomedW / 30) * 3));
+      t.setAttribute("font-family", "system-ui, sans-serif");
+      t.setAttribute("text-anchor", "middle");
+      t.setAttribute("dominant-baseline", "central");
+      t.setAttribute("fill", MATCHLINE_COLOR);
+      t.setAttribute("font-weight", "600");
+      t.setAttribute("data-obs-matchline-label", ml.id);
+      t.textContent = label;
+      g.appendChild(t);
     }
   }
 

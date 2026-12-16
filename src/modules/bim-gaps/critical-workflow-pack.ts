@@ -20,6 +20,7 @@ import { registerCommand } from "../../features/command-palette";
 import { cloneTemplate, getTemplate } from "../schedules/schedule-templates";
 import { undoable } from "../../core/undoable";
 import { toggleGridBubbles } from "../grid-bubbles/types";
+import { matchlineAcrossModel, matchlineLength, type MatchlineRecord } from "../matchline/matchline-store";
 import { notifyAnnotationChange } from "../views/annotation-store";
 
 /* ── Module-local result state (retrieved via ctx.features.workflowPack) ── */
@@ -407,6 +408,21 @@ function spaceElementsEvenlyImpl(ids?: string[]): number {
 
 /* ── Boot ────────────────────────────────────────────────────────── */
 
+/**
+ * Place a matchline across the model's extents and repaint the plan. Shared by
+ * the palette row and the ribbon button so both do exactly the same thing.
+ */
+export function createMatchline(): MatchlineRecord | null {
+  const els = (ctx.features as Any)?.authoring?.getElements?.() ?? [];
+  const viewId = (ctx.features as Any)?.planView?.currentViewId?.() ?? null;
+  const rec = matchlineAcrossModel(els, viewId);
+  if (!rec) { notify("warn", "Matchline: nothing in the model to span"); return null; }
+  notifyAnnotationChange();
+  (ctx.features as Any)?.planView?.regenerate?.();
+  notify("success", `Matchline ${rec.id} placed (${matchlineLength(rec).toFixed(1)} m, labels ${rec.leftLabel}/${rec.rightLabel})`);
+  return rec;
+}
+
 export function setupCriticalWorkflowPack(): void {
   const api = {
     autoTagAll,
@@ -420,6 +436,7 @@ export function setupCriticalWorkflowPack(): void {
     matchProperties,
     matchPropertiesFromSelection,
     spaceElementsEvenly,
+    createMatchline,
     getLastSchedule: () => lastSchedule,
     getLastTakeoff: () => lastTakeoff,
   };
@@ -436,6 +453,9 @@ export function setupCriticalWorkflowPack(): void {
     ["rg-cols-grid", "Columns on grid intersections", "Structure", () => void columnsOnGrid()],
     ["rg-matchprop", "Match properties (selection)", "Modify", () => void matchPropertiesFromSelection()],
     ["rg-space", "Space elements evenly", "Modify", () => void spaceElementsEvenly()],
+    // Matchline: a real dashed line with an A/B label at each end, saved so it
+    // survives a reload and drawn on the plan and every sheet that carries it.
+    ["rg-matchline", "Matchline: create ML-1", "Documentation", () => void createMatchline()],
     // Detail catalogue: the built-in detail components land as real line art in
     // the Drawing Editor, so the row needs the editor open to do its work.
     ["rg-details", "Details: seed catalog", "Documentation", () => {

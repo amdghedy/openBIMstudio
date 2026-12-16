@@ -100,10 +100,13 @@ Batch 0c removed nine command-palette rows whose handlers claimed success withou
 |---|---|
 | Line weights: print preset | Set line weights through a module nothing reads. |
 | Keynotes: load sample set | Loaded a sample file into a store with no reader. |
-| Matchline: create ML-1 | The matchline object was never added to the scene. |
 | GIS: set project origin | Unread store plus hardcoded demo coordinates. |
 | Plugins: list marketplace | The marketplace listing was fabricated. |
 | Filled region: from room/slab | Placed a fixed rectangle into unread localStorage. |
 | Tag all doors/windows/rooms | The function survives as "Tag all doors/windows/rooms/columns" - marks are real; only the old label went. |
+
+### Matchline split-view continuation
+
+The matchline row is back: a saved record, a heavy dashed line with an A/B label at each end on the plan, the sheet and the CAD export. What is still missing is Revit's behaviour around it - a plan broken at the matchline and continued on another sheet through a view reference. That is a view-dependency feature (dependent views, view references, sheet navigation), not a drawing one, and it is tracked here as its own row.
 
 Real work that stayed: snapping (`Snaps: fine 50mm all modes`) now drives the mounted engine again instead of warning that it is "not ready".
