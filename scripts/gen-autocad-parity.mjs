@@ -97,7 +97,7 @@ user-visible, proved on the live build. Those rows are the work queue.
 4. **Object snap set** - endpoint, midpoint, center, node, quadrant, intersection, extension, insertion, perpendicular, tangent, nearest, apparent intersection are not all present or switchable per pick.
 5. **DIMSTYLE** - no per-family overrides, no annotative scale, no -DIMSTYLE command-line form.
 6. **LAYER dialog depth** - no description, transparency, per-viewport freeze, or -LAYER command-line form.
-7. **HATCH** - no gradient creation, no island detection, no associativity; HATCHEDIT reports and edits the selected hatches.
+7. **HATCH** - no gradient creation and no associativity; HATCHEDIT reports and edits the selected hatches, and island detection follows the three AutoCAD styles.
 8. **PLOT/PUBLISH** - no per-layout page setups, no plot style tables (CTB/STB), no batch publish.
 9. **PURGE depth** - no nested-item, orphan-data, zero-length-geometry or registered-application purges.
 10. **Command-line option grammar everywhere** - AutoCAD lets every command's prompt take its option letters, and \`-COMMAND\` forms run dialog commands from the command line. The ZOOM prompt now takes its own option letters (the command-prompt change in review); the rest of the catalogue has not been swept.
