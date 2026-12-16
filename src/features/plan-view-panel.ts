@@ -46,6 +46,7 @@ import { ensurePlanViewForLevel, getView, reconcilePlanViews, updateView } from 
 import { applyCropToPlanGeometry, resolvePlanCrop, rectToViewDefCrop, viewDefCropToRect } from "../modules/drawings/plan-crop";
 import { dropSegmentsInsideFills, fragmentCutFills, projectedBoundaryEdges } from "../modules/drawings/plan-fragment-fill";
 import { scopeBoxesForView } from "../modules/scope-box/scope-box";
+import { MODULE_STATE_CHANGED_EVENT } from "../modules/projects/module-state";
 import { ctx } from "../core/context";
 
 // A dimension to a grid resolves against the live grid, which lives in the
@@ -2747,6 +2748,25 @@ try {
       // Plan not generated yet (opened on an empty model): build it so the drawing shows.
       else if (added && svg.isConnected) void regenerate();
     } catch { /* plan not open */ }
+  });
+} catch { /* */ }
+
+try {
+  // A registered module store changing (a keynote assigned from the ribbon's
+  // dialog, a tag removed, a group edited) has to reach the canvas: the tag
+  // loop in renderPlan reads those stores on every pass, so without this the
+  // assignment was recorded, the toast said it was, and the plan still showed
+  // the drawing from before. Coalesced to one repaint per frame.
+  let moduleRepaintQueued = false;
+  window.addEventListener(MODULE_STATE_CHANGED_EVENT, () => {
+    if (moduleRepaintQueued) return;
+    moduleRepaintQueued = true;
+    const run = () => {
+      moduleRepaintQueued = false;
+      try { if (currentPlan && svg) renderPlan(currentPlan); } catch { /* plan not open */ }
+    };
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
+    else setTimeout(run, 16);
   });
 } catch { /* */ }
 
