@@ -292,13 +292,16 @@ export function setupSheets2dPanel(): void {
     const empty = sheets.filter((sh) => sheetContentState(sh.id).empty);
     const filled = sheets.filter((sh) => !sheetContentState(sh.id).empty);
     const names = (list: typeof sheets) => list.map((sh) => `${sh.number} ${sh.name}`).join(", ");
+    // One skipped sheet is "nothing on it"; several are "nothing on them". The
+    // message named a list, so it has to agree with the list's length.
+    const none = (n: number) => (n === 1 ? "nothing on it" : "nothing on them");
     if (!filled.length) {
-      uiAlert(`Nothing to export - ${names(empty)} have nothing on them.`);
+      uiAlert(`Nothing to export - ${names(empty)} ${empty.length === 1 ? "has" : "have"} ${none(empty.length)}.`);
       return;
     }
     void exportAllSheetsToPdf(filled, "open-bim-studio-sheets.pdf")
       .then(() => {
-        if (empty.length) uiAlert(`Exported ${filled.length} sheet(s). Skipped ${names(empty)}: nothing on them.`);
+        if (empty.length) uiAlert(`Exported ${filled.length} sheet(s). Skipped ${names(empty)}: ${none(empty.length)}.`);
       })
       .catch((err) => {
         console.error("[sheets-2d] batch PDF failed", err);
