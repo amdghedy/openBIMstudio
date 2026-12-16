@@ -186,6 +186,7 @@ import * as P from "./cad-params";
 import * as DIM from "../modules/cad-viewer/dimension-system";
 import { buildDetailCatalog } from "../modules/cad-viewer/detail-catalog";
 import { stepDimVariable } from "../modules/cad-viewer/dimstyle-variables";
+import { hatchReportLine, type HatchFacts } from "../modules/cad-viewer/hatch-report";
 import * as Ann from "../modules/cad-viewer/cad-annotation";
 import * as LayerMgr from "../modules/cad-viewer/cad-layer-manager";
 import * as Poly from "../modules/cad-viewer/cad-polyline";
@@ -397,7 +398,7 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "POINT", aliases: ["PO"], description: "Place a point object" },
   { name: "HATCH", aliases: ["H", "BHATCH"], description: "Hatch an enclosed area — pick a point and the boundary is detected, or pick a closed polyline; ANSI/ISO-style patterns with scale and angle. HATCH <pattern> [scale] [angle] presets, HATCH opens the pattern panel" },
   { name: "BOUNDARY", aliases: ["BPOLY"], description: "Pick a point inside an enclosed area — its outline is created as a closed polyline on the current layer, without fill" },
-  { name: "HATCHEDIT", aliases: ["HE"], description: "Apply the current pattern, scale and angle to selected hatches (or HATCHEDIT <pattern> [scale] [angle]); HATCHEDIT REMOVE strips them" },
+  { name: "HATCHEDIT", aliases: ["HE"], description: "Report the selected hatches and change nothing; HATCHEDIT <pattern> [scale] [angle] or HATCHEDIT APPLY sets them, HATCHEDIT REMOVE strips them" },
   { name: "WIPEOUT", aliases: ["WI", "WIPE"], description: "Mask drawing content behind a polygon frame" },
   { name: "TRIM", aliases: ["TR", "TRIM"], description: "Trim objects at cutting edges" },
   { name: "EXTEND", aliases: ["EX"], description: "Extend objects to boundary edges" },
@@ -8909,7 +8910,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     for (const [label,t] of [["Line","line"],["Polyline","poly"],["Circle","circle"],["Rectangle","rect"],["Arc","arc"],["Polygon","polygon"],["Spline","spline"],["Ellipse","ellipse"],["Donut","donut"],["Point","point"],["XLine","xline"],["Ray","ray"],["Hatch","hatch"],["Wipeout","wipeout"]] as Array<[string,Tool]>) addItem(label,()=>setTool(t));
     addItem("Boundary from Pick…",()=>{ hatchMode = "boundary"; setTool("hatch"); });
     addItem("Hatch & Boundaries Panel…",()=>{ hatchMode = "fill"; void showHatchPalette(); setTool("hatch"); });
-    addItem("Edit Hatch…",()=>{ hatchEditCmd(); });
+    addItem("Edit Hatch…",()=>{ void showHatchPalette(); });
     addSep();
     addLabel("ANNOTATION & DIMENSIONS");
     for (const [label,t] of [["Text","text"],["Multiline Text","mtext"],["Edit Text","ddedit"],["Leader","leader"],["Multileader","mleader"],["Table","table"],["Dimension","dim"],["Linear Dimension","dimlinear"],["Ordinate Dimension","dimord"],["Angular Dimension","dimang"],["Arc Length Dimension","dimarc"],["Diameter Dimension","dimdia"],["Center Mark","dimcenter"],["Continue Dimension","dimcont"],["Baseline Dimension","dimbase"]] as Array<[string,Tool]>) addItem(label,()=>setTool(t));
@@ -9668,7 +9669,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         "Draw II",
         tb("hatch", "hatch", "Hatch") +
           rb("polygon", "Boundary", `data-a="boundary"`, "Pick a point inside an enclosed area — its outline becomes a closed polyline, no fill (BOUNDARY / BPOLY)") +
-          rb("hatch", "HatchEdit", `data-a="hatchedit"`, "Apply the current pattern, scale and angle to selected hatches (HATCHEDIT); REMOVE strips them") +
+          rb("hatch", "HatchEdit", `data-a="hatchedit"`, "Report the selected hatch (HATCHEDIT); HATCHEDIT <pattern> [scale] [angle] changes it, REMOVE strips it") +
           rb("grid", "Hatch Panel", `data-a="hatchpanel"`, "Open the Hatch & Boundaries panel — ANSI/ISO-style patterns with live previews, scale and angle (HATCH)") +
           tb("wipeout", "wipeout", "Wipeout") +
           tb("xline", "xline", "XLine") +
@@ -19428,7 +19429,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       return;
     }
     const remove = arg === "REMOVE";
-    if (arg && !remove) {
+    const applyStored = arg === "APPLY";
+    // Bare HATCHEDIT reports. It used to apply the palette's stored pattern to
+    // the selection, so selecting a hatch to look at it overwrote the pattern
+    // the user wanted to keep — data loss, not an edit.
+    if (arg && !remove && !applyStored) {
       const parts = arg.split(/\s+/).filter(Boolean);
       const p = parts[0];
       if (!isKnownHatchPattern(p)) {
@@ -19461,8 +19466,22 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       logCmd(
         remove
           ? "HATCHEDIT REMOVE: no hatched object selected — click a hatch fill or its boundary edge first."
-          : "HATCHEDIT: no hatched object selected — select one (a hatch fill picks on its inside), set the pattern in the Hatch panel, then run HATCHEDIT.",
+          : "HATCHEDIT: no hatched object selected — select one (a hatch fill picks on its inside), then HATCHEDIT reports it and HATCHEDIT <pattern> [scale] [angle] changes it.",
       );
+      return;
+    }
+    if (!arg) {
+      // Report what is selected and change nothing.
+      const facts: HatchFacts[] = targets.map((e) => ({
+        pattern: e.hatch?.pattern,
+        scale: e.hatch?.scale,
+        angle: e.hatch?.angle,
+        solid: e.hatch?.solid,
+        gradient: !!e.hatch?.gradient,
+        gradientName: e.hatch?.gradient?.name,
+        wipeout: e.hatch?.wipeout,
+      }));
+      logCmd(hatchReportLine(facts));
       return;
     }
     const after = targets.map((e) =>
