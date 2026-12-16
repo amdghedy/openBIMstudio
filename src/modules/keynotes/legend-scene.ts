@@ -132,5 +132,11 @@ export function buildKeynoteLegendScene(
   scene.layers.project.push(line(0, headerTop, 0, y, TABLE_BORDER));
   scene.layers.project.push(line(width, headerTop, width, y, TABLE_BORDER));
 
+  // The table's own extent, in scene units. Without this the scene kept the
+  // empty-scene default box (0..10) and a viewport framed that instead, so the
+  // table — 130 mm wide, a tenth of a unit — fell outside the viewBox and the
+  // sheet drew a corner of it at the edge of the viewport.
+  scene.bounds = { minX: 0, minZ: mm(y), maxX: mm(width), maxZ: mm(LEGEND_TITLE_H_MM) };
+
   return scene;
 }

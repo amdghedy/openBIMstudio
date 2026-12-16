@@ -237,7 +237,11 @@ export function createKeynoteLegend(): string | null {
       width: 140,
       height: 70,
       scale: "1:1",
-      fitMode: "content",
+      // A legend is paper space: its table is laid out in millimetres and its
+      // text is sized against the row pitch. Content-fitting the viewport (the
+      // default) scales the whole table down to fit the sheet and the text with
+      // it, so the rows print on top of each other; 1:1 prints it as drawn.
+      fitMode: "scale",
       title: view.name,
     });
   }
