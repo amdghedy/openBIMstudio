@@ -114,7 +114,7 @@ function num(v: string | undefined, d = 0): number {
   return Number.isFinite(n) ? n : d;
 }
 
-import { cleanText, mtextFont, mtextWidthFactor, mtextColor, mtextExtras } from "./mtext";
+import { cleanText, mtextFont, mtextParagraphAlign, mtextWidthFactor, mtextColor, mtextExtras } from "./mtext";
 import { imageGeometry, clipBoundaryLoop, fileLabel } from "./dxf-image";
 export { cleanText };
 
@@ -1097,7 +1097,11 @@ function expandRecs(
         // Arrowhead at the first vertex, pointing along the first segment
         // (group 71 arrowhead flag; absent = draw it, as most files do).
         const arrowFlag = d.has(71) ? d.n(71, 1) : 1;
-        const lh = d.n(41, 2.5) || 2.5;
+        // Group 3 is the DIMSTYLE the leader inherits: its DIMASZ x DIMSCALE is
+        // the arrowhead length native CAD draws. Group 41 (annotation width) and
+        // the 2.5 fallback only cover files that carry no style.
+        const ldrStyle = dimStyleTable[(d.s(3) ?? "").trim().toUpperCase()];
+        const lh = (ldrStyle?.arrowSize ? ldrStyle.arrowSize * ((ldrStyle.scale ?? 1) || 1) : 0) || d.n(41, 2.5) || 2.5;
         if (arrowFlag !== 0) {
           const a = pts[0], b = pts[1];
           const L = Math.hypot(b.x - a.x, b.y - a.y);
@@ -1147,10 +1151,14 @@ function expandRecs(
         const col = mtextColor(chunks);
         // Native CAD wraps MTEXT at its column width (41) and honours the line-spacing
         // factor (44); the inline \C/\f codes become styled runs so notes keep their colours.
+        // A \p paragraph code (\pxqc; or \pxqa0.75,qc) justifies the note inside its
+        // column; the drawing model justifies the whole note, so it wins over the
+        // attachment point's own alignment.
+        const paraAlign = mtextParagraphAlign(chunks);
         push({
           ...c, type: "TEXT", position: d.pt(10, 20, 30), height: textHeight(d, 40, 2.5),
           value: cleanText(chunks), rotation: rot,
-          align: (["left", "center", "right"] as const)[Math.max(0, Math.min(2, (ap - 1) % 3))],
+          align: paraAlign ?? (["left", "center", "right"] as const)[Math.max(0, Math.min(2, (ap - 1) % 3))],
           valign: (["top", "middle", "bottom"] as const)[Math.max(0, Math.min(2, Math.floor((ap - 1) / 3)))],
           ...mtextExtras(chunks, d.n(41, 0), d.n(44, 1)),
           ...(col.color != null ? { color: col.color } : {}),
@@ -1305,7 +1313,11 @@ function expandRecs(
         const p3 = d.pt(12, 22, 32), p4 = d.has(13) ? d.pt(13, 23, 33) : p3;
         const ring = r.type === "3DFACE" ? [p1, p2, p3, p4] : [p1, p2, p4, p3];
         const dedup = ring.filter((p, k) => k === 0 || Math.hypot(p.x - ring[k - 1].x, p.y - ring[k - 1].y) > 1e-12);
-        push({ ...c, type: "LWPOLYLINE", points: dedup, closed: true });
+        // A SOLID/TRACE is an opaque filled area in the file — dimension and leader
+        // arrowheads are exactly this shape. Drawn as an outline they read as a
+        // missing arrowhead, so fill it the way AutoCAD does.
+        push({ ...c, type: "LWPOLYLINE", points: dedup, closed: true,
+          ...(dedup.length >= 3 ? { hatch: { solid: true, loops: [dedup] } } : {}) });
         break;
       }
 
