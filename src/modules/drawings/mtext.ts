@@ -21,6 +21,43 @@ export interface MTextRunStyle {
 
 const SYMBOL: Record<string, string> = { c: "Ø", d: "°", p: "±" };
 
+export type MTextParagraphAlign = "left" | "center" | "right";
+
+/** `\p` alignment sub-code letter -> paragraph alignment (j/d are justified, drawn left). */
+const PARA_ALIGN: Record<string, MTextParagraphAlign> = { l: "left", c: "center", r: "right", j: "left", d: "left" };
+
+/**
+ * Body of a `\p` paragraph-properties code, starting just after the `p`.
+ * AutoCAD writes `\pxqc;`, but other writers drop the closing semicolon and run
+ * the code straight into the next one (`\pxqa0.75,qc\P...` — seen on a real
+ * reflected-ceiling drawing), so the body ends at the first `;`, backslash or
+ * end of string. Returns the body and the index of its last character.
+ */
+function paragraphBody(s: string, from: number): { body: string; next: number } {
+  let end = from;
+  while (end < s.length && s[end] !== ";" && s[end] !== "\\") end++;
+  // Continue on the code's last character (or its ';' when it has one) so the
+  // caller's own i++ steps past the whole code.
+  return { body: s.slice(from, end), next: s[end] === ";" ? end : end - 1 };
+}
+
+/**
+ * Paragraph alignment an MTEXT carries in its `\p...` codes (`\pxqc;`, `\pxqa0.75,qc`).
+ * AutoCAD applies it per paragraph inside the column; the drawing model justifies the
+ * whole note, so the first alignment code in the string wins.
+ */
+export function mtextParagraphAlign(src: string): MTextParagraphAlign | undefined {
+  const s = String(src ?? "");
+  for (let i = 0; i < s.length - 1; i++) {
+    if (s[i] !== "\\" || s[i + 1] !== "p") continue;
+    const { body } = paragraphBody(s, i + 2);
+    const m = /q([lcrjd])/.exec(body);
+    if (m) return PARA_ALIGN[m[1]];
+    i += 1;
+  }
+  return undefined;
+}
+
 /** Runs of an MTEXT string with the inline colour / weight state they were written in. */
 export function mtextRuns(src: string): MTextRunStyle[] {
   const s = String(src ?? "");
@@ -69,8 +106,15 @@ export function mtextRuns(src: string): MTextRunStyle[] {
           i = end; continue;
         }
       }
-      // Codes terminated by ';' (font, height, colour, width, oblique, tracking, align, paragraph, ...)
-      if ("fFHhCcWwQTtAap".includes(n)) {
+      // Paragraph properties (\p...): alignment, indents, tab stops, line spacing.
+      // Consumed here rather than through the generic ';'-terminated path so a code
+      // written without its semicolon never leaks into the note as literal text.
+      if (n === "p") {
+        i = paragraphBody(s, i + 2).next;
+        continue;
+      }
+      // Codes terminated by ';' (font, height, colour, width, oblique, tracking, align, ...)
+      if ("fFHhCcWwQTtAa".includes(n)) {
         const end = s.indexOf(";", i + 2);
         if (end > 0 && !s.slice(i + 2, end).includes("\\")) {
           const body = s.slice(i + 2, end);

@@ -19,10 +19,44 @@ export interface ExtraCtx {
   note: (msg: string) => void;
   /** MLINE style lookup (by style handle, else by name) from the engine's `mlineStyles`. */
   mlineStyle?: (handle?: string, name?: string) => MlineStyle | undefined;
+  /** Arrowhead length (DIMASZ x DIMSCALE) of a named dimension style, in drawing units. */
+  arrowSize?: (dimStyle?: string) => number | undefined;
 }
 export interface MlineStyle { offsets: number[]; startCap?: boolean; endCap?: boolean; fill?: boolean }
 
 const MAX_TABLE_CELLS = 20000;
+
+/**
+ * Closed-filled arrowhead pointing at `tip`, aligned with `dirRad` (the angle the
+ * arrow travels toward the tip). AutoCAD's arrow is `size` long and `size/3` wide,
+ * so the half-width is `size/6` either side of the axis.
+ */
+export function arrowRing(tip: DxfPoint, dirRad: number, size: number): DxfPoint[] {
+  const z = tip.z ?? 0;
+  const back = { x: tip.x - Math.cos(dirRad) * size, y: tip.y - Math.sin(dirRad) * size, z };
+  const hx = -Math.sin(dirRad) * (size / 6), hy = Math.cos(dirRad) * (size / 6);
+  return [tip, { x: back.x + hx, y: back.y + hy, z }, { x: back.x - hx, y: back.y - hy, z }];
+}
+
+/**
+ * LEADER: the leader line plus the arrowhead the drawing asks for. The engine reports
+ * the arrow flag, the DIMSTYLE the leader inherits and its text height, so the head is
+ * sized the way AutoCAD sizes it (DIMASZ x DIMSCALE, else the leader's own text height).
+ */
+export function convertLeader(e: Any, c: Any, x: ExtraCtx): DxfEntity[] {
+  const pts: DxfPoint[] = (Array.isArray(e.vertices) ? e.vertices : []).map(x.pt);
+  if (pts.length < 2) { x.note("LEADER (<2 vertices)"); return []; }
+  const out: DxfEntity[] = [{ ...c, type: "LWPOLYLINE", points: pts, closed: false } as DxfEntity];
+  if (e.arrowEnabled === false) return out;
+  const styled = x.arrowSize?.(e.dimStyle);
+  const textHeight = Number(e.textHeight);
+  const size = styled && styled > 0 ? styled : textHeight > 0 ? textHeight : 2.5;
+  const tip = pts[0], next = pts[1];
+  const dir = Math.atan2(tip.y - next.y, tip.x - next.x);
+  const ring = arrowRing(tip, dir, size);
+  out.push({ ...c, type: "LWPOLYLINE", points: ring, closed: true, hatch: { solid: true, loops: [ring] } } as DxfEntity);
+  return out;
+}
 
 export function convertMleader(e: Any, c: Any, x: ExtraCtx): DxfEntity[] {
   const out: DxfEntity[] = [];

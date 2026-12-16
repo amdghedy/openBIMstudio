@@ -36,8 +36,8 @@ import {
   transformEntity,
   type InsertXform,
 } from "./dxf-geometry";
-import { cleanText, mtextFont, mtextWidthFactor, mtextExtras } from "./mtext";
-import { convertMleader, convertTable, convertMline, convertImage, convertTolerance, convertWipeout } from "./acad-extra-entities";
+import { cleanText, mtextFont, mtextParagraphAlign, mtextWidthFactor, mtextExtras } from "./mtext";
+import { convertLeader, convertMleader, convertTable, convertMline, convertImage, convertTolerance, convertWipeout } from "./acad-extra-entities";
 import { aciToRgb } from "./aci";
 import type { MlineStyle } from "./acad-extra-entities";
 import { convertHelix, convertMesh, convertPolyface, convertPolygonMesh, convertSolidWire } from "./acad-solid-entities";
@@ -535,6 +535,8 @@ interface Ctx {
   native?: boolean;
   /** Block names referenced by native INSERTs (drives which definitions are emitted). */
   usedBlocks?: Set<string>;
+  /** DIMSTYLE name (upper-case) -> arrowhead length in drawing units (DIMASZ x DIMSCALE). */
+  dimArrow?: Map<string, number>;
 }
 
 /** Expand a block's entities with ByBlock colour / linetype / lineweight taken from the INSERT's own (resolved) properties. */
@@ -548,6 +550,11 @@ function expandBlock(cx: Ctx, ents: Any[], c: CommonOut, depth: number, insertLa
 
 const extraCtx = (cx: Ctx) => ({
   pt, clean: cleanText, deg: DEG, note: cx.skip,
+  arrowSize: (name?: string) => {
+    const v = cx.dimArrow?.get(String(name ?? "").toUpperCase());
+    if (v && v > 0) return v;
+    return cx.dimArrow?.get("STANDARD");
+  },
   mlineStyle: (h?: string, nm?: string) => cx.mlineStyles?.get(String(h ?? "").toLowerCase()) ?? cx.mlineStyles?.get(`n:${String(nm ?? "").toLowerCase()}`),
 });
 
@@ -695,6 +702,13 @@ function convertEntity(e: Any, cx: Ctx, depth: number, insertLayer: string | nul
         const mValign = (["top", "middle", "bottom"] as const)[Math.floor(idx / 3)];
         if (mAlign !== "left") base.align = mAlign;
         if (mValign !== "top") base.valign = mValign;
+        // Paragraph alignment (\pxqc; / \pxqa0.75,qc) justifies the note inside its column;
+        // the drawing model justifies the whole note, so it sets the entity's own align.
+        const paraAlign = mtextParagraphAlign(String(e.value ?? ""));
+        if (paraAlign) {
+          if (paraAlign === "left") delete base.align;
+          else base.align = paraAlign;
+        }
         const f = mtextFont(String(e.value ?? ""));
         if (f.font) base.font = f.font;
         if (f.bold) base.bold = true;
@@ -718,7 +732,13 @@ function convertEntity(e: Any, cx: Ctx, depth: number, insertLayer: string | nul
     case "3DFACE": {
       const p1 = pt(e.c1), p2 = pt(e.c2), p3 = pt(e.c3), p4 = pt(e.c4);
       const ring = type === "3DFACE" ? [p1, p2, p3, p4] : [p1, p2, p4, p3];
-      return [{ ...c, type: "LWPOLYLINE", points: ring, closed: true }];
+      // A DWG SOLID/TRACE is an opaque filled area — dimension and leader arrowheads are
+      // exactly this (three corners, the fourth repeating the third). Drawn as an outline
+      // they read as a missing arrowhead, so fill them like the file says.
+      const filled = ring.filter((q, i) => i === 0 || Math.hypot(q.x - ring[i - 1].x, q.y - ring[i - 1].y) > 1e-12);
+      const ent: DxfEntity = { ...c, type: "LWPOLYLINE", points: ring, closed: true };
+      if (filled.length >= 3) ent.hatch = { solid: true, loops: [ring] };
+      return [ent];
     }
     case "HATCH": {
       const hatch = hatchOf(e, cx);
@@ -736,14 +756,8 @@ function convertEntity(e: Any, cx: Ctx, depth: number, insertLayer: string | nul
         },
       ];
     }
-    case "LEADER": {
-      const pts = (e.vertices ?? []).map(pt);
-      if (pts.length < 2) {
-        cx.skip("LEADER (<2 vertices)");
-        return [];
-      }
-      return [{ ...c, type: "LWPOLYLINE", points: pts, closed: false }];
-    }
+    case "LEADER":
+      return convertLeader(e, c, extraCtx(cx));
     case "RAY": {
       const s = pt(e.start);
       const d = pt(e.direction);
@@ -1015,6 +1029,15 @@ export function mapDocument(raw: Any, format: "dwg" | "dxf", opts: { nativeBlock
   cx.skip = (t: string) => {
     skipped[t] = (skipped[t] ?? 0) + 1;
   };
+
+  // Arrowhead sizes for leaders and synthesized dimension heads: DIMASZ x DIMSCALE.
+  cx.dimArrow = new Map();
+  for (const ds of (Array.isArray(raw.dimStyles) ? raw.dimStyles : []) as Any[]) {
+    const name = String(ds?.name ?? "").toUpperCase();
+    const asz = Number(ds?.dimasz ?? 0), sc = Number(ds?.dimscale ?? 1);
+    if (!name || !(asz > 0)) continue;
+    cx.dimArrow.set(name, asz * (sc > 0 ? sc : 1));
+  }
 
   const all: Any[] = Array.isArray(raw.entities) ? raw.entities : [];
   for (const e of all) {
