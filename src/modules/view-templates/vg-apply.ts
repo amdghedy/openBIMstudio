@@ -87,6 +87,15 @@ export function lineWeightToPt(w: number | null | undefined): number | null {
 export function elementParamValue(el: ElementVisibilityInput, name: string): unknown {
   const want = String(name ?? "").trim().toLowerCase();
   if (!want) return undefined;
+  // "Category" is a parameter every element has — it is the element's own
+  // category, the same value the rule's Category column matches on. Without
+  // this an "Emphasize doors" rule (Category = Doors, parameter Category
+  // exists) never matched anything: an element carries its category, not a
+  // property named Category, so the preset looked saved and did nothing.
+  if (want === "category") {
+    const own = el.category ?? el.type;
+    return own === undefined || own === null || String(own) === "" ? undefined : own;
+  }
   const e = el as unknown as Record<string, unknown>;
   const sources: Array<Record<string, unknown> | undefined> = [el.properties, el.params, e];
   for (const src of sources) {

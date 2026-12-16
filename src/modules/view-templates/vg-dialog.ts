@@ -14,6 +14,7 @@ import {
 import { FILTER_ACTIONS, FILTER_OPERATORS, filterAction, patchFilterRule, withFilterAction, type FilterEditField } from "./filter-edit";
 import { notify as coreNotify } from "../../core/notify";
 import { viewTemplatesStore } from "./view-templates-store";
+import { getActiveViewIdForDialogs } from "./active-view";
 import { isCadHotkeyOwnerActive } from "../../core/cad-hotkey-ownership";
 import { promptLine, confirmDialog } from "../../features/form-modal";
 
@@ -674,6 +675,12 @@ export function closeVgDialog(): void {
 }
 
 function detectActiveViewId(): string | null {
+  // The surface the user is looking at wins: the plan canvas publishes its view
+  // id here, because the app context carries one only when the Views panel has
+  // a view open. Falling through to the context and then to "default" saved the
+  // user's rules to a view no renderer draws.
+  const published = getActiveViewIdForDialogs();
+  if (published) return published;
   try {
     const c = (window as Any).__OBS_CTX__ ?? (window as Any).ctx;
     const v = c?.views?.active ?? c?.activeView ?? c?.view;

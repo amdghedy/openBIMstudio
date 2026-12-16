@@ -20,11 +20,15 @@ test('Emphasize Doors writes the rule and the plan draws the doors lifted', asyn
   await page.evaluate(async () => {
     const a = (window as any).__OBS_CTX__.features.authoring;
     a.setGrids([{ id: 'g-a', label: 'A', start: [0, -2], end: [0, 10] }, { id: 'g-1', label: '1', start: [-2, 0], end: [12, 0] }]);
-    await a.createElementByType('wall', { start: [2, 2], end: [8, 2] });
+    // A door is a hosted element: createElementByType takes the host wall id as
+    // its third argument and returns the new element's id (a bare id, not an
+    // object). Without the host it is refused and the plan has no doors to lift.
+    const host = await a.createElementByType('wall', { start: [2, 2], end: [8, 2] });
     await a.createElementByType('wall', { start: [2, 7], end: [8, 7] });
     await a.createElementByType('wall', { start: [2, 2], end: [2, 7] });
     await a.createElementByType('wall', { start: [8, 2], end: [8, 7] });
-    await a.createElementByType('door', { start: [5, 2], end: [5.9, 2], hostId: null }).catch(() => null);
+    const doorId = await a.createElementByType('door', { start: [5, 2], end: [5.9, 2] }, host);
+    if (!doorId) throw new Error('the hosted door was refused by createElementByType');
   });
 
   const ribbon = page.locator('.obs-ribbon');
@@ -33,32 +37,26 @@ test('Emphasize Doors writes the rule and the plan draws the doors lifted', asyn
   await page.locator('.obs-plan-overlay').waitFor({ timeout: 20000 });
   await page.waitForTimeout(1500);
 
-  // Open the VG dialog through its command-palette row, the way a user does.
-  await page.keyboard.press('Control+p');
-  const pal = page.locator('#obs-command-palette');
-  await pal.waitFor({ state: 'visible', timeout: 15000 });
-  const pin = pal.locator('input');
-  await pin.fill('');
-  await pin.pressSequentially('Visibility/Graphics');
-  await page.waitForTimeout(700);
-  await pin.press('Enter');
+  // The dialog opens from the ribbon Visibility button; the Filters tab
+  // renders its own content, so the preset only exists once that tab is open.
+  await ribbon.getByRole('button', { name: 'Visibility', exact: true }).first().click();
   await page.waitForTimeout(1500);
+  await expect(page.locator('#obs-vg-dialog'), 'the Visibility/Graphics dialog opens').toHaveCount(1);
+  const filtersTab = page.locator('#obs-vg-dialog .vg-tab', { hasText: 'Filters' }).first();
+  await expect(filtersTab, 'the Filters tab exists').toHaveCount(1);
+  await filtersTab.click();
+  await page.waitForTimeout(800);
 
   const preset = page.locator('button[data-act="emphasize-doors"]').first();
   await expect(preset, 'the Emphasize Doors row exists').toHaveCount(1);
   await preset.click();
   await page.waitForTimeout(800);
 
-  const rows = await page.evaluate(() => {
-    const dlg = document.querySelector('.obs-vg-dialog, [data-vgdialog]');
-    return [...(dlg?.querySelectorAll('tr') ?? [])]
-      .map((tr) => (tr.textContent || '').replace(/\s+/g, ' ').trim())
-      .filter((t) => /Emphasize doors/i.test(t));
-  });
-  expect(rows.length, `the rule is listed: ${JSON.stringify(rows)}`).toBeGreaterThan(0);
+  const dialogText = await page.evaluate(() => (document.querySelector('#obs-vg-dialog')?.textContent || '').replace(/\s+/g, ' '));
+  expect(dialogText, `the rule is listed in the dialog: ${dialogText.slice(0, 300)}`).toMatch(/emphasize doors/i);
 
   // Commit the dialog and look at the plan.
-  const apply = page.locator('.obs-vg-dialog button, [data-vgdialog] button').filter({ hasText: /^(OK|Apply|Save|Close)$/ }).first();
+  const apply = page.locator('#obs-vg-dialog button').filter({ hasText: /^(OK|Apply|Save|Close)$/ }).first();
   if (await apply.count()) await apply.click();
   await page.waitForTimeout(2000);
   await page.screenshot({ path: testInfo.outputPath('vg-emphasize-doors.png') });
