@@ -1,4 +1,4 @@
-import type { DimStyle } from "./dimension-system";
+import { dimArrowEnds, type DimStyle } from "./dimension-system";
 
 /**
  * Dimension variables typed on their own, the way AutoCAD takes them.
@@ -22,6 +22,10 @@ export interface DimStyleField {
   assign: (raw: string, st: DimStyle) => string | null;
 }
 
+/** An arrowhead form spelled the way DIMSTYLE SET ARROW spells it. */
+const arrowForm = (raw: string): string =>
+  raw.trim().toLowerCase().replace(/[\s_]+/g, "-").replace(/^-/, "");
+
 const num = (v: string): number | null => {
   const n = Number(String(v).replace(",", "."));
   return Number.isFinite(n) ? n : null;
@@ -39,7 +43,15 @@ export const DIM_STYLE_FIELDS: DimStyleField[] = [
   { field: "SUF", label: "suffix", value: (st) => `"${st.suffix}"`, assign: (raw) => raw },
   { field: "LF", label: "factor", value: (st) => String(st.linearScale), assign: (raw) => { const n = num(raw); return n != null && n > 0 ? String(n) : null; } },
   { field: "COLOR", label: "colour", value: (st) => (st.colorAci != null ? String(st.colorAci) : "bylayer"), assign: (raw) => { const t = raw.trim().toLowerCase(); if (t === "bylayer" || t === "byblock") return t; const n = num(raw); return n != null && n >= 0 && n <= 256 ? String(Math.round(n)) : null; } },
-  { field: "ARROW", label: "heads", value: (st) => st.arrowType ?? "tick", assign: (raw) => raw.trim().toLowerCase().replace(/[\s_]+/g, "-").replace(/^-/, "") },
+  { field: "ARROW", label: "heads", value: (st) => st.arrowType ?? "tick", assign: (raw) => arrowForm(raw) },
+  { field: "AR1", label: "heads1", value: (st) => dimArrowEnds(st).first, assign: (raw) => arrowForm(raw) },
+  { field: "AR2", label: "heads2", value: (st) => dimArrowEnds(st).second, assign: (raw) => arrowForm(raw) },
+  { field: "SAH", label: "separate", value: (st) => (st.arrowSeparate ? "on" : "off"), assign: (raw) => {
+    const t = raw.trim().toLowerCase();
+    if (t === "1" || t === "on" || t === "yes") return "on";
+    if (t === "0" || t === "off" || t === "no") return "off";
+    return null;
+  } },
   { field: "EXO", label: "exo", value: (st) => String(st.extOffset ?? 0), assign: (raw) => { const n = num(raw); return n != null && n >= 0 ? String(n) : null; } },
   { field: "EXE", label: "exe", value: (st) => String(st.extExtend ?? "auto"), assign: (raw) => { const n = num(raw); return n != null && n >= 0 ? String(n) : null; } },
   { field: "GAP", label: "gap", value: (st) => String(st.textGap ?? "auto"), assign: (raw) => { const n = num(raw); return n != null && n >= 0 ? String(n) : null; } },
@@ -65,6 +77,9 @@ export const DIM_VARIABLES: Record<string, string> = {
   DIMCLRD: "COLOR",
   DIMCOLOR: "COLOR",
   DIMBLK: "ARROW",
+  DIMBLK1: "AR1",
+  DIMBLK2: "AR2",
+  DIMSAH: "SAH",
   DIMEXO: "EXO",
   DIMEXE: "EXE",
   DIMGAP: "GAP",

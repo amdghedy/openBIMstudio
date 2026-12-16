@@ -17254,12 +17254,17 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
    * selection that is already on the drawing.
    */
   function dimStyleCmd(args: string[]): void {
-    const fields = "TH, AR, PR, SUF, LF, COLOR, ARROW, EXO, EXE, GAP, TOL, DIMTOL, DIMLIM, DIMTP, DIMTM, DIMALT, DIMALTU, DIMALTF, DIMALTD or DIMAPOST";
-    const fmt = (st: DIM.DimStyle): string =>
-      `${st.name}: text ${st.textHeight}, tick ${st.arrowSize}, dec ${st.precision}, suffix "${st.suffix}", factor ${st.linearScale}${st.colorAci != null ? `, colour ${st.colorAci}` : ""}` +
+    const fields = "TH, AR, PR, SUF, LF, COLOR, ARROW, ARROW1, ARROW2, SAH, EXO, EXE, GAP, TOL, DIMTOL, DIMLIM, DIMTP, DIMTM, DIMALT, DIMALTU, DIMALTF, DIMALTD or DIMAPOST";
+    const fmt = (st: DIM.DimStyle): string => {
+      // heads1/heads2 come from the same resolver the drawing uses, so the
+      // report and the two ends on the drawing cannot disagree.
+      const ends = DIM.dimArrowEnds(st);
+      return `${st.name}: text ${st.textHeight}, tick ${st.arrowSize}, dec ${st.precision}, suffix "${st.suffix}", factor ${st.linearScale}${st.colorAci != null ? `, colour ${st.colorAci}` : ""}` +
       `, heads ${st.arrowType ?? "tick"}, exo ${st.extOffset ?? 0}, exe ${st.extExtend ?? "auto"}, gap ${st.textGap ?? "auto"}` +
+      `, separate ${st.arrowSeparate ? "on" : "off"}, heads1 ${ends.first}, heads2 ${ends.second}` +
       (st.tolerance ? `, tol ${st.tolerance.mode}, upper ${st.tolerance.upper}, lower ${st.tolerance.lower}` : "") +
       (st.alternate ? `, alt ${st.alternate.enabled ? "on" : "off"} ${st.alternate.format ?? "decimal"} ×${st.alternate.factor} @${st.alternate.precision}${st.alternate.zeroSuppress ? ` zeros ${st.alternate.zeroSuppress}` : ""}${st.alternate.rounding ? ` round ${st.alternate.rounding}` : ""}${st.alternate.suffix ? ` "${st.alternate.suffix}"` : ""}` : "");
+    };
     const head = (args[0] ?? "").toUpperCase();
     if (head === "?") {
       if (!dimStyleList.length) { logCmd("DIMSTYLE: no styles."); return; }
@@ -17339,6 +17344,27 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
             logCmd("DIMSTYLE SET ARROW: use TICK, ARROW, DOT, OPEN, CLOSED-BLANK or NONE."); return;
           }
           style.arrowType = form; break;
+        }
+        case "ARROW1": case "AR1": case "DIMBLK1":
+        case "ARROW2": case "AR2": case "DIMBLK2": {
+          const option = value.trim().toLowerCase().replace(/[\s_]+/g, "-").replace(/^-/, "");
+          const form = option === "." || option === "closed-filled" ? "arrow" : option === "closedblank" ? "closed-blank" : option;
+          if (form !== "tick" && form !== "arrow" && form !== "dot" && form !== "open" && form !== "closed-blank" && form !== "none") {
+            logCmd(`DIMSTYLE SET ${field}: use TICK, ARROW, DOT, OPEN, CLOSED-BLANK or NONE.`); return;
+          }
+          // A form set while DIMSAH is off is kept, not thrown away: DIMSAH only
+          // decides whether the ends draw their own forms.
+          if (field === "ARROW1" || field === "AR1" || field === "DIMBLK1") style.arrowType1 = form;
+          else style.arrowType2 = form;
+          break;
+        }
+        case "SAH": case "DIMSAH": case "SEPARATE": {
+          const v = value.trim().toUpperCase();
+          if (v !== "0" && v !== "1" && v !== "OFF" && v !== "ON") {
+            logCmd("DIMSTYLE SET DIMSAH: use 0 (OFF) or 1 (ON)."); return;
+          }
+          style.arrowSeparate = v === "1" || v === "ON";
+          break;
         }
         case "EXO": case "DIMEXO": case "EXTOFFSET":
         case "EXE": case "DIMEXE": case "EXTEXTEND":
@@ -17470,7 +17496,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         <label>Decimals:</label><select data-d="pr">${Array.from({ length: DIM.MAX_DIM_PRECISION + 1 }, (_, p) => p).map((p) => `<option ${p === style.precision ? "selected" : ""}>${p}</option>`).join("")}</select>
         <label>Suffix:</label><input data-d="suf" type="text" value="${escapeHtml(style.suffix)}" style="width:110px" placeholder='e.g. " mm"'>
         <label>Factor (DIMLFAC):</label><input data-d="lf" type="number" min="0.0001" step="0.1" value="${style.linearScale}" style="width:110px">
-        <label>Arrowheads:</label><select data-d="at">${[["tick", "Tick (architectural)"], ["arrow", "Closed filled"], ["dot", "Dot"], ["open", "Open"], ["closed-blank", "Closed blank"], ["none", "None"]].map(([v, l]) => `<option value="${v}" ${(style.arrowType ?? "tick") === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+        <label>Arrowheads:</label><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><select data-d="at" title="DIMBLK — both ends, and the first end when separate ends is on">${[["tick", "Tick (architectural)"], ["arrow", "Closed filled"], ["dot", "Dot"], ["open", "Open"], ["closed-blank", "Closed blank"], ["none", "None"]].map(([v, l]) => `<option value="${v}" ${(style.arrowType ?? "tick") === v ? "selected" : ""}>${l}</option>`).join("")}</select><label style="display:flex;gap:4px;align-items:center;white-space:nowrap" title="DIMSAH — the second end draws its own form"><input data-d="sah" type="checkbox" ${style.arrowSeparate ? "checked" : ""}> separate ends</label><span style="color:#9aa4b2;white-space:nowrap">second end:</span><select data-d="at2" title="DIMBLK2 — the second end's form, used when separate ends is on">${[["tick", "Tick (architectural)"], ["arrow", "Closed filled"], ["dot", "Dot"], ["open", "Open"], ["closed-blank", "Closed blank"], ["none", "None"]].map(([v, l]) => `<option value="${v}" ${(style.arrowType2 ?? "tick") === v ? "selected" : ""}>${l}</option>`).join("")}</select></span>
         <label>Ext. line offset (DIMEXO):</label><input data-d="exo" type="number" min="0" step="0.5" value="${style.extOffset ?? 0}" style="width:110px" title="Gap between the measured point and its extension line">
         <label>Ext. line beyond dim (DIMEXE):</label><input data-d="exe" type="number" min="0" step="0.5" value="${style.extExtend ?? ""}" placeholder="auto" style="width:110px">
         <label>Text gap (DIMGAP):</label><input data-d="gap" type="number" min="0" step="0.5" value="${style.textGap ?? ""}" placeholder="auto" style="width:110px">
@@ -17536,6 +17562,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       suffix: gD("suf").value,
       linearScale: Math.max(1e-4, parseFloat(gD("lf").value) || 1),
       arrowType: (gD("at").value as DIM.DimStyle["arrowType"]) ?? "tick",
+      // The second end's form is stored whether or not separate ends is on, the
+      // way AutoCAD keeps DIMBLK2: the checkbox only decides what is drawn.
+      arrowType2: (gD("at2").value as DIM.DimStyle["arrowType2"]) ?? "tick",
+      arrowSeparate: (gD("sah") as HTMLInputElement).checked,
       extOffset: Math.max(0, parseFloat(gD("exo").value) || 0),
       ...(gD("exe").value.trim() ? { extExtend: Math.max(0, parseFloat(gD("exe").value) || 0) } : { extExtend: undefined }),
       ...(gD("gap").value.trim() ? { textGap: Math.max(0, parseFloat(gD("gap").value) || 0) } : { textGap: undefined }),

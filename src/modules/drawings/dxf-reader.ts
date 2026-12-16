@@ -538,7 +538,7 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
   const dimStyleNames: string[] = [];
   dimStyleTable = {};
   const blockNameByRecordHandle = new Map<string, string>();
-  const pendingArrow: Array<{ key: string; handle?: string; name?: string }> = [];
+  const pendingArrow: Array<{ key: string; field: "arrowType" | "arrowType1" | "arrowType2"; handle?: string; name?: string }> = [];
   const layoutNames: Array<{ name: string; order: number }> = [];
   /** BLOCK_RECORD table: block name (upper) -> associated LAYOUT object handle (group 340). */
   const layoutHandleByBlock = new Map<string, string>();
@@ -637,11 +637,20 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
             const mode = d.n(72, 0) ? "limits" : !d.n(71, 0) ? "none" : upper === lower ? "symmetrical" : "deviation";
             writeDxfDimTolerance(nativeStyle, { mode, upper, lower });
           }
-          // DIMBLK: group 342 is the arrowhead block's record handle (what
-          // AutoCAD writes); group 5 is its name, which older files carry.
-          const arrowHandle = d.s(342)?.trim().toUpperCase();
-          const arrowName = d.s(5)?.trim();
-          if (arrowHandle || arrowName) pendingArrow.push({ key: nm.toUpperCase(), handle: arrowHandle, name: arrowName });
+          // DIMBLK / DIMBLK1 / DIMBLK2: groups 342/343/344 are the arrowhead
+          // block record handles (what AutoCAD writes); groups 5/6/7 are the
+          // names older files carry. DIMSAH (group 173) says whether the two
+          // ends draw their own forms or both draw DIMBLK.
+          for (const slot of [
+            { field: "arrowType" as const, handle: 342, name: 5 },
+            { field: "arrowType1" as const, handle: 343, name: 6 },
+            { field: "arrowType2" as const, handle: 344, name: 7 },
+          ]) {
+            const arrowHandle = d.s(slot.handle)?.trim().toUpperCase();
+            const arrowName = d.s(slot.name)?.trim();
+            if (arrowHandle || arrowName) pendingArrow.push({ key: nm.toUpperCase(), field: slot.field, handle: arrowHandle, name: arrowName });
+          }
+          if (d.n(173, 0) !== 0) nativeStyle.arrowSeparate = true;
           dimStyleTable[nm.toUpperCase()] = nativeStyle;
         }
       } else if (r.type === "BLOCK_RECORD" && table === "BLOCK_RECORD") {
@@ -894,11 +903,11 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
 
   // DIMBLK resolution: a handle is authoritative (it names a real block in the
   // file), the legacy name is the fallback for files written before 2000.
-  for (const { key, handle, name } of pendingArrow) {
+  for (const { key, field, handle, name } of pendingArrow) {
     const blockName = (handle && blockNameByRecordHandle.get(handle)) || name || "";
     const form = blockName ? arrowTypeOfBlockName(blockName) : undefined;
     const style = dimStyleTable[key];
-    if (style && form) style.arrowType = form;
+    if (style && form) style[field] = form;
   }
 
   const doc: DxfDocument = {

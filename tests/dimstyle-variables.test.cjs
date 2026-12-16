@@ -34,7 +34,7 @@ t("a value sets the same field DIMSTYLE SET would", () => {
 });
 
 t("every variable in the list resolves to a field the SET line knows", () => {
-  const labels = ["text", "tick", "dec", "suffix", "factor", "colour", "heads", "exo", "exe", "gap"];
+  const labels = ["text", "tick", "dec", "suffix", "factor", "colour", "heads", "heads1", "heads2", "separate", "exo", "exe", "gap"];
   for (const name of Object.keys(m.DIM_VARIABLES)) {
     const f = m.dimVariableField(name);
     assert.ok(f, `${name} does not resolve to a field`);
