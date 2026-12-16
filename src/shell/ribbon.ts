@@ -1952,8 +1952,8 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         if (!code) return;
         if (typeof k.assign !== "function") { toast("Keynotes module not loaded — nothing was assigned", "warn"); return; }
         k.assign({ elementId: ids[0], viewId: null, code, offsetMm: [50, 50], leader: true });
-        toast(`Keynote "${code}" assigned — recorded for the legend CSV; keynote tags are not drawn on views yet`, "success", 4000);
-      }, "Assign keynote"), { title: "Assign a keynote to the selected element (recorded for the legend; tags are not drawn yet)" }),
+        toast(`Keynote "${code}" assigned — the tag draws as a numbered bubble on the plan`, "success", 4000);
+      }, "Assign keynote"), { title: "Assign a keynote to the selected element; the tag draws on the plan as a numbered bubble" }),
       b("text", "Load keynote file", safe(async () => {
         const k = (ctx.features as any).keynotes;
         if (typeof k?.loadFile !== "function") { toast("Keynotes module not loaded — no file was loaded", "warn"); return; }
@@ -2105,11 +2105,11 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       sep(),
       groupLabel("Legend"),
       b("text", "Keynote", safe(() => {
-        // Same working keynote-legend export as the Keynote Legend button —
-        // this duplicate used to be a toast-only stub.
-        const legend = keynoteLegend();
-        if (!legend.length) { toast("No keynotes assigned yet — assign a keynote to a selected element first", "info"); return; }
-        exportKeynoteLegendCsv(legend.length);
+        // The panel is where keynotes are loaded, searched and placed: a blind
+        // CSV export from here was the only thing this button could do.
+        const panel = (ctx.features as any).keynotesPanel;
+        if (!panel) { toast("Keynotes panel not loaded", "warn"); return; }
+        panel.open?.();
       }, "Keynote")),
       sep(),
       b("clear", "Clear", safe(() => {
