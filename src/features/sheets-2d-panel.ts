@@ -261,8 +261,24 @@ export function setupSheets2dPanel(): void {
 
   const exportBtn = mkBtn("Export SVG", () => exportSheet());
 
+  /**
+   * A sheet with no viewport and no note exports a blank page, and a blank page
+   * that looks deliberate is worse than a refusal that says what is missing.
+   */
+  const sheetContentState = (sheetId: string): { empty: boolean; label: string } => {
+    const sh = getSheet(sheetId);
+    if (!sh) return { empty: true, label: "that sheet" };
+    const content = (sh.viewports?.length ?? 0) + (sh.annotations?.length ?? 0);
+    return { empty: content === 0, label: `${sh.number} ${sh.name}` };
+  };
+
   const pdfBtn = mkBtn("Export PDF", () => {
     if (!currentSheetId) { uiAlert("No sheet selected."); return; }
+    const state = sheetContentState(currentSheetId);
+    if (state.empty) {
+      uiAlert(`${state.label} has nothing on it - add a viewport or a note before exporting, or the PDF is a blank sheet.`);
+      return;
+    }
     void downloadSingleSheetPdf(currentSheetId).catch((err) => {
       console.error("[sheets-2d] PDF export failed", err);
       uiAlert("PDF export failed: " + (err && err.message ? err.message : err));
@@ -272,10 +288,21 @@ export function setupSheets2dPanel(): void {
   const pdfAllBtn = mkBtn("PDF All", () => {
     const sheets = listSheets();
     if (!sheets.length) { uiAlert("No sheets to export."); return; }
-    void exportAllSheetsToPdf(sheets, "open-bim-studio-sheets.pdf").catch((err) => {
-      console.error("[sheets-2d] batch PDF failed", err);
-      uiAlert("Batch PDF failed: " + (err && err.message ? err.message : err));
-    });
+    const empty = sheets.filter((sh) => sheetContentState(sh.id).empty);
+    const filled = sheets.filter((sh) => !sheetContentState(sh.id).empty);
+    const names = (list: typeof sheets) => list.map((sh) => `${sh.number} ${sh.name}`).join(", ");
+    if (!filled.length) {
+      uiAlert(`Nothing to export - ${names(empty)} have nothing on them.`);
+      return;
+    }
+    void exportAllSheetsToPdf(filled, "open-bim-studio-sheets.pdf")
+      .then(() => {
+        if (empty.length) uiAlert(`Exported ${filled.length} sheet(s). Skipped ${names(empty)}: nothing on them.`);
+      })
+      .catch((err) => {
+        console.error("[sheets-2d] batch PDF failed", err);
+        uiAlert("Batch PDF failed: " + (err && err.message ? err.message : err));
+      });
   });
 
   // Print: renders the same PDF the export produces and hands it to the
