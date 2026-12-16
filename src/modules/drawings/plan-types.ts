@@ -80,6 +80,12 @@ export interface PlanText {
   size?: number;       // metres (approximate)
   /** Explicit text colour (R2: M3 symbol colours). Absent = renderer default for the kind. */
   color?: string;
+  /** Grid head: draw a bubble (circle) around this label. A grid bubble is
+   *  annotation, not model geometry — every renderer draws it on the
+   *  annotation layer and paper-scales it by the view. */
+  bubble?: boolean;
+  /** Bubble radius in paper millimetres. Absent = the grid-bubble default. */
+  bubbleRadiusMm?: number;
 }
 
 export interface PlanView {

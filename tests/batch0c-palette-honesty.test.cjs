@@ -45,7 +45,6 @@ const REMOVED = [
   "rg-filled",        // pack-7: fixed rect to unread localStorage
   "rg-matchline",     // pack-5: object never added to scene
   "rg-filter-doors",  // pack-4: dead legacy filter store
-  "rg-grid-bubbles",  // pack-4: undrawn records, duplicates each run
   "rg-lw-print",      // pack-4: line-weight store no renderer reads
   "rg-keynotes",      // pack-3: sample set + demo codes on all doors/windows
   "rg-gis-origin",    // pack-6 sweep: unread store + hardcoded demo lat/lon

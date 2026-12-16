@@ -19,6 +19,8 @@ import { createView, listViews } from "../views/store";
 import { registerCommand } from "../../features/command-palette";
 import { cloneTemplate, getTemplate } from "../schedules/schedule-templates";
 import { undoable } from "../../core/undoable";
+import { toggleGridBubbles } from "../grid-bubbles/types";
+import { notifyAnnotationChange } from "../views/annotation-store";
 
 /* ── Module-local result state (retrieved via ctx.features.workflowPack) ── */
 let lastSchedule: { title: string; rows: ScheduleRow[]; at: number } | null = null;
@@ -439,7 +441,18 @@ export function setupCriticalWorkflowPack(): void {
     ["rg-details", "Details: seed catalog", "Documentation", () => {
       const ran = (ctx.features as Any)?.cadRun?.("DETAILCATALOG");
       if (!ran) notify("warn", "Details: open the Drawing Editor, then run this again");
-    }],
+// Grid bubbles: every grid end gets a labelled bubble on the annotation
+    // layer (see grid-bubbles/types.ts), and this row is the show/hide flag —
+    // it ensures the records idempotently, flips them, and repaints the plan.
+    ["rg-grid-bubbles", "Grid bubbles: show/hide", "Documentation", () => {
+      const grids = (ctx.features as Any)?.authoring?.getGrids?.() ?? [];
+      if (!grids.length) { notify("warn", "Grid bubbles: no grids in this model"); return; }
+      const r = toggleGridBubbles(grids);
+      notifyAnnotationChange();
+      (ctx.features as Any)?.planView?.regenerate?.();
+      notify("success", r.shown
+        ? `Grid bubbles: ${r.visible} shown`
+        : `Grid bubbles: hidden (${r.total})`);    }],
   ];
 
   // Register into the real command palette (the legacy window registry and the

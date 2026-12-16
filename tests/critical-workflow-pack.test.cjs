@@ -1,7 +1,7 @@
 /**
  * tests/critical-workflow-pack.test.cjs
  *
- * Regression tests for the 10-command critical workflow pack
+ * Regression tests for the 11-command critical workflow pack
  * (src/modules/bim-gaps/critical-workflow-pack.ts).
  *
  * Why this file exists: the pack originally published its results on window
@@ -10,7 +10,7 @@
  * nobody listens to) — so the 10 commands never appeared in the palette and
  * the ui-honesty global ratchet broke. These tests pin the corrected
  * behaviour:
- *   1. all 10 commands are registered into the real command palette
+ *   1. all 11 commands are registered into the real command palette
  *   2. results live in module-local state surfaced via
  *      ctx.features.workflowPack getters, never on window
  *   3. the schedule/takeoff/tagging math is correct on fixtures
@@ -84,6 +84,8 @@ const authored = [
 let columnCreateCalls = [];
 
 const schedulePanelCalls = { definitions: [], toggles: 0, visible: false };
+const gridBubbleToggles = [];
+const annotationNotices = [];
 const ctxMock = {
   ctx: {
     features: {
@@ -137,6 +139,18 @@ Module._load = function (request, parent, isMain) {
       listViews: () => [...existingViews, ...createdViews],
     };
   }
+  if (request === "../grid-bubbles/types") {
+    return {
+      toggleGridBubbles: (grids) => {
+        gridBubbleToggles.push(grids);
+        const hide = gridBubbleToggles.length % 2 === 1;
+        return { shown: !hide, visible: hide ? 0 : grids.length * 2, total: grids.length * 2 };
+      },
+    };
+  }
+  if (request === "../views/annotation-store") {
+    return { notifyAnnotationChange: () => annotationNotices.push(true) };
+  }
   if (request === "../../features/command-palette") {
     return { registerCommand: (cmd) => registered.push(cmd), unregisterCommand: () => {}, listCommands: () => registered };
   }
@@ -150,17 +164,56 @@ mod._compile(output, compiled);
 const pack = mod.exports;
 
 /* ── 1. Registration into the real command palette ──────────────────── */
-t("setup registers exactly 10 commands into the palette registry", () => {
+// 10 -> 11 on 2026-12-16: "Grid bubbles: show/hide" returned to pack 1 with a
+// real implementation (a labelled bubble at each grid end on the annotation
+// layer, a store the drawing reads, a working show/hide flag), so the count
+// and the id list grow with it.
+// 10 -> 12 on 2026-12-16: two Batch 0c rows came back with real
+// implementations - "Details: seed catalog" places the built-in detail
+// components as drawing geometry, and "Grid bubbles: show/hide" draws a
+// labelled head at every grid end on the annotation layer - so the count and
+// the id list grow with them.
+t("setup registers exactly 12 commands into the palette registry", () => {
   assert(typeof pack.setupCriticalWorkflowPack === "function", "setup export missing");
   pack.setupCriticalWorkflowPack();
-  // 11 since the detail catalogue row returned with a real implementation
-  // (it places the built-in detail components as drawing geometry).
-  assert(registered.length === 11, `expected 11 commands, got ${registered.length}`);
+  assert(registered.length === 12, `expected 12 commands, got ${registered.length}`);
   const ids = registered.map((c) => c.id);
   for (const want of ["rg-autotag", "rg-door-sch", "rg-win-sch", "rg-wall-sch", "rg-sheet-pack",
-    "rg-views-pack", "rg-takeoff", "rg-cols-grid", "rg-matchprop", "rg-space"]) {
+    "rg-views-pack", "rg-takeoff", "rg-cols-grid", "rg-matchprop", "rg-space",
+    "rg-grid-bubbles", "rg-details"]) {
     assert(ids.includes(want), `missing command ${want}`);
   }
+});
+
+t("the grid-bubbles row toggles the store, repaints and reports the state", () => {
+  const cmd = registered.find((c) => c.id === "rg-grid-bubbles");
+  assert(cmd, "rg-grid-bubbles did not register");
+  gridBubbleToggles.length = 0;
+  annotationNotices.length = 0;
+  notices.length = 0;
+  cmd.run();
+  assert(gridBubbleToggles.length === 1, "the row did not reach the bubble store");
+  assert(gridBubbleToggles[0].length === 4, "the row did not pass the model's grids");
+  assert(annotationNotices.length === 1, "the row did not announce the annotation change");
+  const last = notices[notices.length - 1];
+  assert(last && last.kind === "success" && /Grid bubbles:/.test(last.msg), "the row did not report the state");
+});
+
+t("the grid-bubbles row warns, and claims nothing, when the model has no grids", () => {
+  const cmd = registered.find((c) => c.id === "rg-grid-bubbles");
+  const authoring = ctxMock.ctx.features.authoring;
+  const realGetGrids = authoring.getGrids;
+  authoring.getGrids = () => [];
+  gridBubbleToggles.length = 0;
+  notices.length = 0;
+  try {
+    cmd.run();
+  } finally {
+    authoring.getGrids = realGetGrids;
+  }
+  assert(gridBubbleToggles.length === 0, "the row touched the store with no grids to label");
+  const last = notices[notices.length - 1];
+  assert(last && last.kind === "warn" && /no grids/.test(last.msg), "the row did not warn about the missing grids");
 });
 
 t("every registered command has label, category and a runnable function", () => {

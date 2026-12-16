@@ -11,13 +11,14 @@ import { insulationBattingPoints } from "../annotate-distinctions";
 import { POCHE_PATTERN_LINE } from "../../drawings/plan-poche";
 import type { ViewDef } from "../types";
 import type { Scene2D, SceneEntity, StrokeStyle } from "../scene";
-import { emptyScene } from "../scene";
+import { emptyScene, paperToWorld } from "../scene";
 import { mirrorScene } from "../mirror-scene";
 import { viewTemplatesStore } from "../../view-templates/view-templates-store";
 import { annotationCategoryVisible, lineWeightToPt, resolveElementVisibility } from "../../view-templates/vg-apply";
 import { phasesStore } from "../../phases/phases";
 import { planRegionCutPlaneAt, planRegionHighestCut } from "../../filled-regions/types";
 import { designOptionsStore } from "../../design-options/design-options";
+import { GRID_BUBBLE_RADIUS_MM } from "../../grid-bubbles/types";
 
 function stroke(color: string, widthPt: number, dash: number[] | null = null): StrokeStyle {
   return { color, widthPt, dash };
@@ -233,14 +234,28 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
 
   for (const t of planView.texts) {
     if (t.kind === "grid" && !gridsVisible) continue;
-    scene.layers.symbols.push({
+    const color = t.kind === "grid" ? "#a04a4a" : "#1a1a1a";
+    // A grid head is a bubble: the ring and its label are annotation, so they
+    // ride the annotation layer (the one dimensions and tags use) at paper
+    // size — the ring is GRID_BUBBLE_RADIUS_MM on paper whatever the view
+    // scale, which is what makes it scale with the view instead of the model.
+    const layer = t.bubble ? scene.layers.annotation : scene.layers.symbols;
+    if (t.bubble) {
+      layer.push({
+        kind: "circle",
+        cx: t.x, cz: t.z,
+        r: paperToWorld(t.bubbleRadiusMm ?? GRID_BUBBLE_RADIUS_MM, Math.max(1, def.scale)),
+        stroke: { color, widthPt: 0.35, dash: null },
+      });
+    }
+    layer.push({
       kind: "text",
       x: t.x, z: t.z,
       text: t.text,
       anchor: t.anchor ?? "middle",
       sizePt: (t.size ?? 0.4) * 10,
       rotation: t.rotation ?? 0,
-      color: t.kind === "grid" ? "#a04a4a" : "#1a1a1a",
+      color,
     });
   }
 

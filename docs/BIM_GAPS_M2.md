@@ -100,7 +100,6 @@ Batch 0c removed nine command-palette rows whose handlers claimed success withou
 |---|---|
 | Line weights: print preset | Set line weights through a module nothing reads. |
 | Keynotes: load sample set | Loaded a sample file into a store with no reader. |
-| Grid bubbles: ensure all | Added bubbles and level markers that nothing draws. |
 | Matchline: create ML-1 | The matchline object was never added to the scene. |
 | GIS: set project origin | Unread store plus hardcoded demo coordinates. |
 | Plugins: list marketplace | The marketplace listing was fabricated. |

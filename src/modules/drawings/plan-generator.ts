@@ -18,6 +18,7 @@ import { transitionOutlineSegments, unionOutlineSegments, capOutlineSegments, fi
 import * as THREE from "three";
 import { ctx } from "../../core/context";
 import { fmtLength } from "../../core/units";
+import { GRID_BUBBLE_RADIUS_MM, resolveGridBubbles } from "../grid-bubbles/types";
 import { getElementTriangles, modelHasItemRanges } from "../clash/geometry";
 import { extractElementGeometry } from "../native-twin/geometry-extract";
 import {
@@ -392,14 +393,25 @@ export async function generatePlanView(
     const x2 = gr.end[0] + ux * pad;
     const z2 = gr.end[1] + uz * pad;
     pushSeg({ x1, z1, x2, z2, kind: "grid" });
-    // Bubble at end
+  }
+
+  // Grid heads: one bubble at each end of every grid line, labelled from the
+  // grid element itself. They are annotation, not model geometry — the plan
+  // scene maps them onto the annotation layer and the sheet, PDF and CAD
+  // exports draw them there, so no bubble ever enters the model linework or
+  // the element count. The show/hide flag lives in the grid-bubbles store
+  // (the palette row "Grid bubbles: show/hide").
+  for (const b of resolveGridBubbles(getGrids())) {
+    if (!b.visible) continue;
     texts.push({
-      x: x2 + ux * 0.5,
-      z: z2 + uz * 0.5,
-      text: gr.label,
+      x: b.x,
+      z: b.z,
+      text: b.label,
       kind: "grid",
       anchor: "middle",
       size: 0.6,
+      bubble: true,
+      bubbleRadiusMm: GRID_BUBBLE_RADIUS_MM,
     });
   }
 

@@ -4235,6 +4235,15 @@
       "verifiedScenarios": []
     },
     {
+      "id": "rg-grid-bubbles",
+      "name": "Grid bubbles: show/hide",
+      "discipline": "Documentation",
+      "module": "src/modules/bim-gaps/critical-workflow-pack.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
       "id": "rg-group",
       "name": "Group selection",
       "discipline": "Modify",
