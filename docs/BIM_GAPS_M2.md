@@ -103,7 +103,6 @@ Batch 0c removed nine command-palette rows whose handlers claimed success withou
 | Grid bubbles: ensure all | Added bubbles and level markers that nothing draws. |
 | Matchline: create ML-1 | The matchline object was never added to the scene. |
 | GIS: set project origin | Unread store plus hardcoded demo coordinates. |
-| Details: seed catalog | The seed went to an unread localStorage key. |
 | Plugins: list marketplace | The marketplace listing was fabricated. |
 | Filled region: from room/slab | Placed a fixed rectangle into unread localStorage. |
 | Tag all doors/windows/rooms | The function survives as "Tag all doors/windows/rooms/columns" - marks are real; only the old label went. |

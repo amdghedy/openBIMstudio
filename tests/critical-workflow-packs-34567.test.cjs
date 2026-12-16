@@ -296,7 +296,7 @@ t("packs 3–7 register their commands into the real palette (9+7+9+7+9 = 41)", 
   }
   assert(registered.length === 41, `expected 41 commands, got ${registered.length}`);
   for (const gone of ["rg-keynotes", "rg-filter-doors", "rg-grid-bubbles", "rg-lw-print",
-    "rg-matchline", "rg-details", "rg-gis-origin", "rg-plugins", "rg-filled"]) {
+    "rg-matchline", "rg-gis-origin", "rg-plugins", "rg-filled"]) {
     assert(!registered.some((c) => c.id === gone), `${gone} must not register (Batch 0c)`);
   }
   // Pin the duplicate removal: rg-isolate must not come back as an 11th

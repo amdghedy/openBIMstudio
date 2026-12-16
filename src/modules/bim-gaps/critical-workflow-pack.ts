@@ -434,6 +434,12 @@ export function setupCriticalWorkflowPack(): void {
     ["rg-cols-grid", "Columns on grid intersections", "Structure", () => void columnsOnGrid()],
     ["rg-matchprop", "Match properties (selection)", "Modify", () => void matchPropertiesFromSelection()],
     ["rg-space", "Space elements evenly", "Modify", () => void spaceElementsEvenly()],
+    // Detail catalogue: the built-in detail components land as real line art in
+    // the Drawing Editor, so the row needs the editor open to do its work.
+    ["rg-details", "Details: seed catalog", "Documentation", () => {
+      const ran = (ctx.features as Any)?.cadRun?.("DETAILCATALOG");
+      if (!ran) notify("warn", "Details: open the Drawing Editor, then run this again");
+    }],
   ];
 
   // Register into the real command palette (the legacy window registry and the
@@ -446,7 +452,7 @@ export function setupCriticalWorkflowPack(): void {
     }
   }
 
-  console.log("[workflow-pack] 10 critical documentation/production commands registered");
+  console.log(`[workflow-pack] ${cmds.length} critical documentation/production commands registered`);
 }
 
 export function matchProperties(sourceId: string, targetIds: string[]) {

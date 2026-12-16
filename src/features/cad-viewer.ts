@@ -183,6 +183,7 @@ import { HATCH_PATTERN_NAMES, DEFAULT_HATCH_PATTERN, isKnownHatchPattern, patter
 import { collectHatchGeometry, detectLoopAt, type BoundaryResult } from "../modules/drawings/hatch-boundary";
 import * as P from "./cad-params";
 import * as DIM from "../modules/cad-viewer/dimension-system";
+import { buildDetailCatalog } from "../modules/cad-viewer/detail-catalog";
 import * as Ann from "../modules/cad-viewer/cad-annotation";
 import * as LayerMgr from "../modules/cad-viewer/cad-layer-manager";
 import * as Poly from "../modules/cad-viewer/cad-polyline";
@@ -495,6 +496,7 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "DIMORDINATE", aliases: ["DIMORD", "DOR"], description: "Ordinate dimension: pick a feature point, then the leader end — X or Y coordinate from the drawing origin" },
   { name: "DIMCONTINUE", aliases: ["DCO", "DIMCONT"], description: "Continue a dimension from the last one" },
   { name: "DIMBASELINE", aliases: ["DBA", "DIMBASE"], description: "Baseline dimension from the last one" },
+  { name: "DETAILCATALOG", aliases: ["DETCAT"], description: "Place the built-in detail components (brick, block, joint, deck, bolt, angle) as real geometry on a DETAILS layer" },
   { name: "DIMSTYLE", aliases: ["D", "DST", "DSTYLE"], description: "Open the Dimension Style Manager: text height, tick size, precision, suffix, measurement factor — apply to all or selected dimensions" },
   { name: "DIMUPDATE", aliases: ["DIMUPD"], description: "Re-render the selected dimensions with their current style (re-measured)" },
   { name: "TABLE", aliases: ["TB"], description: "Insert a drawing table (rows × columns grid)" },
@@ -840,12 +842,27 @@ export function cadZoomScaleFactor(option: string): number | null {
   return Number.isFinite(f) && f > 0 ? f : null;
 }
 
+/**
+ * The drawing command dispatcher of the mounted editor. The editor installs it
+ * when its shell is built, so a palette row can run a command line without
+ * knowing anything about the editor's internals.
+ */
+let cadRunCommand: ((line: string) => void) | null = null;
+
 export function openCadViewer(file?: File): void {
   registerCadAliasApi();
   ensureShell();
   shell!.style.display = "flex";
   try {
     (window as any).__OBS_CTX__.features.cadOwnsEsc = () => !!shell && shell.style.display !== "none";
+    // Palette rows that place real drawing geometry go through this: it runs
+    // the command line exactly as typing it would, and reports whether the
+    // editor was open to take it.
+    (window as any).__OBS_CTX__.features.cadRun = (line: string) => {
+      if (!shell || shell.style.display === "none" || !cadRunCommand) return false;
+      cadRunCommand(line);
+      return true;
+    };
     // Keyboard ownership: while a drawing tab is active the BIM global shortcut
     // registry yields the drawing-editor shortcuts to this viewer (see shortcuts.ts).
     (window as any).__OBS_CTX__.features.cadOwnsKeys = () => !!active && !!shell && shell.style.display !== "none";
@@ -15170,6 +15187,20 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       if (batch.before.length) { commitReplace(batch.before, batch.after); logCmd(`DIMUPDATE: ${converted.length} dimension(s) re-rendered with style "${st.name}".`); }
       return;
     }
+    if (cmd === "DETAILCATALOG" || cmd === "DETCAT") {
+      // The components are real line art; they land as ordinary entities so
+      // they select, move, plot and save like anything else drawn here.
+      if (!doc) { logCmd("DETAILCATALOG: no drawing open."); return; }
+      const c = view ? { x: view.cx, y: view.cy } : { x: 0, y: 0 };
+      const built = buildDetailCatalog({ x: c.x, y: c.y }, { layer: currentLayer });
+      if (!built.entities.length) { logCmd("DETAILCATALOG: the component library is empty."); return; }
+      addEntities(built.entities);
+      logCmd(
+        `DETAILCATALOG: ${built.placements.length} component(s) placed on layer ${currentLayer} ` +
+        `(${built.lines} line(s), ${built.labels} label(s)).`,
+      );
+      return;
+    }
     if (cmd === "DIMALIGNED" || cmd === "DAL") { setTool("dim"); return; }
     if (cmd === "DIMLINEAR" || cmd === "DLI") { setTool("dimlinear"); return; }
     if (cmd === "DIMANGULAR" || cmd === "DAN" || cmd === "DIMANG") {
@@ -16443,6 +16474,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     logCmd(`${domT("Unknown command")} "${trimmed}". ${domT("Press ? for drawing workspace command list.")}`);
   }
 
+  // The palette rows reach the drawing command line through this.
+  cadRunCommand = executeDrawingCommand;
   cmdInput.addEventListener("input", () => {
     const q = cmdInput.value.trim().toUpperCase();
     if (!q) {
@@ -16482,7 +16515,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (e.key === " " || e.code === "Space") {
       if (isExactCadCommandToken(cmdInput.value)) {
         e.preventDefault();
-        executeDrawingCommand(cmdInput.value);
+      executeDrawingCommand(cmdInput.value);
       }
       return;
     }
@@ -20217,6 +20250,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         const still = !!shell && shell.style.display !== "none";
         if ((window as any).__OBS_CTX__?.features?.cadOwnsEsc && !still) {
           delete (window as any).__OBS_CTX__.features.cadOwnsEsc;
+        delete (window as any).__OBS_CTX__.features.cadRun;
         }
         if ((window as any).__OBS_CTX__?.features?.cadOwnsKeys && !still) {
           delete (window as any).__OBS_CTX__.features.cadOwnsKeys;
