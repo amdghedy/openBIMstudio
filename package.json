@@ -43,7 +43,7 @@
     "test:mep-lifecycle": "node tests/mep-lifecycle.test.cjs",
     "test:hip": "node tests/hip-roof.test.cjs",
     "test:hatch": "node tests/hatch-patterns.test.cjs",
-    "test:hatch-engine": "node tests/hatch-engine.test.cjs", "test:hatch-islands": "node tests/hatch-islands.test.cjs", "test:hatch-gradient": "node tests/hatch-gradient.test.cjs", "test:vg-emphasize": "node tests/vg-emphasize.test.cjs",
+    "test:hatch-engine": "node tests/hatch-engine.test.cjs", "test:hatch-islands": "node tests/hatch-islands.test.cjs", "test:hatch-gradient": "node tests/hatch-gradient.test.cjs", "test:vg-emphasize": "node tests/vg-emphasize.test.cjs", "test:keynote-tags": "node tests/keynote-tags.test.cjs",
     "test:stairs": "node tests/stair-winder-spiral.test.cjs",
     "test:rebar": "node tests/rebar.test.cjs",
     "test:v40": "node tests/v40-modules.test.cjs",

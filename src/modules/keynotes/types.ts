@@ -41,6 +41,21 @@ export interface KeynoteAssignment {
   offsetMm: [number, number];
   /** Whether to show a leader. */
   leader: boolean;
+  /**
+   * Number drawn in the tag, unique within the assignment's scope (its view, or
+   * the project for a null viewId). Assigned once when the keynote is attached
+   * and kept for the life of the assignment: the plan reads "12" today and
+   * still reads "12" after ten more keynotes are added around it, because the
+   * tag and the legend have to keep agreeing. Removing an assignment leaves its
+   * number unused rather than renumbering everything after it.
+   */
+  number: number;
+  /**
+   * Where the leader points, in plan metres (world X/Z). Absent means the
+   * leader runs to the element's own anchor, which is what a keynote attached
+   * by clicking an element gets.
+   */
+  leaderTarget?: [number, number] | null;
 }
 
 /** Keynote store (loaded keynote file). */
@@ -67,7 +82,27 @@ export function importKeynotesState(data: unknown): void {
     const a = raw as Partial<KeynoteAssignment> | null;
     if (!a || typeof a.elementId !== "string" || typeof a.code !== "string") continue;
     const off = Array.isArray(a.offsetMm) && a.offsetMm.length === 2 ? [Number(a.offsetMm[0]) || 0, Number(a.offsetMm[1]) || 0] as [number, number] : [0, 0] as [number, number];
-    assignments.push({ elementId: a.elementId, viewId: typeof a.viewId === "string" ? a.viewId : null, code: a.code, offsetMm: off, leader: !!a.leader });
+    const lt = Array.isArray(a.leaderTarget) && a.leaderTarget.length === 2
+      ? [Number(a.leaderTarget[0]) || 0, Number(a.leaderTarget[1]) || 0] as [number, number]
+      : null;
+    assignments.push({
+      elementId: a.elementId,
+      viewId: typeof a.viewId === "string" ? a.viewId : null,
+      code: a.code,
+      offsetMm: off,
+      leader: !!a.leader,
+      number: Number.isFinite(Number(a.number)) && Number(a.number) > 0 ? Math.floor(Number(a.number)) : 0,
+      leaderTarget: lt,
+    });
+  }
+  // A document saved before tags carried numbers gets them now, in file order
+  // and per scope, so its tags and its legend agree from the first render.
+  const highest = new Map<string, number>();
+  for (const a of assignments) {
+    const scope = a.viewId ?? "";
+    const cur = highest.get(scope) ?? 0;
+    if (!a.number) a.number = cur + 1;
+    highest.set(scope, Math.max(cur, a.number));
   }
 }
 
@@ -113,9 +148,26 @@ export function searchKeynotes(query: string): Keynote[] {
   );
 }
 
-/** Assign a keynote to an element. */
+/**
+ * Next free tag number in a scope. Numbers are stable, so this is the highest
+ * number in use plus one: a tag removed in the middle leaves its number unused
+ * and nothing after it renumbers.
+ */
+export function nextKeynoteNumber(viewId: string | null): number {
+  const scope = viewId ?? "";
+  let max = 0;
+  for (const a of assignments) {
+    if ((a.viewId ?? "") !== scope) continue;
+    if (a.number > max) max = a.number;
+  }
+  return max + 1;
+}
+
+/** Assign a keynote to an element. A tag with no number gets the next free one in its scope. */
 export function assignKeynote(assignment: KeynoteAssignment): void {
-  assignments.push(assignment);
+  const a: KeynoteAssignment = { ...assignment };
+  if (!a.number || a.number <= 0) a.number = nextKeynoteNumber(a.viewId ?? null);
+  assignments.push(a);
   notifyModuleStateChanged();
 }
 
