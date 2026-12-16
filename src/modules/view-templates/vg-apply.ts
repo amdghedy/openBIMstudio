@@ -126,15 +126,37 @@ export function vgRuleMatches(rule: ViewFilterRule, el: ElementVisibilityInput):
   }
 }
 
-/** Combined effect of all matching rules: any hide hides; overrides OR together. */
-export function resolveFilterEffects(el: ElementVisibilityInput, filters: ReadonlyArray<ViewFilterRule> | undefined): { hide: boolean; halftone: boolean; transparent: boolean } {
-  const out = { hide: false, halftone: false, transparent: false };
+/**
+ * Combined effect of all matching rules: any hide hides, halftone and
+ * transparent OR together, and an emphasize override (a heavier line or a
+ * highlight colour) is carried out so the draw path can lift the element
+ * instead of dimming it.
+ */
+export interface FilterEffects {
+  hide: boolean;
+  halftone: boolean;
+  transparent: boolean;
+  /** True when a matching rule asked for emphasis rather than a hide or a dim. */
+  emphasize: boolean;
+  /** Highlight line colour from the emphasize override, when it sets one. */
+  emphasizeColor: string | null;
+  /** Line weight from the emphasize override, when it sets one. */
+  emphasizeWeight: number | null;
+}
+
+export function resolveFilterEffects(el: ElementVisibilityInput, filters: ReadonlyArray<ViewFilterRule> | undefined): FilterEffects {
+  const out: FilterEffects = { hide: false, halftone: false, transparent: false, emphasize: false, emphasizeColor: null, emphasizeWeight: null };
   if (!filters || !filters.length) return out;
   for (const r of filters) {
     if (!vgRuleMatches(r, el)) continue;
     if (r.hide) { out.hide = true; continue; }
     if (r.override?.halftone) out.halftone = true;
     if (r.override?.transparent) out.transparent = true;
+    if (r.override?.lineColor || r.override?.lineWeight != null) {
+      out.emphasize = true;
+      if (r.override.lineColor) out.emphasizeColor = r.override.lineColor;
+      if (r.override.lineWeight != null) out.emphasizeWeight = r.override.lineWeight;
+    }
   }
   return out;
 }
