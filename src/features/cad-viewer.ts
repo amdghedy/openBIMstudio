@@ -20130,6 +20130,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       if (wasEmpty) {
         name = f.name;
         hooks.onTitle(name);
+        // An import into a blank drawing IS the drawing, so the state the file
+        // was saved with comes with it: its coordinate system and its own named
+        // views, exactly as the open path takes them.
+        if (r.doc.ucs) { doc.ucs = r.doc.ucs; docUcs = r.doc.ucs; ucsCmd(); }
+        if (r.doc.namedViews?.length) { doc.namedViews = r.doc.namedViews; listNamedViews(); }
         const restored = restoreDrawingSession(f.name);
         // An import into a blank drawing IS the drawing, and a blank drawing
         // sits on a 100 mm placeholder frame. Geometry drawn at real
