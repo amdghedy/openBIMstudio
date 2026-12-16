@@ -50,10 +50,24 @@ test('Details: seed catalog places the built-in components as real drawing geome
   const ran = await page.evaluate(() => (window as any).__OBS_CTX__.features.cadRun('DETAILCATALOG'));
   expect(ran, 'the editor took the command through the palette hook').toBe(true);
   await expect.poll(hist, { timeout: 15000 }).toMatch(/DETAILCATALOG: 6 component\(s\) placed on layer \S+ \(28 line\(s\), 6 label\(s\)\)/);
-
+  // Placing is enough on its own: the components are drawn at real size around
+  // the view centre, so without a fit the user sees one giant label with the
+  // geometry off the edge. The view must already be fitted when the command
+  // returns, which ZOOM EXTENTS right after it proves by changing nothing.
+  const zoomPct = async () => page.evaluate(() => {
+    const el = [...document.querySelectorAll('#obs-cad-shell span, #obs-cad-shell div')]
+      .find((e) => /^[A-Za-z]+ · \d+%$/.test((e.textContent || '').trim()));
+    return el ? Number(/(\d+)%/.exec((el.textContent || '').trim())![1]) : -1;
+  });
+  const zoomAfterPlacement = await zoomPct();
+  expect(zoomAfterPlacement, 'the status bar reports a zoom').toBeGreaterThan(0);
   await run('ZOOM');
   await run('E');
   await page.waitForTimeout(400);
+  const zoomAfterExtents = await zoomPct();
+  expect(zoomAfterExtents, 'ZOOM EXTENTS right after placing changes nothing: placing already fitted the view').toBe(zoomAfterPlacement);
+  await expect.poll(hist, { timeout: 15000 }).toMatch(/zoomed to fit/);
+
   await page.screenshot({ path: testInfo.outputPath('detail-catalog.png') });
 
   const [download] = await Promise.all([page.waitForEvent('download'), run('QSAVE')]);

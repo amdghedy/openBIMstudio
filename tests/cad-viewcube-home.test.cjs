@@ -31,9 +31,13 @@ t("both ViewCube home controls use it", () => {
 });
 
 t("Zoom Extents still shows everything", () => {
-  const body = p.match(/function zoomExtents\(\) \{[\s\S]*?\n  \}/);
-  assert.ok(body, "zoomExtents not found");
+  // The fit itself lives in fitExtents(), which the detail catalogue now uses
+  // too: check the fit there, and that Zoom Extents still runs it.
+  const body = p.match(/function fitExtents\(\)[^{]*\{[\s\S]*?\n  \}/);
+  assert.ok(body, "fitExtents not found");
   assert.ok(body[0].includes("M.fitView(bounds,"), "Zoom Extents must keep fitting the whole drawing");
+  const zx = p.match(/function zoomExtents\(\) \{[\s\S]*?\n  \}/);
+  assert.ok(zx && zx[0].includes("fitExtents()"), "Zoom Extents must fit through fitExtents");
 });
 
 t("the tooltips say what the control does", () => {
@@ -50,10 +54,12 @@ t("Home keeps the view's rotation", () => {
 });
 
 t("Zoom Extents keeps the view's rotation too", () => {
-  const body = p.match(/function zoomExtents\(\) \{[\s\S]*?\n  \}/);
-  assert.ok(body, "zoomExtents not found");
+  const body = p.match(/function fitExtents\(\)[^{]*\{[\s\S]*?\n  \}/);
+  assert.ok(body, "fitExtents not found");
   assert.ok(/uprightRot = view\.rot \?\? uprightRot \?\? 0;/.test(body[0]),
     "Zoom Extents must fit in the rotation the user is looking through");
+  const zx = p.match(/function zoomExtents\(\) \{[\s\S]*?\n  \}/);
+  assert.ok(zx && zx[0].includes("fitExtents()"), "Zoom Extents must fit through fitExtents");
 });
 
 

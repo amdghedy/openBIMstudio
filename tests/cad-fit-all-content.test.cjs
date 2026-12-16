@@ -93,9 +93,13 @@ t("the status-bar zoom percentage is relative to the working view", () => {
 
 t("Zoom Extents goes to the whole drawing, so the way back is one command", () => {
   const s = fs.readFileSync(path.join(root, "src/features/cad-viewer.ts"), "utf8");
-  const i = s.indexOf("function zoomExtents()");
-  assert.ok(i > 0, "zoomExtents not found");
-  const body = s.slice(i, s.indexOf("function zoomAll()"));
+  // The fit lives in fitExtents() (the detail catalogue uses the same one);
+  // Zoom Extents runs it, so the two together are what this guard is about.
+  const i = s.indexOf("function fitExtents()");
+  assert.ok(i > 0, "fitExtents not found");
+  const body = s.slice(i, s.indexOf("function zoomExtents()"));
+  assert.match(s.slice(s.indexOf("function zoomExtents()"), s.indexOf("function zoomAll()")), /fitExtents\(\)/,
+    "Zoom Extents must fit through fitExtents");
   // The whole drawing, measured in the frame the user sees: the raw content box
   // holds geometry a million feet out on a georeferenced file, so fitting it
   // literally lands on a speck. The trimmed fit still covers the drawing.
