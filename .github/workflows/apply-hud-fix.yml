@@ -1,0 +1,40 @@
+name: Apply HUD patch (temporary)
+
+on:
+  push:
+    branches: [fix/cad-hud-ucs]
+    paths:
+      - "hud-fix.patch"
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Apply the patch
+        run: |
+          git apply --index hud-fix.patch
+          git rm -q -f hud-fix.patch
+      - name: Rebuild the engine and its manifest
+        run: |
+          cargo build --locked --release --target wasm32-unknown-unknown --manifest-path cad-engine-rust/Cargo.toml
+          node scripts/copy-cad-engine-wasm.mjs
+          node scripts/generate-cad-engine-manifest.mjs
+          node scripts/check-cad-engine-wasm.mjs
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "fix(cad): the dynamic-input HUD reads in the drawing's UCS, like the status bar"
+          git push origin HEAD:fix/cad-hud-ucs
