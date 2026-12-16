@@ -10,6 +10,8 @@ import type { Scene2D, SceneEntity, StrokeStyle } from "../scene";
 import { paperToWorld } from "../scene";
 import { getPattern as getHatchPattern } from "../hatch-patterns";
 import { generateHatchLines, generateHatchDots } from "../hatch-patterns";
+import { mtextLineBreaks } from "../../drawings/mtext";
+import { TEXT_LINE_PITCH } from "../../cad-viewer/viewer-math";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -234,7 +236,24 @@ function drawEntity(parent: SVGGElement, e: SceneEntity, viewScale: number): voi
       el.setAttribute("font-family", "Arial, system-ui, sans-serif");
       el.setAttribute("font-size", String(paperToWorld(e.sizePt, viewScale)));
       if (e.rotation) el.setAttribute("transform", `rotate(${e.rotation} ${e.x} ${-e.z})`);
-      el.textContent = e.text;
+      // A note carries its paragraphs as `\P` codes (or real newlines once a reader
+      // has decoded them). Draw one tspan per line, spaced by the text's own line
+      // spacing, so the sheet and its PDF show the same break the canvas does.
+      const textLines = mtextLineBreaks(e.text).split("\n");
+      if (textLines.length > 1) {
+        const sizeWorld = paperToWorld(e.sizePt, viewScale);
+        const pitch = sizeWorld * Math.max(e.lineSpacing ?? 1, 0.1) * TEXT_LINE_PITCH;
+        const first = -((textLines.length - 1) / 2) * pitch;
+        textLines.forEach((line, i) => {
+          const tspan = document.createElementNS(SVG_NS, "tspan");
+          tspan.setAttribute("x", String(e.x));
+          tspan.setAttribute("y", String(-e.z + first + i * pitch));
+          tspan.textContent = line;
+          el.appendChild(tspan);
+        });
+      } else {
+        el.textContent = textLines[0] ?? "";
+      }
       parent.appendChild(el);
 
       // Render leader line + arrowhead if the text note has a leader.

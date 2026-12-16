@@ -2,7 +2,7 @@ const { execSync } = require("child_process");
 const fs = require("fs"), path = require("path"), assert = require("assert");
 const out = fs.mkdtempSync(path.join(require("os").tmpdir(), "mt-"));
 execSync(`npx tsc src/modules/drawings/mtext.ts --outDir ${out} --module commonjs --target es2020 --skipLibCheck`, { stdio: "pipe" });
-const { cleanText, textLines } = require(path.join(out, "mtext.js"));
+const { cleanText, textLines, mtextLineBreaks } = require(path.join(out, "mtext.js"));
 let n = 0; const t = (a, b) => { assert.strictEqual(cleanText(a), b, JSON.stringify(a)); n++; };
 t("Line1\\PLine2", "Line1\nLine2");
 t("{\\fArial|b1|i0|c0|p34;Bold} text", "Bold text");
@@ -61,4 +61,12 @@ eq(
   "%% and \\U+ escapes decode inside runs",
 );
 eq(R(""), [], "empty string -> no runs");
+// A note typed in the editor keeps its \P codes as written; the renderer breaks
+// the line from them. mtextLineBreaks is that decode, and nothing else.
+const eqBreak = (a, b) => { assert.strictEqual(mtextLineBreaks(a), b, JSON.stringify(a)); n++; };
+eqBreak("LINE1\\P LINE2", "LINE1\n LINE2");
+eqBreak("a\\Pb\\Nc", "a\nb\nc");
+eqBreak("plain text", "plain text");
+eqBreak("C:\\\\P", "C:\\P");
+eqBreak("\\pxqc;centred\\Pnext", "\\pxqc;centred\nnext");
 console.log("mtext OK", n);

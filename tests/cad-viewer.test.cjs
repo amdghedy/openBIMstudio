@@ -22,6 +22,16 @@ t("angleInArc handles wrap-around",()=>{assert.ok(m.angleInArc(350,300,60));asse
 t("distance to entities",()=>{near(m.distToEntity(L(0,0,10,0),5,3),3);near(m.distToEntity(L(0,0,10,0),13,4),5);near(m.distToEntity(C(0,0,5),8,0),3);near(m.distToEntity(A(0,0,5,0,90),-3,-4),Math.hypot(0-(-3),5-(-4)) < Math.hypot(5+3,4) ? Math.hypot(3,9) : Math.hypot(8,4),1e-6)});
 t("closed polyline includes the closing edge",()=>{near(m.distToEntity(P([[0,0],[10,0],[10,10]],true),4,5),Math.SQRT1_2);assert.ok(m.distToEntity(P([[0,0],[10,0],[10,10]],false),4,5)>3)});
 t("text hit box",()=>{near(m.distToEntity(T(0,0,2,"abcd"),1,1),0);assert.ok(m.distToEntity(T(0,0,2,"abcd"),20,20)>10)});
+t("a \\P paragraph code in a note draws as two lines",()=>{
+  const e=T(0,0,2,"LINE1\\P LINE2");
+  const lines=m.textRuns(e);
+  assert.strictEqual(lines.length,2);
+  assert.strictEqual(lines[0].map(r=>r.text).join(""),"LINE1");
+  assert.strictEqual(lines[1].map(r=>r.text).join("")," LINE2");
+  assert.ok(m.textBox(e).h>2,"the box grew to hold both lines");
+  assert.strictEqual(m.textRuns(T(0,0,2,"C:\\\\P")).length,1,"an escaped backslash is not a break");
+  assert.strictEqual(m.textRuns(T(0,0,2,"one row")).length,1);
+});
 t("measure helpers",()=>{near(m.distance({x:0,y:0},{x:3,y:4}),5);near(m.angleAt({x:0,y:0},{x:1,y:0},{x:0,y:1}),90);near(m.angleAt({x:0,y:0},{x:1,y:0},{x:-1,y:0}),180);near(m.polygonArea([{x:0,y:0},{x:4,y:0},{x:4,y:3},{x:0,y:3}]),12);near(m.pathLength([{x:0,y:0},{x:3,y:0},{x:3,y:4}]),7);near(m.pathLength([{x:0,y:0},{x:3,y:0},{x:3,y:4}],true),12)});
 t("entity metrics",()=>{near(m.entityMetrics(C(0,0,2)).area,Math.PI*4);near(m.entityMetrics(A(0,0,2,0,90)).length,Math.PI);near(m.entityMetrics(P([[0,0],[2,0],[2,2],[0,2]],true)).area,4);near(m.entityMetrics(L(0,0,0,5)).angle,90)});
 t("unit conversion",()=>{near(m.convertLength(1000,"mm","m"),1);near(m.convertLength(1,"ft","in"),12);near(m.convertLength(1,"m","cm",2),10000);near(m.convertLength(7,"unitless","m"),7);near(m.convertLength(7,"mm","drawing"),7);assert.strictEqual(m.unitLabel("unitless","drawing"),"units");assert.strictEqual(m.formatQty(2500,"mm","m"),"2.500 m")});
