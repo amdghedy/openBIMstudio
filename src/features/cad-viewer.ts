@@ -19717,7 +19717,17 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       if (wasEmpty) {
         name = f.name;
         hooks.onTitle(name);
-        restoreDrawingSession(f.name);
+        const restored = restoreDrawingSession(f.name);
+        // An import into a blank drawing IS the drawing, and a blank drawing
+        // sits on a 100 mm placeholder frame. Geometry drawn at real
+        // coordinates therefore landed outside the visible area: nothing on
+        // screen, and every pick answered "0 found" until the user ran ZOOM
+        // EXTENTS. Open on the file's own extents, as the open path does, and
+        // keep the file's saved view when it has one.
+        if (!restored) {
+          openFitBounds = M.robustEntityBounds?.(modelEnts) ?? bounds;
+          fitExtents();
+        }
         scheduleSessionSave();
       }
     } catch (err) {
