@@ -1,12 +1,13 @@
 name: Apply saved-state patch (temporary)
 
-# Temporary: applies saved-state.patch (text and fixture changes), rebuilds the CAD engine wasm
-# from cad-engine-rust, regenerates its manifest with the repo's own script, and commits the
-# result to this branch. Removed again in the next commit on the branch.
+# Temporary: applies saved-state*.patch (the named-view command fix), rebuilds the CAD engine wasm
+# from cad-engine-rust, regenerates its manifest with the repo's own script, removes the stray
+# patch files, and commits the result to this branch. Removed again in the next commit.
 on:
   push:
     branches: [feat/cad-saved-state]
-    paths: [saved-state.patch]
+    paths:
+      - "saved-state*.patch"
 
 permissions:
   contents: write
@@ -23,10 +24,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
-      - name: Apply the patch
+      - name: Apply the newest patch
         run: |
-          git apply --index saved-state.patch
-          git rm -q -f saved-state.patch
+          PATCH=$(ls -t saved-state*.patch | head -1)
+          echo "applying $PATCH"
+          git apply --index "$PATCH"
+          git rm -q -f "$PATCH" || rm -f "$PATCH"
+          git rm -q -f "saved-state (2).patch" saved-state-fix.patch 2>/dev/null || true
       - name: Build the engine and regenerate its manifest
         run: |
           cargo build --locked --release --target wasm32-unknown-unknown --manifest-path cad-engine-rust/Cargo.toml
@@ -38,5 +42,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "CAD viewer: open a drawing with the state it was saved in (UCS, named views)"
+          git commit -m "fix(cad): reach the drawing's named views through the existing VIEW and UCS commands"
           git push origin HEAD:feat/cad-saved-state
