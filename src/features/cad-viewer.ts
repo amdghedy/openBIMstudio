@@ -4700,8 +4700,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     return boxes;
   }
 
-  function zoomExtents() {
-    if (!bounds) return;
+  /**
+   * Fit the view to the drawing's extents, without logging a command. Returns
+   * null when there is nothing to fit, otherwise whether the trimmed fit (the
+   * one that ignores geometry far outside the drawing) applied.
+   */
+  function fitExtents(): boolean | null {
+    if (!bounds) return null;
     pushView();
     // Zoom Extents keeps the view the user is looking through, rotation included.
     uprightRot = view.rot ?? uprightRot ?? 0;
@@ -4717,6 +4722,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     view = fitted ?? M.fitView(bounds, view.w, view.h, 0.06, uprightRot);
     draw();
     updateStatus();
+    return !!fitted;
+  }
+
+  function zoomExtents() {
+    const fitted = fitExtents();
+    if (fitted === null) return;
     logCmd(fitted
       ? "Command: _ZOOM _EXTENTS — fitted the drawing, ignoring geometry far outside it (ZOOM ALL shows the raw box)"
       : "Command: _ZOOM _EXTENTS");
@@ -15239,10 +15250,18 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const built = buildDetailCatalog({ x: c.x, y: c.y }, { layer: currentLayer });
       if (!built.entities.length) { logCmd("DETAILCATALOG: the component library is empty."); return; }
       addEntities(built.entities);
+      // The components land at real size around the view centre, which is far
+      // larger than the blank drawing's frame of reference: without a fit the
+      // user sees one giant label with the geometry off the edge, and the
+      // feature looks broken though it worked. Fit them the way ZOOM EXTENTS
+      // does, so placing is enough on its own.
+      const fitted = fitExtents();
       logCmd(
         `DETAILCATALOG: ${built.placements.length} component(s) placed on layer ${currentLayer} ` +
-        `(${built.lines} line(s), ${built.labels} label(s)).`,
+        `(${built.lines} line(s), ${built.labels} label(s))` +
+        (fitted === null ? "." : " — zoomed to fit."),
       );
+      scheduleSessionSave();
       return;
     }
     if (cmd === "DIMALIGNED" || cmd === "DAL") { setTool("dim"); return; }
