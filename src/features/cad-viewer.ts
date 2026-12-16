@@ -19818,6 +19818,57 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     paintIslands();
     body.appendChild(islandRow);
 
+    // Gradient fills: the five types the renderer draws, with the two colours
+    // and the angle. Clicking a type arms the pick with the ramp.
+    const gradWrap = document.createElement("div");
+    gradWrap.style.cssText = "display:flex;flex-direction:column;gap:6px;border-top:1px solid #2a2e3a;padding-top:8px";
+    const gradHead = document.createElement("div");
+    gradHead.textContent = "Gradient";
+    gradHead.style.cssText = "font-size:10px;color:#94a3b8";
+    gradWrap.appendChild(gradHead);
+    const gradRow = document.createElement("div");
+    gradRow.style.cssText = "display:flex;gap:6px";
+    const gradColors: [HTMLInputElement, HTMLInputElement] = [document.createElement("input"), document.createElement("input")];
+    for (const input of gradColors) {
+      input.type = "color";
+      input.value = "#1d4ed8";
+      input.style.cssText = "flex:1;height:24px;background:#12141b;border:1px solid #2a2e3a;border-radius:4px;padding:0";
+    }
+    gradColors[1].value = "#f59e0b";
+    const gradAngle = document.createElement("input");
+    gradAngle.type = "number";
+    gradAngle.value = "0";
+    gradAngle.step = "5";
+    gradAngle.title = "Gradient angle in degrees";
+    gradAngle.style.cssText = "width:64px;background:#12141b;color:#e8eaf0;border:1px solid #2a2e3a;border-radius:4px;padding:3px 5px;font:11px inherit";
+    const gradBtnRow = document.createElement("div");
+    gradBtnRow.style.cssText = "display:flex;gap:6px;flex-wrap:wrap";
+    const armGradient = (type: string): void => {
+      const c1 = parseGradientColor(gradColors[0].value) ?? 0x1d4ed8;
+      const c2 = parseGradientColor(gradColors[1].value) ?? 0xf59e0b;
+      const angle = Number(gradAngle.value) || 0;
+      hatchDefaults.gradient = { name: type, colors: [c1, c2], angle };
+      saveHatchDefaults();
+      hatchMode = "fill";
+      setTool("hatch");
+      status.textContent = `Gradient ${type} ${gradientHex(c1)} to ${gradientHex(c2)} at ${angle}deg - pick inside an enclosed area.`;
+    };
+    for (const type of ["LINEAR", "CYLINDER", "INVCYLINDER", "SPHERICAL", "HEMISPHERICAL"]) {
+      const b = document.createElement("button");
+      b.textContent = type === "INVCYLINDER" ? "INV CYL" : type === "HEMISPHERICAL" ? "HEMI" : type;
+      b.title = `Gradient fill, ${type.toLowerCase()}`;
+      b.setAttribute("data-gradient", type);
+      b.style.cssText = "flex:1;padding:5px 4px;border-radius:6px;cursor:pointer;font:10px inherit;font-weight:600;background:#232633;border:1px solid #2a2e3a;color:#e8eaf0";
+      b.onclick = () => armGradient(type);
+      gradBtnRow.appendChild(b);
+    }
+    gradRow.appendChild(gradColors[0]);
+    gradRow.appendChild(gradColors[1]);
+    gradRow.appendChild(gradAngle);
+    gradWrap.appendChild(gradRow);
+    gradWrap.appendChild(gradBtnRow);
+    body.appendChild(gradWrap);
+
     const mkBtn = (label: string, onClick: () => void, accent = false): HTMLButtonElement => {
       const b = document.createElement("button");
       b.textContent = label;
