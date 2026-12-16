@@ -8423,6 +8423,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       for (const e of doc.entities) if (e.invisible) hiddenEntities.add(e);
       markups = [];
       dimStyleList = r.format === "dxf" ? DIM.dimStylesFromDxf(doc) : DIM.defaultDimStyles();
+      // A DXF with no DIMSTYLE table silently gets the built-in styles, which
+      // reads as "the style I set up did not survive the save". Say which
+      // styles are in use, so a correct file never looks like a broken one.
+      if (r.format === "dxf" && !Object.keys(doc.dimStyleTable ?? {}).length) {
+        logCmd(`This file carries no DIMSTYLE table — using the built-in ${dimStyleList[0].name}.`);
+      }
       currentDimStyleName = dimStyleList[0].name;
       dimRecords.clear();
       dimSeq = 0;

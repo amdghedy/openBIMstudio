@@ -48,7 +48,7 @@ test('a split -DIMSTYLE line still reaches the style', async ({ page }) => {
   await run('DIMSTYLE SET ISO-25 ARROW DOT');
   await expect.poll(hist, { timeout: 15000 }).toMatch(/heads dot/);
   await run('DIMSTYLE ?');
-  await expect.poll(hist, { timeout: 15000 }).toMatch(/style\(s\) \(\* = current\)/);
+  await expect.poll(hist, { timeout: 15000 }).toMatch(/styles? \(\* = current\)/);
 
   // 4. A command typed next is released: the prompt must not eat LINE.
   await run('DIMSTYLE');

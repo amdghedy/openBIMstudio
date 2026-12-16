@@ -61,6 +61,13 @@ t("the change says it applies to new dimensions and points at DIMUPDATE", () => 
     "the command does not say what it affects");
 });
 
+t("a file with no DIMSTYLE table says which styles are in use", () => {
+  assert.ok(/r\.format === "dxf" && !Object\.keys\(doc\.dimStyleTable \?\? \{\}\)\.length/.test(cad),
+    "opening a DXF without a DIMSTYLE table does not say so");
+  assert.ok(/carries no DIMSTYLE table — using the built-in \$\{dimStyleList\[0\]\.name\}/.test(cad),
+    "the notice does not name the built-in style in use");
+});
+
 t("the catalogue entry still describes DIMSTYLE", () => {
   assert.ok(/name: "DIMSTYLE", aliases: \["D", "DST", "DSTYLE"\]/.test(cad), "DIMSTYLE lost its aliases");
 });
