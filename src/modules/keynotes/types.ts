@@ -92,7 +92,9 @@ export function importKeynotesState(data: unknown): void {
       offsetMm: off,
       leader: !!a.leader,
       number: Number.isFinite(Number(a.number)) && Number(a.number) > 0 ? Math.floor(Number(a.number)) : 0,
-      leaderTarget: lt,
+      // Undefined, not null: a saved document must round-trip to the same
+      // shape it was serialized from, and a null leader target is noise in it.
+      leaderTarget: lt ?? undefined,
     });
   }
   // A document saved before tags carried numbers gets them now, in file order
