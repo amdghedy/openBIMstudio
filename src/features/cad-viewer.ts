@@ -13581,6 +13581,14 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
    */
   let pendingDimStyle: string[] | null = null;
 
+  /**
+   * The command a bare token just started, so the rest of the line typed after
+   * the space is handed to it instead of being dispatched as a command of its
+   * own. Space is Enter in AutoCAD, and `HATCH ANSI31 1 0` typed at speed used
+   * to arrive as HATCH followed by an unknown "ANSI31 1 0".
+   */
+  let cmdTailOwner: string | null = null;
+
   /** ZOOM Dynamic: the drag's start, so the live scale is relative to it. */
   let dynStart: { y: number; scale: number } | null = null;
 
@@ -13724,6 +13732,16 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       onEscape();
       return;
     }
+    // Remember a command that was started as a bare token: the arguments the
+    // user keeps typing belong to it (see the handoff below).
+    // A bare command token arms the handoff; a line that starts another command
+    // releases it; a line that is neither leaves it alone so the arguments can
+    // still reach the command that is waiting for them.
+    const firstToken = trimmed.split(/\s+/)[0];
+    const firstIsCommand = CAD_COMMANDS.some((c) => c.name === resolveCadToken(firstToken, CAD_COMMANDS));
+    if (!trimmed.includes(" ")) cmdTailOwner = firstIsCommand ? resolveCadToken(firstToken, CAD_COMMANDS) : null;
+    else if (firstIsCommand) cmdTailOwner = null;
+
     cmdHistory.push(trimmed);
     cmdHistoryIdx = cmdHistory.length;
     cmdInput.value = "";
@@ -13772,6 +13790,17 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     const parts = imp.text.split(/\s+/);
     const cmd = resolveCadToken(parts[0], CAD_COMMANDS);
     const arg = parts.slice(1).join(" ");
+
+    // The line is not a command of its own and the previous command was started
+    // bare: it is that command's arguments, arriving after the space that ran
+    // it. Hand them over instead of reporting an unknown command.
+    if (cmdTailOwner && !CAD_COMMANDS.some((c) => c.name === cmd)) {
+      const owner = cmdTailOwner;
+      cmdTailOwner = null;
+      logCmd(`${owner}: arguments "${imp.text}".`, true);
+      executeDrawingCommand(`${owner} ${imp.text}`);
+      return;
+    }
 
     // -DIMSTYLE keeps its prompt open after a bare command, so the arguments
     // typed after it still land. A line that starts another command releases
@@ -16623,7 +16652,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (e.key === " " || e.code === "Space") {
       if (isExactCadCommandToken(cmdInput.value)) {
         e.preventDefault();
-      executeDrawingCommand(cmdInput.value);
+        executeDrawingCommand(cmdInput.value);
       }
       return;
     }
