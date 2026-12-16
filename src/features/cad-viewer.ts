@@ -185,6 +185,7 @@ import { collectHatchGeometry, detectLoopAt, type BoundaryResult } from "../modu
 import * as P from "./cad-params";
 import * as DIM from "../modules/cad-viewer/dimension-system";
 import { buildDetailCatalog } from "../modules/cad-viewer/detail-catalog";
+import { stepDimVariable } from "../modules/cad-viewer/dimstyle-variables";
 import * as Ann from "../modules/cad-viewer/cad-annotation";
 import * as LayerMgr from "../modules/cad-viewer/cad-layer-manager";
 import * as Poly from "../modules/cad-viewer/cad-polyline";
@@ -15204,6 +15205,16 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       DIMPOST: "SUF", DIMEXO: "EXO", DIMEXE: "EXE", DIMGAP: "GAP",
       DIMALT: "DIMALT", DIMALTU: "DIMALTU", DIMALTF: "DIMALTF", DIMALTD: "DIMALTD",
     };
+    // A dimension variable on its own reports that field, and with a value it
+    // sets it: DIMBLK asks what the arrowheads are, DIMBLK DOT changes them.
+    // The words come from the same field list the DIMSTYLE SET confirmation
+    // prints, so the two can never disagree.
+    const dimVar = stepDimVariable(cmd, parts.slice(1), dimStyleList.length ? currentDimStyle() : null);
+    if (dimVar) {
+      if (dimVar.kind === "set") { dimStyleCmd(dimVar.args); return; }
+      logCmd(dimVar.text);
+      return;
+    }
     if (dimSysVar[cmd]) {
       const args = parts.slice(1);
       if (!args.length) { dimStyleCmd([currentDimStyleName]); return; }
