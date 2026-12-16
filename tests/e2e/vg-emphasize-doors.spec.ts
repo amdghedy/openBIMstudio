@@ -55,10 +55,11 @@ test('Emphasize Doors writes the rule and the plan draws the doors lifted', asyn
   const dialogText = await page.evaluate(() => (document.querySelector('#obs-vg-dialog')?.textContent || '').replace(/\s+/g, ' '));
   expect(dialogText, `the rule is listed in the dialog: ${dialogText.slice(0, 300)}`).toMatch(/emphasize doors/i);
 
-  // Commit the dialog and look at the plan.
-  const apply = page.locator('#obs-vg-dialog button').filter({ hasText: /^(OK|Apply|Save|Close)$/ }).first();
-  if (await apply.count()) await apply.click();
-  await page.waitForTimeout(2000);
+  // Commit the dialog (OK closes it, so the plan is not hidden behind the
+  // dialog in the frame) and look at the plan.
+  await page.locator('#obs-vg-dialog button[data-act="ok"]').first().click();
+  await page.waitForTimeout(2500);
+  await expect(page.locator('#obs-vg-dialog')).toBeHidden();
   await page.screenshot({ path: testInfo.outputPath('vg-emphasize-doors.png') });
 
   const lifted = await page.evaluate(() => {
