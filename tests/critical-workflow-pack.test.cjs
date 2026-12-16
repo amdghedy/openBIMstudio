@@ -62,6 +62,8 @@ const output = fs.readFileSync(compiled, "utf8");
 const notices = [];
 const registered = [];
 const createdSheets = [];
+const packViewports = [];
+const packNotes = [];
 const createdViews = [];
 const existingSheets = [];
 const existingViews = [];
@@ -129,8 +131,12 @@ Module._load = function (request, parent, isMain) {
   }
   if (request === "../sheets/sheets") {
     return {
-      createSheet: (spec) => { createdSheets.push(spec); return { ...spec }; },
+      // The pack places content on each sheet it creates, so the stub has to
+      // answer addViewport and addSheetAnnotation as well.
+      createSheet: (spec) => { createdSheets.push(spec); return { ...spec, id: "s" + createdSheets.length }; },
       listSheets: () => existingSheets,
+      addViewport: (sheetId, vp) => { packViewports.push({ sheetId, ...vp }); return { id: "vp" + packViewports.length, ...vp }; },
+      addSheetAnnotation: (sheetId, ann) => { packNotes.push({ sheetId, ...ann }); return { id: "an" + packNotes.length, ...ann }; },
     };
   }
   if (request === "../views/store") {
