@@ -36,7 +36,17 @@ export function registerDefaultShortcuts(): void {
   /* ── App / file ───────────────────────────────────────────────────── */
   shortcuts.register({
     id: "app-save", label: "Save project", keys: "ctrl+s", category: "app",
-    handler: () => { void saveProject(); },
+    handler: () => {
+      // While a drawing is open the editor owns the keyboard: Ctrl+S there must
+      // save the drawing, not look for a project. QSAVE writes the DXF, records
+      // it in the device store (features/cad-recent) and the landing screen's
+      // "Drawings on device" list reopens it with one click. Before this, the
+      // key fell through to the project save and answered "No project is open."
+      const owns = (window as any).__OBS_CTX__?.features?.cadOwnsKeys;
+      const run = (window as any).__OBS_CTX__?.features?.cadRun;
+      if (typeof owns === "function" && owns() && typeof run === "function" && run("QSAVE")) return;
+      void saveProject();
+    },
   });
   shortcuts.register({
     id: "app-open", label: "Open any file", keys: "ctrl+o", category: "app",

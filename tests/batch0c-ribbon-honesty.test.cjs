@@ -59,8 +59,12 @@ ok("Matchline places a real one through the pack, no fixed demo points",
   around('"Matchline", safe').includes("workflowPack?.createMatchline?.()") &&
   !ribbon.includes("Matchlines are not available yet") &&
   !/\{ x: 10, z: 0 \}, \{ x: 12, z: 2 \}/.test(ribbon));
+// The Detail Comp button is the real route to the catalogue now: it seeds the
+// open drawing, or opens one and seeds that, through cad-viewer/detail-route.
+ok('"Detail Comp…" seeds the catalogue instead of warning',
+  around('"Detail Comp…", safe', 900).includes("placeDetailCatalog({") &&
+  !ribbon.includes("Detail components cannot be placed yet"));
 for (const [label, msg] of [
-  ['"Detail Comp…", safe', "Detail components cannot be placed yet"],
   ['"Model Curve", safe', "Model curves cannot be drawn yet"],
   ['"3D text", safe', "3D model text is not available yet"],
 ]) {

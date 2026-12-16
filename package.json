@@ -624,6 +624,7 @@
     "test:brief-open": "tsx tests/brief-open.test.ts",
     "test:brief-loading-guard": "tsx tests/brief-loading-guard.test.ts",
     "test:arc-wall-plan": "tsx tests/arc-wall-plan.test.ts",
+    "test:detail-ribbon-route": "tsx tests/detail-ribbon-route.test.ts",
     "test:grid-bubbles": "tsx tests/grid-bubbles.test.ts",
     "test:matchline": "tsx tests/matchline.test.ts",
     "test:arc-wall-3d": "tsx tests/arc-wall-3d.test.ts",

@@ -949,6 +949,11 @@ function hideShell(): void {
   // If the AI panel was docked inside the CAD shell, send it back to the BIM
   // workspace so it never gets trapped in the hidden shell.
   releaseAiChatToDefaultHost();
+  // Closing the last drawing must always leave a way back. When the editor was
+  // opened from inside a workspace (File - New Drawing), the home screen was
+  // never opened in that session, so hiding the shell used to leave a blank
+  // page: no ribbon, no landing, and only a reload to get out.
+  void import("../shell/home-screen").then((m) => m.showHome()).catch(() => { /* home unavailable: nothing to show */ });
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
