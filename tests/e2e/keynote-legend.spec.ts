@@ -55,12 +55,37 @@ test('the keynote legend command places a table on the sheet and lists the tag',
   const table = await page.evaluate(() => {
     const panel = document.querySelector('#obs-sheets-2d-panel');
     if (!panel) return { error: 'no sheets panel' };
-    const texts = [...panel.querySelectorAll('svg text')].map((n) => (n.textContent || '').trim()).filter(Boolean);
+    const nodes = [...panel.querySelectorAll('svg text')].map((n) => ({
+      text: (n.textContent || '').trim(),
+      y: Math.round(Number(n.getAttribute('y')) * 1000) / 1000,
+    }));
+    const texts = nodes.map((n) => n.text).filter(Boolean);
+    const codeRows = nodes.filter((n) => /^\d\d \d\d \d\d/.test(n.text));
+    // The table has to land inside the sheet, not off the edge of its viewport:
+    // the scene used to keep the empty-scene default box, so the viewport framed
+    // the wrong extent and only a corner of the table was on the sheet.
+    const sheetSvg = panel.querySelector('svg');
+    const sheetRect = sheetSvg ? sheetSvg.getBoundingClientRect() : null;
+    const inside = sheetRect
+      ? [...panel.querySelectorAll('svg text')]
+          .filter((n) => ['Keynote Legend', 'No.', 'Keynote', 'Qty'].includes((n.textContent || '').trim()))
+          .every((n) => {
+            const r = n.getBoundingClientRect();
+            return r.left >= sheetRect.left - 2 && r.right <= sheetRect.right + 2 &&
+              r.top >= sheetRect.top - 2 && r.bottom <= sheetRect.bottom + 2;
+          })
+      : false;
     return {
       hasTitle: texts.includes('Keynote Legend'),
       headers: ['No.', 'Keynote', 'Qty'].every((h) => texts.includes(h)),
       hasCode: texts.includes('05 10 00.A'),
       hasCount: texts.includes('1'),
+      // A legend prints at paper size, so its rows are distinct lines on the
+      // sheet. Content-fitting the viewport scaled the table down and the rows
+      // landed on one another, which no text-content check would have caught.
+      rowYs: codeRows.map((n) => n.y),
+      insideSheet: inside,
+      scaleCaption: texts.find((t) => /^Keynote Legend · 1:/.test(t)) ?? '',
       sample: texts.slice(0, 14),
     };
   });
@@ -69,6 +94,10 @@ test('the keynote legend command places a table on the sheet and lists the tag',
   expect(table.headers, `the table has its header row: ${JSON.stringify(table)}`).toBe(true);
   expect(table.hasCode, `the tagged keynote is listed: ${JSON.stringify(table)}`).toBe(true);
   expect(table.hasCount, `the count column carries the tag count: ${JSON.stringify(table)}`).toBe(true);
+  expect(table.rowYs.length, `the legend lists its rows: ${JSON.stringify(table)}`).toBeGreaterThan(0);
+  expect(new Set(table.rowYs).size, `each row sits on its own line: ${JSON.stringify(table)}`).toBe(table.rowYs.length);
+  expect(table.scaleCaption, `the legend prints at paper scale: ${JSON.stringify(table)}`).toContain('1:1');
+  expect(table.insideSheet, `the table sits inside the sheet: ${JSON.stringify(table)}`).toBe(true);
 
   expect(errors, `page errors: ${errors.join('\n')}`).toEqual([]);
 });

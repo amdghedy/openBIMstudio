@@ -28,6 +28,8 @@ import { history } from "../../features/history";
 import { promptLine } from "../../features/form-modal";
 import { isViewOnly } from "../collaboration/share-session";
 import { pickReference } from "./hit-test";
+import { assignKeynote } from "../keynotes/types";
+import { getToolKeynote } from "../keynotes/tool-state";
 import { addDimension, addTag, addCallout, nextCalloutLabel, DEFAULT_DIM_STYLES } from "./annotations";
 import { createView, updateView, firstPlanViewId } from "./store";
 import type { Dimension, Tag } from "./annotations";
@@ -47,6 +49,7 @@ export type ActiveTool =
   | "dim-aligned"
   | "dim-linear"
   | "tag-category"
+  | "keynote"
   | "section-line"
   | "copy"
   | "mirror"
@@ -169,6 +172,10 @@ class ToolStateImpl {
           : "Pick first reference (endpoint / center / face).";
       case "tag-category":
         return "Pick an element to tag.";
+      case "keynote":
+        return getToolKeynote()
+          ? "Click an element to attach the selected keynote."
+          : "Pick a keynote in the Keynotes panel first.";
       case "section-line":
         return this.pendingPoint
           ? "Click second point of section cut line."
@@ -268,6 +275,26 @@ class ToolStateImpl {
     const ref = pickReference(elements, worldX, worldZ, { tolerance: toleranceWorld });
     if (!ref) {
       return { feedback: "No reference nearby — click closer to an element." };
+    }
+
+    if (this.active === "keynote") {
+      // The tag is attached to the element the click picked, scoped to the view
+      // on screen: a keynote put on this plan belongs to this plan, and the
+      // sheet legend that lists it is the legend of the sheet this plan is on.
+      const code = getToolKeynote();
+      if (!code) return { feedback: "Pick a keynote in the Keynotes panel first." };
+      const keynoteViewId = viewId || firstPlanViewId();
+      assignKeynote({
+        elementId: ref.elementId,
+        viewId: keynoteViewId,
+        code,
+        // 1.5 m up and to the right of the element: clear of the geometry at
+        // any plan scale, and close enough that the leader reads as attached.
+        offsetMm: [1500, 1500],
+        leader: true,
+        number: 0,
+      });
+      return { feedback: `Keynote ${code} attached.`, modelChanged: true };
     }
 
     if (this.active === "tag-category") {

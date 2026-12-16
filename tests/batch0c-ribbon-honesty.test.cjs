@@ -85,8 +85,13 @@ ok("Plan Region starts the real region tool",
   count(ribbon, 'startRegion("plan-region"') >= 2);
 
 // 12. Keynotes: honest assign toast + real file loader.
-ok("Assign Keynote toast admits tags are not drawn yet",
-  ribbon.includes("keynote tags are not drawn on views yet"));
+// The toast told the truth when tags were not drawn; #840 draws them as
+// numbered bubbles, so the pin now holds the honest replacement and the
+// Legend group's Keynote button opens the panel instead of exporting blind.
+ok("Assign Keynote toast says the tag draws on the plan",
+  ribbon.includes("the tag draws as a numbered bubble on the plan"));
+ok("Legend group Keynote opens the Keynotes panel",
+  ribbon.includes("keynotesPanel") && ribbon.includes("panel.open?.()"));
 ok("Load keynote file button wires loadFile",
   ribbon.includes('"Load keynote file"') && ribbon.includes("k.loadFile(text)"));
 ok("keynote loader validates before loadFile clears the set",

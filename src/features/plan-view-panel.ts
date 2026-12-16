@@ -7826,6 +7826,18 @@ export function setPlanToolFromRibbon(tool: string): boolean {
       toolHint.textContent = `Filled Region - click polygon points, pattern: ${pat?.name ?? pendingRegionPattern.pattern}`;
       footerStatus(`Filled region (${pat?.name ?? pendingRegionPattern.pattern}): click at least 3 points, close by clicking the first point or Enter`);
     }
+  } else if (tool === "keynote") {
+    // Keynote tool: the panel picks the keynote, this arms the pick. It writes
+    // an assignment scoped to the plan view on screen, so the sheet legend of
+    // the sheet this plan is placed on lists it.
+    toolState.setTool("keynote");
+    if (toolState.active !== tool) return false;
+    planMode = "select";
+    planChain = [];
+    planDrawStart = null;
+    canvasWrap.style.cursor = "crosshair";
+    toolHint.textContent = `Keynote | ${toolState.getHint()}`;
+    footerStatus(toolState.getHint());
   } else if (tool === "clear-annotations" || tool === "clear") {
     const beforeSnap = dimSnapshot();
     planDims.length = 0;

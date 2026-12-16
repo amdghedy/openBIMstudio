@@ -124,6 +124,7 @@ import { setupAiChat } from "./features/ai-chat";
 import { setupTimelinePanel } from "./features/timeline-panel";
 import { setupSheetsPanel } from "./features/sheets-panel";
 import { setupAutomationPanel } from "./features/automation-panel";
+import { setupKeynotesPanel } from "./features/keynotes-panel";
 import { setupFamilyCreatorPanel } from "./features/family-creator-panel";
 import { setupProjectBrowser } from "./features/project-browser";
 import { setupBimToolbox } from "./features/bim-toolbox";
@@ -347,6 +348,7 @@ await step("agent-bridge", async () => {
 await step("timeline-panel", () => setupTimelinePanel());
 await step("sheets-panel", () => setupSheetsPanel());
 await step("automation-panel", () => setupAutomationPanel());
+await step("keynotes-panel", () => setupKeynotesPanel());
 await step("family-creator-panel", () => setupFamilyCreatorPanel());
 await step("project-browser", () => setupProjectBrowser());
 await step("bim-toolbox", () => setupBimToolbox());
