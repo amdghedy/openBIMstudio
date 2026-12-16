@@ -114,4 +114,15 @@ test('File → New Drawing opens the Drawing Editor on an empty drawing', async 
   const hook = await page.evaluate(() => typeof (window as any).__OBS_CTX__.features.cadRun);
   expect(hook, 'cadRun was not installed by the editor').toBe('function');
   await page.screenshot({ path: testInfo.outputPath('file-new-drawing.png') });
+
+  // Closing the last drawing leaves a way back. The editor was opened from
+  // inside the workspace, so the home screen was never shown in this session;
+  // CLOSE used to hide the shell and leave a blank page with no ribbon, no
+  // landing and nothing clickable.
+  await cmd.fill('CLOSE');
+  await cmd.press('Enter');
+  const card = page.locator('.obs-workspace-card[data-workspace="authoring"]');
+  await expect(card).toBeVisible({ timeout: 20000 });
+  await card.click();
+  await expect(page.locator('.obs-ribbon')).toBeVisible({ timeout: 20000 });
 });
