@@ -22,6 +22,7 @@ import {
 } from "../modules/keynotes/types";
 import { keynoteLegendRows } from "../modules/keynotes/render";
 import { setToolKeynote } from "../modules/keynotes/tool-state";
+import { MODULE_STATE_CHANGED_EVENT } from "../modules/projects/module-state";
 import { ctx } from "../core/context";
 import { uiAlert } from "../core/notify";
 
@@ -182,6 +183,12 @@ export function isKeynotesPanelVisible(): boolean { return visible; }
 
 export function setupKeynotesPanel(): void {
   ensurePanel();
+  // A tag placed from the plan (or an assignment removed anywhere) changes the
+  // legend rows. Repaint while the panel is open so the list it shows is the
+  // list the sheet will print, without the user reopening it.
+  try {
+    window.addEventListener(MODULE_STATE_CHANGED_EVENT, () => { if (visible) render(); });
+  } catch { /* non-browser */ }
   (ctx.features as unknown as Record<string, unknown>).keynotesPanel = {
     open: () => setKeynotesPanelVisible(true),
     close: () => setKeynotesPanelVisible(false),
