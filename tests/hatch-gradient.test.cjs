@@ -35,6 +35,10 @@ function expect(cond, msg) {
     await bundle.write({ format: "cjs", dir: outDir, entryFileNames: `${entry}.cjs` });
     await bundle.close();
   }
+  const vmBundle = await rolldown({ input: path.join(repo, "src/modules/cad-viewer/viewer-math.ts"), platform: "node" });
+  await vmBundle.write({ format: "cjs", dir: outDir, entryFileNames: "viewer-math.cjs" });
+  await vmBundle.close();
+  const M = require(path.join(outDir, "viewer-math.cjs"));
   const { writeDxf } = require(path.join(outDir, "dxf-writer.cjs"));
   const { parseDxf } = require(path.join(outDir, "dxf-reader.cjs"));
 
@@ -84,6 +88,27 @@ function expect(cond, msg) {
     expect(!/\n450\n/.test(text), "no gradient groups written");
     expect(!hatch.gradient, "no gradient read back");
     expect(hatch.solid === true, "still solid");
+  });
+
+  console.log("gradient ramp (viewer-math):");
+
+  check("LINEAR and CYLINDER ramp linearly, SPHERICAL and HEMISPHERICAL ramp radially", () => {
+    const box = { minX: 0, minY: 0, maxX: 100, maxY: 60 };
+    const g = (name) => ({ name, angle: 0, single: false, tint: 1, stops: [{ pos: 0, rgb: 0x1d4ed8 }, { pos: 1, rgb: 0xf59e0b }] });
+    for (const name of ["LINEAR", "CYLINDER", "INVCYLINDER", "CURVED"]) {
+      const ramp = M.gradientRamp(g(name), box);
+      expect(ramp && !ramp.radial, `${name} must stay a linear ramp`);
+    }
+    for (const name of ["SPHERICAL", "HEMISPHERICAL"]) {
+      const ramp = M.gradientRamp(g(name), box);
+      expect(ramp && ramp.radial === true, `${name} must be a radial ramp`);
+    }
+  });
+
+  check("a single-colour ramp still fills to white by its tint", () => {
+    const ramp = M.gradientRamp({ name: "LINEAR", angle: 0, single: true, tint: 0.5, stops: [{ pos: 0, rgb: 0x000000 }] }, { minX: 0, minY: 0, maxX: 10, maxY: 10 });
+    expect(ramp.stops.length === 2, `stops ${ramp.stops.length}`);
+    expect(ramp.stops[1].rgb === 0x808080 || ramp.stops[1].rgb === 0x7f7f7f, `end ${ramp.stops[1].rgb.toString(16)}`);
   });
 
   fs.rmSync(outDir, { recursive: true, force: true });

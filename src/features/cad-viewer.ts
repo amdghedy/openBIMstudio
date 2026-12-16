@@ -3439,7 +3439,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const bb = M.entityBBox(e), ramp = M.gradientRamp(h.gradient, bb);
       if (ramp) {
         const a = M.worldToScreen(v, ramp.x0, ramp.y0), b = M.worldToScreen(v, ramp.x1, ramp.y1);
-        const gr = c.createLinearGradient(a.x, a.y, b.x, b.y);
+        // Spherical and hemispherical ramps are radial about the hatch's box.
+        const gr = ramp.radial
+          ? c.createRadialGradient((a.x + b.x) / 2, (a.y + b.y) / 2, 0, (a.x + b.x) / 2, (a.y + b.y) / 2, Math.hypot(b.x - a.x, b.y - a.y) / 2)
+          : c.createLinearGradient(a.x, a.y, b.x, b.y);
         for (const st of ramp.stops) gr.addColorStop(Math.min(1, Math.max(0, st.o)), "#" + (st.rgb & 0xffffff).toString(16).padStart(6, "0"));
         c.fillStyle = gr;
       }
