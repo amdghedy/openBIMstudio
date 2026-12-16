@@ -260,7 +260,7 @@ export interface MaterialDef {
 export interface SheetViewport {
   id: string;
   viewId: string;       // plan view id or saved view id
-  viewType: "plan" | "3d" | "elevation" | "section" | "schedule";
+  viewType: "plan" | "3d" | "elevation" | "section" | "schedule" | "legend";
   x: number;            // mm on sheet
   y: number;
   width: number;        // mm

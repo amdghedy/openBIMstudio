@@ -40,7 +40,7 @@
     },
     "KEYNOTE": {
       "state": "different",
-      "gap": "Keynote tags draw on the plan: a keynote assigned to an element renders as a numbered bubble with a leader back to the element, the number assigned once per view and kept when other tags are added or removed, with the keynote code as the alternative tag style. Still absent: the keynote legend view that lists the numbers with their descriptions, the panel and plan tool that load a keynote file and place a tag by clicking, and keynote tags on sheets and PDFs."
+      "gap": "Keynote tags draw on the plan as numbered bubbles with a leader back to the element, numbers assigned once per view and kept when other tags are added or removed, with the keynote code as the alternative tag style; a keynote legend view renders the table (number, description, count) at true paper size, scoped to the sheet it sits on or to the whole project, and prints with the sheet through Export PDF and the batch plotter. Still absent: the Keynotes panel that loads a keynote file and lets a tag be placed by clicking an element (the feature API can do both), keynote tags on the sheet's plan viewport itself, and keynote tags in the DXF/DWG round trip."
     }
   }
 }

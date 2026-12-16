@@ -188,15 +188,16 @@ const pack = mod.exports;
 // implementations - "Details: seed catalog" places drawing geometry,
 // "Grid bubbles: show/hide" draws a labelled head at every grid end on the
 // annotation layer, and "Matchline: create ML-1" places a saved matchline
-// with A/B labels - so the count and the id list grow with them.
-t("setup registers exactly 13 commands into the palette registry", () => {
+// with A/B labels, and "Sheets: keynote legend" places a real legend table on
+// the sheet - so the count and the id list grow with them.
+t("setup registers exactly 14 commands into the palette registry", () => {
   assert(typeof pack.setupCriticalWorkflowPack === "function", "setup export missing");
   pack.setupCriticalWorkflowPack();
-  assert(registered.length === 13, `expected 13 commands, got ${registered.length}`);
+  assert(registered.length === 14, `expected 14 commands, got ${registered.length}`);
   const ids = registered.map((c) => c.id);
   for (const want of ["rg-autotag", "rg-door-sch", "rg-win-sch", "rg-wall-sch", "rg-sheet-pack",
     "rg-views-pack", "rg-takeoff", "rg-cols-grid", "rg-matchprop", "rg-space",
-    "rg-grid-bubbles", "rg-details", "rg-matchline"]) {
+    "rg-grid-bubbles", "rg-details", "rg-matchline", "rg-keynote-legend"]) {
     assert(ids.includes(want), `missing command ${want}`);
   }
 });

@@ -19,6 +19,7 @@ import { generatePlanScene } from "../views/generators/plan";
 import { generateSectionScene } from "../views/generators/section";
 import { generateElevationScene } from "../views/generators/elevation";
 import { generateScheduleScene } from "../views/generators/schedule";
+import { generateLegendScene } from "../views/generators/legend";
 import { renderSceneToSvg } from "../views/renderers/svg";
 import { buildAnnotationLayer } from "../views/annotation-layer";
 import { withAnnotationLayer } from "../views/scene-annotation-merge";
@@ -61,6 +62,7 @@ async function baseSceneForView(viewId: string): Promise<Scene2D> {
   else if (v.kind === "section") scene = await generateSectionScene(v);
   else if (v.kind === "elevation") scene = await generateElevationScene(v);
   else if (v.kind === "schedule") scene = await generateScheduleScene(v);
+  else if (v.kind === "legend") scene = await generateLegendScene(v);
   else scene = emptyScene();
   return scene;
 }

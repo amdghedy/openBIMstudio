@@ -4316,6 +4316,15 @@
       "verifiedScenarios": []
     },
     {
+      "id": "rg-keynote-legend",
+      "name": "Sheets: keynote legend",
+      "discipline": "Documentation",
+      "module": "src/modules/bim-gaps/critical-workflow-pack.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
       "id": "rg-lock",
       "name": "Lock selection",
       "discipline": "Modify",
