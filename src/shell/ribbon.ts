@@ -7,6 +7,7 @@
  * Every button action is async-aware: the strip re-renders after the action
  * resolves, so badges, counters, and active states stay in sync. */
 import { getNorthState, onNorthChanged } from "../modules/north/north";
+import { placeDetailCatalog } from "../modules/cad-viewer/detail-route";
 import { APP_VERSION } from "../version";
 import { units } from "../core/units";
 import * as THREE from "three";
@@ -1196,6 +1197,13 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       b("home", "New Project", safe(() => showHome(), "New project")),
       b("new-sheet", "New Sheet", safe(() => createNewSheet(), "New sheet"),
         { title: "Create a new drawing sheet" }),
+      // The Drawing Editor used to be reachable only from the landing screen
+      // (its 2D zone) or by opening a DWG/DXF, so every CAD command we ship sat
+      // behind a door a project user could not find. This is that door inside
+      // the workspace: it opens the editor on an empty drawing.
+      b("detail-component", "New Drawing", safe(() => {
+        void import("../features/cad-viewer").then((m) => m.openCadViewer());
+      }, "New drawing"), { title: "Open the Drawing Editor on a new, empty drawing (2D drafting)" }),
       sep(),
       groupLabel("Open"),
       b("file", "IFC", safe(() => pickFiles(".ifc", true, loadIfcFiles), "IFC")),
@@ -1998,8 +2006,23 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         toast("Detail line — click points to draw", "success");
       }, "Detail line")),
       b("detail-component", "Detail Comp…", safe(() => {
-        toast("Detail components cannot be placed yet — nothing was armed", "warn");
-      }, "Detail component"), { title: "Detail components cannot be placed yet" }),
+        // One route to the catalogue: seed the open drawing, or open one and
+        // seed that. The branch choice lives in detail-route.ts so it is
+        // testable without a browser.
+        placeDetailCatalog({
+          // Look the hook up on every call: it does not exist until the
+          // editor is open, and opening it is what this route does.
+          cadRun: (line) => {
+            const run = (ctx.features as any).cadRun;
+            return typeof run === "function" ? run(line) : false;
+          },
+          openEditor: () => {
+            void import("../features/cad-viewer").then((m) => m.openCadViewer());
+          },
+          notify: (kind, message) => toast(message, kind),
+          schedule: (fn, ms) => { setTimeout(fn, ms); },
+        });
+      }, "Detail component"), { title: "Place the built-in detail components in a drawing (opens the Drawing Editor if none is open)" }),
       b("filled-region", "Filled Region", safe(() => {
         const pv = (ctx.features as any).planView;
         if (!pv?.startRegion) { toast("Plan view engine not loaded", "warn"); return; }
