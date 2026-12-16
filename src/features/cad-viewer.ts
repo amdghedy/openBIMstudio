@@ -2220,6 +2220,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   }
   const gradientHex = (rgb: number): string => `#${(rgb >>> 0).toString(16).padStart(6, "0")}`;
   function hatchLabel(): string {
+    const g = hatchDefaults.gradient;
+    if (g) return `gradient ${g.name} ${gradientHex(g.colors[0])} → ${gradientHex(g.colors[1])} angle ${g.angle}°`;
     return hatchDefaults.pattern === "SOLID"
       ? "solid"
       : `${hatchDefaults.pattern} scale ${hatchDefaults.scale} angle ${hatchDefaults.angle}°`;
