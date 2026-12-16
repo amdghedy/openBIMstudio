@@ -1,20 +1,24 @@
 /**
  * VG "Filters" tab: pure edit helpers for a view-filter rule.
  *
- * Only actions the renderer really supports are offered: hide, halftone and
- * transparent (see resolveFilterEffects in ./vg-apply). Colour / pattern /
- * line-weight overrides are NOT drawn by the filter path, so they are not
- * exposed here. Pure and dependency-free so node tests can compile it.
+ * Actions offered: hide, halftone, transparent, and emphasize. Emphasize draws
+ * the matching elements heavier and in a highlight colour, the opposite of
+ * halftone: the filter lifts what it matches instead of dimming it.
+ * Pure and dependency-free so node tests can compile it.
  */
 
 import type { ViewFilterRule } from "./types";
 
-export type FilterAction = "hide" | "halftone" | "transparent";
+export type FilterAction = "hide" | "halftone" | "transparent" | "emphasize";
+
+/** The override an emphasize rule carries: heavier line, highlight colour. */
+export const EMPHASIS_OVERRIDE = { lineWeight: 2.5, lineColor: "#b45309" } as const;
 
 export const FILTER_ACTIONS: ReadonlyArray<{ id: FilterAction; label: string }> = [
   { id: "hide", label: "Hide" },
   { id: "halftone", label: "Halftone" },
   { id: "transparent", label: "Transparent" },
+  { id: "emphasize", label: "Emphasize" },
 ];
 
 export const FILTER_OPERATORS: ReadonlyArray<{ id: ViewFilterRule["operator"]; label: string }> = [
@@ -31,6 +35,7 @@ export function filterAction(r: ViewFilterRule): FilterAction {
   if (r.hide) return "hide";
   if (r.override?.halftone) return "halftone";
   if (r.override?.transparent) return "transparent";
+  if (r.override?.lineWeight != null || r.override?.lineColor) return "emphasize";
   return "hide";
 }
 
@@ -39,8 +44,12 @@ export function withFilterAction(r: ViewFilterRule, action: FilterAction): ViewF
   const next: ViewFilterRule = { ...r, hide: action === "hide" };
   if (action === "hide") {
     delete next.override;
+  } else if (action === "halftone") {
+    next.override = { halftone: true };
+  } else if (action === "transparent") {
+    next.override = { transparent: true };
   } else {
-    next.override = action === "halftone" ? { halftone: true } : { transparent: true };
+    next.override = { ...EMPHASIS_OVERRIDE };
   }
   return next;
 }

@@ -135,7 +135,10 @@ import {
 import { getPattern } from "../modules/detail-patterns/hatch-patterns";
 import { isViewOnly } from "../modules/collaboration/share-session";
 import { viewTemplatesStore } from "../modules/view-templates/view-templates-store";
-import { annotationCategoryVisible } from "../modules/view-templates/vg-apply";
+import { annotationCategoryVisible, lineWeightToPt, resolveElementVisibility } from "../modules/view-templates/vg-apply";
+import { setActiveViewIdForDialogs } from "../modules/view-templates/active-view";
+import { phasesStore } from "../modules/phases/phases";
+import { designOptionsStore } from "../modules/design-options/design-options";
 import { GRID_BUBBLE_RADIUS_MM } from "../modules/grid-bubbles/types";
 
 /** Matchline stroke: the drawing-convention heavy dash, dark red-brown. */
@@ -373,6 +376,60 @@ function planVgFor(viewId: string): VisibilityGraphicsState {
   let templateId: string | null = null;
   try { templateId = getView(viewId)?.templateId ?? null; } catch { /* store unavailable */ }
   return viewTemplatesStore.getEffectiveVg(viewId, templateId);
+}
+
+/**
+ * A V/G line weight (the BIM 1-16 pen ladder) as a canvas stroke width.
+ *
+ * The canvas ladder is not the paper pen ladder: the cut edge already draws at
+ * STYLE.cut.width, and a 2.5 pt section pen at that same scale would swamp the
+ * drawing. So a weight is read as a multiple of the cut width — weight 3 (the
+ * ladder's default) is the cut width, heavier pens climb from there — clamped
+ * to 0.5-2.5x so an override stays a line, not a bar.
+ */
+const VG_DEFAULT_WEIGHT_PT = lineWeightToPt(3) ?? 0.18;
+function vgWeightWidth(weight: number | null | undefined): number | null {
+  const pt = lineWeightToPt(weight);
+  if (pt === null) return null;
+  const ratio = Math.min(2.5, Math.max(0.5, pt / VG_DEFAULT_WEIGHT_PT));
+  return STYLE.cut.width * ratio;
+}
+
+/**
+ * This view's Visibility/Graphics as the plan generator wants it, so the live
+ * canvas paints what the sheet and the Views panel paint: category line colour
+ * and weight, a filter's emphasize override, and halftone.
+ *
+ * Category visibility is deliberately NOT gated here yet — the canvas hides
+ * annotation categories and leaves model categories alone (a separate,
+ * documented gap), and turning gating on inside a restyle change would make
+ * elements vanish as a side effect. isVisible therefore answers true.
+ */
+function planVgVisibility(viewId: string) {
+  const vg = planVgFor(viewId);
+  const cache = new Map<string, ReturnType<typeof resolveElementVisibility>>();
+  const resolve = (el: any) => {
+    let r = cache.get(el.id);
+    if (!r) {
+      r = resolveElementVisibility(el, vg, {
+        phaseVisible: (a) => phasesStore.isVisible(a),
+        designOptionVisible: (id) => designOptionsStore.isVisible(id),
+      });
+      cache.set(el.id, r);
+    }
+    return r;
+  };
+  return {
+    isVisible: () => true,
+    halftone: (el: any) => resolve(el).halftone,
+    style: (el: any) => {
+      const r = resolve(el);
+      const out = r.lineColor || r.surfaceColor || r.lineWeight != null
+        ? { lineColor: r.lineColor ?? null, surfaceColor: r.surfaceColor ?? null, lineWeight: r.lineWeight ?? null }
+        : null;
+      return out;
+    },
+  };
 }
 /** View id the live crop was last synced from the store for (level switches only). */
 let lastCropSyncViewId: string | null = null;
@@ -3101,6 +3158,10 @@ function renderPlan(plan: PlanView) {
   // tags, notes, callouts, clouds) consults catVis; model geometry,
   // selection, temp dims and the CAD underlay stay ungated.
   const vgViewId = annoViewId();
+  // Tell the Visibility/Graphics dialog which view it is editing: it used to
+  // fall back to a literal "default" view, so a rule added there was saved to a
+  // view this canvas never draws.
+  setActiveViewIdForDialogs(vgViewId);
   const vg = planVgFor(vgViewId);
   const catVis = (cat: string) => annotationCategoryVisible(vg, cat);
 
@@ -3357,6 +3418,10 @@ function renderPlan(plan: PlanView) {
   if (planDisplayModel) for (const s of plan.segments) {
     if (s.kind === "grid" && !catVis("Grids")) continue;
     const st = STYLE[s.kind] ?? STYLE.cut;
+    // V/G graphic override (category line colour / weight, or a filter's
+    // emphasize): the generator stamped it on the segment, paint it here.
+    const segStroke = s.lineColor ?? st.stroke;
+    const segWeightWidth = vgWeightWidth(s.lineWeight);
     const detailWeight = planDetailLevel === "Coarse" ? 0.8 : planDetailLevel === "Fine" ? 1.15 : 1;
     const p1 = screen(s.x1, s.z1);
     const p2 = screen(s.x2, s.z2);
@@ -3367,8 +3432,8 @@ function renderPlan(plan: PlanView) {
       const center = document.createElementNS("http://www.w3.org/2000/svg", "line");
       center.setAttribute("x1", String(p1.x)); center.setAttribute("y1", String(p1.y));
       center.setAttribute("x2", String(p2.x)); center.setAttribute("y2", String(p2.y));
-      center.setAttribute("stroke", st.stroke);
-      center.setAttribute("stroke-width", String(Math.max(st.width * scale * detailWeight * 0.45, 0.002)));
+      center.setAttribute("stroke", segStroke);
+      center.setAttribute("stroke-width", String(Math.max((segWeightWidth ?? st.width * detailWeight) * scale * 0.45, 0.002)));
       center.setAttribute("stroke-linecap", "round");
       center.setAttribute("data-obs-insulation", "center");
       g.appendChild(center);
@@ -3376,8 +3441,8 @@ function renderPlan(plan: PlanView) {
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
       path.setAttribute("d", wave.map((q, i) => { const sp = screen(q.x, q.z); return `${i === 0 ? "M" : "L"}${sp.x} ${sp.y}`; }).join(" "));
       path.setAttribute("fill", "none");
-      path.setAttribute("stroke", st.stroke);
-      path.setAttribute("stroke-width", String(Math.max(st.width * scale * detailWeight * 0.6, 0.002)));
+      path.setAttribute("stroke", segStroke);
+      path.setAttribute("stroke-width", String(Math.max((segWeightWidth ?? st.width * detailWeight) * scale * 0.6, 0.002)));
       path.setAttribute("stroke-linecap", "round");
       path.setAttribute("data-obs-insulation", "batting");
       g.appendChild(path);
@@ -3388,10 +3453,10 @@ function renderPlan(plan: PlanView) {
     line.setAttribute("y1", String(p1.y));
     line.setAttribute("x2", String(p2.x));
     line.setAttribute("y2", String(p2.y));
-    line.setAttribute("stroke", st.stroke);
+    line.setAttribute("stroke", segStroke);
     // Make strokes visibly consistent regardless of zoom (screen-space)
     const scale = zoomedW / 1200;
-    line.setAttribute("stroke-width", String(st.width * scale * detailWeight));
+    line.setAttribute("stroke-width", String((segWeightWidth ?? st.width * detailWeight) * scale));
     if (st.dash) {
       const dash = st.dash.split(" ").map((n) => Number(n) * scale).join(" ");
       line.setAttribute("stroke-dasharray", dash);
@@ -3461,8 +3526,8 @@ function renderPlan(plan: PlanView) {
     path.setAttribute("d", d);
     path.setAttribute("fill", "none");
     if (isDoor) {
-      path.setAttribute("stroke", "#555");
-      path.setAttribute("stroke-width", String(0.9 * (zoomedW / 1200)));
+      path.setAttribute("stroke", a.lineColor ?? "#555");
+      path.setAttribute("stroke-width", String((vgWeightWidth(a.lineWeight) ?? 0.9) * (zoomedW / 1200)));
       path.setAttribute("stroke-dasharray", `${(0.5 * (zoomedW / 1200))} ${(0.5 * (zoomedW / 1200))}`);
     } else {
       // MEP fitting: solid, matching the duct edge thickness
@@ -6599,6 +6664,10 @@ async function regenerateNow() {
       cutPlaneAt: regionCut,
       maxSegments: 250_000,
       crop: effectiveCrop,
+      // The live canvas paints the view's Visibility/Graphics restyle (category
+      // line colour and weight, filter emphasize): the same resolution the
+      // sheet and the Views panel use.
+      visibility: planVgVisibility(annoViewId()),
       signal: cancelHandle,
       onProgress: (p) => {
         loadingText.textContent = p.phase;

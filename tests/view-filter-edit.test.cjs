@@ -18,7 +18,9 @@ const wall = (params) => ({ id: "w", type: "wall", params });
 
 t("default action is hide; offered actions are only supported ones", () => {
   assert.equal(E.filterAction(base), "hide");
-  assert.deepEqual(E.FILTER_ACTIONS.map((a) => a.id), ["hide", "halftone", "transparent"]);
+  // Emphasize joined the list with the Emphasize Doors preset: it lifts the
+  // matched elements out of the view instead of dimming everything else.
+  assert.deepEqual(E.FILTER_ACTIONS.map((a) => a.id), ["hide", "halftone", "transparent", "emphasize"]);
 });
 t("edited rule hides only matching elements", () => {
   let r = E.patchFilterRule(base, "parameter", "Mark");
