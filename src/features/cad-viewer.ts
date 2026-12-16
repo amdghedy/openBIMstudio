@@ -3755,8 +3755,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     let text1 = "";
     let text2 = "";
 
-    const ax = M.convertLength(cursor.x * scaleCal, doc.units, du);
-    const ay = M.convertLength(cursor.y * scaleCal, doc.units, du);
+    // The HUD reads in the drawing's own UCS, the same frame as the status bar:
+    // two coordinate readouts disagreeing on one screen is a defect of its own.
+    const hudPt = docUcs ? M.worldToUcs({ x: cursor.x, y: cursor.y }, docUcs) : cursor;
+    const ax = M.convertLength(hudPt.x * scaleCal, doc.units, du);
+    const ay = M.convertLength(hudPt.y * scaleCal, doc.units, du);
     const uLabel = M.unitLabel(doc.units, du);
 
     if (pts.length > 0) {
