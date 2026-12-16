@@ -31,6 +31,44 @@ export type BoundaryResult =
   | { ok: true; loop: DxfPoint[]; source: "entity" | "traced"; area: number; perimeter: number }
   | { ok: false; reason: "not-found" | "too-complex"; segs?: number };
 
+/**
+ * Island display style, matching native CAD's HATCH island detection:
+ * `normal` alternates fill between the outer boundary and each island,
+ * `outer` stops at the first level of islands, `ignore` fills straight over
+ * every island. Pure data — the command line and the DXF writer both read it.
+ */
+export type IslandStyle = "normal" | "outer" | "ignore";
+
+export const ISLAND_STYLES: readonly IslandStyle[] = ["normal", "outer", "ignore"];
+
+export function isIslandStyle(v: string): v is IslandStyle {
+  return (ISLAND_STYLES as readonly string[]).includes(v);
+}
+
+/** One closed area inside the hatched boundary. */
+export interface IslandLoop {
+  loop: DxfPoint[];
+  /** 1 = directly inside the outer boundary, 2 = inside an island, and so on. */
+  depth: number;
+  area: number;
+}
+
+export type LoopsResult =
+  | {
+      ok: true;
+      /** The hatched boundary itself. */
+      outer: DxfPoint[];
+      /** Every closed area inside the boundary, with its nesting depth. */
+      islands: IslandLoop[];
+      /** How many closed areas contain the seed (1 = the boundary is the only one). */
+      nest: number;
+      source: "entity" | "traced";
+      /** Even-odd area: the outer loop minus the islands, plus islands inside islands. */
+      area: number;
+      perimeter: number;
+    }
+  | { ok: false; reason: "not-found" | "too-complex"; segs?: number };
+
 const CIRCLE_STEPS = 72;
 const ARC_STEPS = 36;
 const RAY_COUNT = 16;
@@ -132,6 +170,72 @@ export function detectLoopAt(
     return { ok: true, loop: bestTier1.loop, source: "entity", area: bestTier1.area, perimeter: perimeterOf(bestTier1.loop) };
   }
   return traceFaceAt(geom, seed, opts);
+}
+
+/** Fraction of `inner`'s vertices that must land inside `outer` to count as contained. */
+const CONTAIN_RATIO = 0.9;
+
+function containedIn(inner: DxfPoint[], outer: DxfPoint[]): boolean {
+  if (inner.length < 3 || outer.length < 3) return false;
+  let inside = 0;
+  for (const p of inner) if (pointInPolygon(p, outer)) inside++;
+  return inside >= inner.length * CONTAIN_RATIO;
+}
+
+function sameLoop(a: DxfPoint[], b: DxfPoint[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (Math.abs(a[i].x - b[i].x) > 1e-9 || Math.abs(a[i].y - b[i].y) > 1e-9) return false;
+  }
+  return true;
+}
+
+/**
+ * Detect the hatched boundary **and** the islands inside it.
+ *
+ * Same two tiers as `detectLoopAt`, then every other closed area that lies
+ * wholly inside the boundary becomes an island, classified by how many other
+ * islands contain it so even-odd alternation comes out right. Open entities
+ * cannot be islands: native CAD treats them as part of the boundary walk, and
+ * the traced face already stops at them.
+ */
+export function detectLoopsAt(
+  geom: HatchGeom,
+  seed: DxfPoint,
+  opts: { gapTol?: number; maxSegs?: number } = {},
+): LoopsResult {
+  const base = detectLoopAt(geom, seed, opts);
+  if (!base.ok) return base;
+  const outer = base.loop;
+  const outerArea = Math.abs(polygonArea(outer));
+  const cands = geom.loops
+    .filter((loop) => !sameLoop(loop, outer))
+    .map((loop) => ({ loop, area: Math.abs(polygonArea(loop)) }))
+    .filter((c) => c.area > 1e-12 && c.area < outerArea - 1e-9 && containedIn(c.loop, outer));
+  const islands: IslandLoop[] = cands.map((c) => ({
+    loop: c.loop,
+    area: c.area,
+    depth: 1 + cands.filter((o) => o !== c && o.area > c.area && containedIn(c.loop, o.loop)).length,
+  }));
+  const nest = 1 + geom.loops.filter((l) => {
+    const a = Math.abs(polygonArea(l));
+    return a > outerArea + 1e-9 && pointInPolygon(seed, l);
+  }).length;
+  let net = outerArea;
+  for (const is of islands) net += (is.depth % 2 === 1 ? -1 : 1) * is.area;
+  return { ok: true, outer, islands, nest, source: base.source, area: Math.max(0, net), perimeter: base.perimeter };
+}
+
+/**
+ * The loops a hatch records for one island style: `ignore` covers the islands,
+ * `outer` stops at the first level, `normal` keeps every level so even-odd
+ * alternation fills an island inside an island again.
+ */
+export function islandLoopsFor(res: Extract<LoopsResult, { ok: true }>, style: IslandStyle): DxfPoint[][] {
+  if (style === "ignore") return [res.outer];
+  if (style === "outer") return [res.outer, ...res.islands.filter((i) => i.depth === 1).map((i) => i.loop)];
+  return [res.outer, ...res.islands.map((i) => i.loop)];
 }
 
 function perimeterOf(loop: DxfPoint[]): number {

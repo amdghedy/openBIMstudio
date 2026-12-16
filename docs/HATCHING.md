@@ -12,9 +12,10 @@ ANSI/ISO-style pattern definitions that survive DXF/DWG round trips.
 | `HATCH <pattern> [scale] [angle]` | | Presets the pattern from the command line and starts the pick — the agent-friendly form (`HATCH ANSI31 2 45`). |
 | `HATCH PANEL` | | Opens the pattern panel only. |
 | `BOUNDARY` | `BPOLY` | Same detection, no fill: the outline becomes a closed polyline on the current layer (area + perimeter are logged). |
-| `HATCHEDIT` | `HE` | Applies the current panel pattern/scale/angle to the selected hatches. |
+| `HATCHEDIT` | `HE` | Reports the selected hatches and changes nothing (pattern, scale, angle, loop count, island style). |
 | `HATCHEDIT <pattern> [scale] [angle]` | | Presets and restyles in one step. |
 | `HATCHEDIT REMOVE` | | Strips the hatch from the selected objects. |
+| `HATCH ISLAND NORMAL\|OUTER\|IGNORE` | | Sets how the pick treats closed objects inside the boundary, and reports the current style when given no argument. Persisted with the pattern, scale and angle. |
 
 ## How boundary detection works
 
@@ -37,6 +38,28 @@ Two tiers, both pure functions in `src/modules/drawings/hatch-boundary.ts`:
 
 Text, MTEXT, POINT and infinite RAY/XLINE entities never bound a hatch —
 like native CAD.
+
+## Islands
+
+Closed objects inside the picked boundary are islands: a column inside a
+room, a shaft inside a slab, a second closed polyline inside the first. The
+pick finds them (`detectLoopsAt` in `hatch-boundary.ts`), classifies each by
+nesting depth, and cuts them out of the fill. The hatch's loops are drawn and
+exported even-odd, which is what makes the alternation come out right.
+
+| Style | What it fills |
+|-------|---------------|
+| `NORMAL` (default) | Between the boundary and each island, then again inside an island inside an island. |
+| `OUTER` | Stops at the first level of islands; nested islands stay empty. |
+| `IGNORE` | Straight over the islands: only the boundary is recorded. |
+
+The style is stored on the hatch as `islandStyle` and written to DXF group 75
+(0 normal, 1 outer, 2 ignore), so a hatch keeps its style through a round
+trip. A pick inside an island hatches that island's own interior, and the
+history line names every island it found with its depth and area, plus a note
+when the pick landed inside a closed object nested in the boundary. Clicking
+inside an island hole passes through to whatever is under it instead of
+selecting the hatch, because the fill is even-odd.
 
 ## The pattern library
 

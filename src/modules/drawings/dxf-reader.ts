@@ -303,6 +303,7 @@ export function parseHatch(P: Pair[]): DxfHatch | null {
     angle: tail.has(52) ? tail.n(52) : 0,
     scale: tail.has(41) ? tail.n(41, 1) : 1,
     loops,
+    ...(tail.has(75) && tail.n(75) > 0 ? { islandStyle: tail.n(75) === 1 ? "outer" : "ignore" } : {}),
     ...(patternLines ? { patternLines, patternSpace: true } : {}),
   };
   return hatch;

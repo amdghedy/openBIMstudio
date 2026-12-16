@@ -78,6 +78,12 @@ export interface DxfHatch {
   scale?: number;
   /** All boundary loops, outer first (even-odd fill). */
   loops: DxfPoint[][];
+  /**
+   * Island display style (DXF group 75): `normal` alternates the fill between
+   * the boundary and each island, `outer` stops at the first level of
+   * islands, `ignore` fills straight over them. Absent means normal.
+   */
+  islandStyle?: "normal" | "outer" | "ignore";
   /** Gradient fill (solid hatch with a colour ramp). Angle in radians; stop colours as 0xRRGGBB. */
   gradient?: { name: string; angle: number; shift: number; single: boolean; tint: number; stops: Array<{ pos: number; rgb: number }> };
   /**
