@@ -15,7 +15,7 @@
 import { ctx } from "../../core/context";
 import { notify } from "../../core/notify";
 import { addSheetAnnotation, addViewport, createSheet, listSheets } from "../sheets/sheets";
-import { createView, listViews } from "../views/store";
+import { createView, ensureKeynoteLegendView, listViews } from "../views/store";
 import { registerCommand } from "../../features/command-palette";
 import { cloneTemplate, getTemplate } from "../schedules/schedule-templates";
 import { undoable } from "../../core/undoable";
@@ -206,6 +206,43 @@ function placePackContent(sheet: ReturnType<typeof createSheet>): void {
     }
   }
   if (note) addSheetAnnotation(sheet.id, { text: note, x: 24, y: 24 });
+}
+
+/* ── 5b. Keynote legend ──────────────────────────────────────────── */
+
+/**
+ * Create the project's keynote legend view and place it on the sheet on screen.
+ *
+ * A legend lists the keynotes of the sheet it sits on, so it needs a sheet: with
+ * none open the command says that instead of placing the table somewhere the
+ * user cannot see it.
+ */
+export function createKeynoteLegend(): string | null {
+  const panel = (ctx.features as Any).sheets2dPanel;
+  const sheetId: string | null = panel?.currentSheetId?.() ?? null;
+  if (!sheetId) {
+    notify("warn", "Open a sheet first - the legend lists the keynotes on that sheet");
+    return null;
+  }
+  const view = ensureKeynoteLegendView("sheet");
+  const sheet = (listSheets() ?? []).find((s: Any) => s.id === sheetId);
+  const already = sheet?.viewports?.some((vp: Any) => vp.viewId === view.id);
+  if (!already) {
+    const offset = (sheet?.viewports?.length ?? 0) * 12;
+    addViewport(sheetId, {
+      viewId: view.id,
+      viewType: "legend",
+      x: 24 + offset,
+      y: 24 + offset,
+      width: 140,
+      height: 70,
+      scale: "1:1",
+      fitMode: "content",
+      title: view.name,
+    });
+  }
+  notify("success", already ? "Keynote legend is already on this sheet" : "Keynote legend placed on this sheet");
+  return view.id;
 }
 
 export function createSheetPack(): number {
@@ -473,6 +510,7 @@ export function setupCriticalWorkflowPack(): void {
     buildWindowSchedule,
     buildWallSchedule,
     createSheetPack,
+    createKeynoteLegend,
     createStandardViews,
     materialTakeoff,
     columnsOnGrid,
@@ -491,6 +529,7 @@ export function setupCriticalWorkflowPack(): void {
     ["rg-win-sch", "Schedule: windows", "Documentation", () => void buildWindowSchedule()],
     ["rg-wall-sch", "Schedule: walls", "Documentation", () => void buildWallSchedule()],
     ["rg-sheet-pack", "Sheets: create standard pack", "Documentation", () => void createSheetPack()],
+    ["rg-keynote-legend", "Sheets: keynote legend", "Documentation", () => void createKeynoteLegend()],
     ["rg-views-pack", "Views: plans + elevations", "Documentation", () => void createStandardViews()],
     ["rg-takeoff", "Material takeoff", "Documentation", () => void materialTakeoff()],
     ["rg-cols-grid", "Columns on grid intersections", "Structure", () => void columnsOnGrid()],

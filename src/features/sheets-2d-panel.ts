@@ -399,6 +399,8 @@ export function setupSheets2dPanel(): void {
     close: () => { visible = false; if (panel) panel.style.display = "none"; },
     toggle: () => toggleSheets2dPanel(),
     isVisible: () => visible,
+    /** The sheet on screen, for commands that place something on it. */
+    currentSheetId: () => currentSheetId,
     invalidateCache: () => {
       invalidateSceneCaches();
       // Clearing the cache alone does not repaint anything: the panel only
