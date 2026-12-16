@@ -137,18 +137,23 @@ import { isViewOnly } from "../modules/collaboration/share-session";
 import { viewTemplatesStore } from "../modules/view-templates/view-templates-store";
 import { annotationCategoryVisible, lineWeightToPt, resolveElementVisibility } from "../modules/view-templates/vg-apply";
 import { setActiveViewIdForDialogs } from "../modules/view-templates/active-view";
+import { keynoteTagGeometry, keynoteTagsFromAssignments, type KeynoteTagMode } from "../modules/keynotes/render";
 import { phasesStore } from "../modules/phases/phases";
 import { designOptionsStore } from "../modules/design-options/design-options";
 import { GRID_BUBBLE_RADIUS_MM } from "../modules/grid-bubbles/types";
 
 /** Matchline stroke: the drawing-convention heavy dash, dark red-brown. */
 const MATCHLINE_COLOR = "#7c2d12";
+/** Keynote tag ink: the bubble ring, its leader and the number inside. */
+const KEYNOTE_TAG_INK = "#111827";
 import type { VisibilityGraphicsState } from "../modules/view-templates/types";
 
 /* -------------------------------------------------------------------------
    State
    ------------------------------------------------------------------------- */
 let currentPlan: PlanView | null = null;
+/** Keynote tag style: a numbered bubble (the default) or the keynote code itself. */
+let keynoteTagMode: KeynoteTagMode = "number";
 let currentZoom = 1;
 let panX = 0, panY = 0;
 let generating = false;
@@ -3537,6 +3542,75 @@ function renderPlan(plan: PlanView) {
       path.setAttribute("stroke-linecap", "butt");
     }
     g.appendChild(path);
+  }
+
+  // -- Keynote tags -- a number in a paper-sized bubble with a leader back to
+  // the element it describes. A keynote is a tag on the drawing, not a property:
+  // the number is what a 1:100 plan can carry, and the description lives in the
+  // keynote legend.
+  if (planDisplayModel) {
+    const keynoteAnchor = (id: string): [number, number] | null => {
+      const el = (authoredCache as any[] | null)?.find?.((x) => x && x.id === id);
+      const pr = el?.params;
+      if (!pr) return null;
+      if (Array.isArray(pr.point) && pr.point.length >= 2) return [Number(pr.point[0]), Number(pr.point[1])];
+      if (Array.isArray(pr.start) && Array.isArray(pr.end)) {
+        return [
+          (Number(pr.start[0]) + Number(pr.end[0])) / 2,
+          (Number(pr.start[1]) + Number(pr.end[1])) / 2,
+        ];
+      }
+      if (Array.isArray(pr.polygon) && pr.polygon.length) {
+        const xs = pr.polygon.map((q: any) => Number(q[0]));
+        const zs = pr.polygon.map((q: any) => Number(q[1]));
+        return [
+          xs.reduce((a: number, v: number) => a + v, 0) / xs.length,
+          zs.reduce((a: number, v: number) => a + v, 0) / zs.length,
+        ];
+      }
+      return null;
+    };
+    const kApi: any = (ctx.features as any).keynotes;
+    const assignments = kApi?.getAssignments ? kApi.getAssignments(vgViewId) : [];
+    // Paper-sized bubble: 4 mm radius on the sheet whatever the view scale, so a
+    // tag reads the same at 1:50 and 1:200, like every other annotation.
+    const tagRadius = paperMmToWorld(4);
+    const tags = keynoteTagsFromAssignments(assignments, keynoteAnchor);
+    for (const tag of keynoteTagGeometry(tags, { mode: keynoteTagMode, radiusM: tagRadius })) {
+      if (tag.leader) {
+        const l1 = screen(tag.leader.x1, tag.leader.z1);
+        const l2 = screen(tag.leader.x2, tag.leader.z2);
+        const ln = document.createElementNS("http://www.w3.org/2000/svg", "line");
+        ln.setAttribute("x1", String(l1.x)); ln.setAttribute("y1", String(l1.y));
+        ln.setAttribute("x2", String(l2.x)); ln.setAttribute("y2", String(l2.y));
+        ln.setAttribute("stroke", KEYNOTE_TAG_INK);
+        ln.setAttribute("stroke-width", String(Math.max(zoomedW / 1500, 0.002)));
+        ln.setAttribute("pointer-events", "none");
+        ln.setAttribute("data-obs-keynote-leader", tag.id);
+        g.appendChild(ln);
+      }
+      const c = screen(tag.bubble.cx, tag.bubble.cz);
+      const ring = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      ring.setAttribute("cx", String(c.x)); ring.setAttribute("cy", String(c.y));
+      ring.setAttribute("r", String(tag.bubble.r));
+      ring.setAttribute("fill", "#ffffff");
+      ring.setAttribute("stroke", KEYNOTE_TAG_INK);
+      ring.setAttribute("stroke-width", String(Math.max(zoomedW / 1500, 0.002)));
+      ring.setAttribute("pointer-events", "none");
+      ring.setAttribute("data-obs-keynote-tag", tag.id);
+      g.appendChild(ring);
+      const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      label.setAttribute("x", String(c.x)); label.setAttribute("y", String(c.y));
+      label.setAttribute("font-size", String(tag.bubble.r * (keynoteTagMode === "code" ? 0.5 : 1.15)));
+      label.setAttribute("font-family", "system-ui, sans-serif");
+      label.setAttribute("text-anchor", "middle");
+      label.setAttribute("dominant-baseline", "central");
+      label.setAttribute("fill", KEYNOTE_TAG_INK);
+      label.setAttribute("pointer-events", "none");
+      label.setAttribute("data-obs-keynote-label", tag.id);
+      label.textContent = tag.label;
+      g.appendChild(label);
+    }
   }
 
   // -- Selected element feedback: BIM authoring convention-style blue outline of the whole element --
@@ -8419,6 +8493,12 @@ try {
   ctx.features.planView = {
     toggle: togglePlanView,
     isVisible: isPlanViewVisible,
+    /** Keynote tag style: numbered bubble (default) or the keynote code itself. */
+    setKeynoteTagMode: (mode: "number" | "code") => {
+      keynoteTagMode = mode === "code" ? "code" : "number";
+      if (currentPlan) renderPlan(currentPlan);
+    },
+    keynoteTagMode: () => keynoteTagMode,
     regenerate: () => void regenerate(),
     /** Map client mouse position to world XZ on the plan (null when the plan CTM is unavailable). */
     clientToWorld,
