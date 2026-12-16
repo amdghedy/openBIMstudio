@@ -27,6 +27,7 @@ import { generateElevationScene } from "../modules/views/generators/elevation";
 import { generateScheduleScene } from "../modules/views/generators/schedule";
 import { renderSceneToSvg } from "../modules/views/renderers/svg";
 import { buildAnnotationLayer } from "../modules/views/annotation-layer";
+import { withAnnotationLayer } from "../modules/views/scene-annotation-merge";
 import { emptyScene, type Scene2D } from "../modules/views/scene";
 import { computeViewportTransform } from "../modules/views/sheet-layout";
 import {
@@ -904,7 +905,7 @@ function getSceneAtScale(viewDef: ViewDef, base: Scene2D, scaleDenom: number): S
   const hit = annotationScaleCache.get(key);
   if (hit) return hit;
   const ann = buildAnnotationLayer(viewDef.id, scaleDenom, undefined, { fallbackTemplateId: viewDef.templateId ?? null });
-  const scene: Scene2D = { ...base, layers: { ...base.layers, annotation: ann.entities } };
+  const scene: Scene2D = withAnnotationLayer(base, ann.entities);
   annotationScaleCache.set(key, scene);
   return scene;
 }
