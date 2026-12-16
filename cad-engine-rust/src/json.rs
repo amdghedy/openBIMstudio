@@ -1369,6 +1369,39 @@ pub fn document_json(doc: &CadDocument) -> String {
     }
     w.end_arr();
 
+    // The drawing's own UCS (what the UCS icon and typed coordinates use). The model-space
+    // set is what AutoCAD restores on open; the paper-space set rides along for layouts.
+    {
+        let h = &doc.header;
+        w.key("ucs");
+        w.begin_obj();
+        w.kv_str("name", &h.model_space_ucs_name);
+        w.kv_point("origin", &h.model_space_ucs_origin);
+        w.kv_point("xAxis", &h.model_space_ucs_x_axis);
+        w.kv_point("yAxis", &h.model_space_ucs_y_axis);
+        w.kv_str("paperName", &h.paper_space_ucs_name);
+        w.kv_point("paperOrigin", &h.paper_space_ucs_origin);
+        w.kv_point("paperXAxis", &h.paper_space_ucs_x_axis);
+        w.kv_point("paperYAxis", &h.paper_space_ucs_y_axis);
+        w.end_obj();
+    }
+
+    // Named views (the VIEW table): what the drawing offers in its own View Manager.
+    w.begin_arr("views");
+    for v in doc.views.iter() {
+        w.begin_obj();
+        w.kv_str("name", &v.name);
+        w.kv_point("center", &v.center);
+        w.kv_num("height", v.height);
+        w.kv_num("width", v.width);
+        w.kv_point("direction", &v.direction);
+        w.kv_point("target", &v.target);
+        w.kv_num("twist", v.twist_angle);
+        w.kv_bool("perspective", v.perspective);
+        w.end_obj();
+    }
+    w.end_arr();
+
     w.begin_arr("layers");
     for l in doc.layers.iter() {
         write_layer(&mut w, l);

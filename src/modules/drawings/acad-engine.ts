@@ -1229,6 +1229,50 @@ export function mapDocument(raw: Any, format: "dwg" | "dxf", opts: { nativeBlock
       doc.savedView = { cx: Number(sv.center[0]), cy: Number(sv.center[1]), height: Number(sv.height), ...(tw ? { twist: tw * (tw > 6.3 ? 1 : 180 / Math.PI) } : {}) };
     }
   }
+  {
+    // The drawing's own UCS. Native CAD keeps geometry in WCS and uses the UCS
+    // for the icon and for typed coordinates; so do we. Only a UCS that differs
+    // from the world one (a name, a rotation or an offset) is worth carrying.
+    const u = raw.ucs;
+    const o = u?.origin ? pt(u.origin) : null;
+    if (u && o) {
+      const ax = u.xAxis ? pt(u.xAxis) : null;
+      const ay = u.yAxis ? pt(u.yAxis) : null;
+      const nm = typeof u.name === "string" ? u.name.trim() : "";
+      const turned = (ax && (Math.abs(ax.x - 1) > 1e-9 || Math.abs(ax.y) > 1e-9))
+        || (ay && (Math.abs(ay.y - 1) > 1e-9 || Math.abs(ay.x) > 1e-9));
+      const moved = Math.abs(o.x) > 1e-9 || Math.abs(o.y) > 1e-9;
+      if (nm || turned || moved) {
+        doc.ucs = {
+          ...(nm ? { name: nm } : {}),
+          origin: o,
+          xAxis: ax ?? { x: 1, y: 0, z: 0 },
+          yAxis: ay ?? { x: 0, y: 1, z: 0 },
+        };
+      }
+    }
+    // Named views from the file's VIEW table, in file order.
+    if (Array.isArray(raw.views)) {
+      const named: NonNullable<DxfDocument["namedViews"]> = [];
+      for (const v of raw.views) {
+        const nm = typeof v?.name === "string" ? v.name.trim() : "";
+        const c = Array.isArray(v?.center) ? pt(v.center) : null;
+        const h = Number(v?.height);
+        if (!nm || !c || !(h > 0)) continue;
+        const w = Number(v?.width);
+        const tw = Number(v?.twist ?? 0);
+        named.push({
+          name: nm,
+          center: c,
+          height: h,
+          ...(w > 0 ? { width: w } : {}),
+          // The engine emits radians; the drawing reports degrees.
+          ...(tw ? { twist: tw * (Math.abs(tw) > 6.3 ? 1 : 180 / Math.PI) } : {}),
+        });
+      }
+      if (named.length) doc.namedViews = named;
+    }
+  }
   const units: DxfUnits = insUnitsToUnits(Number(raw.header?.insunits ?? 0));
   if (units !== "unitless") doc.units = units;
 

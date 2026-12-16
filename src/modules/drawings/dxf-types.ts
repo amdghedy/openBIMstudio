@@ -560,6 +560,13 @@ export interface DxfDocument {
   dimStyleTable?: Record<string, DxfDimStyle>;
   /** Model-space view stored in the file (active viewport / $VIEWCTR): what the native app shows on open. */
   savedView?: { cx: number; cy: number; height: number; twist?: number };
+  /**
+   * The drawing's own UCS (named, possibly rotated/offset): what the native app
+   * shows in the UCS icon and uses for typed coordinates. Geometry stays in WCS.
+   */
+  ucs?: DxfUcs;
+  /** Named views stored in the file (VIEW table), in file order. */
+  namedViews?: DxfNamedView[];
   /** Entity types that were present but not drawn, with counts. */
   skipped?: Record<string, number>;
   /**
@@ -569,4 +576,22 @@ export interface DxfDocument {
   blocks?: Record<string, DxfBlockDef>;
   /** Recorded geometric constraints (Phase 4c): model-space entity positions + geometry fingerprints. */
   constraints?: Array<{ kind: string; refs: number[]; fp: string[]; value?: number }>;
+}
+
+/** A coordinate system stored in the drawing. Angles follow the file's own convention. */
+export interface DxfUcs {
+  name?: string;
+  origin: { x: number; y: number; z?: number };
+  xAxis: { x: number; y: number; z?: number };
+  yAxis: { x: number; y: number; z?: number };
+}
+
+/** A named view from the drawing's VIEW table: where it looks and how much it shows. */
+export interface DxfNamedView {
+  name: string;
+  center: { x: number; y: number; z?: number };
+  height: number;
+  width?: number;
+  /** View twist in degrees, as the native app reports it. */
+  twist?: number;
 }

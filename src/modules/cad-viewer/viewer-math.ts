@@ -266,6 +266,24 @@ export function savedViewToView(sv: { cx: number; cy: number; height: number; tw
 }
 
 /**
+ * A world point expressed in the drawing's own UCS (name, origin, axes).
+ * Native CAD keeps geometry in world coordinates and shows the UCS in its
+ * coordinate readout and crosshair; this is that readout's transform. The axes
+ * are used as given (unit vectors from the file); a degenerate UCS falls back
+ * to world so a malformed file cannot turn the readout into NaN.
+ */
+export function worldToUcs(p: Pt, ucs: { origin: Pt; xAxis: Pt; yAxis: Pt } | null | undefined): Pt {
+  if (!ucs) return { x: p.x, y: p.y };
+  const { origin, xAxis, yAxis } = ucs;
+  const vals = [origin.x, origin.y, xAxis.x, xAxis.y, yAxis.x, yAxis.y];
+  if (!vals.every(Number.isFinite)) return { x: p.x, y: p.y };
+  const det = xAxis.x * yAxis.y - xAxis.y * yAxis.x;
+  if (Math.abs(det) < 1e-9) return { x: p.x, y: p.y };
+  const dx = p.x - origin.x, dy = p.y - origin.y;
+  return { x: dx * xAxis.x + dy * xAxis.y, y: dx * yAxis.x + dy * yAxis.y };
+}
+
+/**
  * Estimate the dominant axis angle of LINE geometry (degrees, -90..90).
  * Used to upright drawings that were saved with a rotated UCS / view.
  */

@@ -87,6 +87,15 @@ export function lineWeightToPt(w: number | null | undefined): number | null {
 export function elementParamValue(el: ElementVisibilityInput, name: string): unknown {
   const want = String(name ?? "").trim().toLowerCase();
   if (!want) return undefined;
+  // "Category" is a parameter every element has — it is the element's own
+  // category, the same value the rule's Category column matches on. Without
+  // this an "Emphasize doors" rule (Category = Doors, parameter Category
+  // exists) never matched anything: an element carries its category, not a
+  // property named Category, so the preset looked saved and did nothing.
+  if (want === "category") {
+    const own = el.category ?? el.type;
+    return own === undefined || own === null || String(own) === "" ? undefined : own;
+  }
   const e = el as unknown as Record<string, unknown>;
   const sources: Array<Record<string, unknown> | undefined> = [el.properties, el.params, e];
   for (const src of sources) {
@@ -126,15 +135,37 @@ export function vgRuleMatches(rule: ViewFilterRule, el: ElementVisibilityInput):
   }
 }
 
-/** Combined effect of all matching rules: any hide hides; overrides OR together. */
-export function resolveFilterEffects(el: ElementVisibilityInput, filters: ReadonlyArray<ViewFilterRule> | undefined): { hide: boolean; halftone: boolean; transparent: boolean } {
-  const out = { hide: false, halftone: false, transparent: false };
+/**
+ * Combined effect of all matching rules: any hide hides, halftone and
+ * transparent OR together, and an emphasize override (a heavier line or a
+ * highlight colour) is carried out so the draw path can lift the element
+ * instead of dimming it.
+ */
+export interface FilterEffects {
+  hide: boolean;
+  halftone: boolean;
+  transparent: boolean;
+  /** True when a matching rule asked for emphasis rather than a hide or a dim. */
+  emphasize: boolean;
+  /** Highlight line colour from the emphasize override, when it sets one. */
+  emphasizeColor: string | null;
+  /** Line weight from the emphasize override, when it sets one. */
+  emphasizeWeight: number | null;
+}
+
+export function resolveFilterEffects(el: ElementVisibilityInput, filters: ReadonlyArray<ViewFilterRule> | undefined): FilterEffects {
+  const out: FilterEffects = { hide: false, halftone: false, transparent: false, emphasize: false, emphasizeColor: null, emphasizeWeight: null };
   if (!filters || !filters.length) return out;
   for (const r of filters) {
     if (!vgRuleMatches(r, el)) continue;
     if (r.hide) { out.hide = true; continue; }
     if (r.override?.halftone) out.halftone = true;
     if (r.override?.transparent) out.transparent = true;
+    if (r.override?.lineColor || r.override?.lineWeight != null) {
+      out.emphasize = true;
+      if (r.override.lineColor) out.emphasizeColor = r.override.lineColor;
+      if (r.override.lineWeight != null) out.emphasizeWeight = r.override.lineWeight;
+    }
   }
   return out;
 }
@@ -189,9 +220,14 @@ export function resolveElementVisibility(
     // reads it yet (SceneEntity strokes have no opacity) — the VG dialog
     // labels the checkbox "3D only" for exactly that reason.
     ...(ov?.transparent || fx.transparent ? { transparent: true } : {}),
-    ...(ov?.lineColor ? { lineColor: ov.lineColor } : {}),
+    // A filter's emphasize override paints the element it matched: the plan
+    // generator stamps lineColor / lineWeight from here, so the emphasis
+    // reaches the drawing through the same path the category overrides use.
+    ...(fx.emphasizeColor || ov?.lineColor ? { lineColor: fx.emphasizeColor ?? ov?.lineColor } : {}),
     ...(ov?.surfaceColor ? { surfaceColor: ov.surfaceColor } : {}),
-    ...(ov?.lineWeight != null ? { lineWeight: ov.lineWeight } : {}),
+    ...(fx.emphasizeWeight != null || ov?.lineWeight != null
+      ? { lineWeight: fx.emphasizeWeight ?? ov?.lineWeight }
+      : {}),
   };
 }
 

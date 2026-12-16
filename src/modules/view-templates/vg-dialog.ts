@@ -11,9 +11,10 @@ import {
   type ViewTemplate,
   createDefaultVg,
 } from "./types";
-import { FILTER_ACTIONS, FILTER_OPERATORS, filterAction, patchFilterRule, type FilterEditField } from "./filter-edit";
+import { FILTER_ACTIONS, FILTER_OPERATORS, filterAction, patchFilterRule, withFilterAction, type FilterEditField } from "./filter-edit";
 import { notify as coreNotify } from "../../core/notify";
 import { viewTemplatesStore } from "./view-templates-store";
+import { getActiveViewIdForDialogs } from "./active-view";
 import { isCadHotkeyOwnerActive } from "../../core/cad-hotkey-ownership";
 import { promptLine, confirmDialog } from "../../features/form-modal";
 
@@ -286,6 +287,7 @@ function renderFiltersTab(): string {
   return `
     <div class="vg-toolbar">
       <button class="vg-btn primary" data-act="add-filter">+ Add Filter</button>
+      <button class="vg-btn" data-act="emphasize-doors" title="Add a filter that draws doors heavier and highlighted instead of dimming the rest of the view">Emphasize Doors</button>
       <span class="vg-hint">Filters run after category visibility. Order = top to bottom. A rule only matches elements that have the named parameter.</span>
     </div>
     <table class="vg-table">
@@ -576,6 +578,27 @@ async function handleAction(act: string): Promise<void> {
       notify("info", "Template deleted");
       renderBody();
       break;
+    case "emphasize-doors": {
+      // The case the action exists for: lift the doors out of the plan without
+      // halftoning everything around them.
+      const vgTarget = draftVg;
+      if (vgTarget.filters.some((f) => f.name === "Emphasize doors")) {
+        notify("info", "An Emphasize doors filter is already in this view");
+        break;
+      }
+      vgTarget.filters.push(withFilterAction({
+        id: `flt_${Date.now().toString(36)}`,
+        name: "Emphasize doors",
+        category: "Doors",
+        parameter: "Category",
+        operator: "exists",
+        value: "",
+        hide: false,
+        enabled: true,
+      }, "emphasize"));
+      renderBody();
+      break;
+    }
     case "add-filter": {
       const vgTarget = draftVg;
       const name = await promptLine("Add filter", "Filter name", "New Filter");
@@ -652,6 +675,12 @@ export function closeVgDialog(): void {
 }
 
 function detectActiveViewId(): string | null {
+  // The surface the user is looking at wins: the plan canvas publishes its view
+  // id here, because the app context carries one only when the Views panel has
+  // a view open. Falling through to the context and then to "default" saved the
+  // user's rules to a view no renderer draws.
+  const published = getActiveViewIdForDialogs();
+  if (published) return published;
   try {
     const c = (window as Any).__OBS_CTX__ ?? (window as Any).ctx;
     const v = c?.views?.active ?? c?.activeView ?? c?.view;

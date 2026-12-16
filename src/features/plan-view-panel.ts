@@ -135,17 +135,25 @@ import {
 import { getPattern } from "../modules/detail-patterns/hatch-patterns";
 import { isViewOnly } from "../modules/collaboration/share-session";
 import { viewTemplatesStore } from "../modules/view-templates/view-templates-store";
-import { annotationCategoryVisible } from "../modules/view-templates/vg-apply";
+import { annotationCategoryVisible, lineWeightToPt, resolveElementVisibility } from "../modules/view-templates/vg-apply";
+import { setActiveViewIdForDialogs } from "../modules/view-templates/active-view";
+import { keynoteTagGeometry, keynoteTagsFromAssignments, type KeynoteTagMode } from "../modules/keynotes/render";
+import { phasesStore } from "../modules/phases/phases";
+import { designOptionsStore } from "../modules/design-options/design-options";
 import { GRID_BUBBLE_RADIUS_MM } from "../modules/grid-bubbles/types";
 
 /** Matchline stroke: the drawing-convention heavy dash, dark red-brown. */
 const MATCHLINE_COLOR = "#7c2d12";
+/** Keynote tag ink: the bubble ring, its leader and the number inside. */
+const KEYNOTE_TAG_INK = "#111827";
 import type { VisibilityGraphicsState } from "../modules/view-templates/types";
 
 /* -------------------------------------------------------------------------
    State
    ------------------------------------------------------------------------- */
 let currentPlan: PlanView | null = null;
+/** Keynote tag style: a numbered bubble (the default) or the keynote code itself. */
+let keynoteTagMode: KeynoteTagMode = "number";
 let currentZoom = 1;
 let panX = 0, panY = 0;
 let generating = false;
@@ -373,6 +381,60 @@ function planVgFor(viewId: string): VisibilityGraphicsState {
   let templateId: string | null = null;
   try { templateId = getView(viewId)?.templateId ?? null; } catch { /* store unavailable */ }
   return viewTemplatesStore.getEffectiveVg(viewId, templateId);
+}
+
+/**
+ * A V/G line weight (the BIM 1-16 pen ladder) as a canvas stroke width.
+ *
+ * The canvas ladder is not the paper pen ladder: the cut edge already draws at
+ * STYLE.cut.width, and a 2.5 pt section pen at that same scale would swamp the
+ * drawing. So a weight is read as a multiple of the cut width — weight 3 (the
+ * ladder's default) is the cut width, heavier pens climb from there — clamped
+ * to 0.5-2.5x so an override stays a line, not a bar.
+ */
+const VG_DEFAULT_WEIGHT_PT = lineWeightToPt(3) ?? 0.18;
+function vgWeightWidth(weight: number | null | undefined): number | null {
+  const pt = lineWeightToPt(weight);
+  if (pt === null) return null;
+  const ratio = Math.min(2.5, Math.max(0.5, pt / VG_DEFAULT_WEIGHT_PT));
+  return STYLE.cut.width * ratio;
+}
+
+/**
+ * This view's Visibility/Graphics as the plan generator wants it, so the live
+ * canvas paints what the sheet and the Views panel paint: category line colour
+ * and weight, a filter's emphasize override, and halftone.
+ *
+ * Category visibility is deliberately NOT gated here yet — the canvas hides
+ * annotation categories and leaves model categories alone (a separate,
+ * documented gap), and turning gating on inside a restyle change would make
+ * elements vanish as a side effect. isVisible therefore answers true.
+ */
+function planVgVisibility(viewId: string) {
+  const vg = planVgFor(viewId);
+  const cache = new Map<string, ReturnType<typeof resolveElementVisibility>>();
+  const resolve = (el: any) => {
+    let r = cache.get(el.id);
+    if (!r) {
+      r = resolveElementVisibility(el, vg, {
+        phaseVisible: (a) => phasesStore.isVisible(a),
+        designOptionVisible: (id) => designOptionsStore.isVisible(id),
+      });
+      cache.set(el.id, r);
+    }
+    return r;
+  };
+  return {
+    isVisible: () => true,
+    halftone: (el: any) => resolve(el).halftone,
+    style: (el: any) => {
+      const r = resolve(el);
+      const out = r.lineColor || r.surfaceColor || r.lineWeight != null
+        ? { lineColor: r.lineColor ?? null, surfaceColor: r.surfaceColor ?? null, lineWeight: r.lineWeight ?? null }
+        : null;
+      return out;
+    },
+  };
 }
 /** View id the live crop was last synced from the store for (level switches only). */
 let lastCropSyncViewId: string | null = null;
@@ -3101,6 +3163,10 @@ function renderPlan(plan: PlanView) {
   // tags, notes, callouts, clouds) consults catVis; model geometry,
   // selection, temp dims and the CAD underlay stay ungated.
   const vgViewId = annoViewId();
+  // Tell the Visibility/Graphics dialog which view it is editing: it used to
+  // fall back to a literal "default" view, so a rule added there was saved to a
+  // view this canvas never draws.
+  setActiveViewIdForDialogs(vgViewId);
   const vg = planVgFor(vgViewId);
   const catVis = (cat: string) => annotationCategoryVisible(vg, cat);
 
@@ -3357,6 +3423,10 @@ function renderPlan(plan: PlanView) {
   if (planDisplayModel) for (const s of plan.segments) {
     if (s.kind === "grid" && !catVis("Grids")) continue;
     const st = STYLE[s.kind] ?? STYLE.cut;
+    // V/G graphic override (category line colour / weight, or a filter's
+    // emphasize): the generator stamped it on the segment, paint it here.
+    const segStroke = s.lineColor ?? st.stroke;
+    const segWeightWidth = vgWeightWidth(s.lineWeight);
     const detailWeight = planDetailLevel === "Coarse" ? 0.8 : planDetailLevel === "Fine" ? 1.15 : 1;
     const p1 = screen(s.x1, s.z1);
     const p2 = screen(s.x2, s.z2);
@@ -3367,8 +3437,8 @@ function renderPlan(plan: PlanView) {
       const center = document.createElementNS("http://www.w3.org/2000/svg", "line");
       center.setAttribute("x1", String(p1.x)); center.setAttribute("y1", String(p1.y));
       center.setAttribute("x2", String(p2.x)); center.setAttribute("y2", String(p2.y));
-      center.setAttribute("stroke", st.stroke);
-      center.setAttribute("stroke-width", String(Math.max(st.width * scale * detailWeight * 0.45, 0.002)));
+      center.setAttribute("stroke", segStroke);
+      center.setAttribute("stroke-width", String(Math.max((segWeightWidth ?? st.width * detailWeight) * scale * 0.45, 0.002)));
       center.setAttribute("stroke-linecap", "round");
       center.setAttribute("data-obs-insulation", "center");
       g.appendChild(center);
@@ -3376,8 +3446,8 @@ function renderPlan(plan: PlanView) {
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
       path.setAttribute("d", wave.map((q, i) => { const sp = screen(q.x, q.z); return `${i === 0 ? "M" : "L"}${sp.x} ${sp.y}`; }).join(" "));
       path.setAttribute("fill", "none");
-      path.setAttribute("stroke", st.stroke);
-      path.setAttribute("stroke-width", String(Math.max(st.width * scale * detailWeight * 0.6, 0.002)));
+      path.setAttribute("stroke", segStroke);
+      path.setAttribute("stroke-width", String(Math.max((segWeightWidth ?? st.width * detailWeight) * scale * 0.6, 0.002)));
       path.setAttribute("stroke-linecap", "round");
       path.setAttribute("data-obs-insulation", "batting");
       g.appendChild(path);
@@ -3388,10 +3458,10 @@ function renderPlan(plan: PlanView) {
     line.setAttribute("y1", String(p1.y));
     line.setAttribute("x2", String(p2.x));
     line.setAttribute("y2", String(p2.y));
-    line.setAttribute("stroke", st.stroke);
+    line.setAttribute("stroke", segStroke);
     // Make strokes visibly consistent regardless of zoom (screen-space)
     const scale = zoomedW / 1200;
-    line.setAttribute("stroke-width", String(st.width * scale * detailWeight));
+    line.setAttribute("stroke-width", String((segWeightWidth ?? st.width * detailWeight) * scale));
     if (st.dash) {
       const dash = st.dash.split(" ").map((n) => Number(n) * scale).join(" ");
       line.setAttribute("stroke-dasharray", dash);
@@ -3461,8 +3531,8 @@ function renderPlan(plan: PlanView) {
     path.setAttribute("d", d);
     path.setAttribute("fill", "none");
     if (isDoor) {
-      path.setAttribute("stroke", "#555");
-      path.setAttribute("stroke-width", String(0.9 * (zoomedW / 1200)));
+      path.setAttribute("stroke", a.lineColor ?? "#555");
+      path.setAttribute("stroke-width", String((vgWeightWidth(a.lineWeight) ?? 0.9) * (zoomedW / 1200)));
       path.setAttribute("stroke-dasharray", `${(0.5 * (zoomedW / 1200))} ${(0.5 * (zoomedW / 1200))}`);
     } else {
       // MEP fitting: solid, matching the duct edge thickness
@@ -3472,6 +3542,75 @@ function renderPlan(plan: PlanView) {
       path.setAttribute("stroke-linecap", "butt");
     }
     g.appendChild(path);
+  }
+
+  // -- Keynote tags -- a number in a paper-sized bubble with a leader back to
+  // the element it describes. A keynote is a tag on the drawing, not a property:
+  // the number is what a 1:100 plan can carry, and the description lives in the
+  // keynote legend.
+  if (planDisplayModel) {
+    const keynoteAnchor = (id: string): [number, number] | null => {
+      const el = (authoredCache as any[] | null)?.find?.((x) => x && x.id === id);
+      const pr = el?.params;
+      if (!pr) return null;
+      if (Array.isArray(pr.point) && pr.point.length >= 2) return [Number(pr.point[0]), Number(pr.point[1])];
+      if (Array.isArray(pr.start) && Array.isArray(pr.end)) {
+        return [
+          (Number(pr.start[0]) + Number(pr.end[0])) / 2,
+          (Number(pr.start[1]) + Number(pr.end[1])) / 2,
+        ];
+      }
+      if (Array.isArray(pr.polygon) && pr.polygon.length) {
+        const xs = pr.polygon.map((q: any) => Number(q[0]));
+        const zs = pr.polygon.map((q: any) => Number(q[1]));
+        return [
+          xs.reduce((a: number, v: number) => a + v, 0) / xs.length,
+          zs.reduce((a: number, v: number) => a + v, 0) / zs.length,
+        ];
+      }
+      return null;
+    };
+    const kApi: any = (ctx.features as any).keynotes;
+    const assignments = kApi?.getAssignments ? kApi.getAssignments(vgViewId) : [];
+    // Paper-sized bubble: 4 mm radius on the sheet whatever the view scale, so a
+    // tag reads the same at 1:50 and 1:200, like every other annotation.
+    const tagRadius = paperMmToWorld(4);
+    const tags = keynoteTagsFromAssignments(assignments, keynoteAnchor);
+    for (const tag of keynoteTagGeometry(tags, { mode: keynoteTagMode, radiusM: tagRadius })) {
+      if (tag.leader) {
+        const l1 = screen(tag.leader.x1, tag.leader.z1);
+        const l2 = screen(tag.leader.x2, tag.leader.z2);
+        const ln = document.createElementNS("http://www.w3.org/2000/svg", "line");
+        ln.setAttribute("x1", String(l1.x)); ln.setAttribute("y1", String(l1.y));
+        ln.setAttribute("x2", String(l2.x)); ln.setAttribute("y2", String(l2.y));
+        ln.setAttribute("stroke", KEYNOTE_TAG_INK);
+        ln.setAttribute("stroke-width", String(Math.max(zoomedW / 1500, 0.002)));
+        ln.setAttribute("pointer-events", "none");
+        ln.setAttribute("data-obs-keynote-leader", tag.id);
+        g.appendChild(ln);
+      }
+      const c = screen(tag.bubble.cx, tag.bubble.cz);
+      const ring = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      ring.setAttribute("cx", String(c.x)); ring.setAttribute("cy", String(c.y));
+      ring.setAttribute("r", String(tag.bubble.r));
+      ring.setAttribute("fill", "#ffffff");
+      ring.setAttribute("stroke", KEYNOTE_TAG_INK);
+      ring.setAttribute("stroke-width", String(Math.max(zoomedW / 1500, 0.002)));
+      ring.setAttribute("pointer-events", "none");
+      ring.setAttribute("data-obs-keynote-tag", tag.id);
+      g.appendChild(ring);
+      const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      label.setAttribute("x", String(c.x)); label.setAttribute("y", String(c.y));
+      label.setAttribute("font-size", String(tag.bubble.r * (keynoteTagMode === "code" ? 0.5 : 1.15)));
+      label.setAttribute("font-family", "system-ui, sans-serif");
+      label.setAttribute("text-anchor", "middle");
+      label.setAttribute("dominant-baseline", "central");
+      label.setAttribute("fill", KEYNOTE_TAG_INK);
+      label.setAttribute("pointer-events", "none");
+      label.setAttribute("data-obs-keynote-label", tag.id);
+      label.textContent = tag.label;
+      g.appendChild(label);
+    }
   }
 
   // -- Selected element feedback: BIM authoring convention-style blue outline of the whole element --
@@ -6599,6 +6738,10 @@ async function regenerateNow() {
       cutPlaneAt: regionCut,
       maxSegments: 250_000,
       crop: effectiveCrop,
+      // The live canvas paints the view's Visibility/Graphics restyle (category
+      // line colour and weight, filter emphasize): the same resolution the
+      // sheet and the Views panel use.
+      visibility: planVgVisibility(annoViewId()),
       signal: cancelHandle,
       onProgress: (p) => {
         loadingText.textContent = p.phase;
@@ -8350,6 +8493,12 @@ try {
   ctx.features.planView = {
     toggle: togglePlanView,
     isVisible: isPlanViewVisible,
+    /** Keynote tag style: numbered bubble (default) or the keynote code itself. */
+    setKeynoteTagMode: (mode: "number" | "code") => {
+      keynoteTagMode = mode === "code" ? "code" : "number";
+      if (currentPlan) renderPlan(currentPlan);
+    },
+    keynoteTagMode: () => keynoteTagMode,
     regenerate: () => void regenerate(),
     /** Map client mouse position to world XZ on the plan (null when the plan CTM is unavailable). */
     clientToWorld,
