@@ -210,6 +210,17 @@ function headerNumber(pairs: Pair[], name: string): number | undefined {
   return undefined;
 }
 
+/** Header variable holding a string (group 2), by name. */
+function headerString(pairs: Pair[], name: string): string | undefined {
+  for (let i = 0; i < pairs.length - 1; i++) {
+    if (pairs[i].code === 9 && pairs[i].value.trim().toUpperCase() === name) {
+      const next = pairs[i + 1];
+      return next && next.code === 2 ? next.value.trim() : undefined;
+    }
+  }
+  return undefined;
+}
+
 function headerPoint(pairs: Pair[], name: string): { x: number; y: number } | undefined {
   for (let i = 0; i < pairs.length - 1; i++) {
     if (pairs[i].code === 9 && pairs[i].value.trim().toUpperCase() === name) {
@@ -577,12 +588,14 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
   imageDefs = new Map();
   textStyles = new Map();
   let savedView: { cx: number; cy: number; height: number; twist?: number } | undefined;
+  let ucs: DxfDocument["ucs"];
+  const namedViews: NonNullable<DxfDocument["namedViews"]> = [];
 
   for (const r of recs) {
     if (r.type === "EOF") break;
     if (r.type === "SECTION") {
       section = r.pairs.find((p) => p.code === 2)?.value.trim() ?? "";
-      if (section === "HEADER") { units = headerUnits(r.pairs); const ls = headerNumber(r.pairs, "$LTSCALE"); if (ls != null && Number.isFinite(ls) && ls > 0) ltscale = ls; const vc = headerPoint(r.pairs, "$VIEWCTR"), vs = headerNumber(r.pairs, "$VIEWSIZE"), vt = headerNumber(r.pairs, "$VIEWTWIST"); savedView = vc && vs != null && Number.isFinite(vs) && vs > 0 ? { cx: vc.x, cy: vc.y, height: vs, ...(vt ? { twist: vt } : {}) } : undefined; }
+      if (section === "HEADER") { units = headerUnits(r.pairs); const ls = headerNumber(r.pairs, "$LTSCALE"); if (ls != null && Number.isFinite(ls) && ls > 0) ltscale = ls; const vc = headerPoint(r.pairs, "$VIEWCTR"), vs = headerNumber(r.pairs, "$VIEWSIZE"), vt = headerNumber(r.pairs, "$VIEWTWIST"); savedView = vc && vs != null && Number.isFinite(vs) && vs > 0 ? { cx: vc.x, cy: vc.y, height: vs, ...(vt ? { twist: vt } : {}) } : undefined; const uo = headerPoint(r.pairs, "$UCSORG"), ux = headerPoint(r.pairs, "$UCSXDIR"), uy = headerPoint(r.pairs, "$UCSYDIR"), un = headerString(r.pairs, "$UCSNAME") ?? ""; if (uo) { const turned = (ux && (Math.abs(ux.x - 1) > 1e-9 || Math.abs(ux.y) > 1e-9)) || (uy && (Math.abs(uy.y - 1) > 1e-9 || Math.abs(uy.x) > 1e-9)); const moved = Math.abs(uo.x) > 1e-9 || Math.abs(uo.y) > 1e-9; if (un || turned || moved) ucs = { ...(un ? { name: un } : {}), origin: { x: uo.x, y: uo.y, z: 0 }, xAxis: ux ? { x: ux.x, y: ux.y, z: 0 } : { x: 1, y: 0, z: 0 }, yAxis: uy ? { x: uy.x, y: uy.y, z: 0 } : { x: 0, y: 1, z: 0 } }; } }
       continue;
     }
     if (r.type === "ENDSEC") { section = ""; curBlock = null; continue; }
@@ -684,6 +697,15 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
         // the handle-to-name map to resolve those pointers after the tables.
         const recHandle = d.s(5)?.trim().toUpperCase();
         if (recHandle && nm) blockNameByRecordHandle.set(recHandle, d.s(2)!.trim());
+      } else if (r.type === "VIEW" && table === "VIEW") {
+        // A named view: where it looks (group 10), how much it shows (40/41) and
+        // its twist in degrees (50). Kept in file order; the viewer lists them.
+        const d = new Data(r.pairs);
+        const nm = d.s(2)?.trim();
+        const cx = d.n(10, NaN), cy = d.n(20, NaN), h = d.n(40, NaN), w = d.n(41, NaN), tw = d.n(50, NaN);
+        if (nm && Number.isFinite(cx) && Number.isFinite(cy) && Number.isFinite(h) && h > 0 && !namedViews.some((v) => v.name.toUpperCase() === nm.toUpperCase())) {
+          namedViews.push({ name: nm, center: { x: cx, y: cy, z: 0 }, height: h, ...(Number.isFinite(w) && w > 0 ? { width: w } : {}), ...(Number.isFinite(tw) && tw ? { twist: tw } : {}) });
+        }
       } else if (r.type === "LAYER" && table === "LAYER") {
         const d = new Data(r.pairs);
         const rawColor = d.n(62, 7);
@@ -939,6 +961,8 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
     ...(blockTable ? { blocks: blockTable } : {}),
     ...(xrefDecls.length ? { xrefs: xrefDecls } : {}),
     ...(savedView ? { savedView } : {}),
+    ...(ucs ? { ucs } : {}),
+    ...(namedViews.length ? { namedViews } : {}),
     ...(storedConstraints.length ? { constraints: storedConstraints } : {}),
     units: units ?? "unitless",
     sourceFormat: "dxf",
