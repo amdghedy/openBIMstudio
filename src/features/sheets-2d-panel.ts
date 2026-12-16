@@ -25,6 +25,7 @@ import { generatePlanScene } from "../modules/views/generators/plan";
 import { generateSectionScene } from "../modules/views/generators/section";
 import { generateElevationScene } from "../modules/views/generators/elevation";
 import { generateScheduleScene } from "../modules/views/generators/schedule";
+import { generateLegendScene } from "../modules/views/generators/legend";
 import { renderSceneToSvg } from "../modules/views/renderers/svg";
 import { buildAnnotationLayer } from "../modules/views/annotation-layer";
 import { withAnnotationLayer } from "../modules/views/scene-annotation-merge";
@@ -291,13 +292,16 @@ export function setupSheets2dPanel(): void {
     const empty = sheets.filter((sh) => sheetContentState(sh.id).empty);
     const filled = sheets.filter((sh) => !sheetContentState(sh.id).empty);
     const names = (list: typeof sheets) => list.map((sh) => `${sh.number} ${sh.name}`).join(", ");
+    // One skipped sheet is "nothing on it"; several are "nothing on them". The
+    // message named a list, so it has to agree with the list's length.
+    const none = (n: number) => (n === 1 ? "nothing on it" : "nothing on them");
     if (!filled.length) {
-      uiAlert(`Nothing to export - ${names(empty)} have nothing on them.`);
+      uiAlert(`Nothing to export - ${names(empty)} ${empty.length === 1 ? "has" : "have"} ${none(empty.length)}.`);
       return;
     }
     void exportAllSheetsToPdf(filled, "open-bim-studio-sheets.pdf")
       .then(() => {
-        if (empty.length) uiAlert(`Exported ${filled.length} sheet(s). Skipped ${names(empty)}: nothing on them.`);
+        if (empty.length) uiAlert(`Exported ${filled.length} sheet(s). Skipped ${names(empty)}: ${none(empty.length)}.`);
       })
       .catch((err) => {
         console.error("[sheets-2d] batch PDF failed", err);
@@ -398,6 +402,8 @@ export function setupSheets2dPanel(): void {
     close: () => { visible = false; if (panel) panel.style.display = "none"; },
     toggle: () => toggleSheets2dPanel(),
     isVisible: () => visible,
+    /** The sheet on screen, for commands that place something on it. */
+    currentSheetId: () => currentSheetId,
     invalidateCache: () => {
       invalidateSceneCaches();
       // Clearing the cache alone does not repaint anything: the panel only
@@ -911,6 +917,8 @@ async function getSceneForView(viewDef: ViewDef): Promise<Scene2D> {
     scene = await generateElevationScene(viewDef);
   } else if (viewDef.kind === "schedule") {
     scene = await generateScheduleScene(viewDef);
+  } else if (viewDef.kind === "legend") {
+    scene = await generateLegendScene(viewDef);
   } else {
     scene = emptyScene();
   }
@@ -1087,6 +1095,7 @@ function addSelectedViewport(): void {
     : viewDef.kind === "section" ? "section"
     : viewDef.kind === "elevation" ? "elevation"
     : isSchedule ? "schedule"
+    : viewDef.kind === "legend" ? "legend"
     : "3d";
 
   const before = cloneSheet(sheet);

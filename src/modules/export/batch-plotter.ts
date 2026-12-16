@@ -17,6 +17,7 @@ import { generatePlanScene } from "../views/generators/plan";
 import { generateSectionScene } from "../views/generators/section";
 import { generateElevationScene } from "../views/generators/elevation";
 import { generateScheduleScene } from "../views/generators/schedule";
+import { generateLegendScene } from "../views/generators/legend";
 import { getSheetRevisions } from "../revisions/model";
 import { buildAnnotationLayer } from "../views/annotation-layer";
 import { emptyScene, type Scene2D } from "../views/scene";
@@ -82,6 +83,7 @@ export async function sceneForView(viewId: string): Promise<Scene2D> {
   // Schedule viewports plot their table (same dispatch as sheet-pdf /
   // sheet-composer); without this branch they plotted blank.
   else if (v.kind === "schedule") scene = await generateScheduleScene(v);
+  else if (v.kind === "legend") scene = await generateLegendScene(v);
   else scene = emptyScene();
   const ann = buildAnnotationLayer(v.id, v.scale, undefined, { fallbackTemplateId: v.templateId ?? null });
   scene.layers.annotation = [...scene.layers.annotation, ...ann.entities];

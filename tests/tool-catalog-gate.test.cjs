@@ -147,10 +147,10 @@ t("REAL repository catalog is consistent", () => { const r = spawnSync(process.e
 t("REAL repository counts are pinned (gate sees every registration)", () => {
   const r = spawnSync(process.execPath, [script], { encoding: "utf8" });
   assert.strictEqual(r.status, 0, r.stderr);
-  // 645 registered commands: 506 with a literal id at the call site (incl.
+  // 646 registered commands: 507 with a literal id at the call site (incl.
   // table rows resolved from literal tables) + 139 resolved through
   // indirection (bridge tables, BimCommand catalog, modify map,
-  // fallback-chain tables). 648 catalog entries incl. 3 pattern entries
+  // fallback-chain tables). 649 catalog entries incl. 3 pattern entries
   // for the data-driven templates (clash.scenario.*, level.activate.*,
   // schedule.saved.*). 0 unresolved dynamic sites.
   // (Was 651 / 512 / 654 before Batch 0c removed nine write-only/demo
@@ -158,9 +158,11 @@ t("REAL repository counts are pinned (gate sees every registration)", () => {
   // rg-gis-origin, rg-grid-bubbles, rg-keynotes, rg-lw-print,
   // rg-matchline, rg-plugins. 642 -> 643 on 2026-12-16: rg-details came
   // back with a real implementation (detail catalogue in the Drawing
-  // Editor), so the pin follows the row.)
-  assert.match(r.stdout, /645 registered commands \(506 literal \+ 139 dynamic\)/);
-  assert.match(r.stdout, /648 catalog entries \(3 pattern\)/);
+  // Editor), so the pin follows the row. 645 -> 646 on 2026-12-16:
+  // rg-keynote-legend, which places a real keynote legend table on the
+  // sheet instead of the toast-only rg-keynotes stub Batch 0c removed.)
+  assert.match(r.stdout, /646 registered commands \(507 literal \+ 139 dynamic\)/);
+  assert.match(r.stdout, /649 catalog entries \(3 pattern\)/);
   assert.match(r.stdout, /0 unresolved dynamic site\(s\)/);
 });
 console.log(`=== tool catalog gate: ${n} passed ===`);

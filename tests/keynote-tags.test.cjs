@@ -29,13 +29,14 @@ function expect(cond, msg) {
   fs.rmSync(outDir, { recursive: true, force: true });
   fs.mkdirSync(outDir, { recursive: true });
   const { rolldown } = require("rolldown");
-  for (const entry of ["render", "types"]) {
+  for (const entry of ["render", "types", "legend-scene"]) {
     const bundle = await rolldown({ input: path.join(repo, "src/modules/keynotes", entry + ".ts"), platform: "node" });
     await bundle.write({ format: "cjs", dir: outDir, entryFileNames: entry + ".cjs" });
     await bundle.close();
   }
   const R = require(path.join(outDir, "render.cjs"));
   const T = require(path.join(outDir, "types.cjs"));
+  const L = require(path.join(outDir, "legend-scene.cjs"));
 
   const tag = (patch) => Object.assign({
     id: "e1@v1", number: 1, code: "05 10 00.A", anchor: [2, 3], offsetMm: [1200, 1200], leader: true,
@@ -131,6 +132,34 @@ function expect(cond, msg) {
     const tags = R.keynoteTagsFromAssignments(assignments, (id) => anchors[id] || null);
     expect(tags.length === 2, "tags " + tags.length);
     expect(tags[0].number === 1 && tags[1].number === 2, "order " + tags.map((t) => t.number).join(","));
+  });
+
+  console.log("keynote legend table:");
+
+  check("the legend table has a title, a header row and one row per keynote", () => {
+    const scene = L.buildKeynoteLegendScene([
+      { number: 1, code: "05 10 00.A", title: "Structural Steel", count: 3 },
+      { number: 2, code: "09 21 00", title: "Gypsum Board", count: 1 },
+    ]);
+    const texts = scene.layers.symbols.map((e) => e.text).filter(Boolean);
+    expect(texts.includes("Keynote Legend"), "title: " + texts.join(" | "));
+    expect(texts.includes("No.") && texts.includes("Keynote") && texts.includes("Qty"), "headers");
+    expect(texts.includes("Structural Steel") && texts.includes("Gypsum Board"), "descriptions");
+    expect(texts.filter((t) => t === "3").length === 1, "count column carries 3");
+  });
+
+  check("an empty legend still draws its header and says why it is empty", () => {
+    const scene = L.buildKeynoteLegendScene([], { emptyMessage: "No keynotes on this sheet" });
+    const texts = scene.layers.symbols.map((e) => e.text).filter(Boolean);
+    expect(texts.includes("No keynotes on this sheet"), "message: " + texts.join(" | "));
+    expect(texts.includes("No."), "header still there");
+  });
+
+  check("the table size grows one row at a time", () => {
+    const a = L.keynoteLegendSize(1);
+    const b = L.keynoteLegendSize(3);
+    expect(b.heightMm - a.heightMm === 2 * L.LEGEND_ROW_H_MM, "row height");
+    expect(a.widthMm === b.widthMm, "width fixed by the columns");
   });
 
   console.log("\nkeynote tags: " + passed + " passed, " + failed + " failed");
