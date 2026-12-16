@@ -84,7 +84,7 @@ export async function sceneForView(viewId: string): Promise<Scene2D> {
   else if (v.kind === "schedule") scene = await generateScheduleScene(v);
   else scene = emptyScene();
   const ann = buildAnnotationLayer(v.id, v.scale, undefined, { fallbackTemplateId: v.templateId ?? null });
-  scene.layers.annotation = ann.entities;
+  scene.layers.annotation = [...scene.layers.annotation, ...ann.entities];
   return scene;
 }
 

@@ -17,6 +17,7 @@ import { generateSectionScene } from "../views/generators/section";
 import { generateElevationScene } from "../views/generators/elevation";
 import { generateScheduleScene } from "../views/generators/schedule";
 import { buildAnnotationLayer } from "../views/annotation-layer";
+import { withAnnotationLayer } from "../views/scene-annotation-merge";
 import { emptyScene, type Scene2D } from "../views/scene";
 import { createPdfDocument, drawScene2DToPdf, MM_TO_PT, downloadPdf } from "./pdf";
 import { computeViewportTransform } from "../views/sheet-layout";
@@ -82,7 +83,7 @@ async function drawViewportOnPage(
   const tf = computeViewportTransform(vp, sheet, view, base);
   const scaleDenom = tf.scaleDenom;
   const ann = buildAnnotationLayer(vp.viewId, scaleDenom, undefined, { fallbackTemplateId: view.templateId ?? null });
-  const scene: Scene2D = { ...base, layers: { ...base.layers, annotation: ann.entities } };
+  const scene: Scene2D = withAnnotationLayer(base, ann.entities);
   const worldToPt = (tf.widthMm * MM_TO_PT) / Math.max(tf.viewBox.w, 1e-9);
 
   const sceneCx = tf.viewBox.x + tf.viewBox.w / 2;

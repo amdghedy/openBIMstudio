@@ -21,6 +21,7 @@ import { generateElevationScene } from "../views/generators/elevation";
 import { generateScheduleScene } from "../views/generators/schedule";
 import { renderSceneToSvg } from "../views/renderers/svg";
 import { buildAnnotationLayer } from "../views/annotation-layer";
+import { withAnnotationLayer } from "../views/scene-annotation-merge";
 import { computeViewportTransform } from "../views/sheet-layout";
 import { emptyScene, type Scene2D } from "../views/scene";
 import type { SheetDef, SheetViewport } from "../projects/types";
@@ -96,7 +97,7 @@ async function viewportSvg(
     scaleDenom = tf.scaleDenom;
     drawnScale = tf.scaleDenom;
     const ann = buildAnnotationLayer(view.id, scaleDenom, undefined, { fallbackTemplateId: view.templateId ?? null });
-    const scene: Scene2D = { ...base, layers: { ...base.layers, annotation: ann.entities } };
+    const scene: Scene2D = withAnnotationLayer(base, ann.entities);
     if (sceneEntityCount(scene) === 0) {
       parts.push(missingViewportSvg(vp, (vp.title || view.name) + " — empty view"));
     } else {
