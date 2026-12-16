@@ -14,7 +14,7 @@
  */
 import { ctx } from "../../core/context";
 import { notify } from "../../core/notify";
-import { createSheet, listSheets } from "../sheets/sheets";
+import { addSheetAnnotation, addViewport, createSheet, listSheets } from "../sheets/sheets";
 import { createView, listViews } from "../views/store";
 import { registerCommand } from "../../features/command-palette";
 import { cloneTemplate, getTemplate } from "../schedules/schedule-templates";
@@ -166,6 +166,48 @@ export const buildWallSchedule = () => emitSchedule("Wall Schedule", wallRows(),
 
 /* ── 5. Sheet pack ───────────────────────────────────────────────── */
 
+/**
+ * What a pack sheet carries the moment it exists.
+ *
+ * A sheet with nothing on it exports a blank PDF, and a plan viewport on the
+ * Schedules sheet would be wrong content rather than empty content, so each
+ * sheet gets what its name implies: the plan sheet gets the level plan view,
+ * the cover gets its note, and the rest say in one line what belongs there.
+ */
+const PACK_NOTES: Record<string, string> = {
+  "A-001": "Cover sheet — project name, issue date and revision history go here. Use + Note to add text.",
+  "A-201": "Elevations go here — create an elevation view in the Views panel, then + Viewport to place it.",
+  "A-301": "Sections go here — create a section view in the Views panel, then + Viewport to place it.",
+  "A-401": "Schedules go here — create a schedule, then Place on sheet from the Schedules panel.",
+  "A-501": "Details go here — draw the detail, then place it as a view.",
+};
+
+function placePackContent(sheet: ReturnType<typeof createSheet>): void {
+  const note = PACK_NOTES[sheet.number];
+  if (sheet.number === "A-101") {
+    // The plan sheet is the one a plan belongs on. Standard views are created
+    // first when the project has none yet, so a fresh pack is printable.
+    if (!listViews().some((v: Any) => v.kind === "plan")) {
+      try { createStandardViews(); } catch (e) { console.warn("[sheet-pack] views", e); }
+    }
+    const plan = listViews().find((v: Any) => v.kind === "plan");
+    if (plan) {
+      addViewport(sheet.id, {
+        viewId: plan.id,
+        viewType: "plan",
+        x: 20,
+        y: 20,
+        width: 400,
+        height: 280,
+        scale: "1:" + (Number(plan.scale) || 100),
+        title: plan.name,
+      });
+      return;
+    }
+  }
+  if (note) addSheetAnnotation(sheet.id, { text: note, x: 24, y: 24 });
+}
+
 export function createSheetPack(): number {
   const existing = new Set((listSheets() ?? []).map((s: Any) => s.number));
   const pack = [
@@ -180,7 +222,8 @@ export function createSheetPack(): number {
   for (const s of pack) {
     if (existing.has(s.number)) continue;
     try {
-      createSheet({ number: s.number, name: s.name, size: "A1" });
+      const sheet = createSheet({ number: s.number, name: s.name, size: "A1" });
+      placePackContent(sheet);
       n++;
     } catch (e) {
       console.warn("[sheet-pack]", e);
