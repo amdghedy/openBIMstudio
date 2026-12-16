@@ -95,7 +95,7 @@ export interface KeynoteLegendRow {
  * reads: one line per keynote, not one line per tag.
  */
 export function keynoteLegendRows(
-  tags: ReadonlyArray<KeynoteTagInput>,
+  tags: ReadonlyArray<{ number: number; code: string; title?: string }>,
   titles: ReadonlyMap<string, string> | Record<string, string> = new Map(),
 ): KeynoteLegendRow[] {
   const titleOf = (code: string): string =>

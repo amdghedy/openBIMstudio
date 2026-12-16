@@ -149,7 +149,23 @@ export function createView(kind: ViewKind, name: string, discipline: Discipline 
   if (kind === "elevation") {
     def.elevation = { direction: "south", origin: [0, 3, 15], farClip: 60 };
   }
+  if (kind === "legend") {
+    // A legend lists the keynotes of the sheet it sits on unless it is asked
+    // for the whole project, which is what a cover-sheet legend wants.
+    def.legend = { scope: "sheet" };
+  }
   return addView(def);
+}
+
+/**
+ * The project's keynote legend view, created on first use. One is enough: a
+ * legend placed on several sheets lists each sheet's own keynotes, because the
+ * scope resolves against the sheet the legend is placed on, not the view.
+ */
+export function ensureKeynoteLegendView(scope: "sheet" | "project" = "sheet"): ViewDef {
+  const existing = views.find((v) => v.kind === "legend" && (v.legend?.scope ?? "sheet") === scope);
+  if (existing) return existing;
+  return createView("legend", scope === "project" ? "Keynote Legend (project)" : "Keynote Legend");
 }
 
 export interface PlanLevelRef { id: string; name: string; elevation: number }

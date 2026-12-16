@@ -79,6 +79,8 @@ export interface ViewDef {
   detail?: DetailConfig;
   /** For kind: "schedule" — the saved schedule definition placed on the sheet. */
   schedule?: ScheduleViewConfig;
+  /** For kind: "legend" — which keynotes the table lists. */
+  legend?: LegendViewConfig;
   createdAt: number;
   updatedAt: number;
 }
@@ -86,4 +88,13 @@ export interface ViewDef {
 export interface ScheduleViewConfig {
   /** StoredSchedule id in the schedule store. */
   scheduleId: string;
+}
+
+export interface LegendViewConfig {
+  /**
+   * Which keynotes the table lists: the ones tagged on the views placed on the
+   * sheet this legend sits on (the default, and what a sheet legend is for), or
+   * every keynote in the project.
+   */
+  scope: "sheet" | "project";
 }

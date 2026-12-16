@@ -25,6 +25,7 @@ import { generatePlanScene } from "../modules/views/generators/plan";
 import { generateSectionScene } from "../modules/views/generators/section";
 import { generateElevationScene } from "../modules/views/generators/elevation";
 import { generateScheduleScene } from "../modules/views/generators/schedule";
+import { generateLegendScene } from "../modules/views/generators/legend";
 import { renderSceneToSvg } from "../modules/views/renderers/svg";
 import { buildAnnotationLayer } from "../modules/views/annotation-layer";
 import { withAnnotationLayer } from "../modules/views/scene-annotation-merge";
@@ -911,6 +912,8 @@ async function getSceneForView(viewDef: ViewDef): Promise<Scene2D> {
     scene = await generateElevationScene(viewDef);
   } else if (viewDef.kind === "schedule") {
     scene = await generateScheduleScene(viewDef);
+  } else if (viewDef.kind === "legend") {
+    scene = await generateLegendScene(viewDef);
   } else {
     scene = emptyScene();
   }
@@ -1087,6 +1090,7 @@ function addSelectedViewport(): void {
     : viewDef.kind === "section" ? "section"
     : viewDef.kind === "elevation" ? "elevation"
     : isSchedule ? "schedule"
+    : viewDef.kind === "legend" ? "legend"
     : "3d";
 
   const before = cloneSheet(sheet);
