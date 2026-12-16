@@ -18238,7 +18238,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         ...(s.extExtend != null ? { extExtend: s.extExtend } : {}),
         ...(s.textGap != null ? { textGap: s.textGap } : {}),
         // DIMBLK rides on the style: without it every head comes back as a tick.
+        // DIMBLK1/DIMBLK2 and DIMSAH ride with it, so a drawing with separate
+        // ends reopens with both forms and the setting intact.
         ...(s.arrowType ? { arrowType: s.arrowType } : {}),
+        ...(s.arrowType1 ? { arrowType1: s.arrowType1 } : {}),
+        ...(s.arrowType2 ? { arrowType2: s.arrowType2 } : {}),
+        ...(s.arrowSeparate ? { arrowSeparate: true } : {}),
       };
       if (s.tolerance) writeDxfDimTolerance(table[key], s.tolerance);
       if (s.alternate) writeDxfDimAlternate(table[key], s.alternate);
