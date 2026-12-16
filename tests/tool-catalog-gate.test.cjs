@@ -147,18 +147,20 @@ t("REAL repository catalog is consistent", () => { const r = spawnSync(process.e
 t("REAL repository counts are pinned (gate sees every registration)", () => {
   const r = spawnSync(process.execPath, [script], { encoding: "utf8" });
   assert.strictEqual(r.status, 0, r.stderr);
-  // 642 registered commands: 503 with a literal id at the call site (incl.
+  // 643 registered commands: 504 with a literal id at the call site (incl.
   // table rows resolved from literal tables) + 139 resolved through
   // indirection (bridge tables, BimCommand catalog, modify map,
-  // fallback-chain tables). 645 catalog entries incl. 3 pattern entries
+  // fallback-chain tables). 646 catalog entries incl. 3 pattern entries
   // for the data-driven templates (clash.scenario.*, level.activate.*,
   // schedule.saved.*). 0 unresolved dynamic sites.
   // (Was 651 / 512 / 654 before Batch 0c removed nine write-only/demo
   // palette commands: rg-details, rg-filled, rg-filter-doors,
   // rg-gis-origin, rg-grid-bubbles, rg-keynotes, rg-lw-print,
-  // rg-matchline, rg-plugins.)
-  assert.match(r.stdout, /642 registered commands \(503 literal \+ 139 dynamic\)/);
-  assert.match(r.stdout, /645 catalog entries \(3 pattern\)/);
+  // rg-matchline, rg-plugins. 642 -> 643 on 2026-12-16: rg-details came
+  // back with a real implementation (detail catalogue in the Drawing
+  // Editor), so the pin follows the row.)
+  assert.match(r.stdout, /643 registered commands \(504 literal \+ 139 dynamic\)/);
+  assert.match(r.stdout, /646 catalog entries \(3 pattern\)/);
   assert.match(r.stdout, /0 unresolved dynamic site\(s\)/);
 });
 console.log(`=== tool catalog gate: ${n} passed ===`);
