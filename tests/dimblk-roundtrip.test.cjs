@@ -46,6 +46,18 @@ for (const form of ["tick", "arrow", "dot", "open", "closed-blank"]) {
   });
 }
 
+t("a drawing with no dimensions still saves its style, arrowhead and all", () => {
+  // A style set up before any dimension was drawn used to vanish: the writer
+  // only wrote the DIMSTYLE table when the drawing carried a DIMENSION.
+  const noDims = { ...dimDoc("dot"), entities: [{ type: "LINE", layer: "0", start: { x: 0, y: 0 }, end: { x: 10, y: 0 } }] };
+  const dxf = writeDxf(noDims);
+  assert.ok(/\nDIMSTYLE\n/.test(dxf), "the DIMSTYLE table is written for a dimension-free drawing");
+  assert.ok(/\n342\n/.test(dxf), "the style still points at its arrowhead block");
+  assert.ok(dxf.includes("\n_Dot\n"), "the dot block is defined so the handle resolves");
+  const back = parseDxf(dxf);
+  assert.strictEqual(back.dimStyleTable["ISO-25"].arrowType, "dot", "heads dot survives a dimension-free save");
+});
+
 t("a file with no arrowhead form keeps the historical tick and writes no block", () => {
   const dxf = writeDxf(dimDoc(undefined));
   assert.ok(!/\n342\n/.test(dxf), "no handle is written for a style without a form");

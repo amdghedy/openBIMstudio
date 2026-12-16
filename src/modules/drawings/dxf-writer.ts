@@ -1089,16 +1089,18 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
     (e) => e.type === "INSERT" && e.dynValues && Object.keys(e.dynValues).length > 0,
   );
   if (hasDynValues) s += appIdTable();
-  // The style names a DIMENSION's group 3 can reference; only written when
-  // the file actually carries dimensions, so dimension-free saves are
-  // byte-identical to before.
-  const arrowForms = dims.length ? usedArrowForms(doc.dimStyleTable) : [];
+  // The DIMSTYLE table is written whenever the drawing carries styles, not
+  // only when it carries dimensions: a style set up before any dimension was
+  // drawn was silently lost on save. The arrowhead blocks a style names are
+  // written with it, so its group 342 still points at a real block record.
+  const hasDimStyles = !!doc.dimStyleTable && Object.keys(doc.dimStyleTable).length > 0;
+  const arrowForms = hasDimStyles ? usedArrowForms(doc.dimStyleTable) : [];
   const arrowBlockNames = arrowForms.map((f) => ARROW_BLOCK_NAMES[f]);
   // Handles are reserved here, before the DIMSTYLE table is written, so the
   // table can point at a block record that the table further down defines.
   const arrowHandles = new Map<string, string>();
   for (const name of arrowBlockNames) arrowHandles.set(name, nextHandle());
-  if (dims.length && doc.dimStyleTable && Object.keys(doc.dimStyleTable).length) s += dimstyleTable(doc.dimStyleTable, arrowHandles);
+  if (hasDimStyles) s += dimstyleTable(doc.dimStyleTable!, arrowHandles);
   if (userBlocks.length || dimBlocks.length || paperRecords.length || arrowBlockNames.length)
     s += blockRecordTable([...userBlocks, ...dimBlocks], paperRecords, arrowBlockNames, arrowHandles);
   s += pair(0, "ENDSEC");

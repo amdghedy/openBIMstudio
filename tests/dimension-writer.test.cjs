@@ -455,7 +455,7 @@ try {
   });
 
   // ── Old behaviour guards ──
-  t("no DIMENSION entities: output has no DIMENSION/*D/DIMSTYLE, geometry stays plain", () => {
+  t("no DIMENSION entities: no DIMENSION/*D block, but the DIMSTYLE table is kept", () => {
     const plain = writeDxf({
       units: "mm",
       layers: doc.layers,
@@ -464,7 +464,13 @@ try {
     });
     assert.strictEqual(dimsOf(plain).length, 0);
     assert.ok(!recordsOf(plain).some((r) => r.type === "BLOCK" && (recVal(r, 2) || "").startsWith("*D")), "*D block without a DIMENSION");
-    assert.strictEqual(recordsOf(plain).filter((r) => r.type === "DIMSTYLE").length, 0, "DIMSTYLE without dimensions");
+    // A style set up before any dimension was drawn must survive the save:
+    // the table is written with the geometry, and only the DIMENSION entities
+    // and their anonymous blocks are absent.
+    const writtenStyles = recordsOf(plain).filter((r) => r.type === "DIMSTYLE");
+    assert.strictEqual(writtenStyles.length, 1, "the DIMSTYLE table is written even with no dimensions");
+    assert.strictEqual(recVal(writtenStyles[0], 2), "ISO-25", "the style keeps its name");
+    assert.strictEqual(recNum(writtenStyles[0], 140), 2.5, "the style keeps its text height");
     const texts = textsOf(parseDxf(plain));
     for (const v of ["100.00", "80.00", "50.00", "⌀60.00", "R25.00", "90.00°", "NOTE"]) assert.ok(texts.includes(v), v + " lost");
     assert.ok(!plain.includes("dim-linear"), "meta leaked without DIMENSION entities");
