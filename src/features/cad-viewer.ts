@@ -181,7 +181,7 @@ import {
 import { isLandXml, parseLandXmlPoints } from "../modules/drawings/landxml";
 import { assertFileAllowed, guardSize, guardXmlText, readHead } from "../core/file-guard";
 import { HATCH_PATTERN_NAMES, DEFAULT_HATCH_PATTERN, isKnownHatchPattern, patternDefinition, transformToDrawingSpace, type HatchFamilyDef } from "../modules/drawings/hatch-patterns";
-import { collectHatchGeometry, detectLoopAt, detectLoopsAt, islandLoopsFor, isIslandStyle, type BoundaryResult, type IslandStyle, type LoopsResult } from "../modules/drawings/hatch-boundary";
+import { collectHatchGeometry, detectLoopAt, detectLoopsAt, islandLoopsFor, isIslandStyle, ISLAND_STYLES, type BoundaryResult, type IslandStyle, type LoopsResult } from "../modules/drawings/hatch-boundary";
 import * as P from "./cad-params";
 import * as DIM from "../modules/cad-viewer/dimension-system";
 import { buildDetailCatalog } from "../modules/cad-viewer/detail-catalog";
@@ -19663,6 +19663,46 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     controls.appendChild(mkNum("Scale", hatchDefaults.scale, (v) => { hatchDefaults.scale = v; }));
     controls.appendChild(mkNum("Angle (°)", hatchDefaults.angle, (v) => { hatchDefaults.angle = v; }));
     body.appendChild(controls);
+
+    // Island detection: AutoCAD's three styles as one row of toggles, so the
+    // pick's behaviour is visible before anyone reads the command line.
+    const islandRow = document.createElement("div");
+    islandRow.style.cssText = "display:flex;gap:6px;align-items:center";
+    const islandLabel = document.createElement("div");
+    islandLabel.textContent = "Islands";
+    islandLabel.style.cssText = "font-size:10px;color:#94a3b8;min-width:42px";
+    islandRow.appendChild(islandLabel);
+    const islandTips: Record<IslandStyle, string> = {
+      normal: "Alternate the fill between the boundary and each island",
+      outer: "Stop at the first level of islands",
+      ignore: "Fill straight over the islands",
+    };
+    const islandBtns: Array<{ style: IslandStyle; el: HTMLButtonElement }> = [];
+    const paintIslands = (): void => {
+      for (const { style, el } of islandBtns) {
+        const on = hatchDefaults.island === style;
+        el.style.background = on ? "#2b5bd7" : "#232633";
+        el.style.borderColor = on ? "#3f6dff" : "#2a2e3a";
+        el.style.color = on ? "#fff" : "#e8eaf0";
+      }
+    };
+    for (const style of ISLAND_STYLES) {
+      const b = document.createElement("button");
+      b.textContent = style.toUpperCase();
+      b.title = islandTips[style];
+      b.setAttribute("data-island", style);
+      b.style.cssText = "flex:1;padding:5px 4px;border-radius:6px;cursor:pointer;font:11px inherit;font-weight:600;background:#232633;border:1px solid #2a2e3a;color:#e8eaf0";
+      b.onclick = () => {
+        hatchDefaults.island = style;
+        saveHatchDefaults();
+        paintIslands();
+        status.textContent = `Island detection ${style} — ${islandTips[style].toLowerCase()}.`;
+      };
+      islandBtns.push({ style, el: b });
+      islandRow.appendChild(b);
+    }
+    paintIslands();
+    body.appendChild(islandRow);
 
     const mkBtn = (label: string, onClick: () => void, accent = false): HTMLButtonElement => {
       const b = document.createElement("button");

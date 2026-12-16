@@ -286,8 +286,12 @@ function expect(cond, msg) {
 
   check("tool flow: boundary mode creates outline; fill mode detects + hatches", () => {
     expect(viewerSrc.includes('if (hatchMode === "boundary")'), "boundary branch in the hatch tool");
-    expect(viewerSrc.includes("const res = detectBoundaryAt(wp);"), "boundary detection on pick");
-    expect(viewerSrc.includes("hatch: authoredHatchFor([res.loop])"), "detected loop is hatched");
+    expect(viewerSrc.includes("const res = detectBoundaryAt(wp);"), "boundary detection on pick (BOUNDARY mode)");
+    // Island detection: the fill pick goes through the island-aware detector and
+    // records the loops the current style asks for, not just the boundary.
+    expect(viewerSrc.includes("const res = detectLoopsHere(wp);"), "island-aware detection on the fill pick");
+    expect(viewerSrc.includes("const loops = islandLoopsFor(res, hatchDefaults.island);"), "loops come from the island style");
+    expect(viewerSrc.includes("hatch: authoredHatchFor(loops, hatchDefaults.island)"), "detected loops are hatched");
     expect(viewerSrc.includes("addDraftEntity({ type: \"LWPOLYLINE\", layer: currentLayer, ...newObjectProps(), points: res.loop, closed: true })"), "BOUNDARY polyline");
     expect(viewerSrc.includes("HATCH: no boundary found around that point"), "honest failure message");
   });
