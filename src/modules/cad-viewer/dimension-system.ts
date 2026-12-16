@@ -138,6 +138,9 @@ export function dimStylesFromDxf(doc: Pick<DxfDocument, "dimStyleTable" | "dimSt
       ...base, name: originalNames.get(key) ?? label.trim(),
       textHeight: positive(native.textHeight) ? native.textHeight : base.textHeight,
       arrowSize: nonnegative(native.arrowSize) ? native.arrowSize : base.arrowSize,
+      // DIMBLK: the form a reopened file names, so heads come back as they were
+      // drawn rather than as the stock tick.
+      ...(native.arrowType ? { arrowType: native.arrowType } : {}),
       precision: nonnegative(native.decimals) ? Math.min(MAX_DIM_PRECISION, Math.round(native.decimals)) : base.precision,
       suffix: postFix == null ? base.suffix : placeholder < 0 ? postFix : postFix.slice(placeholder + 2),
       linearScale: positive(native.linearFactor) ? native.linearFactor : base.linearScale,

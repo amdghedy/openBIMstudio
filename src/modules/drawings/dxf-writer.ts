@@ -5,7 +5,7 @@
 
 import { readDxfDimTolerance } from "./dxf-dimstyle-tolerance";
 import { readDxfDimAlternate, alternatePostFor, DIMALTU_CODES } from "./dxf-dimstyle-alternate";
-import type { DxfDimStyle, DxfDocument, DxfEntity, DxfLayer, DxfLayout, DxfPoint, DxfViewport } from "./dxf-types";
+import type { DxfArrowType, DxfDimStyle, DxfDocument, DxfEntity, DxfLayer, DxfLayout, DxfPoint, DxfViewport } from "./dxf-types";
 import { ensureLinetypes, fontDxfFile, isTrueTypeFont, lineweightToDxf, linetypesInUse } from "./cad-styles";
 import { PAPER_MM, TEXT_LINE_PITCH } from "../cad-viewer/viewer-math";
 import { polylineBBox } from "./dxf-geometry";
@@ -97,10 +97,18 @@ function appIdTable(): string {
 function blockRecordTable(
   blocks: DxfBlockDef[],
   paperRecords: Array<{ name: string; layoutHandle: string; recordHandle: string }> = [],
+  arrowBlockNames: string[] = [],
+  arrowHandles?: Map<string, string>,
 ): string {
-  const total = blocks.length + paperRecords.length;
+  const total = blocks.length + paperRecords.length + arrowBlockNames.length;
   let s = pair(0, "TABLE") + pair(2, "BLOCK_RECORD") + pair(5, nextHandle()) + pair(100, "AcDbSymbolTable") + pair(70, total);
   for (const b of blocks) s += pair(0, "BLOCK_RECORD") + pair(5, nextHandle()) + pair(100, "AcDbSymbolTableRecord") + pair(100, "AcDbBlockTableRecord") + pair(2, b.name);
+  // Arrowhead blocks carry a record so a DIMSTYLE can point at one by handle.
+  for (const name of arrowBlockNames) {
+    const handle = arrowHandles?.get(name) ?? nextHandle();
+    arrowHandles?.set(name, handle);
+    s += pair(0, "BLOCK_RECORD") + pair(5, handle) + pair(100, "AcDbSymbolTableRecord") + pair(100, "AcDbBlockTableRecord") + pair(2, name);
+  }
   // Paper-space block records carry group 340 -> their LAYOUT object, so a
   // reader can resolve the layout name for the block (A8/A19). Their handles
   // are pre-assigned by the caller: the LAYOUT objects point back at them
@@ -774,8 +782,68 @@ function computeExtents(entities: DxfEntity[]): { min: DxfPoint; max: DxfPoint }
   return { min: { x: minX, y: minY }, max: { x: maxX, y: maxY } };
 }
 
+/**
+ * The arrowhead blocks a DIMSTYLE points at. AutoCAD keeps one block per form
+ * and refers to it by handle (group 342); the block holds the mark at unit
+ * size, scaled by DIMASZ when it is drawn. Names follow AutoCAD's own so a
+ * file written here opens with the same heads it had.
+ */
+/** The legacy DIMBLK value AutoCAD writes for "no arrowheads". */
+const ARROW_NONE_MARK = ".";
+
+const ARROW_BLOCK_NAMES: Record<Exclude<DxfArrowType, "none">, string> = {
+  tick: "_ArchTick",
+  arrow: "_ClosedFilled",
+  dot: "_Dot",
+  open: "_Open",
+  "closed-blank": "_ClosedBlank",
+};
+
+/** The arrowhead form a block name stands for, or undefined for a block that is not one. */
+export function arrowTypeOfBlockName(name: string): DxfArrowType | undefined {
+  const key = name.trim().toUpperCase();
+  // AutoCAD's legacy marker for "no arrowheads" is a single dot, not a block.
+  if (key === ARROW_NONE_MARK) return "none";
+  for (const [form, blockName] of Object.entries(ARROW_BLOCK_NAMES)) {
+    if (blockName.toUpperCase() === key) return form as DxfArrowType;
+  }
+  return undefined;
+}
+
+/** Geometry for one arrowhead block, drawn at unit size along +X from the tip at the origin. */
+function arrowBlockEntities(form: Exclude<DxfArrowType, "none">): DxfEntity[] {
+  switch (form) {
+    case "tick":
+      return [{ type: "LINE", layer: "0", start: { x: -0.5, y: 0.5 }, end: { x: 0.5, y: -0.5 } }];
+    case "arrow":
+      // The entity model has no filled triangle, so the block carries the
+      // outline; the filled look comes from the form the style points at, which
+      // this editor draws itself and AutoCAD draws from its own arrowhead.
+      return [{ type: "LWPOLYLINE", layer: "0", points: [{ x: 0, y: 0 }, { x: 1, y: 0.25 }, { x: 1, y: -0.25 }], closed: true }];
+    case "dot":
+      return [{ type: "CIRCLE", layer: "0", center: { x: 0.5, y: 0 }, radius: 0.25 }];
+    case "open":
+      return [
+        { type: "LINE", layer: "0", start: { x: 0, y: 0 }, end: { x: 1, y: 0.25 } },
+        { type: "LINE", layer: "0", start: { x: 0, y: 0 }, end: { x: 1, y: -0.25 } },
+      ];
+    case "closed-blank":
+      return [{ type: "LWPOLYLINE", layer: "0", points: [{ x: 0, y: 0 }, { x: 1, y: 0.25 }, { x: 1, y: -0.25 }], closed: true }];
+  }
+}
+
+/** The arrowhead forms the styles in this file need blocks for. */
+function usedArrowForms(styles: Record<string, DxfDimStyle> | undefined): Array<Exclude<DxfArrowType, "none">> {
+  const forms = new Set<Exclude<DxfArrowType, "none">>();
+  for (const st of Object.values(styles ?? {})) {
+    const form = st.arrowType;
+    if (form && form !== "none") forms.add(form);
+  }
+  return (Object.keys(ARROW_BLOCK_NAMES) as Array<Exclude<DxfArrowType, "none">>).filter((f) => forms.has(f));
+}
+
 /** DIMSTYLE table (DXF reference groups): the styles a DIMENSION entity's group 3 can name. */
-function dimstyleTable(styles: Record<string, DxfDimStyle>): string {
+function dimstyleTable(styles: Record<string, DxfDimStyle>, arrowHandles: Map<string, string> = new Map()): string {
   const names = Object.keys(styles);
   let s = "";
   s += pair(0, "TABLE");
@@ -807,6 +875,15 @@ function dimstyleTable(styles: Record<string, DxfDimStyle>): string {
     if (st.decimals != null) s += pair(271, st.decimals);
     if (st.linearFactor != null) s += pair(144, st.linearFactor);
     if (st.postFix != null) s += pair(3, st.postFix);
+    // DIMBLK: the arrowhead block's name (group 5, older readers) and its
+    // block-record handle (group 342, what AutoCAD itself reads).
+    if (st.arrowType === "none") s += pair(5, ARROW_NONE_MARK);
+    else if (st.arrowType) {
+      const blockName = ARROW_BLOCK_NAMES[st.arrowType];
+      s += pair(5, blockName);
+      const handle = arrowHandles.get(blockName);
+      if (handle) s += pair(342, handle);
+    }
     // DIMALT: 143 is the alternate multiplier (144 above is the primary one),
     // 171 its decimals, 4 its suffix and 273 the decimal format.
     const alternate = readDxfDimAlternate(st);
@@ -1015,8 +1092,15 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
   // The style names a DIMENSION's group 3 can reference; only written when
   // the file actually carries dimensions, so dimension-free saves are
   // byte-identical to before.
-  if (dims.length && doc.dimStyleTable && Object.keys(doc.dimStyleTable).length) s += dimstyleTable(doc.dimStyleTable);
-  if (userBlocks.length || dimBlocks.length || paperRecords.length) s += blockRecordTable([...userBlocks, ...dimBlocks], paperRecords);
+  const arrowForms = dims.length ? usedArrowForms(doc.dimStyleTable) : [];
+  const arrowBlockNames = arrowForms.map((f) => ARROW_BLOCK_NAMES[f]);
+  // Handles are reserved here, before the DIMSTYLE table is written, so the
+  // table can point at a block record that the table further down defines.
+  const arrowHandles = new Map<string, string>();
+  for (const name of arrowBlockNames) arrowHandles.set(name, nextHandle());
+  if (dims.length && doc.dimStyleTable && Object.keys(doc.dimStyleTable).length) s += dimstyleTable(doc.dimStyleTable, arrowHandles);
+  if (userBlocks.length || dimBlocks.length || paperRecords.length || arrowBlockNames.length)
+    s += blockRecordTable([...userBlocks, ...dimBlocks], paperRecords, arrowBlockNames, arrowHandles);
   s += pair(0, "ENDSEC");
 
   // BLOCKS: native block definitions, then every extra sheet (all layouts are
@@ -1024,7 +1108,7 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
   // complete structure; the first sheet still lives in ENTITIES, as before).
   const extraSheets = layouts.slice(1);
   const xrefDecls = (doc.xrefs ?? []).filter((x) => !userBlocks.some((b) => b.name === x.name));
-  if (extraSheets.length || userBlocks.length || xrefDecls.length || dimBlocks.length) {
+  if (extraSheets.length || userBlocks.length || xrefDecls.length || dimBlocks.length || arrowBlockNames.length) {
     s += pair(0, "SECTION");
     s += pair(2, "BLOCKS");
     // External references: an empty block flagged 4 (xref) / 12 (overlay) carrying the stored path (group 1).
@@ -1058,6 +1142,16 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
     // 4-case probe in the A19 suite notes) — the paper blocks come first so
     // the converter maps them while still in legacy-block mode.
     for (const b of dimBlocks) s += writeBlockDef(b, styles.nameFor, (opts.hatches ?? "hatch") === "hatch");
+    // Arrowhead blocks last: conformant definitions after the legacy paper
+    // blocks, for the same converter reason the dimension blocks come here.
+    for (const form of arrowForms) {
+      const name = ARROW_BLOCK_NAMES[form];
+      s += pair(0, "BLOCK") + pair(5, nextHandle()) + pair(100, "AcDbEntity") + pair(8, "0");
+      s += pair(100, "AcDbBlockBegin") + pair(2, name) + pair(70, 1);
+      s += pair(10, 0) + pair(20, 0) + pair(30, 0) + pair(3, name) + pair(1, "");
+      for (const e of arrowBlockEntities(form)) s += writeEntity(e, styles.nameFor, (opts.hatches ?? "hatch") === "hatch");
+      s += pair(0, "ENDBLK") + pair(5, nextHandle()) + pair(100, "AcDbEntity") + pair(8, "0") + pair(100, "AcDbBlockEnd");
+    }
     s += pair(0, "ENDSEC");
   }
 

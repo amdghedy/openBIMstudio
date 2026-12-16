@@ -487,6 +487,9 @@ export interface DxfTextStyle {
 }
 
 /** A DIMSTYLE-table record (dimension style) as read from the file — the values needed to draw dimensions natively. */
+/** Arrowhead form a DIMSTYLE carries (DIMBLK). "none" draws no arrowheads. */
+export type DxfArrowType = "tick" | "arrow" | "dot" | "open" | "closed-blank" | "none";
+
 export interface DxfDimStyle {
   /** DIMSCALE (group 40) — overall scale applied to every size. */
   scale?: number;
@@ -506,6 +509,12 @@ export interface DxfDimStyle {
   postFix?: string;
   /** DIMLFAC (group 144) — linear measurement scale factor. DIMALTF owns group 143; see dxf-dimstyle-alternate.ts. */
   linearFactor?: number;
+  /**
+   * DIMBLK arrowhead form. Written as the handle of an arrowhead block in the
+   * BLOCKS section (group 342, the modern form AutoCAD reads) plus the block
+   * name in group 5 for older readers. Absent = the historical tick.
+   */
+  arrowType?: DxfArrowType;
 }
 
 export interface DxfDocument {
