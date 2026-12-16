@@ -44,7 +44,6 @@ const packs = { pack1, pack3, pack4, pack5, pack6, pack7 };
 const REMOVED = [
   "rg-filled",        // pack-7: fixed rect to unread localStorage
   "rg-matchline",     // pack-5: object never added to scene
-  "rg-details",       // pack-6: seed catalog to unread localStorage
   "rg-filter-doors",  // pack-4: dead legacy filter store
   "rg-grid-bubbles",  // pack-4: undrawn records, duplicates each run
   "rg-lw-print",      // pack-4: line-weight store no renderer reads

@@ -446,7 +446,7 @@
     "test:escape-all": "node tests/escape-all.test.cjs",
     "test:multi-move-copy": "node tests/multi-move-copy.test.cjs",
     "test:layer-lock-enforcement": "node tests/layer-lock-enforcement.test.cjs",
-    "test:dimension-writer": "node tests/dimension-writer.test.cjs", "test:dimblk-roundtrip": "node tests/dimblk-roundtrip.test.cjs",
+    "test:dimension-writer": "node tests/dimension-writer.test.cjs", "test:dimblk-roundtrip": "node tests/dimblk-roundtrip.test.cjs", "test:dimension-writer": "node tests/dimension-writer.test.cjs", "test:detail-catalog": "node tests/detail-catalog.test.cjs",
     "test:grid-snap": "node tests/grid-snap.test.cjs",
     "test:fillet-chamfer": "node tests/fillet-chamfer.test.cjs",
     "test:cad-snap-override": "node tests/cad-snap-override.test.cjs",

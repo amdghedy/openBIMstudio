@@ -4082,6 +4082,15 @@
       "verifiedScenarios": []
     },
     {
+      "id": "rg-details",
+      "name": "Details: seed catalog",
+      "discipline": "Documentation",
+      "module": "src/modules/bim-gaps/critical-workflow-pack.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
       "id": "rg-diag",
       "name": "Diagnostics: health report",
       "discipline": "QA",

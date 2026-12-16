@@ -153,7 +153,9 @@ const pack = mod.exports;
 t("setup registers exactly 10 commands into the palette registry", () => {
   assert(typeof pack.setupCriticalWorkflowPack === "function", "setup export missing");
   pack.setupCriticalWorkflowPack();
-  assert(registered.length === 10, `expected 10 commands, got ${registered.length}`);
+  // 11 since the detail catalogue row returned with a real implementation
+  // (it places the built-in detail components as drawing geometry).
+  assert(registered.length === 11, `expected 11 commands, got ${registered.length}`);
   const ids = registered.map((c) => c.id);
   for (const want of ["rg-autotag", "rg-door-sch", "rg-win-sch", "rg-wall-sch", "rg-sheet-pack",
     "rg-views-pack", "rg-takeoff", "rg-cols-grid", "rg-matchprop", "rg-space"]) {

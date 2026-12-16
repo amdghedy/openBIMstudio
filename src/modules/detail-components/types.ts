@@ -77,12 +77,13 @@ export const BUILTIN_COMPONENTS: DetailComponent[] = [
     name: "Metal Deck Profile",
     category: "Decking",
     width: 300, height: 50,
+    // A trapezoidal deck, written out segment by segment: the previous builder
+    // expression produced nested arrays the geometry never read, so the
+    // component drew as a stub.
     lines: [
-      [0, 0, 75, 50, 150, 0, 225, 50, 300, 0].flatMap((v, i, a) =>
-        i > 0 && i % 2 === 0 ? [[a[i - 2], a[i - 1], v, a[i + 1]]] : []
-      ).flat() as any,
+      [0, 0, 75, 50], [75, 50, 150, 0], [150, 0, 225, 50], [225, 50, 300, 0],
       [0, 0, 300, 0],
-    ].flat() as any,
+    ],
   },
   {
     id: "anchor-bolt-16",
