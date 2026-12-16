@@ -94,6 +94,21 @@ export function planAngularDegrees(d: PlanDimRecord, elements: readonly any[]): 
 }
 
 /**
+ * Where a grid is now, by id.
+ *
+ * A dimension to a grid has to follow the grid: it is referenced by id, so
+ * moving the grid moves the dimension and renaming it changes nothing. The app
+ * injects this lookup once (the grids live in the authoring store, which this
+ * module must not import); a grid that is gone resolves to null and the
+ * dimension is reported as orphaned like any other lost reference.
+ */
+export type PlanGridLine = { start: readonly [number, number]; end: readonly [number, number] };
+let planGridLookup: ((id: string) => PlanGridLine | null) | null = null;
+export function setPlanGridLookup(fn: ((id: string) => PlanGridLine | null) | null): void {
+  planGridLookup = fn;
+}
+
+/**
  * Resolve a plan boundary reference against the authored elements.
  *
  * Shared with the sheet: the canvas and the sheet must resolve the same
@@ -104,6 +119,19 @@ export function resolvePlanRef(ref: PlanRefLike | undefined, elements: readonly 
   if (!ref) return null;
   if (ref.kind === "static-boundary" && ref.x != null && ref.z != null) {
     return { x: Number(ref.x), z: Number(ref.z) };
+  }
+  if (ref.kind === "grid-line") {
+    if (!ref.elementId || ref.x == null || ref.z == null || !planGridLookup) return null;
+    const g = planGridLookup(ref.elementId);
+    if (!g) return null;
+    // Project the picked point onto the grid as it is now: the dimension keeps
+    // measuring to the grid, not to where the grid used to be.
+    const [ax, az] = g.start;
+    const [bx, bz] = g.end;
+    const dx = bx - ax, dz = bz - az;
+    const L2 = dx * dx + dz * dz || 1;
+    const t = Math.max(0, Math.min(1, ((Number(ref.x) - ax) * dx + (Number(ref.z) - az) * dz) / L2));
+    return { x: ax + t * dx, z: az + t * dz };
   }
   if (!ref.elementId) return null;
   if (ref.kind === "polygon-vertex" || ref.kind === "hosted") {

@@ -15,6 +15,9 @@ export interface PlanSegment {
   x2: number; z2: number;
   kind: PlanLineKind;
   source?: string;
+  /** Grid line segments carry the grid's id, so a dimension can reference the
+   *  grid itself and keep following it when the grid moves. */
+  gridId?: string;
   /** True when the source element's view VG marks its category halftone. */
   halftone?: boolean;
   /** View-graphics graphic overrides stamped from the element's category. */

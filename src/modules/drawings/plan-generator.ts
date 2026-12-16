@@ -393,7 +393,7 @@ export async function generatePlanView(
     const z1 = gr.start[1] - uz * pad;
     const x2 = gr.end[0] + ux * pad;
     const z2 = gr.end[1] + uz * pad;
-    pushSeg({ x1, z1, x2, z2, kind: "grid" });
+    pushSeg({ x1, z1, x2, z2, kind: "grid", gridId: gr.id });
   }
 
   // Grid heads: one bubble at each end of every grid line, labelled from the

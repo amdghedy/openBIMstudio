@@ -47,6 +47,17 @@ import { applyCropToPlanGeometry, resolvePlanCrop, rectToViewDefCrop, viewDefCro
 import { dropSegmentsInsideFills, fragmentCutFills, projectedBoundaryEdges } from "../modules/drawings/plan-fragment-fill";
 import { scopeBoxesForView } from "../modules/scope-box/scope-box";
 import { ctx } from "../core/context";
+
+// A dimension to a grid resolves against the live grid, which lives in the
+// authoring store: hand the geometry module a lookup once, through the same
+// dynamic import the rest of this panel uses, so a moved grid takes its
+// dimensions with it and a deleted one leaves them orphaned.
+void import("./authoring")
+  .then((m) => setPlanGridLookup((id) => {
+    const g = m.getGrids().find((x) => x.id === id);
+    return g ? { start: g.start, end: g.end } : null;
+  }))
+  .catch(() => { /* no grid store in this build: grid refs resolve to orphaned */ });
 import { getElementTriangles, getNoTriangleReason } from "../modules/clash/geometry";
 import { extractElementGeometry } from "../modules/native-twin/geometry-extract";
 import { probeElementTriangles, triangleSignature } from "../modules/drawings/plan-element-probe";
@@ -64,7 +75,7 @@ import {
   TAG_MODE_DEFS, type AnnotateTagMode, type ChainKind,
 } from "../modules/views/annotate-distinctions";
 import { dimLineEnds, distToSegment, moveDimLineTo } from "../modules/views/plan-dim-geometry";
-import { ORPHAN_DIM_COLOR, ORPHAN_DIM_TEXT, planAngularDegrees, planDimLineEnds, planDimOrphaned, planDimPoints, planRadialRadius, resolvePlanRef } from "../modules/views/plan-annotation-geometry";
+import { ORPHAN_DIM_COLOR, ORPHAN_DIM_TEXT, planAngularDegrees, planDimLineEnds, planDimOrphaned, planDimPoints, planRadialRadius, resolvePlanRef, setPlanGridLookup } from "../modules/views/plan-annotation-geometry";
 import { setPlanAnnotationProvider } from "../modules/views/plan-annotation-source";
 import {
   computePlanTempDims,
@@ -1048,7 +1059,8 @@ function getPlanSnapElements(): any[] {
       // resolve.
       const seen = new Map<string, number>();
       for (const seg of currentPlan.segments) {
-        if (seg.kind === "grid") continue;
+        // A grid line is a boundary a dimension can measure to: the reference names
+      // the grid by id, so the dimension follows it when the grid moves.
         const src = seg.source ? String(seg.source) : "";
         const k = src ? (seen.get(src) ?? 0) : 0;
         if (src) seen.set(src, k + 1);
@@ -1138,7 +1150,8 @@ function findDimensionBoundary(point: { x: number; z: number }) {
   }
   if (!best && currentPlan) {
     for (const seg of currentPlan.segments) {
-      if (seg.kind === "grid") continue;
+      // A grid line is a boundary a dimension can measure to: the reference names
+      // the grid by id, so the dimension follows it when the grid moves.
       const ax = seg.x1, az = seg.z1, bx = seg.x2, bz = seg.z2;
       const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1;
       let t = ((point.x - ax) * dx + (point.z - az) * dz) / L2;
@@ -1146,7 +1159,13 @@ function findDimensionBoundary(point: { x: number; z: number }) {
       const q = { x: ax + t * dx, z: az + t * dz };
       const d = Math.hypot(point.x - q.x, point.z - q.z);
       if (d <= tol && (!best || d < best.distance)) {
-        best = { point: q, distance: d, ref: { kind: "static-boundary", x: q.x, z: q.z } as any };
+        best = {
+          point: q,
+          distance: d,
+          ref: (seg.kind === "grid" && seg.gridId
+            ? { kind: "grid-line", elementId: seg.gridId, x: q.x, z: q.z }
+            : { kind: "static-boundary", x: q.x, z: q.z }) as any,
+        };
       }
     }
   }
@@ -1689,7 +1708,7 @@ let planWidth = 0.3;   // m — duct/wall thickness in plan
 let planHeight = 0.3;  // m — extrusion height
 let planElevOffset = 0; // m above level
 
-type PlanBoundaryKind = "linear-side" | "linear-cap" | "point-edge" | "point-corner" | "static-boundary" | "polygon-vertex" | "hosted";
+type PlanBoundaryKind = "linear-side" | "linear-cap" | "point-edge" | "point-corner" | "static-boundary" | "polygon-vertex" | "hosted" | "grid-line";
 
 export interface PlanDimensionRef {
   elementId?: string;
