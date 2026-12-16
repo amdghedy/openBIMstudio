@@ -4,9 +4,9 @@ import type { DxfDimStyle } from "./dxf-types";
  * DIMALT — the alternate measurement drawn next to the primary one.
  *
  * Autodesk's DIMALTU picks the alternate *format* (scientific, decimal,
- * engineering, architectural, fractional); this editor renders the decimal
- * form only, so a style carrying another format is read without turning the
- * alternate reading on rather than shown in the wrong notation.
+ * engineering, architectural, fractional, or the Windows desktop form); this
+ * editor draws the first five, so a style asking for the desktop form is read
+ * without turning the alternate reading on rather than shown as plain decimal.
  */
 export interface DimAlternate {
   /** DIMALT (group 170) — display the alternate reading. */
@@ -17,6 +17,12 @@ export interface DimAlternate {
   precision: number;
   /** DIMAPOST suffix (group 4), drawn inside the brackets, e.g. " in". */
   suffix: string;
+  /** DIMALTU (group 273) — the alternate number format; unset reads as decimal. */
+  format?: "scientific" | "decimal" | "engineering" | "architectural" | "fractional";
+  /** DIMALTZ (group 285) — 4 both, 8 leading, 12 trailing zero suppression. */
+  zeroSuppress?: number;
+  /** DIMALTRND (group 148) — round the alternate value to this multiple. */
+  rounding?: number;
 }
 
 /** Native DXF metadata stays outside the serialized project object. */
@@ -31,8 +37,24 @@ export function writeDxfDimAlternate(style: DxfDimStyle, settings: DimAlternate)
   alternates.set(style, { ...settings });
 }
 
-/** The DIMALTU decimal format; the only alternate format this editor renders. */
-export const DIMALTU_DECIMAL = 2;
+/** DIMALTU's initial value: plain decimal. */
+export const DIMALTU_DEFAULT = 2;
+
+/** The DIMALTU codes this editor draws. 8 (Windows desktop) is not carried. */
+export const DIMALTU_CODES: Record<NonNullable<DimAlternate["format"]>, number> = {
+  scientific: 1, decimal: 2, engineering: 3, architectural: 4, fractional: 5,
+};
+
+/** A DIMALTU code → the format to draw; undefined when it is not one we carry. */
+export function dimAltFormatFromCode(code: number): DimAlternate["format"] | undefined {
+  // 6 and 7 are the unstacked architectural / fractional forms; this editor
+  // draws the stacked fraction, so both map onto it.
+  const table: Record<number, NonNullable<DimAlternate["format"]>> = {
+    1: "scientific", 2: "decimal", 3: "engineering", 4: "architectural", 5: "fractional",
+    6: "architectural", 7: "fractional",
+  };
+  return table[Math.round(code)];
+}
 
 /**
  * DIMAPOST reads "prefix[]suffix" — the text before the brackets is a prefix

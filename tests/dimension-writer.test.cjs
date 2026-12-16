@@ -260,14 +260,14 @@ try {
     assert.strictEqual(recNum(rec, 273), 2, "DIMALTU is the decimal format");
     const reopened = parseDxf(text).dimStyleTable["ISO-25"];
     assert.strictEqual(reopened.linearFactor, 1.25, "the primary factor survives the pair");
-    assert.deepStrictEqual(readDxfDimAlternate(reopened), { enabled: true, factor: 25.4, precision: 2, suffix: " mm" });
+    assert.deepStrictEqual(readDxfDimAlternate(reopened), { enabled: true, factor: 25.4, precision: 2, suffix: " mm", format: "decimal" });
   });
 
   t("an alternate reading saved off reopens off, settings intact", () => {
     const altStyle = {};
     writeDxfDimAlternate(altStyle, { enabled: false, factor: 0.0393700787, precision: 3, suffix: " in" });
     const reopened = parseDxf(writeDxf({ ...doc, dimStyleTable: { "ISO-25": altStyle } })).dimStyleTable["ISO-25"];
-    assert.deepStrictEqual(readDxfDimAlternate(reopened), { enabled: false, factor: 0.0393700787, precision: 3, suffix: " in" });
+    assert.deepStrictEqual(readDxfDimAlternate(reopened), { enabled: false, factor: 0.0393700787, precision: 3, suffix: " in", format: "decimal" });
     assert.strictEqual(reopened.linearFactor, undefined, "turning the alternate reading off says nothing about DIMLFAC");
   });
 
@@ -285,9 +285,9 @@ try {
     writeDxfDimAlternate(altStyle, { enabled: true, factor: 25.4, precision: 2, suffix: " mm" });
     const rs = recordsOf(writeDxf({ ...doc, dimStyleTable: { "ISO-25": altStyle } }));
     const rec = rs.find((r) => r.type === "DIMSTYLE");
-    rec.pairs = rec.pairs.map(([k, v]) => (k === "273" ? ["273", "4"] : [k, v]));
+    rec.pairs = rec.pairs.map(([k, v]) => (k === "273" ? ["273", "8"] : [k, v]));
     assert.strictEqual(readDxfDimAlternate(parseDxf(encodeRecords(rs)).dimStyleTable["ISO-25"]), undefined,
-      "an architectural alternate format is not rendered as decimal");
+      "the Windows desktop alternate format is not rendered as decimal");
   });
 
   t("DIMAPOST yields a suffix only from its bracketed form", () => {
@@ -297,6 +297,27 @@ try {
     assert.strictEqual(alternateSuffixFromPost("."), "", "a single period clears it");
     assert.strictEqual(alternateSuffixFromPost(undefined), "");
     assert.strictEqual(alternatePostFor(" in"), "[] in");
+  });
+
+  t("DIMALTU, DIMALTZ and DIMALTRND round-trip and the desktop format is refused", () => {
+    const altStyle = {};
+    writeDxfDimAlternate(altStyle, { enabled: true, factor: 1, precision: 3, suffix: "", format: "architectural", zeroSuppress: 8, rounding: 0.25 });
+    const text = writeDxf({ ...doc, dimStyleTable: { "ISO-25": altStyle } });
+    const rec = recordsOf(text).find((r) => r.type === "DIMSTYLE");
+    assert.strictEqual(recNum(rec, 273), 4, "architectural writes DIMALTU 4");
+    assert.strictEqual(recNum(rec, 285), 8, "DIMALTZ is written");
+    assert.strictEqual(recNum(rec, 148), 0.25, "DIMALTRND is written");
+    const reopened = readDxfDimAlternate(parseDxf(text).dimStyleTable["ISO-25"]);
+    assert.deepStrictEqual(reopened, { enabled: true, factor: 1, precision: 3, suffix: "", format: "architectural", zeroSuppress: 8, rounding: 0.25 });
+    // The Windows desktop format (8) is not one this editor draws.
+    const rs = recordsOf(text);
+    const alt = rs.find((r) => r.type === "DIMSTYLE");
+    alt.pairs = alt.pairs.map(([k, v]) => (k === "273" ? ["273", "8"] : [k, v]));
+    assert.strictEqual(readDxfDimAlternate(parseDxf(encodeRecords(rs)).dimStyleTable["ISO-25"]), undefined,
+      "a format we cannot draw is not read as decimal");
+    // The unstacked codes map onto the stacked fraction this editor draws.
+    alt.pairs = alt.pairs.map(([k, v]) => (k === "273" ? ["273", "7"] : [k, v]));
+    assert.strictEqual(readDxfDimAlternate(parseDxf(encodeRecords(rs)).dimStyleTable["ISO-25"]).format, "fractional");
   });
 
   t("viewer shows the alternate reading and saves it with the style (source markers)", () => {
