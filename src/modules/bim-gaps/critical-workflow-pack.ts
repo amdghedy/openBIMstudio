@@ -441,7 +441,8 @@ export function setupCriticalWorkflowPack(): void {
     ["rg-details", "Details: seed catalog", "Documentation", () => {
       const ran = (ctx.features as Any)?.cadRun?.("DETAILCATALOG");
       if (!ran) notify("warn", "Details: open the Drawing Editor, then run this again");
-// Grid bubbles: every grid end gets a labelled bubble on the annotation
+    }],
+    // Grid bubbles: every grid end gets a labelled bubble on the annotation
     // layer (see grid-bubbles/types.ts), and this row is the show/hide flag —
     // it ensures the records idempotently, flips them, and repaints the plan.
     ["rg-grid-bubbles", "Grid bubbles: show/hide", "Documentation", () => {
@@ -452,7 +453,8 @@ export function setupCriticalWorkflowPack(): void {
       (ctx.features as Any)?.planView?.regenerate?.();
       notify("success", r.shown
         ? `Grid bubbles: ${r.visible} shown`
-        : `Grid bubbles: hidden (${r.total})`);    }],
+        : `Grid bubbles: hidden (${r.total})`);
+    }],
   ];
 
   // Register into the real command palette (the legacy window registry and the
