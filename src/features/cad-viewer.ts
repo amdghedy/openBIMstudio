@@ -355,6 +355,9 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "LIMITS", aliases: [], description: "Set/report the drawing limits rectangle (LIMITS 0,0 420,297)" },
   { name: "QDIM", aliases: [], description: "Quick dimension: aligned dimensions on every selected LINE" },
   { name: "UCSVIEW", aliases: ["UCSV"], description: "Toggle UCS display — ON applies the drawing's saved view rotation (like AutoCAD), OFF shows raw world coordinates" },
+  { name: "VIEWS", aliases: ["VIEWLIST"], description: "List the named views stored in the drawing (VIEW table)" },
+  { name: "VIEW", aliases: [], description: "Restore a named view from the drawing (VIEW <name>), or list them (VIEW)" },
+  { name: "UCS", aliases: [], description: "Report the drawing's own UCS (name, origin, axes); world when the file stores none" },
   { name: "DUCS", aliases: ["F6"], description: "Toggle Dynamic UCS (F6) — the UCS follows the plane of the entity under the cursor; in this 2D viewer the switch is live and persisted, the 3D face alignment has no 3D surface to act on" },
   { name: "DIMSPACE", aliases: [], description: "Even spacing between selected linear/aligned dimensions (DIMSPACE <gap> or DIMSPACE AUTO)" },
   { name: "DIMBREAK", aliases: [], description: "Break dimension lines where selected geometry crosses them" },
@@ -2043,6 +2046,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   // world coordinates. Persisted. (Command UCSVIEW; the UCS command itself
   // places a UCS origin and is untouched.)
   let ucsActive = true;
+  /**
+   * The drawing's own UCS, as stored in the file ($UCSNAME/$UCSORG/$UCSXDIR).
+   * Native CAD keeps geometry in WCS and uses the UCS for the icon, the
+   * crosshair and typed coordinates; here it drives the coordinate readout so
+   * a point typed off the screen matches what the native app would show.
+   */
+  let docUcs: NonNullable<DxfDocument["ucs"]> | null = null;
   try {
     const ucsSaved = localStorage.getItem("obs.cad.ucs");
     if (ucsSaved != null) ucsActive = ucsSaved === "1";
@@ -2106,6 +2116,48 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     logCmd(on
       ? savedTwist ? `UCS display: ON — saved view rotation of ${savedTwist.toFixed(1)}° applied (as the native app shows this drawing)` : "UCS display: ON — this drawing has no saved view rotation"
       : savedTwist ? `UCS display: OFF — raw world coordinates shown; the ${savedTwist.toFixed(1)}° saved rotation is not applied` : "UCS display: OFF — raw world coordinates");
+  }
+
+  /** Report the drawing's own UCS (command UCS). */
+  function ucsCmd(): void {
+    if (!docUcs) { logCmd("UCS: world — this drawing stores no other coordinate system."); return; }
+    const deg = (Math.atan2(docUcs.xAxis.y, docUcs.xAxis.x) * 180) / Math.PI;
+    const nm = docUcs.name ? `"${docUcs.name}"` : "(unnamed)";
+    const moved = Math.abs(docUcs.origin.x) > 1e-9 || Math.abs(docUcs.origin.y) > 1e-9;
+    logCmd(`UCS: ${nm} — origin ${docUcs.origin.x}, ${docUcs.origin.y}${moved ? "" : " (at world 0,0)"}, X axis ${deg.toFixed(2)}° from world X. The status bar reads coordinates in this UCS; geometry stays in world coordinates, as the native app stores it.`);
+  }
+
+  /** The named views stored in the drawing file (VIEW table). */
+  function fileNamedViews(): NonNullable<DxfDocument["namedViews"]> {
+    return doc?.namedViews ?? [];
+  }
+
+  /** List the drawing's named views (commands VIEWS / VIEW with no name). */
+  function listNamedViews(): void {
+    const list = fileNamedViews();
+    if (!list.length) { logCmd("VIEWS: this drawing stores no named views."); return; }
+    logCmd(`VIEWS: ${list.length} named view${list.length === 1 ? "" : "s"} in the drawing — ${list.map((v) => v.name).join(", ")}. Run VIEW <name> to restore one.`);
+  }
+
+  /** VIEW <name>: restore a named view stored in the drawing. */
+  function viewCmd(args: string[]): void {
+    const list = fileNamedViews();
+    if (!list.length) { logCmd("VIEW: this drawing stores no named views."); return; }
+    const want = args.join(" ").trim();
+    if (!want) { listNamedViews(); return; }
+    if (layoutI >= 0) { logCmd(`VIEW: "${want}" is a model-space view — switch to the Model tab to restore it.`); return; }
+    const nv = list.find((v) => v.name.toUpperCase() === want.toUpperCase())
+      ?? list.find((v) => v.name.toUpperCase().startsWith(want.toUpperCase()));
+    if (!nv) { logCmd(`VIEW: no named view "${want}". The drawing has: ${list.map((v) => v.name).join(", ")}.`); return; }
+    const restored = M.savedViewToView(
+      { cx: nv.center.x, cy: nv.center.y, height: nv.height, ...(nv.twist ? { twist: nv.twist } : {}) },
+      modelBounds, view.w, view.h, ucsActive,
+    );
+    if (!restored) { logCmd(`VIEW: "${nv.name}" could not be restored — its stored extent is not usable.`); return; }
+    view = restored;
+    draw();
+    updateStatus();
+    logCmd(`VIEW: restored the drawing's named view "${nv.name}".`);
   } // Lineweight display
   let showGrid = true;
   // 2D-2: the drafting aids are shared state (cad-drafting-aids.ts) — the
@@ -8434,6 +8486,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     try {
       const r = await readCadFile(file, { nativeBlocks: nativeBlocksOn() });
       doc = r.doc;
+      // The drawing's own UCS travels with the file: the readout follows it.
+      docUcs = doc.ucs ?? null;
+      if (docUcs) ucsCmd();
+      if (doc.namedViews?.length) listNamedViews();
       if (doc.blocks) bindDocumentBlocks(doc);
       name = file.name;
       publishCadDoc();
@@ -13276,8 +13332,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     let xy = "0.0000, 0.0000, 0.0000";
 
     if (c && doc) {
-      const ax = M.convertLength(c.x * scaleCal, doc.units, du);
-      const ay = M.convertLength(c.y * scaleCal, doc.units, du);
+      // Report the point in the drawing's own UCS when the file stores one:
+      // geometry stays in world coordinates, the readout follows the UCS the
+      // way the native app's coordinate display does.
+      const inUcs = docUcs ? M.worldToUcs({ x: c.x, y: c.y }, docUcs) : c;
+      const px = inUcs.x, py = inUcs.y;
+      const ax = M.convertLength(px * scaleCal, doc.units, du);
+      const ay = M.convertLength(py * scaleCal, doc.units, du);
       xy = `${ax.toFixed(coordDigits)}, ${ay.toFixed(coordDigits)}, 0.0000`;
     }
 
@@ -14959,6 +15020,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       return;
     }
     if (cmd === "UCSVIEW" || cmd === "UCSV") { setUcs(!ucsActive); return; }
+    if (cmd === "UCS") { ucsCmd(); return; }
+    if (cmd === "VIEWS" || cmd === "VIEWLIST") { listNamedViews(); return; }
+    if (cmd === "VIEW") { viewCmd(parts.slice(1)); return; }
     if (cmd === "NEW") { newDrawing(); return; }
     if (cmd === "GROUP") { groupCmd(parts.slice(1)); return; }
     if (cmd === "PICKSTYLE") {

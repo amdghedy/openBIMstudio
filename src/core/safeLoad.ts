@@ -597,6 +597,19 @@ export const DxfDocumentSchema = z.object({
     height: finiteNumber,
     twist: finiteNumber.optional(),
   }).optional(),
+  ucs: z.object({
+    name: z.string().max(256).optional(),
+    origin: dxfPointSchema,
+    xAxis: dxfPointSchema,
+    yAxis: dxfPointSchema,
+  }).optional(),
+  namedViews: z.array(z.object({
+    name: z.string().min(1).max(256),
+    center: dxfPointSchema,
+    height: finiteNumber,
+    width: finiteNumber.optional(),
+    twist: finiteNumber.optional(),
+  })).max(10000).optional(),
   skipped: z.record(z.string(), z.number().int().nonnegative()).optional(),
 });
 
