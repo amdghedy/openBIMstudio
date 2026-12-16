@@ -66,7 +66,7 @@ function render(): void {
     ? list.map((k) => {
         const on = chosen && chosen.code === k.code;
         return `<button type="button" class="obs-kn-row${on ? " is-on" : ""}" data-code="${esc(k.code)}"` +
-          ` style="display:block;width:100%;text-align:left;padding:5px 8px;margin:0 0 3px;border-radius:5px;` +
+          ` style="display:block;width:100%;text-align:start;padding:5px 8px;margin:0 0 3px;border-radius:5px;` +
           `border:1px solid ${on ? "#38bdf8" : "#334155"};background:${on ? "#0b3a52" : "#0f172a"};color:#e2e8f0;` +
           `cursor:pointer;font:12px/1.3 system-ui,sans-serif;">` +
           `<span style="color:#7dd3fc">${esc(k.code)}</span> ${esc(k.title)}</button>`;
