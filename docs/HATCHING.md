@@ -61,6 +61,26 @@ when the pick landed inside a closed object nested in the boundary. Clicking
 inside an island hole passes through to whatever is under it instead of
 selecting the hatch, because the fill is even-odd.
 
+## Gradients
+
+`GRADIENT` (alias `GD`) fills the same picked boundary with a colour ramp
+instead of a pattern:
+
+| Form | What it does |
+|------|--------------|
+| `GRADIENT <type> <colour> <colour> [angle]` | Sets the ramp and starts the pick. Types: `LINEAR`, `CYLINDER`, `INVCYLINDER`, `SPHERICAL`, `HEMISPHERICAL`. Colours take `#rrggbb`, `#rgb` or a name (red, blue, green, orange, teal, cyan, slate, white, black, sand, sky). |
+| `GRADIENT` | Reports the ramp the next pick will use. |
+| `HATCH <pattern>` | Goes back to a pattern fill; the two never mix silently. |
+
+The hatch it creates is a solid fill carrying the ramp in
+`DxfHatch.gradient`, which the DXF writer emits as the gradient block
+(groups 450, 451, 452, 453, 460, 461, 462, 463, 470 and 421) and the reader
+parses back, so a ramp survives our own files and a native one. LINEAR runs
+along the angle across the boundary's box, CYLINDER and INVCYLINDER mirror it
+about the centre, and SPHERICAL and HEMISPHERICAL are drawn radially from the
+box centre. CURVED is drawn as the linear ramp: that is what the name means
+in AutoCAD, a curved two-colour blend rather than a radial one.
+
 ## The pattern library
 
 `src/modules/drawings/hatch-patterns.ts` defines SOLID + 12 patterns as real

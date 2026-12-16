@@ -396,6 +396,7 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "ELLIPSE", aliases: ["EL"], description: "Create an ellipse from center and two axes" },
   { name: "DONUT", aliases: ["DO"], description: "Create a filled ring (donut) from center and radius" },
   { name: "POINT", aliases: ["PO"], description: "Place a point object" },
+  { name: "GRADIENT", aliases: ["GD"], description: "Gradient fill — GRADIENT <type> <colour> <colour> [angle] arms the hatch pick with a ramp: LINEAR, CYLINDER, INVCYLINDER, SPHERICAL or HEMISPHERICAL. GRADIENT alone reports the current ramp; HATCH <pattern> goes back to a pattern fill" },
   { name: "HATCH", aliases: ["H", "BHATCH"], description: "Hatch an enclosed area — pick a point and the boundary is detected, or pick a closed polyline; ANSI/ISO-style patterns with scale and angle. HATCH <pattern> [scale] [angle] presets, HATCH opens the pattern panel" },
   { name: "BOUNDARY", aliases: ["BPOLY"], description: "Pick a point inside an enclosed area — its outline is created as a closed polyline on the current layer, without fill" },
   { name: "HATCHEDIT", aliases: ["HE"], description: "Report the selected hatches and change nothing; HATCHEDIT <pattern> [scale] [angle] or HATCHEDIT APPLY sets them, HATCHEDIT REMOVE strips them" },
@@ -2136,7 +2137,14 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   let scaleCal = 1;
 
   /* ── HATCH 2.0 — pattern hatching, boundary detection, hatch panel ── */
-  interface HatchSettings { pattern: string; scale: number; angle: number; island: IslandStyle }
+  interface HatchSettings {
+    pattern: string;
+    scale: number;
+    angle: number;
+    island: IslandStyle;
+    /** When set, the pick fills with a ramp instead of a pattern. */
+    gradient?: { name: string; colors: [number, number]; angle: number };
+  }
   const HATCH_DEFAULTS_KEY = "obs.cad.hatchDefaults";
   function loadHatchDefaults(): HatchSettings {
     try {
@@ -2158,6 +2166,23 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   let hatchMode: "fill" | "boundary" = "fill";
   /** DxfHatch authored from the panel settings for one boundary loop (pattern space). */
   function authoredHatchFor(loops: DxfPoint[][], islandStyle?: IslandStyle): Extract<DxfEntity, { type: "LWPOLYLINE" }>["hatch"] {
+    const g = hatchDefaults.gradient;
+    if (g) {
+      return {
+        solid: true,
+        pattern: "SOLID",
+        loops,
+        gradient: {
+          name: g.name,
+          angle: (g.angle * Math.PI) / 180,
+          shift: 0,
+          single: false,
+          tint: 1,
+          stops: [{ pos: 0, rgb: g.colors[0] }, { pos: 1, rgb: g.colors[1] }],
+        },
+        ...(islandStyle && islandStyle !== "normal" ? { islandStyle } : {}),
+      };
+    }
     const solid = hatchDefaults.pattern === "SOLID";
     return {
       solid,
@@ -2174,7 +2199,29 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           }),
     };
   }
+  /** "#rrggbb" or a small named set; null when the token is neither. */
+  function parseGradientColor(raw?: string): number | null {
+    if (!raw) return null;
+    const named: Record<string, number> = {
+      red: 0xdc2626, blue: 0x1d4ed8, green: 0x16a34a, orange: 0xf59e0b, amber: 0xf59e0b,
+      teal: 0x0d9488, cyan: 0x0ea5e9, slate: 0x334155, grey: 0x6b7280, gray: 0x6b7280,
+      white: 0xffffff, black: 0x000000, sand: 0xd6c3a1, sky: 0x38bdf8,
+    };
+    const t = raw.trim().toLowerCase();
+    if (named[t] != null) return named[t];
+    const hex = /^#?([0-9a-f]{6})$/i.exec(t);
+    if (hex) return parseInt(hex[1], 16);
+    const short = /^#?([0-9a-f]{3})$/i.exec(t);
+    if (short) {
+      const [r, g, b] = short[1].split("");
+      return parseInt(`${r}${r}${g}${g}${b}${b}`, 16);
+    }
+    return null;
+  }
+  const gradientHex = (rgb: number): string => `#${(rgb >>> 0).toString(16).padStart(6, "0")}`;
   function hatchLabel(): string {
+    const g = hatchDefaults.gradient;
+    if (g) return `gradient ${g.name} ${gradientHex(g.colors[0])} → ${gradientHex(g.colors[1])} angle ${g.angle}°`;
     return hatchDefaults.pattern === "SOLID"
       ? "solid"
       : `${hatchDefaults.pattern} scale ${hatchDefaults.scale} angle ${hatchDefaults.angle}°`;
@@ -3394,7 +3441,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const bb = M.entityBBox(e), ramp = M.gradientRamp(h.gradient, bb);
       if (ramp) {
         const a = M.worldToScreen(v, ramp.x0, ramp.y0), b = M.worldToScreen(v, ramp.x1, ramp.y1);
-        const gr = c.createLinearGradient(a.x, a.y, b.x, b.y);
+        // Spherical and hemispherical ramps are radial about the hatch's box.
+        const gr = ramp.radial
+          ? c.createRadialGradient((a.x + b.x) / 2, (a.y + b.y) / 2, 0, (a.x + b.x) / 2, (a.y + b.y) / 2, Math.hypot(b.x - a.x, b.y - a.y) / 2)
+          : c.createLinearGradient(a.x, a.y, b.x, b.y);
         for (const st of ramp.stops) gr.addColorStop(Math.min(1, Math.max(0, st.o)), "#" + (st.rgb & 0xffffff).toString(16).padStart(6, "0"));
         c.fillStyle = gr;
       }
@@ -15124,6 +15174,41 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       setTool("point");
       return;
     }
+    if (cmd === "GRADIENT" || cmd === "GD") {
+      const gParts = arg.trim().split(/\s+/).filter(Boolean);
+      const types = ["LINEAR", "CYLINDER", "INVCYLINDER", "SPHERICAL", "HEMISPHERICAL"];
+      if (!gParts.length) {
+        const cur = hatchDefaults.gradient;
+        logCmd(
+          cur
+            ? `GRADIENT: ${cur.name} ${gradientHex(cur.colors[0])} → ${gradientHex(cur.colors[1])} angle ${cur.angle}° — pick inside an enclosed area, or pick a closed polyline.`
+            : `GRADIENT: no ramp set — GRADIENT <${types.join("|")}> <colour> <colour> [angle] arms one (colours as #rrggbb or a name).`,
+        );
+        return;
+      }
+      const type = gParts[0].toUpperCase();
+      if (!types.includes(type)) {
+        logCmd(`GRADIENT: unknown type "${gParts[0]}" — ${types.join(", ")}.`);
+        return;
+      }
+      const c1 = parseGradientColor(gParts[1]);
+      const c2 = parseGradientColor(gParts[2]);
+      if (c1 == null || c2 == null) {
+        logCmd("GRADIENT: give two colours, as #rrggbb or a name (red, blue, green, orange, teal, cyan, slate, white, black, sand, sky).");
+        return;
+      }
+      const gAngle = gParts[3] != null ? Number(gParts[3]) : 0;
+      if (!Number.isFinite(gAngle)) {
+        logCmd("GRADIENT: the angle must be a number in degrees.");
+        return;
+      }
+      hatchDefaults.gradient = { name: type, colors: [c1, c2], angle: gAngle };
+      saveHatchDefaults();
+      hatchMode = "fill";
+      setTool("hatch");
+      logCmd(`GRADIENT: ${type} ${gradientHex(c1)} → ${gradientHex(c2)} angle ${gAngle}° — pick inside an enclosed area, or pick a closed polyline.`);
+      return;
+    }
     if (cmd === "HATCH" || cmd === "H" || cmd === "BHATCH") {
       // Optional presets: HATCH <pattern> [scale] [angle] — agent/CLI friendly;
       // plain HATCH opens the pattern panel and starts the pick.
@@ -15159,6 +15244,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           return;
         }
         hatchDefaults.pattern = p;
+        // A pattern is not a ramp: choosing one goes back to pattern fill.
+        hatchDefaults.gradient = undefined;
         if (argParts[1] != null) {
           const s = Number(argParts[1]);
           if (!(s > 0)) {
@@ -19732,6 +19819,57 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     }
     paintIslands();
     body.appendChild(islandRow);
+
+    // Gradient fills: the five types the renderer draws, with the two colours
+    // and the angle. Clicking a type arms the pick with the ramp.
+    const gradWrap = document.createElement("div");
+    gradWrap.style.cssText = "display:flex;flex-direction:column;gap:6px;border-top:1px solid #2a2e3a;padding-top:8px";
+    const gradHead = document.createElement("div");
+    gradHead.textContent = "Gradient";
+    gradHead.style.cssText = "font-size:10px;color:#94a3b8";
+    gradWrap.appendChild(gradHead);
+    const gradRow = document.createElement("div");
+    gradRow.style.cssText = "display:flex;gap:6px";
+    const gradColors: [HTMLInputElement, HTMLInputElement] = [document.createElement("input"), document.createElement("input")];
+    for (const input of gradColors) {
+      input.type = "color";
+      input.value = "#1d4ed8";
+      input.style.cssText = "flex:1;height:24px;background:#12141b;border:1px solid #2a2e3a;border-radius:4px;padding:0";
+    }
+    gradColors[1].value = "#f59e0b";
+    const gradAngle = document.createElement("input");
+    gradAngle.type = "number";
+    gradAngle.value = "0";
+    gradAngle.step = "5";
+    gradAngle.title = "Gradient angle in degrees";
+    gradAngle.style.cssText = "width:64px;background:#12141b;color:#e8eaf0;border:1px solid #2a2e3a;border-radius:4px;padding:3px 5px;font:11px inherit";
+    const gradBtnRow = document.createElement("div");
+    gradBtnRow.style.cssText = "display:flex;gap:6px;flex-wrap:wrap";
+    const armGradient = (type: string): void => {
+      const c1 = parseGradientColor(gradColors[0].value) ?? 0x1d4ed8;
+      const c2 = parseGradientColor(gradColors[1].value) ?? 0xf59e0b;
+      const angle = Number(gradAngle.value) || 0;
+      hatchDefaults.gradient = { name: type, colors: [c1, c2], angle };
+      saveHatchDefaults();
+      hatchMode = "fill";
+      setTool("hatch");
+      status.textContent = `Gradient ${type} ${gradientHex(c1)} to ${gradientHex(c2)} at ${angle}deg - pick inside an enclosed area.`;
+    };
+    for (const type of ["LINEAR", "CYLINDER", "INVCYLINDER", "SPHERICAL", "HEMISPHERICAL"]) {
+      const b = document.createElement("button");
+      b.textContent = type === "INVCYLINDER" ? "INV CYL" : type === "HEMISPHERICAL" ? "HEMI" : type;
+      b.title = `Gradient fill, ${type.toLowerCase()}`;
+      b.setAttribute("data-gradient", type);
+      b.style.cssText = "flex:1;padding:5px 4px;border-radius:6px;cursor:pointer;font:10px inherit;font-weight:600;background:#232633;border:1px solid #2a2e3a;color:#e8eaf0";
+      b.onclick = () => armGradient(type);
+      gradBtnRow.appendChild(b);
+    }
+    gradRow.appendChild(gradColors[0]);
+    gradRow.appendChild(gradColors[1]);
+    gradRow.appendChild(gradAngle);
+    gradWrap.appendChild(gradRow);
+    gradWrap.appendChild(gradBtnRow);
+    body.appendChild(gradWrap);
 
     const mkBtn = (label: string, onClick: () => void, accent = false): HTMLButtonElement => {
       const b = document.createElement("button");
