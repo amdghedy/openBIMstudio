@@ -15,6 +15,19 @@ import { DEFAULT_DIM_STYLES } from "./annotations";
 import type { SceneEntity } from "./scene";
 import { paperToWorld } from "./scene";
 
+/**
+ * The ink a dimension prints in.
+ *
+ * A dimension style carries a screen colour (blue) so it stands out while you
+ * work. On a published sheet that colour is wrong: a dimension is
+ * documentation, and a thin blue line reads faint next to the walls and the
+ * grid at print size. Everything a dimension draws - extension lines, the
+ * dimension line, ticks, arrowheads and the measurement text - prints in the
+ * drawing's own annotation ink, the colour the plan's labels and notes already
+ * use (#334155). An orphaned dimension keeps its warning colour.
+ */
+export const DIMENSION_INK = "#334155";
+
 export interface ResolvedDimension {
   entities: SceneEntity[];
   text: string;
@@ -87,13 +100,13 @@ function resolveSpot(
 
   entities.push({
     kind: "circle", cx: p[0], cz: p[2], r: tickR,
-    stroke: { color: style.color, widthPt: 0.18, dash: null },
+    stroke: { color: DIMENSION_INK, widthPt: 0.18, dash: null },
   });
   entities.push({
     kind: "line",
     x1: p[0], z1: p[2],
     x2: p[0], z2: p[2] + leaderLen,
-    stroke: { color: style.color, widthPt: 0.18, dash: null },
+    stroke: { color: DIMENSION_INK, widthPt: 0.18, dash: null },
   });
 
   const text = dim.override
@@ -109,7 +122,7 @@ function resolveSpot(
     anchor: "middle",
     sizePt: style.textSizePt,
     rotation: 0,
-    color: style.color,
+    color: DIMENSION_INK,
   });
 
   return { entities, text, value: dim.kind === "spot-elevation" ? p[1] : 0, valid: true };
@@ -143,7 +156,7 @@ function resolveAngular(
     kind: "arc",
     cx: vx, cz: vz, r,
     a0: a1, a1: a2,
-    stroke: { color: style.color, widthPt: 0.2, dash: null },
+    stroke: { color: DIMENSION_INK, widthPt: 0.2, dash: null },
   };
   const text = dim.override ?? `${deg.toFixed(1)}\u00B0`;
   const mid = (a1 + a2) / 2;
@@ -156,7 +169,7 @@ function resolveAngular(
     anchor: "middle",
     sizePt: style.textSizePt,
     rotation: 0,
-    color: style.color,
+    color: DIMENSION_INK,
   };
 
   return { entities: [arcPath, textEntity], text, value: deg, valid: true };
@@ -177,7 +190,7 @@ function resolveRadial(
     kind: "line",
     x1: p1[0], z1: p1[2],
     x2: p2[0], z2: p2[2],
-    stroke: { color: style.color, widthPt: 0.2, dash: null },
+    stroke: { color: DIMENSION_INK, widthPt: 0.2, dash: null },
   }];
 
   const text = dim.override ?? (dim.kind === "radial"
@@ -193,7 +206,7 @@ function resolveRadial(
     anchor: "middle",
     sizePt: style.textSizePt,
     rotation: 0,
-    color: style.color,
+    color: DIMENSION_INK,
   });
 
   return { entities, text, value: r, valid: true };
@@ -238,7 +251,7 @@ function resolveLinear(
   const a1x = x2 + nx * off;
   const a1z = z2 + nz * off;
 
-  const stroke = { color: style.color, widthPt: 0.2, dash: null };
+  const stroke = { color: DIMENSION_INK, widthPt: 0.2, dash: null };
   const entities: SceneEntity[] = [];
 
   // Witness lines from each referenced point to the dim line
@@ -279,8 +292,8 @@ function resolveLinear(
         kind: "circle",
         cx: end.px, cz: end.pz,
         r: paperToWorld(1.2, viewScale),
-        stroke: { color: style.color, widthPt: 0.18, dash: null },
-        fill: { color: style.color, opacity: 1 },
+        stroke: { color: DIMENSION_INK, widthPt: 0.18, dash: null },
+        fill: { color: DIMENSION_INK, opacity: 1 },
       });
     } else if (style.tick === "arrow") {
       const size = tickLen;
@@ -292,8 +305,8 @@ function resolveLinear(
         kind: "polyline",
         points: [[end.px, end.pz], [b1x, b1z], [b2x, b2z]],
         closed: true,
-        stroke: { color: style.color, widthPt: 0.18, dash: null },
-        fill: { color: style.color, opacity: 1 },
+        stroke: { color: DIMENSION_INK, widthPt: 0.18, dash: null },
+        fill: { color: DIMENSION_INK, opacity: 1 },
       });
     } else {
       // diagonal (default)
@@ -305,7 +318,7 @@ function resolveLinear(
         kind: "line",
         x1: t1x, z1: t1z,
         x2: t2x, z2: t2z,
-        stroke: { color: style.color, widthPt: 0.25, dash: null },
+        stroke: { color: DIMENSION_INK, widthPt: 0.25, dash: null },
       });
     }
   }
@@ -320,7 +333,7 @@ function resolveLinear(
     anchor: "middle",
     sizePt: style.textSizePt,
     rotation: 0,
-    color: style.color,
+    color: DIMENSION_INK,
   });
 
   return { entities, text, value: L, valid: true };

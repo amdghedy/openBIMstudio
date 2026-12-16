@@ -288,7 +288,8 @@ t("dot tick: two filled circles at the dimension-line ends", () => {
   const centres = dots.map((c) => [c.cx, c.cz]).sort((a, b) => a[0] - b[0]);
   near(centres[0][0], 0); near(centres[0][1], off);
   near(centres[1][0], 6); near(centres[1][1], off);
-  assert.ok(dots.every((c) => c.fill && c.fill.color === "#1d4ed8"), "dots are filled with the style colour");
+  // Filled with the printed ink, not the style highlight: a sheet prints ink.
+  assert.ok(dots.every((c) => c.fill && c.fill.color === eng.DIMENSION_INK), "dots are filled with the printed ink");
 });
 t("arrow tick: two filled triangles, tips on the witness points", () => {
   const es = dimEnds({
@@ -302,7 +303,7 @@ t("arrow tick: two filled triangles, tips on the witness points", () => {
   const tips = arrows.map((a) => a.points[0]).sort((a, b) => a[0] - b[0]);
   near(tips[0][0], 0); near(tips[0][1], off);
   near(tips[1][0], 6); near(tips[1][1], off);
-  assert.ok(arrows.every((a) => a.closed && a.fill && a.fill.color === "#1d4ed8"), "arrows are closed and filled");
+  assert.ok(arrows.every((a) => a.closed && a.fill && a.fill.color === eng.DIMENSION_INK), "arrows are closed and filled with the printed ink");
   assert.ok(arrows.every((a) => a.points.length === 3), "arrow is a triangle");
 });
 
@@ -336,6 +337,50 @@ t("a dimension follows the element when it moves (no hidden enforcement)", () =>
   const r = resolveDimension(d, els, 100);
   near(r.value, 8);
   assert.notStrictEqual(r.text, "EQ");
+});
+
+// ── Printed ink (sheet/PDF colour) ─────────────────────────────────────
+// A dimension style's colour is a screen highlight. What a sheet prints is the
+// drawing's annotation ink, lines and text alike; a blue dimension reads faint
+// next to the walls at print size.
+t("every part of a dimension prints in the annotation ink, not the style highlight", () => {
+  const ink = eng.DIMENSION_INK;
+  assert.ok(ink, "DIMENSION_INK is exported");
+  const d = dim({
+    kind: "linear",
+    ref1: makeReference("element-endpoint", "wall-a", { endpointIndex: 0 }),
+    ref2: makeReference("element-endpoint", "wall-a", { endpointIndex: 1 }),
+  });
+  const r = resolveDimension(d, model(), 100);
+  assert.ok(r.valid && r.entities.length, "the dimension resolved");
+  const colours = [];
+  for (const e of r.entities) {
+    if (e.stroke) colours.push(e.stroke.color);
+    if (e.fill) colours.push(e.fill.color);
+    if (e.kind === "text") colours.push(e.color);
+  }
+  assert.ok(colours.length >= 3, "lines and text both carry a colour");
+  for (const c of colours) assert.strictEqual(c, ink, `printed colour ${c} is not the ink ${ink}`);
+  assert.ok(!colours.includes("#1d4ed8"), "the blue style highlight never reaches the print");
+});
+
+t("the measurement text prints in the ink as well as the lines", () => {
+  const d = dim({
+    kind: "linear",
+    ref1: makeReference("element-endpoint", "wall-a", { endpointIndex: 0 }),
+    ref2: makeReference("element-endpoint", "wall-a", { endpointIndex: 1 }),
+  });
+  const r = resolveDimension(d, model(), 100);
+  const texts = r.entities.filter((e) => e.kind === "text");
+  assert.ok(texts.length >= 1, "the dimension has a text entity");
+  for (const t of texts) assert.strictEqual(t.color, eng.DIMENSION_INK);
+});
+
+t("the ink is distinct from every style colour, so no style can bring the highlight back", () => {
+  const ink = eng.DIMENSION_INK;
+  for (const st of eng.DEFAULT_DIM_STYLES ?? []) {
+    assert.notStrictEqual(st.color, ink, `style ${st.id} uses the print ink as its highlight`);
+  }
 });
 
 console.log(`\nplan-dimensions-r17: ${pass} passed, ${fail} failed`);

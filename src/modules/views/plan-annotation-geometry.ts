@@ -13,6 +13,7 @@ import { dimLineEnds, type DimLike, type Pt } from "./plan-dim-geometry";
 import { paperMmToWorldForScale } from "./plan-view-controls";
 import { resolveElementRef } from "./element-snap-points";
 import type { SceneEntity } from "./scene";
+import { DIMENSION_INK } from "./dimension-engine";
 
 /** A plan dimension's stored boundary reference (structural form of the panel's type). */
 export interface PlanRefLike {
@@ -303,7 +304,8 @@ export function planAnnotationEntities(
     // a clean number: the sheet and the PDF built from it would otherwise state
     // a distance to a point where an element used to be.
     const orphaned = planDimOrphaned(d, elements);
-    const color = orphaned ? ORPHAN_DIM_COLOR : "#1d4ed8";
+    // Printed ink, not the style highlight: DIMENSION_INK is what a sheet prints.
+    const color = orphaned ? ORPHAN_DIM_COLOR : DIMENSION_INK;
     const dash = orphaned ? [2, 1] : null;
     const ends = planDimLineEnds(d, elements, viewScale);
     const { p1, p2 } = planDimPoints(d, elements);
