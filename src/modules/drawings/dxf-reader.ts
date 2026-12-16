@@ -297,6 +297,26 @@ export function parseHatch(P: Pair[]): DxfHatch | null {
     }
     if (fams.length) patternLines = fams;
   }
+  // Gradient fill (450 marks one). Without this our own gradient hatches came
+  // back as flat solids, and a native file's ramp was dropped on import.
+  let gradient: DxfHatch["gradient"];
+  if (tail.has(450) && tail.n(450) === 1) {
+    const name = (tail.s(463) ?? "LINEAR").trim().toUpperCase() || "LINEAR";
+    const rgbs = tail.all(421).map((v) => Math.round(num(v))).filter((v) => Number.isFinite(v) && v >= 0);
+    const count = Math.max(1, Math.min(8, tail.has(453) ? tail.n(453) : rgbs.length));
+    const used = rgbs.slice(0, count);
+    const stops = used.map((rgb, k) => ({ pos: used.length === 1 ? 0 : k / (used.length - 1), rgb }));
+    if (stops.length) {
+      gradient = {
+        name,
+        angle: tail.has(460) ? tail.n(460) : 0,
+        shift: tail.has(461) ? tail.n(461) : 0,
+        single: tail.n(451, 0) === 1,
+        tint: tail.has(462) ? tail.n(462, 1) : 1,
+        stops,
+      };
+    }
+  }
   const hatch: DxfHatch = {
     solid: solid || pattern?.toUpperCase() === "SOLID",
     pattern,
@@ -305,6 +325,7 @@ export function parseHatch(P: Pair[]): DxfHatch | null {
     loops,
     ...(tail.has(75) && tail.n(75) > 0 ? { islandStyle: tail.n(75) === 1 ? "outer" : "ignore" } : {}),
     ...(patternLines ? { patternLines, patternSpace: true } : {}),
+    ...(gradient ? { gradient } : {}),
   };
   return hatch;
 }
