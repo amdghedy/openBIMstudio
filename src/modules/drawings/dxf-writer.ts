@@ -346,6 +346,25 @@ function writeHatch(e: Extract<DxfEntity, { type: "LWPOLYLINE" }>): string {
     }
   }
   s += pair(47, 1);
+  // Gradient fill: without these a gradient hatch saved by us came back as a
+  // flat solid fill, which is a lie in the file. AutoCAD reads the ramp from
+  // 450 (gradient), 451 (single colour), 452, 453 (stop count), 460 (angle in
+  // radians), 461 (shift), 462 (tint), 463 (name), 470 (colour names) and 421
+  // (true colour per stop).
+  if (h.gradient) {
+    const g = h.gradient;
+    const stops = g.stops.slice().sort((a, b) => a.pos - b.pos);
+    s += pair(450, 1);
+    s += pair(451, g.single ? 1 : 0);
+    s += pair(452, 0);
+    s += pair(453, stops.length);
+    s += pair(460, g.angle);
+    s += pair(461, g.shift);
+    s += pair(462, g.tint);
+    s += pair(463, g.name.toUpperCase());
+    for (let k = 0; k < stops.length; k++) s += pair(470, "RGB");
+    for (const st of stops) s += pair(421, st.rgb >>> 0);
+  }
   s += pair(98, 0);
   return s;
 }
