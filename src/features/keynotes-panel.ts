@@ -21,6 +21,7 @@ import {
   type Keynote,
 } from "../modules/keynotes/types";
 import { keynoteLegendRows } from "../modules/keynotes/render";
+import { setToolKeynote } from "../modules/keynotes/tool-state";
 import { ctx } from "../core/context";
 import { uiAlert } from "../core/notify";
 
@@ -148,6 +149,7 @@ function render(): void {
         } catch { uiAlert("Could not export the legend CSV"); }
       }
       if (act === "place" && chosen) {
+        setToolKeynote(chosen.code);
         const planView = (ctx.features as unknown as Record<string, { setTool?: (t: string) => void }>).planView;
         planView?.setTool?.("keynote");
         uiAlert(`Click an element to attach keynote ${chosen.code}`);
