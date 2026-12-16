@@ -52,9 +52,12 @@ ok("Legends warns and does not open Schedules",
 ok("Dependent warns, no hard-coded primary-view-1",
   around('"Dependent", safe').includes("Dependent views are not available yet") &&
   !ribbon.includes("primary-view-1"));
-ok("Matchline warns, no fixed demo points",
-  around('"Matchline", safe').includes("Matchlines are not available yet") &&
-  !ribbon.includes("matchline?.build") &&
+// The matchline row is real now (a saved record with A/B labels drawn on the
+// plan and every sheet), so the ribbon button places one through the workflow
+// pack instead of warning - and still carries no fixed demo coordinates.
+ok("Matchline places a real one through the pack, no fixed demo points",
+  around('"Matchline", safe').includes("workflowPack?.createMatchline?.()") &&
+  !ribbon.includes("Matchlines are not available yet") &&
   !/\{ x: 10, z: 0 \}, \{ x: 12, z: 2 \}/.test(ribbon));
 for (const [label, msg] of [
   ['"Detail Comp…", safe', "Detail components cannot be placed yet"],

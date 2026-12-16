@@ -4,9 +4,8 @@
  * Regression tests for critical workflow packs 3–7
  * (src/modules/bim-gaps/critical-workflow-pack-{3,4,5,6,7}.ts — 41 commands;
  * Batch 0c removed 9 false-success commands: rg-keynotes, rg-filter-doors,
- * rg-lw-print, rg-matchline, rg-details, rg-gis-origin, rg-plugins,
- * rg-filled). rg-grid-bubbles has since returned with a real implementation
- * (see tests/grid-bubbles.test.ts).
+ * rg-lw-print, rg-details, rg-gis-origin, rg-plugins, rg-filled). rg-grid-bubbles
+ * and rg-matchline have since returned with real implementations.
  *
  * Why this file exists: packs 3–7 shipped their commands through a
  * window.dispatchEvent(new CustomEvent("obs-register-command", …)) channel
@@ -297,7 +296,8 @@ t("packs 3–7 register their commands into the real palette (9+7+9+7+9 = 41)", 
   }
   assert(registered.length === 41, `expected 41 commands, got ${registered.length}`);
   for (const gone of ["rg-keynotes", "rg-filter-doors", "rg-lw-print",
-    "rg-matchline", "rg-gis-origin", "rg-plugins", "rg-filled"]) {    assert(!registered.some((c) => c.id === gone), `${gone} must not register (Batch 0c)`);
+    "rg-gis-origin", "rg-plugins", "rg-filled"]) {
+    assert(!registered.some((c) => c.id === gone), `${gone} must not register (Batch 0c)`);
   }
   // Pin the duplicate removal: rg-isolate must not come back as an 11th
   // pack-3 row (it lives in bim-gaps-boot.ts).

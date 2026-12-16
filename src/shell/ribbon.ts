@@ -2558,8 +2558,10 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       b("system", "Create Filter", safe(() => openVg("filters"), "Create filter"),
         { title: "Create a view filter — opens Visibility/Graphics on the Filters tab, where filters are defined and applied" }),
       b("system", "Matchline", safe(() => {
-        toast("Matchlines are not available yet — nothing was created", "warn");
-      }, "Matchline"), { title: "Matchlines are not available yet" }),
+        // The same path the palette row takes: place a saved matchline across
+        // the model and let the plan repaint it.
+        (ctx.features as any).workflowPack?.createMatchline?.();
+      }, "Matchline"), { title: "Place a matchline across the plan (heavy dashed line with A/B labels)" }),
       sep(),
       groupLabel("Schedules"),
       b("schedules", "Element Schedule", () => (ctx.features as any).openSchedules?.(), { title: "View quantity takeoffs and schedules" }),

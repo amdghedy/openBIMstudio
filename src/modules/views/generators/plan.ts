@@ -20,6 +20,9 @@ import { planRegionCutPlaneAt, planRegionHighestCut } from "../../filled-regions
 import { designOptionsStore } from "../../design-options/design-options";
 import { GRID_BUBBLE_RADIUS_MM } from "../../grid-bubbles/types";
 
+/** Matchline stroke: the drawing-convention heavy dash, dark red-brown. */
+const MATCHLINE_COLOR = "#7c2d12";
+
 function stroke(color: string, widthPt: number, dash: number[] | null = null): StrokeStyle {
   return { color, widthPt, dash };
 }
@@ -257,6 +260,36 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
       rotation: t.rotation ?? 0,
       color,
     });
+  }
+
+  // Matchlines: a heavy dashed polyline with a label at each end, on the
+  // annotation layer (the one dimensions and tags use), paper-scaled so the
+  // dashes and the labels hold at any view scale. Not model linework.
+  for (const m of planView.matchlines ?? []) {
+    if (m.points.length < 2) continue;
+    const scale = Math.max(1, def.scale);
+    scene.layers.annotation.push({
+      kind: "polyline",
+      points: m.points.map((p) => [p.x, p.z] as [number, number]),
+      closed: false,
+      stroke: { color: MATCHLINE_COLOR, widthPt: 0.7, dash: [4, 1.5] },
+    });
+    const first = m.points[0];
+    const last = m.points[m.points.length - 1];
+    const dx = last.x - first.x, dz = last.z - first.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const ux = dx / len, uz = dz / len;
+    const off = paperToWorld(5, scale);
+    const ends: Array<[string, number, number]> = [
+      [m.leftLabel, first.x - ux * off, first.z - uz * off],
+      [m.rightLabel, last.x + ux * off, last.z + uz * off],
+    ];
+    for (const [label, x, z] of ends) {
+      scene.layers.annotation.push({
+        kind: "text", x, z, text: label, anchor: "middle", sizePt: 3, rotation: 0,
+        color: MATCHLINE_COLOR,
+      });
+    }
   }
 
   scene.generatedAt = Date.now();

@@ -148,6 +148,20 @@ Module._load = function (request, parent, isMain) {
       },
     };
   }
+  if (request === "../matchline/matchline-store") {
+    return {
+      matchlineAcrossModel: (els) => (els.length
+        ? { id: "ML-1", points: [{ x: -2, z: 3 }, { x: 12, z: 3 }], leftLabel: "A", rightLabel: "B", viewId: null, visible: true, elevation: 1 }
+        : null),
+      matchlineLength: (r) => {
+        let n = 0;
+        for (let i = 1; i < r.points.length; i += 1) {
+          n += Math.hypot(r.points[i].x - r.points[i - 1].x, r.points[i].z - r.points[i - 1].z);
+        }
+        return n;
+      },
+    };
+  }
   if (request === "../views/annotation-store") {
     return { notifyAnnotationChange: () => annotationNotices.push(true) };
   }
@@ -164,23 +178,19 @@ mod._compile(output, compiled);
 const pack = mod.exports;
 
 /* ── 1. Registration into the real command palette ──────────────────── */
-// 10 -> 11 on 2026-12-16: "Grid bubbles: show/hide" returned to pack 1 with a
-// real implementation (a labelled bubble at each grid end on the annotation
-// layer, a store the drawing reads, a working show/hide flag), so the count
-// and the id list grow with it.
-// 10 -> 12 on 2026-12-16: two Batch 0c rows came back with real
-// implementations - "Details: seed catalog" places the built-in detail
-// components as drawing geometry, and "Grid bubbles: show/hide" draws a
-// labelled head at every grid end on the annotation layer - so the count and
-// the id list grow with them.
-t("setup registers exactly 12 commands into the palette registry", () => {
+// 10 -> 13 on 2026-12-16: three Batch 0c rows came back with real
+// implementations - "Details: seed catalog" places drawing geometry,
+// "Grid bubbles: show/hide" draws a labelled head at every grid end on the
+// annotation layer, and "Matchline: create ML-1" places a saved matchline
+// with A/B labels - so the count and the id list grow with them.
+t("setup registers exactly 13 commands into the palette registry", () => {
   assert(typeof pack.setupCriticalWorkflowPack === "function", "setup export missing");
   pack.setupCriticalWorkflowPack();
-  assert(registered.length === 12, `expected 12 commands, got ${registered.length}`);
+  assert(registered.length === 13, `expected 13 commands, got ${registered.length}`);
   const ids = registered.map((c) => c.id);
   for (const want of ["rg-autotag", "rg-door-sch", "rg-win-sch", "rg-wall-sch", "rg-sheet-pack",
     "rg-views-pack", "rg-takeoff", "rg-cols-grid", "rg-matchprop", "rg-space",
-    "rg-grid-bubbles", "rg-details"]) {
+    "rg-grid-bubbles", "rg-details", "rg-matchline"]) {
     assert(ids.includes(want), `missing command ${want}`);
   }
 });

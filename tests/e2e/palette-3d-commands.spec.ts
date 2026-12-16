@@ -87,7 +87,7 @@ test('a sweep of wired model commands gives feedback and no failure text', async
     (window as any).__toasts = [];
     window.addEventListener('obs-toast', (e: any) => (window as any).__toasts.push(String(e.detail?.message ?? '')));
   });
-  const labels = ['Worksets: Arch/Struct/MEP pack', 'View template: Architectural', 'Diagnostics: health report', 'Model checker: run rules', 'Materials: ensure library', 'Sun: apply default settings', 'Families: library status'];
+  const labels = ['Worksets: Arch/Struct/MEP pack', 'View template: Architectural', 'Diagnostics: health report', 'Model checker: run rules', 'Materials: ensure library', 'Sun: apply default settings', 'Families: library status', 'Matchline: create ML-1'];
   const report: string[] = [];
   for (const label of labels) {
     const before = await page.evaluate(() => ((window as any).__toasts as string[]).length);
