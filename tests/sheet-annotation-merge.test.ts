@@ -64,6 +64,7 @@ t('every composer merges instead of replacing the annotation layer', () => {
     'sheet-composer.ts': readFileSync('src/modules/sheets/sheet-composer.ts', 'utf8'),
     'sheet-pdf.ts': readFileSync('src/modules/export/sheet-pdf.ts', 'utf8'),
     'batch-plotter.ts': readFileSync('src/modules/export/batch-plotter.ts', 'utf8'),
+    'sheets-2d-panel.ts': readFileSync('src/features/sheets-2d-panel.ts', 'utf8'),
   };
   for (const [name, src] of Object.entries(files)) {
     if (/annotation:\s*ann\.entities/.test(src)) throw new Error(`${name} still replaces the annotation layer`);
@@ -72,6 +73,7 @@ t('every composer merges instead of replacing the annotation layer', () => {
   if (!/withAnnotationLayer\(base, ann\.entities\)/.test(files['sheet-composer.ts'])) throw new Error('sheet-composer does not use the merge');
   if (!/withAnnotationLayer\(base, ann\.entities\)/.test(files['sheet-pdf.ts'])) throw new Error('sheet-pdf does not use the merge');
   if (!/\[\.\.\.scene\.layers\.annotation, \.\.\.ann\.entities\]/.test(files['batch-plotter.ts'])) throw new Error('batch-plotter does not merge');
+  if (!/withAnnotationLayer\(base, ann\.entities\)/.test(files['sheets-2d-panel.ts'])) throw new Error('the on-screen sheet panel does not use the merge');
 });
 
 t('the generator really does put bubbles and matchlines on the annotation layer', () => {
