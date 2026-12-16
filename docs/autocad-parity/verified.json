@@ -32,7 +32,7 @@
     },
     "HATCH": {
       "state": "different",
-      "gap": "Solid and pattern fills exist; AutoCAD's gradient, boundary island detection, associativity and HATCHEDIT are absent."
+      "gap": "Solid and pattern fills exist, HATCHEDIT reports the selected hatches and edits them (pattern, scale, angle, or strips them), and a gradient hatch that arrives in a file renders as a colour ramp; AutoCAD's gradient creation, boundary island detection and hatch associativity are absent."
     },
     "PLOT": {
       "state": "different",
