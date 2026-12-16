@@ -37,6 +37,10 @@
     "PLOT": {
       "state": "different",
       "gap": "Plot/print pipeline exists for sheets; AutoCAD's page setup per layout, plot styles (CTB/STB), and PUBLISH batch plotting are absent."
+    },
+    "KEYNOTE": {
+      "state": "different",
+      "gap": "Keynote tags draw on the plan: a keynote assigned to an element renders as a numbered bubble with a leader back to the element, the number assigned once per view and kept when other tags are added or removed, with the keynote code as the alternative tag style. Still absent: the keynote legend view that lists the numbers with their descriptions, the panel and plan tool that load a keynote file and place a tag by clicking, and keynote tags on sheets and PDFs."
     }
   }
 }
