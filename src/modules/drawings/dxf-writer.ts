@@ -836,11 +836,21 @@ function arrowBlockEntities(form: Exclude<DxfArrowType, "none">): DxfEntity[] {
 function usedArrowForms(styles: Record<string, DxfDimStyle> | undefined): Array<Exclude<DxfArrowType, "none">> {
   const forms = new Set<Exclude<DxfArrowType, "none">>();
   for (const st of Object.values(styles ?? {})) {
-    const form = st.arrowType;
-    if (form && form !== "none") forms.add(form);
+    // DIMBLK1/DIMBLK2 name their own blocks, so a file that carries separate
+    // ends needs a block record for each form it names, not only for DIMBLK.
+    for (const form of [st.arrowType, st.arrowType1, st.arrowType2]) {
+      if (form && form !== "none") forms.add(form);
+    }
   }
   return (Object.keys(ARROW_BLOCK_NAMES) as Array<Exclude<DxfArrowType, "none">>).filter((f) => forms.has(f));
 }
+
+/** DIMBLK / DIMBLK1 / DIMBLK2 and the group codes each one is written in. */
+const ARROW_SLOTS = [
+  { field: "arrowType", nameGroup: 5, handleGroup: 342 },
+  { field: "arrowType1", nameGroup: 6, handleGroup: 343 },
+  { field: "arrowType2", nameGroup: 7, handleGroup: 344 },
+] as const;
 
 /** DIMSTYLE table (DXF reference groups): the styles a DIMENSION entity's group 3 can name. */
 function dimstyleTable(styles: Record<string, DxfDimStyle>, arrowHandles: Map<string, string> = new Map()): string {
@@ -875,15 +885,22 @@ function dimstyleTable(styles: Record<string, DxfDimStyle>, arrowHandles: Map<st
     if (st.decimals != null) s += pair(271, st.decimals);
     if (st.linearFactor != null) s += pair(144, st.linearFactor);
     if (st.postFix != null) s += pair(3, st.postFix);
-    // DIMBLK: the arrowhead block's name (group 5, older readers) and its
-    // block-record handle (group 342, what AutoCAD itself reads).
-    if (st.arrowType === "none") s += pair(5, ARROW_NONE_MARK);
-    else if (st.arrowType) {
-      const blockName = ARROW_BLOCK_NAMES[st.arrowType];
-      s += pair(5, blockName);
-      const handle = arrowHandles.get(blockName);
-      if (handle) s += pair(342, handle);
+    // DIMBLK / DIMBLK1 / DIMBLK2: each arrowhead block's name (groups 5/6/7,
+    // older readers) and its block-record handle (342/343/344, what AutoCAD
+    // itself reads). DIMBLK1 and DIMBLK2 are written even while DIMSAH is off:
+    // AutoCAD keeps the values, it just does not draw them, so a file that
+    // turns DIMSAH back on gets the two forms the user chose.
+    for (const slot of ARROW_SLOTS) {
+      const form = st[slot.field];
+      if (form === "none") s += pair(slot.nameGroup, ARROW_NONE_MARK);
+      else if (form) {
+        const blockName = ARROW_BLOCK_NAMES[form];
+        s += pair(slot.nameGroup, blockName);
+        const handle = arrowHandles.get(blockName);
+        if (handle) s += pair(slot.handleGroup, handle);
+      }
     }
+    if (st.arrowSeparate) s += pair(173, 1);
     // DIMALT: 143 is the alternate multiplier (144 above is the primary one),
     // 171 its decimals, 4 its suffix and 273 the decimal format.
     const alternate = readDxfDimAlternate(st);

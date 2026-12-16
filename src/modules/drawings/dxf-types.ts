@@ -515,6 +515,12 @@ export interface DxfDimStyle {
    * name in group 5 for older readers. Absent = the historical tick.
    */
   arrowType?: DxfArrowType;
+  /** DIMBLK1 — first end's form (group 343 handle, group 6 name). */
+  arrowType1?: DxfArrowType;
+  /** DIMBLK2 — second end's form (group 344 handle, group 7 name). */
+  arrowType2?: DxfArrowType;
+  /** DIMSAH (group 173) — draw the ends with DIMBLK1/DIMBLK2 instead of DIMBLK. */
+  arrowSeparate?: boolean;
 }
 
 export interface DxfDocument {

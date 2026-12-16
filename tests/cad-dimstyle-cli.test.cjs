@@ -75,6 +75,15 @@ t("the catalogue entry still describes DIMSTYLE", () => {
 // Run the actual command handler in a small harness with drawing-local styles.
 const vm = require("node:vm");
 const ts = require("typescript");
+const { execSync } = require("child_process");
+const os = require("os");
+// The report's heads1/heads2 come from the same resolver the drawing uses
+// (dimension-system.dimArrowEnds), so the harness loads the real one instead
+// of a copy that could drift from what the ends actually draw.
+const dimOut = fs.mkdtempSync(path.join(os.tmpdir(), "dimcli-"));
+execSync(`npx tsc src/modules/cad-viewer/dimension-system.ts --outDir ${dimOut} --module commonjs --target es2020 --skipLibCheck --ignoreDeprecations 5.0`, { stdio: "pipe", cwd: root });
+const findJs = (d, n) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) { const r = findJs(p, n); if (r) return r; } else if (f.name === n) return p; } };
+const dimSystem = require(findJs(dimOut, "dimension-system.js"));
 const cmdStart = cad.indexOf("  function dimStyleCmd(");
 const cmdEnd = cad.indexOf("  function openDimStyleManager(", cmdStart);
 assert.ok(cmdStart >= 0 && cmdEnd > cmdStart);
@@ -82,7 +91,7 @@ const handler = new vm.Script(ts.transpile(cad.slice(cmdStart, cmdEnd)));
 function commandHarness() {
   const style = {name: "Style", textHeight: 2.5, arrowSize: 2.5, precision: 2, suffix: "", linearScale: 1};
   const lines = [];
-  const ctx = vm.createContext({DIM: {MAX_DIM_PRECISION: 8}, dimStyleList: [style], currentDimStyleName: style.name, logCmd: (s) => lines.push(s)});
+  const ctx = vm.createContext({DIM: {MAX_DIM_PRECISION: 8, dimArrowEnds: dimSystem.dimArrowEnds}, dimStyleList: [style], currentDimStyleName: style.name, logCmd: (s) => lines.push(s)});
   handler.runInContext(ctx);
   return {style, lines, set: (field, ...args) => ctx.dimStyleCmd(["SET", "Style", field, ...args]), list: () => ctx.dimStyleCmd(["?"])};
 }

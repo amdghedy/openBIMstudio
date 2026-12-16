@@ -36,6 +36,7 @@ import {
   buildArcLengthDimension,
   buildCenterMark,
   buildOrdinateDimension,
+  resolveArrowType,
   type ArrowType,
   type LinearDimensionMode,
 } from "./dimension-tools";
@@ -64,6 +65,16 @@ export interface DimStyle {
    * DIMBLK form. Unset keeps the legacy tick so existing drawings retain their look.
    */
   arrowType?: ArrowType;
+  /** DIMBLK1 — the first end's form when DIMSAH is on (unset = DIMBLK). */
+  arrowType1?: ArrowType;
+  /** DIMBLK2 — the second end's form when DIMSAH is on (unset = DIMBLK). */
+  arrowType2?: ArrowType;
+  /**
+   * DIMSAH — draw the two ends with DIMBLK1 and DIMBLK2 instead of one form.
+   * Off keeps both DIMBLK1 and DIMBLK2 stored but unused, as AutoCAD does, so
+   * turning DIMSAH back on restores the two forms the user typed.
+   */
+  arrowSeparate?: boolean;
   /** DIMEXO — clearance between the measured point and its extension line (unset = touching, the historical look). */
   extOffset?: number;
   /** DIMEXE — how far an extension line runs past the dimension line (unset = derived from text height and arrow size). */
@@ -139,8 +150,12 @@ export function dimStylesFromDxf(doc: Pick<DxfDocument, "dimStyleTable" | "dimSt
       textHeight: positive(native.textHeight) ? native.textHeight : base.textHeight,
       arrowSize: nonnegative(native.arrowSize) ? native.arrowSize : base.arrowSize,
       // DIMBLK: the form a reopened file names, so heads come back as they were
-      // drawn rather than as the stock tick.
+      // drawn rather than as the stock tick. DIMBLK1/DIMBLK2 and DIMSAH ride
+      // with it, so a file with separate ends reopens with them intact.
       ...(native.arrowType ? { arrowType: native.arrowType } : {}),
+      ...(native.arrowType1 ? { arrowType1: native.arrowType1 } : {}),
+      ...(native.arrowType2 ? { arrowType2: native.arrowType2 } : {}),
+      ...(native.arrowSeparate ? { arrowSeparate: true } : {}),
       precision: nonnegative(native.decimals) ? Math.min(MAX_DIM_PRECISION, Math.round(native.decimals)) : base.precision,
       suffix: postFix == null ? base.suffix : placeholder < 0 ? postFix : postFix.slice(placeholder + 2),
       linearScale: positive(native.linearFactor) ? native.linearFactor : base.linearScale,
@@ -156,6 +171,24 @@ export function dimStylesFromDxf(doc: Pick<DxfDocument, "dimStyleTable" | "dimSt
 
 export function cloneStyle(s: DimStyle): DimStyle {
   return { ...s, ...(s.tolerance ? { tolerance: { ...s.tolerance } } : {}), ...(s.alternate ? { alternate: { ...s.alternate } } : {}) };
+}
+
+/**
+ * The arrowhead form each end of a dimension draws, with DIMSAH applied.
+ *
+ * DIMSAH off: both ends use DIMBLK, the historical single form. DIMSAH on:
+ * the first end uses DIMBLK1 and the second DIMBLK2, each falling back to
+ * DIMBLK when its own value is empty — AutoCAD's reading of an empty
+ * DIMBLK1/DIMBLK2. One resolver, so the drawing, the DIMSTYLE report and the
+ * bare DIMBLK1/DIMBLK2 variables cannot disagree about what an end draws.
+ */
+export function dimArrowEnds(style: DimStyle): { first: ArrowType; second: ArrowType } {
+  const base = resolveArrowType(style.arrowType);
+  if (!style.arrowSeparate) return { first: base, second: base };
+  return {
+    first: resolveArrowType(style.arrowType1 ?? style.arrowType),
+    second: resolveArrowType(style.arrowType2 ?? style.arrowType),
+  };
 }
 
 /** Measurement endpoints / anchors of any entity the editor transforms. */
@@ -439,12 +472,14 @@ export function measureRecord(rec: Pick<DimRecord, "mode" | "p1" | "p2" | "place
 /** Builds the tagged drawing entities for a record under a style. */
 export function buildDimEntities(rec: DimRecord, style: DimStyle, label: DimLabel): DxfEntity[] {
   const text = typeof label === "string" ? label : label.kind === "deviation" ? label.nominal : label.upper;
+  const ends = dimArrowEnds(style);
   const common = {
     layer: rec.layer,
     text,
     textHeight: Math.max(1e-6, style.textHeight),
     arrowSize: style.arrowSize > 0 ? style.arrowSize : undefined,
-    arrowType: style.arrowType,
+    arrowType: ends.first,
+    arrowType2: ends.second,
     dimId: rec.id,
   };
   let built: DxfEntity[];

@@ -34,6 +34,8 @@ export function buildLinearDimension(args: {
   arrowSize?: number;
   /** Arrowhead form (DIMBLK family); default tick, the look every existing dimension has. */
   arrowType?: ArrowType;
+  /** DIMBLK2 — the second end's form when DIMSAH is on (unset = arrowType). */
+  arrowType2?: ArrowType;
   /** DIMEXO — gap between the measured point and the start of its extension line. */
   extOffset?: number;
   /** DIMEXE — how far an extension line runs past the dimension line. */
@@ -102,8 +104,10 @@ export function buildLinearDimension(args: {
   out.push(lineTagged(layer, q1, q2, dimId, "dimline"));
 
   // Arrowheads at the measured ends, in the style's form (tick by default).
-  for (const [tip, direction] of [[q1, 1], [q2, -1]] as Array<[DimensionPoint, number]>) {
-    out.push(...arrowAt(layer, tip, ux, uy, arrow, dimId, direction, arrowType));
+  // DIMBLK1 is the first end (q1) and DIMBLK2 the second (q2).
+  const endForms = [arrowType, resolveArrowType(args.arrowType2 ?? args.arrowType)] as const;
+  for (const [i, [tip, direction]] of ([[q1, 1], [q2, -1]] as Array<[DimensionPoint, number]>).entries()) {
+    out.push(...arrowAt(layer, tip, ux, uy, arrow, dimId, direction, endForms[i]));
   }
 
   // DIMGAP: the text sits this far off the dimension line (unset = historical).
@@ -278,6 +282,8 @@ export function buildDiameterDimension(args: {
   arrowSize?: number;
   /** Arrowhead form; default tick. */
   arrowType?: ArrowType;
+  /** DIMBLK2 — the far end's form when DIMSAH is on (unset = arrowType). */
+  arrowType2?: ArrowType;
   dimId?: string;
 }): DxfEntity[] {
   const { center, edge, layer, text, textHeight, dimId } = args;
@@ -289,7 +295,7 @@ export function buildDiameterDimension(args: {
   const arrow = Math.max(args.arrowSize ?? textHeight * 2.5, textHeight);
   const out: DxfEntity[] = [lineTagged(layer, edge, far, dimId, "dimline")];
   out.push(...arrowAt(layer, edge, ux, uy, arrow, dimId, -1, args.arrowType));
-  out.push(...arrowAt(layer, far, ux, uy, arrow, dimId, 1, args.arrowType));
+  out.push(...arrowAt(layer, far, ux, uy, arrow, dimId, 1, resolveArrowType(args.arrowType2 ?? args.arrowType)));
   const mid = { x: center.x + nx * textHeight * 0.8, y: center.y + ny * textHeight * 0.8 };
   let rotation = Math.atan2(ux, uy) * 180 / Math.PI;
   if (rotation > 90) rotation -= 180;
@@ -317,6 +323,8 @@ export function buildAngularDimension(args: {
   arrowSize?: number;
   /** Arrowhead form; default tick. */
   arrowType?: ArrowType;
+  /** DIMBLK2 — the far end's form when DIMSAH is on (unset = arrowType). */
+  arrowType2?: ArrowType;
   dimId?: string;
   segments?: number;
 }): DxfEntity[] {
@@ -341,10 +349,12 @@ export function buildAngularDimension(args: {
     prev = next;
   }
   // Ticks at both arc ends, oriented along the local arc tangent.
-  for (const [ang, dir] of [[startAng, 1], [startAng + sweep, -1]] as Array<[number, number]>) {
+  // DIMBLK1 at the sweep's start, DIMBLK2 at its end when DIMSAH is on.
+  const endForms = [resolveArrowType(args.arrowType), resolveArrowType(args.arrowType2 ?? args.arrowType)] as const;
+  for (const [i, [ang, dir]] of ([[startAng, 1], [startAng + sweep, -1]] as Array<[number, number]>).entries()) {
     const tip = { x: vertex.x + r * Math.cos(ang), y: vertex.y + r * Math.sin(ang) };
     const tx = -Math.sin(ang), ty = Math.cos(ang);
-    out.push(...arrowAt(layer, tip, tx, ty, arrow, dimId, dir, args.arrowType));
+    out.push(...arrowAt(layer, tip, tx, ty, arrow, dimId, dir, endForms[i]));
   }
   const midAng = startAng + sweep / 2;
   const mid = {
@@ -373,6 +383,8 @@ export function buildArcLengthDimension(args: {
   arrowSize?: number;
   /** Arrowhead form; default tick. */
   arrowType?: ArrowType;
+  /** DIMBLK2 — the far end's form when DIMSAH is on (unset = arrowType). */
+  arrowType2?: ArrowType;
   dimId?: string;
   segments?: number;
 }): DxfEntity[] {
@@ -394,10 +406,12 @@ export function buildArcLengthDimension(args: {
     out.push(lineTagged(layer, prev, next, dimId, "dimline"));
     prev = next;
   }
-  for (const [ang, dir] of [[startAng, 1], [startAng + sweep, -1]] as Array<[number, number]>) {
+  // DIMBLK1 at the sweep's start, DIMBLK2 at its end when DIMSAH is on.
+  const endForms = [resolveArrowType(args.arrowType), resolveArrowType(args.arrowType2 ?? args.arrowType)] as const;
+  for (const [i, [ang, dir]] of ([[startAng, 1], [startAng + sweep, -1]] as Array<[number, number]>).entries()) {
     const tip = { x: center.x + r * Math.cos(ang), y: center.y + r * Math.sin(ang) };
     const tx = -Math.sin(ang), ty = Math.cos(ang);
-    out.push(...arrowAt(layer, tip, tx, ty, arrow, dimId, dir, args.arrowType));
+    out.push(...arrowAt(layer, tip, tx, ty, arrow, dimId, dir, endForms[i]));
   }
   const midAng = startAng + sweep / 2;
   const mid = {
