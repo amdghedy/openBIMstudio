@@ -211,9 +211,14 @@ export function resolveElementVisibility(
     // reads it yet (SceneEntity strokes have no opacity) — the VG dialog
     // labels the checkbox "3D only" for exactly that reason.
     ...(ov?.transparent || fx.transparent ? { transparent: true } : {}),
-    ...(ov?.lineColor ? { lineColor: ov.lineColor } : {}),
+    // A filter's emphasize override paints the element it matched: the plan
+    // generator stamps lineColor / lineWeight from here, so the emphasis
+    // reaches the drawing through the same path the category overrides use.
+    ...(fx.emphasizeColor || ov?.lineColor ? { lineColor: fx.emphasizeColor ?? ov?.lineColor } : {}),
     ...(ov?.surfaceColor ? { surfaceColor: ov.surfaceColor } : {}),
-    ...(ov?.lineWeight != null ? { lineWeight: ov.lineWeight } : {}),
+    ...(fx.emphasizeWeight != null || ov?.lineWeight != null
+      ? { lineWeight: fx.emphasizeWeight ?? ov?.lineWeight }
+      : {}),
   };
 }
 

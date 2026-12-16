@@ -88,6 +88,17 @@ function expect(cond, msg) {
     expect(fx.emphasize === true, "emphasis recorded alongside the hide");
   });
 
+  check("resolveElementVisibility carries the emphasis into lineColor and lineWeight", () => {
+    const vg = { showModel: true, showAnnotations: true, categoryOverrides: {}, filters: [FE.withFilterAction(rule({}), "emphasize")] };
+    const r = VG.resolveElementVisibility(door, vg, {});
+    expect(r.visible === true, "still visible");
+    expect(r.halftone === false, "not halftoned");
+    expect(typeof r.lineColor === "string", `lineColor ${r.lineColor}`);
+    expect(r.lineWeight > 1, `lineWeight ${r.lineWeight}`);
+    const plain = VG.resolveElementVisibility(door, { showModel: true, showAnnotations: true, categoryOverrides: {}, filters: [] }, {});
+    expect(!plain.lineColor && plain.lineWeight == null, "no override without the rule");
+  });
+
   fs.rmSync(outDir, { recursive: true, force: true });
   console.log(`\nvg emphasize: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
