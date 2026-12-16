@@ -44,6 +44,11 @@ export function onAnnotationChange(cb: () => void): () => void {
   return () => listeners.delete(cb);
 }
 
+/** Tell every listener the annotation display changed. Commands that change
+ *  what the annotation layer draws (the grid-bubble show/hide row) call this so
+ *  the Views panel and the sheets redraw with the drawing. */
+export function notifyAnnotationChange(): void { emit(); }
+
 export function getSelection(): AnnotationRef | null { return selection; }
 
 export function setSelection(ref: AnnotationRef | null): void {

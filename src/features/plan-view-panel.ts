@@ -125,6 +125,7 @@ import { getPattern } from "../modules/detail-patterns/hatch-patterns";
 import { isViewOnly } from "../modules/collaboration/share-session";
 import { viewTemplatesStore } from "../modules/view-templates/view-templates-store";
 import { annotationCategoryVisible } from "../modules/view-templates/vg-apply";
+import { GRID_BUBBLE_RADIUS_MM } from "../modules/grid-bubbles/types";
 import type { VisibilityGraphicsState } from "../modules/view-templates/types";
 
 /* -------------------------------------------------------------------------
@@ -3550,9 +3551,11 @@ function renderPlan(plan: PlanView) {
     el.textContent = t.text;
     g.appendChild(el);
 
-    // Grid bubble
+    // Grid bubble: a grid head is annotation, so its ring is paper-sized —
+    // GRID_BUBBLE_RADIUS_MM on paper at whatever the view scale is — and it
+    // follows the same show/hide flag the sheet and the CAD export read.
     if (t.kind === "grid") {
-      const r = (t.size ?? 0.5) * 1.1;
+      const r = t.bubble ? paperMmToWorld(t.bubbleRadiusMm ?? GRID_BUBBLE_RADIUS_MM) : (t.size ?? 0.5) * 1.1;
       const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
       circle.setAttribute("cx", String(p.x));
       circle.setAttribute("cy", String(p.y));
