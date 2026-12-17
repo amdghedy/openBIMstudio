@@ -8,6 +8,7 @@
  * styles ignored; tables past the 50x50 editable cap stay loose grid + cell text).
  */
 import type { DxfEntity, DxfPoint } from "./dxf-types";
+import { cleanText } from "./mtext";
 import { MAX_TABLE_COLS, MAX_TABLE_ROWS, normalizeTable } from "./cad-table";
 
 type Any = Record<string, any>;
@@ -60,11 +61,33 @@ export function convertLeader(e: Any, c: Any, x: ExtraCtx): DxfEntity[] {
 
 export function convertMleader(e: Any, c: Any, x: ExtraCtx): DxfEntity[] {
   const out: DxfEntity[] = [];
+  // A multileader carries an arrowhead, and it was the one thing a drawing full
+  // of annotation notes was missing: the notes and their leaders drew, the
+  // arrows did not. The engine reports each leader root's line as an
+  // arrow-to-landing polyline (cad-engine-rust/src/json.rs, write_mleader), so
+  // the arrow tip is the line's first point. The size follows the same rule
+  // convertLeader uses (the style's arrow size, DIMASZ x DIMSCALE, else
+  // the text height, else 2.5) because the engine's MLEADER JSON carries no arrow
+  // size of its own.
+  const styled = x.arrowSize?.(e.dimStyle);
+  const textHeight = Number(e.textHeight);
+  const arrowSize = styled && styled > 0 ? styled : textHeight > 0 ? textHeight : 2.5;
+  const arrowOn = e.arrowEnabled !== false;
   for (const ln of (e.lines ?? []) as Any[]) {
     const pts = (Array.isArray(ln) ? ln : []).map(x.pt);
-    if (pts.length >= 2) out.push({ ...c, type: "LWPOLYLINE", points: pts, closed: false } as DxfEntity);
+    if (pts.length < 2) continue;
+    out.push({ ...c, type: "LWPOLYLINE", points: pts, closed: false } as DxfEntity);
+    if (!arrowOn) continue;
+    const tip = pts[0], next = pts[1];
+    const dir = Math.atan2(tip.y - next.y, tip.x - next.x);
+    const ring = arrowRing(tip, dir, arrowSize);
+    out.push({ ...c, type: "LWPOLYLINE", points: ring, closed: true, hatch: { solid: true, loops: [ring] } } as DxfEntity);
   }
-  const text = x.clean(String(e.text ?? ""));
+  // A multileader's text is MTEXT: it arrives with formatting runs
+  // ({\fTimes New Roman|b0|i0|c0|p18;PK-1 to ...) and x.clean only turns \P into
+  // a space, so the bubble used to show the codes instead of the note. cleanText
+  // is the same MTEXT-to-plain path the DXF reader uses.
+  const text = cleanText(String(e.text ?? ""));
   if (text.trim()) {
     out.push({
       ...c, type: "TEXT", position: x.pt(e.textLocation ?? e.contentBase),
