@@ -3,7 +3,13 @@
  *
  * Tracks project and sheet revision sequences, issued dates, approval status,
  * delta element changes, and cloud associations.
+ *
+ * Ownership (Batch 1): revisions/clouds are project data travelling in
+ * `ProjectDoc.documentation.revisions`; localStorage is the session
+ * mirror. Every save of the store marks the project dirty so autosave
+ * persists revision-only edits (suppressed during open/create).
  */
+import { notifyModuleStateChanged } from "../projects/module-state";
 
 export type RevisionStatus =
   | "draft"
@@ -84,6 +90,7 @@ export function saveRevisionStore(): void {
   changeListeners.forEach((fn) => {
     try { fn(); } catch { /* ignore */ }
   });
+  notifyModuleStateChanged();
 }
 
 export function onRevisionStoreChange(cb: () => void): () => void {

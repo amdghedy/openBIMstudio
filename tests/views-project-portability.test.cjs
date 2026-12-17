@@ -21,11 +21,16 @@ globalThis.localStorage = {
   removeItem: (k) => { mem.delete(k); },
 };
 
+// --rootDir src: the store imports the view-templates store (Batch 1
+// duplicateView copies the VG binding), which pulls in core/context, so
+// the program's common root is src/ and the emit lands at
+// modules/views/store.js. Pin it instead of depending on the graph.
 execSync(
-  `npx tsc src/modules/views/store.ts --outDir ${out} --module commonjs --target es2020 --skipLibCheck --ignoreDeprecations 5.0 --moduleResolution node`,
+  `npx tsc src/modules/views/store.ts --outDir ${out} --rootDir src --module commonjs --target es2020 --skipLibCheck --ignoreDeprecations 5.0 --moduleResolution node`,
   { cwd: root, stdio: "ignore" },
 );
 const compiled = [
+  path.join(out, "modules/views/store.js"),
   path.join(out, "views/store.js"),
   path.join(out, "store.js"),
 ].find((p) => fs.existsSync(p));

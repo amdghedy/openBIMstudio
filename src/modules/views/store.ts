@@ -1,8 +1,16 @@
 /**
  * View store — CRUD + persistence for ViewDef.
+ *
+ * Ownership (Batch 1): views are project data and travel inside the
+ * project document (`ProjectDoc.documentation.views`); localStorage is
+ * only the session mirror. Every persisted mutation marks the project
+ * dirty (module-state change event) so autosave picks view-only edits
+ * up; projects.ts suppresses that during open/create hydration.
  */
 
 import type { ViewDef, ViewKind, Discipline } from "./types";
+import { notifyModuleStateChanged } from "../projects/module-state";
+import { viewTemplatesStore } from "../view-templates/view-templates-store";
 
 const STORAGE_KEY = "obs.views.v1";
 
@@ -17,17 +25,31 @@ function notify(): void {
 
 function persist(): void {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(views)); } catch { /* */ }
+  notifyModuleStateChanged();
 }
 
 export function bootViewsStore(): void {
+  // Seed only on a true first boot: no persisted state at all. A persisted
+  // empty list is a real state (a project restored with zero views, or the
+  // user deleted the last view) — reseeding here resurrected the default
+  // views into such a project the next time a panel booted the store.
+  let hadPersistedState = false;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
+    if (raw !== null) {
+      hadPersistedState = true;
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) views = parsed;
     }
-  } catch { /* */ }
-  if (!views.length) seedDefaultViews();
+  } catch { /* unreadable storage: fall through to the in-memory state */ }
+  if (!hadPersistedState && !views.length) seedDefaultViews();
+  notify();
+}
+
+/** Reset to the seed views (new project / foreign-owner reset). */
+export function resetViewsToSeeds(): void {
+  seedDefaultViews();
+  persist();
   notify();
 }
 
@@ -115,6 +137,13 @@ export function deleteView(id: string): boolean {
 /**
  * Duplicate a stored view (G11 Project Browser menu): the copy keeps the
  * kind and its plan / elevation / section configuration, with a fresh id.
+ *
+ * The VG binding travels too (Batch 1): the template assignment and a
+ * deep copy of the local VG overrides. The binding lives in the view
+ * templates store keyed by view id, so copying only the ViewDef (which
+ * carries templateId but not localVg) silently dropped every local
+ * override — hidden categories, detail level, filters — from the copy.
+ * Annotations are still NOT copied; the menu says so.
  */
 export function duplicateView(id: string): ViewDef | null {
   const src = views.find((v) => v.id === id);
@@ -127,7 +156,18 @@ export function duplicateView(id: string): ViewDef | null {
     createdAt: now,
     updatedAt: now,
   };
-  return addView(copy);
+  const binding = viewTemplatesStore.getViewBinding(src.id);
+  const templateId = binding.templateId ?? src.templateId ?? null;
+  if (templateId) copy.templateId = templateId;
+  else delete copy.templateId;
+  const added = addView(copy);
+  if (templateId || binding.localVg) {
+    viewTemplatesStore.setViewTemplate(added.id, templateId);
+    // setViewLocalVg deep-clones, so later edits to either view's local
+    // VG never leak into the other.
+    if (binding.localVg) viewTemplatesStore.setViewLocalVg(added.id, binding.localVg);
+  }
+  return added;
 }
 
 export function createView(kind: ViewKind, name: string, discipline: Discipline = "COORD"): ViewDef {

@@ -15,7 +15,7 @@ import type { AuthoredElement } from "../../projects/types";
 import type { ViewDef } from "../types";
 import type { Scene2D, SceneEntity, StrokeStyle } from "../scene";
 import { emptyScene } from "../scene";
-import { applyGraphicOverride, buildVisibilityResolver, halftoneEntities } from "./vg-resolve";
+import { applyDetailLevelToScene, applyGraphicOverride, buildVisibilityResolver, clipSceneToCrop, halftoneEntities, resolveViewVg } from "./vg-resolve";
 import {
   hostedOpeningsForWall, elevationOpeningShapes,
 } from "../../drawings/section-elevation-doc";
@@ -39,7 +39,8 @@ export async function generateElevationScene(def: ViewDef): Promise<Scene2D> {
 
   const axis = axisForDir(def.elevation.direction);
   // Per-view Visibility/Graphics — see vg-resolve.ts. Default VG = everything visible, nothing halftone.
-  const resolve = buildVisibilityResolver(def);
+  const vg = resolveViewVg(def);
+  const resolve = buildVisibilityResolver(def, vg);
   const elements = getElements().filter((el) => resolve(el).visible);
   const xs: number[] = [];
   const zs: number[] = [];
@@ -74,7 +75,10 @@ export async function generateElevationScene(def: ViewDef): Promise<Scene2D> {
     };
   }
   scene.generatedAt = Date.now();
-  return scene;
+  // Batch 1: the stored crop clips the elevation in scene space (x along
+  // the facade axis, y = elevation) — it was ignored here before — and
+  // the view's VG detail level scales stroke weights (Coarse 0.8 / Fine 1.15).
+  return applyDetailLevelToScene(clipSceneToCrop(scene, def.crop), vg.detailLevel);
 }
 
 function projectElement(

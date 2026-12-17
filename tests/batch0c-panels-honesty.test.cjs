@@ -146,10 +146,16 @@ t("stored-view Duplicate is labelled '(no annotations)'; other leaves stay plain
 });
 
 /* ── 3. VG dialog honesty ─────────────────────────────────────────────── */
-t("VG Detail Level select is disabled with the reason", () => {
+t("VG Detail Level is enabled (Batch 1 made it real); Model Display is disabled with the reason", () => {
+  // Flipped deliberately in Batch 1: detailLevel now scales stroke
+  // weights in the plan/section/elevation generators + annotation
+  // layer, so its select is live. modelDisplay is still applied by no
+  // renderer, so IT is now the disabled-with-reason select.
   const src = read("src/modules/view-templates/vg-dialog.ts");
-  assert.ok(/<select data-opt="detailLevel" disabled/.test(src), "detail level must be disabled");
-  assert.ok(/Detail level is not applied by any renderer yet/.test(src));
+  assert.ok(/<select data-opt="detailLevel"(?! disabled)/.test(src), "detail level must be enabled");
+  assert.ok(!/Detail level is not applied by any renderer yet/.test(src));
+  assert.ok(/<select data-opt="modelDisplay" disabled/.test(src), "model display must be disabled");
+  assert.ok(/Model display is not applied by any renderer yet/.test(src));
 });
 
 t("category Transparent is labelled 3D-only in the VG dialog", () => {

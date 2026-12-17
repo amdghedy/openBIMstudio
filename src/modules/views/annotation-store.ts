@@ -9,6 +9,7 @@ import {
   removeDimension, removeTag,
 } from "./annotations";
 import { listViews } from "./store";
+import { notifyModuleStateChanged } from "../projects/module-state";
 
 const STORAGE_KEY = "obs.views.annotations.v1";
 
@@ -37,6 +38,18 @@ function emit(): void {
   for (const cb of listeners) {
     try { cb(); } catch { /* */ }
   }
+}
+
+/**
+ * Mark the project dirty after an annotation mutation. Annotations are
+ * project data (serialized into the document on save), so a mutation
+ * that does not dirty the project can be lost to autosave never running.
+ * Selection changes deliberately do NOT call this. The dimension/tag/
+ * note/callout mutators live in ./annotations and emit nothing; their
+ * callers should call this hook after mutating (deleteAnnotation does).
+ */
+export function markAnnotationsChanged(): void {
+  notifyModuleStateChanged();
 }
 
 export function onAnnotationChange(cb: () => void): () => void {
@@ -164,6 +177,7 @@ export function deleteAnnotation(ref: AnnotationRef): boolean {
   // saveToLocalStorage() call only maintained an orphan snapshot that a
   // future boot could have resurrected into the wrong project.
   emit();
+  markAnnotationsChanged();
   return true;
 }
 

@@ -4,8 +4,15 @@
  * A snapshot captures the current row values for a schedule. Later, after
  * the model has been edited, the user can diff the current run against the
  * snapshot to see added/removed/changed rows.
+ *
+ * Ownership (Batch 1): snapshots are project data and travel inside the
+ * project document (`ProjectDoc.documentation.schedules.snapshots`, see
+ * modules/documentation/documentation-persistence.ts); localStorage is
+ * only the session mirror. Mutations mark the project dirty so autosave
+ * persists them.
  */
 import type { ScheduleRun, ScheduleSnapshot, ScheduleRow } from "./schedule-types";
+import { notifyModuleStateChanged } from "../projects/module-state";
 
 const SNAPSHOT_KEY = "obs.schedule.snapshots";
 
@@ -39,25 +46,96 @@ export function listSnapshots(definitionId?: string): ScheduleSnapshot[] {
   }
 }
 
+function persistSnapshots(list: ScheduleSnapshot[]): void {
+  try {
+    localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(list));
+  } catch (err) {
+    console.warn("[schedule-diff] failed to save snapshot", err);
+  }
+  notifyModuleStateChanged();
+}
+
 function saveSnapshot(snap: ScheduleSnapshot): void {
   const list = listSnapshots();
   list.unshift(snap);
   // Keep the most recent 50 per definition + a hard cap of 200 total.
-  const trimmed = list.slice(0, 200);
-  try {
-    localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(trimmed));
-  } catch (err) {
-    console.warn("[schedule-diff] failed to save snapshot", err);
-  }
+  persistSnapshots(list.slice(0, 200));
 }
 
 export function deleteSnapshot(id: string): void {
-  const list = listSnapshots().filter((s) => s.id !== id);
-  try {
-    localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(list));
-  } catch {
-    /* */
+  const list = listSnapshots();
+  if (!list.some((s) => s.id === id)) return; // no-op: nothing to dirty
+  persistSnapshots(list.filter((s) => s.id !== id));
+}
+
+// ---------- Project persistence ----------
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return !!v && typeof v === "object" && !Array.isArray(v);
+}
+
+/** Validate one snapshot from a project file; null when unusable. */
+export function normalizeScheduleSnapshot(raw: unknown): ScheduleSnapshot | null {
+  if (!isRecord(raw)) return null;
+  if (typeof raw.id !== "string" || !raw.id) return null;
+  if (typeof raw.definitionId !== "string" || !raw.definitionId) return null;
+  if (!isRecord(raw.rows)) return null;
+  const rows: ScheduleSnapshot["rows"] = {};
+  for (const [rowId, values] of Object.entries(raw.rows)) {
+    if (rowId === "__proto__" || rowId === "constructor" || rowId === "prototype") continue;
+    if (!isRecord(values)) continue;
+    const clean: Record<string, string | number | null> = {};
+    for (const [k, v] of Object.entries(values)) {
+      if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+      if (typeof v === "string" || v === null || (typeof v === "number" && Number.isFinite(v))) {
+        clean[k] = v as string | number | null;
+      }
+    }
+    rows[rowId] = clean;
   }
+  return {
+    id: raw.id,
+    label: typeof raw.label === "string" && raw.label ? raw.label : "Snapshot",
+    definitionId: raw.definitionId,
+    takenAt: typeof raw.takenAt === "number" && Number.isFinite(raw.takenAt) ? raw.takenAt : 0,
+    rows,
+  };
+}
+
+/** Plain-data snapshot list for the project file. */
+export function serializeScheduleSnapshots(): ScheduleSnapshot[] {
+  return JSON.parse(JSON.stringify(listSnapshots())) as ScheduleSnapshot[];
+}
+
+export interface ScheduleSnapshotsRestoreResult {
+  applied: boolean;
+  count: number;
+  issues: string[];
+}
+
+/**
+ * Replace the snapshots from a project-file snapshot. Drops malformed
+ * entries with an issue each, never throws; an explicitly empty list
+ * clears, a non-array leaves the current snapshots alone.
+ */
+export function restoreScheduleSnapshots(data: unknown): ScheduleSnapshotsRestoreResult {
+  if (!Array.isArray(data)) {
+    return { applied: false, count: 0, issues: ["schedule snapshots are not an array — kept current snapshots"] };
+  }
+  const good: ScheduleSnapshot[] = [];
+  const issues: string[] = [];
+  for (const raw of data) {
+    const snap = normalizeScheduleSnapshot(raw);
+    if (snap) good.push(snap);
+    else issues.push("dropped a malformed schedule snapshot");
+  }
+  persistSnapshots(good.slice(0, 200));
+  return { applied: true, count: Math.min(good.length, 200), issues };
+}
+
+/** Clear all snapshots (new project / foreign-owner reset). */
+export function clearScheduleSnapshots(): void {
+  persistSnapshots([]);
 }
 
 /* ═════════════════════════════════════════════════════════════════════════
