@@ -3312,14 +3312,32 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         c.save();
         for (const k of kids) {
           if (!shown(k)) continue;
+          // The same sub-pixel cull the expanded path applies to every entity:
+          // a child smaller than 0.4 px on both axes is not drawn. Without it a
+          // kept reference drew its whole definition, sub-pixel strokes
+          // included, so the native frame carried faint marks the expanded one
+          // had culled.
+          if (k.type !== "POINT") {
+            const kb = M.entityBBox(k);
+            if ((kb.maxX - kb.minX) * v.scale < 0.4 && (kb.maxY - kb.minY) * v.scale < 0.4) continue;
+          }
           if (!inheritStyle) {
+            // A child of a reference is drawn exactly as it would be if the
+            // reference had been expanded: its own colour, lineweight, dash and
+            // alpha. Carrying the reference's lineweight here made every line in
+            // a block stroke at the reference's width, so the same drawing came
+            // out with heavier lines on the native path than on the expanded one.
             const col = colorOf(k);
             c.strokeStyle = col;
             c.fillStyle = col;
             c.setLineDash(dashFor(k, v));
+            c.lineWidth = lwtOn && !(k.type === "LWPOLYLINE" && k.hatch) ? lineweightPxFor(k) : lwtOn ? lw : 1;
+            c.globalAlpha = alphaOf(k);
           }
           drawEntity(c, k, v, flipY);
         }
+        c.globalAlpha = 1;
+        c.setLineDash([]);
         c.restore();
         break;
       }
@@ -5050,12 +5068,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
   /** The boxes of every entity, for a fit measured in the frame the user sees. */
   function entityBoxes(): M.BBox[] {
-    const boxes: M.BBox[] = [];
-    for (const e of modelEnts) {
-      const b = M.entityBBox?.(e);
-      if (b) boxes.push(b);
-    }
-    return boxes;
+    // Primitive boxes, not one box per reference: the ZOOM EXTENTS trim counts
+    // its sample, so a reference must not collapse a whole wing into one entry.
+    return M.primitiveBoxes(modelEnts);
   }
 
   /**
@@ -8905,11 +8920,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         // Fit the geometry in the frame the user sees, not the world box: on a
         // rotated view the world box's corners are a diamond and fitting them
         // zooms out to about twice the drawing's real footprint.
-        const boxes: M.BBox[] = [];
-        for (const e of modelEnts) {
-          const b = M.entityBBox?.(e);
-          if (b) boxes.push(b);
-        }
+        const boxes = M.primitiveBoxes(modelEnts);
         const fitted = boxes.length ? M.fitViewToGeometry?.(boxes, view.w, view.h, 0.06, fitTwist, declared, true) : null;
         if (fitted) view = fitted;
         else if (fitTo) view = M.fitView(fitTo, view.w, view.h, 0.06, fitTwist);
@@ -20539,11 +20550,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           // space, so a file with something a million feet out still lands on
           // the drawing rather than on the outlier.
           openFitBounds = M.robustEntityBounds?.(modelEnts) ?? bounds;
-          const boxes: M.BBox[] = [];
-          for (const e of modelEnts) {
-            const b = M.entityBBox?.(e);
-            if (b) boxes.push(b);
-          }
+          const boxes = M.primitiveBoxes(modelEnts);
           const fitted = boxes.length ? M.fitViewToGeometry?.(boxes, view.w, view.h, 0.06, uprightRot, null, true) : null;
           if (fitted) view = fitted;
           else if (openFitBounds) view = M.fitView(openFitBounds, view.w, view.h, 0.06, uprightRot);

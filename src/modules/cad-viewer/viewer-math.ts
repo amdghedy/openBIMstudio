@@ -386,6 +386,36 @@ export function contentBounds(entities: DxfEntity[]): BBox | null {
   return out;
 }
 
+/**
+ * The boxes of the primitives a list draws, one per drawn shape: a block
+ * reference contributes its resolved geometry, not a single box around it.
+ *
+ * The outlier trim in the ZOOM EXTENTS fit counts boxes, so the same drawing
+ * must give the same sample whether its references are kept native or expanded.
+ * A reference-level box made the sample shrink from 96,936 primitives to 5,563
+ * references on his layout file, the far geometry went from 1.8% of the sample
+ * to 2.0%, the 98th-percentile limit inflated from 4,672 mm to 2,130,633 mm,
+ * and ZOOM EXTENTS framed the raw content box: an empty frame. Counting
+ * primitives is sample-stable by construction.
+ */
+export function primitiveBoxes(list: DxfEntity[], max = 400000): BBox[] {
+  const out: BBox[] = [];
+  const walk = (es: DxfEntity[], depth: number): void => {
+    for (const e of es) {
+      if (out.length >= max) return;
+      if (e.type === "INSERT") {
+        // A reference that resolves to nothing (a missing definition) still
+        // contributes its insertion point, as it does on screen.
+        const kids = depth < 8 ? insertResolver(e) : [];
+        if (!kids.length) out.push(entityBBox(e));
+        else walk(kids, depth + 1);
+      } else out.push(entityBBox(e));
+    }
+  };
+  walk(list, 0);
+  return out;
+}
+
 export function robustEntityBounds(entities: DxfEntity[]): BBox | null {
   const centers: Pt[] = [];
   const boxes: BBox[] = [];
