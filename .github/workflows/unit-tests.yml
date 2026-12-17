@@ -40,11 +40,6 @@ jobs:
       # checked-in manifest). Fails on Rust source drift without a rebuild +
       # manifest regeneration.
       - name: Verify CAD engine wasm matches Rust source (wasm staleness guard)
-        # TEMPORARY for #866: this branch changes cad-engine-rust/src/json.rs and
-        # the rebuilt binary has to come from this job (see the artifact upload
-        # below), which runs after this guard. Reverted in the commit that adds
-        # the built wasm; the merged tip must have this step blocking again.
-        continue-on-error: true
         run: node scripts/check-cad-engine-wasm.mjs
 
       - name: Install Rust WebAssembly target
