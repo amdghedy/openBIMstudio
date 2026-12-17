@@ -617,9 +617,15 @@ export function dwgDatabaseToDxfDocument(
   };
 
   const skippedText = Object.entries(skipped).map(([k, v]) => `${v}×${k}`).join(", ");
+  const proxyCount = Object.values(doc.placeholders ?? {}).reduce((a, b) => a + b, 0);
+  const proxyClasses = Object.entries(doc.placeholders ?? {})
+    .sort((a, b) => b[1] - a[1])
+    .map(([cls, n]) => (n > 1 ? `${n}× ${cls}` : cls))
+    .join(", ");
   const summary =
     `${entities.length} ${domT("drawable entities on")} ${layers.length} ${domT("layers")}` +
     (skippedText ? `; ${domT("not drawn:")} ${skippedText}` : "") +
+    (proxyCount ? `; ${proxyCount} proxy object(s) drawn as dashed placeholder frames (${proxyClasses})` : "") +
     (model.length === 0 ? `; ${domT("model space was empty")}` : "");
   return { doc, summary };
 }

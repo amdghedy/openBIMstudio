@@ -954,6 +954,16 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
     if (style && form) style[field] = form;
   }
 
+  // Objects the file carries but we cannot draw arrive as stand-in frames;
+  // count them by class so the import report can name what is not drawn.
+  const placeholders: Record<string, number> = {};
+  for (const e of entities) {
+    if (e.type === "LWPOLYLINE" && e.placeholder) {
+      const cls = e.placeholder.cls;
+      placeholders[cls] = (placeholders[cls] ?? 0) + 1;
+    }
+  }
+
   const doc: DxfDocument = {
     layers,
     entities,
@@ -973,6 +983,7 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
     dimStyles: dimStyleNames.length ? dimStyleNames : undefined,
     dimStyleTable: Object.keys(dimStyleTable).length ? dimStyleTable : undefined,
     skipped: Object.keys(skipped).length ? skipped : undefined,
+    placeholders: Object.keys(placeholders).length ? placeholders : undefined,
   };
   // Native references resolve lazily through the document's own block table.
   if (doc.blocks) bindDocumentBlocks(doc);
@@ -1460,6 +1471,25 @@ function expandRecs(
             : {}),
           ...(clip && clip.length > 2 ? { clip } : {}),
         });
+        break;
+      }
+      case "ACAD_PROXY_ENTITY":
+      case "ACAD_PROXY_OBJECT": {
+        // A proxy is how an AEC wall, door or window arrives: the file carries
+        // the object's extents but no geometry we can draw. AutoCAD shows a
+        // proxy box; dropping it silently leaves a wall-shaped hole, so the
+        // extents become a stand-in frame and the class is counted for the
+        // import report.
+        const cls = (d.s(3) || d.s(2) || r.type).trim() || r.type;
+        const x0 = d.n(10), y0 = d.n(20);
+        const x1 = d.n(11, x0 + 100), y1 = d.n(21, y0 + 100);
+        const box = [
+          { x: Math.min(x0, x1), y: Math.min(y0, y1), z: 0 },
+          { x: Math.max(x0, x1), y: Math.min(y0, y1), z: 0 },
+          { x: Math.max(x0, x1), y: Math.max(y0, y1), z: 0 },
+          { x: Math.min(x0, x1), y: Math.max(y0, y1), z: 0 },
+        ];
+        push({ ...c, type: "LWPOLYLINE", points: box, closed: true, placeholder: { kind: "proxy", cls } } as DxfEntity);
         break;
       }
       case "MLINE":
