@@ -139,6 +139,7 @@ import { viewTemplatesStore } from "../modules/view-templates/view-templates-sto
 import { annotationCategoryVisible, lineWeightToPt, resolveElementVisibility } from "../modules/view-templates/vg-apply";
 import { setActiveViewIdForDialogs } from "../modules/view-templates/active-view";
 import { keynoteTagGeometry, keynoteTagsFromAssignments, type KeynoteTagMode } from "../modules/keynotes/render";
+import { getToolKeynote } from "../modules/keynotes/tool-state";
 import { phasesStore } from "../modules/phases/phases";
 import { designOptionsStore } from "../modules/design-options/design-options";
 import { GRID_BUBBLE_RADIUS_MM } from "../modules/grid-bubbles/types";
@@ -7082,8 +7083,13 @@ export function togglePlanView() {
     planChain = [];
     canvasWrap.style.cursor = "default";
     toolHint.textContent = "Modify | Select · click object · drag box · Tab cycles overlapping · Delete · Ctrl+Z";
-    // Sync from 3D model into 2D
-    void regenerate();
+    // Sync from 3D model into 2D. A keynote armed in the Keynotes panel before
+    // the plan was opened must survive the open: opening resets the tool to
+    // select, so re-arm once the plan has regenerated, otherwise the user's
+    // Place tag looks like it did nothing and their next click only selects.
+    void regenerate().then(() => {
+      try { if (getToolKeynote()) toolState.setTool("keynote"); } catch { /* */ }
+    });
     renderPlanProperties();
     try {
       window.dispatchEvent(new CustomEvent("obs-toast", {
