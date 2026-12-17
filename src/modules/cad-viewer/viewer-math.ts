@@ -8,6 +8,7 @@ import type { DxfEntity, DxfInsert, DxfLayout, DxfPoint, DxfUnits, DxfViewport }
 import { bulgeArc, polylineArea, polylineBBox, polylineLength, tessellatePolyline } from "../drawings/dxf-geometry";
 import { pointInPolygon } from "../drawings/hatch-patterns";
 import { tableCorners, tableFrame, tableHeight, tableWidth, translateTable } from "../drawings/cad-table";
+import { mtextLineBreaks } from "../drawings/mtext";
 
 export type Pt = { x: number; y: number };
 export interface BBox { minX: number; minY: number; maxX: number; maxY: number }
@@ -635,7 +636,9 @@ export function textRuns(e: Extract<DxfEntity, { type: "TEXT" }>): TextViewRun[]
     : [{ text: String(e.value ?? "") }];
   const logical: TextViewRun[][] = [[]];
   for (const r of raw) {
-    const parts = r.text.split("\n");
+    // `\P` / `\N` in a note typed in the editor are paragraph breaks, not letters:
+    // the same value reaches the file as a code and has to draw as two lines here.
+    const parts = mtextLineBreaks(r.text).split("\n");
     for (let i = 0; i < parts.length; i++) {
       if (i > 0) logical.push([]);
       if (parts[i]) logical[logical.length - 1].push({ ...r, text: parts[i] });

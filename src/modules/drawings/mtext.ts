@@ -185,6 +185,27 @@ export function mtextExtras(
   };
 }
 
+/**
+ * Paragraph codes of a raw string as line breaks: `\P` and `\N` end a line, `\\` is a
+ * literal backslash. A note typed in the editor keeps its codes exactly as written
+ * (the DXF writer puts `\P` back for every newline), so whoever draws it has to break
+ * the line rather than print the code. Anything else is left alone.
+ */
+export function mtextLineBreaks(src: string): string {
+  const s = String(src ?? "");
+  if (!s.includes("\\")) return s;
+  let out = "";
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch !== "\\") { out += ch; continue; }
+    const n = s[i + 1];
+    if (n === "P" || n === "N") { out += "\n"; i++; continue; }
+    if (n === "\\") { out += "\\"; i++; continue; }
+    out += ch;
+  }
+  return out;
+}
+
 export function cleanText(src: string): string {
   const joined = mtextRuns(src).map((r) => r.text).join("");
   return joined.replace(/[ \t]+\n/g, "\n").replace(/\n[ \t]+/g, "\n").trim();
