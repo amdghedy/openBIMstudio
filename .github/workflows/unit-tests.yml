@@ -62,6 +62,20 @@ jobs:
       # that changes the Rust source can commit the real binary instead of
       # waiting for a local toolchain. Kept as an addition: it runs after the
       # guard and never weakens it.
+      # TEMPORARY for #866/#882: a native build of the probe example, so the
+      # crate's own peak RSS during a read can be measured on a machine that is
+      # not the developer sandbox (which cannot compile acadrust in one window).
+      - name: Build the native probe (measurement)
+        run: cargo build --locked --release --example probe --manifest-path cad-engine-rust/Cargo.toml
+
+      - name: Upload the native probe (measurement)
+        uses: actions/upload-artifact@v4
+        with:
+          name: cad-engine-probe
+          path: cad-engine-rust/target/release/examples/probe
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Upload the staged CAD engine wasm and its manifest
         uses: actions/upload-artifact@v4
         with:
