@@ -101,3 +101,70 @@ test('the keynote legend command places a table on the sheet and lists the tag',
 
   expect(errors, `page errors: ${errors.join('\n')}`).toEqual([]);
 });
+
+/**
+ * The ribbon button named after the feature does the feature.
+ *
+ * "Keynote Legend" on the Annotate tab used to export a CSV ("Keynote legend
+ * exported: 1 entries"), while the placement the button is named for was only
+ * reachable from the palette row "Sheets: keynote legend". A control whose name
+ * does not say what it does is the defect, not a missing feature: it now places
+ * the legend and refuses with a reason when there is no sheet to place it on.
+ * The CSV export stays in the Keynotes panel, on its own "Export CSV" control.
+ */
+test('the ribbon Keynote Legend button places the legend, and says why when there is no sheet', async ({ page }) => {
+  test.setTimeout(180000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String((e as Error).stack || '')));
+  await page.goto('/');
+  await page.locator('html[data-obs-home="ready"]').waitFor({ timeout: 45000 });
+  await page.locator('.obs-workspace-card[data-workspace="authoring"]').click();
+  await page.waitForFunction(() => !!(window as any).__OBS_CTX__?.features?.authoring, null, { timeout: 90000 });
+  await page.evaluate(() => {
+    (window as any).__toasts = [];
+    window.addEventListener('obs-toast', (e) => (window as any).__toasts.push((e as CustomEvent).detail));
+  });
+
+  const downloads: string[] = [];
+  page.on('download', (d) => downloads.push(d.suggestedFilename()));
+
+  const ribbon = page.locator('.obs-ribbon');
+  await ribbon.getByRole('button', { name: 'Annotate', exact: true }).click();
+  const button = ribbon.getByRole('button', { name: 'Keynote Legend', exact: true });
+  await expect(button, 'the Annotate tab carries the button').toBeVisible();
+
+  // No sheet open: the button answers instead of placing a table out of sight.
+  await button.click();
+  await page.waitForTimeout(600);
+  const refused = await page.evaluate(() => (window as any).__toasts.map((t: any) => t.message).join(' | '));
+  expect(refused, `the button refuses without a sheet: ${refused}`).toContain('Open a sheet first');
+
+  // With a sheet on screen it places the legend viewport.
+  await page.keyboard.press('Control+p');
+  const pal = page.locator('#obs-command-palette');
+  await pal.waitFor({ state: 'visible', timeout: 20000 });
+  await pal.locator('input').fill('');
+  await pal.locator('input').pressSequentially('sheets standard pack');
+  await page.waitForTimeout(700);
+  await pal.locator('input').press('Enter');
+  await page.waitForTimeout(2500);
+  await page.evaluate(() => { (window as any).__OBS_CTX__.features.sheets2dPanel?.open?.(); });
+  await page.locator('#obs-sheets-2d-panel').waitFor({ state: 'visible', timeout: 25000 });
+  await page.waitForTimeout(1500);
+
+  await button.click();
+  await page.waitForTimeout(1200);
+  const placed = await page.evaluate(() => {
+    const messages = (window as any).__toasts.map((t: any) => t.message).join(' | ');
+    const panel = document.querySelector('#obs-sheets-2d-panel');
+    const titles = panel ? [...panel.querySelectorAll('svg text')].map((n) => (n.textContent || '').trim()) : [];
+    return { messages, hasLegend: titles.includes('Keynote Legend') };
+  });
+  expect(placed.messages, `the button places the legend: ${placed.messages}`).toMatch(/Keynote legend (placed on this sheet|is already on this sheet)/);
+  expect(placed.hasLegend, `the legend table is on the sheet: ${JSON.stringify(placed)}`).toBe(true);
+
+  // And it no longer exports a file behind the user's back.
+  expect(downloads, `the button must not download anything: ${downloads.join(', ')}`).toEqual([]);
+
+  expect(errors, `page errors: ${errors.join('\n')}`).toEqual([]);
+});
