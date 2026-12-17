@@ -324,6 +324,24 @@ const layers = [{ name: "0", color: 7 }];
     assert.ok(!/viewport twist: the view rotation is not applied/.test(src), "the twist follow-up note must be gone");
   });
 
+  await t("plot object lineweights: a 0.35 mm LINE plots at its weight, and at the hairline when the box is off", async () => {
+    const heavy = line(0, 0, 100, 0, { lineweight: 0.35 });
+    const on = P.collectCadLayoutGeometry({ layout: layoutA3, model: [heavy], layers });
+    const off = P.collectCadLayoutGeometry({ layout: layoutA3, model: [heavy], layers, objectLineweights: false });
+    const pick = (g) => g.segments.find((s) => Math.abs(s.y1 - 148.5) < 1e-9);
+    const wOn = pick(on), wOff = pick(off);
+    assert.ok(wOn && wOff, `segments: ${JSON.stringify(on.segments)}`);
+    assert.ok(Math.abs(wOn.width - 0.35 * PT) < 0.01, `on width ${wOn.width} should be 0.35 mm in pt`);
+    assert.ok(Math.abs(wOff.width - 0.7) < 1e-9, `off width ${wOff.width} should be the 0.7 pt hairline`);
+  });
+
+  await t("plot object lineweights: the default (box untouched) keeps the object weight", async () => {
+    const heavy = line(0, 0, 100, 0, { lineweight: 0.5 });
+    const g = P.collectCadLayoutGeometry({ layout: layoutA3, model: [heavy], layers, objectLineweights: true });
+    const hit = g.segments.find((s) => Math.abs(s.y1 - 148.5) < 1e-9);
+    assert.ok(hit && Math.abs(hit.width - 0.5 * PT) < 0.01, `width ${hit && hit.width} should be 0.5 mm in pt`);
+  });
+
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

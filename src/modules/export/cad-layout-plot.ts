@@ -70,6 +70,11 @@ export interface CadLayoutPlotInput {
   setups?: Record<string, DxfPageSetup>;
   /** Layers, for ByLayer colour resolution. */
   layers?: DxfDocument["layers"];
+  /**
+   * The plot dialog's "Plot object lineweights" box (default on): when false
+   * every stroke plots at the hairline width instead of the object's weight.
+   */
+  objectLineweights?: boolean;
 }
 
 export interface CadPlotSegment {
@@ -140,8 +145,8 @@ function plotColor(e: DxfEntity, layers?: DxfDocument["layers"]): { r: number; g
   return { r: 0, g: 0, b: 0 };
 }
 
-function plotWidth(e: DxfEntity): number {
-  if (typeof e.lineweight === "number" && e.lineweight > 0) {
+function plotWidth(e: DxfEntity, objectLineweights = true): number {
+  if (objectLineweights && typeof e.lineweight === "number" && e.lineweight > 0) {
     return Math.min(3, Math.max(0.25, e.lineweight * MM_TO_PT));
   }
   return 0.7;
@@ -229,6 +234,7 @@ interface Collector {
   texts: CadPlotText[];
   layers?: DxfDocument["layers"];
   blocks?: Record<string, DxfBlockDef>;
+  objectLineweights?: boolean;
 }
 
 /**
@@ -283,7 +289,7 @@ function collectEntity(
     const p = toSheet(e.position);
     const d = 0.75;
     const color = plotColor(e, c.layers);
-    const width = plotWidth(e);
+    const width = plotWidth(e, c.objectLineweights);
     for (const [a, b] of [
       [{ x: p.x - d, y: p.y }, { x: p.x + d, y: p.y }],
       [{ x: p.x, y: p.y - d }, { x: p.x, y: p.y + d }],
@@ -315,13 +321,13 @@ function collectEntity(
     if (s) {
       c.segs.push({
         x1: s[0].x, y1: s[0].y, x2: s[1].x, y2: s[1].y,
-        color: plotColor(e, c.layers), width: plotWidth(e),
+        color: plotColor(e, c.layers), width: plotWidth(e, c.objectLineweights),
       });
     }
     return;
   }
   const color = plotColor(e, c.layers);
-  const width = plotWidth(e);
+  const width = plotWidth(e, c.objectLineweights);
   for (const [a, b] of entityRawSegments(e)) {
     const pa = toSheet(a), pb = toSheet(b);
     const s = clipSegment(pa.x, pa.y, pb.x, pb.y, clip);
@@ -339,7 +345,7 @@ export function collectCadLayoutGeometry(input: CadLayoutPlotInput): CadLayoutPl
   const pageW = w * MM_TO_PT;
   const pageH = h * MM_TO_PT;
   const pageRect: Rect = { minX: 0, minY: 0, maxX: w, maxY: h };
-  const c: Collector = { segs: [], texts: [], layers: input.layers, blocks: input.blocks };
+  const c: Collector = { segs: [], texts: [], layers: input.layers, blocks: input.blocks, objectLineweights: input.objectLineweights !== false };
   const identity = (p: Pt): Pt => p;
 
   // 1. Viewport content: model -> sheet, clipped to each viewport.
