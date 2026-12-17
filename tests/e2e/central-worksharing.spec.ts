@@ -327,29 +327,43 @@ test.describe('central worksharing (two users)', () => {
       });
       // setOffline alone is not airtight: an op POST can reach the server before the emulation bites and only its
       // response is lost (seen in CI: Bob's 3.9 committed first, Alice then overwrote it, so no conflict ever formed).
-      // Abort Bob's op POSTs in the browser so an offline edit really stays offline.
-      const blockBobOps = (route: any) => route.abort('internetdisconnected');
-      await bobCtx.route(/\/central\/[^/]+\/op(\?|$)/, blockBobOps);
+      // Block every central request from Bob's context for the whole offline window, not just the op POST, and prove
+      // the window held instead of assuming it: the edit must sit in Bob's queue and the server must still hold the
+      // value Alice set in step 4.
+      const blockBobCentral = (route: any) => route.abort('internetdisconnected');
+      await bobCtx.route(/\/central\//, blockBobCentral);
       await bobCtx.setOffline(true);
       await bob.evaluate(
         ({ id }) => (window as any).__OBS_CTX__.features.authoring.applyElementParamChange(id, 'height', 3.9),
         { id: bobWallId },
       );
       await bob.waitForTimeout(1500); // debounce + failed push -> queued offline op
+      expect(
+        await bob.evaluate(() => (window as any).__OBS_CTX__?.features?.centralSync?.getStatus?.().queuedOps ?? 0),
+        'the offline edit is queued on Bob instead of sent',
+      ).toBeGreaterThan(0);
+      const srvAfterBob = await serverState();
+      expect(
+        Object.values(srvAfterBob.elements).some((e: any) => e.fields?.height === 3.9),
+        'the offline edit never reached the server',
+      ).toBe(false);
+      const revBeforeAlice = srvAfterBob.revision;
       await alice.evaluate(
         ({ id }) => (window as any).__OBS_CTX__.features.authoring.applyElementParamChange(id, 'height', 3.3),
         { id: wallId },
       );
+      // Alice's op must be ON THE SERVER, not merely in flight, before Bob is allowed to replay: require the room
+      // revision to move past what it was before her edit as well as the value to be present.
       await alice.waitForFunction(
-        async ({ base, room }) => {
+        async ({ base, room, rev }) => {
           const r = await fetch(`${base}/central/${room}/state`, { headers: { Authorization: `Bearer ${(window as any).__OPENBIM_COLLAB_TOKEN__}` } });
           const s = await r.json();
-          return Object.values(s.elements).some((e: any) => e.fields?.height === 3.3);
+          return s.revision > rev && Object.values(s.elements).some((e: any) => e.fields?.height === 3.3);
         },
-        { base: apiBase, room: ROOM },
+        { base: apiBase, room: ROOM, rev: revBeforeAlice },
         { timeout: 30000 },
       );
-      await bobCtx.unroute(/\/central\/[^/]+\/op(\?|$)/, blockBobOps).catch(() => bobCtx.unrouteAll());
+      await bobCtx.unroute(/\/central\//, blockBobCentral).catch(() => bobCtx.unrouteAll());
       await bobCtx.setOffline(false);
       await bob.evaluate(() => (window as any).__OBS_CTX__.features.centralSync.syncNow());
       // The server kept Alice's 3.3; the conflict is open and both converge.
