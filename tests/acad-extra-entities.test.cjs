@@ -8,11 +8,31 @@ let pass = 0, fail = 0; const t = (n, f) => { try { f(); pass++; console.log("  
 const notes = []; const cx = { pt: (a) => ({ x: +(a?.[0] ?? 0), y: +(a?.[1] ?? 0), z: +(a?.[2] ?? 0) }), clean: (s) => s.replace(/\\P/g, " "), deg: 180 / Math.PI, note: (m) => notes.push(m) };
 const c = { layer: "L" };
 
-t("MLEADER: leader lines and text both survive", () => {
+t("MLEADER: leader lines, the arrowhead and the text all survive", () => {
   const r = X.convertMleader({ text: "Door D1\\Pfire", textLocation: [10, 5, 0], textHeight: 3, textRotation: 0, lines: [[[0, 0, 0], [5, 2, 0], [10, 5, 0]]] }, c, cx);
-  assert.strictEqual(r.length, 2);
+  assert.strictEqual(r.length, 3, "leader line, arrowhead, text");
   assert.strictEqual(r[0].type, "LWPOLYLINE"); assert.strictEqual(r[0].points.length, 3);
-  assert.strictEqual(r[1].type, "TEXT"); assert.strictEqual(r[1].value, "Door D1 fire"); assert.strictEqual(r[1].height, 3);
+  assert.strictEqual(r[1].type, "LWPOLYLINE", "the arrowhead is geometry, not a flag");
+  assert.strictEqual(r[1].closed, true);
+  assert.deepStrictEqual(r[1].points[0], { x: 0, y: 0, z: 0 }, "the tip sits on the arrow end of the leader");
+  assert.ok(r[1].hatch && r[1].hatch.solid, "the arrowhead is a solid triangle");
+  assert.strictEqual(r[2].type, "TEXT"); assert.strictEqual(r[2].value, "Door D1 fire"); assert.strictEqual(r[2].height, 3);
+});
+t("MLEADER: the arrowhead is sized from the text height when no style says otherwise", () => {
+  const r = X.convertMleader({ text: "A", textLocation: [10, 0, 0], textHeight: 4, lines: [[[0, 0, 0], [10, 0, 0]]] }, c, cx);
+  const arrow = r.find((e) => e.closed && e.hatch);
+  assert.ok(arrow, "no arrowhead emitted");
+  const tip = arrow.points[0], back = arrow.points[1];
+  // The triangle's base corners sit half a head-width off the axis, so measure
+  // the length along the leader, which is the size the arrow was given.
+  const len = Math.hypot(back.x - tip.x, back.y - tip.y) / Math.hypot(1, 1 / 6);
+  assert.ok(Math.abs(len - 4) < 1e-6, `arrow length ${len} should be the 4 mm text height`);
+});
+t("MLEADER: one arrowhead per leader root, and none when the arrow is off", () => {
+  const two = X.convertMleader({ text: "A", textLocation: [0, 0, 0], textHeight: 2.5, lines: [[[0, 0, 0], [5, 0, 0]], [[0, 9, 0], [5, 9, 0]]] }, c, cx);
+  assert.strictEqual(two.filter((e) => e.closed && e.hatch).length, 2, "two roots, two arrows");
+  const off = X.convertMleader({ text: "A", textLocation: [0, 0, 0], textHeight: 2.5, arrowEnabled: false, lines: [[[0, 0, 0], [5, 0, 0]]] }, c, cx);
+  assert.strictEqual(off.filter((e) => e.closed && e.hatch).length, 0, "arrowEnabled false draws no arrow");
 });
 t("MLEADER: text-only and empty cases", () => {
   assert.strictEqual(X.convertMleader({ text: "A", textLocation: [1, 1, 0], lines: [] }, c, cx).length, 1);
