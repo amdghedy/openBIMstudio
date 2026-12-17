@@ -2198,17 +2198,39 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     });
   }
 
+  /**
+   * Why a raster did not load, in the words that let the user fix it. The
+   * browser decodes PNG, JPEG, GIF, BMP and WebP; it does not decode TIFF or
+   * HEIC, so those are named instead of counted as an anonymous failure — an
+   * empty frame with no reason is the failure this message exists to prevent.
+   */
+  function undecodableReason(f: File): string {
+    const ext = (f.name.split(".").pop() ?? "").toLowerCase();
+    const kind = ext === "tif" || ext === "tiff" ? "TIFF"
+      : ext === "heic" || ext === "heif" ? "HEIC"
+        : ext === "psd" ? "Photoshop"
+          : (ext ? ext.toUpperCase() : "unknown type");
+    const convert = kind === "TIFF" || kind === "HEIC" || kind === "Photoshop"
+      ? ` — this browser cannot decode ${kind}; save it as PNG or JPEG and attach that`
+      : "";
+    return `${f.name} (${kind}) could not be decoded${convert}`;
+  }
+
   /** Load every raster handed in and report what the drawing can now draw. */
   async function loadSuppliedImages(files: File[], what: string): Promise<void> {
-    let loaded = 0, failed = 0;
+    let loaded = 0;
+    const failed: string[] = [], notRaster: string[] = [];
     for (const f of files) {
-      if (!/^image\//.test(f.type) && !/\.(png|jpe?g|gif|bmp|webp|tiff?)$/i.test(f.name)) continue;
-      if (await storeSuppliedImage(f)) loaded++; else failed++;
+      if (!/^image\//.test(f.type) && !/\.(png|jpe?g|gif|bmp|webp|tiff?)$/i.test(f.name)) { notRaster.push(f.name); continue; }
+      if (await storeSuppliedImage(f)) loaded++; else failed.push(undecodableReason(f));
     }
     const missing = drawingImages().filter((q) => !q.supplied).length;
     draw();
     logCmd(
-      `${what}: ${loaded} raster${loaded === 1 ? "" : "s"} loaded${failed ? `, ${failed} could not be decoded` : ""} — ` +
+      `${what}: ${loaded} raster${loaded === 1 ? "" : "s"} loaded` +
+      (failed.length ? `, ${failed.length} could not be decoded (${failed.join("; ")})` : "") +
+      (notRaster.length ? `, ${notRaster.length} not a raster file (${notRaster.join(", ")})` : "") +
+      " — " +
       (missing ? `${missing} image reference${missing === 1 ? "" : "s"} still missing (IMAGELIST lists them).` : "every image reference in this drawing now draws."),
     );
   }
