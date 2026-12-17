@@ -22,9 +22,9 @@ const tAsync = async (name, fn) => { try { await fn(); pass++; console.log("  PA
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
 const OUT = fs.mkdtempSync(path.join(ROOT, ".section-marker-"));
-fs.writeFileSync(path.join(OUT, "package.json"), JSON.stringify({ type: "module" }));
+fs.writeFileSync(path.join(OUT, "package.json"), JSON.stringify({ type: "commonjs" }));
 execSync(
-  `npx tsc src/modules/views/annotations.ts --outDir "${OUT}" --module es2020 --target es2020 --moduleResolution node --skipLibCheck`,
+  `npx tsc src/modules/views/annotations.ts --outDir "${OUT}" --module commonjs --target es2020 --moduleResolution node --skipLibCheck`,
   { cwd: ROOT, stdio: "inherit" },
 );
 const findFile = (d, n) => {
@@ -35,6 +35,9 @@ const findFile = (d, n) => {
   }
   return null;
 };
+const mem = new Map();
+globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => { mem.set(k, String(v)); }, removeItem: (k) => { mem.delete(k); } };
+if (typeof globalThis.window === "undefined") globalThis.window = new EventTarget();
 const annotationsJs = findFile(OUT, "annotations.js");
 assert.ok(annotationsJs, "compiled annotations.js not found");
 
@@ -44,7 +47,11 @@ const callout = (over = {}) => ({
 });
 
 (async () => {
-  const A = await import(pathToFileURL(annotationsJs).href);
+  // The compiled module is CommonJS: Node's ESM loader refuses the
+  // extensionless sibling specifiers tsc emits ("./annotation-store"), and
+  // annotations.ts gained one in Batch 1 when its mutators started marking
+  // the project dirty. CJS resolves them the way the app bundle does.
+  const A = require(annotationsJs);
 
   await tAsync("a fresh view labels its first marker A, then B", async () => {
     assert.strictEqual(A.nextCalloutLabel("view-plan"), "A");
