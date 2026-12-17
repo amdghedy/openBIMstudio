@@ -661,6 +661,22 @@ fn write_mleader(w: &mut W, x: &MultiLeader) {
     w.kv_num("textRotation", c.text_rotation);
     w.kv_num("textWidth", c.text_width);
     w.kv_point("contentBase", &c.content_base_point);
+    // Content type and block content (#866): a multileader whose content is a
+    // block carries no text string and can carry no leader points, so without
+    // these fields it arrives empty and the viewer drops it. Emit what the
+    // context holds, and the block can be drawn as the reference it is.
+    w.kv_str(
+        "contentType",
+        if c.has_block_contents { "block" } else if !c.text_string.trim().is_empty() { "text" } else { "none" },
+    );
+    if c.has_block_contents {
+        if let Some(h) = c.block_content_handle {
+            w.kv_str("blockHandle", &format!("{:x}", h.value()));
+        }
+        w.kv_point("blockLocation", &c.block_content_location);
+        w.kv_point("blockScale", &c.block_content_scale);
+        w.kv_num("blockRotation", c.block_rotation.to_degrees());
+    }
     w.begin_arr("lines");
     for root in &c.leader_roots {
         for ln in &root.lines {

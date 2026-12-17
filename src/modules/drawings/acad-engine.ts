@@ -593,6 +593,8 @@ interface Ctx {
   usedBlocks?: Set<string>;
   /** DIMSTYLE name (upper-case) -> arrowhead length in drawing units (DIMASZ x DIMSCALE). */
   dimArrow?: Map<string, number>;
+  /** Block-record handle (lower-case hex) -> block name, for content that names its block by handle (#866). */
+  blockNameByHandle?: Map<string, string>;
 }
 
 /** Expand a block's entities with ByBlock colour / linetype / lineweight taken from the INSERT's own (resolved) properties. */
@@ -612,6 +614,7 @@ const extraCtx = (cx: Ctx) => ({
     return cx.dimArrow?.get("STANDARD");
   },
   mlineStyle: (h?: string, nm?: string) => cx.mlineStyles?.get(String(h ?? "").toLowerCase()) ?? cx.mlineStyles?.get(`n:${String(nm ?? "").toLowerCase()}`),
+  blockByHandle: (h?: string) => cx.blockNameByHandle?.get(String(h ?? "").toLowerCase()),
 });
 
 /** Convert one engine entity into platform entities (may expand blocks). */
@@ -1171,6 +1174,10 @@ export function mapDocument(raw: Any, format: "dwg" | "dxf", opts: { nativeBlock
     const blockEntity = cx.byHandle.get(String(br.blockHandle ?? ""));
     if (blockEntity?.type === "BLOCK" && blockEntity.basePoint) base = pt(blockEntity.basePoint);
     cx.blocks.set(name, { base, entities });
+    // A multileader names its block content by handle (#866); keep the reverse
+    // lookup so the content can be drawn as the reference it is.
+    const bh = String(br.blockHandle ?? "").toLowerCase();
+    if (bh) (cx.blockNameByHandle ??= new Map()).set(bh, name);
   }
 
   // Model space: prefer the *Model_Space block, else unclaimed entities.

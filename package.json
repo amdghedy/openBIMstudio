@@ -324,6 +324,7 @@
     "test:reference-tracking": "node tests/reference-tracking.test.cjs",
     "test:stroke-font": "node tests/stroke-font.test.cjs",
     "test:acad-extra-entities": "node tests/acad-extra-entities.test.cjs",
+    "test:acad-mleader-block-content": "node tests/acad-mleader-block-content.test.cjs",
     "test:acad-mleader-leader-path": "node tests/acad-mleader-leader-path.test.cjs",
     "test:acad-mleader-flattened-note": "node tests/acad-mleader-flattened-note.test.cjs",
     "test:acad-engine-memory-release": "node tests/acad-engine-memory-release.test.cjs",
