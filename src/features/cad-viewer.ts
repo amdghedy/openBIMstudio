@@ -1771,6 +1771,14 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       <div class="sc" data-r="layers" style="flex:1"></div>
       <h4>Properties</h4><div class="sc" data-r="props" style="max-height:34%;padding-bottom:4px"></div>
       <h4>Measurements &amp; History</h4><div class="sc" data-r="meas" style="max-height:24%;padding:4px 8px"></div>
+      <h4>
+        <span>Images</span>
+        <span style="display:flex;gap:4px">
+          <button data-r="img-attach" style="padding:1px 6px;font-size:10px;text-transform:none" title="Supply a raster image file this drawing references (IMAGEATTACH)">Attach…</button>
+          <button data-r="img-folder" style="padding:1px 6px;font-size:10px;text-transform:none" title="Supply a folder of raster images at once (IMAGEFOLDER)">Folder…</button>
+        </span>
+      </h4>
+      <div class="sc" data-r="images" style="max-height:26%;padding:2px 0"></div>
     </div>
   </div>
 
@@ -1818,6 +1826,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     layersEl = $("layers"),
     propsEl = $("props"),
     measEl = $("meas"),
+    imagesEl = $("images"),
     statusEl = $("status"),
     emptyEl = $("empty"),
     busyEl = $("busy"),
@@ -2246,6 +2255,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     const unmatched = loaded.filter((n) => !bound.includes(n));
     const missing = refs.filter((q) => !q.supplied).map((q) => q.file || "one with no resolved path");
     draw();
+    buildImages();
     const parts: string[] = [];
     parts.push(bound.length
       ? `bound ${bound.join(", ")} to ${bound.length === 1 ? "its image reference" : `${bound.length} image references`}`
@@ -9356,8 +9366,56 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     zoomToBox(M.bboxOfSet(idx, ents.map((e, i) => (e.layer === n ? i : -1)).filter((i) => i >= 0)));
   }
 
+  /* ── Images ── */
+  /**
+   * The Images panel: every raster the drawing references, whether its file has
+   * been supplied, and a control to supply the missing ones. IMAGEATTACH and
+   * IMAGEFOLDER were typed commands only, so a drawing that arrived with its
+   * images beside it stayed blank unless the user already knew the command name.
+   */
+  function buildImages() {
+    const list = doc ? drawingImages() : [];
+    const named = list.filter((q) => !q.unresolved);
+    const supplied = named.filter((q) => q.supplied).length;
+    const rows: string[] = [];
+    if (!list.length) {
+      rows.push(
+        `<div style="padding:4px 8px;color:#9aa4b2">${
+          doc
+            ? "This drawing references no raster images. Attach... supplies one file, Folder... supplies a whole folder."
+            : "Open a drawing to see the raster images it references."
+        }</div>`,
+      );
+    } else {
+      rows.push(
+        `<div style="padding:2px 8px;color:#9aa4b2">${supplied} of ${named.length} supplied${
+          list.length > named.length ? ` · ${list.length - named.length} with no resolved path` : ""
+        }</div>`,
+      );
+      for (const q of list) {
+        const name = q.unresolved ? "(the drawing names no file for it)" : q.file;
+        const badge = q.supplied
+          ? `<span style="color:#4ade80">supplied</span>`
+          : q.unresolved
+            ? `<span style="color:#fbbf24">no path</span>`
+            : `<span style="color:#f87171">missing</span>`;
+        rows.push(
+          `<div class="lyr" style="gap:6px"><span title="${escapeHtml(name)}" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(name)}</span>${badge}${
+            q.supplied ? "" : `<button data-ia="1" style="padding:0 6px;font-size:10px" title="Supply the file this reference points at">Attach...</button>`
+          }</div>`,
+        );
+      }
+    }
+    imagesEl.innerHTML = rows.join("");
+    imagesEl.querySelectorAll<HTMLElement>("[data-ia]").forEach((b) => (b.onclick = () => imageAttachCmd()));
+  }
+
   /* ── Layers ── */
   function buildLayers() {
+    // The Images panel reads the same entity list, so it is rebuilt wherever the
+    // layer list is: a reference that arrives with a drawing appears without a
+    // command, and one that gets supplied loses its "missing" mark.
+    buildImages();
     if (!doc) {
       layersEl.innerHTML = "";
       return;
@@ -9425,6 +9483,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     layerFilter = (e.target as HTMLInputElement).value;
     buildLayers();
   };
+  $("img-attach").onclick = () => imageAttachCmd();
+  $("img-folder").onclick = () => imageFolderCmd();
   $("lon").onclick = () => {
     pushLayerVis();
     hidden.clear();
@@ -10238,6 +10298,15 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         "insert",
       ) +
       rg(
+        "Images",
+        rb("file", "Attach Image", `data-a="imgattach"`, "Supply a raster image file this drawing references - the pixels are never inside the DWG or DXF, so the file has to come from somewhere (IMAGEATTACH)") +
+          rb("folder", "Attach Folder", `data-a="imgfolder"`, "Supply a whole folder of raster images at once - a drawing that arrives with its images beside it resolves them all (IMAGEFOLDER)") +
+          rb("inspect", "Image List", `data-a="imglist"`, "Every raster the drawing references and whether its file has been supplied (IMAGELIST)"),
+        "",
+        "",
+        "insert",
+      ) +
+      rg(
         "Open Drawing",
         rb("file", "DWG…", `data-a="dwg-open"`, "Open DWG drawings as new tabs — parsed locally in the reader worker (LibreDWG WASM)") +
           rb("folder", "DXF…", `data-a="dwg-open-dxf"`, "Open DXF drawings as new tabs") +
@@ -10938,6 +11007,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         askCadAi(
           "Summarize this 2D drawing: name, units, layers, entity counts by type, and anything that looks unfinished or inconsistent.",
         ),
+      imgattach: () => imageAttachCmd(),
+      imgfolder: () => imageFolderCmd(),
+      imglist: () => {
+        buildImages();
+        imagesEl.scrollIntoView({ block: "nearest" });
+        listImages();
+      },
     });
 
     tools.querySelectorAll<HTMLElement>("button[data-a]").forEach((b) => {
