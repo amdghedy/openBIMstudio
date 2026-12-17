@@ -10,7 +10,8 @@ import type { DxfDocument, DxfEntity, DxfTextStyle } from "../modules/drawings/d
 import { aciToRgb, rgbToCss } from "../modules/drawings/aci";
 import {
   CAD_FONTS, LINETYPE_LIBRARY, LINEWEIGHTS_MM, TEXT_STYLE_PRESETS,
-  applyTextStyle, cssFontFor, ensureLinetypes, findFont, lineweightLabel, previewDash, scaledPattern,
+  applyTextStyle, cssFontFor, ensureLinetypes, findFont, formatLineweight, lineweightLabel,
+  lineweightPxFor, nearestLineweight, previewDash, scaledPattern,
   type TextStyle,
 } from "../modules/drawings/cad-styles";
 import { openFormModal } from "./form-modal";
@@ -29,6 +30,9 @@ export interface CadStyleApi {
   /** Refresh layer list / layer manager after layer property edits. */
   refreshLayers(): void;
   currentLayer(): string;
+  /** Lineweight display (AutoCAD's LWT): drawn at weight, or as hairlines. */
+  lineweightDisplay(): boolean;
+  setLineweightDisplay(on: boolean): void;
 }
 
 /* ───────────────────── current properties for new objects ───────────────────── */
@@ -79,8 +83,8 @@ export function newObjectProps(): { lineType?: string; lineweight?: number; colo
   return out;
 }
 
-/** On-screen line width (px) for a lineweight in mm. */
-export const lineweightPx = (mm: number): number => Math.min(6, Math.max(1, 0.8 + mm * 2.4));
+/** On-screen line width (px) for a lineweight in mm, at the current display scale. */
+export const lineweightPx = (mm: number): number => lineweightPxFor(mm, getLineweightSettings().displayScale);
 
 /* ───────────────────────────── small DOM helpers ───────────────────────────── */
 
@@ -651,4 +655,182 @@ export function matchProperties(api: CadStyleApi, source: DxfEntity, targetIdx: 
   api.log(`MATCHPROP: properties copied to ${before.length} object(s)`);
   api.redraw();
   return before.length;
+}
+
+/* ───────────────────────────── LWEIGHT settings ───────────────────────────── */
+
+/**
+ * The settings behind AutoCAD's LWEIGHT dialog that are not part of the drawing:
+ * how thick a weight looks on screen, the default weight, and the units the list
+ * is written in. Kept per user, not per drawing, like AutoCAD's.
+ */
+export interface LineweightSettings {
+  /** Multiplier on the on-screen pixel curve. 1 = the width the canvas always drew. */
+  displayScale: number;
+  /** The weight "Default" stands for (AutoCAD's LWDEFAULT). */
+  defaultMm: number;
+  /** Units for listing (AutoCAD's LWUNITS): millimetres or inches. */
+  units: "mm" | "in";
+}
+
+const LW_KEY = "obs.cad.lineweightSettings";
+const LW_FALLBACK: LineweightSettings = { displayScale: 1, defaultMm: 0.25, units: "mm" };
+let lwSettings: LineweightSettings | null = null;
+
+const clampDisplayScale = (v: unknown): number => {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? Math.min(5, Math.max(0.1, n)) : LW_FALLBACK.displayScale;
+};
+
+export function getLineweightSettings(): LineweightSettings {
+  if (!lwSettings) {
+    const saved = readJson<Partial<LineweightSettings>>(LW_KEY);
+    lwSettings = {
+      displayScale: clampDisplayScale(saved?.displayScale),
+      defaultMm: Number.isFinite(Number(saved?.defaultMm))
+        ? nearestLineweight(Number(saved?.defaultMm))
+        : LW_FALLBACK.defaultMm,
+      units: saved?.units === "in" ? "in" : "mm",
+    };
+  }
+  return { ...lwSettings };
+}
+
+export function setLineweightSettings(patch: Partial<LineweightSettings>): LineweightSettings {
+  const next = { ...getLineweightSettings(), ...patch };
+  lwSettings = {
+    displayScale: clampDisplayScale(next.displayScale),
+    defaultMm: nearestLineweight(Number(next.defaultMm)),
+    units: next.units === "in" ? "in" : "mm",
+  };
+  writeJson(LW_KEY, lwSettings);
+  return { ...lwSettings };
+}
+
+/** Options of the weight list: the three sentinels AutoCAD offers, then every standard weight. */
+export const LINEWEIGHT_SENTINELS = ["ByLayer", "ByBlock", "Default"] as const;
+export type LineweightChoice = { value: string; label: string; mm?: number };
+
+export function lineweightChoices(units: "mm" | "in", defaultMm: number): LineweightChoice[] {
+  return [
+    { value: "bylayer", label: "ByLayer" },
+    { value: "byblock", label: "ByBlock" },
+    { value: "default", label: `Default (${formatLineweight(defaultMm, units)})`, mm: defaultMm },
+    ...LINEWEIGHTS_MM.map((mm) => ({ value: String(mm), label: formatLineweight(mm, units), mm })),
+  ];
+}
+
+/** The list entry a current weight corresponds to. */
+export function lineweightChoiceFor(mm: number | undefined, defaultMm: number): string {
+  if (mm == null) return "bylayer";
+  return Math.abs(mm - defaultMm) < 1e-9 ? "default" : String(nearestLineweight(mm));
+}
+
+/**
+ * AutoCAD's Lineweight Settings dialog (LWEIGHT).
+ *
+ * The drawing keeps the weight; these are the display settings around it: which
+ * weight a new object gets, whether weights are drawn at all, how thick they look,
+ * and the units the list is written in. Cancel changes nothing.
+ */
+export function openLineweightDialog(api: CadStyleApi): void {
+  const start = getLineweightSettings();
+  const cur = getCurrentDrawingProps().lineweight;
+  let units: "mm" | "in" = start.units;
+  let choice = lineweightChoiceFor(cur, start.defaultMm);
+  let display = api.lineweightDisplay();
+  let displayScale = start.displayScale;
+  let defaultMm = start.defaultMm;
+
+  modal("Lineweight Settings", 560, (body, close) => {
+    const wrap = el("div", "display:grid;grid-template-columns:190px 1fr;gap:12px;align-items:start");
+
+    const list = el("select", `${INPUT};height:250px;font-size:12px`);
+    list.size = 13;
+    const fill = () => {
+      list.innerHTML = lineweightChoices(units, defaultMm)
+        .map((c) => `<option value="${c.value}"${c.value === choice ? " selected" : ""}>${c.label}</option>`)
+        .join("");
+    };
+    fill();
+    list.onchange = () => { choice = list.value; syncPreview(); };
+
+    const right = el("div", "display:grid;gap:10px");
+    const curLine = el("div", "font-size:12px;color:#cbd5e1");
+    const preview = el("div", "height:34px;display:flex;align-items:center;gap:10px;border:1px solid #2a2e3a;border-radius:6px;padding:0 10px;background:#0e1017");
+    const bar = el("div", "flex:1;background:#e5e7eb;border-radius:2px");
+    const previewLabel = el("span", "font-size:11px;color:#9aa4b2;min-width:92px;text-align:end");
+
+    const displayRow = el("label", "display:flex;align-items:center;gap:8px;font-size:12px;color:#cbd5e1");
+    const displayBox = el("input") as HTMLInputElement;
+    displayBox.type = "checkbox";
+    displayBox.checked = display;
+    displayBox.onchange = () => { display = displayBox.checked; syncPreview(); };
+    displayRow.append(displayBox, el("span", "", "Display lineweight"));
+
+    const defaultRow = el("label", "display:flex;align-items:center;gap:8px;font-size:12px;color:#cbd5e1");
+    const defaultSel = el("select", INPUT) as HTMLSelectElement;
+    defaultSel.innerHTML = LINEWEIGHTS_MM.map((mm) => `<option value="${mm}"${mm === defaultMm ? " selected" : ""}>${formatLineweight(mm, units)}</option>`).join("");
+    defaultSel.onchange = () => { defaultMm = Number(defaultSel.value); fill(); syncPreview(); };
+    defaultRow.append(el("span", "flex:1", "Default"), defaultSel);
+
+    const scaleRow = el("label", "display:grid;gap:4px;font-size:12px;color:#cbd5e1");
+    const scaleHead = el("span", "display:flex;justify-content:space-between");
+    const scaleValue = el("span", "color:#9aa4b2", `x${displayScale.toFixed(1)}`);
+    scaleHead.append(el("span", "", "Adjust display scale"), scaleValue);
+    const scale = el("input") as HTMLInputElement;
+    scale.type = "range";
+    scale.min = "0.1";
+    scale.max = "5";
+    scale.step = "0.1";
+    scale.value = String(displayScale);
+    scale.style.cssText = "width:100%";
+    scale.oninput = () => { displayScale = clampDisplayScale(scale.value); scaleValue.textContent = `x${displayScale.toFixed(1)}`; syncPreview(); };
+    scaleRow.append(scaleHead, scale);
+
+    const unitsRow = el("label", "display:flex;align-items:center;gap:8px;font-size:12px;color:#cbd5e1");
+    const unitsSel = el("select", INPUT) as HTMLSelectElement;
+    unitsSel.innerHTML = `<option value="mm"${units === "mm" ? " selected" : ""}>Millimetres</option><option value="in"${units === "in" ? " selected" : ""}>Inches</option>`;
+    unitsSel.onchange = () => { units = unitsSel.value === "in" ? "in" : "mm"; fill(); syncPreview(); };
+    unitsRow.append(el("span", "flex:1", "Units for listing"), unitsSel);
+
+    function syncPreview(): void {
+      const chosen = lineweightChoices(units, defaultMm).find((c) => c.value === choice);
+      const mm = choice === "bylayer" ? (cur ?? 0.25) : (chosen?.mm ?? 0.25);
+      const px = display ? lineweightPxFor(mm, displayScale) : 1;
+      bar.style.height = `${Math.max(1, Math.min(18, px))}px`;
+      previewLabel.textContent = display ? `${formatLineweight(mm, units)} -> ${px.toFixed(1)} px` : "hairline (display off)";
+      curLine.textContent = `Current lineweight: ${choice === "bylayer" ? "ByLayer" : formatLineweight(mm, units)}`;
+    }
+    syncPreview();
+
+    right.append(curLine, preview, displayRow, defaultRow, scaleRow, unitsRow);
+    preview.append(bar, previewLabel);
+    wrap.append(list, right);
+
+    const actions = el("div", "display:flex;justify-content:flex-end;gap:8px;margin-top:14px");
+    const cancel = el("button", BTN, "Cancel") as HTMLButtonElement;
+    cancel.onclick = close;
+    const ok = el("button", "background:#0284c7;color:white;border:none;padding:6px 16px;border-radius:5px;cursor:pointer;font:600 12px system-ui", "OK") as HTMLButtonElement;
+    ok.onclick = () => {
+      setLineweightSettings({ displayScale, defaultMm, units });
+      api.setLineweightDisplay(display);
+      const chosen = lineweightChoices(units, defaultMm).find((c) => c.value === choice);
+      if (choice === "bylayer") {
+        setCurrentLineweight(undefined);
+        api.log("LWEIGHT: new objects are ByLayer");
+      } else if (choice === "byblock") {
+        setCurrentLineweight(undefined);
+        api.log("LWEIGHT: ByBlock only resolves inside a block, so a new object outside one draws ByLayer");
+      } else {
+        const mm = chosen?.mm ?? defaultMm;
+        setCurrentLineweight(mm);
+        api.log(`LWEIGHT: new objects are ${formatLineweight(mm, units)}${choice === "default" ? " (the default weight)" : ""}`);
+      }
+      api.redraw();
+      close();
+    };
+    actions.append(cancel, ok);
+    body.append(wrap, actions);
+  });
 }
