@@ -34,7 +34,7 @@ import { aciToRgb, rgbToCss } from "../modules/drawings/aci";
 import { downloadDxf, writeDxf, layoutsNotSaved, DWG_VERSIONS, DEFAULT_DWG_VERSION, dwgVersionLabel, type DwgVersionCode } from "../modules/drawings/dxf-writer";
 import { recordRecentDrawing, recentFormatOf } from "./cad-recent";
 import { uiAlert } from "../core/notify";
-import { exportDxfToDwg, validateDxfForDwgExport } from "../modules/drawings/acad-engine";
+import { describeFlattenedCounts, exportDxfToDwg, validateDxfForDwgExport } from "../modules/drawings/acad-engine";
 import {
   makeClip,
   clipInstances,
@@ -18850,6 +18850,15 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     void recordRecentDrawing({ name: fn, format: "DXF", size: blob.size, blob });
     logCmd(`Saved ${fn} — ${entities.length} entities, ${doc.layers.length} layers.`);
     const lost = layoutsNotSaved(doc);
+    const flattened = describeFlattenedCounts(doc.flattened);
+    if (flattened) {
+      // A multileader is drawn as its lines and its note text, and the drawing
+      // holds no multileader entity to write, so the DXF carries the geometry
+      // and not the annotation. Say it with the count and the class, the way the
+      // skipped-class warning below does (#872).
+      logCmd(`SAVE WARNING: ${flattened} were read as geometry and are not written as multileaders in ${fn} — their lines and text are saved in their place.`);
+      uiAlert(`${fn} was saved, but ${flattened} were not written as multileaders: this drawing holds them as lines and text, so they cannot be edited as annotations in another program. Keep the original file if you need them.`);
+    }
     const unsaved = describeUnsavedSkipped(doc.skipped);
     if (unsaved) {
       logCmd(`SAVE WARNING: ${unsaved} were not imported (unsupported object types) and are NOT in ${fn}. Keep the original file.`);

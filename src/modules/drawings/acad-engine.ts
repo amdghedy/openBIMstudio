@@ -408,9 +408,10 @@ export async function parseWithAcadEngine(
     const extra = stats?.recoveredErrors
       ? `, ${stats.recoveredErrors} recovered error(s)`
       : "";
+    const flattened = describeFlattenedCounts(doc.flattened);
     return {
       doc,
-      summary: `${fileName}: ${entityCount} entit${entityCount === 1 ? "y" : "ies"} read natively by acadrust (${ver})${extra}`,
+      summary: `${fileName}: ${entityCount} entit${entityCount === 1 ? "y" : "ies"} read natively by acadrust (${ver})${extra}${flattened ? `; ${flattened} read as geometry` : ""}`,
       version: ver,
       entityCount,
       format: json.format === "dwg" ? "dwg" : "dxf",
@@ -528,6 +529,8 @@ interface Ctx {
   byHandle: Map<string, Any>;
   blocks: Map<string, { base: DxfPoint; entities: Any[] }>;
   skip: (t: string) => void;
+  /** Entity types modelled as plain geometry instead of as themselves (#872). */
+  flattened?: (t: string) => void;
   mlineStyles?: Map<string, MlineStyle>;
   /** ByBlock resolution for the INSERT being expanded (innermost last). */
   inherit?: BlockInherit;
@@ -814,6 +817,10 @@ function convertEntity(e: Any, cx: Ctx, depth: number, insertLayer: string | nul
     case "DIMENSION":
       return convertDimension(e, c, cx, depth, insertLayer);
     case "MLEADER":
+      // Drawn, but only as geometry: the document model has no multileader
+      // entity, so a DXF save cannot carry it back. Count it so the import
+      // summary and the save warning can say so (#872).
+      cx.flattened?.("MULTILEADER");
       return convertMleader(e, c, extraCtx(cx));
     case "TABLE":
       return convertTable(e, c, extraCtx(cx));
@@ -1043,6 +1050,20 @@ function hatchOf(e: Any, cx: Ctx): DxfHatch | null {
 }
 
 /** Map the whole engine document onto the platform model. */
+/**
+ * Entity types the reader modelled as plain geometry, with counts, for the
+ * import summary and the DXF save warning: "95 MULTILEADER". A multileader
+ * draws as its lines and note text, but the drawing holds no multileader
+ * entity, so a save writes those and not the annotation (#872).
+ */
+export function describeFlattenedCounts(flattened: Record<string, number> | undefined): string {
+  return Object.entries(flattened ?? {})
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
+    .map(([t, n]) => `${n} ${t}`)
+    .join(", ");
+}
+
 export function mapDocument(raw: Any, format: "dwg" | "dxf", opts: { nativeBlocks?: boolean } = {}): DxfDocument {
   const cx: Ctx = {
     byHandle: new Map(),
@@ -1060,6 +1081,10 @@ export function mapDocument(raw: Any, format: "dwg" | "dxf", opts: { nativeBlock
   const skipped: Record<string, number> = {};
   cx.skip = (t: string) => {
     skipped[t] = (skipped[t] ?? 0) + 1;
+  };
+  const flattened: Record<string, number> = {};
+  cx.flattened = (t: string) => {
+    flattened[t] = (flattened[t] ?? 0) + 1;
   };
 
   // Arrowhead sizes for leaders and synthesized dimension heads: DIMASZ x DIMSCALE.
@@ -1317,6 +1342,7 @@ export function mapDocument(raw: Any, format: "dwg" | "dxf", opts: { nativeBlock
   }
 
   if (Object.keys(skipped).length) doc.skipped = skipped;
+  if (Object.keys(flattened).length) doc.flattened = flattened;
   if (layouts.length) doc.layouts = layouts;
   return doc;
 }

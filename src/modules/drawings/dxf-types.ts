@@ -602,6 +602,12 @@ export interface DxfDocument {
   /** Stand-in frames drawn for objects the file carries but we cannot draw, by class name. */
   placeholders?: Record<string, number>;
   /**
+   * Entity types the reader modelled as plain geometry instead of as themselves,
+   * with counts: a MLEADER becomes open polylines plus text, so it draws but a DXF
+   * save cannot carry the entity back. The save warning names these (#872).
+   */
+  flattened?: Record<string, number>;
+  /**
    * Block table (name -> definition). Present only when the document was read with native blocks, in
    * which case block references are INSERT entities in `entities`/layouts instead of expanded copies.
    */

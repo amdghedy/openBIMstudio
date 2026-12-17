@@ -321,6 +321,7 @@
     "test:stroke-font": "node tests/stroke-font.test.cjs",
     "test:acad-extra-entities": "node tests/acad-extra-entities.test.cjs",
     "test:acad-mleader-leader-path": "node tests/acad-mleader-leader-path.test.cjs",
+    "test:acad-mleader-flattened-note": "node tests/acad-mleader-flattened-note.test.cjs",
     "test:acad-image-skip-note": "node tests/acad-image-skip-note.test.cjs",
     "test:export-cad-dwg": "node tests/export-cad-dwg.test.cjs",
     "test:live-ifc-link": "node tests/live-ifc-link.test.cjs",
