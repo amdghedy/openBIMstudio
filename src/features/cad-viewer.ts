@@ -857,6 +857,8 @@ export function cadZoomScaleFactor(option: string): number | null {
  * knowing anything about the editor's internals.
  */
 let cadRunCommand: ((line: string) => void) | null = null;
+/** Set by the mounted editor: the open drawing's DXF text, for Export DXF. */
+let cadDxfTextProvider: (() => { text: string; name: string; entities: number } | null) | null = null;
 
 export function openCadViewer(file?: File): void {
   registerCadAliasApi();
@@ -875,6 +877,13 @@ export function openCadViewer(file?: File): void {
     // Keyboard ownership: while a drawing tab is active the BIM global shortcut
     // registry yields the drawing-editor shortcuts to this viewer (see shortcuts.ts).
     (window as any).__OBS_CTX__.features.cadOwnsKeys = () => !!active && !!shell && shell.style.display !== "none";
+    // The drawings panel's Export DXF button goes through this: the open
+    // drawing's own DXF text, the same bytes QSAVE writes, or null when no
+    // drawing editor is open (the panel then falls back to the BIM engine).
+    (window as any).__OBS_CTX__.features.cadDxfText = () => {
+      if (!shell || shell.style.display === "none") return null;
+      return cadDxfTextProvider?.() ?? null;
+    };
   } catch {
     /* */
   }
@@ -16999,6 +17008,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
   // The palette rows reach the drawing command line through this.
   cadRunCommand = executeDrawingCommand;
+  cadDxfTextProvider = () => {
+    const built = dxfTextForOpenDrawing();
+    return built ? { text: built.text, name: `${base()}.dxf`, entities: built.entities } : null;
+  };
   cmdInput.addEventListener("input", () => {
     const q = cmdInput.value.trim().toUpperCase();
     if (!q) {
@@ -18713,6 +18726,31 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     return table;
   }
 
+  /**
+   * The DXF text for the open drawing: the same source, stamping and dimension
+   * expansion QSAVE writes, so the Export DXF button cannot disagree with it.
+   */
+  function dxfTextForOpenDrawing(): { text: string; entities: number; storedConstraints: number; droppedConstraints: number } | null {
+    if (!doc) return null;
+    // doc.entities goes stale after erase/undo (the live list is rebound), so
+    // serialize from modelEnts — it is kept in sync by add/erase/undo/redo.
+    const entities = layoutI < 0 ? ents : modelEnts;
+    const stamped = stampInvisibleForSave(entities);
+    const savedCons = exportConstraints(relations, entities, (e) => entUid.get(e));
+    const text = writeDxf({
+      ...doc,
+      entities: [...stamped, ...dimensionEntitiesForSave(stamped)],
+      dimStyleTable: dimStyleTableForSave(),
+      constraints: savedCons.stored,
+    });
+    return {
+      text,
+      entities: entities.length,
+      storedConstraints: savedCons.stored.length,
+      droppedConstraints: savedCons.dropped ?? 0,
+    };
+  }
+
   /** Save the edited drawing back to DXF R2010 (QSAVE / SAVE). */
   function saveDxf(): void {
     // A9: saving inside BEDIT would write the session's working copy as
@@ -18723,25 +18761,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       status("Nothing to save");
       return;
     }
-    // doc.entities goes stale after erase/undo (the live list is rebound), so
-    // serialize from modelEnts — it is kept in sync by add/erase/undo/redo.
     const entities = layoutI < 0 ? ents : modelEnts;
     const fn = `${base()}.dxf`;
-    // Persist object-level visibility (HIDEOBJECTS / ISOLATEOBJECTS): entities
-    // hidden in this session are stamped with the DXF group 60 Invisible flag
-    // so the state survives the save/open round trip without mutating the
-    // live entity objects (visibility stays owned by hiddenEntities).
-    const stamped = stampInvisibleForSave(entities);
-    // Phase 4c: recorded constraints are written with the drawing (positions + fingerprints, verified on open).
-    const savedCons = exportConstraints(relations, entities, (e) => entUid.get(e));
-    const text = writeDxf({
-      ...doc,
-      entities: [...stamped, ...dimensionEntitiesForSave(stamped)],
-      dimStyleTable: dimStyleTableForSave(),
-      constraints: savedCons.stored,
-    });
-    if (savedCons.stored.length) logCmd(`Saved ${savedCons.stored.length} constraint(s) with the drawing.`);
-    if (savedCons.dropped) logCmd(`SAVE WARNING: ${savedCons.dropped} constraint(s) reference erased objects and were not saved.`);
+    const built = dxfTextForOpenDrawing();
+    if (!built) return;
+    const text = built.text;
+    if (built.storedConstraints) logCmd(`Saved ${built.storedConstraints} constraint(s) with the drawing.`);
+    if (built.droppedConstraints) logCmd(`SAVE WARNING: ${built.droppedConstraints} constraint(s) reference erased objects and were not saved.`);
     const blob = new Blob([text], { type: "application/dxf" });
     download(blob, fn);
     // Refresh the welcome-screen drawing history with the freshly saved bytes.
@@ -21000,6 +21026,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         if ((window as any).__OBS_CTX__?.features?.cadOwnsEsc && !still) {
           delete (window as any).__OBS_CTX__.features.cadOwnsEsc;
         delete (window as any).__OBS_CTX__.features.cadRun;
+        delete (window as any).__OBS_CTX__.features.cadDxfText;
+        cadDxfTextProvider = null;
         }
         if ((window as any).__OBS_CTX__?.features?.cadOwnsKeys && !still) {
           delete (window as any).__OBS_CTX__.features.cadOwnsKeys;

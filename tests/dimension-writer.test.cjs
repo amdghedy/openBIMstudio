@@ -514,8 +514,13 @@ try {
     const viewer = fs.readFileSync(path.join(root, "src/features/cad-viewer.ts"), "utf8");
     assert.ok(viewer.includes("function dimensionEntitiesForSave"), "dimensionEntitiesForSave missing");
     assert.ok(viewer.includes('rec.mode !== "linear" && rec.mode !== "aligned" && rec.mode !== "radial" && rec.mode !== "diameter"'), "mode filter missing");
+    // The dimensions are written by the shared DXF builder both saveDxf and the
+    // Export DXF button go through, so the pin follows the builder.
+    const builder = viewer.indexOf("function dxfTextForOpenDrawing");
+    assert.ok(builder > 0, "the shared DXF builder is missing");
+    assert.ok(viewer.slice(builder, builder + 1600).includes("dimensionEntitiesForSave(stamped)"), "the shared DXF builder does not pass dimensions");
     const saveDxf = viewer.indexOf("Save the edited drawing back to DXF");
-    assert.ok(viewer.slice(saveDxf, saveDxf + 1500).includes("dimensionEntitiesForSave(stamped)"), "saveDxf does not pass dimensions");
+    assert.ok(viewer.slice(saveDxf, saveDxf + 900).includes("dxfTextForOpenDrawing()"), "saveDxf does not go through the shared DXF builder");
     assert.ok(viewer.includes("dimensionEntitiesForSave(stamped)"), "saveDwg does not pass dimensions");
     assert.ok(viewer.includes("dimStyleTableForSave()"), "dim styles not passed to the writer");
   });

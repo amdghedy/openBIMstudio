@@ -374,6 +374,25 @@ export function exportActiveDxf(filename?: string): void {
 }
 
 export function exportCadAsDxf(filename = "cad-export.dxf"): void {
+  // With the drawing editor open, export the drawing it holds: the same DXF
+  // text QSAVE writes, so the button and the command cannot disagree and each
+  // object keeps its own lineweight (group 370). The BIM engine's own entity
+  // list is a different model and was writing an empty ENTITIES section.
+  const openDrawing = ((ctx.features as Any).cadDxfText as
+    | (() => { text: string; name?: string; entities?: number } | null)
+    | undefined)?.();
+  if (openDrawing?.text) {
+    const name = (filename || "cad-export.dxf").endsWith(".dxf") ? (filename || "cad-export.dxf") : `${filename}.dxf`;
+    const blob = new Blob([openDrawing.text], { type: "application/dxf" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast("success", `CAD - DXF exported (${openDrawing.entities ?? 0} entities)`);
+    return;
+  }
   downloadDxf(cadToDxfDocument(), filename);
   toast("success", "CAD - DXF exported");
 }
