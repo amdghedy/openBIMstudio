@@ -215,6 +215,7 @@
     "test:ocs": "node tests/ocs-flip.test.cjs",
     "test:dxf-features": "node tests/dxf-features.test.cjs",
     "test:minsert-array": "node tests/minsert-array.test.cjs",
+    "test:proxy-placeholder": "node tests/proxy-placeholder.test.cjs",
     "test:dxf-independent-validation": "node tests/dxf-independent-validation.test.cjs",
     "test:native-ifc-entities": "node tests/native-ifc-entities.test.cjs",
     "test:native-ifc-independent-validation": "node tests/native-ifc-independent-validation.test.cjs",

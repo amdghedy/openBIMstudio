@@ -622,6 +622,7 @@ export const DxfDocumentSchema = z.object({
     twist: finiteNumber.optional(),
   })).max(10000).optional(),
   skipped: z.record(z.string(), z.number().int().nonnegative()).optional(),
+  placeholders: z.record(z.string(), z.number().int().nonnegative()).optional(),
 });
 
 /** Gate a parsed DXF/DWG document: `{ok:true}` or the named issues. */

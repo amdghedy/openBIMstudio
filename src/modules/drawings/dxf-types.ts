@@ -179,6 +179,13 @@ export type DxfEntity =
       /** Present when this polyline is the boundary of a hatch / solid fill. */
       hatch?: DxfHatch;
       /**
+       * Present when this polyline is a stand-in for something the file carries
+       * but we cannot draw — today a proxy entity, which is how an AEC wall,
+       * door or window arrives. Drawn as a frame with its class name, so a
+       * placeholder can never be mistaken for drawn geometry.
+       */
+      placeholder?: { kind: "proxy"; cls: string };
+      /**
        * True SPLINE / ELLIPSE definition behind this tessellated polyline (see native-curves.ts).
        * Only valid while `nativeSig` matches the current points.
        */
@@ -592,6 +599,8 @@ export interface DxfDocument {
   namedViews?: DxfNamedView[];
   /** Entity types that were present but not drawn, with counts. */
   skipped?: Record<string, number>;
+  /** Stand-in frames drawn for objects the file carries but we cannot draw, by class name. */
+  placeholders?: Record<string, number>;
   /**
    * Block table (name -> definition). Present only when the document was read with native blocks, in
    * which case block references are INSERT entities in `entities`/layouts instead of expanded copies.
