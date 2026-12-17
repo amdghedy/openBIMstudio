@@ -30,32 +30,34 @@ Status: `drawn` means the class is converted to geometry the viewer draws;
 `partial` means something about it is missing; `skipped` means it is counted and
 not drawn.
 
-| class | status | what we do | notes |
-| --- | --- | --- | --- |
-| LINE, CIRCLE, ARC, POINT | drawn | native | |
-| LWPOLYLINE, POLYLINE2D, POLYLINE3D, POLYLINE | drawn | native, bulges kept for the 2D forms | per-vertex widths only via the LibreDWG fallback leg |
-| SPLINE | drawn | evaluated to a polyline, native curve kept for editing | |
-| ELLIPSE | drawn | evaluated to a polyline, native curve kept | |
-| TEXT, MTEXT, ATTRIB | drawn | native, paragraph codes resolved | |
-| ATTDEF | skipped by design | the inserted ATTRIB carries the value | counted as `ATTDEF` |
-| SOLID, TRACE, 3DFACE | drawn | filled polygons | |
-| HATCH | drawn | boundary plus pattern or solid fill | gradient fills draw solid |
-| LEADER | drawn | leader line plus a solid arrowhead | |
-| MLEADER | partial | leader lines plus text; arrowhead added in #863 | a MLEADER the engine reports with no lines and no text is skipped and counted (`MLEADER (no lines or text)`) |
-| RAY, XLINE | drawn | infinite lines clipped for display | |
-| INSERT | drawn | block expanded, ByBlock properties resolved | MINSERT grids over 64 cells are placed once |
-| DIMENSION | drawn | geometry block expanded | |
-| TABLE | drawn | one editable TABLE entity up to 50x50, else loose grid plus text | |
-| MLINE | drawn | offset lines plus mitred corners | |
-| IMAGE | drawn as a reference | frame plus file name until the raster is supplied, then the raster through its own pixel axes and clip | an IMAGE whose path does not resolve is listed by IMAGELIST as unresolved (#865) |
-| WIPEOUT | drawn | solid mask on the clip boundary | |
-| TOLERANCE | drawn | frame plus text | |
-| SOLIDWIRE, MESH, POLYGONMESH, POLYFACE | drawn | wire/face geometry | |
-| HELIX | drawn | polyline approximation | |
-| OLE2FRAME | skipped | nothing drawn | embedded objects vanish; placeholder proposed in #864 |
-| REGION, 3DSOLID, BODY, SURFACE | skipped | counted | ACIS geometry is not converted |
-| proxy and custom objects | skipped | counted | the engine does not emit them |
-| underlays (DWF, DGN, PDF) | skipped | counted | |
+The `why skipped` column separates three very different things: **by design** (fine forever), **no engine support** (the wasm does not emit the class, so it is a Rust change), and **converter drops content** (the data arrives and our TypeScript throws it away, which is our bug and the cheapest kind to fix).
+
+| class | status | why skipped | what we do | notes |
+| --- | --- | --- | --- | --- |
+| LINE, CIRCLE, ARC, POINT | drawn | n/a | native | |
+| LWPOLYLINE, POLYLINE2D, POLYLINE3D, POLYLINE | drawn | n/a | native, bulges kept for the 2D forms | per-vertex widths only via the LibreDWG fallback leg |
+| SPLINE | drawn | n/a | evaluated to a polyline, native curve kept for editing | |
+| ELLIPSE | drawn | n/a | evaluated to a polyline, native curve kept | |
+| TEXT, MTEXT, ATTRIB | drawn | n/a | native, paragraph codes resolved | |
+| ATTDEF | skipped | by design | the inserted ATTRIB carries the value | counted as `ATTDEF` |
+| SOLID, TRACE, 3DFACE | drawn | n/a | filled polygons | |
+| HATCH | drawn | n/a | boundary plus pattern or solid fill | gradient fills draw solid |
+| LEADER | drawn | n/a | leader line plus a solid arrowhead | |
+| MLEADER | partial | converter drops content, for the block-content case | leader lines plus text; arrowhead added in #863 | a MLEADER the engine reports with no lines and no text is skipped and counted (`MLEADER (no lines or text)`), 6 of them in the baseline: #866 |
+| RAY, XLINE | drawn | n/a | infinite lines clipped for display | |
+| INSERT | drawn | n/a | block expanded, ByBlock properties resolved | MINSERT grids over 64 cells are placed once |
+| DIMENSION | drawn | n/a | geometry block expanded | |
+| TABLE | drawn | n/a | one editable TABLE entity up to 50x50, else loose grid plus text | |
+| MLINE | drawn | n/a | offset lines plus mitred corners | |
+| IMAGE | drawn as a reference | n/a | frame plus file name until the raster is supplied, then the raster through its own pixel axes and clip | an IMAGE whose path does not resolve is listed by IMAGELIST as unresolved (#865) |
+| WIPEOUT | drawn | n/a | solid mask on the clip boundary | |
+| TOLERANCE | drawn | n/a | frame plus text | |
+| SOLIDWIRE, MESH, POLYGONMESH, POLYFACE | drawn | n/a | wire/face geometry | |
+| HELIX | drawn | n/a | polyline approximation | |
+| OLE2FRAME | skipped | no engine support | nothing drawn | embedded objects vanish; placeholder proposed in #864 |
+| REGION, 3DSOLID, BODY, SURFACE | skipped | no engine support | counted | ACIS geometry is not converted |
+| proxy and custom objects | skipped | no engine support | counted | the engine does not emit them |
+| underlays (DWF, DGN, PDF) | skipped | no engine support | counted | |
 
 A class not in this table is skipped by the reader's default branch and counted
 per class in `doc.skipped`, which the import summary, the Drawing Database
