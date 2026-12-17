@@ -681,6 +681,17 @@ export function textOrigin(e: Extract<DxfEntity, { type: "TEXT" }>): { dx: numbe
 
 export function entityBBox(e: DxfEntity): BBox {
   switch (e.type) {
+    case "IMAGE": {
+      // The raster occupies the parallelogram spanned by its pixel axes.
+      const c = [
+        e.position,
+        { x: e.position.x + e.u.x * e.pixelSize.w, y: e.position.y + e.u.y * e.pixelSize.w },
+        { x: e.position.x + e.u.x * e.pixelSize.w + e.v.x * e.pixelSize.h, y: e.position.y + e.u.y * e.pixelSize.w + e.v.y * e.pixelSize.h },
+        { x: e.position.x + e.v.x * e.pixelSize.h, y: e.position.y + e.v.y * e.pixelSize.h },
+      ];
+      const xs = c.map((q) => q.x), ys = c.map((q) => q.y);
+      return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) };
+    }
     case "INSERT": {
       // Union of the resolved geometry; an unresolvable reference is its insertion point.
       let b: BBox | null = null;
@@ -771,6 +782,29 @@ export function entitySegments(e: DxfEntity): Array<[Pt, Pt]> {
 
 export function distToEntity(e: DxfEntity, x: number, y: number): number {
   switch (e.type) {
+    case "IMAGE": {
+      // Distance to the raster's frame: inside the parallelogram is zero.
+      const bw = e.pixelSize.w, bh = e.pixelSize.h;
+      const dx = x - e.position.x, dy = y - e.position.y;
+      const det = e.u.x * e.v.y - e.u.y * e.v.x;
+      if (Math.abs(det) > 1e-12) {
+        const a = (dx * e.v.y - dy * e.v.x) / det;
+        const b = (dy * e.u.x - dx * e.u.y) / det;
+        if (a >= 0 && a <= bw && b >= 0 && b <= bh) return 0;
+      }
+      const corners = [
+        e.position,
+        { x: e.position.x + e.u.x * bw, y: e.position.y + e.u.y * bw },
+        { x: e.position.x + e.u.x * bw + e.v.x * bh, y: e.position.y + e.u.y * bw + e.v.y * bh },
+        { x: e.position.x + e.v.x * bh, y: e.position.y + e.v.y * bh },
+      ];
+      let best = Infinity;
+      for (let i = 0; i < 4; i++) {
+        const p1 = corners[i], p2 = corners[(i + 1) % 4];
+        best = Math.min(best, segDist(x, y, p1.x, p1.y, p2.x, p2.y));
+      }
+      return best;
+    }
     case "INSERT": {
       const kids = insertResolver(e);
       if (!kids.length) return Math.hypot(x - e.position.x, y - e.position.y);
@@ -1938,6 +1972,7 @@ export function entitySignature(e: DxfEntity, tol: number): string {
     case "TEXT": return `T${pointSig(e.position, q)}${e.value}`;
     case "TABLE": return `B${pointSig(e.position, q)}|${e.colWidths.map((w) => sigNum(w, q)).join(",")}|${e.rowHeights.map((h) => sigNum(h, q)).join(",")}|${e.cells.flat().join("\u001f")}`;
     case "POINT": return `O${pointSig(e.position, q)}`;
+    case "IMAGE": return `M${pointSig(e.position, q)}|${sigNum(e.u.x, q)},${sigNum(e.u.y, q)}|${sigNum(e.v.x, q)},${sigNum(e.v.y, q)}|${e.pixelSize.w}x${e.pixelSize.h}|${e.file ?? ""}`;
     case "RAY": return `R${pointSig(e.start, q)}${pointSig(e.direction, q)}`;
     case "XLINE": return `X${pointSig(e.start, q)}${pointSig(e.direction, q)}`;
     case "DIMENSION": {

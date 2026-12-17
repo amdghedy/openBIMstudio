@@ -1435,13 +1435,26 @@ function expandRecs(
           push({ ...c, type: "LWPOLYLINE", points: loop, closed: true, hatch: { solid: true, loops: [loop], wipeout: true } });
           break;
         }
-        // Raster images are external files: draw frame + diagonals + file name so the placement is visible.
-        push({ ...c, type: "LWPOLYLINE", points: g.corners, closed: true });
-        push({ ...c, type: "LWPOLYLINE", points: [g.corners[0], g.corners[2]] });
-        push({ ...c, type: "LWPOLYLINE", points: [g.corners[1], g.corners[3]] });
-        const label = fileLabel(imageDefs.get((d.s(340) ?? "").trim().toUpperCase()));
-        if (label) push({ ...c, type: "TEXT", position: g.center, height: Math.max(Math.min(g.worldH / 12, g.worldW / Math.max(label.length, 4) / 0.6), 1e-6), value: label, align: "center", valign: "middle" });
-        skip("IMAGE (placeholder frame; raster not embedded)");
+        // A raster image: the pixels live in an external file, so the entity
+        // carries the placement and the path. The viewer draws the raster once
+        // that file is supplied, and the frame and file name until then.
+        const clipType = d.n(71, 1);
+        const bx = d.all(14).map((x) => num(x)), by = d.all(24).map((x) => num(x));
+        const clip = clipType ? clipBoundaryLoop(ins, u, vv, pxW, pxH, clipType, bx, by) : null;
+        push({
+          ...c,
+          type: "IMAGE",
+          position: ins,
+          u: { x: u.x, y: u.y, z: u.z },
+          v: { x: vv.x, y: vv.y, z: vv.z },
+          pixelSize: { w: pxW, h: pxH },
+          worldW: g.worldW,
+          worldH: g.worldH,
+          ...(imageDefs.get((d.s(340) ?? "").trim().toUpperCase())
+            ? { file: imageDefs.get((d.s(340) ?? "").trim().toUpperCase())! }
+            : {}),
+          ...(clip && clip.length > 2 ? { clip } : {}),
+        });
         break;
       }
       case "MLINE":

@@ -538,6 +538,9 @@ export function flipEntityX(e: DxfEntity): DxfEntity {
       };
     case "LINE": return { ...e, start: fp(e.start), end: fp(e.end) };
     case "POINT": return { ...e, position: fp(e.position) };
+    case "IMAGE":
+      // The frame mirrors: the anchor flips and the pixel axes flip with it.
+      return { ...e, position: fp(e.position), u: fp(e.u), v: fp(e.v), ...(e.clip ? { clip: e.clip.map(fp) } : {}) };
     case "CIRCLE": return { ...e, center: fp(e.center) };
     case "ARC": return { ...e, center: fp(e.center), startAngle: 180 - e.endAngle, endAngle: 180 - e.startAngle };
     case "LWPOLYLINE": return { ...e, points: e.points.map(fp), ...(e.bulges?.some((b) => b) ? { bulges: e.bulges.map((b) => -b) } : {}), ...(e.hatch ? { hatch: { ...e.hatch, angle: 180 - (e.hatch.angle ?? 0), loops: e.hatch.loops.map((l) => l.map(fp)) } } : {}) };
