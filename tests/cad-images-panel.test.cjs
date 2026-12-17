@@ -31,7 +31,7 @@ ok('imgattach runs the attach command', /imgattach: \(\) => imageAttachCmd\(\)/.
 ok('imgfolder runs the folder command', /imgfolder: \(\) => imageFolderCmd\(\)/.test(src));
 
 // 4. the panel lists what the drawing wants and what is supplied
-const render = between('  function buildImages()', '  /* ── Layers ── */');
+const render = between('  function buildImages(', '  /* ── Layers ── */');
 ok('the panel reads the drawing\'s references', /drawingImages\(\)/.test(render));
 ok('it reports the supplied count', /of \$\{named\.length\} supplied/.test(render));
 ok('a supplied reference is marked supplied', /supplied<\/span>/.test(render));
@@ -41,6 +41,8 @@ ok('a missing reference carries its own Attach control', /data-ia="1"/.test(rend
 ok('the empty state does not claim an image was supplied', /references no raster images/.test(render));
 
 // 5. it is rebuilt wherever the layer list is, so it cannot go stale
+ok('the section stays hidden when the drawing references no rasters', /const show = force \|\| list\.length > 0;/.test(render) && /imagesEl\.style\.display = show/.test(render));
+ok('Image List reveals it on demand', /buildImages\(true\)/.test(src));
 ok('buildLayers rebuilds the Images panel', /function buildLayers\(\) \{[\s\S]{0,400}buildImages\(\);/.test(src));
 ok('supplying files rebuilds it', /draw\(\);\n    buildImages\(\);/.test(src));
 

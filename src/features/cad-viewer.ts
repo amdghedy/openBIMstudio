@@ -1771,14 +1771,14 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       <div class="sc" data-r="layers" style="flex:1"></div>
       <h4>Properties</h4><div class="sc" data-r="props" style="max-height:34%;padding-bottom:4px"></div>
       <h4>Measurements &amp; History</h4><div class="sc" data-r="meas" style="max-height:24%;padding:4px 8px"></div>
-      <h4>
+      <h4 data-r="img-head" style="display:none">
         <span>Images</span>
         <span style="display:flex;gap:4px">
           <button data-r="img-attach" style="padding:1px 6px;font-size:10px;text-transform:none" title="Supply a raster image file this drawing references (IMAGEATTACH)">Attach…</button>
           <button data-r="img-folder" style="padding:1px 6px;font-size:10px;text-transform:none" title="Supply a folder of raster images at once (IMAGEFOLDER)">Folder…</button>
         </span>
       </h4>
-      <div class="sc" data-r="images" style="flex:none;max-height:30%;min-height:64px;padding:2px 0"></div>
+      <div class="sc" data-r="images" style="display:none;flex:none;max-height:30%;padding:2px 0"></div>
     </div>
   </div>
 
@@ -1827,6 +1827,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     propsEl = $("props"),
     measEl = $("meas"),
     imagesEl = $("images"),
+    imagesHeadEl = $("img-head"),
     statusEl = $("status"),
     emptyEl = $("empty"),
     busyEl = $("busy"),
@@ -9373,8 +9374,15 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
    * IMAGEFOLDER were typed commands only, so a drawing that arrived with its
    * images beside it stayed blank unless the user already knew the command name.
    */
-  function buildImages() {
+  function buildImages(force = false) {
     const list = doc ? drawingImages() : [];
+    // The side column is 270 px wide and its height is fixed, so a section that
+    // has nothing to say must not take the space the layer list needs: the
+    // Images section is hidden unless this drawing actually references rasters
+    // (or the user asked for it from the ribbon's Image List button).
+    const show = force || list.length > 0;
+    imagesEl.style.display = show ? "" : "none";
+    imagesHeadEl.style.display = show ? "flex" : "none";
     const named = list.filter((q) => !q.unresolved);
     const supplied = named.filter((q) => q.supplied).length;
     const rows: string[] = [];
@@ -11010,7 +11018,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       imgattach: () => imageAttachCmd(),
       imgfolder: () => imageFolderCmd(),
       imglist: () => {
-        buildImages();
+        buildImages(true);
         imagesEl.scrollIntoView({ block: "nearest" });
         listImages();
       },
