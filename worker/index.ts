@@ -1,6 +1,6 @@
 import { handleFetchSheet, parseAllowedHosts } from "./fetch-sheet";
 import { handleLinkedInRequest, LinkedInVault, type LinkedInEnv } from "./linkedin";
-import { AuthVault, googleStartUrl, googleCallback, googleSetupPage, googleStatus, googlePopupCallbackPage, sendResetEmail, newOauthNonce, oauthNonceCookie, clearOauthNonceCookie, oauthStateValid, parseOauthState } from "./auth";
+import { AuthVault, googleStartUrl, googleCallback, googleSetupPage, googleStatus, googlePopupCallbackPage, googleCallbackError, sendResetEmail, newOauthNonce, oauthNonceCookie, clearOauthNonceCookie, oauthStateValid, parseOauthState } from "./auth";
 
 /**
  * Open BIM Studio edge worker.
@@ -299,6 +299,14 @@ export default {
     }
     if (url.pathname === "/api/auth/google/callback") {
       const popup = parseOauthState(new URL(request.url).searchParams.get("state")).popup;
+      // Google sends the person back with an error instead of a code when consent is refused or the app is in
+      // Testing mode and the account is not on the list. Say so in our words (the raw description is never shown).
+      const denied = googleCallbackError(new URL(request.url).searchParams);
+      if (denied) {
+        const stopped = popup ? googlePopupCallbackPage(false, denied.reason) : googleSetupPage(request, { reason: denied.reason, status: 400 });
+        stopped.headers.append("set-cookie", clearOauthNonceCookie());
+        return stopped;
+      }
       // CSRF guard: the state nonce must match the cookie set when this sign-in started.
       if (!oauthStateValid(request)) {
         const reason = "Google sign-in could not be verified (state-mismatch). Please start again.";
