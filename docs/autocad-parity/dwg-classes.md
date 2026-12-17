@@ -83,9 +83,19 @@ Filled in as drawings arrive. The numbers come from `scripts/dwg-class-report.mj
 | --- | --- | ---: | --- | --- | --- | --- |
 | NEW_LAYOUT_CRVAN22 (4.8 MB) | AC1032 | 96,754 | LINE 65,538, LWPOLYLINE 16,710, ARC 7,784, TEXT 2,929, CIRCLE 2,028, POINT 1,765 | ATTDEF 145 (by design), MLEADER (no lines or text) 6 | 1 preview container with 1 PNG (256x158), no OLE payload, no JPEG | not yet compared |
 | image-reference.dwg (fixture) | AC1027 | 5 | LINE 4, IMAGE 1 | none | 1 preview container, no image inside it | the fixture this repository uses for the image path |
+| rcp_mezz.dwg, his reflected ceiling plan (16.5 MB) | AC1032 | 185,744 top level (347,731 expanded in the app) | LINE 106,226, LWPOLYLINE 22,808, ARC 17,011, INSERT 13,586, SPLINE 8,002, HATCH 5,928, ELLIPSE 5,539, MTEXT 4,826, CIRCLE 1,149, TEXT 471, SOLID 14, POINT 12, IMAGE 8, MLEADER 8, VIEWPORT 4, DIMENSION 4 | ATTDEF 85 by design, UNSUPPORTED 63 (the crate could not map the type; layer "emergency conduit" and "0") | 1 preview container with a 256x112 PNG plus two 256x181 sheet thumbnails, no OLE payload, no raster for the image references | ODA viewer draws the four referenced PNGs and the multileader arrows; ours cannot, see the notes below |
+
+
+### What his reflected ceiling plan showed
+
+- **Images**: eight IMAGE entities, four distinct files, all absolute paths on his own Desktop (`C:\Users\ahmed_mohamedibrahim\Desktop\Lighting legend\1..4.png`), each referenced twice: once in the legend at the origin, once placed in the drawing. The file carries no pixels for them; the only images inside it are 256-wide sheet thumbnails. The reference viewer drew them from its own store. Supply the folder with IMAGEFOLDER (or the four files with IMAGEATTACH) and they draw.
+- **Multileaders**: eight, each with text and **zero leader lines** in the engine JSON. The notes' text also arrives as raw MTEXT formatting codes (`{\fTimes New Roman|b0|i0|c0|p18;PK-1 to ...`). Both are upstream of the arrowhead work: there is no leader to put an arrow on, and the text needs cleaning before it is placed. See #867.
+- **UNSUPPORTED 63**: entities whose type the crate could not map. The JSON carries only handle, layer, colour and lineweight, so we cannot name the class from the reader alone; the handles are the way in.
 
 ## Known gaps, tracked
 
 - #859 Export DXF has no reachable control in the drawing editor.
 - #860 A clipped raster in a DWG draws unclipped: the engine's IMAGE JSON carries no clip.
 - #864 Embedded OLE objects vanish with no placeholder.
+- #866 A multileader with block content draws nothing at all.
+- #867 Multileader leader lines are missing from the engine JSON, and the note text arrives as raw MTEXT codes.
