@@ -393,6 +393,7 @@
     "test:family-creator-booster": "node tests/family-creator-booster.test.cjs",
     "test:family-creator-table": "node tests/family-creator-table.test.cjs",
     "test:family-creator-sizes": "node tests/family-creator-sizes.test.cjs",
+    "test:family-creator-catalogue-auto": "node tests/family-creator-catalogue-auto.test.cjs",
     "test:ai-attachments-ocr": "node tests/ai-attachments-ocr.test.cjs",
     "test:kb-csd-profile-persist": "node tests/kb-csd-profile-persist.test.cjs",
     "test:mep-csd-coordination": "node tests/mep-csd-coordination.test.cjs",
