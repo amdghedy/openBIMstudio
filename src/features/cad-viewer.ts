@@ -165,9 +165,10 @@ import { promptLine, confirmDialog, pickFromList, openFormModal, showTableDialog
 import { loadCadAliases, resolveCadToken, openCadAliasEditor, openCadCommandList, effectiveAliases, registerCadAliasEditorOpener } from "./command-aliases";
 import {
   renderAppearanceEditor, openLinetypeManager, openTextStyleManager, placeText, placeMText, editLayerProperty, openLineweightDialog,
-  matchProperties, newObjectProps, lineweightPx, setCurrentColor, setCurrentLineType, setCurrentLineweight, getCurrentDrawingProps, type CadStyleApi,
+  matchProperties, newObjectProps, lineweightPx, setCurrentColor, setCurrentLineType, setCurrentLineweight, getCurrentDrawingProps,
+  getLineweightSettings, setLineweightSettings, type CadStyleApi,
 } from "./cad-style-ui";
-import { LINEWEIGHTS_MM, lineweightLabel } from "../modules/drawings/cad-styles";
+import { LINEWEIGHTS_MM, formatLineweight, lineweightLabel, nearestLineweight } from "../modules/drawings/cad-styles";
 import { readDwgPreview, type DwgPreviewImage } from "../modules/drawings/dwg-preview";
 import {
   grayscaleChannel,
@@ -16537,6 +16538,55 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       if (!(mm >= 0)) { logCmd("LWEIGHT: specify mm, e.g. LWEIGHT 0.25"); return; }
       setCurrentLineweight(mm);
       logCmd(`LWEIGHT = ${mm} mm`);
+      return;
+    }
+    if (cmd === "CELWEIGHT" || cmd === "CELW") {
+      // The variable behind the LWEIGHT dialog's weight: no argument reads it
+      // back, a weight or BYLAYER sets what new objects get.
+      if (!arg) {
+        const cur = getCurrentDrawingProps().lineweight;
+        logCmd(`CELWEIGHT = ${cur == null ? "ByLayer" : formatLineweight(cur, getLineweightSettings().units)}`);
+        return;
+      }
+      if (/^(bylayer|byblock)$/i.test(arg.trim())) {
+        setCurrentLineweight(undefined);
+        logCmd("CELWEIGHT = ByLayer");
+        return;
+      }
+      const mm = Number(arg);
+      if (!(mm >= 0)) { logCmd("CELWEIGHT: specify a weight in mm or BYLAYER, e.g. CELWEIGHT 0.35"); return; }
+      const weight = nearestLineweight(mm);
+      setCurrentLineweight(weight);
+      logCmd(`CELWEIGHT = ${formatLineweight(weight, getLineweightSettings().units)}`);
+      return;
+    }
+    if (cmd === "LWDISPLAY" || cmd === "LWDISP") {
+      // Same flag the status bar's LWT button and the dialog's Display box drive.
+      if (!arg) { logCmd(`LWDISPLAY = ${lwtOn ? "On" : "Off"}`); return; }
+      const v = arg.trim().toLowerCase();
+      const on = /^(on|1|yes|true)$/.test(v) ? true : /^(off|0|no|false)$/.test(v) ? false : null;
+      if (on == null) { logCmd("LWDISPLAY: use ON or OFF"); return; }
+      styleApi.setLineweightDisplay(on);
+      logCmd(`LWDISPLAY = ${on ? "On" : "Off"} — lineweights are ${on ? "drawn at their weight" : "drawn as hairlines"}`);
+      return;
+    }
+    if (cmd === "LWDEFAULT") {
+      const s = getLineweightSettings();
+      if (!arg) { logCmd(`LWDEFAULT = ${formatLineweight(s.defaultMm, s.units)}`); return; }
+      const mm = Number(arg);
+      if (!(mm >= 0)) { logCmd("LWDEFAULT: specify a weight in mm, e.g. LWDEFAULT 0.25"); return; }
+      const next = setLineweightSettings({ defaultMm: nearestLineweight(mm) });
+      logCmd(`LWDEFAULT = ${formatLineweight(next.defaultMm, next.units)} — the Default entry in the weight list`);
+      return;
+    }
+    if (cmd === "LWUNITS") {
+      const s = getLineweightSettings();
+      if (!arg) { logCmd(`LWUNITS = ${s.units === "in" ? "1 (inches)" : "0 (millimetres)"}`); return; }
+      const v = arg.trim().toLowerCase();
+      const units = /^(0|mm|millimetres|millimeters)$/.test(v) ? "mm" : /^(1|in|inch|inches)$/.test(v) ? "in" : null;
+      if (!units) { logCmd("LWUNITS: use 0 (millimetres) or 1 (inches)"); return; }
+      const next = setLineweightSettings({ units });
+      logCmd(`LWUNITS = ${next.units === "in" ? "1 (inches)" : "0 (millimetres)"} — the weight list now reads in ${next.units === "in" ? "inches" : "millimetres"}`);
       return;
     }
     if (cmd === "CELTYPE" || cmd === "CELLT") {
