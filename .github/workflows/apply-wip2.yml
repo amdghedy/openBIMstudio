@@ -1,0 +1,28 @@
+name: Apply WIP patch v2 (temporary)
+
+on:
+  push:
+    branches: [amdghedy-patch-4]
+
+permissions:
+  contents: write
+  workflows: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Reset to the base this work was built on, then apply
+        run: |
+          cp wip-all2.patch /tmp/wip-all2.patch
+          git checkout -B work b41e24bc90d689859afdf9fa0d82a6ea7415a774
+          git apply --index /tmp/wip-all2.patch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "wip: aec proxy placeholder + self-discovering CI battery (unsplit, preserved)"
+          git push --force origin HEAD:amdghedy-patch-4
