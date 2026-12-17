@@ -2216,23 +2216,34 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     return `${f.name} (${kind}) could not be decoded${convert}`;
   }
 
-  /** Load every raster handed in and report what the drawing can now draw. */
+  /**
+   * Load every raster handed in and say what bound to what. The message names
+   * the file and the reference in both halves: "1 raster loaded — 1 image
+   * reference still missing" reads as success and failure at once, and leaves
+   * the user to guess which file failed to bind.
+   */
   async function loadSuppliedImages(files: File[], what: string): Promise<void> {
-    let loaded = 0;
-    const failed: string[] = [], notRaster: string[] = [];
+    const loaded: string[] = [], failed: string[] = [], notRaster: string[] = [];
     for (const f of files) {
       if (!/^image\//.test(f.type) && !/\.(png|jpe?g|gif|bmp|webp|tiff?)$/i.test(f.name)) { notRaster.push(f.name); continue; }
-      if (await storeSuppliedImage(f)) loaded++; else failed.push(undecodableReason(f));
+      if (await storeSuppliedImage(f)) loaded.push(f.name); else failed.push(undecodableReason(f));
     }
-    const missing = drawingImages().filter((q) => !q.supplied).length;
+    const refs = drawingImages();
+    const bound = loaded.filter((n) => refs.some((q) => imageKeyOf(q.file) === n.trim().toLowerCase()));
+    const unmatched = loaded.filter((n) => !bound.includes(n));
+    const missing = refs.filter((q) => !q.supplied).map((q) => q.file);
     draw();
-    logCmd(
-      `${what}: ${loaded} raster${loaded === 1 ? "" : "s"} loaded` +
-      (failed.length ? `, ${failed.length} could not be decoded (${failed.join("; ")})` : "") +
-      (notRaster.length ? `, ${notRaster.length} not a raster file (${notRaster.join(", ")})` : "") +
-      " — " +
-      (missing ? `${missing} image reference${missing === 1 ? "" : "s"} still missing (IMAGELIST lists them).` : "every image reference in this drawing now draws."),
-    );
+    const parts: string[] = [];
+    parts.push(bound.length
+      ? `bound ${bound.join(", ")} to ${bound.length === 1 ? "its image reference" : `${bound.length} image references`}`
+      : "no reference in this drawing matched the file supplied");
+    if (unmatched.length) parts.push(`${unmatched.join(", ")} matches no reference here (IMAGELIST lists what the drawing wants)`);
+    if (failed.length) parts.push(`could not be decoded: ${failed.join("; ")}`);
+    if (notRaster.length) parts.push(`not a raster file: ${notRaster.join(", ")}`);
+    parts.push(missing.length
+      ? `${missing.length === 1 ? "the reference" : `${missing.length} references`} ${missing.join(", ")} still missing`
+      : "every image reference in this drawing now draws");
+    logCmd(`${what}: ${parts.join("; ")}.`);
   }
 
   /** IMAGEATTACH: supply one or more raster files the drawing references. */
