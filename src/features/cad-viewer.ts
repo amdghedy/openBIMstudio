@@ -3312,14 +3312,32 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         c.save();
         for (const k of kids) {
           if (!shown(k)) continue;
+          // The same sub-pixel cull the expanded path applies to every entity:
+          // a child smaller than 0.4 px on both axes is not drawn. Without it a
+          // kept reference drew its whole definition, sub-pixel strokes
+          // included, so the native frame carried faint marks the expanded one
+          // had culled.
+          if (k.type !== "POINT") {
+            const kb = M.entityBBox(k);
+            if ((kb.maxX - kb.minX) * v.scale < 0.4 && (kb.maxY - kb.minY) * v.scale < 0.4) continue;
+          }
           if (!inheritStyle) {
+            // A child of a reference is drawn exactly as it would be if the
+            // reference had been expanded: its own colour, lineweight, dash and
+            // alpha. Carrying the reference's lineweight here made every line in
+            // a block stroke at the reference's width, so the same drawing came
+            // out with heavier lines on the native path than on the expanded one.
             const col = colorOf(k);
             c.strokeStyle = col;
             c.fillStyle = col;
             c.setLineDash(dashFor(k, v));
+            c.lineWidth = lwtOn && !(k.type === "LWPOLYLINE" && k.hatch) ? lineweightPxFor(k) : lwtOn ? lw : 1;
+            c.globalAlpha = alphaOf(k);
           }
           drawEntity(c, k, v, flipY);
         }
+        c.globalAlpha = 1;
+        c.setLineDash([]);
         c.restore();
         break;
       }
