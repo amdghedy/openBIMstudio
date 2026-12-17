@@ -23,6 +23,7 @@ import { drawingHtml, bindDrawing } from "./family-creator-drawing";
 import { createPreview3D, type Preview3D } from "./family-creator-preview";
 import { readBoosterSheets, boosterSpecFromSheet, boosterSpecsFromSheet, sheetValueUnchanged, type BoosterSheet } from "../modules/families/creator/catalogue";
 import { storeTypeSpecs, restoreTypeSpecs, type TypeProvRow } from "../modules/families/creator/type-specs";
+import { findTables, readTable, specsFromTable, METRES_PER_UNIT, type TableCandidate, type Unit } from "../modules/families/creator/catalogue-auto";
 import { renderThreeViews } from "../modules/families/creator/preview-svg";
 import type { FamilyDefinition } from "../modules/families/types";
 
@@ -96,6 +97,21 @@ type CreatorType = FamilyDefinition["types"][number];
 function shownType(): CreatorType | null { return result?.family ? typeById(result.family, shownTypeId) : null; }
 /** The spec behind the shown type. A one-size result has just result.spec. */
 function shownSpec(): ProductSpec | undefined { const ty = shownType(); return (ty && typeSpecs.get(ty.id)) || result?.spec; }
+/**
+ * The catalogue table path. Any table in the pasted or extracted text with a header line and keyed rows (W 600 800)
+ * is listed. The person chooses the table, maps three rows to width, depth and height, and states the unit; the unit
+ * found in the text is shown as a hint and is never applied. The booster path above is separate and unchanged.
+ */
+const auto = { table: "", w: "", d: "", h: "", unit: "" };
+let autoNote = "";
+let autoSkipped: Array<{ columnId: string; reason: string }> = [];
+/** The type ids of the family the table path built, so its source lines show only for that family. */
+let autoTypeIds = new Set<string>();
+const autoPages = (): string[] => (form.pages.length ? form.pages : form.text ? [form.text] : []);
+function autoTables(): TableCandidate[] { try { return findTables(autoPages()); } catch { return []; } }
+function autoMapping() {
+  return { widthRow: auto.w, depthRow: auto.d, heightRow: auto.h, metresPerUnit: METRES_PER_UNIT[auto.unit as Unit] ?? 0, templateId: tplId(), namePrefix: form.name.trim() || undefined };
+}
 function sheetsNow(): BoosterSheet[] { try { return form.pages.length ? readBoosterSheets(form.pages) : []; } catch { return []; } }
 function catalogueHtml(): string {
   const sheets = sheetsNow();
@@ -190,6 +206,79 @@ function runCatalogueAll() {
     if (famStage) { famStage.detailKey = "familyCreator.cat.allFamilyDetail"; famStage.detailVars = { n: family.parameters.length, types: family.types.length }; }
     notice = t("familyCreator.cat.allResult", { n: family.types.length, names: family.types.map((x) => x.name).join(", ") });
   } catch (e) { sheetNote = (e as Error).message; }
+}
+
+function autoCatalogueHtml(): string {
+  const tables = autoTables();
+  if (!tables.length) return "";
+  const cand = tables.find((c) => c.id === auto.table);
+  const choose = `<option value="">${esc(t("familyCreator.cat.choose"))}</option>`;
+  const opt = (v: string, label: string, on: boolean) => `<option value="${esc(v)}"${on ? " selected" : ""}>${esc(label)}</option>`;
+  let h = `<div class="obs-fc-sec" data-fc="catalogue-auto"><div class="obs-fc-h">${esc(t("familyCreator.auto.title"))}</div>` +
+    `<div class="obs-fc-detail">${esc(t("familyCreator.auto.found", { n: tables.length }))}</div>` +
+    `<label class="obs-fc-detail" style="display:block">${esc(t("familyCreator.auto.table"))}<select class="obs-fc-in" data-fc-auto="table">${choose}${tables.map((c) => opt(c.id, t("familyCreator.auto.tableOpt", { labels: c.labels.join(" "), page: c.page, line: c.line, rows: c.rowKeys.join(" ") }), c.id === auto.table)).join("")}</select></label>`;
+  if (cand) {
+    const tb = readTable(autoPages(), cand);
+    if (!tb.ok) h += `<div class="obs-fc-detail" data-fc="auto-note" style="color:#f59e0b">${esc(tb.reason ?? "")}</div>`;
+    else {
+      const rowSel = (k: "w" | "d" | "h", key: string) => `<label class="obs-fc-detail" style="display:block">${esc(t(key))}<select class="obs-fc-in" data-fc-auto="${k}">${choose}${tb.rowKeys.map((r) => opt(r, tb.columns[0].cells[r].text, auto[k] === r)).join("")}</select></label>`;
+      const hint = cand.unitHints[0];
+      const unitLine = cand.unit && hint ? t("familyCreator.auto.unitSuggested", { unit: cand.unit, page: hint.page, line: hint.line, text: hint.text })
+        : cand.unitHints.length ? t("familyCreator.auto.unitMixed") : t("familyCreator.auto.unitNone");
+      const unitOpts = (["in", "mm", "cm"] as Unit[]).map((u) => opt(u, t(`familyCreator.auto.unit_${u}`), auto.unit === u)).join("");
+      let n = tb.columns.length;
+      if (auto.w && auto.d && auto.h && auto.unit) n = specsFromTable(tb, autoMapping()).specs.length;
+      h += rowSel("w", "familyCreator.auto.rowW") + rowSel("d", "familyCreator.auto.rowD") + rowSel("h", "familyCreator.auto.rowH") +
+        `<div class="obs-fc-detail" data-fc="auto-unit-hint">${esc(unitLine)}</div>` +
+        `<label class="obs-fc-detail" style="display:block">${esc(t("familyCreator.auto.unit"))}<select class="obs-fc-in" data-fc-auto="unit">${choose}${unitOpts}</select></label>` +
+        `<button type="button" class="obs-fc-btn" data-act="catalogue-auto-create" style="margin-top:6px">${esc(t("familyCreator.auto.createAll", { n }))}</button>`;
+    }
+  }
+  if (autoNote) h += `<div class="obs-fc-detail" data-fc="auto-note" style="color:#f59e0b">${esc(autoNote)}</div>`;
+  if (autoSkipped.length) h += `<div class="obs-fc-detail" data-fc="auto-skipped" style="color:#f59e0b"><div>${esc(t("familyCreator.auto.skippedTitle", { n: autoSkipped.length }))}</div>${autoSkipped.map((x) => `<div data-fc="auto-skipped-row"><bdi dir="ltr">${esc(x.columnId)}</bdi>: ${esc(x.reason)}</div>`).join("")}</div>`;
+  const shown = shownTypeId && autoTypeIds.has(shownTypeId) ? typeProv.get(shownTypeId) ?? [] : [];
+  if (shown.length) h += `<div class="obs-fc-detail" data-fc="auto-sources">${shown.map((p) => `<div><bdi dir="ltr">${esc(p.param)} = ${Math.round(p.valueM * 10000) / 10} mm</bdi> (${esc(p.source)})</div>`).join("")}</div>`;
+  return h + `</div>`;
+}
+
+/**
+ * The chosen table as one family with a type per column. Same steps as the booster all-sizes path: the first size
+ * goes through the ordinary pipeline, then every type is built in the engine and checked against its own spec
+ * (manyTypeFamily) before the family is shown. A column the table cannot fill is listed, not filled in.
+ */
+function runCatalogueAuto() {
+  sheetNote = ""; sheetProv = []; sheetSkipped = []; autoNote = ""; autoSkipped = [];
+  const pages = autoPages();
+  const cand = autoTables().find((c) => c.id === auto.table);
+  if (!cand) { autoNote = t("familyCreator.auto.needTable"); return; }
+  if (!auto.w || !auto.d || !auto.h) { autoNote = t("familyCreator.auto.needRows"); return; }
+  if (!METRES_PER_UNIT[auto.unit as Unit]) { autoNote = t("familyCreator.auto.needUnit"); return; }
+  try {
+    const tb = readTable(pages, cand);
+    const all = specsFromTable(tb, autoMapping());
+    if (!all.ok) { autoNote = all.reason ?? ""; return; }
+    autoSkipped = all.skipped;
+    if (!all.specs.length) { autoNote = t("familyCreator.auto.allNone"); return; }
+    const first = all.specs[0];
+    form.templateId = first.spec.templateId ?? form.templateId; form.name = first.spec.name;
+    form.wMm = String(Math.round(first.spec.widthM * 10000) / 10); form.dMm = String(Math.round(first.spec.depthM * 10000) / 10); form.hMm = String(Math.round(first.spec.heightM * 10000) / 10);
+    run(first.spec);
+    if (!result?.family || !result.status.platformReady) return; // the pipeline shows why the first size failed
+    const family = manyTypeFamily(all.specs.map((x) => x.spec), all.specs.map((x) => x.label));
+    const colOf = (id: string) => tb.columns.find((c) => c.id === id);
+    const provOf = (e: (typeof all.specs)[number]) => (e.spec.sources ?? []).map((s) => ({
+      param: s.label, valueM: s.valueM,
+      source: `table column ${colOf(e.columnId)?.label ?? e.columnId}, page ${s.page}, line ${s.line}: ${s.sourceText}`,
+    }));
+    result.family = family;
+    shownTypeId = family.types[0]?.id ?? null;
+    typeSpecs = new Map(family.types.map((ty, i) => [ty.id, all.specs[i].spec]));
+    typeProv = new Map(family.types.map((ty, i) => [ty.id, provOf(all.specs[i])]));
+    autoTypeIds = new Set(family.types.map((ty) => ty.id));
+    const famStage = result.status.stages.find((x) => x.id === "family");
+    if (famStage) { famStage.detailKey = "familyCreator.cat.allFamilyDetail"; famStage.detailVars = { n: family.parameters.length, types: family.types.length }; }
+    notice = t("familyCreator.cat.allResult", { n: family.types.length, names: family.types.map((x) => x.name).join(", ") });
+  } catch (e) { autoNote = (e as Error).message; }
 }
 
 function run(spec?: ProductSpec) {
@@ -494,6 +583,7 @@ function render() {
       <div style="display:flex;gap:6px"><input class="obs-fc-in" data-f="wMm" placeholder="${esc(t("familyCreator.w"))}" value="${esc(form.wMm)}"><input class="obs-fc-in" data-f="dMm" placeholder="${esc(t("familyCreator.d"))}" value="${esc(form.dMm)}"><input class="obs-fc-in" data-f="hMm" placeholder="${esc(t("familyCreator.h"))}" value="${esc(form.hMm)}"></div>
       <button type="button" class="obs-fc-btn" data-act="create" style="margin-top:8px">${esc(t("familyCreator.create"))}</button>
       ${catalogueHtml()}
+      ${autoCatalogueHtml()}
       ${drawingHtml()}
       ${notice ? `<div class="obs-fc-detail" data-fc="notice" style="color:#22c55e">${esc(notice)}</div>` : ""}
       ${result ? resultHtml(result) : ""}
@@ -540,6 +630,12 @@ function render() {
     updatePreview(true);
     render();
   });
+  panel.querySelectorAll<HTMLSelectElement>("[data-fc-auto]").forEach((el) => el.addEventListener("change", () => {
+    const k = el.dataset.fcAuto as keyof typeof auto;
+    auto[k] = el.value;
+    if (k === "table") { auto.w = ""; auto.d = ""; auto.h = ""; auto.unit = ""; autoNote = ""; autoSkipped = []; }
+    render();
+  }));
   panel.querySelector<HTMLSelectElement>('[data-fc="reopen-family"]')?.addEventListener("change", (ev) => {
     const fam = familyStore.get((ev.target as HTMLSelectElement).value);
     const ts = panel?.querySelector<HTMLSelectElement>('[data-fc="reopen-type"]');
@@ -747,6 +843,7 @@ function act(a: string) {
   else if (a === "create") run();
   else if (a === "catalogue-create") { runCatalogue(); render(); }
   else if (a === "catalogue-create-all") { runCatalogueAll(); render(); }
+  else if (a === "catalogue-auto-create") { runCatalogueAuto(); render(); }
   else if (a === "fetch-url") { if (form.urlConsent && form.url.trim()) void loadFromUrl(); }
   else if (a === "fit") preview?.fit();
   else if (a === "review" && result?.family) { reviewed = true; render(); }
