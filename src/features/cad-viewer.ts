@@ -35,6 +35,7 @@ import { downloadDxf, writeDxf, layoutsNotSaved, DWG_VERSIONS, DEFAULT_DWG_VERSI
 import { recordRecentDrawing, recentFormatOf } from "./cad-recent";
 import { uiAlert } from "../core/notify";
 import { describeFlattenedCounts, exportDxfToDwg, validateDxfForDwgExport } from "../modules/drawings/acad-engine";
+import { blockSummary, nativeBlocksChoice, nativeBlocksFor, nativeBlocksStatus, type NativeBlocksChoice } from "../modules/drawings/native-blocks";
 import {
   makeClip,
   clipInstances,
@@ -3202,7 +3203,19 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     }
   }
 
-  const nativeBlocksOn = (): boolean => { try { return localStorage.getItem("obs.cad.nativeBlocks") === "1"; } catch { return false; } };
+  /**
+   * The user's NATIVEBLOCKS setting: ON and OFF are theirs, anything else is
+   * AUTO, which keeps block references native on a big file (native-blocks.ts).
+   */
+  const nativeBlocksSetting = (): NativeBlocksChoice => {
+    try { return nativeBlocksChoice(localStorage.getItem("obs.cad.nativeBlocks")); } catch { return "auto"; }
+  };
+  const nativeBlocksOn = (): boolean => nativeBlocksSetting() === "on";
+  /** Whether this file opens with its references kept native (size decides under AUTO). */
+  const nativeBlocksForFile = (file: { size?: number } | null | undefined): boolean => nativeBlocksFor(nativeBlocksSetting(), file?.size);
+  /** What a read did with the drawing's blocks, counted from what it produced. */
+  const blockLine = (entities: DxfEntity[], blocks: Record<string, unknown> | undefined): string =>
+    blockSummary(entities.reduce((n, e) => n + (e.type === "INSERT" ? 1 : 0), 0), blocks ? Object.keys(blocks).length : 0);
   /** >0 while drawing highlight / ghost overlays: block children then keep the caller's stroke style. */
   let inheritStyle = 0;
   /**
@@ -8738,7 +8751,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       1000,
     );
     try {
-      const r = await readCadFile(file, { nativeBlocks: nativeBlocksOn() });
+      const r = await readCadFile(file, { nativeBlocks: nativeBlocksForFile(file) });
       doc = r.doc;
       // The drawing's own UCS travels with the file: the readout follows it.
       docUcs = doc.ucs ?? null;
@@ -8931,7 +8944,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       setTool("select");
       showMeas();
 
-      logCmd(`${domT("Loaded:")} ${file.name} (${doc.entities.length} ${domT("entities")}, ${doc.layers.length} ${domT("layers")}, ${unitWord(doc.units)})`);
+      logCmd(`${domT("Loaded:")} ${file.name} (${doc.entities.length} ${domT("entities")}, ${blockLine(doc.entities, doc.blocks)}, ${doc.layers.length} ${domT("layers")}, ${unitWord(doc.units)})`);
       // markSaved would overwrite session with current; only mark clean
       dirty = false;
       hooks.onDirty(false);
@@ -10218,7 +10231,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           rb("delete", "Explode", `data-a="blk-explode"`, "Explode the selected polylines or block references (EXPLODE)") +
           rb("text", "Edit Attributes", `data-a="blk-attedit"`, "Edit the attribute values of a selected block reference (ATTEDIT)") +
           rb("component", "Block Editor", `data-a="blk-edit"`, "Edit a block definition in place — every reference updates (BEDIT, BE)") +
-          rb("component", "Native Blocks", `data-a="blk-native"`, "Toggle: keep block references native when a DWG/DXF is opened (NATIVEBLOCKS, experimental). Applies to the next file you open; the log shows the new state.") +
+          rb("component", "Native Blocks", `data-a="blk-native"`, "Cycle: keep block references native when a DWG/DXF is opened (NATIVEBLOCKS ON/OFF/AUTO). AUTO keeps them native for a file of 8 MB or more and expands a smaller one. Applies to the next file you open; the log shows the new state.") +
           `<input type="file" data-r="blockfile" accept=".dwg,.dxf" style="display:none">`,
         "",
         "",
@@ -15470,8 +15483,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     }
     if (cmd === "NATIVEBLOCKS" || cmd === "NBLK") {
       const a = (parts[1] ?? "").toUpperCase();
-      if (a === "ON" || a === "OFF") { try { localStorage.setItem("obs.cad.nativeBlocks", a === "ON" ? "1" : "0"); } catch { /* */ } }
-      logCmd(`NATIVEBLOCKS: ${nativeBlocksOn() ? "ON" : "OFF"} — ${nativeBlocksOn() ? "block references stay native when a DWG/DXF is opened (experimental)." : "block references are expanded when a file is opened (default)."} Applies to the next file you open.`);
+      if (a === "ON" || a === "OFF" || a === "AUTO") {
+        try { if (a === "AUTO") localStorage.removeItem("obs.cad.nativeBlocks"); else localStorage.setItem("obs.cad.nativeBlocks", a === "ON" ? "1" : "0"); } catch { /* */ }
+      }
+      logCmd(`NATIVEBLOCKS: ${nativeBlocksStatus(nativeBlocksSetting())} Applies to the next file you open.`);
       return;
     }
     if (cmd === "BLOCK" || cmd === "B" || cmd === "BMAKE") { void createBlockCmd(parts.slice(1)); return; }
@@ -20450,7 +20465,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       // A9: the merge honours NATIVEBLOCKS like the open path does — without
       // it every merge expanded INSERTs to plain geometry, so BEDIT could
       // never work on an imported drawing's references.
-      const r = await readCadFile(f, { requireComplete: true, nativeBlocks: nativeBlocksOn() });
+      const r = await readCadFile(f, { requireComplete: true, nativeBlocks: nativeBlocksForFile(f) });
       const incoming = r.doc.entities.filter((e) => {
         const b = M.entityBBox(e);
         return Number.isFinite(b.minX + b.maxX + b.minY + b.maxY);
@@ -20504,7 +20519,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           incomingStyles.map((st) => `${st.name} heads ${st.arrowType ?? "tick"}`).join(", ") + ".",
         );
       }
-      logCmd(`IMPORT: merged ${f.name} — ${incoming.length} entities, ${r.doc.layers.length} layer definitions.`);
+      logCmd(`IMPORT: merged ${f.name} — ${incoming.length} entities, ${blockLine(incoming, r.doc.blocks)}, ${r.doc.layers.length} layer definitions.`);
       // Objects the file carries but this editor cannot draw are shown as
       // stand-in frames. Say so in the user's own terms, with the count and the
       // class of object, so a wall that came through as a placeholder is never
