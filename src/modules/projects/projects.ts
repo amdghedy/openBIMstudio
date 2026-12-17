@@ -437,12 +437,15 @@ async function writeProject(silent: boolean) {
       current.team = team.serializeTeam();
     } catch (e) { console.warn("[projects] team snapshot failed", e); }
 
-    // Documentation system: view templates + view bindings, revisions +
-    // clouds travel with the project (previously localStorage-only, so a
-    // project moved between machines lost all of them).
+    // Documentation system: views, view templates + bindings, revisions +
+    // clouds and schedule definitions travel with the project (previously
+    // localStorage-only, so a project moved between machines lost them).
+    // Stamp the mirror stores as this project's, so a later legacy open
+    // can tell adoption from cross-project inheritance.
     try {
       const docMod = await import("../documentation/documentation-persistence");
       current.documentation = docMod.serializeDocumentation();
+      docMod.stampDocumentationOwner(current.id);
     } catch (e) { console.warn("[projects] documentation snapshot failed", e); }
 
     // In-memory module stores (model groups, scope boxes, view filters,
@@ -678,6 +681,26 @@ export async function createProject(name: string, options: CreateProjectOptions 
       (await import("./module-state-providers")).registerProjectModuleStates();
       msMod.restoreModuleState(null);
     } catch (e) { console.warn("[projects] module state reset failed", e); }
+
+    // A new project also starts with seed documentation, not the previous
+    // project's: views/templates back to seeds, revisions/schedules/
+    // sheets/annotations cleared. Without this the previous project's
+    // documentation leaked into the new document on its first save.
+    // Annotations clear first, while the outgoing views are still listed.
+    try {
+      const annot = await import("../views/annotation-store");
+      annot.deserializeAll(null);
+      const docMod = await import("../documentation/documentation-persistence");
+      docMod.resetDocumentationStores();
+      docMod.stampDocumentationOwner(current.id);
+      current.documentation = docMod.serializeDocumentation();
+      current.annotations = annot.serializeAll();
+      const sheetsMod = await import("../sheets/sheets");
+      sheetsMod.loadSheetsFromProject([], []);
+      const snap = sheetsMod.getSheetsForSave();
+      current.sheets = snap.sheets;
+      current.titleblocks = snap.titleblocks;
+    } catch (e) { console.warn("[projects] documentation reset failed", e); }
 
     loader?.set?.("Writing to storage…", 0.85);
     // Stored save checksum (P0-02 residual): a new project is verified
@@ -916,6 +939,10 @@ export async function openProject(id: string) {
   }
   const resumeHistory = await history.beginDocumentTransition();
   transitioning = true; // hydration must not flag the document dirty (set after the await above so a rejection cannot latch it on)
+  // Set when documentation adoption/reset during hydration must be
+  // written back into the document; consumed in the finally below,
+  // once markDirty is no longer suppressed by the transition.
+  let documentationNeedsSave = false;
   try {
     // Persist the outgoing project before tearing down its scene.
     if (current && current.id !== id && dirty) await saveProject(true);
@@ -1027,6 +1054,24 @@ export async function openProject(id: string) {
     } catch (e) {
       console.warn("[projects] level restore failed", e);
     }
+    // Documentation system: views, view templates + bindings, revisions +
+    // clouds and schedule definitions back into their stores, BEFORE
+    // annotations/sheets so they clear against this project's views.
+    // Absent sections follow the ownership rule (adopt the local mirror
+    // once as migration, or reset when it belongs to another project);
+    // adoption/reset sets documentationNeedsSave so the migrated state
+    // is written back into the document by autosave. A malformed section
+    // is repaired entry by entry (never throws); drops are logged.
+    try {
+      const docMod = await import("../documentation/documentation-persistence");
+      const restored = docMod.restoreDocumentation((doc as any).documentation ?? null, id);
+      if (restored.needsSave) documentationNeedsSave = true;
+      if (restored.issues.length) {
+        console.warn("[projects] documentation restore issues:", restored.issues);
+      } else if (restored.applied) {
+        console.log(`[projects] restored documentation: ${restored.counts.views} view(s), ${restored.counts.templates} template(s), ${restored.counts.revisions} revision(s), ${restored.counts.clouds} cloud(s), ${restored.counts.schedules} schedule(s)`);
+      }
+    } catch (e) { console.warn("[projects] documentation restore failed", e); }
     try {
       const annot = await import("../views/annotation-store");
       annot.deserializeAll((doc.annotations as any) ?? null);
@@ -1044,18 +1089,6 @@ export async function openProject(id: string) {
       const kept = team.loadTeamFromProject((doc as any).team);
       if (kept) console.log(`[projects] restored project team: ${kept} member(s)`);
     } catch (e) { console.warn("[projects] team restore failed", e); }
-    // Documentation system: view templates + bindings, revisions + clouds
-    // back into their stores. A malformed section is repaired entry by
-    // entry (never throws); drops are logged, not silently swallowed.
-    try {
-      const docMod = await import("../documentation/documentation-persistence");
-      const restored = docMod.restoreDocumentation((doc as any).documentation ?? null);
-      if (restored.applied && restored.issues.length) {
-        console.warn("[projects] documentation restore issues:", restored.issues);
-      } else if (restored.applied) {
-        console.log(`[projects] restored documentation: ${restored.counts.templates} template(s), ${restored.counts.revisions} revision(s), ${restored.counts.clouds} cloud(s)`);
-      }
-    } catch (e) { console.warn("[projects] documentation restore failed", e); }
     // Project activity: the project's own log comes back first, then this open
     // is appended to it, so the newest line is the open that just happened.
     try {
@@ -1210,6 +1243,7 @@ export async function openProject(id: string) {
     uiAlert(`Could not open project: ${err instanceof Error ? err.message : err}`);
   } finally {
     transitioning = false;
+    if (documentationNeedsSave && current?.id === id) markDirty();
     resumeHistory();
     setTimeout(() => loader?.finish?.(), 180);
   }

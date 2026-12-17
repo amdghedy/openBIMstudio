@@ -302,14 +302,36 @@ const getDimensionStyle = (): DimensionStyle => {
   return customizedDimUnits.has(s.id) ? s : { ...s, unit: projectDimUnit() };
 };
 
+/**
+ * Batch 1 — scale, view range and detail level are properties of the
+ * VIEW, not of this panel. The globals below are only the live mirror
+ * the renderer reads: syncPerViewFromViewDef() adopts the current
+ * level's ViewDef values on a level switch (the crop-sync pattern), and
+ * every control writes back to that ViewDef (scale/detail immediately,
+ * view range debounced). Two levels can therefore hold different
+ * scales, ranges and detail levels, and the sheet — which reads the
+ * ViewDef — draws what the workspace showed.
+ *
+ * Legacy scale migration, exactly: the old global scale lived in
+ * localStorage `obs.bim.plan-scale.v1`. It is read once here and held
+ * for the FIRST per-view adoption after this change. If that first
+ * view's stored scale is still the default 1:100 and the legacy value
+ * is a listed scale other than 100, the legacy value seeds that one
+ * view (written to its ViewDef). Either way the legacy key is then
+ * removed and never seeds another view: from the first adoption on,
+ * ViewDef.scale wins everywhere.
+ */
 const PLAN_SCALE_KEY = "obs.bim.plan-scale.v1";
-let planViewScale = (() => {
+let legacyPlanScale: number | null = (() => {
   try {
-    // G9: full Revit-style scale list — only a listed scale is accepted,
-    // anything else (incl. a stale pre-G9 value) falls back to 1:100.
-    return normalizePlanScale(Number(localStorage.getItem(PLAN_SCALE_KEY)), 100);
-  } catch { return 100; }
+    const raw = localStorage.getItem(PLAN_SCALE_KEY);
+    if (raw === null) return null;
+    // G9: only a listed scale is accepted as a migration seed.
+    const n = normalizePlanScale(Number(raw), 0);
+    return n > 0 ? n : null;
+  } catch { return null; }
 })();
+let planViewScale = 100;
 let planDetailLevel: "Coarse" | "Medium" | "Fine" = "Medium";
 let planDisplayModel = true;
 /** Wall poché (Revit cut-fill) on floor plans — single source of truth is
@@ -494,6 +516,152 @@ try {
   onCropChanged((viewId) => { try { persistCropToViewDef(viewId); } catch { /* */ } });
 } catch { /* crop module unavailable in this context */ }
 
+/** Drop the sheets panel's cached scenes (15 s scene cache + annotation
+ *  scale cache) after a per-view change, so an open sheet redraws with
+ *  the new scale/range/detail instead of serving the old drawing. Same
+ *  invalidation path the Views panel uses for annotation commits. */
+function invalidateSheetSceneCache(): void {
+  try {
+    const sheets = ctx.features.sheets2dPanel as { invalidateCache?: () => void } | undefined;
+    sheets?.invalidateCache?.();
+  } catch { /* sheets panel not booted */ }
+}
+
+/** View id the live scale/range/detail were last adopted from. */
+let lastPerViewSyncViewId: string | null = null;
+/**
+ * Adopt the current level's ViewDef scale, view range and VG detail
+ * level into the live globals, once per level switch — the crop-sync
+ * pattern (syncCropFromViewDef). External edits to the same view (Views
+ * panel scale, VG dialog) are picked up on the next level switch or
+ * reopen, exactly like the crop.
+ */
+function syncPerViewFromViewDef(): void {
+  const viewId = annoViewId();
+  if (viewId === lastPerViewSyncViewId) return;
+  lastPerViewSyncViewId = viewId;
+  let def: ReturnType<typeof getView> = null;
+  try { def = getView(viewId); } catch { /* store unavailable — live globals only */ }
+  if (!def) return;
+
+  // Scale + one-time legacy migration (see the PLAN_SCALE_KEY comment).
+  if (legacyPlanScale !== null) {
+    const seed = legacyPlanScale;
+    legacyPlanScale = null;
+    try { localStorage.removeItem(PLAN_SCALE_KEY); } catch { /* */ }
+    if (def.scale === 100 && seed !== 100) {
+      planViewScale = seed;
+      try { updateView(viewId, { scale: seed }); } catch { /* */ }
+    } else {
+      planViewScale = Number.isFinite(def.scale) && def.scale > 0 ? def.scale : 100;
+    }
+  } else {
+    planViewScale = Number.isFinite(def.scale) && def.scale > 0 ? def.scale : 100;
+  }
+  try { scaleSelect.value = String(planViewScale); } catch { /* header not built yet */ }
+
+  // View range: cut/top/bottom/depth are the view's PlanConfig. A
+  // debounced write still pending for this view (edited, switched away
+  // and back inside 300 ms) is newer than the stored config, so it wins.
+  const range = pendingRangeValues.get(viewId) ?? def.plan;
+  if (range) {
+    if (Number.isFinite(range.cutHeight)) cutHeight = range.cutHeight;
+    if (Number.isFinite(range.topHeight)) planViewRangeTop = range.topHeight;
+    if (Number.isFinite(range.bottomDepth)) planViewRangeBottom = range.bottomDepth;
+    if (Number.isFinite(range.viewDepth)) planViewRangeDepth = range.viewDepth;
+    try {
+      cutSlider.value = String(cutHeight);
+      cutLabel.textContent = `Cut: ${fmtLength(cutHeight)}`;
+    } catch { /* header not built yet */ }
+  }
+
+  // Detail level: the view's effective VG (template + local overrides).
+  try {
+    const level = planVgFor(viewId).detailLevel;
+    planDetailLevel = level === "coarse" ? "Coarse" : level === "fine" ? "Fine" : "Medium";
+  } catch { /* VG store unavailable — keep the live value */ }
+
+  // The properties panel may have rendered with the previous level's
+  // values (level onchange renders before regenerate adopts): refresh
+  // it when it is showing view properties.
+  try {
+    if (planPropsHeader.textContent?.includes("View Properties")) renderPlanViewProperties();
+  } catch { /* panel not built yet */ }
+}
+
+/** Write a scale change to the current view (ViewDef.scale wins; the
+ *  legacy global key is never written again). Caller re-renders. */
+function setPlanViewScale(scale: number): void {
+  planViewScale = normalizePlanScale(scale, 100);
+  try { scaleSelect.value = String(planViewScale); } catch { /* */ }
+  try { updateView(annoViewId(), { scale: planViewScale }); } catch { /* store unavailable */ }
+  invalidateSheetSceneCache();
+}
+
+/**
+ * Persist a view-range edit back to ViewDef.plan, debounced per view so
+ * a slider drag does not write on every step and a level switch inside
+ * the debounce window still writes the view that was edited (values are
+ * captured at edit time, not read back from the globals).
+ */
+const pendingRangeWrites = new Map<string, ReturnType<typeof setTimeout>>();
+const pendingRangeValues = new Map<string, { cutHeight: number; topHeight: number; bottomDepth: number; viewDepth: number }>();
+function persistPlanRangeToViewDef(): void {
+  const viewId = annoViewId();
+  const range = {
+    cutHeight,
+    topHeight: planViewRangeTop,
+    bottomDepth: planViewRangeBottom,
+    viewDepth: planViewRangeDepth,
+  };
+  pendingRangeValues.set(viewId, range);
+  const prev = pendingRangeWrites.get(viewId);
+  if (prev) clearTimeout(prev);
+  pendingRangeWrites.set(viewId, setTimeout(() => {
+    pendingRangeWrites.delete(viewId);
+    pendingRangeValues.delete(viewId);
+    try {
+      const def = getView(viewId);
+      if (!def?.plan) return;
+      updateView(viewId, { plan: { ...def.plan, ...range } });
+      invalidateSheetSceneCache();
+    } catch { /* store unavailable — live globals only */ }
+  }, 300));
+}
+
+/**
+ * Write a detail-level change to the view's local VG. Returns false —
+ * and changes nothing — when the view's assigned template includes
+ * (controls) detail level: the commit strip would discard the local
+ * write, so claiming the change would be a false success no renderer
+ * shows (Batch 1 Include semantics; locked templates include all).
+ */
+function setPlanDetailLevel(level: "Coarse" | "Medium" | "Fine"): boolean {
+  const viewId = annoViewId();
+  try {
+    const fallbackTemplateId = getView(viewId)?.templateId ?? null;
+    if (viewTemplatesStore.isIncludeGroupControlled(viewId, "detailLevel", fallbackTemplateId)) {
+      const name = viewTemplatesStore.getAssignedTemplate(viewId, fallbackTemplateId)?.name;
+      footerStatus(`Detail Level is controlled by template «${name ?? "assigned"}» — edit the template to change it`);
+      return false;
+    }
+    const vg = planVgFor(viewId);
+    vg.detailLevel = level === "Coarse" ? "coarse" : level === "Fine" ? "fine" : "medium";
+    viewTemplatesStore.setViewLocalVg(viewId, vg);
+  } catch { /* VG store unavailable — live value only */ }
+  planDetailLevel = level;
+  // Sheets/Views panels invalidate + re-render on this event; the source
+  // marker keeps this panel from regenerating itself (a stroke-weight
+  // change only needs renderPlan, which the caller does).
+  try {
+    window.dispatchEvent(new CustomEvent("obs:vg-changed", {
+      detail: { viewId, source: "plan-workspace" },
+    }));
+  } catch { /* */ }
+  invalidateSheetSceneCache();
+  return true;
+}
+
 /**
  * Annotation Crop toggle (R14 — now real). Revit only allows it while Crop
  * View is on, so enabling it with Crop View off is refused and the
@@ -630,8 +798,8 @@ function renderPlanViewProperties() {
     // (live crop id follows the selected level), so refresh the panel too.
     liveLevel.onchange = () => { levelSelect.value = liveLevel.value; void regenerate(); renderPlanViewProperties(); };
   }
-  row("View Scale", select([...PLAN_VIEW_SCALE_OPTIONS] as [string, string][], String(planViewScale), v=>{ planViewScale=normalizePlanScale(Number(v), 100); try{localStorage.setItem(PLAN_SCALE_KEY,String(planViewScale));}catch{}; scaleSelect.value=String(planViewScale); if(currentPlan) renderPlan(currentPlan); }));
-  row("Detail Level", select([["Coarse","Coarse"],["Medium","Medium"],["Fine","Fine"]], planDetailLevel, v=>{ planDetailLevel=v as any; if(currentPlan) renderPlan(currentPlan); }));
+  row("View Scale", select([...PLAN_VIEW_SCALE_OPTIONS] as [string, string][], String(planViewScale), v=>{ setPlanViewScale(Number(v)); if(currentPlan) renderPlan(currentPlan); }));
+  row("Detail Level", select([["Coarse","Coarse"],["Medium","Medium"],["Fine","Fine"]], planDetailLevel, v=>{ if(setPlanDetailLevel(v as "Coarse" | "Medium" | "Fine")){ if(currentPlan) renderPlan(currentPlan); } else renderPlanViewProperties(); }));
 
   section("Graphics");
   row("Display Model", check(planDisplayModel, v=>{planDisplayModel=v; if(currentPlan) renderPlan(currentPlan);}));
@@ -642,10 +810,10 @@ function renderPlanViewProperties() {
 
   section("View Range");
   const sfx = `(${units.lengthUnitSuffix()})`;
-  row("Cut Plane", lenNum(cutHeight,0.05,v=>{ if(Number.isFinite(v)){cutHeight=v; cutSlider.value=String(v); cutLabel.textContent=`Cut: ${fmtLength(v)}`; void regenerate(); }}), sfx);
-  row("Bottom", lenNum(planViewRangeBottom,0.05,v=>{ planViewRangeBottom=Math.max(-20,v); void regenerate(); }), sfx);
-  row("Top", lenNum(planViewRangeTop,0.05,v=>{ planViewRangeTop=Math.max(0.05,v); void regenerate(); }), sfx);
-  row("View Depth", lenNum(planViewRangeDepth,0.1,v=>{ planViewRangeDepth=Math.max(0.1,v); void regenerate(); }), sfx);
+  row("Cut Plane", lenNum(cutHeight,0.05,v=>{ if(Number.isFinite(v)){cutHeight=v; cutSlider.value=String(v); cutLabel.textContent=`Cut: ${fmtLength(v)}`; persistPlanRangeToViewDef(); void regenerate(); }}), sfx);
+  row("Bottom", lenNum(planViewRangeBottom,0.05,v=>{ planViewRangeBottom=Math.max(-20,v); persistPlanRangeToViewDef(); void regenerate(); }), sfx);
+  row("Top", lenNum(planViewRangeTop,0.05,v=>{ planViewRangeTop=Math.max(0.05,v); persistPlanRangeToViewDef(); void regenerate(); }), sfx);
+  row("View Depth", lenNum(planViewRangeDepth,0.1,v=>{ planViewRangeDepth=Math.max(0.1,v); persistPlanRangeToViewDef(); void regenerate(); }), sfx);
 
   section("Annotations");
   row("Dimension Type", dimTypeSelect.cloneNode(true) as HTMLElement);
@@ -1621,8 +1789,7 @@ const scaleSelect = compactSelect([...PLAN_VIEW_SCALE_OPTIONS] as [string, strin
 scaleSelect.value = String(planViewScale);
 scaleSelect.title = "View Scale";
 scaleSelect.onchange = () => {
-  planViewScale = normalizePlanScale(Number(scaleSelect.value), 100);
-  try { localStorage.setItem(PLAN_SCALE_KEY, String(planViewScale)); } catch {}
+  setPlanViewScale(Number(scaleSelect.value));
   renderPlanProperties();
   if (currentPlan) renderPlan(currentPlan);
   footerStatus(`View Scale 1:${planViewScale} · annotation/dimension graphics updated`);
@@ -2922,7 +3089,7 @@ cutSlider.oninput = () => {
   cutHeight = Number(cutSlider.value);
   cutLabel.textContent = `Cut: ${fmtLength(cutHeight)}`;
 };
-cutSlider.onchange = () => void regenerate();
+cutSlider.onchange = () => { persistPlanRangeToViewDef(); void regenerate(); };
 // Project units hydrate after this panel is built (boot order), so keep the label in step with the unit config.
 units.onChange(() => { cutLabel.textContent = `Cut: ${fmtLength(cutHeight)}`; syncPlanLenInputs(); unitSelect.value = getDimensionStyle().unit; });
 
@@ -4650,6 +4817,7 @@ async function createAuthoredLinear(x1: number, z1: number, x2: number, z2: numb
       // and the merged plan extras are cropped to the same boundary, so a
       // just-drawn run does not flash uncropped until the next regenerate.
       syncCropFromViewDef();
+      syncPerViewFromViewDef();
       const cropViewId = currentPlanCropViewId();
       const liveCrop = getCropRegion(cropViewId);
       const effectiveCrop = resolvePlanCrop({
@@ -6723,6 +6891,10 @@ async function regenerateNow() {
     // and stays uncropped at generation time — the visual crop clip in
     // renderPlan still applies to it.
     syncCropFromViewDef();
+    // Batch 1: adopt this level's ViewDef scale / view range / detail
+    // level before generating, so the plan is drawn with the view's own
+    // settings (and a level switch never carries the last level's).
+    syncPerViewFromViewDef();
     const cropViewId = currentPlanCropViewId();
     const liveCrop = getCropRegion(cropViewId);
     // R14: the effective crop for this view — the base generation and the
@@ -7078,6 +7250,10 @@ export function togglePlanView() {
     // G9: the open plan is the active view, so the View tab Crop buttons
     // (which follow the active view) act on this plan.
     setCropActiveView(currentPlanCropViewId());
+    // Reopening re-adopts the view's scale/range/detail: they may have
+    // been changed in the Views panel / VG dialog while this panel was
+    // closed, and the level-switch sync key would otherwise skip it.
+    lastPerViewSyncViewId = null;
     planMode = "select";
     planDrawStart = null;
     planChain = [];
@@ -8524,8 +8700,20 @@ try {
   // Regenerate, not just re-render: M3 marks/room graphics are merged
   // into the plan at generation time, so a re-render alone would keep
   // showing tags the dialog just hid.
-  window.addEventListener("obs:vg-changed", () => {
-    if (isPlanViewVisible()) void regenerate();
+  window.addEventListener("obs:vg-changed", (ev) => {
+    const detail = (ev as CustomEvent).detail as { source?: string } | undefined;
+    // Our own detail-level write already re-rendered; regenerating the
+    // whole plan for a stroke-weight change would be wasted work.
+    if (detail?.source === "plan-workspace") return;
+    if (!isPlanViewVisible()) return;
+    // An external VG save (dialog/template) may have changed this view's
+    // detail level: re-adopt it before regenerating, or the workspace
+    // would keep drawing the old weight while the sheet draws the new.
+    try {
+      const level = planVgFor(annoViewId()).detailLevel;
+      planDetailLevel = level === "coarse" ? "Coarse" : level === "fine" ? "Fine" : "Medium";
+    } catch { /* VG store unavailable */ }
+    void regenerate();
   });
 
   ctx.features.planView = {

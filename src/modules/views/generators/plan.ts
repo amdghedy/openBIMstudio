@@ -14,6 +14,7 @@ import type { Scene2D, SceneEntity, StrokeStyle } from "../scene";
 import { emptyScene, paperToWorld } from "../scene";
 import { mirrorScene } from "../mirror-scene";
 import { viewTemplatesStore } from "../../view-templates/view-templates-store";
+import { applyDetailLevelToScene } from "./vg-resolve";
 import { annotationCategoryVisible, lineWeightToPt, resolveElementVisibility } from "../../view-templates/vg-apply";
 import { phasesStore } from "../../phases/phases";
 import { planRegionCutPlaneAt, planRegionHighestCut } from "../../filled-regions/types";
@@ -294,6 +295,11 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
 
   scene.generatedAt = Date.now();
   viewExt?.plan?.(def, scene);
+  // Detail level (Batch 1): the view's VG detailLevel scales every stroke
+  // (Coarse 0.8 / Medium 1 / Fine 1.15) — applied after the M3 extras hook
+  // so symbols and model linework carry the same weight. The annotation
+  // layer applies the same factor separately (annotation-layer.ts).
+  applyDetailLevelToScene(scene, vg.detailLevel);
   // A ceiling plan is the reflected plan: same model, mirrored about the view's
   // vertical axis, because the view looks up instead of down. Applied last, so
   // every layer (model, poché, symbols) goes through the same mapping.

@@ -688,7 +688,26 @@ function loadViewTemplates(): ViewTemplateSnapshot[] {
 function saveViewTemplates(list: ViewTemplateSnapshot[]) {
   try { localStorage.setItem(VT_KEY, JSON.stringify(list)); } catch { /* */ }
 }
+/**
+ * Batch 1: the ribbon/toolbox "View Templates" entry opens the real view
+ * template store dialog (assignment + Include groups), not the snapshot
+ * dialog below. The snapshot system is deliberately left in place for
+ * Batch 1b to remove; it is unreachable from the UI after this change.
+ */
 function openViewTemplates(): void {
+  void import("../modules/view-templates/vg-dialog")
+    .then(async (m) => {
+      const store = await import("../modules/view-templates/view-templates-store");
+      m.openVgDialog({
+        templateId: store.viewTemplatesStore.listTemplates()[0]?.id,
+      });
+    })
+    .catch(() => {
+      toast("View Templates dialog could not be loaded — nothing was changed", "warn");
+    });
+}
+
+function openLegacyViewTemplateSnapshots(): void {
   const body = el("div", "obs-bim-template-list");
   const list = loadViewTemplates();
   const render = () => {

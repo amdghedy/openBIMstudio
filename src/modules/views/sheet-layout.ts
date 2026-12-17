@@ -3,8 +3,13 @@
  * sheet millimeter coordinates.
  *
  * Default: content-tight fit (scene bounds fill the viewport with padding).
- * When viewport.fitMode === "scale", use the declared paper scale only
- * (legacy extent-based behaviour).
+ * When viewport.fitMode === "scale", hold the VIEW's paper scale
+ * (ViewDef.scale): the viewport's own scale string is a placement-time
+ * copy of it and goes stale the moment the view's scale changes, so it
+ * is only a fallback for a view with no usable scale (Batch 1). There
+ * is no UI to pin a viewport to a scale different from its view, and
+ * the caption prints this transform's scaleDenom, so the sheet always
+ * names the scale it actually drew.
  */
 
 import type { SheetDef, SheetViewport } from "../projects/types";
@@ -54,7 +59,9 @@ export function computeViewportTransform(
 ): ViewportTransform {
   const widthMm = viewport.width;
   const heightMm = viewport.height;
-  const declared = parseScale(viewport.scale, view.scale);
+  const declared = Number.isFinite(view.scale) && view.scale > 0
+    ? view.scale
+    : parseScale(viewport.scale, 100);
   const fitMode: "content" | "scale" =
     (viewport as any).fitMode === "scale" ? "scale" : "content";
 

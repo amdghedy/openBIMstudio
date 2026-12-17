@@ -12,7 +12,14 @@ import {
   bootViewsStore, listViews, getView, createView, deleteView, onViewsChange, updateView,
 } from "../modules/views/store";
 import { viewTemplatesStore } from "../modules/view-templates/view-templates-store";
-import { openVgDialog } from "../modules/view-templates/vg-dialog";
+import {
+  assignTemplateToViews,
+  assignedTemplateIdForView,
+  templateAppliesToViewKind,
+  templatesForViewKind,
+} from "../modules/view-templates/assign";
+import { PLAN_VIEW_SCALE_OPTIONS } from "../modules/views/plan-view-controls";
+import { openApplyTemplateToViewsDialog, openVgDialog } from "../modules/view-templates/vg-dialog";
 import type { ViewDef, ViewKind } from "../modules/views/types";
 import { generatePlanScene } from "../modules/views/generators/plan";
 import { generateSectionScene } from "../modules/views/generators/section";
@@ -36,6 +43,7 @@ let visible = false;
 
 const toolButtonEls = new Map<ActiveTool, HTMLButtonElement>();
 let templateSelectEl: HTMLSelectElement | null = null;
+let scaleSelectEl: HTMLSelectElement | null = null;
 let toolbarHint: HTMLSpanElement | null = null;
 let statusLine: HTMLSpanElement | null = null;
 
@@ -154,15 +162,43 @@ export function setupViewsPanel(): void {
   
   templateSelectEl.onchange = () => {
     if (!currentViewId) return;
-    const templateId = templateSelectEl!.value || undefined;
-    updateView(currentViewId, { templateId });
-    // The ViewDef is the record, but the template store owns the binding
-    // the renderers read: write both, then push the effective VG into the
-    // global visibility filter so the 3D bridge reflects the template too.
-    // (Before this, the dropdown only set the record and re-rendered, so
-    // the template visibly did nothing.)
-    viewTemplatesStore.setViewTemplate(currentViewId, templateId ?? null);
+    const templateId = templateSelectEl!.value || null;
+    // One assign helper writes both records (the store binding the
+    // renderers read and ViewDef.templateId) and enforces appliesTo.
+    // This dropdown keeps the view's local VG (stripped of the groups
+    // the template includes); choosing None unassigns, keeping the
+    // current appearance as local settings.
+    const result = assignTemplateToViews(templateId, [currentViewId], { local: "keep" });
+    if (!result.applied.length) {
+      setStatus(result.message, "warn");
+      render(); // reset the select to the assignment that actually stands
+      return;
+    }
+    // Push the effective VG into the global visibility filter so the 3D
+    // bridge reflects the template too.
     viewTemplatesStore.syncToVisibilityFilter(currentViewId);
+    setStatus(result.message, "success");
+    void renderCurrent();
+  };
+
+  // View scale (Batch 1): the scale is a property of the VIEW
+  // (ViewDef.scale), not of the panel or the sheet viewport. Changing it
+  // here writes the ViewDef — the same record the Plan Workspace adopts
+  // and a scale-mode sheet viewport draws at — then drops the sheets
+  // panel's cached scenes so an open sheet redraws at the new scale.
+  scaleSelectEl = document.createElement("select");
+  scaleSelectEl.style.cssText =
+    "padding:4px 8px;background:#0e1017;border:1px solid #2a2e3a;border-radius:4px;" +
+    "color:#e8eaf0;font:11px system-ui;cursor:pointer;max-width:90px";
+  scaleSelectEl.title = "View Scale (this view's paper scale)";
+  scaleSelectEl.onchange = () => {
+    if (!currentViewId || !scaleSelectEl) return;
+    const scale = Number(scaleSelectEl.value);
+    if (!Number.isFinite(scale) || scale <= 0) return;
+    updateView(currentViewId, { scale });
+    // Same sheet-cache invalidation as an annotation commit: the cached
+    // scene/annotation layers were built at the old scale.
+    commitAnnotations();
     void renderCurrent();
   };
 
@@ -177,7 +213,17 @@ export function setupViewsPanel(): void {
     openVgDialog({ templateId: tId });
   });
 
-  header.append(title, typeSelect, newBtn, templateSelectEl, vgBtn, editTmplBtn);
+  const applyTmplBtn = mkButton("To Views…", () => {
+    const tId = templateSelectEl?.value;
+    if (!tId) return uiAlert("Select a template first");
+    openApplyTemplateToViewsDialog(tId, {
+      preselectViewId: currentViewId,
+      onApplied: () => { render(); },
+    });
+  });
+  applyTmplBtn.title = "Apply the selected template to several views at once";
+
+  header.append(title, typeSelect, newBtn, scaleSelectEl, templateSelectEl, vgBtn, editTmplBtn, applyTmplBtn);
 
   const toolbar = document.createElement("div");
   toolbar.style.cssText =
@@ -271,9 +317,14 @@ export function setupViewsPanel(): void {
   // unrelated re-render.
   window.addEventListener("obs:vg-changed", (ev) => {
     if (!visible || !currentViewId) return;
-    const detail = (ev as CustomEvent).detail as { viewId?: string } | undefined;
-    if (detail?.viewId && detail.viewId !== currentViewId) return;
-    void renderCurrent();
+    const detail = (ev as CustomEvent).detail as
+      { viewId?: string; viewIds?: string[] } | undefined;
+    // Multi-view applies name every affected view; re-render when the
+    // shown view is among them (or when the event names no view, e.g. a
+    // template edit/delete that may affect it).
+    const affected = detail?.viewIds ?? (detail?.viewId ? [detail.viewId] : null);
+    if (affected && affected.length && !affected.includes(currentViewId)) return;
+    render();
   });
 
   refreshToolbar();
@@ -283,6 +334,9 @@ export function setupViewsPanel(): void {
     open: openViewsPanel,
     close: closeViewsPanel,
     isVisible: () => visible,
+    // The selected view, for entry points that act on "the active view"
+    // (palette template applies, the VG dialog opener).
+    currentViewId: () => currentViewId,
   };
 }
 
@@ -299,17 +353,54 @@ function render(): void {
     setCurrentView(views[0].id);
   }
 
-  // Update template dropdown for the active view
+  // Update scale dropdown for the active view: the listed Revit scales,
+  // plus the view's own scale as an extra option when it is unlisted
+  // (imported/legacy), so the control never misreports the stored value.
+  if (scaleSelectEl) {
+    const view = currentViewId ? getView(currentViewId) : null;
+    scaleSelectEl.innerHTML = "";
+    const listed = PLAN_VIEW_SCALE_OPTIONS.map(([v]) => Number(v));
+    const options: Array<[string, string]> = [...PLAN_VIEW_SCALE_OPTIONS] as Array<[string, string]>;
+    if (view && Number.isFinite(view.scale) && view.scale > 0 && !listed.includes(view.scale)) {
+      options.push([String(view.scale), `1 : ${view.scale}`]);
+      options.sort((a, b) => Number(a[0]) - Number(b[0]));
+    }
+    for (const [value, label] of options) {
+      const opt = document.createElement("option");
+      opt.value = value;
+      opt.textContent = label;
+      if (view && Number(value) === view.scale) opt.selected = true;
+      scaleSelectEl.appendChild(opt);
+    }
+    scaleSelectEl.disabled = !view;
+  }
+
+  // Update template dropdown for the active view: only templates that
+  // apply to this view's kind are offered, plus the currently assigned
+  // one (labelled) if a legacy assignment is incompatible. Selection
+  // follows the assignment that actually stands (binding wins over the
+  // ViewDef record, explicit unassign included).
   if (templateSelectEl && currentViewId) {
     const view = getView(currentViewId);
     templateSelectEl.innerHTML = `<option value="">-- Template --</option>`;
-    const templates = viewTemplatesStore.listTemplates();
-    for (const t of templates) {
-      const opt = document.createElement("option");
-      opt.value = t.id;
-      opt.textContent = t.name;
-      if (view?.templateId === t.id) opt.selected = true;
-      templateSelectEl.appendChild(opt);
+    if (view) {
+      const assignedId = assignedTemplateIdForView(view);
+      const templates = templatesForViewKind(view.kind);
+      const assigned = assignedId
+        ? viewTemplatesStore.getTemplate(assignedId)
+        : null;
+      if (assigned && !templates.some((t) => t.id === assigned.id)) {
+        templates.push(assigned);
+      }
+      for (const t of templates) {
+        const opt = document.createElement("option");
+        opt.value = t.id;
+        opt.textContent = templateAppliesToViewKind(t, view.kind)
+          ? t.name
+          : `${t.name} (does not apply to ${view.kind} views)`;
+        if (assignedId === t.id) opt.selected = true;
+        templateSelectEl.appendChild(opt);
+      }
     }
   }
   for (const v of views) {

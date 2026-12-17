@@ -2,9 +2,17 @@
  * Annotation types — dimensions and tags that live in a VIEW, not in the
  * element model. Every annotation references the element(s) it describes
  * through the Reference system so it follows element motion.
+ *
+ * Batch 1: add/update/remove mutators mark the project dirty
+ * (markAnnotationsChanged) — annotations are project data, and a
+ * mutation that never dirtied the project could be lost because
+ * autosave never ran. The set* bulk loaders deliberately do not: they
+ * are the restore path, and hydration must not dirty the project it
+ * just opened.
  */
 
 import type { Reference } from "./references";
+import { markAnnotationsChanged } from "./annotation-store";
 
 export type DimensionKind =
   | "aligned" | "linear" | "angular" | "radial" | "diameter" | "arc"
@@ -126,18 +134,21 @@ export function updateDimension(viewId: string, id: string, patch: Partial<Dimen
   const i = arr.findIndex((d) => d.id === id);
   if (i < 0) return false;
   arr[i] = { ...arr[i], ...patch };
+  markAnnotationsChanged();
   return true;
 }
 export function addDimension(d: Dimension): Dimension {
   const arr = dimensionsByView.get(d.viewId) ?? [];
   arr.push(d);
   dimensionsByView.set(d.viewId, arr);
+  markAnnotationsChanged();
   return d;
 }
 export function removeDimension(viewId: string, id: string): void {
   const arr = dimensionsByView.get(viewId);
   if (!arr) return;
   dimensionsByView.set(viewId, arr.filter((d) => d.id !== id));
+  markAnnotationsChanged();
 }
 
 export function getTags(viewId: string): Tag[] { return tagsByView.get(viewId) ?? []; }
@@ -153,18 +164,21 @@ export function updateTag(viewId: string, id: string, patch: Partial<Tag>): bool
   const i = arr.findIndex((t) => t.id === id);
   if (i < 0) return false;
   arr[i] = { ...arr[i], ...patch };
+  markAnnotationsChanged();
   return true;
 }
 export function addTag(t: Tag): Tag {
   const arr = tagsByView.get(t.viewId) ?? [];
   arr.push(t);
   tagsByView.set(t.viewId, arr);
+  markAnnotationsChanged();
   return t;
 }
 export function removeTag(viewId: string, id: string): void {
   const arr = tagsByView.get(viewId);
   if (!arr) return;
   tagsByView.set(viewId, arr.filter((t) => t.id !== id));
+  markAnnotationsChanged();
 }
 
 export function getNotes(viewId: string): TextNote[] { return notesByView.get(viewId) ?? []; }
@@ -180,12 +194,14 @@ export function updateNote(viewId: string, id: string, patch: Partial<TextNote>)
   const i = arr.findIndex((n) => n.id === id);
   if (i < 0) return false;
   arr[i] = { ...arr[i], ...patch };
+  markAnnotationsChanged();
   return true;
 }
 export function addNote(n: TextNote): TextNote {
   const arr = notesByView.get(n.viewId) ?? [];
   arr.push(n);
   notesByView.set(n.viewId, arr);
+  markAnnotationsChanged();
   return n;
 }
 
@@ -204,6 +220,7 @@ export function addCallout(c: SectionCallout): SectionCallout {
   const arr = calloutsByView.get(c.viewId) ?? [];
   arr.push(c);
   calloutsByView.set(c.viewId, arr);
+  markAnnotationsChanged();
   return c;
 }
 
@@ -211,6 +228,7 @@ export function removeCallout(viewId: string, id: string): void {
   const arr = calloutsByView.get(viewId);
   if (!arr) return;
   calloutsByView.set(viewId, arr.filter((c) => c.id !== id));
+  markAnnotationsChanged();
 }
 
 export function updateCallout(viewId: string, id: string, patch: Partial<SectionCallout>): boolean {
@@ -219,6 +237,7 @@ export function updateCallout(viewId: string, id: string, patch: Partial<Section
   const i = arr.findIndex((c) => c.id === id);
   if (i < 0) return false;
   arr[i] = { ...arr[i], ...patch };
+  markAnnotationsChanged();
   return true;
 }
 

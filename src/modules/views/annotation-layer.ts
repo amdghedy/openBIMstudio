@@ -22,6 +22,7 @@ import { paperToWorld } from "./scene";
 import { viewTemplatesStore } from "../view-templates/view-templates-store";
 import { annotationCategoryVisible } from "../view-templates/vg-apply";
 import type { VisibilityGraphicsState } from "../view-templates/types";
+import { applyDetailLevelToEntities } from "./generators/vg-resolve";
 import { listAllRevisions, listCloudsVisibleInView } from "../revisions/model";
 import { cloudPolygonToPolyline, revisionDeltaTag } from "../revisions/cloud-renderer";
 
@@ -227,5 +228,9 @@ export function buildAnnotationLayer(
     }
   }
 
-  return { entities, stats };
+  // Detail level (Batch 1): annotation strokes carry the same VG
+  // detailLevel factor as the model linework (Coarse 0.8 / Medium 1 /
+  // Fine 1.15); text stays paper-sized. The generators apply the factor
+  // to their own layers, so nothing is scaled twice.
+  return { entities: applyDetailLevelToEntities(entities, vg.detailLevel), stats };
 }

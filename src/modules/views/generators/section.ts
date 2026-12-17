@@ -20,7 +20,7 @@ import type { ViewDef } from "../types";
 import type { Scene2D, SceneEntity, StrokeStyle } from "../scene";
 import { clipSceneToBand } from "../scene-band";
 import { emptyScene } from "../scene";
-import { applyGraphicOverride, buildVisibilityResolver, halftoneEntities } from "./vg-resolve";
+import { applyDetailLevelToScene, applyGraphicOverride, buildVisibilityResolver, clipSceneToCrop, halftoneEntities, resolveViewVg } from "./vg-resolve";
 import {
   hostedOpeningsForWall, openingAt, cutWallPieces,
   projectedTopEdge, projectedOpeningShapes, styleForNames,
@@ -62,7 +62,8 @@ export async function generateSectionScene(def: ViewDef): Promise<Scene2D> {
   const plane = makePlane(def.section);
   // Per-view Visibility/Graphics (template, category overrides, phase/design option, filter rules) — same
   // resolution as the plan generator. Default VG = everything visible, nothing halftone.
-  const resolve = buildVisibilityResolver(def);
+  const vg = resolveViewVg(def);
+  const resolve = buildVisibilityResolver(def, vg);
   const elements = getElements().filter((el) => resolve(el).visible);
   const allX: number[] = [];
   const allZ: number[] = [];
@@ -114,7 +115,11 @@ export async function generateSectionScene(def: ViewDef): Promise<Scene2D> {
     };
   }
   scene.generatedAt = Date.now();
-  return clipped === scene ? scene : { ...clipped, generatedAt: scene.generatedAt };
+  const banded = clipped === scene ? scene : { ...clipped, generatedAt: scene.generatedAt };
+  // Batch 1: the stored crop clips the section in scene space (x along
+  // the cut, y = elevation) — it was ignored here before — and the view's
+  // VG detail level scales stroke weights (Coarse 0.8 / Fine 1.15).
+  return applyDetailLevelToScene(clipSceneToCrop(banded, def.crop), vg.detailLevel);
 }
 
 function cutElement(

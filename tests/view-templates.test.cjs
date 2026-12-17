@@ -87,19 +87,28 @@ t("store CRUD + duplicate + delete clears bindings",()=>{
   assert.strictEqual(store.getViewBinding("test-view-1").templateId,null);
   store.deleteTemplate(dup.id);
 });
-t("effective VG merges template + local, lock wins",()=>{
+t("effective VG: included groups follow the template, local cannot shadow them",()=>{
+  // Flipped deliberately in Batch 1 (view templates slice): assignment +
+  // Include is the control. This test used to pin the opposite — an
+  // unlocked template merged under local VG, so the first local edit
+  // froze template propagation — with locked as the only escape. Now a
+  // default template includes every group, so the local Walls row is
+  // stripped at commit and the template value stands; locked remains as
+  // the legacy spelling of all-includes. Per-group include on/off is
+  // covered in tests/batch1-templates.test.cjs.
   const tmpl=store.createTemplate({name:"Merge Tmpl",appliesTo:["plan"]});
   store.updateTemplate(tmpl.id,{vg:{...createDefaultVg(),categoryOverrides:{Walls:{visible:false,halftone:false,transparent:false}}}});
   store.setViewTemplate("test-view-2",tmpl.id);
   const eff=store.getEffectiveVg("test-view-2");
   assert.strictEqual(eff.categoryOverrides.Walls.visible,false);
-  // local override re-shows the category
+  // a local edit of an included group is stripped, not merged over
   const local=createDefaultVg();local.categoryOverrides.Walls={visible:true,halftone:true,transparent:false};
   store.setViewLocalVg("test-view-2",local);
+  assert.strictEqual(store.getViewBinding("test-view-2").localVg,null);
   const eff2=store.getEffectiveVg("test-view-2");
-  assert.strictEqual(eff2.categoryOverrides.Walls.visible,true);
-  assert.strictEqual(eff2.categoryOverrides.Walls.halftone,true);
-  // locked template ignores local overrides entirely
+  assert.strictEqual(eff2.categoryOverrides.Walls.visible,false);
+  assert.strictEqual(eff2.categoryOverrides.Walls.halftone,false);
+  // locked template behaves as all-includes (legacy spelling)
   store.updateTemplate(tmpl.id,{locked:true});
   assert.strictEqual(store.getEffectiveVg("test-view-2").categoryOverrides.Walls.visible,false);
   store.deleteTemplate(tmpl.id);
