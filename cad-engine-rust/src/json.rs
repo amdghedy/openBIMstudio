@@ -664,12 +664,13 @@ fn write_mleader(w: &mut W, x: &MultiLeader) {
     w.begin_arr("lines");
     for root in &c.leader_roots {
         for ln in &root.lines {
-            if ln.points.len() < 2 {
+            let path = leader_line_path(x, root, ln);
+            if path.len() < 2 {
                 continue;
             }
             w.sep();
             w.out.push('[');
-            for (i, p) in ln.points.iter().enumerate() {
+            for (i, p) in path.iter().enumerate() {
                 if i > 0 {
                     w.out.push(',');
                 }
@@ -681,6 +682,45 @@ fn write_mleader(w: &mut W, x: &MultiLeader) {
     }
     w.end_arr();
     w.end_obj();
+}
+
+/// One leader line's full polyline: its own vertices, arrow tip first, then the
+/// root's connection point where the landing starts, then the landing itself.
+///
+/// ACAD does not store the landing point on the line. A straight leader line in
+/// the file carries a single vertex, the arrow tip, and the point it runs to
+/// lives on the leader root. acadrust's own explode does exactly this
+/// (`src/entities/modification/explode/leaders.rs`, `leader_line_path`: "ACAD
+/// stores that last point on the root only, so a straight leader is a
+/// single-vertex line", plus `landing_line` for the dogleg run along the root's
+/// direction for its landing distance). Emitting only the stored vertices is
+/// why eight multileaders in a reflected-ceiling plan drew their notes and no
+/// leader at all: every one of their twelve lines is a single-vertex line, so
+/// each was dropped for having fewer than two points (#867).
+fn leader_line_path(
+    ml: &MultiLeader,
+    root: &acadrust::entities::multileader::LeaderRoot,
+    line: &acadrust::entities::multileader::LeaderLine,
+) -> Vec<acadrust::types::Vector3> {
+    let mut path = line.points.clone();
+    let connection = root.connection_point;
+    let differs = |a: &acadrust::types::Vector3, b: &acadrust::types::Vector3| {
+        (a.x - b.x).abs() > 1e-9 || (a.y - b.y).abs() > 1e-9 || (a.z - b.z).abs() > 1e-9
+    };
+    if path.last().is_none_or(|last| differs(last, &connection)) {
+        path.push(connection);
+    }
+    if ml.enable_dogleg && root.landing_distance > 0.0 {
+        let direction_length = root.direction.length();
+        if direction_length > f64::EPSILON {
+            let landing =
+                connection + root.direction * (root.landing_distance / direction_length);
+            if path.last().is_none_or(|last| differs(last, &landing)) {
+                path.push(landing);
+            }
+        }
+    }
+    path
 }
 
 /// TABLE: insertion, direction, column widths, row heights and the text of every cell.
