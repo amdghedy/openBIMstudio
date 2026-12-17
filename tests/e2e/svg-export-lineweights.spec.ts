@@ -29,10 +29,20 @@ test('SVG export writes each object at its own lineweight', async ({ page }) => 
   const tail = () => page.evaluate(() => (document.querySelector('#obs-cad-shell')?.innerText || '').replace(/\s+/g, ' '));
   const run = async (l: string) => { await page.evaluate((x) => window.__OBS_CTX__.features.cadRun(x), l); await page.waitForTimeout(420); };
   const idle = async () => { for (let i = 0; i < 3; i++) { await page.keyboard.press('Escape'); await page.waitForTimeout(280); } };
+  // LWEIGHT only takes while the command line is idle: after a LINE the editor
+  // still waits for the next point, and a typed command lands in that prompt.
+  // So set the weight with retries and refuse to draw until the log confirms it.
+  const setWeight = async (weight: string) => {
+    for (let i = 0; i < 5; i++) {
+      await idle();
+      await run('LWEIGHT ' + weight);
+      if ((await tail()).includes(`LWEIGHT = ${weight} mm`)) return;
+    }
+    throw new Error(`LWEIGHT ${weight} never took: ${(await tail()).slice(-160)}`);
+  };
   const line = async (weight: string, frac: number) => {
     const before = ((await tail()).match(/Line added/g) || []).length;
-    await idle();
-    await run('LWEIGHT ' + weight);
+    await setWeight(weight);
     await idle();
     await run('LINE');
     await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * frac); await page.waitForTimeout(250);
