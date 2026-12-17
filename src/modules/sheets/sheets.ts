@@ -7,6 +7,7 @@
 import type { SheetDef, SheetViewport, TitleblockDef } from "../projects/types";
 import { paperSizeMm, normalizePaperId } from "../../core/paper-sizes";
 import { region } from "../../core/region";
+import { notifyModuleStateChanged } from "../projects/module-state";
 export type { SheetDef, SheetViewport, TitleblockDef };
 
 const uid = () =>
@@ -35,6 +36,10 @@ function persist(): void {
 function notify() {
   persist();
   for (const fn of listeners) fn();
+  // Sheets/titleblocks are project data: a sheet-only edit must mark the
+  // project dirty or autosave leaves the stored record stale. projects.ts
+  // suppresses this during open/create hydration (loadSheetsFromProject).
+  notifyModuleStateChanged();
 }
 
 let booted = false;

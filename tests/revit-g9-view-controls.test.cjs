@@ -176,9 +176,21 @@ t("plan header scale select is built from the full scale list", () => {
   );
 });
 
-t("plan scale loader only accepts a listed scale", () => {
-  assert.ok(panelSrc.includes("normalizePlanScale(Number(localStorage.getItem(PLAN_SCALE_KEY))"),
-    "persisted scale is not normalised through the scale list");
+t("plan scale is per-view (Batch 1): legacy global key only seeds the first adoption", () => {
+  // Flipped deliberately in Batch 1: the scale used to be a panel-global
+  // localStorage value. Now ViewDef.scale wins; the legacy key is read
+  // once, may seed the first adopted view if it is still default 1:100,
+  // and is removed — it is never written again.
+  assert.ok(panelSrc.includes("normalizePlanScale(Number(raw), 0)"),
+    "legacy scale seed is not normalised through the scale list");
+  assert.ok(panelSrc.includes("localStorage.removeItem(PLAN_SCALE_KEY)"),
+    "legacy scale key is not consumed on first adoption");
+  assert.ok(!panelSrc.includes("localStorage.setItem(PLAN_SCALE_KEY"),
+    "the global scale key must never be written again");
+  assert.ok(panelSrc.includes("updateView(annoViewId(), { scale: planViewScale })"),
+    "scale changes do not write back to the ViewDef");
+  assert.ok(panelSrc.includes("syncPerViewFromViewDef()"),
+    "the workspace does not adopt the view's scale/range/detail");
 });
 
 t("View Properties View Scale row uses the full list", () => {

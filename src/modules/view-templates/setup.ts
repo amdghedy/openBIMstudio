@@ -3,14 +3,39 @@
  */
 
 import { viewTemplatesStore } from "./view-templates-store";
+import { assignTemplateToViews, resolveActiveViewId } from "./assign";
 import { setupVgDialog, openVgDialog } from "./vg-dialog";
 import { ready } from "../../core/services";
+import { notify } from "../../core/notify";
 
 // legacy module-local state (formerly on window)
 // eslint-disable-next-line no-unused-vars
 let obsViewTemplateActions: any;
 
 type Any = Record<string, any>;
+
+/**
+ * Palette apply: assign a named template to the active view (Views-panel
+ * selection or Floor Plan workspace view) through the one assign helper,
+ * clearing local VG as these commands always did. With no active view —
+ * or a template that does not apply to that view's kind — warn honestly
+ * instead of writing to a placeholder "default" view.
+ */
+function applyNamedTemplate(pattern: RegExp, label: string): void {
+  const t = viewTemplatesStore.listTemplates().find((x) => pattern.test(x.name));
+  if (!t) {
+    notify("warn", `No ${label} view template exists — nothing was changed`);
+    return;
+  }
+  const viewId = resolveActiveViewId();
+  if (!viewId) {
+    notify("warn", `Open a view (Views panel or Floor Plan) before applying “${t.name}” — nothing was changed`);
+    return;
+  }
+  const result = assignTemplateToViews(t.id, [viewId], { local: "clear" });
+  if (result.applied.length) viewTemplatesStore.syncToVisibilityFilter(viewId);
+  notify(result.applied.length ? "success" : "warn", result.message);
+}
 
 function registerPaletteCommands(): void {
   try {
@@ -38,49 +63,19 @@ function registerPaletteCommands(): void {
         id: "view.applyArchitecturalTemplate",
         label: "Apply Template: Architectural Plan",
         category: "View",
-        run: () => {
-          const t = viewTemplatesStore
-            .listTemplates()
-            .find((x) => /architectural/i.test(x.name));
-          if (!t) return;
-          const viewId = "default";
-          viewTemplatesStore.applyTemplateToViews(t.id, [viewId], true);
-          viewTemplatesStore.syncToVisibilityFilter(viewId);
-          window.dispatchEvent(
-            new CustomEvent("obs:vg-changed", { detail: { viewId, templateId: t.id } })
-          );
-        },
+        run: () => applyNamedTemplate(/architectural/i, "Architectural Plan"),
       },
       {
         id: "view.applyStructuralTemplate",
         label: "Apply Template: Structural Plan",
         category: "View",
-        run: () => {
-          const t = viewTemplatesStore
-            .listTemplates()
-            .find((x) => /structural/i.test(x.name));
-          if (!t) return;
-          const viewId = "default";
-          viewTemplatesStore.applyTemplateToViews(t.id, [viewId], true);
-          viewTemplatesStore.syncToVisibilityFilter(viewId);
-          window.dispatchEvent(
-            new CustomEvent("obs:vg-changed", { detail: { viewId, templateId: t.id } })
-          );
-        },
+        run: () => applyNamedTemplate(/structural/i, "Structural Plan"),
       },
       {
         id: "view.applyCoordinationTemplate",
         label: "Apply Template: Coordination",
         category: "View",
-        run: () => {
-          const t = viewTemplatesStore
-            .listTemplates()
-            .find((x) => /coordination/i.test(x.name));
-          if (!t) return;
-          const viewId = "default";
-          viewTemplatesStore.applyTemplateToViews(t.id, [viewId], true);
-          viewTemplatesStore.syncToVisibilityFilter(viewId);
-        },
+        run: () => applyNamedTemplate(/coordination/i, "Coordination"),
       },
     ];
 
@@ -102,14 +97,9 @@ function patchCommandCenter(): void {
     // Soft integration: when Command Center rebuilds, it may read the view-template actions object
     obsViewTemplateActions = {
       openVg: () => openVgDialog(),
-      openTemplates: () => openVgDialog(),
-      applyArchitectural: () => {
-        const t = viewTemplatesStore.listTemplates().find((x) => /architectural/i.test(x.name));
-        if (t) {
-          viewTemplatesStore.applyTemplateToViews(t.id, ["default"], true);
-          viewTemplatesStore.syncToVisibilityFilter("default");
-        }
-      },
+      openTemplates: () =>
+        openVgDialog({ templateId: viewTemplatesStore.listTemplates()[0]?.id }),
+      applyArchitectural: () => applyNamedTemplate(/architectural/i, "Architectural Plan"),
     };
   } catch { /* */ }
 }
@@ -119,10 +109,12 @@ export function setupViewTemplates(): void {
   registerPaletteCommands();
   patchCommandCenter();
 
-  // Sync default view once visibility filter is available
+  // Sync the active view (if one is open) once the visibility filter is
+  // available. There is no placeholder "default" view to sync any more.
   setTimeout(() => {
     try {
-      viewTemplatesStore.syncToVisibilityFilter("default");
+      const viewId = resolveActiveViewId();
+      if (viewId) viewTemplatesStore.syncToVisibilityFilter(viewId);
     } catch { /* */ }
   }, 800);
 

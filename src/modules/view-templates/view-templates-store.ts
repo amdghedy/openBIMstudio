@@ -7,13 +7,22 @@ import {
   type ViewDefRef,
   type VisibilityGraphicsState,
   type ViewKind,
-  type CategoryGraphicOverride,
+  type ViewTemplateIncludes,
+  type ViewTemplateIncludeGroup,
   createDefaultVg,
   defaultCategoryOverride,
   ANNOTATION_CATEGORIES,
+  TEMPLATE_INCLUDE_GROUPS,
+  allTemplateIncludes,
+  normalizeTemplateIncludes,
+  effectiveTemplateIncludes,
+  resolveTemplateVg,
+  stripIncludedGroups,
+  copyIncludeGroup,
 } from "./types";
 import { annotationCategoryVisible } from "./vg-apply";
 import { ctx } from "../../core/context";
+import { notifyModuleStateChanged } from "../projects/module-state";
 
 type Listener = () => void;
 
@@ -32,27 +41,24 @@ function deepClone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
 }
 
-function mergeVg(
-  base: VisibilityGraphicsState,
-  local: VisibilityGraphicsState | null | undefined
-): VisibilityGraphicsState {
-  if (!local) return deepClone(base);
-  const out = deepClone(base);
-  out.showAnnotations = local.showAnnotations ?? out.showAnnotations;
-  out.showModel = local.showModel ?? out.showModel;
-  out.detailLevel = local.detailLevel ?? out.detailLevel;
-  out.modelDisplay = local.modelDisplay ?? out.modelDisplay;
-  if (local.underlay) out.underlay = { ...out.underlay!, ...local.underlay };
-  out.filters = local.filters?.length ? deepClone(local.filters) : out.filters;
-  for (const [cat, ov] of Object.entries(local.categoryOverrides || {})) {
-    // Never let a category key rewrite the object prototype.
-    if (cat === "__proto__" || cat === "constructor" || cat === "prototype") continue;
-    out.categoryOverrides[cat] = {
-      ...(out.categoryOverrides[cat] ?? defaultCategoryOverride()),
-      ...ov,
-    };
-  }
-  return out;
+/**
+ * ViewDef synchronisation hooks, registered by ./assign (which may import
+ * the views store; this module may not — views/store already imports this
+ * store for duplicateView, so a direct import back would be a cycle).
+ * Until assign is loaded the hooks are absent and the store behaves as a
+ * standalone binding store, which is how the node tests exercise it.
+ */
+export interface ViewDefTemplateHooks {
+  /** The template id recorded on the ViewDef itself, or null. */
+  templateIdForView(viewId: string): string | null;
+  /** Clear ViewDef.templateId on every view pointing at a deleted template. */
+  clearTemplateId(templateId: string): void;
+}
+
+let viewDefHooks: ViewDefTemplateHooks | null = null;
+
+export function registerViewDefTemplateHooks(hooks: ViewDefTemplateHooks): void {
+  viewDefHooks = hooks;
 }
 
 /**
@@ -81,6 +87,9 @@ function normalizeVg(raw: unknown): VisibilityGraphicsState | null {
         lineWeight: typeof o.lineWeight === "number" ? o.lineWeight : null,
         surfacePattern: typeof o.surfacePattern === "string" ? o.surfacePattern : null,
         cutPattern: typeof o.cutPattern === "string" ? o.cutPattern : null,
+        // Per-category cut behaviour round-trips too; absent stays absent
+        // (undefined means the default: cut).
+        ...(o.cut === "cut" || o.cut === "projection" ? { cut: o.cut } : {}),
       };
     }
   }
@@ -89,6 +98,18 @@ function normalizeVg(raw: unknown): VisibilityGraphicsState | null {
   if (v.detailLevel === "coarse" || v.detailLevel === "medium" || v.detailLevel === "fine") out.detailLevel = v.detailLevel;
   if (v.modelDisplay === "wireframe" || v.modelDisplay === "hiddenLine" || v.modelDisplay === "shaded" || v.modelDisplay === "realistic") out.modelDisplay = v.modelDisplay;
   if (Array.isArray(v.filters)) out.filters = deepClone(v.filters as never[]);
+  // Underlay round-trips: dropping it here silently reset a plan's
+  // underlay level/orientation on every project reopen.
+  if (v.underlay && typeof v.underlay === "object" && !Array.isArray(v.underlay)) {
+    const u = v.underlay as Record<string, unknown>;
+    out.underlay = {
+      levelId: typeof u.levelId === "string" ? u.levelId : null,
+      orientation:
+        u.orientation === "lookDown" || u.orientation === "lookUp" || u.orientation === "none"
+          ? u.orientation
+          : "none",
+    };
+  }
   return out;
 }
 
@@ -104,22 +125,21 @@ function normalizeTemplate(raw: unknown): ViewTemplate | null {
     ? (t.appliesTo as unknown[]).filter((k): k is ViewKind => typeof k === "string")
     : ["plan", "section", "elevation", "3d"] as ViewKind[];
   const includes = (t.includes && typeof t.includes === "object" && !Array.isArray(t.includes))
-    ? t.includes as Record<string, unknown>
+    ? t.includes as Partial<ViewTemplateIncludes>
     : {};
+  const locked = t.locked === true;
   return {
     id: t.id,
     name: t.name,
     description: typeof t.description === "string" ? t.description : "",
     appliesTo: appliesTo.length ? appliesTo : (["plan"] as ViewKind[]),
     vg,
-    locked: t.locked === true,
-    includes: {
-      modelCategories: includes.modelCategories !== false,
-      annotationCategories: includes.annotationCategories !== false,
-      filters: includes.filters !== false,
-      detailLevel: includes.detailLevel !== false,
-      modelDisplay: includes.modelDisplay !== false,
-    },
+    locked,
+    // Locked migration: a legacy locked template controlled every group,
+    // so its stored includes normalise to all-true (the flag itself is
+    // kept for file compatibility until the includes are edited).
+    // A missing group key (underlay in older files) means included.
+    includes: locked ? allTemplateIncludes() : normalizeTemplateIncludes(includes),
     createdAt: typeof t.createdAt === "string" ? t.createdAt : nowIso(),
     updatedAt: typeof t.updatedAt === "string" ? t.updatedAt : nowIso(),
   };
@@ -165,22 +185,37 @@ class ViewTemplatesStore {
     } catch (e) {
       console.warn("[view-templates] persist failed", e);
     }
+    // Templates/bindings are project data: mark dirty so autosave writes
+    // template-only edits (suppressed during open/create hydration).
+    notifyModuleStateChanged();
   }
 
   private load(): void {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
-        const arr = JSON.parse(raw) as ViewTemplate[];
-        for (const t of arr) this.templates.set(t.id, t);
+        const arr = JSON.parse(raw) as unknown[];
+        // Normalise on the way in, exactly like a project-file restore:
+        // older session caches may lack newer include groups (underlay)
+        // or carry a legacy locked template with partial includes.
+        if (Array.isArray(arr)) {
+          for (const entry of arr) {
+            const t = normalizeTemplate(entry);
+            if (t) this.templates.set(t.id, t);
+          }
+        }
       }
       const bRaw = localStorage.getItem(VIEW_BINDINGS_KEY);
       if (bRaw) {
-        const obj = JSON.parse(bRaw) as Record<
-          string,
-          { templateId: string | null; localVg: VisibilityGraphicsState | null }
-        >;
-        for (const [k, v] of Object.entries(obj)) this.bindings.set(k, v);
+        const obj = JSON.parse(bRaw) as Record<string, unknown>;
+        for (const [k, v] of Object.entries(obj)) {
+          if (!v || typeof v !== "object" || Array.isArray(v)) continue;
+          const b = v as Record<string, unknown>;
+          this.bindings.set(k, {
+            templateId: typeof b.templateId === "string" ? b.templateId : null,
+            localVg: b.localVg == null ? null : normalizeVg(b.localVg),
+          });
+        }
       }
     } catch (e) {
       console.warn("[view-templates] load failed", e);
@@ -262,23 +297,23 @@ class ViewTemplatesStore {
     description?: string;
     appliesTo?: ViewKind[];
     locked?: boolean;
+    includes?: Partial<ViewTemplateIncludes>;
     vg?: VisibilityGraphicsState;
   }): ViewTemplate {
     const id = uid("vt");
+    const locked = opts.locked ?? false;
     const t: ViewTemplate = {
       id,
       name: opts.name,
       description: opts.description ?? "",
       appliesTo: opts.appliesTo ?? ["plan", "section", "elevation", "3d"],
       vg: opts.vg ? deepClone(opts.vg) : createDefaultVg(),
-      locked: opts.locked ?? false,
-      includes: {
-        modelCategories: true,
-        annotationCategories: true,
-        filters: true,
-        detailLevel: true,
-        modelDisplay: true,
-      },
+      locked,
+      // A locked template controls every group, whatever includes were
+      // passed; otherwise the caller's includes merge over all-true.
+      includes: locked
+        ? allTemplateIncludes()
+        : { ...allTemplateIncludes(), ...(opts.includes ?? {}) },
       createdAt: nowIso(),
       updatedAt: nowIso(),
     };
@@ -294,6 +329,15 @@ class ViewTemplatesStore {
   ): ViewTemplate | null {
     const cur = this.templates.get(id);
     if (!cur) return null;
+    // Include/lock transitions: explicitly editing the includes ends the
+    // legacy lock (the includes become the control); setting locked
+    // forces every group included again.
+    let locked = patch.locked ?? cur.locked;
+    let includes = patch.includes
+      ? normalizeTemplateIncludes({ ...effectiveTemplateIncludes(cur), ...patch.includes })
+      : normalizeTemplateIncludes(cur.includes);
+    if (patch.includes && patch.locked === undefined) locked = false;
+    if (locked) includes = allTemplateIncludes();
     const next: ViewTemplate = {
       ...cur,
       ...patch,
@@ -301,8 +345,29 @@ class ViewTemplatesStore {
       createdAt: cur.createdAt,
       updatedAt: nowIso(),
       vg: patch.vg ? deepClone(patch.vg) : cur.vg,
-      includes: patch.includes ? { ...cur.includes, ...patch.includes } : cur.includes,
+      locked,
+      includes,
     };
+    // Groups this edit releases (included → not included): materialise
+    // the values the assigned views are currently showing (the old
+    // template's group values) into each view's local VG, so releasing a
+    // group makes it locally editable without the view jumping. Groups
+    // that stay included need no writes — resolve overlays the new
+    // template values, which is what makes template edits propagate.
+    const before = effectiveTemplateIncludes(cur);
+    const after = effectiveTemplateIncludes(next);
+    const released = TEMPLATE_INCLUDE_GROUPS.filter((g) => before[g] && !after[g]);
+    if (released.length) {
+      for (const [viewId, b] of this.bindings) {
+        if (b.templateId !== id) continue;
+        const local = b.localVg ? deepClone(b.localVg) : createDefaultVg();
+        for (const group of released) copyIncludeGroup(local, cur.vg, group);
+        this.bindings.set(viewId, {
+          templateId: id,
+          localVg: stripIncludedGroups(local, next),
+        });
+      }
+    }
     this.templates.set(id, next);
     this.persist();
     this.emit();
@@ -311,13 +376,23 @@ class ViewTemplatesStore {
 
   deleteTemplate(id: string): boolean {
     if (!this.templates.has(id)) return false;
-    this.templates.delete(id);
-    // clear bindings that pointed to it
+    // Views keep the appearance the template was giving them: the
+    // effective VG materialises into the local record before the binding
+    // is cleared (explicit null, so no fallback can resurrect it).
     for (const [viewId, b] of this.bindings) {
       if (b.templateId === id) {
-        this.bindings.set(viewId, { templateId: null, localVg: b.localVg });
+        this.bindings.set(viewId, {
+          templateId: null,
+          localVg: this.getEffectiveVg(viewId),
+        });
       }
     }
+    this.templates.delete(id);
+    // ViewDefs that named the deleted template are cleared too (via the
+    // assign module's hook; views whose only record was the ViewDef keep
+    // their local VG but lose the template groups — assign's
+    // deleteTemplateEverywhere materialises those as well).
+    try { viewDefHooks?.clearTemplateId(id); } catch { /* hook must not break delete */ }
     this.persist();
     this.emit();
     return true;
@@ -330,7 +405,10 @@ class ViewTemplatesStore {
       name: newName ?? `${src.name} (Copy)`,
       description: src.description,
       appliesTo: [...src.appliesTo],
-      locked: false,
+      // The copy controls the same groups as the original (a locked
+      // original duplicates as locked/all-included, not silently unlocked).
+      locked: src.locked,
+      includes: effectiveTemplateIncludes(src),
       vg: deepClone(src.vg),
     });
   }
@@ -346,47 +424,124 @@ class ViewTemplatesStore {
     );
   }
 
-  setViewTemplate(viewId: string, templateId: string | null): void {
-    const cur = this.getViewBinding(viewId);
-    this.bindings.set(viewId, {
-      templateId,
-      localVg: cur.localVg,
-    });
-    this.persist();
-    this.emit();
-  }
-
-  setViewLocalVg(viewId: string, localVg: VisibilityGraphicsState | null): void {
-    const cur = this.getViewBinding(viewId);
-    this.bindings.set(viewId, {
-      templateId: cur.templateId,
-      localVg: localVg ? deepClone(localVg) : null,
-    });
-    this.persist();
-    this.emit();
+  /**
+   * Whether a binding record exists at all. This is the distinction that
+   * stops unassign resurrecting a template: an existing binding with
+   * templateId null is an explicit "no template" and wins over the
+   * ViewDef fallback; only a view with NO binding falls back to the
+   * templateId recorded on its ViewDef.
+   */
+  hasViewBinding(viewId: string): boolean {
+    return this.bindings.has(viewId);
   }
 
   /**
-   * Effective VG for a view (template + local, respecting lock).
+   * The template assigned to a view, or null. An existing binding decides
+   * (including its explicit null); without one, `fallbackTemplateId`
+   * (the ViewDef's record, passed by renderers) or the assign module's
+   * ViewDef hook supplies it.
+   */
+  getAssignedTemplateId(
+    viewId: string,
+    fallbackTemplateId?: string | null,
+  ): string | null {
+    const b = this.bindings.get(viewId);
+    if (b) return b.templateId;
+    if (fallbackTemplateId !== undefined) return fallbackTemplateId;
+    try { return viewDefHooks?.templateIdForView(viewId) ?? null; }
+    catch { return null; }
+  }
+
+  /** The template object controlling a view, or null when unassigned/gone. */
+  getAssignedTemplate(
+    viewId: string,
+    fallbackTemplateId?: string | null,
+  ): ViewTemplate | null {
+    const id = this.getAssignedTemplateId(viewId, fallbackTemplateId);
+    return id ? this.templates.get(id) ?? null : null;
+  }
+
+  /**
+   * Is one VG group controlled by the view's assigned template? Callers
+   * that write a single group locally (e.g. a detail-level select) must
+   * refuse when this is true — the commit strip would discard the write
+   * and the control would claim a change no renderer shows.
+   */
+  isIncludeGroupControlled(
+    viewId: string,
+    group: ViewTemplateIncludeGroup,
+    fallbackTemplateId?: string | null,
+  ): boolean {
+    const tmpl = this.getAssignedTemplate(viewId, fallbackTemplateId);
+    return tmpl ? effectiveTemplateIncludes(tmpl)[group] : false;
+  }
+
+  /**
+   * Write a binding atomically. A template-assigned view's local VG is
+   * stripped of the template's included groups before storage, so stored
+   * local state can never shadow the template. Returns what was stored.
+   */
+  setViewBinding(
+    viewId: string,
+    templateId: string | null,
+    localVg: VisibilityGraphicsState | null,
+  ): { templateId: string | null; localVg: VisibilityGraphicsState | null } {
+    const tmpl = templateId ? this.templates.get(templateId) : null;
+    const storedLocal = !localVg
+      ? null
+      : tmpl
+        ? stripIncludedGroups(deepClone(localVg), tmpl)
+        : deepClone(localVg);
+    const binding = { templateId, localVg: storedLocal };
+    this.bindings.set(viewId, binding);
+    this.persist();
+    this.emit();
+    return binding;
+  }
+
+  setViewTemplate(viewId: string, templateId: string | null): void {
+    const cur = this.getViewBinding(viewId);
+    this.setViewBinding(viewId, templateId, cur.localVg);
+  }
+
+  /**
+   * Store a view's local VG (commit-strip: included groups are removed
+   * for template-assigned views). A view with no binding yet adopts the
+   * template recorded on its ViewDef (fallback argument, else the assign
+   * hook) into the new binding — writing local state must never silently
+   * detach a fallback-only template by creating an explicit-null binding.
+   * Returns the local VG actually stored (null when nothing local remains).
+   */
+  setViewLocalVg(
+    viewId: string,
+    localVg: VisibilityGraphicsState | null,
+    fallbackTemplateId?: string | null,
+  ): VisibilityGraphicsState | null {
+    const templateId = this.getAssignedTemplateId(viewId, fallbackTemplateId);
+    return this.setViewBinding(viewId, templateId, localVg).localVg;
+  }
+
+  /**
+   * Effective VG for a view: local VG with the assigned template's
+   * included groups overlaid (see resolveTemplateVg).
    * `fallbackTemplateId` covers views whose ViewDef carries a templateId
    * but which have no store binding yet (e.g. views created before the
    * binding was written, or restored from a project file before the
-   * documentation section is applied). The binding wins when present.
+   * documentation section is applied). An existing binding — including an
+   * explicit null from unassigning — always wins over the fallback.
    */
   getEffectiveVg(viewId: string, fallbackTemplateId?: string | null): VisibilityGraphicsState {
-    const b = this.getViewBinding(viewId);
-    const templateId = b.templateId ?? fallbackTemplateId ?? null;
-    const tmpl = templateId ? this.templates.get(templateId) : null;
-    if (!tmpl) {
-      return b.localVg ? deepClone(b.localVg) : createDefaultVg();
-    }
-    if (tmpl.locked) return deepClone(tmpl.vg);
-    return mergeVg(tmpl.vg, b.localVg);
+    const b = this.bindings.get(viewId);
+    const tmpl = this.getAssignedTemplate(viewId, fallbackTemplateId);
+    return resolveTemplateVg(tmpl, b?.localVg ?? null);
   }
 
   /**
-   * Apply a template to one or more views.
-   * When `overwriteLocal` is true, local overrides are cleared.
+   * Apply a template to one or more views (binding write only; the
+   * assign module's assignTemplateToViews also writes each ViewDef and
+   * enforces appliesTo — UI entry points go through that helper).
+   * When `overwriteLocal` is true, local VG is cleared; otherwise it is
+   * kept, stripped of the template's included groups.
    */
   applyTemplateToViews(
     templateId: string,
@@ -400,7 +555,9 @@ class ViewTemplatesStore {
       const cur = this.getViewBinding(viewId);
       this.bindings.set(viewId, {
         templateId,
-        localVg: overwriteLocal ? null : cur.localVg,
+        localVg: overwriteLocal || !cur.localVg
+          ? null
+          : stripIncludedGroups(deepClone(cur.localVg), tmpl),
       });
       n++;
     }
@@ -492,6 +649,20 @@ class ViewTemplatesStore {
     this.persist();
     this.emit();
     return issues;
+  }
+
+  /**
+   * Reset to the seed templates with no bindings (new project /
+   * foreign-owner reset), so the previous project's templates cannot
+   * leak into a document that does not own them.
+   */
+  resetToSeeds(): void {
+    this.templates = new Map();
+    this.bindings = new Map();
+    this.seeded = false;
+    this.ensureSeedTemplates();
+    this.persist();
+    this.emit();
   }
 
   /** Push effective category overrides into the existing VisibilityFilter if present. */

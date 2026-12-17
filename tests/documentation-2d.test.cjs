@@ -173,9 +173,11 @@ const mkScene = () => {
 };
 
 for (const declared of ["1:50", "1:100", "1:200"]) {
-  t("invariant @ declared viewport scale " + declared + ": paperToWorld(x, effective) prints at x mm", () => {
+  t("invariant @ declared view scale " + declared + ": paperToWorld(x, effective) prints at x mm", () => {
     const sheet = mkSheet();
-    const view = mkView(100);
+    // Batch 1: scale-mode holds the VIEW's scale; the viewport string is
+    // a placement-time copy of it.
+    const view = mkView(layout.parseScale(declared));
     const scene = mkScene();
     const vp = { id: "vp", viewId: "v1", viewType: "plan", x: 20, y: 20, width: 400, height: 250, scale: declared, title: "T", fitMode: "scale" };
     const tf = layout.computeViewportTransform(vp, sheet, view, scene);
@@ -203,13 +205,17 @@ t("invariant @ content-fit viewport: recomputed scaleDenom still prints 2.5 mm",
   assert.ok(Math.abs(layout.onPaperMm(wrongWorld, tf) - 2.5) > 0.01, "view-scale build diverges on paper");
 });
 
-t("viewport pinned to a different scale than the view keeps its own scale", () => {
+t("stale viewport scale copy is ignored: the view's scale wins (Batch 1)", () => {
+  // Flipped deliberately in Batch 1: there is no UI to pin a viewport to
+  // a scale different from its view — the viewport string is copied at
+  // placement and goes stale when the view's scale changes, so
+  // scale-mode must hold ViewDef.scale.
   const sheet = mkSheet();
   const view = mkView(100);
   const scene = mkScene();
   const vp = { id: "vp3", viewId: "v1", viewType: "plan", x: 20, y: 20, width: 400, height: 250, scale: "1:500", title: "T", fitMode: "scale" };
   const tf = layout.computeViewportTransform(vp, sheet, view, scene);
-  assert.strictEqual(tf.scaleDenom, 500, "viewport scale wins over view scale");
+  assert.strictEqual(tf.scaleDenom, 100, "view scale wins over the stale viewport copy");
   const world = sceneM.paperToWorld(2.5, tf.scaleDenom);
   assert.ok(approx(layout.onPaperMm(world, tf), 2.5));
 });
