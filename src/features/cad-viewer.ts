@@ -5050,12 +5050,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
   /** The boxes of every entity, for a fit measured in the frame the user sees. */
   function entityBoxes(): M.BBox[] {
-    const boxes: M.BBox[] = [];
-    for (const e of modelEnts) {
-      const b = M.entityBBox?.(e);
-      if (b) boxes.push(b);
-    }
-    return boxes;
+    // Primitive boxes, not one box per reference: the ZOOM EXTENTS trim counts
+    // its sample, so a reference must not collapse a whole wing into one entry.
+    return M.primitiveBoxes(modelEnts);
   }
 
   /**
@@ -8905,11 +8902,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         // Fit the geometry in the frame the user sees, not the world box: on a
         // rotated view the world box's corners are a diamond and fitting them
         // zooms out to about twice the drawing's real footprint.
-        const boxes: M.BBox[] = [];
-        for (const e of modelEnts) {
-          const b = M.entityBBox?.(e);
-          if (b) boxes.push(b);
-        }
+        const boxes = M.primitiveBoxes(modelEnts);
         const fitted = boxes.length ? M.fitViewToGeometry?.(boxes, view.w, view.h, 0.06, fitTwist, declared, true) : null;
         if (fitted) view = fitted;
         else if (fitTo) view = M.fitView(fitTo, view.w, view.h, 0.06, fitTwist);
@@ -20539,11 +20532,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           // space, so a file with something a million feet out still lands on
           // the drawing rather than on the outlier.
           openFitBounds = M.robustEntityBounds?.(modelEnts) ?? bounds;
-          const boxes: M.BBox[] = [];
-          for (const e of modelEnts) {
-            const b = M.entityBBox?.(e);
-            if (b) boxes.push(b);
-          }
+          const boxes = M.primitiveBoxes(modelEnts);
           const fitted = boxes.length ? M.fitViewToGeometry?.(boxes, view.w, view.h, 0.06, uprightRot, null, true) : null;
           if (fitted) view = fitted;
           else if (openFitBounds) view = M.fitView(openFitBounds, view.w, view.h, 0.06, uprightRot);
