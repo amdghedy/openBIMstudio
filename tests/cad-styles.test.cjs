@@ -127,5 +127,34 @@ t("DXF structure: unique handles and balanced sections", () => {
   assert.strictEqual((text.match(/\n0\nSECTION\n/g) || []).length + (text.startsWith("0\nSECTION") ? 1 : 0), (text.match(/\n0\nENDSEC\n/g) || []).length);
   assert.ok(!/NaN|undefined|Infinity/.test(text));
 });
+// The LWEIGHT dialog's numbers: the on-screen curve, its display scale, and the
+// list written in the drawing's units.
+t("the standard weight list is AutoCAD's, 0 to 2.11 mm", () => {
+  assert.strictEqual(S.LINEWEIGHTS_MM.length, 24);
+  assert.strictEqual(S.LINEWEIGHTS_MM[0], 0);
+  assert.strictEqual(S.LINEWEIGHTS_MM[S.LINEWEIGHTS_MM.length - 1], 2.11);
+});
+
+t("a display scale of 1 draws exactly the width the canvas always drew", () => {
+  for (const mm of S.LINEWEIGHTS_MM) {
+    assert.strictEqual(S.lineweightPxFor(mm, 1), Math.min(6, Math.max(1, 0.8 + mm * 2.4)), `${mm} mm`);
+  }
+  assert.strictEqual(S.lineweightPxFor(0.25, 1), S.lineweightBasePx(0.25));
+});
+
+t("the slider thickens the same weights without changing which is thicker", () => {
+  const a = S.lineweightPxFor(0.25, 2);
+  const b = S.lineweightPxFor(1, 2);
+  assert.ok(a > S.lineweightPxFor(0.25, 1), "double scale draws thicker");
+  assert.ok(b > a, "a heavier weight still draws thicker than a lighter one");
+  assert.strictEqual(S.lineweightPxFor(2.11, 0.1) >= 1, true, "never thinner than a pixel");
+});
+
+t("the list reads in millimetres or inches", () => {
+  assert.strictEqual(S.formatLineweight(0.25, "mm"), "0.25 mm");
+  assert.strictEqual(S.formatLineweight(0.25, "in"), '0.010"');
+  assert.strictEqual(S.formatLineweight(undefined, "mm"), "ByLayer");
+});
+
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`);
 process.exit(fail ? 1 : 0);

@@ -164,7 +164,7 @@ import {
 import { promptLine, confirmDialog, pickFromList, openFormModal, showTableDialog } from "./form-modal";
 import { loadCadAliases, resolveCadToken, openCadAliasEditor, openCadCommandList, effectiveAliases, registerCadAliasEditorOpener } from "./command-aliases";
 import {
-  renderAppearanceEditor, openLinetypeManager, openTextStyleManager, placeText, placeMText, editLayerProperty,
+  renderAppearanceEditor, openLinetypeManager, openTextStyleManager, placeText, placeMText, editLayerProperty, openLineweightDialog,
   matchProperties, newObjectProps, lineweightPx, setCurrentColor, setCurrentLineType, setCurrentLineweight, getCurrentDrawingProps, type CadStyleApi,
 } from "./cad-style-ui";
 import { lineweightLabel } from "../modules/drawings/cad-styles";
@@ -5076,6 +5076,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     log: (m) => logCmd(m),
     refreshLayers: () => buildLayers(),
     currentLayer: () => currentLayer,
+    lineweightDisplay: () => lwtOn,
+    setLineweightDisplay: (on: boolean) => { lwtOn = on; updateStatus(); draw(); },
   };
   const lineweightPxFor = (e: DxfEntity): number => {
     let mm = e.lineweight ?? layerOf(e.layer)?.lineweight;
@@ -16608,8 +16610,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     }
     if (cmd === "LWEIGHT" || cmd === "LW") {
       if (!arg) {
-        const cur = getCurrentDrawingProps().lineweight;
-        logCmd(`LWEIGHT = ${cur ?? "ByLayer"} mm`);
+        // AutoCAD's LWEIGHT opens the settings dialog; a bare number still sets
+        // the weight for new objects without a trip through it.
+        openLineweightDialog(styleApi);
         return;
       }
       if (/^bylayer$/i.test(arg.trim())) {
