@@ -143,6 +143,28 @@ export const lineweightToDxf = (mm: number): number => Math.round(nearestLinewei
 export const lineweightFromDxf = (v: number): number | undefined => (Number.isFinite(v) && v >= 0 ? v / 100 : undefined);
 export const lineweightLabel = (mm: number | undefined): string => (mm == null ? "ByLayer" : mm === 0 ? "0.00 mm" : `${mm.toFixed(2)} mm`);
 
+/**
+ * A lineweight as the LWEIGHT dialog lists it: the drawing's own units first,
+ * inches when the user asked for them (AutoCAD's "Units for listing").
+ */
+export function formatLineweight(mm: number | undefined, units: "mm" | "in" = "mm"): string {
+  if (mm == null) return "ByLayer";
+  return units === "in" ? `${(mm / 25.4).toFixed(3)}"` : `${mm.toFixed(2)} mm`;
+}
+
+/**
+ * On-screen width in pixels for a lineweight, before the display scale.
+ *
+ * The curve is the one the CAD canvas has always used (0.8 px at zero weight,
+ * 2.4 px per mm, clamped to 1..6 px), so a scale of 1 draws exactly what it
+ * drew before the setting existed.
+ */
+export const lineweightBasePx = (mm: number): number => Math.min(6, Math.max(1, 0.8 + mm * 2.4));
+
+/** The same curve with the user's display scale applied (AutoCAD's slider). */
+export const lineweightPxFor = (mm: number, displayScale = 1): number =>
+  Math.max(1, lineweightBasePx(mm) * (Number.isFinite(displayScale) && displayScale > 0 ? displayScale : 1));
+
 /* ───────────────────────────── fonts ───────────────────────────── */
 
 export type FontKind = "sans" | "serif" | "mono" | "script" | "stroke";
