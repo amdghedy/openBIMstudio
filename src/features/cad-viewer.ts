@@ -2157,13 +2157,18 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   }
 
   /** Every raster the drawing points at, with whether its pixels are available. */
-  function drawingImages(): Array<{ file: string; supplied: boolean }> {
-    const out: Array<{ file: string; supplied: boolean }> = [];
+  function drawingImages(): Array<{ file: string; supplied: boolean; unresolved: boolean }> {
+    const out: Array<{ file: string; supplied: boolean; unresolved: boolean }> = [];
     for (const e of ents) {
-      if (e.type !== "IMAGE" || !e.file) continue;
-      const key = imageKeyOf(e.file);
-      if (!out.some((q) => q.file.toLowerCase() === e.file!.toLowerCase())) {
-        out.push({ file: e.file, supplied: imageStore.has(key) });
+      if (e.type !== "IMAGE") continue;
+      const file = (e.file ?? "").trim();
+      // A reference whose path did not resolve is still a reference. Skipping it
+      // made IMAGELIST answer "this drawing references no raster images" while
+      // an image was plainly on screen, which sends the user looking for a file
+      // that is not the problem.
+      if (!file) { out.push({ file: "", supplied: false, unresolved: true }); continue; }
+      if (!out.some((q) => q.file.toLowerCase() === file.toLowerCase())) {
+        out.push({ file, supplied: imageStore.has(imageKeyOf(file)), unresolved: false });
       }
     }
     return out;
@@ -2173,8 +2178,15 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   function listImages(): void {
     const list = drawingImages();
     if (!list.length) { logCmd("IMAGELIST: this drawing references no raster images."); return; }
-    const missing = list.filter((q) => !q.supplied).length;
-    logCmd(`IMAGELIST: ${list.length} image reference${list.length === 1 ? "" : "s"} — ${list.map((q) => `${q.file}${q.supplied ? " (supplied)" : " (missing)"}`).join(", ")}.${missing ? ` IMAGEATTACH supplies one, IMAGEFOLDER supplies the folder it sits in.` : ""}`);
+    const named = list.filter((q) => !q.unresolved);
+    const unresolved = list.length - named.length;
+    const missing = named.filter((q) => !q.supplied).length;
+    const parts = named.map((q) => `${q.file}${q.supplied ? " (supplied)" : " (missing)"}`);
+    if (unresolved) parts.push(`${unresolved} with no resolved path (the drawing references an image but not which file)`);
+    logCmd(
+      `IMAGELIST: ${list.length} image reference${list.length === 1 ? "" : "s"} - ${parts.join(", ")}.` +
+      (missing || unresolved ? " IMAGEATTACH supplies one file, IMAGEFOLDER supplies the folder it sits in." : ""),
+    );
   }
 
   /**
@@ -2231,7 +2243,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     const refs = drawingImages();
     const bound = loaded.filter((n) => refs.some((q) => imageKeyOf(q.file) === n.trim().toLowerCase()));
     const unmatched = loaded.filter((n) => !bound.includes(n));
-    const missing = refs.filter((q) => !q.supplied).map((q) => q.file);
+    const missing = refs.filter((q) => !q.supplied).map((q) => q.file || "one with no resolved path");
     draw();
     const parts: string[] = [];
     parts.push(bound.length
