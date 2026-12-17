@@ -1559,6 +1559,7 @@ const CAD_CSS = `
     .obs-cad-viewer .cadrg--end,.obs-cad-shell .cadrg--end{margin-inline-start:auto;border-inline-end:none}
     .obs-cad-viewer .cadrg__body,.obs-cad-shell .cadrg__body{flex:1;display:grid;grid-auto-flow:column;grid-template-rows:repeat(2,var(--cadrb-h));grid-auto-columns:var(--cadrb-w);gap:var(--cadrb-gap);align-content:center;justify-content:center;min-width:0}
     .obs-cad-viewer .cadrg__body--fields,.obs-cad-shell .cadrg__body--fields{grid-auto-columns:auto;column-gap:6px}
+    .obs-cad-viewer .cadrb.cadrb--wide,.obs-cad-shell .cadrb.cadrb--wide{width:auto;min-width:var(--cadrb-w);padding-inline:6px}
     .obs-cad-viewer .cadrg__label,.obs-cad-shell .cadrg__label{text-align:center;font:500 9px var(--font-sans,system-ui);letter-spacing:.5px;text-transform:uppercase;color:var(--text-tertiary,#6b7280);padding-top:3px;white-space:nowrap;opacity:.65;flex:none}
     .obs-cad-viewer .cadrb,.obs-cad-shell .cadrb{width:var(--cadrb-w);height:var(--cadrb-h);padding:3px 2px 2px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;background:transparent;border:1px solid transparent;border-radius:4px;cursor:pointer;color:var(--text-secondary,#a0a6b5);font-family:var(--font-sans,system-ui);position:relative;overflow:visible;flex:none;transition:background .14s,color .14s,border-color .14s}
     .obs-cad-viewer .cadrb:hover,.obs-cad-shell .cadrb:hover{background:var(--bg-hover,#232633);color:var(--text-primary,#e8eaf0);border-color:var(--border-subtle,#1e2029)}
@@ -10131,7 +10132,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         `<label class="cadrb-field"><span>Color</span><select data-a="ecol"><option value="">ByLayer</option><option value="1">Red</option><option value="2">Yellow</option><option value="3">Green</option><option value="4">Cyan</option><option value="5">Blue</option><option value="6">Magenta</option><option value="7">White</option></select></label>` +
           `<label class="cadrb-field"><span>Linetype</span><select data-a="elt"><option value="">ByLayer</option><option>CONTINUOUS</option><option>DASHED</option><option>HIDDEN</option><option>CENTER</option><option>DOT</option></select></label>` +
           tb("match", "matchprop", "MatchProp") +
-          tb("matchlayer", "modify", "Match Layer"),
+          tb("matchlayer", "modify", "Match Layer") +
+          rb("strip", "Lineweights", `data-a="lwsettings"`, "Lineweight Settings (LWEIGHT): the weight new objects get, whether weights are drawn at all, the weight \"Default\" stands for, and the units the list is written in (CELWEIGHT, LWDISPLAY, LWDEFAULT, LWUNITS)", "cadrb--wide"),
         "cadrg__body--fields",
         "",
         "home",
@@ -10656,6 +10658,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         updateStatus();
         draw();
       },
+      lwsettings: () => openLineweightDialog(styleApi),
       undo,
       redo,
       "array-rect": () => executeDrawingCommand("ARRAY"),
@@ -13654,7 +13657,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       <button class="obs-status-btn ${ducsOn ? "active" : ""}" data-s="ducs" title="Dynamic UCS (F6)">DUCS</button>
       <button class="obs-status-btn ${otrackOn ? "active" : ""}" data-s="otrack" title="Reference line tracking (axis guides while drawing)">OTRACK</button>
       <button class="obs-status-btn ${dynOn ? "active" : ""}" data-s="dyn" title="Dynamic Input (F12)">DYN</button>
-      <button class="obs-status-btn ${lwtOn ? "active" : ""}" data-s="lwt" title="Lineweight">LWT</button>
+      <button class="obs-status-btn ${lwtOn ? "active" : ""}" data-s="lwt" title="Lineweight display (LWDISPLAY)">LWT</button>
+      <button class="obs-status-btn" data-s="lwsettings" style="white-space:nowrap" title="Lineweight Settings (LWEIGHT) - CELWEIGHT, LWDISPLAY, LWDEFAULT, LWUNITS">LW ⚙</button>
       <button class="obs-status-btn" data-s="anno" title="Annotation scale (CANNOSCALE) — text, leaders and dimension arrowheads render at this scale; click to cycle 1:1 → 1:2 → 1:5 → 1:10 → 1:20 → 1:50 → 1:100">${Ann.formatAnnoScale(annoScale)}</button>
       <button class="obs-status-btn ${quick ? "active" : ""}" data-s="quick" title="Quick Measure">QUICK</button>
       <span data-s="quick-readout" style="display:${quick ? "inline-flex" : "none"};max-width:360px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#a7f3d0;font-size:10px">${escapeHtml(quickMeasureText(c))}</span>
@@ -13718,6 +13722,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       updateStatus();
       draw();
     });
+    statusEl.querySelector("[data-s=lwsettings]")?.addEventListener("click", () => openLineweightDialog(styleApi));
     // 2D-30: per-button listener (fresh element each re-render, like the
     // other aid buttons — NOT the delegated statusEl listener, which
     // re-attaches on every updateStatus and would advance the cycle once

@@ -329,6 +329,7 @@
     "test:acad-mleader-flattened-note": "node tests/acad-mleader-flattened-note.test.cjs",
     "test:acad-engine-memory-release": "node tests/acad-engine-memory-release.test.cjs",
     "test:acad-image-skip-note": "node tests/acad-image-skip-note.test.cjs",
+    "test:cad-lineweight-settings-ui": "node tests/cad-lineweight-settings-ui.test.cjs",
     "test:export-cad-dwg": "node tests/export-cad-dwg.test.cjs",
     "test:live-ifc-link": "node tests/live-ifc-link.test.cjs",
     "test:pdf-to-dwg": "node tests/pdf-to-dwg.test.cjs",
