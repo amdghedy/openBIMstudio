@@ -88,7 +88,7 @@ Filled in as drawings arrive. The numbers come from `scripts/dwg-class-report.mj
 
 ### What his reflected ceiling plan showed
 
-- **Images**: eight IMAGE entities, four distinct files, all absolute paths on his own Desktop (`C:\Users\ahmed_mohamedibrahim\Desktop\Lighting legend\1..4.png`), each referenced twice: once in the legend at the origin, once placed in the drawing. The file carries no pixels for them; the only images inside it are 256-wide sheet thumbnails. The reference viewer drew them from its own store. Supply the folder with IMAGEFOLDER (or the four files with IMAGEATTACH) and they draw.
+- **Images**: eight IMAGE entities, four distinct files, all in a "Lighting legend" folder on his own Desktop (1.png, 2.png, 3.png, 4.png), each referenced twice: once in the legend at the origin, once placed in the drawing. The file carries no pixels for them; the only images inside it are 256-wide sheet thumbnails. The reference viewer drew them from its own store. Supply the folder with IMAGEFOLDER (or the four files with IMAGEATTACH) and they draw.
 - **Multileaders**: eight, each with text and **zero leader lines** in the engine JSON. The notes' text also arrives as raw MTEXT formatting codes (`{\fTimes New Roman|b0|i0|c0|p18;PK-1 to ...`). Both are upstream of the arrowhead work: there is no leader to put an arrow on, and the text needs cleaning before it is placed. See #867.
 - **UNSUPPORTED 63**: entities whose type the crate could not map. The JSON carries only handle, layer, colour and lineweight, so we cannot name the class from the reader alone; the handles are the way in.
 
