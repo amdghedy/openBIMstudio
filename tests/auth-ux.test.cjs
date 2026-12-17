@@ -12,7 +12,10 @@
 //      popup is blocked; the top-level callback lands on /?signedin=1.
 //   3. Remembered logins: the last emails live in localStorage and surface as
 //      "Continue as" chips; sign-in/register/google success remembers them.
-const fs = require("fs"), path = require("path"), assert = require("assert");
+//   4. Google error callback: an error=access_denied (Testing mode, cancelled consent) and the other
+//      Google errors get a plain sentence of ours, checked before the state check; Google's own text is never shown.
+const fs = require("fs"), path = require("path"), os = require("os"), assert = require("assert");
+const { execSync } = require("child_process");
 
 const read = (...p) => fs.readFileSync(path.join(__dirname, "..", ...p), "utf8");
 const auth = read("worker", "auth.ts");
@@ -190,6 +193,103 @@ t("publicOrigin: OAuth origin comes from x-forwarded-host so a proxied host sign
   const cb = src(auth, "export async function googleCallback(", "const tokenRes = await fetch");
   assert.ok(cb.includes("publicOrigin(request)"), "googleCallback must exchange the code with the same origin");
   assert.ok(!auth.includes("redirect_uri: `" + "${url.origin}"), "no OAuth call may keep building redirect_uri from the Worker host");
+});
+
+// ── 4d. Google error callback: say what happened, in our words ──
+// worker/auth.ts has no imports, so it compiles on its own and the mapping runs for real.
+const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "obs-auth-ux-"));
+process.on("exit", () => { try { fs.rmSync(outDir, { recursive: true, force: true }); } catch { /* */ } });
+let googleCallbackError = null;
+try {
+  fs.writeFileSync(path.join(outDir, "package.json"), '{"type": "commonjs"}');
+  execSync(
+    "npx tsc worker/auth.ts --outDir " + JSON.stringify(outDir)
+    + " --module commonjs --moduleResolution node --target ES2022 --skipLibCheck --noCheck",
+    { cwd: path.join(__dirname, ".."), stdio: "inherit", shell: true },
+  );
+  const out = fs.readdirSync(outDir, { recursive: true }).find((f) => String(f).endsWith("auth.js"));
+  googleCallbackError = require(path.join(outDir, String(out))).googleCallbackError;
+} catch (e) { console.log("  (could not compile worker/auth.ts: " + e.message + ")"); }
+const gce = (qs) => {
+  assert.strictEqual(typeof googleCallbackError, "function", "googleCallbackError must be exported from worker/auth.ts");
+  return googleCallbackError(new URLSearchParams(qs));
+};
+
+t("googleCallbackError: no error from Google gives null (a code, nothing at all, or an empty error)", () => {
+  assert.strictEqual(gce("code=abc&state=popup.n1"), null);
+  assert.strictEqual(gce(""), null);
+  assert.strictEqual(gce("error="), null);
+});
+
+t("googleCallbackError: access_denied from Testing mode says sign-ins are limited to test accounts", () => {
+  for (const d of [
+    "Access blocked: Open BIM Studio has not completed the Google verification process",
+    "Open BIM Studio is currently being tested, and can only be accessed by developer-approved testers",
+    "The app is in testing and your account is not on its test users list",
+  ]) {
+    const r = gce("error=access_denied&error_description=" + encodeURIComponent(d) + "&state=app.n1");
+    assert.ok(r, "an error result for: " + d);
+    assert.strictEqual(r.kind, "google-test-users", d);
+    assert.ok(/small set of test accounts/.test(r.reason), "must say sign-in is limited to test accounts");
+    assert.ok(/email and password/.test(r.reason), "must offer email and password");
+    assert.ok(/test list/.test(r.reason), "must say the owner can add the Google address to the test list");
+  }
+});
+
+t("googleCallbackError: a plain access_denied means cancelled or refused consent", () => {
+  for (const qs of ["error=access_denied", "error=access_denied&error_description=The+user+denied+access"]) {
+    const r = gce(qs);
+    assert.strictEqual(r.kind, "google-access-denied", qs);
+    assert.ok(/cancelled or not allowed/.test(r.reason));
+    assert.ok(!/test accounts/.test(r.reason), "a cancelled consent must not blame the test list");
+  }
+});
+
+t("googleCallbackError: redirect_uri_mismatch and invalid_client are reported as site setup problems", () => {
+  const a = gce("error=redirect_uri_mismatch");
+  assert.strictEqual(a.kind, "google-redirect-uri-mismatch");
+  assert.ok(/setup problem on the site/.test(a.reason) && /site owner/.test(a.reason));
+  const b = gce("error=invalid_client");
+  assert.strictEqual(b.kind, "google-invalid-client");
+  assert.ok(/not set up correctly/.test(b.reason) && /site owner/.test(b.reason));
+});
+
+t("googleCallbackError: admin_policy_enforced, org_internal and anything else each get their own plain sentence", () => {
+  assert.strictEqual(gce("error=admin_policy_enforced").kind, "google-admin-policy");
+  assert.strictEqual(gce("error=org_internal").kind, "google-org-internal");
+  assert.strictEqual(gce("error=ACCESS_DENIED").kind, "google-access-denied", "the code is matched without case");
+  const r = gce("error=server_error");
+  assert.strictEqual(r.kind, "google-error");
+  assert.ok(/did not complete the sign-in/.test(r.reason));
+  const kinds = new Set(["access_denied", "redirect_uri_mismatch", "invalid_client", "admin_policy_enforced", "org_internal", "server_error"].map((c) => gce("error=" + c).kind));
+  assert.strictEqual(kinds.size, 6, "one stable kind per case");
+});
+
+t("googleCallbackError: Google's raw text and the raw error code are never echoed into the reason", () => {
+  const raw = "<script>alert(1)</script> Access blocked: Zebra-Quartz-42 verification";
+  const r = gce("error=access_denied&error_description=" + encodeURIComponent(raw));
+  assert.strictEqual(r.kind, "google-test-users");
+  assert.ok(!r.reason.includes("Zebra-Quartz-42") && !r.reason.includes("<script") && !r.reason.includes("Access blocked"), "description must not appear");
+  const odd = gce("error=" + encodeURIComponent("<b>weird_code_77</b>") + "&error_description=" + encodeURIComponent("Quartz-99"));
+  assert.strictEqual(odd.kind, "google-error");
+  assert.ok(!odd.reason.includes("weird_code_77") && !odd.reason.includes("Quartz-99") && !odd.reason.includes("<b>"), "unknown code and text must not appear");
+});
+
+t("index.ts: the callback checks googleCallbackError right after popup and before the state check", () => {
+  const fn = src(worker, 'url.pathname === "/api/auth/google/callback"', 'url.pathname === "/api/auth/forgot"');
+  const popupAt = fn.indexOf("const popup = parseOauthState(");
+  const errAt = fn.indexOf("googleCallbackError(");
+  const stateAt = fn.indexOf("!oauthStateValid(request)");
+  assert.ok(popupAt >= 0 && errAt > popupAt, "the error check must come after popup is computed");
+  assert.ok(stateAt > errAt, "the error check must come before the state check");
+  const block = fn.slice(errAt, stateAt);
+  assert.ok(block.includes("googlePopupCallbackPage(false, denied.reason)"), "popup path must show the reason");
+  assert.ok(block.includes("googleSetupPage(request, { reason: denied.reason, status: 400 })"), "top-level path must show the reason with status 400");
+  assert.ok(block.includes("clearOauthNonceCookie()"), "the nonce cookie must be cleared on the error path");
+  assert.ok(!/error_description/.test(fn), "the route must not read or show Google's description");
+  assert.ok(/import \{[^}]*googleCallbackError[^}]*\} from "\.\/auth"/.test(worker), "index.ts must import googleCallbackError from ./auth");
+  assert.ok(fn.includes("Google sign-in could not be verified (state-mismatch)"), "the state-mismatch branch must stay");
+  assert.ok(fn.includes("const info = await googleCallback(request, env);"), "the code exchange must stay");
 });
 
 // ── 5. CI registration ──
