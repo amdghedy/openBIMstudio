@@ -22,6 +22,8 @@ export interface ExtraCtx {
   mlineStyle?: (handle?: string, name?: string) => MlineStyle | undefined;
   /** Arrowhead length (DIMASZ x DIMSCALE) of a named dimension style, in drawing units. */
   arrowSize?: (dimStyle?: string) => number | undefined;
+  /** Block name for a block record's handle, for content that names its block by handle. */
+  blockByHandle?: (handle?: string) => string | undefined;
 }
 export interface MlineStyle { offsets: number[]; startCap?: boolean; endCap?: boolean; fill?: boolean }
 
@@ -94,7 +96,30 @@ export function convertMleader(e: Any, c: Any, x: ExtraCtx): DxfEntity[] {
       height: Number(e.textHeight ?? 0) || 2.5, value: text, rotation: Number(e.textRotation ?? 0) * x.deg,
     } as DxfEntity);
   }
-  if (!out.length) x.note("MLEADER (no lines or text)");
+  // Block content (#866): a multileader can carry a block instead of a text
+  // string, and a block-content callout has no leader points to report either,
+  // so without this the whole annotation arrived empty and was dropped as "no
+  // lines or text". Emit the reference itself and let the INSERT path draw it.
+  if (e.contentType === "block" && e.blockLocation) {
+    const name = x.blockByHandle?.(String(e.blockHandle ?? ""));
+    if (name) {
+      const sc = Array.isArray(e.blockScale) ? (e.blockScale as Any[]) : [];
+      out.push({
+        ...c, type: "INSERT", name, position: x.pt(e.blockLocation),
+        scale: { x: Number(sc[0] ?? 1) || 1, y: Number(sc[1] ?? 1) || 1, z: Number(sc[2] ?? 1) || 1 },
+        rotation: Number(e.blockRotation ?? 0),
+      } as DxfEntity);
+    } else {
+      x.note("MLEADER (block content, the block it names is not in the drawing)");
+    }
+  }
+  if (!out.length) {
+    x.note(
+      e.contentType === "block"
+        ? "MLEADER (block content reported without a location)"
+        : "MLEADER (no lines or text)",
+    );
+  }
   return out;
 }
 
