@@ -188,6 +188,7 @@
     "test:dwg-polyline-bulge": "node tests/dwg-polyline-bulge.test.cjs",
     "test:cad-no-auto-rotate": "node tests/cad-no-auto-rotate.test.cjs",
     "test:cad-block-ref-paint": "node tests/cad-block-ref-paint.test.cjs",
+    "test:cad-native-blocks-default": "node tests/cad-native-blocks-default.test.cjs",
     "test:cad-fit-all-content": "node tests/cad-fit-all-content.test.cjs",
     "test:cad-command-options": "node tests/cad-command-options.test.cjs",
     "test:cad-saved-view-twist": "node tests/cad-saved-view-twist.test.cjs",
