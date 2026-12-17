@@ -1778,7 +1778,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           <button data-r="img-folder" style="padding:1px 6px;font-size:10px;text-transform:none" title="Supply a folder of raster images at once (IMAGEFOLDER)">Folder…</button>
         </span>
       </h4>
-      <div class="sc" data-r="images" style="max-height:26%;padding:2px 0"></div>
+      <div class="sc" data-r="images" style="flex:none;max-height:30%;min-height:64px;padding:2px 0"></div>
     </div>
   </div>
 
@@ -10299,9 +10299,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       ) +
       rg(
         "Images",
-        rb("file", "Attach Image", `data-a="imgattach"`, "Supply a raster image file this drawing references - the pixels are never inside the DWG or DXF, so the file has to come from somewhere (IMAGEATTACH)") +
-          rb("folder", "Attach Folder", `data-a="imgfolder"`, "Supply a whole folder of raster images at once - a drawing that arrives with its images beside it resolves them all (IMAGEFOLDER)") +
-          rb("inspect", "Image List", `data-a="imglist"`, "Every raster the drawing references and whether its file has been supplied (IMAGELIST)"),
+        rb("file", "Attach", `data-a="imgattach"`, "Supply a raster image file this drawing references - the pixels are never inside the DWG or DXF, so the file has to come from somewhere (IMAGEATTACH). Dropping an image file onto the drawing does the same thing.") +
+          rb("folder", "Folder", `data-a="imgfolder"`, "Supply a whole folder of raster images at once - a drawing that arrives with its images beside it resolves them all (IMAGEFOLDER)") +
+          rb("inspect", "List", `data-a="imglist"`, "Every raster the drawing references and whether its file has been supplied (IMAGELIST)"),
         "",
         "",
         "insert",

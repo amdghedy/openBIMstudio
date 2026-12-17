@@ -18,9 +18,9 @@ ok('both header buttons are wired', /\$\("img-attach"\)\.onclick = \(\) => image
 // 2. the ribbon has an Images group on the Insert tab with the same two actions
 const bar = between('  function buildBar()', '  function buildBar2()');
 ok('a ribbon group is labelled Images', /rg\(\s*\n\s*"Images",/.test(bar));
-ok('the group offers Attach Image', /rb\("file", "Attach Image", `data-a="imgattach"`/.test(bar));
-ok('the group offers Attach Folder', /rb\("folder", "Attach Folder", `data-a="imgfolder"`/.test(bar));
-ok('the group offers the reference list', /rb\("inspect", "Image List", `data-a="imglist"`/.test(bar));
+ok('the group offers Attach Image', /rb\("file", "Attach", `data-a="imgattach"`/.test(bar));
+ok('the group offers Attach Folder', /rb\("folder", "Folder", `data-a="imgfolder"`/.test(bar));
+ok('the group offers the reference list', /rb\("inspect", "List", `data-a="imglist"`/.test(bar));
 ok('the group sits on the insert tab', /rg\(\s*\n\s*"Images",[\s\S]{0,1400}?"insert",\n      \) \+/.test(bar));
 
 // 3. every one of those buttons has a handler, or it is a button that does nothing
