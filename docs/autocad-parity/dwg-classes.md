@@ -43,7 +43,7 @@ The `why skipped` column separates three very different things: **by design** (f
 | SOLID, TRACE, 3DFACE | drawn | n/a | filled polygons | |
 | HATCH | drawn | n/a | boundary plus pattern or solid fill | gradient fills draw solid |
 | LEADER | drawn | n/a | leader line plus a solid arrowhead | |
-| MLEADER | partial | converter drops content, for the block-content case | leader lines plus text; arrowhead added in #863 | a MLEADER the engine reports with no lines and no text is skipped and counted (`MLEADER (no lines or text)`), 6 of them in the baseline: #866 |
+| MLEADER | read as geometry, export LOST | converter drops content, for the block-content case | read: leader lines with their landing, arrowhead (#863), note text; export: no MULTILEADER entity is written, the note and the lines leave as TEXT plus open LWPOLYLINEs (#872) | the RCP baseline reads 8 MLEADERs; saved as DXF the same drawing gives MLEADER 0 against LINE 65,538 / LWPOLYLINE 14,752 / TEXT 3,022 on the served build. A MLEADER the engine reports with no lines and no text is skipped and counted (`MLEADER (no lines or text)`, 6 of them in the baseline: #866) |
 | RAY, XLINE | drawn | n/a | infinite lines clipped for display | |
 | INSERT | drawn | n/a | block expanded, ByBlock properties resolved | MINSERT grids over 64 cells are placed once |
 | DIMENSION | drawn | n/a | geometry block expanded | |
