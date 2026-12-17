@@ -497,6 +497,17 @@ export const DxfEntitySchema = z.discriminatedUnion("type", [
   }),
   dxfEntityBaseSchema.extend({ type: z.literal("POINT"), position: dxfPointSchema }),
   dxfEntityBaseSchema.extend({
+    type: z.literal("IMAGE"),
+    position: dxfPointSchema,
+    u: dxfPointSchema,
+    v: dxfPointSchema,
+    pixelSize: z.object({ w: finiteNumber, h: finiteNumber }),
+    worldW: finiteNumber,
+    worldH: finiteNumber,
+    file: z.string().max(1024).optional(),
+    clip: z.array(dxfPointSchema).optional(),
+  }),
+  dxfEntityBaseSchema.extend({
     type: z.literal("TABLE"),
     position: dxfPointSchema,
     colWidths: z.array(finiteNumber.positive()).max(50),

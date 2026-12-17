@@ -106,6 +106,9 @@ function translateEntCore(e: DxfEntity, dx: number, dy: number): DxfEntity {
       return { ...e, position: translatePt(e.position, dx, dy) };
     case "POINT":
       return { ...e, position: translatePt(e.position, dx, dy) };
+    case "IMAGE":
+      // The raster moves with its insertion point; its pixel axes do not change.
+      return { ...e, position: translatePt(e.position, dx, dy) };
     case "RAY":
     case "XLINE":
       // The anchor moves; the direction is relative and unchanged.
@@ -154,6 +157,14 @@ function rotateEntCore(e: DxfEntity, cx: number, cy: number, deg: number): DxfEn
       };
     case "POINT":
       return { ...e, position: rotatePt(e.position, { x: cx, y: cy }, rad) };
+    case "IMAGE": {
+      // Anchor rotates; the pixel axes swing with it, so the raster turns too.
+      const c = { x: cx, y: cy };
+      const p0 = rotatePt(e.position, c, rad);
+      const pu = rotatePt({ x: e.position.x + e.u.x, y: e.position.y + e.u.y }, c, rad);
+      const pv = rotatePt({ x: e.position.x + e.v.x, y: e.position.y + e.v.y }, c, rad);
+      return { ...e, position: p0, u: { x: pu.x - p0.x, y: pu.y - p0.y }, v: { x: pv.x - p0.x, y: pv.y - p0.y } };
+    }
     case "RAY":
     case "XLINE": {
       // Rotate the anchor and swing the direction vector with it.
@@ -229,6 +240,12 @@ function mirrorEntCore(e: DxfEntity, a: Pt, b: Pt): DxfEntity {
       return { ...e, position: mirrorPt(e.position, a, b) };
     case "POINT":
       return { ...e, position: mirrorPt(e.position, a, b) };
+    case "IMAGE": {
+      const p0 = mirrorPt(e.position, a, b);
+      const pu = mirrorPt({ x: e.position.x + e.u.x, y: e.position.y + e.u.y }, a, b);
+      const pv = mirrorPt({ x: e.position.x + e.v.x, y: e.position.y + e.v.y }, a, b);
+      return { ...e, position: p0, u: { x: pu.x - p0.x, y: pu.y - p0.y }, v: { x: pv.x - p0.x, y: pv.y - p0.y } };
+    }
     case "RAY":
     case "XLINE": {
       // Mirror the anchor and reflect the direction through it.
@@ -283,6 +300,18 @@ function scaleEntCore(e: DxfEntity, cx: number, cy: number, k: number): DxfEntit
       return scaleTable(e, cx, cy, k);
     case "DIMENSION":
       return mapDimPts(e, (q) => scalePt(q, { x: cx, y: cy }, k));
+    case "IMAGE":
+      return {
+        ...e,
+        position: scalePt(e.position, { x: cx, y: cy }, k),
+        u: { x: e.u.x * k, y: e.u.y * k },
+        v: { x: e.v.x * k, y: e.v.y * k },
+        worldW: e.worldW * k,
+        worldH: e.worldH * k,
+        ...(e.clip ? { clip: e.clip.map((q) => scalePt(q, { x: cx, y: cy }, k)) } : {}),
+      };
+    default:
+      return e;
   }
 }
 
@@ -294,6 +323,12 @@ export function entityArrayAnchor(e: DxfEntity): Pt {
   switch (e.type) {
     case "INSERT":
       return { x: e.position.x, y: e.position.y };
+    case "IMAGE":
+      // The centre of the raster's frame, so a polar array rings it correctly.
+      return {
+        x: e.position.x + (e.u.x * e.pixelSize.w) / 2 + (e.v.x * e.pixelSize.h) / 2,
+        y: e.position.y + (e.u.y * e.pixelSize.w) / 2 + (e.v.y * e.pixelSize.h) / 2,
+      };
     case "LINE":
       return { x: (e.start.x + e.end.x) / 2, y: (e.start.y + e.end.y) / 2 };
     case "CIRCLE":
@@ -1721,6 +1756,7 @@ export function stretchEnts(ents: DxfEntity[], win: { minX: number; minY: number
         return inside(e.center) ? translateEnt(e, dp.x, dp.y) : e;
       case "TEXT":
       case "POINT":
+      case "IMAGE": // a raster moves wholesale when its insertion point is inside
       case "TABLE": // a table moves wholesale when its top-left corner is inside
       case "INSERT": // a block reference moves wholesale when its insertion point is inside
         return inside(e.position) ? translateEnt(e, dp.x, dp.y) : e;

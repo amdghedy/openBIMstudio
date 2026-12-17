@@ -186,6 +186,29 @@ export type DxfEntity =
       nativeSig?: string;
     })
   | (DxfEntityBase & {
+      /**
+       * A raster image reference. The pixels are never inside a DXF or DWG: the
+       * file carries a path (IMAGEDEF group 1) plus the placement, so the
+       * drawing can only render it once the raster itself is supplied.
+       */
+      type: "IMAGE";
+      /** Lower-left corner of the image in world coordinates (group 10). */
+      position: DxfPoint;
+      /** One pixel step along the image's own X axis in world units (group 11). */
+      u: DxfPoint;
+      /** One pixel step along the image's own Y axis in world units (group 12). */
+      v: DxfPoint;
+      /** Image size in pixels (groups 13/23). */
+      pixelSize: { w: number; h: number };
+      /** Image width and height in world units, derived from u/v and the pixel size. */
+      worldW: number;
+      worldH: number;
+      /** The raster file the drawing points at, as written in the file. */
+      file?: string;
+      /** Visible region in world coordinates when the image is clipped. */
+      clip?: DxfPoint[];
+    })
+  | (DxfEntityBase & {
       type: "TEXT";
       position: DxfPoint;
       height: number;

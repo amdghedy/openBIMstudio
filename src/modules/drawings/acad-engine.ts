@@ -664,6 +664,31 @@ function convertEntity(e: Any, cx: Ctx, depth: number, insertLayer: string | nul
       }
       return [ell];
     }
+    case "IMAGE": {
+      // The engine carries the placement (position, u/v vectors, pixel size) and
+      // the raster's path; the pixels themselves are never in the DWG.
+      const pos = pt(e.position);
+      const u = pt(e.u);
+      const v = pt(e.v);
+      const size = Array.isArray(e.size) ? e.size : [];
+      const pxW = Number(size[0] ?? e.width ?? 0);
+      const pxH = Number(size[1] ?? e.height ?? 0);
+      if (!(pxW > 0) || !(pxH > 0)) { cx.skip("IMAGE (no usable pixel size)"); return []; }
+      const worldW = Number(e.width ?? 0) > 0 && Math.hypot(u.x, u.y) === 0 ? Number(e.width) : Math.hypot(u.x, u.y) * pxW;
+      const worldH = Number(e.height ?? 0) > 0 && Math.hypot(v.x, v.y) === 0 ? Number(e.height) : Math.hypot(v.x, v.y) * pxH;
+      const img: DxfEntity = {
+        ...c,
+        type: "IMAGE",
+        position: pos,
+        u,
+        v,
+        pixelSize: { w: pxW, h: pxH },
+        worldW,
+        worldH,
+        ...(typeof e.file === "string" && e.file ? { file: e.file } : {}),
+      };
+      return [img];
+    }
     case "TEXT":
     case "ATTRIB":
     case "MTEXT": {

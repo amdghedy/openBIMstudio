@@ -356,6 +356,8 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "QDIM", aliases: [], description: "Quick dimension: aligned dimensions on every selected LINE" },
   { name: "UCSVIEW", aliases: ["UCSV"], description: "Toggle UCS display — ON applies the drawing's saved view rotation (like AutoCAD), OFF shows raw world coordinates" },
   { name: "NAMEDVIEWS", aliases: ["VIEWFILE"], description: "List the named views stored in the drawing file (its VIEW table)" },
+  { name: "IMAGEATTACH", aliases: ["IATTACH"], description: "Supply a raster image file the drawing references (the pixels are never inside the DWG or DXF)" },
+  { name: "IMAGELIST", aliases: ["IMGLS"], description: "List the raster images the drawing references and whether each one has been supplied" },
   { name: "DUCS", aliases: ["F6"], description: "Toggle Dynamic UCS (F6) — the UCS follows the plane of the entity under the cursor; in this 2D viewer the switch is live and persisted, the 3D face alignment has no 3D surface to act on" },
   { name: "DIMSPACE", aliases: [], description: "Even spacing between selected linear/aligned dimensions (DIMSPACE <gap> or DIMSPACE AUTO)" },
   { name: "DIMBREAK", aliases: [], description: "Break dimension lines where selected geometry crosses them" },
@@ -2031,6 +2033,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
   let dynOn = true; // Dynamic Input HUD F12
   let lwtOn = true;
+  /**
+   * Raster images supplied for this drawing, keyed by the lower-cased base name
+   * of the file the drawing points at. The pixels are never inside a DWG or
+   * DXF, so an image can only be drawn once its own file is supplied
+   * (IMAGEATTACH, or a drop of the image file onto the drawing).
+   */
+  const imageStore = new Map<string, { img: HTMLImageElement; url: string }>();
   let ducsOn = true; // Dynamic UCS F6 (shared drafting aid, 2D-29)
   // 2D-30: annotation scale factor (CANNOSCALE). 1 = no scaling. TEXT /
   // MTEXT keep their nominal stored height and render at height × this
@@ -2128,6 +2137,63 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   /** The named views stored in the drawing file (VIEW table). */
   function fileNamedViews(): NonNullable<DxfDocument["namedViews"]> {
     return doc?.namedViews ?? [];
+  }
+
+  /** The base name of a referenced raster, lower-cased, as the image store keys it. */
+  function imageKeyOf(file: string | undefined): string {
+    if (!file) return "";
+    return (file.split(/[\\/]/).pop() ?? "").trim().toLowerCase();
+  }
+
+  /** Every raster the drawing points at, with whether its pixels are available. */
+  function drawingImages(): Array<{ file: string; supplied: boolean }> {
+    const out: Array<{ file: string; supplied: boolean }> = [];
+    for (const e of ents) {
+      if (e.type !== "IMAGE" || !e.file) continue;
+      const key = imageKeyOf(e.file);
+      if (!out.some((q) => q.file.toLowerCase() === e.file!.toLowerCase())) {
+        out.push({ file: e.file, supplied: imageStore.has(key) });
+      }
+    }
+    return out;
+  }
+
+  /** Report the drawing's raster references (command IMAGELIST). */
+  function listImages(): void {
+    const list = drawingImages();
+    if (!list.length) { logCmd("IMAGELIST: this drawing references no raster images."); return; }
+    const missing = list.filter((q) => !q.supplied).length;
+    logCmd(`IMAGELIST: ${list.length} image reference${list.length === 1 ? "" : "s"} — ${list.map((q) => `${q.file}${q.supplied ? " (supplied)" : " (missing)"}`).join(", ")}.${missing ? ` IMAGEATTACH supplies one.` : ""}`);
+  }
+
+  /** Ask for a raster file and draw the drawing's images that point at it. */
+  function imageAttachCmd(): void {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.onchange = () => {
+      const f = input.files?.[0];
+      if (!f) return;
+      const key = f.name.trim().toLowerCase();
+      const url = URL.createObjectURL(f);
+      const img = new Image();
+      img.onload = () => {
+        const old = imageStore.get(key);
+        if (old) URL.revokeObjectURL(old.url);
+        imageStore.set(key, { img, url });
+        const used = ents.filter((e) => e.type === "IMAGE" && imageKeyOf(e.file) === key).length;
+        draw();
+        logCmd(used
+          ? `IMAGEATTACH: ${f.name} supplied — ${used} image reference${used === 1 ? "" : "s"} now draw${used === 1 ? "s" : ""} it.`
+          : `IMAGEATTACH: ${f.name} loaded, but no image in this drawing points at that name (IMAGELIST lists them).`);
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        logCmd(`IMAGEATTACH: ${f.name} is not an image this browser can decode.`);
+      };
+      img.src = url;
+    };
+    input.click();
   }
 
   /** List the drawing's named views (commands VIEWS / VIEW with no name). */
@@ -3350,6 +3416,52 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           }
         }
         c.restore();
+        break;
+      }
+      case "IMAGE": {
+        // A raster image reference. With the raster supplied it is drawn through
+        // the image's own pixel axes (u, v), so rotation and scale come from the
+        // file; without it, the frame, its diagonals and the file name stand in
+        // for it so the placement is still visible.
+        const p0 = P(e.position.x, e.position.y);
+        const pu = P(e.position.x + e.u.x, e.position.y + e.u.y);
+        const pv = P(e.position.x + e.v.x, e.position.y + e.v.y);
+        const key = imageKeyOf(e.file);
+        const hit = key ? imageStore.get(key) : undefined;
+        if (hit) {
+          c.save();
+          c.beginPath();
+          c.rect(p0.x, p0.y, pu.x - p0.x, pu.y - p0.y);
+          c.transform(pu.x - p0.x, pu.y - p0.y, pv.x - p0.x, pv.y - p0.y, p0.x, p0.y);
+          c.drawImage(hit.img, 0, 0, e.pixelSize.w, e.pixelSize.h);
+          c.restore();
+          break;
+        }
+        const corners = [
+          p0,
+          { x: p0.x + (pu.x - p0.x) * e.pixelSize.w, y: p0.y + (pu.y - p0.y) * e.pixelSize.w },
+          { x: p0.x + (pu.x - p0.x) * e.pixelSize.w + (pv.x - p0.x) * e.pixelSize.h, y: p0.y + (pu.y - p0.y) * e.pixelSize.w + (pv.y - p0.y) * e.pixelSize.h },
+          { x: p0.x + (pv.x - p0.x) * e.pixelSize.h, y: p0.y + (pv.y - p0.y) * e.pixelSize.h },
+        ];
+        c.beginPath();
+        corners.forEach((q, i) => (i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y)));
+        c.closePath();
+        c.moveTo(corners[0].x, corners[0].y);
+        c.lineTo(corners[2].x, corners[2].y);
+        c.moveTo(corners[1].x, corners[1].y);
+        c.lineTo(corners[3].x, corners[3].y);
+        c.stroke();
+        if (e.file) {
+          const label = e.file.split(/[\\/]/).pop() ?? e.file;
+          const mid = { x: (corners[0].x + corners[2].x) / 2, y: (corners[0].y + corners[2].y) / 2 };
+          c.save();
+          c.fillStyle = `#${fg().toString(16).padStart(6, "0")}`;
+          c.font = "11px system-ui, sans-serif";
+          c.textAlign = "center";
+          c.textBaseline = "middle";
+          c.fillText(label, mid.x, mid.y);
+          c.restore();
+        }
         break;
       }
       case "TABLE": {
@@ -8485,6 +8597,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       docUcs = doc.ucs ?? null;
       if (docUcs) ucsCmd();
       if (doc.namedViews?.length) listNamedViews();
+      if (doc.entities.some((e) => e.type === "IMAGE")) listImages();
       if (doc.blocks) bindDocumentBlocks(doc);
       name = file.name;
       publishCadDoc();
@@ -15017,6 +15130,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     }
     if (cmd === "UCSVIEW" || cmd === "UCSV") { setUcs(!ucsActive); return; }
     if (cmd === "NAMEDVIEWS" || cmd === "VIEWFILE") { listNamedViews(); return; }
+    if (cmd === "IMAGEATTACH" || cmd === "IATTACH") { imageAttachCmd(); return; }
+    if (cmd === "IMAGELIST" || cmd === "IMGLS") { listImages(); return; }
     if (cmd === "NEW") { newDrawing(); return; }
     if (cmd === "GROUP") { groupCmd(parts.slice(1)); return; }
     if (cmd === "PICKSTYLE") {
@@ -18977,6 +19092,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           return `D|${e.layer}|${e.dimType}|${f(e.defPoint.x)},${f(e.defPoint.y)}|${e.extOrigin1 ? `${f(e.extOrigin1.x)},${f(e.extOrigin1.y)}` : ""}|${e.extOrigin2 ? `${f(e.extOrigin2.x)},${f(e.extOrigin2.y)}` : ""}|${e.curvePoint ? `${f(e.curvePoint.x)},${f(e.curvePoint.y)}` : ""}|${e.text ?? ""}`;
         case "TABLE":
           return `B|${e.layer}|${f(e.position.x)},${f(e.position.y)}|${f(e.rotation ?? 0)}|${e.colWidths.map(f).join(",")}|${e.rowHeights.map(f).join(",")}|${JSON.stringify(e.cells)}`;
+        case "IMAGE":
+          return `M|${e.layer}|${f(e.position.x)},${f(e.position.y)}|${f(e.u.x)},${f(e.u.y)}|${f(e.v.x)},${f(e.v.y)}|${e.pixelSize.w}x${e.pixelSize.h}|${e.file ?? ""}`;
       }
     };
     for (const e of before) {
@@ -20138,6 +20255,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         // views, exactly as the open path takes them.
         if (r.doc.ucs) { doc.ucs = r.doc.ucs; docUcs = r.doc.ucs; ucsCmd(); }
         if (r.doc.namedViews?.length) { doc.namedViews = r.doc.namedViews; listNamedViews(); }
+        if (r.doc.entities.some((e) => e.type === "IMAGE")) listImages();
         const restored = restoreDrawingSession(f.name);
         // An import into a blank drawing IS the drawing, and a blank drawing
         // sits on a 100 mm placeholder frame. Geometry drawn at real
