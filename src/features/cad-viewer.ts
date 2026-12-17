@@ -2198,19 +2198,52 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     });
   }
 
-  /** Load every raster handed in and report what the drawing can now draw. */
+  /**
+   * Why a raster did not load, in the words that let the user fix it. The
+   * browser decodes PNG, JPEG, GIF, BMP and WebP; it does not decode TIFF or
+   * HEIC, so those are named instead of counted as an anonymous failure — an
+   * empty frame with no reason is the failure this message exists to prevent.
+   */
+  function undecodableReason(f: File): string {
+    const ext = (f.name.split(".").pop() ?? "").toLowerCase();
+    const kind = ext === "tif" || ext === "tiff" ? "TIFF"
+      : ext === "heic" || ext === "heif" ? "HEIC"
+        : ext === "psd" ? "Photoshop"
+          : (ext ? ext.toUpperCase() : "unknown type");
+    const convert = kind === "TIFF" || kind === "HEIC" || kind === "Photoshop"
+      ? ` — this browser cannot decode ${kind}; save it as PNG or JPEG and attach that`
+      : "";
+    return `${f.name} (${kind}) could not be decoded${convert}`;
+  }
+
+  /**
+   * Load every raster handed in and say what bound to what. The message names
+   * the file and the reference in both halves: "1 raster loaded — 1 image
+   * reference still missing" reads as success and failure at once, and leaves
+   * the user to guess which file failed to bind.
+   */
   async function loadSuppliedImages(files: File[], what: string): Promise<void> {
-    let loaded = 0, failed = 0;
+    const loaded: string[] = [], failed: string[] = [], notRaster: string[] = [];
     for (const f of files) {
-      if (!/^image\//.test(f.type) && !/\.(png|jpe?g|gif|bmp|webp|tiff?)$/i.test(f.name)) continue;
-      if (await storeSuppliedImage(f)) loaded++; else failed++;
+      if (!/^image\//.test(f.type) && !/\.(png|jpe?g|gif|bmp|webp|tiff?)$/i.test(f.name)) { notRaster.push(f.name); continue; }
+      if (await storeSuppliedImage(f)) loaded.push(f.name); else failed.push(undecodableReason(f));
     }
-    const missing = drawingImages().filter((q) => !q.supplied).length;
+    const refs = drawingImages();
+    const bound = loaded.filter((n) => refs.some((q) => imageKeyOf(q.file) === n.trim().toLowerCase()));
+    const unmatched = loaded.filter((n) => !bound.includes(n));
+    const missing = refs.filter((q) => !q.supplied).map((q) => q.file);
     draw();
-    logCmd(
-      `${what}: ${loaded} raster${loaded === 1 ? "" : "s"} loaded${failed ? `, ${failed} could not be decoded` : ""} — ` +
-      (missing ? `${missing} image reference${missing === 1 ? "" : "s"} still missing (IMAGELIST lists them).` : "every image reference in this drawing now draws."),
-    );
+    const parts: string[] = [];
+    parts.push(bound.length
+      ? `bound ${bound.join(", ")} to ${bound.length === 1 ? "its image reference" : `${bound.length} image references`}`
+      : "no reference in this drawing matched the file supplied");
+    if (unmatched.length) parts.push(`${unmatched.join(", ")} matches no reference here (IMAGELIST lists what the drawing wants)`);
+    if (failed.length) parts.push(`could not be decoded: ${failed.join("; ")}`);
+    if (notRaster.length) parts.push(`not a raster file: ${notRaster.join(", ")}`);
+    parts.push(missing.length
+      ? `${missing.length === 1 ? "the reference" : `${missing.length} references`} ${missing.join(", ")} still missing`
+      : "every image reference in this drawing now draws");
+    logCmd(`${what}: ${parts.join("; ")}.`);
   }
 
   /** IMAGEATTACH: supply one or more raster files the drawing references. */
