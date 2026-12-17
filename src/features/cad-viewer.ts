@@ -34,7 +34,7 @@ import { aciToRgb, rgbToCss } from "../modules/drawings/aci";
 import { downloadDxf, writeDxf, layoutsNotSaved, DWG_VERSIONS, DEFAULT_DWG_VERSION, dwgVersionLabel, type DwgVersionCode } from "../modules/drawings/dxf-writer";
 import { recordRecentDrawing, recentFormatOf } from "./cad-recent";
 import { uiAlert } from "../core/notify";
-import { exportDxfToDwg, validateDxfForDwgExport } from "../modules/drawings/acad-engine";
+import { describeFlattenedCounts, exportDxfToDwg, validateDxfForDwgExport } from "../modules/drawings/acad-engine";
 import {
   makeClip,
   clipInstances,
@@ -3362,6 +3362,37 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       case "LWPOLYLINE": {
         if (e.hatch) {
           drawHatch(c, e, v);
+          break;
+        }
+        if (e.placeholder) {
+          // A stand-in for something the file carries but we cannot draw (a
+          // proxy: an AEC wall, door or window). Dashed frame, diagonals and
+          // the class name - the same treatment as a missing raster image, so
+          // a placeholder never reads as drawn geometry.
+          const pts = e.points.map((q) => P(q.x, q.y));
+          if (pts.length > 2) {
+            c.save();
+            c.setLineDash([6, 4]);
+            c.beginPath();
+            pts.forEach((q, i) => (i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y)));
+            c.closePath();
+            c.stroke();
+            const xs = pts.map((q) => q.x), ys = pts.map((q) => q.y);
+            const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+            c.beginPath();
+            c.moveTo(x0, y0); c.lineTo(x1, y1);
+            c.moveTo(x1, y0); c.lineTo(x0, y1);
+            c.stroke();
+            if (x1 - x0 > 30 && y1 - y0 > 12) {
+              c.setLineDash([]);
+              c.fillStyle = `#${fg().toString(16).padStart(6, "0")}`;
+              c.font = "11px system-ui, sans-serif";
+              c.textAlign = "center";
+              c.textBaseline = "middle";
+              c.fillText(e.placeholder.cls, (x0 + x1) / 2, (y0 + y1) / 2);
+            }
+            c.restore();
+          }
           break;
         }
         // A7: bulged segments render as their tessellated arcs (not
@@ -18819,6 +18850,15 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     void recordRecentDrawing({ name: fn, format: "DXF", size: blob.size, blob });
     logCmd(`Saved ${fn} — ${entities.length} entities, ${doc.layers.length} layers.`);
     const lost = layoutsNotSaved(doc);
+    const flattened = describeFlattenedCounts(doc.flattened);
+    if (flattened) {
+      // A multileader is drawn as its lines and its note text, and the drawing
+      // holds no multileader entity to write, so the DXF carries the geometry
+      // and not the annotation. Say it with the count and the class, the way the
+      // skipped-class warning below does (#872).
+      logCmd(`SAVE WARNING: ${flattened} were read as geometry and are not written as multileaders in ${fn} — their lines and text are saved in their place.`);
+      uiAlert(`${fn} was saved, but ${flattened} were not written as multileaders: this drawing holds them as lines and text, so they cannot be edited as annotations in another program. Keep the original file if you need them.`);
+    }
     const unsaved = describeUnsavedSkipped(doc.skipped);
     if (unsaved) {
       logCmd(`SAVE WARNING: ${unsaved} were not imported (unsupported object types) and are NOT in ${fn}. Keep the original file.`);
@@ -20454,6 +20494,22 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         );
       }
       logCmd(`IMPORT: merged ${f.name} — ${incoming.length} entities, ${r.doc.layers.length} layer definitions.`);
+      // Objects the file carries but this editor cannot draw are shown as
+      // stand-in frames. Say so in the user's own terms, with the count and the
+      // class of object, so a wall that came through as a placeholder is never
+      // mistaken for a drawn wall.
+      const proxies = r.doc.placeholders ?? {};
+      const proxyCount = Object.values(proxies).reduce((a, b) => a + b, 0);
+      if (proxyCount) {
+        const classes = Object.entries(proxies)
+          .sort((a, b) => b[1] - a[1])
+          .map(([cls, n]) => (n > 1 ? `${n}× ${cls}` : cls))
+          .join(", ");
+        logCmd(
+          `IMPORT: ${proxyCount} object(s) in ${f.name} are the file's own CAD objects (${classes}) and cannot be drawn here — ` +
+          `each is shown as a dashed frame with its class name, at the size the file gives it.`,
+        );
+      }
       status(`${f.name} merged: ${incoming.length} entities`);
       setTimeout(() => status(""), 5000);
       // A16: a merge into a blank drawing adopts the file as the drawing.

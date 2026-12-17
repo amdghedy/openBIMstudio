@@ -369,8 +369,17 @@ export async function readCadFile(file: File, opts: ReadCadOptions = {}): Promis
     const doc = parseDxf(await readDxfText(file, opts), { nativeBlocks: opts.nativeBlocks === true });
     const skipped = doc.skipped
       ? Object.entries(doc.skipped).map(([k, v]) => `${v}×${k}`).join(", ") : "";
+    // Proxy objects are drawn as stand-in frames, so they are not in the "not
+    // drawn" census any more: name them here or the count of what the file
+    // holds would silently shrink.
+    const proxyCount = Object.values(doc.placeholders ?? {}).reduce((a, b) => a + b, 0);
+    const proxyClasses = Object.entries(doc.placeholders ?? {})
+      .sort((a, b) => b[1] - a[1])
+      .map(([cls, n]) => (n > 1 ? `${n}\u00d7 ${cls}` : cls))
+      .join(", ");
     const summary = `${doc.entities.length} ${domT("drawable entities on")} ${doc.layers.length} ${domT("layers")}` +
-      (skipped ? `; ${domT("not drawn:")} ${skipped}` : "");
+      (skipped ? `; ${domT("not drawn:")} ${skipped}` : "") +
+      (proxyCount ? `; ${proxyCount} proxy object(s) drawn as dashed placeholder frames (${proxyClasses})` : "");
     return { doc, summary, format: "dxf" };
   }
   if (e === "xml") throw new Error("LandXML files import as survey points — use LANDXMLIN or drop the .xml onto a drawing");
