@@ -18925,7 +18925,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const e = svgEnts[i];
       if (!shown(e)) continue;
       const col = colorOf(e);
-      const st = `stroke="${col}" fill="none" stroke-width="${lw}"`;
+      // Each object exports at its own weight (object, else layer), the same
+      // curve the canvas draws with, so an exported drawing does not flatten
+      // every line to one width.
+      const weightMm = e.lineweight ?? layerOf(e.layer)?.lineweight;
+      const strokeW = weightMm != null ? lineweightPx(weightMm) : lw;
+      const st = `stroke="${col}" fill="none" stroke-width="${strokeW}"`;
       if (e.type === "LINE") {
         const a = M.worldToScreen(v, e.start.x, e.start.y),
           b = M.worldToScreen(v, e.end.x, e.end.y);
