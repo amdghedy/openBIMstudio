@@ -18,10 +18,11 @@ const base = process.env.LIST_GUARD_BASE || 'origin/main';
 
 /** Files whose entries must never shrink, and the pattern that counts them. */
 const FILES = [
-  ['ci-unit-tests suites', 'scripts/ci-unit-tests.mjs', /"test:[a-z0-9-]*"/g],
-  ['ungated baseline', 'scripts/ungated-test-scripts.json', /"test:[a-z0-9-]*"/g],
   ['browser-smoke specs', '.github/workflows/unit-tests.yml', /tests\/e2e\/[a-z0-9-]*\.spec\.ts/g],
   ['tool-catalog entries', 'documentation/tool-catalog.json', /"name":/g],
+  // The unit battery discovers its suites from package.json (scripts/ci-unit-tests.mjs
+  // no longer carries a list), so this row is the one that guards the suite count: a
+  // merge that drops a test script shrinks the battery and shows up here.
   ['package.json test scripts', 'package.json', /"test:[a-z0-9-]*"/g],
 ];
 

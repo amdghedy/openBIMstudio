@@ -24,6 +24,7 @@ execSync(
   { cwd: root, stdio: "inherit" },
 );
 const { prefetch } = require(path.join(out, "async-prefetch.js"));
+const { isWired } = require("../scripts/ci-battery-rules.cjs");
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -113,7 +114,7 @@ t("registered in package.json and the CI battery", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
   assert.strictEqual(pkg.scripts["test:async-prefetch"], "node tests/async-prefetch.test.cjs");
   const manifest = fs.readFileSync(path.join(root, "scripts/ci-unit-tests.mjs"), "utf8");
-  assert.ok(manifest.includes('"test:async-prefetch"'), "CI manifest must run this suite");
+  assert.ok(isWired("test:async-prefetch"), "CI manifest must run this suite");
 });
 
 Promise.all(jobs).then(() => {

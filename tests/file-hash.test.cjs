@@ -24,6 +24,7 @@ execSync(
   { cwd: root, stdio: "inherit" },
 );
 const { hashFileKey } = require(path.join(out, "file-hash.js"));
+const { isWired } = require("../scripts/ci-battery-rules.cjs");
 
 /** The original implementation, kept here as the reference the new one must match. */
 function referenceKey(name, bytes) {
@@ -102,7 +103,7 @@ t("registered in package.json and the CI battery", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
   assert.strictEqual(pkg.scripts["test:file-hash"], "node tests/file-hash.test.cjs");
   const manifest = fs.readFileSync(path.join(root, "scripts/ci-unit-tests.mjs"), "utf8");
-  assert.ok(manifest.includes('"test:file-hash"'), "CI manifest must run this suite");
+  assert.ok(isWired("test:file-hash"), "CI manifest must run this suite");
 });
 
 Promise.all(jobs).then(() => {

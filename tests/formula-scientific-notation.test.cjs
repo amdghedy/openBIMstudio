@@ -30,6 +30,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
 const nassert = require("node:assert");
+const { isWired } = require("../scripts/ci-battery-rules.cjs");
 
 let pass = 0;
 let fail = 0;
@@ -219,8 +220,8 @@ t("test is registered in package.json and ci-unit-tests.mjs", () => {
     pkg.scripts["test:formula-scientific-notation"] === "node tests/formula-scientific-notation.test.cjs",
     "package.json must define test:formula-scientific-notation",
   );
-  const ciList = fs.readFileSync(path.join(root, "scripts", "ci-unit-tests.mjs"), "utf8");
-  assert(ciList.includes('"test:formula-scientific-notation"'), "ci-unit-tests.mjs must run test:formula-scientific-notation");
+
+  assert(isWired("test:formula-scientific-notation"), "the CI battery must run test:formula-scientific-notation");
 });
 
 // ── Summary ─────────────────────────────────────────────────────────────────

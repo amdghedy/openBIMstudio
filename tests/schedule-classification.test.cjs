@@ -25,6 +25,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { execSync } = require("child_process");
+const { isWired } = require("../scripts/ci-battery-rules.cjs");
 
 const ROOT = path.resolve(__dirname, "..");
 let passed = 0;
@@ -298,7 +299,7 @@ const projects = read("src/modules/projects/projects.ts");
 const projTypes = read("src/modules/projects/types.ts");
 const classifSrc = read("src/modules/classification/index.ts");
 const pkg = JSON.parse(read("package.json"));
-const ci = read("scripts/ci-unit-tests.mjs");
+
 const panel = read("src/features/schedules-panel.ts");
 
 test("G1 generator resolves assignments into row values", () => {
@@ -354,7 +355,7 @@ test("G7 classification module exposes the persistence pair; palette marks dirty
 });
 test("G8 CI registers the suite", () => {
   assert.ok(pkg.scripts["test:schedule-classification"] === "node tests/schedule-classification.test.cjs", "package.json script");
-  assert.ok(ci.includes('"test:schedule-classification"'), "battery list entry");
+  assert.ok(isWired("test:schedule-classification"), "battery list entry");
 });
 test("G9 panel grouping prompt mentions the classification keys", () => {
   assert.ok(panel.includes("classification, classificationSystem"), "prompt hint");

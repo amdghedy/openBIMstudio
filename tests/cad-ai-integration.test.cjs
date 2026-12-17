@@ -13,13 +13,13 @@
 //      (write → approval) wired into TOOLS + executeTool, with the
 //      cad-viewer bridge exports runCadAiCommand / getCadAiState.
 const fs = require("fs"), path = require("path"), assert = require("assert");
+const { isWired } = require("../scripts/ci-battery-rules.cjs");
 
 const read = (...p) => fs.readFileSync(path.join(__dirname, "..", "src", ...p), "utf8");
 const viewer = read("features", "cad-viewer.ts");
 const chat = read("features", "ai-chat.ts");
 const tools = read("features", "ai-tools.ts");
 const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
-const ciList = fs.readFileSync(path.join(__dirname, "..", "scripts", "ci-unit-tests.mjs"), "utf8");
 
 let pass = 0, fail = 0;
 const t = (n, f) => { try { f(); pass++; console.log("  PASS " + n); } catch (e) { fail++; console.log("  FAIL " + n + ": " + e.message); } };
@@ -93,7 +93,7 @@ t("ai-tools: get_cad_state + run_cad_command registered", () => {
 t("CI: test registered in package.json + ci-unit-tests.mjs", () => {
   assert.ok(pkg.scripts["test:cad-ai"], "package.json test:cad-ai script missing");
   assert.ok(pkg.scripts["test:cad-ai"].endsWith("tests/cad-ai-integration.test.cjs"), "test:cad-ai points at the wrong file");
-  assert.ok(ciList.includes('"test:cad-ai"'), "ci-unit-tests.mjs list missing test:cad-ai");
+  assert.ok(isWired("test:cad-ai"), "ci-unit-tests.mjs list missing test:cad-ai");
 });
 
 console.log(`\ncad-ai-integration: ${pass} passed, ${fail} failed`);

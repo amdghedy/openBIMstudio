@@ -17,6 +17,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import rules from "./ci-battery-rules.cjs";
+const { isWired } = rules;
 
 const root = path.resolve(import.meta.dirname, "..");
 
@@ -25,6 +27,12 @@ function check(label, file, regex) {
   if (!fs.existsSync(full)) { console.error(`  ✗ ${label}: file missing (${file})`); return false; }
   const content = fs.readFileSync(full, "utf8");
   if (!regex.test(content)) { console.error(`  ✗ ${label}: pattern not found in ${file}`); return false; }
+  console.log(`  ✓ ${label}`); return true;
+}
+
+/** The battery discovers its suites; ask it, instead of grepping its source. */
+function checkBattery(label, name) {
+  if (!isWired(name)) { console.error(`  ✗ ${label}: the battery does not run ${name}`); return false; }
   console.log(`  ✓ ${label}`); return true;
 }
 
@@ -105,8 +113,8 @@ track(check("ribbon Group 1 buttons", "src/shell/ribbon.ts", /Group 1 Tools \(v7
 // ── Tests + CI ──────────────────────────────────────────────────────────
 track(check("closed-form test suite exists", "tests/v71-modify-group1.test.cjs", /mirror: reflection across y=x/));
 track(check("performance budget test (spec §13.25)", "tests/v71-modify-group1.test.cjs", /hit-test over 10k elements/));
-track(check("batched CI runner includes test:v71", "scripts/ci-unit-tests.mjs", /test:v71/));
-track(check("batched CI runner includes verify:v71", "scripts/ci-unit-tests.mjs", /verify:v71/));
+track(checkBattery("batched CI runner includes test:v71", "test:v71"));
+track(checkBattery("batched CI runner includes verify:v71", "verify:v71"));
 track(check("package version >= 0.71.0 (forward-compatible)", "package.json", /"version": "0\.(7[1-9]|[89]\d|\d{3})\.\d+"/));
 
 console.log(`\n${pass} checks passed, ${fail} failed`);
