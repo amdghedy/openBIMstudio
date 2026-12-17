@@ -18730,7 +18730,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
    * The DXF text for the open drawing: the same source, stamping and dimension
    * expansion QSAVE writes, so the Export DXF button cannot disagree with it.
    */
-  function dxfTextForOpenDrawing(): { text: string; entities: number; droppedConstraints: number } | null {
+  function dxfTextForOpenDrawing(): { text: string; entities: number; storedConstraints: number; droppedConstraints: number } | null {
     if (!doc) return null;
     // doc.entities goes stale after erase/undo (the live list is rebound), so
     // serialize from modelEnts — it is kept in sync by add/erase/undo/redo.
@@ -18743,7 +18743,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       dimStyleTable: dimStyleTableForSave(),
       constraints: savedCons.stored,
     });
-    return { text, entities: entities.length, droppedConstraints: savedCons.dropped ?? 0 };
+    return {
+      text,
+      entities: entities.length,
+      storedConstraints: savedCons.stored.length,
+      droppedConstraints: savedCons.dropped ?? 0,
+    };
   }
 
   /** Save the edited drawing back to DXF R2010 (QSAVE / SAVE). */
@@ -18761,6 +18766,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     const built = dxfTextForOpenDrawing();
     if (!built) return;
     const text = built.text;
+    if (built.storedConstraints) logCmd(`Saved ${built.storedConstraints} constraint(s) with the drawing.`);
     if (built.droppedConstraints) logCmd(`SAVE WARNING: ${built.droppedConstraints} constraint(s) reference erased objects and were not saved.`);
     const blob = new Blob([text], { type: "application/dxf" });
     download(blob, fn);
