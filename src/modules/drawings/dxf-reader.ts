@@ -1345,7 +1345,12 @@ function expandRecs(
         break;
       }
 
-      case "INSERT": {
+      // MINSERT is an INSERT arrayed in rows and columns (groups 70/71/44/45).
+      // Without this case the entity fell through as unknown and the array was
+      // dropped, so a drawing whose only content was a MINSERT refused to import
+      // and a mixed drawing lost the array silently. Same record otherwise.
+      case "INSERT":
+      case "MINSERT": {
         const name = d.s(2) ?? "";
         const blk = blocks.get(name);
         if (native) {

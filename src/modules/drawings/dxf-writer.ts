@@ -32,6 +32,10 @@ function dynXData(e: DxfInsert): string {
 /** INSERT with its ATTRIB records and SEQEND (DXF requires them to directly follow the INSERT). */
 function writeInsert(e: DxfInsert): string {
   const attrs = e.attributes ?? [];
+  // An arrayed reference stays an INSERT carrying 70/71/44/45. AutoCAD's own
+  // MINSERT record is not what the DWG writer accepts: the engine refuses to
+  // encode a MINSERT ("compatible raw DWG data is required"), so writing one
+  // would make Save as DWG fail on any drawing that has an array.
   let s = entityHead(e, "INSERT");
   if (!legacyPrologue) s += pair(100, "AcDbBlockReference");
   if (attrs.length) s += pair(66, 1);
