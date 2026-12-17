@@ -673,7 +673,14 @@ function convertEntity(e: Any, cx: Ctx, depth: number, insertLayer: string | nul
       const size = Array.isArray(e.size) ? e.size : [];
       const pxW = Number(size[0] ?? e.width ?? 0);
       const pxH = Number(size[1] ?? e.height ?? 0);
-      if (!(pxW > 0) || !(pxH > 0)) { cx.skip("IMAGE (no usable pixel size)"); return []; }
+      if (!(pxW > 0) || !(pxH > 0)) {
+        // Name the file: "1x IMAGE (no usable pixel size)" tells the user a class
+        // was skipped, not which raster in a drawing of a hundred is the one
+        // that could not be placed.
+        const named = typeof e.file === "string" && e.file.trim() ? ` ${e.file.trim()}` : "";
+        cx.skip(`IMAGE${named} (no usable pixel size)`);
+        return [];
+      }
       const worldW = Number(e.width ?? 0) > 0 && Math.hypot(u.x, u.y) === 0 ? Number(e.width) : Math.hypot(u.x, u.y) * pxW;
       const worldH = Number(e.height ?? 0) > 0 && Math.hypot(v.x, v.y) === 0 ? Number(e.height) : Math.hypot(v.x, v.y) * pxH;
       const img: DxfEntity = {
