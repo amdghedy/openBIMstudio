@@ -671,10 +671,16 @@ export interface LineweightSettings {
   defaultMm: number;
   /** Units for listing (AutoCAD's LWUNITS): millimetres or inches. */
   units: "mm" | "in";
+  /**
+   * AutoCAD's plot-dialog "Plot object lineweights" box: when on (the shipped
+   * default) plotted output carries each object's weight; when off every stroke
+   * plots at the hairline width.
+   */
+  plotObjectLineweights: boolean;
 }
 
 const LW_KEY = "obs.cad.lineweightSettings";
-const LW_FALLBACK: LineweightSettings = { displayScale: 1, defaultMm: 0.25, units: "mm" };
+const LW_FALLBACK: LineweightSettings = { displayScale: 1, defaultMm: 0.25, units: "mm", plotObjectLineweights: true };
 let lwSettings: LineweightSettings | null = null;
 
 const clampDisplayScale = (v: unknown): number => {
@@ -691,6 +697,7 @@ export function getLineweightSettings(): LineweightSettings {
         ? nearestLineweight(Number(saved?.defaultMm))
         : LW_FALLBACK.defaultMm,
       units: saved?.units === "in" ? "in" : "mm",
+      plotObjectLineweights: saved?.plotObjectLineweights !== false,
     };
   }
   return { ...lwSettings };
@@ -702,6 +709,7 @@ export function setLineweightSettings(patch: Partial<LineweightSettings>): Linew
     displayScale: clampDisplayScale(next.displayScale),
     defaultMm: nearestLineweight(Number(next.defaultMm)),
     units: next.units === "in" ? "in" : "mm",
+    plotObjectLineweights: next.plotObjectLineweights !== false,
   };
   writeJson(LW_KEY, lwSettings);
   return { ...lwSettings };

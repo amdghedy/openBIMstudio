@@ -18374,6 +18374,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         </span>
         <label>Plot Style:</label>
         <select data-p="mono"><option value="1">Monochrome.ctb (Black &amp; White)</option><option value="0">As Drawn (Color)</option></select>
+        <label>Object lineweights:</label>
+        <label style="display:flex;gap:6px;align-items:center">
+          <input type="checkbox" data-p="objlw"${getLineweightSettings().plotObjectLineweights ? " checked" : ""}>
+          <span>Plot object lineweights</span>
+        </label>
         <label>Pen Table:</label>
         <span style="display:flex;gap:6px;align-items:center">
           <button data-p="ctbload" style="padding:3px 10px">Load CTB / STB…</button>
@@ -18454,7 +18459,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       gP("ctbfile").value = "";
     };
     gP("go").onclick = () => {
-      const o = { ...readChoices(), mono: gP("mono").value === "1" };
+      const objlw = (gP("objlw") as unknown as HTMLInputElement).checked;
+      setLineweightSettings({ plotObjectLineweights: objlw });
+      const o = { ...readChoices(), mono: gP("mono").value === "1", objectLineweights: objlw };
       if (o.area === "window" && !plotWindow) {
         logCmd("PLOT: pick a window first (Plot Area = Window, then Pick window…).");
         return;
@@ -18472,6 +18479,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     // is the same one the raster path plots (doPlot).
     gP("vector").onclick = () => {
       const o = readChoices();
+      const objlw = (gP("objlw") as unknown as HTMLInputElement).checked;
+      setLineweightSettings({ plotObjectLineweights: objlw });
       const base = (name || "drawing").replace(/\.(dxf|dwg)$/i, "");
       if (o.layout < 0) {
         if (o.area === "window" && !plotWindow) {
@@ -18494,7 +18503,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         lastPlotChoices = { layout: o.layout, setupName: o.setupName, paper: o.paper, land: o.land, scale: o.scale, area: o.area };
         closeOverlay();
         void downloadCadLayoutPdf(
-          { layout: modelLayout, model: modelEnts, blocks: doc!.blocks, setups: { ...(doc!.pageSetups ?? {}), [setup.name]: setup }, layers: doc!.layers },
+          { layout: modelLayout, model: modelEnts, blocks: doc!.blocks, setups: { ...(doc!.pageSetups ?? {}), [setup.name]: setup }, layers: doc!.layers, objectLineweights: objlw },
           `${base}-Model.pdf`,
         );
         logCmd(`PLOT: vector PDF of Model (${o.paper} ${setup.orient}) downloading — ${o.area} area at ${Vp8.plotScaleLabel(o.scale)} scale.`);
@@ -18511,7 +18520,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       lastPlotChoices = { layout: o.layout, setupName: o.setupName, paper: o.paper, land: o.land, scale: o.scale, area: o.area };
       closeOverlay();
       void downloadCadLayoutPdf(
-        { layout: plotLayout, model: modelEnts, blocks: doc!.blocks, setups: doc!.pageSetups, layers: doc!.layers },
+        { layout: plotLayout, model: modelEnts, blocks: doc!.blocks, setups: doc!.pageSetups, layers: doc!.layers, objectLineweights: objlw },
         `${base}-${layout.name}.pdf`,
       );
       logCmd(`PLOT: vector PDF of layout "${layout.name}" (${plotLayout.paper ?? "A3"}) downloading — viewport scales as drawn.`);
@@ -18525,7 +18534,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
    * the sheet with its viewports at the setup's scale; a model plot renders
    * the chosen area box. CTB/STB pen tables keep applying.
    */
-  function doPlot(o: { paper: string; land: boolean; area: string; mono: boolean; layout: number; scale: number | "fit"; setupName?: string }): void {
+  function doPlot(o: { paper: string; land: boolean; area: string; mono: boolean; layout: number; scale: number | "fit"; setupName?: string; objectLineweights?: boolean }): void {
     if (!doc) return;
     const pg = M.paperMm(o.paper, o.land),
       px = M.plotPixels(pg.w, pg.h, 8, 150);
@@ -18566,8 +18575,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     c.width = px.w;
     c.height = px.h;
     const x = c.getContext("2d")!;
-    const keep = { bg, cmode, lw, layoutI, ents, idx, bounds };
+    const keep = { bg, cmode, lw, layoutI, ents, idx, bounds, lwtOn };
     bg = "white";
+    // The plot dialog's "Plot object lineweights" box: off prints every stroke
+    // at the hairline width, as AutoCAD does, and the setting is restored after.
+    if (o.objectLineweights === false) lwtOn = false;
     // Loaded CTB/STB pen table maps every entity through its plot styles.
     cmode = o.mono ? "bw" : plotStyle ? "style" : "layer";
     lw = Math.max(lw, px.w / 1200);
@@ -18598,6 +18610,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       bg = keep.bg;
       cmode = keep.cmode;
       lw = keep.lw;
+      lwtOn = keep.lwtOn;
       layoutI = keep.layoutI;
       ents = keep.ents;
       idx = keep.idx;
