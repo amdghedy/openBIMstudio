@@ -24,9 +24,29 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 const OUT = fs.mkdtempSync(path.join(ROOT, ".section-marker-"));
 fs.writeFileSync(path.join(OUT, "package.json"), JSON.stringify({ type: "module" }));
 execSync(
-  `npx tsc src/modules/views/annotations.ts --outDir "${OUT}" --module es2020 --target es2020 --moduleResolution node --skipLibCheck`,
+  // annotations.ts imports the annotation store (it marks the store changed), so
+  // the compile has to name it too: a single-file compile emits the import but
+  // not the module it points at, and the import then fails at load.
+  `npx tsc src/modules/views/annotations.ts src/modules/views/annotation-store.ts --outDir "${OUT}" --module es2020 --target es2020 --moduleResolution node --skipLibCheck`,
   { cwd: ROOT, stdio: "inherit" },
 );
+// The compile keeps the source's extensionless relative specifiers, and Node's
+// ESM resolver needs the extension: annotations.ts imports the annotation store
+// as "./annotation-store" (it marks the store changed), so the emitted import
+// fails to resolve without this. Before #883 annotations.ts had only type
+// imports, which are erased, so nothing ever asked.
+const addJsExtensions = (d) => {
+  for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+    const p = path.join(d, e.name);
+    if (e.isDirectory()) { addJsExtensions(p); continue; }
+    if (!e.name.endsWith(".js")) continue;
+    const src = fs.readFileSync(p, "utf8");
+    const fixed = src.replace(/(from\s+["'])(\.{1,2}\/[^"']*?)(["'])/g, (m, a, spec, b) =>
+      /\.(js|json|mjs|cjs)$/.test(spec) ? m : `${a}${spec}.js${b}`);
+    if (fixed !== src) fs.writeFileSync(p, fixed);
+  }
+};
+addJsExtensions(OUT);
 const findFile = (d, n) => {
   for (const e of fs.readdirSync(d, { withFileTypes: true })) {
     const p = path.join(d, e.name);
