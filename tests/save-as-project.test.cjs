@@ -12,6 +12,7 @@
 const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
+const { isWired } = require("../scripts/ci-battery-rules.cjs");
 
 const ROOT = path.resolve(__dirname, "..");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
@@ -52,7 +53,7 @@ test("the ribbon offers the button only when there is work and no project", () =
 test("suite registered in package.json and the CI manifest", () => {
   const pkg = JSON.parse(read("package.json"));
   assert.strictEqual(pkg.scripts["test:save-as-project"], "node tests/save-as-project.test.cjs");
-  assert.ok(read("scripts/ci-unit-tests.mjs").includes('"test:save-as-project"'), "battery entry");
+  assert.ok(isWired("test:save-as-project"), "battery entry");
 });
 
 console.log(`\n save-as-project: ${passed} passed`);

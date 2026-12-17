@@ -19,6 +19,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
 const nassert = require("node:assert");
+const { isWired } = require("../scripts/ci-battery-rules.cjs");
 
 let pass = 0;
 let fail = 0;
@@ -335,7 +336,7 @@ t("test registered in package.json and CI manifest", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
   assert(pkg.scripts["test:parametric-closure"] === "node tests/parametric-closure.test.cjs");
   const manifest = fs.readFileSync(path.join(root, "scripts/ci-unit-tests.mjs"), "utf8");
-  assert(manifest.includes('"test:parametric-closure"'), "CI manifest must run this suite");
+  assert(isWired("test:parametric-closure"), "the CI battery must run this suite");
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

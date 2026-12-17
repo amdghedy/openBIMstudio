@@ -1,3 +1,4 @@
+const { isWired } = require("../scripts/ci-battery-rules.cjs");
 /**
  * tests/formula-engine.test.cjs
  *
@@ -481,7 +482,7 @@ t("test registered in package.json and CI manifest", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
   assert.strictEqual(pkg.scripts["test:formula-engine"], "node tests/formula-engine.test.cjs");
   const manifest = fs.readFileSync(path.join(root, "scripts/ci-unit-tests.mjs"), "utf8");
-  assert.ok(manifest.includes('"test:formula-engine"'), "CI manifest must run this suite");
+  assert.ok(isWired("test:formula-engine"), "CI manifest must run this suite");
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

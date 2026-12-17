@@ -17,6 +17,7 @@
 //      (mirrors the server's validEmail rule) with a friendly inline message.
 //   4. worker/auth.ts still validates email server-side (uniform, no enumeration).
 const fs = require("fs"), path = require("path"), assert = require("assert");
+const { isWired } = require("../scripts/ci-battery-rules.cjs");
 
 const read = (...p) => fs.readFileSync(path.join(__dirname, "..", ...p), "utf8");
 const walk = read("src", "features", "walk-mode.ts");
@@ -28,7 +29,6 @@ const views = read("src", "features", "saved-views.ts");
 const acct = read("src", "features", "cloud-account.ts");
 const auth = read("worker", "auth.ts");
 const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
-const ciList = fs.readFileSync(path.join(__dirname, "..", "scripts", "ci-unit-tests.mjs"), "utf8");
 
 let pass = 0, fail = 0;
 const t = (n, f) => { try { f(); pass++; console.log("  PASS " + n); } catch (e) { fail++; console.log("  FAIL " + n + ": " + e.message); } };
@@ -97,7 +97,7 @@ t("worker/auth: register rejects invalid email; login keeps uniform error", () =
 // ── 5. CI registration ──
 t("test is registered in package.json and ci-unit-tests.mjs", () => {
   assert.ok(pkg.scripts["test:walk-key-guard"], "package.json script test:walk-key-guard missing");
-  assert.ok(ciList.includes("test:walk-key-guard"), "ci-unit-tests.mjs must run test:walk-key-guard");
+  assert.ok(isWired("test:walk-key-guard"), "ci-unit-tests.mjs must run test:walk-key-guard");
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -13,6 +13,7 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const { isWired } = require("../scripts/ci-battery-rules.cjs");
 
 let pass = 0;
 let fail = 0;
@@ -83,7 +84,7 @@ t("CI registration: test listed in package.json and ci-unit-tests.mjs", () => {
   const pkg = fs.readFileSync(path.join(root, "package.json"), "utf8");
   assert(pkg.includes("test:no-cdn"), "package.json must register test:no-cdn");
   const ci = fs.readFileSync(path.join(root, "scripts/ci-unit-tests.mjs"), "utf8");
-  assert(ci.includes("test:no-cdn"), "ci-unit-tests.mjs must register test:no-cdn");
+  assert(isWired("test:no-cdn"), "the CI battery must run test:no-cdn");
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

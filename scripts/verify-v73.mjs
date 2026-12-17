@@ -9,6 +9,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import rules from "./ci-battery-rules.cjs";
+const { isWired } = rules;
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 let pass = 0;
@@ -180,9 +182,8 @@ check("package.json: test scripts wired", () => {
 });
 check("CI runs the v73 suites", () => {
   const wf = read(".github/workflows/unit-tests.yml");
-  const batch = read("scripts/ci-unit-tests.mjs");
   for (const k of ["test:v73-just", "test:v73-mag", "test:v73-panels", "test:v73-rel", "verify:v73"]) {
-    if (!wf.includes(`npm run ${k}`) && !batch.includes(k)) throw new Error(`CI missing ${k}`);
+    if (!wf.includes(`npm run ${k}`) && !isWired(k)) throw new Error(`CI missing ${k}`);
   }
 });
 check("documentation exists", () => {
