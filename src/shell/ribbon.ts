@@ -23,7 +23,7 @@ import {
   getScreenshotPreset, setScreenshotPreset, type ScreenshotPreset,
 } from "../features/camera-tools";
 import { toggleMeasure, isMeasureEnabled, clearMeasurements } from "../features/measure";
-import { generateLegend as keynoteLegend, legendToCSV as keynoteLegendCSV } from "../modules/keynotes/types";
+import { createKeynoteLegend } from "../modules/bim-gaps/critical-workflow-pack";
 import { toggleToolWindow, openToolWindow, isToolWindowOpen } from "../features/tool-windows";
 import { toggleAlign } from "../features/model-align";
 import { toggleSection, isSectionOn } from "../features/section";
@@ -463,16 +463,6 @@ async function openMassToElementsDialog(): Promise<void> {
   } catch (e) {
     toast(`Mass conversion failed: ${(e as Error).message}`, "error");
   }
-}
-
-function exportKeynoteLegendCsv(count: number): void {
-  const csv = keynoteLegendCSV();
-  const blob = new Blob([csv], { type: "text/csv" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url; a.download = "keynote-legend.csv"; a.click();
-  URL.revokeObjectURL(url);
-  toast(`Keynote legend exported: ${count} entries`, "success");
 }
 
 function sep(): HTMLElement {
@@ -1988,10 +1978,13 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         input.click();
       }, "Load keynote file"), { title: "Load a keynote file (tab-separated code and title per line), replacing the current set" }),
       b("text", "Keynote Legend", safe(() => {
-        const legend = keynoteLegend();
-        if (!legend.length) { toast("No keynotes assigned yet", "info"); return; }
-        exportKeynoteLegendCsv(legend.length);
-      }, "Keynote legend"), { title: "Export keynote legend as CSV" }),
+        // The button named after the feature does the feature: it places the
+        // legend view on the open sheet and refuses with a reason when there is
+        // none. It used to export a CSV instead, which left the placement
+        // reachable only from a palette row. The CSV export lives in the
+        // Keynotes panel, on its own "Export CSV" control.
+        createKeynoteLegend();
+      }, "Keynote legend"), { title: "Place the keynote legend on the open sheet" }),
       sep(),
       groupLabel("Detail"),
       // G7: Detail Line and Insulation are distinct line styles. In the plan
