@@ -234,6 +234,7 @@
     "test:context-menu": "node tests/context-menu-model.test.cjs",
     "test:twin-dimensions": "node tests/twin-dimensions.test.cjs",
     "test:mtext": "node tests/mtext.test.cjs",
+    "test:render-svg-mtext-lines": "tsx tests/render-svg-mtext-lines.test.ts",
     "test:level-constraints": "node tests/level-constraints.test.cjs",
     "test:mep-stretch": "node tests/mep-stretch.test.cjs",
     "test:point-cloud": "node tests/point-cloud-parsers.test.cjs",
