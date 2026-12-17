@@ -731,6 +731,43 @@ export function googlePopupCallbackPage(ok: boolean, message = "", setCookie?: s
   return new Response(html, { headers });
 }
 
+/** What the person is told when Google sends them back with an error instead of a code. */
+export interface GoogleCallbackError { kind: string; reason: string }
+
+/**
+ * Read the error Google puts on the callback URL, if any, as a short stable kind and a plain sentence of ours.
+ * Null when Google sent no error. Google's own error_description is only matched against, never echoed:
+ * the page shows our sentence, so nothing a third party put in the URL reaches the person.
+ * While the Google app is in Testing mode, an account outside the test list lands here with access_denied.
+ */
+export function googleCallbackError(params: URLSearchParams): GoogleCallbackError | null {
+  const code = (params.get("error") ?? "").trim().toLowerCase().slice(0, 100);
+  if (!code) return null;
+  const description = (params.get("error_description") ?? "").slice(0, 500);
+  const other = "sign in with your email and password";
+  if (code === "access_denied") {
+    if (/verif|\btest(?:ing|ed|s)?\b|test users?|access blocked/i.test(description)) {
+      return {
+        kind: "google-test-users",
+        reason: `Google sign-in on this deployment is limited to a small set of test accounts while the app is being published. Please ${other}, or ask the site owner to add your Google address to the test list.`,
+      };
+    }
+    return { kind: "google-access-denied", reason: `Google sign-in was cancelled or not allowed, so nobody was signed in. You can try again, or ${other}.` };
+  }
+  if (code === "redirect_uri_mismatch") {
+    return { kind: "google-redirect-uri-mismatch", reason: `Google does not accept this site's address for sign-in yet. This is a setup problem on the site, not with your account. Please ${other}, and tell the site owner.` };
+  }
+  if (code === "invalid_client") {
+    return { kind: "google-invalid-client", reason: `Google sign-in is not set up correctly on this deployment (Google did not recognise the app). Please ${other}, and tell the site owner.` };
+  }
+  if (code === "admin_policy_enforced") {
+    return { kind: "google-admin-policy", reason: `The administrator of your Google account does not allow this app to sign in. Use a personal Google account, or ${other}.` };
+  }
+  if (code === "org_internal") {
+    return { kind: "google-org-internal", reason: `This Google sign-in is limited to accounts of one organisation, and your account is not one of them. Use another Google account, or ${other}.` };
+  }
+  return { kind: "google-error", reason: `Google did not complete the sign-in. You can try again, or ${other}.` };
+}
 /** Exchange the consent code for the Google profile userinfo. Throws on failure. */
 export async function googleCallback(request: Request, env: AuthEnv): Promise<{ email: string; name: string; sub?: string }> {
   const url = new URL(request.url);
