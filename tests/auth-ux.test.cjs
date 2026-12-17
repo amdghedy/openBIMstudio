@@ -16,13 +16,13 @@
 //      Google errors get a plain sentence of ours, checked before the state check; Google's own text is never shown.
 const fs = require("fs"), path = require("path"), os = require("os"), assert = require("assert");
 const { execSync } = require("child_process");
+const { isWired } = require("../scripts/ci-battery-rules.cjs");
 
 const read = (...p) => fs.readFileSync(path.join(__dirname, "..", ...p), "utf8");
 const auth = read("worker", "auth.ts");
 const worker = read("worker", "index.ts");
 const acct = read("src", "features", "cloud-account.ts");
 const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
-const ciList = fs.readFileSync(path.join(__dirname, "..", "scripts", "ci-unit-tests.mjs"), "utf8");
 
 let pass = 0, fail = 0;
 const t = (n, f) => { try { f(); pass++; console.log("  PASS " + n); } catch (e) { fail++; console.log("  FAIL " + n + ": " + e.message); } };
@@ -295,7 +295,7 @@ t("index.ts: the callback checks googleCallbackError right after popup and befor
 // ── 5. CI registration ──
 t("test is registered in package.json and ci-unit-tests.mjs", () => {
   assert.ok(pkg.scripts["test:auth-ux"], "package.json script test:auth-ux missing");
-  assert.ok(ciList.includes("test:auth-ux"), "ci-unit-tests.mjs must run test:auth-ux");
+  assert.ok(isWired("test:auth-ux"), "ci-unit-tests.mjs must run test:auth-ux");
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

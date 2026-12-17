@@ -1,6 +1,0 @@
-{
-  "_note": "test:* scripts that exist in package.json but are NOT in scripts/ci-unit-tests.mjs, so CI never runs them. Frozen baseline: a NEW unlisted test script fails the gate. Wire an entry into ci-unit-tests.mjs and delete it here; never add to this list.",
-  "scripts": [
-    "test:native-twin-linear"
-  ]
-}

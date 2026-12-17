@@ -18,6 +18,7 @@ const { execSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
+const { isWired } = require("../scripts/ci-battery-rules.cjs");
 
 let pass = 0;
 let fail = 0;
@@ -391,7 +392,7 @@ t("package.json + CI manifest dual-register test:modeling-depth", () => {
   const pkg = JSON.parse(readSrc("package.json"));
   assert(pkg.scripts["test:modeling-depth"] === "node tests/modeling-depth.test.cjs", "package.json script");
   const ci = readSrc("scripts/ci-unit-tests.mjs");
-  assert(ci.includes('"test:modeling-depth"'), "CI manifest entry");
+  assert(isWired("test:modeling-depth"), "the CI battery must run test:modeling-depth");
 });
 
 console.log(`\n════════ modeling-depth: ${pass} passed, ${fail} failed ════════`);

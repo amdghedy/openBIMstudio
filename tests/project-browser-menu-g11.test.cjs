@@ -38,6 +38,7 @@ const t = (name, fn) => { try { fn(); pass++; console.log("  PASS " + name); } c
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "pbm-"));
 execSync(`npx tsc src/features/project-browser-menu.ts --outDir ${out} --module commonjs --target es2020 --skipLibCheck`, { stdio: "pipe", cwd: ROOT });
 const model = require(path.join(out, "project-browser-menu.js"));
+const { isWired } = require("../scripts/ci-battery-rules.cjs");
 const { menuItemsForNode } = model;
 
 /** Minimal node factory: only the fields the menu model reads. */
@@ -248,9 +249,9 @@ t("the stores expose the operations the menu needs", () => {
 /* ── 7. CI wiring pins ────────────────────────────────────────────────── */
 t("the suite is wired into package.json, the CI battery and the smoke list", () => {
   const pkg = fs.readFileSync(path.join(ROOT, "package.json"), "utf8");
-  assert.ok(pkg.includes('"test:project-browser-menu-g11"'), "package.json needs the new suite script");
+  assert.ok(isWired("test:project-browser-menu-g11"), "package.json needs the new suite script");
   const battery = fs.readFileSync(path.join(ROOT, "scripts/ci-unit-tests.mjs"), "utf8");
-  assert.ok(battery.includes("test:project-browser-menu-g11"), "ci-unit-tests.mjs must run the new suite");
+  assert.ok(isWired("test:project-browser-menu-g11"), "ci-unit-tests.mjs must run the new suite");
   const workflow = fs.readFileSync(path.join(ROOT, ".github/workflows/unit-tests.yml"), "utf8");
   assert.ok(workflow.includes("tests/e2e/project-browser-menu-g11.spec.ts"), "the browser smoke list must run the new spec");
 });

@@ -23,6 +23,7 @@ execSync(
 );
 const found = fs.readdirSync(out, { recursive: true, withFileTypes: true }).filter((d) => d.isFile() && d.name === "formula-engine.js");
 const eng = require(path.join(found[0].parentPath || found[0].path || out, "formula-engine.js"));
+const { isWired } = require("../scripts/ci-battery-rules.cjs");
 
 let pass = 0, fail = 0;
 const t = (n, f) => { try { f(); pass++; console.log("  PASS " + n); } catch (e) { fail++; console.log("  FAIL " + n + ": " + e.message); } };
@@ -116,7 +117,7 @@ t("test registered in package.json and CI manifest", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
   assert.strictEqual(pkg.scripts["test:formula-engine-laws"], "node tests/formula-engine-laws.test.cjs");
   const manifest = fs.readFileSync(path.join(root, "scripts/ci-unit-tests.mjs"), "utf8");
-  assert.ok(manifest.includes('"test:formula-engine-laws"'), "CI manifest must run this suite");
+  assert.ok(isWired("test:formula-engine-laws"), "CI manifest must run this suite");
 });
 
 console.log(`formula-engine-laws: ${pass} passed, ${fail} failed`);

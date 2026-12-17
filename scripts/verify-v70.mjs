@@ -15,6 +15,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import rules from "./ci-battery-rules.cjs";
+const { isWired } = rules;
 
 const root = path.resolve(import.meta.dirname, "..");
 
@@ -23,6 +25,12 @@ function check(label, file, regex) {
   if (!fs.existsSync(full)) { console.error(`  ✗ ${label}: file missing (${file})`); return false; }
   const content = fs.readFileSync(full, "utf8");
   if (!regex.test(content)) { console.error(`  ✗ ${label}: pattern not found in ${file}`); return false; }
+  console.log(`  ✓ ${label}`); return true;
+}
+
+/** The battery discovers its suites; ask it, instead of grepping its source. */
+function checkBattery(label, name) {
+  if (!isWired(name)) { console.error(`  ✗ ${label}: the battery does not run ${name}`); return false; }
   console.log(`  ✓ ${label}`); return true;
 }
 
@@ -72,8 +80,8 @@ track(check("__obsSolids exposes shell + loft", "src/modules/authoring-core.ts",
 
 console.log("\nTests + CI:");
 track(check("v70 test suite", "tests/v70-deep-modeling.test.cjs", /general union: overlapping boxes with coplanar tops/));
-track(check("batched CI runner includes test:v70", "scripts/ci-unit-tests.mjs", /test:v70/));
-track(check("batched CI runner includes verify:v70", "scripts/ci-unit-tests.mjs", /verify:v70/));
+track(checkBattery("batched CI runner includes test:v70", "test:v70"));
+track(checkBattery("batched CI runner includes verify:v70", "verify:v70"));
 
 console.log(`\n=== verify-v70: ${pass} passed, ${fail} failed ===\n`);
 process.exit(fail === 0 ? 0 : 1);

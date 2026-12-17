@@ -23,6 +23,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
 const assert = require("node:assert");
+const { isWired } = require("../scripts/ci-battery-rules.cjs");
 
 const root = path.resolve(__dirname, "..");
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "ifcsplit-"));
@@ -391,7 +392,7 @@ t("test registered in package.json and CI manifest", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
   assert.strictEqual(pkg.scripts["test:ifc-splitter"], "node tests/ifc-splitter.test.cjs");
   const manifest = fs.readFileSync(path.join(root, "scripts/ci-unit-tests.mjs"), "utf8");
-  assert.ok(manifest.includes('"test:ifc-splitter"'), "CI manifest must run this suite");
+  assert.ok(isWired("test:ifc-splitter"), "CI manifest must run this suite");
 });
 
 Promise.all(jobs).then(() => {

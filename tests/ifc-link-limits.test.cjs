@@ -25,6 +25,7 @@
 const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
+const { isWired } = require("../scripts/ci-battery-rules.cjs");
 
 const ROOT = path.resolve(__dirname, "..");
 let passed = 0;
@@ -38,7 +39,6 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 const importer = read("src/features/importer.ts");
 const guard = read("src/core/file-guard.ts");
 const pkg = JSON.parse(read("package.json"));
-const ci = read("scripts/ci-unit-tests.mjs");
 
 console.log("\nA. default limits — 2500 MB settings gate, 8192 MB acceptance bound (reconciled on rebase)");
 test("A1 browserSafeMaxMB default is 2500 and unsafe large IFC is on by default (acceptance bound stays 8192)", () => {
@@ -220,7 +220,7 @@ test("F4 loaded models are registered with the streaming memory budget", () => {
 console.log("\nE. CI registration");
 test("E1 suite registered in package.json and battery", () => {
   assert.ok(pkg.scripts["test:ifc-link-limits"] === "node tests/ifc-link-limits.test.cjs", "package.json script");
-  assert.ok(ci.includes('"test:ifc-link-limits"'), "battery entry");
+  assert.ok(isWired("test:ifc-link-limits"), "battery entry");
 });
 
 console.log("\nG. a part that fails is retried smaller instead of failing the import");

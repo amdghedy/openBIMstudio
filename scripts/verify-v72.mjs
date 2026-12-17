@@ -7,6 +7,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import rules from "./ci-battery-rules.cjs";
+const { isWired } = rules;
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 let pass = 0;
@@ -113,8 +115,8 @@ check("package.json: test:v72 script", () => has(/"test:v72":\s*"node tests\/v72
 check("package.json: verify:v72 script", () => has(/"verify:v72":\s*"node scripts\/verify-v72\.mjs"/, "package.json"));
 // Forward-compatible (v71/v70 convention): any 0.72+ or 0.8x/0.9x version passes.
 check("package.json: version >= 0.72 (forward-compatible)", () => has(/"version":\s*"0\.(7[2-9]|[89]\d|\d{3})\.\d+"/, "package.json"));
-check("CI: batched runner includes test:v72", () => has(/test:v72/, "scripts/ci-unit-tests.mjs"));
-check("CI: batched runner includes verify:v72", () => has(/verify:v72/, "scripts/ci-unit-tests.mjs"));
+check("CI: batched runner includes test:v72", () => { if (!isWired("test:v72")) throw new Error("the battery does not run test:v72"); });
+check("CI: batched runner includes verify:v72", () => { if (!isWired("verify:v72")) throw new Error("the battery does not run verify:v72"); });
 check("docs: NAVIGATION_V72.md exists", () => has(/ViewCube|NavigationController/, "docs/NAVIGATION_V72.md"));
 check("docs: acceptance criteria mapped", () => has(/Acceptance|acceptance/, "docs/NAVIGATION_V72.md"));
 check("README documents navigation", () => has(/ViewCube/i, "README.md"));
