@@ -189,6 +189,13 @@ export function enrichEngineIdentity(
  * unavailable (dev server without the wasm, offline), so callers can fall
  * back to the legacy readers instead of failing.
  */
+/**
+ * Above this engine heap, a read gives the instance back instead of keeping it
+ * warm (#868). 256 MB is far above every fixture and far below the 704 MB a
+ * 16 MB DWG takes, so ordinary drawings keep the cached engine.
+ */
+const ENGINE_RELEASE_BYTES = 256 * 1024 * 1024;
+
 export async function loadAcadEngine(): Promise<AcadInstance | null> {
   if (!instancePromise) {
     instancePromise = (async () => {
@@ -253,6 +260,23 @@ async function instantiateEngine(bytes: ArrayBuffer | null): Promise<AcadInstanc
  * already has (Node regression tests read the artifact from disk — the
  * browser path fetches it from /cad-engine/).
  */
+/**
+ * Let go of the engine instance so its linear memory can be reclaimed (#868).
+ *
+ * A DWG read grows the wasm heap to the size of the file it parsed and wasm
+ * memory never shrinks: on a 16 MB drawing the heap is 704 MB, and it stayed
+ * resident while the JS side built the document, which is where the tab ran out.
+ * Dropping the instance after the read hands that memory back; the next read
+ * re-instantiates (about a second) exactly once, because the cache is rebuilt
+ * lazily on the next loadAcadEngine.
+ *
+ * Callers must already hold what they need from the instance: a released
+ * instance is not usable, and the buffers it allocated go with it.
+ */
+export function releaseAcadEngine(): void {
+  instancePromise = null;
+}
+
 export async function setAcadEngineForTests(bytes: ArrayBuffer): Promise<boolean> {
   try {
     const { instance } = await WebAssembly.instantiate(bytes, {});
@@ -379,17 +403,53 @@ export async function parseWithAcadEngine(
   fileName: string,
   opts: { nativeBlocks?: boolean } = {},
 ): Promise<AcadParseResult | null> {
-  const inst = await loadAcadEngine();
-  if (!inst) return null;
-  const ex = inst.exports;
-  let ptr = 0;
-  let resPtr = 0;
+  // The read runs in its own scope so the engine instance is out of reach as soon
+  // as the frame is decoded: wasm memory never shrinks, and on a 16 MB drawing
+  // that heap is 704 MB (#868). Only the decoded frame leaves this block, so a
+  // big read can hand the instance back before the document is built instead of
+  // holding both at once.
+  let read: { frame: string; engineBytes: number } | null = null;
   try {
-    ptr = ex.obim_alloc(bytes.length);
-    if (!ptr) throw new Error("engine scratch alloc failed");
-    new Uint8Array(ex.memory.buffer, ptr, bytes.length).set(bytes);
-    resPtr = ex.obim_read(ptr, bytes.length);
-    const json = JSON.parse(readFrame(inst, resPtr)) as Any;
+    read = await (async () => {
+      const inst = await loadAcadEngine();
+      if (!inst) return null;
+      const ex = inst.exports;
+      let ptr = 0;
+      let resPtr = 0;
+      try {
+        ptr = ex.obim_alloc(bytes.length);
+        if (!ptr) throw new Error("engine scratch alloc failed");
+        new Uint8Array(ex.memory.buffer, ptr, bytes.length).set(bytes);
+        resPtr = ex.obim_read(ptr, bytes.length);
+        return { frame: readFrame(inst, resPtr), engineBytes: ex.memory.buffer.byteLength };
+      } finally {
+        try {
+          if (resPtr) ex.obim_free(resPtr, 4 + new DataView(ex.memory.buffer).getUint32(resPtr, true));
+          if (ptr) ex.obim_free(ptr, bytes.length);
+        } catch {
+          /* memory may have grown; frees are best-effort */
+        }
+      }
+    })();
+  } catch (e) {
+    // A wasm trap (panic=abort) or a failed instantiation: drop the instance,
+    // which may still hold the failed read's heap (#868).
+    releaseAcadEngine();
+    console.warn("[acad-engine] read failed:", e);
+    return {
+      doc: { layers: [], entities: [] },
+      summary: `${fileName}: the acadrust engine hit an unexpected failure (${e instanceof Error ? e.message : String(e)})`,
+      version: "",
+      entityCount: 0,
+      format: "dwg",
+      stats: null,
+    };
+  }
+  if (!read) return null;
+  if (read.engineBytes > ENGINE_RELEASE_BYTES) releaseAcadEngine();
+  try {
+    const json = JSON.parse(read.frame) as Any;
+    read = null;
     if (!json || json.ok !== true) {
       const err = String(json?.error ?? "unknown engine failure");
       return {
@@ -418,8 +478,8 @@ export async function parseWithAcadEngine(
       stats,
     };
   } catch (e) {
-    // A wasm trap (panic=abort) or malformed envelope — degrade, don't crash.
-    console.warn("[acad-engine] read failed:", e);
+    // The engine read itself succeeded; a failure here is ours (mapping).
+    console.warn("[acad-engine] document mapping failed:", e);
     return {
       doc: { layers: [], entities: [] },
       summary: `${fileName}: the acadrust engine hit an unexpected failure (${e instanceof Error ? e.message : String(e)})`,
@@ -428,13 +488,6 @@ export async function parseWithAcadEngine(
       format: "dwg",
       stats: null,
     };
-  } finally {
-    try {
-      if (resPtr) ex.obim_free(resPtr, 4 + new DataView(ex.memory.buffer).getUint32(resPtr, true));
-      if (ptr) ex.obim_free(ptr, bytes.length);
-    } catch {
-      /* memory may have grown; frees are best-effort */
-    }
   }
 }
 
