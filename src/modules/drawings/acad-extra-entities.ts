@@ -8,6 +8,7 @@
  * styles ignored; tables past the 50x50 editable cap stay loose grid + cell text).
  */
 import type { DxfEntity, DxfPoint } from "./dxf-types";
+import { cleanText } from "./mtext";
 import { MAX_TABLE_COLS, MAX_TABLE_ROWS, normalizeTable } from "./cad-table";
 
 type Any = Record<string, any>;
@@ -82,7 +83,11 @@ export function convertMleader(e: Any, c: Any, x: ExtraCtx): DxfEntity[] {
     const ring = arrowRing(tip, dir, arrowSize);
     out.push({ ...c, type: "LWPOLYLINE", points: ring, closed: true, hatch: { solid: true, loops: [ring] } } as DxfEntity);
   }
-  const text = x.clean(String(e.text ?? ""));
+  // A multileader's text is MTEXT: it arrives with formatting runs
+  // ({\fTimes New Roman|b0|i0|c0|p18;PK-1 to ...) and x.clean only turns \P into
+  // a space, so the bubble used to show the codes instead of the note. cleanText
+  // is the same MTEXT-to-plain path the DXF reader uses.
+  const text = cleanText(String(e.text ?? ""));
   if (text.trim()) {
     out.push({
       ...c, type: "TEXT", position: x.pt(e.textLocation ?? e.contentBase),

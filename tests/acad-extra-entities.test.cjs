@@ -16,7 +16,7 @@ t("MLEADER: leader lines, the arrowhead and the text all survive", () => {
   assert.strictEqual(r[1].closed, true);
   assert.deepStrictEqual(r[1].points[0], { x: 0, y: 0, z: 0 }, "the tip sits on the arrow end of the leader");
   assert.ok(r[1].hatch && r[1].hatch.solid, "the arrowhead is a solid triangle");
-  assert.strictEqual(r[2].type, "TEXT"); assert.strictEqual(r[2].value, "Door D1 fire"); assert.strictEqual(r[2].height, 3);
+  assert.strictEqual(r[2].type, "TEXT"); assert.strictEqual(r[2].value, "Door D1\nfire", "a \\P is a line break, not a space"); assert.strictEqual(r[2].height, 3);
 });
 t("MLEADER: the arrowhead is sized from the text height when no style says otherwise", () => {
   const r = X.convertMleader({ text: "A", textLocation: [10, 0, 0], textHeight: 4, lines: [[[0, 0, 0], [10, 0, 0]]] }, c, cx);
@@ -33,6 +33,15 @@ t("MLEADER: one arrowhead per leader root, and none when the arrow is off", () =
   assert.strictEqual(two.filter((e) => e.closed && e.hatch).length, 2, "two roots, two arrows");
   const off = X.convertMleader({ text: "A", textLocation: [0, 0, 0], textHeight: 2.5, arrowEnabled: false, lines: [[[0, 0, 0], [5, 0, 0]]] }, c, cx);
   assert.strictEqual(off.filter((e) => e.closed && e.hatch).length, 0, "arrowEnabled false draws no arrow");
+});
+t("MLEADER: MTEXT formatting codes are stripped from the note", () => {
+  // The engine hands a multileader text over as MTEXT markup, which is what his
+  // reflected ceiling plan carries: the bubble used to show the codes.
+  const r = X.convertMleader({ text: "{\\fTimes New Roman|b0|i0|c0|p18;PK-1 to raise an RFI\\PSecond line}", textLocation: [0, 0, 0], textHeight: 2.5, lines: [[[0, 0, 0], [5, 0, 0]]] }, c, cx);
+  const text = r.find((e) => e.type === "TEXT");
+  assert.ok(text, "the note is still placed");
+  assert.strictEqual(text.value, "PK-1 to raise an RFI\nSecond line");
+  assert.ok(!/\\f|\\C\\d|\{\}/.test(text.value), `no formatting left: ${text.value}`);
 });
 t("MLEADER: text-only and empty cases", () => {
   assert.strictEqual(X.convertMleader({ text: "A", textLocation: [1, 1, 0], lines: [] }, c, cx).length, 1);
