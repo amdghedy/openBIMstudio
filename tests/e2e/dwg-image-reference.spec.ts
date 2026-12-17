@@ -142,3 +142,57 @@ test('opened from the home screen: the reference is listed, the raster binds and
 
   expect(errors, `page errors: ${errors.join('\n')}`).toEqual([]);
 });
+
+/**
+ * A reference whose path did not resolve is still a reference.
+ *
+ * IMAGELIST used to drop any IMAGE whose path the reader could not resolve, so
+ * a drawing that plainly showed an image answered "this drawing references no
+ * raster images". That sends the user looking for a file that is not the
+ * problem. The reference is now listed, with how many have no resolved path.
+ */
+test('an image reference with no resolved path is listed, not denied', async ({ page }) => {
+  test.setTimeout(180000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String((e as Error).stack || '')));
+
+  // An IMAGE whose IMAGEDEF handle points at nothing: placement present, path
+  // absent, which is what a drawing from another machine often looks like.
+  const D = (...p: Array<string | number>) => p.map(String).join('\n') + '\n';
+  const dxf = D(
+    0, 'SECTION', 2, 'ENTITIES',
+    0, 'IMAGE', 8, '0',
+    10, 0, 20, 0, 30, 0,
+    11, 1, 21, 0, 31, 0,
+    12, 0, 22, 1, 32, 0,
+    13, 100, 23, 75, 340, 'DEAD',
+    0, 'ENDSEC', 0, 'EOF',
+  );
+
+  await page.goto('/');
+  await page.locator('html[data-obs-home="ready"]').waitFor({ timeout: 45000 });
+  await page.locator('.obs-workspace-card[data-workspace="authoring"]').click();
+  await page.waitForFunction(() => !!(window as any).__OBS_CTX__?.features, null, { timeout: 90000 });
+
+  const ribbon = page.locator('.obs-ribbon');
+  await ribbon.getByRole('button', { name: 'File', exact: true }).click();
+  await ribbon.getByRole('button', { name: 'New Drawing', exact: true }).first().click();
+  await page.locator('[data-r=cmd]').first().waitFor({ timeout: 60000 });
+  await page.waitForTimeout(1200);
+
+  await page.locator('[data-r=importfile]').first().setInputFiles({ name: 'unresolved.dxf', mimeType: 'text/plain', buffer: Buffer.from(dxf, 'utf8') });
+  await page.waitForFunction(
+    () => /unresolved\.dxf/.test(document.querySelector('#obs-cad-shell')?.innerText || ''),
+    null,
+    { timeout: 60000 },
+  );
+
+  await run(page, 'IMAGELIST');
+  const listed = await shellText(page);
+  expect(listed, `IMAGELIST must not deny a reference it cannot resolve: ${listed}`).not.toMatch(/references no raster images/);
+  expect(listed, `IMAGELIST output: ${listed}`).toMatch(/IMAGELIST: 1 image reference/);
+  expect(listed, `the unresolved reference is named as such: ${listed}`).toMatch(/1 with no resolved path/);
+  expect(listed, `and the way to supply it is offered: ${listed}`).toMatch(/IMAGEATTACH|IMAGEFOLDER/);
+
+  expect(errors, `page errors: ${errors.join('\n')}`).toEqual([]);
+});
