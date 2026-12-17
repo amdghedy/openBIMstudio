@@ -167,7 +167,7 @@ import {
   renderAppearanceEditor, openLinetypeManager, openTextStyleManager, placeText, placeMText, editLayerProperty, openLineweightDialog,
   matchProperties, newObjectProps, lineweightPx, setCurrentColor, setCurrentLineType, setCurrentLineweight, getCurrentDrawingProps, type CadStyleApi,
 } from "./cad-style-ui";
-import { lineweightLabel } from "../modules/drawings/cad-styles";
+import { LINEWEIGHTS_MM, lineweightLabel } from "../modules/drawings/cad-styles";
 import { readDwgPreview, type DwgPreviewImage } from "../modules/drawings/dwg-preview";
 import {
   grayscaleChannel,
@@ -9528,7 +9528,17 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (m.length != null) rows.push(row("Length", fmt(m.length)));
     if (m.angle != null) rows.push(row("Angle", m.angle.toFixed(2) + "°"));
     if (m.area != null) rows.push(row("Area", fmt(m.area, 2)));
-    rows.push(row("Lineweight", lineweightLabel(e.lineweight ?? layerOf(e.layer)?.lineweight)));
+    // Lineweight is editable here, not just reported: AutoCAD's palette sets a
+    // per-object weight from the same list the LWEIGHT dialog shows. ByLayer
+    // keeps the object inheriting, which is what it did before.
+    rows.push(
+      `<tr><td>Lineweight</td><td><select data-props-lw style="max-width:150px">` +
+        `<option value=""${e.lineweight == null ? " selected" : ""}>ByLayer</option>` +
+        LINEWEIGHTS_MM.map((w) => `<option value="${w}"${e.lineweight === w ? " selected" : ""}>${lineweightLabel(w)}</option>`).join("") +
+        `</select>` +
+        `<span style="margin-inline-start:6px;color:#9aa4b2">${escapeHtml(e.lineweight == null ? `from layer (${lineweightLabel(layerOf(e.layer)?.lineweight)})` : "object")}</span>` +
+        `</td></tr>`,
+    );
     propsEl.innerHTML = `<table>${rows.join("")}</table>`;
     // A16: layer change for the single selected object (undoable).
     propsEl.querySelector<HTMLSelectElement>("[data-props-layer]")?.addEventListener("change", (ev) => {
@@ -9536,6 +9546,24 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const cur = ents[selected];
       if (!cur || !v || v === cur.layer) return;
       commitModify([cur], [{ ...cur, layer: v }]);
+      showProps();
+      draw();
+    });
+    // Per-object lineweight for the single selected object (undoable).
+    propsEl.querySelector<HTMLSelectElement>("[data-props-lw]")?.addEventListener("change", (ev) => {
+      const v = (ev.target as HTMLSelectElement).value;
+      const cur = ents[selected];
+      if (!cur) return;
+      if (v === "") {
+        if (cur.lineweight == null) { showProps(); return; }
+        const next = { ...cur } as DxfEntity;
+        delete (next as { lineweight?: number }).lineweight;
+        commitModify([cur], [next]);
+      } else {
+        const mm = Number(v);
+        if (!Number.isFinite(mm) || cur.lineweight === mm) { showProps(); return; }
+        commitModify([cur], [{ ...cur, lineweight: mm } as DxfEntity]);
+      }
       showProps();
       draw();
     });
