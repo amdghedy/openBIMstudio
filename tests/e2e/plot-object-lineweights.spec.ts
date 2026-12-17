@@ -62,10 +62,11 @@ test('the Plot dialog carries the object lineweights box and remembers it', asyn
   expect(second!.checked, 'the unchecked choice was remembered').toBe(false);
 
   // Put it back, so the setting this test leaves behind is the shipped default.
+  // The box is persisted by plotting, not by Cancel, so plot with it checked.
   await page.locator('[data-p=objlw]').check();
   await page.waitForTimeout(150);
-  await page.locator('[data-p=cancel]').click();
-  await page.waitForTimeout(300);
+  await page.locator('[data-p=vector]').click();
+  await page.waitForTimeout(1500);
   await openDialog();
   const third = await box();
   expect(third!.checked, 'and checking it again round-trips').toBe(true);
