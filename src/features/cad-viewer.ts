@@ -3888,7 +3888,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       if (box.minX <= box.maxX && box.minY <= box.maxY) {
         c.lineWidth = Math.max(0.6, lw * 0.6);
         c.setLineDash([]);
-        const maxLines = Math.min(M.HATCH_MAX_SEGMENTS, hatchLineBudget);
+        // This hatch's share of the render: proportional to the screen area it
+        // covers, and never more than what is left of the frame budget. A single
+        // enormous hatch cannot take the whole allowance and thin the rest.
+        const areaPx = Math.max(0, box.maxX - box.minX) * Math.max(0, box.maxY - box.minY) * v.scale * v.scale;
+        const maxLines = Math.min(M.hatchLineBudget(areaPx), hatchLineBudget);
         const spanPx = Math.hypot(box.maxX - box.minX, box.maxY - box.minY) * v.scale;
         const stride = M.hatchLineStride(spanPx, spacingPx, maxLines);
         const segs: Array<[number, number, number, number]> = pfams.length
