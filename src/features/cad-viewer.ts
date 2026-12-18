@@ -3710,6 +3710,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
             c.beginPath();
             c.rect(p0.x, p0.y, pu.x - p0.x, pu.y - p0.y);
             c.transform(pu.x - p0.x, pu.y - p0.y, pv.x - p0.x, pv.y - p0.y, p0.x, p0.y);
+            // World y runs up the sheet and a bitmap's first row is its top, so
+            // the picture is flipped inside the frame before it is drawn;
+            // without this the embedded picture lands upside down.
+            c.translate(0, e.pixelSize.h);
+            c.scale(1, -1);
             c.drawImage(bitmap.canvas, 0, 0, e.pixelSize.w, e.pixelSize.h);
             c.restore();
             break;
