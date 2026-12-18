@@ -31,7 +31,7 @@ test('named views work by button and by command line', async ({ page }) => {
   const cmd = page.locator('[data-r=cmd]');
 
   // ── the button path, no typing ──
-  await page.locator('[data-s="views"]').first().click();
+  await page.locator('[data-r="views-open"]').first().click();
   await page.waitForTimeout(400);
   await page.locator('[data-vname]').fill('ButtonView');
   await page.locator('[data-vsave]').click();
@@ -92,7 +92,7 @@ test('named views work by button and by command line', async ({ page }) => {
   await page.waitForTimeout(700);
   const changed = await settle();
   const zoomChanged = await zoomPct();
-  await page.locator('[data-s="views"]').first().click();
+  await page.locator('[data-r="views-open"]').first().click();
   await page.waitForTimeout(400);
   const rows = await page.locator('[data-vr]').count();
   await page.locator('[data-vr="ButtonView"]').first().click();

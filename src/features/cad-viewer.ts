@@ -1768,7 +1768,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     <div class="side">
       <h4>
         <span>Layers</span>
-        <button data-r="open-layer-mgr" style="padding:1px 6px;font-size:10px;text-transform:none">Manager (LA)</button>
+        <span style="display:flex;gap:4px">
+          <button data-r="views-open" style="padding:1px 6px;font-size:10px;text-transform:none" title="Named Views (VIEW) - the views this drawing stores and the ones you saved; pick one to restore, or save where you are">Views</button>
+          <button data-r="open-layer-mgr" style="padding:1px 6px;font-size:10px;text-transform:none">Manager (LA)</button>
+        </span>
       </h4>
       <div style="padding:6px 8px 0"><input data-r="lf" placeholder="Filter layers…" style="width:100%;box-sizing:border-box"></div>
       <div style="display:flex;gap:4px;padding:6px 8px">
@@ -13863,7 +13866,6 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       <button class="obs-status-btn ${dynOn ? "active" : ""}" data-s="dyn" title="Dynamic Input (F12)">DYN</button>
       <button class="obs-status-btn ${lwtOn ? "active" : ""}" data-s="lwt" title="Lineweight display (LWDISPLAY)">LWT</button>
       <button class="obs-status-btn" data-s="lwsettings" style="white-space:nowrap" title="Lineweight Settings (LWEIGHT) - CELWEIGHT, LWDISPLAY, LWDEFAULT, LWUNITS">LW ⚙</button>
-      <button class="obs-status-btn" data-s="views" style="white-space:nowrap" title="Named Views (VIEW) - the views this drawing stores and the ones you saved; pick one to restore, or save where you are">VIEWS</button>
       <button class="obs-status-btn" data-s="anno" title="Annotation scale (CANNOSCALE) — text, leaders and dimension arrowheads render at this scale; click to cycle 1:1 → 1:2 → 1:5 → 1:10 → 1:20 → 1:50 → 1:100">${Ann.formatAnnoScale(annoScale)}</button>
       <button class="obs-status-btn ${quick ? "active" : ""}" data-s="quick" title="Quick Measure">QUICK</button>
       <span data-s="quick-readout" style="display:${quick ? "inline-flex" : "none"};max-width:360px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#a7f3d0;font-size:10px">${escapeHtml(quickMeasureText(c))}</span>
@@ -13928,7 +13930,6 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       draw();
     });
     statusEl.querySelector("[data-s=lwsettings]")?.addEventListener("click", () => openLineweightDialog(styleApi));
-    statusEl.querySelector("[data-s=views]")?.addEventListener("click", () => openViewsDialog());
     // 2D-30: per-button listener (fresh element each re-render, like the
     // other aid buttons — NOT the delegated statusEl listener, which
     // re-attaches on every updateStatus and would advance the cycle once
@@ -17399,6 +17400,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       }
     }
   });
+
+  root.querySelector("[data-r=views-open]")?.addEventListener("click", () => openViewsDialog());
 
   root.querySelector("[data-r=cmdrun]")?.addEventListener("click", () => {
     executeDrawingCommand(cmdInput.value);
