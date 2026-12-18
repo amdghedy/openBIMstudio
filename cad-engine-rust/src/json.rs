@@ -548,6 +548,32 @@ fn write_entity(w: &mut W, e: &EntityType) {
             w.kv_str("file", &x.file_path);
             w.end_obj();
         }
+        EntityType::Ole2Frame(x) => {
+            w.begin_obj();
+            w.kv_str("type", "OLE2FRAME");
+            write_common(w, &x.common);
+            w.kv_point("upperLeft", &x.upper_left_corner);
+            w.kv_point("lowerRight", &x.lower_right_corner);
+            w.kv_str("sourceApplication", &x.source_application);
+            w.kv_bool("paperSpace", x.is_paper_space);
+            // The cached picture is classified, never emitted: the kind and its
+            // size decide how the frame is drawn, and the bytes are the
+            // drawing's own private content.
+            if let Some(p) = acadrust::entities::extract_presentation(
+                &acadrust::compound_file::BinaryRecord::join(&x.storage.leading_records),
+            ) {
+                use acadrust::entities::OlePresentation as P;
+                let (kind, len) = match &p {
+                    P::Raster(b) => ("raster", b.len()),
+                    P::Dib(b) => ("dib", b.len()),
+                    P::Emf(b) => ("emf", b.len()),
+                    P::Wmf(b) => ("wmf", b.len()),
+                };
+                w.kv_str("presentation", kind);
+                w.kv_int("presentationBytes", len as i64);
+            }
+            w.end_obj();
+        }
         EntityType::Shape(x) => {
             w.begin_obj();
             w.kv_str("type", "SHAPE");
