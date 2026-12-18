@@ -555,6 +555,9 @@ fn write_entity(w: &mut W, e: &EntityType) {
             w.kv_point("upperLeft", &x.upper_left_corner);
             w.kv_point("lowerRight", &x.lower_right_corner);
             w.kv_str("sourceApplication", &x.source_application);
+            // The DWG handle, so a frame can be matched to what a reference
+            // viewer reports for the same object.
+            w.kv_int("handle", x.common.handle.value() as i64);
             w.kv_bool("paperSpace", x.is_paper_space);
             // The cached picture is classified, never emitted: the kind and its
             // size decide how the frame is drawn, and the bytes are the
