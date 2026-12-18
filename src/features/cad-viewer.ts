@@ -19660,6 +19660,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       pushView();
       view = { ...v, w: view.w, h: view.h };
       draw();
+      updateStatus();
       logCmd(`VIEW: restored "${name}".`);
       closeOverlay();
     };
@@ -19695,6 +19696,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       pushView();
       view = { ...v, w: view.w, h: view.h };
       draw();
+      updateStatus();
       logCmd(`VIEW: restored "${k}".`);
     });
   }
@@ -19726,6 +19728,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         pushView();
         view = { ...saved[1], w: view.w, h: view.h };
         draw();
+        updateStatus();
         logCmd(`VIEW: restored "${saved[0]}".`);
         return;
       }
