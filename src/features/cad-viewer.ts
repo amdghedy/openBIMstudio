@@ -2290,7 +2290,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           })
           .join(", ")}) - carried by the drawing, no file to supply`
       : "";
-    const unresolved = list.length - named.length;
+    const unresolved = list.filter((q) => q.unresolved).length;
     const missing = named.filter((q) => !q.supplied).length;
     const parts = named.map((q) => `${q.file}${q.supplied ? " (supplied)" : " (missing)"}`);
     if (unresolved) parts.push(`${unresolved} with no resolved path (the drawing references an image but not which file)`);
@@ -9559,7 +9559,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     const show = force || list.length > 0;
     imagesEl.style.display = show ? "" : "none";
     imagesHeadEl.style.display = show ? "flex" : "none";
-    const named = list.filter((q) => !q.unresolved);
+    // The "supplied" count is about files the user can supply; an embedded
+    // picture is carried by the drawing and has no file to supply.
+    const named = list.filter((q) => !q.unresolved && !q.embedded);
     const supplied = named.filter((q) => q.supplied).length;
     const rows: string[] = [];
     if (!list.length) {
@@ -9575,8 +9577,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       // which, rather than rounding a supplied file down to "0 MB".
       const size = (n: number) => (n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`);
       rows.push(
-        `<div style="padding:2px 8px;color:#9aa4b2">${supplied} of ${named.length} supplied${
-          list.length > named.length ? ` · ${list.length - named.length} with no resolved path` : ""
+        `<div style="padding:2px 8px;color:#9aa4b2">${named.length ? `${supplied} of ${named.length} supplied` : `${list.length} embedded picture${list.length === 1 ? "" : "s"}`}${
+          list.some((q) => q.unresolved) ? ` · ${list.filter((q) => q.unresolved).length} with no resolved path` : ""
         }${suppliedBytes ? ` · ${size(suppliedBytes)} of ${size(MAX_DRAWING_BYTES)} kept` : ""}</div>`,
       );
       for (const q of list) {
