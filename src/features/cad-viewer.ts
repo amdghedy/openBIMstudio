@@ -2239,10 +2239,17 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   }
 
   /** Every raster the drawing points at, with whether its pixels are available. */
-  function drawingImages(): Array<{ file: string; supplied: boolean; unresolved: boolean }> {
-    const out: Array<{ file: string; supplied: boolean; unresolved: boolean }> = [];
+  function drawingImages(): Array<{ file: string; supplied: boolean; unresolved: boolean; embedded?: string }> {
+    const out: Array<{ file: string; supplied: boolean; unresolved: boolean; embedded?: string }> = [];
     for (const e of ents) {
       if (e.type !== "IMAGE") continue;
+      // An embedded picture (an OLE frame) has no file to supply: it travels
+      // inside the drawing. Counting it as a reference with no resolved path
+      // made IMAGELIST offer IMAGEATTACH for a picture that is already here.
+      if (e.embedded) {
+        if (!out.some((q) => q.embedded === e.embedded)) out.push({ file: "", supplied: false, unresolved: false, embedded: e.embedded });
+        continue;
+      }
       const file = (e.file ?? "").trim();
       // A reference whose path did not resolve is still a reference. Skipping it
       // made IMAGELIST answer "this drawing references no raster images" while
@@ -2260,13 +2267,18 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   function listImages(): void {
     const list = drawingImages();
     if (!list.length) { logCmd("IMAGELIST: this drawing references no raster images."); return; }
-    const named = list.filter((q) => !q.unresolved);
+    const embedded = list.filter((q) => q.embedded);
+    const named = list.filter((q) => !q.unresolved && !q.embedded);
+    const embeddedNote = embedded.length
+      ? `${embedded.length} embedded picture kind${embedded.length === 1 ? "" : "s"} inside the drawing (${embedded.map((q) => q.embedded).join(", ")}) - carried by the drawing, no file to supply`
+      : "";
     const unresolved = list.length - named.length;
     const missing = named.filter((q) => !q.supplied).length;
     const parts = named.map((q) => `${q.file}${q.supplied ? " (supplied)" : " (missing)"}`);
     if (unresolved) parts.push(`${unresolved} with no resolved path (the drawing references an image but not which file)`);
     logCmd(
-      `IMAGELIST: ${list.length} image reference${list.length === 1 ? "" : "s"} - ${parts.join(", ")}.` +
+      `IMAGELIST: ${named.length + unresolved} image reference${named.length + unresolved === 1 ? "" : "s"} - ${parts.join(", ")}.` +
+      (embeddedNote ? ` ${embeddedNote}.` : "") +
       (missing || unresolved ? " IMAGEATTACH supplies one file, IMAGEFOLDER supplies the folder it sits in." : ""),
     );
   }

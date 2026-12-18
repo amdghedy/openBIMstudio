@@ -212,6 +212,15 @@ export type DxfEntity =
       worldH: number;
       /** The raster file the drawing points at, as written in the file. */
       file?: string;
+      /**
+       * Set when the picture is embedded in the drawing itself (an OLE frame)
+       * instead of referenced by a path. The bytes stay in the file: the frame
+       * carries only the kind of picture and its size, so nothing here can be
+       * supplied or resolved from disk.
+       */
+      embedded?: "wmf" | "emf" | "raster" | "dib" | "unknown";
+      /** Size of the embedded picture in bytes, for the drawing's own report. */
+      embeddedBytes?: number;
       /** Visible region in world coordinates when the image is clipped. */
       clip?: DxfPoint[];
     })

@@ -898,6 +898,38 @@ function convertEntity(e: Any, cx: Ctx, depth: number, insertLayer: string | nul
       return convertPolyface(e, c, extraCtx(cx));
     case "HELIX":
       return convertHelix(e, c, extraCtx(cx));
+    case "OLE2FRAME": {
+      // An OLE frame is a picture embedded in the drawing (a pasted logo, a
+      // pasted table), not a reference to a file on disk. The engine classifies
+      // the cached picture and reports the frame's own box; the bytes are never
+      // carried out, so the frame is drawn from its box and never resolved from
+      // a path. It becomes an IMAGE with `embedded` set so every existing
+      // placement, transform, hit-test and save path applies unchanged.
+      const ul = pt(e.upperLeft);
+      const lr = pt(e.lowerRight);
+      const w = Math.abs(lr.x - ul.x), h = Math.abs(lr.y - ul.y);
+      if (!(w > 0) || !(h > 0)) {
+        cx.skip("OLE2FRAME (no usable frame size)");
+        return [];
+      }
+      const kind = String(e.presentation ?? "");
+      const embedded = kind === "wmf" || kind === "emf" || kind === "raster" || kind === "dib" ? kind : "unknown";
+      const bytes = Number(e.presentationBytes ?? 0);
+      // One pixel step equals the whole frame, so worldW/worldH come out of the
+      // same u/v convention every other image uses.
+      return [{
+        ...c,
+        type: "IMAGE",
+        position: { x: Math.min(ul.x, lr.x), y: Math.min(ul.y, lr.y), z: ul.z },
+        u: { x: w, y: 0, z: 0 },
+        v: { x: 0, y: h, z: 0 },
+        pixelSize: { w: 1, h: 1 },
+        worldW: w,
+        worldH: h,
+        embedded,
+        ...(bytes > 0 ? { embeddedBytes: bytes } : {}),
+      }];
+    }
     case "ATTRIB_ATTACHED":
       return [];
     default:
