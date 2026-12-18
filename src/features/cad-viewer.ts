@@ -1768,7 +1768,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     <div class="side">
       <h4>
         <span>Layers</span>
-        <button data-r="open-layer-mgr" style="padding:1px 6px;font-size:10px;text-transform:none">Manager (LA)</button>
+        <span style="display:flex;gap:4px">
+          <button data-r="views-open" style="padding:1px 6px;font-size:10px;text-transform:none" title="Named Views (VIEW) - the views this drawing stores and the ones you saved; pick one to restore, or save where you are">Views</button>
+          <button data-r="open-layer-mgr" style="padding:1px 6px;font-size:10px;text-transform:none">Manager (LA)</button>
+        </span>
       </h4>
       <div style="padding:6px 8px 0"><input data-r="lf" placeholder="Filter layers…" style="width:100%;box-sizing:border-box"></div>
       <div style="display:flex;gap:4px;padding:6px 8px">
@@ -5915,6 +5918,15 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   let pendingYesNo: ((yes: boolean) => void) | null = null;
   /** DDEDIT / MLEADER: the next command-line entry is annotation text, not a command. */
   let pendingText: ((s: string) => void) | null = null;
+  /**
+   * A command that asked for an argument and is waiting for it (#901 finding).
+   *
+   * VIEW used to submit the moment you typed its name and pressed space, so the
+   * view name you typed next ran as a command of its own and was rejected. While
+   * this is set the command line belongs to that command: space types a space
+   * (view names may contain one), Enter hands the whole line back to it.
+   */
+  let pendingCmdArg: string | null = null;
   /** LAYISO snapshot — the hidden set before isolation (LAYUNISO restores it). */
   let preIsoHidden: string[] | null = null;
 
@@ -10531,7 +10543,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       ) +
       rg(
         "Saved Views",
-        rb("camera", "Save View", `data-a="vsave"`, "Save the current view under a name (VIEW S <name>)") +
+        rb("view", "Named Views…", `data-a="views"`, "Named Views: the views this drawing stores and the ones you saved — pick one to restore, or save where you are (VIEW)") +
+          rb("camera", "Save View", `data-a="vsave"`, "Save the current view under a name (VIEW S <name>)") +
           rb("view", "Restore", `data-a="vrestore"`, "Restore a saved view (VIEW R <name>)"),
         "",
         "",
@@ -10916,6 +10929,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           logCmd("Zoom previous.");
         } else logCmd("No previous view.");
       },
+      views: () => openViewsDialog(),
       vsave: () => saveNamedView(),
       vrestore: () => restoreNamedView(),
       ucsworld: () => {
@@ -17334,6 +17348,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
   cmdInput.addEventListener("keydown", (e) => {
     if (e.key === " " || e.code === "Space") {
+      // The command line belongs to the command that asked for an argument.
+      if (pendingCmdArg) return;
       if (isExactCadCommandToken(cmdInput.value)) {
         e.preventDefault();
         executeDrawingCommand(cmdInput.value);
@@ -17343,6 +17359,14 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (e.key === "Enter") {
       e.preventDefault();
       const v = cmdInput.value.trim();
+      if (pendingCmdArg) {
+        const cmd = pendingCmdArg;
+        pendingCmdArg = null;
+        cmdInput.value = "";
+        if (v) executeDrawingCommand(`${cmd} ${v}`);
+        else logCmd(`${cmd}: cancelled.`);
+        return;
+      }
       if (!v) {
         // DDEDIT / MLEADER: empty Enter = keep existing text / cancel, not repeat.
         if (pendingText) {
@@ -17376,6 +17400,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       }
     }
   });
+
+  root.querySelector("[data-r=views-open]")?.addEventListener("click", () => openViewsDialog());
 
   root.querySelector("[data-r=cmdrun]")?.addEventListener("click", () => {
     executeDrawingCommand(cmdInput.value);
@@ -19601,6 +19627,62 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     });
   }
 
+  /**
+   * Named Views dialog — the visible entry point for named views (#901 finding:
+   * they could be listed and restored by command but nothing in the workspace
+   * offered them). Lists what the drawing itself stores and what the user saved,
+   * restores on click, and saves the current view without typing a command.
+   */
+  function openViewsDialog(): void {
+    const saved = [...namedViews.keys()];
+    const fromFile = fileNamedViews().map((v) => v.name);
+    const row = (name: string, kind: "file" | "saved") =>
+      `<div style="display:flex;gap:8px;align-items:center;padding:3px 0">` +
+      `<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escapeHtml(name)}">${escapeHtml(name)}</span>` +
+      `<span style="color:#64748b;font-size:11px">${kind === "file" ? "in the drawing" : "saved here"}</span>` +
+      `<button data-vr="${escapeHtml(name)}" style="padding:2px 10px">Restore</button></div>`;
+    const body =
+      `<b style="font-size:15px;color:#38bdf8">Named Views</b>` +
+      `<div style="color:#94a3b8;font-size:12px;margin:4px 0 10px">A named view stores the place you were looking at, with its rotation, and brings it back.</div>` +
+      `<div style="font-size:12px;color:#cbd5e1;margin-bottom:4px">In this drawing</div>` +
+      (fromFile.length ? fromFile.map((n) => row(n, "file")).join("") : `<div style="color:#64748b;font-size:12px;padding:2px 0 8px">This drawing stores no named views.</div>`) +
+      `<div style="font-size:12px;color:#cbd5e1;margin:10px 0 4px">Saved here</div>` +
+      (saved.length ? saved.map((n) => row(n, "saved")).join("") : `<div style="color:#64748b;font-size:12px;padding:2px 0 8px">None yet.</div>`) +
+      `<div style="display:flex;gap:8px;align-items:center;margin-top:14px">` +
+      `<input data-vname placeholder="Name for the current view" style="flex:1;padding:4px 8px;background:#0c0e13;border:1px solid #334155;border-radius:4px;color:#f8fafc" />` +
+      `<button data-vsave style="padding:2px 10px">Save current view</button>` +
+      `<button data-vclose style="padding:2px 10px">Close</button></div>`;
+    const el = openOverlay(body);
+    const pick = (name: string, kind: "file" | "saved") => {
+      if (kind === "file") {
+        const v = fileNamedViews().find((q) => q.name === name);
+        if (v) { restoreFileNamedView(v); closeOverlay(); return; }
+      }
+      const v = namedViews.get(name);
+      if (!v) { logCmd(`VIEW: "${name}" not found.`); return; }
+      pushView();
+      view = { ...v, w: view.w, h: view.h };
+      draw();
+      updateStatus();
+      logCmd(`VIEW: restored "${name}".`);
+      closeOverlay();
+    };
+    for (const b of el.querySelectorAll<HTMLElement>("[data-vr]")) {
+      const name = b.getAttribute("data-vr") ?? "";
+      b.addEventListener("click", () => pick(name, fromFile.includes(name) ? "file" : "saved"));
+    }
+    el.querySelector("[data-vsave]")?.addEventListener("click", () => {
+      const inp = el.querySelector<HTMLInputElement>("[data-vname]");
+      const name = (inp?.value ?? "").trim();
+      if (!name) { inp?.focus(); return; }
+      namedViews.set(name, { ...view });
+      logCmd(`VIEW: saved "${name}".`);
+      closeOverlay();
+      openViewsDialog();
+    });
+    el.querySelector("[data-vclose]")?.addEventListener("click", () => closeOverlay());
+  }
+
   function restoreNamedView(): void {
     const names = [...namedViews.keys()];
     if (!names.length) {
@@ -19617,12 +19699,21 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       pushView();
       view = { ...v, w: view.w, h: view.h };
       draw();
+      updateStatus();
       logCmd(`VIEW: restored "${k}".`);
     });
   }
 
   function viewCommand(rest: string[]): void {
+    if (!rest.length) {
+      // Nothing typed after VIEW: take the next line as this command's
+      // argument rather than running it as a command of its own (#901 finding).
+      pendingCmdArg = "VIEW";
+      logCmd("VIEW: enter a view name to restore, S <name> to save the current view, or L to pick from a list.");
+      return;
+    }
     const sub = (rest[0] ?? "").toUpperCase();
+    if (sub === "L" || sub === "LIST") { openViewsDialog(); return; }
     const k = rest.slice(1).join(" ").trim();
     // A name the file itself defines ("VIEW <name>") restores the drawing's own
     // named view; VIEW S / VIEW R keep their existing meaning for saved views.
@@ -19633,6 +19724,17 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (!k && sub && !["S", "SAVE", "R", "RESTORE"].includes(sub)) {
       const fileView = fileNamedViews().find((v) => v.name.toUpperCase() === sub);
       if (fileView) { restoreFileNamedView(fileView); return; }
+      // A view you saved yourself answers to its bare name too, the way the
+      // drawing's own views do: VIEW <name> restores either kind (#901 finding).
+      const saved = [...namedViews.entries()].find(([n]) => n.toUpperCase() === sub);
+      if (saved) {
+        pushView();
+        view = { ...saved[1], w: view.w, h: view.h };
+        draw();
+        updateStatus();
+        logCmd(`VIEW: restored "${saved[0]}".`);
+        return;
+      }
     }
     if (sub === "S" || sub === "SAVE") {
       if (k) {
