@@ -43,6 +43,21 @@ t("closing a document releases its payload and its decoded bitmaps", () => {
   assert.strictEqual(R.embeddedPictureBytes("d1"), 0);
 });
 
+t("without secure hashing there is no verifiable digest, and a session key is not one", () => {
+  const saved = globalThis.crypto;
+  try {
+    Object.defineProperty(globalThis, "crypto", { value: {}, configurable: true });
+    return R.sourceDigest(new Uint8Array([1, 2, 3])).then((d) => {
+      assert.strictEqual(d, null, "no SubtleCrypto means no digest, not a weaker one");
+      const key = R.sessionOnlyKey();
+      assert.strictEqual(R.isVerifiableDigest(key), false, "a session key must never reattach a persisted source");
+      assert.strictEqual(R.isVerifiableDigest("sha256:abc"), true);
+    });
+  } finally {
+    Object.defineProperty(globalThis, "crypto", { value: saved, configurable: true });
+  }
+});
+
 t("the digest changes when the bytes change", async () => {
   const a = await R.sourceDigest(new Uint8Array([1, 2, 3]));
   const b = await R.sourceDigest(new Uint8Array([1, 2, 4]));
@@ -57,4 +72,23 @@ Promise.resolve().then(async () => {
   catch (e) { fail++; console.log("  FAIL digest: " + e.message); }
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
+});
+
+t("each reason an embedded frame is not on screen is a different state", () => {
+  const bytes = new Uint8Array([9, 9, 9]);
+  R.registerEmbeddedPictures("sha256:one", new Map([["24da2", { kind: "wmf", bytes }]]));
+  assert.strictEqual(R.embeddedFrameState("sha256:one", "24da2", "wmf"), "ready", "held but not decoded yet");
+  R.rememberDecodedPicture("sha256:one", "24da2", { canvas: {} });
+  assert.strictEqual(R.embeddedFrameState("sha256:one", "24da2", "wmf"), "drawn");
+  // A budget skip is a fact about this parse, not about the file.
+  assert.strictEqual(R.embeddedFrameState("sha256:one", "24da2", "wmf", ["24da2"]), "budget-skipped");
+  // A format this build cannot draw is not a missing file.
+  assert.strictEqual(R.embeddedFrameState("sha256:one", "beef", "emf"), "unsupported");
+  // Bytes held but not decodable.
+  R.registerEmbeddedPictures("sha256:two", new Map([["cafe", { kind: "wmf", bytes }]]));
+  R.rememberUndecodable("sha256:two", "cafe");
+  assert.strictEqual(R.embeddedFrameState("sha256:two", "cafe", "wmf"), "undecodable");
+  // A digest that does not resolve is the source being gone, never a same-name fallback.
+  assert.strictEqual(R.embeddedFrameState("sha256:other", "24da2", "wmf"), "needs-source");
+  assert.strictEqual(R.embeddedFrameState(undefined, "24da2", "wmf"), "needs-source");
 });

@@ -583,6 +583,12 @@ export interface DxfDocument {
    * the wrong pictures.
    */
   sourceDigest?: string;
+  /**
+   * Lower-case hex handles of embedded frames the picture budget left out of
+   * this parse. The frame is still in the drawing; only its bytes were not
+   * copied, and the Images panel says so instead of calling it missing.
+   */
+  embeddedPicturesSkipped?: string[];
   layers: DxfLayer[];
   entities: DxfEntity[];
   /** Drawing extents (model space), computed from the entities. */

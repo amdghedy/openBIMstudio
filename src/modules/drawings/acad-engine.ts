@@ -84,6 +84,12 @@ export interface AcadParseResult {
    * selectEmbeddedPictures left a frame out.
    */
   embeddedPictures?: Map<string, EmbeddedPicture>;
+  /**
+   * Lower-case hex handles of embedded frames that were not pulled because the
+   * byte budget ran out. Kept so the Images panel can say "over the picture
+   * budget" instead of implying the frame was never in the file.
+   */
+  embeddedPicturesSkipped?: string[];
 }
 
 /** One embedded picture, with the bytes that were in the file. */
@@ -462,7 +468,7 @@ export async function exportDxfToDwg(dxf: string): Promise<Uint8Array> {
  * every path - success, error and no-session - because the parsed document is
  * hundreds of megabytes of linear memory that cannot be handed back.
  */
-function pullEmbeddedPictures(inst: AcadInstance): Map<string, EmbeddedPicture> | null {
+function pullEmbeddedPictures(inst: AcadInstance): { pictures: Map<string, EmbeddedPicture>; skipped: string[] } | null {
   const ex = inst.exports;
   const list = ex.obim_presentation_list;
   const get = ex.obim_presentation_get;
@@ -477,7 +483,7 @@ function pullEmbeddedPictures(inst: AcadInstance): Map<string, EmbeddedPicture> 
     const meta = JSON.parse(metaJson) as { ok?: boolean; frames?: EmbeddedPictureMeta[] };
     if (meta?.ok !== true || !Array.isArray(meta.frames)) return null;
     const pick = selectEmbeddedPictures(meta.frames);
-    if (!pick.selected.length) return null;
+    if (!pick.selected.length && !pick.skipped.length) return null;
     const out = new Map<string, EmbeddedPicture>();
     for (const m of pick.selected) {
       const res = get(1, BigInt("0x" + m.handle));
@@ -492,7 +498,8 @@ function pullEmbeddedPictures(inst: AcadInstance): Map<string, EmbeddedPicture> 
       bytes.set(new Uint8Array(ex.memory.buffer, res + 5, len - 1));
       out.set(m.handle.toLowerCase(), { kind: "wmf", bytes });
     }
-    return out.size ? out : null;
+    if (!out.size && !pick.skipped.length) return null;
+    return { pictures: out, skipped: pick.skipped.map((m) => m.handle.toLowerCase()) };
   } catch {
     return null;
   } finally {
@@ -516,7 +523,7 @@ export async function parseWithAcadEngine(
   // that heap is 704 MB (#868). Only the decoded frame leaves this block, so a
   // big read can hand the instance back before the document is built instead of
   // holding both at once.
-  let read: { frame: string; engineBytes: number; pictures: Map<string, EmbeddedPicture> | null } | null = null;
+  let read: { frame: string; engineBytes: number; pulled: ReturnType<typeof pullEmbeddedPictures> } | null = null;
   try {
     read = await (async () => {
       const inst = await loadAcadEngine();
@@ -533,8 +540,8 @@ export async function parseWithAcadEngine(
         // Pull the embedded pictures from the parse that just ran, then close
         // the session: the parsed document must not outlive this scope, and a
         // second parse for the pictures would cost another engine heap.
-        const pictures = pullEmbeddedPictures(inst);
-        return { frame, engineBytes: ex.memory.buffer.byteLength, pictures };
+        const pulled = pullEmbeddedPictures(inst);
+        return { frame, engineBytes: ex.memory.buffer.byteLength, pulled };
       } finally {
         try {
           if (resPtr) ex.obim_free(resPtr, 4 + new DataView(ex.memory.buffer).getUint32(resPtr, true));
@@ -562,7 +569,9 @@ export async function parseWithAcadEngine(
   if (read.engineBytes > ENGINE_RELEASE_BYTES) releaseAcadEngine();
   try {
     const json = JSON.parse(read.frame) as Any;
-    const pictures = read.pictures ?? undefined;
+    const pulled = read.pulled;
+    const pictures = pulled?.pictures.size ? pulled.pictures : undefined;
+    const skipped = pulled?.skipped.length ? pulled.skipped : undefined;
     read = null;
     if (!json || json.ok !== true) {
       const err = String(json?.error ?? "unknown engine failure");
@@ -592,6 +601,7 @@ export async function parseWithAcadEngine(
       format: json.format === "dwg" ? "dwg" : "dxf",
       stats,
       ...(embeddedPictures ? { embeddedPictures } : {}),
+      ...(skipped ? { embeddedPicturesSkipped: skipped } : {}),
     };
   } catch (e) {
     // The engine read itself succeeded; a failure here is ours (mapping).

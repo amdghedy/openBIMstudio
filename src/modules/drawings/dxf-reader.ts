@@ -17,7 +17,7 @@ import { assertFileAllowed, readHead } from "../../core/file-guard";
 import { assertValidDxfDocument } from "../../core/safeLoad";
 import { lineweightFromDxf } from "./cad-styles";
 import { parseWithAcadEngine } from "./acad-engine";
-import { registerEmbeddedPictures, sourceDigest } from "./embedded-pictures";
+import { registerEmbeddedPictures, sessionOnlyKey, sourceDigest } from "./embedded-pictures";
 import { writeDxfDimTolerance } from "./dxf-dimstyle-tolerance";
 import { arrowTypeOfBlockName } from "./dxf-writer";
 import { writeDxfDimAlternate, alternateSuffixFromPost, DIMALTU_DEFAULT, dimAltFormatFromCode } from "./dxf-dimstyle-alternate";
@@ -1560,11 +1560,17 @@ export async function parseDxfFile(file: File | Blob): Promise<DxfDocument> {
       // The drawing's own embedded pictures (OLE frames) are held by source
       // digest, not by name and never on the document: a reopened drawing only
       // sees the pictures whose source hashes to what it recorded.
+      if (acad.embeddedPicturesSkipped?.length) acad.doc.embeddedPicturesSkipped = [...acad.embeddedPicturesSkipped];
       if (acad.embeddedPictures?.size) {
         try {
+          // A verifiable digest is what makes reopen safe. Without one the
+          // pictures still draw for this live session, but the document records
+          // a session-only key, so a later reopen will ask for the source
+          // instead of trusting a same-named file.
           const digest = await sourceDigest(bytes);
-          registerEmbeddedPictures(digest, acad.embeddedPictures);
-          acad.doc.sourceDigest = digest;
+          const key = digest ?? sessionOnlyKey();
+          registerEmbeddedPictures(key, acad.embeddedPictures);
+          acad.doc.sourceDigest = key;
         } catch (e) {
           console.warn("[dxf-reader] could not fingerprint the source for its embedded pictures:", e);
         }

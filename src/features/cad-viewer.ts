@@ -34,7 +34,7 @@ import { aciToRgb, rgbToCss } from "../modules/drawings/aci";
 import { downloadDxf, writeDxf, layoutsNotSaved, DWG_VERSIONS, DEFAULT_DWG_VERSION, dwgVersionLabel, type DwgVersionCode } from "../modules/drawings/dxf-writer";
 import { recordRecentDrawing, recentFormatOf } from "./cad-recent";
 import { uiAlert } from "../core/notify";
-import { describeFlattenedCounts, exportDxfToDwg, validateDxfForDwgExport } from "../modules/drawings/acad-engine";
+import { EMBEDDED_PICTURE_BUDGET, describeFlattenedCounts, exportDxfToDwg, validateDxfForDwgExport } from "../modules/drawings/acad-engine";
 import {
   forgetSuppliedImage as forgetStoredImage,
   loadSuppliedImages as loadStoredImages,
@@ -178,7 +178,7 @@ import {
 } from "./cad-style-ui";
 import { LINEWEIGHTS_MM, formatLineweight, lineweightLabel, nearestLineweight } from "../modules/drawings/cad-styles";
 import { readDwgPreview, type DwgPreviewImage } from "../modules/drawings/dwg-preview";
-import { decodedPictureFor, embeddedPictureFor, rememberDecodedPicture } from "../modules/drawings/embedded-pictures";
+import { clearEmbeddedPictures, decodedPictureFor, embeddedFrameState, embeddedPictureFor, rememberDecodedPicture, rememberUndecodable } from "../modules/drawings/embedded-pictures";
 import { wmfBitmapToCanvas } from "../modules/drawings/wmf/wmf-to-canvas";
 import {
   grayscaleChannel,
@@ -2241,15 +2241,15 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   }
 
   /** Every raster the drawing points at, with whether its pixels are available. */
-  function drawingImages(): Array<{ file: string; supplied: boolean; unresolved: boolean; embedded?: string }> {
-    const out: Array<{ file: string; supplied: boolean; unresolved: boolean; embedded?: string }> = [];
+  function drawingImages(): Array<{ file: string; supplied: boolean; unresolved: boolean; embedded?: string; handle?: string }> {
+    const out: Array<{ file: string; supplied: boolean; unresolved: boolean; embedded?: string; handle?: string }> = [];
     for (const e of ents) {
       if (e.type !== "IMAGE") continue;
       // An embedded picture (an OLE frame) has no file to supply: it travels
       // inside the drawing. Counting it as a reference with no resolved path
       // made IMAGELIST offer IMAGEATTACH for a picture that is already here.
       if (e.embedded) {
-        if (!out.some((q) => q.embedded === e.embedded)) out.push({ file: "", supplied: false, unresolved: false, embedded: e.embedded });
+        if (!out.some((q) => q.embedded === e.embedded && q.handle === e.handle)) out.push({ file: "", supplied: false, unresolved: false, embedded: e.embedded, handle: e.handle });
         continue;
       }
       const file = (e.file ?? "").trim();
@@ -2271,8 +2271,24 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (!list.length) { logCmd("IMAGELIST: this drawing references no raster images."); return; }
     const embedded = list.filter((q) => q.embedded);
     const named = list.filter((q) => !q.unresolved && !q.embedded);
+    // Each embedded frame gets its own state: a format this build cannot draw,
+    // a frame the picture budget left out, and a frame whose source is gone are
+    // three different facts, and none of them is a file the user can attach.
     const embeddedNote = embedded.length
-      ? `${embedded.length} embedded picture kind${embedded.length === 1 ? "" : "s"} inside the drawing (${embedded.map((q) => q.embedded).join(", ")}) - carried by the drawing, no file to supply`
+      ? `${embedded.length} embedded picture${embedded.length === 1 ? "" : "s"} inside the drawing (${embedded
+          .map((q) => {
+            const st = embeddedFrameState(doc?.sourceDigest, q.handle, q.embedded, doc?.embeddedPicturesSkipped ?? []);
+            const label: Record<string, string> = {
+              drawn: "drawn",
+              ready: "drawn when on screen",
+              unsupported: `format ${(q.embedded || "").toUpperCase()} not drawn yet`,
+              "budget-skipped": "over the picture budget",
+              "needs-source": "needs its source file",
+              undecodable: "could not be decoded",
+            };
+            return `#${q.handle ?? "?"} ${label[st] ?? st}`;
+          })
+          .join(", ")}) - carried by the drawing, no file to supply`
       : "";
     const unresolved = list.length - named.length;
     const missing = named.filter((q) => !q.supplied).length;
@@ -3687,6 +3703,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           if (!bitmap && entry && digest) {
             const made = wmfBitmapToCanvas(entry.bytes);
             if (made) { bitmap = made; rememberDecodedPicture(digest, e.handle, made); }
+            else rememberUndecodable(digest, e.handle);
           }
           if (bitmap) {
             c.save();
@@ -8897,6 +8914,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     );
     try {
       const r = await readCadFile(file, { nativeBlocks: nativeBlocksOn() });
+      // The drawing that was open is gone: its embedded pictures and their
+      // decoded bitmaps go with it. They are keyed by its own source digest, so
+      // this cannot touch the pictures of the file arriving now.
+      dropEmbeddedPictures();
       doc = r.doc;
       // The drawing's own UCS travels with the file: the readout follows it.
       docUcs = doc.ucs ?? null;
@@ -9554,6 +9575,26 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         }${suppliedBytes ? ` · ${size(suppliedBytes)} of ${size(MAX_DRAWING_BYTES)} kept` : ""}</div>`,
       );
       for (const q of list) {
+        if (q.embedded) {
+          // An embedded picture travels inside the drawing: there is no file to
+          // supply, so there is no Attach button, and each reason it is not on
+          // screen is said plainly instead of being called missing.
+          const state = embeddedFrameState(doc?.sourceDigest, q.handle, q.embedded, doc?.embeddedPicturesSkipped ?? []);
+          const handle = q.handle ? ` #${q.handle}` : "";
+          const look: Record<string, { text: string; color: string; note: string }> = {
+            drawn: { text: "drawn", color: "#4ade80", note: "the picture inside the drawing is decoded and on the canvas" },
+            ready: { text: "ready", color: "#93c5fd", note: "its picture is held and draws when the frame is on screen" },
+            unsupported: { text: `format not drawn yet (${(q.embedded || "").toUpperCase()})`, color: "#fbbf24", note: "this metafile format is carried in the drawing but this build does not draw it yet" },
+            "budget-skipped": { text: "over the picture budget", color: "#fbbf24", note: `its bytes were not copied: the frames pulled for this drawing hit the ${Math.round(EMBEDDED_PICTURE_BUDGET / 1048576)} MB picture budget` },
+            "needs-source": { text: "needs its source file", color: "#fbbf24", note: "the picture travels inside the drawing, and this frame's copy of it is not held - open the drawing it came from again" },
+            undecodable: { text: "could not be decoded", color: "#f87171", note: "the metafile's bytes are held but they did not decode into a bitmap" },
+          };
+          const st = look[state] ?? look["needs-source"];
+          rows.push(
+            `<div class="lyr" style="gap:6px" title="${escapeHtml(st.note)}"><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">embedded${escapeHtml(handle)}</span><span style="color:${st.color}">${escapeHtml(st.text)}</span></div>`,
+          );
+          continue;
+        }
         const name = q.unresolved ? "(the drawing names no file for it)" : q.file;
         const badge = q.supplied
           ? `<span style="color:#4ade80">supplied</span>`
@@ -20914,10 +20955,20 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     }
   }
 
+  /**
+   * Release the open drawing's embedded pictures. Keyed by the document's own
+   * source digest, so closing one drawing never clears another's pictures.
+   */
+  function dropEmbeddedPictures(): void {
+    const digest = doc?.sourceDigest;
+    if (digest) clearEmbeddedPictures(digest);
+  }
+
   /** NEW: discard the current document and start an empty one. */
   function newDrawing(): void {
     if (blockEdit) { logCmd("NEW: not available inside BEDIT — close the session with BCLOSE first."); return; }
     if (!doc) { startBlank(); return; }
+    dropEmbeddedPictures();
     doc = null;
     name = "";
     startBlank();
