@@ -11,6 +11,7 @@
 import type { ViewDef, ViewKind, Discipline } from "./types";
 import { notifyModuleStateChanged } from "../projects/module-state";
 import { viewTemplatesStore } from "../view-templates/view-templates-store";
+import { levelScopedViewFields, matchLevelForViewName, type LevelRef } from "./level-binding";
 
 const STORAGE_KEY = "obs.views.v1";
 
@@ -240,6 +241,51 @@ export function ensurePlanViewForLevel(level: PlanLevelRef): ViewDef {
 }
 
 /**
+ * The one ceiling plan (RCP) a level has.
+ *
+ * Ceiling plans used to be created through `createView("rcp", …)`, which bound
+ * every one of them to the literal `level-0` at elevation 0. Real projects seed
+ * levels with generated ids, so that id resolved to no level and every ceiling
+ * plan cut 1.2 m above elevation 0 whichever level the user was on. Created on
+ * demand, per level, exactly like a plan view.
+ */
+export function ensureCeilingPlanViewForLevel(level: PlanLevelRef): ViewDef {
+  const existing = views.find((v) => v.kind === "rcp" && v.plan?.levelId === level.id);
+  if (existing) return existing;
+  return addView(levelScopedViewFields(level, "rcp", Date.now()));
+}
+
+/**
+ * Bind an existing level-scoped view to a level.
+ *
+ * This is the repair the user can trigger: a ceiling plan saved before level
+ * binding existed carries the literal "level-0", which resolves to no level,
+ * so it cuts at elevation 0 with nothing on screen saying why. Binding writes
+ * the level's id and elevation and persists, so the next render cuts at the
+ * right height and the fix travels with the project.
+ */
+export function bindViewToLevel(viewId: string, level: PlanLevelRef): ViewDef | null {
+  const v = views.find((x) => x.id === viewId);
+  if (!v || !v.plan) return null;
+  if (v.plan.levelId === level.id && v.plan.levelElevation === level.elevation) return v;
+  v.plan = { ...v.plan, levelId: level.id, levelElevation: level.elevation };
+  v.updatedAt = Date.now();
+  persist();
+  notify();
+  return v;
+}
+
+/**
+ * A ceiling plan for a level, or a newly created one when `level` is null
+ * (no levels in the project yet): that keeps the old behaviour for an empty
+ * project instead of inventing a level id that will never resolve.
+ */
+export function ceilingPlanView(level: PlanLevelRef | null): ViewDef {
+  if (level) return ensureCeilingPlanViewForLevel(level);
+  return createView("rcp", "Ceiling Plan");
+}
+
+/**
  * Repair seeded plan views whose level does not exist in this project.
  *
  * The seeded "Level 0 Plan" and "Level 1 Plan" bind level ids a real project
@@ -254,10 +300,11 @@ export function reconcilePlanViews(levels: readonly PlanLevelRef[]): { repaired:
   if (!levels.length) return { repaired };
   const known = new Set(levels.map((l) => l.id));
   for (const v of views) {
-    if (v.kind !== "plan" || !v.plan) continue;
+    // Ceiling plans are level-scoped the same way and used to be bound to the
+    // same literal `level-0`, so they are repaired here too.
+    if ((v.kind !== "plan" && v.kind !== "rcp") || !v.plan) continue;
     if (known.has(v.plan.levelId)) continue;
-    const name = v.name.replace(/\s+Plan$/i, "").trim().toLowerCase();
-    const match = levels.find((l) => l.name.trim().toLowerCase() === name);
+    const match = matchLevelForViewName(v.name, levels);
     if (!match) continue;
     v.plan = { ...v.plan, levelId: match.id, levelElevation: match.elevation };
     v.updatedAt = Date.now();
