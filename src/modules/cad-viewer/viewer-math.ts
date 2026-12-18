@@ -1832,41 +1832,6 @@ export function hatchFamilies(pattern: string | undefined, angle = 0, scale = 1)
   return row.map(([a, sp]) => ({ angle: a + angle, spacing: sp * sc }));
 }
 
-/**
- * A patterned hatch must never render as a tone you cannot tell from a solid
- * fill (#893). When the pattern is dense enough that its lines sit close
- * together, the lines themselves make the tone, so no underlay is needed; when
- * they are a readable distance apart the boundary is filled very lightly so the
- * area still reads as a hatch rather than as empty space between lines.
- *
- * 0.10 is deliberately far below the 0.35 this used to be: at 0.35 the fill was
- * close enough to a solid fill that a hatch and a filled area looked the same,
- * which is exactly the complaint.
- */
-export const HATCH_UNDERLAY_ALPHA = 0.1;
-/** Below one pixel between lines the underlay is dropped: the lines merge into the tone themselves. */
-export const HATCH_UNDERLAY_MIN_PX = 1;
-/** Most pattern lines drawn for one hatch. */
-export const HATCH_MAX_SEGMENTS = 4000;
-
-/** Underlay alpha for a pattern whose lines are `spacingPx` apart on screen. */
-export function hatchUnderlayAlpha(spacingPx: number): number {
-  return Number.isFinite(spacingPx) && spacingPx >= HATCH_UNDERLAY_MIN_PX ? HATCH_UNDERLAY_ALPHA : 0;
-}
-
-/**
- * How many pattern lines to skip between drawn ones so that a hatch covering
- * `spanPx` on screen draws at most `max` lines. The lines are thinned evenly,
- * never dropped: dropping a dense family is what makes a hatch vanish, and
- * thinning it keeps the tone while bounding the cost of a sheet with many
- * hatched areas at plan zoom.
- */
-export function hatchLineStride(spanPx: number, spacingPx: number, max = HATCH_MAX_SEGMENTS): number {
-  if (!Number.isFinite(spanPx) || !Number.isFinite(spacingPx) || !(spacingPx > 0) || max < 1) return 1;
-  const needed = spanPx / spacingPx;
-  return needed > max ? Math.ceil(needed / max) : 1;
-}
-
 /** Lines of one hatch family covering `box`, anchored at the drawing origin like DWG. Segment = [x1,y1,x2,y2]. */
 export function hatchLineSegments(box: BBox, angleDeg: number, spacing: number, maxLines = 4000): Array<[number, number, number, number]> {
   if (!(spacing > 0)) return [];
