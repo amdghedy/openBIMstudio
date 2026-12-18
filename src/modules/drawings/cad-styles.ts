@@ -155,15 +155,24 @@ export function formatLineweight(mm: number | undefined, units: "mm" | "in" = "m
 /**
  * On-screen width in pixels for a lineweight, before the display scale.
  *
- * The curve is the one the CAD canvas has always used (0.8 px at zero weight,
- * 2.4 px per mm, clamped to 1..6 px), so a scale of 1 draws exactly what it
- * drew before the setting existed.
+ * One millimetre of lineweight is one millimetre on a 96 dpi screen: 3.78 px.
+ * That is the model AutoCAD displays with, and it is what keeps a 0.05 mm
+ * drawing grid a hairline next to a 0.25 mm line. The curve this replaces
+ * (0.8 px at zero weight, 2.4 px per mm, floored at 1 px) drew every weight
+ * below about 0.15 mm as the same single solid pixel, so a 0.05 mm grid line
+ * came out as heavy as a 0.13 mm line (#900).
+ *
+ * The floor is a third of a pixel, which a canvas draws as a faint hairline
+ * rather than as nothing; the ceiling stays 6 px.
  */
-export const lineweightBasePx = (mm: number): number => Math.min(6, Math.max(1, 0.8 + mm * 2.4));
+export const lineweightBasePx = (mm: number): number => {
+  const w = Number.isFinite(mm) ? mm : 0;
+  return Math.min(6, Math.max(0.35, w * 3.78));
+};
 
 /** The same curve with the user's display scale applied (AutoCAD's slider). */
 export const lineweightPxFor = (mm: number, displayScale = 1): number =>
-  Math.max(1, lineweightBasePx(mm) * (Number.isFinite(displayScale) && displayScale > 0 ? displayScale : 1));
+  Math.max(0.35, lineweightBasePx(mm) * (Number.isFinite(displayScale) && displayScale > 0 ? displayScale : 1));
 
 /* ───────────────────────────── fonts ───────────────────────────── */
 

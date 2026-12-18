@@ -135,11 +135,25 @@ t("the standard weight list is AutoCAD's, 0 to 2.11 mm", () => {
   assert.strictEqual(S.LINEWEIGHTS_MM[S.LINEWEIGHTS_MM.length - 1], 2.11);
 });
 
-t("a display scale of 1 draws exactly the width the canvas always drew", () => {
+t("a millimetre of lineweight is a millimetre on a 96 dpi screen", () => {
   for (const mm of S.LINEWEIGHTS_MM) {
-    assert.strictEqual(S.lineweightPxFor(mm, 1), Math.min(6, Math.max(1, 0.8 + mm * 2.4)), `${mm} mm`);
+    assert.strictEqual(S.lineweightPxFor(mm, 1), Math.min(6, Math.max(0.35, mm * 3.78)), `${mm} mm`);
   }
   assert.strictEqual(S.lineweightPxFor(0.25, 1), S.lineweightBasePx(0.25));
+});
+
+t("a 0.05 mm grid line is a hairline, not the same stroke as every other thin line", () => {
+  const hairline = S.lineweightPxFor(0.05, 1);
+  assert.ok(hairline < 0.5, "0.05 mm must draw under half a pixel, got " + hairline);
+  assert.ok(S.lineweightPxFor(0.13, 1) > hairline, "0.13 mm draws heavier than 0.05 mm");
+  assert.ok(S.lineweightPxFor(0.25, 1) > S.lineweightPxFor(0.13, 1), "0.25 mm draws heavier than 0.13 mm");
+  assert.ok(S.lineweightPxFor(0.25, 1) >= hairline * 2.5, "0.25 mm is at least 2.5x the hairline");
+  // The old curve put every weight below ~0.15 mm at one solid pixel: 0.05 mm
+  // came out 71% as heavy as 0.25 mm, where AutoCAD shows it as a hairline.
+  const oldCurve = (mm) => Math.min(6, Math.max(1, 0.8 + mm * 2.4));
+  assert.strictEqual(Math.round(oldCurve(0.05)), 1, "0.05 mm used to draw a full pixel");
+  assert.strictEqual(Math.round(oldCurve(0.13)), 1, "so did 0.13 mm");
+  assert.ok(oldCurve(0.05) / oldCurve(0.25) > 0.7, "the old hairline was 71% of a 0.25 mm line");
 });
 
 t("the slider thickens the same weights without changing which is thicker", () => {
@@ -147,7 +161,7 @@ t("the slider thickens the same weights without changing which is thicker", () =
   const b = S.lineweightPxFor(1, 2);
   assert.ok(a > S.lineweightPxFor(0.25, 1), "double scale draws thicker");
   assert.ok(b > a, "a heavier weight still draws thicker than a lighter one");
-  assert.strictEqual(S.lineweightPxFor(2.11, 0.1) >= 1, true, "never thinner than a pixel");
+  assert.ok(S.lineweightPxFor(2.11, 0.1) >= 0.35, "never thinner than a third of a pixel");
 });
 
 t("the list reads in millimetres or inches", () => {
