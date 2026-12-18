@@ -1,0 +1,247 @@
+diff --git a/package.json b/package.json
+index 31c8ee6d..2b511b87 100644
+--- a/package.json
++++ b/package.json
+@@ -562,6 +562,7 @@
+     "test:sloped-floor-authoring": "node tests/sloped-floor-authoring.test.cjs",
+     "test:stacked-wall": "node tests/stacked-wall.test.cjs",
+     "test:constraint-autosolve": "node tests/constraint-autosolve.test.cjs",
++    "test:cad-hatch-density": "node tests/cad-hatch-density.test.cjs",
+     "test:cad-dimension-tools": "node tests/cad-dimension-tools.test.cjs", "test:cad-dim-arrows-ext": "node tests/cad-dim-arrows-ext.test.cjs",
+     "test:cad-dimension-system": "node tests/cad-dimension-system.test.cjs",
+     "test:cad-drafting-completions": "node tests/cad-drafting-completions.test.cjs",
+diff --git a/src/features/cad-viewer.ts b/src/features/cad-viewer.ts
+index afbea9dd..bc05db4f 100644
+--- a/src/features/cad-viewer.ts
++++ b/src/features/cad-viewer.ts
+@@ -3834,10 +3834,26 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
+       c.fill("evenodd");
+     }
+     else if (h.solid) c.fill("evenodd");
+-    else if (Math.min(...fams.map((f) => f.spacing)) * v.scale < 3) {
+-      c.globalAlpha = 0.35;
+-      c.fill("evenodd");
+-    } else {
++    else {
++      // Patterned hatch: the lines are always drawn, whatever the zoom. This
++      // used to swap to a 0.35 fill once the lines were under 3 px apart, and
++      // at sheet zoom every ordinary architectural hatch crosses that line, so
++      // a hatch read as a solid fill (#893). The only fill left is a 0.10
++      // underlay while the lines are still a readable distance apart; below a
++      // pixel apart they merge into the tone by themselves.
++      const pfams = h.patternLines?.length
++        ? (h.patternSpace ? transformToDrawingSpace(h.patternLines, h.angle ?? 0, h.scale ?? 1) : h.patternLines)
++        : [];
++      const spacingWorld = pfams.length
++        ? Math.min(...pfams.map((f) => Math.hypot(f.offset[0], f.offset[1])))
++        : Math.min(...fams.map((f) => f.spacing));
++      const spacingPx = spacingWorld * v.scale;
++      const underlay = M.hatchUnderlayAlpha(spacingPx);
++      if (underlay > 0) {
++        c.globalAlpha = underlay;
++        c.fill("evenodd");
++        c.globalAlpha = 1;
++      }
+       c.clip("evenodd");
+       const vb = visibleBox(v),
+         eb = M.entityBBox(e);
+@@ -3850,36 +3866,27 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
+       if (box.minX <= box.maxX && box.minY <= box.maxY) {
+         c.lineWidth = Math.max(0.6, lw * 0.6);
+         c.setLineDash([]);
++        // One hatch never draws more than HATCH_MAX_SEGMENTS lines: a denser
++        // pattern is thinned evenly (the lines are skipped at the source, not
++        // generated and dropped) so a sheet with fifty hatched areas stays
++        // cheap at plan zoom while the tone survives.
++        const spanPx = Math.hypot(box.maxX - box.minX, box.maxY - box.minY) * v.scale;
++        const stride = M.hatchLineStride(spanPx, spacingPx);
++        const segs: Array<[number, number, number, number]> = pfams.length
++          ? M.hatchPatternLineSegments(
++              box,
++              stride > 1
++                ? pfams.map((f) => ({ ...f, offset: [f.offset[0] * stride, f.offset[1] * stride] }))
++                : pfams,
++              M.HATCH_MAX_SEGMENTS + 8,
++            )
++          : fams.flatMap((f) => M.hatchLineSegments(box, f.angle, f.spacing * stride, M.HATCH_MAX_SEGMENTS + 8));
+         c.beginPath();
+-        if (h.patternLines?.length) {
+-          // Real pattern definition: pattern-space families (authored hatches,
+-          // DXF HATCH imports) get the hatch's own angle/scale applied here;
+-          // drawing-space families (DWG imports) are drawn as-is.
+-          const pfams = h.patternSpace
+-            ? transformToDrawingSpace(h.patternLines, h.angle ?? 0, h.scale ?? 1)
+-            : h.patternLines;
+-          const step = Math.min(
+-            ...pfams.map((f) => Math.hypot(f.offset[0], f.offset[1])),
+-          );
+-          if (step * v.scale >= 2) {
+-            for (const sg of M.hatchPatternLineSegments(box, pfams)) {
+-              const a = M.worldToScreen(v, sg[0], sg[1]),
+-                b = M.worldToScreen(v, sg[2], sg[3]);
+-              c.moveTo(a.x, a.y);
+-              c.lineTo(b.x, b.y);
+-            }
+-          } else {
+-            c.globalAlpha = 0.35;
+-            c.fill("evenodd");
+-          }
+-        } else {
+-          for (const f of fams)
+-            for (const sg of M.hatchLineSegments(box, f.angle, f.spacing)) {
+-              const a = M.worldToScreen(v, sg[0], sg[1]),
+-                b = M.worldToScreen(v, sg[2], sg[3]);
+-              c.moveTo(a.x, a.y);
+-              c.lineTo(b.x, b.y);
+-            }
++        for (const sg of segs) {
++          const a = M.worldToScreen(v, sg[0], sg[1]),
++            b = M.worldToScreen(v, sg[2], sg[3]);
++          c.moveTo(a.x, a.y);
++          c.lineTo(b.x, b.y);
+         }
+         c.stroke();
+       }
+diff --git a/src/modules/cad-viewer/viewer-math.ts b/src/modules/cad-viewer/viewer-math.ts
+index 197263f8..433fda7f 100644
+--- a/src/modules/cad-viewer/viewer-math.ts
++++ b/src/modules/cad-viewer/viewer-math.ts
+@@ -1832,6 +1832,41 @@ export function hatchFamilies(pattern: string | undefined, angle = 0, scale = 1)
+   return row.map(([a, sp]) => ({ angle: a + angle, spacing: sp * sc }));
+ }
+ 
++/**
++ * A patterned hatch must never render as a tone you cannot tell from a solid
++ * fill (#893). When the pattern is dense enough that its lines sit close
++ * together, the lines themselves make the tone, so no underlay is needed; when
++ * they are a readable distance apart the boundary is filled very lightly so the
++ * area still reads as a hatch rather than as empty space between lines.
++ *
++ * 0.10 is deliberately far below the 0.35 this used to be: at 0.35 the fill was
++ * close enough to a solid fill that a hatch and a filled area looked the same,
++ * which is exactly the complaint.
++ */
++export const HATCH_UNDERLAY_ALPHA = 0.1;
++/** Below one pixel between lines the underlay is dropped: the lines merge into the tone themselves. */
++export const HATCH_UNDERLAY_MIN_PX = 1;
++/** Most pattern lines drawn for one hatch. */
++export const HATCH_MAX_SEGMENTS = 4000;
++
++/** Underlay alpha for a pattern whose lines are `spacingPx` apart on screen. */
++export function hatchUnderlayAlpha(spacingPx: number): number {
++  return Number.isFinite(spacingPx) && spacingPx >= HATCH_UNDERLAY_MIN_PX ? HATCH_UNDERLAY_ALPHA : 0;
++}
++
++/**
++ * How many pattern lines to skip between drawn ones so that a hatch covering
++ * `spanPx` on screen draws at most `max` lines. The lines are thinned evenly,
++ * never dropped: dropping a dense family is what makes a hatch vanish, and
++ * thinning it keeps the tone while bounding the cost of a sheet with many
++ * hatched areas at plan zoom.
++ */
++export function hatchLineStride(spanPx: number, spacingPx: number, max = HATCH_MAX_SEGMENTS): number {
++  if (!Number.isFinite(spanPx) || !Number.isFinite(spacingPx) || !(spacingPx > 0) || max < 1) return 1;
++  const needed = spanPx / spacingPx;
++  return needed > max ? Math.ceil(needed / max) : 1;
++}
++
+ /** Lines of one hatch family covering `box`, anchored at the drawing origin like DWG. Segment = [x1,y1,x2,y2]. */
+ export function hatchLineSegments(box: BBox, angleDeg: number, spacing: number, maxLines = 4000): Array<[number, number, number, number]> {
+   if (!(spacing > 0)) return [];
+diff --git a/tests/cad-hatch-density.test.cjs b/tests/cad-hatch-density.test.cjs
+new file mode 100644
+index 00000000..58b36af6
+--- /dev/null
++++ b/tests/cad-hatch-density.test.cjs
+@@ -0,0 +1,91 @@
++/*
++ * A patterned hatch must never look like a solid fill (#893).
++ *
++ * The viewer used to swap a hatch to a 0.35 fill once its pattern lines came
++ * closer than 3 px on screen, and at sheet zoom every ordinary architectural
++ * hatch is inside that, so a hatched area and a filled area looked the same.
++ * Now the lines are always drawn, the only fill is a 0.10 underlay, and the
++ * number of lines drawn for one hatch is bounded by thinning them evenly.
++ */
++const { execSync } = require("child_process");
++const fs = require("fs"), os = require("os"), path = require("path"), assert = require("assert");
++const root = path.join(__dirname, "..");
++const out = fs.mkdtempSync(path.join(os.tmpdir(), "hatch-density-"));
++execSync(
++  "npx tsc src/modules/cad-viewer/viewer-math.ts --outDir " + out + " --module commonjs --target es2020 --skipLibCheck --moduleResolution node",
++  { cwd: root, stdio: "inherit" },
++);
++const find = (d, n) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) { const r = find(p, n); if (r) return r; } else if (e.name === n) return p; } };
++const M = require(find(out, "viewer-math.js"));
++
++let pass = 0, fail = 0;
++const t = (name, fn) => { try { fn(); pass++; console.log("  PASS " + name); } catch (e) { fail++; console.log("  FAIL " + name + ": " + e.message); } };
++
++t("the underlay is 0.10, far below the 0.35 that read as a solid fill", () => {
++  assert.strictEqual(M.HATCH_UNDERLAY_ALPHA, 0.1);
++  assert.ok(M.HATCH_UNDERLAY_ALPHA < 0.2, "an underlay that close to opaque is the bug again");
++});
++
++t("the underlay appears while lines are readable and drops below a pixel", () => {
++  assert.strictEqual(M.hatchUnderlayAlpha(3), 0.1);
++  assert.strictEqual(M.hatchUnderlayAlpha(1), 0.1);
++  assert.strictEqual(M.hatchUnderlayAlpha(0.99), 0);
++  assert.strictEqual(M.hatchUnderlayAlpha(0.2), 0);
++  assert.strictEqual(M.hatchUnderlayAlpha(Number.NaN), 0);
++});
++
++t("lines are thinned, never dropped, past the per-hatch cap", () => {
++  assert.strictEqual(M.HATCH_MAX_SEGMENTS, 4000);
++  assert.strictEqual(M.hatchLineStride(1200, 0.5), 1, "2400 lines is under the cap");
++  assert.strictEqual(M.hatchLineStride(1200, 0.3), 1, "4000 lines is exactly the cap");
++  assert.strictEqual(M.hatchLineStride(1200, 0.1), 3, "12000 lines draws every third");
++  assert.strictEqual(M.hatchLineStride(1200, 0.01), 30);
++  assert.strictEqual(M.hatchLineStride(0, 0.5), 1);
++  assert.strictEqual(M.hatchLineStride(1200, 0), 1, "a degenerate spacing must not divide by zero");
++  assert.strictEqual(M.hatchLineStride(Number.NaN, 1), 1);
++});
++
++t("a dense ANSI31 over a big sheet still draws lines, bounded by the cap", () => {
++  const box = { minX: 0, minY: 0, maxX: 4000, maxY: 3000 };
++  const fam = M.hatchFamilies("ANSI31", 45, 1)[0];
++  const rad = (fam.angle * Math.PI) / 180;
++  const fams = [{ angle: rad, base: [0, 0], offset: [-Math.sin(rad) * fam.spacing, Math.cos(rad) * fam.spacing], dashes: [] }];
++  const plain = M.hatchPatternLineSegments(box, fams);
++  assert.ok(plain.length > 100, "a 4 x 3 m sheet at ANSI31 spacing has hundreds of lines, got " + plain.length);
++  // Thinned the way drawHatch thins: offsets multiplied by the stride.
++  const spanPx = Math.hypot(box.maxX - box.minX, box.maxY - box.minY);
++  const stride = M.hatchLineStride(spanPx, fam.spacing);
++  const thinned = M.hatchPatternLineSegments(box, fams.map((f) => ({ ...f, offset: [f.offset[0] * stride, f.offset[1] * stride] })));
++  assert.ok(thinned.length > 0, "thinning must keep the family, not drop it");
++  assert.ok(thinned.length <= plain.length, "thinning cannot add lines");
++  assert.ok(Math.abs(plain.length / thinned.length - stride) < 1, "the stride thins by roughly its factor");
++});
++
++t("a hatch whose family would overflow the generator still draws", () => {
++  // A very fine pattern over a large sheet is ~40k lines: past the generator's
++  // own limit it returns nothing at all, so the stride has to thin it first.
++  const box = { minX: 0, minY: 0, maxX: 4000, maxY: 3000 };
++  const spacing = 0.1;
++  const rad = Math.PI / 4;
++  const f = { angle: rad, base: [0, 0], offset: [-Math.sin(rad) * spacing, Math.cos(rad) * spacing], dashes: [] };
++  assert.strictEqual(M.hatchPatternLineSegments(box, [f], 4000).length, 0, "unthinned, the generator drops the family");
++  const stride = M.hatchLineStride(Math.hypot(4000, 3000), spacing);
++  assert.ok(stride > 1, "this pattern needs thinning, got stride " + stride);
++  const thinned = M.hatchPatternLineSegments(box, [{ ...f, offset: [f.offset[0] * stride, f.offset[1] * stride] }], M.HATCH_MAX_SEGMENTS + 8);
++  assert.ok(thinned.length > 0 && thinned.length <= M.HATCH_MAX_SEGMENTS + 8, "thinned lines: " + thinned.length);
++});
++
++t("the viewer draws lines at every zoom and keeps only the light underlay", () => {
++  const view = fs.readFileSync(path.join(root, "src/features/cad-viewer.ts"), "utf8");
++  const at = view.indexOf("function drawHatch(");
++  assert.ok(at > 0, "drawHatch not found");
++  const body = view.slice(at, at + 6000);
++  assert.ok(!/globalAlpha\s*=\s*0\.35/.test(body), "the 0.35 fill that read as a solid fill is back");
++  assert.ok(!/spacing\)\s*\*\s*v\.scale\s*<\s*3/.test(body), "the 3 px solid-fill threshold is back");
++  assert.ok(/M\.hatchUnderlayAlpha\(/.test(body), "drawHatch must use the shared underlay rule");
++  assert.ok(/M\.hatchLineStride\(/.test(body), "drawHatch must bound the lines per hatch");
++  assert.ok(/c\.stroke\(\)/.test(body), "the pattern lines must be stroked");
++});
++
++console.log(`\ncad-hatch-density: ${pass} passed, ${fail} failed`);
++if (fail) process.exit(1);
