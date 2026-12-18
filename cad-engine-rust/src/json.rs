@@ -572,6 +572,13 @@ fn write_entity(w: &mut W, e: &EntityType) {
                 };
                 w.kv_str("presentation", kind);
                 w.kv_int("presentationBytes", len as i64);
+                // The first four bytes are a format signature, not content: it
+                // tells a WMF (d7cdc69a placeable header) from a bare EMF
+                // (00000001 header record), which is what decides the decoder.
+                if let P::Wmf(b) | P::Emf(b) | P::Raster(b) | P::Dib(b) = &p {
+                    let sig = &b[..b.len().min(4)];
+                    w.kv_str("signature", &sig.iter().map(|x| format!("{x:02x}")).collect::<String>());
+                }
             }
             w.end_obj();
         }
