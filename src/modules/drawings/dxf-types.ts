@@ -221,6 +221,13 @@ export type DxfEntity =
       embedded?: "wmf" | "emf" | "raster" | "dib" | "unknown";
       /** Size of the embedded picture in bytes, for the drawing's own report. */
       embeddedBytes?: number;
+      /**
+       * The DWG handle of the OLE frame this picture came from, lower-case hex.
+       * The bytes are not on the entity: they live in the embedded-picture
+       * registry keyed by document digest and this handle, because a handle is
+       * only unique within one drawing.
+       */
+      handle?: string;
       /** Visible region in world coordinates when the image is clipped. */
       clip?: DxfPoint[];
     })
@@ -569,6 +576,13 @@ export interface DxfDimStyle {
 }
 
 export interface DxfDocument {
+  /**
+   * SHA-256 of the bytes this document was parsed from, when it carries
+   * embedded pictures. The picture registry is keyed by it, so a drawing
+   * reopened against a different file of the same name gets nothing rather than
+   * the wrong pictures.
+   */
+  sourceDigest?: string;
   layers: DxfLayer[];
   entities: DxfEntity[];
   /** Drawing extents (model space), computed from the entities. */

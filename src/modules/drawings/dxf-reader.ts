@@ -17,6 +17,7 @@ import { assertFileAllowed, readHead } from "../../core/file-guard";
 import { assertValidDxfDocument } from "../../core/safeLoad";
 import { lineweightFromDxf } from "./cad-styles";
 import { parseWithAcadEngine } from "./acad-engine";
+import { registerEmbeddedPictures, sourceDigest } from "./embedded-pictures";
 import { writeDxfDimTolerance } from "./dxf-dimstyle-tolerance";
 import { arrowTypeOfBlockName } from "./dxf-writer";
 import { writeDxfDimAlternate, alternateSuffixFromPost, DIMALTU_DEFAULT, dimAltFormatFromCode } from "./dxf-dimstyle-alternate";
@@ -1556,6 +1557,18 @@ export async function parseDxfFile(file: File | Blob): Promise<DxfDocument> {
       // the ASCII reader's — a non-finite coordinate from engine JSON must
       // fail the import, not reach the scene.
       assertValidDxfDocument(acad.doc, `${name} (${acad.format})`);
+      // The drawing's own embedded pictures (OLE frames) are held by source
+      // digest, not by name and never on the document: a reopened drawing only
+      // sees the pictures whose source hashes to what it recorded.
+      if (acad.embeddedPictures?.size) {
+        try {
+          const digest = await sourceDigest(bytes);
+          registerEmbeddedPictures(digest, acad.embeddedPictures);
+          acad.doc.sourceDigest = digest;
+        } catch (e) {
+          console.warn("[dxf-reader] could not fingerprint the source for its embedded pictures:", e);
+        }
+      }
       return acad.doc;
     }
     if (acad) {

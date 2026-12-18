@@ -333,6 +333,7 @@
     "test:ole-frame-embed": "node tests/ole-frame-embed.test.cjs",
 
     "test:embedded-picture-budget": "node tests/embedded-picture-budget.test.cjs",
+    "test:embedded-pictures-registry": "node tests/embedded-pictures-registry.test.cjs",
 
     "test:cad-lineweight-settings-ui": "node tests/cad-lineweight-settings-ui.test.cjs",
     "test:cad-images-panel": "node tests/cad-images-panel.test.cjs",

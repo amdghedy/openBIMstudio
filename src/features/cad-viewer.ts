@@ -178,6 +178,8 @@ import {
 } from "./cad-style-ui";
 import { LINEWEIGHTS_MM, formatLineweight, lineweightLabel, nearestLineweight } from "../modules/drawings/cad-styles";
 import { readDwgPreview, type DwgPreviewImage } from "../modules/drawings/dwg-preview";
+import { decodedPictureFor, embeddedPictureFor, rememberDecodedPicture } from "../modules/drawings/embedded-pictures";
+import { wmfBitmapToCanvas } from "../modules/drawings/wmf/wmf-to-canvas";
 import {
   grayscaleChannel,
   loadPlotStyleFile,
@@ -3675,6 +3677,27 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         const p0 = P(e.position.x, e.position.y);
         const pu = P(e.position.x + e.u.x, e.position.y + e.u.y);
         const pv = P(e.position.x + e.v.x, e.position.y + e.v.y);
+        // An embedded picture (an OLE frame) carries its bytes inside the
+        // drawing. They are held by source digest and frame handle, decoded once
+        // into a canvas, and drawn through the frame's own axes below.
+        if (e.embedded && e.handle) {
+          const digest = doc?.sourceDigest;
+          const entry = embeddedPictureFor(digest, e.handle);
+          let bitmap = digest ? (decodedPictureFor(digest, e.handle) as { canvas: HTMLCanvasElement } | undefined) : undefined;
+          if (!bitmap && entry && digest) {
+            const made = wmfBitmapToCanvas(entry.bytes);
+            if (made) { bitmap = made; rememberDecodedPicture(digest, e.handle, made); }
+          }
+          if (bitmap) {
+            c.save();
+            c.beginPath();
+            c.rect(p0.x, p0.y, pu.x - p0.x, pu.y - p0.y);
+            c.transform(pu.x - p0.x, pu.y - p0.y, pv.x - p0.x, pv.y - p0.y, p0.x, p0.y);
+            c.drawImage(bitmap.canvas, 0, 0, e.pixelSize.w, e.pixelSize.h);
+            c.restore();
+            break;
+          }
+        }
         const key = imageKeyOf(e.file);
         const hit = key ? imageStore.get(key) : undefined;
         if (hit) {
