@@ -901,7 +901,11 @@ function convertEntity(e: Any, cx: Ctx, depth: number, insertLayer: string | nul
     case "ATTRIB_ATTACHED":
       return [];
     default:
-      cx.skip(type === "UNSUPPORTED" ? `${type} (engine)`.trim() : type || "UNKNOWN");
+      cx.skip(
+        type === "UNSUPPORTED"
+          ? `UNSUPPORTED ${(e as Any).class ? String((e as Any).class) : "(engine)"}`.trim()
+          : type || "UNKNOWN",
+      );
       return [];
   }
 }

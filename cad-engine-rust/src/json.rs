@@ -615,8 +615,20 @@ fn write_entity(w: &mut W, e: &EntityType) {
             // regions, bodies, surfaces, tables, lights, proxy entities…):
             // still emit the common block so the entity is counted and shown
             // in the database status report.
+            //
+            // The variant name goes with it: an object we cannot draw is still an
+            // object we should be able to name, and "UNSUPPORTED" alone leaves a
+            // drawing's blind spots anonymous. Diagnostic only - it changes no
+            // geometry.
+            let dbg = format!("{:?}", other);
+            let class = dbg
+                .split(|c: char| c == '(' || c == ' ' || c == '{')
+                .next()
+                .unwrap_or("UNKNOWN")
+                .to_string();
             w.begin_obj();
             w.kv_str("type", "UNSUPPORTED");
+            w.kv_str("class", &class);
             write_common(w, other.common());
             w.end_obj();
         }
