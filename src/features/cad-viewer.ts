@@ -36,6 +36,14 @@ import { recordRecentDrawing, recentFormatOf } from "./cad-recent";
 import { uiAlert } from "../core/notify";
 import { describeFlattenedCounts, exportDxfToDwg, validateDxfForDwgExport } from "../modules/drawings/acad-engine";
 import {
+  forgetSuppliedImage as forgetStoredImage,
+  loadSuppliedImages as loadStoredImages,
+  saveSuppliedImage as saveStoredImage,
+  imageBaseName,
+  suppliedImageBytes,
+  MAX_DRAWING_BYTES,
+} from "../modules/drawings/image-persistence";
+import {
   makeClip,
   clipInstances,
   collectClipDeps,
@@ -2062,6 +2070,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
    * (IMAGEATTACH, or a drop of the image file onto the drawing).
    */
   const imageStore = new Map<string, { img: HTMLImageElement; url: string }>();
+  /** Bytes kept in the store for this drawing, for the panel's honest budget line. */
+  let suppliedBytes = 0;
   let ducsOn = true; // Dynamic UCS F6 (shared drafting aid, 2D-29)
   // 2D-30: annotation scale factor (CANNOSCALE). 1 = no scaling. TEXT /
   // MTEXT keep their nominal stored height and render at height × this
@@ -2167,6 +2177,51 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     return (file.split(/[\\/]/).pop() ?? "").trim().toLowerCase();
   }
 
+  /**
+   * Bring back the rasters this drawing was given last time. Never awaited by
+   * the open path: a slow, blocked or full store leaves the drawing open and
+   * the panel saying missing, which is exactly where it was before this
+   * existed. What it must not do is stop a drawing from opening.
+   */
+  async function hydrateSuppliedImages(): Promise<void> {
+    if (!doc) return;
+    try {
+      const rows = await loadStoredImages(sessionKeyFor(name));
+      suppliedBytes = rows.reduce((n, r) => n + r.bytes, 0);
+      if (!rows.length) { buildImages(); return; }
+      let restored = 0;
+      for (const r of rows) {
+        const key = imageBaseName(r.name);
+        if (!key || imageStore.has(key)) continue;
+        const url = URL.createObjectURL(r.blob);
+        const ok = await new Promise<boolean>((resolve) => {
+          const img = new Image();
+          img.onload = () => { imageStore.set(key, { img, url }); resolve(true); };
+          img.onerror = () => { URL.revokeObjectURL(url); resolve(false); };
+          img.src = url;
+        });
+        if (ok) restored++;
+      }
+      draw();
+      buildImages();
+      if (restored) logCmd(`IMAGESTORE: ${restored} supplied image${restored === 1 ? "" : "s"} restored with this drawing.`);
+    } catch {
+      buildImages();
+    }
+  }
+
+  /** Drop one supplied raster, from the screen and from the store. */
+  function forgetSupplied(file: string): void {
+    const key = imageBaseName(file);
+    const held = imageStore.get(key);
+    if (held) { URL.revokeObjectURL(held.url); imageStore.delete(key); }
+    void forgetStoredImage(sessionKeyFor(name), key).then(() => {
+      void suppliedImageBytes(sessionKeyFor(name)).then((b) => { suppliedBytes = b; buildImages(); }).catch(() => buildImages());
+    }).catch(() => {});
+    draw();
+    logCmd(`IMAGEATTACH: forgot the supplied file for ${file || "this reference"} — the drawing will ask for it again next time.`);
+  }
+
   /** Every raster the drawing points at, with whether its pixels are available. */
   function drawingImages(): Array<{ file: string; supplied: boolean; unresolved: boolean }> {
     const out: Array<{ file: string; supplied: boolean; unresolved: boolean }> = [];
@@ -2214,6 +2269,18 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         const old = imageStore.get(key);
         if (old) URL.revokeObjectURL(old.url);
         imageStore.set(key, { img, url });
+        // Keep the bytes, not the object URL: a URL dies with the page, which
+        // is exactly why a supplied raster used to come back "missing" after a
+        // reload. Fire and forget - a store that is slow or full must never
+        // hold up the attach the user just asked for.
+        void saveStoredImage(sessionKeyFor(name), key, f, Date.now()).then((r) => {
+          if (!r.stored && r.reason === "too-large") {
+            logCmd(`IMAGEATTACH: ${f.name} is larger than ${Math.round(MAX_DRAWING_BYTES / 1048576)} MB; it draws now but is not kept for the next time this drawing opens.`);
+          } else if (r.evicted.length) {
+            logCmd(`IMAGEATTACH: kept within the drawing's image budget by dropping ${r.evicted.join(", ")}.`);
+          }
+          buildImages();
+        }).catch(() => { /* the raster is still bound for this session */ });
         resolve(true);
       };
       img.onerror = () => { URL.revokeObjectURL(url); resolve(false); };
@@ -8949,6 +9016,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       hooks.onDirty(false);
       scheduleSessionSave();
       hooks.onTitle(name);
+      // The rasters this drawing was given last time come back with it. Not
+      // awaited: a slow or blocked store leaves the drawing open with its panel
+      // saying missing, never a drawing that will not open.
+      void hydrateSuppliedImages();
       // 2D-27: a sheets-panel click-through asked for a layout while
       // the drawing's tab was gone and the doc was re-mounted from the
       // registry — switch to it now that the load finished. The name
@@ -9395,10 +9466,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         }</div>`,
       );
     } else {
+      const mb = (n: number) => `${Math.round(n / 1048576)}`;
       rows.push(
         `<div style="padding:2px 8px;color:#9aa4b2">${supplied} of ${named.length} supplied${
           list.length > named.length ? ` · ${list.length - named.length} with no resolved path` : ""
-        }</div>`,
+        }${suppliedBytes ? ` · ${mb(suppliedBytes)} of ${mb(MAX_DRAWING_BYTES)} MB kept` : ""}</div>`,
       );
       for (const q of list) {
         const name = q.unresolved ? "(the drawing names no file for it)" : q.file;
@@ -9409,13 +9481,16 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
             : `<span style="color:#f87171">missing</span>`;
         rows.push(
           `<div class="lyr" style="gap:6px"><span title="${escapeHtml(name)}" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(name)}</span>${badge}${
-            q.supplied ? "" : `<button data-ia="1" style="padding:0 6px;font-size:10px" title="Supply the file this reference points at">Attach...</button>`
+            q.supplied
+              ? `<button data-if="${escapeHtml(q.file)}" style="padding:0 6px;font-size:10px" title="Forget the supplied file for this reference">Forget</button>`
+              : `<button data-ia="1" style="padding:0 6px;font-size:10px" title="Supply the file this reference points at">Attach...</button>`
           }</div>`,
         );
       }
     }
     imagesEl.innerHTML = rows.join("");
     imagesEl.querySelectorAll<HTMLElement>("[data-ia]").forEach((b) => (b.onclick = () => imageAttachCmd()));
+    imagesEl.querySelectorAll<HTMLElement>("[data-if]").forEach((b) => (b.onclick = () => forgetSupplied(b.dataset.if ?? "")));
   }
 
   /* ── Layers ── */
