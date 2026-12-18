@@ -444,6 +444,7 @@ export const FEATURE_MATURITY: readonly FeatureMaturityEntry[] = [
       "DWG version coverage per LibreDWG WASM (@mlightcad/libredwg-web); fixtures verified AC1009/AC1015/AC1024/AC1032",
       "Reader runs in an isolated worker: LibreDWG embind needs dynamic invoker generation, forbidden by the main-document CSP (no 'unsafe-eval')",
       "Entity types the reader cannot map (for example SHAPE and ATTDEF in old R11 files) are counted and reported as skipped, not imported; see the DWG export entry for the write side",
+      "AEC and proxy objects (ACAD_PROXY_ENTITY, AecDbWall and the like) are drawn as dashed placeholder frames labelled with their class and named in the import report, not as their real geometry",
     ],
     affirmedIn: APP_VERSION,
   },
