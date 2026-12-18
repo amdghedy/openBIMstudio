@@ -151,13 +151,27 @@ export function setupViewsPanel(): void {
 
   const newBtn = mkButton("+ New View", () => {
     const kind = typeSelect.value as ViewKind;
+    // A ceiling plan is level-scoped: it belongs to the active level, the way a
+    // floor plan does, and its name comes from that level. Asking for a name
+    // first and then throwing it away made the prompt look broken, so this flow
+    // does not ask: it creates the level's ceiling plan and says which one it
+    // made. Every other kind still asks for its name.
+    if (kind === "rcp") {
+      const level = activeLevelForNewView();
+      const v = ceilingPlanView(level);
+      setCurrentView(v.id);
+      render();
+      setStatus(
+        level
+          ? `Ceiling plan for ${level.name} (${level.elevation} m): "${v.name}".`
+          : `Ceiling plan "${v.name}" created; it has no level to bind to yet.`,
+        "success",
+      );
+      return;
+    }
     void promptLine("New " + kind + " view", "View name", "New " + kind).then((name) => {
       if (!name) return;
-      // A ceiling plan is level-scoped: it belongs to the active level, the way
-      // a floor plan does. Creating it through the generic path bound it to the
-      // literal "level-0" at elevation 0, which resolves to no level in a real
-      // project, so every RCP cut at the ground floor.
-      const v = kind === "rcp" ? ceilingPlanView(activeLevelForNewView()) : createView(kind, name);
+      const v = createView(kind, name);
       setCurrentView(v.id);
       render();
     });

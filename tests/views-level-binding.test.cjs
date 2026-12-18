@@ -100,9 +100,16 @@ t("reconcilePlanViews repairs ceiling plans too", () => {
   assert.match(body, /matchLevelForViewName\(v\.name, levels\)/);
 });
 
-t("the Views panel creates a ceiling plan for the active level", () => {
+t("the Views panel creates a ceiling plan for the active level, without asking for a name", () => {
   const panel = src("src/features/views-panel.ts");
-  assert.match(panel, /kind === "rcp" \? ceilingPlanView\(activeLevelForNewView\(\)\) : createView\(kind, name\)/);
+  // The RCP flow creates the level's ceiling plan directly and reports its
+  // name. It must not prompt for a name first: the name it used to ask for was
+  // discarded, which read as a broken prompt.
+  assert.match(panel, /if \(kind === "rcp"\) \{\s*const level = activeLevelForNewView\(\);/);
+  assert.match(panel, /const v = ceilingPlanView\(level\);/);
+  assert.match(panel, /Ceiling plan for \$\{level\.name\}/);
+  // Every other kind still asks for its own name.
+  assert.match(panel, /promptLine\("New " \+ kind \+ " view"/);
   assert.match(panel, /function activeLevelForNewView\(\)/);
   assert.match(panel, /levelsStore\.getActive\(\)/);
 });
