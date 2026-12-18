@@ -2,7 +2,7 @@ import { preflightStep, parseStepHeader } from "../modules/ifc-semantics/step-pr
 import { assertValidStepPreflightResult, assertValidStepFileHeader } from "../core/safeLoad";
 import { assertFileAllowed, guardSize } from "../core/file-guard";
 import { unpackIfcArchive } from "../modules/ifc-semantics/zip-stream";
-import { checkHeapBeforeConversion, readHeapMB } from "../modules/ifc-semantics/heap-budget";
+import { checkHeapBeforeConversion, readHeapMB, estimateConversionAdmissionMB, conversionPressure } from "../modules/ifc-semantics/heap-budget";
 import { splitIfcParts, blobSource, bytesSource } from "../modules/ifc-semantics/ifc-splitter";
 import { prefetch } from "../modules/ifc-semantics/async-prefetch";
 import { partFragKey } from "../modules/ifc-semantics/part-frag-key";
@@ -1543,6 +1543,20 @@ async function runTask(t: ImportTask) {
       const heapCheck = checkHeapBeforeConversion(t.sizeMB, heapBefore.usedMB, heapBefore.limitMB);
       if (!heapCheck.ok) throw new Error(heapCheck.reason);
       if (heapCheck.reason) console.warn(`[importer] heap pre-check: ${heapCheck.reason}`);
+      // Density-aware admission estimate (bench/scale-baseline.md): measured
+      // conversion memory tracks the STEP record count, not only file bytes, so
+      // a dense model can pass the byte check above and still exhaust the tab.
+      // Messaging only — it never refuses an import the byte check accepted.
+      try {
+        const densityMB = estimateConversionAdmissionMB(t.sizeMB, pre.dataRecords);
+        const pressure = conversionPressure(densityMB, heapBefore.usedMB, heapBefore.limitMB);
+        if (pressure.level !== "ok") {
+          console.warn(
+            `[importer] ${t.file.name} · ${pre.dataRecords ?? "unknown"} STEP records · ` +
+            `conversion pressure ${pressure.level} · ${pressure.reason}`,
+          );
+        }
+      } catch { /* estimate is advisory */ }
       // Per-entity interop report: one linear scan of the STEP instance table,
       // plus the per-entity fidelity pass (#106) attached to the same report.
       try { t.interop = attachFidelity(buildInteropReport(t.file.name, bytes), bytes); } catch { /* optional */ }
@@ -2443,6 +2457,16 @@ export async function convertIfcToFragBytes(
   // PE-20: same preflight-result + header gates as the queued import path.
   assertValidStepPreflightResult(pre, file.name);
   if (!pre.ok) throw new Error(`This file is not a valid IFC (STEP) file: ${pre.reason}${pre.line ? ` (line ${pre.line})` : ""}. It was not opened.`);
+  // Density-aware admission estimate — messaging only, never a refusal (the
+  // heap pre-check above still owns that decision). See heap-budget.ts.
+  try {
+    const densityMB = estimateConversionAdmissionMB(sizeMB, pre.dataRecords);
+    const heapNow = readHeapMB();
+    const pressure = conversionPressure(densityMB, heapNow.usedMB, heapNow.limitMB);
+    if (pressure.level !== "ok") {
+      console.warn(`[importer] ${file.name} · ${pre.dataRecords ?? "unknown"} STEP records · conversion pressure ${pressure.level} · ${pressure.reason}`);
+    }
+  } catch { /* estimate is advisory */ }
   const header = parseStepHeader(bytes);
   if (!header.ok) throw new Error(`This file is not a valid IFC (STEP) file: ${header.error}. It was not opened.`);
   // PE-20: same Zod header gate as the queued import path.

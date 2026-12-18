@@ -103,3 +103,7 @@ pw-prod.config.mjs
 # Generated fixture dumps (scripts/generate-ifc-plan-fill-fixtures.mjs, ifc-per-entity-report.mjs)
 .corpus-drift-*/
 .per-entity-report-*/
+
+# Large on-demand bench fixtures (reproducible: bench/gen-scale-fixture.mjs)
+bench/fixtures/scale-*.ifc
+bench/fixtures/scale-manifest.json

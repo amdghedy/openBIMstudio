@@ -110,4 +110,28 @@ t("accepted: leading-dot real and trailing-dot real", () => {
   assert.ok(preflightStep(enc(text)).ok);
 });
 
+/* DATA-record count (density signal for the conversion memory estimate).
+ * The count is additive on the result: existing callers that read only
+ * ok/reason/line see the same object they always did.
+ */
+t("reports the DATA-section record count on a valid file", () => {
+  const text = "ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\n#1=A();\n#2=B();\n#3=C();\nENDSEC;\nEND-ISO-10303-21;\n";
+  const r = preflightStep(enc(text));
+  assert.ok(r.ok);
+  assert.strictEqual(r.dataRecords, 3);
+});
+t("the record count comes from the checked-in large fixture", () => {
+  const file = path.join(__dirname, "..", "bench", "fixtures", "large.ifc");
+  if (!fs.existsSync(file)) return;
+  const r = preflightStep(new Uint8Array(fs.readFileSync(file)));
+  assert.ok(r.ok);
+  assert.ok(r.dataRecords > 1000, `expected a large count, got ${r.dataRecords}`);
+  assert.strictEqual(r.dataRecords, 40457);
+});
+t("a rejected file reports no record count", () => {
+  const r = preflightStep(enc("not a step file"));
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.dataRecords, undefined);
+});
+
 console.log(`step-preflight: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

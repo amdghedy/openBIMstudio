@@ -32,6 +32,14 @@ export interface StepPreflightResult {
   reason?: string;
   /** 1-based line of the problem when known. */
   line?: number;
+  /**
+   * DATA-section entity instances counted by the scan (successful scans
+   * only). Additive: callers that ignore it see the same result shape.
+   * Used as the density signal for the conversion memory estimate — the
+   * measured cost of a conversion tracks this count, not only file bytes
+   * (src/modules/ifc-semantics/heap-budget.ts).
+   */
+  dataRecords?: number;
 }
 
 const MAX_DEPTH = 256;
@@ -233,7 +241,7 @@ export function preflightStep(
   if (inRecord) return fail("File ends in the middle of a record (truncated)");
   if (!sawData) return fail("No DATA; section");
   if (!sawTail || section !== "after") return fail(`Missing ${TAIL_MAGIC} terminator (file truncated?)`);
-  return { ok: true };
+  return { ok: true, dataRecords };
 }
 
 /* ── STEP header fields (PE-20) ───────────────────────────────────────────

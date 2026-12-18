@@ -1,0 +1,158 @@
+{
+  "label": "base",
+  "startedAt": "2026-12-18T16:31:21.229Z",
+  "node": "v22.24.0",
+  "fixtures": {
+    "big": {
+      "file": "fixtures/scale-big.ifc",
+      "bytes": 18494108,
+      "elements": 14876,
+      "authoredElements": 14876,
+      "storeys": 8,
+      "sha256": "1081e4c136214fae3c1463829ed307fe61fea1a1838daf741cebfb6362b44c71",
+      "samples": [
+        {
+          "parseMs": 293.532524,
+          "geometryMs": 1636.5602620000002,
+          "extractMs": 216.68491499999982,
+          "totalMs": 2174.998442,
+          "maxRssMB": 310.26953125,
+          "heapDeltaMB": 0.2916412353515625,
+          "retainedHeapMB": 29.885101318359375,
+          "meshes": 14876,
+          "vertices": 3549840,
+          "indices": 618096
+        },
+        {
+          "parseMs": 149.61925999999994,
+          "geometryMs": 947.1223219999997,
+          "extractMs": 168.89203400000042,
+          "totalMs": 1293.5626029999999,
+          "maxRssMB": 330.01953125,
+          "heapDeltaMB": 0.00614166259765625,
+          "retainedHeapMB": 29.8931884765625,
+          "meshes": 14876,
+          "vertices": 3549840,
+          "indices": 618096
+        }
+      ],
+      "median": {
+        "parseMs": 293.532524,
+        "geometryMs": 1636.5602620000002,
+        "extractMs": 216.68491499999982,
+        "totalMs": 2174.998442,
+        "maxRssMB": 330.01953125,
+        "heapDeltaMB": 0.2916412353515625,
+        "retainedHeapMB": 29.8931884765625,
+        "meshes": 14876,
+        "vertices": 3549840,
+        "indices": 618096
+      },
+      "per1k": {
+        "totalMs": 146.2085535090078,
+        "maxRssMB": 22.184695566684592
+      }
+    },
+    "pad": {
+      "file": "fixtures/scale-pad.ifc",
+      "bytes": 51558632,
+      "elements": 14876,
+      "authoredElements": 14876,
+      "storeys": 8,
+      "sha256": "7aecec9690b213aee633e91d744c7669d1bd560363c39fbfb75bfe1fb0ef9f57",
+      "samples": [
+        {
+          "parseMs": 484.948527,
+          "geometryMs": 1621.8065940000001,
+          "extractMs": 218.44639099999995,
+          "totalMs": 2352.7145210000003,
+          "maxRssMB": 375.97265625,
+          "heapDeltaMB": 0.29065704345703125,
+          "retainedHeapMB": 29.880462646484375,
+          "meshes": 14876,
+          "vertices": 3549840,
+          "indices": 618096
+        },
+        {
+          "parseMs": 285.7591590000002,
+          "geometryMs": 946.2936220000001,
+          "extractMs": 167.509634,
+          "totalMs": 1427.2213419999998,
+          "maxRssMB": 427.22265625,
+          "heapDeltaMB": 0.011474609375,
+          "retainedHeapMB": 29.89391326904297,
+          "meshes": 14876,
+          "vertices": 3549840,
+          "indices": 618096
+        }
+      ],
+      "median": {
+        "parseMs": 484.948527,
+        "geometryMs": 1621.8065940000001,
+        "extractMs": 218.44639099999995,
+        "totalMs": 2352.7145210000003,
+        "maxRssMB": 427.22265625,
+        "heapDeltaMB": 0.29065704345703125,
+        "retainedHeapMB": 29.89391326904297,
+        "meshes": 14876,
+        "vertices": 3549840,
+        "indices": 618096
+      },
+      "per1k": {
+        "totalMs": 158.1550498117774,
+        "maxRssMB": 28.718920156628126
+      }
+    },
+    "xxl": {
+      "file": "fixtures/scale-xxl.ifc",
+      "bytes": 130862161,
+      "elements": 102484,
+      "authoredElements": 102484,
+      "storeys": 14,
+      "sha256": "214ff9ac3e94a73ae48b3af239df409a188b22ceeac955095f6cae22000d743b",
+      "samples": [
+        {
+          "parseMs": 1522.454465,
+          "geometryMs": 7386.050786000001,
+          "extractMs": 1165.5212119999997,
+          "totalMs": 10159.240566,
+          "maxRssMB": 988.24609375,
+          "heapDeltaMB": -5.583473205566406,
+          "retainedHeapMB": 24.005043029785156,
+          "meshes": 102484,
+          "vertices": 24385512,
+          "indices": 4246512
+        },
+        {
+          "parseMs": 1059.322689999999,
+          "geometryMs": 6834.339666000002,
+          "extractMs": 1144.1365259999984,
+          "totalMs": 9124.849913999999,
+          "maxRssMB": 1057.0859375,
+          "heapDeltaMB": 0.02886962890625,
+          "retainedHeapMB": 24.048980712890625,
+          "meshes": 102484,
+          "vertices": 24385512,
+          "indices": 4246512
+        }
+      ],
+      "median": {
+        "parseMs": 1522.454465,
+        "geometryMs": 7386.050786000001,
+        "extractMs": 1165.5212119999997,
+        "totalMs": 10159.240566,
+        "maxRssMB": 1057.0859375,
+        "heapDeltaMB": 0.02886962890625,
+        "retainedHeapMB": 24.048980712890625,
+        "meshes": 102484,
+        "vertices": 24385512,
+        "indices": 4246512
+      },
+      "per1k": {
+        "totalMs": 99.13001606104369,
+        "maxRssMB": 10.31464362729792
+      }
+    }
+  },
+  "webIfc": "0.0.81"
+}

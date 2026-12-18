@@ -659,6 +659,8 @@ export const StepPreflightResultSchema = z.object({
   ok: z.boolean(),
   reason: z.string().max(2000).optional(),
   line: z.number().int().positive().optional(),
+  /** DATA-section record count from the scan (additive, optional). */
+  dataRecords: z.number().int().nonnegative().optional(),
 });
 
 /** Throwing form: the preflight's own contract, checked before use. */

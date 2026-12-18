@@ -24,6 +24,37 @@
  *   degrades to a warning only when `performance.memory` itself is
  *   absent, in which case there is nothing to measure against.
  *
+ * Density term (bench/scale-baseline.md): measured conversion memory is NOT
+ * a fixed multiple of source bytes. Three fixtures, measured with the
+ * production parser in Node, one process per fixture, peak process RSS
+ * (observed range over repeated runs in brackets):
+ *   17.6 MiB / 291,566 STEP records   -> 330-357 MB
+ *   49.2 MiB / 291,566 records (pad)  -> 427-494 MB   same records, 2.8x bytes
+ *   124.8 MiB / 2,003,223 records     -> 944-1,110 MB
+ * The same-record padded pair shows bytes matter on their own; the record
+ * term is what a byte-only estimate cannot see. Both are kept as a SUM, not
+ * a maximum, because the measurements show both moving independently. The
+ * fit is weakly constrained by three points and run-to-run variance of up
+ * to ~15% (WASM allocation is not deterministic), so the constants are set
+ * to cover the UPPER end of the observed range:
+ *   ~250 MB fixed + ~4.4 MB per MiB of source + ~0.17 MB per 1,000 records
+ * That puts every measured point 3-18% below the estimate: conservative,
+ * without runaway overshoot.
+ *
+ * `estimateConversionHeapMB` is left EXACTLY as it was (fixed + 2x source)
+ * so no existing caller changes behaviour. The measured model lives in
+ * `estimateConversionAdmissionMB`, which is advisory: it feeds
+ * `conversionPressure`, and callers surface it as a warning, never as a
+ * refusal. Whether the tighter model should ever gate an import is a
+ * decision for a browser-measured follow-up, not for this estimate.
+ *
+ * This is a conservative ADMISSION ESTIMATE, not a measured browser process
+ * ceiling: it comes from the Node WASM parser on one machine with one
+ * fixture family, it is not a browser process budget, and
+ * `jsHeapSizeLimit` is a JS-heap figure while most of the measured growth is
+ * WASM linear memory that the JS heap limit does not describe. Nothing here
+ * treats a JS heap limit or `deviceMemory` as real headroom.
+ *
  * Dependency-free, so the Node test suites can compile and exercise it
  * directly, like step-preflight.
  */
@@ -33,9 +64,94 @@ export const CONVERSION_HEAP_PER_SOURCE_MB = 2;
 /** Budget used when the browser does not expose a JS heap limit. */
 export const CONVERSION_HEAP_UNKNOWN_LIMIT_MB = 2048;
 
+/**
+ * The original byte-only estimate: fixed overhead + 2x the source size.
+ * Kept exactly as it was — `checkHeapBeforeConversion` still decides with
+ * this number, so no import is refused that was allowed before. The
+ * measured, density-aware number is `estimateConversionAdmissionMB`.
+ */
 export function estimateConversionHeapMB(sizeMB: number): number {
   const size = Number.isFinite(sizeMB) && sizeMB > 0 ? sizeMB : 0;
   return CONVERSION_HEAP_FIXED_OVERHEAD_MB + CONVERSION_HEAP_PER_SOURCE_MB * size;
+}
+/**
+ * Measured admission model (bench/scale-baseline.md). Conservative: the
+ * constants are the fit through three measured points, rounded up.
+ */
+export const CONVERSION_ADMISSION_FIXED_MB = 250;
+/** Measured MB per MB of source IFC, on top of the fixed overhead. */
+export const CONVERSION_ADMISSION_PER_SOURCE_MB = 4.4;
+/** Measured MB per 1,000 STEP data records, on top of the fixed overhead. */
+export const CONVERSION_ADMISSION_PER_1K_RECORDS_MB = 0.17;
+
+/**
+ * Conservative admission estimate for one conversion, in MB.
+ *
+ * `dataRecords` is the DATA-section record count from `preflightStep`
+ * (`StepPreflightResult.dataRecords`); pass null/undefined when it is not
+ * known, and the record term is left out. Advisory only — see the module
+ * comment: callers surface this, they do not refuse on it.
+ */
+export function estimateConversionAdmissionMB(sizeMB: number, dataRecords?: number | null): number {
+  const size = Number.isFinite(sizeMB) && sizeMB > 0 ? sizeMB : 0;
+  const records = Number.isFinite(dataRecords as number) && (dataRecords as number) > 0 ? (dataRecords as number) : 0;
+  return (
+    CONVERSION_ADMISSION_FIXED_MB +
+    CONVERSION_ADMISSION_PER_SOURCE_MB * size +
+    (records / 1000) * CONVERSION_ADMISSION_PER_1K_RECORDS_MB
+  );
+}
+
+export type ConversionPressureLevel = "ok" | "watch" | "high";
+
+export interface ConversionPressure {
+  level: ConversionPressureLevel;
+  /** Conservative admission estimate for the conversion, in MB. */
+  estimatedMB: number;
+  /** MB the tab reports as free inside its JS heap, or null when unknown. */
+  reportedHeadroomMB: number | null;
+  /** Always set: what the level means, in words safe to show a user. */
+  reason: string;
+}
+
+/**
+ * Classify conversion pressure for MESSAGING only — never a refusal.
+ *
+ * `usedMB` / `limitMB` come from `performance.memory` when the browser
+ * exposes it. That figure is the JS heap: the measured conversion cost is
+ * mostly WASM linear memory, so `limit - used` is NOT the tab's real
+ * headroom. Callers must treat "high" as "tell the user this may end in a
+ * crash or a split", not as permission to block the import, and must not
+ * present the reported headroom as free memory.
+ */
+export function conversionPressure(
+  estimatedMB: number,
+  usedMB: number | null,
+  limitMB: number | null,
+): ConversionPressure {
+  const estimate = Number.isFinite(estimatedMB) && estimatedMB > 0 ? estimatedMB : 0;
+  const haveSignal =
+    usedMB !== null && Number.isFinite(usedMB) && limitMB !== null && Number.isFinite(limitMB) && (limitMB as number) > 0;
+  if (!haveSignal) {
+    return {
+      level: "watch",
+      estimatedMB: estimate,
+      reportedHeadroomMB: null,
+      reason:
+        `This browser reports no heap figures; the conversion is estimated at about ${estimate.toFixed(0)} MB ` +
+        `and may still end in a crash on a large model.`,
+    };
+  }
+  const headroom = Math.max(0, (limitMB as number) - (usedMB as number));
+  const level: ConversionPressureLevel = estimate > headroom ? "high" : estimate > headroom * 0.6 ? "watch" : "ok";
+  const reason =
+    level === "high"
+      ? `Estimated conversion memory is about ${estimate.toFixed(0)} MB, above the ${headroom.toFixed(0)} MB ` +
+        `the JS heap reports as free, so the tab may crash on this model; converting in parts keeps memory bounded.`
+      : level === "watch"
+        ? `Estimated conversion memory is about ${estimate.toFixed(0)} MB against ${headroom.toFixed(0)} MB the JS heap reports as free.`
+        : `Estimated conversion memory is about ${estimate.toFixed(0)} MB, within the ${headroom.toFixed(0)} MB the JS heap reports as free.`;
+  return { level, estimatedMB: estimate, reportedHeadroomMB: headroom, reason };
 }
 
 export interface HeapCheckResult {
