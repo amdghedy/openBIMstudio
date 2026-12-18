@@ -3190,6 +3190,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
   /* SHX text is drawn as thin single strokes (Hershey equivalents) like the native viewer; see stroke-font.ts. */
   let strokeBudget = 0;
+  // Pattern-line budget for one render, shared by every hatch (#893).
+  let hatchLineBudget = 0;
   const strokePaths = new Map<string, Path2D>();
   function drawStrokeLine(c: CanvasRenderingContext2D, font: StrokeFont, text: string, px: number, align: string, y: number): boolean {
     if (strokeBudget <= 0 || !text) return false;
@@ -3847,10 +3849,33 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       c.fill("evenodd");
     }
     else if (h.solid) c.fill("evenodd");
-    else if (Math.min(...fams.map((f) => f.spacing)) * v.scale < 3) {
-      c.globalAlpha = 0.35;
-      c.fill("evenodd");
-    } else {
+    else {
+      // Patterned hatch (#893). The lines are drawn when they are far enough
+      // apart to be lines; below a pixel they are a tone instead, because at a
+      // fraction of a pixel the strokes only pile into a wash that reads as a
+      // solid fill. This replaces a 0.35 fill that looked solid at any sheet
+      // zoom, and it is bounded by a budget shared by every hatch in the render:
+      // a per-hatch cap times every hatch on screen is not a bound, and that is
+      // what made a real drawing unopenable in the first attempt (#896).
+      const pfams = h.patternLines?.length
+        ? (h.patternSpace ? transformToDrawingSpace(h.patternLines, h.angle ?? 0, h.scale ?? 1) : h.patternLines)
+        : [];
+      const spacingWorld = pfams.length
+        ? Math.min(...pfams.map((f) => Math.hypot(f.offset[0], f.offset[1])))
+        : Math.min(...fams.map((f) => f.spacing));
+      const spacingPx = spacingWorld * v.scale;
+      const underlay = M.hatchUnderlayAlpha(spacingPx);
+      if (underlay > 0) {
+        c.globalAlpha = underlay;
+        c.fill("evenodd");
+        c.globalAlpha = 1;
+      }
+      if (!M.hatchDrawsLines(spacingPx) || hatchLineBudget <= 0) {
+        // Coarse level: the light tone is the hatch at this zoom, or for this
+        // render, once the shared line budget is spent.
+        c.restore();
+        return;
+      }
       c.clip("evenodd");
       const vb = visibleBox(v),
         eb = M.entityBBox(e);
@@ -3863,36 +3888,25 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       if (box.minX <= box.maxX && box.minY <= box.maxY) {
         c.lineWidth = Math.max(0.6, lw * 0.6);
         c.setLineDash([]);
+        const maxLines = Math.min(M.HATCH_MAX_SEGMENTS, hatchLineBudget);
+        const spanPx = Math.hypot(box.maxX - box.minX, box.maxY - box.minY) * v.scale;
+        const stride = M.hatchLineStride(spanPx, spacingPx, maxLines);
+        const segs: Array<[number, number, number, number]> = pfams.length
+          ? M.hatchPatternLineSegments(
+              box,
+              stride > 1
+                ? pfams.map((f) => ({ ...f, offset: [f.offset[0] * stride, f.offset[1] * stride] }))
+                : pfams,
+              maxLines + 8,
+            )
+          : fams.flatMap((f) => M.hatchLineSegments(box, f.angle, f.spacing * stride, maxLines + 8));
+        hatchLineBudget -= segs.length;
         c.beginPath();
-        if (h.patternLines?.length) {
-          // Real pattern definition: pattern-space families (authored hatches,
-          // DXF HATCH imports) get the hatch's own angle/scale applied here;
-          // drawing-space families (DWG imports) are drawn as-is.
-          const pfams = h.patternSpace
-            ? transformToDrawingSpace(h.patternLines, h.angle ?? 0, h.scale ?? 1)
-            : h.patternLines;
-          const step = Math.min(
-            ...pfams.map((f) => Math.hypot(f.offset[0], f.offset[1])),
-          );
-          if (step * v.scale >= 2) {
-            for (const sg of M.hatchPatternLineSegments(box, pfams)) {
-              const a = M.worldToScreen(v, sg[0], sg[1]),
-                b = M.worldToScreen(v, sg[2], sg[3]);
-              c.moveTo(a.x, a.y);
-              c.lineTo(b.x, b.y);
-            }
-          } else {
-            c.globalAlpha = 0.35;
-            c.fill("evenodd");
-          }
-        } else {
-          for (const f of fams)
-            for (const sg of M.hatchLineSegments(box, f.angle, f.spacing)) {
-              const a = M.worldToScreen(v, sg[0], sg[1]),
-                b = M.worldToScreen(v, sg[2], sg[3]);
-              c.moveTo(a.x, a.y);
-              c.lineTo(b.x, b.y);
-            }
+        for (const sg of segs) {
+          const a = M.worldToScreen(v, sg[0], sg[1]),
+            b = M.worldToScreen(v, sg[2], sg[3]);
+          c.moveTo(a.x, a.y);
+          c.lineTo(b.x, b.y);
         }
         c.stroke();
       }
@@ -4252,6 +4266,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   function render(c: CanvasRenderingContext2D, v: M.View, withUi: boolean): void {
     setActiveBlocks(doc?.blocks);
     strokeBudget = 60000; // stroke-glyph budget per render (huge drawings fall back to normal fonts)
+    hatchLineBudget = M.HATCH_FRAME_LINES; // pattern-line budget per render, shared by every hatch (#893)
     c.save();
     c.fillStyle = BG[bg] || BG.drafting;
     c.fillRect(0, 0, v.w, v.h);

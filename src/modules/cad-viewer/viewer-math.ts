@@ -1832,6 +1832,51 @@ export function hatchFamilies(pattern: string | undefined, angle = 0, scale = 1)
   return row.map(([a, sp]) => ({ angle: a + angle, spacing: sp * sc }));
 }
 
+/**
+ * How a patterned hatch is drawn (#893).
+ *
+ * A hatch has two honest appearances: its pattern lines when they are far
+ * enough apart to be lines, and a light tone when they are not. What it must
+ * never be is a near-opaque block that reads as a solid fill, which is what the
+ * 0.35 fill this replaces looked like on a dark canvas.
+ *
+ * The first attempt at this drew the lines at every zoom, and a per-hatch cap
+ * multiplied by every hatch on screen killed a real drawing on load (#896). The
+ * budget below is the bound that fix was missing: it is shared by every hatch in
+ * a render, so the work is bounded by the scene, not by the number of hatches.
+ */
+export const HATCH_UNDERLAY_ALPHA = 0.1;
+/** Lines closer together than this on screen are not lines: at a fraction of a pixel the strokes overlap into a wash. */
+export const HATCH_LINE_MIN_PX = 1;
+/** Most pattern lines drawn for one hatch. */
+export const HATCH_MAX_SEGMENTS = 4000;
+/**
+ * Most pattern lines drawn for all hatches in one render. Beyond it the rest of
+ * the hatches draw at the coarse level (the 10% tone) until the next render.
+ */
+export const HATCH_FRAME_LINES = 20000;
+
+/** Underlay alpha for a patterned hatch; 0 only for a degenerate pattern. */
+export function hatchUnderlayAlpha(spacingPx: number): number {
+  return Number.isFinite(spacingPx) && spacingPx > 0 ? HATCH_UNDERLAY_ALPHA : 0;
+}
+
+/** Whether a pattern `spacingPx` apart still draws as lines at this zoom. */
+export function hatchDrawsLines(spacingPx: number): boolean {
+  return Number.isFinite(spacingPx) && spacingPx >= HATCH_LINE_MIN_PX;
+}
+
+/**
+ * How many pattern lines to skip between drawn ones so a hatch covering
+ * `spanPx` on screen draws at most `max` lines. Thinned evenly, never dropped:
+ * dropping a dense family is what makes a hatch vanish.
+ */
+export function hatchLineStride(spanPx: number, spacingPx: number, max = HATCH_MAX_SEGMENTS): number {
+  if (!Number.isFinite(spanPx) || !Number.isFinite(spacingPx) || !(spacingPx > 0) || max < 1) return 1;
+  const needed = spanPx / spacingPx;
+  return needed > max ? Math.ceil(needed / max) : 1;
+}
+
 /** Lines of one hatch family covering `box`, anchored at the drawing origin like DWG. Segment = [x1,y1,x2,y2]. */
 export function hatchLineSegments(box: BBox, angleDeg: number, spacing: number, maxLines = 4000): Array<[number, number, number, number]> {
   if (!(spacing > 0)) return [];
