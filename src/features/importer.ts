@@ -2,7 +2,8 @@ import { preflightStep, parseStepHeader } from "../modules/ifc-semantics/step-pr
 import { assertValidStepPreflightResult, assertValidStepFileHeader } from "../core/safeLoad";
 import { assertFileAllowed, guardSize } from "../core/file-guard";
 import { unpackIfcArchive } from "../modules/ifc-semantics/zip-stream";
-import { checkHeapBeforeConversion, readHeapMB, estimateConversionAdmissionMB, conversionPressure } from "../modules/ifc-semantics/heap-budget";
+import { checkHeapBeforeConversion, readHeapMB } from "../modules/ifc-semantics/heap-budget";
+import { recordImportEstimate, lastImportEstimate, listImportEstimates, type ImportEstimateRecord } from "../modules/ifc-semantics/import-estimate-log";
 import { splitIfcParts, blobSource, bytesSource } from "../modules/ifc-semantics/ifc-splitter";
 import { prefetch } from "../modules/ifc-semantics/async-prefetch";
 import { partFragKey } from "../modules/ifc-semantics/part-frag-key";
@@ -1548,14 +1549,13 @@ async function runTask(t: ImportTask) {
       // a dense model can pass the byte check above and still exhaust the tab.
       // Messaging only — it never refuses an import the byte check accepted.
       try {
-        const densityMB = estimateConversionAdmissionMB(t.sizeMB, pre.dataRecords);
-        const pressure = conversionPressure(densityMB, heapBefore.usedMB, heapBefore.limitMB);
-        if (pressure.level !== "ok") {
-          console.warn(
-            `[importer] ${t.file.name} · ${pre.dataRecords ?? "unknown"} STEP records · ` +
-            `conversion pressure ${pressure.level} · ${pressure.reason}`,
-          );
-        }
+        recordImportEstimate({
+          file: t.file.name,
+          sizeMB: t.sizeMB,
+          records: pre.dataRecords ?? null,
+          usedMB: heapBefore.usedMB,
+          limitMB: heapBefore.limitMB,
+        });
       } catch { /* estimate is advisory */ }
       // Per-entity interop report: one linear scan of the STEP instance table,
       // plus the per-entity fidelity pass (#106) attached to the same report.
@@ -2460,12 +2460,14 @@ export async function convertIfcToFragBytes(
   // Density-aware admission estimate — messaging only, never a refusal (the
   // heap pre-check above still owns that decision). See heap-budget.ts.
   try {
-    const densityMB = estimateConversionAdmissionMB(sizeMB, pre.dataRecords);
     const heapNow = readHeapMB();
-    const pressure = conversionPressure(densityMB, heapNow.usedMB, heapNow.limitMB);
-    if (pressure.level !== "ok") {
-      console.warn(`[importer] ${file.name} · ${pre.dataRecords ?? "unknown"} STEP records · conversion pressure ${pressure.level} · ${pressure.reason}`);
-    }
+    recordImportEstimate({
+      file: file.name,
+      sizeMB,
+      records: pre.dataRecords ?? null,
+      usedMB: heapNow.usedMB,
+      limitMB: heapNow.limitMB,
+    });
   } catch { /* estimate is advisory */ }
   const header = parseStepHeader(bytes);
   if (!header.ok) throw new Error(`This file is not a valid IFC (STEP) file: ${header.error}. It was not opened.`);
@@ -2629,6 +2631,10 @@ export function setupImporter() {
     onOffsetsChanged,
     /** Benchmark diagnostics: per-file import phase timings (read-only). */
     lastImportPhases: (): ImportPhaseRecord[] => [...importPhaseLog],
+    /** The newest conversion admission estimate, or null before the first import (read-only). */
+    lastImportEstimate: (): ImportEstimateRecord | null => lastImportEstimate(),
+    /** Every recorded conversion admission estimate, oldest first (read-only). */
+    importEstimates: (): ImportEstimateRecord[] => listImportEstimates(),
     /** Interop reports of the last 50 imported IFC files (read-only). */
     interopReports: (): IfcInteropReport[] =>
       importQueue.map((t) => t.interop).filter(Boolean) as IfcInteropReport[],
