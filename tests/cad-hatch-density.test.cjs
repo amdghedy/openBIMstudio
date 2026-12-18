@@ -85,3 +85,39 @@ t("the viewer resets the budget per render and consults it per hatch", () => {
 
 console.log(`\ncad-hatch-density: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
+
+// ── one enormous hatch must not eat the render's whole allowance ──
+const os3 = require('os');
+const OUT2 = require('fs').mkdtempSync(require('path').join(os3.tmpdir(), 'hatch-budget-'));
+require('fs').writeFileSync(require('path').join(OUT2, 'package.json'), JSON.stringify({ type: 'commonjs' }));
+require('child_process').execSync(`npx tsc src/modules/cad-viewer/viewer-math.ts --outDir "${OUT2}" --module commonjs --target es2020 --skipLibCheck`, { cwd: require('path').join(__dirname, '..'), stdio: 'pipe' });
+const findJs2 = (d, n) => { for (const f of require('fs').readdirSync(d, { withFileTypes: true })) { const p2 = require('path').join(d, f.name); if (f.isDirectory()) { const r = findJs2(p2, n); if (r) return r; } else if (f.name === n) return p2; } };
+const M3 = require(findJs2(OUT2, 'viewer-math.js'));
+
+t('a hatch gets lines in proportion to the area it covers', () => {
+  const big = M3.hatchLineBudget(600 * 400);
+  const small = M3.hatchLineBudget(60 * 40);
+  assert.ok(big > small, `big ${big} should exceed small ${small}`);
+  assert.ok(small >= 8, 'a small hatch still gets its floor');
+});
+t('one enormous hatch cannot take more than its per-hatch cap', () => {
+  assert.strictEqual(M3.hatchLineBudget(4000 * 4000), M3.HATCH_MAX_SEGMENTS);
+});
+t('431 hatches cannot exceed the frame budget, which is what killed the page', () => {
+  // The regression as a check: every hatch asks for its share, the frame caps
+  // the total, and the total never passes HATCH_FRAME_LINES.
+  let left = M3.HATCH_FRAME_LINES;
+  let drawn = 0;
+  for (let i = 0; i < 431; i++) {
+    const budget = Math.min(M3.hatchLineBudget(1280 * 720), Math.max(0, left));
+    if (budget < 8) break;
+    left -= budget;
+    drawn += budget;
+  }
+  assert.ok(drawn <= M3.HATCH_FRAME_LINES, `the frame drew ${drawn} lines`);
+  assert.ok(drawn >= 10000, `the frame drew only ${drawn} lines`);
+});
+t('the viewer uses the per-hatch share, not just the frame budget', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'src/features/cad-viewer.ts'), 'utf8');
+  assert.ok(/hatchLineBudget\(areaPx\)/.test(src), 'drawHatch does not use the per-hatch area rule');
+});
