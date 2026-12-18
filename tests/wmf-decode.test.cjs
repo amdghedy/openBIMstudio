@@ -236,13 +236,13 @@ t("a text longer than the cap stops the decode and names the cap", () => {
 });
 
 t("an oversized bitmap stops the decode and names the cap", () => {
+  // 4900 x 4900 at 24bpp = 72 MB of pixels: past the 64 MB bitmap cap and still
+  // inside the record-size cap, so the bitmap cap is what trips.
   const headerDib = Buffer.concat([
-    // 1200 x 1200 at 24bpp = 4.32 MB of pixels: past the 4 MB bitmap cap and
-    // still inside the record-size cap, so the bitmap cap is what trips.
-    u32(40), u32(1200), u32(1200), u16(1), u16(24), u32(0), u32(4320000), u32(0), u32(0), u32(0), u32(0),
+    u32(40), u32(4900), u32(4900), u16(1), u16(24), u32(0), u32(72030000), u32(0), u32(0), u32(0), u32(0),
   ]);
-  const pixels = Buffer.alloc(1200 * 1200 * 3, 0);
-  const bytes = wmf(rec(0x0940, [i16(0), i16(0), i16(1200), i16(1200), u32(0), i16(0), i16(0), headerDib, pixels]));
+  const pixels = Buffer.alloc(4900 * 4900 * 3, 0);
+  const bytes = wmf(rec(0x0940, [i16(0), i16(0), i16(4900), i16(4900), u32(0), i16(0), i16(0), headerDib, pixels]));
   const r = decodeWmf(new Uint8Array(bytes));
   assert.equal(r.ok, false);
   assert.ok(r.limitsHit.some((l) => /bitmap cap/.test(l)), r.limitsHit.join(", "));

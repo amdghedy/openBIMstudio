@@ -114,6 +114,8 @@ export type WmfPrimitive =
       header: { size: number; width: number; height: number; bitCount: number; compression: number; colorsUsed: number };
       /** Pixel bytes exactly as they appear in the metafile (not decoded). */
       bits: Uint8Array;
+      /** Source rectangle from the record; a negative height means top-down rows. */
+      source: { width: number; height: number; topDown: boolean };
     }
   | { kind: "unsupported"; record: number; name: string };
 
@@ -150,9 +152,15 @@ export interface WmfDecodeResult {
 export const WMF_LIMITS = {
   maxRecords: 20000,
   maxPoints: 200000,
-  maxBitmapBytes: 4 * 1024 * 1024,
+  /**
+   * A metafile that is one picture is a legitimate shape: the five Layout1
+   * frames in a real sheet are each a single DIBStretchBlt, the largest
+   * 11.7 MB. The cap is generous enough for that and still bounded; the
+   * decode keeps a view on the source bytes rather than copying them.
+   */
+  maxBitmapBytes: 64 * 1024 * 1024,
   maxTextChars: 4096,
-  maxRecordWords: 2_200_000, // must stay above maxBitmapBytes/2, or the bitmap cap is unreachable
+  maxRecordWords: 40_000_000, // must stay above maxBitmapBytes/2, or the bitmap cap is unreachable
 } as const;
 
 /* ── record numbers (wingdi.h) ───────────────────────────────────────────── */
@@ -181,6 +189,7 @@ const R = {
   TEXTOUT: 0x0521,
   EXTTEXTOUT: 0x0A32,
   DIBBITBLT: 0x0940,
+  DIBSTRETCHBLT: 0x0B41,
   STRETCHDIB: 0x0F43,
 } as const;
 
@@ -209,6 +218,7 @@ const RECORD_NAMES: Record<number, string> = {
   [R.TEXTOUT]: "TextOut",
   [R.EXTTEXTOUT]: "ExtTextOut",
   [R.DIBBITBLT]: "DibBitBlt",
+  [R.DIBSTRETCHBLT]: "DibStretchBlt",
   [R.STRETCHDIB]: "StretchDIB",
 };
 
@@ -612,8 +622,12 @@ export function decodeWmf(input: Uint8Array): WmfDecodeResult {
             break;
           }
           case R.DIBBITBLT:
+          case R.DIBSTRETCHBLT:
           case R.STRETCHDIB: {
-            const parsed = fn === R.DIBBITBLT ? readDibBitBlt(body, bodyEnd) : readStretchDib(body, bodyEnd);
+            const parsed =
+              fn === R.DIBBITBLT ? readDibBitBlt(body, bodyEnd)
+              : fn === R.DIBSTRETCHBLT ? readDibStretchBlt(body, bodyEnd)
+              : readStretchDib(body, bodyEnd);
             if (!parsed) {
               result.reason = `record ${stats.records}: bitmap header is not readable`;
               r.at = input.length;
@@ -676,7 +690,10 @@ function ellipsePoints(left: number, top: number, right: number, bottom: number,
 }
 
 /** BITMAPINFOHEADER inside a DIB blit; bits are passed through untouched. */
-function readBitmap(body: Reader, destX: number, destY: number, destW: number, destH: number, bodyEnd: number) {
+function readBitmap(
+  body: Reader, destX: number, destY: number, destW: number, destH: number, bodyEnd: number,
+  source: { width: number; height: number; topDown: boolean } = { width: 0, height: 0, topDown: false },
+) {
   const size = body.u32();
   if (size < 12 || size > 124) return null;
   const width = body.u32() | 0;
@@ -705,6 +722,7 @@ function readBitmap(body: Reader, destX: number, destY: number, destW: number, d
     x: destX, y: destY, width: destW, height: destH,
     header: { size, width, height, bitCount, compression, colorsUsed },
     bits,
+    source,
   };
 }
 
@@ -718,6 +736,27 @@ function readDibBitBlt(body: Reader, bodyEnd: number) {
   body.i16(); // source y
   body.i16(); // source x
   return readBitmap(body, destX, destY, destW, destH, bodyEnd);
+}
+
+/**
+ * META_DIBSTRETCHBLT (0x0B41): destY, destX, destH, destW, rasterOp(4),
+ * sourceHeight, sourceWidth, sourceY, sourceX, then the DIB. This is the shape
+ * the real Layout1 frames use — each one is a single record carrying the whole
+ * picture — and the source height is negative for a top-down DIB.
+ */
+function readDibStretchBlt(body: Reader, bodyEnd: number) {
+  const destY = body.i16();
+  const destX = body.i16();
+  const destH = body.i16();
+  const destW = body.i16();
+  body.u32(); // raster operation
+  const srcH = body.i16();
+  const srcW = body.i16();
+  body.i16(); // source y
+  body.i16(); // source x
+  return readBitmap(body, destX, destY, destW, destH, bodyEnd, {
+    width: srcW, height: Math.abs(srcH), topDown: srcH < 0,
+  });
 }
 
 /** META_STRETCHDIB: rasterOp(4), colorUsage, srcH, srcW, srcY, srcX, destH, destW, destY, destX, bitmap. */
