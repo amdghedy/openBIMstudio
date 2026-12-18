@@ -61,7 +61,9 @@ function fakeDb() {
   ok('restoring never blocks the open', !/await hydrateSuppliedImages\(\)/.test(src));
   ok('a failing store leaves the panel saying missing', /catch \{\s*\n\s*buildImages\(\);\s*\n\s*\}/.test(src));
   ok('the panel offers Forget for a supplied file', /data-if=/.test(src) && /forgetSupplied\(/.test(src));
-  ok('the panel shows the budget when bytes are kept', /MB kept/.test(src));
+  ok('the panel shows the budget when bytes are kept', /of \$\{size\(MAX_DRAWING_BYTES\)\} kept/.test(src));
+  ok('the budget says KB for a small file rather than 0 MB', /n < 1048576 \? `\$\{Math\.max\(1, Math\.round\(n \/ 1024\)\)\} KB`/.test(src));
+  ok('a merge restores the rasters kept under the merged file name', /hydrateSuppliedImages\(sessionKeyFor\(f\.name\)\)/.test(src));
   ok('an oversized file is reported, not silently dropped', /larger than .*MB; it draws now but is not kept/.test(src));
 
   console.log(`\ncad-images-persistence: ${pass} passed, ${fail} failed`);

@@ -2183,10 +2183,23 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
    * the panel saying missing, which is exactly where it was before this
    * existed. What it must not do is stop a drawing from opening.
    */
-  async function hydrateSuppliedImages(): Promise<void> {
+  async function hydrateSuppliedImages(alsoKey?: string): Promise<void> {
     if (!doc) return;
     try {
-      const rows = await loadStoredImages(sessionKeyFor(name));
+      // The drawing's own name, and - when a file has just been merged into a
+      // drawing that was opened blank - the merged file's name, because that is
+      // the name the rasters were kept under when the user supplied them.
+      const keys = [sessionKeyFor(name)];
+      if (alsoKey && !keys.includes(alsoKey)) keys.push(alsoKey);
+      const seen = new Set<string>();
+      const rows: Awaited<ReturnType<typeof loadStoredImages>> = [];
+      for (const k of keys) {
+        for (const r of await loadStoredImages(k)) {
+          if (seen.has(r.name)) continue;
+          seen.add(r.name);
+          rows.push(r);
+        }
+      }
       suppliedBytes = rows.reduce((n, r) => n + r.bytes, 0);
       if (!rows.length) { buildImages(); return; }
       let restored = 0;
@@ -9480,11 +9493,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         }</div>`,
       );
     } else {
-      const mb = (n: number) => `${Math.round(n / 1048576)}`;
+      // A folder of legends is megabytes; one small logo is kilobytes. Say
+      // which, rather than rounding a supplied file down to "0 MB".
+      const size = (n: number) => (n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`);
       rows.push(
         `<div style="padding:2px 8px;color:#9aa4b2">${supplied} of ${named.length} supplied${
           list.length > named.length ? ` · ${list.length - named.length} with no resolved path` : ""
-        }${suppliedBytes ? ` · ${mb(suppliedBytes)} of ${mb(MAX_DRAWING_BYTES)} MB kept` : ""}</div>`,
+        }${suppliedBytes ? ` · ${size(suppliedBytes)} of ${size(MAX_DRAWING_BYTES)} kept` : ""}</div>`,
       );
       for (const q of list) {
         const name = q.unresolved ? "(the drawing names no file for it)" : q.file;
@@ -20683,6 +20698,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         );
       }
       logCmd(`IMPORT: merged ${f.name} — ${incoming.length} entities, ${r.doc.layers.length} layer definitions.`);
+      // A merged drawing is the drawing the user is looking at, so the rasters
+      // kept for it come back here too: the Images panel must not say "missing"
+      // for a file that was supplied to this same drawing last session. The
+      // merged file's own name is the key they were kept under.
+      void hydrateSuppliedImages(sessionKeyFor(f.name));
       // Objects the file carries but this editor cannot draw are shown as
       // stand-in frames. Say so in the user's own terms, with the count and the
       // class of object, so a wall that came through as a placeholder is never
