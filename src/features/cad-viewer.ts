@@ -3678,6 +3678,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           c.beginPath();
           c.rect(p0.x, p0.y, pu.x - p0.x, pu.y - p0.y);
           c.transform(pu.x - p0.x, pu.y - p0.y, pv.x - p0.x, pv.y - p0.y, p0.x, p0.y);
+          // A bitmap's first row is its top and v = 0 is the image's bottom
+          // edge, so the rows are flipped inside the frame before the blit.
+          // Flipping rows is not flipping axes: a placement whose own v runs
+          // down, or whose axes are rotated, keeps the mirror or rotation the
+          // file asked for.
+          c.translate(0, e.pixelSize.h);
+          c.scale(1, -1);
           c.drawImage(hit.img, 0, 0, e.pixelSize.w, e.pixelSize.h);
           c.restore();
           break;
