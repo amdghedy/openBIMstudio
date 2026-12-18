@@ -548,6 +548,40 @@ fn write_entity(w: &mut W, e: &EntityType) {
             w.kv_str("file", &x.file_path);
             w.end_obj();
         }
+        EntityType::Ole2Frame(x) => {
+            w.begin_obj();
+            w.kv_str("type", "OLE2FRAME");
+            write_common(w, &x.common);
+            w.kv_point("upperLeft", &x.upper_left_corner);
+            w.kv_point("lowerRight", &x.lower_right_corner);
+            w.kv_str("sourceApplication", &x.source_application);
+            // No second "handle" and no second "paperSpace": write_common
+            // already emitted the hex handle and the paper-space flag, and a
+            // duplicate key is worse than useless - JSON keeps the last one, so
+            // an integer handle would stop the frame matching its block record.
+            // The cached picture is classified, never emitted: the kind and its
+            // size decide how the frame is drawn, and the bytes are the
+            // drawing's own private content.
+            if let Some(p) = x.presentation() {
+                use acadrust::entities::OlePresentation as P;
+                let (kind, len) = match &p {
+                    P::Raster(b) => ("raster", b.len()),
+                    P::Dib(b) => ("dib", b.len()),
+                    P::Emf(b) => ("emf", b.len()),
+                    P::Wmf(b) => ("wmf", b.len()),
+                };
+                w.kv_str("presentation", kind);
+                w.kv_int("presentationBytes", len as i64);
+                // The first four bytes are a format signature, not content: it
+                // tells a WMF (d7cdc69a placeable header) from a bare EMF
+                // (00000001 header record), which is what decides the decoder.
+                if let P::Wmf(b) | P::Emf(b) | P::Raster(b) | P::Dib(b) = &p {
+                    let sig = &b[..b.len().min(4)];
+                    w.kv_str("signature", &sig.iter().map(|x| format!("{x:02x}")).collect::<String>());
+                }
+            }
+            w.end_obj();
+        }
         EntityType::Shape(x) => {
             w.begin_obj();
             w.kv_str("type", "SHAPE");
@@ -615,8 +649,20 @@ fn write_entity(w: &mut W, e: &EntityType) {
             // regions, bodies, surfaces, tables, lights, proxy entities…):
             // still emit the common block so the entity is counted and shown
             // in the database status report.
+            //
+            // The variant name goes with it: an object we cannot draw is still an
+            // object we should be able to name, and "UNSUPPORTED" alone leaves a
+            // drawing's blind spots anonymous. Diagnostic only - it changes no
+            // geometry.
+            let dbg = format!("{:?}", other);
+            let class = dbg
+                .split(|c: char| c == '(' || c == ' ' || c == '{')
+                .next()
+                .unwrap_or("UNKNOWN")
+                .to_string();
             w.begin_obj();
             w.kv_str("type", "UNSUPPORTED");
+            w.kv_str("class", &class);
             write_common(w, other.common());
             w.end_obj();
         }
