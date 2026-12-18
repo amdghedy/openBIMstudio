@@ -2294,9 +2294,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     const missing = named.filter((q) => !q.supplied).length;
     const parts = named.map((q) => `${q.file}${q.supplied ? " (supplied)" : " (missing)"}`);
     if (unresolved) parts.push(`${unresolved} with no resolved path (the drawing references an image but not which file)`);
+    const refCount = named.length + unresolved;
+    const head = refCount
+      ? `${refCount} image reference${refCount === 1 ? "" : "s"} - ${parts.join(", ")}.`
+      : "";
     logCmd(
-      `IMAGELIST: ${named.length + unresolved} image reference${named.length + unresolved === 1 ? "" : "s"} - ${parts.join(", ")}.` +
-      (embeddedNote ? ` ${embeddedNote}.` : "") +
+      `IMAGELIST: ${head}` +
+      (embeddedNote ? `${head ? " " : ""}${embeddedNote}.` : "") +
       (missing || unresolved ? " IMAGEATTACH supplies one file, IMAGEFOLDER supplies the folder it sits in." : ""),
     );
   }
