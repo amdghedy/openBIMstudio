@@ -1,0 +1,25 @@
+name: Rebuild hatch branch 2
+on:
+  push:
+    branches: [tmp/hatch-build2]
+permissions:
+  contents: write
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply the patch on top of main and push
+        run: |
+          git config user.name "amdghedy"
+          git config user.email "amdghedy@users.noreply.github.com"
+          git fetch origin tmp/hatch-build2
+          git checkout origin/tmp/hatch-build2 -- hatch2.patch
+          git apply --whitespace=nowarn hatch2.patch
+          rm -f hatch2.patch
+          git add -A
+          git commit -m "fix(cad): a sub-pixel hatch draws as a light tone instead of a wash (#893)"
+          git push --force origin HEAD:fix/hatch-density2
