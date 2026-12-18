@@ -92,3 +92,18 @@ t("each reason an embedded frame is not on screen is a different state", () => {
   assert.strictEqual(R.embeddedFrameState("sha256:other", "24da2", "wmf"), "needs-source");
   assert.strictEqual(R.embeddedFrameState(undefined, "24da2", "wmf"), "needs-source");
 });
+
+t("two documents holding the same digest: closing one leaves the other drawing", () => {
+  const bytes = new Uint8Array([5, 5, 5, 5]);
+  const pictures = () => new Map([["24d9e", { kind: "wmf", bytes }]]);
+  R.registerEmbeddedPictures("sha256:same", pictures());
+  R.registerEmbeddedPictures("sha256:same", pictures());
+  assert.strictEqual(R.embeddedPictureHolders("sha256:same"), 2);
+  R.rememberDecodedPicture("sha256:same", "24d9e", { canvas: {} });
+  R.releaseEmbeddedPictures("sha256:same");
+  assert.strictEqual(R.embeddedFrameState("sha256:same", "24d9e", "wmf"), "drawn", "the second document still draws");
+  assert.ok(R.embeddedPictureFor("sha256:same", "24d9e"), "its bytes are still held");
+  R.releaseEmbeddedPictures("sha256:same");
+  assert.strictEqual(R.embeddedFrameState("sha256:same", "24d9e", "wmf"), "needs-source", "the last holder frees them");
+  assert.strictEqual(R.embeddedPictureHolders("sha256:same"), 0);
+});

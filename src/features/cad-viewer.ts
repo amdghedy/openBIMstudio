@@ -178,7 +178,7 @@ import {
 } from "./cad-style-ui";
 import { LINEWEIGHTS_MM, formatLineweight, lineweightLabel, nearestLineweight } from "../modules/drawings/cad-styles";
 import { readDwgPreview, type DwgPreviewImage } from "../modules/drawings/dwg-preview";
-import { clearEmbeddedPictures, decodedPictureFor, embeddedFrameState, embeddedPictureFor, rememberDecodedPicture, rememberUndecodable } from "../modules/drawings/embedded-pictures";
+import { decodedPictureFor, embeddedFrameState, embeddedPictureFor, releaseEmbeddedPictures, rememberDecodedPicture, rememberUndecodable } from "../modules/drawings/embedded-pictures";
 import { wmfBitmapToCanvas } from "../modules/drawings/wmf/wmf-to-canvas";
 import {
   grayscaleChannel,
@@ -20913,6 +20913,17 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       if (wasEmpty) {
         name = f.name;
         hooks.onTitle(name);
+        // The pictures the file carries travel with it only when this import IS
+        // the drawing: they are held under the file's own source digest, and the
+        // drawing has to know that digest to find them. Merging into an existing
+        // drawing keeps the host's digest, so the incoming pictures are released
+        // and their frames honestly ask for their source instead of being drawn
+        // from a document that never held them.
+        if (r.doc.sourceDigest) {
+          releaseEmbeddedPictures(doc.sourceDigest);
+          doc.sourceDigest = r.doc.sourceDigest;
+          doc.embeddedPicturesSkipped = r.doc.embeddedPicturesSkipped;
+        }
         // An import into a blank drawing IS the drawing, so the state the file
         // was saved with comes with it: its coordinate system and its own named
         // views, exactly as the open path takes them.
@@ -20960,8 +20971,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
    * source digest, so closing one drawing never clears another's pictures.
    */
   function dropEmbeddedPictures(): void {
-    const digest = doc?.sourceDigest;
-    if (digest) clearEmbeddedPictures(digest);
+    // A release, not a wipe: the same drawing can be open twice, and the other
+    // document's pictures must survive this one closing.
+    releaseEmbeddedPictures(doc?.sourceDigest);
   }
 
   /** NEW: discard the current document and start an empty one. */

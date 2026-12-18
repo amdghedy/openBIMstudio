@@ -24,6 +24,13 @@ export interface EmbeddedPictureEntry {
 const registry = new Map<string, Map<string, EmbeddedPictureEntry>>();
 /** digest -> (handle -> decoded bitmap), so a redraw never re-decodes */
 const decoded = new Map<string, Map<string, unknown>>();
+/**
+ * How many open documents hold each digest's pictures. The same drawing can be
+ * open twice (the same file opened again, in the same page), and both documents
+ * then share one digest. Pictures are released only when the last holder lets
+ * go, so closing one document never blanks the other's pictures.
+ */
+const holders = new Map<string, number>();
 
 /**
  * SHA-256 of the source bytes, lower-case hex, prefixed "sha256:".
@@ -99,6 +106,26 @@ export function embeddedFrameState(
 export function registerEmbeddedPictures(digest: string, pictures: Map<string, EmbeddedPictureEntry>): void {
   if (!digest || !pictures.size) return;
   registry.set(digest, new Map(pictures));
+  holders.set(digest, (holders.get(digest) ?? 0) + 1);
+}
+
+/** How many open documents share this digest's pictures. */
+export function embeddedPictureHolders(digest: string | undefined): number {
+  return digest ? holders.get(digest) ?? 0 : 0;
+}
+
+/**
+ * Let go of one document's claim on a digest's pictures. The bytes and decoded
+ * bitmaps are dropped only when no document holds them any more.
+ */
+export function releaseEmbeddedPictures(digest: string | undefined): void {
+  if (!digest) return;
+  const left = (holders.get(digest) ?? 1) - 1;
+  if (left > 0) { holders.set(digest, left); return; }
+  holders.delete(digest);
+  registry.delete(digest);
+  decoded.delete(digest);
+  undecodable.delete(digest);
 }
 
 /** The picture for one frame, or undefined when the document's digest does not match what is held. */
@@ -138,8 +165,9 @@ export function embeddedPictureBytes(digest: string | undefined): number {
  * own content and are not kept around after it is gone.
  */
 export function clearEmbeddedPictures(digest?: string): void {
-  if (digest === undefined) { registry.clear(); decoded.clear(); undecodable.clear(); return; }
+  if (digest === undefined) { registry.clear(); decoded.clear(); undecodable.clear(); holders.clear(); return; }
   registry.delete(digest);
   decoded.delete(digest);
   undecodable.delete(digest);
+  holders.delete(digest);
 }
