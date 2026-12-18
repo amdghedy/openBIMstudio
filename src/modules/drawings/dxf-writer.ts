@@ -583,6 +583,100 @@ function writeDimensionEntity(e: Extract<DxfEntity, { type: "DIMENSION" }>, bloc
   return s;
 }
 
+/* ── raster images ─────────────────────────────────────────────────────────── */
+
+/**
+ * One IMAGEDEF per raster file, and one reactor per IMAGE entity. A DXF image
+ * is not self-contained: the entity carries the placement and points at a
+ * definition (group 340), the definition carries the file name and the pixel
+ * size, and a reactor object ties the two together. Writing the entity alone
+ * would produce a drawing that opens with no picture and no frame.
+ */
+interface ImageDefOut {
+  handle: string;
+  file: string;
+  pixelW: number;
+  pixelH: number;
+  /** One pixel's size in drawing units, from the first entity that uses it. */
+  unitX: number;
+  unitY: number;
+}
+
+const imageDefsOut = new Map<string, ImageDefOut>();
+const imageReactors: Array<{ handle: string; defHandle: string; entityHandle: string }> = [];
+
+/** The internal frame is full-size; DXF wants one pixel's size, so divide. */
+function imageVectors(e: Extract<DxfEntity, { type: "IMAGE" }>): { u: DxfPoint; v: DxfPoint; def: ImageDefOut } {
+  const pxW = Math.max(1, Math.round(e.pixelSize?.w || 1));
+  const pxH = Math.max(1, Math.round(e.pixelSize?.h || 1));
+  const file = (e.file ?? "").trim() || "image.png";
+  let def = imageDefsOut.get(file);
+  if (!def) {
+    def = {
+      handle: nextHandle(),
+      file,
+      pixelW: pxW,
+      pixelH: pxH,
+      unitX: Math.abs(e.u?.x ?? 1) / pxW || 1,
+      unitY: Math.abs(e.v?.y ?? 1) / pxH || 1,
+    };
+    imageDefsOut.set(file, def);
+  }
+  return {
+    u: { x: (e.u?.x ?? pxW) / pxW, y: (e.u?.y ?? 0) / pxW, z: 0 },
+    v: { x: (e.v?.x ?? 0) / pxH, y: (e.v?.y ?? pxH) / pxH, z: 0 },
+    def,
+  };
+}
+
+function writeImageEntity(e: Extract<DxfEntity, { type: "IMAGE" }>): string {
+  const { u, v, def } = imageVectors(e);
+  const entityHandle = nextHandle();
+  const reactorHandle = nextHandle();
+  imageReactors.push({ handle: reactorHandle, defHandle: def.handle, entityHandle });
+  let s = pair(0, "IMAGE") + pair(5, entityHandle) + pair(100, "AcDbEntity") + pair(8, e.layer ?? "0") + pair(100, "AcDbRasterImage");
+  s += pair(90, 0);
+  s += writePoint([10, 20, 30], e.position ?? { x: 0, y: 0, z: 0 });
+  s += writePoint([11, 21, 31], u);
+  s += writePoint([12, 22, 32], v);
+  s += pair(13, def.pixelW) + pair(23, def.pixelH);
+  s += pair(340, def.handle);
+  s += pair(70, 7);
+  s += pair(280, 0) + pair(281, 50) + pair(282, 50) + pair(283, 0);
+  s += pair(360, reactorHandle);
+  // The clip boundary is stored in pixel coordinates, as DXF expects.
+  if (e.clip && e.clip.length > 2) {
+    s += pair(71, 2) + pair(91, e.clip.length);
+    for (const p of e.clip) {
+      s += pair(14, (p.x - (e.position?.x ?? 0)) / (u.x || 1)) + pair(24, (p.y - (e.position?.y ?? 0)) / (v.y || 1));
+    }
+  } else {
+    s += pair(71, 1) + pair(91, 2);
+    s += pair(14, -0.5) + pair(24, -0.5) + pair(14, def.pixelW + 0.5) + pair(24, def.pixelH + 0.5);
+  }
+  s += pair(290, 0);
+  return s;
+}
+
+/** The IMAGEDEF objects, their reactors and the dictionary that lists them. */
+function writeImageObjects(dictHandle: string): string {
+  if (!imageDefsOut.size) return "";
+  let s = pair(0, "DICTIONARY") + pair(5, dictHandle) + pair(100, "AcDbDictionary") + pair(281, 1);
+  for (const def of imageDefsOut.values()) s += pair(3, def.file) + pair(350, def.handle);
+  for (const def of imageDefsOut.values()) {
+    s += pair(0, "IMAGEDEF") + pair(5, def.handle) + pair(100, "AcDbRasterImageDef") + pair(90, 0);
+    s += pair(1, def.file);
+    s += pair(10, def.pixelW) + pair(20, def.pixelH);
+    s += pair(11, def.unitX) + pair(21, def.unitY);
+    s += pair(280, 1) + pair(281, 0);
+  }
+  for (const r of imageReactors) {
+    s += pair(0, "IMAGEDEF_REACTOR") + pair(5, r.handle) + pair(100, "AcDbRasterImageDefReactor");
+    s += pair(90, 2) + pair(330, r.entityHandle);
+  }
+  return s;
+}
+
 function writeEntity(e: DxfEntity, styleName: (t: Extract<DxfEntity, { type: "TEXT" }>) => string, hatchEntities = true, dimBlockByEntity?: ReadonlyMap<DxfEntity, string>): string {
   let s = "";
 
@@ -602,6 +696,8 @@ function writeEntity(e: DxfEntity, styleName: (t: Extract<DxfEntity, { type: "TE
     s += pair(51, e.endAngle);
   } else if (hatchEntities && e.type === "LWPOLYLINE" && e.hatch && !e.hatch.wipeout && e.hatch.loops.some((l) => l.length >= 3)) {
     s += writeHatch(e);
+  } else if (e.type === "IMAGE") {
+    s += writeImageEntity(e);
   } else if (e.type === "INSERT") {
     s += writeInsert(e);
   } else if (e.type === "LWPOLYLINE" && !legacyPrologue && nativeIfValid(e)) {
@@ -1035,6 +1131,8 @@ function collectDimensions(doc: DxfDocument): CollectedDimension[] {
 }
 
 export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
+  imageDefsOut.clear();
+  imageReactors.length = 0;
   const layers =
     doc.layers.length > 0
       ? doc.layers
@@ -1074,6 +1172,7 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
   // Phase 4c: recorded constraints ride along as XRECORDs in a named dictionary (absent when there are none).
   const stored = (doc.constraints ?? []).filter((c) => Array.isArray(c.refs) && c.refs.length > 0);
   const consDictHandle = stored.length ? nextHandle() : "";
+  const imageDictHandle = doc.entities.some((e) => e.type === "IMAGE") ? nextHandle() : "";
   const consHandles = stored.map(() => nextHandle());
   const paperRecords = layouts.slice(1).map((_, k) => ({
     name: `*Paper_Space${k + 1}`,
@@ -1239,6 +1338,7 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
   s += pair(0, "DICTIONARY") + pair(5, rootDictHandle) + pair(330, "0") + pair(100, "AcDbDictionary") + pair(281, 1);
   s += pair(3, "ACAD_LAYOUT") + pair(350, layoutDictHandle);
   if (stored.length) s += pair(3, "OPENBIMSTUDIO_CONSTRAINTS") + pair(350, consDictHandle);
+  if (imageDefsOut.size) s += pair(3, "ACAD_IMAGE_DICT") + pair(350, imageDictHandle);
   s += pair(0, "DICTIONARY") + pair(5, layoutDictHandle) + pair(330, rootDictHandle) + pair(100, "AcDbDictionary") + pair(281, 1);
   s += pair(3, "Model") + pair(350, modelLayoutHandle);
   layouts.forEach((l, i) => { s += pair(3, l.name) + pair(350, layoutHandles[i]); });
@@ -1269,6 +1369,7 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
       viewportHandles: i === 0 ? firstLayoutViewportHandles : undefined,
     });
   });
+  s += writeImageObjects(imageDictHandle);
   if (stored.length) {
     s += pair(0, "DICTIONARY") + pair(5, consDictHandle) + pair(330, rootDictHandle) + pair(100, "AcDbDictionary") + pair(281, 1);
     stored.forEach((_, i) => { s += pair(3, `C${i + 1}`) + pair(350, consHandles[i]); });
