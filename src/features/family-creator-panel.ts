@@ -109,6 +109,32 @@ let autoSkipped: Array<{ columnId: string; reason: string }> = [];
 let autoTypeIds = new Set<string>();
 const autoPages = (): string[] => (form.pages.length ? form.pages : form.text ? [form.text] : []);
 function autoTables(): TableCandidate[] { try { return findTables(autoPages()); } catch { return []; } }
+/** The tables the text holds, as one string: a re-render is only needed when this changes. */
+const autoSignature = (): string => autoTables().map((c) => `${c.id}:${c.labels.join("/")}`).join("|");
+/** What the panel on screen was rendered from, so typing that adds no table does not re-render it. */
+let renderedAutoSignature = "";
+let textRenderTimer: ReturnType<typeof setTimeout> | null = null;
+/**
+ * Re-render a moment after typing or a paste stops, but only when the tables the text holds changed, so the new
+ * catalogue section appears without closing and reopening the panel. The caret, the focus and the panel's scroll
+ * position are put back afterwards: the person keeps typing where they were.
+ */
+function scheduleTextRender() {
+  if (textRenderTimer) clearTimeout(textRenderTimer);
+  textRenderTimer = setTimeout(() => {
+    textRenderTimer = null;
+    if (!visible || !panel) return;
+    if (autoSignature() === renderedAutoSignature) return;
+    const field = panel.querySelector<HTMLTextAreaElement>('[data-f="text"]');
+    const focused = !!field && document.activeElement === field;
+    const caret = field?.selectionStart ?? null;
+    const scroll = panel.scrollTop;
+    render();
+    panel.scrollTop = scroll;
+    const again = panel.querySelector<HTMLTextAreaElement>('[data-f="text"]');
+    if (focused && again) { again.focus(); if (caret != null) again.setSelectionRange(caret, caret); }
+  }, 250);
+}
 function autoMapping() {
   return { widthRow: auto.w, depthRow: auto.d, heightRow: auto.h, metresPerUnit: METRES_PER_UNIT[auto.unit as Unit] ?? 0, templateId: tplId(), namePrefix: form.name.trim() || undefined };
 }
@@ -567,6 +593,7 @@ async function probeUrlIntake() {
 
 function render() {
   if (!panel) return;
+  renderedAutoSignature = autoSignature();
   panel.innerHTML = `
     <div class="obs-panel-header"><span>${esc(t("familyCreator.title"))}</span><button type="button" class="obs-icon-btn" data-act="close" aria-label="${esc(t("familyCreator.close"))}">\u00d7</button></div>
     <div class="obs-panel-body">
@@ -594,6 +621,8 @@ function render() {
       (form as unknown as Record<string, string>)[el.dataset.f as string] = el.value;
       // Typing replaces the loaded file text, so the run never mixes the two.
       if (el.dataset.f === "text" && form.pages.length) { form.pages = []; form.fromOcr = false; form.fileNote = ""; const n = panel?.querySelector('[data-fc="file-note"]'); if (n) n.textContent = ""; }
+      // A pasted or typed catalogue must reach the table section on its own, without closing and reopening the panel.
+      if (el.dataset.f === "text") scheduleTextRender();
     });
   });
   panel.querySelectorAll<HTMLElement>("[data-act]").forEach((el) => {
