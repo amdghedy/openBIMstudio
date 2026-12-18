@@ -1,0 +1,122 @@
+diff --git a/src/features/cad-viewer.ts b/src/features/cad-viewer.ts
+index bc05db4f..85311f72 100644
+--- a/src/features/cad-viewer.ts
++++ b/src/features/cad-viewer.ts
+@@ -3848,12 +3848,19 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
+         ? Math.min(...pfams.map((f) => Math.hypot(f.offset[0], f.offset[1])))
+         : Math.min(...fams.map((f) => f.spacing));
+       const spacingPx = spacingWorld * v.scale;
++      const drawLines = M.hatchDrawsLines(spacingPx);
+       const underlay = M.hatchUnderlayAlpha(spacingPx);
+       if (underlay > 0) {
+         c.globalAlpha = underlay;
+         c.fill("evenodd");
+         c.globalAlpha = 1;
+       }
++      // Below a pixel apart the pattern is a tone, not lines: stroking it would
++      // only pile the strokes into a wash brighter than the fill it replaced.
++      if (!drawLines) {
++        c.restore();
++        return;
++      }
+       c.clip("evenodd");
+       const vb = visibleBox(v),
+         eb = M.entityBBox(e);
+diff --git a/src/modules/cad-viewer/viewer-math.ts b/src/modules/cad-viewer/viewer-math.ts
+index 433fda7f..bd0bfc02 100644
+--- a/src/modules/cad-viewer/viewer-math.ts
++++ b/src/modules/cad-viewer/viewer-math.ts
+@@ -1834,31 +1834,41 @@ export function hatchFamilies(pattern: string | undefined, angle = 0, scale = 1)
+ 
+ /**
+  * A patterned hatch must never render as a tone you cannot tell from a solid
+- * fill (#893). When the pattern is dense enough that its lines sit close
+- * together, the lines themselves make the tone, so no underlay is needed; when
+- * they are a readable distance apart the boundary is filled very lightly so the
+- * area still reads as a hatch rather than as empty space between lines.
++ * fill (#893). A hatch has two honest appearances: its pattern lines when they
++ * are far enough apart to be lines, and a light tone when they are not. What it
++ * must never be is a near-opaque block that reads as a solid fill.
+  *
+- * 0.10 is deliberately far below the 0.35 this used to be: at 0.35 the fill was
+- * close enough to a solid fill that a hatch and a filled area looked the same,
+- * which is exactly the complaint.
++ * The underlay is that light tone: 0.10 of the hatch colour, deliberately far
++ * below the 0.35 this used to be. 0.35 on a dark canvas is close enough to a
++ * solid fill that a hatch and a filled area look the same, which is exactly the
++ * complaint.
+  */
+ export const HATCH_UNDERLAY_ALPHA = 0.1;
+-/** Below one pixel between lines the underlay is dropped: the lines merge into the tone themselves. */
+-export const HATCH_UNDERLAY_MIN_PX = 1;
++/**
++ * Lines closer together than this on screen are not lines any more: at a
++ * fraction of a pixel the strokes overlap, and the area turns into a wash that
++ * is brighter and flatter than the tone it replaced. Below this the underlay
++ * alone stands in for the pattern.
++ */
++export const HATCH_LINE_MIN_PX = 1;
+ /** Most pattern lines drawn for one hatch. */
+ export const HATCH_MAX_SEGMENTS = 4000;
+ 
+-/** Underlay alpha for a pattern whose lines are `spacingPx` apart on screen. */
++/** Underlay alpha for a patterned hatch; 0 only for a degenerate pattern. */
+ export function hatchUnderlayAlpha(spacingPx: number): number {
+-  return Number.isFinite(spacingPx) && spacingPx >= HATCH_UNDERLAY_MIN_PX ? HATCH_UNDERLAY_ALPHA : 0;
++  return Number.isFinite(spacingPx) && spacingPx > 0 ? HATCH_UNDERLAY_ALPHA : 0;
++}
++
++/** Whether a pattern `spacingPx` apart still draws as lines at this zoom. */
++export function hatchDrawsLines(spacingPx: number): boolean {
++  return Number.isFinite(spacingPx) && spacingPx >= HATCH_LINE_MIN_PX;
+ }
+ 
+ /**
+  * How many pattern lines to skip between drawn ones so that a hatch covering
+  * `spanPx` on screen draws at most `max` lines. The lines are thinned evenly,
+  * never dropped: dropping a dense family is what makes a hatch vanish, and
+- * thinning it keeps the tone while bounding the cost of a sheet with many
++ * thinning it keeps the pattern while bounding the cost of a sheet with many
+  * hatched areas at plan zoom.
+  */
+ export function hatchLineStride(spanPx: number, spacingPx: number, max = HATCH_MAX_SEGMENTS): number {
+diff --git a/tests/cad-hatch-density.test.cjs b/tests/cad-hatch-density.test.cjs
+index 58b36af6..8bb59bb0 100644
+--- a/tests/cad-hatch-density.test.cjs
++++ b/tests/cad-hatch-density.test.cjs
+@@ -26,14 +26,24 @@ t("the underlay is 0.10, far below the 0.35 that read as a solid fill", () => {
+   assert.ok(M.HATCH_UNDERLAY_ALPHA < 0.2, "an underlay that close to opaque is the bug again");
+ });
+ 
+-t("the underlay appears while lines are readable and drops below a pixel", () => {
++t("the light tone is there at every spacing, and only a degenerate pattern drops it", () => {
+   assert.strictEqual(M.hatchUnderlayAlpha(3), 0.1);
+   assert.strictEqual(M.hatchUnderlayAlpha(1), 0.1);
+-  assert.strictEqual(M.hatchUnderlayAlpha(0.99), 0);
+-  assert.strictEqual(M.hatchUnderlayAlpha(0.2), 0);
++  assert.strictEqual(M.hatchUnderlayAlpha(0.99), 0.1);
++  assert.strictEqual(M.hatchUnderlayAlpha(0.02), 0.1);
++  assert.strictEqual(M.hatchUnderlayAlpha(0), 0);
+   assert.strictEqual(M.hatchUnderlayAlpha(Number.NaN), 0);
+ });
+ 
++t("lines are drawn from one pixel apart and stand down below that", () => {
++  assert.strictEqual(M.HATCH_LINE_MIN_PX, 1);
++  assert.strictEqual(M.hatchDrawsLines(4), true);
++  assert.strictEqual(M.hatchDrawsLines(1), true);
++  assert.strictEqual(M.hatchDrawsLines(0.99), false, "a sub-pixel pattern is a tone, not lines");
++  assert.strictEqual(M.hatchDrawsLines(0.09), false);
++  assert.strictEqual(M.hatchDrawsLines(Number.NaN), false);
++});
++
+ t("lines are thinned, never dropped, past the per-hatch cap", () => {
+   assert.strictEqual(M.HATCH_MAX_SEGMENTS, 4000);
+   assert.strictEqual(M.hatchLineStride(1200, 0.5), 1, "2400 lines is under the cap");
+@@ -83,6 +93,7 @@ t("the viewer draws lines at every zoom and keeps only the light underlay", () =
+   assert.ok(!/globalAlpha\s*=\s*0\.35/.test(body), "the 0.35 fill that read as a solid fill is back");
+   assert.ok(!/spacing\)\s*\*\s*v\.scale\s*<\s*3/.test(body), "the 3 px solid-fill threshold is back");
+   assert.ok(/M\.hatchUnderlayAlpha\(/.test(body), "drawHatch must use the shared underlay rule");
++  assert.ok(/M\.hatchDrawsLines\(/.test(body), "drawHatch must ask whether the pattern still draws as lines");
+   assert.ok(/M\.hatchLineStride\(/.test(body), "drawHatch must bound the lines per hatch");
+   assert.ok(/c\.stroke\(\)/.test(body), "the pattern lines must be stroked");
+ });
