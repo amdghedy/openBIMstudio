@@ -1,5 +1,5 @@
 diff --git a/src/modules/drawings/cad-styles.ts b/src/modules/drawings/cad-styles.ts
-index 5d2d5148..34a75c91 100644
+index 5d2d5148..c099b311 100644
 --- a/src/modules/drawings/cad-styles.ts
 +++ b/src/modules/drawings/cad-styles.ts
 @@ -155,15 +155,24 @@ export function formatLineweight(mm: number | undefined, units: "mm" | "in" = "m
@@ -14,7 +14,7 @@ index 5d2d5148..34a75c91 100644
 + * drawing grid a hairline next to a 0.25 mm line. The curve this replaces
 + * (0.8 px at zero weight, 2.4 px per mm, floored at 1 px) drew every weight
 + * below about 0.15 mm as the same single solid pixel, so a 0.05 mm grid line
-+ * came out as heavy as a 0.13 mm line (#893 follow-up).
++ * came out as heavy as a 0.13 mm line (#900).
 + *
 + * The floor is a third of a pixel, which a canvas draws as a faint hairline
 + * rather than as nothing; the ceiling stays 6 px.
