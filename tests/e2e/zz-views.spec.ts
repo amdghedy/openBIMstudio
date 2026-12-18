@@ -62,6 +62,28 @@ test('named views work by button and by command line', async ({ page }) => {
     return t.trim();
   };
   const worldBefore = await worldAtCenter();
+  // A coarse luminance signature of the canvas: 64x36 cells, computed in the
+  // page from the real pixels. Two views that look the same give the same grid.
+  const grid = () => page.evaluate(() => {
+    const c = document.querySelector('canvas') as HTMLCanvasElement;
+    const g = c.getContext('2d');
+    if (!g) return [] as number[];
+    const d = g.getImageData(0, 0, c.width, c.height).data;
+    const CX = 64, CY = 36, out: number[] = [];
+    for (let y = 0; y < CY; y++) for (let x = 0; x < CX; x++) {
+      let sum = 0, n = 0;
+      const x0 = Math.floor((x * c.width) / CX), x1 = Math.floor(((x + 1) * c.width) / CX);
+      const y0 = Math.floor((y * c.height) / CY), y1 = Math.floor(((y + 1) * c.height) / CY);
+      for (let py = y0; py < y1; py += 3) for (let px = x0; px < x1; px += 3) {
+        const i = (py * c.width + px) * 4;
+        sum += (d[i] + d[i + 1] + d[i + 2]) / 3; n++;
+      }
+      out.push(n ? Math.round(sum / n) : 0);
+    }
+    return out;
+  });
+  const sigBefore = await grid();
+  await canvas.screenshot({ path: '/downloads/views-before.png' });
   const zoomBefore = await zoomPct();
   // change the view the way a person would: zoom with the wheel over the canvas
   const box = (await canvas.boundingBox())!;
@@ -77,6 +99,15 @@ test('named views work by button and by command line', async ({ page }) => {
   await page.waitForTimeout(800);
   const restored = await settle();
   const worldRestored = await worldAtCenter();
+  const sigRestored = await grid();
+  await canvas.screenshot({ path: '/downloads/views-restored.png' });
+  const cells = Math.max(sigBefore.length, sigRestored.length);
+  let differ = 0, worst = 0;
+  for (let i = 0; i < cells; i++) {
+    const d2 = Math.abs((sigBefore[i] ?? 0) - (sigRestored[i] ?? 0));
+    if (d2 > 6) differ++;
+    if (d2 > worst) worst = d2;
+  }
   const zoomRestored = await zoomPct();
   const restoredLog = /VIEW: restored "ButtonView"/.test(await hist());
 
@@ -100,7 +131,7 @@ test('named views work by button and by command line', async ({ page }) => {
 
   console.log('VIEWS ' + JSON.stringify({
     savedByButton, rows, viewChanged: before !== changed, restoreReturned: restored === before,
-    hashNoise: noiseA !== noiseB, worldBefore, worldRestored, worldRestoredMatches: !!worldBefore && worldBefore === worldRestored, restoredLog,
+    hashNoise: noiseA !== noiseB, gridCellsDiffering: differ, gridWorstDelta: worst, worldBefore, worldRestored, worldRestoredMatches: !!worldBefore && worldBefore === worldRestored, restoredLog,
     zoomBefore, zoomChanged, zoomRestored, zoomRestoredMatches: !!zoomBefore && zoomRestored === zoomBefore && zoomChanged !== zoomBefore,
     spaceSubmits, gridBefore, gridAfter, promptShown, typedRestore,
   }));
