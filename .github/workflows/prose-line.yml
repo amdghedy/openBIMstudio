@@ -18,16 +18,7 @@ jobs:
           fetch-depth: 0
       - name: Insert the limitation line, then drop this workflow
         run: |
-          python3 - <<'PY'
-import pathlib
-p = pathlib.Path("src/features/feature-maturity.ts")
-s = p.read_text()
-old = '      "Entity types the reader cannot map (for example SHAPE and ATTDEF in old R11 files) are counted and reported as skipped, not imported; see the DWG export entry for the write side",\n'
-new = old + '      "AEC and proxy objects (ACAD_PROXY_ENTITY, AecDbWall and the like) are drawn as dashed placeholder frames labelled with their class and named in the import report, not as their real geometry",\n'
-assert old in s, "anchor line not found"
-assert "AEC and proxy objects" not in s, "line already present"
-p.write_text(s.replace(old, new, 1))
-PY
+          python3 -c 'import pathlib; p=pathlib.Path("src/features/feature-maturity.ts"); s=p.read_text(); old="      \"Entity types the reader cannot map (for example SHAPE and ATTDEF in old R11 files) are counted and reported as skipped, not imported; see the DWG export entry for the write side\",\n"; new=old+"      \"AEC and proxy objects (ACAD_PROXY_ENTITY, AecDbWall and the like) are drawn as dashed placeholder frames labelled with their class and named in the import report, not as their real geometry\",\n"; assert old in s, "anchor missing"; assert "AEC and proxy objects" not in s, "already present"; p.write_text(s.replace(old,new,1))'
           rm .github/workflows/prose-line.yml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
