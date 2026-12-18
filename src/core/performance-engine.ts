@@ -354,6 +354,20 @@ export function setupPerformanceEngine() {
       catch { return []; }
     },
     /**
+     * Conversion admission estimate of the newest import (read-only).
+     * Recorded for every import, including the ordinary "ok" case, so a
+     * regression check can read the number instead of scraping a log line.
+     */
+    importEstimate: () => {
+      try { return ((ctx as any)?.features?.importer?.lastImportEstimate?.() ?? null); }
+      catch { return null; }
+    },
+    /** Every recorded admission estimate, oldest first (read-only). */
+    importEstimates: () => {
+      try { return ((ctx as any)?.features?.importer?.importEstimates?.() ?? []); }
+      catch { return []; }
+    },
+    /**
      * Pause/resume the 3D renderer (OBC SimpleRenderer.enabled). Used by the
      * benchmark harness to measure the 2D plan subsystem in isolation from
      * the software-GL 3D loop. Production rendering state is restored by the
