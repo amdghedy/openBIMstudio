@@ -3190,6 +3190,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
   /* SHX text is drawn as thin single strokes (Hershey equivalents) like the native viewer; see stroke-font.ts. */
   let strokeBudget = 0;
+  let hatchLinesLeft = 20000; // set per render in render()
   const strokePaths = new Map<string, Path2D>();
   function drawStrokeLine(c: CanvasRenderingContext2D, font: StrokeFont, text: string, px: number, align: string, y: number): boolean {
     if (strokeBudget <= 0 || !text) return false;
@@ -3879,21 +3880,36 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       if (box.minX <= box.maxX && box.minY <= box.maxY) {
         c.lineWidth = Math.max(0.6, lw * 0.6);
         c.setLineDash([]);
-        // One hatch never draws more than HATCH_MAX_SEGMENTS lines: a denser
-        // pattern is thinned evenly (the lines are skipped at the source, not
-        // generated and dropped) so a sheet with fifty hatched areas stays
-        // cheap at plan zoom while the tone survives.
+        // The lines are always drawn, and the amount of work is bounded by the
+        // screen area the hatch covers rather than by the file: one line per
+        // 64 px2 of visible hatch, at least 8, at most HATCH_MAX_SEGMENTS. A
+        // denser pattern is thinned evenly (skipped at the source, never
+        // generated and dropped), so the tone survives at every zoom while the
+        // total for a frame stays a property of the viewport. Bounding each
+        // hatch on its own was not enough: a layout with hundreds of hatches
+        // could still ask for millions of lines and die while fitting (#894).
         const spanPx = Math.hypot(box.maxX - box.minX, box.maxY - box.minY) * v.scale;
-        const stride = M.hatchLineStride(spanPx, spacingPx);
+        const areaPx = Math.max(0, box.maxX - box.minX) * Math.max(0, box.maxY - box.minY) * v.scale * v.scale;
+        // What is left of this render's budget, and no more than this hatch's
+        // share of the screen. When the frame is spent, the remaining hatches
+        // keep their underlay so the area still reads as hatched - coarser,
+        // never silently blank.
+        const lineBudget = Math.min(M.hatchLineBudget(areaPx), Math.max(0, hatchLinesLeft));
+        if (lineBudget < 8) {
+          c.restore();
+          return;
+        }
+        hatchLinesLeft -= lineBudget;
+        const stride = M.hatchLineStride(spanPx, spacingPx, lineBudget);
         const segs: Array<[number, number, number, number]> = pfams.length
           ? M.hatchPatternLineSegments(
               box,
               stride > 1
                 ? pfams.map((f) => ({ ...f, offset: [f.offset[0] * stride, f.offset[1] * stride] }))
                 : pfams,
-              M.HATCH_MAX_SEGMENTS + 8,
+              lineBudget + 8,
             )
-          : fams.flatMap((f) => M.hatchLineSegments(box, f.angle, f.spacing * stride, M.HATCH_MAX_SEGMENTS + 8));
+          : fams.flatMap((f) => M.hatchLineSegments(box, f.angle, f.spacing * stride, lineBudget + 8));
         c.beginPath();
         for (const sg of segs) {
           const a = M.worldToScreen(v, sg[0], sg[1]),
@@ -4259,6 +4275,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   function render(c: CanvasRenderingContext2D, v: M.View, withUi: boolean): void {
     setActiveBlocks(doc?.blocks);
     strokeBudget = 60000; // stroke-glyph budget per render (huge drawings fall back to normal fonts)
+    hatchLinesLeft = M.HATCH_FRAME_LINES; // pattern-line budget per render, shared by every hatch
     c.save();
     c.fillStyle = BG[bg] || BG.drafting;
     c.fillRect(0, 0, v.w, v.h);

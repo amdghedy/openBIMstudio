@@ -1848,6 +1848,40 @@ export const HATCH_UNDERLAY_ALPHA = 0.1;
 export const HATCH_UNDERLAY_MIN_PX = 1;
 /** Most pattern lines drawn for one hatch. */
 export const HATCH_MAX_SEGMENTS = 4000;
+/**
+ * The real bound is the screen, not the hatch.
+ *
+ * A patterned hatch always draws its lines (#893), and the cost of that has to
+ * be bounded by something that cannot grow with the file: the area the hatch
+ * covers on screen. One line per 64 px2 (an 8x8 px cell) keeps a pattern
+ * readable at any zoom while making the total per frame a property of the
+ * viewport - a full 1280x720 screen of hatching is about 14,000 lines however
+ * many hatches it is made of, and however large their world coordinates are.
+ *
+ * The previous version bounded each hatch at 4000 lines and nothing else, so a
+ * layout with 431 hatches could ask for 1.7 million lines per frame while the
+ * view fitted itself on open. That is what made the drawing unopenable (#894,
+ * reverted in #896): the page died before the file finished merging.
+ */
+export const HATCH_PX_PER_LINE = 64;
+/**
+ * Most pattern lines drawn across ALL hatches in one render.
+ *
+ * The screen-area rule bounds one hatch; this bounds the frame. Overlapping
+ * hatches and hatches whose boxes are clipped to the viewport can each ask for
+ * their own area's worth, so without a frame budget a layout with hundreds of
+ * them still adds up: 431 hatches at the 4000-line per-hatch cap is 1.7 million
+ * lines per frame, which is what killed the page while the view fitted itself
+ * on open (#894, reverted in #896). 20,000 lines is about one and a half
+ * screens' worth of hatching at HATCH_PX_PER_LINE, and measures at a few
+ * milliseconds of canvas path work.
+ */
+export const HATCH_FRAME_LINES = 20000;
+/** Lines one hatch may draw, given the screen area it covers. */
+export function hatchLineBudget(areaPx: number, max = HATCH_MAX_SEGMENTS): number {
+  if (!Number.isFinite(areaPx) || areaPx <= 0) return 0;
+  return Math.max(8, Math.min(max, Math.round(areaPx / HATCH_PX_PER_LINE)));
+}
 
 /** Underlay alpha for a pattern whose lines are `spacingPx` apart on screen. */
 export function hatchUnderlayAlpha(spacingPx: number): number {
