@@ -284,4 +284,48 @@ t("the record cap is enforced", () => {
   assert.ok(r.limitsHit.some((l) => /record cap/.test(l)), r.limitsHit.join(", "));
 });
 
+/* ── state that real metafiles rely on ──────────────────────────────────── */
+t("stock objects are resolved, not looked up in the object table", () => {
+  // 0x8007 = BLACK_PEN, 0x8000 = WHITE_BRUSH: real logos select these.
+  const bytes = wmf(
+    rec(0x012d, [u16(0x8007)]),
+    rec(0x012d, [u16(0x8000)]),
+    rec(0x0324, [u16(3), i16(0), i16(0), i16(10), i16(0), i16(0), i16(10)]),
+  );
+  const r = decodeWmf(new Uint8Array(bytes));
+  const poly = r.primitives.find((p) => p.kind === "path");
+  assert.deepEqual(poly.pen.color, { r: 0, g: 0, b: 0 });
+  assert.equal(poly.pen.width, 1);
+  assert.deepEqual(poly.brush.color, { r: 255, g: 255, b: 255 });
+});
+
+t("text alignment is carried on the run", () => {
+  const bytes = wmf(
+    rec(0x012e, [u16(6 | 24)]), // TA_CENTER | TA_BASELINE
+    rec(0x0521, [i16(2), Buffer.from("AB"), i16(0), i16(0)]),
+  );
+  const text = decodeWmf(new Uint8Array(bytes)).primitives.find((p) => p.kind === "text");
+  assert.equal(text.align.horizontal, "center");
+  assert.equal(text.align.vertical, "baseline");
+  assert.equal(text.align.updated, true);
+});
+
+t("text without SetTextAlign reports the default alignment", () => {
+  const bytes = wmf(rec(0x0521, [i16(2), Buffer.from("AB"), i16(0), i16(0)]));
+  const text = decodeWmf(new Uint8Array(bytes)).primitives.find((p) => p.kind === "text");
+  assert.equal(text.align.horizontal, "left");
+  assert.equal(text.align.vertical, "top");
+  assert.equal(text.align.updated, false);
+});
+
+t("polygon fill mode is carried and defaults to alternate", () => {
+  const plain = decodeWmf(new Uint8Array(wmf(rec(0x0324, [u16(3), i16(0), i16(0), i16(5), i16(0), i16(0), i16(5)]))));
+  assert.equal(plain.primitives.find((p) => p.kind === "path").fillMode, "alternate");
+  const winding = decodeWmf(new Uint8Array(wmf(
+    rec(0x0106, [u16(2)]),
+    rec(0x0324, [u16(3), i16(0), i16(0), i16(5), i16(0), i16(0), i16(5)]),
+  )));
+  assert.equal(winding.primitives.find((p) => p.kind === "path").fillMode, "winding");
+});
+
 console.log(`wmf-decode: ${n} passed`);

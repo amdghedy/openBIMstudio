@@ -18,6 +18,23 @@
  * single bitmap bytes, text length, and the record size itself. Hitting a cap
  * stops the decode and says which cap, rather than growing without bound.
  *
+ * What this player does NOT do, stated so nobody reads a blank frame as a bug
+ * in the file:
+ *   - no raster operations: a DIB blit carries its pixels and destination
+ *     rectangle, but SRCAND/SRCPAINT masks, palettes and stretch quality are
+ *     not applied, so a masked logo bitmap draws as a rectangle;
+ *   - no clipping regions (IntersectClipRect, CreateRegion are skipped), so
+ *     content is not clipped to its region;
+ *   - no world transform: map modes other than the window origin/extent are
+ *     ignored, so the caller scales logical units to paper itself;
+ *   - pattern brushes are carried (style, hatch) but not drawn as patterns;
+ *   - text is decoded to runs with face, charset, height and rotation; glyphs
+ *     and font fallback are the renderer's job, not this module's;
+ *   - arcs, chords, pies, PolyPolygon, text character spacing, palette and
+ *     animation records are unsupported and reported as such;
+ *   - WMF only. Enhanced metafiles (EMF) are a different format and are not
+ *     decoded here.
+ *
  * Dependency-free (no imports): the tests compile it directly, and the OLE
  * plumbing can call it from a worker or the main thread.
  */
@@ -59,9 +76,34 @@ export interface WmfFont {
   face: string;
 }
 
+export type WmfFillMode = "alternate" | "winding";
+export type WmfTextAlign = {
+  horizontal: "left" | "center" | "right";
+  vertical: "top" | "baseline" | "bottom";
+  updated: boolean;
+};
+
 export type WmfPrimitive =
-  | { kind: "path"; points: WmfPoint[]; closed: boolean; pen: WmfPen | null; brush: WmfBrush | null }
-  | { kind: "text"; x: number; y: number; text: string; font: WmfFont | null; color: WmfColor | null; escapement: number }
+  | {
+      kind: "path";
+      points: WmfPoint[];
+      closed: boolean;
+      pen: WmfPen | null;
+      brush: WmfBrush | null;
+      /** How a self-intersecting polygon fills; set by SetPolyFillMode. */
+      fillMode: WmfFillMode;
+    }
+  | {
+      kind: "text";
+      x: number;
+      y: number;
+      text: string;
+      font: WmfFont | null;
+      color: WmfColor | null;
+      escapement: number;
+      /** SetTextAlign in force when the run was drawn (TA_LEFT/TA_TOP default). */
+      align: WmfTextAlign;
+    }
   | {
       kind: "bitmap";
       x: number;
@@ -119,6 +161,8 @@ const R = {
   SETBKMODE: 0x0102,
   SETMAPMODE: 0x0103,
   SETTEXTCOLOR: 0x0209,
+  SETTEXTALIGN: 0x012E,
+  SETPOLYFILLMODE: 0x0106,
   SETWINDOWORG: 0x020B,
   SETWINDOWEXT: 0x020C,
   SETVIEWPORTORG: 0x020D,
@@ -145,6 +189,8 @@ const RECORD_NAMES: Record<number, string> = {
   [R.SETBKMODE]: "SetBkMode",
   [R.SETMAPMODE]: "SetMapMode",
   [R.SETTEXTCOLOR]: "SetTextColor",
+  [R.SETTEXTALIGN]: "SetTextAlign",
+  [R.SETPOLYFILLMODE]: "SetPolyFillMode",
   [R.SETWINDOWORG]: "SetWindowOrg",
   [R.SETWINDOWEXT]: "SetWindowExt",
   [R.SETVIEWPORTORG]: "SetViewportOrg",
@@ -253,6 +299,36 @@ function polyPoints(r: Reader, count: number): WmfPoint[] {
   return pts;
 }
 
+/**
+ * Stock objects (wingdi.h). Real metafiles select these constantly, e.g.
+ * SelectObject(0x8007) for a black pen, and an index that high is not in the
+ * object table. Mapped to ordinary pen/brush values so drawing code does not
+ * need a second path for them.
+ */
+const STOCK_PEN: Record<number, WmfPen> = {
+  7: { style: 0, width: 1, color: { r: 0, g: 0, b: 0 } },       // BLACK_PEN
+  8: { style: 0, width: 0, color: { r: 0, g: 0, b: 0 } },       // NULL_PEN
+};
+const STOCK_BRUSH: Record<number, WmfBrush> = {
+  0: { style: 0, color: { r: 255, g: 255, b: 255 }, hatch: 0 }, // WHITE_BRUSH
+  1: { style: 0, color: { r: 192, g: 192, b: 192 }, hatch: 0 }, // LTGRAY_BRUSH
+  2: { style: 0, color: { r: 128, g: 128, b: 128 }, hatch: 0 }, // GRAY_BRUSH
+  3: { style: 0, color: { r: 64, g: 64, b: 64 }, hatch: 0 },    // DKGRAY_BRUSH
+  4: { style: 0, color: { r: 0, g: 0, b: 0 }, hatch: 0 },       // BLACK_BRUSH
+  5: { style: 1, color: { r: 0, g: 0, b: 0 }, hatch: 0 },       // NULL_BRUSH
+  6: { style: 1, color: { r: 0, g: 0, b: 0 }, hatch: 0 },       // HOLLOW_BRUSH
+};
+
+const DEFAULT_TEXT_ALIGN: WmfTextAlign = { horizontal: "left", vertical: "top", updated: false };
+
+function textAlignFrom(flags: number): WmfTextAlign {
+  // TA_LEFT 0, TA_RIGHT 2, TA_CENTER 6; TA_TOP 0, TA_BOTTOM 8, TA_BASELINE 24.
+  const h = (flags & 0x6) === 0x6 ? "center" : (flags & 0x2) === 0x2 ? "right" : "left";
+  const vBits = flags & 0x18;
+  const v = vBits === 0x8 ? "bottom" : vBits === 0x18 ? "baseline" : "top";
+  return { horizontal: h, vertical: v, updated: true };
+}
+
 /** Placeable-header checksum: XOR of the first ten 16-bit words. */
 function placeableChecksum(bytes: Uint8Array): number {
   let sum = 0;
@@ -333,6 +409,8 @@ export function decodeWmf(input: Uint8Array): WmfDecodeResult {
     let windowOrg: WmfPoint = { x: 0, y: 0 };
     let windowExt: { width: number; height: number } = { width: 0, height: 0 };
     let sawEof = false;
+    let fillMode: WmfFillMode = "alternate";
+    let textAlign: WmfTextAlign = { ...DEFAULT_TEXT_ALIGN };
 
     while (r.remaining >= 6) {
       if (stats.records >= WMF_LIMITS.maxRecords) {
@@ -373,6 +451,12 @@ export function decodeWmf(input: Uint8Array): WmfDecodeResult {
           case R.SETMAPMODE:
           case R.SETBKMODE:
             break;
+          case R.SETTEXTALIGN:
+            textAlign = textAlignFrom(body.u16());
+            break;
+          case R.SETPOLYFILLMODE:
+            fillMode = body.u16() === 2 ? "winding" : "alternate";
+            break;
           case R.SETTEXTCOLOR:
             textColor = colorRef(body.u32());
             break;
@@ -393,7 +477,15 @@ export function decodeWmf(input: Uint8Array): WmfDecodeResult {
             objects.push(readFont(body));
             break;
           case R.SELECTOBJECT: {
-            const obj = objects[body.u16()] ?? null;
+            const raw = body.u16();
+            if (raw & 0x8000) {
+              // Stock object: not in the table.
+              const stock = raw & 0x7fff;
+              if (STOCK_PEN[stock]) currentPen = STOCK_PEN[stock];
+              else if (STOCK_BRUSH[stock]) currentBrush = STOCK_BRUSH[stock];
+              break;
+            }
+            const obj = objects[raw] ?? null;
             if (obj && "face" in obj) currentFont = obj as WmfFont;
             else if (obj && "hatch" in obj) currentBrush = obj as WmfBrush;
             else if (obj && "width" in obj) currentPen = obj as WmfPen;
@@ -416,7 +508,7 @@ export function decodeWmf(input: Uint8Array): WmfDecodeResult {
               r.at = input.length;
               break;
             }
-            primitives.push({ kind: "path", points: [pen, to], closed: false, pen: currentPen, brush: null });
+            primitives.push({ kind: "path", points: [pen, to], closed: false, pen: currentPen, brush: null, fillMode });
             pen = to;
             break;
           }
@@ -439,6 +531,7 @@ export function decodeWmf(input: Uint8Array): WmfDecodeResult {
             primitives.push({
               kind: "path", points: pts, closed: fn === R.POLYGON,
               pen: currentPen, brush: fn === R.POLYGON ? currentBrush : null,
+              fillMode,
             });
             if (pts.length) pen = pts[pts.length - 1];
             break;
@@ -459,7 +552,7 @@ export function decodeWmf(input: Uint8Array): WmfDecodeResult {
               r.at = input.length;
               break;
             }
-            primitives.push({ kind: "path", points: pts, closed: true, pen: currentPen, brush: currentBrush });
+            primitives.push({ kind: "path", points: pts, closed: true, pen: currentPen, brush: currentBrush, fillMode });
             break;
           }
           case R.TEXTOUT: {
@@ -484,7 +577,7 @@ export function decodeWmf(input: Uint8Array): WmfDecodeResult {
               stats.textRuns++;
               primitives.push({
                 kind: "text", x, y, text, font: currentFont, color: textColor,
-                escapement: currentFont?.escapement ?? 0,
+                escapement: currentFont?.escapement ?? 0, align: textAlign,
               });
             }
             break;
@@ -513,7 +606,7 @@ export function decodeWmf(input: Uint8Array): WmfDecodeResult {
               stats.textRuns++;
               primitives.push({
                 kind: "text", x, y, text, font: currentFont, color: textColor,
-                escapement: currentFont?.escapement ?? 0,
+                escapement: currentFont?.escapement ?? 0, align: textAlign,
               });
             }
             break;
