@@ -3834,10 +3834,26 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       c.fill("evenodd");
     }
     else if (h.solid) c.fill("evenodd");
-    else if (Math.min(...fams.map((f) => f.spacing)) * v.scale < 3) {
-      c.globalAlpha = 0.35;
-      c.fill("evenodd");
-    } else {
+    else {
+      // Patterned hatch: the lines are always drawn, whatever the zoom. This
+      // used to swap to a 0.35 fill once the lines were under 3 px apart, and
+      // at sheet zoom every ordinary architectural hatch crosses that line, so
+      // a hatch read as a solid fill (#893). The only fill left is a 0.10
+      // underlay while the lines are still a readable distance apart; below a
+      // pixel apart they merge into the tone by themselves.
+      const pfams = h.patternLines?.length
+        ? (h.patternSpace ? transformToDrawingSpace(h.patternLines, h.angle ?? 0, h.scale ?? 1) : h.patternLines)
+        : [];
+      const spacingWorld = pfams.length
+        ? Math.min(...pfams.map((f) => Math.hypot(f.offset[0], f.offset[1])))
+        : Math.min(...fams.map((f) => f.spacing));
+      const spacingPx = spacingWorld * v.scale;
+      const underlay = M.hatchUnderlayAlpha(spacingPx);
+      if (underlay > 0) {
+        c.globalAlpha = underlay;
+        c.fill("evenodd");
+        c.globalAlpha = 1;
+      }
       c.clip("evenodd");
       const vb = visibleBox(v),
         eb = M.entityBBox(e);
@@ -3850,36 +3866,27 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       if (box.minX <= box.maxX && box.minY <= box.maxY) {
         c.lineWidth = Math.max(0.6, lw * 0.6);
         c.setLineDash([]);
+        // One hatch never draws more than HATCH_MAX_SEGMENTS lines: a denser
+        // pattern is thinned evenly (the lines are skipped at the source, not
+        // generated and dropped) so a sheet with fifty hatched areas stays
+        // cheap at plan zoom while the tone survives.
+        const spanPx = Math.hypot(box.maxX - box.minX, box.maxY - box.minY) * v.scale;
+        const stride = M.hatchLineStride(spanPx, spacingPx);
+        const segs: Array<[number, number, number, number]> = pfams.length
+          ? M.hatchPatternLineSegments(
+              box,
+              stride > 1
+                ? pfams.map((f) => ({ ...f, offset: [f.offset[0] * stride, f.offset[1] * stride] }))
+                : pfams,
+              M.HATCH_MAX_SEGMENTS + 8,
+            )
+          : fams.flatMap((f) => M.hatchLineSegments(box, f.angle, f.spacing * stride, M.HATCH_MAX_SEGMENTS + 8));
         c.beginPath();
-        if (h.patternLines?.length) {
-          // Real pattern definition: pattern-space families (authored hatches,
-          // DXF HATCH imports) get the hatch's own angle/scale applied here;
-          // drawing-space families (DWG imports) are drawn as-is.
-          const pfams = h.patternSpace
-            ? transformToDrawingSpace(h.patternLines, h.angle ?? 0, h.scale ?? 1)
-            : h.patternLines;
-          const step = Math.min(
-            ...pfams.map((f) => Math.hypot(f.offset[0], f.offset[1])),
-          );
-          if (step * v.scale >= 2) {
-            for (const sg of M.hatchPatternLineSegments(box, pfams)) {
-              const a = M.worldToScreen(v, sg[0], sg[1]),
-                b = M.worldToScreen(v, sg[2], sg[3]);
-              c.moveTo(a.x, a.y);
-              c.lineTo(b.x, b.y);
-            }
-          } else {
-            c.globalAlpha = 0.35;
-            c.fill("evenodd");
-          }
-        } else {
-          for (const f of fams)
-            for (const sg of M.hatchLineSegments(box, f.angle, f.spacing)) {
-              const a = M.worldToScreen(v, sg[0], sg[1]),
-                b = M.worldToScreen(v, sg[2], sg[3]);
-              c.moveTo(a.x, a.y);
-              c.lineTo(b.x, b.y);
-            }
+        for (const sg of segs) {
+          const a = M.worldToScreen(v, sg[0], sg[1]),
+            b = M.worldToScreen(v, sg[2], sg[3]);
+          c.moveTo(a.x, a.y);
+          c.lineTo(b.x, b.y);
         }
         c.stroke();
       }
