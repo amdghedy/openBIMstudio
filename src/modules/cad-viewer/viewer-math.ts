@@ -1855,6 +1855,21 @@ export const HATCH_MAX_SEGMENTS = 4000;
  * the hatches draw at the coarse level (the 10% tone) until the next render.
  */
 export const HATCH_FRAME_LINES = 20000;
+/**
+ * One line per this many square pixels of the area a hatch covers on screen.
+ *
+ * The frame budget alone is shared, so a single enormous hatch can take the
+ * whole render's allowance and thin every other hatch on the sheet to nothing.
+ * Giving each hatch a share proportional to what it actually covers on screen
+ * spreads the budget the way the eye sees it: a big area gets more lines than a
+ * small one, and no single hatch can starve the rest.
+ */
+export const HATCH_PX_PER_LINE = 64;
+/** Lines one hatch may draw, given the screen area it covers (floor 8, ceiling the per-hatch cap). */
+export function hatchLineBudget(areaPx: number, max = HATCH_MAX_SEGMENTS): number {
+  if (!Number.isFinite(areaPx) || areaPx <= 0) return 0;
+  return Math.max(8, Math.min(max, Math.round(areaPx / HATCH_PX_PER_LINE)));
+}
 
 /** Underlay alpha for a patterned hatch; 0 only for a degenerate pattern. */
 export function hatchUnderlayAlpha(spacingPx: number): number {
