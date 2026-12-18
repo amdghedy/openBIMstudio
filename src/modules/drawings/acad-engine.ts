@@ -562,6 +562,7 @@ export async function parseWithAcadEngine(
   if (read.engineBytes > ENGINE_RELEASE_BYTES) releaseAcadEngine();
   try {
     const json = JSON.parse(read.frame) as Any;
+    const pictures = read.pictures ?? undefined;
     read = null;
     if (!json || json.ok !== true) {
       const err = String(json?.error ?? "unknown engine failure");
@@ -575,7 +576,7 @@ export async function parseWithAcadEngine(
       };
     }
     const doc = mapDocument(json.document ?? {}, json.format === "dwg" ? "dwg" : "dxf", opts);
-    const embeddedPictures = read.pictures ?? undefined;
+    const embeddedPictures = pictures;
     const stats = (json.stats ?? null) as AcadStats | null;
     const entityCount = doc.entities.length;
     const ver = String(stats?.sourceVersion ?? json.document?.version ?? "");
