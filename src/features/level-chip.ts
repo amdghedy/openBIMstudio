@@ -50,6 +50,24 @@ function fmtMeters(n: number): string {
 // -----------------------------------------------------------------------------
 // DOM
 // -----------------------------------------------------------------------------
+/**
+ * The chip shares the viewport's bottom-left corner with the BIM view bar,
+ * which is 34-39 px tall and paints above it. Sitting at bottom:14px put the
+ * chip underneath the bar's Scale/Detail/Discipline selects, so a click at its
+ * centre landed on a select and the chip never opened. Sit above the bar
+ * instead, and follow the bar when it grows, shrinks or hides.
+ */
+function viewBarHeight(): number {
+  const bar = document.querySelector(".obs-bim-viewbar") as HTMLElement | null;
+  if (!bar) return 0;
+  if (bar.getAttribute("data-visible") === "0" || getComputedStyle(bar).display === "none") return 0;
+  return bar.offsetHeight || 0;
+}
+
+function placeChipClearOfViewBar(): void {
+  chip.style.bottom = `${viewBarHeight() + 14}px`;
+}
+
 const chip = document.createElement("div");
 chip.id = CHIP_ID;
 chip.style.cssText =
@@ -271,6 +289,7 @@ function openDropdown(): void {
 // Refresh
 // -----------------------------------------------------------------------------
 function refresh(): void {
+  placeChipClearOfViewBar();
   const active = levels.getActive();
   if (active) {
     labelEl.textContent = active.name;
@@ -289,6 +308,12 @@ function refresh(): void {
 let installed = false;
 
 export function setupLevelChip(): void {
+  // The bar can appear, hide or change height without the chip being redrawn.
+  window.addEventListener("resize", placeChipClearOfViewBar);
+  const bar = document.querySelector(".obs-bim-viewbar");
+  if (bar && typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(placeChipClearOfViewBar).observe(bar);
+  }
   if (installed) return;
   installed = true;
 
