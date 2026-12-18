@@ -9,8 +9,10 @@
 import { promptLine, confirmDialog } from "./form-modal";
 import { ctx } from "../core/context";
 import {
-  bootViewsStore, listViews, getView, createView, deleteView, onViewsChange, updateView,
+  bootViewsStore, listViews, getView, createView, deleteView, onViewsChange, updateView, ceilingPlanView, bindViewToLevel, reconcilePlanViews,
 } from "../modules/views/store";
+import { isUnboundLevelView } from "../modules/views/level-binding";
+import { levels as levelsStore } from "../modules/levels/levels";
 import { viewTemplatesStore } from "../modules/view-templates/view-templates-store";
 import {
   assignTemplateToViews,
@@ -73,6 +75,20 @@ function setCurrentView(viewId: string | null): void {
   if (currentViewId === viewId) return;
   currentViewId = viewId;
   clearSelection();
+  // Repair seeded plan and ceiling views whose stored level does not exist in
+  // this project, the same repair the plan workspace does when it regenerates.
+  // Without it the repair only happened if a floor plan was opened first, so an
+  // old RCP opened straight from this list stayed bound to the literal
+  // "level-0" and cut at 0 m with nothing said. Names that match no level are
+  // left alone here: the notice on the drawing is what offers to bind those.
+  if (viewId) {
+    const v = getView(viewId);
+    if (v && (v.kind === "plan" || v.kind === "rcp")) {
+      try {
+        reconcilePlanViews(levelChoices());
+      } catch { /* view store unavailable - the notice still offers the bind */ }
+    }
+  }
 }
 
 function refreshToolbar(): void {
@@ -132,10 +148,13 @@ export function setupViewsPanel(): void {
     "padding:4px 8px;background:#0e1017;border:1px solid #2a2e3a;border-radius:4px;" +
     "color:#e8eaf0;font:11px system-ui;cursor:pointer";
   // Only kinds with a real generator are creatable here. Detail / drafting /
-  // legend / 3d ViewDefs render emptyScene() on every surface (Views panel,
-  // sheets, PDF, batch plot), so offering them would claim success and
-  // produce a blank view. Existing saved views of those kinds still list
-  // and open (empty state) below — they just cannot be newly created.
+  // 3d ViewDefs render emptyScene() on every surface (Views panel, sheets,
+  // PDF, batch plot), so offering them would claim success and produce a
+  // blank view. Existing saved views of those kinds still list and open
+  // (empty state) below; they just cannot be newly created.
+  // Legend is not in this list for a different reason: it does have a
+  // generator (generators/legend.ts) but is created by
+  // ensureKeynoteLegendView for a sheet or project scope, not by hand.
   const kinds: ViewKind[] = ["plan", "rcp", "section", "elevation"];
   for (const k of kinds) {
     const opt = document.createElement("option");
@@ -146,6 +165,24 @@ export function setupViewsPanel(): void {
 
   const newBtn = mkButton("+ New View", () => {
     const kind = typeSelect.value as ViewKind;
+    // A ceiling plan is level-scoped: it belongs to the active level, the way a
+    // floor plan does, and its name comes from that level. Asking for a name
+    // first and then throwing it away made the prompt look broken, so this flow
+    // does not ask: it creates the level's ceiling plan and says which one it
+    // made. Every other kind still asks for its name.
+    if (kind === "rcp") {
+      const level = activeLevelForNewView();
+      const v = ceilingPlanView(level);
+      setCurrentView(v.id);
+      render();
+      setStatus(
+        level
+          ? `Ceiling plan for ${level.name} (${level.elevation} m): "${v.name}".`
+          : `Ceiling plan "${v.name}" created; it has no level to bind to yet.`,
+        "success",
+      );
+      return;
+    }
     void promptLine("New " + kind + " view", "View name", "New " + kind).then((name) => {
       if (!name) return;
       const v = createView(kind, name);
@@ -475,6 +512,11 @@ async function renderCurrentOnce(): Promise<void> {
   scene.layers.annotation = annotation.entities;
 
   canvasHost.innerHTML = "";
+  // A level-scoped view whose level id does not resolve (every ceiling plan
+  // saved before level binding existed carries the literal "level-0") still
+  // draws a normal-looking band at elevation 0. Say so, and offer the repair.
+  const notice = unboundLevelNotice(view);
+  if (notice) canvasHost.appendChild(notice);
   const svg = renderSceneToSvg(scene, {
     scale: view.scale,
     padding: 3,
@@ -638,4 +680,81 @@ export function closeViewsPanel(): void {
 
 export function isViewsPanelVisible(): boolean {
   return visible;
+}
+
+/**
+ * The level a new ceiling plan should belong to: the active level, else the
+ * lowest level in the project, else null (no levels yet, keep the old path).
+ */
+function activeLevelForNewView(): { id: string; name: string; elevation: number } | null {
+  try {
+    const active = levelsStore.getActive();
+    if (active) return { id: active.id, name: active.name, elevation: active.elevation };
+    const all = levelsStore.list();
+    if (all.length) {
+      const lowest = [...all].sort((a, b) => a.elevation - b.elevation)[0];
+      return { id: lowest.id, name: lowest.name, elevation: lowest.elevation };
+    }
+  } catch { /* no levels: fall through */ }
+  return null;
+}
+
+/**
+ * A visible notice for a plan or ceiling plan bound to a level that does not
+ * exist, with a one-click bind to a real level.
+ *
+ * Why it exists: a ceiling plan saved before level binding carried the literal
+ * "level-0", which resolves to no level in a project whose levels have
+ * generated ids. The view still draws, at elevation 0, and nothing on screen
+ * says why. Silently drawing the wrong storey is the failure mode this fixes.
+ */
+function unboundLevelNotice(view: ViewDef): HTMLElement | null {
+  const levels = levelChoices();
+  if (!isUnboundLevelView(view.kind, view.plan?.levelId, levels)) return null;
+  const wrap = document.createElement("div");
+  wrap.dataset.testid = "unbound-level-notice";
+  wrap.style.cssText =
+    "position:absolute;top:8px;left:8px;right:8px;z-index:6;display:flex;gap:8px;" +
+    "align-items:center;flex-wrap:wrap;padding:6px 10px;background:#3a2a12;" +
+    "border:1px solid #b45309;border-radius:6px;color:#fde68a;font:11px system-ui";
+  const msg = document.createElement("span");
+  msg.textContent =
+    `This ${view.kind === "rcp" ? "ceiling plan" : "plan"} is not bound to a level, ` +
+    `so it cuts at elevation ${Number(view.plan?.levelElevation ?? 0)} m.`;
+  const sel = document.createElement("select");
+  sel.style.cssText =
+    "padding:2px 6px;background:#0e1017;border:1px solid #b45309;border-radius:4px;" +
+    "color:#fde68a;font:11px system-ui";
+  for (const lv of levels) {
+    const opt = document.createElement("option");
+    opt.value = lv.id;
+    opt.textContent = `${lv.name} (${lv.elevation} m)`;
+    sel.appendChild(opt);
+  }
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.textContent = "Bind to level";
+  btn.style.cssText =
+    "padding:2px 10px;background:#b45309;border:1px solid #d97706;border-radius:4px;" +
+    "color:#fff;font:600 11px system-ui;cursor:pointer";
+  btn.onclick = () => {
+    const lv = levels.find((l) => l.id === sel.value);
+    if (!lv) return;
+    bindViewToLevel(view.id, lv);
+    void renderCurrent();
+  };
+  wrap.append(msg, sel, btn);
+  return wrap;
+}
+
+/** The project's levels, lowest first, as the notice's choices. */
+function levelChoices(): Array<{ id: string; name: string; elevation: number }> {
+  try {
+    return levelsStore
+      .list()
+      .map((l) => ({ id: l.id, name: l.name, elevation: l.elevation }))
+      .sort((a, b) => a.elevation - b.elevation);
+  } catch {
+    return [];
+  }
 }
