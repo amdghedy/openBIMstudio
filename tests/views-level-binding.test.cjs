@@ -114,6 +114,14 @@ t("the Views panel creates a ceiling plan for the active level, without asking f
   assert.match(panel, /levelsStore\.getActive\(\)/);
 });
 
+t("opening a plan or ceiling view from the Views panel repairs seeded bindings", () => {
+  const panel = src("src/features/views-panel.ts");
+  // The repair used to run only when the plan workspace regenerated, so an old
+  // RCP opened straight from the list stayed on "level-0" and cut at 0 m.
+  assert.match(panel, /function setCurrentView\(viewId: string \| null\): void \{[\s\S]*?reconcilePlanViews\(levelChoices\(\)\);/);
+  assert.match(panel, /if \(v && \(v\.kind === "plan" \|\| v\.kind === "rcp"\)\)/);
+});
+
 /* ── the visible repair for an unbound view ─────────────────────────────── */
 t("a view bound to a level that does not exist is reported as unbound", () => {
   assert.equal(lb.isUnboundLevelView("rcp", "level-0", [level0, level1]), true);

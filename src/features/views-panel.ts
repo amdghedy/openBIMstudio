@@ -9,7 +9,7 @@
 import { promptLine, confirmDialog } from "./form-modal";
 import { ctx } from "../core/context";
 import {
-  bootViewsStore, listViews, getView, createView, deleteView, onViewsChange, updateView, ceilingPlanView, bindViewToLevel,
+  bootViewsStore, listViews, getView, createView, deleteView, onViewsChange, updateView, ceilingPlanView, bindViewToLevel, reconcilePlanViews,
 } from "../modules/views/store";
 import { isUnboundLevelView } from "../modules/views/level-binding";
 import { levels as levelsStore } from "../modules/levels/levels";
@@ -75,6 +75,20 @@ function setCurrentView(viewId: string | null): void {
   if (currentViewId === viewId) return;
   currentViewId = viewId;
   clearSelection();
+  // Repair seeded plan and ceiling views whose stored level does not exist in
+  // this project, the same repair the plan workspace does when it regenerates.
+  // Without it the repair only happened if a floor plan was opened first, so an
+  // old RCP opened straight from this list stayed bound to the literal
+  // "level-0" and cut at 0 m with nothing said. Names that match no level are
+  // left alone here: the notice on the drawing is what offers to bind those.
+  if (viewId) {
+    const v = getView(viewId);
+    if (v && (v.kind === "plan" || v.kind === "rcp")) {
+      try {
+        reconcilePlanViews(levelChoices());
+      } catch { /* view store unavailable - the notice still offers the bind */ }
+    }
+  }
 }
 
 function refreshToolbar(): void {
