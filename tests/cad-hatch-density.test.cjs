@@ -26,12 +26,22 @@ t("the underlay is 0.10, far below the 0.35 that read as a solid fill", () => {
   assert.ok(M.HATCH_UNDERLAY_ALPHA < 0.2, "an underlay that close to opaque is the bug again");
 });
 
-t("the underlay appears while lines are readable and drops below a pixel", () => {
+t("the light tone is there at every spacing, and only a degenerate pattern drops it", () => {
   assert.strictEqual(M.hatchUnderlayAlpha(3), 0.1);
   assert.strictEqual(M.hatchUnderlayAlpha(1), 0.1);
-  assert.strictEqual(M.hatchUnderlayAlpha(0.99), 0);
-  assert.strictEqual(M.hatchUnderlayAlpha(0.2), 0);
+  assert.strictEqual(M.hatchUnderlayAlpha(0.99), 0.1);
+  assert.strictEqual(M.hatchUnderlayAlpha(0.02), 0.1);
+  assert.strictEqual(M.hatchUnderlayAlpha(0), 0);
   assert.strictEqual(M.hatchUnderlayAlpha(Number.NaN), 0);
+});
+
+t("lines are drawn from one pixel apart and stand down below that", () => {
+  assert.strictEqual(M.HATCH_LINE_MIN_PX, 1);
+  assert.strictEqual(M.hatchDrawsLines(4), true);
+  assert.strictEqual(M.hatchDrawsLines(1), true);
+  assert.strictEqual(M.hatchDrawsLines(0.99), false, "a sub-pixel pattern is a tone, not lines");
+  assert.strictEqual(M.hatchDrawsLines(0.09), false);
+  assert.strictEqual(M.hatchDrawsLines(Number.NaN), false);
 });
 
 t("lines are thinned, never dropped, past the per-hatch cap", () => {
@@ -83,6 +93,7 @@ t("the viewer draws lines at every zoom and keeps only the light underlay", () =
   assert.ok(!/globalAlpha\s*=\s*0\.35/.test(body), "the 0.35 fill that read as a solid fill is back");
   assert.ok(!/spacing\)\s*\*\s*v\.scale\s*<\s*3/.test(body), "the 3 px solid-fill threshold is back");
   assert.ok(/M\.hatchUnderlayAlpha\(/.test(body), "drawHatch must use the shared underlay rule");
+  assert.ok(/M\.hatchDrawsLines\(/.test(body), "drawHatch must ask whether the pattern still draws as lines");
   assert.ok(/M\.hatchLineStride\(/.test(body), "drawHatch must bound the lines per hatch");
   assert.ok(/c\.stroke\(\)/.test(body), "the pattern lines must be stroked");
 });

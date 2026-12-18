@@ -1834,31 +1834,41 @@ export function hatchFamilies(pattern: string | undefined, angle = 0, scale = 1)
 
 /**
  * A patterned hatch must never render as a tone you cannot tell from a solid
- * fill (#893). When the pattern is dense enough that its lines sit close
- * together, the lines themselves make the tone, so no underlay is needed; when
- * they are a readable distance apart the boundary is filled very lightly so the
- * area still reads as a hatch rather than as empty space between lines.
+ * fill (#893). A hatch has two honest appearances: its pattern lines when they
+ * are far enough apart to be lines, and a light tone when they are not. What it
+ * must never be is a near-opaque block that reads as a solid fill.
  *
- * 0.10 is deliberately far below the 0.35 this used to be: at 0.35 the fill was
- * close enough to a solid fill that a hatch and a filled area looked the same,
- * which is exactly the complaint.
+ * The underlay is that light tone: 0.10 of the hatch colour, deliberately far
+ * below the 0.35 this used to be. 0.35 on a dark canvas is close enough to a
+ * solid fill that a hatch and a filled area look the same, which is exactly the
+ * complaint.
  */
 export const HATCH_UNDERLAY_ALPHA = 0.1;
-/** Below one pixel between lines the underlay is dropped: the lines merge into the tone themselves. */
-export const HATCH_UNDERLAY_MIN_PX = 1;
+/**
+ * Lines closer together than this on screen are not lines any more: at a
+ * fraction of a pixel the strokes overlap, and the area turns into a wash that
+ * is brighter and flatter than the tone it replaced. Below this the underlay
+ * alone stands in for the pattern.
+ */
+export const HATCH_LINE_MIN_PX = 1;
 /** Most pattern lines drawn for one hatch. */
 export const HATCH_MAX_SEGMENTS = 4000;
 
-/** Underlay alpha for a pattern whose lines are `spacingPx` apart on screen. */
+/** Underlay alpha for a patterned hatch; 0 only for a degenerate pattern. */
 export function hatchUnderlayAlpha(spacingPx: number): number {
-  return Number.isFinite(spacingPx) && spacingPx >= HATCH_UNDERLAY_MIN_PX ? HATCH_UNDERLAY_ALPHA : 0;
+  return Number.isFinite(spacingPx) && spacingPx > 0 ? HATCH_UNDERLAY_ALPHA : 0;
+}
+
+/** Whether a pattern `spacingPx` apart still draws as lines at this zoom. */
+export function hatchDrawsLines(spacingPx: number): boolean {
+  return Number.isFinite(spacingPx) && spacingPx >= HATCH_LINE_MIN_PX;
 }
 
 /**
  * How many pattern lines to skip between drawn ones so that a hatch covering
  * `spanPx` on screen draws at most `max` lines. The lines are thinned evenly,
  * never dropped: dropping a dense family is what makes a hatch vanish, and
- * thinning it keeps the tone while bounding the cost of a sheet with many
+ * thinning it keeps the pattern while bounding the cost of a sheet with many
  * hatched areas at plan zoom.
  */
 export function hatchLineStride(spanPx: number, spacingPx: number, max = HATCH_MAX_SEGMENTS): number {

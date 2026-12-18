@@ -3848,11 +3848,18 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         ? Math.min(...pfams.map((f) => Math.hypot(f.offset[0], f.offset[1])))
         : Math.min(...fams.map((f) => f.spacing));
       const spacingPx = spacingWorld * v.scale;
+      const drawLines = M.hatchDrawsLines(spacingPx);
       const underlay = M.hatchUnderlayAlpha(spacingPx);
       if (underlay > 0) {
         c.globalAlpha = underlay;
         c.fill("evenodd");
         c.globalAlpha = 1;
+      }
+      // Below a pixel apart the pattern is a tone, not lines: stroking it would
+      // only pile the strokes into a wash brighter than the fill it replaced.
+      if (!drawLines) {
+        c.restore();
+        return;
       }
       c.clip("evenodd");
       const vb = visibleBox(v),
