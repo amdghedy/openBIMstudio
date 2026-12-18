@@ -559,9 +559,7 @@ fn write_entity(w: &mut W, e: &EntityType) {
             // The cached picture is classified, never emitted: the kind and its
             // size decide how the frame is drawn, and the bytes are the
             // drawing's own private content.
-            if let Some(p) = acadrust::entities::extract_presentation(
-                &acadrust::compound_file::BinaryRecord::join(&x.storage.leading_records),
-            ) {
+            if let Some(p) = x.presentation() {
                 use acadrust::entities::OlePresentation as P;
                 let (kind, len) = match &p {
                     P::Raster(b) => ("raster", b.len()),
