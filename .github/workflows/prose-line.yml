@@ -1,0 +1,36 @@
+name: Apply the one-line maturity prose change (temporary)
+
+on:
+  push:
+    branches: [docs/aec-placeholder-limitation]
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: docs/aec-placeholder-limitation
+          fetch-depth: 0
+      - name: Insert the limitation line, then drop this workflow
+        run: |
+          python3 - <<'PY'
+import pathlib
+p = pathlib.Path("src/features/feature-maturity.ts")
+s = p.read_text()
+old = '      "Entity types the reader cannot map (for example SHAPE and ATTDEF in old R11 files) are counted and reported as skipped, not imported; see the DWG export entry for the write side",\n'
+new = old + '      "AEC and proxy objects (ACAD_PROXY_ENTITY, AecDbWall and the like) are drawn as dashed placeholder frames labelled with their class and named in the import report, not as their real geometry",\n'
+assert old in s, "anchor line not found"
+assert "AEC and proxy objects" not in s, "line already present"
+p.write_text(s.replace(old, new, 1))
+PY
+          rm .github/workflows/prose-line.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "docs(maturity): the dwg-import entry says AEC and proxy objects draw as labelled placeholders"
+          git push origin HEAD:docs/aec-placeholder-limitation
