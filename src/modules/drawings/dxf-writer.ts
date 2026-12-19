@@ -606,7 +606,7 @@ const imageDefsOut = new Map<string, ImageDefOut>();
 const imageReactors: Array<{ handle: string; defHandle: string; entityHandle: string }> = [];
 
 /** The internal frame is full-size; DXF wants one pixel's size, so divide. */
-function imageVectors(e: Extract<DxfEntity, { type: "IMAGE" }>): { u: DxfPoint; v: DxfPoint; def: ImageDefOut } {
+function imageVectors(e: Extract<DxfEntity, { type: "IMAGE" }>): { u: DxfPoint; v: DxfPoint; pxW: number; pxH: number; def: ImageDefOut } {
   const pxW = Math.max(1, Math.round(e.pixelSize?.w || 1));
   const pxH = Math.max(1, Math.round(e.pixelSize?.h || 1));
   const file = (e.file ?? "").trim() || "image.png";
@@ -629,12 +629,14 @@ function imageVectors(e: Extract<DxfEntity, { type: "IMAGE" }>): { u: DxfPoint; 
   return {
     u: { x: e.u?.x ?? pxW, y: e.u?.y ?? 0, z: 0 },
     v: { x: e.v?.x ?? 0, y: e.v?.y ?? pxH, z: 0 },
+    pxW,
+    pxH,
     def,
   };
 }
 
 function writeImageEntity(e: Extract<DxfEntity, { type: "IMAGE" }>): string {
-  const { u, v, def } = imageVectors(e);
+  const { u, v, pxW, pxH, def } = imageVectors(e);
   const entityHandle = nextHandle();
   const reactorHandle = nextHandle();
   imageReactors.push({ handle: reactorHandle, defHandle: def.handle, entityHandle });
