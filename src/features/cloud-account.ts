@@ -36,6 +36,7 @@
 import { ctx } from "../core/context";
 import { registerCommand } from "./command-palette";
 import { startUserStateSync, signOutRestoreGuest, stopUserStateSync, endStaleAccountScope, accountScopeDiffers } from "./user-state";
+import { mountInstinctButton } from "./instinct-link";
 import { importUnassignedLocalFiles, hasUnassignedLocalFiles } from "./local-import";
 import { confirmDialog, openFormModal } from "./form-modal";
 import { anyUnsavedWork, registerDirtyCheck } from "../core/dirty-registry";
@@ -432,6 +433,9 @@ function renderButton(host: HTMLElement): void {
   wrap.appendChild(menu);
   if (old) old.replaceWith(wrap);
   else host.appendChild(wrap);
+  // The Instinct button sits beside the account button wherever the account button is mounted
+  // (ribbon tab row, Project Center header, drawing editor), and only for a signed-in account.
+  mountInstinctButton(host);
 }
 
 function positionMenu(btn: HTMLButtonElement, wrap: HTMLElement): void {
