@@ -643,7 +643,11 @@ function writeImageEntity(e: Extract<DxfEntity, { type: "IMAGE" }>): string {
   s += writePoint([10, 20, 30], e.position ?? { x: 0, y: 0, z: 0 });
   s += writePoint([11, 21, 31], u);
   s += writePoint([12, 22, 32], v);
-  s += pair(13, def.pixelW) + pair(23, def.pixelH);
+  // The entity's own pixel size, not the definition's: two references to one
+  // file can declare different sizes, and the frame comes from this pair
+  // together with u and v, so taking the shared definition here shrank the
+  // second reference to whatever the first one used.
+  s += pair(13, pxW) + pair(23, pxH);
   s += pair(340, def.handle);
   s += pair(70, 7);
   // Both authored values are written as the drawing holds them: clipping can be
@@ -659,12 +663,19 @@ function writeImageEntity(e: Extract<DxfEntity, { type: "IMAGE" }>): string {
   // by repeating the first vertex, which is what group 91 counts.
   if (clipped) {
     s += pair(71, 2) + pair(91, e.clip!.length + 1);
+    // World to pixel is the inverse of the two axes, not a division by one
+    // component of each: a rotated or mirrored placement has a zero component
+    // on both u and v, and dividing by the other one put the boundary in the
+    // wrong place (or left the whole picture uncropped after a reopen).
+    const uu = u.x * u.x + u.y * u.y || 1;
+    const vv = v.x * v.x + v.y * v.y || 1;
     for (const p of [...e.clip!, e.clip![0]]) {
-      s += pair(14, (p.x - (e.position?.x ?? 0)) / (u.x || 1)) + pair(24, (p.y - (e.position?.y ?? 0)) / (v.y || 1));
+      const dx = p.x - (e.position?.x ?? 0), dy = p.y - (e.position?.y ?? 0);
+      s += pair(14, (dx * u.x + dy * u.y) / uu) + pair(24, (dx * v.x + dy * v.y) / vv);
     }
   } else {
     s += pair(71, 1) + pair(91, 2);
-    s += pair(14, -0.5) + pair(24, -0.5) + pair(14, def.pixelW + 0.5) + pair(24, def.pixelH + 0.5);
+    s += pair(14, -0.5) + pair(24, -0.5) + pair(14, pxW + 0.5) + pair(24, pxH + 0.5);
   }
   return s;
 }
