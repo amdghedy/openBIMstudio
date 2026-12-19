@@ -617,14 +617,18 @@ function imageVectors(e: Extract<DxfEntity, { type: "IMAGE" }>): { u: DxfPoint; 
       file,
       pixelW: pxW,
       pixelH: pxH,
-      unitX: Math.abs(e.u?.x ?? 1) / pxW || 1,
-      unitY: Math.abs(e.v?.y ?? 1) / pxH || 1,
+      unitX: Math.abs(e.u?.x ?? 1) || 1,
+      unitY: Math.abs(e.v?.y ?? 1) || 1,
     };
     imageDefsOut.set(file, def);
   }
+  // The model already stores the vectors in the file's own units: a 64-pixel
+  // image one drawing unit per pixel carries u = (1,0) and pixelSize = 64, and
+  // its world width comes from the two together. Writing them as they are is
+  // what keeps that 64 units wide; dividing here would export a one-unit image.
   return {
-    u: { x: (e.u?.x ?? pxW) / pxW, y: (e.u?.y ?? 0) / pxW, z: 0 },
-    v: { x: (e.v?.x ?? 0) / pxH, y: (e.v?.y ?? pxH) / pxH, z: 0 },
+    u: { x: e.u?.x ?? pxW, y: e.u?.y ?? 0, z: 0 },
+    v: { x: e.v?.x ?? 0, y: e.v?.y ?? pxH, z: 0 },
     def,
   };
 }
