@@ -6,14 +6,14 @@
   "schema": "IFC2X3",
   "totalProducts": 296,
   "totals": {
-    "preserved": 237,
+    "preserved": 240,
     "transformed": 56,
-    "approximated": 3,
+    "approximated": 0,
     "unsupported": 0,
     "skipped": 0,
     "failed": 0,
-    "preservedPct": 80.1,
-    "degradedPct": 19.9,
+    "preservedPct": 81.1,
+    "degradedPct": 18.9,
     "lostPct": 0
   },
   "definitions": {
@@ -226,14 +226,14 @@
     {
       "type": "IFCSTAIR",
       "total": 2,
-      "preserved": 0,
+      "preserved": 2,
       "transformed": 0,
-      "approximated": 2,
+      "approximated": 0,
       "unsupported": 0,
       "skipped": 0,
       "failed": 0,
-      "preservedPct": 0,
-      "degradedPct": 100,
+      "preservedPct": 100,
+      "degradedPct": 0,
       "lostPct": 0
     },
     {
@@ -278,14 +278,14 @@
     {
       "type": "IFCROOF",
       "total": 1,
-      "preserved": 0,
+      "preserved": 1,
       "transformed": 0,
-      "approximated": 1,
+      "approximated": 0,
       "unsupported": 0,
       "skipped": 0,
       "failed": 0,
-      "preservedPct": 0,
-      "degradedPct": 100,
+      "preservedPct": 100,
+      "degradedPct": 0,
       "lostPct": 0
     },
     {
@@ -5984,10 +5984,8 @@
       "name": "Stair:Residential - 200mm Max Riser 250mm Tread:151086",
       "objectType": "Stair:Residential - 200mm Max Riser 250mm Tread",
       "tag": "151086",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -6060,7 +6058,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "Level 1"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 5 aggregated part(s)"
+      ]
     },
     {
       "expressId": 9326,
@@ -11729,10 +11729,8 @@
       "name": "Basic Roof:Live Roof over Wood Joist Flat Roof:184483",
       "objectType": "Basic Roof:Live Roof over Wood Joist Flat Roof",
       "tag": "184483",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -11791,7 +11789,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "Roof"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 1 aggregated part(s)"
+      ]
     },
     {
       "expressId": 22492,
@@ -14825,10 +14825,8 @@
       "name": "Stair:Residential - 200mm Max Riser 250mm Tread:198878",
       "objectType": "Stair:Residential - 200mm Max Riser 250mm Tread",
       "tag": "198878",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -14901,7 +14899,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "Level 1"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 5 aggregated part(s)"
+      ]
     },
     {
       "expressId": 32346,
