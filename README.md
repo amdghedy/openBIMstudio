@@ -77,7 +77,7 @@ Counts come from `src/features/feature-maturity.ts` (66 entries at the time of w
 | limited | 42 | Works with documented boundaries, e.g. IFC, DXF, DWG import/export, BCF 2.1, IDS, sheets/PDF, schedules/cost, clash detection, collaboration, plugins |
 | experimental | 15 | Present, not for production data, e.g. most parametric-family depth, RVT view-only, GIS site context, 4D/5D schedule import, views to CAD |
 
-No exchange format has been opened and verified in Revit, AutoCAD, BricsCAD or ZWCAD yet, and IFC round-trip fidelity has not been measured against an external corpus. Details and per-format boundaries: [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). Known engine gaps: [docs/COMMERCIAL-READINESS.md](docs/COMMERCIAL-READINESS.md).
+Exports have not yet been opened and verified in Revit, AutoCAD, BricsCAD or ZWCAD. IFC import is exercised on real Revit-exported sample models (buildingSMART community files in `tests/fixtures/ifc-corpus/third-party/`, with per-entity reports), but the golden round-trip gate's export leg is a second parse, not a re-export, so it is parser regression evidence rather than proof of a full IFC round trip. Details and per-format boundaries: [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). Known engine gaps: [docs/COMMERCIAL-READINESS.md](docs/COMMERCIAL-READINESS.md).
 
 > Not decodable in a browser: LAZ, E57, RCP/RCS, RWCX and FLS point clouds (export to LAS first); Native DWG export from the drawing editor is experimental and uses a local MPL-2.0 acadrust WASM writer; unsupported content is rejected rather than silently dropped.
 
