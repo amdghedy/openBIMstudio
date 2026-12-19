@@ -6,7 +6,7 @@ write, how well, and what leaves your machine when you use each path. The
 machine-readable mirror of feature maturity lives in
 `src/features/feature-maturity.ts` and is drift-tested by
 `tests/feature-registry.test.cjs`; per-entity fixture-level interop reporting
-is the Phase 4 deliverable (`docs/INTEROPERABILITY_MATRIX.md`).
+exists for IFC import (per-entity reports rolled up in `docs/IFC_INTEROP_SCORECARD.md`); the export side is still the Phase 4 deliverable (`docs/INTEROPERABILITY_MATRIX.md`).
 
 **Rules for changing this document**
 
@@ -28,7 +28,7 @@ is the Phase 4 deliverable (`docs/INTEROPERABILITY_MATRIX.md`).
 
 | Format | Direction | Status | Mechanism (source) | Verified by | Boundaries | Leaves your machine? |
 |---|---|---|---|---|---|---|
-| IFC (`.ifc`) | import | limited | web-ifc 0.0.77 via ThatOpen Fragments pipeline (`src/features/importer.ts`, worker self-hosted — `docs/CSP.md`) | End-to-end drop test under CSP (BASELINE §12 v0.74.0: exact-geometry load); test suites | Schema coverage per web-ifc 0.0.77 (IFC2x3/IFC4); no per-entity interop report yet (Phase 4) | No — parsing and conversion run locally (WASM, same-origin worker) |
+| IFC (`.ifc`) | import | limited | web-ifc 0.0.77 via ThatOpen Fragments pipeline (`src/features/importer.ts`, worker self-hosted — `docs/CSP.md`) | End-to-end drop test under CSP (BASELINE §12 v0.74.0: exact-geometry load); test suites | Schema coverage per web-ifc 0.0.77 (IFC2x3/IFC4); per-entity import reports exist (`docs/IFC_INTEROP_SCORECARD.md`), export-side report does not (Phase 4) | No — parsing and conversion run locally (WASM, same-origin worker) |
 | IFC (`.ifc`) | export | limited | authored-model export (`src/modules/export/native-twin-ifc.ts`) | test suites | Native-twin fidelity measured for authored models, not third-party round-trip certification | No |
 | IFC4 georeference (`IfcProjectedCRS` + `IfcMapConversion`) | export | experimental | `src/modules/export/ifc-georef.ts`, written by `src/modules/bim-gaps/authored-ifc.ts`; set via the command palette "Project: set coordinate system" and saved with the project | `test:ifc-georef` (write → read-back, units, escaping, hostile input) | Model origin (E/N/H in metre, foot or US survey foot), rotation and scale to a map CRS you name (e.g. `EPSG:2263`); the CRS code is NOT checked against an EPSG registry and no coordinates are transformed; IFC2X3 cannot carry it (the export says so); on IFC import the file's CRS is read and adopted only when the project has none (an existing project CRS is kept and the user is told; geometry is never shifted or transformed; tested on the written IFC4 and on the vendored Gymzaal Amersfoort file, not on a Revit export); never opened in Revit/Civil 3D/QGIS — written to the IFC4 spec only | No |
 | `.frag` | import | limited | ThatOpen Fragments files (`src/features/importer.ts` `loadFragFiles`) | test suites | Fragments-format coupling per ThatOpen SDK | No |
@@ -72,7 +72,9 @@ is the Phase 4 deliverable (`docs/INTEROPERABILITY_MATRIX.md`).
   endpoints; deployments must extend the policy or tunnel locally
   (`docs/CSP.md`).
 - **Per-entity interop reports** (which IFC entities survive import/export
-  with what fidelity) are the Phase 4 deliverable and do not exist yet.
+  with what fidelity) exist for **import** only (`docs/IFC_INTEROP_SCORECARD.md`,
+  semantic-model fidelity, not geometry conversion). The export side does not
+  exist yet.
 
 ## Verification commands
 
