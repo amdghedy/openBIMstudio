@@ -662,39 +662,6 @@ export function googleStartUrl(request: Request, env: AuthEnv, nonce = ""): stri
   return `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
 }
 
-const GOOGLE_STATE_COOKIE = "__Host-obs_google_state";
-const GOOGLE_STATE_TTL_MS = 10 * 60 * 1000;
-
-/**
- * A fresh browser-bound OAuth state, scoped to this host and short-lived.
- * Kept for callers that want the state built in one call: it is the same
- * "<mode>.<nonce>" shape the start URL writes, so the nonce in it is the
- * nonce the callback checks against its cookie.
- */
-export function googleOAuthState(request: Request): string {
-  const mode = new URL(request.url).searchParams.get("popup") === "1" ? "popup" : "app";
-  return `${mode}.${b64url(crypto.getRandomValues(new Uint8Array(32)))}.${Date.now()}`;
-}
-
-export function googleOAuthStateCookie(state: string): string {
-  return `${GOOGLE_STATE_COOKIE}=${state}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=600`;
-}
-
-export function clearGoogleOAuthStateCookie(): string {
-  return `${GOOGLE_STATE_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
-}
-
-/** Validate before exchanging any code or linking an account. Returns popup mode. */
-export function validateGoogleOAuthState(request: Request): boolean {
-  const state = new URL(request.url).searchParams.get("state") ?? "";
-  const saved = readCookie(request, GOOGLE_STATE_COOKIE);
-  const match = /^(app|popup)\.([A-Za-z0-9_-]{43})\.(\d{13})$/.exec(state);
-  if (!saved || saved !== state || !match) throw new Error("invalid-oauth-state");
-  const age = Date.now() - Number(match[3]);
-  if (age < 0 || age > GOOGLE_STATE_TTL_MS) throw new Error("expired-oauth-state");
-  return match[1] === "popup";
-}
-
 const OAUTH_COOKIE = "obs_oauth";
 
 /** New random nonce for one Google sign-in attempt. */

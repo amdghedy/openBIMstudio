@@ -62,7 +62,10 @@ const asModule = source => 'data:text/javascript;base64,' + Buffer.from(ts.trans
     // what the callback checks against its cookie.
     assert.match(state, new RegExp('^' + mode + '\\.[A-Za-z0-9]+$'));
     assert.ok(nonceOf(state).length >= 16, 'the nonce must carry real entropy');
-    assert.notEqual(state, auth.googleOAuthState(startRequest));
+    // Two starts must not hand out the same state; that is the entropy check the
+    // branch made against its own helper, now made against the worker itself.
+    const secondStart = await worker.fetch(startRequest, env);
+    assert.notEqual(state, new URL(secondStart.headers.get('location')).searchParams.get('state'));
     const stateCookie = start.headers.get('set-cookie');
     for (const flag of ['HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/api/auth/google', 'Max-Age=600']) assert.ok(stateCookie.includes(flag));
     const result = await worker.fetch(request(state), env);
@@ -77,7 +80,7 @@ const asModule = source => 'data:text/javascript;base64,' + Buffer.from(ts.trans
     if (mode === 'popup') assert.match(await result.text(), /obs-oauth/);
     else assert.equal(result.headers.get('location'), '/?signedin=1');
   }
-  const freshNonce = () => nonceOf((await_ => await_)(auth.googleOAuthState(new Request('https://example.invalid/'))));
+  const freshNonce = () => 'N'.repeat(24) + Math.random().toString(36).slice(2);
   for (const [state, cookie] of [
     ['popup', 'popup'], ['app', 'app'], ['', ''],
     ['app.' + freshNonce(), 'wrong-browser-nonce'],

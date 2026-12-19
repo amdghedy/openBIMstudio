@@ -70,7 +70,7 @@ t("auth.ts: sendResetEmail uses Resend only when RESEND_API_KEY exists", () => {
 t("auth.ts: google start carries state=popup; callback page postMessages + closes", () => {
   // The end marker has to be the next thing after the start URL in the resolved
   // file, where main's helpers sit between it and googleSetupPage.
-  const start = src(auth, "export function googleStartUrl", "\nconst GOOGLE_STATE_COOKIE");
+  const start = src(auth, "export function googleStartUrl", "\n/** Split the OAuth `state`");
   // Resolved deliberately: main builds "<mode>.<nonce>" and checks the nonce
   // against its cookie in the callback, which is the CSRF binding we kept. The
   // branch's bare `state` was the older behaviour and is no longer emitted.
