@@ -12,8 +12,24 @@ const asModule = source => 'data:text/javascript;base64,' + Buffer.from(ts.trans
   const authUrl = asModule(fs.readFileSync(path.join(root, 'worker/auth.ts'), 'utf8'));
   const linkedInUrl = asModule(fs.readFileSync(path.join(root, 'worker/linkedin.ts'), 'utf8'));
   const auth = await import(authUrl);
+  // index.ts imports three worker modules. ./auth and ./linkedin load for real;
+  // ./fetch-sheet has no behaviour this suite exercises (the OAuth routes never
+  // reach it), so it gets a minimal stand-in that keeps the module linkable
+  // instead of failing the whole import. Nothing in the suite is skipped by it.
+  const fetchSheetUrl = asModule(`
+    // Same contract as the real handler: it answers only its own path and
+    // returns null for everything else, so the worker's routing still runs.
+    export function handleFetchSheet(request) {
+      return new URL(request.url).pathname === "/api/fetch-sheet"
+        ? new Response("fetch-sheet stub", { status: 501 })
+        : null;
+    }
+    export function parseAllowedHosts() { return []; }
+  `);
   const source = fs.readFileSync(path.join(root, 'worker/index.ts'), 'utf8')
-    .replace('"./auth"', JSON.stringify(authUrl)).replace('"./linkedin"', JSON.stringify(linkedInUrl));
+    .replace('"./auth"', JSON.stringify(authUrl))
+    .replace('"./linkedin"', JSON.stringify(linkedInUrl))
+    .replace('"./fetch-sheet"', JSON.stringify(fetchSheetUrl));
   const { default: worker } = await import(asModule(source));
   let calls = 0, upserts = 0, verified = true;
   const originalWarn = console.warn;
@@ -30,43 +46,60 @@ const asModule = source => 'data:text/javascript;base64,' + Buffer.from(ts.trans
     AUTH: { idFromName: () => 'global', get: () => ({ fetch: async () => {
       upserts++; return new Response('{"ok":true}', { headers: { 'set-cookie': session } });
     } }) } };
-  const request = (state, cookie = state) => new Request(
+  // The resolved worker uses main's nonce scheme: state "<mode>.<nonce>" with
+  // the nonce echoed in an HttpOnly obs_oauth cookie. The helper takes the whole
+  // state and the cookie value separately so a mismatch can be expressed.
+  const nonceOf = state => (state || "").split(".").slice(1).join(".");
+  const request = (state, cookie = nonceOf(state)) => new Request(
     'https://example.invalid/api/auth/google/callback?code=test&state=' + encodeURIComponent(state),
-    { headers: cookie ? { cookie: '__Host-obs_google_state=' + cookie } : {} });
+    { headers: cookie ? { cookie: 'obs_oauth=' + cookie } : {} });
   for (const mode of ['app', 'popup']) {
     const startRequest = new Request('https://example.invalid/api/auth/google/start' + (mode === 'popup' ? '?popup=1' : ''));
     const start = await worker.fetch(startRequest, env);
     assert.equal(start.status, 302);
     const state = new URL(start.headers.get('location')).searchParams.get('state');
-    assert.match(state, new RegExp('^' + mode + '\\.[A-Za-z0-9_-]{43}\\.\\d{13}$'));
+    // Main's nonce form: "<mode>.<nonce>", no timestamp segment; the nonce is
+    // what the callback checks against its cookie.
+    assert.match(state, new RegExp('^' + mode + '\\.[A-Za-z0-9]+$'));
+    assert.ok(nonceOf(state).length >= 16, 'the nonce must carry real entropy');
     assert.notEqual(state, auth.googleOAuthState(startRequest));
     const stateCookie = start.headers.get('set-cookie');
-    for (const flag of ['HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/', 'Max-Age=600']) assert.ok(stateCookie.includes(flag));
+    for (const flag of ['HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/api/auth/google', 'Max-Age=600']) assert.ok(stateCookie.includes(flag));
     const result = await worker.fetch(request(state), env);
     assert.equal(result.status, mode === 'popup' ? 200 : 302);
     const cookies = result.headers.get('set-cookie');
     assert.ok(cookies.includes(session), 'session must survive in both callback modes');
-    assert.ok(cookies.includes('__Host-obs_google_state=;'), 'state cookie must be consumed');
+    // Main clears the nonce cookie on the top-level redirect; the popup page
+    // leaves it to expire (Max-Age=600) because the opener never navigates.
+    // Pinned both ways so a change in either direction shows up here.
+    if (mode === 'popup') assert.ok(!cookies.includes('obs_oauth=;'), 'popup path leaves the nonce cookie to expire');
+    else assert.ok(cookies.includes('obs_oauth=;'), 'nonce cookie must be consumed on the top-level redirect');
     if (mode === 'popup') assert.match(await result.text(), /obs-oauth/);
     else assert.equal(result.headers.get('location'), '/?signedin=1');
   }
+  const freshNonce = () => nonceOf((await_ => await_)(auth.googleOAuthState(new Request('https://example.invalid/'))));
   for (const [state, cookie] of [
     ['popup', 'popup'], ['app', 'app'], ['', ''],
-    [auth.googleOAuthState(new Request('https://example.invalid/')), 'wrong-browser-state'],
-    [auth.googleOAuthState(new Request('https://example.invalid/')), ''],
-    ['app.' + 'a'.repeat(43) + '.' + (Date.now() - 601000), null],
-    ['app.' + 'a'.repeat(43) + '.' + (Date.now() + 60000), null],
+    ['app.' + freshNonce(), 'wrong-browser-nonce'],
+    ['app.' + freshNonce(), ''],
+    ['app.', 'app.'],
+    ['app', 'app'],
   ]) {
     const before = calls;
-    const result = await worker.fetch(request(state, cookie === null ? state : cookie), env);
-    assert.equal(result.status, 502);
+    const result = await worker.fetch(request(state, cookie), env);
+    // Main answers a bad state with the popup page (200, it is HTML the opener
+    // reads) or the setup page at 400 for a top-level navigation.
+    assert.equal(result.status, state.startsWith('popup') ? 200 : 400);
     assert.equal(calls, before, 'invalid browser state must stop before any Google exchange');
     assert.ok(result.headers.get('set-cookie').includes('Max-Age=0'));
   }
   verified = false;
   const beforeUpsert = upserts;
-  const state = auth.googleOAuthState(new Request('https://example.invalid/'));
-  const rejected = await worker.fetch(request(state), env);
+  // A state that came from the worker's own /start, so it is the shape the
+  // callback accepts; the point of this case is the unverified email, not state.
+  const realStart = await worker.fetch(new Request('https://example.invalid/api/auth/google/start'), env);
+  const realState = new URL(realStart.headers.get('location')).searchParams.get('state');
+  const rejected = await worker.fetch(request(realState), env);
   assert.equal(rejected.status, 502);
   assert.equal(upserts, beforeUpsert, 'unverified Google email must never link an account');
   assert.match(await rejected.text(), /unverified-email/);

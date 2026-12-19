@@ -315,7 +315,6 @@ export default {
         return bad;
       }
       try {
-        popup = validateGoogleOAuthState(request);
         const info = await googleCallback(request, env);
         const stub = env.AUTH.get(env.AUTH.idFromName("global"));
         const upsert = await stub.fetch(new Request("https://do/api/auth/google-upsert", {
@@ -326,9 +325,9 @@ export default {
         const setCookie = upsert.headers.get("set-cookie") ?? "";
         if (!upsert.ok) {
           const reason = "Google sign-in could not create the account (vault unavailable).";
-          return finish(popup
+          return popup
             ? googlePopupCallbackPage(false, reason)
-            : googleSetupPage(request, { reason, status: 502 }));
+            : googleSetupPage(request, { reason, status: 502 });
         }
         // Popup: tell the opener and close. Top-level: land with ?signedin=1 so
         // the app greets the returning user and remembers the account.
@@ -346,10 +345,10 @@ export default {
             })();
       } catch (cause) {
         const code = cause instanceof Error ? cause.message : "error";
-        if (code === "google-not-configured") return finish(popup ? googlePopupCallbackPage(false, "Google sign-in is not configured on this deployment.") : googleSetupPage(request));
+        if (code === "google-not-configured") return popup ? googlePopupCallbackPage(false, "Google sign-in is not configured on this deployment.") : googleSetupPage(request);
         console.warn("[auth] google callback failed:", cause);
         const reason = `Google sign-in failed (${code}). Please try again.`;
-        return finish(popup ? googlePopupCallbackPage(false, reason) : googleSetupPage(request, { reason, status: 502 }));
+        return popup ? googlePopupCallbackPage(false, reason) : googleSetupPage(request, { reason, status: 502 });
       }
     }
     if (url.pathname === "/api/auth/forgot" && request.method === "POST") {
