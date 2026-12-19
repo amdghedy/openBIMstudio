@@ -206,7 +206,7 @@ import * as SpaceAdd from "../modules/cad-viewer/cad-space-add";
 import * as BlockEdit9 from "../modules/cad-viewer/cad-block-edit-a9";
 import * as Dyn9 from "../modules/cad-viewer/cad-dynblock-a9";
 import * as Vp8 from "../modules/cad-viewer/cad-viewport-a8";
-import { fmtTime } from "../core/region";
+import { fmtTime, fmtNumber } from "../core/region";
 import { strokeFontFor, strokeLinePolylines, strokeLineWidth, CAP_UNITS, type StrokeFont } from "../modules/drawings/stroke-font";
 
 type Tool =
@@ -3310,7 +3310,19 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     }
   }
 
-  const nativeBlocksOn = (): boolean => { try { return localStorage.getItem("obs.cad.nativeBlocks") === "1"; } catch { return false; } };
+  /** NATIVEBLOCKS: "on" and "off" are the user's explicit choice; unset is auto. */
+  const nativeBlocksChoice = (): "on" | "off" | "auto" => {
+    try { const v = localStorage.getItem("obs.cad.nativeBlocks"); return v === "1" ? "on" : v === "0" ? "off" : "auto"; } catch { return "auto"; }
+  };
+  const nativeBlocksOn = (): boolean => nativeBlocksChoice() === "on";
+  /**
+   * With no explicit choice the mapper decides, from what expansion would
+   * actually cost: a drawing whose references would expand past its limit opens
+   * with the references kept and draws them from the block table, everything
+   * else expands exactly as before. Size on disk is not the measure - a small
+   * drawing with heavy repeated blocks can cost more than a large light one.
+   */
+  const nativeBlocksFor = (): boolean | undefined => (nativeBlocksChoice() === "auto" ? undefined : nativeBlocksOn());
   /** >0 while drawing highlight / ghost overlays: block children then keep the caller's stroke style. */
   let inheritStyle = 0;
   /**
@@ -3403,6 +3415,31 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     try { drawEntity(c, e, v); } finally { inheritStyle--; }
   };
 
+  /**
+   * A block's own box in block space, computed once per definition and reused
+   * for every reference to it. This is what lets a reference be culled as one
+   * object instead of walking its definition's children on every frame.
+   */
+  let blockBoxCache = new Map<string, M.BBox | null>();
+  let blockBoxCacheDoc: DxfDocument | null = null;
+  function blockBoxOf(e: Extract<DxfEntity, { type: "INSERT" }>): M.BBox | null {
+    if (blockBoxCacheDoc !== doc) {
+      blockBoxCache = new Map();
+      blockBoxCacheDoc = doc;
+    }
+    const name = String(e.name ?? "");
+    if (blockBoxCache.has(name)) return blockBoxCache.get(name) ?? null;
+    let box: M.BBox | null = null;
+    const kids = doc?.blocks?.[name]?.entities ?? [];
+    for (const k of kids) {
+      const b = M.entityBBox(k);
+      if (!Number.isFinite(b.minX + b.minY + b.maxX + b.maxY)) continue;
+      box = box ? M.unionBBox(box, b) : b;
+    }
+    blockBoxCache.set(name, box);
+    return box;
+  }
+
   function drawEntity(c: CanvasRenderingContext2D, e: DxfEntity, v: M.View, flipY = true): void {
     const P = (x: number, y: number) => M.worldToScreen(v, x, y);
     c.beginPath();
@@ -3411,11 +3448,23 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       // A9: parameters are evaluated in block space first (resolvedDynOf).
       case "INSERT": {
         const kids = resolvedDynOf(e);
-        if (!kids.length) {
+        const dot = (): void => {
           const p = P(e.position.x, e.position.y);
           c.moveTo(p.x - 4, p.y); c.lineTo(p.x + 4, p.y); c.moveTo(p.x, p.y - 4); c.lineTo(p.x, p.y + 4);
           c.stroke();
-          break;
+        };
+        if (!kids.length) { dot(); break; }
+        {
+          // A reference whose whole definition is under a pixel at this zoom is a
+          // dot on screen. Drawing its definition stroke by stroke is exactly the
+          // cost that made a ceiling plan full of repeated devices unusable, and
+          // none of it can be seen. Display only: the reference and its block are
+          // untouched, and the moment it is big enough it draws in full.
+          const bb = blockBoxOf(e);
+          if (bb) {
+            const sx = Math.abs(e.scale?.x ?? 1), sy = Math.abs(e.scale?.y ?? 1);
+            if (M.referenceIsSubPixel(bb, { x: sx, y: sy }, v.scale)) { dot(); break; }
+          }
         }
         c.save();
         for (const k of kids) {
@@ -8894,8 +8943,16 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       1000,
     );
     try {
-      const r = await readCadFile(file, { nativeBlocks: nativeBlocksOn() });
+      const r = await readCadFile(file, { nativeBlocks: nativeBlocksFor() });
       doc = r.doc;
+      {
+        // Why the drawing opened the way it did: the cost expansion would have
+        // had, the limit it was measured against, and the decision.
+        const bx = doc.blockExpansion;
+        if (bx?.kept) {
+          logCmd(`Block references kept native: expanding them would make about ${fmtNumber(bx.estimate)} display entities, past the ${fmtNumber(bx.limit)} a drawing can hold, so they stay references and draw from their definitions. NATIVEBLOCKS OFF expands them on the next open.`);
+        }
+      }
       // The drawing's own UCS travels with the file: the readout follows it.
       docUcs = doc.ucs ?? null;
       if (docUcs) ucsCmd();
@@ -15716,7 +15773,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (cmd === "NATIVEBLOCKS" || cmd === "NBLK") {
       const a = (parts[1] ?? "").toUpperCase();
       if (a === "ON" || a === "OFF") { try { localStorage.setItem("obs.cad.nativeBlocks", a === "ON" ? "1" : "0"); } catch { /* */ } }
-      logCmd(`NATIVEBLOCKS: ${nativeBlocksOn() ? "ON" : "OFF"} — ${nativeBlocksOn() ? "block references stay native when a DWG/DXF is opened (experimental)." : "block references are expanded when a file is opened (default)."} Applies to the next file you open.`);
+      const choice = nativeBlocksChoice();
+      logCmd(`NATIVEBLOCKS: ${choice === "on" ? "ON" : choice === "off" ? "OFF" : "AUTO"} — ${choice === "on" ? "block references stay native for every drawing you open." : choice === "off" ? "block references are expanded for every drawing you open." : "block references stay native for drawings whose block references would expand past the limit, and are expanded below it."} Applies to the next file you open.`);
       return;
     }
     if (cmd === "BLOCK" || cmd === "B" || cmd === "BMAKE") { void createBlockCmd(parts.slice(1)); return; }
