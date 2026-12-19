@@ -217,7 +217,47 @@ export function planDimLineEnds(
 /** Structural shape of a plan tag / note / callout record (the plan panel's own types). */
 export interface PlanTagLike { viewId?: string; x: number; z: number; text: string; elementId?: string; leader?: boolean }
 export interface PlanNoteLike { viewId?: string; x: number; z: number; text: string }
-export interface PlanCalloutLike { viewId?: string; start: [number, number]; end: [number, number]; label: string; direction: "left" | "right" }
+export interface PlanCalloutLike {
+  viewId?: string;
+  start: [number, number];
+  end: [number, number];
+  label: string;
+  direction: "left" | "right";
+  /** The section view this marker created (Batch 3 Wave 2). Absent on
+   *  records saved before the link existed — those keep their stored
+   *  direction and cannot be double-clicked open. */
+  linkedViewId?: string;
+}
+
+/**
+ * Which way a section marker's arrow points, resolved at render
+ * (Batch 3 Wave 2): the linked section view's lookDir is the single
+ * source of truth, so flipping the section in its properties moves
+ * the arrow on every plan and sheet. The marker's stored direction
+ * is only the legacy fallback for unlinked markers (or a linked
+ * view that no longer resolves).
+ */
+export function resolveSectionMarkerDirection(
+  stored: "left" | "right",
+  linkedLookDir: "left" | "right" | null | undefined,
+): "left" | "right" {
+  return linkedLookDir === "left" || linkedLookDir === "right"
+    ? linkedLookDir
+    : stored;
+}
+
+/** Distance from a point to a segment — section-marker hit testing. */
+export function distanceToSegment(
+  x: number, z: number,
+  a: readonly [number, number], b: readonly [number, number],
+): number {
+  const dx = b[0] - a[0], dz = b[1] - a[1];
+  const L2 = dx * dx + dz * dz;
+  const t = L2 > 0
+    ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / L2))
+    : 0;
+  return Math.hypot(x - (a[0] + dx * t), z - (a[1] + dz * t));
+}
 export interface PlanDimRecordWithView extends PlanDimRecord {
   viewId?: string; label?: string; value?: number;
   /** Text typed by the user instead of the measured value (canvas parity). */
@@ -274,6 +314,9 @@ export function planAnnotationEntities(
   set: PlanAnnotationSet, viewId: string, viewScale: number, elements: readonly any[],
   visible: (kind: PlanAnnotationKind) => boolean = () => true,
   viewKind?: string,
+  /** Linked section view's lookDir, for marker direction sync. The
+   *  caller owns the store lookup; omitted = stored direction. */
+  linkedLookDir: (callout: PlanCalloutLike) => "left" | "right" | null = () => null,
 ): SceneEntity[] {
   const out: SceneEntity[] = [];
   const unboundDraws = viewKind === undefined || viewKind === "plan";
@@ -290,7 +333,8 @@ export function planAnnotationEntities(
     if (!inView(c)) continue;
     const [sx, sz] = c.start, [ex, ez] = c.end;
     const dx = ex - sx, dz = ez - sz, L = Math.hypot(dx, dz) || 1;
-    const sign = c.direction === "left" ? 1 : -1;
+    const direction = resolveSectionMarkerDirection(c.direction, linkedLookDir(c));
+    const sign = direction === "left" ? 1 : -1;
     const px = (-dz / L) * sign, pz = (dx / L) * sign;
     const color = "#dc2626";
     out.push({ kind: "line", x1: sx, z1: sz, x2: ex, z2: ez, stroke: { color, widthPt: 0.35, dash: null } });

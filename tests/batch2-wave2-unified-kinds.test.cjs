@@ -322,8 +322,12 @@ t("plan-frame annotation bound to non-plan kinds is preserved, not drawn", () =>
     assert.strictEqual(set.tags.length, 1, "record preserved for " + kind);
   }
   const layer = read("src/modules/views/annotation-layer.ts");
-  assert.ok(/viewKind !== "plan" && viewKind !== "rcp" && viewKind !== "unknown"/.test(layer),
-    "layer frame-gates canonical, clouds, regions and keynotes together");
+  // Batch 3 Wave 1: the gate is a per-kind allowlist — detail/drafting
+  // draw notes/regions/detail items, everything else non-plan draws
+  // no annotation from this layer.
+  assert.ok(/const detailLike = viewKind === "detail" \|\| viewKind === "drafting"/.test(layer)
+    && /if \(!planLike && !detailLike\)/.test(layer),
+    "layer frame-gates per kind (plan-like vs detail-like vs neither)");
   assert.ok(/return \{ entities: \[\], detailEntities: \[\], stats \}/.test(layer),
     "gated kinds return no entities (legend/schedule tables unaffected)");
 });

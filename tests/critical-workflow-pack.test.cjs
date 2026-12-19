@@ -142,8 +142,14 @@ Module._load = function (request, parent, isMain) {
   if (request === "../views/store") {
     return {
       createView: (kind, name) => { createdViews.push({ kind, name }); return { kind, name, plan: {}, elevation: {} }; },
+      ensureKeynoteLegendView: () => ({ id: "legend-keynote", kind: "legend", name: "Keynote Legend" }),
+      ensureColorSchemeLegendView: () => ({ id: "legend-color", kind: "legend", name: "Color Fill Legend" }),
+      updateView: () => null,
       listViews: () => [...existingViews, ...createdViews],
     };
+  }
+  if (request === "../views/elevation-marker") {
+    return { defaultElevationOrigin: () => [0, 3, -15] };
   }
   if (request === "../grid-bubbles/types") {
     return {
@@ -190,10 +196,10 @@ const pack = mod.exports;
 // annotation layer, and "Matchline: create ML-1" places a saved matchline
 // with A/B labels, and "Sheets: keynote legend" places a real legend table on
 // the sheet - so the count and the id list grow with them.
-t("setup registers exactly 14 commands into the palette registry", () => {
+t("setup registers exactly 15 commands into the palette registry", () => {
   assert(typeof pack.setupCriticalWorkflowPack === "function", "setup export missing");
   pack.setupCriticalWorkflowPack();
-  assert(registered.length === 14, `expected 14 commands, got ${registered.length}`);
+  assert(registered.length === 15, `expected 15 commands, got ${registered.length}`); // +rg-color-legend (Batch 3 Wave 3)
   const ids = registered.map((c) => c.id);
   for (const want of ["rg-autotag", "rg-door-sch", "rg-win-sch", "rg-wall-sch", "rg-sheet-pack",
     "rg-views-pack", "rg-takeoff", "rg-cols-grid", "rg-matchprop", "rg-space",

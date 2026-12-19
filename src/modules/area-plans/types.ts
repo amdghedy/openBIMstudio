@@ -205,3 +205,27 @@ export function getScheme(id: string): ColorScheme | null {
 export function listSchemeOptions(): Array<{ id: string; label: string }> {
   return DEFAULT_SCHEMES.map((s) => ({ id: s.id, label: s.name }));
 }
+
+/**
+ * The scheme a view actually draws with (Batch 3 Wave 3): the view's
+ * own field wins — { schemeId } is its scheme, explicit null is off —
+ * and only an absent field falls back to the global PlanOptions
+ * switch/scheme. One resolver for the fill, the PW select and the
+ * colour legend, so they cannot disagree about what is on.
+ */
+export function effectiveColorSchemeId(
+  viewScheme: { schemeId: string } | null | undefined,
+  global: { colorFill: boolean; colorFillScheme: string },
+): string | null {
+  if (viewScheme !== undefined) return viewScheme?.schemeId ?? null;
+  return global.colorFill ? global.colorFillScheme : null;
+}
+
+/**
+ * By-area-type colours Areas, not Rooms: a Room record has no
+ * areaType, so colouring rooms by it painted every room the fallback
+ * "gross" colour. Every other scheme colours rooms.
+ */
+export function schemeUsesAreas(schemeId: string | null | undefined): boolean {
+  return getScheme(schemeId ?? "")?.mode === "area-type";
+}

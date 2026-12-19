@@ -104,21 +104,21 @@ export function mergePlanExtras(plan: PlanView, extras: PlanExtras, scale: numbe
   const convertBucket = (entities: PlanExtras["cut"], bucket: "cut" | "overhead" | "symbols") => {
     for (const e of entities) {
       if (e.kind === "line") {
-        pushSegments([{ x1: e.x1, z1: e.z1, x2: e.x2, z2: e.z2, kind: lineKind(bucket, e.stroke) }]);
+        pushSegments([{ x1: e.x1, z1: e.z1, x2: e.x2, z2: e.z2, kind: lineKind(bucket, e.stroke), lineColor: e.stroke.color }]);
       } else if (e.kind === "polyline") {
         if (e.fill) {
           // A filled polyline in a symbol bucket is a fill, not an outline.
-          fills.push({ points: [...e.points], color: e.fill.color, pattern: null });
+          fills.push({ points: [...e.points], color: e.fill.color, pattern: null, opacity: e.fill.opacity });
           for (const [x, z] of e.points) consider(x, z);
         } else {
           const kind = lineKind(bucket, e.stroke);
           const edges: PlanSegment[] = [];
           for (let i = 0; i + 1 < e.points.length; i++) {
-            edges.push({ x1: e.points[i][0], z1: e.points[i][1], x2: e.points[i + 1][0], z2: e.points[i + 1][1], kind });
+            edges.push({ x1: e.points[i][0], z1: e.points[i][1], x2: e.points[i + 1][0], z2: e.points[i + 1][1], kind, lineColor: e.stroke.color });
           }
           if (e.closed && e.points.length > 2) {
             const first = e.points[0], last = e.points[e.points.length - 1];
-            edges.push({ x1: last[0], z1: last[1], x2: first[0], z2: first[1], kind });
+            edges.push({ x1: last[0], z1: last[1], x2: first[0], z2: first[1], kind, lineColor: e.stroke.color });
           }
           pushSegments(edges);
         }
@@ -145,7 +145,9 @@ export function mergePlanExtras(plan: PlanView, extras: PlanExtras, scale: numbe
   // equivalent. Solid poche / hatch duplicate the base generator's fills.
   for (const e of extras.under) {
     if (e.kind === "polyline" && e.fill && e.fill.opacity < 1) {
-      fills.push({ points: [...e.points], color: e.fill.color, pattern: null });
+      // Opacity rides along: without it the workspace painted the
+      // colour fill solid while the sheet showed it translucent.
+      fills.push({ points: [...e.points], color: e.fill.color, pattern: null, opacity: e.fill.opacity });
       for (const [x, z] of e.points) consider(x, z);
     }
   }

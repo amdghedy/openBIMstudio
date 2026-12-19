@@ -158,6 +158,19 @@ export function addViewport(sheetId: string, vp: Omit<SheetViewport, "id">): She
   const s = sheets.find((x) => x.id === sheetId);
   if (!s) return null;
   const viewport: SheetViewport = { ...vp, id: uid() };
+  // Detail numbering (Batch 3 Wave 1): every viewport placed through
+  // here takes the next free detail number on its sheet, unless the
+  // caller pinned one. Numbers are never reused while a viewport
+  // holding one stays on the sheet, so a callout's "N / SHEETNO"
+  // cannot silently retarget to a different view.
+  if (typeof viewport.detailNumber !== "number" || !(viewport.detailNumber > 0)) {
+    const used = new Set(
+      s.viewports.map((v) => v.detailNumber).filter((n): n is number => typeof n === "number" && n > 0),
+    );
+    let n = 1;
+    while (used.has(n)) n++;
+    viewport.detailNumber = n;
+  }
   s.viewports.push(viewport);
   s.updatedAt = Date.now();
   notify();

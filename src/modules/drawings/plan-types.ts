@@ -66,6 +66,10 @@ export interface PlanFill {
   pattern?: string | null;
   /** Background tint / solid color. */
   color: string;
+  /** Fill opacity 0-1 (colour-fill room/area fills are translucent).
+   *  Absent = opaque poché. Dropping this painted colour fills solid
+   *  in the Plan Workspace while sheets showed them translucent. */
+  opacity?: number;
   /** True when the source element's view VG marks its category halftone. */
   halftone?: boolean;
   /** View-graphics graphic overrides stamped from the element's category. */

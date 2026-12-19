@@ -115,15 +115,18 @@ export const VIEW_KIND_GROUPS: readonly {
 ];
 
 /**
- * View kinds with no generator: a stored view of one of these kinds renders
- * an empty scene on every surface (Views panel, sheets, PDF, batch plot).
- * Their subgroups stay so existing saved views still list and open, but no
- * creation menu may offer them — creating one would claim success and
- * produce a blank view. (The built-in "3D View" quick entry is the app's
- * real 3D viewport, not a stored kind-"3d" ViewDef, and stays.)
+ * View kinds no creation menu may offer bare. Drafting and legend
+ * left this list in Batch 3 Wave 1 (both have generators and
+ * authoring). Detail stays: a detail view is created by drawing a
+ * callout on its parent plan, so a bare "New Detail View" would
+ * produce a view with nothing to crop. Stored "3d" ViewDefs have no
+ * 2D generator and render empty on every documentation surface.
+ * Their subgroups stay so existing saved views still list and open.
+ * (The built-in "3D View" quick entry is the app's real 3D viewport,
+ * not a stored kind-"3d" ViewDef, and stays.)
  */
 export const NON_CREATABLE_VIEW_KINDS: readonly string[] = [
-  "detail", "drafting", "legend", "3d",
+  "detail", "3d",
 ];
 
 const MAX_MATERIALS = 40;

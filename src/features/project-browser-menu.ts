@@ -178,9 +178,9 @@ export function menuItemsForNode(
       if (node.id === "views-saved") {
         return [item("save-view", "Save Current View", { icon: "＋" }), EXPAND_ALL];
       }
-      // Detail / drafting / legend / stored-3d views have no generator and
-      // render empty everywhere: existing ones still list and open, but
-      // creating another would claim success and produce a blank view.
+      // Detail views are created by a callout on their parent plan and
+      // stored-3d views have no 2D generator: existing ones still list
+      // and open, but no bare creation is offered for either.
       if (NON_CREATABLE_VIEW_KINDS.includes(node.id.replace(/^views-/, ""))) {
         return [EXPAND_ALL];
       }

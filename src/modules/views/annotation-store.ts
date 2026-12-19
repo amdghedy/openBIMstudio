@@ -2,18 +2,23 @@
  * Annotation store - persistence, selection, and change events.
  */
 
-import type { Dimension, Tag, TextNote, SectionCallout } from "./annotations";
+import type { Dimension, Tag, TextNote, SectionCallout, DetailCallout } from "./annotations";
 import {
   getDimensions, getTags, getNotes, getCallouts,
   setDimensions, setTags, setNotes, setCallouts,
   removeDimension, removeTag,
+  allDetailCallouts, setDetailCallouts, clearAllDetailCallouts,
 } from "./annotations";
 import { listViews } from "./store";
+import {
+  allDetailItems, clearAllDetailItems, removeDetailItem, setDetailItems,
+  type DetailItem,
+} from "./detail-items";
 import { notifyModuleStateChanged } from "../projects/module-state";
 
 const STORAGE_KEY = "obs.views.annotations.v1";
 
-export type AnnotationKind = "dimension" | "tag" | "note";
+export type AnnotationKind = "dimension" | "tag" | "note" | "detail-item";
 
 export interface AnnotationRef {
   kind: AnnotationKind;
@@ -27,6 +32,10 @@ export interface SerializedAnnotations {
   notes: TextNote[];
   /** Section markers. Absent in payloads saved before markers were persisted. */
   callouts?: SectionCallout[];
+  /** Detail callouts (Batch 3). Absent in older payloads. */
+  detailCallouts?: DetailCallout[];
+  /** Drafting/detail linework (Batch 3). Absent in older payloads. */
+  detailItems?: DetailItem[];
   updatedAt: number;
 }
 
@@ -89,7 +98,16 @@ export function serializeAll(): SerializedAnnotations {
     for (const n of getNotes(v.id)) notes.push(n);
     for (const c of getCallouts(v.id)) callouts.push(c);
   }
-  return { dimensions, tags, notes, callouts, updatedAt: Date.now() };
+  // Detail callouts / items sweep every record, not only those bound
+  // to a listed view: a callout whose parent was deleted (or an item
+  // whose view is mid-restore) is still project data and must not be
+  // dropped by a save.
+  return {
+    dimensions, tags, notes, callouts,
+    detailCallouts: allDetailCallouts(),
+    detailItems: allDetailItems(),
+    updatedAt: Date.now(),
+  };
 }
 
 export function deserializeAll(data: SerializedAnnotations | null | undefined): void {
@@ -99,6 +117,8 @@ export function deserializeAll(data: SerializedAnnotations | null | undefined): 
     setNotes(v.id, []);
     setCallouts(v.id, []);
   }
+  clearAllDetailCallouts();
+  clearAllDetailItems();
   if (!data) { emit(); return; }
 
   const dims = new Map<string, Dimension[]>();
@@ -133,6 +153,22 @@ export function deserializeAll(data: SerializedAnnotations | null | undefined): 
   for (const [viewId, arr] of notes) setNotes(viewId, arr);
   for (const [viewId, arr] of callouts) setCallouts(viewId, arr);
 
+  const detailCallouts = new Map<string, DetailCallout[]>();
+  for (const c of data.detailCallouts ?? []) {
+    const arr = detailCallouts.get(c.viewId) ?? [];
+    arr.push(c);
+    detailCallouts.set(c.viewId, arr);
+  }
+  for (const [viewId, arr] of detailCallouts) setDetailCallouts(viewId, arr);
+
+  const detailItems = new Map<string, DetailItem[]>();
+  for (const item of data.detailItems ?? []) {
+    const arr = detailItems.get(item.viewId) ?? [];
+    arr.push(item);
+    detailItems.set(item.viewId, arr);
+  }
+  for (const [viewId, arr] of detailItems) setDetailItems(viewId, arr);
+
   emit();
 }
 
@@ -166,6 +202,9 @@ export function deleteAnnotation(ref: AnnotationRef): boolean {
       break;
     case "note":
       removeNoteById(ref.viewId, ref.id);
+      break;
+    case "detail-item":
+      removeDetailItem(ref.viewId, ref.id);
       break;
   }
   if (selection && selection.kind === ref.kind && selection.id === ref.id) {

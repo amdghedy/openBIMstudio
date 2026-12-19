@@ -379,7 +379,11 @@ const stubPlugin = (map) => ({ name: "stubs", setup(b) {
       && /viewId: sourceId/.test(interactions),
       "VP hit-test/edit resolves through the primary");
     const vp = read("src/features/views-panel.ts");
-    assert.ok(/toolState\.click\(worldX, worldZ, annotationSourceViewId\(view\.id\)/.test(vp),
+    // Batch 3: drafting/detail authoring binds to the view itself;
+    // every other kind still binds a dependent's annotation to the
+    // primary via annotationSourceViewId.
+    assert.ok(/: annotationSourceViewId\(view\.id\)/.test(vp)
+      && /toolState\.click\(worldX, worldZ, bindViewId/.test(vp),
       "annotation placed on a dependent binds to the primary");
     assert.ok(/dependent of/.test(vp), "dependent labelled in the Views panel list");
   });

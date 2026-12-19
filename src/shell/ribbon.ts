@@ -23,7 +23,7 @@ import {
   getScreenshotPreset, setScreenshotPreset, type ScreenshotPreset,
 } from "../features/camera-tools";
 import { toggleMeasure, isMeasureEnabled, clearMeasurements } from "../features/measure";
-import { createKeynoteLegend } from "../modules/bim-gaps/critical-workflow-pack";
+import { createColorFillLegend, createKeynoteLegend } from "../modules/bim-gaps/critical-workflow-pack";
 import { toggleToolWindow, openToolWindow, isToolWindowOpen } from "../features/tool-windows";
 import { toggleAlign } from "../features/model-align";
 import { toggleSection, isSectionOn } from "../features/section";
@@ -161,7 +161,7 @@ import {
   removeEdit, focusEdit, toggleFragEditPanel, isFragEditPanelVisible,
 } from "../features/frag-edit";
 import { toggleBimObjectStudio, isBimObjectStudioVisible } from "../features/bim-object-studio";
-import { createDependentView, getView } from "../modules/views/store";
+import { createDependentView, firstPlanViewId, getView, resolveViewColorScheme, updateView } from "../modules/views/store";
 import { resolveActiveViewId } from "../modules/view-templates/assign";
 import { gizmo as _gizmoForEdit } from "../features/gizmo";
 import {
@@ -1759,25 +1759,43 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         // called a non-existent ap.list() and threw on every click.
         const schemes = ap.listSchemeOptions() as Array<{ id: string; label: string }>;
         if (!schemes.length) { toast("No color fill schemes available", "warn"); return; }
-        const current = getPlanOptions().colorFillScheme;
+        // Per-view (Batch 3 Wave 3): the scheme lands on the active
+        // plan view, not a global switch — and None turns it off for
+        // that view (there was no turn-off before). The global
+        // PlanOptions pair stays the default for views with no scheme
+        // of their own, and is kept in step so a fresh view inherits
+        // the last-picked scheme.
+        const viewId = (ctx.features as any).planView?.currentViewId?.() || firstPlanViewId();
+        const view = viewId ? getView(viewId) : null;
+        const field = view ? resolveViewColorScheme(view.id) : undefined;
+        const current = field === null ? "none"
+          : field?.schemeId ?? (getPlanOptions().colorFill ? getPlanOptions().colorFillScheme : "none");
         const { pickFromList } = await import("../features/form-modal");
         const choice = await pickFromList(
           "Color Fill Scheme",
-          "Color rooms by which scheme?",
-          schemes.map((s) => ({ value: s.id, label: s.label })),
-          schemes.some((s) => s.id === current) ? current : "by-department",
+          view ? `Color scheme for "${view.name}"` : "Color rooms by which scheme?",
+          [{ value: "none", label: "None (off for this view)" },
+            ...schemes.map((s) => ({ value: s.id, label: s.label }))],
+          current,
         );
         if (!choice) return;
-        // Actually enable the fill: PlanOptions.colorFill is the gate
-        // planExtras reads (Views panel, sheets and Plan Workspace all
-        // render through it); picking a scheme alone drew nothing.
-        setPlanOption("colorFillScheme", choice);
-        setPlanOption("colorFill", true);
+        if (view) {
+          updateView(view.id, { colorScheme: choice === "none" ? null : { schemeId: choice } });
+        }
+        // Keep the global default in step (views without their own
+        // scheme inherit it); picking None for one view must not turn
+        // the global off under every other view.
+        if (choice !== "none") {
+          setPlanOption("colorFillScheme", choice);
+          setPlanOption("colorFill", true);
+        }
         await refreshViews();
-        if (!isPlanViewVisible()) togglePlanView();
+        if (choice !== "none" && !isPlanViewVisible()) togglePlanView();
         const label = schemes.find((s) => s.id === choice)?.label ?? choice;
-        toast(`Color fill enabled: ${label}. Rooms are colored in plan views.`, "success");
-      }, "Color fill"), { title: "Color fill plan — color rooms by department/occupancy/area type" }),
+        toast(choice === "none"
+          ? `Color fill off${view ? ` for "${view.name}"` : ""}.`
+          : `Color fill: ${label}${view ? ` on "${view.name}"` : ""}.`, "success");
+      }, "Color fill"), { title: "Color fill plan — per-view colour scheme (None turns it off for this view)" }),
       b("sun", "Sun Settings", safe(async () => {
         const sun = (ctx.features as any).sun;
         if (!sun) { toast("Sun settings module not loaded", "warn"); return; }
@@ -1987,6 +2005,18 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         // Keynotes panel, on its own "Export CSV" control.
         createKeynoteLegend();
       }, "Keynote legend"), { title: "Place the keynote legend on the open sheet" }),
+      b("text", "Color Fill Legend", safe(async () => {
+        // On the open sheet when there is one (lists that sheet's plan
+        // colour scheme); otherwise create the legend view and open it
+        // in the Views panel, saying placement is still needed — never
+        // a silent no-op.
+        if (createColorFillLegend()) return;
+        const store = await import("../modules/views/store");
+        const view = store.ensureColorSchemeLegendView("sheet");
+        const panel = await import("../features/views-panel");
+        panel.openViewInPanel(view.id);
+        toast(`Legend "${view.name}" created — place it on a sheet with a colour-scheme plan (Sheets panel, + Viewport)`, "success", 4000);
+      }, "Color fill legend"), { title: "Place the colour-fill legend on the open sheet" }),
       sep(),
       groupLabel("Detail"),
       // G7: Detail Line and Insulation are distinct line styles. In the plan
@@ -2065,6 +2095,26 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
           }));
         });
       }, "Section Line"), { title: "Draw a section cut line in the plan view" }),
+      b("section", "Callout", safe(() => {
+        const pv = (ctx.features as any).viewsPanel;
+        if (pv && !pv.isVisible()) pv.open();
+        import("../modules/views/tools").then((m) => {
+          m.toolState.setTool("detail-callout");
+          window.dispatchEvent(new CustomEvent("obs-toast", {
+            detail: { message: "Callout - click two opposite corners on a plan to create a detail view", kind: "info" },
+          }));
+        });
+      }, "Callout"), { title: "Draw a detail callout on a plan view (creates the detail view)" }),
+      b("section", "Elevation", safe(() => {
+        const pv = (ctx.features as any).viewsPanel;
+        if (pv && !pv.isVisible()) pv.open();
+        import("../modules/views/tools").then((m) => {
+          m.toolState.setTool("elevation-marker");
+          window.dispatchEvent(new CustomEvent("obs-toast", {
+            detail: { message: "Elevation - click where the marker stands in the plan view, then click the way it looks", kind: "info" },
+          }));
+        });
+      }, "Elevation"), { title: "Place an elevation marker in the plan view (creates the elevation view)" }),
       b("revision-cloud", "Cloud", safe(async () => {
         // Use the registered revision-cloud workflow; do not silently start MLINE.
         const revisions = (ctx.features as any).revisions;
@@ -2752,9 +2802,16 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         saveCurrentView(`Copy ${listSavedViews().length + 1}`);
         toast("View duplicated to Saved Views", "success");
       }, "Duplicate view"), { title: "Duplicate current camera to Saved Views" }),
-      b("new-sheet", "Legends", safe(() => {
-        toast("Legend views are not available yet", "warn");
-      }, "Legends"), { title: "Legend views are not available yet" }),
+      b("new-sheet", "Legends", safe(async () => {
+        // Creates a NEW sheet-scoped legend view and opens it in the
+        // Views panel. Placement stays the Sheets panel's + Viewport
+        // (a legend lists the keynotes of the sheet it sits on).
+        const store = await import("../modules/views/store");
+        const view = store.createLegendView("Keynote Legend", "sheet");
+        const panel = await import("../features/views-panel");
+        panel.openViewInPanel(view.id);
+        toast(`Legend "${view.name}" created — place it on a sheet from the Sheets panel (+ Viewport)`, "success", 4000);
+      }, "Legends"), { title: "Create a keynote legend view and open it" }),
       sep(),
 
       // ── Schedules ───────────────────────────────────────────────────

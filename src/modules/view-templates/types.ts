@@ -229,6 +229,8 @@ export const STANDARD_CATEGORIES: { id: string; label: string; group: string }[]
   { id: "TextNotes", label: "Text Notes", group: "Annotation" },
   { id: "DetailItems", label: "Detail Items", group: "Annotation" },
   { id: "Sections", label: "Sections", group: "Annotation" },
+  { id: "Elevations", label: "Elevations", group: "Annotation" },
+  { id: "Callouts", label: "Callouts", group: "Annotation" },
   { id: "RevisionClouds", label: "Revision Clouds", group: "Annotation" },
   { id: "Keynotes", label: "Keynotes", group: "Annotation" },
   { id: "Matchlines", label: "Matchlines", group: "Annotation" },

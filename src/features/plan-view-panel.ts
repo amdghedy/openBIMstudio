@@ -42,7 +42,11 @@ import {
   paperMmToWorldForScale,
   resolveUnderlayLevel,
 } from "../modules/views/plan-view-controls";
-import { ensurePlanViewForLevel, getView, reconcilePlanViews, updateView } from "../modules/views/store";
+import { ensurePlanViewForLevel, getView, listViews, reconcilePlanViews, resolveViewColorScheme, updateView } from "../modules/views/store";
+import { listSchemeOptions } from "../modules/area-plans/types";
+import {
+  elevationMarkerAt, elevationMarkerEntities, elevationMarkers,
+} from "../modules/views/elevation-marker";
 import { applyCropToPlanGeometry, resolvePlanCrop, rectToViewDefCrop, viewDefCropToRect } from "../modules/drawings/plan-crop";
 import { dropSegmentsInsideFills, fragmentCutFills, projectedBoundaryEdges } from "../modules/drawings/plan-fragment-fill";
 import { scopeBoxesForView } from "../modules/scope-box/scope-box";
@@ -76,7 +80,7 @@ import {
   TAG_MODE_DEFS, type AnnotateTagMode, type ChainKind,
 } from "../modules/views/annotate-distinctions";
 import { dimLineEnds, distToSegment, moveDimLineTo } from "../modules/views/plan-dim-geometry";
-import { ORPHAN_DIM_COLOR, ORPHAN_DIM_TEXT, planAngularDegrees, planDimLineEnds, planDimOrphaned, planDimPoints, planRadialRadius, resolvePlanRef, setPlanGridLookup } from "../modules/views/plan-annotation-geometry";
+import { ORPHAN_DIM_COLOR, ORPHAN_DIM_TEXT, distanceToSegment, planAngularDegrees, planDimLineEnds, planDimOrphaned, planDimPoints, planRadialRadius, resolvePlanRef, resolveSectionMarkerDirection, setPlanGridLookup } from "../modules/views/plan-annotation-geometry";
 import { setPlanAnnotationProvider } from "../modules/views/plan-annotation-source";
 import {
   computePlanTempDims,
@@ -95,6 +99,8 @@ import { listAllRevisions, listCloudsVisibleInView, onRevisionStoreChange } from
 import { cloudPolygonToPolyline, revisionDeltaTag } from "../modules/revisions/cloud-renderer";
 import { edgeMidpoint, insertVertex, removeVertex, moveVertex, isValidBoundary } from "../modules/views/boundary-edit";
 import { toolState, type ActiveTool } from "../modules/views/tools";
+import { getDetailCallouts, detailCalloutLabel } from "../modules/views/annotations";
+import { listSheets } from "../modules/sheets/sheets";
 import { verbForTool, PLAN_MODIFY_VERBS } from "../modules/plan/plan-modify";
 import { findPlanSnap as findPlanFeatureSnap, snapSvgMarkup, type PlanSnapHit } from "../modules/views/plan-snap";
 import { resolveDoubleClickAction } from "../modules/double-click/double-click-dispatch";
@@ -807,6 +813,31 @@ function renderPlanViewProperties() {
   section("Graphics");
   row("Display Model", check(planDisplayModel, v=>{planDisplayModel=v; if(currentPlan) renderPlan(currentPlan);}));
   row("Wall Poché", check(getPlanOptions().poche, v=>{ setPlanOption("poche", v); void refreshViews(); }));
+  // Colour scheme is per-view (Batch 3 Wave 3): this select writes the
+  // plan view's own colorScheme — a scheme, explicit None (off for
+  // this view, the turn-off the ribbon never had), or Default (no
+  // per-view setting; the global Color Fill switch decides).
+  {
+    const viewId = annoViewId();
+    const field = resolveViewColorScheme(viewId);
+    const globalOpts = getPlanOptions();
+    const globalLabel = globalOpts.colorFill
+      ? (listSchemeOptions().find((s) => s.id === globalOpts.colorFillScheme)?.label ?? globalOpts.colorFillScheme)
+      : "off";
+    const value = field === undefined ? "inherit" : field === null ? "none" : field.schemeId;
+    row("Color Scheme", select(
+      [["inherit", `Default (${globalLabel})`], ["none", "None"],
+        ...listSchemeOptions().map((s): [string, string] => [s.id, s.label])],
+      value,
+      v => {
+        updateView(viewId, {
+          colorScheme: v === "inherit" ? undefined : v === "none" ? null : { schemeId: v },
+        });
+        void refreshViews();
+        renderPlanViewProperties();
+      },
+    ));
+  }
   row("Crop View", check(getCropRegion(currentPlanCropViewId()).enabled, v=>{planCropView=v; const id=currentPlanCropViewId(); setCropRegion(id,{enabled:v}); if(v) setCropActiveView(id); if(currentPlan) renderPlan(currentPlan);}));
   row("Annotation Crop", check(planAnnotationCrop, v=>{ setPlanAnnotationCrop(v); }));
   row("Underlay", select([["None","None"],["Below","Below"]], planUnderlay, v=>{ planUnderlay=v as "None" | "Below"; void refreshUnderlayAndRender(); }));
@@ -2164,7 +2195,18 @@ interface PlanTag {
 }
 interface PlanNote { viewId?: string; x: number; z: number; text: string; width?: number }
 /** A section marker drawn in this plan: where the cut runs and which way it looks. */
-interface PlanCallout { viewId?: string; start: [number, number]; end: [number, number]; label: string; direction: "left" | "right" }
+interface PlanCallout {
+  viewId?: string;
+  start: [number, number];
+  end: [number, number];
+  label: string;
+  direction: "left" | "right";
+  /** The section view this marker created (Batch 3 Wave 2): the
+   *  arrow direction resolves from that view's lookDir at render,
+   *  and double-clicking the marker opens it. Absent on older
+   *  records — stored direction, no navigation. */
+  linkedViewId?: string;
+}
 
 const planTags: PlanTag[] = [];
 const planNotes: PlanNote[] = [];
@@ -3399,6 +3441,20 @@ function renderPlan(plan: PlanView) {
       minZ: Math.min(b.minZ, crop.minY), maxZ: Math.max(b.maxZ, crop.maxY),
     };
   }
+  // Elevation markers stand where their view stands (a default
+  // origin is 15 m out): include them in the fit or they draw
+  // outside the viewBox and can never be seen or double-clicked.
+  // An enabled crop wins — cropping is the user saying what the
+  // frame is. Hiding the Elevations VG category restores the
+  // model-only fit.
+  if (!crop.enabled && catVis("Elevations")) {
+    for (const m of elevationMarkers(listViews())) {
+      b = {
+        minX: Math.min(b.minX, m.x - 1), maxX: Math.max(b.maxX, m.x + 1),
+        minZ: Math.min(b.minZ, m.z - 1), maxZ: Math.max(b.maxZ, m.z + 1),
+      };
+    }
+  }
   const pad = 3;
   const vbMinX = b.minX - pad;
   const vbMinY = -(b.maxZ + pad);
@@ -3547,6 +3603,26 @@ function renderPlan(plan: PlanView) {
     svg.insertBefore(ug, g);
   }
 
+  // -- Colour fill (Batch 3 Wave 3): translucent room/area fills under
+  // everything, painted on their own — NOT gated by Wall Poché (the
+  // poché toggle used to kill the colour fill with it, and the merged
+  // fill had lost its opacity, so it painted solid here while sheets
+  // showed it translucent).
+  if (planDisplayModel) {
+    const NSC = "http://www.w3.org/2000/svg";
+    for (const f of (plan.fills ?? [])) {
+      if (!f.points || f.points.length < 3) continue;
+      if (f.opacity === undefined || f.opacity >= 1) continue;
+      const poly = document.createElementNS(NSC, "polygon");
+      poly.setAttribute("points", f.points.map(([x, z]) => `${x},${-z}`).join(" "));
+      poly.setAttribute("fill", f.color);
+      poly.setAttribute("fill-opacity", String(f.opacity));
+      poly.setAttribute("pointer-events", "none");
+      poly.setAttribute("data-obs-color-fill", f.source ?? "1");
+      g.appendChild(poly);
+    }
+  }
+
   // -- Wall poché (Revit cut-fill): filled cut faces under the outline --
   // Gated on the shared PlanOptions.poche (same switch as the palette
   // toggle) — the fills stay in the merged plan, so a re-render alone
@@ -3594,6 +3670,8 @@ function renderPlan(plan: PlanView) {
     if (defs.childElementCount) svg.insertBefore(defs, svg.firstChild);
     for (const f of (plan.fills ?? [])) {
       if (!f.points || f.points.length < 3) continue;
+      // Colour fills painted above, translucent and poché-independent.
+      if (f.opacity !== undefined && f.opacity < 1) continue;
       const ptsAttr = f.points.map(([x, z]) => `${x},${-z}`).join(" ");
       const usePattern = !!(f.pattern && seenPatterns.has(f.pattern));
       if (usePattern && f.color) {
@@ -3671,49 +3749,11 @@ function renderPlan(plan: PlanView) {
     g.appendChild(line);
   }
 
-  // -- Area boundaries (G7): areas are not authored elements, so the plan
-  // generator never emits them — but an Area tag has to be clickable
-  // somewhere. Boundaries draw as faint dashed outlines with the area
-  // name, so the tag tool has a visible target. Rooms are NOT drawn here:
-  // they come from the M3 plan extras merge (withPlanExtras), level-
-  // filtered and gated by the PlanOptions roomTags / roomBoundaries
-  // toggles — drawing them here too would double the tag (M3 3-line tag +
-  // this 1-line label) and double the boundary (the merge drops the
-  // stroke colour, so the M3 boundary renders grey dashed while this one
-  // is blue). Areas have no toggle and stay as-is (still unfiltered by
-  // level — the rooms store's levelId does not match the plan's level
-  // list, so every area on the project is shown). (Tag picking itself
-  // hit-tests the rooms store, not these outlines, so dropping the room
-  // outlines changes nothing about placing a room tag.)
-  if (planDisplayModel && catVis("Areas")) {
-    const store: any = (ctx.features as any).rooms ?? (ctx.features as any).rooms;
-    const areas = store?.listAreas?.() ?? [];
-    const drawBoundary = (pts: Array<{ x: number; z: number }>, label: string, kind: string, color: string) => {
-      if (!pts || pts.length < 3) return;
-      const poly = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
-      poly.setAttribute("points", pts.map((q) => { const sp = screen(q.x, q.z); return `${sp.x},${sp.y}`; }).join(" "));
-      poly.setAttribute("fill", "none");
-      poly.setAttribute("stroke", color);
-      poly.setAttribute("stroke-width", String(Math.max(zoomedW / 1200, 0.004)));
-      poly.setAttribute("stroke-dasharray", `${0.35 * (zoomedW / 1200)} ${0.2 * (zoomedW / 1200)}`);
-      poly.setAttribute("pointer-events", "none");
-      poly.setAttribute("data-obs-spatial-boundary", kind);
-      g.appendChild(poly);
-      const cx = pts.reduce((a, q) => a + q.x, 0) / pts.length;
-      const cz = pts.reduce((a, q) => a + q.z, 0) / pts.length;
-      const cp = screen(cx, cz);
-      const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
-      text.setAttribute("x", String(cp.x)); text.setAttribute("y", String(cp.y));
-      text.setAttribute("text-anchor", "middle");
-      text.setAttribute("font-size", String(Math.max(0.25, 0.35 * (zoomedW / 30))));
-      text.setAttribute("fill", color);
-      text.setAttribute("pointer-events", "none");
-      text.setAttribute("data-obs-spatial-boundary", kind);
-      text.textContent = label;
-      g.appendChild(text);
-    };
-    for (const a of areas) drawBoundary(a.boundary, `${a.number} ${a.name}`, "area", "#059669");
-  }
+  // -- Area boundaries: drawn by the M3 plan extras merge
+  // (withPlanExtras), level-filtered and gated by the Areas VG
+  // category, exactly as on sheets/PDF (Batch 3 Wave 3). This canvas
+  // used to draw every area in the project itself, unfiltered, while
+  // sheets drew none — drawing them here too would double-draw.
 
   // -- Arcs (door swings + MEP elbows) --
   if (planDisplayModel) for (const a of plan.arcs) {
@@ -4423,7 +4463,14 @@ function renderPlan(plan: PlanView) {
       const [ex, ez] = c.end;
       const dx = ex - sx, dz = ez - sz;
       const L = Math.hypot(dx, dz) || 1;
-      const sign = c.direction === "left" ? 1 : -1;
+      // Arrow direction resolves from the linked section view
+      // (Batch 3 Wave 2): flipping the section moves this arrow;
+      // the stored direction is the legacy fallback.
+      const direction = resolveSectionMarkerDirection(
+        c.direction,
+        c.linkedViewId ? getView(c.linkedViewId)?.section?.lookDir ?? null : null,
+      );
+      const sign = direction === "left" ? 1 : -1;
       const px = (-dz / L) * sign;
       const pz = (dx / L) * sign;
       const color = "#dc2626";
@@ -4469,6 +4516,100 @@ function renderPlan(plan: PlanView) {
         lab.setAttribute("pointer-events", "none");
         lab.textContent = c.label;
         g.appendChild(lab);
+      }
+    }
+  }
+
+  // -- Detail callouts (canonical records; Batch 3 Wave 1) --
+  // The callout tool writes ONE canonical record; this canvas draws
+  // it, it does not keep a plan-workspace copy. Same region + bubble
+  // + cross-reference the annotation layer draws on sheets.
+  {
+    const SVGNS = "http://www.w3.org/2000/svg";
+    const sheets = listSheets();
+    for (const c of catVis("Callouts") ? getDetailCallouts(vgViewId) : []) {
+      const label = detailCalloutLabel(c, sheets, (id) => getView(id)?.name ?? null);
+      const { x, y, w, h } = c.region;
+      const corners: Array<[number, number]> = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+      const rect = document.createElementNS(SVGNS, "polygon");
+      rect.setAttribute("points", corners.map(([cx, cz]) => { const sp = screen(cx, cz); return `${sp.x},${sp.y}`; }).join(" "));
+      rect.setAttribute("fill", "none");
+      rect.setAttribute("stroke", c.color);
+      rect.setAttribute("stroke-width", String(paperMmToWorld(0.35)));
+      if (label.deleted) rect.setAttribute("stroke-dasharray", `${paperMmToWorld(2)} ${paperMmToWorld(1)}`);
+      rect.setAttribute("pointer-events", "none");
+      rect.setAttribute("data-obs-detail-callout", c.id);
+      g.appendChild(rect);
+      const bp = screen(x + w, y + h);
+      const bubble = document.createElementNS(SVGNS, "circle");
+      bubble.setAttribute("cx", String(bp.x));
+      bubble.setAttribute("cy", String(bp.y));
+      bubble.setAttribute("r", String(paperMmToWorld(4)));
+      bubble.setAttribute("fill", "#ffffff");
+      bubble.setAttribute("stroke", c.color);
+      bubble.setAttribute("stroke-width", String(paperMmToWorld(0.35)));
+      if (label.deleted) bubble.setAttribute("stroke-dasharray", `${paperMmToWorld(2)} ${paperMmToWorld(1)}`);
+      bubble.setAttribute("pointer-events", "none");
+      g.appendChild(bubble);
+      const lab = document.createElementNS(SVGNS, "text");
+      lab.setAttribute("x", String(bp.x));
+      lab.setAttribute("y", String(bp.y));
+      lab.setAttribute("fill", c.color);
+      lab.setAttribute("font-size", String(TAG_H() * 0.85));
+      lab.setAttribute("font-family", "Arial,system-ui,sans-serif");
+      lab.setAttribute("font-weight", "600");
+      lab.setAttribute("text-anchor", "middle");
+      lab.setAttribute("dominant-baseline", "central");
+      lab.setAttribute("pointer-events", "none");
+      lab.textContent = label.text;
+      g.appendChild(lab);
+    }
+  }
+
+  // -- Elevation markers (Batch 3 Wave 2): derived from the
+  // elevation ViewDefs, same geometry the annotation layer draws
+  // on sheets. They show on every plan; the "Elevations" VG
+  // category hides them here. Double-click opens the elevation.
+  {
+    const SVGNS = "http://www.w3.org/2000/svg";
+    for (const marker of catVis("Elevations") ? elevationMarkers(listViews()) : []) {
+      for (const e of elevationMarkerEntities(marker, planViewScale)) {
+        if (e.kind === "circle") {
+          const c = screen(e.cx, e.cz);
+          const bubble = document.createElementNS(SVGNS, "circle");
+          bubble.setAttribute("cx", String(c.x));
+          bubble.setAttribute("cy", String(c.y));
+          bubble.setAttribute("r", String(e.r));
+          bubble.setAttribute("fill", "#ffffff");
+          bubble.setAttribute("stroke", e.stroke.color);
+          bubble.setAttribute("stroke-width", String(paperMmToWorld(0.35)));
+          bubble.setAttribute("pointer-events", "none");
+          bubble.setAttribute("data-obs-elevation-marker", marker.viewId);
+          g.appendChild(bubble);
+        } else if (e.kind === "line") {
+          const a = screen(e.x1, e.z1), b = screen(e.x2, e.z2);
+          const ln = document.createElementNS(SVGNS, "line");
+          ln.setAttribute("x1", String(a.x)); ln.setAttribute("y1", String(a.y));
+          ln.setAttribute("x2", String(b.x)); ln.setAttribute("y2", String(b.y));
+          ln.setAttribute("stroke", e.stroke.color);
+          ln.setAttribute("stroke-width", String(paperMmToWorld(0.35)));
+          ln.setAttribute("pointer-events", "none");
+          g.appendChild(ln);
+        } else if (e.kind === "text") {
+          const p = screen(e.x, e.z);
+          const lab = document.createElementNS(SVGNS, "text");
+          lab.setAttribute("x", String(p.x));
+          lab.setAttribute("y", String(p.y));
+          lab.setAttribute("fill", e.color);
+          lab.setAttribute("font-size", String(paperMmToWorld(2.5)));
+          lab.setAttribute("font-family", "Arial,system-ui,sans-serif");
+          lab.setAttribute("font-weight", "600");
+          lab.setAttribute("text-anchor", "middle");
+          lab.setAttribute("dominant-baseline", "central");
+          lab.setAttribute("pointer-events", "none");
+          lab.textContent = e.text;
+          g.appendChild(lab);
+        }
       }
     }
   }
@@ -5603,6 +5744,9 @@ canvasWrap.addEventListener("mousedown", async (e) => {
             end: result.sectionMarker.end,
             label: result.sectionMarker.label,
             direction: result.sectionMarker.direction,
+            // Link the marker to its section view: flip sync and
+            // double-click navigation resolve through it.
+            linkedViewId: result.newSectionViewId,
           });
           recordAnno(`Section ${result.sectionMarker.label}`, before);
         }
@@ -5611,6 +5755,20 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         // instead of on the next unrelated re-render.
         try { if (currentPlan) renderPlan(currentPlan); } catch { /* repaint is best-effort */ }
         try { window.dispatchEvent(new CustomEvent("obs-toast", { detail: { message: "Section created — its marker is drawn in the Views-panel plan; open the view from the Views panel", kind: "success" } })); } catch { /* */ }
+      } else if (result.newElevationViewId) {
+        toolState.setTool("select");
+        // The marker is derived from the new ViewDef; repaint so it
+        // appears on this plan now, and say how to open the view.
+        try { if (currentPlan) renderPlan(currentPlan); } catch { /* repaint is best-effort */ }
+        footerStatus(result.feedback ?? "Elevation created · double-click its marker to open it");
+        try { window.dispatchEvent(new CustomEvent("obs-toast", { detail: { message: result.feedback ?? "Elevation created", kind: "success" } })); } catch { /* */ }
+      } else if (result.newDetailViewId) {
+        toolState.setTool("select");
+        // Canonical callout already written by the tool; repaint so it
+        // appears now, and say where the detail view lives.
+        try { if (currentPlan) renderPlan(currentPlan); } catch { /* repaint is best-effort */ }
+        footerStatus(result.feedback ?? "Detail view created · open it from the Views panel");
+        try { window.dispatchEvent(new CustomEvent("obs-toast", { detail: { message: result.feedback ?? "Detail view created", kind: "success" } })); } catch { /* */ }
       } else if (result.modelChanged) {
         // R5: a modify commit changed the model — re-render the plan from
         // it (the history mutation also notifies the live sync, this is
@@ -6425,6 +6583,35 @@ canvasWrap.addEventListener("dblclick", async (e) => {
     planDimSel = d;
     if (currentPlan) renderPlan(currentPlan);
     return;
+  }
+  // Batch 3 Wave 2: double-click an elevation or section marker to
+  // open its view in the Views panel. Markers win over element Type
+  // Properties (below); annotation/dimension editing above keeps
+  // priority. An unlinked legacy section marker says so instead of
+  // silently doing nothing.
+  if (w) {
+    const marker = elevationMarkerAt(
+      elevationMarkers(listViews()), w.x, w.z, planViewScale,
+    );
+    const sectionHit = marker ? null : planCallouts.find((c) =>
+      annoInView(c)
+      && distanceToSegment(w.x, w.z, c.start, c.end) <= paperMmToWorld(4));
+    const targetId = marker?.viewId ?? sectionHit?.linkedViewId;
+    if (marker || sectionHit) {
+      e.preventDefault(); e.stopPropagation();
+      if (targetId && getView(targetId)) {
+        const vp = (ctx.features as any).viewsPanel;
+        if (typeof vp?.openView === "function") {
+          vp.openView(targetId);
+        } else {
+          void import("./views-panel").then((m) => m.openViewInPanel(targetId));
+        }
+        footerStatus(`Opened "${getView(targetId)!.name}" in the Views panel`);
+      } else {
+        footerStatus("This section marker is not linked to a section view (saved before markers carried the link).");
+      }
+      return;
+    }
   }
   // G5: double-click a model element opens Type Properties for it.
   // Annotations and dimensions keep priority above; empty space falls

@@ -136,10 +136,14 @@ t("Views root offers New View + Expand All; kind subgroups offer New <kind> View
   // and open; the built-in 3D View leaf is the real viewport).
   assert.ok(!byId(menuItemsForNode(node("view-group", "views-3d", "3D Views")), "new-view"),
     "3D Views group must not offer New 3D View");
-  for (const [id, label] of [["views-detail", "Detail Views"], ["views-drafting", "Drafting Views"], ["views-legend", "Legends"]]) {
-    assert.ok(!byId(menuItemsForNode(node("view-group", id, label)), "new-view"),
-      `${label} must not offer creation — that kind renders empty`);
+  // Batch 3 Wave 1: drafting/legend are creatable; detail is
+  // callout-created only, so its group offers no bare creation.
+  for (const [id, label] of [["views-drafting", "Drafting Views"], ["views-legend", "Legends"]]) {
+    assert.ok(byId(menuItemsForNode(node("view-group", id, label)), "new-view"),
+      `${label} must offer creation now`);
   }
+  assert.ok(!byId(menuItemsForNode(node("view-group", "views-detail", "Detail Views")), "new-view"),
+    "Detail Views must not offer bare creation — callouts create details");
   assert.strictEqual(byId(menuItemsForNode(node("view-group", "views-section", "Sections")), "new-view").label, "New Section View");
 });
 

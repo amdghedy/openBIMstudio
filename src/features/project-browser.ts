@@ -53,7 +53,9 @@ import {
   duplicateView as duplicateStoredView,
   createDependentView,
   dependentsOf,
+  detailViewsOf,
   getView,
+  uniqueViewName,
 } from "../modules/views/store";
 import {
   duplicateViewWithDetailing,
@@ -418,12 +420,15 @@ async function runMenuAction(node: BrowserNode, action: ProjectBrowserMenuAction
         if (node.kind === "view-group") {
           // A kind subgroup creates a stored view of that kind.
           const kind = node.id.replace(/^views-/, "") as ViewKind;
-          // Defence in depth (the menu already omits these): detail /
-          // drafting / legend / stored-3d views render empty everywhere,
-          // so never create one and claim success.
+          // Defence in depth (the menu already omits these): detail
+          // views are created by drawing a callout on a parent plan,
+          // and stored-3d views have no 2D renderer — never create
+          // either bare and claim success.
           if (NON_CREATABLE_VIEW_KINDS.includes(kind)) {
             notifyBrowser(
-              `${node.label} cannot be created yet — that view kind has no renderer and would open blank.`,
+              kind === "detail"
+                ? "Detail views are created with the Callout tool on a plan view — there is no bare detail view to create here."
+                : `${node.label} cannot be created yet — that view kind has no renderer and would open blank.`,
               "warn",
             );
             return;
@@ -431,7 +436,10 @@ async function runMenuAction(node: BrowserNode, action: ProjectBrowserMenuAction
           const label = newViewLabel(node.label);
           const name = await promptName(label, "View name", `${label.replace(/^New /, "")} ${listViews().length + 1}`);
           if (name == null) return;
-          createView(kind, name);
+          // Drafting (1:20) and legend (sheet scope, 1:1) defaults
+          // live in createView; the name is uniquified so two
+          // hand-created views never share one.
+          createView(kind, uniqueViewName(name));
           notifyBrowser(`Created view "${name}".`);
           expanded.add("views");
           expanded.add(node.id);
@@ -648,10 +656,13 @@ async function runMenuAction(node: BrowserNode, action: ProjectBrowserMenuAction
             const viewId = String(node.meta?.viewId ?? "");
             if (!deleteStoredView(viewId)) {
               const deps = dependentsOf(viewId);
+              const details = detailViewsOf(viewId);
               notifyBrowser(
                 deps.length
                   ? `"${node.label}" has ${deps.length} dependent view${deps.length === 1 ? "" : "s"} (${deps.map((d) => d.name).join(", ")}) sharing its annotation — delete those first.`
-                  : `"${node.label}" could not be deleted.`,
+                  : details.length
+                    ? `"${node.label}" is the parent of ${details.length} detail view${details.length === 1 ? "" : "s"} (${details.map((d) => d.name).join(", ")}) cropping it — delete those first.`
+                    : `"${node.label}" could not be deleted.`,
                 "warn",
               );
               return;

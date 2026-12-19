@@ -116,10 +116,63 @@ export interface SectionCallout {
   createdAt: number;
 }
 
+/**
+ * Detail callout mark — appears on a parent plan / ceiling plan,
+ * framing the region a detail view crops, with a bubble carrying the
+ * cross-reference to where that detail sits on a sheet (Batch 3
+ * Wave 1). Canonical only: the Plan Workspace draws these records, it
+ * does not keep a second copy (unlike section markers, whose plan
+ * record predates the canonical store).
+ */
+export interface DetailCallout {
+  id: string;
+  /** Parent view the callout is drawn on. */
+  viewId: string;
+  /** Framed region in the parent frame: x = minX, y = minZ (world m). */
+  region: { x: number; y: number; w: number; h: number };
+  /** The detail view this callout created / references. */
+  linkedViewId: string;
+  color: string;
+  createdAt: number;
+}
+
+/**
+ * The cross-reference a detail callout bubble carries, derived at
+ * render time from sheet placement (never stored, so moving the
+ * detail to another sheet renumbers the callout for free):
+ *  - placed: "N / SHEETNO" (detail number on that sheet / sheet no.);
+ *  - unplaced: the detail view's name;
+ *  - linked view deleted: "detail deleted" (the callout stays, dashed,
+ *    so the hole in the set is visible rather than silent).
+ * Pure over its inputs so every surface derives the same label.
+ */
+export function detailCalloutLabel(
+  callout: Pick<DetailCallout, "linkedViewId">,
+  sheets: ReadonlyArray<{
+    number: string;
+    viewports?: ReadonlyArray<{ viewId: string; detailNumber?: number }>;
+  }>,
+  viewName: (viewId: string) => string | null,
+): { text: string; placed: boolean; deleted: boolean } {
+  const name = viewName(callout.linkedViewId);
+  if (name === null) return { text: "detail deleted", placed: false, deleted: true };
+  for (const sheet of sheets) {
+    const vp = (sheet.viewports ?? []).find((v) => v.viewId === callout.linkedViewId);
+    if (vp) {
+      const n = typeof vp.detailNumber === "number" && vp.detailNumber > 0
+        ? vp.detailNumber
+        : 1;
+      return { text: `${n} / ${sheet.number}`, placed: true, deleted: false };
+    }
+  }
+  return { text: name, placed: false, deleted: false };
+}
+
 const dimensionsByView = new Map<string, Dimension[]>();
 const tagsByView = new Map<string, Tag[]>();
 const notesByView = new Map<string, TextNote[]>();
 const calloutsByView = new Map<string, SectionCallout[]>();
+const detailCalloutsByView = new Map<string, DetailCallout[]>();
 
 export function getDimensions(viewId: string): Dimension[] { return dimensionsByView.get(viewId) ?? []; }
 
@@ -241,11 +294,61 @@ export function updateCallout(viewId: string, id: string, patch: Partial<Section
   return true;
 }
 
+// ─── Detail callouts ───────────────────────────────────────────────────
+
+export function getDetailCallouts(viewId: string): DetailCallout[] {
+  return detailCalloutsByView.get(viewId) ?? [];
+}
+
+/** Every record, whatever view it names — the persistence sweep. */
+export function allDetailCallouts(): DetailCallout[] {
+  const out: DetailCallout[] = [];
+  for (const arr of detailCalloutsByView.values()) out.push(...arr);
+  return out;
+}
+
+export function setDetailCallouts(viewId: string, arr: DetailCallout[]): void {
+  if (arr.length) detailCalloutsByView.set(viewId, arr.slice());
+  else detailCalloutsByView.delete(viewId);
+}
+
+export function clearAllDetailCallouts(): void {
+  detailCalloutsByView.clear();
+}
+
+export function addDetailCallout(c: DetailCallout): DetailCallout {
+  const arr = detailCalloutsByView.get(c.viewId) ?? [];
+  arr.push(c);
+  detailCalloutsByView.set(c.viewId, arr);
+  markAnnotationsChanged();
+  return c;
+}
+
+export function removeDetailCallout(viewId: string, id: string): void {
+  const arr = detailCalloutsByView.get(viewId);
+  if (!arr) return;
+  setDetailCallouts(viewId, arr.filter((c) => c.id !== id));
+  markAnnotationsChanged();
+}
+
+export function updateDetailCallout(
+  viewId: string, id: string, patch: Partial<DetailCallout>,
+): boolean {
+  const arr = detailCalloutsByView.get(viewId);
+  if (!arr) return false;
+  const i = arr.findIndex((c) => c.id === id);
+  if (i < 0) return false;
+  arr[i] = { ...arr[i], ...patch };
+  markAnnotationsChanged();
+  return true;
+}
+
 export interface CanonicalCloneCounts {
   dimensions: number;
   tags: number;
   notes: number;
   callouts: number;
+  detailCallouts: number;
 }
 
 let cloneSeq = 0;
@@ -273,7 +376,7 @@ export function cloneCanonicalAnnotationForView(
   srcViewId: string,
   dstViewId: string,
 ): CanonicalCloneCounts {
-  const counts: CanonicalCloneCounts = { dimensions: 0, tags: 0, notes: 0, callouts: 0 };
+  const counts: CanonicalCloneCounts = { dimensions: 0, tags: 0, notes: 0, callouts: 0, detailCallouts: 0 };
   if (srcViewId === dstViewId) return counts;
   for (const dim of getDimensions(srcViewId).slice()) {
     const copy = JSON.parse(JSON.stringify(dim)) as Dimension;
@@ -308,6 +411,19 @@ export function cloneCanonicalAnnotationForView(
     // points at the same section view.
     addCallout(copy);
     counts.callouts++;
+  }
+  for (const callout of getDetailCallouts(srcViewId).slice()) {
+    const copy = JSON.parse(JSON.stringify(callout)) as DetailCallout;
+    copy.id = cloneId("detail-callout");
+    copy.viewId = dstViewId;
+    // linkedViewId deliberately unchanged: Duplicate with Detailing
+    // copies the parent view, not the detail it references, so the
+    // copy's callout still points at the original detail view (and
+    // its sheet cross-reference stays truthful). Remapping would
+    // only be right if the detail were duplicated in the same
+    // operation, which this command does not do.
+    addDetailCallout(copy);
+    counts.detailCallouts++;
   }
   return counts;
 }
