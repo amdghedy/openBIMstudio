@@ -18,19 +18,17 @@ Revit, AutoCAD, BricsCAD or ZWCAD.
 
 | File | Schema | Products | Preserved | Normalised | Approximated | Lost |
 |---|---|---:|---:|---:|---:|---:|
-| `third-party/duplex-a.ifc` | IFC2X3 | 296 | 80.1% | 18.9% | 1.0% | 0.0% |
+| `third-party/duplex-a.ifc` | IFC2X3 | 296 | 81.1% | 18.9% | 0.0% | 0.0% |
 | `third-party/duplex-mep.ifc` | IFC2X3 | 974 | 100.0% | 0.0% | 0.0% | 0.0% |
-| `third-party/gymzaal-amersfoort.ifc` | IFC4 | 607 | 91.1% | 0.0% | 4.6% | 4.3% |
+| `third-party/gymzaal-amersfoort.ifc` | IFC4 | 607 | 95.7% | 0.0% | 0.0% | 4.3% |
 
-Across these 3 models: **94.0% preserved, 3.0% normalised, 1.7% approximated, 1.4% lost** (1877 products).
+Across these 3 models: **95.6% preserved, 3.0% normalised, 0.0% approximated, 1.4% lost** (1877 products).
 
 ### third-party/duplex-a.ifc: where products are not preserved as the same class
 
 | IFC type | Products | Preserved | Transformed | Approximated | Unsupported | Skipped | Failed |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | IFCWALLSTANDARDCASE | 56 | 0 | 56 | 0 | 0 | 0 | 0 |
-| IFCSTAIR | 2 | 0 | 0 | 2 | 0 | 0 | 0 |
-| IFCROOF | 1 | 0 | 0 | 1 | 0 | 0 | 0 |
 
 2 warning(s) recorded in the report.
 
@@ -42,10 +40,8 @@ Every product type was preserved.
 
 | IFC type | Products | Preserved | Transformed | Approximated | Unsupported | Skipped | Failed |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| IFCCURTAINWALL | 27 | 0 | 0 | 27 | 0 | 0 | 0 |
 | IFCSANITARYTERMINAL | 22 | 0 | 0 | 0 | 22 | 0 | 0 |
 | IFCGRID | 3 | 0 | 0 | 0 | 3 | 0 | 0 |
-| IFCROOF | 2 | 1 | 0 | 1 | 0 | 0 | 0 |
 | IFCFURNITURE | 1 | 0 | 0 | 0 | 1 | 0 | 0 |
 
 13 warning(s) recorded in the report.
