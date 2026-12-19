@@ -33,6 +33,10 @@ export interface CadStyleApi {
   /** Lineweight display (AutoCAD's LWT): drawn at weight, or as hairlines. */
   lineweightDisplay(): boolean;
   setLineweightDisplay(on: boolean): void;
+  /** The canvas view: world point at the centre, canvas size in px, px per drawing unit. */
+  view?(): { cx: number; cy: number; w: number; h: number; scale: number } | null;
+  /** Move the view centre and/or set the visible height, in drawing units. */
+  setView?(v: { cx?: number; cy?: number; height?: number }): void;
 }
 
 /* ───────────────────── current properties for new objects ───────────────────── */
@@ -208,6 +212,9 @@ export function renderAppearanceEditor(host: HTMLElement, api: CadStyleApi): voi
   const wrap = el("div", "margin-top:8px;border-top:1px solid #2a3140;padding-top:6px;display:grid;grid-template-columns:auto 1fr;gap:4px 8px;align-items:center;font-size:11px");
   const lab = (t: string) => el("span", "color:#9aa4b2", t);
   const same = <T,>(f: (e: DxfEntity) => T): T | undefined => { const v = f(sel[0]); return sel.every((e) => f(e) === v) ? v : undefined; };
+  const head = (t: string) => wrap.append(el("div", "grid-column:1/-1;color:#38bdf8;font-weight:600;margin-top:4px", t));
+
+  head("General");
 
   // Layer
   const layerSel = el("select", INPUT);
@@ -254,6 +261,58 @@ export function renderAppearanceEditor(host: HTMLElement, api: CadStyleApi): voi
     applyToSelection(api, "Lineweight", (e) => (v === "" ? (e.lineweight == null ? null : withoutKeys(e, "lineweight")) : e.lineweight === Number(v) ? null : { ...e, lineweight: Number(v) }));
   };
   wrap.append(lab("Lineweight"), lwSel);
+
+  // Linetype scale (DXF group 48): the object's own multiplier over LTSCALE.
+  // 1 is the default and is stored as absent, so a blank field means "1".
+  const ltsVal = same((e) => e.ltScale ?? 1);
+  const ltsIn = el("input", INPUT + ";width:100px") as HTMLInputElement;
+  ltsIn.type = "number"; ltsIn.step = "any"; ltsIn.min = "0"; ltsIn.placeholder = "1";
+  ltsIn.value = ltsVal === undefined ? "" : String(+ltsVal.toFixed(6));
+  if (ltsVal === undefined) { ltsIn.title = "Varies across the selection"; ltsIn.placeholder = "(varies)"; }
+  ltsIn.onchange = () => {
+    const raw = ltsIn.value.trim();
+    const v = raw === "" ? 1 : Number(raw);
+    if (!Number.isFinite(v) || v < 0) { ltsIn.value = ltsVal === undefined ? "" : String(ltsVal); return; }
+    applyToSelection(api, "Linetype scale", (e) =>
+      (e.ltScale ?? 1) === v ? null : v === 1 ? withoutKeys(e, "ltScale") : { ...e, ltScale: v },
+    );
+    renderAppearanceEditor(host, api);
+  };
+  wrap.append(lab("Linetype scale"), ltsIn);
+
+  // Transparency (DXF group 440), percent 0-90. Blank = ByLayer/opaque.
+  const trVal = same((e) => e.transparency ?? 0);
+  const trIn = el("input", INPUT + ";width:100px") as HTMLInputElement;
+  trIn.type = "number"; trIn.step = "1"; trIn.min = "0"; trIn.max = "90"; trIn.placeholder = "ByLayer";
+  trIn.value = trVal === undefined ? "" : String(trVal);
+  if (trVal === undefined) { trIn.title = "Varies across the selection"; trIn.placeholder = "(varies)"; }
+  trIn.onchange = () => {
+    const raw = trIn.value.trim();
+    const v = raw === "" ? 0 : Number(raw);
+    if (!Number.isFinite(v) || v < 0 || v > 90) { trIn.value = trVal === undefined ? "" : String(trVal); return; }
+    applyToSelection(api, "Transparency", (e) =>
+      (e.transparency ?? 0) === v ? null : v === 0 ? withoutKeys(e, "transparency") : { ...e, transparency: v },
+    );
+    renderAppearanceEditor(host, api);
+  };
+  wrap.append(lab("Transparency"), trIn);
+
+  // Thickness (DXF group 39): extrusion depth. 0 = flat, stored as absent.
+  const thVal = same((e) => e.thickness ?? 0);
+  const thIn = el("input", INPUT + ";width:100px") as HTMLInputElement;
+  thIn.type = "number"; thIn.step = "any"; thIn.placeholder = "0";
+  thIn.value = thVal === undefined ? "" : String(+thVal.toFixed(6));
+  if (thVal === undefined) { thIn.title = "Varies across the selection"; thIn.placeholder = "(varies)"; }
+  thIn.onchange = () => {
+    const raw = thIn.value.trim();
+    const v = raw === "" ? 0 : Number(raw);
+    if (!Number.isFinite(v)) { thIn.value = thVal === undefined ? "" : String(thVal); return; }
+    applyToSelection(api, "Thickness", (e) =>
+      (e.thickness ?? 0) === v ? null : v === 0 ? withoutKeys(e, "thickness") : { ...e, thickness: v },
+    );
+    renderAppearanceEditor(host, api);
+  };
+  wrap.append(lab("Thickness"), thIn);
 
   // Text options
   const texts = sel.filter((e): e is TextEnt => e.type === "TEXT");
@@ -841,4 +900,50 @@ export function openLineweightDialog(api: CadStyleApi): void {
     actions.append(cancel, ok);
     body.append(wrap, actions);
   });
+}
+
+/* ───────────────────────────── View group ───────────────────────────── */
+
+/**
+ * The View group of the properties palette: the world point at the canvas
+ * centre and the world height and width the canvas currently shows. Centre X,
+ * centre Y and height are editable; width follows the canvas aspect, so it is
+ * reported, never set. Nothing is invented: with no drawing open the group says
+ * so instead of showing zeros that look like data.
+ */
+export function renderViewSection(host: HTMLElement, api: CadStyleApi): void {
+  host.textContent = "";
+  const v = api.view?.() ?? null;
+  const wrap = el("div", "margin-top:8px;border-top:1px solid #2a3140;padding-top:6px;display:grid;grid-template-columns:auto 1fr;gap:4px 8px;align-items:center;font-size:11px");
+  wrap.append(el("div", "grid-column:1/-1;color:#38bdf8;font-weight:600", "View"));
+  const lab = (t: string) => el("span", "color:#9aa4b2", t);
+  if (!v || !(v.scale > 0)) {
+    wrap.append(el("span", "grid-column:1/-1;color:#9aa4b2", "No view yet — open a drawing."));
+    host.append(wrap);
+    return;
+  }
+  const height = v.h / v.scale;
+  const width = v.w / v.scale;
+  const num = (n: number) =>
+    n !== 0 && (Math.abs(n) >= 1e6 || Math.abs(n) < 1e-4) ? n.toExponential(4) : String(+n.toFixed(4));
+
+  const editable = (label: string, value: number, apply: (n: number) => void) => {
+    const inp = el("input", INPUT + ";width:130px") as HTMLInputElement;
+    inp.type = "number"; inp.step = "any";
+    inp.value = num(value);
+    inp.onchange = () => {
+      const n = Number(inp.value);
+      if (!Number.isFinite(n)) { inp.value = num(value); return; }
+      apply(n);
+      renderViewSection(host, api);
+    };
+    wrap.append(lab(label), inp);
+  };
+
+  editable("Centre X", v.cx, (n) => api.setView?.({ cx: n }));
+  editable("Centre Y", v.cy, (n) => api.setView?.({ cy: n }));
+  wrap.append(lab("Centre Z"), el("span", "color:#e8eaf0", "0 (2D drawing)"));
+  editable("Height", height, (n) => { if (n > 0) api.setView?.({ height: n }); });
+  wrap.append(lab("Width"), el("span", "color:#e8eaf0", num(width)));
+  host.append(wrap);
 }

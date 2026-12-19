@@ -9998,6 +9998,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
             .map(([k, n]) => row(k, String(n)))
             .join("")}</table>`
         : "";
+      // The drawing-level palette carries the View group (centre, height,
+      // width), as the reference palette does with nothing selected.
+      if (doc) {
+        const hostView = document.createElement("div");
+        propsEl.append(hostView);
+        renderViewSection(hostView, styleApi);
+      }
       return;
     }
     const m = M.entityMetrics(e),
