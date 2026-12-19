@@ -59,6 +59,23 @@ function textStyleFields(d: Data, mtextSrc?: string): { style?: string; font?: s
  * the STYLE table's fixed height (group 40) when the entity says 0 — exactly
  * what DWG does for fixed-height styles.
  */
+/**
+ * The filled arrowhead a leader or multileader puts at its tip: a thin closed
+ * triangle, `size` long, pointing from `next` to `tip`. Both the LEADER and the
+ * MULTILEADER cases build it here so the two cannot drift apart.
+ */
+function leaderArrowTriangle(tip: DxfPoint, next: DxfPoint, size: number): DxfPoint[] | null {
+  const L = Math.hypot(next.x - tip.x, next.y - tip.y);
+  if (!(L > 1e-9) || !(size > 0)) return null;
+  const ux = (next.x - tip.x) / L, uy = (next.y - tip.y) / L;
+  const z = tip.z ?? 0;
+  return [
+    { x: tip.x, y: tip.y, z },
+    { x: tip.x + ux * size - uy * size * 0.25, y: tip.y + uy * size + ux * size * 0.25, z },
+    { x: tip.x + ux * size + uy * size * 0.25, y: tip.y + uy * size - ux * size * 0.25, z },
+  ];
+}
+
 function textHeight(d: Data, code: number, fallback: number): number {
   const h = d.n(code, 0);
   if (h > 0) return h;
@@ -1138,17 +1155,8 @@ function expandRecs(
         const ldrStyle = dimStyleTable[(d.s(3) ?? "").trim().toUpperCase()];
         const lh = (ldrStyle?.arrowSize ? ldrStyle.arrowSize * ((ldrStyle.scale ?? 1) || 1) : 0) || d.n(41, 2.5) || 2.5;
         if (arrowFlag !== 0) {
-          const a = pts[0], b = pts[1];
-          const L = Math.hypot(b.x - a.x, b.y - a.y);
-          if (L > 1e-9) {
-            const ux = (b.x - a.x) / L, uy = (b.y - a.y) / L;
-            const tri = [
-              { x: a.x, y: a.y, z: a.z },
-              { x: a.x + ux * lh - uy * lh * 0.25, y: a.y + uy * lh + ux * lh * 0.25, z: a.z },
-              { x: a.x + ux * lh + uy * lh * 0.25, y: a.y + uy * lh - ux * lh * 0.25, z: a.z },
-            ];
-            push({ ...c, type: "LWPOLYLINE", points: tri, closed: true, hatch: { solid: true, loops: [tri] } });
-          }
+          const tri = leaderArrowTriangle(pts[0], pts[1], lh);
+          if (tri) push({ ...c, type: "LWPOLYLINE", points: tri, closed: true, hatch: { solid: true, loops: [tri] } });
         }
         // Inline annotation text (group 1) is placed past the last vertex along the last segment.
         const ltxt = cleanText(d.s(1) ?? "");
@@ -1161,20 +1169,43 @@ function expandRecs(
         break;
       }
 
-      case "MLEADER": {
-        // Best effort: leader lines sit between "LEADER_LINE{" and "}" markers; text is group 304.
+      case "MLEADER":
+      case "MULTILEADER": {
+        // AutoCAD writes the entity as MULTILEADER; MLEADER is the name older
+        // writers and hand-made files use, so both reach this case (a real
+        // drawing's callouts were dropped as an unknown entity because only
+        // MLEADER was matched here).
+        // Best effort: leader lines sit between "LEADER_LINE{" and "}" markers;
+        // the text is group 304. The markers arrive on 302 in AutoCAD's own
+        // output (embedded object strings) and on 304 in simpler writers.
         let any = false, line: DxfPoint[] | null = null, textPos: DxfPoint | null = null, str = "", height = d.n(40, 2.5) || 2.5, curX: number | null = null;
+        const isMarker = (p: { code: number }) => p.code === 302 || p.code === 304 || p.code === 305;
+        const arrowSize = () => d.n(41, height) || height;
+        const closeLine = () => {
+          if (line && line.length >= 2) {
+            push({ ...c, type: "LWPOLYLINE", points: line, closed: false });
+            // The arrowhead sits at the line's first vertex. Without it a note
+            // points at nothing, which is how a sheet of callouts read before.
+            // The entity carries no arrow size of its own, so it follows the
+            // same rule the DWG path uses: the multileader's text height.
+            const tri = leaderArrowTriangle(line[0], line[1], arrowSize());
+            if (tri) push({ ...c, type: "LWPOLYLINE", points: tri, closed: true, hatch: { solid: true, loops: [tri] } });
+            any = true;
+          }
+          line = null;
+        };
         for (const p of r.pairs) {
-          if (p.code === 304 && /LEADER_LINE\{/i.test(p.value)) { line = []; continue; }
-          if (p.code === 305 && line) { if (line.length >= 2) { push({ ...c, type: "LWPOLYLINE", points: line, closed: false }); any = true; } line = null; continue; }
+          if (isMarker(p) && /LEADER_LINE\{/i.test(p.value)) { line = []; continue; }
+          if (isMarker(p) && p.value.trim() === "}" && line) { closeLine(); continue; }
           if (p.code === 304 && !/[{}]$/.test(p.value)) { str = p.value; continue; }
           if (p.code === 12) textPos = { x: num(p.value), y: 0, z: 0 };
           else if (p.code === 22 && textPos) textPos.y = num(p.value);
           else if (p.code === 140) height = num(p.value, height) || height;
           if (line) { if (p.code === 10) curX = num(p.value); else if (p.code === 20 && curX != null) { line.push({ x: curX, y: num(p.value), z: 0 }); curX = null; } }
         }
+        closeLine(); // a leader line left open at the end of the record still draws
         if (str && textPos) { push({ ...c, type: "TEXT", position: textPos, height: d.n(41, height) || height, value: cleanText(str) }); any = true; }
-        if (!any) skip("MLEADER");
+        if (!any) skip(r.type);
         break;
       }
 
