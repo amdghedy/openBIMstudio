@@ -2256,6 +2256,16 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     return out;
   }
 
+  /** References whose clip keeps what is outside the boundary; not drawable here. */
+  function invertedClipFiles(): Set<string> {
+    const out = new Set<string>();
+    for (const e of ents) {
+      if (e.type !== "IMAGE") continue;
+      if (e.clip && e.clip.length > 2 && (e.clipOn ?? true) && e.clipInside === false) out.add((e.file ?? "").trim().toLowerCase());
+    }
+    return out;
+  }
+
   /** Report the drawing's raster references (command IMAGELIST). */
   function listImages(): void {
     const list = drawingImages();
@@ -2263,7 +2273,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     const named = list.filter((q) => !q.unresolved);
     const unresolved = list.length - named.length;
     const missing = named.filter((q) => !q.supplied).length;
-    const parts = named.map((q) => `${q.file}${q.supplied ? " (supplied)" : " (missing)"}`);
+    const inverted = invertedClipFiles();
+    const parts = named.map((q) => `${q.file}${q.supplied ? " (supplied)" : " (missing)"}${inverted.has(q.file.toLowerCase()) ? " (inverted clipping not previewed)" : ""}`);
     if (unresolved) parts.push(`${unresolved} with no resolved path (the drawing references an image but not which file)`);
     logCmd(
       `IMAGELIST: ${list.length} image reference${list.length === 1 ? "" : "s"} - ${parts.join(", ")}.` +
@@ -3665,11 +3676,19 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         const pv = P(e.position.x + e.v.x, e.position.y + e.v.y);
         const key = imageKeyOf(e.file);
         const hit = key ? imageStore.get(key) : undefined;
-        if (hit) {
+        // Inverted clipping (keep what is OUTSIDE the boundary) cannot be drawn
+        // with this canvas clip. Drawing it as an inside crop would show the
+        // opposite of what the file asks for, so the frame is left as a frame -
+        // visibly unsupported - instead of quietly showing the wrong picture.
+        const invertedClip = !!(e.clip && e.clip.length > 2 && (e.clipOn ?? true) && e.clipInside === false);
+        if (hit && !invertedClip) {
           c.save();
           // The clip boundary is stored in world coordinates, so it clips in
           // screen space before the pixel-to-world transform is applied.
-          if (e.clip && e.clip.length > 2) {
+          // Clipping is a property the drawing states: a boundary can be present
+          // with clipping switched off (group 280), and drawing it clipped then
+          // would hide part of a picture the file says is fully visible.
+          if (e.clip && e.clip.length > 2 && (e.clipOn ?? true)) {
             c.beginPath();
             e.clip.forEach((q, i) => { const sp = P(q.x, q.y); i ? c.lineTo(sp.x, sp.y) : c.moveTo(sp.x, sp.y); });
             c.closePath();
@@ -3712,6 +3731,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           c.textAlign = "center";
           c.textBaseline = "middle";
           c.fillText(label, mid.x, mid.y);
+          if (invertedClip) {
+            // Say why the picture is absent, on the frame itself: a bare
+            // outline and file name read as a raster that failed to load.
+            c.fillStyle = "#f59e0b";
+            c.font = "11px system-ui, sans-serif";
+            c.fillText("Inverted clipping not previewed", mid.x, mid.y + 14);
+          }
           c.restore();
         }
         break;

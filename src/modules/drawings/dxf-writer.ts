@@ -583,6 +583,124 @@ function writeDimensionEntity(e: Extract<DxfEntity, { type: "DIMENSION" }>, bloc
   return s;
 }
 
+/* ── raster images ─────────────────────────────────────────────────────────── */
+
+/**
+ * One IMAGEDEF per raster file, and one reactor per IMAGE entity. A DXF image
+ * is not self-contained: the entity carries the placement and points at a
+ * definition (group 340), the definition carries the file name and the pixel
+ * size, and a reactor object ties the two together. Writing the entity alone
+ * would produce a drawing that opens with no picture and no frame.
+ */
+interface ImageDefOut {
+  handle: string;
+  file: string;
+  pixelW: number;
+  pixelH: number;
+  /** One pixel's size in drawing units, from the first entity that uses it. */
+  unitX: number;
+  unitY: number;
+}
+
+const imageDefsOut = new Map<string, ImageDefOut>();
+const imageReactors: Array<{ handle: string; defHandle: string; entityHandle: string }> = [];
+
+/** The internal frame is full-size; DXF wants one pixel's size, so divide. */
+function imageVectors(e: Extract<DxfEntity, { type: "IMAGE" }>): { u: DxfPoint; v: DxfPoint; pxW: number; pxH: number; def: ImageDefOut } {
+  const pxW = Math.max(1, Math.round(e.pixelSize?.w || 1));
+  const pxH = Math.max(1, Math.round(e.pixelSize?.h || 1));
+  const file = (e.file ?? "").trim() || "image.png";
+  let def = imageDefsOut.get(file);
+  if (!def) {
+    def = {
+      handle: nextHandle(),
+      file,
+      pixelW: pxW,
+      pixelH: pxH,
+      unitX: Math.abs(e.u?.x ?? 1) || 1,
+      unitY: Math.abs(e.v?.y ?? 1) || 1,
+    };
+    imageDefsOut.set(file, def);
+  }
+  // The model already stores the vectors in the file's own units: a 64-pixel
+  // image one drawing unit per pixel carries u = (1,0) and pixelSize = 64, and
+  // its world width comes from the two together. Writing them as they are is
+  // what keeps that 64 units wide; dividing here would export a one-unit image.
+  return {
+    u: { x: e.u?.x ?? pxW, y: e.u?.y ?? 0, z: 0 },
+    v: { x: e.v?.x ?? 0, y: e.v?.y ?? pxH, z: 0 },
+    pxW,
+    pxH,
+    def,
+  };
+}
+
+function writeImageEntity(e: Extract<DxfEntity, { type: "IMAGE" }>): string {
+  const { u, v, pxW, pxH, def } = imageVectors(e);
+  const entityHandle = nextHandle();
+  const reactorHandle = nextHandle();
+  imageReactors.push({ handle: reactorHandle, defHandle: def.handle, entityHandle });
+  let s = pair(0, "IMAGE") + pair(5, entityHandle) + pair(100, "AcDbEntity") + pair(8, e.layer ?? "0") + pair(100, "AcDbRasterImage");
+  s += pair(90, 0);
+  s += writePoint([10, 20, 30], e.position ?? { x: 0, y: 0, z: 0 });
+  s += writePoint([11, 21, 31], u);
+  s += writePoint([12, 22, 32], v);
+  // The entity's own pixel size, not the definition's: two references to one
+  // file can declare different sizes, and the frame comes from this pair
+  // together with u and v, so taking the shared definition here shrank the
+  // second reference to whatever the first one used.
+  s += pair(13, pxW) + pair(23, pxH);
+  s += pair(340, def.handle);
+  s += pair(70, 7);
+  // Both authored values are written as the drawing holds them: clipping can be
+  // off while a boundary is still present, and 290 decides which side of that
+  // boundary is kept.
+  const clipped = !!(e.clip && e.clip.length > 2);
+  const clipOn = e.clipOn ?? clipped;
+  const clipInside = e.clipInside ?? true;
+  s += pair(280, clipOn ? 1 : 0) + pair(281, 50) + pair(282, 50) + pair(283, 0);
+  s += pair(290, clipInside ? 1 : 0);
+  s += pair(360, reactorHandle);
+  // The clip boundary is stored in pixel coordinates, and its polygon is closed
+  // by repeating the first vertex, which is what group 91 counts.
+  if (clipped) {
+    s += pair(71, 2) + pair(91, e.clip!.length + 1);
+    // World to pixel is the inverse of the two axes, not a division by one
+    // component of each: a rotated or mirrored placement has a zero component
+    // on both u and v, and dividing by the other one put the boundary in the
+    // wrong place (or left the whole picture uncropped after a reopen).
+    const uu = u.x * u.x + u.y * u.y || 1;
+    const vv = v.x * v.x + v.y * v.y || 1;
+    for (const p of [...e.clip!, e.clip![0]]) {
+      const dx = p.x - (e.position?.x ?? 0), dy = p.y - (e.position?.y ?? 0);
+      s += pair(14, (dx * u.x + dy * u.y) / uu) + pair(24, (dx * v.x + dy * v.y) / vv);
+    }
+  } else {
+    s += pair(71, 1) + pair(91, 2);
+    s += pair(14, -0.5) + pair(24, -0.5) + pair(14, pxW + 0.5) + pair(24, pxH + 0.5);
+  }
+  return s;
+}
+
+/** The IMAGEDEF objects, their reactors and the dictionary that lists them. */
+function writeImageObjects(dictHandle: string): string {
+  if (!imageDefsOut.size) return "";
+  let s = pair(0, "DICTIONARY") + pair(5, dictHandle) + pair(100, "AcDbDictionary") + pair(281, 1);
+  for (const def of imageDefsOut.values()) s += pair(3, def.file) + pair(350, def.handle);
+  for (const def of imageDefsOut.values()) {
+    s += pair(0, "IMAGEDEF") + pair(5, def.handle) + pair(100, "AcDbRasterImageDef") + pair(90, 0);
+    s += pair(1, def.file);
+    s += pair(10, def.pixelW) + pair(20, def.pixelH);
+    s += pair(11, def.unitX) + pair(21, def.unitY);
+    s += pair(280, 1) + pair(281, 0);
+  }
+  for (const r of imageReactors) {
+    s += pair(0, "IMAGEDEF_REACTOR") + pair(5, r.handle) + pair(100, "AcDbRasterImageDefReactor");
+    s += pair(90, 2) + pair(330, r.entityHandle);
+  }
+  return s;
+}
+
 function writeEntity(e: DxfEntity, styleName: (t: Extract<DxfEntity, { type: "TEXT" }>) => string, hatchEntities = true, dimBlockByEntity?: ReadonlyMap<DxfEntity, string>): string {
   let s = "";
 
@@ -602,6 +720,8 @@ function writeEntity(e: DxfEntity, styleName: (t: Extract<DxfEntity, { type: "TE
     s += pair(51, e.endAngle);
   } else if (hatchEntities && e.type === "LWPOLYLINE" && e.hatch && !e.hatch.wipeout && e.hatch.loops.some((l) => l.length >= 3)) {
     s += writeHatch(e);
+  } else if (e.type === "IMAGE") {
+    s += writeImageEntity(e);
   } else if (e.type === "INSERT") {
     s += writeInsert(e);
   } else if (e.type === "LWPOLYLINE" && !legacyPrologue && nativeIfValid(e)) {
@@ -1035,6 +1155,8 @@ function collectDimensions(doc: DxfDocument): CollectedDimension[] {
 }
 
 export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
+  imageDefsOut.clear();
+  imageReactors.length = 0;
   const layers =
     doc.layers.length > 0
       ? doc.layers
@@ -1074,6 +1196,7 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
   // Phase 4c: recorded constraints ride along as XRECORDs in a named dictionary (absent when there are none).
   const stored = (doc.constraints ?? []).filter((c) => Array.isArray(c.refs) && c.refs.length > 0);
   const consDictHandle = stored.length ? nextHandle() : "";
+  const imageDictHandle = doc.entities.some((e) => e.type === "IMAGE") ? nextHandle() : "";
   const consHandles = stored.map(() => nextHandle());
   const paperRecords = layouts.slice(1).map((_, k) => ({
     name: `*Paper_Space${k + 1}`,
@@ -1239,6 +1362,7 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
   s += pair(0, "DICTIONARY") + pair(5, rootDictHandle) + pair(330, "0") + pair(100, "AcDbDictionary") + pair(281, 1);
   s += pair(3, "ACAD_LAYOUT") + pair(350, layoutDictHandle);
   if (stored.length) s += pair(3, "OPENBIMSTUDIO_CONSTRAINTS") + pair(350, consDictHandle);
+  if (imageDefsOut.size) s += pair(3, "ACAD_IMAGE_DICT") + pair(350, imageDictHandle);
   s += pair(0, "DICTIONARY") + pair(5, layoutDictHandle) + pair(330, rootDictHandle) + pair(100, "AcDbDictionary") + pair(281, 1);
   s += pair(3, "Model") + pair(350, modelLayoutHandle);
   layouts.forEach((l, i) => { s += pair(3, l.name) + pair(350, layoutHandles[i]); });
@@ -1269,6 +1393,7 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
       viewportHandles: i === 0 ? firstLayoutViewportHandles : undefined,
     });
   });
+  s += writeImageObjects(imageDictHandle);
   if (stored.length) {
     s += pair(0, "DICTIONARY") + pair(5, consDictHandle) + pair(330, rootDictHandle) + pair(100, "AcDbDictionary") + pair(281, 1);
     stored.forEach((_, i) => { s += pair(3, `C${i + 1}`) + pair(350, consHandles[i]); });
