@@ -100,7 +100,7 @@ function signedInUser(): Promise<SessionUser | null> {
 
 const STYLE_ID = "obs-instinct-style";
 const STYLE = `
-.obs-inst{position:relative;display:inline-flex;align-items:center;flex:0 0 auto;margin-left:6px}
+.obs-inst{position:relative;display:inline-flex;align-items:center;flex:0 0 auto;margin-inline-start:6px}
 .obs-inst__btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 9px;
   border-radius:8px;border:1px solid rgba(56,189,248,.45);background:rgba(14,30,44,.8);
   color:#bfe6ff;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;
