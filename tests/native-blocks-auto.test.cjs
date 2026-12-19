@@ -23,10 +23,10 @@ t("auto hands the decision to the mapper instead of guessing from bytes", () => 
 });
 
 t("the user is told the estimate, the limit and the decision", () => {
-  const m = src.match(/Block references kept native: expanding them would make about \$\{bx\.estimate\.toLocaleString\(\)\} display entities, past the \$\{bx\.limit\.toLocaleString\(\)\}/);
-  assert.ok(m, "the message must name both numbers");
+  assert.ok(/Block references kept native: expanding them would make about \$\{fmtNumber\(bx\.estimate\)\} display entities, past the \$\{fmtNumber\(bx\.limit\)\}/.test(src), "the message must name both numbers");
   assert.ok(/NATIVEBLOCKS OFF expands them on the next open/.test(src), "the message must name the way out");
   assert.ok(/if \(bx\?\.kept\)/.test(src), "nothing is said when the drawing simply expanded");
+  assert.ok(!/toLocaleString\(\)/.test(src), "the numbers go through fmtNumber, never the browser's locale");
 });
 
 t("NATIVEBLOCKS reports the state it is actually in", () => {

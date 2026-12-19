@@ -206,7 +206,7 @@ import * as SpaceAdd from "../modules/cad-viewer/cad-space-add";
 import * as BlockEdit9 from "../modules/cad-viewer/cad-block-edit-a9";
 import * as Dyn9 from "../modules/cad-viewer/cad-dynblock-a9";
 import * as Vp8 from "../modules/cad-viewer/cad-viewport-a8";
-import { fmtTime } from "../core/region";
+import { fmtTime, fmtNumber } from "../core/region";
 import { strokeFontFor, strokeLinePolylines, strokeLineWidth, CAP_UNITS, type StrokeFont } from "../modules/drawings/stroke-font";
 
 type Tool =
@@ -8950,7 +8950,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         // had, the limit it was measured against, and the decision.
         const bx = doc.blockExpansion;
         if (bx?.kept) {
-          logCmd(`Block references kept native: expanding them would make about ${bx.estimate.toLocaleString()} display entities, past the ${bx.limit.toLocaleString()} a drawing can hold, so they stay references and draw from their definitions. NATIVEBLOCKS OFF expands them on the next open.`);
+          logCmd(`Block references kept native: expanding them would make about ${fmtNumber(bx.estimate)} display entities, past the ${fmtNumber(bx.limit)} a drawing can hold, so they stay references and draw from their definitions. NATIVEBLOCKS OFF expands them on the next open.`);
         }
       }
       // The drawing's own UCS travels with the file: the readout follows it.
