@@ -3771,8 +3771,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         c.moveTo(corners[1].x, corners[1].y);
         c.lineTo(corners[3].x, corners[3].y);
         c.stroke();
-        if (e.file) {
-          const label = e.file.split(/[\\/]/).pop() ?? e.file;
+        {
+          // A frame always says what it is. An image whose definition did not
+          // resolve has no file name to print, and leaving the frame blank made
+          // it read as an empty rectangle - the one outcome a reference must
+          // never produce (#860 follow-up). The note about an inverted clip is
+          // part of the frame, not of the file name, for the same reason.
+          const label = e.file ? (e.file.split(/[\\/]/).pop() ?? e.file) : "(image, no file name in the drawing)";
           const mid = { x: (corners[0].x + corners[2].x) / 2, y: (corners[0].y + corners[2].y) / 2 };
           c.save();
           c.fillStyle = `#${fg().toString(16).padStart(6, "0")}`;
@@ -3782,7 +3787,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           c.fillText(label, mid.x, mid.y);
           if (invertedClip) {
             // Say why the picture is absent, on the frame itself: a bare
-            // outline and file name read as a raster that failed to load.
+            // outline and a label read as a raster that failed to load.
             c.fillStyle = "#f59e0b";
             c.font = "11px system-ui, sans-serif";
             c.fillText("Inverted clipping not previewed", mid.x, mid.y + 14);
