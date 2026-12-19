@@ -17,6 +17,17 @@ export interface MTextRunStyle {
   bold?: boolean;
   /** `\fName|i1;` italic flag. */
   italic?: boolean;
+  /** `\H<n>x;` relative height (n x the note's height). */
+  heightScale?: number;
+  /** `\H<n>;` absolute height, in drawing units. */
+  heightAbs?: number;
+  /** `\W<n>;` width factor (n/100). */
+  widthFactor?: number;
+  /**
+   * `\S1^2;` stacked fraction. `bar` is false for the `^` separator, which
+   * stacks without a line, and true for `/` or `#`.
+   */
+  stack?: { num: string; den: string; bar: boolean };
 }
 
 const SYMBOL: Record<string, string> = { c: "Ø", d: "°", p: "±" };
@@ -64,24 +75,38 @@ export function mtextRuns(src: string): MTextRunStyle[] {
   const runs: MTextRunStyle[] = [];
   let buf = "";
   let color: number | undefined, rgb: number | undefined, bold: boolean | undefined, italic: boolean | undefined;
+  let heightScale: number | undefined, heightAbs: number | undefined, widthFactor: number | undefined;
+  /** The style the runs written from here carry, so a stack run is styled like its neighbours. */
+  const styleOf = () => ({
+    ...(color != null ? { color } : {}),
+    ...(rgb != null ? { rgb } : {}),
+    ...(bold ? { bold: true } : {}),
+    ...(italic ? { italic: true } : {}),
+    ...(heightScale != null ? { heightScale } : {}),
+    ...(heightAbs != null ? { heightAbs } : {}),
+    ...(widthFactor != null ? { widthFactor } : {}),
+  });
   const flush = () => {
     if (!buf) return;
-    runs.push({
-      text: buf,
-      ...(color != null ? { color } : {}),
-      ...(rgb != null ? { rgb } : {}),
-      ...(bold ? { bold: true } : {}),
-      ...(italic ? { italic: true } : {}),
-    });
+    runs.push({ text: buf, ...styleOf() });
     buf = "";
   };
-  const setStyle = (next: { color?: number; rgb?: number; bold?: boolean; italic?: boolean }) => {
-    if (next.color === color && next.rgb === rgb && next.bold === bold && next.italic === italic) return;
+  const setStyle = (next: {
+    color?: number; rgb?: number; bold?: boolean; italic?: boolean;
+    heightScale?: number; heightAbs?: number; widthFactor?: number;
+  }) => {
+    if (
+      next.color === color && next.rgb === rgb && next.bold === bold && next.italic === italic &&
+      next.heightScale === heightScale && next.heightAbs === heightAbs && next.widthFactor === widthFactor
+    ) return;
     flush();
     color = next.color;
     rgb = next.rgb;
     bold = next.bold;
     italic = next.italic;
+    heightScale = next.heightScale;
+    heightAbs = next.heightAbs;
+    widthFactor = next.widthFactor;
   };
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
@@ -101,8 +126,21 @@ export function mtextRuns(src: string): MTextRunStyle[] {
         if (end > 0) {
           const body = s.slice(i + 2, end).replace(/\\\//g, "\u0000");
           const m = /^(.*?)([\/#^])(.*)$/.exec(body);
-          const t = m ? m[1] + (m[2] === "^" ? " " : "/") + m[3] : body;
-          buf += t.replace(/\u0000/g, "/").replace(/\\\^/g, "^").replace(/\\#/g, "#");
+          const clean = (v: string) => v.replace(/\u0000/g, "/").replace(/\\\^/g, "^").replace(/\\#/g, "#");
+          if (m) {
+            // A stacked fraction is two rows in one line, not "1 2": the run keeps
+            // both parts so the painter can stack them, and its text is what the
+            // wrap and the box measure.
+            flush();
+            const num = clean(m[1]), den = clean(m[3]);
+            const bar = m[2] !== "^";
+            // `text` stays the plain reading the rest of the app already uses
+            // ("1/2", or "1 2" for the bar-less form); `stack` is what the canvas
+            // needs to draw the two rows.
+            runs.push({ text: num + (bar ? "/" : " ") + den, ...styleOf(), stack: { num, den, bar } });
+          } else {
+            buf += clean(body);
+          }
           i = end; continue;
         }
       }
@@ -136,6 +174,23 @@ export function mtextRuns(src: string): MTextRunStyle[] {
               color: v >= 1 && v <= 255 ? v : undefined,
               rgb: v > 255 ? v & 0xffffff : rgb,
               bold, italic,
+            });
+          } else if (n === "H" || n === "h") {
+            // \H2.5x; is 2.5x the note's height; \H2.5; is an absolute height.
+            const rel = /^\s*([0-9.]+)\s*[xX]\s*$/.exec(body);
+            const abs = /^\s*([0-9.]+)\s*$/.exec(body);
+            const relV = rel ? Number(rel[1]) : NaN;
+            const absV = abs ? Number(abs[1]) : NaN;
+            setStyle({
+              color, rgb, bold, italic, widthFactor,
+              heightScale: relV > 0 ? relV : undefined,
+              heightAbs: !rel && absV > 0 ? absV : undefined,
+            });
+          } else if (n === "W" || n === "w") {
+            const v = Number(body);
+            setStyle({
+              color, rgb, bold, italic, heightScale, heightAbs,
+              widthFactor: v > 0 ? v / 100 : undefined,
             });
           }
           i = end; continue;
