@@ -3676,7 +3676,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
             c.fillRect(xoff - px * 0.15, top, wpx + px * 0.3, Math.max(px, bot - top));
             c.restore();
           }
-          const styled = !!e.runs?.some((r) => r.color != null || r.rgb != null || r.bold || r.italic);
+          const styled = !!e.runs?.some((r) =>
+            r.color != null || r.rgb != null || r.bold || r.italic ||
+            r.heightScale != null || r.heightAbs != null || r.widthFactor != null || r.stack != null,
+          );
           if (!styled) {
             const shx = px >= 5 ? strokeFontFor(e.font) : undefined;
             for (let li = 0; li < lines.length; li++) {
@@ -3695,17 +3698,53 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
               const line = lines[li];
               if (!line.length) continue;
               const pxs = Math.min(px, 600);
-              const widths = line.map((r) => {
-                c.font = M.textFontCss(r.bold != null || r.italic != null ? { ...e, bold: r.bold, italic: r.italic } : e, pxs);
-                return c.measureText(r.text).width;
-              });
+              // \H scales this run's glyphs, \W stretches them, and a stacked
+              // fraction is two rows in the space of one. All three are per run,
+              // so they are applied per run rather than to the whole note.
+              const runPx = (r: (typeof line)[number]): number => {
+                const f = r.heightAbs != null && e.height > 0 ? r.heightAbs / e.height : (r.heightScale ?? 1);
+                return Math.max(1, Math.min(pxs * f, 600));
+              };
+              const runFont = (r: (typeof line)[number], size: number) =>
+                M.textFontCss(r.bold != null || r.italic != null ? { ...e, bold: r.bold, italic: r.italic } : e, size);
+              const runWidth = (r: (typeof line)[number]): number => {
+                const size = runPx(r);
+                c.font = runFont(r, size);
+                const w = r.stack
+                  ? Math.max(c.measureText(r.stack.num).width, c.measureText(r.stack.den).width) * 0.7
+                  : c.measureText(r.text).width;
+                return w * (r.widthFactor ?? 1);
+              };
+              const widths = line.map(runWidth);
               const total = widths.reduce((a, b) => a + b, 0);
               let x = e.align === "center" ? -total / 2 : e.align === "right" ? -total : 0;
               line.forEach((r, ri) => {
-                if (r.bold != null || r.italic != null)
-                  c.font = M.textFontCss({ ...e, bold: r.bold, italic: r.italic }, pxs);
+                const size = runPx(r);
+                c.font = runFont(r, size);
                 c.fillStyle = r.rgb != null ? rgbToCss(r.rgb & 0xffffff) : r.color != null ? rgbToCss(aciToRgb(r.color, fg())) : base as string;
-                c.fillText(r.text, x, -bl[li] * ts);
+                const y = -bl[li] * ts;
+                c.save();
+                c.translate(x, y);
+                if (r.widthFactor != null && r.widthFactor !== 1) c.scale(r.widthFactor, 1);
+                if (r.stack) {
+                  // Numerator over denominator, a bar between them for \S1/2;
+                  const small = size * 0.7;
+                  c.font = runFont(r, small);
+                  const wNum = c.measureText(r.stack.num).width, wDen = c.measureText(r.stack.den).width;
+                  const cx = Math.max(wNum, wDen) / 2;
+                  c.fillText(r.stack.num, cx - wNum / 2, -size * 0.35);
+                  c.fillText(r.stack.den, cx - wDen / 2, size * 0.55);
+                  if (r.stack.bar) {
+                    c.beginPath();
+                    c.lineWidth = Math.max(0.6, size * 0.06);
+                    c.moveTo(0, -size * 0.08);
+                    c.lineTo(Math.max(wNum, wDen), -size * 0.08);
+                    c.stroke();
+                  }
+                } else {
+                  c.fillText(r.text, 0, 0);
+                }
+                c.restore();
                 x += widths[ri];
               });
               c.fillStyle = base;
