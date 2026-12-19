@@ -48,7 +48,9 @@ t("auth.ts: reset token is random 32 bytes, SHA-256-stored, 30-min TTL, single-u
   const reset = src(auth, "private async resetPassword", "\n  private async listProjects");
   assert.ok(/await this\.storage\.delete\(recordKey\)/.test(reset), "token must be burned (single-use)");
   assert.ok(/password\.length < 6/.test(reset), "reset must enforce the 6-char minimum");
-  assert.ok(/setCookie\(session\)/.test(reset), "reset must sign the user in");
+  // The helper is sessionCookie() on main and was setCookie() on this branch;
+  // the merge kept main's name, so the assertion follows the helper, not the name.
+  assert.ok(/sessionCookie\(session\)/.test(reset), "reset must sign the user in");
 });
 
 t("auth.ts: storage layout documents f: and rt: keys", () => {
@@ -66,8 +68,13 @@ t("auth.ts: sendResetEmail uses Resend only when RESEND_API_KEY exists", () => {
 
 // ── 2. worker: Google popup + forgot orchestration ──
 t("auth.ts: google start carries state=popup; callback page postMessages + closes", () => {
-  const start = src(auth, "export function googleStartUrl", "\nexport function googleSetupPage");
-  assert.ok(start.includes("state,"), "start must carry browser-bound state");
+  // The end marker has to be the next thing after the start URL in the resolved
+  // file, where main's helpers sit between it and googleSetupPage.
+  const start = src(auth, "export function googleStartUrl", "\nconst GOOGLE_STATE_COOKIE");
+  // Resolved deliberately: main builds "<mode>.<nonce>" and checks the nonce
+  // against its cookie in the callback, which is the CSRF binding we kept. The
+  // branch's bare `state` was the older behaviour and is no longer emitted.
+  assert.ok(start.includes('state: `${popup ? "popup" : "app"}'), "start must carry the nonce-bound state");
   assert.ok(/prompt: "select_account"/.test(start), "select_account must stay (remembers previous accounts)");
   const cb = src(auth, "export function googlePopupCallbackPage", "\n/** Exchange the consent code");
   assert.ok(/window\.opener\.postMessage/.test(cb), "popup page must message the opener");
@@ -109,13 +116,17 @@ t("index.ts: Google popup and full-page callbacks both set the session cookie", 
   const start = worker.indexOf("        // Popup: tell the opener and close.");
   const end = worker.indexOf("      } catch (cause)", start);
   assert.ok(start >= 0 && end > start, "success response branch missing");
-  const respond = new Function("popup", "googlePopupCallbackPage", "setCookie", "finish", worker.slice(start, end));
+  // The resolved callback clears main's OAuth nonce cookie on its error paths,
+  // so the sandbox supplies it alongside the session cookie it already stubbed.
+  const respond = new Function("popup", "googlePopupCallbackPage", "setCookie", "finish", "clearOauthNonceCookie", "oauthStateValid", worker.slice(start, end));
   const cookie = "obs_session=test-session; Path=/; HttpOnly; Secure; SameSite=Lax";
   for (const popup of [true, false]) {
     const response = respond(popup, (_ok, _message, sessionCookie) => new Response("popup-success", {
       headers: { "content-type": "text/html; charset=utf-8", "set-cookie": sessionCookie },
-    }), cookie, response => response);
-    assert.strictEqual(response.headers.get("set-cookie"), cookie,
+    }), cookie, response => response, () => "obs_oauth=; Path=/api/auth/google; Max-Age=0", () => true);
+    // The resolved callback also clears the OAuth nonce cookie on success, so
+    // the response carries two set-cookie values; the session one must be there.
+    assert.ok((response.headers.get("set-cookie") || "").includes(cookie),
       `${popup ? "popup" : "full-page"} success must preserve the AuthVault cookie`);
     if (popup) {
       assert.strictEqual(response.status, 200);
