@@ -1408,14 +1408,15 @@ fn write_header(w: &mut W, h: &HeaderVariables) {
 
 // ---------------------------------------------------------------- document
 
-/// Serialize a whole document. Returns the JSON body for `"document": …`.
-pub fn document_json(doc: &CadDocument) -> String {
-    let mut w = W::new(1 << 20);
+/// Everything a document carries except the model-space entity list: version, header,
+/// saved view, MLINE styles, the UCS, named views and the tables. Leaves the JSON object
+/// open, so a caller can append the entity list (or just its count) and close it.
+fn write_document_head(w: &mut W, doc: &CadDocument) {
     w.begin_obj();
     w.kv_str("version", doc.version.as_str());
 
     w.key("header");
-    write_header(&mut w, &doc.header);
+    write_header(w, &doc.header);
 
     // Saved model view (active viewport): what the native app shows when the file is opened.
     if let Some(vp) = doc.vports.iter().find(|v| v.name.eq_ignore_ascii_case("*Active")) {
@@ -1486,39 +1487,75 @@ pub fn document_json(doc: &CadDocument) -> String {
 
     w.begin_arr("layers");
     for l in doc.layers.iter() {
-        write_layer(&mut w, l);
+        write_layer(w, l);
     }
     w.end_arr();
 
     w.begin_arr("linetypes");
     for lt in doc.line_types.iter() {
-        write_linetype(&mut w, lt);
+        write_linetype(w, lt);
     }
     w.end_arr();
 
     w.begin_arr("textStyles");
     for s in doc.text_styles.iter() {
-        write_text_style(&mut w, s);
+        write_text_style(w, s);
     }
     w.end_arr();
 
     w.begin_arr("dimStyles");
     for s in doc.dim_styles.iter() {
-        write_dim_style(&mut w, s);
+        write_dim_style(w, s);
     }
     w.end_arr();
 
     w.begin_arr("blockRecords");
     for b in doc.block_records.iter() {
-        write_block_record(&mut w, b);
+        write_block_record(w, b);
     }
     w.end_arr();
 
+}
+
+/// Serialize a whole document. Returns the JSON body for `"document": …`.
+pub fn document_json(doc: &CadDocument) -> String {
+    let mut w = W::new(1 << 20);
+    write_document_head(&mut w, doc);
     w.begin_arr("entities");
     for e in doc.entities() {
         write_entity(&mut w, e);
     }
     w.end_arr();
+    w.end_obj();
+    w.out
+}
+
+/// The document without its entity list, plus how many entities it holds. This is the
+/// streaming reader's first answer: everything the viewer needs to set up layers, blocks
+/// and styles before the first slice of geometry arrives.
+pub fn document_meta_json(doc: &CadDocument) -> String {
+    let mut w = W::new(1 << 16);
+    write_document_head(&mut w, doc);
+    w.kv_int("entityCount", doc.entities().count() as i64);
+    w.end_obj();
+    w.out
+}
+
+/// One slice of the model-space entity list. The streaming reader asks for these in
+/// order, so a large drawing never becomes one JSON string holding every entity.
+pub fn entities_batch_json(doc: &CadDocument, start: usize, count: usize) -> String {
+    let mut w = W::new(1 << 16);
+    w.begin_obj();
+    w.kv_bool("ok", true);
+    w.kv_int("start", start as i64);
+    w.begin_arr("entities");
+    let mut written = 0usize;
+    for e in doc.entities().skip(start).take(count) {
+        write_entity(&mut w, e);
+        written += 1;
+    }
+    w.end_arr();
+    w.kv_int("count", written as i64);
     w.end_obj();
     w.out
 }

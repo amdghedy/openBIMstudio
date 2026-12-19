@@ -1,10 +1,10 @@
 {
   "format": "obim-cad-engine-manifest/1",
   "wasmFile": "obim-cad-engine.wasm",
-  "wasmSha256": "87a44425359d9d3b379ffe3af5d66d4fb1a77e7582db80043045f738de2a3089",
-  "rustSourceHash": "7f872d4e877f74a5a788a7d5e6355146e2a34371cce89626bb2f41c46fa94279",
+  "wasmSha256": "b4843912b99998a8a41daf2095d7d01949aae1eb0914d1be4f01ae6349e37835",
+  "rustSourceHash": "20e7b0407dcaa760db462f522612181ea26d2c88d2712a02b984cb617f6204a6",
   "bridgeVersion": "0.1.0",
-  "builtAt": "2026-12-19T07:38:24.392Z",
+  "builtAt": "2026-12-19T11:31:04.768Z",
   "generator": "scripts/generate-cad-engine-manifest.mjs (hash-only; no cargo required — run immediately after a cargo build + copy)",
   "note": "Attestation, not a rebuild proof: this manifest asserts the checked-in wasm was built from the Rust source with the recorded hash. It cannot prove a rebuild happened — a stale manifest paired with a stale wasm still passes. What it catches is source drift (Rust changed, wasm + manifest not regenerated). builtAt is the manifest-generation time; for a fresh build that is the build time. The checked-in artifact's original build time was never recorded."
 }

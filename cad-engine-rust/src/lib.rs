@@ -255,3 +255,92 @@ fn sniff_name(outcome: &acadrust::io::read::ReadOutcome) -> &'static str {
         _ => "dxf",
     }
 }
+
+// ---------------------------------------------------------------- streaming
+
+thread_local! {
+    static STREAM_SESSION: std::cell::RefCell<Option<acadrust::document::CadDocument>> =
+        std::cell::RefCell::new(None);
+}
+
+/// Streaming read, first step: parse the drawing once, keep it, and answer with
+/// everything except the entity list plus the entity count. The caller then pulls
+/// the geometry in batches with obim_stream_batch, so a drawing with 185k entities
+/// never has to become one 60 MB JSON string in wasm memory.
+#[no_mangle]
+pub extern "C" fn obim_stream_open(ptr: *const u8, len: usize) -> *mut u8 {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+        if ptr.is_null() || len == 0 {
+            return Err("bad-arguments: null pointer or zero length".to_string());
+        }
+        let bytes = slice::from_raw_parts(ptr, len).to_vec();
+        let is_dwg = sniff(&bytes) == "dwg";
+        let (stats, document) = if is_dwg {
+            let mut reader = acadrust::DwgReader::from_stream_with_options(
+                Cursor::new(bytes),
+                acadrust::DwgReadOptions::failsafe(),
+            );
+            let outcome = reader
+                .read_with_stats()
+                .map_err(|e| format!("dwg-read-failed: {e}"))?;
+            (json::stats_json(&outcome.stats), outcome.document)
+        } else {
+            let reader = acadrust::DxfReader::from_reader(Cursor::new(bytes))
+                .map_err(|e| format!("dxf-open-failed: {e}"))?;
+            let outcome = reader
+                .read_with_stats()
+                .map_err(|e| format!("dxf-read-failed: {e}"))?;
+            (json::stats_json(&outcome.stats), outcome.document)
+        };
+        let mut out = String::with_capacity(1 << 16);
+        out.push_str("{\"ok\":true,\"format\":\"");
+        out.push_str(if is_dwg { "dwg" } else { "dxf" });
+        out.push_str("\",\"stats\":");
+        out.push_str(&stats);
+        out.push_str(",\"document\":");
+        out.push_str(&json::document_meta_json(&document));
+        out.push('}');
+        STREAM_SESSION.with(|cell| *cell.borrow_mut() = Some(document));
+        Ok(out)
+    }));
+    let json = match result {
+        Ok(Ok(s)) => s,
+        Ok(Err(e)) => {
+            STREAM_SESSION.with(|cell| *cell.borrow_mut() = None);
+            format!("{{\"ok\":false,\"error\":\"{}\"}}", escape(&e))
+        }
+        Err(_) => {
+            STREAM_SESSION.with(|cell| *cell.borrow_mut() = None);
+            r#"{"ok":false,"error":"panic: the drawing hit an engine panic guard"}"#.to_string()
+        }
+    };
+    frame(json.as_bytes())
+}
+
+/// Streaming read, repeated: one slice of the entity list. `start` is the index of
+/// the first entity to serialize and `count` how many to take; the answer names
+/// both, so the caller can walk the list without guessing. A start past the end is
+/// an empty batch, not an error.
+#[no_mangle]
+pub extern "C" fn obim_stream_batch(start: u32, count: u32) -> *mut u8 {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        STREAM_SESSION.with(|cell| {
+            let borrow = cell.borrow();
+            match borrow.as_ref() {
+                Some(doc) => json::entities_batch_json(doc, start as usize, count.max(1) as usize),
+                None => r#"{"ok":false,"error":"no-session"}"#.to_string(),
+            }
+        })
+    }));
+    let json = match result {
+        Ok(s) => s,
+        Err(_) => r#"{"ok":false,"error":"panic: a batch hit an engine panic guard"}"#.to_string(),
+    };
+    frame(json.as_bytes())
+}
+
+/// Streaming read, last step: drop the parsed document and the memory it holds.
+#[no_mangle]
+pub extern "C" fn obim_stream_close() {
+    STREAM_SESSION.with(|cell| *cell.borrow_mut() = None);
+}
