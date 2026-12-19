@@ -218,7 +218,13 @@ export function planDimLineEnds(
 export interface PlanTagLike { viewId?: string; x: number; z: number; text: string; elementId?: string; leader?: boolean }
 export interface PlanNoteLike { viewId?: string; x: number; z: number; text: string }
 export interface PlanCalloutLike { viewId?: string; start: [number, number]; end: [number, number]; label: string; direction: "left" | "right" }
-export interface PlanDimRecordWithView extends PlanDimRecord { viewId?: string; label?: string; value?: number }
+export interface PlanDimRecordWithView extends PlanDimRecord {
+  viewId?: string; label?: string; value?: number;
+  /** Text typed by the user instead of the measured value (canvas parity). */
+  textOverride?: string;
+  /** Equality display: chain segments show "EQ" while all equal. */
+  eq?: boolean;
+}
 
 export interface PlanAnnotationSet {
   dims: readonly PlanDimRecordWithView[];
@@ -245,8 +251,17 @@ export interface PlanAnnotationSet {
  * geometry comes from the same functions the canvas uses (planDimLineEnds and
  * resolvePlanRef), so a dimension cannot sit differently on its sheet.
  *
- * A record with no viewId was saved before plan annotations were view-scoped;
- * the canvas draws those on every plan, so the sheet does too.
+ * A record with no viewId was saved before plan annotations were view-scoped.
+ * Those legacy records are plan-frame coordinates, so they draw only on
+ * plan-kind views (the canvas, and a plan's sheet) — never splashed across
+ * a section, elevation, legend or schedule in plan coordinates. A record
+ * bound to the view being drawn draws when that view is plan-frame
+ * (plan or RCP — the layer mirrors RCP entities to match the mirrored
+ * model); bound to a section/elevation/detail/drafting/legend/schedule
+ * view it is preserved but not drawn, because its coordinates are plan
+ * coordinates and no frame transform exists yet (Batch 2b).
+ * `viewKind` is the kind of the view being drawn; omitted only by pure
+ * geometry callers/tests, which keep the legacy every-plan behaviour.
  *
  * `visible` is the view's per-category VG answer (Dimensions / Tags /
  * TextNotes / Sections); it defaults to all-visible so pure geometry
@@ -258,9 +273,13 @@ export type PlanAnnotationKind = "dimensions" | "tags" | "notes" | "callouts";
 export function planAnnotationEntities(
   set: PlanAnnotationSet, viewId: string, viewScale: number, elements: readonly any[],
   visible: (kind: PlanAnnotationKind) => boolean = () => true,
+  viewKind?: string,
 ): SceneEntity[] {
   const out: SceneEntity[] = [];
-  const inView = (r: { viewId?: string }) => !r.viewId || r.viewId === viewId;
+  const unboundDraws = viewKind === undefined || viewKind === "plan";
+  const boundDraws = viewKind === undefined || viewKind === "plan" || viewKind === "rcp";
+  const inView = (r: { viewId?: string }) =>
+    r.viewId ? boundDraws && r.viewId === viewId : unboundDraws;
 
   for (const n of visible("notes") ? set.notes : []) {
     if (!inView(n) || !n.text) continue;
@@ -298,6 +317,29 @@ export function planAnnotationEntities(
     out.push({ kind: "text", x: t.x, z: t.z, text: t.text, anchor: "start", sizePt: ANNOTATION_TEXT_MM, rotation: 0, color });
   }
 
+  // EQ display (canvas parity): a chain with eq on shows "EQ" on every
+  // segment while all segment lengths match within 1 mm, and the real
+  // numbers again the moment they diverge. Lengths are dimension-line
+  // lengths, the same measure the canvas's dimShowsEq uses.
+  const eqChains = new Set<string>();
+  {
+    const byChain = new Map<string, PlanDimRecordWithView[]>();
+    for (const d of set.dims) {
+      if (!d.eq || !d.chainId) continue;
+      const arr = byChain.get(d.chainId) ?? [];
+      arr.push(d);
+      byChain.set(d.chainId, arr);
+    }
+    for (const [chainId, segs] of byChain) {
+      if (segs.length < 2) continue;
+      const lens = segs.map((d) => {
+        const e = planDimLineEnds(d, elements, viewScale);
+        return e ? Math.hypot(e.b.x - e.a.x, e.b.z - e.a.z) : 0;
+      });
+      if (lens.every((l) => Math.abs(l - lens[0]) < 0.001)) eqChains.add(chainId);
+    }
+  }
+
   for (const d of visible("dimensions") ? set.dims : []) {
     if (!inView(d)) continue;
     // A dimension that lost the element it measured is marked, never printed as
@@ -314,13 +356,33 @@ export function planAnnotationEntities(
       // Extension lines from the measured points to the dimension line.
       out.push({ kind: "line", x1: p1.x, z1: p1.z, x2: ends.a.x, z2: ends.a.z, stroke: { color, widthPt: 0.13, dash } });
       out.push({ kind: "line", x1: p2.x, z1: p2.z, x2: ends.b.x, z2: ends.b.z, stroke: { color, widthPt: 0.13, dash } });
+      // Diagonal tick termini, same geometry the canvas draws (2.5 mm
+      // paper tick across each end of the dimension line) — a sheet
+      // dimension without termini reads as a plain line, not a dimension.
+      {
+        const dx = ends.b.x - ends.a.x, dz = ends.b.z - ends.a.z;
+        const L = Math.hypot(dx, dz);
+        if (L > 1e-6) {
+          const ux = dx / L, uz = dz / L, nx = -uz, nz = ux;
+          const tick = paperMmToWorldForScale(2.5, viewScale);
+          for (const c of [ends.a, ends.b]) {
+            out.push({
+              kind: "line",
+              x1: c.x - ux * tick * 0.3 - nx * tick, z1: c.z - uz * tick * 0.3 - nz * tick,
+              x2: c.x + ux * tick * 0.3 + nx * tick, z2: c.z + uz * tick * 0.3 + nz * tick,
+              stroke: { color, widthPt: 0.22, dash },
+            });
+          }
+        }
+      }
       const mx = (ends.a.x + ends.b.x) / 2, mz = (ends.a.z + ends.b.z) / 2;
       const len = Math.hypot(p2.x - p1.x, p2.z - p1.z);
       // dimLineEnds only returns ends for aligned / linear, so this branch
       // never sees radial / diameter / arc / angular — those recompute in
-      // the else branch below. Aligned / linear keep their stored label
-      // (textOverride is honoured on the canvas for these kinds).
-      const text = orphaned ? ORPHAN_DIM_TEXT : (d.label || formatMetres(len));
+      // the else branch below. Text precedence matches the canvas:
+      // orphan mark, then the user's textOverride, then EQ, then label.
+      const text = orphaned ? ORPHAN_DIM_TEXT
+        : d.textOverride ?? (d.chainId && eqChains.has(d.chainId) ? "EQ" : (d.label || formatMetres(len)));
       out.push({ kind: "text", x: mx, z: mz, text, anchor: "middle", sizePt: ANNOTATION_TEXT_MM, rotation: 0, color });
     } else {
       // Radial / angular / spot dimensions: the canvas draws the line between

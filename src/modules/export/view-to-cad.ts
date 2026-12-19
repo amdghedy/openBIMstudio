@@ -36,6 +36,7 @@ export const SCENE_LAYER_NAMES: Record<keyof Scene2D["layers"], { name: string; 
   overhead: { name: "A-OVHD", color: 4, plot: true },
   below: { name: "A-BELW", color: 9, plot: true },
   grid: { name: "A-GRID", color: 1, plot: true },
+  detail: { name: "A-DETL", color: 2, plot: true },
   annotation: { name: "A-ANNO", color: 3, plot: true },
   symbols: { name: "A-SYMB", color: 6, plot: true },
 };

@@ -241,9 +241,82 @@ export function updateCallout(viewId: string, id: string, patch: Partial<Section
   return true;
 }
 
+export interface CanonicalCloneCounts {
+  dimensions: number;
+  tags: number;
+  notes: number;
+  callouts: number;
+}
+
+let cloneSeq = 0;
+function cloneId(prefix: string): string {
+  cloneSeq += 1;
+  return `${prefix}-${Date.now().toString(36)}-${cloneSeq.toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+}
+
+/** Deep-copy a Reference with a fresh id; elementId (what it measures) is unchanged. */
+function cloneReference(ref: Reference): Reference {
+  const copy = JSON.parse(JSON.stringify(ref)) as Reference;
+  copy.id = cloneId("ref");
+  return copy;
+}
+
+/**
+ * Duplicate with Detailing (Batch 2 Wave 3): deep-clone every canonical
+ * record bound to `srcViewId` onto `dstViewId`. Each clone gets a fresh
+ * record id and fresh Reference ids, so editing the copy's annotation
+ * can never move the original's; element references and a callout's
+ * linkedViewId still name the same elements/views. Returns per-kind
+ * counts for the caller's honest toast.
+ */
+export function cloneCanonicalAnnotationForView(
+  srcViewId: string,
+  dstViewId: string,
+): CanonicalCloneCounts {
+  const counts: CanonicalCloneCounts = { dimensions: 0, tags: 0, notes: 0, callouts: 0 };
+  if (srcViewId === dstViewId) return counts;
+  for (const dim of getDimensions(srcViewId).slice()) {
+    const copy = JSON.parse(JSON.stringify(dim)) as Dimension;
+    copy.id = cloneId("dim");
+    copy.viewId = dstViewId;
+    copy.ref1 = cloneReference(dim.ref1);
+    if (dim.ref2) copy.ref2 = cloneReference(dim.ref2);
+    if (dim.vertexRef) copy.vertexRef = cloneReference(dim.vertexRef);
+    addDimension(copy);
+    counts.dimensions++;
+  }
+  for (const tag of getTags(srcViewId).slice()) {
+    const copy = JSON.parse(JSON.stringify(tag)) as Tag;
+    copy.id = cloneId("tag");
+    copy.viewId = dstViewId;
+    copy.ref = cloneReference(tag.ref);
+    addTag(copy);
+    counts.tags++;
+  }
+  for (const note of getNotes(srcViewId).slice()) {
+    const copy = JSON.parse(JSON.stringify(note)) as TextNote;
+    copy.id = cloneId("note");
+    copy.viewId = dstViewId;
+    addNote(copy);
+    counts.notes++;
+  }
+  for (const callout of getCallouts(srcViewId).slice()) {
+    const copy = JSON.parse(JSON.stringify(callout)) as SectionCallout;
+    copy.id = cloneId("callout");
+    copy.viewId = dstViewId;
+    // linkedViewId deliberately unchanged: the copy's marker still
+    // points at the same section view.
+    addCallout(copy);
+    counts.callouts++;
+  }
+  return counts;
+}
+
 /** Generate the next section label letter: A, B, C, ..., Z, AA, AB, ... */
-export function nextCalloutLabel(viewId: string): string {
-  const count = getCallouts(viewId).length;
+export function nextCalloutLabel(viewId: string, extraMarkers = 0): string {
+  // extraMarkers: section markers recorded outside this store for the
+  // same view (the plan workspace's own callouts) — they consume letters.
+  const count = getCallouts(viewId).length + Math.max(0, extraMarkers);
   if (count < 26) return String.fromCharCode(65 + count); // A-Z
   return String.fromCharCode(65) + String.fromCharCode(65 + count - 26); // AA, AB, ...
 }

@@ -13,6 +13,7 @@
 import { getElements, getGrids, getLevels } from "../../features/authoring";
 import type { AuthoredElement } from "../projects/types";
 import { getDimensions, getTags, getNotes, getCallouts } from "./annotations";
+import { annotationSourceViewId, getView, vgSourceViewId } from "./store";
 import { planAnnotationEntities, type PlanAnnotationKind } from "./plan-annotation-geometry";
 import { planAnnotationSet } from "./plan-annotation-source";
 import { resolveDimension } from "./dimension-engine";
@@ -25,6 +26,14 @@ import type { VisibilityGraphicsState } from "../view-templates/types";
 import { applyDetailLevelToEntities } from "./generators/vg-resolve";
 import { listAllRevisions, listCloudsVisibleInView } from "../revisions/model";
 import { cloudPolygonToPolyline, revisionDeltaTag } from "../revisions/cloud-renderer";
+import { regionSceneEntities } from "../filled-regions/scene-entities";
+import { getRegions } from "../filled-regions/types";
+import { migrateLegacyRegionsNow } from "./region-migration";
+import { getAssignments, getKeynoteTagMode } from "../keynotes/types";
+import {
+  keynoteAnchorFromElements, keynoteTagSceneEntities, keynoteTagsFromAssignments,
+} from "../keynotes/render";
+import { mirrorEntities } from "./mirror-scene";
 
 /** Revision-cloud stroke (red) — matches the SVG cloud renderer. */
 const CLOUD_COLOR = "#ef4444";
@@ -38,10 +47,20 @@ export interface AnnotationStats {
   callouts: number;
   /** Entities projected from the plan workspace's own annotation records. */
   planAnnotations?: number;
+  /** Filled / masking / plan regions drawn (detail layer). */
+  regions?: number;
+  /** Keynote tags drawn. */
+  keynotes?: number;
 }
 
 export interface AnnotationLayerResult {
   entities: SceneEntity[];
+  /**
+   * Detail-item entities (regions), for the scene's `detail` layer:
+   * above model linework, below annotation. A masking region merged
+   * into the annotation layer would paint over dimensions and bubbles.
+   */
+  detailEntities: SceneEntity[];
   stats: AnnotationStats;
 }
 
@@ -62,6 +81,7 @@ export function buildAnnotationLayer(
   options: AnnotationLayerOptions = {},
 ): AnnotationLayerResult {
   const entities: SceneEntity[] = [];
+  const detailEntities: SceneEntity[] = [];
   const stats: AnnotationStats = {
     dimensions: 0,
     dimensionsInvalid: 0,
@@ -71,20 +91,51 @@ export function buildAnnotationLayer(
     callouts: 0,
   };
 
+  // Frame gate: every record this layer draws is plan-frame (world XZ).
+  // A section, elevation, detail, drafting, legend or schedule view has
+  // a different frame, so plan annotation bound to one is preserved but
+  // not drawn until a frame transform exists (Batch 2b) — drawing it in
+  // plan coordinates on a section was simply wrong ink. Legend and
+  // schedule tables come from their own generators and are unaffected.
+  // An unknown view id keeps the historical behaviour (bound records
+  // draw, legacy unbound do not): callers with no store binding yet
+  // still get their annotation.
+  const viewKind = getView(viewId)?.kind ?? "unknown";
+  if (viewKind !== "plan" && viewKind !== "rcp" && viewKind !== "unknown") {
+    return { entities: [], detailEntities: [], stats };
+  }
+
+  // Dependent view (Batch 2 Wave 3): annotation records are read from
+  // the primary — canonical, plan-workspace projection, regions,
+  // clouds, keynotes — so detailing placed on the primary draws here
+  // with no copy step. The dependent keeps its own crop/annotation
+  // crop/scale (the caller's scene and this layer's viewScale), and
+  // legacy unbound/null records keep their every-plan behaviour.
+  const sourceId = annotationSourceViewId(viewId);
+
   // View templates / VG, per annotation category: the showAnnotations
   // master switch AND each category's own override (Dimensions, Tags,
   // TextNotes, Sections, RevisionClouds). With no template this resolves
   // to the default VG (everything visible), so existing views are
   // unaffected. A hidden kind contributes no entities and no stats.
+  // VG is inherited from the primary the same way (vgSourceViewId):
+  // resolved from the primary's binding, never copied onto the
+  // dependent, until a VG write on the dependent gives it its own.
+  const vgViewId = vgSourceViewId(viewId);
   const vg = options.vg
-    ?? viewTemplatesStore.getEffectiveVg(viewId, options.fallbackTemplateId ?? null);
+    ?? viewTemplatesStore.getEffectiveVg(
+      vgViewId,
+      vgViewId === viewId
+        ? options.fallbackTemplateId ?? null
+        : getView(vgViewId)?.templateId ?? null,
+    );
   const catVisible = (cat: string) => annotationCategoryVisible(vg, cat);
 
   // Datum context for dimension/tag references: grids and levels live in
   // the authoring datum stores, not in the element list (references.ts).
   const refCtx = { grids: getGrids(), levels: getLevels() };
 
-  for (const dim of catVisible("Dimensions") ? getDimensions(viewId) : []) {
+  for (const dim of catVisible("Dimensions") ? getDimensions(sourceId) : []) {
     const r = resolveDimension(dim, elements, viewScale, refCtx);
     if (!r.valid) {
       stats.dimensionsInvalid += 1;
@@ -94,7 +145,7 @@ export function buildAnnotationLayer(
     for (const e of r.entities) entities.push(e);
   }
 
-  for (const tag of catVisible("Tags") ? getTags(viewId) : []) {
+  for (const tag of catVisible("Tags") ? getTags(sourceId) : []) {
     const r = resolveTag(tag, elements, viewScale, refCtx);
     if (!r.valid) {
       stats.tagsInvalid += 1;
@@ -104,7 +155,7 @@ export function buildAnnotationLayer(
     for (const e of r.entities) entities.push(e);
   }
 
-  for (const note of catVisible("TextNotes") ? getNotes(viewId) : []) {
+  for (const note of catVisible("TextNotes") ? getNotes(sourceId) : []) {
     stats.notes += 1;
     // Include leader + arrowhead data in the text entity.
     // The SVG renderer checks for these optional fields and renders
@@ -125,7 +176,7 @@ export function buildAnnotationLayer(
   }
 
   // Section callouts: render as a cut line + direction arrows + label.
-  for (const callout of catVisible("Sections") ? getCallouts(viewId) : []) {
+  for (const callout of catVisible("Sections") ? getCallouts(sourceId) : []) {
     stats.callouts += 1;
     const [sx, sz] = callout.start;
     const [ex, ez] = callout.end;
@@ -181,9 +232,14 @@ export function buildAnnotationLayer(
     const kindCategory: Record<PlanAnnotationKind, string> = {
       dimensions: "Dimensions", tags: "Tags", notes: "TextNotes", callouts: "Sections",
     };
+    // Legacy unbound plan records are plan-frame coordinates: they draw
+    // on plan views only (not RCP — an unbound record cannot know it
+    // belongs to the ceiling). Bound records draw on plan and RCP; the
+    // RCP mirror below registers them with the mirrored model.
     const planEntities = planAnnotationEntities(
-      planSet, viewId, viewScale, planSet.elements ?? elements,
+      planSet, sourceId, viewScale, planSet.elements ?? elements,
       (kind) => catVisible(kindCategory[kind]),
+      viewKind,
     );
     for (const e of planEntities) entities.push(e);
     stats.planAnnotations = planEntities.length;
@@ -196,7 +252,7 @@ export function buildAnnotationLayer(
   // point renders clouds on all three documentation surfaces — and a
   // cloud bound to another view (or to no view) renders on none.
   const revisionById = new Map(listAllRevisions().map((r) => [r.id, r]));
-  for (const cloud of catVisible("RevisionClouds") ? listCloudsVisibleInView(viewId) : []) {
+  for (const cloud of catVisible("RevisionClouds") ? listCloudsVisibleInView(sourceId) : []) {
     const pts = cloudPolygonToPolyline(cloud.points, paperToWorld(2.5, viewScale));
     if (pts.length < 3) continue;
     entities.push({
@@ -228,9 +284,51 @@ export function buildAnnotationLayer(
     }
   }
 
+  // Filled / masking / plan regions bound to this view, on the detail
+  // layer (over the model, under annotation). Legacy `plan:<levelName>`
+  // records are rekeyed first, whichever surface draws first. The
+  // DetailItems VG category gates them here exactly as it gates them
+  // on the plan canvas. A plan region's cut plane is the generator's
+  // job (generators/plan.ts looks it up by the same view id); here its
+  // boundary draws, as on the canvas.
+  migrateLegacyRegionsNow();
+  if (catVisible("DetailItems")) {
+    stats.regions = getRegions(sourceId).filter((r) => r.boundary.length >= 3).length;
+    for (const e of regionSceneEntities(sourceId, viewScale)) detailEntities.push(e);
+  }
+
+  // Keynote tags bound to this view (plus legacy unbound assignments,
+  // which apply in every view), anchored over the same element set the
+  // plan records resolve against. The Keynotes VG category gates them
+  // here and on the canvas; geometry and ink are the canvas's own.
+  if (catVisible("Keynotes")) {
+    const anchorElements = planSet?.elements ?? elements;
+    const tags = keynoteTagsFromAssignments(
+      getAssignments(sourceId),
+      (id) => keynoteAnchorFromElements(anchorElements, id),
+    );
+    stats.keynotes = tags.length;
+    for (const e of keynoteTagSceneEntities(tags, viewScale, getKeynoteTagMode())) {
+      entities.push(e);
+    }
+  }
+
   // Detail level (Batch 1): annotation strokes carry the same VG
   // detailLevel factor as the model linework (Coarse 0.8 / Medium 1 /
   // Fine 1.15); text stays paper-sized. The generators apply the factor
   // to their own layers, so nothing is scaled twice.
-  return { entities: applyDetailLevelToEntities(entities, vg.detailLevel), stats };
+  let outEntities = applyDetailLevelToEntities(entities, vg.detailLevel);
+  let outDetail = applyDetailLevelToEntities(detailEntities, vg.detailLevel);
+
+  // Reflected ceiling plan: the model scene is mirrored about the
+  // view's vertical axis (generators/plan.ts), so annotation bound to
+  // the RCP view mirrors with it or it would sit registered to the
+  // floor plan while the ceiling reads reflected. Legacy unbound plan
+  // records never reach here on an RCP (plan-only, above); keynote
+  // assignments with no view apply in every view and mirror too.
+  if (viewKind === "rcp") {
+    outEntities = mirrorEntities(outEntities);
+    outDetail = mirrorEntities(outDetail);
+  }
+  return { entities: outEntities, detailEntities: outDetail, stats };
 }

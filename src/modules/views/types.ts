@@ -59,6 +59,17 @@ export interface ViewDef {
   discipline: Discipline;
   templateId?: string;
   /**
+   * Dependent view (Batch 2 Wave 3): the primary view this view depends
+   * on. A dependent shares its primary's annotation (canonical, plan
+   * workspace, regions, clouds, keynotes, matchlines) and VG/template
+   * binding — resolved from the primary at render time, never copied —
+   * while keeping its own crop, annotation crop, scale, name and sheet
+   * placement. Absent = an independent (primary) view. The primary
+   * cannot be deleted while dependents exist (store.deleteView refuses).
+   * Persists with the ViewDef in the project snapshot.
+   */
+  primaryViewId?: string;
+  /**
    * Model crop rect, persisted: x = minX (world m), y = minZ (world m),
    * w/h in metres. Null = no crop (the whole model). This is the stored
    * form of the live crop region (R14): the plan panel adopts it on open

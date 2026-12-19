@@ -12,6 +12,7 @@ import type { ViewDef, ViewKind, Discipline } from "./types";
 import { notifyModuleStateChanged } from "../projects/module-state";
 import { viewTemplatesStore } from "../view-templates/view-templates-store";
 import { levelScopedViewFields, matchLevelForViewName, type LevelRef } from "./level-binding";
+import { scopeBoxesForView, applyToView as applyScopeBoxToView } from "../scope-box/scope-box";
 
 const STORAGE_KEY = "obs.views.v1";
 
@@ -126,7 +127,52 @@ export function updateView(id: string, patch: Partial<ViewDef>): ViewDef | null 
   return v;
 }
 
+/** Dependent views of a primary (Batch 2 Wave 3), in store order. */
+export function dependentsOf(id: string): ViewDef[] {
+  return views.filter((v) => v.primaryViewId === id);
+}
+
+/**
+ * The view whose annotation a view draws: itself, or — for a dependent
+ * view — its primary, following the chain to the root (a dependent of a
+ * dependent is created against the root, but a restored file could carry
+ * a chain; the cycle guard keeps a malformed file from looping). A
+ * primary id that no longer resolves is returned as-is: the annotation
+ * records bound to it still exist and still draw, rather than the
+ * dependent silently losing its detailing because its primary is gone.
+ */
+export function annotationSourceViewId(viewId: string): string {
+  let cur = viewId;
+  const seen = new Set<string>([cur]);
+  for (;;) {
+    const primary = getView(cur)?.primaryViewId;
+    if (!primary || seen.has(primary)) return cur;
+    seen.add(primary);
+    cur = primary;
+    if (!getView(cur)) return cur;
+  }
+}
+
+/**
+ * The view whose VG/template binding a view renders with. A dependent
+ * inherits its primary's binding (resolved, never copied) until someone
+ * writes VG or a template onto the dependent itself — that write creates
+ * its own binding and from then on the dependent's VG is its own
+ * (annotation stays shared). Every other view resolves to itself.
+ */
+export function vgSourceViewId(viewId: string): string {
+  const view = getView(viewId);
+  if (!view?.primaryViewId) return viewId;
+  if (viewTemplatesStore.hasViewBinding(viewId)) return viewId;
+  return annotationSourceViewId(viewId);
+}
+
 export function deleteView(id: string): boolean {
+  // A primary with dependents cannot be deleted: the dependents draw
+  // its annotation and inherit its VG, so deleting it would orphan
+  // them. Refuse (callers explain via dependentsOf) rather than
+  // silently promoting or cascading.
+  if (dependentsOf(id).length) return false;
   const before = views.length;
   views = views.filter((v) => v.id !== id);
   if (views.length === before) return false;
@@ -135,16 +181,36 @@ export function deleteView(id: string): boolean {
   return true;
 }
 
+/** A view name no stored view carries yet: `base`, else `base 2`, `base 3`, … */
+export function uniqueViewName(base: string): string {
+  const taken = new Set(views.map((v) => v.name));
+  if (!taken.has(base)) return base;
+  for (let n = 2; ; n++) {
+    const candidate = `${base} ${n}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
+
 /**
  * Duplicate a stored view (G11 Project Browser menu): the copy keeps the
- * kind and its plan / elevation / section configuration, with a fresh id.
+ * kind and its plan / elevation / section configuration, with a fresh id
+ * and a uniquified name (duplicating twice never yields two views both
+ * called "X (copy)").
  *
  * The VG binding travels too (Batch 1): the template assignment and a
- * deep copy of the local VG overrides. The binding lives in the view
- * templates store keyed by view id, so copying only the ViewDef (which
- * carries templateId but not localVg) silently dropped every local
- * override — hidden categories, detail level, filters — from the copy.
- * Annotations are still NOT copied; the menu says so.
+ * deep copy of the local VG overrides — view filters included, they live
+ * in localVg. The binding lives in the view templates store keyed by
+ * view id, so copying only the ViewDef (which carries templateId but not
+ * localVg) silently dropped every local override — hidden categories,
+ * detail level, filters — from the copy. Scope-box application travels
+ * as well (Batch 2 Wave 3): every box applied to the source is applied
+ * to the copy.
+ *
+ * Annotations are NOT copied here — that is duplicateViewWithDetailing
+ * (./duplicate-detailing), offered next to this in the menu. The copy is
+ * always independent: duplicating a dependent view produces a primary
+ * view (its VG/scope-box state is taken from the primary it inherited
+ * from), never a second dependent sharing the original's annotation.
  */
 export function duplicateView(id: string): ViewDef | null {
   const src = views.find((v) => v.id === id);
@@ -153,12 +219,18 @@ export function duplicateView(id: string): ViewDef | null {
   const copy: ViewDef = {
     ...JSON.parse(JSON.stringify(src)),
     id: `view-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-    name: `${src.name} (copy)`,
+    name: uniqueViewName(`${src.name} (copy)`),
     createdAt: now,
     updatedAt: now,
   };
-  const binding = viewTemplatesStore.getViewBinding(src.id);
-  const templateId = binding.templateId ?? src.templateId ?? null;
+  delete copy.primaryViewId;
+  // VG state is read from wherever the source actually renders it from:
+  // a dependent's own binding if it has one, else its primary's.
+  const vgSrcId = vgSourceViewId(src.id);
+  const binding = viewTemplatesStore.getViewBinding(vgSrcId);
+  const templateId = viewTemplatesStore.hasViewBinding(vgSrcId)
+    ? binding.templateId
+    : binding.templateId ?? getView(vgSrcId)?.templateId ?? src.templateId ?? null;
   if (templateId) copy.templateId = templateId;
   else delete copy.templateId;
   const added = addView(copy);
@@ -168,7 +240,55 @@ export function duplicateView(id: string): ViewDef | null {
     // VG never leak into the other.
     if (binding.localVg) viewTemplatesStore.setViewLocalVg(added.id, binding.localVg);
   }
+  copyScopeBoxApplication(src, added.id);
   return added;
+}
+
+/** Apply every scope box applied to `src` (or its primary) to `dstId`. Returns how many. */
+export function copyScopeBoxApplication(src: ViewDef, dstId: string): number {
+  const boxIds = new Set<string>();
+  for (const box of scopeBoxesForView(src.id)) boxIds.add(box.id);
+  const sourceId = annotationSourceViewId(src.id);
+  if (sourceId !== src.id) {
+    for (const box of scopeBoxesForView(sourceId)) boxIds.add(box.id);
+  }
+  let applied = 0;
+  for (const boxId of boxIds) {
+    if (applyScopeBoxToView(boxId, dstId)) applied++;
+  }
+  return applied;
+}
+
+/**
+ * Create a dependent view of a stored view (Batch 2 Wave 3): same kind
+ * and configuration, its own copy of the crop/annotation crop/scale, a
+ * uniquified "(dependent)" name — and no annotation or VG binding of its
+ * own. Rendering resolves both from the primary (annotationSourceViewId
+ * / vgSourceViewId), so detailing placed on the primary appears in the
+ * dependent and a VG change on the primary restyles it. Creating a
+ * dependent of a dependent attaches it to the root primary, with the
+ * selected view's crop.
+ *
+ * Plan-workspace honesty: the plan workspace always edits the level's
+ * canonical plan view, so a dependent plan's annotation is edited via
+ * its primary there; the dependent itself renders in the Views panel,
+ * on sheets and in PDF. Callers' toasts say so.
+ */
+export function createDependentView(id: string): ViewDef | null {
+  const src = views.find((v) => v.id === id);
+  if (!src) return null;
+  const now = Date.now();
+  const dependent: ViewDef = {
+    ...JSON.parse(JSON.stringify(src)),
+    id: `view-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    name: uniqueViewName(`${src.name} (dependent)`),
+    primaryViewId: annotationSourceViewId(src.id),
+    createdAt: now,
+    updatedAt: now,
+  };
+  // No template of its own: the binding is inherited from the primary.
+  delete dependent.templateId;
+  return addView(dependent);
 }
 
 export function createView(kind: ViewKind, name: string, discipline: Discipline = "COORD"): ViewDef {
@@ -222,7 +342,11 @@ export interface PlanLevelRef { id: string; name: string; elevation: number }
  * never for every level of an imported model: a real building has forty of them.
  */
 export function ensurePlanViewForLevel(level: PlanLevelRef): ViewDef {
-  const existing = views.find((v) => v.kind === "plan" && v.plan?.levelId === level.id);
+  // The canonical plan is an independent view: a dependent (or a copy
+  // that happens to sort first) must not become the view the plan
+  // workspace edits annotation against.
+  const existing = views.find((v) => v.kind === "plan" && v.plan?.levelId === level.id && !v.primaryViewId)
+    ?? views.find((v) => v.kind === "plan" && v.plan?.levelId === level.id);
   if (existing) return existing;
   const now = Date.now();
   return addView({
@@ -362,6 +486,15 @@ export function restoreViews(list: unknown): ViewsRestoreResult {
     const v = entry as ViewDef;
     if (typeof v.id !== "string" || !v.id) { issues.push("skipped a view without an id"); continue; }
     if (typeof v.kind !== "string" || !v.kind) { issues.push(`skipped view ${v.id}: no kind`); continue; }
+    // primaryViewId (dependent views) passes through the snapshot like
+    // every other ViewDef field; only a malformed value is dropped. A
+    // dangling primary id is kept — its annotation records may still
+    // exist and the dependent keeps drawing them.
+    if (v.primaryViewId !== undefined
+      && (typeof v.primaryViewId !== "string" || !v.primaryViewId || v.primaryViewId === v.id)) {
+      delete v.primaryViewId;
+      issues.push(`view ${v.id}: dropped malformed primaryViewId`);
+    }
     good.push(v);
   }
   if (!good.length) {

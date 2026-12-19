@@ -32,6 +32,12 @@ export interface SceneLayer {
   overhead: SceneEntity[];
   below: SceneEntity[];
   grid: SceneEntity[];
+  /**
+   * Detail items (filled / masking / plan regions): paint above model
+   * linework and symbols — a masking region hides geometry — and below
+   * annotation, so a mask never covers a dimension or a tag.
+   */
+  detail: SceneEntity[];
   annotation: SceneEntity[];
   symbols: SceneEntity[];
 }
@@ -45,7 +51,7 @@ export interface Scene2D {
 export function emptyScene(): Scene2D {
   return {
     bounds: { minX: 0, minZ: 0, maxX: 10, maxZ: 10 },
-    layers: { cut: [], project: [], overhead: [], below: [], grid: [], annotation: [], symbols: [] },
+    layers: { cut: [], project: [], overhead: [], below: [], grid: [], detail: [], annotation: [], symbols: [] },
     generatedAt: Date.now(),
   };
 }

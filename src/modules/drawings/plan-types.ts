@@ -229,6 +229,13 @@ export interface PlanGenerationOptions {
    * element's anchor point, because it classifies one element at a time.
    */
   cutPlaneAt?: (x: number, z: number) => number;
+  /**
+   * The ViewDef id this plan is being drawn for, so view-bound
+   * annotation the generator carries (matchlines) honours its binding:
+   * records bound to this view plus legacy unbound (null) records.
+   * Null/absent = no named view (underlay, minimap): legacy records only.
+   */
+  viewId?: string | null;
   onProgress?: (p: { phase: string; current: number; total: number }) => void;
   signal?: { cancelled: boolean };
 }

@@ -463,6 +463,13 @@ async function writeProject(silent: boolean) {
       if (pa) current.planAnnotations = pa;
       const pr = (ctx.features as any).planRegions?.serialize?.();
       if (Array.isArray(pr)) current.planRegions2d = pr;
+      else {
+        // Plan workspace never opened: the region store was still loaded
+        // at project open (below), so serialize it directly — migrated
+        // legacy keys must persist, not re-migrate on every open.
+        const { serializeRegions } = await import("../filled-regions/types");
+        current.planRegions2d = serializeRegions();
+      }
     } catch { /* plan dimensions optional */ }
 
     // Pull the project-scoped stores into the document BEFORE it is
@@ -681,6 +688,13 @@ export async function createProject(name: string, options: CreateProjectOptions 
       (await import("./module-state-providers")).registerProjectModuleStates();
       msMod.restoreModuleState(null);
     } catch (e) { console.warn("[projects] module state reset failed", e); }
+    // Regions too: they draw on sheets now, so the previous project's
+    // regions must not ride into the new document on its first save.
+    try {
+      const { loadRegions } = await import("../filled-regions/types");
+      loadRegions([]);
+      (ctx.features as any).pendingPlanRegions = undefined;
+    } catch (e) { console.warn("[projects] region reset failed", e); }
 
     // A new project also starts with seed documentation, not the previous
     // project's: views/templates back to seeds, revisions/schedules/
@@ -1111,7 +1125,15 @@ export async function openProject(id: string) {
       else (ctx.features as any).pendingPlanAnno = doc.planAnnotations ?? null;
       const prApi = (ctx.features as any).planRegions;
       if (prApi?.load) prApi.load((doc as any).planRegions2d ?? []);
-      else (ctx.features as any).pendingPlanRegions = (doc as any).planRegions2d ?? [];
+      else {
+        (ctx.features as any).pendingPlanRegions = (doc as any).planRegions2d ?? [];
+        // Load the store now anyway: a sheet drawn before the plan
+        // workspace ever opens must still show its regions (the
+        // annotation layer reads the store, and migrates legacy
+        // `plan:<levelName>` keys at draw time).
+        const { loadRegions } = await import("../filled-regions/types");
+        loadRegions((doc as any).planRegions2d ?? []);
+      }
     } catch { /* */ }
 
     // If no saved offsets, apply the saved positioning mode instead.

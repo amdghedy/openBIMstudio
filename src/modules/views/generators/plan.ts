@@ -7,6 +7,7 @@ import { generatePlanView } from "../../drawings/plan-generator";
 import type { PlanView } from "../../drawings/plan-types";
 import { resolvePlanCrop } from "../../drawings/plan-crop";
 import { scopeBoxesForView } from "../../scope-box/scope-box";
+import { annotationSourceViewId, getView, vgSourceViewId } from "../store";
 import { insulationBattingPoints } from "../annotate-distinctions";
 import { POCHE_PATTERN_LINE } from "../../drawings/plan-poche";
 import type { ViewDef } from "../types";
@@ -18,6 +19,7 @@ import { applyDetailLevelToScene } from "./vg-resolve";
 import { annotationCategoryVisible, lineWeightToPt, resolveElementVisibility } from "../../view-templates/vg-apply";
 import { phasesStore } from "../../phases/phases";
 import { planRegionCutPlaneAt, planRegionHighestCut } from "../../filled-regions/types";
+import { migrateLegacyRegionsNow } from "../region-migration";
 import { designOptionsStore } from "../../design-options/design-options";
 import { GRID_BUBBLE_RADIUS_MM } from "../../grid-bubbles/types";
 
@@ -56,7 +58,14 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
   // (everything visible, nothing halftone), so existing views render
   // exactly as before. Phase / design-option predicates come from the real
   // stores, so the plan honours the same combined filter as the 3D bridge.
-  const vg = viewTemplatesStore.getEffectiveVg(def.id, def.templateId ?? null);
+  // Dependent view: VG, plan-region cuts and matchlines resolve from
+  // the primary (shared detailing); crop/scale stay the dependent's own.
+  const sourceId = annotationSourceViewId(def.id);
+  const vgViewId = vgSourceViewId(def.id);
+  const vg = viewTemplatesStore.getEffectiveVg(
+    vgViewId,
+    vgViewId === def.id ? def.templateId ?? null : getView(vgViewId)?.templateId ?? null,
+  );
   type Resolved = {
     visible: boolean;
     halftone: boolean;
@@ -81,11 +90,14 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
 
   // Plan regions: a closed outline that overrides the view's cut plane inside
   // itself (Revit's Plan Region). Only regions carrying a cut plane count, so a
-  // filled or masking region still just draws.
-  const cutPlaneAt = planRegionCutPlaneAt(def.id, planCfg.levelElevation + planCfg.cutHeight) ?? undefined;
+  // filled or masking region still just draws. Legacy `plan:<levelName>`
+  // records are rekeyed onto this view's id first, or the lookup below
+  // would never find a region placed before the rekey.
+  migrateLegacyRegionsNow();
+  const cutPlaneAt = planRegionCutPlaneAt(sourceId, planCfg.levelElevation + planCfg.cutHeight) ?? undefined;
   // A region may cut higher than the view's own top; widen the band so those
   // elements are not pre-filtered out before classification sees them.
-  const regionTop = planRegionHighestCut(def.id);
+  const regionTop = planRegionHighestCut(sourceId);
   const topHeight = regionTop
     ? Math.max(planCfg.topHeight, regionTop - planCfg.levelElevation)
     : planCfg.topHeight;
@@ -105,13 +117,19 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
     includeBelow: def.kind !== "rcp",
     // Plan regions: a closed outline cuts at its own plane inside itself.
     cutPlaneAt,
+    viewId: sourceId,
     maxSegments: 250_000,
     // R14: the stored crop (ViewDef.crop) is read here — it was write-only
     // before — intersected with every scope box applied to this view, so
     // Crop View and scope boxes clip the model in the canonical plan too.
     crop: resolvePlanCrop({
       viewCrop: def.crop,
-      scopeBoxes: scopeBoxesForView(def.id),
+      // Scope boxes applied to the dependent itself, plus (for a
+      // dependent) its primary's — application is inherited, not copied.
+      scopeBoxes: [...new Map(
+        [...scopeBoxesForView(def.id), ...(sourceId !== def.id ? scopeBoxesForView(sourceId) : [])]
+          .map((b) => [b.id, b]),
+      ).values()],
     }),
     visibility: {
       isVisible: (el) => resolve(el).visible,
@@ -266,7 +284,10 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
   // Matchlines: a heavy dashed polyline with a label at each end, on the
   // annotation layer (the one dimensions and tags use), paper-scaled so the
   // dashes and the labels hold at any view scale. Not model linework.
-  for (const m of planView.matchlines ?? []) {
+  // The Matchlines VG category (AND showAnnotations) gates them, like
+  // every other annotation kind; the generator already filtered them to
+  // this view (bound here, or legacy unbound).
+  for (const m of annotationCategoryVisible(vg, "Matchlines") ? planView.matchlines ?? [] : []) {
     if (m.points.length < 2) continue;
     const scale = Math.max(1, def.scale);
     scene.layers.annotation.push({

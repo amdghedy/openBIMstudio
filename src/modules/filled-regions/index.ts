@@ -9,6 +9,7 @@ let obsFilledRegions: any;
 
 export * from "./types";
 export * from "./polygon";
+export * from "./scene-entities";
 
 let installed = false;
 

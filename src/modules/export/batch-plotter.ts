@@ -20,6 +20,7 @@ import { generateScheduleScene } from "../views/generators/schedule";
 import { generateLegendScene } from "../views/generators/legend";
 import { getSheetRevisions } from "../revisions/model";
 import { buildAnnotationLayer } from "../views/annotation-layer";
+import { withAnnotationLayer } from "../views/scene-annotation-merge";
 import { emptyScene, type Scene2D } from "../views/scene";
 import { createPdfDocument, drawScene2DToPdf, MM_TO_PT } from "./pdf";
 import { createPlotTextRenderer, loadPlotFont, type PlotTextRenderer } from "./print-text";
@@ -29,7 +30,7 @@ import {
   cadLayoutPaperLabel,
   type CadLayoutPlotInput,
 } from "./cad-layout-plot";
-import { drawNorthArrow } from "./sheet-pdf";
+import { drawNorthArrow, drawSheetAnnotations } from "./sheet-pdf";
 
 export type WatermarkStatus =
   | "FOR CONSTRUCTION"
@@ -86,8 +87,7 @@ export async function sceneForView(viewId: string): Promise<Scene2D> {
   else if (v.kind === "legend") scene = await generateLegendScene(v);
   else scene = emptyScene();
   const ann = buildAnnotationLayer(v.id, v.scale, undefined, { fallbackTemplateId: v.templateId ?? null });
-  scene.layers.annotation = [...scene.layers.annotation, ...ann.entities];
-  return scene;
+  return withAnnotationLayer(scene, ann.entities, ann.detailEntities);
 }
 
 function parseScale(s: string | number | undefined, fallback = 100): number {
@@ -545,6 +545,10 @@ export async function generateBatchPlotPdf(options: BatchPlotOptions = {}): Prom
     for (const vp of sheet.viewports) {
       await drawViewportOnPage(page, sheet, vp, pageH, regular, bold, plotText);
     }
+
+    // Sheet-level notes (general notes outside viewports): the single-sheet
+    // PDF and the sheet SVG draw them; the issued batch set must too.
+    drawSheetAnnotations(page, sheet, regular, plotText);
 
     // Same truthful north arrow as the single-sheet PDF.
     drawNorthArrow(page, sheet, sizeMm, bold, plotText);

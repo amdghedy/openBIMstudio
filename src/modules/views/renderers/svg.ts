@@ -56,6 +56,7 @@ export function renderSceneToSvg(scene: Scene2D, opts: SvgRenderOptions): SVGSVG
     ...scene.layers.overhead,
     ...scene.layers.cut,
     ...scene.layers.symbols,
+    ...(scene.layers.detail ?? []),
     ...scene.layers.annotation,
   ];
   for (const e of allEntities) {
@@ -73,6 +74,9 @@ export function renderSceneToSvg(scene: Scene2D, opts: SvgRenderOptions): SVGSVG
     ["overhead", scene.layers.overhead],
     ["cut", scene.layers.cut],
     ["symbols", scene.layers.symbols],
+    // Detail items (regions) over the model, under annotation: a masking
+    // region covers geometry, never a dimension.
+    ["detail", scene.layers.detail ?? []],
     ["annotation", scene.layers.annotation],
   ];
 
