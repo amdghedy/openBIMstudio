@@ -3665,7 +3665,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         const pv = P(e.position.x + e.v.x, e.position.y + e.v.y);
         const key = imageKeyOf(e.file);
         const hit = key ? imageStore.get(key) : undefined;
-        if (hit) {
+        // Inverted clipping (keep what is OUTSIDE the boundary) cannot be drawn
+        // with this canvas clip. Drawing it as an inside crop would show the
+        // opposite of what the file asks for, so the frame is left as a frame -
+        // visibly unsupported - instead of quietly showing the wrong picture.
+        const invertedClip = !!(e.clip && e.clip.length > 2 && (e.clipOn ?? true) && e.clipInside === false);
+        if (hit && !invertedClip) {
           c.save();
           // The clip boundary is stored in world coordinates, so it clips in
           // screen space before the pixel-to-world transform is applied.
