@@ -3415,6 +3415,31 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     try { drawEntity(c, e, v); } finally { inheritStyle--; }
   };
 
+  /**
+   * A block's own box in block space, computed once per definition and reused
+   * for every reference to it. This is what lets a reference be culled as one
+   * object instead of walking its definition's children on every frame.
+   */
+  let blockBoxCache = new Map<string, M.BBox | null>();
+  let blockBoxCacheDoc: DxfDocument | null = null;
+  function blockBoxOf(e: Extract<DxfEntity, { type: "INSERT" }>): M.BBox | null {
+    if (blockBoxCacheDoc !== doc) {
+      blockBoxCache = new Map();
+      blockBoxCacheDoc = doc;
+    }
+    const name = String(e.name ?? "");
+    if (blockBoxCache.has(name)) return blockBoxCache.get(name) ?? null;
+    let box: M.BBox | null = null;
+    const kids = doc?.blocks?.[name]?.entities ?? [];
+    for (const k of kids) {
+      const b = M.entityBBox(k);
+      if (!Number.isFinite(b.minX + b.minY + b.maxX + b.maxY)) continue;
+      box = box ? M.unionBBox(box, b) : b;
+    }
+    blockBoxCache.set(name, box);
+    return box;
+  }
+
   function drawEntity(c: CanvasRenderingContext2D, e: DxfEntity, v: M.View, flipY = true): void {
     const P = (x: number, y: number) => M.worldToScreen(v, x, y);
     c.beginPath();
@@ -3423,11 +3448,23 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       // A9: parameters are evaluated in block space first (resolvedDynOf).
       case "INSERT": {
         const kids = resolvedDynOf(e);
-        if (!kids.length) {
+        const dot = (): void => {
           const p = P(e.position.x, e.position.y);
           c.moveTo(p.x - 4, p.y); c.lineTo(p.x + 4, p.y); c.moveTo(p.x, p.y - 4); c.lineTo(p.x, p.y + 4);
           c.stroke();
-          break;
+        };
+        if (!kids.length) { dot(); break; }
+        {
+          // A reference whose whole definition is under a pixel at this zoom is a
+          // dot on screen. Drawing its definition stroke by stroke is exactly the
+          // cost that made a ceiling plan full of repeated devices unusable, and
+          // none of it can be seen. Display only: the reference and its block are
+          // untouched, and the moment it is big enough it draws in full.
+          const bb = blockBoxOf(e);
+          if (bb) {
+            const sx = Math.abs(e.scale?.x ?? 1), sy = Math.abs(e.scale?.y ?? 1);
+            if (M.referenceIsSubPixel(bb, { x: sx, y: sy }, v.scale)) { dot(); break; }
+          }
         }
         c.save();
         for (const k of kids) {

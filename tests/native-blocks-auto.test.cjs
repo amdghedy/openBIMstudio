@@ -34,5 +34,12 @@ t("NATIVEBLOCKS reports the state it is actually in", () => {
   assert.ok(/drawings whose block references would expand past the limit/.test(src), "the AUTO line must describe the rule it now follows");
 });
 
+t("the draw path culls a reference as one object when it is under a pixel", () => {
+  assert.ok(/const bb = blockBoxOf\(e\);/.test(src), "the draw case must measure the reference's block");
+  assert.ok(/M\.referenceIsSubPixel\(bb, \{ x: sx, y: sy \}, v\.scale\)/.test(src), "the decision must come from the shared rule");
+  assert.ok(/function blockBoxOf\(e: Extract<DxfEntity, \{ type: "INSERT" \}>\)/.test(src), "the block box is computed once per definition, not per frame per instance");
+  assert.ok(/blockBoxCacheDoc !== doc/.test(src), "the cache must reset when the drawing changes");
+});
+
 console.log(`\nnative-blocks-auto: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

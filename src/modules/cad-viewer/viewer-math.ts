@@ -778,6 +778,24 @@ const arcPt = (e: { center: DxfPoint; radius: number }, deg: number): Pt => ({ x
 
 export const isHatchEntity = (e: DxfEntity): boolean => e.type === "LWPOLYLINE" && !!e.hatch;
 
+/**
+ * Is a block reference smaller than `minPx` on screen, so its definition cannot
+ * be seen and need not be drawn stroke by stroke? The longer side decides: a
+ * thin reference turned sideways is still visible along its length, and only a
+ * reference that is under the threshold in every direction is a dot. Display
+ * only - the reference and its block are untouched.
+ */
+export function referenceIsSubPixel(
+  box: BBox,
+  scale: { x: number; y: number },
+  viewScale: number,
+  minPx = 1,
+): boolean {
+  const w = (box.maxX - box.minX) * Math.abs(scale.x) * viewScale;
+  const h = (box.maxY - box.minY) * Math.abs(scale.y) * viewScale;
+  return Math.max(w, h) < minPx;
+}
+
 export function unionBBox(a: BBox | null, b: BBox): BBox {
   return a ? { minX: Math.min(a.minX, b.minX), minY: Math.min(a.minY, b.minY), maxX: Math.max(a.maxX, b.maxX), maxY: Math.max(a.maxY, b.maxY) } : { ...b };
 }
