@@ -12,8 +12,8 @@
 //   2. the reference carries the raster's path, the pixel size and the
 //      placement the DXF twin states;
 //   3. the entity's box is the image frame, so a DWG opens on the picture;
-//   4. the clip boundary is a known gap on the DWG leg (issue #860): the DXF
-//      twin has one, the DWG has none until the engine emits it.
+//   4. the clip boundary crosses the DWG leg too (issue #860 is closed): the
+//      reader surfaces the boundary the DXF twin carries.
 const fs = require("fs"), path = require("path"), assert = require("assert");
 const { execSync } = require("child_process");
 const root = path.join(__dirname, "..");
@@ -99,9 +99,16 @@ t("the fixture is a real DWG, not a renamed DXF", () => {
     assert.ok(near(b.maxX, 2000) && near(b.maxY, 1500), `box extent ${b.maxX},${b.maxY}`);
   });
 
-  t("the clip is the known gap on the DWG leg (issue #860)", () => {
+  t("the clip boundary crosses the DWG leg (issue #860)", () => {
     assert.ok(dxfImg && dxfImg.clip, "the DXF twin must carry a clip loop for this comparison to mean anything");
-    assert.ok(!img.clip, "the DWG leg now carries a clip: #860 has landed, flip this assertion and the fixture");
+    assert.ok(img.clip && img.clip.length > 2, "the DWG leg must carry the clip boundary now that #860 has landed");
+    assert.strictEqual(img.clip.length, dxfImg.clip.length, "same number of boundary points as the DXF twin");
+    img.clip.forEach((q, i) => {
+      const want = dxfImg.clip[i];
+      assert.ok(near(q.x, want.x, 0.51) && near(q.y, want.y, 0.51), `point ${i}: ${q.x},${q.y} vs ${want.x},${want.y}`);
+    });
+    assert.strictEqual(img.clipOn, dxfImg.clipOn ?? true, "same clipping state as the DXF twin");
+    assert.strictEqual(img.clipInside, dxfImg.clipInside ?? true, "same inside/outside mode as the DXF twin");
   });
 
   console.log(`\n${pass} passed, ${fail} failed`);
