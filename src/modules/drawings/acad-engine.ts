@@ -1233,6 +1233,16 @@ export function mapDocument(raw: Any, format: "dwg" | "dxf", opts: { nativeBlock
 
   // Paper space layouts: flagged entities, or the paper-space blocks.
   const layouts: DxfLayout[] = [];
+  // The drawing's own sheet names (LAYOUT objects), keyed by the paper-space
+  // block record each one owns. Without this a sheet the drawing calls
+  // "SHEET-A" reopens as "Paper Space 0", because the block record it lives in
+  // is only *Paper_Space0.
+  const layoutNameByBlock = new Map<string, string>();
+  for (const l of (raw.layouts ?? []) as Any[]) {
+    const block = String(l?.blockRecord ?? "").trim().toUpperCase();
+    const name = String(l?.name ?? "").trim();
+    if (block && name) layoutNameByBlock.set(block, name);
+  }
   const paperNames = [...layoutBlockNames]
     .filter((n) => /paper/i.test(n))
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
@@ -1269,7 +1279,7 @@ export function mapDocument(raw: Any, format: "dwg" | "dxf", opts: { nativeBlock
       .filter(Boolean) as Any[];
     if (!entities.length) continue;
     layouts.push({
-      name: n.replace(/^\*/i, "").replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (m) => m.toUpperCase()),
+      name: layoutNameByBlock.get(n.toUpperCase()) ?? n.replace(/^\*/i, "").replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (m) => m.toUpperCase()),
       entities: convertList(entities.filter((e) => e.type !== "VIEWPORT"), cx),
       viewports: viewportsOf(entities),
     });
