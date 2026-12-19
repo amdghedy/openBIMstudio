@@ -612,6 +612,11 @@ export interface DxfDocument {
   ucs?: DxfUcs;
   /** Named views stored in the file (VIEW table), in file order. */
   namedViews?: DxfNamedView[];
+  /**
+   * The sheet the drawing was last saved on ($CLAYOUT): the layout tab the native
+   * app reopens on. Absent means the file says nothing, and Model is the answer.
+   */
+  activeLayout?: string;
   /** Entity types that were present but not drawn, with counts. */
   skipped?: Record<string, number>;
   /** Stand-in frames drawn for objects the file carries but we cannot draw, by class name. */
