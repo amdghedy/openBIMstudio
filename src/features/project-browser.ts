@@ -51,6 +51,7 @@ import {
   updateView,
   deleteView as deleteStoredView,
   duplicateView as duplicateStoredView,
+  getView,
 } from "../modules/views/store";
 import type { ViewKind } from "../modules/views/types";
 import {
@@ -67,7 +68,7 @@ import {
 } from "./project-browser-menu";
 import { promptLine, confirmDialog } from "./form-modal";
 import { selection } from "./selection";
-import { togglePlanView } from "./plan-view-panel";
+import { togglePlanView, openPlanView } from "./plan-view-panel";
 import { toggleSchedules } from "./schedules-panel";
 import { toggleSheetsPanel } from "./sheets-panel";
 import { toggleTimelinePanel } from "./timeline-panel";
@@ -171,11 +172,16 @@ function onActivate(node: BrowserNode) {
       case "view-plan":
         togglePlanView();
         break;
-      case "view-def":
-        // Stored view (plan / section / elevation / …): open it in the
-        // Views panel, selected and rendered.
-        if (node.meta?.viewId) openViewInPanel(String(node.meta.viewId));
+      case "view-def": {
+        // Stored view. A plan or a ceiling plan opens in the plan workspace,
+        // drawing that view (an RCP cut at its own plane and looking up); the
+        // rest open in the Views panel, selected and rendered.
+        const viewId = node.meta?.viewId ? String(node.meta.viewId) : "";
+        const kind = viewId ? getView(viewId)?.kind : undefined;
+        if (viewId && (kind === "plan" || kind === "rcp")) openPlanView(viewId);
+        else if (viewId) openViewInPanel(viewId);
         break;
+      }
       case "view-group":
         // Intermediate subgroup: single click expands / collapses.
         if (expanded.has(node.id)) expanded.delete(node.id);

@@ -212,8 +212,11 @@ t("filter textbox exists; toolbar (+ View, + Sheet, Expand) and header (Refresh,
   assert.ok(pbSrc.includes('filterQuery = filterInput.value'), "filter input must drive the render");
 });
 
-t("stored-view activation opens the view in the Views panel", () => {
-  assert.ok(pbSrc.includes('openViewInPanel(String(node.meta.viewId))'), "view-def activation must open the view");
+t("stored-view activation opens the view", () => {
+  // A plan or a ceiling plan opens in the plan workspace, which draws that
+  // view; every other stored view opens in the Views panel.
+  assert.ok(pbSrc.includes('openPlanView(viewId)'), "a plan or ceiling plan must open in the plan workspace");
+  assert.ok(pbSrc.includes('openViewInPanel(viewId)'), "view-def activation must open the view");
   assert.ok(vpSrc.includes("export function openViewInPanel(viewId: string)"), "views-panel must export openViewInPanel");
   assert.ok(pbSrc.includes('case "view-def":'), "onActivate must handle view-def nodes");
   assert.ok(pbSrc.includes('case "view-group":'), "onActivate must handle view-group nodes");

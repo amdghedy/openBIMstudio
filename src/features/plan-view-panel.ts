@@ -43,6 +43,7 @@ import {
   resolveUnderlayLevel,
 } from "../modules/views/plan-view-controls";
 import { ensurePlanViewForLevel, getView, reconcilePlanViews, updateView } from "../modules/views/store";
+import { mirrorPlanView } from "../modules/views/mirror-plan";
 import { applyCropToPlanGeometry, resolvePlanCrop, rectToViewDefCrop, viewDefCropToRect } from "../modules/drawings/plan-crop";
 import { dropSegmentsInsideFills, fragmentCutFills, projectedBoundaryEdges } from "../modules/drawings/plan-fragment-fill";
 import { scopeBoxesForView } from "../modules/scope-box/scope-box";
@@ -387,6 +388,10 @@ function annoInView(rec: { viewId?: string }, view: string = annoViewId()): bool
  * be reached the crop id is still a stable answer for this session.
  */
 function annoViewId(): string {
+  // A view opened in the workspace owns what is drawn in it: an annotation
+  // made on a ceiling plan belongs to that ceiling plan, not to the level's
+  // floor plan, or the sheet it lands on shows it in the wrong view.
+  if (boundPlanViewId) return boundPlanViewId;
   try {
     const levels = listAvailableLevels();
     const selected = levels[Number(levelSelect.value) || 0] ?? levels[0];
@@ -746,7 +751,13 @@ function planFieldValue(field: PropertyField, el: any, typeKey: string): string 
 
 function renderPlanViewProperties() {
   planPropsBody.innerHTML = "";
-  planPropsHeader.innerHTML = `<span style="flex:1">Floor Plan · View Properties</span>`;
+  // A view opened in the workspace names itself and its cut height, so a
+  // ceiling plan on screen cannot be mistaken for the floor plan.
+  const bv = boundView();
+  const boundLabel = bv && bv.plan
+    ? `${escapeHtml(bv.name)} · ${bv.kind === "rcp" ? "Reflected Ceiling Plan" : "Floor Plan"} · View Properties · cut ${fmtLength(bv.plan.cutHeight)}`
+    : "Floor Plan · View Properties";
+  planPropsHeader.innerHTML = `<span style="flex:1">${boundLabel}</span>`;
 
   const section = (title: string) => {
     const h = document.createElement("div");
@@ -1775,6 +1786,21 @@ cutLabel.style.cssText = "font:11px system-ui;color:var(--text-tertiary,#6b7280)
 cutLabel.textContent = `Cut: ${fmtLength(1.2)}`; // not a hard-coded "1.20 m": the project may be Imperial
 
 let cutHeight = 1.2;
+/**
+ * The stored view the workspace is drawing, when it was opened for one.
+ *
+ * The workspace used to draw the floor plan of the selected level, whatever
+ * view was asked for: a ceiling plan opened here showed the floor plan. A
+ * bound view makes the canvas that view — its cut plane, its view range, its
+ * direction (an RCP looks up and therefore reads mirrored) — and its edits
+ * (cut height, crop, annotations) are written back to it.
+ */
+let boundPlanViewId: string | null = null;
+
+function boundView(): ReturnType<typeof getView> {
+  if (!boundPlanViewId) return null;
+  try { return getView(boundPlanViewId); } catch { return null; }
+}
 
 function compactSelect(options: Array<[string, string]>, width = 150): HTMLSelectElement {
   const sel = document.createElement("select");
@@ -3084,10 +3110,21 @@ function footerStatus(msg: string) {
   } catch { /* */ }
 }
 
-levelSelect.onchange = () => { void regenerate(); renderPlanViewProperties(); };
+levelSelect.onchange = () => {
+  // Picking a level means the floor plan of that level: the bound view (if any)
+  // belonged to the level it was opened for.
+  boundPlanViewId = null;
+  void regenerate();
+  renderPlanViewProperties();
+};
 cutSlider.oninput = () => {
   cutHeight = Number(cutSlider.value);
   cutLabel.textContent = `Cut: ${fmtLength(cutHeight)}`;
+  // Editing the cut in a bound view edits that view, not the level's plan.
+  const def = boundView();
+  if (def?.plan) {
+    try { updateView(def.id, { plan: { ...def.plan, cutHeight } }); } catch { /* store unavailable */ }
+  }
 };
 cutSlider.onchange = () => { persistPlanRangeToViewDef(); void regenerate(); };
 // Project units hydrate after this panel is built (boot order), so keep the label in step with the unit config.
@@ -4829,26 +4866,39 @@ async function createAuthoredLinear(x1: number, z1: number, x2: number, z2: numb
       // Plan regions cut at their own plane inside their outline. The workspace
       // and the sheet must agree, so this reads the same store the canonical
       // scene generator reads.
-      const wsViewId = `plan:${selected.name}`;
-      const regionCut = planRegionCutPlaneAt(wsViewId, selected.elevation + cutHeight) ?? undefined;
+      // The soft refresh draws the same view the last regenerate did: a bound
+      // ceiling plan stays a ceiling plan here too, or placing one element
+      // flashes the floor-plan reading over a correct drawing.
+      const bound = boundView();
+      const rcpCfg = bound && bound.kind === "rcp" ? bound.plan ?? null : null;
+      const isRcp = !!rcpCfg;
+      const levelName = bound && rcpCfg ? bound.name : selected.name;
+      const levelElevation = rcpCfg ? rcpCfg.levelElevation : selected.elevation;
+      const viewCut = rcpCfg ? rcpCfg.cutHeight : cutHeight;
+      const viewTop = rcpCfg ? rcpCfg.topHeight : planViewRangeTop;
+      const viewBottom = rcpCfg ? rcpCfg.bottomDepth : planViewRangeBottom;
+      const viewDepthRange = rcpCfg ? rcpCfg.viewDepth : planViewRangeDepth;
+      const wsViewId = `plan:${levelName}`;
+      const regionCut = planRegionCutPlaneAt(wsViewId, levelElevation + viewCut) ?? undefined;
       const regionTop = planRegionHighestCut(wsViewId);
       let plan = await generatePlanView({
-        levelName: selected.name,
-        levelElevation: selected.elevation,
-        cutHeight,
-        cutDepth: Math.max(planViewRangeDepth, Math.abs(planViewRangeBottom)),
+        levelName,
+        levelElevation,
+        cutHeight: viewCut,
+        cutDepth: Math.max(viewDepthRange, Math.abs(viewBottom)),
         viewRangeTop: regionTop
-          ? Math.max(planViewRangeTop, regionTop - selected.elevation)
-          : planViewRangeTop,
-        viewRangeBottom: planViewRangeBottom,
-        viewDepth: planViewRangeDepth,
+          ? Math.max(viewTop, regionTop - levelElevation)
+          : viewTop,
+        viewRangeBottom: viewBottom,
+        viewDepth: viewDepthRange,
         includeOverhead: true,
-        includeBelow: true,
+        includeBelow: !isRcp,
         cutPlaneAt: regionCut,
         maxSegments: 250_000,
         crop: effectiveCrop,
       });
-      plan = withPlanExtras(plan, selected.elevation, effectiveCrop);
+      plan = withPlanExtras(plan, levelElevation, effectiveCrop);
+      if (isRcp) plan = mirrorPlanView(plan);
       currentPlan = plan;
       renderPlan(plan);
       applyCadUnderlay();
@@ -6907,27 +6957,40 @@ async function regenerateNow() {
     });
     const levels = listAvailableLevels();
     const selected = levels[Number(levelSelect.value) || 0] ?? levels[0];
+    // A view opened in the workspace draws itself: its own level, cut plane and
+    // view range, and its own direction. A reflected ceiling plan looks up, so
+    // everything below its cut plane is behind the viewer and does not draw,
+    // and the result is mirrored about the view's vertical axis.
+    const bound = boundView();
+    const rcpCfg = bound && bound.kind === "rcp" ? bound.plan ?? null : null;
+    const isRcp = !!rcpCfg;
+    const viewLevelName = bound && rcpCfg ? bound.name : selected.name;
+    const viewLevelElevation = rcpCfg ? rcpCfg.levelElevation : selected.elevation;
+    const viewCut = rcpCfg ? rcpCfg.cutHeight : cutHeight;
+    const viewTop = rcpCfg ? rcpCfg.topHeight : planViewRangeTop;
+    const viewBottom = rcpCfg ? rcpCfg.bottomDepth : planViewRangeBottom;
+    const viewDepthRange = rcpCfg ? rcpCfg.viewDepth : planViewRangeDepth;
     // Plan regions cut at their own plane inside their outline; the workspace and
     // the sheet read the same store, so the two surfaces cannot disagree.
-    const regionViewId = `plan:${selected.name}`;
-    const regionCut = planRegionCutPlaneAt(regionViewId, selected.elevation + cutHeight) ?? undefined;
+    const regionViewId = `plan:${viewLevelName}`;
+    const regionCut = planRegionCutPlaneAt(regionViewId, viewLevelElevation + viewCut) ?? undefined;
     const regionTopCut = planRegionHighestCut(regionViewId);
     let plan = await generatePlanView({
-      levelName: selected.name,
-      levelElevation: selected.elevation,
-      cutHeight,
-      cutDepth: Math.max(planViewRangeDepth, Math.abs(planViewRangeBottom)), // include more authored geometry at this level
+      levelName: viewLevelName,
+      levelElevation: viewLevelElevation,
+      cutHeight: viewCut,
+      cutDepth: Math.max(viewDepthRange, Math.abs(viewBottom)), // include more authored geometry at this level
       // R10: the main regenerate path previously omitted the view-range
       // offsets, so the Top control was ignored here (bandHigh stayed at
       // the cut plane) while the soft-refresh and underlay paths passed
       // them. Pass them so all three paths honour the same view range.
       viewRangeTop: regionTopCut
-        ? Math.max(planViewRangeTop, regionTopCut - selected.elevation)
-        : planViewRangeTop,
-      viewRangeBottom: planViewRangeBottom,
-      viewDepth: planViewRangeDepth,
+        ? Math.max(viewTop, regionTopCut - viewLevelElevation)
+        : viewTop,
+      viewRangeBottom: viewBottom,
+      viewDepth: viewDepthRange,
       includeOverhead: true,
-      includeBelow: true,
+      includeBelow: !isRcp,
       cutPlaneAt: regionCut,
       maxSegments: 250_000,
       crop: effectiveCrop,
@@ -6942,7 +7005,8 @@ async function regenerateNow() {
       },
     });
     if (cancelHandle.cancelled) return;
-    plan = withPlanExtras(plan, selected.elevation, effectiveCrop);
+    plan = withPlanExtras(plan, viewLevelElevation, effectiveCrop);
+    if (isRcp) plan = mirrorPlanView(plan);
     currentPlan = plan;
     // G9: Underlay "Below" — generate the level underneath (cached by
     // level + cut params) before the render so renderPlan can draw it.
@@ -7223,6 +7287,40 @@ function togglePlanAi(): void {
   } catch (err) {
     console.warn("[plan] AI open failed", err);
   }
+}
+
+/**
+ * Open a stored view in the plan workspace.
+ *
+ * A ceiling plan is a view, not a name: opening it here draws that view - cut
+ * at its own plane, from its own level, looking up, so the plan reads mirrored
+ * - and editing its cut height edits the view itself. A floor plan view opens
+ * the way it always has, on its own level.
+ */
+export function openPlanView(viewId: string): void {
+  let def: ReturnType<typeof getView> = null;
+  try { def = getView(viewId); } catch { /* store unavailable */ }
+  if (!def) return;
+  boundPlanViewId = def.kind === "rcp" || def.kind === "plan" ? def.id : null;
+  if (overlay.style.display !== "flex") togglePlanView();
+  if (def.plan) {
+    const cfg = def.plan;
+    // Put the level dropdown on the view's own level, so the canvas, the crop
+    // region and the annotations all agree on which view they belong to.
+    try {
+      const levels = listAvailableLevels();
+      const idx = levels.findIndex((l) => l.id === cfg.levelId);
+      if (idx >= 0) levelSelect.value = String(idx);
+    } catch { /* level list unavailable */ }
+    cutHeight = cfg.cutHeight;
+    planViewRangeTop = cfg.topHeight;
+    planViewRangeBottom = cfg.bottomDepth;
+    planViewRangeDepth = cfg.viewDepth;
+    cutSlider.value = String(cutHeight);
+    cutLabel.textContent = `Cut: ${fmtLength(cutHeight)}`;
+  }
+  void regenerate();
+  renderPlanViewProperties();
 }
 
 export function togglePlanView() {
