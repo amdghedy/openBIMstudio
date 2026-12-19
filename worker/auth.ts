@@ -104,8 +104,12 @@ interface UserState {
 }
 
 interface AuthEnv {
+  /** The single global AuthVault Durable Object binding. */
+  AUTH: { idFromName(name: string): unknown; get(id: unknown): { fetch(request: Request): Promise<Response> } };
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  RESEND_API_KEY?: string;
+  RESEND_FROM?: string;
 }
 
 function json(data: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
@@ -301,9 +305,16 @@ export class AuthVault {
     const attempts = (await this.storage.get<number>(rateKey)) ?? 0;
     if (attempts >= RATE_MAX_ATTEMPTS) return json({ error: "Too many attempts. Wait a minute and try again." }, 429);
     await this.storage.put(rateKey, attempts + 1);
-    if (!user || user.provider !== "password") return json({ error: "Wrong email or password." }, 401);
+    if (!user || user.provider !== "password" || !user.salt || !user.hash) return json({ error: "Wrong email or password." }, 401);
+    // The address is checked after the lookup and answered with the same uniform
+    // error, so a malformed address cannot be told apart from a wrong one.
+    if (!validEmail(email)) return json({ error: "Wrong email or password." }, 401);
     const hash = await passwordHash(password, user.salt);
-    if (hash !== user.hash) return json({ error: "Wrong email or password." }, 401);
+    // Records written by the Google-era branch carry a base64url hash; accept
+    // both spellings so a password set before or after this merge still works.
+    const legacy = user.hash.replace(/-/g, "+").replace(/_/g, "/");
+    const legacyPadded = legacy + "=".repeat((4 - (legacy.length % 4)) % 4);
+    if (hash !== user.hash && hash !== legacyPadded) return json({ error: "Wrong email or password." }, 401);
     const token = await this.signToken(email);
     return json({ ok: true, user: publicUser(user) }, 200, { "set-cookie": sessionCookie(token) });
   }
@@ -740,6 +751,28 @@ export interface GoogleCallbackError { kind: string; reason: string }
  * the page shows our sentence, so nothing a third party put in the URL reaches the person.
  * While the Google app is in Testing mode, an account outside the test list lands here with access_denied.
  */
+/**
+ * The origin the browser is actually on.
+ *
+ * Behind a proxy (Vercel rewrites /api/* to this Worker) request.url carries
+ * this Worker host, so a redirect_uri built from it sends Google back here:
+ * the OAuth nonce cookie was set on the proxied host, the callback on this
+ * host cannot see it, and sign-in dies with a state mismatch. Proxies
+ * announce the public host in x-forwarded-host / x-forwarded-proto. Google
+ * still enforces its registered redirect URIs, so a spoofed header cannot
+ * widen the OAuth surface.
+ */
+export function publicOrigin(request: Request): string {
+  const url = new URL(request.url);
+  const raw = request.headers.get("x-forwarded-host");
+  if (!raw) return url.origin;
+  const host = raw.split(",")[0].trim().toLowerCase();
+  if (!host || !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d+)?$/.test(host)) return url.origin;
+  const protoHeader = (request.headers.get("x-forwarded-proto") || "").split(",")[0].trim().toLowerCase();
+  const proto = protoHeader === "http" ? "http" : "https";
+  return proto + "://" + host;
+}
+
 export function googleCallbackError(params: URLSearchParams): GoogleCallbackError | null {
   const code = (params.get("error") ?? "").trim().toLowerCase().slice(0, 100);
   if (!code) return null;
@@ -798,29 +831,8 @@ export async function googleCallback(request: Request, env: AuthEnv): Promise<{ 
     headers: { authorization: `Bearer ${accessToken}` },
   });
   if (!infoRes.ok) throw new Error("userinfo-failed");
-  const info = await infoRes.json() as { email?: string; email_verified?: boolean | string; name?: string; sub?: string };
-  if (!info.email) throw new Error("no-email");
-  if (info.email_verified !== true && info.email_verified !== "true") throw new Error("email-not-verified");
+    const info = await infoRes.json() as { email?: string; email_verified?: boolean | string; name?: string; sub?: string };
+    if (!info.email || !validEmail(info.email)) throw new Error("no-email");
+    if (info.email_verified !== true && info.email_verified !== "true") throw new Error("email-not-verified");
   return { email: info.email, name: info.name ?? info.email.split("@")[0], sub: info.sub };
-}
-/**
- * The origin the browser is actually on.
- *
- * Behind a proxy (Vercel rewrites /api/* to this Worker) request.url carries
- * this Worker host, so a redirect_uri built from it sends Google back here:
- * the OAuth nonce cookie was set on the proxied host, the callback on this
- * host cannot see it, and sign-in dies with a state mismatch. Proxies
- * announce the public host in x-forwarded-host / x-forwarded-proto. Google
- * still enforces its registered redirect URIs, so a spoofed header cannot
- * widen the OAuth surface.
- */
-export function publicOrigin(request: Request): string {
-  const url = new URL(request.url);
-  const raw = request.headers.get("x-forwarded-host");
-  if (!raw) return url.origin;
-  const host = raw.split(",")[0].trim().toLowerCase();
-  if (!host || !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d+)?$/.test(host)) return url.origin;
-  const protoHeader = (request.headers.get("x-forwarded-proto") || "").split(",")[0].trim().toLowerCase();
-  const proto = protoHeader === "http" ? "http" : "https";
-  return proto + "://" + host;
 }
