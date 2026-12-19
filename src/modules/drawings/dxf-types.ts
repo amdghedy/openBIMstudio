@@ -257,7 +257,15 @@ export type DxfEntity =
        * Inline-formatted runs of an MTEXT (from \C / \c colour and \f bold/italic codes).
        * `value` stays the plain concatenated text; when absent the entity renders as one run.
        */
-      runs?: Array<{ text: string; color?: number; rgb?: number; bold?: boolean; italic?: boolean }>;
+      runs?: Array<{
+        text: string; color?: number; rgb?: number; bold?: boolean; italic?: boolean;
+        /** `\H<n>x;` relative height, or `\H<n>;` absolute height in drawing units. */
+        heightScale?: number; heightAbs?: number;
+        /** `\W<n>;` width factor (n/100). */
+        widthFactor?: number;
+        /** `\S1^2;` stacked fraction: the two rows and whether a bar separates them. */
+        stack?: { num: string; den: string; bar: boolean };
+      }>;
     })
   | (DxfEntityBase & {
       type: "POINT";
