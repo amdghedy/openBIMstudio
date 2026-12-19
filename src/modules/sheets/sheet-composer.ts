@@ -50,7 +50,7 @@ function escapeXml(s: string): string {
 function sceneEntityCount(scene: Scene2D): number {
   const l = scene.layers;
   return l.cut.length + l.project.length + l.overhead.length + l.below.length +
-    l.grid.length + l.annotation.length + l.symbols.length;
+    l.grid.length + (l.detail?.length ?? 0) + l.annotation.length + l.symbols.length;
 }
 
 /** Same pipeline as the PDF composer and the live panel: generator + annotation layer. */
@@ -99,7 +99,7 @@ async function viewportSvg(
     scaleDenom = tf.scaleDenom;
     drawnScale = tf.scaleDenom;
     const ann = buildAnnotationLayer(view.id, scaleDenom, undefined, { fallbackTemplateId: view.templateId ?? null });
-    const scene: Scene2D = withAnnotationLayer(base, ann.entities);
+    const scene: Scene2D = withAnnotationLayer(base, ann.entities, ann.detailEntities);
     if (sceneEntityCount(scene) === 0) {
       parts.push(missingViewportSvg(vp, (vp.title || view.name) + " — empty view"));
     } else {

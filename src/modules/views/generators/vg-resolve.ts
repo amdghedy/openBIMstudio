@@ -10,6 +10,7 @@ import type { ViewDef } from "../types";
 import type { Scene2D, SceneEntity, SceneLayer } from "../scene";
 import type { VisibilityGraphicsState } from "../../view-templates/types";
 import { viewTemplatesStore } from "../../view-templates/view-templates-store";
+import { getView, vgSourceViewId } from "../store";
 import { lineWeightToPt, resolveElementVisibility, type ElementVisibilityInput, type ResolvedElementVisibility } from "../../view-templates/vg-apply";
 import { phasesStore } from "../../phases/phases";
 import { designOptionsStore } from "../../design-options/design-options";
@@ -17,9 +18,19 @@ import { designOptionsStore } from "../../design-options/design-options";
 export const HALFTONE_COLOR = "#9ca3af";
 export const HALFTONE_WIDTH_PT = 0.15;
 
-/** The view's effective VG (applied template + local overrides). */
+/** The view's effective VG (applied template + local overrides).
+ *  A dependent view inherits its primary's binding (resolved, not
+ *  copied) until a VG write gives it a binding of its own. */
 export function resolveViewVg(def: ViewDef): VisibilityGraphicsState {
-  return viewTemplatesStore.getEffectiveVg(def.id, def.templateId ?? null);
+  let vgViewId = vgSourceViewId(def.id);
+  if (vgViewId === def.id && def.primaryViewId
+    && !viewTemplatesStore.hasViewBinding(def.id)) {
+    vgViewId = def.primaryViewId;
+  }
+  return viewTemplatesStore.getEffectiveVg(
+    vgViewId,
+    vgViewId === def.id ? def.templateId ?? null : getView(vgViewId)?.templateId ?? null,
+  );
 }
 
 export function buildVisibilityResolver(

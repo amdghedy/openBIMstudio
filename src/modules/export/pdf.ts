@@ -124,6 +124,7 @@ export function drawScene2DToPdf(
     { name: "overhead",   entities: scene.layers.overhead },
     { name: "cut",        entities: scene.layers.cut },
     { name: "symbols",    entities: scene.layers.symbols },
+    { name: "detail",     entities: scene.layers.detail ?? [] },
     { name: "annotation", entities: scene.layers.annotation },
   ];
 

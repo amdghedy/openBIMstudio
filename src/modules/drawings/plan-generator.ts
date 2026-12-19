@@ -448,9 +448,11 @@ export async function generatePlanView(
   if (!Number.isFinite(minX)) { minX = 0; minZ = 0; maxX = 10; maxZ = 10; }
 
   // Matchlines are annotation: they ride the plan view so every surface that
-  // draws the plan draws them, and they are read from the saved store so a
-  // matchline that was placed is still there after a reload.
-  const matchlines = visibleMatchlines()
+  // draws the plan draws them, and they are read from the project store so a
+  // matchline that was placed is still there after a reload. A matchline
+  // bound to another view does not draw here; a legacy unbound one (null)
+  // draws on every plan.
+  const matchlines = visibleMatchlines(opts.viewId ?? null)
     .map((m) => ({ id: m.id, points: m.points, leftLabel: m.leftLabel, rightLabel: m.rightLabel }));
 
   return {

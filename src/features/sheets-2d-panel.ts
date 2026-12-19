@@ -940,7 +940,7 @@ function getSceneAtScale(viewDef: ViewDef, base: Scene2D, scaleDenom: number): S
   const hit = annotationScaleCache.get(key);
   if (hit) return hit;
   const ann = buildAnnotationLayer(viewDef.id, scaleDenom, undefined, { fallbackTemplateId: viewDef.templateId ?? null });
-  const scene: Scene2D = withAnnotationLayer(base, ann.entities);
+  const scene: Scene2D = withAnnotationLayer(base, ann.entities, ann.detailEntities);
   annotationScaleCache.set(key, scene);
   return scene;
 }
