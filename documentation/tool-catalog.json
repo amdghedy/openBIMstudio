@@ -4010,6 +4010,15 @@
       "verifiedScenarios": []
     },
     {
+      "id": "rg-color-legend",
+      "name": "Sheets: color fill legend",
+      "discipline": "Documentation",
+      "module": "src/modules/bim-gaps/critical-workflow-pack.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
       "id": "rg-cols-grid",
       "name": "Columns on grid intersections",
       "discipline": "Structure",
