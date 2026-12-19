@@ -617,8 +617,12 @@ function imageVectors(e: Extract<DxfEntity, { type: "IMAGE" }>): { u: DxfPoint; 
       file,
       pixelW: pxW,
       pixelH: pxH,
-      unitX: Math.abs(e.u?.x ?? 1) || 1,
-      unitY: Math.abs(e.v?.y ?? 1) || 1,
+      // One pixel's size in drawing units is the LENGTH of the axis vector.
+      // Taking a single component made a rotated placement (u.x = 0) fall back
+      // to 1, and made any other component-only value disagree with the size
+      // this app draws for the same file.
+      unitX: Math.hypot(e.u?.x ?? 1, e.u?.y ?? 0) || 1,
+      unitY: Math.hypot(e.v?.x ?? 0, e.v?.y ?? 1) || 1,
     };
     imageDefsOut.set(file, def);
   }
@@ -673,7 +677,11 @@ function writeImageEntity(e: Extract<DxfEntity, { type: "IMAGE" }>): string {
     const vv = v.x * v.x + v.y * v.y || 1;
     for (const p of [...e.clip!, e.clip![0]]) {
       const dx = p.x - (e.position?.x ?? 0), dy = p.y - (e.position?.y ?? 0);
-      s += pair(14, (dx * u.x + dy * u.y) / uu) + pair(24, (dx * v.x + dy * v.y) / vv);
+      // The reader maps a pixel coordinate p to ins + u*(p + 0.5) + v*(p + 0.5)
+      // because a pixel coordinate names a pixel centre, so the writer takes
+      // the half back. Without it every save-and-reopen moved the authored
+      // boundary half a pixel down and right.
+      s += pair(14, (dx * u.x + dy * u.y) / uu - 0.5) + pair(24, (dx * v.x + dy * v.y) / vv - 0.5);
     }
   } else {
     s += pair(71, 1) + pair(91, 2);

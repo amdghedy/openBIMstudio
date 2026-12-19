@@ -546,6 +546,32 @@ fn write_entity(w: &mut W, e: &EntityType) {
             w.point2(x.size.x, x.size.y);
             w.awaiting_value = false;
             w.kv_str("file", &x.file_path);
+            // The clipping the drawing states travels with the reference: the
+            // boundary in pixel coordinates, whether clipping is on at all and
+            // which side of the boundary survives. Without these a DWG reopened
+            // in the app drew the whole picture, whatever the file said.
+            w.kv_bool("clipOn", x.clipping_enabled);
+            // acadrust names the mode by what it hides: ClipMode::Outside hides
+            // the outside (the normal crop), ClipMode::Inside hides the inside.
+            // Our model asks the opposite question - clipInside means "keep what
+            // is inside the boundary" - so the mapping crosses over.
+            w.kv_bool(
+                "clipInside",
+                matches!(x.clip_boundary.clip_mode, acadrust::entities::ClipMode::Outside),
+            );
+            w.kv_int(
+                "clipType",
+                match x.clip_boundary.clip_type {
+                    acadrust::entities::ClipType::Rectangular => 1,
+                    acadrust::entities::ClipType::Polygonal => 2,
+                },
+            );
+            w.begin_arr("clip");
+            for vertex in &x.clip_boundary.vertices {
+                w.sep();
+                w.point2(vertex.x, vertex.y);
+            }
+            w.end_arr();
             w.end_obj();
         }
         EntityType::Shape(x) => {
