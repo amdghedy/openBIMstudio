@@ -172,7 +172,7 @@ import {
 import { promptLine, confirmDialog, pickFromList, openFormModal, showTableDialog } from "./form-modal";
 import { loadCadAliases, resolveCadToken, openCadAliasEditor, openCadCommandList, effectiveAliases, registerCadAliasEditorOpener } from "./command-aliases";
 import {
-  renderAppearanceEditor, openLinetypeManager, openTextStyleManager, placeText, placeMText, editLayerProperty, openLineweightDialog,
+  renderAppearanceEditor, renderViewSection, openLinetypeManager, openTextStyleManager, placeText, placeMText, editLayerProperty, openLineweightDialog,
   matchProperties, newObjectProps, lineweightPx, setCurrentColor, setCurrentLineType, setCurrentLineweight, getCurrentDrawingProps,
   getLineweightSettings, setLineweightSettings, type CadStyleApi,
 } from "./cad-style-ui";
@@ -5424,6 +5424,15 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     currentLayer: () => currentLayer,
     lineweightDisplay: () => lwtOn,
     setLineweightDisplay: (on: boolean) => { lwtOn = on; updateStatus(); draw(); },
+    // The View group of the properties palette reads and sets the live canvas
+    // view: the world point at its centre and the world height it shows.
+    view: () => ({ cx: view.cx, cy: view.cy, w: view.w, h: view.h, scale: view.scale }),
+    setView: (nv) => {
+      if (nv.cx != null && Number.isFinite(nv.cx)) view.cx = nv.cx;
+      if (nv.cy != null && Number.isFinite(nv.cy)) view.cy = nv.cy;
+      if (nv.height != null && Number.isFinite(nv.height) && nv.height > 0) view.scale = view.h / nv.height;
+      draw();
+    },
   };
   const lineweightPxFor = (e: DxfEntity): number => {
     let mm = e.lineweight ?? layerOf(e.layer)?.lineweight;
