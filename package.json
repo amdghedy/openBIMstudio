@@ -336,6 +336,7 @@
     "test:cad-lineweight-settings-ui": "node tests/cad-lineweight-settings-ui.test.cjs",
     "test:cad-images-panel": "node tests/cad-images-panel.test.cjs",
     "test:cad-images-persistence": "node tests/cad-images-persistence.test.cjs",
+    "test:instinct-link": "node tests/instinct-link.test.cjs",
     "test:export-cad-dwg": "node tests/export-cad-dwg.test.cjs",
     "test:live-ifc-link": "node tests/live-ifc-link.test.cjs",
     "test:pdf-to-dwg": "node tests/pdf-to-dwg.test.cjs",
