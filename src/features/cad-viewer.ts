@@ -9167,6 +9167,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         const li = pendingLayout.index;
         pendingLayout = null;
         if (doc.layouts && li >= 0 && li < doc.layouts.length) activate(li);
+      } else if (doc.activeLayout && doc.layouts?.length) {
+        // The sheet the drawing was last saved on ($CLAYOUT) opens in front of
+        // Model: "as it was last saved" includes which tab was open. A name the
+        // file carries but the drawing no longer has opens Model, silently.
+        const want = doc.activeLayout.trim().toUpperCase();
+        const li = doc.layouts.findIndex((l) => (l.name ?? "").trim().toUpperCase() === want);
+        if (li >= 0) activate(li);
       }
       status(`${r.summary}`);
       setTimeout(() => status(""), 5000);
@@ -9193,6 +9200,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     activeViewport = null;
     // Remember the last paper layout so MODEL/PAPER can return to it.
     if (i >= 0) lastPaperLayoutI = i;
+    // The open tab is part of the drawing's saved state ($CLAYOUT), so a save
+    // from here reopens on this sheet rather than on Model.
+    doc.activeLayout = i >= 0 && doc.layouts?.[i] ? doc.layouts[i].name : undefined;
     sel.clear();
     selected = -1;
     pts = [];
