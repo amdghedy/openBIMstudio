@@ -3316,16 +3316,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   };
   const nativeBlocksOn = (): boolean => nativeBlocksChoice() === "on";
   /**
-   * A drawing big enough that expanding its block references would multiply the
-   * entity list opens with the references kept, unless the user has said
-   * otherwise with NATIVEBLOCKS. Expansion is what turns a 15.7 MB ceiling plan
-   * with 13,586 inserts into 2.5 million display entities and a tab that dies;
-   * kept references stay 185k entities and draw from their definitions. Nothing
-   * changes below this size.
+   * With no explicit choice the mapper decides, from what expansion would
+   * actually cost: a drawing whose references would expand past its limit opens
+   * with the references kept and draws them from the block table, everything
+   * else expands exactly as before. Size on disk is not the measure - a small
+   * drawing with heavy repeated blocks can cost more than a large light one.
    */
-  const NATIVE_BLOCKS_AUTO_BYTES = 8 * 1024 * 1024;
-  const nativeBlocksAuto = (file: File): boolean => nativeBlocksChoice() === "auto" && file.size >= NATIVE_BLOCKS_AUTO_BYTES;
-  const nativeBlocksFor = (file: File): boolean => nativeBlocksOn() || nativeBlocksAuto(file);
+  const nativeBlocksFor = (): boolean | undefined => (nativeBlocksChoice() === "auto" ? undefined : nativeBlocksOn());
   /** >0 while drawing highlight / ghost overlays: block children then keep the caller's stroke style. */
   let inheritStyle = 0;
   /**
@@ -8909,12 +8906,16 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       1000,
     );
     try {
-      const keepNative = nativeBlocksFor(file);
-      if (nativeBlocksAuto(file)) {
-        logCmd(`Block references kept native: this drawing is ${(file.size / 1048576).toFixed(1)} MB, so its blocks stay references and draw from their definitions instead of being expanded into the entity list. NATIVEBLOCKS OFF expands them on the next open.`);
-      }
-      const r = await readCadFile(file, { nativeBlocks: keepNative });
+      const r = await readCadFile(file, { nativeBlocks: nativeBlocksFor() });
       doc = r.doc;
+      {
+        // Why the drawing opened the way it did: the cost expansion would have
+        // had, the limit it was measured against, and the decision.
+        const bx = doc.blockExpansion;
+        if (bx?.kept) {
+          logCmd(`Block references kept native: expanding them would make about ${bx.estimate.toLocaleString()} display entities, past the ${bx.limit.toLocaleString()} a drawing can hold, so they stay references and draw from their definitions. NATIVEBLOCKS OFF expands them on the next open.`);
+        }
+      }
       // The drawing's own UCS travels with the file: the readout follows it.
       docUcs = doc.ucs ?? null;
       if (docUcs) ucsCmd();
@@ -15736,7 +15737,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const a = (parts[1] ?? "").toUpperCase();
       if (a === "ON" || a === "OFF") { try { localStorage.setItem("obs.cad.nativeBlocks", a === "ON" ? "1" : "0"); } catch { /* */ } }
       const choice = nativeBlocksChoice();
-      logCmd(`NATIVEBLOCKS: ${choice === "on" ? "ON" : choice === "off" ? "OFF" : "AUTO"} — ${choice === "on" ? "block references stay native for every drawing you open." : choice === "off" ? "block references are expanded for every drawing you open." : "block references stay native for drawings over 8 MB, where expansion would multiply the entity list, and are expanded below that."} Applies to the next file you open.`);
+      logCmd(`NATIVEBLOCKS: ${choice === "on" ? "ON" : choice === "off" ? "OFF" : "AUTO"} — ${choice === "on" ? "block references stay native for every drawing you open." : choice === "off" ? "block references are expanded for every drawing you open." : "block references stay native for drawings whose block references would expand past the limit, and are expanded below it."} Applies to the next file you open.`);
       return;
     }
     if (cmd === "BLOCK" || cmd === "B" || cmd === "BMAKE") { void createBlockCmd(parts.slice(1)); return; }

@@ -1151,6 +1151,45 @@ export function describeFlattenedCounts(flattened: Record<string, number> | unde
     .join(", ");
 }
 
+/** Display entities a document is allowed to expand to before its block
+ * references are kept instead. At roughly 0.5 KB per display entity this is
+ * about 125 MB of heap, which a tab survives; the ceiling plan that kills the
+ * tab expands to 2.57M, ten times past it. */
+export const BLOCK_EXPANSION_LIMIT = 250_000;
+
+/**
+ * What expanding every reference would cost, in display entities: the entities
+ * themselves, plus for each INSERT its block's entity count times the number of
+ * instances. A block that itself holds references counts as
+ * one entity per instance here, so the estimate undercounts nesting and
+ * overcounts nothing else; it is a size signal, not an exact count.
+ */
+export function estimateExpandedEntities(all: Any[], blocks: Map<string, { entities: Any[] }>, owned?: Set<string>): number {
+  // A block's own cost includes the references it holds, so a ceiling plan whose
+  // device blocks are built from smaller blocks is not undercounted.
+  const cost = new Map<string, number>();
+  const costOf = (name: string, depth: number): number => {
+    const cached = cost.get(name);
+    if (cached !== undefined) return cached;
+    const blk = blocks.get(name);
+    if (!blk || depth >= 8) return 1;
+    cost.set(name, 1); // cycle guard: a block that references itself counts once
+    let total = 0;
+    for (const e of blk.entities) total += e?.type === "INSERT" ? costOf(String(e.block ?? ""), depth + 1) : 1;
+    total = Math.max(1, total);
+    cost.set(name, total);
+    return total;
+  };
+  let total = 0;
+  for (const e of all) {
+    // An entity that lives inside a block is counted through that block, not
+    // again on its own.
+    if (owned?.has(String(e?.handle ?? ""))) continue;
+    total += e?.type === "INSERT" ? costOf(String(e.block ?? ""), 0) : 1;
+  }
+  return total;
+}
+
 export function mapDocument(raw: Any, format: "dwg" | "dxf", opts: { nativeBlocks?: boolean } = {}): DxfDocument {
   const cx: Ctx = {
     byHandle: new Map(),
@@ -1210,6 +1249,8 @@ export function mapDocument(raw: Any, format: "dwg" | "dxf", opts: { nativeBlock
     const bh = String(br.blockHandle ?? "").toLowerCase();
     if (bh) (cx.blockNameByHandle ??= new Map()).set(bh, name);
   }
+
+  let expansion: { estimate: number; limit: number; kept: boolean } | null = null;
 
   // Model space: prefer the *Model_Space block, else unclaimed entities.
   const claimed = new Set<string>();
@@ -1275,6 +1316,17 @@ export function mapDocument(raw: Any, format: "dwg" | "dxf", opts: { nativeBlock
     });
   }
 
+  // Keep references when expansion would cost more display entities than a tab
+  // can hold, unless the caller asked for one behaviour explicitly.
+  if (opts.nativeBlocks === undefined) {
+    // Measured over every entity the file holds, not just model space: a sheet
+    // drawing can put its references in a paper-space block, and the cost lands
+    // on the tab whichever sheet they are on.
+    const estimate = estimateExpandedEntities(all, cx.blocks, claimed);
+    if (estimate > BLOCK_EXPANSION_LIMIT) cx.native = true;
+    expansion = { estimate, limit: BLOCK_EXPANSION_LIMIT, kept: cx.native };
+  }
+
   const entities = convertList(model, cx);
 
   const doc: DxfDocument = {
@@ -1282,6 +1334,7 @@ export function mapDocument(raw: Any, format: "dwg" | "dxf", opts: { nativeBlock
     entities,
     sourceFormat: format === "dwg" ? "dwg" : "dxf",
   };
+  if (expansion) doc.blockExpansion = expansion;
   if (cx.native) {
     // Definitions once, in the block table: every named block plus anonymous ones that a reference uses.
     // (Done after layouts + model space so every referenced anonymous block is known.)
