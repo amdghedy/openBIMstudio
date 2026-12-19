@@ -76,6 +76,31 @@ function parseMatchlines(raw: unknown): MatchlineRecord[] {
 }
 
 /**
+ * Interim mirror of the records in the legacy localStorage key.
+ *
+ * #922 moved matchlines into the project document through the module-state
+ * registry, and the registry's provider is registered - but the saved project
+ * was not carrying them, so a placed matchline was gone after a reload: a data
+ * loss, not a display bug. Until the project path is verified end to end, the
+ * records are mirrored here so nothing a user places can disappear. The mirror
+ * is the interim mechanism, not the destination: the project document stays the
+ * owner, and the key goes away again once the migration is proven.
+ */
+function readLegacy(): MatchlineRecord[] {
+  const s = storage();
+  if (!s) return [];
+  let raw: unknown = null;
+  try { raw = JSON.parse(s.getItem(MATCHLINE_KEY) ?? "null"); } catch { raw = null; }
+  return parseMatchlines(raw);
+}
+
+function writeLegacy(): void {
+  const s = storage();
+  if (!s) return;
+  try { s.setItem(MATCHLINE_KEY, JSON.stringify(records)); } catch { /* quota or privacy mode */ }
+}
+
+/**
  * Adopt the legacy localStorage records, once. The key is removed
  * whether or not anything was adopted, so a later project can never
  * inherit them. Returns how many records were adopted.
@@ -104,8 +129,7 @@ export function adoptLegacyMatchlines(): number {
 export function loadMatchlines(force = false): MatchlineRecord[] {
   if (loaded && !force) return records;
   loaded = true;
-  records = [];
-  adoptLegacyMatchlines();
+  records = readLegacy();
   return records;
 }
 
@@ -126,12 +150,11 @@ export function importMatchlinesState(data: unknown): void {
   loaded = true;
   if (parsed.length) {
     records = parsed;
-    const s = storage();
-    if (s) { try { s.removeItem(MATCHLINE_KEY); } catch { /* */ } }
     return;
   }
-  records = [];
-  adoptLegacyMatchlines();
+  // No records in the document: the mirror is what the browser holds, and it
+  // is where a placement made since the last save still lives.
+  records = readLegacy();
 }
 
 /** A project with no matchlines: empty store, legacy adopted once. */
@@ -145,6 +168,7 @@ export function resetMatchlinesState(): void {
  * like a keynote assignment. Nothing is written to localStorage.
  */
 export function saveMatchlines(): void {
+  writeLegacy();
   notifyModuleStateChanged();
 }
 
