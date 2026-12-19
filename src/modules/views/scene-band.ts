@@ -83,6 +83,7 @@ function clipLayer(layer: SceneLayer, bottom: number, top: number): SceneLayer {
     overhead: clip(layer.overhead),
     below: clip(layer.below),
     grid: clip(layer.grid),
+    detail: clip(layer.detail ?? []),
     annotation: clip(layer.annotation),
     symbols: clip(layer.symbols),
   };

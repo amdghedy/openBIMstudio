@@ -220,6 +220,7 @@ export function resolveActiveViewId(): string | null {
 // cycle (views/store imports the templates store for duplicateView).
 registerViewDefTemplateHooks({
   templateIdForView: (viewId) => getView(viewId)?.templateId ?? null,
+  primaryViewIdForView: (viewId) => getView(viewId)?.primaryViewId ?? null,
   clearTemplateId: (templateId) => {
     for (const view of listViews()) {
       if (view.templateId === templateId) {

@@ -131,14 +131,19 @@ import { getSchema, type PropertyField } from "./property-schema";
 import {
   addRegion, getRegions, removeRegion, updateRegion, moveRegion, hitTestRegion,
   planRegionCutPlaneAt, planRegionHighestCut,
-  serializeRegions, loadRegions, regionsToEntities, type Region2D,
+  serializeRegions, loadRegions, regionsToEntities, setLegacyRegionViewResolver,
+  type Region2D,
 } from "../modules/filled-regions/types";
 import { getPattern } from "../modules/detail-patterns/hatch-patterns";
 import { isViewOnly } from "../modules/collaboration/share-session";
 import { viewTemplatesStore } from "../modules/view-templates/view-templates-store";
 import { annotationCategoryVisible, lineWeightToPt, resolveElementVisibility } from "../modules/view-templates/vg-apply";
 import { setActiveViewIdForDialogs } from "../modules/view-templates/active-view";
-import { keynoteTagGeometry, keynoteTagsFromAssignments, type KeynoteTagMode } from "../modules/keynotes/render";
+import {
+  keynoteAnchorFromElements, keynoteTagGeometry, keynoteTagsFromAssignments,
+  KEYNOTE_TAG_INK,
+} from "../modules/keynotes/render";
+import { getKeynoteTagMode, setKeynoteTagMode } from "../modules/keynotes/types";
 import { getToolKeynote } from "../modules/keynotes/tool-state";
 import { phasesStore } from "../modules/phases/phases";
 import { designOptionsStore } from "../modules/design-options/design-options";
@@ -146,16 +151,14 @@ import { GRID_BUBBLE_RADIUS_MM } from "../modules/grid-bubbles/types";
 
 /** Matchline stroke: the drawing-convention heavy dash, dark red-brown. */
 const MATCHLINE_COLOR = "#7c2d12";
-/** Keynote tag ink: the bubble ring, its leader and the number inside. */
-const KEYNOTE_TAG_INK = "#111827";
 import type { VisibilityGraphicsState } from "../modules/view-templates/types";
 
 /* -------------------------------------------------------------------------
    State
    ------------------------------------------------------------------------- */
 let currentPlan: PlanView | null = null;
-/** Keynote tag style: a numbered bubble (the default) or the keynote code itself. */
-let keynoteTagMode: KeynoteTagMode = "number";
+/** Keynote tag style lives in the keynotes store (getKeynoteTagMode), so
+ *  the sheet draws the same tag this canvas draws. */
 let currentZoom = 1;
 let panX = 0, panY = 0;
 let generating = false;
@@ -2224,10 +2227,20 @@ try {
 } catch { /* */ }
 
 // ── Filled / masking regions (BIM: Annotate > Detail > Region) ──
-/** Regions are keyed per plan view; the plan panel derives a stable id from the level name. */
-function planRegionViewId(p: PlanView): string {
-  return `plan:${p.level?.name ?? "Level"}`;
-}
+// Regions are keyed by the plan ViewDef id (annoViewId) — the id a sheet
+// names and the plan generator looks the cut plane up by. They used to
+// be keyed `plan:<levelName>`, which no sheet surface could resolve, so
+// regions never reached the sheet and the cut never reached the
+// generator. Legacy records under the old key migrate on load/render
+// (filled-regions/types + views/region-migration).
+setLegacyRegionViewResolver((levelName) => {
+  try {
+    const levels = listAvailableLevels();
+    const level = levels.find((l) => l.name === levelName)
+      ?? levels.find((l) => l.name.trim().toLowerCase() === levelName.trim().toLowerCase());
+    return level ? ensurePlanViewForLevel(level).id : null;
+  } catch { return null; }
+});
 interface RegionDraftState {
   type: "filled" | "masking" | "plan-region" | "revision-cloud";
   pts: { x: number; z: number }[];
@@ -2293,7 +2306,7 @@ function finishRegionDraft(): void {
     footerStatus("Revision cloud placed in this view");
     return;
   }
-  const viewId = currentPlan ? planRegionViewId(currentPlan) : "plan:default";
+  const viewId = annoViewId();
   const before = regionSnapshot();
   const filled = d.type === "filled";
   if (d.type === "plan-region") {
@@ -2342,7 +2355,7 @@ function selectRegion(id: string | null): void {
 /** True when a region was selected and the pattern was applied to it. */
 function applyPatternToSelectedRegion(pattern: string, scale: number, rotation: number): boolean {
   if (!planRegionSel) return false;
-  const viewId = currentPlan ? planRegionViewId(currentPlan) : "plan:default";
+  const viewId = annoViewId();
   const before = regionSnapshot();
   const updated = updateRegion(viewId, planRegionSel, {
     pattern, patternScale: Math.max(0.1, scale), patternRotation: ((rotation % 360) + 360) % 360,
@@ -3736,28 +3749,12 @@ function renderPlan(plan: PlanView) {
   // the element it describes. A keynote is a tag on the drawing, not a property:
   // the number is what a 1:100 plan can carry, and the description lives in the
   // keynote legend.
-  if (planDisplayModel) {
-    const keynoteAnchor = (id: string): [number, number] | null => {
-      const el = (authoredCache as any[] | null)?.find?.((x) => x && x.id === id);
-      const pr = el?.params;
-      if (!pr) return null;
-      if (Array.isArray(pr.point) && pr.point.length >= 2) return [Number(pr.point[0]), Number(pr.point[1])];
-      if (Array.isArray(pr.start) && Array.isArray(pr.end)) {
-        return [
-          (Number(pr.start[0]) + Number(pr.end[0])) / 2,
-          (Number(pr.start[1]) + Number(pr.end[1])) / 2,
-        ];
-      }
-      if (Array.isArray(pr.polygon) && pr.polygon.length) {
-        const xs = pr.polygon.map((q: any) => Number(q[0]));
-        const zs = pr.polygon.map((q: any) => Number(q[1]));
-        return [
-          xs.reduce((a: number, v: number) => a + v, 0) / xs.length,
-          zs.reduce((a: number, v: number) => a + v, 0) / zs.length,
-        ];
-      }
-      return null;
-    };
+  if (planDisplayModel && catVis("Keynotes")) {
+    // Shared with the annotation layer, so the sheet anchors a tag to
+    // the same point this canvas does.
+    const keynoteAnchor = (id: string): [number, number] | null =>
+      keynoteAnchorFromElements((authoredCache as any[] | null) ?? [], id);
+    const keynoteTagMode = getKeynoteTagMode();
     const kApi: any = (ctx.features as any).keynotes;
     const assignments = kApi?.getAssignments ? kApi.getAssignments(vgViewId) : [];
     // Paper-sized bubble: 4 mm radius on the sheet whatever the view scale, so a
@@ -3921,7 +3918,7 @@ function renderPlan(plan: PlanView) {
   // -- Matchlines -- a heavy dashed line with a label at each end, drawn from
   // the saved store through the plan view. Annotation: it never joins the
   // element list, and its labels follow the view scale like a dimension.
-  for (const ml of plan.matchlines ?? []) {
+  for (const ml of catVis("Matchlines") ? plan.matchlines ?? [] : []) {
     if (ml.points.length < 2) continue;
     const pts = ml.points.map((q) => screen(q.x, q.z));
     const poly = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
@@ -4002,7 +3999,7 @@ function renderPlan(plan: PlanView) {
   // -- Filled / masking regions (BIM Annotate > Detail > Region; above geometry, below dimensions) --
   {
     const NSR = "http://www.w3.org/2000/svg";
-    const regionViewId = planRegionViewId(plan);
+    const regionViewId = annoViewId();
     const strokeScale = zoomedW / 1200;
     // Pattern generators work in paper millimetres; convert via the view scale
     // so the hatch stays paper-true while zooming (1 unit = unitPerMm paper mm).
@@ -4829,7 +4826,7 @@ async function createAuthoredLinear(x1: number, z1: number, x2: number, z2: numb
       // Plan regions cut at their own plane inside their outline. The workspace
       // and the sheet must agree, so this reads the same store the canonical
       // scene generator reads.
-      const wsViewId = `plan:${selected.name}`;
+      const wsViewId = annoViewId();
       const regionCut = planRegionCutPlaneAt(wsViewId, selected.elevation + cutHeight) ?? undefined;
       const regionTop = planRegionHighestCut(wsViewId);
       let plan = await generatePlanView({
@@ -4845,6 +4842,7 @@ async function createAuthoredLinear(x1: number, z1: number, x2: number, z2: numb
         includeOverhead: true,
         includeBelow: true,
         cutPlaneAt: regionCut,
+        viewId: wsViewId,
         maxSegments: 250_000,
         crop: effectiveCrop,
       });
@@ -5590,16 +5588,17 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         const sn = findPlanSnap(w.x, w.z);
         if (sn) w = { x: sn.x, z: sn.z };
       }
-      const result = await toolState.click(w.x, w.z, "", planViewScale, tol, "plan");
+      const result = await toolState.click(w.x, w.z, annoViewId(), planViewScale, tol, "plan", { sectionMarkerOwner: "caller" });
       if (result.newSectionViewId) {
         toolState.setTool("select");
-        // The marker is drawn where annotations live: the Views-panel plan and
-        // the sheets/PDF built from it (the main canvas renders model geometry
-        // only). Say that instead of implying the main canvas shows it.
+        // One marker record only: this panel owns it (sectionMarkerOwner:
+        // "caller" stopped tools.ts writing a second, canonical callout for
+        // the same cut, which drew the marker twice on sheets). The sheet /
+        // Views panel project this record through the annotation layer.
         if (result.sectionMarker) {
           const before = annoSnapshot();
           planCallouts.push({
-            viewId: annoViewId(),
+            viewId: result.sectionMarker.viewId,
             start: result.sectionMarker.start,
             end: result.sectionMarker.end,
             label: result.sectionMarker.label,
@@ -5837,6 +5836,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
             if (edgeRef && !resolvePlanDimensionRef(edgeRef)) edgeRef = null;
           }
           planDims.push({
+            viewId: annoViewId(),
             x1: planDrawStart.x, z1: planDrawStart.z,
             x2: w.x, z2: w.z,
             style: planDimStyle, offsetMm: DIM_OFFSET_MM,
@@ -5876,6 +5876,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
             return;
           }
           planDims.push({
+            viewId: annoViewId(),
             x1: planDrawStart.x, z1: planDrawStart.z, x2: pt.x, z2: pt.z,
             style: "arc", offsetMm: DIM_OFFSET_MM,
             ref1: planDimStartRef, ref2: ref as PlanDimensionRef,
@@ -5927,6 +5928,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         const offset_m = (w.x - pr.x1) * nnx + (w.z - pr.z1) * nnz;
         const offsetMm = Math.max(-3000, Math.min(3000, (offset_m / planViewScale) * 1000));
         const dim: PlanDimension = {
+          viewId: annoViewId(),
           x1: pr.x1, z1: pr.z1, x2: pr.x2, z2: pr.z2,
           style: pr.kind,
           offsetMm,
@@ -6010,7 +6012,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         const hit = mode === "room" ? roomAtPoint(list, w.x, w.z) : areaAtPoint(list, w.x, w.z);
         if (hit) {
           const label = mode === "room" ? roomTagLabel(hit as any) : areaTagLabel(hit as any);
-          { const beforeAnno = annoSnapshot(); planTags.push({ x: w.x, z: w.z, text: label, elementId: hit.id, leader: true, mode }); recordAnno("Place tag", beforeAnno); }
+          { const beforeAnno = annoSnapshot(); planTags.push({ viewId: annoViewId(), x: w.x, z: w.z, text: label, elementId: hit.id, leader: true, mode }); recordAnno("Place tag", beforeAnno); }
           if (currentPlan) renderPlan(currentPlan);
           footerStatus(`${mode === "room" ? "Room" : "Area"} tag: ${label}`);
         } else {
@@ -6025,15 +6027,15 @@ canvasWrap.addEventListener("mousedown", async (e) => {
       const hit = nearestAuthoredAt(w);
       if (hit.element) {
         const label = tagModeLabel(mode, hit.element);
-        { const beforeAnno = annoSnapshot(); planTags.push({ x:w.x, z:w.z, text:label, elementId:hit.element.id, leader:true, mode }); recordAnno("Place tag", beforeAnno); }
+        { const beforeAnno = annoSnapshot(); planTags.push({ viewId: annoViewId(), x:w.x, z:w.z, text:label, elementId:hit.element.id, leader:true, mode }); recordAnno("Place tag", beforeAnno); }
         if (currentPlan) renderPlan(currentPlan);
         setPlanSelectedElement(hit.element);
         footerStatus(`${TAG_MODE_DEFS[mode]?.label ?? "Tag"}: ${label}`);
       } else if (mode === "category") {
-        const tx = w.x, tz = w.z;
+        const tx = w.x, tz = w.z, tagViewId = annoViewId();
         void promptLine("Tag", "Tag text", "TAG").then((label) => {
           if (label != null && label.trim()) {
-            { const beforeAnno = annoSnapshot(); planTags.push({ x:tx, z:tz, text:label.trim(), mode:"custom" }); recordAnno("Place tag", beforeAnno); }
+            { const beforeAnno = annoSnapshot(); planTags.push({ viewId: tagViewId, x:tx, z:tz, text:label.trim(), mode:"custom" }); recordAnno("Place tag", beforeAnno); }
             if (currentPlan) renderPlan(currentPlan);
             footerStatus(`Tag: ${label.trim()}`);
           }
@@ -6045,10 +6047,10 @@ canvasWrap.addEventListener("mousedown", async (e) => {
     }
 
     if (planMode === "text") {
-      const nx = w.x, nz = w.z;
+      const nx = w.x, nz = w.z, noteViewId = annoViewId();
       void promptLine("Text note", "Text note (use \\n for a new line)", "Note").then((note) => {
         if (note != null && note.trim()) {
-          { const beforeAnno = annoSnapshot(); planNotes.push({ viewId: annoViewId(), x: nx, z: nz, text: note.trim().replace(/\\n/g, "\n") }); recordAnno("Place note", beforeAnno); }
+          { const beforeAnno = annoSnapshot(); planNotes.push({ viewId: noteViewId, x: nx, z: nz, text: note.trim().replace(/\\n/g, "\n") }); recordAnno("Place note", beforeAnno); }
           if (currentPlan) renderPlan(currentPlan);
           footerStatus(`Text placed`);
         }
@@ -6909,7 +6911,7 @@ async function regenerateNow() {
     const selected = levels[Number(levelSelect.value) || 0] ?? levels[0];
     // Plan regions cut at their own plane inside their outline; the workspace and
     // the sheet read the same store, so the two surfaces cannot disagree.
-    const regionViewId = `plan:${selected.name}`;
+    const regionViewId = annoViewId();
     const regionCut = planRegionCutPlaneAt(regionViewId, selected.elevation + cutHeight) ?? undefined;
     const regionTopCut = planRegionHighestCut(regionViewId);
     let plan = await generatePlanView({
@@ -6929,6 +6931,7 @@ async function regenerateNow() {
       includeOverhead: true,
       includeBelow: true,
       cutPlaneAt: regionCut,
+      viewId: regionViewId,
       maxSegments: 250_000,
       crop: effectiveCrop,
       // The live canvas paints the view's Visibility/Graphics restyle (category
@@ -8041,15 +8044,26 @@ export function setPlanToolFromRibbon(tool: string): boolean {
     toolHint.textContent = `Keynote | ${toolState.getHint()}`;
     footerStatus(toolState.getHint());
   } else if (tool === "clear-annotations" || tool === "clear") {
+    // Scoped to the plan on screen: records bound to other views stay.
+    // Legacy unbound records draw here (and on every plan), so clearing
+    // this view removes them too — they belong to no view to keep them in.
+    const clearView = annoViewId();
+    const keepOther = <T extends { viewId?: string }>(arr: T[]): T[] =>
+      arr.filter((r) => r.viewId && r.viewId !== clearView);
     const beforeSnap = dimSnapshot();
-    planDims.length = 0;
-    recordDims("Clear dimensions", beforeSnap);
+    const keptDims = keepOther(planDims);
+    const removedDims = planDims.length - keptDims.length;
+    planDims.length = 0; planDims.push(...keptDims);
+    recordDims("Clear dimensions in this view", beforeSnap);
     const beforeAnno = annoSnapshot();
-    planTags.length = 0;
-    planNotes.length = 0;
-    recordAnno("Clear annotations", beforeAnno);
+    const keptTags = keepOther(planTags);
+    const keptNotes = keepOther(planNotes);
+    const removedAnno = (planTags.length - keptTags.length) + (planNotes.length - keptNotes.length);
+    planTags.length = 0; planTags.push(...keptTags);
+    planNotes.length = 0; planNotes.push(...keptNotes);
+    recordAnno("Clear annotations in this view", beforeAnno);
     if (currentPlan) renderPlan(currentPlan);
-    footerStatus("Annotations cleared");
+    footerStatus(`Cleared ${removedDims + removedAnno} annotation(s) in this plan view — other views untouched`);
   } else {
     // No branch claimed this id. Say so instead of silently doing nothing:
     // a ribbon button wired to a misspelled plan tool (Material Tag sent
@@ -8491,7 +8505,7 @@ try {
       if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault(); e.stopImmediatePropagation();
         const beforeRegions = regionSnapshot();
-        const viewId = currentPlan ? planRegionViewId(currentPlan) : "plan:default";
+        const viewId = annoViewId();
         const gone = removeRegion(viewId, planRegionSel);
         planRegionSel = null;
         if (gone) recordRegions("Delete region", beforeRegions);
@@ -8721,10 +8735,10 @@ try {
     isVisible: isPlanViewVisible,
     /** Keynote tag style: numbered bubble (default) or the keynote code itself. */
     setKeynoteTagMode: (mode: "number" | "code") => {
-      keynoteTagMode = mode === "code" ? "code" : "number";
+      setKeynoteTagMode(mode);
       if (currentPlan) renderPlan(currentPlan);
     },
-    keynoteTagMode: () => keynoteTagMode,
+    keynoteTagMode: () => getKeynoteTagMode(),
     regenerate: () => void regenerate(),
     /** Map client mouse position to world XZ on the plan (null when the plan CTM is unavailable). */
     clientToWorld,
@@ -8781,14 +8795,14 @@ try {
     /** Cut plane (absolute metres) the selected plan region cuts at; null when none is selected. */
     selectedPlanRegionCutPlane: (): number | null => {
       if (!planRegionSel || !currentPlan) return null;
-      const viewId = planRegionViewId(currentPlan);
+      const viewId = annoViewId();
       const r = getRegions(viewId).find((x) => x.id === planRegionSel);
       return r && typeof r.cutPlane === "number" ? r.cutPlane : null;
     },
     /** Move the selected plan region's cut plane (metres, absolute). */
     setSelectedPlanRegionCutPlane: (cutPlane: number): boolean => {
       if (!planRegionSel || !currentPlan || !Number.isFinite(cutPlane)) return false;
-      const viewId = planRegionViewId(currentPlan);
+      const viewId = annoViewId();
       const before = regionSnapshot();
       const updated = updateRegion(viewId, planRegionSel, { cutPlane });
       if (!updated) return false;

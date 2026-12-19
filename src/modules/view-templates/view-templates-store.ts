@@ -53,6 +53,8 @@ export interface ViewDefTemplateHooks {
   templateIdForView(viewId: string): string | null;
   /** Clear ViewDef.templateId on every view pointing at a deleted template. */
   clearTemplateId(templateId: string): void;
+  /** The primary view id when this view is a dependent view, else null. */
+  primaryViewIdForView?: (viewId: string) => string | null;
 }
 
 let viewDefHooks: ViewDefTemplateHooks | null = null;
@@ -415,6 +417,24 @@ class ViewTemplatesStore {
 
   // ---------- View bindings ----------
 
+  /**
+   * The view whose binding actually governs `viewId`: itself, except a
+   * dependent view with no binding of its own, which inherits its
+   * primary's binding (Batch 2 Wave 3 — resolved, never copied). A VG
+   * or template write on the dependent creates its own binding and ends
+   * the inheritance. Renderers that can import the views store resolve
+   * the same rule via vgSourceViewId; this hook keeps every other
+   * caller (VG dialog, palette) consistent once ./assign is loaded.
+   */
+  resolveBindingViewId(viewId: string): string {
+    if (this.bindings.has(viewId)) return viewId;
+    try {
+      const primary = viewDefHooks?.primaryViewIdForView?.(viewId);
+      if (primary && primary !== viewId) return primary;
+    } catch { /* hooks unavailable: standalone binding store */ }
+    return viewId;
+  }
+
   getViewBinding(viewId: string): {
     templateId: string | null;
     localVg: VisibilityGraphicsState | null;
@@ -445,8 +465,15 @@ class ViewTemplatesStore {
     viewId: string,
     fallbackTemplateId?: string | null,
   ): string | null {
-    const b = this.bindings.get(viewId);
+    const bindingViewId = this.resolveBindingViewId(viewId);
+    const b = this.bindings.get(bindingViewId);
     if (b) return b.templateId;
+    if (bindingViewId !== viewId) {
+      // Inherited binding with no record yet: the primary's ViewDef
+      // templateId is the fallback, not the dependent's (it has none).
+      try { return viewDefHooks?.templateIdForView(bindingViewId) ?? null; }
+      catch { return null; }
+    }
     if (fallbackTemplateId !== undefined) return fallbackTemplateId;
     try { return viewDefHooks?.templateIdForView(viewId) ?? null; }
     catch { return null; }
@@ -531,7 +558,7 @@ class ViewTemplatesStore {
    * explicit null from unassigning — always wins over the fallback.
    */
   getEffectiveVg(viewId: string, fallbackTemplateId?: string | null): VisibilityGraphicsState {
-    const b = this.bindings.get(viewId);
+    const b = this.bindings.get(this.resolveBindingViewId(viewId));
     const tmpl = this.getAssignedTemplate(viewId, fallbackTemplateId);
     return resolveTemplateVg(tmpl, b?.localVg ?? null);
   }

@@ -161,6 +161,8 @@ import {
   removeEdit, focusEdit, toggleFragEditPanel, isFragEditPanelVisible,
 } from "../features/frag-edit";
 import { toggleBimObjectStudio, isBimObjectStudioVisible } from "../features/bim-object-studio";
+import { createDependentView, getView } from "../modules/views/store";
+import { resolveActiveViewId } from "../modules/view-templates/assign";
 import { gizmo as _gizmoForEdit } from "../features/gizmo";
 import {
   openAnalyzeBuildingDialog, openFrameSolverDialog, openSteelCheckDialog, openRcBeamDialog,
@@ -2107,10 +2109,13 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       sep(),
       b("clear", "Clear", safe(() => {
         const pv = (ctx.features as any).planView;
+        // In the plan workspace this clears only the plan on screen's
+        // annotations (other views keep theirs); the workspace footer
+        // reports the count. Outside it, it clears measures.
         if (pv?.isVisible?.()) { pv.setTool?.("clear-annotations"); return; }
         try { ctx.features.measure?.clear?.(); } catch { /* */ }
-        toast("Annotations / measures cleared", "info");
-      }, "Clear")),
+        toast("Measures cleared", "info");
+      }, "Clear"), { title: "Clear annotations in this plan view (other views untouched) / clear measures" }),
     ],
   },
 
@@ -2567,8 +2572,22 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         (ctx.features as any).selectionBox?.resetIsolation?.();
       }, "Reset isolation"), { kbd: "^⇧I", title: "Restore all hidden elements — Ctrl+Shift+I" }),
       b("view", "Dependent", safe(() => {
-        toast("Dependent views are not available yet — Duplicate creates an independent copy", "warn");
-      }, "Dependent view"), { title: "Dependent views are not available yet" }),
+        // Dependent of the active stored view (Views panel selection,
+        // else the plan workspace's canonical plan). With neither open
+        // there is no primary to depend on — say where to pick one.
+        const activeId = resolveActiveViewId();
+        const dependent = activeId ? createDependentView(activeId) : null;
+        if (!dependent) {
+          toast("Select a view first — open it in the Views panel or right-click it in the Project Browser and choose Duplicate as Dependent View", "warn");
+          return;
+        }
+        const primary = dependent.primaryViewId ? getView(dependent.primaryViewId) : null;
+        toast(
+          `Created dependent view "${dependent.name}" of "${primary?.name ?? "the active view"}" — shares its annotation and VG, own crop and scale. `
+          + "The plan workspace edits the primary plan; the dependent renders in the Views panel, on sheets and in PDF.",
+          "success",
+        );
+      }, "Dependent view"), { title: "Create a dependent view of the active view (shared annotation and VG, own crop)" }),
       sep(),
       groupLabel("Filters"),
       b("system", "Create Filter", safe(() => openVg("filters"), "Create filter"),

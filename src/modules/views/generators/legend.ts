@@ -16,6 +16,7 @@ import { listSheets } from "../../sheets/sheets";
 import { getAssignments, listKeynotes } from "../../keynotes/types";
 import { keynoteLegendRows, type KeynoteLegendRow } from "../../keynotes/render";
 import { buildKeynoteLegendScene } from "../../keynotes/legend-scene";
+import { annotationSourceViewId } from "../store";
 
 /** The sheet holding this legend view, if it has been placed on one. */
 export function sheetHostingLegend(legendViewId: string): string | null {
@@ -51,7 +52,9 @@ export function keynoteRowsForLegend(view: ViewDef): KeynoteLegendRow[] {
   if (scope === "project") {
     return keynoteLegendRows(getAssignments(null), titles);
   }
-  const viewIds = new Set(sheetScopeViewIds(view.id));
+  // A dependent view on the sheet draws its primary's keynotes, so the
+  // legend scopes to the primary too.
+  const viewIds = new Set(sheetScopeViewIds(view.id).flatMap((id) => [id, annotationSourceViewId(id)]));
   // A keynote with no view applies everywhere, so it belongs on every sheet's
   // legend; one scoped to a view belongs only when that view is on this sheet.
   const inScope = getAssignments(null).filter((a) => a.viewId === null || viewIds.has(a.viewId));

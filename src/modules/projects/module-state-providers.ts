@@ -7,6 +7,7 @@ import { exportGroupsState, importGroupsState } from "../model-groups/types";
 import { exportScopeBoxState, importScopeBoxState } from "../scope-box/scope-box";
 import { exportViewFiltersState, importViewFiltersState } from "../view-filters/view-filters";
 import { exportKeynotesState, importKeynotesState } from "../keynotes/types";
+import { exportMatchlinesState, importMatchlinesState, resetMatchlinesState } from "../matchline/matchline-store";
 import { designOptionsStore } from "../design-options/design-options";
 import { phasesStore } from "../phases/phases";
 import { exportWorksetsState, importWorksetsState } from "../worksets/worksets";
@@ -27,7 +28,7 @@ export function registerProjectModuleStates(): void {
     reset: () => importViewFiltersState(null),
   });
   registerModuleState("keynotes", {
-    serialize: () => { const s = exportKeynotesState(); return s.keynotes.length || s.assignments.length ? s : undefined; },
+    serialize: () => { const s = exportKeynotesState(); return s.keynotes.length || s.assignments.length || s.tagMode !== "number" ? s : undefined; },
     restore: importKeynotesState,
     reset: () => importKeynotesState(null),
   });
@@ -45,6 +46,11 @@ export function registerProjectModuleStates(): void {
     serialize: () => refPlanesStore.exportState(),
     restore: (d) => refPlanesStore.importState(d),
     reset: () => refPlanesStore.importState(null),
+  });
+  registerModuleState("matchlines", {
+    serialize: () => nonEmpty(exportMatchlinesState()),
+    restore: importMatchlinesState,
+    reset: resetMatchlinesState,
   });
   registerModuleState("cropRegions", { serialize: exportCropState, restore: importCropState, reset: () => importCropState(null) });
   registerModuleState("worksets", { serialize: exportWorksetsState, restore: importWorksetsState, reset: () => importWorksetsState(null) });

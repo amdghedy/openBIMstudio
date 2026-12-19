@@ -31,7 +31,8 @@ import { pickReference } from "./hit-test";
 import { assignKeynote } from "../keynotes/types";
 import { getToolKeynote } from "../keynotes/tool-state";
 import { addDimension, addTag, addCallout, nextCalloutLabel, DEFAULT_DIM_STYLES } from "./annotations";
-import { createView, updateView, firstPlanViewId } from "./store";
+import { createView, updateView } from "./store";
+import { planAnnotationSet } from "./plan-annotation-source";
 import type { Dimension, Tag } from "./annotations";
 import type { Reference } from "./references";
 import {
@@ -83,6 +84,14 @@ export interface ToolClickResult {
 export interface ToolClickMods {
   ctrl?: boolean;
   shift?: boolean;
+  /**
+   * Who records a section marker. "caller" = the surface that forwarded
+   * the picks keeps its own record (the plan workspace's callout, the
+   * richer surface), so tools.ts must NOT also write a canonical callout
+   * for the same cut — two records drew the marker twice on sheets.
+   * Default (Views panel): the canonical callout is the only record.
+   */
+  sectionMarkerOwner?: "caller" | "canonical";
 }
 
 /** R5: the modify tools are edit tools, so they share the view-only /
@@ -211,6 +220,14 @@ class ToolStateImpl {
     if (this.active === "select") {
       return this.clickSelect(worldX, worldZ, toleranceWorld, mods);
     }
+    // Annotation writers bind to the view on screen, which the caller
+    // names. An empty id used to be stored verbatim (dims/tags under
+    // viewId "") or silently rebound to the first plan in the store
+    // (keynotes, section markers) — either way the annotation drew on
+    // the wrong plan or on none. Refuse honestly instead.
+    if (!viewId) {
+      return { feedback: "No active plan view — open a plan view first; nothing was placed." };
+    }
 
     // Section cut lines take free points — Revit lets a section run through
     // empty space and be drawn on an empty model. Only dimension and tag
@@ -230,14 +247,16 @@ class ToolStateImpl {
       if (Math.hypot(sx2 - sx1, sz2 - sz1) < 0.5) {
         return { feedback: "Section line is too short - click further away." };
       }
-      // The main plan canvas forwards picks with an empty view id (it is not
-      // the Views panel's preview, which passes its own), so resolve the plan
-      // view the marker belongs to — otherwise the callout would be stored
-      // under "" and never drawn.
-      const markerViewId = viewId || firstPlanViewId();
+      // The marker belongs to the plan on screen — the caller names it
+      // (Views panel: its view; plan workspace: annoViewId()).
+      const markerViewId = viewId;
       // The label comes first: the section view is named after its marker
       // (Revit does the same), and the marker carries the same letter.
-      const label = nextCalloutLabel(markerViewId);
+      // Count the plan workspace's own markers too: they are the record
+      // for cuts drawn there, so the next letter must skip past them.
+      const planMarkers = planAnnotationSet()?.callouts
+        .filter((c) => c.viewId === markerViewId).length ?? 0;
+      const label = nextCalloutLabel(markerViewId, planMarkers);
       const sv = createView("section", `Section ${label}`);
       if (sv.section) {
         sv.section.cutLine = { x1: sx1, z1: sz1, x2: sx2, z2: sz2 };
@@ -246,7 +265,7 @@ class ToolStateImpl {
       // Draw the marker in the plan. Until now the cut line lived only on the
       // section view, so a drawn section left no trace where it was cut
       // (documented limitation: plan-annotations).
-      if (markerViewId) addCallout({
+      if (mods?.sectionMarkerOwner !== "caller") addCallout({
         id: `callout-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         viewId: markerViewId,
         start: [sx1, sz1],
@@ -283,10 +302,11 @@ class ToolStateImpl {
       // sheet legend that lists it is the legend of the sheet this plan is on.
       const code = getToolKeynote();
       if (!code) return { feedback: "Pick a keynote in the Keynotes panel first." };
-      const keynoteViewId = viewId || firstPlanViewId();
+      // Bind to the plan on screen (the caller's view), never the first
+      // plan in the store: the tag must draw where it was placed.
       assignKeynote({
         elementId: ref.elementId,
-        viewId: keynoteViewId,
+        viewId,
         code,
         // 1.5 m up and to the right of the element: clear of the geometry at
         // any plan scale, and close enough that the leader reads as attached.

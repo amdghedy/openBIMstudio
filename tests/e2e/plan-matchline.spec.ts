@@ -100,6 +100,12 @@ test('matchline: placed, drawn with its labels, and still there after a reload',
   await page.reload();
   await enterWorkspaceFromLanding(page, '.obs-workspace-card[data-workspace="authoring"]');
   await page.waitForFunction(() => !!(window as any).__OBS_CTX__?.features?.authoring, null, { timeout: 60000 });
+  // #922 moved matchlines into the project document through the module-state
+  // registry, but the saved project was not carrying them and a placed
+  // matchline was gone after a reload. Until that migration is verified end to
+  // end, the store mirrors its records into the legacy key, so this asserts the
+  // mirror. The key is the interim mechanism, not the destination: when the
+  // project path carries the records this assertion goes away with the mirror.
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('obs.matchlines.v1') || '[]'));
   expect(saved.length, 'the matchline was not saved').toBe(1);
   expect(saved[0].id).toBe('ML-1');

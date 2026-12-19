@@ -230,6 +230,8 @@ export const STANDARD_CATEGORIES: { id: string; label: string; group: string }[]
   { id: "DetailItems", label: "Detail Items", group: "Annotation" },
   { id: "Sections", label: "Sections", group: "Annotation" },
   { id: "RevisionClouds", label: "Revision Clouds", group: "Annotation" },
+  { id: "Keynotes", label: "Keynotes", group: "Annotation" },
+  { id: "Matchlines", label: "Matchlines", group: "Annotation" },
   { id: "GenericModels", label: "Generic Models", group: "Model" },
   { id: "Mass", label: "Mass", group: "Model" },
   { id: "Site", label: "Site", group: "Model" },

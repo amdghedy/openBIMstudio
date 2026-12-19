@@ -49,9 +49,8 @@ const ids = (items) => (items ?? []).map((i) => i.id);
 const byId = (items, id) => (items ?? []).find((i) => i.id === id);
 
 /* ── 2. Leaf nodes: open / rename / duplicate / delete ────────────────── */
-t("view-def, view-saved and sheet nodes get Open / Rename / Duplicate / Delete", () => {
+t("view-saved and sheet nodes get Open / Rename / Duplicate / Delete", () => {
   for (const n of [
-    node("view-def", "viewdef-plan-level-0", "Level 0 Plan", { viewId: "plan-level-0" }),
     node("view-saved", "view-sv1", "Iso Overview", { viewId: "sv1" }),
     node("sheet", "sheet-sh1", "A-101 — Ground Floor Plan", { sheetId: "sh1" }),
   ]) {
@@ -60,15 +59,30 @@ t("view-def, view-saved and sheet nodes get Open / Rename / Duplicate / Delete",
     assert.strictEqual(byId(items, "delete").danger, true, "Delete must be flagged danger");
     assert.strictEqual(byId(items, "open").label, "Open");
     assert.strictEqual(byId(items, "rename").label, "Rename…");
-    // Batch 0c: a stored view's duplicate drops its view-bound annotations,
-    // so its label says so; saved views and sheets keep plain "Duplicate".
-    assert.strictEqual(
-      byId(items, "duplicate").label,
-      n.kind === "view-def" ? "Duplicate view (no annotations)" : "Duplicate",
-    );
+    assert.strictEqual(byId(items, "duplicate").label, "Duplicate");
     assert.strictEqual(byId(items, "delete").label, "Delete");
     assert.ok(!items.some((i) => i.disabled), "no item disabled for a plain leaf");
   }
+});
+
+t("stored views get the three duplicate flavours (Batch 2 Wave 3)", () => {
+  const items = menuItemsForNode(
+    node("view-def", "viewdef-plan-level-0", "Level 0 Plan", { viewId: "plan-level-0" }),
+  );
+  assert.deepStrictEqual(ids(items),
+    ["open", "rename", "duplicate", "duplicate-detailing", "duplicate-dependent", "delete"]);
+  assert.strictEqual(byId(items, "duplicate").label, "Duplicate view");
+  assert.strictEqual(byId(items, "duplicate-detailing").label, "Duplicate with Detailing");
+  assert.strictEqual(byId(items, "duplicate-dependent").label, "Duplicate as Dependent View");
+  assert.strictEqual(byId(items, "delete").danger, true);
+  assert.ok(!items.some((i) => i.disabled), "no item disabled for a plain stored view");
+  // A primary with dependents: Delete disabled with the reason.
+  const primary = menuItemsForNode(
+    node("view-def", "viewdef-p", "P", { viewId: "p", hasDependents: true }),
+  );
+  const del = byId(primary, "delete");
+  assert.strictEqual(del.disabled, true);
+  assert.ok(/dependent/.test(del.disabledReason ?? ""), "reason names the dependents");
 });
 
 t("family, family-type, group and phase nodes get Open / Rename / Duplicate / Delete", () => {

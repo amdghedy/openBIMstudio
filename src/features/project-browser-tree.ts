@@ -65,8 +65,10 @@ export interface ProjectBrowserTreeInput {
   families: { id: string; name: string; builtIn?: boolean; types: { id: string; name: string }[] }[];
   groups: { id: string; name: string }[];
   phases: { id: string; name: string; elementCount: number }[];
-  /** Stored views from the views module (ViewDef kind + name). */
-  views: { id: string; kind: string; name: string }[];
+  /** Stored views from the views module (ViewDef kind + name).
+   *  `primaryViewId` marks a dependent view: it nests under its primary
+   *  in the tree (Batch 2 Wave 3) instead of listing as a peer. */
+  views: { id: string; kind: string; name: string; primaryViewId?: string | null }[];
 }
 
 /** Root node ids in Revit order. */
@@ -126,21 +128,57 @@ export const NON_CREATABLE_VIEW_KINDS: readonly string[] = [
 
 const MAX_MATERIALS = 40;
 
-function viewDefNode(v: { id: string; name: string }): ProjectBrowserNode {
+type TreeView = ProjectBrowserTreeInput["views"][number];
+
+function viewDefNode(v: TreeView, hasDependents = false): ProjectBrowserNode {
   return {
     id: `viewdef-${v.id}`,
     kind: "view-def",
     label: v.name,
-    icon: "👁",
-    meta: { viewId: v.id },
+    icon: v.primaryViewId ? "⧉" : "👁",
+    meta: {
+      viewId: v.id,
+      ...(v.primaryViewId ? { primaryViewId: v.primaryViewId, dependent: true } : {}),
+      ...(hasDependents ? { hasDependents: true } : {}),
+    },
   };
 }
 
+/**
+ * Stored views of one kind as tree nodes: independent views at the top
+ * level, each dependent nested under its primary. A dependent whose
+ * primary is not in this list (deleted primary in a restored file, or a
+ * different kind) still lists at the top level with its dependent
+ * marker — never hidden.
+ */
+function viewDefNodes(stored: TreeView[]): ProjectBrowserNode[] {
+  const dependentsByPrimary = new Map<string, TreeView[]>();
+  for (const v of stored) {
+    if (!v.primaryViewId) continue;
+    const list = dependentsByPrimary.get(v.primaryViewId) ?? [];
+    list.push(v);
+    dependentsByPrimary.set(v.primaryViewId, list);
+  }
+  const ids = new Set(stored.map((v) => v.id));
+  const nodes: ProjectBrowserNode[] = [];
+  for (const v of stored) {
+    if (v.primaryViewId && ids.has(v.primaryViewId)) continue; // nested below
+    const dependents = dependentsByPrimary.get(v.id) ?? [];
+    const node = viewDefNode(v, dependents.length > 0);
+    if (dependents.length) {
+      node.children = dependents.map((d) => viewDefNode(d));
+      node.count = dependents.length;
+    }
+    nodes.push(node);
+  }
+  return nodes;
+}
+
 export function buildProjectBrowserTree(input: ProjectBrowserTreeInput): ProjectBrowserNode[] {
-  const byKind = new Map<string, { id: string; name: string }[]>();
+  const byKind = new Map<string, TreeView[]>();
   for (const v of input.views) {
     const list = byKind.get(v.kind) ?? [];
-    list.push({ id: v.id, name: v.name });
+    list.push(v);
     byKind.set(v.kind, list);
   }
 
@@ -150,7 +188,7 @@ export function buildProjectBrowserTree(input: ProjectBrowserTreeInput): Project
     const stored = byKind.get(g.kind) ?? [];
     const children: ProjectBrowserNode[] = [];
     if (g.quickEntry) children.push({ ...g.quickEntry });
-    for (const v of stored) children.push(viewDefNode(v));
+    children.push(...viewDefNodes(stored));
     // No empty groups: render only when the subgroup has something in it.
     if (!children.length) continue;
     viewGroups.push({
@@ -158,7 +196,8 @@ export function buildProjectBrowserTree(input: ProjectBrowserTreeInput): Project
       kind: "view-group",
       label: g.label,
       icon: g.icon,
-      count: children.length,
+      // Dependents nest under their primary but still count as views.
+      count: stored.length + (g.quickEntry ? 1 : 0),
       children,
     });
   }
@@ -193,8 +232,8 @@ export function buildProjectBrowserTree(input: ProjectBrowserTreeInput): Project
   const scheduleNodes: ProjectBrowserNode[] = [
     { id: "sch-open", kind: "schedule", label: "Open Schedules panel", icon: "📋" },
     { id: "sch-cost", kind: "schedule", label: "Cost / QTO", icon: "💰" },
-    ...(byKind.get("schedule") ?? []).map((v) => ({
-      ...viewDefNode(v),
+    ...viewDefNodes(byKind.get("schedule") ?? []).map((n) => ({
+      ...n,
       icon: "📊",
     })),
   ];

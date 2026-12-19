@@ -9,7 +9,7 @@
 import { promptLine, confirmDialog } from "./form-modal";
 import { ctx } from "../core/context";
 import {
-  bootViewsStore, listViews, getView, createView, deleteView, onViewsChange, updateView, ceilingPlanView, bindViewToLevel, reconcilePlanViews,
+  bootViewsStore, listViews, getView, createView, deleteView, dependentsOf, annotationSourceViewId, onViewsChange, updateView, ceilingPlanView, bindViewToLevel, reconcilePlanViews,
 } from "../modules/views/store";
 import { isUnboundLevelView } from "../modules/views/level-binding";
 import { levels as levelsStore } from "../modules/levels/levels";
@@ -26,6 +26,9 @@ import type { ViewDef, ViewKind } from "../modules/views/types";
 import { generatePlanScene } from "../modules/views/generators/plan";
 import { generateSectionScene } from "../modules/views/generators/section";
 import { generateElevationScene } from "../modules/views/generators/elevation";
+import { generateScheduleScene } from "../modules/views/generators/schedule";
+import { generateLegendScene } from "../modules/views/generators/legend";
+import { withAnnotationLayer } from "../modules/views/scene-annotation-merge";
 import { renderSceneToSvg } from "../modules/views/renderers/svg";
 import { emptyScene, paperToWorld, type Scene2D } from "../modules/views/scene";
 import { buildAnnotationLayer } from "../modules/views/annotation-layer";
@@ -147,14 +150,12 @@ export function setupViewsPanel(): void {
   typeSelect.style.cssText =
     "padding:4px 8px;background:#0e1017;border:1px solid #2a2e3a;border-radius:4px;" +
     "color:#e8eaf0;font:11px system-ui;cursor:pointer";
-  // Only kinds with a real generator are creatable here. Detail / drafting /
-  // 3d ViewDefs render emptyScene() on every surface (Views panel, sheets,
-  // PDF, batch plot), so offering them would claim success and produce a
-  // blank view. Existing saved views of those kinds still list and open
-  // (empty state) below; they just cannot be newly created.
-  // Legend is not in this list for a different reason: it does have a
-  // generator (generators/legend.ts) but is created by
-  // ensureKeynoteLegendView for a sheet or project scope, not by hand.
+  // Only kinds creatable here without extra binding are offered. Legend /
+  // schedule views render (below, same generators as sheets) but are
+  // created bound to a keynote legend / saved schedule elsewhere; detail /
+  // drafting / 3d ViewDefs still render emptyScene() on every surface, so
+  // offering them would claim success and produce a blank view. Existing
+  // saved views of those kinds still list and open below.
   const kinds: ViewKind[] = ["plan", "rcp", "section", "elevation"];
   for (const k of kinds) {
     const opt = document.createElement("option");
@@ -446,7 +447,11 @@ function render(): void {
     row.style.cssText =
       "padding:7px 10px;cursor:pointer;border-bottom:1px solid #1a1d27;" +
       (active ? "background:#16233a;color:#38bdf8;" : "color:#cbd5e1;");
-    row.textContent = v.name + "  (" + v.kind + ")";
+    // A dependent shares its primary's annotation/VG (own crop/scale);
+    // say so in the list rather than presenting it as an independent view.
+    row.textContent = v.name + "  (" + v.kind
+      + (v.primaryViewId ? ", dependent of " + (getView(v.primaryViewId)?.name ?? v.primaryViewId) : "")
+      + ")";
     row.onclick = () => { setCurrentView(v.id); void renderCurrent(); render(); };
 
     const del = document.createElement("button");
@@ -457,7 +462,16 @@ function render(): void {
       e.stopPropagation();
       void confirmDialog("Delete view", 'Delete "' + v.name + '"?').then((yes) => {
         if (!yes) return;
-        deleteView(v.id);
+        if (!deleteView(v.id)) {
+          const deps = dependentsOf(v.id);
+          uiAlert(deps.length
+            ? '"' + v.name + '" has ' + deps.length + " dependent view"
+              + (deps.length === 1 ? "" : "s") + " (" + deps.map((d) => d.name).join(", ")
+              + ") sharing its annotation — delete those first."
+            : '"' + v.name + '" could not be deleted.');
+          render();
+          return;
+        }
         if (currentViewId === v.id) setCurrentView(null);
         render();
       });
@@ -506,10 +520,17 @@ async function renderCurrentOnce(): Promise<void> {
   if (view.kind === "plan" || view.kind === "rcp") scene = await generatePlanScene(view);
   else if (view.kind === "section") scene = await generateSectionScene(view);
   else if (view.kind === "elevation") scene = await generateElevationScene(view);
+  // Same dispatch as sheets/PDF/batch: a legend or schedule view opened
+  // here shows its table, not a blank scene.
+  else if (view.kind === "schedule") scene = await generateScheduleScene(view);
+  else if (view.kind === "legend") scene = await generateLegendScene(view);
   else scene = emptyScene();
 
   const annotation = buildAnnotationLayer(view.id, view.scale, undefined, { fallbackTemplateId: view.templateId ?? null });
-  scene.layers.annotation = annotation.entities;
+  // Merge, never overwrite: the plan generator puts grid bubbles and
+  // matchlines on the annotation layer; assigning the annotation layer
+  // over it discarded them here while sheets kept them.
+  scene = withAnnotationLayer(scene, annotation.entities, annotation.detailEntities);
 
   canvasHost.innerHTML = "";
   // A level-scoped view whose level id does not resolve (every ceiling plan
@@ -567,7 +588,10 @@ async function renderCurrentOnce(): Promise<void> {
     const worldTol = (vb.width / rect.width) * 8;
     // R5: toolState.click is async (array/offset prompt mid-tool) and
     // takes the modifier keys for select-mode multi-select.
-    const result = await toolState.click(worldX, worldZ, view.id, view.scale, worldTol, view.kind, {
+    // Dependent view: annotation placed here binds to the primary (the
+    // shared record set the layer reads), not to the dependent's own id
+    // where nothing would ever draw it.
+    const result = await toolState.click(worldX, worldZ, annotationSourceViewId(view.id), view.scale, worldTol, view.kind, {
       ctrl: ev.ctrlKey || ev.metaKey,
       shift: ev.shiftKey,
     });

@@ -48,6 +48,11 @@ function mirrorEntity(e: SceneEntity): SceneEntity {
   }
 }
 
+/** Mirror a bare entity list (the annotation layer of an RCP view). */
+export function mirrorEntities(entities: readonly SceneEntity[]): SceneEntity[] {
+  return entities.map(mirrorEntity);
+}
+
 function mirrorLayer(layer: SceneLayer): SceneLayer {
   return {
     cut: layer.cut.map(mirrorEntity),
@@ -55,6 +60,7 @@ function mirrorLayer(layer: SceneLayer): SceneLayer {
     overhead: layer.overhead.map(mirrorEntity),
     below: layer.below.map(mirrorEntity),
     grid: layer.grid.map(mirrorEntity),
+    detail: (layer.detail ?? []).map(mirrorEntity),
     annotation: layer.annotation.map(mirrorEntity),
     symbols: layer.symbols.map(mirrorEntity),
   };

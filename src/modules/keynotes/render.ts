@@ -11,6 +11,8 @@
  * turn this into SVG, so the two surfaces cannot disagree about where a tag
  * sits or what it says.
  */
+import type { SceneEntity } from "../views/scene";
+import { paperToWorld } from "../views/scene";
 
 export type KeynoteTagMode = "number" | "code";
 
@@ -143,4 +145,81 @@ export function keynoteTagsFromAssignments(
     });
   }
   return out.sort((x, y) => x.number - y.number);
+}
+
+/**
+ * Where an element sits on the plan, from the element list a surface is
+ * drawing against. Shared by the plan canvas (its authored cache) and
+ * the annotation layer (the layer's elements, which for a linked-IFC
+ * project are the plan frame's synthetic walls): one lookup, so a tag
+ * anchors to the same point on the canvas and on the sheet.
+ */
+export function keynoteAnchorFromElements(
+  elements: readonly any[],
+  elementId: string,
+): [number, number] | null {
+  const el = elements?.find?.((x) => x && String(x.id) === String(elementId));
+  const pr = el?.params;
+  if (!pr) return null;
+  if (Array.isArray(pr.point) && pr.point.length >= 2) return [Number(pr.point[0]), Number(pr.point[1])];
+  if (Array.isArray(pr.start) && Array.isArray(pr.end)) {
+    return [
+      (Number(pr.start[0]) + Number(pr.end[0])) / 2,
+      (Number(pr.start[1]) + Number(pr.end[1])) / 2,
+    ];
+  }
+  if (Array.isArray(pr.polygon) && pr.polygon.length) {
+    const xs = pr.polygon.map((q: any) => Number(q[0]));
+    const zs = pr.polygon.map((q: any) => Number(q[1]));
+    return [
+      xs.reduce((a: number, v: number) => a + v, 0) / xs.length,
+      zs.reduce((a: number, v: number) => a + v, 0) / zs.length,
+    ];
+  }
+  return null;
+}
+
+/** Keynote tag ink: the bubble ring, its leader and the number inside. */
+export const KEYNOTE_TAG_INK = "#111827";
+/** Bubble radius on paper, millimetres — the canvas's paper-sized tag. */
+export const KEYNOTE_BUBBLE_RADIUS_MM = 4;
+
+/**
+ * Keynote tags as Scene2D entities for the annotation layer, identical
+ * to what the plan canvas paints: a white paper-sized bubble, its
+ * leader, and the number (or code) centred inside. `viewScale` is the
+ * view's scale denominator.
+ */
+export function keynoteTagSceneEntities(
+  tags: ReadonlyArray<KeynoteTagInput>,
+  viewScale: number,
+  mode: KeynoteTagMode = "number",
+): SceneEntity[] {
+  const radiusM = paperToWorld(KEYNOTE_BUBBLE_RADIUS_MM, Math.max(1, viewScale));
+  const out: SceneEntity[] = [];
+  for (const tag of keynoteTagGeometry(tags, { mode, radiusM })) {
+    if (tag.leader) {
+      out.push({
+        kind: "line",
+        x1: tag.leader.x1, z1: tag.leader.z1, x2: tag.leader.x2, z2: tag.leader.z2,
+        stroke: { color: KEYNOTE_TAG_INK, widthPt: 0.25, dash: null },
+        source: tag.id,
+      });
+    }
+    out.push({
+      kind: "circle", cx: tag.bubble.cx, cz: tag.bubble.cz, r: tag.bubble.r,
+      stroke: { color: KEYNOTE_TAG_INK, widthPt: 0.25, dash: null },
+      fill: { color: "#ffffff", opacity: 1 },
+      source: tag.id,
+    });
+    out.push({
+      kind: "text", x: tag.bubble.cx, z: tag.bubble.cz, text: tag.label,
+      anchor: "middle",
+      // Canvas parity: the label is 1.15x the bubble radius tall in
+      // number mode, 0.5x in code mode (a code is wider than a number).
+      sizePt: KEYNOTE_BUBBLE_RADIUS_MM * (mode === "code" ? 0.5 : 1.15),
+      rotation: 0, color: KEYNOTE_TAG_INK,
+    });
+  }
+  return out;
 }
