@@ -3669,7 +3669,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           c.save();
           // The clip boundary is stored in world coordinates, so it clips in
           // screen space before the pixel-to-world transform is applied.
-          if (e.clip && e.clip.length > 2) {
+          // Clipping is a property the drawing states: a boundary can be present
+          // with clipping switched off (group 280), and drawing it clipped then
+          // would hide part of a picture the file says is fully visible.
+          if (e.clip && e.clip.length > 2 && (e.clipOn ?? true)) {
             c.beginPath();
             e.clip.forEach((q, i) => { const sp = P(q.x, q.y); i ? c.lineTo(sp.x, sp.y) : c.moveTo(sp.x, sp.y); });
             c.closePath();
