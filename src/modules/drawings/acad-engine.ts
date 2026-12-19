@@ -42,6 +42,7 @@ import { aciToRgb } from "./aci";
 import type { MlineStyle } from "./acad-extra-entities";
 import { convertHelix, convertMesh, convertPolyface, convertPolygonMesh, convertSolidWire } from "./acad-solid-entities";
 import { attachNative } from "./native-curves";
+import { clipBoundaryLoop } from "./dxf-image";
 import { bindDocumentBlocks } from "./block-refs";
 
 type Any = Record<string, any>;
@@ -572,6 +573,17 @@ export function commonOf(e: Any, inh?: BlockInherit): CommonOut {
   return out;
 }
 
+/** True when a clip loop is just the image's own frame, within a pixel. */
+function isFrameLoop(loop: DxfPoint[], ins: DxfPoint, u: DxfPoint, v: DxfPoint, pxW: number, pxH: number): boolean {
+  const corner = (a: number, b: number): DxfPoint => ({
+    x: ins.x + u.x * a + v.x * b,
+    y: ins.y + u.y * a + v.y * b,
+    z: ins.z ?? 0,
+  });
+  const want = [corner(-0.5, -0.5), corner(pxW - 0.5, -0.5), corner(pxW - 0.5, pxH - 0.5), corner(-0.5, pxH - 0.5)];
+  return loop.every((q, i) => Math.abs(q.x - want[i].x) < 1e-6 && Math.abs(q.y - want[i].y) < 1e-6);
+}
+
 function textAlign(h: number, v: number, alignPoint?: DxfPoint) {
   const align = h === 1 || h === 4 ? "center" : h === 2 ? "right" : "left";
   const vertical = h === 4 ? "middle" : v === 1 ? "bottom" : v === 2 ? "middle" : v === 3 ? "top" : "baseline";
@@ -742,6 +754,24 @@ function convertEntity(e: Any, cx: Ctx, depth: number, insertLayer: string | nul
       }
       const worldW = Number(e.width ?? 0) > 0 && Math.hypot(u.x, u.y) === 0 ? Number(e.width) : Math.hypot(u.x, u.y) * pxW;
       const worldH = Number(e.height ?? 0) > 0 && Math.hypot(v.x, v.y) === 0 ? Number(e.height) : Math.hypot(v.x, v.y) * pxH;
+      // The clip travels with the reference on the DWG path too: the engine
+      // sends the boundary in pixel coordinates, whether clipping is on and
+      // which side of the boundary survives. Converting it here with the same
+      // rule the DXF reader uses keeps one meaning for both formats.
+      const clipPts: number[][] = Array.isArray(e.clip)
+        ? e.clip.filter((q: unknown) => Array.isArray(q) && q.length >= 2).map((q: number[]) => [Number(q[0]), Number(q[1])])
+        : [];
+      const clipOn = e.clipOn !== false;
+      const clipInside = e.clipInside !== false;
+      const clipType = Number(e.clipType ?? 1);
+      const clipLoop = clipPts.length
+        ? clipBoundaryLoop(pos, u, v, pxW, pxH, clipType, clipPts.map((q) => q[0]), clipPts.map((q) => q[1]))
+        : null;
+      // A boundary that is just the frame is not a crop: attaching it would
+      // make every DWG image look clipped and hide the picture behind a clip
+      // the user never authored.
+      const frameOnly = clipLoop != null && clipLoop.length === 4 && isFrameLoop(clipLoop, pos, u, v, pxW, pxH);
+      const carryClip = clipLoop != null && clipLoop.length > 2 && (clipOn || !frameOnly);
       const img: DxfEntity = {
         ...c,
         type: "IMAGE",
@@ -752,6 +782,7 @@ function convertEntity(e: Any, cx: Ctx, depth: number, insertLayer: string | nul
         worldW,
         worldH,
         ...(typeof e.file === "string" && e.file ? { file: e.file } : {}),
+        ...(carryClip ? { clip: clipLoop!, clipOn, clipInside } : {}),
       };
       return [img];
     }
