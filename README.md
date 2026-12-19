@@ -16,7 +16,6 @@
 [![IFC](https://img.shields.io/badge/IFC-2x3%20%7C%204-3b82f6.svg)](#-interoperability)
 [![Runs in](https://img.shields.io/badge/runs%20in-browser-success.svg)](https://github.com/amdghedy/openBIMstudio#quick-start)
 [![CI](https://github.com/amdghedy/openBIMstudio/actions/workflows/unit-tests.yml/badge.svg)](https://github.com/amdghedy/openBIMstudio/actions/workflows/unit-tests.yml)
-[![BIM validation](https://github.com/amdghedy/openBIMstudio/actions/workflows/native-bim-validation.yml/badge.svg)](https://github.com/amdghedy/openBIMstudio/actions/workflows/native-bim-validation.yml)
 
 **Local-first · Zero install · Open standards · IFC · FRAG · BCF · IDS · PDF · drawing · AI-ready**
 
@@ -42,7 +41,7 @@
   <img src="https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript">
   <img src="https://img.shields.io/badge/Vite-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite">
   <img src="https://img.shields.io/badge/MUI-007FFF?style=flat-square&logo=mui&logoColor=white" alt="MUI">
-  <img src="https://img.shields.io/badge/LibreDWG-WASM-2D7D9A?style=flat-square" alt="LibreDWG">
+  <img src="https://img.shields.io/badge/acadrust-WASM-2D7D9A?style=flat-square" alt="acadrust DWG engine">
   <img src="https://img.shields.io/badge/Yjs-CRDT-4B7BE5?style=flat-square" alt="Yjs">
 </p>
 
@@ -68,6 +67,18 @@ One install (none, actually — it's your browser). One license (MIT — yours).
 
 > **Status:** OpenBIMStudio is under active development and maturity varies by feature. Each capability is rated *verified*, *limited*, *experimental*, *planned* or *unavailable*, with its known limitations, in the app under **User Interface -> Feature Status** (source: `src/features/feature-maturity.ts`). See also [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) for file-format support, [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the code is organised, and the [Master Tool Catalogue](documentation/MASTER_TOOL_CATALOG.md).
 >
+### Feature maturity at a glance
+
+Counts come from `src/features/feature-maturity.ts` (66 entries at the time of writing; the drift test `tests/feature-registry.test.cjs` keeps the registry and docs in step):
+
+| Level | Entries | Meaning |
+|---|---|---|
+| verified | 9 | Implemented and checked end to end: authoring tools, modify engine, solid kernel, vertical openings, ViewCube navigation, encrypted projects, browser E2E chain, web security |
+| limited | 42 | Works with documented boundaries, e.g. IFC, DXF, DWG import/export, BCF 2.1, IDS, sheets/PDF, schedules/cost, clash detection, collaboration, plugins |
+| experimental | 15 | Present, not for production data, e.g. most parametric-family depth, RVT view-only, GIS site context, 4D/5D schedule import, views to CAD |
+
+No exchange format has been opened and verified in Revit, AutoCAD, BricsCAD or ZWCAD yet, and IFC round-trip fidelity has not been measured against an external corpus. Details and per-format boundaries: [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). Known engine gaps: [docs/COMMERCIAL-READINESS.md](docs/COMMERCIAL-READINESS.md).
+
 > Not decodable in a browser: LAZ, E57, RCP/RCS, RWCX and FLS point clouds (export to LAS first); Native DWG export from the drawing editor is experimental and uses a local MPL-2.0 acadrust WASM writer; unsupported content is rejected rather than silently dropped.
 
 ---
@@ -79,7 +90,7 @@ One install (none, actually — it's your browser). One license (MIT — yours).
 | 💰 **Free, forever** | MIT license. No seats, no subscriptions, no paywalled features. An integrated BIM workflow built around open standards. |
 | 🌐 **Zero install** | The whole platform runs in the browser tab you already have open. Clone it for local use — no drivers, no licensing daemons, no installers. |
 | 🔐 **Local-first & private** | Models stay on your machine by default. Cloud AI and collaboration are **opt-in and self-configured** — bring your own keys, point at your own server. |
-| 🏗️ **Authoring to delivery in one app** | Walls to rebar, clash to BCF, views to sheets to PDF, quantities to cost, phasing to 4D. No stitching together five tools. |
+| 🏗️ **Authoring to delivery in one app** | Walls to rebar, clash to BCF, views to sheets to PDF, quantities to cost, phasing to 4D, in one app. Depth varies by area (see [Feature maturity at a glance](#feature-maturity-at-a-glance)); for issued deliverables, check the limits first. |
 | 🔓 **Open standards, no lock-in** | IFC 2x3/4, BCF, IDS, DXF, CSV, PDF. Your data is never hostage to a vendor. |
 | 🤖 **Automate & extend** | Event-driven automation rules, an AI assistant (bring your own provider key), a plugin SDK with capability gating, and a sample plugin marketplace. |
 | ✅ **Evidence-based engineering** | 117 focused test suites run in CI on every push, a public per-tool maturity catalogue, and documented known limitations. |
@@ -327,7 +338,7 @@ While a drawing tab is active, the drawing editor owns Ctrl+Shift+C and Ctrl+Shi
 
 Notes:
 
-- OFFSET works on lines, circles, arcs and polylines with **curve-aware joins** — corners are extended/trimmed by exact intersection (desktop drafting software's offset-with-trim), shallow-angle spikes clamp to the classic 4× mitre, and a closed loop whose inset would collapse past its centroid is refused with "cannot offset that", exactly like native drawing editor. Hatch boundaries offset with their polyline.
+- OFFSET works on lines, circles, arcs and polylines with **curve-aware joins** — corners are extended/trimmed by exact intersection (the same offset-with-trim behaviour desktop CAD users expect), shallow-angle spikes clamp to the classic 4× mitre, and a closed loop whose inset would collapse past its centroid is refused with "cannot offset that", as desktop CAD does. Hatch boundaries offset with their polyline.
 - MIRROR keeps text readable (MIRRTEXT=0 behaviour) and handles arc sweep correctly.
 - The Modify engine reuses the drawing undo stack, so `U` / Ctrl+Z reverts each operation in one step, and `REDO` / Ctrl+Y reapplies it.
 
@@ -337,22 +348,22 @@ Functions absorbed from the OpenCADStudio project (github.com/HakanSeven12/OpenC
 
 | Feature | Entry | What it does |
 |---------|-------|--------------|
-| Embedded DWG preview | open any DWG | The drawing's native thumbnail (extracted from the DWG preview container at byte 0x0D) is shown instantly while the full parse runs — big drawings open like native drawing editor. Also listed in the Info dialog. Ported from the MIT/Apache-2.0 `dwg-thumbnailer` crate. |
+| Embedded DWG preview | open any DWG | The drawing's native thumbnail (extracted from the DWG preview container at byte 0x0D) is shown instantly while the full parse runs — big drawings show a preview while they load. Also listed in the Info dialog. Ported from the MIT/Apache-2.0 `dwg-thumbnailer` crate. |
 | CTB / STB plot styles | PLOT › Load CTB / STB… | Load a real standard plot style table; the plot maps every entity through it — forced pen colours, grayscale policy, screen (ink) levels and pen lineweights. Validated against ezdxf-generated fixtures. |
-| BAK / SV$ recovery | open / drop a `.bak` or `.sv$` file | drawing backup and autosave files open like native drawing editor, with a "recovered from backup" note in the command line. |
+| BAK / SV$ recovery | open / drop a `.bak` or `.sv$` file | drawing backup and autosave files open as normal drawings, with a "recovered from backup" note in the command line. |
 | LandXML CgPoints | drop a `.xml`, or `LANDXMLIN` | Survey points import as POINT entities with name labels on a "LandXML Points" layer (north → drawing Y, east → drawing X). |
 | Entity data extract | `DATAEXTRACT`, or App menu › Export Entity Data (CSV) | Every entity's handle, type, layer, colour, linetype, lineweight, text and anchor point exports to a CSV file. |
-| RAY / XLINE construction lines | open any DWG/DXF | Infinite construction lines read from the file and drawn edge-to-edge like native drawing editor (clipped to the view, linetype dashes and layer colours kept, pickable everywhere along the line, they never affect ZOOM Extents), moved/copied/mirrored/rotated by their anchor and written back on DXF save. |
+| RAY / XLINE construction lines | open any DWG/DXF | Infinite construction lines read from the file and drawn edge-to-edge as in desktop CAD (clipped to the view, linetype dashes and layer colours kept, pickable everywhere along the line, they never affect ZOOM Extents), moved/copied/mirrored/rotated by their anchor and written back on DXF save. |
 
 ### Hatching that works like production CAD — HATCH 2.0
 
 The Drawing Editor hatches like a production tool now, not just solid fills:
 
 - **Pick-point boundary detection (BHATCH-style).** `HATCH`, click anywhere inside a fully enclosed area and the boundary is found for you — the smallest closed object that contains the point first (polyline, circle, …), and when the region is only *formed* by open entities (four loose wall lines, a crossing partition), the crossings are split into atomic edges and the face containing your point is traced through them. The detected outline becomes the hatch boundary. `BOUNDARY` / `BPOLY` does the same detection and creates just the closed polyline, no fill.
-- **13 ANSI/ISO-style patterns with real DXF definitions.** SOLID plus ANSI31–ANSI38, NET, CROSS, DOTS and EARTH — each defined as real pattern-line families (angle, base, offset, dash motif, exactly the DXF HATCH pattern codes), so authored hatches export as genuine patterned HATCH entities and keep their look in native CAD. Scale and angle follow the hatch itself (group 41 / 52 semantics).
+- **13 ANSI/ISO-style patterns with real DXF definitions.** SOLID plus ANSI31–ANSI38, NET, CROSS, DOTS and EARTH — each defined as real pattern-line families (angle, base, offset, dash motif, exactly the DXF HATCH pattern codes), so authored hatches export as genuine patterned HATCH entities and keep their look when opened in other CAD tools (not yet verified in AutoCAD). Scale and angle follow the hatch itself (group 41 / 52 semantics).
 - **Hatch & Boundaries panel.** `HATCH` (or Home › Draw II › Hatch Panel) opens a pattern gallery whose tile previews are drawn by the same segment generator the drawing uses, with scale/angle fields, *Pick inside an area*, *Boundary only*, *Edit hatch* and *Remove hatch* actions. Settings persist per browser.
 - **Hatches pick on their fill.** Clicking inside an empty hatch area now selects the hatch (a line under the cursor still wins) — no more hunting for an invisible boundary edge. `HATCHEDIT` (select a hatch first, or `HATCHEDIT <pattern> [scale] [angle]` / `HATCHEDIT REMOVE`) restyles hatches from the command line — including through the Agent Bridge.
-- **Honest pattern round trip.** Authored and DXF-imported hatches carry their pattern families in pattern space and render with the hatch's own angle/scale; DWG-imported families (already in drawing space) are drawn as-is and export at angle 0 / scale 1 so native CAD never applies the transform twice.
+- **Honest pattern round trip.** Authored and DXF-imported hatches carry their pattern families in pattern space and render with the hatch's own angle/scale; DWG-imported families (already in drawing space) are drawn as-is and export at angle 0 / scale 1 so a CAD reader never applies the transform twice.
 
 Details and limits (islands/holes are filled over in traced regions, text and construction lines never bound a hatch, face tracing caps at 2,500 segments): `docs/HATCHING.md`.
 
@@ -443,7 +454,7 @@ curl -s -X POST http://localhost:4000/api/agent/exec \
 | **BCF** | Coordination issue exchange | Import & export |
 | **IDS** | Information requirements checking | Validation |
 | **DXF** | 2D drawing exchange | Import & export |
-| **DWG** | Drawing import & link (LibreDWG WASM) | Import & link; experimental 2D drawing editor export via local acadrust WASM |
+| **DWG** | Drawing import & link (acadrust WASM engine; the GPL-3.0 LibreDWG reader is an optional plug-in you supply, not shipped) | Import & link; 2D drawing editor export via local acadrust WASM, verified only by read-back (never opened in desktop CAD) |
 | **PDF** | Vector PDF → editable drawing (PDFIN, parsed locally) + drawing sheets issue + PDF underlay | Import (vector) & export & underlay |
 | **CSV** | Schedules, take-off, cost | Import & export |
 | **gbXML** | Energy-related export path | Export (where enabled) |
@@ -493,7 +504,7 @@ Per-version milestone checks for the live gates (`npm run verify:v68`,
 (`node scripts/ci-unit-tests.mjs`); the v50–v67 gates were retired
 2026-11-21 to `scripts/archive/` — see `docs/PROCESS_SURFACE.md`.
 
-**Stack:** React · TypeScript · Vite · Three.js · That Open (web-ifc / Fragments) · MUI · LibreDWG (WASM) · Yjs (optional real-time collaboration)
+**Stack:** React · TypeScript · Vite · Three.js · That Open (web-ifc / Fragments) · MUI · acadrust (WASM, DWG/DXF) · Yjs (optional real-time collaboration)
 
 **Layout:** `src/features` (tools/UI) · `src/modules` (BIM domains — 100+ modules from authoring to 5D) · `src/commands` · `src/workers` · optional `server/` (collaboration & conversion — self-hosted and optional)
 
