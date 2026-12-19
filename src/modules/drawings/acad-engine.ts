@@ -1324,7 +1324,7 @@ export function mapDocument(raw: Any, format: "dwg" | "dxf", opts: { nativeBlock
     // on the tab whichever sheet they are on.
     const estimate = estimateExpandedEntities(all, cx.blocks, claimed);
     if (estimate > BLOCK_EXPANSION_LIMIT) cx.native = true;
-    expansion = { estimate, limit: BLOCK_EXPANSION_LIMIT, kept: cx.native };
+    expansion = { estimate, limit: BLOCK_EXPANSION_LIMIT, kept: cx.native === true };
   }
 
   const entities = convertList(model, cx);
