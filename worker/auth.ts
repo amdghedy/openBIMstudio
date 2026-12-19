@@ -126,7 +126,10 @@ function b64encode(bytes: ArrayBuffer | Uint8Array): string {
   return btoa(bin);
 }
 
-function b64decode(text: string): Uint8Array<ArrayBuffer> {
+function b64decode(text: string): Uint8Array {
+  // Note: `Uint8Array<ArrayBuffer>` needs TS 5.7+; the repo pins TS ^5.6.3,
+  // so keep the plain (non-generic) annotation here. The deriveBits call
+  // site casts to BufferSource instead (see passwordHash).
   const bin = atob(text);
   const out = new Uint8Array(new ArrayBuffer(bin.length));
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
@@ -150,7 +153,7 @@ async function hmacKey(secret: string): Promise<CryptoKey> {
 async function passwordHash(password: string, saltB64: string): Promise<string> {
   const keyMaterial = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", salt: b64decode(saltB64).slice(), iterations: PBKDF2_ITERATIONS, hash: "SHA-256" },
+    { name: "PBKDF2", salt: b64decode(saltB64).slice() as BufferSource, iterations: PBKDF2_ITERATIONS, hash: "SHA-256" },
     keyMaterial,
     256,
   );
