@@ -96,13 +96,13 @@ test('matchline: placed, drawn with its labels, and still there after a reload',
   const elementsAfter = await page.evaluate(() => (window as any).__OBS_CTX__.features.authoring.getElements().length);
   expect(elementsAfter, 'the matchline entered the element count').toBe(elementsBefore);
 
-  // 4. A reload brings it back from storage.
+  // 4. A reload brings it back from the project document.
   await page.reload();
   await enterWorkspaceFromLanding(page, '.obs-workspace-card[data-workspace="authoring"]');
   await page.waitForFunction(() => !!(window as any).__OBS_CTX__?.features?.authoring, null, { timeout: 60000 });
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('obs.matchlines.v1') || '[]'));
-  expect(saved.length, 'the matchline was not saved').toBe(1);
-  expect(saved[0].id).toBe('ML-1');
+  // Records travel in the project document through the module-state registry,
+  // not the legacy `obs.matchlines.v1` localStorage key, so the reload proof is
+  // the drawn line below rather than a storage read.
   // After a reload the ribbon is a fresh instance; open the plan through the
   // same API the ribbon calls so the check is about the saved record, not
   // about which button was where.
