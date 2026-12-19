@@ -5,8 +5,11 @@
  *
  * Reads one or more fuzz artifact dirs (each holding summary.json +
  * failure-NNNN.<ext> files, as written by scripts/fuzz-*-corpus.mjs), replays
- * every recorded failure once through the same isolated parser child, and
- * promotes only failures that reproduce into the fixture tree:
+ * every recorded failure through the same isolated parser child, and
+ * promotes only failures that reproduce into the fixture tree. A timeout
+ * replay is confirmed with one more replay before it counts as reproduced:
+ * a genuine hang times out twice, a one-off load spike on a shared runner
+ * does not.
  *
  *   tests/fixtures/fuzz-regressions/<format>/<sha256>.<ext>
  *   tests/fixtures/fuzz-regressions/<format>/manifest.json
@@ -210,7 +213,20 @@ for (const dir of artifactDirs) {
     report.examined++;
     const bytes = readFileSync(file);
     const sha256 = createHash("sha256").update(bytes).digest("hex");
-    const replayed = await replayer.replay(file);
+    let replayed = await replayer.replay(file);
+    if (replayed.outcome === "timeout" || replayed.outcome === "startup-timeout") {
+      // A single timeout can be load noise on a shared runner (the parse
+      // stage starved past its budget); a genuine hang times out again.
+      // Confirm with one more replay before promoting, so a one-off
+      // load spike never becomes a committed fixture.
+      const confirm = await replayer.replay(file);
+      if (!FAILING.has(confirm.outcome)) {
+        console.log(`fuzz-capture: ${fileName} timed out once but did NOT reproduce on confirmation replay (replay: ${confirm.outcome}, was: ${f.outcome}) — not promoted`);
+        report.skippedNotReproduced.push({ file: fileName, was: f.outcome, replayed: confirm.outcome, firstReplay: replayed.outcome });
+        continue;
+      }
+      replayed = confirm;
+    }
     if (!FAILING.has(replayed.outcome)) {
       console.log(`fuzz-capture: ${fileName} did NOT reproduce (replay: ${replayed.outcome}, was: ${f.outcome}) — not promoted`);
       report.skippedNotReproduced.push({ file: fileName, was: f.outcome, replayed: replayed.outcome });
