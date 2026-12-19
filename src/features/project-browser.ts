@@ -51,7 +51,14 @@ import {
   updateView,
   deleteView as deleteStoredView,
   duplicateView as duplicateStoredView,
+  createDependentView,
+  dependentsOf,
+  getView,
 } from "../modules/views/store";
+import {
+  duplicateViewWithDetailing,
+  detailingSummary,
+} from "../modules/views/duplicate-detailing";
 import type { ViewKind } from "../modules/views/types";
 import {
   buildProjectBrowserTree,
@@ -109,9 +116,11 @@ function buildTree(): BrowserNode[] {
   // bootViewsStore() is idempotent: it seeds the default plan / elevation /
   // section views on first run and re-reads persistence afterwards.
   try { bootViewsStore(); } catch { /* */ }
-  let views: { id: string; kind: string; name: string }[] = [];
+  let views: { id: string; kind: string; name: string; primaryViewId?: string | null }[] = [];
   try {
-    views = listViews().map((v) => ({ id: v.id, kind: v.kind, name: v.name }));
+    views = listViews().map((v) => ({
+      id: v.id, kind: v.kind, name: v.name, primaryViewId: v.primaryViewId ?? null,
+    }));
   } catch { /* */ }
 
   // Family definitions + their types, via the family service installed at
@@ -549,7 +558,7 @@ async function runMenuAction(node: BrowserNode, action: ProjectBrowserMenuAction
           }
           case "view-def": {
             const copy = duplicateStoredView(String(node.meta?.viewId ?? ""));
-            if (copy) notifyBrowser(`Duplicated view as "${copy.name}" (annotations not copied).`);
+            if (copy) notifyBrowser(`Duplicated view as "${copy.name}" — independent copy, annotations not copied (use Duplicate with Detailing for those).`);
             break;
           }
           case "view-saved": {
@@ -591,6 +600,43 @@ async function runMenuAction(node: BrowserNode, action: ProjectBrowserMenuAction
         return;
       }
 
+      case "duplicate-detailing": {
+        if (node.kind !== "view-def") return;
+        const result = duplicateViewWithDetailing(String(node.meta?.viewId ?? ""));
+        if (!result) {
+          notifyBrowser("That view no longer exists — nothing was duplicated.", "warn");
+          return;
+        }
+        const pwNote = result.view.kind === "plan" || result.view.kind === "rcp"
+          ? " The plan workspace edits the level's canonical plan, so edit this copy's annotation via the primary there; it renders in the Views panel, on sheets and in PDF."
+          : "";
+        const pwMissing = result.counts.planWorkspaceAvailable
+          ? ""
+          : " Plan-workspace annotation could not be read, so only stored annotation was cloned.";
+        notifyBrowser(
+          `Duplicated with detailing as "${result.view.name}" — ${detailingSummary(result.counts)}.${pwNote}${pwMissing}`,
+        );
+        render();
+        return;
+      }
+
+      case "duplicate-dependent": {
+        if (node.kind !== "view-def") return;
+        const dependent = createDependentView(String(node.meta?.viewId ?? ""));
+        if (!dependent) {
+          notifyBrowser("That view no longer exists — no dependent was created.", "warn");
+          return;
+        }
+        const primary = dependent.primaryViewId ? getView(dependent.primaryViewId) : null;
+        expanded.add(`viewdef-${dependent.primaryViewId}`);
+        notifyBrowser(
+          `Created dependent view "${dependent.name}" of "${primary?.name ?? node.label}" — it shares the primary's annotation and VG, with its own crop and scale. `
+          + "The plan workspace edits the primary plan, so place detailing there; the dependent renders in the Views panel, on sheets and in PDF.",
+        );
+        render();
+        return;
+      }
+
       case "delete": {
         const ok = await confirmDialog(`Delete ${node.label}?`, `Delete "${node.label}"?`);
         if (!ok) return;
@@ -598,9 +644,20 @@ async function runMenuAction(node: BrowserNode, action: ProjectBrowserMenuAction
           case "sheet":
             deleteSheet(String(node.meta?.sheetId ?? ""));
             break;
-          case "view-def":
-            deleteStoredView(String(node.meta?.viewId ?? ""));
+          case "view-def": {
+            const viewId = String(node.meta?.viewId ?? "");
+            if (!deleteStoredView(viewId)) {
+              const deps = dependentsOf(viewId);
+              notifyBrowser(
+                deps.length
+                  ? `"${node.label}" has ${deps.length} dependent view${deps.length === 1 ? "" : "s"} (${deps.map((d) => d.name).join(", ")}) sharing its annotation — delete those first.`
+                  : `"${node.label}" could not be deleted.`,
+                "warn",
+              );
+              return;
+            }
             break;
+          }
           case "view-saved":
             deleteSavedView(String(node.meta?.viewId ?? ""));
             break;

@@ -6,9 +6,10 @@
  *  1. Detail / drafting / legend / stored-3d views have no generator and
  *     render empty everywhere, so no creation menu/dropdown offers them;
  *     existing saved views of those kinds still list (and open empty).
- *  2. Project Browser Duplicate of a stored view is labelled
- *     "Duplicate view (no annotations)" — the copy drops view-bound
- *     annotations.
+ *  2. Project Browser Duplicate of a stored view: since Batch 2 Wave 3
+ *     the menu offers all three flavours (plain / with detailing /
+ *     dependent) and the plain-duplicate toast still says annotations
+ *     were not copied.
  *  3. VG Detail Level is disabled (no renderer reads it); category
  *     Transparent is labelled 3D-only, and the resolver carries it.
  *  4. Batch Plot seeds identity from the current project, invents none in
@@ -136,9 +137,11 @@ t("Project Browser create action itself refuses empty kinds (defence in depth)",
 });
 
 /* ── 2. Duplicate label ───────────────────────────────────────────────── */
-t("stored-view Duplicate is labelled '(no annotations)'; other leaves stay plain", () => {
+t("stored-view Duplicate flavours are labelled for what they copy; other leaves stay plain", () => {
   const viewItems = menuItemsForNode(node("view-def", "viewdef-p1", "Level 0 Plan", { viewId: "p1" }));
-  assert.strictEqual(viewItems.find((i) => i.id === "duplicate").label, "Duplicate view (no annotations)");
+  assert.strictEqual(viewItems.find((i) => i.id === "duplicate").label, "Duplicate view");
+  assert.strictEqual(viewItems.find((i) => i.id === "duplicate-detailing").label, "Duplicate with Detailing");
+  assert.strictEqual(viewItems.find((i) => i.id === "duplicate-dependent").label, "Duplicate as Dependent View");
   const sheetItems = menuItemsForNode(node("sheet", "sheet-s1", "A-101", { sheetId: "s1" }));
   assert.strictEqual(sheetItems.find((i) => i.id === "duplicate").label, "Duplicate");
   const src = read("src/features/project-browser.ts");

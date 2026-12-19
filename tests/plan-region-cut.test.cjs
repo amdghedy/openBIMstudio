@@ -104,7 +104,7 @@ console.log("plan regions (local cut plane)");
     clearRegions();
     regions.addRegion({
       viewId: "view-plan-region-test", type: "plan-region", cutPlane: 0.3,
-      boundary: [[-1, 1], [5, 1], [5, -1], [-1, -1]], // y = -worldZ, so z from -1 to 1 around the wall
+      boundary: [[-1, -1], [5, -1], [5, 1], [-1, 1]], // [x, z]: z from -1 to 1 around the wall
       lineWeightMm: 0.35, lineColor: "#7c3aed",
     });
     const scene = await gen.generatePlanScene(viewDef());
@@ -121,7 +121,7 @@ console.log("plan regions (local cut plane)");
     clearRegions();
     regions.addRegion({
       viewId: "view-plan-region-test", type: "plan-region", cutPlane: 2.0,
-      boundary: [[-1, -5], [5, -5], [5, -7], [-1, -7]], // y = -worldZ, so z from 5 to 7 around the high wall
+      boundary: [[-1, 5], [5, 5], [5, 7], [-1, 7]], // [x, z]: z from 5 to 7 around the high wall
       lineWeightMm: 0.35, lineColor: "#7c3aed",
     });
     const scene = await gen.generatePlanScene(viewDef());

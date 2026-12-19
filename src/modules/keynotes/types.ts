@@ -11,8 +11,8 @@
  *   - Assigning keynotes to elements by element ID (records only)
  *   - Exporting a keynote legend / CSV (sorted list of used keynotes)
  *
- * It does not draw keynote tags: no view, sheet or PDF renders an
- * assignment yet, so a keynote is data + legend, not an annotation.
+ * Drawing lives in ./render.ts (pure geometry) and reaches the plan
+ * canvas, Views panel, sheet and PDF through the annotation layer.
  */
 
 import { notifyModuleStateChanged } from "../projects/module-state";
@@ -62,16 +62,33 @@ export interface KeynoteAssignment {
 const keynoteMap = new Map<string, Keynote>();
 const assignments: KeynoteAssignment[] = [];
 
+/**
+ * How tags read: the tag number (default) or the keynote code. This used
+ * to be plan-canvas-local state, so the sheet could not draw the same
+ * tag the canvas drew; it lives with the assignments now and travels in
+ * the project document with them.
+ */
+export type KeynoteTagMode = "number" | "code";
+let tagMode: KeynoteTagMode = "number";
+export function getKeynoteTagMode(): KeynoteTagMode { return tagMode; }
+export function setKeynoteTagMode(mode: KeynoteTagMode): void {
+  const next = mode === "code" ? "code" : "number";
+  if (next === tagMode) return;
+  tagMode = next;
+  notifyModuleStateChanged();
+}
+
 /** Snapshot for the project document (loaded keynote list + assignments). */
-export function exportKeynotesState(): { keynotes: Keynote[]; assignments: KeynoteAssignment[] } {
-  return JSON.parse(JSON.stringify({ keynotes: [...keynoteMap.values()], assignments }));
+export function exportKeynotesState(): { keynotes: Keynote[]; assignments: KeynoteAssignment[]; tagMode: KeynoteTagMode } {
+  return JSON.parse(JSON.stringify({ keynotes: [...keynoteMap.values()], assignments, tagMode }));
 }
 
 /** Replace the keynote list and assignments from a saved snapshot (invalid entries are skipped). */
 export function importKeynotesState(data: unknown): void {
   keynoteMap.clear();
   assignments.length = 0;
-  const d = data as { keynotes?: unknown; assignments?: unknown } | null;
+  const d = data as { keynotes?: unknown; assignments?: unknown; tagMode?: unknown } | null;
+  tagMode = d?.tagMode === "code" ? "code" : "number";
   if (!d || typeof d !== "object") return;
   for (const raw of Array.isArray(d.keynotes) ? d.keynotes : []) {
     const k = raw as Partial<Keynote> | null;

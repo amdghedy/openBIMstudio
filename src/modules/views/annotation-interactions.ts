@@ -36,6 +36,7 @@ import {
 import { resolveDimension } from "./dimension-engine";
 import { resolveTag } from "./tag-engine";
 import type { ViewDef } from "./types";
+import { annotationSourceViewId } from "./store";
 import { paperToWorld, type SceneEntity } from "./scene";
 
 const HIT_TOLERANCE_PX = 8;
@@ -74,22 +75,26 @@ function aabbOfEntities(entities: SceneEntity[]): AnnotationBounds | null {
 }
 
 function resolveAll(view: ViewDef): ResolvedEntity[] {
+  // Dependent view: the records live on the primary, and the ref names
+  // the primary so a drag/delete here edits the shared record (which is
+  // what sharing means), instead of hit-testing an empty store.
+  const sourceId = annotationSourceViewId(view.id);
   const elements = getElements();
   // Datum context for dimension/tag references (references.ts).
   const refCtx = { grids: getGrids(), levels: getLevels() };
   const out: ResolvedEntity[] = [];
-  for (const d of getDimensions(view.id)) {
+  for (const d of getDimensions(sourceId)) {
     const r = resolveDimension(d, elements, view.scale, refCtx);
     // Invalid (lost element): no entities, no position to hit or draw.
-    if (r.valid) out.push({ ref: { kind: "dimension", id: d.id, viewId: view.id }, entities: r.entities });
+    if (r.valid) out.push({ ref: { kind: "dimension", id: d.id, viewId: sourceId }, entities: r.entities });
   }
-  for (const t of getTags(view.id)) {
+  for (const t of getTags(sourceId)) {
     const r = resolveTag(t, elements, view.scale, refCtx);
-    if (r.valid) out.push({ ref: { kind: "tag", id: t.id, viewId: view.id }, entities: r.entities });
+    if (r.valid) out.push({ ref: { kind: "tag", id: t.id, viewId: sourceId }, entities: r.entities });
   }
-  for (const n of getNotes(view.id)) {
+  for (const n of getNotes(sourceId)) {
     out.push({
-      ref: { kind: "note", id: n.id, viewId: view.id },
+      ref: { kind: "note", id: n.id, viewId: sourceId },
       entities: [{
         kind: "text", x: n.x, z: n.z, text: n.text,
         anchor: n.anchor, sizePt: n.sizePt, rotation: n.rotation, color: n.color,

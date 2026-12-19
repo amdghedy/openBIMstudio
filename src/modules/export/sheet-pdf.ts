@@ -85,7 +85,7 @@ async function drawViewportOnPage(
   const tf = computeViewportTransform(vp, sheet, view, base);
   const scaleDenom = tf.scaleDenom;
   const ann = buildAnnotationLayer(vp.viewId, scaleDenom, undefined, { fallbackTemplateId: view.templateId ?? null });
-  const scene: Scene2D = withAnnotationLayer(base, ann.entities);
+  const scene: Scene2D = withAnnotationLayer(base, ann.entities, ann.detailEntities);
   const worldToPt = (tf.widthMm * MM_TO_PT) / Math.max(tf.viewBox.w, 1e-9);
 
   const sceneCx = tf.viewBox.x + tf.viewBox.w / 2;
@@ -298,8 +298,9 @@ export function drawNorthArrow(page: PDFPage, sheet: SheetDef, sizeMm: { w: numb
   });
 }
 
-/** Sheet-level notes (text placed outside viewports) — same source as the SVG composer. */
-function drawSheetAnnotations(page: PDFPage, sheet: SheetDef, regular: PDFFont, plotText: PlotTextRenderer): void {
+/** Sheet-level notes (text placed outside viewports) — same source as the SVG composer.
+ *  Shared with the batch plotter so an issued set carries the notes too. */
+export function drawSheetAnnotations(page: PDFPage, sheet: SheetDef, regular: PDFFont, plotText: PlotTextRenderer): void {
   const sheetHMm = sizeMmH(sheet);
   for (const ann of sheet.annotations ?? []) {
     if (typeof ann.text !== "string" || !ann.text) continue;

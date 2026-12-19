@@ -8,9 +8,13 @@
  * stores that own the data — nothing here is a stub or a "planned" entry.
  *
  * Menu rules (Revit-style):
- * - Named leaves (stored view — Duplicate labelled "(no annotations)",
- *   saved view, sheet, family, family type,
+ * - Named leaves (saved view, sheet, family, family type,
  *   selection set, phase) get Open / Rename / Duplicate / Delete.
+ * - Stored views get the three Revit duplicate flavours (Batch 2
+ *   Wave 3): Duplicate view (independent, no annotation), Duplicate
+ *   with Detailing (independent, annotation cloned), Duplicate as
+ *   Dependent View (shares the primary's annotation and VG). Delete is
+ *   disabled with a reason on a primary that still has dependents.
  * - Built-in families keep Rename and Duplicate but Delete is disabled
  *   with a reason: the family store refuses to remove built-ins.
  * - Single-purpose leaves (the built-in 3D / Floor Plan entries, materials,
@@ -33,6 +37,8 @@ export type ProjectBrowserMenuActionId =
   | "open"
   | "rename"
   | "duplicate"
+  | "duplicate-detailing"
+  | "duplicate-dependent"
   | "delete"
   | "new-view"
   | "save-view"
@@ -77,9 +83,12 @@ function item(
 const OPEN = item("open", "Open", { icon: "↗" });
 const RENAME = item("rename", "Rename…", { icon: "✎" });
 const DUPLICATE = item("duplicate", "Duplicate", { icon: "⧉" });
-// Duplicating a stored view copies the ViewDef only; its view-bound
-// annotations stay with the original, so the label must say so up front.
-const DUPLICATE_VIEW = item("duplicate", "Duplicate view (no annotations)", { icon: "⧉" });
+// The three duplicate flavours for a stored view. Plain duplicate copies
+// the ViewDef + VG binding + scope-box application, no annotation; the
+// other two are labelled for exactly what they do with the detailing.
+const DUPLICATE_VIEW = item("duplicate", "Duplicate view", { icon: "⧉" });
+const DUPLICATE_DETAILING = item("duplicate-detailing", "Duplicate with Detailing", { icon: "⧉" });
+const DUPLICATE_DEPENDENT = item("duplicate-dependent", "Duplicate as Dependent View", { icon: "⧉" });
 const DELETE = item("delete", "Delete", { icon: "🗑", danger: true });
 const EXPAND_ALL = item("expand-all", "Expand All", { icon: "⤢" });
 
@@ -120,8 +129,18 @@ export function menuItemsForNode(
   if (node.id === "grp-empty" || node.id === "link-empty") return null;
 
   switch (node.kind) {
-    case "view-def":
-      return [OPEN, RENAME, DUPLICATE_VIEW, DELETE];
+    case "view-def": {
+      // A primary with dependents cannot be deleted (the store refuses);
+      // show Delete disabled with the reason instead of a live action
+      // that would fail after its confirm dialog.
+      const hasDependents = node.meta?.hasDependents === true;
+      return [
+        OPEN, RENAME, DUPLICATE_VIEW, DUPLICATE_DETAILING, DUPLICATE_DEPENDENT,
+        hasDependents
+          ? { ...DELETE, disabled: true, disabledReason: "Delete its dependent views first — they share this view's annotation" }
+          : DELETE,
+      ];
+    }
     case "view-saved":
     case "sheet":
     case "family-type":

@@ -2,7 +2,7 @@
  * tests/v40-modules.test.cjs
  *
  * Unit tests for v40 modules: ramps, trusses, toposurface, scope-box,
- * view-filters, plan-region, dependent-views, daylighting,
+ * view-filters, plan-region, daylighting,
  * structural-loads-ui, model-checker, generative-design.
  *
  * Compile strategy: write a minimal tsconfig that includes only the pure
@@ -184,7 +184,6 @@ fs.writeFileSync(tsconfigPath, JSON.stringify({
     path.join(repoRoot, "src/modules/view-filters/view-filters.ts"),
     path.join(repoRoot, "src/modules/matchline/matchline.ts"),
     path.join(repoRoot, "src/modules/plan-region/plan-region.ts"),
-    path.join(repoRoot, "src/modules/dependent-views/dependent-views.ts"),
     path.join(repoRoot, "src/modules/model-checker/model-checker.ts"),
     path.join(repoRoot, "src/modules/daylighting/daylighting.ts"),
     path.join(repoRoot, "src/modules/structural-loads-ui/structural-loads-ui.ts"),
@@ -221,7 +220,6 @@ const scopeBox = require(path.join(tmpOut, "modules/scope-box/scope-box.js"));
 const viewFilters = require(path.join(tmpOut, "modules/view-filters/view-filters.js"));
 const matchline = require(path.join(tmpOut, "modules/matchline/matchline.js"));
 const planRegion = require(path.join(tmpOut, "modules/plan-region/plan-region.js"));
-const dependentViews = require(path.join(tmpOut, "modules/dependent-views/dependent-views.js"));
 const modelChecker = require(path.join(tmpOut, "modules/model-checker/model-checker.js"));
 const daylighting = require(path.join(tmpOut, "modules/daylighting/daylighting.js"));
 const structuralLoads = require(path.join(tmpOut, "modules/structural-loads-ui/structural-loads-ui.js"));
@@ -492,24 +490,10 @@ t("resolveCutPlane uses region cut when inside, default when outside", () => {
   assert(planRegion.resolveCutPlane([region], 10, 10, 1.0) === 1.0);
 });
 
-// ─── Dependent Views ───────────────────────────────────────────────────────
-console.log("\nDependent Views:");
-t("create dependent view from primary", () => {
-  dependentViews.resetDependentViews();
-  const dv = dependentViews.createDependentView("primary-1", { name: "Dep 1" });
-  assert(dv.primaryId === "primary-1");
-  const list = dependentViews.listDependents("primary-1");
-  assert(list.length === 1, `expected 1 dependent, got ${list.length}`);
-});
-
-t("update crop region mutates the dependent", () => {
-  dependentViews.resetDependentViews();
-  const dv = dependentViews.createDependentView("primary-1", {});
-  dependentViews.updateCropRegion(dv.id, { minX: 5, maxX: 10 });
-  const updated = dependentViews.getDependentView(dv.id);
-  assert(updated.cropRegion.minX === 5);
-  assert(updated.cropRegion.maxX === 10);
-});
+// Dependent views: the in-memory stub registry was deleted in Batch 2
+// Wave 3 — real dependent views are ViewDefs with primaryViewId sharing
+// the primary's annotation/VG, covered by
+// tests/batch2-wave3-duplicate-dependent.test.cjs.
 
 // ─── Model Checker ─────────────────────────────────────────────────────────
 console.log("\nModel Checker:");
