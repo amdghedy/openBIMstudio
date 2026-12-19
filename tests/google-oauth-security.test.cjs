@@ -105,7 +105,7 @@ const asModule = source => 'data:text/javascript;base64,' + Buffer.from(ts.trans
   const rejected = await worker.fetch(request(realState), env);
   assert.equal(rejected.status, 502);
   assert.equal(upserts, beforeUpsert, 'unverified Google email must never link an account');
-  assert.match(await rejected.text(), /unverified-email/);
+  assert.match(await rejected.text(), /email-not-verified/);
   // Old standard-base64 account records remain usable without rewriting them.
   const records = new Map();
   const storage = { get: async k => records.get(k), put: async (k, v) => records.set(k, v),

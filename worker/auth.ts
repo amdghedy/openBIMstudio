@@ -833,6 +833,6 @@ export async function googleCallback(request: Request, env: AuthEnv): Promise<{ 
   if (!infoRes.ok) throw new Error("userinfo-failed");
     const info = await infoRes.json() as { email?: string; email_verified?: boolean | string; name?: string; sub?: string };
     if (!info.email || !validEmail(info.email)) throw new Error("no-email");
-    if (info.email_verified !== true && info.email_verified !== "true") throw new Error("unverified-email");
+    if (info.email_verified !== true && info.email_verified !== "true") throw new Error("email-not-verified");
   return { email: info.email, name: info.name ?? info.email.split("@")[0], sub: info.sub };
 }
