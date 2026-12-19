@@ -61,11 +61,17 @@ export function viewportScaleText(
 }
 
 export function viewTitleText(
-  vp: Pick<SheetViewport, "title" | "scale">, viewName: string, drawnScaleDenom?: number,
+  vp: Pick<SheetViewport, "title" | "scale" | "detailNumber">,
+  viewName: string, drawnScaleDenom?: number,
 ): string {
   const name = (vp.title || viewName || "View").trim();
   const scale = viewportScaleText(vp.scale, drawnScaleDenom);
-  return scale ? `${name} · ${scale}` : name;
+  // The detail number leads the caption — it is the number the
+  // callout bubble on the parent plan references ("N / SHEETNO").
+  const numbered = typeof vp.detailNumber === "number" && vp.detailNumber > 0
+    ? `${vp.detailNumber} · ${name}`
+    : name;
+  return scale ? `${numbered} · ${scale}` : numbered;
 }
 
 export interface ViewportCaptionLayout {

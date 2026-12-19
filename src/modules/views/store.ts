@@ -13,6 +13,7 @@ import { notifyModuleStateChanged } from "../projects/module-state";
 import { viewTemplatesStore } from "../view-templates/view-templates-store";
 import { levelScopedViewFields, matchLevelForViewName, type LevelRef } from "./level-binding";
 import { scopeBoxesForView, applyToView as applyScopeBoxToView } from "../scope-box/scope-box";
+import { defaultElevationOrigin } from "./elevation-marker";
 
 const STORAGE_KEY = "obs.views.v1";
 
@@ -89,7 +90,11 @@ function seedDefaultViews(): void {
       scale: 100,
       discipline: "COORD",
       crop: null,
-      elevation: { direction: "north", origin: [0, 3, 15], farClip: 60 },
+      // Viewer side for a north-looking view: south of the model.
+      // (Was [0, 3, 15] — the south default — until Batch 3 Wave 2;
+      // stored views with that origin read through the legacy shim
+      // in elevation-marker.ts.)
+      elevation: { direction: "north", origin: defaultElevationOrigin("north"), farClip: 60 },
       createdAt: now,
       updatedAt: now,
     },
@@ -167,12 +172,42 @@ export function vgSourceViewId(viewId: string): string {
   return annotationSourceViewId(viewId);
 }
 
+/**
+ * The colour-scheme field a view renders with (Batch 3 Wave 3),
+ * mirroring VG inheritance: the view's own field (a scheme, or
+ * explicit null = off) wins; a dependent with no field of its own
+ * inherits its primary's, resolved at render time, never copied — so
+ * changing the primary's scheme restyles the dependent. Undefined
+ * means no view in the chain set one: the caller falls back to the
+ * global PlanOptions colour fill.
+ */
+export function resolveViewColorScheme(
+  viewId: string,
+): { schemeId: string } | null | undefined {
+  const view = getView(viewId);
+  if (!view) return undefined;
+  if (view.colorScheme !== undefined) return view.colorScheme;
+  if (!view.primaryViewId) return undefined;
+  return getView(annotationSourceViewId(viewId))?.colorScheme;
+}
+
+/** Detail views cropped from a parent view (Batch 3 Wave 1). */
+export function detailViewsOf(id: string): ViewDef[] {
+  return views.filter((v) => v.kind === "detail" && v.detail?.parentViewId === id);
+}
+
 export function deleteView(id: string): boolean {
   // A primary with dependents cannot be deleted: the dependents draw
   // its annotation and inherit its VG, so deleting it would orphan
   // them. Refuse (callers explain via dependentsOf) rather than
   // silently promoting or cascading.
   if (dependentsOf(id).length) return false;
+  // Same for a detail parent: the detail crops this view's model, so
+  // deleting the parent would leave a detail that can only draw its
+  // "parent missing" notice. Refuse (callers explain via
+  // detailViewsOf); deleting the detail itself stays allowed, and
+  // its callout then reads "detail deleted".
+  if (detailViewsOf(id).length) return false;
   const before = views.length;
   views = views.filter((v) => v.id !== id);
   if (views.length === before) return false;
@@ -224,6 +259,12 @@ export function duplicateView(id: string): ViewDef | null {
     updatedAt: now,
   };
   delete copy.primaryViewId;
+  // The copy is independent, so an inherited colour scheme is
+  // materialised onto it (like the VG binding below): duplicating a
+  // dependent must not silently drop the scheme it was drawing with.
+  const inheritedScheme = resolveViewColorScheme(src.id);
+  if (inheritedScheme !== undefined) copy.colorScheme = inheritedScheme;
+  else delete copy.colorScheme;
   // VG state is read from wherever the source actually renders it from:
   // a dependent's own binding if it has one, else its primary's.
   const vgSrcId = vgSourceViewId(src.id);
@@ -288,6 +329,9 @@ export function createDependentView(id: string): ViewDef | null {
   };
   // No template of its own: the binding is inherited from the primary.
   delete dependent.templateId;
+  // Same for the colour scheme: inherited live from the primary
+  // (resolveViewColorScheme), not copied — a copy would freeze it.
+  delete dependent.colorScheme;
   return addView(dependent);
 }
 
@@ -308,12 +352,18 @@ export function createView(kind: ViewKind, name: string, discipline: Discipline 
     def.section = { cutLine: { x1: -5, z1: 0, x2: 5, z2: 0 }, lookDir: "right", top: 6, bottom: -1, farClip: 30 };
   }
   if (kind === "elevation") {
-    def.elevation = { direction: "south", origin: [0, 3, 15], farClip: 60 };
+    def.elevation = { direction: "south", origin: defaultElevationOrigin("south"), farClip: 60 };
   }
   if (kind === "legend") {
     // A legend lists the keynotes of the sheet it sits on unless it is asked
     // for the whole project, which is what a cover-sheet legend wants.
     def.legend = { scope: "sheet" };
+    // Paper-space table: scene units are mm/1000, so 1:1 prints as drawn.
+    def.scale = 1;
+  }
+  if (kind === "drafting") {
+    // Details are drawn large; 1:20 is the usual drafting scale.
+    def.scale = 20;
   }
   return addView(def);
 }
@@ -324,9 +374,107 @@ export function createView(kind: ViewKind, name: string, discipline: Discipline 
  * scope resolves against the sheet the legend is placed on, not the view.
  */
 export function ensureKeynoteLegendView(scope: "sheet" | "project" = "sheet"): ViewDef {
-  const existing = views.find((v) => v.kind === "legend" && (v.legend?.scope ?? "sheet") === scope);
+  const existing = views.find((v) => v.kind === "legend"
+    && (v.legend?.kind ?? "keynote") === "keynote"
+    && (v.legend?.scope ?? "sheet") === scope);
   if (existing) return existing;
-  return createView("legend", scope === "project" ? "Keynote Legend (project)" : "Keynote Legend");
+  const view = createView("legend", scope === "project" ? "Keynote Legend (project)" : "Keynote Legend");
+  if (scope !== "sheet") updateView(view.id, { legend: { scope, kind: "keynote" } });
+  return getView(view.id) ?? view;
+}
+
+/**
+ * The project's colour-fill legend view (Batch 3 Wave 3), created on
+ * first use like the keynote one. Sheet scope needs no scheme stored:
+ * it resolves the scheme of a plan view on the sheet it sits on, so
+ * one view serves every sheet. Project scope is per scheme.
+ */
+export function ensureColorSchemeLegendView(
+  scope: "sheet" | "project" = "sheet",
+  schemeId?: string,
+): ViewDef {
+  const existing = views.find((v) => v.kind === "legend"
+    && v.legend?.kind === "color-scheme"
+    && (v.legend?.scope ?? "sheet") === scope
+    && (scope !== "project" || v.legend?.schemeId === schemeId));
+  if (existing) return existing;
+  return createColorSchemeLegendView(
+    scope === "project" ? "Color Fill Legend (project)" : "Color Fill Legend",
+    scope,
+    schemeId,
+  );
+}
+
+/** Hand-create a colour-fill legend view: always a NEW uniquified view. */
+export function createColorSchemeLegendView(
+  name = "Color Fill Legend",
+  scope: "sheet" | "project" = "sheet",
+  schemeId?: string,
+): ViewDef {
+  const view = createView("legend", uniqueViewName(name.trim() || "Color Fill Legend"));
+  updateView(view.id, {
+    legend: { scope, kind: "color-scheme", ...(schemeId ? { schemeId } : {}) },
+  });
+  return getView(view.id) ?? view;
+}
+
+/**
+ * Create a detail view cropping a parent plan / ceiling plan
+ * (Batch 3 Wave 1) — the only creation path for kind "detail": a
+ * detail without a parent region is meaningless, so the callout tool
+ * (which knows both) is what creates one, never a bare menu entry.
+ * Returns null, creating nothing, when the parent is missing, is not
+ * plan-like, or the region has no area.
+ */
+export function createDetailView(
+  parentViewId: string,
+  region: { x: number; y: number; w: number; h: number },
+  scale = 20,
+): ViewDef | null {
+  const parent = getView(parentViewId);
+  if (!parent || (parent.kind !== "plan" && parent.kind !== "rcp") || !parent.plan) {
+    return null;
+  }
+  if (![region.x, region.y, region.w, region.h].every(Number.isFinite)
+    || region.w <= 0 || region.h <= 0) {
+    return null;
+  }
+  const now = Date.now();
+  // "Detail 1", "Detail 2", … — the next number no detail carries,
+  // uniquified against every view name so a renamed view cannot clash.
+  let n = views.filter((v) => v.kind === "detail").length + 1;
+  while (views.some((v) => v.name === `Detail ${n}`)) n++;
+  const def: ViewDef = {
+    id: `view-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    kind: "detail",
+    name: `Detail ${n}`,
+    scale: Number.isFinite(scale) && scale > 0 ? scale : 20,
+    discipline: parent.discipline,
+    crop: { ...region },
+    detail: {
+      parentViewId,
+      region: { ...region },
+      zoom: parent.scale > 0 ? parent.scale / (scale > 0 ? scale : 20) : 1,
+    },
+    createdAt: now,
+    updatedAt: now,
+  };
+  return addView(def);
+}
+
+/**
+ * Hand-create a legend view (Batch 3 Wave 1): always a NEW view with
+ * a uniquified name — unlike ensureKeynoteLegendView, which dedupes
+ * for the Annotate button. A project may carry several legends
+ * (sheet-scoped ones for different sheets, a project one for cover).
+ */
+export function createLegendView(
+  name = "Keynote Legend",
+  scope: "sheet" | "project" = "sheet",
+): ViewDef {
+  const view = createView("legend", uniqueViewName(name.trim() || "Keynote Legend"));
+  if (scope !== "sheet") updateView(view.id, { legend: { scope } });
+  return getView(view.id) ?? view;
 }
 
 export interface PlanLevelRef { id: string; name: string; elevation: number }
@@ -494,6 +642,23 @@ export function restoreViews(list: unknown): ViewsRestoreResult {
       && (typeof v.primaryViewId !== "string" || !v.primaryViewId || v.primaryViewId === v.id)) {
       delete v.primaryViewId;
       issues.push(`view ${v.id}: dropped malformed primaryViewId`);
+    }
+    // colorScheme (Batch 3 Wave 3): absent / null / { schemeId } are
+    // the three real states; anything else is dropped to absent (the
+    // global fallback) and reported, never guessed into a scheme.
+    if (v.colorScheme !== undefined && v.colorScheme !== null
+      && (typeof v.colorScheme !== "object"
+        || typeof v.colorScheme.schemeId !== "string" || !v.colorScheme.schemeId)) {
+      delete v.colorScheme;
+      issues.push(`view ${v.id}: dropped malformed colorScheme`);
+    }
+    if (v.legend !== undefined
+      && (typeof v.legend !== "object" || v.legend === null
+        || (v.legend.scope !== "sheet" && v.legend.scope !== "project")
+        || (v.legend.kind !== undefined
+          && v.legend.kind !== "keynote" && v.legend.kind !== "color-scheme"))) {
+      delete v.legend;
+      issues.push(`view ${v.id}: dropped malformed legend config`);
     }
     good.push(v);
   }

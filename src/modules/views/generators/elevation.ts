@@ -8,6 +8,10 @@
  * Documentation truth (Revit parity): hosted doors and windows are drawn on
  * the projected wall face — until now an elevation showed no openings at
  * all, which made it a box diagram rather than a facade drawing.
+ *
+ * Direction is the direction the view looks (north +z, south -z,
+ * east +x, west -x); east/west screen axes were mirrored before
+ * Batch 3 Wave 2. Origin + farClip bound the depth that draws.
  */
 
 import { getElements } from "../../../features/authoring";
@@ -19,25 +23,27 @@ import { applyDetailLevelToScene, applyGraphicOverride, buildVisibilityResolver,
 import {
   hostedOpeningsForWall, elevationOpeningShapes,
 } from "../../drawings/section-elevation-doc";
+import {
+  elevationAxis, elevationForward, resolvedElevationOrigin,
+} from "../elevation-marker";
 
 const OUTLINE: StrokeStyle = { color: "#111827", widthPt: 0.25, dash: null };
 const OPENING: StrokeStyle = { color: "#374151", widthPt: 0.18, dash: null };
-
-function axisForDir(dir: string): [number, number] {
-  switch (dir) {
-    case "north": return [1, 0];
-    case "south": return [-1, 0];
-    case "east":  return [0, 1];
-    case "west":  return [0, -1];
-    default:      return [1, 0];
-  }
-}
 
 export async function generateElevationScene(def: ViewDef): Promise<Scene2D> {
   const scene = emptyScene();
   if (!def.elevation) return scene;
 
-  const axis = axisForDir(def.elevation.direction);
+  // Direction = the direction the view looks; the axis, forward
+  // vector and origin (with its legacy shim) come from
+  // elevation-marker.ts so the marker, the generator and the editor
+  // all read the same semantics. Origin Y is ignored — the
+  // projection is orthographic, the origin only sets where depth
+  // starts measuring from.
+  const axis = elevationAxis(def.elevation.direction);
+  const fwd = elevationForward(def.elevation.direction);
+  const origin = resolvedElevationOrigin(def.elevation);
+  const farClip = def.elevation.farClip;
   // Per-view Visibility/Graphics — see vg-resolve.ts. Default VG = everything visible, nothing halftone.
   const vg = resolveViewVg(def);
   const resolve = buildVisibilityResolver(def, vg);
@@ -56,7 +62,7 @@ export async function generateElevationScene(def: ViewDef): Promise<Scene2D> {
   }
 
   for (const el of elements) {
-    const raw = projectElement(el, axis, hostedByWall);
+    const raw = projectElement(el, axis, fwd, origin, farClip, hostedByWall);
     if (!raw) continue;
     const elVg = resolve(el);
     const shapes = elVg.halftone ? halftoneEntities(applyGraphicOverride(raw, elVg)) : applyGraphicOverride(raw, elVg);
@@ -84,10 +90,35 @@ export async function generateElevationScene(def: ViewDef): Promise<Scene2D> {
 function projectElement(
   el: AuthoredElement,
   axis: [number, number],
+  fwd: [number, number],
+  origin: [number, number, number],
+  farClip: number,
   hostedByWall: Map<string, AuthoredElement[]>,
 ): SceneEntity[] | null {
   const p = el.params;
   const out: SceneEntity[] = [];
+
+  // Depth cull (Batch 3 Wave 2): origin and farClip were stored and
+  // never read, so every elevation drew the whole model however far
+  // behind the viewer it sat. Keep an element when its footprint's
+  // depth interval — measured from the origin along the look
+  // direction — intersects [0, farClip]. No occlusion ordering: a
+  // nearer silhouette does not hide a farther one (deferred).
+  const depthOf = (x: number, z: number): number =>
+    (x - origin[0]) * fwd[0] + (z - origin[2]) * fwd[1];
+  const footprint: Array<[number, number]> = p.start && p.end
+    ? [p.start, p.end]
+    : p.point
+      ? [p.point]
+      : p.polygon && p.polygon.length >= 3
+        ? p.polygon
+        : [];
+  if (!footprint.length) return null;
+  const depths = footprint.map(([x, z]) => depthOf(x, z));
+  const widen = p.point && !p.start ? (p.thickness ?? 0.3) / 2 : 0;
+  if (Math.max(...depths) + widen < 0 || Math.min(...depths) - widen > farClip) {
+    return null;
+  }
 
   if (p.start && p.end) {
     const uA = p.start[0] * axis[0] + p.start[1] * axis[1];

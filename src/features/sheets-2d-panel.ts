@@ -21,11 +21,7 @@ import {
   updateTitleblock,
 } from "../modules/sheets/sheets";
 import { listViews, getView } from "../modules/views/store";
-import { generatePlanScene } from "../modules/views/generators/plan";
-import { generateSectionScene } from "../modules/views/generators/section";
-import { generateElevationScene } from "../modules/views/generators/elevation";
-import { generateScheduleScene } from "../modules/views/generators/schedule";
-import { generateLegendScene } from "../modules/views/generators/legend";
+import { generateSceneForView } from "../modules/views/generators/index";
 import { renderSceneToSvg } from "../modules/views/renderers/svg";
 import { buildAnnotationLayer } from "../modules/views/annotation-layer";
 import { withAnnotationLayer } from "../modules/views/scene-annotation-merge";
@@ -49,6 +45,8 @@ import type { SheetAnnotation } from "../modules/sheets/sheets";
 import { getNorthState, onNorthChanged } from "../modules/north/north";
 import { onRevisionStoreChange } from "../modules/revisions/model";
 import { onAnnotationChange } from "../modules/views/annotation-store";
+import { keynoteRowsForLegend } from "../modules/views/generators/legend";
+import { keynoteLegendSize } from "../modules/keynotes/legend-scene";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const PANEL_ID = "obs-sheets-2d-panel";
@@ -908,20 +906,8 @@ async function getSceneForView(viewDef: ViewDef): Promise<Scene2D> {
   const cached = sceneCache.get(viewDef.id);
   if (cached && now - cached.at < 15000) return cached.scene;
 
-  let scene: Scene2D;
-  if (viewDef.kind === "plan" || viewDef.kind === "rcp") {
-    scene = await generatePlanScene(viewDef);
-  } else if (viewDef.kind === "section") {
-    scene = await generateSectionScene(viewDef);
-  } else if (viewDef.kind === "elevation") {
-    scene = await generateElevationScene(viewDef);
-  } else if (viewDef.kind === "schedule") {
-    scene = await generateScheduleScene(viewDef);
-  } else if (viewDef.kind === "legend") {
-    scene = await generateLegendScene(viewDef);
-  } else {
-    scene = emptyScene();
-  }
+  // Shared dispatch; the 15 s scene cache stays this panel's own.
+  const scene: Scene2D = await generateSceneForView(viewDef);
   sceneCache.set(viewDef.id, { scene, at: now });
   return scene;
 }
@@ -1090,13 +1076,27 @@ function addSelectedViewport(): void {
   const vpWidth = Math.min(400, sizeMm.w * 0.5);
   const vpHeight = Math.min(280, sizeMm.h * 0.5);
   const isSchedule = viewDef.kind === "schedule";
+  const isLegend = viewDef.kind === "legend";
+  // Every stored kind maps to its own viewport type (Batch 3 Wave 1:
+  // detail/drafting no longer fall through to "3d").
   const viewType: SheetViewport["viewType"] =
     (viewDef.kind === "plan" || viewDef.kind === "rcp") ? "plan"
     : viewDef.kind === "section" ? "section"
     : viewDef.kind === "elevation" ? "elevation"
     : isSchedule ? "schedule"
-    : viewDef.kind === "legend" ? "legend"
+    : isLegend ? "legend"
+    : viewDef.kind === "detail" ? "detail"
+    : viewDef.kind === "drafting" ? "drafting"
     : "3d";
+
+  // A legend is a paper-space table: place it at 1:1 (fitMode scale,
+  // so content-fitting cannot shrink its text) sized from the table
+  // it will draw, mirroring the schedule special-case below. Rows are
+  // resolved against this sheet once placed; the size estimate uses
+  // the rows visible now and the viewport stays resizeable.
+  const legendSize = isLegend
+    ? keynoteLegendSize(keynoteRowsForLegend(viewDef).length)
+    : null;
 
   const before = cloneSheet(sheet);
   addViewport(currentSheetId, {
@@ -1104,9 +1104,10 @@ function addSelectedViewport(): void {
     viewType,
     x: 20 + offset,
     y: 20 + offset,
-    width: vpWidth,
-    height: vpHeight,
-    scale: isSchedule ? "1:1" : "1:" + viewDef.scale,
+    width: legendSize ? Math.min(legendSize.widthMm + 8, sizeMm.w - 40) : vpWidth,
+    height: legendSize ? Math.min(legendSize.heightMm + 8, sizeMm.h - 60) : vpHeight,
+    scale: isSchedule || isLegend ? "1:1" : "1:" + viewDef.scale,
+    ...(isLegend ? { fitMode: "scale" as const } : {}),
     title: viewDef.name,
   });
   if (isSchedule) {

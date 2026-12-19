@@ -171,7 +171,7 @@ t("colour fill wiring: static import (no require), ribbon calls the real API and
   const fs = require("fs"), path = require("path");
   const root = path.join(__dirname, "..");
   const m3 = fs.readFileSync(path.join(root, "src/modules/bim-gaps/m3-plan.ts"), "utf8");
-  assert.ok(m3.includes('import { generateColorFill, getScheme } from "../area-plans/types";'),
+  assert.ok(/import \{[^}]*generateColorFill[^}]*getScheme[^}]*\} from "..\/area-plans\/types";/.test(m3),
     "area-plans/types statically imported so Vite bundles it");
   const m3Code = m3.split("\n").filter((l) => !/^\s*(\/\/|\*)/.test(l)).join("\n");
   assert.ok(!m3Code.includes("require("), "no lazy require left to silently fail in the browser");

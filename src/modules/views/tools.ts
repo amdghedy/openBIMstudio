@@ -30,8 +30,19 @@ import { isViewOnly } from "../collaboration/share-session";
 import { pickReference } from "./hit-test";
 import { assignKeynote } from "../keynotes/types";
 import { getToolKeynote } from "../keynotes/tool-state";
-import { addDimension, addTag, addCallout, nextCalloutLabel, DEFAULT_DIM_STYLES } from "./annotations";
-import { createView, updateView } from "./store";
+import {
+  addDimension, addTag, addCallout, addDetailCallout, addNote,
+  nextCalloutLabel, DEFAULT_DIM_STYLES,
+} from "./annotations";
+import { markAnnotationsChanged, notifyAnnotationChange } from "./annotation-store";
+import {
+  addDetailItem, newDetailItemId, DEFAULT_DETAIL_LINE_STYLE,
+} from "./detail-items";
+import { addRegion } from "../filled-regions/types";
+import { createView, createDetailView, uniqueViewName, updateView } from "./store";
+import {
+  defaultElevationOrigin, snapElevationDirection,
+} from "./elevation-marker";
 import { planAnnotationSet } from "./plan-annotation-source";
 import type { Dimension, Tag } from "./annotations";
 import type { Reference } from "./references";
@@ -52,6 +63,12 @@ export type ActiveTool =
   | "tag-category"
   | "keynote"
   | "section-line"
+  | "elevation-marker"
+  | "detail-callout"
+  | "detail-line"
+  | "detail-text"
+  | "detail-component"
+  | "filled-region"
   | "copy"
   | "mirror"
   | "rotate"
@@ -65,6 +82,10 @@ export type ActiveTool =
 
 export interface ToolClickResult {
   newSectionViewId?: string;
+  /** Set when the elevation-marker tool created an elevation view. */
+  newElevationViewId?: string;
+  /** Set when the detail-callout tool created a detail view. */
+  newDetailViewId?: string;
   /** Set with newSectionViewId: the marker a plan canvas should draw. */
   sectionMarker?: {
     viewId: string;
@@ -107,6 +128,15 @@ class ToolStateImpl {
   selectedIds = new Set<string>();
   /** R5: the live modify session for the armed verb (null otherwise). */
   modifySession: PlanModifySession | null = null;
+  /** Filled-region polygon being captured (detail/drafting authoring). */
+  pendingPolygon: Array<[number, number]> = [];
+  /** Catalogue component the detail-component tool will place. */
+  pendingComponentId: string | null = null;
+  /** Text the detail-text tool will place (prompted before arming). */
+  pendingNoteText: string | null = null;
+
+  setPendingComponent(id: string | null): void { this.pendingComponentId = id; }
+  setPendingNoteText(text: string | null): void { this.pendingNoteText = text; }
 
   /** The plan canvas seeds the modify working set from its own selection
    *  before arming a verb (call before setTool). */
@@ -161,11 +191,14 @@ class ToolStateImpl {
     }
     this.active = t;
     this.pendingRef = null;
+    this.pendingPoint = null;
+    this.pendingPolygon = [];
   }
 
   cancel(): void {
     this.pendingRef = null;
     this.pendingPoint = null;
+    this.pendingPolygon = [];
     this.modifySession = null;
   }
 
@@ -189,6 +222,28 @@ class ToolStateImpl {
         return this.pendingPoint
           ? "Click second point of section cut line."
           : "Click first point of section cut line.";
+      case "elevation-marker":
+        return this.pendingPoint
+          ? "Click the way the elevation looks (snaps to N/S/E/W)."
+          : "Click where the elevation marker stands.";
+      case "detail-callout":
+        return this.pendingPoint
+          ? "Click the opposite corner of the detail region."
+          : "Click the first corner of the detail region.";
+      case "detail-line":
+        return this.pendingPoint
+          ? "Click the next point of the detail line (Select tool to finish)."
+          : "Click the first point of the detail line.";
+      case "detail-text":
+        return "Click where the text note goes.";
+      case "detail-component":
+        return this.pendingComponentId
+          ? "Click where the detail component goes."
+          : "Pick a detail component in the toolbar first.";
+      case "filled-region":
+        return this.pendingPolygon.length
+          ? `Click the next region corner (${this.pendingPolygon.length} placed; click the first corner to close).`
+          : "Click the first corner of the filled region.";
       default:
         return "Ready.";
     }
@@ -214,11 +269,41 @@ class ToolStateImpl {
       }
       return this.clickModify(verb, worldX, worldZ, toleranceWorld);
     }
-    if (viewKind !== "plan" && viewKind !== "rcp") {
-      return { feedback: "Dimensions and tags are enabled in plan views only." };
-    }
+    // Per-tool kind gate (Batch 3 Wave 1): dimensions / tags / keynotes
+    // / section lines / detail callouts are plan-frame tools; detail
+    // line / text / component / filled region author a drafting or
+    // detail view's own frame. Each refusal says which views the tool
+    // works in and places nothing.
+    const planLike = viewKind === "plan" || viewKind === "rcp";
+    const detailLike = viewKind === "detail" || viewKind === "drafting";
     if (this.active === "select") {
+      if (!planLike) {
+        // Drafting/detail selection is the annotation-interactions
+        // layer's (notes + detail items); element select is plan-only.
+        return {
+          feedback: detailLike
+            ? "Select mode — click a note or detail item; Delete removes it."
+            : "Selection is enabled in plan views only.",
+        };
+      }
       return this.clickSelect(worldX, worldZ, toleranceWorld, mods);
+    }
+    const detailAuthoring =
+      this.active === "detail-line" || this.active === "detail-text"
+      || this.active === "detail-component" || this.active === "filled-region";
+    if (detailAuthoring && !detailLike) {
+      return { feedback: "Detail line, text, components and filled regions author drafting and detail views — open one first; nothing was placed." };
+    }
+    if (!detailAuthoring && !planLike) {
+      return {
+        feedback: this.active === "detail-callout"
+          ? "Switch to a plan or ceiling plan first, then draw the detail callout."
+          : this.active === "elevation-marker"
+            ? "Switch to a plan or ceiling plan first, then place the elevation marker — nothing was placed."
+            : this.active === "section-line"
+              ? "Switch to a plan or ceiling plan first, then draw the section line — nothing was placed."
+              : "Dimensions and tags are enabled in plan views only.",
+      };
     }
     // Annotation writers bind to the view on screen, which the caller
     // names. An empty id used to be stored verbatim (dims/tags under
@@ -226,7 +311,167 @@ class ToolStateImpl {
     // (keynotes, section markers) — either way the annotation drew on
     // the wrong plan or on none. Refuse honestly instead.
     if (!viewId) {
-      return { feedback: "No active plan view — open a plan view first; nothing was placed." };
+      return { feedback: "No active view — open a view first; nothing was placed." };
+    }
+
+    // Detail callout: two opposite corners on a parent plan create
+    // the detail view and its canonical callout in one step. The
+    // callout is canonical-only (no plan-workspace copy), so every
+    // surface draws the same record.
+    if (this.active === "detail-callout") {
+      if (!this.pendingPoint) {
+        this.pendingPoint = [worldX, worldZ];
+        return { feedback: "Click the opposite corner of the detail region." };
+      }
+      const [ax, az] = this.pendingPoint;
+      const region = {
+        x: Math.min(ax, worldX),
+        y: Math.min(az, worldZ),
+        w: Math.abs(worldX - ax),
+        h: Math.abs(worldZ - az),
+      };
+      if (region.w < 0.1 || region.h < 0.1) {
+        return { feedback: "Detail region is too small — click further away." };
+      }
+      const detail = createDetailView(viewId, region, 20);
+      if (!detail) {
+        this.pendingPoint = null;
+        return { feedback: "Could not create the detail — callouts crop a plan or ceiling plan view." };
+      }
+      addDetailCallout({
+        id: `detail-callout-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        viewId,
+        region,
+        linkedViewId: detail.id,
+        color: "#7c3aed",
+        createdAt: Date.now(),
+      });
+      this.pendingPoint = null;
+      notifyAnnotationChange();
+      return {
+        newDetailViewId: detail.id,
+        feedback: `${detail.name} created at 1:20 — its callout is drawn on this plan; place it on a sheet for the cross-reference.`,
+      };
+    }
+
+    // Drafting/detail authoring: free points in the view's own frame,
+    // no model reference needed.
+    if (this.active === "detail-line") {
+      if (!this.pendingPoint) {
+        this.pendingPoint = [worldX, worldZ];
+        return { feedback: "Click the next point of the detail line." };
+      }
+      const from = this.pendingPoint;
+      if (Math.hypot(worldX - from[0], worldZ - from[1]) < 1e-6) {
+        return { feedback: "Detail line segment has no length — click further away." };
+      }
+      addDetailItem({
+        id: newDetailItemId(),
+        viewId,
+        kind: "line",
+        points: [from, [worldX, worldZ]],
+        style: { ...DEFAULT_DETAIL_LINE_STYLE },
+        createdAt: Date.now(),
+      });
+      // Chain: the next click continues from here.
+      this.pendingPoint = [worldX, worldZ];
+      notifyAnnotationChange();
+      return { feedback: "Detail line placed — click to continue, Select tool to finish.", modelChanged: true };
+    }
+
+    if (this.active === "detail-text") {
+      let text = this.pendingNoteText;
+      if (!text) {
+        text = await promptLine("Text note", "Note text", "");
+        if (!text || !text.trim()) return { feedback: "Text note cancelled — nothing was placed." };
+      }
+      addNote({
+        id: `note-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        viewId,
+        x: worldX,
+        z: worldZ,
+        text: text.trim(),
+        sizePt: 3,
+        color: "#111827",
+        rotation: 0,
+        anchor: "start",
+      });
+      this.pendingNoteText = null;
+      notifyAnnotationChange();
+      return { feedback: "Text note placed.", modelChanged: true };
+    }
+
+    if (this.active === "detail-component") {
+      if (!this.pendingComponentId) {
+        return { feedback: "Pick a detail component in the toolbar first — nothing was placed." };
+      }
+      addDetailItem({
+        id: newDetailItemId(),
+        viewId,
+        kind: "component",
+        componentId: this.pendingComponentId,
+        at: [worldX, worldZ],
+        rotation: 0,
+        scale: 1,
+        createdAt: Date.now(),
+      });
+      notifyAnnotationChange();
+      return { feedback: "Detail component placed — click to place another.", modelChanged: true };
+    }
+
+    if (this.active === "filled-region") {
+      const first = this.pendingPolygon[0];
+      if (first && this.pendingPolygon.length >= 3
+        && Math.hypot(worldX - first[0], worldZ - first[1]) <= Math.max(toleranceWorld, 0.02)) {
+        const boundary = this.pendingPolygon.slice();
+        this.pendingPolygon = [];
+        addRegion({
+          viewId,
+          type: "filled",
+          boundary,
+          pattern: "ANSI31",
+          color: "#1f2937",
+          background: "rgba(148,163,184,0.16)",
+          lineWeightMm: 0.35,
+          lineColor: "#1f2937",
+        });
+        // Regions persist with the project; the store itself is silent.
+        markAnnotationsChanged();
+        notifyAnnotationChange();
+      return { feedback: "Filled region placed.", modelChanged: true };
+      }
+      this.pendingPolygon.push([worldX, worldZ]);
+      return { feedback: this.getHint() };
+    }
+
+    // Elevation marker (Batch 3 Wave 2): click 1 stands the marker
+    // (the view origin), click 2 aims it — the look direction snaps
+    // to the nearest cardinal, because elevation configs are
+    // cardinal-only. The marker itself is derived from the created
+    // ViewDef at render, so there is no marker record to write; the
+    // view IS the marker. Free points, like the section tool.
+    if (this.active === "elevation-marker") {
+      if (!this.pendingPoint) {
+        this.pendingPoint = [worldX, worldZ];
+        return { feedback: "Click the way the elevation looks (snaps to N/S/E/W)." };
+      }
+      const [ox, oz] = this.pendingPoint;
+      const direction = snapElevationDirection(worldX - ox, worldZ - oz);
+      if (!direction) {
+        return { feedback: "Click away from the marker to aim the elevation — nothing was placed yet." };
+      }
+      const label = direction.charAt(0).toUpperCase() + direction.slice(1);
+      const ev = createView("elevation", uniqueViewName(`${label} Elevation`));
+      const origin: [number, number, number] = [ox, defaultElevationOrigin(direction)[1], oz];
+      updateView(ev.id, {
+        elevation: { direction, origin, farClip: ev.elevation?.farClip ?? 60 },
+      });
+      this.pendingPoint = null;
+      notifyAnnotationChange();
+      return {
+        newElevationViewId: ev.id,
+        feedback: `${ev.name} created looking ${direction} — its marker is drawn on every plan; double-click the marker to open it.`,
+      };
     }
 
     // Section cut lines take free points — Revit lets a section run through

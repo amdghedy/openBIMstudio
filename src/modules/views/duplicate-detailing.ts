@@ -9,8 +9,12 @@
  * the original's.
  *
  * What is cloned, per store:
- *  - canonical dims/tags/notes/callouts (annotations.ts): fresh record
- *    and Reference ids, elementId and callout linkedViewId unchanged;
+ *  - canonical dims/tags/notes/callouts/detail callouts
+ *    (annotations.ts): fresh record and Reference ids, elementId and
+ *    callout linkedViewId unchanged (the copy's detail callout still
+ *    references the original detail view — only the parent was
+ *    duplicated);
+ *  - detail items (drafting/detail linework): fresh ids, rebound;
  *  - plan-workspace dims/tags/notes/callouts: deep clone, viewId
  *    rebound, chainIds remapped fresh (a cloned chain is its own chain,
  *    not half of the original's). Legacy unbound records are skipped —
@@ -42,6 +46,9 @@ import { listAllClouds, addRevisionCloudDef } from "../revisions/model";
 import { getAssignments, assignKeynote } from "../keynotes/types";
 import { listMatchlines, addMatchline } from "../matchline/matchline-store";
 import { scopeBoxesForView } from "../scope-box/scope-box";
+import {
+  addDetailItem, getDetailItems, newDetailItemId,
+} from "./detail-items";
 import { viewTemplatesStore } from "../view-templates/view-templates-store";
 
 export interface DetailingCounts {
@@ -49,6 +56,8 @@ export interface DetailingCounts {
   tags: number;
   notes: number;
   callouts: number;
+  detailCallouts: number;
+  detailItems: number;
   planDimensions: number;
   planTags: number;
   planNotes: number;
@@ -187,11 +196,24 @@ export function duplicateViewWithDetailing(id: string): DuplicateWithDetailingRe
     matchlines++;
   }
 
+  // Detail items (drafting/detail linework) clone like regions do:
+  // fresh ids, rebound to the copy, deep-copied geometry.
+  let detailItems = 0;
+  for (const item of getDetailItems(srcAnnoId).slice()) {
+    const copy = deepClone(item);
+    copy.id = newDetailItemId();
+    copy.viewId = dstId;
+    addDetailItem(copy);
+    detailItems++;
+  }
+
   const counts: DetailingCounts = {
     dimensions: canonical.dimensions,
     tags: canonical.tags,
     notes: canonical.notes,
     callouts: canonical.callouts,
+    detailCallouts: canonical.detailCallouts,
+    detailItems,
     planDimensions: plan?.dimensions ?? 0,
     planTags: plan?.tags ?? 0,
     planNotes: plan?.notes ?? 0,
@@ -206,6 +228,7 @@ export function duplicateViewWithDetailing(id: string): DuplicateWithDetailingRe
     planWorkspaceAvailable: plan !== null,
   };
   const total = counts.dimensions + counts.tags + counts.notes + counts.callouts
+    + counts.detailCallouts + counts.detailItems
     + counts.planDimensions + counts.planTags + counts.planNotes + counts.planCallouts
     + counts.regions + counts.clouds + counts.keynotes + counts.matchlines;
 
@@ -229,6 +252,8 @@ export function detailingSummary(counts: DetailingCounts): string {
   add(counts.tags + counts.planTags, "tag", "tags");
   add(counts.notes + counts.planNotes, "note", "notes");
   add(counts.callouts + counts.planCallouts, "section marker", "section markers");
+  add(counts.detailCallouts, "detail callout", "detail callouts");
+  add(counts.detailItems, "detail item", "detail items");
   add(counts.regions, "region", "regions");
   add(counts.clouds, "revision cloud", "revision clouds");
   add(counts.keynotes, "keynote", "keynotes");

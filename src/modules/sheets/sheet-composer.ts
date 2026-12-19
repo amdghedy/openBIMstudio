@@ -15,11 +15,7 @@ import {
   getSheet, getSheetSizeMm, listTitleblocks,
 } from "./sheets";
 import { getView } from "../views/store";
-import { generatePlanScene } from "../views/generators/plan";
-import { generateSectionScene } from "../views/generators/section";
-import { generateElevationScene } from "../views/generators/elevation";
-import { generateScheduleScene } from "../views/generators/schedule";
-import { generateLegendScene } from "../views/generators/legend";
+import { generateSceneForView } from "../views/generators/index";
 import { renderSceneToSvg } from "../views/renderers/svg";
 import { buildAnnotationLayer } from "../views/annotation-layer";
 import { withAnnotationLayer } from "../views/scene-annotation-merge";
@@ -57,14 +53,7 @@ function sceneEntityCount(scene: Scene2D): number {
 async function baseSceneForView(viewId: string): Promise<Scene2D> {
   const v = getView(viewId);
   if (!v) return emptyScene();
-  let scene: Scene2D;
-  if (v.kind === "plan" || v.kind === "rcp") scene = await generatePlanScene(v);
-  else if (v.kind === "section") scene = await generateSectionScene(v);
-  else if (v.kind === "elevation") scene = await generateElevationScene(v);
-  else if (v.kind === "schedule") scene = await generateScheduleScene(v);
-  else if (v.kind === "legend") scene = await generateLegendScene(v);
-  else scene = emptyScene();
-  return scene;
+  return generateSceneForView(v);
 }
 
 function missingViewportSvg(vp: SheetViewport, message: string): string {
