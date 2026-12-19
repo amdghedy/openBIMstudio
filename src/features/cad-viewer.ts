@@ -3310,7 +3310,22 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     }
   }
 
-  const nativeBlocksOn = (): boolean => { try { return localStorage.getItem("obs.cad.nativeBlocks") === "1"; } catch { return false; } };
+  /** NATIVEBLOCKS: "on" and "off" are the user's explicit choice; unset is auto. */
+  const nativeBlocksChoice = (): "on" | "off" | "auto" => {
+    try { const v = localStorage.getItem("obs.cad.nativeBlocks"); return v === "1" ? "on" : v === "0" ? "off" : "auto"; } catch { return "auto"; }
+  };
+  const nativeBlocksOn = (): boolean => nativeBlocksChoice() === "on";
+  /**
+   * A drawing big enough that expanding its block references would multiply the
+   * entity list opens with the references kept, unless the user has said
+   * otherwise with NATIVEBLOCKS. Expansion is what turns a 15.7 MB ceiling plan
+   * with 13,586 inserts into 2.5 million display entities and a tab that dies;
+   * kept references stay 185k entities and draw from their definitions. Nothing
+   * changes below this size.
+   */
+  const NATIVE_BLOCKS_AUTO_BYTES = 8 * 1024 * 1024;
+  const nativeBlocksAuto = (file: File): boolean => nativeBlocksChoice() === "auto" && file.size >= NATIVE_BLOCKS_AUTO_BYTES;
+  const nativeBlocksFor = (file: File): boolean => nativeBlocksOn() || nativeBlocksAuto(file);
   /** >0 while drawing highlight / ghost overlays: block children then keep the caller's stroke style. */
   let inheritStyle = 0;
   /**
@@ -8894,7 +8909,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       1000,
     );
     try {
-      const r = await readCadFile(file, { nativeBlocks: nativeBlocksOn() });
+      const keepNative = nativeBlocksFor(file);
+      if (nativeBlocksAuto(file)) {
+        logCmd(`Block references kept native: this drawing is ${(file.size / 1048576).toFixed(1)} MB, so its blocks stay references and draw from their definitions instead of being expanded into the entity list. NATIVEBLOCKS OFF expands them on the next open.`);
+      }
+      const r = await readCadFile(file, { nativeBlocks: keepNative });
       doc = r.doc;
       // The drawing's own UCS travels with the file: the readout follows it.
       docUcs = doc.ucs ?? null;
@@ -15716,7 +15735,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (cmd === "NATIVEBLOCKS" || cmd === "NBLK") {
       const a = (parts[1] ?? "").toUpperCase();
       if (a === "ON" || a === "OFF") { try { localStorage.setItem("obs.cad.nativeBlocks", a === "ON" ? "1" : "0"); } catch { /* */ } }
-      logCmd(`NATIVEBLOCKS: ${nativeBlocksOn() ? "ON" : "OFF"} — ${nativeBlocksOn() ? "block references stay native when a DWG/DXF is opened (experimental)." : "block references are expanded when a file is opened (default)."} Applies to the next file you open.`);
+      const choice = nativeBlocksChoice();
+      logCmd(`NATIVEBLOCKS: ${choice === "on" ? "ON" : choice === "off" ? "OFF" : "AUTO"} — ${choice === "on" ? "block references stay native for every drawing you open." : choice === "off" ? "block references are expanded for every drawing you open." : "block references stay native for drawings over 8 MB, where expansion would multiply the entity list, and are expanded below that."} Applies to the next file you open.`);
       return;
     }
     if (cmd === "BLOCK" || cmd === "B" || cmd === "BMAKE") { void createBlockCmd(parts.slice(1)); return; }
