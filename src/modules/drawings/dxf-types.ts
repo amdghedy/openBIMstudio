@@ -214,6 +214,14 @@ export type DxfEntity =
       file?: string;
       /** Visible region in world coordinates when the image is clipped. */
       clip?: DxfPoint[];
+      /**
+       * DXF group 280: whether clipping is on. A file can carry a boundary with
+       * clipping switched off, so this is kept as authored, never inferred from
+       * the boundary's presence.
+       */
+      clipOn?: boolean;
+      /** DXF group 290: true keeps what is inside the boundary, false outside. */
+      clipInside?: boolean;
     })
   | (DxfEntityBase & {
       type: "TEXT";

@@ -646,19 +646,26 @@ function writeImageEntity(e: Extract<DxfEntity, { type: "IMAGE" }>): string {
   s += pair(13, def.pixelW) + pair(23, def.pixelH);
   s += pair(340, def.handle);
   s += pair(70, 7);
-  s += pair(280, 0) + pair(281, 50) + pair(282, 50) + pair(283, 0);
+  // Both authored values are written as the drawing holds them: clipping can be
+  // off while a boundary is still present, and 290 decides which side of that
+  // boundary is kept.
+  const clipped = !!(e.clip && e.clip.length > 2);
+  const clipOn = e.clipOn ?? clipped;
+  const clipInside = e.clipInside ?? true;
+  s += pair(280, clipOn ? 1 : 0) + pair(281, 50) + pair(282, 50) + pair(283, 0);
+  s += pair(290, clipInside ? 1 : 0);
   s += pair(360, reactorHandle);
-  // The clip boundary is stored in pixel coordinates, as DXF expects.
-  if (e.clip && e.clip.length > 2) {
-    s += pair(71, 2) + pair(91, e.clip.length);
-    for (const p of e.clip) {
+  // The clip boundary is stored in pixel coordinates, and its polygon is closed
+  // by repeating the first vertex, which is what group 91 counts.
+  if (clipped) {
+    s += pair(71, 2) + pair(91, e.clip!.length + 1);
+    for (const p of [...e.clip!, e.clip![0]]) {
       s += pair(14, (p.x - (e.position?.x ?? 0)) / (u.x || 1)) + pair(24, (p.y - (e.position?.y ?? 0)) / (v.y || 1));
     }
   } else {
     s += pair(71, 1) + pair(91, 2);
     s += pair(14, -0.5) + pair(24, -0.5) + pair(14, def.pixelW + 0.5) + pair(24, def.pixelH + 0.5);
   }
-  s += pair(290, 0);
   return s;
 }
 

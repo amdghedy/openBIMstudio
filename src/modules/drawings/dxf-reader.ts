@@ -1456,6 +1456,11 @@ function expandRecs(
         // that file is supplied, and the frame and file name until then.
         const clipType = d.n(71, 1);
         const bx = d.all(14).map((x) => num(x)), by = d.all(24).map((x) => num(x));
+        // 280 and 290 are authored: 280 whether clipping is on at all, 290 which
+        // side survives. Both are kept as written, including a boundary present
+        // with clipping switched off.
+        const clipOn = d.has(280) ? d.n(280) !== 0 : true;
+        const clipInside = d.has(290) ? d.n(290) !== 0 : true;
         const clip = clipType ? clipBoundaryLoop(ins, u, vv, pxW, pxH, clipType, bx, by) : null;
         push({
           ...c,
@@ -1470,6 +1475,7 @@ function expandRecs(
             ? { file: imageDefs.get((d.s(340) ?? "").trim().toUpperCase())! }
             : {}),
           ...(clip && clip.length > 2 ? { clip } : {}),
+          ...(clip ? { clipOn, clipInside } : {}),
         });
         break;
       }
