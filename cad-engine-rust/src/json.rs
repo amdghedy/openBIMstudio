@@ -1484,6 +1484,30 @@ pub fn document_json(doc: &CadDocument) -> String {
     }
     w.end_arr();
 
+    // Layouts (the LAYOUT objects): the tab names the drawing was saved with.
+    // A paper-space block record only carries *Paper_Space0, so without this the
+    // viewer can only invent "Paper Space 0" for a sheet the drawing calls
+    // "SHEET-A" — the state the file was last saved in is then lost on open.
+    // `blockRecord` is the block record's own name, resolved here so the caller
+    // can match a layout to the paper-space block it owns without a handle join.
+    w.begin_arr("layouts");
+    for (_, o) in doc.objects.iter() {
+        if let acadrust::objects::ObjectType::Layout(l) = o {
+            let block = doc
+                .block_records
+                .iter()
+                .find(|b| b.handle == l.block_record)
+                .map(|b| b.name.clone())
+                .unwrap_or_default();
+            w.begin_obj();
+            w.kv_str("name", &l.name);
+            w.kv_int("tabOrder", l.tab_order as i64);
+            w.kv_str("blockRecord", &block);
+            w.end_obj();
+        }
+    }
+    w.end_arr();
+
     w.begin_arr("layers");
     for l in doc.layers.iter() {
         write_layer(&mut w, l);
