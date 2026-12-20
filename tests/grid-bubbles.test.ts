@@ -110,7 +110,9 @@ test("the scene mapping puts the ring and its label on the annotation layer", ()
   // Batch 4 Wave 1: grid heads collect, restyle by the Grids VG row,
   // then land on the annotation layer.
   assert.match(map, /const layer = t\.kind === "grid" \? gridHeadEntities/);
-  assert.match(map, /applyAnnotationCategoryGraphics\(gridHeadEntities, vg, "Grids"\)/);
+  // The restyle takes the view scale as a fourth argument since Batch 4 Wave 1
+  // (annotation graphics are scale-aware); the assertion pins the call, not its arity.
+  assert.match(map, /applyAnnotationCategoryGraphics\(gridHeadEntities, vg, "Grids"[^)]*\)/);
   assert.match(map, /scene\.layers\.annotation\.push\(e\)/);
   assert.match(map, /r: paperToWorld\(t\.bubbleRadiusMm \?\? GRID_BUBBLE_RADIUS_MM, Math\.max\(1, def\.scale\)\)/);
   assert.ok(!/layers\.cut\.push\(\{\s*kind: "circle"/.test(map), "grid ring drawn as model geometry");
