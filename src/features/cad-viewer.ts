@@ -26,6 +26,7 @@ import { registerEscapeScope } from "../core/escape-all";
  */
 
 import { readCadFile } from "../modules/cad-link/index";
+import * as ImageRefs from "../modules/drawings/image-refs";
 import { makeBlock, instantiateBlock, blockToDocument, blockExtent, validateBlockName, type BlockDef } from "../modules/drawings/cad-blocks";
 import { blockLib, persistBlockLib } from "../modules/drawings/block-library-store";
 import { importSvg } from "../modules/drawings/svg-import";
@@ -2240,10 +2241,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
   /** Every raster the drawing points at, with whether its pixels are available. */
   function drawingImages(): Array<{ file: string; supplied: boolean; unresolved: boolean }> {
+    // Walk the inserts, not only the entity list: with block references kept, a
+    // raster inside a block never becomes an entity of its own, so a drawing
+    // whose logos sit in a legends block answered "references no raster images"
+    // in model space while its (expanded) paper layout named all four.
     const out: Array<{ file: string; supplied: boolean; unresolved: boolean }> = [];
-    for (const e of ents) {
-      if (e.type !== "IMAGE") continue;
-      const file = (e.file ?? "").trim();
+    for (const ref of ImageRefs.rasterReferences(ents, doc?.blocks)) {
+      const file = ref.file;
       // A reference whose path did not resolve is still a reference. Skipping it
       // made IMAGELIST answer "this drawing references no raster images" while
       // an image was plainly on screen, which sends the user looking for a file
