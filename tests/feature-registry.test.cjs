@@ -38,7 +38,9 @@ t("every evidence file path exists (npm scripts and prose refs are skipped)", ()
       continue;
     }
     if (ref.endsWith("/") || ref.endsWith(" tests/")) continue;
-    if (ref.startsWith("tests/") && !fs.existsSync(path.join(root, ref))) missing.push(e.id + " → " + ref);
+    // A ref may carry a description after the path ("tests/x.test.cjs (Batch 4
+    // Wave 2: ...)"), the same way docs refs do; the file to check is the path.
+    if (ref.startsWith("tests/") && !fs.existsSync(path.join(root, ref.split(" ")[0]))) missing.push(e.id + " → " + ref);
   }
   assert.deepStrictEqual(missing, []);
 });
