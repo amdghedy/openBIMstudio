@@ -835,6 +835,14 @@ async function exportRawProjectRecord(projectId: string, projectName: string): P
 export async function openProject(id: string) {
   const loader = (ctx.features as any).appLoader;
   if (loader?.isActive?.()) return;
+  /** Longest a restore may sit on one stage before the overlay is released. */
+  const RESTORE_WATCHDOG_MS = 60_000;
+  let lastStage = "starting";
+  let restoreWatchdog: number | null = null;
+  const stage = (text: string, pct: number): void => {
+    lastStage = text;
+    try { loader?.set?.(text, pct); } catch { /* */ }
+  };
 
   // Crash triage for a manual open (#101 follow-up, rank 4): the boot
   // step only recovers the auto-reopen target, and only when it runs — a
@@ -961,14 +969,24 @@ export async function openProject(id: string) {
     // Persist the outgoing project before tearing down its scene.
     if (current && current.id !== id && dirty) await saveProject(true);
     loader?.begin?.(`Opening ${doc.name}…`, { cancellable: false });
-    loader?.set?.("Clearing current scene…", 0.05);
+    // Every stage is recorded, and a watchdog finishes the overlay if the
+    // restore stops moving. A restore that never settles used to leave the
+    // overlay at its last percentage for ever: no error, no workspace, nothing
+    // to click. Landing the user in the workspace with a named stage is worse
+    // than a clean restore and far better than a dead screen.
+    stage("Clearing current scene…", 0.05);
+    restoreWatchdog = window.setTimeout(() => {
+      console.error(`[projects] restore stalled at "${lastStage}"`);
+      try { loader?.finish?.(); } catch { /* */ }
+      toast("warn", `Opening this project is taking unusually long — it stopped at "${lastStage}". The workspace was opened so you can carry on; some saved data may be missing.`);
+    }, RESTORE_WATCHDOG_MS);
     await clearScene();
 
     current = doc;
     dirty = false;
     detachedModels = 0;
 
-    loader?.set?.("Reading stored blobs…", 0.12);
+    stage("Reading stored blobs…", 0.12);
     const blobs = await store.getModelBlobs(id);
     const loadedIds = new Set<string>();
     const missingModels: string[] = [];
@@ -977,7 +995,7 @@ export async function openProject(id: string) {
     for (let i = 0; i < blobs.length; i++) {
       const b = blobs[i];
       const pct = 0.15 + 0.6 * ((i + 1) / Math.max(1, blobs.length));
-      loader?.set?.(`Loading model ${i + 1} / ${blobs.length} · ${b.name}`, pct);
+      stage(`Loading model ${i + 1} / ${blobs.length} · ${b.name}`, pct);
       try {
         if (b.modelId.startsWith("aux-")) {
           await (ctx.features as any).fileInterop?.restoreAux?.(b.blob, b.name, b.modelId);
@@ -1015,7 +1033,7 @@ export async function openProject(id: string) {
       }
     }
 
-    loader?.set?.("Verifying loaded models…", 0.78);
+    stage("Verifying loaded models…", 0.78);
     const stale = await verifyLoadedModels(loadedIds);
     for (const sid of stale) if (!missingModels.includes(sid)) missingModels.push(sid);
 
@@ -1028,12 +1046,15 @@ export async function openProject(id: string) {
       }
     }
 
-    loader?.set?.("Restoring project data…", 0.82);
-    setIssues(doc.issues ?? []);
-    setCostData(doc.cost ?? null);
-    setGrids(doc.grids ?? []);
-    setLevels(doc.levels ?? []);
-    hydrateKind("authored", doc.elements ?? []);
+    stage("Restoring project data…", 0.82);
+    // Each hydration owns its failure: one bad legacy value must cost that
+    // store, not the whole open. They were bare calls, so a throw here
+    // rejected the restore and (before the watchdog) left the overlay dead.
+    try { setIssues(doc.issues ?? []); } catch (e) { load.issues.push(`issues did not restore: ${(e as Error).message}`); }
+    try { setCostData(doc.cost ?? null); } catch (e) { load.issues.push(`cost data did not restore: ${(e as Error).message}`); }
+    try { setGrids(doc.grids ?? []); } catch (e) { load.issues.push(`grids did not restore: ${(e as Error).message}`); }
+    try { setLevels(doc.levels ?? []); } catch (e) { load.issues.push(`levels did not restore: ${(e as Error).message}`); }
+    try { hydrateKind("authored", doc.elements ?? []); } catch (e) { load.issues.push(`elements did not restore: ${(e as Error).message}`); }
     // Parametric restore: constraints + dim locks back into their stores
     // (passive — the saved elements already sit at their locked values).
     try {
@@ -1145,13 +1166,13 @@ export async function openProject(id: string) {
       try { await importer.applyPositioningMode(mode); } catch (e) { console.warn(e); }
     }
 
-    computeSceneBounds();
+    try { computeSceneBounds(); } catch (e) { load.issues.push(`scene bounds not recomputed: ${(e as Error).message}`); }
 
     const nativeTwins = Array.isArray((doc as any).nativeTwins)
       ? (doc as any).nativeTwins
       : ((doc as any).fragEdits ?? []);
     if (Array.isArray(nativeTwins) && nativeTwins.length) {
-      loader?.set?.(`Restoring ${nativeTwins.length} native twin(s)…`, 0.9);
+      stage(`Restoring ${nativeTwins.length} native twin(s)…`, 0.9);
       try { await (ctx.features as any).fragEdit?.deserializeNativeTwins?.(nativeTwins); } catch {
         try { await (ctx.features as any).fragEdit?.deserialize?.(nativeTwins); } catch { /* */ }
       }
@@ -1176,7 +1197,7 @@ export async function openProject(id: string) {
       }
     } catch { /* classification optional */ }
 
-    loader?.set?.("Rebuilding panels…", 0.96);
+    stage("Rebuilding panels…", 0.96);
     setTimeout(() => { try { void refreshModelSelectionUI(); } catch { /* */ } }, 300);
 
     loadNorth(doc.north);
@@ -1197,7 +1218,7 @@ export async function openProject(id: string) {
     if (missingModels.length) showMissingModelsBanner(missingModels);
 
     recordLastProjectId(id); // so the next boot can auto-reopen
-    loader?.set?.("Done.", 1);
+    stage("Done.", 1);
     notify();
     // User families travel with the project. This MUST run after
     // notify() above: the family store's project-change hook clears the
@@ -1265,6 +1286,7 @@ export async function openProject(id: string) {
     uiAlert(`Could not open project: ${err instanceof Error ? err.message : err}`);
   } finally {
     transitioning = false;
+    if (restoreWatchdog != null) { clearTimeout(restoreWatchdog); restoreWatchdog = null; }
     if (documentationNeedsSave && current?.id === id) markDirty();
     resumeHistory();
     setTimeout(() => loader?.finish?.(), 180);
