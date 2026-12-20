@@ -9109,7 +9109,21 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         : 0;
       if (!restored && startLayout < 0) {
         // No session of ours: open on the view saved inside the file (what the native app shows).
-        const sv = M.savedViewToView(doc.savedView, modelBounds, view.w, view.h, ucsActive);
+        const savedView = M.savedViewToView(doc.savedView, modelBounds, view.w, view.h, ucsActive);
+        // ...unless that stored window cuts the drawing. His RCP record is a
+        // 145,943 mm window centred at (37,681, -2,612) on a drawing whose
+        // content is 369,685 mm tall and centred elsewhere: applying it cropped
+        // the plan at both edges and pulled in comment boxes that sit outside
+        // the plan, while the CAD app he compares against shows the whole plan
+        // with margin. A window that does not contain the drawing is not the
+        // view the user means by "the way I saved it", so it is dropped here and
+        // the framing path below runs instead.
+        const sv = savedView && M.viewContainsBounds(savedView, modelBounds, view.w, view.h) ? savedView : null;
+        if (savedView && !sv) {
+          logCmd(
+            `The view saved in the drawing is a ${Math.round(doc.savedView!.height)} mm window that cuts the drawing, so the drawing was framed instead — the way the CAD app opens it.`,
+          );
+        }
         // A saved view can point at empty space: a real file carries a view
         // record from a session spent in an empty corner of the drawing, and
         // opening on it shows a blank canvas with the drawing loaded. The bounds
