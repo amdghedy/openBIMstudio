@@ -307,6 +307,7 @@
     "test:sheet-viewport-placement": "node tests/sheet-viewport-placement.test.cjs",
     "test:sheet-viewport-resize": "node tests/sheet-viewport-resize.test.cjs",
     "test:door-family-geometry": "node tests/door-family-geometry.test.cjs",
+    "test:window-family-geometry": "node tests/window-family-geometry.test.cjs",
     "test:family-gallery": "node tests/family-gallery.test.cjs",
     "test:builtin-family-data": "node tests/builtin-family-data.test.cjs",
     "test:families-in-project": "node tests/families-in-project.test.cjs",

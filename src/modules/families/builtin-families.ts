@@ -228,12 +228,51 @@ export function createBuiltInFamilies(): FamilyDefinition[] {
       { name: "sillHeight",      type: "length", scope: "instance", default: 0.9,  editable: true, step: 0.05, unit: "m", group: "Constraints" },
       { name: "offsetAlongHost", type: "length", scope: "instance", default: 0.0,  editable: true, step: 0.05, unit: "m", group: "Constraints" },
     ],
+    // A window is a frame with glazing in it. The frame is four members
+    // (head, two jambs, sill) sized from width, height and frameThickness;
+    // the glazing fills the opening they leave and is thin so it reads as
+    // glass rather than a panel. The assembly sits at the instance sill
+    // height.
     geometry: {
-      kind: "box",
-      w: REF("width"),
-      d: CONST(0.03),
-      h: REF("height"),
-      transform: { translate: [CONST(0), { ref: "sillHeight" }, CONST(0)] },
+      kind: "composed",
+      transform: { translate: [CONST(0), REF("sillHeight"), CONST(0)] },
+      parts: [
+        {
+          kind: "box",
+          w: REF("width"),
+          d: CONST(0.07),
+          h: REF("frameThickness"),
+          transform: { translate: [CONST(0), EXPR("height - frameThickness / 2"), CONST(0)] },
+        },
+        {
+          kind: "box",
+          w: REF("frameThickness"),
+          d: CONST(0.07),
+          h: EXPR("height - 2 * frameThickness"),
+          transform: { translate: [EXPR("(frameThickness - width) / 2"), EXPR("height / 2"), CONST(0)] },
+        },
+        {
+          kind: "box",
+          w: REF("frameThickness"),
+          d: CONST(0.07),
+          h: EXPR("height - 2 * frameThickness"),
+          transform: { translate: [EXPR("(width - frameThickness) / 2"), EXPR("height / 2"), CONST(0)] },
+        },
+        {
+          kind: "box",
+          w: REF("width"),
+          d: CONST(0.07),
+          h: REF("frameThickness"),
+          transform: { translate: [CONST(0), EXPR("frameThickness / 2"), CONST(0)] },
+        },
+        {
+          kind: "box",
+          w: EXPR("width - 2 * frameThickness"),
+          d: CONST(0.012),
+          h: EXPR("height - 2 * frameThickness"),
+          transform: { translate: [CONST(0), EXPR("height / 2"), CONST(0)] },
+        },
+      ],
     },
     types: [
       { id: id("win-1200x1400"), name: "1200 x 1400", values: { width: 1.2, height: 1.4 } },
