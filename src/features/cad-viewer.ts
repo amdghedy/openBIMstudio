@@ -3955,6 +3955,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       });
       c.closePath();
     }
+    // Only the pattern the file carries is drawn. A patterned hatch that names a
+    // pattern but stores no definition for it gets nothing: synthesising lines
+    // from our own table for that name is us drawing something the file did not
+    // give us, which is the one thing a native render may not do. (His rule:
+    // silence in the file is silence on screen.) Solid hatches are unaffected -
+    // they need no definition to fill.
     const fams = h.solid
       ? []
       : h.patternLines?.length
@@ -3962,7 +3968,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
             ? transformToDrawingSpace(h.patternLines, h.angle ?? 0, h.scale ?? 1)
             : h.patternLines
           ).map((f) => ({ angle: (f.angle * 180) / Math.PI, spacing: Math.hypot(f.offset[0], f.offset[1]) }))
-        : M.hatchFamilies(h.pattern, h.angle, h.scale);
+        : [];
     if (h.wipeout) { c.fillStyle = BG[bg] || BG.drafting; c.fill("evenodd"); }
     else if (h.solid && h.gradient) {
       const bb = M.entityBBox(e), ramp = M.gradientRamp(h.gradient, bb);
@@ -3989,6 +3995,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const pfams = h.patternLines?.length
         ? (h.patternSpace ? transformToDrawingSpace(h.patternLines, h.angle ?? 0, h.scale ?? 1) : h.patternLines)
         : [];
+      if (!pfams.length && !fams.length) {
+        // No stored pattern definition: nothing to draw, and no tone to invent.
+        c.restore();
+        return;
+      }
       const spacingWorld = pfams.length
         ? Math.min(...pfams.map((f) => Math.hypot(f.offset[0], f.offset[1])))
         : Math.min(...fams.map((f) => f.spacing));
