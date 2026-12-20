@@ -168,3 +168,60 @@ export function viewportWouldOverlap(
 ): boolean {
   return existing.some((e) => overlaps(rect, e, gap));
 }
+
+/** Which corner of a viewport the user is dragging. */
+export type ResizeCorner = "nw" | "ne" | "sw" | "se";
+
+export interface ResizeLimits {
+  /** Smallest allowed viewport, mm. Default 20 x 20. */
+  minW?: number;
+  minH?: number;
+  /** Largest allowed viewport, mm. Default: no maximum. */
+  maxW?: number;
+  maxH?: number;
+}
+
+/**
+ * Resize a viewport by dragging one corner: the opposite corner stays put,
+ * the dragged corner follows the pointer, and the box never goes below the
+ * minimum (or above a maximum when one is given). `dxMm`/`dyMm` are the
+ * pointer movement in sheet millimetres, already converted from pixels.
+ *
+ * Pure so the panel's drag handler stays a thin shell and
+ * tests/sheet-viewport-resize.test.cjs can pin the arithmetic.
+ */
+export function resizeViewportRect(
+  start: PlacementRect,
+  corner: ResizeCorner,
+  dxMm: number,
+  dyMm: number,
+  limits: ResizeLimits = {},
+): PlacementRect {
+  const minW = limits.minW ?? 20;
+  const minH = limits.minH ?? 20;
+  const right = start.x + start.w;
+  const bottom = start.y + start.h;
+
+  let x = start.x;
+  let y = start.y;
+  let w = start.w;
+  let h = start.h;
+
+  if (corner === "se" || corner === "ne") w = start.w + dxMm;
+  else w = start.w - dxMm;
+  if (corner === "se" || corner === "sw") h = start.h + dyMm;
+  else h = start.h - dyMm;
+
+  if (w < minW) w = minW;
+  if (h < minH) h = minH;
+  if (limits.maxW != null && w > limits.maxW) w = limits.maxW;
+  if (limits.maxH != null && h > limits.maxH) h = limits.maxH;
+
+  // The opposite corner is the anchor: move x/y when the dragged corner is
+  // on the left or the top, so the anchored edge does not creep.
+  if (corner === "nw" || corner === "sw") x = right - w;
+  if (corner === "nw" || corner === "ne") y = bottom - h;
+
+  const r = (v: number) => Math.round(v * 10) / 10;
+  return { x: r(x), y: r(y), w: r(w), h: r(h) };
+}

@@ -298,6 +298,7 @@
     "test:seed-families": "node tests/seed-families.test.cjs",
     "test:seed-catalog-dedup": "node tests/seed-catalog-dedup.test.cjs",
     "test:sheet-viewport-placement": "node tests/sheet-viewport-placement.test.cjs",
+    "test:sheet-viewport-resize": "node tests/sheet-viewport-resize.test.cjs",
     "test:family-gallery": "node tests/family-gallery.test.cjs",
     "test:builtin-family-data": "node tests/builtin-family-data.test.cjs",
     "test:families-in-project": "node tests/families-in-project.test.cjs",
