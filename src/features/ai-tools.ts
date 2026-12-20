@@ -218,6 +218,20 @@ export const TOOLS: ToolDef[] = [
     },
   },
 
+  {
+    name: "get_slab_metrics",
+    description:
+      "Measures a slab: its plan area and its total volume. Finds the slab by name (exact first, then part of the name) or by id; with no name and exactly one slab in the project, measures that one. " +
+      "Returns the numbers in the project's units together with the slab it matched and the thickness used. The area is the slab's OUTER plan boundary - openings modelled as separate elements are not subtracted - so the reply must say that rather than present a net area.",
+    parameters: {
+      type: "object",
+      properties: {
+        slab: { type: "string", description: "Slab name, or part of it" },
+        slabId: { type: "string", description: "Slab element id" },
+      },
+    },
+  },
+
   // ── Analysis ───────────────────────────────────────────────────────
   {
     name: "run_clash_test",
@@ -500,6 +514,7 @@ export async function executeTool(call: ToolCall): Promise<ToolResult> {
       case "get_element_properties": return await getElementPropertiesTool(call.args);
       case "get_element_evidence": return await getElementEvidenceTool(call.args);
       case "query_elements": return await queryElementsTool(call.args);
+      case "get_slab_metrics": return await getSlabMetricsTool(call.args);
 
       case "run_clash_test": return await runClashTestTool(call.args);
       case "summarize_clashes": return await summarizeClashesTool();
@@ -796,6 +811,60 @@ function matchFilter(actual: string | undefined, op: string, expected: any): boo
     case "lte": return parseFloat(actual) <= Number(expected);
     default: return false;
   }
+}
+
+/**
+ * Slab area and volume, as numbers the user can check by hand.
+ *
+ * The geometry is the authored element's own plan polygon and thickness, so the
+ * numbers are the model's, not a measurement of the rendered mesh. Openings on
+ * the slab are separate elements and are not subtracted; the note in the result
+ * says so, because a bare area would read as a net area.
+ */
+async function getSlabMetricsTool(args: Record<string, any>): Promise<ToolResult> {
+  const { getCurrentProject } = await import("../modules/projects/projects");
+  const { findSlab, slabAreaM2, slabVolumeM3 } = await import("../modules/projects/slab-metrics");
+  const { fmtArea, fmtVolume, fmtLength } = await import("../core/units");
+
+  const project: any = getCurrentProject();
+  const elements: any[] = Array.isArray(project?.elements) ? project.elements : [];
+  const { match, slabs } = findSlab(elements, { id: args.slabId, name: args.slab });
+
+  if (!match) {
+    const names = slabs.map((s) => String(s.name ?? "").trim() || String(s.id ?? "")).filter(Boolean);
+    if (!names.length) return { ok: false, error: "This project has no slabs, so there is nothing to measure." };
+    return {
+      ok: false,
+      error: `No single slab matches that name. Slabs in this project: ${names.join(", ")}. Name one of them.`,
+    };
+  }
+
+  const slab: any = match.slab;
+  const area = slabAreaM2(slab);
+  const volume = slabVolumeM3(slab);
+  const thickness = Number(slab?.params?.thickness ?? 0);
+  if (!(area > 0)) {
+    return { ok: false, error: `${slab.name || slab.id} has no closed plan polygon, so its area cannot be measured.` };
+  }
+  if (!(thickness > 0)) {
+    return { ok: false, error: `${slab.name || slab.id} has no thickness, so its volume cannot be measured.` };
+  }
+
+  return {
+    ok: true,
+    data: {
+      slab: slab.name || slab.id,
+      slabId: slab.id,
+      matchedBy: match.how,
+      areaM2: Number(area.toFixed(4)),
+      volumeM3: Number(volume.toFixed(4)),
+      thicknessM: thickness,
+      area: fmtArea(area),
+      volume: fmtVolume(volume),
+      thickness: fmtLength(thickness),
+      note: "Area is the slab's outer plan boundary; openings are not subtracted. Volume is that area times the slab thickness.",
+    },
+  };
 }
 
 async function queryElementsTool(args: Record<string, any>): Promise<ToolResult> {
@@ -1614,6 +1683,21 @@ export function setupAiTools(): void {
     label: "AI · Focus on selection",
     category: "AI",
     run: () => executeTool({ id: "t", name: "focus_camera", args: {} }),
+  });
+  registerCommand({
+    id: "ai.slabMetrics",
+    label: "AI · Slab area and volume",
+    category: "AI",
+    run: async () => {
+      const { uiAlert } = await import("../core/notify");
+      const res = await executeTool({ id: "t", name: "get_slab_metrics", args: {} });
+      if (!res.ok) { uiAlert(res.error || "Could not measure a slab."); return; }
+      const d: any = res.data;
+      uiAlert(
+        `${d.slab}\n\nArea: ${d.area}\nVolume: ${d.volume}\nThickness: ${d.thickness}\n\n` +
+        "Area is the slab's outer plan boundary; openings are not subtracted. Volume is that area times the thickness.",
+      );
+    },
   });
   registerCommand({
     id: "ai.buildIndex",

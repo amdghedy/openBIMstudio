@@ -352,6 +352,15 @@
       "verifiedScenarios": []
     },
     {
+      "id": "ai.slabMetrics",
+      "name": "AI · Slab area and volume",
+      "discipline": "AI",
+      "module": "src/features/ai-tools.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
       "id": "annotate.auto-dim",
       "name": "Auto Dimension (pick first and last edge)",
       "discipline": "Annotate",

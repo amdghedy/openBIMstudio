@@ -614,6 +614,7 @@ export const DxfDocumentSchema = z.object({
     xAxis: dxfPointSchema,
     yAxis: dxfPointSchema,
   }).optional(),
+  activeLayout: z.string().max(256).optional(),
   namedViews: z.array(z.object({
     name: z.string().min(1).max(256),
     center: dxfPointSchema,
