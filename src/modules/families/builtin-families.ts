@@ -7,6 +7,7 @@ import type { FamilyDefinition } from "./types";
 
 const REF = (name: string) => ({ ref: name });
 const CONST = (n: number) => ({ const: n });
+const EXPR = (s: string) => ({ expr: s });
 
 export function createBuiltInFamilies(): FamilyDefinition[] {
   const families: FamilyDefinition[] = [];
@@ -159,14 +160,50 @@ export function createBuiltInFamilies(): FamilyDefinition[] {
       { name: "sillHeight",      type: "length",  scope: "instance", default: 0.0,  editable: true, step: 0.05, unit: "m", group: "Constraints" },
       { name: "offsetAlongHost", type: "length",  scope: "instance", default: 0.0,  editable: true, step: 0.05, unit: "m", group: "Constraints" },
     ],
+    // A door is a frame with a leaf in it, not a slab. The frame is four
+    // members (head, two jambs, threshold) sized from width, height and
+    // frameThickness, and the leaf fills the opening the frame leaves. The
+    // whole assembly is placed at the instance's sill height.
     geometry: {
-      kind: "box",
-      w: REF("width"),
-      d: CONST(0.04),
-      h: REF("height"),
-      transform: {
-        translate: [CONST(0), { ref: "sillHeight" }, CONST(0)],
-      },
+      kind: "composed",
+      transform: { translate: [CONST(0), REF("sillHeight"), CONST(0)] },
+      parts: [
+        {
+          kind: "box",
+          w: REF("width"),
+          d: CONST(0.09),
+          h: REF("frameThickness"),
+          transform: { translate: [CONST(0), EXPR("height - frameThickness / 2"), CONST(0)] },
+        },
+        {
+          kind: "box",
+          w: REF("frameThickness"),
+          d: CONST(0.09),
+          h: EXPR("height - 2 * frameThickness"),
+          transform: { translate: [EXPR("(frameThickness - width) / 2"), EXPR("height / 2"), CONST(0)] },
+        },
+        {
+          kind: "box",
+          w: REF("frameThickness"),
+          d: CONST(0.09),
+          h: EXPR("height - 2 * frameThickness"),
+          transform: { translate: [EXPR("(width - frameThickness) / 2"), EXPR("height / 2"), CONST(0)] },
+        },
+        {
+          kind: "box",
+          w: EXPR("width - 2 * frameThickness"),
+          d: CONST(0.09),
+          h: REF("frameThickness"),
+          transform: { translate: [CONST(0), EXPR("frameThickness / 2"), CONST(0)] },
+        },
+        {
+          kind: "box",
+          w: EXPR("width - 2 * frameThickness"),
+          d: CONST(0.04),
+          h: EXPR("height - 2 * frameThickness"),
+          transform: { translate: [CONST(0), EXPR("height / 2"), CONST(0)] },
+        },
+      ],
     },
     types: [
       { id: id("door-900"), name: "Single 900 x 2100", values: { width: 0.9, height: 2.1 } },

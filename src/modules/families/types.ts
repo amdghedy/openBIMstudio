@@ -97,7 +97,7 @@ export type FamilyGeometrySpec =
   | { kind: "box"; w: NumberRef; d: NumberRef; h: NumberRef; transform?: TransformSpec }
   | { kind: "cylinder"; r: NumberRef; h: NumberRef; segments?: number; transform?: TransformSpec }
   | { kind: "extrusion"; profile: ProfileSpec; depth: NumberRef; holes?: ProfileSpec[]; transform?: TransformSpec }
-  | { kind: "composed"; parts: FamilyGeometrySpec[] }
+  | { kind: "composed"; parts: FamilyGeometrySpec[]; transform?: TransformSpec }
   | { kind: "custom"; builder: string };
 
 export interface FamilyDefinition {
