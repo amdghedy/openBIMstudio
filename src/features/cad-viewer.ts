@@ -9057,7 +9057,14 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       // Prefer the densest paper layout when Model is empty-ish or much sparser
       // (door schedules / title sheets often live on layouts; PNG preview matches those).
       let startLayout = modelEnts.length ? -1 : 0;
-      if (doc.layouts?.length) {
+      // A file whose own saved view frames model-space geometry was last left in
+      // model space, looking at the drawing. A plot layout almost always holds
+      // more entities than model space (every viewport repeats the geometry and
+      // the title block is added), so the density rule below would open the
+      // sheet instead of the drawing the user was working in. Let the file
+      // decide in that case: model space, on its saved view.
+      const savedViewHoldsDrawing = M.savedViewFramesModel(doc.savedView, modelBounds, modelEnts, view.w, view.h, ucsActive);
+      if (doc.layouts?.length && !savedViewHoldsDrawing) {
         let bestI = -1, bestN = modelEnts.length;
         for (let li = 0; li < doc.layouts.length; li++) {
           const n = doc.layouts[li].entities?.length ?? 0;
