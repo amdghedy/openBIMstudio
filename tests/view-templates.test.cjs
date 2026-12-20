@@ -220,8 +220,9 @@ const planAnno=require(path.join(out,"modules/views/plan-annotation-geometry.js"
 
 t("annotation categories include Sections, RevisionClouds, Keynotes, Matchlines in the Annotation group",()=>{
   const ann=typesMod.STANDARD_CATEGORIES.filter((c)=>c.group==="Annotation").map((c)=>c.id);
-  // Callouts joined in Batch 3 Wave 1, Elevations in Wave 2.
-  assert.deepStrictEqual(ann,["Grids","Levels","Dimensions","Tags","TextNotes","DetailItems","Sections","Elevations","Callouts","RevisionClouds","Keynotes","Matchlines"]);
+  // Callouts joined in Batch 3 Wave 1, Elevations in Wave 2, ViewReferences
+  // in Batch 5 (the View Ref tool places a reference to another view).
+  assert.deepStrictEqual(ann,["Grids","Levels","Dimensions","Tags","TextNotes","DetailItems","Sections","Elevations","Callouts","RevisionClouds","Keynotes","Matchlines","ViewReferences"]);
   assert.deepStrictEqual(typesMod.ANNOTATION_CATEGORIES,ann);
 });
 t("annotationCategoryVisible truth table: master AND category, absent = visible",()=>{

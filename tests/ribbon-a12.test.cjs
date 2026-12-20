@@ -97,7 +97,9 @@ t("Home tab holds the draw/modify essentials + History + Properties", () => {
 t("no planned() button survives anywhere in the ribbon", () => {
   assert.ok(!ribbonSrc.includes("planned("), "a planned() call still exists in ribbon.ts");
   assert.ok(!ribbonSrc.includes("function planned("), "the planned() helper still exists");
-  for (const label of ["Space", "View Ref", "Tread", "Spell", "Find / Replace",
+  // View Ref left this list in Batch 5: the ribbon now arms the
+  // view-reference annotation tool and prompts for the view to reference.
+  for (const label of ["Space", "Tread", "Spell", "Find / Replace",
     "Duct", "Pipe", "Color Fill", "Symbol"]) {
     assert.ok(!annotateChunk.includes(`"${label}"`), `Annotate still shows dead button "${label}"`);
   }
