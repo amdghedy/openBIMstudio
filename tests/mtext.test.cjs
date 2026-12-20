@@ -54,7 +54,11 @@ eq(
   [{ text: "Line1\nLine2", }, { text: " end", color: 3 }],
   "\\P stays inside the run text; style change after it splits",
 );
-eq(R("\\H2x;size\\W0.8;"), [{ text: "size" }], "\\H / \\W are dropped, not run boundaries");
+eq(
+  R("\\H2x;size\\W0.8;"),
+  [{ text: "size", heightScale: 2 }],
+  "\\H / \\W are applied to the run, not printed and not dropped",
+);
 eq(
   R("%%c50 \\U+00B0"),
   [{ text: "Ø50 °" }],

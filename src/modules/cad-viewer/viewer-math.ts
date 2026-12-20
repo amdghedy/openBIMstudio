@@ -613,6 +613,13 @@ export interface TextViewRun {
   rgb?: number;
   bold?: boolean;
   italic?: boolean;
+  /** `\H<n>x;` relative height, or `\H<n>;` absolute height in drawing units. */
+  heightScale?: number;
+  heightAbs?: number;
+  /** `\W<n>;` width factor (n/100). */
+  widthFactor?: number;
+  /** `\S1^2;` stacked fraction. */
+  stack?: { num: string; den: string; bar: boolean };
 }
 
 const estCharW = (e: Extract<DxfEntity, { type: "TEXT" }>): number =>
@@ -685,7 +692,15 @@ function wrapLine(line: TextViewRun[], maxChars: number): TextViewRun[][] {
  */
 export function textRuns(e: Extract<DxfEntity, { type: "TEXT" }>): TextViewRun[][] {
   const raw: TextViewRun[] = e.runs?.length
-    ? e.runs.map((r) => ({ text: String(r.text ?? ""), color: r.color, rgb: r.rgb, bold: r.bold, italic: r.italic }))
+    ? e.runs.map((r) => ({
+        text: String(r.text ?? ""), color: r.color, rgb: r.rgb, bold: r.bold, italic: r.italic,
+        // \H and \W and \S ride along: dropping them here is how a note keeps its
+        // codes applied in the decoder and loses them on the way to the canvas.
+        ...(r.heightScale != null ? { heightScale: r.heightScale } : {}),
+        ...(r.heightAbs != null ? { heightAbs: r.heightAbs } : {}),
+        ...(r.widthFactor != null ? { widthFactor: r.widthFactor } : {}),
+        ...(r.stack ? { stack: r.stack } : {}),
+      }))
     : [{ text: String(e.value ?? "") }];
   const logical: TextViewRun[][] = [[]];
   for (const r of raw) {
