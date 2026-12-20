@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// The opening frame must hold the whole drawing. His RCP file carries a saved
-// view that is a 145,944 x 218,915 mm window centred at (37,681, -2,612) on a
-// drawing whose content is 420,048 x 369,684 mm: applying it cropped the plan at
-// both edges and pulled in the comment boxes beside it, while the CAD app he
-// compares against shows the whole plan with margin.
+// The opening frame honours the view stored in the file. A CAD app opens a file
+// on its stored view, and a crop is correct when the file says to show part of
+// the drawing. An earlier change dropped a stored view that did not contain the
+// whole drawing; that is further from the native app, not closer, so the rule
+// here is the opposite: honour it, and refuse it only when it is degenerate.
 const fs = require("fs");
 const path = require("path");
 const assert = require("assert");
@@ -51,9 +51,19 @@ t("no bounds means nothing to contain", () => {
   assert.equal(M.viewContainsBounds(hisSaved, null, 1200, 800), false);
 });
 
-t("the viewer drops a saved view that cuts the drawing", () => {
-  assert.ok(/M\.viewContainsBounds\(savedView, modelBounds, view\.w, view\.h\)/.test(src), "the opening path must ask the predicate");
-  assert.ok(/const sv = savedView && M\.viewContainsBounds/.test(src), "a saved view that fails it must be dropped");
+t("the viewer opens on the saved view instead of dropping it", () => {
+  assert.ok(/const sv = savedView;/.test(src), "the stored view is honoured as-is");
+  assert.ok(!/const sv = savedView && M\.viewContainsBounds/.test(src), "a stored view must not be dropped for cutting the drawing");
+  assert.ok(/Opened on the \$\{Math\.round\(doc\.savedView!\.height\)\} mm view saved in the drawing/.test(src), "the user is told what the file asks for and how to see everything");
+});
+
+t("the file stores no width, so nothing may claim one", () => {
+  // The DWG engine reports centre, height, twist and direction only: there is no
+  // stored aspect to letterbox against, and a made-up width would be a silent
+  // guess about what the user's CAD window showed.
+  const acad = fs.readFileSync(path.join(__dirname, "..", "src", "modules", "drawings", "acad-engine.ts"), "utf8");
+  assert.ok(/doc\.savedView = \{ cx: Number\(sv\.center\[0\]\), cy: Number\(sv\.center\[1\]\), height: Number\(sv\.height\)/.test(acad), "the saved view is centre + height (+ twist)");
+  assert.ok(!/savedView[^\n]*aspect/i.test(acad), "no aspect may be invented for the saved view");
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

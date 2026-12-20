@@ -13,10 +13,12 @@
 
 import type { Reference } from "./references";
 import { markAnnotationsChanged } from "./annotation-store";
+import { SEED_DIMENSION_TYPES } from "./dimension-types";
 
 export type DimensionKind =
   | "aligned" | "linear" | "angular" | "radial" | "diameter" | "arc"
-  | "spot-elevation" | "spot-coordinate";
+  | "chain" | "ordinate"
+  | "spot-elevation" | "spot-coordinate" | "spot-slope";
 
 export interface DimensionStyle {
   id: string;
@@ -29,13 +31,20 @@ export interface DimensionStyle {
   tick: "diagonal" | "dot" | "arrow";
 }
 
-export const DEFAULT_DIM_STYLES: DimensionStyle[] = [
-  { id: "aligned-mm", name: "Aligned 2.5 mm", unit: "mm", precision: 0, textSizePt: 2.5, color: "#1d4ed8", tick: "diagonal" },
-  { id: "eng-mm", name: "Engineering 3 mm", unit: "mm", precision: 0, textSizePt: 3, color: "#1e40af", tick: "diagonal" },
-  { id: "dot-mm", name: "Dot 2.5 mm", unit: "mm", precision: 0, textSizePt: 2.5, color: "#1d4ed8", tick: "dot" },
-  { id: "decimal-m", name: "Decimal meters", unit: "m", precision: 3, textSizePt: 2.5, color: "#1d4ed8", tick: "arrow" },
-  { id: "imperial-ft", name: "Imperial feet", unit: "ft", precision: 2, textSizePt: 2.5, color: "#1d4ed8", tick: "arrow" },
-];
+/**
+ * The pre-type presets, now seed dimension types (Batch 5 Wave 1):
+ * same ids and values, resolved through the dimension-types registry
+ * so editing a type restyles only its dimensions. Kept as an export
+ * for the creation default; new code reads the registry.
+ */
+export const DEFAULT_DIM_STYLES: DimensionStyle[] = SEED_DIMENSION_TYPES
+  .filter((t) => ["aligned-mm", "eng-mm", "dot-mm", "decimal-m", "imperial-ft"].includes(t.id))
+  .map((t) => ({
+    id: t.id, name: t.name,
+    unit: t.unit as DimensionStyle["unit"],
+    precision: t.precision, textSizePt: t.textSizePt,
+    color: t.color, tick: t.tick,
+  }));
 
 export interface Dimension {
   id: string;
@@ -46,17 +55,29 @@ export interface Dimension {
   ref2?: Reference;
   vertexRef?: Reference;
   offsetMm: number;
+  /** Text override; rendered with the " *" marker (dimension-types). */
   override?: string;
   label?: string;
   createdAt: number;
-  // No `eq` field by design (R17): EQ constrains the segments of a chain
-  // to stay equal, and this engine has no chains — a single dimension has
-  // nothing to be equal to. The stored "equality" constraint
-  // (parametric-constraints) covers whole element lengths, not dimension
-  // spans, so wiring EQ here would need a new dimension-span constraint
-  // type in the solver bridge — a follow-up, not a silent display flag.
-  // Display-only EQ lives where chains live: PlanDimension.eq in the plan
-  // canvas, documented there as equality *display*, not a constraint.
+  /** Moved text: paper-mm offset from the default label position. */
+  textOffsetMm?: [number, number];
+  /** Locked: references cannot be moved, removed or deleted. */
+  locked?: boolean;
+  /** Chain (kind "chain"): every reference of the one record, in
+   *  drawing order. ref1 mirrors refs[0] for older readers. */
+  refs?: Reference[];
+  chainKind?: "continuous" | "baseline";
+  /** EQ display for a chain: segments read "EQ" while equal, real
+   *  numbers when they diverge. Display only — it never constrains
+   *  the geometry (that needs dimension-span solver constraints). */
+  eq?: boolean;
+  /** Per-segment text overrides for a chain, by segment index. */
+  segmentOverrides?: Array<string | null>;
+  /** Ordinate (kind "ordinate"): axis measured from ref1 (origin)
+   *  to ref2 (target). */
+  ordinateAxis?: "x" | "z";
+  /** Arc (kind "arc"): vertexRef is the centre; true = reflex arc. */
+  arcMajor?: boolean;
 }
 
 export type TagKind = "category" | "material" | "room" | "custom";
@@ -73,6 +94,12 @@ export interface Tag {
   rotation: 0 | 90 | 180 | 270;
   override?: string;
   createdAt: number;
+  /** Tag type id (tag-types registry, Batch 5 Wave 3). Absent on
+   *  pre-type records, which keep their box bubble and kind label
+   *  until a type is assigned. */
+  typeId?: string;
+  /** Per-tag orientation override (else the type's). */
+  orientation?: "horizontal" | "vertical";
 }
 
 export interface TextNote {
@@ -81,18 +108,31 @@ export interface TextNote {
   x: number;
   z: number;
   text: string;
+  /** Legacy frozen style (pre-type records). When `typeId` is set the
+   *  text type governs size/colour/alignment and these are the
+   *  placement-time snapshot only (Batch 5 Wave 2). */
   sizePt: number;
   color: string;
   rotation: number;
   anchor: "start" | "middle" | "end";
+  /** Text type id (text-types registry). Absent on pre-type records,
+   *  which keep their frozen style until a type is assigned. */
+  typeId?: string;
+  /** Per-note alignment override (else the type's). */
+  align?: "left" | "centre" | "right";
+  /** Wrap width, paper mm. Absent = unwrapped. */
+  widthMm?: number;
   /** Leader: arrow from the text to a target point. */
   leader?: boolean;
   /** Target point for the leader arrow (world x, z). */
   leaderTarget?: [number, number];
   /** Leader line shape. */
   leaderShape?: "straight" | "curved" | "elbow";
-  /** Optional arrowhead at the target end. */
+  /** Optional arrowhead at the target end (legacy boolean; the
+   *  leaderArrow style below supersedes it when set). */
   arrowhead?: boolean;
+  /** Leader arrow style override (else the text type's). */
+  leaderArrow?: "arrow" | "dot" | "none";
 }
 
 /** Section callout mark — appears on a plan view indicating a section cut.
@@ -385,6 +425,7 @@ export function cloneCanonicalAnnotationForView(
     copy.ref1 = cloneReference(dim.ref1);
     if (dim.ref2) copy.ref2 = cloneReference(dim.ref2);
     if (dim.vertexRef) copy.vertexRef = cloneReference(dim.vertexRef);
+    if (dim.refs) copy.refs = dim.refs.map((r) => cloneReference(r));
     addDimension(copy);
     counts.dimensions++;
   }

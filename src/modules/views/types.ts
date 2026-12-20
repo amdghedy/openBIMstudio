@@ -95,6 +95,26 @@ export interface ViewDef {
    * project document with the view.
    */
   colorScheme?: { schemeId: string } | null;
+  /**
+   * Per-view hidden markers (Batch 5 Wave 4): marker keys
+   * (annotation-visibility.ts — `section-view:<id>`,
+   * `elevation:<viewId>`, `callout:<id>`, …) hidden in THIS view
+   * only. The marker record / derived view is untouched, so the
+   * same marker still draws on every other plan and sheet. A
+   * dependent view carries its own list, which is what makes
+   * per-dependent marker hiding work while annotation itself is
+   * shared with the primary. Absent = nothing hidden.
+   */
+  hiddenMarkers?: string[];
+  /**
+   * Per-view hidden annotation (Batch 5 Wave 4): annotation record
+   * ids hidden in THIS view only (canonical dims/tags/notes, plan
+   * workspace records, detail items, regions, clouds). The record
+   * stays in the shared set — on a dependent view this hides the
+   * primary's annotation here without deleting it there. Absent =
+   * nothing hidden. "Unhide all" clears both lists.
+   */
+  hiddenAnnotationIds?: string[];
   plan?: PlanConfig;
   section?: SectionConfig;
   elevation?: ElevationConfig;

@@ -23,6 +23,7 @@
  */
 
 import { tagLabel, TAG_CATEGORY_NAMES } from "./plan-tags";
+import { elementMaterialName } from "./tag-types";
 import { slopePercent } from "../mep/slope";
 
 /** Tag modes the plan tag tool understands. "space" accepts nothing (see above). */
@@ -62,7 +63,9 @@ export function tagModeAcceptsElement(mode: AnnotateTagMode, _elementType: strin
 /** Label a tag places on an authored element in this mode. Room/Area labels come from roomTagLabel / areaTagLabel (store records, not elements). */
 export function tagModeLabel(mode: AnnotateTagMode, el: any): string {
   switch (mode) {
-    case "material": return tagLabel(el, "material");
+    // The assigned material's actual name (Batch 5 Wave 3): an
+    // element assigned by materialId used to tag as "Material".
+    case "material": return elementMaterialName(el) || "—";
     case "multi": {
       const mark = el?.properties?.Mark ?? el?.properties?.mark ?? el?.name ?? el?.id ?? "";
       const cat = TAG_CATEGORY_NAMES[el?.type] ?? el?.type ?? "Element";

@@ -18,6 +18,15 @@ import { fillPatternsStore } from "../fill-patterns/store";
 import {
   getMaterialsForSave, loadMaterialsFromProject,
 } from "../materials/materials";
+import {
+  serializeDimensionTypes, restoreDimensionTypes, resetDimensionTypes,
+} from "../views/dimension-types";
+import {
+  serializeTextTypes, restoreTextTypes, resetTextTypes,
+} from "../views/text-types";
+import {
+  serializeTagTypes, restoreTagTypes, resetTagTypes,
+} from "../views/tag-types";
 
 const nonEmpty = (v: unknown): unknown => (Array.isArray(v) ? (v.length ? v : undefined) : v);
 
@@ -74,6 +83,27 @@ export function registerProjectModuleStates(): void {
     serialize: () => getMaterialsForSave(),
     restore: (d) => loadMaterialsFromProject(d),
     reset: () => loadMaterialsFromProject(undefined),
+  });
+  // Dimension types (Batch 5 Wave 1): named types travel with the
+  // project; an all-seed registry serializes to nothing and reseeds.
+  registerModuleState("dimensionTypes", {
+    serialize: () => serializeDimensionTypes(),
+    restore: (d) => restoreDimensionTypes(d),
+    reset: () => resetDimensionTypes(),
+  });
+  // Text types (Batch 5 Wave 2): named types travel with the
+  // project; an all-seed registry serializes to nothing and reseeds.
+  registerModuleState("textTypes", {
+    serialize: () => serializeTextTypes(),
+    restore: (d) => restoreTextTypes(d),
+    reset: () => resetTextTypes(),
+  });
+  // Tag types (Batch 5 Wave 3): named types travel with the
+  // project; an all-seed registry serializes to nothing and reseeds.
+  registerModuleState("tagTypes", {
+    serialize: () => serializeTagTypes(),
+    restore: (d) => restoreTagTypes(d),
+    reset: () => resetTagTypes(),
   });
   registerModuleState("cropRegions", { serialize: exportCropState, restore: importCropState, reset: () => importCropState(null) });
   registerModuleState("worksets", { serialize: exportWorksetsState, restore: importWorksetsState, reset: () => importWorksetsState(null) });

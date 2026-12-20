@@ -32,14 +32,25 @@ import { assignKeynote } from "../keynotes/types";
 import { getToolKeynote } from "../keynotes/tool-state";
 import {
   addDimension, addTag, addCallout, addDetailCallout, addNote,
+  getTags, removeTag,
   nextCalloutLabel, DEFAULT_DIM_STYLES,
 } from "./annotations";
+import {
+  tagTypeForPlacement, tagTypeLabel, getTagType,
+} from "./tag-types";
+import { buildTagAll, elementAnchor, type TagLike } from "./plan-tags";
+import { makeReference } from "./references";
+import { getDimensionType } from "./dimension-types";
+import {
+  getTextType, DEFAULT_CANONICAL_TEXT_TYPE_ID,
+} from "./text-types";
 import { markAnnotationsChanged, notifyAnnotationChange } from "./annotation-store";
 import {
   addDetailItem, newDetailItemId, DEFAULT_DETAIL_LINE_STYLE,
+  repeatingDetailCount, draftingDimensionText,
 } from "./detail-items";
 import { addRegion } from "../filled-regions/types";
-import { createView, createDetailView, uniqueViewName, updateView } from "./store";
+import { createView, createDetailView, uniqueViewName, updateView, getView } from "./store";
 import {
   defaultElevationOrigin, snapElevationDirection,
 } from "./elevation-marker";
@@ -68,6 +79,11 @@ export type ActiveTool =
   | "detail-line"
   | "detail-text"
   | "detail-component"
+  | "repeating-detail"
+  | "break-line"
+  | "north-arrow"
+  | "view-reference"
+  | "drafting-dimension"
   | "filled-region"
   | "copy"
   | "mirror"
@@ -136,10 +152,47 @@ class ToolStateImpl {
   pendingLineStyleId: string | null = null;
   /** Text the detail-text tool will place (prompted before arming). */
   pendingNoteText: string | null = null;
+  /** Text type the detail-text tool stamps (Batch 5 Wave 2). */
+  pendingNoteTypeId: string | null = null;
+  /** Leader placement: first click is the target, second the text. */
+  pendingNoteLeader = false;
+  pendingNoteLeaderTarget: [number, number] | null = null;
+  /** Tag type the tag tool stamps ("auto"/null = by category). */
+  pendingTagTypeId: string | null = null;
+  /** Leader override for placed tags; null = the type's default. */
+  pendingTagLeader: boolean | null = null;
+  /** Repeating detail spacing (frame mm) + exact count (null = fill). */
+  pendingRepeatingSpacingMm = 225;
+  pendingRepeatingCount: number | null = null;
+  /** Break-line style the break-line tool will place. */
+  pendingBreakStyle: "zigzag" | "s" = "zigzag";
+  /** View the view-reference tool will point at. */
+  pendingViewReferenceId: string | null = null;
 
   setPendingComponent(id: string | null): void { this.pendingComponentId = id; }
   setPendingLineStyle(id: string | null): void { this.pendingLineStyleId = id; }
   setPendingNoteText(text: string | null): void { this.pendingNoteText = text; }
+  setPendingNoteType(id: string | null): void { this.pendingNoteTypeId = id; }
+  setPendingNoteLeader(on: boolean): void {
+    this.pendingNoteLeader = on;
+    this.pendingNoteLeaderTarget = null;
+  }
+  setPendingTagType(id: string | null): void { this.pendingTagTypeId = id; }
+  setPendingTagLeader(on: boolean | null): void { this.pendingTagLeader = on; }
+  setPendingRepeating(spacingMm: number, count: number | null): void {
+    if (Number.isFinite(spacingMm) && spacingMm > 0) {
+      this.pendingRepeatingSpacingMm = spacingMm;
+    }
+    this.pendingRepeatingCount =
+      count !== null && Number.isFinite(count) && count >= 1
+        ? Math.floor(count) : null;
+  }
+  setPendingBreakStyle(style: "zigzag" | "s"): void {
+    this.pendingBreakStyle = style;
+  }
+  setPendingViewReference(id: string | null): void {
+    this.pendingViewReferenceId = id;
+  }
 
   /** The plan canvas seeds the modify working set from its own selection
    *  before arming a verb (call before setTool). */
@@ -238,11 +291,33 @@ class ToolStateImpl {
           ? "Click the next point of the detail line (Select tool to finish)."
           : "Click the first point of the detail line.";
       case "detail-text":
-        return "Click where the text note goes.";
+        return this.pendingNoteLeader && !this.pendingNoteLeaderTarget
+          ? "Click the point the leader arrow should end at."
+          : "Click where the text note goes.";
       case "detail-component":
         return this.pendingComponentId
           ? "Click where the detail component goes."
           : "Pick a detail component in the toolbar first.";
+      case "repeating-detail":
+        return this.pendingPoint
+          ? "Click the end of the repeating run."
+          : this.pendingComponentId
+            ? `Click the start of the repeating run (${this.pendingRepeatingSpacingMm} mm spacing${this.pendingRepeatingCount ? `, ${this.pendingRepeatingCount} copies` : ", filling to the end"}).`
+            : "Pick a detail component in the toolbar first.";
+      case "break-line":
+        return this.pendingPoint
+          ? "Click the other end of the break line."
+          : `Click the first end of the ${this.pendingBreakStyle === "s" ? "S" : "zigzag"} break line.`;
+      case "north-arrow":
+        return "Click where the north arrow goes (it follows True North).";
+      case "view-reference":
+        return this.pendingViewReferenceId
+          ? "Click where the view reference goes."
+          : "Pick the referenced view in the toolbar first.";
+      case "drafting-dimension":
+        return this.pendingPoint
+          ? "Click the second point to measure."
+          : "Click the first point to measure (frame distance, true size).";
       case "filled-region":
         return this.pendingPolygon.length
           ? `Click the next region corner (${this.pendingPolygon.length} placed; click the first corner to close).`
@@ -272,13 +347,22 @@ class ToolStateImpl {
       }
       return this.clickModify(verb, worldX, worldZ, toleranceWorld);
     }
-    // Per-tool kind gate (Batch 3 Wave 1): dimensions / tags / keynotes
-    // / section lines / detail callouts are plan-frame tools; detail
-    // line / text / component / filled region author a drafting or
-    // detail view's own frame. Each refusal says which views the tool
-    // works in and places nothing.
+    // Per-tool kind gate (Batch 3 Wave 1, extended Batch 5 Wave 4):
+    // dimensions / tags / keynotes / section lines / detail callouts
+    // are plan-frame tools (their references resolve in plan
+    // coordinates). Detail line / text / component / repeating
+    // detail / break line / view reference author whichever frame
+    // is on screen — plan, detail, drafting, section or elevation —
+    // bound to that view. Filled regions stay detail/drafting (the
+    // plan workspace owns plan regions); north arrows need a plan
+    // frame to mean anything; drafting dimensions are the
+    // free-point dimension for frames canonical dimensions cannot
+    // enter. Each refusal says which views the tool works in and
+    // places nothing.
     const planLike = viewKind === "plan" || viewKind === "rcp";
     const detailLike = viewKind === "detail" || viewKind === "drafting";
+    const sectionLike = viewKind === "section" || viewKind === "elevation";
+    const frameLike = planLike || detailLike || sectionLike;
     if (this.active === "select") {
       if (!planLike) {
         // Drafting/detail selection is the annotation-interactions
@@ -291,13 +375,29 @@ class ToolStateImpl {
       }
       return this.clickSelect(worldX, worldZ, toleranceWorld, mods);
     }
-    const detailAuthoring =
+    const frameAuthoring =
       this.active === "detail-line" || this.active === "detail-text"
-      || this.active === "detail-component" || this.active === "filled-region";
-    if (detailAuthoring && !detailLike) {
-      return { feedback: "Detail line, text, components and filled regions author drafting and detail views — open one first; nothing was placed." };
+      || this.active === "detail-component" || this.active === "repeating-detail"
+      || this.active === "break-line" || this.active === "view-reference";
+    if (frameAuthoring && !frameLike) {
+      return { feedback: "Detail line, text, components, repeating detail, break lines and view references author plan, detail, drafting, section and elevation views — open one first; nothing was placed." };
     }
-    if (!detailAuthoring && !planLike) {
+    if (this.active === "filled-region" && !detailLike) {
+      return { feedback: "Filled regions author drafting and detail views here (plan regions live in the Plan Workspace) — nothing was placed." };
+    }
+    if (this.active === "north-arrow" && !planLike && viewKind !== "detail") {
+      return { feedback: "North arrows belong on a plan, ceiling plan or detail view — this frame has no north; nothing was placed." };
+    }
+    if (this.active === "drafting-dimension" && !detailLike && !sectionLike) {
+      return { feedback: planLike
+        ? "Plans measure with the Dim Aligned / Dim Linear tools (element-referenced) — the drafting dimension is for drafting, detail, section and elevation frames; nothing was placed."
+        : "Drafting dimensions author drafting, detail, section and elevation views — open one first; nothing was placed." };
+    }
+    const planAuthoring = !frameAuthoring
+      && this.active !== "filled-region"
+      && this.active !== "north-arrow"
+      && this.active !== "drafting-dimension";
+    if (planAuthoring && !planLike) {
       return {
         feedback: this.active === "detail-callout"
           ? "Switch to a plan or ceiling plan first, then draw the detail callout."
@@ -305,9 +405,20 @@ class ToolStateImpl {
             ? "Switch to a plan or ceiling plan first, then place the elevation marker — nothing was placed."
             : this.active === "section-line"
               ? "Switch to a plan or ceiling plan first, then draw the section line — nothing was placed."
-              : "Dimensions and tags are enabled in plan views only.",
+              : sectionLike
+                ? "Element-referenced dimensions and tags resolve in plan coordinates and cannot be placed in a section/elevation yet — use Draft Dim (free-point) and Text here; nothing was placed."
+                : "Dimensions and tags are enabled in plan views only.",
       };
     }
+    // Section stored frame (Batch 5 Wave 4): annotation x is stored
+    // as distance along the cut direction; the scene reverses X
+    // when the section looks left, so a click converts back before
+    // anything is stored (the annotation layer mirrors on render,
+    // keeping ink attached to the model across a flip).
+    const sectionSign = viewKind === "section"
+      && getView(viewId)?.section?.lookDir === "left" ? -1 : 1;
+    const frameX = sectionSign * worldX;
+    const frameZ = worldZ;
     // Annotation writers bind to the view on screen, which the caller
     // names. An empty id used to be stored verbatim (dims/tags under
     // viewId "") or silently rebound to the first plan in the store
@@ -357,52 +468,74 @@ class ToolStateImpl {
       };
     }
 
-    // Drafting/detail authoring: free points in the view's own frame,
-    // no model reference needed.
+    // Frame authoring: free points in the view's own frame (stored
+    // frame — frameX/frameZ already converted for a flipped
+    // section), no model reference needed.
     if (this.active === "detail-line") {
       if (!this.pendingPoint) {
-        this.pendingPoint = [worldX, worldZ];
+        this.pendingPoint = [frameX, frameZ];
         return { feedback: "Click the next point of the detail line." };
       }
       const from = this.pendingPoint;
-      if (Math.hypot(worldX - from[0], worldZ - from[1]) < 1e-6) {
+      if (Math.hypot(frameX - from[0], frameZ - from[1]) < 1e-6) {
         return { feedback: "Detail line segment has no length — click further away." };
       }
       addDetailItem({
         id: newDetailItemId(),
         viewId,
         kind: "line",
-        points: [from, [worldX, worldZ]],
+        points: [from, [frameX, frameZ]],
         style: { ...DEFAULT_DETAIL_LINE_STYLE },
         ...(this.pendingLineStyleId ? { lineStyleId: this.pendingLineStyleId } : {}),
         createdAt: Date.now(),
       });
       // Chain: the next click continues from here.
-      this.pendingPoint = [worldX, worldZ];
+      this.pendingPoint = [frameX, frameZ];
       notifyAnnotationChange();
       return { feedback: "Detail line placed — click to continue, Select tool to finish.", modelChanged: true };
     }
 
     if (this.active === "detail-text") {
+      // Leader placement (Batch 5 Wave 2): first click is the point
+      // being annotated, second click is where the text goes.
+      if (this.pendingNoteLeader && !this.pendingNoteLeaderTarget) {
+        this.pendingNoteLeaderTarget = [frameX, frameZ];
+        return { feedback: "Leader target set — click where the text note goes." };
+      }
       let text = this.pendingNoteText;
       if (!text) {
         text = await promptLine("Text note", "Note text", "");
-        if (!text || !text.trim()) return { feedback: "Text note cancelled — nothing was placed." };
+        if (!text || !text.trim()) {
+          this.pendingNoteLeaderTarget = null;
+          return { feedback: "Text note cancelled — nothing was placed." };
+        }
       }
+      const type = getTextType(this.pendingNoteTypeId ?? DEFAULT_CANONICAL_TEXT_TYPE_ID);
+      const leaderTarget = this.pendingNoteLeaderTarget ?? undefined;
       addNote({
         id: `note-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         viewId,
-        x: worldX,
-        z: worldZ,
+        x: frameX,
+        z: frameZ,
         text: text.trim(),
-        sizePt: 3,
-        color: "#111827",
+        // Legacy snapshot fields mirror the type at placement; the
+        // type governs rendering from here on.
+        sizePt: type.sizeMm,
+        color: type.color,
         rotation: 0,
-        anchor: "start",
+        anchor: type.align === "centre" ? "middle" : type.align === "right" ? "end" : "start",
+        typeId: type.id,
+        ...(leaderTarget ? { leader: true, leaderTarget } : {}),
       });
       this.pendingNoteText = null;
+      this.pendingNoteLeaderTarget = null;
       notifyAnnotationChange();
-      return { feedback: "Text note placed.", modelChanged: true };
+      return {
+        feedback: leaderTarget
+          ? `Text note placed with leader (${type.name}).`
+          : `Text note placed (${type.name}).`,
+        modelChanged: true,
+      };
     }
 
     if (this.active === "detail-component") {
@@ -414,19 +547,19 @@ class ToolStateImpl {
         viewId,
         kind: "component",
         componentId: this.pendingComponentId,
-        at: [worldX, worldZ],
+        at: [frameX, frameZ],
         rotation: 0,
         scale: 1,
         createdAt: Date.now(),
       });
       notifyAnnotationChange();
-      return { feedback: "Detail component placed — click to place another.", modelChanged: true };
+      return { feedback: "Detail component placed — click to place another; right-click it (Select tool) to rotate or scale.", modelChanged: true };
     }
 
     if (this.active === "filled-region") {
       const first = this.pendingPolygon[0];
       if (first && this.pendingPolygon.length >= 3
-        && Math.hypot(worldX - first[0], worldZ - first[1]) <= Math.max(toleranceWorld, 0.02)) {
+        && Math.hypot(frameX - first[0], frameZ - first[1]) <= Math.max(toleranceWorld, 0.02)) {
         const boundary = this.pendingPolygon.slice();
         this.pendingPolygon = [];
         addRegion({
@@ -444,8 +577,152 @@ class ToolStateImpl {
         notifyAnnotationChange();
       return { feedback: "Filled region placed.", modelChanged: true };
       }
-      this.pendingPolygon.push([worldX, worldZ]);
+      this.pendingPolygon.push([frameX, frameZ]);
       return { feedback: this.getHint() };
+    }
+
+    // Repeating detail (Batch 5 Wave 4): two clicks run the line;
+    // the catalogue component repeats along it at the toolbar
+    // spacing, filling to the end or an exact count.
+    if (this.active === "repeating-detail") {
+      if (!this.pendingComponentId) {
+        return { feedback: "Pick a detail component in the toolbar first — nothing was placed." };
+      }
+      if (!this.pendingPoint) {
+        this.pendingPoint = [frameX, frameZ];
+        return { feedback: "Click the end of the repeating run." };
+      }
+      const start = this.pendingPoint;
+      const len = Math.hypot(frameX - start[0], frameZ - start[1]);
+      if (len < 0.01) {
+        return { feedback: "Repeating run is too short — click further away." };
+      }
+      const item = addDetailItem({
+        id: newDetailItemId(),
+        viewId,
+        kind: "repeating",
+        componentId: this.pendingComponentId,
+        start,
+        end: [frameX, frameZ],
+        spacingMm: this.pendingRepeatingSpacingMm,
+        ...(this.pendingRepeatingCount
+          ? { count: this.pendingRepeatingCount } : {}),
+        rotation: 0,
+        scale: 1,
+        createdAt: Date.now(),
+      });
+      this.pendingPoint = null;
+      notifyAnnotationChange();
+      const n = item.kind === "repeating" ? repeatingDetailCount(item) : 0;
+      return {
+        feedback: `Repeating detail placed: ${n} copies at ${this.pendingRepeatingSpacingMm} mm spacing — right-click it (Select tool) to edit spacing, count or component.`,
+        modelChanged: true,
+      };
+    }
+
+    // Break line (Batch 5 Wave 4): two clicks, zigzag or S jog in
+    // the middle, paper-sized so it reads at any view scale.
+    if (this.active === "break-line") {
+      if (!this.pendingPoint) {
+        this.pendingPoint = [frameX, frameZ];
+        return { feedback: "Click the other end of the break line." };
+      }
+      const start = this.pendingPoint;
+      if (Math.hypot(frameX - start[0], frameZ - start[1]) < 0.01) {
+        return { feedback: "Break line is too short — click further away." };
+      }
+      addDetailItem({
+        id: newDetailItemId(),
+        viewId,
+        kind: "break-line",
+        start,
+        end: [frameX, frameZ],
+        style: this.pendingBreakStyle,
+        createdAt: Date.now(),
+      });
+      this.pendingPoint = null;
+      notifyAnnotationChange();
+      return {
+        feedback: `${this.pendingBreakStyle === "s" ? "S" : "Zigzag"} break line placed — click to place another.`,
+        modelChanged: true,
+      };
+    }
+
+    // North arrow (Batch 5 Wave 4): placeable and movable in the
+    // view; the needle resolves true north at render, so it
+    // exports on sheets/PDF and rotates when True North changes.
+    if (this.active === "north-arrow") {
+      addDetailItem({
+        id: newDetailItemId(),
+        viewId,
+        kind: "north-arrow",
+        at: [frameX, frameZ],
+        createdAt: Date.now(),
+      });
+      notifyAnnotationChange();
+      return {
+        feedback: "North arrow placed — it follows True North and prints on the sheet; drag it with the Select tool.",
+        modelChanged: true,
+      };
+    }
+
+    // View reference (Batch 5 Wave 4): bubble pointing at another
+    // view; the label (name + sheet/detail number) derives live.
+    if (this.active === "view-reference") {
+      const targetId = this.pendingViewReferenceId;
+      if (!targetId) {
+        return { feedback: "Pick the referenced view in the toolbar first — nothing was placed." };
+      }
+      if (targetId === viewId) {
+        return { feedback: "A view reference cannot point at the view it sits in — pick another view; nothing was placed." };
+      }
+      const target = getView(targetId);
+      if (!target) {
+        return { feedback: "The referenced view no longer exists — pick another view; nothing was placed." };
+      }
+      addDetailItem({
+        id: newDetailItemId(),
+        viewId,
+        kind: "view-reference",
+        at: [frameX, frameZ],
+        targetViewId: targetId,
+        createdAt: Date.now(),
+      });
+      notifyAnnotationChange();
+      return {
+        feedback: `View reference to "${target.name}" placed — its sheet/detail number updates live.`,
+        modelChanged: true,
+      };
+    }
+
+    // Drafting dimension (Batch 5 Wave 4): free-point dimension
+    // for drafting/detail/section/elevation frames. The value is
+    // the frame distance at true size, never the paper distance.
+    if (this.active === "drafting-dimension") {
+      if (!this.pendingPoint) {
+        this.pendingPoint = [frameX, frameZ];
+        return { feedback: "Click the second point to measure." };
+      }
+      const start = this.pendingPoint;
+      const len = Math.hypot(frameX - start[0], frameZ - start[1]);
+      if (len < 1e-6) {
+        return { feedback: "Dimension has no length — click further away." };
+      }
+      addDetailItem({
+        id: newDetailItemId(),
+        viewId,
+        kind: "drafting-dimension",
+        start,
+        end: [frameX, frameZ],
+        offsetMm: 8,
+        createdAt: Date.now(),
+      });
+      this.pendingPoint = null;
+      notifyAnnotationChange();
+      return {
+        feedback: `Dimension placed: ${draftingDimensionText(len)} (frame distance at true size, not paper).`,
+        modelChanged: true,
+      };
     }
 
     // Elevation marker (Batch 3 Wave 2): click 1 stands the marker
@@ -567,6 +844,12 @@ class ToolStateImpl {
     }
 
     if (this.active === "tag-category") {
+      // Typed tag (Batch 5 Wave 3): the chosen type when it can tag
+      // this category, else the category's type; leader from the
+      // toolbar override or the type's default. The label reads the
+      // type's parameter live — the feedback names what it shows.
+      const el = elements.find((e) => e.id === ref.elementId);
+      const type = tagTypeForPlacement(el?.type ?? "generic", this.pendingTagTypeId);
       const tag: Tag = {
         id: `tag-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         viewId,
@@ -578,13 +861,15 @@ class ToolStateImpl {
         // sheet viewports, so a tag created by this tool never rendered on
         // any documentation surface. Tags stay draggable to any offset.
         offsetMm: [10, 10],
-        leader: true,
+        leader: this.pendingTagLeader ?? type.leader,
         leaderShape: "straight",
         rotation: 0,
         createdAt: Date.now(),
+        typeId: type.id,
       };
       addTag(tag);
-      return { created: tag, feedback: "Tag created." };
+      const label = el ? tagTypeLabel(type, el, { levels: getLevels(), viewId }) : "";
+      return { created: tag, feedback: `Tag created: ${label} (${type.name}).` };
     }
 
     if (this.active === "dim-aligned" || this.active === "dim-linear") {
@@ -599,7 +884,7 @@ class ToolStateImpl {
         styleId: DEFAULT_DIM_STYLES[0].id,
         ref1: this.pendingRef,
         ref2: ref,
-        offsetMm: 400,
+        offsetMm: getDimensionType(DEFAULT_DIM_STYLES[0].id).offsetMm,
         createdAt: Date.now(),
       };
       addDimension(dim);
@@ -759,3 +1044,105 @@ class ToolStateImpl {
 }
 
 export const toolState = new ToolStateImpl();
+
+export interface TagAllResult {
+  placed: number;
+  /** Elements of the category already tagged in this view. */
+  skipped: number;
+  /** Elements of the category considered (in view, taggable). */
+  considered: number;
+}
+
+/**
+ * Tag All by category for the Views panel (Batch 5 Wave 3) — the
+ * canonical-store twin of the Plan Workspace's Tag All, which was
+ * the only surface that had it. Tags every untagged element of the
+ * chosen category in the active view (level-filtered when the view
+ * names a level; elements with no level count as in view, as the
+ * plan generator draws them), skips elements already tagged in this
+ * view on EITHER store (canonical or plan workspace — the sheet
+ * draws both, so tagging again would double-print), and records
+ * the whole batch as ONE undo step. Returns honest counts; placing
+ * nothing is a result, not a success toast.
+ */
+export function tagAllCanonical(opts: {
+  viewId: string;
+  viewScale: number;
+  /** Element category, or "all". */
+  category: string;
+  /** Chosen tag type ("auto"/absent = by category). */
+  typeId?: string | null;
+  /** Leader override; absent = each type's default. */
+  leader?: boolean;
+  /** Level the view is bound to, when known. */
+  levelId?: string | null;
+}): TagAllResult {
+  const elements = getElements().filter((el: any) =>
+    !opts.levelId || !el.levelId || el.levelId === opts.levelId);
+  const categories = opts.category && opts.category !== "all"
+    ? [opts.category] : undefined;
+  const typeOf = (el: any) => tagTypeForPlacement(el.type ?? "generic", opts.typeId);
+  // Existing tags in THIS view from both stores.
+  const existing: TagLike[] = [
+    ...getTags(opts.viewId).map((t) => ({
+      // No plan x/z on a canonical tag: NaN keeps it out of the
+      // collision nudging while still counting as already tagged.
+      x: Number.NaN, z: Number.NaN, text: "", elementId: t.ref.elementId,
+      mode: "category" as const, typeId: t.typeId,
+    })),
+    ...(planAnnotationSet()?.tags ?? [])
+      .filter((t) => !t.viewId || t.viewId === opts.viewId)
+      .map((t) => ({
+        x: t.x, z: t.z, text: t.text, elementId: t.elementId,
+        mode: (t.mode ?? "category") as TagLike["mode"], typeId: t.typeId,
+      })),
+  ];
+  const considered = elements.filter((el: any) =>
+    (!categories || categories.includes(el.type))
+    && !["grid", "level", "fitting"].includes(el.type)
+    && elementAnchor(el)).length;
+  const built = buildTagAll(elements, existing, {
+    mode: "category",
+    categories,
+    typeId: (el) => typeOf(el).id,
+    label: (el) => tagTypeLabel(typeOf(el), el, { levels: getLevels(), viewId: opts.viewId }),
+    leader: opts.leader ?? true,
+  });
+  if (!built.length) {
+    return { placed: 0, skipped: considered, considered };
+  }
+  const scale = opts.viewScale > 0 ? opts.viewScale : 100;
+  const tags: Tag[] = built.map((b) => {
+    const el = elements.find((e: any) => String(e.id) === b.elementId);
+    const anchor = el ? elementAnchor(el) : null;
+    const type = b.typeId ? getTagType(b.typeId) : typeOf(el);
+    return {
+      id: `tag-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+      viewId: opts.viewId,
+      ref: makeReference("element-center", String(b.elementId), {
+        cachedPosition: anchor ? [anchor.x, 0, anchor.z] : undefined,
+      }),
+      kind: "category",
+      // World offset from the element anchor → paper mm at this
+      // view's scale (resolveTag converts back the same way).
+      offsetMm: anchor
+        ? [(b.x - anchor.x) * 1000 / scale, (b.z - anchor.z) * 1000 / scale]
+        : [10, 10],
+      leader: opts.leader ?? type.leader,
+      leaderShape: "straight",
+      rotation: 0,
+      createdAt: Date.now(),
+      typeId: type.id,
+    } as Tag;
+  });
+  const apply = () => { for (const t of tags) addTag(t); };
+  const revert = () => { for (const t of tags) removeTag(opts.viewId, t.id); };
+  apply();
+  history.push({ label: "Tag all", apply, revert });
+  notifyAnnotationChange();
+  return {
+    placed: tags.length,
+    skipped: Math.max(0, considered - tags.length),
+    considered,
+  };
+}

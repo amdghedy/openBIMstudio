@@ -33,8 +33,20 @@ const fs = require("fs"), os = require("os"), path = require("path"), assert = r
 const root = path.join(__dirname, "..");
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "g7-"));
 execSync(`npx tsc src/modules/views/annotate-distinctions.ts src/modules/plan/plan-commands.ts --outDir ${out} --module commonjs --target es2020 --skipLibCheck --ignoreDeprecations 5.0`, { stdio: "inherit", cwd: root });
-const m = require(path.join(out, "views/annotate-distinctions.js"));
-const cmds = require(path.join(out, "plan/plan-commands.js"));
+// Batch 5 Wave 3: annotate-distinctions now imports tag-types (the
+// material-name resolver), which pulls modules/materials + keynotes
+// into the compile and shifts tsc's inferred root — find the outputs.
+function findJs(dir, name) {
+  const r = [];
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) r.push(...findJs(p, name));
+    else if (e.name === name) r.push(p);
+  }
+  return r;
+}
+const m = require(findJs(out, "annotate-distinctions.js")[0]);
+const cmds = require(findJs(out, "plan-commands.js")[0]);
 
 let pass = 0, fail = 0;
 const t = (n, f) => { try { f(); pass++; console.log("  PASS " + n); } catch (e) { fail++; console.log("  FAIL " + n + ": " + e.message); } };
@@ -57,7 +69,9 @@ t("room/area/space accept no authored element", () => {
 });
 t("material tag renders the material, not the mark", () => {
   assert.strictEqual(m.tagModeLabel("material", wall), "Concrete");
-  assert.strictEqual(m.tagModeLabel("material", { id: "x", type: "wall", properties: {}, params: {} }), "Material");
+  // Batch 5 Wave 3: no material assigned reads "—", not the literal
+  // word "Material" (which also hid materialId assignments).
+  assert.strictEqual(m.tagModeLabel("material", { id: "x", type: "wall", properties: {}, params: {} }), "—");
 });
 t("multi-category tag renders category + mark", () => {
   assert.strictEqual(m.tagModeLabel("multi", wall), "Wall: W-1");
