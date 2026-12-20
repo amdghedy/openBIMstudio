@@ -309,12 +309,20 @@ const stubPlugin = (map) => ({ name: "stubs", setup(b) {
     assert.ok(ann.detailEntities.some((e) => e.source === "di-d"), "detail item drawn");
     assert.ok(ann.detailEntities.length > 1, "region drawn too");
   });
-  t("gate: section/elevation/legend/schedule still draw no layer annotation", () => {
-    for (const kind of ["section", "elevation", "legend", "schedule"]) {
+  t("gate: legend/schedule draw no layer annotation; section/elevation draw bound notes (Wave 4)", () => {
+    for (const kind of ["legend", "schedule"]) {
       const v = store.createView(kind, "Gate " + kind);
       annotations.addNote({ id: "n-" + kind, viewId: v.id, x: 0, z: 0, text: "x", sizePt: 3, color: "#000", rotation: 0, anchor: "start" });
       const ann = layer.buildAnnotationLayer(v.id, 100, []);
       assert.strictEqual(ann.entities.length + ann.detailEntities.length, 0, kind);
+    }
+    // Batch 5 Wave 4 scope item 7: a note bound to a section or
+    // elevation view renders in that view (and on its sheet).
+    for (const kind of ["section", "elevation"]) {
+      const v = store.createView(kind, "Gate " + kind);
+      annotations.addNote({ id: "n-" + kind, viewId: v.id, x: 0, z: 0, text: "x", sizePt: 3, color: "#000", rotation: 0, anchor: "start" });
+      const ann = layer.buildAnnotationLayer(v.id, 100, []);
+      assert.ok(ann.entities.length > 0, kind + " draws its bound note");
     }
   });
 
@@ -404,7 +412,9 @@ const stubPlugin = (map) => ({ name: "stubs", setup(b) {
     tools.toolState.setTool("dim-aligned");
     let r = await tools.toolState.click(0, 0, draft.id, 20, 0.05, "drafting");
     assert.ok(/plan views only/.test(r.feedback), r.feedback);
-    tools.toolState.setTool("detail-line");
+    // Batch 5 Wave 4: detail lines author plan frames too; filled
+    // regions remain the drafting/detail-only refusal in a plan.
+    tools.toolState.setTool("filled-region");
     const before = detailItems.allDetailItems().length;
     r = await tools.toolState.click(0, 0, plan4.id, 100, 0.1, "plan");
     assert.ok(/drafting and detail views/.test(r.feedback), r.feedback);

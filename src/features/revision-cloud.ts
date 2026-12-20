@@ -20,11 +20,15 @@ import {
   removeRevisionRecord,
   addRevisionCloudDef,
   removeCloudDef,
+  updateCloudDef,
+  assignCloud,
   replaceAllRevisions,
   onRevisionStoreChange,
   type RevisionRecord,
   type RevisionCloudDef,
 } from "../modules/revisions/model";
+import { listViews, getView } from "../modules/views/store";
+import { listSheets, getSheet } from "../modules/sheets/sheets";
 
 export interface RevisionEntry {
   id: string;
@@ -295,8 +299,98 @@ export function openRevisionPanel(): void {
 
     const hint = document.createElement("div");
     hint.style.cssText = "margin-top:12px;font-size:10.5px;color:#6b7280;line-height:1.5";
-    hint.textContent = "Clouds placed: " + clouds.length + ". Use Annotate > Revision Cloud to place.";
+    hint.textContent = "Clouds placed: " + clouds.length + ". Use Annotate > Revision Cloud in a plan, or + Cloud in the Sheets panel for a sheet-bound cloud.";
     card.appendChild(hint);
+
+    // Cloud bindings (Batch 5 Wave 4): every cloud listed with where
+    // it draws. Legacy unassigned clouds draw nowhere; assign one
+    // to a view or a sheet here. Assigning interprets the stored
+    // points in the target frame (view metres / sheet millimetres)
+    // — the original capture frame is not recoverable, so the row
+    // says so instead of pretending the outline was drawn there.
+    const allClouds = listAllClouds();
+    if (allClouds.length) {
+      const head = document.createElement("div");
+      head.style.cssText = "margin-top:14px;font-size:11px;font-weight:700;color:#e2e8f0";
+      head.textContent = "Revision clouds";
+      card.appendChild(head);
+      const seqById = new Map(listAllRevisions().map((r) => [r.id, r.sequence]));
+      for (const cloud of allClouds) {
+        const row = document.createElement("div");
+        row.style.cssText = "display:flex;gap:6px;align-items:center;margin:5px 0;flex-wrap:wrap";
+        const binding = cloud.viewId
+          ? `view "${getView(cloud.viewId)?.name ?? cloud.viewId}"`
+          : cloud.sheetId
+            ? `sheet "${getSheet(cloud.sheetId)?.number ?? cloud.sheetId}"`
+            : "unassigned — draws nowhere";
+        const label = document.createElement("span");
+        label.style.cssText = "font-size:11px;color:#cbd5e1;min-width:190px";
+        label.textContent =
+          `Rev ${seqById.get(cloud.revisionId) ?? "?"} cloud · ${binding} · ${cloud.points.length} points`;
+        row.appendChild(label);
+        // Delta corner.
+        const cornerSel = document.createElement("select");
+        cornerSel.title = "Delta tag corner";
+        cornerSel.style.cssText = "padding:3px 6px;background:#0e1017;border:1px solid #34353f;border-radius:4px;color:#e2e8f0;font-size:11px";
+        for (const [value, text] of [
+          ["ne", "Delta NE"], ["nw", "Delta NW"],
+          ["sw", "Delta SW"], ["se", "Delta SE"],
+        ] as const) {
+          const o = document.createElement("option");
+          o.value = value; o.textContent = text;
+          o.selected = (cloud.deltaCorner ?? "ne") === value;
+          cornerSel.appendChild(o);
+        }
+        cornerSel.onchange = () => {
+          updateCloudDef(cloud.id, {
+            deltaCorner: cornerSel.value as "ne" | "nw" | "sw" | "se",
+          });
+          render();
+        };
+        row.appendChild(cornerSel);
+        if (!cloud.viewId && !cloud.sheetId) {
+          const targetSel = document.createElement("select");
+          targetSel.title = "Assign this cloud to a view or a sheet";
+          targetSel.style.cssText = cornerSel.style.cssText;
+          const none = document.createElement("option");
+          none.value = ""; none.textContent = "Assign to…";
+          targetSel.appendChild(none);
+          for (const v of listViews()) {
+            const o = document.createElement("option");
+            o.value = `view:${v.id}`;
+            o.textContent = `View: ${v.name}`;
+            targetSel.appendChild(o);
+          }
+          for (const sh of listSheets()) {
+            const o = document.createElement("option");
+            o.value = `sheet:${sh.id}`;
+            o.textContent = `Sheet: ${sh.number} ${sh.name}`;
+            targetSel.appendChild(o);
+          }
+          targetSel.onchange = () => {
+            const [kind, id] = targetSel.value.split(/:(.+)/);
+            if (!id) return;
+            assignCloud(cloud.id,
+              kind === "view" ? { viewId: id } : { sheetId: id });
+            render();
+          };
+          row.appendChild(targetSel);
+          const warn = document.createElement("span");
+          warn.style.cssText = "font-size:10px;color:#f59e0b;flex-basis:100%";
+          warn.textContent =
+            "Assigning reads the stored points in the target frame "
+            + "(view metres / sheet millimetres); check the outline "
+            + "afterwards — it may need deleting and re-placing.";
+          row.appendChild(warn);
+        }
+        const del = document.createElement("button");
+        del.textContent = "Delete cloud";
+        del.style.cssText = "padding:3px 8px;background:transparent;color:#fca5a5;border:1px solid rgba(239,68,68,.4);border-radius:4px;cursor:pointer;font-size:11px";
+        del.onclick = () => { removeCloudDef(cloud.id); render(); };
+        row.appendChild(del);
+        card.appendChild(row);
+      }
+    }
 
     const btns = card.querySelectorAll('[data-act="close"]');
     for (let i = 0; i < btns.length; i++) (btns[i] as any).onclick = closeFn;

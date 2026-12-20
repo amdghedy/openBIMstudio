@@ -112,6 +112,14 @@ export const SUBCATEGORIES: Record<string, SubcategoryDef[]> = {
     { id: "Cloud", label: "Cloud" },
     { id: "Delta", label: "Delta Tag" },
   ],
+  ViewReferences: [
+    { id: "Head", label: "Reference Head" },
+    { id: "Label", label: "Label" },
+  ],
+  DetailItems: [
+    { id: "BreakLine", label: "Break Line" },
+    { id: "NorthArrow", label: "North Arrow" },
+  ],
 };
 
 export function subcategoriesOf(category: string): SubcategoryDef[] {
@@ -367,6 +375,12 @@ export const DEFAULT_OBJECT_STYLES: Record<
   set("RevisionClouds", { weight: 4, color: "#ef4444", patternId: "solid" });
   set("RevisionClouds.Cloud", { weight: 4, color: "#ef4444", patternId: "solid" });
   set("RevisionClouds.Delta", { weight: 5, color: "#ef4444", patternId: "solid" });
+  set("ViewReferences", { weight: 4, color: "#1d4ed8", patternId: "solid" });
+  set("ViewReferences.Head", { weight: 4, color: "#1d4ed8", patternId: "solid" });
+  set("ViewReferences.Label", { weight: 4, color: "#1d4ed8", patternId: "solid" });
+  set("DetailItems", { weight: 4, color: "#111827", patternId: "solid" });
+  set("DetailItems.BreakLine", { weight: 5, color: "#111827", patternId: "solid" });
+  set("DetailItems.NorthArrow", { weight: 5, color: "#111827", patternId: "solid" });
   return out;
 })();
 

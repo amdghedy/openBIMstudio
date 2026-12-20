@@ -18,7 +18,15 @@ import { notifyModuleStateChanged } from "../projects/module-state";
 
 const STORAGE_KEY = "obs.views.annotations.v1";
 
-export type AnnotationKind = "dimension" | "tag" | "note" | "detail-item";
+export type AnnotationKind =
+  | "dimension" | "tag" | "note" | "detail-item"
+  // Batch 5 Wave 4 pseudo-records: a section/elevation/callout
+  // marker (id = marker key, viewId = the view it is shown in, for
+  // per-view hiding) and a revision cloud (id = cloud id). They are
+  // selectable for their context menus; Delete never removes them
+  // through deleteAnnotation (hiding is the marker operation, and
+  // clouds delete from Revision Settings).
+  | "marker" | "cloud";
 
 export interface AnnotationRef {
   kind: AnnotationKind;
@@ -206,6 +214,9 @@ export function deleteAnnotation(ref: AnnotationRef): boolean {
     case "detail-item":
       removeDetailItem(ref.viewId, ref.id);
       break;
+    case "marker":
+    case "cloud":
+      return false;
   }
   if (selection && selection.kind === ref.kind && selection.id === ref.id) {
     selection = null;

@@ -96,7 +96,8 @@ async function drawViewportOnPage(
   pageH: number,
   regular: PDFFont,
   bold: PDFFont,
-  plotText: PlotTextRenderer
+  plotText: PlotTextRenderer,
+  italicFonts?: { italic: PDFFont; boldItalic: PDFFont } | null
 ): Promise<void> {
   const view = getView(vp.viewId);
   if (!view) {
@@ -135,7 +136,7 @@ async function drawViewportOnPage(
     y: pageH - (vp.y + vp.height) * MM_TO_PT,
     w: vp.width * MM_TO_PT,
     h: vp.height * MM_TO_PT,
-  }, plotText);
+  }, plotText, italicFonts);
 
   // Viewport border
   page.drawRectangle({
@@ -454,7 +455,7 @@ function drawCoverSheetAndIndex(
  * Generates an Enterprise Batch Plot Vector PDF
  */
 export async function generateBatchPlotPdf(options: BatchPlotOptions = {}): Promise<Uint8Array> {
-  const { doc, regular, bold } = await createPdfDocument();
+  const { doc, regular, bold, italic, boldItalic } = await createPdfDocument();
   const plotText = createPlotTextRenderer(await loadPlotFont());
 
   // Resolve target sheets
@@ -531,7 +532,7 @@ export async function generateBatchPlotPdf(options: BatchPlotOptions = {}): Prom
 
     // Viewports
     for (const vp of sheet.viewports) {
-      await drawViewportOnPage(page, sheet, vp, pageH, regular, bold, plotText);
+      await drawViewportOnPage(page, sheet, vp, pageH, regular, bold, plotText, { italic, boldItalic });
     }
 
     // Sheet-level notes (general notes outside viewports): the single-sheet

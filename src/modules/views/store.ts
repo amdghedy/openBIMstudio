@@ -259,6 +259,12 @@ export function duplicateView(id: string): ViewDef | null {
     updatedAt: now,
   };
   delete copy.primaryViewId;
+  // Hidden-annotation ids name the source's records; a detailing
+  // duplicate clones those records under fresh ids, so the copied
+  // list would hide nothing while "Unhide all" claimed otherwise.
+  // Hidden markers key on section/elevation views, which the copy
+  // shares, so they travel and the copy looks like the source.
+  delete copy.hiddenAnnotationIds;
   // The copy is independent, so an inherited colour scheme is
   // materialised onto it (like the VG binding below): duplicating a
   // dependent must not silently drop the scheme it was drawing with.

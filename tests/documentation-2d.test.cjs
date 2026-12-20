@@ -248,10 +248,13 @@ t("formatDimensionValue: mm legacy no-suffix behaviour kept", () => {
   assert.strictEqual(eng.formatDimensionValue(0.125, { unit: "mm", precision: 0 }), "125");
 });
 t("formatDimensionValue: m precision 3", () => {
-  assert.strictEqual(eng.formatDimensionValue(4.2, { unit: "m", precision: 3 }), "4.200");
+  // Batch 5 Wave 1: cm/m carry their suffix on every surface (the
+  // Plan Workspace always printed it; the sheet now agrees), mm
+  // keeps the no-suffix drawing convention.
+  assert.strictEqual(eng.formatDimensionValue(4.2, { unit: "m", precision: 3 }), "4.200 m");
 });
 t("formatDimensionValue: cm conversion", () => {
-  assert.strictEqual(eng.formatDimensionValue(4.2, { unit: "cm", precision: 1 }), "420.0");
+  assert.strictEqual(eng.formatDimensionValue(4.2, { unit: "cm", precision: 1 }), "420.0 cm");
 });
 t("formatDimensionValue: decimal feet with prime suffix", () => {
   assert.strictEqual(eng.formatDimensionValue(3.048, { unit: "ft", precision: 2 }), "10.00'");

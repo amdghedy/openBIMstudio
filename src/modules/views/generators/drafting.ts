@@ -15,20 +15,49 @@
 import type { ViewDef } from "../types";
 import type { Scene2D } from "../scene";
 import { emptyScene } from "../scene";
-import { detailItemBounds, detailItemSceneEntities, getDetailItems } from "../detail-items";
+import {
+  detailItemBounds, detailItemSceneEntities, getDetailItems,
+  resolveViewReferenceLabel,
+} from "../detail-items";
+import { getNorthState } from "../../north/north";
+import { listSheets } from "../../sheets/sheets";
+import { getView, vgSourceViewId } from "../store";
+import { viewTemplatesStore } from "../../view-templates/view-templates-store";
+import { annotationCategoryVisible } from "../../view-templates/vg-apply";
+import { hiddenAnnotationIdSet } from "../annotation-visibility";
 
 /** Minimum drafting frame (metres): roughly A4 landscape at 1:20. */
 export const DRAFTING_MIN_FRAME = { w: 0.5, h: 0.35 };
 
 export async function generateDraftingScene(def: ViewDef): Promise<Scene2D> {
   const scene = emptyScene();
-  const items = getDetailItems(def.id);
-  const entities = detailItemSceneEntities(def.id, def.scale);
+  // DetailItems VG + per-view hiding gate the base scene exactly as
+  // the annotation layer gates every other view (Batch 5 Wave 4:
+  // drafting items used to ignore VG entirely). View references are
+  // excluded here — the annotation layer draws them under their
+  // own ViewReferences category, so they never double-draw.
+  const vg = viewTemplatesStore.getEffectiveVg(
+    vgSourceViewId(def.id), def.templateId ?? null,
+  );
+  const hidden = hiddenAnnotationIdSet(def);
+  const ctx = {
+    trueNorthAngle: getNorthState().trueNorthAngle,
+    viewReferenceLabel: (targetId: string) => resolveViewReferenceLabel(
+      targetId, listSheets(), (id) => getView(id)?.name ?? null,
+    ),
+  };
+  const items = getDetailItems(def.id).filter(
+    (i) => i.kind !== "view-reference" && !hidden.has(i.id),
+  );
+  const entities = annotationCategoryVisible(vg, "DetailItems")
+    ? detailItemSceneEntities(def.id, def.scale, ctx,
+      (i) => i.kind !== "view-reference" && !hidden.has(i.id))
+    : [];
   for (const e of entities) scene.layers.detail.push(e);
 
   let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
   for (const item of items) {
-    const b = detailItemBounds(item);
+    const b = detailItemBounds(item, def.scale, ctx);
     if (!b) continue;
     minX = Math.min(minX, b.minX); maxX = Math.max(maxX, b.maxX);
     minZ = Math.min(minZ, b.minZ); maxZ = Math.max(maxZ, b.maxZ);
@@ -47,7 +76,7 @@ export async function generateDraftingScene(def: ViewDef): Promise<Scene2D> {
       kind: "text",
       x: DRAFTING_MIN_FRAME.w / 2,
       z: DRAFTING_MIN_FRAME.h / 2,
-      text: "Empty drafting view — draw with Detail Line, Text, Detail Component or Filled Region",
+      text: "Empty drafting view — draw with Detail Line, Text, Detail Component, Repeating Detail, Break Line or Filled Region",
       anchor: "middle",
       sizePt: 3,
       rotation: 0,

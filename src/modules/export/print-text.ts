@@ -230,19 +230,26 @@ export function createPlotTextRenderer(face: PlotFont | null): PlotTextRenderer 
         "Cannot plot non-Latin text: the plotting font did not load (" + PLOT_FONT_URL + ").",
       );
     }
+    // Runs advance along the (possibly rotated) baseline, so a
+    // vertical Arabic tag does not stair-step sideways (Wave 3).
+    const rot = opts.rotate && String(opts.rotate.type) === "degrees"
+      ? (opts.rotate.angle * Math.PI) / 180 : 0;
+    const ux = Math.cos(rot), uy = Math.sin(rot);
     let x = opts.x;
+    let y = opts.y;
     for (const run of splitRuns(shapeForPlot(text))) {
       if (run.safe) {
-        page.drawText(run.text, { ...opts, x });
-        x += opts.font.widthOfTextAtSize(run.text, opts.size);
+        page.drawText(run.text, { ...opts, x, y });
+        const w = opts.font.widthOfTextAtSize(run.text, opts.size);
+        x += w * ux; y += w * uy;
       } else {
         const path = glyphRunPath(face, run.text, opts.size);
         if (path.d) {
           page.drawSvgPath(path.d, {
-            x, y: opts.y, color: opts.color, rotate: opts.rotate, opacity: opts.opacity,
+            x, y, color: opts.color, rotate: opts.rotate, opacity: opts.opacity,
           });
         }
-        x += path.width;
+        x += path.width * ux; y += path.width * uy;
       }
     }
   };

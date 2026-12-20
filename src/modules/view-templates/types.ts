@@ -379,6 +379,11 @@ export const STANDARD_CATEGORIES: { id: string; label: string; group: string }[]
   { id: "RevisionClouds", label: "Revision Clouds", group: "Annotation" },
   { id: "Keynotes", label: "Keynotes", group: "Annotation" },
   { id: "Matchlines", label: "Matchlines", group: "Annotation" },
+  // View references (Batch 5 Wave 4): their own category, like
+  // Revit's, so a plan can hide reference bubbles without hiding
+  // detail items (repeating detail / break lines / north arrows
+  // gate on DetailItems above).
+  { id: "ViewReferences", label: "View References", group: "Annotation" },
   { id: "GenericModels", label: "Generic Models", group: "Model" },
   { id: "Mass", label: "Mass", group: "Model" },
   { id: "Site", label: "Site", group: "Model" },

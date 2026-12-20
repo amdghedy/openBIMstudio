@@ -508,6 +508,29 @@ function openPlanAnnotationTool(tool: string, label: string): void {
   }, 40);
 }
 
+/**
+ * Arm a modules/views/tools annotation tool (Batch 5 Wave 4:
+ * repeating detail, break line, north arrow, view reference). In
+ * the Plan Workspace the canvas forwards clicks to the tool; from
+ * anywhere else the Views panel opens so the clicks land in a view.
+ * `prepare` runs first and may refuse (return false) — nothing is
+ * armed on a refusal.
+ */
+async function armAnnotationTool(
+  tool: string,
+  prepare?: (tools: typeof import("../modules/views/tools")) => Promise<boolean>,
+): Promise<void> {
+  const tools = await import("../modules/views/tools");
+  if (prepare && !(await prepare(tools))) return;
+  const pv = (ctx.features as any).planView;
+  if (!pv?.isVisible?.()) {
+    const vp = (ctx.features as any).viewsPanel;
+    if (vp && !vp.isVisible()) vp.open();
+  }
+  tools.toolState.setTool(tool as never);
+  toast(tools.toolState.getHint(), "info", 4500);
+}
+
 /** Open the real Visibility/Graphics dialog (the Views panel's opener),
  *  optionally on a named tab (Filters / Linked Models). */
 async function openVg(tab?: "filters" | "linked"): Promise<void> {
@@ -1885,7 +1908,7 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         if (!isPlanViewVisible()) togglePlanView();
         setTimeout(() => (ctx.features as any).planView?.setTool?.("dim-arc"), 40);
       }, "Arc length"), {
-        title: "Arc Length Dimension: two points along an edge",
+        title: "Arc Length Dimension: start, point on arc, end - true arc length",
       }),
       b("spot-elev", "Elevation", safe(() => {
         if (!isPlanViewVisible()) togglePlanView();
@@ -1897,7 +1920,7 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         if (!isPlanViewVisible()) togglePlanView();
         setTimeout(() => (ctx.features as any).planView?.setTool?.("spot-coord"), 40);
       }, "Spot coordinate"), {
-        title: "Spot Coordinate: click for X / Z",
+        title: "Spot Coordinate: click a point - survey N/E/EL when georeferenced, model X/Z/EL labelled (model) when not",
       }),
       // G7: Diameter is its own dimension type in the plan engine
       // (style "diameter": Ø = 2R, solid line) — it used to alias Radial.
@@ -1929,6 +1952,23 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         setTimeout(() => (ctx.features as any).planView?.setTool?.("dim-baseline"), 40);
         toast("Baseline dimension: pick the origin, then targets — all measured from the origin", "info");
       }, "Baseline dimension"), { title: "Multiple dimensions from a common baseline" }),
+      b("dim-ordinate", "Ordinate", safe(() => {
+        if (!isPlanViewVisible()) togglePlanView();
+        setTimeout(() => (ctx.features as any).planView?.setTool?.("dim-ordinate"), 40);
+        toast("Ordinate dimension: pick the origin, then each target", "info");
+      }, "Ordinate dimension"), { title: "Ordinate Dimension: X/Z distance of each target from one origin" }),
+      b("dim-aligned", "Dim Types", safe(async () => {
+        const m = await import("../modules/views/dimension-types-dialog");
+        m.openDimensionTypesDialog({});
+      }, "Dimension types"), { title: "Dimension Types: create, duplicate, rename and edit named dimension types" }),
+      b("text", "Text Types", safe(async () => {
+        const m = await import("../modules/views/text-types-dialog");
+        m.openTextTypesDialog({});
+      }, "Text types"), { title: "Text Types: create, duplicate, rename and edit named text types (size, bold/italic, colour, alignment, spacing, width factor, leader arrow)" }),
+      b("tag", "Tag Types", safe(async () => {
+        const m = await import("../modules/views/tag-types-dialog");
+        m.openTagTypesDialog({});
+      }, "Tag types"), { title: "Tag Types: create, duplicate, rename and edit named tag types per category (label parameter, prefix/suffix, size, bubble shape, leader, orientation)" }),
       sep(),
       groupLabel("Keynotes"),
       b("text", "Assign Keynote", safe(async () => {
@@ -2111,6 +2151,87 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         const mod = await import("../features/revision-cloud");
         await mod.beginCloudPlacement();
       }, "Revision cloud"), { title: "Place a revision cloud in the active plan view" }),
+      // Batch 5 Wave 4 detail/symbol tools. Each arms the shared
+      // tool state machine; the Plan Workspace and the Views panel
+      // both feed it clicks, and the record prints on sheets/PDF.
+      b("detail-component", "Repeating", safe(async () => {
+        await armAnnotationTool("repeating-detail", async (tools) => {
+          const { listComponents } = await import("../modules/detail-components/types");
+          const { promptLine } = await import("../features/form-modal");
+          const comps = listComponents();
+          const compRaw = await promptLine(
+            "Repeating detail",
+            `Component (${comps.map((c) => c.id).join(", ")})`,
+            tools.toolState.pendingComponentId ?? comps[0]?.id ?? "",
+          );
+          if (compRaw == null) return false;
+          const wanted = compRaw.trim().toLowerCase();
+          const comp = comps.find(
+            (c) => c.id.toLowerCase() === wanted || c.name.toLowerCase() === wanted,
+          );
+          if (!comp) {
+            toast(`Repeating detail not armed: no detail component "${compRaw.trim()}"`, "warn");
+            return false;
+          }
+          const spacingRaw = await promptLine(
+            "Repeating detail", "Spacing between copies (frame mm)",
+            String(tools.toolState.pendingRepeatingSpacingMm),
+          );
+          if (spacingRaw == null) return false;
+          const spacing = Number(spacingRaw.trim());
+          if (!Number.isFinite(spacing) || spacing < 1) {
+            toast("Repeating detail not armed: spacing must be at least 1 mm", "warn");
+            return false;
+          }
+          const countRaw = await promptLine(
+            "Repeating detail",
+            "Exact copy count (empty = fill the run to its end)",
+            tools.toolState.pendingRepeatingCount
+              ? String(tools.toolState.pendingRepeatingCount) : "",
+          );
+          if (countRaw == null) return false;
+          const countText = countRaw.trim();
+          const count = countText ? Number(countText) : null;
+          if (count !== null && (!Number.isInteger(count) || count < 1 || count > 500)) {
+            toast("Repeating detail not armed: count must be a whole number from 1 to 500, or empty to fill", "warn");
+            return false;
+          }
+          tools.toolState.setPendingComponent(comp.id);
+          tools.toolState.setPendingRepeating(spacing, count);
+          return true;
+        });
+      }, "Repeating detail"), { title: "Repeat a detail component along a line at a spacing (plan, detail, drafting, section, elevation)" }),
+      b("detail-line", "Break Line", safe(async () => {
+        await armAnnotationTool("break-line");
+      }, "Break line"), { title: "Place a break line (zigzag or S; style switches in the Views panel toolbar)" }),
+      b("section", "North Arrow", safe(async () => {
+        await armAnnotationTool("north-arrow");
+      }, "North arrow"), { title: "Place a north arrow in the view; it follows True North and prints" }),
+      b("section", "View Ref", safe(async () => {
+        await armAnnotationTool("view-reference", async (tools) => {
+          const { listViews } = await import("../modules/views/store");
+          const { promptLine } = await import("../features/form-modal");
+          const views = listViews();
+          if (!views.length) {
+            toast("View reference not armed: there are no views to reference", "warn");
+            return false;
+          }
+          const raw = await promptLine(
+            "View reference",
+            `Referenced view (${views.map((v) => v.name).join(", ")})`,
+            views[0].name,
+          );
+          if (raw == null) return false;
+          const wanted = raw.trim().toLowerCase();
+          const found = views.find((v) => v.name.toLowerCase() === wanted);
+          if (!found) {
+            toast(`View reference not armed: no view "${raw.trim()}"`, "warn");
+            return false;
+          }
+          tools.toolState.setPendingViewReference(found.id);
+          return true;
+        });
+      }, "View reference"), { title: "Place a reference bubble to another view; its sheet/detail number updates live" }),
       sep(),
       groupLabel("Text"),
       b("text", "Text", safe(() => openPlanAnnotationTool("text", "Text"), "Text note"),
@@ -2121,7 +2242,7 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       b("tag", "Tag", safe(() => openPlanAnnotationTool("tag", "Tag"), "Tag"),
         { title: "Tag by category — opens the Floor Plan and arms the tag tool" }),
       b("tag-all", "Tag all", safe(() => openPlanAnnotationTool("tag-all", "Tag all"), "Tag all"),
-        { title: "Tag every element — opens the Floor Plan and tags all" }),
+        { title: "Tag All by category — opens the Floor Plan and tags every untagged element of the chosen category in the view" }),
       // G7: each tag mode is now its own plan tool — the mode filters which
       // categories the tag accepts and which label it renders. They used to
       // all call setTool("tag").

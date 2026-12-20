@@ -53,16 +53,18 @@ t("a record bound to the view draws on plan-frame kinds; bound elsewhere never",
 });
 t("annotation layer passes the view kind into the projection", () => {
   const src = read("src/modules/views/annotation-layer.ts");
-  assert.ok(/getView\(viewId\)\?\.kind/.test(src), "layer must resolve the view kind");
+  assert.ok(/displayedView\?\.kind/.test(src), "layer must resolve the displayed view kind (Wave 4 per-view hiding)");
   // viewKind is passed, followed by the linked-lookDir resolver
   // (Batch 3 Wave 2 marker direction sync).
   assert.ok(/viewKind,\s*\n\s*\/\/ Marker direction sync/.test(src), "layer must pass viewKind to planAnnotationEntities");
 });
 
 // ── 8. Projection fidelity: textOverride / EQ / ticks ───────────────────
-t("textOverride prints on the sheet instead of the measured value", () => {
+t("textOverride prints on the sheet instead of the measured value, marked", () => {
+  // Batch 5 Wave 1: an override prints with the " *" marker so a typed
+  // number can never pass for a measured one on a sheet.
   const set = { dims: [{ style: "aligned", x1: 0, z1: 0, x2: 4, z2: 0, textOverride: "VERIFY IN FIELD" }], tags: [], notes: [], callouts: [] };
-  assert.deepStrictEqual(texts(m.planAnnotationEntities(set, "plan-1", 100, [], () => true, "plan")), ["VERIFY IN FIELD"]);
+  assert.deepStrictEqual(texts(m.planAnnotationEntities(set, "plan-1", 100, [], () => true, "plan")), ["VERIFY IN FIELD *"]);
 });
 const eqSet = (second) => ({
   dims: [
@@ -79,7 +81,7 @@ t("EQ chain shows real numbers once segments diverge", () => {
 });
 t("textOverride wins over EQ (canvas precedence)", () => {
   const set = eqSet(4); set.dims[0].textOverride = "TYP.";
-  assert.deepStrictEqual(texts(m.planAnnotationEntities(set, "plan-1", 100, [], () => true, "plan")), ["TYP.", "EQ"]);
+  assert.deepStrictEqual(texts(m.planAnnotationEntities(set, "plan-1", 100, [], () => true, "plan")), ["TYP. *", "EQ"]);
 });
 t("projected aligned dimension carries tick termini", () => {
   const set = { dims: [{ style: "aligned", x1: 0, z1: 0, x2: 4, z2: 0 }], tags: [], notes: [], callouts: [] };

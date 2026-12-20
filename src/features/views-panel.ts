@@ -6,7 +6,7 @@
  * The panel is draggable by its header and resizeable from all 8 edges.
  */
 
-import { promptLine, confirmDialog } from "./form-modal";
+import { promptLine, confirmDialog, openFormModal } from "./form-modal";
 import { ctx } from "../core/context";
 import {
   bootViewsStore, listViews, getView, createView, createLegendView, createColorSchemeLegendView, deleteView, dependentsOf, detailViewsOf, annotationSourceViewId, onViewsChange, updateView, ceilingPlanView, bindViewToLevel, reconcilePlanViews, uniqueViewName,
@@ -32,7 +32,15 @@ import { withAnnotationLayer } from "../modules/views/scene-annotation-merge";
 import { renderSceneToSvg } from "../modules/views/renderers/svg";
 import { paperToWorld, type Scene2D } from "../modules/views/scene";
 import { buildAnnotationLayer } from "../modules/views/annotation-layer";
-import { toolState, type ActiveTool } from "../modules/views/tools";
+import { toolState, tagAllCanonical, type ActiveTool } from "../modules/views/tools";
+import {
+  listTagTypes, onTagTypesChange, TAG_TYPE_CATEGORIES,
+} from "../modules/views/tag-types";
+import { openTagTypesDialog } from "../modules/views/tag-types-dialog";
+import {
+  listTextTypes, onTextTypesChange, DEFAULT_CANONICAL_TEXT_TYPE_ID,
+} from "../modules/views/text-types";
+import { openTextTypesDialog } from "../modules/views/text-types-dialog";
 import { attachAnnotationInteractions, annotationBounds } from "../modules/views/annotation-interactions";
 import { onAnnotationChange, getSelection, clearSelection } from "../modules/views/annotation-store";
 import { onRevisionStoreChange } from "../modules/revisions/model";
@@ -44,6 +52,9 @@ import {
   resolvedElevationOrigin, type ElevationDirection,
 } from "../modules/views/elevation-marker";
 import { getCallouts } from "../modules/views/annotations";
+import {
+  hiddenCount, unhideAllInView,
+} from "../modules/views/annotation-visibility";
 import { planAnnotationSet } from "../modules/views/plan-annotation-source";
 import { distanceToSegment } from "../modules/views/plan-annotation-geometry";
 
@@ -59,6 +70,8 @@ let templateSelectEl: HTMLSelectElement | null = null;
 let scaleSelectEl: HTMLSelectElement | null = null;
 let toolbarHint: HTMLSpanElement | null = null;
 let componentSelectEl: HTMLSelectElement | null = null;
+let viewRefSelectEl: HTMLSelectElement | null = null;
+let unhideBtnEl: HTMLButtonElement | null = null;
 let lineStyleSelectEl: HTMLSelectElement | null = null;
 let statusLine: HTMLSpanElement | null = null;
 /** Kind-specific properties strip under the header (Batch 3 Wave 2). */
@@ -255,7 +268,7 @@ export function setupViewsPanel(): void {
       render();
       if (kind === "drafting") {
         setStatus(
-          `Drafting view "${v.name}" created at 1:20 — draw with Detail Line, Text, Detail Component or Filled Region.`,
+          `Drafting view "${v.name}" created at 1:20 — draw with Detail Line, Text, Detail Component, Repeating, Break Line, Draft Dim or Filled Region.`,
           "success",
         );
       }
@@ -369,6 +382,14 @@ export function setupViewsPanel(): void {
     { id: "detail-line", label: "Detail Line" },
     { id: "detail-text", label: "Text" },
     { id: "detail-component", label: "Detail Comp" },
+    // Batch 5 Wave 4: repeating detail / break line / north arrow /
+    // view reference / drafting dimension. The tools refuse
+    // honestly in frames they cannot author.
+    { id: "repeating-detail", label: "Repeating" },
+    { id: "break-line", label: "Break Line" },
+    { id: "north-arrow", label: "North Arrow" },
+    { id: "view-reference", label: "View Ref" },
+    { id: "drafting-dimension", label: "Draft Dim" },
     { id: "filled-region", label: "Filled Region" },
     // R5: plan modify verbs on the canonical plan — Copy, Mirror, Rotate,
     // Align, Trim, Extend, Split, Offset, Array (linear / radial).
@@ -407,6 +428,50 @@ export function setupViewsPanel(): void {
       }
       if (t.id === "detail-component") {
         toolState.setPendingComponent(componentSelectEl?.value || null);
+      }
+      if (t.id === "repeating-detail") {
+        // Component from the catalogue picker; spacing + count
+        // prompt before arming (empty count = fill the run).
+        toolState.setPendingComponent(componentSelectEl?.value || null);
+        void (async () => {
+          const spacingRaw = await promptLine(
+            "Repeating detail", "Spacing between copies (frame mm)",
+            String(toolState.pendingRepeatingSpacingMm),
+          );
+          if (spacingRaw == null) {
+            setStatus("Repeating detail cancelled — nothing was armed.", "warn");
+            return;
+          }
+          const spacing = Number(spacingRaw.trim());
+          if (!Number.isFinite(spacing) || spacing < 1) {
+            setStatus("Repeating detail not armed: spacing must be at least 1 mm.", "warn");
+            return;
+          }
+          const countRaw = await promptLine(
+            "Repeating detail",
+            "Exact copy count (empty = fill the run to its end)",
+            toolState.pendingRepeatingCount
+              ? String(toolState.pendingRepeatingCount) : "",
+          );
+          if (countRaw == null) {
+            setStatus("Repeating detail cancelled — nothing was armed.", "warn");
+            return;
+          }
+          const countText = countRaw.trim();
+          const count = countText ? Number(countText) : null;
+          if (count !== null && (!Number.isInteger(count) || count < 1 || count > 500)) {
+            setStatus("Repeating detail not armed: count must be a whole number from 1 to 500, or empty to fill.", "warn");
+            return;
+          }
+          toolState.setPendingRepeating(spacing, count);
+          toolState.setTool(t.id);
+          refreshToolbar();
+          setStatus(toolState.getHint());
+        })();
+        return;
+      }
+      if (t.id === "view-reference") {
+        toolState.setPendingViewReference(viewRefSelectEl?.value || null);
       }
       if (t.id === "detail-line") {
         toolState.setPendingLineStyle(lineStyleSelectEl?.value || null);
@@ -471,6 +536,199 @@ export function setupViewsPanel(): void {
     if (toolState.active === "detail-line") setStatus(toolState.getHint());
   };
   toolbar.appendChild(lineStyleSelectEl);
+  // Text type picker + leader toggle for the Text tool (Batch 5
+  // Wave 2): the type stamps new notes; Leader makes placement
+  // two-click (target first, then text).
+  const textTypeSelectEl = document.createElement("select");
+  textTypeSelectEl.style.cssText =
+    "padding:3px 6px;background:#0e1017;border:1px solid #2a2e3a;border-radius:4px;" +
+    "color:#e8eaf0;font:11px system-ui;cursor:pointer;max-width:150px";
+  textTypeSelectEl.title = "Text type for new notes (placed notes keep their type)";
+  const rebuildTextTypes = () => {
+    const cur = textTypeSelectEl.value || DEFAULT_CANONICAL_TEXT_TYPE_ID;
+    textTypeSelectEl.innerHTML = "";
+    for (const t of listTextTypes()) {
+      const opt = document.createElement("option");
+      opt.value = t.id;
+      opt.textContent = t.name;
+      textTypeSelectEl.appendChild(opt);
+    }
+    textTypeSelectEl.value = listTextTypes().some((t) => t.id === cur)
+      ? cur : DEFAULT_CANONICAL_TEXT_TYPE_ID;
+    toolState.setPendingNoteType(textTypeSelectEl.value);
+  };
+  rebuildTextTypes();
+  onTextTypesChange(rebuildTextTypes);
+  textTypeSelectEl.onchange = () => {
+    toolState.setPendingNoteType(textTypeSelectEl.value);
+    if (toolState.active === "detail-text") setStatus(toolState.getHint());
+  };
+  toolbar.appendChild(textTypeSelectEl);
+  const textTypesBtnEl = document.createElement("button");
+  textTypesBtnEl.textContent = "Text Types…";
+  textTypesBtnEl.title = "Create, duplicate, rename and edit text types";
+  textTypesBtnEl.style.cssText =
+    "padding:3px 10px;background:transparent;color:#cbd5e1;border:1px solid #2a2e3a;" +
+    "border-radius:4px;cursor:pointer;font:11px system-ui";
+  textTypesBtnEl.onclick = () => openTextTypesDialog({
+    selectedTypeId: textTypeSelectEl.value,
+  });
+  toolbar.appendChild(textTypesBtnEl);
+  const leaderLabelEl = document.createElement("label");
+  leaderLabelEl.style.cssText =
+    "display:flex;align-items:center;gap:4px;font:11px system-ui;color:#94a3b8;cursor:pointer;white-space:nowrap";
+  leaderLabelEl.title = "Text leader - click the point to annotate first, then where the text goes";
+  const leaderCheckEl = document.createElement("input");
+  leaderCheckEl.type = "checkbox";
+  leaderCheckEl.style.cssText = "margin:0;cursor:pointer;accent-color:#38bdf8";
+  leaderCheckEl.onchange = () => {
+    toolState.setPendingNoteLeader(leaderCheckEl.checked);
+    if (toolState.active === "detail-text") setStatus(toolState.getHint());
+  };
+  leaderLabelEl.append(leaderCheckEl, document.createTextNode("Leader"));
+  toolbar.appendChild(leaderLabelEl);
+  // Tag type picker + leader toggle + Tag All (Batch 5 Wave 3): the
+  // type stamps new tags (By category = each element's category
+  // type); Leader overrides the type's leader default; Tag All tags
+  // every untagged element of a chosen category in this view.
+  const tagTypeSelectEl = document.createElement("select");
+  tagTypeSelectEl.style.cssText = textTypeSelectEl.style.cssText;
+  tagTypeSelectEl.title = "Tag type for new tags (placed tags keep their type)";
+  const rebuildTagTypes = () => {
+    const cur = tagTypeSelectEl.value || "auto";
+    tagTypeSelectEl.innerHTML = "";
+    const auto = document.createElement("option");
+    auto.value = "auto";
+    auto.textContent = "Tag type: By category";
+    tagTypeSelectEl.appendChild(auto);
+    for (const t of listTagTypes()) {
+      const opt = document.createElement("option");
+      opt.value = t.id;
+      opt.textContent = t.name;
+      tagTypeSelectEl.appendChild(opt);
+    }
+    tagTypeSelectEl.value = cur === "auto" || listTagTypes().some((t) => t.id === cur)
+      ? cur : "auto";
+    toolState.setPendingTagType(tagTypeSelectEl.value);
+  };
+  rebuildTagTypes();
+  onTagTypesChange(rebuildTagTypes);
+  tagTypeSelectEl.onchange = () => {
+    toolState.setPendingTagType(tagTypeSelectEl.value);
+    if (toolState.active === "tag-category") setStatus(toolState.getHint());
+  };
+  toolbar.appendChild(tagTypeSelectEl);
+  const tagTypesBtnEl = document.createElement("button");
+  tagTypesBtnEl.textContent = "Tag Types…";
+  tagTypesBtnEl.title = "Create, duplicate, rename and edit tag types";
+  tagTypesBtnEl.style.cssText = textTypesBtnEl.style.cssText;
+  tagTypesBtnEl.onclick = () => openTagTypesDialog({
+    selectedTypeId: tagTypeSelectEl.value === "auto" ? undefined : tagTypeSelectEl.value,
+  });
+  toolbar.appendChild(tagTypesBtnEl);
+  const tagLeaderLabelEl = document.createElement("label");
+  tagLeaderLabelEl.style.cssText = leaderLabelEl.style.cssText;
+  tagLeaderLabelEl.title = "Tag leader - off places tags without a leader (the type's default applies when first armed)";
+  const tagLeaderCheckEl = document.createElement("input");
+  tagLeaderCheckEl.type = "checkbox";
+  tagLeaderCheckEl.checked = true;
+  tagLeaderCheckEl.style.cssText = leaderCheckEl.style.cssText;
+  let tagLeaderTouched = false;
+  tagLeaderCheckEl.onchange = () => {
+    tagLeaderTouched = true;
+    toolState.setPendingTagLeader(tagLeaderCheckEl.checked);
+    if (toolState.active === "tag-category") setStatus(toolState.getHint());
+  };
+  tagLeaderLabelEl.append(tagLeaderCheckEl, document.createTextNode("Tag leader"));
+  toolbar.appendChild(tagLeaderLabelEl);
+  const tagAllBtnEl = document.createElement("button");
+  tagAllBtnEl.textContent = "Tag All…";
+  tagAllBtnEl.title = "Tag every untagged element of a category in this view";
+  tagAllBtnEl.style.cssText = textTypesBtnEl.style.cssText;
+  tagAllBtnEl.onclick = async () => {
+    const view = currentViewId ? getView(currentViewId) : null;
+    if (!view) { setStatus("Pick a plan view first, then Tag All.", "warn"); return; }
+    if (view.kind !== "plan" && view.kind !== "rcp") {
+      setStatus("Tag All works in plan views only — nothing was tagged.", "warn");
+      return;
+    }
+    const res = await openFormModal({
+      title: "Tag All",
+      submitLabel: "Tag",
+      fields: [{
+        kind: "select", key: "category", label: "Category", default: "all",
+        options: [
+          ["all", "All categories"],
+          ...TAG_TYPE_CATEGORIES
+            .filter((c) => !["generic", "material", "multi", "room", "area"].includes(c.id))
+            .map((c) => [c.id, c.label] as [string, string]),
+        ],
+      }],
+    });
+    if (!res) return;
+    const sourceId = annotationSourceViewId(view.id);
+    const result = tagAllCanonical({
+      viewId: sourceId,
+      viewScale: view.scale,
+      category: String(res.category),
+      typeId: tagTypeSelectEl.value,
+      leader: tagLeaderTouched ? tagLeaderCheckEl.checked : undefined,
+      levelId: view.plan?.levelId ?? null,
+    });
+    void renderCurrent();
+    setStatus(
+      result.placed
+        ? `Tag All: ${result.placed} tag(s) placed in ${view.name}`
+          + (result.skipped ? `, ${result.skipped} already tagged` : "")
+          + " — Ctrl+Z undoes the batch"
+        : `Tag All: nothing new to tag in ${view.name}`
+          + (result.considered ? ` (${result.considered} already tagged)` : " (no elements of that category in view)"),
+      result.placed ? "success" : "info",
+    );
+  };
+  toolbar.appendChild(tagAllBtnEl);
+  // View-reference target picker (Batch 5 Wave 4): every other
+  // view; rebuilt when the panel renders so new views appear.
+  viewRefSelectEl = document.createElement("select");
+  viewRefSelectEl.style.cssText = textTypeSelectEl.style.cssText;
+  viewRefSelectEl.title = "View the View Ref tool points at";
+  viewRefSelectEl.onchange = () => {
+    toolState.setPendingViewReference(viewRefSelectEl!.value || null);
+    if (toolState.active === "view-reference") setStatus(toolState.getHint());
+  };
+  toolbar.appendChild(viewRefSelectEl);
+  const breakStyleBtnEl = document.createElement("button");
+  breakStyleBtnEl.textContent = "Break: zigzag";
+  breakStyleBtnEl.title = "Break-line style for the Break Line tool (click to switch zigzag / S)";
+  breakStyleBtnEl.style.cssText = textTypesBtnEl.style.cssText;
+  breakStyleBtnEl.onclick = () => {
+    const next = toolState.pendingBreakStyle === "zigzag" ? "s" : "zigzag";
+    toolState.setPendingBreakStyle(next);
+    breakStyleBtnEl.textContent = next === "s" ? "Break: S" : "Break: zigzag";
+    if (toolState.active === "break-line") setStatus(toolState.getHint());
+  };
+  toolbar.appendChild(breakStyleBtnEl);
+  // Unhide All (Batch 5 Wave 4): brings back every marker and
+  // annotation hidden in the shown view; the label carries the
+  // count so a view with hidden ink says so.
+  unhideBtnEl = document.createElement("button");
+  unhideBtnEl.textContent = "Unhide All";
+  unhideBtnEl.title = "Show every marker and annotation hidden in this view";
+  unhideBtnEl.style.cssText = textTypesBtnEl.style.cssText;
+  unhideBtnEl.onclick = () => {
+    const view = currentViewId ? getView(currentViewId) : null;
+    if (!view) { setStatus("Pick a view first.", "warn"); return; }
+    const n = unhideAllInView(view.id);
+    commitAnnotations();
+    render();
+    setStatus(
+      n
+        ? `Unhid ${n} item(s) in "${view.name}".`
+        : `Nothing is hidden in "${view.name}".`,
+      n ? "success" : "info",
+    );
+  };
+  toolbar.appendChild(unhideBtnEl);
   toolbar.appendChild(toolbarHint);
 
   // Properties strip (Batch 3 Wave 2): section flip / extents /
@@ -538,6 +796,13 @@ export function setupViewsPanel(): void {
     const affected = detail?.viewIds ?? (detail?.viewId ? [detail.viewId] : null);
     if (affected && affected.length && !affected.includes(currentViewId)) return;
     render();
+  });
+
+  // Context-menu "Open view" (marker / view reference, Batch 5
+  // Wave 4) lands here without an import cycle.
+  window.addEventListener("obs:open-view", (ev) => {
+    const viewId = (ev as CustomEvent).detail?.viewId as string | undefined;
+    if (viewId && getView(viewId)) openViewInPanel(viewId);
   });
 
   refreshToolbar();
@@ -738,6 +1003,25 @@ function render(): void {
     setCurrentView(views[0].id);
   }
   renderPropsStrip();
+  if (viewRefSelectEl) {
+    const cur = viewRefSelectEl.value;
+    viewRefSelectEl.innerHTML = "";
+    for (const v of views) {
+      if (v.id === currentViewId) continue;
+      const opt = document.createElement("option");
+      opt.value = v.id;
+      opt.textContent = `Ref: ${v.name}`;
+      viewRefSelectEl.appendChild(opt);
+    }
+    if ([...viewRefSelectEl.options].some((o) => o.value === cur)) {
+      viewRefSelectEl.value = cur;
+    }
+    toolState.setPendingViewReference(viewRefSelectEl.value || null);
+  }
+  if (unhideBtnEl) {
+    const n = hiddenCount(currentViewId ? getView(currentViewId) : null);
+    unhideBtnEl.textContent = n ? `Unhide All (${n})` : "Unhide All";
+  }
 
   // Update scale dropdown for the active view: the listed Revit scales,
   // plus the view's own scale as an extra option when it is unlisted
@@ -903,6 +1187,27 @@ async function renderCurrentOnce(): Promise<void> {
   // A level-scoped view whose level id does not resolve (every ceiling plan
   // saved before level binding existed carries the literal "level-0") still
   // draws a normal-looking band at elevation 0. Say so, and offer the repair.
+  // Section/elevation/detail/drafting annotation can sit outside
+  // the model bounds (a note above the cut, a north arrow in a
+  // corner); grow this panel's fit to include it or it draws
+  // clipped and can never be clicked. Plans keep their fit.
+  if (view.kind !== "plan" && view.kind !== "rcp") {
+    for (const e of [...annotation.entities, ...annotation.detailEntities]) {
+      const pts: Array<[number, number]> =
+        e.kind === "line" ? [[e.x1, e.z1], [e.x2, e.z2]]
+        : e.kind === "polyline" ? e.points
+        : e.kind === "circle" || e.kind === "arc"
+          ? [[e.cx - e.r, e.cz - e.r], [e.cx + e.r, e.cz + e.r]]
+          : e.kind === "text" || e.kind === "symbol" ? [[e.x, e.z]]
+          : [];
+      for (const [x, z] of pts) {
+        scene.bounds.minX = Math.min(scene.bounds.minX, x);
+        scene.bounds.maxX = Math.max(scene.bounds.maxX, x);
+        scene.bounds.minZ = Math.min(scene.bounds.minZ, z);
+        scene.bounds.maxZ = Math.max(scene.bounds.maxZ, z);
+      }
+    }
+  }
   const notice = unboundLevelNotice(view);
   if (notice) canvasHost.appendChild(notice);
   // Padding proportional to the scene: a fixed 3 m frame around a
@@ -937,15 +1242,17 @@ async function renderCurrentOnce(): Promise<void> {
   drawAnnotationSelection(svg, view);
   // Canonical dimensions/tags/notes are selectable, draggable and
   // deletable on plan-like views; notes + detail items likewise on
-  // drafting/detail views (Batch 3 Wave 1). (Section/elevation
-  // annotation is not covered; Plan Workspace records projected in
-  // via #738 draw but are not hit-testable here.)
+  // drafting/detail views (Batch 3 Wave 1) and section/elevation
+  // views (Batch 5 Wave 4, with markers/clouds on plans). Plan
+  // Workspace records projected in via #738 draw but are not
+  // hit-testable here, except their section markers (hide-in-view).
   // bootAnnotationStore is deliberately not called anywhere:
   // annotations persist in the project file, and its global
   // localStorage snapshot would resurrect another project's
   // annotations into this one.
   if (view.kind === "plan" || view.kind === "rcp"
-    || view.kind === "detail" || view.kind === "drafting") {
+    || view.kind === "detail" || view.kind === "drafting"
+    || view.kind === "section" || view.kind === "elevation") {
     attachAnnotationInteractions({
       svg,
       view,
@@ -972,6 +1279,7 @@ async function renderCurrentOnce(): Promise<void> {
     // binds to the view itself — its frame is its own, and a detail
     // callout's parent is the plan on screen.
     const bindViewId = view.kind === "detail" || view.kind === "drafting"
+      || view.kind === "section" || view.kind === "elevation"
       ? view.id
       : annotationSourceViewId(view.id);
     const result = await toolState.click(worldX, worldZ, bindViewId, view.scale, worldTol, view.kind, {
@@ -1099,7 +1407,8 @@ function applySelectionHighlight(svg: SVGSVGElement, viewScale: number): void {
  */
 function drawAnnotationSelection(svg: SVGSVGElement, view: ViewDef): void {
   const sel = getSelection();
-  if (!sel || sel.viewId !== view.id) return;
+  if (!sel || (sel.viewId !== view.id
+    && sel.viewId !== annotationSourceViewId(view.id))) return;
   const b = annotationBounds(view, sel);
   if (!b) return;
   const pad = paperToWorld(1.5, view.scale);
