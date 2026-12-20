@@ -461,6 +461,29 @@ export function robustEntityBounds(entities: DxfEntity[]): BBox | null {
  * larger world rectangle; the extra corners are included rather than
  * under-reporting what is visible.
  */
+/**
+ * True when the view saved inside the file actually frames model-space geometry.
+ * A plot layout usually holds more entities than model space (every viewport
+ * repeats the drawing and the title block is added), so a density comparison
+ * alone opens the sheet on a file the user last left in model space. This
+ * answers the question the density comparison cannot: was the file saved
+ * looking at the drawing?
+ */
+export function savedViewFramesModel(
+  sv: { cx: number; cy: number; height: number; twist?: number } | undefined,
+  bounds: BBox | null,
+  entities: DxfEntity[],
+  w: number,
+  h: number,
+  twistOn = false,
+): boolean {
+  if (!sv || !entities.length) return false;
+  const v = savedViewToView(sv, bounds, w, h, twistOn);
+  if (!v) return false;
+  const shown = viewShowsContent(v, entities);
+  return shown.shown > 0;
+}
+
 export function viewShowsContent(v: View, entities: DxfEntity[]): { shown: number; total: number; share: number } {
   const scale = Math.max(v.scale, 1e-12);
   const hw = v.w / (2 * scale), hh = v.h / (2 * scale);
