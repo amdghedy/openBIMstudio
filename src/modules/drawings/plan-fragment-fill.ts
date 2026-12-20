@@ -280,6 +280,10 @@ export function joinOutlineSegments<T extends { x1: number; z1: number; x2: numb
   segments: T[],
   kind = "cut",
   tol = 0.002,
+  // Wave 4: segments join only within the same key (the plan
+  // generator passes the VG stamp), so a merged stroke never
+  // inherits another element's halftone/colour/opacity.
+  keyOf?: (seg: T) => string,
 ): { segments: T[]; joined: number } {
   const mine: T[] = [];
   const others: T[] = [];
@@ -318,7 +322,9 @@ export function joinOutlineSegments<T extends { x1: number; z1: number; x2: numb
     // Extend forward from the current end, then backward from the start.
     for (let guard = 0; guard < 512; guard++) {
       const k = key(cur.x2, cur.z2);
-      const cands = (at.get(k) ?? []).filter((j) => !used[j] && collinear(cur, mine[j], cur.x2, cur.z2));
+      const cands = (at.get(k) ?? []).filter((j) => !used[j]
+        && collinear(cur, mine[j], cur.x2, cur.z2)
+        && (!keyOf || keyOf(mine[j]) === keyOf(cur as T)));
       if (!cands.length) break;
       const j = cands.sort((a2, b2) => len(mine[b2]) - len(mine[a2]))[0];
       const seg = mine[j];
@@ -329,7 +335,9 @@ export function joinOutlineSegments<T extends { x1: number; z1: number; x2: numb
     }
     for (let guard = 0; guard < 512; guard++) {
       const k = key(cur.x1, cur.z1);
-      const cands = (at.get(k) ?? []).filter((j) => !used[j] && collinear(cur, mine[j], cur.x1, cur.z1));
+      const cands = (at.get(k) ?? []).filter((j) => !used[j]
+        && collinear(cur, mine[j], cur.x1, cur.z1)
+        && (!keyOf || keyOf(mine[j]) === keyOf(cur as T)));
       if (!cands.length) break;
       const j = cands[0];
       const seg = mine[j];

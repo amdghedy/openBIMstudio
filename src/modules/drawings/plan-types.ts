@@ -24,6 +24,24 @@ export interface PlanSegment {
   lineColor?: string | null;
   surfaceColor?: string | null;
   lineWeight?: number | null;
+  /** Projection line pattern id stamped from the precedence cascade. */
+  linePattern?: string | null;
+  /** Cut-band fields (fall back to the projection fields when absent). */
+  cutLineColor?: string | null;
+  cutLineWeight?: number | null;
+  cutLinePattern?: string | null;
+  /** True when the source element's view VG (category or filter) marks it transparent. */
+  transparent?: boolean;
+  /** Resolved VG opacity 0–1 (graded transparency / transparent
+   *  fade, Wave 4). Absent = opaque. Distinct from PlanFill.opacity,
+   *  which is the colour-fill translucency. */
+  vgOpacity?: number;
+  /** Linked-model id when this geometry came from a link (Wave 4). */
+  linkId?: string;
+  /** Symbol sub-part tag (Batch 4 Wave 2): "Panel", "Swing", … */
+  subcategory?: string;
+  /** VG category of the source element, stamped for object styles. */
+  category?: string;
   /** Detail-line style for mline runs (G7): "insulation" renders as batting
    *  in the plan view instead of the plain thick outline. Absent = plain. */
   lineStyle?: "insulation" | "detail";
@@ -46,6 +64,18 @@ export interface PlanArc {
   lineColor?: string | null;
   surfaceColor?: string | null;
   lineWeight?: number | null;
+  linePattern?: string | null;
+  cutLineColor?: string | null;
+  cutLineWeight?: number | null;
+  cutLinePattern?: string | null;
+  /** True when the source element's view VG (category or filter) marks it transparent. */
+  transparent?: boolean;
+  /** Resolved VG opacity 0–1 (Wave 4). Absent = opaque. */
+  vgOpacity?: number;
+  /** Symbol sub-part tag (Batch 4 Wave 2): a door swing arc is "Swing". */
+  subcategory?: string;
+  /** VG category of the source element, stamped for object styles. */
+  category?: string;
   /** Line kind of the swing (cut/overhead/below): lets the Scene2D path
    *  style an overhead door/window swing with the matching dashed style
    *  instead of solid-cut. Absent = cut. The main canvas already draws
@@ -62,10 +92,23 @@ export interface PlanFill {
   points: Array<[number, number]>;
   /** Authored element that produced this fill (selection highlight). */
   source?: string;
-  /** Cut pattern id, or null for solid poché. */
+  /** Foreground fill pattern id, or null for a solid fill. */
   pattern?: string | null;
   /** Background tint / solid color. */
   color: string;
+  /** Foreground pattern colour (Wave 3). Absent = POCHE_PATTERN_LINE. */
+  patternColor?: string;
+  /** Background pattern id / explicit background colour (Wave 3).
+   *  Absent background colour keeps the pre-Wave-3 behaviour: the
+   *  heuristic tint washes in the Plan Workspace only. */
+  backgroundPattern?: string | null;
+  backgroundColor?: string | null;
+  /** Which face this fill is: cut poché (default) or a projection
+   *  surface fill — decides whether the VG cut or surface pattern
+   *  override replaces its pattern. */
+  band?: "cut" | "surface";
+  /** Pattern came from material graphics (outranks object style). */
+  fromMaterial?: boolean;
   /** Fill opacity 0-1 (colour-fill room/area fills are translucent).
    *  Absent = opaque poché. Dropping this painted colour fills solid
    *  in the Plan Workspace while sheets showed them translucent. */
@@ -76,6 +119,20 @@ export interface PlanFill {
   lineColor?: string | null;
   surfaceColor?: string | null;
   lineWeight?: number | null;
+  linePattern?: string | null;
+  cutLineColor?: string | null;
+  cutLineWeight?: number | null;
+  cutLinePattern?: string | null;
+  /** True when the source element's view VG (category or filter) marks it transparent. */
+  transparent?: boolean;
+  /** Resolved VG opacity 0–1 (Wave 4). Absent = opaque; painters
+   *  combine it with the colour-fill `opacity` above (fainter wins). */
+  vgOpacity?: number;
+  /** Linked-model id when this fill came from a link (Wave 4). */
+  linkId?: string;
+  /** VG category of the source element, stamped for object styles. */
+  category?: string;
+  subcategory?: string;
 }
 
 export interface PlanText {
@@ -167,12 +224,68 @@ export interface PlanVisibility {
    * it (a V/G category set to Projection). Absent means "cut as usual".
    */
   cut?(el: AuthoredElement): boolean;
-  /** Optional per-element graphic override (line colour / surface colour / line weight). */
-  style?(el: AuthoredElement): {
+  /**
+   * Optional per-element graphic override, resolved through the
+   * precedence cascade (object style < VG < subcategory < filter).
+   * `subcategory` is the symbol sub-part being stamped ("Panel",
+   * "Swing", …) or null for the element's own geometry. Halftone is
+   * carried here too so a subcategory row can halftone one part.
+   */
+  style?(el: AuthoredElement, subcategory?: string | null): {
     lineColor?: string | null;
     surfaceColor?: string | null;
     lineWeight?: number | null;
+    linePattern?: string | null;
+    cutLineColor?: string | null;
+    cutLineWeight?: number | null;
+    cutLinePattern?: string | null;
+    /** Fill pattern overrides (Wave 3): VG cascade, then object style. */
+    surfacePattern?: string | null;
+    cutPattern?: string | null;
+    objectSurfacePattern?: string | null;
+    objectCutPattern?: string | null;
+    transparent?: boolean;
+    halftone?: boolean;
+    /** Resolved opacity 0–1 (Wave 4); absent/1 = opaque. */
+    opacity?: number;
   } | null;
+  /**
+   * Linked-fragment resolution (Wave 4): the view's answer for one
+   * imported item — category VG plus the per-link override — or for
+   * a whole model when itemId is "" (model-level hide skips the
+   * model before any geometry is read). Absent = fragments draw
+   * exactly as before Wave 4. `type` is the authored-type word the
+   * IFC category maps to, null when the category is unknown.
+   */
+  fragment?(input: {
+    modelId: string;
+    itemId: string;
+    category: string | null;
+    type: string | null;
+  }): {
+    visible: boolean;
+    halftone?: boolean;
+    style?: {
+      lineColor?: string | null;
+      surfaceColor?: string | null;
+      lineWeight?: number | null;
+      linePattern?: string | null;
+      cutLineColor?: string | null;
+      cutLineWeight?: number | null;
+      cutLinePattern?: string | null;
+      surfacePattern?: string | null;
+      cutPattern?: string | null;
+      transparent?: boolean;
+      opacity?: number;
+    } | null;
+  } | null;
+  /**
+   * False when this subcategory part of the element is hidden in the
+   * view (category or subcategory row). Absent = every part draws.
+   * Hosted opening symbols are emitted by their host wall, so this
+   * is also what finally gates a hosted door by the Doors row.
+   */
+  partVisible?(el: AuthoredElement, subcategory: string | null): boolean;
 }
 
 /**

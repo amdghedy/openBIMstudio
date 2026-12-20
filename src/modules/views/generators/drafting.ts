@@ -23,7 +23,7 @@ export const DRAFTING_MIN_FRAME = { w: 0.5, h: 0.35 };
 export async function generateDraftingScene(def: ViewDef): Promise<Scene2D> {
   const scene = emptyScene();
   const items = getDetailItems(def.id);
-  const entities = detailItemSceneEntities(def.id);
+  const entities = detailItemSceneEntities(def.id, def.scale);
   for (const e of entities) scene.layers.detail.push(e);
 
   let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;

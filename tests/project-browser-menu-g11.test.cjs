@@ -164,14 +164,15 @@ t("Sheets root offers New Sheet + Open Sheets Panel; Schedules root offers its t
   );
 });
 
-t("Families root offers Open Properties; Materials subgroup offers New Material", () => {
+t("Families root offers Open Properties; Materials subgroup offers New Material + editor", () => {
   assert.deepStrictEqual(
     ids(menuItemsForNode(node("families", "families", "Families"))),
     ["open-properties", "expand-all"],
   );
   assert.deepStrictEqual(
     ids(menuItemsForNode(node("materials", "families-materials", "Materials"))),
-    ["new-material", "expand-all"],
+    // Batch 4 Wave 3: the material editor is reachable from the group.
+    ["new-material", "edit-materials", "expand-all"],
   );
 });
 

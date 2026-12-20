@@ -5613,6 +5613,15 @@
       "verifiedScenarios": []
     },
     {
+      "id": "view.fillPatterns",
+      "name": "Fill Patterns…",
+      "discipline": "Manage",
+      "module": "src/modules/fill-patterns/index.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
       "id": "view.fit",
       "name": "Fit to view",
       "discipline": "View",
@@ -5676,6 +5685,24 @@
       "verifiedScenarios": []
     },
     {
+      "id": "view.materials",
+      "name": "Materials…",
+      "discipline": "Manage",
+      "module": "src/modules/materials/index.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "view.objectStyles",
+      "name": "Object Styles…",
+      "discipline": "Manage",
+      "module": "src/modules/object-styles/index.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
       "id": "view.ortho",
       "name": "Orthographic view",
       "discipline": "View",
@@ -5689,6 +5716,15 @@
       "name": "Perspective view",
       "discipline": "View",
       "module": "src/features/command-palette.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "view.phaseGraphics",
+      "name": "Phase Graphics…",
+      "discipline": "Manage",
+      "module": "src/modules/phases/index.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []

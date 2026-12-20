@@ -132,10 +132,13 @@ class ToolStateImpl {
   pendingPolygon: Array<[number, number]> = [];
   /** Catalogue component the detail-component tool will place. */
   pendingComponentId: string | null = null;
+  /** BIM line style the detail-line tool will draw with (Wave 2). */
+  pendingLineStyleId: string | null = null;
   /** Text the detail-text tool will place (prompted before arming). */
   pendingNoteText: string | null = null;
 
   setPendingComponent(id: string | null): void { this.pendingComponentId = id; }
+  setPendingLineStyle(id: string | null): void { this.pendingLineStyleId = id; }
   setPendingNoteText(text: string | null): void { this.pendingNoteText = text; }
 
   /** The plan canvas seeds the modify working set from its own selection
@@ -371,6 +374,7 @@ class ToolStateImpl {
         kind: "line",
         points: [from, [worldX, worldZ]],
         style: { ...DEFAULT_DETAIL_LINE_STYLE },
+        ...(this.pendingLineStyleId ? { lineStyleId: this.pendingLineStyleId } : {}),
         createdAt: Date.now(),
       });
       // Chain: the next click continues from here.

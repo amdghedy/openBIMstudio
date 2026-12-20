@@ -30,7 +30,7 @@ import { paperToWorld } from "./scene";
 import { viewTemplatesStore } from "../view-templates/view-templates-store";
 import { annotationCategoryVisible } from "../view-templates/vg-apply";
 import type { VisibilityGraphicsState } from "../view-templates/types";
-import { applyDetailLevelToEntities } from "./generators/vg-resolve";
+import { applyAnnotationCategoryGraphics, applyDetailLevelToEntities } from "./generators/vg-resolve";
 import { listAllRevisions, listCloudsVisibleInView } from "../revisions/model";
 import { cloudPolygonToPolyline, revisionDeltaTag } from "../revisions/cloud-renderer";
 import { regionSceneEntities } from "../filled-regions/scene-entities";
@@ -150,10 +150,22 @@ export function buildAnnotationLayer(
     );
   const catVisible = (cat: string) => annotationCategoryVisible(vg, cat);
 
+  // Annotation category graphics (Batch 4 Wave 1): each category's
+  // entities are restyled by its VG row (halftone / transparent / line
+  // colour / surface colour / line weight) as a slice, so a category
+  // with no graphic override paints exactly as before and one category's
+  // override can never bleed into another's ink.
+  const restyleFrom = (target: SceneEntity[], start: number, cat: string): void => {
+    if (target.length <= start) return;
+    const slice = target.splice(start);
+    target.push(...applyAnnotationCategoryGraphics(slice, vg, cat, viewScale));
+  };
+
   // Datum context for dimension/tag references: grids and levels live in
   // the authoring datum stores, not in the element list (references.ts).
   const refCtx = { grids: getGrids(), levels: getLevels() };
 
+  const dimensionsStart = entities.length;
   for (const dim of planLike && catVisible("Dimensions") ? getDimensions(sourceId) : []) {
     const r = resolveDimension(dim, elements, viewScale, refCtx);
     if (!r.valid) {
@@ -161,9 +173,14 @@ export function buildAnnotationLayer(
       continue;
     }
     stats.dimensions += 1;
-    for (const e of r.entities) entities.push(e);
+    for (const e of r.entities) {
+      entities.push("subcategory" in e && e.subcategory ? e
+        : { ...e, subcategory: e.kind === "text" ? "Text" : "Line" } as SceneEntity);
+    }
   }
+  restyleFrom(entities, dimensionsStart, "Dimensions");
 
+  const tagsStart = entities.length;
   for (const tag of planLike && catVisible("Tags") ? getTags(sourceId) : []) {
     const r = resolveTag(tag, elements, viewScale, refCtx);
     if (!r.valid) {
@@ -173,7 +190,9 @@ export function buildAnnotationLayer(
     stats.tags += 1;
     for (const e of r.entities) entities.push(e);
   }
+  restyleFrom(entities, tagsStart, "Tags");
 
+  const textnotesStart = entities.length;
   for (const note of catVisible("TextNotes") ? getNotes(sourceId) : []) {
     stats.notes += 1;
     // Include leader + arrowhead data in the text entity.
@@ -193,8 +212,10 @@ export function buildAnnotationLayer(
       arrowhead: note.arrowhead,
     });
   }
+  restyleFrom(entities, textnotesStart, "TextNotes");
 
   // Section callouts: render as a cut line + direction arrows + label.
+  const sectionsStart = entities.length;
   for (const callout of planLike && catVisible("Sections") ? getCallouts(sourceId) : []) {
     stats.callouts += 1;
     const [sx, sz] = callout.start;
@@ -220,6 +241,7 @@ export function buildAnnotationLayer(
       kind: "line",
       x1: sx, z1: sz, x2: ex, z2: ez,
       stroke: { color: callout.color, widthPt: 0.35, dash: null },
+      subcategory: "Line",
     });
 
     // Direction arrows at both ends.
@@ -231,6 +253,7 @@ export function buildAnnotationLayer(
         kind: "line",
         x1: cx, z1: cz, x2: ax, z2: az,
         stroke: { color: callout.color, widthPt: 0.3, dash: null },
+        subcategory: "Head",
       });
     }
 
@@ -245,13 +268,16 @@ export function buildAnnotationLayer(
       sizePt: 3,
       rotation: 0,
       color: callout.color,
+      subcategory: "Head",
     });
   }
+  restyleFrom(entities, sectionsStart, "Sections");
 
   // Detail callouts on the parent plan: framed region + bubble with
   // the sheet cross-reference derived at render (detailCalloutLabel).
   // A deleted detail keeps its callout, dashed and labelled, so the
   // hole in the set is visible on the drawing.
+  const calloutsStart = entities.length;
   if (planLike && catVisible("Callouts")) {
     const sheets = listSheets();
     for (const callout of getDetailCallouts(sourceId)) {
@@ -268,6 +294,7 @@ export function buildAnnotationLayer(
           color: callout.color, widthPt: 0.35,
           dash: label.deleted ? [2, 1] : null,
         },
+        subcategory: "Line",
       });
       const r = paperToWorld(4, viewScale);
       const bx = x + w, bz = y + h;
@@ -275,14 +302,16 @@ export function buildAnnotationLayer(
         kind: "circle", cx: bx, cz: bz, r,
         stroke: { color: callout.color, widthPt: 0.35, dash: label.deleted ? [2, 1] : null },
         fill: { color: "#ffffff", opacity: 1 },
+        subcategory: "Head",
       });
       entities.push({
         kind: "text", x: bx, z: bz - paperToWorld(0.8, viewScale),
         text: label.text, anchor: "middle", sizePt: 2.6, rotation: 0,
-        color: callout.color,
+        color: callout.color, subcategory: "Head",
       });
     }
   }
+  restyleFrom(entities, calloutsStart, "Callouts");
 
   // Elevation markers (Batch 3 Wave 2): derived from the elevation
   // ViewDefs themselves — no marker record exists to go stale. They
@@ -291,6 +320,7 @@ export function buildAnnotationLayer(
   // "Elevations" VG category. Because this layer feeds the Views
   // panel, sheets, PDF and batch plot, one wiring point draws them
   // everywhere a plan draws.
+  const elevationsStart = entities.length;
   if (planLike && catVisible("Elevations")) {
     const markers = elevationMarkers(listViews());
     stats.elevations = markers.length;
@@ -300,15 +330,18 @@ export function buildAnnotationLayer(
       }
     }
   }
+  restyleFrom(entities, elevationsStart, "Elevations");
 
   // Detail items bound to a DETAIL view draw here, over its cropped
   // model. A drafting view's items are its base scene (generators/
   // drafting.ts), so adding them here too would double-draw.
+  const detailItemsStart = detailEntities.length;
   if (viewKind === "detail" && catVisible("DetailItems")) {
-    const items = detailItemSceneEntities(sourceId);
+    const items = detailItemSceneEntities(sourceId, viewScale);
     stats.detailItems = items.length;
     for (const e of items) detailEntities.push(e);
   }
+  restyleFrom(detailEntities, detailItemsStart, "DetailItems");
 
   // The plan workspace's own annotations, drawn from the records it owns.
   // Without this the canvas showed a dimension the sheet never did: the sheet
@@ -326,18 +359,27 @@ export function buildAnnotationLayer(
     // on plan views only (not RCP — an unbound record cannot know it
     // belongs to the ceiling). Bound records draw on plan and RCP; the
     // RCP mirror below registers them with the mirrored model.
-    const planEntities = planAnnotationEntities(
-      planSet, sourceId, viewScale, planSet.elements ?? elements,
-      (kind) => catVisible(kindCategory[kind]),
-      viewKind,
-      // Marker direction sync for the plan workspace's own records:
-      // the linked section view's lookDir wins over the stored one.
-      (c) => c.linkedViewId
-        ? getView(c.linkedViewId)?.section?.lookDir ?? null
-        : null,
-    );
-    for (const e of planEntities) entities.push(e);
-    stats.planAnnotations = planEntities.length;
+    // Per kind, so each kind's entities restyle by its own VG category
+    // (a Dimensions override must not recolour a tag).
+    let planCount = 0;
+    for (const kind of Object.keys(kindCategory) as PlanAnnotationKind[]) {
+      if (!catVisible(kindCategory[kind])) continue;
+      const planEntities = planAnnotationEntities(
+        planSet, sourceId, viewScale, planSet.elements ?? elements,
+        (k) => k === kind,
+        viewKind,
+        // Marker direction sync for the plan workspace's own records:
+        // the linked section view's lookDir wins over the stored one.
+        (c) => c.linkedViewId
+          ? getView(c.linkedViewId)?.section?.lookDir ?? null
+          : null,
+      );
+      planCount += planEntities.length;
+      for (const e of applyAnnotationCategoryGraphics(planEntities, vg, kindCategory[kind], viewScale)) {
+        entities.push(e);
+      }
+    }
+    stats.planAnnotations = planCount;
   }
 
   // Revision clouds bound to this exact view: scalloped closed
@@ -347,6 +389,7 @@ export function buildAnnotationLayer(
   // point renders clouds on all three documentation surfaces — and a
   // cloud bound to another view (or to no view) renders on none.
   const revisionById = new Map(listAllRevisions().map((r) => [r.id, r]));
+  const revisioncloudsStart = entities.length;
   for (const cloud of planLike && catVisible("RevisionClouds") ? listCloudsVisibleInView(sourceId) : []) {
     const pts = cloudPolygonToPolyline(cloud.points, paperToWorld(2.5, viewScale));
     if (pts.length < 3) continue;
@@ -355,6 +398,7 @@ export function buildAnnotationLayer(
       points: pts,
       closed: true,
       stroke: { color: CLOUD_COLOR, widthPt: 0.25, dash: null },
+      subcategory: "Cloud",
     });
     const revision = revisionById.get(cloud.revisionId);
     const tag = revisionDeltaTag(cloud.points, paperToWorld(7, viewScale));
@@ -365,6 +409,7 @@ export function buildAnnotationLayer(
         closed: true,
         stroke: { color: CLOUD_COLOR, widthPt: 0.35, dash: null },
         fill: { color: "#ffffff", opacity: 1 },
+        subcategory: "Delta",
       });
       entities.push({
         kind: "text",
@@ -375,9 +420,12 @@ export function buildAnnotationLayer(
         sizePt: 3.2,
         rotation: 0,
         color: CLOUD_COLOR,
+        subcategory: "Delta",
       });
     }
   }
+
+  restyleFrom(entities, revisioncloudsStart, "RevisionClouds");
 
   // Filled / masking / plan regions bound to this view, on the detail
   // layer (over the model, under annotation). Legacy `plan:<levelName>`
@@ -387,15 +435,18 @@ export function buildAnnotationLayer(
   // job (generators/plan.ts looks it up by the same view id); here its
   // boundary draws, as on the canvas.
   migrateLegacyRegionsNow();
+  const regionsStart = detailEntities.length;
   if (catVisible("DetailItems")) {
     stats.regions = getRegions(sourceId).filter((r) => r.boundary.length >= 3).length;
     for (const e of regionSceneEntities(sourceId, viewScale)) detailEntities.push(e);
   }
+  restyleFrom(detailEntities, regionsStart, "DetailItems");
 
   // Keynote tags bound to this view (plus legacy unbound assignments,
   // which apply in every view), anchored over the same element set the
   // plan records resolve against. The Keynotes VG category gates them
   // here and on the canvas; geometry and ink are the canvas's own.
+  const keynotesStart = entities.length;
   if (planLike && catVisible("Keynotes")) {
     const anchorElements = planSet?.elements ?? elements;
     const tags = keynoteTagsFromAssignments(
@@ -407,6 +458,7 @@ export function buildAnnotationLayer(
       entities.push(e);
     }
   }
+  restyleFrom(entities, keynotesStart, "Keynotes");
 
   // Detail level (Batch 1): annotation strokes carry the same VG
   // detailLevel factor as the model linework (Coarse 0.8 / Medium 1 /

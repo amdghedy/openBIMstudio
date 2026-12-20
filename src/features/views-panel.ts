@@ -12,6 +12,8 @@ import {
   bootViewsStore, listViews, getView, createView, createLegendView, createColorSchemeLegendView, deleteView, dependentsOf, detailViewsOf, annotationSourceViewId, onViewsChange, updateView, ceilingPlanView, bindViewToLevel, reconcilePlanViews, uniqueViewName,
 } from "../modules/views/store";
 import { listComponents } from "../modules/detail-components/types";
+import { allLineStyles } from "../modules/object-styles/types";
+import { objectStylesStore } from "../modules/object-styles/store";
 import { isUnboundLevelView } from "../modules/views/level-binding";
 import { levels as levelsStore } from "../modules/levels/levels";
 import { viewTemplatesStore } from "../modules/view-templates/view-templates-store";
@@ -57,6 +59,7 @@ let templateSelectEl: HTMLSelectElement | null = null;
 let scaleSelectEl: HTMLSelectElement | null = null;
 let toolbarHint: HTMLSpanElement | null = null;
 let componentSelectEl: HTMLSelectElement | null = null;
+let lineStyleSelectEl: HTMLSelectElement | null = null;
 let statusLine: HTMLSpanElement | null = null;
 /** Kind-specific properties strip under the header (Batch 3 Wave 2). */
 let propsStripEl: HTMLDivElement | null = null;
@@ -312,6 +315,23 @@ export function setupViewsPanel(): void {
     openVgDialog({ viewId: currentViewId });
   });
 
+  // Override Graphics in View ▸ By Element (Wave 4): the selected
+  // elements' per-view override, above filters and categories.
+  const overrideBtn = mkButton("Override…", () => {
+    if (!currentViewId) return uiAlert("Select a view first");
+    const ids = [...toolState.selectedIds];
+    if (!ids.length) {
+      return uiAlert("Select an element in the drawing first (Select tool), then Override…");
+    }
+    void import("../modules/view-templates/element-override-dialog")
+      .then((m) => m.openElementOverrideDialog({
+        viewId: currentViewId!,
+        elementIds: ids,
+        onSaved: () => { void renderCurrent(); },
+      }));
+  });
+  overrideBtn.title = "Override graphics of the selected element(s) in this view only";
+
   const editTmplBtn = mkButton("Edit Tmpl", () => {
     const tId = templateSelectEl?.value;
     if (!tId) return uiAlert("Select a template first");
@@ -328,7 +348,7 @@ export function setupViewsPanel(): void {
   });
   applyTmplBtn.title = "Apply the selected template to several views at once";
 
-  header.append(title, typeSelect, newBtn, scaleSelectEl, templateSelectEl, vgBtn, editTmplBtn, applyTmplBtn);
+  header.append(title, typeSelect, newBtn, scaleSelectEl, templateSelectEl, vgBtn, overrideBtn, editTmplBtn, applyTmplBtn);
 
   const toolbar = document.createElement("div");
   toolbar.style.cssText =
@@ -388,6 +408,9 @@ export function setupViewsPanel(): void {
       if (t.id === "detail-component") {
         toolState.setPendingComponent(componentSelectEl?.value || null);
       }
+      if (t.id === "detail-line") {
+        toolState.setPendingLineStyle(lineStyleSelectEl?.value || null);
+      }
       toolState.setTool(t.id);
       refreshToolbar();
       setStatus(toolState.getHint());
@@ -417,6 +440,37 @@ export function setupViewsPanel(): void {
     if (toolState.active === "detail-component") setStatus(toolState.getHint());
   };
   toolbar.appendChild(componentSelectEl);
+  // Line-style picker for the Detail Line tool (Batch 4 Wave 2): the
+  // BIM line styles from Manage ▸ Object Styles. Rebuilt on open so
+  // user styles added in the dialog appear without a reload.
+  lineStyleSelectEl = document.createElement("select");
+  lineStyleSelectEl.style.cssText =
+    "padding:3px 6px;background:#0e1017;border:1px solid #2a2e3a;border-radius:4px;" +
+    "color:#e8eaf0;font:11px system-ui;cursor:pointer;max-width:150px";
+  lineStyleSelectEl.title = "Line style for the Detail Line tool (Manage ▸ Object Styles)";
+  const rebuildLineStyles = () => {
+    if (!lineStyleSelectEl) return;
+    const cur = lineStyleSelectEl.value;
+    lineStyleSelectEl.innerHTML = "";
+    const plain = document.createElement("option");
+    plain.value = "";
+    plain.textContent = "Line style: default";
+    lineStyleSelectEl.appendChild(plain);
+    for (const ls of allLineStyles(objectStylesStore.getState())) {
+      const opt = document.createElement("option");
+      opt.value = ls.id;
+      opt.textContent = ls.name;
+      lineStyleSelectEl.appendChild(opt);
+    }
+    lineStyleSelectEl.value = cur;
+  };
+  rebuildLineStyles();
+  lineStyleSelectEl.onfocus = rebuildLineStyles;
+  lineStyleSelectEl.onchange = () => {
+    toolState.setPendingLineStyle(lineStyleSelectEl!.value || null);
+    if (toolState.active === "detail-line") setStatus(toolState.getHint());
+  };
+  toolbar.appendChild(lineStyleSelectEl);
   toolbar.appendChild(toolbarHint);
 
   // Properties strip (Batch 3 Wave 2): section flip / extents /

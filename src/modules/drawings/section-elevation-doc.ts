@@ -24,6 +24,7 @@ import { pocheStyleFor, POCHE_PATTERN_LINE, type PocheStyle } from "./plan-poche
 
 /** Minimal shape of a hosted door/window as stored on authored elements. */
 export interface HostedOpeningInput {
+  id?: string;
   type: string;
   params: {
     width?: number;
@@ -42,6 +43,8 @@ export interface HostedOpening {
   y0: number;
   y1: number;
   kind: string;
+  /** Hosted element id, so its parts resolve against its own category. */
+  id?: string;
 }
 
 /** Fallbacks mirror authoring DEFAULTS (door 0.9×2.1, window 1.2×1.4 @0.9). */
@@ -81,7 +84,7 @@ export function hostedOpeningsForWall(
     const holeH = y1 - y0;
     if (holeW < 0.02 || holeH < 0.02) continue;
     if (holeW >= L * 0.9 && holeH >= H * 0.9) continue;
-    out.push({ u0, u1, y0, y1, kind: h.type });
+    out.push({ u0, u1, y0, y1, kind: h.type, id: h.id });
   }
   return out;
 }
@@ -127,12 +130,23 @@ export const GLASS_STROKE: StrokeStyle = { color: "#7f8ea3", widthPt: 0.18, dash
 function rectPoly(
   x0: number, y0: number, x1: number, y1: number,
   stroke: StrokeStyle, fill?: { color: string; opacity: number },
+  tags?: { source?: string; subcategory?: string; category?: string },
 ): SceneEntity {
   return {
     kind: "polyline", closed: true,
     points: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
     stroke,
     ...(fill ? { fill } : {}),
+    ...(tags ?? {}),
+  };
+}
+
+/** VG category + part tags for a hosted opening's shapes (Wave 2). */
+function openingTags(op: HostedOpening, subcategory: string) {
+  return {
+    source: op.id,
+    subcategory,
+    category: op.kind === "window" ? "Windows" : "Doors",
   };
 }
 
@@ -158,7 +172,10 @@ export function cutWallPieces(o: {
   const out: SceneEntity[] = [];
   const H = o.y1 - o.y0;
   const slices = solidYSlices(o.op, H);
-  const useHatch = !!o.style.pattern;
+  // Foreground pattern and/or background pattern (Wave 3 material
+  // layers) draw as a hatch entity over the outline rect; a plain
+  // solid style keeps the filled rect it always was.
+  const useHatch = !!o.style.pattern || !!o.style.backgroundPattern;
 
   for (const [a, b] of slices) {
     const ya = o.y0 + a;
@@ -168,14 +185,21 @@ export function cutWallPieces(o: {
       out.push({
         kind: "hatch",
         polygon: [[o.x - o.halfT, ya], [o.x + o.halfT, ya], [o.x + o.halfT, yb], [o.x - o.halfT, yb]],
-        pattern: o.style.pattern as string,
-        color: POCHE_PATTERN_LINE,
+        pattern: o.style.pattern ?? "none",
+        color: o.style.patternColor ?? POCHE_PATTERN_LINE,
         scale: o.hatchScale,
+        ...(o.style.backgroundPattern !== undefined
+          ? { backgroundPattern: o.style.backgroundPattern } : {}),
+        ...(o.style.backgroundColor !== undefined
+          ? { backgroundColor: o.style.backgroundColor } : {}),
+        ...(o.style.fromMaterial ? { fromMaterial: true } : {}),
       });
     } else {
-      out.push(rectPoly(o.x - o.halfT, ya, o.x + o.halfT, yb, o.cutStyle, {
-        color: o.style.color, opacity: 1,
-      }));
+      const rect = rectPoly(o.x - o.halfT, ya, o.x + o.halfT, yb, o.cutStyle, {
+        color: o.style.backgroundColor ?? o.style.color, opacity: 1,
+      });
+      if (o.style.fromMaterial && rect.kind === "polyline") rect.fromMaterial = true;
+      out.push(rect);
     }
   }
 
@@ -183,10 +207,10 @@ export function cutWallPieces(o: {
     const ya = o.y0 + o.op.y0;
     const yb = o.y0 + o.op.y1;
     // Reveal (jamb) lines: the void's side faces seen edge-on.
-    out.push({ kind: "line", x1: o.x - o.halfT, z1: ya, x2: o.x - o.halfT, z2: yb, stroke: o.cutStyle });
-    out.push({ kind: "line", x1: o.x + o.halfT, z1: ya, x2: o.x + o.halfT, z2: yb, stroke: o.cutStyle });
+    out.push({ kind: "line", x1: o.x - o.halfT, z1: ya, x2: o.x - o.halfT, z2: yb, stroke: o.cutStyle, ...openingTags(o.op, "Frame") });
+    out.push({ kind: "line", x1: o.x + o.halfT, z1: ya, x2: o.x + o.halfT, z2: yb, stroke: o.cutStyle, ...openingTags(o.op, "Frame") });
     if (o.op.kind === "window") {
-      out.push({ kind: "line", x1: o.x, z1: ya, x2: o.x, z2: yb, stroke: GLASS_STROKE });
+      out.push({ kind: "line", x1: o.x, z1: ya, x2: o.x, z2: yb, stroke: GLASS_STROKE, ...openingTags(o.op, "Glass") });
     }
   }
   return out;
@@ -255,9 +279,10 @@ export function projectedOpeningShapes(
     const x0 = wallX0 + (wallX1 - wallX0) * t0;
     const x1 = wallX0 + (wallX1 - wallX0) * t1;
     if (Math.abs(x1 - x0) < 0.02) continue;
-    out.push(rectPoly(x0, wallY0 + op.y0, x1, wallY0 + op.y1, stroke));
+    out.push(rectPoly(x0, wallY0 + op.y0, x1, wallY0 + op.y1, stroke, undefined,
+      openingTags(op, op.kind === "window" ? "Frame" : "Panel")));
     if (op.kind === "window") {
-      out.push({ kind: "line", x1: x0, z1: wallY0 + op.y0, x2: x1, z2: wallY0 + op.y0, stroke });
+      out.push({ kind: "line", x1: x0, z1: wallY0 + op.y0, x2: x1, z2: wallY0 + op.y0, stroke, ...openingTags(op, "Frame") });
     }
   }
   return out;
@@ -289,9 +314,10 @@ export function elevationOpeningShapes(o: {
     if (Math.abs(x1 - x0) < 0.02) continue;
     const y0 = o.wallY0 + op.y0;
     const y1 = o.wallY0 + op.y1;
-    out.push(rectPoly(x0, y0, x1, y1, o.outline));
+    out.push(rectPoly(x0, y0, x1, y1, o.outline, undefined,
+      openingTags(op, op.kind === "window" ? "Frame" : "Panel")));
     if (op.kind === "window") {
-      out.push({ kind: "line", x1: x0, z1: y0, x2: x1, z2: y0, stroke: o.sillStroke });
+      out.push({ kind: "line", x1: x0, z1: y0, x2: x1, z2: y0, stroke: o.sillStroke, ...openingTags(op, "Frame") });
     }
   }
   return out;
@@ -303,4 +329,33 @@ export function styleForNames(
   wallType: string | undefined, material: string | undefined,
 ): PocheStyle {
   return pocheStyleFor(type, name ?? "", wallType ?? "", material ?? "");
+}
+
+/**
+ * Surface-pattern hatch for one projected face rect (Wave 3): the
+ * material surface foreground/background layers as a hatch entity,
+ * or null when the style defines neither pattern nor background
+ * (a lone solid tint still fills, via backgroundColor).
+ */
+export function surfaceHatchRect(o: {
+  x0: number; y0: number; x1: number; y1: number;
+  style: PocheStyle;
+  hatchScale: number;
+}): SceneEntity | null {
+  const { style } = o;
+  if (!style.pattern && !style.backgroundPattern && !style.backgroundColor) {
+    return null;
+  }
+  return {
+    kind: "hatch",
+    polygon: [[o.x0, o.y0], [o.x1, o.y0], [o.x1, o.y1], [o.x0, o.y1]],
+    pattern: style.pattern ?? "none",
+    color: style.patternColor ?? POCHE_PATTERN_LINE,
+    scale: o.hatchScale,
+    ...(style.backgroundPattern !== undefined
+      ? { backgroundPattern: style.backgroundPattern } : {}),
+    ...(style.backgroundColor !== undefined
+      ? { backgroundColor: style.backgroundColor } : {}),
+    ...(style.fromMaterial ? { fromMaterial: true } : {}),
+  };
 }

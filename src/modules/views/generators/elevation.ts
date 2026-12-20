@@ -14,15 +14,17 @@
  * Batch 3 Wave 2. Origin + farClip bound the depth that draws.
  */
 
-import { getElements } from "../../../features/authoring";
+import { getElements, getLevels } from "../../../features/authoring";
 import type { AuthoredElement } from "../../projects/types";
 import type { ViewDef } from "../types";
 import type { Scene2D, SceneEntity, StrokeStyle } from "../scene";
 import { emptyScene } from "../scene";
-import { applyDetailLevelToScene, applyGraphicOverride, buildVisibilityResolver, clipSceneToCrop, halftoneEntities, resolveViewVg } from "./vg-resolve";
+import { applyAnnotationCategoryGraphics, applyDetailLevelToScene, buildVisibilityResolver, clipSceneToCrop, levelDatumEntities, resolveViewVg, restyleGeneratedEntities } from "./vg-resolve";
+import { annotationCategoryVisible } from "../../view-templates/vg-apply";
 import {
-  hostedOpeningsForWall, elevationOpeningShapes,
+  hostedOpeningsForWall, elevationOpeningShapes, surfaceHatchRect,
 } from "../../drawings/section-elevation-doc";
+import { surfaceStyleForElement } from "../../materials/material-graphics";
 import {
   elevationAxis, elevationForward, resolvedElevationOrigin,
 } from "../elevation-marker";
@@ -47,7 +49,9 @@ export async function generateElevationScene(def: ViewDef): Promise<Scene2D> {
   // Per-view Visibility/Graphics — see vg-resolve.ts. Default VG = everything visible, nothing halftone.
   const vg = resolveViewVg(def);
   const resolve = buildVisibilityResolver(def, vg);
-  const elements = getElements().filter((el) => resolve(el).visible);
+  const allElements = getElements();
+  const elementById = new Map(allElements.map((e) => [e.id, e]));
+  const elements = allElements.filter((el) => resolve(el).visible);
   const xs: number[] = [];
   const zs: number[] = [];
 
@@ -62,15 +66,37 @@ export async function generateElevationScene(def: ViewDef): Promise<Scene2D> {
   }
 
   for (const el of elements) {
-    const raw = projectElement(el, axis, fwd, origin, farClip, hostedByWall);
+    const raw = projectElement(el, axis, fwd, origin, farClip, hostedByWall, Math.max(1, def.scale));
     if (!raw) continue;
-    const elVg = resolve(el);
-    const shapes = elVg.halftone ? halftoneEntities(applyGraphicOverride(raw, elVg)) : applyGraphicOverride(raw, elVg);
+    const shapes = restyleGeneratedEntities(raw, el, resolve, "projection", def.scale,
+      (id) => elementById.get(id));
     for (const s of shapes) {
       scene.layers.project.push(s);
       if (s.kind === "line") { xs.push(s.x1, s.x2); zs.push(s.z1, s.z2); }
       else if (s.kind === "polyline") { for (const [x, z] of s.points) { xs.push(x); zs.push(z); } }
       else if (s.kind === "hatch") { for (const [x, z] of s.polygon) { xs.push(x); zs.push(z); } }
+    }
+  }
+
+  // Level datums (Batch 4 Wave 1): dashed line + head/label at each
+  // level within the projected height band, gated and restyled by the
+  // Levels VG category. An elevation with no projected geometry has no
+  // span to datum across, so it draws none rather than inventing one.
+  if (xs.length && annotationCategoryVisible(vg, "Levels")) {
+    const zMin = Math.min(...zs) - 0.5;
+    const zMax = Math.max(...zs) + 0.5;
+    const inBand = getLevels().filter(
+      (l) => l.elevation >= zMin && l.elevation <= zMax,
+    );
+    const datums = applyAnnotationCategoryGraphics(
+      levelDatumEntities(inBand, Math.min(...xs) - 0.5, Math.max(...xs) + 0.5, def.scale),
+      vg, "Levels", def.scale,
+    );
+    for (const e of datums) {
+      scene.layers.annotation.push(e);
+      if (e.kind === "line") { xs.push(e.x1, e.x2); zs.push(e.z1, e.z2); }
+      else if (e.kind === "circle") { xs.push(e.cx - e.r, e.cx + e.r); zs.push(e.cz - e.r, e.cz + e.r); }
+      else if (e.kind === "text") { xs.push(e.x); zs.push(e.z); }
     }
   }
 
@@ -94,9 +120,22 @@ function projectElement(
   origin: [number, number, number],
   farClip: number,
   hostedByWall: Map<string, AuthoredElement[]>,
+  hatchScale: number,
 ): SceneEntity[] | null {
   const p = el.params;
   const out: SceneEntity[] = [];
+  // Material surface graphics (Wave 3) hatch the projected face
+  // under its outline and openings; absent layers draw as before.
+  const surface = surfaceStyleForElement(el);
+  const addSurface = (x0: number, x1: number) => {
+    if (!surface) return;
+    const hatch = surfaceHatchRect({
+      x0: Math.min(x0, x1), y0: p.elevation,
+      x1: Math.max(x0, x1), y1: p.elevation + p.height,
+      style: surface, hatchScale,
+    });
+    if (hatch) out.push(hatch);
+  };
 
   // Depth cull (Batch 3 Wave 2): origin and farClip were stored and
   // never read, so every elevation drew the whole model however far
@@ -125,6 +164,7 @@ function projectElement(
     const uB = p.end[0] * axis[0] + p.end[1] * axis[1];
     const y0 = p.elevation;
     const y1 = p.elevation + p.height;
+    addSurface(uA, uB);
     out.push({
       kind: "polyline", closed: true,
       points: [[uA, y0], [uB, y0], [uB, y1], [uA, y1]],
@@ -144,6 +184,7 @@ function projectElement(
     const w = (p.thickness ?? 0.3) / 2;
     const y0 = p.elevation;
     const y1 = p.elevation + p.height;
+    addSurface(uC - w, uC + w);
     out.push({
       kind: "polyline", closed: true,
       points: [[uC - w, y0], [uC + w, y0], [uC + w, y1], [uC - w, y1]],
@@ -155,6 +196,7 @@ function projectElement(
     const u1 = Math.max(...us);
     const y0 = p.elevation;
     const y1 = p.elevation + p.height;
+    addSurface(u0, u1);
     out.push({
       kind: "polyline", closed: true,
       points: [[u0, y0], [u1, y0], [u1, y1], [u0, y1]],

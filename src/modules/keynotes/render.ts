@@ -203,14 +203,14 @@ export function keynoteTagSceneEntities(
         kind: "line",
         x1: tag.leader.x1, z1: tag.leader.z1, x2: tag.leader.x2, z2: tag.leader.z2,
         stroke: { color: KEYNOTE_TAG_INK, widthPt: 0.25, dash: null },
-        source: tag.id,
+        source: tag.id, subcategory: "Leader",
       });
     }
     out.push({
       kind: "circle", cx: tag.bubble.cx, cz: tag.bubble.cz, r: tag.bubble.r,
       stroke: { color: KEYNOTE_TAG_INK, widthPt: 0.25, dash: null },
       fill: { color: "#ffffff", opacity: 1 },
-      source: tag.id,
+      source: tag.id, subcategory: "Bubble",
     });
     out.push({
       kind: "text", x: tag.bubble.cx, z: tag.bubble.cz, text: tag.label,
@@ -218,7 +218,7 @@ export function keynoteTagSceneEntities(
       // Canvas parity: the label is 1.15x the bubble radius tall in
       // number mode, 0.5x in code mode (a code is wider than a number).
       sizePt: KEYNOTE_BUBBLE_RADIUS_MM * (mode === "code" ? 0.5 : 1.15),
-      rotation: 0, color: KEYNOTE_TAG_INK,
+      rotation: 0, color: KEYNOTE_TAG_INK, subcategory: "Bubble",
     });
   }
   return out;

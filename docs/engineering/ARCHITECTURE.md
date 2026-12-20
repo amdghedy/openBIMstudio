@@ -93,7 +93,7 @@ Project stores, automation rules, quantity/cost, schedules, sheets, revisions, w
 
 Navigation, view definitions, snapping/selection, dimensional annotations, model browser, performance and extensibility.
 
-`auto-dimensions` · `dimension-chains` · `keynotes` · `line-weights` · `lod-performance` · `matchline` · `model-tree` · `navigation` · `nl-query` · `north` · `plugin-marketplace` · `scope-box` · `selection` · `shortcuts` · `snapping` · `solid-kernel` · `streaming` · `sun-settings` · `view-filters` · `view-templates` · `views` · `visibility`
+`auto-dimensions` · `dimension-chains` · `fill-patterns` · `keynotes` · `line-weights` · `lod-performance` · `matchline` · `model-tree` · `navigation` · `object-styles` · `nl-query` · `north` · `plugin-marketplace` · `scope-box` · `selection` · `shortcuts` · `snapping` · `solid-kernel` · `streaming` · `sun-settings` · `view-filters` · `view-templates` · `views` · `visibility`
 
 ### Site, environmental and generative analysis
 
@@ -255,6 +255,8 @@ Site components/topography plus daylight, energy and generative-design analysis.
       "model-tree",
       "navigation",
       "nl-model",
+      "fill-patterns",
+      "object-styles",
       "nl-query",
       "north",
       "plugin-marketplace",

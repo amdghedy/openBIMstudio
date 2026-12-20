@@ -58,7 +58,7 @@ const strokeWidths = (scene) => entities(scene).map((e) => e.stroke && e.stroke.
 (async () => {
   // ── Generators with per-view VG ──────────────────────────────────────
   const genStubs = stubPlugin([
-    [/features\/authoring$/, "module.exports = { getElements: () => globalThis.__els };"],
+    [/features\/authoring$/, "module.exports = { getElements: () => globalThis.__els, getLevels: () => [] };"],
     [/view-templates\/view-templates-store$/, "module.exports = { viewTemplatesStore: { getEffectiveVg: (viewId) => (globalThis.__vgByView || {})[viewId] || globalThis.__vg } };"],
     [/phases\/phases$/, "module.exports = { phasesStore: { isVisible: () => true } };"],
     [/design-options\/design-options$/, "module.exports = { designOptionsStore: { isVisible: () => true } };"],
