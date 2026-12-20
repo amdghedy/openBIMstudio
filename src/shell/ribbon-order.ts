@@ -205,6 +205,7 @@ export const RIBBON_TAB_ORDER: readonly RibbonTabOrder[] = [
     label: "Manage",
     groups: [
       "Parameters",
+      "Settings",
       "View Tools",
       "Plugins",
       "Performance",

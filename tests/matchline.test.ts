@@ -204,7 +204,7 @@ test("the plan carries the saved matchlines into every drawing surface", () => {
   // Batch 4 Wave 1: matchlines collect, restyle by the Matchlines VG
   // row, then land on the annotation layer.
   assert.match(map, /matchlineEntities\.push\(\{\s*kind: "polyline"/);
-  assert.match(map, /applyAnnotationCategoryGraphics\(matchlineEntities, vg, "Matchlines"\)/);
+  assert.match(map, /applyAnnotationCategoryGraphics\(matchlineEntities, vg, "Matchlines", [^)]+\)/);
   const canvas = read("src/features/plan-view-panel.ts");
   assert.match(canvas, /for \(const ml of catVis\("Matchlines"\) \? plan\.matchlines \?\? \[\] : \[\]\)/);
   assert.match(canvas, /data-obs-matchline/);
