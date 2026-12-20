@@ -172,7 +172,7 @@ import {
 import { promptLine, confirmDialog, pickFromList, openFormModal, showTableDialog } from "./form-modal";
 import { loadCadAliases, resolveCadToken, openCadAliasEditor, openCadCommandList, effectiveAliases, registerCadAliasEditorOpener } from "./command-aliases";
 import {
-  renderAppearanceEditor, openLinetypeManager, openTextStyleManager, placeText, placeMText, editLayerProperty, openLineweightDialog,
+  renderAppearanceEditor, renderViewSection, renderDrawingGroups, openLinetypeManager, openTextStyleManager, placeText, placeMText, editLayerProperty, openLineweightDialog,
   matchProperties, newObjectProps, lineweightPx, setCurrentColor, setCurrentLineType, setCurrentLineweight, getCurrentDrawingProps,
   getLineweightSettings, setLineweightSettings, type CadStyleApi,
 } from "./cad-style-ui";
@@ -5463,6 +5463,30 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     currentLayer: () => currentLayer,
     lineweightDisplay: () => lwtOn,
     setLineweightDisplay: (on: boolean) => { lwtOn = on; updateStatus(); draw(); },
+    // The View group of the properties palette reads and sets the live canvas
+    // view: the world point at its centre and the world height it shows.
+    view: () => ({ cx: view.cx, cy: view.cy, w: view.w, h: view.h, scale: view.scale }),
+    setView: (nv) => {
+      if (nv.cx != null && Number.isFinite(nv.cx)) view.cx = nv.cx;
+      if (nv.cy != null && Number.isFinite(nv.cy)) view.cy = nv.cy;
+      if (nv.height != null && Number.isFinite(nv.height) && nv.height > 0) view.scale = view.h / nv.height;
+      draw();
+    },
+    // Plot style and Misc: the drawing-wide state the reference palette shows.
+    drawingInfo: () => {
+      const fileName = plotStyle?.fileName ?? null;
+      const ext = fileName ? fileName.split(".").pop()?.toUpperCase() : null;
+      return {
+        plotStyleName: fileName,
+        plotStyleType: ext === "CTB" || ext === "STB" ? ext : null,
+        colorMode: cmode,
+        annoScale,
+        annoScaleLabel: Ann.formatAnnoScale(annoScale),
+        ucsDisplay: ucsActive,
+      };
+    },
+    nextAnnoScale: () => { setAnnoScale(Ann.nextAnnoScale(annoScale)); },
+    setUcsDisplay: (on: boolean) => { setUcs(on); },
   };
   const lineweightPxFor = (e: DxfEntity): number => {
     let mm = e.lineweight ?? layerOf(e.layer)?.lineweight;
@@ -10037,6 +10061,16 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
             .map(([k, n]) => row(k, String(n)))
             .join("")}</table>`
         : "";
+      // The drawing-level palette carries the View group (centre, height,
+      // width), as the reference palette does with nothing selected.
+      if (doc) {
+        const hostView = document.createElement("div");
+        propsEl.append(hostView);
+        renderViewSection(hostView, styleApi);
+        const hostGroups = document.createElement("div");
+        propsEl.append(hostGroups);
+        renderDrawingGroups(hostGroups, styleApi);
+      }
       return;
     }
     const m = M.entityMetrics(e),
