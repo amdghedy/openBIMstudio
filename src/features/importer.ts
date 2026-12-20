@@ -9,6 +9,7 @@ import { prefetch } from "../modules/ifc-semantics/async-prefetch";
 import { partFragKey } from "../modules/ifc-semantics/part-frag-key";
 import { getMemoryBudgetManager } from "../modules/streaming/memory-budget-manager";
 import { getCachedFrag, setCachedFrag, hashFileKey } from "./rvt-trust-gates";
+import { runInventoryInWorker } from "./ifc-inventory-client";
 import { describeSplitProgress } from "./ifc-split-progress";
 import { convertIfcInWorker, workerConversionSupported } from "./ifc-convert-client";
 import { patchWebIfc, applyImporterDefaults, forceSingleThreadEnvironment } from "../modules/ifc-semantics/web-ifc-patches";
@@ -145,6 +146,44 @@ function attachFidelity(report: IfcInteropReport | null, bytes: Uint8Array): Ifc
  */
 const attachMepReconstruction = reconstructFromStepBytes;
 
+/**
+ * Build the optional inventory (entity report + per-entity fidelity pass + MEP
+ * port graph) after the row says done, off the main thread.
+ *
+ * Measured on the deployed build (100k-wall IFC, 49.7 MB, cold): the import
+ * blocked the main thread for 34.2 s in a single task before the conversion
+ * worker started, and 8.3 s of the 9.3 s that inventory took in isolation was
+ * these two optional passes. They feed the "Fidelity report" button, the
+ * expandable Entity inventory block and the System Browser's imported-IFC port
+ * graph — all inspection surfaces, none needed to open the model — so they run
+ * here instead, and the row says it is still reading.
+ *
+ * When no worker can be created the passes still run, on the main thread, but
+ * only now that the model is on screen and the row has said done.
+ */
+function deferInventory(t: ImportTask): void {
+  if (t.sizeMB > INVENTORY_MAX_SOURCE_MB) return;
+  t.inventoryPending = true;
+  refreshTaskRow(t);
+  void (async () => {
+    try {
+      const bytes = new Uint8Array(await t.file.arrayBuffer());
+      const result = await runInventoryInWorker(bytes, t.file.name);
+      if (result) {
+        if (result.interop) t.interop = result.interop;
+        if (result.mep) t.mep = result.mep;
+      } else if (bytes.byteLength) {
+        // No worker in this environment (or it failed): keep the reports by
+        // paying for them here, after the first frame rather than before it.
+        try { t.interop = attachFidelity(buildInteropReport(t.file.name, bytes), bytes); } catch { /* optional */ }
+        t.mep = attachMepReconstruction(bytes) ?? undefined;
+      }
+    } catch { /* the inventory is optional */ }
+    t.inventoryPending = false;
+    refreshTaskRow(t);
+  })();
+}
+
 interface ImportTask {
   uid: number;
   file: File;
@@ -162,6 +201,12 @@ interface ImportTask {
   interop?: IfcInteropReport;
   /** MEP connectivity reconstructed from the file's port graph, kept for the System Browser. */
   mep?: IfcMepReconstruction;
+  /**
+   * The optional inventory (entity report + fidelity pass + MEP port graph) is
+   * still being built in the background after the row said done. The row shows
+   * that honestly instead of leaving the gap silent.
+   */
+  inventoryPending?: boolean;
 }
 
 export type IfcSettings = {
@@ -922,7 +967,9 @@ function refreshTaskRow(t: ImportTask) {
          <div style="height:100%;width:${t.progress}%;background:${col};transition:width .25s"></div>
        </div>` : "";
 
-  const interopHtml = t.interop
+  const interopHtml = !t.interop && t.inventoryPending
+    ? `<div style="margin-top:4px;opacity:.55;font-size:10px">Entity inventory — reading the source in the background; the report appears here when it lands. The model is open.</div>`
+    : t.interop
     ? `<details style="margin-top:4px">
          <summary style="cursor:pointer;opacity:.7;font-size:10px">Entity inventory — ${escapeHtml(t.interop.schema)} · ${fmtNumber(t.interop.totalEntities)} entities · ${t.interop.types.length} type(s)</summary>
          <pre style="margin:4px 0 0;font-size:10px;opacity:.75;white-space:pre-wrap">${escapeHtml(formatInteropReport(t.interop).join("\n"))}</pre>
@@ -1415,8 +1462,11 @@ async function runTask(t: ImportTask) {
         if (t.sizeMB <= INVENTORY_MAX_SOURCE_MB) {
           try {
             const cacheBytes = new Uint8Array(await t.file.arrayBuffer());
-            t.interop = attachFidelity(buildInteropReport(t.file.name, cacheBytes), cacheBytes);
-            t.mep = attachMepReconstruction(cacheBytes) ?? undefined;
+            // The entity report, the fidelity pass and the MEP port graph are
+            // deferred to the inventory worker after the row says done (see
+            // deferInventory): they were 8.3 s of the 9.3 s this pre-conversion
+            // inventory spent on a 49.7 MB source, measured on the deployed
+            // build, and none of them is needed to open the model.
             adoptFileGeoref(t.file.name, cacheBytes);
           } catch { /* optional */ }
         } else {
@@ -1557,10 +1607,10 @@ async function runTask(t: ImportTask) {
           limitMB: heapBefore.limitMB,
         });
       } catch { /* estimate is advisory */ }
-      // Per-entity interop report: one linear scan of the STEP instance table,
-      // plus the per-entity fidelity pass (#106) attached to the same report.
-      try { t.interop = attachFidelity(buildInteropReport(t.file.name, bytes), bytes); } catch { /* optional */ }
-      t.mep = attachMepReconstruction(bytes) ?? undefined;
+      // Georeference is cheap (one short scan) and the user is told about it
+      // right away; the entity inventory, the per-entity fidelity pass (#106)
+      // and the MEP port graph are deferred to the inventory worker after the
+      // row says done (see deferInventory).
       adoptFileGeoref(t.file.name, bytes);
       refreshTaskRow(t);
 
@@ -1706,6 +1756,7 @@ async function runTask(t: ImportTask) {
     const persistName = t.file.name;
     const phaseEntry = recordImportPhase(t, convertMs, fragLoadMs, -1);
     void verifyImportedGeometry(modelId, t, { name: persistName, bytes: persistBytes }, phaseEntry);
+    deferInventory(t);
   } catch (err: any) {
     rejectActive = null;
     try { importTimeout?.clear(); } catch { /* */ }
