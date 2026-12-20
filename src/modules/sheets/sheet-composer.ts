@@ -68,9 +68,15 @@ function missingViewportSvg(vp: SheetViewport, message: string): string {
 /** Compose one viewport: clipped scene content + border + Revit-style caption + scale bar. */
 async function viewportSvg(
   sheet: SheetDef, vp: SheetViewport, drawingBottomMm: number,
-): Promise<{ svg: string; drawnScale: number | undefined }> {
+): Promise<{ clip: string; body: string; drawnScale: number | undefined }> {
   const view = getView(vp.viewId);
   const parts: string[] = [];
+  // The clipPath has to live in <defs> while the viewport it clips has to be
+  // drawn. Kept apart here: the two used to share one string, and the caller
+  // sorted whole viewport strings into <defs> by looking at their first line,
+  // so every viewport (scene, border, caption, scale bar) ended up inside
+  // <defs> and an exported sheet showed nothing but its titleblock.
+  let clip = "";
   let barLengthMm = 0;
   let captionTitle = "";
   let caption: { titleY: number; barBaselineY: number; clamped: boolean } | null = null;
@@ -99,9 +105,7 @@ async function viewportSvg(
         widthPx: tf.widthMm,
         heightPx: tf.heightMm,
       });
-      parts.push(
-        `<clipPath id="${clipId}"><rect x="${tf.x}" y="${tf.y}" width="${tf.widthMm}" height="${tf.heightMm}"/></clipPath>`,
-      );
+      clip = `<clipPath id="${clipId}"><rect x="${tf.x}" y="${tf.y}" width="${tf.widthMm}" height="${tf.heightMm}"/></clipPath>`;
       parts.push(
         `<g clip-path="url(#${clipId})">` +
         `<svg x="${tf.x}" y="${tf.y}" width="${tf.widthMm}" height="${tf.heightMm}" ` +
@@ -131,7 +135,7 @@ async function viewportSvg(
       parts.push(scaleBarSvg(vp.x + BAR_INSET_MM, caption.barBaselineY, layout));
     }
   }
-  return { svg: parts.join("\n"), drawnScale };
+  return { clip, body: parts.join("\n"), drawnScale };
 }
 
 /**
@@ -147,11 +151,11 @@ export async function renderSheetSvg(sheetId: string): Promise<string> {
   const drawingBottomMm = h - MARGIN_MM - TITLEBLOCK_H_MM;
   const today = new Date().toISOString().slice(0, 10);
 
-  const vpParts: string[] = [];
+  const vpParts: Array<{ clip: string; body: string }> = [];
   const drawnScales: Array<number | undefined> = [];
   for (const vp of sheet.viewports) {
     const part = await viewportSvg(sheet, vp, drawingBottomMm);
-    vpParts.push(part.svg);
+    vpParts.push({ clip: part.clip, body: part.body });
     drawnScales.push(part.drawnScale);
   }
 
@@ -177,12 +181,12 @@ export async function renderSheetSvg(sheetId: string): Promise<string> {
 
   const svg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}">
-  <defs>${vpParts.filter((p) => p.startsWith("<clipPath")).join("")}</defs>
+  <defs>${vpParts.map((p) => p.clip).join("")}</defs>
   <rect x="0" y="0" width="${w}" height="${h}" fill="#ffffff"/>
   <rect x="${MARGIN_MM}" y="${MARGIN_MM}" width="${w - MARGIN_MM * 2}" height="${h - MARGIN_MM * 2 - TITLEBLOCK_H_MM}"
         fill="none" stroke="#0f172a" stroke-width="0.8"/>
   ${naSvg}
-  ${vpParts.filter((p) => !p.startsWith("<clipPath")).join("\n")}
+  ${vpParts.map((p) => p.body).join("\n")}
   ${noteSvg}
   <!-- Titleblock -->
   <rect x="${MARGIN_MM}" y="${h - MARGIN_MM - TITLEBLOCK_H_MM}" width="${w - MARGIN_MM * 2}" height="${TITLEBLOCK_H_MM}"
