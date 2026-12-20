@@ -57,6 +57,10 @@ self.addEventListener("message", (ev: MessageEvent<DwgReaderRequest>) => {
       return { id: valid.id, ok: false, code, message, detail };
     })
     .then((res) => {
+      // Say the document is going back before it goes: cloning a large drawing
+      // onto the main thread is the step that can stall a tab, and this is the
+      // last thing the log hears if it does.
+      post({ id: valid.id, kind: "stage", stage: "handing-over" });
       // Transfer the doc back; DxfDocument is plain JSON data.
       post(res);
     });

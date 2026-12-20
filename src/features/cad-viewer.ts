@@ -25,7 +25,7 @@ import { registerEscapeScope } from "../core/escape-all";
  * - Modern dark charcoal canvas (#212830) with adaptive major/minor grid & colored axes
  */
 
-import { readCadFile } from "../modules/cad-link/index";
+import { readCadFile, describeDwgStage, type DwgReadStage } from "../modules/cad-link/index";
 import { makeBlock, instantiateBlock, blockToDocument, blockExtent, validateBlockName, type BlockDef } from "../modules/drawings/cad-blocks";
 import { blockLib, persistBlockLib } from "../modules/drawings/block-library-store";
 import { importSvg } from "../modules/drawings/svg-import";
@@ -9006,12 +9006,17 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     // Large DWGs can legitimately take a while: show the elapsed seconds so
     // the editor is visibly alive instead of silently stuck on one line.
     const t0 = Date.now();
+    // Say which stage the read is in, not only how long it has been running: on
+    // a 16 MB drawing the reader alone can take a minute on a cold cache, and
+    // "starting the DWG reader" is a different thing to the user than "reading
+    // the drawing" — one of them they can wait out, the other they can cancel.
+    let readStage: DwgReadStage = "starting-reader";
     const tick = window.setInterval(
-      () => status(`Reading ${file.name}… ${Math.round((Date.now() - t0) / 1000)}s`),
+      () => status(`Reading ${file.name}… ${describeDwgStage(readStage)} · ${Math.round((Date.now() - t0) / 1000)}s`),
       1000,
     );
     try {
-      const r = await readCadFile(file, { nativeBlocks: nativeBlocksFor() });
+      const r = await readCadFile(file, { nativeBlocks: nativeBlocksFor(), onProgress: (st) => { readStage = st; } });
       doc = r.doc;
       {
         // Why the drawing opened the way it did: the cost expansion would have
