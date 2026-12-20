@@ -26,7 +26,8 @@ import { renderSceneToSvg } from "../modules/views/renderers/svg";
 import { buildAnnotationLayer } from "../modules/views/annotation-layer";
 import { withAnnotationLayer } from "../modules/views/scene-annotation-merge";
 import { emptyScene, type Scene2D } from "../modules/views/scene";
-import { computeViewportTransform } from "../modules/views/sheet-layout";
+import { computeViewportTransform, parseScale } from "../modules/views/sheet-layout";
+import { findFreeViewportSpot, viewportSizeForExtent } from "../modules/sheets/sheet-placement";
 import {
   northArrowPlacement, northArrowSvg, scaleBarLayout,
   scaleBarSvg, titleblockRows, viewTitleText, viewportCaptionY,
@@ -1062,7 +1063,7 @@ function onDragEnd(): void {
   pushSheetChange(state.vpId ? "Move viewport" : "Move note", beforeSnap, afterSnap);
 }
 
-function addSelectedViewport(): void {
+async function addSelectedViewport(): Promise<void> {
   if (!currentSheetId || !viewPicker) return;
   const sheet = getSheet(currentSheetId);
   if (!sheet) return;
@@ -1072,9 +1073,6 @@ function addSelectedViewport(): void {
   if (!viewDef) return;
 
   const sizeMm = getSheetSizeMm(sheet.size, sheet.orientation);
-  const offset = sheet.viewports.length * 15;
-  const vpWidth = Math.min(400, sizeMm.w * 0.5);
-  const vpHeight = Math.min(280, sizeMm.h * 0.5);
   const isSchedule = viewDef.kind === "schedule";
   const isLegend = viewDef.kind === "legend";
   // Every stored kind maps to its own viewport type (Batch 3 Wave 1:
@@ -1098,14 +1096,69 @@ function addSelectedViewport(): void {
     ? keynoteLegendSize(keynoteRowsForLegend(viewDef).length)
     : null;
 
+  // A view can be on a sheet once. Placing it again used to add a second
+  // viewport on top of the first, which reads as "nothing happened" and
+  // leaves two captions stacked on the sheet.
+  const already = sheet.viewports.find((v) => v.viewId === viewId);
+  if (already) {
+    const where = already.detailNumber ? ` as detail ${already.detailNumber}` : "";
+    uiAlert(
+      `"${viewDef.name}" is already on ${sheet.number} ${sheet.name}${where}. ` +
+      `A view can be placed on a sheet once - remove that viewport first, or place the view on another sheet.`,
+    );
+    return;
+  }
+
+  // The viewport takes the paper size the view actually needs at its own
+  // scale: a legend keeps its table size, a schedule its true table size,
+  // and a plan/section/elevation its drawing extent. The old fixed
+  // 400 x 280 mm was larger than two A1 viewports could be, so a second
+  // view could never fit beside the first.
+  const area = { width: sizeMm.w, height: sizeMm.h };
+  let sceneExtent: { w: number; h: number } | null = null;
+  try {
+    const scene = await getSceneForView(viewDef);
+    sceneExtent = {
+      w: Math.max(0, scene.bounds.maxX - scene.bounds.minX),
+      h: Math.max(0, scene.bounds.maxZ - scene.bounds.minZ),
+    };
+  } catch { sceneExtent = null; }
+  const scheduleSize = isSchedule && sceneExtent
+    ? {
+        w: Math.min(Math.max(60, Math.ceil(sceneExtent.w * 1000) + 8), sizeMm.w - 40),
+        h: Math.min(Math.max(40, Math.ceil(sceneExtent.h * 1000) + 8), sizeMm.h - 60),
+      }
+    : null;
+  const extentSize = viewportSizeForExtent(sceneExtent, parseScale(viewDef.scale), area);
+  const vpW = legendSize
+    ? Math.min(legendSize.widthMm + 8, sizeMm.w - 40)
+    : isSchedule && scheduleSize ? scheduleSize.w : extentSize.w;
+  const vpH = legendSize
+    ? Math.min(legendSize.heightMm + 8, sizeMm.h - 60)
+    : isSchedule && scheduleSize ? scheduleSize.h : extentSize.h;
+  // First free spot instead of a 15 mm cascade: the old cascade put a
+  // 400 x 280 mm viewport almost exactly on the one before it.
+  const spot = findFreeViewportSpot(
+    sheet.viewports.map((v) => ({ x: v.x, y: v.y, w: v.width, h: v.height })),
+    { w: vpW, h: vpH },
+    { width: sizeMm.w, height: sizeMm.h },
+  );
+  if (!spot.placed) {
+    uiAlert(
+      `No free area on ${sheet.number} ${sheet.name} is large enough for "${viewDef.name}" ` +
+      `at ${Math.round(vpW)} x ${Math.round(vpH)} mm, so it was placed on top of another viewport. ` +
+      `Drag it into place, or remove a viewport first.`,
+    );
+  }
+
   const before = cloneSheet(sheet);
   addViewport(currentSheetId, {
     viewId,
     viewType,
-    x: 20 + offset,
-    y: 20 + offset,
-    width: legendSize ? Math.min(legendSize.widthMm + 8, sizeMm.w - 40) : vpWidth,
-    height: legendSize ? Math.min(legendSize.heightMm + 8, sizeMm.h - 60) : vpHeight,
+    x: spot.x,
+    y: spot.y,
+    width: vpW,
+    height: vpH,
     scale: isSchedule || isLegend ? "1:1" : "1:" + viewDef.scale,
     ...(isLegend ? { fitMode: "scale" as const } : {}),
     title: viewDef.name,
