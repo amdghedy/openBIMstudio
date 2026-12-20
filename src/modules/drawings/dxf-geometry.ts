@@ -361,6 +361,32 @@ export function transformEntity(e: DxfEntity, m: InsertXform): DxfEntity[] {
   };
 
   switch (e.type) {
+    case "IMAGE": {
+      // A raster reference placed through a block used to vanish here: the
+      // switch had no IMAGE case, so transformEntity returned [] and every
+      // logo carried by a title-block or legends block disappeared at the
+      // insert. On a real sheet that read as "the drawing references no raster
+      // images" (IMAGELIST walks entities, and there were none) while the
+      // block table still held four. The placement is the lower-left corner
+      // plus the u/v vectors in world units per pixel, so the corner takes the
+      // point transform and the vectors take the direction transform.
+      const dir = (d: DxfPoint): DxfPoint => {
+        const dx = d.x * m.sx, dy = d.y * m.sy;
+        const a = m.rot * DEG, ca = Math.cos(a), sa = Math.sin(a);
+        return { x: dx * ca - dy * sa, y: dx * sa + dy * ca, z: (d.z ?? 0) * m.sz };
+      };
+      const u = dir(e.u), v = dir(e.v);
+      return [{
+        ...base, type: "IMAGE",
+        position: xp(m, e.position),
+        u, v,
+        pixelSize: { w: e.pixelSize.w, h: e.pixelSize.h },
+        worldW: Math.hypot(u.x, u.y) * e.pixelSize.w,
+        worldH: Math.hypot(v.x, v.y) * e.pixelSize.h,
+        ...(e.file ? { file: e.file } : {}),
+        ...(e.clip ? { clip: e.clip.map((q) => xp(m, q)), clipOn: e.clipOn, clipInside: e.clipInside } : {}),
+      }];
+    }
     case "LINE":
       return [{ ...base, type: "LINE", start: xp(m, e.start), end: xp(m, e.end) }];
     case "POINT":
