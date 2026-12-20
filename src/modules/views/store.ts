@@ -493,7 +493,15 @@ export function ensurePlanViewForLevel(level: PlanLevelRef): ViewDef {
   // The canonical plan is an independent view: a dependent (or a copy
   // that happens to sort first) must not become the view the plan
   // workspace edits annotation against.
-  const existing = views.find((v) => v.kind === "plan" && v.plan?.levelId === level.id && !v.primaryViewId)
+  // The canonical id is the one this function creates, and the one the plan
+  // workspace binds its annotation to (a matchline, tag or keynote stores a
+  // viewId). Another flow can also leave a plan view for the same level with a
+  // generated id; when that one happened to come first in the array the plan
+  // answered to a different view after a reload, and everything bound to the
+  // canonical id stopped drawing. Prefer the canonical id whenever it exists.
+  const canonicalId = `plan-${level.id}`;
+  const existing = views.find((v) => v.id === canonicalId)
+    ?? views.find((v) => v.kind === "plan" && v.plan?.levelId === level.id && !v.primaryViewId)
     ?? views.find((v) => v.kind === "plan" && v.plan?.levelId === level.id);
   if (existing) return existing;
   const now = Date.now();
