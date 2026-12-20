@@ -41,7 +41,9 @@ export function tagText(
   ctx: ReferenceContext = {},
 ): string {
   if (tag.override) return tag.override;
-  if (!el) return ORPHAN_TAG_TEXT;
+  // A datum reference (grid, level) carries no element: it reads as the same
+  // em dash every other empty label reads, not as the orphan marker.
+  if (!el) return "\u2014";
   if (tag.typeId) {
     return tagTypeLabel(getTagType(tag.typeId), el, {
       levels: ctx.levels, viewId: tag.viewId,
@@ -75,10 +77,12 @@ export function resolveTag(
   const el = elements.find((e) => e.id === tag.ref.elementId) ?? null;
   const style = resolveTagStyle(tag, true);
   const anchor = resolveReference(tag.ref, elements, ctx);
-  if (!anchor || !el) {
+  if (!anchor) {
     // Orphan: draw the mark where the element was last known, when
     // the reference cached a position; without one there is nowhere
     // honest to draw, so no entities (the layer counts it invalid).
+    // A datum reference (grid, level) has no element by design: only a
+    // missing anchor orphans a tag, or every tag on a grid would be one.
     const cached = tag.ref.cachedPosition;
     if (!cached) return { entities: [], text: ORPHAN_TAG_TEXT, valid: false, orphaned: true };
     const tx = cached[0] + paperToWorld(tag.offsetMm[0], viewScale);
