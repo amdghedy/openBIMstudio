@@ -9149,18 +9149,21 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       if (!restored && startLayout < 0) {
         // No session of ours: open on the view saved inside the file (what the native app shows).
         const savedView = M.savedViewToView(doc.savedView, modelBounds, view.w, view.h, ucsActive);
-        // ...unless that stored window cuts the drawing. His RCP record is a
-        // 145,943 mm window centred at (37,681, -2,612) on a drawing whose
-        // content is 369,685 mm tall and centred elsewhere: applying it cropped
-        // the plan at both edges and pulled in comment boxes that sit outside
-        // the plan, while the CAD app he compares against shows the whole plan
-        // with margin. A window that does not contain the drawing is not the
-        // view the user means by "the way I saved it", so it is dropped here and
-        // the framing path below runs instead.
-        const sv = savedView && M.viewContainsBounds(savedView, modelBounds, view.w, view.h) ? savedView : null;
-        if (savedView && !sv) {
+        // Honour it. A CAD app opens the file on the view stored in it, and a
+        // crop is correct behaviour when the file says to show part of the
+        // drawing: an earlier change dropped a stored view that did not contain
+        // the whole drawing, which is further from the native app, not closer.
+        // The stored view is refused only when it is degenerate, and
+        // savedViewToView already refuses those (a non-finite centre, a
+        // zero/negative height, a centre far outside the drawing, a zoom orders
+        // of magnitude off); the empty-window case is handled below by asking
+        // the view what it actually shows.
+        const sv = savedView;
+        if (sv && !M.viewContainsBounds(sv, modelBounds, view.w, view.h)) {
+          // Not a reason to drop it: say what the file asks for, so the user can
+          // reach the whole drawing in one step if that is what they wanted.
           logCmd(
-            `The view saved in the drawing is a ${Math.round(doc.savedView!.height)} mm window that cuts the drawing, so the drawing was framed instead — the way the CAD app opens it.`,
+            `Opened on the ${Math.round(doc.savedView!.height)} mm view saved in the drawing — it shows part of the drawing, as the native app does. ZOOM EXTENTS frames all of it.`,
           );
         }
         // A saved view can point at empty space: a real file carries a view
