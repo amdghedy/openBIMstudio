@@ -12,6 +12,7 @@ import { getNorthState, loadNorth, resetNorth } from "../north/north";
 import { ctx } from "../../core/context";
 import { services, register as registerService } from "../../core/services";
 import * as store from "./store";
+import { createSaveQueue } from "./save-queue";
 import type { ProjectDoc, ProjectTemplate, ProjectStatus, ProjectUnits, AuthoredElement } from "./types";
 import {
   establishSceneOffset, computeSceneBounds, fitAll,
@@ -53,7 +54,9 @@ let restoringWorkPlanes = false;
  * them — they can no longer be silently declared saved.
  */
 let dirtyGeneration = 0;
-let saveInFlight: Promise<void> | undefined;
+/** One writer at a time, with saves that arrive mid-write coalesced into a
+ * follow-up write instead of being dropped (see save-queue.ts). */
+const saveQueue = createSaveQueue();
 /** Guards open/create transitions: hydration must never mark the document
  * dirty (a half-restored doc must not be autosaved). */
 let transitioning = false;
@@ -261,16 +264,16 @@ export async function saveProject(silent = false) {
     }
     return;
   }
-  // Join the write already in progress. Its journal can commit before the
-  // primary record is verified and the crash marker is cleared.
-  if (saveInFlight) return saveInFlight;
-  // Set the guard before the synchronous save-state listeners can re-enter.
-  const flight = Promise.resolve().then(() => writeProject(silent)).finally(() => {
-    saveInFlight = undefined;
+  // A save that arrives while a write is in flight is coalesced into one
+  // follow-up write, never dropped: the running write already snapshotted the
+  // document, so answering with its promise would lose everything edited
+  // since (no journal row, and the stored document one edit behind).
+  const startingWrite = !saveQueue.inFlight;
+  const flight = saveQueue.run(() => writeProject(silent)).finally(() => {
     notify();
   });
-  saveInFlight = flight;
-  setSaveState({ state: "saving", startedAt: Date.now() });
+  // Set the guard before the synchronous save-state listeners can re-enter.
+  if (startingWrite) setSaveState({ state: "saving", startedAt: Date.now() });
   return flight;
 }
 
