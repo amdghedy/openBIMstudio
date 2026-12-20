@@ -227,6 +227,21 @@ function headerNumber(pairs: Pair[], name: string): number | undefined {
   return undefined;
 }
 
+/** Header variable holding a text value (group 1 or 2), by name. */
+function headerText(pairs: Pair[], name: string): string | undefined {
+  for (let i = 0; i < pairs.length - 1; i++) {
+    if (pairs[i].code === 9 && pairs[i].value.trim().toUpperCase() === name) {
+      const next = pairs[i + 1];
+      if (next && (next.code === 1 || next.code === 2)) {
+        const v = next.value.trim();
+        return v || undefined;
+      }
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
 /** Header variable holding a string (group 2), by name. */
 function headerString(pairs: Pair[], name: string): string | undefined {
   for (let i = 0; i < pairs.length - 1; i++) {
@@ -607,12 +622,15 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
   let savedView: { cx: number; cy: number; height: number; twist?: number } | undefined;
   let ucs: DxfDocument["ucs"];
   const namedViews: NonNullable<DxfDocument["namedViews"]> = [];
+  // $CLAYOUT: the sheet the drawing was last saved on. The header carries it as a
+  // string (group 1, sometimes 2), and it is the only record of which tab was open.
+  let activeLayout: string | undefined;
 
   for (const r of recs) {
     if (r.type === "EOF") break;
     if (r.type === "SECTION") {
       section = r.pairs.find((p) => p.code === 2)?.value.trim() ?? "";
-      if (section === "HEADER") { units = headerUnits(r.pairs); const ls = headerNumber(r.pairs, "$LTSCALE"); if (ls != null && Number.isFinite(ls) && ls > 0) ltscale = ls; const vc = headerPoint(r.pairs, "$VIEWCTR"), vs = headerNumber(r.pairs, "$VIEWSIZE"), vt = headerNumber(r.pairs, "$VIEWTWIST"); savedView = vc && vs != null && Number.isFinite(vs) && vs > 0 ? { cx: vc.x, cy: vc.y, height: vs, ...(vt ? { twist: vt } : {}) } : undefined; const uo = headerPoint(r.pairs, "$UCSORG"), ux = headerPoint(r.pairs, "$UCSXDIR"), uy = headerPoint(r.pairs, "$UCSYDIR"), un = headerString(r.pairs, "$UCSNAME") ?? ""; if (uo) { const turned = (ux && (Math.abs(ux.x - 1) > 1e-9 || Math.abs(ux.y) > 1e-9)) || (uy && (Math.abs(uy.y - 1) > 1e-9 || Math.abs(uy.x) > 1e-9)); const moved = Math.abs(uo.x) > 1e-9 || Math.abs(uo.y) > 1e-9; if (un || turned || moved) ucs = { ...(un ? { name: un } : {}), origin: { x: uo.x, y: uo.y, z: 0 }, xAxis: ux ? { x: ux.x, y: ux.y, z: 0 } : { x: 1, y: 0, z: 0 }, yAxis: uy ? { x: uy.x, y: uy.y, z: 0 } : { x: 0, y: 1, z: 0 } }; } }
+      if (section === "HEADER") { const cl = headerText(r.pairs, "$CLAYOUT"); if (cl) activeLayout = cl; units = headerUnits(r.pairs); const ls = headerNumber(r.pairs, "$LTSCALE"); if (ls != null && Number.isFinite(ls) && ls > 0) ltscale = ls; const vc = headerPoint(r.pairs, "$VIEWCTR"), vs = headerNumber(r.pairs, "$VIEWSIZE"), vt = headerNumber(r.pairs, "$VIEWTWIST"); savedView = vc && vs != null && Number.isFinite(vs) && vs > 0 ? { cx: vc.x, cy: vc.y, height: vs, ...(vt ? { twist: vt } : {}) } : undefined; const uo = headerPoint(r.pairs, "$UCSORG"), ux = headerPoint(r.pairs, "$UCSXDIR"), uy = headerPoint(r.pairs, "$UCSYDIR"), un = headerString(r.pairs, "$UCSNAME") ?? ""; if (uo) { const turned = (ux && (Math.abs(ux.x - 1) > 1e-9 || Math.abs(ux.y) > 1e-9)) || (uy && (Math.abs(uy.y - 1) > 1e-9 || Math.abs(uy.x) > 1e-9)); const moved = Math.abs(uo.x) > 1e-9 || Math.abs(uo.y) > 1e-9; if (un || turned || moved) ucs = { ...(un ? { name: un } : {}), origin: { x: uo.x, y: uo.y, z: 0 }, xAxis: ux ? { x: ux.x, y: ux.y, z: 0 } : { x: 1, y: 0, z: 0 }, yAxis: uy ? { x: uy.x, y: uy.y, z: 0 } : { x: 0, y: 1, z: 0 } }; } }
       continue;
     }
     if (r.type === "ENDSEC") { section = ""; curBlock = null; continue; }
@@ -990,6 +1008,7 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
     ...(savedView ? { savedView } : {}),
     ...(ucs ? { ucs } : {}),
     ...(namedViews.length ? { namedViews } : {}),
+    ...(activeLayout ? { activeLayout } : {}),
     ...(storedConstraints.length ? { constraints: storedConstraints } : {}),
     units: units ?? "unitless",
     sourceFormat: "dxf",

@@ -1227,6 +1227,11 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
   s += pair(2, "HEADER");
   s += pair(9, "$ACADVER");
   s += pair(1, opts.version ?? DEFAULT_DWG_VERSION);
+  if (doc.activeLayout) {
+    // The sheet the drawing was last saved on, so the file reopens on that tab.
+    s += pair(9, "$CLAYOUT");
+    s += pair(1, doc.activeLayout);
+  }
   s += pair(9, "$INSUNITS");
   const unitsMap: Record<string, number> = {
     unitless: 0,
