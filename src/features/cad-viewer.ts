@@ -3993,7 +3993,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         ? Math.min(...pfams.map((f) => Math.hypot(f.offset[0], f.offset[1])))
         : Math.min(...fams.map((f) => f.spacing));
       const spacingPx = spacingWorld * v.scale;
-      const underlay = M.hatchUnderlayAlpha(spacingPx);
+      // The tone is the pattern's coverage at this zoom, not a constant: a dense
+      // pattern paints solid, a sparse one leaves the lines to do the work.
+      const underlay = M.hatchUnderlayAlpha(spacingPx, Math.max(0.6, lw * 0.6));
       if (underlay > 0) {
         c.globalAlpha = underlay;
         c.fill("evenodd");
