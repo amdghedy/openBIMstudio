@@ -95,7 +95,11 @@ const before = (p, guard, sink, label) => t(`${label}: guard precedes parse (${p
   const s = src(p); const g = s.indexOf(guard), k = s.indexOf(sink);
   assert.ok(g >= 0, `guard ${guard} missing`); assert.ok(k >= 0, `sink ${sink} missing`); assert.ok(g < k, "guard must come first");
 });
-before("src/modules/cad-link/index.ts", 'assertFileAllowed("dwg", file.name, file.size, await readHead(file, 32));\n  const bytes = await file.arrayBuffer();\n  const id = ++nextParseId;\n  const run = (): Promise<{ doc', "const run = (): Promise<{ doc", "DWG read");
+// The guard must still come before the bytes are read. The two anchors are kept
+// separate rather than as one contiguous run of source: progress reporting now
+// sits between them, and pinning the exact text made a legal addition look like
+// a guard that had moved.
+before("src/modules/cad-link/index.ts", 'assertFileAllowed("dwg", file.name, file.size, await readHead(file, 32));', "const bytes = await file.arrayBuffer();", "DWG read");
 t("DWG thumbnail and DXF link guarded", () => { const s = src("src/modules/cad-link/index.ts"); assert.ok(/readDwgThumbnail[\s\S]{0,200}assertFileAllowed\("dwg"/.test(s)); assert.ok(s.includes('assertFileAllowed("dxf", file.name, file.size, await readHead(file, 256));\n    const doc = parseDxf(')); });
 before("src/modules/drawings/dxf-reader.ts", 'assertFileAllowed("dxf"', "const buf = await file.arrayBuffer();", "DXF reader");
 before("src/features/ids-panel.ts", 'assertFileAllowed("ids"', "parseIdsXml(xml)", "IDS");
