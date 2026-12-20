@@ -241,7 +241,7 @@ pin("panel: setTool handles dim-continuous / dim-baseline / dim-slope", /tool ==
 pin("panel: setTool handles tag-multi / tag-area", /tool === "tag-multi" \|\| tool === "tag-area"/, panel);
 pin("panel: chain commit uses the shared chain model", /chainSegments\(pts, planDimChainKind, line\)/, panel);
 pin("panel: slope click places a slope dimension from the element", /planDimStyle === "slope"[\s\S]{0,600}?slopeOfElement\(hit\.element\)/, panel);
-pin("panel: insulation segments render as batting", /s\.lineStyle === "insulation"[\s\S]{0,600}?data-obs-insulation/, panel);
+pin("panel: insulation segments render as batting", /s\.lineStyle === "insulation"[\s\S]{0,900}?data-obs-insulation/, panel);
 pin("panel: room / area tags hit-test the rooms store", /roomAtPoint\(list, w\.x, w\.z\)/, panel);
 pin("generator: insulation mline emits a batting segment", /lineStyle === "insulation"[\s\S]{0,300}?lineStyle: "insulation"/, generator);
 

@@ -8,7 +8,8 @@
 import { PDFDocument, PDFPage, PDFFont, StandardFonts, rgb, pushGraphicsState, popGraphicsState, rectangle, clip, endPath } from "pdf-lib";
 import type { PlotTextRenderer } from "./print-text";
 import type { Scene2D, SceneEntity, StrokeStyle } from "../views/scene";
-import { generateHatchLines } from "../views/hatch-patterns";
+import { generateFillPatternGeometry } from "../fill-patterns/types";
+import { fillPatternsStore } from "../fill-patterns/store";
 import { clipLinesToPolygon } from "../filled-regions/polygon";
 
 const PT_PER_INCH = 72;
@@ -39,22 +40,40 @@ interface StrokeOpts {
   color: ReturnType<typeof rgb>;
   thickness: number;
   dashArray?: number[];
+  /** Stroke opacity 0–1; absent = opaque (pdf-lib default). */
+  opacity?: number;
 }
 
-/** Plot-style lineweight floor so fine model lines remain visible on sheet PDF (RVT-like print). */
-const MIN_PRINT_LINEWEIGHT_PT = 0.18;
+/**
+ * Hatch pattern ink width. Pattern lines are not pen weights — no
+ * weight table governs them — so they keep one explicit width.
+ */
+export const HATCH_LINE_PT = 0.18;
+
+/**
+ * Printed stroke thickness for an authored width. Batch 4 Wave 2
+ * removed the old 0.18 pt floor: it silently overrode pen weights
+ * 1–2 (0.10/0.13 pt) and every finer band ink, so the PDF never
+ * printed the weight the view promised. The authored width prints
+ * as authored; only a missing/invalid width falls back.
+ */
+export function pdfStrokeThickness(widthPt: number): number {
+  const raw = Number(widthPt);
+  return Number.isFinite(raw) && raw > 0 ? raw : 0.25;
+}
 
 function strokeOptions(stroke: StrokeStyle): StrokeOpts {
   const c = hexToRgb(stroke.color);
-  // Honour authoring stroke width; clamp to a readable print minimum (documentation chain).
-  const raw = Number(stroke.widthPt);
-  const thickness = Math.max(MIN_PRINT_LINEWEIGHT_PT, Number.isFinite(raw) && raw > 0 ? raw : 0.25);
+  const thickness = pdfStrokeThickness(stroke.widthPt);
   const opts: StrokeOpts = {
     color: rgb(c.r, c.g, c.b),
     thickness,
   };
   if (stroke.dash && stroke.dash.length) {
     opts.dashArray = stroke.dash.map((d) => d * MM_TO_PT);
+  }
+  if (stroke.opacity !== undefined && Number.isFinite(stroke.opacity)) {
+    opts.opacity = Math.min(1, Math.max(0, stroke.opacity));
   }
   return opts;
 }
@@ -149,6 +168,7 @@ function drawEntity(ctx: PdfPageContext, e: SceneEntity, plotText?: PlotTextRend
         thickness: s.thickness,
         color: s.color,
         dashArray: s.dashArray,
+        opacity: s.opacity,
       });
       break;
     }
@@ -177,6 +197,7 @@ function drawEntity(ctx: PdfPageContext, e: SceneEntity, plotText?: PlotTextRend
           thickness: s.thickness,
           color: s.color,
           dashArray: s.dashArray,
+          opacity: s.opacity,
         });
       }
       if (e.closed && pts.length >= 3) {
@@ -186,41 +207,63 @@ function drawEntity(ctx: PdfPageContext, e: SceneEntity, plotText?: PlotTextRend
           thickness: s.thickness,
           color: s.color,
           dashArray: s.dashArray,
+          opacity: s.opacity,
         });
       }
       break;
     }
     case "hatch": {
-      // Wall poché / pattern fill (cut fills). Solid "poche" uses the color
-      // directly; material patterns draw their hatch lines clipped to the
-      // polygon — paper-true spacing via the entity scale (view scale),
-      // matching the SVG renderer's pattern defs.
+      // Wall poché / pattern fill (cut + surface fills). Background
+      // layer first, then foreground (Wave 3): solid layers fill the
+      // polygon, pattern layers draw registry lines/dots clipped to
+      // it — paper-true spacing via the entity scale (view scale),
+      // matching the SVG renderer. "none" is background-only.
       const poly = e.polygon;
       if (!poly || poly.length < 3) break;
-      const hc = hexToRgb(e.color);
-      if (e.pattern === "poche") {
-        const d = svgPathFromPdfPoints(
-          poly.map(([x, z]) => worldToPdf(ctx, x, -z)),
-          true,
+      const drawLayer = (pattern: string | null | undefined, color: string) => {
+        if (pattern === "none") return;
+        const c = hexToRgb(color);
+        if (!pattern || pattern === "poche") {
+          const d = svgPathFromPdfPoints(
+            poly.map(([x, z]) => worldToPdf(ctx, x, -z)),
+            true,
+          );
+          ctx.page.drawSvgPath(d, { x: 0, y: 0, color: rgb(c.r, c.g, c.b), opacity: e.opacity ?? 1 });
+          return;
+        }
+        const geo = generateFillPatternGeometry(
+          pattern, poly, e.scale, fillPatternsStore.list(),
         );
-        ctx.page.drawSvgPath(d, { x: 0, y: 0, color: rgb(hc.r, hc.g, hc.b) });
-        break;
+        const clipped = clipLinesToPolygon(
+          geo.lines.map((l) => ({ x1: l.x0, y1: l.y0, x2: l.x1, y2: l.y1 })),
+          poly.map(([x, z]) => ({ x, y: z })),
+        );
+        for (const l of clipped) {
+          const [x1, y1] = worldToPdf(ctx, l.x1, -l.y1);
+          const [x2, y2] = worldToPdf(ctx, l.x2, -l.y2);
+          ctx.page.drawLine({
+            start: { x: x1, y: y1 },
+            end: { x: x2, y: y2 },
+            thickness: HATCH_LINE_PT,
+            color: rgb(c.r, c.g, c.b),
+            opacity: e.opacity,
+          });
+        }
+        for (const dot of geo.dots) {
+          const [cx, cy] = worldToPdf(ctx, dot.x, -dot.y);
+          ctx.page.drawEllipse({
+            x: cx, y: cy,
+            xScale: Math.max(0.4, dot.radius * ctx.worldToPt),
+            yScale: Math.max(0.4, dot.radius * ctx.worldToPt),
+            color: rgb(c.r, c.g, c.b),
+            opacity: e.opacity,
+          });
+        }
+      };
+      if (e.backgroundPattern || e.backgroundColor) {
+        drawLayer(e.backgroundPattern ?? null, e.backgroundColor ?? e.color);
       }
-      const lines = generateHatchLines(e.pattern, poly, e.scale);
-      const clipped = clipLinesToPolygon(
-        lines.map((l) => ({ x1: l.x0, y1: l.y0, x2: l.x1, y2: l.y1 })),
-        poly.map(([x, z]) => ({ x, y: z })),
-      );
-      for (const l of clipped) {
-        const [x1, y1] = worldToPdf(ctx, l.x1, -l.y1);
-        const [x2, y2] = worldToPdf(ctx, l.x2, -l.y2);
-        ctx.page.drawLine({
-          start: { x: x1, y: y1 },
-          end: { x: x2, y: y2 },
-          thickness: MIN_PRINT_LINEWEIGHT_PT,
-          color: rgb(hc.r, hc.g, hc.b),
-        });
-      }
+      drawLayer(e.pattern, e.color);
       break;
     }
     case "arc": {
@@ -240,6 +283,7 @@ function drawEntity(ctx: PdfPageContext, e: SceneEntity, plotText?: PlotTextRend
           thickness: s.thickness,
           color: s.color,
           dashArray: s.dashArray,
+          opacity: s.opacity,
         });
       }
       break;
@@ -255,6 +299,7 @@ function drawEntity(ctx: PdfPageContext, e: SceneEntity, plotText?: PlotTextRend
         yScale: rPt,
         borderWidth: s.thickness,
         borderColor: s.color,
+        borderOpacity: s.opacity,
       };
       if (e.fill) {
         const c = hexToRgb(e.fill.color);
@@ -282,6 +327,7 @@ function drawEntity(ctx: PdfPageContext, e: SceneEntity, plotText?: PlotTextRend
         size: fontSize,
         font: ctx.font,
         color: rgb(c.r, c.g, c.b),
+        opacity: e.opacity,
       };
       if (plotText) plotText.draw(ctx.page, e.text, textOpts);
       else ctx.page.drawText(e.text, textOpts);

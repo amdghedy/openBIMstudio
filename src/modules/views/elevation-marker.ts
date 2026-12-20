@@ -174,15 +174,15 @@ export function elevationMarkerEntities(
   return [
     {
       kind: "circle", cx: marker.x, cz: marker.z, r,
-      stroke, fill: { color: "#ffffff", opacity: 1 },
+      stroke, fill: { color: "#ffffff", opacity: 1 }, subcategory: "Head",
     },
     {
       kind: "line",
       x1: marker.x, z1: marker.z, x2: tip[0], z2: tip[1],
-      stroke,
+      stroke, subcategory: "Arrow",
     },
-    { kind: "line", x1: tip[0], z1: tip[1], x2: barb(1)[0], z2: barb(1)[1], stroke },
-    { kind: "line", x1: tip[0], z1: tip[1], x2: barb(-1)[0], z2: barb(-1)[1], stroke },
+    { kind: "line", x1: tip[0], z1: tip[1], x2: barb(1)[0], z2: barb(1)[1], stroke, subcategory: "Arrow" },
+    { kind: "line", x1: tip[0], z1: tip[1], x2: barb(-1)[0], z2: barb(-1)[1], stroke, subcategory: "Arrow" },
     {
       kind: "text",
       x: marker.x + fx * (r * 1.9 + paperToWorld(2.5, viewScale)),
@@ -192,6 +192,7 @@ export function elevationMarkerEntities(
       sizePt: 2.5,
       rotation: 0,
       color: ELEVATION_MARKER_COLOR,
+      subcategory: "Head",
     },
   ];
 }

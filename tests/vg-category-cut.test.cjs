@@ -97,7 +97,7 @@ t("the V/G resolver reports the category's mode", () => {
 t("the V/G dialog exposes the setting as a per-category column", () => {
   const s = read("src/modules/view-templates/vg-dialog.ts");
   assert.match(s, /select class="vg-cut"/);
-  assert.match(s, /<th style="width:104px">Cut<\/th>/);
+  assert.match(s, /<th style="width:96px">Cut<\/th>/);
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

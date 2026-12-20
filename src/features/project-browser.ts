@@ -28,6 +28,7 @@ import {
   createDefaultSheetSet,
 } from "../modules/sheets/sheets";
 import { listMaterials, ensureDefaultMaterials, addMaterial } from "../modules/materials/materials";
+import { openMaterialsDialog } from "../modules/materials/dialog";
 import {
   listPhases,
   addPhase,
@@ -214,9 +215,16 @@ function onActivate(node: BrowserNode) {
         toggleSheetsPanel();
         break;
       case "families":
-      case "material":
         ensureDefaultMaterials();
         if (!isPropertyPaletteVisible()) togglePropertyPalette();
+        break;
+      case "material":
+        // Wave 3: a material row opens the material editor (graphics
+        // layers included), not just the property palette.
+        ensureDefaultMaterials();
+        openMaterialsDialog(
+          node.meta?.materialId ? String(node.meta.materialId) : undefined,
+        );
         break;
       case "family":
         // A family with types expands / collapses; a typeless family
@@ -487,11 +495,18 @@ async function runMenuAction(node: BrowserNode, action: ProjectBrowserMenuAction
       case "new-material": {
         const name = await promptName("New material", "Material name", "New Material");
         if (name == null) return;
-        addMaterial({ name });
+        const created = addMaterial({ name });
         notifyBrowser(`Created material "${name}".`);
         expanded.add("families");
         expanded.add("families-materials");
         render();
+        openMaterialsDialog(created.id);
+        return;
+      }
+
+      case "edit-materials": {
+        ensureDefaultMaterials();
+        openMaterialsDialog();
         return;
       }
 

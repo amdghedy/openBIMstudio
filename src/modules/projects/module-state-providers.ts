@@ -13,6 +13,11 @@ import { phasesStore } from "../phases/phases";
 import { exportWorksetsState, importWorksetsState } from "../worksets/worksets";
 import { exportCropState, importCropState } from "../../features/crop-region";
 import { refPlanesStore } from "../ref-planes/ref-planes";
+import { objectStylesStore } from "../object-styles/store";
+import { fillPatternsStore } from "../fill-patterns/store";
+import {
+  getMaterialsForSave, loadMaterialsFromProject,
+} from "../materials/materials";
 
 const nonEmpty = (v: unknown): unknown => (Array.isArray(v) ? (v.length ? v : undefined) : v);
 
@@ -51,6 +56,24 @@ export function registerProjectModuleStates(): void {
     serialize: () => nonEmpty(exportMatchlinesState()),
     restore: importMatchlinesState,
     reset: resetMatchlinesState,
+  });
+  registerModuleState("objectStyles", {
+    serialize: () => objectStylesStore.serialize(),
+    restore: (d) => objectStylesStore.restore(d),
+    reset: () => objectStylesStore.reset(),
+  });
+  registerModuleState("fillPatterns", {
+    serialize: () => fillPatternsStore.serialize(),
+    restore: (d) => fillPatternsStore.restore(d),
+    reset: () => fillPatternsStore.reset(),
+  });
+  // Material library incl. graphics (Wave 3). Serialize always:
+  // the seeded defaults carry ids elements may reference, and a
+  // document without the key reseeds instead of leaking.
+  registerModuleState("materials", {
+    serialize: () => getMaterialsForSave(),
+    restore: (d) => loadMaterialsFromProject(d),
+    reset: () => loadMaterialsFromProject(undefined),
   });
   registerModuleState("cropRegions", { serialize: exportCropState, restore: importCropState, reset: () => importCropState(null) });
   registerModuleState("worksets", { serialize: exportWorksetsState, restore: importWorksetsState, reset: () => importWorksetsState(null) });

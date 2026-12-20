@@ -34,10 +34,26 @@ export interface PocheSpan {
 }
 
 export interface PocheStyle {
-  /** Hatch pattern id from HATCH_PATTERNS, or null for a solid fill. */
+  /** Foreground fill pattern id (fill-pattern registry), or null for
+   *  a solid fill / no foreground pattern. */
   pattern: string | null;
-  /** Background tint / solid poché color. */
+  /** Background tint / solid poché color (the heuristic tint; also
+   *  the solid colour when there is no pattern). */
   color: string;
+  /** Foreground pattern colour. Absent = POCHE_PATTERN_LINE, the ink
+   *  patterned poché has always drawn with. */
+  patternColor?: string;
+  /** Background pattern id, when a material/VG layer defines one.
+   *  Absent/null = no background pattern (tint only, Plan Workspace). */
+  backgroundPattern?: string | null;
+  /** Background colour, set only when explicitly defined (material
+   *  background layer). Absent = the heuristic tint stays a Plan
+   *  Workspace-only wash and sheets draw no tint, as before Wave 3;
+   *  an explicit background colour reaches every surface. */
+  backgroundColor?: string | null;
+  /** True when any field came from explicit material graphics rather
+   *  than the name heuristic (diagnostics/tests). */
+  fromMaterial?: boolean;
 }
 
 /**
@@ -70,6 +86,8 @@ const PATTERN_TINT: Record<string, string> = {
 const TYPE_DEFAULT_PATTERN: Record<string, string> = {
   column: "concrete",
   footing: "concrete",
+  slab: "concrete",
+  floor: "concrete",
   beam: "steel",
 };
 
@@ -197,4 +215,95 @@ export function pocheStyleFor(...names: Array<string | undefined | null>): Poche
     return { pattern: typeDefault, color: PATTERN_TINT[typeDefault] };
   }
   return { pattern: null, color: DEFAULT_POCHE_COLOR };
+}
+
+/* ── Material graphics resolution (Batch 4 Wave 3) ────────────────── */
+
+/** Structural shape of one material pattern layer (projects/types
+ *  MaterialPatternLayer; restated so this module stays dependency-free
+ *  for its standalone unit test). */
+export interface PochePatternLayer {
+  pattern?: string | null;
+  color?: string | null;
+}
+
+/** True when a layer defines anything at all. */
+export function patternLayerDefined(layer: PochePatternLayer | undefined | null): boolean {
+  return !!layer && (layer.pattern !== undefined || layer.color !== undefined);
+}
+
+/**
+ * Overlay a material's foreground/background layers on a heuristic
+ * style, field by field: a field the material defines wins, a field
+ * it leaves absent keeps the heuristic value, so a material that
+ * only recolours its cut pattern keeps the heuristic pattern, and a
+ * material with no graphics defined reproduces the heuristic exactly
+ * (the shipped-default appearance). Explicit nulls are honoured:
+ * foreground pattern null = solid, background colour null = no tint.
+ */
+export function applyPatternLayers(
+  base: PocheStyle,
+  foreground: PochePatternLayer | undefined | null,
+  background: PochePatternLayer | undefined | null,
+): PocheStyle {
+  if (!patternLayerDefined(foreground) && !patternLayerDefined(background)) {
+    return base;
+  }
+  const out: PocheStyle = { ...base, fromMaterial: true };
+  if (foreground) {
+    if (foreground.pattern !== undefined) out.pattern = foreground.pattern;
+    if (foreground.color !== undefined) {
+      // Foreground colour paints the pattern lines; with no pattern it
+      // is the solid fill colour.
+      if (out.pattern) out.patternColor = foreground.color ?? undefined;
+      else if (foreground.color) out.color = foreground.color;
+    }
+  }
+  if (background) {
+    if (background.pattern !== undefined) out.backgroundPattern = background.pattern;
+    if (background.color !== undefined) {
+      out.backgroundColor = background.color;
+      if (background.color) out.color = background.color;
+    }
+  }
+  // A background pattern with no colour of its own draws in the tint.
+  if (out.backgroundPattern && out.backgroundColor === undefined) {
+    out.backgroundColor = out.color;
+  }
+  return out;
+}
+
+/**
+ * Surface style for an element: null when neither the material nor
+ * the caller defines surface graphics — projection faces then draw
+ * outline-only, exactly as before Wave 3. Unlike cut poché there is
+ * no heuristic surface fill to fall back to, so the base is empty:
+ * foreground pattern/colour and background pattern/colour come only
+ * from the material layers (VG pattern overrides layer on top at
+ * restyle time).
+ */
+export function surfaceStyleFromLayers(
+  foreground: PochePatternLayer | undefined | null,
+  background: PochePatternLayer | undefined | null,
+): PocheStyle | null {
+  if (!patternLayerDefined(foreground) && !patternLayerDefined(background)) {
+    return null;
+  }
+  const out: PocheStyle = {
+    pattern: foreground?.pattern ?? null,
+    color: background?.color ?? foreground?.color ?? DEFAULT_POCHE_COLOR,
+    fromMaterial: true,
+  };
+  if (out.pattern && foreground?.color) out.patternColor = foreground.color;
+  if (background?.pattern !== undefined) out.backgroundPattern = background.pattern;
+  if (background?.color !== undefined) out.backgroundColor = background.color;
+  if (out.backgroundPattern && out.backgroundColor === undefined) {
+    out.backgroundColor = out.color;
+  }
+  // A lone background colour is a solid surface tint; a lone
+  // foreground colour with no pattern is a solid surface fill.
+  if (!out.pattern && !out.backgroundPattern && out.backgroundColor === undefined) {
+    out.backgroundColor = out.color;
+  }
+  return out;
 }

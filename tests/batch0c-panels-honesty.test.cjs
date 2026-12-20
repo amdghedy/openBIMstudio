@@ -13,7 +13,7 @@
  *     dependent) and the plain-duplicate toast still says annotations
  *     were not copied.
  *  3. VG Detail Level is disabled (no renderer reads it); category
- *     Transparent is labelled 3D-only, and the resolver carries it.
+ *     Transparent was labelled 3D-only until Batch 4 Wave 1 made 2D render it.
  *  4. Batch Plot seeds identity from the current project, invents none in
  *     fallbacks, plots schedule viewports, and refuses an empty plot.
  *  5. Project template notes admit the choice is a label only.
@@ -168,12 +168,13 @@ t("VG Detail Level is enabled (Batch 1 made it real); Model Display is disabled 
   assert.ok(/Model display is not applied by any renderer yet/.test(src));
 });
 
-t("category Transparent is labelled 3D-only in the VG dialog", () => {
+t("category Transparent is real in 2D and labelled with its opacity (Batch 4 Wave 1)", () => {
   const src = read("src/modules/view-templates/vg-dialog.ts");
-  assert.ok(src.includes('title="3D only — 2D transparency not yet rendered"'));
+  assert.ok(!src.includes("3D only"), "the 3D-only label is gone — 2D renders it now");
+  assert.ok(src.includes("Draws at 35% opacity in 2D views (stroke and fill)"));
 });
 
-t("VG resolver carries category transparency (3D filter consumes it; 2D does not yet)", () => {
+t("VG resolver carries category transparency (2D generators and 3D filter consume it)", () => {
   const state = {
     categoryOverrides: { Walls: { visible: true, halftone: false, transparent: true } },
     filters: [], showAnnotations: true, showModel: true,

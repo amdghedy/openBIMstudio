@@ -163,9 +163,11 @@ t("REAL repository counts are pinned (gate sees every registration)", () => {
   // sheet instead of the toast-only rg-keynotes stub Batch 0c removed.
   // 646 -> 647 Batch 3 Wave 3: rg-color-legend places the colour-fill
   // legend on the open sheet. 647 -> 648: ai.slabMetrics, the slab area
-  // and volume command.)
-  assert.match(r.stdout, /648 registered commands \(509 literal \+ 139 dynamic\)/);
-  assert.match(r.stdout, /651 catalog entries \(3 pattern\)/);
+  // and volume command. 648 -> 651 Batch 4 Wave 2-4: view.objectStyles,
+  // view.fillPatterns, view.materials and view.phaseGraphics open the
+  // Object Styles, Fill Patterns, Materials and Phase Graphics editors.)
+  assert.match(r.stdout, /652 registered commands \(513 literal \+ 139 dynamic\)/);
+  assert.match(r.stdout, /655 catalog entries \(3 pattern\)/);
   assert.match(r.stdout, /0 unresolved dynamic site\(s\)/);
 });
 console.log(`=== tool catalog gate: ${n} passed ===`);

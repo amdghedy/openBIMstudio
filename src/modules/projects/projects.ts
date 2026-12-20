@@ -835,6 +835,14 @@ async function exportRawProjectRecord(projectId: string, projectName: string): P
 export async function openProject(id: string) {
   const loader = (ctx.features as any).appLoader;
   if (loader?.isActive?.()) return;
+  /** Longest a restore may sit on one stage before the overlay is released. */
+  const RESTORE_WATCHDOG_MS = 60_000;
+  let lastStage = "starting";
+  let restoreWatchdog: number | null = null;
+  const stage = (text: string, pct: number): void => {
+    lastStage = text;
+    try { loader?.set?.(text, pct); } catch { /* */ }
+  };
 
   // Crash triage for a manual open (#101 follow-up, rank 4): the boot
   // step only recovers the auto-reopen target, and only when it runs — a
@@ -961,14 +969,65 @@ export async function openProject(id: string) {
     // Persist the outgoing project before tearing down its scene.
     if (current && current.id !== id && dirty) await saveProject(true);
     loader?.begin?.(`Opening ${doc.name}…`, { cancellable: false });
-    loader?.set?.("Clearing current scene…", 0.05);
+    // Every stage is recorded, and a watchdog finishes the overlay if the
+    // restore stops moving. A restore that never settles used to leave the
+    // overlay at its last percentage for ever: no error, no workspace, nothing
+    // to click. Landing the user in the workspace with a named stage is worse
+    // than a clean restore and far better than a dead screen.
+    stage("Clearing current scene…", 0.05);
+    restoreWatchdog = window.setTimeout(() => {
+      console.error(`[projects] restore stalled at "${lastStage}"`);
+      try { loader?.finish?.(); } catch { /* */ }
+      toast("warn", `Opening this project is taking unusually long — it stopped at "${lastStage}". The workspace was opened so you can carry on; some saved data may be missing.`);
+    }, RESTORE_WATCHDOG_MS);
+    // A hydration that never settles must not hold the open. Reported on the
+    // deployed build: the page stayed responsive, no console error, all models
+    // loaded, and the overlay sat at 82% with the document-transition lock
+    // still held - so one awaited step in this tail never settled and the open
+    // never reached its finally. Each awaited step below now runs under a
+    // deadline; one that overruns is recorded as a load issue naming what did
+    // not come back, and the open carries on to completion, the lock release
+    // and the overlay finish.
+    const RESTORE_STEP_MS = 20_000;
+    const RESTORE_TAIL_BUDGET_MS = 45_000;
+    let restoreTailDeadline = 0;
+    async function bounded<T>(label: string, work: Promise<T>): Promise<T | undefined> {
+      if (!restoreTailDeadline) restoreTailDeadline = Date.now() + RESTORE_TAIL_BUDGET_MS;
+      const remaining = restoreTailDeadline - Date.now();
+      if (remaining <= 0) {
+        load.issues.push(`${label} was skipped: the restore ran out of time`);
+        return undefined;
+      }
+      const ms = Math.min(RESTORE_STEP_MS, remaining);
+      const settled = work.then(
+        (value) => ({ ok: true as const, value }),
+        (error) => ({ ok: false as const, error }),
+      );
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const expired = new Promise<"expired">((resolve) => {
+        timer = setTimeout(() => resolve("expired"), ms);
+      });
+      try {
+        const result = await Promise.race([settled, expired]);
+        if (result === "expired") {
+          console.warn(`[projects] restore step "${label}" did not finish in ${Math.round(ms / 1000)}s; carrying on`);
+          load.issues.push(`${label} did not finish within ${Math.round(ms / 1000)}s`);
+          return undefined;
+        }
+        if (!result.ok) throw result.error;
+        return result.value;
+      } finally {
+        if (timer != null) clearTimeout(timer);
+      }
+    }
+
     await clearScene();
 
     current = doc;
     dirty = false;
     detachedModels = 0;
 
-    loader?.set?.("Reading stored blobs…", 0.12);
+    stage("Reading stored blobs…", 0.12);
     const blobs = await store.getModelBlobs(id);
     const loadedIds = new Set<string>();
     const missingModels: string[] = [];
@@ -977,7 +1036,7 @@ export async function openProject(id: string) {
     for (let i = 0; i < blobs.length; i++) {
       const b = blobs[i];
       const pct = 0.15 + 0.6 * ((i + 1) / Math.max(1, blobs.length));
-      loader?.set?.(`Loading model ${i + 1} / ${blobs.length} · ${b.name}`, pct);
+      stage(`Loading model ${i + 1} / ${blobs.length} · ${b.name}`, pct);
       try {
         if (b.modelId.startsWith("aux-")) {
           await (ctx.features as any).fileInterop?.restoreAux?.(b.blob, b.name, b.modelId);
@@ -1015,8 +1074,8 @@ export async function openProject(id: string) {
       }
     }
 
-    loader?.set?.("Verifying loaded models…", 0.78);
-    const stale = await verifyLoadedModels(loadedIds);
+    stage("Verifying loaded models…", 0.78);
+    const stale = (await bounded("linked model verification", verifyLoadedModels(loadedIds))) ?? [];
     for (const sid of stale) if (!missingModels.includes(sid)) missingModels.push(sid);
 
     if (missingModels.length) {
@@ -1028,12 +1087,15 @@ export async function openProject(id: string) {
       }
     }
 
-    loader?.set?.("Restoring project data…", 0.82);
-    setIssues(doc.issues ?? []);
-    setCostData(doc.cost ?? null);
-    setGrids(doc.grids ?? []);
-    setLevels(doc.levels ?? []);
-    hydrateKind("authored", doc.elements ?? []);
+    stage("Restoring project data…", 0.82);
+    // Each hydration owns its failure: one bad legacy value must cost that
+    // store, not the whole open. They were bare calls, so a throw here
+    // rejected the restore and (before the watchdog) left the overlay dead.
+    try { setIssues(doc.issues ?? []); } catch (e) { load.issues.push(`issues did not restore: ${(e as Error).message}`); }
+    try { setCostData(doc.cost ?? null); } catch (e) { load.issues.push(`cost data did not restore: ${(e as Error).message}`); }
+    try { setGrids(doc.grids ?? []); } catch (e) { load.issues.push(`grids did not restore: ${(e as Error).message}`); }
+    try { setLevels(doc.levels ?? []); } catch (e) { load.issues.push(`levels did not restore: ${(e as Error).message}`); }
+    try { hydrateKind("authored", doc.elements ?? []); } catch (e) { load.issues.push(`elements did not restore: ${(e as Error).message}`); }
     // Parametric restore: constraints + dim locks back into their stores
     // (passive — the saved elements already sit at their locked values).
     try {
@@ -1046,7 +1108,7 @@ export async function openProject(id: string) {
       if (restored > 0) console.log(`[projects] restored ${restored} dimension lock(s)`);
     } catch (e) { console.warn("[projects] dim-lock restore failed", e); }
     try {
-      await restoreProjectWorkPlanes(doc.workPlanes);
+      await bounded("work planes", restoreProjectWorkPlanes(doc.workPlanes));
     } catch (e) { console.warn("[projects] work plane restore failed", e); }
     try {
       const lifecycle = (ctx.features as any).mep?.lifecycle;
@@ -1057,7 +1119,7 @@ export async function openProject(id: string) {
 
     // openbim-levels:ui-wired:projects
     try {
-      const levelsMod: any = await import("../levels/levels");
+      const levelsMod: any = await bounded("levels", import("../levels/levels"));
       const seeded = levelsMod.levels.ensureSeed();
       const savedActive = (doc as any).activeLevelId;
       if (savedActive && seeded.some((l: any) => l.id === savedActive)) {
@@ -1077,7 +1139,7 @@ export async function openProject(id: string) {
     // is written back into the document by autosave. A malformed section
     // is repaired entry by entry (never throws); drops are logged.
     try {
-      const docMod = await import("../documentation/documentation-persistence");
+      const docMod: any = await bounded("documentation persistence", import("../documentation/documentation-persistence"));
       const restored = docMod.restoreDocumentation((doc as any).documentation ?? null, id);
       if (restored.needsSave) documentationNeedsSave = true;
       if (restored.issues.length) {
@@ -1087,32 +1149,32 @@ export async function openProject(id: string) {
       }
     } catch (e) { console.warn("[projects] documentation restore failed", e); }
     try {
-      const annot = await import("../views/annotation-store");
+      const annot: any = await bounded("annotation store", import("../views/annotation-store"));
       annot.deserializeAll((doc.annotations as any) ?? null);
     } catch { /* */ }
     try {
-      const sheetsMod = await import("../sheets/sheets");
+      const sheetsMod: any = await bounded("sheets", import("../sheets/sheets"));
       sheetsMod.loadSheetsFromProject(doc.sheets, doc.titleblocks);
     } catch (e) { console.warn("[projects] sheet restore failed", e); }
     try {
-      const tl = await import("../sheets/transmittal-log");
+      const tl: any = await bounded("transmittal log", import("../sheets/transmittal-log"));
       tl.loadTransmittalsFromProject(doc.transmittals);
     } catch (e) { console.warn("[projects] transmittal log restore failed", e); }
     try {
-      const team = await import("./team");
+      const team: any = await bounded("team", import("./team"));
       const kept = team.loadTeamFromProject((doc as any).team);
       if (kept) console.log(`[projects] restored project team: ${kept} member(s)`);
     } catch (e) { console.warn("[projects] team restore failed", e); }
     // Project activity: the project's own log comes back first, then this open
     // is appended to it, so the newest line is the open that just happened.
     try {
-      const act = await import("../collaboration/activity-log");
+      const act: any = await bounded("activity log", import("../collaboration/activity-log"));
       act.loadActivityFromProject((doc as any).activity);
       act.recordActivity("project-open", `Opened "${String((doc as any).name ?? "project")}"`);
     } catch (e) { console.warn("[projects] activity log restore failed", e); }
     try {
-      const msMod = await import("./module-state");
-      (await import("./module-state-providers")).registerProjectModuleStates();
+      const msMod: any = await bounded("module state", import("./module-state"));
+      (await bounded("module state providers", import("./module-state-providers")))?.registerProjectModuleStates();
       const res = msMod.restoreModuleState((doc as any).moduleState ?? null);
       if (res.issues.length) console.warn("[projects] module state restore issues:", res.issues);
     } catch (e) { console.warn("[projects] module state restore failed", e); }
@@ -1131,8 +1193,8 @@ export async function openProject(id: string) {
         // workspace ever opens must still show its regions (the
         // annotation layer reads the store, and migrates legacy
         // `plan:<levelName>` keys at draw time).
-        const { loadRegions } = await import("../filled-regions/types");
-        loadRegions((doc as any).planRegions2d ?? []);
+        const regionsMod = await bounded("plan regions", import("../filled-regions/types"));
+        regionsMod?.loadRegions((doc as any).planRegions2d ?? []);
       }
     } catch { /* */ }
 
@@ -1142,18 +1204,18 @@ export async function openProject(id: string) {
     );
     if (!hasSavedOffsets && importer?.applyPositioningMode) {
       const mode = (doc as any).positioningMode ?? "origin-to-origin";
-      try { await importer.applyPositioningMode(mode); } catch (e) { console.warn(e); }
+      try { await bounded("model positioning", importer.applyPositioningMode(mode)); } catch (e) { console.warn(e); }
     }
 
-    computeSceneBounds();
+    try { computeSceneBounds(); } catch (e) { load.issues.push(`scene bounds not recomputed: ${(e as Error).message}`); }
 
     const nativeTwins = Array.isArray((doc as any).nativeTwins)
       ? (doc as any).nativeTwins
       : ((doc as any).fragEdits ?? []);
     if (Array.isArray(nativeTwins) && nativeTwins.length) {
-      loader?.set?.(`Restoring ${nativeTwins.length} native twin(s)…`, 0.9);
-      try { await (ctx.features as any).fragEdit?.deserializeNativeTwins?.(nativeTwins); } catch {
-        try { await (ctx.features as any).fragEdit?.deserialize?.(nativeTwins); } catch { /* */ }
+      stage(`Restoring ${nativeTwins.length} native twin(s)…`, 0.9);
+      try { await bounded("native twins", (ctx.features as any).fragEdit?.deserializeNativeTwins?.(nativeTwins)); } catch {
+        try { await bounded("native edits", (ctx.features as any).fragEdit?.deserialize?.(nativeTwins)); } catch { /* */ }
       }
     }
 
@@ -1171,12 +1233,12 @@ export async function openProject(id: string) {
     // project) keeps the working classification assignments it has.
     try {
       if ((doc as any).classificationAssignments != null) {
-        const cl = await import("../classification");
+        const cl: any = await bounded("classification", import("../classification"));
         cl.restoreAssignments((doc as any).classificationAssignments);
       }
     } catch { /* classification optional */ }
 
-    loader?.set?.("Rebuilding panels…", 0.96);
+    stage("Rebuilding panels…", 0.96);
     setTimeout(() => { try { void refreshModelSelectionUI(); } catch { /* */ } }, 300);
 
     loadNorth(doc.north);
@@ -1197,7 +1259,7 @@ export async function openProject(id: string) {
     if (missingModels.length) showMissingModelsBanner(missingModels);
 
     recordLastProjectId(id); // so the next boot can auto-reopen
-    loader?.set?.("Done.", 1);
+    stage("Done.", 1);
     notify();
     // User families travel with the project. This MUST run after
     // notify() above: the family store's project-change hook clears the
@@ -1206,9 +1268,9 @@ export async function openProject(id: string) {
     // without the field (older project) keeps the working families it has.
     try {
       if ((doc as any).userFamilies != null) {
-        const fam = await import("../families/store");
-        const report = fam.familyStore.restoreUserFamilies((doc as any).userFamilies);
-        if (report.skipped.length) {
+        const fam = await bounded("user families", import("../families/store"));
+        const report = fam?.familyStore.restoreUserFamilies((doc as any).userFamilies);
+        if (report?.skipped.length) {
           load.issues.push(
             `Dropped ${report.skipped.length} invalid user famil${report.skipped.length === 1 ? "y" : "ies"} from the saved document: ` +
             report.skipped.map((s) => `${s.id} (${s.reason})`).join(", "),
@@ -1219,31 +1281,31 @@ export async function openProject(id: string) {
 
     // Each project owns its coordinate system: an older document without one clears the previous project's.
     try {
-      const rg = (await import("../export/ifc-georef")).restoreGeoref((doc as any).georef);
-      if (rg.reason) load.issues.push(`Dropped the saved coordinate system: ${rg.reason}`);
+      const rg = (await bounded("coordinate system", import("../export/ifc-georef")))?.restoreGeoref((doc as any).georef);
+      if (rg?.reason) load.issues.push(`Dropped the saved coordinate system: ${rg.reason}`);
     } catch { /* georef optional */ }
 
     // Project Base Point / Survey Point: same ownership rule as the georeference above.
     try {
-      const bp = await import("../project-base-point/types");
-      const rb = bp.importBaseSurveyState((doc as any).baseSurveyPoints);
-      if (rb.reason) load.issues.push(`Dropped the saved Project Base Point / Survey Point: ${rb.reason}`);
+      const bp = await bounded("project base point", import("../project-base-point/types"));
+      const rb = bp?.importBaseSurveyState((doc as any).baseSurveyPoints);
+      if (rb?.reason) load.issues.push(`Dropped the saved Project Base Point / Survey Point: ${rb.reason}`);
     } catch { /* base/survey points optional */ }
 
     // CRS WKT for lon/lat: same ownership rule; it is not part of the IFC georeference.
     try {
-      const pcs = await import("../gis/point-coordinate-system");
-      const rw = pcs.restoreCrsWkt((doc as any).crsWkt);
-      if (rw.reason) load.issues.push(`Dropped the saved CRS WKT: ${rw.reason}`);
+      const pcs = await bounded("CRS WKT", import("../gis/point-coordinate-system"));
+      const rw = pcs?.restoreCrsWkt((doc as any).crsWkt);
+      if (rw?.reason) load.issues.push(`Dropped the saved CRS WKT: ${rw.reason}`);
     } catch { /* CRS WKT optional */ }
 
     // Missing families on instances are reported, never silently
     // dropped: the elements stay in the document with their familyId
     // intact, so re-importing the family restores them.
     try {
-      const fam = await import("../families/store");
-      const { findMissingFamilies } = await import("../families/project-families");
-      const missing = findMissingFamilies(doc.elements ?? [], (fid) => fam.familyStore.get(fid) != null);
+      const fam = await bounded("families", import("../families/store"));
+      const famIndex = await bounded("family index", import("../families/project-families"));
+      const missing = famIndex?.findMissingFamilies(doc.elements ?? [], (fid) => fam?.familyStore.get(fid) != null) ?? [];
       if (missing.length) {
         const byFamily = new Map<string, number>();
         for (const m of missing) byFamily.set(m.familyId, (byFamily.get(m.familyId) ?? 0) + 1);
@@ -1265,6 +1327,7 @@ export async function openProject(id: string) {
     uiAlert(`Could not open project: ${err instanceof Error ? err.message : err}`);
   } finally {
     transitioning = false;
+    if (restoreWatchdog != null) { clearTimeout(restoreWatchdog); restoreWatchdog = null; }
     if (documentationNeedsSave && current?.id === id) markDirty();
     resumeHistory();
     setTimeout(() => loader?.finish?.(), 180);

@@ -508,24 +508,14 @@ function openPlanAnnotationTool(tool: string, label: string): void {
   }, 40);
 }
 
-/** Open the real Visibility/Graphics dialog (the Views panel's opener).
- *  openVgDialog has no tab parameter, so for Filters we click the
- *  dialog's own Filters tab once it renders; if that tab is absent the
- *  dialog still opens and the toast says where to click. */
-async function openVg(tab?: "filters"): Promise<void> {
+/** Open the real Visibility/Graphics dialog (the Views panel's opener),
+ *  optionally on a named tab (Filters / Linked Models). */
+async function openVg(tab?: "filters" | "linked"): Promise<void> {
   try {
     const m = await import("../modules/view-templates/vg-dialog");
-    m.openVgDialog();
+    m.openVgDialog(tab ? { tab } : undefined);
   } catch {
     toast("Visibility/Graphics dialog could not be loaded — nothing was changed", "warn");
-    return;
-  }
-  if (tab === "filters") {
-    const btn = document.querySelector<HTMLButtonElement>(
-      '#obs-vg-dialog .vg-tab[data-tab="filters"]',
-    );
-    if (btn) btn.click();
-    else toast("Visibility/Graphics opened — use its Filters tab to edit view filters", "info");
   }
 }
 
@@ -1840,13 +1830,9 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
     items: () => [
       groupLabel("Graphics"),
       b("dim-linear", "Line Weights", safe(async () => {
-        const lw = (ctx.features as any).lineWeights;
-        if (!lw) { toast("Line weights module not loaded", "warn"); return; }
-        const list = lw.list();
-        const { showTableDialog } = await import("../features/form-modal");
-        await showTableDialog("Line weights", ["Element type", "Width (mm)", "Colour"],
-          list.map((r: any) => [r.elementType, r.widthMm, r.color]), `${list.length} rules`);
-      }, "Line weights"), { title: "View line weight assignments per element type" }),
+        const m = await import("../modules/object-styles/dialog");
+        m.openObjectStylesDialog("line-weights");
+      }, "Line weights"), { title: "Line weights by scale — pen width in mm per weight and view scale (Object Styles)" }),
       b("grid", "Grid Bubbles", safe(async () => {
         const gb = (ctx.features as any).gridBubbles;
         if (!gb) { toast("Grid bubbles module not loaded", "warn"); return; }
@@ -2968,6 +2954,24 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       b("tree", "Model Intelligence", safe(() => openModelIntelligencePanel(), "Model intelligence panel"), {
         title: "Registry stats, relationships, MEP connector status and snapping engine state in one panel",
       }),
+      sep(),
+      groupLabel("Settings"),
+      b("settings", "Object Styles", safe(async () => {
+        const m = await import("../modules/object-styles/dialog");
+        m.openObjectStylesDialog();
+      }, "Object styles"), { title: "Object Styles: per-category projection/cut weight, colour, line pattern and fill pattern, subcategories, line patterns, line styles and line weights by scale" }),
+      b("settings", "Fill Patterns", safe(async () => {
+        const m = await import("../modules/fill-patterns/dialog");
+        m.openFillPatternsDialog();
+      }, "Fill patterns"), { title: "Fill Patterns: drafting and model fill patterns for materials, VG overrides and filled regions" }),
+      b("settings", "Materials", safe(async () => {
+        const m = await import("../modules/materials/dialog");
+        m.openMaterialsDialog();
+      }, "Materials"), { title: "Materials: project material library with surface/cut foreground and background graphics" }),
+      b("settings", "Phase Graphics", safe(async () => {
+        const m = await import("../modules/phases/dialog");
+        m.openPhaseGraphicsDialog();
+      }, "Phase graphics"), { title: "Phase Graphics: per-status (New / Existing / Demolished / Temporary) line, fill, halftone and transparency overrides in 2D views" }),
       sep(),
       groupLabel("View Tools"),
       b("crop", "View Tools", safe(() => {

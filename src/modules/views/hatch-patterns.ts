@@ -169,7 +169,23 @@ export function listPatterns(): string[] {
 }
 
 /**
+ * Hard cap on generated tile-pattern lines (and dots) per call.
+ *
+ * Safety valve, aligned with the fill-pattern registry's
+ * MAX_PATTERN_LINES: a pathological polygon/scale combination (e.g.
+ * a preview frame hundreds of world units wide at drafting scale)
+ * must truncate at this documented limit instead of generating
+ * millions of segments and hanging the browser. Truncation only
+ * bites far beyond normal view geometry — a 10 m wall face at 1:50
+ * in concrete is a few hundred lines — so ordinary drawings are
+ * unaffected; an over-cap face shows a partial pattern rather than
+ * a silently rescaled (wrong-spacing) one.
+ */
+export const MAX_HATCH_PATTERN_LINES = 8000;
+
+/**
  * Generate line segments to tile a pattern inside a polygon bounding box.
+ * Output truncates at MAX_HATCH_PATTERN_LINES (see above).
  *
  * @param patternId - the pattern id (e.g. "concrete", "brick")
  * @param polygon - the polygon to fill (array of [x, z] points in world coords)
@@ -199,16 +215,19 @@ export function generateHatchLines(
   // get world units per tile.
   const tileW = pattern.tile[0] * 0.001 * scale;
   const tileH = pattern.tile[1] * 0.001 * scale;
-  if (tileW <= 0 || tileH <= 0) return [];
+  if (!(tileW > 0) || !(tileH > 0) || !Number.isFinite(tileW) || !Number.isFinite(tileH)) return [];
+  if (![minX, maxX, minZ, maxZ].every(Number.isFinite)) return [];
 
   const out: Array<{ x0: number; y0: number; x1: number; y1: number; width: number }> = [];
 
-  // Tile in X and Z directions across the bounding box.
+  // Tile in X and Z directions across the bounding box, truncating
+  // at the documented cap so no caller can hang the browser.
   for (let tileX = Math.floor(minX / tileW); tileX <= Math.ceil(maxX / tileW); tileX++) {
     for (let tileZ = Math.floor(minZ / tileH); tileZ <= Math.ceil(maxZ / tileH); tileZ++) {
       const originX = tileX * tileW;
       const originZ = tileZ * tileH;
       for (const seg of pattern.segments) {
+        if (out.length >= MAX_HATCH_PATTERN_LINES) return out;
         const x0 = originX + (seg[0] / pattern.tile[0]) * tileW;
         const y0 = originZ + (seg[1] / pattern.tile[1]) * tileH;
         const x1 = originX + (seg[2] / pattern.tile[0]) * tileW;
@@ -223,6 +242,7 @@ export function generateHatchLines(
 
 /**
  * Generate dot positions to tile a pattern's dots inside a polygon bbox.
+ * Output truncates at MAX_HATCH_PATTERN_LINES, like the line path.
  *
  * @returns - array of { x, y, radius } in world coords
  */
@@ -244,7 +264,8 @@ export function generateHatchDots(
 
   const tileW = pattern.tile[0] * 0.001 * scale;
   const tileH = pattern.tile[1] * 0.001 * scale;
-  if (tileW <= 0 || tileH <= 0) return [];
+  if (!(tileW > 0) || !(tileH > 0) || !Number.isFinite(tileW) || !Number.isFinite(tileH)) return [];
+  if (![minX, maxX, minZ, maxZ].every(Number.isFinite)) return [];
 
   const out: Array<{ x: number; y: number; radius: number }> = [];
 
@@ -253,6 +274,7 @@ export function generateHatchDots(
       const originX = tileX * tileW;
       const originZ = tileZ * tileH;
       for (const dot of pattern.dots) {
+        if (out.length >= MAX_HATCH_PATTERN_LINES) return out;
         const x = originX + (dot[0] / pattern.tile[0]) * tileW;
         const y = originZ + (dot[1] / pattern.tile[1]) * tileH;
         const radius = dot[2] * 0.001 * scale; // dots are in mm too

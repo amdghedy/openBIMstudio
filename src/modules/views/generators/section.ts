@@ -18,18 +18,22 @@
  *     and point / polygon elements project too (Batch 3 Wave 2).
  */
 
-import { getElements } from "../../../features/authoring";
+import { getElements, getLevels } from "../../../features/authoring";
 import type { AuthoredElement } from "../../projects/types";
 import type { ViewDef } from "../types";
 import type { Scene2D, SceneEntity, StrokeStyle } from "../scene";
 import { clipSceneToBand } from "../scene-band";
 import { emptyScene } from "../scene";
-import { applyDetailLevelToScene, applyGraphicOverride, buildVisibilityResolver, clipSceneToCrop, halftoneEntities, resolveViewVg } from "./vg-resolve";
+import { applyAnnotationCategoryGraphics, applyDetailLevelToScene, buildVisibilityResolver, clipSceneToCrop, levelDatumEntities, resolveViewVg, restyleGeneratedEntities } from "./vg-resolve";
+import { annotationCategoryVisible } from "../../view-templates/vg-apply";
 import {
   hostedOpeningsForWall, openingAt, cutWallPieces,
-  projectedTopEdge, projectedOpeningShapes, styleForNames,
+  projectedTopEdge, projectedOpeningShapes, surfaceHatchRect,
   type CutTop,
 } from "../../drawings/section-elevation-doc";
+import {
+  cutStyleForElement, surfaceStyleForElement,
+} from "../../materials/material-graphics";
 
 const CUT_STYLE: StrokeStyle = { color: "#111827", widthPt: 0.5, dash: null };
 const PROJECT_STYLE: StrokeStyle = { color: "#6b7280", widthPt: 0.2, dash: null };
@@ -87,7 +91,9 @@ export async function generateSectionScene(def: ViewDef): Promise<Scene2D> {
   // resolution as the plan generator. Default VG = everything visible, nothing halftone.
   const vg = resolveViewVg(def);
   const resolve = buildVisibilityResolver(def, vg);
-  const elements = getElements().filter((el) => resolve(el).visible);
+  const allElements = getElements();
+  const elementById = new Map(allElements.map((e) => [e.id, e]));
+  const elements = allElements.filter((el) => resolve(el).visible);
   const allX: number[] = [];
   const allZ: number[] = [];
 
@@ -113,18 +119,42 @@ export async function generateSectionScene(def: ViewDef): Promise<Scene2D> {
       ? null
       : cutElement(el, plane, hostedByWall, hatchScale, cutTops);
     if (!cut) continue;
-    const sliceVg = resolve(el);
-    const slice = sliceVg.halftone ? halftoneEntities(applyGraphicOverride(cut, sliceVg)) : applyGraphicOverride(cut, sliceVg);
+    const slice = restyleGeneratedEntities(cut, el, resolve, "cut", def.scale,
+      (id) => elementById.get(id));
     for (const e of slice) { scene.layers.cut.push(e); updateBoundsFromEntity(e, allX, allZ); }
   }
 
   // Pass 2 — project.
   for (const el of elements) {
-    const projected = projectElement(el, plane, def.section, hostedByWall, cutTops);
+    const projected = projectElement(el, plane, def.section, hostedByWall, cutTops, hatchScale);
     if (!projected) continue;
-    const projVg = resolve(el);
-    const projection = projVg.halftone ? halftoneEntities(applyGraphicOverride(projected, projVg)) : applyGraphicOverride(projected, projVg);
+    const projection = restyleGeneratedEntities(projected, el, resolve, "projection", def.scale,
+      (id) => elementById.get(id));
     for (const e of projection) { scene.layers.project.push(e); updateBoundsFromEntity(e, allX, allZ); }
+  }
+
+  // Level datums (Batch 4 Wave 1): dashed line + head/label at each
+  // level inside the Top/Bottom band, gated and restyled by the Levels
+  // VG category. They span the cut geometry (or the cut line itself
+  // when nothing was cut, so an empty section still reads its levels).
+  if (annotationCategoryVisible(vg, "Levels")) {
+    const cutLen = Math.hypot(
+      def.section.cutLine.x2 - def.section.cutLine.x1,
+      def.section.cutLine.z2 - def.section.cutLine.z1,
+    );
+    const spanMin = allX.length ? Math.min(...allX) - 0.5 : Math.min(0, plane.xSign * cutLen);
+    const spanMax = allX.length ? Math.max(...allX) + 0.5 : Math.max(0, plane.xSign * cutLen);
+    const inBand = getLevels().filter(
+      (l) => l.elevation >= def.section!.bottom - 0.01
+        && l.elevation <= def.section!.top + 0.01,
+    );
+    const datums = applyAnnotationCategoryGraphics(
+      levelDatumEntities(inBand, spanMin, spanMax, def.scale), vg, "Levels", def.scale,
+    );
+    for (const e of datums) {
+      scene.layers.annotation.push(e);
+      updateBoundsFromEntity(e, allX, allZ);
+    }
   }
 
   // A section shows the vertical slice between its Top and Bottom. Both were
@@ -170,12 +200,7 @@ function cutElement(
       const L = Math.hypot(bx - ax, bz - az);
       const openings = hostedOpeningsForWall(hostedByWall.get(el.id) ?? [], L, p.height);
       const op = openingAt(openings, t * L);
-      const props = (el.properties ?? {}) as Record<string, unknown>;
-      const style = styleForNames(
-        el.type, el.name,
-        typeof props.wallType === "string" ? props.wallType : undefined,
-        typeof props.material === "string" ? props.material : undefined,
-      );
+      const style = cutStyleForElement(el);
       cutTops.push({ x0: x - halfT, x1: x + halfT, top: y1 });
       return cutWallPieces({
         x, halfT, y0, y1, op, style, hatchScale, cutStyle: CUT_STYLE,
@@ -192,12 +217,7 @@ function cutElement(
     const x = alongCut(plane, px, pz);
     const y0 = p.elevation;
     const y1 = p.elevation + p.height;
-    const props = (el.properties ?? {}) as Record<string, unknown>;
-    const style = styleForNames(
-      el.type, el.name,
-      typeof props.wallType === "string" ? props.wallType : undefined,
-      typeof props.material === "string" ? props.material : undefined,
-    );
+    const style = cutStyleForElement(el);
     cutTops.push({ x0: x - halfT, x1: x + halfT, top: y1 });
     return cutWallPieces({
       x, halfT, y0, y1, op: null, style, hatchScale, cutStyle: CUT_STYLE,
@@ -223,12 +243,7 @@ function cutElement(
       const x1 = Math.max(...crossings);
       const y0 = p.elevation;
       const y1 = p.elevation + p.height;
-      const props = (el.properties ?? {}) as Record<string, unknown>;
-      const style = styleForNames(
-        el.type, el.name,
-        typeof props.wallType === "string" ? props.wallType : undefined,
-        typeof props.material === "string" ? props.material : undefined,
-      );
+      const style = cutStyleForElement(el);
       cutTops.push({ x0, x1, top: y1 });
       return cutWallPieces({
         x: (x0 + x1) / 2, halfT: (x1 - x0) / 2, y0, y1,
@@ -274,9 +289,23 @@ function projectElement(
   cfg: NonNullable<ViewDef["section"]>,
   hostedByWall: Map<string, AuthoredElement[]>,
   cutTops: CutTop[],
+  hatchScale: number,
 ): SceneEntity[] | null {
   const p = el.params;
   const out: SceneEntity[] = [];
+  // Material surface graphics (Wave 3) hatch the projected face;
+  // absent surface layers draw outline-only, as before. VG
+  // surfacePattern overrides layer on at restyle time.
+  const surface = surfaceStyleForElement(el);
+  const addSurface = (x0: number, x1: number) => {
+    if (!surface) return;
+    const hatch = surfaceHatchRect({
+      x0: Math.min(x0, x1), y0: p.elevation,
+      x1: Math.max(x0, x1), y1: p.elevation + p.height,
+      style: surface, hatchScale,
+    });
+    if (hatch) out.push(hatch);
+  };
   const farClip = cfg.farClip;
   const y0 = p.elevation;
   const y1 = p.elevation + p.height;
@@ -295,6 +324,7 @@ function projectElement(
     if (seg) {
       const x0 = alongCut(plane, seg[0][0], seg[0][1]);
       const x1 = alongCut(plane, seg[1][0], seg[1][1]);
+      addSurface(x0, x1);
       out.push({ kind: "line", x1: x0, z1: y0, x2: x0, z2: y1, stroke: PROJECT_STYLE });
       out.push({ kind: "line", x1: x1, z1: y0, x2: x1, z2: y1, stroke: PROJECT_STYLE });
       // Top edge only where the cut geometry does not already cover it.
@@ -327,6 +357,7 @@ function projectElement(
     const halfT = (p.thickness ?? 0.3) / 2;
     if (d + halfT >= 0 && d - halfT <= farClip) {
       const xc = alongCut(plane, px, pz);
+      addSurface(xc - halfT, xc + halfT);
       out.push({
         kind: "polyline", closed: true,
         points: [[xc - halfT, y0], [xc + halfT, y0], [xc + halfT, y1], [xc - halfT, y1]],
@@ -343,6 +374,7 @@ function projectElement(
       const xs = p.polygon.map(([x, z]) => alongCut(plane, x, z));
       const x0 = Math.min(...xs);
       const x1 = Math.max(...xs);
+      addSurface(x0, x1);
       out.push({
         kind: "polyline", closed: true,
         points: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],

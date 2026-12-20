@@ -337,15 +337,15 @@ export function planAnnotationEntities(
     const sign = direction === "left" ? 1 : -1;
     const px = (-dz / L) * sign, pz = (dx / L) * sign;
     const color = "#dc2626";
-    out.push({ kind: "line", x1: sx, z1: sz, x2: ex, z2: ez, stroke: { color, widthPt: 0.35, dash: null } });
+    out.push({ kind: "line", x1: sx, z1: sz, x2: ex, z2: ez, stroke: { color, widthPt: 0.35, dash: null }, subcategory: "Line" });
     const arrow = paperMmToWorldForScale(2.0, viewScale);
     for (const [cx, cz] of [[sx, sz], [ex, ez]] as [number, number][]) {
-      out.push({ kind: "line", x1: cx, z1: cz, x2: cx + px * arrow, z2: cz + pz * arrow, stroke: { color, widthPt: 0.3, dash: null } });
+      out.push({ kind: "line", x1: cx, z1: cz, x2: cx + px * arrow, z2: cz + pz * arrow, stroke: { color, widthPt: 0.3, dash: null }, subcategory: "Head" });
     }
     const off = paperMmToWorldForScale(3, viewScale);
     // The canvas draws the bare label for a plan's own section marker, so the
     // sheet does too: parity means the same text, not a nicer one.
-    out.push({ kind: "text", x: (sx + ex) / 2 + px * off, z: (sz + ez) / 2 + pz * off, text: c.label, anchor: "middle", sizePt: ANNOTATION_TEXT_MM, rotation: 0, color });
+    out.push({ kind: "text", x: (sx + ex) / 2 + px * off, z: (sz + ez) / 2 + pz * off, text: c.label, anchor: "middle", sizePt: ANNOTATION_TEXT_MM, rotation: 0, color, subcategory: "Head" });
   }
 
   for (const t of visible("tags") ? set.tags : []) {
@@ -355,10 +355,10 @@ export function planAnnotationEntities(
       const el = findPlanElement(elements, t.elementId);
       const anchor = el ? elementCentre(el) : null;
       if (anchor) {
-        out.push({ kind: "line", x1: t.x, z1: t.z, x2: anchor.x, z2: anchor.z, stroke: { color, widthPt: 0.25, dash: null } });
+        out.push({ kind: "line", x1: t.x, z1: t.z, x2: anchor.x, z2: anchor.z, stroke: { color, widthPt: 0.25, dash: null }, subcategory: "Leader" });
       }
     }
-    out.push({ kind: "text", x: t.x, z: t.z, text: t.text, anchor: "start", sizePt: ANNOTATION_TEXT_MM, rotation: 0, color });
+    out.push({ kind: "text", x: t.x, z: t.z, text: t.text, anchor: "start", sizePt: ANNOTATION_TEXT_MM, rotation: 0, color, subcategory: "Bubble" });
   }
 
   // EQ display (canvas parity): a chain with eq on shows "EQ" on every
@@ -396,10 +396,10 @@ export function planAnnotationEntities(
     const ends = planDimLineEnds(d, elements, viewScale);
     const { p1, p2 } = planDimPoints(d, elements);
     if (ends) {
-      out.push({ kind: "line", x1: ends.a.x, z1: ends.a.z, x2: ends.b.x, z2: ends.b.z, stroke: { color, widthPt: 0.18, dash } });
+      out.push({ kind: "line", x1: ends.a.x, z1: ends.a.z, x2: ends.b.x, z2: ends.b.z, stroke: { color, widthPt: 0.18, dash }, subcategory: "Line" });
       // Extension lines from the measured points to the dimension line.
-      out.push({ kind: "line", x1: p1.x, z1: p1.z, x2: ends.a.x, z2: ends.a.z, stroke: { color, widthPt: 0.13, dash } });
-      out.push({ kind: "line", x1: p2.x, z1: p2.z, x2: ends.b.x, z2: ends.b.z, stroke: { color, widthPt: 0.13, dash } });
+      out.push({ kind: "line", x1: p1.x, z1: p1.z, x2: ends.a.x, z2: ends.a.z, stroke: { color, widthPt: 0.13, dash }, subcategory: "Line" });
+      out.push({ kind: "line", x1: p2.x, z1: p2.z, x2: ends.b.x, z2: ends.b.z, stroke: { color, widthPt: 0.13, dash }, subcategory: "Line" });
       // Diagonal tick termini, same geometry the canvas draws (2.5 mm
       // paper tick across each end of the dimension line) — a sheet
       // dimension without termini reads as a plain line, not a dimension.
@@ -415,6 +415,7 @@ export function planAnnotationEntities(
               x1: c.x - ux * tick * 0.3 - nx * tick, z1: c.z - uz * tick * 0.3 - nz * tick,
               x2: c.x + ux * tick * 0.3 + nx * tick, z2: c.z + uz * tick * 0.3 + nz * tick,
               stroke: { color, widthPt: 0.22, dash },
+              subcategory: "Line",
             });
           }
         }
@@ -427,11 +428,11 @@ export function planAnnotationEntities(
       // orphan mark, then the user's textOverride, then EQ, then label.
       const text = orphaned ? ORPHAN_DIM_TEXT
         : d.textOverride ?? (d.chainId && eqChains.has(d.chainId) ? "EQ" : (d.label || formatMetres(len)));
-      out.push({ kind: "text", x: mx, z: mz, text, anchor: "middle", sizePt: ANNOTATION_TEXT_MM, rotation: 0, color });
+      out.push({ kind: "text", x: mx, z: mz, text, anchor: "middle", sizePt: ANNOTATION_TEXT_MM, rotation: 0, color, subcategory: "Text" });
     } else {
       // Radial / angular / spot dimensions: the canvas draws the line between
       // the two points and labels it; the sheet draws the same pair.
-      out.push({ kind: "line", x1: p1.x, z1: p1.z, x2: p2.x, z2: p2.z, stroke: { color, widthPt: 0.18, dash } });
+      out.push({ kind: "line", x1: p1.x, z1: p1.z, x2: p2.x, z2: p2.z, stroke: { color, widthPt: 0.18, dash }, subcategory: "Line" });
       const len = Math.hypot(p2.x - p1.x, p2.z - p1.z);
       const liveAng = d.style === "angular" ? planAngularDegrees(d, elements) : null;
       // Radial / diameter / arc recompute from the resolved points, never
@@ -450,7 +451,7 @@ export function planAnnotationEntities(
         : d.style === "diameter" ? (len > 0 || stored != null ? `Ø ${formatMetres(len > 0 ? len * 2 : stored!)}` : ORPHAN_DIM_TEXT)
         : d.style === "arc" ? (len > 0 || stored != null ? `ARC ${formatMetres(len > 0 ? len : stored!)}` : ORPHAN_DIM_TEXT)
         : (d.label || formatMetres(len));
-      out.push({ kind: "text", x: (p1.x + p2.x) / 2, z: (p1.z + p2.z) / 2, text, anchor: "middle", sizePt: ANNOTATION_TEXT_MM, rotation: 0, color });
+      out.push({ kind: "text", x: (p1.x + p2.x) / 2, z: (p1.z + p2.z) / 2, text, anchor: "middle", sizePt: ANNOTATION_TEXT_MM, rotation: 0, color, subcategory: "Text" });
     }
   }
   return out;

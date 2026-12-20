@@ -250,11 +250,33 @@ async function runOnce(): Promise<void> {
     if (svc) (ctx.features as Any).sun = svc;
   });
 
-  // Line weights by element type
-  await safe("line-weights", async () => {
-    const m: Any = await import("./modules/line-weights");
-    const svc = m.setupLineWeights?.();
-    if (svc) (ctx.features as Any).lineWeights = svc;
+  // Object styles / line patterns / line styles / line weights
+  // (Batch 4 Wave 2; the old line-weights table is absorbed into it)
+  await safe("object-styles", async () => {
+    const m: Any = await import("./modules/object-styles");
+    const svc = m.setupObjectStyles?.();
+    if (svc) {
+      (ctx.features as Any).objectStyles = svc;
+      (ctx.features as Any).lineWeights = svc.lineWeights;
+    }
+  });
+
+  // Fill patterns + material library/graphics (Batch 4 Wave 3)
+  await safe("fill-patterns", async () => {
+    const m: Any = await import("./modules/fill-patterns");
+    const svc = m.setupFillPatterns?.();
+    if (svc) (ctx.features as Any).fillPatterns = svc;
+  });
+  await safe("materials", async () => {
+    const m: Any = await import("./modules/materials");
+    const svc = m.setupMaterials?.();
+    if (svc) (ctx.features as Any).materialLibrary = svc;
+  });
+  // Phase graphic overrides (Batch 4 Wave 4)
+  await safe("phase-graphics", async () => {
+    const m: Any = await import("./modules/phases");
+    const svc = m.setupPhaseGraphics?.();
+    if (svc) (ctx.features as Any).phaseGraphics = svc;
   });
 
   // Grid bubbles & level markers in views

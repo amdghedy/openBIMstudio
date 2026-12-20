@@ -90,24 +90,26 @@ const baseVg = (over) => ({
 
   t("the plan generator stamps the override onto the element's own geometry", () => {
     const src = read("src/modules/drawings/plan-generator.ts");
-    assert.ok(/opts\.visibility\?\.style\?\.\(el\)/.test(src), "generator must ask for the element style");
-    assert.ok(/Object\.assign\(segments\[i\], gfx\)/.test(src), "segments carry the override");
-    assert.ok(/Object\.assign\(arcs\[i\], gfx\)/.test(src), "arcs carry the override");
-    assert.ok(/Object\.assign\(fills\[i\], gfx\)/.test(src), "fills carry the override");
+    assert.ok(/opts\.visibility\?\.style\?\.\(owner, item\.subcategory/.test(src), "generator must ask for the part style");
+    assert.ok(/stampRange\(segments, segBefore\)/.test(src), "segments carry the override");
+    assert.ok(/stampRange\(arcs, arcBefore\)/.test(src), "arcs carry the override");
+    assert.ok(/stampRange\(fills, fillBefore\)/.test(src), "fills carry the override");
   });
 
   t("the plan scene paints the override and halftone still wins", () => {
     const src = read("src/modules/views/generators/plan.ts");
-    assert.ok(/style: \(el\) =>/.test(src), "plan passes a style resolver");
-    assert.ok(/seg\.lineColor/.test(src) && /lineWeightToPt\(seg\.lineWeight\)/.test(src), "segments are restyled");
-    assert.ok(/f\.surfaceColor \?\? f\.color/.test(src), "fills take the surface colour");
+    assert.ok(/style: \(el, subcategory\) =>/.test(src), "plan passes a style resolver");
+    assert.ok(/seg\.cutLineColor \?\? seg\.lineColor/.test(src) && /lineWeightToPt\(isCut \? seg\.cutLineWeight \?\? seg\.lineWeight : seg\.lineWeight, def\.scale\)/.test(src), "segments are restyled");
+    // Batch 4 Wave 3: surface colour still wins, over the material
+    // background colour and the heuristic tint.
+    assert.ok(/f\.surfaceColor \?\? f\.backgroundColor \?\? f\.color/.test(src), "fills take the surface colour");
     assert.ok(/seg\.halftone \? HALFTONE_STYLE/.test(src), "a halftoned element stays grey");
   });
 
   t("section and elevation restyle through the shared helper", () => {
     for (const f of ["src/modules/views/generators/section.ts", "src/modules/views/generators/elevation.ts"]) {
       const src = read(f);
-      assert.ok(/applyGraphicOverride/.test(src), `${f} must apply the override`);
+      assert.ok(/restyleGeneratedEntities/.test(src), `${f} must apply the override`);
     }
     const helper = read("src/modules/views/generators/vg-resolve.ts");
     assert.ok(/export function applyGraphicOverride/.test(helper));
@@ -116,10 +118,10 @@ const baseVg = (over) => ({
 
   t("the VG dialog exposes the three controls per category", () => {
     const src = read("src/modules/view-templates/vg-dialog.ts");
-    assert.ok(/data-field="lineColor"/.test(src), "line colour control");
-    assert.ok(/data-field="surfaceColor"/.test(src), "surface colour control");
+    assert.ok(/colourCell\("lineColor"/.test(src), "line colour control");
+    assert.ok(/colourCell\("surfaceColor"/.test(src), "surface colour control");
     assert.ok(/class="vg-weight" data-field="lineWeight"/.test(src), "weight select");
-    assert.ok(/setCategoryOverride\(cat, \{ \[field\]: null \}/.test(src), "a control clears back to the default");
+    assert.ok(/setCategoryOverride\(cat, \{ \[field\]: null \} as any\)/.test(src), "a control clears back to the default");
   });
 
   console.log(`\nvg-graphic-overrides: ${pass} passed, ${fail} failed`);

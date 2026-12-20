@@ -18,7 +18,9 @@
  * - Built-in families keep Rename and Duplicate but Delete is disabled
  *   with a reason: the family store refuses to remove built-ins.
  * - Single-purpose leaves (the built-in 3D / Floor Plan entries, materials,
- *   links, the two built-in schedule entries) get Open only.
+ *   links, the two built-in schedule entries) get Open only; a material's
+ *   Open is the material editor (Wave 3), and the Materials group also
+ *   offers the editor directly.
  * - Root and group nodes get their creation actions: New View / New Sheet /
  *   New Phase / New Material / Save Current View, plus the panel each
  *   group opens, and Expand All where the group has children.
@@ -45,6 +47,7 @@ export type ProjectBrowserMenuActionId =
   | "new-sheet"
   | "new-phase"
   | "new-material"
+  | "edit-materials"
   | "new-set"
   | "create-default-sheets"
   | "create-default-phases"
@@ -206,7 +209,11 @@ export function menuItemsForNode(
       return [item("open-properties", "Open Properties", { icon: "ⓘ" }), EXPAND_ALL];
 
     case "materials":
-      return [item("new-material", "New Material", { icon: "＋" }), EXPAND_ALL];
+      return [
+        item("new-material", "New Material", { icon: "＋" }),
+        item("edit-materials", "Materials…", { icon: "▦" }),
+        EXPAND_ALL,
+      ];
 
     case "groups":
       return [

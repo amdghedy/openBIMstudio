@@ -24,6 +24,8 @@
 import { getComponent } from "../detail-components/types";
 import { markAnnotationsChanged } from "./annotation-store";
 import type { SceneEntity } from "./scene";
+import { findLineStyle, lineWeightPt, patternDash } from "../object-styles/types";
+import { objectStylesStore } from "../object-styles/store";
 
 export interface DetailLineStyle {
   color: string;
@@ -39,6 +41,10 @@ export type DetailItem =
       kind: "line";
       points: Array<[number, number]>;
       style: DetailLineStyle;
+      /** BIM line style id (object-styles registry, Wave 2). When set
+       *  and still known, it wins over the baked style at render, so
+       *  editing the line style restyles every line drawn with it. */
+      lineStyleId?: string;
       createdAt: number;
     }
   | {
@@ -141,14 +147,29 @@ export function moveDetailItem(viewId: string, id: string, dx: number, dz: numbe
  * than vanishing — the record exists and the sheet must not pretend
  * it does not.
  */
-export function detailItemEntities(item: DetailItem): SceneEntity[] {
+export function detailItemEntities(item: DetailItem, viewScale?: number | null): SceneEntity[] {
   if (item.kind === "line") {
     if (item.points.length < 2) return [];
+    // A named line style resolves live (weight by view scale, colour,
+    // pattern); an unknown id falls back to the baked style rather
+    // than vanishing or inventing ink.
+    const named = item.lineStyleId
+      ? findLineStyle(objectStylesStore.getState(), item.lineStyleId)
+      : null;
+    const stroke = named
+      ? {
+        color: named.color,
+        widthPt: lineWeightPt(
+          objectStylesStore.getState().lineWeightTable, named.weight, viewScale,
+        ) ?? item.style.widthPt,
+        dash: patternDash(objectStylesStore.getState(), named.patternId) ?? null,
+      }
+      : { ...item.style };
     return [{
       kind: "polyline",
       points: item.points.map(([x, z]) => [x, z] as [number, number]),
       closed: false,
-      stroke: { ...item.style },
+      stroke,
       source: item.id,
     }];
   }
@@ -196,9 +217,9 @@ export function detailItemEntities(item: DetailItem): SceneEntity[] {
 }
 
 /** Every item bound to a view as scene entities, in creation order. */
-export function detailItemSceneEntities(viewId: string): SceneEntity[] {
+export function detailItemSceneEntities(viewId: string, viewScale?: number | null): SceneEntity[] {
   const out: SceneEntity[] = [];
-  for (const item of getDetailItems(viewId)) out.push(...detailItemEntities(item));
+  for (const item of getDetailItems(viewId)) out.push(...detailItemEntities(item, viewScale));
   return out;
 }
 
