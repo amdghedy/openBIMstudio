@@ -17,7 +17,13 @@ import {
   type ViewTemplateIncludes,
   createDefaultVg,
 } from "./types";
-import { FILTER_ACTIONS, FILTER_OPERATORS, filterAction, patchFilterRule, withFilterAction, type FilterEditField } from "./filter-edit";
+import { filterSummary } from "./filter-edit";
+import {
+  createViewFilter, getViewFilter, listViewFilters,
+} from "../view-filters/view-filters";
+import { openFilterEditor } from "../view-filters/dialog";
+import { openGraphicOverrideDialog } from "./override-fields";
+import { ctx } from "../../core/context";
 import { notify as coreNotify } from "../../core/notify";
 import { viewTemplatesStore } from "./view-templates-store";
 import {
@@ -31,6 +37,12 @@ import {
 } from "./assign";
 import { getView, listViews } from "../views/store";
 import { isCadHotkeyOwnerActive } from "../../core/cad-hotkey-ownership";
+import {
+  allLinePatterns, subcategoriesOf, subcategoryKey,
+} from "../object-styles/types";
+import { objectStylesStore } from "../object-styles/store";
+import { fillPatternsForContext, FILL_PATTERN_NONE } from "../fill-patterns/types";
+import { fillPatternsStore } from "../fill-patterns/store";
 import { promptLine, confirmDialog } from "../../features/form-modal";
 
 type Any = Record<string, any>;
@@ -58,7 +70,9 @@ let editingTemplateId: string | null = null;
 let draftVg: VisibilityGraphicsState = createDefaultVg();
 /** Include groups being edited (template-edit mode only). */
 let draftIncludes: ViewTemplateIncludes | null = null;
-let activeTab: "model" | "annotation" | "filters" | "options" = "model";
+let activeTab: "model" | "annotation" | "filters" | "linked" | "options" = "model";
+/** Categories whose subcategory rows are expanded (Wave 2). */
+const expandedCategories = new Set<string>();
 
 function injectCss(): void {
   if (styleInjected) return;
@@ -74,7 +88,7 @@ function injectCss(): void {
 }
 #obs-vg-dialog-overlay.is-open { display: flex; }
 #obs-vg-dialog {
-  width: min(920px, 96vw); max-height: min(780px, 92vh);
+  width: min(1180px, 98vw); max-height: min(780px, 92vh);
   background: ${TOKENS.SurfaceBrush}; color: ${TOKENS.TextBrush};
   border-radius: 12px; border: 1px solid ${TOKENS.BorderBrush};
   box-shadow: 0 16px 48px rgba(0,0,0,.18), 0 2px 8px rgba(0,0,0,.08);
@@ -174,6 +188,12 @@ function injectCss(): void {
 #obs-vg-dialog .vg-hint {
   font-size: 11px; color: ${TOKENS.TextMutedBrush}; margin-top: 4px;
 }
+#obs-vg-dialog .vg-expand {
+  width: 18px; height: 18px; padding: 0; border: 1px solid ${TOKENS.BorderBrush};
+  border-radius: 4px; background: ${TOKENS.SurfaceBrush}; cursor: pointer;
+  font-size: 10px; line-height: 1; vertical-align: middle;
+}
+#obs-vg-dialog tr.vg-subcat-row td { background: #FAF9F8; }
 #obs-vg-dialog td.vg-dead { opacity: 0.45; }
 #obs-vg-dialog td.vg-dead input, #obs-vg-dialog td.vg-dead select, #obs-vg-dialog td.vg-dead button {
   cursor: not-allowed;
@@ -370,18 +390,57 @@ function weightOptions(cur: number | null | undefined): string {
   return html;
 }
 
+/** Pattern column: blank = object style / band default, else a registry pattern. */
+function patternOptions(cur: string | null | undefined): string {
+  let html = `<option value="" ${!cur ? "selected" : ""}>default</option>`;
+  for (const p of allLinePatterns(objectStylesStore.getState())) {
+    html += `<option value="${escapeHtml(p.id)}" ${cur === p.id ? "selected" : ""}>${escapeHtml(p.name)}</option>`;
+  }
+  return html;
+}
+
+/**
+ * Fill pattern column (Wave 3): blank = material/object-style
+ * default, "none" = no pattern, else a fill-pattern registry id.
+ * Cut fill offers drafting patterns only (Revit's rule); surface
+ * fill offers drafting and model patterns. A stored value the
+ * picker no longer offers (deleted user pattern) stays listed so
+ * the row never silently rewrites it.
+ */
+function fillPatternOptions(
+  cur: string | null | undefined,
+  context: "drafting" | "surface",
+): string {
+  let html = `<option value="" ${!cur ? "selected" : ""}>default</option>`;
+  html += `<option value="${FILL_PATTERN_NONE}" ${cur === FILL_PATTERN_NONE ? "selected" : ""}>None</option>`;
+  const offered = fillPatternsForContext(context, fillPatternsStore.list());
+  for (const p of offered) {
+    html += `<option value="${escapeHtml(p.id)}" ${cur === p.id ? "selected" : ""}>${escapeHtml(p.name)}${p.kind === "model" ? " (model)" : ""}</option>`;
+  }
+  if (cur && cur !== FILL_PATTERN_NONE && !offered.some((p) => p.id === cur)) {
+    html += `<option value="${escapeHtml(cur)}" selected>${escapeHtml(cur)} (missing)</option>`;
+  }
+  return html;
+}
+
 function renderCategoryTable(groups: string[], annotation = false): string {
-  // Annotation rows: only Visibility is read by any renderer today.
-  // Halftone / transparent / colour / weight / cut stay visible but
-  // disabled with the reason on hover, instead of silently doing nothing.
+  // Annotation rows (Batch 4 Wave 1): visibility, halftone, transparent,
+  // line colour, surface colour and weight all restyle annotation ink in
+  // every 2D renderer. Only Cut stays disabled for annotation — a
+  // dimension has no cut plane to meet — labelled, not silently dead.
   // A template-controlled (or, in template-edit mode, not-included) group
   // disables the whole table for the same reason.
+  // Wave 2: categories with symbol sub-parts expand to subcategory
+  // rows (Doors ▸ Panel / Swing / Frame). A subcategory field left at
+  // default inherits the category row; visibility is AND. Pattern and
+  // cut-band columns paint through the same cascade.
   const group: ViewTemplateIncludeGroup = annotation ? "annotationCategories" : "modelCategories";
   const groupOff = groupDisabled(group);
   const dead = annotation
-    ? ' class="vg-dead" title="Not applied to annotation categories yet — only Visibility takes effect"'
+    ? ' class="vg-dead" title="Cut does not apply to annotation categories — annotation has no cut plane"'
     : "";
-  const dis = annotation || groupOff ? " disabled" : "";
+  const dis = groupOff ? " disabled" : "";
+  const cutDis = annotation || groupOff ? " disabled" : "";
   const visDis = groupOff ? " disabled" : "";
   const groupTitle = groupOff ? ` title="${escapeHtml(controlledHint(group))}"` : "";
   const byGroup = new Map<string, typeof STANDARD_CATEGORIES>();
@@ -390,39 +449,68 @@ function renderCategoryTable(groups: string[], annotation = false): string {
     if (!byGroup.has(c.group)) byGroup.set(c.group, []);
     byGroup.get(c.group)!.push(c);
   }
+  const colourCell = (
+    field: string, value: string | null | undefined, fallback: string, title: string, cellDis: string,
+  ) => `<td>
+          <input class="vg-color" type="color" data-field="${field}" value="${value ?? fallback}" title="${title}"${cellDis}/>
+          <button class="vg-clear" type="button" data-clear="${field}" title="Use the view default"${cellDis}>x</button>
+        </td>`;
+  const row = (key: string, labelHtml: string, isSub: boolean): string => {
+    const ov = getCategoryOverride(key);
+    return `<tr data-cat="${key}"${groupTitle}${isSub ? ' class="vg-subcat-row"' : ""}>
+        <td><input class="vg-check" type="checkbox" data-field="visible" ${ov.visible ? "checked" : ""}${visDis}/></td>
+        <td>${labelHtml}</td>
+        <td><input class="vg-check" type="checkbox" data-field="halftone" ${ov.halftone ? "checked" : ""}${dis}/></td>
+        <td title="Draws at 35% opacity in 2D views (stroke and fill)"><input class="vg-check" type="checkbox" data-field="transparent" ${ov.transparent ? "checked" : ""}${dis} title="Draws at 35% opacity in 2D views (stroke and fill)"/></td>
+        ${colourCell("lineColor", ov.lineColor, "#111827", "Projection line colour", dis)}
+        ${colourCell("surfaceColor", ov.surfaceColor, "#e5e7eb", "Surface colour", dis)}
+        <td${dead}><select class="vg-pattern" data-field="surfacePattern" title="${annotation ? "Surface fill does not apply to annotation categories" : "Surface fill pattern (overrides material surface pattern)"}"${cutDis}>${fillPatternOptions(ov.surfacePattern, "surface")}</select></td>
+        <td><select class="vg-weight" data-field="lineWeight" title="Projection line weight"${dis}>${weightOptions(ov.lineWeight)}</select></td>
+        <td><select class="vg-pattern" data-field="linePattern" title="Projection line pattern"${dis}>${patternOptions(ov.linePattern)}</select></td>
+        ${colourCell("cutLineColor", ov.cutLineColor, "#111827", "Cut line colour (default: projection colour)", cutDis)}
+        <td${dead}><select class="vg-weight" data-field="cutLineWeight" title="Cut line weight (default: projection weight)"${cutDis}>${weightOptions(ov.cutLineWeight)}</select></td>
+        <td${dead}><select class="vg-pattern" data-field="cutLinePattern" title="Cut line pattern (default: projection pattern)"${cutDis}>${patternOptions(ov.cutLinePattern)}</select></td>
+        <td${dead}><select class="vg-pattern" data-field="cutPattern" title="${annotation ? "Cut fill does not apply to annotation categories" : "Cut fill pattern (overrides material cut pattern; drafting patterns only)"}"${cutDis}>${fillPatternOptions(ov.cutPattern, "drafting")}</select></td>
+        <td${dead}><select class="vg-cut" data-field="cut" title="${annotation ? "Cut does not apply to annotation categories — annotation has no cut plane" : "What the view does where the cut plane meets this category"}"${cutDis}>${cutOptions(ov.cut)}</select></td>
+      </tr>`;
+  };
   let html = "";
   for (const [group, cats] of byGroup) {
     html += `<div class="vg-group-hdr">${group}</div>`;
-    html += `<table class="vg-table"><thead><tr>
+    html += `<div style="overflow-x:auto"><table class="vg-table"><thead><tr>
       <th style="width:28px">Vis</th>
       <th>Category</th>
-      <th style="width:70px">Halftone</th>
-      <th style="width:80px">Transparent</th>
-      <th style="width:104px">Line colour</th>
-      <th style="width:104px">Surface</th>
-      <th style="width:76px">Weight</th>
-      <th style="width:104px">Cut</th>
+      <th style="width:62px">Halftone</th>
+      <th style="width:74px">Transparent</th>
+      <th style="width:86px">Line colour</th>
+      <th style="width:86px">Surface</th>
+      <th style="width:110px">Surface fill</th>
+      <th style="width:70px">Weight</th>
+      <th style="width:96px">Pattern</th>
+      <th style="width:86px">Cut colour</th>
+      <th style="width:70px">Cut weight</th>
+      <th style="width:96px">Cut pattern</th>
+      <th style="width:110px">Cut fill</th>
+      <th style="width:96px">Cut</th>
     </tr></thead><tbody>`;
     for (const c of cats) {
-      const ov = getCategoryOverride(c.id);
-      html += `<tr data-cat="${c.id}"${groupTitle}>
-        <td><input class="vg-check" type="checkbox" data-field="visible" ${ov.visible ? "checked" : ""}${visDis}/></td>
-        <td>${c.label}</td>
-        <td${dead}><input class="vg-check" type="checkbox" data-field="halftone" ${ov.halftone ? "checked" : ""}${dis}/></td>
-        <td${annotation ? dead : ' title="3D only — 2D transparency not yet rendered"'}><input class="vg-check" type="checkbox" data-field="transparent" ${ov.transparent ? "checked" : ""}${dis}${annotation ? "" : ' title="3D only — 2D transparency not yet rendered"'}/></td>
-        <td${dead}>
-          <input class="vg-color" type="color" data-field="lineColor" value="${ov.lineColor ?? "#111827"}" title="Projection line colour"${dis}/>
-          <button class="vg-clear" type="button" data-clear="lineColor" title="Use the view default"${dis}>x</button>
-        </td>
-        <td${dead}>
-          <input class="vg-color" type="color" data-field="surfaceColor" value="${ov.surfaceColor ?? "#e5e7eb"}" title="Surface colour"${dis}/>
-          <button class="vg-clear" type="button" data-clear="surfaceColor" title="Use the view default"${dis}>x</button>
-        </td>
-        <td${dead}><select class="vg-weight" data-field="lineWeight"${dis}>${weightOptions(ov.lineWeight)}</select></td>
-        <td${dead}><select class="vg-cut" data-field="cut" title="What the view does where the cut plane meets this category"${dis}>${cutOptions(ov.cut)}</select></td>
-      </tr>`;
+      const subs = subcategoriesOf(c.id);
+      const expanded = expandedCategories.has(c.id);
+      const expander = subs.length
+        ? `<button class="vg-expand" type="button" data-expand="${c.id}" title="${expanded ? "Hide" : "Show"} subcategories (${subs.map((x) => x.label).join(", ")})">${expanded ? "▾" : "▸"}</button> `
+        : "";
+      html += row(c.id, `${expander}${c.label}`, false);
+      if (expanded) {
+        for (const sub of subs) {
+          html += row(
+            subcategoryKey(c.id, sub.id),
+            `<span style="padding-inline-start:22px;color:${TOKENS.TextMutedBrush}">${sub.label}</span>`,
+            true,
+          );
+        }
+      }
     }
-    html += `</tbody></table>`;
+    html += `</tbody></table></div>`;
   }
   return html;
 }
@@ -430,37 +518,115 @@ function renderCategoryTable(groups: string[], annotation = false): string {
 function renderFiltersTab(): string {
   const off = groupDisabled("filters");
   const dis = off ? " disabled" : "";
-  const catOpts = (cur: string) =>
-    ["All", ...STANDARD_CATEGORIES.map((c) => c.id)]
-      .map((id) => `<option value="${escapeHtml(id)}" ${id === cur ? "selected" : ""}>${escapeHtml(id)}</option>`)
-      .join("");
-  const rows = (draftVg.filters || [])
-    .map(
-      (f, i) => `<tr data-filter-idx="${i}">
-      <td><input class="vg-check" type="checkbox" data-ffield="enabled" ${f.enabled ? "checked" : ""}${dis}/></td>
-      <td><input data-ffield="name" value="${escapeHtml(f.name)}" style="width:100px"${dis}/></td>
-      <td><select data-ffield="category"${dis}>${catOpts(f.category)}</select></td>
-      <td>
-        <input data-ffield="parameter" value="${escapeHtml(f.parameter)}" placeholder="Parameter" style="width:96px"${dis}/>
-        <select data-ffield="operator"${dis}>${FILTER_OPERATORS.map((o) => `<option value="${o.id}" ${o.id === f.operator ? "selected" : ""}>${o.label}</option>`).join("")}</select>
-        <input data-ffield="value" value="${escapeHtml(String(f.value))}" placeholder="Value" style="width:90px"${dis}/>
+  const applied = draftVg.appliedFilters || [];
+  const rows = applied.map((entry, i) => {
+    const filter = getViewFilter(entry.filterId);
+    const name = filter ? filter.name : `${entry.filterId} (missing)`;
+    const summary = filter
+      ? filterSummary(filter)
+      : "This filter was deleted; the application matches nothing.";
+    const hasOverride = entry.override
+      && Object.keys(entry.override).length > 0;
+    return `<tr data-applied-idx="${i}">
+      <td><input class="vg-check" type="checkbox" data-afield="enabled" ${entry.enabled ? "checked" : ""}${dis} title="Enable this filter in this view"/></td>
+      <td><b>${escapeHtml(name)}</b><div class="vg-hint">${escapeHtml(summary)}</div></td>
+      <td><input class="vg-check" type="checkbox" data-afield="visible" ${entry.visible ? "checked" : ""}${dis} title="Visibility: unchecked hides matching elements"/></td>
+      <td style="white-space:nowrap">
+        <button class="vg-btn" data-fact="up" data-idx="${i}" style="height:26px;padding:0 7px" title="Higher priority (applied later, wins per field)"${dis || i === applied.length - 1 ? " disabled" : ""}>↓</button>
+        <button class="vg-btn" data-fact="down" data-idx="${i}" style="height:26px;padding:0 7px" title="Lower priority"${dis || i === 0 ? " disabled" : ""}>↑</button>
       </td>
-      <td><select data-ffield="action"${dis}>${FILTER_ACTIONS.map((a) => `<option value="${a.id}" ${a.id === filterAction(f) ? "selected" : ""}>${a.label}</option>`).join("")}</select></td>
-      <td><button class="vg-btn" data-act="del-filter" style="height:26px;padding:0 8px"${dis}>\u2715</button></td>
-    </tr>`
-    )
-    .join("");
+      <td style="white-space:nowrap">
+        <button class="vg-btn" data-fact="edit" data-idx="${i}" style="height:26px;padding:0 8px" ${filter ? "" : "disabled"} title="Edit the filter definition (project-wide)">Edit…</button>
+        <button class="vg-btn" data-fact="override" data-idx="${i}" style="height:26px;padding:0 8px"${dis} title="Graphic override for this view only, merged over the filter's own">Override${hasOverride ? " ●" : ""}…</button>
+        <button class="vg-btn" data-fact="remove" data-idx="${i}" style="height:26px;padding:0 8px"${dis} title="Remove from this view (the filter itself stays in the project)">✕</button>
+      </td>
+    </tr>`;
+  }).join("");
+  const unapplied = listViewFilters()
+    .filter((f) => !applied.some((a) => a.filterId === f.id));
+  const addOpts = unapplied.map((f) =>
+    `<option value="${escapeHtml(f.id)}">${escapeHtml(f.name)}</option>`).join("");
   return `
     <div class="vg-toolbar">
-      <button class="vg-btn primary" data-act="add-filter"${dis}>+ Add Filter</button>
-      <button class="vg-btn" data-act="emphasize-doors"${dis} title="Add a filter that draws doors heavier and highlighted instead of dimming the rest of the view">Emphasize Doors</button>
-      <span class="vg-hint">${off ? escapeHtml(controlledHint("filters")) + ". " : ""}Filters run after category visibility. Order = top to bottom. A rule only matches elements that have the named parameter.</span>
+      <button class="vg-btn primary" data-act="new-filter"${dis}>+ New Filter</button>
+      <select id="vg-add-filter-select" ${dis || !unapplied.length ? "disabled" : ""}>
+        ${addOpts || `<option value="">No unapplied filters</option>`}
+      </select>
+      <button class="vg-btn" data-act="add-existing-filter" ${dis || !unapplied.length ? "disabled" : ""}>Add to View</button>
+      <button class="vg-btn" data-act="emphasize-doors"${dis} title="Apply a filter that draws doors heavier and highlighted instead of dimming the rest of the view">Emphasize Doors</button>
     </div>
+    <div class="vg-hint" style="margin-bottom:8px">${off ? escapeHtml(controlledHint("filters")) + ". " : ""}
+      Named filters are reusable across views and templates. They run after category
+      visibility, in list order: a later filter wins per graphic field, and any filter
+      hiding a match hides it. Edit… changes the definition everywhere; Override…
+      changes this view only. Element overrides (select an element, Override Graphics)
+      sit above filters.</div>
     <table class="vg-table">
       <thead><tr>
-        <th style="width:28px">On</th><th>Name</th><th>Category</th><th>Rule</th><th>Action</th><th style="width:40px"></th>
+        <th style="width:28px">On</th><th>Filter</th><th style="width:44px">Vis</th>
+        <th style="width:76px">Priority</th><th style="width:230px"></th>
       </tr></thead>
-      <tbody>${rows || `<tr><td colspan="6" style="color:${TOKENS.TextMutedBrush};padding:16px">No filters defined.</td></tr>`}</tbody>
+      <tbody>${rows || `<tr><td colspan="5" style="color:${TOKENS.TextMutedBrush};padding:16px">No filters applied to this view.</td></tr>`}</tbody>
+    </table>`;
+}
+
+/** Linked models known to the app: IFC fragment models + CAD links. */
+function linkedModelRows(): Array<{ key: string; label: string; kind: string }> {
+  const rows: Array<{ key: string; label: string; kind: string }> = [];
+  try {
+    for (const [modelId, model] of ctx.fragments?.list ?? []) {
+      const m = model as { name?: string; modelName?: string };
+      rows.push({
+        key: String(modelId),
+        label: m.name ?? m.modelName ?? String(modelId),
+        kind: "IFC link",
+      });
+    }
+  } catch { /* fragments not booted */ }
+  try {
+    const cad = (ctx.features as Any).cadLinks as
+      { list?: () => Array<{ id: string; name: string }> } | undefined;
+    for (const link of cad?.list?.() ?? []) {
+      rows.push({ key: `cad:${link.id}`, label: link.name, kind: "CAD link" });
+    }
+  } catch { /* cad links not booted */ }
+  return rows;
+}
+
+function renderLinkedTab(): string {
+  // Linked overrides are view-local (like element overrides): a
+  // template never carries them, so template-edit mode disables the
+  // tab with the reason instead of storing values nothing reads.
+  const off = !!editingTemplateId;
+  const dis = off ? " disabled" : "";
+  const links = linkedModelRows();
+  const rows = links.map((link) => {
+    const ov = draftVg.linkedOverrides?.[link.key] ?? {};
+    const hasOverride = Object.keys(ov).length > 0;
+    return `<tr data-link-key="${escapeHtml(link.key)}">
+      <td><input class="vg-check" type="checkbox" data-lfield="visible" ${ov.visible === false ? "" : "checked"}${dis} title="Show this link in this view"/></td>
+      <td><b>${escapeHtml(link.label)}</b><div class="vg-hint">${escapeHtml(link.kind)} · ${escapeHtml(link.key)}</div></td>
+      <td><input class="vg-check" type="checkbox" data-lfield="halftone" ${ov.halftone ? "checked" : ""}${dis}/></td>
+      <td><input class="vg-check" type="checkbox" data-lfield="transparent" ${ov.transparent ? "checked" : ""}${dis}/></td>
+      <td><button class="vg-btn" data-lact="override" data-key="${escapeHtml(link.key)}" data-label="${escapeHtml(link.label)}" style="height:26px;padding:0 8px"${dis} title="Full graphic override for this link in this view (lines, fill, transparency)">Override${hasOverride ? " ●" : ""}…</button></td>
+    </tr>`;
+  }).join("");
+  return `
+    <div class="vg-hint" style="margin-bottom:8px">${off
+      ? "Linked-model overrides are per view, not per template — open a view's VG to set them. "
+      : ""}
+      Per-link visibility and graphics for this view, above category overrides and
+      below filters and element overrides. IFC links draw in plans with category VG
+      applied; section/elevation do not draw linked fragments yet, so link overrides
+      have nothing to restyle there. CAD links draw in the Plan Workspace only
+      (not on sheets or in PDF), and their override applies there.</div>
+    <table class="vg-table">
+      <thead><tr>
+        <th style="width:28px">Vis</th><th>Linked model</th>
+        <th style="width:62px">Halftone</th><th style="width:74px">Transparent</th>
+        <th style="width:120px"></th>
+      </tr></thead>
+      <tbody>${rows || `<tr><td colspan="5" style="color:${TOKENS.TextMutedBrush};padding:16px">No linked models. Link an IFC model or a CAD drawing and it appears here.</td></tr>`}</tbody>
     </table>`;
 }
 
@@ -545,11 +711,14 @@ function renderBody(): void {
     tabContent =
       `<div class="vg-hint" style="margin-bottom:8px">Visibility is per category. ` +
       `Show Annotations (Options tab) is the master switch: off hides every annotation category, ` +
-      `whatever these rows say. Halftone, colour, weight and cut do not apply to annotation ` +
-      `categories yet, so those columns are disabled.</div>` +
+      `whatever these rows say. Halftone, transparent, colour, weight and pattern restyle the annotation ink; ` +
+      `only the Cut columns do not apply to annotation, so they are disabled. ` +
+      `Expand a category (▸) for its subcategories — a subcategory field left at default inherits the category row.</div>` +
       renderCategoryTable(["Annotation"], true);
   } else if (activeTab === "filters") {
     tabContent = renderFiltersTab();
+  } else if (activeTab === "linked") {
+    tabContent = renderLinkedTab();
   } else {
     tabContent = renderOptionsTab();
   }
@@ -595,6 +764,7 @@ function renderBody(): void {
       <button class="vg-tab ${activeTab === "model" ? "active" : ""}" data-tab="model">Model Categories</button>
       <button class="vg-tab ${activeTab === "annotation" ? "active" : ""}" data-tab="annotation">Annotation</button>
       <button class="vg-tab ${activeTab === "filters" ? "active" : ""}" data-tab="filters">Filters</button>
+      <button class="vg-tab ${activeTab === "linked" ? "active" : ""}" data-tab="linked">Linked Models</button>
       <button class="vg-tab ${activeTab === "options" ? "active" : ""}" data-tab="options">Options</button>
     </div>
     <div class="vg-body">${tabContent}</div>
@@ -626,6 +796,15 @@ function wireEvents(dialog: HTMLElement): void {
     });
   });
 
+  dialog.querySelectorAll("button[data-expand]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const cat = (btn as HTMLElement).dataset.expand!;
+      if (expandedCategories.has(cat)) expandedCategories.delete(cat);
+      else expandedCategories.add(cat);
+      renderBody();
+    });
+  });
+
   dialog.querySelectorAll("tr[data-cat]").forEach((tr) => {
     const cat = (tr as HTMLElement).dataset.cat!;
     tr.querySelectorAll("input.vg-check[data-field]").forEach((inp) => {
@@ -652,7 +831,15 @@ function wireEvents(dialog: HTMLElement): void {
     tr.querySelectorAll("select.vg-weight").forEach((sel) => {
       sel.addEventListener("change", () => {
         const raw = (sel as HTMLSelectElement).value;
-        setCategoryOverride(cat, { lineWeight: raw ? Number(raw) : null } as any);
+        const field = (sel as HTMLSelectElement).dataset.field || "lineWeight";
+        setCategoryOverride(cat, { [field]: raw ? Number(raw) : null } as any);
+      });
+    });
+    tr.querySelectorAll("select.vg-pattern").forEach((sel) => {
+      sel.addEventListener("change", () => {
+        const raw = (sel as HTMLSelectElement).value;
+        const field = (sel as HTMLSelectElement).dataset.field || "linePattern";
+        setCategoryOverride(cat, { [field]: raw || null } as any);
       });
     });
     tr.querySelectorAll("select.vg-cut").forEach((sel) => {
@@ -681,30 +868,100 @@ function wireEvents(dialog: HTMLElement): void {
     });
   });
 
-  dialog.querySelectorAll("tr[data-filter-idx] [data-ffield]").forEach((el) => {
+  dialog.querySelectorAll("tr[data-applied-idx] [data-afield]").forEach((el) => {
     el.addEventListener("change", () => {
-      const tr = (el as HTMLElement).closest("tr[data-filter-idx]") as HTMLElement | null;
+      const tr = (el as HTMLElement).closest("tr[data-applied-idx]") as HTMLElement | null;
       if (!tr) return;
-      const idx = Number(tr.dataset.filterIdx);
-      const cur = draftVg.filters[idx];
-      if (!cur) return;
-      const field = (el as HTMLElement).dataset.ffield!;
-      if (field === "enabled") {
-        draftVg.filters[idx] = { ...cur, enabled: (el as HTMLInputElement).checked };
-      } else {
-        draftVg.filters[idx] = patchFilterRule(cur, field as FilterEditField, (el as HTMLInputElement | HTMLSelectElement).value);
+      const entry = draftVg.appliedFilters[Number(tr.dataset.appliedIdx)];
+      if (!entry) return;
+      const field = (el as HTMLElement).dataset.afield!;
+      if (field === "enabled") entry.enabled = (el as HTMLInputElement).checked;
+      if (field === "visible") entry.visible = (el as HTMLInputElement).checked;
+    });
+  });
+
+  dialog.querySelectorAll("[data-fact]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const act = (btn as HTMLElement).dataset.fact!;
+      const idx = Number((btn as HTMLElement).dataset.idx);
+      const entry = draftVg.appliedFilters[idx];
+      if (!entry) return;
+      if (act === "remove") {
+        draftVg.appliedFilters.splice(idx, 1);
+        renderBody();
+      } else if (act === "up" && idx < draftVg.appliedFilters.length - 1) {
+        // Later in the list = higher priority.
+        [draftVg.appliedFilters[idx], draftVg.appliedFilters[idx + 1]] =
+          [draftVg.appliedFilters[idx + 1], draftVg.appliedFilters[idx]];
+        renderBody();
+      } else if (act === "down" && idx > 0) {
+        [draftVg.appliedFilters[idx], draftVg.appliedFilters[idx - 1]] =
+          [draftVg.appliedFilters[idx - 1], draftVg.appliedFilters[idx]];
+        renderBody();
+      } else if (act === "edit") {
+        openFilterEditor(entry.filterId, { onSaved: () => renderBody() });
+      } else if (act === "override") {
+        const filter = getViewFilter(entry.filterId);
+        openGraphicOverrideDialog({
+          title: `Filter Override — ${filter?.name ?? entry.filterId}`,
+          subtitle: "For this view only, merged over the filter's own override.",
+          initial: entry.override ?? {},
+          onSave: (ov) => {
+            entry.override = Object.keys(ov).length ? ov : null;
+            renderBody();
+          },
+          onReset: () => {
+            entry.override = null;
+            renderBody();
+          },
+        });
       }
     });
   });
 
-  dialog.querySelectorAll("[data-act=del-filter]").forEach((btn) => {
+  dialog.querySelectorAll("tr[data-link-key] [data-lfield]").forEach((el) => {
+    el.addEventListener("change", () => {
+      const tr = (el as HTMLElement).closest("tr[data-link-key]") as HTMLElement | null;
+      if (!tr) return;
+      const key = tr.dataset.linkKey!;
+      const field = (el as HTMLElement).dataset.lfield!;
+      const checked = (el as HTMLInputElement).checked;
+      draftVg.linkedOverrides = { ...(draftVg.linkedOverrides ?? {}) };
+      const ov = { ...(draftVg.linkedOverrides[key] ?? {}) };
+      if (field === "visible") {
+        if (checked) delete ov.visible;
+        else ov.visible = false;
+      } else if (field === "halftone" || field === "transparent") {
+        if (checked) ov[field] = true;
+        else delete ov[field];
+      }
+      if (Object.keys(ov).length) draftVg.linkedOverrides[key] = ov;
+      else delete draftVg.linkedOverrides[key];
+    });
+  });
+
+  dialog.querySelectorAll("[data-lact=override]").forEach((btn) => {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
-      const tr = (btn as HTMLElement).closest("tr[data-filter-idx]");
-      if (!tr) return;
-      const idx = Number((tr as HTMLElement).dataset.filterIdx);
-      draftVg.filters.splice(idx, 1);
-      renderBody();
+      const key = (btn as HTMLElement).dataset.key!;
+      const label = (btn as HTMLElement).dataset.label ?? key;
+      openGraphicOverrideDialog({
+        title: `Linked Model Override — ${label}`,
+        subtitle: "For this view only, above category overrides, below filters and element overrides.",
+        initial: draftVg.linkedOverrides?.[key] ?? {},
+        onSave: (ov) => {
+          draftVg.linkedOverrides = { ...(draftVg.linkedOverrides ?? {}) };
+          if (Object.keys(ov).length) draftVg.linkedOverrides[key] = ov;
+          else delete draftVg.linkedOverrides[key];
+          renderBody();
+        },
+        onReset: () => {
+          draftVg.linkedOverrides = { ...(draftVg.linkedOverrides ?? {}) };
+          delete draftVg.linkedOverrides[key];
+          renderBody();
+        },
+      });
     });
   });
 
@@ -729,9 +986,17 @@ async function handleAction(act: string): Promise<void> {
       // template's values for them instead of showing defaults that the
       // commit would silently discard.
       const tmpl = editingTemplateId ? null : assignedTemplate();
+      // Element/linked overrides are view-local and reset through
+      // their own commands, not by resetting category VG (Wave 4).
+      const keepElement = draftVg.elementOverrides;
+      const keepLinked = draftVg.linkedOverrides;
       draftVg = tmpl
         ? resolveTemplateVg(tmpl, createDefaultVg())
         : createDefaultVg();
+      if (!editingTemplateId) {
+        draftVg.elementOverrides = keepElement ?? {};
+        draftVg.linkedOverrides = keepLinked ?? {};
+      }
       renderBody();
       notify("info", tmpl
         ? `Local groups reset to defaults; groups controlled by “${tmpl.name}” are unchanged`
@@ -872,40 +1137,50 @@ async function handleAction(act: string): Promise<void> {
       break;
     }
     case "emphasize-doors": {
-      // The case the action exists for: lift the doors out of the plan without
-      // halftoning everything around them.
-      const vgTarget = draftVg;
-      if (vgTarget.filters.some((f) => f.name === "Emphasize doors")) {
-        notify("info", "An Emphasize doors filter is already in this view");
+      // The case the preset exists for: lift the doors out of the
+      // plan without halftoning everything around them.
+      if (draftVg.appliedFilters.some(
+        (a) => getViewFilter(a.filterId)?.name === "Emphasize doors",
+      )) {
+        notify("info", "An Emphasize doors filter is already applied to this view");
         break;
       }
-      vgTarget.filters.push(withFilterAction({
-        id: `flt_${Date.now().toString(36)}`,
+      const existing = listViewFilters().find((f) => f.name === "Emphasize doors");
+      const filter = existing ?? createViewFilter({
         name: "Emphasize doors",
-        category: "Doors",
-        parameter: "Category",
-        operator: "exists",
-        value: "",
-        hide: false,
-        enabled: true,
-      }, "emphasize"));
+        categories: ["Doors"],
+        rules: [{ parameter: "Category", operator: "exists", value: "" }],
+        override: { lineWeight: 2.5, lineColor: "#b45309" },
+      });
+      draftVg.appliedFilters.push({
+        filterId: filter.id, enabled: true, visible: true,
+      });
       renderBody();
       break;
     }
-    case "add-filter": {
-      const vgTarget = draftVg;
-      const name = await promptLine("Add filter", "Filter name", "New Filter");
-      if (!name) return;
-      vgTarget.filters.push({
-        id: `flt_${Date.now().toString(36)}`,
-        name: name.trim(),
-        category: "Walls",
-        parameter: "Type Name",
-        operator: "contains",
-        value: "",
-        hide: true,
-        enabled: true,
+    case "new-filter": {
+      openFilterEditor(null, {
+        onSaved: (filter) => {
+          draftVg.appliedFilters.push({
+            filterId: filter.id, enabled: true, visible: true,
+          });
+          renderBody();
+        },
       });
+      break;
+    }
+    case "add-existing-filter": {
+      const select = document.getElementById(
+        "vg-add-filter-select",
+      ) as HTMLSelectElement | null;
+      const filterId = select?.value;
+      if (!filterId) {
+        notify("warning", "No filter selected to add");
+        break;
+      }
+      if (!draftVg.appliedFilters.some((a) => a.filterId === filterId)) {
+        draftVg.appliedFilters.push({ filterId, enabled: true, visible: true });
+      }
       renderBody();
       break;
     }
@@ -971,6 +1246,7 @@ function commitDraft(): boolean {
 export function openVgDialog(opts?: {
   viewId?: string | null;
   templateId?: string | null;
+  tab?: "model" | "annotation" | "filters" | "linked" | "options";
 }): void {
   ensureRoot();
   // The active view is the Views panel's selection or the Floor Plan
@@ -994,7 +1270,11 @@ export function openVgDialog(opts?: {
     draftVg = createDefaultVg();
   }
 
-  activeTab = "model";
+  draftVg.appliedFilters = Array.isArray(draftVg.appliedFilters)
+    ? draftVg.appliedFilters : [];
+  draftVg.elementOverrides = draftVg.elementOverrides ?? {};
+  draftVg.linkedOverrides = draftVg.linkedOverrides ?? {};
+  activeTab = opts?.tab ?? "model";
   renderBody();
   root!.classList.add("is-open");
 }

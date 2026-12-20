@@ -263,6 +263,14 @@ function renderFilters(host: HTMLElement): void {
   const list = listViewFilters();
   if (!list.length) {
     host.innerHTML = `<div style="color:#64748b;text-align:center;padding:30px">No view filters yet. Use "Create Filter" in the View tab to add one.</div>`;
+    const add = document.createElement("button");
+    add.textContent = "+ New Filter";
+    add.style.cssText = btnStyle(true);
+    add.onclick = async () => {
+      const m = await import("../modules/view-filters/dialog");
+      m.openFilterEditor(null, { onSaved: () => openViewToolsManager() });
+    };
+    host.appendChild(add);
     return;
   }
   host.innerHTML = "";
@@ -271,15 +279,23 @@ function renderFilters(host: HTMLElement): void {
     row.style.cssText = "display:flex;align-items:center;gap:10px;padding:10px;border-bottom:1px solid #242734";
     const info = document.createElement("div");
     info.style.flex = "1";
-    const colorChip = `<span style="display:inline-block;width:12px;height:12px;border-radius:2px;background:#${(vf.overrides.projectionColor ?? 0).toString(16).padStart(6, "0")};vertical-align:middle;margin-inline-end:4px"></span>`;
+    const colorChip = `<span style="display:inline-block;width:12px;height:12px;border-radius:2px;background:${vf.override.lineColor ?? "#64748b"};vertical-align:middle;margin-inline-end:4px"></span>`;
     info.innerHTML = `
       <div style="font-weight:600;color:#e8eaf0">${colorChip}${escapeHtml(vf.name)}</div>
       <div style="font-size:11px;color:#94a3b8;margin-top:2px">
         ${vf.id} · categories: ${vf.categories.join(", ") || "(any)"} ·
-        ${vf.rules.length} rule(s)
+        ${vf.rules.length} rule(s) (${vf.ruleLogic.toUpperCase()})
       </div>
     `;
     row.appendChild(info);
+    const edit = document.createElement("button");
+    edit.textContent = "Edit";
+    edit.style.cssText = btnStyle(false);
+    edit.onclick = async () => {
+      const m = await import("../modules/view-filters/dialog");
+      m.openFilterEditor(vf.id, { onSaved: () => openViewToolsManager() });
+    };
+    row.appendChild(edit);
     const del = document.createElement("button");
     del.textContent = "Delete";
     del.style.cssText = btnStyle(true, true);

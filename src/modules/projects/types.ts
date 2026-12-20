@@ -245,6 +245,33 @@ export interface ElementTypeDef {
 }
 
 // ── Materials ─────────────────────────────────────────────────────────────
+/**
+ * One pattern layer of a material's graphics (Batch 4 Wave 3, Revit's
+ * Graphics tab): a fill pattern (registry id, modules/fill-patterns)
+ * plus its colour. Both fields optional and independent: an absent
+ * field inherits the heuristic/default for that layer, an explicit
+ * `pattern: null` means "no pattern" (solid colour / nothing), an
+ * explicit `color: null` means "no colour" (transparent layer).
+ */
+export interface MaterialPatternLayer {
+  pattern?: string | null;
+  color?: string | null;
+}
+
+/**
+ * Material graphics: surface foreground/background and cut
+ * foreground/background, exactly Revit's four layers. All optional;
+ * a material with no graphics defined renders exactly as before
+ * (the name heuristic in drawings/plan-poche), so shipped defaults
+ * are visually identical until the user edits a layer.
+ */
+export interface MaterialGraphics {
+  surfaceForeground?: MaterialPatternLayer;
+  surfaceBackground?: MaterialPatternLayer;
+  cutForeground?: MaterialPatternLayer;
+  cutBackground?: MaterialPatternLayer;
+}
+
 export interface MaterialDef {
   id: string;
   name: string;
@@ -254,6 +281,8 @@ export interface MaterialDef {
   thermalConductivity?: number;
   costPerUnit?: number;
   unit?: string;
+  /** 2D graphics (surface/cut FG/BG pattern + colour). Absent = heuristic. */
+  graphics?: MaterialGraphics;
 }
 
 // ── Sheets / Production documentation ─────────────────────────────────────

@@ -73,6 +73,7 @@ export function resolveTag(
       x1: ax, z1: az,
       x2: tx, z2: tz,
       stroke: { color: TAG_COLOR, widthPt: 0.18, dash: null },
+      subcategory: "Leader",
     });
   }
 
@@ -93,6 +94,7 @@ export function resolveTag(
     ],
     stroke: { color: TAG_COLOR, widthPt: 0.15, dash: null },
     fill: { color: "#ecfdf5", opacity: 0.85 },
+    subcategory: "Bubble",
   });
 
   entities.push({
@@ -103,6 +105,7 @@ export function resolveTag(
     sizePt: 3.0,
     rotation: tag.rotation,
     color: TAG_COLOR,
+    subcategory: "Bubble",
   });
 
   return { entities, text, valid: true };

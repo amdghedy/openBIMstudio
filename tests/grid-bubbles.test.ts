@@ -107,7 +107,11 @@ test("the plan generator draws a bubble text per visible grid end", () => {
 
 test("the scene mapping puts the ring and its label on the annotation layer", () => {
   const map = read("src/modules/views/generators/plan.ts");
-  assert.match(map, /const layer = t\.bubble \? scene\.layers\.annotation : scene\.layers\.symbols;/);
+  // Batch 4 Wave 1: grid heads collect, restyle by the Grids VG row,
+  // then land on the annotation layer.
+  assert.match(map, /const layer = t\.kind === "grid" \? gridHeadEntities/);
+  assert.match(map, /applyAnnotationCategoryGraphics\(gridHeadEntities, vg, "Grids"\)/);
+  assert.match(map, /scene\.layers\.annotation\.push\(e\)/);
   assert.match(map, /r: paperToWorld\(t\.bubbleRadiusMm \?\? GRID_BUBBLE_RADIUS_MM, Math\.max\(1, def\.scale\)\)/);
   assert.ok(!/layers\.cut\.push\(\{\s*kind: "circle"/.test(map), "grid ring drawn as model geometry");
 });

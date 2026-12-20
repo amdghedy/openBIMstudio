@@ -8,7 +8,9 @@ import { phasesStore, type PhaseAssignment } from "../phases/phases";
 import { designOptionsStore } from "../design-options/design-options";
 import { toVgCategory } from "../view-templates/category-map";
 import { resolveFilterEffects } from "../view-templates/vg-apply";
-import type { ViewFilterRule } from "../view-templates/types";
+import type {
+  AppliedViewFilter, GraphicOverride, ViewFilterRule,
+} from "../view-templates/types";
 
 // legacy module-local state (formerly on window)
 // eslint-disable-next-line no-unused-vars
@@ -41,6 +43,8 @@ class VisibilityFilter {
   private tempIsolated: Set<string> | null = null; // null = no isolate
   private categoryOverrides = new Map<string, CategoryOverride>();
   private filterRules: ViewFilterRule[] = [];
+  private appliedFilters: AppliedViewFilter[] = [];
+  private elementOverrides: Record<string, GraphicOverride> = {};
   private listeners = new Set<Listener>();
 
   onChange(cb: Listener): () => void {
@@ -122,7 +126,26 @@ class VisibilityFilter {
     this.emit();
   }
   getFilterRules(): ViewFilterRule[] { return [...this.filterRules]; }
-  hasFilterRules(): boolean { return this.filterRules.length > 0; }
+  hasFilterRules(): boolean {
+    return this.filterRules.length > 0 || this.appliedFilters.length > 0;
+  }
+
+  /** Named filters applied to the active view (Wave 4), priority order. */
+  setAppliedFilters(applied: AppliedViewFilter[] | null | undefined): void {
+    this.appliedFilters = Array.isArray(applied)
+      ? applied.filter((a) => a && a.enabled !== false) : [];
+    this.emit();
+  }
+  getAppliedFilters(): AppliedViewFilter[] { return [...this.appliedFilters]; }
+
+  /** Per-element overrides of the active view (Wave 4). */
+  setElementOverrides(
+    overrides: Record<string, GraphicOverride> | null | undefined,
+  ): void {
+    this.elementOverrides = overrides && typeof overrides === "object"
+      ? { ...overrides } : {};
+    this.emit();
+  }
 
   clearCategoryOverrides(): void {
     this.categoryOverrides.clear();
@@ -144,8 +167,13 @@ class VisibilityFilter {
       if (!cat.visible) return false;
     }
 
-    // View-filter rules (hide)
-    if (this.filterRules.length && resolveFilterEffects(el, this.filterRules).hide) return false;
+    // View filters (legacy rules + named applications, hide)
+    if (this.hasFilterRules()
+      && resolveFilterEffects(el, this.filterRules, this.appliedFilters).hide) {
+      return false;
+    }
+    // Element override hide (top of the cascade)
+    if (this.elementOverrides[el.id]?.visible === false) return false;
 
     // Phasing
     const phaseAssign: PhaseAssignment = {
@@ -177,17 +205,33 @@ class VisibilityFilter {
       ? this.getCategoryOverride(el.category)
       : { visible: true, halftone: false, transparent: false };
 
-    const fx = this.filterRules.length ? resolveFilterEffects(el, this.filterRules) : { hide: false, halftone: false, transparent: false };
+    const fx = this.hasFilterRules()
+      ? resolveFilterEffects(el, this.filterRules, this.appliedFilters)
+      : null;
+    const elementOv = this.elementOverrides[el.id];
+    // Tri-state cascade above the category row, as in 2D: a defined
+    // filter/element value replaces the base instead of OR-ing.
+    let halftone = cat.halftone || phase.role === "existing";
+    let transparent = cat.transparent;
+    let transparency: number | null = null;
+    for (const layer of [fx?.override, elementOv]) {
+      if (!layer) continue;
+      if (layer.halftone !== undefined) halftone = layer.halftone;
+      if (layer.transparent !== undefined) transparent = layer.transparent;
+      if (layer.transparency !== undefined) transparency = layer.transparency;
+    }
     let opacity = phase.opacity;
-    if (cat.halftone || fx.halftone) opacity = Math.min(opacity, 0.4);
-    if (cat.transparent || fx.transparent) opacity = Math.min(opacity, 0.3);
-
-    return {
-      opacity,
-      dashed: phase.dashed,
-      halftone: cat.halftone || fx.halftone || phase.role === "existing",
-      role: phase.role,
-    };
+    if (halftone) opacity = Math.min(opacity, 0.4);
+    if (transparent) opacity = Math.min(opacity, 0.3);
+    if (transparency != null) {
+      opacity = Math.min(opacity, 1 - Math.min(100, Math.max(0, transparency)) / 100);
+    }
+    const dashed = elementOv?.linePattern
+      ? elementOv.linePattern !== "solid"
+      : fx?.override?.linePattern
+        ? fx.override.linePattern !== "solid"
+        : phase.dashed;
+    return { opacity, dashed, halftone, role: phase.role };
   }
 
   /** Filter a list of elements down to those visible. */

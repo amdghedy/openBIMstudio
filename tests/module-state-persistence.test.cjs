@@ -41,13 +41,19 @@ t("edits flag the project dirty through the change event", () => {
   vf.addFilterToView("v1", f.id);
   kn.loadKeynoteFile("05 10 00.A\tSteel beam\n");
   kn.assignKeynote({ elementId: "e1", viewId: null, code: "05 10 00.A", offsetMm: [10, 20], leader: true });
-  assert.ok(events.length >= 5 && events.every((e) => e === ms.MODULE_STATE_CHANGED_EVENT));
+  // Wave 4: creating a named filter also broadcasts obs:vg-changed
+  // so views applying it repaint; every edit still flags dirty.
+  assert.ok(events.filter((e) => e === ms.MODULE_STATE_CHANGED_EVENT).length >= 5);
+  assert.ok(events.every((e) => e === ms.MODULE_STATE_CHANGED_EVENT || e === "obs:vg-changed"));
 });
 
 let snap;
 t("serialize captures every module that has data", () => {
   snap = JSON.parse(JSON.stringify(ms.serializeModuleState()));
-  assert.deepStrictEqual(Object.keys(snap).sort(), ["keynotes", "modelGroups", "phases", "refPlanes", "scopeBoxes", "viewFilters"]);
+  // Batch 4 Wave 3: the material library always serializes (seeded
+  // defaults included) so material graphics travel with the document;
+  // fillPatterns stays absent while no user pattern exists.
+  assert.deepStrictEqual(Object.keys(snap).sort(), ["keynotes", "materials", "modelGroups", "phases", "refPlanes", "scopeBoxes", "viewFilters"]);
 });
 
 t("reset empties every store, restore brings identical state back", () => {

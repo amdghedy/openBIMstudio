@@ -128,7 +128,16 @@ export function mergePlanExtras(plan: PlanView, extras: PlanExtras, scale: numbe
         arcs.push({ cx: e.cx, cz: e.cz, r: e.r, start: e.a0, end: e.a1, kind: "fitting" });
         consider(e.cx - e.r, e.cz - e.r); consider(e.cx + e.r, e.cz + e.r);
       } else if (e.kind === "hatch") {
-        fills.push({ points: [...e.polygon], color: e.color, pattern: e.pattern });
+        fills.push({
+          points: [...e.polygon], color: e.backgroundColor ?? e.color,
+          pattern: e.pattern === "none" ? null : e.pattern,
+          patternColor: e.color,
+          ...(e.backgroundPattern !== undefined
+            ? { backgroundPattern: e.backgroundPattern } : {}),
+          ...(e.backgroundColor !== undefined
+            ? { backgroundColor: e.backgroundColor } : {}),
+          ...(e.fromMaterial ? { fromMaterial: true } : {}),
+        });
         for (const [x, z] of e.polygon) consider(x, z);
       } else if (e.kind === "text") {
         texts.push({

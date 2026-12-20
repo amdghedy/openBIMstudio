@@ -11,6 +11,8 @@
  */
 
 import { getPattern } from "../detail-patterns/hatch-patterns";
+import { generateFillPatternGeometry } from "../fill-patterns/types";
+import { fillPatternsStore } from "../fill-patterns/store";
 import {
   clipLinesToPolygon, polygonBBox, pointInPolygon,
   translatePolygon, type PolyPt, type Segment2D,
@@ -206,6 +208,47 @@ export function regionsToEntities(viewId: string, unitPerMm = 1): RegionEntity[]
     } else {
       const pat = getPattern(r.pattern ?? "ANSI31");
       if (r.background) entity.fillColor = r.background;
+      if (!pat && r.pattern) {
+        // Unified registry (Wave 3): tile and user fill patterns fill
+        // regions too, not only the detail library. Drafting patterns
+        // are paper-true via unitPerMm; patternScale/rotation apply
+        // about the region centroid.
+        const viewScale = Math.max(1, unitPerMm * 1000);
+        const scaleF = Math.max(0.1, r.patternScale ?? 1);
+        const rot = ((r.patternRotation ?? 0) * Math.PI) / 180;
+        const cx = r.boundary.reduce((a, q) => a + q[0], 0) / r.boundary.length;
+        const cy = r.boundary.reduce((a, q) => a + q[1], 0) / r.boundary.length;
+        // Generate over an expanded boundary so shrinking the pattern
+        // (scaleF < 1) still covers the region after the transform.
+        const grow = Math.max(1, 1 / scaleF) * 1.5;
+        const genPoly = r.boundary.map(([x, y]) => [
+          cx + (x - cx) * grow, cy + (y - cy) * grow,
+        ] as [number, number]);
+        const geo = generateFillPatternGeometry(
+          r.pattern, genPoly, viewScale, fillPatternsStore.list(),
+        );
+        const xf = (x: number, y: number): [number, number] => {
+          const dx = (x - cx) * scaleF, dy = (y - cy) * scaleF;
+          return [
+            cx + dx * Math.cos(rot) - dy * Math.sin(rot),
+            cy + dx * Math.sin(rot) + dy * Math.cos(rot),
+          ];
+        };
+        const lines: Segment2D[] = geo.lines.map((l) => {
+          const [x1, y1] = xf(l.x0, l.y0);
+          const [x2, y2] = xf(l.x1, l.y1);
+          return { x1, y1, x2, y2 };
+        });
+        for (const dot of geo.dots) {
+          const [x, y] = xf(dot.x, dot.y);
+          const rr = dot.radius * scaleF;
+          lines.push({ x1: x - rr, y1: y, x2: x + rr, y2: y });
+          lines.push({ x1: x, y1: y - rr, x2: x, y2: y + rr });
+        }
+        if (lines.length <= MAX_PATTERN_LINES) {
+          entity.patternLines = clipLinesToPolygon(lines, poly);
+        }
+      }
       if (pat) {
         // Pattern generators work in paper millimetres (spacing 3 = 3 mm at 1:1).
         // Scale the boundary into that frame, generate, then map back.

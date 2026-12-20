@@ -265,7 +265,9 @@ const stubPlugin = (map) => ({ name: "stubs", setup(b) {
   });
   t("PW paints colour fills translucent, outside the poché gate", () => {
     const pw = read("src/features/plan-view-panel.ts");
-    assert.ok(pw.includes('poly.setAttribute("fill-opacity", String(f.opacity))'), "fill-opacity painted");
+    // Batch 4 Wave 1: opacity is min(f.opacity, halftone/transparent fade).
+    assert.ok(pw.includes('poly.setAttribute("fill-opacity", String(Math.min('), "fill-opacity painted");
+    assert.ok(pw.includes("f.halftone || f.transparent ? VG_TRANSPARENT_OPACITY : 1"), "VG fade caps colour-fill opacity");
     assert.ok(pw.includes('data-obs-color-fill'), "colour fills identifiable");
     const colorBlock = pw.slice(pw.indexOf("Colour fill (Batch 3 Wave 3)"), pw.indexOf("Wall poché (Revit cut-fill)"));
     assert.ok(!colorBlock.includes("getPlanOptions().poche"), "colour fill not gated by poché");

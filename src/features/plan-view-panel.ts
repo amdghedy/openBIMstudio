@@ -143,7 +143,12 @@ import {
 import { getPattern } from "../modules/detail-patterns/hatch-patterns";
 import { isViewOnly } from "../modules/collaboration/share-session";
 import { viewTemplatesStore } from "../modules/view-templates/view-templates-store";
-import { annotationCategoryVisible, lineWeightToPt, resolveElementVisibility } from "../modules/view-templates/vg-apply";
+import { annotationCategoryGraphics, annotationCategoryVisible, lineWeightToPt, resolveElementVisibility, resolveFragmentVisibility, VG_TRANSPARENT_OPACITY } from "../modules/view-templates/vg-apply";
+import { patternDash } from "../modules/object-styles/types";
+import { objectStylesStore } from "../modules/object-styles/store";
+import { generateFillPatternGeometry } from "../modules/fill-patterns/types";
+import { fillPatternsStore } from "../modules/fill-patterns/store";
+import { clipLinesToPolygon } from "../modules/filled-regions/polygon";
 import { setActiveViewIdForDialogs } from "../modules/view-templates/active-view";
 import {
   keynoteAnchorFromElements, keynoteTagGeometry, keynoteTagsFromAssignments,
@@ -406,9 +411,8 @@ function annoViewId(): string {
 /**
  * This plan view's effective VG (template + local overrides, with the
  * ViewDef's templateId as fallback for an unbound view) — the same
- * resolution the sheet and Views panel use, so an annotation category
- * hidden there is hidden here. Model categories are NOT gated in the
- * workspace yet (separate gap); this answers annotation categories only.
+ * resolution the sheet and Views panel use, so a category (model or
+ * annotation) hidden there is hidden here (Batch 4 Wave 1).
  */
 function planVgFor(viewId: string): VisibilityGraphicsState {
   let templateId: string | null = null;
@@ -425,48 +429,69 @@ function planVgFor(viewId: string): VisibilityGraphicsState {
  * ladder's default) is the cut width, heavier pens climb from there — clamped
  * to 0.5-2.5x so an override stays a line, not a bar.
  */
-const VG_DEFAULT_WEIGHT_PT = lineWeightToPt(3) ?? 0.18;
 function vgWeightWidth(weight: number | null | undefined): number | null {
-  const pt = lineWeightToPt(weight);
+  // Screen ratio derived from the same line-weight-by-scale table the
+  // scene path prints from (Batch 4 Wave 2), at this view's scale:
+  // weight 3 is the cut width, heavier pens climb from there, clamped
+  // to 0.5-2.5x so an override stays a line, not a bar. The canvas
+  // itself is screen-space, so the ratio — not the paper width — is
+  // what transfers; editing the table still moves the canvas.
+  const pt = lineWeightToPt(weight, planViewScale);
   if (pt === null) return null;
-  const ratio = Math.min(2.5, Math.max(0.5, pt / VG_DEFAULT_WEIGHT_PT));
+  const base = lineWeightToPt(3, planViewScale) ?? 0.18;
+  const ratio = Math.min(2.5, Math.max(0.5, pt / base));
   return STYLE.cut.width * ratio;
 }
 
 /**
  * This view's Visibility/Graphics as the plan generator wants it, so the live
- * canvas paints what the sheet and the Views panel paint: category line colour
- * and weight, a filter's emphasize override, and halftone.
- *
- * Category visibility is deliberately NOT gated here yet — the canvas hides
- * annotation categories and leaves model categories alone (a separate,
- * documented gap), and turning gating on inside a restyle change would make
- * elements vanish as a side effect. isVisible therefore answers true.
+ * canvas paints what the sheet and the Views panel paint (Batch 4 Wave 1):
+ * model-category visibility gating (including showModel, phase/design-option
+ * and filter hides), cut-vs-projection, halftone, category line/surface
+ * colour and weight, transparency, and a filter's emphasize override — the
+ * same resolveElementVisibility answer generators/plan.ts uses.
  */
 function planVgVisibility(viewId: string) {
   const vg = planVgFor(viewId);
   const cache = new Map<string, ReturnType<typeof resolveElementVisibility>>();
-  const resolve = (el: any) => {
-    let r = cache.get(el.id);
+  const resolve = (el: any, subcategory?: string | null) => {
+    const key = subcategory ? `${el.id}|${subcategory}` : el.id;
+    let r = cache.get(key);
     if (!r) {
       r = resolveElementVisibility(el, vg, {
         phaseVisible: (a) => phasesStore.isVisible(a),
         designOptionVisible: (id) => designOptionsStore.isVisible(id),
-      });
-      cache.set(el.id, r);
+      }, subcategory);
+      cache.set(key, r);
     }
     return r;
   };
   return {
-    isVisible: () => true,
+    isVisible: (el: any) => resolve(el).visible,
     halftone: (el: any) => resolve(el).halftone,
-    style: (el: any) => {
-      const r = resolve(el);
-      const out = r.lineColor || r.surfaceColor || r.lineWeight != null
-        ? { lineColor: r.lineColor ?? null, surfaceColor: r.surfaceColor ?? null, lineWeight: r.lineWeight ?? null }
-        : null;
-      return out;
+    cut: (el: any) => resolve(el).cut !== "projection",
+    // Same cascade stamp generators/plan.ts passes (Wave 2): object
+    // style < VG < subcategory < filter, cut and projection fields.
+    style: (el: any, subcategory?: string | null) => {
+      const r = resolve(el, subcategory);
+      return {
+        lineColor: r.lineColor ?? null, surfaceColor: r.surfaceColor ?? null,
+        lineWeight: r.lineWeight ?? null, linePattern: r.linePattern ?? null,
+        cutLineColor: r.cutLineColor ?? null, cutLineWeight: r.cutLineWeight ?? null,
+        cutLinePattern: r.cutLinePattern ?? null,
+        surfacePattern: r.surfacePattern ?? null,
+        cutPattern: r.cutPattern ?? null,
+        objectSurfacePattern: r.objectSurfacePattern ?? null,
+        objectCutPattern: r.objectCutPattern ?? null,
+        transparent: !!r.transparent, halftone: r.halftone,
+        ...(r.opacity !== undefined ? { opacity: r.opacity } : {}),
+      };
     },
+    partVisible: (el: any, subcategory: string | null) => resolve(el, subcategory).visible,
+    // Linked fragments (Wave 4): same category VG + per-link
+    // override the sheet path resolves.
+    fragment: ({ modelId, itemId, category }: any) =>
+      resolveFragmentVisibility(vg, modelId, itemId, category),
   };
 }
 /** View id the live crop was last synced from the store for (level switches only). */
@@ -811,7 +836,11 @@ function renderPlanViewProperties() {
   row("Detail Level", select([["Coarse","Coarse"],["Medium","Medium"],["Fine","Fine"]], planDetailLevel, v=>{ if(setPlanDetailLevel(v as "Coarse" | "Medium" | "Fine")){ if(currentPlan) renderPlan(currentPlan); } else renderPlanViewProperties(); }));
 
   section("Graphics");
-  row("Display Model", check(planDisplayModel, v=>{planDisplayModel=v; if(currentPlan) renderPlan(currentPlan);}));
+  // Display Model is a workspace display preference only: it hides the
+  // model on this canvas without touching the view, its VG or any sheet
+  // (VG Show Model is the per-view switch). Labelled via title so the
+  // two are never confused.
+  row("Display Model", (()=>{ const c=check(planDisplayModel, v=>{planDisplayModel=v; if(currentPlan) renderPlan(currentPlan);}); c.title="Workspace display preference only — hides the model on this canvas; does not change the view or sheets (use VG Show Model for that)"; return c; })());
   row("Wall Poché", check(getPlanOptions().poche, v=>{ setPlanOption("poche", v); void refreshViews(); }));
   // Colour scheme is per-view (Batch 3 Wave 3): this select writes the
   // plan view's own colorScheme — a scheme, explicit None (off for
@@ -862,6 +891,32 @@ function renderPlanViewProperties() {
   const note=document.createElement("div"); note.style.cssText="padding:10px;color:#6b7280;line-height:1.45"; note.textContent="BIM-style view properties: selection stays model-specific, dimensions and annotations are view-specific, and the active plan keeps its level/cut/graphics state."; planPropsBody.appendChild(note);
 }
 
+/**
+ * "Override Graphics in View" for the plan selection (Wave 4): the
+ * per-element override editor, writing this plan view's local VG.
+ * The obs:vg-changed broadcast regenerates the plan and sheets.
+ */
+function appendElementOverrideButton(elementIds: string[]): void {
+  const wrap = document.createElement("div");
+  wrap.style.cssText = "padding:10px 12px;border-top:1px solid #e5e7eb";
+  const btn = document.createElement("button");
+  btn.textContent = "Override Graphics in View…";
+  btn.title = "Per-element graphic override for this view only (above filters and category overrides)";
+  btn.style.cssText = "width:100%;padding:7px 10px;border-radius:6px;border:1px solid #bfdbfe;background:#eff6ff;color:#1e3a8a;cursor:pointer;font:600 12px system-ui";
+  btn.onclick = async () => {
+    const m = await import("../modules/view-templates/element-override-dialog");
+    m.openElementOverrideDialog({
+      viewId: annoViewId(),
+      elementIds,
+      elementLabel: elementIds.length === 1
+        ? (obsPlanSelectedEl?.name ?? elementIds[0])
+        : `${elementIds.length} elements`,
+    });
+  };
+  wrap.appendChild(btn);
+  planPropsBody.appendChild(wrap);
+}
+
 function renderPlanProperties() {
   planPropsBody.innerHTML = "";
   let typeKey = planLinearType as string;
@@ -882,6 +937,7 @@ function renderPlanProperties() {
     info.style.cssText = "padding:12px;color:#374151;line-height:1.5";
     info.innerHTML = `<b>Multiple selection</b><br>Ctrl + Left Click adds/removes elements.<br><span style="color:#6b7280">Use Properties after reducing to one element for instance parameters.</span>`;
     planPropsBody.appendChild(info);
+    appendElementOverrideButton([...planSelectedIds]);
     return;
   }
   if (sel) {
@@ -986,6 +1042,7 @@ function renderPlanProperties() {
       planPropsBody.appendChild(row);
     }
   }
+  if (el) appendElementOverrideButton([el.id]);
 }
 
 async function applyPlanField(field: PropertyField, raw: string, el: any, typeKey: string) {
@@ -3412,6 +3469,82 @@ function renderPlan(plan: PlanView) {
   setActiveViewIdForDialogs(vgViewId);
   const vg = planVgFor(vgViewId);
   const catVis = (cat: string) => annotationCategoryVisible(vg, cat);
+  // Detail level paints from the view's VG directly (Batch 4 Wave 1):
+  // planDetailLevel is only the properties-panel mirror, adopted on level
+  // switch / VG change — reading vg here means a VG-dialog edit paints on
+  // the next render even if the mirror has not been re-adopted yet.
+  const vgDetailWeight = vg.detailLevel === "coarse" ? 0.8
+    : vg.detailLevel === "fine" ? 1.15 : 1;
+
+  // Annotation category graphics (Batch 4 Wave 1): restyle the SVG nodes
+  // a category's paint loop just appended, by its VG row — halftone
+  // (grey, thinner), transparent (35% opacity), line colour, surface
+  // colour (non-text fills), line weight (relative pen scale, clamped
+  // like vgWeightWidth). No graphic override = nodes untouched, exactly
+  // as before. Selection ink (blue/amber) is never recoloured: picking
+  // feedback must stay readable whatever the view's VG says.
+  const annoMark = (parent: Element): number => parent.childNodes.length;
+  const applyAnnoGraphics = (parent: Element, start: number, cat: string, subcategory?: string): void => {
+    const gfx = annotationCategoryGraphics(vg, cat, subcategory);
+    if (!gfx) return;
+    const pt = lineWeightToPt(gfx.lineWeight, planViewScale);
+    const pattern = gfx.halftone ? undefined
+      : patternDash(objectStylesStore.getState(), gfx.linePattern);
+    const widthFactor = gfx.halftone ? 0.75
+      : pt !== null ? Math.min(2.5, Math.max(0.5, pt / 0.25)) : 1;
+    const ink = gfx.halftone ? "#9ca3af" : gfx.lineColor;
+    const fade = (el: Element, attr: string): void => {
+      const cur = Number(el.getAttribute(attr));
+      const base = Number.isFinite(cur) && el.hasAttribute(attr) ? cur : 1;
+      el.setAttribute(attr, String(Math.min(
+        base, VG_TRANSPARENT_OPACITY, gfx.opacity ?? 1,
+      )));
+    };
+    const restyle = (node: Node): void => {
+      if (node.nodeType !== 1) return;
+      const el = node as Element;
+      const stroke = el.getAttribute("stroke");
+      const fill = el.getAttribute("fill");
+      const selectionInk = stroke === "#2563eb" || stroke === "#f59e0b"
+        || fill === "#2563eb" || fill === "#f59e0b";
+      if (!selectionInk) {
+        if (stroke && stroke !== "none" && stroke !== "transparent") {
+          if (ink) el.setAttribute("stroke", ink);
+          const w = Number(el.getAttribute("stroke-width"));
+          if (widthFactor !== 1 && Number.isFinite(w) && w > 0) {
+            el.setAttribute("stroke-width", String(w * widthFactor));
+          }
+          if (pattern !== undefined) {
+            if (pattern) {
+              el.setAttribute("stroke-dasharray",
+                pattern.map((n) => n * 8 * (zoomedW / 1200)).join(" "));
+            } else {
+              el.removeAttribute("stroke-dasharray");
+            }
+          }
+          if (gfx.transparent || gfx.opacity != null) fade(el, "stroke-opacity");
+        }
+        if (fill && fill !== "none" && fill !== "transparent") {
+          if (el.tagName.toLowerCase() === "text") {
+            if (ink) el.setAttribute("fill", ink);
+            // Text fades only under Transparent; halftone greys it, as in
+            // the scene path (halftoneEntities keeps text opacity).
+            if (gfx.transparent || gfx.opacity != null) fade(el, "fill-opacity");
+          } else {
+            if (gfx.surfaceColor && !gfx.halftone) {
+              el.setAttribute("fill", gfx.surfaceColor);
+            }
+            // Fills fade under halftone or transparent (scene parity).
+            if (gfx.transparent || gfx.halftone || gfx.opacity != null) fade(el, "fill-opacity");
+          }
+        }
+      }
+      for (const child of Array.from(el.childNodes)) restyle(child);
+    };
+    for (let i = start; i < parent.childNodes.length; i++) {
+      restyle(parent.childNodes[i]);
+    }
+  };
 
   let b = plan.bounds;
   // Empty model: show a usable paper area
@@ -3421,7 +3554,22 @@ function renderPlan(plan: PlanView) {
   // Linked drawing (true world coordinates) extends the visible area, like BIM authoring convention.
   const cadApi: any = (ctx.features as any).cadLinks;
   const planElev = (plan as any).level?.elevation ?? (plan as any).elevation;
-  const cadBounds = cadApi?.getPlanBounds?.(typeof planElev === "number" ? planElev : undefined);
+  // Linked-model VG (Wave 4): a CAD link hidden in this view neither
+  // draws nor extends the fit bounds.
+  const cadLinkOv = (id: string) => vg.linkedOverrides?.[`cad:${id}`];
+  const cadItems: any[] = cadApi
+    ? cadApi.getPlanItems(typeof planElev === "number" ? planElev : undefined)
+      .filter((it: any) => cadLinkOv(it.link.id)?.visible !== false)
+    : [];
+  let cadBounds: { minX: number; minZ: number; maxX: number; maxZ: number } | null = null;
+  for (const it of cadItems) {
+    const cb = it.geo.bounds;
+    if (!cb) continue;
+    cadBounds = cadBounds
+      ? { minX: Math.min(cadBounds.minX, cb.minX), minZ: Math.min(cadBounds.minZ, cb.minZ),
+          maxX: Math.max(cadBounds.maxX, cb.maxX), maxZ: Math.max(cadBounds.maxZ, cb.maxZ) }
+      : { ...cb };
+  }
   if (cadBounds) {
     const empty = !isFinite(plan.bounds.minX) || plan.bounds.maxX - plan.bounds.minX < 0.1;
     b = empty ? { ...cadBounds } : {
@@ -3484,7 +3632,19 @@ function renderPlan(plan: PlanView) {
     cg.setAttribute("data-obs-cad-link", "1");
     cg.setAttribute("pointer-events", "none");
     const lw = Math.max(zoomedW / 1500, 0.002);
-    for (const it of cadApi.getPlanItems(typeof planElev === "number" ? planElev : undefined)) {
+    for (const it of cadItems) {
+      // Per-link override (Wave 4): halftone greys the link ink,
+      // line colour replaces it, transparency fades it. CAD links
+      // draw only here, so this is where their VG applies.
+      const lov = cadLinkOv(it.link.id);
+      const linkOpacity = Math.min(
+        cadUnderlayOpacity,
+        lov?.transparent ? VG_TRANSPARENT_OPACITY : 1,
+        lov?.transparency != null ? 1 - lov.transparency / 100 : 1,
+      );
+      const linkStroke = (rgb: number): string => lov?.halftone
+        ? "#9ca3af"
+        : lov?.lineColor ?? ("#" + rgb.toString(16).padStart(6, "0"));
       for (const grp of it.geo.groups) {
         if (!it.isLayerVisible(grp.layer)) continue;
         let d = "";
@@ -3495,10 +3655,10 @@ function renderPlan(plan: PlanView) {
         const path = document.createElementNS(NS, "path");
         path.setAttribute("d", d);
         path.setAttribute("fill", "none");
-        path.setAttribute("stroke", "#" + grp.rgb.toString(16).padStart(6, "0"));
+        path.setAttribute("stroke", linkStroke(grp.rgb));
         path.setAttribute("stroke-width", String(lw));
         path.setAttribute("stroke-linecap", "round");
-        path.setAttribute("opacity", String(cadUnderlayOpacity));
+        path.setAttribute("opacity", String(linkOpacity));
         cg.appendChild(path);
       }
       for (const t of it.geo.texts) {
@@ -3508,7 +3668,8 @@ function renderPlan(plan: PlanView) {
         el.setAttribute("y", String(-t.z));
         el.setAttribute("font-size", String(t.height));
         el.setAttribute("font-family", "system-ui, sans-serif");
-        el.setAttribute("fill", "#" + t.rgb.toString(16).padStart(6, "0"));
+        el.setAttribute("fill", linkStroke(t.rgb));
+        el.setAttribute("opacity", String(linkOpacity));
         if (t.rotation) el.setAttribute("transform", `rotate(${-t.rotation} ${t.x} ${-t.z})`);
         el.textContent = t.value;
         cg.appendChild(el);
@@ -3615,8 +3776,14 @@ function renderPlan(plan: PlanView) {
       if (f.opacity === undefined || f.opacity >= 1) continue;
       const poly = document.createElementNS(NSC, "polygon");
       poly.setAttribute("points", f.points.map(([x, z]) => `${x},${-z}`).join(" "));
-      poly.setAttribute("fill", f.color);
-      poly.setAttribute("fill-opacity", String(f.opacity));
+      // VG surface colour / halftone / transparent paint here too, as on
+      // the sheet (generators/plan.ts fill mapping).
+      poly.setAttribute("fill", f.surfaceColor ?? f.color);
+      poly.setAttribute("fill-opacity", String(Math.min(
+        f.opacity,
+        f.halftone || f.transparent ? VG_TRANSPARENT_OPACITY : 1,
+        f.vgOpacity ?? 1,
+      )));
       poly.setAttribute("pointer-events", "none");
       poly.setAttribute("data-obs-color-fill", f.source ?? "1");
       g.appendChild(poly);
@@ -3634,16 +3801,29 @@ function renderPlan(plan: PlanView) {
     // so a brick tile reads the same size at 1:50 and 1:200 (like regions).
     const k = paperMmToWorld(1);
     const defs = document.createElementNS(NSP, "defs");
+    // Pattern defs are keyed by pattern + ink: a VG surface colour (or
+    // halftone grey) recolours the hatch lines, so one shared def per
+    // pattern would paint every category with the first one's colour.
+    // Foreground ink: halftone grey, else VG surface colour, else
+    // the material foreground colour, else the classic poché ink.
+    const pocheInk = (f: (typeof plan.fills)[number]): string =>
+      f.halftone ? "#9ca3af" : (f.surfaceColor ?? f.patternColor ?? POCHE_PATTERN_LINE);
+    const bgInk = (f: (typeof plan.fills)[number]): string =>
+      f.halftone ? "#9ca3af" : (f.backgroundColor ?? f.color);
+    const patternDefId = (pattern: string, ink: string): string =>
+      `obs-poche-${pattern}-${ink.replace(/[^a-z0-9]/gi, "")}`;
     const seenPatterns = new Set<string>();
-    for (const f of (plan.fills ?? [])) {
-      if (!f.pattern || seenPatterns.has(f.pattern)) continue;
-      const tileDef = getTilePattern(f.pattern);
-      if (!tileDef) continue;
-      seenPatterns.add(f.pattern);
+    const ensureTileDef = (pattern: string | null | undefined, ink: string): boolean => {
+      if (!pattern) return false;
+      const id = patternDefId(pattern, ink);
+      if (seenPatterns.has(id)) return true;
+      const tileDef = getTilePattern(pattern);
+      if (!tileDef) return false;
       const tw = tileDef.tile[0] * k, th = tileDef.tile[1] * k;
-      if (!(tw > 0) || !(th > 0)) continue;
+      if (!(tw > 0) || !(th > 0)) return false;
+      seenPatterns.add(id);
       const pat = document.createElementNS(NSP, "pattern");
-      pat.setAttribute("id", `obs-poche-${f.pattern}`);
+      pat.setAttribute("id", id);
       pat.setAttribute("width", String(tw));
       pat.setAttribute("height", String(th));
       pat.setAttribute("patternUnits", "userSpaceOnUse");
@@ -3653,7 +3833,7 @@ function renderPlan(plan: PlanView) {
         ln.setAttribute("y1", String((seg[1] / tileDef.tile[1]) * th));
         ln.setAttribute("x2", String((seg[2] / tileDef.tile[0]) * tw));
         ln.setAttribute("y2", String((seg[3] / tileDef.tile[1]) * th));
-        ln.setAttribute("stroke", POCHE_PATTERN_LINE);
+        ln.setAttribute("stroke", ink);
         ln.setAttribute("stroke-width", String(Math.max(tileDef.strokeWidth * k, 0.002)));
         pat.appendChild(ln);
       }
@@ -3662,51 +3842,142 @@ function renderPlan(plan: PlanView) {
         c.setAttribute("cx", String((d[0] / tileDef.tile[0]) * tw));
         c.setAttribute("cy", String((d[1] / tileDef.tile[1]) * th));
         c.setAttribute("r", String(Math.max(d[2] * k, 0.002)));
-        c.setAttribute("fill", POCHE_PATTERN_LINE);
+        c.setAttribute("fill", ink);
         pat.appendChild(c);
       }
       defs.appendChild(pat);
+      return true;
+    };
+    for (const f of (plan.fills ?? [])) {
+      ensureTileDef(f.pattern, pocheInk(f));
+      ensureTileDef(f.backgroundPattern, bgInk(f));
     }
     if (defs.childElementCount) svg.insertBefore(defs, svg.firstChild);
+    // Registry patterns without a tile (detail/user) draw as lines
+    // clipped to the fill polygon, paper-true at this view's scale.
+    const drawClippedPattern = (
+      f: (typeof plan.fills)[number], pattern: string, ink: string, fade: number | null,
+    ) => {
+      const geo = generateFillPatternGeometry(
+        pattern, f.points, Math.max(1, k * 1000), fillPatternsStore.list(),
+      );
+      const clipped = clipLinesToPolygon(
+        geo.lines.map((l) => ({ x1: l.x0, y1: l.y0, x2: l.x1, y2: l.y1 })),
+        f.points.map(([x, z]) => ({ x, y: z })),
+      );
+      for (const l of clipped) {
+        const ln = document.createElementNS(NSP, "line");
+        ln.setAttribute("x1", String(l.x1));
+        ln.setAttribute("y1", String(-l.y1));
+        ln.setAttribute("x2", String(l.x2));
+        ln.setAttribute("y2", String(-l.y2));
+        ln.setAttribute("stroke", ink);
+        ln.setAttribute("stroke-width", String(Math.max(0.18 * k, 0.002)));
+        if (fade !== null) ln.setAttribute("stroke-opacity", String(fade));
+        ln.setAttribute("pointer-events", "none");
+        ln.setAttribute("data-obs-poche", f.source ?? "1");
+        g.appendChild(ln);
+      }
+      for (const dot of geo.dots) {
+        const c = document.createElementNS(NSP, "circle");
+        c.setAttribute("cx", String(dot.x));
+        c.setAttribute("cy", String(-dot.y));
+        c.setAttribute("r", String(Math.max(dot.radius, 0.002)));
+        c.setAttribute("fill", ink);
+        if (fade !== null) c.setAttribute("fill-opacity", String(fade));
+        c.setAttribute("pointer-events", "none");
+        g.appendChild(c);
+      }
+    };
     for (const f of (plan.fills ?? [])) {
       if (!f.points || f.points.length < 3) continue;
       // Colour fills painted above, translucent and poché-independent.
       if (f.opacity !== undefined && f.opacity < 1) continue;
       const ptsAttr = f.points.map(([x, z]) => `${x},${-z}`).join(" ");
-      const usePattern = !!(f.pattern && seenPatterns.has(f.pattern));
-      if (usePattern && f.color) {
-        const tint = document.createElementNS(NSP, "polygon");
-        tint.setAttribute("points", ptsAttr);
-        tint.setAttribute("fill", f.color);
-        tint.setAttribute("pointer-events", "none");
-        tint.setAttribute("data-obs-poche", f.source ?? "1");
-        g.appendChild(tint);
+      const fgTile = !!(f.pattern && seenPatterns.has(patternDefId(f.pattern, pocheInk(f))));
+      const bgTile = !!(f.backgroundPattern
+        && seenPatterns.has(patternDefId(f.backgroundPattern, bgInk(f))));
+      // Halftone / transparent fade the whole fill (tint + hatch/solid),
+      // matching the scene fill opacity; surface colour is the solid ink.
+      const fillFadeValue = Math.min(
+        f.halftone || f.transparent ? VG_TRANSPARENT_OPACITY : 1,
+        f.vgOpacity ?? 1,
+      );
+      const fillFade = fillFadeValue < 1 ? fillFadeValue : null;
+      const appendPoly = (fill: string, stroke: string) => {
+        const poly = document.createElementNS(NSP, "polygon");
+        poly.setAttribute("points", ptsAttr);
+        poly.setAttribute("fill", fill);
+        if (fillFade !== null) poly.setAttribute("fill-opacity", String(fillFade));
+        // The fill is stroked with its own colour at a hairline weight. Two bands
+        // that meet share an edge but not their last millimetres, and the page
+        // showed through the junction as a white wedge; the same stroke also
+        // closes the gap between the fill and the outline drawn on its boundary.
+        poly.setAttribute("stroke", stroke);
+        if (f.transparent || f.vgOpacity !== undefined) {
+          poly.setAttribute("stroke-opacity", String(Math.min(
+            f.transparent ? VG_TRANSPARENT_OPACITY : 1, f.vgOpacity ?? 1,
+          )));
+        }
+        poly.setAttribute("stroke-width", "0.03");
+        poly.setAttribute("stroke-linejoin", "round");
+        poly.setAttribute("pointer-events", "none");
+        poly.setAttribute("data-obs-poche", f.source ?? "1");
+        g.appendChild(poly);
+      };
+      // Background layer: explicit background colour, or the heuristic
+      // tint under a foreground pattern (the pre-Wave-3 wash). An
+      // explicit background colour of null means no tint.
+      const solid = !f.pattern && !f.backgroundPattern;
+      const tint = solid
+        ? (f.surfaceColor ?? f.backgroundColor ?? f.color)
+        : f.backgroundColor !== undefined ? f.backgroundColor : f.color;
+      if (tint) appendPoly(tint, f.lineColor ?? tint);
+      if (f.backgroundPattern) {
+        if (bgTile) appendPoly(`url(#${patternDefId(f.backgroundPattern, bgInk(f))})`, bgInk(f));
+        else drawClippedPattern(f, f.backgroundPattern, bgInk(f), fillFade);
       }
-      const poly = document.createElementNS(NSP, "polygon");
-      poly.setAttribute("points", ptsAttr);
-      poly.setAttribute("fill", usePattern ? `url(#obs-poche-${f.pattern})` : f.color);
-      // The fill is stroked with its own colour at a hairline weight. Two bands
-      // that meet share an edge but not their last millimetres, and the page
-      // showed through the junction as a white wedge; the same stroke also
-      // closes the gap between the fill and the outline drawn on its boundary.
-      poly.setAttribute("stroke", f.color);
-      poly.setAttribute("stroke-width", "0.03");
-      poly.setAttribute("stroke-linejoin", "round");
-      poly.setAttribute("pointer-events", "none");
-      poly.setAttribute("data-obs-poche", f.source ?? "1");
-      g.appendChild(poly);
+      if (f.pattern) {
+        if (fgTile) appendPoly(`url(#${patternDefId(f.pattern, pocheInk(f))})`, f.lineColor ?? f.color);
+        else drawClippedPattern(f, f.pattern, pocheInk(f), fillFade);
+      }
+      // Solid fill: the tint polygon above already is the fill.
     }
   }
 
   // -- Segments --
+  const gridGfx = annotationCategoryGraphics(vg, "Grids", "Line");
   if (planDisplayModel) for (const s of plan.segments) {
-    if (s.kind === "grid" && !catVis("Grids")) continue;
+    if (s.kind === "grid" && !annotationCategoryVisible(vg, "Grids", "Line")) continue;
     const st = STYLE[s.kind] ?? STYLE.cut;
-    // V/G graphic override (category line colour / weight, or a filter's
-    // emphasize): the generator stamped it on the segment, paint it here.
-    const segStroke = s.lineColor ?? st.stroke;
-    const segWeightWidth = vgWeightWidth(s.lineWeight);
-    const detailWeight = planDetailLevel === "Coarse" ? 0.8 : planDetailLevel === "Fine" ? 1.15 : 1;
+    // V/G graphic override (category line colour / weight / transparent,
+    // or a filter's emphasize): the generator stamped it on the segment,
+    // paint it here. Halftone wins on ink/weight (grey, thin, solid) as
+    // in the scene path; grid segments restyle by the Grids.Line
+    // annotation row instead of a model stamp. Cut segments paint the
+    // cut fields (Wave 2), overhead/below keep their band dash.
+    const isGrid = s.kind === "grid";
+    const isCut = s.kind === "cut";
+    const halftone = isGrid ? !!gridGfx?.halftone : !!s.halftone;
+    const segStroke = halftone ? "#9ca3af"
+      : isGrid ? (gridGfx?.lineColor ?? st.stroke)
+      : ((isCut ? s.cutLineColor ?? s.lineColor : s.lineColor) ?? st.stroke);
+    const segWeightWidth = halftone ? 0.9 * vgDetailWeight
+      : vgWeightWidth(isGrid ? gridGfx?.lineWeight
+        : isCut ? s.cutLineWeight ?? s.lineWeight : s.lineWeight);
+    const segOpacityValue = Math.min(
+      (isGrid ? gridGfx?.transparent : s.transparent)
+        ? VG_TRANSPARENT_OPACITY : 1,
+      isGrid ? (gridGfx?.opacity ?? 1) : (s.vgOpacity ?? 1),
+    );
+    const segOpacity = segOpacityValue < 1 ? segOpacityValue : null;
+    // Line pattern (Wave 2): cut-band pattern replaces the dash;
+    // grid pattern comes from the Grids.Line row / object style.
+    const segPatternDash = halftone ? undefined
+      : isGrid ? patternDash(objectStylesStore.getState(), gridGfx?.linePattern)
+      : isCut ? patternDash(objectStylesStore.getState(), s.cutLinePattern ?? s.linePattern)
+      : undefined;
+    const detailWeight = vgDetailWeight;
     const p1 = screen(s.x1, s.z1);
     const p2 = screen(s.x2, s.z2);
     // G7: insulation runs render as batting (sine wave along the centreline)
@@ -3717,6 +3988,7 @@ function renderPlan(plan: PlanView) {
       center.setAttribute("x1", String(p1.x)); center.setAttribute("y1", String(p1.y));
       center.setAttribute("x2", String(p2.x)); center.setAttribute("y2", String(p2.y));
       center.setAttribute("stroke", segStroke);
+      if (segOpacity !== null) center.setAttribute("stroke-opacity", String(segOpacity));
       center.setAttribute("stroke-width", String(Math.max((segWeightWidth ?? st.width * detailWeight) * scale * 0.45, 0.002)));
       center.setAttribute("stroke-linecap", "round");
       center.setAttribute("data-obs-insulation", "center");
@@ -3726,6 +3998,7 @@ function renderPlan(plan: PlanView) {
       path.setAttribute("d", wave.map((q, i) => { const sp = screen(q.x, q.z); return `${i === 0 ? "M" : "L"}${sp.x} ${sp.y}`; }).join(" "));
       path.setAttribute("fill", "none");
       path.setAttribute("stroke", segStroke);
+      if (segOpacity !== null) path.setAttribute("stroke-opacity", String(segOpacity));
       path.setAttribute("stroke-width", String(Math.max((segWeightWidth ?? st.width * detailWeight) * scale * 0.6, 0.002)));
       path.setAttribute("stroke-linecap", "round");
       path.setAttribute("data-obs-insulation", "batting");
@@ -3738,10 +4011,19 @@ function renderPlan(plan: PlanView) {
     line.setAttribute("x2", String(p2.x));
     line.setAttribute("y2", String(p2.y));
     line.setAttribute("stroke", segStroke);
+    if (segOpacity !== null) line.setAttribute("stroke-opacity", String(segOpacity));
     // Make strokes visibly consistent regardless of zoom (screen-space)
     const scale = zoomedW / 1200;
     line.setAttribute("stroke-width", String((segWeightWidth ?? st.width * detailWeight) * scale));
-    if (st.dash) {
+    if (segPatternDash !== undefined) {
+      // Pattern dash is paper mm; the canvas dash unit is screen px at
+      // the STYLE ratios, so scale mm by the same factor the band
+      // dashes use (grid dash 24px ≈ 3mm paper → 8px per mm).
+      if (segPatternDash) {
+        line.setAttribute("stroke-dasharray",
+          segPatternDash.map((n) => n * 8 * scale).join(" "));
+      }
+    } else if (st.dash && !halftone) {
       const dash = st.dash.split(" ").map((n) => Number(n) * scale).join(" ");
       line.setAttribute("stroke-dasharray", dash);
     }
@@ -3771,15 +4053,41 @@ function renderPlan(plan: PlanView) {
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
     path.setAttribute("d", d);
     path.setAttribute("fill", "none");
+    // Halftone / transparent / line colour / weight paint on arcs too
+    // (door swings and MEP elbows alike — the elbow used to ignore the
+    // stamp entirely, so a halftoned duct kept a solid black elbow).
+    if (a.transparent || a.vgOpacity !== undefined) {
+      path.setAttribute("stroke-opacity", String(Math.min(
+        a.transparent ? VG_TRANSPARENT_OPACITY : 1, a.vgOpacity ?? 1,
+      )));
+    }
+    // Cut fields + pattern from the stamp (Wave 2): a Doors.Swing
+    // override or object style paints the swing here exactly as on
+    // the sheet; unset fields keep the canvas ink below.
+    const arcColor = a.cutLineColor ?? a.lineColor;
+    const arcWeight = a.cutLineWeight ?? a.lineWeight;
+    const arcDash = a.halftone ? undefined
+      : patternDash(objectStylesStore.getState(), a.cutLinePattern ?? a.linePattern);
     if (isDoor) {
-      path.setAttribute("stroke", a.lineColor ?? "#555");
-      path.setAttribute("stroke-width", String((vgWeightWidth(a.lineWeight) ?? 0.9) * (zoomedW / 1200)));
-      path.setAttribute("stroke-dasharray", `${(0.5 * (zoomedW / 1200))} ${(0.5 * (zoomedW / 1200))}`);
+      path.setAttribute("stroke", a.halftone ? "#9ca3af" : (arcColor ?? "#555"));
+      path.setAttribute("stroke-width", String(((a.halftone ? 0.9 * vgDetailWeight : vgWeightWidth(arcWeight)) ?? 0.9) * (zoomedW / 1200)));
+      if (arcDash !== undefined) {
+        if (arcDash) {
+          path.setAttribute("stroke-dasharray",
+            arcDash.map((n) => n * 8 * (zoomedW / 1200)).join(" "));
+        }
+      } else if (!a.halftone) {
+        path.setAttribute("stroke-dasharray", `${(0.5 * (zoomedW / 1200))} ${(0.5 * (zoomedW / 1200))}`);
+      }
     } else {
       // MEP fitting: solid, matching the duct edge thickness
       // Same weight as the duct outline so the elbow reads as part of the run.
-      path.setAttribute("stroke", STYLE.cut.stroke);
-      path.setAttribute("stroke-width", String(STYLE.cut.width * (zoomedW / 1200)));
+      path.setAttribute("stroke", a.halftone ? "#9ca3af" : (arcColor ?? STYLE.cut.stroke));
+      path.setAttribute("stroke-width", String((a.halftone ? 0.9 * vgDetailWeight : (vgWeightWidth(arcWeight) ?? STYLE.cut.width)) * (zoomedW / 1200)));
+      if (arcDash) {
+        path.setAttribute("stroke-dasharray",
+          arcDash.map((n) => n * 8 * (zoomedW / 1200)).join(" "));
+      }
       path.setAttribute("stroke-linecap", "butt");
     }
     g.appendChild(path);
@@ -3789,6 +4097,7 @@ function renderPlan(plan: PlanView) {
   // the element it describes. A keynote is a tag on the drawing, not a property:
   // the number is what a 1:100 plan can carry, and the description lives in the
   // keynote legend.
+  const keynotesMark = annoMark(g);
   if (planDisplayModel && catVis("Keynotes")) {
     // Shared with the annotation layer, so the sheet anchors a tag to
     // the same point this canvas does.
@@ -3837,6 +4146,8 @@ function renderPlan(plan: PlanView) {
       g.appendChild(label);
     }
   }
+
+  applyAnnoGraphics(g, keynotesMark, "Keynotes");
 
   // -- Selected element feedback: BIM authoring convention-style blue outline of the whole element --
   if (planDisplayModel && (planSelectedIds.size || planTabCycleId)) {
@@ -3917,7 +4228,8 @@ function renderPlan(plan: PlanView) {
   // -- Text -- (grid bubbles follow Grids; M3 mark/tag texts were gated
   // when the extras were computed, so they are not re-gated here)
   for (const t of plan.texts) {
-    if (t.kind === "grid" && !catVis("Grids")) continue;
+    if (t.kind === "grid" && !annotationCategoryVisible(vg, "Grids", "Bubble")) continue;
+    const gridTextMark = annoMark(g);
     const p = screen(t.x, t.z);
     const el = document.createElementNS("http://www.w3.org/2000/svg", "text");
     el.setAttribute("x", String(p.x));
@@ -3953,11 +4265,13 @@ function renderPlan(plan: PlanView) {
       // Move text into bubble
       el.setAttribute("fill", "#a04a4a");
     }
+    if (t.kind === "grid") applyAnnoGraphics(g, gridTextMark, "Grids", "Bubble");
   }
 
   // -- Matchlines -- a heavy dashed line with a label at each end, drawn from
   // the saved store through the plan view. Annotation: it never joins the
   // element list, and its labels follow the view scale like a dimension.
+  const matchlinesMark = annoMark(g);
   for (const ml of catVis("Matchlines") ? plan.matchlines ?? [] : []) {
     if (ml.points.length < 2) continue;
     const pts = ml.points.map((q) => screen(q.x, q.z));
@@ -4005,6 +4319,8 @@ function renderPlan(plan: PlanView) {
     }
   }
 
+  applyAnnoGraphics(g, matchlinesMark, "Matchlines");
+
   // -- Paper background + light grid --
   const paper = document.createElementNS("http://www.w3.org/2000/svg", "rect");
   paper.setAttribute("x", String(vbMinX - 50));
@@ -4045,6 +4361,7 @@ function renderPlan(plan: PlanView) {
     // so the hatch stays paper-true while zooming (1 unit = unitPerMm paper mm).
     const unitPerMm = Math.max(1, planViewScale) / 1000;
 
+    const regionsMark = annoMark(g);
     for (const ent of catVis("DetailItems") ? regionsToEntities(regionViewId, unitPerMm) : []) {
       const reg = ent.region;
       if (!reg.boundary || reg.boundary.length < 3) continue;
@@ -4125,6 +4442,7 @@ function renderPlan(plan: PlanView) {
       gEl.appendChild(hit);
       g.appendChild(gEl);
     }
+    applyAnnoGraphics(g, regionsMark, "DetailItems");
   }
 
   // -- Annotation group (R14): dimensions, tags, notes, temp dims and
@@ -4144,6 +4462,7 @@ function renderPlan(plan: PlanView) {
   const annoView = vgViewId;
   const dimStyle = getDimensionStyle();
   const sw = dimensionWorldStroke(dimStyle);
+  const dimensionsMark = annoMark(ag);
   for (const d of catVis("Dimensions") ? planDims : []) {
     if (!annoInView(d, annoView)) continue;
     // Spot Elevation / Coordinate
@@ -4360,6 +4679,8 @@ function renderPlan(plan: PlanView) {
     ag.appendChild(makeSvgText(mid.x, mid.y, dimText, { ...dimStyle, color: dimColor }, dimScale));
   }
 
+  applyAnnoGraphics(ag, dimensionsMark, "Dimensions");
+
   // -- Selected dimension (blue) --
   if (planDimSel && planDims.includes(planDimSel)) {
     for (const m of dimMembers(planDimSel)) {
@@ -4396,6 +4717,7 @@ function renderPlan(plan: PlanView) {
     const SVGNS = "http://www.w3.org/2000/svg";
     const tagColor = "#0f766e";
     const els = authoredEls();
+    const tagsMark = annoMark(ag);
     for (const t of catVis("Tags") ? planTags : []) {
       if (!annoInView(t, annoView)) continue;
       const text = liveTagText(t);
@@ -4432,9 +4754,11 @@ function renderPlan(plan: PlanView) {
       });
       ag.appendChild(lab);
     }
+    applyAnnoGraphics(ag, tagsMark, "Tags");
   }
 
   // -- Text notes (multi-line, halo) --
+  const textNotesMark = annoMark(ag);
   for (const n of catVis("TextNotes") ? planNotes : []) {
     if (!annoInView(n, annoView)) continue;
     const p = screen(n.x, n.z);
@@ -4454,9 +4778,12 @@ function renderPlan(plan: PlanView) {
     ag.appendChild(lab);
   }
 
+  applyAnnoGraphics(ag, textNotesMark, "TextNotes");
+
   // -- Section markers: drawn where the section was cut, in this plan --
   {
     const SVGNS = "http://www.w3.org/2000/svg";
+    const sectionsMark = annoMark(g);
     for (const c of catVis("Sections") ? planCallouts : []) {
       if (!annoInView(c, annoView)) continue;
       const [sx, sz] = c.start;
@@ -4518,6 +4845,7 @@ function renderPlan(plan: PlanView) {
         g.appendChild(lab);
       }
     }
+    applyAnnoGraphics(g, sectionsMark, "Sections");
   }
 
   // -- Detail callouts (canonical records; Batch 3 Wave 1) --
@@ -4527,6 +4855,7 @@ function renderPlan(plan: PlanView) {
   {
     const SVGNS = "http://www.w3.org/2000/svg";
     const sheets = listSheets();
+    const calloutsMark = annoMark(g);
     for (const c of catVis("Callouts") ? getDetailCallouts(vgViewId) : []) {
       const label = detailCalloutLabel(c, sheets, (id) => getView(id)?.name ?? null);
       const { x, y, w, h } = c.region;
@@ -4564,6 +4893,7 @@ function renderPlan(plan: PlanView) {
       lab.textContent = label.text;
       g.appendChild(lab);
     }
+    applyAnnoGraphics(g, calloutsMark, "Callouts");
   }
 
   // -- Elevation markers (Batch 3 Wave 2): derived from the
@@ -4572,6 +4902,7 @@ function renderPlan(plan: PlanView) {
   // category hides them here. Double-click opens the elevation.
   {
     const SVGNS = "http://www.w3.org/2000/svg";
+    const elevationsMark = annoMark(g);
     for (const marker of catVis("Elevations") ? elevationMarkers(listViews()) : []) {
       for (const e of elevationMarkerEntities(marker, planViewScale)) {
         if (e.kind === "circle") {
@@ -4612,6 +4943,7 @@ function renderPlan(plan: PlanView) {
         }
       }
     }
+    applyAnnoGraphics(g, elevationsMark, "Elevations");
   }
 
   // -- Revision clouds bound to this view, with delta tags --
@@ -4621,6 +4953,7 @@ function renderPlan(plan: PlanView) {
   {
     const SVGNS = "http://www.w3.org/2000/svg";
     const revisionById = new Map(listAllRevisions().map((r) => [r.id, r]));
+    const cloudsMark = annoMark(ag);
     for (const cloud of catVis("RevisionClouds") ? listCloudsVisibleInView(annoView) : []) {
       const pts = cloudPolygonToPolyline(cloud.points, paperMmToWorld(2.5));
       if (pts.length < 3) continue;
@@ -4658,6 +4991,7 @@ function renderPlan(plan: PlanView) {
         ag.appendChild(lab);
       }
     }
+    applyAnnoGraphics(ag, cloudsMark, "RevisionClouds");
   }
 
   // -- Selected annotation: dashed blue box --
@@ -4986,6 +5320,9 @@ async function createAuthoredLinear(x1: number, z1: number, x2: number, z2: numb
         viewId: wsViewId,
         maxSegments: 250_000,
         crop: effectiveCrop,
+        // Same VG gating/restyle as the main regenerate path — a soft
+        // refresh must not resurrect a category the view hides.
+        visibility: planVgVisibility(wsViewId),
       });
       plan = withPlanExtras(plan, selected.elevation, effectiveCrop);
       currentPlan = plan;
@@ -6891,7 +7228,12 @@ async function refreshUnderlayPlan(): Promise<void> {
     underlayPlan = null; underlayPlanKey = ""; underlayPlanLevelName = "";
     return;
   }
-  const key = [below.name, cutHeight, planViewRangeTop, planViewRangeBottom, planViewRangeDepth].join("|");
+  // The underlay honours the same model-category VG as the live plan, so
+  // the cache key carries the VG fingerprint: hiding Walls must not leave
+  // them showing greyed underneath from a stale cache.
+  let vgKey = "";
+  try { vgKey = JSON.stringify(planVgFor(annoViewId())); } catch { /* VG unavailable */ }
+  const key = [below.name, cutHeight, planViewRangeTop, planViewRangeBottom, planViewRangeDepth, vgKey].join("|");
   if (underlayPlan && underlayPlanKey === key) return;
   try {
     underlayPlan = await generatePlanView({
@@ -6905,6 +7247,7 @@ async function refreshUnderlayPlan(): Promise<void> {
       includeOverhead: true,
       includeBelow: true,
       maxSegments: 250_000,
+      visibility: planVgVisibility(annoViewId()),
     });
     underlayPlanKey = key;
     underlayPlanLevelName = below.name;

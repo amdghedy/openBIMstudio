@@ -5,7 +5,12 @@
  * with customizable scale and rotation for 2D drafting sections.
  */
 
-import { listPatterns, getPattern, type HatchPatternDef } from "../modules/detail-patterns/hatch-patterns";
+import { getPattern } from "../modules/detail-patterns/hatch-patterns";
+import {
+  fillPatternPreviewFrame, fillPatternsForContext, generateFillPatternGeometry,
+} from "../modules/fill-patterns/types";
+import { fillPatternsStore } from "../modules/fill-patterns/store";
+import { clipLinesToPolygon } from "../modules/filled-regions/polygon";
 import { registerCommand } from "./command-palette";
 import { ctx } from "../core/context";
 
@@ -16,7 +21,9 @@ export function openHatchPatternPanel(): void {
     return;
   }
 
-  const patterns = listPatterns();
+  // Unified fill-pattern registry (Wave 3): filled regions are a
+  // drafting context, so model patterns are not offered here.
+  const patterns = fillPatternsForContext("drafting", fillPatternsStore.list());
 
   const overlay = document.createElement("div");
   overlay.id = "obs-hatch-pattern-modal";
@@ -58,7 +65,7 @@ export function openHatchPatternPanel(): void {
               border-radius: 8px; padding: 12px; cursor: pointer; transition: all 0.15s ease;
             ">
               <div style="font-weight: 600; font-size: 13px; color: #f8fafc; margin-bottom: 4px;">${p.name}</div>
-              <div style="font-size: 11px; color: #94a3b8;">${p.description}</div>
+              <div style="font-size: 11px; color: #94a3b8;">${p.description ?? (p.builtin ? "Drafting pattern" : "Project pattern")}</div>
             </div>
           `,
             )
@@ -97,14 +104,37 @@ export function openHatchPatternPanel(): void {
   function renderPreview(): void {
     const svg = document.getElementById("obs-hatch-preview-svg");
     if (!svg) return;
-    const pat = getPattern(selectedPatternId);
-    if (!pat) return;
 
     const scale = parseFloat((document.getElementById("obs-hatch-scale") as HTMLInputElement)?.value || "1.0");
     const rot = parseFloat((document.getElementById("obs-hatch-rot") as HTMLInputElement)?.value || "0");
 
     const bounds = { minX: 10, minY: 10, maxX: 230, maxY: 110 };
-    const lines = pat.generate(bounds, Math.max(0.2, scale), rot);
+    const pat = getPattern(selectedPatternId);
+    // Detail patterns generate natively in preview pixels; tile/user
+    // registry patterns generate through the unified registry over
+    // the shared preview frame (220x100 px = 44x20 paper mm at 1:50,
+    // a 2.2x1.0 m world polygon), with the pattern-scale input
+    // scaling the view scale so spacing grows/shrinks with it.
+    const lines = pat
+      ? pat.generate(bounds, Math.max(0.2, scale), rot)
+      : (() => {
+        const frame = fillPatternPreviewFrame(
+          bounds.maxX - bounds.minX, bounds.maxY - bounds.minY,
+        );
+        const poly = frame.polygon;
+        const geo = generateFillPatternGeometry(
+          selectedPatternId, poly,
+          frame.viewScale * Math.max(0.2, scale), fillPatternsStore.list(),
+        );
+        const px = (v: number) => v * frame.pxPerWorldUnit;
+        return clipLinesToPolygon(
+          geo.lines.map((l) => ({ x1: l.x0, y1: l.y0, x2: l.x1, y2: l.y1 })),
+          poly.map(([x, y]) => ({ x, y })),
+        ).map((l) => ({
+          x1: bounds.minX + px(l.x1), y1: bounds.minY + px(l.y1),
+          x2: bounds.minX + px(l.x2), y2: bounds.minY + px(l.y2),
+        }));
+      })();
 
     const lineElements = lines
       .map((l) => `<line x1="${l.x1.toFixed(1)}" y1="${l.y1.toFixed(1)}" x2="${l.x2.toFixed(1)}" y2="${l.y2.toFixed(1)}" stroke="#1e293b" stroke-width="1.2" />`)
@@ -147,7 +177,7 @@ export function openHatchPatternPanel(): void {
   document.getElementById("obs-hatch-apply-btn")?.addEventListener("click", () => {
     const scale = parseFloat((document.getElementById("obs-hatch-scale") as HTMLInputElement)?.value || "1.0");
     const rot = parseFloat((document.getElementById("obs-hatch-rot") as HTMLInputElement)?.value || "0");
-    const pat = getPattern(selectedPatternId);
+    const pat = patterns.find((q) => q.id === selectedPatternId);
     const pv = (ctx.features as any).planView;
 
     if (pv?.applyPatternToSelectedRegion?.(selectedPatternId, Math.max(0.1, scale), rot)) {
