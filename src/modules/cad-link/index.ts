@@ -25,6 +25,7 @@ import {
   validateDwgFailure, validateDwgParseSuccess, validateDwgThumbSuccess,
 } from "./dwg-reader-protocol";
 import { registerWorker, unregisterWorker, setWorkerBusy } from "../../core/worker-registry";
+import { blockExpansionOption } from "./dwg-parse-core";
 
 export * from "./core";
 
@@ -264,7 +265,7 @@ export async function readDwg(
         fileName: file.name,
       });
       try {
-        worker.postMessage({ id, kind: "parse", bytes, fileName: file.name, ...(opts.nativeBlocks ? { nativeBlocks: true } : {}) } satisfies import("./dwg-reader-protocol").DwgParseRequest, [bytes]);
+        worker.postMessage({ id, kind: "parse", bytes, fileName: file.name, ...blockExpansionOption(opts.nativeBlocks) } satisfies import("./dwg-reader-protocol").DwgParseRequest, [bytes]);
       } catch (e) {
         pendingParses.delete(id);
         clearTimeout(timer);
@@ -366,7 +367,7 @@ export async function readCadFile(file: File, opts: ReadCadOptions = {}): Promis
   }
   if (e === "dxf") {
     assertFileAllowed("dxf", file.name, file.size, await readHead(file, 256));
-    const doc = parseDxf(await readDxfText(file, opts), { nativeBlocks: opts.nativeBlocks === true });
+    const doc = parseDxf(await readDxfText(file, opts), blockExpansionOption(opts.nativeBlocks));
     const skipped = doc.skipped
       ? Object.entries(doc.skipped).map(([k, v]) => `${v}×${k}`).join(", ") : "";
     // Proxy objects are drawn as stand-in frames, so they are not in the "not
