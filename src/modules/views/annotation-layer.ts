@@ -12,9 +12,16 @@
 
 import { getElements, getGrids, getLevels } from "../../features/authoring";
 import type { AuthoredElement } from "../projects/types";
-import { getDimensions, getTags, getNotes, getCallouts } from "./annotations";
-import { annotationSourceViewId, getView, vgSourceViewId } from "./store";
-import { planAnnotationEntities, type PlanAnnotationKind } from "./plan-annotation-geometry";
+import {
+  getDimensions, getTags, getNotes, getCallouts, getDetailCallouts,
+  detailCalloutLabel,
+} from "./annotations";
+import { annotationSourceViewId, getView, listViews, vgSourceViewId } from "./store";
+import {
+  planAnnotationEntities, resolveSectionMarkerDirection,
+  type PlanAnnotationKind,
+} from "./plan-annotation-geometry";
+import { elevationMarkerEntities, elevationMarkers } from "./elevation-marker";
 import { planAnnotationSet } from "./plan-annotation-source";
 import { resolveDimension } from "./dimension-engine";
 import { resolveTag } from "./tag-engine";
@@ -34,6 +41,8 @@ import {
   keynoteAnchorFromElements, keynoteTagSceneEntities, keynoteTagsFromAssignments,
 } from "../keynotes/render";
 import { mirrorEntities } from "./mirror-scene";
+import { detailItemSceneEntities } from "./detail-items";
+import { listSheets } from "../sheets/sheets";
 
 /** Revision-cloud stroke (red) — matches the SVG cloud renderer. */
 const CLOUD_COLOR = "#ef4444";
@@ -45,6 +54,10 @@ export interface AnnotationStats {
   tagsInvalid: number;
   notes: number;
   callouts: number;
+  /** Elevation markers drawn (derived from elevation ViewDefs). */
+  elevations?: number;
+  detailCallouts?: number;
+  detailItems?: number;
   /** Entities projected from the plan workspace's own annotation records. */
   planAnnotations?: number;
   /** Filled / masking / plan regions drawn (detail layer). */
@@ -91,17 +104,23 @@ export function buildAnnotationLayer(
     callouts: 0,
   };
 
-  // Frame gate: every record this layer draws is plan-frame (world XZ).
-  // A section, elevation, detail, drafting, legend or schedule view has
-  // a different frame, so plan annotation bound to one is preserved but
-  // not drawn until a frame transform exists (Batch 2b) — drawing it in
-  // plan coordinates on a section was simply wrong ink. Legend and
-  // schedule tables come from their own generators and are unaffected.
-  // An unknown view id keeps the historical behaviour (bound records
-  // draw, legacy unbound do not): callers with no store binding yet
-  // still get their annotation.
+  // Frame gate, per kind (Batch 3 Wave 1). Plan / RCP draw everything
+  // (their frame is world XZ). Detail and drafting views have their
+  // own 2D frame, so they draw only what belongs to that frame: text
+  // notes, filled/masking regions and detail items bound to the view
+  // itself. Dimensions, tags, keynotes, section/detail callouts,
+  // clouds and legacy unbound plan records are plan-frame ink bound to
+  // other views — drawing them here would be wrong-frame geometry, so
+  // they are preserved but not drawn. Section / elevation / legend /
+  // schedule / 3d still draw no annotation from this layer (their
+  // tables/projections come from their own generators; section and
+  // elevation annotation authoring is a later wave). An unknown view
+  // id keeps the historical behaviour (bound records draw, legacy
+  // unbound do not).
   const viewKind = getView(viewId)?.kind ?? "unknown";
-  if (viewKind !== "plan" && viewKind !== "rcp" && viewKind !== "unknown") {
+  const planLike = viewKind === "plan" || viewKind === "rcp" || viewKind === "unknown";
+  const detailLike = viewKind === "detail" || viewKind === "drafting";
+  if (!planLike && !detailLike) {
     return { entities: [], detailEntities: [], stats };
   }
 
@@ -135,7 +154,7 @@ export function buildAnnotationLayer(
   // the authoring datum stores, not in the element list (references.ts).
   const refCtx = { grids: getGrids(), levels: getLevels() };
 
-  for (const dim of catVisible("Dimensions") ? getDimensions(sourceId) : []) {
+  for (const dim of planLike && catVisible("Dimensions") ? getDimensions(sourceId) : []) {
     const r = resolveDimension(dim, elements, viewScale, refCtx);
     if (!r.valid) {
       stats.dimensionsInvalid += 1;
@@ -145,7 +164,7 @@ export function buildAnnotationLayer(
     for (const e of r.entities) entities.push(e);
   }
 
-  for (const tag of catVisible("Tags") ? getTags(sourceId) : []) {
+  for (const tag of planLike && catVisible("Tags") ? getTags(sourceId) : []) {
     const r = resolveTag(tag, elements, viewScale, refCtx);
     if (!r.valid) {
       stats.tagsInvalid += 1;
@@ -176,14 +195,23 @@ export function buildAnnotationLayer(
   }
 
   // Section callouts: render as a cut line + direction arrows + label.
-  for (const callout of catVisible("Sections") ? getCallouts(sourceId) : []) {
+  for (const callout of planLike && catVisible("Sections") ? getCallouts(sourceId) : []) {
     stats.callouts += 1;
     const [sx, sz] = callout.start;
     const [ex, ez] = callout.end;
     const dx = ex - sx, dz = ez - sz;
     const L = Math.hypot(dx, dz) || 1;
-    // Perpendicular direction (the direction the section looks toward).
-    const sign = callout.direction === "left" ? 1 : -1;
+    // Perpendicular direction (the direction the section looks
+    // toward), resolved from the linked section view so flipping
+    // the section moves this arrow too (Batch 3 Wave 2); the stored
+    // direction is the legacy fallback for unlinked markers.
+    const direction = resolveSectionMarkerDirection(
+      callout.direction,
+      callout.linkedViewId
+        ? getView(callout.linkedViewId)?.section?.lookDir ?? null
+        : null,
+    );
+    const sign = direction === "left" ? 1 : -1;
     const px = -dz / L * sign;
     const pz = dx / L * sign;
 
@@ -220,11 +248,73 @@ export function buildAnnotationLayer(
     });
   }
 
+  // Detail callouts on the parent plan: framed region + bubble with
+  // the sheet cross-reference derived at render (detailCalloutLabel).
+  // A deleted detail keeps its callout, dashed and labelled, so the
+  // hole in the set is visible on the drawing.
+  if (planLike && catVisible("Callouts")) {
+    const sheets = listSheets();
+    for (const callout of getDetailCallouts(sourceId)) {
+      stats.detailCallouts = (stats.detailCallouts ?? 0) + 1;
+      const label = detailCalloutLabel(
+        callout, sheets, (id) => getView(id)?.name ?? null,
+      );
+      const { x, y, w, h } = callout.region;
+      entities.push({
+        kind: "polyline",
+        points: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]],
+        closed: true,
+        stroke: {
+          color: callout.color, widthPt: 0.35,
+          dash: label.deleted ? [2, 1] : null,
+        },
+      });
+      const r = paperToWorld(4, viewScale);
+      const bx = x + w, bz = y + h;
+      entities.push({
+        kind: "circle", cx: bx, cz: bz, r,
+        stroke: { color: callout.color, widthPt: 0.35, dash: label.deleted ? [2, 1] : null },
+        fill: { color: "#ffffff", opacity: 1 },
+      });
+      entities.push({
+        kind: "text", x: bx, z: bz - paperToWorld(0.8, viewScale),
+        text: label.text, anchor: "middle", sizePt: 2.6, rotation: 0,
+        color: callout.color,
+      });
+    }
+  }
+
+  // Elevation markers (Batch 3 Wave 2): derived from the elevation
+  // ViewDefs themselves — no marker record exists to go stale. They
+  // draw on every plan / RCP (the RCP mirror below registers them
+  // with the reflected model); hiding them on one plan is the
+  // "Elevations" VG category. Because this layer feeds the Views
+  // panel, sheets, PDF and batch plot, one wiring point draws them
+  // everywhere a plan draws.
+  if (planLike && catVisible("Elevations")) {
+    const markers = elevationMarkers(listViews());
+    stats.elevations = markers.length;
+    for (const marker of markers) {
+      for (const e of elevationMarkerEntities(marker, viewScale)) {
+        entities.push(e);
+      }
+    }
+  }
+
+  // Detail items bound to a DETAIL view draw here, over its cropped
+  // model. A drafting view's items are its base scene (generators/
+  // drafting.ts), so adding them here too would double-draw.
+  if (viewKind === "detail" && catVisible("DetailItems")) {
+    const items = detailItemSceneEntities(sourceId);
+    stats.detailItems = items.length;
+    for (const e of items) detailEntities.push(e);
+  }
+
   // The plan workspace's own annotations, drawn from the records it owns.
   // Without this the canvas showed a dimension the sheet never did: the sheet
   // read only the canonical store, which the plan canvas does not write to.
   // Same geometry functions as the canvas, so the two cannot disagree.
-  const planSet = planAnnotationSet();
+  const planSet = planLike ? planAnnotationSet() : null;
   if (planSet) {
     // The plan's own records resolve against the set they were placed on, which
     // for a linked-IFC-only project is the plan frame's synthetic walls, not the
@@ -240,6 +330,11 @@ export function buildAnnotationLayer(
       planSet, sourceId, viewScale, planSet.elements ?? elements,
       (kind) => catVisible(kindCategory[kind]),
       viewKind,
+      // Marker direction sync for the plan workspace's own records:
+      // the linked section view's lookDir wins over the stored one.
+      (c) => c.linkedViewId
+        ? getView(c.linkedViewId)?.section?.lookDir ?? null
+        : null,
     );
     for (const e of planEntities) entities.push(e);
     stats.planAnnotations = planEntities.length;
@@ -252,7 +347,7 @@ export function buildAnnotationLayer(
   // point renders clouds on all three documentation surfaces — and a
   // cloud bound to another view (or to no view) renders on none.
   const revisionById = new Map(listAllRevisions().map((r) => [r.id, r]));
-  for (const cloud of catVisible("RevisionClouds") ? listCloudsVisibleInView(sourceId) : []) {
+  for (const cloud of planLike && catVisible("RevisionClouds") ? listCloudsVisibleInView(sourceId) : []) {
     const pts = cloudPolygonToPolyline(cloud.points, paperToWorld(2.5, viewScale));
     if (pts.length < 3) continue;
     entities.push({
@@ -301,7 +396,7 @@ export function buildAnnotationLayer(
   // which apply in every view), anchored over the same element set the
   // plan records resolve against. The Keynotes VG category gates them
   // here and on the canvas; geometry and ink are the canvas's own.
-  if (catVisible("Keynotes")) {
+  if (planLike && catVisible("Keynotes")) {
     const anchorElements = planSet?.elements ?? elements;
     const tags = keynoteTagsFromAssignments(
       getAssignments(sourceId),

@@ -46,9 +46,13 @@ ok("New Sheet buttons use createNewSheet", count(ribbon, 'b("new-sheet", "New Sh
 ok("no \"Sheets panel open\" fake-creation toast", !ribbon.includes("Sheets panel open — create"));
 
 // 5-8. Honest warnings, nothing created/armed.
-ok("Legends warns and does not open Schedules",
-  around('"Legends", safe').includes("Legend views are not available yet") &&
+ok("Legends creates-and-opens a legend view (Batch 3), does not open Schedules",
+  around('"Legends", safe', 900).includes("createLegendView") &&
+  around('"Legends", safe', 900).includes("openViewInPanel") &&
+  !ribbon.includes("Legend views are not available yet") &&
   !around('"Legends", safe').includes("toggleSchedules"));
+ok("Callout arms the detail-callout tool beside Section Line",
+  around('"Callout", safe', 700).includes('setTool("detail-callout")'));
 // Dependent is real since Batch 2 Wave 3: it creates a dependent of the
 // active stored view, and warns honestly (creating nothing) when no view
 // is active. Still no hard-coded primary-view-1.

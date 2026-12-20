@@ -2,15 +2,17 @@
  * Interactive layer for annotations in the Views panel.
  *
  * Wired from views-panel renderCurrent for plan / RCP views (Batch 0b
- * fix 5): click selects a dimension / tag / note, drag moves it,
+ * fix 5) and drafting / detail views (Batch 3 Wave 1: notes + detail
+ * items): click selects a dimension / tag / note / detail item, drag
+ * moves it,
  * Delete / Backspace and the context menu delete it, and the context
  * menu rotates tags, toggles leaders and resets dimension offsets.
  * Every mutation is one history command and reports through onCommit
  * so cached sheet scenes can be invalidated.
  *
- * Scope, honestly: only canonical annotations (annotations.ts) are
- * hit-testable. Section callouts are not covered (AnnotationKind is
- * dimension | tag | note) and stay write-once from here; Plan
+ * Scope, honestly: only canonical annotations (annotations.ts) and
+ * detail items (detail-items.ts) are hit-testable. Section and detail
+ * callouts are not covered and stay write-once from here; Plan
  * Workspace annotations projected into this panel (#738) draw but are
  * not hit-testable — they belong to the workspace's own records.
  * Dimensions/tags whose element is gone resolve to no entities (and
@@ -26,6 +28,9 @@ import {
   getDimensions, getTags, getNotes, updateDimension, updateTag, updateNote,
   setDimensions, setTags, setNotes,
 } from "./annotations";
+import {
+  getDetailItems, setDetailItems, detailItemEntities, moveDetailItem,
+} from "./detail-items";
 import {
   getSelection, setSelection, clearSelection, deleteAnnotation,
   type AnnotationRef,
@@ -83,12 +88,17 @@ function resolveAll(view: ViewDef): ResolvedEntity[] {
   // Datum context for dimension/tag references (references.ts).
   const refCtx = { grids: getGrids(), levels: getLevels() };
   const out: ResolvedEntity[] = [];
-  for (const d of getDimensions(sourceId)) {
+  // Per-kind allowlist, mirroring annotation-layer: drafting/detail
+  // views hit-test notes + detail items only (dims/tags bound there
+  // are plan-frame records that do not draw in that frame).
+  const planLike = view.kind === "plan" || view.kind === "rcp";
+  const detailLike = view.kind === "detail" || view.kind === "drafting";
+  for (const d of planLike ? getDimensions(sourceId) : []) {
     const r = resolveDimension(d, elements, view.scale, refCtx);
     // Invalid (lost element): no entities, no position to hit or draw.
     if (r.valid) out.push({ ref: { kind: "dimension", id: d.id, viewId: sourceId }, entities: r.entities });
   }
-  for (const t of getTags(sourceId)) {
+  for (const t of planLike ? getTags(sourceId) : []) {
     const r = resolveTag(t, elements, view.scale, refCtx);
     if (r.valid) out.push({ ref: { kind: "tag", id: t.id, viewId: sourceId }, entities: r.entities });
   }
@@ -100,6 +110,14 @@ function resolveAll(view: ViewDef): ResolvedEntity[] {
         anchor: n.anchor, sizePt: n.sizePt, rotation: n.rotation, color: n.color,
       }],
     });
+  }
+  if (detailLike) {
+    for (const item of getDetailItems(sourceId)) {
+      const entities = detailItemEntities(item);
+      if (entities.length) {
+        out.push({ ref: { kind: "detail-item", id: item.id, viewId: sourceId }, entities });
+      }
+    }
   }
   return out;
 }
@@ -232,6 +250,7 @@ function captureForUndo(ref: AnnotationRef): unknown {
   const record =
     ref.kind === "dimension" ? getDimensions(ref.viewId).find((x) => x.id === ref.id)
     : ref.kind === "tag" ? getTags(ref.viewId).find((x) => x.id === ref.id)
+    : ref.kind === "detail-item" ? getDetailItems(ref.viewId).find((x) => x.id === ref.id)
     : getNotes(ref.viewId).find((x) => x.id === ref.id);
   return record ? JSON.parse(JSON.stringify(record)) as unknown : null;
 }
@@ -247,6 +266,10 @@ function restoreFromUndo(ref: AnnotationRef, snap: unknown): void {
     const arr = getTags(ref.viewId).slice();
     if (!arr.some((t) => t.id === id)) arr.push(snap as (typeof arr)[number]);
     setTags(ref.viewId, arr);
+  } else if (ref.kind === "detail-item") {
+    const arr = getDetailItems(ref.viewId).slice();
+    if (!arr.some((n) => n.id === id)) arr.push(snap as (typeof arr)[number]);
+    setDetailItems(ref.viewId, arr);
   } else {
     const arr = getNotes(ref.viewId).slice();
     if (!arr.some((n) => n.id === id)) arr.push(snap as (typeof arr)[number]);
@@ -440,6 +463,8 @@ interface DragOffsets {
   dimOffset?: number;
   tagOffset?: [number, number];
   notePos?: [number, number];
+  /** Detail item: cumulative translation applied so far this drag. */
+  itemDelta?: [number, number];
 }
 
 export function attachAnnotationInteractions(opts: InteractionOptions): void {
@@ -470,6 +495,10 @@ export function attachAnnotationInteractions(opts: InteractionOptions): void {
       updateTag(ref.viewId, ref.id, { offsetMm: offsets.tagOffset });
     } else if (ref.kind === "note" && offsets.notePos) {
       updateNote(ref.viewId, ref.id, { x: offsets.notePos[0], z: offsets.notePos[1] });
+    } else if (ref.kind === "detail-item" && offsets.itemDelta) {
+      // itemDelta is a translation from the drag-start position; the
+      // caller passes the delta to apply now (see onMove / history).
+      moveDetailItem(ref.viewId, ref.id, offsets.itemDelta[0], offsets.itemDelta[1]);
     }
   };
 
@@ -482,6 +511,7 @@ export function attachAnnotationInteractions(opts: InteractionOptions): void {
       const t = getTags(ref.viewId).find((x) => x.id === ref.id);
       return t ? { tagOffset: [t.offsetMm[0], t.offsetMm[1]] } : {};
     }
+    if (ref.kind === "detail-item") return { itemDelta: [0, 0] };
     const n = getNotes(ref.viewId).find((x) => x.id === ref.id);
     return n ? { notePos: [n.x, n.z] } : {};
   };
@@ -510,6 +540,15 @@ export function attachAnnotationInteractions(opts: InteractionOptions): void {
       const [x, z] = notePositionFromDrag(startOffsets.notePos, dx, dy, candidate.worldPerPx);
       updateNote(ref.viewId, ref.id, { x, z });
       onRerender();
+    } else if (ref.kind === "detail-item") {
+      // Translate by the increment since the last move event: dx/dy
+      // are cumulative from drag start, itemDelta tracks what has
+      // already been applied (screen y grows down, world z up).
+      const total: [number, number] = [dx * candidate.worldPerPx, -dy * candidate.worldPerPx];
+      const applied = startOffsets.itemDelta ?? [0, 0];
+      moveDetailItem(ref.viewId, ref.id, total[0] - applied[0], total[1] - applied[1]);
+      startOffsets = { ...startOffsets, itemDelta: total };
+      onRerender();
     }
   };
 
@@ -523,8 +562,15 @@ export function attachAnnotationInteractions(opts: InteractionOptions): void {
       setSelection(ref);
       onRerender();
     } else {
-      const before = { ...startOffsets };
-      const after = currentOffsets(ref);
+      // Detail items: before/after are translations to apply, not
+      // absolute offsets — redo reapplies the drag delta, undo
+      // applies its inverse. (currentOffsets would read [0,0].)
+      const isItem = ref.kind === "detail-item";
+      const dragDelta = startOffsets.itemDelta ?? [0, 0];
+      const before = isItem
+        ? { itemDelta: [-dragDelta[0], -dragDelta[1]] as [number, number] }
+        : { ...startOffsets };
+      const after = isItem ? { itemDelta: dragDelta } : currentOffsets(ref);
       setSelection(ref);
       // The mutation already happened live during the drag; record it
       // as one command (apply re-asserts the end state on redo) and

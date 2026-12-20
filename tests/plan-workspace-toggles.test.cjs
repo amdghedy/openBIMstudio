@@ -101,7 +101,7 @@ const setAll = (o) => { for (const [k, v] of Object.entries(o)) reg.setPlanOptio
 const hasRoomBottomEdge = (plan) => plan.segments.some((s) => s.kind === "overhead" && near(s.z1, 0.1) && near(s.z2, 0.1) && near(s.x1, 0.1) && near(s.x2, 7.9));
 
 const panelSrc = fs.readFileSync(path.join(repo, "src/features/plan-view-panel.ts"), "utf8");
-const g7Block = panelSrc.slice(panelSrc.indexOf("-- Area boundaries (G7)"), panelSrc.indexOf("-- Arcs (door swings"));
+const g7Block = panelSrc.slice(panelSrc.indexOf("-- Area boundaries:"), panelSrc.indexOf("-- Arcs (door swings"));
 
 (async () => {
   ctx.features = { authoring: { getElements: () => elements, getLevels: () => levels } };
@@ -201,12 +201,13 @@ const g7Block = panelSrc.slice(panelSrc.indexOf("-- Area boundaries (G7)"), pane
     assert.match(panelSrc, /if \(!hasExplicitPoche\) setPlanOption\("poche", legacyPoche !== "0"\);/, "legacy value does not migrate into PlanOptions.poche");
   });
 
-  await t("G7 block draws areas only — rooms come from the M3 merge, never double-drawn", () => {
-    assert.ok(g7Block.length > 0, "G7 block not found");
-    assert.doesNotMatch(g7Block, /listRooms/, "G7 still reads rooms — the room boundary/label would double the M3 merge");
-    assert.doesNotMatch(g7Block, /drawBoundary\(r\.boundary/, "G7 still draws a room boundary");
-    assert.match(g7Block, /listAreas/, "G7 area list is gone — areas have no toggle and must stay");
-    assert.match(g7Block, /drawBoundary\(a\.boundary, `\$\{a\.number\} \$\{a\.name\}`, "area", "#059669"\)/, "G7 area boundary is gone");
+  await t("area boundaries come from the M3 merge — PW draws none itself (Batch 3 Wave 3)", () => {
+    // Was: a PW-only G7 block drew every area unfiltered by level
+    // while sheets drew none. Areas are plan extras now (level-
+    // filtered, Areas VG), so the workspace must not draw them again.
+    assert.ok(g7Block.length > 0, "area-boundary note not found");
+    assert.doesNotMatch(panelSrc, /data-obs-spatial-boundary/, "PW still draws area boundaries itself — double-draw with the merge");
+    assert.doesNotMatch(g7Block, /listAreas|drawBoundary/, "PW area drawing block is back");
   });
 
   console.log(`${passed} passed`);

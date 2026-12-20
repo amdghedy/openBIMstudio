@@ -199,7 +199,7 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
         stroke: f.halftone
           ? { color: "#9ca3af", widthPt: 0.12, dash: null }
           : { color: f.lineColor ?? POCHE_PATTERN_LINE, widthPt: lineWeightToPt(f.lineWeight) ?? 0.12, dash: null },
-        fill: { color: f.surfaceColor ?? f.color, opacity: f.halftone ? 0.35 : 1 },
+        fill: { color: f.surfaceColor ?? f.color, opacity: f.halftone ? 0.35 : (f.opacity ?? 1) },
         source: f.source,
       });
     }

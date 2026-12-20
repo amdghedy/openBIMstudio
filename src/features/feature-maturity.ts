@@ -548,8 +548,10 @@ export const FEATURE_MATURITY: readonly FeatureMaturityEntry[] = [
     limitations: [
       "Sheet composition covers the v M3 scope; not a full drawing-sheet editor",
       "A viewport fits its content by default (sheet-layout.ts computes a readable scale from the scene bounds with 8% padding, used by the panel, the SVG composer and the sheet PDF); the Sheets panel's Fit control switches a selected viewport to its view's paper scale instead, and the caption carries the resulting 1:N either way",
-      "Detail, drafting and legend views render empty everywhere (Views panel, sheets and PDF); they are not yet usable drawing views",
-      "Reflected ceiling plans are created from the Views panel / Project Browser (no ribbon button) and creation binds the level at elevation 0 only",
+      "Detail views (callout on a parent plan, cropped model at 1:20, sheet cross-reference), drafting views (detail lines/components/text/filled regions) and hand-created legend views render in the Views panel, on sheets, in SVG/PDF and batch plot (Batch 3 Wave 1); section/elevation annotation authoring and detail-component rotation/scale editing are not yet covered",
+      "Elevation markers are derived from elevation views and draw on every plan/RCP (Views panel, Plan Workspace, sheets, PDF, batch; Elevations VG category hides them per plan), placed with the Elevation tool and double-clicked open; section flip/top/bottom/far-clip and elevation direction/origin/far-clip edit in the Views panel properties strip, and both generators honour far clip (Batch 3 Wave 2). Not yet: marker grips/extents dragging, broken/jogged sections, section/elevation crop-setting UI, cut-extent bounding, occlusion ordering, per-marker hide",
+      "Reflected ceiling plans are created from the Views panel / Project Browser (no ribbon button) and bind to the active level",
+      "Colour schemes are per-view (Batch 3 Wave 3): ViewDef.colorScheme (scheme / explicit off / absent = global PlanOptions default) set from Plan Workspace View Properties or the ribbon Color Fill picker (None included), dependents inherit their primary's, by-area-type colours Areas (other schemes Rooms), area boundaries/labels draw level-filtered on plan/RCP in the workspace, Views panel, sheets, SVG/PDF and batch under the Areas VG category, and a colour-fill legend view (sheet scope resolves the placed plan's scheme; project scope stores a scheme) lists swatch/value/count from the same spatial source as the fill. Not yet: area-boundary authoring/placement tool, area schedule view, user-editable schemes, live-bound area tags; the four built-in schemes only",
     ],
     affirmedIn: APP_VERSION,
   },
@@ -988,7 +990,7 @@ export const FEATURE_MATURITY: readonly FeatureMaturityEntry[] = [
     ],
     limitations: [
       "Dimension text is paper-scaled (2.5 mm at 1:100 = 0.25 m world) and therefore tiny at fit-to-window zoom; it grows when zooming in but has no minimum on-screen size",
-      "Section markers render in the Views-panel plan, on the main plan canvas, and in sheets and PDF exports (cut line, direction arrows, label A/B/…, view named after the marker); the marker is not clickable, so opening the section still routes through the Views panel",
+      "Section markers render in the Views-panel plan, on the main plan canvas, and in sheets and PDF exports (cut line, direction arrows, label A/B/…, view named after the marker); double-clicking a linked marker opens its section, and the arrow follows the section's flip (Batch 3 Wave 2) — markers saved before the link existed have no navigation and say so",
       "Tags render in the Views-panel plan (proven); the dimension default offset is still 400 mm paper — new dimensions land far from the element at small scales in the Views panel and on sheets (the tag offset was fixed from 150 mm to 10 mm in this rank)",
     ],
     affirmedIn: APP_VERSION,

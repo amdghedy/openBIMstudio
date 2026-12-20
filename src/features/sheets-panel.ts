@@ -28,7 +28,9 @@ import { exportSheetSvg } from "../modules/sheets/sheet-composer";
 import { exportAllSheetsToPdf, downloadSingleSheetPdf } from "../modules/export/sheet-pdf";
 import { getCurrentCadDoc } from "../modules/cad-viewer/cad-current-doc";
 import { cadLayoutPaperLabel } from "../modules/export/cad-layout-plot";
-import { createView, listViewsByKind } from "../modules/views/store";
+import { createView, getView, listViewsByKind } from "../modules/views/store";
+import type { ViewDef } from "../modules/views/types";
+import { ctx } from "../core/context";
 import type { SheetDef } from "../modules/projects/types";
 import { pushSheetChange } from "../modules/sheets/sheet-undo";
 import { cloneSheet } from "../modules/sheets/sheets";
@@ -38,6 +40,27 @@ import { uiAlert } from "../core/notify";
 let panel: HTMLElement | null = null;
 let visible = false;
 let activeId: string | null = null;
+
+/**
+ * The plan view the plan workspace is annotating, when it is a plan.
+ *
+ * The workspace binds annotation (matchlines, dimensions, tags) to the view id
+ * it is drawing, so a sheet that names any other plan view loses all of it.
+ * Returns null when the workspace is not open on a plan, so the caller can
+ * fall back to the first plan view.
+ */
+function currentPlanView(): ViewDef | null {
+  try {
+    const planView = (ctx.features as unknown as {
+      planView?: { currentViewId?: () => string };
+    })?.planView;
+    const viewId = planView?.currentViewId?.();
+    const view = viewId ? getView(viewId) : null;
+    return view && (view.kind === "plan" || view.kind === "rcp") ? view : null;
+  } catch {
+    return null;
+  }
+}
 // Title-block editor disclosure state, kept across re-renders so editing a
 // field does not collapse the section under the cursor.
 let tbOpen = false;
@@ -235,7 +258,16 @@ function render() {
         // red dashed missing-view box) — so create a plan view if none
         // exists. Found by hardening-plan item 13 while generating the
         // leg-6 sheet PDF: every placed viewport was dangling.
-        const plan = listViewsByKind("plan")[0] ?? createView("plan", "Level 0 Plan");
+        //
+        // Place the plan the user is annotating, not whichever plan view
+        // sorts first. A project carries the legacy seeded "plan-level-0"
+        // beside the level's own canonical plan-<levelId> (see
+        // ensurePlanViewForLevel), and anything bound to a view id — a
+        // matchline, a dimension, a tag — draws only on the view it was
+        // placed in. Taking views[0] put the legacy view on the sheet, so
+        // the composed sheet showed walls, grids and bubbles and lost the
+        // matchline entirely (tests/e2e/sheet-annotation.spec.ts).
+        const plan = currentPlanView() ?? listViewsByKind("plan")[0] ?? createView("plan", "Level 0 Plan");
         addViewport(activeId, {
           viewId: plan.id,
           viewType: "plan",

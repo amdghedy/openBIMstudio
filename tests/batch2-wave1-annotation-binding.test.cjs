@@ -54,7 +54,9 @@ t("a record bound to the view draws on plan-frame kinds; bound elsewhere never",
 t("annotation layer passes the view kind into the projection", () => {
   const src = read("src/modules/views/annotation-layer.ts");
   assert.ok(/getView\(viewId\)\?\.kind/.test(src), "layer must resolve the view kind");
-  assert.ok(/viewKind,\s*\n\s*\);/.test(src), "layer must pass viewKind to planAnnotationEntities");
+  // viewKind is passed, followed by the linked-lookDir resolver
+  // (Batch 3 Wave 2 marker direction sync).
+  assert.ok(/viewKind,\s*\n\s*\/\/ Marker direction sync/.test(src), "layer must pass viewKind to planAnnotationEntities");
 });
 
 // ── 8. Projection fidelity: textOverride / EQ / ticks ───────────────────
@@ -117,9 +119,13 @@ t("views panel merges the annotation layer instead of overwriting it", () => {
   assert.ok(/withAnnotationLayer\(scene, annotation\.entities, annotation\.detailEntities\)/.test(src));
 });
 t("views panel dispatches legend and schedule generators", () => {
+  // Batch 3 Wave 1: one shared dispatch for every surface; the
+  // legend/schedule cases live in generators/index.ts.
   const src = read("src/features/views-panel.ts");
-  assert.ok(/view\.kind === "schedule"\) scene = await generateScheduleScene\(view\)/.test(src));
-  assert.ok(/view\.kind === "legend"\) scene = await generateLegendScene\(view\)/.test(src));
+  assert.ok(/generateSceneForView\(view\)/.test(src));
+  const idx = read("src/modules/views/generators/index.ts");
+  assert.ok(/case "schedule":\s*\n\s*return generateScheduleScene\(view\)/.test(idx));
+  assert.ok(/case "legend":\s*\n\s*return generateLegendScene\(view\)/.test(idx));
 });
 
 // ── 3+4. One section record; writers never bind "" or first plan ────────
@@ -129,7 +135,7 @@ t("tools.ts never resolves annotation binding via firstPlanViewId", () => {
 });
 t("tools.ts refuses annotation writes with no active view", () => {
   const src = read("src/modules/views/tools.ts");
-  assert.ok(/if \(!viewId\) \{\s*\n\s*return \{ feedback: "No active plan view/.test(src));
+  assert.ok(/if \(!viewId\) \{\s*\n\s*return \{ feedback: "No active view/.test(src));
 });
 t("canonical callout is skipped when the caller owns the marker", () => {
   const src = read("src/modules/views/tools.ts");

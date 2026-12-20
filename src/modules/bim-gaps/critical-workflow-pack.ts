@@ -15,7 +15,8 @@
 import { ctx } from "../../core/context";
 import { notify } from "../../core/notify";
 import { addSheetAnnotation, addViewport, createSheet, listSheets } from "../sheets/sheets";
-import { createView, ensureKeynoteLegendView, listViews } from "../views/store";
+import { createView, ensureColorSchemeLegendView, ensureKeynoteLegendView, listViews, updateView } from "../views/store";
+import { defaultElevationOrigin } from "../views/elevation-marker";
 import { registerCommand } from "../../features/command-palette";
 import { cloneTemplate, getTemplate } from "../schedules/schedule-templates";
 import { undoable } from "../../core/undoable";
@@ -224,7 +225,25 @@ export function createKeynoteLegend(): string | null {
     notify("warn", "Open a sheet first - the legend lists the keynotes on that sheet");
     return null;
   }
-  const view = ensureKeynoteLegendView("sheet");
+  return placeLegendOnSheet(sheetId, ensureKeynoteLegendView("sheet"), "Keynote legend");
+}
+
+/**
+ * Place the colour-fill legend on the sheet on screen (Batch 3 Wave
+ * 3): it lists the colour scheme of a plan view on that sheet. With
+ * no sheet open it returns null WITHOUT a toast — the ribbon caller
+ * creates the legend view and opens it in the Views panel instead,
+ * saying so; the palette row notifies. One placement path either way.
+ */
+export function createColorFillLegend(): string | null {
+  const panel = (ctx.features as Any).sheets2dPanel;
+  const sheetId: string | null = panel?.currentSheetId?.() ?? null;
+  if (!sheetId) return null;
+  return placeLegendOnSheet(sheetId, ensureColorSchemeLegendView("sheet"), "Color fill legend");
+}
+
+function placeLegendOnSheet(sheetId: string, view: Any, label: string): string {
+  // (body below is the shared keynote placement, label-parameterised)
   const sheet = (listSheets() ?? []).find((s: Any) => s.id === sheetId);
   const already = sheet?.viewports?.some((vp: Any) => vp.viewId === view.id);
   if (!already) {
@@ -245,7 +264,7 @@ export function createKeynoteLegend(): string | null {
       title: view.name,
     });
   }
-  notify("success", already ? "Keynote legend is already on this sheet" : "Keynote legend placed on this sheet");
+  notify("success", already ? `${label} is already on this sheet` : `${label} placed on this sheet`);
   return view.id;
 }
 
@@ -298,7 +317,14 @@ export function createStandardViews(): number {
     if (existing.has(name)) continue;
     try {
       const def = createView("elevation", name, "ARC");
-      if (def?.elevation) def.elevation.direction = dir;
+      // Direction AND its viewer-side origin, persisted through
+      // updateView (mutating the returned def alone never marked the
+      // project dirty).
+      if (def?.elevation) {
+        updateView(def.id, {
+          elevation: { ...def.elevation, direction: dir, origin: defaultElevationOrigin(dir) },
+        });
+      }
       n++;
     } catch (e) {
       console.warn("[elev]", e);
@@ -515,6 +541,7 @@ export function setupCriticalWorkflowPack(): void {
     buildWallSchedule,
     createSheetPack,
     createKeynoteLegend,
+    createColorFillLegend,
     createStandardViews,
     materialTakeoff,
     columnsOnGrid,
@@ -534,6 +561,9 @@ export function setupCriticalWorkflowPack(): void {
     ["rg-wall-sch", "Schedule: walls", "Documentation", () => void buildWallSchedule()],
     ["rg-sheet-pack", "Sheets: create standard pack", "Documentation", () => void createSheetPack()],
     ["rg-keynote-legend", "Sheets: keynote legend", "Documentation", () => void createKeynoteLegend()],
+    ["rg-color-legend", "Sheets: color fill legend", "Documentation", () => {
+      if (!createColorFillLegend()) notify("warn", "Open a sheet first - the legend lists the colour scheme on that sheet");
+    }],
     ["rg-views-pack", "Views: plans + elevations", "Documentation", () => void createStandardViews()],
     ["rg-takeoff", "Material takeoff", "Documentation", () => void materialTakeoff()],
     ["rg-cols-grid", "Columns on grid intersections", "Structure", () => void columnsOnGrid()],

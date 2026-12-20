@@ -61,11 +61,22 @@ export function viewportScaleText(
 }
 
 export function viewTitleText(
-  vp: Pick<SheetViewport, "title" | "scale">, viewName: string, drawnScaleDenom?: number,
+  vp: Pick<SheetViewport, "title" | "scale" | "detailNumber" | "viewType">,
+  viewName: string, drawnScaleDenom?: number,
 ): string {
   const name = (vp.title || viewName || "View").trim();
   const scale = viewportScaleText(vp.scale, drawnScaleDenom);
-  return scale ? `${name} · ${scale}` : name;
+  // The detail number leads the caption only where a callout can point at it:
+  // a detail or drafting view, whose bubble on the parent plan reads
+  // "N / SHEETNO". A plan, section, schedule or legend caption stays
+  // `Name · 1:100` — that is the form the sheet specs, the SVG composer and the
+  // printed PDF all read, and a legend numbered "1 · Keynote Legend · 1:1" read
+  // as a detail callout that does not exist.
+  const calloutTarget = vp.viewType === "detail" || vp.viewType === "drafting";
+  const numbered = calloutTarget && typeof vp.detailNumber === "number" && vp.detailNumber > 0
+    ? `${vp.detailNumber} · ${name}`
+    : name;
+  return scale ? `${numbered} · ${scale}` : numbered;
 }
 
 export interface ViewportCaptionLayout {

@@ -11,7 +11,11 @@
  *     passage with a lintel above, windows keep sill and head slices with a
  *     glazing line between; jamb reveal lines close the void;
  *   • walls behind the cut keep their verticals, gain their (visible) top
- *     edge, and project their hosted openings as outlines.
+ *     edge, and project their hosted openings as outlines;
+ *   • "right" looks to the right-hand side of the cut (the marker
+ *     arrow's side) and "left" reverses scene X, so neither is
+ *     mirrored; projection is clipped to the far-clip depth interval
+ *     and point / polygon elements project too (Batch 3 Wave 2).
  */
 
 import { getElements } from "../../../features/authoring";
@@ -34,6 +38,8 @@ interface CutPlane {
   origin: [number, number];
   dir: [number, number];
   normal: [number, number];
+  /** Scene-X sign: +1 looking right, -1 looking left (see makePlane). */
+  xSign: 1 | -1;
 }
 
 function makePlane(cut: NonNullable<ViewDef["section"]>): CutPlane {
@@ -42,13 +48,30 @@ function makePlane(cut: NonNullable<ViewDef["section"]>): CutPlane {
   const dz = z2 - z1;
   const L = Math.hypot(dx, dz) || 1;
   const dir: [number, number] = [dx / L, dz / L];
-  let normal: [number, number] = [-dir[1], dir[0]];
-  if (cut.lookDir === "left") normal = [-normal[0], -normal[1]];
-  return { origin: [x1, z1], dir, normal };
+  // Look semantics (Batch 3 Wave 2, a visible bug fix): "right" looks
+  // to the right-hand side of the cut direction — the side the plan
+  // marker's arrow points to (annotation-layer / plan-annotation-
+  // geometry: eastward cut, "right", arrow to -z). The old normal
+  // [-dirZ, dirX] projected the opposite side, so a default section
+  // showed the side its marker denied. Right-hand normal in plan
+  // coordinates (x east, z north/up) is [dirZ, -dirX].
+  //
+  // Scene X: looking right, screen-right runs along the cut
+  // direction; looking left the viewer stands on the other side, so
+  // scene X reverses — otherwise the flipped section is a mirror
+  // image. (Same frame as bim-gaps/m3-project sectionFrame.)
+  // Existing sections therefore now show the side their marker
+  // claims, and a flipped section reads unmirrored.
+  const right = cut.lookDir !== "left";
+  const normal: [number, number] = right
+    ? [dir[1], -dir[0]]
+    : [-dir[1], dir[0]];
+  return { origin: [x1, z1], dir, normal, xSign: right ? 1 : -1 };
 }
 
 function alongCut(plane: CutPlane, px: number, pz: number): number {
-  return (px - plane.origin[0]) * plane.dir[0] + (pz - plane.origin[1]) * plane.dir[1];
+  return plane.xSign
+    * ((px - plane.origin[0]) * plane.dir[0] + (pz - plane.origin[1]) * plane.dir[1]);
 }
 
 function signedDist(plane: CutPlane, px: number, pz: number): number {
@@ -217,6 +240,34 @@ function cutElement(
   return null;
 }
 
+/**
+ * Clip a segment to the depth interval [0, farClip] (signed distance
+ * beyond the cut plane). Returns the surviving endpoints, or null
+ * when no part of the segment lies in the interval. A segment lying
+ * exactly in the cut plane survives whole (depth 0 is inside).
+ */
+function clipSegmentToDepth(
+  ax: number, az: number, dA: number,
+  bx: number, bz: number, dB: number,
+  farClip: number,
+): [[number, number], [number, number]] | null {
+  let t0 = 0;
+  let t1 = 1;
+  const dd = dB - dA;
+  if (Math.abs(dd) < 1e-12) {
+    if (dA < 0 || dA > farClip) return null;
+  } else {
+    // t where depth crosses 0 and where it crosses farClip.
+    const tNear = (0 - dA) / dd;
+    const tFar = (farClip - dA) / dd;
+    t0 = Math.max(0, Math.min(tNear, tFar));
+    t1 = Math.min(1, Math.max(tNear, tFar));
+    if (t1 < t0) return null;
+  }
+  const at = (t: number): [number, number] => [ax + (bx - ax) * t, az + (bz - az) * t];
+  return [at(t0), at(t1)];
+}
+
 function projectElement(
   el: AuthoredElement,
   plane: CutPlane,
@@ -226,16 +277,24 @@ function projectElement(
 ): SceneEntity[] | null {
   const p = el.params;
   const out: SceneEntity[] = [];
+  const farClip = cfg.farClip;
+  const y0 = p.elevation;
+  const y1 = p.elevation + p.height;
   if (p.start && p.end) {
     const [ax, az] = p.start;
     const [bx, bz] = p.end;
     const dA = signedDist(plane, ax, az);
     const dB = signedDist(plane, bx, bz);
-    if (dA > 0 && dB > 0 && dA <= cfg.farClip && dB <= cfg.farClip) {
-      const x0 = alongCut(plane, ax, az);
-      const x1 = alongCut(plane, bx, bz);
-      const y0 = p.elevation;
-      const y1 = p.elevation + p.height;
+    // Far clip (Batch 3 Wave 2): the element is CLIPPED to the depth
+    // interval [0, farClip] beyond the cut, not dropped whole when
+    // one endpoint crosses a boundary — a long wall running away
+    // from the cut used to vanish from the section entirely. The
+    // depth-0 end is included: geometry in the cut plane itself is
+    // pass 1's poché, and its projection coincides with it.
+    const seg = clipSegmentToDepth(ax, az, dA, bx, bz, dB, farClip);
+    if (seg) {
+      const x0 = alongCut(plane, seg[0][0], seg[0][1]);
+      const x1 = alongCut(plane, seg[1][0], seg[1][1]);
       out.push({ kind: "line", x1: x0, z1: y0, x2: x0, z2: y1, stroke: PROJECT_STYLE });
       out.push({ kind: "line", x1: x1, z1: y0, x2: x1, z2: y1, stroke: PROJECT_STYLE });
       // Top edge only where the cut geometry does not already cover it.
@@ -244,12 +303,51 @@ function projectElement(
       )) {
         out.push(top);
       }
-      // Hosted openings read on the projected face (doors/windows).
-      const L = Math.hypot(bx - ax, bz - az);
-      const openings = hostedOpeningsForWall(hostedByWall.get(el.id) ?? [], L, p.height);
-      for (const s of projectedOpeningShapes(openings, L, x0, x1, y0, PROJECT_STYLE)) {
-        out.push(s);
+      // Hosted openings read on the projected face (doors/windows) —
+      // only when the whole wall is inside the depth interval: an
+      // opening's position is measured along the full wall, and on a
+      // clipped wall it could sit in the clipped-away part, so
+      // drawing it would place a door where the wall no longer is.
+      const fullyInside = dA >= 0 && dB >= 0 && dA <= farClip && dB <= farClip;
+      if (fullyInside) {
+        const L = Math.hypot(bx - ax, bz - az);
+        const openings = hostedOpeningsForWall(hostedByWall.get(el.id) ?? [], L, p.height);
+        for (const s of projectedOpeningShapes(openings, L, x0, x1, y0, PROJECT_STYLE)) {
+          out.push(s);
+        }
       }
+    }
+  } else if (p.point) {
+    // Point elements (columns, fixtures) project as a rect outline —
+    // they never projected before, so a column behind the cut was
+    // invisible in section. Depth is the centre's, widened by half
+    // the thickness so a column straddling the far clip still draws.
+    const [px, pz] = p.point;
+    const d = signedDist(plane, px, pz);
+    const halfT = (p.thickness ?? 0.3) / 2;
+    if (d + halfT >= 0 && d - halfT <= farClip) {
+      const xc = alongCut(plane, px, pz);
+      out.push({
+        kind: "polyline", closed: true,
+        points: [[xc - halfT, y0], [xc + halfT, y0], [xc + halfT, y1], [xc - halfT, y1]],
+        stroke: PROJECT_STYLE,
+      });
+    }
+  } else if (p.polygon && p.polygon.length >= 3) {
+    // Polygon elements (slabs, roofs, masses) project as the rect
+    // outline of their along-cut extent, like the elevation
+    // generator — subject to the same depth interval: kept when the
+    // footprint's depth range intersects [0, farClip].
+    const depths = p.polygon.map(([x, z]) => signedDist(plane, x, z));
+    if (Math.max(...depths) >= 0 && Math.min(...depths) <= farClip) {
+      const xs = p.polygon.map(([x, z]) => alongCut(plane, x, z));
+      const x0 = Math.min(...xs);
+      const x1 = Math.max(...xs);
+      out.push({
+        kind: "polyline", closed: true,
+        points: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+        stroke: PROJECT_STYLE,
+      });
     }
   }
   return out.length ? out : null;

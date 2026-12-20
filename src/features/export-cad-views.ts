@@ -3,6 +3,7 @@
  * (the Revit "Export > CAD Formats > DWG/DXF" workflow). One view → one file; several → a ZIP of files.
  */
 import { listViews, getView, createView, updateView } from "../modules/views/store";
+import { defaultElevationOrigin } from "../modules/views/elevation-marker";
 import type { ViewDef } from "../modules/views/types";
 import { sceneToDxfDocument, cadFileName, SCENE_LAYER_NAMES, type CadUnits } from "../modules/export/view-to-cad";
 import { zipStore, type ZipFile } from "../modules/export/zip-store";
@@ -134,7 +135,10 @@ export function createStandardViews(): number {
   }
   for (const d of ["north", "south", "east", "west"] as const) {
     const v = createView("elevation", `Elevation - ${d[0].toUpperCase()}${d.slice(1)}`, "ARC");
-    updateView(v.id, { elevation: { ...v.elevation!, direction: d } }); n++;
+    // Origin on the viewer's side for this direction — overwriting
+    // direction alone left every elevation standing at the south
+    // default [0, 3, 15] (Batch 3 Wave 2).
+    updateView(v.id, { elevation: { ...v.elevation!, direction: d, origin: defaultElevationOrigin(d) } }); n++;
   }
   return n;
 }

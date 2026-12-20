@@ -3,9 +3,11 @@
  * Batch 0c — panels honesty: no command may claim success and do nothing.
  *
  * Pins, per surface:
- *  1. Detail / drafting / legend / stored-3d views have no generator and
- *     render empty everywhere, so no creation menu/dropdown offers them;
- *     existing saved views of those kinds still list (and open empty).
+ *  1. Batch 3 Wave 1 flipped this: drafting / legend views have
+ *     generators and authoring, so creation menus offer them; detail
+ *     is callout-created only and stored-3d still has no 2D generator,
+ *     so neither is offered bare. Existing saved views of every kind
+ *     still list and open.
  *  2. Project Browser Duplicate of a stored view: since Batch 2 Wave 3
  *     the menu offers all three flavours (plain / with detailing /
  *     dependent) and the plain-duplicate toast still says annotations
@@ -75,19 +77,24 @@ const node = (kind, id, label, meta) => ({ id, kind, label, icon: "·", ...(meta
 const ids = (items) => (items ?? []).map((i) => i.id);
 
 /* ── 1. Empty view kinds are not creatable ────────────────────────────── */
-t("creation menus offer no New View for detail / drafting / legend / stored-3d groups", () => {
+t("creation menus offer drafting / legend, never bare detail / stored-3d (Batch 3)", () => {
   for (const [id, label] of [
-    ["views-detail", "Detail Views"],
     ["views-drafting", "Drafting Views"],
     ["views-legend", "Legends"],
+  ]) {
+    const items = menuItemsForNode(node("view-group", id, label));
+    assert.ok(ids(items).includes("new-view"), `${label} must offer creation now`);
+  }
+  for (const [id, label] of [
+    ["views-detail", "Detail Views"],
     ["views-3d", "3D Views"],
   ]) {
     const items = menuItemsForNode(node("view-group", id, label));
-    assert.ok(!ids(items).includes("new-view"), `${label} must not offer creation`);
+    assert.ok(!ids(items).includes("new-view"), `${label} must not offer bare creation`);
   }
   assert.deepStrictEqual(
     [...tree.NON_CREATABLE_VIEW_KINDS].sort(),
-    ["3d", "detail", "drafting", "legend"],
+    ["3d", "detail"],
   );
 });
 
@@ -102,7 +109,7 @@ t("creatable kinds still offer New View (plan / rcp / section / elevation)", () 
   }
 });
 
-t("existing saved views of empty kinds still list in the tree (open-empty, not vanished)", () => {
+t("existing saved views of every kind still list in the tree (not vanished)", () => {
   const built = tree.buildProjectBrowserTree({
     links: [], savedViews: [], sheets: [], materials: [], families: [],
     groups: [], phases: [],
@@ -125,12 +132,12 @@ t("Views panel dropdown creates only kinds with a generator", () => {
   const src = read("src/features/views-panel.ts");
   const m = src.match(/const kinds: ViewKind\[\] = \[([^\]]+)\]/);
   assert.ok(m, "kinds array not found");
-  assert.strictEqual(m[1].replace(/\s+/g, ""), '"plan","rcp","section","elevation"');
-  // The empty-state renderer for existing views stays.
-  assert.ok(/else scene = emptyScene\(\);/.test(src), "empty-state render must remain");
+  assert.strictEqual(m[1].replace(/\s+/g, ""), '"plan","rcp","section","elevation","drafting","legend"');
+  // Rendering goes through the one shared dispatch (Batch 3).
+  assert.ok(/generateSceneForView\(view\)/.test(src), "shared dispatch must render the view");
 });
 
-t("Project Browser create action itself refuses empty kinds (defence in depth)", () => {
+t("Project Browser create action itself refuses bare detail / stored-3d (defence in depth)", () => {
   const src = read("src/features/project-browser.ts");
   assert.ok(/NON_CREATABLE_VIEW_KINDS\.includes\(kind\)/.test(src));
   assert.ok(/would open blank/.test(src), "refusal must explain why");
@@ -202,9 +209,12 @@ t("batch plot panel seeds identity from the current project", () => {
 });
 
 t("batch plotter dispatches schedule viewports to the schedule generator", () => {
+  // Batch 3 Wave 1: through the shared dispatch, whose schedule case
+  // is the schedule generator.
   const plotter = read("src/modules/export/batch-plotter.ts");
-  assert.ok(/import \{ generateScheduleScene \}/.test(plotter));
-  assert.ok(/v\.kind === "schedule"\) scene = await generateScheduleScene\(v\)/.test(plotter));
+  assert.ok(/generateSceneForView\(v\)/.test(plotter));
+  const idx = read("src/modules/views/generators/index.ts");
+  assert.ok(/case "schedule":\s*\n\s*return generateScheduleScene\(view\)/.test(idx));
 });
 
 t("empty batch plot is blocked honestly in panel and plotter", () => {

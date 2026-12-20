@@ -260,7 +260,7 @@ export interface MaterialDef {
 export interface SheetViewport {
   id: string;
   viewId: string;       // plan view id or saved view id
-  viewType: "plan" | "3d" | "elevation" | "section" | "schedule" | "legend";
+  viewType: "plan" | "3d" | "elevation" | "section" | "schedule" | "legend" | "detail" | "drafting";
   x: number;            // mm on sheet
   y: number;
   width: number;        // mm
@@ -269,6 +269,13 @@ export interface SheetViewport {
   /** content = fill viewport from scene bounds (default); scale = fixed paper scale */
   fitMode?: "content" | "scale";
   title?: string;
+  /**
+   * Detail number on this sheet (Batch 3 Wave 1): assigned next-free
+   * by sheets.addViewport, printed in the viewport caption and read
+   * back by detail callouts as "N / SHEETNO". Absent on viewports
+   * placed before numbering existed (callouts then read 1).
+   */
+  detailNumber?: number;
 }
 
 export interface SheetDef {

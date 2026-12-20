@@ -84,6 +84,17 @@ export interface ViewDef {
    * only — a separate, usually larger boundary than the model crop.
    */
   annotationCrop?: { x: number; y: number; w: number; h: number } | null;
+  /**
+   * Per-view colour-fill scheme (Batch 3 Wave 3). Absent = inherit the
+   * global PlanOptions colour fill (back-compat for views saved before
+   * schemes were per-view); explicit null = colour fill OFF for this
+   * view even when the global switch is on; { schemeId } = this view's
+   * own scheme, beating the global one. A dependent view carries no
+   * field of its own and resolves its primary's (store
+   * resolveViewColorScheme), like VG/annotation. Travels in the
+   * project document with the view.
+   */
+  colorScheme?: { schemeId: string } | null;
   plan?: PlanConfig;
   section?: SectionConfig;
   elevation?: ElevationConfig;
@@ -108,4 +119,18 @@ export interface LegendViewConfig {
    * every keynote in the project.
    */
   scope: "sheet" | "project";
+  /**
+   * What the table lists (Batch 3 Wave 3). Absent = "keynote" (every
+   * legend saved before colour schemes had legends). "color-scheme"
+   * lists the colour-fill values of a plan view: sheet scope resolves
+   * the scheme of a plan view placed on the same sheet; project scope
+   * uses schemeId below over every room/area in the project.
+   */
+  kind?: "keynote" | "color-scheme";
+  /** Project-scope colour legend: the scheme it lists. */
+  schemeId?: string;
+  /** Sheet-scope colour legend: prefer this plan view's scheme when it
+   *  is placed on the same sheet (else the first plan view there with
+   *  an effective scheme). */
+  sourceViewId?: string;
 }

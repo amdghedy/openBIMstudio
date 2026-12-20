@@ -98,7 +98,9 @@ const callout = (over = {}) => ({
 
   t("drawing a section creates a marker in the plan, linked to the new view", () => {
     const src = read("src/modules/views/tools.ts");
-    const at = src.indexOf('this.active === "section-line"');
+    // The click branch, not the kind-gate refusal that also names the
+    // tool (Batch 3 Wave 2 added a section-specific gate message).
+    const at = src.indexOf('if (this.active === "section-line")');
     assert.ok(at > 0, "section-line branch missing");
     const branch = src.slice(at, at + 2200);
     assert.ok(/const markerViewId = viewId;/.test(branch), "the marker binds to the plan on screen, named by the caller");
@@ -151,14 +153,14 @@ const callout = (over = {}) => ({
   t("the caller names the plan view; the tool never guesses one", () => {
     const tools = read("src/modules/views/tools.ts");
     assert.ok(!/firstPlanViewId/.test(tools), "the tool must not rebind to the first plan in the store");
-    assert.ok(/No active plan view/.test(tools), "an empty view id is refused honestly");
+    assert.ok(/No active view/.test(tools), "an empty view id is refused honestly");
     const panel = read("src/features/plan-view-panel.ts");
     assert.ok(/toolState\.click\(w\.x, w\.z, annoViewId\(\)/.test(panel), "the plan canvas forwards the plan on screen");
   });
 
   t("the plan renderer draws markers (line, arrows, label)", () => {
     const src = read("src/modules/views/annotation-layer.ts");
-    const at = src.indexOf("for (const callout of catVisible(\"Sections\") ? getCallouts(sourceId) : [])");
+    const at = src.indexOf("for (const callout of planLike && catVisible(\"Sections\") ? getCallouts(sourceId) : [])");
     assert.ok(at >= 0, "the layer must read this view's markers only when Sections is visible");
     const block = src.slice(at, at + 2000);
     assert.ok(/kind: "line"/.test(block), "the cut line must be drawn");

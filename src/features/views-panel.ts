@@ -9,8 +9,9 @@
 import { promptLine, confirmDialog } from "./form-modal";
 import { ctx } from "../core/context";
 import {
-  bootViewsStore, listViews, getView, createView, deleteView, dependentsOf, annotationSourceViewId, onViewsChange, updateView, ceilingPlanView, bindViewToLevel, reconcilePlanViews,
+  bootViewsStore, listViews, getView, createView, createLegendView, createColorSchemeLegendView, deleteView, dependentsOf, detailViewsOf, annotationSourceViewId, onViewsChange, updateView, ceilingPlanView, bindViewToLevel, reconcilePlanViews, uniqueViewName,
 } from "../modules/views/store";
+import { listComponents } from "../modules/detail-components/types";
 import { isUnboundLevelView } from "../modules/views/level-binding";
 import { levels as levelsStore } from "../modules/levels/levels";
 import { viewTemplatesStore } from "../modules/view-templates/view-templates-store";
@@ -23,14 +24,11 @@ import {
 import { PLAN_VIEW_SCALE_OPTIONS } from "../modules/views/plan-view-controls";
 import { openApplyTemplateToViewsDialog, openVgDialog } from "../modules/view-templates/vg-dialog";
 import type { ViewDef, ViewKind } from "../modules/views/types";
-import { generatePlanScene } from "../modules/views/generators/plan";
-import { generateSectionScene } from "../modules/views/generators/section";
-import { generateElevationScene } from "../modules/views/generators/elevation";
-import { generateScheduleScene } from "../modules/views/generators/schedule";
-import { generateLegendScene } from "../modules/views/generators/legend";
+import { generateSceneForView } from "../modules/views/generators/index";
+import { listSchemeOptions } from "../modules/area-plans/types";
 import { withAnnotationLayer } from "../modules/views/scene-annotation-merge";
 import { renderSceneToSvg } from "../modules/views/renderers/svg";
-import { emptyScene, paperToWorld, type Scene2D } from "../modules/views/scene";
+import { paperToWorld, type Scene2D } from "../modules/views/scene";
 import { buildAnnotationLayer } from "../modules/views/annotation-layer";
 import { toolState, type ActiveTool } from "../modules/views/tools";
 import { attachAnnotationInteractions, annotationBounds } from "../modules/views/annotation-interactions";
@@ -38,6 +36,14 @@ import { onAnnotationChange, getSelection, clearSelection } from "../modules/vie
 import { onRevisionStoreChange } from "../modules/revisions/model";
 import { makeDockable, type DockHandle } from "./dockable";
 import { uiAlert } from "../core/notify";
+import { units } from "../core/units";
+import {
+  ELEVATION_DIRECTIONS, elevationMarkerAt, elevationMarkers,
+  resolvedElevationOrigin, type ElevationDirection,
+} from "../modules/views/elevation-marker";
+import { getCallouts } from "../modules/views/annotations";
+import { planAnnotationSet } from "../modules/views/plan-annotation-source";
+import { distanceToSegment } from "../modules/views/plan-annotation-geometry";
 
 let panel: HTMLDivElement | null = null;
 let sidebar: HTMLDivElement | null = null;
@@ -50,7 +56,10 @@ const toolButtonEls = new Map<ActiveTool, HTMLButtonElement>();
 let templateSelectEl: HTMLSelectElement | null = null;
 let scaleSelectEl: HTMLSelectElement | null = null;
 let toolbarHint: HTMLSpanElement | null = null;
+let componentSelectEl: HTMLSelectElement | null = null;
 let statusLine: HTMLSpanElement | null = null;
+/** Kind-specific properties strip under the header (Batch 3 Wave 2). */
+let propsStripEl: HTMLDivElement | null = null;
 
 // Annotation interaction callbacks (Batch 0b fix 5). Module-level and
 // stable so re-attaching after every render never leaves the global
@@ -150,13 +159,14 @@ export function setupViewsPanel(): void {
   typeSelect.style.cssText =
     "padding:4px 8px;background:#0e1017;border:1px solid #2a2e3a;border-radius:4px;" +
     "color:#e8eaf0;font:11px system-ui;cursor:pointer";
-  // Only kinds creatable here without extra binding are offered. Legend /
-  // schedule views render (below, same generators as sheets) but are
-  // created bound to a keynote legend / saved schedule elsewhere; detail /
-  // drafting / 3d ViewDefs still render emptyScene() on every surface, so
-  // offering them would claim success and produce a blank view. Existing
-  // saved views of those kinds still list and open below.
-  const kinds: ViewKind[] = ["plan", "rcp", "section", "elevation"];
+  // Kinds creatable here without extra binding. Drafting and legend
+  // joined in Batch 3 Wave 1 (both have generators and authoring);
+  // detail is deliberately absent — a detail is created by drawing a
+  // callout on its parent plan (toolbar below), never bare. Schedule
+  // views are created bound to a saved schedule elsewhere; stored 3d
+  // ViewDefs have no 2D generator. Existing saved views of every kind
+  // still list and open below.
+  const kinds: ViewKind[] = ["plan", "rcp", "section", "elevation", "drafting", "legend"];
   for (const k of kinds) {
     const opt = document.createElement("option");
     opt.value = k;
@@ -184,11 +194,68 @@ export function setupViewsPanel(): void {
       );
       return;
     }
+    if (kind === "legend") {
+      // Hand-created legend: name, then scope. Every creation is a
+      // NEW view (createLegendView uniquifies), never the deduped
+      // Annotate-button legend.
+      void (async () => {
+        const kindAnswer = await promptLine(
+          "New legend view",
+          "Legend of: keynotes or color scheme",
+          "keynotes",
+        );
+        if (kindAnswer === null) return;
+        const colorScheme = kindAnswer.trim().toLowerCase().startsWith("c");
+        const name = await promptLine(
+          "New legend view", "View name",
+          uniqueViewName(colorScheme ? "Color Fill Legend" : "Keynote Legend"),
+        );
+        if (!name) return;
+        const scopeAnswer = await promptLine(
+          "Legend scope",
+          colorScheme
+            ? "Scope: sheet (scheme of the plan on the sheet it sits on) or project (one scheme, all rooms/areas)"
+            : "Scope: sheet (keynotes on the sheet it sits on) or project (all keynotes)",
+          "sheet",
+        );
+        if (scopeAnswer === null) return;
+        const scope = scopeAnswer.trim().toLowerCase().startsWith("p") ? "project" : "sheet";
+        let v;
+        if (colorScheme && scope === "project") {
+          const schemes = listSchemeOptions();
+          const schemeAnswer = await promptLine(
+            "Colour scheme",
+            `Scheme: ${schemes.map((x) => x.id).join(", ")}`,
+            schemes[0].id,
+          );
+          if (schemeAnswer === null) return;
+          const schemeId = schemes.find((x) => x.id === schemeAnswer.trim())?.id ?? schemes[0].id;
+          v = createColorSchemeLegendView(name, scope, schemeId);
+        } else if (colorScheme) {
+          v = createColorSchemeLegendView(name, scope);
+        } else {
+          v = createLegendView(name, scope);
+        }
+        setCurrentView(v.id);
+        render();
+        setStatus(
+          `Legend "${v.name}" created (${scope} scope) — place it on a sheet from the Sheets panel (+ Viewport).`,
+          "success",
+        );
+      })();
+      return;
+    }
     void promptLine("New " + kind + " view", "View name", "New " + kind).then((name) => {
       if (!name) return;
-      const v = createView(kind, name);
+      const v = createView(kind, uniqueViewName(name));
       setCurrentView(v.id);
       render();
+      if (kind === "drafting") {
+        setStatus(
+          `Drafting view "${v.name}" created at 1:20 — draw with Detail Line, Text, Detail Component or Filled Region.`,
+          "success",
+        );
+      }
     });
   }, true);
 
@@ -274,6 +341,15 @@ export function setupViewsPanel(): void {
     { id: "dim-linear", label: "Dim Linear" },
     { id: "tag-category", label: "Tag" },
     { id: "section-line", label: "Section Line" },
+    { id: "elevation-marker", label: "Elevation" },
+    // Batch 3 Wave 1: detail callout (plan/rcp) + drafting/detail
+    // authoring. The tools themselves refuse honestly in the wrong
+    // view kind, so the buttons can stay visible.
+    { id: "detail-callout", label: "Callout" },
+    { id: "detail-line", label: "Detail Line" },
+    { id: "detail-text", label: "Text" },
+    { id: "detail-component", label: "Detail Comp" },
+    { id: "filled-region", label: "Filled Region" },
     // R5: plan modify verbs on the canonical plan — Copy, Mirror, Rotate,
     // Align, Trim, Extend, Split, Offset, Array (linear / radial).
     { id: "copy", label: "Copy" },
@@ -294,6 +370,24 @@ export function setupViewsPanel(): void {
       "padding:3px 10px;background:transparent;color:#cbd5e1;border:1px solid #2a2e3a;" +
       "border-radius:4px;cursor:pointer;font:11px system-ui";
     b.onclick = () => {
+      if (t.id === "detail-text") {
+        // Prompt first, then click to place (the tool also prompts
+        // as a fallback if armed some other way).
+        void promptLine("Text note", "Note text", "").then((text) => {
+          if (!text || !text.trim()) {
+            setStatus("Text note cancelled — nothing was armed.", "warn");
+            return;
+          }
+          toolState.setPendingNoteText(text.trim());
+          toolState.setTool(t.id);
+          refreshToolbar();
+          setStatus(toolState.getHint());
+        });
+        return;
+      }
+      if (t.id === "detail-component") {
+        toolState.setPendingComponent(componentSelectEl?.value || null);
+      }
       toolState.setTool(t.id);
       refreshToolbar();
       setStatus(toolState.getHint());
@@ -305,7 +399,34 @@ export function setupViewsPanel(): void {
   toolbarHint.style.cssText =
     "font:11px system-ui;color:#94a3b8;margin-inline-start:auto;white-space:nowrap;" +
     "overflow:hidden;text-overflow:ellipsis;max-width:60%";
+  // Catalogue picker for the Detail Comp tool: the built-in detail
+  // components, placed at true mm size in the drafting/detail view.
+  componentSelectEl = document.createElement("select");
+  componentSelectEl.style.cssText =
+    "padding:3px 6px;background:#0e1017;border:1px solid #2a2e3a;border-radius:4px;" +
+    "color:#e8eaf0;font:11px system-ui;cursor:pointer;max-width:170px";
+  componentSelectEl.title = "Detail component to place (Detail Comp tool)";
+  for (const comp of listComponents()) {
+    const opt = document.createElement("option");
+    opt.value = comp.id;
+    opt.textContent = comp.name;
+    componentSelectEl.appendChild(opt);
+  }
+  componentSelectEl.onchange = () => {
+    toolState.setPendingComponent(componentSelectEl!.value || null);
+    if (toolState.active === "detail-component") setStatus(toolState.getHint());
+  };
+  toolbar.appendChild(componentSelectEl);
   toolbar.appendChild(toolbarHint);
+
+  // Properties strip (Batch 3 Wave 2): section flip / extents /
+  // far clip and elevation direction / origin / far clip, rebuilt
+  // by render() for the selected view. Hidden for other kinds.
+  propsStripEl = document.createElement("div");
+  propsStripEl.style.cssText =
+    "display:none;align-items:center;gap:10px;padding:6px 10px;flex-wrap:wrap;" +
+    "border-bottom:1px solid #2a2e3a;background:#12141b;flex-shrink:0;font:11px system-ui";
+  propsStripEl.dataset.testid = "view-properties-strip";
 
   const body = document.createElement("div");
   body.style.cssText = "flex:1;display:flex;min-height:0";
@@ -332,7 +453,7 @@ export function setupViewsPanel(): void {
   hintText.textContent = "Drag the title bar to move";
   footer.append(statusLine, hintText);
 
-  panel.append(header, toolbar, body, footer);
+  panel.append(header, toolbar, propsStripEl, body, footer);
   ctx.rightHost.appendChild(panel);
 
   dock = makeDockable(panel, {
@@ -370,12 +491,184 @@ export function setupViewsPanel(): void {
   (ctx.features as any).viewsPanel = {
     toggle: toggleViewsPanel,
     open: openViewsPanel,
+    // Open with one view selected — the Plan Workspace's marker
+    // double-click lands here (Batch 3 Wave 2).
+    openView: openViewInPanel,
     close: closeViewsPanel,
     isVisible: () => visible,
     // The selected view, for entry points that act on "the active view"
     // (palette template applies, the VG dialog opener).
     currentViewId: () => currentViewId,
   };
+}
+
+/**
+ * Section / elevation properties strip (Batch 3 Wave 2).
+ *
+ * These configs were stored on the ViewDef and editable nowhere:
+ * a section's look direction, top/bottom extents and far clip, an
+ * elevation's direction, origin and far clip. The strip edits the
+ * SELECTED view only (a dependent view carries its own copied
+ * config, so editing it never moves its primary), writes through
+ * updateView, drops the sheets cache like a scale change, and
+ * re-renders. Invalid values refuse, revert the input, and say why
+ * in the status line — never a silent clamp.
+ *
+ * Numeric inputs are unit-aware (core/units, the Plan Workspace
+ * lenNum pattern): shown and typed in the project length unit,
+ * stored in metres.
+ */
+function renderPropsStrip(): void {
+  if (!propsStripEl) return;
+  const view = currentViewId ? getView(currentViewId) : null;
+  propsStripEl.innerHTML = "";
+  if (!view
+    || (view.kind !== "section" || !view.section)
+    && (view.kind !== "elevation" || !view.elevation)) {
+    propsStripEl.style.display = "none";
+    return;
+  }
+  propsStripEl.style.display = "flex";
+
+  const label = (text: string): HTMLSpanElement => {
+    const s = document.createElement("span");
+    s.textContent = text;
+    s.style.cssText = "color:#94a3b8;font-weight:600";
+    return s;
+  };
+  const field = (text: string, control: HTMLElement): HTMLLabelElement => {
+    const l = document.createElement("label");
+    l.style.cssText = "display:flex;align-items:center;gap:4px;color:#cbd5e1";
+    l.append(label(text), control);
+    return l;
+  };
+  // Unit-aware length input: display value in project units, metres
+  // to the callback. onCommit returns false to refuse (the caller
+  // has already said why); the input then reverts to the stored
+  // value, so what is on screen is always what is in the view.
+  const lenInput = (
+    valueM: number,
+    title: string,
+    onCommit: (metres: number) => boolean,
+  ): HTMLInputElement => {
+    const input = document.createElement("input");
+    input.type = "number";
+    input.step = "any";
+    const shown = (): string =>
+      String(Math.round(units.lengthToDisplay(valueM) * 10000) / 10000);
+    input.value = shown();
+    input.title = `${title} (${units.lengthUnitSuffix()})`;
+    input.style.cssText =
+      "width:74px;padding:3px 6px;background:#0e1017;border:1px solid #2a2e3a;" +
+      "border-radius:4px;color:#e8eaf0;font:11px system-ui";
+    input.onchange = () => {
+      const raw = Number(input.value);
+      const metres = Number.isFinite(raw) ? units.lengthFromDisplay(raw) : NaN;
+      if (!Number.isFinite(metres) || !onCommit(metres)) {
+        input.value = shown();
+        return;
+      }
+      commitAnnotations();
+      render();
+    };
+    return input;
+  };
+  const refuse = (message: string): false => {
+    setStatus(message, "warn");
+    return false;
+  };
+
+  if (view.kind === "section" && view.section) {
+    const cfg = view.section;
+    const side = cfg.lookDir === "left" ? "left" : "right";
+    const flipBtn = mkButton(`Flip (looking ${side})`, () => {
+      const next = side === "right" ? "left" : "right";
+      updateView(view.id, { section: { ...cfg, lookDir: next } });
+      commitAnnotations();
+      render();
+      setStatus(
+        `Section flipped — now looking to the ${next} of the cut; the marker arrow follows.`,
+        "success",
+      );
+    });
+    flipBtn.title = "Flip the section to look at the other side of the cut";
+    propsStripEl.append(
+      label("Section"),
+      flipBtn,
+      field("Top (elev.)", lenInput(cfg.top, "Top extent, absolute elevation", (m) => {
+        if (!(m > cfg.bottom)) {
+          return refuse(`Top must be above Bottom (${cfg.bottom} m) — nothing changed.`);
+        }
+        updateView(view.id, { section: { ...cfg, top: m } });
+        return true;
+      })),
+      field("Bottom (elev.)", lenInput(cfg.bottom, "Bottom extent, absolute elevation", (m) => {
+        if (!(cfg.top > m)) {
+          return refuse(`Bottom must be below Top (${cfg.top} m) — nothing changed.`);
+        }
+        updateView(view.id, { section: { ...cfg, bottom: m } });
+        return true;
+      })),
+      field("Far clip", lenInput(cfg.farClip, "Far clip depth beyond the cut", (m) => {
+        if (!(m > 0)) return refuse("Far clip must be greater than zero — nothing changed.");
+        updateView(view.id, { section: { ...cfg, farClip: m } });
+        return true;
+      })),
+    );
+    return;
+  }
+
+  if (view.kind === "elevation" && view.elevation) {
+    const cfg = view.elevation;
+    // Show the origin the view actually renders from (legacy shim
+    // applied), so the numbers match the marker on the plan.
+    const origin = resolvedElevationOrigin(cfg);
+    const dirSelect = document.createElement("select");
+    dirSelect.style.cssText =
+      "padding:3px 6px;background:#0e1017;border:1px solid #2a2e3a;border-radius:4px;" +
+      "color:#e8eaf0;font:11px system-ui;cursor:pointer";
+    dirSelect.title = "Direction the elevation looks";
+    for (const d of ELEVATION_DIRECTIONS) {
+      const opt = document.createElement("option");
+      opt.value = d;
+      opt.textContent = d.charAt(0).toUpperCase() + d.slice(1);
+      if (d === cfg.direction) opt.selected = true;
+      dirSelect.appendChild(opt);
+    }
+    dirSelect.onchange = () => {
+      const direction = dirSelect.value as ElevationDirection;
+      // Changing direction keeps the origin (the user can edit it
+      // next); the marker arrow follows the new direction at once.
+      updateView(view.id, { elevation: { ...cfg, direction, origin } });
+      commitAnnotations();
+      render();
+      setStatus(
+        `Elevation now looks ${direction} from the same origin — edit Origin X/Z to move the marker.`,
+        "success",
+      );
+    };
+    propsStripEl.append(
+      label("Elevation"),
+      field("Looks", dirSelect),
+      field("Origin X", lenInput(origin[0], "Marker / viewer origin X", (m) => {
+        updateView(view.id, {
+          elevation: { ...cfg, origin: [m, origin[1], origin[2]] },
+        });
+        return true;
+      })),
+      field("Origin Z", lenInput(origin[2], "Marker / viewer origin Z", (m) => {
+        updateView(view.id, {
+          elevation: { ...cfg, origin: [origin[0], origin[1], m] },
+        });
+        return true;
+      })),
+      field("Far clip", lenInput(cfg.farClip, "Far clip depth from the origin", (m) => {
+        if (!(m > 0)) return refuse("Far clip must be greater than zero — nothing changed.");
+        updateView(view.id, { elevation: { ...cfg, origin, farClip: m } });
+        return true;
+      })),
+    );
+  }
 }
 
 function render(): void {
@@ -390,6 +683,7 @@ function render(): void {
   if (!currentViewId && views.length) {
     setCurrentView(views[0].id);
   }
+  renderPropsStrip();
 
   // Update scale dropdown for the active view: the listed Revit scales,
   // plus the view's own scale as an extra option when it is unlisted
@@ -464,15 +758,23 @@ function render(): void {
         if (!yes) return;
         if (!deleteView(v.id)) {
           const deps = dependentsOf(v.id);
+          const details = detailViewsOf(v.id);
           uiAlert(deps.length
             ? '"' + v.name + '" has ' + deps.length + " dependent view"
               + (deps.length === 1 ? "" : "s") + " (" + deps.map((d) => d.name).join(", ")
               + ") sharing its annotation — delete those first."
-            : '"' + v.name + '" could not be deleted.');
+            : details.length
+              ? '"' + v.name + '" is the parent of ' + details.length + " detail view"
+                + (details.length === 1 ? "" : "s") + " (" + details.map((d) => d.name).join(", ")
+                + ") cropping it — delete those first."
+              : '"' + v.name + '" could not be deleted.');
           render();
           return;
         }
         if (currentViewId === v.id) setCurrentView(null);
+        // A deleted detail changes its callout's cross-reference on
+        // every sheet; drop cached sheet scenes.
+        commitAnnotations();
         render();
       });
     };
@@ -516,21 +818,32 @@ async function renderCurrentOnce(): Promise<void> {
   const view: ViewDef | null = getView(currentViewId);
   if (!view) return;
 
-  let scene: Scene2D;
-  if (view.kind === "plan" || view.kind === "rcp") scene = await generatePlanScene(view);
-  else if (view.kind === "section") scene = await generateSectionScene(view);
-  else if (view.kind === "elevation") scene = await generateElevationScene(view);
-  // Same dispatch as sheets/PDF/batch: a legend or schedule view opened
-  // here shows its table, not a blank scene.
-  else if (view.kind === "schedule") scene = await generateScheduleScene(view);
-  else if (view.kind === "legend") scene = await generateLegendScene(view);
-  else scene = emptyScene();
+  // One shared dispatch (generators/index.ts) for every surface:
+  // plan/rcp/section/elevation/schedule/legend/detail/drafting.
+  let scene: Scene2D = await generateSceneForView(view);
 
   const annotation = buildAnnotationLayer(view.id, view.scale, undefined, { fallbackTemplateId: view.templateId ?? null });
   // Merge, never overwrite: the plan generator puts grid bubbles and
   // matchlines on the annotation layer; assigning the annotation layer
   // over it discarded them here while sheets kept them.
   scene = withAnnotationLayer(scene, annotation.entities, annotation.detailEntities);
+  // Elevation markers stand where their view stands — a default
+  // origin is 15 m out, outside the model bounds the SVG fits to,
+  // so the marker would draw clipped and could never be
+  // double-clicked. Grow this panel's fit to include them (sheets
+  // keep their fit scale; a marker outside a sheet viewport's fit
+  // is the same out-of-frame case as any far annotation).
+  if ((view.kind === "plan" || view.kind === "rcp")
+    && (annotation.stats.elevations ?? 0) > 0) {
+    const padM = paperToWorld(10, view.scale);
+    for (const m of elevationMarkers(listViews())) {
+      const mx = view.kind === "rcp" ? -m.x : m.x;
+      scene.bounds.minX = Math.min(scene.bounds.minX, mx - padM);
+      scene.bounds.maxX = Math.max(scene.bounds.maxX, mx + padM);
+      scene.bounds.minZ = Math.min(scene.bounds.minZ, m.z - padM);
+      scene.bounds.maxZ = Math.max(scene.bounds.maxZ, m.z + padM);
+    }
+  }
 
   canvasHost.innerHTML = "";
   // A level-scoped view whose level id does not resolve (every ceiling plan
@@ -538,9 +851,17 @@ async function renderCurrentOnce(): Promise<void> {
   // draws a normal-looking band at elevation 0. Say so, and offer the repair.
   const notice = unboundLevelNotice(view);
   if (notice) canvasHost.appendChild(notice);
+  // Padding proportional to the scene: a fixed 3 m frame around a
+  // 0.5 m drafting view (or a 130 mm legend table) shrank the drawing
+  // to a speck in the middle of the panel and made authoring clicks
+  // land nowhere near the geometry. Plans keep their 3 m.
+  const sceneSpan = Math.max(
+    scene.bounds.maxX - scene.bounds.minX,
+    scene.bounds.maxZ - scene.bounds.minZ,
+  );
   const svg = renderSceneToSvg(scene, {
     scale: view.scale,
-    padding: 3,
+    padding: Math.max(0.05, Math.min(3, sceneSpan * 0.1)),
     widthPx: canvasHost.clientWidth || 800,
     heightPx: canvasHost.clientHeight || 600,
     // R14: Annotation Crop clips the annotation layer only. Null/absent =
@@ -561,13 +882,16 @@ async function renderCurrentOnce(): Promise<void> {
   applySelectionHighlight(svg, view.scale);
   drawAnnotationSelection(svg, view);
   // Canonical dimensions/tags/notes are selectable, draggable and
-  // deletable on plan-like views. (Section/elevation annotation is not
-  // covered; Plan Workspace records projected in via #738 draw but are
-  // not hit-testable here.) bootAnnotationStore is deliberately not
-  // called anywhere: annotations persist in the project file, and its
-  // global localStorage snapshot would resurrect another project's
+  // deletable on plan-like views; notes + detail items likewise on
+  // drafting/detail views (Batch 3 Wave 1). (Section/elevation
+  // annotation is not covered; Plan Workspace records projected in
+  // via #738 draw but are not hit-testable here.)
+  // bootAnnotationStore is deliberately not called anywhere:
+  // annotations persist in the project file, and its global
+  // localStorage snapshot would resurrect another project's
   // annotations into this one.
-  if (view.kind === "plan" || view.kind === "rcp") {
+  if (view.kind === "plan" || view.kind === "rcp"
+    || view.kind === "detail" || view.kind === "drafting") {
     attachAnnotationInteractions({
       svg,
       view,
@@ -590,8 +914,13 @@ async function renderCurrentOnce(): Promise<void> {
     // takes the modifier keys for select-mode multi-select.
     // Dependent view: annotation placed here binds to the primary (the
     // shared record set the layer reads), not to the dependent's own id
-    // where nothing would ever draw it.
-    const result = await toolState.click(worldX, worldZ, annotationSourceViewId(view.id), view.scale, worldTol, view.kind, {
+    // where nothing would ever draw it. Drafting/detail authoring
+    // binds to the view itself — its frame is its own, and a detail
+    // callout's parent is the plan on screen.
+    const bindViewId = view.kind === "detail" || view.kind === "drafting"
+      ? view.id
+      : annotationSourceViewId(view.id);
+    const result = await toolState.click(worldX, worldZ, bindViewId, view.scale, worldTol, view.kind, {
       ctrl: ev.ctrlKey || ev.metaKey,
       shift: ev.shiftKey,
     });
@@ -601,6 +930,24 @@ async function renderCurrentOnce(): Promise<void> {
       render();
       return;
     }
+    if (result.newElevationViewId) {
+      // Open-on-create, mirroring the section flow.
+      setCurrentView(result.newElevationViewId);
+      toolState.setTool("select");
+      render();
+      if (result.feedback) setStatus(result.feedback, "success");
+      return;
+    }
+    if (result.newDetailViewId) {
+      // Open-on-create, mirroring the section flow; the status line
+      // in the new view says where the callout lives.
+      setCurrentView(result.newDetailViewId);
+      toolState.setTool("select");
+      render();
+      if (result.feedback) setStatus(result.feedback, "success");
+      return;
+    }
+    if (result.created || result.modelChanged) commitAnnotations();
     if (result.created || result.modelChanged || result.selectionChanged) {
       await renderCurrent();
     }
@@ -608,6 +955,54 @@ async function renderCurrentOnce(): Promise<void> {
       setStatus(result.feedback, result.created || result.modelChanged ? "success" : "info");
     }
     refreshToolbar();
+  });
+
+  // Double-click a marker on a plan / RCP to open its view
+  // (Batch 3 Wave 2): elevation markers (derived from ViewDefs)
+  // first, then section markers (canonical callouts + the plan
+  // workspace's own records, both carrying linkedViewId). A marker
+  // whose view was deleted opens nothing and says so.
+  svg.addEventListener("dblclick", (ev) => {
+    if (view.kind !== "plan" && view.kind !== "rcp") return;
+    const rect = svg.getBoundingClientRect();
+    const vb = svg.viewBox.baseVal;
+    if (!rect.width || !rect.height || !vb.width) return;
+    const worldX = ((ev.clientX - rect.left) / rect.width) * vb.width + vb.x;
+    const worldZ = -(((ev.clientY - rect.top) / rect.height) * vb.height + vb.y);
+    const marker = elevationMarkerAt(
+      elevationMarkers(listViews()), worldX, worldZ, view.scale,
+    );
+    if (marker) {
+      ev.preventDefault();
+      setCurrentView(marker.viewId);
+      render();
+      setStatus(`Opened "${marker.name}" — double-click its marker on a plan to come back here.`, "success");
+      return;
+    }
+    const tol = paperToWorld(4, view.scale);
+    const sourceId = annotationSourceViewId(view.id);
+    const candidates: Array<{
+      start: [number, number]; end: [number, number]; linkedViewId?: string;
+    }> = [
+      ...getCallouts(sourceId),
+      ...(planAnnotationSet()?.callouts ?? [])
+        .filter((c) => !c.viewId || c.viewId === sourceId),
+    ];
+    for (const c of candidates) {
+      if (distanceToSegment(worldX, worldZ, c.start, c.end) > tol) continue;
+      ev.preventDefault();
+      if (c.linkedViewId && getView(c.linkedViewId)) {
+        setCurrentView(c.linkedViewId);
+        render();
+        setStatus(`Opened "${getView(c.linkedViewId)!.name}".`, "success");
+      } else {
+        setStatus(
+          "This section marker is not linked to a section view (saved before markers carried the link).",
+          "warn",
+        );
+      }
+      return;
+    }
   });
 
   svg.addEventListener("mousemove", (ev) => {
