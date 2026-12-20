@@ -24,6 +24,7 @@
     "test:opening-view": "node tests/opening-view-follows-file.test.cjs",
     "test:opening-frame": "node tests/opening-frame-contains-drawing.test.cjs",
     "test:restore-watchdog": "node tests/project-restore-never-hangs.test.cjs",
+    "test:save-queue": "node tests/save-queue.test.cjs",
     "test:block-image": "node tests/block-image-survives-insert.test.cjs",
     "test:mep": "node tests/mep-router.test.cjs",
     "test:mep-plumbing": "node tests/mep-plumbing.test.cjs",
