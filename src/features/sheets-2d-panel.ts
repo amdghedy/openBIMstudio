@@ -26,7 +26,10 @@ import { renderSceneToSvg } from "../modules/views/renderers/svg";
 import { buildAnnotationLayer } from "../modules/views/annotation-layer";
 import { withAnnotationLayer } from "../modules/views/scene-annotation-merge";
 import { emptyScene, type Scene2D } from "../modules/views/scene";
-import { computeViewportTransform } from "../modules/views/sheet-layout";
+import { computeViewportTransform, parseScale } from "../modules/views/sheet-layout";
+import {
+  findFreeViewportSpot, viewportSizeForExtent, resizeViewportRect, type ResizeCorner,
+} from "../modules/sheets/sheet-placement";
 import {
   northArrowPlacement, northArrowSvg, scaleBarLayout,
   scaleBarSvg, titleblockRows, viewTitleText, viewportCaptionY,
@@ -66,10 +69,16 @@ const sceneCache = new Map<string, { scene: Scene2D; at: number }>();
 
 interface DragState {
   vpId: string;
+  /** "move" drags the viewport; "resize" drags one of its corner handles. */
+  mode: "move" | "resize";
+  /** Which corner a resize drag grabbed. */
+  corner?: ResizeCorner;
   startMouseX: number;
   startMouseY: number;
   startVpX: number;
   startVpY: number;
+  startW: number;
+  startH: number;
   sheetMmPerPx: number;
   /** Deep sheet snapshot taken at drag start — the undo revert target. */
   beforeSheet: SheetDef;
@@ -878,6 +887,33 @@ function drawViewport(
   borderRect.setAttribute("data-viewport-border", vp.id);
   svg.appendChild(borderRect);
 
+  // Corner handles on the selected viewport: dragging one resizes it. A
+  // viewport used to keep the size it was created at, with no way to change
+  // it after placement.
+  if (selectedVpId === vp.id) {
+    const handle = Math.min(6, Math.max(3, Math.min(tf.widthMm, tf.heightMm) * 0.04));
+    const corners: Array<[ResizeCorner, number, number]> = [
+      ["nw", tf.x, tf.y],
+      ["ne", tf.x + tf.widthMm, tf.y],
+      ["sw", tf.x, tf.y + tf.heightMm],
+      ["se", tf.x + tf.widthMm, tf.y + tf.heightMm],
+    ];
+    for (const [corner, hx, hy] of corners) {
+      const hRect = document.createElementNS(SVG_NS, "rect");
+      hRect.setAttribute("x", String(hx - handle / 2));
+      hRect.setAttribute("y", String(hy - handle / 2));
+      hRect.setAttribute("width", String(handle));
+      hRect.setAttribute("height", String(handle));
+      hRect.setAttribute("fill", "#38bdf8");
+      hRect.setAttribute("stroke", "#0f172a");
+      hRect.setAttribute("stroke-width", "0.2");
+      hRect.setAttribute("data-viewport-resize", corner);
+      hRect.setAttribute("data-resize-vp", vp.id);
+      hRect.setAttribute("style", "cursor:" + (corner === "nw" || corner === "se" ? "nwse-resize" : "nesw-resize"));
+      svg.appendChild(hRect);
+    }
+  }
+
   // Revit-style caption below the viewport (name · scale) + graphic scale bar —
   // mirrors the SVG / PDF composers so the screen tells the same truth.
   const sheetHmm = getSheetSizeMm(sheet.size, sheet.orientation).h;
@@ -939,6 +975,36 @@ function invalidateSceneCaches(): void {
 function installDragHandler(svg: SVGSVGElement, sheet: SheetDef, sheetWmm: number): void {
   svg.addEventListener("mousedown", (ev) => {
     const target = ev.target as Element;
+    // A corner handle resizes the viewport it belongs to, without needing a
+    // select click first: grabbing a handle is unambiguous.
+    const resizeCorner = target.getAttribute ? target.getAttribute("data-viewport-resize") : null;
+    const resizeVp = resizeCorner && target.getAttribute
+      ? target.getAttribute("data-resize-vp")
+      : null;
+    if (resizeCorner && resizeVp) {
+      const vpR = sheet.viewports.find((v) => v.id === resizeVp);
+      if (vpR) {
+        selectedVpId = vpR.id;
+        selectedAnnId = null;
+        const rectR = svg.getBoundingClientRect();
+        drag = {
+          vpId: vpR.id,
+          mode: "resize",
+          corner: resizeCorner as ResizeCorner,
+          startMouseX: ev.clientX,
+          startMouseY: ev.clientY,
+          startVpX: vpR.x,
+          startVpY: vpR.y,
+          startW: vpR.width,
+          startH: vpR.height,
+          sheetMmPerPx: sheetWmm / rectR.width,
+          beforeSheet: cloneSheet(sheet),
+        };
+        ev.preventDefault();
+        return;
+      }
+    }
+
     const directId = target.getAttribute ? target.getAttribute("data-viewport-border") : null;
     const parent = target.parentElement as Element | null;
     const innerId = parent && parent.getAttribute ? parent.getAttribute("data-viewport-id") : null;
@@ -965,10 +1031,13 @@ function installDragHandler(svg: SVGSVGElement, sheet: SheetDef, sheetWmm: numbe
       }
       drag = {
         vpId: "",
+        mode: "move",
         startMouseX: ev.clientX,
         startMouseY: ev.clientY,
         startVpX: ann.x,
         startVpY: ann.y,
+        startW: 0,
+        startH: 0,
         sheetMmPerPx,
         beforeSheet: cloneSheet(sheet),
       };
@@ -988,10 +1057,13 @@ function installDragHandler(svg: SVGSVGElement, sheet: SheetDef, sheetWmm: numbe
 
     drag = {
       vpId: vpId,
+      mode: "move",
       startMouseX: ev.clientX,
       startMouseY: ev.clientY,
       startVpX: vp.x,
       startVpY: vp.y,
+      startW: vp.width,
+      startH: vp.height,
       sheetMmPerPx,
       beforeSheet: cloneSheet(sheet),
     };
@@ -1030,7 +1102,22 @@ function onDragMove(ev: MouseEvent): void {
   if (!sheet) return;
   const dx = (ev.clientX - drag.startMouseX) * drag.sheetMmPerPx;
   const dy = (ev.clientY - drag.startMouseY) * drag.sheetMmPerPx;
-  if (drag.vpId) {
+  if (drag.vpId && drag.mode === "resize" && drag.corner) {
+    const vp = sheet.viewports.find((v) => v.id === drag!.vpId);
+    if (!vp) return;
+    const sizeMm = getSheetSizeMm(sheet.size, sheet.orientation);
+    const next = resizeViewportRect(
+      { x: drag.startVpX, y: drag.startVpY, w: drag.startW, h: drag.startH },
+      drag.corner,
+      dx,
+      dy,
+      { minW: 20, minH: 20, maxW: sizeMm.w - 40, maxH: sizeMm.h - 40 },
+    );
+    vp.x = next.x;
+    vp.y = next.y;
+    vp.width = next.w;
+    vp.height = next.h;
+  } else if (drag.vpId) {
     const vp = sheet.viewports.find((v) => v.id === drag!.vpId);
     if (!vp) return;
     vp.x = Math.round((drag.startVpX + dx) * 10) / 10;
@@ -1059,10 +1146,14 @@ function onDragEnd(): void {
     JSON.stringify(beforeSnap.annotations ?? []) !== JSON.stringify(afterSnap.annotations ?? []);
   if (!moved) return;
   updateSheet(currentSheetId, {}); // stamp updatedAt so the save state turns dirty
-  pushSheetChange(state.vpId ? "Move viewport" : "Move note", beforeSnap, afterSnap);
+  pushSheetChange(
+    state.vpId ? (state.mode === "resize" ? "Resize viewport" : "Move viewport") : "Move note",
+    beforeSnap,
+    afterSnap,
+  );
 }
 
-function addSelectedViewport(): void {
+async function addSelectedViewport(): Promise<void> {
   if (!currentSheetId || !viewPicker) return;
   const sheet = getSheet(currentSheetId);
   if (!sheet) return;
@@ -1072,9 +1163,6 @@ function addSelectedViewport(): void {
   if (!viewDef) return;
 
   const sizeMm = getSheetSizeMm(sheet.size, sheet.orientation);
-  const offset = sheet.viewports.length * 15;
-  const vpWidth = Math.min(400, sizeMm.w * 0.5);
-  const vpHeight = Math.min(280, sizeMm.h * 0.5);
   const isSchedule = viewDef.kind === "schedule";
   const isLegend = viewDef.kind === "legend";
   // Every stored kind maps to its own viewport type (Batch 3 Wave 1:
@@ -1098,14 +1186,69 @@ function addSelectedViewport(): void {
     ? keynoteLegendSize(keynoteRowsForLegend(viewDef).length)
     : null;
 
+  // A view can be on a sheet once. Placing it again used to add a second
+  // viewport on top of the first, which reads as "nothing happened" and
+  // leaves two captions stacked on the sheet.
+  const already = sheet.viewports.find((v) => v.viewId === viewId);
+  if (already) {
+    const where = already.detailNumber ? ` as detail ${already.detailNumber}` : "";
+    uiAlert(
+      `"${viewDef.name}" is already on ${sheet.number} ${sheet.name}${where}. ` +
+      `A view can be placed on a sheet once - remove that viewport first, or place the view on another sheet.`,
+    );
+    return;
+  }
+
+  // The viewport takes the paper size the view actually needs at its own
+  // scale: a legend keeps its table size, a schedule its true table size,
+  // and a plan/section/elevation its drawing extent. The old fixed
+  // 400 x 280 mm was larger than two A1 viewports could be, so a second
+  // view could never fit beside the first.
+  const area = { width: sizeMm.w, height: sizeMm.h };
+  let sceneExtent: { w: number; h: number } | null = null;
+  try {
+    const scene = await getSceneForView(viewDef);
+    sceneExtent = {
+      w: Math.max(0, scene.bounds.maxX - scene.bounds.minX),
+      h: Math.max(0, scene.bounds.maxZ - scene.bounds.minZ),
+    };
+  } catch { sceneExtent = null; }
+  const scheduleSize = isSchedule && sceneExtent
+    ? {
+        w: Math.min(Math.max(60, Math.ceil(sceneExtent.w * 1000) + 8), sizeMm.w - 40),
+        h: Math.min(Math.max(40, Math.ceil(sceneExtent.h * 1000) + 8), sizeMm.h - 60),
+      }
+    : null;
+  const extentSize = viewportSizeForExtent(sceneExtent, parseScale(viewDef.scale), area);
+  const vpW = legendSize
+    ? Math.min(legendSize.widthMm + 8, sizeMm.w - 40)
+    : isSchedule && scheduleSize ? scheduleSize.w : extentSize.w;
+  const vpH = legendSize
+    ? Math.min(legendSize.heightMm + 8, sizeMm.h - 60)
+    : isSchedule && scheduleSize ? scheduleSize.h : extentSize.h;
+  // First free spot instead of a 15 mm cascade: the old cascade put a
+  // 400 x 280 mm viewport almost exactly on the one before it.
+  const spot = findFreeViewportSpot(
+    sheet.viewports.map((v) => ({ x: v.x, y: v.y, w: v.width, h: v.height })),
+    { w: vpW, h: vpH },
+    { width: sizeMm.w, height: sizeMm.h },
+  );
+  if (!spot.placed) {
+    uiAlert(
+      `No free area on ${sheet.number} ${sheet.name} is large enough for "${viewDef.name}" ` +
+      `at ${Math.round(vpW)} x ${Math.round(vpH)} mm, so it was placed on top of another viewport. ` +
+      `Drag it into place, or remove a viewport first.`,
+    );
+  }
+
   const before = cloneSheet(sheet);
   addViewport(currentSheetId, {
     viewId,
     viewType,
-    x: 20 + offset,
-    y: 20 + offset,
-    width: legendSize ? Math.min(legendSize.widthMm + 8, sizeMm.w - 40) : vpWidth,
-    height: legendSize ? Math.min(legendSize.heightMm + 8, sizeMm.h - 60) : vpHeight,
+    x: spot.x,
+    y: spot.y,
+    width: vpW,
+    height: vpH,
     scale: isSchedule || isLegend ? "1:1" : "1:" + viewDef.scale,
     ...(isLegend ? { fitMode: "scale" as const } : {}),
     title: viewDef.name,
