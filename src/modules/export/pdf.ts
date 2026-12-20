@@ -5,7 +5,7 @@
  * Stroke / fill / dash are passed as options on every drawing call.
  */
 
-import { PDFDocument, PDFPage, PDFFont, StandardFonts, rgb, pushGraphicsState, popGraphicsState, rectangle, clip, endPath } from "pdf-lib";
+import { PDFDocument, PDFPage, PDFFont, StandardFonts, rgb, degrees, pushGraphicsState, popGraphicsState, rectangle, clip, endPath } from "pdf-lib";
 import type { PlotTextRenderer } from "./print-text";
 import type { Scene2D, SceneEntity, StrokeStyle } from "../views/scene";
 import { generateFillPatternGeometry } from "../fill-patterns/types";
@@ -20,6 +20,8 @@ interface PdfPageContext {
   page: PDFPage;
   font: PDFFont;
   boldFont: PDFFont;
+  italicFont: PDFFont;
+  boldItalicFont: PDFFont;
   worldToPt: number;
   originX: number;
   originY: number;
@@ -117,11 +119,15 @@ export function drawScene2DToPdf(
   clipRect?: { x: number; y: number; w: number; h: number },
   /** Draws text in any script; without it a non-Latin string cannot be plotted. */
   plotText?: PlotTextRenderer,
+  /** Italic faces for text types (Batch 5 Wave 2); absent = regular. */
+  italicFonts?: { italic: PDFFont; boldItalic: PDFFont } | null,
 ): void {
   const ctx: PdfPageContext = {
     page,
     font,
     boldFont: boldFont ?? font,
+    italicFont: italicFonts?.italic ?? font,
+    boldItalicFont: italicFonts?.boldItalic ?? boldFont ?? font,
     worldToPt,
     originX,
     originY,
@@ -315,22 +321,47 @@ function drawEntity(ctx: PdfPageContext, e: SceneEntity, plotText?: PlotTextRend
       const fontSize = Math.max(4, e.sizePt * MM_TO_PT);
       const c = hexToRgb(e.color);
       const anchor = e.anchor ?? "start";
-      const textWidth = plotText
-        ? plotText.width(e.text, fontSize, ctx.font)
-        : ctx.font.widthOfTextAtSize(e.text, fontSize);
-      let drawX = tx;
-      if (anchor === "middle") drawX = tx - textWidth / 2;
-      else if (anchor === "end") drawX = tx - textWidth;
-      const textOpts = {
-        x: drawX,
-        y: ty - fontSize / 3,
-        size: fontSize,
-        font: ctx.font,
-        color: rgb(c.r, c.g, c.b),
-        opacity: e.opacity,
-      };
-      if (plotText) plotText.draw(ctx.page, e.text, textOpts);
-      else ctx.page.drawText(e.text, textOpts);
+      // Text type style (Batch 5 Wave 2): bold/italic pick the real
+      // Helvetica faces; wrapped/multi-line notes draw line by line
+      // at the type's line spacing, each line anchored on its own
+      // width so centre/right alignment holds per line. (Width
+      // factor glyph scaling is canvas/SVG-only — pdf-lib has no
+      // horizontal-scale operator; wrapping already accounted it.)
+      const font = e.bold && e.italic ? ctx.boldItalicFont
+        : e.bold ? ctx.boldFont
+        : e.italic ? ctx.italicFont
+        : ctx.font;
+      const lines = String(e.text).replace(/\\P/g, "\n").split("\n");
+      const pitch = fontSize * Math.max(e.lineSpacing ?? 1, 0.1) * (5 / 3);
+      const firstBaseline = ty - fontSize / 3 + ((lines.length - 1) / 2) * pitch;
+      // Text rotation (Batch 5 Wave 3): vertical tags printed
+      // horizontal because rotation was dropped here. Scene rotation
+      // is SVG-clockwise on paper (rotate(+90) runs south), PDF
+      // rotation is counter-clockwise, hence the sign flip; the
+      // anchor offset rotates about the text origin with it.
+      const rotDeg = -(e.rotation ?? 0);
+      const rotRad = (rotDeg * Math.PI) / 180;
+      lines.forEach((line, i) => {
+        if (!line) return;
+        const textWidth = plotText
+          ? plotText.width(line, fontSize, font)
+          : font.widthOfTextAtSize(line, fontSize);
+        let offX = 0;
+        if (anchor === "middle") offX = -textWidth / 2;
+        else if (anchor === "end") offX = -textWidth;
+        const offY = (firstBaseline - i * pitch) - ty;
+        const textOpts = {
+          x: tx + offX * Math.cos(rotRad) - offY * Math.sin(rotRad),
+          y: ty + offX * Math.sin(rotRad) + offY * Math.cos(rotRad),
+          size: fontSize,
+          font,
+          color: rgb(c.r, c.g, c.b),
+          opacity: e.opacity,
+          rotate: rotDeg ? degrees(rotDeg) : undefined,
+        };
+        if (plotText) plotText.draw(ctx.page, line, textOpts);
+        else ctx.page.drawText(line, textOpts);
+      });
       break;
     }
     default:
@@ -342,13 +373,17 @@ export async function createPdfDocument(): Promise<{
   doc: PDFDocument;
   regular: PDFFont;
   bold: PDFFont;
+  italic: PDFFont;
+  boldItalic: PDFFont;
 }> {
   const doc = await PDFDocument.create();
   doc.setCreator("Open BIM Studio");
   doc.setProducer("Open BIM Studio PDF exporter");
   const regular = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  return { doc, regular, bold };
+  const italic = await doc.embedFont(StandardFonts.HelveticaOblique);
+  const boldItalic = await doc.embedFont(StandardFonts.HelveticaBoldOblique);
+  return { doc, regular, bold, italic, boldItalic };
 }
 
 export async function savePdfBytes(doc: PDFDocument): Promise<Uint8Array> {

@@ -18,9 +18,32 @@ import {
 } from "./annotations";
 import { annotationSourceViewId, getView, listViews, vgSourceViewId } from "./store";
 import {
-  planAnnotationEntities, resolveSectionMarkerDirection,
+  planAnnotationEntities, resolveSectionMarkerDirection, leaderEntities,
   type PlanAnnotationKind,
 } from "./plan-annotation-geometry";
+import { setSpotSurveyLookup } from "./spot-annotations";
+import { resolveNoteStyle, wrapNoteText, alignAnchor } from "./text-types";
+import { inspectPoint, setupFromLiveState } from "../gis/point-coordinate-system";
+
+// Spot coordinate frame (Batch 5 Wave 2): the survey lookup reads the
+// project's live georeference / base-survey setup through the GIS
+// point-coordinate system. Registered once here — every surface that
+// projects annotation (Views panel, sheet, SVG, PDF, batch) goes
+// through this layer or the plan workspace, which registers the same
+// lookup. No georeference => null => spot coordinate honestly reads
+// model X/Z labelled "(model)".
+setSpotSurveyLookup((x, y, z) => {
+  const setup = setupFromLiveState();
+  const r = inspectPoint(setup, [x, y, z]);
+  const survey = r.survey.viaGeoref ?? r.survey.viaBaseSurvey;
+  return survey
+    ? {
+        easting: survey.easting, northing: survey.northing,
+        elevation: survey.elevation, unit: survey.unit,
+        source: survey.source,
+      }
+    : null;
+});
 import { elevationMarkerEntities, elevationMarkers } from "./elevation-marker";
 import { planAnnotationSet } from "./plan-annotation-source";
 import { resolveDimension } from "./dimension-engine";
@@ -41,8 +64,19 @@ import {
   keynoteAnchorFromElements, keynoteTagSceneEntities, keynoteTagsFromAssignments,
 } from "../keynotes/render";
 import { mirrorEntities } from "./mirror-scene";
-import { detailItemSceneEntities } from "./detail-items";
+import {
+  detailItemEntities, detailItemCategory, getDetailItems,
+  resolveViewReferenceLabel, type DetailItemRenderContext,
+} from "./detail-items";
+import {
+  hiddenAnnotationIdSet, hiddenKeySet, hiddenMarkerKeys,
+  elevationMarkerKey, calloutMarkerKey,
+} from "./annotation-visibility";
+import { sectionMarkerKey } from "./plan-annotation-geometry";
+import { getNorthState } from "../north/north";
 import { listSheets } from "../sheets/sheets";
+import { units } from "../../core/units";
+import type { DimensionUnit } from "./dimension-types";
 
 /** Revision-cloud stroke (red) — matches the SVG cloud renderer. */
 const CLOUD_COLOR = "#ef4444";
@@ -58,6 +92,8 @@ export interface AnnotationStats {
   elevations?: number;
   detailCallouts?: number;
   detailItems?: number;
+  /** View-reference bubbles drawn (ViewReferences category). */
+  viewReferences?: number;
   /** Entities projected from the plan workspace's own annotation records. */
   planAnnotations?: number;
   /** Filled / masking / plan regions drawn (detail layer). */
@@ -104,25 +140,51 @@ export function buildAnnotationLayer(
     callouts: 0,
   };
 
-  // Frame gate, per kind (Batch 3 Wave 1). Plan / RCP draw everything
-  // (their frame is world XZ). Detail and drafting views have their
-  // own 2D frame, so they draw only what belongs to that frame: text
-  // notes, filled/masking regions and detail items bound to the view
-  // itself. Dimensions, tags, keynotes, section/detail callouts,
-  // clouds and legacy unbound plan records are plan-frame ink bound to
-  // other views — drawing them here would be wrong-frame geometry, so
-  // they are preserved but not drawn. Section / elevation / legend /
-  // schedule / 3d still draw no annotation from this layer (their
-  // tables/projections come from their own generators; section and
-  // elevation annotation authoring is a later wave). An unknown view
-  // id keeps the historical behaviour (bound records draw, legacy
-  // unbound do not).
-  const viewKind = getView(viewId)?.kind ?? "unknown";
+  // Frame gate, per kind (Batch 3 Wave 1, extended Wave 4). Plan /
+  // RCP draw everything (their frame is world XZ). Detail and
+  // drafting views have their own 2D frame, so they draw only what
+  // belongs to that frame: text notes, filled/masking regions and
+  // detail items bound to the view itself. Section and elevation
+  // views (Batch 5 Wave 4) draw the same frame-bound kinds — notes,
+  // detail items (lines, components, repeating detail, break lines,
+  // drafting dimensions), view references — bound to the section /
+  // elevation view itself, in its scene frame (x along the cut /
+  // facade, z = elevation). Element-referenced dimensions and tags
+  // stay plan-only: their references resolve in plan coordinates,
+  // and projecting them into a section frame is not faked here —
+  // the free-point drafting dimension is the section dimension.
+  // Keynotes, section/detail callouts, clouds and legacy unbound
+  // plan records are plan-frame ink bound to other views — drawing
+  // them in a detail/section frame would be wrong-frame geometry,
+  // so they are preserved but not drawn. Legend / schedule / 3d
+  // draw no annotation from this layer. An unknown view id keeps
+  // the historical behaviour (bound records draw, legacy unbound
+  // do not).
+  const displayedView = getView(viewId);
+  const viewKind = displayedView?.kind ?? "unknown";
   const planLike = viewKind === "plan" || viewKind === "rcp" || viewKind === "unknown";
   const detailLike = viewKind === "detail" || viewKind === "drafting";
-  if (!planLike && !detailLike) {
+  const sectionLike = viewKind === "section" || viewKind === "elevation";
+  if (!planLike && !detailLike && !sectionLike) {
     return { entities: [], detailEntities: [], stats };
   }
+  // Per-view hiding (Batch 5 Wave 4) reads the DISPLAYED view's
+  // lists, not the annotation source's: a dependent hides the
+  // primary's annotation/markers here only.
+  const hiddenMarkers = hiddenMarkerKeys(displayedView);
+  const hiddenIds = hiddenAnnotationIdSet(displayedView);
+  const isHidden = (id: string | undefined) => !!id && hiddenIds.has(id);
+  // Section frame sign: stored annotation x is distance along the
+  // cut direction; a section looking left reverses scene X
+  // (generators/section.ts), so stored-frame ink mirrors about
+  // x = 0 to stay attached to the model when the section flips.
+  const sectionMirror = viewKind === "section"
+    && displayedView?.section?.lookDir === "left";
+  const frameSlice = (target: SceneEntity[], start: number): void => {
+    if (!sectionMirror || target.length <= start) return;
+    const slice = target.splice(start);
+    target.push(...mirrorEntities(slice));
+  };
 
   // Dependent view (Batch 2 Wave 3): annotation records are read from
   // the primary — canonical, plan-workspace projection, regions,
@@ -164,10 +226,15 @@ export function buildAnnotationLayer(
   // Datum context for dimension/tag references: grids and levels live in
   // the authoring datum stores, not in the element list (references.ts).
   const refCtx = { grids: getGrids(), levels: getLevels() };
+  // Seed dimension types follow the project length unit (ft-in in an
+  // Imperial project); types with an explicit unit ignore this.
+  const projectUnit: DimensionUnit =
+    ["ft", "in", "ft-in"].includes(units.getConfig().length) ? "ft-in" : "mm";
 
   const dimensionsStart = entities.length;
   for (const dim of planLike && catVisible("Dimensions") ? getDimensions(sourceId) : []) {
-    const r = resolveDimension(dim, elements, viewScale, refCtx);
+    if (isHidden(dim.id)) continue;
+    const r = resolveDimension(dim, elements, viewScale, refCtx, projectUnit);
     if (!r.valid) {
       stats.dimensionsInvalid += 1;
       continue;
@@ -182,9 +249,14 @@ export function buildAnnotationLayer(
 
   const tagsStart = entities.length;
   for (const tag of planLike && catVisible("Tags") ? getTags(sourceId) : []) {
+    if (isHidden(tag.id)) continue;
     const r = resolveTag(tag, elements, viewScale, refCtx);
     if (!r.valid) {
+      // Orphaned tag (element deleted): counted invalid, but its
+      // "?" mark still draws where the element was — a tag that
+      // silently vanished would hide the hole in the set.
       stats.tagsInvalid += 1;
+      for (const e of r.entities) entities.push(e);
       continue;
     }
     stats.tags += 1;
@@ -194,29 +266,45 @@ export function buildAnnotationLayer(
 
   const textnotesStart = entities.length;
   for (const note of catVisible("TextNotes") ? getNotes(sourceId) : []) {
+    if (isHidden(note.id)) continue;
     stats.notes += 1;
-    // Include leader + arrowhead data in the text entity.
-    // The SVG renderer checks for these optional fields and renders
-    // the leader line + arrowhead when present.
+    // Typed notes (Batch 5 Wave 2): the text type governs style,
+    // wrap width breaks lines, and the leader draws as entities so
+    // sheet/SVG/PDF/batch/RCP-mirror all carry it (the old text-
+    // entity leader fields only the SVG renderer understood, and no
+    // UI ever created them). Pre-type notes keep their frozen style.
+    const style = resolveNoteStyle(note);
+    if (note.leader && note.leaderTarget) {
+      entities.push(...leaderEntities(
+        note.x, note.z, note.leaderTarget[0], note.leaderTarget[1],
+        style.color,
+        note.leaderArrow ?? (note.arrowhead === false ? "none" : style.leaderArrow),
+        viewScale,
+      ));
+    }
     entities.push({
       kind: "text",
       x: note.x,
       z: note.z,
-      text: note.text,
-      anchor: note.anchor,
-      sizePt: note.sizePt,
+      text: wrapNoteText(note.text, note.widthMm, style.sizeMm, style.widthFactor).join("\n"),
+      anchor: alignAnchor(style.align),
+      sizePt: style.sizeMm,
       rotation: note.rotation,
-      color: note.color,
-      leader: note.leader,
-      leaderTarget: note.leaderTarget,
-      arrowhead: note.arrowhead,
+      color: style.color,
+      bold: style.bold,
+      italic: style.italic,
+      lineSpacing: style.lineSpacing,
+      widthFactor: style.widthFactor,
+      subcategory: "Text",
     });
   }
+  frameSlice(entities, textnotesStart);
   restyleFrom(entities, textnotesStart, "TextNotes");
 
   // Section callouts: render as a cut line + direction arrows + label.
   const sectionsStart = entities.length;
   for (const callout of planLike && catVisible("Sections") ? getCallouts(sourceId) : []) {
+    if (hiddenMarkers.has(sectionMarkerKey(callout))) continue;
     stats.callouts += 1;
     const [sx, sz] = callout.start;
     const [ex, ez] = callout.end;
@@ -281,6 +369,7 @@ export function buildAnnotationLayer(
   if (planLike && catVisible("Callouts")) {
     const sheets = listSheets();
     for (const callout of getDetailCallouts(sourceId)) {
+      if (hiddenMarkers.has(calloutMarkerKey(callout.id))) continue;
       stats.detailCallouts = (stats.detailCallouts ?? 0) + 1;
       const label = detailCalloutLabel(
         callout, sheets, (id) => getView(id)?.name ?? null,
@@ -322,7 +411,8 @@ export function buildAnnotationLayer(
   // everywhere a plan draws.
   const elevationsStart = entities.length;
   if (planLike && catVisible("Elevations")) {
-    const markers = elevationMarkers(listViews());
+    const markers = elevationMarkers(listViews())
+      .filter((m) => !hiddenMarkers.has(elevationMarkerKey(m.viewId)));
     stats.elevations = markers.length;
     for (const marker of markers) {
       for (const e of elevationMarkerEntities(marker, viewScale)) {
@@ -332,16 +422,50 @@ export function buildAnnotationLayer(
   }
   restyleFrom(entities, elevationsStart, "Elevations");
 
-  // Detail items bound to a DETAIL view draw here, over its cropped
-  // model. A drafting view's items are its base scene (generators/
-  // drafting.ts), so adding them here too would double-draw.
+  // Detail items (Batch 5 Wave 4: lines, components, repeating
+  // detail, break lines, north arrows, drafting dimensions) draw
+  // on the detail layer of every frame they can be authored in —
+  // plan / RCP / detail / section / elevation — gated by the
+  // DetailItems VG category. A drafting view's items are its base
+  // scene (generators/drafting.ts), so adding them here too would
+  // double-draw; only its view references come through this layer.
+  // View references draw on the annotation layer under their own
+  // ViewReferences category, label derived live from sheet
+  // placement, north arrows resolving true north at render.
+  const detailCtx: DetailItemRenderContext = {
+    trueNorthAngle: getNorthState().trueNorthAngle,
+    viewReferenceLabel: (targetId) => resolveViewReferenceLabel(
+      targetId, listSheets(), (id) => getView(id)?.name ?? null,
+    ),
+  };
   const detailItemsStart = detailEntities.length;
-  if (viewKind === "detail" && catVisible("DetailItems")) {
-    const items = detailItemSceneEntities(sourceId, viewScale);
-    stats.detailItems = items.length;
-    for (const e of items) detailEntities.push(e);
+  const viewRefsStart = entities.length;
+  {
+    let detailCount = 0;
+    let refCount = 0;
+    for (const item of getDetailItems(sourceId)) {
+      if (isHidden(item.id)) continue;
+      const category = detailItemCategory(item);
+      if (!catVisible(category)) continue;
+      if (item.kind === "view-reference") {
+        refCount += 1;
+        for (const e of detailItemEntities(item, viewScale, detailCtx)) {
+          entities.push(e);
+        }
+      } else if (viewKind !== "drafting") {
+        detailCount += 1;
+        for (const e of detailItemEntities(item, viewScale, detailCtx)) {
+          detailEntities.push(e);
+        }
+      }
+    }
+    stats.detailItems = detailCount;
+    stats.viewReferences = refCount;
   }
+  frameSlice(detailEntities, detailItemsStart);
   restyleFrom(detailEntities, detailItemsStart, "DetailItems");
+  frameSlice(entities, viewRefsStart);
+  restyleFrom(entities, viewRefsStart, "ViewReferences");
 
   // The plan workspace's own annotations, drawn from the records it owns.
   // Without this the canvas showed a dimension the sheet never did: the sheet
@@ -373,6 +497,11 @@ export function buildAnnotationLayer(
         (c) => c.linkedViewId
           ? getView(c.linkedViewId)?.section?.lookDir ?? null
           : null,
+        projectUnit,
+        // Level-bound spots resolve against the live levels; the
+        // survey lookup is the registered one (spot-annotations).
+        // Hidden keys omit this view's hidden plan records/markers.
+        { levels: getLevels(), hiddenKeys: hiddenKeySet(displayedView) },
       );
       planCount += planEntities.length;
       for (const e of applyAnnotationCategoryGraphics(planEntities, vg, kindCategory[kind], viewScale)) {
@@ -391,6 +520,7 @@ export function buildAnnotationLayer(
   const revisionById = new Map(listAllRevisions().map((r) => [r.id, r]));
   const revisioncloudsStart = entities.length;
   for (const cloud of planLike && catVisible("RevisionClouds") ? listCloudsVisibleInView(sourceId) : []) {
+    if (isHidden(cloud.id)) continue;
     const pts = cloudPolygonToPolyline(cloud.points, paperToWorld(2.5, viewScale));
     if (pts.length < 3) continue;
     entities.push({
@@ -401,7 +531,10 @@ export function buildAnnotationLayer(
       subcategory: "Cloud",
     });
     const revision = revisionById.get(cloud.revisionId);
-    const tag = revisionDeltaTag(cloud.points, paperToWorld(7, viewScale));
+    const tag = revisionDeltaTag(
+      cloud.points, paperToWorld(7, viewScale),
+      cloud.deltaCorner ?? "ne", cloud.deltaOffset ?? null,
+    );
     if (revision && tag) {
       entities.push({
         kind: "polyline",
@@ -436,9 +569,13 @@ export function buildAnnotationLayer(
   // boundary draws, as on the canvas.
   migrateLegacyRegionsNow();
   const regionsStart = detailEntities.length;
-  if (catVisible("DetailItems")) {
-    stats.regions = getRegions(sourceId).filter((r) => r.boundary.length >= 3).length;
-    for (const e of regionSceneEntities(sourceId, viewScale)) detailEntities.push(e);
+  if ((planLike || detailLike) && catVisible("DetailItems")) {
+    stats.regions = getRegions(sourceId)
+      .filter((r) => r.boundary.length >= 3 && !isHidden(r.id)).length;
+    for (const e of regionSceneEntities(sourceId, viewScale)) {
+      if ("source" in e && isHidden(e.source)) continue;
+      detailEntities.push(e);
+    }
   }
   restyleFrom(detailEntities, regionsStart, "DetailItems");
 

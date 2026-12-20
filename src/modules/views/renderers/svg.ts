@@ -252,7 +252,16 @@ function drawEntity(parent: SVGGElement, e: SceneEntity, viewScale: number): voi
       if (e.opacity !== undefined) el.setAttribute("fill-opacity", String(e.opacity));
       el.setAttribute("font-family", "Arial, system-ui, sans-serif");
       el.setAttribute("font-size", String(paperToWorld(e.sizePt, viewScale)));
-      if (e.rotation) el.setAttribute("transform", `rotate(${e.rotation} ${e.x} ${-e.z})`);
+      // Text type style (Batch 5 Wave 2): bold/italic are real font
+      // styles; width factor scales the run horizontally about the
+      // anchor point, the same advance the wrap measured with.
+      if (e.bold) el.setAttribute("font-weight", "700");
+      if (e.italic) el.setAttribute("font-style", "italic");
+      const wf = e.widthFactor && e.widthFactor !== 1 ? e.widthFactor : null;
+      const transforms: string[] = [];
+      if (e.rotation) transforms.push(`rotate(${e.rotation} ${e.x} ${-e.z})`);
+      if (wf) transforms.push(`translate(${e.x} ${-e.z}) scale(${wf} 1) translate(${-e.x} ${e.z})`);
+      if (transforms.length) el.setAttribute("transform", transforms.join(" "));
       // A note carries its paragraphs as `\P` codes (or real newlines once a reader
       // has decoded them). Draw one tspan per line, spaced by the text's own line
       // spacing, so the sheet and its PDF show the same break the canvas does.

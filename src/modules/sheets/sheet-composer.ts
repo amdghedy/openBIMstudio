@@ -26,7 +26,10 @@ import {
   northArrowPlacement, northArrowSvg, scaleBarLayout, scaleBarSvg, sheetIdentityText,
   titleblockRows, viewTitleText, viewportCaptionY,
 } from "./sheet-furniture";
-import { getSheetRevisions } from "../revisions/model";
+import {
+  getSheetRevisions, listAllRevisions, listCloudsForSheet,
+} from "../revisions/model";
+import { sheetCloudDrawList } from "../revisions/cloud-renderer";
 import { injectRevisionTableIntoSvg } from "../revisions/titleblock";
 import { getNorthState } from "../north/north";
 
@@ -179,6 +182,17 @@ export async function renderSheetSvg(sheetId: string): Promise<string> {
     )
     .join("\n  ");
 
+  // Sheet-bound revision clouds (Batch 5 Wave 4): same draw list as
+  // the live panel and the PDF, sheet millimetres, y down.
+  const seqById = new Map(listAllRevisions().map((r) => [r.id, r.sequence]));
+  const cloudSvg = sheetCloudDrawList(listCloudsForSheet(sheet.id), seqById)
+    .map((c) =>
+      `<polyline points="${c.polyline.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ")}" fill="none" stroke="#ef4444" stroke-width="0.35"/>` +
+      `<polygon points="${c.triangle.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ")}" fill="#ffffff" stroke="#ef4444" stroke-width="0.35"/>` +
+      `<text x="${c.center[0].toFixed(2)}" y="${(c.center[1] + 1.1).toFixed(2)}" text-anchor="middle" font-size="3" font-weight="700" fill="#ef4444" font-family="sans-serif">${c.sequence}</text>`,
+    )
+    .join("\n  ");
+
   const svg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}">
   <defs>${vpParts.map((p) => p.clip).join("")}</defs>
@@ -188,6 +202,7 @@ export async function renderSheetSvg(sheetId: string): Promise<string> {
   ${naSvg}
   ${vpParts.map((p) => p.body).join("\n")}
   ${noteSvg}
+  ${cloudSvg}
   <!-- Titleblock -->
   <rect x="${MARGIN_MM}" y="${h - MARGIN_MM - TITLEBLOCK_H_MM}" width="${w - MARGIN_MM * 2}" height="${TITLEBLOCK_H_MM}"
         fill="#f1f5f9" stroke="#0f172a" stroke-width="0.6"/>

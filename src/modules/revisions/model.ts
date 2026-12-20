@@ -44,6 +44,9 @@ export interface RevisionRecord {
   visible?: boolean;
 }
 
+/** Which corner of the cloud the delta tag sits outside. */
+export type DeltaCorner = "ne" | "nw" | "se" | "sw";
+
 export interface RevisionCloudDef {
   id: string;
   revisionId: string;
@@ -51,6 +54,17 @@ export interface RevisionCloudDef {
   viewId: string | null;
   sheetId: string | null;
   note?: string;
+  /**
+   * Delta tag corner (Batch 5 Wave 4). Absent = "ne", the
+   * conventional spot every pre-Wave-4 cloud drew at. For a
+   * sheet-bound cloud the points are sheet millimetres (y down),
+   * so "ne" is the top-right of the sheet; for a view cloud the
+   * points are view-frame metres (z up), so "ne" is top-right of
+   * the drawing. The renderer takes the axis convention.
+   */
+  deltaCorner?: DeltaCorner;
+  /** Extra delta offset in the cloud's own drawing units. */
+  deltaOffset?: [number, number];
 }
 
 const STORAGE_KEY_REVS = "obs.revisions.records.v2";
@@ -192,6 +206,63 @@ export function listCloudsVisibleInView(viewId: string): RevisionCloudDef[] {
 export function removeCloudDef(id: string): void {
   currentClouds = currentClouds.filter((c) => c.id !== id);
   saveRevisionStore();
+}
+
+/** Patch one cloud (delta corner/offset, note, binding). False when gone. */
+export function updateCloudDef(
+  id: string, patch: Partial<Omit<RevisionCloudDef, "id">>,
+): boolean {
+  if (!loaded) loadRevisionStore();
+  const cloud = currentClouds.find((c) => c.id === id);
+  if (!cloud) return false;
+  Object.assign(cloud, patch);
+  saveRevisionStore();
+  return true;
+}
+
+/**
+ * Clouds bound to a sheet (Batch 5 Wave 4): drawn on the sheet's
+ * annotation layer in sheet millimetres, outside any viewport.
+ * A cloud whose revision is hidden does not draw, same rule as
+ * view clouds.
+ */
+export function listCloudsForSheet(sheetId: string): RevisionCloudDef[] {
+  if (!loaded) loadRevisionStore();
+  const hidden = new Set(
+    currentRevisions.filter((r) => r.visible === false).map((r) => r.id),
+  );
+  return currentClouds.filter(
+    (c) => c.sheetId === sheetId && !c.viewId && !hidden.has(c.revisionId),
+  );
+}
+
+/**
+ * Legacy unassigned clouds: bound to no view and no sheet, so they
+ * draw nowhere (see listCloudsVisibleInView). They are kept, not
+ * deleted, and the Revision Settings panel lists them for
+ * reassignment to a view or sheet (Batch 5 Wave 4).
+ */
+export function listUnassignedClouds(): RevisionCloudDef[] {
+  if (!loaded) loadRevisionStore();
+  return currentClouds.filter((c) => !c.viewId && !c.sheetId);
+}
+
+/**
+ * Rebind a cloud to a view XOR a sheet (the other binding clears:
+ * a cloud lives in exactly one frame, and its points are in that
+ * frame's units). False when the cloud is gone or neither target
+ * is named — unassigning is not offered, deleting is.
+ */
+export function assignCloud(
+  id: string, target: { viewId?: string | null; sheetId?: string | null },
+): boolean {
+  const viewId = target.viewId ?? null;
+  const sheetId = target.sheetId ?? null;
+  if (!viewId && !sheetId) return false;
+  return updateCloudDef(id, {
+    viewId: viewId ?? null,
+    sheetId: viewId ? null : sheetId,
+  });
 }
 
 // ---------- Project persistence ----------

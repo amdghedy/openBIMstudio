@@ -46,7 +46,12 @@ import { pushSheetChange, pushTitleblockChange } from "../modules/sheets/sheet-u
 import { exportSheetToPdf } from "../modules/export/sheet-pdf";
 import type { SheetAnnotation } from "../modules/sheets/sheets";
 import { getNorthState, onNorthChanged } from "../modules/north/north";
-import { onRevisionStoreChange } from "../modules/revisions/model";
+import {
+  onRevisionStoreChange, listAllRevisions, addRevisionRecord,
+  addRevisionCloudDef, listCloudsForSheet, updateCloudDef, removeCloudDef,
+  type DeltaCorner,
+} from "../modules/revisions/model";
+import { sheetCloudDrawList } from "../modules/revisions/cloud-renderer";
 import { onAnnotationChange } from "../modules/views/annotation-store";
 import { keynoteRowsForLegend } from "../modules/views/generators/legend";
 import { keynoteLegendSize } from "../modules/keynotes/legend-scene";
@@ -63,6 +68,10 @@ let statusEl: HTMLSpanElement | null = null;
 let currentSheetId: string | null = null;
 let selectedVpId: string | null = null;
 let selectedAnnId: string | null = null;
+/** Sheet-bound revision cloud capture (Batch 5 Wave 4): points in
+ *  sheet millimetres, y down, while the user clicks the outline. */
+let sheetCloudCapture: { sheetId: string; points: Array<[number, number]> } | null = null;
+let selectedSheetCloudId: string | null = null;
 let visible = false;
 
 const sceneCache = new Map<string, { scene: Scene2D; at: number }>();
@@ -102,6 +111,60 @@ async function addSheetNote(): Promise<void> {
   const after = getSheet(sheet.id);
   pushSheetChange("Add note", before, after ? cloneSheet(after) : null);
   selectedAnnId = null;
+  render();
+}
+
+/**
+ * Sheet-bound revision cloud (Batch 5 Wave 4): cloud the sheet
+ * itself (titleblock change, sheet note) rather than a view. Uses
+ * the latest visible revision, creating Revision 1 only after
+ * asking — the same honesty as view cloud placement.
+ */
+async function beginSheetCloud(): Promise<void> {
+  if (!currentSheetId) { uiAlert("No sheet selected."); return; }
+  const visibleRevs = listAllRevisions().filter((r) => r.visible !== false);
+  if (!visibleRevs.length) {
+    const ok = await confirmDialog(
+      "Revision cloud", "No revisions defined. Create Revision 1 now?",
+    );
+    if (!ok) return;
+    addRevisionRecord({ description: "Initial revision" });
+  }
+  sheetCloudCapture = { sheetId: currentSheetId, points: [] };
+  selectedSheetCloudId = null;
+  if (statusEl) {
+    statusEl.textContent =
+      "Revision cloud on sheet: click 3+ points around the change, "
+      + "click the first point or press Enter to close. Esc cancels.";
+  }
+  render();
+}
+
+function finishSheetCloud(): void {
+  const cap = sheetCloudCapture;
+  sheetCloudCapture = null;
+  if (!cap || cap.points.length < 3) {
+    if (statusEl) {
+      statusEl.textContent = "Revision cloud cancelled: a cloud needs at least 3 points.";
+    }
+    render();
+    return;
+  }
+  const visibleRevs = listAllRevisions().filter((r) => r.visible !== false);
+  const active = visibleRevs[visibleRevs.length - 1];
+  if (!active) { render(); return; }
+  const cloud = addRevisionCloudDef({
+    revisionId: active.id,
+    points: cap.points,
+    viewId: null,
+    sheetId: cap.sheetId,
+  });
+  selectedSheetCloudId = cloud.id;
+  if (statusEl) {
+    statusEl.textContent =
+      `Revision ${active.sequence} cloud placed on this sheet. `
+      + "It prints in SVG/PDF; Cloud Delta moves its tag.";
+  }
   render();
 }
 
@@ -348,6 +411,35 @@ export function setupSheets2dPanel(): void {
     render();
   });
 
+  // Sheet-bound revision cloud (Batch 5 Wave 4) + its delta tag.
+  const cloudBtn = mkBtn("+ Cloud", () => { void beginSheetCloud(); });
+  const cloudDeltaBtn = mkBtn("Cloud Delta", () => {
+    const cloud = currentSheetId
+      ? listCloudsForSheet(currentSheetId)
+        .find((c) => c.id === selectedSheetCloudId)
+      : null;
+    if (!cloud) { uiAlert("Click a sheet revision cloud first."); return; }
+    const order: DeltaCorner[] = ["ne", "nw", "sw", "se"];
+    const current = cloud.deltaCorner ?? "ne";
+    const next = order[(order.indexOf(current) + 1) % order.length];
+    updateCloudDef(cloud.id, { deltaCorner: next });
+    if (statusEl) {
+      statusEl.textContent = `Delta tag moved to the ${next.toUpperCase()} corner.`;
+    }
+    render();
+  });
+  const cloudDelBtn = mkBtn("Delete Cloud", () => {
+    const cloud = currentSheetId
+      ? listCloudsForSheet(currentSheetId)
+        .find((c) => c.id === selectedSheetCloudId)
+      : null;
+    if (!cloud) { uiAlert("Click a sheet revision cloud first."); return; }
+    removeCloudDef(cloud.id);
+    selectedSheetCloudId = null;
+    if (statusEl) statusEl.textContent = "Sheet revision cloud deleted.";
+    render();
+  });
+
   // Editable titleblock fields — the same TitleblockDef the exports render.
   const tbBtn = mkBtn("Edit Titleblock", () => { void editTitleblock(); });
 
@@ -356,7 +448,7 @@ export function setupSheets2dPanel(): void {
 
   const closeBtn = mkBtn("Close", () => toggleSheets2dPanel());
 
-  header.append(title, viewPicker, fitSelect, addVpBtn, newSheetBtn, delSheetBtn, delVpBtn, addNoteBtn, delNoteBtn, tbBtn, qaBtn, exportBtn, pdfBtn, pdfAllBtn, printBtn, closeBtn);
+  header.append(title, viewPicker, fitSelect, addVpBtn, newSheetBtn, delSheetBtn, delVpBtn, addNoteBtn, delNoteBtn, cloudBtn, cloudDeltaBtn, cloudDelBtn, tbBtn, qaBtn, exportBtn, pdfBtn, pdfAllBtn, printBtn, closeBtn);
 
   const body = document.createElement("div");
   body.style.cssText = "flex:1;display:flex;min-height:0";
@@ -385,6 +477,16 @@ export function setupSheets2dPanel(): void {
   panel.append(header, body, footer);
   ctx.rightHost.appendChild(panel);
 
+  window.addEventListener("keydown", (ev) => {
+    if (!visible || !sheetCloudCapture) return;
+    if (ev.key === "Enter") { ev.preventDefault(); finishSheetCloud(); }
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      sheetCloudCapture = null;
+      if (statusEl) statusEl.textContent = "Revision cloud cancelled.";
+      render();
+    }
+  });
   onSheetsChange(() => { if (visible) scheduleRender(); });
   onNorthChanged(() => { if (visible) scheduleRender(); });
   // Revision clouds live in the annotation layer, which the scene cache
@@ -781,10 +883,67 @@ async function drawSheet(sheet: SheetDef): Promise<void> {
     svg.appendChild(t);
   }
 
+  // Sheet-bound revision clouds (Batch 5 Wave 4): the shared draw
+  // list, so panel, SVG and PDF print the same scallops and delta.
+  {
+    const seqById = new Map(listAllRevisions().map((r) => [r.id, r.sequence]));
+    for (const drawn of sheetCloudDrawList(listCloudsForSheet(sheet.id), seqById)) {
+      const selected = selectedSheetCloudId === drawn.id;
+      const pl = document.createElementNS(SVG_NS, "polyline");
+      pl.setAttribute("points", drawn.polyline.map(([x, y]) => `${x},${y}`).join(" "));
+      pl.setAttribute("fill", "none");
+      pl.setAttribute("stroke", selected ? "#f59e0b" : "#ef4444");
+      pl.setAttribute("stroke-width", selected ? "0.6" : "0.35");
+      pl.setAttribute("data-sheet-cloud", drawn.id);
+      pl.style.cursor = "pointer";
+      svg.appendChild(pl);
+      const tri = document.createElementNS(SVG_NS, "polygon");
+      tri.setAttribute("points", drawn.triangle.map(([x, y]) => `${x},${y}`).join(" "));
+      tri.setAttribute("fill", "#ffffff");
+      tri.setAttribute("stroke", selected ? "#f59e0b" : "#ef4444");
+      tri.setAttribute("stroke-width", "0.35");
+      tri.setAttribute("data-sheet-cloud", drawn.id);
+      tri.style.cursor = "pointer";
+      svg.appendChild(tri);
+      const seq = document.createElementNS(SVG_NS, "text");
+      seq.setAttribute("x", String(drawn.center[0]));
+      seq.setAttribute("y", String(drawn.center[1] + 1.1));
+      seq.setAttribute("text-anchor", "middle");
+      seq.setAttribute("font-size", "3");
+      seq.setAttribute("font-weight", "700");
+      seq.setAttribute("fill", "#ef4444");
+      seq.setAttribute("font-family", "system-ui, sans-serif");
+      seq.setAttribute("data-sheet-cloud", drawn.id);
+      seq.textContent = String(drawn.sequence);
+      svg.appendChild(seq);
+    }
+    // Capture preview: clicked points + closing hint ring.
+    if (sheetCloudCapture && sheetCloudCapture.sheetId === sheet.id
+      && sheetCloudCapture.points.length) {
+      const pts = sheetCloudCapture.points;
+      const pl = document.createElementNS(SVG_NS, "polyline");
+      pl.setAttribute("points", pts.map(([x, y]) => `${x},${y}`).join(" "));
+      pl.setAttribute("fill", "none");
+      pl.setAttribute("stroke", "#ef4444");
+      pl.setAttribute("stroke-width", "0.35");
+      pl.setAttribute("stroke-dasharray", "2 1");
+      pl.setAttribute("pointer-events", "none");
+      svg.appendChild(pl);
+      for (const [x, y] of pts) {
+        const dot = document.createElementNS(SVG_NS, "circle");
+        dot.setAttribute("cx", String(x)); dot.setAttribute("cy", String(y));
+        dot.setAttribute("r", "1");
+        dot.setAttribute("fill", "#ef4444");
+        dot.setAttribute("pointer-events", "none");
+        svg.appendChild(dot);
+      }
+    }
+  }
+
   canvasHost.appendChild(svg);
   installDragHandler(svg, sheet, sheetWmm);
 
-  if (statusEl) {
+  if (statusEl && !sheetCloudCapture) {
     statusEl.textContent =
       sheet.viewports.length + " viewport(s) - " +
       sheet.size + " " + sheet.orientation + " - " +
@@ -975,6 +1134,43 @@ function invalidateSceneCaches(): void {
 function installDragHandler(svg: SVGSVGElement, sheet: SheetDef, sheetWmm: number): void {
   svg.addEventListener("mousedown", (ev) => {
     const target = ev.target as Element;
+    // Sheet cloud capture owns clicks while armed (Batch 5 Wave 4):
+    // viewport drag must not fight the outline being clicked.
+    if (sheetCloudCapture && sheetCloudCapture.sheetId === sheet.id) {
+      const rect = svg.getBoundingClientRect();
+      const sheetHmm = getSheetSizeMm(sheet.size, sheet.orientation).h;
+      const x = (ev.clientX - rect.left) / rect.width * sheetWmm;
+      const y = (ev.clientY - rect.top) / rect.height * sheetHmm;
+      const pts = sheetCloudCapture.points;
+      if (pts.length >= 3
+        && Math.hypot(x - pts[0][0], y - pts[0][1]) <= 4) {
+        finishSheetCloud();
+      } else {
+        pts.push([x, y]);
+        if (statusEl) {
+          statusEl.textContent = pts.length >= 3
+            ? `${pts.length} points - click the first point or press Enter to close the cloud. Esc cancels.`
+            : `${pts.length} point(s) - a cloud needs at least 3. Esc cancels.`;
+        }
+        render();
+      }
+      ev.preventDefault();
+      return;
+    }
+    const cloudId = target.getAttribute
+      ? target.getAttribute("data-sheet-cloud") : null;
+    if (cloudId) {
+      selectedSheetCloudId = cloudId;
+      selectedVpId = null;
+      selectedAnnId = null;
+      if (statusEl) {
+        statusEl.textContent =
+          "Sheet revision cloud selected - Cloud Delta moves its tag, Delete Cloud removes it.";
+      }
+      render();
+      ev.preventDefault();
+      return;
+    }
     // A corner handle resizes the viewport it belongs to, without needing a
     // select click first: grabbing a handle is unambiguous.
     const resizeCorner = target.getAttribute ? target.getAttribute("data-viewport-resize") : null;

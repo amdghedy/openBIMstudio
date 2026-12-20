@@ -18,7 +18,10 @@ import { withAnnotationLayer } from "../views/scene-annotation-merge";
 import { emptyScene, type Scene2D } from "../views/scene";
 import { createPdfDocument, drawScene2DToPdf, MM_TO_PT, downloadPdf } from "./pdf";
 import { computeViewportTransform } from "../views/sheet-layout";
-import { getSheetRevisions } from "../revisions/model";
+import {
+  getSheetRevisions, listAllRevisions, listCloudsForSheet,
+} from "../revisions/model";
+import { sheetCloudDrawList } from "../revisions/cloud-renderer";
 import { createPlotTextRenderer, loadPlotFont, type PlotTextRenderer } from "./print-text";
 import { getNorthState } from "../north/north";
 
@@ -51,6 +54,7 @@ async function drawViewportOnPage(
   regular: PDFFont,
   bold: PDFFont,
   plotText: PlotTextRenderer,
+  italicFonts?: { italic: PDFFont; boldItalic: PDFFont } | null,
 ): Promise<number | undefined> {
   const view = getView(vp.viewId);
   if (!view) {
@@ -94,7 +98,7 @@ async function drawViewportOnPage(
     y: pageH - (vp.y + vp.height) * MM_TO_PT,
     w: vp.width * MM_TO_PT,
     h: vp.height * MM_TO_PT,
-  }, plotText);
+  }, plotText, italicFonts);
 
   // Viewport border
   page.drawRectangle({
@@ -287,10 +291,47 @@ export function drawNorthArrow(page: PDFPage, sheet: SheetDef, sizeMm: { w: numb
   });
 }
 
-/** Sheet-level notes (text placed outside viewports) — same source as the SVG composer.
- *  Shared with the batch plotter so an issued set carries the notes too. */
+/** Sheet-level notes (text placed outside viewports) and sheet-bound
+ *  revision clouds — same sources as the SVG composer. Shared with
+ *  the batch plotter so an issued set carries both too. */
 export function drawSheetAnnotations(page: PDFPage, sheet: SheetDef, regular: PDFFont, plotText: PlotTextRenderer): void {
   const sheetHMm = sizeMmH(sheet);
+  // Sheet-bound clouds (Batch 5 Wave 4): sheet mm, y down, flipped
+  // to PDF bottom-up here. Hidden revisions draw nowhere.
+  const seqById = new Map(listAllRevisions().map((r) => [r.id, r.sequence]));
+  const red = rgb(0.94, 0.27, 0.27);
+  for (const cloud of sheetCloudDrawList(listCloudsForSheet(sheet.id), seqById)) {
+    const pt = ([x, y]: [number, number]) => ({
+      x: x * MM_TO_PT, y: (sheetHMm - y) * MM_TO_PT,
+    });
+    for (let i = 0; i + 1 < cloud.polyline.length; i++) {
+      page.drawLine({
+        start: pt(cloud.polyline[i]), end: pt(cloud.polyline[i + 1]),
+        thickness: 0.35 * MM_TO_PT, color: red,
+      });
+    }
+    // Delta: white fill so the sequence stays legible over linework.
+    const [a, b, c] = cloud.triangle.map(pt);
+    // drawSvgPath treats its path as y-down and flips it, so the
+    // y-up page points are negated (see pdf.ts svgPathFromPdfPoints).
+    page.drawSvgPath(
+      `M ${a.x} ${-a.y} L ${b.x} ${-b.y} L ${c.x} ${-c.y} Z`,
+      {
+        x: 0, y: 0, color: rgb(1, 1, 1), borderColor: red,
+        borderWidth: 0.35 * MM_TO_PT,
+      },
+    );
+    const seqText = String(cloud.sequence);
+    const seqSize = 3 * MM_TO_PT;
+    plotText.draw(page, seqText, {
+      x: cloud.center[0] * MM_TO_PT
+        - plotText.width(seqText, seqSize, regular) / 2,
+      y: (sheetHMm - cloud.center[1]) * MM_TO_PT - seqSize * 0.35,
+      size: seqSize,
+      font: regular,
+      color: red,
+    });
+  }
   for (const ann of sheet.annotations ?? []) {
     if (typeof ann.text !== "string" || !ann.text) continue;
     plotText.draw(page, ann.text, {
@@ -362,7 +403,7 @@ function drawRevisionTable(
 export async function exportSheetToPdf(sheetId: string): Promise<Uint8Array | null> {
   const sheet = getSheet(sheetId);
   if (!sheet) return null;
-  const { doc, regular, bold } = await createPdfDocument();
+  const { doc, regular, bold, italic, boldItalic } = await createPdfDocument();
   const plotText = createPlotTextRenderer(await loadPlotFont());
 
   const sizeMm = getSheetSizeMm(sheet.size, sheet.orientation);
@@ -384,7 +425,7 @@ export async function exportSheetToPdf(sheetId: string): Promise<Uint8Array | nu
 
   const drawnScales: Array<number | undefined> = [];
   for (const vp of sheet.viewports) {
-    drawnScales.push(await drawViewportOnPage(page, sheet, vp, pageH, regular, bold, plotText));
+    drawnScales.push(await drawViewportOnPage(page, sheet, vp, pageH, regular, bold, plotText, { italic, boldItalic }));
   }
   drawSheetAnnotations(page, sheet, regular, plotText);
   drawTitleblock(page, sheet, pageW, pageH, regular, bold, drawnScales, plotText);
@@ -398,7 +439,7 @@ export async function exportAllSheetsToPdf(
   sheets: SheetDef[],
   filename = "open-bim-studio-sheets.pdf",
 ): Promise<void> {
-  const { doc, regular, bold } = await createPdfDocument();
+  const { doc, regular, bold, italic, boldItalic } = await createPdfDocument();
   const plotText = createPlotTextRenderer(await loadPlotFont());
 
   for (const sheet of sheets) {
@@ -421,7 +462,7 @@ export async function exportAllSheetsToPdf(
 
     const drawnScales: Array<number | undefined> = [];
     for (const vp of sheet.viewports) {
-      drawnScales.push(await drawViewportOnPage(page, sheet, vp, pageH, regular, bold, plotText));
+      drawnScales.push(await drawViewportOnPage(page, sheet, vp, pageH, regular, bold, plotText, { italic, boldItalic }));
     }
     drawSheetAnnotations(page, sheet, regular, plotText);
     drawTitleblock(page, sheet, pageW, pageH, regular, bold, drawnScales, plotText);

@@ -175,7 +175,7 @@ t("select/drag click is suppressed so the tool click cannot run underneath", () 
 
 t("context-menu delete and Delete key share one history path; menu edits commit", () => {
   assert.ok(interactions.split("deleteWithHistory(ref").length - 1 >= 2, "both delete entry points");
-  for (const label of ["Delete annotation", "Rotate tag", "Toggle tag leader", "Reset dimension offset", "Move annotation"]) {
+  for (const label of ["Delete annotation", "Rotate tag", "Add tag leader", "Remove tag leader", "Reset dimension offset", "Move annotation"]) {
     assert.ok(interactions.includes(`"${label}"`), `history label ${label}`);
   }
   const commit = interactions.slice(

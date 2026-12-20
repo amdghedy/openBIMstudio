@@ -325,9 +325,13 @@ t("plan-frame annotation bound to non-plan kinds is preserved, not drawn", () =>
   // Batch 3 Wave 1: the gate is a per-kind allowlist — detail/drafting
   // draw notes/regions/detail items, everything else non-plan draws
   // no annotation from this layer.
+  // Batch 5 Wave 4: section/elevation joined the allowlist (bound
+  // notes/detail items/view references); legend/schedule/3D still
+  // draw no layer annotation.
   assert.ok(/const detailLike = viewKind === "detail" \|\| viewKind === "drafting"/.test(layer)
-    && /if \(!planLike && !detailLike\)/.test(layer),
-    "layer frame-gates per kind (plan-like vs detail-like vs neither)");
+    && /const sectionLike = viewKind === "section" \|\| viewKind === "elevation"/.test(layer)
+    && /if \(!planLike && !detailLike && !sectionLike\)/.test(layer),
+    "layer frame-gates per kind (plan-like vs detail-like vs section-like vs neither)");
   assert.ok(/return \{ entities: \[\], detailEntities: \[\], stats \}/.test(layer),
     "gated kinds return no entities (legend/schedule tables unaffected)");
 });
