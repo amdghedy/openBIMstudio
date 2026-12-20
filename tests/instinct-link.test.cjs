@@ -44,9 +44,14 @@ ok("normalizer keeps plus and digits", mod.includes('return `+${digits}`'));
 ok("normalizer rejects junk", mod.includes('/^[+()\\d\\s.-]+$/'));
 ok("normalizer bounds the length", mod.includes("digits.length < 8 || digits.length > 15"));
 
-// 6. one mount point: the account button's render, which every host already calls
-ok("cloud account imports the mount", /import \{ mountInstinctButton \} from "\.\/instinct-link"/.test(cloudAccount));
-ok("renderButton mounts it beside the account button", /else host\.appendChild\(wrap\);\s*\n[\s\S]{0,300}mountInstinctButton\(host\)/.test(cloudAccount));
+// 6. no mount point: the owner asked for the button off the platform, so the
+// module stays (it still works, and its other assertions still hold) but nothing
+// imports or mounts it. If it is ever re-mounted, this pair fails on purpose.
+ok("cloud account no longer imports the mount", !/mountInstinctButton/.test(cloudAccount));
+ok("no shell surface mounts the button", !/mountInstinctButton\(/.test(
+  ["src/features/cloud-account.ts", "src/shell/shell.ts", "src/shell/ribbon.ts", "src/shell/home-screen.ts"]
+    .map((rel) => read(rel)).join("\n"),
+));
 ok("the button is hidden while signed out", /if \(host\.isConnected && sessionUser\) renderButton\(host\)/.test(mod));
 
 // 7. every string the module asks for exists in the catalogue
