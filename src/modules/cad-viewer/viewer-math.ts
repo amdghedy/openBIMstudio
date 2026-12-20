@@ -469,6 +469,26 @@ export function robustEntityBounds(entities: DxfEntity[]): BBox | null {
  * answers the question the density comparison cannot: was the file saved
  * looking at the drawing?
  */
+/**
+ * True when the view's frame covers the whole of `bounds`.
+ *
+ * A file can carry a saved view that is a small window on part of the drawing.
+ * Applying it on open crops the plan at the edges and drags in whatever sits
+ * beside it, which is not what "opened the way it was saved" means to the
+ * person looking at it: a CAD app opening the same file frames the drawing.
+ */
+export function viewContainsBounds(v: View, bounds: BBox | null, w: number, h: number): boolean {
+  if (!bounds) return false;
+  const scale = Math.max(v.scale, 1e-12);
+  const hw = w / (2 * scale), hh = h / (2 * scale);
+  const a = ((v.rot ?? 0) * Math.PI) / 180;
+  const ex = Math.abs(Math.cos(a)) * hw + Math.abs(Math.sin(a)) * hh;
+  const ey = Math.abs(Math.sin(a)) * hw + Math.abs(Math.cos(a)) * hh;
+  const tol = 1e-6;
+  return bounds.minX >= v.cx - ex - tol && bounds.maxX <= v.cx + ex + tol
+    && bounds.minY >= v.cy - ey - tol && bounds.maxY <= v.cy + ey + tol;
+}
+
 export function savedViewFramesModel(
   sv: { cx: number; cy: number; height: number; twist?: number } | undefined,
   bounds: BBox | null,
