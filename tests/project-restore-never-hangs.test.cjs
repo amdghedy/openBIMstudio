@@ -52,5 +52,28 @@ t("a failed store is reported as a load issue, not swallowed", () => {
   assert.ok(/load\.issues\.push\(`scene bounds not recomputed/.test(open));
 });
 
+t("a step that never settles cannot hold the open", () => {
+  assert.ok(/async function bounded<T>\(label: string, work: Promise<T>\)/.test(open), "bounded() must exist");
+  assert.ok(/Promise\.race\(\[settled, expired\]\)/.test(open), "a step must race a deadline");
+  assert.ok(/RESTORE_TAIL_BUDGET_MS/.test(open), "the tail must have an overall budget");
+  assert.ok(/did not finish within \$\{Math\.round\(ms \/ 1000\)\}s/.test(open), "an overrunning step must be named");
+  assert.ok(/was skipped: the restore ran out of time/.test(open), "a step past the budget must be named");
+});
+
+t("no awaited hydration in the restore tail is left unbounded", () => {
+  // The overlay and the document-transition lock are released by the finally;
+  // an await that never settles never reaches it. So every await in the tail
+  // runs inside bounded().
+  const tail = open.slice(open.indexOf('stage("Restoring project data…", 0.82)'));
+  const bare = [];
+  for (const m of tail.matchAll(/await\s+([^;\n]{0,120})/g)) {
+    const expr = m[1];
+    if (/^bounded\(/.test(expr)) continue;
+    if (/^saveProject\(/.test(expr)) continue; // the outgoing save predates the overlay
+    bare.push(expr.trim());
+  }
+  assert.deepEqual(bare, [], "unbounded awaits in the tail: " + bare.join(" | "));
+});
+
 console.log("\n" + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);
