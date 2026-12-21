@@ -501,6 +501,19 @@ try {
     assert.ok(/polyPreviewPoints\(cursor\)/.test(viewerSrc), "preview does not use polyPreviewPoints");
   });
 
+  t("a hairline snaps to a device-pixel centre, not a CSS-pixel one", () => {
+    // The context is scaled by the device pixel ratio, so rounding to a CSS
+    // half-integer puts a one-device-pixel stroke on a device-pixel BOUNDARY at
+    // any ratio above 1: it covers two rows at half alpha each, which is the
+    // wash the snap exists to remove. The dense ceiling line work still merged
+    // into a salmon field at 848% on a 2x display for exactly this reason,
+    // while single lines elsewhere looked crisp.
+    const m = viewerSrc.match(/const snapHairline = \(v: number\): number => ([^;]+);/);
+    assert.ok(m, "snapHairline is gone from the drawing editor");
+    assert.ok(/Math\.round\(v \* dpr\(\)\)/.test(m[1]), `snapHairline rounds in CSS space: ${m[1]}`);
+    assert.ok(/\/ dpr\(\)/.test(m[1]), `snapHairline does not convert the device centre back: ${m[1]}`);
+  });
+
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 } catch (e) {
