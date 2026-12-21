@@ -112,10 +112,12 @@ t("pile preset schedules as pile, pad footing as footing", () => {
 
 t("generator reads rooms from the rooms store for IFCSPACE", () => {
   const gen = fs.readFileSync("src/modules/schedules/schedule-generator.ts", "utf8");
-  assert.ok(gen.includes("authoredMatchesCategory"), "generator must use the category module");
+  // Batch 7 Wave 1: matching went multi-category; pin the new API,
+  // not the single-category call it replaced.
+  assert.ok(gen.includes("authoredMatchesCategories"), "generator must use the category module");
   assert.ok(!gen.includes("return true;\n}\n\nfunction authoredRow"), "old leak fallback must be gone");
   assert.ok(gen.includes("roomsStore.listRooms()"), "room rows must come from the rooms store");
-  assert.ok(gen.includes('"IFCSPACE"'), "room rows gated to IFCSPACE / all-elements");
+  assert.ok(gen.includes("ROOM_SCHEDULE_CATEGORY"), "room rows gated to IFCSPACE / all-elements");
 });
 
 console.log(`\n=== Result: ${pass} passed, ${fail} failed ===`);

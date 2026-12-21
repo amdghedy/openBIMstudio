@@ -5,7 +5,7 @@
  * Stroke / fill / dash are passed as options on every drawing call.
  */
 
-import { PDFDocument, PDFPage, PDFFont, StandardFonts, rgb, degrees, pushGraphicsState, popGraphicsState, rectangle, clip, endPath, concatTransformationMatrix } from "pdf-lib";
+import { PDFDocument, PDFImage, PDFPage, PDFFont, StandardFonts, rgb, degrees, pushGraphicsState, popGraphicsState, rectangle, clip, endPath, concatTransformationMatrix } from "pdf-lib";
 import type { PlotTextRenderer } from "./print-text";
 import type { Scene2D, SceneEntity, StrokeStyle } from "../views/scene";
 import { generateFillPatternGeometry } from "../fill-patterns/types";
@@ -18,6 +18,8 @@ export const MM_TO_PT = PT_PER_INCH / MM_PER_INCH;   // ~= 2.8346
 
 interface PdfPageContext {
   page: PDFPage;
+  /** Pre-embedded raster images by href (Batch 7 Wave 4). */
+  images?: Map<string, PDFImage>;
   font: PDFFont;
   boldFont: PDFFont;
   italicFont: PDFFont;
@@ -128,9 +130,13 @@ export function drawScene2DToPdf(
    * unrotated viewport frame exactly as the SVG drawers clip then rotate.
    */
   rotation?: { degClockwise: number; centerXPt: number; centerYPt: number } | null,
+  /** Raster images pre-embedded with embedSceneImages (schedule
+   *  image columns); an image with no embed prints its alt text. */
+  images?: Map<string, PDFImage>,
 ): void {
   const ctx: PdfPageContext = {
     page,
+    images,
     font,
     boldFont: boldFont ?? font,
     italicFont: italicFonts?.italic ?? font,
@@ -391,9 +397,67 @@ function drawEntity(ctx: PdfPageContext, e: SceneEntity, plotText?: PlotTextRend
       });
       break;
     }
+    case "image": {
+      // Same corner mapping as every other entity; the rect is the
+      // min/max of the mapped corners so the picture sits in the
+      // cell the SVG drew, upright in PDF space.
+      const [x1, y1] = worldToPdf(ctx, e.x, -e.z);
+      const [x2, y2] = worldToPdf(ctx, e.x + e.w, -(e.z - e.h));
+      const img = ctx.images?.get(e.href);
+      if (img) {
+        ctx.page.drawImage(img, {
+          x: Math.min(x1, x2),
+          y: Math.min(y1, y2),
+          width: Math.abs(x2 - x1),
+          height: Math.abs(y2 - y1),
+        });
+      } else {
+        // Not embeddable (remote URL, SVG/WebP/GIF data, corrupt
+        // bytes): state what is missing instead of a silent blank.
+        const label = e.alt ? `[image: ${e.alt}]` : "[image]";
+        const size = Math.max(4, 2.2 * MM_TO_PT);
+        ctx.page.drawText(label, {
+          x: Math.min(x1, x2),
+          y: (y1 + y2) / 2 - size / 3,
+          size,
+          font: ctx.font,
+          color: rgb(0.35, 0.4, 0.47),
+        });
+      }
+      break;
+    }
     default:
       break;
   }
+}
+
+/**
+ * Embed every PNG/JPEG data-URL image entity in a scene, keyed by
+ * href, for drawScene2DToPdf. Remote URLs are never fetched at plot
+ * time (no network in a print path); they print as alt text.
+ */
+export async function embedSceneImages(
+  doc: PDFDocument,
+  scene: Scene2D,
+): Promise<Map<string, PDFImage>> {
+  const out = new Map<string, PDFImage>();
+  const layers = Object.values(scene.layers) as SceneEntity[][];
+  for (const layer of layers) {
+    for (const e of layer) {
+      if (e.kind !== "image" || out.has(e.href)) continue;
+      const m = /^data:image\/(png|jpeg|jpg);base64,([A-Za-z0-9+/=\s]+)$/.exec(e.href);
+      if (!m) continue;
+      try {
+        const binary = atob(m[2].replace(/\s/g, ""));
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        out.set(e.href, m[1] === "png" ? await doc.embedPng(bytes) : await doc.embedJpg(bytes));
+      } catch {
+        /* corrupt image data — alt text prints, never fail the plot */
+      }
+    }
+  }
+  return out;
 }
 
 export async function createPdfDocument(): Promise<{

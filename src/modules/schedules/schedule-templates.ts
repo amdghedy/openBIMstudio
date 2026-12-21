@@ -119,9 +119,17 @@ export const BUILT_IN_TEMPLATES: ScheduleDefinition[] = [
     { description: "Windows with dimensions, glazing, and cost." }),
 
   T("tpl-room", "Room Schedule", "IFCSPACE",
-    [C("mark", { key: "number", header: "Number" }), C("name"), C("level"), C("area"), C("volume")],
-    [G("level")], "name",
-    { description: "Spaces with area and volume." }),
+    [C("number"), C("name"), C("level"), C("area"), C("volume"), C("department"), C("occupancy")],
+    [G("level")], "number",
+    { description: "Rooms from the rooms store with area, volume, department and occupancy." }),
+
+  // Areas schedule under the internal AREAS category: Area records
+  // from the rooms store plus authored area elements. Not IfcZone —
+  // zones are a different thing (see schedule-catalog.ts).
+  T("tpl-area", "Area Schedule", "AREAS",
+    [C("number"), C("name"), C("level"), C("areaType"), C("area"), C("perimeter"), C("scheme")],
+    [G("level")], "number",
+    { description: "Gross/rentable areas with type, area and perimeter. Blank scheme means no area scheme is recorded on the area." }),
 
   T("tpl-wall", "Wall Schedule", "IFCWALL",
     [C("type"), C("level"), C("length"), C("thickness"), C("height"), C("area"), C("volume"),
@@ -362,7 +370,7 @@ export function registerScheduleCommands(): void {
           id: `schedule.saved.${s.id}`,
           label: `Saved schedule: ${s.name}`,
           category: "Schedules",
-          hint: `${s.category ?? "All"}`,
+          hint: `${s.categories?.length ? s.categories.join(" + ") : s.category ?? "All"}`,
           run: () => {
             const panel = (ctx.features as Record<string, any>)?.schedules;
             // load(id) restores the saved definition by identity (snapshots

@@ -167,9 +167,11 @@ t("REAL repository counts are pinned (gate sees every registration)", () => {
   // open/act on the one canonical Sheets panel. 647 -> 648: ai.slabMetrics, the slab area
   // and volume command. 648 -> 651 Batch 4 Wave 2-4: view.objectStyles,
   // view.fillPatterns, view.materials and view.phaseGraphics open the
-  // Object Styles, Fill Patterns, Materials and Phase Graphics editors.)
-  assert.match(r.stdout, /655 registered commands \(516 literal \+ 139 dynamic\)/);
-  assert.match(r.stdout, /658 catalog entries \(3 pattern\)/);
+  // Object Styles, Fill Patterns, Materials and Phase Graphics editors.
+  // 655 -> 656 Batch 7 Wave 1: schedule.template.tpl-area, the Area
+  // Schedule template over the rooms store's Area records.)
+  assert.match(r.stdout, /656 registered commands \(517 literal \+ 139 dynamic\)/);
+  assert.match(r.stdout, /659 catalog entries \(3 pattern\)/);
   assert.match(r.stdout, /0 unresolved dynamic site\(s\)/);
 });
 console.log(`=== tool catalog gate: ${n} passed ===`);
