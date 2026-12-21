@@ -1945,11 +1945,47 @@ function buildWallWithOpenings(
   // schedule, the plan and the IFC still counted the opening. Boxes are exact,
   // watertight and angle-independent. Curved walls, overlapping openings and
   // walls carrying sweeps keep the paths below.
-  // A straight wall with hosted openings does not reach this function: every wall the app
-  // creates is compound (`properties.layers`), so createMesh sends it to the layer builder and
-  // cutOpeningsInWallObject cuts each layer by construction from the extents it was built from.
-  // What still arrives here is a curved wall (openings follow the arc), a wall carrying sweeps
-  // (reveals are cut into the slab below), and a wall with no openings at all.
+  // A straight wall with openings that sit inside it is built as closed boxes rather than cut:
+  // exact, watertight and angle-independent, and overlapping openings are unioned by the same
+  // helper, so nothing here needs a Boolean. Every wall the app creates is compound and is cut
+  // per layer in cutOpeningsInWallObject before reaching this function, so what does arrive is a
+  // wall with no layer string (an imported or legacy wall, or one whose layers were stripped), a
+  // curved wall (its layers follow the arc, and a band prism is not a box), a wall carrying
+  // sweeps (reveals are cut into the slab below), and a wall with no openings at all. The first
+  // of those is why this path has to stay: without it a plain wall with two overlapping doors
+  // spent three seconds in CSG on the served build.
+  const wallSweeps = (p as any).sweeps;
+  const hasSweeps = Array.isArray(wallSweeps) && wallSweeps.length > 0;
+  if (openings.length && !hasSweeps && !(Math.abs(arcH) > 0.05 && L > 0.5)) {
+    const pieces = straightWallPieces(
+      { length: L, height: H, elevation: p.elevation ?? 0 },
+      openings.map((o) => ({ offset: o.offset, width: o.width, sill: o.sill, height: o.height })),
+    );
+    if (pieces) {
+      const along = new THREE.Vector3(dirX, 0, dirZ);
+      const upAxis = new THREE.Vector3(0, 1, 0);
+      const through = new THREE.Vector3(-dirZ, 0, dirX);
+      const pieceQuat = new THREE.Quaternion().setFromRotationMatrix(
+        new THREE.Matrix4().makeBasis(along, upAxis, through),
+      );
+      const pieceMat = new THREE.MeshLambertMaterial({
+        color: new THREE.Color(el.color || COLORS[el.type] || COLORS.wall),
+      });
+      const group = new THREE.Group();
+      for (const pc of pieces) {
+        const piece = new THREE.Mesh(new THREE.BoxGeometry(pc.u1 - pc.u0, pc.y1 - pc.y0, T), pieceMat);
+        const uc = (pc.u0 + pc.u1) / 2;
+        piece.position.set(ax + dirX * uc, (pc.y0 + pc.y1) / 2, az + dirZ * uc);
+        piece.quaternion.copy(pieceQuat);
+        piece.castShadow = true;
+        piece.receiveShadow = true;
+        piece.userData = { elementId: el.id };
+        group.add(piece);
+      }
+      group.userData.elementId = el.id;
+      return group;
+    }
+  }
 
   if (Math.abs(arcH) > 0.05 && L > 0.5) {
     // Curved wall (segmented arc)
