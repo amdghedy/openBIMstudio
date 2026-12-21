@@ -114,6 +114,9 @@ before("src/modules/ifc-semantics/zip-stream.ts", "auditZipEntries(dir, limits)"
 // 2026-11-28: literal widened from "preflightStep(bytes)" after ff47970 made
 // the preflight limit configurable (preflightStep(bytes, { ... })) — the
 // ordering contract this pins is unchanged.
-before("src/features/importer.ts", 'assertFileAllowed("ifc"', "preflightStep(bytes", "IFC");
+// 2026-12-21: the byte walk moved into readStepFacts (it runs in a worker where
+// one exists, and the guard still runs before the call that reaches it). The
+// ordering contract this pins is unchanged: no read, no parse before the guard.
+before("src/features/importer.ts", 'assertFileAllowed("ifc"', "await readStepFacts(", "IFC");
 before("src/features/importer.ts", "preflightStep(bytes", "detectSchema(bytes)", "IFC pre-flight");
 console.log(`file-guard: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
