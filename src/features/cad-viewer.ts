@@ -3172,7 +3172,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   /** Effective transparency percent for an entity (entity 440 wins over its layer's). */
   function alphaOf(e: DxfEntity): number {
     const t = e.transparency ?? layerOf(e.layer)?.transparency ?? 0;
-    let a = t > 0 ? Math.max(0.1, 1 - t / 100) : 1;
+    // A DWG stores transparency 0-255 (0 opaque, 255 invisible); a DXF stores
+    // 0-90 percent. Reading 230 as percent put a 90%-transparent ceiling hatch
+    // and a 10%-transparent one through the same clamp.
+    let a = t > 0 ? Math.max(0.02, 1 - t / (t > 100 ? 255 : 100)) : 1;
     // Plot style screening (ink coverage) combines with entity transparency.
     if (cmode === "style" && plotStyle) {
       const r = resolvePlotStyle(plotStyle.table, plotEntryOf(e));
@@ -4006,11 +4009,18 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const spacingPx = spacingWorld * v.scale;
       // The tone is the pattern's coverage at this zoom, not a constant: a dense
       // pattern paints solid, a sparse one leaves the lines to do the work.
+      // The entity's own alpha (transparency, or plot-style screening) is already
+      // on the context when the entity is painted. Both the tone and the pattern
+      // lines are drawn at that alpha, not at full opacity: 575 of this file's
+      // ceiling hatches on A-CLNG-PATT are 90% transparent, and painting them
+      // opaque is what turns the hall floor into a salmon fill the native app
+      // does not draw.
+      const entityAlpha = c.globalAlpha;
       const underlay = M.hatchUnderlayAlpha(spacingPx, Math.max(0.6, lw * 0.6));
       if (underlay > 0) {
-        c.globalAlpha = underlay;
+        c.globalAlpha = underlay * entityAlpha;
         c.fill("evenodd");
-        c.globalAlpha = 1;
+        c.globalAlpha = entityAlpha;
       }
       if (!M.hatchDrawsLines(spacingPx) || hatchLineBudget <= 0) {
         // Coarse level: the light tone is the hatch at this zoom, or for this
