@@ -60,8 +60,17 @@ for (const deg of [0, 0.1, 0.5, 1, 5, 34, 45]) {
   ok("door + window: exact net volume", !!two && near(piecesVolume(two, T), expected), two ? `${piecesVolume(two, T)}` : "null");
 }
 {
+  // Two doors at 4.0 m and 4.2 m overlap: the union is [3.55, 4.65], 1.10 m wide.
+  // This used to return null ("deferred to the Boolean path"), which is what hung
+  // the tab on an angled wall and left a straight wall solid while the schedule
+  // deducted both doors. The union is a rectangle in this grid, so it is cut here.
   const overlap = straightWallPieces({ length: L, height: H }, [DOOR, { ...DOOR, offset: 4.2 }]);
-  ok("overlapping openings: deferred to the Boolean path", overlap === null);
+  const unionVol = 1.1 * 2.1 * T;
+  ok(
+    "overlapping openings: cut by the union",
+    !!overlap && near(piecesVolume(overlap, T), GROSS - unionVol),
+    overlap ? `${piecesVolume(overlap, T)} vs ${GROSS - unionVol}` : "null",
+  );
 }
 {
   const outside = straightWallPieces({ length: L, height: H }, [{ ...DOOR, offset: 20 }]);
