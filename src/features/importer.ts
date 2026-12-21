@@ -2,6 +2,7 @@ import { preflightStep, parseStepHeader } from "../modules/ifc-semantics/step-pr
 import { assertValidStepPreflightResult, assertValidStepFileHeader } from "../core/safeLoad";
 import { detectSchema } from "../modules/ifc-semantics/step-schema";
 import { preflightStepInWorker, stepPreflightWorkerSupported, type StepPreflightFacts } from "./step-preflight-client";
+import { INVENTORY_MAX_SOURCE_MB, shouldReadInventorySource } from "./import-inventory-budget";
 import { assertFileAllowed, guardSize } from "../core/file-guard";
 import { unpackIfcArchive } from "../modules/ifc-semantics/zip-stream";
 import { checkHeapBeforeConversion, readHeapMB } from "../modules/ifc-semantics/heap-budget";
@@ -164,7 +165,9 @@ const attachMepReconstruction = reconstructFromStepBytes;
  * only now that the model is on screen and the row has said done.
  */
 function deferInventory(t: ImportTask): void {
-  if (t.sizeMB > INVENTORY_MAX_SOURCE_MB) return;
+  // First statement on purpose: above the bound nothing below runs at all, not
+  // even the pending flag, so no inventory work is started or shown.
+  if (!shouldReadInventorySource(t.sizeMB)) return;
   t.inventoryPending = true;
   refreshTaskRow(t);
   void (async () => {
@@ -483,8 +486,9 @@ const MIN_PART_MB = 10;
 /** Above this size (MB) the optional cache-hit inventory skips its whole-file read.
  *  buildInteropReport / attachMepReconstruction take the source bytes, so the read
  *  costs the model's size again in the JS heap; on a multi-GB model that is the
- *  read that kills the tab, and the inventory is optional. */
-const INVENTORY_MAX_SOURCE_MB = 512;
+ *  read that kills the tab, and the inventory is optional. The bound and the
+ *  predicate that applies it live in import-inventory-budget.ts, where they are
+ *  tested. */
 
 /**
  * A part failure that a smaller part can plausibly survive.
