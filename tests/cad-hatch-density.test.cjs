@@ -64,7 +64,7 @@ t("one hatch is capped and thinned, never dropped", () => {
 });
 
 t("the per-render budget bounds a scene of many hatches", () => {
-  assert.strictEqual(M.HATCH_FRAME_LINES, 20000);
+  assert.strictEqual(M.HATCH_FRAME_LINES, 60000);
   // Two hundred hatches each wanting 4000 lines is 800k lines; the budget is
   // the ceiling for the whole render, so the scene degrades to the tone.
   const perHatch = M.HATCH_MAX_SEGMENTS;
@@ -78,7 +78,21 @@ t("the per-render budget bounds a scene of many hatches", () => {
     budget -= n;
   }
   assert.strictEqual(drawn, M.HATCH_FRAME_LINES, "the scene stops at the budget, not at hatches x cap");
-  assert.ok(coarse > 0, "the hatches past the budget draw at the coarse level");
+  assert.ok(coarse > 0, "the hatches past the budget draw nothing");
+  // Never a tone: a pattern far enough apart to be lines gets no fill at any
+  // point in the budget, so a hatch that runs out draws nothing instead of
+  // inventing a grey the file does not contain.
+  assert.strictEqual(M.hatchUnderlayAlpha(2.9), 0, "a drawable pattern must never be toned");
+  assert.strictEqual(M.hatchUnderlayAlpha(1), 0);
+});
+
+t("the frame budget covers a whole-hall ceiling field", () => {
+  // Measured on a real RCP: 248 hatches in a whole-hall view at 110 mm per
+  // pixel ask for 21,697 segments. At the old 20,000 the field lost 198 of its
+  // 248 hatches, and a ceiling field with most of its pattern missing reads as
+  // a thin drawing. The budget is a bound on work, not a licence to drop most
+  // of a scene that is ordinary for this kind of drawing.
+  assert.ok(M.HATCH_FRAME_LINES >= 21697, "budget " + M.HATCH_FRAME_LINES + " is below a whole-hall field's 21,697 segments");
 });
 
 t("the viewer resets the budget per render and consults it per hatch", () => {
@@ -86,7 +100,7 @@ t("the viewer resets the budget per render and consults it per hatch", () => {
   assert.ok(/hatchLineBudget = M\.HATCH_FRAME_LINES/.test(view), "the render must reset the hatch line budget");
   const at = view.indexOf("function drawHatch(");
   assert.ok(at > 0, "drawHatch not found");
-  const body = view.slice(at, at + 6000);
+  const body = view.slice(at, at + 8000);
   assert.ok(!/globalAlpha\s*=\s*0\.35/.test(body), "the 0.35 fill that read as a solid fill is back");
   assert.ok(!/spacing\)\s*\*\s*v\.scale\s*<\s*3/.test(body), "the 3 px solid-fill threshold is back");
   assert.ok(/M\.hatchDrawsLines\(/.test(body), "drawHatch must ask whether the pattern still draws as lines");
