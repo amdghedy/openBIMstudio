@@ -73,7 +73,9 @@ function spawnReader() {
   const waiters = new Map();
   let nextId = 0;
   worker.on("message", (res) => {
-    if (res && res.kind === "started") return; // lifecycle ack — responses are demuxed below
+    // "started" is the lifecycle ack and "stage" is progress ("handing-over"):
+    // neither answers the parse, so only the real response demuxes below.
+    if (res && (res.kind === "started" || res.kind === "stage")) return;
     const w = waiters.get(res && res.id); if (w) { waiters.delete(res.id); w(res); }
   });
   const next = (bytes, fileName, id = ++nextId) => new Promise((resolve, reject) => {
@@ -131,14 +133,22 @@ const fixtureBuffer = (name) => { const b = fs.readFileSync(path.join(FIXTURES, 
       await new Promise((r) => setTimeout(r, 50));
     }
     worker.removeListener("message", onMsg);
-    assert.deepStrictEqual(seen[0], { id: ACK_ID, kind: "started" }, "first message must be the started ack");
-    assert.strictEqual(seen[seen.length - 1].ok, true, "the parse result must follow the ack");
+    const mine = seen.filter((m) => m && m.id === ACK_ID);
+    assert.deepStrictEqual(mine[0], { id: ACK_ID, kind: "started" }, "first message must be the started ack");
+    // Progress may follow the ack; the answer is the last thing on the wire.
+    for (const m of mine.slice(1, -1)) assert.strictEqual(m.kind, "stage", `unexpected message between ack and result: ${JSON.stringify(m.kind)}`);
+    assert.strictEqual(mine[mine.length - 1].ok, true, "the parse result must follow the ack");
+    assert.ok(mine.some((m) => m.kind === "stage" && m.stage === "handing-over"), "the handover is announced before the document goes back");
   });
   await worker.terminate();
   console.log("=== G5. Main-thread client lifecycle guards (static) ===");
   t("readDwg client keeps timeout-cancel-by-terminate", () => {
     const src = read("src/modules/cad-link/index.ts");
-    assert.ok(/DWG_PARSE_TIMEOUT_MS\s*=\s*120_000/.test(src)); assert.ok(src.includes("resetReaderWorker()")); assert.ok(/pendingParses\.delete\(id\)/.test(src));
+    // The parse timeout scales with the file now (120 s base + 10 s/MB, capped
+    // at 300 s) instead of being a flat 120 s; the cancel-by-terminate contract
+    // is what this test pins, so it checks the helper and the reset path.
+    assert.ok(/dwgParseTimeoutMs\(/.test(src)); assert.ok(/DWG_PARSE_BASE_MS = 120_000/.test(src));
+    assert.ok(src.includes("resetReaderWorker()")); assert.ok(/pendingParses\.delete\(id\)/.test(src));
   });
   t("client resets on crash and malformed responses", () => {
     const src = read("src/modules/cad-link/index.ts");

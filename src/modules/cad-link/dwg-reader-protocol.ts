@@ -49,6 +49,13 @@ export type DwgReaderRequest = DwgParseRequest | DwgThumbnailRequest;
 
 export type DwgParseResponse =
   | { id: number; kind: "started" }
+  /**
+   * The worker says where it is. Long enough reads are normal on a big file
+   * (a 16 MB drawing takes about 70 s on a cold browser), and without a word
+   * from the worker the tab looks dead. "handing-over" is posted immediately
+   * before the document goes back, so a crash in that clone leaves a marker.
+   */
+  | { id: number; kind: "stage"; stage: "handing-over" }
   | { id: number; ok: true; doc: unknown; summary: string; version: string; entityCount: number }
   | { id: number; ok: false; code: DwgReaderErrorCode; message: string; detail?: string };
 

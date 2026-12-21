@@ -91,9 +91,47 @@ function emit(kind: "added" | "changed" = "changed") {
  * JavaScript evaluation the main-document CSP (no 'unsafe-eval') must block.
  * The worker document has its own scoped CSP; this thread stays strict.
  */
-const DWG_PARSE_TIMEOUT_MS = 120_000;
-/** Backstop for a wedged worker that never acks a parse (e.g. wasm init hang). */
-const DWG_START_BACKSTOP_MS = 60_000;
+const DWG_PARSE_BASE_MS = 120_000;
+const DWG_PARSE_PER_MB_MS = 10_000;
+const DWG_PARSE_MAX_MS = 300_000;
+/**
+ * Backstop for a wedged worker that never acks a parse (e.g. wasm init hang).
+ * Both timers scale with the file: a 16 MB drawing needs about 70 s just to
+ * read on a cold browser, and the flat 60 s start backstop failed an import
+ * that was still working because the worker's module and wasm take longer than
+ * that to evaluate with an empty cache. The scale stays bounded, so a wedged
+ * import still fails instead of hanging, and the message names the stage it
+ * reached rather than only the timeout.
+ */
+const DWG_START_BASE_MS = 60_000;
+const DWG_START_PER_MB_MS = 15_000;
+const DWG_START_MAX_MS = 300_000;
+
+const clampMs = (ms: number) => Math.max(1_000, Math.round(ms));
+/** How long the reader may take to start before the import is treated as wedged. */
+export function dwgStartBackstopMs(bytes: number): number {
+  return clampMs(Math.min(DWG_START_MAX_MS, DWG_START_BASE_MS + (Math.max(0, bytes) / 1_000_000) * DWG_START_PER_MB_MS));
+}
+/** How long the parse itself may take once the reader has started. */
+export function dwgParseTimeoutMs(bytes: number): number {
+  return clampMs(Math.min(DWG_PARSE_MAX_MS, DWG_PARSE_BASE_MS + (Math.max(0, bytes) / 1_000_000) * DWG_PARSE_PER_MB_MS));
+}
+
+/** Where a DWG import has got to. Reported so a slow read never looks dead. */
+export type DwgReadStage = "reading-file" | "starting-reader" | "reader-ready" | "parsing" | "handing-over" | "done";
+
+/** Plain wording for a stage, used in progress and in a failure message. */
+export function describeDwgStage(stage: DwgReadStage): string {
+  switch (stage) {
+    case "reading-file": return "reading the file from disk";
+    case "starting-reader": return "starting the DWG reader";
+    case "reader-ready": return "the reader started, reading the drawing";
+    case "parsing": return "reading the drawing";
+    case "handing-over": return "handing the drawing to the editor";
+    case "done": return "done";
+    default: return String(stage);
+  }
+}
 
 interface DwgParseSuccess { doc: DxfDocument; summary: string; version: string; entityCount: number }
 interface DwgThumbSuccess { mime: string; dataB64: string }
@@ -118,6 +156,11 @@ const pendingParses = new Map<number, {
   reject: (e: Error) => void;
   timer: ReturnType<typeof setTimeout>;
   fileName: string;
+  /** Bytes handed to the reader; both timers scale with it. */
+  bytes: number;
+  /** Last stage reported, so a failure can say where it stopped. */
+  stage: DwgReadStage;
+  onProgress?: (stage: DwgReadStage, detail?: string) => void;
 }>();
 
 function failAllPending(message: string): void {
@@ -185,13 +228,24 @@ function ensureReaderWorker(): Worker {
       // The worker picked up this parse: now (and only now) does the parse
       // timeout start — earlier requests in the queue must not eat into it.
       clearTimeout(p.timer);
+      p.stage = "parsing";
+      p.onProgress?.("parsing");
+      const parseMs = dwgParseTimeoutMs(p.bytes);
       p.timer = setTimeout(() => {
         pendingParses.delete(res.id);
         resetReaderWorker(); // cancel = terminate the parser; the next import gets a fresh worker
         p.reject(new Error(
-          `${p.fileName}: the DWG parser did not finish within ${Math.round(DWG_PARSE_TIMEOUT_MS / 1000)}s and was cancelled. The drawing may be very large — retry once (the reader warms up), or re-save it from DWG (SAVEAS, R2018) which usually shrinks the file.`,
+          `${p.fileName}: the DWG parser did not finish within ${Math.round(parseMs / 1000)}s and was cancelled while ${describeDwgStage(p.stage)}. The drawing may be very large — retry once (the reader warms up), or re-save it from DWG (SAVEAS, R2018) which usually shrinks the file.`,
         ));
-      }, DWG_PARSE_TIMEOUT_MS);
+      }, parseMs);
+      return;
+    }
+    if (res.kind === "stage" && typeof res.stage === "string") {
+      // The worker is alive and says where it is. Reporting the stage is what
+      // keeps a long read from looking like a dead tab, and it is the last
+      // thing the log knows if the handover to the editor is where it dies.
+      p.stage = res.stage as DwgReadStage;
+      p.onProgress?.(p.stage);
       return;
     }
     pendingParses.delete(res.id);
@@ -243,19 +297,22 @@ export async function readDwg(
   generation: number = dwgGeneration,
 ): Promise<{ doc: DxfDocument; summary: string }> {
   assertFileAllowed("dwg", file.name, file.size, await readHead(file, 32));
+  opts.onProgress?.("reading-file", `${Math.round((file.size / 1_000_000) * 10) / 10} MB`);
   const bytes = await file.arrayBuffer();
   const id = ++nextParseId;
+  const startMs = dwgStartBackstopMs(bytes.byteLength);
   const run = (): Promise<{ doc: DxfDocument; summary: string }> =>
     generation !== dwgGeneration
       ? Promise.reject(dwgCancelledError(file.name))
       : new Promise((resolve, reject) => {
+      opts.onProgress?.("starting-reader");
       const worker = ensureReaderWorker();
       // Backstop until the worker acks; replaced by the real parse timeout on "started".
       const timer = setTimeout(() => {
         pendingParses.delete(id);
         resetReaderWorker();
-        reject(new Error(`${file.name}: the DWG reader did not start within ${Math.round(DWG_START_BACKSTOP_MS / 1000)}s. Reload the page and retry.`));
-      }, DWG_START_BACKSTOP_MS);
+        reject(new Error(`${file.name}: the DWG reader did not start within ${Math.round(startMs / 1000)}s (still ${describeDwgStage("starting-reader")}). Reload the page and retry.`));
+      }, startMs);
       markReaderBusy();
       pendingParses.set(id, {
         kind: "parse",
@@ -263,6 +320,9 @@ export async function readDwg(
         reject: (e: Error) => { markReaderIdle(); reject(e); },
         timer,
         fileName: file.name,
+        bytes: bytes.byteLength,
+        stage: "starting-reader",
+        onProgress: opts.onProgress,
       });
       try {
         worker.postMessage({ id, kind: "parse", bytes, fileName: file.name, ...blockExpansionOption(opts.nativeBlocks) } satisfies import("./dwg-reader-protocol").DwgParseRequest, [bytes]);
@@ -278,7 +338,9 @@ export async function readDwg(
     () => undefined,
     () => undefined,
   );
-  return result;
+  const done = await result;
+  opts.onProgress?.("done");
+  return done;
 }
 
 /**
@@ -289,14 +351,15 @@ export async function readDwgThumbnail(file: File): Promise<DwgThumbSuccess> {
   assertFileAllowed("dwg", file.name, file.size, await readHead(file, 32));
   const bytes = await file.arrayBuffer();
   const id = ++nextParseId;
+  const startMs = dwgStartBackstopMs(bytes.byteLength);
   const run = (): Promise<DwgThumbSuccess> =>
     new Promise((resolve, reject) => {
       const worker = ensureReaderWorker();
       const timer = setTimeout(() => {
         pendingParses.delete(id);
         resetReaderWorker();
-        reject(new Error(`${file.name}: the DWG thumbnail reader did not start within ${Math.round(DWG_START_BACKSTOP_MS / 1000)}s. Reload the page and retry.`));
-      }, DWG_START_BACKSTOP_MS);
+        reject(new Error(`${file.name}: the DWG thumbnail reader did not start within ${Math.round(startMs / 1000)}s. Reload the page and retry.`));
+      }, startMs);
       markReaderBusy();
       pendingParses.set(id, {
         kind: "thumbnail",
@@ -304,6 +367,8 @@ export async function readDwgThumbnail(file: File): Promise<DwgThumbSuccess> {
         reject: (e: Error) => { markReaderIdle(); reject(e); },
         timer,
         fileName: file.name,
+        bytes: bytes.byteLength,
+        stage: "starting-reader",
       });
       try {
         worker.postMessage({ id, kind: "thumbnail", bytes, fileName: file.name }, [bytes]);
@@ -325,6 +390,11 @@ export async function readDwgThumbnail(file: File): Promise<DwgThumbSuccess> {
 export interface ReadCadOptions {
   /** Keep block references native (INSERT entities + `doc.blocks`) instead of expanding them (editor open path). */
   nativeBlocks?: boolean;
+  /**
+   * Where the read has got to, so a caller can show progress instead of a tab
+   * that looks dead. A 16 MB drawing takes about 70 s on a cold browser.
+   */
+  onProgress?: (stage: DwgReadStage, detail?: string) => void;
   /**
    * Refuse DXF files that are structurally incomplete instead of recovering what can be read. Used when merging
    * into an existing drawing, where partial junk geometry must never be added.

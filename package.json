@@ -25,6 +25,7 @@
     "test:opening-frame": "node tests/opening-frame-contains-drawing.test.cjs",
     "test:restore-watchdog": "node tests/project-restore-never-hangs.test.cjs",
     "test:block-image": "node tests/block-image-survives-insert.test.cjs",
+    "test:reader-start": "npx tsx tests/dwg-reader-start-progress.test.ts",
     "test:mep": "node tests/mep-router.test.cjs",
     "test:mep-plumbing": "node tests/mep-plumbing.test.cjs",
     "test:mep-ifc-export": "node tests/mep-ifc-export.test.cjs",

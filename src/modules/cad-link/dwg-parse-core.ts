@@ -147,9 +147,14 @@ export function blockExpansionOption(nativeBlocks: boolean | undefined): { nativ
 
 export async function parseDwgBytes(buffer: ArrayBuffer, fileName: string, opts: { nativeBlocks?: boolean } = {}): Promise<DwgParseResult> {
   // Total worker-turn budget: wasm read + JS conversion must finish before the
-  // main-thread parse timeout (DWG_PARSE_TIMEOUT_MS = 120s) terminates the worker.
+  // main-thread parse timeout (dwgParseTimeoutMs: 120 s base, scaled with the
+  // file size) terminates the worker.
   const t0 = Date.now();
-  const CONVERT_DEADLINE_MS = 115_000;
+  // Scaled with the file: the main thread now allows up to 300 s for a big
+  // drawing, so a flat 115 s conversion budget would abandon a read that is
+  // still progressing. It stays under the main-thread ceiling so the worker
+  // still answers with a real error instead of being killed silently.
+  const CONVERT_DEADLINE_MS = Math.min(280_000, 100_000 + (buffer.byteLength / 1_000_000) * 8_000);
   const bytes = new Uint8Array(buffer);
   const sniff = sniffDwgVersion(bytes);
   if (!sniff) {
