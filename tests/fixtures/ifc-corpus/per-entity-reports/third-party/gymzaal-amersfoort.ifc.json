@@ -6,14 +6,14 @@
   "schema": "IFC4",
   "totalProducts": 607,
   "totals": {
-    "preserved": 553,
+    "preserved": 581,
     "transformed": 0,
-    "approximated": 28,
+    "approximated": 0,
     "unsupported": 26,
     "skipped": 0,
     "failed": 0,
-    "preservedPct": 91.1,
-    "degradedPct": 4.6,
+    "preservedPct": 95.7,
+    "degradedPct": 0,
     "lostPct": 4.3
   },
   "definitions": {
@@ -175,14 +175,14 @@
     {
       "type": "IFCCURTAINWALL",
       "total": 27,
-      "preserved": 0,
+      "preserved": 27,
       "transformed": 0,
-      "approximated": 27,
+      "approximated": 0,
       "unsupported": 0,
       "skipped": 0,
       "failed": 0,
-      "preservedPct": 0,
-      "degradedPct": 100,
+      "preservedPct": 100,
+      "degradedPct": 0,
       "lostPct": 0
     },
     {
@@ -292,14 +292,14 @@
     {
       "type": "IFCROOF",
       "total": 2,
-      "preserved": 1,
+      "preserved": 2,
       "transformed": 0,
-      "approximated": 1,
+      "approximated": 0,
       "unsupported": 0,
       "skipped": 0,
       "failed": 0,
-      "preservedPct": 50,
-      "degradedPct": 50,
+      "preservedPct": 100,
+      "degradedPct": 0,
       "lostPct": 0
     },
     {
@@ -5256,10 +5256,8 @@
       "name": "Basic Roof:27_RO_vlak_generiek_200mm:2120478",
       "objectType": "Basic Roof:27_RO_vlak_generiek_200mm",
       "tag": "2120478",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -5285,7 +5283,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "02 Tweede verdieping"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 1 aggregated part(s)"
+      ]
     },
     {
       "expressId": 10745,
@@ -5598,10 +5598,8 @@
       "name": "Curtain Wall:32_CWA_Deurkozijn_Links:2122419",
       "objectType": "Curtain Wall:32_CWA_Deurkozijn_Links",
       "tag": "2122419",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -5627,7 +5625,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "00 Begane grond"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 4 aggregated part(s)"
+      ]
     },
     {
       "expressId": 62971,
@@ -5772,10 +5772,8 @@
       "name": "Curtain Wall:32_CWA_Deurkozijn_Links:2122721",
       "objectType": "Curtain Wall:32_CWA_Deurkozijn_Links",
       "tag": "2122721",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -5801,7 +5799,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "00 Begane grond"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 4 aggregated part(s)"
+      ]
     },
     {
       "expressId": 63301,
@@ -5946,10 +5946,8 @@
       "name": "Curtain Wall:32_CWA_Deurkozijn_Links:2122825",
       "objectType": "Curtain Wall:32_CWA_Deurkozijn_Links",
       "tag": "2122825",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -5975,7 +5973,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "00 Begane grond"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 4 aggregated part(s)"
+      ]
     },
     {
       "expressId": 63557,
@@ -6120,10 +6120,8 @@
       "name": "Curtain Wall:32_CWA_Deurkozijn_Rechts:2122884",
       "objectType": "Curtain Wall:32_CWA_Deurkozijn_Rechts",
       "tag": "2122884",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -6149,7 +6147,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "00 Begane grond"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 4 aggregated part(s)"
+      ]
     },
     {
       "expressId": 63813,
@@ -6294,10 +6294,8 @@
       "name": "Curtain Wall:32_CWA_Deurkozijn_Rechts:2123034",
       "objectType": "Curtain Wall:32_CWA_Deurkozijn_Rechts",
       "tag": "2123034",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -6323,7 +6321,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "00 Begane grond"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 4 aggregated part(s)"
+      ]
     },
     {
       "expressId": 64046,
@@ -6468,10 +6468,8 @@
       "name": "Curtain Wall:32_CWA_Deurkozijn_Links:2123174",
       "objectType": "Curtain Wall:32_CWA_Deurkozijn_Links",
       "tag": "2123174",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -6497,7 +6495,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "00 Begane grond"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 4 aggregated part(s)"
+      ]
     },
     {
       "expressId": 64302,
@@ -6642,10 +6642,8 @@
       "name": "Curtain Wall:32_CWA_Deurkozijn_Rechts:2123275",
       "objectType": "Curtain Wall:32_CWA_Deurkozijn_Rechts",
       "tag": "2123275",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -6671,7 +6669,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "00 Begane grond"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 4 aggregated part(s)"
+      ]
     },
     {
       "expressId": 64528,
@@ -6816,10 +6816,8 @@
       "name": "Curtain Wall:32_CWA_Deurkozijn_Rechts:2123438",
       "objectType": "Curtain Wall:32_CWA_Deurkozijn_Rechts",
       "tag": "2123438",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -6845,7 +6843,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "00 Begane grond"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 4 aggregated part(s)"
+      ]
     },
     {
       "expressId": 64754,
@@ -6990,10 +6990,8 @@
       "name": "Curtain Wall:32_CWA_Deurkozijn_Rechts:2123543",
       "objectType": "Curtain Wall:32_CWA_Deurkozijn_Rechts",
       "tag": "2123543",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -7019,7 +7017,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "00 Begane grond"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 4 aggregated part(s)"
+      ]
     },
     {
       "expressId": 64955,
@@ -7282,10 +7282,8 @@
       "name": "Curtain Wall:32_CWA_Deurkozijn_Rechts:2123862",
       "objectType": "Curtain Wall:32_CWA_Deurkozijn_Rechts",
       "tag": "2123862",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -7311,7 +7309,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "00 Begane grond"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 4 aggregated part(s)"
+      ]
     },
     {
       "expressId": 65487,
@@ -7456,10 +7456,8 @@
       "name": "Curtain Wall:32_CWA_Deurkozijn_Rechts:2123937",
       "objectType": "Curtain Wall:32_CWA_Deurkozijn_Rechts",
       "tag": "2123937",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -7485,7 +7483,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "00 Begane grond"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 4 aggregated part(s)"
+      ]
     },
     {
       "expressId": 65684,
@@ -7630,10 +7630,8 @@
       "name": "Curtain Wall:32_CWA_Deurkozijn_Links:2123965",
       "objectType": "Curtain Wall:32_CWA_Deurkozijn_Links",
       "tag": "2123965",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -7659,7 +7657,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "00 Begane grond"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 4 aggregated part(s)"
+      ]
     },
     {
       "expressId": 65881,
@@ -7804,10 +7804,8 @@
       "name": "Curtain Wall:32_CWA_Deurkozijn_Links:2124069",
       "objectType": "Curtain Wall:32_CWA_Deurkozijn_Links",
       "tag": "2124069",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -7833,7 +7831,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "00 Begane grond"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 4 aggregated part(s)"
+      ]
     },
     {
       "expressId": 66103,
@@ -7978,10 +7978,8 @@
       "name": "Curtain Wall:32_CWA_Deurkozijn_Links:2124159",
       "objectType": "Curtain Wall:32_CWA_Deurkozijn_Links",
       "tag": "2124159",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -8007,7 +8005,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "00 Begane grond"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 4 aggregated part(s)"
+      ]
     },
     {
       "expressId": 66334,
@@ -8380,10 +8380,8 @@
       "name": "Curtain Wall:32_CWA_Deurkozijn_Links:2124724",
       "objectType": "Curtain Wall:32_CWA_Deurkozijn_Links",
       "tag": "2124724",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -8409,7 +8407,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "00 Begane grond"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 3 aggregated part(s)"
+      ]
     },
     {
       "expressId": 67013,
@@ -8520,10 +8520,8 @@
       "name": "Curtain Wall:32_CWA_Deurkozijn_Rechts:2124878",
       "objectType": "Curtain Wall:32_CWA_Deurkozijn_Rechts",
       "tag": "2124878",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -8549,7 +8547,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "00 Begane grond"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 3 aggregated part(s)"
+      ]
     },
     {
       "expressId": 67254,
@@ -8660,10 +8660,8 @@
       "name": "Curtain Wall:31_CWA_Deurkozijn_067x114mm:2125142",
       "objectType": "Curtain Wall:31_CWA_Deurkozijn_067x114mm",
       "tag": "2125142",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -8689,7 +8687,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "00 Begane grond"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 8 aggregated part(s)"
+      ]
     },
     {
       "expressId": 67514,
@@ -8970,10 +8970,8 @@
       "name": "Curtain Wall:32_CWA_Kozijn_050x100mm:2125880",
       "objectType": "Curtain Wall:32_CWA_Kozijn_050x100mm",
       "tag": "2125880",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -8999,7 +8997,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "00 Begane grond"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 3 aggregated part(s)"
+      ]
     },
     {
       "expressId": 68176,
@@ -9110,10 +9110,8 @@
       "name": "Curtain Wall:31_CWA_Deurkozijn_067x114mm:2126069",
       "objectType": "Curtain Wall:31_CWA_Deurkozijn_067x114mm",
       "tag": "2126069",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -9139,7 +9137,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "00 Begane grond"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 14 aggregated part(s)"
+      ]
     },
     {
       "expressId": 68474,
@@ -9776,10 +9776,8 @@
       "name": "Curtain Wall:31_CWA_Kozijn_067x114mm:2127819",
       "objectType": "Curtain Wall:31_CWA_Kozijn_067x114mm",
       "tag": "2127819",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -9805,7 +9803,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "00 Begane grond"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 7 aggregated part(s)"
+      ]
     },
     {
       "expressId": 69850,
@@ -10128,10 +10128,8 @@
       "name": "Curtain Wall:31_CWA_Kozijn_067x114mm:2139448",
       "objectType": "Curtain Wall:31_CWA_Kozijn_067x114mm",
       "tag": "2139448",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -10157,7 +10155,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "00 Begane grond"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 14 aggregated part(s)"
+      ]
     },
     {
       "expressId": 70589,
@@ -10832,10 +10832,8 @@
       "name": "Curtain Wall:32_CWA_Deurkozijn_Rechts:2140667",
       "objectType": "Curtain Wall:32_CWA_Deurkozijn_Rechts",
       "tag": "2140667",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -10861,7 +10859,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "00 Begane grond"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 4 aggregated part(s)"
+      ]
     },
     {
       "expressId": 71968,
@@ -11006,10 +11006,8 @@
       "name": "Curtain Wall:32_CWA_Deurkozijn_Links:2140697",
       "objectType": "Curtain Wall:32_CWA_Deurkozijn_Links",
       "tag": "2140697",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -11035,7 +11033,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "00 Begane grond"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 4 aggregated part(s)"
+      ]
     },
     {
       "expressId": 72165,
@@ -13503,10 +13503,8 @@
       "name": "Curtain Wall:31_CWA_Kozijn_067x114mm:2163097",
       "objectType": "Curtain Wall:31_CWA_Kozijn_067x114mm",
       "tag": "2163097",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -13532,7 +13530,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "00 Begane grond"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 7 aggregated part(s)"
+      ]
     },
     {
       "expressId": 77018,
@@ -13893,10 +13893,8 @@
       "name": "Curtain Wall:31_CWA_Kozijn_067x114mm:2164033",
       "objectType": "Curtain Wall:31_CWA_Kozijn_067x114mm",
       "tag": "2164033",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -13922,7 +13920,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "00 Begane grond"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 7 aggregated part(s)"
+      ]
     },
     {
       "expressId": 77902,
@@ -14283,10 +14283,8 @@
       "name": "Curtain Wall:31_CWA_Kozijn_067x114mm:2167738",
       "objectType": "Curtain Wall:31_CWA_Kozijn_067x114mm",
       "tag": "2167738",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -14312,7 +14310,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "01 Eerste verdieping"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 53 aggregated part(s)"
+      ]
     },
     {
       "expressId": 78977,
@@ -16161,10 +16161,8 @@
       "name": "Curtain Wall:31_CWA_Kozijn_067x114mm:2167936",
       "objectType": "Curtain Wall:31_CWA_Kozijn_067x114mm",
       "tag": "2167936",
-      "status": "approximated",
-      "reasonCodes": [
-        "GEOMETRY_MISSING"
-      ],
+      "status": "preserved",
+      "reasonCodes": [],
       "typeMapping": "typed",
       "geometry": "absent",
       "placement": "present",
@@ -16190,7 +16188,9 @@
         "type": "IFCBUILDINGSTOREY",
         "name": "01 Eerste verdieping"
       },
-      "notes": []
+      "notes": [
+        "no own representation: geometry is carried by 26 aggregated part(s)"
+      ]
     },
     {
       "expressId": 82084,

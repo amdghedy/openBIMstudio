@@ -356,6 +356,7 @@ export function buildImportFidelityReportFromText(
   const relKinds = new Map<number, Set<string>>();
   const containedIn = new Map<number, { id: number; type: string; name: string | null }>();
   const aggregatedBy = new Map<number, number>();
+  const partCounts = new Map<number, number>();
   for (const r of model.relationships) {
     const mark = (id: number) => {
       const s = relKinds.get(id) ?? new Set<string>();
@@ -376,6 +377,7 @@ export function buildImportFidelityReportFromText(
     }
     if (r.kind === "aggregates" && r.relating != null) {
       for (const id of r.related) aggregatedBy.set(id, r.relating);
+      partCounts.set(r.relating, (partCounts.get(r.relating) ?? 0) + r.related.length);
     }
   }
 
@@ -500,10 +502,19 @@ export function buildImportFidelityReportFromText(
 
       if (!isSpatial) {
         const reprArg = e.args[6];
+        const parts = partCounts.get(e.id) ?? 0;
         if (reprArg === undefined || reprArg === "$" || reprArg === "*") {
           geometry = "absent";
-          reasons.push("GEOMETRY_MISSING");
-          if (status === "preserved" || status === "transformed") status = "approximated";
+          if (parts > 0) {
+            // A decomposed product (curtain wall, roof or stair made of parts)
+            // legitimately has no representation of its own: the geometry is
+            // carried by the aggregated parts, which are rows themselves and
+            // are flagged if they lack it. Not a loss on the parent.
+            notes.push(`no own representation: geometry is carried by ${parts} aggregated part(s)`);
+          } else {
+            reasons.push("GEOMETRY_MISSING");
+            if (status === "preserved" || status === "transformed") status = "approximated";
+          }
         } else {
           const ref = parseRef(reprArg);
           if (ref === null) {
