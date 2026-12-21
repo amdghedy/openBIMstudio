@@ -21,10 +21,21 @@ const M = require(find(out, "viewer-math.js"));
 let pass = 0, fail = 0;
 const t = (name, fn) => { try { fn(); pass++; console.log("  PASS " + name); } catch (e) { fail++; console.log("  FAIL " + name + ": " + e.message); } };
 
-t("the light tone is 0.10, far below the 0.35 that read as a solid fill", () => {
-  assert.strictEqual(M.HATCH_UNDERLAY_ALPHA, 0.1);
-  assert.strictEqual(M.hatchUnderlayAlpha(3), 0.1);
-  assert.strictEqual(M.hatchUnderlayAlpha(0.2), 0.1);
+t("the tone is the pattern's coverage, not a constant", () => {
+  // A dense pattern covers its area completely: the grey ceiling fields and the
+  // white wall patterns on his RCP are sub-pixel at plan zoom, and a 0.1 wash
+  // made them read as background - the plan opened dark.
+  assert.strictEqual(M.hatchUnderlayAlpha(0.25), 1);
+  assert.strictEqual(M.hatchUnderlayAlpha(0.5), 1);
+  assert.strictEqual(M.hatchUnderlayAlpha(0.9), 1);
+  // One line every two pixels with a one-pixel stroke covers half of it.
+  assert.strictEqual(M.hatchUnderlayAlpha(0.999, 1), 1);
+  // Far enough apart to be lines: they are drawn, so the fill adds no tone.
+  assert.strictEqual(M.hatchUnderlayAlpha(3), 0);
+  assert.strictEqual(M.hatchUnderlayAlpha(12), 0);
+  // A degenerate pattern paints nothing.
+  assert.strictEqual(M.hatchUnderlayAlpha(0), 0);
+  assert.strictEqual(M.hatchUnderlayAlpha(NaN), 0);
   assert.strictEqual(M.hatchUnderlayAlpha(0), 0);
   assert.strictEqual(M.hatchUnderlayAlpha(Number.NaN), 0);
 });
