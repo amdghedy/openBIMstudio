@@ -3186,6 +3186,25 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
   const fmt = (v: number, p = 1) => M.formatQty(v * scaleCal, doc?.units, du, p);
   const dpr = () => window.devicePixelRatio || 1;
+  // A hairline is one DEVICE pixel, as in AutoCAD. One CSS pixel is two device
+  // pixels on a 2x display, which doubles the ink of every line in the drawing:
+  // on a dense hatch that is the difference between line work and a wash.
+  const hairlinePx = () => 1 / dpr();
+  /**
+   * Snap a screen coordinate to the centre of a pixel so a one-pixel stroke
+   * covers exactly one row or column.
+   *
+   * A hairline drawn at a fractional coordinate is antialiased across two rows
+   * at partial alpha each. On dense line work - the ceiling pattern in
+   * rcp_mezz sits on a 240 mm pitch, which is 3 px at the sweep's zoom - two
+   * half-covered rows with one clear row between them read as a wash of tone,
+   * not as lines. AutoCAD's hairlines land on the pixel grid and cover one row,
+   * which is why the same drawing reads as line work there. Only hairlines are
+   * snapped: a real lineweight keeps its width, and curves are left alone so
+   * they do not stair-step.
+   */
+  const snapHairline = (v: number): number => Math.round(v) + 0.5;
+  const hairlineStroke = (ctx: CanvasRenderingContext2D): boolean => ctx.lineWidth <= hairlinePx() + 1e-6;
   const status = (m: string) => {
     busyEl.textContent = m;
     busyEl.style.display = m ? "block" : "none";
@@ -3491,7 +3510,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
             c.strokeStyle = col;
             c.fillStyle = col;
             c.setLineDash(dashFor(k, v));
-            c.lineWidth = lwtOn && !(k.type === "LWPOLYLINE" && k.hatch) ? lineweightPxFor(k) : lwtOn ? lw : 1;
+            c.lineWidth = lwtOn && !(k.type === "LWPOLYLINE" && k.hatch) ? Math.max(hairlinePx(), lineweightPxFor(k)) : lwtOn ? lw : hairlinePx();
             c.globalAlpha = alphaOf(k);
           }
           drawEntity(c, k, v, flipY);
@@ -3504,6 +3523,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       case "LINE": {
         const a = P(e.start.x, e.start.y),
           b = P(e.end.x, e.end.y);
+        if (hairlineStroke(c)) {
+          a.x = snapHairline(a.x); a.y = snapHairline(a.y);
+          b.x = snapHairline(b.x); b.y = snapHairline(b.y);
+        }
         c.moveTo(a.x, a.y);
         c.lineTo(b.x, b.y);
         c.stroke();
@@ -4110,7 +4133,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       c.strokeStyle = col;
       c.fillStyle = col;
       c.setLineDash(dashFor(e, v));
-      c.lineWidth = lwtOn && !(e.type === "LWPOLYLINE" && e.hatch) ? lineweightPxFor(e) : lwtOn ? lw : 1;
+      c.lineWidth = lwtOn && !(e.type === "LWPOLYLINE" && e.hatch) ? Math.max(hairlinePx(), lineweightPxFor(e)) : lwtOn ? lw : hairlinePx();
       c.globalAlpha = alphaOf(e);
       drawEntity(c, e, v);
       c.globalAlpha = 1;
@@ -4121,7 +4144,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       for (let i = 0; i < list.length; i++) paintAt(i);
     }
     c.setLineDash([]);
-    c.lineWidth = lwtOn ? lw : 1;
+    c.lineWidth = lwtOn ? lw : hairlinePx();
     c.globalAlpha = 1;
   }
 
