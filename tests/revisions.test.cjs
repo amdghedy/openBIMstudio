@@ -3,12 +3,13 @@ const out=fs.mkdtempSync(path.join(os.tmpdir(),"rv-"));
 execSync(`npx tsc src/modules/revisions/model.ts src/modules/revisions/cloud-renderer.ts src/modules/revisions/titleblock.ts src/modules/revisions/filter.ts --outDir ${out} --module commonjs --target es2020 --skipLibCheck --ignoreDeprecations 5.0`,{stdio:"inherit"});
 // In-memory localStorage so the store exercises its real persist/load path.
 globalThis.localStorage={_m:new Map(),getItem(k){return this._m.has(k)?this._m.get(k):null},setItem(k,v){this._m.set(k,String(v))},removeItem(k){this._m.delete(k)},clear(){this._m.clear()}};
-// model.ts now imports ../projects/module-state (dirty marking, Batch 1),
-// so tsc emits under revisions/ instead of the out root.
-const model=require(path.join(out,"revisions/model.js"));
-const clouds=require(path.join(out,"revisions/cloud-renderer.js"));
-const tb=require(path.join(out,"revisions/titleblock.js"));
-const filter=require(path.join(out,"revisions/filter.js"));
+// model.ts imports ../projects/module-state and titleblock.ts imports
+// ../sheets/sheet-furniture (Batch 6 Wave 3), so tsc emits under
+// modules/ instead of the out root.
+const model=require(path.join(out,"modules/revisions/model.js"));
+const clouds=require(path.join(out,"modules/revisions/cloud-renderer.js"));
+const tb=require(path.join(out,"modules/revisions/titleblock.js"));
+const filter=require(path.join(out,"modules/revisions/filter.js"));
 let pass=0,fail=0;const t=(n,f)=>{try{f();pass++;console.log("  PASS "+n)}catch(e){fail++;console.log("  FAIL "+n+": "+e.message)}};
 const near=(a,b,e=1e-9)=>assert.ok(Math.abs(a-b)<e,`${a}!=${b}`);
 

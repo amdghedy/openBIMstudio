@@ -152,9 +152,15 @@ export function viewportSizeForExtent(
   const maxW = Math.max(minW, area.width - margin * 2);
   const maxH = Math.max(minH, area.height - margin * 2);
   const scale = Number.isFinite(scaleDenom) && scaleDenom > 0 ? scaleDenom : 100;
+  // A scene whose bounds came back non-finite (observed live: the
+  // seeded Section A-A scene bounds X is NaN) must size like an empty
+  // view, never store a NaN viewport that renders invisible and
+  // cannot be selected, dragged or deleted.
+  const extentW = Number.isFinite(extent?.w) ? Math.max(0, extent!.w) : 0;
+  const extentH = Number.isFinite(extent?.h) ? Math.max(0, extent!.h) : 0;
 
-  let w = ((extent?.w ?? 0) * 1000) / scale + pad * 2;
-  let h = ((extent?.h ?? 0) * 1000) / scale + pad * 2 + caption;
+  let w = (extentW * 1000) / scale + pad * 2;
+  let h = (extentH * 1000) / scale + pad * 2 + caption;
   w = Math.min(Math.max(w, minW), maxW);
   h = Math.min(Math.max(h, minH), maxH);
   return { w: Math.round(w * 10) / 10, h: Math.round(h * 10) / 10 };
@@ -224,4 +230,190 @@ export function resizeViewportRect(
 
   const r = (v: number) => Math.round(v * 10) / 10;
   return { x: r(x), y: r(y), w: r(w), h: r(h) };
+}
+
+// ── Snapping, alignment guides, align/distribute (Batch 6 Wave 2, audit 57) ──
+
+/** One alignment guide line to draw while a drag is snapped to it. */
+export interface SnapGuide {
+  /** "x" = vertical line at sheet-mm x; "y" = horizontal line at y. */
+  axis: "x" | "y";
+  at: number;
+  /** What the line is: "edge" | "center" | "margin" | "grid" | caller label. */
+  kind: string;
+}
+
+export interface SnapOptions {
+  /** Snap distance in sheet mm. Default 3. */
+  thresholdMm?: number;
+  /** Extra vertical target lines (sheet border, titleblock edges, …). */
+  targetsX?: Array<{ at: number; kind?: string }>;
+  /** Extra horizontal target lines. */
+  targetsY?: Array<{ at: number; kind?: string }>;
+  /** Guide-grid pitch in mm; 0/absent = no grid snapping. */
+  gridMm?: number;
+}
+
+interface SnapLine { at: number; kind: string }
+
+function snapLinesFor(
+  others: readonly PlacementRect[], axis: "x" | "y",
+  extra: Array<{ at: number; kind?: string }> | undefined,
+): SnapLine[] {
+  const lines: SnapLine[] = [];
+  for (const o of others) {
+    const start = axis === "x" ? o.x : o.y;
+    const size = axis === "x" ? o.w : o.h;
+    lines.push({ at: start, kind: "edge" });
+    lines.push({ at: start + size / 2, kind: "center" });
+    lines.push({ at: start + size, kind: "edge" });
+  }
+  for (const t of extra ?? []) {
+    if (Number.isFinite(t.at)) lines.push({ at: t.at, kind: t.kind ?? "margin" });
+  }
+  return lines;
+}
+
+/**
+ * Best snap delta for one axis: try aligning each of `anchors` (the moving
+ * rect's start/center/end, or a single dragged edge) to every target line
+ * and to nearby guide-grid multiples; smallest |delta| within threshold
+ * wins. Returns the delta and the guide line it snapped to.
+ */
+function bestSnap(
+  anchors: number[], lines: SnapLine[], gridMm: number, threshold: number,
+): { delta: number; guide: SnapLine } | null {
+  let best: { delta: number; guide: SnapLine } | null = null;
+  const consider = (delta: number, guide: SnapLine) => {
+    if (Math.abs(delta) > threshold) return;
+    if (!best || Math.abs(delta) < Math.abs(best.delta) - 1e-9) best = { delta, guide };
+  };
+  for (const anchor of anchors) {
+    for (const line of lines) consider(line.at - anchor, line);
+    if (gridMm > 0) {
+      const nearest = Math.round(anchor / gridMm) * gridMm;
+      // The grid is drawn from the first pitch, not the sheet edge.
+      if (nearest > 0) consider(nearest - anchor, { at: nearest, kind: "grid" });
+    }
+  }
+  return best;
+}
+
+const round1 = (v: number) => Math.round(v * 10) / 10;
+
+/**
+ * Snap a moving viewport rect to other viewports' edges/centres, to the
+ * caller's sheet lines (border/margins/titleblock) and to the guide grid.
+ * Each axis snaps independently; `guides` are the lines to draw live.
+ * Pure: the panel owns the drag, this owns the arithmetic.
+ */
+export function snapViewportRect(
+  rect: PlacementRect,
+  others: readonly PlacementRect[],
+  opts: SnapOptions = {},
+): { rect: PlacementRect; guides: SnapGuide[] } {
+  const threshold = opts.thresholdMm ?? 3;
+  const grid = opts.gridMm && opts.gridMm > 0 ? opts.gridMm : 0;
+  const guides: SnapGuide[] = [];
+  let { x, y } = rect;
+
+  const sx = bestSnap(
+    [rect.x, rect.x + rect.w / 2, rect.x + rect.w],
+    snapLinesFor(others, "x", opts.targetsX), grid, threshold,
+  );
+  if (sx) { x = rect.x + sx.delta; guides.push({ axis: "x", at: sx.guide.at, kind: sx.guide.kind }); }
+  const sy = bestSnap(
+    [rect.y, rect.y + rect.h / 2, rect.y + rect.h],
+    snapLinesFor(others, "y", opts.targetsY), grid, threshold,
+  );
+  if (sy) { y = rect.y + sy.delta; guides.push({ axis: "y", at: sy.guide.at, kind: sy.guide.kind }); }
+
+  return { rect: { x: round1(x), y: round1(y), w: rect.w, h: rect.h }, guides };
+}
+
+/**
+ * Snap the dragged edges of a resize rect (the anchored corner never
+ * moves). `corner` says which edges are moving; size follows the snapped
+ * edge, clamped to the same 20 mm minimum resizeViewportRect uses.
+ */
+export function snapResizeRect(
+  rect: PlacementRect,
+  corner: ResizeCorner,
+  others: readonly PlacementRect[],
+  opts: SnapOptions = {},
+): { rect: PlacementRect; guides: SnapGuide[] } {
+  const threshold = opts.thresholdMm ?? 3;
+  const grid = opts.gridMm && opts.gridMm > 0 ? opts.gridMm : 0;
+  const guides: SnapGuide[] = [];
+  let { x, y, w, h } = rect;
+  const min = 20;
+
+  const movingX = corner === "ne" || corner === "se" ? rect.x + rect.w : rect.x;
+  const sx = bestSnap([movingX], snapLinesFor(others, "x", opts.targetsX), grid, threshold);
+  if (sx && sx.delta !== 0) {
+    if (corner === "ne" || corner === "se") w = Math.max(min, rect.w + sx.delta);
+    else { const nx = Math.min(rect.x + sx.delta, rect.x + rect.w - min); w = rect.w + (rect.x - nx); x = nx; }
+    guides.push({ axis: "x", at: sx.guide.at, kind: sx.guide.kind });
+  }
+  const movingY = corner === "sw" || corner === "se" ? rect.y + rect.h : rect.y;
+  const sy = bestSnap([movingY], snapLinesFor(others, "y", opts.targetsY), grid, threshold);
+  if (sy && sy.delta !== 0) {
+    if (corner === "sw" || corner === "se") h = Math.max(min, rect.h + sy.delta);
+    else { const ny = Math.min(rect.y + sy.delta, rect.y + rect.h - min); h = rect.h + (rect.y - ny); y = ny; }
+    guides.push({ axis: "y", at: sy.guide.at, kind: sy.guide.kind });
+  }
+
+  return { rect: { x: round1(x), y: round1(y), w: round1(w), h: round1(h) }, guides };
+}
+
+/**
+ * Align the selected rect's left/top edge with the nearest other viewport
+ * edge on that axis, or with `fallback` (the sheet margin) when it is the
+ * only viewport. Returns the moved rect (size unchanged).
+ */
+export function alignViewportRect(
+  rect: PlacementRect,
+  others: readonly PlacementRect[],
+  mode: "left" | "top",
+  fallback: number,
+): PlacementRect {
+  if (!others.length) {
+    return mode === "left" ? { ...rect, x: round1(fallback) } : { ...rect, y: round1(fallback) };
+  }
+  const mine = mode === "left" ? rect.x : rect.y;
+  let target = mode === "left" ? others[0].x : others[0].y;
+  for (const o of others) {
+    const v = mode === "left" ? o.x : o.y;
+    if (Math.abs(v - mine) < Math.abs(target - mine)) target = v;
+  }
+  return mode === "left" ? { ...rect, x: round1(target) } : { ...rect, y: round1(target) };
+}
+
+/**
+ * Distribute rects along an axis with equal gaps: the first and last (by
+ * position) stay put, the ones between are spaced so every gap is equal.
+ * Fewer than three rects = returned unchanged. Input order is preserved
+ * in the output so callers can zip it back onto their viewports.
+ */
+export function distributeViewportRects(
+  rects: readonly PlacementRect[],
+  axis: "horizontal" | "vertical",
+): PlacementRect[] {
+  const out = rects.map((r) => ({ ...r }));
+  if (rects.length < 3) return out;
+  const order = rects
+    .map((r, i) => ({ i, start: axis === "horizontal" ? r.x : r.y, size: axis === "horizontal" ? r.w : r.h }))
+    .sort((a, b) => a.start - b.start);
+  const first = order[0];
+  const last = order[order.length - 1];
+  const span = (last.start + last.size) - first.start;
+  const sizes = order.reduce((sum, o) => sum + o.size, 0);
+  const gap = (span - sizes) / (order.length - 1);
+  let cursor = first.start;
+  for (const o of order) {
+    if (axis === "horizontal") out[o.i].x = round1(cursor);
+    else out[o.i].y = round1(cursor);
+    cursor += o.size + gap;
+  }
+  return out;
 }

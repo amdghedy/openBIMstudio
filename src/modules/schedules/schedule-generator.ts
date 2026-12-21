@@ -37,8 +37,43 @@ import {
   UNCODED_LABEL,
 } from "./schedule-classification";
 import { getAssignments, listSystems } from "../classification";
-import { authoredMatchesCategory } from "./schedule-category";
-import { roomsStore, type Room } from "../rooms/rooms";
+import {
+  AREA_SCHEDULE_CATEGORY,
+  ROOM_SCHEDULE_CATEGORY,
+  authoredCategories,
+  authoredMatchesCategories,
+  definitionCategories,
+  ifcMatchesCategories,
+} from "./schedule-category";
+import {
+  areaRowValues,
+  attachImageColumns,
+  attachParamColumns,
+  collectParameterNames,
+  isParamColumnKey,
+  roomRowValues,
+  type ParamSource,
+} from "./schedule-fields";
+import { applyScheduleFilters } from "./schedule-editor";
+import { roomsStore } from "../rooms/rooms";
+import {
+  applyKeyDrivenValues,
+  definitionKind,
+  resolveKeyAssignment,
+} from "./schedule-keys";
+import {
+  aggregateLayerRows,
+  aggregateMaterialRows,
+  elementPlanCentre,
+  pointInPolygon,
+  resolveElementMaterial,
+  type LayerWallInput,
+  type TakeoffElementInput,
+} from "./schedule-takeoff";
+import { elementMark } from "./schedule-writeback";
+import { listSavedSchedules } from "./schedule-store";
+import { ensureDefaultMaterials, listMaterials } from "../materials/materials";
+import { getWallTypePreset } from "../architecture-depth/wall-types";
 
 /* ═════════════════════════════════════════════════════════════════════════
    Geometry math (shared with quantities.ts)
@@ -115,67 +150,171 @@ function lookupTakeoff(key: string) {
  * categories (Room Schedule included) listed the whole authored model.
  * Unmapped now means empty, never everything.
  */
-function matchesCategory(el: AuthoredElement, category: string | null): boolean {
-  return authoredMatchesCategory(el, category);
+function matchesCategories(
+  el: AuthoredElement,
+  categories: string[] | null,
+): boolean {
+  return authoredMatchesCategories(el, categories);
 }
 
-/** Display name for a room's level; blank when the room has no level. */
-function roomLevelName(room: Room): string {
-  if (!room.levelId) return "";
-  const lvl = getLevels().find((l) => l.id === room.levelId);
+/**
+ * Columns whose "param:<name>" values rows must carry: the visible
+ * columns plus any parameter a filter tests. A filter on a parameter
+ * that is not itself a column (the editor offers available fields,
+ * not just current columns) must still read the real value, not
+ * blank-on-every-row.
+ */
+function paramColumnsFor(def: ScheduleDefinition): ScheduleColumn[] {
+  const cols = [...def.columns];
+  for (const f of def.filters ?? []) {
+    if (isParamColumnKey(f.field) && !cols.some((c) => c.key === f.field)) {
+      cols.push({ key: f.field, header: f.field, format: "text" });
+    }
+  }
+  return cols;
+}
+
+/** The project material library (defaults seeded on first use). */
+function materialLibrary() {
+  ensureDefaultMaterials();
+  return listMaterials();
+}
+
+/**
+ * Saved key schedules — the definitions that drive parameter values
+ * on referencing elements. Read fresh each run so editing a key row
+ * (which saves its definition) is reflected on the next regenerate.
+ */
+function savedKeyDefinitions(): ScheduleDefinition[] {
+  try {
+    return listSavedSchedules().filter((d) => definitionKind(d) === "key");
+  } catch {
+    return [];
+  }
+}
+
+/** Parameter sources for an authored element, in precedence order. */
+function authoredParamSources(el: AuthoredElement): ParamSource[] {
+  return [
+    el.properties ?? null,
+    el.params as unknown as Record<string, unknown>,
+    (el.ifc?.propertySets as Record<string, unknown> | undefined) ?? null,
+    (el.ifc?.quantities as Record<string, unknown> | undefined) ?? null,
+  ];
+}
+
+/** Display name for a room/area level; blank when it has no level. */
+function spatialLevelName(record: { levelId: string | null }): string {
+  if (!record.levelId) return "";
+  const lvl = getLevels().find((l) => l.id === record.levelId);
   if (lvl) return lvl.name;
   // Fallback level ids (level-0, level-1, ...) when no datum levels exist.
-  const m = /^level-(\d+)$/.exec(room.levelId);
+  const m = /^level-(\d+)$/.exec(record.levelId);
   return m ? `Level ${m[1]}` : "";
 }
 
 /**
  * Rooms live in the rooms store, not the authored element list, so a
- * Room Schedule (IFCSPACE) — and an all-elements schedule — must read
- * them from there. Without this the category fix alone would leave the
- * Room Schedule honestly empty instead of listing the actual rooms.
+ * Room Schedule (IFCSPACE) — a multi-category schedule naming
+ * IFCSPACE, and an all-elements schedule — must read them from
+ * there. Without this the category fix alone would leave the Room
+ * Schedule honestly empty instead of listing the actual rooms.
  */
-function roomRows(def: ScheduleDefinition): ScheduleRow[] {
-  if (def.category && def.category.toUpperCase() !== "IFCSPACE") return [];
+function roomRows(
+  def: ScheduleDefinition,
+  categories: string[] | null,
+): ScheduleRow[] {
+  if (categories && !categories.includes(ROOM_SCHEDULE_CATEGORY)) return [];
   try { roomsStore.boot(); } catch { /* store already booted */ }
   const out: ScheduleRow[] = [];
   for (const room of roomsStore.listRooms()) {
-    const level = roomLevelName(room);
+    const level = spatialLevelName(room);
     if (def.levelName && level !== def.levelName) continue;
     const row: ScheduleRow = {
       id: `room:${room.id}`,
       source: "authored",
-      values: {
-        mark: room.number,
-        number: room.number,
-        name: room.name,
-        type: "Room",
-        category: "SPACE",
-        level,
-        area: r3(room.area),
-        volume: r3(room.area * room.height),
-        perimeter: r3(room.perimeter),
-        height: r3(room.height),
-        department: room.department ?? "",
-        occupancy: room.occupancy ?? "",
-        count: 1,
-      },
+      values: roomRowValues(room, level),
+      link: { kind: "room", authoredId: room.id },
     };
+    attachParamColumns(row.values, paramColumnsFor(def), [
+      room.properties ?? null,
+      room as unknown as Record<string, unknown>,
+    ]);
+    attachImageColumns(row.values, def.columns, [
+      room.properties ?? null,
+      room as unknown as Record<string, unknown>,
+    ]);
     if (def.useCostData) attachCost(row);
     out.push(row);
   }
   return out;
 }
 
-function authoredRow(el: AuthoredElement, def: ScheduleDefinition): ScheduleRow {
+/**
+ * Areas (Batch 7 Wave 1): Area records live beside rooms in the
+ * rooms store. They schedule under the internal AREAS category
+ * only — explicitly, or as one entry of a multi-category list.
+ * They are deliberately NOT in the all-elements schedule: Revit's
+ * multi-category schedules exclude rooms/areas, and gross-area
+ * regions in a quantity takeoff would double-count floor area.
+ * (Rooms stay in all-elements, as they have since Batch 0a.)
+ * Authored "area" elements join via authoredCategories() instead.
+ * Area creation has no click-to-place UI yet (Batch 3 deferral);
+ * records created by any existing path (store API, import, colour
+ * schemes) are reflected here as soon as they exist.
+ */
+function areaRows(
+  def: ScheduleDefinition,
+  categories: string[] | null,
+): ScheduleRow[] {
+  if (!categories || !categories.includes(AREA_SCHEDULE_CATEGORY)) return [];
+  try { roomsStore.boot(); } catch { /* store already booted */ }
+  const out: ScheduleRow[] = [];
+  for (const area of roomsStore.listAreas()) {
+    const level = spatialLevelName(area);
+    if (def.levelName && level !== def.levelName) continue;
+    const row: ScheduleRow = {
+      id: `area:${area.id}`,
+      source: "authored",
+      values: areaRowValues(area, level),
+      link: { kind: "area", authoredId: area.id },
+    };
+    attachParamColumns(row.values, paramColumnsFor(def), [
+      area.properties ?? null,
+      area as unknown as Record<string, unknown>,
+    ]);
+    attachImageColumns(row.values, def.columns, [
+      area.properties ?? null,
+      area as unknown as Record<string, unknown>,
+    ]);
+    if (def.useCostData) attachCost(row);
+    out.push(row);
+  }
+  return out;
+}
+
+function authoredRow(
+  el: AuthoredElement,
+  def: ScheduleDefinition,
+  keyDefs: readonly ScheduleDefinition[] = [],
+): ScheduleRow {
   const p = el.params;
   const values: Record<string, string | number | null> = {
-    mark: el.name,
+    // Mark is properties.Mark falling back to name — the same
+    // resolution tags use (plan-tags tagLabel). Reading el.name
+    // alone made a schedule disagree with the tag on the drawing
+    // whenever a Mark was set, and write-back would have had two
+    // sources to choose from.
+    mark: elementMark(el),
     number: String((el.properties as any)?.number ?? el.name),
     name: el.name,
     type: p.doorPanel || p.windowPanel ? `${el.type} (${p.doorPanel ?? p.windowPanel})` : el.type,
     level: levelNameForElevation(p.elevation),
-    category: shortCat(el.type.toUpperCase()),
+    // The element's schedule category (WALL, PUMP, DUCTSEGMENT, AREAS…)
+    // — what a multi-category schedule's Category column must show.
+    // Elements with no known category fall back to their internal
+    // type, upper-cased, rather than a blank or an invented class.
+    category: shortCat(authoredCategories(el)[0] ?? el.type.toUpperCase()),
     width: r3(
       p.width ??
         (p.start && p.end
@@ -186,11 +325,21 @@ function authoredRow(el: AuthoredElement, def: ScheduleDefinition): ScheduleRow 
     depth: r3(p.depth ?? 0),
     thickness: r3(p.thickness),
     elevation: r3(p.elevation),
-    material: String((el.properties as any)?.material ?? ""),
+    // Material resolves materialId through the library, like
+    // material tags/graphics (Batch 7 Wave 3, audit 68): reading
+    // only properties.material left every element assigned through
+    // the materials dialog blank in schedules and takeoffs.
+    material: resolveElementMaterial(el, materialLibrary()).name,
     fireRating: String((el.properties as any)?.fireRating ?? ""),
     panel: p.doorPanel ?? p.windowPanel ?? null,
     glazing: p.windowPanel ?? null,
     systemType: String((el.properties as any)?.systemType ?? ""),
+    department: String((el.properties as any)?.department ?? ""),
+    occupancy: String((el.properties as any)?.occupancy ?? ""),
+    areaType: String((el.properties as any)?.areaType ?? ""),
+    scheme: String(
+      (el.properties as any)?.scheme ?? (el.properties as any)?.areaScheme ?? "",
+    ),
     count: 1,
   };
 
@@ -201,21 +350,57 @@ function authoredRow(el: AuthoredElement, def: ScheduleDefinition): ScheduleRow 
     Object.assign(values, classificationRowValues(el.id, getAssignments(), listSystems()));
   } catch { /* classification optional */ }
 
+  // Polygon elements (authored areas/rooms/slabs) carry their plan
+  // outline in params.polygon: its shoelace area/perimeter are real
+  // values, so an authored area does not schedule with a blank Area
+  // when live quantities are off. Takeoff values below override.
+  if (p.polygon && p.polygon.length >= 3) {
+    let twice = 0;
+    let perimeter = 0;
+    for (let i = 0; i < p.polygon.length; i++) {
+      const [x1, z1] = p.polygon[i];
+      const [x2, z2] = p.polygon[(i + 1) % p.polygon.length];
+      twice += x1 * z2 - x2 * z1;
+      perimeter += Math.hypot(x2 - x1, z2 - z1);
+    }
+    values.area = r3(Math.abs(twice) / 2);
+    values.perimeter = r3(perimeter);
+  }
+
   // Live quantities — pull from the takeoff engine when enabled.
+  // A zero takeoff value never overwrites a real polygon quantity:
+  // authored areas/rooms have no mesh for the takeoff engine to
+  // measure, so it reports 0 and the schedule printed Area 0.000
+  // for a 21 m² area (found by the Batch 7 live proof).
   if (def.useLiveQuantities && takeoffCache) {
     const t = lookupTakeoff(`authored:${el.id}`);
     if (t) {
-      values.length = t.length;
-      values.area = t.area;
-      values.volume = t.volume;
+      if (t.length > 0 || values.length === undefined) values.length = t.length;
+      if (t.area > 0 || values.area === undefined) values.area = t.area;
+      if (t.volume > 0 || values.volume === undefined) values.volume = t.volume;
     }
   }
+
+  // Arbitrary parameter fields ("param:<name>"): blank where the
+  // element does not carry the parameter — never invented.
+  attachParamColumns(values, paramColumnsFor(def), authoredParamSources(el));
+  attachImageColumns(values, def.columns, authoredParamSources(el));
+
+  // Key schedules (Batch 7 Wave 3): while a key is assigned, driven
+  // parameters read from the key row, overriding the element's own
+  // stored value. drivenKeys marks those cells read-only in the
+  // panel with the reason.
+  const assignment = resolveKeyAssignment(el.properties ?? null, keyDefs, (keyDef) =>
+    authoredMatchesCategories(el, definitionCategories(keyDef)),
+  );
+  const drivenKeys = applyKeyDrivenValues(values, assignment);
 
   return {
     id: `authored:${el.id}`,
     source: "authored",
     values,
     link: { kind: "authored", authoredId: el.id },
+    ...(Object.keys(drivenKeys).length ? { drivenKeys } : {}),
   };
 }
 
@@ -310,31 +495,11 @@ export function clearIfcScheduleCache(): void {
   takeoffCacheAt = 0;
 }
 
-/**
- * Imported IFC rows match their category exactly, plus the alias sets
- * where the catalog name and the IFC class differ. The old prefix rule
- * leaked (an IFCBUILDING schedule matched storeys and proxies because
- * their class names start with the wanted string).
- */
-const IFC_CATEGORY_ALIASES: Record<string, string[]> = {
-  IFCWALL: ["IFCWALL", "IFCWALLSTANDARDCASE"],
-  IFCWALLSTANDARDCASE: ["IFCWALL", "IFCWALLSTANDARDCASE"],
-  IFCCEILING: ["IFCCEILING", "IFCCOVERING"],
-  IFCFLOWSEGMENT: ["IFCFLOWSEGMENT", "IFCDUCTSEGMENT", "IFCPIPESEGMENT", "IFCCABLECARRIERSEGMENT", "IFCCONDUITSEGMENT"],
-  IFCFLOWFITTING: ["IFCFLOWFITTING", "IFCDUCTFITTING", "IFCPIPEFITTING", "IFCCABLECARRIERFITTING", "IFCCONDUITFITTING"],
-  IFCFLOWTERMINAL: ["IFCFLOWTERMINAL", "IFCAIRTERMINAL", "IFCSANITARYTERMINAL", "IFCFIRESUPPRESSIONTERMINAL"],
-  IFCFLOWMOVINGDEVICE: ["IFCFLOWMOVINGDEVICE", "IFCPUMP", "IFCFAN"],
-};
-
-function matchesIfcCategory(rawCat: string, wanted: string | null): boolean {
-  if (!wanted) return true;
-  const w = wanted.trim().toUpperCase();
-  const c = rawCat.trim().toUpperCase();
-  const aliases = IFC_CATEGORY_ALIASES[w];
-  return aliases ? aliases.includes(c) : c === w;
-}
-
-async function ifcRows(def: ScheduleDefinition, signal?: { cancelled: boolean }): Promise<ScheduleRow[]> {
+async function ifcRows(
+  def: ScheduleDefinition,
+  categories: string[] | null,
+  signal?: { cancelled: boolean },
+): Promise<ScheduleRow[]> {
   await ensureTakeoff();
   const out: ScheduleRow[] = [];
 
@@ -348,7 +513,7 @@ async function ifcRows(def: ScheduleDefinition, signal?: { cancelled: boolean })
       if (signal?.cancelled) break;
       const id = cache.ids[i];
       const rawCat = cache.categoryBy.get(id) ?? "Other";
-      if (!matchesIfcCategory(rawCat, def.category)) continue;
+      if (!ifcMatchesCategories(rawCat, categories)) continue;
 
       const b = cache.boxes[i];
       if (!b || b.isEmpty()) continue;
@@ -388,6 +553,13 @@ async function ifcRows(def: ScheduleDefinition, signal?: { cancelled: boolean })
           /* fall back to bbox */
         }
       }
+
+      // Parameter fields on IFC rows resolve from the attributes the
+      // cache fetched (Name/ObjectType/Tag/Description/PredefinedType/
+      // FireRating); anything else is blank, not guessed. Fetching
+      // full property sets per row is a later wave's cost decision.
+      attachParamColumns(values, paramColumnsFor(def), [meta]);
+      attachImageColumns(values, def.columns, [meta]);
 
       out.push({
         id: `ifc:${modelId}:${id}`,
@@ -451,23 +623,56 @@ function compileFormulaColumns(def: ScheduleDefinition): CompiledCol[] {
   return out;
 }
 
-/** Evaluate every formula column for every row, using group-scope aggregates. */
-function evaluateFormulas(rows: ScheduleRow[], compiled: CompiledCol[]): void {
+/**
+ * Row values plus header aliases for formula references. Templates
+ * and the editor write [Area], [Qty], [Total], [Has Name] — the
+ * column HEADERS — while row values are keyed by column key (area,
+ * count, lineCost, hasName). Without the aliases every such formula
+ * silently read blank and produced 0. Keys win over a colliding
+ * header; a header only fills a name no key carries.
+ */
+function formulaValues(
+  def: ScheduleDefinition,
+  row: ScheduleRow,
+): Record<string, string | number | null> {
+  const values: Record<string, string | number | null> = { ...row.values };
+  for (const col of def.columns) {
+    if (!(col.header in values) && col.key in row.values) {
+      values[col.header] = row.values[col.key];
+    }
+  }
+  return values;
+}
+
+/** Resolve an aggregate's [Header] to the column key it names. */
+function aggregateKey(def: ScheduleDefinition, header: string): string {
+  const col =
+    def.columns.find((c) => c.key === header) ??
+    def.columns.find((c) => c.header.toLowerCase() === header.toLowerCase());
+  return col?.key ?? header;
+}
+
+/** Evaluate every formula column for every row, using group-scope aggregates.
+ *  Columns evaluate in definition order, so a calculated field may
+ *  reference an earlier calculated field. */
+function evaluateFormulas(
+  def: ScheduleDefinition,
+  rows: ScheduleRow[],
+  compiled: CompiledCol[],
+): void {
   if (!compiled.length || !rows.length) return;
 
-  // Precompute aggregate accessors per group for each formula column.
-  // We compute them on the fly per row (small dataset).
   for (const row of rows) {
     for (const { key, fn } of compiled) {
       const ctxAgg = {
-        sum: (header: string) => aggregateOver(rows, header, row, "sum"),
-        avg: (header: string) => aggregateOver(rows, header, row, "avg"),
-        count: (header: string) => aggregateOver(rows, header, row, "count"),
-        min: (header: string) => aggregateOver(rows, header, row, "min"),
-        max: (header: string) => aggregateOver(rows, header, row, "max"),
+        sum: (header: string) => aggregateOver(rows, aggregateKey(def, header), row, "sum"),
+        avg: (header: string) => aggregateOver(rows, aggregateKey(def, header), row, "avg"),
+        count: (header: string) => aggregateOver(rows, aggregateKey(def, header), row, "count"),
+        min: (header: string) => aggregateOver(rows, aggregateKey(def, header), row, "min"),
+        max: (header: string) => aggregateOver(rows, aggregateKey(def, header), row, "max"),
       };
       try {
-        const v = fn({ values: row.values, aggregates: ctxAgg });
+        const v = fn({ values: formulaValues(def, row), aggregates: ctxAgg });
         row.values[key] = Number.isFinite(v) ? r3(v) : 0;
       } catch (err) {
         row.values[key] = 0;
@@ -590,7 +795,8 @@ function buildGroupedRows(
 
     for (const k of sortedKeys) {
       const group = buckets.get(k)!;
-      // Emit a header row at this level.
+      // Emit a header row at this level (unless the level's header
+      // toggle is off — data rows and footer still show).
       const headerRow: ScheduleRow = {
         id: `group:${prefix.concat(k).join("|")}`,
         source: "mixed",
@@ -602,7 +808,7 @@ function buildGroupedRows(
       const firstColKey = numericColumns[0] ? undefined : undefined;
       const labelCol = levels[level].key;
       headerRow.values[labelCol] = k;
-      out.push(headerRow);
+      if (levels[level].header !== false) out.push(headerRow);
 
       // Recurse or emit data rows
       recursion(group, level + 1, prefix.concat(k));
@@ -638,6 +844,188 @@ function buildGroupedRows(
 }
 
 /* ═════════════════════════════════════════════════════════════════════════
+   Key / material / embedded rows (Batch 7 Wave 3, audit 65/68)
+   ═════════════════════════════════════════════════════════════════════════ */
+
+/** Elements in a definition's category + level scope. */
+function scopedElements(
+  def: ScheduleDefinition,
+  categories: string[] | null,
+): AuthoredElement[] {
+  return getElements().filter(
+    (el) =>
+      matchesCategories(el, categories) &&
+      (!def.levelName ||
+        levelNameForElevation(el.params.elevation) === def.levelName),
+  );
+}
+
+/**
+ * Key-schedule rows: one per key, driven values as stored, plus the
+ * count of authored elements in scope referencing the key — the
+ * number that tells the user what editing the row will move.
+ */
+function keyScheduleRows(
+  def: ScheduleDefinition,
+  categories: string[] | null,
+): ScheduleRow[] {
+  const cfg = def.keySchedule;
+  if (!cfg) return [];
+  const elements = scopedElements(def, categories);
+  return cfg.keys.map((entry) => {
+    const referencing = elements.filter((el) => {
+      const raw = (el.properties as any)?.[cfg.keyParameter];
+      return (
+        typeof raw === "string" &&
+        raw.trim().toLowerCase() === entry.name.toLowerCase()
+      );
+    }).length;
+    const values: Record<string, string | number | null> = {
+      key: entry.name,
+      count: referencing,
+    };
+    for (const field of cfg.drivenFields) {
+      values[`param:${field}`] = entry.values[field] ?? null;
+    }
+    return {
+      id: `key:${entry.name}`,
+      source: "authored" as const,
+      values,
+      keyName: entry.name,
+    };
+  });
+}
+
+/**
+ * Material takeoff rows over authored elements in scope. Imported
+ * IFC elements are excluded and the dialog says so: their material
+ * is usually absent from the attribute cache, so including them
+ * would bury the takeoff under a giant "(no material)" group that
+ * says more about the cache than the model. Quantities come from
+ * the takeoff engine (live quantities forced on for this kind);
+ * layer rows, when enabled, are appended after the material rows
+ * and excluded from grand totals by the caller.
+ */
+function materialTakeoffRows(
+  def: ScheduleDefinition,
+  categories: string[] | null,
+): { rows: ScheduleRow[]; layerRows: ScheduleRow[] } {
+  const library = materialLibrary();
+  const elements = scopedElements(def, categories);
+  const quantityDef = { ...def, useLiveQuantities: true };
+  const inputs: TakeoffElementInput[] = elements.map((el) => {
+    const row = authoredRow(el, quantityDef);
+    const resolved = resolveElementMaterial(el, library);
+    return {
+      id: el.id,
+      category: String(row.values.category ?? el.type.toUpperCase()),
+      materialName: resolved.name,
+      density: resolved.material?.density,
+      area: typeof row.values.area === "number" ? row.values.area : null,
+      volume: typeof row.values.volume === "number" ? row.values.volume : null,
+    };
+  });
+  const rows = aggregateMaterialRows(inputs);
+
+  let layerRows: ScheduleRow[] = [];
+  if (def.materialTakeoff?.includeLayers) {
+    const walls: LayerWallInput[] = [];
+    for (const el of elements) {
+      if (el.type !== "wall" || !el.params.start || !el.params.end) continue;
+      const props = (el.properties ?? {}) as Record<string, unknown>;
+      const layers =
+        (typeof props.layers === "string" && props.layers) ||
+        getWallTypePreset(String(props.wallTypeId ?? ""))?.layers ||
+        null;
+      if (!layers) continue;
+      const length = Math.hypot(
+        el.params.end[0] - el.params.start[0],
+        el.params.end[1] - el.params.start[1],
+      );
+      walls.push({
+        id: el.id,
+        faceArea: length * (el.params.height ?? 0),
+        thickness: el.params.thickness ?? 0,
+        layers,
+      });
+    }
+    layerRows = aggregateLayerRows(walls, library);
+  }
+  return { rows, layerRows };
+}
+
+/**
+ * Insert embedded sub-rows under their parent rows. Runs after
+ * filtering/sorting/grouping/totals: embedded rows are detail
+ * under a parent, never inputs to the parent schedule's maths.
+ * Relations: "hosted" = children whose hostId is the parent
+ * element; "in-room" = children whose plan centre lies inside the
+ * parent room's boundary (and, when both levels are known, on the
+ * room's level). Children are authored elements matching the
+ * embedded category, built with the embedded columns.
+ */
+function insertEmbeddedRows(
+  def: ScheduleDefinition,
+  rows: ScheduleRow[],
+  keyDefs: readonly ScheduleDefinition[],
+): ScheduleRow[] {
+  const embedded = def.embedded;
+  if (!embedded) return rows;
+  const childDef: ScheduleDefinition = {
+    ...def,
+    columns: embedded.columns,
+    grouping: undefined,
+    filters: undefined,
+    embedded: undefined,
+  };
+  const allElements = getElements();
+  const childrenFor = (parent: ScheduleRow): AuthoredElement[] => {
+    let kids: AuthoredElement[] = [];
+    if (embedded.relation === "hosted") {
+      if (parent.link?.kind !== "authored" || !parent.link.authoredId) return [];
+      kids = allElements.filter((el) => el.hostId === parent.link!.authoredId);
+    } else {
+      if (parent.link?.kind !== "room" || !parent.link.authoredId) return [];
+      try { roomsStore.boot(); } catch { /* already booted */ }
+      const room = roomsStore.getRoom(parent.link.authoredId);
+      if (!room) return [];
+      const roomLevel = spatialLevelName(room);
+      kids = allElements.filter((el) => {
+        const centre = elementPlanCentre(el.params as any);
+        if (!centre || !pointInPolygon(centre, room.boundary)) return false;
+        // Level check only when both sides name a level: an element
+        // with no level datum still belongs by position alone.
+        return !roomLevel ||
+          levelNameForElevation(el.params.elevation) === roomLevel;
+      });
+    }
+    return kids.filter((el) =>
+      authoredMatchesCategories(
+        el,
+        embedded.category ? [embedded.category] : null,
+      ),
+    );
+  };
+
+  const out: ScheduleRow[] = [];
+  for (const row of rows) {
+    out.push(row);
+    if (row.subtotal) continue;
+    const kids = childrenFor(row);
+    row.values.embeddedCount = kids.length;
+    for (const kid of kids) {
+      const child = authoredRow(kid, childDef, keyDefs);
+      child.id = `embedded:${row.id}:${kid.id}`;
+      child.embedded = true;
+      child.parentId = row.id;
+      child.depth = 1;
+      out.push(child);
+    }
+  }
+  return out;
+}
+
+/* ═════════════════════════════════════════════════════════════════════════
    Public
    ═════════════════════════════════════════════════════════════════════════ */
 export interface RunScheduleOptions {
@@ -660,23 +1048,45 @@ export async function runSchedule(
   // every geometry-derived column came out empty. First run of a wall
   // schedule showed no Length/Area/Volume at all; a re-run within 30 s
   // appeared to "fix" it — a classic stale-order bug.
-  if (def.useLiveQuantities) await ensureTakeoff();
+  const kind = definitionKind(def);
+  // A material takeoff always needs quantities, whatever the
+  // definition's live-quantities toggle says.
+  if (def.useLiveQuantities || kind === "material") await ensureTakeoff();
+
+  // One resolution of the definition's categories (multi-category
+  // list wins over the legacy single category; null = all elements)
+  // shared by authored, room, area and IFC rows alike.
+  const categories = definitionCategories(def);
+  const keyDefs = savedKeyDefinitions();
 
   const authoredRows: ScheduleRow[] = [];
-  for (const el of getElements()) {
-    if (opts.signal?.cancelled) break;
-    if (!matchesCategory(el, def.category)) continue;
-    if (def.levelName && levelNameForElevation(el.params.elevation) !== def.levelName) continue;
-    const row = authoredRow(el, def);
-    if (def.useCostData) attachCost(row);
-    authoredRows.push(row);
+  let layerRows: ScheduleRow[] = [];
+  if (kind === "key") {
+    authoredRows.push(...keyScheduleRows(def, categories));
+  } else if (kind === "material") {
+    const takeoff = materialTakeoffRows(def, categories);
+    authoredRows.push(...takeoff.rows);
+    layerRows = takeoff.layerRows;
+  } else {
+    for (const el of getElements()) {
+      if (opts.signal?.cancelled) break;
+      if (!matchesCategories(el, categories)) continue;
+      if (def.levelName && levelNameForElevation(el.params.elevation) !== def.levelName) continue;
+      const row = authoredRow(el, def, keyDefs);
+      if (def.useCostData) attachCost(row);
+      authoredRows.push(row);
+    }
+
+    // Rooms from the rooms store (IFCSPACE / multi naming it / all),
+    // areas only when AREAS is named explicitly (see areaRows).
+    for (const row of roomRows(def, categories)) authoredRows.push(row);
+    for (const row of areaRows(def, categories)) authoredRows.push(row);
   }
 
-  // Rooms from the rooms store (IFCSPACE / all-elements schedules only).
-  for (const row of roomRows(def)) authoredRows.push(row);
-
   onProg({ phase: "Reading IFC elements", current: 1, total: 3 });
-  const ifc = await ifcRows(def, opts.signal);
+  // Key/material rows are authored-model aggregates; IFC rows do not
+  // join them (see materialTakeoffRows for why).
+  const ifc = kind === "standard" ? await ifcRows(def, categories, opts.signal) : [];
   if (def.useCostData) for (const r of ifc) attachCost(r);
 
   onProg({ phase: "Grouping and totals", current: 2, total: 3 });
@@ -688,7 +1098,20 @@ export async function runSchedule(
   // order-independent, and totals/grouping below already ran after
   // evaluation, so nothing else depends on the old order.
   const compiled = compileFormulaColumns(def);
-  if (compiled.length) evaluateFormulas(all, compiled);
+  if (compiled.length) evaluateFormulas(def, all, compiled);
+
+  // Filters (Batch 7 Wave 2): AND semantics over every row source,
+  // applied before sorting/grouping/totals so an excluded row
+  // contributes to nothing. Formula columns are already evaluated
+  // above, so a filter may test a calculated field; when filters
+  // actually exclude rows the formulas re-evaluate on the kept set
+  // so aggregates (SUM/AVG/…) describe the rows shown, not the
+  // rows filtered away.
+  const filtered = applyScheduleFilters(all, def.filters);
+  all = filtered.rows;
+  if (filtered.excluded > 0 && compiled.length) {
+    evaluateFormulas(def, all, compiled);
+  }
 
   // Sorting (policy in schedule-sort.ts). Pre-grouping: bucket insertion
   // preserves this order within each group, and buildGroupedRows orders
@@ -700,7 +1123,7 @@ export async function runSchedule(
   // Only quantity columns are totalled — summing per-element dimensions
   // (thickness/height/width/elevation) produces meaningless "totals".
   const numericCols = summableColumnKeys(
-    def.columns.filter((c) => c.format !== "text" && c.format !== "date"),
+    def.columns.filter((c) => c.format !== "text" && c.format !== "date" && c.format !== "image"),
   );
   const totals: Record<string, number> = {};
   for (const c of numericCols) {
@@ -719,6 +1142,15 @@ export async function runSchedule(
     all = buildGroupedRows(all, def.grouping, numericCols, sortKeys);
   }
 
+  // Embedded sub-rows and wall-layer rows are detail under/after the
+  // parent rows: inserted only now, after filters, totals and
+  // grouping, so they can never double-count into the schedule's
+  // maths (a layer row re-states part of its wall's volume).
+  if (kind === "standard" && def.embedded) {
+    all = insertEmbeddedRows(def, all, keyDefs);
+  }
+  if (layerRows.length) all = [...all, ...layerRows];
+
   onProg({ phase: "Done", current: 3, total: 3 });
 
   return {
@@ -726,6 +1158,7 @@ export async function runSchedule(
     rows: all,
     totals,
     generatedAt: Date.now(),
+    ...(filtered.excluded > 0 ? { filteredOutCount: filtered.excluded } : {}),
   };
 }
 
@@ -737,4 +1170,43 @@ export async function runBuiltInSchedule(
   const def = getTemplate(id);
   if (!def) return null;
   return runSchedule(def, opts);
+}
+/**
+ * Parameter names actually present on the rows this definition
+ * would schedule (authored elements in category scope, plus rooms /
+ * areas when in scope) — the field picker's source list. Names are
+ * read from the same sources "param:<name>" columns resolve from,
+ * so every name offered here yields a value on at least one row.
+ * Imported IFC attributes are not scanned (the cache is built during
+ * a run); a custom name can still be typed in the picker.
+ */
+export function listScheduleParameterNames(def: ScheduleDefinition): string[] {
+  const categories = definitionCategories(def);
+  const sources: ParamSource[] = [];
+  for (const el of getElements()) {
+    if (!matchesCategories(el, categories)) continue;
+    sources.push(...authoredParamSources(el));
+  }
+  try { roomsStore.boot(); } catch { /* store already booted */ }
+  if (!categories || categories.includes(ROOM_SCHEDULE_CATEGORY)) {
+    for (const room of roomsStore.listRooms()) {
+      sources.push(room.properties ?? null, room as unknown as Record<string, unknown>);
+    }
+  }
+  if (categories?.includes(AREA_SCHEDULE_CATEGORY)) {
+    for (const area of roomsStore.listAreas()) {
+      sources.push(area.properties ?? null, area as unknown as Record<string, unknown>);
+    }
+  }
+  const names = collectParameterNames(sources);
+  // Key parameters and their driven fields are schedulable even
+  // before any element carries them — that is how a key assignment
+  // column gets added to a schedule in the first place.
+  for (const keyDef of savedKeyDefinitions()) {
+    if (!keyDef.keySchedule) continue;
+    for (const name of [keyDef.keySchedule.keyParameter, ...keyDef.keySchedule.drivenFields]) {
+      if (!names.some((n) => n.toLowerCase() === name.toLowerCase())) names.push(name);
+    }
+  }
+  return names.sort((a, b) => a.localeCompare(b));
 }

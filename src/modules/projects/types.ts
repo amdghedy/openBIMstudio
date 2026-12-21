@@ -286,6 +286,60 @@ export interface MaterialDef {
 }
 
 // ── Sheets / Production documentation ─────────────────────────────────────
+
+/** How a viewport's caption reads (Batch 6 Wave 2, audit 56). */
+export type ViewportTitleStyle =
+  | "standard"     // historic: detail/drafting numbered, Name · scale
+  | "none"         // no caption
+  | "name"         // Name only
+  | "number-name"  // DetailNumber · Name (every view kind)
+  | "name-scale";  // Name · scale (never numbered)
+
+/** Viewport frame style on the sheet (Batch 6 Wave 2). */
+export type ViewportBorderStyle = "solid" | "none" | "dashed";
+
+/**
+ * A viewport type (Batch 6 Wave 2, audit 56): the Revit-style type that
+ * controls caption style, graphic scale bar and frame for every viewport
+ * assigned to it. A viewport may override each property individually;
+ * resolution is override → type → standard (see sheets/viewport-types).
+ */
+export interface ViewportTypeDef {
+  id: string;
+  name: string;
+  titleStyle: ViewportTitleStyle;
+  showScaleBar: boolean;
+  borderStyle: ViewportBorderStyle;
+  /** Applied to a viewport when the type is assigned; absent = leave fit. */
+  fitMode?: "content" | "scale";
+}
+
+/** Fields a saved Sheet List can show (Batch 6 Wave 3, audit 59). */
+export type SheetListField =
+  | "number" | "name" | "discipline" | "scale" | "size" | "revision"
+  | "revisionDate" | "status" | "drawnBy" | "checkedBy" | "placeholder"
+  | "currency";
+
+/**
+ * A saved Sheet List definition (Batch 6 Wave 3, audit 59): the Revit
+ * sheet-list schedule — chosen fields in order, a filter, a sort and an
+ * optional grouping — persisted with the project and rendered live
+ * wherever it is placed on a sheet (kind "sheet-list" annotation).
+ */
+export interface SheetListDef {
+  id: string;
+  name: string;
+  fields: SheetListField[];
+  filter: {
+    discipline?: string;
+    status?: string;
+    placeholder: "include" | "exclude" | "only";
+    search?: string;
+  };
+  sort: { field: SheetListField; dir: "asc" | "desc" };
+  groupBy: "discipline" | "status" | "none";
+}
+
 export interface SheetViewport {
   id: string;
   viewId: string;       // plan view id or saved view id
@@ -305,26 +359,87 @@ export interface SheetViewport {
    * placed before numbering existed (callouts then read 1).
    */
   detailNumber?: number;
+  /** Viewport type (Batch 6 Wave 2); absent = Standard behaviour. */
+  viewportTypeId?: string;
+  /** Per-viewport overrides of the type's caption/bar/frame. */
+  titleStyle?: ViewportTitleStyle;
+  showScaleBar?: boolean;
+  borderStyle?: ViewportBorderStyle;
+  /**
+   * Content rotation on the sheet, degrees CLOCKWISE (Batch 6 Wave 2).
+   * Arbitrary angles are allowed so a plan can align to true north
+   * (rotation = -trueNorthAngle); caption and scale bar stay horizontal.
+   * Absent/0 = unrotated (the historic behaviour).
+   */
+  rotation?: number;
 }
 
 export interface SheetDef {
   id: string;
-  number: string;       // e.g. "A-101"
+  number: string;       // e.g. "A-101" — unique across the set (case-insensitive)
   name: string;
   size: import("../../core/paper-sizes").PaperId;
   orientation: "portrait" | "landscape";
   titleblockId?: string;
   viewports: SheetViewport[];
-  annotations?: { id: string; kind: string; text: string; x: number; y: number }[];
+  annotations?: {
+    id: string; kind: string; text: string; x: number; y: number;
+    /** Sheet-list table (Batch 6 Wave 3): kind "sheet-list" renders the
+     *  named SheetListDef live at render time; `text` is only the list
+     *  name snapshot for search/fallback, never the printed rows. */
+    listId?: string;
+    /** Table width in sheet mm for kind "sheet-list". */
+    width?: number;
+  }[];
+  /**
+   * Placeholder sheet (Batch 6 Wave 1, audit 55): reserves a number/name
+   * in the sheet list and register before any view exists. It may carry
+   * no viewports; clearing the flag converts it to a real sheet. Unique
+   * numbering applies to placeholders exactly as to real sheets.
+   */
+  placeholder?: boolean;
+  /**
+   * Per-sheet parameters (Batch 6 Wave 1, audit 54): drawnBy, checkedBy,
+   * approvedBy, date, discipline, status, plus any custom keys. Titleblock
+   * fields bound to `sheet.parameter.<key>` (and the legacy drawn/checked/
+   * date rows) print these values for this sheet only.
+   */
+  parameters?: Record<string, string>;
   createdAt: number;
   updatedAt: number;
+}
+
+/** Titleblock placement family (Batch 6 Wave 1, audit 53). */
+export type TitleblockLayout = "bottom-band" | "right-strip" | "compact";
+
+export interface TitleblockFieldDef {
+  key: string;
+  label: string;
+  value: string;
+  /**
+   * Optional binding (Batch 6 Wave 1): "project.name" | "project.number" |
+   * "project.client" | "project.phase" | "project.owner" | "sheet.number" |
+   * "sheet.name" | "sheet.parameter.<key>" | "revision.current" | "scale" |
+   * "date". A bound field prints the bound value when it is non-empty and
+   * falls back to the stored `value` otherwise. Absent = legacy field,
+   * resolved by key/label (project/drawn/checked/date/…).
+   */
+  source?: string;
 }
 
 export interface TitleblockDef {
   id: string;
   name: string;
   size: SheetDef["size"];
-  fields: { key: string; label: string; value: string }[];
+  fields: TitleblockFieldDef[];
+  /** Titleblock family this type belongs to (e.g. "Standard", "Consultant"). */
+  family?: string;
+  /** Placement on the sheet; absent = "bottom-band" (the historic layout). */
+  layout?: TitleblockLayout;
+  /** Logo image as a data URL (PNG/JPEG from the upload UI; SVG prints in SVG/live). */
+  logoDataUrl?: string;
+  /** Original logo file name, shown when the image cannot be embedded (PDF). */
+  logoName?: string;
 }
 
 /** What kind of project event an activity entry records. */
@@ -465,6 +580,10 @@ export interface ProjectDoc {
   /** Production sheets. */
   sheets?: SheetDef[];
   titleblocks?: TitleblockDef[];
+  /** Viewport types (Batch 6 Wave 2); absent on older projects (seeded). */
+  viewportTypes?: ViewportTypeDef[];
+  /** Saved Sheet List definitions (Batch 6 Wave 3); absent = seeded default. */
+  sheetLists?: SheetListDef[];
   /** Project activity log — what happened to this project, in order. */
   activity?: ActivityEntry[];
 

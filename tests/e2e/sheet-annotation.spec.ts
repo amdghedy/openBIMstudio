@@ -81,7 +81,8 @@ test('a sheet exported from a plan with grids and a matchline carries both', asy
   await page.waitForTimeout(800);
   await page.locator('[data-act="add-vp"]').first().click();
   await page.waitForTimeout(800);
-  await expect(page.locator('.obs-sheets__vps li').first()).toContainText('1:100');
+  // The placed viewport's caption on the live sheet states its scale.
+  await expect(page.locator('#obs-sheets-2d-panel svg').first()).toContainText('1:100');
 
   const [download] = await Promise.all([
     page.waitForEvent('download', { timeout: 60000 }),
@@ -102,7 +103,10 @@ test('a sheet exported from a plan with grids and a matchline carries both', asy
   }
   // And the model and the furniture are still there, so this is a sheet and not
   // a pile of annotations.
-  expect(svg, 'the sheet lost its viewport caption').toContain('Plan View');
+  // The caption is `<view name> · 1:<scale>`. It used to be pinned to the
+  // literal "Plan View", the name a plan view had before plans were named
+  // after their level, so the assertion failed on a caption that was there.
+  expect(svg, 'the sheet lost its viewport caption').toContain('· 1:100');
   expect(svg, 'the sheet lost its scale bar or titleblock').toMatch(/A-001|Sheet 1/);
 
   expect(errors, `page errors: ${errors.join('\n')}`).toEqual([]);

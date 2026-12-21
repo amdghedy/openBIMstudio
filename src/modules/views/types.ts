@@ -130,6 +130,17 @@ export interface ViewDef {
 export interface ScheduleViewConfig {
   /** StoredSchedule id in the schedule store. */
   scheduleId: string;
+  /**
+   * Split part (Batch 7 Wave 4): this view shows data rows
+   * [start, start + rowsPerPart) of the schedule run, titled
+   * "Name (index of count)". The slice is taken from the CURRENT
+   * run at render time, so editing the definition or the model
+   * reflows every part; if the run shrinks past `start` the part
+   * prints an honest "no rows" placeholder instead of stale rows.
+   * Grand totals print on the last part only. Absent = whole
+   * schedule (every pre-Wave-4 view).
+   */
+  part?: { index: number; count: number; start: number; rowsPerPart: number };
 }
 
 export interface LegendViewConfig {

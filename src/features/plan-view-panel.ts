@@ -133,7 +133,7 @@ import { pauseRenderLoop } from "../core/renderer-lifecycle";
 import { buildAutoDimensions, buildRangeDimension } from "../modules/views/auto-dim-chains";
 import { resolveElementRef } from "../modules/views/element-snap-points";
 import { getNorthState, onNorthChanged, planRotationDeg, setNorthState, formatNorthAngle } from "../modules/north/north";
-import { listAllRevisions, listCloudsVisibleInView, onRevisionStoreChange } from "../modules/revisions/model";
+import { listAllRevisions, listCloudsVisibleInView, onRevisionStoreChange, revisionShortLabel } from "../modules/revisions/model";
 import { cloudPolygonToPolyline, revisionDeltaTag } from "../modules/revisions/cloud-renderer";
 import { edgeMidpoint, insertVertex, removeVertex, moveVertex, isValidBoundary } from "../modules/views/boundary-edit";
 import { toolState, type ActiveTool } from "../modules/views/tools";
@@ -6837,7 +6837,7 @@ function renderPlan(plan: PlanView) {
         tri.setAttribute("stroke", "#ef4444");
         tri.setAttribute("stroke-width", String(paperMmToWorld(0.35)));
         tri.setAttribute("pointer-events", "none");
-        tri.setAttribute("data-obs-revision-delta", String(revision.sequence));
+        tri.setAttribute("data-obs-revision-delta", revisionShortLabel(revision));
         ag.appendChild(tri);
         const c = screen(tag.center[0], tag.center[1] - paperMmToWorld(0.6));
         const lab = document.createElementNS(SVGNS, "text");
@@ -6850,7 +6850,7 @@ function renderPlan(plan: PlanView) {
         lab.setAttribute("text-anchor", "middle");
         lab.setAttribute("dominant-baseline", "central");
         lab.setAttribute("pointer-events", "none");
-        lab.textContent = String(revision.sequence);
+        lab.textContent = revisionShortLabel(revision);
         ag.appendChild(lab);
       }
     }

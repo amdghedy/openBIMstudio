@@ -14,7 +14,9 @@
  */
 import { ctx } from "../../core/context";
 import { notify } from "../../core/notify";
-import { addSheetAnnotation, addViewport, createSheet, listSheets } from "../sheets/sheets";
+import {
+  addSheetAnnotation, addViewport, createSheet, duplicatePlacementMessage, listSheets,
+} from "../sheets/sheets";
 import { createView, ensureColorSchemeLegendView, ensureKeynoteLegendView, listViews, updateView } from "../views/store";
 import { defaultElevationOrigin } from "../views/elevation-marker";
 import { registerCommand } from "../../features/command-palette";
@@ -193,7 +195,10 @@ function placePackContent(sheet: ReturnType<typeof createSheet>): void {
     }
     const plan = listViews().find((v: Any) => v.kind === "plan");
     if (plan) {
-      addViewport(sheet.id, {
+      // One-sheet rule: if the plan already sits on another sheet the
+      // store refuses — leave a note saying where it lives instead of
+      // stacking a second copy or pretending the sheet has the plan.
+      const placed = addViewport(sheet.id, {
         viewId: plan.id,
         viewType: "plan",
         x: 20,
@@ -203,6 +208,11 @@ function placePackContent(sheet: ReturnType<typeof createSheet>): void {
         scale: "1:" + (Number(plan.scale) || 100),
         title: plan.name,
       });
+      if (!placed) {
+        addSheetAnnotation(sheet.id, {
+          text: duplicatePlacementMessage(plan.name, plan.id), x: 24, y: 24,
+        });
+      }
       return;
     }
   }
@@ -246,9 +256,11 @@ function placeLegendOnSheet(sheetId: string, view: Any, label: string): string {
   // (body below is the shared keynote placement, label-parameterised)
   const sheet = (listSheets() ?? []).find((s: Any) => s.id === sheetId);
   const already = sheet?.viewports?.some((vp: Any) => vp.viewId === view.id);
+  let placed = already;
   if (!already) {
     const offset = (sheet?.viewports?.length ?? 0) * 12;
-    addViewport(sheetId, {
+    // Legends may repeat across sheets; null means the sheet is gone.
+    placed = !!addViewport(sheetId, {
       viewId: view.id,
       viewType: "legend",
       x: 24 + offset,
@@ -264,7 +276,12 @@ function placeLegendOnSheet(sheetId: string, view: Any, label: string): string {
       title: view.name,
     });
   }
-  notify("success", already ? `${label} is already on this sheet` : `${label} placed on this sheet`);
+  notify(
+    placed ? "success" : "error",
+    already ? `${label} is already on this sheet`
+      : placed ? `${label} placed on this sheet`
+        : `${label} could not be placed — the sheet no longer exists`,
+  );
   return view.id;
 }
 

@@ -273,7 +273,7 @@ t("view-tools-manager calls applyToView / removeFromView from a plan-view picker
 /* ── 8. Titleblock label ──────────────────────────────────────────────── */
 t("titleblock dialog says the edit applies to all sheets sharing it", () => {
   const src = read("src/features/sheets-2d-panel.ts");
-  assert.ok(/shared titleblock — applies to all sheets using it/.test(src));
+  assert.ok(/applies to all sheets using it/.test(src)); // Wave 1 wording: type name + sheet count
 });
 
 console.log(`\nbatch0c-panels-honesty: ${pass} passed, ${fail} failed`);

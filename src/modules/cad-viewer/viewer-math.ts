@@ -1927,10 +1927,22 @@ export const HATCH_LINE_MIN_PX = 1;
 /** Most pattern lines drawn for one hatch. */
 export const HATCH_MAX_SEGMENTS = 4000;
 /**
- * Most pattern lines drawn for all hatches in one render. Beyond it the rest of
- * the hatches draw at the coarse level (the 10% tone) until the next render.
+ * Most pattern lines drawn for all hatches in one render.
+ *
+ * A hatch past this bound draws nothing rather than a tone: a missing hatch
+ * reads as a thin drawing, a toned one reads as a drawing the file does not
+ * contain, and inventing tone is the one thing a native render may not do. A
+ * drawable pattern is never toned at any point in the budget (see
+ * `hatchUnderlayAlpha`, which returns 0 from one pixel of spacing up).
+ *
+ * The number is measured, not guessed. His RCP's ceiling field - 248 hatches
+ * in a whole-hall view at 110 mm per pixel - asks for 21,697 segments, so the
+ * old 20,000 cut 198 of the 248 hatches out of the frame and the ceiling read
+ * as a thin drawing. 60,000 leaves that view room and still bounds the work:
+ * zoomed in far enough for the dashed pattern lines to multiply, a frame asks
+ * for far more than this and degrades to the hatches that fit.
  */
-export const HATCH_FRAME_LINES = 20000;
+export const HATCH_FRAME_LINES = 60000;
 /**
  * One line per this many square pixels of the area a hatch covers on screen.
  *
@@ -1947,9 +1959,32 @@ export function hatchLineBudget(areaPx: number, max = HATCH_MAX_SEGMENTS): numbe
   return Math.max(8, Math.min(max, Math.round(areaPx / HATCH_PX_PER_LINE)));
 }
 
-/** Underlay alpha for a patterned hatch; 0 only for a degenerate pattern. */
-export function hatchUnderlayAlpha(spacingPx: number): number {
-  return Number.isFinite(spacingPx) && spacingPx > 0 ? HATCH_UNDERLAY_ALPHA : 0;
+/**
+ * The tone a patterned hatch paints when its lines are too close together to
+ * draw, which is the pattern's coverage: the stroke it would have drawn, over
+ * the spacing between lines.
+ *
+ * It was a constant 0.1, and that is what made a real drawing open dark. His RCP
+ * carries its grey ceiling fields as 575 patterned hatches in true colour
+ * rgb(147,149,152) on A-CLNG-PATT, and its wall pattern as 1,696 hatches in ACI 7
+ * on A-WALL-PATT. Both are dense enough to be sub-pixel at plan zoom, so both
+ * took the 0.1 tone: a 10% grey over a dark canvas composites to about #363b43,
+ * which reads as background, and the plan came out a dark sketch with speckle
+ * where the native viewers show a light solid field with white wall bars. No
+ * colour change could fix that - the tone could never exceed a tenth of the
+ * colour the file asks for.
+ *
+ * Coverage has no such ceiling. Lines a pixel apart with a one-pixel stroke
+ * cover the area completely and paint solid; one line every ten pixels paints a
+ * tenth. Nothing extra is drawn, so the line budget that bounds this render is
+ * untouched.
+ */
+export function hatchUnderlayAlpha(spacingPx: number, strokePx = HATCH_LINE_MIN_PX): number {
+  if (!Number.isFinite(spacingPx) || !(spacingPx > 0)) return 0;
+  if (!Number.isFinite(strokePx) || !(strokePx > 0)) return 0;
+  // Far enough apart to be lines: they are drawn, so the fill adds no tone.
+  if (spacingPx >= HATCH_LINE_MIN_PX) return 0;
+  return Math.min(1, strokePx / spacingPx);
 }
 
 /** Whether a pattern `spacingPx` apart still draws as lines at this zoom. */

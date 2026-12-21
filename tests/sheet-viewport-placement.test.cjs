@@ -77,6 +77,16 @@ const overlapsAny = (spot, existing, size = PLAN, gap = 0) =>
   eq(noExtent, { w: 60, h: 45 }, "a view whose scene failed to build keeps the minimum box");
   const badScale = viewportSizeForExtent({ w: 8, h: 6 }, 0, A1);
   eq(badScale, PLAN, "a missing scale falls back to 1:100 rather than dividing by zero");
+  // Live-found (Batch 6 proof): the seeded Section A-A scene bounds X
+  // is NaN, and the placement stored a NaN-width viewport — invisible,
+  // unselectable, toasted as "NaN x 146 mm". Non-finite extent sizes
+  // like an empty view.
+  const nanExtent = viewportSizeForExtent({ w: NaN, h: 6 }, 50, A1);
+  ok(Number.isFinite(nanExtent.w) && Number.isFinite(nanExtent.h),
+    "a NaN scene extent never sizes a NaN viewport");
+  eq(nanExtent.w, 60, "the NaN axis keeps the minimum box width");
+  const infExtent = viewportSizeForExtent({ w: Infinity, h: -Infinity }, 100, A1);
+  eq(infExtent, { w: 60, h: 45 }, "infinite extents keep the minimum box");
 }
 
 // ── Empty sheet ─────────────────────────────────────────────────────────────
@@ -199,9 +209,12 @@ const overlapsAny = (spot, existing, size = PLAN, gap = 0) =>
   ok(/viewportSizeForExtent\(/.test(src), "the panel sizes the viewport from the view extent");
   ok(!/x: 20 \+ offset/.test(src), "the 15 mm cascade x is gone");
   ok(!/y: 20 \+ offset/.test(src), "the 15 mm cascade y is gone");
-  ok(/const already = sheet\.viewports\.find\(\(v\) => v\.viewId === viewId\)/.test(src),
-    "a view already on the sheet is detected");
-  ok(/is already on \$\{sheet\.number\}/.test(src),
+  // Batch 6 Wave 2: the one-sheet rule moved to the store (any sheet,
+  // not just this one); the panel detects via findViewPlacement and the
+  // refusal names the holding sheet/detail.
+  ok(/findViewPlacement\(viewId\)/.test(src),
+    "a view already placed on any sheet is detected");
+  ok(/duplicatePlacementMessage\(viewDef\.name, viewId\)/.test(src),
     "the refusal names the sheet the view is already on");
   ok(/x: spot\.x,\s*\n\s*y: spot\.y,/.test(src), "the viewport uses the free spot");
 }

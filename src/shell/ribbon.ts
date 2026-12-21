@@ -992,7 +992,7 @@ function sheets2dButton(): HTMLButtonElement {
   btn.title = "Sheets - production drawing sheets";
   btn.innerHTML =
     `<span class="obs-rb__icon">${svgIcon("new-sheet" as IconName)}</span>` +
-    `<span class="obs-rb__label">Sheets 2D</span>`;
+    `<span class="obs-rb__label">Sheets</span>`;
   btn.onclick = (ev) => {
     ev.stopPropagation();
     const svc = (ctx.features as any).sheets2dPanel;

@@ -34,6 +34,12 @@ export type SceneEntity =
   | { kind: "circle"; cx: number; cz: number; r: number; stroke: StrokeStyle; fill?: FillStyle; source?: string; subcategory?: string; category?: string }
   | { kind: "text"; x: number; z: number; text: string; anchor: "start" | "middle" | "end"; sizePt: number; rotation: number; color: string; leader?: boolean; leaderTarget?: [number, number]; arrowhead?: boolean; lineSpacing?: number; bold?: boolean; italic?: boolean; widthFactor?: number; opacity?: number; source?: string; subcategory?: string; category?: string }
   | { kind: "symbol"; x: number; z: number; name: string; size: number; rotation: number }
+  /** Raster image (Batch 7 Wave 4, schedule image columns): x/z is
+   *  the TOP-LEFT corner in world metres (z up), w/h extend right
+   *  and down. href is an http(s) or data:image reference already
+   *  sanitized by the producer. SVG renders <image>; PDF embeds
+   *  PNG/JPEG data URLs and states the reference otherwise. */
+  | { kind: "image"; x: number; z: number; w: number; h: number; href: string; alt?: string; source?: string }
   | {
       kind: "hatch"; polygon: Array<[number, number]>;
       /** Foreground fill pattern id, "poche" for solid, "none" for

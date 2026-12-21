@@ -54,7 +54,7 @@ import { viewTemplatesStore } from "../view-templates/view-templates-store";
 import { annotationCategoryVisible } from "../view-templates/vg-apply";
 import type { VisibilityGraphicsState } from "../view-templates/types";
 import { applyAnnotationCategoryGraphics, applyDetailLevelToEntities } from "./generators/vg-resolve";
-import { listAllRevisions, listCloudsVisibleInView } from "../revisions/model";
+import { listAllRevisions, listCloudsVisibleInView, revisionShortLabel } from "../revisions/model";
 import { cloudPolygonToPolyline, revisionDeltaTag } from "../revisions/cloud-renderer";
 import { regionSceneEntities } from "../filled-regions/scene-entities";
 import { getRegions } from "../filled-regions/types";
@@ -513,7 +513,7 @@ export function buildAnnotationLayer(
 
   // Revision clouds bound to this exact view: scalloped closed
   // polylines in revision red, each with its delta tag showing the
-  // revision sequence. Because this layer feeds the Views-panel plan
+  // revision short label (Wave 3: A / P01, not the sequence number). Because this layer feeds the Views-panel plan
   // SVG, the sheet SVG composer and the sheet PDF alike, one wiring
   // point renders clouds on all three documentation surfaces — and a
   // cloud bound to another view (or to no view) renders on none.
@@ -548,7 +548,7 @@ export function buildAnnotationLayer(
         kind: "text",
         x: tag.center[0],
         z: tag.center[1] - paperToWorld(0.6, viewScale),
-        text: String(revision.sequence),
+        text: revisionShortLabel(revision),
         anchor: "middle",
         sizePt: 3.2,
         rotation: 0,

@@ -2,6 +2,7 @@
 import { getCurrentProject, isDirty, saveProject, updateProjectMeta } from "../modules/projects/projects";
 import type { ProjectStatus, ProjectUnits } from "../modules/projects/types";
 import { applyProjectUnitFamily } from "../core/units";
+import { setProjectInfoContext } from "../modules/projects/project-info-context";
 
 let open = false;
 let overlay: HTMLDivElement | null = null;
@@ -99,6 +100,9 @@ function build(): HTMLDivElement {
       status: selectValue("obs-meta-status") as ProjectStatus,
       units: selectValue("obs-meta-units") as ProjectUnits,
     });
+    // Titleblocks bind to Project Info (Batch 6 Wave 1): republish so
+    // sheet panels/exports re-render with the new identity at once.
+    setProjectInfoContext(getCurrentProject());
     applyProjectUnitFamily(selectValue("obs-meta-units") === "imperial" ? "imperial" : "metric");
     void saveProject();
     closeProjectInfo();

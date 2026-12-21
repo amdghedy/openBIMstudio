@@ -339,17 +339,73 @@ export const TOOLS: ToolDef[] = [
     name: "create_schedule",
     description:
       "Creates and saves a custom schedule. Columns and grouping must be " +
-      "chosen from list_schedule_columns.",
+      "chosen from list_schedule_columns; a column may also be an " +
+      "arbitrary parameter field written as param:<name>. Give either " +
+      "category (single) or categories (multi-category: rows matching " +
+      "any listed category), or neither for all elements. Optional " +
+      "filters: [{field, op, value}] row filters (AND; op one of " +
+      "eq/neq/gt/gte/lt/lte/contains/empty/notempty; field is a column " +
+      "key or param:<name>). Optional kind: \"standard\" (default), " +
+      "\"key\" (needs keySchedule {keyParameter, drivenFields, keys?}) or " +
+      "\"material\" (material takeoff; materialTakeoff {includeLayers}). " +
+      "Optional embedded {relation: hosted|in-room, category, columns} " +
+      "for a standard schedule.",
     parameters: {
       type: "object",
       properties: {
         name: { type: "string" },
         category: { type: "string" },
+        categories: { type: "array", items: { type: "string" } },
         columns: { type: "array", items: { type: "string" } },
         grouping: { type: "array", items: { type: "string" } },
         sortBy: { type: "string" },
+        filters: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              field: { type: "string" },
+              op: { type: "string" },
+              value: { type: ["string", "number"] },
+            },
+            required: ["field", "op"],
+          },
+        },
         useCostData: { type: "boolean" },
         useLiveQuantities: { type: "boolean" },
+        kind: { type: "string", enum: ["standard", "key", "material"] },
+        keySchedule: {
+          type: "object",
+          properties: {
+            keyParameter: { type: "string" },
+            drivenFields: { type: "array", items: { type: "string" } },
+            keys: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  name: { type: "string" },
+                  values: { type: "object" },
+                },
+                required: ["name"],
+              },
+            },
+          },
+          required: ["keyParameter", "drivenFields"],
+        },
+        embedded: {
+          type: "object",
+          properties: {
+            relation: { type: "string", enum: ["hosted", "in-room"] },
+            category: { type: ["string", "null"] },
+            columns: { type: "array", items: { type: "string" } },
+          },
+          required: ["relation", "columns"],
+        },
+        materialTakeoff: {
+          type: "object",
+          properties: { includeLayers: { type: "boolean" } },
+        },
       },
       required: ["name"],
     },
@@ -1278,11 +1334,31 @@ async function createScheduleTool(args: Record<string, any>): Promise<ToolResult
     const spec: any = {
       name,
       category: args.category ? String(args.category) : null,
+      categories: Array.isArray(args.categories)
+        ? args.categories.map(String)
+        : undefined,
       columns: Array.isArray(args.columns) ? args.columns.map(String) : undefined,
       grouping: Array.isArray(args.grouping) ? args.grouping.map(String) : undefined,
       sortBy: args.sortBy ? String(args.sortBy) : undefined,
+      scheduleFilters: Array.isArray(args.filters) ? args.filters : undefined,
       useCostData: args.useCostData !== false,
       useLiveQuantities: args.useLiveQuantities !== false,
+      kind: ["key", "material", "standard"].includes(args.kind) ? args.kind : undefined,
+      keySchedule: args.keySchedule && typeof args.keySchedule === "object" ? args.keySchedule : undefined,
+      embedded: args.embedded && typeof args.embedded === "object"
+        ? {
+            relation: args.embedded.relation,
+            category: args.embedded.category ?? null,
+            // Embedded columns are column objects in the definition;
+            // the AI names keys, resolved like top-level columns.
+            columns: (Array.isArray(args.embedded.columns) ? args.embedded.columns : [])
+              .map((k: any) => builder.getColumnTemplate(String(k)))
+              .filter(Boolean),
+          }
+        : undefined,
+      materialTakeoff: args.materialTakeoff && typeof args.materialTakeoff === "object"
+        ? { includeLayers: args.materialTakeoff.includeLayers === true }
+        : undefined,
     };
 
     const def = builder.buildSchedule(spec);
@@ -1299,8 +1375,11 @@ async function createScheduleTool(args: Record<string, any>): Promise<ToolResult
         id: stored.id,
         name: stored.name,
         category: stored.category,
+        categories: stored.categories ?? null,
         columns: stored.columns.map((c: any) => c.key),
         grouping: stored.grouping?.map((g: any) => g.key) ?? [],
+        filters: stored.filters ?? [],
+        kind: stored.kind ?? "standard",
         saved: true,
       },
     };

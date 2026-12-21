@@ -115,7 +115,9 @@ test("A12: no dead planned buttons remain on any tab", async ({ page }) => {
   await enterPlatform(page);
   const strip = page.locator(".obs-ribbon__strip");
   await clickTab(page, "Annotate");
-  for (const label of ["Space", "View Ref", "Tread", "Spell", "Find / Replace",
+  // "View Ref" left this list when it stopped being a placeholder: it now arms
+  // the view-reference tool, so the button is real and belongs on the tab.
+  for (const label of ["Space", "Tread", "Spell", "Find / Replace",
     "Duct", "Pipe", "Color Fill", "Symbol"]) {
     await expect(strip.getByRole("button", { name: label, exact: true })).toHaveCount(0);
   }

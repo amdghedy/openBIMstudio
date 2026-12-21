@@ -394,10 +394,10 @@ t("View tab: the labels the generated catalogue left in English are translated",
   // The generated catalogue already covers most of the View ribbon. These
   // seven did not exist in any catalogue, so the deployed tab rendered them
   // in English: Graphic…, Consistent, Full Screen, Drawing Register,
-  // User Interface, Sheets 2D, Controls. Each one is asserted against the
+  // User Interface, Sheets, Controls. Each one is asserted against the
   // ribbon source too, so a label that moves fails here instead of silently
   // going back to English.
-  const hand = ["Graphic…", "Consistent", "Full Screen", "Drawing Register", "User Interface", "Sheets 2D", "Controls"];
+  const hand = ["Graphic…", "Consistent", "Full Screen", "Drawing Register", "User Interface", "Sheets", "Controls"];
   for (const label of hand) {
     must(ribbon.includes(label), `the ribbon no longer builds a "${label}" label — update this guard with the new label`);
   }

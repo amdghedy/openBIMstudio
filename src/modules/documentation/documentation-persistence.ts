@@ -46,8 +46,10 @@ import { viewTemplatesStore } from "../view-templates/view-templates-store";
 import {
   serializeRevisions,
   replaceAllRevisions,
+  normalizeRevisionSettings,
   type RevisionRecord,
   type RevisionCloudDef,
+  type RevisionSettings,
   type RevisionStatus,
 } from "../revisions/model";
 import * as viewsStore from "../views/store";
@@ -88,6 +90,8 @@ export interface DocumentationSnapshot {
   revisions: {
     revisions: RevisionRecord[];
     clouds: RevisionCloudDef[];
+    /** Numbering scheme (Batch 6 Wave 3); absent = default numeric. */
+    settings?: RevisionSettings;
   };
   /**
    * Saved schedule definitions (+ their diff snapshots). Optional so a
@@ -212,6 +216,13 @@ export function normalizeRevisionCloud(raw: unknown): RevisionCloudDef | null {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
     points.push([x, y]);
   }
+  const corner = raw.deltaCorner;
+  const offset = Array.isArray(raw.deltaOffset)
+    && raw.deltaOffset.length >= 2
+    && Number.isFinite(Number(raw.deltaOffset[0]))
+    && Number.isFinite(Number(raw.deltaOffset[1]))
+    ? [Number(raw.deltaOffset[0]), Number(raw.deltaOffset[1])] as [number, number]
+    : undefined;
   return {
     id: raw.id,
     revisionId: raw.revisionId,
@@ -219,6 +230,11 @@ export function normalizeRevisionCloud(raw: unknown): RevisionCloudDef | null {
     viewId: typeof raw.viewId === "string" ? raw.viewId : null,
     sheetId: typeof raw.sheetId === "string" ? raw.sheetId : null,
     note: typeof raw.note === "string" ? raw.note : undefined,
+    // Delta corner/offset (Batch 5 Wave 4) used to be dropped here,
+    // so a moved tag silently returned to NE on reopen.
+    ...(corner === "ne" || corner === "nw" || corner === "se" || corner === "sw"
+      ? { deltaCorner: corner } : {}),
+    ...(offset ? { deltaOffset: offset } : {}),
   };
 }
 
@@ -230,7 +246,9 @@ export function serializeDocumentation(): DocumentationSnapshot {
     version: 1,
     views: { views: viewsStore.serializeViews() },
     viewTemplates: { templates: vt.templates, bindings: vt.bindings },
-    revisions: { revisions: rev.revisions, clouds: rev.clouds },
+    revisions: {
+      revisions: rev.revisions, clouds: rev.clouds, settings: rev.settings,
+    },
     schedules: {
       definitions: serializeSchedules(),
       snapshots: serializeScheduleSnapshots(),
@@ -379,10 +397,26 @@ export function restoreDocumentation(data: unknown, projectId?: string): Restore
     const revs: RevisionRecord[] = [];
     const rawRevs = (snapshot.revisions as Record<string, unknown>).revisions;
     if (Array.isArray(rawRevs)) {
+      // Labels are unique per project (Wave 3); a hand-edited file
+      // with duplicates gets the later ones suffixed, never two
+      // identical deltas, and the repair is reported.
+      const usedLabels = new Set<string>();
       for (const raw of rawRevs) {
         const r = normalizeRevisionRecord(raw);
-        if (r) revs.push(r);
-        else issues.push("dropped a malformed revision record");
+        if (!r) {
+          issues.push("dropped a malformed revision record");
+          continue;
+        }
+        if (usedLabels.has(r.sequenceLabel.trim().toLowerCase())) {
+          let i = 2;
+          while (usedLabels.has(`${r.sequenceLabel}-${i}`.toLowerCase())) i++;
+          issues.push(
+            `duplicate revision label "${r.sequenceLabel}" renamed to "${r.sequenceLabel}-${i}"`,
+          );
+          r.sequenceLabel = `${r.sequenceLabel}-${i}`;
+        }
+        usedLabels.add(r.sequenceLabel.trim().toLowerCase());
+        revs.push(r);
       }
     } else if (rawRevs !== undefined) {
       issues.push("revision list is not an array — kept current revisions");
@@ -399,7 +433,12 @@ export function restoreDocumentation(data: unknown, projectId?: string): Restore
       issues.push("revision cloud list is not an array — kept current clouds");
     }
     if (Array.isArray(rawRevs) || Array.isArray(rawClouds)) {
-      const applied = replaceAllRevisions(revs, clouds);
+      const rawSettings = (snapshot.revisions as Record<string, unknown>).settings;
+      const applied = replaceAllRevisions(
+        revs, clouds,
+        rawSettings === undefined
+          ? undefined : normalizeRevisionSettings(rawSettings),
+      );
       result.counts.revisions = applied.revisions;
       result.counts.clouds = applied.clouds;
     } else {

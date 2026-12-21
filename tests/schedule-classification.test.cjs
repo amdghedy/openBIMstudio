@@ -357,8 +357,13 @@ test("G8 CI registers the suite", () => {
   assert.ok(pkg.scripts["test:schedule-classification"] === "node tests/schedule-classification.test.cjs", "package.json script");
   assert.ok(isWired("test:schedule-classification"), "battery list entry");
 });
-test("G9 panel grouping prompt mentions the classification keys", () => {
-  assert.ok(panel.includes("classification, classificationSystem"), "prompt hint");
+test("G9 panel grouping editor offers classification fields (prompt retired, Batch 7 Wave 2)", () => {
+  // The promptLine group-add is gone; grouping levels are picked in
+  // the schedule editor from the schedule's fields (classification
+  // columns included, bucket preserved and shown).
+  assert.ok(panel.includes('openEditorDialog("grouping")'), "grouping opens the editor");
+  assert.ok(panel.includes("bucket: ${g.bucket}"), "classification bucket shown, kept as is");
+  assert.ok(!panel.includes('"Add grouping level"'), "no prompt group-add left");
 });
 test("G10 schedule-classification.ts stays DOM-free (Node-compilable forever)", () => {
   const src = read("src/modules/schedules/schedule-classification.ts");

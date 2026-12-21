@@ -205,7 +205,20 @@ export interface SheetCloudInk {
   triangle: Array<[number, number]>;
   center: [number, number];
   sequence: number;
+  /**
+   * Short delta label (Batch 6 Wave 3): "A" for Rev A, "P01" for a
+   * custom-prefix label — what the triangle actually prints. The
+   * sequence number alone named the wrong revision under any scheme
+   * but numeric-from-1.
+   */
+  label: string;
 }
+
+/** What a caller knows about a cloud's revision: order + delta label. */
+export type RevisionDeltaInfo =
+  | number
+  | string
+  | { sequence?: number; label?: string };
 
 /**
  * Sheet-bound clouds (Batch 5 Wave 4) as one draw list, so the
@@ -217,12 +230,21 @@ export interface SheetCloudInk {
  */
 export function sheetCloudDrawList(
   clouds: readonly RevisionCloudDef[],
-  sequenceByRevisionId: ReadonlyMap<string, number>,
+  revisionById: ReadonlyMap<string, RevisionDeltaInfo>,
 ): SheetCloudInk[] {
   const out: SheetCloudInk[] = [];
   for (const cloud of clouds) {
-    const sequence = sequenceByRevisionId.get(cloud.revisionId);
-    if (typeof sequence !== "number") continue;
+    const info = revisionById.get(cloud.revisionId);
+    if (info === undefined || info === null) continue;
+    const sequence = typeof info === "number"
+      ? info
+      : typeof info === "object" && typeof info.sequence === "number"
+        ? info.sequence : 0;
+    const label = typeof info === "string"
+      ? info
+      : typeof info === "object" && info.label
+        ? info.label : String(sequence);
+    if (!label) continue;
     const polyline = cloudPolygonToPolyline(cloud.points, 2.5);
     if (polyline.length < 3) continue;
     const tag = revisionDeltaTag(
@@ -235,6 +257,7 @@ export function sheetCloudDrawList(
       triangle: tag.triangle,
       center: tag.center,
       sequence,
+      label,
     });
   }
   return out;

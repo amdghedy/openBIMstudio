@@ -25,7 +25,15 @@ export const SCHEDULE_UNITS_METRIC: ScheduleDisplayUnits = { length: "m", area: 
 
 export type ScheduleQuantity = "length" | "area" | "volume";
 
-interface ColLike { format?: string; unit?: string }
+interface ColLike {
+  format?: string;
+  unit?: string;
+  /** Per-column format (Batch 7 Wave 2) — absent = previous output. */
+  decimals?: number;
+  unitOverride?: string;
+  prefix?: string;
+  suffix?: string;
+}
 
 export function scheduleQuantity(col: ColLike): ScheduleQuantity | null {
   if (col.format === "length" || col.format === "area" || col.format === "volume") return col.format;
@@ -53,8 +61,9 @@ const M3_PER_FT3 = M_PER_FT * M_PER_FT * M_PER_FT;
 const LENGTH_FACTOR: Record<Exclude<ScheduleLengthUnit, "ft-in">, number> = { mm: 1000, cm: 100, m: 1, in: 1 / 0.0254, ft: 1 / M_PER_FT };
 const LENGTH_LABEL: Record<ScheduleLengthUnit, string> = { mm: "mm", cm: "cm", m: "m", in: "in", ft: "ft", "ft-in": "" };
 
-/** Unit text for a header: converted label, original label for non-spatial columns, "" when the value text carries its own unit (ft-in). */
+/** Unit text for a header: converted label, original label for non-spatial columns, "" when the value text carries its own unit (ft-in). A per-column unitOverride replaces the label only (never converts); "" hides it. */
 export function scheduleUnitLabel(col: ColLike, u: ScheduleDisplayUnits = SCHEDULE_UNITS_METRIC): string | undefined {
+  if (col.unitOverride !== undefined) return col.unitOverride || undefined;
   const q = scheduleQuantity(col);
   if (q === "length") return LENGTH_LABEL[u.length] || undefined;
   if (q === "area") return u.area === "ft2" ? "ft²" : "m²";
@@ -68,21 +77,75 @@ export function scheduleHeaderText(col: ColLike & { header: string }, u: Schedul
   return col.header + (unit ? ` (${unit})` : "");
 }
 
-/** Cell text. SI input; spatial columns converted to the display units, everything else exactly as before. */
+/** Default precision per format — the pre-Wave-2 output, byte-for-byte. */
+function defaultDecimals(col: ColLike): number {
+  if (col.format === "count") return 0;
+  if (col.format === "percent") return 1;
+  if (col.format === "currency") return 2;
+  return 3;
+}
+
+function columnDecimals(col: ColLike): number {
+  const d = col.decimals;
+  return typeof d === "number" && Number.isFinite(d)
+    ? Math.max(0, Math.min(6, Math.round(d)))
+    : defaultDecimals(col);
+}
+
+/**
+ * Cell text. SI input; spatial columns converted to the display units,
+ * everything else exactly as before. Per-column decimals/prefix/suffix
+ * (Batch 7 Wave 2) apply only when set; decimals do not apply to ft-in
+ * length text (the fraction is the precision) or to text/date cells.
+ * An empty cell stays empty — no dangling currency symbol.
+ */
 export function formatScheduleValue(col: ColLike, value: string | number | null, u: ScheduleDisplayUnits = SCHEDULE_UNITS_METRIC): string {
   if (value == null || value === "") return "";
-  if (col.format === "text" || col.format === "date") return String(value);
+  const wrap = (text: string): string =>
+    text === "" ? "" : `${col.prefix ?? ""}${text}${col.suffix ?? ""}`;
+  if (col.format === "text" || col.format === "date" || col.format === "image") return wrap(String(value));
   const n = typeof value === "number" ? value : parseFloat(String(value));
-  if (!Number.isFinite(n)) return String(value);
-  if (col.format === "count") return String(Math.round(n));
-  if (col.format === "currency") return n.toFixed(2);
-  if (col.format === "percent") return `${n.toFixed(1)}%`;
+  if (!Number.isFinite(n)) return wrap(String(value));
+  const dec = columnDecimals(col);
+  if (col.format === "count") {
+    return wrap(col.decimals === undefined ? String(Math.round(n)) : n.toFixed(dec));
+  }
+  if (col.format === "currency") return wrap(n.toFixed(dec));
+  if (col.format === "percent") return wrap(`${n.toFixed(dec)}%`);
   const q = scheduleQuantity(col);
   if (q === "length") {
-    if (u.length === "ft-in") return formatFeetInches(n / 0.0254);
-    return (n * LENGTH_FACTOR[u.length]).toFixed(3);
+    if (u.length === "ft-in") return wrap(formatFeetInches(n / 0.0254));
+    return wrap((n * LENGTH_FACTOR[u.length]).toFixed(dec));
   }
-  if (q === "area" && u.area === "ft2") return (n / M2_PER_FT2).toFixed(3);
-  if (q === "volume" && u.volume === "ft3") return (n / M3_PER_FT3).toFixed(3);
-  return n.toFixed(3);
+  if (q === "area" && u.area === "ft2") return wrap((n / M2_PER_FT2).toFixed(dec));
+  if (q === "volume" && u.volume === "ft3") return wrap((n / M3_PER_FT3).toFixed(dec));
+  return wrap(n.toFixed(dec));
+}
+
+/** Alignment a column renders with, panel and sheet alike (Batch 7 Wave 2). */
+export function scheduleColumnAlign(
+  col: { format?: string; align?: string },
+): "left" | "center" | "right" {
+  if (col.align === "left" || col.align === "center" || col.align === "right") return col.align;
+  return col.format !== "text" && col.format !== "date" && col.format !== "image" ? "right" : "left";
+}
+
+/**
+ * One-line summary of an embedded sub-row (Batch 7 Wave 3): its own
+ * columns rendered "Header: value · …", indented under the parent.
+ * Panel and sheet share this so paper and screen list the same
+ * embedded detail. Blank values are skipped, never printed as
+ * empty labels.
+ */
+export function embeddedRowSummary(
+  columns: readonly { key: string; header: string; format?: string; unit?: string }[],
+  values: Record<string, string | number | null>,
+  u: ScheduleDisplayUnits = SCHEDULE_UNITS_METRIC,
+): string {
+  const parts: string[] = [];
+  for (const col of columns) {
+    const text = formatScheduleValue(col, values[col.key] ?? null, u);
+    if (text) parts.push(`${col.header}: ${text}`);
+  }
+  return parts.join(" · ");
 }

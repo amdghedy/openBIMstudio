@@ -3172,7 +3172,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   /** Effective transparency percent for an entity (entity 440 wins over its layer's). */
   function alphaOf(e: DxfEntity): number {
     const t = e.transparency ?? layerOf(e.layer)?.transparency ?? 0;
-    let a = t > 0 ? Math.max(0.1, 1 - t / 100) : 1;
+    // A DWG stores transparency 0-255 (0 opaque, 255 invisible); a DXF stores
+    // 0-90 percent. Reading 230 as percent put a 90%-transparent ceiling hatch
+    // and a 10%-transparent one through the same clamp.
+    let a = t > 0 ? Math.max(0.02, 1 - t / (t > 100 ? 255 : 100)) : 1;
     // Plot style screening (ink coverage) combines with entity transparency.
     if (cmode === "style" && plotStyle) {
       const r = resolvePlotStyle(plotStyle.table, plotEntryOf(e));
@@ -3183,6 +3186,25 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
   const fmt = (v: number, p = 1) => M.formatQty(v * scaleCal, doc?.units, du, p);
   const dpr = () => window.devicePixelRatio || 1;
+  // A hairline is one DEVICE pixel, as in AutoCAD. One CSS pixel is two device
+  // pixels on a 2x display, which doubles the ink of every line in the drawing:
+  // on a dense hatch that is the difference between line work and a wash.
+  const hairlinePx = () => 1 / dpr();
+  /**
+   * Snap a screen coordinate to the centre of a pixel so a one-pixel stroke
+   * covers exactly one row or column.
+   *
+   * A hairline drawn at a fractional coordinate is antialiased across two rows
+   * at partial alpha each. On dense line work - the ceiling pattern in
+   * rcp_mezz sits on a 240 mm pitch, which is 3 px at the sweep's zoom - two
+   * half-covered rows with one clear row between them read as a wash of tone,
+   * not as lines. AutoCAD's hairlines land on the pixel grid and cover one row,
+   * which is why the same drawing reads as line work there. Only hairlines are
+   * snapped: a real lineweight keeps its width, and curves are left alone so
+   * they do not stair-step.
+   */
+  const snapHairline = (v: number): number => Math.round(v) + 0.5;
+  const hairlineStroke = (ctx: CanvasRenderingContext2D): boolean => ctx.lineWidth <= hairlinePx() + 1e-6;
   const status = (m: string) => {
     busyEl.textContent = m;
     busyEl.style.display = m ? "block" : "none";
@@ -3488,7 +3510,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
             c.strokeStyle = col;
             c.fillStyle = col;
             c.setLineDash(dashFor(k, v));
-            c.lineWidth = lwtOn && !(k.type === "LWPOLYLINE" && k.hatch) ? lineweightPxFor(k) : lwtOn ? lw : 1;
+            c.lineWidth = lwtOn && !(k.type === "LWPOLYLINE" && k.hatch) ? Math.max(hairlinePx(), lineweightPxFor(k)) : lwtOn ? lw : hairlinePx();
             c.globalAlpha = alphaOf(k);
           }
           drawEntity(c, k, v, flipY);
@@ -3501,6 +3523,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       case "LINE": {
         const a = P(e.start.x, e.start.y),
           b = P(e.end.x, e.end.y);
+        if (hairlineStroke(c)) {
+          a.x = snapHairline(a.x); a.y = snapHairline(a.y);
+          b.x = snapHairline(b.x); b.y = snapHairline(b.y);
+        }
         c.moveTo(a.x, a.y);
         c.lineTo(b.x, b.y);
         c.stroke();
@@ -3955,6 +3981,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       });
       c.closePath();
     }
+    // Only the pattern the file carries is drawn. A patterned hatch that names a
+    // pattern but stores no definition for it gets nothing: synthesising lines
+    // from our own table for that name is us drawing something the file did not
+    // give us, which is the one thing a native render may not do. (His rule:
+    // silence in the file is silence on screen.) Solid hatches are unaffected -
+    // they need no definition to fill.
     const fams = h.solid
       ? []
       : h.patternLines?.length
@@ -3962,7 +3994,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
             ? transformToDrawingSpace(h.patternLines, h.angle ?? 0, h.scale ?? 1)
             : h.patternLines
           ).map((f) => ({ angle: (f.angle * 180) / Math.PI, spacing: Math.hypot(f.offset[0], f.offset[1]) }))
-        : M.hatchFamilies(h.pattern, h.angle, h.scale);
+        : [];
     if (h.wipeout) { c.fillStyle = BG[bg] || BG.drafting; c.fill("evenodd"); }
     else if (h.solid && h.gradient) {
       const bb = M.entityBBox(e), ramp = M.gradientRamp(h.gradient, bb);
@@ -3989,19 +4021,36 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const pfams = h.patternLines?.length
         ? (h.patternSpace ? transformToDrawingSpace(h.patternLines, h.angle ?? 0, h.scale ?? 1) : h.patternLines)
         : [];
+      if (!pfams.length && !fams.length) {
+        // No stored pattern definition: nothing to draw, and no tone to invent.
+        c.restore();
+        return;
+      }
       const spacingWorld = pfams.length
         ? Math.min(...pfams.map((f) => Math.hypot(f.offset[0], f.offset[1])))
         : Math.min(...fams.map((f) => f.spacing));
       const spacingPx = spacingWorld * v.scale;
-      const underlay = M.hatchUnderlayAlpha(spacingPx);
+      // The tone is the pattern's coverage at this zoom, not a constant: a dense
+      // pattern paints solid, a sparse one leaves the lines to do the work.
+      // The entity's own alpha (transparency, or plot-style screening) is already
+      // on the context when the entity is painted. Both the tone and the pattern
+      // lines are drawn at that alpha, not at full opacity: 575 of this file's
+      // ceiling hatches on A-CLNG-PATT are 90% transparent, and painting them
+      // opaque is what turns the hall floor into a salmon fill the native app
+      // does not draw.
+      const entityAlpha = c.globalAlpha;
+      const underlay = M.hatchUnderlayAlpha(spacingPx, Math.max(0.6, lw * 0.6));
       if (underlay > 0) {
-        c.globalAlpha = underlay;
+        c.globalAlpha = underlay * entityAlpha;
         c.fill("evenodd");
-        c.globalAlpha = 1;
+        c.globalAlpha = entityAlpha;
       }
       if (!M.hatchDrawsLines(spacingPx) || hatchLineBudget <= 0) {
-        // Coarse level: the light tone is the hatch at this zoom, or for this
-        // render, once the shared line budget is spent.
+        // Two ends share this exit. Sub-pixel spacing: the tone above IS the
+        // hatch at this zoom, because at a fraction of a pixel the lines
+        // cannot be resolved. Frame budget spent: nothing is painted - a
+        // resolvable pattern drawn as tone is a fill the file does not
+        // contain, and a missing hatch reads as thin, a toned one as wrong.
         c.restore();
         return;
       }
@@ -4087,7 +4136,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       c.strokeStyle = col;
       c.fillStyle = col;
       c.setLineDash(dashFor(e, v));
-      c.lineWidth = lwtOn && !(e.type === "LWPOLYLINE" && e.hatch) ? lineweightPxFor(e) : lwtOn ? lw : 1;
+      c.lineWidth = lwtOn && !(e.type === "LWPOLYLINE" && e.hatch) ? Math.max(hairlinePx(), lineweightPxFor(e)) : lwtOn ? lw : hairlinePx();
       c.globalAlpha = alphaOf(e);
       drawEntity(c, e, v);
       c.globalAlpha = 1;
@@ -4098,7 +4147,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       for (let i = 0; i < list.length; i++) paintAt(i);
     }
     c.setLineDash([]);
-    c.lineWidth = lwtOn ? lw : 1;
+    c.lineWidth = lwtOn ? lw : hairlinePx();
     c.globalAlpha = 1;
   }
 
@@ -9136,6 +9185,20 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         if (bestI >= 0 && bestN > modelEnts.length * 1.25) startLayout = bestI;
       }
       activate(startLayout);
+      // view.w/h are whatever the last resize() saw. A drawing that opens before
+      // the workspace has laid out carries a zero or sliver viewport, and every
+      // framing decision below is then made on a viewport that is not there: the
+      // stored-view content test answers "nothing in view" on a file whose stored
+      // view provably holds geometry, and the open path moves a centre the file
+      // had already set (five opens in six, measured on rcp_mezz). Measure the
+      // canvas now so the decision is taken on the frame the user actually gets.
+      {
+        const rect = cv.getBoundingClientRect();
+        if (rect.width >= 2 && rect.height >= 2 &&
+            (Math.abs(rect.width - view.w) > 1 || Math.abs(rect.height - view.h) > 1)) {
+          view = { ...view, w: rect.width, h: rect.height };
+        }
+      }
       // Restore last view + layer visibility for this file name (same scene, off/frozen layers)
       let restored = restoreDrawingSession(file.name);
       // The file's saved rotation applies whenever we frame the drawing instead
@@ -9173,7 +9236,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         // inside the content bounds whenever the file also holds geometry near
         // the origin. Ask the view what it shows; if the answer is nothing, the
         // stored centre is not usable and the frame has to move onto the drawing.
-        const shown = sv ? M.viewShowsContent(sv, modelEnts) : null;
+        // A viewport that is still not laid out cannot answer this question at
+        // all: with no width or height the window is a point, so the answer is
+        // always zero and the centre would move for no reason. Only ask when
+        // there is a window to ask about.
+        const viewportReady = view.w >= 2 && view.h >= 2;
+        const shown = sv && viewportReady ? M.viewShowsContent(sv, modelEnts) : null;
         const svShowsNothing = !!shown && shown.shown === 0;
         // An empty centre does not make the stored zoom wrong: the native app
         // opens his file at the stored 1,472 ft height, centred on the corridor
@@ -9196,14 +9264,14 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           draw();
           restored = true;
           logCmd(
-            `The view saved in the drawing looks at empty space (${shown!.shown} of ${shown!.total} objects in view) — kept its saved zoom of ${Math.round(doc.savedView!.height)} ft and centred it on the drawing, the way the native app opens it. ZOOM EXTENTS frames the whole drawing.`,
+            `The view saved in the drawing looks at empty space (${shown!.shown} of ${shown!.total} objects in a ${Math.round(view.w)}×${Math.round(view.h)} view) — kept its saved zoom of ${Math.round(doc.savedView!.height)} ft and centred it on the drawing, the way the native app opens it. ZOOM EXTENTS frames the whole drawing.`,
           );
         } else if (sv && svShowsNothing) {
           const what = keptCoverage > 3
             ? "would leave the drawing a speck"
             : `would show only ${(keptCoverage * 100).toFixed(1)}% of the drawing`;
           logCmd(
-            `The view saved in the drawing looks at empty space (${shown!.shown} of ${shown!.total} objects in view) and its saved zoom ${what} — fitted the drawing instead.`,
+            `The view saved in the drawing looks at empty space (${shown!.shown} of ${shown!.total} objects in a ${Math.round(view.w)}×${Math.round(view.h)} view) and its saved zoom ${what} — fitted the drawing instead.`,
           );
         }
         if (sv && !svShowsNothing) {
