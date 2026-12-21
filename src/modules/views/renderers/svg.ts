@@ -322,6 +322,19 @@ function drawEntity(parent: SVGGElement, e: SceneEntity, viewScale: number): voi
       }
       break;
     }
+    case "image": {
+      const el = document.createElementNS(SVG_NS, "image");
+      el.setAttribute("x", String(e.x));
+      el.setAttribute("y", String(-e.z));
+      el.setAttribute("width", String(e.w));
+      el.setAttribute("height", String(e.h));
+      el.setAttribute("href", e.href);
+      el.setAttribute("preserveAspectRatio", "xMidYMid meet");
+      if (e.alt) el.setAttribute("data-alt", e.alt);
+      if (e.source) el.setAttribute("data-source", e.source);
+      parent.appendChild(el);
+      break;
+    }
     case "hatch": {
       // Background layer first (Wave 3), then foreground. Tile
       // patterns fill via the <pattern> defs registered above;

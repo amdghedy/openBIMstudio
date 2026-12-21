@@ -327,6 +327,11 @@ function entityDistance(e: SceneEntity, x: number, z: number, viewScale: number)
       return Math.hypot(x - e.x, z - e.z);
     case "hatch":
       return pointInPolygon(x, z, e.polygon) ? 0 : Infinity;
+    case "image":
+      // Top-left corner + w/h down: inside the rect hits.
+      return x >= e.x && x <= e.x + e.w && z <= e.z && z >= e.z - e.h
+        ? 0
+        : Infinity;
   }
 }
 

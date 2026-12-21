@@ -41,7 +41,8 @@ import { revisionTableSvgForSheet } from "../modules/revisions/titleblock";
 import {
   resolveViewportStyle, trueNorthViewportRotation, viewportViewCanRepeat,
 } from "../modules/sheets/viewport-types";
-import { listViews, getView, updateView } from "../modules/views/store";
+import { listViews, getView, updateView, createView } from "../modules/views/store";
+import { listSavedSchedules } from "../modules/schedules/schedule-store";
 import { generateSceneForView } from "../modules/views/generators/index";
 import { renderSceneToSvg } from "../modules/views/renderers/svg";
 import { buildAnnotationLayer } from "../modules/views/annotation-layer";
@@ -65,7 +66,8 @@ import {
 import { downloadSingleSheetPdf, exportAllSheetsToPdf } from "../modules/export/sheet-pdf";
 import type { ViewDef } from "../modules/views/types";
 import type { SheetDef, SheetViewport } from "../modules/projects/types";
-import { getElements, getGrids, getLevels } from "./authoring";
+import { getElements, getGrids, getLevels, onAuthoringChange } from "./authoring";
+import { MODULE_STATE_CHANGED_EVENT } from "../modules/projects/module-state";
 import { validateNativeModel, summarizeDiagnostics } from "../modules/native-bim/model-validation";
 import { validateDocumentationSet, summarizeDocumentationDiagnostics } from "../modules/native-bim/documentation-validation";
 import { uiAlert } from "../core/notify";
@@ -1354,6 +1356,19 @@ export function setupSheets2dPanel(): void {
     invalidateSceneCaches();
     if (visible) scheduleRender();
   });
+  // A placed schedule re-runs its definition at render time, but
+  // nothing re-rendered this panel when the model or a schedule
+  // definition changed while it sat open under another panel — the
+  // sheet showed stale rows until an unrelated sheet edit (Batch 7
+  // Wave 4 live proof). Model edits and module-state saves (schedule
+  // definitions persist through module state) now repaint it.
+  onAuthoringChange(() => {
+    invalidateSceneCaches();
+    if (visible) scheduleRender();
+  });
+  window.addEventListener(MODULE_STATE_CHANGED_EVENT, () => {
+    if (visible) scheduleRender();
+  });
 
   (ctx.features as any).sheets2dPanel = {
     open: () => openSheets2dPanel(),
@@ -1624,11 +1639,22 @@ function render(): void {
     sheetListSelect.disabled = !currentSheetId;
   }
 
-  // View picker options
+  // View picker options. Saved schedules are offered too (Batch 7
+  // Wave 4): a schedule that has never been placed has no view yet,
+  // so without this entry it could not be placed from here at all.
+  // Picking one creates its schedule view on placement.
   const views = listViews();
+  const scheduleOptions = listSavedSchedules()
+    .filter(
+      (sch) =>
+        !views.some(
+          (v) => v.kind === "schedule" && v.schedule?.scheduleId === sch.id && !v.schedule?.part,
+        ),
+    )
+    .map((sch) => ({ value: `schedule-def:${sch.id}`, label: `${sch.name}  (schedule)` }));
   const prevPickerValue = viewPicker.value;
   viewPicker.innerHTML = "";
-  if (!views.length) {
+  if (!views.length && !scheduleOptions.length) {
     const opt = document.createElement("option");
     opt.textContent = "(no views - open the Views panel first)";
     opt.value = "";
@@ -1640,7 +1666,14 @@ function render(): void {
       opt.textContent = v.name + "  (" + v.kind + ")";
       viewPicker.appendChild(opt);
     }
-    viewPicker.value = views.some((v) => v.id === prevPickerValue) ? prevPickerValue : views[0].id;
+    for (const so of scheduleOptions) {
+      const opt = document.createElement("option");
+      opt.value = so.value;
+      opt.textContent = so.label;
+      viewPicker.appendChild(opt);
+    }
+    const allValues = [...views.map((v) => v.id), ...scheduleOptions.map((o) => o.value)];
+    viewPicker.value = allValues.includes(prevPickerValue) ? prevPickerValue : allValues[0];
   }
 
   // Sheet list
@@ -2288,8 +2321,14 @@ function drawViewport(
 
 async function getSceneForView(viewDef: ViewDef): Promise<Scene2D> {
   const now = Date.now();
-  const cached = sceneCache.get(viewDef.id);
-  if (cached && now - cached.at < 15000) return cached.scene;
+  // A placed schedule re-runs its stored definition on every render
+  // (Batch 7 Wave 4): the 15 s scene cache would show stale rows
+  // after a definition/model edit, which is exactly what a schedule
+  // on a sheet must never do.
+  if (viewDef.kind !== "schedule") {
+    const cached = sceneCache.get(viewDef.id);
+    if (cached && now - cached.at < 15000) return cached.scene;
+  }
 
   // Shared dispatch; the 15 s scene cache stays this panel's own.
   const scene: Scene2D = await generateSceneForView(viewDef);
@@ -2628,8 +2667,18 @@ async function addSelectedViewport(): Promise<void> {
   if (!currentSheetId || !viewPicker) return;
   const sheet = getSheet(currentSheetId);
   if (!sheet) return;
-  const viewId = viewPicker.value;
+  let viewId = viewPicker.value;
   if (!viewId) { uiAlert("No views available. Open the Views panel first."); return; }
+  // A saved schedule with no view yet: create its schedule view now
+  // (1:1 paper table), then place it like any schedule view.
+  if (viewId.startsWith("schedule-def:")) {
+    const scheduleId = viewId.slice("schedule-def:".length);
+    const sch = listSavedSchedules().find((x) => x.id === scheduleId);
+    if (!sch) { uiAlert("That saved schedule no longer exists."); return; }
+    const created = createView("schedule", sch.name);
+    updateView(created.id, { schedule: { scheduleId }, scale: 1 });
+    viewId = created.id;
+  }
   const viewDef = getView(viewId);
   if (!viewDef) return;
 
@@ -2721,7 +2770,9 @@ async function addSelectedViewport(): Promise<void> {
     width: vpW,
     height: vpH,
     scale: isSchedule || isLegend ? "1:1" : "1:" + viewDef.scale,
-    ...(isLegend ? { fitMode: "scale" as const } : {}),
+    // Paper-space tables print at true size: content-fit would
+    // rescale schedule/legend text to fill the viewport.
+    ...(isLegend || isSchedule ? { fitMode: "scale" as const } : {}),
     title: viewDef.name,
   });
   if (!placedVp) {

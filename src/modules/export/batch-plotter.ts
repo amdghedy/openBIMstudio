@@ -33,7 +33,7 @@ import { getSheetRevisions } from "../revisions/model";
 import { buildAnnotationLayer } from "../views/annotation-layer";
 import { withAnnotationLayer } from "../views/scene-annotation-merge";
 import { emptyScene, type Scene2D } from "../views/scene";
-import { createPdfDocument, drawScene2DToPdf, MM_TO_PT } from "./pdf";
+import { createPdfDocument, drawScene2DToPdf, embedSceneImages, MM_TO_PT } from "./pdf";
 import { createPlotTextRenderer, loadPlotFont, type PlotTextRenderer } from "./print-text";
 import {
   collectCadLayoutGeometry,
@@ -97,6 +97,7 @@ export async function sceneForView(viewId: string): Promise<Scene2D> {
 }
 
 async function drawViewportOnPage(
+  doc: PDFDocument,
   page: PDFPage,
   sheet: SheetDef,
   vp: SheetViewport,
@@ -155,7 +156,7 @@ async function drawViewportOnPage(
     degClockwise: tf.rotation,
     centerXPt: vpCxMm * MM_TO_PT,
     centerYPt: vpCyBottomUpPt,
-  } : null);
+  } : null, await embedSceneImages(doc, scene));
 
   // Viewport border (type/override style; "none" prints no frame)
   if (style.borderStyle !== "none") {
@@ -659,7 +660,7 @@ export async function generateBatchPlotPdf(options: BatchPlotOptions = {}): Prom
     // Viewports
     const drawnScales: Array<number | undefined> = [];
     for (const vp of sheet.viewports) {
-      drawnScales.push(await drawViewportOnPage(page, sheet, vp, pageH, regular, bold, plotText, { italic, boldItalic }));
+      drawnScales.push(await drawViewportOnPage(doc, page, sheet, vp, pageH, regular, bold, plotText, { italic, boldItalic }));
     }
 
     // Sheet-level notes (general notes outside viewports): the single-sheet

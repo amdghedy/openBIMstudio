@@ -26,7 +26,7 @@ import { generateSceneForView } from "../views/generators/index";
 import { buildAnnotationLayer } from "../views/annotation-layer";
 import { withAnnotationLayer } from "../views/scene-annotation-merge";
 import { emptyScene, type Scene2D } from "../views/scene";
-import { createPdfDocument, drawScene2DToPdf, MM_TO_PT, downloadPdf } from "./pdf";
+import { createPdfDocument, drawScene2DToPdf, embedSceneImages, MM_TO_PT, downloadPdf } from "./pdf";
 import { computeViewportTransform } from "../views/sheet-layout";
 import {
   getSheetRevisions, listAllRevisions, listCloudsForSheet,
@@ -126,6 +126,7 @@ function sceneEntityCount(scene: Scene2D): number {
 }
 
 async function drawViewportOnPage(
+  doc: PDFDocument,
   page: PDFPage,
   sheet: SheetDef,
   vp: SheetViewport,
@@ -186,7 +187,7 @@ async function drawViewportOnPage(
     degClockwise: tf.rotation,
     centerXPt: vpCxMm * MM_TO_PT,
     centerYPt: vpCyBottomUpPt,
-  } : null);
+  } : null, await embedSceneImages(doc, scene));
 
   // Viewport border (type/override style; "none" prints no frame)
   if (style.borderStyle !== "none") {
@@ -665,7 +666,7 @@ export async function exportSheetToPdf(sheetId: string): Promise<Uint8Array | nu
 
   const drawnScales: Array<number | undefined> = [];
   for (const vp of sheet.viewports) {
-    drawnScales.push(await drawViewportOnPage(page, sheet, vp, pageH, regular, bold, plotText, { italic, boldItalic }, renderLayout));
+    drawnScales.push(await drawViewportOnPage(doc, page, sheet, vp, pageH, regular, bold, plotText, { italic, boldItalic }, renderLayout));
   }
   drawSheetAnnotations(page, sheet, regular, plotText, bold);
   await drawTitleblock(page, doc, sheet, pageW, pageH, regular, bold, drawnScales, plotText);
@@ -705,7 +706,7 @@ export async function exportAllSheetsToPdf(
 
     const drawnScales: Array<number | undefined> = [];
     for (const vp of sheet.viewports) {
-      drawnScales.push(await drawViewportOnPage(page, sheet, vp, pageH, regular, bold, plotText, { italic, boldItalic }, renderLayout));
+      drawnScales.push(await drawViewportOnPage(doc, page, sheet, vp, pageH, regular, bold, plotText, { italic, boldItalic }, renderLayout));
     }
     drawSheetAnnotations(page, sheet, regular, plotText, bold);
     await drawTitleblock(page, doc, sheet, pageW, pageH, regular, bold, drawnScales, plotText);

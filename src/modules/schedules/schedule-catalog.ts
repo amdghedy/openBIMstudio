@@ -1,9 +1,16 @@
 /**
- * IFC category catalog.
+ * Schedule category catalog.
  *
  * Maps each category to a suggested column set, default grouping, and
  * discipline. Used by the AI schedule builder and by the "new schedule"
  * dialog to auto-populate a definition from just a category name.
+ *
+ * Most entries are IFC classes. The one exception is "AREAS"
+ * (Batch 7 Wave 1): Revit-style Areas have no IFC class, and IfcZone
+ * means something else (a grouping of spaces), so Areas get an
+ * honestly-labelled internal pseudo-category instead of being faked
+ * into Zones. Its `ifc` field holds the category key every entry is
+ * matched by, whatever the key's origin.
  */
 
 export type Discipline =
@@ -435,15 +442,28 @@ export const CATEGORY_CATALOG: CategoryEntry[] = [
   },
   {
     ifc: "IFCSPACE",
-    label: "Spaces",
+    label: "Rooms / Spaces",
     discipline: "rooms",
-    defaultColumns: ["name", "level", "area", "volume", "count"],
+    defaultColumns: ["number", "name", "level", "area", "volume", "department", "occupancy", "count"],
     defaultGrouping: ["level"],
-    defaultSort: "name",
+    defaultSort: "number",
   },
   {
+    // Internal pseudo-category (see header): rows are the rooms
+    // store's Area records plus authored "area" elements.
+    ifc: "AREAS",
+    label: "Areas",
+    discipline: "rooms",
+    defaultColumns: ["number", "name", "level", "areaType", "area", "perimeter", "count"],
+    defaultGrouping: ["level"],
+    defaultSort: "number",
+  },
+  {
+    // Zones are imported IfcZone rows only — authored Areas are NOT
+    // zones and never appear here (see AREAS above). With no imported
+    // zones this schedule is honestly empty.
     ifc: "IFCZONE",
-    label: "Zones",
+    label: "Zones (imported IFC)",
     discipline: "rooms",
     defaultColumns: ["name", "area", "count"],
     defaultGrouping: [],
@@ -510,7 +530,7 @@ export function listDisciplines(): { key: Discipline; label: string }[] {
     { key: "electrical", label: "Electrical" },
     { key: "civil", label: "Civil" },
     { key: "site", label: "Site & buildings" },
-    { key: "rooms", label: "Rooms & zones" },
+    { key: "rooms", label: "Rooms, areas & zones" },
     { key: "other", label: "Other" },
   ];
 }

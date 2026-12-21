@@ -41,6 +41,9 @@ function mirrorEntity(e: SceneEntity): SceneEntity {
       };
     case "symbol":
       return { ...e, x: neg(e.x), rotation: neg(e.rotation) };
+    case "image":
+      // Top-left corner mirrors to the other side of the rect.
+      return { ...e, x: neg(e.x + e.w) };
     case "hatch":
       return { ...e, polygon: e.polygon.map(([x, z]) => [neg(x), z] as [number, number]).reverse() };
     default:

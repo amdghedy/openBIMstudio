@@ -5025,6 +5025,15 @@
       "verifiedScenarios": []
     },
     {
+      "id": "schedule.template.tpl-area",
+      "name": "Schedule: Area Schedule",
+      "discipline": "Schedules",
+      "module": "src/modules/schedules/schedule-templates.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
       "id": "schedule.template.tpl-beam",
       "name": "Schedule: Beam Schedule",
       "discipline": "Schedules",
@@ -5254,9 +5263,12 @@
       "name": "Element Schedule",
       "discipline": "View",
       "module": "src/main.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
+      "status": "partial",
+      "tests": [
+        "tests/batch7-wave4.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "Delegating facade: opens the one canonical Schedules panel (schedules-panel.ts); the former separate Element Schedule modal was removed in Batch 7 Wave 4."
     },
     {
       "id": "section-modal",
