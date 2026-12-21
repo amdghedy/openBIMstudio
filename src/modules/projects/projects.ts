@@ -58,6 +58,11 @@ let dirtyGeneration = 0;
 /** One writer at a time, with saves that arrive mid-write coalesced into a
  * follow-up write instead of being dropped (see save-queue.ts). */
 const saveQueue = createSaveQueue();
+/** Generation the last successful write stored. A save that was queued while
+ * that write ran is only worth a second write when the document has moved
+ * past it; the save-state listener re-enters saveProject on every write, and
+ * writing for it again duplicated every journal row. */
+let storedGeneration = -1;
 /** Guards open/create transitions: hydration must never mark the document
  * dirty (a half-restored doc must not be autosaved). */
 let transitioning = false;
@@ -281,7 +286,10 @@ export async function saveProject(silent = false) {
   // document, so answering with its promise would lose everything edited
   // since (no journal row, and the stored document one edit behind).
   const startingWrite = !saveQueue.inFlight;
-  const flight = saveQueue.run(() => writeProject(silent)).finally(() => {
+  const flight = saveQueue.run(
+    () => writeProject(silent),
+    () => dirtyGeneration !== storedGeneration,
+  ).finally(() => {
     notify();
   });
   // Set the guard before the synchronous save-state listeners can re-enter.
@@ -525,6 +533,7 @@ async function writeProject(silent: boolean) {
     // the catch below keeps the project dirty and reports an error —
     // it must never show as saved.
     await verifySavedProject(snapshot);
+    storedGeneration = genAtWrite;
     // Clean means "what is in memory is what was stored". Comparing the two
     // documents is what decides that: an edit during the write leaves them
     // different and stays dirty, while a store sync that was folded into the
