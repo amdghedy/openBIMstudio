@@ -11,6 +11,7 @@
  */
 import * as THREE from "three";
 import { ctx } from "../../core/context";
+import { openingUnionArea, type HostedOpeningRect } from "../wall-openings/straight-wall-pieces";
 import { getElements, getLevels } from "../../features/authoring";
 import { getElementTriangles, type Tri } from "../clash/geometry";
 import { flattenElementProperties, flattenPsets } from "./qto-rules";
@@ -218,15 +219,24 @@ function authoredRows(): TakeoffRow[] {
       // layer), so the takeoff must deduct their face area — a BIM tool's wall
       // Volume excludes openings; leaving them in overstated every wall with a
       // door or window by exactly the punched-through volume.
-      let cutArea = 0;
+      // Overlapping openings are counted once: the union of their face rectangles,
+      // from the same grid the cut uses, so two doors that share area cannot
+      // deduct twice from a wall that only loses their union.
+      const hosted: HostedOpeningRect[] = [];
       for (const op of getElements()) {
         if (op.hostId !== el.id || (op.type !== "door" && op.type !== "window")) continue;
         const sill = Number(op.params.sillHeight ?? (op.type === "window" ? 0.9 : 0)) || 0;
         const oh = Number(op.params.height ?? (op.type === "door" ? 2.1 : 1.2));
         const ow = Number(op.params.width ?? (op.type === "door" ? 0.9 : 1.2));
-        const within = Math.max(0, Math.min(sill + oh, H) - sill);
-        if (within > 0 && ow > 0) cutArea += ow * within;
+        if (!(ow > 0) || !(oh > 0)) continue;
+        hosted.push({
+          offset: Number(op.params.offsetAlongHost ?? L / 2) || L / 2,
+          width: ow,
+          sill,
+          height: oh,
+        });
       }
+      const cutArea = openingUnionArea({ length: L, height: H, elevation: 0 }, hosted);
       const gross = L * H;
       area = Math.max(0, (gross - cutArea) * 2);
       volume = Math.max(0, (gross - cutArea) * T);

@@ -55,9 +55,9 @@ const EPS = 1e-6;
 
 /**
  * The free rectangles of a straight wall with the given openings, or `null`
- * when the wall is not a plain box with separable openings (too short, an
- * opening fully outside the wall, or two openings that overlap), in which case
- * the caller keeps the Boolean path.
+ * when the wall is not a plain box (too short, or no free area left), in which
+ * case the caller keeps the Boolean path. Overlapping openings are unioned, not
+ * refused: their union is still a rectangle in this grid.
  */
 export function straightWallPieces(
   wall: StraightWallFrame,
@@ -84,16 +84,14 @@ export function straightWallPieces(
     rects.push({ a, b, c, d });
   }
 
-  // Two openings that share area cannot be separated by axis-aligned cuts of
-  // one box; the Boolean path still has to handle that case.
-  for (let i = 0; i < rects.length; i++) {
-    for (let j = i + 1; j < rects.length; j++) {
-      const overlapU = Math.min(rects[i].b, rects[j].b) - Math.max(rects[i].a, rects[j].a);
-      const overlapY = Math.min(rects[i].d, rects[j].d) - Math.max(rects[i].c, rects[j].c);
-      if (overlapU > EPS && overlapY > EPS) return null;
-    }
-  }
-
+  // Overlapping openings are handled here, not handed to the Boolean: the union of
+  // two boxes is still a rectangle in the (along-wall, height) grid, so the wall is
+  // cut by the union. Two doors at 3.0 m and 3.5 m used to leave this function,
+  // reach the CSG path, and hang the tab.
+  //
+  // The slab boundaries include every opening edge, so each opening covers each
+  // slab either completely or not at all in the along-wall direction, and the
+  // blocked height bands of one slab are the merged union of the openings over it.
   const us = [...new Set([0, L, ...rects.flatMap((r) => [r.a, r.b])])].sort((x, y) => x - y);
 
   const pieces: WallPieceBox[] = [];
@@ -101,11 +99,18 @@ export function straightWallPieces(
     const a = us[k];
     const b = us[k + 1];
     if (b - a <= EPS) continue;
-    // Openings that span this whole interval block a height band of it.
-    const blocked = rects
+    // Openings that span this whole interval block a height band of it; overlapping
+    // bands merge, so the union is what gets removed.
+    const bands = rects
       .filter((r) => r.a <= a + EPS && r.b >= b - EPS)
       .map((r) => [r.c, r.d] as [number, number])
       .sort((x, y) => x[0] - y[0]);
+    const blocked: Array<[number, number]> = [];
+    for (const [c, d] of bands) {
+      const last = blocked[blocked.length - 1];
+      if (last && c <= last[1] + EPS) last[1] = Math.max(last[1], d);
+      else blocked.push([c, d]);
+    }
     let cursor = y0;
     for (const [c, d] of blocked) {
       if (c - cursor > EPS) pieces.push({ u0: a, u1: b, y0: cursor, y1: c });
@@ -115,6 +120,26 @@ export function straightWallPieces(
   }
 
   return pieces.length ? pieces : null;
+}
+
+/**
+ * The area one wall's openings remove, counting overlapping openings once.
+ *
+ * The takeoff used to add each hosted opening's face area, so two overlapping
+ * doors deducted twice from a wall that can only lose their union. This is the
+ * same grid the cut uses, so the schedule and the geometry cannot disagree.
+ */
+export function openingUnionArea(
+  wall: StraightWallFrame,
+  openings: HostedOpeningRect[],
+): number {
+  const L = Number(wall.length);
+  const H = Number(wall.height);
+  if (!(L > 0.05) || !(H > EPS)) return 0;
+  const pieces = straightWallPieces(wall, openings);
+  if (!pieces) return 0;
+  const free = pieces.reduce((sum, p) => sum + (p.u1 - p.u0) * (p.y1 - p.y0), 0);
+  return Math.max(0, L * H - free);
 }
 
 /** Volume of a set of wall pieces, for tests and for the takeoff cross-check. */
