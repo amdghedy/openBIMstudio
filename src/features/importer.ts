@@ -1696,18 +1696,60 @@ async function runTask(t: ImportTask) {
       }
 
       const convertT0 = performance.now();
-      const processPromise = (await getImporter()).process(settings);
-      processPromise.catch(() => { /* handled via race */ });
-      importTimeout.start();
-      const rawResult: any = await Promise.race([processPromise, cancelPromise]);
+      // The queued path - the file picker and drag-and-drop, which is how a
+      // file actually arrives - used to call the in-page converter here. The
+      // row said "starting web-ifc worker…" and then converted on the thread
+      // that paints: one 67 s long task on a 49.7 MB IFC, with no worker ever
+      // constructed. It now runs in the conversion worker, which is the whole
+      // reason that worker exists. The in-page converter stays as the fallback
+      // for an environment without workers, and it is the only path that
+      // deflates here (the worker returns already-deflated bytes).
+      const fromWorker = useConvertWorker();
+      let rawResult: any;
+      if (fromWorker) {
+        // A copy: the worker takes its buffer by transfer, and this path still
+        // needs its own bytes afterwards (the inventory pass and the saved
+        // project read them). The copy is a memcpy, not a stall.
+        const workerPromise = convertIfcInWorker(bytes.slice(), {
+          wasmBase: resolvedWasmBase ?? new URL(wasmPath(), window.location.href).href,
+          coordToPlace: ifcSettings.useCoord
+            ? [ifcSettings.coordX, ifcSettings.coordY, ifcSettings.coordZ]
+            : undefined,
+          onProgress: (pct, phase) => {
+            if (importTimedOut || cancelRequested) return;
+            importTimeout?.poke();
+            if (importTimedOut || cancelRequested) return;
+            t.progress = pct;
+            t.phase = phase;
+            t.elapsedMs = performance.now() - t0;
+            refreshTaskRow(t);
+            loader?.set?.(`${t.phase} · ${t.progress}%`, 0.15 + 0.7 * (t.progress / 100));
+          },
+          onLog: (m) => console.log("[ifc-convert worker] " + m),
+          onStarted: (kill) => { killActiveWorker = kill; },
+        });
+        workerPromise.catch(() => { /* raced */ });
+        importTimeout.start();
+        try {
+          rawResult = await Promise.race([workerPromise, cancelPromise]);
+        } finally {
+          killActiveWorker = null;
+        }
+      } else {
+        const processPromise = (await getImporter()).process(settings);
+        processPromise.catch(() => { /* handled via race */ });
+        importTimeout.start();
+        rawResult = await Promise.race([processPromise, cancelPromise]);
+      }
       importTimeout.clear();
       rejectActive = null;
 
       if (cancelRequested) throw new Error("Cancelled by user");
 
-      fragBytes = snapshotBytes(rawResult);
+      // A worker result arrives by transfer and is already owned: no copy.
+      fragBytes = snapshotBytes(rawResult, fromWorker);
       // Counted inside convertMs: it is part of what the row calls converting.
-      if (nativeDeflate) fragBytes = await deflateRawFrag(fragBytes);
+      if (nativeDeflate && !fromWorker) fragBytes = await deflateRawFrag(fragBytes);
       convertMs = performance.now() - convertT0;
       if (!fragBytes.byteLength) {
         throw new Error(
