@@ -161,7 +161,7 @@ t("section label counting includes plan-workspace markers", () => {
 // ── 6. Batch plotter draws sheet notes ──────────────────────────────────
 t("batch plotter renders sheet-level notes like the single-sheet PDF", () => {
   const src = read("src/modules/export/batch-plotter.ts");
-  assert.ok(/drawSheetAnnotations\(page, sheet, regular, plotText\)/.test(src));
+  assert.ok(/drawSheetAnnotations\(page, sheet, regular, plotText(, bold)?\)/.test(src));
   assert.ok(/export function drawSheetAnnotations/.test(read("src/modules/export/sheet-pdf.ts")));
 });
 
