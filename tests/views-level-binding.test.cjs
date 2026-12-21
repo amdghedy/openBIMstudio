@@ -92,6 +92,22 @@ t("the store builds level-scoped views through the shared builder", () => {
   // The plan path keeps its own inline defaults (pinned by plan-view-range-r10).
 });
 
+t("opening a plan adopts the level's seeded view instead of creating a second one", () => {
+  const store = src("src/modules/views/store.ts");
+  const fn = store.slice(store.indexOf("export function ensurePlanViewForLevel"));
+  const body = fn.slice(0, fn.indexOf("\n}\n"));
+  // A seeded "Level 0 Plan" still carries the placeholder level id the seed
+  // invented, so every id and levelId lookup below missed it and the function
+  // created a SECOND plan view for the same level. Two identical entries then
+  // sat in the sheet's view picker, and a matchline, tag or region bound to a
+  // view landed on the one the sheet did not name: the sheet drew the walls and
+  // the grid bubbles and silently lost the rest.
+  const repair = body.indexOf("reconcilePlanViews([level]);");
+  const create = body.indexOf("return addView({");
+  assert.ok(repair >= 0, "ensurePlanViewForLevel must repair this level's seeded views first");
+  assert.ok(create > repair, "the repair must run before the view is created");
+});
+
 t("reconcilePlanViews repairs ceiling plans too", () => {
   const store = src("src/modules/views/store.ts");
   const fn = store.slice(store.indexOf("export function reconcilePlanViews"));

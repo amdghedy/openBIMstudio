@@ -505,6 +505,15 @@ export function ensurePlanViewForLevel(level: PlanLevelRef): ViewDef {
   // generated id; when that one happened to come first in the array the plan
   // answered to a different view after a reload, and everything bound to the
   // canonical id stopped drawing. Prefer the canonical id whenever it exists.
+  // A seeded plan view ("Level 0 Plan") carries the placeholder level id the
+  // seed invented, so every lookup below missed it and this function created a
+  // SECOND plan view for the same level. Two identical "Level 0 Plan" entries
+  // then sat in the sheet's view picker, and anything bound to a view — a
+  // matchline, a tag, a region — landed on the one the sheet did not name, so
+  // the sheet drew the walls and the grid bubbles and silently lost the rest.
+  // Repair this level's seeded views first, exactly as the Views panel and the
+  // plan workspace's regenerate already do, so the lookup sees them.
+  reconcilePlanViews([level]);
   const canonicalId = `plan-${level.id}`;
   const existing = views.find((v) => v.id === canonicalId)
     ?? views.find((v) => v.kind === "plan" && v.plan?.levelId === level.id && !v.primaryViewId)
