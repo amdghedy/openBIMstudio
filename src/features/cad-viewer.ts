@@ -3202,8 +3202,17 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
    * which is why the same drawing reads as line work there. Only hairlines are
    * snapped: a real lineweight keeps its width, and curves are left alone so
    * they do not stair-step.
+   *
+   * The snap is in DEVICE pixels, not CSS pixels. The context is scaled by the
+   * device pixel ratio (setTransform(d, 0, 0, d, 0, 0)), so rounding to a CSS
+   * half-integer puts a one-device-pixel stroke on a device-pixel BOUNDARY at
+   * any ratio above 1: it then covers two rows at half alpha each, which is the
+   * same wash the snap was meant to remove. At 2x that left the dense ceiling
+   * line work still merging into a salmon field while the odd line looked
+   * crisp. Rounding in device space is a no-op at 1x and lands on a real pixel
+   * centre at every ratio.
    */
-  const snapHairline = (v: number): number => Math.round(v) + 0.5;
+  const snapHairline = (v: number): number => (Math.round(v * dpr()) + 0.5) / dpr();
   const hairlineStroke = (ctx: CanvasRenderingContext2D): boolean => ctx.lineWidth <= hairlinePx() + 1e-6;
   const status = (m: string) => {
     busyEl.textContent = m;
