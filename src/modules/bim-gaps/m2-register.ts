@@ -121,6 +121,10 @@ export function setupM2Register(): { ok: boolean; detail: string } {
         const mesh = new THREE.Mesh(g, mat);
         mesh.userData.elementId = el.id;
         mesh.userData.baseColor = part.color;
+        // A straight wall's layer is a box, and this is the box it was built from. The
+        // opening cut uses these extents directly instead of measuring the vertices, so a
+        // rotated layer needs no tolerance and no box test.
+        if (part.extent) mesh.userData.layerBox = part.extent;
         group.add(mesh);
       }
       return group;
