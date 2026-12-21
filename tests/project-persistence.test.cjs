@@ -339,6 +339,7 @@ const t = (label, fn) => { n += 1; fn(); console.log(`  ok ${n} — ${label}`); 
       "../parametric-constraints/types": { exportConstraints: empty },
       "./project-schema": schema,
       "./project-integrity": integrity,
+      "./project-info-context": { setProjectInfoContext: noop },
       "./auto-reopen": { recordLastProjectId: noop },
       "../bim-gaps/project-scope": { bindLiveStoresToDoc: noop },
       "./persistence": { clearCrashMarker: () => { marker = false; } },
