@@ -855,10 +855,34 @@ export async function openProject(id: string) {
   const RESTORE_WATCHDOG_MS = 60_000;
   let lastStage = "starting";
   let restoreWatchdog: number | null = null;
+  /**
+   * Armed at the top of the open and re-armed on every stage, so it fires only
+   * when the open has stopped moving - not because it is slow.
+   *
+   * It used to be armed after the scene was cleared, and a large project opened
+   * on a build that already carried it and still sat on the overlay for four
+   * minutes with nothing logged, because the stall was upstream of the arming
+   * point (the record read, the document transition, the outgoing save) and no
+   * timer was running yet. Re-arming on each stage keeps that fix from turning
+   * a genuinely slow but progressing open into a stall warning: 232 s of
+   * progress is progress, 60 s of silence is not.
+   */
+  const armWatchdog = (): void => {
+    if (restoreWatchdog != null) { clearTimeout(restoreWatchdog); restoreWatchdog = null; }
+    restoreWatchdog = window.setTimeout(() => {
+      restoreWatchdog = null;
+      console.error(`[projects] restore stalled at "${lastStage}"`);
+      try { loader?.finish?.(); } catch { /* */ }
+      toast("warn", `Opening this project is taking unusually long — it stopped at "${lastStage}". The workspace was opened so you can carry on; some saved data may be missing.`);
+    }, RESTORE_WATCHDOG_MS);
+  };
   const stage = (text: string, pct: number): void => {
     lastStage = text;
+    armWatchdog();
     try { loader?.set?.(text, pct); } catch { /* */ }
   };
+  lastStage = "opening the project";
+  armWatchdog();
 
   // Crash triage for a manual open (#101 follow-up, rank 4): the boot
   // step only recovers the auto-reopen target, and only when it runs — a
@@ -990,12 +1014,7 @@ export async function openProject(id: string) {
     // overlay at its last percentage for ever: no error, no workspace, nothing
     // to click. Landing the user in the workspace with a named stage is worse
     // than a clean restore and far better than a dead screen.
-    stage("Clearing current scene…", 0.05);
-    restoreWatchdog = window.setTimeout(() => {
-      console.error(`[projects] restore stalled at "${lastStage}"`);
-      try { loader?.finish?.(); } catch { /* */ }
-      toast("warn", `Opening this project is taking unusually long — it stopped at "${lastStage}". The workspace was opened so you can carry on; some saved data may be missing.`);
-    }, RESTORE_WATCHDOG_MS);
+    stage("Clearing current scene…", 0.05); // stage() re-arms the watchdog
     // A hydration that never settles must not hold the open. Reported on the
     // deployed build: the page stayed responsive, no console error, all models
     // loaded, and the overlay sat at 82% with the document-transition lock

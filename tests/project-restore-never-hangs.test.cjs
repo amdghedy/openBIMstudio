@@ -52,6 +52,14 @@ t("a failed store is reported as a load issue, not swallowed", () => {
   assert.ok(/load\.issues\.push\(`scene bounds not recomputed/.test(open));
 });
 
+t("the watchdog is armed before the first await, and re-armed on progress", () => {
+  const armAt = open.indexOf("armWatchdog();");
+  const firstAwait = open.search(/await\s/);
+  assert.ok(armAt > 0 && firstAwait > 0 && armAt < firstAwait, "armed before the open does any work, so a stall upstream is caught too");
+  assert.ok(/const stage = \(text: string, pct: number\): void => \{\s*lastStage = text;\s*armWatchdog\(\);/.test(open), "every stage re-arms it");
+  assert.ok(/if \(restoreWatchdog != null\) \{ clearTimeout\(restoreWatchdog\); restoreWatchdog = null; \}/.test(open), "re-arming clears the previous timer");
+});
+
 t("a step that never settles cannot hold the open", () => {
   assert.ok(/async function bounded<T>\(label: string, work: Promise<T>\)/.test(open), "bounded() must exist");
   assert.ok(/Promise\.race\(\[settled, expired\]\)/.test(open), "a step must race a deadline");
