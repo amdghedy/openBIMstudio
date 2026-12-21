@@ -385,9 +385,13 @@ const t = (label, fn) => { n += 1; fn(); console.log(`  ok ${n} — ${label}`); 
       assert.equal(api.isDirty(), false);
       // The overlapping Save used to be answered with the in-flight promise,
       // which dropped whatever changed since that write snapshotted the
-      // document. It is now coalesced into one follow-up write, so the newest
-      // state reaches the store instead of being reported as saved.
-      assert.equal(writes, before + 2, "the overlapping Save writes the newer state after the first one finishes");
+      // document. It is now coalesced into a follow-up write — but only when
+      // the document actually moved past what the running write stored. Here
+      // nothing changed between the two calls, so the follow-up has nothing to
+      // carry and must not write the same snapshot twice. The dropped-save
+      // case (an edit during the write) is covered by tests/save-queue.test.cjs
+      // and by the recovery specs.
+      assert.equal(writes, before + 1, "a save with nothing changed behind it must not write the same snapshot twice");
     });
   }
 

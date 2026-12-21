@@ -145,6 +145,57 @@ function fakeWriter() {
   await (async () => {
     const w = fakeWriter();
     const q = createSaveQueue();
+    // The document's edit counter and the generation the last write stored,
+    // exactly as projects.ts tracks them.
+    let generation = 0;
+    let storedGeneration = -1;
+    // writeProject reads the generation when it takes its snapshot, before it
+    // awaits the store, and records it once the write is verified.
+    const write = async () => { const genAtWrite = generation; await w.write(); storedGeneration = genAtWrite; };
+    const stillNeeded = () => generation !== storedGeneration;
+    const release = w.gate();
+    const first = q.run(write, stillNeeded);
+    await new Promise((r) => setTimeout(r, 0));
+    // What the save-state listener does on every write: re-enter saveProject
+    // with nothing changed since the snapshot this write took.
+    const second = q.run(write, stillNeeded);
+    const third = q.run(write, stillNeeded);
+    assert.equal(w.state.writes, 1);
+    release();
+    await Promise.all([first, second, third]);
+    assert.equal(w.state.writes, 1, "a save with no change behind it must not write again");
+    assert.deepEqual(w.journal, [0], "no duplicate journal row for a document that did not move");
+    assert.deepEqual(w.state.stored.elements, []);
+  })();
+  t("a save requested during a write with no change in between writes nothing", () => {});
+
+  await (async () => {
+    const w = fakeWriter();
+    const q = createSaveQueue();
+    let generation = 0;
+    let storedGeneration = -1;
+    // writeProject reads the generation when it takes its snapshot, before it
+    // awaits the store, and records it once the write is verified.
+    const write = async () => { const genAtWrite = generation; await w.write(); storedGeneration = genAtWrite; };
+    const stillNeeded = () => generation !== storedGeneration;
+    const release = w.gate();
+    const first = q.run(write, stillNeeded);
+    await new Promise((r) => setTimeout(r, 0));
+    // A real edit while the write runs: the follow-up must carry it.
+    generation += 1;
+    w.state.doc.elements.push("wall-1");
+    const second = q.run(write, stillNeeded);
+    release();
+    await Promise.all([first, second]);
+    assert.equal(w.state.writes, 2, "a save with a change behind it still writes once more");
+    assert.deepEqual(w.journal, [0, 1], "the follow-up journals the wall the first write never saw");
+    assert.deepEqual(w.state.stored.elements, ["wall-1"]);
+  })();
+  t("a save requested during a write with a change behind it still writes once", () => {});
+
+  await (async () => {
+    const w = fakeWriter();
+    const q = createSaveQueue();
     const order = [];
     await q.run(async () => { order.push("one"); });
     await q.run(async () => { order.push("two"); });
@@ -157,7 +208,9 @@ function fakeWriter() {
   const projectsSrc = fs.readFileSync(path.join(root, "src/modules/projects/projects.ts"), "utf8");
   assert.match(projectsSrc, /import \{ createSaveQueue \} from "\.\/save-queue";/);
   assert.match(projectsSrc, /const saveQueue = createSaveQueue\(\);/);
-  assert.match(projectsSrc, /saveQueue\.run\(\(\) => writeProject\(silent\)\)/);
+  assert.match(projectsSrc, /saveQueue\.run\(\s*\(\) => writeProject\(silent\),/);
+  assert.match(projectsSrc, /\(\) => dirtyGeneration !== storedGeneration/,
+    "the follow-up must be gated on the document moving past what the last write stored");
   assert.ok(!/if \(saveInFlight\) return saveInFlight;/.test(projectsSrc),
     "the join that dropped a save must be gone");
   t("saveProject() routes through the coalescing queue instead of returning the in-flight promise", () => {});
