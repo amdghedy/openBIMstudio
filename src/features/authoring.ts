@@ -1801,7 +1801,13 @@ function cutOpeningsInWallObject(
       const a = w3[idx ? idx.getX(f * 3) : f * 3], b = w3[idx ? idx.getX(f * 3 + 1) : f * 3 + 1], c = w3[idx ? idx.getX(f * 3 + 2) : f * 3 + 2];
       vol += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6;
     }
-    if (Math.abs(Math.abs(vol) - box) > 1e-6 * box + 1e-9) return null; // not a plain box
+    // Float32 positions (the compound builder writes Float32BufferAttribute) lose about
+    // 1e-5 relative on a rotated layer, so a 1e-6 box test rejected every off-axis layer and
+    // sent it to the Boolean path, which then failed on the non-manifold extrusion - the wall
+    // was drawn solid at 0.1 degrees and up while the schedule still deducted the opening.
+    // This test only has to separate "a box" from "not a box"; a real non-box layer is orders
+    // of magnitude outside 1e-4.
+    if (Math.abs(Math.abs(vol) - box) > 1e-4 * box + 1e-9) return null; // not a plain box
     const rects = openings.map((op) => ({
       a: Math.max(u0, op.offset - op.width / 2), b: Math.min(u1, op.offset + op.width / 2),
       c: Math.max(y0, (p.elevation ?? 0) + op.sill), d: Math.min(y1, (p.elevation ?? 0) + op.sill + op.height),
