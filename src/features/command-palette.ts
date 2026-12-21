@@ -254,7 +254,14 @@ function renderResults(): void {
       (i === activeIndex
         ? ";background:var(--accent-dim,rgba(56,189,248,.14));color:var(--accent,#38bdf8)"
         : "");
-    row.onmouseenter = () => {
+    // The pointer does not choose the command, the keyboard does. `mouseenter`
+    // fires when a row is rendered under a pointer that has not moved: open the
+    // palette with the cursor over the list - which is where it is after any
+    // click in the middle of the app - and the selection jumps to whatever row
+    // landed there, so Enter runs a command the user never chose. Measured: five
+    // rows filtered to "Drawing Editor", selection on row 4, Enter ran row 4 and
+    // the palette stayed open. Only real pointer movement moves the selection.
+    row.onmousemove = () => {
       if (activeIndex === i) return;
       activeIndex = i;
       renderResults();
@@ -336,6 +343,7 @@ function onInputKeyDown(e: KeyboardEvent): void {
   }
   if (e.key === "Enter") {
     e.preventDefault();
+    if (activeIndex >= results.length) activeIndex = 0;
     void execute(activeIndex);
     return;
   }
