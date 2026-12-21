@@ -222,6 +222,25 @@ let currentPlan: PlanView | null = null;
 /** Keynote tag style lives in the keynotes store (getKeynoteTagMode), so
  *  the sheet draws the same tag this canvas draws. */
 let currentZoom = 1;
+/**
+ * The view's paper scale as a multiplier on the drawing: 1:100 is 1, 1:50 is 2,
+ * 1:200 is 0.5. A plan drawn at 1:20 is five times the size of the same plan at
+ * 1:100, which is what the View Scale control means.
+ */
+function paperZoom(): number {
+  const s = Number(planViewScale);
+  return Number.isFinite(s) && s > 0 ? s / 100 : 1;
+}
+/**
+ * What the viewBox is divided by and what the status bar reports: the wheel zoom
+ * times the paper scale. At 1:100 this is the wheel zoom alone, so the default
+ * scale behaves exactly as before; at 1:20 a fit-sized wheel zoom draws five
+ * times larger. Every world-per-pixel conversion goes through this, so hit
+ * tolerances, annotation sizes and the crop frame stay consistent with it.
+ */
+function effectiveZoom(): number {
+  return currentZoom / paperZoom();
+}
 let panX = 0, panY = 0;
 let generating = false;
 let cancelHandle: { cancelled: boolean } | null = null;
@@ -2476,7 +2495,7 @@ function getPlanSnapElements(): any[] {
 /** Feature-snap tolerance in world metres, as findDimensionBoundary computes it. */
 function planFeatureTolerance(): number {
   const view = currentPlan;
-  const zoomW = view ? ((view.bounds.maxX - view.bounds.minX) + 6) / currentZoom : 20;
+  const zoomW = view ? ((view.bounds.maxX - view.bounds.minX) + 6) / effectiveZoom() : 20;
   const pixelWorldTol = zoomW / 800;
   return Math.max(0.15, pixelWorldTol * 14);
 }
@@ -3445,7 +3464,7 @@ function worldPerPixel(): number {
   const rect = canvasWrap.getBoundingClientRect();
   if (!currentPlan || rect.width < 1) return 0.02;
   const b = currentPlan.bounds;
-  return (((b.maxX - b.minX) + 6) / currentZoom) / rect.width;
+  return (((b.maxX - b.minX) + 6) / effectiveZoom()) / rect.width;
 }
 /** Topmost dimension within ~7 px of a world point. */
 function hitDimension(wx: number, wz: number): PlanDimension | null {
@@ -4528,7 +4547,7 @@ try {
   window.addEventListener("obs:cad-links-changed", (ev) => {
     const added = (ev as CustomEvent).detail?.kind === "added";
     try {
-      if (added) { planViewUserAdjusted = false; currentZoom = 1; panX = 0; panY = 0; }
+      if (added) { planViewUserAdjusted = false; currentZoom = paperZoom(); panX = 0; panY = 0; }
       if (currentPlan && svg) renderPlan(currentPlan);
       // Plan not generated yet (opened on an empty model): build it so the drawing shows.
       else if (added && svg.isConnected) void regenerate();
@@ -5122,8 +5141,8 @@ function renderPlan(plan: PlanView) {
   // Apply zoom + pan by modifying viewBox
   const cx = vbMinX + vbW / 2;
   const cy = vbMinY + vbH / 2;
-  const zoomedW = vbW / currentZoom;
-  const zoomedH = vbH / currentZoom;
+  const zoomedW = vbW / effectiveZoom();
+  const zoomedH = vbH / effectiveZoom();
   const finalMinX = cx - zoomedW / 2 + panX;
   const finalMinY = cy - zoomedH / 2 + panY;
   // Geometry remains in model units; annotation dimensions use the active paper scale.
@@ -7077,7 +7096,7 @@ function renderPlan(plan: PlanView) {
     `${plan.stats.authoredElements} ${domT("authored")} · ` +
     `${plan.stats.fragmentElements} ${domT("fragments")} · ` +
     `${plan.segments.length} ${domT("segments")} · ` +
-    `${domT("zoom")} ${(currentZoom * 100).toFixed(0)}%` +
+    `${domT("zoom")} ${(effectiveZoom() * 100).toFixed(0)}%` +
     (plan.truncated ? ` · ${domT("truncated")}` : "");
   const hint = document.createElement("span");
   hint.style.cssText = "margin-inline-start:auto;opacity:.55";
@@ -7247,8 +7266,8 @@ function computeOverlayViewBox(): string {
   const vbH = (b.maxZ - b.minZ) + 2 * pad;
   const cx = vbMinX + vbW / 2;
   const cy = vbMinY + vbH / 2;
-  const zw = vbW / currentZoom;
-  const zh = vbH / currentZoom;
+  const zw = vbW / effectiveZoom();
+  const zh = vbH / effectiveZoom();
   const fmx = cx - zw / 2 + panX;
   const fmy = cy - zh / 2 + panY;
   return fmx + " " + fmy + " " + zw + " " + zh;
@@ -7345,7 +7364,7 @@ function renderPlanSnapMarker(): void {
   const b = currentPlan.bounds;
   const pad = 3;
   const vbW = Math.max(0.1, (b.maxX - b.minX) + 2 * pad);
-  const zoomedW = vbW / currentZoom;
+  const zoomedW = vbW / effectiveZoom();
   const worldPerPx = zoomedW / rect.width;
   const size = worldPerPx * 24;
 
@@ -7386,7 +7405,7 @@ function updateSnapOverlayLegacy(): void {
   if (!currentPlan) return;
   ensurePlanCursorOverlay();
   if (!__planCursorSvg) return;
-  const zoomedW = (currentPlan.bounds.maxX - currentPlan.bounds.minX + 6) / currentZoom;
+  const zoomedW = (currentPlan.bounds.maxX - currentPlan.bounds.minX + 6) / effectiveZoom();
 
   __planCursorSvg.setAttribute("viewBox", computeOverlayViewBox());
   while (__planCursorSvg.firstChild) __planCursorSvg.removeChild(__planCursorSvg.firstChild);
@@ -9151,7 +9170,7 @@ window.addEventListener("mousemove", (e) => {
     const pad = planCropView ? 0.5 : 3;
     const vbW = Math.max(0.1, (b.maxX - b.minX) + 2 * pad);
     const vbH = Math.max(0.1, (b.maxZ - b.minZ) + 2 * pad);
-    const scale = Math.min(rect.width / (vbW / currentZoom), rect.height / (vbH / currentZoom));
+    const scale = Math.min(rect.width / (vbW / effectiveZoom()), rect.height / (vbH / effectiveZoom()));
     const worldPerPx = 1 / Math.max(scale, 1e-6);
     panX -= dx * worldPerPx;
     panY -= dy * worldPerPx;
@@ -9315,10 +9334,12 @@ canvasWrap.addEventListener(
     if (Math.abs(newZoom - oldZoom) < 1e-6) return;
 
     // Keep the world point under the cursor fixed:
-    // worldX = cx + panX + (ratioX - 0.5) * (vbW / zoom)
-    // pan' = pan + (ratio - 0.5) * vb * (1/old - 1/new)
-    panX += (ratioX - 0.5) * vbW * (1 / oldZoom - 1 / newZoom);
-    panY += (ratioY - 0.5) * vbH * (1 / oldZoom - 1 / newZoom);
+    // worldX = cx + panX + (ratioX - 0.5) * (vbW / effZoom)
+    // pan' = pan + (ratio - 0.5) * vb * (1/oldEff - 1/newEff)
+    const pz = paperZoom();
+    const oldEff = oldZoom / pz, newEff = newZoom / pz;
+    panX += (ratioX - 0.5) * vbW * (1 / oldEff - 1 / newEff);
+    panY += (ratioY - 0.5) * vbH * (1 / oldEff - 1 / newEff);
     currentZoom = newZoom;
     planViewUserAdjusted = true;
     renderPlan(currentPlan);
@@ -9327,7 +9348,7 @@ canvasWrap.addEventListener(
 );
 
 function fitPlanView(): void {
-  currentZoom = 1;
+  currentZoom = paperZoom();
   panX = 0;
   panY = 0;
   planViewUserAdjusted = false;
@@ -9625,7 +9646,7 @@ async function regenerateNow() {
     } catch { /* authored layer optional */ }
     // Preserve zoom/pan (BIM: regenerating plan does NOT fit — only explicit Fit / first open)
     if (!planViewUserAdjusted) {
-      currentZoom = 1;
+      currentZoom = paperZoom();
       panX = 0;
       panY = 0;
     }
