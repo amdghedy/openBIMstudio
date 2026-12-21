@@ -1775,62 +1775,37 @@ function cutOpeningsInWallObject(
     return cm;
   };
 
-  // A plain box layer (every default wall) is rebuilt directly as closed boxes around the openings: exact volume,
-  // no boolean. Returns null when the layer is not a box or the openings overlap (the boolean path handles those).
+  // A compound wall's layer is a box by construction, and the builder says so: it stamps the
+  // wall-space extents it extruded on the layer mesh (`userData.layerBox`). The cut is then the
+  // free rectangles of that box, placed with the wall's own basis - no Boolean, no vertex reading
+  // and no test for box-ness, so nothing in the path depends on the wall's angle. A layer without
+  // a stamp (a curved wall's band, a wall from buildWallWithOpenings) keeps the Boolean path.
   const boxPieces = (m: THREE.Mesh): THREE.Mesh[] | null => {
-    const geo = m.geometry as THREE.BufferGeometry;
-    const pos = geo.getAttribute("position");
-    if (!pos) return null;
-    m.updateMatrixWorld(true);
-    const v = new THREE.Vector3();
-    const w3: Array<[number, number, number]> = [];
-    let u0 = Infinity, u1 = -Infinity, y0 = Infinity, y1 = -Infinity, t0 = Infinity, t1 = -Infinity;
-    for (let i = 0; i < pos.count; i++) {
-      v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
-      const u = (v.x - ax) * dirX + (v.z - az) * dirZ;
-      const t = -(v.x - ax) * dirZ + (v.z - az) * dirX;
-      w3.push([u, v.y, t]);
-      u0 = Math.min(u0, u); u1 = Math.max(u1, u); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); t0 = Math.min(t0, t); t1 = Math.max(t1, t);
-    }
-    const box = (u1 - u0) * (y1 - y0) * (t1 - t0);
-    if (!(box > 1e-9)) return null;
-    const idx = geo.getIndex();
-    const triCount = idx ? idx.count / 3 : pos.count / 3;
-    let vol = 0;
-    for (let f = 0; f < triCount; f++) {
-      const a = w3[idx ? idx.getX(f * 3) : f * 3], b = w3[idx ? idx.getX(f * 3 + 1) : f * 3 + 1], c = w3[idx ? idx.getX(f * 3 + 2) : f * 3 + 2];
-      vol += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6;
-    }
-    if (Math.abs(Math.abs(vol) - box) > 1e-6 * box + 1e-9) return null; // not a plain box
-    const rects = openings.map((op) => ({
-      a: Math.max(u0, op.offset - op.width / 2), b: Math.min(u1, op.offset + op.width / 2),
-      c: Math.max(y0, (p.elevation ?? 0) + op.sill), d: Math.min(y1, (p.elevation ?? 0) + op.sill + op.height),
-    })).filter((r) => r.b - r.a > 1e-6 && r.d - r.c > 1e-6);
-    for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) {
-      if (Math.min(rects[i].b, rects[j].b) - Math.max(rects[i].a, rects[j].a) > 1e-9 && Math.min(rects[i].d, rects[j].d) - Math.max(rects[i].c, rects[j].c) > 1e-9) return null;
-    }
-    const us = [...new Set([u0, u1, ...rects.flatMap((r) => [r.a, r.b])])].sort((x, y) => x - y);
+    const stamp = (m.userData as {
+      layerBox?: { u0: number; u1: number; y0: number; y1: number; t0: number; t1: number };
+    }).layerBox;
+    if (!stamp) return null;
+    const thickness = stamp.t1 - stamp.t0;
+    if (!(thickness > 0)) return null;
+    const pieces = straightWallPieces(
+      { length: stamp.u1 - stamp.u0, height: stamp.y1 - stamp.y0, elevation: stamp.y0 },
+      openings.map((op) => ({ offset: op.offset - stamp.u0, width: op.width, sill: op.sill, height: op.height })),
+    );
+    if (!pieces) return null; // overlapping openings: the Boolean path still has to do it
     const along = new THREE.Vector3(dirX, 0, dirZ), up = new THREE.Vector3(0, 1, 0), through = new THREE.Vector3(-dirZ, 0, dirX);
     const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(along, up, through));
+    const tc = (stamp.t0 + stamp.t1) / 2;
     const out: THREE.Mesh[] = [];
-    for (let k = 0; k + 1 < us.length; k++) {
-      const a = us[k], b = us[k + 1];
-      if (b - a < 1e-6) continue;
-      const blocked = rects.filter((r) => r.a <= a + 1e-9 && r.b >= b - 1e-9).map((r) => [r.c, r.d]).sort((x, y) => x[0] - y[0]);
-      let cur = y0;
-      const free: Array<[number, number]> = [];
-      for (const [c, d] of blocked) { if (c - cur > 1e-6) free.push([cur, c]); cur = Math.max(cur, d); }
-      if (y1 - cur > 1e-6) free.push([cur, y1]);
-      for (const [c, d] of free) {
-        const piece = new THREE.Mesh(new THREE.BoxGeometry(b - a, d - c, t1 - t0), m.material);
-        const uc = (a + b) / 2, tc = (t0 + t1) / 2;
-        piece.position.set(ax + dirX * uc - dirZ * tc, (c + d) / 2, az + dirZ * uc + dirX * tc);
-        piece.quaternion.copy(q);
-        piece.userData = { ...m.userData };
-        piece.castShadow = true;
-        piece.receiveShadow = true;
-        out.push(piece);
-      }
+    for (const pc of pieces) {
+      const piece = new THREE.Mesh(new THREE.BoxGeometry(pc.u1 - pc.u0, pc.y1 - pc.y0, thickness), m.material);
+      const uc = stamp.u0 + (pc.u0 + pc.u1) / 2;
+      piece.position.set(ax + dirX * uc - dirZ * tc, (pc.y0 + pc.y1) / 2, az + dirZ * uc + dirX * tc);
+      piece.quaternion.copy(q);
+      piece.userData = { ...m.userData };
+      delete (piece.userData as { layerBox?: unknown }).layerBox;
+      piece.castShadow = true;
+      piece.receiveShadow = true;
+      out.push(piece);
     }
     return out.length ? out : null;
   };
@@ -1970,38 +1945,11 @@ function buildWallWithOpenings(
   // schedule, the plan and the IFC still counted the opening. Boxes are exact,
   // watertight and angle-independent. Curved walls, overlapping openings and
   // walls carrying sweeps keep the paths below.
-  const wallSweeps = (p as any).sweeps;
-  const hasSweeps = Array.isArray(wallSweeps) && wallSweeps.length > 0;
-  if (openings.length && !hasSweeps && !(Math.abs(arcH) > 0.05 && L > 0.5)) {
-    const pieces = straightWallPieces(
-      { length: L, height: H, elevation: p.elevation ?? 0 },
-      openings.map((o) => ({ offset: o.offset, width: o.width, sill: o.sill, height: o.height })),
-    );
-    if (pieces) {
-      const along = new THREE.Vector3(dirX, 0, dirZ);
-      const upAxis = new THREE.Vector3(0, 1, 0);
-      const through = new THREE.Vector3(-dirZ, 0, dirX);
-      const pieceQuat = new THREE.Quaternion().setFromRotationMatrix(
-        new THREE.Matrix4().makeBasis(along, upAxis, through),
-      );
-      const pieceMat = new THREE.MeshLambertMaterial({
-        color: new THREE.Color(el.color || COLORS[el.type] || COLORS.wall),
-      });
-      const group = new THREE.Group();
-      for (const pc of pieces) {
-        const piece = new THREE.Mesh(new THREE.BoxGeometry(pc.u1 - pc.u0, pc.y1 - pc.y0, T), pieceMat);
-        const uc = (pc.u0 + pc.u1) / 2;
-        piece.position.set(ax + dirX * uc, (pc.y0 + pc.y1) / 2, az + dirZ * uc);
-        piece.quaternion.copy(pieceQuat);
-        piece.castShadow = true;
-        piece.receiveShadow = true;
-        piece.userData = { elementId: el.id };
-        group.add(piece);
-      }
-      group.userData.elementId = el.id;
-      return group;
-    }
-  }
+  // A straight wall with hosted openings does not reach this function: every wall the app
+  // creates is compound (`properties.layers`), so createMesh sends it to the layer builder and
+  // cutOpeningsInWallObject cuts each layer by construction from the extents it was built from.
+  // What still arrives here is a curved wall (openings follow the arc), a wall carrying sweeps
+  // (reveals are cut into the slab below), and a wall with no openings at all.
 
   if (Math.abs(arcH) > 0.05 && L > 0.5) {
     // Curved wall (segmented arc)
