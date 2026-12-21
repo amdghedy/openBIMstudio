@@ -66,6 +66,16 @@ export function tagText(
   }
 }
 
+/** A datum's own label: the grid letter or the level name the tag names. */
+function datumTagText(tag: Tag, ctx: ReferenceContext): string {
+  const id = tag.ref.elementId;
+  const grid = ctx.grids?.find((g) => g.id === id);
+  if (grid) return grid.label;
+  const level = ctx.levels?.find((l) => l.id === id);
+  if (level) return level.name;
+  return ORPHAN_TAG_TEXT;
+}
+
 export function resolveTag(
   tag: Tag,
   elements: readonly AuthoredElement[],
@@ -75,7 +85,12 @@ export function resolveTag(
   const el = elements.find((e) => e.id === tag.ref.elementId) ?? null;
   const style = resolveTagStyle(tag, true);
   const anchor = resolveReference(tag.ref, elements, ctx);
-  if (!anchor || !el) {
+  // A tag can point at a datum rather than an element: a grid or level label
+  // resolves from the reference context, and there is no element to name. It is
+  // valid when its anchor resolves; demanding an element here orphaned every
+  // grid tag in a drawing that had one.
+  const datumRef = tag.ref.kind === "grid" || tag.ref.kind === "level";
+  if (!anchor || (!el && !datumRef)) {
     // Orphan: draw the mark where the element was last known, when
     // the reference cached a position; without one there is nowhere
     // honest to draw, so no entities (the layer counts it invalid).
@@ -89,7 +104,7 @@ export function resolveTag(
     };
   }
 
-  const text = tagText(tag, el, ctx);
+  const text = el ? tagText(tag, el, ctx) : datumTagText(tag, ctx);
   const [ax, , az] = anchor;
   const tx = ax + paperToWorld(tag.offsetMm[0], viewScale);
   const tz = az + paperToWorld(tag.offsetMm[1], viewScale);
