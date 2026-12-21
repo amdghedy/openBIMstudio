@@ -137,7 +137,8 @@ For every authoring tool, verify category, host/level relationships, parametric 
 | Dimensions/tags | src/modules/views/dimension-engine.ts; src/modules/auto-dimensions/; src/modules/views/tag-engine.ts | Reference resolution, placement and update. |
 | Plan snap/hit test | src/modules/views/plan-snap.ts; src/modules/views/hit-test.ts | Tolerances and selection precision. |
 | Sheet layout | src/modules/views/sheet-layout.ts; src/modules/sheets/sheets.ts | Viewports, scale, page size and placement. |
-| Sheets UI | src/features/sheets-panel.ts; src/features/sheets-2d-panel.ts | Sheet navigation/editing. |
+| Sheets UI | src/features/sheets-2d-panel.ts (canonical; src/features/sheets-panel.ts is a delegating facade) | One Sheets panel: sheets/placeholders, paper, titleblock & viewport types, sheet lists, CAD layouts (read-only), Publish PDF, Export SVG. |
+| Sheet rendering | src/modules/sheets/sheet-render-core.ts; src/modules/sheets/sheet-composer.ts; src/modules/export/sheet-pdf.ts; src/modules/export/batch-plotter.ts | Shared border/titleblock/north-arrow/caption/watermark geometry across live panel, SVG, PDF and batch plot; batch enterprise block geometry is distinct, values bound. |
 | PDF export | src/modules/export/pdf.ts; src/modules/export/sheet-pdf.ts | Page size, fonts, line weights and printed scale. |
 | DWG command | src/commands/ExportDWGCommand.ts | Registration and actual output format. |
 | Revision clouds | src/features/revision-cloud.ts | Revision annotation behavior. |

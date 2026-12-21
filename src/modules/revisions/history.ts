@@ -26,6 +26,7 @@ export interface RevisionRow {
   sheets: RevisionSheetRef[];
   issuedBy: string;
   issuedTo: string;
+  checkedBy: string;
   approvedBy: string;
   /** How many elements the record says this revision changed. */
   elements: number;
@@ -87,6 +88,7 @@ export function summarizeRevisions(
       sheets: (r.sheetIds ?? []).map((id) => ({ id, label: sheetLabel.get(id) ?? id })),
       issuedBy: clean(r.issuedBy),
       issuedTo: clean(r.issuedTo),
+      checkedBy: clean(r.checkedBy),
       approvedBy: clean(r.approvedBy),
       elements: (r.elementIds ?? []).length,
       visible: r.visible !== false,
@@ -110,7 +112,12 @@ export function summarizeRevisions(
 export function describeRevision(row: RevisionRow): string {
   const sheets = row.sheets.length ? row.sheets.map((s) => s.label).join(", ") : "project-wide";
   const elements = row.elements ? `, ${row.elements} element${row.elements === 1 ? "" : "s"}` : "";
-  const who = [row.issuedBy && `issued by ${row.issuedBy}`, row.approvedBy && `approved by ${row.approvedBy}`]
+  const who = [
+    row.issuedTo && `issued to ${row.issuedTo}`,
+    row.issuedBy && `issued by ${row.issuedBy}`,
+    row.checkedBy && `checked by ${row.checkedBy}`,
+    row.approvedBy && `approved by ${row.approvedBy}`,
+  ]
     .filter(Boolean)
     .join(", ");
   const head = `${row.label} — ${row.date || "no date"} — ${row.status} — ${sheets}${elements}`;

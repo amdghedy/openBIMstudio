@@ -81,7 +81,8 @@ test('a sheet exported from a plan with grids and a matchline carries both', asy
   await page.waitForTimeout(800);
   await page.locator('[data-act="add-vp"]').first().click();
   await page.waitForTimeout(800);
-  await expect(page.locator('.obs-sheets__vps li').first()).toContainText('1:100');
+  // The placed viewport's caption on the live sheet states its scale.
+  await expect(page.locator('#obs-sheets-2d-panel svg').first()).toContainText('1:100');
 
   const [download] = await Promise.all([
     page.waitForEvent('download', { timeout: 60000 }),

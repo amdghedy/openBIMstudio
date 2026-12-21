@@ -223,7 +223,7 @@ function build() {
   row.style.cssText = "display:flex;gap:0;min-height:380px";
 
   const openPid = () => { const svc = (ctx.features as any).pidModeler; if (svc?.toggle) svc.toggle(); else uiAlert("P&ID Modeler is still loading — try again in a moment."); };
-  const openSheets = () => { const svc = (ctx.features as any).sheets2dPanel; if (svc?.toggle) svc.toggle(); else uiAlert("Sheets 2D is still loading — try again in a moment."); };
+  const openSheets = () => { const svc = (ctx.features as any).sheets2dPanel; if (svc?.toggle) svc.toggle(); else uiAlert("Sheets is still loading — try again in a moment."); };
 
   const left = document.createElement("div");
   left.style.cssText = `width:320px;flex:none;border-inline-end:1px solid #24252f;padding:4px 6px 10px;${MENU_MAX_H};overflow-y:auto;overscroll-behavior:contain`;
@@ -248,7 +248,7 @@ function build() {
     zitem("3d", "⚙️", "Options", () => openOptions(), "3D settings"),
     zoneHeader("2d", "2D Docs Zone — plan · sheets · print"),
     zitem("2d", "📐", "Floor Plan (2D)", () => { closeFileMenu(); togglePlanView(); }, isPlanViewVisible() ? "open — click to close" : "open the plan view"),
-    zitem("2d", "🗂", "Sheets 2D", () => { closeFileMenu(); openSheets(); }, "production drawing sheets"),
+    zitem("2d", "🗂", "Sheets", () => { closeFileMenu(); openSheets(); }, "production drawing sheets"),
     zitem("2d", "🏭", "P&ID Modeler", () => { closeFileMenu(); openPid(); }, "2D process diagram"),
     zitem("2d", "📐", "Views → CAD (DWG / DXF)…", () => { closeFileMenu(); void import("../features/export-cad-views").then((m) => m.openExportCadDialog()); }, "plan · section · elevation → CAD"),
     zitem("2d", "📄", "PDF → DWG…", () => { closeFileMenu(); void import("../features/pdf-to-dwg").then((m) => m.openPdfToDwg()); }, "vector PDF → DWG / DXF"),

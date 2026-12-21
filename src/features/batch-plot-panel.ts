@@ -126,8 +126,8 @@ export function openBatchPlotPanel(): void {
           ${sheets.map((s) => `
             <div style="display: flex; align-items: center; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #1e293b;">
               <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #f1f5f9; cursor: pointer;">
-                <input type="checkbox" class="obs-bp-sheet-cb" data-id="${s.id}" checked style="cursor: pointer;" />
-                <strong>${s.number}</strong> &mdash; ${s.name}
+                <input type="checkbox" class="obs-bp-sheet-cb" data-id="${s.id}"${s.placeholder ? '' : ' checked'} style="cursor: pointer;" />
+                <strong>${esc(s.number)}</strong> &mdash; ${esc(s.name)}${s.placeholder ? ' <span style="color:#fbbf24">[Placeholder — plots marked PLACEHOLDER]</span>' : ''}
               </label>
               <span style="font-size: 12px; color: #94a3b8;">${s.size} ${s.orientation}</span>
             </div>

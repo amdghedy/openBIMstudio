@@ -93,8 +93,9 @@ export function setupWorkspaceLayout(): void {
   reg("bimToolbox",       "BIM Command Center");
   reg("bimObjectStudio",  "BIM Object Studio");
   reg("schedulesPanel",   "Schedules");
-  reg("sheetsPanel",      "Sheets");
-  reg("sheets2dPanel",    "Sheets (2D)");
+  // One canonical Sheets panel (Batch 6 Wave 4): sheetsPanel is an
+  // alias of the same facade, registering both listed it twice.
+  reg("sheets2dPanel",    "Sheets");
   reg("issuesPanel",      "Issues / BCF");
   reg("idsPanel",         "IDS Validation");
   reg("timelinePanel",    "Timeline 4D");

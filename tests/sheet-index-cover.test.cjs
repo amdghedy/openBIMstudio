@@ -33,7 +33,7 @@ t("pickCoverSheet prefers an explicit id, then a cover sheet, then the first",()
   assert.strictEqual(idx.pickCoverSheet([a]).id,"s1");
   assert.strictEqual(idx.pickCoverSheet([]),undefined);
 });
-t("writeSheetIndexToCover writes one annotation per sheet on the cover",()=>{
+t("writeSheetIndexToCover places one live Sheet List table on the cover",()=>{
   model.replaceAllRevisions([],[]);
   sheets.loadSheetsFromProject([mk("s1","A-001","Cover / Notes"),mk("s2","A-101","Floor Plans")],[]);
   cur.recordRevisionForSheets(sheets.listSheets(),"Issue 1");
@@ -42,29 +42,38 @@ t("writeSheetIndexToCover writes one annotation per sheet on the cover",()=>{
   assert.strictEqual(res.sheetNumber,"A-001");
   assert.strictEqual(res.count,2);
   assert.strictEqual(res.outstanding,0);
+  assert.strictEqual(res.updated,false);
   const cover=sheets.getSheet(res.sheetId);
-  const anns=(cover.annotations??[]).filter((a)=>a.kind===idx.SHEET_INDEX_KIND);
-  assert.strictEqual(anns.length,2);
-  assert.ok(anns[0].text.includes("A-001"));
-  assert.strictEqual(anns[1].y-anns[0].y,8,"lines stack down the sheet");
+  const anns=(cover.annotations??[]).filter((a)=>a.kind===idx.SHEET_LIST_KIND);
+  assert.strictEqual(anns.length,1,"one live table, not static lines");
+  assert.strictEqual(anns[0].listId,res.listId);
+  assert.strictEqual(anns[0].text,res.listName);
+  assert.ok(anns[0].width>0,"table carries a width");
+  assert.strictEqual((cover.annotations??[]).filter((a)=>a.kind===idx.SHEET_INDEX_KIND).length,0);
 });
-t("rewriting replaces the previous index instead of duplicating it",()=>{
+t("rewriting updates the placed table instead of duplicating it",()=>{
   const first=idx.writeSheetIndexToCover();
   assert.ok(first);
+  assert.strictEqual(first.updated,true,"second write updates in place");
   const again=idx.writeSheetIndexToCover();
   assert.strictEqual(again.count,2);
   const cover=sheets.getSheet(again.sheetId);
-  const anns=(cover.annotations??[]).filter((a)=>a.kind===idx.SHEET_INDEX_KIND);
-  assert.strictEqual(anns.length,2,"no duplicate index lines after a rewrite");
+  const anns=(cover.annotations??[]).filter((a)=>a.kind===idx.SHEET_LIST_KIND);
+  assert.strictEqual(anns.length,1,"no duplicate tables after a rewrite");
+});
+t("legacy static index lines are removed when the table is placed",()=>{
+  const cover=sheets.listSheets().find((s)=>s.number==="A-001");
+  sheets.addSheetAnnotation(cover.id,{kind:idx.SHEET_INDEX_KIND,text:"A-101 stale line",x:20,y:30});
+  idx.writeSheetIndexToCover();
+  const after=sheets.getSheet(cover.id);
+  assert.strictEqual((after.annotations??[]).filter((a)=>a.kind===idx.SHEET_INDEX_KIND).length,0);
+  assert.strictEqual((after.annotations??[]).filter((a)=>a.kind===idx.SHEET_LIST_KIND).length,1);
 });
 t("a changed sheet is counted as outstanding in the result",()=>{
   const s2=sheets.listSheets().find((s)=>s.number==="A-101");
   sheets.updateSheet(s2.id,{name:"Floor Plans (revised)"});
   const res=idx.writeSheetIndexToCover();
   assert.strictEqual(res.outstanding,1);
-  const cover=sheets.getSheet(res.sheetId);
-  const lines=(cover.annotations??[]).filter((a)=>a.kind===idx.SHEET_INDEX_KIND).map((a)=>a.text);
-  assert.ok(lines.some((l)=>/A-101.*REVISION REQUIRED/.test(l)),lines.join(" | "));
 });
 t("an empty project writes nothing",()=>{
   sheets.loadSheetsFromProject([],[]);

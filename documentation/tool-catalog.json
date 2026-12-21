@@ -419,9 +419,12 @@
       "name": "Annotate: Revision Settings...",
       "discipline": "Annotation",
       "module": "src/features/revision-cloud.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
+      "status": "partial",
+      "tests": [
+        "tests/batch6-wave3-revisions-sheetlist.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "Revision numbering schemes (numeric/alphanumeric/custom), per-sheet issue data and cloud delta settings; no revision-on-sheet issuance workflow beyond the table/register."
     },
     {
       "id": "app.install",
@@ -1796,9 +1799,12 @@
       "name": "Sheet",
       "discipline": "BIM View",
       "module": "src/features/bim-experience.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
+      "status": "partial",
+      "tests": [
+        "tests/batch6-wave4-consolidation.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "Opens the one canonical Sheets panel; sheet creation/placement happens inside it."
     },
     {
       "id": "bim.view.templates",
@@ -2318,12 +2324,15 @@
     },
     {
       "id": "drawings.register",
-      "name": "Sheets — Drawing Register & Transmittal",
+      "name": "Sheets — Drawing Register & Sheet List",
       "discipline": "Drawings",
       "module": "src/features/drawing-register-panel.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
+      "status": "partial",
+      "tests": [
+        "tests/batch6-wave3-revisions-sheetlist.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "Register/transmittal over the live sheets and saved sheet lists; placeholder sheets are listed marked, not issued."
     },
     {
       "id": "drawings.revisionHistory",
@@ -2474,9 +2483,12 @@
       "name": "Export: Enterprise Multi-Sheet Batch Plot (PDF)",
       "discipline": "Export",
       "module": "src/features/batch-plot-panel.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
+      "status": "partial",
+      "tests": [
+        "tests/batch6-wave4-consolidation.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "Enterprise transmittal block geometry is distinct from the sheet titleblock type (values are the bound titleblock rows); placeholders plot only when explicitly selected and are watermarked PLACEHOLDER."
     },
     {
       "id": "export.cad_views",
@@ -3627,9 +3639,12 @@
       "name": "Toggle Sheets",
       "discipline": "Panels",
       "module": "src/features/command-palette.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
+      "status": "partial",
+      "tests": [
+        "tests/batch6-wave4-consolidation.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "One canonical Sheets panel (Batch 6 Wave 4); the historic sheetsPanel service key and sheets-panel module are delegating aliases, not a second panel."
     },
     {
       "id": "panel.standards.open",
@@ -5253,13 +5268,53 @@
       "verifiedScenarios": []
     },
     {
+      "id": "sheets.cad-layouts",
+      "name": "Sheets — CAD Layouts",
+      "discipline": "Drawings",
+      "module": "src/features/sheet-index-command.ts",
+      "status": "partial",
+      "tests": [
+        "tests/batch6-wave4-consolidation.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "CAD layout rows are read-only (open-in-editor only); layouts are edited in the Drawing Editor, and no data moves between the CAD and BIM sheet stores."
+    },
+    {
+      "id": "sheets.sheet-list",
+      "name": "Sheets — Place Sheet List on current sheet",
+      "discipline": "Drawings",
+      "module": "src/features/sheet-index-command.ts",
+      "status": "partial",
+      "tests": [
+        "tests/batch6-wave4-consolidation.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "Places the header-selected (or default) saved sheet list; field/filter editing lives in the Drawing Register."
+    },
+    {
+      "id": "sheets.titleblock-types",
+      "name": "Sheets — Titleblock Types",
+      "discipline": "Drawings",
+      "module": "src/features/sheet-index-command.ts",
+      "status": "partial",
+      "tests": [
+        "tests/batch6-wave4-consolidation.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "Titleblock types are three fixed layout families (bottom-band/right-strip/compact) with bound fields and logo; no freeform titleblock family editor."
+    },
+    {
       "id": "sheets.write-index",
       "name": "Sheets — Write the sheet index on the cover sheet",
       "discipline": "Drawings",
       "module": "src/features/sheet-index-command.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
+      "status": "partial",
+      "tests": [
+        "tests/batch6-wave3-revisions-sheetlist.test.cjs",
+        "tests/sheet-index-cover.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "Writes the default sheet list onto the cover sheet; other lists are placed from the Sheets panel header or Drawing Register."
     },
     {
       "id": "tool.array",

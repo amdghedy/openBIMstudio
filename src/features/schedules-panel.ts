@@ -960,7 +960,9 @@ async function placeOnSheet(): Promise<void> {
   let sheet = listSheets()[0];
   if (!sheet) sheet = createSheet({ name: `Schedules — ${currentDefinition.name || "Schedule"}` });
 
-  addViewport(sheet.id, {
+  // Schedules may repeat across sheets, so the one-sheet guard does not
+  // refuse this; a null here means the sheet vanished — say so honestly.
+  const placed = addViewport(sheet.id, {
     viewId: view.id,
     viewType: "schedule",
     x: 20,
@@ -970,6 +972,10 @@ async function placeOnSheet(): Promise<void> {
     scale: "1:1",
     title: currentDefinition.name || "Schedule",
   });
+  if (!placed) {
+    uiAlert(`Could not place "${currentDefinition.name || "Schedule"}" — sheet ${sheet.number} no longer exists.`);
+    return;
+  }
   uiAlert(`Placed "${currentDefinition.name || "Schedule"}" on sheet ${sheet.number}.`);
   openSheets2dPanel();
 }

@@ -14,7 +14,9 @@
  * Pure data + geometry: no DOM, no pdf-lib, no imports beyond types — the
  * unit test compiles this file standalone in Node.
  */
-import type { SheetDef, SheetViewport, TitleblockDef } from "../projects/types";
+import type {
+  SheetDef, SheetViewport, TitleblockDef, ViewportTitleStyle,
+} from "../projects/types";
 
 // ── scale text normalization ──────────────────────────────────────────────
 
@@ -60,20 +62,37 @@ export function viewportScaleText(
   return declared || drawn;
 }
 
+/**
+ * Caption text for one viewport. `style` is the RESOLVED title style
+ * (override → viewport type → standard, see viewport-types.ts); when the
+ * caller does not resolve a type, the viewport's own override applies and
+ * the historic "standard" form is the fallback, so existing callers and
+ * saved sheets print exactly what they printed before types existed.
+ * "none" returns "" — drawers must print nothing, not a fallback caption.
+ */
 export function viewTitleText(
-  vp: Pick<SheetViewport, "title" | "scale" | "detailNumber" | "viewType">,
-  viewName: string, drawnScaleDenom?: number,
+  vp: Pick<SheetViewport, "title" | "scale" | "detailNumber" | "viewType" | "titleStyle">,
+  viewName: string, drawnScaleDenom?: number, style?: ViewportTitleStyle,
 ): string {
+  const titleStyle = style ?? vp.titleStyle ?? "standard";
+  if (titleStyle === "none") return "";
   const name = (vp.title || viewName || "View").trim();
   const scale = viewportScaleText(vp.scale, drawnScaleDenom);
-  // The detail number leads the caption only where a callout can point at it:
-  // a detail or drafting view, whose bubble on the parent plan reads
-  // "N / SHEETNO". A plan, section, schedule or legend caption stays
-  // `Name · 1:100` — that is the form the sheet specs, the SVG composer and the
-  // printed PDF all read, and a legend numbered "1 · Keynote Legend · 1:1" read
-  // as a detail callout that does not exist.
+  const hasNumber = typeof vp.detailNumber === "number" && vp.detailNumber > 0;
+  if (titleStyle === "name") return name;
+  if (titleStyle === "name-scale") return scale ? `${name} · ${scale}` : name;
+  if (titleStyle === "number-name") {
+    // The user asked for the number on every kind — plans included.
+    return hasNumber ? `${vp.detailNumber} · ${name}` : name;
+  }
+  // Standard: the detail number leads the caption only where a callout can
+  // point at it: a detail or drafting view, whose bubble on the parent plan
+  // reads "N / SHEETNO". A plan, section, schedule or legend caption stays
+  // `Name · 1:100` — that is the form the sheet specs, the SVG composer and
+  // the printed PDF all read, and a legend numbered "1 · Keynote Legend ·
+  // 1:1" read as a detail callout that does not exist.
   const calloutTarget = vp.viewType === "detail" || vp.viewType === "drafting";
-  const numbered = calloutTarget && typeof vp.detailNumber === "number" && vp.detailNumber > 0
+  const numbered = calloutTarget && hasNumber
     ? `${vp.detailNumber} · ${name}`
     : name;
   return scale ? `${numbered} · ${scale}` : numbered;
@@ -319,14 +338,125 @@ export interface TitleblockRow {
   value: string;
 }
 
-const DEFAULT_TITLEBLOCK_FIELDS: TitleblockRow[] = [
-  { label: "Project", value: "—" },
-  { label: "Drawn", value: "—" },
-  { label: "Checked", value: "—" },
-  { label: "Date", value: "" },
-  { label: "Scale", value: "As noted" },
-  { label: "Rev", value: "0" },
+/** Project identity a titleblock field can bind to (Project Info dialog). */
+export interface TitleblockProjectContext {
+  name?: string;
+  projectNumber?: string;
+  client?: string;
+  phase?: string;
+  owner?: string;
+}
+
+export interface TitleblockContext {
+  project?: TitleblockProjectContext;
+  /** Current revision label for `revision.current` bindings (Wave 4 wires it fully). */
+  revisionLabel?: string;
+}
+
+interface TitleblockFieldLike {
+  key: string;
+  label: string;
+  value: string;
+  source?: string;
+}
+
+const DEFAULT_TITLEBLOCK_FIELDS: TitleblockFieldLike[] = [
+  { key: "project", label: "Project", value: "", source: "project.name" },
+  { key: "project_number", label: "Project No.", value: "", source: "project.number" },
+  { key: "client", label: "Client", value: "", source: "project.client" },
+  { key: "drawn_by", label: "Drawn", value: "", source: "sheet.parameter.drawnBy" },
+  { key: "checked_by", label: "Checked", value: "", source: "sheet.parameter.checkedBy" },
+  { key: "date", label: "Date", value: "", source: "sheet.parameter.date" },
+  { key: "scale", label: "Scale", value: "As noted", source: "scale" },
+  { key: "rev", label: "Rev", value: "0", source: "revision.current" },
 ];
+
+/**
+ * The binding a legacy field (no explicit `source`) resolves through,
+ * inferred from its key/label so titleblocks saved before Batch 6 print
+ * Project Info and per-sheet parameters without being migrated in place.
+ */
+export function legacyTitleblockSource(field: { key?: string; label?: string }): string | undefined {
+  const key = (field.key || "").trim().toLowerCase();
+  const label = (field.label || "").trim().toLowerCase();
+  const byKey: Record<string, string> = {
+    project: "project.name",
+    project_name: "project.name",
+    project_number: "project.number",
+    project_no: "project.number",
+    client: "project.client",
+    phase: "project.phase",
+    owner: "project.owner",
+    drawn_by: "sheet.parameter.drawnBy",
+    drawn: "sheet.parameter.drawnBy",
+    checked_by: "sheet.parameter.checkedBy",
+    checked: "sheet.parameter.checkedBy",
+    approved_by: "sheet.parameter.approvedBy",
+    approved: "sheet.parameter.approvedBy",
+    date: "sheet.parameter.date",
+    discipline: "sheet.parameter.discipline",
+    status: "sheet.parameter.status",
+    rev: "revision.current",
+    revision: "revision.current",
+    scale: "scale",
+  };
+  if (byKey[key]) return byKey[key];
+  const byLabel: Record<string, string> = {
+    project: "project.name",
+    "project no.": "project.number",
+    "project no": "project.number",
+    "project number": "project.number",
+    client: "project.client",
+    phase: "project.phase",
+    owner: "project.owner",
+    drawn: "sheet.parameter.drawnBy",
+    "drawn by": "sheet.parameter.drawnBy",
+    checked: "sheet.parameter.checkedBy",
+    "checked by": "sheet.parameter.checkedBy",
+    approved: "sheet.parameter.approvedBy",
+    "approved by": "sheet.parameter.approvedBy",
+    date: "sheet.parameter.date",
+    discipline: "sheet.parameter.discipline",
+    status: "sheet.parameter.status",
+    rev: "revision.current",
+    revision: "revision.current",
+    scale: "scale",
+  };
+  return byLabel[label];
+}
+
+/**
+ * Resolve one binding source against the sheet + context. Returns "" when
+ * the bound value is unset (the caller then falls back to the stored field
+ * value). `scale`/`date` are special: scale is computed by titleblockRows
+ * from the viewports, date falls back to the sheet parameter then today.
+ */
+export function resolveTitleblockSource(
+  source: string | undefined,
+  sheet: SheetDef,
+  context?: TitleblockContext,
+): string {
+  if (!source) return "";
+  const project = context?.project ?? {};
+  switch (source) {
+    case "project.name": return (project.name ?? "").trim();
+    case "project.number": return (project.projectNumber ?? "").trim();
+    case "project.client": return (project.client ?? "").trim();
+    case "project.phase": return (project.phase ?? "").trim();
+    case "project.owner": return (project.owner ?? "").trim();
+    case "sheet.number": return (sheet.number ?? "").trim();
+    case "sheet.name": return (sheet.name ?? "").trim();
+    case "sheet.placeholder": return sheet.placeholder ? "Placeholder" : "";
+    case "revision.current": return (context?.revisionLabel ?? "").trim();
+    case "date": return (sheet.parameters?.date ?? "").trim();
+    case "scale": return "";
+    default: {
+      const m = /^sheet\.parameter\.(.+)$/.exec(source);
+      if (m) return (sheet.parameters?.[m[1]] ?? "").trim();
+      return "";
+    }
+  }
+}
 
 function dedupe(values: string[]): string[] {
   return [...new Set(values.filter(Boolean))];
@@ -335,12 +465,19 @@ function dedupe(values: string[]): string[] {
 /**
  * Titleblock rows for a sheet — the sheet's own TitleblockDef is the source
  * of truth (its editable fields), with live overrides:
- *   - sheet number / name fields are dropped (drawn prominently elsewhere)
+ *   - sheet number / name fields are dropped (drawn prominently elsewhere),
+ *     unless a field explicitly binds to sheet.number / sheet.name
+ *   - bound fields (explicit `source`, or a legacy key/label binding) print
+ *     Project Info / per-sheet parameter values; a stored field value is
+ *     the fallback when the bound value is unset — except the legacy
+ *     Project row, where a typed value wins over Project Info (that is
+ *     what existing sheets already print)
  *   - the Scale row reflects the scale each viewport is DRAWN at
  *     (`viewportDrawnScales`, aligned by index with `viewportScales`), the same
  *     value the viewport caption and graphic scale bar print — a fitted
  *     viewport used to leave the titleblock claiming the declared scale
  *   - an empty Date falls back to today
+ *   - a placeholder sheet says so in its Status row (added when absent)
  */
 export function titleblockRows(
   tb: TitleblockDef | undefined,
@@ -348,33 +485,134 @@ export function titleblockRows(
   fallbackDate: string,
   viewportScales: string[],
   viewportDrawnScales?: Array<number | undefined>,
+  context?: TitleblockContext,
 ): TitleblockRow[] {
-  const fields = tb?.fields?.length
-    ? tb.fields.map((f) => ({ label: f.label, value: f.value }))
+  const fields: TitleblockFieldLike[] = tb?.fields?.length
+    ? tb.fields.map((f) => ({ key: f.key, label: f.label, value: f.value, source: f.source }))
     : DEFAULT_TITLEBLOCK_FIELDS.map((r) => ({ ...r }));
 
   const rows = fields
     .filter((f) => {
       const key = (f.label || "").trim().toLowerCase();
-      return key !== "sheet no." && key !== "sheet no" && key !== "sheet name";
+      const identity = key === "sheet no." || key === "sheet no" || key === "sheet name"
+        || f.key === "sheet_no" || f.key === "sheet_name";
+      // Identity rows are drawn prominently elsewhere — unless the field
+      // was explicitly bound, which is the user asking for it as a row.
+      return !identity || f.source === "sheet.number" || f.source === "sheet.name";
     })
     .map((f) => {
-      const key = (f.label || "").trim().toLowerCase();
-      if (key === "scale") {
+      const labelKey = (f.label || "").trim().toLowerCase();
+      const source = f.source ?? legacyTitleblockSource(f);
+      if (source === "scale" || labelKey === "scale") {
         const live = dedupe(
           viewportScales.map((s, i) => viewportScaleText(s, viewportDrawnScales?.[i])),
         );
         return { label: f.label, value: live.length ? live.join(", ") : f.value || "As noted" };
       }
-      if (key === "date") return { label: f.label, value: f.value || fallbackDate };
-      return { label: f.label, value: f.value || "—" };
+      const bound = resolveTitleblockSource(source, sheet, context);
+      const isDate = source === "sheet.parameter.date" || source === "date" || labelKey === "date";
+      if (isDate) return { label: f.label, value: bound || f.value || fallbackDate };
+      // Legacy Project row: a value typed into the titleblock before
+      // Project Info binding existed keeps printing; binding fills blanks.
+      if (!f.source && source === "project.name" && f.value) {
+        return { label: f.label, value: f.value };
+      }
+      return { label: f.label, value: bound || f.value || "—" };
     });
 
-  void sheet;
+  if (sheet.placeholder) {
+    const status = rows.find((r) => r.label.trim().toLowerCase() === "status");
+    if (status) {
+      if (!status.value || status.value === "—") status.value = "Placeholder";
+    } else {
+      rows.push({ label: "Status", value: "Placeholder" });
+    }
+  }
   return rows;
 }
 
 /** Sheet identity line drawn prominently in the titleblock: "A-101 — Level 1 Plan". */
-export function sheetIdentityText(sheet: Pick<SheetDef, "number" | "name">): string {
-  return `${sheet.number || "—"} — ${sheet.name || "—"}`;
+export function sheetIdentityText(
+  sheet: Pick<SheetDef, "number" | "name" | "placeholder">,
+): string {
+  const base = `${sheet.number || "—"} — ${sheet.name || "—"}`;
+  return sheet.placeholder ? `${base} (Placeholder)` : base;
+}
+
+// ── titleblock layout geometry ────────────────────────────────────────────
+
+export interface TitleblockRect { x: number; y: number; width: number; height: number }
+
+export interface TitleblockLayoutGeometry {
+  layout: "bottom-band" | "right-strip" | "compact";
+  /** Outer titleblock rect, top-down sheet mm. */
+  rect: TitleblockRect;
+  /** Where the sheet identity line sits (baseline origin, top-down mm). */
+  identity: { x: number; y: number };
+  /** Logo box (top-down mm); drawers fit the image inside it. */
+  logo: TitleblockRect;
+  /** First field-row origin + row pitch; rows flow in `columns` columns. */
+  fields: { x: number; y: number; rowPitch: number; columnWidth: number; columns: number };
+  /** Drawing-area bottom (top-down mm): captions must stay above this. */
+  drawingBottom: number;
+  /** Drawing-area right edge (top-down mm) for right-strip layouts. */
+  drawingRight: number;
+}
+
+/**
+ * One titleblock geometry for every drawer (live panel, SVG composer,
+ * PDF): bottom-band spans the sheet width along the bottom (the historic
+ * composer layout), right-strip runs down the right edge, compact is the
+ * small bottom-right block the live panel/PDF used to hard-code.
+ * `margin` is the sheet border inset the drawer already uses.
+ */
+export function titleblockLayout(
+  sheetW: number,
+  sheetH: number,
+  tb: Pick<TitleblockDef, "layout"> | undefined,
+  margin = 10,
+): TitleblockLayoutGeometry {
+  const layout = tb?.layout ?? "bottom-band";
+  if (layout === "right-strip") {
+    const width = Math.min(64, Math.max(44, sheetW * 0.16));
+    const rect = { x: sheetW - margin - width, y: margin, width, height: sheetH - margin * 2 };
+    return {
+      layout,
+      rect,
+      identity: { x: rect.x + 4, y: rect.y + rect.height - 26 },
+      logo: { x: rect.x + 4, y: rect.y + 4, width: width - 8, height: 24 },
+      fields: { x: rect.x + 4, y: rect.y + 36, rowPitch: 6, columnWidth: width - 8, columns: 1 },
+      drawingBottom: sheetH - margin,
+      drawingRight: rect.x - 2,
+    };
+  }
+  if (layout === "compact") {
+    const width = Math.min(180, sheetW - margin * 2);
+    const height = 40;
+    const rect = { x: sheetW - margin - width, y: sheetH - margin - height, width, height };
+    return {
+      layout,
+      rect,
+      identity: { x: rect.x + 4, y: rect.y + 9 },
+      logo: { x: rect.x + width - 44, y: rect.y + 3, width: 40, height: 12 },
+      fields: { x: rect.x + 4, y: rect.y + 20, rowPitch: 5.5, columnWidth: (width - 8) / 2, columns: 2 },
+      drawingBottom: rect.y - 2,
+      drawingRight: sheetW - margin,
+    };
+  }
+  const height = 40;
+  const rect = { x: margin, y: sheetH - margin - height, width: sheetW - margin * 2, height };
+  const fieldsX = Math.max(rect.x + rect.width * 0.42, sheetW - margin - 150);
+  return {
+    layout: "bottom-band",
+    rect,
+    identity: { x: rect.x + 4, y: rect.y + 12 },
+    logo: { x: rect.x + 4, y: rect.y + height - 17, width: 52, height: 14 },
+    fields: {
+      x: fieldsX, y: rect.y + 8, rowPitch: 5,
+      columnWidth: Math.max(40, (rect.x + rect.width - fieldsX - 4) / 2), columns: 2,
+    },
+    drawingBottom: rect.y - 2,
+    drawingRight: sheetW - margin,
+  };
 }

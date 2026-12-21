@@ -10,7 +10,22 @@
 
 import { PDFDocument, PDFPage, PDFFont, rgb, degrees } from "pdf-lib";
 import type { SheetDef, SheetViewport } from "../projects/types";
-import { getSheet, getSheetSizeMm, listSheets } from "../sheets/sheets";
+import {
+  defaultSheetList, getSheet, getSheetSizeMm, getTitleblock,
+  getViewportType, listSheets,
+} from "../sheets/sheets";
+import { buildSheetListRows } from "../sheets/sheet-list";
+import { resolveViewportStyle } from "../sheets/viewport-types";
+import {
+  SCALE_BAR_HEIGHT_MM, SCALE_BAR_LABEL_GAP_MM, scaleBarLayout, titleblockRows,
+  viewTitleText,
+} from "../sheets/sheet-furniture";
+import {
+  SHEET_BAR_INSET_MM, SHEET_BORDER_MARGIN_MM, emptyViewportText,
+  missingViewportText, sheetCaptionLayout, sheetRenderLayout,
+} from "../sheets/sheet-render-core";
+import { computeViewportTransform } from "../views/sheet-layout";
+import { getProjectInfoContext } from "../projects/project-info-context";
 import { normalizePaperId } from "../../core/paper-sizes";
 import { getView } from "../views/store";
 import { generateSceneForView } from "../views/generators/index";
@@ -26,7 +41,10 @@ import {
   cadLayoutPaperLabel,
   type CadLayoutPlotInput,
 } from "./cad-layout-plot";
-import { drawNorthArrow, drawSheetAnnotations } from "./sheet-pdf";
+import {
+  drawMissingViewport, drawNorthArrow, drawPlaceholderWatermark,
+  drawRevisionTable, drawSheetAnnotations, drawTitleblockLogo,
+} from "./sheet-pdf";
 
 export type WatermarkStatus =
   | "FOR CONSTRUCTION"
@@ -78,17 +96,6 @@ export async function sceneForView(viewId: string): Promise<Scene2D> {
   return withAnnotationLayer(scene, ann.entities, ann.detailEntities);
 }
 
-function parseScale(s: string | number | undefined, fallback = 100): number {
-  if (typeof s === "number" && Number.isFinite(s) && s > 0) return s;
-  if (typeof s === "string") {
-    const m = s.match(/1\s*:\s*(\d+(?:\.\d+)?)/);
-    if (m) return parseFloat(m[1]);
-    const n = parseFloat(s);
-    if (Number.isFinite(n) && n > 0) return n;
-  }
-  return fallback;
-}
-
 async function drawViewportOnPage(
   page: PDFPage,
   sheet: SheetDef,
@@ -98,64 +105,118 @@ async function drawViewportOnPage(
   bold: PDFFont,
   plotText: PlotTextRenderer,
   italicFonts?: { italic: PDFFont; boldItalic: PDFFont } | null
-): Promise<void> {
+): Promise<number | undefined> {
   const view = getView(vp.viewId);
   if (!view) {
+    drawMissingViewport(page, vp, pageH, regular, plotText, missingViewportText(vp.viewId));
+    return undefined;
+  }
+
+  const style = resolveViewportStyle(vp, getViewportType(vp.viewportTypeId));
+  // The SAME transform the live panel, SVG composer and sheet PDF use
+  // (Batch 6 Wave 4): content-fit viewports draw at their fitted scale
+  // with annotations built at that scale. The batch plotter used to
+  // draw every viewport at its declared scale centred on the scene, so
+  // the issued set could crop/scale differently from the sheet the
+  // user approved on screen.
+  const base = await generateSceneForView(view);
+  const tf = computeViewportTransform(vp, sheet, view, base);
+  const scaleDenom = tf.scaleDenom;
+  const ann = buildAnnotationLayer(view.id, scaleDenom, undefined, { fallbackTemplateId: view.templateId ?? null });
+  const scene: Scene2D = withAnnotationLayer(base, ann.entities, ann.detailEntities);
+  const empty = (() => {
+    const l = scene.layers;
+    return l.cut.length + l.project.length + l.overhead.length + l.below.length +
+      l.grid.length + (l.detail?.length ?? 0) + l.annotation.length +
+      l.symbols.length === 0;
+  })();
+  const worldToPt = (tf.widthMm * MM_TO_PT) / Math.max(tf.viewBox.w, 1e-9);
+  const sceneCx = tf.viewBox.x + tf.viewBox.w / 2;
+  const sceneCz = -(tf.viewBox.y + tf.viewBox.h / 2);
+  const vpCxMm = vp.x + vp.width / 2;
+  const vpCyTopDown = vp.y + vp.height / 2;
+  const sizeMmH = getSheetSizeMm(sheet.size, sheet.orientation).h;
+  const vpCyBottomUpPt = (sizeMmH - vpCyTopDown) * MM_TO_PT;
+  const originX = vpCxMm * MM_TO_PT - sceneCx * worldToPt;
+  const originY = vpCyBottomUpPt - (-sceneCz) * worldToPt;
+
+  // Same viewport clip as the single-sheet export: a batch plot is the copy
+  // that gets issued, so nothing may print outside the frame.
+  if (empty) {
+    drawMissingViewport(
+      page, vp, pageH, regular, plotText, emptyViewportText(vp.title || view.name),
+    );
+  } else drawScene2DToPdf(page, regular, bold, scene, worldToPt, originX, originY, {
+    x: vp.x * MM_TO_PT,
+    y: pageH - (vp.y + vp.height) * MM_TO_PT,
+    w: vp.width * MM_TO_PT,
+    h: vp.height * MM_TO_PT,
+  }, plotText, italicFonts, tf.rotation ? {
+    degClockwise: tf.rotation,
+    centerXPt: vpCxMm * MM_TO_PT,
+    centerYPt: vpCyBottomUpPt,
+  } : null);
+
+  // Viewport border (type/override style; "none" prints no frame)
+  if (style.borderStyle !== "none") {
     page.drawRectangle({
       x: vp.x * MM_TO_PT,
       y: pageH - (vp.y + vp.height) * MM_TO_PT,
       width: vp.width * MM_TO_PT,
       height: vp.height * MM_TO_PT,
-      borderWidth: 0.5,
-      borderColor: rgb(0.8, 0.2, 0.2),
-      borderDashArray: [3, 2],
+      borderWidth: 0.3,
+      borderColor: rgb(0.2, 0.25, 0.3),
+      borderDashArray: style.borderStyle === "dashed" ? [3, 2] : undefined,
     });
-    return;
   }
 
-  const scaleDenom = parseScale(vp.scale, view.scale);
-  const worldW = (vp.width * scaleDenom) / 1000;
-  const worldToPt = (vp.width * MM_TO_PT) / worldW;
-
-  const scene = await sceneForView(vp.viewId);
-  const sceneCx = (scene.bounds.minX + scene.bounds.maxX) / 2;
-  const sceneCz = (scene.bounds.minZ + scene.bounds.maxZ) / 2;
-
-  const vpCxMm = vp.x + vp.width / 2;
-  const vpCyTopDown = vp.y + vp.height / 2;
-  const sizeMmH = getSheetSizeMm(sheet.size, sheet.orientation).h;
-  const vpCyBottomUpPt = (sizeMmH - vpCyTopDown) * MM_TO_PT;
-
-  const originX = vpCxMm * MM_TO_PT - sceneCx * worldToPt;
-  const originY = vpCyBottomUpPt - -sceneCz * worldToPt;
-
-  // Same viewport clip as the single-sheet export: a batch plot is the copy
-  // that gets issued, so nothing may print outside the frame.
-  drawScene2DToPdf(page, regular, bold, scene, worldToPt, originX, originY, {
-    x: vp.x * MM_TO_PT,
-    y: pageH - (vp.y + vp.height) * MM_TO_PT,
-    w: vp.width * MM_TO_PT,
-    h: vp.height * MM_TO_PT,
-  }, plotText, italicFonts);
-
-  // Viewport border
-  page.drawRectangle({
-    x: vp.x * MM_TO_PT,
-    y: pageH - (vp.y + vp.height) * MM_TO_PT,
-    width: vp.width * MM_TO_PT,
-    height: vp.height * MM_TO_PT,
-    borderWidth: 0.3,
-    borderColor: rgb(0.2, 0.25, 0.3),
-  });
-
-  // Viewport title label
-  plotText.draw(page, (vp.title || view.name) + " - " + (vp.scale || "1:" + view.scale), {
-    x: vp.x * MM_TO_PT,
-    y: pageH - vp.y * MM_TO_PT + 3,
-    size: 6,
-    font: bold,
-    color: rgb(0.2, 0.25, 0.3),
-  });
+  // Caption + graphic scale bar below the viewport, horizontal however
+  // the content is rotated, clamped to the shared drawing bottom so
+  // they cannot print over the titleblock area.
+  const renderLayout = sheetRenderLayout(sheet, getTitleblock(sheet.titleblockId));
+  const caption = sheetCaptionLayout(vp, renderLayout);
+  const captionTitle = viewTitleText(vp, view.name, scaleDenom, style.titleStyle);
+  if (captionTitle) {
+    plotText.draw(page, captionTitle, {
+      x: vp.x * MM_TO_PT,
+      y: pageH - caption.titleY * MM_TO_PT,
+      size: 6,
+      font: bold,
+      color: rgb(0.2, 0.25, 0.3),
+    });
+  }
+  const layout = vp.viewType === "schedule" || !style.showScaleBar
+    ? null : scaleBarLayout(scaleDenom);
+  if (layout && vp.width >= layout.barLengthMm + SHEET_BAR_INSET_MM
+      && caption.barBaselineY < renderLayout.drawingBottom) {
+    const barX = (vp.x + SHEET_BAR_INSET_MM) * MM_TO_PT;
+    const barBottomY = pageH - caption.barBaselineY * MM_TO_PT;
+    const segW = layout.segmentMm * MM_TO_PT;
+    const segH = SCALE_BAR_HEIGHT_MM * MM_TO_PT;
+    for (let i = 0; i < layout.segments; i++) {
+      page.drawRectangle({
+        x: barX + i * segW,
+        y: barBottomY,
+        width: segW,
+        height: segH,
+        borderWidth: 0.25,
+        borderColor: rgb(0.06, 0.09, 0.16),
+        color: layout.filled[i] ? rgb(0.06, 0.09, 0.16) : rgb(1, 1, 1),
+      });
+    }
+    for (const l of layout.labels) {
+      const size = 4.5;
+      const wPx = plotText.width(l.text, size, regular);
+      plotText.draw(page, l.text, {
+        x: barX + l.offsetMm * MM_TO_PT - (l.offsetMm > 0 ? wPx / 2 : 0),
+        y: barBottomY + segH + SCALE_BAR_LABEL_GAP_MM * MM_TO_PT,
+        size,
+        font: regular,
+        color: rgb(0.06, 0.09, 0.16),
+      });
+    }
+  }
+  return scaleDenom;
 }
 
 function drawWatermark(
@@ -206,8 +267,9 @@ function sheetRevisionLabel(sheetId: string): string {
   return revs.length ? revs[revs.length - 1].sequenceLabel : "—";
 }
 
-function drawEnterpriseTitleblock(
+async function drawEnterpriseTitleblock(
   page: PDFPage,
+  doc: PDFDocument,
   sheet: SheetDef,
   pageIndex: number,
   totalSheets: number,
@@ -216,12 +278,17 @@ function drawEnterpriseTitleblock(
   regular: PDFFont,
   bold: PDFFont,
   options: BatchPlotOptions,
-  plotText: PlotTextRenderer
-): void {
-  void pageH;
+  plotText: PlotTextRenderer,
+  drawnScales: Array<number | undefined> = []
+): Promise<void> {
+  // The enterprise block keeps its own transmittal geometry (distinct
+  // from the sheet's titleblock type — disclosed in feature maturity),
+  // but its VALUES are the sheet's bound titleblock rows, so Project
+  // Info / sheet parameters / drawn scale cannot disagree with the
+  // single-sheet PDF.
   const tbW = 200 * MM_TO_PT;
   const tbH = 46 * MM_TO_PT;
-  const margin = 6 * MM_TO_PT;
+  const margin = SHEET_BORDER_MARGIN_MM * MM_TO_PT;
   const tbX = pageW - margin - tbW;
   const tbY = margin;
 
@@ -241,8 +308,9 @@ function drawEnterpriseTitleblock(
   // Project Header
   // No invented identity: unset project/client print blank, exactly as
   // the panel seeded them from Project Info.
-  const projName = options.projectName || "";
-  const clientName = options.clientName || "";
+  const project = getProjectInfoContext();
+  const projName = options.projectName || project.name || "";
+  const clientName = options.clientName || project.client || "";
   plotText.draw(page, clientName.toUpperCase(), {
     x: tbX + pad,
     y: tbY + tbH - 7 * MM_TO_PT,
@@ -268,8 +336,10 @@ function drawEnterpriseTitleblock(
   });
 
   // Status & Issue info
-  const dateStr = new Date().toISOString().slice(0, 10);
-  plotText.draw(page, `Status: ${options.watermarkText || "—"}`, {
+  const statusText = sheet.placeholder
+    ? "PLACEHOLDER"
+    : sheet.parameters?.status || options.watermarkText || "—";
+  plotText.draw(page, `Status: ${statusText}`, {
     x: tbX + pad,
     y: tbY + tbH - 25 * MM_TO_PT,
     size: 5,
@@ -277,12 +347,41 @@ function drawEnterpriseTitleblock(
     color: rgb(0.2, 0.3, 0.4),
   });
 
-  plotText.draw(page, `Date: ${dateStr}   |   Scale: as noted   |   Drawn: ${options.drawnBy || "—"}`, {
-    x: tbX + pad,
-    y: tbY + tbH - 31 * MM_TO_PT,
-    size: 4.5,
-    font: regular,
-    color: rgb(0.3, 0.35, 0.4),
+  const tbDef = getTitleblock(sheet.titleblockId);
+  const rows = titleblockRows(
+    tbDef, sheet, new Date().toISOString().slice(0, 10),
+    sheet.viewports.map((v) => v.scale), drawnScales,
+    {
+      project: {
+        ...project,
+        name: projName || project.name,
+        client: clientName || project.client,
+      },
+      revisionLabel: sheetRevisionLabel(sheet.id) === "—"
+        ? undefined : sheetRevisionLabel(sheet.id),
+    },
+  );
+  // Batch-panel overrides fill only where the bound row is blank, the
+  // same fallback rule the titleblock itself uses.
+  const overrideFor = (label: string): string => {
+    const key = label.trim().toLowerCase();
+    if (key === "drawn" || key === "drawn by") return options.drawnBy || "";
+    if (key === "checked" || key === "checked by") return options.checkedBy || "";
+    if (key === "approved" || key === "approved by") return options.approvedBy || "";
+    return "";
+  };
+  const shown = rows.slice(0, 8);
+  shown.forEach((row, i) => {
+    const col = Math.floor(i / 4);
+    const line = i % 4;
+    const value = row.value && row.value !== "—" ? row.value : overrideFor(row.label) || row.value;
+    plotText.draw(page, `${row.label}: ${value}`, {
+      x: tbX + pad + col * 74 * MM_TO_PT,
+      y: tbY + tbH - (31 + line * 3.4) * MM_TO_PT,
+      size: 4.2,
+      font: regular,
+      color: rgb(0.3, 0.35, 0.4),
+    });
   });
 
   // Revision & Sheet Number Box (Right column)
@@ -329,6 +428,17 @@ function drawEnterpriseTitleblock(
     font: bold,
     color: rgb(0.1, 0.5, 0.2),
   });
+
+  // Titleblock logo from the sheet's assigned type, when it has one.
+  const tb = getTitleblock(sheet.titleblockId);
+  if (tb?.logoDataUrl || tb?.logoName) {
+    const sheetHMm = pageH / MM_TO_PT;
+    await drawTitleblockLogo(
+      page, doc, tb,
+      { x: tbX / MM_TO_PT + 104, y: sheetHMm - SHEET_BORDER_MARGIN_MM - 44, width: 42, height: 13 },
+      sheetHMm, regular, plotText,
+    );
+  }
 
   // Footer Tag
   plotText.draw(page, "OPENBIMSTUDIO CAD/BIM PLATFORM", {
@@ -420,13 +530,24 @@ function drawCoverSheetAndIndex(
     color: rgb(0.2, 0.25, 0.35),
   });
 
-  // Rows
+  // Rows from the Default Sheet List definition (Wave 3): the cover
+  // index honours its filter/sort instead of a second fixed register.
   const dateStr = new Date().toISOString().slice(0, 10);
   let curY = tableY - 8 * MM_TO_PT;
+  const listRows = buildSheetListRows(sheets, defaultSheetList());
+  const sheetById = new Map(sheets.map((s) => [s.id, s]));
 
-  for (const s of sheets) {
+  for (const row of listRows) {
+    const s = sheetById.get(row.sheetId);
     currX = tableX;
-    const cols = [s.number, s.name, "As Noted", sheetRevisionLabel(s.id), dateStr];
+    const cols = [
+      row.values.number,
+      row.placeholder ? `${row.values.name} (Placeholder)` : row.values.name,
+      row.values.scale || "As Noted",
+      row.values.revision,
+      s?.parameters?.date
+        || (row.values.revisionDate !== "-" ? row.values.revisionDate : dateStr),
+    ];
 
     for (let c = 0; c < cols.length; c++) {
       plotText.draw(page, cols[c], {
@@ -468,7 +589,11 @@ export async function generateBatchPlotPdf(options: BatchPlotOptions = {}): Prom
       if (s) sheets.push(s);
     }
   } else {
-    sheets = listSheets();
+    // "Plot everything" excludes placeholders, exactly like Publish
+    // PDF All: a placeholder reserves a number, it is not issued.
+    // Explicitly selected placeholders (sheetIds) still plot, marked
+    // with the shared PLACEHOLDER watermark and named on the cover.
+    sheets = listSheets().filter((sh) => !sh.placeholder);
   }
   // A20: CAD layouts of the current drawing publish as vector pages.
   const cadLayouts = options.cadLayouts ?? [];
@@ -519,32 +644,35 @@ export async function generateBatchPlotPdf(options: BatchPlotOptions = {}): Prom
     // White page background
     page.drawRectangle({ x: 0, y: 0, width: pageW, height: pageH, color: rgb(1, 1, 1) });
 
-    // Outer sheet border
-    const margin = 6;
+    // Outer sheet border — the shared render-core border.
+    const renderLayout = sheetRenderLayout(sheet, getTitleblock(sheet.titleblockId));
+    const border = renderLayout.border;
     page.drawRectangle({
-      x: margin * MM_TO_PT,
-      y: margin * MM_TO_PT,
-      width: (sizeMm.w - margin * 2) * MM_TO_PT,
-      height: (sizeMm.h - margin * 2) * MM_TO_PT,
+      x: border.x * MM_TO_PT,
+      y: border.y * MM_TO_PT,
+      width: border.width * MM_TO_PT,
+      height: border.height * MM_TO_PT,
       borderWidth: 0.5,
       borderColor: rgb(0.06, 0.09, 0.16),
     });
 
     // Viewports
+    const drawnScales: Array<number | undefined> = [];
     for (const vp of sheet.viewports) {
-      await drawViewportOnPage(page, sheet, vp, pageH, regular, bold, plotText, { italic, boldItalic });
+      drawnScales.push(await drawViewportOnPage(page, sheet, vp, pageH, regular, bold, plotText, { italic, boldItalic }));
     }
 
     // Sheet-level notes (general notes outside viewports): the single-sheet
     // PDF and the sheet SVG draw them; the issued batch set must too.
-    drawSheetAnnotations(page, sheet, regular, plotText);
+    drawSheetAnnotations(page, sheet, regular, plotText, bold);
 
     // Same truthful north arrow as the single-sheet PDF.
     drawNorthArrow(page, sheet, sizeMm, bold, plotText);
 
     // Titleblock with revisions and page count
-    drawEnterpriseTitleblock(
+    await drawEnterpriseTitleblock(
       page,
+      doc,
       sheet,
       pageIndex,
       totalSheets,
@@ -553,8 +681,23 @@ export async function generateBatchPlotPdf(options: BatchPlotOptions = {}): Prom
       regular,
       bold,
       options,
-      plotText
+      plotText,
+      drawnScales
     );
+
+    // Explicitly selected placeholder: same watermark as every other
+    // surface, not just a status line in the enterprise block.
+    drawPlaceholderWatermark(page, renderLayout, bold, plotText);
+
+    // Revision table (Wave 3) above the enterprise block, same shared
+    // rows/layout as the single-sheet PDF and SVG.
+    drawRevisionTable(page, sheet, regular, bold, plotText, {
+      titleblockRect: {
+        x: sizeMm.w - SHEET_BORDER_MARGIN_MM - 200,
+        y: sizeMm.h - SHEET_BORDER_MARGIN_MM - 46,
+        width: 200, height: 46,
+      },
+    });
 
     // Diagonal watermark stamp if specified
     if (options.watermarkText) {
