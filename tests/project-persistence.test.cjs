@@ -24,7 +24,7 @@ fs.symlinkSync(path.join(root, "node_modules"), path.join(out, "node_modules"), 
 
 /* ── compile the real production implementations ───────────────────────── */
 execSync(
-  `npx tsc src/modules/projects/project-schema.ts src/modules/projects/project-file.ts src/modules/projects/project-journal.ts src/modules/projects/project-integrity.ts ` +
+  `npx tsc src/modules/projects/project-schema.ts src/modules/projects/project-file.ts src/modules/projects/project-journal.ts src/modules/projects/project-integrity.ts src/modules/projects/save-queue.ts ` +
   `--outDir "${out}" --module commonjs --target ES2022 --moduleResolution node --lib ES2022,DOM --skipLibCheck --noCheck`,
   { cwd: root, stdio: "inherit" },
 );
@@ -38,6 +38,7 @@ const find = (dir, name) => {
 const schema = require(find(out, "project-schema.js"));
 const pf = require(find(out, "project-file.js"));
 const integrity = require(find(out, "project-integrity.js"));
+const saveQueue = require(find(out, "save-queue.js"));
 const src = (p) => fs.readFileSync(path.join(root, p), "utf8");
 
 const validDoc = (over = {}) => ({
@@ -330,6 +331,7 @@ const t = (label, fn) => { n += 1; fn(); console.log(`  ok ${n} — ${label}`); 
     let doc, verification, reachedVerification, writes = 0, marker = false;
     const noop = () => {};
     const stubs = {
+      "./save-queue": saveQueue,
       "../../core/context": { ctx: { features: {}, world: { camera } } },
       "../../core/element-store": { serializeKind: empty },
       "../north/north": { getNorthState: noop },
@@ -376,12 +378,20 @@ const t = (label, fn) => { n += 1; fn(); console.log(`  ok ${n} — ${label}`); 
     const markerBeforeVerification = marker;
     release();
     await Promise.all([autosave, explicit]);
-    t("an overlapping Save waits for verification and the crash marker clear without writing twice", () => {
+    t("an overlapping Save waits for the first write, then writes the newer state", () => {
       assert.equal(returnedBeforeVerification, false, "Save resolved while the prior save still held the crash marker");
       assert.equal(markerBeforeVerification, true, "an unverified save must still be recoverable");
       assert.equal(marker, false, "verified clean save clears the marker");
       assert.equal(api.isDirty(), false);
-      assert.equal(writes, before + 1);
+      // The overlapping Save used to be answered with the in-flight promise,
+      // which dropped whatever changed since that write snapshotted the
+      // document. It is now coalesced into a follow-up write — but only when
+      // the document actually moved past what the running write stored. Here
+      // nothing changed between the two calls, so the follow-up has nothing to
+      // carry and must not write the same snapshot twice. The dropped-save
+      // case (an edit during the write) is covered by tests/save-queue.test.cjs
+      // and by the recovery specs.
+      assert.equal(writes, before + 1, "a save with nothing changed behind it must not write the same snapshot twice");
     });
   }
 
