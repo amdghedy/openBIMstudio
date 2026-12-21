@@ -42,6 +42,7 @@ import {
   resolveViewportStyle, trueNorthViewportRotation, viewportViewCanRepeat,
 } from "../modules/sheets/viewport-types";
 import { listViews, getView, updateView, createView } from "../modules/views/store";
+import { getActiveViewIdForDialogs } from "../modules/view-templates/active-view";
 import { listSavedSchedules } from "../modules/schedules/schedule-store";
 import { generateSceneForView } from "../modules/views/generators/index";
 import { renderSceneToSvg } from "../modules/views/renderers/svg";
@@ -1673,7 +1674,18 @@ function render(): void {
       viewPicker.appendChild(opt);
     }
     const allValues = [...views.map((v) => v.id), ...scheduleOptions.map((o) => o.value)];
-    viewPicker.value = allValues.includes(prevPickerValue) ? prevPickerValue : allValues[0];
+    // Default to the view the user is looking at, not to whichever view happens
+    // to sort first. A level can end up with more than one plan view carrying
+    // the same name (a seeded "Level 0 Plan" beside the level's own), and the
+    // picker used to pick the first of them: the placed viewport then drew a
+    // view the plan canvas was not on, so the sheet kept the walls and the grid
+    // bubbles (model data) and silently lost everything bound to the view the
+    // canvas had drawn on — matchlines, tags, regions. The canvas publishes its
+    // view id for exactly this kind of "which view is this?" question, the same
+    // handshake the Visibility/Graphics dialog uses.
+    const activeView = getActiveViewIdForDialogs();
+    const fallback = activeView && allValues.includes(activeView) ? activeView : allValues[0];
+    viewPicker.value = allValues.includes(prevPickerValue) ? prevPickerValue : fallback;
   }
 
   // Sheet list

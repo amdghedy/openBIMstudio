@@ -435,6 +435,19 @@ async function main() {
     assert.ok(types.includes("rotation?: number"));
   });
 
+  t("the view picker defaults to the view the user is looking at", () => {
+    const panel = read("src/features/sheets-2d-panel.ts");
+    // It used to default to views[0]. A level can carry more than one plan view
+    // with the same name (a seeded "Level 0 Plan" beside the level's own), so
+    // the placed viewport drew a view the plan canvas was not on: the sheet
+    // kept the walls and the grid bubbles and silently lost the matchline.
+    assert.ok(panel.includes('import { getActiveViewIdForDialogs } from "../modules/view-templates/active-view";'));
+    assert.ok(panel.includes("const activeView = getActiveViewIdForDialogs();"));
+    assert.ok(panel.includes("const fallback = activeView && allValues.includes(activeView) ? activeView : allValues[0];"));
+    assert.ok(panel.includes("viewPicker.value = allValues.includes(prevPickerValue) ? prevPickerValue : fallback;"));
+    assert.ok(!panel.includes("prevPickerValue) ? prevPickerValue : allValues[0];"), "the picker must not fall back to views[0] while a view is active");
+  });
+
   console.log(`\nbatch6-wave2: ${pass} passed, ${fail} failed`);
   if (fail) process.exit(1);
 }
