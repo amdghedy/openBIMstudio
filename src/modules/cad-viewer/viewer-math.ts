@@ -1927,10 +1927,22 @@ export const HATCH_LINE_MIN_PX = 1;
 /** Most pattern lines drawn for one hatch. */
 export const HATCH_MAX_SEGMENTS = 4000;
 /**
- * Most pattern lines drawn for all hatches in one render. Beyond it the rest of
- * the hatches draw at the coarse level (the 10% tone) until the next render.
+ * Most pattern lines drawn for all hatches in one render.
+ *
+ * A hatch past this bound draws nothing rather than a tone: a missing hatch
+ * reads as a thin drawing, a toned one reads as a drawing the file does not
+ * contain, and inventing tone is the one thing a native render may not do. A
+ * drawable pattern is never toned at any point in the budget (see
+ * `hatchUnderlayAlpha`, which returns 0 from one pixel of spacing up).
+ *
+ * The number is measured, not guessed. His RCP's ceiling field - 248 hatches
+ * in a whole-hall view at 110 mm per pixel - asks for 21,697 segments, so the
+ * old 20,000 cut 198 of the 248 hatches out of the frame and the ceiling read
+ * as a thin drawing. 60,000 leaves that view room and still bounds the work:
+ * zoomed in far enough for the dashed pattern lines to multiply, a frame asks
+ * for far more than this and degrades to the hatches that fit.
  */
-export const HATCH_FRAME_LINES = 20000;
+export const HATCH_FRAME_LINES = 60000;
 /**
  * One line per this many square pixels of the area a hatch covers on screen.
  *

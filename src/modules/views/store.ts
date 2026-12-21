@@ -123,6 +123,29 @@ export function addView(def: ViewDef): ViewDef {
   return def;
 }
 
+/**
+ * Move a view onto a different id, keeping its records.
+ *
+ * A view's id is referenced from outside this store — sheet viewports,
+ * annotations, matchlines, regions, crops, template bindings — so this does not
+ * move those references; the caller owns them. It exists for the seed heal: a
+ * plan view seeded against a placeholder level id ("plan-level-0" for a level
+ * that no project level owns) has to take the level's canonical id, or the app
+ * ends up with two plan views for one level and a sheet names the one the
+ * canvas did not draw. Refuses an id that is already taken, and returns null
+ * for a view that is not there.
+ */
+export function rekeyView(oldId: string, newId: string): ViewDef | null {
+  if (oldId === newId) return getView(oldId);
+  const v = views.find((x) => x.id === oldId);
+  if (!v || views.some((x) => x.id === newId)) return null;
+  v.id = newId;
+  v.updatedAt = Date.now();
+  persist();
+  notify();
+  return v;
+}
+
 export function updateView(id: string, patch: Partial<ViewDef>): ViewDef | null {
   const v = views.find((x) => x.id === id);
   if (!v) return null;

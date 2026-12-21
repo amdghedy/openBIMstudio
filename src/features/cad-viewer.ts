@@ -4046,8 +4046,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         c.globalAlpha = entityAlpha;
       }
       if (!M.hatchDrawsLines(spacingPx) || hatchLineBudget <= 0) {
-        // Coarse level: the light tone is the hatch at this zoom, or for this
-        // render, once the shared line budget is spent.
+        // Two ends share this exit. Sub-pixel spacing: the tone above IS the
+        // hatch at this zoom, because at a fraction of a pixel the lines
+        // cannot be resolved. Frame budget spent: nothing is painted - a
+        // resolvable pattern drawn as tone is a fill the file does not
+        // contain, and a missing hatch reads as thin, a toned one as wrong.
         c.restore();
         return;
       }
