@@ -9149,6 +9149,20 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         if (bestI >= 0 && bestN > modelEnts.length * 1.25) startLayout = bestI;
       }
       activate(startLayout);
+      // view.w/h are whatever the last resize() saw. A drawing that opens before
+      // the workspace has laid out carries a zero or sliver viewport, and every
+      // framing decision below is then made on a viewport that is not there: the
+      // stored-view content test answers "nothing in view" on a file whose stored
+      // view provably holds geometry, and the open path moves a centre the file
+      // had already set (five opens in six, measured on rcp_mezz). Measure the
+      // canvas now so the decision is taken on the frame the user actually gets.
+      {
+        const rect = cv.getBoundingClientRect();
+        if (rect.width >= 2 && rect.height >= 2 &&
+            (Math.abs(rect.width - view.w) > 1 || Math.abs(rect.height - view.h) > 1)) {
+          view = { ...view, w: rect.width, h: rect.height };
+        }
+      }
       // Restore last view + layer visibility for this file name (same scene, off/frozen layers)
       let restored = restoreDrawingSession(file.name);
       // The file's saved rotation applies whenever we frame the drawing instead
@@ -9186,7 +9200,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         // inside the content bounds whenever the file also holds geometry near
         // the origin. Ask the view what it shows; if the answer is nothing, the
         // stored centre is not usable and the frame has to move onto the drawing.
-        const shown = sv ? M.viewShowsContent(sv, modelEnts) : null;
+        // A viewport that is still not laid out cannot answer this question at
+        // all: with no width or height the window is a point, so the answer is
+        // always zero and the centre would move for no reason. Only ask when
+        // there is a window to ask about.
+        const viewportReady = view.w >= 2 && view.h >= 2;
+        const shown = sv && viewportReady ? M.viewShowsContent(sv, modelEnts) : null;
         const svShowsNothing = !!shown && shown.shown === 0;
         // An empty centre does not make the stored zoom wrong: the native app
         // opens his file at the stored 1,472 ft height, centred on the corridor
@@ -9209,14 +9228,14 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           draw();
           restored = true;
           logCmd(
-            `The view saved in the drawing looks at empty space (${shown!.shown} of ${shown!.total} objects in view) — kept its saved zoom of ${Math.round(doc.savedView!.height)} ft and centred it on the drawing, the way the native app opens it. ZOOM EXTENTS frames the whole drawing.`,
+            `The view saved in the drawing looks at empty space (${shown!.shown} of ${shown!.total} objects in a ${Math.round(view.w)}×${Math.round(view.h)} view) — kept its saved zoom of ${Math.round(doc.savedView!.height)} ft and centred it on the drawing, the way the native app opens it. ZOOM EXTENTS frames the whole drawing.`,
           );
         } else if (sv && svShowsNothing) {
           const what = keptCoverage > 3
             ? "would leave the drawing a speck"
             : `would show only ${(keptCoverage * 100).toFixed(1)}% of the drawing`;
           logCmd(
-            `The view saved in the drawing looks at empty space (${shown!.shown} of ${shown!.total} objects in view) and its saved zoom ${what} — fitted the drawing instead.`,
+            `The view saved in the drawing looks at empty space (${shown!.shown} of ${shown!.total} objects in a ${Math.round(view.w)}×${Math.round(view.h)} view) and its saved zoom ${what} — fitted the drawing instead.`,
           );
         }
         if (sv && !svShowsNothing) {
