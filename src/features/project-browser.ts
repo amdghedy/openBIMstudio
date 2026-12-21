@@ -163,7 +163,10 @@ function buildTree(): BrowserNode[] {
   return buildProjectBrowserTree({
     links,
     savedViews: listSavedViews().map((v) => ({ id: v.id, name: v.name })),
-    sheets: listSheets().map((s) => ({ id: s.id, number: s.number, name: s.name })),
+    sheets: listSheets().map((s) => ({
+      id: s.id, number: s.number,
+      name: s.placeholder ? `${s.name} [Placeholder]` : s.name,
+    })),
     materials: mats,
     families,
     groups,
@@ -575,8 +578,20 @@ async function runMenuAction(node: BrowserNode, action: ProjectBrowserMenuAction
       case "duplicate": {
         switch (node.kind) {
           case "sheet": {
+            const srcSheet = listSheets().find(
+              (s) => s.id === String(node.meta?.sheetId ?? ""),
+            );
+            const dropped = (srcSheet?.viewports ?? [])
+              .filter((v) => v.viewType !== "legend" && v.viewType !== "schedule").length;
             const copy = duplicateSheet(String(node.meta?.sheetId ?? ""));
-            if (copy) notifyBrowser(`Duplicated sheet as "${copy.number} — ${copy.name}".`);
+            if (copy) {
+              notifyBrowser(
+                `Duplicated sheet as "${copy.number} — ${copy.name}".`
+                + (dropped
+                  ? ` ${dropped} view viewport(s) were not copied — a view sits on one sheet only; legends/schedules were kept.`
+                  : ""),
+              );
+            }
             break;
           }
           case "view-def": {

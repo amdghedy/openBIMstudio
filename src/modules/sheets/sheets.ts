@@ -4,11 +4,23 @@
  * Places plan views, 3D views and schedules onto titleblocked sheets.
  * Designed to compete with BIM sheets / Bentley drawing production.
  */
-import type { SheetDef, SheetViewport, TitleblockDef } from "../projects/types";
+import type {
+  SheetDef, SheetListDef, SheetViewport, TitleblockDef, ViewportTypeDef,
+} from "../projects/types";
 import { paperSizeMm, normalizePaperId } from "../../core/paper-sizes";
 import { region } from "../../core/region";
 import { notifyModuleStateChanged } from "../projects/module-state";
-export type { SheetDef, SheetViewport, TitleblockDef };
+import {
+  VIEWPORT_TYPE_SEEDS, isViewportBorderStyle, isViewportTitleStyle,
+  normalizeViewportRotation, viewportViewCanRepeat,
+} from "./viewport-types";
+import {
+  cloneSheetListDef, defaultSheetListDef, normalizeSheetListDef,
+  DEFAULT_SHEET_LIST_ID,
+} from "./sheet-list";
+export type {
+  SheetDef, SheetListDef, SheetViewport, TitleblockDef, ViewportTypeDef,
+};
 
 const uid = () =>
   (crypto as any).randomUUID?.() ?? `sh-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -16,6 +28,8 @@ const uid = () =>
 
 let sheets: SheetDef[] = [];
 let titleblocks: TitleblockDef[] = [];
+let viewportTypes: ViewportTypeDef[] = [];
+let sheetLists: SheetListDef[] = [];
 const listeners = new Set<() => void>();
 
 /**
@@ -27,7 +41,9 @@ const STORAGE_KEY = "obs.sheets.v1";
 
 function persist(): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ sheets, titleblocks }));
+    localStorage.setItem(
+      STORAGE_KEY, JSON.stringify({ sheets, titleblocks, viewportTypes, sheetLists }),
+    );
   } catch {
     /* storage full / unavailable — the ProjectDoc save path still covers it */
   }
@@ -51,30 +67,119 @@ export function bootSheetsStore(): void {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      ensureDefaultTitleblock();
+      ensureTitleblockLibrary();
+      ensureViewportTypeLibrary();
+      ensureSheetListLibrary();
       return;
     }
-    const parsed = JSON.parse(raw) as { sheets?: SheetDef[]; titleblocks?: TitleblockDef[] };
-    if (Array.isArray(parsed.sheets)) sheets = parsed.sheets.map((s) => ({ ...s }));
-    if (Array.isArray(parsed.titleblocks)) titleblocks = parsed.titleblocks.map((t) => ({ ...t }));
-    if (!titleblocks.length) ensureDefaultTitleblock();
+    const parsed = JSON.parse(raw) as {
+      sheets?: SheetDef[]; titleblocks?: TitleblockDef[];
+      viewportTypes?: ViewportTypeDef[]; sheetLists?: SheetListDef[];
+    };
+    if (Array.isArray(parsed.sheets)) sheets = parsed.sheets.map((s) => cloneSheet(s));
+    if (Array.isArray(parsed.titleblocks)) titleblocks = parsed.titleblocks.map((t) => cloneTitleblock(t));
+    if (Array.isArray(parsed.viewportTypes)) {
+      viewportTypes = parsed.viewportTypes.map((t) => cloneViewportType(t));
+    }
+    if (Array.isArray(parsed.sheetLists)) {
+      sheetLists = parsed.sheetLists
+        .map((d) => normalizeSheetListDef(d))
+        .filter((d): d is SheetListDef => !!d);
+    }
+    dedupeSheetNumbersInPlace();
+    ensureTitleblockLibrary();
+    ensureViewportTypeLibrary();
+    ensureSheetListLibrary();
   } catch {
-    ensureDefaultTitleblock();
+    ensureTitleblockLibrary();
+    ensureViewportTypeLibrary();
+    ensureSheetListLibrary();
   }
 }
 
-/** Deep-copy a sheet (undo/redo snapshots). */
+/** Deep-copy a sheet (undo/redo snapshots, save/load). */
 export function cloneSheet(s: SheetDef): SheetDef {
   return {
     ...s,
-    viewports: s.viewports.map((v) => ({ ...v })),
+    viewports: (s.viewports ?? []).map((v) => ({ ...v })),
     annotations: (s.annotations ?? []).map((a) => ({ ...a })),
+    parameters: s.parameters ? { ...s.parameters } : undefined,
   };
 }
 
-/** Deep-copy a titleblock (undo/redo snapshots). */
+/** Deep-copy a titleblock (undo/redo snapshots, save/load). Logo is a string. */
 export function cloneTitleblock(t: TitleblockDef): TitleblockDef {
-  return { ...t, fields: t.fields.map((f) => ({ ...f })) };
+  return { ...t, fields: (t.fields ?? []).map((f) => ({ ...f })) };
+}
+
+/** Deep-copy a viewport type (save/load). */
+export function cloneViewportType(t: ViewportTypeDef): ViewportTypeDef {
+  return { ...t };
+}
+
+// ── Unique sheet numbering (Batch 6 Wave 1, audit 55) ─────────────────────
+//
+// Sheet numbers are unique across the whole set, placeholders included,
+// compared trimmed and case-insensitively ("a-101" collides with "A-101").
+// API contract, chosen so existing callers keep working:
+//   - validateSheetNumber() is the honest check UIs refuse with.
+//   - createSheet() never duplicates: an explicit number that is taken is
+//     auto-uniquified with a "-2"/"-3" suffix (callers expect a SheetDef,
+//     and a throw would break ribbon/browser creation paths).
+//   - updateSheetChecked() refuses a duplicate/blank renumber and reports
+//     why; updateSheet() delegates and simply does not apply a bad patch
+//     (returning false) instead of silently duplicating.
+
+export interface SheetNumberValidation { ok: boolean; error?: string }
+
+export function normalizeSheetNumber(number: string): string {
+  return String(number ?? "").trim().toLowerCase();
+}
+
+export function validateSheetNumber(
+  number: string,
+  excludeSheetId?: string,
+): SheetNumberValidation {
+  const trimmed = String(number ?? "").trim();
+  if (!trimmed) return { ok: false, error: "Sheet number cannot be blank." };
+  const clash = sheets.find(
+    (s) => s.id !== excludeSheetId
+      && normalizeSheetNumber(s.number) === normalizeSheetNumber(trimmed),
+  );
+  if (clash) {
+    return {
+      ok: false,
+      error: `Sheet number "${trimmed}" is already used by "${clash.number} — ${clash.name}".`,
+    };
+  }
+  return { ok: true };
+}
+
+/** `desired` when free, else desired-2, desired-3, … (never a duplicate). */
+export function uniqueSheetNumber(desired: string, excludeSheetId?: string): string {
+  const base = String(desired ?? "").trim() || nextSheetNumber();
+  if (validateSheetNumber(base, excludeSheetId).ok) return base;
+  for (let i = 2; ; i++) {
+    const candidate = `${base}-${i}`;
+    if (validateSheetNumber(candidate, excludeSheetId).ok) return candidate;
+  }
+}
+
+/**
+ * Repair legacy duplicates on load: the first sheet keeps its number,
+ * later duplicates are suffixed. Existing data is never dropped.
+ */
+function dedupeSheetNumbersInPlace(): void {
+  const seen = new Set<string>();
+  for (const s of sheets) {
+    const key = normalizeSheetNumber(s.number);
+    if (!key || seen.has(key)) {
+      // uniqueSheetNumber checks against the live list, which still holds
+      // the duplicates not yet repaired — exclude this sheet itself.
+      s.number = uniqueSheetNumber(s.number?.trim() || "A-001", s.id);
+    }
+    seen.add(normalizeSheetNumber(s.number));
+  }
 }
 
 export function onSheetsChange(fn: () => void) {
@@ -90,32 +195,103 @@ export function getSheet(id: string): SheetDef | undefined {
   return sheets.find((s) => s.id === id);
 }
 
-export function createSheet(opts?: Partial<Pick<SheetDef, "number" | "name" | "size" | "orientation">>): SheetDef {
+export function createSheet(
+  opts?: Partial<Pick<SheetDef, "number" | "name" | "size" | "orientation" | "placeholder" | "parameters" | "titleblockId">>,
+): SheetDef {
   const n = sheets.length + 1;
   const sheet: SheetDef = {
     id: uid(),
-    number: opts?.number ?? `A-${String(n).padStart(3, "0")}`,
+    // Explicit numbers are honoured when free and auto-uniquified when
+    // taken (see the numbering contract above); no number = next free.
+    number: opts?.number?.trim() ? uniqueSheetNumber(opts.number) : nextSheetNumber(),
     name: opts?.name ?? `Sheet ${n}`,
     size: opts?.size ?? defaultSheetSize(),
     orientation: opts?.orientation ?? "landscape",
+    placeholder: opts?.placeholder || undefined,
+    parameters: opts?.parameters ? { ...opts.parameters } : undefined,
     viewports: [],
     annotations: [],
     createdAt: Date.now(),
     updatedAt: Date.now(),
   };
-  // Attach default titleblock if available
-  const tb = titleblocks[0];
+  // Attach the requested titleblock, else the library's first type.
+  const tb = (opts?.titleblockId && getTitleblock(opts.titleblockId)) || titleblocks[0];
   if (tb) sheet.titleblockId = tb.id;
   sheets.push(sheet);
   notify();
   return sheet;
 }
 
-export function updateSheet(id: string, patch: Partial<SheetDef>) {
+/** Create a placeholder sheet: reserves number/name, no viewports required. */
+export function createPlaceholderSheet(
+  opts?: Partial<Pick<SheetDef, "number" | "name" | "size" | "orientation" | "parameters" | "titleblockId">>,
+): SheetDef {
+  return createSheet({ ...opts, placeholder: true });
+}
+
+export interface UpdateSheetResult { ok: boolean; error?: string; sheet?: SheetDef }
+
+/**
+ * Checked sheet update: refuses a blank/duplicate renumber or an unknown
+ * titleblock instead of applying it. UIs surface `error` and keep editing.
+ */
+export function updateSheetChecked(id: string, patch: Partial<SheetDef>): UpdateSheetResult {
   const s = sheets.find((x) => x.id === id);
-  if (!s) return;
-  Object.assign(s, patch, { updatedAt: Date.now() });
+  if (!s) return { ok: false, error: "Sheet not found." };
+  const next: Partial<SheetDef> = { ...patch };
+  if (next.number !== undefined) {
+    const v = validateSheetNumber(next.number, id);
+    if (!v.ok) return { ok: false, error: v.error };
+    next.number = next.number.trim();
+  }
+  if (next.titleblockId !== undefined && next.titleblockId
+      && !titleblocks.some((t) => t.id === next.titleblockId)) {
+    return { ok: false, error: "That titleblock no longer exists." };
+  }
+  if (next.parameters) next.parameters = { ...next.parameters };
+  if (next.viewports) next.viewports = next.viewports.map((v) => ({ ...v }));
+  if (next.annotations) next.annotations = next.annotations.map((a) => ({ ...a }));
+  Object.assign(s, next, { updatedAt: Date.now() });
   notify();
+  return { ok: true, sheet: s };
+}
+
+/**
+ * Legacy update: delegates to the checked path. A duplicate/blank
+ * renumber is NOT applied (returns false) rather than silently creating
+ * two sheets with one number.
+ */
+export function updateSheet(id: string, patch: Partial<SheetDef>): boolean {
+  return updateSheetChecked(id, patch).ok;
+}
+
+/** Convert a sheet to/from placeholder (clearing the flag makes it real). */
+export function setSheetPlaceholder(id: string, placeholder: boolean): boolean {
+  return updateSheetChecked(id, { placeholder: placeholder || undefined }).ok;
+}
+
+/**
+ * Merge per-sheet parameters (drawnBy/checkedBy/approvedBy/date/
+ * discipline/status/custom). Blank values delete the key so titleblock
+ * bindings fall back cleanly. `merge=false` replaces the whole record.
+ */
+export function updateSheetParameters(
+  id: string,
+  parameters: Record<string, string>,
+  merge = true,
+): boolean {
+  const s = sheets.find((x) => x.id === id);
+  if (!s) return false;
+  const next: Record<string, string> = merge ? { ...(s.parameters ?? {}) } : {};
+  for (const [k, v] of Object.entries(parameters)) {
+    const value = String(v ?? "").trim();
+    if (value) next[k] = value;
+    else delete next[k];
+  }
+  s.parameters = Object.keys(next).length ? next : undefined;
+  s.updatedAt = Date.now();
+  notify();
+  return true;
 }
 
 export function deleteSheet(id: string) {
@@ -125,9 +301,12 @@ export function deleteSheet(id: string) {
 
 /**
  * Duplicate a sheet (G11 Project Browser menu): the copy keeps the
- * viewports and annotations with fresh ids, a new id of its own, and the
- * next free sheet number — the source number is never reused, so the
- * sorted sheet list stays unambiguous.
+ * annotations and the repeatable viewports (legends/schedules) with fresh
+ * ids, a new id of its own, and the next free sheet number — the source
+ * number is never reused, so the sorted sheet list stays unambiguous.
+ * Model-view viewports are NOT copied (Batch 6 Wave 2): a view sits on
+ * exactly one sheet, so copying them would silently break that rule the
+ * way Revit's duplicate-sheet refuses to. Callers tell the user.
  */
 export function duplicateSheet(id: string): SheetDef | null {
   const src = sheets.find((s) => s.id === id);
@@ -136,7 +315,9 @@ export function duplicateSheet(id: string): SheetDef | null {
   copy.id = uid();
   copy.name = `${src.name} (copy)`;
   copy.number = nextSheetNumber();
-  copy.viewports = copy.viewports.map((v) => ({ ...v, id: uid() }));
+  copy.viewports = copy.viewports
+    .filter((v) => viewportViewCanRepeat(v.viewType))
+    .map((v) => ({ ...v, id: uid() }));
   copy.annotations = (copy.annotations ?? []).map((a) => ({ ...a, id: uid() }));
   copy.createdAt = Date.now();
   copy.updatedAt = Date.now();
@@ -154,19 +335,82 @@ function nextSheetNumber(): string {
   return `A-${String(max + 1).padStart(3, "0")}`;
 }
 
+export interface ViewPlacement {
+  sheet: SheetDef;
+  viewport: SheetViewport;
+}
+
+/** Where a view already sits, if anywhere (first placement found). */
+export function findViewPlacement(viewId: string): ViewPlacement | null {
+  for (const sheet of sheets) {
+    const viewport = sheet.viewports.find((v) => v.viewId === viewId);
+    if (viewport) return { sheet, viewport };
+  }
+  return null;
+}
+
+/**
+ * Legacy duplicate placements (Batch 6 Wave 2): model views that sit on
+ * more than one sheet because they were placed before the guard existed.
+ * They are reported, never silently deleted — removing a printed viewport
+ * is the user's call.
+ */
+export function duplicateViewPlacements(): Array<{
+  viewId: string;
+  placements: Array<{ sheetId: string; sheetNumber: string; detailNumber?: number }>;
+}> {
+  const byView = new Map<string, Array<{ sheetId: string; sheetNumber: string; detailNumber?: number }>>();
+  for (const sheet of sheets) {
+    for (const vp of sheet.viewports) {
+      if (viewportViewCanRepeat(vp.viewType)) continue;
+      const list = byView.get(vp.viewId) ?? [];
+      list.push({ sheetId: sheet.id, sheetNumber: sheet.number, detailNumber: vp.detailNumber });
+      byView.set(vp.viewId, list);
+    }
+  }
+  return [...byView.entries()]
+    .filter(([, placements]) => placements.length > 1)
+    .map(([viewId, placements]) => ({ viewId, placements }));
+}
+
+/** Human refusal for a duplicate placement, naming the existing sheet/detail. */
+export function duplicatePlacementMessage(viewName: string, viewId: string): string {
+  const existing = findViewPlacement(viewId);
+  if (!existing) return `"${viewName}" is already placed on a sheet.`;
+  const where = existing.viewport.detailNumber
+    ? ` as detail ${existing.viewport.detailNumber}` : "";
+  return `"${viewName}" is already on ${existing.sheet.number} ${existing.sheet.name}${where}. `
+    + "A view can be placed on one sheet only — remove that viewport first, "
+    + "or duplicate the view. Legends and schedules may repeat.";
+}
+
+/**
+ * Place a viewport. Returns null (placing nothing) when the sheet is
+ * missing OR when a non-repeatable view already sits on any sheet
+ * (Batch 6 Wave 2, audit 58 — the Revit one-sheet rule, enforced at the
+ * store so no caller can stack a second copy). Callers surface
+ * duplicatePlacementMessage() when they get null for a known view.
+ */
 export function addViewport(sheetId: string, vp: Omit<SheetViewport, "id">): SheetViewport | null {
   const s = sheets.find((x) => x.id === sheetId);
   if (!s) return null;
+  if (!viewportViewCanRepeat(vp.viewType) && findViewPlacement(vp.viewId)) return null;
+  ensureViewportTypeLibrary();
   const viewport: SheetViewport = { ...vp, id: uid() };
+  if (!viewport.viewportTypeId || !getViewportType(viewport.viewportTypeId)) {
+    viewport.viewportTypeId = defaultViewportType()?.id;
+  }
+  viewport.rotation = normalizeViewportRotation(viewport.rotation) || undefined;
   // Detail numbering (Batch 3 Wave 1): every viewport placed through
   // here takes the next free detail number on its sheet, unless the
-  // caller pinned one. Numbers are never reused while a viewport
+  // caller pinned a free one. Numbers are never reused while a viewport
   // holding one stays on the sheet, so a callout's "N / SHEETNO"
   // cannot silently retarget to a different view.
-  if (typeof viewport.detailNumber !== "number" || !(viewport.detailNumber > 0)) {
-    const used = new Set(
-      s.viewports.map((v) => v.detailNumber).filter((n): n is number => typeof n === "number" && n > 0),
-    );
+  const used = new Set(
+    s.viewports.map((v) => v.detailNumber).filter((n): n is number => typeof n === "number" && n > 0),
+  );
+  if (typeof viewport.detailNumber !== "number" || !(viewport.detailNumber > 0)
+      || used.has(viewport.detailNumber)) {
     let n = 1;
     while (used.has(n)) n++;
     viewport.detailNumber = n;
@@ -196,12 +440,334 @@ export function getTitleblock(id: string | undefined): TitleblockDef | undefined
 export function updateTitleblock(id: string, patch: Partial<TitleblockDef>): TitleblockDef | null {
   const t = titleblocks.find((x) => x.id === id);
   if (!t) return null;
-  Object.assign(t, patch);
+  Object.assign(t, patch, patch.fields ? { fields: patch.fields.map((f) => ({ ...f })) } : {});
   for (const s of sheets) {
     if (s.titleblockId === id) s.updatedAt = Date.now();
   }
   notify();
   return t;
+}
+
+
+// ── Titleblock types (Batch 6 Wave 1, audit 53) ───────────────────────────
+
+export interface CreateTitleblockOptions {
+  name?: string;
+  family?: string;
+  layout?: TitleblockDef["layout"];
+  size?: TitleblockDef["size"];
+  fields?: TitleblockDef["fields"];
+  logoDataUrl?: string;
+  logoName?: string;
+  /** Clone fields/logo/family/layout/size from this type, then apply opts. */
+  cloneFromId?: string;
+}
+
+/** Create a titleblock type (seeded fields, or a clone of an existing type). */
+export function createTitleblock(opts: CreateTitleblockOptions = {}): TitleblockDef {
+  const src = opts.cloneFromId ? getTitleblock(opts.cloneFromId) : undefined;
+  const base = src ? cloneTitleblock(src) : undefined;
+  const tb: TitleblockDef = {
+    id: uid(),
+    name: opts.name?.trim() || (base ? `${base.name} (copy)` : "New Titleblock"),
+    family: opts.family ?? base?.family ?? "Standard",
+    layout: opts.layout ?? base?.layout ?? "bottom-band",
+    size: opts.size ?? base?.size ?? defaultSheetSize(),
+    fields: (opts.fields ?? base?.fields ?? standardTitleblockFields()).map((f) => ({ ...f })),
+    logoDataUrl: opts.logoDataUrl ?? base?.logoDataUrl,
+    logoName: opts.logoName ?? base?.logoName,
+  };
+  titleblocks.push(tb);
+  notify();
+  return tb;
+}
+
+export function duplicateTitleblock(id: string, name?: string): TitleblockDef | null {
+  if (!getTitleblock(id)) return null;
+  return createTitleblock({ cloneFromId: id, name });
+}
+
+export interface DeleteTitleblockResult { ok: boolean; error?: string }
+
+/**
+ * Delete a titleblock type. Refuses (honestly, with the reason) when a
+ * sheet still uses it or it is the last type in the library — sheets are
+ * never left pointing at a deleted block.
+ */
+export function deleteTitleblock(id: string): DeleteTitleblockResult {
+  const tb = getTitleblock(id);
+  if (!tb) return { ok: false, error: "Titleblock not found." };
+  const users = sheets.filter((s) => s.titleblockId === id);
+  if (users.length) {
+    return {
+      ok: false,
+      error: `"${tb.name}" is used by ${users.length} sheet(s) (${users.map((s) => s.number).join(", ")}). Assign another titleblock first.`,
+    };
+  }
+  if (titleblocks.length <= 1) {
+    return { ok: false, error: "Cannot delete the last titleblock type." };
+  }
+  titleblocks = titleblocks.filter((t) => t.id !== id);
+  notify();
+  return { ok: true };
+}
+
+/** Assign a titleblock type to one sheet (null clears the assignment). */
+export function assignTitleblock(
+  sheetId: string,
+  titleblockId: string | null,
+): { ok: boolean; error?: string } {
+  const r = updateSheetChecked(sheetId, { titleblockId: titleblockId ?? undefined });
+  return { ok: r.ok, error: r.error };
+}
+
+// ── Viewport types (Batch 6 Wave 2, audit 56) ─────────────────────────────
+
+/**
+ * Seed Standard / No Title / Presentation when the library is empty (a
+ * project saved before types existed). Seeding only into an empty library
+ * means a type the user deleted stays deleted; the last type cannot be
+ * deleted, so the library never empties under existing viewports.
+ */
+export function ensureViewportTypeLibrary(): ViewportTypeDef[] {
+  if (!viewportTypes.length) {
+    viewportTypes = VIEWPORT_TYPE_SEEDS.map((t) => ({ ...t }));
+    notify();
+  }
+  return viewportTypes.slice();
+}
+
+export function listViewportTypes(): ViewportTypeDef[] {
+  ensureViewportTypeLibrary();
+  return viewportTypes.slice();
+}
+
+export function getViewportType(id: string | undefined): ViewportTypeDef | undefined {
+  return viewportTypes.find((t) => t.id === id);
+}
+
+/** The type new viewports take: Standard when present, else the first. */
+export function defaultViewportType(): ViewportTypeDef | undefined {
+  ensureViewportTypeLibrary();
+  return viewportTypes.find((t) => t.id === VIEWPORT_TYPE_SEEDS[0].id) ?? viewportTypes[0];
+}
+
+export interface CreateViewportTypeOptions {
+  name?: string;
+  titleStyle?: ViewportTypeDef["titleStyle"];
+  showScaleBar?: boolean;
+  borderStyle?: ViewportTypeDef["borderStyle"];
+  fitMode?: ViewportTypeDef["fitMode"];
+  /** Clone style fields from this type, then apply opts. */
+  cloneFromId?: string;
+}
+
+export function createViewportType(opts: CreateViewportTypeOptions = {}): ViewportTypeDef {
+  ensureViewportTypeLibrary();
+  const src = opts.cloneFromId ? getViewportType(opts.cloneFromId) : undefined;
+  const type: ViewportTypeDef = {
+    id: uid(),
+    name: opts.name?.trim() || (src ? `${src.name} (copy)` : "New Viewport Type"),
+    titleStyle: isViewportTitleStyle(opts.titleStyle)
+      ? opts.titleStyle : src?.titleStyle ?? "standard",
+    showScaleBar: typeof opts.showScaleBar === "boolean"
+      ? opts.showScaleBar : src?.showScaleBar ?? true,
+    borderStyle: isViewportBorderStyle(opts.borderStyle)
+      ? opts.borderStyle : src?.borderStyle ?? "solid",
+    fitMode: opts.fitMode ?? src?.fitMode,
+  };
+  viewportTypes.push(type);
+  notify();
+  return type;
+}
+
+export function duplicateViewportType(id: string, name?: string): ViewportTypeDef | null {
+  if (!getViewportType(id)) return null;
+  return createViewportType({ cloneFromId: id, name });
+}
+
+export interface UpdateViewportTypeResult { ok: boolean; error?: string; type?: ViewportTypeDef }
+
+/** Rename/edit a type; every viewport on it restyles (overrides retained). */
+export function updateViewportType(
+  id: string, patch: Partial<Omit<ViewportTypeDef, "id">>,
+): UpdateViewportTypeResult {
+  const type = getViewportType(id);
+  if (!type) return { ok: false, error: "Viewport type not found." };
+  const next: Partial<Omit<ViewportTypeDef, "id">> = { ...patch };
+  if (next.name !== undefined) {
+    if (!next.name.trim()) return { ok: false, error: "Viewport type name cannot be blank." };
+    next.name = next.name.trim();
+  }
+  if (next.titleStyle !== undefined && !isViewportTitleStyle(next.titleStyle)) {
+    return { ok: false, error: "Unknown title style." };
+  }
+  if (next.borderStyle !== undefined && !isViewportBorderStyle(next.borderStyle)) {
+    return { ok: false, error: "Unknown border style." };
+  }
+  Object.assign(type, next);
+  for (const s of sheets) {
+    if (s.viewports.some((v) => v.viewportTypeId === id)) s.updatedAt = Date.now();
+  }
+  notify();
+  return { ok: true, type };
+}
+
+export interface DeleteViewportTypeResult { ok: boolean; error?: string }
+
+/**
+ * Delete a viewport type. Refuses while any viewport uses it (naming the
+ * sheets) or when it is the last type — viewports are never left pointing
+ * at a deleted type.
+ */
+export function deleteViewportType(id: string): DeleteViewportTypeResult {
+  const type = getViewportType(id);
+  if (!type) return { ok: false, error: "Viewport type not found." };
+  const users = sheets.filter((s) => s.viewports.some((v) => v.viewportTypeId === id));
+  if (users.length) {
+    return {
+      ok: false,
+      error: `"${type.name}" is used by viewport(s) on ${users.map((s) => s.number).join(", ")}. `
+        + "Assign another type first.",
+    };
+  }
+  if (viewportTypes.length <= 1) {
+    return { ok: false, error: "Cannot delete the last viewport type." };
+  }
+  viewportTypes = viewportTypes.filter((t) => t.id !== id);
+  notify();
+  return { ok: true };
+}
+
+/**
+ * Assign a type to one viewport. The type's fitMode (when set) applies to
+ * the viewport; per-viewport title/bar/border overrides are retained and
+ * keep winning over the type (resolveViewportStyle).
+ */
+export function assignViewportType(
+  sheetId: string, viewportId: string, typeId: string | null,
+): { ok: boolean; error?: string } {
+  const type = typeId ? getViewportType(typeId) : undefined;
+  if (typeId && !type) return { ok: false, error: "That viewport type no longer exists." };
+  const patch: Partial<SheetViewport> = { viewportTypeId: typeId ?? undefined };
+  if (type?.fitMode) patch.fitMode = type.fitMode;
+  return updateViewportChecked(sheetId, viewportId, patch);
+}
+
+// ── Sheet Lists (Batch 6 Wave 3, audit 59) ────────────────────────────────
+//
+// Saved list definitions live beside viewport types: session mirror +
+// ProjectDoc.sheetLists. The Default Sheet List seeds an empty library
+// (a project saved before lists existed); the last list cannot be
+// deleted, and a list placed on a sheet cannot be deleted under its
+// table — placed tables render the definition live by id.
+
+export function ensureSheetListLibrary(): SheetListDef[] {
+  if (!sheetLists.length) {
+    sheetLists = [defaultSheetListDef()];
+    notify();
+  }
+  return sheetLists.map((d) => cloneSheetListDef(d));
+}
+
+export function listSheetLists(): SheetListDef[] {
+  ensureSheetListLibrary();
+  return sheetLists.map((d) => cloneSheetListDef(d));
+}
+
+export function getSheetList(id: string | undefined): SheetListDef | undefined {
+  const def = sheetLists.find((d) => d.id === id);
+  return def ? cloneSheetListDef(def) : undefined;
+}
+
+/** The list the sheet index / Place button uses by default. */
+export function defaultSheetList(): SheetListDef {
+  ensureSheetListLibrary();
+  const def = sheetLists.find((d) => d.id === DEFAULT_SHEET_LIST_ID)
+    ?? sheetLists[0];
+  return cloneSheetListDef(def);
+}
+
+export interface CreateSheetListOptions {
+  name?: string;
+  /** Clone fields/filter/sort/grouping from this list, then apply opts. */
+  cloneFromId?: string;
+  fields?: SheetListDef["fields"];
+  filter?: SheetListDef["filter"];
+  sort?: SheetListDef["sort"];
+  groupBy?: SheetListDef["groupBy"];
+}
+
+export function createSheetList(opts: CreateSheetListOptions = {}): SheetListDef {
+  ensureSheetListLibrary();
+  const src = opts.cloneFromId
+    ? sheetLists.find((d) => d.id === opts.cloneFromId) : undefined;
+  const base = src ? cloneSheetListDef(src) : defaultSheetListDef();
+  const def = normalizeSheetListDef({
+    ...base,
+    id: uid(),
+    name: opts.name?.trim()
+      || (src ? `${base.name} (copy)` : "New Sheet List"),
+    fields: opts.fields ?? base.fields,
+    filter: opts.filter ?? base.filter,
+    sort: opts.sort ?? base.sort,
+    groupBy: opts.groupBy ?? base.groupBy,
+  }) ?? { ...base, id: uid() };
+  sheetLists.push(def);
+  notify();
+  return cloneSheetListDef(def);
+}
+
+export function duplicateSheetList(id: string, name?: string): SheetListDef | null {
+  if (!sheetLists.some((d) => d.id === id)) return null;
+  return createSheetList({ cloneFromId: id, name });
+}
+
+export interface UpdateSheetListResult {
+  ok: boolean; error?: string; def?: SheetListDef;
+}
+
+/** Checked list patch: blank name / empty field set refused whole. */
+export function updateSheetListChecked(
+  id: string, patch: Partial<Omit<SheetListDef, "id">>,
+): UpdateSheetListResult {
+  const def = sheetLists.find((d) => d.id === id);
+  if (!def) return { ok: false, error: "Sheet list not found." };
+  if (patch.name !== undefined && !patch.name.trim()) {
+    return { ok: false, error: "Sheet list name cannot be blank." };
+  }
+  if (patch.fields !== undefined && !patch.fields.length) {
+    return { ok: false, error: "A sheet list needs at least one field." };
+  }
+  const next = normalizeSheetListDef({ ...cloneSheetListDef(def), ...patch, id });
+  if (!next) return { ok: false, error: "That sheet list definition is invalid." };
+  Object.assign(def, next);
+  notify();
+  return { ok: true, def: cloneSheetListDef(def) };
+}
+
+export function deleteSheetList(
+  id: string,
+): { ok: boolean; error?: string } {
+  const def = sheetLists.find((d) => d.id === id);
+  if (!def) return { ok: false, error: "Sheet list not found." };
+  const placed = sheets.filter((s) =>
+    (s.annotations ?? []).some(
+      (a) => a.kind === "sheet-list" && a.listId === id,
+    ));
+  if (placed.length) {
+    return {
+      ok: false,
+      error: `"${def.name}" is placed on ${placed.map((s) => s.number).join(", ")}. `
+        + "Remove the placed table first.",
+    };
+  }
+  if (sheetLists.length <= 1) {
+    return { ok: false, error: "Cannot delete the last sheet list." };
+  }
+  sheetLists = sheetLists.filter((d) => d.id !== id);
+  notify();
+  return { ok: true };
 }
 
 // ── Sheet-level annotations (SheetDef.annotations: text placed on the sheet,
@@ -213,6 +779,10 @@ export interface SheetAnnotation {
   text: string;
   x: number;
   y: number;
+  /** kind "sheet-list": the SheetListDef rendered live (Wave 3). */
+  listId?: string;
+  /** kind "sheet-list": table width in sheet mm. */
+  width?: number;
 }
 
 export interface SheetAnnotationInput {
@@ -220,6 +790,8 @@ export interface SheetAnnotationInput {
   text: string;
   x: number;
   y: number;
+  listId?: string;
+  width?: number;
 }
 
 export function addSheetAnnotation(sheetId: string, input: SheetAnnotationInput): SheetAnnotation | null {
@@ -231,6 +803,8 @@ export function addSheetAnnotation(sheetId: string, input: SheetAnnotationInput)
     text: input.text,
     x: input.x,
     y: input.y,
+    ...(input.listId ? { listId: input.listId } : {}),
+    ...(input.width ? { width: input.width } : {}),
   };
   s.annotations = [...(s.annotations ?? []), ann];
   s.updatedAt = Date.now();
@@ -238,25 +812,75 @@ export function addSheetAnnotation(sheetId: string, input: SheetAnnotationInput)
   return ann;
 }
 
-/** Patch one viewport on a sheet (position, size, scale, fit mode). Returns false when either is missing. */
+/** Detail numbers are unique on a sheet (callouts read "N / SHEETNO"). */
+export function validateDetailNumber(
+  sheetId: string, detailNumber: number, excludeViewportId?: string,
+): { ok: boolean; error?: string } {
+  if (!Number.isInteger(detailNumber) || detailNumber <= 0) {
+    return { ok: false, error: "Detail number must be a positive whole number." };
+  }
+  const s = sheets.find((x) => x.id === sheetId);
+  const clash = s?.viewports.find(
+    (v) => v.id !== excludeViewportId && v.detailNumber === detailNumber,
+  );
+  if (clash) {
+    return {
+      ok: false,
+      error: `Detail ${detailNumber} is already used on ${s!.number} by `
+        + `"${clash.title || clash.viewType}".`,
+    };
+  }
+  return { ok: true };
+}
+
+export interface UpdateViewportResult { ok: boolean; error?: string }
+
+/**
+ * Checked viewport patch: refuses a duplicate detail number or an unknown
+ * viewport type instead of applying it; rotation is normalised. UIs
+ * surface `error` and keep editing.
+ */
+export function updateViewportChecked(
+  sheetId: string,
+  viewportId: string,
+  patch: Partial<SheetViewport>,
+): UpdateViewportResult {
+  const s = sheets.find((x) => x.id === sheetId);
+  const vp = s?.viewports.find((v) => v.id === viewportId);
+  if (!s || !vp) return { ok: false, error: "Viewport not found." };
+  const next: Partial<SheetViewport> = { ...patch };
+  if (next.detailNumber !== undefined) {
+    const v = validateDetailNumber(sheetId, next.detailNumber, viewportId);
+    if (!v.ok) return { ok: false, error: v.error };
+  }
+  if (next.viewportTypeId !== undefined && next.viewportTypeId
+      && !getViewportType(next.viewportTypeId)) {
+    return { ok: false, error: "That viewport type no longer exists." };
+  }
+  if (next.rotation !== undefined) {
+    next.rotation = normalizeViewportRotation(next.rotation) || undefined;
+  }
+  Object.assign(vp, next);
+  s.updatedAt = Date.now();
+  notify();
+  return { ok: true };
+}
+
+/** Patch one viewport on a sheet (position, size, scale, fit mode). Returns false when either is missing or the patch is refused. */
 export function updateViewport(
   sheetId: string,
   viewportId: string,
   patch: Partial<SheetViewport>,
 ): boolean {
-  const s = sheets.find((x) => x.id === sheetId);
-  const vp = s?.viewports.find((v) => v.id === viewportId);
-  if (!s || !vp) return false;
-  Object.assign(vp, patch);
-  s.updatedAt = Date.now();
-  notify();
-  return true;
+  return updateViewportChecked(sheetId, viewportId, patch).ok;
 }
 
 export function updateSheetAnnotation(
   sheetId: string,
   annId: string,
-  patch: Partial<{ text: string; x: number; y: number }>,
+  patch: Partial<{
+    text: string; x: number; y: number; listId: string; width: number;
+  }>,
 ): boolean {
   const s = sheets.find((x) => x.id === sheetId);
   const ann = s?.annotations?.find((a) => a.id === annId);
@@ -276,26 +900,65 @@ export function removeSheetAnnotation(sheetId: string, annId: string): boolean {
   return true;
 }
 
+/** Seeded titleblock fields, bound to Project Info / per-sheet parameters. */
+export function standardTitleblockFields(): TitleblockDef["fields"] {
+  return [
+    { key: "project", label: "Project", value: "", source: "project.name" },
+    { key: "project_number", label: "Project No.", value: "", source: "project.number" },
+    { key: "client", label: "Client", value: "", source: "project.client" },
+    { key: "sheet_name", label: "Sheet Name", value: "" },
+    { key: "sheet_no", label: "Sheet No.", value: "" },
+    { key: "drawn_by", label: "Drawn", value: "", source: "sheet.parameter.drawnBy" },
+    { key: "checked_by", label: "Checked", value: "", source: "sheet.parameter.checkedBy" },
+    { key: "approved_by", label: "Approved", value: "", source: "sheet.parameter.approvedBy" },
+    { key: "discipline", label: "Discipline", value: "", source: "sheet.parameter.discipline" },
+    { key: "date", label: "Date", value: "", source: "sheet.parameter.date" },
+    { key: "scale", label: "Scale", value: "As noted", source: "scale" },
+    { key: "status", label: "Status", value: "", source: "sheet.parameter.status" },
+    { key: "rev", label: "Rev", value: "0", source: "revision.current" },
+  ];
+}
+
+const TITLEBLOCK_LIBRARY_SEEDS: Array<{
+  name: string; layout: NonNullable<TitleblockDef["layout"]>;
+}> = [
+  { name: "Standard A1 Titleblock", layout: "bottom-band" },
+  { name: "Right Strip Titleblock", layout: "right-strip" },
+  { name: "Compact Titleblock", layout: "compact" },
+];
+
+/**
+ * Seed the titleblock library (Batch 6 Wave 1): Standard bottom-band,
+ * Right Strip and Compact types. Missing variants are added unassigned —
+ * existing sheets keep whatever block they already use, so opening an old
+ * project never restyles its sheets. A variant counts as present when a
+ * type with its name, or a Standard-family type with its layout, exists.
+ */
+export function ensureTitleblockLibrary(): TitleblockDef[] {
+  let added = false;
+  for (const seed of TITLEBLOCK_LIBRARY_SEEDS) {
+    const present = titleblocks.some(
+      (t) => t.name === seed.name
+        || ((t.family ?? "Standard") === "Standard" && (t.layout ?? "bottom-band") === seed.layout),
+    );
+    if (present) continue;
+    titleblocks.push({
+      id: uid(),
+      name: seed.name,
+      family: "Standard",
+      layout: seed.layout,
+      size: "A1",
+      fields: standardTitleblockFields(),
+    });
+    added = true;
+  }
+  if (added) notify();
+  return titleblocks.slice();
+}
+
 export function ensureDefaultTitleblock(): TitleblockDef {
-  if (titleblocks.length) return titleblocks[0];
-  const tb: TitleblockDef = {
-    id: uid(),
-    name: "Standard A1 Titleblock",
-    size: "A1",
-    fields: [
-      { key: "project", label: "Project", value: "" },
-      { key: "sheet_name", label: "Sheet Name", value: "" },
-      { key: "sheet_no", label: "Sheet No.", value: "" },
-      { key: "drawn_by", label: "Drawn", value: "" },
-      { key: "checked_by", label: "Checked", value: "" },
-      { key: "date", label: "Date", value: new Date().toISOString().slice(0, 10) },
-      { key: "scale", label: "Scale", value: "As noted" },
-      { key: "rev", label: "Rev", value: "0" },
-    ],
-  };
-  titleblocks.push(tb);
-  notify();
-  return tb;
+  ensureTitleblockLibrary();
+  return titleblocks[0];
 }
 
 export function getSheetSizeMm(size: SheetDef["size"], orientation: SheetDef["orientation"]) {
@@ -323,10 +986,26 @@ export function setSheetPaper(id: string, size: SheetDef["size"], orientation?: 
 // real viewport scenes + titleblock fields + furniture). sheets.ts stays the
 // pure store — importing the composer here would create a module cycle.
 
-export function loadSheetsFromProject(list: SheetDef[] | undefined, tbs?: TitleblockDef[]) {
-  sheets = list ? list.map((s) => ({ ...s })) : [];
-  titleblocks = tbs ? tbs.map((t) => ({ ...t })) : [];
-  if (!titleblocks.length) ensureDefaultTitleblock();
+export function loadSheetsFromProject(
+  list: SheetDef[] | undefined, tbs?: TitleblockDef[],
+  vpts?: ViewportTypeDef[], lists?: SheetListDef[],
+) {
+  sheets = list ? list.map((s) => cloneSheet(s)) : [];
+  titleblocks = tbs ? tbs.map((t) => cloneTitleblock(t)) : [];
+  // Absent on projects saved before Batch 6 Wave 2: seeded below, and
+  // viewports without a type resolve to Standard behaviour.
+  viewportTypes = vpts ? vpts.map((t) => cloneViewportType(t)) : [];
+  // Absent on projects saved before Wave 3: the Default Sheet List
+  // seeds below; a placed table naming a missing list renders an
+  // honest placeholder, never stale rows.
+  sheetLists = lists
+    ? lists.map((d) => normalizeSheetListDef(d))
+      .filter((d): d is SheetListDef => !!d)
+    : [];
+  dedupeSheetNumbersInPlace();
+  ensureTitleblockLibrary();
+  ensureViewportTypeLibrary();
+  ensureSheetListLibrary();
   notify();
 }
 
@@ -334,7 +1013,10 @@ export function loadSheetsFromProject(list: SheetDef[] | undefined, tbs?: Titleb
 export function replaceSheet(id: string, snapshot: SheetDef): boolean {
   const i = sheets.findIndex((s) => s.id === id);
   if (i < 0) return false;
-  sheets[i] = cloneSheet(snapshot);
+  const copy = cloneSheet(snapshot);
+  // Undo must never resurrect a duplicate number another sheet now holds.
+  copy.number = uniqueSheetNumber(copy.number, id);
+  sheets[i] = copy;
   notify();
   return true;
 }
@@ -350,12 +1032,24 @@ export function replaceTitleblockSnapshot(id: string, snapshot: TitleblockDef): 
 
 /** Insert a previously deleted sheet snapshot (undo of deleteSheet). */
 export function insertSheet(snapshot: SheetDef): void {
-  sheets.push(cloneSheet(snapshot));
+  const copy = cloneSheet(snapshot);
+  copy.number = uniqueSheetNumber(copy.number, copy.id);
+  sheets.push(copy);
   notify();
 }
 
-export function getSheetsForSave(): { sheets: SheetDef[]; titleblocks: TitleblockDef[] } {
-  return { sheets: sheets.map((s) => ({ ...s })), titleblocks: titleblocks.map((t) => ({ ...t })) };
+export function getSheetsForSave(): {
+  sheets: SheetDef[]; titleblocks: TitleblockDef[];
+  viewportTypes: ViewportTypeDef[]; sheetLists: SheetListDef[];
+} {
+  ensureViewportTypeLibrary();
+  ensureSheetListLibrary();
+  return {
+    sheets: sheets.map((s) => cloneSheet(s)),
+    titleblocks: titleblocks.map((t) => cloneTitleblock(t)),
+    viewportTypes: viewportTypes.map((t) => cloneViewportType(t)),
+    sheetLists: sheetLists.map((d) => cloneSheetListDef(d)),
+  };
 }
 
 export function createDefaultSheetSet() {

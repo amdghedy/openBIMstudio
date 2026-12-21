@@ -31,10 +31,20 @@ export interface DrawingRegisterRow {
   paperSize: string;
   currentRevision: string;
   revisionDate: string;
+  /** Issue data of the governing revision (Batch 6 Wave 3). */
+  issuedTo: string;
+  issuedBy: string;
+  checkedBy: string;
+  approvedBy: string;
+  /** Per-sheet parameters (Wave 1), for Sheet List fields. */
+  drawnBy: string;
+  sheetCheckedBy: string;
   status: string;
   /** Does the sheet still match the revision that covers it? */
   currency: SheetCurrency;
   currencyLabel: string;
+  /** Placeholder sheet (Batch 6 Wave 1): listed, but not yet a real sheet. */
+  placeholder: boolean;
 }
 
 export function buildDrawingRegister(sheets: SheetDef[]): DrawingRegisterRow[] {
@@ -43,12 +53,18 @@ export function buildDrawingRegister(sheets: SheetDef[]): DrawingRegisterRow[] {
     const latestRev: RevisionRecord | undefined = revs[revs.length - 1];
     const cur = sheetCurrency(s);
 
-    let discipline = "Architectural";
-    if (s.number.startsWith("S-") || s.number.startsWith("ST-")) discipline = "Structural";
-    if (s.number.startsWith("M-") || s.number.startsWith("H-")) discipline = "Mechanical";
-    if (s.number.startsWith("E-")) discipline = "Electrical";
-    if (s.number.startsWith("P-")) discipline = "Plumbing";
-    if (s.number.startsWith("C-")) discipline = "Civil";
+    // The sheet's discipline parameter (Wave 1) wins; the number
+    // prefix is only an inference for sheets that never set one.
+    // (The old condition's operator precedence let an ST-/H- number
+    // override an explicit parameter.)
+    let discipline = s.parameters?.discipline || "Architectural";
+    if (!s.parameters?.discipline) {
+      if (s.number.startsWith("S-") || s.number.startsWith("ST-")) discipline = "Structural";
+      else if (s.number.startsWith("M-") || s.number.startsWith("H-")) discipline = "Mechanical";
+      else if (s.number.startsWith("E-")) discipline = "Electrical";
+      else if (s.number.startsWith("P-")) discipline = "Plumbing";
+      else if (s.number.startsWith("C-")) discipline = "Civil";
+    }
 
     const vps = s.viewports ?? [];
     const fitted = vps.filter((v) => (v.fitMode ?? "content") !== "scale").length;
@@ -65,7 +81,7 @@ export function buildDrawingRegister(sheets: SheetDef[]): DrawingRegisterRow[] {
     return {
       sheetId: s.id,
       sheetNumber: s.number,
-      sheetName: s.name,
+      sheetName: s.placeholder ? `${s.name} (Placeholder)` : s.name,
       discipline,
       scale,
       scaleCheck,
@@ -73,11 +89,27 @@ export function buildDrawingRegister(sheets: SheetDef[]): DrawingRegisterRow[] {
       paperSize: s.size,
       currentRevision: latestRev?.sequenceLabel || "-",
       revisionDate: latestRev?.date || "-",
-      status: latestRev?.status || "draft",
+      issuedTo: latestRev?.issuedTo || "",
+      issuedBy: latestRev?.issuedBy || "",
+      checkedBy: latestRev?.checkedBy || "",
+      approvedBy: latestRev?.approvedBy || "",
+      drawnBy: s.parameters?.drawnBy || "",
+      sheetCheckedBy: s.parameters?.checkedBy || "",
+      status: s.placeholder ? "placeholder" : s.parameters?.status || latestRev?.status || "draft",
       currency: cur.state,
       currencyLabel: sheetCurrencyLabel(cur.state),
+      placeholder: !!s.placeholder,
     };
   });
+}
+
+function csvCell(v: string): string {
+  return `"${String(v ?? "").replace(/"/g, '""')}"`;
+}
+
+function htmlEsc(v: string): string {
+  return String(v ?? "").replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" } as Record<string, string>)[c]);
 }
 
 export function registerToCSV(rows: DrawingRegisterRow[]): string {
@@ -90,21 +122,16 @@ export function registerToCSV(rows: DrawingRegisterRow[]): string {
     "Size",
     "Current Rev",
     "Date",
+    "Issued To",
+    "Issued By",
     "Status",
     "Revision Currency",
   ];
   const lines = rows.map((r) => [
-    `"${r.sheetNumber}"`,
-    `"${r.sheetName}"`,
-    `"${r.discipline}"`,
-    `"${r.scale}"`,
-    `"${r.scaleCheck}"`,
-    `"${r.paperSize}"`,
-    `"${r.currentRevision}"`,
-    `"${r.revisionDate}"`,
-    `"${r.status}"`,
-    `"${r.currencyLabel}"`,
-  ]);
+    r.sheetNumber, r.sheetName, r.discipline, r.scale, r.scaleCheck,
+    r.paperSize, r.currentRevision, r.revisionDate, r.issuedTo,
+    r.issuedBy, r.status, r.currencyLabel,
+  ].map(csvCell));
   return [headers.join(","), ...lines.map((l) => l.join(","))].join("\n");
 }
 
@@ -114,7 +141,7 @@ export function registerToHTML(rows: DrawingRegisterRow[], projectName: string =
 <html>
 <head>
   <meta charset="utf-8">
-  <title>Drawing Register — ${projectName}</title>
+  <title>Drawing Register — ${htmlEsc(projectName)}</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 30px; color: #0f172a; }
     h1 { font-size: 20px; border-bottom: 2px solid #0284c7; padding-bottom: 8px; }
@@ -136,7 +163,7 @@ export function registerToHTML(rows: DrawingRegisterRow[], projectName: string =
 </head>
 <body>
   <h1>Drawing Register &amp; Transmittal Index</h1>
-  <p>Project: <strong>${projectName}</strong> | Date: <strong>${new Date().toISOString().slice(0, 10)}</strong></p>
+  <p>Project: <strong>${htmlEsc(projectName)}</strong> | Date: <strong>${new Date().toISOString().slice(0, 10)}</strong></p>
   ${
     outstanding
       ? `<div class="warn"><strong>${outstanding} of ${rows.length} sheet(s) are not at a recorded revision.</strong> Those sheets changed since their last revision was recorded, or were never stamped. Do not issue this transmittal until they are revised.</div>`
@@ -144,23 +171,25 @@ export function registerToHTML(rows: DrawingRegisterRow[], projectName: string =
   }
   <table>
     <thead>
-      <tr><th>Sheet No.</th><th>Sheet Title</th><th>Discipline</th><th>Scale</th><th>Scale Check</th><th>Size</th><th>Rev</th><th>Rev Date</th><th>Status</th><th>Revision Currency</th></tr>
+      <tr><th>Sheet No.</th><th>Sheet Title</th><th>Discipline</th><th>Scale</th><th>Scale Check</th><th>Size</th><th>Rev</th><th>Rev Date</th><th>Issued To</th><th>Issued By</th><th>Status</th><th>Revision Currency</th></tr>
     </thead>
     <tbody>
       ${rows
         .map(
           (r) => `
         <tr>
-          <td><strong>${r.sheetNumber}</strong></td>
-          <td>${r.sheetName}</td>
-          <td>${r.discipline}</td>
-          <td>${r.scale}</td>
-          <td><span class="scl scl-${r.scaleCheck}" title="${r.scaleNote}">${r.scaleCheck}</span></td>
-          <td>${r.paperSize}</td>
-          <td>${r.currentRevision}</td>
-          <td>${r.revisionDate}</td>
-          <td><span class="status">${r.status}</span></td>
-          <td><span class="cur cur-${r.currency}">${r.currencyLabel}</span></td>
+          <td><strong>${htmlEsc(r.sheetNumber)}</strong></td>
+          <td>${htmlEsc(r.sheetName)}</td>
+          <td>${htmlEsc(r.discipline)}</td>
+          <td>${htmlEsc(r.scale)}</td>
+          <td><span class="scl scl-${r.scaleCheck}" title="${htmlEsc(r.scaleNote)}">${r.scaleCheck}</span></td>
+          <td>${htmlEsc(r.paperSize)}</td>
+          <td>${htmlEsc(r.currentRevision)}</td>
+          <td>${htmlEsc(r.revisionDate)}</td>
+          <td>${htmlEsc(r.issuedTo)}</td>
+          <td>${htmlEsc(r.issuedBy)}</td>
+          <td><span class="status">${htmlEsc(r.status)}</span></td>
+          <td><span class="cur cur-${r.currency}">${htmlEsc(r.currencyLabel)}</span></td>
         </tr>
       `
         )

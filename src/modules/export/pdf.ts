@@ -5,7 +5,7 @@
  * Stroke / fill / dash are passed as options on every drawing call.
  */
 
-import { PDFDocument, PDFPage, PDFFont, StandardFonts, rgb, degrees, pushGraphicsState, popGraphicsState, rectangle, clip, endPath } from "pdf-lib";
+import { PDFDocument, PDFPage, PDFFont, StandardFonts, rgb, degrees, pushGraphicsState, popGraphicsState, rectangle, clip, endPath, concatTransformationMatrix } from "pdf-lib";
 import type { PlotTextRenderer } from "./print-text";
 import type { Scene2D, SceneEntity, StrokeStyle } from "../views/scene";
 import { generateFillPatternGeometry } from "../fill-patterns/types";
@@ -121,6 +121,13 @@ export function drawScene2DToPdf(
   plotText?: PlotTextRenderer,
   /** Italic faces for text types (Batch 5 Wave 2); absent = regular. */
   italicFonts?: { italic: PDFFont; boldItalic: PDFFont } | null,
+  /**
+   * Viewport content rotation (Batch 6 Wave 2): clockwise degrees on the
+   * sheet about the given centre (PDF points, y-up). The clip rect is
+   * applied BEFORE the rotation matrix, so content rotates inside the
+   * unrotated viewport frame exactly as the SVG drawers clip then rotate.
+   */
+  rotation?: { degClockwise: number; centerXPt: number; centerYPt: number } | null,
 ): void {
   const ctx: PdfPageContext = {
     page,
@@ -133,13 +140,33 @@ export function drawScene2DToPdf(
     originY,
   };
 
-  if (clipRect) {
-    page.pushOperators(
-      pushGraphicsState(),
-      rectangle(clipRect.x, clipRect.y, clipRect.w, clipRect.h),
-      clip(),
-      endPath(),
-    );
+  const rotateDeg = rotation && Number.isFinite(rotation.degClockwise)
+    ? rotation.degClockwise : 0;
+  if (clipRect || rotateDeg) {
+    page.pushOperators(pushGraphicsState());
+    if (clipRect) {
+      page.pushOperators(
+        rectangle(clipRect.x, clipRect.y, clipRect.w, clipRect.h),
+        clip(),
+        endPath(),
+      );
+    }
+    if (rotateDeg) {
+      // Clockwise on the sheet is counter-clockwise-negative in PDF's
+      // y-up space: [cos -sin; sin cos] with the centre held fixed.
+      const rad = (rotateDeg * Math.PI) / 180;
+      const a = Math.cos(rad);
+      const b = -Math.sin(rad);
+      const c = Math.sin(rad);
+      const d = Math.cos(rad);
+      const cx = rotation!.centerXPt;
+      const cy = rotation!.centerYPt;
+      page.pushOperators(concatTransformationMatrix(
+        a, b, c, d,
+        cx - (a * cx + c * cy),
+        cy - (b * cx + d * cy),
+      ));
+    }
   }
 
   const layers: Array<{ name: string; entities: SceneEntity[] }> = [
@@ -159,7 +186,7 @@ export function drawScene2DToPdf(
     }
   }
 
-  if (clipRect) page.pushOperators(popGraphicsState());
+  if (clipRect || rotateDeg) page.pushOperators(popGraphicsState());
 }
 
 function drawEntity(ctx: PdfPageContext, e: SceneEntity, plotText?: PlotTextRenderer): void {

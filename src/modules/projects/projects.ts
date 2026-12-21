@@ -37,6 +37,7 @@ import { profileForPersistence } from "../mep/kb-csd-profile";
 import { recordLastProjectId, clearLastProjectId, readLastProjectId as readLastProjectIdSafe } from "./auto-reopen";
 import { setReadOnlyBanner, showIntegrityRecoveryOffer } from "../../features/project-integrity-recovery";
 import { fmtDateTime } from "../../core/region";
+import { setProjectInfoContext } from "./project-info-context";
 
 let current: ProjectDoc | null = null;
 let dirty = false;
@@ -91,7 +92,15 @@ export function getCurrentProject() { return current; }
 export function isDirty() { return dirty; }
 export function getDetachedModelCount() { return detachedModels; }
 export function onProjectChanged(cb: () => void) { listeners.add(cb); }
+let lastPublishedProject: ProjectDoc | null = null;
 function notify() {
+  // Keep the Project Info registry (titleblock bindings) in step with
+  // whichever document is current, including create/adopt assignments
+  // that do not go through updateProjectMeta.
+  if (current !== lastPublishedProject) {
+    lastPublishedProject = current;
+    setProjectInfoContext(current);
+  }
   for (const cb of listeners) {
     try { cb(); } catch { /* */ }
   }
@@ -122,6 +131,9 @@ export function updateProjectMeta(patch: ProjectMetaPatch): void {
   if (patch.owner !== undefined) current.owner = String(patch.owner).trim() || undefined;
   if (patch.status !== undefined) current.status = patch.status as ProjectStatus;
   if (patch.units !== undefined) current.units = patch.units as ProjectUnits;
+  // Titleblocks bind to Project Info (Batch 6 Wave 1): republish so sheet
+  // surfaces re-render with the new identity immediately.
+  setProjectInfoContext(current);
   markDirty();
 }
 
@@ -167,7 +179,7 @@ export async function restoreProjectRecoverySnapshot(snapshotId: number): Promis
   const result = await store.restoreProjectSnapshot(projectId, snapshotId);
   if (!result.restored) return { ...result, reopenRequired: false };
   const restored = await store.getProject(projectId);
-  if (restored) { current = restored; dirty = false; notify(); }
+  if (restored) { current = restored; setProjectInfoContext(current); dirty = false; notify(); }
   return { ...result, reopenRequired: true };
 }
 
@@ -422,6 +434,8 @@ async function writeProject(silent: boolean) {
       const snap = sheetsMod.getSheetsForSave();
       current.sheets = snap.sheets;
       current.titleblocks = snap.titleblocks;
+      current.viewportTypes = snap.viewportTypes;
+      current.sheetLists = snap.sheetLists;
     } catch (e) { console.warn("[projects] sheet snapshot failed", e); }
 
     // Issued transmittals: the log is project data, not session data.
@@ -714,6 +728,8 @@ export async function createProject(name: string, options: CreateProjectOptions 
       const snap = sheetsMod.getSheetsForSave();
       current.sheets = snap.sheets;
       current.titleblocks = snap.titleblocks;
+      current.viewportTypes = snap.viewportTypes;
+      current.sheetLists = snap.sheetLists;
     } catch (e) { console.warn("[projects] documentation reset failed", e); }
 
     loader?.set?.("Writing to storage…", 0.85);
@@ -1024,6 +1040,7 @@ export async function openProject(id: string) {
     await clearScene();
 
     current = doc;
+    setProjectInfoContext(current);
     dirty = false;
     detachedModels = 0;
 
@@ -1154,7 +1171,7 @@ export async function openProject(id: string) {
     } catch { /* */ }
     try {
       const sheetsMod: any = await bounded("sheets", import("../sheets/sheets"));
-      sheetsMod.loadSheetsFromProject(doc.sheets, doc.titleblocks);
+      sheetsMod.loadSheetsFromProject(doc.sheets, doc.titleblocks, doc.viewportTypes, doc.sheetLists);
     } catch (e) { console.warn("[projects] sheet restore failed", e); }
     try {
       const tl: any = await bounded("transmittal log", import("../sheets/transmittal-log"));
@@ -1370,7 +1387,7 @@ export async function deleteProjectById(id: string) {
   if (readLastProjectIdSafe() === id) clearLastProjectId(); // never auto-reopen a deleted project
   // The store deletes the project document and all model blobs atomically.
   await store.deleteProjectRecord(id);
-  if (current?.id === id) { current = null; notify(); }
+  if (current?.id === id) { current = null; setProjectInfoContext(null); notify(); }
 }
 
 /* ═════════════════════════════════════════════════════════════════════════
