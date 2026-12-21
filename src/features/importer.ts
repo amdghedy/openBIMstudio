@@ -1,5 +1,7 @@
 import { preflightStep, parseStepHeader } from "../modules/ifc-semantics/step-preflight";
 import { assertValidStepPreflightResult, assertValidStepFileHeader } from "../core/safeLoad";
+import { detectSchema } from "../modules/ifc-semantics/step-schema";
+import { preflightStepInWorker, stepPreflightWorkerSupported, type StepPreflightFacts } from "./step-preflight-client";
 import { assertFileAllowed, guardSize } from "../core/file-guard";
 import { unpackIfcArchive } from "../modules/ifc-semantics/zip-stream";
 import { checkHeapBeforeConversion, readHeapMB } from "../modules/ifc-semantics/heap-budget";
@@ -601,13 +603,33 @@ function describePhase(data?: any): string {
   if (data?.process) return String(data.process);
   return "converting";
 }
-function detectSchema(bytes: Uint8Array): string {
-  try {
-    const text = new TextDecoder().decode(bytes.subarray(0, 8192));
-    const m = text.match(/FILE_SCHEMA\s*\(\s*\(\s*'([^']+)'/i);
-    if (m) return m[1].toUpperCase();
-    return /ISO-10303-21/i.test(text) ? "STEP (schema not found)" : "unknown";
-  } catch { return "unknown"; }
+/**
+ * The file's STEP structure, read off the main thread where a worker exists.
+ *
+ * `preflightStep` walks every byte, which on a large IFC is tens of seconds of
+ * synchronous work on the thread that paints. The walk still happens and every
+ * gate below still decides; only its thread moved. When no worker can be
+ * created the same walk runs in the page, so an environment without workers
+ * behaves exactly as before.
+ */
+async function readStepFacts(
+  file: File,
+  maxDataRecords: number,
+  inPageBytes: () => Uint8Array,
+): Promise<StepPreflightFacts> {
+  if (stepPreflightWorkerSupported()) {
+    try {
+      return await preflightStepInWorker(file, maxDataRecords);
+    } catch (err: any) {
+      console.warn(`[importer] ${file.name} · preflight worker unavailable, reading in the page:`, err?.message ?? err);
+    }
+  }
+  const bytes = inPageBytes();
+  return {
+    pre: preflightStep(bytes, { maxDataRecords }),
+    header: parseStepHeader(bytes),
+    schema: detectSchema(bytes),
+  };
 }
 
 /* ═════════════════════════════════════════════════════════════════════════
@@ -1572,20 +1594,27 @@ async function runTask(t: ImportTask) {
       const bytes = new Uint8Array(buffer);
       // Bounded structural check BEFORE the WASM parser: corrupt STEP can make web-ifc spin for minutes.
       assertFileAllowed("ifc", t.file.name, bytes.length);
-      const pre = preflightStep(bytes, {
-        maxDataRecords: ifcSettings.allowUnsafeLargeIfc ? 200_000_000 : 50_000_000,
-      });
+      // The walk that used to hold the page for tens of seconds now runs in a
+      // worker; the row says so while it happens.
+      t.phase = "reading the source in the background…";
+      refreshTaskRow(t);
+      const facts = await readStepFacts(
+        t.file,
+        ifcSettings.allowUnsafeLargeIfc ? 200_000_000 : 50_000_000,
+        () => bytes,
+      );
+      const pre = facts.pre;
       // PE-20: the preflight result itself is schema-gated before its
       // fields are trusted, and the STEP header must carry a schema
       // identity before the bytes reach the WASM parser.
       assertValidStepPreflightResult(pre, t.file.name);
       if (!pre.ok) throw new Error(`This file is not a valid IFC (STEP) file: ${pre.reason}${pre.line ? ` (line ${pre.line})` : ""}. It was not opened.`);
-      const header = parseStepHeader(bytes);
+      const header = facts.header!;
       if (!header.ok) throw new Error(`This file is not a valid IFC (STEP) file: ${header.error}. It was not opened.`);
       // PE-20: the parsed header is Zod-validated at the load path (the
       // preflight module itself stays dependency-free for the fuzz harness).
       assertValidStepFileHeader(header.value, t.file.name);
-      t.schema = detectSchema(bytes);
+      t.schema = facts.schema ?? detectSchema(bytes);
       // P0-09: pre-conversion heap check — refuse before the WASM call
       // when the tab cannot plausibly hold the conversion, instead of
       // discovering OOM as a tab crash. FRAG-cache hits return before
@@ -1667,18 +1696,60 @@ async function runTask(t: ImportTask) {
       }
 
       const convertT0 = performance.now();
-      const processPromise = (await getImporter()).process(settings);
-      processPromise.catch(() => { /* handled via race */ });
-      importTimeout.start();
-      const rawResult: any = await Promise.race([processPromise, cancelPromise]);
+      // The queued path - the file picker and drag-and-drop, which is how a
+      // file actually arrives - used to call the in-page converter here. The
+      // row said "starting web-ifc worker…" and then converted on the thread
+      // that paints: one 67 s long task on a 49.7 MB IFC, with no worker ever
+      // constructed. It now runs in the conversion worker, which is the whole
+      // reason that worker exists. The in-page converter stays as the fallback
+      // for an environment without workers, and it is the only path that
+      // deflates here (the worker returns already-deflated bytes).
+      const fromWorker = useConvertWorker();
+      let rawResult: any;
+      if (fromWorker) {
+        // A copy: the worker takes its buffer by transfer, and this path still
+        // needs its own bytes afterwards (the inventory pass and the saved
+        // project read them). The copy is a memcpy, not a stall.
+        const workerPromise = convertIfcInWorker(bytes.slice(), {
+          wasmBase: resolvedWasmBase ?? new URL(wasmPath(), window.location.href).href,
+          coordToPlace: ifcSettings.useCoord
+            ? [ifcSettings.coordX, ifcSettings.coordY, ifcSettings.coordZ]
+            : undefined,
+          onProgress: (pct, phase) => {
+            if (importTimedOut || cancelRequested) return;
+            importTimeout?.poke();
+            if (importTimedOut || cancelRequested) return;
+            t.progress = pct;
+            t.phase = phase;
+            t.elapsedMs = performance.now() - t0;
+            refreshTaskRow(t);
+            loader?.set?.(`${t.phase} · ${t.progress}%`, 0.15 + 0.7 * (t.progress / 100));
+          },
+          onLog: (m) => console.log("[ifc-convert worker] " + m),
+          onStarted: (kill) => { killActiveWorker = kill; },
+        });
+        workerPromise.catch(() => { /* raced */ });
+        importTimeout.start();
+        try {
+          rawResult = await Promise.race([workerPromise, cancelPromise]);
+        } finally {
+          killActiveWorker = null;
+        }
+      } else {
+        const processPromise = (await getImporter()).process(settings);
+        processPromise.catch(() => { /* handled via race */ });
+        importTimeout.start();
+        rawResult = await Promise.race([processPromise, cancelPromise]);
+      }
       importTimeout.clear();
       rejectActive = null;
 
       if (cancelRequested) throw new Error("Cancelled by user");
 
-      fragBytes = snapshotBytes(rawResult);
+      // A worker result arrives by transfer and is already owned: no copy.
+      fragBytes = snapshotBytes(rawResult, fromWorker);
       // Counted inside convertMs: it is part of what the row calls converting.
-      if (nativeDeflate) fragBytes = await deflateRawFrag(fragBytes);
+      if (nativeDeflate && !fromWorker) fragBytes = await deflateRawFrag(fragBytes);
       convertMs = performance.now() - convertT0;
       if (!fragBytes.byteLength) {
         throw new Error(
@@ -2502,9 +2573,12 @@ export async function convertIfcToFragBytes(
 
   const buffer = await file.arrayBuffer();
   const bytes = new Uint8Array(buffer);
-  const pre = preflightStep(bytes, {
-        maxDataRecords: ifcSettings.allowUnsafeLargeIfc ? 200_000_000 : 50_000_000,
-      });
+  const facts = await readStepFacts(
+    file,
+    ifcSettings.allowUnsafeLargeIfc ? 200_000_000 : 50_000_000,
+    () => bytes,
+  );
+  const pre = facts.pre;
   // PE-20: same preflight-result + header gates as the queued import path.
   assertValidStepPreflightResult(pre, file.name);
   if (!pre.ok) throw new Error(`This file is not a valid IFC (STEP) file: ${pre.reason}${pre.line ? ` (line ${pre.line})` : ""}. It was not opened.`);
@@ -2520,11 +2594,11 @@ export async function convertIfcToFragBytes(
       limitMB: heapNow.limitMB,
     });
   } catch { /* estimate is advisory */ }
-  const header = parseStepHeader(bytes);
+  const header = facts.header!;
   if (!header.ok) throw new Error(`This file is not a valid IFC (STEP) file: ${header.error}. It was not opened.`);
   // PE-20: same Zod header gate as the queued import path.
   assertValidStepFileHeader(header.value, file.name);
-  const schema = detectSchema(bytes);
+  const schema = facts.schema ?? detectSchema(bytes);
 
   onProgress(8, "checking WASM…");
   await ensureWasmAvailable();
