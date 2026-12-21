@@ -148,6 +148,7 @@ import { promptLine, confirmDialog } from "./form-modal";
 import { fmtLength, units } from "../core/units";
 import { scheduleAutoSolve } from "./constraint-solver";
 import { notifyModuleStateChanged, registerModuleState } from "../modules/projects/module-state";
+import { straightWallPieces } from "../modules/wall-openings/straight-wall-pieces";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Types
@@ -1961,6 +1962,46 @@ function buildWallWithOpenings(
 
   const shape = new THREE.Shape();
   const arcH = Number((p as any).arcHeight ?? 0);
+
+  // Straight wall with openings: build the free rectangles directly instead of
+  // extruding a solid and cutting it with CSG. The extrusion is not a manifold
+  // solid, so the Boolean only held while the wall sat on the X or Z axis; off
+  // axis it failed on both engines and the wall was drawn solid while the
+  // schedule, the plan and the IFC still counted the opening. Boxes are exact,
+  // watertight and angle-independent. Curved walls, overlapping openings and
+  // walls carrying sweeps keep the paths below.
+  const wallSweeps = (p as any).sweeps;
+  const hasSweeps = Array.isArray(wallSweeps) && wallSweeps.length > 0;
+  if (openings.length && !hasSweeps && !(Math.abs(arcH) > 0.05 && L > 0.5)) {
+    const pieces = straightWallPieces(
+      { length: L, height: H, elevation: p.elevation ?? 0 },
+      openings.map((o) => ({ offset: o.offset, width: o.width, sill: o.sill, height: o.height })),
+    );
+    if (pieces) {
+      const along = new THREE.Vector3(dirX, 0, dirZ);
+      const upAxis = new THREE.Vector3(0, 1, 0);
+      const through = new THREE.Vector3(-dirZ, 0, dirX);
+      const pieceQuat = new THREE.Quaternion().setFromRotationMatrix(
+        new THREE.Matrix4().makeBasis(along, upAxis, through),
+      );
+      const pieceMat = new THREE.MeshLambertMaterial({
+        color: new THREE.Color(el.color || COLORS[el.type] || COLORS.wall),
+      });
+      const group = new THREE.Group();
+      for (const pc of pieces) {
+        const piece = new THREE.Mesh(new THREE.BoxGeometry(pc.u1 - pc.u0, pc.y1 - pc.y0, T), pieceMat);
+        const uc = (pc.u0 + pc.u1) / 2;
+        piece.position.set(ax + dirX * uc, (pc.y0 + pc.y1) / 2, az + dirZ * uc);
+        piece.quaternion.copy(pieceQuat);
+        piece.castShadow = true;
+        piece.receiveShadow = true;
+        piece.userData = { elementId: el.id };
+        group.add(piece);
+      }
+      group.userData.elementId = el.id;
+      return group;
+    }
+  }
 
   if (Math.abs(arcH) > 0.05 && L > 0.5) {
     // Curved wall (segmented arc)
