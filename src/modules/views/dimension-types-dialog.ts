@@ -100,11 +100,11 @@ function render(): void {
       <button data-act="close" style="${btnCss}">Close</button>
     </div>
     <div style="display:grid;grid-template-columns:220px 1fr;gap:0;min-height:0">
-      <div style="border-right:1px solid #e5e7eb;padding:10px">
+      <div style="border-inline-end:1px solid #e5e7eb;padding:10px">
         <div role="listbox" aria-label="Dimension types" style="display:flex;flex-direction:column;gap:2px">
           ${types.map((t) => `
             <button data-type="${esc(t.id)}" role="option" aria-selected="${t.id === selectedId}"
-              style="text-align:left;padding:7px 9px;border-radius:5px;border:1px solid ${t.id === selectedId ? "#2563eb" : "transparent"};background:${t.id === selectedId ? "#eff6ff" : "#fff"};cursor:pointer;font:13px system-ui;color:#111827">
+              style="text-align:start;padding:7px 9px;border-radius:5px;border:1px solid ${t.id === selectedId ? "#2563eb" : "transparent"};background:${t.id === selectedId ? "#eff6ff" : "#fff"};cursor:pointer;font:13px system-ui;color:#111827">
               ${esc(t.name)}${t.seed ? ' <span style="color:#9ca3af;font-size:11px">(preset)</span>' : ""}
             </button>`).join("")}
         </div>
