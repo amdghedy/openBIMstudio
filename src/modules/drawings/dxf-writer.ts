@@ -1339,7 +1339,19 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
       s += writeBlockDef(b, styles.nameFor, (opts.hatches ?? "hatch") === "hatch");
       drain();
     }
-    legacyPrologue = true; // DWG-converter block contents use the legacy entity form (see above)
+    // The extra sheets used to be written in the legacy entity form (no handle,
+    // no AcDbEntity marker) because the DWG converter mapped their viewports
+    // while it was still in legacy-block mode. That form is not a valid DXF for
+    // anything else: a handle is required on every entity, and with one missing
+    // ezdxf refuses the whole drawing ("missing 'AcDbMText' subclass in
+    // MTEXT(#None)") while the native reader returns nothing at all - which is
+    // how a QSAVE of a 16 MB drawing produced a file that could not be reopened
+    // (#1013). The ordering the converter needs is kept: the paper blocks are
+    // still written before the anonymous *D dimension blocks. The sheets'
+    // entities are now written like every other entity, and the DWG suites pin
+    // that the sheets, their viewports and their clips still survive the
+    // conversion (tests/cad-dwg-a19, tests/cad-dwg-roundtrip).
+    legacyPrologue = false;
     extraSheets.forEach((sheet, i) => {
       const name = `*Paper_Space${i + 1}`;
       s += pair(0, "BLOCK") + pair(5, nextHandle()) + pair(100, "AcDbEntity") + pair(67, 1) + pair(8, "0");
