@@ -13910,6 +13910,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (tool === "fence") { finishFence(); return true; }
     // OFFSET waits for a pick, not for Enter: the key is consumed and does nothing.
     if (tool === "offset") return true;
+    if (tool === "sketch") {
+      pts = [];
+      setTool("select");
+      logCmd("Command: *Complete*");
+      return true;
+    }
     if (tool === "line" || tool === "poly" || tool === "cloud" || tool === "spline" || tool === "wipeout" || tool === "trace") {
       if ((tool === "poly" || tool === "cloud" || tool === "spline" || tool === "wipeout" || tool === "trace") && pts.length >= 2) {
         try { finishMeasure(); } catch { /* */ }

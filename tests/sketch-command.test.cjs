@@ -48,10 +48,16 @@ t("a stroke becomes one LINE per sampled segment, as one undoable add", () => {
 });
 
 t("Enter finishes SKETCH and leaves the tool", () => {
-  const at = src.indexOf('if (tool === "sketch") {\n        ev.preventDefault();');
-  assert.ok(at > 0, "the Enter handler must handle sketch");
-  const body = src.slice(at, at + 260);
+  // The Enter behaviour lives in finishDraftTool, which both the canvas hotkey
+  // handler and the command line call; assert it there and assert the command
+  // line reaches it, so the guard follows the code instead of one call site.
+  const at = src.indexOf("function finishDraftTool");
+  assert.ok(at > 0, "finishDraftTool must exist");
+  const end = src.indexOf("if (cmd === ", at);
+  const body = src.slice(at, end > at ? end : at + 2400);
+  assert.ok(/tool === "sketch"/.test(body), "finishDraftTool must handle sketch");
   assert.ok(/setTool\("select"\)/.test(body), "Enter must leave the tool");
+  assert.ok(/if \(finishDraftTool\(\)\) return;/.test(src), "the command line's Enter must finish the tool");
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);
