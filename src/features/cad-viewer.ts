@@ -13880,13 +13880,55 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   });
 
   function repeatLastCommand(): void {
-    const last = cmdHistory.length ? cmdHistory[cmdHistory.length - 1] : "";
-    if (!last || !String(last).trim()) {
+    // AutoCAD's Enter repeats the last COMMAND, not the last thing typed. The
+    // history also holds points and options, and replaying one of those printed
+    // "Repeat: 200,100" followed by an unknown-command error.
+    let last = "";
+    for (let i = cmdHistory.length - 1; i >= 0; i--) {
+      const line = String(cmdHistory[i] ?? "").trim();
+      if (!line) continue;
+      const token = line.split(/\s+/)[0];
+      if (CAD_COMMANDS.some((c) => c.name === resolveCadToken(token, CAD_COMMANDS))) { last = line; break; }
+    }
+    if (!last) {
       logCmd("Nothing to repeat.");
       return;
     }
     logCmd(`Repeat: ${last}`);
     executeDrawingCommand(last);
+  }
+
+  /**
+   * Enter finishes the active draft tool, wherever the focus is. The canvas
+   * hotkey handler and the command line both call this: a drafter following the
+   * "Enter to finish" prompt used to get a repeated point ("Repeat: 200,100")
+   * when the command input had the focus, because that path went straight to
+   * repeatLastCommand. AutoCAD ends the command from the command line.
+   * Returns true when it consumed the key.
+   */
+  function finishDraftTool(): boolean {
+    if (tool === "fence") { finishFence(); return true; }
+    // OFFSET waits for a pick, not for Enter: the key is consumed and does nothing.
+    if (tool === "offset") return true;
+    if (tool === "line" || tool === "poly" || tool === "cloud" || tool === "spline" || tool === "wipeout" || tool === "trace") {
+      if ((tool === "poly" || tool === "cloud" || tool === "spline" || tool === "wipeout" || tool === "trace") && pts.length >= 2) {
+        try { finishMeasure(); } catch { /* */ }
+      }
+      pts = [];
+      setTool("select");
+      logCmd("Command: *Complete*");
+      return true;
+    }
+    if (pts.length > 0 && (tool === "area" || tool === "chain")) {
+      finishMeasure();
+      return true;
+    }
+    // CIRCLE / ARC incomplete: Enter cancels, as the drawing workspace does.
+    if (tool !== "select" && tool !== "pan") {
+      endCurrentCommand();
+      return true;
+    }
+    return false;
   }
 
   /** Undo / Redo / Esc / Delete / Ctrl+C·Shift+C copy / Ctrl+X cut / Ctrl+V·Shift+V paste / Ctrl+Alt+V paste-orig / Space·Enter repeat — work anywhere while this drawing is active. */
@@ -14067,46 +14109,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         confirmModStep();
         return;
       }
-      // A11: Enter finishes the fence and selects what it crossed.
-      if (tool === "fence") {
+      // Enter finishes the active draft tool (fence, LINE, PLINE, TRACE, cloud,
+      // spline, wipeout, area, chain) or cancels an incomplete one.
+      if (finishDraftTool()) {
         ev.preventDefault();
         ev.stopImmediatePropagation();
-        finishFence();
-        return;
-      }
-      if (tool === "offset") {
-        ev.preventDefault();
-        return;
-      }
-      // LINE / PLINE: Enter ends the command (drawing workspace)
-      if (tool === "sketch") {
-        ev.preventDefault();
-        ev.stopImmediatePropagation();
-        pts = [];
-        setTool("select");
-        logCmd("Command: *Complete*");
-        return;
-      }
-      if (tool === "line" || tool === "poly" || tool === "cloud" || tool === "spline" || tool === "wipeout" || tool === "trace") {
-        ev.preventDefault();
-        ev.stopImmediatePropagation();
-        if ((tool === "poly" || tool === "cloud" || tool === "spline" || tool === "wipeout" || tool === "trace") && pts.length >= 2) {
-          try { finishMeasure(); } catch { /* */ }
-        }
-        pts = [];
-        setTool("select");
-        logCmd("Command: *Complete*");
-        return;
-      }
-      if (pts.length > 0 && (tool === "area" || tool === "chain")) {
-        ev.preventDefault();
-        finishMeasure();
-        return;
-      }
-      // CIRCLE/ARC incomplete: Enter cancels like drawing workspace
-      if (tool !== "select" && tool !== "pan") {
-        ev.preventDefault();
-        endCurrentCommand();
         return;
       }
       // Idle: Space / Enter repeats last command
@@ -17879,7 +17886,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           const f = pendingText;
           pendingText = null;
           f("");
-        } else repeatLastCommand();
+          return;
+        }
+        // A draft tool waiting for Enter finishes here too: the prompt says
+        // "Enter to finish", and the focus must not decide what Enter means.
+        if (finishDraftTool()) return;
+        repeatLastCommand();
         return;
       }
       executeDrawingCommand(cmdInput.value);
