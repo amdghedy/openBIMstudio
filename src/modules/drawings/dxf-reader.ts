@@ -620,6 +620,8 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
   imageDefs = new Map();
   textStyles = new Map();
   let savedView: { cx: number; cy: number; height: number; twist?: number } | undefined;
+  /** $INSBASE: where another drawing would put this one when it inserts it. */
+  let insBase: DxfPoint | undefined;
   let ucs: DxfDocument["ucs"];
   const namedViews: NonNullable<DxfDocument["namedViews"]> = [];
   // $CLAYOUT: the sheet the drawing was last saved on. The header carries it as a
@@ -630,7 +632,7 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
     if (r.type === "EOF") break;
     if (r.type === "SECTION") {
       section = r.pairs.find((p) => p.code === 2)?.value.trim() ?? "";
-      if (section === "HEADER") { const cl = headerText(r.pairs, "$CLAYOUT"); if (cl) activeLayout = cl; units = headerUnits(r.pairs); const ls = headerNumber(r.pairs, "$LTSCALE"); if (ls != null && Number.isFinite(ls) && ls > 0) ltscale = ls; const vc = headerPoint(r.pairs, "$VIEWCTR"), vs = headerNumber(r.pairs, "$VIEWSIZE"), vt = headerNumber(r.pairs, "$VIEWTWIST"); savedView = vc && vs != null && Number.isFinite(vs) && vs > 0 ? { cx: vc.x, cy: vc.y, height: vs, ...(vt ? { twist: vt } : {}) } : undefined; const uo = headerPoint(r.pairs, "$UCSORG"), ux = headerPoint(r.pairs, "$UCSXDIR"), uy = headerPoint(r.pairs, "$UCSYDIR"), un = headerString(r.pairs, "$UCSNAME") ?? ""; if (uo) { const turned = (ux && (Math.abs(ux.x - 1) > 1e-9 || Math.abs(ux.y) > 1e-9)) || (uy && (Math.abs(uy.y - 1) > 1e-9 || Math.abs(uy.x) > 1e-9)); const moved = Math.abs(uo.x) > 1e-9 || Math.abs(uo.y) > 1e-9; if (un || turned || moved) ucs = { ...(un ? { name: un } : {}), origin: { x: uo.x, y: uo.y, z: 0 }, xAxis: ux ? { x: ux.x, y: ux.y, z: 0 } : { x: 1, y: 0, z: 0 }, yAxis: uy ? { x: uy.x, y: uy.y, z: 0 } : { x: 0, y: 1, z: 0 } }; } }
+      if (section === "HEADER") { const cl = headerText(r.pairs, "$CLAYOUT"); if (cl) activeLayout = cl; units = headerUnits(r.pairs); const ib = headerPoint(r.pairs, "$INSBASE"); if (ib) insBase = ib; const ls = headerNumber(r.pairs, "$LTSCALE"); if (ls != null && Number.isFinite(ls) && ls > 0) ltscale = ls; const vc = headerPoint(r.pairs, "$VIEWCTR"), vs = headerNumber(r.pairs, "$VIEWSIZE"), vt = headerNumber(r.pairs, "$VIEWTWIST"); savedView = vc && vs != null && Number.isFinite(vs) && vs > 0 ? { cx: vc.x, cy: vc.y, height: vs, ...(vt ? { twist: vt } : {}) } : undefined; const uo = headerPoint(r.pairs, "$UCSORG"), ux = headerPoint(r.pairs, "$UCSXDIR"), uy = headerPoint(r.pairs, "$UCSYDIR"), un = headerString(r.pairs, "$UCSNAME") ?? ""; if (uo) { const turned = (ux && (Math.abs(ux.x - 1) > 1e-9 || Math.abs(ux.y) > 1e-9)) || (uy && (Math.abs(uy.y - 1) > 1e-9 || Math.abs(uy.x) > 1e-9)); const moved = Math.abs(uo.x) > 1e-9 || Math.abs(uo.y) > 1e-9; if (un || turned || moved) ucs = { ...(un ? { name: un } : {}), origin: { x: uo.x, y: uo.y, z: 0 }, xAxis: ux ? { x: ux.x, y: ux.y, z: 0 } : { x: 1, y: 0, z: 0 }, yAxis: uy ? { x: uy.x, y: uy.y, z: 0 } : { x: 0, y: 1, z: 0 } }; } }
       continue;
     }
     if (r.type === "ENDSEC") { section = ""; curBlock = null; continue; }
@@ -1006,6 +1008,7 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
     ...(blockTable ? { blocks: blockTable } : {}),
     ...(xrefDecls.length ? { xrefs: xrefDecls } : {}),
     ...(savedView ? { savedView } : {}),
+    ...(insBase ? { basePoint: insBase } : {}),
     ...(ucs ? { ucs } : {}),
     ...(namedViews.length ? { namedViews } : {}),
     ...(activeLayout ? { activeLayout } : {}),

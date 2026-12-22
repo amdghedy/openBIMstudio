@@ -605,6 +605,8 @@ export interface DxfDocument {
   linetypes?: Record<string, number[]>;
   /** Global linetype scale ($LTSCALE). */
   ltscale?: number;
+  /** Insertion base point ($INSBASE): the point other drawings use when they insert this one. */
+  basePoint?: DxfPoint;
   /** STYLE table (text styles) by upper-case name, as read from the file. */
   textStyles?: Record<string, DxfTextStyle>;
   /** DIMSTYLE table names, as read from the file. */
