@@ -142,9 +142,17 @@ async function placeWall(page: Page, yFrac = 0.05): Promise<void> {
 
 /** Save through the app's own feature registry (the real saveProject). */
 async function saveProject(page: Page): Promise<void> {
-  const before = (await idbGetAll(page, 'projectOps')).length;
   await page.evaluate(async () => { await (window as any).__OBS_CTX__?.features?.projects?.saveProject?.(); });
-  await expect.poll(async () => (await idbGetAll(page, 'projectOps')).length, { timeout: 30000 }).toBeGreaterThan(before);
+  // Proved by the save state, not by journal growth. A save that arrives while
+  // a write is already storing this exact document writes nothing on purpose:
+  // the queue coalesces it into the running write (save-queue.ts), and that
+  // write has already journaled the edit. Growth was only ever true because
+  // the redundant second write used to happen, and a redundant write is what
+  // left a spare copy of the newer state for a torn tail to recover from.
+  await expect.poll(async () => page.evaluate(() => {
+    const projects: any = (window as any).__OBS_CTX__?.features?.projects;
+    return { state: projects?.getSaveState?.()?.state ?? 'unknown', dirty: projects?.isDirty?.() ?? null };
+  }), { timeout: 30000 }).toEqual({ state: 'saved', dirty: false });
 }
 
 /** Seed an untriaged crash marker for a project (as a failed boot recovery would leave behind). */
