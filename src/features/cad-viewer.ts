@@ -667,6 +667,10 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "UNION", aliases: ["UNI"], description: "Boolean union of two selected solids" },
   { name: "XOPEN", aliases: ["XREFOPEN"], description: "List the XREFs in the registry with path, parent and status" },
   { name: "XREF", aliases: ["XR"], description: "Attach an external DWG/DXF reference to the current drawing" },
+  { name: "XBIND", aliases: ["XB"], description: "XBIND <name> | *: make an attached reference's layers local, so its geometry is ordinary geometry" },
+  { name: "MINSERT", aliases: [], description: "MINSERT <block> [rows] [columns] [row spacing] [column spacing]: insert a block as a rectangular array" },
+  { name: "BASE", aliases: [], description: "BASE [x,y]: read or set the drawing's insertion base point ($INSBASE)" },
+  { name: "RENAME", aliases: ["REN"], description: "RENAME <old> <new> | RENAME LAYER|BLOCK <old> <new>: rename a layer or a block" },
 ];
 
 const BG: Record<string, string> = {
@@ -5528,6 +5532,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     logCmd(`MEASUREGEOM: "${option.trim()}" is not an option — D(istance) · R(adius) · A(ngle) · AR(ea) · V(olume) · Q(uick).`);
   }
 
+  /** "x,y" typed on the command line, or null. */
+  function parseXy(text: string): { x: number; y: number } | null {
+    const m = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(text);
+    return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
+  }
+
   function measureGeomCmd(args: string[]): void {
     const opt = (args[0] || "").trim();
     if (opt) {
@@ -5685,7 +5695,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           const unknown = OSM.unknownMaskBits(n);
           updateStatus();
           draw();
-          return unknown ? `bit${unknown === 1 ? "" : "s"} ${unknown} mean nothing to this engine and were ignored.` : null;
+          if (!unknown) return null;
+          return unknown === 1
+            ? "bit 1 means nothing to this engine and was ignored."
+            : `bits ${unknown} mean nothing to this engine and were ignored.`;
         },
       },
     ];
@@ -18350,6 +18363,131 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       showProps();
       draw();
       logCmd(n ? `LAYON: turned on ${n} layer(s).` : "LAYON: every layer is already on.");
+      return;
+    }
+    if (cmd === "BASE") {
+      if (!doc) { logCmd("BASE: open a drawing first."); return; }
+      const want = (arg || "").trim();
+      if (!want) {
+        const b = doc.basePoint;
+        logCmd(b ? `BASE = ${fmt(b.x)}, ${fmt(b.y)}` : "BASE = 0, 0 (the drawing carries no insertion base point)");
+        return;
+      }
+      const at = parseXy(want);
+      if (!at) { logCmd("BASE: give the point as x,y, e.g. BASE 0,0"); return; }
+      doc.basePoint = { x: at.x, y: at.y, z: 0 };
+      markDirty();
+      logCmd(`BASE: insertion base point set to ${fmt(at.x)}, ${fmt(at.y)}`);
+      return;
+    }
+    if (cmd === "RENAME" || cmd === "REN") {
+      if (!doc) { logCmd("RENAME: open a drawing first."); return; }
+      const words = parts.slice(1).map((w) => w.trim()).filter(Boolean);
+      const kind = (words[0] || "").toUpperCase();
+      const typed = kind === "LAYER" || kind === "LA" || kind === "BLOCK" || kind === "B" || kind === "STYLE" || kind === "S";
+      const from = typed ? words[1] : words[0];
+      const to = typed ? words[2] : words[1];
+      if (!from || !to) { logCmd("RENAME: RENAME <old> <new>, or RENAME LAYER|BLOCK <old> <new>"); return; }
+      if (/[<>/\\":;?*|=]/.test(to)) { logCmd(`RENAME: "${to}" is not a usable name (no < > / \\ " : ; ? * | = characters).`); return; }
+      const wantLayer = typed ? kind === "LAYER" || kind === "LA" : !doc.blocks?.[from];
+      if (wantLayer) {
+        const hit = doc.layers.find((l) => l.name.toLowerCase() === from.toLowerCase());
+        if (!hit) { logCmd(`RENAME: there is no layer "${from}".`); return; }
+        if (doc.layers.some((l) => l.name.toLowerCase() === to.toLowerCase())) { logCmd(`RENAME: a layer named "${to}" already exists.`); return; }
+        const was = hit.name;
+        hit.name = to;
+        if (currentLayer === was) currentLayer = to;
+        let moved = 0;
+        for (const list of [modelEnts, ...(doc.layouts ?? []).map((l) => l.entities ?? [])]) {
+          for (const e of list) if (e.layer === was) { e.layer = to; moved++; }
+        }
+        buildLayers();
+        draw();
+        markDirty();
+        logCmd(`RENAME: layer "${was}" is now "${to}" (${moved} object(s) moved with it).`);
+        return;
+      }
+      if (blockLib.has(from)) {
+        if (blockLib.has(to)) { logCmd(`RENAME: a block named "${to}" already exists.`); return; }
+        blockLib.rename(from, to);
+        persistBlockLib();
+        logCmd(`RENAME: block "${from}" is now "${to}".`);
+        return;
+      }
+      logCmd(`RENAME: nothing named "${from}" to rename (layers and blocks are what this engine renames).`);
+      return;
+    }
+    if (cmd === "MINSERT") {
+      if (!doc) { logCmd("MINSERT: open a drawing first."); return; }
+      const words = parts.slice(1).map((w) => w.trim()).filter(Boolean);
+      const bn = words[0] || "";
+      if (!bn) {
+        const names = blockLib.names();
+        logCmd(names.length ? `MINSERT: MINSERT <block> [rows] [columns] [row spacing] [column spacing]. Blocks: ${names.slice(0, 20).join(", ")}` : "MINSERT: no blocks in the library (BLOCK or INSERT a drawing first).");
+        return;
+      }
+      const def = blockLib.get(bn);
+      if (!def) {
+        const inFile = doc.blocks && doc.blocks[bn] ? " That block is defined in this file; INSERT places it once." : "";
+        logCmd(`MINSERT: there is no block "${bn}" in the library.${inFile}`);
+        return;
+      }
+      const rows = Math.max(1, Math.round(Number(words[1]) || 1));
+      const cols = Math.max(1, Math.round(Number(words[2]) || 1));
+      const rowGap = Number(words[3]);
+      const colGap = Number(words[4]);
+      const b = def.base ?? { x: 0, y: 0 };
+      // With no spacing given the array has no extent to place, so the gaps
+      // default to the block's own size: the copies sit beside each other.
+      const size = blockExtent(def);
+      const dy = Number.isFinite(rowGap) && rowGap !== 0 ? rowGap : Math.max(1, size?.h ?? 1);
+      const dx = Number.isFinite(colGap) && colGap !== 0 ? colGap : Math.max(1, size?.w ?? 1);
+      const placed: DxfEntity[] = [];
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          placed.push(...instantiateBlock(def, { x: b.x + c * dx, y: b.y + r * dy }, { scale: 1, rotation: 0 }));
+        }
+      }
+      if (!placed.length) { logCmd(`MINSERT: block "${bn}" has no geometry to place.`); return; }
+      addEntities(placed);
+      logCmd(`MINSERT: "${bn}" placed as ${rows} x ${cols} = ${rows * cols} reference(s) (${placed.length} entities, ${fmt(dx)} x ${fmt(dy)} apart). Each copy is its own insert in this engine, not one array insert.`);
+      return;
+    }
+    if (cmd === "XBIND" || cmd === "XB") {
+      if (!doc) { logCmd("XBIND: open a drawing first."); return; }
+      if (!xrefs.length) { logCmd("XBIND: this drawing has no attached references (XREF attaches one)."); return; }
+      const want = (arg || "").trim();
+      const targets = !want || want === "*" ? xrefs.map((x) => x.name) : [want];
+      let boundLayers = 0, boundEntities = 0;
+      for (const name of targets) {
+        const rec = xrefs.find((x) => x.name.toLowerCase() === name.toLowerCase());
+        if (!rec) { logCmd(`XBIND: there is no attached reference "${name}".`); continue; }
+        const prefix = rec.layerPrefix;
+        const owned = doc.layers.filter((l) => l.name.startsWith(prefix));
+        for (const l of owned) {
+          const local = l.name.slice(prefix.length);
+          if (!local) continue;
+          let hit = doc.layers.find((x) => x.name.toLowerCase() === local.toLowerCase());
+          if (!hit) {
+            hit = { ...l, name: local };
+            doc.layers.push(hit);
+          }
+          for (const e of modelEnts) if (e.layer === l.name) { e.layer = hit.name; boundEntities++; }
+          boundLayers++;
+        }
+        doc.layers = doc.layers.filter((l) => !l.name.startsWith(prefix));
+        doc.entities = modelEnts;
+        const ix = xrefs.findIndex((x) => x === rec);
+        if (ix >= 0) xrefs.splice(ix, 1);
+        xrefManager.detach(rec.name);
+        logCmd(`XBIND: "${rec.name}" bound — ${boundLayers} layer(s) are local now and its geometry draws as ordinary geometry (the reference itself is gone).`);
+      }
+      if (modelBounds) modelIdx = M.buildIndex(modelEnts, modelBounds);
+      if (layoutI < 0) { ents = modelEnts; idx = modelIdx; }
+      buildLayers();
+      draw();
+      markDirty();
+      logCmd(`XBIND: ${boundLayers} layer(s) and ${boundEntities} object(s) are now local.`);
       return;
     }
     if (cmd === "MEASUREGEOM" || cmd === "MEA") { measureGeomCmd(parts.slice(1)); return; }

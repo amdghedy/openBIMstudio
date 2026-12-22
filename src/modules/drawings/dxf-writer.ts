@@ -1242,6 +1242,12 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
     m: 6,
   };
   s += pair(70, unitsMap[doc.units ?? "mm"] ?? 4);
+  if (doc.basePoint) {
+    // The point another drawing inserts this one at. Absent means the origin,
+    // which is what a file with no $INSBASE means.
+    s += pair(9, "$INSBASE");
+    s += pair(10, doc.basePoint.x) + pair(20, doc.basePoint.y) + pair(30, doc.basePoint.z ?? 0);
+  }
   s += pair(9, "$EXTMIN");
   s += writePoint([10, 20, 30], extents.min);
   s += pair(9, "$EXTMAX");
