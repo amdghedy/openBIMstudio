@@ -33,7 +33,7 @@ import { blockLib, persistBlockLib } from "../modules/drawings/block-library-sto
 import { importSvg } from "../modules/drawings/svg-import";
 import { FIELD_KINDS, evaluateField, type FieldKind } from "../modules/drawings/cad-fields";
 import { aciToRgb, rgbToCss } from "../modules/drawings/aci";
-import { downloadDxf, writeDxf, layoutsNotSaved, DWG_VERSIONS, DEFAULT_DWG_VERSION, dwgVersionLabel, type DwgVersionCode } from "../modules/drawings/dxf-writer";
+import { downloadDxf, writeDxf, writeDxfBlob, layoutsNotSaved, DWG_VERSIONS, DEFAULT_DWG_VERSION, dwgVersionLabel, type DwgVersionCode } from "../modules/drawings/dxf-writer";
 import { recordRecentDrawing, recentFormatOf } from "./cad-recent";
 import { uiAlert } from "../core/notify";
 import { describeFlattenedCounts, exportDxfToDwg, validateDxfForDwgExport } from "../modules/drawings/acad-engine";
@@ -20358,6 +20358,34 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     };
   }
 
+  /**
+   * The same DXF bytes as dxfTextForOpenDrawing, built straight into a Blob.
+   * A 16 MB DWG writes a 98 MB DXF. Held as one string, the save needs that
+   * string, the Blob's copy of it and the download's at once, and on a drawing
+   * that size the tab ran out of memory and died (#1010). The text leaves in
+   * 8 MB pieces instead, so only one piece is ever a live string.
+   */
+  function dxfBlobForOpenDrawing(): { blob: Blob; entities: number; storedConstraints: number; droppedConstraints: number } | null {
+    if (!doc) return null;
+    // doc.entities goes stale after erase/undo (the live list is rebound), so
+    // serialize from modelEnts — it is kept in sync by add/erase/undo/redo.
+    const entities = layoutI < 0 ? ents : modelEnts;
+    const stamped = stampInvisibleForSave(entities);
+    const savedCons = exportConstraints(relations, entities, (e) => entUid.get(e));
+    const blob = writeDxfBlob({
+      ...doc,
+      entities: [...stamped, ...dimensionEntitiesForSave(stamped)],
+      dimStyleTable: dimStyleTableForSave(),
+      constraints: savedCons.stored,
+    });
+    return {
+      blob,
+      entities: entities.length,
+      storedConstraints: savedCons.stored.length,
+      droppedConstraints: savedCons.dropped ?? 0,
+    };
+  }
+
   /** Save the edited drawing back to DXF R2010 (QSAVE / SAVE). */
   function saveDxf(): void {
     // A9: saving inside BEDIT would write the session's working copy as
@@ -20370,12 +20398,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     }
     const entities = layoutI < 0 ? ents : modelEnts;
     const fn = `${base()}.dxf`;
-    const built = dxfTextForOpenDrawing();
+    const built = dxfBlobForOpenDrawing();
     if (!built) return;
-    const text = built.text;
     if (built.storedConstraints) logCmd(`Saved ${built.storedConstraints} constraint(s) with the drawing.`);
     if (built.droppedConstraints) logCmd(`SAVE WARNING: ${built.droppedConstraints} constraint(s) reference erased objects and were not saved.`);
-    const blob = new Blob([text], { type: "application/dxf" });
+    const blob = built.blob;
     download(blob, fn);
     // Refresh the welcome-screen drawing history with the freshly saved bytes.
     void recordRecentDrawing({ name: fn, format: "DXF", size: blob.size, blob });
