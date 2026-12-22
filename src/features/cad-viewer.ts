@@ -9759,6 +9759,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         }
         if (bestI >= 0 && bestN > modelEnts.length * 1.25) startLayout = bestI;
       }
+      // The file's own open tab ($CLAYOUT) has to be read before the first
+      // activate() runs: activate() records the tab it lands on as the
+      // drawing's saved state, so opening on Model wiped the field the
+      // open-on-that-sheet branch below reads, and every drawing opened on
+      // Model whatever sheet it was saved on.
+      const savedActiveLayout = doc.activeLayout;
       activate(startLayout);
       // view.w/h are whatever the last resize() saw. A drawing that opens before
       // the workspace has laid out carries a zero or sliver viewport, and every
@@ -9897,11 +9903,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         const li = pendingLayout.index;
         pendingLayout = null;
         if (doc.layouts && li >= 0 && li < doc.layouts.length) activate(li);
-      } else if (doc.activeLayout && doc.layouts?.length) {
+      } else if (savedActiveLayout && doc.layouts?.length) {
         // The sheet the drawing was last saved on ($CLAYOUT) opens in front of
         // Model: "as it was last saved" includes which tab was open. A name the
         // file carries but the drawing no longer has opens Model, silently.
-        const want = doc.activeLayout.trim().toUpperCase();
+        const want = savedActiveLayout.trim().toUpperCase();
         const li = doc.layouts.findIndex((l) => (l.name ?? "").trim().toUpperCase() === want);
         if (li >= 0) activate(li);
       }
