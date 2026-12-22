@@ -70,6 +70,67 @@ t("writeDxf returns nothing when a sink takes the text", () => {
   assert.strictEqual(got.join(""), text);
 });
 
+// #1013: a drawing whose only IMAGE lives inside a block wrote its image
+// dictionary with an EMPTY handle, and a DXF with an empty handle is not a
+// valid file - ezdxf refuses the whole drawing ("Invalid handle") and the
+// native reader gives up on it. The handle used to be reserved from
+// doc.entities alone, so an image that only exists in a block body never got
+// one.
+t("an image inside a block still gets a real image-dictionary handle", () => {
+  const withImage = {
+    units: "mm",
+    layers: [{ name: "0", color: 7 }],
+    blocks: {
+      LEGEND: {
+        name: "LEGEND",
+        base: { x: 0, y: 0 },
+        attdefs: [],
+        entities: [
+          { type: "IMAGE", layer: "0", file: "legend.png", position: { x: 0, y: 0 }, pixelSize: { w: 64, h: 64 }, u: { x: 1, y: 0 }, v: { x: 0, y: 1 } },
+        ],
+      },
+    },
+    entities: [{ type: "LINE", layer: "0", start: { x: 0, y: 0 }, end: { x: 10, y: 0 } }],
+  };
+  const out = writeDxf(withImage);
+  const lines = out.split("\n");
+  const emptyHandles = [];
+  for (let i = 0; i + 1 < lines.length; i += 2) {
+    if (lines[i].trim() === "5" && lines[i + 1].trim() === "") emptyHandles.push(lines[i - 2] + "/" + lines[i - 1]);
+  }
+  assert.deepStrictEqual(emptyHandles, [], "no group 5 may be empty");
+  assert.ok(out.includes("ACAD_IMAGE_DICT"), "the image dictionary is written");
+  assert.ok(/0\nIMAGEDEF\n5\n[0-9A-F]+\n/.test(out), "the IMAGEDEF carries a handle");
+});
+
+// #1013: the extra paper-space sheets used to be written in the legacy entity
+// form, with no handle and no AcDbEntity marker. A DXF handle is required on
+// every entity, so the whole file became invalid: ezdxf refuses it and the
+// native reader returns nothing, which is how a QSAVE of a 16 MB drawing could
+// not be reopened. The sheets are now written like every other entity.
+t("a paper sheet's entities carry a handle like every other entity", () => {
+  const sheet = [];
+  for (let i = 0; i < 12; i++) sheet.push({ type: "LINE", layer: "0", start: { x: i, y: 0 }, end: { x: i, y: 5 } });
+  const withSheet = {
+    units: "mm",
+    layers: [{ name: "0", color: 7 }],
+    entities: [{ type: "LINE", layer: "0", start: { x: 0, y: 0 }, end: { x: 10, y: 0 } }],
+    layouts: [
+      { name: "Layout1", entities: [], viewports: [] },
+      { name: "Layout2", entities: sheet, viewports: [] },
+    ],
+  };
+  const out = writeDxf(withSheet);
+  assert.ok(out.includes("*Paper_Space1"), "the extra sheet block is written");
+  const recs = out.split("\n0\n");
+  const lines = recs.filter((r) => r.startsWith("LINE\n"));
+  assert.strictEqual((out.match(/\n0\nLINE\n/g) || []).length, sheet.length + 1, "the sheet's lines and the model line are all written");
+  for (const r of lines) {
+    assert.ok(/\n5\n[0-9A-F]+\n/.test("\n" + r), `entity without a handle: ${r.slice(0, 60).replace(/\n/g, " ")}`);
+    assert.ok(/\n100\nAcDbEntity\n/.test("\n" + r), "entity without the AcDbEntity marker");
+  }
+});
+
 (async () => {
   const blob = writeDxfBlob(doc, {});
   const bytes = Buffer.from(await blob.arrayBuffer());
