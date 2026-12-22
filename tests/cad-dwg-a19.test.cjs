@@ -81,7 +81,10 @@ const nativeDxf = D(0, "SECTION", 2, "HEADER", 9, "$ACADVER", 1, "AC1015", 0, "E
     const dwg = await A.exportDxfToDwg(dxf);
     const res = await A.parseWithAcadEngine(dwg, "a19.dwg");
     assert.strictEqual((res.doc.layouts || []).length, 2);
-    assert.deepStrictEqual(res.doc.layouts.map((l) => l.name), ["Paper Space", "Paper Space1"]);
+    // The engine now emits the LAYOUT objects, so the sheets come back under
+    // the names the drawing was saved with instead of the converter's
+    // block-derived "Paper Space" names.
+    assert.deepStrictEqual(res.doc.layouts.map((l) => l.name), ["Sheet-A", "Sheet-B"]);
     assert.deepStrictEqual(res.doc.layouts.map((l) => l.viewports.length), [1, 1]);
     assert.strictEqual(res.doc.layouts[0].viewports[0].viewHeight, 20000);
     assert.strictEqual(res.doc.layouts[1].viewports[0].viewHeight, 1600);
