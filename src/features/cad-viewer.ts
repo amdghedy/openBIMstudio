@@ -17108,6 +17108,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         }
         const n = chpropSelection(ents, [...sel], patch);
         markDirty();
+        // The palette shows the selected object's properties: a patch that
+        // leaves it on the old markup reads as if the change did not happen.
+        showProps();
         draw();
         logCmd(`CHANGE: ${n} object(s) updated.`);
         return;
@@ -17134,6 +17137,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       }
       const n = chpropSelection(ents, [...sel], patch);
       markDirty();
+      showProps();
       draw();
       logCmd(`CHPROP: ${n} object(s) updated.`);
       return;
@@ -17196,6 +17200,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       if (!sel.size) { logCmd("SETBYLAYER: select objects first."); return; }
       const n = applyByLayer(ents, [...sel]);
       markDirty();
+      showProps();
       draw();
       logCmd(`SETBYLAYER: ${n} object(s) set to ByLayer.`);
       return;

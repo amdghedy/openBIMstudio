@@ -73,7 +73,10 @@ t("CHANGE moves the selection to a change point and takes properties", () => {
   assert.ok(/\{ name: "CHANGE",/.test(src), "CHANGE must be in the command table");
   const i = src.indexOf('cmd === "CHANGE"');
   assert.ok(i > 0, "CHANGE must be dispatched");
-  const body = src.slice(i, i + 1200);
+  // The whole CHANGE branch, up to the next command handler: a fixed character
+  // window silently stops covering the branch when anything inside it grows.
+  const next = src.indexOf('if (cmd === "', i + 10);
+  const body = src.slice(i, next > i ? next : i + 2000);
   assert.ok(/setTool\("move"\)/.test(body), "the point form must move the selection");
   assert.ok(/chpropSelection\(/.test(body), "the Properties form must reuse the CHPROP patch");
 });
