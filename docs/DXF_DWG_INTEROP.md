@@ -86,7 +86,7 @@ npm run test:cad-dwg-export                      # LibreDWG cross-read of the DW
 
 | Direction | Status | Mechanism | Boundaries |
 |---|---|---|---|
-| Import | **supported** (versions per engine) | acadrust WASM engine (MPL-2.0), R12 – R2018+; falls back to `@mlightcad/libredwg-web` (GPL-3.0 runtime) when the primary engine cannot read a file; runs in a dedicated worker with structured error codes and a timeout | 2D drawing scope; the same entity coverage as the DXF import path above (the two paths share the document model); embedded BMP/PNG preview extracted when present |
+| Import | **supported** (versions per engine) | acadrust WASM engine (MPL-2.0), R12 – R2018+; can fall back to `@mlightcad/libredwg-web` (GPL-3.0) **only if a site owner or user supplies it as the optional plug-in** at `/plugins/libredwg/` (it is not shipped; see `docs/COMMERCIAL-READINESS.md` L1); runs in a dedicated worker with structured error codes and a timeout | 2D drawing scope; the same entity coverage as the DXF import path above (the two paths share the document model); embedded BMP/PNG preview extracted when present |
 | Export | **partial** (2D subset) | The drawing editor serialises to the DXF subset above, which the acadrust WASM writer converts to binary DWG locally (versions 2000/2004/2007/2010/2013/2018 selectable, default 2010) | Same subset as DXF export; extra sheets are written as Paper_Space blocks; **verified only by internal read-back plus the independent LibreDWG cross-read — the file has not been opened in desktop drafting software**; when the local engine artifact is missing, DWG export is unavailable and nothing is written |
 
 DWG import/export runs entirely locally; no file content leaves the machine.

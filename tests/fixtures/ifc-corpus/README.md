@@ -1,7 +1,7 @@
 # Golden IFC corpus
 
-Round-trip fixtures for `scripts/golden-roundtrip.mjs` (CI workflow
-`.github/workflows/golden-roundtrip.yml`). The harness parses every `*.ifc`
+Round-trip fixtures for `scripts/golden-roundtrip.mjs` (run by the golden-roundtrip step in
+`.github/workflows/unit-tests.yml`). The harness parses every `*.ifc`
 file in this folder twice, diffs entity-class counts, and compares the result
 against the golden snapshot in `snapshots/<file>.ifc.json`. A mismatch fails CI.
 

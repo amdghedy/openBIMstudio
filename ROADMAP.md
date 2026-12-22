@@ -3,7 +3,7 @@
 **Project:** [github.com/amdghedy/openBIMstudio](https://github.com/amdghedy/openBIMstudio) · v0.74.0 · MIT · local-first browser BIM workspace
 **Goal:** evolve the existing functions/tools into a truly **international platform** — multi-language, multi-region, multi-standard, multi-deployment.
 
-> Audit basis (verified against the repo 2026-11-20): 128 top-level directories under `src/modules`, i18n boot in `src/main.ts` (`setupLocale`, `setupDomTranslate`, `registerSwitcherLocales`), catalogs in `src/core/i18n-catalogs/*.gen.ts` (ar, de, es, fr, hi, ja, pt, ru, zh), JSON locales in `src/locales` (19 locales), unit handling in `src/core/format.ts` + `src/core/locale-boot.ts`, server in `server/` (Node, SSE, rate-limit, uploads), Cloudflare/Vercel deploy targets (`wrangler.jsonc`, `vercel.json`), CI: `deploy.yml`, `unit-tests.yml` (which runs the golden-roundtrip step; no `golden-roundtrip.yml` or `native-bim-validation.yml` workflow exists), bridge tool `tools/navisworks-bridge`.
+> Audit basis (verified against the repo 2026-11-20): 128 top-level directories under `src/modules`, i18n boot in `src/main.ts` (`setupLocale`, `setupDomTranslate`, `registerSwitcherLocales`), catalogs in `src/core/i18n-catalogs/*.gen.ts` (ar, de, es, fr, hi, ja, pt, ru, zh), JSON locales in `src/locales` (19 locales), unit handling in `src/core/format.ts` + `src/core/locale-boot.ts`, server in `server/` (Node, SSE, rate-limit, uploads), Cloudflare/Vercel deploy targets (`wrangler.jsonc`, `vercel.json`), CI: `deploy.yml`, `unit-tests.yml` (which runs the `scripts/golden-roundtrip.mjs` step; there is no separate golden-roundtrip or native-bim-validation workflow), bridge tool `tools/navisworks-bridge`.
 
 ---
 
@@ -73,9 +73,9 @@
 - [ ] **Standards packs architecture**: pluggable pack (building on `src/modules/standards`) shipping rule sets + templates: **ISO 16739/IFC, EN, DIN 276 (cost), BS 1192/ISO 19650 (naming & CDE), NBCS, GB/T 51235 (China), Singapore/BCA hints**; IDS templates per region (`src/modules/validation`).
 - [ ] **Naming-convention enforcement**: ISO 19650 field-based filenames/levels/types configurable per region; validation surfaced in Model Checker.
 - [ ] **Local symbol sets**: rebar symbols (ASTM vs BS vs GB), hatch patterns per region, seismic/wind load defaults per country code in `src/modules/structural-loads-ui`.
-- [ ] **Input method friendliness**: IME-safe text entry in external BIM authoring software-style command line (CJK), numeric keypad decimal variants.
+- [ ] **Input method friendliness**: IME-safe text entry in the CAD-style command line (CJK), numeric keypad decimal variants.
 
-**Exit criteria:** a project created in Riyadh (mm, A-series, Arabic, DD/MM) and one in Dallas (ft-in, ANSI, fractional scales) both export correct PDF/BCF/CSV without manual tweaks. Golden-file round-trip tests extended per locale (`golden-roundtrip.yml`).
+**Exit criteria:** a project created in Riyadh (mm, A-series, Arabic, DD/MM) and one in Dallas (ft-in, ANSI, fractional scales) both export correct PDF/BCF/CSV without manual tweaks. Golden-file round-trip tests extended per locale (`scripts/golden-roundtrip.mjs`, run from `unit-tests.yml`).
 
 ---
 
@@ -133,11 +133,11 @@ Weeks 22─30  P6  WCAG/privacy/interop certification & governance
 
 | KPI | Baseline (v0.74.0) | Target (v1.0) |
 |---|---|---|
-| UI languages ≥95% complete | ~9 partial / 5 full | 14 |
+| UI languages ≥95% complete | 19 locale files; 9 with generated catalogs; per-language completeness not yet measured | 14 |
 | Hardcoded-string coverage | unknown | audited, >98% keyed |
 | Unit systems | metric/imperial basic | mm/cm/m/ft-in/survey + angles/area/currency |
 | Regional standards packs | generic IDS | ≥6 (ISO/EN/DIN/BS/GB/JIS/NBCS) |
-| CI locale matrix tests | none | golden-roundtrip × 5 locales |
+| CI locale matrix tests | none | `scripts/golden-roundtrip.mjs` × 5 locales |
 | Accessibility (axe, per locale) | not measured | 0 critical errors |
 | TTFB/LCP outside US/EU | not measured | <2.5 s LCP |
 

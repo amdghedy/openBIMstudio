@@ -10,3 +10,11 @@
 # byte-identical (its sha256 equals the LFS oid and the manifest pins
 # those bytes), so it is exempt from the *.ifc LF normalisation above.
 tests/fixtures/ifc-corpus/third-party/gymzaal-amersfoort.ifc binary
+
+# Language statistics: GitHub reports this TypeScript app as "JavaScript"
+# because of the many .cjs/.mjs tests and scripts. Best effort, not guaranteed.
+tests/** linguist-detectable=false
+scripts/** linguist-detectable=false
+bench/** linguist-detectable=false
+vendor/** linguist-vendored
+public/** linguist-vendored
