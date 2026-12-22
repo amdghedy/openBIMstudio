@@ -1181,12 +1181,20 @@ export async function expandIfcSources(
       continue;
     }
 
-    // Peek magic for misnamed IFCZIP uploaded as .ifc
+    // Peek the magic in BOTH directions: a ZIP uploaded as .ifc (some mail
+    // gateways rename it), and a plain .ifc uploaded as .zip or .ifczip. The
+    // name alone is not evidence either way.
     let needUnzip = isZipName;
-    if (!needUnzip && /\.ifc$/i.test(name) && file.size > 64) {
+    if (file.size > 64) {
       try {
         const head = new Uint8Array(await file.slice(0, 8).arrayBuffer());
         if (looksLikeZip(head)) needUnzip = true;
+        else if (isZipName) {
+          // Named as an archive but the bytes are not one: treat it as the IFC
+          // file it is, under a name the converter will accept.
+          out.push(new File([file], name.replace(/\.[^.]+$/, "") + ".ifc", { type: file.type || "application/octet-stream", lastModified: file.lastModified }));
+          continue;
+        }
       } catch { /* */ }
     }
 

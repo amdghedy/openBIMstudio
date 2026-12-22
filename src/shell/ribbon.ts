@@ -1237,7 +1237,7 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       }, "New drawing"), { title: "Open the Drawing Editor on a new, empty drawing (2D drafting)" }),
       sep(),
       groupLabel("Open"),
-      b("file", "IFC", safe(() => pickFiles(".ifc", true, loadIfcFiles), "IFC")),
+      b("file", "IFC", safe(() => pickFiles(".ifc,.ifczip,.zip,application/x-step,application/octet-stream,application/zip", true, loadIfcFiles), "IFC")),
       b("file-frag", "FRAG", safe(() => pickFiles(".frag", true, loadFragFiles), "FRAG")),
       b("folder", "Any file", safe(() => void pickAndImport(), "Import")),
       b("settings", "Import Setup", safe(() => toggleToolWindow("import"), "Import setup"), {
