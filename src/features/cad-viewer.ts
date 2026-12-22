@@ -604,9 +604,11 @@ const CAD_COMMANDS: CadCommandDef[] = [
   /* ── AI agent bridge ── */
   { name: "AGENT", aliases: ["AGENTBRIDGE", "BRIDGE", "ALPHACLI", "ALPHACODE"], description: "Open the AI Agent Bridge — let external AI clients (AlphaCLI / AlphaCode) run orders in this engine" },
   /* Catalogued from the dispatcher: these answered at the prompt but were
-     absent from this list, so the palette did not offer them and
-     docs/autocad-parity.md counted them as missing. Each description says
-     what OUR handler does, which is sometimes less than AutoCAD's command. */
+     absent from this list, so the command bar's autocomplete did not offer
+     them and docs/autocad-parity.md counted them as missing. (The Ctrl+K
+     palette carries no CAD command rows at all; this list is not its
+     source.) Each description says what OUR handler does, which is
+     sometimes less than AutoCAD's command. */
   { name: "3DORBIT", aliases: ["3DO", "ORBIT"], description: "Roll the 3D view by dragging; Esc or PLAN exits" },
   { name: "ATTEDIT", aliases: ["ATE"], description: "Edit a selected block reference's attribute values in a form" },
   { name: "BOX", aliases: [], description: "Create a 3D solid box: BOX width depth height, then pick the corner" },
