@@ -1095,6 +1095,16 @@ export interface WriteDxfOptions {
   hatches?: "hatch" | "outline";
   /** File version written to $ACADVER (and so the DWG version after conversion). Default DWG 2010. */
   version?: DwgVersionCode;
+  /**
+   * Hand the DXF out in pieces instead of returning it as one string. A 16 MB
+   * DWG writes a 98 MB DXF; held as a single string the save needs that string
+   * plus the Blob's copy of it, and on a drawing that size the tab ran out of
+   * memory and died (#1010). With a sink, writeDxf returns "" and every piece
+   * goes to the callback, so only one piece is ever a live string.
+   */
+  sink?: (chunk: string) => void;
+  /** How much text one sink piece may hold before it leaves. Default 2 MB of characters. */
+  chunkChars?: number;
   // Every layout is written with a real LAYOUT object (A8/A19): there is no
   // longer an allLayouts option — plain DXF and the DWG conversion path write
   // the same complete structure.
@@ -1222,6 +1232,15 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
   const styles = styleTable(allEntities);
 
   let s = "";
+  // Pieces leave through the sink as they are written (see WriteDxfOptions.sink).
+  const sink = opts.sink;
+  const DRAIN_CHARS = opts.chunkChars && opts.chunkChars > 0 ? opts.chunkChars : 2 * 1024 * 1024;
+  const drain = () => {
+    if (sink && s.length >= DRAIN_CHARS) {
+      sink(s);
+      s = "";
+    }
+  };
   // HEADER
   s += pair(0, "SECTION");
   s += pair(2, "HEADER");
@@ -1302,14 +1321,20 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
       s += pair(10, 0) + pair(20, 0) + pair(30, 0) + pair(3, x.name) + pair(1, x.path);
       s += pair(0, "ENDBLK") + pair(5, nextHandle()) + pair(100, "AcDbEntity") + pair(8, "0") + pair(100, "AcDbBlockEnd");
     }
-    for (const b of userBlocks) s += writeBlockDef(b, styles.nameFor, (opts.hatches ?? "hatch") === "hatch");
+    for (const b of userBlocks) {
+      s += writeBlockDef(b, styles.nameFor, (opts.hatches ?? "hatch") === "hatch");
+      drain();
+    }
     legacyPrologue = true; // DWG-converter block contents use the legacy entity form (see above)
     extraSheets.forEach((sheet, i) => {
       const name = `*Paper_Space${i + 1}`;
       s += pair(0, "BLOCK") + pair(5, nextHandle()) + pair(100, "AcDbEntity") + pair(67, 1) + pair(8, "0");
       s += pair(100, "AcDbBlockBegin") + pair(2, name) + pair(70, 0);
       s += pair(10, 0) + pair(20, 0) + pair(30, 0) + pair(3, name) + pair(1, "");
-      for (const e of sheet.entities) s += inPaperSpace(writeEntity(e, styles.nameFor, (opts.hatches ?? "hatch") === "hatch"));
+      for (const e of sheet.entities) {
+        s += inPaperSpace(writeEntity(e, styles.nameFor, (opts.hatches ?? "hatch") === "hatch"));
+        drain();
+      }
       sheet.viewports.forEach((vp, k) => {
         // A8: the clip boundary is written before the viewport that points at it.
         const clip = vp.clip ? writeClipBoundary(vp.clip) : null;
@@ -1325,7 +1350,10 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
     // makes the converter drop the extra sheets' viewports (proven by the
     // 4-case probe in the A19 suite notes) — the paper blocks come first so
     // the converter maps them while still in legacy-block mode.
-    for (const b of dimBlocks) s += writeBlockDef(b, styles.nameFor, (opts.hatches ?? "hatch") === "hatch");
+    for (const b of dimBlocks) {
+      s += writeBlockDef(b, styles.nameFor, (opts.hatches ?? "hatch") === "hatch");
+      drain();
+    }
     // Arrowhead blocks last: conformant definitions after the legacy paper
     // blocks, for the same converter reason the dimension blocks come here.
     for (const form of arrowForms) {
@@ -1333,7 +1361,10 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
       s += pair(0, "BLOCK") + pair(5, nextHandle()) + pair(100, "AcDbEntity") + pair(8, "0");
       s += pair(100, "AcDbBlockBegin") + pair(2, name) + pair(70, 1);
       s += pair(10, 0) + pair(20, 0) + pair(30, 0) + pair(3, name) + pair(1, "");
-      for (const e of arrowBlockEntities(form)) s += writeEntity(e, styles.nameFor, (opts.hatches ?? "hatch") === "hatch");
+      for (const e of arrowBlockEntities(form)) {
+        s += writeEntity(e, styles.nameFor, (opts.hatches ?? "hatch") === "hatch");
+        drain();
+      }
       s += pair(0, "ENDBLK") + pair(5, nextHandle()) + pair(100, "AcDbEntity") + pair(8, "0") + pair(100, "AcDbBlockEnd");
     }
     s += pair(0, "ENDSEC");
@@ -1351,12 +1382,16 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
     if (e.type === "DIMENSION" && !resolvedDimByOriginal.has(e)) continue;
     const toWrite = e.type === "DIMENSION" ? (resolvedDimByOriginal.get(e) ?? e) : e;
     s += writeEntity(toWrite, styles.nameFor, hatchFlag, dimBlockByEntity);
+    drain();
   }
   // The first paper-space layout is the drawing's active sheet: its entities and
   // viewports are written with group 67 = 1, which is how DXF stores paper space.
   const sheet = doc.layouts?.[0];
   if (sheet) {
-    for (const e of sheet.entities) s += inPaperSpace(writeEntity(e, styles.nameFor, (opts.hatches ?? "hatch") === "hatch"));
+    for (const e of sheet.entities) {
+      s += inPaperSpace(writeEntity(e, styles.nameFor, (opts.hatches ?? "hatch") === "hatch"));
+      drain();
+    }
     sheet.viewports.forEach((vp, i) => {
       // A8: the clip boundary is written before the viewport that points at it.
       const clip = vp.clip ? writeClipBoundary(vp.clip) : null;
@@ -1426,13 +1461,53 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
   s += pair(0, "ENDSEC");
 
   s += pair(0, "EOF");
+  if (sink) {
+    if (s) sink(s);
+    return "";
+  }
   return s;
 }
 
 /** Download a DXF string as a file in the browser. */
+/** writeDxf into a callback, one piece at a time; returns the total character count. */
+export function writeDxfToSink(doc: DxfDocument, opts: WriteDxfOptions, sink: (chunk: string) => void): number {
+  let chars = 0;
+  writeDxf(doc, {
+    ...opts,
+    sink: (chunk) => {
+      chars += chunk.length;
+      sink(chunk);
+    },
+  });
+  return chars;
+}
+
+/**
+ * The DXF as a Blob built from pieces (#1010): the text is never one string,
+ * and the final Blob is a composition of the piece Blobs, not a copy of them.
+ * The DXF is ASCII, so a character is a byte and pieceBytes is the piece size.
+ */
+export function writeDxfBlob(doc: DxfDocument, opts: WriteDxfOptions = {}, pieceBytes = 8 * 1024 * 1024): Blob {
+  const parts: Blob[] = [];
+  let pending: string[] = [];
+  let pendingChars = 0;
+  const flush = () => {
+    if (!pendingChars) return;
+    parts.push(new Blob(pending, { type: "application/dxf" }));
+    pending = [];
+    pendingChars = 0;
+  };
+  writeDxfToSink(doc, opts, (chunk) => {
+    pending.push(chunk);
+    pendingChars += chunk.length;
+    if (pendingChars >= pieceBytes) flush();
+  });
+  flush();
+  return new Blob(parts, { type: "application/dxf" });
+}
+
 export function downloadDxf(doc: DxfDocument, filename = "drawing.dxf"): void {
-  const text = writeDxf(doc);
-  const blob = new Blob([text], { type: "application/dxf" });
+  const blob = writeDxfBlob(doc);
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

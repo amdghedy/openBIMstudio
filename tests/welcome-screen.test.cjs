@@ -165,7 +165,9 @@ t("cad-viewer: opening a drawing records it in the 2D history", () => {
 });
 
 t("cad-viewer: saving records fresh bytes (DXF via QSAVE, DWG via DWGSAVE)", () => {
-  assert.ok(/const blob = new Blob\(\[text\], \{ type: "application\/dxf" \}\);\s*\n\s*download\(blob, fn\);\s*\n[\s\S]{0,120}recordRecentDrawing\(\{ name: fn, format: "DXF", size: blob\.size, blob \}\)/.test(viewer),
+  // #1010: the Blob comes from writeDxfBlob (pieces), not from one string, so
+  // the pin follows the Blob that QSAVE actually downloads and records.
+  assert.ok(/const blob = built\.blob;\s*\n\s*download\(blob, fn\);\s*\n[\s\S]{0,160}recordRecentDrawing\(\{ name: fn, format: "DXF", size: blob\.size, blob \}\)/.test(viewer),
     "QSAVE must record the saved DXF bytes");
   assert.ok(/recordRecentDrawing\(\{ name: fn, format: "DWG", size: blob\.size, blob \}\)/.test(viewer),
     "DWGSAVE must record the exported DWG bytes");

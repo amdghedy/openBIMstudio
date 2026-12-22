@@ -19,6 +19,7 @@
     "seed:families": "node scripts/seed-families.mjs",
     "test:bim-gaps": "node tests/run-tests.mjs",
     "test:history": "node tests/history.test.cjs",
+    "test:dxf-sink": "node tests/dxf-sink.test.cjs",
     "test:native-bim": "node tests/native-bim-validation.test.mjs",
     "test:autosave-policy": "node tests/autosave-policy.test.cjs",
     "test:import-ifczip-door": "node tests/import-ifczip-door.test.cjs",
