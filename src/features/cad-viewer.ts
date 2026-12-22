@@ -206,6 +206,7 @@ import * as SpaceAdd from "../modules/cad-viewer/cad-space-add";
 import * as BlockEdit9 from "../modules/cad-viewer/cad-block-edit-a9";
 import * as Dyn9 from "../modules/cad-viewer/cad-dynblock-a9";
 import * as Vp8 from "../modules/cad-viewer/cad-viewport-a8";
+import * as TraceBand from "../modules/cad-viewer/trace-band";
 import { fmtTime, fmtNumber } from "../core/region";
 import { strokeFontFor, strokeLinePolylines, strokeLineWidth, CAP_UNITS, type StrokeFont } from "../modules/drawings/stroke-font";
 
@@ -221,6 +222,7 @@ type Tool =
   | "zoomdynamic"
   | "dist"
   | "chain"
+  | "trace"
   | "poly"
   | "area"
   | "angle"
@@ -471,6 +473,8 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "SELECTALL", aliases: ["SELALL"], description: "Select every visible object" },
   { name: "LAYCUR", aliases: ["SETCURLAYER"], description: "Set current layer from selection" },
   { name: "CHPROP", aliases: ["CHANGEPROP"], description: "CHPROP LA <layer> | C <aci> | LT <linetype>" },
+  { name: "CHANGE", aliases: [], description: "CHANGE <point> moves the selection so its base lands there · CHANGE P|LA|C|LT = CHPROP" },
+  { name: "TRACE", aliases: [], description: "Filled band of a set width through picked points (TRACE <width> first)" },
   { name: "SOLID", aliases: ["SO"], description: "Solid fill from selection bbox or 3–4 points" },
   { name: "LENGTH", aliases: ["TOTALLEN"], description: "Total length of selected linear objects" },
   { name: "COUNT", aliases: ["SELCOUNT"], description: "Count selected objects by type" },
@@ -2638,6 +2642,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   let drawingClock = AcadParity.createClock();
   let copyBasePt: M.Pt | null = null;
   let mlineWidth = 50;
+  // TRACE band width (drawing units); TRACE <width> sets it, otherwise the
+  // current polyline width stands, and 0 falls back to 1 unit so a bare TRACE
+  // still draws a visible band.
+  let traceWidth = 1;
+  // TRACE asks for its width before the first point, exactly as AutoCAD does.
+  // A bare TRACE arms this; the next typed number becomes the width.
+  let traceAwaitWidth = false;
   let layerVisStack: string[][] = [];
   let refEditName: string | null = null;
   /**
@@ -4382,6 +4393,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     } else {
       text1 = `${ax.toFixed(4)}, ${ay.toFixed(4)} ${uLabel}`;
       if (tool === "line") text2 = "Specify first point:";
+      else if (tool === "trace") text2 = pts.length ? "Specify next point (Enter to finish):" : "Specify start point:";
       else if (tool === "circle") text2 = "Specify center point:";
       else if (tool === "rect") text2 = "Specify first corner:";
       else if (tool === "arc") text2 = "Specify start point:";
@@ -11756,6 +11768,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   }
 
   function setTool(t: Tool) {
+    if (t !== "trace") traceAwaitWidth = false;
     closeSelectionCycle();
     clearModState();
     clearPickState();
@@ -11901,6 +11914,27 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         logCmd("Revision cloud created as a native closed polyline.");
       } else {
         logCmd("Revision cloud needs at least two distinct boundary points.");
+      }
+    } else if (tool === "trace" && pts.length >= 2) {
+      // TRACE: one filled band, square ends, at the width the command set.
+      const width = traceWidth > 0 ? traceWidth : 1;
+      const band = TraceBand.traceBand(pts, width);
+      if (band.length >= 3) {
+        addDraftEntity({
+          type: "LWPOLYLINE",
+          layer: currentLayer,
+          ...newObjectProps(),
+          points: band.map((q) => ({ x: q.x, y: q.y })),
+          closed: true,
+          // The DXF writer emits a filled polyline from its hatch loops, so the
+          // band carries the ring it was built from; a pattern without loops
+          // throws on export and would break saving a drawing with a TRACE.
+          hatch: { solid: true, pattern: "SOLID", scale: 1, angle: 0, loops: [band.map((q) => ({ x: q.x, y: q.y }))] } as any,
+        });
+        results.push(`Trace: ${pts.length} points, width ${fmt(width)}, ${fmt(Math.abs(TraceBand.polygonArea(band)), 2)} sq units`);
+        logCmd(`TRACE: filled band of width ${fmt(width)} through ${pts.length} points.`);
+      } else {
+        logCmd("TRACE: needs two distinct points and a positive width.");
       }
     } else if (tool === "spline" && pts.length >= 2) {
       addDraftEntity({
@@ -12204,6 +12238,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     p = constrainInputPoint(p, anchor, !!snapPoint);
 
     switch (tool as Tool) {
+      case "trace": {
+        pts.push(p);
+        showAcadPrompt();
+        break;
+      }
       case "line": {
         pts.push(p);
         if (pts.length === 2) {
@@ -13515,7 +13554,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       finishFence();
       return;
     }
-    if (tool === "poly" || tool === "area" || tool === "chain" || tool === "cloud" || tool === "spline" || tool === "wipeout") {
+    if (tool === "poly" || tool === "area" || tool === "chain" || tool === "cloud" || tool === "spline" || tool === "wipeout" || tool === "trace") {
       pts.pop();
       finishMeasure();
       return;
@@ -14003,10 +14042,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         return;
       }
       // LINE / PLINE: Enter ends the command (drawing workspace)
-      if (tool === "line" || tool === "poly" || tool === "cloud" || tool === "spline" || tool === "wipeout") {
+      if (tool === "line" || tool === "poly" || tool === "cloud" || tool === "spline" || tool === "wipeout" || tool === "trace") {
         ev.preventDefault();
         ev.stopImmediatePropagation();
-        if ((tool === "poly" || tool === "cloud" || tool === "spline" || tool === "wipeout") && pts.length >= 2) {
+        if ((tool === "poly" || tool === "cloud" || tool === "spline" || tool === "wipeout" || tool === "trace") && pts.length >= 2) {
           try { finishMeasure(); } catch { /* */ }
         }
         pts = [];
@@ -16948,6 +16987,55 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const ly = ents[i]?.layer || "0";
       currentLayer = ly;
       logCmd(`LAYCUR: current layer = "${ly}".`);
+      return;
+    }
+    if (traceAwaitWidth && /^[0-9]*\.?[0-9]+$/.test(cmd)) {
+      // The width prompt of a bare TRACE, answered by the next number typed.
+      const w = Number(cmd);
+      if (w > 0) traceWidth = w;
+      traceAwaitWidth = false;
+      logCmd(`TRACE: width = ${fmt(traceWidth)} — specify start point:`);
+      setTool("trace");
+      return;
+    }
+    if (cmd === "TRACE") {
+      // AutoCAD asks for the width first, then the points. TRACE <width>
+      // answers it on the command line; a bare TRACE asks for it.
+      const w = Number((arg || "").trim());
+      if (Number.isFinite(w) && w > 0) {
+        traceWidth = w;
+        traceAwaitWidth = false;
+        logCmd(`TRACE: width = ${fmt(traceWidth)} — specify start point:`);
+        setTool("trace");
+      } else {
+        traceAwaitWidth = true;
+        logCmd(`TRACE: specify width of trace <${fmt(traceWidth)}>:`);
+      }
+      return;
+    }
+    if (cmd === "CHANGE") {
+      // AutoCAD's CHANGE: pick objects, then either a change point (the
+      // objects move so the picked point lands there) or Properties.
+      const opt = (arg || "").trim().toUpperCase();
+      if (/^(P|LA|LAYER|C|COLOR|LT|LTYPE)\b/.test(opt) && sel.size) {
+        const parts = opt.split(/\s+/).filter(Boolean);
+        const patch: { layer?: string; color?: number; lineType?: string } = {};
+        for (let k = 0; k < parts.length; k++) {
+          const t0 = parts[k];
+          const v = parts[k + 1];
+          if ((t0 === "LA" || t0 === "LAYER") && v) { patch.layer = v; k++; }
+          else if ((t0 === "C" || t0 === "COLOR") && v) { patch.color = Number(v); k++; }
+          else if ((t0 === "LT" || t0 === "LTYPE") && v) { patch.lineType = v; k++; }
+        }
+        const n = chpropSelection(ents, [...sel], patch);
+        markDirty();
+        draw();
+        logCmd(`CHANGE: ${n} object(s) updated.`);
+        return;
+      }
+      if (!sel.size) { logCmd("CHANGE: select objects first."); return; }
+      logCmd(`CHANGE: ${sel.size} object(s) — pick the change point (base), then where it goes.`);
+      setTool("move");
       return;
     }
     if (cmd === "CHPROP" || cmd === "CHANGEPROP") {
