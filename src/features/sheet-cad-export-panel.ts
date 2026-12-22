@@ -545,7 +545,7 @@ export function openCadLayerMappingPanel(onSaved?: () => void): void {
       </div>
       <div style="max-height:52vh;overflow:auto;margin-top:10px;border:1px solid #334155;border-radius:6px">
         <table style="width:100%;border-collapse:collapse;font-size:12px">
-          <thead><tr style="text-align:left;color:#94a3b8">
+          <thead><tr style="text-align:start;color:#94a3b8">
             <th style="padding:6px 4px">Category</th><th style="padding:6px 4px">CAD layer</th>
             <th style="padding:6px 4px">Colour</th><th style="padding:6px 4px">Weight mm</th>
             <th style="padding:6px 4px">Linetype</th><th style="padding:6px 4px">Plot</th>
