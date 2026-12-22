@@ -375,6 +375,7 @@
     "test:acad-mleader-leader-path": "node tests/acad-mleader-leader-path.test.cjs",
     "test:acad-mleader-flattened-note": "node tests/acad-mleader-flattened-note.test.cjs",
     "test:acad-engine-memory-release": "node tests/acad-engine-memory-release.test.cjs",
+    "test:acad-layout-names": "node tests/acad-layout-names.test.cjs",
     "test:acad-image-skip-note": "node tests/acad-image-skip-note.test.cjs",
     "test:cad-lineweight-settings-ui": "node tests/cad-lineweight-settings-ui.test.cjs",
     "test:cad-images-panel": "node tests/cad-images-panel.test.cjs",
