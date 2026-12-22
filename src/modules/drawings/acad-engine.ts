@@ -1324,9 +1324,15 @@ export function mapDocument(raw: Any, format: "dwg" | "dxf", opts: { nativeBlock
     const entities = ((br?.entityHandles ?? []) as string[])
       .map((h) => cx.byHandle.get(h))
       .filter(Boolean) as Any[];
-    if (!entities.length) continue;
+    // An empty sheet is still a sheet: a layout the drawing names through a
+    // LAYOUT object is kept even with nothing in it, or a DWG saved with a
+    // blank sheet opens with fewer tabs than the file has. An orphan paper
+    // block that no LAYOUT object names is still skipped, so an unused block
+    // does not invent a tab.
+    const named = layoutNameByBlock.get(n.toUpperCase());
+    if (!entities.length && !named) continue;
     layouts.push({
-      name: layoutNameByBlock.get(n.toUpperCase()) ?? n.replace(/^\*/i, "").replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (m) => m.toUpperCase()),
+      name: named ?? n.replace(/^\*/i, "").replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (m) => m.toUpperCase()),
       entities: convertList(entities.filter((e) => e.type !== "VIEWPORT"), cx),
       viewports: viewportsOf(entities),
     });
