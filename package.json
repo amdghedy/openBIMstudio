@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.74.0",
   "type": "module",
-  "description": "Open BIM Studio — professional local-first openBIM authoring, federation, coordination, documentation, 4D, 5D, IDS, BCF, automation, AI and linked-model Native Twin reconstruction.",
+  "description": "Open BIM Studio \u2014 professional local-first openBIM authoring, federation, coordination, documentation, 4D, 5D, IDS, BCF, automation, AI and linked-model Native Twin reconstruction.",
   "scripts": {
     "predev": "node scripts/copy-libredwg-wasm.mjs && node scripts/sync-ocr-assets.mjs",
     "dev": "vite",
@@ -701,7 +701,8 @@
     "test:module-load-failure": "node tests/module-load-failure.test.cjs",
     "test:compound-layer-extents": "npx tsx tests/compound-layer-extents.test.ts",
     "test:wall-opening-overlap": "npx tsx tests/wall-opening-overlap.test.ts",
-    "test:curved-wall-openings": "npx tsx tests/curved-wall-openings.test.ts"
+    "test:curved-wall-openings": "npx tsx tests/curved-wall-openings.test.ts",
+    "test:curved-wall-takeoff": "npx tsx tests/curved-wall-takeoff.test.ts"
   },
   "dependencies": {
     "@emotion/react": "^11.11.4",
