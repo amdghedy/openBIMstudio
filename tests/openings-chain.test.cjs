@@ -13,6 +13,7 @@ const plan = read("src/features/plan-view-panel.ts");
 const auth = read("src/features/authoring.ts");
 const esc = read("src/core/escape-all.ts");
 const qty = read("src/modules/cost/quantities.ts");
+const wallQty = read("src/modules/cost/wall-quantity.ts");
 const sheets = read("src/features/sheets-2d-panel.ts");
 const planGen = read("src/modules/drawings/plan-generator.ts");
 
@@ -46,7 +47,12 @@ t("repair never creates hostless (invisible) doors", () => {
 
 t("takeoff deducts hosted openings from wall quantities", () => {
   assert.ok(/op\.hostId !== el\.id \|\| \(op\.type !== "door" && op\.type !== "window"\)/.test(qty));
-  assert.ok(/Math\.max\(0, \(gross - cutArea\) \* T\)/.test(qty), "wall volume must subtract punched openings");
+  // The subtraction itself lives in wallQuantity now: the row hands it the hosted
+  // openings and books what it returns, so the deduction cannot drift away from the
+  // length it is measured against (a curved wall is an arc, not its chord).
+  assert.ok(/wallQuantity\(\{/.test(qty), "wall rows must book through wallQuantity");
+  assert.ok(/openingUnionArea\(/.test(wallQty), "the quantity must deduct the openings' union");
+  assert.ok(/volume: netFace \* T/.test(wallQty), "wall volume must subtract punched openings");
 });
 
 t("escape-all CAD-query fallback requires a visible panel", () => {
