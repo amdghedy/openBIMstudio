@@ -72,6 +72,9 @@ export type DrawToolEntry =
 
 export const ARCHITECTURE_BUILD_ORDER: readonly DrawToolEntry[] = [
   { kind: "tool", tool: "wall", label: "Wall", kbd: "WA" },
+  // Arc Wall opens a dialog (no placement tool behind it), so it is a button
+  // and not a draw tool: Revit draws curved walls with the Wall tool itself.
+  { kind: "button", label: "Arc Wall" },
   { kind: "tool", tool: "door", label: "Door", kbd: "DR" },
   { kind: "tool", tool: "window", label: "Window", kbd: "WN" },
   // Comp is the `equipment` tool (component / family instance placement).
@@ -139,5 +142,6 @@ export const G6_DEVIATIONS: readonly string[] = [
   "Pile is kept in Foundations after Slab: Revit's Foundations panel has no Pile button, but removing a working tool would strand a flow. Documented extra.",
   "Openings group is kept (Opening, Shaft, Hosted Opening) after Door/Window move to Build: Revit has no Openings panel, but these tools have no Revit Build-panel home and are still used.",
   "Beam was removed from Architecture Build (it belongs under Structure only). Structure Framing keeps the only Beam button.",
+  "Arc Wall sits after Wall in Build: Revit has no separate arc-wall button because its Wall tool draws arcs, but our Wall tool is straight-only, so without this button the arc wall is reachable only by typing its palette command.",
   "Roof / Ceiling ribbon buttons were dead before this change (toolBtn set an activeTool the click handler never handles); they now start the M2 placement session directly, matching the RF / CL shortcuts.",
 ] as const;

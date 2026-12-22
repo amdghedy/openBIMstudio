@@ -80,7 +80,7 @@ import {
 } from "../features/bim-experience";
 import { toggleSchedules, isSchedulesVisible } from "../features/schedules-panel";
 import { toggleWalkMode, isWalkModeEnabled } from "../features/walk-mode";
-import { togglePalette } from "../features/command-palette";
+import { togglePalette, listCommands } from "../features/command-palette";
 import {
   toggleSavedViewsPanel, isSavedViewsPanelVisible,
   saveCurrentView, listSavedViews,
@@ -657,6 +657,32 @@ function modelGroupButton(): HTMLButtonElement {
       else toast("Groups module not loaded", "warn");
     }, "Model group"),
     { kbd: "GP", title: "Group the selected elements into a model group (Revit: Model Group)" },
+  );
+}
+
+/* ── Arc Wall button ─────────────────────────────────────────────────────
+ * Our Wall tool places straight walls only, so a curved wall has its own
+ * tool: the Arc Wall dialog (chord, sagitta, thickness) that registers
+ * itself in the command palette as `model.arc_wall`. Revit needs no
+ * separate button because its Wall tool draws arcs directly; ours does, or
+ * the tool is reachable only by typing its palette command. */
+function arcWallButton(): HTMLButtonElement {
+  return b(
+    "model-curve",
+    "Arc Wall",
+    safe(async () => {
+      const find = () => listCommands().find((c) => c.id === "model.arc_wall");
+      let cmd = find();
+      if (!cmd) {
+        // The tool registers from a lazy boot chunk; a click before it lands
+        // loads it on demand instead of failing.
+        await import("../features/arc-wall-tool");
+        cmd = find();
+      }
+      if (!cmd) { toast("Arc Wall tool is not available in this build", "warn"); return; }
+      cmd.run();
+    }, "Arc wall"),
+    { title: "Curved / arc wall: chord, sagitta and thickness, placed on the current level" },
   );
 }
 
@@ -1265,6 +1291,7 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       // Door/Window moved here from Openings; Beam moved out (Structure
       // only); Roof/Ceiling/Railing/Stair are M2 placement tools (m2Btn).
       toolBtn("wall", "Wall", "wall", "WA"),
+      arcWallButton(),
       toolBtn("door", "Door", "door", "DR"),
       toolBtn("window", "Window", "window", "WN"),
       toolBtn("component", "Comp", "equipment"),
