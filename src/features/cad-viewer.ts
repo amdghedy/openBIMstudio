@@ -224,6 +224,7 @@ type Tool =
   | "chain"
   | "trace"
   | "sketch"
+  | "dimtext"
   | "poly"
   | "area"
   | "angle"
@@ -481,6 +482,8 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "CHPROP", aliases: ["CHANGEPROP"], description: "CHPROP LA <layer> | C <aci> | LT <linetype>" },
   { name: "CHANGE", aliases: [], description: "CHANGE <point> moves the selection so its base lands there · CHANGE P|LA|C|LT = CHPROP" },
   { name: "SKETCH", aliases: [], description: "Freehand line segments: press and drag to sketch, Enter to finish" },
+  { name: "DIMEDIT", aliases: [], description: "DIMEDIT H(ome) | N(ew) <text> | R(otate) <angle> on the selected dimensions" },
+  { name: "DIMTEDIT", aliases: [], description: "DIMTEDIT: pick a new text position, or L/C/R/H/A for left, center, right, home, angle" },
   { name: "TRACE", aliases: [], description: "Filled band of a set width through picked points (TRACE <width> first)" },
   { name: "SOLID", aliases: ["SO"], description: "Solid fill from selection bbox or 3–4 points" },
   { name: "LENGTH", aliases: ["TOTALLEN"], description: "Total length of selected linear objects" },
@@ -1955,6 +1958,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   }
   /** Display tolerances separately from the raw measurement history. */
   function dimLabelFor(rec: DIM.DimRecord, style: DIM.DimStyle): DIM.DimLabel {
+    // DIMEDIT N: the text the user typed stands in for the measurement, and the
+    // measurement itself is untouched, so DIMEDIT H brings it back.
+    if (rec.textOverride != null) return rec.textOverride;
     const nominal = dimTextFor(rec, style);
     if (!style.tolerance || style.tolerance.mode === "none" || rec.mode === "center") return nominal;
     const measured = DIM.measureRecord(rec);
@@ -1976,6 +1982,35 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (entities.length) dimRecords.set(rec.id, rec);
     return entities;
   }
+  /** Every dimension id touched by the current selection. */
+  function dimIdsInSelection(): string[] {
+    const ids = new Set<string>();
+    for (const i of sel) { const d = ents[i]?.meta?.dimId; if (d) ids.add(d); }
+    return [...ids];
+  }
+
+  /**
+   * Applies a change to dimension records and swaps their geometry in one
+   * undoable replace: the old tagged entities go out, the rebuilt ones come in,
+   * so Undo restores the annotation in a single step. Returns how many
+   * dimensions were rebuilt.
+   */
+  function rebuildDims(ids: string[], change: (rec: DIM.DimRecord) => void): number {
+    let n = 0;
+    for (const id of ids) {
+      const rec = dimRecords.get(id);
+      if (!rec) continue;
+      change(rec);
+      const before = ents.filter((e) => e.meta?.dimId === id);
+      const after = commitDimRecord(rec);
+      if (!before.length || !after.length) continue;
+      commitModify(before, after);
+      n++;
+    }
+    if (n) { markDirty(); showProps(); draw(); }
+    return n;
+  }
+
   /** Registers a newly placed dimension and returns its tagged entities. */
   function createDimEntities(args: {
     first: M.Pt; second: M.Pt; placement: M.Pt; mode: DIM.DimMode; axis?: "x" | "y";
@@ -2659,6 +2694,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   // FILL: AutoCAD's display toggle for solids, wide polylines and hatches.
   // Off, the geometry keeps its boundary and loses only the fill.
   let fillMode = true;
+  // DIMTEDIT with no option: the dimensions whose text is waiting for a pick.
+  let dimTextEditIds: string[] = [];
   let layerVisStack: string[][] = [];
   let refEditName: string | null = null;
   /**
@@ -12298,6 +12335,16 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     p = constrainInputPoint(p, anchor, !!snapPoint);
 
     switch (tool as Tool) {
+      case "dimtext": {
+        const ids = dimTextEditIds;
+        dimTextEditIds = [];
+        if (ids.length) {
+          const n = rebuildDims(ids, (rec) => { rec.textPos = { x: p.x, y: p.y }; });
+          logCmd(`DIMTEDIT: text of ${n} dimension(s) moved to ${fmt(p.x)}, ${fmt(p.y)}.`);
+        }
+        setTool("select");
+        break;
+      }
       case "trace": {
         pts.push(p);
         showAcadPrompt();
@@ -17103,6 +17150,69 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         traceAwaitWidth = true;
         logCmd(`TRACE: specify width of trace <${fmt(traceWidth)}>:`);
       }
+      return;
+    }
+    if (cmd === "DIMEDIT") {
+      const ids = dimIdsInSelection();
+      if (!ids.length) { logCmd("DIMEDIT: select a dimension first."); return; }
+      const opt = (arg || "").trim().toUpperCase();
+      const kind = opt.charAt(0);
+      if (!kind) { logCmd("DIMEDIT: H(ome) · N(ew) <text> · R(otate) <angle> — O(blique) is not supported."); return; }
+      if (kind === "O") {
+        logCmd("DIMEDIT O: oblique extension lines are not implemented in this engine.");
+        return;
+      }
+      if (kind === "N") {
+        const text = (arg || "").trim().slice(1).trim();
+        if (!text) { logCmd("DIMEDIT N: give the text to show, e.g. DIMEDIT N 2x100."); return; }
+        const n = rebuildDims(ids, (rec) => { rec.textOverride = text; });
+        logCmd(`DIMEDIT: text of ${n} dimension(s) set to "${text}".`);
+        return;
+      }
+      if (kind === "R") {
+        const deg = Number((arg || "").trim().slice(1).trim());
+        if (!Number.isFinite(deg)) { logCmd("DIMEDIT R: give the angle in degrees, e.g. DIMEDIT R 30."); return; }
+        const n = rebuildDims(ids, (rec) => { rec.textAngle = deg; });
+        logCmd(`DIMEDIT: text of ${n} dimension(s) rotated ${fmt(deg)}°.`);
+        return;
+      }
+      if (kind === "H") {
+        const n = rebuildDims(ids, (rec) => {
+          delete rec.textOverride;
+          delete rec.textPos;
+          delete rec.textAngle;
+          delete rec.textAlign;
+        });
+        logCmd(`DIMEDIT: ${n} dimension(s) back to their measured text and home position.`);
+        return;
+      }
+      logCmd("DIMEDIT: H(ome) · N(ew) <text> · R(otate) <angle> — O(oblique) is not supported.");
+      return;
+    }
+    if (cmd === "DIMTEDIT") {
+      const ids = dimIdsInSelection();
+      if (!ids.length) { logCmd("DIMTEDIT: select a dimension first."); return; }
+      const opt = (arg || "").trim().toUpperCase();
+      if (opt.startsWith("L") || opt.startsWith("C") || opt.startsWith("R") || opt.startsWith("H")) {
+        const anchor = opt.startsWith("L") ? "left" : opt.startsWith("C") ? "center" : opt.startsWith("R") ? "right" : null;
+        const n = rebuildDims(ids, (rec) => {
+          if (anchor) rec.textAlign = anchor;
+          else { delete rec.textPos; delete rec.textAngle; delete rec.textAlign; }
+        });
+        logCmd(anchor ? `DIMTEDIT: text of ${n} dimension(s) set ${anchor}.` : `DIMTEDIT: ${n} dimension(s) back home.`);
+        return;
+      }
+      if (opt.startsWith("A")) {
+        const deg = Number(opt.slice(1).trim());
+        if (!Number.isFinite(deg)) { logCmd("DIMTEDIT A: give the angle in degrees, e.g. DIMTEDIT A 30."); return; }
+        const n = rebuildDims(ids, (rec) => { rec.textAngle = deg; });
+        logCmd(`DIMTEDIT: text of ${n} dimension(s) rotated ${fmt(deg)}°.`);
+        return;
+      }
+      // No option: pick where the text should go.
+      dimTextEditIds = ids;
+      logCmd(`DIMTEDIT: ${ids.length} dimension(s) — pick the new text position (or L/C/R/H/A).`);
+      setTool("dimtext");
       return;
     }
     if (cmd === "CHANGE") {

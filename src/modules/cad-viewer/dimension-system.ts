@@ -113,6 +113,18 @@ export interface DimRecord {
    * historical larger-delta rule.
    */
   axis?: "x" | "y";
+  /**
+   * DIMEDIT N: the text the dimension shows instead of its measurement. AutoCAD
+   * keeps the measurement and stores the replacement beside it, so clearing
+   * the override (DIMEDIT H) brings the measured value back.
+   */
+  textOverride?: string;
+  /** DIMTEDIT: where the text sits, in drawing units, instead of its computed spot. */
+  textPos?: Pt;
+  /** DIMEDIT R / DIMTEDIT A: the text rotation in degrees. */
+  textAngle?: number;
+  /** DIMTEDIT L / C / R: the text's horizontal anchor. */
+  textAlign?: "left" | "center" | "right";
 }
 
 /** The stock styles every drawing starts with (ISO-25 flavour). */
@@ -516,7 +528,26 @@ export function buildDimEntities(rec: DimRecord, style: DimStyle, label: DimLabe
       });
   }
   if (typeof label !== "string") built = stackToleranceLabels(built, label);
+  built = applyTextOverrides(built, rec);
   return built.map((e) => (style.colorAci !== undefined ? { ...e, color: style.colorAci } : e));
+}
+
+/**
+ * DIMTEDIT / DIMEDIT R: moves, re-anchors or rotates the annotation's text after
+ * the builders have placed it. Doing it as a post-pass keeps every builder
+ * unaware of the overrides: they still compute the natural position, and this
+ * only replaces it when the record says the user chose another one.
+ */
+function applyTextOverrides(built: DxfEntity[], rec: DimRecord): DxfEntity[] {
+  if (!rec.textPos && rec.textAngle == null && !rec.textAlign) return built;
+  return built.map((e) => {
+    if (e.type !== "TEXT") return e;
+    const out: typeof e = { ...e };
+    if (rec.textPos) out.position = { x: rec.textPos.x, y: rec.textPos.y };
+    if (rec.textAngle != null) out.rotation = rec.textAngle;
+    if (rec.textAlign) out.align = rec.textAlign;
+    return out;
+  });
 }
 
 /**
