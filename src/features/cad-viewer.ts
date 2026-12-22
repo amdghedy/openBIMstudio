@@ -173,7 +173,7 @@ import { promptLine, confirmDialog, pickFromList, openFormModal, showTableDialog
 import { loadCadAliases, resolveCadToken, openCadAliasEditor, openCadCommandList, effectiveAliases, registerCadAliasEditorOpener } from "./command-aliases";
 import {
   renderAppearanceEditor, renderViewSection, renderDrawingGroups, openLinetypeManager, openTextStyleManager, placeText, placeMText, editLayerProperty, openLineweightDialog,
-  matchProperties, newObjectProps, lineweightPx, setCurrentColor, setCurrentLineType, setCurrentLineweight, getCurrentDrawingProps,
+  matchProperties, newObjectProps, lineweightPx, setCurrentColor, setCurrentLineType, setCurrentLineweight, setCurrentLtScale, getCurrentDrawingProps,
   getLineweightSettings, setLineweightSettings, type CadStyleApi,
 } from "./cad-style-ui";
 import { LINEWEIGHTS_MM, formatLineweight, lineweightLabel, nearestLineweight } from "../modules/drawings/cad-styles";
@@ -443,6 +443,11 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "ISOLATEOBJECTS", aliases: ["ISOLATE"], description: "Hide every object except the selection (ENDISOLATE restores)" },
   { name: "ENDISOLATE", aliases: ["UNISOLATE", "SHOWALL"], description: "Restore every hidden and isolated object and layer" },
   { name: "LAYOFF", aliases: [], description: "Turn off the layer of the picked object" },
+  { name: "LAYON", aliases: [], description: "Turn every layer on" },
+  { name: "CLAYER", aliases: [], description: "CLAYER <name> sets the current layer; CLAYER alone reports it; CLAYER ? lists the layers" },
+  { name: "CECOLOR", aliases: [], description: "CECOLOR BYLAYER | <1-255> sets the colour new objects are drawn in" },
+  { name: "CELTSCALE", aliases: [], description: "CELTSCALE <n> sets the linetype scale new objects are drawn with" },
+  { name: "FILL", aliases: [], description: "FILL ON | OFF: whether solids, wide polylines and hatches are filled on screen" },
   { name: "LAYLCK", aliases: [], description: "Lock the layer of the picked object" },
   { name: "LAYUNLCK", aliases: ["LAYUNLOCK"], description: "Unlock the layer of the picked object" },
   { name: "MLEADER", aliases: ["MLD", "LE", "LEADER"], description: "Draw a leader line with annotation text: arrow point → landing end → type the text" },
@@ -2651,6 +2656,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   // TRACE asks for its width before the first point, exactly as AutoCAD does.
   // A bare TRACE arms this; the next typed number becomes the width.
   let traceAwaitWidth = false;
+  // FILL: AutoCAD's display toggle for solids, wide polylines and hatches.
+  // Off, the geometry keeps its boundary and loses only the fill.
+  let fillMode = true;
   let layerVisStack: string[][] = [];
   let refEditName: string | null = null;
   /**
@@ -3657,7 +3665,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         // so a taper visibly tapers and an arc stays thick along its curve.
         const segs = Poly.displaySegments(e);
         if (!segs.length) break;
-        if (!segs.some((s) => s.startWidth > 0 || s.endWidth > 0)) {
+        // FILL OFF also flattens a wide polyline to its hairline: the width is
+        // a fill in AutoCAD's terms, so the toggle governs it too.
+        if (!fillMode || !segs.some((s) => s.startWidth > 0 || s.endWidth > 0)) {
           // Hairline: one continuous path (miter joins, as before)
           // through the tessellated points, so arcs render as arcs.
           const pts = Poly.displayPoints(e).map((q) => P(q.x, q.y));
@@ -4026,6 +4036,22 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     v: M.View,
   ): void {
     const h = e.hatch!;
+    if (!fillMode) {
+      // FILL OFF draws the hatch's boundary only, as AutoCAD does: the geometry
+      // is still there and still selects, it just stops painting pixels.
+      c.save();
+      c.beginPath();
+      for (const loop of h.loops) {
+        loop.forEach((q, i) => {
+          const p = M.worldToScreen(v, q.x, q.y);
+          i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y);
+        });
+        c.closePath();
+      }
+      c.stroke();
+      c.restore();
+      return;
+    }
     c.save();
     c.beginPath();
     for (const loop of h.loops) {
@@ -17763,6 +17789,67 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (cmd === "LAYWALK" || cmd === "LWALK") { openLayWalk(); return; }
     if (cmd === "LAYFRZ" || cmd === "LFRZ") { runLayFrz(); return; }
     if (cmd === "LAYTHW" || cmd === "LTHW") { runLayThw(); return; }
+    if (cmd === "LAYON") {
+      if (!doc) return;
+      let n = 0;
+      for (const l of doc.layers) if (l.off) { l.off = false; hidden.delete(l.name); n++; }
+      markDirty();
+      buildLayers();
+      showProps();
+      draw();
+      logCmd(n ? `LAYON: turned on ${n} layer(s).` : "LAYON: every layer is already on.");
+      return;
+    }
+    if (cmd === "CLAYER") {
+      if (!doc) return;
+      const want = (arg || "").trim();
+      if (!want) { logCmd(`CLAYER = "${currentLayer}"`); return; }
+      if (want === "?") { logCmd(`CLAYER: ${doc.layers.map((l) => l.name).join(", ")}`); return; }
+      const hit = doc.layers.find((l) => l.name.toLowerCase() === want.toLowerCase());
+      if (!hit) { logCmd(`CLAYER: there is no layer "${want}".`); return; }
+      currentLayer = hit.name;
+      buildLayers();
+      updateStatus();
+      logCmd(`CLAYER = "${hit.name}"`);
+      return;
+    }
+    if (cmd === "CECOLOR") {
+      const want = (arg || "").trim().toUpperCase();
+      if (!want) {
+        const c = getCurrentDrawingProps().color;
+        logCmd(`CECOLOR = ${c == null ? "BYLAYER" : String(c)}`);
+        return;
+      }
+      if (want === "BYLAYER" || want === "BYL") { setCurrentColor(undefined); logCmd("CECOLOR = BYLAYER"); return; }
+      const n = Number(want);
+      if (!Number.isInteger(n) || n < 1 || n > 255) { logCmd("CECOLOR: specify BYLAYER or an ACI colour 1-255."); return; }
+      setCurrentColor(n);
+      logCmd(`CECOLOR = ${n}`);
+      return;
+    }
+    if (cmd === "CELTSCALE") {
+      const want = (arg || "").trim();
+      if (!want) {
+        const v = getCurrentDrawingProps().ltScale;
+        logCmd(`CELTSCALE = ${v == null ? "1 (by default)" : fmt(v)}`);
+        return;
+      }
+      const v = Number(want);
+      if (!Number.isFinite(v) || v <= 0) { logCmd("CELTSCALE: specify a scale greater than 0."); return; }
+      setCurrentLtScale(v);
+      // A linetype scale is a factor, not a length: it carries no unit.
+      logCmd(`CELTSCALE = ${String(v)}`);
+      return;
+    }
+    if (cmd === "FILL") {
+      const want = (arg || "").trim().toUpperCase();
+      if (!want) { logCmd(`FILL = ${fillMode ? "ON" : "OFF"}`); return; }
+      if (want !== "ON" && want !== "OFF") { logCmd("FILL: specify ON or OFF."); return; }
+      fillMode = want === "ON";
+      draw();
+      logCmd(`FILL = ${want}`);
+      return;
+    }
     /* ── Collaborate tab ── */
     if (cmd === "PUBLISH" || cmd === "PUB") { publishAll(); return; }
     if (cmd === "SHAREVIEW" || cmd === "SHARE") { shareView(); return; }
