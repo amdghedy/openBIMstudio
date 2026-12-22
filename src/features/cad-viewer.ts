@@ -1,4 +1,6 @@
 import { exportConstraints, verifyConstraints } from "../modules/cad-viewer/constraint-store";
+import * as MG from "../modules/cad-viewer/measure-geometry";
+import * as OSM from "../modules/cad-viewer/osmode";
 import { domT } from "../core/dom-translate";
 import { registerDirtyCheck } from "../core/dirty-registry"; registerDirtyCheck(() => tabs.some((t) => t.engine.isDirty()));
 import { registerEscapeScope } from "../core/escape-all";
@@ -232,6 +234,12 @@ type Tool =
   | "offset"
   | "coord"
   | "radius"
+  | "mradius"
+  | "marea"
+  | "mvolume"
+  | "mangleline"
+  | "manglearc"
+  | "manglecircle"
   | "id"
   | "dim"
   | "dimlinear"
@@ -437,6 +445,7 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "LENGTHEN", aliases: ["LEN"], description: "Stretch the end of a line/arc/polyline — click and drag, or LENGTHEN <total> / LENGTHEN D <delta>" },
   { name: "DIVIDE", aliases: ["DIV"], description: "Divide a line/arc/polyline into N equal segments and place point objects" },
   { name: "MEASURE", aliases: ["ME"], description: "Place point objects at fixed intervals along a line/arc/polyline" },
+  { name: "MEASUREGEOM", aliases: ["MEA"], description: "MEASUREGEOM D(istance) | R(adius) | A(ngle) | AR(ea) | V(olume) | Q(uick) — measures without changing the drawing" },
   { name: "DDEDIT", aliases: ["ED", "TEXTEDIT"], description: "Edit the text content of a picked TEXT / MTEXT object" },
   { name: "LAYISO", aliases: ["LAYISOLATE"], description: "Isolate the layer of the picked object — hide every other layer (LAYUNISO restores)" },
   { name: "LAYUNISO", aliases: [], description: "Restore the layers hidden by LAYISO" },
@@ -491,6 +500,7 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "BBOX", aliases: ["BOUNDINGBOX"], description: "Draw bounding box of selection" },
   { name: "TORIENT", aliases: ["TEXTROT"], description: "Set rotation of selected TEXT (degrees)" },
   { name: "SETBYLAYER", aliases: ["BYLAYER"], description: "Reset selection properties to ByLayer" },
+  { name: "SETVAR", aliases: [], description: "SETVAR lists the system variables, or SETVAR <name> [<value>] reads or sets one" },
   { name: "MULTIPLE", aliases: ["MULTI"], description: "Repeat previous command until Esc" },
   { name: "SCALETEXT", aliases: ["STEXT"], description: "Scale height of selected TEXT/MTEXT" },
   { name: "TCASE", aliases: ["TEXTCASE"], description: "Change selected text case: TCASE UPPER | LOWER | TITLE | SENTENCE" },
@@ -5321,6 +5331,398 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     return e.points.map((p) => ({ x: p.x, y: p.y }));
   }
 
+  /** The first line of a MEASUREGEOM Angle > Line pair, -1 when none is held. */
+  let measureLineA = -1;
+  /** The circle picked for MEASUREGEOM Angle > Circle, with the point it was picked at. */
+  let measureCircle: { center: M.Pt; from: M.Pt } | null = null;
+
+  /**
+   * MEASUREGEOM's object picks. The command measures what the drawing already
+   * holds and changes nothing: no dimension entity, no edit, no selection.
+   * Each option reports the quantities AutoCAD reports for it.
+   */
+  function onMeasurePick(p: M.Pt): void {
+    const hit = idx ? M.pickEntity(idx, ents, p.x, p.y, 10 / view.scale, visible) : -1;
+    if (hit < 0) {
+      logCmd("MEASUREGEOM: nothing there — pick an object, or Esc to cancel.", true);
+      return;
+    }
+    const e = ents[hit];
+    const report = (msg: string) => {
+      results.push(msg);
+      showMeas();
+      logCmd(msg);
+    };
+    if (tool === "mradius") {
+      if (e.type !== "CIRCLE" && e.type !== "ARC") {
+        logCmd("MEASUREGEOM Radius: pick an arc, circle or polyline arc.");
+        return;
+      }
+      const edge = { x: e.center.x + e.radius, y: e.center.y };
+      drawn.push({ kind: "radius", pts: [{ x: e.center.x, y: e.center.y }, edge] });
+      report(`Radius = ${fmt(e.radius)}, Diameter = ${fmt(e.radius * 2)}`);
+      return;
+    }
+    if (tool === "marea") {
+      const ring = closedPolyPoints(e);
+      if (ring && ring.length >= 3) {
+        drawn.push({ kind: "area", pts: ring.map((q) => ({ x: q.x, y: q.y })) });
+        report(`Area = ${fmt(M.polygonArea(ring), 2)}, Perimeter = ${fmt(M.pathLength(ring, true))}`);
+        return;
+      }
+      if (e.type === "CIRCLE") {
+        const ap = MG.circleAreaPerimeter(e.radius);
+        drawn.push({ kind: "circle", pts: [{ x: e.center.x, y: e.center.y }, { x: e.center.x + e.radius, y: e.center.y }] });
+        report(`Area = ${fmt(ap.area, 2)}, Circumference = ${fmt(ap.perimeter)}`);
+        return;
+      }
+      logCmd("MEASUREGEOM Area: pick a closed polyline or a circle.");
+      return;
+    }
+    if (tool === "mvolume") {
+      const ring = closedPolyPoints(e);
+      const h = Number((e as any)?.meta?.extrudeHeight) || 0;
+      if (!ring || h <= 0) {
+        logCmd("MEASUREGEOM Volume: pick a solid — a closed polyline with an extrude height (BOX/EXTRUDE/CYLINDER).");
+        return;
+      }
+      report(`Volume = ${PolyBool.solidVolume({ ring, height: h }).toFixed(3)}`);
+      return;
+    }
+    if (tool === "manglearc") {
+      if (e.type !== "ARC") {
+        logCmd("MEASUREGEOM Angle > Arc: pick an arc.");
+        return;
+      }
+      const at = (deg: number) => ({
+        x: e.center.x + e.radius * Math.cos((deg * Math.PI) / 180),
+        y: e.center.y + e.radius * Math.sin((deg * Math.PI) / 180),
+      });
+      drawn.push({ kind: "angle", pts: [at(e.startAngle), { x: e.center.x, y: e.center.y }, at(e.endAngle)] });
+      report(`Angle = ${MG.arcSweepDeg(e.startAngle, e.endAngle).toFixed(2)}°`);
+      return;
+    }
+    if (tool === "manglecircle") {
+      if (!measureCircle) {
+        if (e.type !== "CIRCLE") {
+          logCmd("MEASUREGEOM Angle > Circle: pick a circle.");
+          return;
+        }
+        measureCircle = { center: { x: e.center.x, y: e.center.y }, from: p };
+        logCmd("MEASUREGEOM Angle > Circle: specify the second point:", true);
+        return;
+      }
+      const held = measureCircle;
+      measureCircle = null;
+      drawn.push({ kind: "angle", pts: [held.from, held.center, p] });
+      report(`Angle = ${MG.acuteAngleBetweenRadii(held.center, held.from, p).toFixed(2)}°`);
+      return;
+    }
+    if (tool === "mangleline") {
+      if (e.type !== "LINE") {
+        logCmd("MEASUREGEOM Angle > Line: pick a line.");
+        return;
+      }
+      if (measureLineA < 0) {
+        measureLineA = hit;
+        logCmd("MEASUREGEOM Angle > Line: select the second line:", true);
+        return;
+      }
+      const first = ents[measureLineA];
+      measureLineA = -1;
+      if (first.type !== "LINE") {
+        logCmd("MEASUREGEOM Angle > Line: the first pick is no longer a line.");
+        return;
+      }
+      const deg = MG.acuteAngleBetweenSegments(first.start, first.end, e.start, e.end);
+      if (deg == null) {
+        logCmd("MEASUREGEOM Angle > Line: a line has no length.");
+        return;
+      }
+      report(`Angle = ${deg.toFixed(2)}°`);
+      return;
+    }
+  }
+
+  /** MEASUREGEOM Angle's sub-options: Arc, Circle, Line, Vertex. */
+  function measureGeomAngle(subRaw: string): void {
+    const sub = subRaw.trim().toUpperCase();
+    if (sub === "ARC") {
+      setTool("manglearc");
+      logCmd("MEASUREGEOM Angle > Arc: select an arc:", true);
+      return;
+    }
+    if (sub === "CIRCLE") {
+      measureCircle = null;
+      setTool("manglecircle");
+      logCmd("MEASUREGEOM Angle > Circle: select a circle:", true);
+      return;
+    }
+    if (sub === "LINE") {
+      measureLineA = -1;
+      setTool("mangleline");
+      logCmd("MEASUREGEOM Angle > Line: select the first line:", true);
+      return;
+    }
+    if (sub === "VERTEX") {
+      setTool("angle");
+      logCmd("MEASUREGEOM Angle > Vertex: specify the vertex:", true);
+      return;
+    }
+    logCmd(`MEASUREGEOM Angle: "${subRaw}" is not an option — Arc · Circle · Line · Vertex.`);
+  }
+
+  /**
+   * MEASUREGEOM. AutoCAD's one command for the measurements DIST, AREA and
+   * MASSPROP already make; it routes to those tools instead of measuring a
+   * second way, so the two can never disagree.
+   */
+  function measureGeomOption(option: string, rest: string[]): void {
+    const opt = option.trim().toUpperCase();
+    if (opt === "D" || opt === "DIST" || opt === "DISTANCE") {
+      setTool("dist");
+      logCmd("MEASUREGEOM Distance: specify first point:", true);
+      return;
+    }
+    if (opt === "R" || opt === "RADIUS") {
+      setTool("mradius");
+      logCmd("MEASUREGEOM Radius: select an arc, circle or polyline arc:", true);
+      return;
+    }
+    if (opt === "A" || opt === "ANGLE") {
+      const sub = (rest[0] || "").trim();
+      if (sub) {
+        measureGeomAngle(sub);
+        return;
+      }
+      logCmd("MEASUREGEOM Angle: specify [Arc/Circle/Line/Vertex]:", true);
+      pendingOption = {
+        cmd: "MEASUREGEOM A",
+        accept: (o) => {
+          measureGeomAngle(o);
+          return true;
+        },
+      };
+      return;
+    }
+    if (opt === "AR" || opt === "AREA") {
+      const sub = (rest[0] || "").trim().toUpperCase();
+      if (sub === "O" || sub === "OBJECT") {
+        setTool("marea");
+        logCmd("MEASUREGEOM Area > Object: select a closed polyline or a circle:", true);
+        return;
+      }
+      setTool("area");
+      logCmd("MEASUREGEOM Area: specify corner points (Enter to finish), or MEASUREGEOM AR O for an object:", true);
+      return;
+    }
+    if (opt === "V" || opt === "VOLUME") {
+      setTool("mvolume");
+      logCmd("MEASUREGEOM Volume: select a solid:", true);
+      return;
+    }
+    if (opt === "Q" || opt === "QUICK") {
+      setQuickMeasure(true);
+      return;
+    }
+    logCmd(`MEASUREGEOM: "${option.trim()}" is not an option — D(istance) · R(adius) · A(ngle) · AR(ea) · V(olume) · Q(uick).`);
+  }
+
+  function measureGeomCmd(args: string[]): void {
+    const opt = (args[0] || "").trim();
+    if (opt) {
+      measureGeomOption(opt, args.slice(1));
+      return;
+    }
+    logCmd("MEASUREGEOM: specify option [Distance/Radius/Angle/Area/Volume/Quick]:", true);
+    pendingOption = {
+      cmd: "MEASUREGEOM",
+      accept: (o) => {
+        measureGeomOption(o, []);
+        return true;
+      },
+    };
+  }
+
+  /**
+   * The drawing's system variables, as SETVAR sees them.
+   *
+   * Each entry reads and writes the same state its own command does, so
+   * "SETVAR CLAYER Walls" and "CLAYER Walls" cannot disagree, and a value the
+   * variable's own rule refuses is refused here with the same reason. A write
+   * returns the reason it was refused, or null when it was accepted.
+   */
+  function sysvarTable(): Array<{ name: string; read: () => string; write?: (v: string) => string | null }> {
+    const onOff = (b: boolean) => (b ? "1" : "0");
+    return [
+      {
+        name: "CLAYER",
+        read: () => `"${currentLayer}"`,
+        write: (v) => {
+          if (!doc) return "no drawing is open.";
+          const hit = doc.layers.find((l) => l.name.toLowerCase() === v.trim().toLowerCase());
+          if (!hit) return `there is no layer "${v.trim()}".`;
+          currentLayer = hit.name;
+          buildLayers();
+          updateStatus();
+          return null;
+        },
+      },
+      {
+        name: "CECOLOR",
+        read: () => {
+          const c = getCurrentDrawingProps().color;
+          return c == null ? "BYLAYER" : String(c);
+        },
+        write: (v) => {
+          const want = v.trim().toUpperCase();
+          if (want === "BYLAYER" || want === "BYL") {
+            setCurrentColor(undefined);
+            return null;
+          }
+          const n = Number(want);
+          if (!Number.isInteger(n) || n < 1 || n > 255) return "specify BYLAYER or an ACI colour 1-255.";
+          setCurrentColor(n);
+          return null;
+        },
+      },
+      {
+        name: "CELTSCALE",
+        read: () => {
+          const v = getCurrentDrawingProps().ltScale;
+          return v == null ? "1" : String(v);
+        },
+        write: (v) => {
+          const n = Number(v);
+          if (!Number.isFinite(n) || n <= 0) return "specify a scale greater than 0.";
+          setCurrentLtScale(n);
+          return null;
+        },
+      },
+      {
+        name: "LTSCALE",
+        read: () => String(doc?.ltscale ?? 1),
+        write: (v) => {
+          const n = Number(v);
+          if (!doc) return "no drawing is open.";
+          if (!Number.isFinite(n) || n <= 0) return "specify a positive number.";
+          doc.ltscale = n;
+          draw();
+          return null;
+        },
+      },
+      {
+        name: "FILL",
+        read: () => onOff(fillMode),
+        write: (v) => {
+          const want = v.trim().toUpperCase();
+          const on = want === "ON" || want === "1";
+          const off = want === "OFF" || want === "0";
+          if (!on && !off) return "specify 0/1 or OFF/ON.";
+          fillMode = on;
+          draw();
+          return null;
+        },
+      },
+      {
+        name: "ORTHOMODE",
+        read: () => onOff(orthoOn),
+        write: (v) => {
+          const want = v.trim().toUpperCase();
+          const on = want === "ON" || want === "1";
+          const off = want === "OFF" || want === "0";
+          if (!on && !off) return "specify 0/1 or OFF/ON.";
+          orthoOn = on;
+          updateStatus();
+          draw();
+          return null;
+        },
+      },
+      {
+        name: "GRIDMODE",
+        read: () => onOff(showGrid),
+        write: (v) => {
+          const want = v.trim().toUpperCase();
+          const on = want === "ON" || want === "1";
+          const off = want === "OFF" || want === "0";
+          if (!on && !off) return "specify 0/1 or OFF/ON.";
+          showGrid = on;
+          updateStatus();
+          draw();
+          return null;
+        },
+      },
+      {
+        name: "DYNMODE",
+        read: () => onOff(dynOn),
+        write: (v) => {
+          const want = v.trim().toUpperCase();
+          const on = want === "ON" || want === "1";
+          const off = want === "OFF" || want === "0";
+          if (!on && !off) return "specify 0/1 or OFF/ON.";
+          dynOn = on;
+          updateStatus();
+          draw();
+          return null;
+        },
+      },
+      {
+        // The running snaps as AutoCAD's bitmask. geometric-centre has no bit
+        // in that table, so it keeps its own state instead of being dropped.
+        name: "OSMODE",
+        read: () => {
+          const mask = OSM.maskFromSnaps(snapModes);
+          return snapModes.has("geometric-center") ? `${mask} (geometric centre is not an OSMODE bit; it stays on)` : String(mask);
+        },
+        write: (v) => {
+          const n = Number(v.trim());
+          if (!Number.isInteger(n) || n < 0) return "specify a whole number, e.g. 4135.";
+          const keepGcen = snapModes.has("geometric-center");
+          snapModes.clear();
+          for (const k of OSM.snapsFromMask(n)) snapModes.add(k);
+          if (keepGcen) snapModes.add("geometric-center");
+          snapOn = snapModes.size > 0;
+          const unknown = OSM.unknownMaskBits(n);
+          updateStatus();
+          draw();
+          return unknown ? `bit${unknown === 1 ? "" : "s"} ${unknown} mean nothing to this engine and were ignored.` : null;
+        },
+      },
+    ];
+  }
+
+  /** SETVAR: list every system variable, or read or write one. */
+  function setvarCmd(args: string[]): void {
+    const table = sysvarTable();
+    if (!args.length) {
+      logCmd(`SETVAR: ${table.length} system variables.`);
+      for (const v of table) logCmd(`  ${v.name} = ${v.read()}`);
+      logCmd("SETVAR <name> [<value>] reads or sets one.");
+      return;
+    }
+    const name = args[0].trim().toUpperCase();
+    const hit = table.find((v) => v.name === name);
+    if (!hit) {
+      logCmd(`SETVAR: there is no system variable "${name}" in this engine. SETVAR on its own lists them.`);
+      return;
+    }
+    const value = args.slice(1).join(" ").trim();
+    if (!value) {
+      logCmd(`${hit.name} = ${hit.read()}`);
+      return;
+    }
+    if (!hit.write) {
+      logCmd(`SETVAR: ${hit.name} is read-only here.`);
+      return;
+    }
+    const refused = hit.write(value);
+    if (refused) {
+      logCmd(`SETVAR ${hit.name}: ${refused}`);
+      return;
+    }
+    logCmd(`SETVAR: ${hit.name} = ${hit.read()}`);
+  }
+
   function solidBooleanSelected(op: "union" | "intersect" | "subtract"): void {
     const idxs = [...sel];
     if (idxs.length < 2) { logCmd("SOLID boolean: select two extruded closed polylines."); return; }
@@ -7778,13 +8180,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const def = Ann.arcFromStartEndAngle(pts[0], pts[1], v);
       if (def) {
         addDraftEntity({ type: "ARC", layer: currentLayer, ...newObjectProps(), center: def.center, radius: def.radius, startAngle: def.startAngle, endAngle: def.endAngle });
-        logCmd(`Arc added (start-end-angle ${fmt(v)}°): R=${fmt(def.radius)}`);
+        logCmd(`Arc added (start-end-angle ${v.toFixed(2)}°): R=${fmt(def.radius)}`);
       } else logCmd("ARC: angle must be between 0° and 360° (exclusive), and the points must differ.");
     } else if (arcMode === "csa" && pts.length === 2) {
       const def = Ann.arcFromCenterStartAngle(pts[0], pts[1], v);
       if (def) {
         addDraftEntity({ type: "ARC", layer: currentLayer, ...newObjectProps(), center: def.center, radius: def.radius, startAngle: def.startAngle, endAngle: def.endAngle });
-        logCmd(`Arc added (centre-start-angle ${fmt(v)}°): R=${fmt(def.radius)}`);
+        logCmd(`Arc added (centre-start-angle ${v.toFixed(2)}°): R=${fmt(def.radius)}`);
       } else logCmd("ARC: angle must be between 0° and 360° (exclusive), and the start must differ from the centre.");
     } else {
       logCmd("ARC: angle needs two points first.");
@@ -8773,7 +9175,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
               return;
             }
             commitModify([b], [after]);
-            logCmd(`DCANGULAR: angle set to ${fmt(v)}°.`);
+            logCmd(`DCANGULAR: angle set to ${v.toFixed(2)}°.`);
             draw();
           };
           return true;
@@ -11709,6 +12111,18 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         return n === 0 ? "Specify start point:" : "Specify next point or [Close/Undo]:";
       case "dist":
         return n === 0 ? "Specify first point:" : "Specify second point:";
+      case "mradius":
+        return "Select an arc, circle or polyline arc to measure:";
+      case "marea":
+        return "Select a closed object to measure:";
+      case "mvolume":
+        return "Select a solid to measure:";
+      case "mangleline":
+        return measureLineA < 0 ? "Select the first line:" : "Select the second line:";
+      case "manglearc":
+        return "Select an arc to measure:";
+      case "manglecircle":
+        return measureCircle ? "Specify the second point:" : "Select a circle to measure:";
       case "area":
       case "chain":
         return n === 0 ? "Specify first point:" : "Specify next point or [Undo]:";
@@ -12744,6 +13158,14 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           pts = [];
           showMeas();
         }
+        break;
+      case "mradius":
+      case "marea":
+      case "mvolume":
+      case "mangleline":
+      case "manglearc":
+      case "manglecircle":
+        onMeasurePick(p);
         break;
       case "radius": {
         // DIMRADIUS: committed associative radial dimension — runs from the
@@ -17173,7 +17595,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         const deg = Number((arg || "").trim().slice(1).trim());
         if (!Number.isFinite(deg)) { logCmd("DIMEDIT R: give the angle in degrees, e.g. DIMEDIT R 30."); return; }
         const n = rebuildDims(ids, (rec) => { rec.textAngle = deg; });
-        logCmd(`DIMEDIT: text of ${n} dimension(s) rotated ${fmt(deg)}°.`);
+        // An angle carries no length unit: fmt() appends the drawing's unit, so an
+        // angle printed through it read "30.00 mm°".
+        logCmd(`DIMEDIT: text of ${n} dimension(s) rotated ${deg.toFixed(2)}°.`);
         return;
       }
       if (kind === "H") {
@@ -17206,7 +17630,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         const deg = Number(opt.slice(1).trim());
         if (!Number.isFinite(deg)) { logCmd("DIMTEDIT A: give the angle in degrees, e.g. DIMTEDIT A 30."); return; }
         const n = rebuildDims(ids, (rec) => { rec.textAngle = deg; });
-        logCmd(`DIMTEDIT: text of ${n} dimension(s) rotated ${fmt(deg)}°.`);
+        logCmd(`DIMTEDIT: text of ${n} dimension(s) rotated ${deg.toFixed(2)}°.`);
         return;
       }
       // No option: pick where the text should go.
@@ -17928,6 +18352,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       logCmd(n ? `LAYON: turned on ${n} layer(s).` : "LAYON: every layer is already on.");
       return;
     }
+    if (cmd === "MEASUREGEOM" || cmd === "MEA") { measureGeomCmd(parts.slice(1)); return; }
+    if (cmd === "SETVAR") { setvarCmd(parts.slice(1)); return; }
     if (cmd === "CLAYER") {
       if (!doc) return;
       const want = (arg || "").trim();
