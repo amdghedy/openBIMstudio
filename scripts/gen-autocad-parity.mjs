@@ -22,6 +22,11 @@ const read = (p) => JSON.parse(readFileSync(join(root, p), "utf8"));
 
 const ref = read("docs/autocad-parity/reference.json");
 const verified = read("docs/autocad-parity/verified.json").commands;
+// Commands AutoCAD has that a browser engine cannot provide, each with a reason.
+// They are NOT removed from the inventory: a row we ship always wins, a row AutoCAD
+// removed keeps that state, and everything else listed here is counted separately.
+const naRaw = read("docs/autocad-parity/not-applicable.json").commands;
+const notApplicable = new Map(Object.entries(naRaw).map(([k, v]) => [k.toUpperCase(), v]));
 
 // Our catalogue, parsed from the one place that defines it.
 const src = readFileSync(join(root, "src/features/cad-viewer.ts"), "utf8");
@@ -42,10 +47,11 @@ const rows = ref.map((r) => {
   const mine = byName.get(name) ?? (aliasOf.has(name) ? byName.get(aliasOf.get(name)) : null);
   const v = verified[name] ?? verified[r.command.toUpperCase()];
   const removed = /REMOVED/i.test(r.status);
+  const naReason = mine || removed ? "" : notApplicable.get(r.command.toUpperCase()) ?? notApplicable.get(name) ?? "";
   let state;
-  if (!mine) state = removed ? "n/a (removed from AutoCAD)" : "missing";
+  if (!mine) state = removed ? "n/a (removed from AutoCAD)" : naReason ? "n/a (not applicable to a browser engine)" : "missing";
   else state = v?.state ?? "present, not yet compared";
-  return { ...r, mine, state, gap: v?.gap ?? "" };
+  return { ...r, mine, state, gap: v?.gap ?? "", naReason };
 });
 
 const count = (s) => rows.filter((r) => r.state === s).length;
@@ -53,7 +59,8 @@ const missing = rows.filter((r) => r.state === "missing");
 const different = rows.filter((r) => r.state === "different");
 const identical = rows.filter((r) => r.state === "identical");
 const uncompared = rows.filter((r) => r.state === "present, not yet compared");
-const removedRows = rows.filter((r) => r.state.startsWith("n/a"));
+const removedRows = rows.filter((r) => r.state === "n/a (removed from AutoCAD)");
+const naRows = rows.filter((r) => r.state === "n/a (not applicable to a browser engine)");
 const extras = ours.filter((c) => !ref.some((r) => r.command.replace(/^-/, "").toUpperCase() === c.name.toUpperCase()));
 
 const esc = (s) => String(s ?? "").replace(/\|/g, "\\|");
@@ -83,6 +90,7 @@ less than AutoCAD's; "missing" means we do not have it at all.
 | identical (compared, no gap found) | ${count("identical")} |
 | present, not yet compared | ${count("present, not yet compared")} |
 | n/a, removed from AutoCAD | ${removedRows.length} |
+| n/a, not applicable to a browser engine | ${naRows.length} |
 | ours, not in AutoCAD's list | ${extras.length} |
 
 "Present, not yet compared" is deliberate: a command we ship is not claimed identical
@@ -119,6 +127,14 @@ ${table(different, [["Command", (r) => r.command], ["What AutoCAD does", (r) => 
 
 ${table(missing, [["Command", (r) => r.command], ["What AutoCAD does", (r) => r.description], ["Scriptable in AutoCAD", (r) => r.script]])}
 
+## Not applicable to a browser engine
+
+Commands in AutoCAD's own list that a browser engine cannot provide. They stay in the
+inventory and are counted separately: each row says why in a few words, so the gap list
+does not carry work nobody can do and nobody has to re-litigate it.
+
+${naRows.length ? table(naRows, [["Command", (r) => r.command], ["What AutoCAD does", (r) => r.description], ["Why not here", (r) => r.naReason]]) : "_None._"}
+
 ## Identical so far
 
 ${identical.length ? table(identical, [["Command", (r) => r.command], ["What it does", (r) => r.description]]) : "_None claimed yet. A command only lands here once its options have been compared and its behaviour proved on the live build._"}
@@ -133,4 +149,4 @@ ${removedRows.length ? table(removedRows, [["Command", (r) => r.command], ["What
 `;
 
 writeFileSync(join(root, "docs/autocad-parity.md"), doc);
-console.log(`autocad-parity: ${rows.length} reference rows, ${count("missing")} missing, ${count("different")} different, ${count("identical")} identical, ${count("present, not yet compared")} not yet compared, ${extras.length} ours-not-in-AutoCAD`);
+console.log(`autocad-parity: ${rows.length} reference rows, ${count("missing")} missing, ${naRows.length} not-applicable, ${count("different")} different, ${count("identical")} identical, ${count("present, not yet compared")} not yet compared, ${extras.length} ours-not-in-AutoCAD`);
