@@ -26,7 +26,10 @@ t("the record can carry a text override, position, rotation and anchor", () => {
 t("the builders place the natural text, then the overrides replace it", () => {
   const at = dims.indexOf("function applyTextOverrides");
   assert.ok(at > 0, "applyTextOverrides must exist");
-  const body = dims.slice(at, at + 700);
+  // The override pass grew a lookup of the drawn dimension line, so the slice
+  // is bounded by the next declaration instead of a character count.
+  const end = dims.indexOf("export function dimTextPlacement", at);
+  const body = dims.slice(at, end > at ? end : at + 1600);
   assert.ok(/if \(e\.type !== "TEXT"\) return e;/.test(body), "only the text entity is touched");
   assert.ok(/out\.position = \{ x: rec\.textPos\.x, y: rec\.textPos\.y \}/.test(body), "DIMTEDIT moves the text");
   assert.ok(/out\.rotation = rec\.textAngle/.test(body), "DIMEDIT R rotates the text");
