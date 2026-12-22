@@ -385,6 +385,7 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "SNAP", aliases: ["F9", "SNAPMODE"], description: "Toggle grid snapping" },
   { name: "UNDO", aliases: ["U"], description: "Undo the last drafting or modify operation" },
   { name: "REDO", aliases: ["REDO"], description: "Redo the previously undone operation" },
+  { name: "OOPS", aliases: [], description: "Restore the objects the last ERASE removed" },
   { name: "PLOT", aliases: ["PRINT"], description: "Plot drawing to PDF or physical paper" },
   { name: "MVIEW", aliases: ["MV"], description: "Create a viewport on the current paper layout — pick two corners, then a scale" },
   { name: "VPORT", aliases: ["VP"], description: "Edit the current layout's viewports — scale, lock and clip" },
@@ -399,6 +400,7 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "COPYCLIP", aliases: ["CC"], description: "Super Copy: copy selected objects with their layers, linetypes and text styles to the cross-drawing clipboard (Ctrl+C / Ctrl+Shift+C)" },
   { name: "PASTECLIP", aliases: [], description: "Paste clipboard objects into this drawing — click to place, repeat for multiple copies (Ctrl+V / Ctrl+Shift+V)" },
   { name: "PASTEORIG", aliases: [], description: "Paste clipboard at the original coordinates (Ctrl+Alt+V)" },
+  { name: "CUTCLIP", aliases: [], description: "Cut the selection to the cross-drawing clipboard: copy it, then erase it (Ctrl+X)" },
   { name: "SAVEALL", aliases: ["SALL"], description: "Save every open drawing tab" },
   { name: "CLOSE", aliases: [], description: "Close the current drawing tab" },
   { name: "CLEANSCREEN", aliases: ["CLEAN"], description: "Toggle clean screen mode (Ctrl+0)" },
@@ -5734,6 +5736,28 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     draw();
   }
 
+  /** The objects the last ERASE removed, for OOPS. */
+  let lastErased: DxfEntity[] = [];
+
+  /** OOPS: put the last erased batch back, as one undoable add. */
+  function restoreLastErase(): void {
+    if (!lastErased.length) { logCmd("OOPS: nothing to restore."); return; }
+    const back = lastErased.filter((e) => !ents.includes(e));
+    if (!back.length) {
+      logCmd("OOPS: the last erased objects are already back in the drawing.");
+      lastErased = [];
+      return;
+    }
+    ents = [...ents, ...back];
+    if (layoutI < 0 && !blockEdit) modelEnts = ents;
+    pushUndoAct({ type: "add", entities: back });
+    markDirty();
+    rebuildIndex();
+    draw();
+    logCmd(`OOPS: restored ${back.length} object(s).`);
+    lastErased = [];
+  }
+
   function eraseSelected(): void {
     if (!sel.size) {
       logCmd(`Command: ERASE — ${domT("0 found")}`);
@@ -5756,6 +5780,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       else keep.push(e);
     });
     pushUndoAct({ type: "delete", entities: removed });
+    // OOPS restores exactly this batch, so it is kept apart from the undo stack
+    // (undo can be used for anything; OOPS is only ever the last erase).
+    lastErased = removed.slice();
     markDirty();
     redoStack.length = 0;
     ents = keep;
@@ -15803,6 +15830,15 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     }
     if (cmd === "DWGVERSION" || cmd === "DWGVER") {
       void chooseDwgVersion();
+      return;
+    }
+    if (cmd === "CUTCLIP") {
+      if (!sel.size) { logCmd("CUTCLIP: select objects first."); return; }
+      if (copySelection()) eraseSelected();
+      return;
+    }
+    if (cmd === "OOPS") {
+      restoreLastErase();
       return;
     }
     if (cmd === "COPYCLIP") {
