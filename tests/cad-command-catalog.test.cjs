@@ -1,6 +1,6 @@
-// The command catalog is what the palette offers and what docs/autocad-parity.md
+// The command catalog is what the command bar autocompletes and what docs/autocad-parity.md
 // counts as shipped. Thirty commands answered at the prompt but were absent from
-// it, so the palette hid them and the parity document read them as missing. These
+// it, so the command bar hid them and the parity document read them as missing. These
 // guards keep the catalog honest in both directions: a catalogued command must be
 // dispatched, and a catalogued alias must be one the dispatcher actually answers.
 const fs = require("fs"), assert = require("assert");
