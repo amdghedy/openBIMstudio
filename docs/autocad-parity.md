@@ -15,11 +15,12 @@ less than AutoCAD's; "missing" means we do not have it at all.
 
 | State | Commands |
 |---|---|
-| missing | 188 |
+| missing | 162 |
 | different (compared, gaps recorded) | 22 |
 | identical (compared, no gap found) | 0 |
 | present, not yet compared | 158 |
 | n/a, removed from AutoCAD | 33 |
+| n/a, not applicable to a browser engine | 26 |
 | ours, not in AutoCAD's list | 152 |
 
 "Present, not yet compared" is deliberate: a command we ship is not claimed identical
@@ -96,8 +97,6 @@ user-visible, proved on the live build. Those rows are the work queue.
 | ADCENTER | Manages content (DesignCenter) | NO |
 | ADCNAVIGATE | Directs DesignCenter to a specified path | YES |
 | APERTURE | Controls size of the object snap target box | YES |
-| APPLOAD | Loads/unloads applications; defines startup apps | NO |
-| ARX | Loads/unloads ObjectARX applications | YES |
 | ATTDISP | Globally controls attribute visibility | YES |
 | ATTEXT | Extracts attribute data | HYPHEN |
 | ATTREDEF | Redefines a block and updates associated attributes | YES |
@@ -119,7 +118,6 @@ user-visible, proved on the live build. Those rows are the work queue.
 | DIMTEDIT | Moves and rotates dimension text | YES |
 | DRAGMODE | Controls how AutoCAD displays dragged objects | YES |
 | DVIEW | Defines parallel projection or perspective views | YES |
-| DXBIN | Imports specially coded binary files | FILEDIA=0 |
 | EDGE | Changes the visibility of 3D face edges | YES |
 | EDGESURF | Creates a 3D polygon mesh from 4 edge curves | YES |
 | ELEV | Sets elevation and extrusion thickness for new objects | YES |
@@ -132,40 +130,28 @@ user-visible, proved on the live build. Those rows are the work queue.
 | IMAGECLIP | Creates new clipping boundaries for an image object | YES |
 | IMAGEFRAME | Controls whether AutoCAD displays the image frame | YES |
 | IMAGEQUALITY | Controls the display quality of images | YES |
-| INSERTOBJ | Inserts a linked or embedded OLE object | NO |
 | INTERFERE | Creates a composite 3D solid from the common volume of two or more solids | NO |
 | ISOPLANE | Specifies the current isometric plane | YES |
 | LIGHT | Manages lights and lighting effects | NO |
 | LOAD | Makes shapes available for use by the SHAPE command | NO |
 | LOGFILEOFF | Closes the log file opened by LOGFILEON | YES |
 | LOGFILEON | Writes the text window contents to a file | YES |
-| MENU | Loads a menu file | HYPHEN |
-| MENULOAD | Loads partial menu files | YES |
-| MENUUNLOAD | Unloads partial menu files | YES |
 | MINSERT | Inserts multiple instances of a block in a rectangular array | YES |
 | MIRROR3D | Creates a mirror image of objects about a plane | YES |
 | MLEDIT | Edits multiple parallel lines | NO |
 | MLSTYLE | Defines a style for multiple parallel lines | NO |
 | MODEL | Switches from a layout tab to the Model tab | YES |
-| MSLIDE | Creates a slide file of the current viewport | FILEDIA=0 |
 | MSPACE | Switches from paper space to a model space viewport | YES |
 | MVSETUP | Sets up the specifications of a drawing | YES |
-| OLELINKS | Updates, changes, and cancels existing OLE links | NO |
-| OLESCALE | Displays the OLE Properties dialog box | NO |
 | OPEN | Opens an existing drawing file | NO |
 | PARTIALOAD | Loads additional geometry into a partially opened drawing | NO |
 | PARTIALOPEN | Loads geometry from a selected view or layer into a drawing | NO |
-| PASTESPEC | Inserts data from the Clipboard and controls the format of the data | NO |
 | PFACE | Creates a 3D polyface mesh vertex by vertex | YES |
 | PLOTSTYLE | Sets the current plot style for new or selected objects | NO |
 | PLOTTERMANAGER | Displays the Plotter Manager | NO |
 | PREVIEW | Shows how the drawing will look when printed or plotted | YES |
 | PROPERTIESCLOSE | Closes the Properties window | YES |
-| PSDRAG | Controls the appearance of a PostScript image as it is dragged with PSIN | YES |
 | PSETUPIN | Imports a user-defined page setup into a new drawing layout | NO |
-| PSFILL | Fills a 2D polyline outline with a PostScript pattern | YES |
-| PSIN | Imports a PostScript file | FILEDIA=0 |
-| PSOUT | Creates an encapsulated PostScript file | FILEDIA=0 |
 | PSPACE | Switches from a model space viewport to paper space | YES |
 | QTEXT | Controls the display and plotting of text and attribute objects | YES |
 | QUIT | Exits AutoCAD | YES |
@@ -175,7 +161,6 @@ user-visible, proved on the live build. Those rows are the work queue.
 | REDRAWALL | Refreshes the display in all viewports | YES |
 | REFSET | Adds or removes objects from a working set during in-place editing | YES |
 | REGENAUTO | Controls automatic regeneration of a drawing | YES |
-| REINIT | Reinitializes the digitizer, port, and program parameters file | NO |
 | RENAME | Changes the names of objects | HYPHEN |
 | RENDER | Creates a photorealistic or realistically shaded image | NO |
 | RESUME | Continues an interrupted script | YES |
@@ -191,7 +176,6 @@ user-visible, proved on the live build. Those rows are the work queue.
 | SETVAR | Lists or changes the values of system variables | YES |
 | SHADEMODE | Shades the objects in the current viewport | YES |
 | SHAPE | Inserts a shape | YES |
-| SHELL | Accesses operating system commands | YES |
 | SKETCH | Creates a series of freehand line segments | YES |
 | SLICE | Slices a set of solids with a plane | YES |
 | SOLDRAW | Generates profiles and sections in viewports created with SOLVIEW | YES |
@@ -202,12 +186,9 @@ user-visible, proved on the live build. Those rows are the work queue.
 | SPLINEDIT | Edits a spline object | YES |
 | STLOUT | Stores a solid in an ASCII or binary file | FILEDIA=0 |
 | STYLESMANAGER | Displays the Plot Style Manager | NO |
-| SYSWINDOWS | Arranges windows | YES |
-| TABLET | Calibrates, configures, and turns on and off an attached digitizing tablet | NO |
 | TABSURF | Creates a tabulated surface from a path curve and a direction vector | YES |
 | TEXTSCR | Opens the AutoCAD text window | YES |
 | TOLERANCE | Creates geometric tolerances | NO |
-| TOOLBAR | Displays, hides, and customizes toolbars | HYPHEN |
 | TORUS | Creates a donut-shaped solid | YES |
 | TRACE | Creates solid lines | YES |
 | TRANSPARENCY | Controls whether background pixels in an image are transparent or opaque | YES |
@@ -216,17 +197,11 @@ user-visible, proved on the live build. Those rows are the work queue.
 | UCSMAN | Manages defined user coordinate systems | NO |
 | UNDEFINE | Allows an application-defined command to override an internal AutoCAD command | YES |
 | VIEWRES | Sets the resolution for objects in the current viewport | YES |
-| VLISP | Displays the Visual LISP interactive development environment (IDE) | NO |
 | VPCLIP | Clips viewport objects | YES |
 | VPLAYER | Sets layer visibility within viewports | YES |
 | VPOINT | Sets the viewing direction for a 3D visualization of the drawing | YES |
 | VPORTS | Divides the drawing area into multiple tiled or floating viewports | HYPHEN |
-| VSLIDE | Displays an image slide file in the current viewport | FILEDIA=0 |
 | WEDGE | Creates a 3D solid with a sloped face tapering along the X axis | YES |
-| WHOHAS | Displays ownership information for opened drawing files | NO |
-| WMFIN | Imports a Windows metafile | FILEDIA=0 |
-| WMFOPTS | Sets options for WMFIN | NO |
-| WMFOUT | Saves objects to a Windows metafile | FILEDIA=0 |
 | XBIND | Binds dependent symbols of an xref to a drawing | HYPHEN |
 | XCLIP | Defines an xref or block clipping boundary | YES |
 | XPLODE | Breaks a compound object into its component objects | YES |
@@ -267,6 +242,41 @@ user-visible, proved on the live build. Those rows are the work queue.
 | LAYON | Turns all layers back on | YES |
 | VSCURRENT | Sets the visual style: 2D wireframe, hidden, shaded, realistic | YES |
 | CONVERTPSTYLES | Converts a drawing between named and colour-dependent plot styles (STB and CTB) | YES |
+
+## Not applicable to a browser engine
+
+Commands in AutoCAD's own list that a browser engine cannot provide. They stay in the
+inventory and are counted separately: each row says why in a few words, so the gap list
+does not carry work nobody can do and nobody has to re-litigate it.
+
+| Command | What AutoCAD does | Why not here |
+|---|---|---|
+| APPLOAD | Loads/unloads applications; defines startup apps | native app loader |
+| ARX | Loads/unloads ObjectARX applications | native app loader |
+| DXBIN | Imports specially coded binary files | AutoCAD binary DXB |
+| INSERTOBJ | Inserts a linked or embedded OLE object | OLE embedding |
+| MENU | Loads a menu file | menu file format |
+| MENULOAD | Loads partial menu files | menu file format |
+| MENUUNLOAD | Unloads partial menu files | menu file format |
+| MSLIDE | Creates a slide file of the current viewport | desktop slide file |
+| OLELINKS | Updates, changes, and cancels existing OLE links | OLE embedding |
+| OLESCALE | Displays the OLE Properties dialog box | OLE embedding |
+| PASTESPEC | Inserts data from the Clipboard and controls the format of the data | OLE embedding |
+| PSDRAG | Controls the appearance of a PostScript image as it is dragged with PSIN | PostScript interchange |
+| PSFILL | Fills a 2D polyline outline with a PostScript pattern | PostScript interchange |
+| PSIN | Imports a PostScript file | PostScript interchange |
+| PSOUT | Creates an encapsulated PostScript file | PostScript interchange |
+| REINIT | Reinitializes the digitizer, port, and program parameters file | digitizer hardware |
+| SHELL | Accesses operating system commands | OS command |
+| SYSWINDOWS | Arranges windows | desktop window management |
+| TABLET | Calibrates, configures, and turns on and off an attached digitizing tablet | digitizer hardware |
+| TOOLBAR | Displays, hides, and customizes toolbars | desktop window management |
+| VLISP | Displays the Visual LISP interactive development environment (IDE) | native app loader |
+| VSLIDE | Displays an image slide file in the current viewport | desktop slide file |
+| WHOHAS | Displays ownership information for opened drawing files | network file locking |
+| WMFIN | Imports a Windows metafile | Windows metafile |
+| WMFOPTS | Sets options for WMFIN | Windows metafile |
+| WMFOUT | Saves objects to a Windows metafile | Windows metafile |
 
 ## Identical so far
 

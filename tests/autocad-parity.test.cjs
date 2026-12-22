@@ -188,6 +188,33 @@ t("new commands are registered in the catalog", () => {
   }
 });
 
+t("not-applicable rows are real AutoCAD commands, none of them shipped, each with a short reason", () => {
+  const fs = require("fs");
+  const na = JSON.parse(fs.readFileSync("docs/autocad-parity/not-applicable.json", "utf8")).commands;
+  const ref = new Set(JSON.parse(fs.readFileSync("docs/autocad-parity/reference.json", "utf8")).map((r) => r.command.toUpperCase()));
+  const shipped = new Set();
+  for (const m of src.matchAll(/\{ name: "([A-Z0-9_\-]+)", aliases: \[([^\]]*)\]/g)) {
+    shipped.add(m[1]);
+    for (const a of m[2].matchAll(/"([^"]+)"/g)) shipped.add(a[1]);
+  }
+  for (const [cmd, why] of Object.entries(na)) {
+    assert.ok(ref.has(cmd.toUpperCase()), `${cmd} is not in AutoCAD's list`);
+    assert.ok(!shipped.has(cmd.toUpperCase()), `${cmd} is shipped, so it cannot be marked not applicable`);
+    assert.ok(typeof why === "string" && why.trim().length >= 6, `${cmd} needs a reason`);
+    assert.ok(why.trim().split(/\s+/).length <= 5, `${cmd}'s reason must stay a few words: "${why}"`);
+  }
+});
+
+t("the parity document counts and lists the not-applicable rows", () => {
+  const fs = require("fs");
+  const doc = fs.readFileSync("docs/autocad-parity.md", "utf8");
+  const na = JSON.parse(fs.readFileSync("docs/autocad-parity/not-applicable.json", "utf8")).commands;
+  const n = Object.keys(na).length;
+  assert.ok(doc.includes(`| n/a, not applicable to a browser engine | ${n} |`), "counts row missing or stale");
+  assert.ok(doc.includes("## Not applicable to a browser engine"), "section missing");
+  for (const cmd of Object.keys(na)) assert.ok(doc.includes(`| ${cmd} |`), `${cmd} row missing from the document`);
+});
+
 async function main() {
   console.log(`=== autocad-parity: ${pass} passed, ${fail} failed ===`);
   process.exitCode = fail ? 1 : 0;
