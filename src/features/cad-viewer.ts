@@ -352,7 +352,7 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "MTEXT", aliases: ["MT"], description: "Place multiline text with a column width (wraps at the width)" },
   { name: "MATCHPROP", aliases: ["MA"], description: "Copy layer, colour, linetype and lineweight from one object to others" },
   { name: "PROPERTIES", aliases: ["PR", "CH", "PROP"], description: "Show properties inspector" },
-  { name: "REGEN", aliases: ["RE", "REA", "REGENALL"], description: "Regenerate view and graphics" },
+  { name: "REGEN", aliases: ["RE", "REA"], description: "Regenerate view and graphics" },
   { name: "UNITS", aliases: ["UN"], description: "Control coordinate and angle display format" },
   { name: "UCS", aliases: ["UCS"], description: "Manage User Coordinate System" },
   { name: "PURGE", aliases: ["PU"], description: "Remove unused named items and empty layers" },
@@ -426,7 +426,7 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "STRETCH", aliases: ["S"], description: "Stretch objects through a crossing window" },
   { name: "DRAWORDER", aliases: ["DORD"], description: "Change the paint order of the selection — FRONT draws it over everything (control what hatches and wipes cover), BACK sends it behind" },
   { name: "ALIGN", aliases: ["AL"], description: "Move + rotate objects onto a two-point alignment" },
-  { name: "MATCHLAYER", aliases: ["ML", "LAYMCH"], description: "Move objects onto the source object's layer" },
+  { name: "MATCHLAYER", aliases: ["LAYMCH"], description: "Move objects onto the source object's layer" },
   { name: "ARRAY", aliases: ["AR"], description: "Rectangular array: rows, columns, row & column spacing" },
   { name: "LENGTHEN", aliases: ["LEN"], description: "Stretch the end of a line/arc/polyline — click and drag, or LENGTHEN <total> / LENGTHEN D <delta>" },
   { name: "DIVIDE", aliases: ["DIV"], description: "Divide a line/arc/polyline into N equal segments and place point objects" },
@@ -603,6 +603,42 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "CHECKSTANDARDS", aliases: ["CHKSTD"], description: "Audit layers / linetypes / text styles against the standard rules" },
   /* ── AI agent bridge ── */
   { name: "AGENT", aliases: ["AGENTBRIDGE", "BRIDGE", "ALPHACLI", "ALPHACODE"], description: "Open the AI Agent Bridge — let external AI clients (AlphaCLI / AlphaCode) run orders in this engine" },
+  /* Catalogued from the dispatcher: these answered at the prompt but were
+     absent from this list, so the palette did not offer them and
+     docs/autocad-parity.md counted them as missing. Each description says
+     what OUR handler does, which is sometimes less than AutoCAD's command. */
+  { name: "3DORBIT", aliases: ["3DO", "ORBIT"], description: "Roll the 3D view by dragging; Esc or PLAN exits" },
+  { name: "ATTEDIT", aliases: ["ATE"], description: "Edit a selected block reference's attribute values in a form" },
+  { name: "BOX", aliases: [], description: "Create a 3D solid box: BOX width depth height, then pick the corner" },
+  { name: "CELWEIGHT", aliases: ["CELW"], description: "Report or set the lineweight new objects get (mm or BYLAYER)" },
+  { name: "COLOR", aliases: ["COL"], description: "Report or set the colour new objects get (ACI 1-255 or BYLAYER)" },
+  { name: "COPYBASE", aliases: ["CB"], description: "Copy the selection with a base point" },
+  { name: "CYLINDER", aliases: ["CYL"], description: "Create a 3D solid cylinder: CYLINDER radius height, then pick the centre" },
+  // DS and SETTINGS only: the prompt also accepts SE for this, but SE is an object-snap
+  // override key, and no override key may be claimed as a command alias.
+  { name: "DSETTINGS", aliases: ["DS", "SETTINGS"], description: "Open the drawing options dialog (same dialog as OPTIONS)" },
+  { name: "EXPORT", aliases: ["EXP"], description: "Save as another format: EXPORT PDF (PLOT), SVG (SVGSAVE) or PNG (SHAREVIEW)" },
+  { name: "EXTRUDE", aliases: ["EXT"], description: "Extrude the selected closed polylines by a height into 3D solids" },
+  { name: "HELP", aliases: ["?"], description: "List every command with its aliases and description" },
+  { name: "INTERSECT", aliases: ["IN"], description: "Boolean intersect of two selected solids, keeping the shared volume only" },
+  { name: "LAYOUT", aliases: ["LO"], description: "List the layouts, or create one (LAYOUT NEW <name>) or delete one (LAYOUT DELETE <name|number>)" },
+  { name: "LWDISPLAY", aliases: ["LWDISP"], description: "Turn lineweight display on or off" },
+  { name: "LWEIGHT", aliases: ["LW"], description: "Open the lineweight dialog, or set the current lineweight in mm" },
+  { name: "MASSPROP", aliases: ["VOLUME"], description: "Report the volume of the selected extruded solids" },
+  { name: "MLINE", aliases: ["ML"], description: "Draw multiple parallel lines: MLINE width" },
+  { name: "OPTIONS", aliases: ["OP", "PREFERENCES"], description: "Open the drawing options dialog" },
+  { name: "PASTEBLOCK", aliases: ["PB"], description: "Paste the clipboard as a block at a picked point" },
+  { name: "PLAN", aliases: ["STRAIGHTEN", "UPRIGHT"], description: "Straighten the view: remove a twist so the drawing reads upright" },
+  { name: "QLEADER", aliases: ["QLE"], description: "Draw a leader with annotation" },
+  { name: "REFCLOSE", aliases: ["RCLOSE"], description: "Close a REFEDIT session, saving the edited entities back into the block" },
+  { name: "REFEDIT", aliases: [], description: "Start an in-place edit session on a block: REFEDIT <block>" },
+  { name: "REGION", aliases: ["REG"], description: "Report the area of the drawing's closed polylines" },
+  { name: "SPELL", aliases: ["SP"], description: "Check the spelling of TEXT objects and list the words it does not know" },
+  { name: "SUBTRACT", aliases: ["SU"], description: "Boolean subtract of two selected solids: removes the second from the first" },
+  { name: "TIME", aliases: [], description: "Report the drawing's time statistics: created, opened, last edit, revision, elapsed" },
+  { name: "UNION", aliases: ["UNI"], description: "Boolean union of two selected solids" },
+  { name: "XOPEN", aliases: ["XREFOPEN"], description: "List the XREFs in the registry with path, parent and status" },
+  { name: "XREF", aliases: ["XR"], description: "Attach an external DWG/DXF reference to the current drawing" },
 ];
 
 const BG: Record<string, string> = {
@@ -14978,7 +15014,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       logCmd("Properties palette focused.");
       return;
     }
-    if (cmd === "RE" || cmd === "REGEN" || cmd === "REA" || cmd === "REGENALL") {
+    // REGENALL is its own command below: it used to be tested here as well, which
+    // made that row unreachable. Both rebuild the index and redraw.
+    if (cmd === "RE" || cmd === "REGEN" || cmd === "REA") {
       if (bounds) idx = M.buildIndex(ents, bounds);
       draw();
       logCmd("Regenerating model...");

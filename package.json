@@ -703,7 +703,8 @@
     "test:wall-opening-overlap": "npx tsx tests/wall-opening-overlap.test.ts",
     "test:curved-wall-openings": "npx tsx tests/curved-wall-openings.test.ts",
     "test:curved-wall-takeoff": "npx tsx tests/curved-wall-takeoff.test.ts",
-    "test:cad-status-command": "node tests/cad-status-command.test.cjs"
+    "test:cad-status-command": "node tests/cad-status-command.test.cjs",
+    "test:cad-command-catalog": "node tests/cad-command-catalog.test.cjs"
   },
   "dependencies": {
     "@emotion/react": "^11.11.4",

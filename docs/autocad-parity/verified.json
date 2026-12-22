@@ -45,6 +45,22 @@
     "LINEWEIGHT": {
       "state": "different",
       "gap": "LWEIGHT opens AutoCAD's Lineweight Settings dialog with the standard list (ByLayer, ByBlock, Default and the 24 weights from 0.00 to 2.11 mm), the display-scale slider and the Display lineweight box; the status bar's LWT button toggles the same display flag, and CELWEIGHT, LWDISPLAY, LWDEFAULT and LWUNITS read and set the same settings from the command line. Weights are honoured per object (Properties palette) and per layer, on the canvas, in the vector PDF, in the raster plot and in the SVG export, and the DXF writers carry group 370 for every weighted object. The Plot dialog carries AutoCAD's 'Plot object lineweights' box, on by default: with it off every plotted stroke comes out at the hairline width. Not matched: -LWEIGHT is not a separate command-line form (LWEIGHT takes the weight directly); ByBlock does not resolve through a block reference, so an object inside a block draws at its own or its layer's weight; the display scale and the default weight are stored per user rather than per drawing."
+    },
+    "ATTEDIT": {
+      "state": "different",
+      "gap": "Edits the attribute values of a selected block reference in a form. AutoCAD's -ATTEDIT command-line form is not accepted, and its per-attribute position, height and angle edits are not offered."
+    },
+    "COLOR": {
+      "state": "different",
+      "gap": "COLOR sets an ACI 1-255 or BYLAYER for new objects. Truecolor RGB, colour books and BYBLOCK are not offered, and the -COLOR spelling is not accepted (use COLOR)."
+    },
+    "LWEIGHT": {
+      "state": "different",
+      "gap": "LWEIGHT opens the lineweight dialog or sets the current weight in mm. AutoCAD's display options and plot-style weight table are not in it, and the -LWEIGHT spelling is not accepted (use LWEIGHT)."
+    },
+    "XREF": {
+      "state": "different",
+      "gap": "XREF attaches a DWG/DXF reference interactively. List, detach, reload and the manager live under XOPEN, XDETACH, XRELOAD and XREFMANAGER, and the -XREF spelling is not accepted."
     }
   }
 }

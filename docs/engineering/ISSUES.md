@@ -473,3 +473,16 @@ gap with a measurement or a code path behind it, written down rather than chased
 | W-03 | A wall with no layer string that also carries sweeps still cuts by Boolean: the by-construction path in `buildWallWithOpenings` skips swept walls so the reveals can be cut into the slab. | `hasSweeps` guard in `buildWallWithOpenings`; not measured since the plain-wall restoration. | ⬜ open |
 | W-04 | Overlapping openings on a swept, non-compound wall are unmeasured. | The overlap fix covers compound walls (per-layer) and plain straight walls; the swept branch was never probed. | ⬜ open |
 | W-05 | The takeoff places a hosted opening at the wall's midpoint when it has no `offsetAlongHost`, which is the same default the authoring path uses, so an unplaced pair reads as overlapping and is unioned. | `authoredRows` in `src/modules/cost/quantities.ts`. | ⬜ open — correct for the default, wrong if a project ever stores placement another way. |
+
+---
+
+## AutoCAD parity doc — known gaps (2026-12-22)
+
+Rows for what cataloguing the command surface did not close. Written down rather
+than chased.
+
+| Id | Gap | Evidence | State |
+|----|-----|----------|-------|
+| C-01 | Twelve hyphen command-line variants (-INSERT, -BLOCK, -ARRAY, -GROUP, -LINETYPE, -MTEXT, -OSNAP, -PAGESETUP, -STYLE, -UNITS, -VIEW, -WBLOCK) are counted as "present, not yet compared" although the command line rejects them: the generator maps `-X` onto `X`, and `resolveCadToken` does not strip a leading hyphen. | `scripts/gen-autocad-parity.mjs` (`r.command.replace(/^-/, "")`) and `resolveCadToken` in `src/features/command-aliases.ts`. | ⬜ open — the nine that have been compared (-PURGE, -LAYER, -HATCH, -PLOT, -ATTEDIT, -COLOR, -DIMSTYLE, -LWEIGHT, -XREF) are recorded as "different" with their gaps. |
+| C-02 | `SELECT` is only dispatched for `SELECT PREVIOUS`; bare `SELECT` answers "Unknown command", so the command stays in the missing list even though the previous-selection set works. | `cmd === "SELECT" && (parts[1] ?? "").toUpperCase() === "PREVIOUS"` in `src/features/cad-viewer.ts`. | ⬜ open |
+| C-03 | The thirty commands catalogued on 2026-12-22 have never been compared option by option against AutoCAD. Their descriptions state our behaviour, and the four where ours is visibly narrower (ATTEDIT, COLOR, LWEIGHT, XREF) are recorded as "different" with their gaps. | `docs/autocad-parity.md`, "present, not yet compared". | ⬜ open — the remaining 151 rows in that bucket are the same. |
