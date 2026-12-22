@@ -223,6 +223,7 @@ type Tool =
   | "dist"
   | "chain"
   | "trace"
+  | "sketch"
   | "poly"
   | "area"
   | "angle"
@@ -474,6 +475,7 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "LAYCUR", aliases: ["SETCURLAYER"], description: "Set current layer from selection" },
   { name: "CHPROP", aliases: ["CHANGEPROP"], description: "CHPROP LA <layer> | C <aci> | LT <linetype>" },
   { name: "CHANGE", aliases: [], description: "CHANGE <point> moves the selection so its base lands there · CHANGE P|LA|C|LT = CHPROP" },
+  { name: "SKETCH", aliases: [], description: "Freehand line segments: press and drag to sketch, Enter to finish" },
   { name: "TRACE", aliases: [], description: "Filled band of a set width through picked points (TRACE <width> first)" },
   { name: "SOLID", aliases: ["SO"], description: "Solid fill from selection bbox or 3–4 points" },
   { name: "LENGTH", aliases: ["TOTALLEN"], description: "Total length of selected linear objects" },
@@ -6501,6 +6503,31 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   }
 
   /** Finish LASSO: select by the freehand loop (window / crossing by drag direction). */
+  /**
+   * One SKETCH stroke: every sampled point becomes the end of a LINE, so the
+   * result is ordinary linework a drafter can edit, snap to and export.
+   * Consecutive duplicate points are dropped; the stroke is one undo step and
+   * the tool stays armed for the next one, as AutoCAD keeps SKETCH running.
+   */
+  function finishSketchStroke(): void {
+    const path = pts.filter((p, i) => i === 0 || Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y) > 1e-9);
+    pts = [];
+    if (path.length < 2) { draw(); return; }
+    const segs: DxfEntity[] = [];
+    for (let i = 1; i < path.length; i++) {
+      segs.push({
+        type: "LINE",
+        layer: currentLayer,
+        ...newObjectProps(),
+        start: { x: path[i - 1].x, y: path[i - 1].y },
+        end: { x: path[i].x, y: path[i].y },
+      } as DxfEntity);
+    }
+    addEntities(segs);
+    draw();
+    logCmd(`SKETCH: ${segs.length} segment(s). Press and drag for another stroke, Enter to finish.`);
+  }
+
   function finishLasso(): void {
     const loop = [...pts];
     pts = [];
@@ -11631,6 +11658,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         return n === 0 ? "Specify first fence point:" : "Specify next fence point or [Enter to finish]:";
       case "lasso":
         return "Press and drag to draw the lasso loop:";
+      case "sketch":
+        return "Press and drag to sketch. Enter to finish:";
       case "select":
         return "Select objects:";
       case "pan":
@@ -11851,6 +11880,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       logCmd("Command: _FENCE — click fence points, Enter / right-click to finish");
     } else if (t === "lasso") {
       logCmd("Command: _LASSO — press and drag a freehand loop, release to select");
+    } else if (t === "sketch") {
+      logCmd("Command: _SKETCH — press and drag to sketch, release ends the stroke, Enter finishes");
     } else if (t === "polygon") {
       logCmd(`Command: _POLYGON — ${polySides} sides (type POLYGON <n> to change)`);
     } else {
@@ -12097,7 +12128,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     // A11 LASSO: press-drag a freehand loop; release selects (window /
     // crossing by drag direction). The loop reuses `pts`, so the live
     // in-progress polyline preview draws it for free.
-    if (tool === "lasso") {
+    if (tool === "lasso" || tool === "sketch") {
+      // A sketch stroke records its freehand path exactly like the lasso loop:
+      // one point per few screen pixels, so the sampling follows the pointer
+      // instead of the zoom.
       pts = [{ x: wp.x, y: wp.y }];
       press = { x: sp.x, y: sp.y, moved: false, id: ev.pointerId, lasso: true };
       capture(ev.pointerId);
@@ -13469,7 +13503,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (press && press.id === ev.pointerId) {
       // A11 LASSO: release finishes the loop; a cancelled pointer abandons it.
       if (press.lasso) {
-        if (ev.type === "pointerup") finishLasso();
+        if (tool === "sketch") {
+          if (ev.type === "pointerup") finishSketchStroke();
+          else { pts = []; draw(); }
+        } else if (ev.type === "pointerup") finishLasso();
         else { pts = []; setTool("select"); draw(); }
       } else if (press.band && press.moved && rband && idx && ev.type === "pointerup") {
         // Screen X direction decides mode (drawing workspace): L→R window, R→L crossing
@@ -14042,6 +14079,14 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         return;
       }
       // LINE / PLINE: Enter ends the command (drawing workspace)
+      if (tool === "sketch") {
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        pts = [];
+        setTool("select");
+        logCmd("Command: *Complete*");
+        return;
+      }
       if (tool === "line" || tool === "poly" || tool === "cloud" || tool === "spline" || tool === "wipeout" || tool === "trace") {
         ev.preventDefault();
         ev.stopImmediatePropagation();
@@ -16996,6 +17041,14 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       traceAwaitWidth = false;
       logCmd(`TRACE: width = ${fmt(traceWidth)} — specify start point:`);
       setTool("trace");
+      return;
+    }
+    if (cmd === "SKETCH") {
+      // AutoCAD's SKETCH: hold the pointer down and draw freehand; each stroke
+      // becomes a run of LINE segments (record type LINE, the default), and the
+      // command stays armed for the next stroke until Enter or Esc.
+      logCmd("SKETCH: press and drag to sketch. Enter or Esc to finish.");
+      setTool("sketch");
       return;
     }
     if (cmd === "TRACE") {
