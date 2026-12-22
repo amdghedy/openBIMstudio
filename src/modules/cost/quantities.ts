@@ -11,7 +11,8 @@
  */
 import * as THREE from "three";
 import { ctx } from "../../core/context";
-import { openingUnionArea, type HostedOpeningRect } from "../wall-openings/straight-wall-pieces";
+import { type HostedOpeningRect } from "../wall-openings/straight-wall-pieces";
+import { wallQuantity } from "./wall-quantity";
 import { getElements, getLevels } from "../../features/authoring";
 import { getElementTriangles, type Tri } from "../clash/geometry";
 import { flattenElementProperties, flattenPsets } from "./qto-rules";
@@ -212,7 +213,6 @@ function authoredRows(): TakeoffRow[] {
 
     if ((el.type === "wall" || el.type === "strip") && p.start && p.end) {
       const L = Math.hypot(p.end[0] - p.start[0], p.end[1] - p.start[1]);
-      length = L;
       const H = p.height ?? 3;
       const T = p.thickness ?? 0.2;
       // Hosted doors/windows pierce the wall (the 3D mesh is cut through every
@@ -236,10 +236,21 @@ function authoredRows(): TakeoffRow[] {
           height: oh,
         });
       }
-      const cutArea = openingUnionArea({ length: L, height: H, elevation: 0 }, hosted);
-      const gross = L * H;
-      area = Math.max(0, (gross - cutArea) * 2);
-      volume = Math.max(0, (gross - cutArea) * T);
+      // A curved wall is an arc, not its chord. Booking the chord made an 8 m / 1.2 m
+      // sagitta wall read as a straight 8 m one - 8.000 / 48.000 / 6.120 against the
+      // 8.472 / 50.830 / 6.481 it is - 5.9% low on both, and the openings then
+      // deducted from that chord gross, so the error rode into every total.
+      const q = wallQuantity({
+        length: L,
+        height: H,
+        thickness: T,
+        elevation: Number(p.elevation ?? 0),
+        arcHeight: Number((p as { arcHeight?: number }).arcHeight ?? 0),
+        openings: hosted,
+      });
+      length = q.length;
+      area = q.faceArea;
+      volume = q.volume;
       height = r3(H);
       thickness = r3(T);
     } else if (el.type === "slab" && p.polygon && p.polygon.length >= 3) {
