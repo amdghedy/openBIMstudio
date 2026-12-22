@@ -29,6 +29,12 @@ export interface CurvedWallFrame {
   a0: number;
   /** Signed sweep, radians (negative for the opposite hand). */
   sweep: number;
+  /**
+   * Radius the arc-length offsets are measured on: the wall's centreline. A layer
+   * sits at its own radius, but an opening's offset is always measured on the
+   * centreline, so this stays the centreline's. Defaults to `radius`.
+   */
+  arcRadius?: number;
   /** Wall thickness, metres, centred on the centreline. */
   thickness: number;
   /** Wall height, metres. */
@@ -55,7 +61,8 @@ export interface CurvedPiece {
 /** The angle a distance-along-the-arc maps to. */
 export function angleAtArcLength(frame: CurvedWallFrame, s: number): number {
   const sign = frame.sweep < 0 ? -1 : 1;
-  return frame.a0 + sign * (s / frame.radius);
+  const r = Number(frame.arcRadius ?? frame.radius);
+  return frame.a0 + sign * (s / (r > EPS ? r : frame.radius));
 }
 
 /** Exact volume of one annular-sector prism. */
