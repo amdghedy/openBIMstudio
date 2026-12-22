@@ -614,7 +614,9 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "COLOR", aliases: ["COL"], description: "Report or set the colour new objects get (ACI 1-255 or BYLAYER)" },
   { name: "COPYBASE", aliases: ["CB"], description: "Copy the selection with a base point" },
   { name: "CYLINDER", aliases: ["CYL"], description: "Create a 3D solid cylinder: CYLINDER radius height, then pick the centre" },
-  { name: "DSETTINGS", aliases: ["DS", "SE", "SETTINGS"], description: "Open the drawing options dialog (same dialog as OPTIONS)" },
+  // DS and SETTINGS only: the prompt also accepts SE for this, but SE is an object-snap
+  // override key, and no override key may be claimed as a command alias.
+  { name: "DSETTINGS", aliases: ["DS", "SETTINGS"], description: "Open the drawing options dialog (same dialog as OPTIONS)" },
   { name: "EXPORT", aliases: ["EXP"], description: "Save as another format: EXPORT PDF (PLOT), SVG (SVGSAVE) or PNG (SHAREVIEW)" },
   { name: "EXTRUDE", aliases: ["EXT"], description: "Extrude the selected closed polylines by a height into 3D solids" },
   { name: "HELP", aliases: ["?"], description: "List every command with its aliases and description" },

@@ -201,11 +201,11 @@ const SHOWCASE = [
     title: "A native drawing engine — front and center.",
     copy:
       "No more hunting through tabs: the drafting engine is one click from this screen. " +
-      "200+ keyboard-first commands, file-faithful layer and style handling, and a LibreDWG-grade " +
+      "300+ keyboard-first commands, file-faithful layer and style handling, and a LibreDWG-grade " +
       "DWG/DXF pipeline that reads r13–r2018 and writes back in the version you choose.",
     cards: [
       {
-        icon: "C>_", title: "200+ command line",
+        icon: "C>_", title: "300+ command line",
         desc: "standard drafting commands, type-ahead, custom aliases and dynamic input at the cursor.",
         detailTitle: "Command-line drafting engine",
         detailBody:
@@ -927,7 +927,7 @@ function buildStatic() {
           <span class="obs-mega__body">
             <b class="obs-mega__title">Drawing Engine</b>
             <span class="obs-mega__desc">Draw, annotate and plot in a full-screen drafting session — opens instantly, even without a project.</span>
-            <span class="obs-mega__specs">200+ COMMANDS · DWG/DXF r13–r2018 · LAYERS · HATCHES · PLOT</span>
+            <span class="obs-mega__specs">300+ COMMANDS · DWG/DXF r13–r2018 · LAYERS · HATCHES · PLOT</span>
           </span>
           <span class="obs-mega__go" aria-hidden="true">→</span>
         </button>

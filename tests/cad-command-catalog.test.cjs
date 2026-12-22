@@ -18,7 +18,7 @@ const dispatched = new Set([...viewer.matchAll(/cmd === "([A-Za-z0-9_\-?]+)"/g)]
 // The thirty commands this change catalogued, with the aliases it gave them.
 const CATALOGUED = {
   "3DORBIT": ["3DO", "ORBIT"], ATTEDIT: ["ATE"], BOX: [], CELWEIGHT: ["CELW"], COLOR: ["COL"],
-  COPYBASE: ["CB"], CYLINDER: ["CYL"], DSETTINGS: ["DS", "SE", "SETTINGS"], EXPORT: ["EXP"],
+  COPYBASE: ["CB"], CYLINDER: ["CYL"], DSETTINGS: ["DS", "SETTINGS"], EXPORT: ["EXP"],
   EXTRUDE: ["EXT"], HELP: ["?"], INTERSECT: ["IN"], LAYOUT: ["LO"], LWDISPLAY: ["LWDISP"],
   LWEIGHT: ["LW"], MASSPROP: ["VOLUME"], MLINE: ["ML"], OPTIONS: ["OP", "PREFERENCES"],
   PASTEBLOCK: ["PB"], PLAN: ["STRAIGHTEN", "UPRIGHT"], QLEADER: ["QLE"], REFCLOSE: ["RCLOSE"],
