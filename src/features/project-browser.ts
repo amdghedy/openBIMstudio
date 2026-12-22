@@ -21,6 +21,7 @@
 import { ctx } from "../core/context";
 import {
   listSheets,
+  findViewPlacement,
   createSheet,
   updateSheet,
   deleteSheet,
@@ -67,15 +68,30 @@ import {
   buildProjectBrowserTree,
   NON_CREATABLE_VIEW_KINDS,
   filterProjectBrowserTree,
+  BROWSER_GROUP_FIELDS,
+  type BrowserGroupField,
+  type BrowserOrganisationScheme,
+  type BrowserSheetFilter,
+  type BrowserSortField,
   type ProjectBrowserNode,
   type ProjectBrowserTreeInput,
 } from "./project-browser-tree";
+import {
+  activeBrowserScheme,
+  createBrowserScheme,
+  deleteBrowserScheme,
+  duplicateBrowserScheme,
+  listBrowserSchemes,
+  setActiveBrowserScheme,
+  updateBrowserScheme,
+} from "./project-browser-schemes";
+import { getLevels } from "./authoring";
 import {
   menuItemsForNode,
   newViewLabel,
   type ProjectBrowserMenuActionId,
 } from "./project-browser-menu";
-import { promptLine, confirmDialog } from "./form-modal";
+import { promptLine, confirmDialog, openFormModal } from "./form-modal";
 import { selection } from "./selection";
 import { togglePlanView } from "./plan-view-panel";
 import { toggleSchedules } from "./schedules-panel";
@@ -97,6 +113,8 @@ let escapeScopeRegistered = false;
 let selectedNodeId: string | null = null;
 /** As-you-type filter text; empty means no filtering. */
 let filterQuery = "";
+/** Sheet-placement filter (audit 73); composes with scheme + text. */
+let sheetFilter: BrowserSheetFilter = "all";
 
 function esc(s: string) {
   return String(s).replace(/[&<>"']/g, (c) =>
@@ -119,11 +137,26 @@ function buildTree(): BrowserNode[] {
   // bootViewsStore() is idempotent: it seeds the default plan / elevation /
   // section views on first run and re-reads persistence afterwards.
   try { bootViewsStore(); } catch { /* */ }
-  let views: { id: string; kind: string; name: string; primaryViewId?: string | null }[] = [];
+  let views: ProjectBrowserTreeInput["views"] = [];
   try {
-    views = listViews().map((v) => ({
-      id: v.id, kind: v.kind, name: v.name, primaryViewId: v.primaryViewId ?? null,
-    }));
+    const levelNameById = new Map<string, string>();
+    try {
+      for (const l of getLevels()) levelNameById.set(l.id, l.name);
+    } catch { /* levels not booted: level grouping reads "(No level)" */ }
+    views = listViews().map((v) => {
+      const placement = findViewPlacement(v.id);
+      return {
+        id: v.id, kind: v.kind, name: v.name,
+        primaryViewId: v.primaryViewId ?? null,
+        discipline: v.discipline ?? "",
+        levelName: v.plan?.levelId
+          ? levelNameById.get(v.plan.levelId) ?? v.plan.levelId
+          : null,
+        sheetLabel: placement
+          ? `${placement.sheet.number} — ${placement.sheet.name}`
+          : null,
+      };
+    });
   } catch { /* */ }
 
   // Family definitions + their types, via the family service installed at
@@ -172,7 +205,7 @@ function buildTree(): BrowserNode[] {
     groups,
     phases,
     views,
-  });
+  }, { scheme: activeBrowserScheme(), sheetFilter });
 }
 
 function onActivate(node: BrowserNode) {
@@ -430,7 +463,10 @@ async function runMenuAction(node: BrowserNode, action: ProjectBrowserMenuAction
       case "new-view": {
         if (node.kind === "view-group") {
           // A kind subgroup creates a stored view of that kind.
-          const kind = node.id.replace(/^views-/, "") as ViewKind;
+          const kind = (typeof node.meta?.groupKey === "string"
+            && node.meta.groupKey.startsWith("kind:")
+            ? node.meta.groupKey.slice(5)
+            : node.id.replace(/^views-/, "")) as ViewKind;
           // Defence in depth (the menu already omits these): detail
           // views are created by drawing a callout on a parent plan,
           // and stored-3d views have no 2D renderer — never create
@@ -675,6 +711,39 @@ async function runMenuAction(node: BrowserNode, action: ProjectBrowserMenuAction
         return;
       }
 
+      case "set-discipline": {
+        if (node.kind !== "view-def") return;
+        const viewId = String(node.meta?.viewId ?? "");
+        const view = getView(viewId);
+        if (!view) {
+          notifyBrowser("That view no longer exists — discipline not changed.", "warn");
+          return;
+        }
+        const r = await openFormModal({
+          title: "Set Discipline",
+          subtitle: view.name,
+          fields: [{
+            kind: "select", key: "discipline", label: "Discipline",
+            default: view.discipline ?? "",
+            options: [
+              ["", "Unassigned"],
+              ["ARC", "Architecture (ARC)"],
+              ["STR", "Structure (STR)"],
+              ["MEP", "MEP"],
+              ["COORD", "Coordination (COORD)"],
+            ],
+            hint: "Groups this view in the Project Browser under a discipline scheme. Structural-plan behaviour is not switched by this yet.",
+          }],
+        });
+        if (!r) return;
+        updateView(viewId, { discipline: r.discipline as typeof view.discipline });
+        notifyBrowser(r.discipline
+          ? `"${view.name}" discipline set to ${r.discipline}.`
+          : `"${view.name}" discipline cleared (Unassigned).`);
+        render();
+        return;
+      }
+
       case "delete": {
         const ok = await confirmDialog(`Delete ${node.label}?`, `Delete "${node.label}"?`);
         if (!ok) return;
@@ -744,6 +813,12 @@ function renderNode(node: BrowserNode, depth: number, forceExpand = false): stri
   const pad = 8 + depth * 14;
   const chevron = hasKids ? (isExp ? "▼" : "▶") : "·";
   const count = node.count != null ? `<span class="pb-count">${node.count}</span>` : "";
+  // Sheet-placement indicator (audit 73) on stored views only.
+  const sheetBadge = node.kind === "view-def"
+    ? node.meta?.onSheet
+      ? `<span class="pb-sheet is-on" title="Placed on sheet ${esc(String(node.meta.sheetLabel ?? ""))}">▦ ${esc(String(node.meta.sheetLabel ?? "").split(" — ")[0])}</span>`
+      : `<span class="pb-sheet" title="Not placed on any sheet">not on sheet</span>`
+    : "";
 
   let html = `
     <div class="pb-row ${isSel ? "is-sel" : ""}" data-id="${esc(node.id)}" data-kind="${esc(node.kind)}"
@@ -751,6 +826,7 @@ function renderNode(node: BrowserNode, depth: number, forceExpand = false): stri
       <span class="pb-chev" data-toggle="${esc(node.id)}">${chevron}</span>
       <span class="pb-icon">${node.icon}</span>
       <span class="pb-label">${esc(node.label)}</span>
+      ${sheetBadge}
       ${count}
     </div>`;
 
@@ -760,11 +836,22 @@ function renderNode(node: BrowserNode, depth: number, forceExpand = false): stri
   return html;
 }
 
+function refreshSchemeSelect() {
+  if (!panel) return;
+  const select = panel.querySelector(".pb-scheme-select") as HTMLSelectElement | null;
+  if (!select) return;
+  const active = activeBrowserScheme().id;
+  select.innerHTML = listBrowserSchemes()
+    .map((sc) => `<option value="${esc(sc.id)}"${sc.id === active ? " selected" : ""}>${esc(sc.name)}</option>`)
+    .join("");
+}
+
 function render() {
   if (!panel) return;
+  refreshSchemeSelect();
   // While a filter is active every matching branch is shown expanded, so a
   // match is never hidden inside a collapsed subgroup.
-  const filtering = filterQuery.trim().length > 0;
+  const filtering = filterQuery.trim().length > 0 || sheetFilter !== "all";
   const tree = filtering ? filterProjectBrowserTree(buildTree(), filterQuery) : buildTree();
   const body = panel.querySelector(".pb-body");
   if (!body) return;
@@ -809,6 +896,172 @@ function render() {
   });
 }
 
+/* ── Organisation scheme editor (audit 73) ─────────────────────────────
+ * List of schemes with Use / Duplicate / Edit / Delete; Edit and New
+ * open the app form modal (name, up to three grouping fields in order,
+ * sort field + direction). Built-ins refuse Edit/Delete with the
+ * reason in the row — duplicate one to change it. Schemes persist in
+ * the project document (project-browser-schemes registry). */
+
+const GROUP_FIELD_OPTIONS: Array<[string, string]> = [
+  ["", "(none)"],
+  ...BROWSER_GROUP_FIELDS.map((f) => [f.id, f.label] as [string, string]),
+];
+
+function schemeSummary(sc: BrowserOrganisationScheme): string {
+  const groups = sc.groupBy.length
+    ? sc.groupBy.map((f) => BROWSER_GROUP_FIELDS.find((g) => g.id === f)?.label ?? f).join(" › ")
+    : "flat list";
+  const sort = sc.sortBy === "store" ? "creation order" : `sort by ${sc.sortBy}`;
+  return `${groups} · ${sort}${sc.sortDir === "desc" ? " ↓" : ""}${sc.builtIn ? " · built-in" : ""}`;
+}
+
+async function editSchemeFields(
+  title: string, initial: BrowserOrganisationScheme,
+): Promise<Omit<BrowserOrganisationScheme, "id" | "builtIn"> | null> {
+  const r = await openFormModal({
+    title,
+    fields: [
+      { kind: "text", key: "name", label: "Scheme name", default: initial.name },
+      { kind: "select", key: "group1", label: "Group by", default: initial.groupBy[0] ?? "", options: GROUP_FIELD_OPTIONS },
+      { kind: "select", key: "group2", label: "Then by", default: initial.groupBy[1] ?? "", options: GROUP_FIELD_OPTIONS },
+      { kind: "select", key: "group3", label: "Then by", default: initial.groupBy[2] ?? "", options: GROUP_FIELD_OPTIONS },
+      {
+        kind: "select", key: "sortBy", label: "Sort views by", default: initial.sortBy,
+        options: [["store", "Creation order"], ["name", "Name"], ["sheet", "Sheet"], ["level", "Level"]],
+      },
+      {
+        kind: "select", key: "sortDir", label: "Sort direction", default: initial.sortDir,
+        options: [["asc", "Ascending"], ["desc", "Descending"]],
+      },
+    ],
+  });
+  if (!r) return null;
+  const name = String(r.name ?? "").trim();
+  if (!name) {
+    notifyBrowser("Scheme name cannot be empty — nothing was saved.", "warn");
+    return null;
+  }
+  const groupBy = [r.group1, r.group2, r.group3]
+    .filter((f): f is BrowserGroupField => !!f)
+    .filter((f, i, all) => all.indexOf(f) === i);
+  return {
+    name,
+    groupBy,
+    sortBy: r.sortBy as BrowserSortField,
+    sortDir: r.sortDir === "desc" ? "desc" : "asc",
+  };
+}
+
+async function openSchemeEditor(): Promise<void> {
+  const overlay = document.createElement("div");
+  overlay.className = "obs-browser-schemes-overlay";
+  overlay.style.cssText =
+    "position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.5);" +
+    "display:flex;align-items:center;justify-content:center;" +
+    "font:13px system-ui,sans-serif";
+  const close = () => overlay.remove();
+  overlay.addEventListener("pointerdown", (e) => { if (e.target === overlay) close(); });
+
+  const draw = () => {
+    const activeId = activeBrowserScheme().id;
+    overlay.innerHTML = "";
+    const card = document.createElement("div");
+    card.style.cssText =
+      "width:min(560px,94vw);max-height:86vh;overflow-y:auto;background:#1c1e28;color:#e8eaf0;" +
+      "border:1px solid #2a2e3a;border-radius:10px;box-shadow:0 24px 60px rgba(0,0,0,.65);padding:16px 18px";
+    const head = document.createElement("div");
+    head.innerHTML =
+      `<div style="font-weight:700;font-size:15px">Browser Organisation Schemes</div>` +
+      `<div style="font-size:11px;color:#94a3b8;margin:2px 0 10px">Group and sort Project Browser views. Schemes are saved in the project. Built-in schemes cannot be edited — duplicate one to change it.</div>`;
+    card.appendChild(head);
+
+    const btn = (label: string, title: string, disabled = false) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label;
+      b.title = title;
+      b.disabled = disabled;
+      b.style.cssText =
+        "background:#252836;border:1px solid #2a2e3a;color:#cbd5e1;border-radius:4px;" +
+        "padding:4px 8px;font-size:11px;cursor:pointer" + (disabled ? ";opacity:.45;cursor:default" : "");
+      return b;
+    };
+
+    for (const sc of listBrowserSchemes()) {
+      const row = document.createElement("div");
+      row.style.cssText =
+        "display:flex;align-items:center;gap:6px;padding:8px 0;border-bottom:1px solid #242734;flex-wrap:wrap";
+      const info = document.createElement("div");
+      info.style.cssText = "flex:1;min-width:180px";
+      info.innerHTML =
+        `<div style="font-weight:600">${esc(sc.name)}${sc.id === activeId ? ` <span style="color:#7dd3fc;font-size:11px">● active</span>` : ""}</div>` +
+        `<div style="font-size:11px;color:#94a3b8">${esc(schemeSummary(sc))}</div>`;
+      row.appendChild(info);
+
+      const use = btn("Use", `Organise the browser by "${sc.name}"`, sc.id === activeId);
+      use.onclick = () => {
+        if (setActiveBrowserScheme(sc.id)) { expanded.add("views"); render(); draw(); }
+      };
+      const dup = btn("Duplicate", "Copy this scheme so it can be edited");
+      dup.onclick = () => {
+        const copy = duplicateBrowserScheme(sc.id);
+        if (copy) { notifyBrowser(`Duplicated scheme as "${copy.name}".`); render(); draw(); }
+      };
+      const edit = btn("Edit…", sc.builtIn ? "Built-in schemes cannot be edited — duplicate first" : "Edit grouping and sort", !!sc.builtIn);
+      edit.onclick = async () => {
+        const fields = await editSchemeFields("Edit Organisation Scheme", sc);
+        if (!fields) return;
+        if (updateBrowserScheme(sc.id, fields)) {
+          notifyBrowser(`Scheme "${fields.name}" saved.`);
+          render(); draw();
+        } else {
+          notifyBrowser("That scheme could not be saved.", "warn");
+        }
+      };
+      const del = btn("Delete", sc.builtIn ? "Built-in schemes cannot be deleted" : "Delete this scheme", !!sc.builtIn);
+      del.style.color = sc.builtIn ? "" : "#f87171";
+      del.onclick = async () => {
+        if (await confirmDialog("Delete scheme", `Delete organisation scheme "${sc.name}"?`)) {
+          if (deleteBrowserScheme(sc.id)) {
+            notifyBrowser(`Deleted scheme "${sc.name}".`);
+            render(); draw();
+          }
+        }
+      };
+      row.append(use, dup, edit, del);
+      card.appendChild(row);
+    }
+
+    const foot = document.createElement("div");
+    foot.style.cssText = "display:flex;gap:6px;margin-top:12px";
+    const add = btn("+ New Scheme", "Create a scheme from the active one's settings");
+    add.onclick = async () => {
+      const fields = await editSchemeFields("New Organisation Scheme", {
+        ...activeBrowserScheme(), name: "New scheme",
+      });
+      if (!fields) return;
+      const created = createBrowserScheme(fields);
+      if (created) {
+        setActiveBrowserScheme(created.id);
+        expanded.add("views");
+        notifyBrowser(`Created scheme "${created.name}" and made it active.`);
+        render(); draw();
+      } else {
+        notifyBrowser("That scheme could not be created.", "warn");
+      }
+    };
+    const done = btn("Close", "Close the scheme editor");
+    done.onclick = close;
+    foot.append(add, done);
+    card.appendChild(foot);
+    overlay.appendChild(card);
+  };
+  draw();
+  document.body.appendChild(overlay);
+}
+
+
 function ensurePanel() {
   if (panel) return panel;
   panel = document.createElement("div");
@@ -833,8 +1086,18 @@ function ensurePanel() {
       <button type="button" data-act="new-sheet">+ Sheet</button>
       <button type="button" data-act="expand">Expand</button>
     </div>
+    <div class="pb-org">
+      <label class="pb-org-label" for="pb-scheme-select">Organisation</label>
+      <select id="pb-scheme-select" class="pb-scheme-select" aria-label="Browser organisation scheme"></select>
+      <button type="button" data-act="schemes" title="Edit organisation schemes">Schemes…</button>
+    </div>
     <div class="pb-filter">
       <input type="text" class="pb-filter-input" placeholder="Filter…" aria-label="Filter browser" autocomplete="off" />
+      <select class="pb-sheet-filter" aria-label="Sheet placement filter" title="Show views by sheet placement">
+        <option value="all">All views</option>
+        <option value="on-sheet">On sheet</option>
+        <option value="not-on-sheet">Not on sheet</option>
+      </select>
     </div>
     <div class="pb-body"></div>
     <div class="pb-footer">Open BIM Studio · Project</div>
@@ -860,11 +1123,31 @@ function ensurePanel() {
       border-radius:4px;padding:4px 6px;font-size:11px;cursor:pointer;
     }
     .obs-project-browser .pb-toolbar button:hover { background:#2f3344; }
-    .obs-project-browser .pb-filter {
-      padding:6px 8px;border-bottom:1px solid #1e2029;
+    .obs-project-browser .pb-org {
+      display:flex;align-items:center;gap:4px;padding:6px 8px;border-bottom:1px solid #1e2029;
     }
+    .obs-project-browser .pb-org-label { font-size:10px;color:#64748b;flex-shrink:0; }
+    .obs-project-browser .pb-scheme-select {
+      flex:1;min-width:0;background:#12141b;border:1px solid #2a2e3a;color:#e8eaf0;
+      border-radius:4px;padding:4px;font-size:11px;cursor:pointer;
+    }
+    .obs-project-browser .pb-org button {
+      background:#252836;border:1px solid #2a2e3a;color:#cbd5e1;border-radius:4px;
+      padding:4px 6px;font-size:11px;cursor:pointer;flex-shrink:0;
+    }
+    .obs-project-browser .pb-filter {
+      display:flex;gap:4px;padding:6px 8px;border-bottom:1px solid #1e2029;
+    }
+    .obs-project-browser .pb-sheet-filter {
+      background:#12141b;border:1px solid #2a2e3a;color:#e8eaf0;border-radius:4px;
+      padding:4px;font-size:11px;cursor:pointer;flex-shrink:0;max-width:104px;
+    }
+    .obs-project-browser .pb-sheet {
+      font-size:9px;color:#64748b;flex-shrink:0;white-space:nowrap;
+    }
+    .obs-project-browser .pb-sheet.is-on { color:#7dd3fc; }
     .obs-project-browser .pb-filter-input {
-      width:100%;box-sizing:border-box;background:#12141b;border:1px solid #2a2e3a;
+      flex:1;min-width:0;box-sizing:border-box;background:#12141b;border:1px solid #2a2e3a;
       color:#e8eaf0;border-radius:4px;padding:5px 8px;font-size:12px;outline:none;
     }
     .obs-project-browser .pb-filter-input:focus { border-color:#38bdf8; }
@@ -917,6 +1200,9 @@ function ensurePanel() {
         toggleSheetsPanel();
         render();
       }
+      if (act === "schemes") {
+        void openSchemeEditor();
+      }
       if (act === "expand") {
         // Expand every node in the tree, including view-kind subgroups.
         const walk = (nodes: BrowserNode[]) => {
@@ -936,6 +1222,18 @@ function ensurePanel() {
   const filterInput = panel.querySelector(".pb-filter-input") as HTMLInputElement | null;
   filterInput?.addEventListener("input", () => {
     filterQuery = filterInput.value;
+    render();
+  });
+  const schemeSelect = panel.querySelector(".pb-scheme-select") as HTMLSelectElement | null;
+  schemeSelect?.addEventListener("change", () => {
+    if (setActiveBrowserScheme(schemeSelect.value)) {
+      expanded.add("views");
+      render();
+    }
+  });
+  const sheetSelect = panel.querySelector(".pb-sheet-filter") as HTMLSelectElement | null;
+  sheetSelect?.addEventListener("change", () => {
+    sheetFilter = sheetSelect.value as BrowserSheetFilter;
     render();
   });
 

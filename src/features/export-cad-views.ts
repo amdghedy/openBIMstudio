@@ -13,6 +13,9 @@ import { meshesToDxf3d, layerForElementType, layerForIfcCategory, type MeshInput
 import { ctx } from "../core/context";
 import { fmtNumber } from "../core/region";
 import { registerCommand } from "./command-palette";
+import { getCadLayerMapping } from "../modules/sheets/sheets";
+import { elementCategoryResolver } from "./sheet-cad-export-panel";
+import { fillPatternsStore } from "../modules/fill-patterns/store";
 import { uiAlert } from "../core/notify";
 
 const EXPORTABLE = new Set(["plan", "rcp", "section", "elevation"]);
@@ -39,10 +42,21 @@ export async function buildCadExport(req: CadExportRequest): Promise<CadExportRe
     const view = getView(id);
     if (!view || !EXPORTABLE.has(view.kind)) { notes.push(`Skipped ${view?.name ?? id}: this view type cannot be exported.`); continue; }
     const scene = await sceneForView(id);
-    const { doc, stats } = sceneToDxfDocument(scene, { units: req.units, layerPrefix: req.layerPrefix, scale: view.scale, include: req.include as any, title: req.title ? view.name : null });
+    const { doc, stats } = sceneToDxfDocument(scene, {
+      units: req.units, layerPrefix: req.layerPrefix, scale: view.scale,
+      include: req.include as any, title: req.title ? view.name : null,
+      // Category layers from the project CAD layer mapping (Batch 8
+      // Wave 2), the same table sheet export uses.
+      mapping: getCadLayerMapping(),
+      categoryOf: elementCategoryResolver(),
+      userPatterns: fillPatternsStore.list(),
+    });
     if (!stats.entities) { notes.push(`${view.name}: the view is empty (no geometry), so no file was written.`); continue; }
     const skipped = Object.entries(stats.skipped).map(([k, n]) => `${n} ${k}`).join(", ");
     if (skipped) notes.push(`${view.name}: skipped ${skipped}.`);
+    if (stats.unmapped.length) notes.push(`${view.name}: unmapped categories on the Unmapped layer: ${stats.unmapped.join(", ")}.`);
+    if (stats.hatchUnknown.length) notes.push(`${view.name}: hatch patterns written by name only (unknown pattern): ${stats.hatchUnknown.join(", ")}.`);
+    if (stats.hatchApproximated.length) notes.push(`${view.name}: hatch motifs approximated by line families: ${stats.hatchApproximated.join(", ")}.`);
     const dxf = writeDxf(doc, { version: req.dwgVersion });
     if (req.format === "dxf") {
       files.push({ name: cadFileName(view.name, "dxf", used), data: new TextEncoder().encode(dxf) });
@@ -170,7 +184,7 @@ export function openExportCadDialog(): void {
         <label>DWG / DXF version</label><select data-version style="${inp}">${DWG_VERSIONS.map((v) => `<option value="${v.code}" ${v.code === DEFAULT_DWG_VERSION ? "selected" : ""}>${v.label}</option>`).join("")}</select>
         <label>Units</label><select data-units style="${inp}"><option value="mm">Millimetres</option><option value="m">Metres</option></select>
         <label>Layer prefix</label><input data-prefix style="${inp}" placeholder="optional, e.g. ARC-" maxlength="20">
-        <label>Layers</label><div>${layerChecks}</div>
+        <label>Scene layers</label><div>${layerChecks}<div style="opacity:.65;margin-top:4px">CAD layers come from the project layer mapping (Export: CAD Layer Mapping): category layers for model/annotation ink, scene-band layers for uncategorised ink.</div></div>
         <label>View title</label><label><input type="checkbox" data-title checked> Add the view name and scale under the drawing</label>
       </div>
       <div style="margin-top:16px;padding-top:12px;border-top:1px solid #334155">

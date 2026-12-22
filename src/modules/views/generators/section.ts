@@ -34,6 +34,12 @@ import {
 import {
   cutStyleForElement, surfaceStyleForElement,
 } from "../../materials/material-graphics";
+import { scopeBoxesForView } from "../../scope-box/scope-box";
+import { refPlanesStore } from "../../ref-planes/ref-planes";
+import {
+  datumSceneEntities, intersectCrop, sectionDatums,
+} from "../../datum/datum-2d";
+import { annotationSourceViewId } from "../store";
 
 const CUT_STYLE: StrokeStyle = { color: "#111827", widthPt: 0.5, dash: null };
 const PROJECT_STYLE: StrokeStyle = { color: "#6b7280", widthPt: 0.2, dash: null };
@@ -157,6 +163,33 @@ export async function generateSectionScene(def: ViewDef): Promise<Scene2D> {
     }
   }
 
+  // Datum (Batch 8 Wave 3, audit 75): applied scope boxes outline
+  // where the cut plane intersects them and clip the scene (below);
+  // reference planes draw their intersection line. Gated/restyled by
+  // the ScopeBoxes / ReferencePlanes VG categories. A dependent
+  // inherits its primary's scope-box application, like plan.
+  const datum = sectionDatums(
+    [...new Map(
+      [...scopeBoxesForView(def.id),
+        ...(annotationSourceViewId(def.id) !== def.id
+          ? scopeBoxesForView(annotationSourceViewId(def.id)) : [])]
+        .map((b) => [b.id, b]),
+    ).values()],
+    refPlanesStore.listPlanes(),
+    def.section,
+  );
+  for (const category of ["ScopeBoxes", "ReferencePlanes"] as const) {
+    if (!annotationCategoryVisible(vg, category)) continue;
+    const shapes = datum.datums.filter((d) =>
+      (d.kind === "scope-box") === (category === "ScopeBoxes"));
+    for (const e of applyAnnotationCategoryGraphics(
+      datumSceneEntities(shapes), vg, category, def.scale,
+    )) {
+      scene.layers.annotation.push(e);
+      updateBoundsFromEntity(e, allX, allZ);
+    }
+  }
+
   // A section shows the vertical slice between its Top and Bottom. Both were
   // stored on the view and never read here, so the cut drew the whole height of
   // whatever it passed through.
@@ -172,7 +205,14 @@ export async function generateSectionScene(def: ViewDef): Promise<Scene2D> {
   // Batch 1: the stored crop clips the section in scene space (x along
   // the cut, y = elevation) — it was ignored here before — and the view's
   // VG detail level scales stroke weights (Coarse 0.8 / Fine 1.15).
-  return applyDetailLevelToScene(clipSceneToCrop(banded, def.crop), vg.detailLevel);
+  // The stored crop and an applied scope box both clip the section
+  // in scene space; their intersection is the effective crop. A
+  // scope box the cut plane misses yields no datum crop and the
+  // view draws unclipped by it (named limit, datum-2d.ts).
+  const effectiveCrop = def.crop && datum.crop
+    ? intersectCrop(def.crop, datum.crop) ?? def.crop
+    : def.crop ?? datum.crop;
+  return applyDetailLevelToScene(clipSceneToCrop(banded, effectiveCrop), vg.detailLevel);
 }
 
 function cutElement(

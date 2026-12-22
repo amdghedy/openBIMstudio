@@ -24,6 +24,7 @@ import { planRegionCutPlaneAt, planRegionHighestCut } from "../../filled-regions
 import { migrateLegacyRegionsNow } from "../region-migration";
 import { designOptionsStore } from "../../design-options/design-options";
 import { GRID_BUBBLE_RADIUS_MM } from "../../grid-bubbles/types";
+import { datumSceneEntities, planDatumsAsScene } from "../../datum/datum-2d";
 
 /** Matchline stroke: the drawing-convention heavy dash, dark red-brown. */
 const MATCHLINE_COLOR = "#7c2d12";
@@ -374,7 +375,7 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
         cx: t.x, cz: t.z,
         r: paperToWorld(t.bubbleRadiusMm ?? GRID_BUBBLE_RADIUS_MM, Math.max(1, def.scale)),
         stroke: { color, widthPt: 0.35, dash: null },
-        ...(t.kind === "grid" ? { subcategory: "Bubble" } : {}),
+        ...(t.kind === "grid" ? { subcategory: "Bubble", category: "Grids" } : {}),
       });
     }
     layer.push({
@@ -385,7 +386,7 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
       sizePt: (t.size ?? 0.4) * 10,
       rotation: t.rotation ?? 0,
       color,
-      ...(t.kind === "grid" ? { subcategory: "Bubble" as const } : {}),
+      ...(t.kind === "grid" ? { subcategory: "Bubble" as const, category: "Grids" } : {}),
     });
   }
   // Grid heads are Grids annotation: restyle with the grid lines, then
@@ -409,7 +410,7 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
       points: m.points.map((p) => [p.x, p.z] as [number, number]),
       closed: false,
       stroke: { color: MATCHLINE_COLOR, widthPt: 0.7, dash: [4, 1.5] },
-      subcategory: "Line",
+      subcategory: "Line", category: "Matchlines",
     });
     const first = m.points[0];
     const last = m.points[m.points.length - 1];
@@ -424,13 +425,30 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
     for (const [label, x, z] of ends) {
       matchlineEntities.push({
         kind: "text", x, z, text: label, anchor: "middle", sizePt: 3, rotation: 0,
-        color: MATCHLINE_COLOR, subcategory: "Label",
+        color: MATCHLINE_COLOR, subcategory: "Label", category: "Matchlines",
       });
     }
   }
 
   for (const e of applyAnnotationCategoryGraphics(matchlineEntities, vg, "Matchlines", def.scale)) {
     scene.layers.annotation.push(e);
+  }
+
+  // Datum (Batch 8 Wave 3, audit 75): scope-box footprints and
+  // reference-plane lines on the annotation layer, gated and
+  // restyled by their VG categories like matchlines. An RCP mirrors
+  // the whole scene below, datum included.
+  for (const category of ["ScopeBoxes", "ReferencePlanes"] as const) {
+    if (!annotationCategoryVisible(vg, category)) continue;
+    const shapes = planDatumsAsScene(
+      (planView.datums ?? []).filter((d) =>
+        (d.kind === "scope-box") === (category === "ScopeBoxes")),
+    );
+    for (const e of applyAnnotationCategoryGraphics(
+      datumSceneEntities(shapes), vg, category, def.scale,
+    )) {
+      scene.layers.annotation.push(e);
+    }
   }
 
   scene.generatedAt = Date.now();

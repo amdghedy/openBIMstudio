@@ -379,7 +379,9 @@ const elevDef = (elevation = {}) => ({
       "Elevations", "DetailItems", "RevisionClouds", "Keynotes"]) {
       assert.ok(al.includes(`"${cat}"`), `${cat} slice present`);
     }
-    assert.ok(/applyAnnotationCategoryGraphics\(planEntities, vg, kindCategory\[kind\], viewScale\)/.test(al),
+    // Batch 8 Wave 2 stamps the category first (stampedPlan) so CAD
+    // export layers per kind; the per-kind restyle is unchanged.
+    assert.ok(/applyAnnotationCategoryGraphics\(stampedPlan, vg, kindCategory\[kind\], viewScale\)/.test(al),
       "plan-workspace projection restyles per kind");
   });
   await tt("E: VG dialog un-disables annotation graphics, Cut stays labelled-off", () => {

@@ -350,7 +350,7 @@ const stubPlugin = (map) => ({ name: "stubs", setup(b) {
     assert.strictEqual(floorPlans.count, 4, "quick entry + 3 views counted");
     const items = menu.menuItemsForNode(primaryNode);
     assert.deepStrictEqual(items.map((i) => i.id),
-      ["open", "rename", "duplicate", "duplicate-detailing", "duplicate-dependent", "delete"]);
+      ["open", "rename", "set-discipline", "duplicate", "duplicate-detailing", "duplicate-dependent", "delete"]);
     assert.strictEqual(items.find((i) => i.id === "delete").disabled, true,
       "primary delete disabled with dependents");
   });

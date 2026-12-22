@@ -340,6 +340,87 @@ export interface SheetListDef {
   groupBy: "discipline" | "status" | "none";
 }
 
+/**
+ * Print setup (Batch 8 Wave 1, audit 70/72): how sheets leave the
+ * project as PDF — combined vs separate files, range, fit/zoom,
+ * colour conversion and the file-name token pattern. Persisted in the
+ * project document (ProjectDoc.printSettings = last used,
+ * ProjectDoc.printSets = named saved sets), never only in the browser.
+ * Pure logic lives in modules/sheets/print-setup.ts.
+ */
+export type PrintColourMode = "colour" | "greyscale" | "black-and-white";
+export type PrintOutputMode = "combined" | "separate";
+export type PrintRange = "all" | "selected" | "current";
+/** sheet = the sheet's own paper at 100%; fit = fit to a target paper;
+ *  zoom = scale the sheet content by zoomPercent on its own paper. */
+export type PrintFitMode = "sheet" | "fit" | "zoom";
+
+export interface PrintSettingsDef {
+  outputMode: PrintOutputMode;
+  range: PrintRange;
+  colourMode: PrintColourMode;
+  fitMode: PrintFitMode;
+  /** Zoom % for fitMode "zoom" (10–400). */
+  zoomPercent: number;
+  /** Target paper for fitMode "fit" (a PaperId). */
+  paperSize: string;
+  /** Target orientation for "fit"; "auto" follows each sheet. */
+  paperOrientation: "auto" | "portrait" | "landscape";
+  /** File-name token pattern, e.g. "{sheetNumber} - {sheetName}". */
+  fileNamePattern: string;
+  /** Batch plotter only: cover/register page in the output. */
+  includeCoverSheet?: boolean;
+  /** Batch plotter only: diagonal issue stamp ("" = none). */
+  watermarkText?: string;
+}
+
+/** A named, project-persisted print set: sheet selection + settings. */
+export interface PrintSetDef {
+  id: string;
+  name: string;
+  sheetIds: string[];
+  settings: PrintSettingsDef;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/**
+ * CAD layer mapping (Batch 8 Wave 2, audit 71): how BIM categories,
+ * subcategories, annotation categories and sheet furniture map onto
+ * CAD layers when a sheet or view is exported to DXF/DWG — Revit's
+ * "Export Layers" table. Persisted in the project document
+ * (ProjectDoc.cadLayerMapping), never only in the browser. Pure logic
+ * (presets, normalisation, resolution) lives in
+ * modules/export/cad-layer-mapping.ts.
+ */
+export type CadLayerStandardId = "default" | "aia" | "custom";
+
+export interface CadLayerEntryDef {
+  /** CAD layer name (DXF-safe; validated/sanitised on normalise). */
+  layer: string;
+  /** ACI colour index 1–255 for the layer table. */
+  color: number;
+  /** Layer default lineweight in mm; absent = CAD default. */
+  lineweight?: number;
+  /** Layer linetype name; absent/"Continuous" = solid. */
+  lineType?: string;
+  /** Layer plots? Absent = plots. */
+  plot?: boolean;
+}
+
+export interface CadLayerMappingDef {
+  /** Which named standard the entries came from ("custom" once edited). */
+  standardId: CadLayerStandardId;
+  /**
+   * Entries keyed by category id ("Walls"), subcategory key
+   * ("Doors.Panel"), sheet-furniture key ("Titleblock") or scene-band
+   * fallback key ("band:cut"). A category with no entry falls back to
+   * the "Unmapped" entry and is reported at export, never silently
+   * dropped onto layer 0.
+   */
+  entries: Record<string, CadLayerEntryDef>;
+}
+
 export interface SheetViewport {
   id: string;
   viewId: string;       // plan view id or saved view id
@@ -584,6 +665,12 @@ export interface ProjectDoc {
   viewportTypes?: ViewportTypeDef[];
   /** Saved Sheet List definitions (Batch 6 Wave 3); absent = seeded default. */
   sheetLists?: SheetListDef[];
+  /** Saved print sets (Batch 8 Wave 1); absent on older projects. */
+  printSets?: PrintSetDef[];
+  /** Last-used print setup (Batch 8 Wave 1); absent = defaults. */
+  printSettings?: PrintSettingsDef;
+  /** CAD export layer mapping (Batch 8 Wave 2); absent = default standard. */
+  cadLayerMapping?: CadLayerMappingDef;
   /** Project activity log — what happened to this project, in order. */
   activity?: ActivityEntry[];
 

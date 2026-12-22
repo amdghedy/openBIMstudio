@@ -76,9 +76,9 @@ npm run test:cad-dwg-export                      # LibreDWG cross-read of the DW
 | Text style table | **supported** | Per-font styles with TrueType bold/italic flags |
 | $INSUNITS, $LTSCALE, $EXTMIN/$EXTMAX | **supported** | Drawing units and precision of the written coordinates are exactly the document's values (no unit conversion is applied) |
 | First paper-space layout + viewports | **supported** | Written as paper-space entities (group 67) with viewport records |
-| Additional layouts | **partial** | Plain DXF save keeps the first sheet only (`layoutsNotSaved()` reports the count); the DWG conversion path (`allLayouts`) writes every sheet |
-| Blocks / INSERT | **not written** | Imported blocks stay flattened; the writer emits no BLOCK definitions for model content |
-| DIMENSION entities | **not written** | Native dimensions export as their drawn geometry + text on their layer; they are not re-created as associative DIMENSION entities |
+| Additional layouts | **supported** | Every layout is written with a real LAYOUT object (name + plot settings) and its `*Paper_SpaceN` block (A8/A19); BIM sheet export writes one layout per sheet. DWG keeps the sheets but not their names |
+| Blocks / INSERT | **partial** | BLOCK definitions + INSERT/ATTRIB are written when the document carries native blocks (BIM sheet export: titleblock, viewport title, north arrow); imported blocks may stay flattened depending on import mode, and the DWG converter expands inserts to geometry |
+| DIMENSION entities | **partial** | CAD-editor dimensions with definition points export as real DIMENSION entities with anonymous geometry blocks; BIM view/sheet annotation dimensions export as drawn geometry + text (the scene carries no definition points) |
 | SPLINE / ELLIPSE as curves | **not written** | They exist in the document as polyline approximations only |
 | Entity types never imported (MLINE, TOLERANCE, …) | **not written** | Nothing that was not imported can be exported |
 

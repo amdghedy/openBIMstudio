@@ -6,9 +6,16 @@ const out = fs.mkdtempSync(path.join(root, ".vtc-test-"));
 fs.writeFileSync(path.join(out, "package.json"), '{"type":"commonjs"}');
 try {
   execSync(`npx tsc src/modules/export/view-to-cad.ts src/modules/export/zip-store.ts src/modules/drawings/dxf-writer.ts --outDir ${out} --module commonjs --target es2020 --skipLibCheck --lib es2020,dom --moduleResolution node`, { stdio: "pipe", cwd: root });
-  const V = require(path.join(out, "export/view-to-cad.js"));
-  const Z = require(path.join(out, "export/zip-store.js"));
-  const W = require(path.join(out, "drawings/dxf-writer.js"));
+  // Batch 8 Wave 2: view-to-cad now imports the layer mapping + hatch
+  // definition modules, so tsc emits the modules/ tree.
+  const find = (name) => {
+    const walk = (d) => fs.readdirSync(d, { withFileTypes: true })
+      .flatMap((e) => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
+    return walk(out).find((f) => f.endsWith(name));
+  };
+  const V = require(find("export/view-to-cad.js"));
+  const Z = require(find("export/zip-store.js"));
+  const W = require(find("drawings/dxf-writer.js"));
   let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
   const near = (a, b, e = 1e-6) => ok(Math.abs(a - b) < e, `${a} ~ ${b}`);
   const st = (c = "#111827", w = 0.5, d = null) => ({ color: c, widthPt: w, dash: d });
@@ -25,7 +32,11 @@ try {
   const byType = (r, t) => r.doc.entities.filter((e) => e.type === t);
   const line = byType(mm, "LINE").find((e) => e.layer === "A-CUT");
   near(line.end.x, 10000); near(byType(m, "LINE").find((e) => e.layer === "A-CUT").end.x, 10);
-  ok(line.rgb === 0xff0000 && line.lineType === "DASHED", "stroke colour true-colour, dashed linetype");
+  // Dash patterns from object styles become named linetype definitions
+  // in drawing units (4mm paper at 1:100 = 400mm model), not a generic
+  // DASHED (Batch 8 Wave 2).
+  ok(line.rgb === 0xff0000 && line.lineType === "OBS-400-200", "stroke colour true-colour, dash-pattern linetype");
+  ok(JSON.stringify(mm.doc.linetypes["OBS-400-200"]) === "[400,-200]", "linetype definition in drawing units");
   near(line.lineweight, 0.12, 0.01);
   ok(mm.doc.layers.some((l) => l.name === "A-GRID") && !mm.doc.layers.some((l) => l.name === "A-OVHD"), "only used layers declared");
   const arcs = byType(mm, "ARC");
@@ -43,7 +54,8 @@ try {
   ok(!only.doc.entities.some((e) => e.layer === "A-GRID" || e.layer === "A-ANNO"), "layer include filter");
   const text = W.writeDxf(mm.doc, { version: "AC1027" });
   ok(/^\s*0\r?\nSECTION/.test(text) && /EOF\s*$/.test(text), "writes a complete DXF");
-  ok(text.includes("A-CUT") && text.includes("Room 101") && text.includes("DASHED"), "DXF contains layers, text and the linetype");
+  ok(text.includes("A-CUT") && text.includes("Room 101") && text.includes("OBS-400-200"), "DXF contains layers, text and the linetype");
+  ok(/\n78\n1\n/.test(text), "ANSI31 hatch carries its pattern definition (not name-only)");
   const lines = text.split(/\r?\n/).map((l) => l.trim());
   ok(lines.includes("LWPOLYLINE") && lines.includes("HATCH") && lines.includes("ARC") && lines.includes("CIRCLE") && lines.includes("TEXT"), "DXF has LWPOLYLINE, HATCH, ARC, CIRCLE and TEXT entities");
   ok(V.cadFileName("Plan: Level 1/2", "dwg") === "Plan_Level_1_2.dwg", "safe file names");

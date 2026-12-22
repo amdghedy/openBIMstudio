@@ -57,7 +57,8 @@ export type ProjectBrowserMenuActionId =
   | "open-timeline"
   | "open-model-tree"
   | "open-properties"
-  | "expand-all";
+  | "expand-all"
+  | "set-discipline";
 
 export interface ProjectBrowserMenuItem {
   id: ProjectBrowserMenuActionId;
@@ -138,7 +139,9 @@ export function menuItemsForNode(
       // that would fail after its confirm dialog.
       const hasDependents = node.meta?.hasDependents === true;
       return [
-        OPEN, RENAME, DUPLICATE_VIEW, DUPLICATE_DETAILING, DUPLICATE_DEPENDENT,
+        OPEN, RENAME,
+        item("set-discipline", "Set Discipline…", { icon: "🏷" }),
+        DUPLICATE_VIEW, DUPLICATE_DETAILING, DUPLICATE_DEPENDENT,
         hasDependents
           ? { ...DELETE, disabled: true, disabledReason: "Delete its dependent views first — they share this view's annotation" }
           : DELETE,
@@ -184,7 +187,16 @@ export function menuItemsForNode(
       // Detail views are created by a callout on their parent plan and
       // stored-3d views have no 2D generator: existing ones still list
       // and open, but no bare creation is offered for either.
-      if (NON_CREATABLE_VIEW_KINDS.includes(node.id.replace(/^views-/, ""))) {
+      // Organisation-scheme groups (discipline / level / sheet) are not
+      // view kinds: only a view-type group creates a view (audit 73).
+      const groupKind = typeof node.meta?.groupKey === "string"
+        && node.meta.groupKey.startsWith("kind:")
+        ? node.meta.groupKey.slice(5)
+        : node.id.replace(/^views-/, "");
+      if (node.meta?.groupField && node.meta.groupField !== "viewType") {
+        return [EXPAND_ALL];
+      }
+      if (NON_CREATABLE_VIEW_KINDS.includes(groupKind)) {
         return [EXPAND_ALL];
       }
       return [

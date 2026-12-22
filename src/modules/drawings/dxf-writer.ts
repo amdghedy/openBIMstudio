@@ -375,8 +375,23 @@ function writeHatch(e: Extract<DxfEntity, { type: "LWPOLYLINE" }>): string {
 
 /** Mark an entity record as paper space (group 67 = 1 inside the AcDbEntity subclass). */
 function inPaperSpace(rec: string): string {
-  if (legacyPrologue) return rec.replace(/^(0\n[^\n]+\n)/, "$167\n1\n");
-  return rec.replace(/^(0\n[^\n]+\n5\n[0-9A-F]+\n100\nAcDbEntity\n)/, "$167\n1\n");
+  // Every record in the string is marked, not just the first: an
+  // INSERT with ATTRIBs + SEQEND is three records, and an ATTRIB
+  // without group 67 reads back as model space, detached from its
+  // insert (Batch 8 Wave 2 titleblock attributes on sheets).
+  const types = "LINE|LWPOLYLINE|POLYLINE|TEXT|MTEXT|CIRCLE|ARC|INSERT"
+    + "|ATTRIB|SEQEND|HATCH|VIEWPORT|POINT|TABLE|DIMENSION|IMAGE|RAY|XLINE";
+  if (legacyPrologue) {
+    return rec.replace(
+      new RegExp(`(^|\\n)(0\\n(?:${types})\\n)`, "g"), "$1$267\n1\n",
+    );
+  }
+  return rec.replace(
+    new RegExp(
+      `(^|\\n)(0\\n(?:${types})\\n5\\n[0-9A-F]+\\n100\\nAcDbEntity\\n)`, "g",
+    ),
+    "$1$267\n1\n",
+  );
 }
 
 /** VIEWPORT entity; returns the written text plus its handle (null in the legacy form, which has none). A8: a locked viewport carries group 90 bit 16384; a clipped viewport carries group 340 pointing at its clip-boundary entity. 2D-6: a per-viewport freeze carries group 331 per frozen layer (soft-pointer handle to the LAYER object); names with no layer handle are dropped. */
