@@ -228,7 +228,7 @@ export function openPrintSetupPanel(currentSheetId: string | null): void {
               <input type="checkbox" class="obs-ps-sheet-cb" data-id="${s.id}"${s.placeholder ? "" : " checked"} />
               <strong>${esc(s.number)}</strong> &mdash; ${esc(s.name)}
               ${s.placeholder ? '<span style="color:#fbbf24">[Placeholder — prints marked]</span>' : ""}
-              <span style="margin-left:auto;color:#94a3b8;font-size:12px;">${s.size} ${s.orientation}</span>
+              <span style="margin-inline-start:auto;color:#94a3b8;font-size:12px;">${s.size} ${s.orientation}</span>
             </label>`).join("")}
         </div>
       </div>

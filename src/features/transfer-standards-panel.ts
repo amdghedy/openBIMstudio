@@ -62,7 +62,7 @@ function categoryChecklist(bag: StandardsBag, prefix: string): string {
       <input type="checkbox" class="${prefix}-cat" data-id="${s.id}"
         ${s.count ? "checked" : "disabled"} />
       <span>${esc(s.label)}</span>
-      <span style="margin-left:auto;color:#94a3b8;font-size:12px;text-align:right">
+      <span style="margin-inline-start:auto;color:#94a3b8;font-size:12px;text-align:end">
         ${s.count ? `${s.count}` : esc(s.emptyNote)}
       </span>
     </label>`).join("");
