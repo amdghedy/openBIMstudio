@@ -44,10 +44,27 @@ export function formatDuration(ms: number): string {
   return `${h}h ${m}m ${sec}s`;
 }
 
+/** Three-decimal drawing-unit formatting, so a status line reads the same
+ *  way in every report. */
+const fmt = (v: number): string => v.toFixed(3);
+
 export function statusReport(
   doc: DxfDocument | null,
   ents: DxfEntity[],
-  extra?: { name?: string; hidden?: number; groups?: number; xrefs?: number },
+  extra?: {
+    name?: string;
+    hidden?: number;
+    groups?: number;
+    xrefs?: number;
+    /** The drawing's LIMITS rectangle, when one has been set. */
+    limits?: { minX: number; minY: number; maxX: number; maxY: number } | null;
+    /** Model-space extents, or null when nothing is drawn. */
+    extents?: { minX: number; minY: number; maxX: number; maxY: number } | null;
+    /** The current layer name. */
+    layer?: string;
+    /** The current view centre and zoom, in drawing units and px/unit. */
+    view?: { cx: number; cy: number; scale: number };
+  },
 ): string {
   if (!doc) return "No drawing loaded.";
   const byType = new Map<string, number>();
@@ -62,6 +79,16 @@ export function statusReport(
     `Hidden layers: ${extra?.hidden ?? 0}`,
     `Groups: ${extra?.groups ?? 0}`,
     `Xrefs: ${extra?.xrefs ?? 0}`,
+    extra?.limits
+      ? `Limits: ${fmt(extra.limits.minX)}, ${fmt(extra.limits.minY)} to ${fmt(extra.limits.maxX)}, ${fmt(extra.limits.maxY)}`
+      : "Limits: not set",
+    extra?.extents
+      ? `Extents: ${fmt(extra.extents.minX)}, ${fmt(extra.extents.minY)} to ${fmt(extra.extents.maxX)}, ${fmt(extra.extents.maxY)}`
+      : "Extents: nothing drawn",
+    `Current layer: ${extra?.layer ?? "0"}`,
+    extra?.view
+      ? `Current view: centre ${fmt(extra.view.cx)}, ${fmt(extra.view.cy)} at ${extra.view.scale.toFixed(4)} px/unit`
+      : "Current view: not fitted",
     "",
     "By type:",
     ...types.slice(0, 20).map(([t, n]) => `  ${t}: ${n}`),

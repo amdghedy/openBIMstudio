@@ -357,6 +357,7 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "UCS", aliases: ["UCS"], description: "Manage User Coordinate System" },
   { name: "PURGE", aliases: ["PU"], description: "Remove unused named items and empty layers" },
   { name: "AUDIT", aliases: ["AUDIT"], description: "Audit drawing database integrity" },
+  { name: "STATUS", aliases: ["STAT"], description: "Report drawing statistics — object counts by type, layers, extents, current layer and view" },
   { name: "ORTHO", aliases: ["ORTHOMODE", "F8"], description: "Constrain cursor movement horizontally/vertically" },
   { name: "NEW", aliases: [], description: "Start a new blank drawing (the current one is abandoned — save first)" },
   { name: "GROUP", aliases: [], description: "Create a named group from the selection (GROUP <name>), list groups (GROUP), or recall a group's selection (GROUP <existing>)" },
@@ -15025,8 +15026,16 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       return;
     }
     if (cmd === "STATUS" || cmd === "STAT") {
+      // AutoCAD's STATUS prints the drawing limits, the model-space extents, the
+      // current layer and the current view as well as the counts. statusReport
+      // stays a pure formatter, so the viewer state is passed in here rather
+      // than read from inside the module.
       const report = AcadParity.statusReport(doc, ents, {
         name, hidden: hidden.size, groups: cadGroups.size, xrefs: xrefs.length,
+        limits: drawingLimits,
+        extents: bounds ? { minX: bounds.minX, minY: bounds.minY, maxX: bounds.maxX, maxY: bounds.maxY } : null,
+        layer: currentLayer,
+        view: { cx: view.cx, cy: view.cy, scale: view.scale },
       });
       logCmd(report);
       try { void uiAlert(report); } catch { /* */ }
@@ -19819,6 +19828,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   }
 
   /** AUDIT / OVERKILL: repair layer refs, drop zero-length and duplicate entities. */
+  /**
+   * STATUS: the drawing's statistics, the way AutoCAD's STATUS reports them -
+   * how many objects and layers there are, what kinds they are, the drawing's
+   * extents, the current layer and where the view is looking. Read-only: nothing
+   * is changed and nothing is selected, so it is safe to run at any time.
+   */
   function auditDrawing(overkillOnly = false): void {
     if (!doc) return;
     const layerNames = new Set(doc.layers.map((l) => l.name));
