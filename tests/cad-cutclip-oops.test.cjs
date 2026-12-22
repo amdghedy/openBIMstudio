@@ -30,6 +30,17 @@ t("CUTCLIP is dispatched and does what the Clipboard > Cut button does", () => {
   assert.ok(/eraseSelected\(\)/.test(body), "must erase after a successful copy");
 });
 
+t("OOPS refreshes the properties palette, not only the drawing", () => {
+  // The palette's drawing-level Objects field is rendered by showProps(); ERASE
+  // called it and the restore did not, so the field read 0 beside three lines
+  // that were visibly back. The behavioural check lives in
+  // tests/e2e/cad-oops-props-counter.spec.ts; this pins the call itself.
+  const at = viewer.indexOf("function restoreLastErase");
+  assert.ok(at > 0, "restoreLastErase must exist");
+  const body = viewer.slice(at, at + 900);
+  assert.ok(/showProps\(\)/.test(body), "restoreLastErase must re-render the palette");
+});
+
 t("OOPS is dispatched to the restore, not to undo", () => {
   const at = viewer.indexOf('cmd === "OOPS"');
   assert.ok(at > 0, "OOPS must be dispatched");

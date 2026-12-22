@@ -5753,6 +5753,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     pushUndoAct({ type: "add", entities: back });
     markDirty();
     rebuildIndex();
+    // The restored objects are back in `ents`, so the drawing-level palette
+    // (File / Units / Objects / Layers / per-type counts) is stale until it is
+    // re-rendered: ERASE calls showProps and OOPS did not, which left the
+    // Objects field reading 0 next to three visible, selectable lines.
+    showProps();
     draw();
     logCmd(`OOPS: restored ${back.length} object(s).`);
     lastErased = [];
@@ -17472,6 +17477,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       markDirty();
       idx = M.buildIndex(ents, bounds ?? { minX: 0, minY: 0, maxX: 1, maxY: 1 });
       syncSpaceIndex();
+      // A bulk delete changes the drawing-level counts as much as ERASE does.
+      showProps();
       draw();
       logCmd(`ERASEOUT: deleted ${removed.length} outside bounds${outside.length > removed.length ? ` (${outside.length - removed.length} locked-layer object(s) kept)` : ""}`);
       return;
@@ -17550,6 +17557,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       sel.clear();
       refreshSelCount(); // 2D-32
       markDirty();
+      // Same counter, same reason as ERASEOUT.
+      showProps();
       draw();
       logCmd(`AUDITZL: removed ${removed.length} zero-length line(s)${zeroLen.length > removed.length ? ` (${zeroLen.length - removed.length} locked-layer line(s) kept)` : ""}`);
       return;
