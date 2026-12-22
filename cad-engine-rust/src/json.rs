@@ -21,6 +21,10 @@ use acadrust::types::{Color, LineWeight, Transparency};
 /// once where needed.
 struct W {
     out: String,
+    /// Layer handle -> layer name. A viewport names the layers it freezes by
+    /// handle (DXF group 331 / the DWG handle list), and the viewer hides
+    /// layers by name, so the names are resolved once per document here.
+    layer_names: std::collections::HashMap<u64, String>,
     awaiting_value: bool,
     /// Whether the container currently being written already has an element.
     has_element: bool,
@@ -43,6 +47,7 @@ impl W {
     fn new(cap: usize) -> Self {
         W {
             out: String::with_capacity(cap),
+            layer_names: std::collections::HashMap::new(),
             awaiting_value: false,
             has_element: false,
             stack: Vec::with_capacity(16),
@@ -402,6 +407,24 @@ fn write_entity(w: &mut W, e: &EntityType) {
             w.kv_point("viewCenter", &x.view_center);
             w.kv_num("viewHeight", x.view_height);
             w.kv_num("twist", x.twist_angle);
+            // Per-viewport layer freeze (AutoCAD VPLAYER): the layers hidden
+            // through this viewport only. Written as names because that is what
+            // the viewer's viewport record carries.
+            if !x.frozen_layers.is_empty() {
+                let names: Vec<String> = x
+                    .frozen_layers
+                    .iter()
+                    .filter_map(|h| w.layer_names.get(&h.value()).cloned())
+                    .collect();
+                if !names.is_empty() {
+                    w.begin_arr("frozenLayers");
+                    for n in &names {
+                        w.sep();
+                        w.str_val(n);
+                    }
+                    w.end_arr();
+                }
+            }
             w.end_obj();
         }
         EntityType::AttributeDefinition(x) => {
@@ -1456,13 +1479,50 @@ fn write_document_head(w: &mut W, doc: &CadDocument) {
     // set is what AutoCAD restores on open; the paper-space set rides along for layouts.
     {
         let h = &doc.header;
+        // A DWG keeps its named UCSs in the UCS table, not in the header's
+        // $UCSNAME, so the active UCS arrives from a DWG with its geometry and
+        // no name: the drawing reopens as "(unnamed)" although it was saved as
+        // a named UCS. Name it after the table entry it matches.
+        let ucs_name = |name: &str,
+                        origin: &acadrust::types::Vector3,
+                        x: &acadrust::types::Vector3,
+                        y: &acadrust::types::Vector3|
+         -> String {
+            if !name.is_empty() {
+                return name.to_string();
+            }
+            let near = |a: &acadrust::types::Vector3, b: &acadrust::types::Vector3| {
+                (a.x - b.x).abs() < 1e-6 && (a.y - b.y).abs() < 1e-6 && (a.z - b.z).abs() < 1e-6
+            };
+            doc.ucss
+                .iter()
+                .find(|u| near(&u.origin, origin) && near(&u.x_axis, x) && near(&u.y_axis, y))
+                .map(|u| u.name.clone())
+                .unwrap_or_default()
+        };
         w.key("ucs");
         w.begin_obj();
-        w.kv_str("name", &h.model_space_ucs_name);
+        w.kv_str(
+            "name",
+            &ucs_name(
+                &h.model_space_ucs_name,
+                &h.model_space_ucs_origin,
+                &h.model_space_ucs_x_axis,
+                &h.model_space_ucs_y_axis,
+            ),
+        );
         w.kv_point("origin", &h.model_space_ucs_origin);
         w.kv_point("xAxis", &h.model_space_ucs_x_axis);
         w.kv_point("yAxis", &h.model_space_ucs_y_axis);
-        w.kv_str("paperName", &h.paper_space_ucs_name);
+        w.kv_str(
+            "paperName",
+            &ucs_name(
+                &h.paper_space_ucs_name,
+                &h.paper_space_ucs_origin,
+                &h.paper_space_ucs_x_axis,
+                &h.paper_space_ucs_y_axis,
+            ),
+        );
         w.kv_point("paperOrigin", &h.paper_space_ucs_origin);
         w.kv_point("paperXAxis", &h.paper_space_ucs_x_axis);
         w.kv_point("paperYAxis", &h.paper_space_ucs_y_axis);
@@ -1544,6 +1604,9 @@ fn write_document_head(w: &mut W, doc: &CadDocument) {
 /// Serialize a whole document. Returns the JSON body for `"document": …`.
 pub fn document_json(doc: &CadDocument) -> String {
     let mut w = W::new(1 << 20);
+    for l in doc.layers.iter() {
+        w.layer_names.insert(l.handle.value(), l.name.clone());
+    }
     write_document_head(&mut w, doc);
     w.begin_arr("entities");
     for e in doc.entities() {
@@ -1569,6 +1632,9 @@ pub fn document_meta_json(doc: &CadDocument) -> String {
 /// order, so a large drawing never becomes one JSON string holding every entity.
 pub fn entities_batch_json(doc: &CadDocument, start: usize, count: usize) -> String {
     let mut w = W::new(1 << 16);
+    for l in doc.layers.iter() {
+        w.layer_names.insert(l.handle.value(), l.name.clone());
+    }
     w.begin_obj();
     w.kv_bool("ok", true);
     w.kv_int("start", start as i64);

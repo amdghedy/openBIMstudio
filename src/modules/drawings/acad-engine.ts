@@ -1305,6 +1305,12 @@ export function mapDocument(raw: Any, format: "dwg" | "dxf", opts: { nativeBlock
         viewCenter: pt(e.viewCenter),
         viewHeight: Number(e.viewHeight ?? 0),
         twist: Number(e.twist ?? 0) * DEG || undefined,
+        // Layers frozen through this viewport only (AutoCAD VPLAYER). The
+        // engine resolves the handles to names; the viewer hides them here
+        // rather than freezing the layer for the whole drawing.
+        ...(Array.isArray(e.frozenLayers) && e.frozenLayers.length
+          ? { frozenLayers: (e.frozenLayers as Any[]).map(String) }
+          : {}),
       }));
   if (paperFlagged.length) {
     layouts.push({
