@@ -102,6 +102,8 @@ export const DICTS: Record<string, Dict> = {
     "Floor": "أرضية",
     "Grid": "شبكة",
     "Level": "منسوب",
+    "Reference Plane": "مستوى مرجعي",
+    "Assign": "تعيين",
     "Model Line": "خط نموذج",
     "Select": "تحديد",
     "Move": "نقل",

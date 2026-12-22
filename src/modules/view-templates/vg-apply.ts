@@ -41,6 +41,7 @@ import {
 import { objectStylesStore } from "../object-styles/store";
 import { getViewFilter } from "../view-filters/view-filters";
 import { phasesStore } from "../phases/phases";
+import { worksetForAuthoredElement } from "../worksets/worksets";
 
 export interface ElementVisibilityInput {
   id: string;
@@ -62,6 +63,13 @@ export interface ElementVisibilityInput {
    * The view's linkedOverrides entry for it joins the cascade.
    */
   linkId?: string | null;
+  /**
+   * Workset id this element belongs to (Batch 8 Wave 3). Absent =
+   * resolve from the workset registry (hashed-id assignment, then
+   * the properties.workset name stamp); null = explicitly
+   * unassigned, never hidden by workset visibility.
+   */
+  worksetId?: string | null;
 }
 
 export interface PhaseAssignmentInput {
@@ -374,6 +382,21 @@ export function resolveElementVisibility(
   const elementOv = vg.elementOverrides?.[el.id];
   const linkedOv = el.linkId ? vg.linkedOverrides?.[el.linkId] : undefined;
   if (linkedOv?.visible === false) return { visible: false, halftone: false };
+  // Per-view workset visibility (Batch 8 Wave 3, audit 75): AND with
+  // everything else, like the linked override. The view's explicit
+  // entry wins; absent, the workset's own default visibility applies
+  // (Revit's "visible in all views" default). Unassigned elements
+  // and linked fragments (no host workset) are never hidden here.
+  if (!el.linkId && el.worksetId !== null) {
+    const ws = el.worksetId
+      ? { id: el.worksetId, defaultVisible: true }
+      : worksetForAuthoredElement(el.id, el.properties);
+    if (ws) {
+      const viewEntry = vg.worksetVisibility?.[ws.id];
+      const visible = viewEntry !== undefined ? viewEntry : ws.defaultVisible;
+      if (!visible) return { visible: false, halftone: false };
+    }
+  }
   const fx = resolveFilterEffects(el, vg.filters, vg.appliedFilters);
   if (fx.hide) return { visible: false, halftone: false };
   if (elementOv?.visible === false) return { visible: false, halftone: false };

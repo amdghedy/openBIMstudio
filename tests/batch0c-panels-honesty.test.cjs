@@ -16,7 +16,7 @@
  *     Transparent was labelled 3D-only until Batch 4 Wave 1 made 2D render it.
  *  4. Batch Plot seeds identity from the current project, invents none in
  *     fallbacks, plots schedule viewports, and refuses an empty plot.
- *  5. Project template notes admit the choice is a label only.
+ *  5. Project template notes admit what each choice seeds (Batch 8 Wave 4).
  *  6. Schedules panel wires export/import to the store, honestly.
  *  7. View Tools Manager can apply/remove a scope box on plan views.
  *  8. Titleblock dialog says the edit applies to all sheets sharing it.
@@ -228,13 +228,21 @@ t("empty batch plot is blocked honestly in panel and plotter", () => {
 });
 
 /* ── 5. Project template notes ────────────────────────────────────────── */
-t("project template notes admit the choice is a label only", () => {
+t("project template notes admit what each choice really seeds", () => {
+  // Batch 8 Wave 4: Documentation now seeds the built-in starter and
+  // Blank honestly starts empty; the remaining focus labels still
+  // admit they are label only.
   const src = read("src/shell/home-screen.ts");
   const block = src.match(/const TEMPLATE_LABELS[\s\S]*?\n\};/);
   assert.ok(block, "TEMPLATE_LABELS not found");
   const notes = [...block[0].matchAll(/note: "([^"]+)"/g)].map((m) => m[1]);
   assert.strictEqual(notes.length, 5);
-  for (const note of notes) assert.ok(/^Label only/.test(note), `note must be honest: ${note}`);
+  assert.ok(/^Starts empty/.test(notes[0]), `blank note must be honest: ${notes[0]}`);
+  for (const note of [notes[1], notes[2], notes[4]]) {
+    assert.ok(/^Label only/.test(note), `note must be honest: ${note}`);
+  }
+  assert.ok(/^Seeds levels/.test(notes[3]) && /No model geometry/.test(notes[3]),
+    `documentation note must name its seed: ${notes[3]}`);
   assert.ok(!src.includes("Views, sheets, schedules and production"));
 });
 

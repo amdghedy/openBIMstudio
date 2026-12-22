@@ -26,7 +26,7 @@ import {
   updateViewportChecked, validateDetailNumber, findViewPlacement,
   duplicatePlacementMessage, duplicateViewPlacements,
   listSheetLists, getSheetList,
-  createDefaultSheetSet, insertSheet, setSheetPaper,
+  createDefaultSheetSet, insertSheet, setSheetPaper, getPrintSettings,
 } from "../modules/sheets/sheets";
 import { PAPER_SIZES } from "../core/paper-sizes";
 import { exportSheetSvg } from "../modules/sheets/sheet-composer";
@@ -64,7 +64,10 @@ import {
   missingViewportText, sheetCaptionLayout, sheetRenderLayout,
   titleblockFieldPitch,
 } from "../modules/sheets/sheet-render-core";
-import { downloadSingleSheetPdf, exportAllSheetsToPdf } from "../modules/export/sheet-pdf";
+import { downloadSingleSheetPdf, publishSheetsPdf } from "../modules/export/sheet-pdf";
+import { openPrintSetupPanel } from "./print-setup-panel";
+import { openTransferStandardsPanel } from "./transfer-standards-panel";
+import { openSheetCadExportPanel } from "./sheet-cad-export-panel";
 import type { ViewDef } from "../modules/views/types";
 import type { SheetDef, SheetViewport } from "../modules/projects/types";
 import { getElements, getGrids, getLevels, onAuthoringChange } from "./authoring";
@@ -1084,15 +1087,26 @@ export function setupSheets2dPanel(): void {
       uiAlert(`Nothing to export - ${names(empty)} ${empty.length === 1 ? "has" : "have"} ${none(empty.length)}.`);
       return;
     }
-    void exportAllSheetsToPdf(filled, "open-bim-studio-sheets.pdf")
-      .then(() => {
+    // Publish All honours the saved print setup (output mode, colour,
+    // fit/zoom, naming pattern) with the range forced to all sheets —
+    // set it in Print Setup. Separate mode delivers one ZIP.
+    void publishSheetsPdf(filled, { ...getPrintSettings(), range: "all" })
+      .then((result) => {
         const skipped = [
           ...(empty.length ? [`Skipped ${names(empty)}: ${none(empty.length)}.`] : []),
           ...(placeholders.length
             ? [`Skipped placeholder(s) ${names(placeholders)} — convert them to real sheets to issue them.`]
             : []),
         ];
-        if (skipped.length) uiAlert(`Exported ${filled.length} sheet(s). ${skipped.join(" ")}`);
+        if (skipped.length || result.mode === "separate") {
+          uiAlert(
+            `Exported ${filled.length} sheet(s)`
+            + (result.mode === "separate"
+              ? ` as ${result.files.length} separate PDF(s) in one ZIP.`
+              : ".")
+            + (skipped.length ? ` ${skipped.join(" ")}` : ""),
+          );
+        }
       })
       .catch((err) => {
         console.error("[sheets-2d] batch PDF failed", err);
@@ -1102,8 +1116,32 @@ export function setupSheets2dPanel(): void {
 
   pdfBtn.dataset.act = "publish-pdf";
   pdfAllBtn.dataset.act = "publish-all";
-  pdfBtn.title = "Publish the active sheet as PDF (placeholders only after confirmation, marked)";
-  pdfAllBtn.title = "Publish all real sheets as one PDF (placeholders and empty sheets skipped and named)";
+  pdfBtn.title = "Publish the active sheet as PDF using the saved print setup (placeholders only after confirmation, marked)";
+  pdfAllBtn.title = "Publish all real sheets using the saved print setup — combined bookmarked PDF or separate PDFs in a ZIP (placeholders and empty sheets skipped and named)";
+
+  // Print Setup (Batch 8 Wave 1): saved print sets, range, fit/zoom,
+  // colour modes, combined/separate output, naming tokens.
+  const printSetupBtn = mkBtn("Print Setup", () => {
+    openPrintSetupPanel(currentSheetId);
+  });
+  printSetupBtn.dataset.act = "print-setup";
+  printSetupBtn.title = "Print setup: saved print sets, print range, fit/zoom, colour modes, combined or separate PDFs, file-name pattern";
+
+  // Export CAD (Batch 8 Wave 2): BIM sheets as paper-space DXF/DWG
+  // layouts with the project layer mapping.
+  const exportCadBtn = mkBtn("Export CAD", () => {
+    openSheetCadExportPanel(currentSheetId);
+  });
+  exportCadBtn.dataset.act = "export-cad";
+  exportCadBtn.title = "Export sheets to DXF/DWG: titleblock, viewports, annotation and revision table as paper-space layouts, layers from the project CAD layer mapping";
+
+  // Transfer Standards (Batch 8 Wave 4): selective standards transfer,
+  // standards-file export and documentation templates — one dialog.
+  const standardsBtn = mkBtn("Standards", () => {
+    openTransferStandardsPanel("transfer");
+  });
+  standardsBtn.dataset.act = "transfer-standards";
+  standardsBtn.title = "Transfer Project Standards: copy object styles, types, view templates, filters, materials, titleblocks, print sets and more from a standards file or another saved project; export standards; save documentation templates";
 
   // Print: renders the same PDF the export produces and hands it to the
   // browser's print preview — one code path, no re-implemented plotting.
@@ -1113,7 +1151,7 @@ export function setupSheets2dPanel(): void {
     const state = sheetContentState(sheetId);
     void (async () => {
       if (state.placeholder && !(await confirmPlaceholderExport(state.label))) return null;
-      return exportSheetToPdf(sheetId);
+      return exportSheetToPdf(sheetId, getPrintSettings());
     })().then((bytes) => {
       if (!bytes) { uiAlert("Nothing to print."); return; }
       const blob = new Blob([bytes as unknown as BlobPart], { type: "application/pdf" });
@@ -1296,7 +1334,7 @@ export function setupSheets2dPanel(): void {
   const closeBtn = mkBtn("Close", () => toggleSheets2dPanel());
   closeBtn.dataset.act = "close";
 
-  header.append(title, viewPicker, fitSelect, addVpBtn, newSheetBtn, newPlaceholderBtn, defaultSetBtn, paperSizeSelect, paperOrientSelect, cadLayoutsBtn, sheetPropsBtn, delSheetBtn, delVpBtn, vpTypeSelect, editVpTypeBtn, newVpTypeBtn, dupVpTypeBtn, delVpTypeBtn, vpPropsBtn, activateBtn, rotationSelect, guideGridSelect, alignLeftBtn, alignTopBtn, distHBtn, distVBtn, addNoteBtn, delNoteBtn, sheetListSelect, sheetListBtn, cloudBtn, cloudDeltaBtn, cloudDelBtn, tbSelect, layoutSelect, tbBtn, newTbBtn, dupTbBtn, delTbBtn, logoBtn, logoRemoveBtn, qaBtn, exportBtn, pdfBtn, pdfAllBtn, printBtn, closeBtn);
+  header.append(title, viewPicker, fitSelect, addVpBtn, newSheetBtn, newPlaceholderBtn, defaultSetBtn, paperSizeSelect, paperOrientSelect, cadLayoutsBtn, sheetPropsBtn, delSheetBtn, delVpBtn, vpTypeSelect, editVpTypeBtn, newVpTypeBtn, dupVpTypeBtn, delVpTypeBtn, vpPropsBtn, activateBtn, rotationSelect, guideGridSelect, alignLeftBtn, alignTopBtn, distHBtn, distVBtn, addNoteBtn, delNoteBtn, sheetListSelect, sheetListBtn, cloudBtn, cloudDeltaBtn, cloudDelBtn, tbSelect, layoutSelect, tbBtn, newTbBtn, dupTbBtn, delTbBtn, logoBtn, logoRemoveBtn, qaBtn, exportBtn, pdfBtn, pdfAllBtn, printSetupBtn, exportCadBtn, standardsBtn, printBtn, closeBtn);
   if (logoInput) header.appendChild(logoInput);
 
   const body = document.createElement("div");

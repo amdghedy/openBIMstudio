@@ -20,6 +20,9 @@ import { ctx } from "../../core/context";
 import { fmtLength } from "../../core/units";
 import { GRID_BUBBLE_RADIUS_MM, resolveGridBubbles } from "../grid-bubbles/types";
 import { visibleMatchlines } from "../matchline/matchline-store";
+import { listScopeBoxes, scopeBoxesForView } from "../scope-box/scope-box";
+import { refPlanesStore } from "../ref-planes/ref-planes";
+import { planDatums } from "../datum/datum-2d";
 import { getElementTriangles, modelHasItemRanges } from "../clash/geometry";
 import { extractElementGeometry } from "../native-twin/geometry-extract";
 import {
@@ -646,6 +649,25 @@ export async function generatePlanView(
   const matchlines = visibleMatchlines(opts.viewId ?? null)
     .map((m) => ({ id: m.id, points: m.points, leftLabel: m.leftLabel, rightLabel: m.rightLabel }));
 
+  // Datum (Batch 8 Wave 3, audit 75): scope-box footprints whose
+  // elevation band intersects the view range, and reference-plane
+  // lines at the cut elevation. Annotation, like matchlines: they
+  // ride the plan so the workspace, Views panel, sheets, PDF and CAD
+  // all draw them, gated there by their VG categories. The band is
+  // the view range before the crop intersection, so an applied box
+  // still outlines the region it crops.
+  let datums: ReturnType<typeof planDatums> = [];
+  try {
+    datums = planDatums(listScopeBoxes(), refPlanesStore.listPlanes(), {
+      bandBottom: planes.depth,
+      bandTop: planes.top,
+      cutElevation,
+      appliedBoxIds: opts.viewId
+        ? scopeBoxesForView(opts.viewId).map((b) => b.id)
+        : [],
+    });
+  } catch { /* datum stores not booted: no datum, never a failed plan */ }
+
   return {
     level: { name: opts.levelName, elevation: opts.levelElevation },
     cutElevation,
@@ -654,6 +676,7 @@ export async function generatePlanView(
     texts,
     fills,
     matchlines,
+    datums,
     bounds: { minX, minZ, maxX, maxZ },
     generatedAt: Date.now(),
     truncated,

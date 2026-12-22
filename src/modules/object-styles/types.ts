@@ -120,6 +120,14 @@ export const SUBCATEGORIES: Record<string, SubcategoryDef[]> = {
     { id: "BreakLine", label: "Break Line" },
     { id: "NorthArrow", label: "North Arrow" },
   ],
+  ScopeBoxes: [
+    { id: "Line", label: "Scope Box Outline" },
+    { id: "Label", label: "Label" },
+  ],
+  ReferencePlanes: [
+    { id: "Line", label: "Reference Plane Line" },
+    { id: "Label", label: "Label" },
+  ],
 };
 
 export function subcategoriesOf(category: string): SubcategoryDef[] {
@@ -381,6 +389,12 @@ export const DEFAULT_OBJECT_STYLES: Record<
   set("DetailItems", { weight: 4, color: "#111827", patternId: "solid" });
   set("DetailItems.BreakLine", { weight: 5, color: "#111827", patternId: "solid" });
   set("DetailItems.NorthArrow", { weight: 5, color: "#111827", patternId: "solid" });
+  set("ScopeBoxes", { weight: 4, color: "#2563eb", patternId: "dash" });
+  set("ScopeBoxes.Line", { weight: 4, color: "#2563eb", patternId: "dash" });
+  set("ScopeBoxes.Label", { weight: 4, color: "#2563eb", patternId: "solid" });
+  set("ReferencePlanes", { weight: 3, color: "#0d9488", patternId: "dash" });
+  set("ReferencePlanes.Line", { weight: 3, color: "#0d9488", patternId: "dash" });
+  set("ReferencePlanes.Label", { weight: 3, color: "#0d9488", patternId: "solid" });
   return out;
 })();
 

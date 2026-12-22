@@ -43,6 +43,7 @@ import {
 import { objectStylesStore } from "../object-styles/store";
 import { fillPatternsForContext, FILL_PATTERN_NONE } from "../fill-patterns/types";
 import { fillPatternsStore } from "../fill-patterns/store";
+import { listWorksets } from "../worksets/worksets";
 import { promptLine, confirmDialog } from "../../features/form-modal";
 
 type Any = Record<string, any>;
@@ -70,7 +71,7 @@ let editingTemplateId: string | null = null;
 let draftVg: VisibilityGraphicsState = createDefaultVg();
 /** Include groups being edited (template-edit mode only). */
 let draftIncludes: ViewTemplateIncludes | null = null;
-let activeTab: "model" | "annotation" | "filters" | "linked" | "options" = "model";
+let activeTab: "model" | "annotation" | "filters" | "linked" | "worksets" | "options" = "model";
 /** Categories whose subcategory rows are expanded (Wave 2). */
 const expandedCategories = new Set<string>();
 
@@ -630,6 +631,44 @@ function renderLinkedTab(): string {
     </table>`;
 }
 
+/**
+ * Worksets tab (Batch 8 Wave 3, audit 75): per-view workset
+ * visibility. View-local like linked overrides — a template never
+ * carries it, so template-edit mode disables the tab with the reason.
+ * Unchecked hides the workset's elements in this view only (plan,
+ * section, elevation, workspace, sheets, PDF); elements in no
+ * workset are never hidden here.
+ */
+function renderWorksetsTab(): string {
+  const off = !!editingTemplateId;
+  const dis = off ? " disabled" : "";
+  const worksets = listWorksets();
+  const rows = worksets.map((ws) => {
+    const entry = draftVg.worksetVisibility?.[ws.id];
+    const visible = entry !== undefined ? entry : ws.defaultVisible;
+    return `<tr data-workset-id="${escapeHtml(ws.id)}">
+      <td><input class="vg-check" type="checkbox" data-wfield="visible" ${visible ? "checked" : ""}${dis} title="Show this workset in this view"/></td>
+      <td><b>${escapeHtml(ws.name)}</b><div class="vg-hint">${ws.elementIds.size} element(s)${ws.owner ? ` · owner ${escapeHtml(ws.owner)}` : ""}${entry === undefined ? " · following workset default" : " · set for this view"}</div></td>
+      <td>${ws.defaultVisible ? "Visible" : "Hidden"}</td>
+    </tr>`;
+  }).join("");
+  return `
+    <div class="vg-hint" style="margin-bottom:8px">${off
+      ? "Workset visibility is per view, not per template — open a view's VG to set it. "
+      : ""}
+      Per-workset visibility for this view. Hiding a workset hides its
+      elements here only; other views, sheets and the model are
+      untouched. Elements assigned to no workset always draw (subject
+      to category VG). Assign elements with Collaborate ▸ Worksets.</div>
+    <table class="vg-table">
+      <thead><tr>
+        <th style="width:28px">Vis</th><th>Workset</th>
+        <th style="width:110px">Workset default</th>
+      </tr></thead>
+      <tbody>${rows || `<tr><td colspan="3" style="color:${TOKENS.TextMutedBrush};padding:16px">No worksets yet. Initialise them from Collaborate ▸ Worksets ▸ Init, then assign elements there.</td></tr>`}</tbody>
+    </table>`;
+}
+
 function renderOptionsTab(): string {
   const detailOff = groupDisabled("detailLevel");
   const modelOff = groupDisabled("modelCategories");
@@ -719,6 +758,8 @@ function renderBody(): void {
     tabContent = renderFiltersTab();
   } else if (activeTab === "linked") {
     tabContent = renderLinkedTab();
+  } else if (activeTab === "worksets") {
+    tabContent = renderWorksetsTab();
   } else {
     tabContent = renderOptionsTab();
   }
@@ -765,6 +806,7 @@ function renderBody(): void {
       <button class="vg-tab ${activeTab === "annotation" ? "active" : ""}" data-tab="annotation">Annotation</button>
       <button class="vg-tab ${activeTab === "filters" ? "active" : ""}" data-tab="filters">Filters</button>
       <button class="vg-tab ${activeTab === "linked" ? "active" : ""}" data-tab="linked">Linked Models</button>
+      <button class="vg-tab ${activeTab === "worksets" ? "active" : ""}" data-tab="worksets">Worksets</button>
       <button class="vg-tab ${activeTab === "options" ? "active" : ""}" data-tab="options">Options</button>
     </div>
     <div class="vg-body">${tabContent}</div>
@@ -941,6 +983,22 @@ function wireEvents(dialog: HTMLElement): void {
     });
   });
 
+  dialog.querySelectorAll("tr[data-workset-id] [data-wfield]").forEach((el) => {
+    el.addEventListener("change", () => {
+      const tr = (el as HTMLElement).closest("tr[data-workset-id]") as HTMLElement | null;
+      if (!tr) return;
+      const id = tr.dataset.worksetId!;
+      const checked = (el as HTMLInputElement).checked;
+      draftVg.worksetVisibility = { ...(draftVg.worksetVisibility ?? {}) };
+      // Store only a deviation from the workset default, so a later
+      // default change still reaches views that never set this row.
+      const ws = listWorksets().find((w) => w.id === id);
+      if (ws && checked === ws.defaultVisible) delete draftVg.worksetVisibility[id];
+      else draftVg.worksetVisibility[id] = checked;
+      renderBody();
+    });
+  });
+
   dialog.querySelectorAll("[data-lact=override]").forEach((btn) => {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -990,12 +1048,14 @@ async function handleAction(act: string): Promise<void> {
       // their own commands, not by resetting category VG (Wave 4).
       const keepElement = draftVg.elementOverrides;
       const keepLinked = draftVg.linkedOverrides;
+      const keepWorksets = draftVg.worksetVisibility;
       draftVg = tmpl
         ? resolveTemplateVg(tmpl, createDefaultVg())
         : createDefaultVg();
       if (!editingTemplateId) {
         draftVg.elementOverrides = keepElement ?? {};
         draftVg.linkedOverrides = keepLinked ?? {};
+        draftVg.worksetVisibility = keepWorksets ?? {};
       }
       renderBody();
       notify("info", tmpl
@@ -1246,7 +1306,7 @@ function commitDraft(): boolean {
 export function openVgDialog(opts?: {
   viewId?: string | null;
   templateId?: string | null;
-  tab?: "model" | "annotation" | "filters" | "linked" | "options";
+  tab?: "model" | "annotation" | "filters" | "linked" | "worksets" | "options";
 }): void {
   ensureRoot();
   // The active view is the Views panel's selection or the Floor Plan
@@ -1274,6 +1334,7 @@ export function openVgDialog(opts?: {
     ? draftVg.appliedFilters : [];
   draftVg.elementOverrides = draftVg.elementOverrides ?? {};
   draftVg.linkedOverrides = draftVg.linkedOverrides ?? {};
+  draftVg.worksetVisibility = draftVg.worksetVisibility ?? {};
   activeTab = opts?.tab ?? "model";
   renderBody();
   root!.classList.add("is-open");

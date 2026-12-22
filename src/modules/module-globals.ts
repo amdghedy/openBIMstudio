@@ -82,7 +82,7 @@ import {
   initWorksets, createWorkset, listWorksets, getWorkset, renameWorkset,
   deleteWorkset, assignToWorkset, getWorksetForElement, borrowElement,
   releaseElement, canEdit, setVisibility, isVisible, getWorksetSummary,
-  resetWorksets, setCurrentUser,
+  resetWorksets, setCurrentUser, worksetElementKey,
 } from "../modules/worksets/worksets";
 
 // ── Crop Region + Section Box (interactive view crops) ───────────────────
@@ -355,6 +355,10 @@ void servicesReady("commandPalette").then((palette) => {
   rename: renameWorkset,
   delete: deleteWorkset,
   assign: assignToWorkset,
+  // Authored elements carry string ids; assignment keys them by the
+  // shared hash so per-view workset VG resolves the same element.
+  assignAuthored: (elementId: string, worksetId: string) =>
+    assignToWorkset(worksetElementKey(elementId), worksetId),
   borrow: (elId: number) => {
     const ok = borrowElement(elId);
     toast(ok ? `Borrowed element ${elId}` : `Cannot borrow element ${elId}`, ok ? "success" : "warn");

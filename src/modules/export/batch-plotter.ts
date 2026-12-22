@@ -5,11 +5,15 @@
  * 1. Automatic Cover Sheet & Drawing Register / Sheet Index
  * 2. Enterprise Watermark & Status Stamping (e.g. "FOR CONSTRUCTION", "ISSUED FOR REVIEW", "TENDER")
  * 3. Dynamic Titleblock Metadata (Project info, Sheet X of Y, Revisions table, Approvals)
- * 4. PDF Navigation & Document Outline (Interactive Bookmarks)
+ * 4. PDF bookmarks (one outline entry per sheet) in combined output,
+ *    or separate PDF per sheet in one ZIP; print-setup colour
+ *    conversion, fit/zoom and file-name tokens (Batch 8 Wave 1)
  */
 
 import { PDFDocument, PDFPage, PDFFont, rgb, degrees } from "pdf-lib";
-import type { SheetDef, SheetViewport } from "../projects/types";
+import type {
+  PrintSettingsDef, SheetDef, SheetViewport,
+} from "../projects/types";
 import {
   defaultSheetList, getSheet, getSheetSizeMm, getTitleblock,
   getViewportType, listSheets,
@@ -44,7 +48,16 @@ import {
 import {
   drawMissingViewport, drawNorthArrow, drawPlaceholderWatermark,
   drawRevisionTable, drawSheetAnnotations, drawTitleblockLogo,
+  sheetFileNameContext,
 } from "./sheet-pdf";
+import {
+  expandFileNamePattern, normalizePrintSettings, pdfFileName,
+  uniqueFileNames,
+} from "../sheets/print-setup";
+import {
+  addPdfBookmarks, applyPrintSettingsToPdf, downloadPdfBytes, downloadPdfZip,
+  type PdfBookmark,
+} from "./pdf-output";
 
 export type WatermarkStatus =
   | "FOR CONSTRUCTION"
@@ -78,6 +91,13 @@ export interface BatchPlotOptions {
   cadLayouts?: CadLayoutPlotInput[];
   /** A20: when true, publish only the CAD layouts (no BIM sheets). */
   cadLayoutsOnly?: boolean;
+  /**
+   * Print setup (Batch 8 Wave 1): output mode (combined bookmarked
+   * PDF vs separate PDF per sheet in one ZIP), colour conversion,
+   * fit-to-paper / zoom and the file-name token pattern. Absent =
+   * historic behaviour (combined, colour, true size).
+   */
+  printSettings?: PrintSettingsDef;
 }
 
 export interface SheetIndexEntry {
@@ -573,14 +593,15 @@ function drawCoverSheetAndIndex(
   }
 }
 
-/**
- * Generates an Enterprise Batch Plot Vector PDF
- */
-export async function generateBatchPlotPdf(options: BatchPlotOptions = {}): Promise<Uint8Array> {
-  const { doc, regular, bold, italic, boldItalic } = await createPdfDocument();
-  const plotText = createPlotTextRenderer(await loadPlotFont());
+type BatchFonts = Awaited<ReturnType<typeof createPdfDocument>>;
 
-  // Resolve target sheets
+interface ResolvedBatch {
+  sheets: SheetDef[];
+  cadLayouts: CadLayoutPlotInput[];
+  coverSheets: SheetDef[];
+}
+
+function resolveBatch(options: BatchPlotOptions): ResolvedBatch {
   let sheets: SheetDef[] = [];
   if (options.sheetIds !== undefined) {
     // An explicit selection is honoured exactly — including an empty one
@@ -596,7 +617,6 @@ export async function generateBatchPlotPdf(options: BatchPlotOptions = {}): Prom
     // with the shared PLACEHOLDER watermark and named on the cover.
     sheets = listSheets().filter((sh) => !sh.placeholder);
   }
-  // A20: CAD layouts of the current drawing publish as vector pages.
   const cadLayouts = options.cadLayouts ?? [];
   if (options.cadLayoutsOnly) sheets = [];
   if (sheets.length === 0 && cadLayouts.length === 0) {
@@ -625,141 +645,232 @@ export async function generateBatchPlotPdf(options: BatchPlotOptions = {}): Prom
       updatedAt: 0,
     };
   });
-  const coverSheets = [...sheets, ...cadCoverEntries];
+  return { sheets, cadLayouts, coverSheets: [...sheets, ...cadCoverEntries] };
+}
 
-  // Cover sheet & Table of contents
-  if (options.includeCoverSheet !== false && coverSheets.length > 0) {
-    drawCoverSheetAndIndex(doc, coverSheets, regular, bold, options, plotText);
+async function drawBatchSheetPage(
+  fonts: BatchFonts, plotText: PlotTextRenderer, options: BatchPlotOptions,
+  sheet: SheetDef, pageIndex: number, totalSheets: number,
+): Promise<{ w: number; h: number }> {
+  const { doc, regular, bold, italic, boldItalic } = fonts;
+  const sizeMm = getSheetSizeMm(sheet.size, sheet.orientation);
+  const pageW = sizeMm.w * MM_TO_PT;
+  const pageH = sizeMm.h * MM_TO_PT;
+  const page = doc.addPage([pageW, pageH]);
+  page.drawRectangle({ x: 0, y: 0, width: pageW, height: pageH, color: rgb(1, 1, 1) });
+  // Outer sheet border — the shared render-core border.
+  const renderLayout = sheetRenderLayout(sheet, getTitleblock(sheet.titleblockId));
+  const border = renderLayout.border;
+  page.drawRectangle({
+    x: border.x * MM_TO_PT,
+    y: border.y * MM_TO_PT,
+    width: border.width * MM_TO_PT,
+    height: border.height * MM_TO_PT,
+    borderWidth: 0.5,
+    borderColor: rgb(0.06, 0.09, 0.16),
+  });
+  const drawnScales: Array<number | undefined> = [];
+  for (const vp of sheet.viewports) {
+    drawnScales.push(await drawViewportOnPage(doc, page, sheet, vp, pageH, regular, bold, plotText, { italic, boldItalic }));
   }
+  // Sheet-level notes: the single-sheet PDF and SVG draw them; the
+  // issued batch set must too.
+  drawSheetAnnotations(page, sheet, regular, plotText, bold);
+  drawNorthArrow(page, sheet, sizeMm, bold, plotText);
+  await drawEnterpriseTitleblock(
+    page, doc, sheet, pageIndex, totalSheets, pageW, pageH,
+    regular, bold, options, plotText, drawnScales,
+  );
+  // Explicitly selected placeholder: same watermark as every surface.
+  drawPlaceholderWatermark(page, renderLayout, bold, plotText);
+  // Revision table above the enterprise block, shared rows/layout.
+  drawRevisionTable(page, sheet, regular, bold, plotText, {
+    titleblockRect: {
+      x: sizeMm.w - SHEET_BORDER_MARGIN_MM - 200,
+      y: sizeMm.h - SHEET_BORDER_MARGIN_MM - 46,
+      width: 200, height: 46,
+    },
+  });
+  if (options.watermarkText) {
+    drawWatermark(
+      page, options.watermarkText, pageW, pageH, bold, plotText,
+      options.watermarkColor || "red", options.watermarkOpacity ?? 0.12,
+    );
+  }
+  return sizeMm;
+}
 
+function drawBatchCadPage(
+  fonts: BatchFonts, plotText: PlotTextRenderer, options: BatchPlotOptions,
+  input: CadLayoutPlotInput,
+): { w: number; h: number } {
+  // One vector page per CAD layout at its own paper size. No
+  // enterprise titleblock/border: the layout's paper-space entities
+  // ARE its titleblock. The watermark still applies.
+  const { doc, regular, bold } = fonts;
+  const geom = collectCadLayoutGeometry(input);
+  const page = doc.addPage([geom.pageW, geom.pageH]);
+  page.drawRectangle({ x: 0, y: 0, width: geom.pageW, height: geom.pageH, color: rgb(1, 1, 1) });
+  drawCadLayoutOnPage(page, geom, regular, bold, plotText);
+  if (options.watermarkText) {
+    drawWatermark(
+      page, options.watermarkText, geom.pageW, geom.pageH, bold, plotText,
+      options.watermarkColor || "red", options.watermarkOpacity ?? 0.12,
+    );
+  }
+  return { w: geom.pageW / MM_TO_PT, h: geom.pageH / MM_TO_PT };
+}
+
+const COVER_MM = { w: 420, h: 297 };
+
+/**
+ * Generates the combined Enterprise Batch Plot Vector PDF: cover
+ * (optional), one page per sheet/CAD layout, a bookmark per page,
+ * print setup applied.
+ */
+export async function generateBatchPlotPdf(options: BatchPlotOptions = {}): Promise<Uint8Array> {
+  const fonts = await createPdfDocument();
+  const plotText = createPlotTextRenderer(await loadPlotFont());
+  const { sheets, cadLayouts, coverSheets } = resolveBatch(options);
+  const sizes: Array<{ w: number; h: number }> = [];
+  const bookmarks: PdfBookmark[] = [];
+
+  if (options.includeCoverSheet !== false && coverSheets.length > 0) {
+    drawCoverSheetAndIndex(fonts.doc, coverSheets, fonts.regular, fonts.bold, options, plotText);
+    sizes.push(COVER_MM);
+    bookmarks.push({ pageIndex: 0, title: "Cover - Drawing Register" });
+  }
   const totalSheets = sheets.length + cadLayouts.length;
-
-  // Render each sheet
   let pageIndex = 1;
   for (const sheet of sheets) {
-    const sizeMm = getSheetSizeMm(sheet.size, sheet.orientation);
-    const pageW = sizeMm.w * MM_TO_PT;
-    const pageH = sizeMm.h * MM_TO_PT;
-    const page = doc.addPage([pageW, pageH]);
-
-    // White page background
-    page.drawRectangle({ x: 0, y: 0, width: pageW, height: pageH, color: rgb(1, 1, 1) });
-
-    // Outer sheet border — the shared render-core border.
-    const renderLayout = sheetRenderLayout(sheet, getTitleblock(sheet.titleblockId));
-    const border = renderLayout.border;
-    page.drawRectangle({
-      x: border.x * MM_TO_PT,
-      y: border.y * MM_TO_PT,
-      width: border.width * MM_TO_PT,
-      height: border.height * MM_TO_PT,
-      borderWidth: 0.5,
-      borderColor: rgb(0.06, 0.09, 0.16),
+    bookmarks.push({
+      pageIndex: sizes.length, title: `${sheet.number} - ${sheet.name}`,
     });
-
-    // Viewports
-    const drawnScales: Array<number | undefined> = [];
-    for (const vp of sheet.viewports) {
-      drawnScales.push(await drawViewportOnPage(doc, page, sheet, vp, pageH, regular, bold, plotText, { italic, boldItalic }));
-    }
-
-    // Sheet-level notes (general notes outside viewports): the single-sheet
-    // PDF and the sheet SVG draw them; the issued batch set must too.
-    drawSheetAnnotations(page, sheet, regular, plotText, bold);
-
-    // Same truthful north arrow as the single-sheet PDF.
-    drawNorthArrow(page, sheet, sizeMm, bold, plotText);
-
-    // Titleblock with revisions and page count
-    await drawEnterpriseTitleblock(
-      page,
-      doc,
-      sheet,
-      pageIndex,
-      totalSheets,
-      pageW,
-      pageH,
-      regular,
-      bold,
-      options,
-      plotText,
-      drawnScales
-    );
-
-    // Explicitly selected placeholder: same watermark as every other
-    // surface, not just a status line in the enterprise block.
-    drawPlaceholderWatermark(page, renderLayout, bold, plotText);
-
-    // Revision table (Wave 3) above the enterprise block, same shared
-    // rows/layout as the single-sheet PDF and SVG.
-    drawRevisionTable(page, sheet, regular, bold, plotText, {
-      titleblockRect: {
-        x: sizeMm.w - SHEET_BORDER_MARGIN_MM - 200,
-        y: sizeMm.h - SHEET_BORDER_MARGIN_MM - 46,
-        width: 200, height: 46,
-      },
-    });
-
-    // Diagonal watermark stamp if specified
-    if (options.watermarkText) {
-      drawWatermark(
-        page,
-        options.watermarkText,
-        pageW,
-        pageH,
-        bold,
-        plotText,
-        options.watermarkColor || "red",
-        options.watermarkOpacity ?? 0.12
-      );
-    }
-
+    sizes.push(await drawBatchSheetPage(
+      fonts, plotText, options, sheet, pageIndex, totalSheets,
+    ));
     pageIndex++;
   }
-
-  // A20: one vector page per CAD layout, at the layout's own paper size.
-  // No enterprise titleblock and no plotter border: the layout's own
-  // paper-space entities ARE its titleblock and frame — drawing the
-  // plotter's would collide with them. The watermark still applies: it
-  // is a transmittal stamp, not sheet content.
   for (const input of cadLayouts) {
-    const geom = collectCadLayoutGeometry(input);
-    const page = doc.addPage([geom.pageW, geom.pageH]);
-    page.drawRectangle({ x: 0, y: 0, width: geom.pageW, height: geom.pageH, color: rgb(1, 1, 1) });
-    drawCadLayoutOnPage(page, geom, regular, bold, plotText);
-    if (options.watermarkText) {
-      drawWatermark(
-        page,
-        options.watermarkText,
-        geom.pageW,
-        geom.pageH,
-        bold,
-        plotText,
-        options.watermarkColor || "red",
-        options.watermarkOpacity ?? 0.12
-      );
-    }
+    bookmarks.push({
+      pageIndex: sizes.length, title: `${input.layout.name} - CAD layout`,
+    });
+    sizes.push(drawBatchCadPage(fonts, plotText, options, input));
     pageIndex++;
   }
-
-  return await doc.save();
+  addPdfBookmarks(fonts.doc, bookmarks);
+  if (options.printSettings) {
+    applyPrintSettingsToPdf(
+      fonts.doc, normalizePrintSettings(options.printSettings), sizes,
+    );
+  }
+  return await fonts.doc.save();
 }
 
 /**
- * Triggers batch PDF download in the browser
+ * Separate PDF per sheet (Batch 8 Wave 1): the cover (when included)
+ * as its own file, then one file per sheet/CAD layout, names from
+ * the print-setup token pattern, de-duplicated. "Sheet X of Y" in
+ * each titleblock still counts the whole set.
  */
-export async function downloadBatchPlotPdf(options: BatchPlotOptions = {}): Promise<void> {
-  const bytes = await generateBatchPlotPdf(options);
-  if (!bytes || bytes.length === 0) return;
+export async function generateBatchPlotSeparate(
+  options: BatchPlotOptions = {},
+): Promise<Array<{ name: string; data: Uint8Array }>> {
+  const settings = normalizePrintSettings(options.printSettings);
+  const { sheets, cadLayouts, coverSheets } = resolveBatch(options);
+  const totalSheets = sheets.length + cadLayouts.length;
+  const project = getProjectInfoContext();
+  const baseCtx = {
+    project: options.projectName || project.name || "",
+    projectNumber: options.projectNumber || project.projectNumber || "",
+    date: new Date().toISOString().slice(0, 10),
+  };
+  const jobs: Array<{
+    name: string;
+    render: (fonts: BatchFonts, plotText: PlotTextRenderer) =>
+      Promise<{ w: number; h: number }>;
+  }> = [];
+  if (options.includeCoverSheet !== false && coverSheets.length > 0) {
+    jobs.push({
+      name: pdfFileName(settings.fileNamePattern, {
+        ...baseCtx, sheetNumber: "Cover", sheetName: "Drawing Register",
+        revision: "",
+      }),
+      render: async (fonts, plotText) => {
+        drawCoverSheetAndIndex(fonts.doc, coverSheets, fonts.regular, fonts.bold, options, plotText);
+        return COVER_MM;
+      },
+    });
+  }
+  sheets.forEach((sheet, i) => {
+    jobs.push({
+      name: pdfFileName(settings.fileNamePattern, {
+        ...sheetFileNameContext(sheet, i + 1),
+        project: baseCtx.project || sheetFileNameContext(sheet).project,
+        projectNumber: baseCtx.projectNumber,
+      }),
+      render: (fonts, plotText) => drawBatchSheetPage(
+        fonts, plotText, options, sheet, i + 1, totalSheets,
+      ),
+    });
+  });
+  cadLayouts.forEach((input, i) => {
+    jobs.push({
+      name: pdfFileName(settings.fileNamePattern, {
+        ...baseCtx, sheetNumber: input.layout.name,
+        sheetName: "CAD layout", revision: "",
+        index: sheets.length + i + 1,
+      }),
+      render: async (fonts, plotText) =>
+        drawBatchCadPage(fonts, plotText, options, input),
+    });
+  });
+  const names = uniqueFileNames(jobs.map((j) => j.name));
+  const files: Array<{ name: string; data: Uint8Array }> = [];
+  for (let i = 0; i < jobs.length; i++) {
+    const fonts = await createPdfDocument();
+    const plotText = createPlotTextRenderer(await loadPlotFont());
+    const sizeMm = await jobs[i].render(fonts, plotText);
+    applyPrintSettingsToPdf(fonts.doc, settings, [sizeMm]);
+    files.push({ name: names[i], data: await fonts.doc.save() });
+  }
+  return files;
+}
 
-  const filename = options.outputFilename || `BIM_Drawing_Set_${new Date().toISOString().slice(0, 10)}.pdf`;
-  const blob = new Blob([bytes as unknown as BlobPart], { type: "application/pdf" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 8000);
+/**
+ * Download the batch plot: combined bookmarked PDF, or separate
+ * PDFs in one ZIP when the print setup says so. Returns what was
+ * delivered so the panel reports it truthfully.
+ */
+export async function downloadBatchPlotPdf(
+  options: BatchPlotOptions = {},
+): Promise<{ mode: "combined" | "separate"; files: string[] }> {
+  const settings = options.printSettings
+    ? normalizePrintSettings(options.printSettings) : null;
+  if (settings?.outputMode === "separate") {
+    const files = await generateBatchPlotSeparate(options);
+    const zipName = `${expandFileNamePattern(settings.fileNamePattern, {
+      sheetNumber: "Drawing Set",
+      sheetName: `${files.length} files`,
+      project: options.projectName || getProjectInfoContext().name || "",
+      date: new Date().toISOString().slice(0, 10),
+    })}.zip`;
+    downloadPdfZip(files, zipName);
+    return { mode: "separate", files: files.map((f) => f.name) };
+  }
+  const bytes = await generateBatchPlotPdf(options);
+  if (!bytes || bytes.length === 0) {
+    throw new Error("Batch plot produced no PDF.");
+  }
+  const filename = options.outputFilename
+    || (settings
+      ? pdfFileName(settings.fileNamePattern, {
+          sheetNumber: "Drawing Set",
+          sheetName: new Date().toISOString().slice(0, 10),
+          project: options.projectName || getProjectInfoContext().name || "",
+          date: new Date().toISOString().slice(0, 10),
+        })
+      : `BIM_Drawing_Set_${new Date().toISOString().slice(0, 10)}.pdf`);
+  downloadPdfBytes(bytes, filename);
+  return { mode: "combined", files: [filename] };
 }

@@ -4,6 +4,13 @@ import { APP_VERSION } from "../version";
 import * as store from "../modules/projects/store";
 import { createProject, openProject, deleteProjectById, getCurrentProject, onProjectChanged } from "../modules/projects/projects";
 import type { ProjectTemplate } from "../modules/projects/types";
+import {
+  listDocumentationTemplates,
+} from "../modules/standards/documentation-templates";
+import {
+  templateSummaryLine,
+  type DocumentationTemplate,
+} from "../modules/standards/transfer-standards";
 import { mountLanguageButton } from "../features/language-button";
 import { mountAccountButton } from "../features/cloud-account";
 import { clearRecentDrawings, getRecentDrawingBlob, listRecentDrawings, type RecentDrawing } from "../features/cad-recent";
@@ -169,17 +176,29 @@ overlay.addEventListener("drop", (event) => {
   void handOffLandingModels();
 });
 
-// Honest scope: choosing a template only stores this label on the project
-// (projects.ts createProject) — it seeds no views, sheets, schedules or
-// other content, and every choice starts from the same empty project.
-// The notes say so instead of implying a pre-built workspace.
+// Honest scope (Batch 8 Wave 4, audit 76): "Documentation" now seeds
+// the built-in documentation starter (levels, views, sheets,
+// titleblock, print set, browser scheme — no model geometry), and
+// templates the user saved from a project (Manage ▸ Doc Templates)
+// appear below it and seed their standards. The other focus labels
+// still only record the label; their notes say so.
 const TEMPLATE_LABELS: Record<ProjectTemplate, { label: string; note: string }> = {
-  blank: { label: "Blank BIM", note: "Label only — starts empty; nothing is pre-created" },
+  blank: { label: "Blank BIM", note: "Starts empty; nothing is pre-created" },
   coordination: { label: "Coordination", note: "Label only — records a coordination focus; no content is pre-created" },
   "mep-delivery": { label: "MEP Delivery", note: "Label only — records an MEP focus; no content is pre-created" },
-  documentation: { label: "Documentation", note: "Label only — records a documentation focus; no views, sheets or schedules are pre-created" },
+  documentation: { label: "Documentation starter", note: "Seeds levels, plan/section/elevation views, three sheets on the Standard A1 titleblock, a print set and a browser scheme. No model geometry." },
   construction: { label: "Construction", note: "Label only — records a construction focus; no content is pre-created" },
 };
+
+/** User documentation templates for the create row (built-in excluded:
+ *  it is the "Documentation starter" entry above). */
+function userDocumentationTemplates(): DocumentationTemplate[] {
+  try {
+    return listDocumentationTemplates().templates.filter((t) => !t.builtIn);
+  } catch {
+    return [];
+  }
+}
 
 const WORKSPACES = [
   ["coordination", "Coordination", "Federate models, align origins, detect clashes and manage BCF issues."],
@@ -1003,6 +1022,7 @@ function buildStatic() {
             <input id="obs-new-name" autocomplete="off" placeholder="Project name — e.g. HSR PK3 MEP Stations" aria-label="Project name" />
             <select id="obs-template" aria-label="Project template">
               ${Object.entries(TEMPLATE_LABELS).map(([id, t]) => `<option value="${id}">${esc(t.label)}</option>`).join("")}
+              ${userDocumentationTemplates().map((t) => `<option value="doctpl:${esc(t.id)}">Template: ${esc(t.name)}</option>`).join("")}
             </select>
             <button class="obs-btn obs-btn--primary" id="obs-create-project">Create project</button>
             <button class="obs-btn" id="obs-open-file" title="Open a .obsproj project file from your computer">Open file\u2026</button>
@@ -1109,6 +1129,14 @@ function buildStatic() {
   });
 
   const updateTemplateNote = () => {
+    if (template.value.startsWith("doctpl:")) {
+      const tpl = userDocumentationTemplates()
+        .find((t) => t.id === template.value.slice("doctpl:".length));
+      note.textContent = tpl
+        ? templateSummaryLine(tpl)
+        : "That template no longer exists — it will start empty.";
+      return;
+    }
     note.textContent = TEMPLATE_LABELS[template.value as ProjectTemplate]?.note ?? "";
   };
   template.addEventListener("change", updateTemplateNote);
@@ -1120,7 +1148,22 @@ function buildStatic() {
       nameInput.focus();
       return;
     }
-    void createProject(name, { template: template.value as ProjectTemplate });
+    // Documentation starter / saved template: pass the seed payload so
+    // the new project actually starts with its documentation (Batch 8
+    // Wave 4). Other choices remain focus labels only.
+    if (template.value === "documentation"
+      || template.value.startsWith("doctpl:")) {
+      const { templates } = listDocumentationTemplates();
+      const tpl = template.value === "documentation"
+        ? templates.find((t) => t.builtIn)
+        : templates.find((t) => t.id === template.value.slice("doctpl:".length));
+      void createProject(name, {
+        template: "documentation",
+        documentationTemplate: tpl,
+      });
+    } else {
+      void createProject(name, { template: template.value as ProjectTemplate });
+    }
     nameInput.value = "";
   };
   nameInput.addEventListener("keydown", (e) => {

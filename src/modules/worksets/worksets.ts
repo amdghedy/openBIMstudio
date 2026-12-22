@@ -116,6 +116,40 @@ export function assignToWorkset(elementId: number, worksetId: string): boolean {
   return true;
 }
 
+/**
+ * Numeric key for an authored (string) element id. The workset
+ * registry keys elements by number (express-id heritage); authored
+ * elements are assigned under this hash (the workset pack stamps
+ * them so), and per-view workset visibility resolves through the
+ * same hash so assignment and visibility agree.
+ */
+export function worksetElementKey(elementId: string): number {
+  let h = 0;
+  for (let i = 0; i < elementId.length; i++) {
+    h = (Math.imul(31, h) + elementId.charCodeAt(i)) | 0;
+  }
+  return Math.abs(h) || 1;
+}
+
+/**
+ * The workset an authored element belongs to, if any: registry
+ * assignment by hashed id first, then the `workset` name stamp the
+ * workset pack writes into element properties. Null = unassigned
+ * (per-view workset visibility never hides unassigned elements).
+ */
+export function worksetForAuthoredElement(
+  elementId: string,
+  properties?: Record<string, unknown> | null,
+): Workset | null {
+  const byAssignment = getWorksetForElement(worksetElementKey(elementId));
+  if (byAssignment) return byAssignment;
+  const stamp = properties?.workset;
+  if (typeof stamp === "string" && stamp) {
+    return listWorksets().find((w) => w.name === stamp || w.id === stamp) ?? null;
+  }
+  return null;
+}
+
 /** Get the workset for an element. */
 export function getWorksetForElement(elementId: number): Workset | undefined {
   const wsId = elementToWorkset.get(elementId);

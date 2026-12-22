@@ -447,6 +447,9 @@ async function writeProject(silent: boolean) {
       current.titleblocks = snap.titleblocks;
       current.viewportTypes = snap.viewportTypes;
       current.sheetLists = snap.sheetLists;
+      current.printSets = snap.printSets;
+      current.printSettings = snap.printSettings;
+      current.cadLayerMapping = snap.cadLayerMapping;
     } catch (e) { console.warn("[projects] sheet snapshot failed", e); }
 
     // Issued transmittals: the log is project data, not session data.
@@ -651,6 +654,14 @@ async function verifyLoadedModels(loadedIds: Set<string>): Promise<string[]> {
    ═════════════════════════════════════════════════════════════════════════ */
 export interface CreateProjectOptions {
   template?: ProjectTemplate;
+  /**
+   * Documentation template payload (Batch 8 Wave 4, audit 76): when
+   * present, the new project is seeded with its standards and,
+   * optionally, levels/views/sheets. Model geometry is never carried.
+   * The `template` label above remains the recorded focus; this is the
+   * content. Validated before anything is applied.
+   */
+  documentationTemplate?: import("../standards/transfer-standards").DocumentationTemplate;
   projectNumber?: string;
   client?: string;
   phase?: string;
@@ -742,7 +753,60 @@ export async function createProject(name: string, options: CreateProjectOptions 
       current.titleblocks = snap.titleblocks;
       current.viewportTypes = snap.viewportTypes;
       current.sheetLists = snap.sheetLists;
+      current.printSets = snap.printSets;
+      current.printSettings = snap.printSettings;
+      current.cadLayerMapping = snap.cadLayerMapping;
     } catch (e) { console.warn("[projects] documentation reset failed", e); }
+
+    // Documentation template seeding (Batch 8 Wave 4, audit 76): the
+    // template's standards (and its levels/views/sheets when carried)
+    // replace the seed state, then flush back into the document so the
+    // stored record is the seeded project, not the empty one. An
+    // invalid template seeds nothing and says so — never a silent
+    // half-seed.
+    if (options.documentationTemplate) {
+      try {
+        const core = await import("../standards/transfer-standards");
+        const validation = core.validateTemplate(options.documentationTemplate);
+        if (!validation.ok) {
+          toast("warn", `Documentation template was not applied: ${validation.error}. The project starts empty.`);
+        } else {
+          const tpl = validation.template;
+          loader?.set?.(`Seeding from template · ${tpl.name}`, 0.75);
+          if (tpl.levels?.length) {
+            setLevels(tpl.levels as unknown as ProjectDoc["levels"]);
+            current.levels = getLevels();
+            try {
+              const levelsMod: any = await import("../levels/levels");
+              levelsMod.levels.setActiveId(tpl.levels[0].id);
+            } catch { /* active level is a convenience */ }
+          }
+          const applyMod = await import("../standards/apply-standards");
+          const applied = applyMod.applyDocumentationTemplate(tpl);
+          const docMod = await import("../documentation/documentation-persistence");
+          current.documentation = docMod.serializeDocumentation();
+          const sheetsMod = await import("../sheets/sheets");
+          const snap = sheetsMod.getSheetsForSave();
+          current.sheets = snap.sheets;
+          current.titleblocks = snap.titleblocks;
+          current.viewportTypes = snap.viewportTypes;
+          current.sheetLists = snap.sheetLists;
+          current.printSets = snap.printSets;
+          current.printSettings = snap.printSettings;
+          current.cadLayerMapping = snap.cadLayerMapping;
+          const msMod = await import("./module-state");
+          current.moduleState = msMod.serializeModuleState();
+          if (applied.issues.length) {
+            console.warn("[projects] template seeding issues", applied.issues);
+            toast("warn",
+              `Template "${tpl.name}" seeded with ${applied.issues.length} issue(s): ${applied.issues[0]}`);
+          }
+        }
+      } catch (e) {
+        console.warn("[projects] documentation template seeding failed", e);
+        toast("warn", "Documentation template seeding failed — the project starts empty. See console.");
+      }
+    }
 
     loader?.set?.("Writing to storage…", 0.85);
     // Stored save checksum (P0-02 residual): a new project is verified
@@ -1183,7 +1247,7 @@ export async function openProject(id: string) {
     } catch { /* */ }
     try {
       const sheetsMod: any = await bounded("sheets", import("../sheets/sheets"));
-      sheetsMod.loadSheetsFromProject(doc.sheets, doc.titleblocks, doc.viewportTypes, doc.sheetLists);
+      sheetsMod.loadSheetsFromProject(doc.sheets, doc.titleblocks, doc.viewportTypes, doc.sheetLists, doc.printSets, doc.printSettings, doc.cadLayerMapping);
     } catch (e) { console.warn("[projects] sheet restore failed", e); }
     try {
       const tl: any = await bounded("transmittal log", import("../sheets/transmittal-log"));

@@ -22,6 +22,14 @@ export type ViewKind =
 
 export type Discipline = "ARC" | "STR" | "MEP" | "COORD";
 
+/**
+ * A view's discipline, or "" when unassigned (Batch 8 Wave 3): the
+ * Project Browser groups unassigned views under "Unassigned" rather
+ * than inventing a discipline for them. Full discipline semantics
+ * (structural-plan behaviour) remain Batch 1b.
+ */
+export type ViewDiscipline = Discipline | "";
+
 export interface PlanConfig {
   levelId: string;
   levelElevation: number;
@@ -56,7 +64,7 @@ export interface ViewDef {
   kind: ViewKind;
   name: string;
   scale: number;
-  discipline: Discipline;
+  discipline: ViewDiscipline;
   templateId?: string;
   /**
    * Dependent view (Batch 2 Wave 3): the primary view this view depends

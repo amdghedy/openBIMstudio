@@ -220,7 +220,13 @@ export function buildAnnotationLayer(
   const restyleFrom = (target: SceneEntity[], start: number, cat: string): void => {
     if (target.length <= start) return;
     const slice = target.splice(start);
-    target.push(...applyAnnotationCategoryGraphics(slice, vg, cat, viewScale));
+    // Stamp the annotation category (Batch 8 Wave 2): the slice is
+    // built per category, so its ink knows its category — CAD export
+    // layers dimensions/tags/notes by category instead of one
+    // annotation band. Entities that already carry a category keep it.
+    const stamped = slice.map((e): SceneEntity =>
+      "category" in e && !e.category ? { ...e, category: cat } : e);
+    target.push(...applyAnnotationCategoryGraphics(stamped, vg, cat, viewScale));
   };
 
   // Datum context for dimension/tag references: grids and levels live in
@@ -504,7 +510,10 @@ export function buildAnnotationLayer(
         { levels: getLevels(), hiddenKeys: hiddenKeySet(displayedView) },
       );
       planCount += planEntities.length;
-      for (const e of applyAnnotationCategoryGraphics(planEntities, vg, kindCategory[kind], viewScale)) {
+      const stampedPlan = planEntities.map((e): SceneEntity =>
+        "category" in e && !e.category
+          ? { ...e, category: kindCategory[kind] } : e);
+      for (const e of applyAnnotationCategoryGraphics(stampedPlan, vg, kindCategory[kind], viewScale)) {
         entities.push(e);
       }
     }
