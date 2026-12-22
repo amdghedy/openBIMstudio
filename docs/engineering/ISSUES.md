@@ -458,3 +458,18 @@ Evidence-based audit of main against each issue's acceptance criteria
 Run `bash docs/engineering/sync-issues.sh` (needs `GH_TOKEN` or `/tmp/gh.token`)
 to create all 18 issues from the bodies below, close the satisfied ones with
 evidence comments, and drop progress comments on the partial ones. Idempotent.
+
+---
+
+## Wall path — known gaps (2026-12-22)
+
+Rows for what the wall opening work of 2026-12-21/22 did not close. Each is a real
+gap with a measurement or a code path behind it, written down rather than chased.
+
+| Id | Gap | Evidence | State |
+|----|-----|----------|-------|
+| W-01 | A curved wall's opening is proven as a hole in the wall, not as a door: the door/window leaf and how the opening reads in a section through a curved wall are unchecked. | `curved-wall-openings` proves the span and the volume of the hole; no leaf or section evidence exists. | ⬜ open |
+| W-02 | A curved layer's emitted ring is chordal, so its volume runs about 0.05% high against the exact sector (5.7262 m3 against 5.7236 m3 for the 8 m / 1.2 m sagitta test wall). | Shape probe on the local build, 2026-12-22. | ⬜ open — cosmetic at this tessellation, but it is an approximation and should be labelled as one wherever volumes are compared to the mesh. |
+| W-03 | A wall with no layer string that also carries sweeps still cuts by Boolean: the by-construction path in `buildWallWithOpenings` skips swept walls so the reveals can be cut into the slab. | `hasSweeps` guard in `buildWallWithOpenings`; not measured since the plain-wall restoration. | ⬜ open |
+| W-04 | Overlapping openings on a swept, non-compound wall are unmeasured. | The overlap fix covers compound walls (per-layer) and plain straight walls; the swept branch was never probed. | ⬜ open |
+| W-05 | The takeoff places a hosted opening at the wall's midpoint when it has no `offsetAlongHost`, which is the same default the authoring path uses, so an unplaced pair reads as overlapping and is unioned. | `authoredRows` in `src/modules/cost/quantities.ts`. | ⬜ open — correct for the default, wrong if a project ever stores placement another way. |
