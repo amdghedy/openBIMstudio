@@ -26,6 +26,7 @@
     "test:trace-band": "node tests/trace-band.test.cjs",
     "test:sketch": "node tests/sketch-command.test.cjs",
     "test:dim-text-edit": "node tests/dim-text-edit.test.cjs",
+    "test:dim-text-placement": "node tests/dim-text-placement.test.cjs",
     "test:measure-geom": "node tests/measure-geom-setvar.test.cjs",
     "test:xref-bind": "node tests/xref-bind-base-rename.test.cjs",
     "test:layer-props": "node tests/layer-props-commands.test.cjs",
