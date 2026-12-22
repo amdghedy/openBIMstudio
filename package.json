@@ -23,6 +23,7 @@
     "test:autosave-policy": "node tests/autosave-policy.test.cjs",
     "test:import-ifczip-door": "node tests/import-ifczip-door.test.cjs",
     "test:trace-band": "node tests/trace-band.test.cjs",
+    "test:sketch": "node tests/sketch-command.test.cjs",
     "test:opening-view": "node tests/opening-view-follows-file.test.cjs",
     "test:opening-frame": "node tests/opening-frame-contains-drawing.test.cjs",
     "test:restore-watchdog": "node tests/project-restore-never-hangs.test.cjs",
