@@ -73,13 +73,15 @@ function groupSegment(chunk, label) {
  * modelGroupButton() -> { kind: "button", label: "Model Group" }
  * bimObjectStudioButton() is a library launcher, not a draw tool: recorded
  * separately, skipped in the order.
+ * arcWallButton() -> { kind: "button", label: "Arc Wall" }
  */
 function parseEntries(seg) {
   const entries = [];
-  const re = /toolBtn\("([^"]+)", "([^"]+)", "([^"]+)"(?:, "([^"]*)")?\)|m2Btn\("([^"]+)", "([^"]+)", "([^"]+)"(?:, "([^"]*)")?(?:, "([^"]*)")?\)|modelGroupButton\(\)|bimObjectStudioButton\(\)/g;
+  const re = /toolBtn\("([^"]+)", "([^"]+)", "([^"]+)"(?:, "([^"]*)")?\)|m2Btn\("([^"]+)", "([^"]+)", "([^"]+)"(?:, "([^"]*)")?(?:, "([^"]*)")?\)|modelGroupButton\(\)|bimObjectStudioButton\(\)|arcWallButton\(\)/g;
   let m;
   while ((m = re.exec(seg)) !== null) {
     if (m[0] === "modelGroupButton()") entries.push({ kind: "button", label: "Model Group" });
+    else if (m[0] === "arcWallButton()") entries.push({ kind: "button", label: "Arc Wall" });
     else if (m[0] === "bimObjectStudioButton()") entries.push({ kind: "studio" });
     else if (m[1] !== undefined) entries.push({ kind: "tool", tool: m[3], label: m[2], kbd: m[4] || "" });
     else entries.push({ kind: "m2", tool: m[7], label: m[6], kbd: m[8] || "", shape: m[9] || "straight" });
@@ -100,7 +102,7 @@ const normModel = (entries) => entries.map((e) => {
 
 /* ── 3. Model self-consistency ────────────────────────────────────────── */
 t("Build model is the Revit order (Wall..Stair, then Room/Model Line/Model Group)", () => {
-  assert.deepStrictEqual(BUILD.map((e) => e.label), ["Wall", "Door", "Window", "Comp", "Column",
+  assert.deepStrictEqual(BUILD.map((e) => e.label), ["Wall", "Arc Wall", "Door", "Window", "Comp", "Column",
     "Roof", "Ceiling", "Floor", "Curtain Wall", "Railing", "Ramp", "Stair",
     "Room", "Model Line", "Model Group"]);
 });
@@ -119,6 +121,7 @@ t("every deviation in the model carries its reason", () => {
   assert.ok(model.G6_DEVIATIONS.some((d) => d.includes("Beam System")), "Beam System deviation missing");
   assert.ok(model.G6_DEVIATIONS.some((d) => d.includes("Model Text")), "Model Text deviation missing");
   assert.ok(model.G6_DEVIATIONS.some((d) => d.includes("Area")), "Area deviation missing");
+  assert.ok(model.G6_DEVIATIONS.some((d) => d.includes("Arc Wall")), "Arc Wall deviation missing");
 });
 
 /* ── 4. Architecture Build group matches the model ───────────────────── */
