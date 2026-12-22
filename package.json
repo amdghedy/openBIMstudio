@@ -700,7 +700,8 @@
     "test:project-team": "tsx tests/project-team.test.ts",
     "test:module-load-failure": "node tests/module-load-failure.test.cjs",
     "test:compound-layer-extents": "npx tsx tests/compound-layer-extents.test.ts",
-    "test:wall-opening-overlap": "npx tsx tests/wall-opening-overlap.test.ts"
+    "test:wall-opening-overlap": "npx tsx tests/wall-opening-overlap.test.ts",
+    "test:curved-wall-openings": "npx tsx tests/curved-wall-openings.test.ts"
   },
   "dependencies": {
     "@emotion/react": "^11.11.4",

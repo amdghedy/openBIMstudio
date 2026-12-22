@@ -149,6 +149,9 @@ import { fmtLength, units } from "../core/units";
 import { scheduleAutoSolve } from "./constraint-solver";
 import { notifyModuleStateChanged, registerModuleState } from "../modules/projects/module-state";
 import { straightWallPieces } from "../modules/wall-openings/straight-wall-pieces";
+import { curvedWallPieces } from "../modules/wall-openings/curved-wall-pieces";
+import { arcWallCentreline } from "../modules/drawings/arc-wall-plan";
+import { parseWallLayers } from "../modules/bim-gaps/m2-geometry";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Types
@@ -1709,6 +1712,104 @@ function subtractOpeningWithPostcondition(
  * Cut door/window openings through a wall mesh or compound Group (all layers).
  * Preserves BIM authoring software-like behaviour: openings pierce every compound layer.
  */
+/**
+ * A curved wall's layers with their openings cut by construction.
+ *
+ * Each layer is an annular sector band; the openings are cut out of it exactly, by the
+ * radial and horizontal planes that bound them, instead of by a Boolean on a tessellated
+ * band. Returns null when the arc cannot be resolved or the layer set is unusable, so the
+ * caller keeps its Boolean path rather than drawing a wall with no hole.
+ */
+function curvedLayerMeshes(
+  el: AuthoredElement,
+  p: AuthoredElement["params"],
+  openings: WallOpening[],
+  T: number,
+  H: number,
+  arcH: number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+): THREE.Mesh[] | null {
+  const arc = arcWallCentreline(ax, az, bx, bz, arcH);
+  if (!arc) return null;
+  const layerStr = String((el.properties as { layers?: string } | undefined)?.layers ?? "");
+  const layers = layerStr ? parseWallLayers(layerStr, T) : [{ name: "Core", thickness: T, color: "#d9d4c7" }];
+  const elevation = Number(p.elevation ?? 0);
+  const out: THREE.Mesh[] = [];
+  let off = -T / 2;
+  for (const layer of layers) {
+    const t = Number(layer.thickness);
+    if (!(t > 1e-6)) continue;
+    const rA = arc.r + arc.sign * off;
+    const rB = arc.r + arc.sign * (off + t);
+    off += t;
+    const pieces = curvedWallPieces(
+      {
+        cx: arc.cx, cz: arc.cz,
+        radius: (rA + rB) / 2,
+        arcRadius: arc.r,
+        a0: arc.a0, sweep: arc.sweep,
+        thickness: t, height: H, elevation,
+      },
+      openings.map((o) => ({ offset: o.offset, width: o.width, sill: o.sill, height: o.height })),
+    );
+    if (!pieces) return null;
+    const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(layer.color || el.color || COLORS.wall) });
+    for (const pc of pieces) {
+      const mesh = new THREE.Mesh(curvedPrismGeometry(pc.ring, pc.y0, pc.y1), mat);
+      mesh.userData.elementId = el.id;
+      mesh.userData.baseColor = layer.color || el.color || COLORS.wall;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      out.push(mesh);
+    }
+  }
+  return out.length ? out : null;
+}
+
+/**
+ * A closed prism from a plan ring between two heights: top and bottom caps, the outer
+ * and inner surfaces, and the two radial end faces. Winding is outward throughout - a
+ * Lambert material is front-side only, so a reversed face would be an invisible wall.
+ */
+function curvedPrismGeometry(ring: Array<[number, number]>, y0: number, y1: number): THREE.BufferGeometry {
+  const n = Math.floor(ring.length / 2) - 1; // segments along the arc
+  const outer = (k: number) => ring[k];
+  const inner = (k: number) => ring[ring.length - 1 - k];
+  const pos: number[] = [];
+  const tri = (a: [number, number, number], b: [number, number, number], c: [number, number, number]) => {
+    pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+  };
+  const P = (pt: [number, number], y: number): [number, number, number] => [pt[0], y, pt[1]];
+  for (let k = 0; k < n; k++) {
+    const o0 = outer(k), o1 = outer(k + 1), i0 = inner(k), i1 = inner(k + 1);
+    // top (+y)
+    tri(P(o0, y1), P(i1, y1), P(o1, y1));
+    tri(P(o0, y1), P(i0, y1), P(i1, y1));
+    // bottom (-y)
+    tri(P(o0, y0), P(o1, y0), P(i1, y0));
+    tri(P(o0, y0), P(i1, y0), P(i0, y0));
+    // outer surface
+    tri(P(o0, y0), P(o0, y1), P(o1, y1));
+    tri(P(o0, y0), P(o1, y1), P(o1, y0));
+    // inner surface
+    tri(P(i0, y0), P(i1, y1), P(i0, y1));
+    tri(P(i0, y0), P(i1, y0), P(i1, y1));
+  }
+  // radial end faces
+  const o0 = outer(0), i0 = inner(0), oN = outer(n), iN = inner(n);
+  tri(P(o0, y0), P(i0, y1), P(o0, y1));
+  tri(P(o0, y0), P(i0, y0), P(i0, y1));
+  tri(P(oN, y0), P(oN, y1), P(iN, y1));
+  tri(P(oN, y0), P(iN, y1), P(iN, y0));
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function cutOpeningsInWallObject(
   root: THREE.Object3D,
   el: AuthoredElement,
@@ -1731,6 +1832,23 @@ function cutOpeningsInWallObject(
     if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
   });
   if (!meshes.length) return root;
+
+  // A curved wall's layer is an annular sector, and its openings are bounded by two
+  // radial planes (through the arc centre, at the angles the opening's arc-length span
+  // maps to) and two horizontal planes. Every one of those cuts is exact, so the layer
+  // is emitted as the free prisms of that grid and no Boolean runs. The Boolean this
+  // replaces left a solid fragment standing in the middle of two overlapping doors on
+  // the served build (index-CGoziVRX.js: 681 ms, a 43,566-vertex mesh for one wall).
+  const arcH = Number((p as any).arcHeight ?? 0);
+  if (Math.abs(arcH) > 0.05 && L > 0.5) {
+    const curved = curvedLayerMeshes(el, p, openings, T, Number(p.height) || 3, arcH, ax, az, bx, bz);
+    if (curved) {
+      for (const m of meshes) if (m.parent) m.parent.remove(m);
+      for (const m of curved) root.add(m);
+      root.userData.elementId = el.id;
+      return root;
+    }
+  }
 
   // Hole box for one opening in world space: width along the wall, height up, thickness through it.
   const holeFor = (op: WallOpening): THREE.Mesh => {
