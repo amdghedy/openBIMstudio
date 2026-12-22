@@ -240,6 +240,7 @@ type Tool =
   | "mangleline"
   | "manglearc"
   | "manglecircle"
+  | "xclip"
   | "id"
   | "dim"
   | "dimlinear"
@@ -671,6 +672,7 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "MINSERT", aliases: [], description: "MINSERT <block> [rows] [columns] [row spacing] [column spacing]: insert a block as a rectangular array" },
   { name: "BASE", aliases: [], description: "BASE [x,y]: read or set the drawing's insertion base point ($INSBASE)" },
   { name: "RENAME", aliases: ["REN"], description: "RENAME <old> <new> | RENAME LAYER|BLOCK <old> <new>: rename a layer or a block" },
+  { name: "XCLIP", aliases: [], description: "XCLIP <name> [ON|OFF|DELETE] | XCLIP <name> <x1,y1> <x2,y2>: clip an attached reference to a rectangle" },
 ];
 
 const BG: Record<string, string> = {
@@ -2734,6 +2736,24 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     dimIdsAtOpen: Set<string>;
   } | null = null;
   const xrefManager = new AcadAdv.XrefManager();
+  /**
+   * XCLIP boundaries, keyed by the reference's layer prefix. A boundary is a
+   * rectangle in world coordinates plus whether it is switched on; the paint
+   * path clips that reference's entities to it. An empty map is the normal
+   * case and costs one length check per painted entity.
+   */
+  const xclipBounds = new Map<string, { minX: number; minY: number; maxX: number; maxY: number; on: boolean }>();
+  /** The reference waiting for its two boundary picks. */
+  let xclipPickFor: (typeof xrefs)[number] | null = null;
+  /** The boundary that applies to a layer, or null. */
+  function xclipFor(layer: string): { minX: number; minY: number; maxX: number; maxY: number; on: boolean } | null {
+    if (!xclipBounds.size) return null;
+    for (const [prefix, clip] of xclipBounds) {
+      if (!clip.on) continue;
+      if (layer.startsWith(prefix)) return clip;
+    }
+    return null;
+  }
   const dynBlocks = new AcadAdv.DynBlockStore();
   /** Dynamic-block parameter sets, authored in the editor (A9). Loaded from localStorage at startup; see saveDynParamSet. */
   const dynParamStore = new Dyn9.DynParamStore();
@@ -4269,7 +4289,21 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       c.setLineDash(dashFor(e, v));
       c.lineWidth = lwtOn && !(e.type === "LWPOLYLINE" && e.hatch) ? Math.max(hairlinePx(), lineweightPxFor(e)) : lwtOn ? lw : hairlinePx();
       c.globalAlpha = alphaOf(e);
-      drawEntity(c, e, v);
+      // XCLIP: a clipped reference draws only what falls inside its boundary.
+      // The boundary is in world coordinates, so it is clipped in screen space
+      // before the entity is drawn, the way a raster's own clip is.
+      const clip = xclipFor(String(e.layer ?? ""));
+      if (clip) {
+        c.save();
+        c.beginPath();
+        const ca = M.worldToScreen(v, clip.minX, clip.minY), cb = M.worldToScreen(v, clip.maxX, clip.maxY);
+        c.rect(Math.min(ca.x, cb.x), Math.min(ca.y, cb.y), Math.abs(cb.x - ca.x), Math.abs(cb.y - ca.y));
+        c.clip();
+        drawEntity(c, e, v);
+        c.restore();
+      } else {
+        drawEntity(c, e, v);
+      }
       c.globalAlpha = 1;
     };
     if (ix) {
@@ -12130,6 +12164,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         return n === 0 ? "Specify start point:" : "Specify next point or [Close/Undo]:";
       case "dist":
         return n === 0 ? "Specify first point:" : "Specify second point:";
+      case "xclip":
+        return pts.length === 0 ? "Specify first corner of the boundary:" : "Specify opposite corner of the boundary:";
       case "mradius":
         return "Select an arc, circle or polyline arc to measure:";
       case "marea":
@@ -13035,6 +13071,25 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           };
           pts = [];
           openMviewDialog(rect);
+        }
+        break;
+      }
+      case "xclip": {
+        pts.push(p);
+        if (pts.length === 2) {
+          const rec = xclipPickFor;
+          xclipPickFor = null;
+          if (rec) {
+            const a = pts[0], b = pts[1];
+            if (Math.abs(b.x - a.x) > 1e-9 && Math.abs(b.y - a.y) > 1e-9) {
+              xclipBounds.set(rec.layerPrefix, { minX: Math.min(a.x, b.x), minY: Math.min(a.y, b.y), maxX: Math.max(a.x, b.x), maxY: Math.max(a.y, b.y), on: true });
+              logCmd(`XCLIP: "${rec.name}" clipped to ${fmt(Math.abs(b.x - a.x))} x ${fmt(Math.abs(b.y - a.y))}.`);
+              markDirty();
+            } else logCmd("XCLIP: the two corners must not be on the same vertical or horizontal line.");
+          }
+          pts = [];
+          setTool("select");
+          draw();
         }
         break;
       }
@@ -18494,6 +18549,52 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       draw();
       markDirty();
       logCmd(`XBIND: ${boundLayers} layer(s) and ${boundEntities} object(s) are now local.`);
+      return;
+    }
+    if (cmd === "XCLIP") {
+      if (!doc) { logCmd("XCLIP: open a drawing first."); return; }
+      if (!xrefs.length) { logCmd("XCLIP: this drawing has no attached references (XREF attaches one)."); return; }
+      const words = parts.slice(1).map((w) => w.trim()).filter(Boolean);
+      const name = words[0] || "";
+      if (!name) {
+        const lines = xrefs.map((x) => {
+          const clip = xclipBounds.get(x.layerPrefix);
+          return `${x.name}: ${clip ? (clip.on ? "clipped" : "clipped, switched off") : "no boundary"}`;
+        });
+        logCmd(`XCLIP: ${lines.join("; ")}. XCLIP <name> <x1,y1> <x2,y2> sets a rectangle, XCLIP <name> ON|OFF|DELETE.`);
+        return;
+      }
+      const rec = xrefs.find((x) => x.name.toLowerCase() === name.toLowerCase());
+      if (!rec) { logCmd(`XCLIP: there is no attached reference "${name}".`); return; }
+      const what = (words[1] || "").toUpperCase();
+      if (what === "OFF" || what === "ON") {
+        const clip = xclipBounds.get(rec.layerPrefix);
+        if (!clip) { logCmd(`XCLIP: "${rec.name}" has no boundary yet. XCLIP ${rec.name} <x1,y1> <x2,y2>`); return; }
+        clip.on = what === "ON";
+        draw();
+        logCmd(`XCLIP: "${rec.name}" clipping ${clip.on ? "on" : "off"} — the boundary is ${fmt(clip.maxX - clip.minX)} x ${fmt(clip.maxY - clip.minY)}.`);
+        return;
+      }
+      if (what === "DELETE" || what === "D") {
+        const had = xclipBounds.delete(rec.layerPrefix);
+        draw();
+        logCmd(had ? `XCLIP: removed the boundary from "${rec.name}" — it draws whole again.` : `XCLIP: "${rec.name}" had no boundary.`);
+        return;
+      }
+      const p1 = parseXy(words[1] || "");
+      const p2 = parseXy(words[2] || "");
+      if (!p1 || !p2) {
+        // No corners on the line: the next two picks are the boundary.
+        xclipPickFor = rec;
+        setTool("xclip");
+        logCmd(`XCLIP: "${rec.name}" — specify the first corner of the boundary:`, true);
+        return;
+      }
+      if (Math.abs(p2.x - p1.x) < 1e-9 || Math.abs(p2.y - p1.y) < 1e-9) { logCmd("XCLIP: the two corners must not be on the same vertical or horizontal line."); return; }
+      xclipBounds.set(rec.layerPrefix, { minX: Math.min(p1.x, p2.x), minY: Math.min(p1.y, p2.y), maxX: Math.max(p1.x, p2.x), maxY: Math.max(p1.y, p2.y), on: true });
+      draw();
+      markDirty();
+      logCmd(`XCLIP: "${rec.name}" clipped to ${fmt(Math.abs(p2.x - p1.x))} x ${fmt(Math.abs(p2.y - p1.y))}. XCLIP ${rec.name} OFF shows it whole again.`);
       return;
     }
     if (cmd === "MEASUREGEOM" || cmd === "MEA") { measureGeomCmd(parts.slice(1)); return; }
