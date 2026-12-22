@@ -1229,7 +1229,6 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
   // Phase 4c: recorded constraints ride along as XRECORDs in a named dictionary (absent when there are none).
   const stored = (doc.constraints ?? []).filter((c) => Array.isArray(c.refs) && c.refs.length > 0);
   const consDictHandle = stored.length ? nextHandle() : "";
-  const imageDictHandle = doc.entities.some((e) => e.type === "IMAGE") ? nextHandle() : "";
   const consHandles = stored.map(() => nextHandle());
   const paperRecords = layouts.slice(1).map((_, k) => ({
     name: `*Paper_Space${k + 1}`,
@@ -1426,6 +1425,14 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
   // its block-based sheets (see the A19 follow-up in the test suite).
   s += pair(0, "SECTION");
   s += pair(2, "OBJECTS");
+  // The image dictionary is written when an IMAGE was written anywhere: model
+  // space, a sheet, or a block body. This drawing's legend pictures live in a
+  // block, and reserving the handle from doc.entities alone left the
+  // dictionary with an empty group 5 - and a DXF with an empty handle is not a
+  // valid file: ezdxf rejects it ("Invalid handle") and the native reader
+  // gives up on the whole drawing, so a QSAVE of this drawing could not be
+  // reopened (#1013). Reserve it here, once every entity has been written.
+  const imageDictHandle = imageDefsOut.size ? nextHandle() : "";
   // Named-objects dictionary (root) + the ACAD_LAYOUT dictionary listing
   // every layout by name -> handle, exactly as ezdxf writes them.
   s += pair(0, "DICTIONARY") + pair(5, rootDictHandle) + pair(330, "0") + pair(100, "AcDbDictionary") + pair(281, 1);

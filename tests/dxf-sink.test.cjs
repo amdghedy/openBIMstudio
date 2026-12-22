@@ -70,6 +70,39 @@ t("writeDxf returns nothing when a sink takes the text", () => {
   assert.strictEqual(got.join(""), text);
 });
 
+// #1013: a drawing whose only IMAGE lives inside a block wrote its image
+// dictionary with an EMPTY handle, and a DXF with an empty handle is not a
+// valid file - ezdxf refuses the whole drawing ("Invalid handle") and the
+// native reader gives up on it. The handle used to be reserved from
+// doc.entities alone, so an image that only exists in a block body never got
+// one.
+t("an image inside a block still gets a real image-dictionary handle", () => {
+  const withImage = {
+    units: "mm",
+    layers: [{ name: "0", color: 7 }],
+    blocks: {
+      LEGEND: {
+        name: "LEGEND",
+        base: { x: 0, y: 0 },
+        attdefs: [],
+        entities: [
+          { type: "IMAGE", layer: "0", file: "legend.png", position: { x: 0, y: 0 }, pixelSize: { w: 64, h: 64 }, u: { x: 1, y: 0 }, v: { x: 0, y: 1 } },
+        ],
+      },
+    },
+    entities: [{ type: "LINE", layer: "0", start: { x: 0, y: 0 }, end: { x: 10, y: 0 } }],
+  };
+  const out = writeDxf(withImage);
+  const lines = out.split("\n");
+  const emptyHandles = [];
+  for (let i = 0; i + 1 < lines.length; i += 2) {
+    if (lines[i].trim() === "5" && lines[i + 1].trim() === "") emptyHandles.push(lines[i - 2] + "/" + lines[i - 1]);
+  }
+  assert.deepStrictEqual(emptyHandles, [], "no group 5 may be empty");
+  assert.ok(out.includes("ACAD_IMAGE_DICT"), "the image dictionary is written");
+  assert.ok(/0\nIMAGEDEF\n5\n[0-9A-F]+\n/.test(out), "the IMAGEDEF carries a handle");
+});
+
 (async () => {
   const blob = writeDxfBlob(doc, {});
   const bytes = Buffer.from(await blob.arrayBuffer());
