@@ -54,7 +54,7 @@ export interface CadStyleApi {
 
 /* ───────────────────── current properties for new objects ───────────────────── */
 
-export interface CurrentProps { lineType?: string; lineweight?: number; color?: number; textStyle: TextStyle }
+export interface CurrentProps { lineType?: string; lineweight?: number; color?: number; ltScale?: number; textStyle: TextStyle }
 
 const STYLE_KEY = "obs.cad.textStyles";
 const CUR_KEY = "obs.cad.currentTextStyle";
@@ -89,14 +89,17 @@ function setCurrentTextStyle(st: TextStyle): void { current.textStyle = st; writ
 /** Properties a newly drawn object should carry (only the non-default ones). */
 export function setCurrentColor(aci: number | undefined): void { current.color = aci; }
 export function setCurrentLineType(name: string | undefined): void { current.lineType = name || undefined; }
+/** CELTSCALE: the linetype scale new objects are drawn with. */
+export function setCurrentLtScale(v: number | undefined): void { current.ltScale = v && v > 0 ? v : undefined; }
 export function setCurrentLineweight(mm: number | undefined): void { current.lineweight = mm; }
 export function getCurrentDrawingProps(): CurrentProps { return { ...current }; }
 
-export function newObjectProps(): { lineType?: string; lineweight?: number; color?: number } {
-  const out: { lineType?: string; lineweight?: number; color?: number } = {};
+export function newObjectProps(): { lineType?: string; lineweight?: number; color?: number; ltScale?: number } {
+  const out: { lineType?: string; lineweight?: number; color?: number; ltScale?: number } = {};
   if (current.lineType) out.lineType = current.lineType;
   if (current.lineweight != null) out.lineweight = current.lineweight;
   if (current.color != null) out.color = current.color;
+  if (current.ltScale != null) out.ltScale = current.ltScale;
   return out;
 }
 
