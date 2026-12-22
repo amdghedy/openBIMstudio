@@ -20337,25 +20337,36 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
    * The DXF text for the open drawing: the same source, stamping and dimension
    * expansion QSAVE writes, so the Export DXF button cannot disagree with it.
    */
-  function dxfTextForOpenDrawing(): { text: string; entities: number; storedConstraints: number; droppedConstraints: number } | null {
+  /**
+   * The document every save path writes: the live model entities stamped with
+   * the hidden set, plus the dimension geometry the DXF carries. Kept in one
+   * place so QSAVE and the Export DXF button cannot disagree about what is
+   * saved — they differ only in how the bytes leave (#1010).
+   */
+  function saveDocForOpenDrawing(): { prepared: DxfDocument; entities: number; storedConstraints: number; droppedConstraints: number } | null {
     if (!doc) return null;
     // doc.entities goes stale after erase/undo (the live list is rebound), so
     // serialize from modelEnts — it is kept in sync by add/erase/undo/redo.
     const entities = layoutI < 0 ? ents : modelEnts;
     const stamped = stampInvisibleForSave(entities);
     const savedCons = exportConstraints(relations, entities, (e) => entUid.get(e));
-    const text = writeDxf({
-      ...doc,
-      entities: [...stamped, ...dimensionEntitiesForSave(stamped)],
-      dimStyleTable: dimStyleTableForSave(),
-      constraints: savedCons.stored,
-    });
     return {
-      text,
+      prepared: {
+        ...doc,
+        entities: [...stamped, ...dimensionEntitiesForSave(stamped)],
+        dimStyleTable: dimStyleTableForSave(),
+        constraints: savedCons.stored,
+      },
       entities: entities.length,
       storedConstraints: savedCons.stored.length,
       droppedConstraints: savedCons.dropped ?? 0,
     };
+  }
+
+  function dxfTextForOpenDrawing(): { text: string; entities: number; storedConstraints: number; droppedConstraints: number } | null {
+    const built = saveDocForOpenDrawing();
+    if (!built) return null;
+    return { ...built, text: writeDxf(built.prepared) };
   }
 
   /**
@@ -20366,24 +20377,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
    * 8 MB pieces instead, so only one piece is ever a live string.
    */
   function dxfBlobForOpenDrawing(): { blob: Blob; entities: number; storedConstraints: number; droppedConstraints: number } | null {
-    if (!doc) return null;
-    // doc.entities goes stale after erase/undo (the live list is rebound), so
-    // serialize from modelEnts — it is kept in sync by add/erase/undo/redo.
-    const entities = layoutI < 0 ? ents : modelEnts;
-    const stamped = stampInvisibleForSave(entities);
-    const savedCons = exportConstraints(relations, entities, (e) => entUid.get(e));
-    const blob = writeDxfBlob({
-      ...doc,
-      entities: [...stamped, ...dimensionEntitiesForSave(stamped)],
-      dimStyleTable: dimStyleTableForSave(),
-      constraints: savedCons.stored,
-    });
-    return {
-      blob,
-      entities: entities.length,
-      storedConstraints: savedCons.stored.length,
-      droppedConstraints: savedCons.dropped ?? 0,
-    };
+    const built = saveDocForOpenDrawing();
+    if (!built) return null;
+    const { prepared, ...counts } = built;
+    return { blob: writeDxfBlob(prepared), ...counts };
   }
 
   /** Save the edited drawing back to DXF R2010 (QSAVE / SAVE). */
