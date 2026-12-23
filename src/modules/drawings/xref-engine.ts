@@ -91,7 +91,14 @@ export class XrefStore {
   clear(): void { this.refs.clear(); this.docs.clear(); }
   docOf(id: string): DxfDocument | undefined { return this.docs.get(id); }
   list(): XrefRef[] { return [...this.refs.values()]; }
-  byName(name: string): XrefRef | undefined { return this.list().find((r) => r.name.toLowerCase() === name.toLowerCase()); }
+  /**
+   * Find a reference by the name the user typed. A reference is named without its extension ("xclip-ref"),
+   * but people paste the file name they attached ("xclip-ref.dxf"), so the extension is ignored on lookup.
+   */
+  byName(name: string): XrefRef | undefined {
+    const want = name.trim().replace(/\.(dwg|dxf)$/i, "").toLowerCase();
+    return this.list().find((r) => r.name.toLowerCase() === want) ?? this.list().find((r) => r.name.toLowerCase() === name.trim().toLowerCase());
+  }
 
   /**
    * XCLIP: set or remove a reference's boundary polygon (host coordinates).

@@ -113,6 +113,14 @@ await t("composeXrefs cuts the whole grid to the boundary: nothing sticks out pa
   assert.ok(maxY <= 40 + 1e-6, `geometry reaches y=${maxY}, past the 40 mm boundary`);
 });
 
+await t("the reference is found by the name XATTACH reports and by the file name with its extension", async () => {
+  const { st } = await buildStore();
+  assert.ok(st.byName("xclip-ref"), "by the reported name");
+  assert.ok(st.byName("XCLIP-REF"), "case-insensitively");
+  assert.ok(st.byName("xclip-ref.dxf"), "by the attached file name");
+  assert.strictEqual(st.byName("nope"), undefined, "an unknown name still misses");
+});
+
 await t("composeXrefs with the clip OFF still draws the whole reference", async () => {
   const { st, ref } = await buildStore();
   st.setClip(ref.id, BOX);
