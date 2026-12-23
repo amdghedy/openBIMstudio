@@ -1,0 +1,16 @@
+const {execSync}=require("child_process");
+const fs=require("fs"),path=require("path");
+const out="/tmp/dxfnb";
+fs.rmSync(out,{recursive:true,force:true});fs.mkdirSync(out,{recursive:true});
+fs.symlinkSync("/home/sandbox/wtqs/node_modules",path.join(out,"node_modules"),"junction");
+execSync(`npx tsc src/modules/drawings/dxf-reader.ts --outDir ${out} --module commonjs --target es2020 --skipLibCheck`,{stdio:"inherit",cwd:"/home/sandbox/wtqs"});
+const find=(d,n)=>{for(const f of fs.readdirSync(d,{withFileTypes:true})){const p=path.join(d,f.name);if(f.isDirectory()){const r=find(p,n);if(r)return r}else if(f.name===n)return p}};
+const {parseDxf}=require(find(out,"dxf-reader.js"));
+const text=fs.readFileSync(process.argv[2],"utf8");
+const t0=Date.now();
+const d=parseDxf(text);
+console.log("parse",((Date.now()-t0)/1000).toFixed(1)+"s");
+console.log("entities",d.entities.length,"blocks",d.blocks?Object.keys(d.blocks).length:0);
+console.log("expansion",JSON.stringify(d.blockExpansion));
+console.log("layouts",(d.layouts||[]).map(l=>l.name+":"+l.entities.length).join(", ")||"none");
+console.log("rss MB",Math.round(process.memoryUsage().rss/1048576));
