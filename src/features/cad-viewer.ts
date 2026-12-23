@@ -10004,8 +10004,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (blockEdit) { logCmd("Switch layouts after closing BEDIT (BCLOSE)."); return; }
     if (!doc) return;
     // Leaving Model keeps the view it was showing, so coming back does not refit
-    // the whole content box over a drawing the user had framed.
-    if (layoutI < 0) modelView = { ...view };
+    // the whole content box over a drawing the user had framed. Only a Model that
+    // has actually been framed is worth keeping: a drawing that opens on a sheet
+    // passes through Model once while it is still laying out, and remembering
+    // that pre-fit view made the first Model activation restore it - an empty
+    // canvas at a 100 mm scale bar on his drawing.
+    if (layoutI < 0 && modelOpenFitUsed) modelView = { ...view };
     clearModState();
     layoutI = i;
     // A8: a layout switch leaves the active viewport behind.
