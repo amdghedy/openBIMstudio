@@ -802,7 +802,31 @@ export function setNextMlineLineStyle(style: "detail" | "insulation" | null): vo
 export function getWallOffset() { return wallOffset; }
 export function setWallOffset(v: number) { wallOffset = v; }
 export function getWallJoinStatus() { return wallJoinStatus; }
-export function setWallJoinStatus(v: WallJoinStatus) { wallJoinStatus = v; }
+/**
+ * Set the wall join status.
+ *
+ * It is two things at once, and only the first was wired: the default a wall
+ * placed next will carry, and the property of the walls you have selected.
+ * The end faces are cut from each wall's own `properties.joinStatus`
+ * (`computeWallEndFaces` -> `mitreEndFaces`), so writing the default alone left
+ * a finished corner exactly as it was whichever value the Join dropdown showed.
+ * That is why Allow, Butt, Chamfer and Extended all looked dead on a built L:
+ * the geometry implements all four, nothing ever wrote them onto the wall.
+ */
+export function setWallJoinStatus(v: WallJoinStatus) {
+  wallJoinStatus = v;
+  const ids = new Set(getSelectedIds());
+  if (!ids.size) return;
+  let changed = false;
+  for (const el of elements) {
+    if (!ids.has(el.id)) continue;
+    if (el.type !== "wall" && el.type !== "curtain-wall") continue;
+    if (String(el.properties?.joinStatus ?? "allow") === v) continue;
+    el.properties = { ...(el.properties ?? {}), joinStatus: v };
+    changed = true;
+  }
+  if (changed) rebuildAuthored();
+}
 export function getWallRadius() { return wallRadius; }
 export function setWallRadius(v: number) { wallRadius = v; }
 
