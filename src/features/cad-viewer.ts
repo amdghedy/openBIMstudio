@@ -10053,8 +10053,15 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (keepModelView) {
       view = { ...modelView! };
     } else {
-      const useOpenFit = layoutI < 0 && !!openFitBounds && !modelOpenFitUsed;
-      view = M.fitView(M.tabFitBounds(useOpenFit, openFitBounds, bounds!), view.w, view.h, 0.06, uprightRot);
+      // Every Model fit uses the frame the drawing opens on - the declared
+      // extents when the file has them - not the box around every entity. That
+      // box is 972 x 775 m on his 54 MB plan against a declared 420 x 370 m, so a
+      // refit to it lands about 5x wide: the plan a dot at 25% where the open
+      // showed it at 129%. The first showing was right only because the open fit
+      // happened to be used there; now any activation that has no view to
+      // restore fits the same box.
+      const fitBox = layoutI < 0 && openFitBounds ? openFitBounds : bounds!;
+      view = M.fitView(fitBox, view.w, view.h, 0.06, uprightRot);
     }
     if (layoutI < 0) modelOpenFitUsed = true;
     tabsEl
