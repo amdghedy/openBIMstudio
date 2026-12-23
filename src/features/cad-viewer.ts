@@ -63,6 +63,7 @@ import { setCadHotkeyOwner } from "../core/cad-hotkey-ownership";
 import { resolveDblClick } from "../shell/ribbon-collapse";
 import { sanitizeSessionUi, sessionUiSignature, hiddenEntityIndexes, sanitizeHiddenEntities, type SessionUi, type SessionHiddenEntities } from "../modules/cad-viewer/session-state";
 import * as M from "../modules/cad-viewer/viewer-math";
+import { selectionSummary } from "../modules/cad-viewer/selection-summary";
 import { rewriteImperialInput, directNumberFromInput } from "../modules/cad-viewer/imperial";
 import { parseTypedPoint } from "../modules/cad-viewer/typed-point";
 import { stepDimStyle, dimStyleArgsStep } from "../modules/cad-viewer/dimstyle-continuation";
@@ -17282,8 +17283,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         ids = all.filter((i) => ents[i].type === "TEXT" && ents[i].value.toLowerCase().includes(q));
       }
       if (["ALL", "TYPE", "LAYER", "COLOR", "LINETYPE", "LINEWEIGHT", "TEXT"].includes(what) && (what === "ALL" || !!val)) {
+        const unlocked = LayerLock.filterUnlockedIndices(ents, doc?.layers, ids);
         setSel(ids);
-        logCmd(`QSELECT ${what}${val ? " " + val : ""}: ${ids.length} object(s) selected.`);
+        logCmd(selectionSummary(`QSELECT ${what}${val ? " " + val : ""}`, unlocked.length, ids.length - unlocked.length));
       } else logCmd("QSELECT: use ALL · TYPE <entity> · LAYER <name> · COLOR <ACI|#RRGGBB|BYLAYER> · LINETYPE <name|BYLAYER> · LINEWEIGHT <mm|BYLAYER> · TEXT <contains>.");
       return;
     }
@@ -17345,8 +17347,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         return e.type === candidate.type && e.layer === candidate.layer;
       };
       const ids = ents.map((e, i) => ({ e, i })).filter(({ e }) => visible(e) && src.some((candidate) => matches(e, candidate))).map(({ i }) => i);
+      const unlocked = LayerLock.filterUnlockedIndices(ents, doc?.layers, ids);
       setSel(ids);
-      logCmd(`SELECTSIMILAR${mode ? " " + mode : ""}: ${ids.length} object(s) selected.`);
+      logCmd(selectionSummary(`SELECTSIMILAR${mode ? " " + mode : ""}`, unlocked.length, ids.length - unlocked.length));
       return;
     }
     /* ── LibreDWG utility belt on the command line (same paths as the ribbon groups) ── */
@@ -19110,8 +19113,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const type = typeSel?.value ?? "ALL";
       if (type !== "ALL") candidates = candidates.filter((i) => ents[i].type === type);
       const ids = Sel18.applyQSelect(ents, candidates, criterion, mode, sel);
+      const unlocked = LayerLock.filterUnlockedIndices(ents, doc?.layers, ids);
       setSel(ids);
-      logCmd(`QSELECT ${type === "ALL" ? "" : type + " "}${criterion.property} ${criterion.operator} ${criterion.value} (${mode}): ${ids.length} object(s) selected.`);
+      logCmd(selectionSummary(`QSELECT ${type === "ALL" ? "" : type + " "}${criterion.property} ${criterion.operator} ${criterion.value} (${mode})`, unlocked.length, ids.length - unlocked.length));
       closeOverlay();
     });
   }
