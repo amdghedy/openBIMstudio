@@ -22366,11 +22366,16 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           // Fit the same way the open path does: the file's geometry in view
           // space, so a file with something a million feet out still lands on
           // the drawing rather than on the outlier.
-          openFitBounds = M.robustEntityBounds?.(modelEnts) ?? bounds;
+          // The file's own declared extents come first, exactly as the open path
+          // takes them: the box around every entity is wider than the sheet on a
+          // real drawing (972 m against a declared 420 m on his file), and framing
+          // that box is the blob at a 500,000 mm scale bar.
+          const declared = M.usableExtentsBox(r.doc.extents);
+          openFitBounds = declared ?? M.robustEntityBounds?.(modelEnts) ?? bounds;
           // The import lands on Model and fits it here, so Model has been shown:
           // a later switch back to Model must refit the space, not replay this fit.
           modelOpenFitUsed = true;
-          const boxes = M.primitiveBoxes(modelEnts);
+          const boxes = declared ? [] : M.primitiveBoxes(modelEnts);
           const fitted = boxes.length ? M.fitViewToGeometry?.(boxes, view.w, view.h, 0.06, uprightRot, null, true) : null;
           if (fitted) view = fitted;
           else if (openFitBounds) view = M.fitView(openFitBounds, view.w, view.h, 0.06, uprightRot);
