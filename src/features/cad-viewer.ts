@@ -9767,6 +9767,14 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       // back to the trimmed cluster, then to the content.
       const declared = M.usableExtentsBox(doc.extents);
       openFitBounds = declared ?? M.robustEntityBounds?.(modelEnts) ?? modelBounds;
+      // Say which box the drawing opened on, in the history, so the frame can be
+      // read rather than guessed: the file's declared extents, or the drawn
+      // geometry when it declares none (or declares a box with no area).
+      if (declared) {
+        logCmd(`EXTENTS: framing the box the file declares — ${fmtNumber(declared.maxX - declared.minX)} × ${fmtNumber(declared.maxY - declared.minY)} drawing units.`);
+      } else {
+        logCmd("EXTENTS: the file declares no usable extents — framing the drawn geometry instead.");
+      }
       modelOpenFitUsed = false;
       modelView = null;
       modelIdx = M.buildIndex(modelEnts, modelBounds);
