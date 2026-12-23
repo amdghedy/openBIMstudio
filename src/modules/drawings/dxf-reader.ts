@@ -657,6 +657,8 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
   /** OBJECTS LAYOUT records: layout name -> plot settings (AcDbPlotSettings). */
   const layoutPlotByName = new Map<string, { setupName?: string; paper?: string; scale?: number; area?: "display" | "extents" | "window" | "layout" }>();
   let units: DxfUnits | undefined;
+  /** The extents the file declares ($EXTMIN/$EXTMAX): what a native viewer frames on open. */
+  let declaredExtents: { min: DxfPoint; max: DxfPoint } | undefined;
   let ltscale: number | undefined;
   let section = "";
   let table = "";
@@ -676,7 +678,7 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
     if (r.type === "EOF") break;
     if (r.type === "SECTION") {
       section = r.pairs.find((p) => p.code === 2)?.value.trim() ?? "";
-      if (section === "HEADER") { const cl = headerText(r.pairs, "$CLAYOUT"); if (cl) activeLayout = cl; units = headerUnits(r.pairs); const ib = headerPoint(r.pairs, "$INSBASE"); if (ib) insBase = ib; const ls = headerNumber(r.pairs, "$LTSCALE"); if (ls != null && Number.isFinite(ls) && ls > 0) ltscale = ls; const vc = headerPoint(r.pairs, "$VIEWCTR"), vs = headerNumber(r.pairs, "$VIEWSIZE"), vt = headerNumber(r.pairs, "$VIEWTWIST"); savedView = vc && vs != null && Number.isFinite(vs) && vs > 0 ? { cx: vc.x, cy: vc.y, height: vs, ...(vt ? { twist: vt } : {}) } : undefined; const uo = headerPoint(r.pairs, "$UCSORG"), ux = headerPoint(r.pairs, "$UCSXDIR"), uy = headerPoint(r.pairs, "$UCSYDIR"), un = headerString(r.pairs, "$UCSNAME") ?? ""; if (uo) { const turned = (ux && (Math.abs(ux.x - 1) > 1e-9 || Math.abs(ux.y) > 1e-9)) || (uy && (Math.abs(uy.y - 1) > 1e-9 || Math.abs(uy.x) > 1e-9)); const moved = Math.abs(uo.x) > 1e-9 || Math.abs(uo.y) > 1e-9; if (un || turned || moved) ucs = { ...(un ? { name: un } : {}), origin: { x: uo.x, y: uo.y, z: 0 }, xAxis: ux ? { x: ux.x, y: ux.y, z: 0 } : { x: 1, y: 0, z: 0 }, yAxis: uy ? { x: uy.x, y: uy.y, z: 0 } : { x: 0, y: 1, z: 0 } }; } }
+      if (section === "HEADER") { const cl = headerText(r.pairs, "$CLAYOUT"); if (cl) activeLayout = cl; units = headerUnits(r.pairs); const ib = headerPoint(r.pairs, "$INSBASE"); if (ib) insBase = ib; const emin = headerPoint(r.pairs, "$EXTMIN"), emax = headerPoint(r.pairs, "$EXTMAX"); if (emin && emax && Number.isFinite(emin.x + emin.y + emax.x + emax.y) && emax.x > emin.x && emax.y > emin.y) declaredExtents = { min: emin, max: emax }; const ls = headerNumber(r.pairs, "$LTSCALE"); if (ls != null && Number.isFinite(ls) && ls > 0) ltscale = ls; const vc = headerPoint(r.pairs, "$VIEWCTR"), vs = headerNumber(r.pairs, "$VIEWSIZE"), vt = headerNumber(r.pairs, "$VIEWTWIST"); savedView = vc && vs != null && Number.isFinite(vs) && vs > 0 ? { cx: vc.x, cy: vc.y, height: vs, ...(vt ? { twist: vt } : {}) } : undefined; const uo = headerPoint(r.pairs, "$UCSORG"), ux = headerPoint(r.pairs, "$UCSXDIR"), uy = headerPoint(r.pairs, "$UCSYDIR"), un = headerString(r.pairs, "$UCSNAME") ?? ""; if (uo) { const turned = (ux && (Math.abs(ux.x - 1) > 1e-9 || Math.abs(ux.y) > 1e-9)) || (uy && (Math.abs(uy.y - 1) > 1e-9 || Math.abs(uy.x) > 1e-9)); const moved = Math.abs(uo.x) > 1e-9 || Math.abs(uo.y) > 1e-9; if (un || turned || moved) ucs = { ...(un ? { name: un } : {}), origin: { x: uo.x, y: uo.y, z: 0 }, xAxis: ux ? { x: ux.x, y: ux.y, z: 0 } : { x: 1, y: 0, z: 0 }, yAxis: uy ? { x: uy.x, y: uy.y, z: 0 } : { x: 0, y: 1, z: 0 } }; } }
       continue;
     }
     if (r.type === "ENDSEC") { section = ""; curBlock = null; continue; }
@@ -1062,7 +1064,12 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
   const doc: DxfDocument = {
     layers,
     entities,
-    extents: computeExtents(extentSource),
+    // The extents the file declares win, the way the DWG mapper uses the
+    // engine's $EXTMIN/$EXTMAX (acad-engine.ts): a drawing saved from the
+    // editor reopens framed the way it was saved, instead of being re-framed
+    // around every bit of geometry the file holds - which on a real sheet
+    // drawing means stray far geometry and a plan that opens as a blob.
+    extents: declaredExtents ?? computeExtents(extentSource),
     ...(blockTable ? { blocks: blockTable } : {}),
     ...(expansion ? { blockExpansion: expansion } : {}),
     ...(xrefDecls.length ? { xrefs: xrefDecls } : {}),
