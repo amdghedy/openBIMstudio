@@ -287,9 +287,61 @@ const lerpPt = (a: DxfPoint, b: DxfPoint, t: number): DxfPoint => ({ x: a.x + (b
  * instead of a clipped rectangle, because every line's box touches the boundary.
  *
  * Lines and polyline segments are cut at the boundary, and a polyline is split into the runs that survive.
- * Anything whose box misses the polygon is dropped; other kinds whose box overlaps it are drawn whole
- * (arcs, circles, text and blocks are not trimmed yet).
+ * Arcs and circles are cut into the arcs that survive the boundary. Text is whole-or-hidden, the way AutoCAD
+ * draws it. Anything else whose box misses the polygon is dropped, and a kind whose box overlaps it is drawn
+ * whole - block references whose contents cross the boundary are a known gap and are not trimmed yet.
  */
+const TAU = Math.PI * 2;
+const norm2pi = (a: number): number => { let r = a % TAU; if (r < 0) r += TAU; return r; };
+
+/** Intersect two arcs given as a start angle and a span (radians, counter-clockwise). */
+function intersectSpans(a0: number, as: number, b0: number, bs: number): Array<[number, number]> {
+  if (as >= TAU - 1e-12) return [[b0, bs]];
+  if (bs >= TAU - 1e-12) return [[a0, as]];
+  const out: Array<[number, number]> = [];
+  let bStart = b0;
+  while (bStart < a0) bStart += TAU;
+  while (bStart >= a0 + TAU) bStart -= TAU;
+  for (const shift of [-TAU, 0, TAU]) {
+    const st = bStart + shift;
+    const lo = Math.max(a0, st), hi = Math.min(a0 + as, st + bs);
+    if (hi > lo + 1e-12) out.push([lo, hi - lo]); // (start, span), the same shape ranges uses
+  }
+  return out;
+}
+
+/**
+ * The angle ranges of an arc (start angle a0, span) that lie inside a convex polygon. Each edge keeps the
+ * angles whose point is on its inward side, which on a circle is one contiguous range, so the answer is the
+ * arc intersected with each of those in turn.
+ */
+function clipArcRanges(center: DxfPoint, radius: number, a0: number, span: number, poly: DxfPoint[], ccw: boolean): Array<[number, number]> {
+  if (!(radius > 0)) return [];
+  let ranges: Array<[number, number]> = [[a0, span]];
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i]!, q = poly[(i + 1) % poly.length]!;
+    const nx = ccw ? -(q.y - p.y) : q.y - p.y;
+    const ny = ccw ? q.x - p.x : -(q.x - p.x);
+    const len = Math.hypot(nx, ny);
+    if (!len) continue;
+    const ux = nx / len, uy = ny / len;
+    const dist = ux * (center.x - p.x) + uy * (center.y - p.y); // inward-positive distance to the edge line
+    const k = -dist / radius;
+    if (k >= 1) return [];        // every angle fails this edge: the circle lies wholly outside it
+    if (k <= -1) continue;        // every angle passes: the circle lies wholly inside this edge
+    const phi = Math.atan2(uy, ux);
+    const half = Math.acos(Math.max(-1, Math.min(1, k)));
+    const edge: [number, number] = [norm2pi(phi - half), 2 * half];
+    const next: Array<[number, number]> = [];
+    for (const [s0, sp] of ranges) next.push(...intersectSpans(s0, sp, edge[0], edge[1]));
+    if (!next.length) return [];
+    ranges = next;
+  }
+  return ranges;
+}
+
+const deg = (rad: number): number => (rad * 180) / Math.PI;
+
 export function clipEntityToPoly(e: DxfEntity, poly: DxfPoint[]): DxfEntity[] {
   if (!boxHitsPoly(entityBBox(e), poly)) return [];
   const area = signedArea(poly);
@@ -301,6 +353,15 @@ export function clipEntityToPoly(e: DxfEntity, poly: DxfPoint[]): DxfEntity[] {
     const [t0, t1] = r;
     if (t0 <= 0 && t1 >= 1) return [e];
     return [{ ...e, start: lerpPt(e.start, e.end, t0), end: lerpPt(e.start, e.end, t1) }];
+  }
+  if (e.type === "CIRCLE" || e.type === "ARC") {
+    const isCircle = e.type === "CIRCLE";
+    const a0 = isCircle ? 0 : norm2pi((e.startAngle * Math.PI) / 180);
+    const span = isCircle ? TAU : (norm2pi((e.endAngle * Math.PI) / 180 - a0) || TAU);
+    const ranges = clipArcRanges(e.center, e.radius, a0, span, poly, ccw);
+    if (!ranges.length) return [];
+    if (ranges.length === 1 && ranges[0]![1] >= span - 1e-9) return [e];
+    return ranges.map(([s0, sp]) => ({ ...e, type: "ARC", startAngle: deg(norm2pi(s0)), endAngle: deg(norm2pi(s0 + sp)) }) as DxfEntity);
   }
   if (e.type === "LWPOLYLINE") {
     const pts = e.points, n = pts.length;

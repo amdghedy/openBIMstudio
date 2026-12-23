@@ -113,6 +113,49 @@ await t("composeXrefs cuts the whole grid to the boundary: nothing sticks out pa
   assert.ok(maxY <= 40 + 1e-6, `geometry reaches y=${maxY}, past the 40 mm boundary`);
 });
 
+const sampleArc = (e, steps = 24) => {
+  const a0 = e.startAngle * Math.PI / 180;
+  let a1 = e.endAngle * Math.PI / 180;
+  while (a1 <= a0) a1 += Math.PI * 2;
+  const pts = [];
+  for (let i = 0; i <= steps; i++) {
+    const a = a0 + (a1 - a0) * (i / steps);
+    pts.push({ x: e.center.x + e.radius * Math.cos(a), y: e.center.y + e.radius * Math.sin(a) });
+  }
+  return pts;
+};
+
+await t("a circle that crosses the boundary is cut into the arcs that survive it", () => {
+  const src = { type: "CIRCLE", layer: "GRID", center: { x: 20, y: 20, z: 0 }, radius: 25 };
+  const got = clipEntityToPoly(src, BOX);
+  assert.ok(got.length >= 1, "nothing survived");
+  assert.ok(got.every((e) => e.type === "ARC"), "a cut circle is drawn as arcs");
+  for (const e of got) for (const p of sampleArc(e)) assert.ok(insideBox(p), `arc point outside the boundary: ${JSON.stringify(p)}`);
+});
+
+await t("a circle inside the boundary is left exactly as it was", () => {
+  const src = { type: "CIRCLE", layer: "GRID", center: { x: 20, y: 20, z: 0 }, radius: 10 };
+  const got = clipEntityToPoly(src, BOX);
+  assert.strictEqual(got.length, 1);
+  assert.strictEqual(got[0], src);
+});
+
+await t("a circle wholly outside is dropped", () => {
+  assert.deepStrictEqual(clipEntityToPoly({ type: "CIRCLE", layer: "GRID", center: { x: 200, y: 200, z: 0 }, radius: 5 }, BOX), []);
+});
+
+await t("a circle whose own line lies outside the boundary but surrounds it contributes nothing", () => {
+  const src = { type: "CIRCLE", layer: "GRID", center: { x: 20, y: 20, z: 0 }, radius: 30 };
+  assert.deepStrictEqual(clipEntityToPoly(src, BOX), []);
+});
+
+await t("an arc crossing the boundary is trimmed to the part inside", () => {
+  const src = { type: "ARC", layer: "GRID", center: { x: 20, y: 20, z: 0 }, radius: 25, startAngle: 0, endAngle: 90 };
+  const got = clipEntityToPoly(src, BOX);
+  assert.ok(got.length >= 1, "nothing survived");
+  for (const e of got) for (const p of sampleArc(e)) assert.ok(insideBox(p), `arc point outside the boundary: ${JSON.stringify(p)}`);
+});
+
 await t("the reference is found by the name XATTACH reports and by the file name with its extension", async () => {
   const { st } = await buildStore();
   assert.ok(st.byName("xclip-ref"), "by the reported name");
