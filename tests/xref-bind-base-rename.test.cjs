@@ -113,7 +113,12 @@ t("MINSERT places one reference per cell", () => {
 t("XBIND makes the reference's layers local and drops the prefix", () => {
   const at = viewer.indexOf('cmd === "XBIND"');
   assert.ok(at > 0, "XBIND must be dispatched");
-  const body = viewer.slice(at, at + 2600);
+  // Bound by the next command dispatch, not a character count: the handler grew
+  // a store-first branch (XATTACH keeps references in an XrefStore, and XBIND
+  // has to bind those too), which pushed the legacy lines past the old 2600
+  // character window without changing them.
+  const end = viewer.indexOf('cmd === "XCLIP"', at);
+  const body = viewer.slice(at, end > at ? end : at + 6000);
   assert.ok(/rec\.layerPrefix/.test(body), "it must work from the reference's own layer prefix");
   assert.ok(/l\.name\.slice\(prefix\.length\)/.test(body), "the local name is the prefixed name without the prefix");
   assert.ok(/e\.layer === l\.name/.test(body) && /e\.layer = hit\.name/.test(body), "the geometry moves onto the local layer");
