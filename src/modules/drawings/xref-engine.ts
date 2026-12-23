@@ -26,6 +26,8 @@ export interface XrefRef {
   rotation: number;
   /** Entity-level clip polygon in host coordinates (entities whose box misses it are hidden). */
   clip?: DxfPoint[];
+  /** XCLIP OFF keeps the boundary but draws the reference whole. Absent means on. */
+  clipOn?: boolean;
   hiddenLayers: string[];
   /** Nested references this reference itself attaches (not overlays), by id of this store. */
   nested: string[];
@@ -90,6 +92,27 @@ export class XrefStore {
   docOf(id: string): DxfDocument | undefined { return this.docs.get(id); }
   list(): XrefRef[] { return [...this.refs.values()]; }
   byName(name: string): XrefRef | undefined { return this.list().find((r) => r.name.toLowerCase() === name.toLowerCase()); }
+
+  /**
+   * XCLIP: set or remove a reference's boundary polygon (host coordinates).
+   * The composer honours it on the next refreshXrefs(), so the caller does not
+   * have to rebuild anything itself. Returns false when there is no such ref.
+   */
+  setClip(id: string, clip: DxfPoint[] | null): boolean {
+    const r = this.refs.get(id);
+    if (!r) return false;
+    if (clip && clip.length >= 3) { r.clip = clip; r.clipOn = true; }
+    else { delete r.clip; delete r.clipOn; }
+    return true;
+  }
+
+  /** XCLIP ON/OFF: keep the boundary, switch whether it clips. */
+  setClipOn(id: string, on: boolean): boolean {
+    const r = this.refs.get(id);
+    if (!r) return false;
+    r.clipOn = on;
+    return true;
+  }
 
   private uniqueName(want: string): string {
     let n = want, k = 1;
@@ -246,7 +269,7 @@ export function composeXrefs(store: XrefStore, host: Pick<DxfDocument, "units">)
     for (const e of flat) {
       if (hiddenSet.has(e.layer.toLowerCase())) { hidden++; continue; }
       const t = xf(e);
-      if (ref.clip && ref.clip.length >= 3 && !boxHitsPoly(entityBBox(t), ref.clip)) { clipped++; continue; }
+      if (ref.clip && ref.clip.length >= 3 && ref.clipOn !== false && !boxHitsPoly(entityBBox(t), ref.clip)) { clipped++; continue; }
       ents.push({ ...t, layer: `${ref.name}|${e.layer}` });
     }
     out.push({ ref, entities: ents, hidden, clipped });
