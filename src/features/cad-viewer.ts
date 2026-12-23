@@ -10011,6 +10011,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     // copy out from under the editor.
     if (blockEdit) { logCmd("Switch layouts after closing BEDIT (BCLOSE)."); return; }
     if (!doc) return;
+    // Which space we are leaving, read before layoutI moves. A click on the tab
+    // of the space already in front must not reframe it.
+    const fromModel = layoutI < 0;
     // Leaving Model keeps the view it was showing, so coming back does not refit
     // the whole content box over a drawing the user had framed. Only a Model that
     // has actually been framed is worth keeping: a drawing that opens on a sheet
@@ -10072,8 +10075,20 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       // showed it at 129%. The first showing was right only because the open fit
       // happened to be used there; now any activation that has no view to
       // restore fits the same box.
-      const fitBox = layoutI < 0 && openFitBounds ? openFitBounds : bounds!;
-      view = M.fitView(fitBox, view.w, view.h, 0.06, uprightRot);
+      // The first Model activation reproduces the frame the drawing opened on.
+      // The open frames the drawn geometry inside the file's declared box
+      // (fitViewToGeometry); a plain fit of that same box lands about 1.3x wider,
+      // so a drawing opened on a sheet came up smaller the moment Model was
+      // clicked, while the readout said 100% because it divides by that same
+      // plain fit. openedView is the Model frame the open computed, so reusing it
+      // makes the first activation identical to the open. A click on the Model
+      // tab while Model is already in front keeps the view it is showing.
+      if (layoutI < 0 && !fromModel && !modelOpenFitUsed && openedView) {
+        view = { ...openedView, w: view.w, h: view.h };
+      } else {
+        const fitBox = layoutI < 0 && openFitBounds ? openFitBounds : bounds!;
+        view = M.fitView(fitBox, view.w, view.h, 0.06, uprightRot);
+      }
     }
     if (layoutI < 0) modelOpenFitUsed = true;
     tabsEl
