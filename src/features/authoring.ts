@@ -6323,7 +6323,40 @@ function refreshEditor() {
   };
 
   switch (el.type) {
-    case "wall": addNum("Height (m)", "height", 0.1); addNum("Thickness (m)", "thickness", 0.05); break;
+    case "wall":
+      addNum("Height (m)", "height", 0.1);
+      addNum("Thickness (m)", "thickness", 0.05);
+      // Wall Join, on the card he gets the moment he selects a wall in the 3D
+      // workspace. The five statuses are the ones the wall geometry implements
+      // (src/modules/geometry/linear-join.ts): Allow mitres both faces, Disallow
+      // and Butt leave a square end, Chamfer cuts one face, Extended runs the
+      // square end out to the neighbour's far face. This writes the selected
+      // wall; the Wall tool's options keep setting the placement default for the
+      // next one.
+      const joinSel = selectInput<string>(
+        String(el.properties?.joinStatus ?? "allow"),
+        [
+          { v: "allow", label: "Allow" },
+          { v: "disallow", label: "Disallow" },
+          { v: "butt", label: "Butt" },
+          { v: "chamfer", label: "Chamfer" },
+          { v: "extended", label: "Extended" },
+        ],
+        (v) => {
+          const before = String(el.properties?.joinStatus ?? "allow");
+          if (before === v) return;
+          pushHistory({
+            label: `Join · ${el.name}`,
+            apply: () => { el.properties = { ...(el.properties ?? {}), joinStatus: v }; rebuild(); markDirty(); },
+            revert: () => { el.properties = { ...(el.properties ?? {}), joinStatus: before }; rebuild(); markDirty(); },
+          });
+          el.properties = { ...(el.properties ?? {}), joinStatus: v };
+          rebuild(); markDirty();
+        },
+      );
+      joinSel.setAttribute("data-s", "wallJoinStatusCard");
+      editor.appendChild(field("Join", joinSel));
+      break;
     case "door":
     case "window":
     case "opening":

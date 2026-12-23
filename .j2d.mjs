@@ -1,0 +1,27 @@
+import { chromium } from "playwright";
+const [url, tag] = process.argv.slice(2);
+const log = (...a) => console.log(a.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" "));
+const b = await chromium.launch({ args: ["--use-gl=swiftshader"] });
+const ctx = await b.newContext({ viewport: { width: 1200, height: 800 } });
+const p = await ctx.newPage();
+await p.goto(url, { waitUntil: "domcontentloaded", timeout: 60000 });
+await p.waitForFunction(() => document.documentElement.getAttribute("data-obs-home") === "ready", null, { timeout: 60000 });
+await p.locator("#obs-hero-3d").click({ timeout: 30000 });
+await p.waitForTimeout(3000);
+await p.getByRole("button", { name: "Architecture", exact: true }).first().click({ timeout: 15000 });
+await p.waitForTimeout(700);
+await p.getByRole("button", { name: /^Wall$/ }).first().click({ timeout: 8000 });
+await p.waitForTimeout(700);
+const box = await p.locator("canvas").first().boundingBox();
+const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+for (const [x, y] of [[cx - 60, cy + 30], [cx + 60, cy + 30], [cx + 60, cy - 90]]) { await p.mouse.click(x, y); await p.waitForTimeout(500); }
+await p.keyboard.press("Enter"); await p.waitForTimeout(1000);
+await p.keyboard.press("Escape"); await p.waitForTimeout(700);
+const two = p.locator("text=2D DOCS").first();
+log("2d count", await p.locator("text=2D DOCS").count());
+await two.click({ timeout: 8000 }).catch((e) => log("2d click failed", String(e).slice(0, 60)));
+await p.waitForTimeout(3000);
+await p.screenshot({ path: `/downloads/j2d-${tag}-docs.png` });
+log("ctx", await p.evaluate(() => !!window.__OBS_CTX__));
+log("url", p.url());
+await b.close();
