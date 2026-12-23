@@ -243,6 +243,92 @@ const boxHitsPoly = (b: { minX: number; minY: number; maxX: number; maxY: number
   return false;
 };
 
+/* ── clip geometry ── */
+const signedArea = (poly: DxfPoint[]): number => {
+  let a = 0;
+  for (let i = 0; i < poly.length; i++) { const p = poly[i]!, q = poly[(i + 1) % poly.length]!; a += p.x * q.y - q.x * p.y; }
+  return a / 2;
+};
+
+/**
+ * The part of segment a to b that lies inside a convex polygon, as a parameter range in 0..1, or null when
+ * none of it does. Cyrus-Beck: shrink the interval against the inward half-plane of every polygon edge.
+ */
+function clipSegmentRange(a: DxfPoint, b: DxfPoint, poly: DxfPoint[], ccw: boolean): [number, number] | null {
+  let t0 = 0, t1 = 1;
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i]!, q = poly[(i + 1) % poly.length]!;
+    // Inward normal: for a counter-clockwise polygon the inside is to the left of p->q.
+    const nx = ccw ? -(q.y - p.y) : q.y - p.y;
+    const ny = ccw ? q.x - p.x : -(q.x - p.x);
+    const d0 = nx * (a.x - p.x) + ny * (a.y - p.y);
+    const d1 = nx * (b.x - p.x) + ny * (b.y - p.y);
+    if (d0 < 0 && d1 < 0) return null;
+    if (d0 >= 0 && d1 >= 0) continue;
+    const t = d0 / (d0 - d1);
+    if (d0 < 0) { if (t > t0) t0 = t; } else if (t < t1) t1 = t;
+    if (t0 > t1) return null;
+  }
+  return [t0, t1];
+}
+
+const lerpPt = (a: DxfPoint, b: DxfPoint, t: number): DxfPoint => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z });
+
+/**
+ * Clip one entity to a reference's boundary. XCLIP cuts geometry AT the boundary; it does not merely hide
+ * whole entities whose box misses it - that made a grid of full-length lines draw as a cross-hatch band
+ * instead of a clipped rectangle, because every line's box touches the boundary.
+ *
+ * Lines and polyline segments are cut at the boundary, and a polyline is split into the runs that survive.
+ * Anything whose box misses the polygon is dropped; other kinds whose box overlaps it are drawn whole
+ * (arcs, circles, text and blocks are not trimmed yet).
+ */
+export function clipEntityToPoly(e: DxfEntity, poly: DxfPoint[]): DxfEntity[] {
+  if (!boxHitsPoly(entityBBox(e), poly)) return [];
+  const area = signedArea(poly);
+  if (!area) return [];
+  const ccw = area > 0;
+  if (e.type === "LINE") {
+    const r = clipSegmentRange(e.start, e.end, poly, ccw);
+    if (!r) return [];
+    const [t0, t1] = r;
+    if (t0 <= 0 && t1 >= 1) return [e];
+    return [{ ...e, start: lerpPt(e.start, e.end, t0), end: lerpPt(e.start, e.end, t1) }];
+  }
+  if (e.type === "LWPOLYLINE") {
+    const pts = e.points, n = pts.length;
+    if (n < 2) return [e];
+    const segs = e.closed ? n : n - 1;
+    const pieces: DxfEntity[] = [];
+    let run: DxfPoint[] = [];
+    let runBulges: number[] = [];
+    let trimmed = false;
+    const flush = (): void => {
+      if (run.length >= 2) pieces.push({ ...e, points: run, closed: false, bulges: runBulges.some((b) => b !== 0) ? runBulges : undefined });
+      run = []; runBulges = [];
+    };
+    for (let i = 0; i < segs; i++) {
+      const a = pts[i]!, b = pts[(i + 1) % n]!;
+      const bulge = e.bulges?.[i] ?? 0;
+      const r = clipSegmentRange(a, b, poly, ccw);
+      if (!r) { trimmed = true; flush(); continue; }
+      const [t0, t1] = r;
+      if (t0 > 0 || t1 < 1) trimmed = true;
+      const p0 = t0 <= 0 ? a : lerpPt(a, b, t0);
+      const p1 = t1 >= 1 ? b : lerpPt(a, b, t1);
+      if (!run.length) run = [p0];
+      else if (t0 > 0) { flush(); run = [p0]; }
+      run.push(p1);
+      // A bulge survives only where the whole segment survives; a cut arc would need re-fitting.
+      runBulges.push(t0 <= 0 && t1 >= 1 ? bulge : 0);
+    }
+    if (!trimmed) return [e];
+    flush();
+    return pieces;
+  }
+  return [e];
+}
+
 export interface ComposedXref { ref: XrefRef; entities: DxfEntity[]; hidden: number; clipped: number }
 
 /**
@@ -269,7 +355,14 @@ export function composeXrefs(store: XrefStore, host: Pick<DxfDocument, "units">)
     for (const e of flat) {
       if (hiddenSet.has(e.layer.toLowerCase())) { hidden++; continue; }
       const t = xf(e);
-      if (ref.clip && ref.clip.length >= 3 && ref.clipOn !== false && !boxHitsPoly(entityBBox(t), ref.clip)) { clipped++; continue; }
+      if (ref.clip && ref.clip.length >= 3 && ref.clipOn !== false) {
+        const pieces = clipEntityToPoly(t, ref.clip);
+        if (!pieces.length) { clipped++; continue; }
+        if (pieces.length === 1 && pieces[0] === t) { ents.push({ ...t, layer: `${ref.name}|${e.layer}` }); continue; }
+        clipped++;
+        for (const pc of pieces) ents.push({ ...pc, layer: `${ref.name}|${e.layer}` });
+        continue;
+      }
       ents.push({ ...t, layer: `${ref.name}|${e.layer}` });
     }
     out.push({ ref, entities: ents, hidden, clipped });
