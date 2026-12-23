@@ -29,6 +29,7 @@
     "test:dim-text-placement": "node tests/dim-text-placement.test.cjs",
     "test:measure-geom": "node tests/measure-geom-setvar.test.cjs",
     "test:xref-bind": "node tests/xref-bind-base-rename.test.cjs",
+    "test:xclip": "node tests/xclip-reference-boundary.test.cjs",
     "test:layer-props": "node tests/layer-props-commands.test.cjs",
     "test:opening-view": "node tests/opening-view-follows-file.test.cjs",
     "test:opening-frame": "node tests/opening-frame-contains-drawing.test.cjs",
