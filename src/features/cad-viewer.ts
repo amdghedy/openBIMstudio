@@ -18516,11 +18516,44 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     }
     if (cmd === "XBIND" || cmd === "XB") {
       if (!doc) { logCmd("XBIND: open a drawing first."); return; }
-      if (!xrefs.length) { logCmd("XBIND: this drawing has no attached references (XREF attaches one)."); return; }
+      if (!xrefs.length && !xrefStore.list().length) { logCmd("XBIND: this drawing has no attached references (XREF attaches one)."); return; }
       const want = (arg || "").trim();
-      const targets = !want || want === "*" ? xrefs.map((x) => x.name) : [want];
+      const targets = !want || want === "*" ? [...xrefStore.list().map((r) => r.name), ...xrefs.map((x) => x.name)] : [want];
       let boundLayers = 0, boundEntities = 0;
       for (const name of targets) {
+        // XATTACH keeps a reference in the store and draws it from the composed
+        // entities; that is the path the ribbon button and the typed command take,
+        // so bind has to work from it. Only a reference the old merge-into-drawing
+        // path put in `xrefs` uses the legacy branch below.
+        const stored = xrefStore.byName(name);
+        if (stored) {
+          const composed = xview.filter((c) => c.ref.id === stored.id);
+          const refDoc = xrefStore.docOf(stored.id);
+          const prefix = `${stored.name}|`;
+          let layers = 0, entities = 0;
+          for (const c of composed) {
+            for (const e of c.entities) {
+              const raw = String(e.layer ?? "0");
+              const local = raw.startsWith(prefix) ? raw.slice(prefix.length) : raw;
+              let hit = doc.layers.find((l) => l.name.toLowerCase() === local.toLowerCase());
+              if (!hit) {
+                const srcLayer = refDoc?.layers.find((l) => l.name.toLowerCase() === local.toLowerCase());
+                hit = srcLayer ? { ...srcLayer, name: local } : { name: local, color: 7 };
+                doc.layers.push(hit);
+                layers++;
+              }
+              modelEnts.push({ ...e, layer: hit.name });
+              entities++;
+            }
+          }
+          doc.entities = modelEnts;
+          xrefStore.detach(stored.id);
+          refreshXrefs();
+          boundLayers += layers;
+          boundEntities += entities;
+          logCmd(`XBIND: "${stored.name}" bound — ${layers} layer(s) are local now and its geometry draws as ordinary geometry (the reference itself is gone).`);
+          continue;
+        }
         const rec = xrefs.find((x) => x.name.toLowerCase() === name.toLowerCase());
         if (!rec) { logCmd(`XBIND: there is no attached reference "${name}".`); continue; }
         const prefix = rec.layerPrefix;
@@ -18553,15 +18586,50 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     }
     if (cmd === "XCLIP") {
       if (!doc) { logCmd("XCLIP: open a drawing first."); return; }
-      if (!xrefs.length) { logCmd("XCLIP: this drawing has no attached references (XREF attaches one)."); return; }
+      const storedRefs = xrefStore.list();
+      if (!xrefs.length && !storedRefs.length) { logCmd("XCLIP: this drawing has no attached references (XREF attaches one)."); return; }
       const words = parts.slice(1).map((w) => w.trim()).filter(Boolean);
       const name = words[0] || "";
+      const storeRef = name ? xrefStore.byName(name) : undefined;
       if (!name) {
-        const lines = xrefs.map((x) => {
-          const clip = xclipBounds.get(x.layerPrefix);
-          return `${x.name}: ${clip ? (clip.on ? "clipped" : "clipped, switched off") : "no boundary"}`;
-        });
+        const lines = [
+          ...storedRefs.map((r) => `${r.name}: ${r.clip ? (r.clipOn === false ? "clipped, switched off" : "clipped") : "no boundary"}`),
+          ...xrefs.map((x) => { const clip = xclipBounds.get(x.layerPrefix); return `${x.name}: ${clip ? (clip.on ? "clipped" : "clipped, switched off") : "no boundary"}`; }),
+        ];
         logCmd(`XCLIP: ${lines.join("; ")}. XCLIP <name> <x1,y1> <x2,y2> sets a rectangle, XCLIP <name> ON|OFF|DELETE.`);
+        return;
+      }
+      // A reference attached with XATTACH lives in the store, and its geometry is
+      // composed from the block by composeXrefs, which honours the reference's own
+      // clip polygon. That is the path the user takes, so the boundary is set on
+      // the reference and the composed view is rebuilt - not on the legacy merged
+      // list below, which XATTACH never fills.
+      if (storeRef) {
+        const what = (words[1] || "").toUpperCase();
+        if (what === "OFF" || what === "ON") {
+          if (!storeRef.clip) { logCmd(`XCLIP: "${storeRef.name}" has no boundary yet. XCLIP ${storeRef.name} <x1,y1> <x2,y2>`); return; }
+          xrefStore.setClipOn(storeRef.id, what === "ON");
+          refreshXrefs();
+          const c = storeRef.clip;
+          logCmd(`XCLIP: "${storeRef.name}" clipping ${what === "ON" ? "on" : "off"} — the boundary is ${fmt(Math.abs(c[2].x - c[0].x))} x ${fmt(Math.abs(c[2].y - c[0].y))}.`);
+          return;
+        }
+        if (what === "DELETE" || what === "D") {
+          const had = !!storeRef.clip;
+          xrefStore.setClip(storeRef.id, null);
+          refreshXrefs();
+          logCmd(had ? `XCLIP: removed the boundary from "${storeRef.name}" — it draws whole again.` : `XCLIP: "${storeRef.name}" had no boundary.`);
+          return;
+        }
+        const sp1 = parseXy(words[1] || ""), sp2 = parseXy(words[2] || "");
+        if (!sp1 || !sp2) { logCmd(`XCLIP: give the boundary as two corners, e.g. XCLIP ${storeRef.name} 0,0 40,40.`); return; }
+        if (Math.abs(sp2.x - sp1.x) < 1e-9 || Math.abs(sp2.y - sp1.y) < 1e-9) { logCmd("XCLIP: the two corners must not be on the same vertical or horizontal line."); return; }
+        xrefStore.setClip(storeRef.id, [
+          { x: sp1.x, y: sp1.y }, { x: sp2.x, y: sp1.y }, { x: sp2.x, y: sp2.y }, { x: sp1.x, y: sp2.y },
+        ]);
+        refreshXrefs();
+        markDirty();
+        logCmd(`XCLIP: "${storeRef.name}" clipped to ${fmt(Math.abs(sp2.x - sp1.x))} x ${fmt(Math.abs(sp2.y - sp1.y))}. XCLIP ${storeRef.name} OFF shows it whole again.`);
         return;
       }
       const rec = xrefs.find((x) => x.name.toLowerCase() === name.toLowerCase());
