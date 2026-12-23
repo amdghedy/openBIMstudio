@@ -16,7 +16,7 @@
 import { assertFileAllowed, readHead } from "../../core/file-guard";
 import { assertValidDxfDocument } from "../../core/safeLoad";
 import { lineweightFromDxf } from "./cad-styles";
-import { parseWithAcadEngine } from "./acad-engine";
+import { parseWithAcadEngine, BLOCK_EXPANSION_LIMIT } from "./acad-engine";
 import { writeDxfDimTolerance } from "./dxf-dimstyle-tolerance";
 import { arrowTypeOfBlockName } from "./dxf-writer";
 import { writeDxfDimAlternate, alternateSuffixFromPost, DIMALTU_DEFAULT, dimAltFormatFromCode } from "./dxf-dimstyle-alternate";
@@ -557,13 +557,57 @@ export interface ParseDxfOptions {
   nativeBlocks?: boolean;
 }
 
+/**
+ * What expanding every reference would cost, in display entities: each top-level
+ * record counts once, and each INSERT counts what its block costs - the block's
+ * own entities plus the references inside it, so a heavily nested plan is not
+ * undercounted. A MINSERT counts its whole array. Cycles count once.
+ *
+ * This mirrors estimateExpandedEntities in acad-engine.ts, which reads the
+ * engine's own entity shapes; this one reads the reader's raw records.
+ */
+function estimateExpandedRecs(recs: Rec[], blocks: Map<string, Block>): number {
+  const memo = new Map<string, number>();
+  const costOf = (name: string, depth: number): number => {
+    const cached = memo.get(name);
+    if (cached !== undefined) return cached;
+    const blk = blocks.get(name);
+    if (!blk || depth >= 8) return 1;
+    memo.set(name, 1); // cycle guard: a block that references itself counts once
+    let total = 0;
+    for (const r of blk.recs) {
+      if (r.type === "INSERT" || r.type === "MINSERT") {
+        const d = new Data(r.pairs);
+        total += costOf(d.s(2)?.trim() ?? "", depth + 1) * insertArraySize(r.type, d);
+      } else total += 1;
+    }
+    total = Math.max(1, total);
+    memo.set(name, total);
+    return total;
+  };
+  let total = 0;
+  for (const r of recs) {
+    if (r.type === "INSERT" || r.type === "MINSERT") {
+      const d = new Data(r.pairs);
+      total += costOf(d.s(2)?.trim() ?? "", 0) * insertArraySize(r.type, d);
+    } else total += 1;
+  }
+  return total;
+}
+
+/** A MINSERT is an INSERT arrayed in rows (70) and columns (71); a plain INSERT is one. */
+function insertArraySize(type: string, d: Data): number {
+  if (type !== "MINSERT") return 1;
+  return Math.max(1, d.n(70, 1)) * Math.max(1, d.n(71, 1));
+}
+
 function legacyDimStyleRecord(d: Data): boolean {
   return !d.has(105) && /^[0-9a-f]+$/i.test(d.s(5)?.trim() ?? "") &&
     d.all(100).includes("AcDbDimStyleTableRecord") && ![4, 170, 171, 273].some((group) => d.has(group));
 }
 
 export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocument {
-  const native = options.nativeBlocks === true;
+  let native = options.nativeBlocks === true;
   const pairs = tokenize(text);
 
   // 1. Split into records (every code 0 starts one).
@@ -837,6 +881,20 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
   // 3. Convert (expanding blocks) into the flat entity list.
   const skipped: Record<string, number> = {};
   const skip = (t: string) => { skipped[t] = (skipped[t] ?? 0) + 1; };
+  // Auto: keep references when expanding them would cost more display entities
+  // than a tab can hold. The DWG mapper has made this decision from the same
+  // measure since it shipped, but the DXF reader expanded unconditionally, so a
+  // saved drawing whose blocks are heavily instanced was flattened on open: the
+  // 16 MB RCP became 2,568,863 drawables and the tab died. Same limit, same
+  // estimate shape, same report as the DWG path.
+  let expansion: { estimate: number; limit: number; kept: boolean } | undefined;
+  if (options.nativeBlocks === undefined) {
+    // Counted over model and paper space together: a sheet drawing can put its
+    // references in a paper-space block and the cost lands on the tab anyway.
+    const estimate = estimateExpandedRecs([...modelRecs, ...paperRecs], blocks);
+    native = estimate > BLOCK_EXPANSION_LIMIT;
+    expansion = { estimate, limit: BLOCK_EXPANSION_LIMIT, kept: native };
+  }
   const entities = expandRecs(modelRecs, blocks, 0, skip, null, false, native);
 
   // 3b. Paper-space layouts: the active layout lives in ENTITIES (flag 67), the others in *Paper_Space blocks.
@@ -1006,6 +1064,7 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
     entities,
     extents: computeExtents(extentSource),
     ...(blockTable ? { blocks: blockTable } : {}),
+    ...(expansion ? { blockExpansion: expansion } : {}),
     ...(xrefDecls.length ? { xrefs: xrefDecls } : {}),
     ...(savedView ? { savedView } : {}),
     ...(insBase ? { basePoint: insBase } : {}),
