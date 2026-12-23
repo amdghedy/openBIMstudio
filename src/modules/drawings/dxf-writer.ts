@@ -1290,6 +1290,22 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
     s += pair(9, "$LTSCALE");
     s += pair(40, doc.ltscale);
   }
+  if (doc.ucs) {
+    // The drawing's own UCS travels with the file. The reader takes it back from
+    // these four variables, so without them a saved drawing reopens in the WCS
+    // and the UCS the user set is silently gone. Only written when the document
+    // carries one: a file with no UCS should not gain a world UCS record.
+    s += pair(9, "$UCSORG");
+    s += writePoint([10, 20, 30], doc.ucs.origin);
+    s += pair(9, "$UCSXDIR");
+    s += writePoint([10, 20, 30], doc.ucs.xAxis);
+    s += pair(9, "$UCSYDIR");
+    s += writePoint([10, 20, 30], doc.ucs.yAxis);
+    if (doc.ucs.name) {
+      s += pair(9, "$UCSNAME");
+      s += pair(2, doc.ucs.name);
+    }
+  }
   s += pair(0, "ENDSEC");
 
   // TABLES
