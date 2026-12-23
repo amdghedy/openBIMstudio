@@ -2081,6 +2081,15 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     bounds: M.BBox | null = null;
   /** What the first open fits to: the drawing's main cluster. */
   let openFitBounds: M.BBox | null = null;
+  /**
+   * Whether the Model tab has already been shown since this drawing opened. The
+   * open fit is used for that FIRST showing only: a drawing that opens on a paper
+   * layout (his sheet drawings do) would otherwise frame Model from the geometry
+   * box when the user clicks the Model tab, which is the blob at a 500,000 mm
+   * scale bar. After that, switching tabs refits the space as it always did, so a
+   * view the user zoomed is not thrown away on the next switch.
+   */
+  let modelOpenFitUsed = false;
   /** The view the drawing opened on, kept so Home can return to it exactly. */
   let openedView: M.View | null = null;
   let view: M.View = { cx: 0, cy: 0, scale: 1, w: 800, h: 600 };
@@ -9748,6 +9757,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       // back to the trimmed cluster, then to the content.
       const declared = M.usableExtentsBox(doc.extents);
       openFitBounds = declared ?? M.robustEntityBounds?.(modelEnts) ?? modelBounds;
+      modelOpenFitUsed = false;
       modelIdx = M.buildIndex(modelEnts, modelBounds);
       layoutIdxCache.clear();
       hidden.clear();
@@ -10019,7 +10029,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     // geometry box made Model open as a blob at a 500,000 mm scale bar on a real
     // sheet drawing whose declared box is the drawing's real width. A paper
     // layout keeps its own sheet bounds.
-    view = M.fitView(M.tabFitBounds(layoutI < 0, openFitBounds, bounds!), view.w, view.h, 0.06, uprightRot);
+    const useOpenFit = layoutI < 0 && !!openFitBounds && !modelOpenFitUsed;
+    view = M.fitView(M.tabFitBounds(useOpenFit, openFitBounds, bounds!), view.w, view.h, 0.06, uprightRot);
+    if (layoutI < 0) modelOpenFitUsed = true;
     tabsEl
       .querySelectorAll<HTMLButtonElement>("button")
       .forEach((b) => b.classList.toggle("on", Number(b.dataset.li) === layoutI));
@@ -22355,6 +22367,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           // space, so a file with something a million feet out still lands on
           // the drawing rather than on the outlier.
           openFitBounds = M.robustEntityBounds?.(modelEnts) ?? bounds;
+          modelOpenFitUsed = false;
           const boxes = M.primitiveBoxes(modelEnts);
           const fitted = boxes.length ? M.fitViewToGeometry?.(boxes, view.w, view.h, 0.06, uprightRot, null, true) : null;
           if (fitted) view = fitted;
