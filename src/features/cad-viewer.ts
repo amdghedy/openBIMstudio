@@ -2093,6 +2093,15 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   let modelOpenFitUsed = false;
   /** The view the drawing opened on, kept so Home can return to it exactly. */
   let openedView: M.View | null = null;
+  /**
+   * The Model view as the user left it. A tab switch used to refit Model from
+   * `bounds` - the box around every entity, far clusters included - so leaving
+   * Model for a sheet and coming back threw the drawing away: on his 54 MB plan
+   * the round trip landed at 25% with the plan a dot, after the open had framed
+   * it at 129%. The view you left is the view you come back to; the open fit
+   * still governs the first showing.
+   */
+  let modelView: M.View | null = null;
   let view: M.View = { cx: 0, cy: 0, scale: 1, w: 800, h: 600 };
   const history: M.View[] = [];
   let tool: Tool = "select";
@@ -9759,6 +9768,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const declared = M.usableExtentsBox(doc.extents);
       openFitBounds = declared ?? M.robustEntityBounds?.(modelEnts) ?? modelBounds;
       modelOpenFitUsed = false;
+      modelView = null;
       modelIdx = M.buildIndex(modelEnts, modelBounds);
       layoutIdxCache.clear();
       hidden.clear();
@@ -9993,6 +10003,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     // copy out from under the editor.
     if (blockEdit) { logCmd("Switch layouts after closing BEDIT (BCLOSE)."); return; }
     if (!doc) return;
+    // Leaving Model keeps the view it was showing, so coming back does not refit
+    // the whole content box over a drawing the user had framed.
+    if (layoutI < 0) modelView = { ...view };
     clearModState();
     layoutI = i;
     // A8: a layout switch leaves the active viewport behind.
@@ -10035,8 +10048,21 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     // geometry box made Model open as a blob at a 500,000 mm scale bar on a real
     // sheet drawing whose declared box is the drawing's real width. A paper
     // layout keeps its own sheet bounds.
-    const useOpenFit = layoutI < 0 && !!openFitBounds && !modelOpenFitUsed;
-    view = M.fitView(M.tabFitBounds(useOpenFit, openFitBounds, bounds!), view.w, view.h, 0.06, uprightRot);
+    const keepModelView = layoutI < 0 && !!modelView &&
+      Math.abs(modelView.w - view.w) < 1 && Math.abs(modelView.h - view.h) < 1;
+    if (keepModelView) {
+      view = { ...modelView! };
+    } else {
+      // Every Model fit uses the frame the drawing opens on - the declared
+      // extents when the file has them - not the box around every entity. That
+      // box is 972 x 775 m on his 54 MB plan against a declared 420 x 370 m, so a
+      // refit to it lands about 5x wide: the plan a dot at 25% where the open
+      // showed it at 129%. The first showing was right only because the open fit
+      // happened to be used there; now any activation that has no view to
+      // restore fits the same box.
+      const fitBox = layoutI < 0 && openFitBounds ? openFitBounds : bounds!;
+      view = M.fitView(fitBox, view.w, view.h, 0.06, uprightRot);
+    }
     if (layoutI < 0) modelOpenFitUsed = true;
     tabsEl
       .querySelectorAll<HTMLButtonElement>("button")

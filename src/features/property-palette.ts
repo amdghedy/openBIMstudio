@@ -935,7 +935,20 @@ const AUTHORING_STATE: Record<string, { get: () => any; set: (v: any) => void }>
   wallLocationLine: { get: () => getWallLocationLine(), set: (v) => setWallLocationLine(v) },
   wallChain: { get: () => getWallChain(), set: (v) => setWallChain(!!v) },
   wallOffset: { get: () => getWallOffset(), set: (v) => setWallOffset(Number(v) || 0) },
-  wallJoinStatus: { get: () => getWallJoinStatus(), set: (v) => setWallJoinStatus(v) },
+  // With walls selected the field shows the selected wall's own status, not the
+  // default for the next one; the setter writes it onto the selection (see
+  // setWallJoinStatus). Without a selection it stays the placement default.
+  wallJoinStatus: {
+    get: () => {
+      const ids = new Set(getSelectedIds());
+      if (ids.size) {
+        const w = getElements().find((e) => ids.has(e.id) && (e.type === "wall" || e.type === "curtain-wall"));
+        if (w) return String((w as any).properties?.joinStatus ?? "allow");
+      }
+      return getWallJoinStatus();
+    },
+    set: (v) => setWallJoinStatus(v),
+  },
   beamJustification: { get: () => getBeamJustification(), set: (v) => setBeamJustification(v) },
   beamZJustification: { get: () => getBeamZJustification(), set: (v) => setBeamZJustification(v) },
   mepJustification: { get: () => getMepJustification(), set: (v) => setMepJustification(v) },
