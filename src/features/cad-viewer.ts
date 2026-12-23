@@ -10014,7 +10014,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     // A layout opens as drawn: no uprighting on switch. Turning the view is an
     // explicit command.
     uprightRot = 0;
-    view = M.fitView(bounds!, view.w, view.h, 0.06, uprightRot);
+    // Model frames the drawing the way it opened - the file's declared extents
+    // when it has them - not the box around every entity it holds. Framing the
+    // geometry box made Model open as a blob at a 500,000 mm scale bar on a real
+    // sheet drawing whose declared box is the drawing's real width. A paper
+    // layout keeps its own sheet bounds.
+    view = M.fitView(M.tabFitBounds(layoutI < 0, openFitBounds, bounds!), view.w, view.h, 0.06, uprightRot);
     tabsEl
       .querySelectorAll<HTMLButtonElement>("button")
       .forEach((b) => b.classList.toggle("on", Number(b.dataset.li) === layoutI));

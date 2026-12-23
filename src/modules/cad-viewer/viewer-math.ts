@@ -207,6 +207,21 @@ export function frameCoverage(v: View, extent: BBox): number {
   return Math.min(fw / bw, fh / bh);
 }
 
+/**
+ * Which box a space's tab frames when it is opened.
+ *
+ * The Model tab frames what the drawing opened on: the file's declared extents
+ * (openFit) when it has them, not the box around every bit of geometry it
+ * holds. On a real sheet drawing the two differ by more than 2x, and framing
+ * the geometry box made Model open as a blob at a 500,000 mm scale bar while
+ * the same drawing framed correctly from its DWG. A paper layout keeps its own
+ * sheet bounds.
+ */
+export function tabFitBounds(isModel: boolean, openFit: BBox | null | undefined, spaceBounds: BBox): BBox {
+  if (isModel && openFit) return openFit;
+  return spaceBounds;
+}
+
 export function fitView(b: BBox, w: number, h: number, margin = 0.06, rot = 0): View {
   const a = (rot * Math.PI) / 180;
   const c = Math.cos(a), s = Math.sin(a);
