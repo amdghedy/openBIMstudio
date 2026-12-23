@@ -1260,11 +1260,12 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
   s += pair(2, "HEADER");
   s += pair(9, "$ACADVER");
   s += pair(1, opts.version ?? DEFAULT_DWG_VERSION);
-  if (doc.activeLayout) {
-    // The sheet the drawing was last saved on, so the file reopens on that tab.
-    s += pair(9, "$CLAYOUT");
-    s += pair(1, doc.activeLayout);
-  }
+  // Always record the tab the drawing was saved on, Model included. A file saved
+  // from Model used to carry no $CLAYOUT at all, so reopening fell to the
+  // sheet-density guess and could land on a sheet the user was not on - right by
+  // luck when the sheet holds more entities, wrong on a drawing where Model does.
+  s += pair(9, "$CLAYOUT");
+  s += pair(1, doc.activeLayout ?? "Model");
   s += pair(9, "$INSUNITS");
   const unitsMap: Record<string, number> = {
     unitless: 0,

@@ -9822,6 +9822,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       // open-on-that-sheet branch below reads, and every drawing opened on
       // Model whatever sheet it was saved on.
       const savedActiveLayout = doc.activeLayout;
+      // A file that says it was last saved on Model opens on Model. The writer
+      // now always records $CLAYOUT, Model included; without honouring it here
+      // the sheet-density guess below still decided, and it picks the sheet on
+      // any drawing whose sheet holds more entities than model space.
+      if (savedActiveLayout && savedActiveLayout.trim().toUpperCase() === "MODEL") startLayout = -1;
       activate(startLayout);
       // view.w/h are whatever the last resize() saw. A drawing that opens before
       // the workspace has laid out carries a zero or sliver viewport, and every
