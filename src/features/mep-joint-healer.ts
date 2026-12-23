@@ -7,6 +7,7 @@ import { getElements, onAuthoringChange, rebuildAuthored } from "./authoring";
 import { history } from "./history";
 import { isTransitioning } from "../modules/projects/projects";
 import { planElbowConnections, type ConnElbow, type ConnRun, type ElbowPlan } from "../modules/mep/elbow-connect";
+import { clearJoinedRunEnds, markJoinedRunEnd } from "../modules/mep/joint-ends";
 
 // legacy module-local state (formerly on window)
 // eslint-disable-next-line no-unused-vars
@@ -22,6 +23,9 @@ type Snap = { id: string; start?: [number, number]; end?: [number, number]; elev
 
 export function healMepElbows(): number {
   if (busy) return 0;
+  // Every pass recomputes the joins from scratch, so a run that lost its elbow stops being drawn
+  // short at that end.
+  clearJoinedRunEnds();
   const els = getElements();
   const elbows: ConnElbow[] = [];
   const runs: ConnRun[] = [];
@@ -44,6 +48,9 @@ export function healMepElbows(): number {
   }
   if (!elbows.length || !runs.length) return 0;
   const plans: ElbowPlan[] = planElbowConnections(elbows, runs);
+  // Record which run ends this pass joined: the mesh builder draws those ends a hair short so the
+  // run's end face does not sit exactly on the fitting's own end face.
+  for (const pl of plans) for (const t of pl.trims) markJoinedRunEnd(t.runId, t.which);
   if (!plans.length) return 0;
 
   const byId = new Map(els.map((e) => [e.id, e]));

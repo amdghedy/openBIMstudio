@@ -20,6 +20,7 @@ import { endpointForLength, rotateTransformAboutPivot, normalizeDeg, twinElevati
 import { escapeHtml } from "../core/html-escape";
 import { fittingArmLength } from "../modules/mep/fitting-outline";
 import { addTubeEndCaps } from "../modules/mep/tube-caps";
+import { joinedRunEnds, JOINT_INSET } from "../modules/mep/joint-ends";
 import { loftRingsToMesh, transitionRings } from "../modules/mep/rect-loft";
 import { mitreEndFaces, type JoinPeer } from "../modules/geometry/linear-join";
 import { AuthoredWorldBoxCache } from "../modules/geometry/authored-box-cache";
@@ -2826,9 +2827,30 @@ function createMeshBase(el: AuthoredElement): THREE.Object3D | null {
   let mesh: THREE.Mesh | null = null;
 
   if (p.start && p.end) {
-    const [ax, az] = p.start;
-    const [bx, bz] = p.end;
+    let [ax, az] = p.start;
+    let [bx, bz] = p.end;
+    let runElev = p.elevation;
+    let runEndElev = p.endElevation;
     const len = Math.hypot(bx - ax, bz - az);
+    // A run joined to a fitting is drawn a hair short at that end. The joint healer trims the run
+    // to the elbow's tangent point, so the run's end face would sit exactly on the fitting's own
+    // end face; two coincident faces shaded edge-on are what read as a dark slash across the joint.
+    // Only the drawn mesh moves - the stored endpoints, and with them the run length the user sees,
+    // are untouched.
+    if (MEP_LINEAR_TYPES.has(el.type) && len >= 0.05) {
+      const j = joinedRunEnds(el.id);
+      if (j.start || j.end) {
+        const y0 = runElev;
+        const y1 = runEndElev != null && Number.isFinite(runEndElev) ? runEndElev : runElev;
+        const dy = y1 - y0;
+        const L3 = Math.hypot(len, dy) || 1;
+        const ux = (bx - ax) / L3, uz = (bz - az) / L3, uy = dy / L3;
+        const inset = Math.min(JOINT_INSET, L3 / 3);
+        if (j.start) { ax += ux * inset; az += uz * inset; runElev = y0 + uy * inset; }
+        if (j.end) { bx -= ux * inset; bz -= uz * inset; if (runEndElev != null) runEndElev = y1 - uy * inset; }
+      }
+    }
+    const drawLen = Math.hypot(bx - ax, bz - az);
     if (
       len < 0.05 &&
       ["wall", "duct", "pipe", "cable-tray", "conduit", "beam", "strip", "mline"].includes(el.type)
@@ -2841,22 +2863,22 @@ function createMeshBase(el: AuthoredElement): THREE.Object3D | null {
     } else if ((el.type === "pipe" || el.type === "conduit") && len >= 0.05) {
       // Circular cross-section: diameter is thickness (kept equal to height in options).
       const dia = Math.max(Number(p.thickness) || Number(p.height) || 0.1, 0.01);
-      mesh = circularRunMesh(ax, az, bx, bz, p.elevation, p.endElevation, dia, mat);
+      mesh = circularRunMesh(ax, az, bx, bz, runElev, runEndElev, dia, mat);
     } else if (
       ["wall", "duct", "cable-tray", "strip", "beam"].includes(el.type) &&
       len >= 0.05
     ) {
-      const sloped = p.endElevation != null && MEP_LINEAR_TYPES.has(el.type) &&
-        Math.abs(p.endElevation - p.elevation) > 1e-6;
+      const sloped = runEndElev != null && MEP_LINEAR_TYPES.has(el.type) &&
+        Math.abs(runEndElev - runElev) > 1e-6;
       if (sloped) {
-        const run = slopedRun(p.elevation, p.endElevation, len);
+        const run = slopedRun(runElev, runEndElev, drawLen);
         mesh = new THREE.Mesh(new THREE.BoxGeometry(run.length, p.height, p.thickness), mat);
         mesh.position.set((ax + bx) / 2, run.midElevation + p.height / 2, (az + bz) / 2);
         mesh.rotation.order = "YZX";
         mesh.rotation.set(0, Math.atan2(-(bz - az), bx - ax), run.pitch);
       } else {
-        mesh = new THREE.Mesh(new THREE.BoxGeometry(len, p.height, p.thickness), mat);
-        mesh.position.set((ax + bx) / 2, p.elevation + p.height / 2, (az + bz) / 2);
+        mesh = new THREE.Mesh(new THREE.BoxGeometry(drawLen, p.height, p.thickness), mat);
+        mesh.position.set((ax + bx) / 2, runElev + p.height / 2, (az + bz) / 2);
         mesh.rotation.y = Math.atan2(-(bz - az), bx - ax);
       }
     }
