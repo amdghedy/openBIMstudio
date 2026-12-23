@@ -22367,7 +22367,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           // space, so a file with something a million feet out still lands on
           // the drawing rather than on the outlier.
           openFitBounds = M.robustEntityBounds?.(modelEnts) ?? bounds;
-          modelOpenFitUsed = false;
+          // The import lands on Model and fits it here, so Model has been shown:
+          // a later switch back to Model must refit the space, not replay this fit.
+          modelOpenFitUsed = true;
           const boxes = M.primitiveBoxes(modelEnts);
           const fitted = boxes.length ? M.fitViewToGeometry?.(boxes, view.w, view.h, 0.06, uprightRot, null, true) : null;
           if (fitted) view = fitted;
