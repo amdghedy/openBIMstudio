@@ -191,6 +191,13 @@ export interface VisibilityGraphicsState {
    * link (Wave 4). View-local like elementOverrides.
    */
   linkedOverrides: Record<string, GraphicOverride>;
+  /**
+   * Per-workset visibility for this view (Batch 8 Wave 3, audit 75),
+   * keyed by workset id. Absent entry = the workset's own default
+   * visibility; false hides its elements in this view only. View-local
+   * like linkedOverrides: templates never carry or control it.
+   */
+  worksetVisibility: Record<string, boolean>;
   /** Show annotation categories (dimensions, tags, text, grids…). */
   showAnnotations: boolean;
   /** Show analytical / model categories. */
@@ -335,6 +342,7 @@ export function createDefaultVg(): VisibilityGraphicsState {
     appliedFilters: [],
     elementOverrides: {},
     linkedOverrides: {},
+    worksetVisibility: {},
     showAnnotations: true,
     showModel: true,
     detailLevel: "medium",
@@ -384,6 +392,12 @@ export const STANDARD_CATEGORIES: { id: string; label: string; group: string }[]
   // detail items (repeating detail / break lines / north arrows
   // gate on DetailItems above).
   { id: "ViewReferences", label: "View References", group: "Annotation" },
+  // Datum (Batch 8 Wave 3, audit 75): scope-box outlines and
+  // reference-plane lines draw in plan/RCP/section/elevation under
+  // their own categories, so a view can hide datum without hiding
+  // grids or levels.
+  { id: "ScopeBoxes", label: "Scope Boxes", group: "Annotation" },
+  { id: "ReferencePlanes", label: "Reference Planes", group: "Annotation" },
   { id: "GenericModels", label: "Generic Models", group: "Model" },
   { id: "Mass", label: "Mass", group: "Model" },
   { id: "Site", label: "Site", group: "Model" },
@@ -503,6 +517,8 @@ export function resolveTemplateVg(
     ? out.elementOverrides : {};
   out.linkedOverrides = out.linkedOverrides && typeof out.linkedOverrides === "object"
     ? out.linkedOverrides : {};
+  out.worksetVisibility = out.worksetVisibility && typeof out.worksetVisibility === "object"
+    ? out.worksetVisibility : {};
   if (typeof out.showAnnotations !== "boolean") out.showAnnotations = dflt.showAnnotations;
   if (typeof out.showModel !== "boolean") out.showModel = dflt.showModel;
   if (!out.detailLevel) out.detailLevel = dflt.detailLevel;
@@ -537,6 +553,7 @@ export function stripIncludedGroups(
   out.appliedFilters = Array.isArray(out.appliedFilters) ? out.appliedFilters : [];
   out.elementOverrides = out.elementOverrides || {};
   out.linkedOverrides = out.linkedOverrides || {};
+  out.worksetVisibility = out.worksetVisibility || {};
   if (inc.modelCategories) {
     for (const cat of Object.keys(out.categoryOverrides)) {
       if (!isAnnotationCategoryId(cat)) delete out.categoryOverrides[cat];
@@ -592,6 +609,7 @@ export function hasLocalVgContent(
   // to null and the element/linked overrides would vanish with it.
   if (Object.keys(vg.elementOverrides || {}).length > 0) return true;
   if (Object.keys(vg.linkedOverrides || {}).length > 0) return true;
+  if (Object.keys(vg.worksetVisibility || {}).length > 0) return true;
   if (!inc.detailLevel && vg.detailLevel && vg.detailLevel !== "medium") return true;
   if (!inc.modelDisplay && vg.modelDisplay && vg.modelDisplay !== "shaded") return true;
   if (!inc.underlay && vg.underlay &&

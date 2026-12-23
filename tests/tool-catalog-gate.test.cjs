@@ -169,9 +169,14 @@ t("REAL repository counts are pinned (gate sees every registration)", () => {
   // view.fillPatterns, view.materials and view.phaseGraphics open the
   // Object Styles, Fill Patterns, Materials and Phase Graphics editors.
   // 655 -> 656 Batch 7 Wave 1: schedule.template.tpl-area, the Area
-  // Schedule template over the rooms store's Area records.)
-  assert.match(r.stdout, /656 registered commands \(517 literal \+ 139 dynamic\)/);
-  assert.match(r.stdout, /659 catalog entries \(3 pattern\)/);
+  // Schedule template over the rooms store's Area records.
+  // 657 -> 659 Batch 8 Wave 2: export.sheet_cad and
+  // export.cad_layer_mapping open the sheet CAD export and the layer
+  // mapping editor. 659 -> 661 Batch 8 Wave 4:
+  // manage.transfer_standards and manage.documentation_templates open
+  // the Transfer Project Standards / Documentation Templates dialog.)
+  assert.match(r.stdout, /661 registered commands \(522 literal \+ 139 dynamic\)/);
+  assert.match(r.stdout, /664 catalog entries \(3 pattern\)/);
   assert.match(r.stdout, /0 unresolved dynamic site\(s\)/);
 });
 console.log(`=== tool catalog gate: ${n} passed ===`);

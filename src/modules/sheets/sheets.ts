@@ -5,7 +5,8 @@
  * Designed to compete with BIM sheets / Bentley drawing production.
  */
 import type {
-  SheetDef, SheetListDef, SheetViewport, TitleblockDef, ViewportTypeDef,
+  CadLayerMappingDef, PrintSetDef, PrintSettingsDef, SheetDef,
+  SheetListDef, SheetViewport, TitleblockDef, ViewportTypeDef,
 } from "../projects/types";
 import { paperSizeMm, normalizePaperId } from "../../core/paper-sizes";
 import { region } from "../../core/region";
@@ -18,8 +19,16 @@ import {
   cloneSheetListDef, defaultSheetListDef, normalizeSheetListDef,
   DEFAULT_SHEET_LIST_ID,
 } from "./sheet-list";
+import {
+  clonePrintSet, clonePrintSettings, normalizePrintSet,
+  normalizePrintSettings, printSetNameTaken,
+} from "./print-setup";
+import {
+  cloneCadLayerMapping, normalizeCadLayerMapping,
+} from "../export/cad-layer-mapping";
 export type {
-  SheetDef, SheetListDef, SheetViewport, TitleblockDef, ViewportTypeDef,
+  CadLayerMappingDef, PrintSetDef, PrintSettingsDef, SheetDef,
+  SheetListDef, SheetViewport, TitleblockDef, ViewportTypeDef,
 };
 
 const uid = () =>
@@ -30,6 +39,9 @@ let sheets: SheetDef[] = [];
 let titleblocks: TitleblockDef[] = [];
 let viewportTypes: ViewportTypeDef[] = [];
 let sheetLists: SheetListDef[] = [];
+let printSets: PrintSetDef[] = [];
+let printSettings: PrintSettingsDef = normalizePrintSettings(null);
+let cadLayerMapping: CadLayerMappingDef = normalizeCadLayerMapping(null);
 const listeners = new Set<() => void>();
 
 /**
@@ -42,7 +54,7 @@ const STORAGE_KEY = "obs.sheets.v1";
 function persist(): void {
   try {
     localStorage.setItem(
-      STORAGE_KEY, JSON.stringify({ sheets, titleblocks, viewportTypes, sheetLists }),
+      STORAGE_KEY, JSON.stringify({ sheets, titleblocks, viewportTypes, sheetLists, printSets, printSettings, cadLayerMapping }),
     );
   } catch {
     /* storage full / unavailable — the ProjectDoc save path still covers it */
@@ -75,6 +87,8 @@ export function bootSheetsStore(): void {
     const parsed = JSON.parse(raw) as {
       sheets?: SheetDef[]; titleblocks?: TitleblockDef[];
       viewportTypes?: ViewportTypeDef[]; sheetLists?: SheetListDef[];
+      printSets?: PrintSetDef[]; printSettings?: PrintSettingsDef;
+      cadLayerMapping?: CadLayerMappingDef;
     };
     if (Array.isArray(parsed.sheets)) sheets = parsed.sheets.map((s) => cloneSheet(s));
     if (Array.isArray(parsed.titleblocks)) titleblocks = parsed.titleblocks.map((t) => cloneTitleblock(t));
@@ -86,6 +100,13 @@ export function bootSheetsStore(): void {
         .map((d) => normalizeSheetListDef(d))
         .filter((d): d is SheetListDef => !!d);
     }
+    if (Array.isArray(parsed.printSets)) {
+      printSets = parsed.printSets
+        .map((d) => normalizePrintSet(d))
+        .filter((d): d is PrintSetDef => !!d);
+    }
+    printSettings = normalizePrintSettings(parsed.printSettings);
+    cadLayerMapping = normalizeCadLayerMapping(parsed.cadLayerMapping);
     dedupeSheetNumbersInPlace();
     ensureTitleblockLibrary();
     ensureViewportTypeLibrary();
@@ -770,6 +791,109 @@ export function deleteSheetList(
   return { ok: true };
 }
 
+// ── Print sets + print setup (Batch 8 Wave 1, audit 70/72) ───────────────
+//
+// Named print sets (sheet selection + output settings) and the
+// last-used print setup live beside sheet lists: session mirror +
+// ProjectDoc.printSets / printSettings, so a selection is never
+// ephemeral and travels with the project file. Names are unique
+// case-insensitively; checked writes refuse blank/duplicate names
+// whole rather than silently renaming.
+
+export function listPrintSets(): PrintSetDef[] {
+  return printSets.map((d) => clonePrintSet(d));
+}
+
+export function getPrintSet(id: string | undefined): PrintSetDef | undefined {
+  const def = printSets.find((d) => d.id === id);
+  return def ? clonePrintSet(def) : undefined;
+}
+
+export interface PrintSetResult {
+  ok: boolean; error?: string; def?: PrintSetDef;
+}
+
+export function createPrintSet(
+  name: string, sheetIds: string[], settings: PrintSettingsDef,
+): PrintSetResult {
+  const clean = name.trim();
+  if (!clean) return { ok: false, error: "Print set name cannot be blank." };
+  if (printSetNameTaken(printSets, clean)) {
+    return { ok: false, error: `A print set named "${clean}" already exists.` };
+  }
+  const now = Date.now();
+  const def = normalizePrintSet({
+    id: uid(), name: clean, sheetIds, settings,
+    createdAt: now, updatedAt: now,
+  });
+  if (!def) return { ok: false, error: "That print set definition is invalid." };
+  printSets.push(def);
+  notify();
+  return { ok: true, def: clonePrintSet(def) };
+}
+
+/** Checked patch: rename and/or overwrite selection/settings. */
+export function updatePrintSetChecked(
+  id: string,
+  patch: { name?: string; sheetIds?: string[]; settings?: PrintSettingsDef },
+): PrintSetResult {
+  const def = printSets.find((d) => d.id === id);
+  if (!def) return { ok: false, error: "Print set not found." };
+  if (patch.name !== undefined) {
+    const clean = patch.name.trim();
+    if (!clean) return { ok: false, error: "Print set name cannot be blank." };
+    if (printSetNameTaken(printSets, clean, id)) {
+      return { ok: false, error: `A print set named "${clean}" already exists.` };
+    }
+  }
+  const next = normalizePrintSet({
+    ...clonePrintSet(def), ...patch, id, updatedAt: Date.now(),
+  });
+  if (!next) return { ok: false, error: "That print set definition is invalid." };
+  Object.assign(def, next);
+  notify();
+  return { ok: true, def: clonePrintSet(def) };
+}
+
+export function deletePrintSet(id: string): { ok: boolean; error?: string } {
+  const def = printSets.find((d) => d.id === id);
+  if (!def) return { ok: false, error: "Print set not found." };
+  printSets = printSets.filter((d) => d.id !== id);
+  notify();
+  return { ok: true };
+}
+
+/** Last-used print setup (persisted with the project). */
+export function getPrintSettings(): PrintSettingsDef {
+  return clonePrintSettings(printSettings);
+}
+
+export function setPrintSettings(settings: PrintSettingsDef): PrintSettingsDef {
+  printSettings = normalizePrintSettings(settings);
+  notify();
+  return clonePrintSettings(printSettings);
+}
+
+// ── CAD layer mapping (Batch 8 Wave 2, audit 71) ─────────────────────────
+//
+// The category → CAD layer table for DXF/DWG sheet and view export
+// lives beside the print setup: session mirror +
+// ProjectDoc.cadLayerMapping, so the mapping travels with the project
+// file and a consultant's layer standard is never re-typed per export.
+
+/** Current CAD layer mapping (persisted with the project). */
+export function getCadLayerMapping(): CadLayerMappingDef {
+  return cloneCadLayerMapping(cadLayerMapping);
+}
+
+export function setCadLayerMapping(
+  mapping: CadLayerMappingDef,
+): CadLayerMappingDef {
+  cadLayerMapping = normalizeCadLayerMapping(mapping);
+  notify();
+  return cloneCadLayerMapping(cadLayerMapping);
+}
+
 // ── Sheet-level annotations (SheetDef.annotations: text placed on the sheet,
 //    outside any viewport — general notes, key plan labels, drawing keys) ──
 
@@ -989,6 +1113,8 @@ export function setSheetPaper(id: string, size: SheetDef["size"], orientation?: 
 export function loadSheetsFromProject(
   list: SheetDef[] | undefined, tbs?: TitleblockDef[],
   vpts?: ViewportTypeDef[], lists?: SheetListDef[],
+  sets?: PrintSetDef[], settings?: PrintSettingsDef,
+  layerMapping?: CadLayerMappingDef,
 ) {
   sheets = list ? list.map((s) => cloneSheet(s)) : [];
   titleblocks = tbs ? tbs.map((t) => cloneTitleblock(t)) : [];
@@ -1002,6 +1128,18 @@ export function loadSheetsFromProject(
     ? lists.map((d) => normalizeSheetListDef(d))
       .filter((d): d is SheetListDef => !!d)
     : [];
+  // Absent on projects saved before Batch 8 Wave 1: no saved print
+  // sets, default print setup. The project's copy is authoritative —
+  // a set saved in another project never leaks into this one.
+  printSets = sets
+    ? sets.map((d) => normalizePrintSet(d))
+      .filter((d): d is PrintSetDef => !!d)
+    : [];
+  printSettings = normalizePrintSettings(settings);
+  // Absent on projects saved before Batch 8 Wave 2: the Default
+  // standard. The project's copy is authoritative — a mapping edited
+  // in another project never leaks into this one.
+  cadLayerMapping = normalizeCadLayerMapping(layerMapping);
   dedupeSheetNumbersInPlace();
   ensureTitleblockLibrary();
   ensureViewportTypeLibrary();
@@ -1041,6 +1179,8 @@ export function insertSheet(snapshot: SheetDef): void {
 export function getSheetsForSave(): {
   sheets: SheetDef[]; titleblocks: TitleblockDef[];
   viewportTypes: ViewportTypeDef[]; sheetLists: SheetListDef[];
+  printSets: PrintSetDef[]; printSettings: PrintSettingsDef;
+  cadLayerMapping: CadLayerMappingDef;
 } {
   ensureViewportTypeLibrary();
   ensureSheetListLibrary();
@@ -1049,6 +1189,9 @@ export function getSheetsForSave(): {
     titleblocks: titleblocks.map((t) => cloneTitleblock(t)),
     viewportTypes: viewportTypes.map((t) => cloneViewportType(t)),
     sheetLists: sheetLists.map((d) => cloneSheetListDef(d)),
+    printSets: printSets.map((d) => clonePrintSet(d)),
+    printSettings: clonePrintSettings(printSettings),
+    cadLayerMapping: cloneCadLayerMapping(cadLayerMapping),
   };
 }
 

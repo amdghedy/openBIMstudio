@@ -375,8 +375,23 @@ function writeHatch(e: Extract<DxfEntity, { type: "LWPOLYLINE" }>): string {
 
 /** Mark an entity record as paper space (group 67 = 1 inside the AcDbEntity subclass). */
 function inPaperSpace(rec: string): string {
-  if (legacyPrologue) return rec.replace(/^(0\n[^\n]+\n)/, "$167\n1\n");
-  return rec.replace(/^(0\n[^\n]+\n5\n[0-9A-F]+\n100\nAcDbEntity\n)/, "$167\n1\n");
+  // Every record in the string is marked, not just the first: an
+  // INSERT with ATTRIBs + SEQEND is three records, and an ATTRIB
+  // without group 67 reads back as model space, detached from its
+  // insert (Batch 8 Wave 2 titleblock attributes on sheets).
+  const types = "LINE|LWPOLYLINE|POLYLINE|TEXT|MTEXT|CIRCLE|ARC|INSERT"
+    + "|ATTRIB|SEQEND|HATCH|VIEWPORT|POINT|TABLE|DIMENSION|IMAGE|RAY|XLINE";
+  if (legacyPrologue) {
+    return rec.replace(
+      new RegExp(`(^|\\n)(0\\n(?:${types})\\n)`, "g"), "$1$267\n1\n",
+    );
+  }
+  return rec.replace(
+    new RegExp(
+      `(^|\\n)(0\\n(?:${types})\\n5\\n[0-9A-F]+\\n100\\nAcDbEntity\\n)`, "g",
+    ),
+    "$1$267\n1\n",
+  );
 }
 
 /** VIEWPORT entity; returns the written text plus its handle (null in the legacy form, which has none). A8: a locked viewport carries group 90 bit 16384; a clipped viewport carries group 340 pointing at its clip-boundary entity. 2D-6: a per-viewport freeze carries group 331 per frozen layer (soft-pointer handle to the LAYER object); names with no layer handle are dropped. */
@@ -1214,7 +1229,6 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
   // Phase 4c: recorded constraints ride along as XRECORDs in a named dictionary (absent when there are none).
   const stored = (doc.constraints ?? []).filter((c) => Array.isArray(c.refs) && c.refs.length > 0);
   const consDictHandle = stored.length ? nextHandle() : "";
-  const imageDictHandle = doc.entities.some((e) => e.type === "IMAGE") ? nextHandle() : "";
   const consHandles = stored.map(() => nextHandle());
   const paperRecords = layouts.slice(1).map((_, k) => ({
     name: `*Paper_Space${k + 1}`,
@@ -1325,7 +1339,19 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
       s += writeBlockDef(b, styles.nameFor, (opts.hatches ?? "hatch") === "hatch");
       drain();
     }
-    legacyPrologue = true; // DWG-converter block contents use the legacy entity form (see above)
+    // The extra sheets used to be written in the legacy entity form (no handle,
+    // no AcDbEntity marker) because the DWG converter mapped their viewports
+    // while it was still in legacy-block mode. That form is not a valid DXF for
+    // anything else: a handle is required on every entity, and with one missing
+    // ezdxf refuses the whole drawing ("missing 'AcDbMText' subclass in
+    // MTEXT(#None)") while the native reader returns nothing at all - which is
+    // how a QSAVE of a 16 MB drawing produced a file that could not be reopened
+    // (#1013). The ordering the converter needs is kept: the paper blocks are
+    // still written before the anonymous *D dimension blocks. The sheets'
+    // entities are now written like every other entity, and the DWG suites pin
+    // that the sheets, their viewports and their clips still survive the
+    // conversion (tests/cad-dwg-a19, tests/cad-dwg-roundtrip).
+    legacyPrologue = false;
     extraSheets.forEach((sheet, i) => {
       const name = `*Paper_Space${i + 1}`;
       s += pair(0, "BLOCK") + pair(5, nextHandle()) + pair(100, "AcDbEntity") + pair(67, 1) + pair(8, "0");
@@ -1411,6 +1437,14 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
   // its block-based sheets (see the A19 follow-up in the test suite).
   s += pair(0, "SECTION");
   s += pair(2, "OBJECTS");
+  // The image dictionary is written when an IMAGE was written anywhere: model
+  // space, a sheet, or a block body. This drawing's legend pictures live in a
+  // block, and reserving the handle from doc.entities alone left the
+  // dictionary with an empty group 5 - and a DXF with an empty handle is not a
+  // valid file: ezdxf rejects it ("Invalid handle") and the native reader
+  // gives up on the whole drawing, so a QSAVE of this drawing could not be
+  // reopened (#1013). Reserve it here, once every entity has been written.
+  const imageDictHandle = imageDefsOut.size ? nextHandle() : "";
   // Named-objects dictionary (root) + the ACAD_LAYOUT dictionary listing
   // every layout by name -> handle, exactly as ezdxf writes them.
   s += pair(0, "DICTIONARY") + pair(5, rootDictHandle) + pair(330, "0") + pair(100, "AcDbDictionary") + pair(281, 1);

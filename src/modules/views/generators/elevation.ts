@@ -28,6 +28,12 @@ import { surfaceStyleForElement } from "../../materials/material-graphics";
 import {
   elevationAxis, elevationForward, resolvedElevationOrigin,
 } from "../elevation-marker";
+import { scopeBoxesForView } from "../../scope-box/scope-box";
+import { refPlanesStore } from "../../ref-planes/ref-planes";
+import {
+  datumSceneEntities, elevationDatums, intersectCrop,
+} from "../../datum/datum-2d";
+import { annotationSourceViewId } from "../store";
 
 const OUTLINE: StrokeStyle = { color: "#111827", widthPt: 0.25, dash: null };
 const OPENING: StrokeStyle = { color: "#374151", widthPt: 0.18, dash: null };
@@ -100,6 +106,32 @@ export async function generateElevationScene(def: ViewDef): Promise<Scene2D> {
     }
   }
 
+  // Datum (Batch 8 Wave 3, audit 75): applied scope boxes outline
+  // their projection and clip the scene (below); reference planes
+  // draw their intersection line. VG-gated like section datum.
+  const datum = elevationDatums(
+    [...new Map(
+      [...scopeBoxesForView(def.id),
+        ...(annotationSourceViewId(def.id) !== def.id
+          ? scopeBoxesForView(annotationSourceViewId(def.id)) : [])]
+        .map((b) => [b.id, b]),
+    ).values()],
+    refPlanesStore.listPlanes(),
+    { axis, fwd, origin, farClip },
+  );
+  for (const category of ["ScopeBoxes", "ReferencePlanes"] as const) {
+    if (!annotationCategoryVisible(vg, category)) continue;
+    const shapes = datum.datums.filter((d) =>
+      (d.kind === "scope-box") === (category === "ScopeBoxes"));
+    for (const e of applyAnnotationCategoryGraphics(
+      datumSceneEntities(shapes), vg, category, def.scale,
+    )) {
+      scene.layers.annotation.push(e);
+      if (e.kind === "polyline") { for (const [x, z] of e.points) { xs.push(x); zs.push(z); } }
+      else if (e.kind === "text") { xs.push(e.x); zs.push(e.z); }
+    }
+  }
+
   if (xs.length) {
     scene.bounds = {
       minX: Math.min(...xs), minZ: Math.min(...zs),
@@ -110,7 +142,10 @@ export async function generateElevationScene(def: ViewDef): Promise<Scene2D> {
   // Batch 1: the stored crop clips the elevation in scene space (x along
   // the facade axis, y = elevation) — it was ignored here before — and
   // the view's VG detail level scales stroke weights (Coarse 0.8 / Fine 1.15).
-  return applyDetailLevelToScene(clipSceneToCrop(scene, def.crop), vg.detailLevel);
+  const effectiveCrop = def.crop && datum.crop
+    ? intersectCrop(def.crop, datum.crop) ?? def.crop
+    : def.crop ?? datum.crop;
+  return applyDetailLevelToScene(clipSceneToCrop(scene, effectiveCrop), vg.detailLevel);
 }
 
 function projectElement(

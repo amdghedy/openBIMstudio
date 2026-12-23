@@ -2117,6 +2117,12 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         if (!pv.isVisible?.()) { toast("Masking Region needs a plan view — open one from the 2D zone (Menu → Floor Plan (2D))", "warn"); return; }
         pv.startRegion("masking");
       }, "Masking region"), { title: "Draw a masking region to hide geometry (plan view)" }),
+      b("crop", "Reference Plane", safe(() => {
+        const pv = (ctx.features as any).planView;
+        if (typeof pv?.startReferencePlane !== "function") { toast("Reference plane tool is not available — nothing was started", "warn"); return; }
+        pv.startReferencePlane();
+        toast("Reference plane: click two points in the Floor Plan", "info");
+      }, "Reference plane"), { title: "Draw a reference plane in the Floor Plan with two clicks; it draws as datum in plan/section/elevation" }),
       b("filled-region", "Plan Region", safe(async () => {
         const pv = (ctx.features as any).planView;
         if (!pv?.startRegion) { toast("Plan view engine not loaded", "warn"); return; }
@@ -2629,6 +2635,31 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         toast(`${summary.total} worksets, ${summary.totalElements} elements, ${summary.ownedByUser} borrowed by you`, "info", 4000);
         console.table(list.map((w: any) => ({ id: w.id, name: w.name, owner: w.owner, elements: w.elementIds.size })));
       }, "List worksets"), { title: "List all worksets with element counts" }),
+      b("workset", "Assign", safe(async () => {
+        const ids = (ctx.features as any).authoring?.getSelectedIds?.() ?? [];
+        if (!ids.length) { toast("Select element(s) first, then Assign", "warn"); return; }
+        const wsApi = (ctx.features as any).worksets;
+        const list = wsApi?.list?.() ?? [];
+        if (!list.length) { toast("No worksets yet — click Init first", "warn"); return; }
+        const { openFormModal } = await import("../features/form-modal");
+        const r = await openFormModal({
+          title: "Assign to Workset",
+          subtitle: `${ids.length} selected element(s)`,
+          fields: [{
+            kind: "select", key: "workset", label: "Workset",
+            default: list[0].id,
+            options: list.map((w: any) => [w.id, w.name]),
+            hint: "Per-view visibility is set in VG ▸ Worksets.",
+          }],
+        });
+        if (!r) return;
+        let assigned = 0;
+        for (const id of ids) if (wsApi.assignAuthored?.(String(id), r.workset)) assigned++;
+        const ws = list.find((w: any) => w.id === r.workset);
+        toast(assigned
+          ? `Assigned ${assigned} element(s) to workset "${ws?.name ?? r.workset}"`
+          : "Nothing was assigned", assigned ? "success" : "warn");
+      }, "Assign workset"), { title: "Assign the selected elements to a workset (per-view visibility in VG ▸ Worksets)" }),
       b("workset", "Borrow", safe(() => {
         const ids = (ctx.features as any).authoring?.getSelectedIds?.() ?? [];
         if (!ids.length) { toast("Select an element first", "warn"); return; }
@@ -3120,6 +3151,14 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         const m = await import("../modules/phases/dialog");
         m.openPhaseGraphicsDialog();
       }, "Phase graphics"), { title: "Phase Graphics: per-status (New / Existing / Demolished / Temporary) line, fill, halftone and transparency overrides in 2D views" }),
+      b("settings", "Transfer Standards", safe(async () => {
+        const m = await import("../features/transfer-standards-panel");
+        m.openTransferStandardsPanel("transfer");
+      }, "Transfer project standards"), { title: "Transfer Project Standards: selectively copy object styles, line/fill patterns, materials, view templates, filters, dimension/text/tag types, titleblocks, viewport types, print sets, CAD layer mapping, browser schemes, schedules and the keynote table from a standards file or another saved project" }),
+      b("settings", "Doc Templates", safe(async () => {
+        const m = await import("../features/transfer-standards-panel");
+        m.openTransferStandardsPanel("templates");
+      }, "Documentation templates"), { title: "Documentation Templates: save this project's documentation standards (optionally levels/views and sheets) as a template new projects start from" }),
       sep(),
       groupLabel("View Tools"),
       b("crop", "View Tools", safe(() => {

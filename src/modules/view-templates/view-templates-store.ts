@@ -143,6 +143,16 @@ function normalizeVg(raw: unknown): VisibilityGraphicsState | null {
   };
   out.elementOverrides = cleanOverrideRecord(v.elementOverrides);
   out.linkedOverrides = cleanOverrideRecord(v.linkedOverrides);
+  // Workset visibility (Batch 8 Wave 3): boolean record, hostile keys
+  // dropped like the override records above.
+  out.worksetVisibility = {};
+  if (v.worksetVisibility && typeof v.worksetVisibility === "object"
+    && !Array.isArray(v.worksetVisibility)) {
+    for (const [key, value] of Object.entries(v.worksetVisibility as Record<string, unknown>)) {
+      if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
+      if (typeof value === "boolean") out.worksetVisibility[key] = value;
+    }
+  }
   // Legacy per-view filter rules migrate into named filters +
   // applied entries (lossless; see migrateLegacyFilterRules), ahead
   // of any stored applications so relative priority is preserved.
@@ -185,6 +195,7 @@ function normalizeTemplate(raw: unknown): ViewTemplate | null {
   // assigned view.
   vg.elementOverrides = {};
   vg.linkedOverrides = {};
+  vg.worksetVisibility = {};
   const appliesTo = Array.isArray(t.appliesTo)
     ? (t.appliesTo as unknown[]).filter((k): k is ViewKind => typeof k === "string")
     : ["plan", "section", "elevation", "3d"] as ViewKind[];
@@ -213,6 +224,7 @@ function normalizeTemplate(raw: unknown): ViewTemplate | null {
 function sanitizeTemplateVg(vg: VisibilityGraphicsState): VisibilityGraphicsState {
   vg.elementOverrides = {};
   vg.linkedOverrides = {};
+  vg.worksetVisibility = {};
   vg.appliedFilters = Array.isArray(vg.appliedFilters) ? vg.appliedFilters : [];
   vg.filters = Array.isArray(vg.filters) ? vg.filters : [];
   return vg;

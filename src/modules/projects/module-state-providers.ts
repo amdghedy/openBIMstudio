@@ -12,6 +12,7 @@ import { designOptionsStore } from "../design-options/design-options";
 import { phasesStore } from "../phases/phases";
 import { exportWorksetsState, importWorksetsState } from "../worksets/worksets";
 import { exportCropState, importCropState } from "../../features/crop-region";
+import { exportBrowserSchemesState, importBrowserSchemesState } from "../../features/project-browser-schemes";
 import { refPlanesStore } from "../ref-planes/ref-planes";
 import { objectStylesStore } from "../object-styles/store";
 import { fillPatternsStore } from "../fill-patterns/store";
@@ -107,4 +108,7 @@ export function registerProjectModuleStates(): void {
   });
   registerModuleState("cropRegions", { serialize: exportCropState, restore: importCropState, reset: () => importCropState(null) });
   registerModuleState("worksets", { serialize: exportWorksetsState, restore: importWorksetsState, reset: () => importWorksetsState(null) });
+  // Browser organisation schemes (Batch 8 Wave 3, audit 73): custom
+  // schemes + the active scheme travel with the project document.
+  registerModuleState("browserSchemes", { serialize: exportBrowserSchemesState, restore: importBrowserSchemesState, reset: () => importBrowserSchemesState(null) });
 }

@@ -66,6 +66,34 @@ export function restoreModuleState(data: unknown): { restored: string[]; reset: 
   return { restored, reset, issues };
 }
 
+/**
+ * Restore only the named module stores from a snapshot (Transfer
+ * Project Standards, Batch 8 Wave 4): a selective transfer must not
+ * reset the stores it did not touch, which restoreModuleState would.
+ * Keys with no registered provider are reported, never silently
+ * dropped. Never throws.
+ */
+export function restoreModuleStateKeys(
+  data: unknown,
+  keys: readonly string[],
+): { restored: string[]; issues: string[] } {
+  const rec = data && typeof data === "object" && !Array.isArray(data)
+    ? (data as Record<string, unknown>) : {};
+  const restored: string[] = [];
+  const issues: string[] = [];
+  for (const key of keys) {
+    const p = providers.get(key);
+    if (!p) { issues.push(`${key}: no registered store`); continue; }
+    try {
+      p.restore(rec[key]);
+      restored.push(key);
+    } catch (err) {
+      issues.push(`${key}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  return { restored, issues };
+}
+
 /** Tell the project a registered store changed, so autosave picks it up. */
 export function notifyModuleStateChanged(): void {
   try {

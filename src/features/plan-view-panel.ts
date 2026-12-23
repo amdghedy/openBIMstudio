@@ -50,6 +50,7 @@ import {
 import { applyCropToPlanGeometry, resolvePlanCrop, rectToViewDefCrop, viewDefCropToRect } from "../modules/drawings/plan-crop";
 import { dropSegmentsInsideFills, fragmentCutFills, projectedBoundaryEdges } from "../modules/drawings/plan-fragment-fill";
 import { scopeBoxesForView } from "../modules/scope-box/scope-box";
+import { refPlanesStore } from "../modules/ref-planes/ref-planes";
 import { MODULE_STATE_CHANGED_EVENT } from "../modules/projects/module-state";
 import { ctx } from "../core/context";
 
@@ -213,6 +214,8 @@ import { GRID_BUBBLE_RADIUS_MM } from "../modules/grid-bubbles/types";
 
 /** Matchline stroke: the drawing-convention heavy dash, dark red-brown. */
 const MATCHLINE_COLOR = "#7c2d12";
+const SCOPE_BOX_COLOR = "#2563eb";
+const REFERENCE_PLANE_COLOR = "#0d9488";
 import type { VisibilityGraphicsState } from "../modules/view-templates/types";
 
 /* -------------------------------------------------------------------------
@@ -3232,7 +3235,7 @@ dockSideBtn.setAttribute("data-obs-plan-dock-side", "true");
 dockSideBtn.title = "Move the docked plan to the bottom edge";
 
 /* -- Plan modeling state (tools come from ribbon tabs only) -- */
-type PlanMode = "pan" | "select" | "navigate" | "move" | "linear" | "point" | "dim" | "tag" | "text" | "region" | "room" | "fillet";
+type PlanMode = "pan" | "select" | "navigate" | "move" | "linear" | "point" | "dim" | "tag" | "text" | "region" | "room" | "fillet" | "refplane";
 type LinearKind = "wall" | "beam" | "strip" | "duct" | "pipe" | "cable-tray" | "conduit" | "mline" | "brace" | "truss" | "insulation";
 type PointKind = "column" | "footing" | "equipment" | "door" | "window" | "opening";
 
@@ -5850,6 +5853,44 @@ function renderPlan(plan: PlanView) {
 
   applyAnnoGraphics(g, matchlinesMark, "Matchlines");
 
+  // -- Datum (Batch 8 Wave 3, audit 75) -- scope-box footprints and
+  // reference-plane lines from the plan view, labelled, gated and
+  // restyled by their VG categories like matchlines. Annotation:
+  // never model geometry, never in the element count.
+  for (const [category, kind, color, dash] of [
+    ["ScopeBoxes", "scope-box", SCOPE_BOX_COLOR, "0.35 0.18"],
+    ["ReferencePlanes", "reference-plane", REFERENCE_PLANE_COLOR, "0.5 0.12 0.08 0.12"],
+  ] as const) {
+    const datumMark = annoMark(g);
+    for (const d of catVis(category) ? plan.datums ?? [] : []) {
+      if (d.kind !== kind || d.points.length < 2) continue;
+      const pts = d.points.map((q) => screen(q.x, q.z));
+      const poly = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+      poly.setAttribute("points",
+        [...pts, ...(d.closed ? [pts[0]] : [])].map((q) => `${q.x},${q.y}`).join(" "));
+      poly.setAttribute("fill", "none");
+      poly.setAttribute("stroke", color);
+      poly.setAttribute("stroke-width", "0.06");
+      poly.setAttribute("stroke-dasharray", dash);
+      poly.setAttribute(kind === "scope-box" ? "data-obs-scope-box" : "data-obs-reference-plane", d.id);
+      g.appendChild(poly);
+      const lp = screen(d.label.x, d.label.z);
+      const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      t.setAttribute("x", String(lp.x));
+      t.setAttribute("y", String(lp.y));
+      t.setAttribute("font-size", String((3 / 1000) * planViewScale * (zoomedW / 30) * 3));
+      t.setAttribute("font-family", "system-ui, sans-serif");
+      t.setAttribute("text-anchor", "start");
+      t.setAttribute("dominant-baseline", "central");
+      t.setAttribute("fill", color);
+      t.setAttribute("font-weight", "600");
+      t.setAttribute(kind === "scope-box" ? "data-obs-scope-box-label" : "data-obs-reference-plane-label", d.id);
+      t.textContent = d.name;
+      g.appendChild(t);
+    }
+    applyAnnoGraphics(g, datumMark, category);
+  }
+
   // -- Paper background + light grid --
   const paper = document.createElementNS("http://www.w3.org/2000/svg", "rect");
   paper.setAttribute("x", String(vbMinX - 50));
@@ -8028,7 +8069,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
   }
 
   // Modeling / annotation tools only (select / navigate / move handled below)
-  if (planMode === "linear" || planMode === "point" || planMode === "dim" || planMode === "tag" || planMode === "text" || planMode === "region" || planMode === "room") {
+  if (planMode === "linear" || planMode === "point" || planMode === "dim" || planMode === "tag" || planMode === "text" || planMode === "region" || planMode === "room" || planMode === "refplane") {
     let w = clientToWorld(e.clientX, e.clientY);
     if (!w) return;
     // G14: with an override armed, only that snap kind is considered
@@ -8085,6 +8126,38 @@ canvasWrap.addEventListener("mousedown", async (e) => {
       regionDraft.pts.push({ x: w.x, z: w.z });
       if (currentPlan) renderPlan(currentPlan);
       footerStatus(`${regionDraft.type === "revision-cloud" ? "Revision cloud" : "Region"}: ${regionDraft.pts.length} point(s) — close by clicking the first point or Enter, Esc cancels`);
+      return;
+    }
+
+    // -- Reference plane: two clicks define the vertical plane through
+    // the line (Batch 8 Wave 3, audit 75). The plane is vertical, its
+    // extent is half the picked length, and it draws immediately as
+    // datum; rename/offset/delete live in View Tools ▸ Reference Planes.
+    if (planMode === "refplane") {
+      if (!planDrawStart) {
+        planDrawStart = w;
+        footerStatus("Reference plane: click the second point (Esc cancels)");
+        return;
+      }
+      const a = planDrawStart;
+      planDrawStart = null;
+      const dx = w.x - a.x, dz = w.z - a.z;
+      const len = Math.hypot(dx, dz);
+      if (len < 0.01) {
+        footerStatus("Reference plane: the two points coincide — nothing was created. Click two distinct points.");
+        return;
+      }
+      const levels = listAvailableLevels();
+      const selected = levels[Number(levelSelect.value) || 0] ?? levels[0];
+      const count = refPlanesStore.listPlanes().filter((pl) => !pl.pinned).length;
+      const plane = refPlanesStore.createPlane({
+        name: `Reference Plane ${count + 1}`,
+        origin: { x: (a.x + w.x) / 2, y: selected?.elevation ?? 0, z: (a.z + w.z) / 2 },
+        normal: { x: -dz / len, y: 0, z: dx / len },
+        extent: Math.max(0.5, len / 2),
+      });
+      footerStatus(`Reference plane "${plane.name}" created — rename or offset it in View Tools ▸ Reference Planes. Click two points for another, Esc to finish.`);
+      void regenerate();
       return;
     }
 
@@ -11519,6 +11592,22 @@ try {
       try { showWallOpts(false); } catch { /* */ }
       toolHint.textContent = "Revision Cloud - click points around the change, close on the first point or Enter";
       footerStatus("Revision cloud: click at least 3 points, close by clicking the first point or Enter, Esc cancels");
+      if (currentPlan) renderPlan(currentPlan);
+      return true;
+    },
+    /**
+     * Reference-plane authoring (Batch 8 Wave 3): opens the plan and
+     * arms the two-click tool. Esc cancels via cancelAllPlan.
+     */
+    startReferencePlane: (): boolean => {
+      if (!isPlanViewVisible()) togglePlanView();
+      planMode = "refplane";
+      planChain = [];
+      planDrawStart = null;
+      canvasWrap.style.cursor = "crosshair";
+      try { showWallOpts(false); } catch { /* */ }
+      toolHint.textContent = "Reference Plane · click two points";
+      footerStatus("Reference plane: click the first point (Esc cancels)");
       if (currentPlan) renderPlan(currentPlan);
       return true;
     },

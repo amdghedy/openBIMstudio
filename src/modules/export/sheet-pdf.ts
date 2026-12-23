@@ -5,11 +5,20 @@
  */
 
 import { rgb, degrees, PDFPage, PDFFont, type PDFDocument } from "pdf-lib";
-import type { SheetDef, SheetViewport, TitleblockDef } from "../projects/types";
+import type {
+  PrintSettingsDef, SheetDef, SheetViewport, TitleblockDef,
+} from "../projects/types";
 import {
-  getSheet, getSheetList, getSheetSizeMm, getViewportType, listSheets,
-  listTitleblocks,
+  getPrintSettings, getSheet, getSheetList, getSheetSizeMm, getViewportType,
+  listSheets, listTitleblocks,
 } from "../sheets/sheets";
+import {
+  expandFileNamePattern, normalizePrintSettings, pdfFileName,
+  uniqueFileNames,
+} from "../sheets/print-setup";
+import {
+  addPdfBookmarks, applyPrintSettingsToPdf, downloadPdfBytes, downloadPdfZip,
+} from "./pdf-output";
 import { resolveViewportStyle } from "../sheets/viewport-types";
 import {
   SCALE_BAR_HEIGHT_MM, SCALE_BAR_LABEL_GAP_MM, northArrowGeometry,
@@ -26,7 +35,7 @@ import { generateSceneForView } from "../views/generators/index";
 import { buildAnnotationLayer } from "../views/annotation-layer";
 import { withAnnotationLayer } from "../views/scene-annotation-merge";
 import { emptyScene, type Scene2D } from "../views/scene";
-import { createPdfDocument, drawScene2DToPdf, embedSceneImages, MM_TO_PT, downloadPdf } from "./pdf";
+import { createPdfDocument, drawScene2DToPdf, embedSceneImages, MM_TO_PT } from "./pdf";
 import { computeViewportTransform } from "../views/sheet-layout";
 import {
   getSheetRevisions, listAllRevisions, listCloudsForSheet,
@@ -638,12 +647,18 @@ export function drawRevisionTable(
   });
 }
 
-export async function exportSheetToPdf(sheetId: string): Promise<Uint8Array | null> {
-  const sheet = getSheet(sheetId);
-  if (!sheet) return null;
-  const { doc, regular, bold, italic, boldItalic } = await createPdfDocument();
-  const plotText = createPlotTextRenderer(await loadPlotFont());
+type PdfFonts = Awaited<ReturnType<typeof createPdfDocument>>;
 
+/**
+ * Draw one sheet as one page of `doc` — THE sheet page every PDF
+ * pipeline shares (single, combined, separate). Returns the size the
+ * page was drawn at, for print-setup fit/zoom.
+ */
+async function drawSheetPage(
+  doc: PDFDocument, fonts: PdfFonts, plotText: PlotTextRenderer,
+  sheet: SheetDef,
+): Promise<{ w: number; h: number }> {
+  const { regular, bold, italic, boldItalic } = fonts;
   const sizeMm = getSheetSizeMm(sheet.size, sheet.orientation);
   const pageW = sizeMm.w * MM_TO_PT;
   const pageH = sizeMm.h * MM_TO_PT;
@@ -672,63 +687,120 @@ export async function exportSheetToPdf(sheetId: string): Promise<Uint8Array | nu
   await drawTitleblock(page, doc, sheet, pageW, pageH, regular, bold, drawnScales, plotText);
   drawRevisionTable(page, sheet, regular, bold, plotText);
   drawNorthArrow(page, sheet, sizeMm, bold, plotText);
+  return sizeMm;
+}
 
-  return await doc.save();
+/** Token context for one sheet's output file name. */
+export function sheetFileNameContext(sheet: SheetDef, index?: number) {
+  const project = getProjectInfoContext();
+  const revs = getSheetRevisions(sheet.id);
+  return {
+    sheetNumber: sheet.number,
+    sheetName: sheet.name,
+    project: project.name ?? "",
+    projectNumber: project.projectNumber ?? "",
+    revision: revs.length ? revs[revs.length - 1].sequenceLabel : "",
+    date: new Date().toISOString().slice(0, 10),
+    index,
+  };
+}
+
+export async function exportSheetToPdf(
+  sheetId: string, settings?: PrintSettingsDef,
+): Promise<Uint8Array | null> {
+  const sheet = getSheet(sheetId);
+  if (!sheet) return null;
+  const fonts = await createPdfDocument();
+  const plotText = createPlotTextRenderer(await loadPlotFont());
+  const sizeMm = await drawSheetPage(fonts.doc, fonts, plotText, sheet);
+  if (settings) {
+    applyPrintSettingsToPdf(fonts.doc, normalizePrintSettings(settings), [sizeMm]);
+  }
+  return await fonts.doc.save();
+}
+
+/**
+ * Combined PDF of the given sheets (Batch 8 Wave 1): one bookmark
+ * per sheet (number + name), print setup applied. Returns the bytes;
+ * exportAllSheetsToPdf is the downloading wrapper.
+ */
+export async function generateSheetsPdf(
+  sheets: SheetDef[], settings?: PrintSettingsDef,
+): Promise<Uint8Array> {
+  if (!sheets.length) throw new Error("Nothing to publish: no sheets selected.");
+  const fonts = await createPdfDocument();
+  const plotText = createPlotTextRenderer(await loadPlotFont());
+  const sizes: Array<{ w: number; h: number }> = [];
+  for (const sheet of sheets) {
+    sizes.push(await drawSheetPage(fonts.doc, fonts, plotText, sheet));
+  }
+  addPdfBookmarks(fonts.doc, sheets.map((sheet, i) => ({
+    pageIndex: i, title: `${sheet.number} - ${sheet.name}`,
+  })));
+  if (settings) {
+    applyPrintSettingsToPdf(fonts.doc, normalizePrintSettings(settings), sizes);
+  }
+  return await fonts.doc.save();
 }
 
 export async function exportAllSheetsToPdf(
   sheets: SheetDef[],
   filename = "open-bim-studio-sheets.pdf",
+  settings?: PrintSettingsDef,
 ): Promise<void> {
-  const { doc, regular, bold, italic, boldItalic } = await createPdfDocument();
-  const plotText = createPlotTextRenderer(await loadPlotFont());
-
-  for (const sheet of sheets) {
-    const sizeMm = getSheetSizeMm(sheet.size, sheet.orientation);
-    const pageW = sizeMm.w * MM_TO_PT;
-    const pageH = sizeMm.h * MM_TO_PT;
-    const page = doc.addPage([pageW, pageH]);
-
-    page.drawRectangle({ x: 0, y: 0, width: pageW, height: pageH, color: rgb(1, 1, 1) });
-
-    const renderLayout = sheetRenderLayout(
-      sheet, listTitleblocks().find((t) => t.id === sheet.titleblockId),
-    );
-    const border = renderLayout.border;
-    page.drawRectangle({
-      x: border.x * MM_TO_PT,
-      y: border.y * MM_TO_PT,
-      width: border.width * MM_TO_PT,
-      height: border.height * MM_TO_PT,
-      borderWidth: 0.5,
-      borderColor: rgb(0.06, 0.09, 0.16),
-    });
-
-    const drawnScales: Array<number | undefined> = [];
-    for (const vp of sheet.viewports) {
-      drawnScales.push(await drawViewportOnPage(doc, page, sheet, vp, pageH, regular, bold, plotText, { italic, boldItalic }, renderLayout));
-    }
-    drawSheetAnnotations(page, sheet, regular, plotText, bold);
-    await drawTitleblock(page, doc, sheet, pageW, pageH, regular, bold, drawnScales, plotText);
-    drawRevisionTable(page, sheet, regular, bold, plotText);
-    drawNorthArrow(page, sheet, sizeMm, bold, plotText);
-  }
-
-  await downloadPdf(doc, filename);
+  const bytes = await generateSheetsPdf(sheets, settings);
+  downloadPdfBytes(bytes, filename);
 }
 
-export async function downloadSingleSheetPdf(sheetId: string): Promise<void> {
+/**
+ * Publish sheets under a print setup (Batch 8 Wave 1): combined PDF
+ * (bookmarked) or one PDF per sheet delivered as a single ZIP.
+ * File names expand the naming pattern per sheet and are
+ * de-duplicated within the delivery. Returns what was delivered so
+ * the caller reports it truthfully.
+ */
+export async function publishSheetsPdf(
+  sheets: SheetDef[], rawSettings: PrintSettingsDef,
+): Promise<{ mode: "combined" | "separate"; files: string[] }> {
+  const settings = normalizePrintSettings(rawSettings);
+  if (!sheets.length) throw new Error("Nothing to publish: no sheets in the print range.");
+  if (settings.outputMode === "separate") {
+    const names = uniqueFileNames(sheets.map((sheet, i) =>
+      pdfFileName(settings.fileNamePattern, sheetFileNameContext(sheet, i + 1))));
+    const files = [];
+    for (let i = 0; i < sheets.length; i++) {
+      const bytes = await exportSheetToPdf(sheets[i].id, settings);
+      if (!bytes) throw new Error(`Sheet ${sheets[i].number} could not be published.`);
+      files.push({ name: names[i], data: bytes });
+    }
+    const zipName = `${expandFileNamePattern(
+      settings.fileNamePattern,
+      { ...sheetFileNameContext(sheets[0], 1), sheetNumber: "Sheets", sheetName: `${sheets.length} sheets` },
+    )}.zip`;
+    downloadPdfZip(files, zipName);
+    return { mode: "separate", files: names };
+  }
+  const bytes = await generateSheetsPdf(sheets, settings);
+  const name = sheets.length === 1
+    ? pdfFileName(settings.fileNamePattern, sheetFileNameContext(sheets[0], 1))
+    : pdfFileName(settings.fileNamePattern, {
+        ...sheetFileNameContext(sheets[0], 1),
+        sheetNumber: "Sheets", sheetName: `${sheets.length} sheets`,
+      });
+  downloadPdfBytes(bytes, name);
+  return { mode: "combined", files: [name] };
+}
+
+export async function downloadSingleSheetPdf(
+  sheetId: string, settings?: PrintSettingsDef,
+): Promise<void> {
   const sheet = getSheet(sheetId);
   if (!sheet) return;
-  const bytes = await exportSheetToPdf(sheetId);
+  const effective = normalizePrintSettings(settings ?? getPrintSettings());
+  const bytes = await exportSheetToPdf(sheetId, effective);
   if (!bytes) return;
-  const blob = new Blob([bytes as unknown as BlobPart], { type: "application/pdf" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = sheet.number.replace(/[^a-z0-9-]/gi, "_") + ".pdf";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 8000);
+  downloadPdfBytes(
+    bytes,
+    pdfFileName(effective.fileNamePattern, sheetFileNameContext(sheet, 1)),
+  );
 }

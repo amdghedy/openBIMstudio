@@ -149,7 +149,7 @@ export async function setupWorksetPack(): Promise<number> {
       const bucket = TYPE_WORKSET[el.type] ?? "Shared";
       const wid = byName.get(bucket);
       if (!wid) continue;
-      const numId = hashId(el.id);
+      const numId = ws.worksetElementKey(el.id);
       try {
         if (ws.assignToWorkset(numId, wid)) assigned++;
       } catch { /* */ }
@@ -164,11 +164,6 @@ export async function setupWorksetPack(): Promise<number> {
   }
 }
 
-function hashId(id: string): number {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (Math.imul(31, h) + id.charCodeAt(i)) | 0;
-  return Math.abs(h) || 1;
-}
 
 /* ── 6. Revision now ─────────────────────────────────────────────── */
 

@@ -69,8 +69,9 @@ test("what is stored is what prints, in both exporters", () => {
 
 test("titleblocks persist in the session mirror and in the project file", () => {
   // Batch 6 Wave 2 added viewportTypes and Wave 3 sheetLists to the
-  // same mirror/save/load path.
-  assert.ok(sheets.includes("JSON.stringify({ sheets, titleblocks, viewportTypes, sheetLists })"), "session mirror stores titleblocks");
+  // same mirror/save/load path; Batch 8 Wave 1 added printSets +
+  // printSettings, Wave 2 cadLayerMapping.
+  assert.ok(sheets.includes("JSON.stringify({ sheets, titleblocks, viewportTypes, sheetLists, printSets, printSettings, cadLayerMapping })"), "session mirror stores titleblocks");
   assert.ok(/export function getSheetsForSave\(\).*titleblocks: TitleblockDef\[\]/.test(sheets) || sheets.includes("titleblocks: TitleblockDef[]"), "project save carries titleblocks");
   assert.ok(sheets.includes("tbs?: TitleblockDef[]"), "project load restores them");
   assert.ok(sheets.includes("if (s.titleblockId === id) s.updatedAt = Date.now();"), "sheets using the block are marked changed");

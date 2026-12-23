@@ -169,6 +169,10 @@ export interface PlanView {
   texts: PlanText[];
   /** Matchlines bound to this plan (annotation; drawn on the annotation layer). */
   matchlines?: PlanMatchline[];
+  /** Datum shapes (Batch 8 Wave 3, audit 75): scope-box footprints and
+   *  reference-plane lines with name labels, drawn on the annotation
+   *  layer under the ScopeBoxes / ReferencePlanes VG categories. */
+  datums?: import("../datum/datum-2d").PlanDatum[];
   /** Wall poché: cut fills rendered under the outline segments. */
   fills: PlanFill[];
   bounds: { minX: number; minZ: number; maxX: number; maxZ: number };

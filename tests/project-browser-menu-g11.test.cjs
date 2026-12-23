@@ -70,7 +70,7 @@ t("stored views get the three duplicate flavours (Batch 2 Wave 3)", () => {
     node("view-def", "viewdef-plan-level-0", "Level 0 Plan", { viewId: "plan-level-0" }),
   );
   assert.deepStrictEqual(ids(items),
-    ["open", "rename", "duplicate", "duplicate-detailing", "duplicate-dependent", "delete"]);
+    ["open", "rename", "set-discipline", "duplicate", "duplicate-detailing", "duplicate-dependent", "delete"]);
   assert.strictEqual(byId(items, "duplicate").label, "Duplicate view");
   assert.strictEqual(byId(items, "duplicate-detailing").label, "Duplicate with Detailing");
   assert.strictEqual(byId(items, "duplicate-dependent").label, "Duplicate as Dependent View");

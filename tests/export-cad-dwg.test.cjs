@@ -39,7 +39,9 @@ try {
     const room = back.entities.find((e) => e.type === "TEXT" && e.value === "Room 101");
     ok(room && Math.abs(room.height - 7 * 25.4 / 72 * 100) < 0.5, "text height survives (" + (room && room.height) + ")");
     const red = back.entities.find((e) => e.type === "LINE" && e.rgb === 0xff0000);
-    ok(red && red.lineType === "DASHED", "true colour and dashed linetype survive");
+    // Batch 8 Wave 2: the stroke dash pattern becomes a named linetype
+    // definition in drawing units, and it survives the DWG leg.
+    ok(red && red.lineType === "OBS-400-200", "true colour and dash-pattern linetype survive: " + (red && red.lineType));
     const l10 = back.entities.filter((e) => e.type === "LINE" && e.layer === "A-CUT")[0];
     ok(l10 && Math.abs(Math.max(l10.start.x, l10.end.x) - 10000) < 1e-6, "mm coordinates survive");
     // 3D DXF through the DWG writer: record the truth.
