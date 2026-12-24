@@ -37,6 +37,7 @@ import {
 
 export type ProjectBrowserMenuActionId =
   | "open"
+  | "open-plan-workspace"
   | "rename"
   | "duplicate"
   | "duplicate-detailing"
@@ -58,7 +59,8 @@ export type ProjectBrowserMenuActionId =
   | "open-model-tree"
   | "open-properties"
   | "expand-all"
-  | "set-discipline";
+  | "set-discipline"
+  | "update-camera";
 
 export interface ProjectBrowserMenuItem {
   id: ProjectBrowserMenuActionId;
@@ -138,13 +140,36 @@ export function menuItemsForNode(
       // show Delete disabled with the reason instead of a live action
       // that would fail after its confirm dialog.
       const hasDependents = node.meta?.hasDependents === true;
+      const deleteItem = hasDependents
+        ? { ...DELETE, disabled: true, disabledReason: "Delete its dependent views first — they share this view's annotation" }
+        : DELETE;
+      // A 3D camera view (Batch 1b): Open restores its camera and
+      // Update Camera re-saves the current one. Detailing/dependent
+      // duplicates are annotation concepts — a dependent 3D view
+      // would copy the camera, not share it — so they are not
+      // offered; plain Duplicate copies the camera honestly.
+      if (node.meta?.viewKind === "3d") {
+        return [
+          OPEN, RENAME,
+          item("update-camera", "Update Camera from Current View", { icon: "📷" }),
+          item("set-discipline", "Set Discipline…", { icon: "🏷" }),
+          DUPLICATE_VIEW,
+          deleteItem,
+        ];
+      }
+      // Plan/RCP views (duplicates and dependents included) can open
+      // bound in the Plan Workspace (Batch 2b); other kinds cannot,
+      // so they are not offered a dead entry.
+      const planLike = node.meta?.viewKind === "plan" || node.meta?.viewKind === "rcp";
       return [
-        OPEN, RENAME,
+        OPEN,
+        ...(planLike
+          ? [item("open-plan-workspace", "Open in Plan Workspace", { icon: "📐" })]
+          : []),
+        RENAME,
         item("set-discipline", "Set Discipline…", { icon: "🏷" }),
         DUPLICATE_VIEW, DUPLICATE_DETAILING, DUPLICATE_DEPENDENT,
-        hasDependents
-          ? { ...DELETE, disabled: true, disabledReason: "Delete its dependent views first — they share this view's annotation" }
-          : DELETE,
+        deleteItem,
       ];
     }
     case "view-saved":
@@ -184,9 +209,9 @@ export function menuItemsForNode(
       if (node.id === "views-saved") {
         return [item("save-view", "Save Current View", { icon: "＋" }), EXPAND_ALL];
       }
-      // Detail views are created by a callout on their parent plan and
-      // stored-3d views have no 2D generator: existing ones still list
-      // and open, but no bare creation is offered for either.
+      // Detail views are created by a callout on their parent plan:
+      // existing ones still list and open, but no bare creation is
+      // offered. 3D views create from the current camera (Batch 1b).
       // Organisation-scheme groups (discipline / level / sheet) are not
       // view kinds: only a view-type group creates a view (audit 73).
       const groupKind = typeof node.meta?.groupKey === "string"

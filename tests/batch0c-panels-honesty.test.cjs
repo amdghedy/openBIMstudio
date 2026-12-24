@@ -77,24 +77,22 @@ const node = (kind, id, label, meta) => ({ id, kind, label, icon: "·", ...(meta
 const ids = (items) => (items ?? []).map((i) => i.id);
 
 /* ── 1. Empty view kinds are not creatable ────────────────────────────── */
-t("creation menus offer drafting / legend, never bare detail / stored-3d (Batch 3)", () => {
+t("creation menus offer drafting / legend / 3d-from-camera, never bare detail (Batch 1b)", () => {
   for (const [id, label] of [
     ["views-drafting", "Drafting Views"],
     ["views-legend", "Legends"],
+    // Batch 1b: a 3D view is created from the current camera and
+    // carries it in the project document, so creation is real.
+    ["views-3d", "3D Views"],
   ]) {
     const items = menuItemsForNode(node("view-group", id, label));
     assert.ok(ids(items).includes("new-view"), `${label} must offer creation now`);
   }
-  for (const [id, label] of [
-    ["views-detail", "Detail Views"],
-    ["views-3d", "3D Views"],
-  ]) {
-    const items = menuItemsForNode(node("view-group", id, label));
-    assert.ok(!ids(items).includes("new-view"), `${label} must not offer bare creation`);
-  }
+  const detailItems = menuItemsForNode(node("view-group", "views-detail", "Detail Views"));
+  assert.ok(!ids(detailItems).includes("new-view"), "Detail Views must not offer bare creation");
   assert.deepStrictEqual(
     [...tree.NON_CREATABLE_VIEW_KINDS].sort(),
-    ["3d", "detail"],
+    ["detail"],
   );
 });
 
@@ -128,19 +126,21 @@ t("existing saved views of every kind still list in the tree (not vanished)", ()
   assert.deepStrictEqual(detail.children.map((n) => n.label), ["Old Detail"]);
 });
 
-t("Views panel dropdown creates only kinds with a generator", () => {
+t("Views panel dropdown creates generator kinds plus 3d-from-camera (Batch 1b)", () => {
   const src = read("src/features/views-panel.ts");
   const m = src.match(/const kinds: ViewKind\[\] = \[([^\]]+)\]/);
   assert.ok(m, "kinds array not found");
-  assert.strictEqual(m[1].replace(/\s+/g, ""), '"plan","rcp","section","elevation","drafting","legend"');
+  assert.strictEqual(m[1].replace(/\s+/g, ""), '"plan","rcp","section","elevation","3d","drafting","legend"');
   // Rendering goes through the one shared dispatch (Batch 3).
   assert.ok(/generateSceneForView\(view\)/.test(src), "shared dispatch must render the view");
 });
 
-t("Project Browser create action itself refuses bare detail / stored-3d (defence in depth)", () => {
+t("Project Browser create action itself refuses bare detail; 3d captures the camera (defence in depth)", () => {
   const src = read("src/features/project-browser.ts");
   assert.ok(/NON_CREATABLE_VIEW_KINDS\.includes\(kind\)/.test(src));
-  assert.ok(/would open blank/.test(src), "refusal must explain why");
+  assert.ok(/Callout tool on a plan view/.test(src), "refusal must explain why");
+  assert.ok(/kind === "3d"[\s\S]{0,400}saveCurrentView\(name\)/.test(src),
+    "3D creation must capture the current camera, not create a bare view");
 });
 
 /* ── 2. Duplicate label ───────────────────────────────────────────────── */

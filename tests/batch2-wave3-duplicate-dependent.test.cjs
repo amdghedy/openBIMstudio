@@ -350,21 +350,21 @@ const stubPlugin = (map) => ({ name: "stubs", setup(b) {
     assert.strictEqual(floorPlans.count, 4, "quick entry + 3 views counted");
     const items = menu.menuItemsForNode(primaryNode);
     assert.deepStrictEqual(items.map((i) => i.id),
-      ["open", "rename", "set-discipline", "duplicate", "duplicate-detailing", "duplicate-dependent", "delete"]);
+      ["open", "open-plan-workspace", "rename", "set-discipline", "duplicate", "duplicate-detailing", "duplicate-dependent", "delete"]);
     assert.strictEqual(items.find((i) => i.id === "delete").disabled, true,
       "primary delete disabled with dependents");
   });
 
-  t("ribbon Dependent is real; PW limitation labelled; stub registry gone", () => {
+  t("ribbon Dependent is real; PW opening labelled; stub registry gone", () => {
     const ribbon = read("src/shell/ribbon.ts");
     assert.ok(/createDependentView\(activeId\)/.test(ribbon));
     assert.ok(!/Dependent views are not available yet/.test(ribbon));
-    assert.ok(/plan workspace edits the primary/.test(ribbon), "PW limitation in ribbon toast");
+    assert.ok(/Open it in the Plan Workspace from the Project Browser/.test(ribbon), "PW opening in ribbon toast (Batch 2b)");
     const pb = read("src/features/project-browser.ts");
     assert.ok(/duplicateViewWithDetailing/.test(pb) && /detailingSummary/.test(pb),
       "browser clones detailing and toasts counts");
-    assert.ok(/plan workspace edits the level's canonical plan/.test(pb),
-      "PW limitation in detailing toast");
+    assert.ok(/Open in Plan Workspace to edit this copy's own annotation/.test(pb),
+      "PW opening in detailing toast (Batch 2b)");
     assert.ok(!fs.existsSync(path.join(ROOT, "src/modules/dependent-views/dependent-views.ts")),
       "stub module deleted");
     const globals = read("src/modules/module-globals.ts");

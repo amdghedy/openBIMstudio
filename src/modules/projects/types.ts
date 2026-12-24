@@ -5,6 +5,7 @@ import type { MepModelSnapshot } from "../mep/model-lifecycle";
 import type { KbCsdRuleProfile } from "../mep/kb-csd-rules";
 import type { DocumentationSnapshot } from "../documentation/documentation-persistence";
 import type { FamilyDefinition } from "../families/types";
+import type { ProjectUnitsConfig } from "../../core/units-config";
 
 // ── Geometry / authored element types ─────────────────────────────────────
 export type Vec2 = [number, number];
@@ -626,6 +627,17 @@ export interface ProjectDoc {
   description?: string;
   status?: ProjectStatus;
   units?: ProjectUnits;
+  /**
+   * Detailed per-project display units (Batch 1b): system bundle +
+   * per-kind overrides, applied on open/create and written whenever
+   * units change while the project is open. Absent on legacy
+   * projects — the coarse `units` family above is the fallback and
+   * the detailed config is recorded on the next save. Validated on
+   * load (project-schema.ts); an invalid value is dropped with an
+   * issue, never guessed. localStorage (`obs.units.*`) remains the
+   * no-project default only.
+   */
+  unitsConfig?: ProjectUnitsConfig;
   template?: ProjectTemplate;
   owner?: string;
 
@@ -739,8 +751,9 @@ export interface ProjectDoc {
 
   /** Plan-view dimensions (aligned / linear / chains) drawn in the 2D floor plan. */
   planDimensions?: unknown[];
-  /** Plan-view tags and text notes. */
-  planAnnotations?: { tags: unknown[]; notes: unknown[] };
+  /** Plan-view tags, text notes and section callouts (callouts
+   *  absent in files saved before they were persisted). */
+  planAnnotations?: { tags: unknown[]; notes: unknown[]; callouts?: unknown[] };
   /** Filled / masking regions drawn in 2D plan views (Region2D records). */
   planRegions2d?: unknown[];
 

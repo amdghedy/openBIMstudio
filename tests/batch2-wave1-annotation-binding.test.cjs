@@ -111,7 +111,7 @@ t("every planDims/planTags/planNotes/planCallouts creation literal carries viewI
   assert.ok(count >= 12, `expected many creation sites, found ${count}`);
   // The three-point aligned/linear dim is built as a variable first.
   const dimObj = src.slice(src.indexOf("const dim: PlanDimension = {"));
-  assert.ok(/viewId: annoViewId\(\)/.test(dimObj.slice(0, 200)), "three-point dim must stamp annoViewId()");
+  assert.ok(/viewId: annoSourceViewId\(\)/.test(dimObj.slice(0, 200)), "three-point dim must stamp the annotation source (primary when a dependent is open, Batch 2b)");
 });
 
 // ── 2. Views panel merges + legend/schedule dispatch ────────────────────
@@ -148,9 +148,9 @@ t("keynote binds to the caller's view id", () => {
   const seg = src.slice(src.indexOf('this.active === "keynote"'), src.indexOf('this.active === "tag-category"'));
   assert.ok(/assignKeynote\(\{[^}]*viewId,/.test(seg), "assignKeynote must receive the passed viewId");
 });
-t("plan workspace forwards annoViewId() and owns the section marker", () => {
+t("plan workspace forwards annoSourceViewId() and owns the section marker", () => {
   const src = read("src/features/plan-view-panel.ts");
-  assert.ok(/toolState\.click\(w\.x, w\.z, annoViewId\(\), planViewScale, tol, "plan", \{ sectionMarkerOwner: "caller" \}\)/.test(src));
+  assert.ok(/toolState\.click\(w\.x, w\.z, annoSourceViewId\(\), planViewScale, tol, "plan", \{ sectionMarkerOwner: "caller" \}\)/.test(src));
   assert.ok(!/toolState\.click\([^)]*""/.test(src), "no empty viewId forward");
 });
 t("section label counting includes plan-workspace markers", () => {

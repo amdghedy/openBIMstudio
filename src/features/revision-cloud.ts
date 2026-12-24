@@ -139,9 +139,13 @@ export function placeCloud(
   if (!boundView) {
     try {
       const pv = (ctx.features as Record<string, unknown>).planView as
-        | { currentViewId?: () => string }
+        | { currentViewId?: () => string; annotationViewId?: () => string }
         | undefined;
-      boundView = typeof pv?.currentViewId === "function" ? pv.currentViewId() : null;
+      // Clouds are annotation records: on a dependent view they bind
+      // to the primary's set, where every surface reads them.
+      boundView = typeof pv?.annotationViewId === "function"
+        ? pv.annotationViewId()
+        : typeof pv?.currentViewId === "function" ? pv.currentViewId() : null;
     } catch { boundView = null; }
   }
   if (!boundView) return null;

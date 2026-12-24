@@ -7,7 +7,7 @@ import { generatePlanView } from "../../drawings/plan-generator";
 import type { PlanView } from "../../drawings/plan-types";
 import { resolvePlanCrop } from "../../drawings/plan-crop";
 import { scopeBoxesForView } from "../../scope-box/scope-box";
-import { annotationSourceViewId, getView, vgSourceViewId } from "../store";
+import { annotationSourceViewId, getView, resolveViewPhase, vgSourceViewId } from "../store";
 import { insulationBattingPoints } from "../annotate-distinctions";
 import { POCHE_PATTERN_LINE } from "../../drawings/plan-poche";
 import type { ViewDef } from "../types";
@@ -23,7 +23,7 @@ import { phasesStore } from "../../phases/phases";
 import { planRegionCutPlaneAt, planRegionHighestCut } from "../../filled-regions/types";
 import { migrateLegacyRegionsNow } from "../region-migration";
 import { designOptionsStore } from "../../design-options/design-options";
-import { GRID_BUBBLE_RADIUS_MM } from "../../grid-bubbles/types";
+import { GRID_BUBBLE_RADIUS_MM, isGridBubbleHidden } from "../../grid-bubbles/types";
 import { datumSceneEntities, planDatumsAsScene } from "../../datum/datum-2d";
 
 /** Matchline stroke: the drawing-convention heavy dash, dark red-brown. */
@@ -78,8 +78,11 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
     const key = subcategory ? `${el.id}|${subcategory}` : el.id;
     let r = resolved.get(key);
     if (!r) {
+      const viewPhase = resolveViewPhase(def.id) ?? def.phase;
       r = resolveElementVisibility(el, vg, {
-        phaseVisible: (a) => phasesStore.isVisible(a),
+        phaseVisible: (a) => phasesStore.isVisible(a, viewPhase),
+        phaseGraphics: (a) => phasesStore.phaseGraphicsFor(a, viewPhase),
+        discipline: def.discipline,
         designOptionVisible: (id) => designOptionsStore.isVisible(id),
       }, subcategory);
       resolved.set(key, r);
@@ -362,6 +365,11 @@ export async function generatePlanScene(def: ViewDef): Promise<Scene2D> {
   const gridHeadEntities: SceneEntity[] = [];
   for (const t of planView.texts) {
     if (t.kind === "grid" && !gridsVisible) continue;
+    // Per-view bubble hiding (Batch 2b): this view's own list — a
+    // dependent carries its own, so hiding a bubble here never hides
+    // it on the primary (or vice versa). The grid line above is
+    // untouched; VG Grids / Grids.Bubble still gate line and bubbles.
+    if (t.kind === "grid" && isGridBubbleHidden(def.hiddenGridBubbles, t.gridId, t.gridEnd)) continue;
     const color = t.kind === "grid" ? "#a04a4a" : "#1a1a1a";
     // A grid head is a bubble: the ring and its label are annotation, so they
     // ride the annotation layer (the one dimensions and tags use) at paper

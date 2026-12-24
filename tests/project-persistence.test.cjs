@@ -342,6 +342,21 @@ const t = (label, fn) => { n += 1; fn(); console.log(`  ok ${n} — ${label}`); 
       "./project-schema": schema,
       "./project-integrity": integrity,
       "./project-info-context": { setProjectInfoContext: noop },
+      // Batch 1b: projects.ts binds/applies per-project units.
+      "../../core/units": {
+        units: {
+          getConfig: () => ({ length: "m" }),
+          snapshotProjectUnits: () => ({
+            system: "metric-m",
+            config: { length: "m", area: "m2", volume: "m3", mass: "kg", angle: "deg", temperature: "C" },
+          }),
+          setProjectBound: noop,
+          applyProjectUnitsConfig: noop,
+          onChange: noop,
+        },
+        applyProjectUnitFamily: noop,
+      },
+      "../../core/units-config": require(find(out, "units-config.js")),
       "./auto-reopen": { recordLastProjectId: noop },
       "../bim-gaps/project-scope": { bindLiveStoresToDoc: noop },
       "./persistence": { clearCrashMarker: () => { marker = false; } },

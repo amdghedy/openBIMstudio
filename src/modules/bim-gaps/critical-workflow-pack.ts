@@ -541,7 +541,10 @@ function spaceElementsEvenlyImpl(ids?: string[]): number {
  */
 export function createMatchline(): MatchlineRecord | null {
   const els = (ctx.features as Any)?.authoring?.getElements?.() ?? [];
-  const viewId = (ctx.features as Any)?.planView?.currentViewId?.() ?? null;
+  // Matchlines are annotation: bind to the annotation source (the
+  // primary's set when a dependent view is open in the workspace).
+  const pv = (ctx.features as Any)?.planView;
+  const viewId = pv?.annotationViewId?.() ?? pv?.currentViewId?.() ?? null;
   const rec = matchlineAcrossModel(els, viewId);
   if (!rec) { notify("warn", "Matchline: nothing in the model to span"); return null; }
   notifyAnnotationChange();

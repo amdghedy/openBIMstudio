@@ -1702,7 +1702,9 @@ function render(): void {
     for (const v of views) {
       const opt = document.createElement("option");
       opt.value = v.id;
-      opt.textContent = v.name + "  (" + v.kind + ")";
+      opt.textContent = v.name + "  (" + v.kind
+        + (v.kind === "3d" ? " — camera view, prints as empty placeholder" : "")
+        + ")";
       viewPicker.appendChild(opt);
     }
     for (const so of scheduleOptions) {
@@ -2286,7 +2288,7 @@ function drawViewport(
     msg.setAttribute("font-size", String(MISSING_VIEWPORT_STYLE.fontSizeMm));
     msg.setAttribute("fill", MISSING_VIEWPORT_STYLE.textFill);
     msg.setAttribute("font-family", "system-ui, sans-serif");
-    msg.textContent = emptyViewportText(vp.title || viewDef.name);
+    msg.textContent = emptyViewportText(vp.title || viewDef.name, viewDef.kind);
     svg.appendChild(msg);
   }
 

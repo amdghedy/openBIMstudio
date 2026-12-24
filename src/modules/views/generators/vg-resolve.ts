@@ -11,7 +11,7 @@ import type { Scene2D, SceneEntity, SceneLayer } from "../scene";
 import { paperToWorld } from "../scene";
 import type { VisibilityGraphicsState } from "../../view-templates/types";
 import { viewTemplatesStore } from "../../view-templates/view-templates-store";
-import { getView, vgSourceViewId } from "../store";
+import { getView, resolveViewPhase, vgSourceViewId } from "../store";
 import { annotationCategoryGraphics, annotationCategoryVisible, lineWeightToPt, resolveElementVisibility, VG_TRANSPARENT_OPACITY, type ElementVisibilityInput, type ResolvedElementVisibility } from "../../view-templates/vg-apply";
 import { patternDash, type GraphicsBand } from "../../object-styles/types";
 import { objectStylesStore } from "../../object-styles/store";
@@ -45,8 +45,11 @@ export function buildVisibilityResolver(
     const key = subcategory ? `${el.id}|${subcategory}` : el.id;
     let r = cache.get(key);
     if (!r) {
+      const viewPhase = resolveViewPhase(def.id) ?? def.phase;
       r = resolveElementVisibility(el, vg, {
-        phaseVisible: (a) => phasesStore.isVisible(a),
+        phaseVisible: (a) => phasesStore.isVisible(a, viewPhase),
+        phaseGraphics: (a) => phasesStore.phaseGraphicsFor(a, viewPhase),
+        discipline: def.discipline,
         designOptionVisible: (id) => designOptionsStore.isVisible(id),
       }, subcategory);
       cache.set(key, r);

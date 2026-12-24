@@ -111,7 +111,7 @@ async function viewportSvg(
     const ann = buildAnnotationLayer(view.id, scaleDenom, undefined, { fallbackTemplateId: view.templateId ?? null });
     const scene: Scene2D = withAnnotationLayer(base, ann.entities, ann.detailEntities);
     if (sceneEntityCount(scene) === 0) {
-      parts.push(missingViewportSvg(vp, emptyViewportText(vp.title || view.name)));
+      parts.push(missingViewportSvg(vp, emptyViewportText(vp.title || view.name, view.kind)));
     } else {
       const clipId = "vpclip-" + vp.id.replace(/[^a-z0-9-]/gi, "_");
       const sceneSvg = renderSceneToSvg(scene, {

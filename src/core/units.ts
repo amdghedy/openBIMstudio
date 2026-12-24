@@ -13,31 +13,31 @@
  * individual kinds.
  */
 import { i18n, type Locale } from "./i18n";
+import {
+  UNIT_SYSTEM_PRESETS,
+  resolveProjectUnits,
+  validateProjectUnitsConfig,
+  type AngleUnit,
+  type AreaUnit,
+  type LengthUnit,
+  type MassUnit,
+  type ProjectUnitsConfig,
+  type TemperatureUnit,
+  type UnitConfig,
+  type UnitSystem,
+  type VolumeUnit,
+} from "./units-config";
 
-export type UnitSystem =
-  | "metric-mm"      // mm / m² / m³ / kg — common in EU, CN, JP
-  | "metric-cm"      // cm / m² / m³ / kg — common in FR, ES, IT
-  | "metric-m"       // m / m² / m³ / kg  — international, IFC-native
-  | "imperial-in"    // in / ft² / ft³ / lb
-  | "imperial-ft";   // ft / ft² / ft³ / lb
-
-export type LengthUnit = "mm" | "cm" | "m" | "ft" | "in" | "ft-in";
-export type AreaUnit = "mm2" | "cm2" | "m2" | "ft2" | "in2";
-export type VolumeUnit = "mm3" | "cm3" | "m3" | "ft3" | "in3" | "l";
-export type MassUnit = "g" | "kg" | "t" | "lb" | "oz";
-export type AngleUnit = "deg" | "rad" | "grad";
-export type TemperatureUnit = "C" | "F" | "K";
+// The unit vocabulary lives in ./units-config (pure, so the project
+// schema can validate a stored config); re-exported here so every
+// existing `from "../core/units"` import keeps working.
+export type {
+  AngleUnit, AreaUnit, LengthUnit, MassUnit, ProjectUnitsConfig,
+  TemperatureUnit, UnitConfig, UnitSystem, VolumeUnit,
+} from "./units-config";
+export { resolveProjectUnits, unitFamilyOf, validateProjectUnitsConfig } from "./units-config";
 
 export type UnitKind = "length" | "area" | "volume" | "mass" | "angle" | "temperature";
-
-export interface UnitConfig {
-  length: LengthUnit;
-  area: AreaUnit;
-  volume: VolumeUnit;
-  mass: MassUnit;
-  angle: AngleUnit;
-  temperature: TemperatureUnit;
-}
 
 export interface DisplayOptions {
   /** Fixed decimal places. Omit for auto. */
@@ -57,13 +57,7 @@ export interface DisplayOptions {
 const STORAGE_SYSTEM = "obs.units.system";
 const STORAGE_CONFIG = "obs.units.config";
 
-const SYSTEM_PRESETS: Record<UnitSystem, UnitConfig> = {
-  "metric-mm":    { length: "mm", area: "m2",  volume: "m3",  mass: "kg", angle: "deg", temperature: "C" },
-  "metric-cm":    { length: "cm", area: "m2",  volume: "m3",  mass: "kg", angle: "deg", temperature: "C" },
-  "metric-m":     { length: "m",  area: "m2",  volume: "m3",  mass: "kg", angle: "deg", temperature: "C" },
-  "imperial-in":  { length: "in", area: "ft2", volume: "ft3", mass: "lb", angle: "deg", temperature: "F" },
-  "imperial-ft":  { length: "ft", area: "ft2", volume: "ft3", mass: "lb", angle: "deg", temperature: "F" },
-};
+const SYSTEM_PRESETS = UNIT_SYSTEM_PRESETS;
 
 /* ── Conversion factors to SI (metres, m², m³, kilograms, radians, kelvin) */
 
@@ -133,6 +127,15 @@ class UnitsService {
   private config: UnitConfig = { ...SYSTEM_PRESETS["metric-m"] };
   private listeners = new Set<ChangeListener>();
   private booted = false;
+  /**
+   * True while a project is open (Batch 1b): the project's detailed
+   * config (ProjectDoc.unitsConfig) is the record, and localStorage
+   * keeps the no-project default untouched — opening an imperial
+   * project must not rewrite the default the next blank session
+   * starts from. projects.ts sets this on open/create/adopt and
+   * clears it (restoring the default) when the project goes away.
+   */
+  private projectBound = false;
 
   /* ── Lifecycle ──────────────────────────────────────────────────── */
 
@@ -147,8 +150,14 @@ class UnitsService {
       }
       const rawCfg = localStorage.getItem(STORAGE_CONFIG);
       if (rawCfg) {
-        const parsed = JSON.parse(rawCfg) as Partial<UnitConfig>;
-        this.config = { ...this.config, ...parsed };
+        // Validated like a project config: an unknown stored unit
+        // falls back to the system preset instead of poisoning
+        // every formatter with a value it cannot convert.
+        const parsed = validateProjectUnitsConfig({
+          system: this.system,
+          config: JSON.parse(rawCfg),
+        });
+        if (parsed) this.config = { ...parsed.config };
       }
     } catch { /* */ }
   }
@@ -164,6 +173,73 @@ class UnitsService {
   }
 
   getConfig(): UnitConfig { return { ...this.config }; }
+
+  /** The current detailed config, as stored on a project document. */
+  snapshotProjectUnits(): ProjectUnitsConfig {
+    return { system: this.system, config: { ...this.config } };
+  }
+
+  isProjectBound(): boolean { return this.projectBound; }
+
+  /**
+   * Bind/unbind the display to the open project. Binding alone
+   * changes nothing on screen; applyProjectUnitsConfig does that.
+   * Unbinding restores the no-project default from localStorage.
+   */
+  setProjectBound(bound: boolean): void {
+    if (this.projectBound === bound) return;
+    this.projectBound = bound;
+    if (!bound) this.restoreLocalDefault();
+  }
+
+  /**
+   * Apply a project's detailed config (validated by the caller /
+   * resolveProjectUnits). Emits like any other change so panels
+   * re-render; projects.ts suppresses the dirty write during
+   * hydration, the same guard documentation restore uses. Never
+   * writes localStorage: that stays the no-project default.
+   */
+  applyProjectUnitsConfig(
+    cfg: ProjectUnitsConfig,
+    opts: { bind?: boolean } = {},
+  ): void {
+    const valid = validateProjectUnitsConfig(cfg);
+    if (!valid) return;
+    if (opts.bind !== false) this.projectBound = true;
+    if (valid.system === this.system
+      && JSON.stringify(valid.config) === JSON.stringify(this.config)) return;
+    this.system = valid.system;
+    this.config = { ...valid.config };
+    // Unbound (no project open): this is a default change, so it
+    // persists to localStorage like setSystem does.
+    this.persist();
+    this.emit();
+  }
+
+  /** Back to the no-project default recorded in localStorage. */
+  restoreLocalDefault(): void {
+    let system: UnitSystem = "metric-m";
+    let config: UnitConfig = { ...SYSTEM_PRESETS[system] };
+    try {
+      const sys = localStorage.getItem(STORAGE_SYSTEM) as UnitSystem | null;
+      if (sys && sys in SYSTEM_PRESETS) {
+        system = sys;
+        config = { ...SYSTEM_PRESETS[sys] };
+      }
+      const rawCfg = localStorage.getItem(STORAGE_CONFIG);
+      if (rawCfg) {
+        const parsed = validateProjectUnitsConfig({
+          system, config: JSON.parse(rawCfg),
+        });
+        if (parsed) config = { ...parsed.config };
+      }
+    } catch { /* storage unavailable: the metric-m default stands */ }
+    if (system === this.system
+      && JSON.stringify(config) === JSON.stringify(this.config)) return;
+    this.system = system;
+    this.config = config;
+    this.emit();
+  }
 
   setLengthUnit(u: LengthUnit): void { this.config.length = u; this.persist(); this.emit(); }
   setAreaUnit(u: AreaUnit): void     { this.config.area = u; this.persist(); this.emit(); }
@@ -184,6 +260,10 @@ class UnitsService {
   }
 
   private persist(): void {
+    // While a project is open its document is the record (the
+    // projects.ts change listener writes unitsConfig + marks dirty);
+    // localStorage keeps the no-project default.
+    if (this.projectBound) return;
     try {
       localStorage.setItem(STORAGE_SYSTEM, this.system);
       localStorage.setItem(STORAGE_CONFIG, JSON.stringify(this.config));
@@ -581,14 +661,20 @@ export const fmtTemp   = (k: number, o?: DisplayOptions) => units.formatTemperat
  * The Project units choice (project.units: "metric" | "imperial") must drive what the app displays. Switching to imperial
  * shows feet and inches; switching to metric returns to metres. A project already shown in the matching family is left
  * alone, so a metric-mm or metric-cm region profile is not reset by saving unrelated project settings.
+ *
+ * Batch 1b: this is the legacy-coarse path of resolveProjectUnits —
+ * the same decision project open makes for a document without a
+ * detailed unitsConfig. While a project is open the change is
+ * recorded on the document by the projects.ts listener, not in
+ * localStorage.
  */
 export function applyProjectUnitFamily(projectUnits: "metric" | "imperial"): void {
-  const len = units.getConfig().length;
-  const imperialNow = len === "ft" || len === "in" || len === "ft-in";
-  if (projectUnits === "imperial" && !imperialNow) {
-    units.setSystem("imperial-ft");
-    units.setLengthUnit("ft-in");
-  } else if (projectUnits === "metric" && imperialNow) {
-    units.setSystem("metric-m");
-  }
+  const resolved = resolveProjectUnits(
+    { units: projectUnits },
+    units.snapshotProjectUnits(),
+  );
+  // Bind only when a project is actually open (the Project Info
+  // dialog); a bare family switch with no project is a change to
+  // the no-project default and persists there.
+  units.applyProjectUnitsConfig(resolved.config, { bind: units.isProjectBound() });
 }

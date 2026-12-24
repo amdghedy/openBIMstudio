@@ -24,9 +24,14 @@ export function normalizeAngle(deg: number): number {
   return Math.abs(a) < 1e-9 ? 0 : Math.round(a * 1e6) / 1e6;
 }
 
-/** Clockwise screen rotation (degrees) to apply to a plan so the chosen north points up. */
-export function planRotationDeg(s: NorthState): number {
-  return s.planOrientation === "true" ? normalizeAngle(-s.trueNorthAngle) : 0;
+/** Clockwise screen rotation (degrees) to apply to a plan so the chosen north points up.
+ *  Batch 1b: a view's own orientation overrides the project one. */
+export function planRotationDeg(
+  s: NorthState,
+  orientationOverride?: PlanOrientation,
+): number {
+  const orientation = orientationOverride ?? s.planOrientation;
+  return orientation === "true" ? normalizeAngle(-s.trueNorthAngle) : 0;
 }
 
 /** Compass bearing (0..360, clockwise from true north) of a direction given as world (x, z) on the plan. */

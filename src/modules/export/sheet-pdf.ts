@@ -185,7 +185,7 @@ async function drawViewportOnPage(
   if (empty) {
     // Same empty-view box the composer prints, instead of a blank frame.
     drawMissingViewport(
-      page, vp, pageH, regular, plotText, emptyViewportText(vp.title || view.name),
+      page, vp, pageH, regular, plotText, emptyViewportText(vp.title || view.name, view.kind),
     );
   } else drawScene2DToPdf(page, regular, bold, scene, worldToPt, originX, originY, {
     x: vp.x * MM_TO_PT,

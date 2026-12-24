@@ -165,7 +165,7 @@ async function drawViewportOnPage(
   // that gets issued, so nothing may print outside the frame.
   if (empty) {
     drawMissingViewport(
-      page, vp, pageH, regular, plotText, emptyViewportText(vp.title || view.name),
+      page, vp, pageH, regular, plotText, emptyViewportText(vp.title || view.name, view.kind),
     );
   } else drawScene2DToPdf(page, regular, bold, scene, worldToPt, originX, originY, {
     x: vp.x * MM_TO_PT,

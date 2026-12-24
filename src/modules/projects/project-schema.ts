@@ -14,6 +14,7 @@
  * Pure and dependency-free so tests can compile it standalone.
  */
 import type { ProjectDoc } from "./types";
+import { validateProjectUnitsConfig } from "../../core/units-config";
 
 /** Current schema version for persisted project documents. */
 export const PROJECT_DOC_SCHEMA_VERSION = 2;
@@ -163,6 +164,26 @@ export function normalizeProjectDoc(raw: unknown): ProjectParseResult {
   }
   doc.models = models;
 
+  /* units (Batch 1b): the coarse family is metric/imperial or
+     absent; anything else is dropped and reported, so the open
+     path's legacy fallback never has to guess. The detailed
+     config is validated field by field — an invalid one is
+     dropped (the coarse family then decides) rather than
+     half-applied. */
+  if (doc.units !== undefined && doc.units !== "metric" && doc.units !== "imperial") {
+    pushUnique(issues, `Project units "${String(doc.units)}" is not metric/imperial — dropped.`);
+    delete doc.units;
+  }
+  if (doc.unitsConfig !== undefined) {
+    const validUnits = validateProjectUnitsConfig(doc.unitsConfig);
+    if (validUnits) {
+      doc.unitsConfig = validUnits;
+    } else {
+      pushUnique(issues, "Project unitsConfig was invalid — dropped; the coarse units family decides.");
+      delete doc.unitsConfig;
+    }
+  }
+
   doc.schemaVersion = PROJECT_DOC_SCHEMA_VERSION;
   return { ok: true, doc: doc as unknown as ProjectDoc, issues, migrations };
 }
@@ -183,6 +204,20 @@ export function repairProjectDocInPlace(doc: ProjectDoc): string[] {
     if (!Array.isArray((doc as unknown as AnyDoc)[key])) {
       (doc as unknown as AnyDoc)[key] = [];
       issues.push(`“${key}” was not an array — reset to empty.`);
+    }
+  }
+  // Same units validation as the load path, so the stored form a
+  // save stamps is the form a load would accept (Batch 1b).
+  if (doc.units !== undefined && doc.units !== "metric" && doc.units !== "imperial") {
+    delete doc.units;
+    issues.push("units was not metric/imperial — dropped.");
+  }
+  if (doc.unitsConfig !== undefined) {
+    const validUnits = validateProjectUnitsConfig(doc.unitsConfig);
+    if (validUnits) doc.unitsConfig = validUnits;
+    else {
+      delete doc.unitsConfig;
+      issues.push("unitsConfig was invalid — dropped.");
     }
   }
   if ((doc as unknown as AnyDoc).schemaVersion !== PROJECT_DOC_SCHEMA_VERSION) {

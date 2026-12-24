@@ -45,6 +45,10 @@ import {
   renameView as renameSavedView,
   duplicateView as duplicateSavedView,
   deleteView as deleteSavedView,
+  migrateLegacySavedViews,
+  openCameraView,
+  savedViewsInProject,
+  updateCameraView,
 } from "./saved-views";
 import {
   bootViewsStore,
@@ -93,7 +97,7 @@ import {
 } from "./project-browser-menu";
 import { promptLine, confirmDialog, openFormModal } from "./form-modal";
 import { selection } from "./selection";
-import { togglePlanView } from "./plan-view-panel";
+import { openPlanViewInWorkspace, togglePlanView } from "./plan-view-panel";
 import { toggleSchedules } from "./schedules-panel";
 import { toggleSheetsPanel } from "./sheets-panel";
 import { toggleTimelinePanel } from "./timeline-panel";
@@ -137,6 +141,10 @@ function buildTree(): BrowserNode[] {
   // bootViewsStore() is idempotent: it seeds the default plan / elevation /
   // section views on first run and re-reads persistence afterwards.
   try { bootViewsStore(); } catch { /* */ }
+  // Legacy saved views import once into kind-"3d" ViewDefs (Batch
+  // 1b) before the view list is read, so they list under 3D Views
+  // in this same render. No-op without a project / after import.
+  try { migrateLegacySavedViews(); } catch { /* */ }
   let views: ProjectBrowserTreeInput["views"] = [];
   try {
     const levelNameById = new Map<string, string>();
@@ -195,7 +203,13 @@ function buildTree(): BrowserNode[] {
 
   return buildProjectBrowserTree({
     links,
-    savedViews: listSavedViews().map((v) => ({ id: v.id, name: v.name })),
+    // With a project open, saved camera views ARE the kind-"3d"
+    // ViewDefs above (3D Views subgroup) — listing them again under
+    // Saved Views would show every camera twice. The Saved Views
+    // subgroup is the no-project browser list only.
+    savedViews: savedViewsInProject()
+      ? []
+      : listSavedViews().map((v) => ({ id: v.id, name: v.name })),
     sheets: listSheets().map((s) => ({
       id: s.id, number: s.number,
       name: s.placeholder ? `${s.name} [Placeholder]` : s.name,
@@ -219,11 +233,22 @@ function onActivate(node: BrowserNode) {
       case "view-plan":
         togglePlanView();
         break;
-      case "view-def":
+      case "view-def": {
         // Stored view (plan / section / elevation / …): open it in the
-        // Views panel, selected and rendered.
-        if (node.meta?.viewId) openViewInPanel(String(node.meta.viewId));
+        // Views panel, selected and rendered. A 3D camera view opens
+        // in the 3D viewport instead: its camera is restored (Batch
+        // 1b) — the Views panel can only show its empty placeholder.
+        const viewId = node.meta?.viewId ? String(node.meta.viewId) : "";
+        if (viewId && getView(viewId)?.kind === "3d") {
+          if (!openCameraView(viewId)) {
+            notifyBrowser(
+              `"${node.label}" has no saved camera to restore — use Update Camera from Current View to give it one.`,
+              "warn",
+            );
+          }
+        } else if (node.meta?.viewId) openViewInPanel(String(node.meta.viewId));
         break;
+      }
       case "view-group":
         // Intermediate subgroup: single click expands / collapses.
         if (expanded.has(node.id)) expanded.delete(node.id);
@@ -428,6 +453,14 @@ async function runMenuAction(node: BrowserNode, action: ProjectBrowserMenuAction
         onActivate(node);
         return;
 
+      case "open-plan-workspace": {
+        if (node.kind !== "view-def") return;
+        // Bound to this specific view (duplicate/dependent included);
+        // refusals toast their reason from the workspace itself.
+        openPlanViewInWorkspace(String(node.meta?.viewId ?? ""));
+        return;
+      }
+
       case "expand-all": {
         const walk = (nodes: BrowserNode[]) => {
           for (const n of nodes) {
@@ -467,15 +500,12 @@ async function runMenuAction(node: BrowserNode, action: ProjectBrowserMenuAction
             && node.meta.groupKey.startsWith("kind:")
             ? node.meta.groupKey.slice(5)
             : node.id.replace(/^views-/, "")) as ViewKind;
-          // Defence in depth (the menu already omits these): detail
-          // views are created by drawing a callout on a parent plan,
-          // and stored-3d views have no 2D renderer — never create
-          // either bare and claim success.
+          // Defence in depth (the menu already omits this): detail
+          // views are created by drawing a callout on a parent plan —
+          // never create one bare and claim success.
           if (NON_CREATABLE_VIEW_KINDS.includes(kind)) {
             notifyBrowser(
-              kind === "detail"
-                ? "Detail views are created with the Callout tool on a plan view — there is no bare detail view to create here."
-                : `${node.label} cannot be created yet — that view kind has no renderer and would open blank.`,
+              "Detail views are created with the Callout tool on a plan view — there is no bare detail view to create here.",
               "warn",
             );
             return;
@@ -483,6 +513,22 @@ async function runMenuAction(node: BrowserNode, action: ProjectBrowserMenuAction
           const label = newViewLabel(node.label);
           const name = await promptName(label, "View name", `${label.replace(/^New /, "")} ${listViews().length + 1}`);
           if (name == null) return;
+          if (kind === "3d") {
+            // A 3D view is created from the current camera (Batch
+            // 1b): the ViewDef carries it, opening the view restores
+            // it, and it travels in the project document.
+            const saved = saveCurrentView(name);
+            if (!saved) {
+              notifyBrowser(`3D view "${name}" could not be created.`, "warn");
+              return;
+            }
+            notifyBrowser(`Created 3D view "${saved.name}" from the current camera.`);
+            expanded.add("views");
+            expanded.add(node.id);
+            expanded.add("views-3d");
+            render();
+            return;
+          }
           // Drafting (1:20) and legend (sheet scope, 1:1) defaults
           // live in createView; the name is uniquified so two
           // hand-created views never share one.
@@ -496,7 +542,7 @@ async function runMenuAction(node: BrowserNode, action: ProjectBrowserMenuAction
           saveCurrentView(name);
           notifyBrowser(`Saved view "${name}".`);
           expanded.add("views");
-          expanded.add("views-saved");
+          expanded.add(savedViewsInProject() ? "views-3d" : "views-saved");
         }
         render();
         return;
@@ -508,7 +554,7 @@ async function runMenuAction(node: BrowserNode, action: ProjectBrowserMenuAction
         saveCurrentView(name);
         notifyBrowser(`Saved view "${name}".`);
         expanded.add("views");
-        expanded.add("views-saved");
+        expanded.add(savedViewsInProject() ? "views-3d" : "views-saved");
         render();
         return;
       }
@@ -682,7 +728,7 @@ async function runMenuAction(node: BrowserNode, action: ProjectBrowserMenuAction
           return;
         }
         const pwNote = result.view.kind === "plan" || result.view.kind === "rcp"
-          ? " The plan workspace edits the level's canonical plan, so edit this copy's annotation via the primary there; it renders in the Views panel, on sheets and in PDF."
+          ? " Right-click it and choose Open in Plan Workspace to edit this copy's own annotation there."
           : "";
         const pwMissing = result.counts.planWorkspaceAvailable
           ? ""
@@ -705,8 +751,20 @@ async function runMenuAction(node: BrowserNode, action: ProjectBrowserMenuAction
         expanded.add(`viewdef-${dependent.primaryViewId}`);
         notifyBrowser(
           `Created dependent view "${dependent.name}" of "${primary?.name ?? node.label}" — it shares the primary's annotation and VG, with its own crop and scale. `
-          + "The plan workspace edits the primary plan, so place detailing there; the dependent renders in the Views panel, on sheets and in PDF.",
+          + "Right-click it and choose Open in Plan Workspace to edit it there (annotation edits write to the primary's detailing).",
         );
+        render();
+        return;
+      }
+
+      case "update-camera": {
+        if (node.kind !== "view-def") return;
+        const viewId = String(node.meta?.viewId ?? "");
+        if (updateCameraView(viewId)) {
+          notifyBrowser(`Updated the saved camera of "${node.label}" from the current 3D view.`);
+        } else {
+          notifyBrowser(`"${node.label}" is not a 3D camera view — nothing was updated.`, "warn");
+        }
         render();
         return;
       }

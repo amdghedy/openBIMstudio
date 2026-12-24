@@ -28,6 +28,7 @@ import type {
   GraphicOverride, NamedViewFilter, VisibilityGraphicsState, ViewFilterRule,
 } from "./types";
 import { toVgCategory } from "./category-map";
+import { STANDARD_CATEGORIES } from "./types";
 import { resolveCategoryCut } from "./vg-cut";
 import {
   LINE_WEIGHT_PT_50,
@@ -80,6 +81,13 @@ export interface PhaseAssignmentInput {
 export interface VisibilityPredicates {
   /** Return false when the element's phase assignment hides it. */
   phaseVisible?: (a: PhaseAssignmentInput) => boolean;
+  /** Per-view phase graphics (Batch 1b): replaces the global phase
+   *  graphics lookup when the view carries its own phase/filter. */
+  phaseGraphics?: (a: PhaseAssignmentInput) => GraphicOverride | null;
+  /** View discipline (Batch 1b): "STR" halftones non-structural
+   *  model categories, "MEP" halftones non-MEP ones — Revit's
+   *  structural/MEP plan behaviour. ARC/COORD/absent change nothing. */
+  discipline?: string;
   /** Return false when the element's design option hides it. */
   designOptionVisible?: (id: string | null | undefined) => boolean;
 }
@@ -400,8 +408,10 @@ export function resolveElementVisibility(
   const fx = resolveFilterEffects(el, vg.filters, vg.appliedFilters);
   if (fx.hide) return { visible: false, halftone: false };
   if (elementOv?.visible === false) return { visible: false, halftone: false };
-  const phaseOv = typeof phasesStore.phaseGraphicsFor === "function"
-    ? phasesStore.phaseGraphicsFor(tags) : null;
+  const phaseOv = preds.phaseGraphics
+    ? preds.phaseGraphics(tags)
+    : typeof phasesStore.phaseGraphicsFor === "function"
+      ? phasesStore.phaseGraphicsFor(tags) : null;
 
   const state = objectStylesStore.getState();
   const band = (b: GraphicsBand) => resolveBandLineFields({
@@ -430,7 +440,25 @@ export function resolveElementVisibility(
   const objectCutPattern = objStyle?.cut?.fillPattern ?? null;
   // Halftone / transparency: category rows OR together (the base),
   // then each higher layer's defined value replaces it.
-  let halftone = !!ov?.halftone || !!subOv?.halftone;
+  // Discipline base layer (Batch 1b), below every VG layer: a
+  // structural view halftones everything that is not structure
+  // (structural walls count as structure), an MEP view everything
+  // that is not MEP. Annotation/spatial categories are untouched,
+  // and any VG/phase/filter/element halftone value still wins.
+  const disciplineGroup = preds.discipline === "STR" ? "Structure"
+    : preds.discipline === "MEP" ? "MEP" : null;
+  let disciplineHalftone = false;
+  if (disciplineGroup && cat) {
+    const row = STANDARD_CATEGORIES.find((c) => c.id === cat);
+    const structuralWall = cat === "Walls"
+      && (el.properties as Record<string, unknown> | undefined)?.structural === true;
+    if (row && row.group !== disciplineGroup
+      && row.group !== "Annotation" && row.group !== "Spatial"
+      && !structuralWall) {
+      disciplineHalftone = true;
+    }
+  }
+  let halftone = disciplineHalftone || !!ov?.halftone || !!subOv?.halftone;
   let transparent = !!ov?.transparent || !!subOv?.transparent;
   let transparency: number | null = subOv?.transparency ?? ov?.transparency ?? null;
   for (const layer of [phaseOv, linkedOv, fx.override, elementOv]) {

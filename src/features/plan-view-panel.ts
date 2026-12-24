@@ -42,7 +42,11 @@ import {
   paperMmToWorldForScale,
   resolveUnderlayLevel,
 } from "../modules/views/plan-view-controls";
-import { ensurePlanViewForLevel, getView, listViews, reconcilePlanViews, resolveViewColorScheme, updateView } from "../modules/views/store";
+import { annotationSourceViewId, ensurePlanViewForLevel, getView, listViews, reconcilePlanViews, resolveViewColorScheme, resolveViewOrientation, resolveViewPhase, resolveViewPlanOptions, updateView, vgSourceViewId } from "../modules/views/store";
+import {
+  levelIndexForPlanView, planWorkspaceRefusal, planWorkspaceTitle,
+  resolvePlanWorkspaceBinding, workspaceOverrideAfterLevelChange,
+} from "../modules/views/plan-workspace-view";
 import { listSchemeOptions } from "../modules/area-plans/types";
 import {
   elevationMarkerAt, elevationMarkerEntities, elevationMarkers,
@@ -210,7 +214,7 @@ import { getKeynoteTagMode, setKeynoteTagMode } from "../modules/keynotes/types"
 import { getToolKeynote } from "../modules/keynotes/tool-state";
 import { phasesStore } from "../modules/phases/phases";
 import { designOptionsStore } from "../modules/design-options/design-options";
-import { GRID_BUBBLE_RADIUS_MM } from "../modules/grid-bubbles/types";
+import { GRID_BUBBLE_RADIUS_MM, isGridBubbleHidden, setGridBubbleHidden } from "../modules/grid-bubbles/types";
 
 /** Matchline stroke: the drawing-convention heavy dash, dark red-brown. */
 const MATCHLINE_COLOR = "#7c2d12";
@@ -454,14 +458,43 @@ try {
 } catch { /* poche defaults on */ }
 let planCropView = false;
 /**
- * R14 — the live crop region is keyed by the current level's plan ViewDef
- * id (`plan-level-0`, `plan-level-1`, …), NOT the old hard-coded
- * "plan-view-1", which matched no seeded view. The id is resolved from
- * the selected level at call time so the stored crop (ViewDef.crop) and
- * the live region are the same crop. The "plan-view-1" fallback survives
- * only as PLAN_CROP_FALLBACK_VIEW_ID for when no level is selected.
+ * Batch 2b — the workspace can be bound to one specific plan / RCP
+ * view (a duplicate or dependent opened from the Project Browser)
+ * instead of the level's canonical plan. While bound:
+ *  - annoViewId() returns that view: crop, scale, view range, plan
+ *    options, phase, orientation, VG, hidden lists and grid bubbles
+ *    resolve from it and write back to it;
+ *  - annoSourceViewId() returns its annotation source (the primary
+ *    for a dependent, itself otherwise): annotation records draw
+ *    from, and edits write into, that record set — the same records
+ *    the sheet projects for this view.
+ * Picking a Level by hand clears the binding (canonical plan for
+ * that level); the header names the open view while bound.
+ */
+let workspaceOverrideViewId: string | null = null;
+
+/** The bound override view, or null (clearing a stale/invalid one). */
+function workspaceOverrideView() {
+  if (!workspaceOverrideViewId) return null;
+  try {
+    const view = getView(workspaceOverrideViewId);
+    if (view && !planWorkspaceRefusal(view)) return view;
+  } catch { /* store unavailable */ }
+  workspaceOverrideViewId = null;
+  return null;
+}
+
+/**
+ * R14 — the live crop region is keyed by the bound view's id: the
+ * override view when one is open (its own crop), else the current
+ * level's canonical plan ViewDef id (`plan-level-0`, …), NOT the old
+ * hard-coded "plan-view-1", which matched no seeded view. The
+ * "plan-view-1" fallback survives only as PLAN_CROP_FALLBACK_VIEW_ID
+ * for when no level is selected.
  */
 function currentPlanCropViewId(): string {
+  const override = workspaceOverrideView();
+  if (override) return override.id;
   try {
     const levels = listAvailableLevels();
     const selected = levels[Number(levelSelect.value) || 0] ?? levels[0];
@@ -476,19 +509,23 @@ function currentPlanCropViewId(): string {
  * drew on Level 1, and there was no way to say which view's sheet it belonged
  * to. New records carry the view id. Records saved before this carry none and
  * keep drawing in every plan, so opening an older project does not make its
- * dimensions disappear.
+ * dimensions disappear. The default comparison is the annotation
+ * SOURCE id: on a dependent view the primary's records are the ones
+ * on screen.
  */
-function annoInView(rec: { viewId?: string }, view: string = annoViewId()): boolean {
+function annoInView(rec: { viewId?: string }, view: string = annoSourceViewId()): boolean {
   return !rec.viewId || rec.viewId === view;
 }
 /**
- * The view a new annotation belongs to: the plan view of the level on screen.
- *
- * That view is the one a sheet names, so the canvas and the sheet agree on the
- * id. It is created on demand for the level being opened; when the store cannot
- * be reached the crop id is still a stable answer for this session.
+ * The view this workspace is bound to: the override view when one is
+ * open (Batch 2b), else the canonical plan view of the level on
+ * screen — the one a sheet names, created on demand for the level
+ * being opened. View properties (scale, range, VG, …) resolve from
+ * and write to this id. Annotation records use annoSourceViewId().
  */
 function annoViewId(): string {
+  const override = workspaceOverrideView();
+  if (override) return override.id;
   try {
     const levels = listAvailableLevels();
     const selected = levels[Number(levelSelect.value) || 0] ?? levels[0];
@@ -497,15 +534,72 @@ function annoViewId(): string {
   return currentPlanCropViewId();
 }
 /**
+ * The view whose annotation this workspace draws and edits: the
+ * bound view itself, or — for a dependent — its primary, so
+ * detailing placed here appears on the primary, the dependent and
+ * their sheets alike, with no copy step.
+ */
+function annoSourceViewId(): string {
+  const viewId = annoViewId();
+  try { return annotationSourceViewId(viewId); } catch { return viewId; }
+}
+/**
+ * Drop the specific-view binding (manual Level change): the workspace
+ * returns to the picked level's canonical plan. Returns whether a
+ * binding was actually cleared, so callers can say so.
+ */
+function clearWorkspaceOverride(): boolean {
+  if (!workspaceOverrideViewId) return false;
+  workspaceOverrideViewId = workspaceOverrideAfterLevelChange(workspaceOverrideViewId);
+  // Re-adopt crop/scale/range from the canonical view even when its
+  // id happens to equal the view just unbound.
+  lastCropSyncViewId = null;
+  lastPerViewSyncViewId = null;
+  try { updateWorkspaceTitle(); } catch { /* header not built yet */ }
+  return true;
+}
+
+/** The current binding, resolved against the live store (header/UI). */
+function workspaceBinding() {
+  let views: ReturnType<typeof listViews> = [];
+  try { views = listViews(); } catch { /* store unavailable */ }
+  // Fallback only: annoViewId() already returns the canonical plan
+  // when the override is missing/stale, which is exactly the view the
+  // resolver should land on in that case.
+  return resolvePlanWorkspaceBinding({
+    overrideViewId: workspaceOverrideViewId,
+    canonicalViewId: annoViewId(),
+    views,
+  });
+}
+/** Scope boxes cropping this workspace: the bound view's plus, for a
+ *  dependent, its primary's — application is inherited, matching the
+ *  scene generator's crop. */
+function scopeBoxesForWorkspace() {
+  const bound = annoViewId();
+  const source = annoSourceViewId();
+  return [...new Map(
+    [...scopeBoxesForView(bound), ...(source !== bound ? scopeBoxesForView(source) : [])]
+      .map((b) => [b.id, b]),
+  ).values()];
+}
+
+/**
  * This plan view's effective VG (template + local overrides, with the
  * ViewDef's templateId as fallback for an unbound view) — the same
  * resolution the sheet and Views panel use, so a category (model or
- * annotation) hidden there is hidden here (Batch 4 Wave 1).
+ * annotation) hidden there is hidden here (Batch 4 Wave 1). A
+ * dependent inherits its primary's binding (vgSourceViewId) until a
+ * VG write on the dependent gives it its own.
  */
 function planVgFor(viewId: string): VisibilityGraphicsState {
+  let vgId = viewId;
   let templateId: string | null = null;
-  try { templateId = getView(viewId)?.templateId ?? null; } catch { /* store unavailable */ }
-  return viewTemplatesStore.getEffectiveVg(viewId, templateId);
+  try {
+    vgId = vgSourceViewId(viewId);
+    templateId = getView(vgId)?.templateId ?? null;
+  } catch { /* store unavailable */ }
+  return viewTemplatesStore.getEffectiveVg(vgId, templateId);
 }
 
 /**
@@ -546,8 +640,11 @@ function planVgVisibility(viewId: string) {
     const key = subcategory ? `${el.id}|${subcategory}` : el.id;
     let r = cache.get(key);
     if (!r) {
+      const viewPhase = resolveViewPhase(viewId);
       r = resolveElementVisibility(el, vg, {
-        phaseVisible: (a) => phasesStore.isVisible(a),
+        phaseVisible: (a) => phasesStore.isVisible(a, viewPhase),
+        phaseGraphics: (a) => phasesStore.phaseGraphicsFor(a, viewPhase),
+        discipline: getView(viewId)?.discipline,
         designOptionVisible: (id) => designOptionsStore.isVisible(id),
       }, subcategory);
       cache.set(key, r);
@@ -868,7 +965,12 @@ function planFieldValue(field: PropertyField, el: any, typeKey: string): string 
 
 function renderPlanViewProperties() {
   planPropsBody.innerHTML = "";
-  planPropsHeader.innerHTML = `<span style="flex:1">Floor Plan · View Properties</span>`;
+  // Name the bound view (Batch 2b): duplicate/dependent/RCP opened
+  // here is not the canonical plan, and the panel must not imply it is.
+  const binding = workspaceBinding();
+  planPropsHeader.innerHTML = `<span style="flex:1">${escapeHtml(
+    binding.view ? `${planWorkspaceTitle(binding.view, binding.primary)} · View Properties` : "Floor Plan · View Properties",
+  )}</span>`;
 
   const section = (title: string) => {
     const h = document.createElement("div");
@@ -912,13 +1014,31 @@ function renderPlanViewProperties() {
   };
 
   section("Identity");
+  {
+    const viewLabel = document.createElement("span");
+    viewLabel.style.cssText = "font:12px system-ui;color:#111827;line-height:1.4";
+    viewLabel.textContent = binding.view
+      ? binding.isOverride
+        ? `${binding.view.name}${binding.isDependent && binding.primary ? ` — dependent of ${binding.primary.name}; annotation shared with primary` : ""}`
+        : `${binding.view.name} (canonical plan for this level)`
+      : "Canonical plan for this level";
+    viewLabel.title = binding.isOverride
+      ? "This workspace is bound to this view: crop, scale, graphics and grid bubbles are its own. Changing Level returns to the canonical plan."
+      : "Open a duplicate or dependent plan from the Project Browser (right-click → Open in Plan Workspace) to edit it here.";
+    row("View", viewLabel);
+  }
   row("Level", levelSelect.cloneNode(true) as HTMLElement);
   const liveLevel = planPropsBody.lastElementChild?.querySelector("select") as HTMLSelectElement | null;
   if (liveLevel) {
     liveLevel.value = levelSelect.value;
     // R14: the Crop View / Annotation Crop checkboxes are per-level now
     // (live crop id follows the selected level), so refresh the panel too.
-    liveLevel.onchange = () => { levelSelect.value = liveLevel.value; void regenerate(); renderPlanViewProperties(); };
+    liveLevel.onchange = () => {
+      levelSelect.value = liveLevel.value;
+      // Manual Level change: back to that level's canonical plan.
+      if (clearWorkspaceOverride()) footerStatus("Level changed — Plan Workspace back on the level's canonical plan view");
+      void regenerate(); renderPlanViewProperties();
+    };
   }
   row("View Scale", select([...PLAN_VIEW_SCALE_OPTIONS] as [string, string][], String(planViewScale), v=>{ setPlanViewScale(Number(v)); if(currentPlan) renderPlan(currentPlan); }));
   row("Detail Level", select([["Coarse","Coarse"],["Medium","Medium"],["Fine","Fine"]], planDetailLevel, v=>{ if(setPlanDetailLevel(v as "Coarse" | "Medium" | "Fine")){ if(currentPlan) renderPlan(currentPlan); } else renderPlanViewProperties(); }));
@@ -929,7 +1049,24 @@ function renderPlanViewProperties() {
   // (VG Show Model is the per-view switch). Labelled via title so the
   // two are never confused.
   row("Display Model", (()=>{ const c=check(planDisplayModel, v=>{planDisplayModel=v; if(currentPlan) renderPlan(currentPlan);}); c.title="Workspace display preference only — hides the model on this canvas; does not change the view or sheets (use VG Show Model for that)"; return c; })());
-  row("Wall Poché", check(getPlanOptions().poche, v=>{ setPlanOption("poche", v); void refreshViews(); }));
+  // Batch 1b: plan display options are per-view. Each checkbox
+  // writes this view's own override; a view that never set one
+  // follows the global switch (palette/ribbon toggles), and the
+  // checkbox shows the effective value either way.
+  {
+    const viewId = annoViewId();
+    const effective = resolveViewPlanOptions(viewId, getPlanOptions());
+    const setViewOption = (k: "poche" | "roomTags" | "doorTags" | "roomBoundaries", v: boolean) => {
+      const own = { ...(getView(viewId)?.planOptions ?? {}), [k]: v };
+      updateView(viewId, { planOptions: own });
+      void refreshViews();
+      renderPlanViewProperties();
+    };
+    row("Wall Poché", check(effective.poche, v => setViewOption("poche", v)));
+    row("Room Tags", check(effective.roomTags, v => setViewOption("roomTags", v)));
+    row("Door/Window Tags", check(effective.doorTags, v => setViewOption("doorTags", v)));
+    row("Room Boundaries", check(effective.roomBoundaries, v => setViewOption("roomBoundaries", v)));
+  }
   // Colour scheme is per-view (Batch 3 Wave 3): this select writes the
   // plan view's own colorScheme — a scheme, explicit None (off for
   // this view, the turn-off the ribbon never had), or Default (no
@@ -950,6 +1087,62 @@ function renderPlanViewProperties() {
         updateView(viewId, {
           colorScheme: v === "inherit" ? undefined : v === "none" ? null : { schemeId: v },
         });
+        void refreshViews();
+        renderPlanViewProperties();
+      },
+    ));
+  }
+  // Batch 1b: phase, orientation and discipline are view
+  // properties. Phase "Default" = the global current phase/filter;
+  // picking a phase or filter writes this view's own pair.
+  {
+    const viewId = annoViewId();
+    const viewPhase = resolveViewPhase(viewId);
+    const phases = phasesStore.list();
+    const currentId = viewPhase?.phaseId ?? phasesStore.getCurrent()?.id ?? "";
+    const currentFilter = viewPhase?.filter ?? phasesStore.getFilter();
+    row("Phase", select(
+      [["", "Default (global)"], ...phases.map((ph): [string, string] => [ph.id, ph.name])],
+      viewPhase ? viewPhase.phaseId : "",
+      v => {
+        updateView(viewId, {
+          phase: v ? { phaseId: v, filter: currentFilter } : undefined,
+        });
+        void refreshViews();
+        renderPlanViewProperties();
+      },
+    ));
+    row("Phase Filter", select(
+      [["show-complete", "Show Complete"], ["show-all", "Show All"],
+       ["show-new", "Show New"], ["show-previous", "Show Previous"],
+       ["show-previous-and-new", "Show Previous + New"], ["show-demo", "Show Demolished"]],
+      currentFilter,
+      v => {
+        updateView(viewId, {
+          phase: { phaseId: currentId, filter: v as never },
+        });
+        void refreshViews();
+        renderPlanViewProperties();
+      },
+    ));
+    const viewOrientation = resolveViewOrientation(viewId);
+    row("Orientation", select(
+      [["", "Default (project)"], ["project", "Project North"], ["true", "True North"]],
+      viewOrientation ?? "",
+      v => {
+        updateView(viewId, {
+          orientation: v === "project" || v === "true" ? v : undefined,
+        });
+        applyPlanOrientation();
+        renderPlanViewProperties();
+      },
+    ));
+    row("Discipline", select(
+      [["", "Unassigned"], ["ARC", "Architectural"], ["STR", "Structural"],
+       ["MEP", "MEP"], ["COORD", "Coordination"]],
+      getView(viewId)?.discipline ?? "",
+      v => {
+        updateView(viewId, { discipline: v as never });
         void refreshViews();
         renderPlanViewProperties();
       },
@@ -1057,6 +1250,75 @@ function renderPlanViewProperties() {
       cell.appendChild(b);
     }
     row("Markers / annotation", cell);
+  }
+
+  // Per-view grid-bubble visibility (Batch 2b): hide one grid end's
+  // bubble in THIS view only — the grid line still draws, other views
+  // (and a dependent's primary) are untouched. VG Grids still gates
+  // the whole grid; the global grid-bubbles toggle still removes
+  // bubbles from every drawing.
+  section("Grid Bubbles");
+  {
+    const viewId = annoViewId();
+    const hidden = getView(viewId)?.hiddenGridBubbles;
+    // Grids in the current drawing: segments carry the grid id, bubble
+    // texts carry the label. A hidden bubble's text is still in the
+    // generated plan (filtering is per-view at draw time), so its
+    // checkbox stays reachable to bring it back.
+    const grids = new Map<string, string>();
+    for (const seg of currentPlan?.segments ?? []) {
+      if (seg.kind === "grid" && seg.gridId && !grids.has(seg.gridId)) {
+        grids.set(seg.gridId, seg.gridId);
+      }
+    }
+    for (const t of currentPlan?.texts ?? []) {
+      if (t.kind === "grid" && t.gridId) grids.set(t.gridId, t.text);
+    }
+    if (!grids.size) {
+      const none = document.createElement("span");
+      none.textContent = currentPlan ? "No grids in this view" : "Generate the plan to list its grids";
+      none.style.cssText = "font:12px system-ui;color:#374151";
+      row("Grids", none);
+    }
+    for (const [gridId, label] of grids) {
+      const cell = document.createElement("span");
+      cell.style.cssText = "display:flex;align-items:center;gap:10px;font:12px system-ui;color:#374151";
+      for (const end of ["start", "end"] as const) {
+        const wrap = document.createElement("label");
+        wrap.style.cssText = "display:flex;align-items:center;gap:4px;cursor:pointer";
+        wrap.title = `Show grid ${label} ${end} bubble in this view`;
+        const box = check(!isGridBubbleHidden(hidden, gridId, end), (shown) => {
+          updateView(viewId, {
+            hiddenGridBubbles: setGridBubbleHidden(
+              getView(viewId)?.hiddenGridBubbles, gridId, end, !shown,
+            ),
+          });
+          invalidateSheetSceneCache();
+          if (currentPlan) renderPlan(currentPlan);
+          renderPlanViewProperties();
+          footerStatus(shown
+            ? `Grid ${label} ${end} bubble shown in this view`
+            : `Grid ${label} ${end} bubble hidden in this view only — grid line still draws`);
+        });
+        wrap.append(box, document.createTextNode(end === "start" ? "Start" : "End"));
+        cell.appendChild(wrap);
+      }
+      row(`Grid ${label}`, cell);
+    }
+    const hiddenCountBubbles = hidden?.length ?? 0;
+    if (hiddenCountBubbles) {
+      const b = document.createElement("button");
+      b.textContent = "Unhide All Bubbles";
+      b.style.cssText = "padding:5px 10px;border-radius:5px;border:1px solid #bfdbfe;background:#eff6ff;color:#1e3a8a;cursor:pointer;font:600 12px system-ui";
+      b.onclick = () => {
+        updateView(viewId, { hiddenGridBubbles: undefined });
+        invalidateSheetSceneCache();
+        if (currentPlan) renderPlan(currentPlan);
+        renderPlanViewProperties();
+        footerStatus(`Unhid ${hiddenCountBubbles} grid bubble(s) in this view`);
+      };
+      row("Hidden bubbles", b);
+    }
   }
   const note=document.createElement("div"); note.style.cssText="padding:10px;color:#6b7280;line-height:1.45"; note.textContent="BIM-style view properties: selection stays model-specific, dimensions and annotations are view-specific, and the active plan keeps its level/cut/graphics state."; planPropsBody.appendChild(note);
 }
@@ -1695,7 +1957,9 @@ function hitDetailItemHere(wx: number, wz: number): DetailItem | null {
       resolveViewReferenceLabel(targetId, listSheets(),
         (id) => getView(id)?.name ?? null),
   };
-  const items = getDetailItems(viewId);
+  // Records are the annotation source's (primary's on a dependent);
+  // VG and the hidden list above are the bound view's own.
+  const items = getDetailItems(annoSourceViewId());
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i];
     if (hidden.has(item.id)) continue;
@@ -1735,7 +1999,10 @@ let planDetailDrag: {
  * layer, the same record the Views Panel edits.
  */
 function renderDetailItemProperties(item: DetailItem): void {
+  // Hide-in-view writes the bound view's list; the item record itself
+  // lives in the annotation source's set (primary's on a dependent).
   const viewId = annoViewId();
+  const sourceId = annoSourceViewId();
   planPropsBody.innerHTML = "";
   const kindName = {
     "line": "Detail line",
@@ -1781,9 +2048,9 @@ function renderDetailItemProperties(item: DetailItem): void {
     planPropsBody.appendChild(n);
   };
   const commit = (label: string, mutate: () => void) => {
-    const before = detailItemsSnapshot(viewId);
+    const before = detailItemsSnapshot(sourceId);
     mutate();
-    recordDetailItems(label, viewId, before);
+    recordDetailItems(label, sourceId, before);
     if (currentPlan) renderPlan(currentPlan);
     renderPlanProperties();
   };
@@ -1818,20 +2085,20 @@ function renderDetailItemProperties(item: DetailItem): void {
       compSel.appendChild(o);
     }
     compSel.onchange = () => commit("Change detail component", () => {
-      updateDetailItem(viewId, item.id,
+      updateDetailItem(sourceId, item.id,
         { componentId: compSel.value } as Partial<DetailItem>);
     });
     row("Component", compSel);
     row("Rotation (deg)", numInput(
       item.rotation, () => true, "a number of degrees",
       (v) => commit("Rotate detail component", () => {
-        updateDetailItem(viewId, item.id, { rotation: v } as Partial<DetailItem>);
+        updateDetailItem(sourceId, item.id, { rotation: v } as Partial<DetailItem>);
       }),
     ));
     row("Scale (x true mm)", numInput(
       item.scale, (v) => v > 0 && v <= 100, "a scale above 0 and at most 100",
       (v) => commit("Scale detail component", () => {
-        updateDetailItem(viewId, item.id, { scale: v } as Partial<DetailItem>);
+        updateDetailItem(sourceId, item.id, { scale: v } as Partial<DetailItem>);
       }),
     ));
   }
@@ -1840,7 +2107,7 @@ function renderDetailItemProperties(item: DetailItem): void {
       item.spacingMm, (v) => v >= 1 && v <= 100000,
       "a spacing of at least 1 mm",
       (v) => commit("Change repeating spacing", () => {
-        updateDetailItem(viewId, item.id, { spacingMm: v } as Partial<DetailItem>);
+        updateDetailItem(sourceId, item.id, { spacingMm: v } as Partial<DetailItem>);
       }),
     ));
     const countInput = document.createElement("input");
@@ -1853,7 +2120,7 @@ function renderDetailItemProperties(item: DetailItem): void {
       const text = countInput.value.trim();
       if (!text) {
         commit("Repeating detail fills run", () => {
-          updateDetailItem(viewId, item.id,
+          updateDetailItem(sourceId, item.id,
             { count: undefined } as Partial<DetailItem>);
         });
         return;
@@ -1865,7 +2132,7 @@ function renderDetailItemProperties(item: DetailItem): void {
         return;
       }
       commit("Change repeating count", () => {
-        updateDetailItem(viewId, item.id, { count: v } as Partial<DetailItem>);
+        updateDetailItem(sourceId, item.id, { count: v } as Partial<DetailItem>);
       });
     };
     row("Count", countInput);
@@ -1881,14 +2148,14 @@ function renderDetailItemProperties(item: DetailItem): void {
       styleSel.appendChild(o);
     }
     styleSel.onchange = () => commit("Change break style", () => {
-      updateDetailItem(viewId, item.id,
+      updateDetailItem(sourceId, item.id,
         { style: styleSel.value } as Partial<DetailItem>);
     });
     row("Style", styleSel);
     row("Size (paper mm)", numInput(
       item.sizeMm ?? 3, (v) => v >= 0.5 && v <= 30, "a size from 0.5 to 30 mm",
       (v) => commit("Change break size", () => {
-        updateDetailItem(viewId, item.id, { sizeMm: v } as Partial<DetailItem>);
+        updateDetailItem(sourceId, item.id, { sizeMm: v } as Partial<DetailItem>);
       }),
     ));
   }
@@ -1897,7 +2164,7 @@ function renderDetailItemProperties(item: DetailItem): void {
       item.sizeMm ?? 16, (v) => v >= 4 && v <= 80,
       "a diameter from 4 to 80 mm",
       (v) => commit("Resize north arrow", () => {
-        updateDetailItem(viewId, item.id, { sizeMm: v } as Partial<DetailItem>);
+        updateDetailItem(sourceId, item.id, { sizeMm: v } as Partial<DetailItem>);
       }),
     ));
     note("The needle follows True North live; drag to move it. It prints on sheets and in PDF.");
@@ -1919,7 +2186,7 @@ function renderDetailItemProperties(item: DetailItem): void {
       targetSel.appendChild(o);
     }
     targetSel.onchange = () => commit("Retarget view reference", () => {
-      updateDetailItem(viewId, item.id,
+      updateDetailItem(sourceId, item.id,
         { targetViewId: targetSel.value } as Partial<DetailItem>);
     });
     row("References", targetSel);
@@ -1937,7 +2204,7 @@ function renderDetailItemProperties(item: DetailItem): void {
       item.offsetMm, (v) => v !== 0 && Math.abs(v) <= 100,
       "a non-zero offset within 100 mm",
       (v) => commit("Change dimension offset", () => {
-        updateDetailItem(viewId, item.id,
+        updateDetailItem(sourceId, item.id,
           { offsetMm: v } as Partial<DetailItem>);
       }),
     ));
@@ -1960,7 +2227,7 @@ function renderDetailItemProperties(item: DetailItem): void {
   }));
   wrap.appendChild(btn("Delete", () => {
     commit("Delete detail item", () => {
-      removeDetailItem(viewId, item.id);
+      removeDetailItem(sourceId, item.id);
     });
     planDetailItemSel = null;
     renderPlanProperties();
@@ -1972,7 +2239,7 @@ function renderDetailItemProperties(item: DetailItem): void {
 function renderPlanProperties() {
   // A selected detail item owns the panel (Batch 5 Wave 4).
   if (planDetailItemSel && !isPlanOverrideToolActive()) {
-    const item = getDetailItems(annoViewId())
+    const item = getDetailItems(annoSourceViewId())
       .find((i) => i.id === planDetailItemSel);
     if (item) { renderDetailItemProperties(item); return; }
     planDetailItemSel = null;
@@ -2641,7 +2908,7 @@ function finishAutoRange(linePos?: number): void {
   const cMain = newChainId(), cAll = newChainId();
   for (const r of res) {
     planDims.push({
-      viewId: annoViewId(),
+      viewId: annoSourceViewId(),
       typeId: activeDimensionStyleId,
       x1: r.x1, z1: r.z1, x2: r.x2, z2: r.z2, style: "linear", offsetMm: getDimensionStyle().offsetMm,
       ref1: r.ref1 as PlanDimensionRef, ref2: r.ref2 as PlanDimensionRef,
@@ -2697,7 +2964,7 @@ async function runAutoDimension(): Promise<void> {
     for (const r of res) {
       const key = r.axis + (r.overall ? "o" : "");
       planDims.push({
-        viewId: annoViewId(),
+        viewId: annoSourceViewId(),
         typeId: activeDimensionStyleId,
         x1: r.x1, z1: r.z1, x2: r.x2, z2: r.z2, style: "linear", offsetMm: getDimensionStyle().offsetMm,
         ref1: r.ref1 as PlanDimensionRef, ref2: r.ref2 as PlanDimensionRef,
@@ -3472,8 +3739,8 @@ function worldPerPixel(): number {
 /** Topmost dimension within ~7 px of a world point. */
 function hitDimension(wx: number, wz: number): PlanDimension | null {
   const tol = worldPerPixel() * 7;
-  const annoView = annoViewId();
-  if (!annotationCategoryVisible(planVgFor(annoView), "Dimensions")) return null;
+  const annoView = annoSourceViewId();
+  if (!annotationCategoryVisible(planVgFor(annoViewId()), "Dimensions")) return null;
   const pt = { x: wx, z: wz };
   for (let i = planDims.length - 1; i >= 0; i--) {
     const d = planDims[i];
@@ -3601,7 +3868,7 @@ function finishDimChain(at?: { x: number; z: number }): void {
   if (!segs.length) { footerStatus("Chain: those boundaries project to one point - pick boundaries along the chain direction"); return; }
   const beforeSnap = dimSnapshot();
   planDims.push({
-    viewId: annoViewId(),
+    viewId: annoSourceViewId(),
     typeId: activeDimensionStyleId,
     x1: pts[0].x, z1: pts[0].z,
     x2: pts[pts.length - 1].x, z2: pts[pts.length - 1].z,
@@ -3831,7 +4098,7 @@ function finishRegionDraft(): void {
   }
   if (d.type === "revision-cloud") {
     const pts = d.pts.map((p) => [p.x, p.z] as [number, number]);
-    const viewId = d.captureViewId ?? annoViewId();
+    const viewId = d.captureViewId ?? annoSourceViewId();
     const done = d.onComplete;
     regionDraft = null;
     planMode = "select";
@@ -3842,7 +4109,7 @@ function finishRegionDraft(): void {
     footerStatus("Revision cloud placed in this view");
     return;
   }
-  const viewId = annoViewId();
+  const viewId = annoSourceViewId();
   const before = regionSnapshot();
   const filled = d.type === "filled";
   if (d.type === "plan-region") {
@@ -3891,7 +4158,7 @@ function selectRegion(id: string | null): void {
 /** True when a region was selected and the pattern was applied to it. */
 function applyPatternToSelectedRegion(pattern: string, scale: number, rotation: number): boolean {
   if (!planRegionSel) return false;
-  const viewId = annoViewId();
+  const viewId = annoSourceViewId();
   const before = regionSnapshot();
   const updated = updateRegion(viewId, planRegionSel, {
     pattern, patternScale: Math.max(0.1, scale), patternRotation: ((rotation % 360) + 360) % 360,
@@ -3927,7 +4194,7 @@ function resolvePlanTagHere(t: PlanTag) {
     rooms: store?.listRooms?.() ?? [],
     areas: store?.listAreas?.() ?? [],
     levels: listAvailableLevels(),
-    viewId: t.viewId ?? annoViewId(),
+    viewId: t.viewId ?? annoSourceViewId(),
   });
 }
 function liveTagText(t: PlanTag): string {
@@ -3957,10 +4224,10 @@ function annoBox(a: PlanAnno) {
 }
 function hitAnnotation(wx: number, wz: number): PlanAnno | null {
   const pad = worldPerPixel() * 5;
-  const annoView = annoViewId();
+  const annoView = annoSourceViewId();
   // A hidden category is not hit-testable either: clicking where a tag
   // would be must not select an invisible tag.
-  const vg = planVgFor(annoView);
+  const vg = planVgFor(annoViewId());
   for (let i = annotationCategoryVisible(vg, "TextNotes") ? planNotes.length - 1 : -1; i >= 0; i--) {
     if (!annoInView(planNotes[i], annoView)) continue;
     const a: PlanAnno = { kind: "note", obj: planNotes[i] };
@@ -3996,7 +4263,7 @@ async function runTagAll(): Promise<void> {
   if (!res) return;
   const mode: TagMode = ({ "1": "category", "2": "size", "3": "elevation", "4": "material" } as Record<string, TagMode>)[String(res.mode).trim()] ?? "category";
   const category = String(res.category ?? "all");
-  const viewId = annoViewId();
+  const viewId = annoSourceViewId();
   // In view = on this plan's level (elements with no level draw in
   // every plan, so they count as in view), or in the selection.
   const levels = listAvailableLevels();
@@ -4261,7 +4528,15 @@ orientSelect.style.cssText = "padding:3px 6px;background:#0e1017;border:1px soli
 for (const [v, l] of [["project", "Project North"], ["true", "True North"]]) {
   const o = document.createElement("option"); o.value = v; o.textContent = l; orientSelect.appendChild(o);
 }
-orientSelect.onchange = () => setNorthState({ planOrientation: orientSelect.value === "true" ? "true" : "project" });
+orientSelect.onchange = () => {
+  // Batch 1b: orientation is a property of this view, not the
+  // project. The project planOrientation remains the default for
+  // views that never set their own.
+  updateView(annoViewId(), {
+    orientation: orientSelect.value === "true" ? "true" : "project",
+  });
+  applyPlanOrientation();
+};
 const trueNorthBtn = document.createElement("button");
 trueNorthBtn.style.cssText = "padding:3px 8px;background:#1e2430;border:1px solid #2a2e3a;border-radius:4px;color:#e8eaf0;font:11px system-ui;cursor:pointer;white-space:nowrap";
 trueNorthBtn.title = "Set the angle between Project North and True North";
@@ -4300,8 +4575,9 @@ function ensureTrueNorthNodes(): void {
 
 function applyPlanOrientation(): void {
   const st = getNorthState();
-  const rot = planRotationDeg(st);
-  orientSelect.value = st.planOrientation;
+  const viewOrientation = resolveViewOrientation(annoViewId());
+  const rot = planRotationDeg(st, viewOrientation);
+  orientSelect.value = viewOrientation ?? st.planOrientation;
   ensureTrueNorthNodes();
   const angleText = formatNorthAngle(st.trueNorthAngle);
   if (trueNorthValue && trueNorthValue.textContent !== angleText) trueNorthValue.textContent = angleText;
@@ -4315,7 +4591,7 @@ function applyPlanOrientation(): void {
   northArrow.querySelector("#obs-pn-proj")?.setAttribute("transform", `rotate(${rot})`);
   northArrow.querySelector("#obs-pn-true")?.setAttribute("transform", `rotate(${rot + st.trueNorthAngle})`);
   const lbl = northArrow.querySelector("#obs-pn-label");
-  if (lbl) lbl.textContent = st.planOrientation === "true" ? "True North up" : "Project North up";
+  if (lbl) lbl.textContent = (viewOrientation ?? st.planOrientation) === "true" ? "True North up" : "Project North up";
 }
 onNorthChanged(applyPlanOrientation);
 applyPlanOrientation();
@@ -4438,6 +4714,31 @@ header.append(
 // so clearing the physical right border did nothing under RTL.
 const lastG = header.lastElementChild as HTMLElement | null;
 if (lastG) lastG.style.borderInlineEnd = "none";
+
+/**
+ * Name the open view in the header (Batch 2b): a bound duplicate /
+ * dependent / RCP says exactly which view it is — and, for a
+ * dependent, that annotation is shared with its primary. The Level
+ * control is labelled as the way back to the canonical plan.
+ */
+function updateWorkspaceTitle(): void {
+  const binding = workspaceBinding();
+  if (binding.isOverride && binding.view) {
+    titleEl.textContent = planWorkspaceTitle(binding.view, binding.primary);
+    titleEl.title = "Plan Workspace bound to this view — its crop, scale, graphics and grid bubbles are this view's own"
+      + (binding.isDependent
+        ? "; annotation is shared with the primary, so edits here appear there too"
+        : "")
+      + ". Changing Level returns to that level's canonical plan.";
+    levelSelect.title = "Level — changing it returns to that level's canonical plan view";
+  } else {
+    titleEl.textContent = binding.view
+      ? planWorkspaceTitle(binding.view, null)
+      : "Floor Plan";
+    titleEl.title = "2D Floor Plan · international BIM drafting environment";
+    levelSelect.title = "Level";
+  }
+}
 
 canvasWrap.style.background = "#ffffff";
 overlay.style.background = "#1a1d27";
@@ -4723,7 +5024,12 @@ function footerStatus(msg: string) {
   } catch { /* */ }
 }
 
-levelSelect.onchange = () => { void regenerate(); renderPlanViewProperties(); };
+levelSelect.onchange = () => {
+  // Manual Level change clears a specific-view binding (Batch 2b):
+  // picking a level means that level's canonical plan.
+  if (clearWorkspaceOverride()) footerStatus("Level changed — Plan Workspace back on the level's canonical plan view");
+  void regenerate(); renderPlanViewProperties();
+};
 cutSlider.oninput = () => {
   cutHeight = Number(cutSlider.value);
   cutLabel.textContent = `Cut: ${fmtLength(cutHeight)}`;
@@ -4990,6 +5296,9 @@ function renderPlan(plan: PlanView) {
   // tags, notes, callouts, clouds) consults catVis; model geometry,
   // selection, temp dims and the CAD underlay stay ungated.
   const vgViewId = annoViewId();
+  // Annotation records are the source's (primary's on a dependent);
+  // VG, hidden lists and grid bubbles are the bound view's own.
+  const annoSourceId = annoSourceViewId();
   // Tell the Visibility/Graphics dialog which view it is editing: it used to
   // fall back to a literal "default" view, so a rule added there was saved to a
   // view this canvas never draws.
@@ -5327,7 +5636,7 @@ function renderPlan(plan: PlanView) {
   // toggle) — the fills stay in the merged plan, so a re-render alone
   // would flip them, but the toggle path regenerates (refreshViews), which
   // also re-applies the other four toggles' merges.
-  if (getPlanOptions().poche && planDisplayModel) {
+  if (resolveViewPlanOptions(annoViewId(), getPlanOptions()).poche && planDisplayModel) {
     const NSP = "http://www.w3.org/2000/svg";
     // Paper-true pattern scale: pattern tiles are defined in paper mm at 1:1,
     // so a brick tile reads the same size at 1:50 and 1:200 (like regions).
@@ -5637,7 +5946,7 @@ function renderPlan(plan: PlanView) {
       keynoteAnchorFromElements((authoredCache as any[] | null) ?? [], id);
     const keynoteTagMode = getKeynoteTagMode();
     const kApi: any = (ctx.features as any).keynotes;
-    const assignments = kApi?.getAssignments ? kApi.getAssignments(vgViewId) : [];
+    const assignments = kApi?.getAssignments ? kApi.getAssignments(annoSourceId) : [];
     // Paper-sized bubble: 4 mm radius on the sheet whatever the view scale, so a
     // tag reads the same at 1:50 and 1:200, like every other annotation.
     const tagRadius = paperMmToWorld(4);
@@ -5759,8 +6068,12 @@ function renderPlan(plan: PlanView) {
 
   // -- Text -- (grid bubbles follow Grids; M3 mark/tag texts were gated
   // when the extras were computed, so they are not re-gated here)
+  const hiddenBubbles = getView(vgViewId)?.hiddenGridBubbles;
   for (const t of plan.texts) {
     if (t.kind === "grid" && !annotationCategoryVisible(vg, "Grids", "Bubble")) continue;
+    // Per-view bubble hiding (Batch 2b): this view's list only; the
+    // grid line still draws. Same answer as the scene generator.
+    if (t.kind === "grid" && isGridBubbleHidden(hiddenBubbles, t.gridId, t.gridEnd)) continue;
     const gridTextMark = annoMark(g);
     const p = screen(t.x, t.z);
     const el = document.createElementNS("http://www.w3.org/2000/svg", "text");
@@ -5925,7 +6238,7 @@ function renderPlan(plan: PlanView) {
   // -- Filled / masking regions (BIM Annotate > Detail > Region; above geometry, below dimensions) --
   {
     const NSR = "http://www.w3.org/2000/svg";
-    const regionViewId = annoViewId();
+    const regionViewId = annoSourceId;
     const strokeScale = zoomedW / 1200;
     // Pattern generators work in paper millimetres; convert via the view scale
     // so the hatch stays paper-true while zooming (1 unit = unitPerMm paper mm).
@@ -6101,7 +6414,7 @@ function renderPlan(plan: PlanView) {
   // -- Plan dimensions — BIM style (all kinds) --
   // One view id for the whole render, the same id a new annotation is stamped
   // with, so what the canvas draws and what it stamps cannot drift apart.
-  const annoView = vgViewId;
+  const annoView = annoSourceId;
   const dimensionsMark = annoMark(ag);
   for (const d of catVis("Dimensions") ? planDims : []) {
     if (!annoInView(d, annoView)) continue;
@@ -6773,7 +7086,7 @@ function renderPlan(plan: PlanView) {
     const SVGNS = "http://www.w3.org/2000/svg";
     const sheets = listSheets();
     const calloutsMark = annoMark(g);
-    for (const c of catVis("Callouts") ? getDetailCallouts(vgViewId) : []) {
+    for (const c of catVis("Callouts") ? getDetailCallouts(annoSourceId) : []) {
       if (pwHiddenMarkers.has(calloutMarkerKey(c.id))) continue;
       const label = detailCalloutLabel(c, sheets, (id) => getView(id)?.name ?? null);
       const { x, y, w, h } = c.region;
@@ -7221,12 +7534,13 @@ async function createAuthoredLinear(x1: number, z1: number, x2: number, z2: numb
         viewCrop: liveCrop.enabled
           ? { x: liveCrop.minX, y: liveCrop.minY, w: liveCrop.maxX - liveCrop.minX, h: liveCrop.maxY - liveCrop.minY }
           : null,
-        scopeBoxes: scopeBoxesForView(cropViewId),
+        scopeBoxes: scopeBoxesForWorkspace(),
       });
       // Plan regions cut at their own plane inside their outline. The workspace
       // and the sheet must agree, so this reads the same store the canonical
-      // scene generator reads.
-      const wsViewId = annoViewId();
+      // scene generator reads — by annotation source id, so a dependent
+      // cuts where its primary's regions cut.
+      const wsViewId = annoSourceViewId();
       const regionCut = planRegionCutPlaneAt(wsViewId, selected.elevation + cutHeight) ?? undefined;
       const regionTop = planRegionHighestCut(wsViewId);
       let plan = await generatePlanView({
@@ -7240,14 +7554,14 @@ async function createAuthoredLinear(x1: number, z1: number, x2: number, z2: numb
         viewRangeBottom: planViewRangeBottom,
         viewDepth: planViewRangeDepth,
         includeOverhead: true,
-        includeBelow: true,
+        includeBelow: getView(annoViewId())?.kind !== "rcp",
         cutPlaneAt: regionCut,
         viewId: wsViewId,
         maxSegments: 250_000,
         crop: effectiveCrop,
         // Same VG gating/restyle as the main regenerate path — a soft
         // refresh must not resurrect a category the view hides.
-        visibility: planVgVisibility(wsViewId),
+        visibility: planVgVisibility(annoViewId()),
       });
       plan = withPlanExtras(plan, selected.elevation, effectiveCrop);
       currentPlan = plan;
@@ -8012,7 +8326,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         const sn = findPlanSnap(w.x, w.z);
         if (sn) w = { x: sn.x, z: sn.z };
       }
-      const result = await toolState.click(w.x, w.z, annoViewId(), planViewScale, tol, "plan", { sectionMarkerOwner: "caller" });
+      const result = await toolState.click(w.x, w.z, annoSourceViewId(), planViewScale, tol, "plan", { sectionMarkerOwner: "caller" });
       if (result.newSectionViewId) {
         toolState.setTool("select");
         // One marker record only: this panel owns it (sectionMarkerOwner:
@@ -8205,7 +8519,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
           : { spotLevelId: selected?.id, spotLevelOffset: planElevOffset };
         const beforeSnap = dimSnapshot();
         const record: PlanDimension = {
-          viewId: annoViewId(),
+          viewId: annoSourceViewId(),
           typeId: activeDimensionStyleId,
           x1: pt.x, z1: pt.z, x2: pt.x, z2: pt.z,
           style: planDimStyle, offsetMm: getDimensionStyle().offsetMm,
@@ -8236,7 +8550,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
           const s2 = { x1: seg.x1, z1: seg.z1, x2: seg.x2, z2: seg.z2 };
           const { deg, vx, vz } = segmentAngleDeg(planDimSeg1, s2);
           planDims.push({
-            viewId: annoViewId(),
+            viewId: annoSourceViewId(),
             typeId: activeDimensionStyleId,
             x1: planDimSeg1.x1, z1: planDimSeg1.z1,
             x2: s2.x1, z2: s2.z1,
@@ -8271,7 +8585,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         }
         const label = slopeLabel(slope.percent);
         { const beforeSnap = dimSnapshot(); planDims.push({
-          viewId: annoViewId(),
+          viewId: annoSourceViewId(),
           typeId: activeDimensionStyleId,
           x1: slope.x1, z1: slope.z1, x2: slope.x2, z2: slope.z2,
           style: "slope", offsetMm: getDimensionStyle().offsetMm,
@@ -8330,7 +8644,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
             if (edgeRef && !resolvePlanDimensionRef(edgeRef)) edgeRef = null;
           }
           planDims.push({
-            viewId: annoViewId(),
+            viewId: annoSourceViewId(),
             typeId: activeDimensionStyleId,
             x1: planDrawStart.x, z1: planDrawStart.z,
             x2: w.x, z2: w.z,
@@ -8390,7 +8704,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
           return;
         }
         { const beforeSnap = dimSnapshot(); planDims.push({
-          viewId: annoViewId(),
+          viewId: annoSourceViewId(),
           typeId: activeDimensionStyleId,
           x1: a.x, z1: a.z, x2: b.x, z2: b.z,
           style: "arc", offsetMm: getDimensionStyle().offsetMm,
@@ -8421,7 +8735,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         const axis: "x" | "z" = Math.abs(pt.x - origin.x) >= Math.abs(pt.z - origin.z) ? "x" : "z";
         const beforeSnap = dimSnapshot();
         planDims.push({
-          viewId: annoViewId(),
+          viewId: annoSourceViewId(),
           typeId: activeDimensionStyleId,
           x1: origin.x, z1: origin.z, x2: pt.x, z2: pt.z,
           style: "ordinate", ordinateAxis: axis,
@@ -8472,7 +8786,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         const offset_m = (w.x - pr.x1) * nnx + (w.z - pr.z1) * nnz;
         const offsetMm = Math.max(-3000, Math.min(3000, (offset_m / planViewScale) * 1000));
         const dim: PlanDimension = {
-          viewId: annoViewId(),
+          viewId: annoSourceViewId(),
           typeId: activeDimensionStyleId,
           x1: pr.x1, z1: pr.z1, x2: pr.x2, z2: pr.z2,
           style: pr.kind,
@@ -8557,8 +8871,8 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         const hit = mode === "room" ? roomAtPoint(list, w.x, w.z) : areaAtPoint(list, w.x, w.z);
         if (hit) {
           const type = tagTypeForPlacement(mode, activeTagTypeId);
-          const label = tagTypeLabel(type, hit as any, { levels: listAvailableLevels(), viewId: annoViewId() });
-          { const beforeAnno = annoSnapshot(); planTags.push({ viewId: annoViewId(), x: w.x, z: w.z, text: label, elementId: hit.id, leader: planTagLeader ?? type.leader, mode, typeId: type.id }); recordAnno("Place tag", beforeAnno); }
+          const label = tagTypeLabel(type, hit as any, { levels: listAvailableLevels(), viewId: annoSourceViewId() });
+          { const beforeAnno = annoSnapshot(); planTags.push({ viewId: annoSourceViewId(), x: w.x, z: w.z, text: label, elementId: hit.id, leader: planTagLeader ?? type.leader, mode, typeId: type.id }); recordAnno("Place tag", beforeAnno); }
           if (currentPlan) renderPlan(currentPlan);
           footerStatus(`${mode === "room" ? "Room" : "Area"} tag: ${label}`);
         } else {
@@ -8579,13 +8893,13 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         const type = mode === "category"
           ? tagTypeForPlacement(hit.element.type ?? "generic", activeTagTypeId)
           : tagTypeForPlacement(mode, activeTagTypeId);
-        const label = tagTypeLabel(type, hit.element, { levels: listAvailableLevels(), viewId: annoViewId() });
-        { const beforeAnno = annoSnapshot(); planTags.push({ viewId: annoViewId(), x:w.x, z:w.z, text:label, elementId:hit.element.id, leader: planTagLeader ?? type.leader, mode, typeId: type.id }); recordAnno("Place tag", beforeAnno); }
+        const label = tagTypeLabel(type, hit.element, { levels: listAvailableLevels(), viewId: annoSourceViewId() });
+        { const beforeAnno = annoSnapshot(); planTags.push({ viewId: annoSourceViewId(), x:w.x, z:w.z, text:label, elementId:hit.element.id, leader: planTagLeader ?? type.leader, mode, typeId: type.id }); recordAnno("Place tag", beforeAnno); }
         if (currentPlan) renderPlan(currentPlan);
         setPlanSelectedElement(hit.element);
         footerStatus(`${TAG_MODE_DEFS[mode]?.label ?? "Tag"}: ${label}`);
       } else if (mode === "category") {
-        const tx = w.x, tz = w.z, tagViewId = annoViewId();
+        const tx = w.x, tz = w.z, tagViewId = annoSourceViewId();
         void promptLine("Tag", "Tag text", "TAG").then((label) => {
           if (label != null && label.trim()) {
             { const beforeAnno = annoSnapshot(); planTags.push({ viewId: tagViewId, x:tx, z:tz, text:label.trim(), mode:"custom", typeId: tagTypeForPlacement("generic", activeTagTypeId).id }); recordAnno("Place tag", beforeAnno); }
@@ -8608,7 +8922,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         footerStatus("Text leader: target set - click where the text goes (Esc cancels)");
         return;
       }
-      const nx = w.x, nz = w.z, noteViewId = annoViewId();
+      const nx = w.x, nz = w.z, noteViewId = annoSourceViewId();
       const leaderTarget = planTextLeaderTarget
         ? [planTextLeaderTarget.x, planTextLeaderTarget.z] as [number, number]
         : undefined;
@@ -8924,8 +9238,8 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         planAnnoSel = null;
         planDetailItemSel = di.id;
         planDetailDrag = {
-          id: di.id, viewId: annoViewId(),
-          before: detailItemsSnapshot(annoViewId()),
+          id: di.id, viewId: annoSourceViewId(),
+          before: detailItemsSnapshot(annoSourceViewId()),
           original: JSON.parse(JSON.stringify(di)),
           startX: hit.x, startZ: hit.z,
           moved: false, sx: e.clientX, sy: e.clientY,
@@ -9567,6 +9881,7 @@ function withPlanExtras(plan: PlanView, levelElevation: number, crop?: PlanCrop 
       scale: planViewScale,
       viewId,
       templateId: (() => { try { return getView(viewId)?.templateId ?? null; } catch { return null; } })(),
+      kind: getView(viewId)?.kind === "rcp" ? "rcp" : "plan",
     });
     if (!extras) return plan;
     const merged = mergePlanExtras(plan, extras, planViewScale);
@@ -9660,6 +9975,9 @@ async function regenerateNow() {
     // level before generating, so the plan is drawn with the view's own
     // settings (and a level switch never carries the last level's).
     syncPerViewFromViewDef();
+    // The header names the bound view; refresh it here so a rename (or
+    // a deletion, which clears the binding) is never stale on screen.
+    try { updateWorkspaceTitle(); } catch { /* header not built yet */ }
     const cropViewId = currentPlanCropViewId();
     const liveCrop = getCropRegion(cropViewId);
     // R14: the effective crop for this view — the base generation and the
@@ -9668,13 +9986,21 @@ async function regenerateNow() {
       viewCrop: liveCrop.enabled
         ? { x: liveCrop.minX, y: liveCrop.minY, w: liveCrop.maxX - liveCrop.minX, h: liveCrop.maxY - liveCrop.minY }
         : null,
-      scopeBoxes: scopeBoxesForView(cropViewId),
+      scopeBoxes: scopeBoxesForWorkspace(),
     });
     const levels = listAvailableLevels();
-    const selected = levels[Number(levelSelect.value) || 0] ?? levels[0];
+    const levelSel = levels[Number(levelSelect.value) || 0] ?? levels[0];
+    // A bound duplicate/dependent/RCP generates from ITS plan config:
+    // its level elevation (the level control was synced to its level
+    // on open) and, for an RCP, looking up instead of down.
+    const boundView = workspaceOverrideView();
+    const selected = boundView?.plan
+      ? { ...levelSel, name: levelSel?.name ?? boundView.name, elevation: boundView.plan.levelElevation }
+      : levelSel;
     // Plan regions cut at their own plane inside their outline; the workspace and
     // the sheet read the same store, so the two surfaces cannot disagree.
-    const regionViewId = annoViewId();
+    // Keyed by annotation source, like the scene generator.
+    const regionViewId = annoSourceViewId();
     const regionCut = planRegionCutPlaneAt(regionViewId, selected.elevation + cutHeight) ?? undefined;
     const regionTopCut = planRegionHighestCut(regionViewId);
     let plan = await generatePlanView({
@@ -9692,7 +10018,7 @@ async function regenerateNow() {
       viewRangeBottom: planViewRangeBottom,
       viewDepth: planViewRangeDepth,
       includeOverhead: true,
-      includeBelow: true,
+      includeBelow: boundView?.kind !== "rcp",
       cutPlaneAt: regionCut,
       viewId: regionViewId,
       maxSegments: 250_000,
@@ -10007,7 +10333,18 @@ export function togglePlanView() {
     layoutUnderRibbon();
     overlay.style.display = "flex";
     updatePlanRendererPause();
+    // populateLevels rebuilds the options (selection resets): restore
+    // the level that was showing, or the bound view's level (Batch 2b)
+    // so closing and reopening returns to the same view.
+    const prevLevelIndex = levelSelect.value;
     populateLevels();
+    const boundOnOpen = workspaceOverrideView();
+    const boundLevelIndex = boundOnOpen
+      ? levelIndexForPlanView(boundOnOpen, listAvailableLevels())
+      : -1;
+    if (boundLevelIndex >= 0) levelSelect.value = String(boundLevelIndex);
+    else if (prevLevelIndex) levelSelect.value = prevLevelIndex;
+    try { updateWorkspaceTitle(); } catch { /* header not built yet */ }
     // units.boot() reads the saved unit config without emitting, after this panel was built; refresh on open.
     cutLabel.textContent = `Cut: ${fmtLength(cutHeight)}`;
     if (planPropsHeader.textContent?.includes("View Properties")) renderPlanViewProperties();
@@ -10034,14 +10371,79 @@ export function togglePlanView() {
     });
     renderPlanProperties();
     try {
+      const binding = workspaceBinding();
       window.dispatchEvent(new CustomEvent("obs-toast", {
         detail: {
-          message: "Floor Plan · Properties on the left · ribbon tools model in plan",
+          message: binding.isOverride && binding.view
+            ? `${planWorkspaceTitle(binding.view, binding.primary)} · Properties on the left · changing Level returns to the canonical plan`
+            : "Floor Plan · Properties on the left · ribbon tools model in plan",
           kind: "success",
         },
       }));
     } catch { /* */ }
   }
+}
+
+/**
+ * Open one specific plan / ceiling-plan view in the Plan Workspace
+ * (Batch 2b) — a duplicate, a dependent, or any stored plan/RCP, not
+ * just the level's canonical plan. The workspace binds to that view:
+ * crop, scale, view range, plan options, phase, orientation, VG,
+ * hidden lists and grid bubbles are the view's own; annotation draws
+ * from (and edits write to) its annotation source, so a dependent
+ * edits its primary's detailing in place. The Level control syncs to
+ * the view's level; picking a Level by hand afterwards returns to
+ * that level's canonical plan. Non-plan kinds and views whose level
+ * is not in this project are refused with the reason, opening
+ * nothing. Returns whether the view opened.
+ */
+export function openPlanViewInWorkspace(viewId: string): boolean {
+  const toast = (message: string, kind: "success" | "warn") => {
+    try {
+      window.dispatchEvent(new CustomEvent("obs-toast", { detail: { message, kind } }));
+    } catch { /* */ }
+  };
+  let view: ReturnType<typeof getView> = null;
+  try { view = getView(viewId); } catch { /* store unavailable */ }
+  const refusal = planWorkspaceRefusal(view);
+  if (refusal || !view) {
+    toast(refusal ?? "That view cannot open in the Plan Workspace.", "warn");
+    return false;
+  }
+  const levels = listAvailableLevels();
+  const levelIndex = levelIndexForPlanView(view, levels);
+  if (levelIndex < 0) {
+    toast(
+      `"${view.name}" is bound to a level that is not in this project — bind it to a level in the Views panel first, then open it here.`,
+      "warn",
+    );
+    return false;
+  }
+  workspaceOverrideViewId = view.id;
+  // Re-adopt crop/scale/range/VG from this view even if it was the
+  // view already showing (external edits while it was closed).
+  lastCropSyncViewId = null;
+  lastPerViewSyncViewId = null;
+  if (!isPlanViewVisible()) togglePlanView();
+  populateLevels();
+  levelSelect.value = String(levelIndex);
+  setCropActiveView(currentPlanCropViewId());
+  try { updateWorkspaceTitle(); } catch { /* header not built yet */ }
+  applyPlanOrientation();
+  planMode = "select";
+  planDrawStart = null;
+  planChain = [];
+  void regenerate();
+  renderPlanProperties();
+  const binding = workspaceBinding();
+  const message = `${planWorkspaceTitle(view, binding.primary)} — open in Plan Workspace`
+    + (binding.isDependent
+      ? "; annotation edits write to the primary's detailing"
+      : "; this view's own annotation, crop and graphics")
+    + ". Changing Level returns to the canonical plan.";
+  footerStatus(message);
+  toast(message, "success");
+  return true;
 }
 
 /** What the plan's instrumentation reports: numbers only, no live arrays. */
@@ -10817,7 +11219,7 @@ export function setPlanToolFromRibbon(tool: string): boolean {
     // Scoped to the plan on screen: records bound to other views stay.
     // Legacy unbound records draw here (and on every plan), so clearing
     // this view removes them too — they belong to no view to keep them in.
-    const clearView = annoViewId();
+    const clearView = annoSourceViewId();
     const keepOther = <T extends { viewId?: string }>(arr: T[]): T[] =>
       arr.filter((r) => r.viewId && r.viewId !== clearView);
     const beforeSnap = dimSnapshot();
@@ -10833,7 +11235,9 @@ export function setPlanToolFromRibbon(tool: string): boolean {
     planNotes.length = 0; planNotes.push(...keptNotes);
     recordAnno("Clear annotations in this view", beforeAnno);
     if (currentPlan) renderPlan(currentPlan);
-    footerStatus(`Cleared ${removedDims + removedAnno} annotation(s) in this plan view — other views untouched`);
+    footerStatus(clearView !== annoViewId()
+      ? `Cleared ${removedDims + removedAnno} annotation(s) — shared with the primary view, so they are gone there too`
+      : `Cleared ${removedDims + removedAnno} annotation(s) in this plan view — other views untouched`);
   } else {
     // No branch claimed this id. Say so instead of silently doing nothing:
     // a ribbon button wired to a misspelled plan tool (Material Tag sent
@@ -11256,7 +11660,7 @@ try {
     if (planDetailItemSel && planMode === "select") {
       if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault(); e.stopImmediatePropagation();
-        const viewId = annoViewId();
+        const viewId = annoSourceViewId();
         const before = detailItemsSnapshot(viewId);
         const gone = removeDetailItem(viewId, planDetailItemSel);
         planDetailItemSel = null;
@@ -11306,7 +11710,7 @@ try {
       if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault(); e.stopImmediatePropagation();
         const beforeRegions = regionSnapshot();
-        const viewId = annoViewId();
+        const viewId = annoSourceViewId();
         const gone = removeRegion(viewId, planRegionSel);
         planRegionSel = null;
         if (gone) recordRegions("Delete region", beforeRegions);
@@ -11568,8 +11972,14 @@ try {
     isDocked: () => planDockMode !== "modal",
     setDockMode: (mode: PlanDockMode) => setPlanDockMode(mode),
     setTool: setPlanToolFromRibbon,
-    /** View id annotations placed on the plan right now belong to. */
+    /** The view this workspace is bound to (canonical plan, or the
+     *  duplicate/dependent/RCP opened in it — Batch 2b). */
     currentViewId: () => annoViewId(),
+    /** View id annotations placed on the plan right now belong to:
+     *  the primary's, when a dependent view is open. */
+    annotationViewId: () => annoSourceViewId(),
+    /** Open a specific plan/RCP view in this workspace. */
+    openView: (viewId: string) => openPlanViewInWorkspace(viewId),
     /**
      * Polygon capture for annotation tools that place by clicking points
      * (revision cloud). Opens the plan if needed, arms the region-draft
@@ -11585,7 +11995,7 @@ try {
       if (kind !== "revision-cloud" || typeof onComplete !== "function") return false;
       if (!isPlanViewVisible()) togglePlanView();
       planMode = "region";
-      regionDraft = { type: "revision-cloud", pts: [], onComplete, captureViewId: annoViewId() };
+      regionDraft = { type: "revision-cloud", pts: [], onComplete, captureViewId: annoSourceViewId() };
       planChain = [];
       planDrawStart = null;
       canvasWrap.style.cursor = "crosshair";
@@ -11632,14 +12042,14 @@ try {
     /** Cut plane (absolute metres) the selected plan region cuts at; null when none is selected. */
     selectedPlanRegionCutPlane: (): number | null => {
       if (!planRegionSel || !currentPlan) return null;
-      const viewId = annoViewId();
+      const viewId = annoSourceViewId();
       const r = getRegions(viewId).find((x) => x.id === planRegionSel);
       return r && typeof r.cutPlane === "number" ? r.cutPlane : null;
     },
     /** Move the selected plan region's cut plane (metres, absolute). */
     setSelectedPlanRegionCutPlane: (cutPlane: number): boolean => {
       if (!planRegionSel || !currentPlan || !Number.isFinite(cutPlane)) return false;
-      const viewId = annoViewId();
+      const viewId = annoSourceViewId();
       const before = regionSnapshot();
       const updated = updateRegion(viewId, planRegionSel, { cutPlane });
       if (!updated) return false;

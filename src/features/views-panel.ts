@@ -177,16 +177,19 @@ export function setupViewsPanel(): void {
     "color:#e8eaf0;font:11px system-ui;cursor:pointer";
   // Kinds creatable here without extra binding. Drafting and legend
   // joined in Batch 3 Wave 1 (both have generators and authoring);
-  // detail is deliberately absent — a detail is created by drawing a
-  // callout on its parent plan (toolbar below), never bare. Schedule
-  // views are created bound to a saved schedule elsewhere; stored 3d
-  // ViewDefs have no 2D generator. Existing saved views of every kind
-  // still list and open below.
-  const kinds: ViewKind[] = ["plan", "rcp", "section", "elevation", "drafting", "legend"];
+  // "3d" joined in Batch 1b — created from the current camera, its
+  // ViewDef carries that camera in the project document. Detail is
+  // deliberately absent — a detail is created by drawing a callout
+  // on its parent plan (toolbar below), never bare. Schedule views
+  // are created bound to a saved schedule elsewhere. Existing saved
+  // views of every kind still list and open below.
+  const kinds: ViewKind[] = ["plan", "rcp", "section", "elevation", "3d", "drafting", "legend"];
   for (const k of kinds) {
     const opt = document.createElement("option");
     opt.value = k;
-    opt.textContent = k === "rcp" ? "Ceiling plan (RCP)" : k.charAt(0).toUpperCase() + k.slice(1);
+    opt.textContent = k === "rcp" ? "Ceiling plan (RCP)"
+      : k === "3d" ? "3D view (from current camera)"
+      : k.charAt(0).toUpperCase() + k.slice(1);
     typeSelect.appendChild(opt);
   }
 
@@ -208,6 +211,39 @@ export function setupViewsPanel(): void {
           : `Ceiling plan "${v.name}" created; it has no level to bind to yet.`,
         "success",
       );
+      return;
+    }
+    if (kind === "3d") {
+      // Created from the current camera (Batch 1b). With a project
+      // open the view is a kind-"3d" ViewDef in the document; the
+      // saved-views module owns capture, so it is loaded on demand
+      // (it pulls the project lifecycle with it).
+      void (async () => {
+        const name = await promptLine(
+          "New 3D view", "View name", uniqueViewName("3D View"),
+        );
+        if (!name) return;
+        const saved = await import("./saved-views");
+        const inProject = saved.savedViewsInProject();
+        const created = saved.saveCurrentView(name);
+        if (!created) {
+          setStatus(`3D view "${name}" could not be created.`, "warn");
+          return;
+        }
+        if (inProject) {
+          setCurrentView(created.id);
+          render();
+          setStatus(
+            `3D view "${created.name}" created from the current camera and saved in the project — Open in 3D restores it; on a sheet it prints as an empty placeholder (no 2D rendering yet).`,
+            "success",
+          );
+        } else {
+          setStatus(
+            `No project open — "${created.name}" was saved to this browser's Saved Views list only. Open a project to store 3D views in the document.`,
+            "warn",
+          );
+        }
+      })();
       return;
     }
     if (kind === "legend") {
@@ -843,7 +879,8 @@ function renderPropsStrip(): void {
   propsStripEl.innerHTML = "";
   if (!view
     || (view.kind !== "section" || !view.section)
-    && (view.kind !== "elevation" || !view.elevation)) {
+    && (view.kind !== "elevation" || !view.elevation)
+    && view.kind !== "3d") {
     propsStripEl.style.display = "none";
     return;
   }
@@ -896,6 +933,38 @@ function renderPropsStrip(): void {
     setStatus(message, "warn");
     return false;
   };
+
+  if (view.kind === "3d") {
+    // Camera view strip (Batch 1b): what camera is saved, and the
+    // two real actions — restore it in the 3D viewport, or replace
+    // it with the current camera. No 2D properties are faked.
+    const cam = view.camera;
+    const summary = cam
+      ? `${cam.projection === "orthographic" ? "Orthographic" : "Perspective"} camera at (${cam.pos.map((n) => n.toFixed(1)).join(", ")})`
+      : "No saved camera yet";
+    const openBtn = mkButton("Open in 3D (restore camera)", () => {
+      void import("./saved-views").then((saved) => {
+        if (saved.openCameraView(view.id)) {
+          setStatus(`Restored the saved camera of "${view.name}" in the 3D viewport.`, "success");
+        } else {
+          setStatus(`"${view.name}" has no saved camera to restore — use Update camera first.`, "warn");
+        }
+      });
+    });
+    const updateBtn = mkButton("Update camera", () => {
+      void import("./saved-views").then((saved) => {
+        if (saved.updateCameraView(view.id)) {
+          render();
+          setStatus(`Updated the saved camera of "${view.name}" from the current 3D view.`, "success");
+        } else {
+          setStatus(`"${view.name}" could not be updated.`, "warn");
+        }
+      });
+    });
+    updateBtn.title = "Replace this view's saved camera with the current 3D camera";
+    propsStripEl.append(label("3D View"), label(summary), openBtn, updateBtn);
+    return;
+  }
 
   if (view.kind === "section" && view.section) {
     const cfg = view.section;
@@ -1155,6 +1224,33 @@ async function renderCurrentOnce(): Promise<void> {
   if (!canvasHost || !currentViewId) return;
   const view: ViewDef | null = getView(currentViewId);
   if (!view) return;
+
+  if (view.kind === "3d") {
+    // Honest placeholder (Batch 1b): a camera view has no 2D
+    // drawing. Say what it is and where it opens, instead of an
+    // empty SVG that reads as a broken plan. The same view on a
+    // sheet prints as the empty-viewport placeholder.
+    canvasHost.innerHTML = "";
+    const box = document.createElement("div");
+    box.dataset.testid = "camera-view-placeholder";
+    box.style.cssText =
+      "height:100%;display:flex;flex-direction:column;gap:8px;align-items:center;" +
+      "justify-content:center;text-align:center;padding:24px;background:#f8fafc;" +
+      "color:#334155;font:12px/1.6 system-ui";
+    const title = document.createElement("div");
+    title.style.cssText = "font-weight:700;font-size:14px";
+    title.textContent = view.name;
+    const body = document.createElement("div");
+    body.textContent = view.camera
+      ? "3D camera view — there is no 2D drawing for this view. "
+        + "Use “Open in 3D (restore camera)” above to go to its saved camera, "
+        + "or “Update camera” to re-save the current one. "
+        + "Placed on a sheet, it prints as an empty placeholder."
+      : "3D view with no saved camera yet — use “Update camera” above to save the current 3D camera into it.";
+    box.append(title, body);
+    canvasHost.appendChild(box);
+    return;
+  }
 
   // One shared dispatch (generators/index.ts) for every surface:
   // plan/rcp/section/elevation/schedule/legend/detail/drafting.
