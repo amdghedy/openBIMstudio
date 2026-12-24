@@ -7,7 +7,7 @@ import { getElements, onAuthoringChange, rebuildAuthored } from "./authoring";
 import { history } from "./history";
 import { isTransitioning } from "../modules/projects/projects";
 import { planElbowConnections, type ConnElbow, type ConnRun, type ElbowPlan } from "../modules/mep/elbow-connect";
-import { clearJoinedRunEnds, markJoinedRunEnd, setJoinedEndCount } from "../modules/mep/joint-ends";
+import { clearJoinedFittingEnds, clearJoinedRunEnds, markJoinedFittingEnd, markJoinedRunEnd, setJoinedEndCount } from "../modules/mep/joint-ends";
 import { defaultBendRadius, elbowGeometry } from "../modules/mep/elbow-geometry";
 
 // legacy module-local state (formerly on window)
@@ -48,6 +48,8 @@ function joinedEndsByType(elbows: ConnElbow[], runs: ConnRun[]): Record<string, 
         if (near) {
           out[run.type] = (out[run.type] ?? 0) + 1;
           counted = true;
+          const atT1 = Math.hypot(q[0] - eg.T1[0], q[1] - eg.T1[1]) <= JOIN_TOL;
+          markJoinedFittingEnd(f.id, atT1 ? "start" : "end");
         }
       }
     }
@@ -60,6 +62,7 @@ export function healMepElbows(): number {
   // Every pass recomputes the joins from scratch, so a run that lost its elbow stops being drawn
   // short at that end.
   clearJoinedRunEnds();
+  clearJoinedFittingEnds();
   const els = getElements();
   const elbows: ConnElbow[] = [];
   const runs: ConnRun[] = [];
