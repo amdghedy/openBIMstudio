@@ -49,6 +49,7 @@
     "test:mep-electrical-calc": "node tests/mep-electrical-calc.test.cjs",
     "test:mep-insulation": "node tests/mep-insulation.test.cjs",
     "test:mep-run-tools": "node tests/mep-run-tools.test.cjs",
+    "test:mep-run-quantities": "node tests/mep-run-quantities.test.cjs",
     "test:mep-electrical": "node tests/mep-electrical.test.cjs",
     "test:mep-connectors": "node tests/mep-connectors.test.cjs",
     "test:mep-family-connectors": "node tests/mep-family-connectors.test.cjs",

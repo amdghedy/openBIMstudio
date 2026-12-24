@@ -7034,6 +7034,14 @@ export function applyElementParamChange(
     p.elevation = r.elevation; p.height = r.height;
   } else {
     (candidateParams as any)[key] = value;
+    // A round run has one diameter. The panel shows it once, so the write carries the other copy:
+    // geometry, sizing and export all read either thickness or height, and a stale twin would make
+    // the number he edited disagree with the pipe he is looking at.
+    if ((el.type === "pipe" || el.type === "conduit") && (key === "thickness" || key === "height")) {
+      const d = Math.max(Number(value) || 0, 0.005);
+      (candidateParams as any).thickness = d;
+      (candidateParams as any).height = d;
+    }
     if (key === "elevation" && (candidateParams as any).baseLevelId) {
       const lv = levels.find((l) => l.id === (candidateParams as any).baseLevelId);
       if (lv) {

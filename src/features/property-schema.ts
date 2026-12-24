@@ -389,8 +389,15 @@ export const SCHEMAS: Partial<Record<ElementType, ElementSchema>> = {
     icon: "pipe",
     groups: [DIMENSIONS, CONSTRAINTS, IDENTITY, MATERIALS],
     fields: [
+      // One diameter, not two rows carrying the same measurement. A round run stores it in both
+      // thickness and height; editing either carries the other (applyElementParamChange).
       num("thickness", "Diameter", DIMENSIONS, 0.01, 0.005),
-      num("height", "Diameter", DIMENSIONS, 0.01, 0.005),
+      { key: "length", label: "Length", group: DIMENSIONS, type: "number", unit: "m", step: 0.001, target: "params", readOnly: true,
+        compute: (el: any) => runLength(el) },
+      { key: "surfaceArea", label: "Surface Area", group: DIMENSIONS, type: "number", unit: "m2", step: 0.001, target: "params", readOnly: true,
+        compute: (el: any) => { const d = runDiameter(el); return d > 0 ? Math.PI * d * runLength(el) : null; } },
+      { key: "volume", label: "Volume", group: DIMENSIONS, type: "number", unit: "m3", step: 0.001, target: "params", readOnly: true,
+        compute: (el: any) => { const d = runDiameter(el); return d > 0 ? (Math.PI / 4) * d * d * runLength(el) : null; } },
       elev(),
       nameField(),
       {
@@ -450,7 +457,12 @@ export const SCHEMAS: Partial<Record<ElementType, ElementSchema>> = {
     groups: [DIMENSIONS, CONSTRAINTS, IDENTITY, MATERIALS],
     fields: [
       num("thickness", "Diameter", DIMENSIONS, 0.005, 0.005),
-      num("height", "Diameter", DIMENSIONS, 0.005, 0.005),
+      { key: "length", label: "Length", group: DIMENSIONS, type: "number", unit: "m", step: 0.001, target: "params", readOnly: true,
+        compute: (el: any) => runLength(el) },
+      { key: "surfaceArea", label: "Surface Area", group: DIMENSIONS, type: "number", unit: "m2", step: 0.001, target: "params", readOnly: true,
+        compute: (el: any) => { const d = runDiameter(el); return d > 0 ? Math.PI * d * runLength(el) : null; } },
+      { key: "volume", label: "Volume", group: DIMENSIONS, type: "number", unit: "m3", step: 0.001, target: "params", readOnly: true,
+        compute: (el: any) => { const d = runDiameter(el); return d > 0 ? (Math.PI / 4) * d * d * runLength(el) : null; } },
       elev(),
       nameField(),
       typeMarkField(),
@@ -622,11 +634,6 @@ export const SCHEMAS: Partial<Record<ElementType, ElementSchema>> = {
 
 
 // ── Auto-injected MEP & Structural Fields ─────────────────────────────
-if (SCHEMAS.pipe) {
-  SCHEMAS.pipe.fields.push(
-    { key: "diameter", label: "Pipe Diameter", group: "Dimensions", type: "number", target: "params", unit: "m", step: 0.01 }
-  );
-}
 if (SCHEMAS.beam) {
   SCHEMAS.beam.fields.push(
     { key: "height", label: "Beam Depth", group: "Dimensions", type: "number", target: "params", unit: "m", step: 0.05 },
