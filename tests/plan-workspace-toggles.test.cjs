@@ -185,14 +185,21 @@ const g7Block = panelSrc.slice(panelSrc.indexOf("-- Area boundaries:"), panelSrc
   });
 
   await t("poche fill block is gated on the shared PlanOptions.poche, not the old local switch", () => {
-    assert.match(panelSrc, /if \(getPlanOptions\(\)\.poche && planDisplayModel\) \{/, "poche fill gate does not read PlanOptions.poche");
+    // Batch 1b made the plan options per view: the gate reads this view's effective
+    // options, which fall back to the shared PlanOptions.poche when the view set none.
+    // The intent of this check is unchanged - one switch, no second source of truth.
+    assert.match(panelSrc, /if \(resolveViewPlanOptions\(annoViewId\(\), getPlanOptions\(\)\)\.poche && planDisplayModel\) \{/, "poche fill gate does not read the effective PlanOptions.poche");
     assert.doesNotMatch(panelSrc, /planPocheEnabled/, "old planPocheEnabled variable still present — second source of truth");
     assert.doesNotMatch(panelSrc, /PLAN_POCHE_KEY/, "old PLAN_POCHE_KEY still present — second source of truth");
   });
 
   await t("Wall Poché checkbox drives the same PlanOptions.poche state as the palette toggle", () => {
-    assert.match(panelSrc, /row\("Wall Poché", check\(getPlanOptions\(\)\.poche, v=>\{ setPlanOption\("poche", v\); void refreshViews\(\); \}\)\);/,
-      "Wall Poché checkbox does not write PlanOptions.poche and refresh the views");
+    // The checkbox still drives the same poche switch and still refreshes the views; since
+    // Batch 1b it writes this view's own override, and shows the effective value.
+    assert.match(panelSrc, /row\("Wall Poché", check\(effective\.poche, v => setViewOption\("poche", v\)\)\);/,
+      "Wall Poché checkbox does not write the effective poche option and refresh the views");
+    assert.match(panelSrc, /const setViewOption = \(k: "poche" \| "roomTags" \| "doorTags" \| "roomBoundaries", v: boolean\) => \{[\s\S]{0,400}void refreshViews\(\);/, 
+      "the per-view poche setter no longer refreshes the views");
   });
 
   await t("legacy poche key is migrated once into PlanOptions and then removed", () => {
