@@ -116,6 +116,29 @@ const commentsField = (): PropertyField => ({
   target: "properties",
 });
 
+/** Plan length of a run: the distance between its two ends, seen from above. */
+function runPlanLength(el: any): number {
+  const a = el?.params?.start, b = el?.params?.end;
+  if (!a || !b) return 0;
+  return Math.hypot(b[0] - a[0], b[1] - a[1]);
+}
+
+/** The length the run actually has along its own axis. A sloped run is longer than the shadow it
+ *  casts in plan, and the quantity rows have to follow the run, not the shadow. */
+function runLength(el: any): number {
+  const rise = Math.abs(
+    Number(el?.params?.endElevation ?? el?.params?.elevation ?? 0) - Number(el?.params?.elevation ?? 0),
+  );
+  return Math.hypot(runPlanLength(el), rise);
+}
+
+/** A round run keeps one diameter in both thickness and height; take whichever is set. */
+function runDiameter(el: any): number {
+  const t = Number(el?.params?.thickness), h = Number(el?.params?.height);
+  const d = Math.max(Number.isFinite(t) ? t : 0, Number.isFinite(h) ? h : 0);
+  return d > 0 ? d : 0;
+}
+
 export const SCHEMAS: Partial<Record<ElementType, ElementSchema>> = {
   wall: {
     type: "wall",
@@ -346,12 +369,12 @@ export const SCHEMAS: Partial<Record<ElementType, ElementSchema>> = {
         ], default: "rectangular" },
       { key: "thickness", label: "Width", group: DIMENSIONS, type: "number", unit: "m", step: 0.05, min: 0.05, target: "params" },
       { key: "height", label: "Height", group: DIMENSIONS, type: "number", unit: "m", step: 0.05, min: 0.05, target: "params" },
-      { key: "length", label: "Length", group: DIMENSIONS, type: "number", unit: "m", step: 0.001, target: "params", min: 0.01,
-        compute: (el: any) => { const a = el?.params?.start, b = el?.params?.end; if (!a || !b) return 0; return Math.hypot(b[0]-a[0], b[1]-a[1]); } },
+      { key: "length", label: "Length", group: DIMENSIONS, type: "number", unit: "m", step: 0.001, target: "params", readOnly: true,
+        compute: (el: any) => runLength(el) },
       { key: "surfaceArea", label: "Surface Area", group: DIMENSIONS, type: "number", unit: "m2", step: 0.001, target: "params", readOnly: true,
-        compute: (el: any) => { const a = el?.params?.start, b = el?.params?.end; const w = el?.params?.thickness ?? 0; const h = el?.params?.height ?? 0; if (!a || !b) return 0; const L = Math.hypot(b[0]-a[0], b[1]-a[1]); return 2 * (w + h) * L; } },
+        compute: (el: any) => { const w = Number(el?.params?.thickness ?? 0), h = Number(el?.params?.height ?? 0); return 2 * (w + h) * runLength(el); } },
       { key: "volume", label: "Volume", group: DIMENSIONS, type: "number", unit: "m3", step: 0.001, target: "params", readOnly: true,
-        compute: (el: any) => { const a = el?.params?.start, b = el?.params?.end; const w = el?.params?.thickness ?? 0; const h = el?.params?.height ?? 0; if (!a || !b) return 0; return Math.hypot(b[0]-a[0], b[1]-a[1]) * w * h; } },
+        compute: (el: any) => { const w = Number(el?.params?.thickness ?? 0), h = Number(el?.params?.height ?? 0); return runLength(el) * w * h; } },
       elev(),
       { key: "slope", label: "Slope", group: CONSTRAINTS, type: "number", unit: "deg", step: 0.1, target: "params" },
       { key: "image", label: "Image", group: IDENTITY, type: "text", target: "properties" },
@@ -366,8 +389,15 @@ export const SCHEMAS: Partial<Record<ElementType, ElementSchema>> = {
     icon: "pipe",
     groups: [DIMENSIONS, CONSTRAINTS, IDENTITY, MATERIALS],
     fields: [
+      // One diameter, not two rows carrying the same measurement. A round run stores it in both
+      // thickness and height; editing either carries the other (applyElementParamChange).
       num("thickness", "Diameter", DIMENSIONS, 0.01, 0.005),
-      num("height", "Diameter", DIMENSIONS, 0.01, 0.005),
+      { key: "length", label: "Length", group: DIMENSIONS, type: "number", unit: "m", step: 0.001, target: "params", readOnly: true,
+        compute: (el: any) => runLength(el) },
+      { key: "surfaceArea", label: "Surface Area", group: DIMENSIONS, type: "number", unit: "m2", step: 0.001, target: "params", readOnly: true,
+        compute: (el: any) => { const d = runDiameter(el); return d > 0 ? Math.PI * d * runLength(el) : null; } },
+      { key: "volume", label: "Volume", group: DIMENSIONS, type: "number", unit: "m3", step: 0.001, target: "params", readOnly: true,
+        compute: (el: any) => { const d = runDiameter(el); return d > 0 ? (Math.PI / 4) * d * d * runLength(el) : null; } },
       elev(),
       nameField(),
       {
@@ -400,12 +430,12 @@ export const SCHEMAS: Partial<Record<ElementType, ElementSchema>> = {
     fields: [
       { key: "thickness", label: "Width", group: DIMENSIONS, type: "number", unit: "m", step: 0.05, min: 0.05, target: "params" },
       { key: "height", label: "Height", group: DIMENSIONS, type: "number", unit: "m", step: 0.01, min: 0.01, target: "params" },
-      { key: "length", label: "Length", group: DIMENSIONS, type: "number", unit: "m", step: 0.001, target: "params", min: 0.01,
-        compute: (el: any) => { const a = el?.params?.start, b = el?.params?.end; if (!a || !b) return 0; return Math.hypot(b[0]-a[0], b[1]-a[1]); } },
+      { key: "length", label: "Length", group: DIMENSIONS, type: "number", unit: "m", step: 0.001, target: "params", readOnly: true,
+        compute: (el: any) => runLength(el) },
       { key: "surfaceArea", label: "Surface Area", group: DIMENSIONS, type: "number", unit: "m2", step: 0.001, target: "params", readOnly: true,
-        compute: (el: any) => { const a = el?.params?.start, b = el?.params?.end; const w = el?.params?.thickness ?? 0; const h = el?.params?.height ?? 0; if (!a || !b) return 0; const L = Math.hypot(b[0]-a[0], b[1]-a[1]); return (2 * h + w) * L; } },
+        compute: (el: any) => { const w = Number(el?.params?.thickness ?? 0), h = Number(el?.params?.height ?? 0); return (2 * h + w) * runLength(el); } },
       { key: "volume", label: "Volume", group: DIMENSIONS, type: "number", unit: "m3", step: 0.001, target: "params", readOnly: true,
-        compute: (el: any) => { const a = el?.params?.start, b = el?.params?.end; const w = el?.params?.thickness ?? 0; const h = el?.params?.height ?? 0; if (!a || !b) return 0; return Math.hypot(b[0]-a[0], b[1]-a[1]) * w * h; } },
+        compute: (el: any) => { const w = Number(el?.params?.thickness ?? 0), h = Number(el?.params?.height ?? 0); return runLength(el) * w * h; } },
       { key: "trayType", label: "Tray Type", group: DIMENSIONS, type: "select", target: "properties",
         options: [
           { value: "ladder", label: "Ladder" },
@@ -427,7 +457,12 @@ export const SCHEMAS: Partial<Record<ElementType, ElementSchema>> = {
     groups: [DIMENSIONS, CONSTRAINTS, IDENTITY, MATERIALS],
     fields: [
       num("thickness", "Diameter", DIMENSIONS, 0.005, 0.005),
-      num("height", "Diameter", DIMENSIONS, 0.005, 0.005),
+      { key: "length", label: "Length", group: DIMENSIONS, type: "number", unit: "m", step: 0.001, target: "params", readOnly: true,
+        compute: (el: any) => runLength(el) },
+      { key: "surfaceArea", label: "Surface Area", group: DIMENSIONS, type: "number", unit: "m2", step: 0.001, target: "params", readOnly: true,
+        compute: (el: any) => { const d = runDiameter(el); return d > 0 ? Math.PI * d * runLength(el) : null; } },
+      { key: "volume", label: "Volume", group: DIMENSIONS, type: "number", unit: "m3", step: 0.001, target: "params", readOnly: true,
+        compute: (el: any) => { const d = runDiameter(el); return d > 0 ? (Math.PI / 4) * d * d * runLength(el) : null; } },
       elev(),
       nameField(),
       typeMarkField(),
@@ -599,23 +634,6 @@ export const SCHEMAS: Partial<Record<ElementType, ElementSchema>> = {
 
 
 // ── Auto-injected MEP & Structural Fields ─────────────────────────────
-if (SCHEMAS.duct) {
-  SCHEMAS.duct.fields.push(
-    { key: "width", label: "Duct Width", group: "Dimensions", type: "number", target: "params", unit: "m", step: 0.05 },
-    { key: "height", label: "Duct Height", group: "Dimensions", type: "number", target: "params", unit: "m", step: 0.05 }
-  );
-}
-if (SCHEMAS.pipe) {
-  SCHEMAS.pipe.fields.push(
-    { key: "diameter", label: "Pipe Diameter", group: "Dimensions", type: "number", target: "params", unit: "m", step: 0.01 }
-  );
-}
-if (SCHEMAS["cable-tray"]) {
-  SCHEMAS["cable-tray"].fields.push(
-    { key: "width", label: "Tray Width", group: "Dimensions", type: "number", target: "params", unit: "m", step: 0.05 },
-    { key: "height", label: "Tray Depth", group: "Dimensions", type: "number", target: "params", unit: "m", step: 0.01 }
-  );
-}
 if (SCHEMAS.beam) {
   SCHEMAS.beam.fields.push(
     { key: "height", label: "Beam Depth", group: "Dimensions", type: "number", target: "params", unit: "m", step: 0.05 },
