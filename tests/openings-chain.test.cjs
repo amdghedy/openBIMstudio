@@ -86,7 +86,7 @@ t("plan cut-plane label follows later unit changes (units hydrate after the pane
 });
 
 t("plan cut-plane label is refreshed when the plan opens (units.boot reads saved units silently, after the panel is built)", () => {
-  const i = plan.indexOf("populateLevels();\n    // units.boot()");
+  const i = plan.indexOf("// units.boot() reads the saved unit config without emitting");
   assert.ok(i >= 0 && /cutLabel\.textContent = `Cut: \$\{fmtLength\(cutHeight\)\}`/.test(plan.slice(i, i + 400)), "label must be refreshed in the open path");
 });
 

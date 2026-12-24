@@ -185,14 +185,15 @@ const g7Block = panelSrc.slice(panelSrc.indexOf("-- Area boundaries:"), panelSrc
   });
 
   await t("poche fill block is gated on the shared PlanOptions.poche, not the old local switch", () => {
-    assert.match(panelSrc, /if \(getPlanOptions\(\)\.poche && planDisplayModel\) \{/, "poche fill gate does not read PlanOptions.poche");
+    assert.match(panelSrc, /if \(resolveViewPlanOptions\(annoViewId\(\), getPlanOptions\(\)\)\.poche && planDisplayModel\) \{/, "poche fill gate does not read the resolved per-view poche (which falls back to the shared PlanOptions.poche)");
     assert.doesNotMatch(panelSrc, /planPocheEnabled/, "old planPocheEnabled variable still present — second source of truth");
     assert.doesNotMatch(panelSrc, /PLAN_POCHE_KEY/, "old PLAN_POCHE_KEY still present — second source of truth");
   });
 
   await t("Wall Poché checkbox drives the same PlanOptions.poche state as the palette toggle", () => {
-    assert.match(panelSrc, /row\("Wall Poché", check\(getPlanOptions\(\)\.poche, v=>\{ setPlanOption\("poche", v\); void refreshViews\(\); \}\)\);/,
-      "Wall Poché checkbox does not write PlanOptions.poche and refresh the views");
+    assert.match(panelSrc, /row\("Wall Poché", check\(effective\.poche, v => setViewOption\("poche", v\)\)\);/,
+      "Wall Poché checkbox does not write this view's poche override");
+    assert.match(panelSrc, /updateView\(viewId, \{ planOptions: own \}\);\s*\n\s*void refreshViews\(\);/, "poche override is not written to the view and the views are not refreshed");
   });
 
   await t("legacy poche key is migrated once into PlanOptions and then removed", () => {
