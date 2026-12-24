@@ -1269,6 +1269,13 @@ function buildFitting(el: AuthoredElement): THREE.Object3D | null {
   const mat = new THREE.MeshLambertMaterial({
     color: new THREE.Color(el.color || COLORS[parentType] || "#38bdf8"),
   });
+  // A fitting's end face lands exactly on the adjoining run's end face - two coplanar surfaces,
+  // and what makes a joint shimmer and go dark as the camera moves. A depth bias on the fitting
+  // alone settles it: the fitting wins the depth test by a hair, so the joint draws as one stable
+  // edge instead of a flickering slash. No geometry moves and no solid is opened.
+  mat.polygonOffset = true;
+  mat.polygonOffsetFactor = -1;
+  mat.polygonOffsetUnits = -1;
   const r = Math.max(Number(p.bendRadius ?? ((isRound ? p.thickness : Math.max(p.thickness, p.height)) / 2)), 0.04);
 
   // ── BIM-style MEP fittings ──────────────────────────────────────────
