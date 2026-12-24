@@ -61,7 +61,7 @@ const STUBS = [
     getViewBinding: () => ({ templateId: null, localVg: null }),
     setViewTemplate: () => {}, setViewLocalVg: () => {},
   } };`],
-  [/phases\/phases$/, "module.exports = { phasesStore: { isVisible: () => true } };"],
+  [/phases\/phases$/, "module.exports = { phasesStore: { isVisible: () => true, phaseGraphicsFor: () => null } };"],
   [/design-options\/design-options$/, "module.exports = { designOptionsStore: { isVisible: () => true } };"],
   [/revisions\/model$/, "module.exports = { listAllRevisions: () => [], listCloudsVisibleInView: () => [] };"],
   [/filled-regions\/types$/, "module.exports = { getRegions: () => [], addRegion: () => {} };"],

@@ -47,6 +47,7 @@ try {
   compile("src/core/icu-lite.ts");
   compile("src/core/pseudo-locale.ts");
   compile("src/core/i18n.ts");
+  compile("src/core/units-config.ts");
   compile("src/core/units.ts");
   compile("src/core/region.ts");
   compile("src/core/services.ts");
