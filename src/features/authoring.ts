@@ -3331,13 +3331,17 @@ function addChainBodies(): Set<string> {
     const mats: THREE.Material[] = [];
     const baseColours: string[] = [];
     const groups: Array<{ elementId: string; start: number; count: number }> = [];
-    for (const g of body.groups) {
+    for (let i = 0; i < body.groups.length; i++) {
+      const g = body.groups[i];
       const el = elements.find((e) => e.id === g.elementId);
       const colour = el?.color || COLORS[el?.type ?? chain.type] || "#38bdf8";
       mats.push(new THREE.MeshLambertMaterial({ color: new THREE.Color(colour) }));
       baseColours.push(colour);
       groups.push({ elementId: g.elementId, start: g.start, count: g.count });
       members.add(g.elementId);
+      // A material array draws nothing without geometry groups: each member's index range has to be
+      // a group, or the body is in the scene and invisible.
+      geo.addGroup(g.start, g.count, i);
     }
     const mesh = new THREE.Mesh(geo, mats);
     mesh.userData.chainGroups = groups;
