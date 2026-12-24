@@ -1079,6 +1079,14 @@ export function autoJoinWallToNeighbors(wallId: string): void {
 // ═══════════════════════════════════════════════════════════════════════════
 
 /** Circular pipe/conduit run: true cylinder along the segment (not a box). */
+/** A face that exists for the solid but must not be drawn: a joined end face, which the fitting
+ *  already covers. It draws nothing, writes no depth (so it cannot punch a hole or fight with what
+ *  is behind it at grazing angles) and casts no shadow. The triangles stay in the geometry, so the
+ *  validity gate, the volume and the exporters still see a closed solid. */
+function hiddenFaceMaterial(): THREE.Material {
+  return new THREE.MeshBasicMaterial({ visible: false, depthWrite: false, depthTest: false });
+}
+
 function circularRunMesh(
   ax: number, az: number, bx: number, bz: number,
   elev: number, endElev: number | undefined,
@@ -1105,11 +1113,16 @@ function circularRunMesh(
   mesh.position.copy(a).add(b).multiplyScalar(0.5);
   const dir = new THREE.Vector3().subVectors(b, a).normalize();
   mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-  const endCap = new THREE.Mesh(new THREE.CircleGeometry(r, 16), mat);
-  endCap.position.y = len / 2; endCap.rotation.x = -Math.PI / 2; endCap.visible = caps.end;
+  // The child mesh stays visible and carries an invisible material, rather than being hidden with
+  // mesh.visible = false: the glTF exporter skips invisible objects, which would leave the run open
+  // in a file he sends to someone. An invisible material keeps the face in the exported geometry.
+  const endCap = new THREE.Mesh(new THREE.CircleGeometry(r, 16), caps.end ? mat : hiddenFaceMaterial());
+  endCap.position.y = len / 2; endCap.rotation.x = -Math.PI / 2;
+  endCap.castShadow = false; endCap.receiveShadow = false;
   mesh.add(endCap);
-  const startCap = new THREE.Mesh(new THREE.CircleGeometry(r, 16), mat);
-  startCap.position.y = -len / 2; startCap.rotation.x = Math.PI / 2; startCap.visible = caps.start;
+  const startCap = new THREE.Mesh(new THREE.CircleGeometry(r, 16), caps.start ? mat : hiddenFaceMaterial());
+  startCap.position.y = -len / 2; startCap.rotation.x = Math.PI / 2;
+  startCap.castShadow = false; startCap.receiveShadow = false;
   mesh.add(startCap);
   return mesh;
 }
@@ -2892,7 +2905,7 @@ function createMeshBase(el: AuthoredElement): THREE.Object3D | null {
         // The shell keeps every face, so the validity gate and the volume still see a closed
         // solid. Only the drawing skips the end face a fitting already closes: the hidden
         // material draws nothing, and two coplanar faces are what read as a dark line.
-        const hiddenMat = new THREE.MeshBasicMaterial({ visible: false });
+        const hiddenMat = hiddenFaceMaterial();
         const groups: Array<{ start: number; count: number; mat: number }> = [];
         const pushGroup = (range: [number, number] | undefined, hidden: boolean) => {
           if (!range) return;
