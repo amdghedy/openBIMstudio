@@ -8,7 +8,7 @@ import type { DxfEntity, DxfInsert, DxfLayout, DxfPoint, DxfUnits, DxfViewport }
 import { bulgeArc, polylineArea, polylineBBox, polylineLength, tessellatePolyline } from "../drawings/dxf-geometry";
 import { pointInPolygon } from "../drawings/hatch-patterns";
 import { tableCorners, tableFrame, tableHeight, tableWidth, translateTable } from "../drawings/cad-table";
-import { mtextLineBreaks } from "../drawings/mtext";
+import { mtextLineBreaks, percentRuns } from "../drawings/mtext";
 
 export type Pt = { x: number; y: number };
 export interface BBox { minX: number; minY: number; maxX: number; maxY: number }
@@ -653,6 +653,10 @@ export interface TextViewRun {
   heightAbs?: number;
   /** `\W<n>;` width factor (n/100). */
   widthFactor?: number;
+  /** `%%u` was in force over this run: draw it underlined. */
+  underline?: boolean;
+  /** `%%o` was in force over this run: draw it overlined. */
+  overline?: boolean;
   /** `\S1^2;` stacked fraction. */
   stack?: { num: string; den: string; bar: boolean };
 }
@@ -726,17 +730,42 @@ function wrapLine(line: TextViewRun[], maxChars: number): TextViewRun[][] {
  * for drawing, hit-testing and the bounding box.
  */
 export function textRuns(e: Extract<DxfEntity, { type: "TEXT" }>): TextViewRun[][] {
-  const raw: TextViewRun[] = e.runs?.length
-    ? e.runs.map((r) => ({
-        text: String(r.text ?? ""), color: r.color, rgb: r.rgb, bold: r.bold, italic: r.italic,
+  // %%c / %%d / %%p / %%u / %%o: a reader decodes the codes it sees, but a
+  // value can reach the entity another way (a block attribute, a dimension
+  // override, a proxy entity, a drawing saved by another app) still carrying
+  // them. Decoding here, at the last stop before the canvas, is what keeps a
+  // control code from ever printing as text - which is what put "%%C160 mm"
+  // on a live drawing instead of a diameter symbol.
+  const raw: TextViewRun[] = [];
+  const push = (text: string, style: Omit<TextViewRun, "text">): void => {
+    for (const p of percentRuns(text)) {
+      raw.push({
+        ...style,
+        ...(p.underline ? { underline: true } : {}),
+        ...(p.overline ? { overline: true } : {}),
+        text: p.text,
+      });
+    }
+  };
+  if (e.runs?.length) {
+    for (const r of e.runs) {
+      const style: Omit<TextViewRun, "text"> = {
+        color: r.color, rgb: r.rgb, bold: r.bold, italic: r.italic,
         // \H and \W and \S ride along: dropping them here is how a note keeps its
         // codes applied in the decoder and loses them on the way to the canvas.
         ...(r.heightScale != null ? { heightScale: r.heightScale } : {}),
         ...(r.heightAbs != null ? { heightAbs: r.heightAbs } : {}),
         ...(r.widthFactor != null ? { widthFactor: r.widthFactor } : {}),
-        ...(r.stack ? { stack: r.stack } : {}),
-      }))
-    : [{ text: String(e.value ?? "") }];
+        ...(r.underline ? { underline: true } : {}),
+        ...(r.overline ? { overline: true } : {}),
+      };
+      // A stacked run is drawn as numerator over denominator, never scanned.
+      if (r.stack) raw.push({ ...style, stack: r.stack, text: String(r.text ?? "") });
+      else push(String(r.text ?? ""), style);
+    }
+  } else {
+    push(String(e.value ?? ""), {});
+  }
   const logical: TextViewRun[][] = [[]];
   for (const r of raw) {
     // `\P` / `\N` in a note typed in the editor are paragraph breaks, not letters:
