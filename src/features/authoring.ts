@@ -22,6 +22,8 @@ import { fittingArmLength } from "../modules/mep/fitting-outline";
 import { addTubeEndCaps } from "../modules/mep/tube-caps";
 import { joinedRunEnds, JOINT_INSET } from "../modules/mep/joint-ends";
 import { loftRingsToMesh, transitionRings } from "../modules/mep/rect-loft";
+import { planRunChains, type ChainElbow, type ChainRun } from "../modules/mep/chain-topology";
+import { buildChainBody } from "../modules/mep/continuous-body";
 import { mitreEndFaces, type JoinPeer } from "../modules/geometry/linear-join";
 import { AuthoredWorldBoxCache } from "../modules/geometry/authored-box-cache";
 import { collectDeleteCascade } from "../modules/hosts/cascade";
@@ -3259,6 +3261,101 @@ function normalizeHostedOffsets(): void {
   }
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+// Continuous MEP chains
+// ═══════════════════════════════════════════════════════════════════════════
+
+const CHAIN_RUN_TYPES = new Set(["duct", "pipe", "cable-tray", "conduit"]);
+
+/** Not drawn, still a pick target: three's raycast ignores material visibility. */
+function pickOnlyMaterial(): THREE.Material {
+  return new THREE.MeshBasicMaterial({ visible: false });
+}
+
+/** The runs and elbows the chain planner reads, straight off the authored elements. */
+function mepChainInputs(): { runs: ChainRun[]; elbows: ChainElbow[] } {
+  const runs: ChainRun[] = [];
+  const elbows: ChainElbow[] = [];
+  for (const el of elements) {
+    const p: any = el.params;
+    if (el.type === "fitting") {
+      const kind = String(p.fittingKind ?? el.properties?.fittingKind ?? "elbow");
+      const parentType = String(p.parentType ?? "duct");
+      if (kind !== "elbow" || !CHAIN_RUN_TYPES.has(parentType) || !p.point) continue;
+      const round = parentType === "pipe" || parentType === "conduit";
+      const width = Number(p.thickness);
+      const height = round ? Number(p.thickness) : Number(p.height ?? p.thickness);
+      if (!(width > 0) || !(height > 0)) continue;
+      elbows.push({
+        id: el.id, parentType, point: [p.point[0], p.point[1]],
+        angleIn: Number(p.angleIn ?? 0), angleOut: Number(p.angleOut ?? Math.PI / 2),
+        width, height, bendRadius: p.bendRadius, elevation: Number(p.elevation ?? 0),
+      });
+      continue;
+    }
+    if (!CHAIN_RUN_TYPES.has(el.type) || !p.start || !p.end) continue;
+    const round = el.type === "pipe" || el.type === "conduit";
+    const width = Number(p.thickness ?? p.height);
+    const height = round ? width : Number(p.height ?? p.thickness);
+    if (!(width > 0) || !(height > 0)) continue;
+    runs.push({
+      id: el.id, type: el.type,
+      start: [p.start[0], p.start[1]], end: [p.end[0], p.end[1]],
+      elevation: Number(p.elevation ?? 0),
+      endElevation: p.endElevation != null ? Number(p.endElevation) : undefined,
+      width, height,
+    });
+  }
+  return { runs, elbows };
+}
+
+/**
+ * One drawn mesh per joined chain, with a material per member so a selection and a colour still land
+ * on the right element. Returns the element ids that are now drawn by a chain instead of on their
+ * own: their meshes stay in the scene as pick targets and as the geometry the K1 gate validates,
+ * and only their materials stop drawing.
+ */
+function addChainBodies(): Set<string> {
+  const members = new Set<string>();
+  const { runs, elbows } = mepChainInputs();
+  if (!runs.length || !elbows.length) return members;
+  for (const chain of planRunChains(elbows, runs)) {
+    const body = buildChainBody(chain);
+    if (!body) continue;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(body.positions, 3));
+    geo.setIndex(body.indices);
+    // The ring at a joint is one shared ring, so the normals average across it and the shading runs
+    // through the joint instead of creasing on it.
+    geo.computeVertexNormals();
+    const mats: THREE.Material[] = [];
+    const baseColours: string[] = [];
+    const groups: Array<{ elementId: string; start: number; count: number }> = [];
+    for (const g of body.groups) {
+      const el = elements.find((e) => e.id === g.elementId);
+      const colour = el?.color || COLORS[el?.type ?? chain.type] || "#38bdf8";
+      mats.push(new THREE.MeshLambertMaterial({ color: new THREE.Color(colour) }));
+      baseColours.push(colour);
+      groups.push({ elementId: g.elementId, start: g.start, count: g.count });
+      members.add(g.elementId);
+    }
+    const mesh = new THREE.Mesh(geo, mats);
+    mesh.userData.chainGroups = groups;
+    mesh.userData.chainBaseColours = baseColours;
+    group.add(mesh);
+  }
+  return members;
+}
+
+/** Which element a hit on a chain body belongs to: the geometry group that owns the triangle. */
+function elementFromChainHit(h: THREE.Intersection): string | null {
+  const groups = (h.object as any)?.userData?.chainGroups as Array<{ elementId: string; start: number; count: number }> | undefined;
+  if (!groups || h.faceIndex == null) return null;
+  const first = h.faceIndex * 3;
+  for (const g of groups) if (first >= g.start && first < g.start + g.count) return g.elementId;
+  return null;
+}
+
 function rebuild() {
   normalizeHostedOffsets();
   while (group.children.length) {
@@ -3285,6 +3382,20 @@ function rebuild() {
   // clears its record. Never breaks the rebuild: any gate failure is
   // logged and the scene stands as built.
   gateRebuiltElementMeshes();
+  // A joined run and its elbow are drawn as one continuous body: no joint plane, no second cap, and
+  // nothing to shade edge-on. Done after the gate so the gate still validates each element's own
+  // mesh; the merge must never move into createMesh.
+  const chainMembers = addChainBodies();
+  if (chainMembers.size) {
+    for (const child of [...group.children]) {
+      const id = (child as any).userData?.elementId;
+      if (!id || !chainMembers.has(String(id))) continue;
+      child.traverse((o: any) => {
+        if (!o.isMesh) return;
+        o.material = pickOnlyMaterial();
+      });
+    }
+  }
   syncHostedPositions();
   applySelection();
   refreshGrips();
@@ -3430,6 +3541,18 @@ function applySelection() {
   for (const child of group.children) {
     child.traverse((m: any) => {
       if (!m.isMesh) return;
+      // A chain body carries one material per member: the selection lands on the member's own
+      // material, not on the whole body.
+      const chainGroups = m.userData?.chainGroups as Array<{ elementId: string }> | undefined;
+      if (chainGroups && Array.isArray(m.material)) {
+        const base = (m.userData?.chainBaseColours as string[] | undefined) ?? [];
+        for (let i = 0; i < chainGroups.length && i < m.material.length; i++) {
+          const mat = m.material[i] as THREE.MeshLambertMaterial;
+          if (!mat?.color) continue;
+          mat.color.set(selectedIds.has(chainGroups[i].elementId) ? "#2563eb" : base[i] ?? "#cccccc");
+        }
+        return;
+      }
       const mat = m.material as THREE.MeshLambertMaterial;
       if (!mat?.color) return;
       const id = m.userData.elementId;
@@ -4074,6 +4197,13 @@ function elementAt(e: MouseEvent): string | null {
     const hits = ray.intersectObjects(group.children, true);
     for (const h of hits) {
       if (!visibleChain(h.object)) continue;
+      const fromChain = elementFromChainHit(h);
+      if (fromChain) {
+        const authoredElement = elements.find((x) => String(x.id) === fromChain);
+        if (authoredElement && !selection.matchesAuthoredCategoryFilter(authoredElement.type, authoredElement.properties as any)) continue;
+        if (!allowPinned && (authoredElement as any)?.properties?.pinned) continue;
+        return fromChain;
+      }
       let o: THREE.Object3D | null = h.object;
       while (o) {
         if (o.userData?.elementId) {
@@ -7247,6 +7377,14 @@ export function setElementVisibility(id: string, visible: boolean): void {
   group.traverse((obj: any) => {
     if (obj.userData.elementId === id) {
       obj.visible = visible;
+    }
+    // A chain member's own mesh is a pick target that does not draw; what shows is its group on the
+    // chain body, so that is what has to go.
+    const chainGroups = obj.userData?.chainGroups as Array<{ elementId: string }> | undefined;
+    if (chainGroups && Array.isArray(obj.material)) {
+      for (let i = 0; i < chainGroups.length && i < obj.material.length; i++) {
+        if (chainGroups[i].elementId === id && obj.material[i]) obj.material[i].visible = visible;
+      }
     }
   });
 }
