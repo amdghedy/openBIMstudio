@@ -262,6 +262,7 @@
     "test:slope": "node tests/slope.test.cjs",
     "test:cad-viewer": "node tests/cad-viewer.test.cjs",
     "test:cad-2d-parity": "node tests/cad-2d-parity.test.cjs",
+    "test:cad-2d-linetypes": "node tests/cad-2d-linetypes.test.cjs",
     "test:cad-context-menu": "node tests/cad-context-menu.test.cjs",
     "test:cad-ribbon-layout": "node tests/cad-ribbon-layout.test.cjs",
     "test:cad-native-engine": "node tests/cad-native-engine.test.cjs",
