@@ -30,6 +30,24 @@ export function joinedRunEnds(id: string): RunEnds {
   return joined.get(id) ?? { start: false, end: false };
 }
 
+/** The same fact for a fitting: which of its two ends a run has joined. A joined end's cap stays
+ *  in the geometry (the solid has to stay closed) but is not drawn, because the plane it sits on
+ *  is interior to the connection and an edge-on cap there is what reads as a line. */
+const joinedFitting = new Map<string, RunEnds>();
+
+export function clearJoinedFittingEnds(): void {
+  joinedFitting.clear();
+}
+
+export function markJoinedFittingEnd(id: string, which: "start" | "end"): void {
+  const cur = joinedFitting.get(id) ?? { start: false, end: false };
+  joinedFitting.set(id, { start: cur.start || which === "start", end: cur.end || which === "end" });
+}
+
+export function joinedFittingEnds(id: string): RunEnds {
+  return joinedFitting.get(id) ?? { start: false, end: false };
+}
+
 /** How many run ends are joined, by run type. A diagnostic: the count is published on the document
  *  element so a proof run can read it without a console. Nothing else reads it. */
 export function setJoinedEndCount(byType: Record<string, number>): void {

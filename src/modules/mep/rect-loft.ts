@@ -12,7 +12,16 @@
  */
 export type Corner = readonly [number, number, number];
 
-export function loftRingsToMesh(rings: ReadonlyArray<ReadonlyArray<Corner>>): { positions: number[]; indices: number[] } {
+export type CapRange = [number, number];
+export interface LoftMesh {
+  positions: number[];
+  indices: number[];
+  /** Index ranges of the two end caps, so a caller can draw a joined end without its face while
+   *  the solid keeps it. */
+  capRanges: { start?: CapRange; end?: CapRange };
+}
+
+export function loftRingsToMesh(rings: ReadonlyArray<ReadonlyArray<Corner>>): LoftMesh {
   const positions: number[] = [];
   const indices: number[] = [];
   const push = (p: Corner): void => { positions.push(p[0], p[1], p[2]); };
@@ -29,13 +38,17 @@ export function loftRingsToMesh(rings: ReadonlyArray<ReadonlyArray<Corner>>): { 
   }
 
   // Start cap faces backwards (against the travel direction), end cap forwards.
+  const capRanges: { start?: CapRange; end?: CapRange } = {};
   for (const [ring, atStart] of [[rings[0], true], [rings[rings.length - 1], false]] as const) {
     const base = positions.length / 3;
+    const first = indices.length;
     push(ring[0]); push(ring[1]); push(ring[2]); push(ring[3]);
     if (atStart) indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
     else indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    if (atStart) capRanges.start = [first, indices.length - first];
+    else capRanges.end = [first, indices.length - first];
   }
-  return { positions, indices };
+  return { positions, indices, capRanges };
 }
 
 /**

@@ -20,7 +20,7 @@ import { endpointForLength, rotateTransformAboutPivot, normalizeDeg, twinElevati
 import { escapeHtml } from "../core/html-escape";
 import { fittingArmLength } from "../modules/mep/fitting-outline";
 import { addTubeEndCaps } from "../modules/mep/tube-caps";
-import { joinedRunEnds, JOINT_INSET } from "../modules/mep/joint-ends";
+import { joinedFittingEnds, joinedRunEnds, JOINT_INSET } from "../modules/mep/joint-ends";
 import { loftRingsToMesh, transitionRings } from "../modules/mep/rect-loft";
 import { mitreEndFaces, type JoinPeer } from "../modules/geometry/linear-join";
 import { AuthoredWorldBoxCache } from "../modules/geometry/authored-box-cache";
@@ -1078,6 +1078,12 @@ export function autoJoinWallToNeighbors(wallId: string): void {
 // Geometry helpers
 // ═══════════════════════════════════════════════════════════════════════════
 
+/** A face that stays in the solid but is not drawn: a joint-plane cap, which the connection
+ *  already covers. It draws nothing, writes no depth and casts no shadow. */
+function hiddenFaceMaterial(): THREE.Material {
+  return new THREE.MeshBasicMaterial({ visible: false, depthWrite: false, depthTest: false });
+}
+
 /** Circular pipe/conduit run: true cylinder along the segment (not a box). */
 function circularRunMesh(
   ax: number, az: number, bx: number, bz: number,
@@ -1394,6 +1400,7 @@ function buildFitting(el: AuthoredElement): THREE.Object3D | null {
     const curve = new THREE.CatmullRomCurve3(pts);
     const tubular = Math.max(N, 18);
     const tube = new THREE.TubeGeometry(curve, tubular, Math.max(p.thickness / 2, 0.02), 18, false);
+    const sideIndexCount = tube.getIndex()!.array.length;
     // Close both ends so the elbow is a watertight solid (an open tube makes the validator
     // report non-manifold boundary edges). The caps lie on the adjoining runs' end faces.
     const capped = addTubeEndCaps(
@@ -1406,7 +1413,18 @@ function buildFitting(el: AuthoredElement): THREE.Object3D | null {
     geo.setAttribute("normal", new THREE.Float32BufferAttribute(capped.normals, 3));
     geo.setAttribute("uv", new THREE.Float32BufferAttribute(capped.uvs, 2));
     geo.setIndex(capped.index);
-    const mesh = new THREE.Mesh(geo, mat);
+    // Same rule as the rectangular elbow: a cap on a plane a run has joined stays in the solid and
+    // is not drawn. Both tube caps share one index range, so they are drawn or hidden together.
+    const rfe = joinedFittingEnds(el.id);
+    const hideRoundCaps = rfe.start && rfe.end;
+    let roundMat: THREE.Material | THREE.Material[] = mat;
+    if (hideRoundCaps) {
+      geo.clearGroups();
+      geo.addGroup(0, sideIndexCount, 0);
+      geo.addGroup(sideIndexCount, capped.index.length - sideIndexCount, 1);
+      roundMat = [mat, hiddenFaceMaterial()];
+    }
+    const mesh = new THREE.Mesh(geo, roundMat);
     mesh.userData.elementId = el.id;
     mesh.userData.baseColor = el.color || COLORS[parentType] || "#38bdf8";
     return mesh;
@@ -1469,7 +1487,21 @@ function buildFitting(el: AuthoredElement): THREE.Object3D | null {
   geo.setIndex(indices);
   geo.computeVertexNormals();
 
-  const mesh = new THREE.Mesh(geo, mat);
+  // The elbow's end cap sits on the joint plane, where the leg's own end already is. Drawn, that
+  // cap is edge-on to a side view, unlit, and reads as a dark line across the connection. At an
+  // end a run has joined the cap stays in the geometry - the solid has to stay closed for the
+  // validator and the exporters - but is not drawn. A free end keeps its cap.
+  const fe = joinedFittingEnds(el.id);
+  const groups: Array<{ start: number; count: number; mat: number }> = [];
+  const total = indices.length;
+  const firstCap = lofted.capRanges.start?.[0] ?? total;
+  groups.push({ start: 0, count: firstCap, mat: 0 });
+  if (lofted.capRanges.start) groups.push({ start: lofted.capRanges.start[0], count: lofted.capRanges.start[1], mat: fe.start ? 1 : 0 });
+  if (lofted.capRanges.end) groups.push({ start: lofted.capRanges.end[0], count: lofted.capRanges.end[1], mat: fe.end ? 1 : 0 });
+  groups.sort((a, b) => a.start - b.start);
+  for (const g of groups) geo.addGroup(g.start, g.count, g.mat);
+
+  const mesh = new THREE.Mesh(geo, [mat, hiddenFaceMaterial()]);
   mesh.userData.elementId = el.id;
   mesh.userData.baseColor = el.color || COLORS[parentType] || "#38bdf8";
   return mesh;
