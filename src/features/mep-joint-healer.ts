@@ -7,7 +7,8 @@ import { getElements, onAuthoringChange, rebuildAuthored } from "./authoring";
 import { history } from "./history";
 import { isTransitioning } from "../modules/projects/projects";
 import { planElbowConnections, type ConnElbow, type ConnRun, type ElbowPlan } from "../modules/mep/elbow-connect";
-import { clearJoinedRunEnds, markJoinedRunEnd } from "../modules/mep/joint-ends";
+import { clearJoinedRunEnds, markJoinedRunEnd, setJoinedEndCount } from "../modules/mep/joint-ends";
+import { defaultBendRadius, elbowGeometry } from "../modules/mep/elbow-geometry";
 
 // legacy module-local state (formerly on window)
 // eslint-disable-next-line no-unused-vars
@@ -20,6 +21,39 @@ let pausedUntil = 0;
 let busy = false;
 
 type Snap = { id: string; start?: [number, number]; end?: [number, number]; elevation?: number; endElevation?: number; bendRadius?: number | undefined };
+
+/** A round run carries one diameter in thickness; a rectangular one has a real height. */
+function isRoundFitting(f: ConnElbow): boolean {
+  return f.parentType === "pipe" || f.parentType === "conduit";
+}
+
+/** Run ends that sit on an elbow's tangent points, counted by run type: what the drawing has
+ *  joined, whether or not this pass had to move anything to get there. */
+function joinedEndsByType(elbows: ConnElbow[], runs: ConnRun[]): Record<string, number> {
+  const JOIN_TOL = 0.005;
+  const out: Record<string, number> = {};
+  for (const f of elbows) {
+    const width = isRoundFitting(f) ? f.thickness : Math.max(f.thickness, f.height ?? f.thickness);
+    const r0 = Number(f.bendRadius) > 0 ? Number(f.bendRadius) : defaultBendRadius(Math.max(width, 0.05));
+    const eg = elbowGeometry([f.point[0], f.point[1]], f.angleIn, f.angleOut, r0);
+    if (!eg) continue;
+    for (const run of runs) {
+      let counted = false;
+      for (const which of ["start", "end"] as const) {
+        if (counted) break;
+        const q = which === "start" ? run.start : run.end;
+        const near =
+          Math.hypot(q[0] - eg.T1[0], q[1] - eg.T1[1]) <= JOIN_TOL ||
+          Math.hypot(q[0] - eg.T2[0], q[1] - eg.T2[1]) <= JOIN_TOL;
+        if (near) {
+          out[run.type] = (out[run.type] ?? 0) + 1;
+          counted = true;
+        }
+      }
+    }
+  }
+  return out;
+}
 
 export function healMepElbows(): number {
   if (busy) return 0;
@@ -51,6 +85,10 @@ export function healMepElbows(): number {
   // Record which run ends this pass joined: the mesh builder draws those ends a hair short so the
   // run's end face does not sit exactly on the fitting's own end face.
   for (const pl of plans) for (const t of pl.trims) markJoinedRunEnd(t.runId, t.which);
+  // What is joined is a fact about the drawing, not the list of ends this pass had to move. A pass
+  // that trims nothing still has joints to report; publishing the trim count there reads as
+  // "nothing is joined" while the model shows otherwise, which is what it did.
+  setJoinedEndCount(joinedEndsByType(elbows, runs));
   if (!plans.length) return 0;
 
   const byId = new Map(els.map((e) => [e.id, e]));
