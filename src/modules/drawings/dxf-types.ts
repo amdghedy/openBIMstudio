@@ -265,6 +265,10 @@ export type DxfEntity =
         widthFactor?: number;
         /** `\S1^2;` stacked fraction: the two rows and whether a bar separates them. */
         stack?: { num: string; den: string; bar: boolean };
+        /** `%%u` toggle in force over this run. */
+        underline?: boolean;
+        /** `%%o` toggle in force over this run. */
+        overline?: boolean;
       }>;
     })
   | (DxfEntityBase & {
