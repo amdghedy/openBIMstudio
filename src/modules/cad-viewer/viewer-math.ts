@@ -8,7 +8,7 @@ import type { DxfEntity, DxfInsert, DxfLayout, DxfPoint, DxfUnits, DxfViewport }
 import { bulgeArc, polylineArea, polylineBBox, polylineLength, tessellatePolyline } from "../drawings/dxf-geometry";
 import { pointInPolygon } from "../drawings/hatch-patterns";
 import { tableCorners, tableFrame, tableHeight, tableWidth, translateTable } from "../drawings/cad-table";
-import { mtextLineBreaks } from "../drawings/mtext";
+import { mtextLineBreaks, percentRuns } from "../drawings/mtext";
 
 export type Pt = { x: number; y: number };
 export interface BBox { minX: number; minY: number; maxX: number; maxY: number }
@@ -653,6 +653,10 @@ export interface TextViewRun {
   heightAbs?: number;
   /** `\W<n>;` width factor (n/100). */
   widthFactor?: number;
+  /** `%%u` was in force over this run: draw it underlined. */
+  underline?: boolean;
+  /** `%%o` was in force over this run: draw it overlined. */
+  overline?: boolean;
   /** `\S1^2;` stacked fraction. */
   stack?: { num: string; den: string; bar: boolean };
 }
@@ -726,17 +730,42 @@ function wrapLine(line: TextViewRun[], maxChars: number): TextViewRun[][] {
  * for drawing, hit-testing and the bounding box.
  */
 export function textRuns(e: Extract<DxfEntity, { type: "TEXT" }>): TextViewRun[][] {
-  const raw: TextViewRun[] = e.runs?.length
-    ? e.runs.map((r) => ({
-        text: String(r.text ?? ""), color: r.color, rgb: r.rgb, bold: r.bold, italic: r.italic,
+  // %%c / %%d / %%p / %%u / %%o: a reader decodes the codes it sees, but a
+  // value can reach the entity another way (a block attribute, a dimension
+  // override, a proxy entity, a drawing saved by another app) still carrying
+  // them. Decoding here, at the last stop before the canvas, is what keeps a
+  // control code from ever printing as text - which is what put "%%C160 mm"
+  // on a live drawing instead of a diameter symbol.
+  const raw: TextViewRun[] = [];
+  const push = (text: string, style: Omit<TextViewRun, "text">): void => {
+    for (const p of percentRuns(text)) {
+      raw.push({
+        ...style,
+        ...(p.underline ? { underline: true } : {}),
+        ...(p.overline ? { overline: true } : {}),
+        text: p.text,
+      });
+    }
+  };
+  if (e.runs?.length) {
+    for (const r of e.runs) {
+      const style: Omit<TextViewRun, "text"> = {
+        color: r.color, rgb: r.rgb, bold: r.bold, italic: r.italic,
         // \H and \W and \S ride along: dropping them here is how a note keeps its
         // codes applied in the decoder and loses them on the way to the canvas.
         ...(r.heightScale != null ? { heightScale: r.heightScale } : {}),
         ...(r.heightAbs != null ? { heightAbs: r.heightAbs } : {}),
         ...(r.widthFactor != null ? { widthFactor: r.widthFactor } : {}),
-        ...(r.stack ? { stack: r.stack } : {}),
-      }))
-    : [{ text: String(e.value ?? "") }];
+        ...(r.underline ? { underline: true } : {}),
+        ...(r.overline ? { overline: true } : {}),
+      };
+      // A stacked run is drawn as numerator over denominator, never scanned.
+      if (r.stack) raw.push({ ...style, stack: r.stack, text: String(r.text ?? "") });
+      else push(String(r.text ?? ""), style);
+    }
+  } else {
+    push(String(e.value ?? ""), {});
+  }
   const logical: TextViewRun[][] = [[]];
   for (const r of raw) {
     // `\P` / `\N` in a note typed in the editor are paragraph breaks, not letters:
@@ -2116,13 +2145,70 @@ export function hatchPatternLineSegments(
 /* ───────────────────────── linetypes ───────────────────────── */
 
 /** On-screen dash patterns (px) used when the file does not define a linetype. */
+/**
+ * AutoCAD's standard linetypes (ACAD.LIN / ACADISO.LIN), in drawing units and
+ * in the order a pattern definition reads them: a positive length is a dash, a
+ * negative one a gap, and a zero is a dot.
+ *
+ * These are the fallback for a drawing that names a standard linetype but does
+ * not carry its definition - a DWG whose LTYPE table the converter could not
+ * read, or a DXF written without the table. A name that is not here still
+ * draws continuous: inventing a pattern for an unknown name is drawing
+ * something the file never said.
+ */
+export const STANDARD_LINETYPES: Record<string, number[]> = {
+  BORDER: [0.5, -0.25, 0.5, -0.25],
+  BORDER2: [0.25, -0.125, 0.25, -0.125],
+  BORDERX2: [1, -0.5, 1, -0.5],
+  CENTER: [1.25, -0.25, 0.25, -0.25],
+  CENTER2: [0.625, -0.125, 0.125, -0.125],
+  CENTERX2: [2.5, -0.5, 0.5, -0.5],
+  DASHDOT: [0.5, -0.25, 0, -0.25],
+  DASHDOT2: [0.25, -0.125, 0, -0.125],
+  DASHDOTX2: [1, -0.5, 0, -0.5],
+  DASHED: [0.5, -0.25],
+  DASHED2: [0.25, -0.125],
+  DASHEDX2: [1, -0.5],
+  DIVIDE: [0.5, -0.25, 0, -0.25, 0, -0.25],
+  DIVIDE2: [0.25, -0.125, 0, -0.125, 0, -0.125],
+  DIVIDEX2: [1, -0.5, 0, -0.5, 0, -0.5],
+  DOT: [0, -0.25],
+  DOT2: [0, -0.125],
+  DOTX2: [0, -0.5],
+  HIDDEN: [0.25, -0.125],
+  HIDDEN2: [0.125, -0.0625],
+  HIDDENX2: [0.5, -0.25],
+  PHANTOM: [1.25, -0.25, 0.25, -0.25, 0.25, -0.25],
+  PHANTOM2: [0.625, -0.125, 0.125, -0.125, 0.125, -0.125],
+  PHANTOMX2: [2.5, -0.5, 0.5, -0.5, 0.5, -0.5],
+  // ISO dash family, the millimetre definitions ACADISO.LIN ships.
+  ISO02W100: [12, -3],
+  ISO04W100: [24, -3, 6, -3],
+  ISO05W100: [24, -3, 0, -3],
+  ISO07W100: [0, -3],
+  ISO08W100: [48, -3, 6, -3, 6, -3],
+  ISO09W100: [48, -3, 6, -3],
+};
+
+/** `CENTER2` / `DASHEDX2` / `ACAD_ISO02W100` -> the base pattern and its scale. */
+function standardPattern(key: string): number[] | undefined {
+  const k = key.trim().toUpperCase().replace(/^ACAD[_-]/, "");
+  const direct = STANDARD_LINETYPES[k];
+  if (direct) return direct;
+  const m = /^(.+?)(X2|2)$/.exec(k);
+  if (!m) return undefined;
+  const base = STANDARD_LINETYPES[m[1]];
+  if (!base) return undefined;
+  return base.map((v) => v * (m[2] === "X2" ? 2 : 0.5));
+}
+
 const FALLBACK_DASH: Array<[RegExp, number[]]> = [
-  [/PHANTOM/i, [20, 4, 4, 4, 4, 4]],
-  [/CENTER|ISO04|ISO08|ISO10/i, [20, 4, 5, 4]],
-  [/DASHDOT|DASHDOT2|ISO03|ISO05|ISO09|ISO12|ISO13|ISO14|ISO15/i, [10, 4, 2, 4]],
-  [/HIDDEN|ISO02|ISO06/i, [6, 4]],
-  [/DASHED|DASH|BORDER|ISO01/i, [10, 6]],
-  [/DOT|DIVIDE|ISO07|ISO11/i, [1.5, 4]],
+  [/PHANTOM/i, [1.25, -0.25, 0.25, -0.25, 0.25, -0.25]],
+  [/CENTER|ISO04|ISO08|ISO10/i, [1.25, -0.25, 0.25, -0.25]],
+  [/DASHDOT|ISO03|ISO05|ISO09|ISO12|ISO13|ISO14|ISO15/i, [0.5, -0.25, 0, -0.25]],
+  [/HIDDEN|ISO02|ISO06/i, [0.25, -0.125]],
+  [/DASH|BORDER|ISO01/i, [0.5, -0.25]],
+  [/DOT|DIVIDE|ISO07|ISO11/i, [0, -0.25]],
 ];
 
 export function isContinuousLinetype(name: string | undefined): boolean {
@@ -2133,21 +2219,37 @@ export function isContinuousLinetype(name: string | undefined): boolean {
 
 /**
  * Canvas dash array (px) for a linetype, or [] for a continuous line.
- * Defined patterns scale with the drawing (world units * ltscale); undefined names fall back to a fixed screen pattern.
+ *
+ * The pattern is a length in drawing units, so it is multiplied by the
+ * drawing's linetype scale and by the view scale - that is what makes a dash
+ * the same length on the paper as it is in the file. A dot (a zero-length
+ * element) draws as a short dash with its own gap untouched, which is how a
+ * native CAD keeps a dotted line's rhythm instead of drifting.
  */
 export function resolveDash(name: string | undefined, defs: Record<string, number[]> | undefined, ltscale: number | undefined, viewScale: number): number[] {
   if (isContinuousLinetype(name)) return [];
   const key = name!.trim().toUpperCase();
-  const def = defs?.[key];
-  if (def && def.length >= 2) {
-    const k = (ltscale && ltscale > 0 ? ltscale : 1) * viewScale;
-    const px = def.map((v) => (Math.abs(v) < 1e-12 ? 1 : Math.max(Math.abs(v) * k, 0.6)));
-    const total = px.reduce((a, b) => a + b, 0);
-    if (total < 3.5) return [];        // too dense to read at this zoom: draw solid
-    if (total > 4000) return [];       // absurdly long: draw solid
-    return px;
+  const def = defs?.[key] ?? defs?.[key.replace(/^ACAD[_-]/, "")] ?? standardPattern(key) ?? FALLBACK_DASH.find(([re]) => re.test(key))?.[1];
+  if (!def || def.length < 2) return [];
+  const k = (ltscale && ltscale > 0 ? ltscale : 1) * (viewScale > 0 ? viewScale : 1);
+  let px = def.map((v) => Math.abs(v) * k);
+  // A dot keeps its place in the rhythm: a hair of ink, never a full dash.
+  px = px.map((v, i) => (def[i] === 0 ? Math.max(0.75, Math.min(v, 2)) : v));
+  const total = px.reduce((a, b) => a + b, 0);
+  // Sub-pixel pattern: at this zoom the ink and the gaps are both smaller than
+  // a pixel, so a native CAD shows a solid line. Only genuinely unresolvable
+  // patterns take that exit - the old 3.5 px cut-off turned every fine dashed
+  // and dotted line in a real drawing solid at working zoom.
+  if (total < 0.8) return [];
+  // Deep zoom: keep the proportions, cap the length so a pattern is never
+  // absurdly long. Returning [] here drew a solid line where CAD still dashes.
+  if (total > 8000) {
+    const f = 8000 / total;
+    px = px.map((v) => v * f);
   }
-  return FALLBACK_DASH.find(([re]) => re.test(key))?.[1] ?? [];
+  // Every element stays visible: a 0.3 px dash antialiases away to nothing and
+  // reads as a gap, which is how a dashed line loses its dashes.
+  return px.map((v) => Math.max(v, 0.5));
 }
 
 /* ───────────────────────── paper-space layouts ───────────────────────── */

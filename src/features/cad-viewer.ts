@@ -3856,10 +3856,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
             c.fillRect(xoff - px * 0.15, top, wpx + px * 0.3, Math.max(px, bot - top));
             c.restore();
           }
-          const styled = !!e.runs?.some((r) =>
+          const styled = lines.some((ls) => ls.some((r) =>
             r.color != null || r.rgb != null || r.bold || r.italic ||
-            r.heightScale != null || r.heightAbs != null || r.widthFactor != null || r.stack != null,
-          );
+            r.heightScale != null || r.heightAbs != null || r.widthFactor != null || r.stack != null ||
+            r.underline || r.overline,
+          ));
           if (!styled) {
             const shx = px >= 5 ? strokeFontFor(e.font) : undefined;
             for (let li = 0; li < lines.length; li++) {
@@ -3922,7 +3923,24 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
                     c.stroke();
                   }
                 } else {
-                  c.fillText(r.text, 0, 0);
+                  // A note whose runs carry a colour (or any other inline style)
+                  // used to lose its SHX strokes here and fall back to a browser
+                  // font, which is a different typeface and a different weight
+                  // from what the drawing asks for. The stroke font is chosen by
+                  // the entity's style font, so every run of it can use it.
+                  const shx = size >= 5 ? strokeFontFor(e.font) : undefined;
+                  if (!shx || !drawStrokeLine(c, shx, r.text, size, "left", 0)) c.fillText(r.text, 0, 0);
+                }
+                // %%u / %%o: AutoCAD's underline and overline run under and over
+                // the glyphs they cover, so they are stroked per run at the run's
+                // own size, inside the same width-factor transform.
+                if (r.underline || r.overline) {
+                  const runW = widths[ri] / (r.widthFactor && r.widthFactor !== 1 ? r.widthFactor : 1);
+                  c.beginPath();
+                  c.lineWidth = Math.max(0.7, size * 0.055);
+                  if (r.overline) { c.moveTo(0, -size * 0.86); c.lineTo(runW, -size * 0.86); }
+                  if (r.underline) { c.moveTo(0, size * 0.14); c.lineTo(runW, size * 0.14); }
+                  c.stroke();
                 }
                 c.restore();
                 x += widths[ri];
