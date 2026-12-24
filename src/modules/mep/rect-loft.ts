@@ -12,7 +12,10 @@
  */
 export type Corner = readonly [number, number, number];
 
-export function loftRingsToMesh(rings: ReadonlyArray<ReadonlyArray<Corner>>): { positions: number[]; indices: number[] } {
+export function loftRingsToMesh(
+  rings: ReadonlyArray<ReadonlyArray<Corner>>,
+  opts: { capStart?: boolean; capEnd?: boolean } = {},
+): { positions: number[]; indices: number[] } {
   const positions: number[] = [];
   const indices: number[] = [];
   const push = (p: Corner): void => { positions.push(p[0], p[1], p[2]); };
@@ -29,7 +32,12 @@ export function loftRingsToMesh(rings: ReadonlyArray<ReadonlyArray<Corner>>): { 
   }
 
   // Start cap faces backwards (against the travel direction), end cap forwards.
+  // A joined end is left open: the fitting's own end face closes that joint, and two
+  // coplanar faces there read as a dark line across the connection.
+  const capStart = opts.capStart !== false;
+  const capEnd = opts.capEnd !== false;
   for (const [ring, atStart] of [[rings[0], true], [rings[rings.length - 1], false]] as const) {
+    if (atStart ? !capStart : !capEnd) continue;
     const base = positions.length / 3;
     push(ring[0]); push(ring[1]); push(ring[2]); push(ring[3]);
     if (atStart) indices.push(base, base + 2, base + 1, base, base + 3, base + 2);

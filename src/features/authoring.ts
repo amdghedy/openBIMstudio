@@ -20,7 +20,7 @@ import { endpointForLength, rotateTransformAboutPivot, normalizeDeg, twinElevati
 import { escapeHtml } from "../core/html-escape";
 import { fittingArmLength } from "../modules/mep/fitting-outline";
 import { addTubeEndCaps } from "../modules/mep/tube-caps";
-import { joinedRunEnds, JOINT_INSET } from "../modules/mep/joint-ends";
+import { joinedRunEnds } from "../modules/mep/joint-ends";
 import { loftRingsToMesh, transitionRings } from "../modules/mep/rect-loft";
 import { mitreEndFaces, type JoinPeer } from "../modules/geometry/linear-join";
 import { AuthoredWorldBoxCache } from "../modules/geometry/authored-box-cache";
@@ -1083,6 +1083,7 @@ function circularRunMesh(
   ax: number, az: number, bx: number, bz: number,
   elev: number, endElev: number | undefined,
   diameter: number, mat: THREE.Material,
+  caps: { start: boolean; end: boolean } = { start: true, end: true },
 ): THREE.Mesh {
   const r = Math.max(Number(diameter) / 2, 0.005);
   const y0 = elev;
@@ -1094,11 +1095,27 @@ function circularRunMesh(
   // had no end caps, so the K1 validity gate recorded a non-manifold-edge
   // warning on every pipe/conduit commit. A capped CylinderGeometry is a
   // closed manifold solid and renders identically from outside.
-  const geo = new THREE.CylinderGeometry(r, r, len, 16, 1, false);
+  // A joined end is left open: the fitting closes that joint with its own face, and two
+  // coplanar faces there read as a dark line across the connection. Free ends stay capped.
+  const openEnded = !(caps.start && caps.end);
+  const geo = new THREE.CylinderGeometry(r, r, len, 16, 1, openEnded);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.copy(a).add(b).multiplyScalar(0.5);
   const dir = new THREE.Vector3().subVectors(b, a).normalize();
   mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+  if (openEnded) {
+    // The cylinder is built open at both ends; put the face back on the ends that need one.
+    if (caps.end) {
+      const cap = new THREE.Mesh(new THREE.CircleGeometry(r, 16), mat);
+      cap.position.y = len / 2; cap.rotation.x = -Math.PI / 2;
+      mesh.add(cap);
+    }
+    if (caps.start) {
+      const cap = new THREE.Mesh(new THREE.CircleGeometry(r, 16), mat);
+      cap.position.y = -len / 2; cap.rotation.x = Math.PI / 2;
+      mesh.add(cap);
+    }
+  }
   return mesh;
 }
 
@@ -1306,6 +1323,7 @@ function buildFitting(el: AuthoredElement): THREE.Object3D | null {
       }
       mesh.position.set(cx + ax * armLen * 0.45, yCenter, cz + az * armLen * 0.45);
       mesh.userData.elementId = el.id;
+  mesh.traverse((o) => { o.userData.elementId = el.id; });
       g.add(mesh);
     };
 
@@ -2829,28 +2847,15 @@ function createMeshBase(el: AuthoredElement): THREE.Object3D | null {
   if (p.start && p.end) {
     let [ax, az] = p.start;
     let [bx, bz] = p.end;
-    let runElev = p.elevation;
-    let runEndElev = p.endElevation;
+    const runElev = p.elevation;
+    const runEndElev = p.endElevation;
     const len = Math.hypot(bx - ax, bz - az);
-    // A run joined to a fitting is drawn a hair short at that end. The joint healer trims the run
-    // to the elbow's tangent point, so the run's end face would sit exactly on the fitting's own
-    // end face; two coincident faces shaded edge-on are what read as a dark slash across the joint.
-    // Only the drawn mesh moves - the stored endpoints, and with them the run length the user sees,
-    // are untouched.
-    if (MEP_LINEAR_TYPES.has(el.type) && len >= 0.05) {
-      const j = joinedRunEnds(el.id);
-      if (j.start || j.end) {
-        const y0 = runElev;
-        const y1 = runEndElev != null && Number.isFinite(runEndElev) ? runEndElev : runElev;
-        const dy = y1 - y0;
-        const L3 = Math.hypot(len, dy) || 1;
-        const ux = (bx - ax) / L3, uz = (bz - az) / L3, uy = dy / L3;
-        const inset = Math.min(JOINT_INSET, L3 / 3);
-        if (j.start) { ax += ux * inset; az += uz * inset; runElev = y0 + uy * inset; }
-        if (j.end) { bx -= ux * inset; bz -= uz * inset; if (runEndElev != null) runEndElev = y1 - uy * inset; }
-      }
-    }
-    const drawLen = Math.hypot(bx - ax, bz - az);
+    const drawLen = len;
+    // A run end the joint healer joined to a fitting is drawn without its end face: the fitting
+    // has its own face on that same plane, and two coplanar faces there read as a dark line across
+    // the connection. The side walls stay flush to the plane, so there is no gap - only one face.
+    // A free end keeps its cap: an open run would read as hollow.
+    const j = MEP_LINEAR_TYPES.has(el.type) ? joinedRunEnds(el.id) : { start: false, end: false };
     if (
       len < 0.05 &&
       ["wall", "duct", "pipe", "cable-tray", "conduit", "beam", "strip", "mline"].includes(el.type)
@@ -2863,7 +2868,7 @@ function createMeshBase(el: AuthoredElement): THREE.Object3D | null {
     } else if ((el.type === "pipe" || el.type === "conduit") && len >= 0.05) {
       // Circular cross-section: diameter is thickness (kept equal to height in options).
       const dia = Math.max(Number(p.thickness) || Number(p.height) || 0.1, 0.01);
-      mesh = circularRunMesh(ax, az, bx, bz, runElev, runEndElev, dia, mat);
+      mesh = circularRunMesh(ax, az, bx, bz, runElev, runEndElev, dia, mat, { start: !j.start, end: !j.end });
     } else if (
       ["wall", "duct", "cable-tray", "strip", "beam"].includes(el.type) &&
       len >= 0.05
@@ -2876,6 +2881,20 @@ function createMeshBase(el: AuthoredElement): THREE.Object3D | null {
         mesh.position.set((ax + bx) / 2, run.midElevation + p.height / 2, (az + bz) / 2);
         mesh.rotation.order = "YZX";
         mesh.rotation.set(0, Math.atan2(-(bz - az), bx - ax), run.pitch);
+      } else if (j.start || j.end) {
+        // Same box, but built from two rings so either end can be left open where a fitting
+        // closes it. The stored geometry is untouched; this is the drawn body only.
+        const rings = transitionRings(
+          (ax + bx) / 2, runElev + p.height / 2, (az + bz) / 2,
+          Math.atan2(bz - az, bx - ax), drawLen,
+          p.thickness / 2, p.height / 2, p.thickness / 2, p.height / 2,
+        );
+        const loft = loftRingsToMesh(rings, { capStart: !j.start, capEnd: !j.end });
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute("position", new THREE.Float32BufferAttribute(loft.positions, 3));
+        geo.setIndex(loft.indices);
+        geo.computeVertexNormals();
+        mesh = new THREE.Mesh(geo, mat);
       } else {
         mesh = new THREE.Mesh(new THREE.BoxGeometry(drawLen, p.height, p.thickness), mat);
         mesh.position.set((ax + bx) / 2, runElev + p.height / 2, (az + bz) / 2);
