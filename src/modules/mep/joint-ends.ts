@@ -29,23 +29,3 @@ export function markJoinedRunEnd(id: string, which: "start" | "end"): void {
 export function joinedRunEnds(id: string): RunEnds {
   return joined.get(id) ?? { start: false, end: false };
 }
-
-/** How many run ends the last healer pass marked, by run type. A diagnostic: the count is
- *  published on the document element so a proof run can read it without a console. */
-let lastCount: Record<string, number> = {};
-
-export function setJoinedEndCount(byType: Record<string, number>): void {
-  lastCount = byType;
-  const total = Object.values(byType).reduce((a, b) => a + b, 0);
-  const text = Object.keys(byType).sort().map((k) => `${k}:${byType[k]}`).join(" ");
-  try {
-    if (typeof document !== "undefined") {
-      document.documentElement.setAttribute("data-mep-joined", String(total));
-      document.documentElement.setAttribute("data-mep-joined-by-type", text || "none");
-    }
-  } catch { /* no document (unit tests) */ }
-}
-
-export function joinedEndCount(): Record<string, number> {
-  return { ...lastCount };
-}

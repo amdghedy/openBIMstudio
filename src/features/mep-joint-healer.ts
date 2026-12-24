@@ -7,7 +7,7 @@ import { getElements, onAuthoringChange, rebuildAuthored } from "./authoring";
 import { history } from "./history";
 import { isTransitioning } from "../modules/projects/projects";
 import { planElbowConnections, type ConnElbow, type ConnRun, type ElbowPlan } from "../modules/mep/elbow-connect";
-import { clearJoinedRunEnds, markJoinedRunEnd, setJoinedEndCount } from "../modules/mep/joint-ends";
+import { clearJoinedRunEnds, markJoinedRunEnd } from "../modules/mep/joint-ends";
 
 // legacy module-local state (formerly on window)
 // eslint-disable-next-line no-unused-vars
@@ -47,20 +47,10 @@ export function healMepElbows(): number {
     }
   }
   if (!elbows.length || !runs.length) return 0;
-  const byId0 = new Map<string, { type: string }>();
-  for (const r of runs) byId0.set(r.id, { type: r.type });
   const plans: ElbowPlan[] = planElbowConnections(elbows, runs);
   // Record which run ends this pass joined: the mesh builder draws those ends a hair short so the
   // run's end face does not sit exactly on the fitting's own end face.
-  const joinedByType: Record<string, number> = {};
-  for (const pl of plans) {
-    for (const t of pl.trims) {
-      markJoinedRunEnd(t.runId, t.which);
-      const runType = String(byId0.get(t.runId)?.type ?? "unknown");
-      joinedByType[runType] = (joinedByType[runType] ?? 0) + 1;
-    }
-  }
-  setJoinedEndCount(joinedByType);
+  for (const pl of plans) for (const t of pl.trims) markJoinedRunEnd(t.runId, t.which);
   if (!plans.length) return 0;
 
   const byId = new Map(els.map((e) => [e.id, e]));
