@@ -7,7 +7,7 @@ import { getElements, onAuthoringChange, rebuildAuthored } from "./authoring";
 import { history } from "./history";
 import { isTransitioning } from "../modules/projects/projects";
 import { planElbowConnections, type ConnElbow, type ConnRun, type ElbowPlan } from "../modules/mep/elbow-connect";
-import { clearJoinedFittingEnds, clearJoinedRunEnds, markJoinedFittingEnd, markJoinedRunEnd, setJoinedEndCount } from "../modules/mep/joint-ends";
+import { clearJoinedFittingEnds, clearJoinedRunEnds, joinedFittingSignature, markJoinedFittingEnd, markJoinedRunEnd, setJoinedEndCount } from "../modules/mep/joint-ends";
 import { defaultBendRadius, elbowGeometry } from "../modules/mep/elbow-geometry";
 
 // legacy module-local state (formerly on window)
@@ -19,6 +19,7 @@ let installed = false;
 let timer: number | null = null;
 let pausedUntil = 0;
 let busy = false;
+let lastJoinSignature = "";
 
 type Snap = { id: string; start?: [number, number]; end?: [number, number]; elevation?: number; endElevation?: number; bendRadius?: number | undefined };
 
@@ -92,6 +93,14 @@ export function healMepElbows(): number {
   // that trims nothing still has joints to report; publishing the trim count there reads as
   // "nothing is joined" while the model shows otherwise, which is what it did.
   setJoinedEndCount(joinedEndsByType(elbows, runs));
+  // Which fitting ends are joined decides what the fitting draws. The marks are recomputed every
+  // pass, so a mesh built before them carries caps it should not draw: rebuild once when the set
+  // changes, and only then. Without this the marks are right and the drawing never follows.
+  const joinSignature = joinedFittingSignature();
+  if (joinSignature !== lastJoinSignature) {
+    lastJoinSignature = joinSignature;
+    rebuildAuthored();
+  }
   if (!plans.length) return 0;
 
   const byId = new Map(els.map((e) => [e.id, e]));

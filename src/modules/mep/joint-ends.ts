@@ -48,6 +48,15 @@ export function joinedFittingEnds(id: string): RunEnds {
   return joinedFitting.get(id) ?? { start: false, end: false };
 }
 
+/** A stable description of every joined fitting end. The drawn mesh only changes when this
+ *  changes, so the healer rebuilds on a change and stays quiet otherwise. */
+export function joinedFittingSignature(): string {
+  return [...joinedFitting.entries()]
+    .map(([id, e]) => `${id}:${e.start ? "s" : ""}${e.end ? "e" : ""}`)
+    .sort()
+    .join("|");
+}
+
 /** How many run ends are joined, by run type. A diagnostic: the count is published on the document
  *  element so a proof run can read it without a console. Nothing else reads it. */
 export function setJoinedEndCount(byType: Record<string, number>): void {
