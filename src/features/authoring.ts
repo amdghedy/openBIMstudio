@@ -3469,8 +3469,8 @@ function applySelection() {
       if (!m.isMesh) return;
       // A run whose joined end face is hidden carries two materials; recolour every one that has
       // a colour, so a joined run still highlights when it is selected.
-      const mats = Array.isArray(m.material) ? m.material : [m.material];
-      const painted = mats.filter((x) => (x as THREE.MeshLambertMaterial)?.color);
+      const mats: THREE.Material[] = Array.isArray(m.material) ? m.material : [m.material];
+      const painted = mats.filter((x: THREE.Material) => (x as THREE.MeshLambertMaterial)?.color);
       if (!painted.length) return;
       const id = m.userData.elementId;
       const target = id && selectedIds.has(id) ? "#2563eb" : m.userData.baseColor ?? "#cccccc";
