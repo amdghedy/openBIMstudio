@@ -16,7 +16,9 @@
  *    duplicated);
  *  - detail items (drafting/detail linework): fresh ids, rebound;
  *  - plan-workspace dims/tags/notes/callouts: deep clone, viewId
- *    rebound, chainIds remapped fresh (a cloned chain is its own chain,
+ *    rebound, fresh record ids (Batch 2b item 8 — clones previously
+ *    shared the source id, so per-view hiding hit both), chainIds
+ *    remapped fresh (a cloned chain is its own chain,
  *    not half of the original's). Legacy unbound records are skipped —
  *    they already draw in every plan, so cloning them would double-draw;
  *  - filled/masking/plan regions: new ids via the region store;
@@ -30,16 +32,16 @@
  * Duplicating a dependent view clones the detailing it draws — its
  * primary's — into the new independent view.
  *
- * Plan-workspace honesty: the plan workspace edits the level's
- * canonical plan view, so a duplicated plan's cloned annotation renders
- * in the Views panel, on sheets and in PDF, while plan-workspace edits
- * still land on the canonical view. The menu toast says so.
+ * Plan workspace (Batch 2b): a duplicated plan opens bound in the
+ * workspace (Project Browser → Open in Plan Workspace), where its
+ * cloned annotation is edited as its own record set.
  */
 import type { ViewDef } from "./types";
 import { annotationSourceViewId, duplicateView, getView } from "./store";
 import { cloneCanonicalAnnotationForView } from "./annotations";
 import { markAnnotationsChanged, notifyAnnotationChange } from "./annotation-store";
 import { planAnnotationSet } from "./plan-annotation-source";
+import { freshAnnotationCloneId, type RegistryAnnotationKind } from "./annotation-registry";
 import { getRegions, addRegion } from "../filled-regions/types";
 import { migrateLegacyRegionsNow } from "./region-migration";
 import { listAllClouds, addRevisionCloudDef } from "../revisions/model";
@@ -111,6 +113,10 @@ export function clonePlanAnnotationForView(
     if (!dim.viewId || dim.viewId !== srcViewId) continue;
     const copy = deepClone(dim) as typeof dim & { chainId?: string };
     copy.viewId = dstViewId;
+    // Fresh record id (Batch 2b item 8): clones used to keep the
+    // source id, so hiding the copy hid the original (per-view
+    // hiding keys on id) and the registry saw duplicate ids.
+    copy.id = freshAnnotationCloneId("plan-workspace", "dimension");
     if (copy.chainId) {
       let remapped = chainRemap.get(copy.chainId);
       if (!remapped) {
@@ -122,19 +128,23 @@ export function clonePlanAnnotationForView(
     dims.push(copy as unknown as Record<string, unknown>);
     counts.dimensions++;
   }
-  const cloneBound = <T extends { viewId?: string }>(records: readonly T[], kind: "tags" | "notes" | "callouts"): void => {
+  const cloneBound = <T extends { viewId?: string; id?: string }>(
+    records: readonly T[], kind: "tags" | "notes" | "callouts",
+    registryKind: RegistryAnnotationKind,
+  ): void => {
     const live = records as unknown as T[];
     for (const rec of records.slice()) {
       if (!rec.viewId || rec.viewId !== srcViewId) continue;
       const copy = deepClone(rec);
       copy.viewId = dstViewId;
+      copy.id = freshAnnotationCloneId("plan-workspace", registryKind);
       live.push(copy);
       counts[kind]++;
     }
   };
-  cloneBound(set.tags, "tags");
-  cloneBound(set.notes, "notes");
-  cloneBound(set.callouts, "callouts");
+  cloneBound(set.tags, "tags", "tag");
+  cloneBound(set.notes, "notes", "note");
+  cloneBound(set.callouts, "callouts", "section-callout");
   return counts;
 }
 

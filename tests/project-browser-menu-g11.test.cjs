@@ -131,11 +131,11 @@ t("Views root offers New View + Expand All; kind subgroups offer New <kind> View
   );
   assert.strictEqual(byId(menuItemsForNode(node("view-group", "views-plan", "Floor Plans")), "new-view").label, "New Floor Plan View");
   assert.strictEqual(byId(menuItemsForNode(node("view-group", "views-elevation", "Elevations")), "new-view").label, "New Elevation View");
-  // Batch 0c: a stored kind-"3d" view has no generator and renders empty
-  // everywhere, so its group offers no creation (existing ones still list
-  // and open; the built-in 3D View leaf is the real viewport).
-  assert.ok(!byId(menuItemsForNode(node("view-group", "views-3d", "3D Views")), "new-view"),
-    "3D Views group must not offer New 3D View");
+  // Batch 1b: a stored kind-"3d" view is created from the current
+  // camera and carries it in the project document, so its group
+  // offers creation (the built-in 3D View leaf stays the viewport).
+  assert.strictEqual(byId(menuItemsForNode(node("view-group", "views-3d", "3D Views")), "new-view").label,
+    "New 3D View");
   // Batch 3 Wave 1: drafting/legend are creatable; detail is
   // callout-created only, so its group offers no bare creation.
   for (const [id, label] of [["views-drafting", "Drafting Views"], ["views-legend", "Legends"]]) {

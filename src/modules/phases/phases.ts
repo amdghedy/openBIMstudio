@@ -30,6 +30,12 @@ export type PhaseFilter =
   | "show-previous-and-new"
   | "show-demo";
 
+/** A view's own phase + filter (Batch 1b); absent = global current. */
+export interface ViewPhaseOverride {
+  phaseId: PhaseId;
+  filter: PhaseFilter;
+}
+
 export interface PhaseAssignment {
   phaseCreated: PhaseId | null;
   phaseDemolished: PhaseId | null;
@@ -238,10 +244,16 @@ class PhasesStore {
    * Should an element with the given phase assignment be visible
    * given the active view phase + filter?
    */
-  isVisible(assignment: PhaseAssignment | null | undefined): boolean {
+  isVisible(
+    assignment: PhaseAssignment | null | undefined,
+    override?: ViewPhaseOverride | null,
+  ): boolean {
     if (!assignment) return true;
-    const viewPhase = this.getCurrent();
+    const viewPhase = (override && this.get(override.phaseId))
+      || this.getCurrent();
     if (!viewPhase) return true;
+    const filter = override && this.get(override.phaseId)
+      ? override.filter : this.currentFilter;
 
     const created = assignment.phaseCreated
       ? this.get(assignment.phaseCreated)
@@ -254,7 +266,7 @@ class PhasesStore {
     const demoOrder = demo?.order ?? Infinity;
     const viewOrder = viewPhase.order;
 
-    switch (this.currentFilter) {
+    switch (filter) {
       case "show-all":
         return true;
       case "show-complete":
@@ -309,11 +321,15 @@ class PhasesStore {
    * phaseCreated as created-before-everything ghosted every freshly
    * authored element the first time visibility re-applied.
    */
-  statusOf(assignment: PhaseAssignment | null | undefined): PhaseStatus {
+  statusOf(
+    assignment: PhaseAssignment | null | undefined,
+    override?: ViewPhaseOverride | null,
+  ): PhaseStatus {
     if (!assignment || (!assignment.phaseCreated && !assignment.phaseDemolished)) {
       return "none";
     }
-    const viewPhase = this.getCurrent();
+    const viewPhase = (override && this.get(override.phaseId))
+      || this.getCurrent();
     if (!viewPhase) return "none";
     const created = assignment.phaseCreated ? this.get(assignment.phaseCreated) : null;
     const demo = assignment.phaseDemolished ? this.get(assignment.phaseDemolished) : null;
@@ -336,14 +352,17 @@ class PhasesStore {
    * statuses: under Show All the view makes no status distinction,
    * so phase graphics stand down rather than inventing one (the
    * Phase Graphics dialog says so). Visibility itself is isVisible's
-   * job, under the same global filter semantics as before — per-view
-   * phase is Batch 1b, not built here.
+   * job. Batch 1b: a view's own phase/filter override replaces the
+   * global current pair for that view only.
    */
   phaseGraphicsFor(
     assignment: PhaseAssignment | null | undefined,
+    override?: ViewPhaseOverride | null,
   ): GraphicOverride | null {
-    if (this.currentFilter === "show-all") return null;
-    const status = this.statusOf(assignment);
+    const filter = override && this.get(override.phaseId)
+      ? override.filter : this.currentFilter;
+    if (filter === "show-all") return null;
+    const status = this.statusOf(assignment, override);
     if (status === "none") return null;
     const ov = this.graphics[status];
     return ov && Object.keys(ov).length ? ov : null;

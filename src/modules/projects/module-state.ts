@@ -22,6 +22,17 @@ const providers = new Map<string, ModuleStateProvider>();
 
 export const MODULE_STATE_CHANGED_EVENT = "obs-module-state-changed";
 
+/**
+ * A one-time migration wrote project data into the live stores
+ * (Batch 1b: legacy localStorage saved views imported as kind-"3d"
+ * ViewDefs). Detail: { projectId, kind }. projects.ts listens so
+ * the migrated state is marked dirty for autosave even when the
+ * migration ran during open/create hydration, when markDirty is
+ * suppressed — the same needsSave contract documentation restore
+ * uses, across the module boundary.
+ */
+export const PROJECT_DATA_MIGRATED_EVENT = "obs-project-data-migrated";
+
 export function registerModuleState(key: string, provider: ModuleStateProvider): void {
   providers.set(key, provider);
 }

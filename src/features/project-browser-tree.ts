@@ -194,16 +194,19 @@ export const VIEW_KIND_GROUPS: readonly {
 /**
  * View kinds no creation menu may offer bare. Drafting and legend
  * left this list in Batch 3 Wave 1 (both have generators and
- * authoring). Detail stays: a detail view is created by drawing a
- * callout on its parent plan, so a bare "New Detail View" would
- * produce a view with nothing to crop. Stored "3d" ViewDefs have no
- * 2D generator and render empty on every documentation surface.
- * Their subgroups stay so existing saved views still list and open.
- * (The built-in "3D View" quick entry is the app's real 3D viewport,
- * not a stored kind-"3d" ViewDef, and stays.)
+ * authoring). "3d" left in Batch 1b: a stored 3D view is created
+ * from the current camera (its ViewDef carries the camera and
+ * opening it restores that camera), so "New 3D View" produces a
+ * real view — it still has no 2D generator, so on a sheet it is
+ * the honest empty-viewport placeholder, never a faked raster.
+ * Detail stays: a detail view is created by drawing a callout on
+ * its parent plan, so a bare "New Detail View" would produce a
+ * view with nothing to crop. (The built-in "3D View" quick entry
+ * is the app's real 3D viewport, not a stored kind-"3d" ViewDef,
+ * and stays.)
  */
 export const NON_CREATABLE_VIEW_KINDS: readonly string[] = [
-  "detail", "3d",
+  "detail",
 ];
 
 const MAX_MATERIALS = 40;
@@ -218,6 +221,10 @@ function viewDefNode(v: TreeView, hasDependents = false): ProjectBrowserNode {
     icon: v.primaryViewId ? "⧉" : "👁",
     meta: {
       viewId: v.id,
+      // The menu layer needs the kind: a 3D view gets Update Camera
+      // and no detailing/dependent duplicates (Batch 1b); plan/RCP
+      // views get "Open in Plan Workspace" (Batch 2b).
+      viewKind: v.kind,
       // Sheet placement badge (audit 73): the panel renders
       // "▦ <sheetLabel>" or a muted "not on sheet" from this meta;
       // the label itself stays the view name so rename/filter agree.

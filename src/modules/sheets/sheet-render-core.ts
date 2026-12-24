@@ -67,8 +67,13 @@ export function missingViewportText(viewId: string): string {
   return "View missing: " + viewId;
 }
 
-export function emptyViewportText(title: string): string {
-  return title + " — empty view";
+export function emptyViewportText(title: string, viewKind?: string): string {
+  // A 3D camera view (Batch 1b) is empty on a sheet by design, not
+  // by failure: it has no 2D rendering yet, and the placeholder
+  // says so instead of implying the drawing was lost.
+  return viewKind === "3d"
+    ? title + " — 3D camera view (no sheet rendering yet)"
+    : title + " — empty view";
 }
 
 export interface SheetRenderLayout {

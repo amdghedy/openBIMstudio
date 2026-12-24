@@ -1,7 +1,7 @@
 /** Project control center — professional project metadata and delivery settings. */
 import { getCurrentProject, isDirty, saveProject, updateProjectMeta } from "../modules/projects/projects";
 import type { ProjectStatus, ProjectUnits } from "../modules/projects/types";
-import { applyProjectUnitFamily } from "../core/units";
+import { applyProjectUnitFamily, units } from "../core/units";
 import { setProjectInfoContext } from "../modules/projects/project-info-context";
 
 let open = false;
@@ -137,7 +137,12 @@ function refresh(): void {
     facts.innerHTML = `
       <div><span>Linked models</span><b>${models}</b></div>
       <div><span>Authored elements</span><b>${elements}</b></div>
-      <div><span>Coordination issues</span><b>${issues}</b></div>`;
+      <div><span>Coordination issues</span><b>${issues}</b></div>
+      <div><span>Display units (saved with project)</span><b>${esc(
+        project.unitsConfig
+          ? `${project.unitsConfig.system} · length ${project.unitsConfig.config.length}`
+          : `${units.getSystem()} · length ${units.getConfig().length} (recorded on save)`,
+      )}</b></div>`;
   }
 
   const dirty = overlay.querySelector("#obs-meta-dirty");

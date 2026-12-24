@@ -607,6 +607,11 @@ export async function generatePlanView(
       size: 0.6,
       bubble: true,
       bubbleRadiusMm: GRID_BUBBLE_RADIUS_MM,
+      // Identity for per-view bubble hiding (Batch 2b): the scene
+      // mapping and the plan canvas drop this text when the view's
+      // hiddenGridBubbles names this grid end.
+      gridId: b.gridId,
+      gridEnd: b.end,
     });
   }
 

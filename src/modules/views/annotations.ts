@@ -216,6 +216,42 @@ const detailCalloutsByView = new Map<string, DetailCallout[]>();
 
 export function getDimensions(viewId: string): Dimension[] { return dimensionsByView.get(viewId) ?? []; }
 
+/** Every canonical record, whatever view it names — the persistence
+ *  sweep (Batch 2b item 8). serializeAll used to iterate listViews()
+ *  only, so a record bound to a deleted/unknown view was silently
+ *  dropped on save; detail callouts/items already swept all. */
+export function allDimensions(): Dimension[] {
+  const out: Dimension[] = [];
+  for (const arr of dimensionsByView.values()) out.push(...arr);
+  return out;
+}
+export function allTags(): Tag[] {
+  const out: Tag[] = [];
+  for (const arr of tagsByView.values()) out.push(...arr);
+  return out;
+}
+export function allNotes(): TextNote[] {
+  const out: TextNote[] = [];
+  for (const arr of notesByView.values()) out.push(...arr);
+  return out;
+}
+export function allCallouts(): SectionCallout[] {
+  const out: SectionCallout[] = [];
+  for (const arr of calloutsByView.values()) out.push(...arr);
+  return out;
+}
+
+/** Drop every canonical record incl. orphan-view ones (restore path:
+ *  clearing only listed views leaked the previous project's orphan
+ *  records into the next project). Detail items clear separately. */
+export function clearAllCanonicalAnnotations(): void {
+  dimensionsByView.clear();
+  tagsByView.clear();
+  notesByView.clear();
+  calloutsByView.clear();
+  detailCalloutsByView.clear();
+}
+
 export function setDimensions(viewId: string, arr: Dimension[]): void {
   if (arr.length) dimensionsByView.set(viewId, arr.slice());
   else dimensionsByView.delete(viewId);

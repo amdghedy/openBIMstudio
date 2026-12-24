@@ -8,7 +8,9 @@
  * up; projects.ts suppresses that during open/create hydration.
  */
 
-import type { ViewDef, ViewKind, Discipline } from "./types";
+import type {
+  ViewDef, ViewKind, Discipline, PlanDisplayOptions, ViewPhaseConfig,
+} from "./types";
 import { notifyModuleStateChanged } from "../projects/module-state";
 import { viewTemplatesStore } from "../view-templates/view-templates-store";
 import { levelScopedViewFields, matchLevelForViewName, type LevelRef } from "./level-binding";
@@ -214,6 +216,56 @@ export function resolveViewColorScheme(
   return getView(annotationSourceViewId(viewId))?.colorScheme;
 }
 
+/**
+ * The plan display options a view renders with (Batch 1b): the
+ * global switches, overridden field by field by the primary's
+ * stored overrides, then by the view's own. A dependent therefore
+ * inherits its primary's plan options live (never copied) until it
+ * sets a field itself. Unknown view = the global switches as-is.
+ */
+export function resolveViewPlanOptions(
+  viewId: string,
+  global: PlanDisplayOptions,
+): PlanDisplayOptions {
+  const view = getView(viewId);
+  if (!view) return { ...global };
+  const primaryId = annotationSourceViewId(viewId);
+  const primary = primaryId !== viewId ? getView(primaryId) : null;
+  return {
+    ...global,
+    ...(primary?.planOptions ?? {}),
+    ...(view.planOptions ?? {}),
+  };
+}
+
+/**
+ * The phase config a view renders with (Batch 1b): its own, else a
+ * dependent inherits its primary's, else undefined = the global
+ * current phase/filter decides.
+ */
+export function resolveViewPhase(viewId: string): ViewPhaseConfig | undefined {
+  const view = getView(viewId);
+  if (!view) return undefined;
+  if (view.phase) return view.phase;
+  if (!view.primaryViewId) return undefined;
+  return getView(annotationSourceViewId(viewId))?.phase;
+}
+
+/**
+ * The plan orientation a view renders with (Batch 1b): its own,
+ * else a dependent inherits its primary's, else undefined = the
+ * project planOrientation decides.
+ */
+export function resolveViewOrientation(
+  viewId: string,
+): "project" | "true" | undefined {
+  const view = getView(viewId);
+  if (!view) return undefined;
+  if (view.orientation) return view.orientation;
+  if (!view.primaryViewId) return undefined;
+  return getView(annotationSourceViewId(viewId))?.orientation;
+}
+
 /** Detail views cropped from a parent view (Batch 3 Wave 1). */
 export function detailViewsOf(id: string): ViewDef[] {
   return views.filter((v) => v.kind === "detail" && v.detail?.parentViewId === id);
@@ -294,6 +346,23 @@ export function duplicateView(id: string): ViewDef | null {
   const inheritedScheme = resolveViewColorScheme(src.id);
   if (inheritedScheme !== undefined) copy.colorScheme = inheritedScheme;
   else delete copy.colorScheme;
+  // Same materialisation for the Batch 1b per-view fields: the copy
+  // is independent, so what it inherited from a primary is written
+  // onto it; what nobody set stays absent (global decides).
+  const primaryId = annotationSourceViewId(src.id);
+  const primary = primaryId !== src.id ? getView(primaryId) : null;
+  const mergedOptions = {
+    ...(primary?.planOptions ?? {}),
+    ...(src.planOptions ?? {}),
+  };
+  if (Object.keys(mergedOptions).length) copy.planOptions = mergedOptions;
+  else delete copy.planOptions;
+  const inheritedPhase = resolveViewPhase(src.id);
+  if (inheritedPhase) copy.phase = { ...inheritedPhase };
+  else delete copy.phase;
+  const inheritedOrientation = resolveViewOrientation(src.id);
+  if (inheritedOrientation) copy.orientation = inheritedOrientation;
+  else delete copy.orientation;
   // VG state is read from wherever the source actually renders it from:
   // a dependent's own binding if it has one, else its primary's.
   const vgSrcId = vgSourceViewId(src.id);
@@ -339,10 +408,9 @@ export function copyScopeBoxApplication(src: ViewDef, dstId: string): number {
  * dependent of a dependent attaches it to the root primary, with the
  * selected view's crop.
  *
- * Plan-workspace honesty: the plan workspace always edits the level's
- * canonical plan view, so a dependent plan's annotation is edited via
- * its primary there; the dependent itself renders in the Views panel,
- * on sheets and in PDF. Callers' toasts say so.
+ * Batch 2b: the plan workspace can open this dependent directly
+ * (Project Browser ▸ Open in Plan Workspace); annotation edits there
+ * write to the primary's shared detailing, matching sheets.
  */
 export function createDependentView(id: string): ViewDef | null {
   const src = views.find((v) => v.id === id);
@@ -361,6 +429,12 @@ export function createDependentView(id: string): ViewDef | null {
   // Same for the colour scheme: inherited live from the primary
   // (resolveViewColorScheme), not copied — a copy would freeze it.
   delete dependent.colorScheme;
+  // Batch 1b per-view fields inherit the same way. Grid bubbles are
+  // the exception (like hiddenMarkers): the dependent keeps its own
+  // list so it can hide a bubble the primary shows.
+  delete dependent.planOptions;
+  delete dependent.phase;
+  delete dependent.orientation;
   return addView(dependent);
 }
 
@@ -688,6 +762,43 @@ export function restoreViews(list: unknown): ViewsRestoreResult {
         || typeof v.colorScheme.schemeId !== "string" || !v.colorScheme.schemeId)) {
       delete v.colorScheme;
       issues.push(`view ${v.id}: dropped malformed colorScheme`);
+    }
+    // Batch 1b/2b per-view fields: malformed values are dropped to
+    // absent (global/inherited decides) and reported, never guessed.
+    if (v.planOptions !== undefined
+      && (typeof v.planOptions !== "object" || v.planOptions === null
+        || Array.isArray(v.planOptions))) {
+      delete v.planOptions;
+      issues.push(`view ${v.id}: dropped malformed planOptions`);
+    }
+    if (v.phase !== undefined
+      && (typeof v.phase !== "object" || v.phase === null
+        || typeof v.phase.phaseId !== "string" || !v.phase.phaseId
+        || !["show-all", "show-complete", "show-new", "show-previous",
+          "show-previous-and-new", "show-demo"].includes(v.phase.filter))) {
+      delete v.phase;
+      issues.push(`view ${v.id}: dropped malformed phase`);
+    }
+    if (v.orientation !== undefined
+      && v.orientation !== "project" && v.orientation !== "true") {
+      delete v.orientation;
+      issues.push(`view ${v.id}: dropped malformed orientation`);
+    }
+    if (v.hiddenGridBubbles !== undefined
+      && (!Array.isArray(v.hiddenGridBubbles)
+        || v.hiddenGridBubbles.some((k) => typeof k !== "string"))) {
+      delete v.hiddenGridBubbles;
+      issues.push(`view ${v.id}: dropped malformed hiddenGridBubbles`);
+    }
+    if (v.camera !== undefined) {
+      const c = v.camera as { pos?: unknown; target?: unknown; projection?: unknown };
+      const vec = (a: unknown): boolean => Array.isArray(a) && a.length === 3
+        && a.every((n) => typeof n === "number" && Number.isFinite(n));
+      if (!c || typeof c !== "object" || !vec(c.pos) || !vec(c.target)
+        || (c.projection !== "perspective" && c.projection !== "orthographic")) {
+        delete v.camera;
+        issues.push(`view ${v.id}: dropped malformed camera`);
+      }
     }
     if (v.legend !== undefined
       && (typeof v.legend !== "object" || v.legend === null

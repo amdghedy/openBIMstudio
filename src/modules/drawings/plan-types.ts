@@ -150,6 +150,11 @@ export interface PlanText {
   bubble?: boolean;
   /** Bubble radius in paper millimetres. Absent = the grid-bubble default. */
   bubbleRadiusMm?: number;
+  /** Grid head identity (Batch 2b): which grid end this bubble labels,
+   *  so a view's hiddenGridBubbles list can hide this bubble (not the
+   *  grid line) in that view only. Absent on non-grid texts. */
+  gridId?: string;
+  gridEnd?: "start" | "end";
 }
 
 /** A matchline as the plan carries it: a heavy dashed polyline with a label

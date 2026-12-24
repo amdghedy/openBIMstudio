@@ -139,7 +139,7 @@ export async function prepareSheetCadInput(
       borderStyle: style.borderStyle,
       isSchedule: vp.viewType === "schedule" || view.kind === "schedule"
         || view.kind === "legend",
-      missingText: empty ? emptyViewportText(vp.title || view.name) : null,
+      missingText: empty ? emptyViewportText(vp.title || view.name, view.kind) : null,
     });
   }
 

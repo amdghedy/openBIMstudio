@@ -116,9 +116,11 @@ const callout = (over = {}) => ({
   t("the annotation store persists markers and restores them", () => {
     const src = read("src/modules/views/annotation-store.ts");
     assert.ok(/callouts\?: SectionCallout\[\]/.test(src), "payload must carry markers");
-    assert.ok(/for \(const c of getCallouts\(v\.id\)\) callouts\.push\(c\)/.test(src), "serialize must include markers");
+    // Batch 2b item 8: serialize sweeps every record (allCallouts),
+    // incl. orphan-view markers the listViews() loop silently dropped.
+    assert.ok(/callouts: allCallouts\(\)/.test(src), "serialize must include markers");
     assert.ok(/for \(const c of data\.callouts \?\? \[\]\)/.test(src), "deserialize must read markers, tolerating old payloads");
-    assert.ok(/setCallouts\(v\.id, \[\]\)/.test(src), "deserialize must clear stale markers first");
+    assert.ok(/clearAllCanonicalAnnotations\(\)/.test(src), "deserialize must clear stale markers first (incl. orphans)");
     assert.ok(/setCallouts\(viewId, arr\)/.test(src), "deserialize must restore markers per view");
   });
 
@@ -155,7 +157,7 @@ const callout = (over = {}) => ({
     assert.ok(!/firstPlanViewId/.test(tools), "the tool must not rebind to the first plan in the store");
     assert.ok(/No active view/.test(tools), "an empty view id is refused honestly");
     const panel = read("src/features/plan-view-panel.ts");
-    assert.ok(/toolState\.click\(w\.x, w\.z, annoViewId\(\)/.test(panel), "the plan canvas forwards the plan on screen");
+    assert.ok(/toolState\.click\(w\.x, w\.z, annoSourceViewId\(\)/.test(panel), "the plan canvas forwards the annotation source (primary for a dependent, Batch 2b)");
   });
 
   t("the plan renderer draws markers (line, arrows, label)", () => {

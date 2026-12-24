@@ -2799,7 +2799,7 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         const primary = dependent.primaryViewId ? getView(dependent.primaryViewId) : null;
         toast(
           `Created dependent view "${dependent.name}" of "${primary?.name ?? "the active view"}" — shares its annotation and VG, own crop and scale. `
-          + "The plan workspace edits the primary plan; the dependent renders in the Views panel, on sheets and in PDF.",
+          + "Open it in the Plan Workspace from the Project Browser to edit it there (annotation is shared with the primary).",
           "success",
         );
       }, "Dependent view"), { title: "Create a dependent view of the active view (shared annotation and VG, own crop)" }),

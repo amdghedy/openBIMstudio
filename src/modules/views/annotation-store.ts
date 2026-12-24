@@ -4,11 +4,18 @@
 
 import type { Dimension, Tag, TextNote, SectionCallout, DetailCallout } from "./annotations";
 import {
-  getDimensions, getTags, getNotes, getCallouts,
+  getNotes,
   setDimensions, setTags, setNotes, setCallouts,
   removeDimension, removeTag,
-  allDetailCallouts, setDetailCallouts, clearAllDetailCallouts,
+  allDetailCallouts, setDetailCallouts,
+  allDimensions, allTags, allNotes, allCallouts,
+  clearAllCanonicalAnnotations,
 } from "./annotations";
+import {
+  collectAnnotationRegistry, migrateAnnotationCollections,
+  type AnnotationMigrationReport, type AnnotationRegistry,
+} from "./annotation-registry";
+import { planAnnotationSet } from "./plan-annotation-source";
 import { listViews } from "./store";
 import {
   allDetailItems, clearAllDetailItems, removeDetailItem, setDetailItems,
@@ -96,38 +103,114 @@ export function clearSelection(): void {
 }
 
 export function serializeAll(): SerializedAnnotations {
-  const dimensions: Dimension[] = [];
-  const tags: Tag[] = [];
-  const notes: TextNote[] = [];
-  const callouts: SectionCallout[] = [];
-  for (const v of listViews()) {
-    for (const d of getDimensions(v.id)) dimensions.push(d);
-    for (const t of getTags(v.id)) tags.push(t);
-    for (const n of getNotes(v.id)) notes.push(n);
-    for (const c of getCallouts(v.id)) callouts.push(c);
-  }
-  // Detail callouts / items sweep every record, not only those bound
-  // to a listed view: a callout whose parent was deleted (or an item
-  // whose view is mid-restore) is still project data and must not be
-  // dropped by a save.
-  return {
-    dimensions, tags, notes, callouts,
+  // Sweep EVERY record, not only those bound to a listed view
+  // (Batch 2b item 8): a dimension/tag/note/callout whose view was
+  // deleted (or is mid-restore) is still project data — iterating
+  // listViews() here silently dropped it on save, while detail
+  // callouts/items already swept all. No silent drops.
+  const out: SerializedAnnotations = {
+    dimensions: allDimensions(),
+    tags: allTags(),
+    notes: allNotes(),
+    callouts: allCallouts(),
     detailCallouts: allDetailCallouts(),
     detailItems: allDetailItems(),
     updatedAt: Date.now(),
   };
+  warnOnDivergence(out);
+  return out;
+}
+
+/**
+ * Divergence guard (Batch 2b item 8): the canonical registry over
+ * both populations (this store + the Plan Workspace provider), with
+ * counts and issues. After migration the only expected issues are
+ * unknown-view orphans (kept deliberately) and a section cut recorded
+ * in both stores (draws twice — reported, never auto-deleted: which
+ * copy the user meant is not ours to guess).
+ */
+export function annotationDivergenceReport(): AnnotationRegistry {
+  const plan = planAnnotationSet();
+  return collectAnnotationRegistry(
+    {
+      canonical: {
+        dimensions: allDimensions(), tags: allTags(), notes: allNotes(),
+        callouts: allCallouts(), detailCallouts: allDetailCallouts(),
+        detailItems: allDetailItems(),
+      },
+      plan: plan
+        ? { dims: plan.dims, tags: plan.tags, notes: plan.notes, callouts: plan.callouts }
+        : null,
+    },
+    { knownViewIds: new Set(listViews().map((v) => v.id)) },
+  );
+}
+
+let lastDivergenceSignature = "";
+function warnOnDivergence(canonical: SerializedAnnotations): void {
+  try {
+    const plan = planAnnotationSet();
+    if (!plan) return; // panel never loaded: nothing to diverge from
+    const { issues, counts } = collectAnnotationRegistry({
+      canonical,
+      plan: { dims: plan.dims, tags: plan.tags, notes: plan.notes, callouts: plan.callouts },
+    });
+    // unknown-view is not checked here (no view list cost on save)
+    // and duplicate-section-marker is a user-visible double draw:
+    // both belong in the report, neither blocks the save.
+    const signature = issues.map((i) => `${i.kind}:${i.detail}`).join("|");
+    if (signature && signature !== lastDivergenceSignature) {
+      console.warn(
+        `[annotation-registry] ${issues.length} divergence issue(s) across `
+        + `${counts.total} annotation record(s) `
+        + `(canonical ${counts.canonical}, plan-workspace ${counts.planWorkspace}):`,
+        issues.map((i) => i.detail),
+      );
+    }
+    lastDivergenceSignature = signature;
+  } catch { /* guard must never break a save */ }
+}
+
+/** Identity repairs from the last deserializeAll migration, if any. */
+let lastMigration: AnnotationMigrationReport | null = null;
+export function lastAnnotationMigrationReport(): AnnotationMigrationReport | null {
+  return lastMigration;
 }
 
 export function deserializeAll(data: SerializedAnnotations | null | undefined): void {
-  for (const v of listViews()) {
-    setDimensions(v.id, []);
-    setTags(v.id, []);
-    setNotes(v.id, []);
-    setCallouts(v.id, []);
-  }
-  clearAllDetailCallouts();
+  // Clear EVERY record incl. orphan-view ones: clearing only listed
+  // views leaked the previous project's orphans into this one.
+  clearAllCanonicalAnnotations();
   clearAllDetailItems();
+  lastMigration = null;
   if (!data) { emit(); return; }
+
+  // Lossless identity migration (Batch 2b item 8): legacy records
+  // without ids are adopted with deterministic stamps, duplicate ids
+  // rekeyed, counts in = counts out, every repair reported. The plan
+  // side migrates in projects.ts where its snapshot is loaded.
+  const migrated = migrateAnnotationCollections({ canonical: data });
+  lastMigration = migrated.report;
+  if (migrated.report.stamped || migrated.report.rekeyed
+    || migrated.report.issues.length) {
+    console.warn(
+      `[annotation-registry] canonical migration: `
+      + `${migrated.report.input.canonical} record(s) in, `
+      + `${migrated.report.output.canonical} out, `
+      + `${migrated.report.stamped} stamped, `
+      + `${migrated.report.rekeyed} rekeyed`,
+      migrated.report.issues,
+    );
+  }
+  data = {
+    dimensions: migrated.canonical.dimensions as Dimension[],
+    tags: migrated.canonical.tags as Tag[],
+    notes: migrated.canonical.notes as TextNote[],
+    callouts: migrated.canonical.callouts as SectionCallout[],
+    detailCallouts: migrated.canonical.detailCallouts as DetailCallout[],
+    detailItems: migrated.canonical.detailItems as DetailItem[],
+    updatedAt: data.updatedAt,
+  };
 
   const dims = new Map<string, Dimension[]>();
   const tags = new Map<string, Tag[]>();

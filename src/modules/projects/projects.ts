@@ -7,7 +7,7 @@
  *  If the doc has no offsets (fresh project, or pre-migration), the
  *  saved positioning mode is applied instead.
  */
-import { MODULE_STATE_CHANGED_EVENT } from "./module-state";
+import { MODULE_STATE_CHANGED_EVENT, PROJECT_DATA_MIGRATED_EVENT } from "./module-state";
 import { getNorthState, loadNorth, resetNorth } from "../north/north";
 import { ctx } from "../../core/context";
 import { services, register as registerService } from "../../core/services";
@@ -39,6 +39,9 @@ import { recordLastProjectId, clearLastProjectId, readLastProjectId as readLastP
 import { setReadOnlyBanner, showIntegrityRecoveryOffer } from "../../features/project-integrity-recovery";
 import { fmtDateTime } from "../../core/region";
 import { setProjectInfoContext } from "./project-info-context";
+import { units, applyProjectUnitFamily } from "../../core/units";
+import { resolveProjectUnits, unitFamilyOf } from "../../core/units-config";
+import { migrateAnnotationCollections } from "../views/annotation-registry";
 
 let current: ProjectDoc | null = null;
 let dirty = false;
@@ -58,6 +61,42 @@ let dirtyGeneration = 0;
 /** One writer at a time, with saves that arrive mid-write coalesced into a
  * follow-up write instead of being dropped (see save-queue.ts). */
 const saveQueue = createSaveQueue();
+
+/**
+ * Plan Workspace annotation identity migration (Batch 2b item 8):
+ * stamp missing ids deterministically and rekey duplicates before
+ * the records enter the panel / the project file, so per-view hiding
+ * and duplicate cloning key on a stable unique id. Lossless: counts
+ * in = counts out, every repair logged. The canonical side migrates
+ * in annotation-store.deserializeAll.
+ */
+function migratePlanAnnotationSnapshot(
+  dims: unknown,
+  anno: unknown,
+): { dims: unknown[]; anno: { tags: unknown[]; notes: unknown[]; callouts: unknown[] } } {
+  const a = (anno && typeof anno === "object" ? anno : {}) as Record<string, unknown>;
+  const migrated = migrateAnnotationCollections({
+    plan: {
+      dims: Array.isArray(dims) ? dims : [],
+      tags: Array.isArray(a.tags) ? a.tags : [],
+      notes: Array.isArray(a.notes) ? a.notes : [],
+      callouts: Array.isArray(a.callouts) ? a.callouts : [],
+    },
+  });
+  const r = migrated.report;
+  if (r.stamped || r.rekeyed || r.issues.length) {
+    console.warn(
+      `[annotation-registry] plan-workspace migration: `
+      + `${r.input.planWorkspace} record(s) in, ${r.output.planWorkspace} out, `
+      + `${r.stamped} stamped, ${r.rekeyed} rekeyed`,
+      r.issues,
+    );
+  }
+  return { dims: migrated.plan.dims, anno: {
+    tags: migrated.plan.tags, notes: migrated.plan.notes,
+    callouts: migrated.plan.callouts,
+  } };
+}
 /** Generation the last successful write stored. A save that was queued while
  * that write ran is only worth a second write when the document has moved
  * past it; the save-state listener re-enters saveProject on every write, and
@@ -66,6 +105,10 @@ let storedGeneration = -1;
 /** Guards open/create transitions: hydration must never mark the document
  * dirty (a half-restored doc must not be autosaved). */
 let transitioning = false;
+/** Project id a migration (PROJECT_DATA_MIGRATED_EVENT) wrote into
+ *  during hydration; consumed when the transition ends so autosave
+ *  persists the migrated state. */
+let pendingMigratedProjectId: string | null = null;
 export type SaveState =
   | { state: "idle" }
   | { state: "saving"; startedAt: number }
@@ -123,6 +166,27 @@ export function markDirty() {
   notify();
 }
 
+/**
+ * Apply a document's units to the display (Batch 1b) and record the
+ * resolved detailed config back onto the document. A valid detailed
+ * unitsConfig wins; a legacy document falls back to its coarse
+ * family (preserving a same-family display like metric-cm); a
+ * document with neither adopts the current display. Returns true
+ * when the document did not already carry exactly this config, so
+ * the caller can mark it dirty once hydration ends and autosave
+ * writes the migration — the documentationNeedsSave contract.
+ * The display is bound to the project: later unit changes write
+ * the document (setupProjects listener), never the localStorage
+ * no-project default.
+ */
+function applyProjectUnits(doc: ProjectDoc): boolean {
+  const resolved = resolveProjectUnits(doc, units.snapshotProjectUnits());
+  doc.unitsConfig = resolved.config;
+  doc.units = unitFamilyOf(resolved.config.config);
+  units.applyProjectUnitsConfig(resolved.config);
+  return resolved.needsSave;
+}
+
 export type ProjectMetaPatch = Partial<Pick<
   ProjectDoc,
   "name" | "projectNumber" | "client" | "phase" | "description" | "status" | "units" | "owner"
@@ -138,7 +202,14 @@ export function updateProjectMeta(patch: ProjectMetaPatch): void {
   if (patch.description !== undefined) current.description = String(patch.description).trim() || undefined;
   if (patch.owner !== undefined) current.owner = String(patch.owner).trim() || undefined;
   if (patch.status !== undefined) current.status = patch.status as ProjectStatus;
-  if (patch.units !== undefined) current.units = patch.units as ProjectUnits;
+  if (patch.units !== undefined) {
+    current.units = patch.units as ProjectUnits;
+    // The coarse choice drives the display at once (the Project Info
+    // dialog also calls applyProjectUnitFamily; the second call is a
+    // no-op). The units change listener records the detailed config
+    // on the document and marks it dirty.
+    applyProjectUnitFamily(current.units);
+  }
   // Titleblocks bind to Project Info (Batch 6 Wave 1): republish so sheet
   // surfaces re-render with the new identity immediately.
   setProjectInfoContext(current);
@@ -187,7 +258,14 @@ export async function restoreProjectRecoverySnapshot(snapshotId: number): Promis
   const result = await store.restoreProjectSnapshot(projectId, snapshotId);
   if (!result.restored) return { ...result, reopenRequired: false };
   const restored = await store.getProject(projectId);
-  if (restored) { current = restored; setProjectInfoContext(current); dirty = false; notify(); }
+  if (restored) {
+    current = restored;
+    setProjectInfoContext(current);
+    // The restored document's units are the project's units, even
+    // though the scene still needs the reopen this returns.
+    dirty = applyProjectUnits(current);
+    notify();
+  }
   return { ...result, reopenRequired: true };
 }
 
@@ -486,9 +564,19 @@ async function writeProject(silent: boolean) {
 
     try {
       const pd = (ctx.features as any).planDims?.serialize?.();
-      if (Array.isArray(pd)) current.planDimensions = pd;
       const pa = (ctx.features as any).planAnno?.serialize?.();
-      if (pa) current.planAnnotations = pa;
+      if (Array.isArray(pd) || pa) {
+        // Identity migration on the serialized copy: records placed
+        // since the last sheet render may still lack ids (the panel
+        // stamps lazily); deterministic stamps keep them stable
+        // across save/load instead of re-stamping randomly on open.
+        const migrated = migratePlanAnnotationSnapshot(
+          Array.isArray(pd) ? pd : current.planDimensions ?? [],
+          pa ?? current.planAnnotations ?? null,
+        );
+        current.planDimensions = migrated.dims;
+        current.planAnnotations = migrated.anno;
+      }
       const pr = (ctx.features as any).planRegions?.serialize?.();
       if (Array.isArray(pr)) current.planRegions2d = pr;
       else {
@@ -514,6 +602,13 @@ async function writeProject(silent: boolean) {
       syncProjectScopeToDoc?.();
     } catch { /* project scope not installed yet: nothing to pull */ }
 
+    // Detailed units (Batch 1b): the display is bound to this
+    // project, so its snapshot is the project's config. Written
+    // here as well as on every units change, so a config resolved
+    // at open/create (legacy migration) is in the first save even
+    // if no unit control was touched. The coarse label follows.
+    current.unitsConfig = units.snapshotProjectUnits();
+    current.units = unitFamilyOf(current.unitsConfig.config);
     current.updatedAt = Date.now();
     // Persist a snapshot, never the live document. Anything that mutates the
     // live doc while the save awaits (a store sync, a late import) would
@@ -703,6 +798,11 @@ export async function createProject(name: string, options: CreateProjectOptions 
       positioningMode: "origin-to-origin",
     } as ProjectDoc;
     detachedModels = 0;
+    // Units apply on create too (Batch 1b): the new project's coarse
+    // family drives the display (same-family display preserved, so a
+    // metric-cm region profile survives creating a metric project)
+    // and the resolved detailed config is in the first stored record.
+    applyProjectUnits(current);
     setIssues([]); setCostData(null);
     setGrids([]); setLevels([]);
     try {
@@ -828,6 +928,8 @@ export async function createProject(name: string, options: CreateProjectOptions 
     notify();
   } finally {
     transitioning = false;
+    if (pendingMigratedProjectId && current?.id === pendingMigratedProjectId) markDirty();
+    pendingMigratedProjectId = null;
     resumeHistory();
     setTimeout(() => loader?.finish?.(), 150);
   }
@@ -854,13 +956,18 @@ export async function adoptSceneAsProject(name = "Untitled project"): Promise<Pr
     createdAt: now,
     updatedAt: now,
     status: "active",
-    units: "metric",
+    // Adopting keeps the live display: the coarse family and the
+    // detailed config are whatever the session is showing, recorded
+    // on the new document instead of resetting it to metric.
+    units: unitFamilyOf(units.getConfig()),
+    unitsConfig: units.snapshotProjectUnits(),
     template: "blank",
     elements: [], models: [], issues: [], cost: undefined,
     grids: [], levels: [], appState: {},
     positioningMode: "origin-to-origin",
   } as ProjectDoc;
   detachedModels = 0;
+  units.setProjectBound(true);
   // Bind the live stores to this document BEFORE the save (see
   // bim-gaps/project-scope). The document is new, so project-scope has never
   // seen it; without the binding the record is written without bimStores and
@@ -1057,6 +1164,9 @@ export async function openProject(id: string) {
   // written back into the document; consumed in the finally below,
   // once markDirty is no longer suppressed by the transition.
   let documentationNeedsSave = false;
+  // Same contract for units: a legacy document's detailed config is
+  // resolved at open and written back by autosave (Batch 1b).
+  let unitsNeedsSave = false;
   try {
     // Persist the outgoing project before tearing down its scene.
     if (current && current.id !== id && dirty) await saveProject(true);
@@ -1118,6 +1228,12 @@ export async function openProject(id: string) {
     current = doc;
     setProjectInfoContext(current);
     dirty = false;
+    // The project's units drive the display from the start of
+    // hydration, so every panel rebuilt below reads in them. The
+    // change listener's dirty write is suppressed by the transition;
+    // unitsNeedsSave carries the migration to the finally below.
+    try { unitsNeedsSave = applyProjectUnits(doc); }
+    catch (e) { console.warn("[projects] units apply failed", e); }
     detachedModels = 0;
 
     stage("Reading stored blobs…", 0.12);
@@ -1272,12 +1388,18 @@ export async function openProject(id: string) {
       if (res.issues.length) console.warn("[projects] module state restore issues:", res.issues);
     } catch (e) { console.warn("[projects] module state restore failed", e); }
     try {
+      // Adopt legacy plan records losslessly (deterministic id
+      // stamps / duplicate rekeys, counts logged) before they enter
+      // the panel or the pending slot.
+      const migratedPlan = migratePlanAnnotationSnapshot(
+        doc.planDimensions ?? [], doc.planAnnotations ?? null,
+      );
       const pdApi = (ctx.features as any).planDims;
-      if (pdApi?.load) pdApi.load(doc.planDimensions ?? []);
-      else (ctx.features as any).pendingPlanDims = doc.planDimensions ?? [];
+      if (pdApi?.load) pdApi.load(migratedPlan.dims);
+      else (ctx.features as any).pendingPlanDims = migratedPlan.dims;
       const paApi = (ctx.features as any).planAnno;
-      if (paApi?.load) paApi.load(doc.planAnnotations ?? null);
-      else (ctx.features as any).pendingPlanAnno = doc.planAnnotations ?? null;
+      if (paApi?.load) paApi.load(migratedPlan.anno);
+      else (ctx.features as any).pendingPlanAnno = migratedPlan.anno;
       const prApi = (ctx.features as any).planRegions;
       if (prApi?.load) prApi.load((doc as any).planRegions2d ?? []);
       else {
@@ -1421,7 +1543,13 @@ export async function openProject(id: string) {
   } finally {
     transitioning = false;
     if (restoreWatchdog != null) { clearTimeout(restoreWatchdog); restoreWatchdog = null; }
-    if (documentationNeedsSave && current?.id === id) markDirty();
+    // Units/migration write-back is skipped in quarantine read-only:
+    // the damaged record must not be written, and the migration
+    // re-derives on the next open of a repaired copy.
+    if (current?.id === id && (documentationNeedsSave
+      || ((unitsNeedsSave || pendingMigratedProjectId === id)
+        && quarantineOpen?.projectId !== id))) markDirty();
+    if (pendingMigratedProjectId === id) pendingMigratedProjectId = null;
     resumeHistory();
     setTimeout(() => loader?.finish?.(), 180);
   }
@@ -1463,7 +1591,14 @@ export async function deleteProjectById(id: string) {
   if (readLastProjectIdSafe() === id) clearLastProjectId(); // never auto-reopen a deleted project
   // The store deletes the project document and all model blobs atomically.
   await store.deleteProjectRecord(id);
-  if (current?.id === id) { current = null; setProjectInfoContext(null); notify(); }
+  if (current?.id === id) {
+    current = null;
+    setProjectInfoContext(null);
+    // No project open: the display returns to the localStorage
+    // no-project default the project never overwrote.
+    units.setProjectBound(false);
+    notify();
+  }
 }
 
 /* ═════════════════════════════════════════════════════════════════════════
@@ -1511,6 +1646,8 @@ export function onModelImported(modelId: string, name: string, bytes: Uint8Array
    Setup
    ═════════════════════════════════════════════════════════════════════════ */
 let moduleStateListenerInstalled = false;
+let unitsListenerInstalled = false;
+let migrationListenerInstalled = false;
 
 export function setupProjects() {
   if (!workPlaneListenerInstalled) {
@@ -1522,6 +1659,36 @@ export function setupProjects() {
   if (!moduleStateListenerInstalled) {
     window.addEventListener(MODULE_STATE_CHANGED_EVENT, () => markDirty());
     moduleStateListenerInstalled = true;
+  }
+  if (!unitsListenerInstalled) {
+    unitsListenerInstalled = true;
+    // A units change while a project is open is project data
+    // (Batch 1b): record the detailed config + coarse family on the
+    // document and mark dirty for autosave. Suppressed during
+    // open/create hydration (applyProjectUnits already recorded the
+    // resolved config; marking dirty there would autosave a
+    // half-restored document) and in quarantine read-only, where
+    // the stored record must not be written. With no project open
+    // the change is the localStorage default's, handled in units.ts.
+    units.onChange(() => {
+      if (!current || transitioning) return;
+      if (quarantineOpen && quarantineOpen.projectId === current.id) return;
+      current.unitsConfig = units.snapshotProjectUnits();
+      current.units = unitFamilyOf(current.unitsConfig.config);
+      markDirty();
+    });
+  }
+  if (!migrationListenerInstalled) {
+    migrationListenerInstalled = true;
+    window.addEventListener(PROJECT_DATA_MIGRATED_EVENT, (ev) => {
+      const projectId = (ev as CustomEvent).detail?.projectId as string | undefined;
+      if (!projectId) return;
+      if (transitioning) {
+        pendingMigratedProjectId = projectId;
+      } else if (current?.id === projectId) {
+        markDirty();
+      }
+    });
   }
   const api = {
     getCurrentProject, isDirty, createProject, openProject,
