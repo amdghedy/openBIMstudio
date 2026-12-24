@@ -1097,25 +1097,20 @@ function circularRunMesh(
   // closed manifold solid and renders identically from outside.
   // A joined end is left open: the fitting closes that joint with its own face, and two
   // coplanar faces there read as a dark line across the connection. Free ends stay capped.
-  const openEnded = !(caps.start && caps.end);
-  const geo = new THREE.CylinderGeometry(r, r, len, 16, 1, openEnded);
+  // The side wall is always built open, and both end faces are added as their own meshes: the
+  // shell stays closed for the gate and the volume, and a face a fitting already closes is hidden
+  // in the drawing only (an invisible mesh is skipped at render, still seen by the validator).
+  const geo = new THREE.CylinderGeometry(r, r, len, 16, 1, true);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.copy(a).add(b).multiplyScalar(0.5);
   const dir = new THREE.Vector3().subVectors(b, a).normalize();
   mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-  if (openEnded) {
-    // The cylinder is built open at both ends; put the face back on the ends that need one.
-    if (caps.end) {
-      const cap = new THREE.Mesh(new THREE.CircleGeometry(r, 16), mat);
-      cap.position.y = len / 2; cap.rotation.x = -Math.PI / 2;
-      mesh.add(cap);
-    }
-    if (caps.start) {
-      const cap = new THREE.Mesh(new THREE.CircleGeometry(r, 16), mat);
-      cap.position.y = -len / 2; cap.rotation.x = Math.PI / 2;
-      mesh.add(cap);
-    }
-  }
+  const endCap = new THREE.Mesh(new THREE.CircleGeometry(r, 16), mat);
+  endCap.position.y = len / 2; endCap.rotation.x = -Math.PI / 2; endCap.visible = caps.end;
+  mesh.add(endCap);
+  const startCap = new THREE.Mesh(new THREE.CircleGeometry(r, 16), mat);
+  startCap.position.y = -len / 2; startCap.rotation.x = Math.PI / 2; startCap.visible = caps.start;
+  mesh.add(startCap);
   return mesh;
 }
 
@@ -2889,12 +2884,29 @@ function createMeshBase(el: AuthoredElement): THREE.Object3D | null {
           Math.atan2(bz - az, bx - ax), drawLen,
           p.thickness / 2, p.height / 2, p.thickness / 2, p.height / 2,
         );
-        const loft = loftRingsToMesh(rings, { capStart: !j.start, capEnd: !j.end });
+        const loft = loftRingsToMesh(rings);
         const geo = new THREE.BufferGeometry();
         geo.setAttribute("position", new THREE.Float32BufferAttribute(loft.positions, 3));
         geo.setIndex(loft.indices);
         geo.computeVertexNormals();
-        mesh = new THREE.Mesh(geo, mat);
+        // The shell keeps every face, so the validity gate and the volume still see a closed
+        // solid. Only the drawing skips the end face a fitting already closes: the hidden
+        // material draws nothing, and two coplanar faces are what read as a dark line.
+        const hiddenMat = new THREE.MeshBasicMaterial({ visible: false });
+        const groups: Array<{ start: number; count: number; mat: number }> = [];
+        const pushGroup = (range: [number, number] | undefined, hidden: boolean) => {
+          if (!range) return;
+          groups.push({ start: range[0], count: range[1], mat: hidden ? 1 : 0 });
+        };
+        const total = loft.indices.length;
+        // Side walls first, then whichever caps the loft appended.
+        const firstCapStart = loft.capRanges.start?.[0] ?? loft.capRanges.end?.[0] ?? total;
+        groups.push({ start: 0, count: firstCapStart, mat: 0 });
+        pushGroup(loft.capRanges.start, j.start);
+        pushGroup(loft.capRanges.end, j.end);
+        groups.sort((a, b) => a.start - b.start);
+        for (const g of groups) geo.addGroup(g.start, g.count, g.mat);
+        mesh = new THREE.Mesh(geo, [mat, hiddenMat]);
       } else {
         mesh = new THREE.Mesh(new THREE.BoxGeometry(drawLen, p.height, p.thickness), mat);
         mesh.position.set((ax + bx) / 2, runElev + p.height / 2, (az + bz) / 2);
@@ -3442,10 +3454,14 @@ function applySelection() {
   for (const child of group.children) {
     child.traverse((m: any) => {
       if (!m.isMesh) return;
-      const mat = m.material as THREE.MeshLambertMaterial;
-      if (!mat?.color) return;
+      // A run whose joined end face is hidden carries two materials; recolour every one that has
+      // a colour, so a joined run still highlights when it is selected.
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      const painted = mats.filter((x) => (x as THREE.MeshLambertMaterial)?.color);
+      if (!painted.length) return;
       const id = m.userData.elementId;
-      mat.color.set(id && selectedIds.has(id) ? "#2563eb" : m.userData.baseColor ?? "#cccccc");
+      const target = id && selectedIds.has(id) ? "#2563eb" : m.userData.baseColor ?? "#cccccc";
+      for (const mm of painted) (mm as THREE.MeshLambertMaterial).color.set(target);
     });
   }
   refreshEditor();
