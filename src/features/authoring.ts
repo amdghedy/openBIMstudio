@@ -20,7 +20,7 @@ import { endpointForLength, rotateTransformAboutPivot, normalizeDeg, twinElevati
 import { escapeHtml } from "../core/html-escape";
 import { fittingArmLength } from "../modules/mep/fitting-outline";
 import { addTubeEndCaps } from "../modules/mep/tube-caps";
-import { joinedRunEnds } from "../modules/mep/joint-ends";
+import { joinedRunEnds, JOINT_INSET } from "../modules/mep/joint-ends";
 import { loftRingsToMesh, transitionRings } from "../modules/mep/rect-loft";
 import { mitreEndFaces, type JoinPeer } from "../modules/geometry/linear-join";
 import { AuthoredWorldBoxCache } from "../modules/geometry/authored-box-cache";
@@ -1079,19 +1079,10 @@ export function autoJoinWallToNeighbors(wallId: string): void {
 // ═══════════════════════════════════════════════════════════════════════════
 
 /** Circular pipe/conduit run: true cylinder along the segment (not a box). */
-/** A face that exists for the solid but must not be drawn: a joined end face, which the fitting
- *  already covers. It draws nothing, writes no depth (so it cannot punch a hole or fight with what
- *  is behind it at grazing angles) and casts no shadow. The triangles stay in the geometry, so the
- *  validity gate, the volume and the exporters still see a closed solid. */
-function hiddenFaceMaterial(): THREE.Material {
-  return new THREE.MeshBasicMaterial({ visible: false, depthWrite: false, depthTest: false });
-}
-
 function circularRunMesh(
   ax: number, az: number, bx: number, bz: number,
   elev: number, endElev: number | undefined,
   diameter: number, mat: THREE.Material,
-  caps: { start: boolean; end: boolean } = { start: true, end: true },
 ): THREE.Mesh {
   const r = Math.max(Number(diameter) / 2, 0.005);
   const y0 = elev;
@@ -1103,27 +1094,11 @@ function circularRunMesh(
   // had no end caps, so the K1 validity gate recorded a non-manifold-edge
   // warning on every pipe/conduit commit. A capped CylinderGeometry is a
   // closed manifold solid and renders identically from outside.
-  // A joined end is left open: the fitting closes that joint with its own face, and two
-  // coplanar faces there read as a dark line across the connection. Free ends stay capped.
-  // The side wall is always built open, and both end faces are added as their own meshes: the
-  // shell stays closed for the gate and the volume, and a face a fitting already closes is hidden
-  // in the drawing only (an invisible mesh is skipped at render, still seen by the validator).
-  const geo = new THREE.CylinderGeometry(r, r, len, 16, 1, true);
+  const geo = new THREE.CylinderGeometry(r, r, len, 16, 1, false);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.copy(a).add(b).multiplyScalar(0.5);
   const dir = new THREE.Vector3().subVectors(b, a).normalize();
   mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-  // The child mesh stays visible and carries an invisible material, rather than being hidden with
-  // mesh.visible = false: the glTF exporter skips invisible objects, which would leave the run open
-  // in a file he sends to someone. An invisible material keeps the face in the exported geometry.
-  const endCap = new THREE.Mesh(new THREE.CircleGeometry(r, 16), caps.end ? mat : hiddenFaceMaterial());
-  endCap.position.y = len / 2; endCap.rotation.x = -Math.PI / 2;
-  endCap.castShadow = false; endCap.receiveShadow = false;
-  mesh.add(endCap);
-  const startCap = new THREE.Mesh(new THREE.CircleGeometry(r, 16), caps.start ? mat : hiddenFaceMaterial());
-  startCap.position.y = -len / 2; startCap.rotation.x = Math.PI / 2;
-  startCap.castShadow = false; startCap.receiveShadow = false;
-  mesh.add(startCap);
   return mesh;
 }
 
@@ -1331,7 +1306,6 @@ function buildFitting(el: AuthoredElement): THREE.Object3D | null {
       }
       mesh.position.set(cx + ax * armLen * 0.45, yCenter, cz + az * armLen * 0.45);
       mesh.userData.elementId = el.id;
-  mesh.traverse((o) => { o.userData.elementId = el.id; });
       g.add(mesh);
     };
 
@@ -2855,15 +2829,28 @@ function createMeshBase(el: AuthoredElement): THREE.Object3D | null {
   if (p.start && p.end) {
     let [ax, az] = p.start;
     let [bx, bz] = p.end;
-    const runElev = p.elevation;
-    const runEndElev = p.endElevation;
+    let runElev = p.elevation;
+    let runEndElev = p.endElevation;
     const len = Math.hypot(bx - ax, bz - az);
-    const drawLen = len;
-    // A run end the joint healer joined to a fitting is drawn without its end face: the fitting
-    // has its own face on that same plane, and two coplanar faces there read as a dark line across
-    // the connection. The side walls stay flush to the plane, so there is no gap - only one face.
-    // A free end keeps its cap: an open run would read as hollow.
-    const j = MEP_LINEAR_TYPES.has(el.type) ? joinedRunEnds(el.id) : { start: false, end: false };
+    // A run joined to a fitting is drawn a hair short at that end. The joint healer trims the run
+    // to the elbow's tangent point, so the run's end face would sit exactly on the fitting's own
+    // end face; two coincident faces shaded edge-on are what read as a dark slash across the joint.
+    // Only the drawn mesh moves - the stored endpoints, and with them the run length the user sees,
+    // are untouched.
+    if (MEP_LINEAR_TYPES.has(el.type) && len >= 0.05) {
+      const j = joinedRunEnds(el.id);
+      if (j.start || j.end) {
+        const y0 = runElev;
+        const y1 = runEndElev != null && Number.isFinite(runEndElev) ? runEndElev : runElev;
+        const dy = y1 - y0;
+        const L3 = Math.hypot(len, dy) || 1;
+        const ux = (bx - ax) / L3, uz = (bz - az) / L3, uy = dy / L3;
+        const inset = Math.min(JOINT_INSET, L3 / 3);
+        if (j.start) { ax += ux * inset; az += uz * inset; runElev = y0 + uy * inset; }
+        if (j.end) { bx -= ux * inset; bz -= uz * inset; if (runEndElev != null) runEndElev = y1 - uy * inset; }
+      }
+    }
+    const drawLen = Math.hypot(bx - ax, bz - az);
     if (
       len < 0.05 &&
       ["wall", "duct", "pipe", "cable-tray", "conduit", "beam", "strip", "mline"].includes(el.type)
@@ -2876,7 +2863,7 @@ function createMeshBase(el: AuthoredElement): THREE.Object3D | null {
     } else if ((el.type === "pipe" || el.type === "conduit") && len >= 0.05) {
       // Circular cross-section: diameter is thickness (kept equal to height in options).
       const dia = Math.max(Number(p.thickness) || Number(p.height) || 0.1, 0.01);
-      mesh = circularRunMesh(ax, az, bx, bz, runElev, runEndElev, dia, mat, { start: !j.start, end: !j.end });
+      mesh = circularRunMesh(ax, az, bx, bz, runElev, runEndElev, dia, mat);
     } else if (
       ["wall", "duct", "cable-tray", "strip", "beam"].includes(el.type) &&
       len >= 0.05
@@ -2889,37 +2876,6 @@ function createMeshBase(el: AuthoredElement): THREE.Object3D | null {
         mesh.position.set((ax + bx) / 2, run.midElevation + p.height / 2, (az + bz) / 2);
         mesh.rotation.order = "YZX";
         mesh.rotation.set(0, Math.atan2(-(bz - az), bx - ax), run.pitch);
-      } else if (j.start || j.end) {
-        // Same box, but built from two rings so either end can be left open where a fitting
-        // closes it. The stored geometry is untouched; this is the drawn body only.
-        const rings = transitionRings(
-          (ax + bx) / 2, runElev + p.height / 2, (az + bz) / 2,
-          Math.atan2(bz - az, bx - ax), drawLen,
-          p.thickness / 2, p.height / 2, p.thickness / 2, p.height / 2,
-        );
-        const loft = loftRingsToMesh(rings);
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute("position", new THREE.Float32BufferAttribute(loft.positions, 3));
-        geo.setIndex(loft.indices);
-        geo.computeVertexNormals();
-        // The shell keeps every face, so the validity gate and the volume still see a closed
-        // solid. Only the drawing skips the end face a fitting already closes: the hidden
-        // material draws nothing, and two coplanar faces are what read as a dark line.
-        const hiddenMat = hiddenFaceMaterial();
-        const groups: Array<{ start: number; count: number; mat: number }> = [];
-        const pushGroup = (range: [number, number] | undefined, hidden: boolean) => {
-          if (!range) return;
-          groups.push({ start: range[0], count: range[1], mat: hidden ? 1 : 0 });
-        };
-        const total = loft.indices.length;
-        // Side walls first, then whichever caps the loft appended.
-        const firstCapStart = loft.capRanges.start?.[0] ?? loft.capRanges.end?.[0] ?? total;
-        groups.push({ start: 0, count: firstCapStart, mat: 0 });
-        pushGroup(loft.capRanges.start, j.start);
-        pushGroup(loft.capRanges.end, j.end);
-        groups.sort((a, b) => a.start - b.start);
-        for (const g of groups) geo.addGroup(g.start, g.count, g.mat);
-        mesh = new THREE.Mesh(geo, [mat, hiddenMat]);
       } else {
         mesh = new THREE.Mesh(new THREE.BoxGeometry(drawLen, p.height, p.thickness), mat);
         mesh.position.set((ax + bx) / 2, runElev + p.height / 2, (az + bz) / 2);
@@ -3467,14 +3423,10 @@ function applySelection() {
   for (const child of group.children) {
     child.traverse((m: any) => {
       if (!m.isMesh) return;
-      // A run whose joined end face is hidden carries two materials; recolour every one that has
-      // a colour, so a joined run still highlights when it is selected.
-      const mats: THREE.Material[] = Array.isArray(m.material) ? m.material : [m.material];
-      const painted = mats.filter((x: THREE.Material) => (x as THREE.MeshLambertMaterial)?.color);
-      if (!painted.length) return;
+      const mat = m.material as THREE.MeshLambertMaterial;
+      if (!mat?.color) return;
       const id = m.userData.elementId;
-      const target = id && selectedIds.has(id) ? "#2563eb" : m.userData.baseColor ?? "#cccccc";
-      for (const mm of painted) (mm as THREE.MeshLambertMaterial).color.set(target);
+      mat.color.set(id && selectedIds.has(id) ? "#2563eb" : m.userData.baseColor ?? "#cccccc");
     });
   }
   refreshEditor();
