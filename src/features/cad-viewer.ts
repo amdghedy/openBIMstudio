@@ -17460,9 +17460,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       return;
     }
     if (cmd === "QSELECT" || cmd === "QSI") {
+      let what = (parts[1] ?? "").toUpperCase();
+      let val = parts.slice(2).join(" ").trim();
       // A18: bare QSELECT opens the dialog (type + property + operator +
       // include / exclude / append); the command-line form filters.
-      if (!(parts[1] ?? "").trim()) {
+      if (!what) {
         openQSelectDialog();
         return;
       }
@@ -17471,11 +17473,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         logCmd("QSELECT: use ALL · TYPE <entity> · LAYER <name> · COLOR <ACI|#RRGGBB|BYLAYER> · LINETYPE <name|BYLAYER> · LINEWEIGHT <mm|BYLAYER> · TEXT <contains>.");
         return;
       }
-      const what = qs.keyword;
-      const val = qs.value;
       // "ALL TYPE x" is a filter, not a select-all: ALL on its own takes the
       // whole drawing, so a keyword after it can only mean the filter.
-      if (qs.rewritten) logCmd(`QSELECT: reading "ALL ${what} ${val}" as ${what} ${val} — ALL on its own selects everything.`);
+      if (qs.rewritten) logCmd(`QSELECT: reading "ALL ${qs.keyword} ${qs.value}" as ${qs.keyword} ${qs.value} — ALL on its own selects everything.`);
+      what = qs.keyword;
+      val = qs.value;
       const all = ents.map((_, i) => i).filter((i) => visible(ents[i]));
       const colorKey = (e: DxfEntity): string => e.rgb != null
         ? `rgb:${(e.rgb & 0xffffff).toString(16).padStart(6, "0")}`
