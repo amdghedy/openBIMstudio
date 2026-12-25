@@ -525,6 +525,7 @@
     "test:plan-modify-r5": "node tests/plan-modify-r5.test.cjs",
     "test:revit-g3-tab-cycle": "node tests/revit-g3-tab-cycle.test.cjs",
     "test:cad-dwg-roundtrip": "node tests/cad-dwg-roundtrip.test.cjs",
+    "test:dib-to-canvas": "node tests/dib-to-canvas.test.cjs",
     "test:dwg-image-reference": "node tests/dwg-image-reference.test.cjs",
     "test:render-parity-images": "node tests/render-parity-images.test.cjs",
     "test:cad-layout-save": "node tests/cad-layout-save.test.cjs",

@@ -496,7 +496,12 @@ function pullEmbeddedPictures(inst: AcadInstance): { pictures: Map<string, Embed
       // Copy: wasm memory moves when it grows, so the view cannot outlive this.
       const bytes = new Uint8Array(len - 1);
       bytes.set(new Uint8Array(ex.memory.buffer, res + 5, len - 1));
-      out.set(m.handle.toLowerCase(), { kind: "wmf", bytes });
+      // Keep the frame's own kind. Every embedded picture used to be labelled
+      // "wmf", so an EMF or a bare raster went to the metafile decoder, failed,
+      // and left the frame blank; the kind decides which decoder runs and what
+      // the frame says when none of them can read it.
+      const kind = m.kind === "emf" || m.kind === "raster" || m.kind === "dib" ? m.kind : "wmf";
+      out.set(m.handle.toLowerCase(), { kind, bytes });
     }
     if (!out.size && !pick.skipped.length) return null;
     return { pictures: out, skipped: pick.skipped.map((m) => m.handle.toLowerCase()) };
