@@ -211,7 +211,7 @@ import * as Dyn9 from "../modules/cad-viewer/cad-dynblock-a9";
 import * as Vp8 from "../modules/cad-viewer/cad-viewport-a8";
 import * as TraceBand from "../modules/cad-viewer/trace-band";
 import { fmtTime, fmtNumber } from "../core/region";
-import { strokeFontFor, strokeLineLayout, CAP_UNITS, type StrokeFont } from "../modules/drawings/stroke-font";
+import { strokeFontFor, strokeLineLayout, strokeLineWidthPx, CAP_UNITS, type StrokeFont } from "../modules/drawings/stroke-font";
 
 type Tool =
   | "pan"
@@ -3925,13 +3925,39 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
               };
               const runFont = (r: (typeof line)[number], size: number) =>
                 M.textFontCss(r.bold != null || r.italic != null ? { ...e, bold: r.bold, italic: r.italic } : e, size);
+              // Which face draws this run: the entity's SHX stroke face when it has
+              // one (a note that names no font still draws in CAD's default face).
+              const runStroke = (r: (typeof line)[number], size: number) => {
+                if (size < 5) return undefined;
+                const named = typeof e.font === "string" && e.font.trim() !== "";
+                return named ? strokeFontFor(e.font) : strokeFontFor("txt");
+              };
+              // A run's advance has to come from the face that draws it. A run
+              // stroked in the SHX face is wider than the browser's measurement of
+              // the same characters, so measuring in the browser font started every
+              // run inside the one before it and swallowed the word spaces: a
+              // coloured "AB CD EF" drew as "ABCDEF", while the same note without a
+              // colour code (drawn as one stroke line) kept its spaces.
               const runWidth = (r: (typeof line)[number]): number => {
                 const size = runPx(r);
+                if (r.stack) {
+                  c.font = runFont(r, size);
+                  const w = Math.max(c.measureText(r.stack.num).width, c.measureText(r.stack.den).width) * 0.7;
+                  return w * (r.widthFactor ?? 1);
+                }
+                const shx = runStroke(r, size);
+                if (shx) {
+                  const wpx = strokeLineWidthPx(shx, r.text, size, (ch) => {
+                    c.save();
+                    c.font = runFont(r, size * STROKE_TEXT_SCALE);
+                    const w = c.measureText(ch).width;
+                    c.restore();
+                    return w / (size / CAP_UNITS);
+                  });
+                  if (wpx > 0) return wpx * (r.widthFactor ?? 1);
+                }
                 c.font = runFont(r, size);
-                const w = r.stack
-                  ? Math.max(c.measureText(r.stack.num).width, c.measureText(r.stack.den).width) * 0.7
-                  : c.measureText(r.text).width;
-                return w * (r.widthFactor ?? 1);
+                return c.measureText(r.text).width * (r.widthFactor ?? 1);
               };
               const widths = line.map(runWidth);
               const total = widths.reduce((a, b) => a + b, 0);
@@ -3965,8 +3991,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
                   // font, which is a different typeface and a different weight
                   // from what the drawing asks for. The stroke font is chosen by
                   // the entity's style font, so every run of it can use it.
-                  const namedFont = typeof e.font === "string" && e.font.trim() !== "";
-                  const shx = size >= 5 ? (namedFont ? strokeFontFor(e.font) : strokeFontFor("txt")) : undefined;
+                  const shx = runStroke(r, size);
                   if (!shx || !drawStrokeLine(c, shx, r.text, size, "left", 0, (s2) => runFont(r, s2))) c.fillText(r.text, 0, 0);
                 }
                 // %%u / %%o: AutoCAD's underline and overline run under and over

@@ -178,6 +178,11 @@ export function strokeLineLayout(f: StrokeFont, text: string, advanceOf?: (ch: s
   return out;
 }
 
+/** On-screen width in pixels of a line the stroke face draws: the same per-glyph layout drawStrokeLine uses. */
+export function strokeLineWidthPx(f: StrokeFont, text: string, px: number, advanceOf?: (ch: string) => number): number {
+  return (strokeLineLayout(f, text, advanceOf).width * px) / CAP_UNITS;
+}
+
 /** Width of a line in glyph units, or null when any character has no stroke glyph (caller keeps the normal font). */
 export function strokeLineWidth(f: StrokeFont, text: string): number | null {
   let w = 0;
