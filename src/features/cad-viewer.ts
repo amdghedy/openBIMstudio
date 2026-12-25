@@ -211,7 +211,7 @@ import * as Dyn9 from "../modules/cad-viewer/cad-dynblock-a9";
 import * as Vp8 from "../modules/cad-viewer/cad-viewport-a8";
 import * as TraceBand from "../modules/cad-viewer/trace-band";
 import { fmtTime, fmtNumber } from "../core/region";
-import { strokeFontFor, strokeLinePolylines, strokeLineWidth, CAP_UNITS, type StrokeFont } from "../modules/drawings/stroke-font";
+import { strokeFontFor, strokeLineLayout, CAP_UNITS, type StrokeFont } from "../modules/drawings/stroke-font";
 
 type Tool =
   | "pan"
@@ -3381,34 +3381,64 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   // Pattern-line budget for one render, shared by every hatch (#893).
   let hatchLineBudget = 0;
   const strokePaths = new Map<string, Path2D>();
-  function drawStrokeLine(c: CanvasRenderingContext2D, font: StrokeFont, text: string, px: number, align: string, y: number): boolean {
+  /**
+   * Size the browser face at which a fallback character's cap height matches the
+   * stroke face's: the stroke caps are exactly `px` tall, a sans cap is ~0.72 em.
+   */
+  const STROKE_TEXT_SCALE = 1.38;
+  function drawStrokeLine(
+    c: CanvasRenderingContext2D, font: StrokeFont, text: string, px: number, align: string, y: number,
+    cssFont?: (size: number) => string,
+  ): boolean {
     if (strokeBudget <= 0 || !text) return false;
-    const w = strokeLineWidth(font, text);
-    if (w == null) return false;
-    strokeBudget -= text.length;
-    const key = font.id + "|" + text;
-    let path = strokePaths.get(key);
-    if (!path) {
-      const polys = strokeLinePolylines(font, text);
-      if (!polys) return false;
-      path = new Path2D();
-      for (const pl of polys) {
-        pl.forEach(([gx, gy], i) => (i ? path!.lineTo(gx, gy) : path!.moveTo(gx, gy)));
-        if (pl.length === 1) path.lineTo(pl[0][0] + 0.01, pl[0][1]);
-      }
-      if (strokePaths.size > 4000) strokePaths.clear();
-      strokePaths.set(key, path);
-    }
     const sc = px / CAP_UNITS;
-    c.save();
-    c.translate(align === "center" ? (-w * sc) / 2 : align === "right" ? -w * sc : 0, y);
-    c.scale(sc, sc);
-    c.strokeStyle = c.fillStyle;
-    c.lineWidth = 1.1 / sc;
-    c.lineCap = "round";
-    c.lineJoin = "round";
-    c.stroke(path);
-    c.restore();
+    // A line is laid out glyph by glyph rather than all-or-nothing: one character
+    // the stroke face has no shape for (Ø in a diameter note, an Arabic word) used
+    // to flip the whole note to a browser font, which is a different typeface and
+    // a different weight from every other note on the drawing. The strokes still
+    // draw as strokes; only those characters are filled, at their own position on
+    // the same baseline, with the entity's own face.
+    const layout = strokeLineLayout(font, text, cssFont ? (ch: string) => {
+      c.save();
+      c.font = cssFont(px * STROKE_TEXT_SCALE);
+      const wpx = c.measureText(ch).width;
+      c.restore();
+      return wpx / sc;
+    } : undefined);
+    if (!(layout.width > 0)) return false;
+    const w = layout.width;
+    strokeBudget -= text.length;
+    const tx = align === "center" ? (-w * sc) / 2 : align === "right" ? -w * sc : 0;
+    if (layout.polylines.length) {
+      const key = font.id + "|" + text;
+      let path = strokePaths.get(key);
+      if (!path) {
+        path = new Path2D();
+        for (const pl of layout.polylines) {
+          pl.forEach(([gx, gy], i) => (i ? path!.lineTo(gx, gy) : path!.moveTo(gx, gy)));
+          if (pl.length === 1) path.lineTo(pl[0][0] + 0.01, pl[0][1]);
+        }
+        if (strokePaths.size > 4000) strokePaths.clear();
+        strokePaths.set(key, path);
+      }
+      c.save();
+      c.translate(tx, y);
+      c.scale(sc, sc);
+      c.strokeStyle = c.fillStyle;
+      c.lineWidth = 1.1 / sc;
+      c.lineCap = "round";
+      c.lineJoin = "round";
+      c.stroke(path);
+      c.restore();
+    }
+    if (layout.missing.length && cssFont) {
+      c.save();
+      c.font = cssFont(px * STROKE_TEXT_SCALE);
+      c.textAlign = "left";
+      c.textBaseline = "alphabetic";
+      for (const m of layout.missing) c.fillText(m.ch, tx + m.x * sc, y);
+      c.restore();
+    }
     return true;
   }
 
@@ -3872,7 +3902,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
             const shx = px >= 5 ? (named ? strokeFontFor(e.font) : strokeFontFor("txt")) : undefined;
             for (let li = 0; li < lines.length; li++) {
               const lineText = lines[li].map((r) => r.text).join("");
-              if (shx && drawStrokeLine(c, shx, lineText, Math.min(px, 600), e.align ?? "left", -bl[li] * ts)) continue;
+              if (shx && drawStrokeLine(c, shx, lineText, Math.min(px, 600), e.align ?? "left", -bl[li] * ts, (size) => M.textFontCss(e, size))) continue;
               c.fillText(lineText, 0, -bl[li] * ts);
             }
           } else {
@@ -3937,7 +3967,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
                   // the entity's style font, so every run of it can use it.
                   const namedFont = typeof e.font === "string" && e.font.trim() !== "";
                   const shx = size >= 5 ? (namedFont ? strokeFontFor(e.font) : strokeFontFor("txt")) : undefined;
-                  if (!shx || !drawStrokeLine(c, shx, r.text, size, "left", 0)) c.fillText(r.text, 0, 0);
+                  if (!shx || !drawStrokeLine(c, shx, r.text, size, "left", 0, (s2) => runFont(r, s2))) c.fillText(r.text, 0, 0);
                 }
                 // %%u / %%o: AutoCAD's underline and overline run under and over
                 // the glyphs they cover, so they are stroked per run at the run's
