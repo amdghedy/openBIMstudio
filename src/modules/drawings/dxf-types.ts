@@ -64,8 +64,17 @@ interface DxfEntityBase {
    * In-memory grouping metadata — never written to DXF/DWG output. Dimensions
    * tag their constituent LINE/TEXT entities with a shared dimId + role so the
    * dimension can be restyled (DIMSTYLE) and re-measured associatively.
+   *
+   * mleaderId does the same for a MULTILEADER, which both readers explode into
+   * leader line(s), an arrowhead and TEXT: the shared id keeps the pieces one
+   * selectable object (see compound-objects.ts).
    */
-  meta?: { dimId?: string; role?: "ext" | "dimline" | "arrow" | "text"; hyperlink?: string };
+  meta?: {
+    dimId?: string;
+    role?: "ext" | "dimline" | "arrow" | "text" | "leader";
+    mleaderId?: string;
+    hyperlink?: string;
+  };
 }
 
 /** Hatch data carried on a closed polyline (`points` is the outer loop). */

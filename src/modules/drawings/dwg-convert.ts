@@ -399,11 +399,17 @@ function convertList(list: Any[], cx: Ctx, depth: number, insertLayer: string | 
         }
 
         case "MLEADER": case "MULTILEADER": {
+          // One callout, several entities: the leader line(s) and the note are
+          // tagged with a shared meta.mleaderId so the pieces stay one
+          // selectable object (QSELECT TYPE MULTILEADER, one pick = the whole
+          // callout). Nothing about the tag is written back to a file.
+          const mlId = `ml-${String(pick(e, ["handle", "handleHex"]) ?? `sp${depth}-${outStart}`)}`;
+          const mlMeta = (role: "leader" | "text") => ({ meta: { mleaderId: mlId, role } });
           let any = false;
           const lines: Any[] = pick(e, ["leaderLines", "leaders", "leaderLineArray"]) ?? [];
           for (const ln of lines) {
             const pts: DxfPoint[] = (pick(ln, ["vertices", "points", "lineVertices"]) ?? []).map(toPt);
-            if (pts.length >= 2) { out.push({ ...c, type: "LWPOLYLINE", points: pts, closed: false }); any = true; }
+            if (pts.length >= 2) { out.push({ ...c, type: "LWPOLYLINE", points: pts, closed: false, ...mlMeta("leader") }); any = true; }
           }
           // The callout's note arrives as MTEXT markup, so it keeps its own face:
           // family, weight, slant, width factor and inline runs, the same fields
@@ -418,6 +424,7 @@ function convertList(list: Any[], cx: Ctx, depth: number, insertLayer: string | 
               height: toNum(pick(e, ["textHeight", "height"]), 2.5), value: txt,
               ...mtextFace(mlRaw),
               ...mtextExtras(mlRaw, pick(e, ["textWidth", "width"]), undefined),
+              ...mlMeta("text"),
             });
             any = true;
           }

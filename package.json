@@ -383,6 +383,7 @@
     "test:acad-mleader-leader-path": "node tests/acad-mleader-leader-path.test.cjs",
     "test:acad-mleader-flattened-note": "node tests/acad-mleader-flattened-note.test.cjs",
     "test:dwg-mleader-face": "node tests/dwg-mleader-face.test.cjs",
+    "test:mleader-selectable-object": "node tests/mleader-selectable-object.test.cjs",
     "test:acad-engine-memory-release": "node tests/acad-engine-memory-release.test.cjs",
     "test:acad-viewport-freeze": "node tests/acad-viewport-freeze.test.cjs",
     "test:acad-layout-names": "node tests/acad-layout-names.test.cjs",
