@@ -180,6 +180,7 @@ import { LINEWEIGHTS_MM, formatLineweight, lineweightLabel, nearestLineweight } 
 import { readDwgPreview, type DwgPreviewImage } from "../modules/drawings/dwg-preview";
 import { decodedPictureFor, embeddedFrameState, embeddedPictureFor, releaseEmbeddedPictures, rememberDecodedPicture, rememberUndecodable } from "../modules/drawings/embedded-pictures";
 import { wmfBitmapToCanvas } from "../modules/drawings/wmf/wmf-to-canvas";
+import { dibToCanvas } from "../modules/drawings/dib-to-canvas";
 import {
   grayscaleChannel,
   loadPlotStyleFile,
@@ -3705,7 +3706,15 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           const entry = embeddedPictureFor(digest, e.handle);
           let bitmap = digest ? (decodedPictureFor(digest, e.handle) as { canvas: HTMLCanvasElement } | undefined) : undefined;
           if (!bitmap && entry && digest) {
-            const made = wmfBitmapToCanvas(entry.bytes);
+            // Each kind has its own decoder: a WMF is a metafile wrapped around a
+            // DIB blit, a raster presentation is a bare DIB, and an EMF is a
+            // record format this build cannot read yet - it keeps its labelled
+            // placeholder instead of being fed to a decoder that would fail on it.
+            const made = entry.kind === "raster" || entry.kind === "dib"
+              ? dibToCanvas(entry.bytes)
+              : entry.kind === "emf"
+                ? null
+                : wmfBitmapToCanvas(entry.bytes);
             if (made) { bitmap = made; rememberDecodedPicture(digest, e.handle, made); }
             else rememberUndecodable(digest, e.handle);
           }
@@ -3757,8 +3766,16 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         c.moveTo(corners[1].x, corners[1].y);
         c.lineTo(corners[3].x, corners[3].y);
         c.stroke();
-        if (e.file) {
-          const label = e.file.split(/[\\/]/).pop() ?? e.file;
+        {
+          // An embedded frame whose picture could not be decoded names its own
+          // kind on the frame, so a picture the viewer cannot draw never looks
+          // like an empty part of the sheet.
+          const label = e.file
+            ? (e.file.split(/[\\/]/).pop() ?? e.file)
+            : e.embedded
+              ? `${String(e.embedded).toUpperCase()} picture not drawn`
+              : "";
+          if (label) {
           const mid = { x: (corners[0].x + corners[2].x) / 2, y: (corners[0].y + corners[2].y) / 2 };
           c.save();
           c.fillStyle = `#${fg().toString(16).padStart(6, "0")}`;
@@ -3767,6 +3784,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           c.textBaseline = "middle";
           c.fillText(label, mid.x, mid.y);
           c.restore();
+          }
         }
         break;
       }
