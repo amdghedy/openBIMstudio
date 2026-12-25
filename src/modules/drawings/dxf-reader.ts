@@ -1302,7 +1302,12 @@ function expandRecs(
         let rot = d.has(50) ? d.n(50) : undefined;
         if (rot === undefined && (d.has(11) || d.has(21))) rot = Math.atan2(d.n(21), d.n(11)) / DEG;
         const ap = d.n(71, 1);
-        const col = mtextColor(chunks);
+        // A note that OPENS with a colour code is that colour throughout, so the
+        // entity carries it - that is what the property panel and the plot path
+        // read. A note that only colours part of itself keeps its own colour and
+        // lets the run that carries the code paint it: promoting the first code
+        // found anywhere painted the words before it in a colour they never had.
+        const col = /^\s*\\[Cc]\d+;/.test(chunks) ? mtextColor(chunks) : {};
         // Native CAD wraps MTEXT at its column width (41) and honours the line-spacing
         // factor (44); the inline \C/\f codes become styled runs so notes keep their colours.
         // A \p paragraph code (\pxqc; or \pxqa0.75,qc) justifies the note inside its
