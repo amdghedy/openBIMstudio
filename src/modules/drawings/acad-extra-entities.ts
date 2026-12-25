@@ -8,7 +8,7 @@
  * styles ignored; tables past the 50x50 editable cap stay loose grid + cell text).
  */
 import type { DxfEntity, DxfPoint } from "./dxf-types";
-import { cleanText } from "./mtext";
+import { cleanText, mtextExtras, mtextFont, mtextWidthFactor } from "./mtext";
 import { MAX_TABLE_COLS, MAX_TABLE_ROWS, normalizeTable } from "./cad-table";
 
 type Any = Record<string, any>;
@@ -89,11 +89,23 @@ export function convertMleader(e: Any, c: Any, x: ExtraCtx): DxfEntity[] {
   // ({\fTimes New Roman|b0|i0|c0|p18;PK-1 to ...) and x.clean only turns \P into
   // a space, so the bubble used to show the codes instead of the note. cleanText
   // is the same MTEXT-to-plain path the DXF reader uses.
-  const text = cleanText(String(e.text ?? ""));
+  const raw = String(e.text ?? "");
+  const text = cleanText(raw);
   if (text.trim()) {
+    // The note's own formatting: `{\fTimes New Roman|b0|i0|c0|p18;...}` names a
+    // family, and dropping it drew every multileader in the default stroke face
+    // no matter what the drawing asked for. The same MTEXT fields the MTEXT path
+    // carries (family, weight, slant, width factor, inline runs) come along here.
+    const face = mtextFont(raw);
+    const wf = mtextWidthFactor(raw);
     out.push({
       ...c, type: "TEXT", position: x.pt(e.textLocation ?? e.contentBase),
       height: Number(e.textHeight ?? 0) || 2.5, value: text, rotation: Number(e.textRotation ?? 0) * x.deg,
+      ...(face.font ? { font: face.font } : {}),
+      ...(face.bold ? { bold: true } : {}),
+      ...(face.italic ? { italic: true } : {}),
+      ...(wf ? { widthFactor: wf } : {}),
+      ...mtextExtras(raw, Number(e.textWidth) || undefined, undefined),
     } as DxfEntity);
   }
   // Block content (#866): a multileader can carry a block instead of a text

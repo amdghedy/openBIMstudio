@@ -42,6 +42,11 @@ t("MLEADER: MTEXT formatting codes are stripped from the note", () => {
   assert.ok(text, "the note is still placed");
   assert.strictEqual(text.value, "PK-1 to raise an RFI\nSecond line");
   assert.ok(!/\\f|\\C\\d|\{\}/.test(text.value), `no formatting left: ${text.value}`);
+  // Stripping the codes is not enough: the family the code named has to reach
+  // the note, or every multileader draws in the default stroke face whatever the
+  // drawing asks for. A family the machine does not have falls back inside the
+  // CSS stack (Times New Roman -> serif), which is visible and consistent.
+  assert.strictEqual(text.font, "Times New Roman", "the \\f family rides on the note");
 });
 t("MLEADER: text-only and empty cases", () => {
   assert.strictEqual(X.convertMleader({ text: "A", textLocation: [1, 1, 0], lines: [] }, c, cx).length, 1);
