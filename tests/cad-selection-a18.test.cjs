@@ -183,7 +183,7 @@ try {
     has(/function openQSelectDialog\(\): void \{/, "openQSelectDialog defined");
     has(/if \(!what\) \{\s*\n\s*openQSelectDialog\(\);\s*\n\s*return;\s*\n\s*\}/, "bare QSELECT opens the dialog");
     has(/Sel18\.applyQSelect\(ents, candidates, criterion, mode, sel\)/, "dialog applies through applyQSelect");
-    has(/if \(type !== "ALL"\) candidates = candidates\.filter\(\(i\) => ents\[i\]\.type === type\);/, "the chosen Object Type scopes the match");
+    has(/if \(type !== "ALL"\) candidates = candidates\.filter\(\(i\) => (?:Compound\.objectTypeOf\(ents\[i\]\)|ents\[i\]\.type) === type\);/, "the chosen Object Type scopes the match");
     has(/data-r="qs-type"/, "dialog has a type picker");
     has(/data-r="qs-apply"/, "dialog has an Apply button");
   });
