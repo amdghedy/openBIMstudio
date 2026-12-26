@@ -222,6 +222,28 @@ export function tabFitBounds(isModel: boolean, openFit: BBox | null | undefined,
   return spaceBounds;
 }
 
+/**
+ * What the zoom readout measures 100% against.
+ *
+ * In model space 100% is the view the drawing opened on, not a fit of the content
+ * box: contentBounds is the union of everything drawn, which a georeferenced file
+ * can widen by millions of units of junk, so an ordinary view of the corridor
+ * reads 250,737% and the number means nothing.
+ *
+ * In a layout the view is paper millimetres, and the model open-fit is a
+ * different unit altogether - comparing the two made a sheet that fills the
+ * screen read 125,120%. There the base is the sheet's own paper bounds, so a
+ * fitted layout reads 100% the way a fitted model view does.
+ */
+export function zoomReadoutBase(
+  layoutIndex: number,
+  paperBounds: BBox | null,
+  openFit: BBox | null,
+): BBox | null {
+  if (layoutIndex >= 0) return paperBounds ?? openFit;
+  return openFit ?? paperBounds;
+}
+
 export function fitView(b: BBox, w: number, h: number, margin = 0.06, rot = 0): View {
   const a = (rot * Math.PI) / 180;
   const c = Math.cos(a), s = Math.sin(a);
