@@ -204,7 +204,7 @@ function linetypeTable(defs: Record<string, number[]>): string {
 }
 
 /** Text styles needed by the TEXT entities; returns the STYLE table and a per-entity style name lookup. */
-function styleTable(entities: DxfEntity[]): { table: string; nameFor: (e: Extract<DxfEntity, { type: "TEXT" }>) => string } {
+function styleTable(entities: DxfEntity[], textStyles?: Record<string, { font?: string; bold?: boolean; italic?: boolean }>): { table: string; nameFor: (e: Extract<DxfEntity, { type: "TEXT" }>) => string } {
   // A text style is two things: the name the drawing gives it and the font that
   // draws it. Keying only by the resolved font lost the names — a drawing whose
   // styles name a face but carry no resolvable font file (the common case: a
@@ -238,7 +238,16 @@ function styleTable(entities: DxfEntity[]): { table: string; nameFor: (e: Extrac
       if (!rec.font && e.font) rec.font = e.font;
       continue;
     }
-    byName.set(k, { name: unique(sanitize(own)), font: e.font, bold: !!e.bold, italic: !!e.italic });
+    // The font a style names lives in the STYLE table, not on the entity: a text
+    // that says "Calibri_B_6" carries no font of its own. Read it from the table
+    // the file was loaded with, or the save writes the name and drops the face.
+    const decl = textStyles?.[k] ?? textStyles?.[own] ?? undefined;
+    byName.set(k, {
+      name: unique(sanitize(own)),
+      font: e.font ?? decl?.font,
+      bold: !!(e.bold ?? decl?.bold),
+      italic: !!(e.italic ?? decl?.italic),
+    });
   }
   for (const e of entities) {
     if (e.type !== "TEXT") continue;
@@ -246,10 +255,33 @@ function styleTable(entities: DxfEntity[]): { table: string; nameFor: (e: Extrac
     if (byFont.has(k)) continue;
     if (!e.font && !e.bold && !e.italic) continue; // plain: Standard
     const own = named(e);
+    // An entity whose style name already has a record does not need a second,
+    // font-derived one. Without this, a text named SansSerif with no resolvable
+    // font produced SansSerif and SansSerif_2 in the same save, and the next
+    // save produced SansSerif_2_2: the table grew and the text changed names.
+    if (own && own.toUpperCase() === "STANDARD") continue; // Standard is always record 0
+    if (own && byName.has(own.toUpperCase())) continue;
+    // A text that names no style but carries the font of a style the drawing
+    // already names belongs to that style. Writing a second record for the same
+    // font is what turned one Arial into Arial and Arial_2 on every save.
     const base = sanitize(own || (e.font ?? "Style").replace(/\.(shx|ttf|otf|ttc)$/i, ""));
+    const fontName = (e.font ?? "").trim().toLowerCase();
+    const same = [...byName.values()].find(
+      (r) =>
+        (fontName && (r.font ?? "").trim().toLowerCase() === fontName) ||
+        r.name.toUpperCase() === base.toUpperCase(),
+    );
+    if (same) {
+      if (fontName && !same.font) same.font = e.font;
+      byFont.set(k, same);
+      continue;
+    }
     byFont.set(k, { name: unique(base), font: e.font, bold: !!e.bold, italic: !!e.italic });
   }
-  const recs: Rec[] = [{ name: "Standard", font: undefined, bold: false, italic: false }];
+  // Standard keeps the face the drawing gives it (a real sheet often uses an SHX
+  // text font there); writing a bare Standard drops that face on every save.
+  const stdDecl = textStyles?.STANDARD ?? textStyles?.Standard;
+  const recs: Rec[] = [{ name: "Standard", font: stdDecl?.font, bold: !!stdDecl?.bold, italic: !!stdDecl?.italic }];
   const seen = new Set<string>(["STANDARD"]);
   for (const r of [...byName.values(), ...byFont.values()]) {
     if (seen.has(r.name.toUpperCase())) continue;
@@ -1288,7 +1320,7 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
   const lt = { linetypes: { ...(doc.linetypes ?? {}) }, units: doc.units };
   ensureLinetypes(lt, linetypesInUse({ layers, entities: allEntities }));
   const defs = lt.linetypes;
-  const styles = styleTable(allEntities);
+  const styles = styleTable(allEntities, doc.textStyles);
 
   let s = "";
   // Pieces leave through the sink as they are written (see WriteDxfOptions.sink).

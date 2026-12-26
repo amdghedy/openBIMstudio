@@ -101,5 +101,53 @@ t("a style name with characters DXF cannot hold is sanitised, not dropped", () =
   assert.ok(styleRecords(pairs).includes("Arial__bold_"));
 });
 
+t("a named style and an unnamed text with the same font share one record", () => {
+  // The defect this pins: the named entity registered Arial, then the font-keyed
+  // pass registered Arial again and called it Arial_2, so the table grew and the
+  // text moved onto the suffixed copy.
+  const pairs = write([text({ style: "Arial", value: "A" }), text({ font: "Arial", value: "B" })]);
+  const names = styleRecords(pairs);
+  assert.strictEqual(names.filter((n) => n === "Arial").length, 1, "Arial appears more than once: " + names.join(","));
+  assert.deepStrictEqual(names.filter((n) => /_2$/.test(n)), [], "a suffixed copy was written: " + names.join(","));
+  assert.deepStrictEqual(entityStyles(pairs), ["Arial", "Arial"]);
+});
+
+t("two consecutive saves keep the same style names", () => {
+  // Reopen is modelled by feeding the written style names back in as the
+  // entities' own styles, which is what the reader hands the writer.
+  const first = write([text({ style: "Arial_1", value: "A" }), text({ font: "Arial", value: "B" }), text({ style: "TechnicBold", value: "C" })]);
+  const reopened = entityStyles(first).map((style, i) => text({ style, value: "V" + i }));
+  const second = write(reopened);
+  assert.deepStrictEqual(styleRecords(second).slice().sort(), styleRecords(first).slice().sort(), "the STYLE table changed on the second save");
+  assert.deepStrictEqual(entityStyles(second), entityStyles(first), "the entities changed style on the second save");
+  assert.strictEqual(styleRecords(second).length, new Set(styleRecords(second).map((n) => n.toUpperCase())).size, "a duplicate record appeared: " + styleRecords(second).join(","));
+});
+
+t("a style keeps the font the drawing's STYLE table names", () => {
+  // The entity says only "Calibri_B_6"; the face lives in the table. If the
+  // writer reads the entity alone it writes the name and drops the font, and
+  // the reopened drawing resolves that style to the default face.
+  const dxf = writeDxf({
+    layers: [{ name: "0", color: 7 }],
+    entities: [text({ style: "Calibri_B_6", value: "A" })],
+    blocks: {},
+    textStyles: { CALIBRI_B_6: { font: "calibrib.ttf", bold: true } },
+  });
+  const lines = dxf.split("\n");
+  const pairs = [];
+  for (let i = 0; i + 1 < lines.length; i += 2) pairs.push([lines[i].trim(), lines[i + 1]]);
+  let font = null;
+  for (let i = 0; i < pairs.length; i++) {
+    if (pairs[i][0] !== "0" || pairs[i][1] !== "STYLE") continue;
+    let name = null, f = null;
+    for (let j = i + 1; j < pairs.length && pairs[j][0] !== "0"; j++) {
+      if (pairs[j][0] === "2") name = pairs[j][1];
+      if (pairs[j][0] === "3") f = pairs[j][1];
+    }
+    if (name === "Calibri_B_6") font = f;
+  }
+  assert.strictEqual(font, "calibrib.ttf", "the STYLE record lost its font: " + font);
+});
+
 console.log(`\ndxf-text-styles: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
