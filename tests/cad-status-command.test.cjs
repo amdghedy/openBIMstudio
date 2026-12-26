@@ -38,7 +38,7 @@ t("the handler passes limits, extents, layer and view to the formatter", () => {
 });
 
 t("the report carries the AutoCAD STATUS facts", () => {
-  for (const line of ["Drawing: ", "Units: ", "Model entities: ", "Layers: ", "Layouts: ", "Hidden layers: ", "Groups: ", "Xrefs: ", "Limits: ", "Extents: ", "Current layer: ", "Current view: ", "By type:"]) {
+  for (const line of ["Drawing: ", "Units: ", "Model entities: ", "Objects: ", "Layers: ", "Layouts: ", "Hidden layers: ", "Groups: ", "Xrefs: ", "Limits: ", "Extents: ", "Current layer: ", "Current view: ", "By type:"]) {
     assert.ok(report.includes("`" + line) || report.includes('"' + line), `report must print ${line}`);
   }
   assert.ok(/px\/unit/.test(report), "the view line must carry the zoom in px/unit");
@@ -46,8 +46,15 @@ t("the report carries the AutoCAD STATUS facts", () => {
   assert.ok(/Extents: nothing drawn/.test(report), "an empty drawing must say the extents are empty");
 });
 
-t("the report counts entities by type and lists them", () => {
-  assert.ok(/byType\.set\(e\.type/.test(report), "must tally entity types");
+t("the report counts objects by type and lists them", () => {
+  // Moved with #1069: the tally used to run over raw entity types, so STATUS
+  // reported a multileader as its pieces and could not name a hatch at all.
+  // The behaviour it protects is the same - a count per type, listed - now in
+  // the object types the Properties panel and QSELECT use. The entity count is
+  // still printed on its own line beside it.
+  assert.ok(/countByObjectType\(ents\)/.test(report), "must tally object types");
+  assert.ok(/Model entities: \$\{ents\.length\}/.test(report), "the raw entity count stays visible");
+  assert.ok(/Objects: \$\{objects\}/.test(report), "and the object count is reported beside it");
   assert.ok(/types\.slice\(0, 20\)/.test(report), "and list the top 20");
 });
 

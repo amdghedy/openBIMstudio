@@ -3,6 +3,7 @@
  * SPELL, XREF attach, LAYOUT create — pure data + small UI helpers.
  */
 import type { DxfDocument, DxfEntity, DxfLayer, DxfPoint } from "../drawings/dxf-types";
+import { countByObjectType, drawingObjectCount } from "./compound-objects";
 import { paperMm } from "./viewer-math";
 
 export interface CadGroup {
@@ -67,13 +68,17 @@ export function statusReport(
   },
 ): string {
   if (!doc) return "No drawing loaded.";
-  const byType = new Map<string, number>();
-  for (const e of ents) byType.set(e.type, (byType.get(e.type) ?? 0) + 1);
-  const types = [...byType.entries()].sort((a, b) => b[1] - a[1]);
+  // Object types, the names the Properties panel and QSELECT report: a
+  // multileader is one MULTILEADER, a hatch one HATCH, not the pieces they are
+  // drawn from. The entity count stays beside it so the two numbers are both
+  // visible and neither looks like the other.
+  const objects = drawingObjectCount(ents);
+  const types = countByObjectType(ents);
   const lines = [
     `Drawing: ${extra?.name ?? "(unnamed)"}`,
     `Units: ${doc.units ?? "mm"}`,
     `Model entities: ${ents.length}`,
+    `Objects: ${objects}`,
     `Layers: ${doc.layers.length}`,
     `Layouts: ${doc.layouts?.length ?? 0}`,
     `Hidden layers: ${extra?.hidden ?? 0}`,

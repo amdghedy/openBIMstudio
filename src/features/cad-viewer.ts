@@ -11013,7 +11013,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       propsEl.innerHTML = doc
         ? `<table>${row("File", name)}${row("Units", unitWord(doc.units))}${row(
             "Objects",
-            String(ents.length),
+            String(Compound.drawingObjectCount(ents)),
           )}${row("Layers", String(doc.layers.length))}${Compound.countByObjectType(ents)
             .map(([k, n]) => row(k, String(n)))
             .join("")}</table>`

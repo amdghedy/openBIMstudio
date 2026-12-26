@@ -109,6 +109,21 @@ export function objectCount(entities: DxfEntity[], ids: Iterable<number>): numbe
   return units(entities, ids).length;
 }
 
+/** How many objects the whole drawing holds, counting each callout once. */
+export function drawingObjectCount(entities: DxfEntity[]): number {
+  let n = 0;
+  const seen = new Set<string>();
+  for (const e of entities) {
+    const id = compoundId(e);
+    if (id) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+    }
+    n++;
+  }
+  return n;
+}
+
 /** Object-type counts for a whole drawing, with each callout counted once. */
 export function countByObjectType(entities: DxfEntity[]): Array<[string, number]> {
   const counts = new Map<string, number>();
