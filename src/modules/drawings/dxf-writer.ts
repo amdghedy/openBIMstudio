@@ -246,7 +246,26 @@ function styleTable(entities: DxfEntity[]): { table: string; nameFor: (e: Extrac
     if (byFont.has(k)) continue;
     if (!e.font && !e.bold && !e.italic) continue; // plain: Standard
     const own = named(e);
+    // An entity whose style name already has a record does not need a second,
+    // font-derived one. Without this, a text named SansSerif with no resolvable
+    // font produced SansSerif and SansSerif_2 in the same save, and the next
+    // save produced SansSerif_2_2: the table grew and the text changed names.
+    if (own && byName.has(own.toUpperCase())) continue;
+    // A text that names no style but carries the font of a style the drawing
+    // already names belongs to that style. Writing a second record for the same
+    // font is what turned one Arial into Arial and Arial_2 on every save.
     const base = sanitize(own || (e.font ?? "Style").replace(/\.(shx|ttf|otf|ttc)$/i, ""));
+    const fontName = (e.font ?? "").trim().toLowerCase();
+    const same = [...byName.values()].find(
+      (r) =>
+        (fontName && (r.font ?? "").trim().toLowerCase() === fontName) ||
+        r.name.toUpperCase() === base.toUpperCase(),
+    );
+    if (same) {
+      if (fontName && !same.font) same.font = e.font;
+      byFont.set(k, same);
+      continue;
+    }
     byFont.set(k, { name: unique(base), font: e.font, bold: !!e.bold, italic: !!e.italic });
   }
   const recs: Rec[] = [{ name: "Standard", font: undefined, bold: false, italic: false }];

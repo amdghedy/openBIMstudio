@@ -101,5 +101,27 @@ t("a style name with characters DXF cannot hold is sanitised, not dropped", () =
   assert.ok(styleRecords(pairs).includes("Arial__bold_"));
 });
 
+t("a named style and an unnamed text with the same font share one record", () => {
+  // The defect this pins: the named entity registered Arial, then the font-keyed
+  // pass registered Arial again and called it Arial_2, so the table grew and the
+  // text moved onto the suffixed copy.
+  const pairs = write([text({ style: "Arial", value: "A" }), text({ font: "Arial", value: "B" })]);
+  const names = styleRecords(pairs);
+  assert.strictEqual(names.filter((n) => n === "Arial").length, 1, "Arial appears more than once: " + names.join(","));
+  assert.deepStrictEqual(names.filter((n) => /_2$/.test(n)), [], "a suffixed copy was written: " + names.join(","));
+  assert.deepStrictEqual(entityStyles(pairs), ["Arial", "Arial"]);
+});
+
+t("two consecutive saves keep the same style names", () => {
+  // Reopen is modelled by feeding the written style names back in as the
+  // entities' own styles, which is what the reader hands the writer.
+  const first = write([text({ style: "Arial_1", value: "A" }), text({ font: "Arial", value: "B" }), text({ style: "TechnicBold", value: "C" })]);
+  const reopened = entityStyles(first).map((style, i) => text({ style, value: "V" + i }));
+  const second = write(reopened);
+  assert.deepStrictEqual(styleRecords(second).slice().sort(), styleRecords(first).slice().sort(), "the STYLE table changed on the second save");
+  assert.deepStrictEqual(entityStyles(second), entityStyles(first), "the entities changed style on the second save");
+  assert.strictEqual(styleRecords(second).length, new Set(styleRecords(second).map((n) => n.toUpperCase())).size, "a duplicate record appeared: " + styleRecords(second).join(","));
+});
+
 console.log(`\ndxf-text-styles: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
