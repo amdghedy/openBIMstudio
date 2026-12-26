@@ -94,7 +94,10 @@ export function embeddedFrameState(
 ): EmbeddedFrameState {
   const h = (handle ?? "").toLowerCase();
   if (h && skipped.includes(h)) return "budget-skipped";
-  if ((kind ?? "").toLowerCase() !== "wmf") return "unsupported";
+  const k = (kind ?? "").toLowerCase();
+  // WMF and EMF both draw now: the metafile player reads one, the EMF decoder
+  // reads the bitmap the other carries.
+  if (k !== "wmf" && k !== "emf") return "unsupported";
   const entry = embeddedPictureFor(digest, handle);
   if (!entry) return "needs-source";
   if (digest && undecodable.get(digest)?.has(h)) return "undecodable";
