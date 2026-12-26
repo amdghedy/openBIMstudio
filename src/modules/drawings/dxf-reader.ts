@@ -1266,18 +1266,23 @@ function expandRecs(
         // Best effort: leader lines sit between "LEADER_LINE{" and "}" markers;
         // the text is group 304. The markers arrive on 302 in AutoCAD's own
         // output (embedded object strings) and on 304 in simpler writers.
+        // One callout, several entities: every piece carries the same
+        // meta.mleaderId so the leader line, arrowhead and note stay one
+        // selectable object (see compound-objects.ts). The tag is in-memory
+        // only - a save still writes the flattened geometry.
+        const mlId = `ml-${d.s(5) || `sp${outStart}`}`;
         let any = false, line: DxfPoint[] | null = null, textPos: DxfPoint | null = null, str = "", height = d.n(40, 2.5) || 2.5, curX: number | null = null;
         const isMarker = (p: { code: number }) => p.code === 302 || p.code === 304 || p.code === 305;
         const arrowSize = () => d.n(41, height) || height;
         const closeLine = () => {
           if (line && line.length >= 2) {
-            push({ ...c, type: "LWPOLYLINE", points: line, closed: false });
+            push({ ...c, type: "LWPOLYLINE", points: line, closed: false, meta: { mleaderId: mlId, role: "leader" } });
             // The arrowhead sits at the line's first vertex. Without it a note
             // points at nothing, which is how a sheet of callouts read before.
             // The entity carries no arrow size of its own, so it follows the
             // same rule the DWG path uses: the multileader's text height.
             const tri = leaderArrowTriangle(line[0], line[1], arrowSize());
-            if (tri) push({ ...c, type: "LWPOLYLINE", points: tri, closed: true, hatch: { solid: true, loops: [tri] } });
+            if (tri) push({ ...c, type: "LWPOLYLINE", points: tri, closed: true, hatch: { solid: true, loops: [tri] }, meta: { mleaderId: mlId, role: "arrow" } });
             any = true;
           }
           line = null;
@@ -1292,7 +1297,7 @@ function expandRecs(
           if (line) { if (p.code === 10) curX = num(p.value); else if (p.code === 20 && curX != null) { line.push({ x: curX, y: num(p.value), z: 0 }); curX = null; } }
         }
         closeLine(); // a leader line left open at the end of the record still draws
-        if (str && textPos) { push({ ...c, type: "TEXT", position: textPos, height: d.n(41, height) || height, value: cleanText(str) }); any = true; }
+        if (str && textPos) { push({ ...c, type: "TEXT", position: textPos, height: d.n(41, height) || height, value: cleanText(str), meta: { mleaderId: mlId, role: "text" } }); any = true; }
         if (!any) skip(r.type);
         break;
       }

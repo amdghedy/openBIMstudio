@@ -105,6 +105,7 @@ import * as X from "../modules/cad-viewer/modify-math";
 import * as FC from "../modules/cad-viewer/fillet-chamfer";
 import { solveRelations, describeBridge, relationArity, validateRelation, type Relation, type RelationKind } from "../modules/cad-viewer/constraint-bridge";
 import * as AcadParity from "../modules/cad-viewer/acad-parity"
+import * as Compound from "../modules/cad-viewer/compound-objects";
 import {
   centerMarkEntities,
   centerLineBetween,
@@ -3245,7 +3246,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
   const inv = () => cmode === "invert";
   const fg = () => (bg === "white" || inv() ? 0x000000 : 0xffffff);
-  const visible = (e: DxfEntity) => !hidden.has(e.layer) && !hiddenEntities.has(e) && (typeFilter.size === 0 || typeFilter.has(e.type)) && Sel18.matchesFilterTree(e, propFilter);
+  const visible = (e: DxfEntity) => !hidden.has(e.layer) && !hiddenEntities.has(e) && (typeFilter.size === 0 || typeFilter.has(Compound.objectTypeOf(e))) && Sel18.matchesFilterTree(e, propFilter);
   /** True only while doPlot renders: non-plotting layers are skipped
    * from the plot output (A16) but stay visible on screen, in picks
    * and in exports — the flag is set around the single synchronous
@@ -7005,7 +7006,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       return;
     }
     setSel([index], add);
-    logCmd("Selected " + entity.type + " on layer " + entity.layer + ".");
+    logCmd("Selected " + Compound.objectTypeOf(entity) + " on layer " + entity.layer + ".");
     draw();
   }
 
@@ -10299,9 +10300,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     // Central selection gate (A3): locked-layer entities can never enter the
     // selection, whichever path produced the ids — click, box, Select All,
     // QSELECT, SELECTSIMILAR, LAYSEL, or a pick tool's setSel call.
-    const allowed = LayerLock.filterUnlockedIndices(ents, doc?.layers, ids);
+    // A multileader is one object drawn as several entities (compound-objects),
+    // so any piece brings the whole callout in here, once, for every path.
+    const allowed = LayerLock.filterUnlockedIndices(ents, doc?.layers, Compound.expand(ents, ids));
     if (!add) sel.clear();
+    const wholeCallout = add && allowed.length > 1 && Compound.objectCount(ents, allowed) === 1;
     if (add && allowed.length === 1 && sel.has(allowed[0])) sel.delete(allowed[0]);
+    else if (wholeCallout && allowed.every((i) => sel.has(i))) for (const i of allowed) sel.delete(i);
     else for (const i of allowed) sel.add(i);
     selected = sel.size ? [...sel][sel.size - 1] : -1;
     // A18: the most recent non-empty selection set is the previous
@@ -10309,7 +10314,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     prevSel = Sel18.recordPrevious(prevSel, [...sel]);
     showProps();
     draw();
-    if (sel.size) logCmd(`${sel.size} object(s) selected`);
+    if (sel.size) logCmd(`${Compound.objectCount(ents, sel)} object(s) selected`);
   }
 
   /** A18: restore the previous selection set (PREVIOUS / P). */
@@ -10902,26 +10907,98 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   }
 
   /* ── Properties & Measurements ── */
+  /**
+   * Properties for one selected multileader (compound-objects): the callout is
+   * one object drawn as several entities, so the panel names it MULTILEADER,
+   * shows the note the pieces carry, and its Layer / Lineweight controls move
+   * every piece in one undo step instead of leaving the note behind.
+   */
+  function renderMultileaderProps(indices: number[]): void {
+    const pieces = indices.map((i) => ents[i]).filter((e): e is DxfEntity => !!e);
+    if (!pieces.length) return;
+    const anchor = pieces.find((e) => e.meta?.role === "text" && e.type === "TEXT") ?? pieces[0];
+    const note = pieces.find((e) => e.type === "TEXT" && e.meta?.role === "text");
+    const leaders = pieces.filter((e) => e.meta?.role === "leader").length;
+    const rows: string[] = [
+      row("Type", Compound.COMPOUND_MULTILEADER),
+      `<tr><td>Layer</td><td><select data-props-layer title="Move object to layer" style="max-width:180px">${allLayers()
+        .map((n) => `<option value="${escapeHtml(n)}"${n === anchor.layer ? " selected" : ""}>${escapeHtml(n)}</option>`)
+        .join("")}</select></td></tr>`,
+      row(
+        "Colour",
+        anchor.rgb != null
+          ? `${rgbToCss(anchor.rgb)}  (#${anchor.rgb.toString(16).padStart(6, "0").toUpperCase()}, true colour)`
+          : anchor.color
+            ? `ACI ${anchor.color}`
+            : "ByLayer",
+      ),
+      row("Linetype", anchor.lineType ?? layerOf(anchor.layer)?.lineType ?? "ByLayer"),
+    ];
+    if (note && note.type === "TEXT") {
+      rows.push(row("Text", note.value), row("Text height", fmt(note.height)));
+      if (note.style) rows.push(row("Text style", note.style));
+    }
+    rows.push(
+      row("Leader lines", String(leaders)),
+      row("Entities", `${pieces.length} (leader${leaders === 1 ? "" : "s"} + note)`),
+      `<tr><td>Lineweight</td><td><select data-props-lw style="max-width:150px">` +
+        `<option value=""${anchor.lineweight == null ? " selected" : ""}>ByLayer</option>` +
+        LINEWEIGHTS_MM.map((w) => `<option value="${w}"${anchor.lineweight === w ? " selected" : ""}>${lineweightLabel(w)}</option>`).join("") +
+        `</select><span style="margin-inline-start:6px;color:#9aa4b2">${escapeHtml(anchor.lineweight == null ? `from layer (${lineweightLabel(layerOf(anchor.layer)?.lineweight)})` : "object")}</span>` +
+        `</td></tr>`,
+    );
+    propsEl.innerHTML = `<table>${rows.join("")}</table>`;
+    const hostMl = document.createElement("div");
+    propsEl.append(hostMl);
+    renderAppearanceEditor(hostMl, styleApi);
+    // One undo step for the whole callout: every piece takes the new layer.
+    propsEl.querySelector<HTMLSelectElement>("[data-props-layer]")?.addEventListener("change", (ev) => {
+      const v = (ev.target as HTMLSelectElement).value;
+      if (!v || pieces.every((p) => p.layer === v)) return;
+      commitModify(pieces, pieces.map((p) => ({ ...p, layer: v })));
+      showProps();
+      draw();
+    });
+    propsEl.querySelector<HTMLSelectElement>("[data-props-lw]")?.addEventListener("change", (ev) => {
+      const v = (ev.target as HTMLSelectElement).value;
+      const next = pieces.map((p) => {
+        const copy = { ...p } as DxfEntity;
+        if (v === "") delete (copy as { lineweight?: number }).lineweight;
+        else copy.lineweight = Number(v);
+        return copy;
+      });
+      commitModify(pieces, next);
+      showProps();
+      draw();
+    });
+  }
+
   function showProps() {
     // 2D-32: every selection change reaches this function (setSel, erase,
     // undo/redo, commitModify/commitReplace, place-copy, isolate, staged
     // pick steps), so the status-bar count refreshes here, not only on
     // the next full updateStatus() rebuild.
     refreshSelCount();
+    // One multileader selected: report the object, not the entities under it.
+    const selUnits = sel.size ? Compound.units(ents, sel) : [];
+    if (selUnits.length === 1 && selUnits[0].type === Compound.COMPOUND_MULTILEADER) {
+      renderMultileaderProps(selUnits[0].indices);
+      return;
+    }
     if (sel.size > 1) {
       let len = 0,
         area = 0;
-      const types = new Map<string, number>(),
-        lay = new Set<string>();
+      const lay = new Set<string>();
       for (const i of sel) {
         const e = ents[i],
           m = M.entityMetrics(e);
         len += m.length ?? 0;
         area += m.area ?? 0;
-        types.set(e.type, (types.get(e.type) ?? 0) + 1);
         lay.add(e.layer);
       }
-      propsEl.innerHTML = `<table>${row("Selected", `${sel.size} objects`)}${[...types]
+      const types = new Map<string, number>();
+      for (const u of selUnits) types.set(u.type, (types.get(u.type) ?? 0) + 1);
+      propsEl.innerHTML = `<table>${row("Selected", `${selUnits.length} objects`)}${[...types]
         .map(([k, n]) => row(k, String(n)))
         .join("")}${row("Layers", String(lay.size))}${row("Total length", fmt(len))}${
         area ? row("Total area", fmt(area, 2)) : ""
@@ -10937,7 +11014,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         ? `<table>${row("File", name)}${row("Units", unitWord(doc.units))}${row(
             "Objects",
             String(ents.length),
-          )}${row("Layers", String(doc.layers.length))}${[...M.countByType(ents)]
+          )}${row("Layers", String(doc.layers.length))}${Compound.countByObjectType(ents)
             .map(([k, n]) => row(k, String(n)))
             .join("")}</table>`
         : "";
@@ -14969,7 +15046,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
    * only exists after updateStatus()'s first full render. */
   function refreshSelCount(): void {
     const el = statusEl.querySelector<HTMLElement>("[data-s=selcount]");
-    if (el) el.textContent = sel.size ? sel.size + " selected" : "";
+    if (el) el.textContent = sel.size ? Compound.objectCount(ents, sel) + " selected" : "";
   }
 
   function updateStatus(p?: M.Pt) {
@@ -17397,7 +17474,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         : e.color != null ? `aci:${e.color}` : "bylayer";
       let ids: number[] = [];
       if (what === "ALL") ids = all;
-      else if (what === "TYPE" && val) ids = all.filter((i) => ents[i].type === val.toUpperCase());
+      else if (what === "TYPE" && val) ids = all.filter((i) => Compound.objectTypeOf(ents[i]) === val.toUpperCase());
       else if (what === "LAYER" && val) ids = all.filter((i) => ents[i].layer.toLowerCase() === val.toLowerCase());
       else if (what === "COLOR" && val) {
         const key = /^#?[0-9a-f]{6}$/i.test(val) ? `rgb:${val.replace(/^#/, "").toLowerCase()}`
@@ -17473,12 +17550,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         ? `rgb:${(e.rgb & 0xffffff).toString(16).padStart(6, "0")}`
         : e.color != null ? `aci:${e.color}` : "bylayer";
       const matches = (e: DxfEntity, candidate: DxfEntity): boolean => {
-        if (mode === "TYPE") return e.type === candidate.type;
+        if (mode === "TYPE") return Compound.objectTypeOf(e) === Compound.objectTypeOf(candidate);
         if (mode === "LAYER") return e.layer === candidate.layer;
         if (mode === "COLOR") return colorKey(e) === colorKey(candidate);
         if (mode === "LINETYPE") return (e.lineType ?? "BYLAYER").toUpperCase() === (candidate.lineType ?? "BYLAYER").toUpperCase();
         if (mode === "LINEWEIGHT") return (e.lineweight ?? null) === (candidate.lineweight ?? null);
-        return e.type === candidate.type && e.layer === candidate.layer;
+        return Compound.objectTypeOf(e) === Compound.objectTypeOf(candidate) && e.layer === candidate.layer;
       };
       const ids = ents.map((e, i) => ({ e, i })).filter(({ e }) => visible(e) && src.some((candidate) => matches(e, candidate))).map(({ i }) => i);
       const unlocked = LayerLock.filterUnlockedIndices(ents, doc?.layers, ids);
@@ -19173,9 +19250,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
    * Apply runs the criterion through Sel18.applyQSelect and closes.
    */
   function openQSelectDialog(): void {
-    const counts = new Map<string, number>();
-    for (const e of ents) counts.set(e.type, (counts.get(e.type) ?? 0) + 1);
-    const types = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([t]) => t);
+    // Object types, not entity types: a multileader is one MULTILEADER, not a
+    // LWPOLYLINE plus a TEXT (compound-objects).
+    const types = Compound.countByObjectType(ents).map(([t]) => t);
     const panel = openOverlay(`
       <b style="font-size:15px;color:#38bdf8">Quick Select (QSELECT)</b>
       <div style="font-size:11px;color:#9aa4b2;margin:4px 0 12px">Pick objects by type and one property. Include starts a new selection set from the matches, Exclude removes the matches from the whole drawing, Append adds them to the current selection.</div>
@@ -19245,19 +19322,17 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       // The Object Type scopes the match, not just the property list
       // (AutoCAD: QSELECT with a type only ever returns that type).
       const type = typeSel?.value ?? "ALL";
-      if (type !== "ALL") candidates = candidates.filter((i) => ents[i].type === type);
+      if (type !== "ALL") candidates = candidates.filter((i) => Compound.objectTypeOf(ents[i]) === type);
       const ids = Sel18.applyQSelect(ents, candidates, criterion, mode, sel);
       const unlocked = LayerLock.filterUnlockedIndices(ents, doc?.layers, ids);
       setSel(ids);
-      logCmd(selectionSummary(`QSELECT ${type === "ALL" ? "" : type + " "}${criterion.property} ${criterion.operator} ${criterion.value} (${mode})`, unlocked.length, ids.length - unlocked.length));
+      logCmd(selectionSummary(`QSELECT ${type === "ALL" ? "" : type + " "}${criterion.property} ${criterion.operator} ${criterion.value} (${mode})`, Compound.objectCount(ents, unlocked), Compound.objectCount(ents, ids) - Compound.objectCount(ents, unlocked)));
       closeOverlay();
     });
   }
 
   function openTypeFilterDialog(): void {
-    const counts = new Map<string, number>();
-    for (const e of ents) counts.set(e.type, (counts.get(e.type) ?? 0) + 1);
-    const types = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+    const types = Compound.countByObjectType(ents);
     // 2D-15: the dialog edits a working copy of the compound filter tree;
     // Apply commits it. The root is always a group; a lone stored
     // criterion is wrapped in one, and an empty filter is an empty group.
