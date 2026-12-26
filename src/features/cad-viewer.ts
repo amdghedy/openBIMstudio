@@ -14330,7 +14330,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       setTool("select");
       draw();
       updateStatus();
-      const zoomBase = openFitBounds ?? bounds;
+      const zoomBase = M.zoomReadoutBase(layoutI, bounds, openFitBounds);
       const pct = zoomBase ? Math.round((view.scale / (M.fitView(zoomBase, view.w, view.h).scale || 1)) * 100) : null;
       logCmd(`Command: _ZOOM _DYNAMIC — the view resized by dragging${pct === null ? "" : `, now ${pct}%`}`);
       scheduleSessionSave();
@@ -15028,7 +15028,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     // file can widen by millions of units of junk: measured against that, an
     // ordinary view of the corridor reads 250,737% and the number means
     // nothing. The working fit (openFitBounds) is what the eye compares to.
-    const zoomBase = openFitBounds ?? bounds;
+    const zoomBase = M.zoomReadoutBase(layoutI, bounds, openFitBounds);
     const zoomPct = doc && zoomBase ? Math.round((view.scale / M.fitView(zoomBase, view.w, view.h).scale) * 100) : 100;
     const unit = doc ? M.unitLabel(doc.units, du) : "-";
     let xy = "0.0000, 0.0000, 0.0000";
