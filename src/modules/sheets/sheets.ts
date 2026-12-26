@@ -212,6 +212,20 @@ export function listSheets(): SheetDef[] {
   return sheets.slice().sort((a, b) => a.number.localeCompare(b.number, undefined, { numeric: true }));
 }
 
+/** Point every viewport naming `from` at `to` (seeded duplicate plan
+ *  merged into the canonical plan). Returns viewports moved. */
+export function rekeySheetViewportViewId(from: string, to: string): number {
+  if (from === to) return 0;
+  let moved = 0;
+  for (const sheet of sheets) {
+    for (const vp of sheet.viewports ?? []) {
+      if (vp.viewId === from) { vp.viewId = to; moved++; sheet.updatedAt = Date.now(); }
+    }
+  }
+  if (moved) { persist(); notify(); }
+  return moved;
+}
+
 export function getSheet(id: string): SheetDef | undefined {
   return sheets.find((s) => s.id === id);
 }

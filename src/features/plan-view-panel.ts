@@ -142,7 +142,7 @@ import { listAllRevisions, listCloudsVisibleInView, onRevisionStoreChange, revis
 import { cloudPolygonToPolyline, revisionDeltaTag } from "../modules/revisions/cloud-renderer";
 import { edgeMidpoint, insertVertex, removeVertex, moveVertex, isValidBoundary } from "../modules/views/boundary-edit";
 import { toolState, type ActiveTool } from "../modules/views/tools";
-import { getDetailCallouts, detailCalloutLabel, getTags as getCanonicalTags } from "../modules/views/annotations";
+import { getDetailCallouts, detailCalloutLabel, getTags as getCanonicalTags, rekeyCanonicalAnnotationViewId } from "../modules/views/annotations";
 import {
   getDetailItems, detailItemEntities, detailItemCategory, moveDetailItem,
   updateDetailItem, removeDetailItem, setDetailItems,
@@ -156,7 +156,7 @@ import {
   hiddenCount, unhideAllInView,
 } from "../modules/views/annotation-visibility";
 import { sectionMarkerKey } from "../modules/views/plan-annotation-geometry";
-import { listSheets } from "../modules/sheets/sheets";
+import { listSheets, rekeySheetViewportViewId } from "../modules/sheets/sheets";
 import { verbForTool, PLAN_MODIFY_VERBS } from "../modules/plan/plan-modify";
 import { findPlanSnap as findPlanFeatureSnap, snapSvgMarkup, type PlanSnapHit } from "../modules/views/plan-snap";
 import { resolveDoubleClickAction } from "../modules/double-click/double-click-dispatch";
@@ -9961,7 +9961,10 @@ async function regenerateNow() {
     // before the crop sync so both resolve the same view.
     try {
       const levels = listAvailableLevels();
-      reconcilePlanViews(levels);
+      for (const m of reconcilePlanViews(levels).merged) {
+        rekeyCanonicalAnnotationViewId(m.from, m.to);
+        rekeySheetViewportViewId(m.from, m.to);
+      }
       const sel = levels[Number(levelSelect.value) || 0] ?? levels[0];
       if (sel?.id) ensurePlanViewForLevel(sel);
     } catch { /* view store unavailable - the crop id still works this session */ }

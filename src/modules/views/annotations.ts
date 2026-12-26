@@ -252,6 +252,23 @@ export function clearAllCanonicalAnnotations(): void {
   detailCalloutsByView.clear();
 }
 
+/** Move every canonical record from one view id to another (seeded
+ *  duplicate plan merged into the canonical plan). Counts preserved;
+ *  records keep their ids, only viewId changes. Returns records moved. */
+export function rekeyCanonicalAnnotationViewId(from: string, to: string): number {
+  if (from === to) return 0;
+  let moved = 0;
+  for (const map of [dimensionsByView, tagsByView, notesByView, calloutsByView, detailCalloutsByView] as Map<string, { viewId: string }[]>[]) {
+    const arr = map.get(from);
+    if (!arr?.length) continue;
+    for (const r of arr) r.viewId = to;
+    map.set(to, [...(map.get(to) ?? []), ...arr]);
+    map.delete(from);
+    moved += arr.length;
+  }
+  return moved;
+}
+
 export function setDimensions(viewId: string, arr: Dimension[]): void {
   if (arr.length) dimensionsByView.set(viewId, arr.slice());
   else dimensionsByView.delete(viewId);

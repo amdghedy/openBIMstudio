@@ -51,7 +51,8 @@ import {
   ELEVATION_DIRECTIONS, elevationMarkerAt, elevationMarkers,
   resolvedElevationOrigin, type ElevationDirection,
 } from "../modules/views/elevation-marker";
-import { getCallouts } from "../modules/views/annotations";
+import { getCallouts, rekeyCanonicalAnnotationViewId } from "../modules/views/annotations";
+import { rekeySheetViewportViewId } from "../modules/sheets/sheets";
 import {
   hiddenCount, unhideAllInView,
 } from "../modules/views/annotation-visibility";
@@ -113,7 +114,10 @@ function setCurrentView(viewId: string | null): void {
     const v = getView(viewId);
     if (v && (v.kind === "plan" || v.kind === "rcp")) {
       try {
-        reconcilePlanViews(levelChoices());
+        for (const m of reconcilePlanViews(levelChoices()).merged) {
+          rekeyCanonicalAnnotationViewId(m.from, m.to);
+          rekeySheetViewportViewId(m.from, m.to);
+        }
       } catch { /* view store unavailable - the notice still offers the bind */ }
     }
   }
