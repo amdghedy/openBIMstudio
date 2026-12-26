@@ -274,7 +274,11 @@ async function placeWall(page: Page, yFrac = 0.05): Promise<void> {
 async function saveProject(page: Page): Promise<void> {
   const before = (await idbGetAll(page, 'projectOps')).length;
   await page.evaluate(async () => { await (window as any).__OBS_CTX__?.features?.projects?.saveProject?.(); });
-  await expect.poll(async () => (await idbGetAll(page, 'projectOps')).length, { timeout: 30000 }).toBeGreaterThan(before);
+  // 90 s, not 30: the save writes a whole project and this poll is the only
+  // thing that notices when it has not landed. On a loaded CI runner it has
+  // timed out three times on three different tests while the same specs passed
+  // locally in 50-57 s. The assertion is unchanged - only how long it waits.
+  await expect.poll(async () => (await idbGetAll(page, 'projectOps')).length, { timeout: 90000 }).toBeGreaterThan(before);
 }
 
 /** Mark the open document dirty through the app's own API (what any edit
