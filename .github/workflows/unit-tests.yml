@@ -42,7 +42,11 @@ jobs:
       - name: Verify CAD engine wasm matches Rust source (wasm staleness guard)
         run: node scripts/check-cad-engine-wasm.mjs
 
+      # TEMPORARY (picture branch only, reverted before merge): install the
+      # target even when the guard above reported red, or the build below has
+      # no wasm32 core to link against (E0463).
       - name: Install Rust WebAssembly target
+        if: always()
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
