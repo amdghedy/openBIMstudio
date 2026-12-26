@@ -10,19 +10,20 @@ let pass = 0, fail = 0; const t = (n, f) => { try { f(); pass++; console.log("  
 
 const m = (handle, kind, size, paper) => ({ handle, kind, size, paper });
 
-t("both metafile kinds are pulled; raster and dib stay metadata", () => {
-  // EMF became drawable when the EMF decoder landed: a frame is a bitmap blit
-  // either way, so both metafile kinds are candidates now. Raster and dib are
-  // still only metadata - nothing decodes them.
+t("every drawable kind is pulled; a kind nothing can draw is not a candidate", () => {
+  // All four kinds a drawing carries are drawable now: the WMF player reads a
+  // WMF, the EMF decoder reads the bitmap an EMF carries, and the bitmap
+  // decoder reads a raster or dib frame, which is a Windows bitmap on its own.
   const r = E.selectEmbeddedPictures([
     m("1", "wmf", 100, true),
     m("2", "emf", 200, true),
     m("3", "raster", 300, true),
     m("4", "dib", 400, true),
+    m("5", "unknown", 500, true),
   ]);
-  assert.deepStrictEqual(r.selected.map((x) => x.handle), ["1", "2"]);
-  assert.strictEqual(r.skipped.length, 0, "unsupported kinds are not counted as skipped - they were never candidates");
-  assert.strictEqual(r.bytes, 300);
+  assert.deepStrictEqual(r.selected.map((x) => x.handle), ["1", "2", "3", "4"]);
+  assert.strictEqual(r.skipped.length, 0, "an undrawable kind is not counted as skipped - it was never a candidate");
+  assert.strictEqual(r.bytes, 1000);
 });
 
 t("paper-space frames come first", () => {
