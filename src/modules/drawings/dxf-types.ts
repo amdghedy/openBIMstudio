@@ -221,6 +221,22 @@ export type DxfEntity =
       worldH: number;
       /** The raster file the drawing points at, as written in the file. */
       file?: string;
+      /**
+       * Set when the picture is embedded in the drawing itself (an OLE frame)
+       * instead of referenced by a path. The bytes stay in the file: the frame
+       * carries only the kind of picture and its size, so nothing here can be
+       * supplied or resolved from disk.
+       */
+      embedded?: "wmf" | "emf" | "raster" | "dib" | "unknown";
+      /** Size of the embedded picture in bytes, for the drawing's own report. */
+      embeddedBytes?: number;
+      /**
+       * The DWG handle of the OLE frame this picture came from, lower-case hex.
+       * The bytes are not on the entity: they live in the embedded-picture
+       * registry keyed by document digest and this handle, because a handle is
+       * only unique within one drawing.
+       */
+      handle?: string;
       /** Visible region in world coordinates when the image is clipped. */
       clip?: DxfPoint[];
       /**
@@ -589,6 +605,19 @@ export interface DxfDimStyle {
 }
 
 export interface DxfDocument {
+  /**
+   * SHA-256 of the bytes this document was parsed from, when it carries
+   * embedded pictures. The picture registry is keyed by it, so a drawing
+   * reopened against a different file of the same name gets nothing rather than
+   * the wrong pictures.
+   */
+  sourceDigest?: string;
+  /**
+   * Lower-case hex handles of embedded frames the picture budget left out of
+   * this parse. The frame is still in the drawing; only its bytes were not
+   * copied, and the Images panel says so instead of calling it missing.
+   */
+  embeddedPicturesSkipped?: string[];
   layers: DxfLayer[];
   entities: DxfEntity[];
   /** Drawing extents (model space), computed from the entities. */

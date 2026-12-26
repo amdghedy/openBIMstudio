@@ -156,6 +156,152 @@ pub fn write_dwg_bytes(bytes: &[u8]) -> Result<Vec<u8>, String> {
     Ok(dwg)
 }
 
+// ---------------------------------------------------------------------------
+// OLE picture extraction session
+//
+// An OLE2FRAME carries a picture inside the drawing (a pasted logo or table).
+// The parse never copies those bytes into the document JSON: they are private
+// drawing content, they can be megabytes each, and no redraw needs them.
+//
+// Instead a caller opens a session on the drawing's own bytes, pulls the few
+// frames it is about to draw, and closes the session. The session is
+// deliberately short-lived - it holds one parsed document - so it must be
+// closed on success, on error, on cancellation and when the document switches.
+// Closing it drops the parse; the caller releases the instance if its grown
+// memory cannot shrink.
+// ---------------------------------------------------------------------------
+
+thread_local! {
+    static PRESENTATION_SESSION: std::cell::RefCell<Option<acadrust::document::CadDocument>> =
+        std::cell::RefCell::new(None);
+}
+
+/// The cached picture of one frame, if it has one.
+fn find_presentation(doc: &acadrust::document::CadDocument, handle: u64) -> Option<Vec<u8>> {
+    use acadrust::entities::{EntityType, OlePresentation};
+    for e in doc.entities() {
+        if let EntityType::Ole2Frame(x) = e {
+            if x.common.handle.value() == handle {
+                return match x.presentation()? {
+                    OlePresentation::Wmf(b)
+                    | OlePresentation::Emf(b)
+                    | OlePresentation::Raster(b)
+                    | OlePresentation::Dib(b) => Some(b),
+                };
+            }
+        }
+    }
+    None
+}
+
+/// Open a session over a drawing buffer. 1 = open, 0 = could not parse.
+/// Only one session exists at a time; opening another replaces it.
+#[no_mangle]
+pub extern "C" fn obim_presentation_open(ptr: *const u8, len: usize) -> i32 {
+    if ptr.is_null() || len == 0 {
+        return 0;
+    }
+    let bytes = unsafe { slice::from_raw_parts(ptr, len).to_vec() };
+    let parsed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut reader = acadrust::DwgReader::from_stream_with_options(
+            Cursor::new(bytes),
+            acadrust::DwgReadOptions::failsafe(),
+        );
+        reader.read_with_stats().map(|o| o.document)
+    }));
+    match parsed {
+        Ok(Ok(doc)) => {
+            PRESENTATION_SESSION.with(|cell| *cell.borrow_mut() = Some(doc));
+            1
+        }
+        _ => {
+            PRESENTATION_SESSION.with(|cell| *cell.borrow_mut() = None);
+            0
+        }
+    }
+}
+
+/// One frame's cached picture, framed with a status byte:
+/// 0 = picture bytes follow, 1 = failure followed by UTF-8 text, 2 = no picture.
+#[no_mangle]
+pub extern "C" fn obim_presentation_get(session: i32, handle: u64) -> *mut u8 {
+    if session != 1 {
+        return frame(&[1u8]);
+    }
+    let outcome = PRESENTATION_SESSION.with(|cell| {
+        let borrow = cell.borrow();
+        match borrow.as_ref() {
+            Some(doc) => Ok(find_presentation(doc, handle)),
+            None => Err("no-session".to_string()),
+        }
+    });
+    match outcome {
+        Ok(Some(bytes)) => {
+            let mut payload = Vec::with_capacity(bytes.len() + 1);
+            payload.push(0u8);
+            payload.extend_from_slice(&bytes);
+            frame(&payload)
+        }
+        Ok(None) => frame(&[2u8]),
+        Err(e) => {
+            let mut payload = vec![1u8];
+            payload.extend_from_slice(e.as_bytes());
+            frame(&payload)
+        }
+    }
+}
+
+/// Metadata for every embedded picture in the session, and no payload:
+/// [{"handle":"24da2","kind":"wmf","size":11765844,"paper":true}, ...]
+///
+/// The caller decides which pictures are worth pulling: only the supported
+/// kinds, the active sheet first, within a byte budget it sets. Payload leaves
+/// through obim_presentation_get, one frame at a time, as binary - never as a
+/// base64 envelope, which would cost a third more memory in flight and could
+/// let unsupported frames exhaust the budget before a target frame was reached.
+#[no_mangle]
+pub extern "C" fn obim_presentation_list() -> *mut u8 {
+    use acadrust::entities::{EntityType, OlePresentation};
+    let json = PRESENTATION_SESSION.with(|cell| {
+        let borrow = cell.borrow();
+        let Some(doc) = borrow.as_ref() else {
+            return r#"{"ok":false,"error":"no-session"}"#.to_string();
+        };
+        let mut out = String::from("{\"ok\":true,\"frames\":[");
+        let mut first = true;
+        for e in doc.entities() {
+            let EntityType::Ole2Frame(x) = e else { continue };
+            let Some(p) = x.presentation() else { continue };
+            let (kind, size) = match &p {
+                OlePresentation::Wmf(b) => ("wmf", b.len()),
+                OlePresentation::Emf(b) => ("emf", b.len()),
+                OlePresentation::Raster(b) => ("raster", b.len()),
+                OlePresentation::Dib(b) => ("dib", b.len()),
+            };
+            if !first {
+                out.push(',');
+            }
+            first = false;
+            out.push_str(&format!(
+                "{{\"handle\":\"{:x}\",\"kind\":\"{}\",\"size\":{},\"paper\":{}}}",
+                x.common.handle.value(),
+                kind,
+                size,
+                x.is_paper_space
+            ));
+        }
+        out.push_str("]}");
+        out
+    });
+    frame(json.as_bytes())
+}
+
+/// Close the session and drop the parsed document./// Close the session and drop the parsed document.
+#[no_mangle]
+pub extern "C" fn obim_presentation_close(_session: i32) {
+    PRESENTATION_SESSION.with(|cell| *cell.borrow_mut() = None);
+}
+
 /// C-ABI DWG export. The returned frame payload starts with a status byte:
 /// 0 = success followed by DWG bytes; 1 = failure followed by UTF-8 text.
 #[no_mangle]
@@ -225,7 +371,14 @@ fn read_dwg(bytes: &[u8]) -> Result<String, String> {
     let outcome = reader
         .read_with_stats()
         .map_err(|e| format!("dwg-read-failed: {e}"))?;
-    Ok(envelope(&outcome))
+    let json = envelope(&outcome);
+    // Keep the parse alive for one extraction batch instead of parsing the
+    // drawing a second time for its embedded pictures. The caller pulls the
+    // frames it is about to draw and closes the session immediately, so the
+    // document is released before the JS side builds anything. A second parse
+    // would cost another ~500 MB of linear memory that cannot be given back.
+    PRESENTATION_SESSION.with(|cell| *cell.borrow_mut() = Some(outcome.document));
+    Ok(json)
 }
 
 fn read_dxf(bytes: &[u8]) -> Result<String, String> {

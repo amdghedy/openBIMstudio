@@ -76,6 +76,70 @@ export interface AcadParseResult {
   entityCount: number;
   format: "dwg" | "dxf";
   stats: AcadStats | null;
+  /**
+   * Pictures embedded in the drawing itself (OLE frames), pulled from the parse
+   * that produced this document. Keyed by lower-case hex handle, and never part
+   * of the document: they are drawing content, they can be megabytes each, and
+   * nothing about them belongs in a save or an autosave. Absent when the
+   * drawing has none, when the engine cannot serve them, or when the budget in
+   * selectEmbeddedPictures left a frame out.
+   */
+  embeddedPictures?: Map<string, EmbeddedPicture>;
+  /**
+   * Lower-case hex handles of embedded frames that were not pulled because the
+   * byte budget ran out. Kept so the Images panel can say "over the picture
+   * budget" instead of implying the frame was never in the file.
+   */
+  embeddedPicturesSkipped?: string[];
+}
+
+/** One embedded picture, with the bytes that were in the file. */
+export interface EmbeddedPicture {
+  kind: "wmf" | "emf" | "raster" | "dib";
+  bytes: Uint8Array;
+}
+
+/** What the engine reports about an embedded picture before its bytes are pulled. */
+export interface EmbeddedPictureMeta {
+  handle: string;
+  kind: string;
+  size: number;
+  paper?: boolean;
+}
+
+/**
+ * How much embedded-picture payload one parse may copy. The bytes are transient
+ * (they are decoded to bitmaps and dropped), but they are copied out of wasm
+ * linear memory, which cannot be given back, so the budget is a hard cap rather
+ * than a hint: frames that do not fit are reported as skipped instead of
+ * silently dropped.
+ */
+export const EMBEDDED_PICTURE_BUDGET = 32 * 1024 * 1024;
+
+/**
+ * Which embedded pictures to pull, in order, under a byte budget.
+ *
+ * Only kinds a renderer can draw are pulled: a metafile (wmf) today. EMF,
+ * raster and dib frames stay metadata - they are carried in the file but not
+ * drawn, and pulling their bytes would spend the budget on pictures that would
+ * still not appear. Paper-space frames come first because that is the sheet the
+ * user opens; the rest follow in the engine's order.
+ */
+export function selectEmbeddedPictures(
+  metas: readonly EmbeddedPictureMeta[],
+  budget = EMBEDDED_PICTURE_BUDGET,
+): { selected: EmbeddedPictureMeta[]; skipped: EmbeddedPictureMeta[]; bytes: number } {
+  const drawable = metas.filter((m) => m.kind === "wmf" && m.size > 0);
+  const ordered = [...drawable].sort((a, b) => Number(b.paper === true) - Number(a.paper === true));
+  const selected: EmbeddedPictureMeta[] = [];
+  const skipped: EmbeddedPictureMeta[] = [];
+  let bytes = 0;
+  for (const m of ordered) {
+    if (bytes + m.size > budget) { skipped.push(m); continue; }
+    bytes += m.size;
+    selected.push(m);
+  }
+  return { selected, skipped, bytes };
 }
 
 interface AcadInstance {
@@ -83,6 +147,10 @@ interface AcadInstance {
     memory: WebAssembly.Memory;
     obim_engine_version(): number;
     obim_alloc(len: number): number;
+    /** Optional: the embedded-picture session exports (older builds lack them). */
+    obim_presentation_list?(): number;
+    obim_presentation_get?(session: number, handle: bigint): number;
+    obim_presentation_close?(session: number): void;
     obim_read(ptr: number, len: number): number;
     obim_write_dwg?: (ptr: number, len: number) => number;
     obim_free(ptr: number, len: number): void;
@@ -394,6 +462,53 @@ export async function exportDxfToDwg(dxf: string): Promise<Uint8Array> {
 }
 
 /**
+ * Pull the drawing's embedded pictures out of the engine's parse session.
+ *
+ * The session is opened by the read itself (the parse keeps its document until
+ * the batch finishes), so this costs no second parse. It closes the session in
+ * every path - success, error and no-session - because the parsed document is
+ * hundreds of megabytes of linear memory that cannot be handed back.
+ */
+function pullEmbeddedPictures(inst: AcadInstance): { pictures: Map<string, EmbeddedPicture>; skipped: string[] } | null {
+  const ex = inst.exports;
+  const list = ex.obim_presentation_list;
+  const get = ex.obim_presentation_get;
+  const close = ex.obim_presentation_close;
+  if (typeof list !== "function" || typeof get !== "function") return null;
+  try {
+    const metaPtr = list();
+    if (!metaPtr) return null;
+    const view = new DataView(ex.memory.buffer);
+    const metaLen = view.getUint32(metaPtr, true);
+    const metaJson = new TextDecoder().decode(new Uint8Array(ex.memory.buffer, metaPtr + 4, metaLen));
+    const meta = JSON.parse(metaJson) as { ok?: boolean; frames?: EmbeddedPictureMeta[] };
+    if (meta?.ok !== true || !Array.isArray(meta.frames)) return null;
+    const pick = selectEmbeddedPictures(meta.frames);
+    if (!pick.selected.length && !pick.skipped.length) return null;
+    const out = new Map<string, EmbeddedPicture>();
+    for (const m of pick.selected) {
+      const res = get(1, BigInt("0x" + m.handle));
+      if (!res) continue;
+      const dv = new DataView(ex.memory.buffer);
+      const len = dv.getUint32(res, true);
+      if (len < 1) continue;
+      const status = new Uint8Array(ex.memory.buffer, res + 4, 1)[0];
+      if (status !== 0) continue;
+      // Copy: wasm memory moves when it grows, so the view cannot outlive this.
+      const bytes = new Uint8Array(len - 1);
+      bytes.set(new Uint8Array(ex.memory.buffer, res + 5, len - 1));
+      out.set(m.handle.toLowerCase(), { kind: "wmf", bytes });
+    }
+    if (!out.size && !pick.skipped.length) return null;
+    return { pictures: out, skipped: pick.skipped.map((m) => m.handle.toLowerCase()) };
+  } catch {
+    return null;
+  } finally {
+    try { close?.(1); } catch { /* the session may already be gone */ }
+  }
+}
+
+/**
  * Read a drawing buffer (DWG or DXF, ASCII or binary) with the acadrust
  * engine. Returns null when the engine is unavailable; throws nothing —
  * engine failures come back as { ok: false } and are surfaced via the
@@ -409,7 +524,7 @@ export async function parseWithAcadEngine(
   // that heap is 704 MB (#868). Only the decoded frame leaves this block, so a
   // big read can hand the instance back before the document is built instead of
   // holding both at once.
-  let read: { frame: string; engineBytes: number } | null = null;
+  let read: { frame: string; engineBytes: number; pulled: ReturnType<typeof pullEmbeddedPictures> } | null = null;
   try {
     read = await (async () => {
       const inst = await loadAcadEngine();
@@ -422,7 +537,12 @@ export async function parseWithAcadEngine(
         if (!ptr) throw new Error("engine scratch alloc failed");
         new Uint8Array(ex.memory.buffer, ptr, bytes.length).set(bytes);
         resPtr = ex.obim_read(ptr, bytes.length);
-        return { frame: readFrame(inst, resPtr), engineBytes: ex.memory.buffer.byteLength };
+        const frame = readFrame(inst, resPtr);
+        // Pull the embedded pictures from the parse that just ran, then close
+        // the session: the parsed document must not outlive this scope, and a
+        // second parse for the pictures would cost another engine heap.
+        const pulled = pullEmbeddedPictures(inst);
+        return { frame, engineBytes: ex.memory.buffer.byteLength, pulled };
       } finally {
         try {
           if (resPtr) ex.obim_free(resPtr, 4 + new DataView(ex.memory.buffer).getUint32(resPtr, true));
@@ -450,6 +570,9 @@ export async function parseWithAcadEngine(
   if (read.engineBytes > ENGINE_RELEASE_BYTES) releaseAcadEngine();
   try {
     const json = JSON.parse(read.frame) as Any;
+    const pulled = read.pulled;
+    const pictures = pulled?.pictures.size ? pulled.pictures : undefined;
+    const skipped = pulled?.skipped.length ? pulled.skipped : undefined;
     read = null;
     if (!json || json.ok !== true) {
       const err = String(json?.error ?? "unknown engine failure");
@@ -463,6 +586,7 @@ export async function parseWithAcadEngine(
       };
     }
     const doc = mapDocument(json.document ?? {}, json.format === "dwg" ? "dwg" : "dxf", opts);
+    const embeddedPictures = pictures;
     const stats = (json.stats ?? null) as AcadStats | null;
     const entityCount = doc.entities.length;
     const ver = String(stats?.sourceVersion ?? json.document?.version ?? "");
@@ -477,6 +601,8 @@ export async function parseWithAcadEngine(
       entityCount,
       format: json.format === "dwg" ? "dwg" : "dxf",
       stats,
+      ...(embeddedPictures ? { embeddedPictures } : {}),
+      ...(skipped ? { embeddedPicturesSkipped: skipped } : {}),
     };
   } catch (e) {
     // The engine read itself succeeded; a failure here is ours (mapping).
@@ -929,6 +1055,38 @@ function convertEntity(e: Any, cx: Ctx, depth: number, insertLayer: string | nul
       return convertPolyface(e, c, extraCtx(cx));
     case "HELIX":
       return convertHelix(e, c, extraCtx(cx));
+    case "OLE2FRAME": {
+      // An OLE frame is a picture embedded in the drawing (a pasted logo, a
+      // pasted table), not a reference to a file on disk. The engine classifies
+      // the cached picture and reports the frame's own box; the bytes are never
+      // carried out, so the frame is drawn from its box and never resolved from
+      // a path. It becomes an IMAGE with `embedded` set so every existing
+      // placement, transform, hit-test and save path applies unchanged.
+      const ul = pt(e.upperLeft);
+      const lr = pt(e.lowerRight);
+      const w = Math.abs(lr.x - ul.x), h = Math.abs(lr.y - ul.y);
+      if (!(w > 0) || !(h > 0)) {
+        cx.skip("OLE2FRAME (no usable frame size)");
+        return [];
+      }
+      const kind = String(e.presentation ?? "");
+      const embedded = kind === "wmf" || kind === "emf" || kind === "raster" || kind === "dib" ? kind : "unknown";
+      const bytes = Number(e.presentationBytes ?? 0);
+      // One pixel step equals the whole frame, so worldW/worldH come out of the
+      // same u/v convention every other image uses.
+      return [{
+        ...c,
+        type: "IMAGE",
+        position: { x: Math.min(ul.x, lr.x), y: Math.min(ul.y, lr.y), z: ul.z },
+        u: { x: w, y: 0, z: 0 },
+        v: { x: 0, y: h, z: 0 },
+        pixelSize: { w: 1, h: 1 },
+        worldW: w,
+        worldH: h,
+        embedded,
+        ...(bytes > 0 ? { embeddedBytes: bytes } : {}),
+      }];
+    }
     case "ATTRIB_ATTACHED":
       return [];
     default:
