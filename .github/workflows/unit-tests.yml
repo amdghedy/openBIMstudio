@@ -47,10 +47,15 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
 
+      # TEMPORARY (picture branch only, reverted before merge): build even when
+      # the staleness guard above reported red, so this run hands back the wasm
+      # built from the merged Rust source instead of the stale checked-in one.
       - name: Build native DWG writer (MPL-2.0)
+        if: always()
         run: cargo build --locked --release --target wasm32-unknown-unknown --manifest-path cad-engine-rust/Cargo.toml
 
       - name: Stage freshly built native drawing engine WebAssembly
+        if: always()
         run: node scripts/copy-cad-engine-wasm.mjs
 
       # The staged wasm and the manifest the copy script regenerated, so a branch
