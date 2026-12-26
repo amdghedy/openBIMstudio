@@ -1085,6 +1085,12 @@ function convertEntity(e: Any, cx: Ctx, depth: number, insertLayer: string | nul
         worldH: h,
         embedded,
         ...(bytes > 0 ? { embeddedBytes: bytes } : {}),
+        // The frame's handle is what joins this placement to its bytes: the
+        // registry that carries them is keyed by the handle the engine reports
+        // for the same frame. Without it every embedded picture on a real sheet
+        // arrived nameless, could not find its pixels, and IMAGELIST collapsed
+        // them by format because its dedupe key is (format, handle).
+        ...(typeof e.handle === "string" && e.handle ? { handle: e.handle.toLowerCase() } : {}),
       }];
     }
     case "ATTRIB_ATTACHED":

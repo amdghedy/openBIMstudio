@@ -49,7 +49,17 @@ export type DwgReaderRequest = DwgParseRequest | DwgThumbnailRequest;
 
 export type DwgParseResponse =
   | { id: number; kind: "started" }
-  | { id: number; ok: true; doc: unknown; summary: string; version: string; entityCount: number }
+  | {
+      id: number;
+      ok: true;
+      doc: unknown;
+      summary: string;
+      version: string;
+      entityCount: number;
+      pictures?: DwgCarriedPicture[];
+      picturesSkipped?: string[];
+      picturesDigest?: string;
+    }
   | { id: number; ok: false; code: DwgReaderErrorCode; message: string; detail?: string };
 
 export type DwgThumbnailResponse =
@@ -163,7 +173,20 @@ const DWG_ERROR_CODES: ReadonlySet<string> = new Set([
   "init-failed", "invalid-file", "unsupported-version", "parse-failed", "internal",
 ]);
 
-export type DwgParseSuccessData = { doc: unknown; summary: string; version: string; entityCount: number };
+/** One picture that travelled inside the drawing, carried out of the worker. */
+export type DwgCarriedPicture = { handle: string; kind: string; bytesB64: string };
+export type DwgParseSuccessData = {
+  doc: unknown;
+  summary: string;
+  version: string;
+  entityCount: number;
+  /** Pictures the drawing carries inside itself (OLE frames), if any. */
+  pictures?: DwgCarriedPicture[];
+  /** Handles whose pictures the engine chose not to extract. */
+  picturesSkipped?: string[];
+  /** Digest of the source bytes the pictures belong to; absent only if none were carried. */
+  picturesDigest?: string;
+};
 export type DwgThumbSuccessData = { mime: string; dataB64: string };
 
 export function validateDwgParseSuccess(res: unknown):
@@ -174,7 +197,41 @@ export function validateDwgParseSuccess(res: unknown):
   if (typeof r.doc !== "object" || r.doc === null) return { ok: false, message: "The DWG reader returned a success without a document object." };
   if (typeof r.summary !== "string" || typeof r.version !== "string") return { ok: false, message: "The DWG reader returned a success without summary/version strings." };
   if (!Number.isSafeInteger(r.entityCount) || (r.entityCount as number) < 0) return { ok: false, message: "The DWG reader returned a success with an invalid entity count." };
-  return { ok: true, data: { doc: r.doc, summary: r.summary as string, version: r.version as string, entityCount: r.entityCount as number } };
+  // Pictures are optional, but a reply that carries a malformed batch is distrusted
+  // rather than half-accepted: a picture registry keyed by a wrong handle would draw
+  // someone else's logo, and a frame with no bytes must say so instead.
+  let pictures: DwgCarriedPicture[] | undefined;
+  if (r.pictures !== undefined) {
+    if (!Array.isArray(r.pictures)) return { ok: false, message: "The DWG reader returned a picture batch that is not a list." };
+    pictures = [];
+    for (const item of r.pictures) {
+      if (!item || typeof item !== "object") return { ok: false, message: "The DWG reader returned a malformed picture entry." };
+      const it = item as Record<string, unknown>;
+      if (typeof it.handle !== "string" || it.handle.length === 0) return { ok: false, message: "The DWG reader returned a picture with no frame handle." };
+      if (typeof it.kind !== "string" || it.kind.length === 0) return { ok: false, message: "The DWG reader returned a picture with no format." };
+      if (typeof it.bytesB64 !== "string" || it.bytesB64.length === 0) return { ok: false, message: "The DWG reader returned a picture with no bytes." };
+      pictures.push({ handle: it.handle, kind: it.kind, bytesB64: it.bytesB64 });
+    }
+    if (pictures.length === 0) pictures = undefined;
+  }
+  let picturesSkipped: string[] | undefined;
+  if (r.picturesSkipped !== undefined) {
+    if (!Array.isArray(r.picturesSkipped) || r.picturesSkipped.some((h) => typeof h !== "string")) {
+      return { ok: false, message: "The DWG reader returned a malformed skipped-picture list." };
+    }
+    picturesSkipped = r.picturesSkipped as string[];
+  }
+  let picturesDigest: string | undefined;
+  if (r.picturesDigest !== undefined) {
+    if (typeof r.picturesDigest !== "string" || r.picturesDigest.length === 0) return { ok: false, message: "The DWG reader returned a picture batch with no source digest." };
+    picturesDigest = r.picturesDigest;
+  }
+  if (pictures && !picturesDigest) return { ok: false, message: "The DWG reader returned pictures without the digest of the drawing they came from." };
+  const data: DwgParseSuccessData = { doc: r.doc, summary: r.summary as string, version: r.version as string, entityCount: r.entityCount as number };
+  if (pictures) data.pictures = pictures;
+  if (picturesSkipped?.length) data.picturesSkipped = picturesSkipped;
+  if (picturesDigest) data.picturesDigest = picturesDigest;
+  return { ok: true, data };
 }
 
 export function validateDwgThumbSuccess(res: unknown):

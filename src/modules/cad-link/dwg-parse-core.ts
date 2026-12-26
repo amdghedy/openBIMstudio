@@ -12,6 +12,7 @@
 import type { DxfDocument } from "../drawings/dxf-types";
 import { dwgDatabaseToDxfDocument } from "../drawings/dwg-convert";
 import { acadEngineVersion, parseWithAcadEngine } from "../drawings/acad-engine";
+import { registerEmbeddedPictures, sessionOnlyKey, sourceDigest } from "../drawings/embedded-pictures";
 import { DwgParseError, sniffDwgVersion, type DwgReaderErrorCode } from "./dwg-reader-protocol";
 
 type Any = Record<string, any>;
@@ -23,6 +24,10 @@ export interface DwgParseResult {
   version: string;
   /** Number of drawable entities produced by the converter. */
   entityCount: number;
+  /** Pictures the drawing carries inside itself (OLE frames), by frame handle. */
+  embeddedPictures?: Map<string, { kind: "wmf" | "emf" | "raster" | "dib"; bytes: Uint8Array }>;
+  /** Handles whose pictures the engine chose not to extract. */
+  embeddedPicturesSkipped?: string[];
 }
 
 /** Reader singleton (wasm instantiation is expensive; reuse across parses). */
@@ -165,11 +170,28 @@ export async function parseDwgBytes(buffer: ArrayBuffer, fileName: string, opts:
   try {
     const acad = await parseWithAcadEngine(bytes, fileName, blockExpansionOption(opts.nativeBlocks));
     if (acad && acad.entityCount > 0) {
+      // The drawing's own embedded pictures travel inside the DWG. Hold them by
+      // source digest before returning, exactly as the DXF path does: the frame
+      // carries a handle, the registry carries the bytes under that handle, and
+      // without this registration every frame on a real sheet reports that it
+      // needs its source file even in the session that just read it.
+      if (acad.embeddedPicturesSkipped?.length) acad.doc.embeddedPicturesSkipped = [...acad.embeddedPicturesSkipped];
+      if (acad.embeddedPictures?.size) {
+        try {
+          const key = (await sourceDigest(bytes)) ?? sessionOnlyKey();
+          registerEmbeddedPictures(key, acad.embeddedPictures);
+          acad.doc.sourceDigest = key;
+        } catch {
+          // The frames stay unresolved and say so; nothing else about the read changes.
+        }
+      }
       return {
         doc: acad.doc,
         summary: acad.summary,
         version: acad.version || sniff.code,
         entityCount: acad.entityCount,
+        ...(acad.embeddedPictures?.size ? { embeddedPictures: acad.embeddedPictures } : {}),
+        ...(acad.embeddedPicturesSkipped?.length ? { embeddedPicturesSkipped: [...acad.embeddedPicturesSkipped] } : {}),
       };
     }
     // Partial / empty decode — try LibreDWG before giving up
