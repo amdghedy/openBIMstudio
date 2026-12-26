@@ -42,13 +42,16 @@ Analysis, Interface, 4D/5D scheduling) and 16 from the Stage A audit of 2026-12-
 
 Ordered by the brief's stage sequence (§20), foundations before features.
 
-1. **`transaction-undo-redo`** (Stage B, limited). The architecture is already
-   right - one `HistoryManager` in `features/history.ts`, bounded depth, coalescing,
-   nested transactions with savepoints and rollback - so the gap is coverage: 46
-   sites push a command straight onto the stack and only 6 wrap their work in
-   `history.transaction`, which means a multi-step command can land as several undo
-   steps instead of one. Corrected 2026-12-26: an earlier version of this row said
-   commands carried their own separate histories, which the code does not support.
+1. **`transaction-undo-redo`** (Stage B, limited). There are two undo histories, not
+   one. `features/history.ts` is the application HistoryManager (bounded depth,
+   coalescing, nested transactions with savepoints and rollback) and the 2D viewer
+   keeps its own `undoStack` in `cad-viewer.ts`, with Ctrl+Z at line 14928 calling the
+   viewer's private `undo()` at 14930. So which change a Ctrl+Z reverses depends on
+   where the focus is, not on the order the user made the changes. Routing both into
+   one history is the foundation the rest of Stage B sits on. (Corrected twice on
+   2026-12-26: the first version said commands carried their own bookkeeping, the
+   second swung to saying there was only one stack; the line numbers above are what
+   settled it.)
 2. **`dwg-export-text-fidelity`** (Stage G, limited). The export writes the user's
    4,004 TEXT as 4,000 MTEXT plus 4 TEXT and drops his style names — 3,984 of them land
    on `Standard`. A save and reopen changes text appearance. This sits upstream of the
@@ -76,7 +79,7 @@ Ordered by the brief's stage sequence (§20), foundations before features.
 | `cad-font-catalogue` | F | limited | merge plus served proof owed | #1075 head 91d28045 |
 | `dwg-export-text-fidelity` | G | limited | TEXT to MTEXT and style names dropped on save | drawing proof 2, `working-after.dxf` parsed |
 | `dwg-binary-interoperability` | G | limited | no independent-tool open of a written DWG | `docs/INTEROPERABILITY_MATRIX.md` has no passing write row |
-| `transaction-undo-redo` | B | limited | only 6 commands wrap their work in a transaction | 46 `history.push` sites vs 6 `history.transaction` sites |
+| `transaction-undo-redo` | B | limited | two undo histories: the app stack and the 2D viewer's own | `history.ts` 43 `push` / 6 `transaction`; `cad-viewer.ts` undoStack 2973, Ctrl+Z 14928 |
 | `mep-engineering` | E | limited | no system-level acceptance | module inventory: 48 files, 11,934 lines |
 | `parametric-families` | C | limited | regeneration not proven on a project | 53 files, 13,980 lines; registry family rows |
 | `performance-large-drawings` | L | limited | one measurement only | about 70 s open for a 16 MB DWG |

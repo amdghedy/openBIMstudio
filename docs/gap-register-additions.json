@@ -142,22 +142,23 @@
       "area": "Platform",
       "stage": "B",
       "maturity": "limited",
-      "capability": "One undo stack for the whole application, with a transaction boundary around each command.",
-      "exists": "features/history.ts holds the single HistoryManager: bounded depth 100, coalescing for rapid same-label edits, nested transactions that fold into one undoable command, savepoints and rollback when a nested scope throws. TransactionService's canonical mode records into that same stack, so Ctrl+Z, the ribbon undo buttons and property changes share one history, and a document transition clears it.",
-      "missing": "Coverage, not architecture: 43 history.push call sites across src against 6 history.transaction sites. Most are one push per user action (features/authoring.ts routes all of its pushes through a single recordHistory wrapper), so the question is not how many sites there are but which single action can reach more than one of them; that has to be established command by command, and the two shapes that matter - a command that pushes per selected object, and a command that pushes per property - are the ones to look at first.",
-      "risk": "Medium. A user who has to press undo four times for one command loses confidence in the model, and a partial command that throws is harder to unwind.",
-      "required_change": "Wrap the two multi-push functions in history.transaction so one action is one undo step, then go command by command through the 46 push sites and record which are single-step by construction; prove one undo press reverts a whole command on the user's drawing.",
+      "capability": "One undo history in document order across the whole application, with a transaction boundary around each command.",
+      "exists": "Two undo mechanisms, both real. features/history.ts is the application-level HistoryManager: bounded depth 100, coalescing, nested transactions that fold into one undoable command, savepoints and rollback on failure, and TransactionService's canonical mode records into it. Separately, the 2D drawing viewer keeps its own undoStack of UndoAction entries (src/features/cad-viewer.ts: declared at 2973, pushed at 3004, undone at 6539), and the viewer's Ctrl+Z handler at 14928 calls that private undo at 14930.",
+      "missing": "There is no single history. A 2D drawing edit is undone from the viewer's own stack and an authoring, 3D or property change is undone from the application stack, so which change Ctrl+Z reverses depends on where the focus is rather than on the order the user made them. 43 application-level history.push sites and 6 history.transaction sites sit on one side; the viewer's stack sits on the other.",
+      "risk": "High. Two histories over one document is the failure a user cannot reason about: undo appears to skip work or to reverse the wrong thing.",
+      "required_change": "Route the viewer's undo actions into the one application history (or make the viewer's stack the single source and have history delegate to it), keeping the block-edit and document-transition rules the viewer already enforces; then prove the interleaved case on the user's drawing: a 2D edit, an authoring or property change, and a Ctrl+Z sequence that reverses them in the order they were made.",
       "depends_on": [],
       "source_files": [
+        "src/features/history.ts",
+        "src/features/cad-viewer.ts",
         "src/modules/transaction/index.ts"
       ],
-      "acceptance_test": "Per-command undo/redo tests plus a served undo/redo sequence on the user's drawing.",
+      "acceptance_test": "An interleaved undo sequence across a 2D edit and a model change that reverses in document order, plus the existing tests/history.test.cjs and tests/undo-transaction-architecture.test.cjs staying green.",
       "evidence": [
-        "Stage A audit 2026-12-26, corrected twice the same day: 43 history.push( call sites (comments excluded), 6 history.transaction( sites, 7 TransactionService construction sites; features/authoring.ts has one push site inside a recordHistory wrapper, so an earlier count of four there was the heuristic's, not the code's"
+        "Stage A audit 2026-12-26, corrected twice the same day: features/history.ts (377 lines) with 43 history.push( sites and 6 history.transaction( sites; src/features/cad-viewer.ts undoStack at 2973/3004/6539 and the Ctrl+Z handler at 14928 calling the private undo at 14930; 7 TransactionService construction sites"
       ],
       "limitations": [
-        "Counted by call site, not by command coverage.",
-        "The one-stack architecture is already in place; what is missing is that every command uses it."
+        "Counted by call site and by reading the handlers; not yet measured by an interleaved undo run on the user's drawing, which is the acceptance test above."
       ]
     },
     {
