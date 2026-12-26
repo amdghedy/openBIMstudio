@@ -12,33 +12,11 @@
  * the drawing was made with. Core families load with the app; the rest load the
  * first time a style or the font picker asks for them.
  */
-import manifest from "./font-manifest.json";
+import { FONT_MANIFEST_DATA } from "./font-manifest";
+import type { FontFamilyEntry, FontManifest } from "./font-catalogue-types";
 
-export interface FontFaceFile {
-  file: string;
-  weight: number;
-  style: "normal" | "italic";
-}
-
-export interface FontFamilyEntry {
-  family: string;
-  kind: "sans" | "serif" | "mono" | "script" | "display";
-  tier: "core" | "on-demand";
-  licence: string;
-  licenceFile: string;
-  metricCompatible?: string;
-  substitutes: string[];
-  faces: FontFaceFile[];
-}
-
-export interface FontManifest {
-  version: number;
-  note?: string;
-  core: string[];
-  families: FontFamilyEntry[];
-}
-
-export const FONT_MANIFEST = manifest as FontManifest;
+export const FONT_MANIFEST: FontManifest = FONT_MANIFEST_DATA;
+export type { FontFamilyEntry, FontManifest };
 export const FONT_BASE = "/fonts/";
 
 /** The face a drawing's font name resolves to, with the reason it was chosen. */
@@ -143,6 +121,36 @@ export async function ensureFamily(family: FontFamilyEntry): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/**
+ * Put the core @font-face rules in the document. Synchronous and cheap: it only
+ * writes the rules, the browser fetches a file when a drawing first draws with
+ * that family. Doing this instead of awaiting the files keeps the faces out of
+ * the startup path.
+ */
+export function installCoreFaceRules(): void {
+  if (typeof document === "undefined") return;
+  for (const family of FONT_MANIFEST.families) {
+    if (family.tier !== "core" || injected.has(family.family)) continue;
+    injected.add(family.family);
+    const style = document.createElement("style");
+    style.dataset.fontFamily = family.family;
+    style.textContent = faceRules(family);
+    document.head.append(style);
+  }
+}
+
+/**
+ * Repaint once the core faces are in. Text drawn before a face arrives uses the
+ * next name in the stack, which has different metrics; one repaint after the
+ * faces land puts the drawing back on the metrics it was made with.
+ */
+export function repaintWhenFontsReady(redraw: () => void): void {
+  if (typeof document === "undefined" || !document.fonts) return;
+  installCoreFaceRules();
+  const core = FONT_MANIFEST.families.filter((f) => f.tier === "core");
+  Promise.all(core.map((f) => ensureFamily(f))).then(() => redraw()).catch(() => {});
 }
 
 /** Load every core family. Called once when the viewer starts. */

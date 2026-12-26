@@ -169,6 +169,7 @@ import {
 } from "../modules/cad-viewer/cad-2d-extras";
 import * as PolyBool from "../modules/cad-viewer/poly-boolean";
 import * as AcadAdv from "../modules/cad-viewer/acad-advanced";
+import * as FontCat from "../modules/cad-viewer/font-catalogue";
 import { evalExpr, isCalcExpr } from "../modules/cad-viewer/cad-cal";
 import { svgIcon, type IconName } from "./icon-set";
 import {
@@ -1797,6 +1798,10 @@ const CAD_CSS = `
 
 function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   const root = page;
+  // The faces a drawing names are shipped with the app, so text never falls back
+  // to a browser default. The rules go in now; the files load on first use and
+  // one repaint follows, which keeps them out of the startup path.
+  FontCat.repaintWhenFontsReady(() => draw());
   root.className = "obs-cad-viewer";
   root.setAttribute("data-obs-own-wheel", "");
   root.style.cssText =

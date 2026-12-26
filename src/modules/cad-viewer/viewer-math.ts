@@ -3,6 +3,7 @@
  * No DOM, no rendering; everything works on the flattened DxfEntity vocabulary the DXF/DWG readers produce.
  */
 import { findFont } from "../drawings/cad-styles";
+import { fontStackFor } from "./font-catalogue";
 import { resolvedOf } from "../drawings/block-refs";
 import type { DxfEntity, DxfInsert, DxfLayout, DxfPoint, DxfUnits, DxfViewport } from "../drawings/dxf-types";
 import { bulgeArc, polylineArea, polylineBBox, polylineLength, tessellatePolyline } from "../drawings/dxf-geometry";
@@ -650,14 +651,22 @@ export const arcSweepDeg = (s: number, e: number) => norm360(e - s) || 360;
 export function textFontCss(e: Extract<DxfEntity, { type: "TEXT" }>, px: number): string {
   const raw = String(e.font ?? "").trim();
   const known = findFont(raw);
-  if (known && known.kind !== "stroke") return `${e.italic ? "italic " : ""}${e.bold ? "bold " : ""}${px}px ${known.css}`;
+  // A face the catalogue ships leads the stack: it is metrically compatible with
+  // the name the drawing asks for, so the notes keep their line lengths and word
+  // spacing even on a machine that has never had the original installed. The
+  // original name stays behind it, so a machine that does have the face still
+  // uses it when the shipped file cannot load.
+  if (known && known.kind !== "stroke") {
+    const fallback = known.kind === "serif" ? "serif" : known.kind === "mono" ? "monospace" : known.kind === "script" ? "cursive" : "sans-serif";
+    return `${e.italic ? "italic " : ""}${e.bold ? "bold " : ""}${px}px ${fontStackFor(raw, fallback)}`;
+  }
   const base = raw.replace(/\.(shx|ttf|otf|ttc)$/i, "").replace(/[^A-Za-z0-9 _-]/g, "");
   const k = base.toLowerCase();
   let stack = "sans-serif";
   if (/^(txt|monotxt|mono|courier|consolas|lucida console)/.test(k)) stack = base ? `"${base}", "Courier New", monospace` : "monospace";
   else if (/^(romanc|romant|romand|times|roman|georgia|garamond|palatino|cambria|serif|scriptc|scripts)/.test(k)) stack = `"${/^(roman[cdt]?|script[cs])$/.test(k) ? "Times New Roman" : base}", "Times New Roman", serif`;
   else if (base && !/^(simplex|iso|isocp|isocpeur|romans|standard|gothic[a-z]*|italic[a-z]*|complex|monotxt)/.test(k)) stack = `"${base}", sans-serif`;
-  return `${e.italic ? "italic " : ""}${e.bold ? "bold " : ""}${px}px ${stack}`;
+  return `${e.italic ? "italic " : ""}${e.bold ? "bold " : ""}${px}px ${fontStackFor(raw, stack)}`;
 }
 
 /** DWG default MTEXT line pitch = 5/3 of the text height. */
