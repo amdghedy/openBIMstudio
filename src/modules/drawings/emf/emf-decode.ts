@@ -57,7 +57,7 @@ function decodeDib(dib: Uint8Array): EmfBitmap | null {
   // BI_RGB is the only encoding a metafile blit uses in practice; anything else
   // (RLE, JPEG, PNG) would need a codec and is reported as undecoded instead.
   if (compression !== 0) return null;
-  if (bpp !== 1 && bpp !== 4 && bpp !== 8 && bpp !== 24 && bpp !== 32) return null;
+  if (bpp !== 1 && bpp !== 4 && bpp !== 8 && bpp !== 16 && bpp !== 24 && bpp !== 32) return null;
 
   let paletteOffset = headerSize;
   const paletteCount = bpp <= 8 ? dv.getUint32(32, true) || 1 << bpp : 0;
@@ -87,6 +87,13 @@ function decodeDib(dib: Uint8Array): EmfBitmap | null {
         rgba[o] = dib[rowStart + x * 4 + 2];
         rgba[o + 1] = dib[rowStart + x * 4 + 1];
         rgba[o + 2] = dib[rowStart + x * 4];
+        rgba[o + 3] = 255;
+      } else if (bpp === 16) {
+        // BI_RGB at 16 bpp is RGB555: five bits per channel, high bit unused.
+        const v = dib[rowStart + x * 2] | (dib[rowStart + x * 2 + 1] << 8);
+        rgba[o] = ((v >> 10) & 0x1f) * 255 / 31;
+        rgba[o + 1] = ((v >> 5) & 0x1f) * 255 / 31;
+        rgba[o + 2] = (v & 0x1f) * 255 / 31;
         rgba[o + 3] = 255;
       } else if (bpp === 8) {
         const i = dib[rowStart + x] * 3;
@@ -144,8 +151,12 @@ export function decodeEmf(bytes: Uint8Array): EmfDecodeResult {
       // cbBitsSrc(60) iUsageSrc(64) dwRop(68) cxDest(72) cyDest(76)
       const xDest = dv.getInt32(p + 24, true);
       const yDest = dv.getInt32(p + 28, true);
-      const cxDest = dv.getInt32(p + 72, true);
-      const cyDest = dv.getInt32(p + 76, true);
+      const cxSrcField = dv.getInt32(p + 40, true);
+      const cySrcField = dv.getInt32(p + 44, true);
+      // A STRETCHDIBITS record names its destination size in its last two
+      // fields; a plain BITBLT has no such fields and draws the source 1:1.
+      const cxDest = type === EMR_STRETCHDIBITS ? dv.getInt32(p + 72, true) : cxSrcField;
+      const cyDest = type === EMR_STRETCHDIBITS ? dv.getInt32(p + 76, true) : cySrcField;
       const offBmi = dv.getUint32(p + 48, true);
       const cbBmi = dv.getUint32(p + 52, true);
       const offBits = dv.getUint32(p + 56, true);
