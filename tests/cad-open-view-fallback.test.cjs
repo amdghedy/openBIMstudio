@@ -84,7 +84,7 @@ t("the viewer asks the question and fits instead of opening on nothing", () => {
 
 t("the zoom percentage is measured against the working view, not junk-widened bounds", () => {
   const p = fs.readFileSync(path.join(root, "src/features/cad-viewer.ts"), "utf8");
-  assert.ok(p.includes("const zoomBase = openFitBounds ?? bounds;"), "the zoom baseline is the working fit");
+  assert.ok(p.includes("const zoomBase = M.zoomReadoutBase(layoutI, bounds, openFitBounds);"), "the zoom baseline is the working fit in model space, and the sheet in a layout");
   assert.ok(!/fitView\(bounds, view\.w, view\.h\)\.scale \* 100/.test(p), "the percentage must not divide by a fit of the whole content box");
 });
 

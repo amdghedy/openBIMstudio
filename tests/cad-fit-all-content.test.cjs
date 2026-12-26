@@ -85,8 +85,10 @@ t("the status-bar zoom percentage is relative to the working view", () => {
   const s = fs.readFileSync(path.join(root, "src/features/cad-viewer.ts"), "utf8");
   // Measured against a fit of the content box, his drawing reads 250,737% at an
   // ordinary view, because the content box is widened by stray geometry.
-  assert.match(s, /const zoomBase = openFitBounds \?\? bounds;/,
-    "the zoom baseline must be the working view");
+  // The baseline is chosen per space: model space keeps the working view, a
+  // layout measures its own sheet (zoomReadoutBase in viewer-math.ts).
+  assert.match(s, /const zoomBase = M\.zoomReadoutBase\(layoutI, bounds, openFitBounds\);/,
+    "the zoom baseline must be the working view in model space");
   assert.match(s, /Math\.round\(\(view\.scale \/ M\.fitView\(zoomBase, view\.w, view\.h\)\.scale\) \* 100\)/,
     "the zoom percentage must be measured against that baseline");
 });
