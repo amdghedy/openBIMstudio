@@ -667,6 +667,108 @@ const estCharW = (e: Extract<DxfEntity, { type: "TEXT" }>): number =>
 const linePitch = (e: Extract<DxfEntity, { type: "TEXT" }>): number =>
   e.height * Math.max(e.lineSpacing ?? 1, 0.1) * TEXT_LINE_PITCH;
 
+/**
+ * Offscreen 2D context used to measure text in the face it is actually drawn in.
+ *
+ * Wrapping used to count characters against a flat 0.6 em estimate, which is the
+ * stroke font's advance. A note that names a real typeface draws at about 0.36 em
+ * per character, so the same box wrapped at roughly 60% of its declared width and
+ * broke in the middle of a line that fits: his PK-1 callout declared 9,280.2 mm
+ * at 800 mm height, measures 7,226 mm on one line, and broke after "an" at
+ * 4,890 mm. Wrap and draw now measure the same way; node has no canvas, so the
+ * estimate stays as the fallback and the pure functions keep working headless.
+ */
+let measureCtx: CanvasRenderingContext2D | null | undefined;
+function textMeasurer(): CanvasRenderingContext2D | null {
+  if (measureCtx !== undefined) return measureCtx;
+  try {
+    measureCtx = typeof document !== "undefined" && typeof document.createElement === "function"
+      ? document.createElement("canvas").getContext("2d")
+      : null;
+  } catch { measureCtx = null; }
+  return measureCtx;
+}
+
+/** Width of `text` in drawing units, in the face the run is drawn with; null when nothing can measure. */
+function measuredWidth(
+  e: Extract<DxfEntity, { type: "TEXT" }>,
+  run: { bold?: boolean; italic?: boolean; widthFactor?: number },
+  text: string,
+  size: number,
+): number | null {
+  const ctx = textMeasurer();
+  if (!ctx || !text) return text ? null : 0;
+  const wf = run.widthFactor && run.widthFactor > 0 ? run.widthFactor : (e.widthFactor && e.widthFactor > 0 ? e.widthFactor : 1);
+  ctx.font = textFontCss(
+    { ...e, ...(run.bold != null ? { bold: run.bold } : {}), ...(run.italic != null ? { italic: run.italic } : {}) },
+    size,
+  );
+  const w = ctx.measureText(text).width;
+  return Number.isFinite(w) ? w * wf : null;
+}
+
+/**
+ * Greedy wrap of one logical line at a measured column width. Words move to the
+ * next line when they no longer fit; a word wider than the whole column is split
+ * by characters, as native CAD does. Every width comes from the same per-glyph
+ * measurement the canvas uses to draw, so a line that fits is never broken.
+ */
+function wrapLineByWidth(
+  e: Extract<DxfEntity, { type: "TEXT" }>,
+  line: TextViewRun[],
+  wrapWidth: number,
+): TextViewRun[][] {
+  const size = Math.max(e.height, 1e-9);
+  const widthOf = (run: TextViewRun, text: string): number =>
+    measuredWidth(e, run, text, size) ?? text.length * estCharW(e);
+  const out: TextViewRun[][] = [];
+  let cur: TextViewRun[] = [];
+  let curW = 0;
+  const flush = () => {
+    while (cur.length && /^\s+$/.test(cur[cur.length - 1].text)) {
+      curW -= widthOf(cur[cur.length - 1], cur[cur.length - 1].text);
+      cur.pop();
+    }
+    out.push(cur);
+    cur = [];
+    curW = 0;
+  };
+  for (const tk of tokensOf(line)) {
+    const w = widthOf(tk.run, tk.text);
+    if (/^\s+$/.test(tk.text)) {
+      if (!cur.length) continue; // a wrapped line never starts with a gap
+      if (curW + w > wrapWidth + 1e-9) { flush(); continue; } // a trailing gap that no longer fits is invisible
+      cur.push({ ...tk.run, text: tk.text });
+      curW += w;
+      continue;
+    }
+    if (curW && curW + w > wrapWidth + 1e-9) flush();
+    if (w > wrapWidth + 1e-9) {
+      // Longer than the whole column: fill the rest of the line, then keep splitting.
+      let rest = tk.text;
+      while (rest) {
+        let take = 0, acc = 0;
+        while (take < rest.length) {
+          const next = widthOf(tk.run, rest[take]);
+          if (curW + acc + next > wrapWidth + 1e-9 && (acc > 0 || curW > 0)) break;
+          acc += next;
+          take++;
+        }
+        if (!take) take = 1;
+        cur.push({ ...tk.run, text: rest.slice(0, take) });
+        curW += acc;
+        rest = rest.slice(take);
+        if (rest) flush();
+      }
+      continue;
+    }
+    cur.push({ ...tk.run, text: tk.text });
+    curW += w;
+  }
+  flush();
+  return out;
+}
+
 /** Words and gaps of one logical line, keeping the run each token came from. */
 function tokensOf(line: TextViewRun[]): Array<{ text: string; run: TextViewRun }> {
   const out: Array<{ text: string; run: TextViewRun }> = [];
@@ -777,8 +879,12 @@ export function textRuns(e: Extract<DxfEntity, { type: "TEXT" }>): TextViewRun[]
     }
   }
   if (!e.wrapWidth || e.wrapWidth <= 0) return logical;
-  const maxChars = Math.max(1, Math.floor(e.wrapWidth / estCharW(e) + 1e-9));
   const out: TextViewRun[][] = [];
+  if (textMeasurer()) {
+    for (const line of logical) for (const wrapped of wrapLineByWidth(e, line, e.wrapWidth)) out.push(wrapped);
+    return out;
+  }
+  const maxChars = Math.max(1, Math.floor(e.wrapWidth / estCharW(e) + 1e-9));
   for (const line of logical) for (const wrapped of wrapLine(line, maxChars)) out.push(wrapped);
   return out;
 }
