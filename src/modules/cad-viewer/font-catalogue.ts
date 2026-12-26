@@ -68,9 +68,9 @@ export function substitutionLabel(name: string | undefined): string | undefined 
   const s = substitutionFor(name);
   if (!s) return undefined;
   if (s.exact) return `${s.family.family} (shipped)`;
-  return s.metricCompatible
-    ? `${s.requested} draws as ${s.family.family} (same metrics)`
-    : `${s.requested} draws as ${s.family.family}`;
+  if (s.metricCompatible) return `${s.requested} draws as ${s.family.family} (same metrics)`;
+  if (s.family.closestTo?.length) return `${s.requested} draws as ${s.family.family} (closest face, metrics differ)`;
+  return `${s.requested} draws as ${s.family.family}`;
 }
 
 /** CSS font-family stack for a drawing font name: the shipped face first, the original after it. */

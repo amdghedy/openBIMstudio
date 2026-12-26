@@ -125,6 +125,45 @@ export const FONT_MANIFEST_DATA: FontManifest = {
       ]
     },
     {
+      "family": "Open Sans",
+      "kind": "sans",
+      "tier": "on-demand",
+      "licence": "OFL 1.1",
+      "licenceFile": "extra/opensans-OFL.txt",
+      "closestTo": ["Segoe UI", "Tahoma", "Trebuchet MS"],
+      "substitutes": ["Segoe UI", "segoeui.ttf", "Tahoma", "tahoma.ttf", "Trebuchet MS", "trebuc.ttf"],
+      "faces": [
+        { "file": "extra/opensans-400.woff2", "weight": 400, "style": "normal" },
+        { "file": "extra/opensans-400i.woff2", "weight": 400, "style": "italic" },
+        { "file": "extra/opensans-700.woff2", "weight": 700, "style": "normal" }
+      ]
+    },
+    {
+      "family": "Noto Sans",
+      "kind": "sans",
+      "tier": "on-demand",
+      "licence": "OFL 1.1",
+      "licenceFile": "extra/notosans-OFL.txt",
+      "closestTo": ["Verdana"],
+      "substitutes": ["Verdana", "verdana.ttf"],
+      "faces": [
+        { "file": "extra/notosans-400.woff2", "weight": 400, "style": "normal" },
+        { "file": "extra/notosans-700.woff2", "weight": 700, "style": "normal" }
+      ]
+    },
+    {
+      "family": "Questrial",
+      "kind": "sans",
+      "tier": "on-demand",
+      "licence": "OFL 1.1",
+      "licenceFile": "extra/questrial-OFL.txt",
+      "closestTo": ["Century Gothic"],
+      "substitutes": ["Century Gothic", "gothic.ttf"],
+      "faces": [
+        { "file": "extra/questrial-400.woff2", "weight": 400, "style": "normal" }
+      ]
+    },
+    {
       "family": "Gelasio",
       "kind": "serif",
       "tier": "on-demand",

@@ -528,7 +528,11 @@ export function openFontPicker(current: string | undefined, onPick: (font: strin
       rows.push({
         font: fam.family,
         label: fam.family,
-        sub: fam.metricCompatible ? "shipped - same metrics as " + fam.metricCompatible : "shipped",
+        sub: fam.metricCompatible
+          ? "shipped - same metrics as " + fam.metricCompatible
+          : fam.closestTo?.length
+            ? "shipped - closest face for " + fam.closestTo.join(", ") + " (metrics differ)"
+            : "shipped",
       });
     }
     for (const f of CAD_FONTS) {

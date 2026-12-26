@@ -56,7 +56,7 @@ t("the substitution reads as a sentence for the panel", () => {
 t("every core family has files on disk and a licence", () => {
   const m = F.FONT_MANIFEST;
   assert.deepStrictEqual(m.core.slice().sort(), ["Arimo", "Carlito", "Cousine", "Tinos"]);
-  assert.strictEqual(m.families.length, 6);
+  assert.strictEqual(m.families.length, 9);
   let faces = 0;
   for (const fam of m.families) {
     for (const f of fam.faces) {
@@ -69,7 +69,7 @@ t("every core family has files on disk and a licence", () => {
     assert.ok(fs.existsSync(lic), "missing licence " + fam.licenceFile);
     assert.ok(fs.statSync(lic).size > 1000, "licence text looks empty for " + fam.family);
   }
-  assert.strictEqual(faces, 19);
+  assert.strictEqual(faces, 25);
 });
 
 t("the @font-face rules point at the shipped files", () => {
@@ -82,7 +82,7 @@ t("the @font-face rules point at the shipped files", () => {
 t("the on-demand tier is not in the core set", () => {
   const byTier = (tier) => F.FONT_MANIFEST.families.filter((f) => f.tier === tier).map((f) => f.family).sort();
   assert.deepStrictEqual(byTier("core"), ["Arimo", "Carlito", "Cousine", "Tinos"]);
-  assert.deepStrictEqual(byTier("on-demand"), ["Caladea", "Gelasio"]);
+  assert.deepStrictEqual(byTier("on-demand"), ["Caladea", "Gelasio", "Noto Sans", "Open Sans", "Questrial"]);
 });
 
 t("every face his file names resolves to a shipped family", () => {
@@ -96,6 +96,18 @@ t("the preview line uses the shipped face too", () => {
   const css = F.previewFontCss("Calibri", 16);
   assert.ok(css.startsWith('16px "Carlito", "Calibri"'), css);
   assert.ok(F.previewFontCss("Calibri", 16, true, true).startsWith('italic bold 16px "Carlito"'));
+});
+
+t("the names that used to fall back now resolve, and say how close they are", () => {
+  for (const name of ["Segoe UI", "Tahoma", "Verdana", "Trebuchet MS", "Century Gothic"]) assert.ok(F.substitutionFor(name), name + " must resolve");
+  // honesty: a face that is only the closest one must not claim the metrics
+  for (const name of ["Segoe UI", "Verdana", "Century Gothic"]) {
+    const s = F.substitutionFor(name);
+    assert.strictEqual(s.metricCompatible, undefined, name + " must not claim metric compatibility");
+    assert.ok(s.family.closestTo.includes(name), name + " must be listed as a closest-face name");
+    assert.ok(F.substitutionLabel(name).includes("closest face"), name + " label must say closest face");
+  }
+  assert.strictEqual(F.substitutionLabel("Calibri"), "Calibri draws as Carlito (same metrics)");
 });
 
 console.log(`${pass} passed, ${fail} failed`);

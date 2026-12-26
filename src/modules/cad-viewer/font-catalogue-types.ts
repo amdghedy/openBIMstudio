@@ -12,6 +12,8 @@ export interface FontFamilyEntry {
   licence: string;
   licenceFile: string;
   metricCompatible?: string;
+  /** Names this family is the closest shipped face for, without carrying their metrics. */
+  closestTo?: string[];
   substitutes: string[];
   faces: FontFaceFile[];
 }
