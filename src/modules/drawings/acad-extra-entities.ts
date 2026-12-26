@@ -8,7 +8,7 @@
  * styles ignored; tables past the 50x50 editable cap stay loose grid + cell text).
  */
 import type { DxfEntity, DxfPoint } from "./dxf-types";
-import { cleanText } from "./mtext";
+import { cleanText, mtextExtras, mtextFont, mtextWidthFactor } from "./mtext";
 import { MAX_TABLE_COLS, MAX_TABLE_ROWS, normalizeTable } from "./cad-table";
 
 type Any = Record<string, any>;
@@ -63,6 +63,15 @@ export function convertLeader(e: Any, c: Any, x: ExtraCtx): DxfEntity[] {
 
 export function convertMleader(e: Any, c: Any, x: ExtraCtx): DxfEntity[] {
   const out: DxfEntity[] = [];
+  // One callout, several entities: the leader line, its arrowhead and the note
+  // all carry the same meta.mleaderId, so the drawing treats them as ONE object
+  // (compound-objects.ts): a pick takes the whole callout, QSELECT TYPE
+  // MULTILEADER finds it, and the Properties panel counts it once. This is the
+  // path his drawings take - acadrust reports the entity here - so the tag has
+  // to be applied here as well as in the libredwg and DXF converters, or the
+  // object exists on screen and nowhere in the selection model.
+  const mlId = `ml-${String(e.handle ?? "") || "engine"}`;
+  const mlMeta = (role: "leader" | "arrow" | "text") => ({ meta: { mleaderId: mlId, role } });
   // A multileader carries an arrowhead, and it was the one thing a drawing full
   // of annotation notes was missing: the notes and their leaders drew, the
   // arrows did not. The engine reports each leader root's line as an
@@ -78,22 +87,35 @@ export function convertMleader(e: Any, c: Any, x: ExtraCtx): DxfEntity[] {
   for (const ln of (e.lines ?? []) as Any[]) {
     const pts = (Array.isArray(ln) ? ln : []).map(x.pt);
     if (pts.length < 2) continue;
-    out.push({ ...c, type: "LWPOLYLINE", points: pts, closed: false } as DxfEntity);
+    out.push({ ...c, type: "LWPOLYLINE", points: pts, closed: false, ...mlMeta("leader") } as DxfEntity);
     if (!arrowOn) continue;
     const tip = pts[0], next = pts[1];
     const dir = Math.atan2(tip.y - next.y, tip.x - next.x);
     const ring = arrowRing(tip, dir, arrowSize);
-    out.push({ ...c, type: "LWPOLYLINE", points: ring, closed: true, hatch: { solid: true, loops: [ring] } } as DxfEntity);
+    out.push({ ...c, type: "LWPOLYLINE", points: ring, closed: true, hatch: { solid: true, loops: [ring] }, ...mlMeta("arrow") } as DxfEntity);
   }
   // A multileader's text is MTEXT: it arrives with formatting runs
   // ({\fTimes New Roman|b0|i0|c0|p18;PK-1 to ...) and x.clean only turns \P into
   // a space, so the bubble used to show the codes instead of the note. cleanText
   // is the same MTEXT-to-plain path the DXF reader uses.
-  const text = cleanText(String(e.text ?? ""));
+  const raw = String(e.text ?? "");
+  const text = cleanText(raw);
   if (text.trim()) {
+    // The note's own formatting: `{\fTimes New Roman|b0|i0|c0|p18;...}` names a
+    // family, and dropping it drew every multileader in the default stroke face
+    // no matter what the drawing asked for. The same MTEXT fields the MTEXT path
+    // carries (family, weight, slant, width factor, inline runs) come along here.
+    const face = mtextFont(raw);
+    const wf = mtextWidthFactor(raw);
     out.push({
       ...c, type: "TEXT", position: x.pt(e.textLocation ?? e.contentBase),
       height: Number(e.textHeight ?? 0) || 2.5, value: text, rotation: Number(e.textRotation ?? 0) * x.deg,
+      ...(face.font ? { font: face.font } : {}),
+      ...(face.bold ? { bold: true } : {}),
+      ...(face.italic ? { italic: true } : {}),
+      ...(wf ? { widthFactor: wf } : {}),
+      ...mtextExtras(raw, Number(e.textWidth) || undefined, undefined),
+      ...mlMeta("text"),
     } as DxfEntity);
   }
   // Block content (#866): a multileader can carry a block instead of a text

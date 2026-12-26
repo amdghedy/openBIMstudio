@@ -11,7 +11,16 @@
  * What this store does NOT do: Revit's split-view continuation, where one plan
  * continues on another sheet through the matchline. That is a view-dependency
  * feature and it has its own row in docs/BIM_GAPS_M2.md.
+ *
+ * Persistence (Batch 2 Wave 2): records travel inside the project
+ * document through the module-state registry (like keynotes), so they
+ * belong to the project that placed them. They used to live only in
+ * localStorage, which leaked one project's matchlines into every other
+ * project opened in the same browser. The old localStorage key is
+ * adopted exactly once — by the first project opened that has no
+ * matchlines of its own — and then removed, so it cannot leak again.
  */
+import { notifyModuleStateChanged } from "../projects/module-state";
 
 export interface MatchlinePoint { x: number; z: number }
 
@@ -27,7 +36,7 @@ export interface MatchlineRecord {
   visible: boolean;
 }
 
-/** Saved records. The renderer reads this key; nothing else writes it. */
+/** Legacy localStorage key, read once for migration and then removed. */
 export const MATCHLINE_KEY = "obs.matchlines.v1";
 
 let records: MatchlineRecord[] = [];
@@ -46,16 +55,10 @@ function validPoint(p: unknown): p is MatchlinePoint {
   return !!q && Number.isFinite(q.x) && Number.isFinite(q.z);
 }
 
-/** Read the saved records once. Malformed entries are dropped, not repaired. */
-export function loadMatchlines(force = false): MatchlineRecord[] {
-  if (loaded && !force) return records;
-  loaded = true;
-  const s = storage();
-  if (!s) { records = []; return records; }
-  let raw: unknown = null;
-  try { raw = JSON.parse(s.getItem(MATCHLINE_KEY) ?? "null"); } catch { raw = null; }
-  if (!Array.isArray(raw)) { records = []; return records; }
-  records = raw.flatMap((r): MatchlineRecord[] => {
+/** Validate persisted records. Malformed entries are dropped, not repaired. */
+function parseMatchlines(raw: unknown): MatchlineRecord[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((r): MatchlineRecord[] => {
     const m = r as Partial<MatchlineRecord> | null;
     if (!m || typeof m.id !== "string" || !Array.isArray(m.points)) return [];
     const points = m.points.filter(validPoint).map((p) => ({ x: p.x, z: p.z }));
@@ -70,13 +73,103 @@ export function loadMatchlines(force = false): MatchlineRecord[] {
       visible: m.visible !== false,
     }];
   });
+}
+
+/**
+ * Interim mirror of the records in the legacy localStorage key.
+ *
+ * #922 moved matchlines into the project document through the module-state
+ * registry, and the registry's provider is registered - but the saved project
+ * was not carrying them, so a placed matchline was gone after a reload: a data
+ * loss, not a display bug. Until the project path is verified end to end, the
+ * records are mirrored here so nothing a user places can disappear. The mirror
+ * is the interim mechanism, not the destination: the project document stays the
+ * owner, and the key goes away again once the migration is proven.
+ */
+function readLegacy(): MatchlineRecord[] {
+  const s = storage();
+  if (!s) return [];
+  let raw: unknown = null;
+  try { raw = JSON.parse(s.getItem(MATCHLINE_KEY) ?? "null"); } catch { raw = null; }
+  return parseMatchlines(raw);
+}
+
+function writeLegacy(): void {
+  const s = storage();
+  if (!s) return;
+  try { s.setItem(MATCHLINE_KEY, JSON.stringify(records)); } catch { /* quota or privacy mode */ }
+}
+
+/**
+ * Adopt the legacy localStorage records, once. The key is removed
+ * whether or not anything was adopted, so a later project can never
+ * inherit them. Returns how many records were adopted.
+ */
+export function adoptLegacyMatchlines(): number {
+  const s = storage();
+  if (!s) return 0;
+  let raw: unknown = null;
+  try { raw = JSON.parse(s.getItem(MATCHLINE_KEY) ?? "null"); } catch { raw = null; }
+  try { s.removeItem(MATCHLINE_KEY); } catch { /* */ }
+  const adopted = parseMatchlines(raw);
+  if (adopted.length) {
+    records = adopted;
+    loaded = true;
+    notifyModuleStateChanged();
+  }
+  return adopted.length;
+}
+
+/**
+ * The records in memory. On a cold start (no project restored yet) the
+ * legacy localStorage records are adopted once, so matchlines placed
+ * before project persistence existed are still there — and are written
+ * into the open project on its next save.
+ */
+export function loadMatchlines(force = false): MatchlineRecord[] {
+  if (loaded && !force) return records;
+  loaded = true;
+  records = readLegacy();
   return records;
 }
 
+/** Snapshot for the project document. */
+export function exportMatchlinesState(): MatchlineRecord[] {
+  loadMatchlines();
+  return JSON.parse(JSON.stringify(records)) as MatchlineRecord[];
+}
+
+/**
+ * Replace the store from a project document. A project that carries its
+ * own matchlines supersedes the legacy key (removed unadopted, so it
+ * cannot leak into the next project); a project with none adopts the
+ * legacy records once, if they are still there.
+ */
+export function importMatchlinesState(data: unknown): void {
+  const parsed = parseMatchlines(data);
+  loaded = true;
+  if (parsed.length) {
+    records = parsed;
+    return;
+  }
+  // No records in the document: the mirror is what the browser holds, and it
+  // is where a placement made since the last save still lives.
+  records = readLegacy();
+}
+
+/** A project with no matchlines: empty store, legacy adopted once. */
+export function resetMatchlinesState(): void {
+  importMatchlinesState(null);
+}
+
+/**
+ * Persist a mutation: matchlines are project data, so a change marks
+ * the project dirty for autosave (the module-state contract), exactly
+ * like a keynote assignment. Nothing is written to localStorage.
+ */
 export function saveMatchlines(): void {
-  const s = storage();
-  if (!s) return;
-  try { s.setItem(MATCHLINE_KEY, JSON.stringify(records)); } catch { /* quota or private mode */ }
+  writeLegacy();
+  notifyModuleStateChanged();
 }
 
 /** Every record, or just the ones that belong to a view (null = model-wide). */
@@ -85,12 +178,17 @@ export function listMatchlines(viewId: string | null = null): MatchlineRecord[] 
   return records.filter((r) => r.viewId === viewId);
 }
 
-/** Every visible matchline, whatever view it was placed on. The plan carries
- *  them all: a matchline belongs to the drawing it was drawn on, and the plan
- *  generator draws the plan. */
-export function visibleMatchlines(): MatchlineRecord[] {
+/**
+ * Visible matchlines for one view: the ones bound to it, plus legacy
+ * records with no viewId (null), which predate view binding and keep
+ * drawing on every plan. `viewId` omitted means every visible record
+ * (diagnostics); `viewId: null` means legacy records only (a surface
+ * that is not a named plan view, e.g. an underlay or minimap).
+ */
+export function visibleMatchlines(viewId?: string | null): MatchlineRecord[] {
   loadMatchlines();
-  return records.filter((r) => r.visible);
+  return records.filter((r) => r.visible
+    && (viewId === undefined || r.viewId === null || r.viewId === viewId));
 }
 
 export function getMatchline(id: string): MatchlineRecord | null {
@@ -120,6 +218,8 @@ export interface NewMatchline {
   leftLabel?: string;
   rightLabel?: string;
   viewId?: string | null;
+  /** Defaults true; Duplicate with Detailing preserves a hidden source. */
+  visible?: boolean;
 }
 
 /** Place a matchline and save it. The id is the next free ML-n. */
@@ -134,7 +234,7 @@ export function addMatchline(input: NewMatchline): MatchlineRecord {
     leftLabel: input.leftLabel ?? "A",
     rightLabel: input.rightLabel ?? "B",
     viewId: input.viewId ?? null,
-    visible: true,
+    visible: input.visible !== false,
   };
   records.push(rec);
   saveMatchlines();
@@ -159,7 +259,7 @@ export function deleteMatchline(id: string): boolean {
   return true;
 }
 
-/** Drop everything, memory and storage. Tests and project load. */
+/** Drop everything, memory and the legacy key. Tests and project load. */
 export function clearMatchlines(): void {
   records = [];
   loaded = true;

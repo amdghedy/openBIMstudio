@@ -8,6 +8,11 @@ export type TagMode = "category" | "room" | "material" | "size" | "elevation" | 
 export interface TagLike {
   x: number; z: number; text: string;
   elementId?: string; leader?: boolean; mode?: TagMode;
+  /** Tag type id (tag-types registry, Batch 5 Wave 3). Absent on
+   *  pre-type records, which resolve through their stored mode. */
+  typeId?: string;
+  /** Per-tag orientation override (else the type's). */
+  orientation?: "horizontal" | "vertical";
 }
 
 /** Display names for element categories (shared with annotate-distinctions). */
@@ -66,6 +71,14 @@ export interface TagAllOptions {
   offset?: number;
   /** Leader line from tag to element. */
   leader?: boolean;
+  /** Tag type stamped on each placed tag (Batch 5 Wave 3): one id,
+   *  or resolved per element (by-category placement). An element
+   *  already tagged with that type — or, for pre-type tags, in that
+   *  mode — is skipped. */
+  typeId?: string | ((el: any) => string | undefined);
+  /** Live label resolver (typed tags read the type's parameter).
+   *  Defaults to the mode label. */
+  label?: (el: any) => string;
 }
 
 const SKIP = new Set(["grid", "level", "fitting"]);
@@ -76,14 +89,24 @@ export function buildTagAll(elements: readonly any[], existing: readonly TagLike
   const cats = o.categories?.length ? new Set(o.categories) : null;
   const only = o.only?.length ? new Set(o.only) : null;
   const offset = o.offset ?? 0.55;
-  const done = new Set(existing.filter((t) => t.elementId && (t.mode ?? "category") === mode).map((t) => t.elementId!));
+  const typeIdOf = (el: any): string | undefined =>
+    typeof o.typeId === "function" ? o.typeId(el) : o.typeId;
+  // Already tagged = a tag in this view (the caller filters existing
+  // to the view) naming the element with the same type, or — for
+  // pre-type tags — in the same mode. A differently-typed tag (a
+  // material tag beside a Mark tag) does not block Tag All.
+  const doneFor = (el: any): boolean => {
+    const wantType = typeIdOf(el);
+    return existing.some((t) => t.elementId && String(t.elementId) === String(el.id)
+      && (wantType && t.typeId ? t.typeId === wantType : (t.mode ?? "category") === mode));
+  };
   const taken: { x: number; z: number }[] = existing.map((t) => ({ x: t.x, z: t.z }));
   const out: TagLike[] = [];
   for (const el of elements) {
     if (!el?.id || SKIP.has(el.type)) continue;
     if (cats && !cats.has(el.type)) continue;
     if (only && !only.has(String(el.id))) continue;
-    if (done.has(String(el.id))) continue;
+    if (doneFor(el)) continue;
     const a = elementAnchor(el);
     if (!a) continue;
     const p = el.params ?? {};
@@ -101,7 +124,11 @@ export function buildTagAll(elements: readonly any[], existing: readonly TagLike
     let guard = 0;
     while (taken.some((q) => Math.hypot(q.x - x, q.z - z) < 0.45) && guard++ < 8) z += 0.45;
     taken.push({ x, z });
-    out.push({ x, z, text: tagLabel(el, mode), elementId: String(el.id), leader: o.leader ?? true, mode });
+    out.push({
+      x, z, text: o.label ? o.label(el) : tagLabel(el, mode),
+      elementId: String(el.id), leader: o.leader ?? true, mode,
+      ...(typeIdOf(el) ? { typeId: typeIdOf(el) } : {}),
+    });
   }
   return out;
 }

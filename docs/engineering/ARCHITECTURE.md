@@ -57,7 +57,7 @@ The following inventory is generated from a repository inspection of `src/module
 
 Authored elements, geometry, constraints, hosted features, levels, site placement and parametric regeneration.
 
-`adaptive` · `analytical-model` · `architecture-depth` · `area-plans` · `building-pad` · `constraints` · `curtain-wall` · `curtainWall` · `dependency-graph` · `dependent-views` · `design-options` · `detail-components` · `detail-patterns` · `detailing` · `filled-regions` · `geometry` · `grips` · `grid-bubbles` · `groups` · `hosting` · `in-place-mass` · `joins-cleanup` · `justification` · `levels` · `modify` · `model-curves` · `model-groups` · `parametric` · `parametric-constraints` · `parameter-engine` · `phases` · `plan-region` · `project-base-point` · `property-line` · `railings` · `ramps` · `ref-planes` · `roofs` · `rooms` · `stairs` · `toposurface` · `trusses` · `vertical-openings` · `wall-sweeps` · `work-planes` · `transaction`
+`adaptive` · `analytical-model` · `architecture-depth` · `area-plans` · `building-pad` · `constraints` · `curtain-wall` · `curtainWall` · `datum` · `dependency-graph` · `design-options` · `detail-components` · `detail-patterns` · `detailing` · `filled-regions` · `geometry` · `grips` · `grid-bubbles` · `groups` · `hosting` · `in-place-mass` · `joins-cleanup` · `justification` · `levels` · `modify` · `model-curves` · `model-groups` · `parametric` · `parametric-constraints` · `parameter-engine` · `phases` · `plan-region` · `project-base-point` · `property-line` · `railings` · `ramps` · `ref-planes` · `roofs` · `rooms` · `stairs` · `toposurface` · `trusses` · `vertical-openings` · `wall-openings` · `wall-sweeps` · `work-planes` · `transaction`
 
 ### MEP, fabrication and structural engineering
 
@@ -93,7 +93,7 @@ Project stores, automation rules, quantity/cost, schedules, sheets, revisions, w
 
 Navigation, view definitions, snapping/selection, dimensional annotations, model browser, performance and extensibility.
 
-`auto-dimensions` · `dimension-chains` · `keynotes` · `line-weights` · `lod-performance` · `matchline` · `model-tree` · `navigation` · `nl-query` · `north` · `plugin-marketplace` · `scope-box` · `selection` · `shortcuts` · `snapping` · `solid-kernel` · `streaming` · `sun-settings` · `view-filters` · `view-templates` · `views` · `visibility`
+`auto-dimensions` · `dimension-chains` · `fill-patterns` · `keynotes` · `line-weights` · `lod-performance` · `matchline` · `model-tree` · `navigation` · `object-styles` · `nl-query` · `north` · `plugin-marketplace` · `scope-box` · `selection` · `shortcuts` · `snapping` · `solid-kernel` · `streaming` · `sun-settings` · `view-filters` · `view-templates` · `views` · `visibility`
 
 ### Site, environmental and generative analysis
 
@@ -116,8 +116,8 @@ Site components/topography plus daylight, energy and generative-design analysis.
       "building-pad",
       "constraints",
       "curtain-wall",
+      "datum",
       "dependency-graph",
-      "dependent-views",
       "design-options",
       "detail-components",
       "detail-patterns",
@@ -155,6 +155,7 @@ Site components/topography plus daylight, energy and generative-design analysis.
       "trusses",
       "vertical-openings",
       "wall-join",
+      "wall-openings",
       "wall-sweeps",
       "work-planes"
     ]
@@ -256,6 +257,8 @@ Site components/topography plus daylight, energy and generative-design analysis.
       "model-tree",
       "navigation",
       "nl-model",
+      "fill-patterns",
+      "object-styles",
       "nl-query",
       "north",
       "plugin-marketplace",

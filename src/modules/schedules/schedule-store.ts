@@ -19,6 +19,14 @@
  * stored record stale.
  */
 import type { ScheduleDefinition } from "./schedule-types";
+import {
+  sanitizeColumnFormat,
+  sanitizeConditionalRules,
+  sanitizeGrouping,
+  sanitizeScheduleFilters,
+  sanitizeSortKeys,
+} from "./schedule-editor";
+import { sanitizeScheduleKind } from "./schedule-keys";
 import { notifyModuleStateChanged } from "../projects/module-state";
 
 const STORE_KEY = "obs.schedules.definitions.v1";
@@ -73,6 +81,39 @@ export function normalizeStoredSchedule(raw: unknown): StoredSchedule | null {
   copy.columns = (copy.columns as unknown[]).filter(
     (c) => isRecord(c) && typeof c.key === "string" && !!c.key,
   );
+  // Per-column format fields (Batch 7 Wave 2): cleaned so a hostile
+  // or stale file cannot put decimals: 99 or align: "sideways" into
+  // the renderer; defaults govern whatever is dropped.
+  for (const c of copy.columns as Record<string, unknown>[]) sanitizeColumnFormat(c);
+  // Editor state (Batch 7 Wave 2): filters, conditional rules, sort
+  // keys and grouping keep only well-shaped entries; a malformed
+  // list is dropped whole so the definition falls back to unfiltered
+  // / unsorted / ungrouped rather than half-applying.
+  const filters = sanitizeScheduleFilters(copy.filters);
+  if (filters) copy.filters = filters; else delete copy.filters;
+  const rules = sanitizeConditionalRules(copy.conditionalFormatting);
+  if (rules) copy.conditionalFormatting = rules; else delete copy.conditionalFormatting;
+  const sortKeys = sanitizeSortKeys(copy.sortKeys);
+  if (sortKeys) copy.sortKeys = sortKeys; else delete copy.sortKeys;
+  const grouping = sanitizeGrouping(copy.grouping);
+  if (grouping) copy.grouping = grouping; else delete copy.grouping;
+  // Multi-category list (Batch 7 Wave 1): keep only non-empty strings;
+  // a malformed/empty list is dropped so the legacy single `category`
+  // governs, exactly as definitionCategories() resolves it.
+  if (copy.categories !== undefined) {
+    const cats = Array.isArray(copy.categories)
+      ? copy.categories.filter(
+          (c): c is string => typeof c === "string" && !!c.trim(),
+        )
+      : [];
+    if (cats.length) copy.categories = cats;
+    else delete copy.categories;
+  }
+  // Kind + key/embedded/takeoff config (Batch 7 Wave 3): a malformed
+  // config drops the definition back to a standard schedule rather
+  // than half-applying — keys persist inside the definition, so this
+  // is also what makes them travel in the project document.
+  sanitizeScheduleKind(copy);
   return copy as unknown as StoredSchedule;
 }
 

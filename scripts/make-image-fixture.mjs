@@ -17,10 +17,13 @@ import fs from "node:fs";
 import path from "node:path";
 
 const out = process.argv[2] ?? path.join(process.cwd(), "tests", "fixtures", "image-reference.dxf");
-const mode = process.argv[3] ?? "plain"; // plain | clipped
+const mode = process.argv[3] ?? "plain"; // plain | clipped | invert-noname
 const g = (...pairs) => pairs.map(([code, value]) => `${code}\n${value}\n`).join("");
 
-const FILE = "ceiling-tile-photo.jpg";
+// "invert-noname" writes the case that used to draw nothing at all: an inverted
+// clip (group 290 = 0, keep what is outside) and no file name in the drawing.
+// The frame must still say what it is.
+const FILE = mode === "invert-noname" ? "" : "ceiling-tile-photo.jpg";
 const PX_W = 1000, PX_H = 750;
 
 // One pixel is 2 mm in X and 2 mm in Y: a 2000 x 1500 mm image on the plan.
@@ -68,7 +71,8 @@ const dxf = [
     [12, V[0]], [22, V[1]], [32, V[2]],
     [13, PX_W], [23, PX_H],
     [340, "DEF1"],
-    [70, 7], [280, 0], [281, 50], [282, 50], [283, 0],
+    [70, 7], [280, mode === "invert-noname" ? 1 : 0], [281, 50], [282, 50], [283, 0],
+    ...(mode === "invert-noname" ? [[290, 0]] : []),
     // Clip boundary: group 71 1 = two opposite corners, 2 = polygon. The
     // clipped variant shows the left half of the raster only.
     ...(mode === "clipped"

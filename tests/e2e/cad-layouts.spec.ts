@@ -165,19 +165,27 @@ test('2D editor: MODEL/PAPER toggle, new-layout button, undo survives layout swi
     await page.mouse.up();
   }
   await page.waitForTimeout(400);
+  const beforeSwitch = await centreCoords(page, box);
 
-  // 3. "+" creates Layout1 and switches to it; back to Model refits the
-  //    shrunken model (only the vertical line is left: centre x = 0).
+  // 3. "+" creates Layout1 and switches to it; back to Model comes back to the
+  //    view that was on screen - the window zoom centred at x = 40 - instead of
+  //    refitting the drawing. A tab switch used to refit Model from the box
+  //    around every entity, which threw the working view away and, on a real
+  //    drawing whose entity box is wider than the sheet, landed the plan as a
+  //    dot. The view you left is the view you come back to.
   await newLayoutBtn.click();
   await expect(spaceBtn).toHaveText('PAPER');
   await expect(layoutTab).toHaveText('Layout1');
-  await expect(layoutTab).toHaveClass(/on/);
+  await expect(layoutTab).toHaveClass('on');
   await expectCensus(/\(empty\)/);
   await modelTab.click();
   await expect(spaceBtn).toHaveText('MODEL');
   await expect(modelTab).toHaveClass(/on/);
-  const refit = await centreCoords(page, box);
-  expect(Math.abs(refit.x - 0), `refit centre x should be ~0, got ${refit.x}`).toBeLessThan(8);
+  const kept = await centreCoords(page, box);
+  expect(
+    Math.abs(kept.x - beforeSwitch.x),
+    `Model should come back where it was left (x ${beforeSwitch.x}), got ${kept.x}`,
+  ).toBeLessThan(8);
 
   // 4. ZOOM P restores the pre-window view (centre x = 50): the view
   //    history survived the layout switches.

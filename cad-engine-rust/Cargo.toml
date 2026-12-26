@@ -15,6 +15,9 @@ acadrust = { version = "0.6.8", default-features = false }
 # wasm build has zero JS imports (loads as a plain WebAssembly module).
 [patch.crates-io]
 web-time = { path = "web-time-shim" }
+# Raster images keep their inverted clip through a DWG save; the one-line diff
+# and its reason are in vendor/acadrust/PATCHES.md.
+acadrust = { path = "../vendor/acadrust" }
 
 
 # Keep memory modest: the sandbox OOM-kills rustc on fat LTO builds.

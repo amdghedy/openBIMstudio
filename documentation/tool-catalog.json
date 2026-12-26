@@ -352,6 +352,15 @@
       "verifiedScenarios": []
     },
     {
+      "id": "ai.slabMetrics",
+      "name": "AI · Slab area and volume",
+      "discipline": "AI",
+      "module": "src/features/ai-tools.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
       "id": "annotate.auto-dim",
       "name": "Auto Dimension (pick first and last edge)",
       "discipline": "Annotate",
@@ -410,9 +419,12 @@
       "name": "Annotate: Revision Settings...",
       "discipline": "Annotation",
       "module": "src/features/revision-cloud.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
+      "status": "partial",
+      "tests": [
+        "tests/batch6-wave3-revisions-sheetlist.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "Revision numbering schemes (numeric/alphanumeric/custom), per-sheet issue data and cloud delta settings; no revision-on-sheet issuance workflow beyond the table/register."
     },
     {
       "id": "app.install",
@@ -1760,9 +1772,12 @@
       "name": "Project Browser",
       "discipline": "BIM View",
       "module": "src/features/bim-experience.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
+      "status": "partial",
+      "tests": [
+        "tests/batch8-wave3-browser-datum.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "Organisation schemes (discipline/view type/level/sheet placement grouping + sort, project-persisted), sheet-placement badges and On sheet/Not on sheet filter. Schedule views stay under Schedules/Quantities in every scheme; discipline grouping does not switch structural-plan behaviour."
     },
     {
       "id": "bim.view.properties",
@@ -1787,9 +1802,12 @@
       "name": "Sheet",
       "discipline": "BIM View",
       "module": "src/features/bim-experience.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
+      "status": "partial",
+      "tests": [
+        "tests/batch6-wave4-consolidation.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "Opens the one canonical Sheets panel; sheet creation/placement happens inside it."
     },
     {
       "id": "bim.view.templates",
@@ -1997,9 +2015,12 @@
       "name": "Collaboration: Worksets & Central Model",
       "discipline": "Collaboration",
       "module": "src/features/worksharing-panel.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
+      "status": "partial",
+      "tests": [
+        "tests/batch8-wave3-browser-datum.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "Per-view workset visibility in VG ▸ Worksets (view-local, templates do not carry it); assignment by hashed authored-element id or properties.workset stamp. Central-model sync limits are in feature maturity."
     },
     {
       "id": "command.ks",
@@ -2309,12 +2330,15 @@
     },
     {
       "id": "drawings.register",
-      "name": "Sheets — Drawing Register & Transmittal",
+      "name": "Sheets — Drawing Register & Sheet List",
       "discipline": "Drawings",
       "module": "src/features/drawing-register-panel.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
+      "status": "partial",
+      "tests": [
+        "tests/batch6-wave3-revisions-sheetlist.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "Register/transmittal over the live sheets and saved sheet lists; placeholder sheets are listed marked, not issued."
     },
     {
       "id": "drawings.revisionHistory",
@@ -2465,18 +2489,85 @@
       "name": "Export: Enterprise Multi-Sheet Batch Plot (PDF)",
       "discipline": "Export",
       "module": "src/features/batch-plot-panel.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
+      "status": "partial",
+      "tests": [
+        "tests/batch6-wave4-consolidation.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "Enterprise transmittal block geometry is distinct from the sheet titleblock type (values are the bound titleblock rows); placeholders plot only when explicitly selected and are watermarked PLACEHOLDER."
+    },
+    {
+      "id": "export.print_setup",
+      "name": "Export: Print Setup (PDF)",
+      "discipline": "Export",
+      "module": "src/features/print-setup-panel.ts",
+      "status": "partial",
+      "tests": [
+        "tests/batch8-wave1-print.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "Greyscale/black-and-white convert vector ink only; embedded raster images (logos, photos) keep their colours. Fit/zoom scale the whole sheet page, not individual viewports."
+    },
+    {
+      "id": "manage.transfer_standards",
+      "name": "Manage: Transfer Project Standards",
+      "discipline": "Manage",
+      "module": "src/features/transfer-standards-panel.ts",
+      "status": "partial",
+      "tests": [
+        "tests/batch8-wave4-standards.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "Definitions only: per-view bindings, keynote assignments, print-set sheet selection and the active browser scheme do not travel; categories a project never customised (all-seed types, default object styles) carry nothing; colour schemes are built-in only so no user scheme transfers. Source projects transfer as last saved."
+    },
+    {
+      "id": "manage.documentation_templates",
+      "name": "Manage: Documentation Templates",
+      "discipline": "Manage",
+      "module": "src/features/transfer-standards-panel.ts",
+      "status": "partial",
+      "tests": [
+        "tests/batch8-wave4-standards.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "Templates seed documentation standards and optionally levels/views/sheets; model geometry, elements, annotations and revision history are never carried. User templates persist in browser app storage, not in a project file."
     },
     {
       "id": "export.cad_views",
       "name": "Export: Views to CAD (DWG / DXF)",
       "discipline": "Export",
       "module": "src/features/export-cad-views.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
+      "status": "partial",
+      "tests": [
+        "tests/batch8-wave2-cad.test.cjs",
+        "tests/view-to-cad.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "Category layers come from the project CAD layer mapping; dimension/tag annotation is geometry + text (no DIMENSION entities), symbols are circle + label (no blocks), and stipple/sine hatch motifs are line-family approximations. Not opened in desktop CAD."
+    },
+    {
+      "id": "export.sheet_cad",
+      "name": "Export: Sheets to CAD (DXF / DWG)",
+      "discipline": "Export",
+      "module": "src/features/sheet-cad-export-panel.ts",
+      "status": "partial",
+      "tests": [
+        "tests/batch8-wave2-cad.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "Paper-space placed geometry at true paper size (mm), one layout per sheet — not live CAD viewports into model space, and no xrefs. Titleblock/viewport-title/north-arrow are BLOCK/INSERT in DXF; DWG expands blocks and drops layout names. Raster logos/images print by name or are reported."
+    },
+    {
+      "id": "export.cad_layer_mapping",
+      "name": "Export: CAD Layer Mapping",
+      "discipline": "Export",
+      "module": "src/features/sheet-cad-export-panel.ts",
+      "status": "partial",
+      "tests": [
+        "tests/batch8-wave2-cad.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "Default and AIA-style presets plus custom edits, persisted in the project document; unmapped categories export on the Unmapped layer and are reported."
     },
     {
       "id": "export.native_twin_glb",
@@ -3618,9 +3709,12 @@
       "name": "Toggle Sheets",
       "discipline": "Panels",
       "module": "src/features/command-palette.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
+      "status": "partial",
+      "tests": [
+        "tests/batch6-wave4-consolidation.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "One canonical Sheets panel (Batch 6 Wave 4); the historic sheetsPanel service key and sheets-panel module are delegating aliases, not a second panel."
     },
     {
       "id": "panel.standards.open",
@@ -3996,6 +4090,15 @@
       "name": "Export COBie",
       "discipline": "Exchange",
       "module": "src/modules/bim-gaps/critical-workflow-pack-3.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "rg-color-legend",
+      "name": "Sheets: color fill legend",
+      "discipline": "Documentation",
+      "module": "src/modules/bim-gaps/critical-workflow-pack.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
@@ -4992,6 +5095,15 @@
       "verifiedScenarios": []
     },
     {
+      "id": "schedule.template.tpl-area",
+      "name": "Schedule: Area Schedule",
+      "discipline": "Schedules",
+      "module": "src/modules/schedules/schedule-templates.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
       "id": "schedule.template.tpl-beam",
       "name": "Schedule: Beam Schedule",
       "discipline": "Schedules",
@@ -5221,9 +5333,12 @@
       "name": "Element Schedule",
       "discipline": "View",
       "module": "src/main.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
+      "status": "partial",
+      "tests": [
+        "tests/batch7-wave4.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "Delegating facade: opens the one canonical Schedules panel (schedules-panel.ts); the former separate Element Schedule modal was removed in Batch 7 Wave 4."
     },
     {
       "id": "section-modal",
@@ -5235,13 +5350,53 @@
       "verifiedScenarios": []
     },
     {
+      "id": "sheets.cad-layouts",
+      "name": "Sheets — CAD Layouts",
+      "discipline": "Drawings",
+      "module": "src/features/sheet-index-command.ts",
+      "status": "partial",
+      "tests": [
+        "tests/batch6-wave4-consolidation.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "CAD layout rows are read-only (open-in-editor only); layouts are edited in the Drawing Editor, and no data moves between the CAD and BIM sheet stores."
+    },
+    {
+      "id": "sheets.sheet-list",
+      "name": "Sheets — Place Sheet List on current sheet",
+      "discipline": "Drawings",
+      "module": "src/features/sheet-index-command.ts",
+      "status": "partial",
+      "tests": [
+        "tests/batch6-wave4-consolidation.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "Places the header-selected (or default) saved sheet list; field/filter editing lives in the Drawing Register."
+    },
+    {
+      "id": "sheets.titleblock-types",
+      "name": "Sheets — Titleblock Types",
+      "discipline": "Drawings",
+      "module": "src/features/sheet-index-command.ts",
+      "status": "partial",
+      "tests": [
+        "tests/batch6-wave4-consolidation.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "Titleblock types are three fixed layout families (bottom-band/right-strip/compact) with bound fields and logo; no freeform titleblock family editor."
+    },
+    {
       "id": "sheets.write-index",
       "name": "Sheets — Write the sheet index on the cover sheet",
       "discipline": "Drawings",
       "module": "src/features/sheet-index-command.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
+      "status": "partial",
+      "tests": [
+        "tests/batch6-wave3-revisions-sheetlist.test.cjs",
+        "tests/sheet-index-cover.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "Writes the default sheet list onto the cover sheet; other lists are placed from the Sheets panel header or Drawing Register."
     },
     {
       "id": "tool.array",
@@ -5604,6 +5759,15 @@
       "verifiedScenarios": []
     },
     {
+      "id": "view.fillPatterns",
+      "name": "Fill Patterns…",
+      "discipline": "Manage",
+      "module": "src/modules/fill-patterns/index.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
       "id": "view.fit",
       "name": "Fit to view",
       "discipline": "View",
@@ -5667,6 +5831,24 @@
       "verifiedScenarios": []
     },
     {
+      "id": "view.materials",
+      "name": "Materials…",
+      "discipline": "Manage",
+      "module": "src/modules/materials/index.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "view.objectStyles",
+      "name": "Object Styles…",
+      "discipline": "Manage",
+      "module": "src/modules/object-styles/index.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
       "id": "view.ortho",
       "name": "Orthographic view",
       "discipline": "View",
@@ -5680,6 +5862,15 @@
       "name": "Perspective view",
       "discipline": "View",
       "module": "src/features/command-palette.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "view.phaseGraphics",
+      "name": "Phase Graphics…",
+      "discipline": "Manage",
+      "module": "src/modules/phases/index.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []

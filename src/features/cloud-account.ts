@@ -432,6 +432,11 @@ function renderButton(host: HTMLElement): void {
   wrap.appendChild(menu);
   if (old) old.replaceWith(wrap);
   else host.appendChild(wrap);
+  // The Instinct button used to be mounted here, beside the account button. The
+  // owner asked for it off the platform ("remove instinct button from my platform
+  // because it is not working as i want"), so it is unhooked rather than fixed:
+  // features/instinct-link.ts is left in place, unimported and dormant, and can be
+  // re-mounted here if it is ever wanted again.
 }
 
 function positionMenu(btn: HTMLButtonElement, wrap: HTMLElement): void {

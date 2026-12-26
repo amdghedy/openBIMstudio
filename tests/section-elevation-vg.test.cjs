@@ -15,9 +15,9 @@ const build = (entry, file) => esbuild.build({
   plugins: [
     { name: "stubs", setup(b) {
       const map = [
-        [/features\/authoring$/, "module.exports = { getElements: () => globalThis.__els };"],
+        [/features\/authoring$/, "module.exports = { getElements: () => globalThis.__els, getLevels: () => [] };"],
         [/view-templates\/view-templates-store$/, "module.exports = { viewTemplatesStore: { getEffectiveVg: () => globalThis.__vg } };"],
-        [/phases\/phases$/, "module.exports = { phasesStore: { isVisible: () => true } };"],
+        [/phases\/phases$/, "module.exports = { phasesStore: { isVisible: () => true, phaseGraphicsFor: () => null } };"],
         [/design-options\/design-options$/, "module.exports = { designOptionsStore: { isVisible: () => true } };"],
       ];
       b.onResolve({ filter: /.*/ }, (a) => { for (const [re] of map) if (re.test(a.path)) return { path: a.path, namespace: "stub" }; });

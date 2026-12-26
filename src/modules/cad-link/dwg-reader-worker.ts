@@ -8,7 +8,7 @@
  * worker has no DOM, no BIM state and no network I/O beyond loading its own
  * wasm asset from the same origin.
  */
-import { parseDwgBytes, extractDwgThumbnail, toDwgParseError } from "./dwg-parse-core";
+import { parseDwgBytes, extractDwgThumbnail, toDwgParseError, blockExpansionOption } from "./dwg-parse-core";
 import { validateDwgReaderRequest } from "./dwg-reader-protocol";
 import type { DwgReaderRequest, DwgReaderResponse } from "./dwg-reader-protocol";
 
@@ -43,7 +43,7 @@ self.addEventListener("message", (ev: MessageEvent<DwgReaderRequest>) => {
   // Ack before touching the bytes: the worker processes messages sequentially,
   // so this also tells the main thread when its parse timer actually starts.
   post({ id: valid.id, kind: "started" });
-  parseDwgBytes(valid.bytes, valid.fileName, { nativeBlocks: valid.kind === "parse" && valid.nativeBlocks === true })
+  parseDwgBytes(valid.bytes, valid.fileName, blockExpansionOption(valid.kind === "parse" ? valid.nativeBlocks : undefined))
     .then((res): DwgReaderResponse => ({
       id: valid.id,
       ok: true,

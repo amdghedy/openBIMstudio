@@ -11,6 +11,8 @@
  */
 import * as THREE from "three";
 import { ctx } from "../../core/context";
+import { type HostedOpeningRect } from "../wall-openings/straight-wall-pieces";
+import { wallQuantity } from "./wall-quantity";
 import { getElements, getLevels } from "../../features/authoring";
 import { getElementTriangles, type Tri } from "../clash/geometry";
 import { flattenElementProperties, flattenPsets } from "./qto-rules";
@@ -211,25 +213,44 @@ function authoredRows(): TakeoffRow[] {
 
     if ((el.type === "wall" || el.type === "strip") && p.start && p.end) {
       const L = Math.hypot(p.end[0] - p.start[0], p.end[1] - p.start[1]);
-      length = L;
       const H = p.height ?? 3;
       const T = p.thickness ?? 0.2;
       // Hosted doors/windows pierce the wall (the 3D mesh is cut through every
       // layer), so the takeoff must deduct their face area — a BIM tool's wall
       // Volume excludes openings; leaving them in overstated every wall with a
       // door or window by exactly the punched-through volume.
-      let cutArea = 0;
+      // Overlapping openings are counted once: the union of their face rectangles,
+      // from the same grid the cut uses, so two doors that share area cannot
+      // deduct twice from a wall that only loses their union.
+      const hosted: HostedOpeningRect[] = [];
       for (const op of getElements()) {
         if (op.hostId !== el.id || (op.type !== "door" && op.type !== "window")) continue;
         const sill = Number(op.params.sillHeight ?? (op.type === "window" ? 0.9 : 0)) || 0;
         const oh = Number(op.params.height ?? (op.type === "door" ? 2.1 : 1.2));
         const ow = Number(op.params.width ?? (op.type === "door" ? 0.9 : 1.2));
-        const within = Math.max(0, Math.min(sill + oh, H) - sill);
-        if (within > 0 && ow > 0) cutArea += ow * within;
+        if (!(ow > 0) || !(oh > 0)) continue;
+        hosted.push({
+          offset: Number(op.params.offsetAlongHost ?? L / 2) || L / 2,
+          width: ow,
+          sill,
+          height: oh,
+        });
       }
-      const gross = L * H;
-      area = Math.max(0, (gross - cutArea) * 2);
-      volume = Math.max(0, (gross - cutArea) * T);
+      // A curved wall is an arc, not its chord. Booking the chord made an 8 m / 1.2 m
+      // sagitta wall read as a straight 8 m one - 8.000 / 48.000 / 6.120 against the
+      // 8.472 / 50.830 / 6.481 it is - 5.9% low on both, and the openings then
+      // deducted from that chord gross, so the error rode into every total.
+      const q = wallQuantity({
+        length: L,
+        height: H,
+        thickness: T,
+        elevation: Number(p.elevation ?? 0),
+        arcHeight: Number((p as { arcHeight?: number }).arcHeight ?? 0),
+        openings: hosted,
+      });
+      length = q.length;
+      area = q.faceArea;
+      volume = q.volume;
       height = r3(H);
       thickness = r3(T);
     } else if (el.type === "slab" && p.polygon && p.polygon.length >= 3) {

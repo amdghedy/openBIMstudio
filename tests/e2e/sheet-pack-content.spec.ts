@@ -3,7 +3,7 @@ import { test, expect, type Page } from '@playwright/test';
 /**
  * A fresh standard pack is printable, and an empty sheet is refused.
  *
- * The pack used to create six sheets with nothing on them, so Export PDF wrote
+ * The pack used to create six sheets with nothing on them, so Publish PDF wrote
  * a blank page with no warning. Now the plan sheet carries the level plan
  * viewport, the other sheets say what belongs on them, and a sheet with nothing
  * at all is refused by name instead of exporting a blank.
@@ -73,7 +73,7 @@ test('the standard pack fills its sheets, and an empty sheet is refused', async 
   expect(await planRow.count(), 'A-101 is in the panel sheet list').toBe(1);
   await planRow.click();
   await page.waitForTimeout(900);
-  const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), clickToolbar(page, 'Export PDF')]);
+  const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), clickToolbar(page, 'Publish PDF')]);
   const pdf = testInfo.outputPath('pack-a101.pdf');
   await dl.saveAs(pdf);
   const fs = await import('node:fs');
@@ -85,7 +85,7 @@ test('the standard pack fills its sheets, and an empty sheet is refused', async 
   const coverRow = page.locator('#obs-sheets-2d-panel').locator('text=/A-001/').first();
   await coverRow.click();
   await page.waitForTimeout(900);
-  const [dlCover] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), clickToolbar(page, 'Export PDF')]);
+  const [dlCover] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), clickToolbar(page, 'Publish PDF')]);
   const cover = testInfo.outputPath('pack-a001.pdf');
   await dlCover.saveAs(cover);
   const coverBytes = fs.statSync(cover).size;
@@ -101,7 +101,7 @@ test('the standard pack fills its sheets, and an empty sheet is refused', async 
   await page.evaluate(() => { (window as any).__toasts = []; });
   let downloaded = false;
   page.once('download', () => { downloaded = true; });
-  await clickToolbar(page, 'Export PDF');
+  await clickToolbar(page, 'Publish PDF');
   await page.waitForTimeout(1200);
   const toasts: string[] = await page.evaluate(() => (window as any).__toasts ?? []);
   expect(toasts.join(' | '), `refusal toast: ${toasts.join(' | ')}`).toMatch(/nothing on it/);

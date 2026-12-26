@@ -21,10 +21,21 @@ const M = require(find(out, "viewer-math.js"));
 let pass = 0, fail = 0;
 const t = (name, fn) => { try { fn(); pass++; console.log("  PASS " + name); } catch (e) { fail++; console.log("  FAIL " + name + ": " + e.message); } };
 
-t("the light tone is 0.10, far below the 0.35 that read as a solid fill", () => {
-  assert.strictEqual(M.HATCH_UNDERLAY_ALPHA, 0.1);
-  assert.strictEqual(M.hatchUnderlayAlpha(3), 0.1);
-  assert.strictEqual(M.hatchUnderlayAlpha(0.2), 0.1);
+t("the tone is the pattern's coverage, not a constant", () => {
+  // A dense pattern covers its area completely: the grey ceiling fields and the
+  // white wall patterns on his RCP are sub-pixel at plan zoom, and a 0.1 wash
+  // made them read as background - the plan opened dark.
+  assert.strictEqual(M.hatchUnderlayAlpha(0.25), 1);
+  assert.strictEqual(M.hatchUnderlayAlpha(0.5), 1);
+  assert.strictEqual(M.hatchUnderlayAlpha(0.9), 1);
+  // One line every two pixels with a one-pixel stroke covers half of it.
+  assert.strictEqual(M.hatchUnderlayAlpha(0.999, 1), 1);
+  // Far enough apart to be lines: they are drawn, so the fill adds no tone.
+  assert.strictEqual(M.hatchUnderlayAlpha(3), 0);
+  assert.strictEqual(M.hatchUnderlayAlpha(12), 0);
+  // A degenerate pattern paints nothing.
+  assert.strictEqual(M.hatchUnderlayAlpha(0), 0);
+  assert.strictEqual(M.hatchUnderlayAlpha(NaN), 0);
   assert.strictEqual(M.hatchUnderlayAlpha(0), 0);
   assert.strictEqual(M.hatchUnderlayAlpha(Number.NaN), 0);
 });
@@ -53,7 +64,7 @@ t("one hatch is capped and thinned, never dropped", () => {
 });
 
 t("the per-render budget bounds a scene of many hatches", () => {
-  assert.strictEqual(M.HATCH_FRAME_LINES, 20000);
+  assert.strictEqual(M.HATCH_FRAME_LINES, 60000);
   // Two hundred hatches each wanting 4000 lines is 800k lines; the budget is
   // the ceiling for the whole render, so the scene degrades to the tone.
   const perHatch = M.HATCH_MAX_SEGMENTS;
@@ -67,7 +78,21 @@ t("the per-render budget bounds a scene of many hatches", () => {
     budget -= n;
   }
   assert.strictEqual(drawn, M.HATCH_FRAME_LINES, "the scene stops at the budget, not at hatches x cap");
-  assert.ok(coarse > 0, "the hatches past the budget draw at the coarse level");
+  assert.ok(coarse > 0, "the hatches past the budget draw nothing");
+  // Never a tone: a pattern far enough apart to be lines gets no fill at any
+  // point in the budget, so a hatch that runs out draws nothing instead of
+  // inventing a grey the file does not contain.
+  assert.strictEqual(M.hatchUnderlayAlpha(2.9), 0, "a drawable pattern must never be toned");
+  assert.strictEqual(M.hatchUnderlayAlpha(1), 0);
+});
+
+t("the frame budget covers a whole-hall ceiling field", () => {
+  // Measured on a real RCP: 248 hatches in a whole-hall view at 110 mm per
+  // pixel ask for 21,697 segments. At the old 20,000 the field lost 198 of its
+  // 248 hatches, and a ceiling field with most of its pattern missing reads as
+  // a thin drawing. The budget is a bound on work, not a licence to drop most
+  // of a scene that is ordinary for this kind of drawing.
+  assert.ok(M.HATCH_FRAME_LINES >= 21697, "budget " + M.HATCH_FRAME_LINES + " is below a whole-hall field's 21,697 segments");
 });
 
 t("the viewer resets the budget per render and consults it per hatch", () => {
@@ -75,7 +100,7 @@ t("the viewer resets the budget per render and consults it per hatch", () => {
   assert.ok(/hatchLineBudget = M\.HATCH_FRAME_LINES/.test(view), "the render must reset the hatch line budget");
   const at = view.indexOf("function drawHatch(");
   assert.ok(at > 0, "drawHatch not found");
-  const body = view.slice(at, at + 6000);
+  const body = view.slice(at, at + 8000);
   assert.ok(!/globalAlpha\s*=\s*0\.35/.test(body), "the 0.35 fill that read as a solid fill is back");
   assert.ok(!/spacing\)\s*\*\s*v\.scale\s*<\s*3/.test(body), "the 3 px solid-fill threshold is back");
   assert.ok(/M\.hatchDrawsLines\(/.test(body), "drawHatch must ask whether the pattern still draws as lines");

@@ -16,7 +16,7 @@ import {
   arcPoints, computeExtents, ellipsePoints, evalBSpline, expandBulges, insUnitsToUnits,
   transformEntity, flipEntityX, isMirroredOcs, type InsertXform,
 } from "./dxf-geometry";
-import { cleanText, mtextExtras } from "./mtext";
+import { cleanText, mtextExtras, mtextFont, mtextWidthFactor } from "./mtext";
 
 type Any = Record<string, any>;
 const TWO_PI = Math.PI * 2;
@@ -45,6 +45,25 @@ function entriesOf(table: any): Any[] {
   if (Array.isArray(e)) return e;
   if (e && typeof e === "object") return Object.values(e) as Any[];
   return [];
+}
+
+/**
+ * Inline face of an MTEXT-markup string: the `\f` family with its weight, slant
+ * and the `\W` width factor. A DWG stores a note's own typeface in that markup —
+ * his callouts read `{\fTimes New Roman|b0|i0|c0|p18;PK-1 ...}` — and a converter
+ * that only keeps the stripped text draws every such note in the default stroke
+ * face no matter what the drawing asked for. Empty when the string carries no
+ * code, so a plain note costs nothing.
+ */
+function mtextFace(src: string): { font?: string; bold?: boolean; italic?: boolean; widthFactor?: number } {
+  const face = mtextFont(src);
+  const wf = mtextWidthFactor(src);
+  return {
+    ...(face.font ? { font: face.font } : {}),
+    ...(face.bold ? { bold: true } : {}),
+    ...(face.italic ? { italic: true } : {}),
+    ...(wf ? { widthFactor: wf } : {}),
+  };
 }
 
 /** True when any angle in the database is clearly in degrees (> 2*PI). */
@@ -335,7 +354,8 @@ function convertList(list: Any[], cx: Ctx, depth: number, insertLayer: string | 
         case "ATTRIB":
         case "ATTDEF": {
           const pos = toPt(pick(e, ["startPoint", "insertionPoint", "position", "insertPoint"]));
-          const value = cleanText(String(pick(e, ["text", "textString", "value", "contents"]) ?? ""));
+          const rawText = String(pick(e, ["text", "textString", "value", "contents"]) ?? "");
+          const value = cleanText(rawText);
           if (!value) break;
           let rot = e.rotation !== undefined ? toNum(e.rotation) * cx.toDeg : undefined;
           const dir = pick(e, ["directionVector", "xAxisDirection"]);
@@ -347,13 +367,17 @@ function convertList(list: Any[], cx: Ctx, depth: number, insertLayer: string | 
             ...c, type: "TEXT", position: al.useAlignPoint ? al.point! : pos,
             height: toNum(pick(e, ["textHeight", "height", "fontSize"]), 2.5),
             value, rotation: rot, align: al.align, valign: al.valign,
-            // MTEXT: native column wrap, line spacing and inline colour/weight runs.
+            // MTEXT: native column wrap, line spacing, inline colour/weight runs
+            // and the inline `\f` family — the same fields the DXF path keeps.
             ...(type === "MTEXT"
-              ? mtextExtras(
-                  String(pick(e, ["text", "textString", "value", "contents"]) ?? ""),
-                  pick(e, ["rectWidth", "columnWidth", "definedWidth", "width"]),
-                  pick(e, ["lineSpacingFactor", "lineSpacing"]),
-                )
+              ? {
+                  ...mtextExtras(
+                    rawText,
+                    pick(e, ["rectWidth", "columnWidth", "definedWidth", "width"]),
+                    pick(e, ["lineSpacingFactor", "lineSpacing"]),
+                  ),
+                  ...mtextFace(rawText),
+                }
               : {}),
             ...dwgTextStyle(e, cx),
           });
@@ -375,15 +399,35 @@ function convertList(list: Any[], cx: Ctx, depth: number, insertLayer: string | 
         }
 
         case "MLEADER": case "MULTILEADER": {
+          // One callout, several entities: the leader line(s) and the note are
+          // tagged with a shared meta.mleaderId so the pieces stay one
+          // selectable object (QSELECT TYPE MULTILEADER, one pick = the whole
+          // callout). Nothing about the tag is written back to a file.
+          const mlId = `ml-${String(pick(e, ["handle", "handleHex"]) ?? `sp${depth}-${outStart}`)}`;
+          const mlMeta = (role: "leader" | "text") => ({ meta: { mleaderId: mlId, role } });
           let any = false;
           const lines: Any[] = pick(e, ["leaderLines", "leaders", "leaderLineArray"]) ?? [];
           for (const ln of lines) {
             const pts: DxfPoint[] = (pick(ln, ["vertices", "points", "lineVertices"]) ?? []).map(toPt);
-            if (pts.length >= 2) { out.push({ ...c, type: "LWPOLYLINE", points: pts, closed: false }); any = true; }
+            if (pts.length >= 2) { out.push({ ...c, type: "LWPOLYLINE", points: pts, closed: false, ...mlMeta("leader") }); any = true; }
           }
-          const txt = cleanText(String(pick(e, ["text", "contents", "textContent", "mtext"]) ?? ""));
+          // The callout's note arrives as MTEXT markup, so it keeps its own face:
+          // family, weight, slant, width factor and inline runs, the same fields
+          // the MTEXT path carries. Dropping them drew every multileader in the
+          // default stroke face while the rest of the sheet used its typeface.
+          const mlRaw = String(pick(e, ["text", "contents", "textContent", "mtext"]) ?? "");
+          const txt = cleanText(mlRaw);
           const tp = pick(e, ["textLocation", "textPosition", "contentBasePoint", "position"]);
-          if (txt && tp) { out.push({ ...c, type: "TEXT", position: toPt(tp), height: toNum(pick(e, ["textHeight", "height"]), 2.5), value: txt }); any = true; }
+          if (txt && tp) {
+            out.push({
+              ...c, type: "TEXT", position: toPt(tp),
+              height: toNum(pick(e, ["textHeight", "height"]), 2.5), value: txt,
+              ...mtextFace(mlRaw),
+              ...mtextExtras(mlRaw, pick(e, ["textWidth", "width"]), undefined),
+              ...mlMeta("text"),
+            });
+            any = true;
+          }
           if (!any) cx.skip("MLEADER");
           break;
         }

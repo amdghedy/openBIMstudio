@@ -20,6 +20,9 @@ import { ctx } from "../../core/context";
 import { fmtLength } from "../../core/units";
 import { GRID_BUBBLE_RADIUS_MM, resolveGridBubbles } from "../grid-bubbles/types";
 import { visibleMatchlines } from "../matchline/matchline-store";
+import { listScopeBoxes, scopeBoxesForView } from "../scope-box/scope-box";
+import { refPlanesStore } from "../ref-planes/ref-planes";
+import { planDatums } from "../datum/datum-2d";
 import { getElementTriangles, modelHasItemRanges } from "../clash/geometry";
 import { extractElementGeometry } from "../native-twin/geometry-extract";
 import {
@@ -33,8 +36,11 @@ import type {
 } from "./plan-types";
 import {
   pocheStyleFor, rectQuad, spanQuad,
-  type PocheFaces, type PocheSpan,
+  type PocheFaces, type PocheSpan, type PocheStyle,
 } from "./plan-poche";
+import {
+  cutStyleForElement, surfaceStyleForElement,
+} from "../materials/material-graphics";
 import { arcWallCentreline } from "./arc-wall-plan";
 import {
   emitDoorSymbol, emitWindowSymbol, standaloneOpeningAnchor, windowLineKind,
@@ -46,10 +52,63 @@ import {
 } from "./plan-view-range";
 import { applyCropToPlanGeometry } from "./plan-crop";
 import { demoteCut } from "../view-templates/vg-cut";
+import { toVgCategory } from "../view-templates/category-map";
 import { dropSegmentsInsideFills, fragmentCutFills, isNonConstructionCategory, joinOutlineSegments, projectedBoundaryEdges, triSetSignature } from "./plan-fragment-fill";
 
 /** Storey height assumed for a linear element that declares none (an imported wall). */
 const DEFAULT_LINEAR_HEIGHT = 3;
+
+/** PlanFill from a resolved cut/surface style (Wave 3 FG/BG layers). */
+function fillFromStyle(
+  points: Array<[number, number]>,
+  source: string,
+  style: PocheStyle,
+  band: "cut" | "surface" = "cut",
+): PlanFill {
+  return {
+    points, source, band,
+    pattern: style.pattern, color: style.color,
+    ...(style.patternColor ? { patternColor: style.patternColor } : {}),
+    ...(style.backgroundPattern !== undefined
+      ? { backgroundPattern: style.backgroundPattern } : {}),
+    ...(style.backgroundColor !== undefined
+      ? { backgroundColor: style.backgroundColor } : {}),
+    ...(style.fromMaterial ? { fromMaterial: true } : {}),
+  };
+}
+
+/**
+ * IFC category → authored-type word for fragment poché (Wave 3).
+ * Imported fragments used to draw every cut face as a generic wall
+ * (solid grey) whatever they were; where the fragments model can
+ * name the category, the heuristic and the VG category stamp now
+ * follow it (a slab cuts concrete, a beam steel). Material
+ * associations are not read — the fragments API surface this code
+ * uses exposes categories, not material assignments — so fragment
+ * poché is category-true, not material-true (named limitation).
+ */
+const FRAGMENT_CATEGORY_TYPE: Array<[RegExp, string]> = [
+  [/^IFCWALL/i, "wall"],
+  [/^IFCSLAB/i, "slab"],
+  [/^IFCCOLUMN/i, "column"],
+  [/^IFCBEAM/i, "beam"],
+  [/^IFCFOOTING/i, "footing"],
+  [/^IFCROOF/i, "roof"],
+  [/^IFCSTAIR/i, "stairs"],
+  [/^IFCCURTAINWALL/i, "curtain-wall"],
+  [/^IFCMEMBER/i, "beam"],
+  [/^IFCPLATE/i, "beam"],
+  [/^IFCDOOR/i, "door"],
+  [/^IFCWINDOW/i, "window"],
+  [/^IFCCOVERING/i, "ceiling"],
+];
+
+function fragmentTypeForCategory(category: string): string | null {
+  for (const [re, type] of FRAGMENT_CATEGORY_TYPE) {
+    if (re.test(category)) return type;
+  }
+  return null;
+}
 
 const EDGE_ROUND = 1000; // 1 mm dedup
 const MIN_EDGE_LEN = 0.005; // 5 mm — kill degenerate projections
@@ -134,6 +193,7 @@ export async function generatePlanView(
     }
   }
 
+  const authoredById = new Map(authored.map((e) => [e.id, e]));
   for (const el of authoredInBand) {
     if (opts.signal?.cancelled) break;
     // Per-view visibility (templates / VG): a hidden category contributes
@@ -146,20 +206,79 @@ export async function generatePlanView(
     emitAuthoredSymbol(el, segments, arcs, texts, pushSeg, pushFill, hostedByWall,
       planesForElement(el, planes, opts.cutPlaneAt),
       { includeOverhead: opts.includeOverhead, includeBelow: opts.includeBelow }, opts.visibility);
-    if (opts.visibility?.halftone(el)) {
-      for (let i = segBefore; i < segments.length; i++) segments[i].halftone = true;
-      for (let i = arcBefore; i < arcs.length; i++) arcs[i].halftone = true;
-      for (let i = fillBefore; i < fills.length; i++) fills[i].halftone = true;
-    }
-    // View-graphics graphic overrides (category line colour / surface colour /
-    // line weight): stamped the same way, so the scene generator can restyle
-    // exactly the geometry this element produced.
-    const gfx = opts.visibility?.style?.(el);
-    if (gfx && (gfx.lineColor || gfx.surfaceColor || gfx.lineWeight)) {
-      for (let i = segBefore; i < segments.length; i++) Object.assign(segments[i], gfx);
-      for (let i = arcBefore; i < arcs.length; i++) Object.assign(arcs[i], gfx);
-      for (let i = fillBefore; i < fills.length; i++) Object.assign(fills[i], gfx);
-    }
+    // Batch 4 Wave 2: stamp source-aware. A host wall emits its hosted
+    // doors'/windows' symbols inside its own range with the opening's
+    // id as source; those parts resolve against the opening's category
+    // and subcategory, not the wall's — before this, a Walls colour
+    // recoloured the door swing and the Doors row did nothing hosted.
+    // Wall-sourced outline segments are the Common Edges subcategory.
+    const stampRange = <T extends { source?: string; subcategory?: string; category?: string; halftone?: boolean }>(
+      list: T[], from: number,
+    ): void => {
+      for (let i = from; i < list.length; i++) {
+        const item = list[i];
+        const srcEl = item.source ? authoredById.get(item.source) : undefined;
+        const owner = srcEl ?? el;
+        if (!item.subcategory && owner.type === "wall" && item.source === owner.id
+          && "kind" in item) {
+          item.subcategory = "CommonEdges";
+        }
+        item.category = toVgCategory(owner.type);
+        const gfx = opts.visibility?.style?.(owner, item.subcategory ?? null);
+        const halftone = gfx?.halftone ?? opts.visibility?.halftone(owner);
+        if (halftone) item.halftone = true;
+        if (gfx && (gfx.lineColor || gfx.surfaceColor || gfx.lineWeight
+          || gfx.linePattern || gfx.cutLineColor || gfx.cutLineWeight
+          || gfx.cutLinePattern || gfx.transparent
+          || (gfx.opacity !== undefined && gfx.opacity < 1))) {
+          const {
+            halftone: _h, surfacePattern: _sp, cutPattern: _cp,
+            objectSurfacePattern: _osp, objectCutPattern: _ocp,
+            opacity: _op, ...rest
+          } = gfx;
+          Object.assign(item, rest);
+          if (gfx.opacity !== undefined && gfx.opacity < 1) {
+            (item as { vgOpacity?: number }).vgOpacity = gfx.opacity;
+          }
+        }
+        // Fill pattern override (Wave 3), fills only: precedence
+        // object style < material < VG category < subcategory <
+        // filter. The VG cascade arrives resolved in gfx; the object
+        // style pattern applies only when the fill's pattern did not
+        // come from material graphics. "none" clears the pattern
+        // (solid fill in the tint/foreground colour).
+        if (gfx && "points" in item && "color" in item) {
+          const fill = item as unknown as PlanFill;
+          const surface = fill.band === "surface";
+          const override = surface ? gfx.surfacePattern : gfx.cutPattern;
+          const objectPattern = surface
+            ? gfx.objectSurfacePattern : gfx.objectCutPattern;
+          const effective = override
+            ?? (fill.fromMaterial ? null : objectPattern);
+          if (effective) {
+            fill.pattern = effective === "none" ? null : effective;
+          }
+        }
+      }
+    };
+    stampRange(segments, segBefore);
+    stampRange(arcs, arcBefore);
+    stampRange(fills, fillBefore);
+  }
+
+  // Subcategory visibility (Batch 4 Wave 2): drop tagged parts the
+  // view hides — Doors.Swing off keeps the panel, Doors off drops
+  // every hosted door part the wall emitted. Untagged geometry and
+  // callers without partVisible are untouched.
+  if (opts.visibility?.partVisible) {
+    const partVisible = opts.visibility.partVisible;
+    const keep = (item: { source?: string; subcategory?: string }): boolean => {
+      if (!item.subcategory || !item.source) return true;
+      const owner = authoredById.get(item.source);
+      return !owner || partVisible(owner, item.subcategory);
+    };
+    segments = segments.filter(keep);
+    arcs = arcs.filter(keep);
   }
 
   // ── 2. Fragments (triangle edge extraction) ──────────────────────────
@@ -183,6 +302,13 @@ export async function generatePlanView(
     mi++;
     opts.onProgress?.({ phase: `Model: ${modelId}`, current: mi, total: ctx.fragments.list.size });
     if (opts.signal?.cancelled) break;
+    // Linked-model VG (Wave 4): a model hidden in this view is
+    // skipped before any geometry is read. Category VG and the
+    // per-link override resolve per item below.
+    const modelGate = opts.visibility?.fragment?.({
+      modelId: String(modelId), itemId: "", category: null, type: null,
+    });
+    if (modelGate && !modelGate.visible) continue;
 
     let ids: number[] = [];
     let boxes: THREE.Box3[] = [];
@@ -199,16 +325,27 @@ export async function generatePlanView(
     // asking it at plan time skipped 5 of duplex-a's 21 spaces and left the
     // rest filling the plate.
     const nonConstructionIds = new Set<number>();
+    // Fragment category per item id (Wave 3): cut poché and the VG
+    // category stamp follow the IFC category where the model can
+    // name it, instead of every fragment cutting as a generic wall.
+    const fragmentTypeById = new Map<number, string>();
     let categoriesKnown = false;
     try {
       const byCategory = await (model as any).getItemsOfCategories?.([
         /^IFCSPACE$/i, /^IFCSPATIALZONE$/i, /^IFCOPENINGELEMENT$/i,
+        ...FRAGMENT_CATEGORY_TYPE.map(([re]) => re),
       ]);
       if (byCategory) {
         categoriesKnown = true;
         for (const [category, list] of Object.entries(byCategory)) {
-          if (!isNonConstructionCategory(category)) continue;
-          for (const id of (list as number[]) ?? []) nonConstructionIds.add(id);
+          const idsOfCat = (list as number[]) ?? [];
+          if (isNonConstructionCategory(category)) {
+            for (const id of idsOfCat) nonConstructionIds.add(id);
+            continue;
+          }
+          const type = fragmentTypeForCategory(category);
+          if (!type) continue;
+          for (const id of idsOfCat) fragmentTypeById.set(id, type);
         }
       }
     } catch {
@@ -257,6 +394,38 @@ export async function generatePlanView(
         continue;
       }
 
+      // Category VG + linked override for this item (Wave 4): hiding
+      // Walls in the view now hides linked walls too, and the link's
+      // own override (halftone / colour / fill / transparency)
+      // stamps onto everything the item emits.
+      const fragType0 = fragmentTypeById.get(ids[i]) ?? null;
+      const fragVg = opts.visibility?.fragment?.({
+        modelId: String(modelId), itemId: String(ids[i]),
+        category: fragType0 ? toVgCategory(fragType0) : null,
+        type: fragType0,
+      }) ?? null;
+      if (fragVg && !fragVg.visible) continue;
+      const fragStamp = <T extends object>(item: T): T => {
+        const st = item as Record<string, unknown>;
+        st.linkId = String(modelId);
+        if (fragType0) st.category = toVgCategory(fragType0);
+        if (fragVg?.halftone) st.halftone = true;
+        const style = fragVg?.style;
+        if (style) {
+          for (const k of [
+            "lineColor", "surfaceColor", "lineWeight", "linePattern",
+            "cutLineColor", "cutLineWeight", "cutLinePattern",
+          ] as const) {
+            if (style[k]) st[k] = style[k];
+          }
+          if (style.transparent) st.transparent = true;
+          if (style.opacity !== undefined && style.opacity < 1) {
+            st.vgOpacity = style.opacity;
+          }
+        }
+        return item;
+      };
+
       let tris: any[] | null = null;
       if (sceneHasRanges) {
         try {
@@ -291,7 +460,7 @@ export async function generatePlanView(
         // know the drawing is a set of footprints rather than a real plan.
         fragmentNoGeometry++;
         // Fallback — footprint of the bounding box
-        emitBoxFootprint(world, pushSeg, "cut", String(ids[i]));
+        emitBoxFootprint(world, (seg) => pushSeg(fragStamp(seg)), "cut", String(ids[i]));
         continue;
       }
 
@@ -320,10 +489,24 @@ export async function generatePlanView(
         // The element id goes on the line, not only on the fill: the plan's
         // synthetic pick targets are built from these segments, and a segment
         // without a source can only be named by its slot in the list.
-        for (const [x1, z1, x2, z2] of cutFill.outline) pushSeg({ x1, z1, x2, z2, kind: "cut", source: String(ids[i]) });
-        const cutStyle = pocheStyleFor("wall");
+        for (const [x1, z1, x2, z2] of cutFill.outline) {
+          pushSeg(fragStamp({ x1, z1, x2, z2, kind: "cut" as const, source: String(ids[i]) }));
+        }
+        // Category-true poché where known (slab concrete, beam
+        // steel…); unknown categories keep the generic wall grey.
+        const fragType = fragmentTypeById.get(ids[i]);
+        const cutStyle = pocheStyleFor(fragType ?? "wall");
         for (const points of cutFill.fills) {
-          pushFill({ points, color: cutStyle.color, pattern: cutStyle.pattern, source: String(ids[i]) });
+          const fill = fragStamp({
+            points, color: cutStyle.color, pattern: cutStyle.pattern,
+            source: String(ids[i]),
+            ...(fragType ? { category: toVgCategory(fragType) } : {}),
+          });
+          // Cut fill pattern override (VG category < linked < filter
+          // < element, resolved by the caller); "none" clears it.
+          const cutPattern = fragVg?.style?.cutPattern;
+          if (cutPattern) fill.pattern = cutPattern === "none" ? null : cutPattern;
+          pushFill(fill);
           fragmentFillCount++;
         }
       }
@@ -353,7 +536,7 @@ export async function generatePlanView(
         if (edgeSeen.has(k)) continue;
         edgeSeen.add(k);
         fragmentEdgeCount++;
-        pushSeg({ x1: e.x1, z1: e.z1, x2: e.x2, z2: e.z2, kind: "cut", source: String(ids[i]) });
+        pushSeg(fragStamp({ x1: e.x1, z1: e.z1, x2: e.x2, z2: e.z2, kind: "cut" as const, source: String(ids[i]) }));
       }
     }
     await new Promise((r) => setTimeout(r, 0));
@@ -372,7 +555,18 @@ export async function generatePlanView(
     // Touching elements each end their own outline at the other's edge, so a
     // line that should run the length of a wall is stroked in pieces and shows
     // a hairline break at every join. Collinear runs become one stroke.
-    const joined = joinOutlineSegments(segments, "cut");
+    // Join only segments carrying the same VG stamp: joining a
+    // halftoned linked outline into a host wall's solid run (or the
+    // reverse) would paint the merged stroke with the first
+    // segment's graphics and lose the other's source.
+    const stampKey = (seg: PlanSegment): string => [
+      seg.linkId ?? "", seg.category ?? "", seg.halftone ? "h" : "",
+      seg.lineColor ?? "", seg.cutLineColor ?? "",
+      seg.lineWeight ?? "", seg.cutLineWeight ?? "",
+      seg.linePattern ?? "", seg.cutLinePattern ?? "",
+      seg.transparent ? "t" : "", seg.vgOpacity ?? "",
+    ].join("|");
+    const joined = joinOutlineSegments(segments, "cut", 0.002, stampKey);
     if (joined.joined) {
       segments.length = 0;
       segments.push(...joined.segments);
@@ -393,7 +587,7 @@ export async function generatePlanView(
     const z1 = gr.start[1] - uz * pad;
     const x2 = gr.end[0] + ux * pad;
     const z2 = gr.end[1] + uz * pad;
-    pushSeg({ x1, z1, x2, z2, kind: "grid", gridId: gr.id });
+    pushSeg({ x1, z1, x2, z2, kind: "grid", gridId: gr.id, subcategory: "Line", category: "Grids" });
   }
 
   // Grid heads: one bubble at each end of every grid line, labelled from the
@@ -413,6 +607,11 @@ export async function generatePlanView(
       size: 0.6,
       bubble: true,
       bubbleRadiusMm: GRID_BUBBLE_RADIUS_MM,
+      // Identity for per-view bubble hiding (Batch 2b): the scene
+      // mapping and the plan canvas drop this text when the view's
+      // hiddenGridBubbles names this grid end.
+      gridId: b.gridId,
+      gridEnd: b.end,
     });
   }
 
@@ -448,10 +647,31 @@ export async function generatePlanView(
   if (!Number.isFinite(minX)) { minX = 0; minZ = 0; maxX = 10; maxZ = 10; }
 
   // Matchlines are annotation: they ride the plan view so every surface that
-  // draws the plan draws them, and they are read from the saved store so a
-  // matchline that was placed is still there after a reload.
-  const matchlines = visibleMatchlines()
+  // draws the plan draws them, and they are read from the project store so a
+  // matchline that was placed is still there after a reload. A matchline
+  // bound to another view does not draw here; a legacy unbound one (null)
+  // draws on every plan.
+  const matchlines = visibleMatchlines(opts.viewId ?? null)
     .map((m) => ({ id: m.id, points: m.points, leftLabel: m.leftLabel, rightLabel: m.rightLabel }));
+
+  // Datum (Batch 8 Wave 3, audit 75): scope-box footprints whose
+  // elevation band intersects the view range, and reference-plane
+  // lines at the cut elevation. Annotation, like matchlines: they
+  // ride the plan so the workspace, Views panel, sheets, PDF and CAD
+  // all draw them, gated there by their VG categories. The band is
+  // the view range before the crop intersection, so an applied box
+  // still outlines the region it crops.
+  let datums: ReturnType<typeof planDatums> = [];
+  try {
+    datums = planDatums(listScopeBoxes(), refPlanesStore.listPlanes(), {
+      bandBottom: planes.depth,
+      bandTop: planes.top,
+      cutElevation,
+      appliedBoxIds: opts.viewId
+        ? scopeBoxesForView(opts.viewId).map((b) => b.id)
+        : [],
+    });
+  } catch { /* datum stores not booted: no datum, never a failed plan */ }
 
   return {
     level: { name: opts.levelName, elevation: opts.levelElevation },
@@ -461,6 +681,7 @@ export async function generatePlanView(
     texts,
     fills,
     matchlines,
+    datums,
     bounds: { minX, minZ, maxX, maxZ },
     generatedAt: Date.now(),
     truncated,
@@ -740,15 +961,7 @@ function emitAuthoredSymbol(
         let spanCursor = 0;
         for (const o of merged) { spans.push([spanCursor, o.start]); spanCursor = o.end; }
         spans.push([spanCursor, L]);
-        const arcProps = (el.properties ?? {}) as Record<string, unknown>;
-        const arcPoche = elevKind === "cut"
-          ? pocheStyleFor(
-            el.type,
-            el.name,
-            typeof arcProps.wallType === "string" ? arcProps.wallType : "",
-            typeof arcProps.material === "string" ? arcProps.material : "",
-          )
-          : null;
+        const arcPoche = elevKind === "cut" ? cutStyleForElement(el) : null;
         for (const [t0, t1] of spans) {
           if (t1 - t0 < 0.02) continue;
           for (const side of [1, -1] as const) {
@@ -769,7 +982,7 @@ function emitAuthoredSymbol(
               const a = angAt(t0 + ((t1 - t0) * i) / n);
               pts.push([curved.cx + Math.cos(a) * faceR(-1), curved.cz + Math.sin(a) * faceR(-1)]);
             }
-            pushFill({ points: pts, source: el.id, pattern: arcPoche.pattern, color: arcPoche.color });
+            pushFill(fillFromStyle(pts, el.id, arcPoche));
           }
         }
         // End caps close the footprint at both ends of the arc. A curved wall's
@@ -811,13 +1024,7 @@ function emitAuthoredSymbol(
       //    filled with the wall type's cut pattern, spans reusing the exact
       //    cursor walk as emitSides so fills sit flush under the outline. --
       if (elevKind === "cut") {
-        const props = (el.properties ?? {}) as Record<string, unknown>;
-        const pocheStyle = pocheStyleFor(
-          el.type,
-          el.name,
-          typeof props.wallType === "string" ? props.wallType : "",
-          typeof props.material === "string" ? props.material : "",
-        );
+        const pocheStyle = cutStyleForElement(el);
         const faces: PocheFaces = {
           startLeft: startFaces.left, startRight: startFaces.right,
           endLeft: endFaces.left, endRight: endFaces.right,
@@ -831,12 +1038,7 @@ function emitAuthoredSymbol(
         fillSpans.push({ start: fCursor, end: L });
         for (const sp of fillSpans) {
           if (sp.end - sp.start < 0.02) continue;
-          pushFill({
-            points: spanQuad(faces, L, sp),
-            source: el.id,
-            pattern: pocheStyle.pattern,
-            color: pocheStyle.color,
-          });
+          pushFill(fillFromStyle(spanQuad(faces, L, sp), el.id, pocheStyle));
         }
       }
 
@@ -903,19 +1105,7 @@ function emitAuthoredSymbol(
       // equipment stays outline-only, like Revit's specialty equipment.
       // Only CUT elements get poché — an overhead/below column is outline only.
       if ((el.type === "column" || el.type === "footing") && elevKind === "cut") {
-        const props = (el.properties ?? {}) as Record<string, unknown>;
-        const pocheStyle = pocheStyleFor(
-          el.type,
-          el.name,
-          typeof props.wallType === "string" ? props.wallType : "",
-          typeof props.material === "string" ? props.material : "",
-        );
-        pushFill({
-          points: rectQuad(x, z, w, d),
-          source: el.id,
-          pattern: pocheStyle.pattern,
-          color: pocheStyle.color,
-        });
+        pushFill(fillFromStyle(rectQuad(x, z, w, d), el.id, cutStyleForElement(el)));
       }
       break;
     }
@@ -927,6 +1117,26 @@ function emitAuthoredSymbol(
         const a = poly[i];
         const b = poly[(i + 1) % poly.length];
         push({ x1: a[0], z1: a[1], x2: b[0], z2: b[1], kind: elevKind, source: el.id });
+      }
+      // Slab/floor poché (Wave 3): a slab the cut plane passes
+      // through fills with its cut pattern like a wall (it was
+      // outline-only); a slab below the cut fills only when surface
+      // graphics are defined (material surface layers, or a VG /
+      // object-style surface pattern the stamp will apply), so the
+      // default plan is unchanged.
+      if (elevKind === "cut") {
+        pushFill(fillFromStyle(poly.map(([x, z]) => [x, z] as [number, number]), el.id, cutStyleForElement(el)));
+      } else if (elevKind === "below" || elevKind === "beyond") {
+        const surface = surfaceStyleForElement(el);
+        const gfx = visibility?.style?.(el, null);
+        if (surface) {
+          pushFill(fillFromStyle(poly.map(([x, z]) => [x, z] as [number, number]), el.id, surface, "surface"));
+        } else if (gfx?.surfacePattern || gfx?.objectSurfacePattern) {
+          pushFill({
+            points: poly.map(([x, z]) => [x, z] as [number, number]),
+            source: el.id, band: "surface", pattern: null, color: "#e5e7eb",
+          });
+        }
       }
       break;
     }
@@ -1087,6 +1297,21 @@ function emitAuthoredSymbol(
           const a = p.polygon[i];
           const b = p.polygon[(i + 1) % p.polygon.length];
           push({ x1: a[0], z1: a[1], x2: b[0], z2: b[1], kind: elevKind, source: el.id });
+        }
+        // Roof/ceiling faces fill like slabs (Wave 3): cut poché
+        // when cut, surface fill only when surface graphics exist.
+        if ((el.type === "roof" || el.type === "ceiling") && p.polygon.length >= 3) {
+          const pts = p.polygon.map(([x, z]) => [x, z] as [number, number]);
+          if (elevKind === "cut") {
+            pushFill(fillFromStyle(pts, el.id, cutStyleForElement(el)));
+          } else {
+            const surface = surfaceStyleForElement(el);
+            const gfx = visibility?.style?.(el, null);
+            if (surface) pushFill(fillFromStyle(pts, el.id, surface, "surface"));
+            else if (gfx?.surfacePattern || gfx?.objectSurfacePattern) {
+              pushFill({ points: pts, source: el.id, band: "surface", pattern: null, color: "#e5e7eb" });
+            }
+          }
         }
       }
       break;

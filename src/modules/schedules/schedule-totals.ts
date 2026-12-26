@@ -41,7 +41,7 @@ export interface TotalableColumn {
  *  - everything else must be a known quantity key.
  */
 export function isSummableColumn(col: TotalableColumn): boolean {
-  if (col.format === "text" || col.format === "date") return false;
+  if (col.format === "text" || col.format === "date" || col.format === "image") return false;
   if (col.format === "formula") return true;
   const k = col.key.toLowerCase().replace(/[^a-z0-9]/g, "");
   return SUMMABLE_KEYS.has(k);

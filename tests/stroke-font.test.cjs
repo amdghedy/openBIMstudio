@@ -35,6 +35,30 @@ t("line width is the sum of advances and layout offsets glyphs", () => {
 });
 t("unsupported characters (e.g. Arabic) make the line fall back to the normal font", () => {
   const f = S.strokeFont("rowmans");
-  assert.strictEqual(S.strokeLineWidth(f, "باب"), null); assert.strictEqual(S.strokeLinePolylines(f, "A°"), null);
+  assert.strictEqual(S.strokeLineWidth(f, "باب"), null); assert.strictEqual(S.strokeLinePolylines(f, "Aب"), null);
+});
+t("the symbols AutoCAD's %% codes produce are strokes, not a browser font", () => {
+  // %%c, %%d and %%p reach the canvas as Ø, ° and ±: one of them used to flip a
+  // whole note to the browser face, which is the typeface of every diameter note
+  // on a real drawing being wrong.
+  const f = S.strokeFont("rowmans");
+  for (const ch of ["°", "Ø", "±", "×", "÷", "⌀", "²", "³", "µ"]) {
+    assert.ok(f.glyph(ch), "no glyph for " + ch);
+    assert.notStrictEqual(S.strokeLineWidth(f, "Ø160 " + ch), null, ch + " keeps the line in strokes");
+  }
+  assert.ok(S.strokeLinePolylines(f, "Ø160 MM").length > 5, "a diameter note strokes");
+  assert.strictEqual(f.glyph("\u00a0").strokes.length, 0, "a no-break space is a gap");
+});
+t("a line lays out glyph by glyph: strokes stay, unsupported characters become measured gaps", () => {
+  const f = S.strokeFont("rowmans");
+  const plain = S.strokeLineLayout(f, "Ø160 MM");
+  assert.strictEqual(plain.missing.length, 0);
+  assert.ok(plain.polylines.length > 8);
+  const mixed = S.strokeLineLayout(f, "AبB", () => 10);
+  assert.strictEqual(mixed.missing.length, 1);
+  assert.strictEqual(mixed.missing[0].ch, "ب");
+  assert.ok(mixed.missing[0].x > 0, "the gap sits after A");
+  assert.ok(mixed.polylines.length >= 6, "A and B still stroke");
+  assert.ok(Math.abs(mixed.width - (f.glyph("A").adv + 10 + f.glyph("B").adv)) < 1e-9);
 });
 console.log(`stroke-font: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

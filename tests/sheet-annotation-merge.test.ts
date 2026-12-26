@@ -70,16 +70,16 @@ t('every composer merges instead of replacing the annotation layer', () => {
     if (/annotation:\s*ann\.entities/.test(src)) throw new Error(`${name} still replaces the annotation layer`);
     if (/scene\.layers\.annotation\s*=\s*ann\.entities/.test(src)) throw new Error(`${name} still assigns ann.entities over the layer`);
   }
-  if (!/withAnnotationLayer\(base, ann\.entities\)/.test(files['sheet-composer.ts'])) throw new Error('sheet-composer does not use the merge');
-  if (!/withAnnotationLayer\(base, ann\.entities\)/.test(files['sheet-pdf.ts'])) throw new Error('sheet-pdf does not use the merge');
-  if (!/\[\.\.\.scene\.layers\.annotation, \.\.\.ann\.entities\]/.test(files['batch-plotter.ts'])) throw new Error('batch-plotter does not merge');
-  if (!/withAnnotationLayer\(base, ann\.entities\)/.test(files['sheets-2d-panel.ts'])) throw new Error('the on-screen sheet panel does not use the merge');
+  if (!/withAnnotationLayer\(base, ann\.entities, ann\.detailEntities\)/.test(files['sheet-composer.ts'])) throw new Error('sheet-composer does not use the merge');
+  if (!/withAnnotationLayer\(base, ann\.entities, ann\.detailEntities\)/.test(files['sheet-pdf.ts'])) throw new Error('sheet-pdf does not use the merge');
+  if (!/withAnnotationLayer\(scene, ann\.entities, ann\.detailEntities\)/.test(files['batch-plotter.ts'])) throw new Error('batch-plotter does not merge');
+  if (!/withAnnotationLayer\(base, ann\.entities, ann\.detailEntities\)/.test(files['sheets-2d-panel.ts'])) throw new Error('the on-screen sheet panel does not use the merge');
 });
 
 t('the generator really does put bubbles and matchlines on the annotation layer', () => {
   const plan = readFileSync('src/modules/views/generators/plan.ts', 'utf8');
   if (!/t\.bubble \? scene\.layers\.annotation : scene\.layers\.symbols/.test(plan)) throw new Error('grid bubbles are not on the annotation layer');
-  if (!/for \(const m of planView\.matchlines/.test(plan)) throw new Error('the matchline loop is gone');
+  if (!/for \(const m of annotationCategoryVisible\(vg, \"Matchlines\"\) \? planView\.matchlines/.test(plan)) throw new Error('the matchline loop is gone');
   const pushes = (plan.match(/scene\.layers\.annotation\.push\(/g) || []).length;
   if (pushes < 2) throw new Error(`expected the bubble, matchline and label pushes, found ${pushes}`);
 });

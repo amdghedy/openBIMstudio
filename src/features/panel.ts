@@ -48,7 +48,7 @@ export const TOOL_SECTIONS: Record<ToolWindowId, ToolSection> = {
           </div>
 
           <div class="obs-import-panel__actions">
-            <button type="button" @click=${() => pickFiles(".ifc,application/x-step,application/octet-stream", true, loadIfcFiles)}>Import IFC file</button>
+            <button type="button" @click=${() => pickFiles(".ifc,.ifczip,.zip,application/x-step,application/octet-stream,application/zip", true, loadIfcFiles)}>Import IFC file</button>
             <button type="button" @click=${() => pickFiles(".frag,application/octet-stream", true, loadFragFiles)}>Load .frag file(s)</button>
             <button type="button" @click=${() => toggleAlign()}>Model alignment…</button>
           </div>

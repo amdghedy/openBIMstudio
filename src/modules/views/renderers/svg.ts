@@ -9,7 +9,9 @@
 import type { Scene2D, SceneEntity, StrokeStyle } from "../scene";
 import { paperToWorld } from "../scene";
 import { getPattern as getHatchPattern } from "../hatch-patterns";
-import { generateHatchLines, generateHatchDots } from "../hatch-patterns";
+import { generateFillPatternGeometry } from "../../fill-patterns/types";
+import { fillPatternsStore } from "../../fill-patterns/store";
+import { clipLinesToPolygon } from "../../filled-regions/polygon";
 import { mtextLineBreaks } from "../../drawings/mtext";
 import { TEXT_LINE_PITCH } from "../../cad-viewer/viewer-math";
 
@@ -56,14 +58,25 @@ export function renderSceneToSvg(scene: Scene2D, opts: SvgRenderOptions): SVGSVG
     ...scene.layers.overhead,
     ...scene.layers.cut,
     ...scene.layers.symbols,
+    ...(scene.layers.detail ?? []),
     ...scene.layers.annotation,
   ];
   for (const e of allEntities) {
     if (e.kind !== "hatch") continue;
-    const patternKey = `${e.pattern}-${e.color}-${e.scale}`;
-    if (definedPatterns.has(patternKey)) continue;
-    definedPatterns.add(patternKey);
-    defineHatchPattern(defs, e.pattern, e.color, e.scale, patternKey);
+    // Tile patterns (foreground and background) get SVG <pattern>
+    // defs; registry patterns without a tile (detail/user) draw as
+    // clipped lines in drawEntity instead.
+    for (const [pattern, color] of [
+      [e.pattern, e.color],
+      [e.backgroundPattern ?? "", e.backgroundColor ?? e.color],
+    ] as Array<[string, string]>) {
+      if (!pattern || pattern === "poche" || pattern === "none") continue;
+      if (!getHatchPattern(pattern)) continue;
+      const patternKey = `${pattern}-${color}-${e.scale}`;
+      if (definedPatterns.has(patternKey)) continue;
+      definedPatterns.add(patternKey);
+      defineHatchPattern(defs, pattern, color, e.scale, patternKey);
+    }
   }
 
   const order: Array<[string, SceneEntity[]]> = [
@@ -73,6 +86,9 @@ export function renderSceneToSvg(scene: Scene2D, opts: SvgRenderOptions): SVGSVG
     ["overhead", scene.layers.overhead],
     ["cut", scene.layers.cut],
     ["symbols", scene.layers.symbols],
+    // Detail items (regions) over the model, under annotation: a masking
+    // region covers geometry, never a dimension.
+    ["detail", scene.layers.detail ?? []],
     ["annotation", scene.layers.annotation],
   ];
 
@@ -233,9 +249,19 @@ function drawEntity(parent: SVGGElement, e: SceneEntity, viewScale: number): voi
       el.setAttribute("text-anchor", e.anchor);
       el.setAttribute("dominant-baseline", "middle");
       el.setAttribute("fill", e.color);
+      if (e.opacity !== undefined) el.setAttribute("fill-opacity", String(e.opacity));
       el.setAttribute("font-family", "Arial, system-ui, sans-serif");
       el.setAttribute("font-size", String(paperToWorld(e.sizePt, viewScale)));
-      if (e.rotation) el.setAttribute("transform", `rotate(${e.rotation} ${e.x} ${-e.z})`);
+      // Text type style (Batch 5 Wave 2): bold/italic are real font
+      // styles; width factor scales the run horizontally about the
+      // anchor point, the same advance the wrap measured with.
+      if (e.bold) el.setAttribute("font-weight", "700");
+      if (e.italic) el.setAttribute("font-style", "italic");
+      const wf = e.widthFactor && e.widthFactor !== 1 ? e.widthFactor : null;
+      const transforms: string[] = [];
+      if (e.rotation) transforms.push(`rotate(${e.rotation} ${e.x} ${-e.z})`);
+      if (wf) transforms.push(`translate(${e.x} ${-e.z}) scale(${wf} 1) translate(${-e.x} ${e.z})`);
+      if (transforms.length) el.setAttribute("transform", transforms.join(" "));
       // A note carries its paragraphs as `\P` codes (or real newlines once a reader
       // has decoded them). Draw one tspan per line, spaced by the text's own line
       // spacing, so the sheet and its PDF show the same break the canvas does.
@@ -265,6 +291,7 @@ function drawEntity(parent: SVGGElement, e: SceneEntity, viewScale: number): voi
         lineEl.setAttribute("x2", String(tx));
         lineEl.setAttribute("y2", String(-tz));
         lineEl.setAttribute("stroke", e.color);
+        if (e.opacity !== undefined) lineEl.setAttribute("stroke-opacity", String(e.opacity));
         lineEl.setAttribute("stroke-width", String(paperToWorld(0.18, viewScale)));
         parent.appendChild(lineEl);
 
@@ -287,6 +314,7 @@ function drawEntity(parent: SVGGElement, e: SceneEntity, viewScale: number): voi
             arrow.setAttribute("x2", String(ax));
             arrow.setAttribute("y2", String(ay));
             arrow.setAttribute("stroke", e.color);
+            if (e.opacity !== undefined) arrow.setAttribute("stroke-opacity", String(e.opacity));
             arrow.setAttribute("stroke-width", String(paperToWorld(0.18, viewScale)));
             parent.appendChild(arrow);
           }
@@ -294,26 +322,82 @@ function drawEntity(parent: SVGGElement, e: SceneEntity, viewScale: number): voi
       }
       break;
     }
-    case "hatch": {
-      // Render a hatch polygon: draw the polygon outline, then fill it
-      // with the previously-defined SVG <pattern> via fill="url(#patternKey)".
-      // The pattern key matches what was registered in defineHatchPattern().
-      const patternKey = `${e.pattern}-${e.color}-${e.scale}`;
-      const d = e.polygon.map((p, i) => `${i === 0 ? "M" : "L"}${p[0]} ${-p[1]}`).join(" ") + " Z";
-      const el = document.createElementNS(SVG_NS, "path");
-      el.setAttribute("d", d);
-      // If the pattern is "poche" (solid fill), use the color directly.
-      // Otherwise use the SVG pattern def.
-      if (e.pattern === "poche") {
-        el.setAttribute("fill", e.color);
-        el.setAttribute("fill-opacity", "1");
-      } else {
-        el.setAttribute("fill", `url(#${patternKey})`);
-      }
-      el.setAttribute("stroke", e.color);
-      el.setAttribute("stroke-width", "0");
+    case "image": {
+      const el = document.createElementNS(SVG_NS, "image");
+      el.setAttribute("x", String(e.x));
+      el.setAttribute("y", String(-e.z));
+      el.setAttribute("width", String(e.w));
+      el.setAttribute("height", String(e.h));
+      el.setAttribute("href", e.href);
+      el.setAttribute("preserveAspectRatio", "xMidYMid meet");
+      if (e.alt) el.setAttribute("data-alt", e.alt);
       if (e.source) el.setAttribute("data-source", e.source);
       parent.appendChild(el);
+      break;
+    }
+    case "hatch": {
+      // Background layer first (Wave 3), then foreground. Tile
+      // patterns fill via the <pattern> defs registered above;
+      // detail/user registry patterns draw as lines clipped to the
+      // polygon; "poche" is a solid foreground, "none" background-only.
+      const d = e.polygon.map((p, i) => `${i === 0 ? "M" : "L"}${p[0]} ${-p[1]}`).join(" ") + " Z";
+      const drawLayer = (pattern: string | null | undefined, color: string) => {
+        if (pattern === "none") return;
+        if (!pattern || pattern === "poche") {
+          const el = document.createElementNS(SVG_NS, "path");
+          el.setAttribute("d", d);
+          el.setAttribute("fill", color);
+          el.setAttribute("fill-opacity", String(e.opacity ?? 1));
+          el.setAttribute("stroke", color);
+          el.setAttribute("stroke-width", "0");
+          if (e.source) el.setAttribute("data-source", e.source);
+          parent.appendChild(el);
+          return;
+        }
+        if (getHatchPattern(pattern)) {
+          const el = document.createElementNS(SVG_NS, "path");
+          el.setAttribute("d", d);
+          el.setAttribute("fill", `url(#${pattern}-${color}-${e.scale})`);
+          if (e.opacity !== undefined) el.setAttribute("opacity", String(e.opacity));
+          el.setAttribute("stroke", color);
+          el.setAttribute("stroke-width", "0");
+          if (e.source) el.setAttribute("data-source", e.source);
+          parent.appendChild(el);
+          return;
+        }
+        const geo = generateFillPatternGeometry(
+          pattern, e.polygon, e.scale, fillPatternsStore.list(),
+        );
+        const clipped = clipLinesToPolygon(
+          geo.lines.map((l) => ({ x1: l.x0, y1: l.y0, x2: l.x1, y2: l.y1 })),
+          e.polygon.map(([x, z]) => ({ x, y: z })),
+        );
+        for (const l of clipped) {
+          const line = document.createElementNS(SVG_NS, "line");
+          line.setAttribute("x1", String(l.x1));
+          line.setAttribute("y1", String(-l.y1));
+          line.setAttribute("x2", String(l.x2));
+          line.setAttribute("y2", String(-l.y2));
+          line.setAttribute("stroke", color);
+          line.setAttribute("stroke-width", String(paperToWorld(0.18, viewScale)));
+          if (e.opacity !== undefined) line.setAttribute("stroke-opacity", String(e.opacity));
+          if (e.source) line.setAttribute("data-source", e.source);
+          parent.appendChild(line);
+        }
+        for (const dot of geo.dots) {
+          const circle = document.createElementNS(SVG_NS, "circle");
+          circle.setAttribute("cx", String(dot.x));
+          circle.setAttribute("cy", String(-dot.y));
+          circle.setAttribute("r", String(dot.radius));
+          circle.setAttribute("fill", color);
+          if (e.opacity !== undefined) circle.setAttribute("fill-opacity", String(e.opacity));
+          parent.appendChild(circle);
+        }
+      };
+      if (e.backgroundPattern || e.backgroundColor) {
+        drawLayer(e.backgroundPattern ?? null, e.backgroundColor ?? e.color);
+      }
+      drawLayer(e.pattern, e.color);
       break;
     }
     default:
@@ -323,6 +407,9 @@ function drawEntity(parent: SVGGElement, e: SceneEntity, viewScale: number): voi
 
 function applyStroke(el: SVGElement, stroke: StrokeStyle, viewScale: number): void {
   el.setAttribute("stroke", stroke.color);
+  if (stroke.opacity !== undefined) {
+    el.setAttribute("stroke-opacity", String(Math.min(1, Math.max(0, stroke.opacity))));
+  }
   el.setAttribute("stroke-width", String(paperToWorld(stroke.widthPt, viewScale)));
   el.setAttribute("stroke-linecap", "round");
   el.setAttribute("stroke-linejoin", "round");

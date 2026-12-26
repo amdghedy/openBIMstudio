@@ -298,7 +298,7 @@ try {
     assert.ok(/<span data-s="selcount">/.test(viewerSrc), "count span has no data-s=selcount marker");
     assert.ok(/function refreshSelCount\(\): void \{/.test(viewerSrc), "refreshSelCount missing");
     assert.ok(/const el = statusEl\.querySelector<HTMLElement>\("\[data-s=selcount\]"\)/.test(viewerSrc), "refresh targets the selcount span");
-    assert.ok(/el\.textContent = sel\.size \? sel\.size \+ " selected" : ""/.test(viewerSrc), "refresh writes the count text");
+    assert.ok(/el\.textContent = sel\.size \? Compound\.objectCount\(ents, sel\) \+ " selected" : ""/.test(viewerSrc), "refresh writes the count text");
     // showProps() is the funnel every selection-mutating path reaches.
     const showProps = viewerSrc.slice(viewerSrc.indexOf("function showProps() {"));
     assert.ok(showProps.startsWith("function showProps() {\n    // 2D-32"), "showProps does not refresh the count first");

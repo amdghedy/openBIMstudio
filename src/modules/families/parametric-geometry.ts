@@ -176,7 +176,16 @@ export function buildParametricGeometry(
         const child = buildParametricGeometry(part, params);
         if (child) group.add(child);
       }
-      return group.children.length ? group : null;
+      if (!group.children.length) return null;
+      // A composed recipe may carry its own placement (a door's sill height,
+      // for example). Until this existed the transform was silently dropped,
+      // so a composed family could not be moved as a whole.
+      if (spec.transform) {
+        const wrap = resolveTransform(spec.transform, params);
+        wrap.add(group);
+        return wrap;
+      }
+      return group;
     }
 
     case "custom": {

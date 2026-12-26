@@ -454,5 +454,35 @@
     "solveAdjusted": "{what}: solved, {n, plural, one{# element} other{# elements}} adjusted",
     "objectsSelected": "{n, plural, one{# object selected} other{# objects selected}}",
     "solveCompleteAdjusted": "{n, plural, one{Solve complete — # element adjusted} other{Solve complete — # elements adjusted}}"
+  },
+  "instinct": {
+    "button": {
+      "label": "Instinct",
+      "title": "Chat with Instinct"
+    },
+    "dialog": {
+      "title": "Chat with Instinct",
+      "linked": "Linked number: {phone}",
+      "notLinked": "No number linked yet.",
+      "smsBody": "Your chat with Instinct happens in Messages, on the phone you linked. The button below opens Messages with Instinct's line, and the conversation is the one you already have there.",
+      "appBody": "Your chat with Instinct happens on your phone: in the Instinct app, or in a message to Instinct's line from the number you linked. Nothing is embedded in this page.",
+      "openMessages": "Open Messages",
+      "copyNumber": "Copy number",
+      "copied": "Copied",
+      "copyFailed": "Select and copy",
+      "getApp": "Get the Instinct app",
+      "iphoneLink": "On iPhone, open Messages",
+      "iphoneHint": "Opens Messages with Instinct's line",
+      "changeNumber": "Change number",
+      "linkNumber": "Link a number"
+    },
+    "link": {
+      "title": "Link your mobile number",
+      "subtitle": "Saved against your OpenBIMStudio account, so the button knows which number texts Instinct. It is not sent to Instinct by this page.",
+      "phoneLabel": "Mobile number",
+      "phoneHint": "Include the country code, for example +20 100 000 0000",
+      "phoneInvalid": "That does not look like a mobile number. Include the country code.",
+      "save": "Link number"
+    }
   }
 }

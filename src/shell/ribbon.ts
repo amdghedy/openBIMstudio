@@ -23,7 +23,7 @@ import {
   getScreenshotPreset, setScreenshotPreset, type ScreenshotPreset,
 } from "../features/camera-tools";
 import { toggleMeasure, isMeasureEnabled, clearMeasurements } from "../features/measure";
-import { createKeynoteLegend } from "../modules/bim-gaps/critical-workflow-pack";
+import { createColorFillLegend, createKeynoteLegend } from "../modules/bim-gaps/critical-workflow-pack";
 import { toggleToolWindow, openToolWindow, isToolWindowOpen } from "../features/tool-windows";
 import { toggleAlign } from "../features/model-align";
 import { toggleSection, isSectionOn } from "../features/section";
@@ -80,7 +80,7 @@ import {
 } from "../features/bim-experience";
 import { toggleSchedules, isSchedulesVisible } from "../features/schedules-panel";
 import { toggleWalkMode, isWalkModeEnabled } from "../features/walk-mode";
-import { togglePalette } from "../features/command-palette";
+import { togglePalette, listCommands } from "../features/command-palette";
 import {
   toggleSavedViewsPanel, isSavedViewsPanelVisible,
   saveCurrentView, listSavedViews,
@@ -161,6 +161,8 @@ import {
   removeEdit, focusEdit, toggleFragEditPanel, isFragEditPanelVisible,
 } from "../features/frag-edit";
 import { toggleBimObjectStudio, isBimObjectStudioVisible } from "../features/bim-object-studio";
+import { createDependentView, firstPlanViewId, getView, resolveViewColorScheme, updateView } from "../modules/views/store";
+import { resolveActiveViewId } from "../modules/view-templates/assign";
 import { gizmo as _gizmoForEdit } from "../features/gizmo";
 import {
   openAnalyzeBuildingDialog, openFrameSolverDialog, openSteelCheckDialog, openRcBeamDialog,
@@ -506,24 +508,37 @@ function openPlanAnnotationTool(tool: string, label: string): void {
   }, 40);
 }
 
-/** Open the real Visibility/Graphics dialog (the Views panel's opener).
- *  openVgDialog has no tab parameter, so for Filters we click the
- *  dialog's own Filters tab once it renders; if that tab is absent the
- *  dialog still opens and the toast says where to click. */
-async function openVg(tab?: "filters"): Promise<void> {
+/**
+ * Arm a modules/views/tools annotation tool (Batch 5 Wave 4:
+ * repeating detail, break line, north arrow, view reference). In
+ * the Plan Workspace the canvas forwards clicks to the tool; from
+ * anywhere else the Views panel opens so the clicks land in a view.
+ * `prepare` runs first and may refuse (return false) — nothing is
+ * armed on a refusal.
+ */
+async function armAnnotationTool(
+  tool: string,
+  prepare?: (tools: typeof import("../modules/views/tools")) => Promise<boolean>,
+): Promise<void> {
+  const tools = await import("../modules/views/tools");
+  if (prepare && !(await prepare(tools))) return;
+  const pv = (ctx.features as any).planView;
+  if (!pv?.isVisible?.()) {
+    const vp = (ctx.features as any).viewsPanel;
+    if (vp && !vp.isVisible()) vp.open();
+  }
+  tools.toolState.setTool(tool as never);
+  toast(tools.toolState.getHint(), "info", 4500);
+}
+
+/** Open the real Visibility/Graphics dialog (the Views panel's opener),
+ *  optionally on a named tab (Filters / Linked Models). */
+async function openVg(tab?: "filters" | "linked"): Promise<void> {
   try {
     const m = await import("../modules/view-templates/vg-dialog");
-    m.openVgDialog();
+    m.openVgDialog(tab ? { tab } : undefined);
   } catch {
     toast("Visibility/Graphics dialog could not be loaded — nothing was changed", "warn");
-    return;
-  }
-  if (tab === "filters") {
-    const btn = document.querySelector<HTMLButtonElement>(
-      '#obs-vg-dialog .vg-tab[data-tab="filters"]',
-    );
-    if (btn) btn.click();
-    else toast("Visibility/Graphics opened — use its Filters tab to edit view filters", "info");
   }
 }
 
@@ -642,6 +657,32 @@ function modelGroupButton(): HTMLButtonElement {
       else toast("Groups module not loaded", "warn");
     }, "Model group"),
     { kbd: "GP", title: "Group the selected elements into a model group (Revit: Model Group)" },
+  );
+}
+
+/* ── Arc Wall button ─────────────────────────────────────────────────────
+ * Our Wall tool places straight walls only, so a curved wall has its own
+ * tool: the Arc Wall dialog (chord, sagitta, thickness) that registers
+ * itself in the command palette as `model.arc_wall`. Revit needs no
+ * separate button because its Wall tool draws arcs directly; ours does, or
+ * the tool is reachable only by typing its palette command. */
+function arcWallButton(): HTMLButtonElement {
+  return b(
+    "model-curve",
+    "Arc Wall",
+    safe(async () => {
+      const find = () => listCommands().find((c) => c.id === "model.arc_wall");
+      let cmd = find();
+      if (!cmd) {
+        // The tool registers from a lazy boot chunk; a click before it lands
+        // loads it on demand instead of failing.
+        await import("../features/arc-wall-tool");
+        cmd = find();
+      }
+      if (!cmd) { toast("Arc Wall tool is not available in this build", "warn"); return; }
+      cmd.run();
+    }, "Arc wall"),
+    { title: "Curved / arc wall: chord, sagitta and thickness, placed on the current level" },
   );
 }
 
@@ -977,7 +1018,7 @@ function sheets2dButton(): HTMLButtonElement {
   btn.title = "Sheets - production drawing sheets";
   btn.innerHTML =
     `<span class="obs-rb__icon">${svgIcon("new-sheet" as IconName)}</span>` +
-    `<span class="obs-rb__label">Sheets 2D</span>`;
+    `<span class="obs-rb__label">Sheets</span>`;
   btn.onclick = (ev) => {
     ev.stopPropagation();
     const svc = (ctx.features as any).sheets2dPanel;
@@ -1196,7 +1237,7 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       }, "New drawing"), { title: "Open the Drawing Editor on a new, empty drawing (2D drafting)" }),
       sep(),
       groupLabel("Open"),
-      b("file", "IFC", safe(() => pickFiles(".ifc", true, loadIfcFiles), "IFC")),
+      b("file", "IFC", safe(() => pickFiles(".ifc,.ifczip,.zip,application/x-step,application/octet-stream,application/zip", true, loadIfcFiles), "IFC")),
       b("file-frag", "FRAG", safe(() => pickFiles(".frag", true, loadFragFiles), "FRAG")),
       b("folder", "Any file", safe(() => void pickAndImport(), "Import")),
       b("settings", "Import Setup", safe(() => toggleToolWindow("import"), "Import setup"), {
@@ -1250,6 +1291,7 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       // Door/Window moved here from Openings; Beam moved out (Structure
       // only); Roof/Ceiling/Railing/Stair are M2 placement tools (m2Btn).
       toolBtn("wall", "Wall", "wall", "WA"),
+      arcWallButton(),
       toolBtn("door", "Door", "door", "DR"),
       toolBtn("window", "Window", "window", "WN"),
       toolBtn("component", "Comp", "equipment"),
@@ -1757,25 +1799,43 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         // called a non-existent ap.list() and threw on every click.
         const schemes = ap.listSchemeOptions() as Array<{ id: string; label: string }>;
         if (!schemes.length) { toast("No color fill schemes available", "warn"); return; }
-        const current = getPlanOptions().colorFillScheme;
+        // Per-view (Batch 3 Wave 3): the scheme lands on the active
+        // plan view, not a global switch — and None turns it off for
+        // that view (there was no turn-off before). The global
+        // PlanOptions pair stays the default for views with no scheme
+        // of their own, and is kept in step so a fresh view inherits
+        // the last-picked scheme.
+        const viewId = (ctx.features as any).planView?.currentViewId?.() || firstPlanViewId();
+        const view = viewId ? getView(viewId) : null;
+        const field = view ? resolveViewColorScheme(view.id) : undefined;
+        const current = field === null ? "none"
+          : field?.schemeId ?? (getPlanOptions().colorFill ? getPlanOptions().colorFillScheme : "none");
         const { pickFromList } = await import("../features/form-modal");
         const choice = await pickFromList(
           "Color Fill Scheme",
-          "Color rooms by which scheme?",
-          schemes.map((s) => ({ value: s.id, label: s.label })),
-          schemes.some((s) => s.id === current) ? current : "by-department",
+          view ? `Color scheme for "${view.name}"` : "Color rooms by which scheme?",
+          [{ value: "none", label: "None (off for this view)" },
+            ...schemes.map((s) => ({ value: s.id, label: s.label }))],
+          current,
         );
         if (!choice) return;
-        // Actually enable the fill: PlanOptions.colorFill is the gate
-        // planExtras reads (Views panel, sheets and Plan Workspace all
-        // render through it); picking a scheme alone drew nothing.
-        setPlanOption("colorFillScheme", choice);
-        setPlanOption("colorFill", true);
+        if (view) {
+          updateView(view.id, { colorScheme: choice === "none" ? null : { schemeId: choice } });
+        }
+        // Keep the global default in step (views without their own
+        // scheme inherit it); picking None for one view must not turn
+        // the global off under every other view.
+        if (choice !== "none") {
+          setPlanOption("colorFillScheme", choice);
+          setPlanOption("colorFill", true);
+        }
         await refreshViews();
-        if (!isPlanViewVisible()) togglePlanView();
+        if (choice !== "none" && !isPlanViewVisible()) togglePlanView();
         const label = schemes.find((s) => s.id === choice)?.label ?? choice;
-        toast(`Color fill enabled: ${label}. Rooms are colored in plan views.`, "success");
-      }, "Color fill"), { title: "Color fill plan — color rooms by department/occupancy/area type" }),
+        toast(choice === "none"
+          ? `Color fill off${view ? ` for "${view.name}"` : ""}.`
+          : `Color fill: ${label}${view ? ` on "${view.name}"` : ""}.`, "success");
+      }, "Color fill"), { title: "Color fill plan — per-view colour scheme (None turns it off for this view)" }),
       b("sun", "Sun Settings", safe(async () => {
         const sun = (ctx.features as any).sun;
         if (!sun) { toast("Sun settings module not loaded", "warn"); return; }
@@ -1820,13 +1880,9 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
     items: () => [
       groupLabel("Graphics"),
       b("dim-linear", "Line Weights", safe(async () => {
-        const lw = (ctx.features as any).lineWeights;
-        if (!lw) { toast("Line weights module not loaded", "warn"); return; }
-        const list = lw.list();
-        const { showTableDialog } = await import("../features/form-modal");
-        await showTableDialog("Line weights", ["Element type", "Width (mm)", "Colour"],
-          list.map((r: any) => [r.elementType, r.widthMm, r.color]), `${list.length} rules`);
-      }, "Line weights"), { title: "View line weight assignments per element type" }),
+        const m = await import("../modules/object-styles/dialog");
+        m.openObjectStylesDialog("line-weights");
+      }, "Line weights"), { title: "Line weights by scale — pen width in mm per weight and view scale (Object Styles)" }),
       b("grid", "Grid Bubbles", safe(async () => {
         const gb = (ctx.features as any).gridBubbles;
         if (!gb) { toast("Grid bubbles module not loaded", "warn"); return; }
@@ -1879,7 +1935,7 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         if (!isPlanViewVisible()) togglePlanView();
         setTimeout(() => (ctx.features as any).planView?.setTool?.("dim-arc"), 40);
       }, "Arc length"), {
-        title: "Arc Length Dimension: two points along an edge",
+        title: "Arc Length Dimension: start, point on arc, end - true arc length",
       }),
       b("spot-elev", "Elevation", safe(() => {
         if (!isPlanViewVisible()) togglePlanView();
@@ -1891,7 +1947,7 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         if (!isPlanViewVisible()) togglePlanView();
         setTimeout(() => (ctx.features as any).planView?.setTool?.("spot-coord"), 40);
       }, "Spot coordinate"), {
-        title: "Spot Coordinate: click for X / Z",
+        title: "Spot Coordinate: click a point - survey N/E/EL when georeferenced, model X/Z/EL labelled (model) when not",
       }),
       // G7: Diameter is its own dimension type in the plan engine
       // (style "diameter": Ø = 2R, solid line) — it used to alias Radial.
@@ -1923,6 +1979,23 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         setTimeout(() => (ctx.features as any).planView?.setTool?.("dim-baseline"), 40);
         toast("Baseline dimension: pick the origin, then targets — all measured from the origin", "info");
       }, "Baseline dimension"), { title: "Multiple dimensions from a common baseline" }),
+      b("dim-ordinate", "Ordinate", safe(() => {
+        if (!isPlanViewVisible()) togglePlanView();
+        setTimeout(() => (ctx.features as any).planView?.setTool?.("dim-ordinate"), 40);
+        toast("Ordinate dimension: pick the origin, then each target", "info");
+      }, "Ordinate dimension"), { title: "Ordinate Dimension: X/Z distance of each target from one origin" }),
+      b("dim-aligned", "Dim Types", safe(async () => {
+        const m = await import("../modules/views/dimension-types-dialog");
+        m.openDimensionTypesDialog({});
+      }, "Dimension types"), { title: "Dimension Types: create, duplicate, rename and edit named dimension types" }),
+      b("text", "Text Types", safe(async () => {
+        const m = await import("../modules/views/text-types-dialog");
+        m.openTextTypesDialog({});
+      }, "Text types"), { title: "Text Types: create, duplicate, rename and edit named text types (size, bold/italic, colour, alignment, spacing, width factor, leader arrow)" }),
+      b("tag", "Tag Types", safe(async () => {
+        const m = await import("../modules/views/tag-types-dialog");
+        m.openTagTypesDialog({});
+      }, "Tag types"), { title: "Tag Types: create, duplicate, rename and edit named tag types per category (label parameter, prefix/suffix, size, bubble shape, leader, orientation)" }),
       sep(),
       groupLabel("Keynotes"),
       b("text", "Assign Keynote", safe(async () => {
@@ -1985,6 +2058,18 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         // Keynotes panel, on its own "Export CSV" control.
         createKeynoteLegend();
       }, "Keynote legend"), { title: "Place the keynote legend on the open sheet" }),
+      b("text", "Color Fill Legend", safe(async () => {
+        // On the open sheet when there is one (lists that sheet's plan
+        // colour scheme); otherwise create the legend view and open it
+        // in the Views panel, saying placement is still needed — never
+        // a silent no-op.
+        if (createColorFillLegend()) return;
+        const store = await import("../modules/views/store");
+        const view = store.ensureColorSchemeLegendView("sheet");
+        const panel = await import("../features/views-panel");
+        panel.openViewInPanel(view.id);
+        toast(`Legend "${view.name}" created — place it on a sheet with a colour-scheme plan (Sheets panel, + Viewport)`, "success", 4000);
+      }, "Color fill legend"), { title: "Place the colour-fill legend on the open sheet" }),
       sep(),
       groupLabel("Detail"),
       // G7: Detail Line and Insulation are distinct line styles. In the plan
@@ -2032,6 +2117,12 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         if (!pv.isVisible?.()) { toast("Masking Region needs a plan view — open one from the 2D zone (Menu → Floor Plan (2D))", "warn"); return; }
         pv.startRegion("masking");
       }, "Masking region"), { title: "Draw a masking region to hide geometry (plan view)" }),
+      b("crop", "Reference Plane", safe(() => {
+        const pv = (ctx.features as any).planView;
+        if (typeof pv?.startReferencePlane !== "function") { toast("Reference plane tool is not available — nothing was started", "warn"); return; }
+        pv.startReferencePlane();
+        toast("Reference plane: click two points in the Floor Plan", "info");
+      }, "Reference plane"), { title: "Draw a reference plane in the Floor Plan with two clicks; it draws as datum in plan/section/elevation" }),
       b("filled-region", "Plan Region", safe(async () => {
         const pv = (ctx.features as any).planView;
         if (!pv?.startRegion) { toast("Plan view engine not loaded", "warn"); return; }
@@ -2063,6 +2154,26 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
           }));
         });
       }, "Section Line"), { title: "Draw a section cut line in the plan view" }),
+      b("section", "Callout", safe(() => {
+        const pv = (ctx.features as any).viewsPanel;
+        if (pv && !pv.isVisible()) pv.open();
+        import("../modules/views/tools").then((m) => {
+          m.toolState.setTool("detail-callout");
+          window.dispatchEvent(new CustomEvent("obs-toast", {
+            detail: { message: "Callout - click two opposite corners on a plan to create a detail view", kind: "info" },
+          }));
+        });
+      }, "Callout"), { title: "Draw a detail callout on a plan view (creates the detail view)" }),
+      b("section", "Elevation", safe(() => {
+        const pv = (ctx.features as any).viewsPanel;
+        if (pv && !pv.isVisible()) pv.open();
+        import("../modules/views/tools").then((m) => {
+          m.toolState.setTool("elevation-marker");
+          window.dispatchEvent(new CustomEvent("obs-toast", {
+            detail: { message: "Elevation - click where the marker stands in the plan view, then click the way it looks", kind: "info" },
+          }));
+        });
+      }, "Elevation"), { title: "Place an elevation marker in the plan view (creates the elevation view)" }),
       b("revision-cloud", "Cloud", safe(async () => {
         // Use the registered revision-cloud workflow; do not silently start MLINE.
         const revisions = (ctx.features as any).revisions;
@@ -2073,6 +2184,87 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         const mod = await import("../features/revision-cloud");
         await mod.beginCloudPlacement();
       }, "Revision cloud"), { title: "Place a revision cloud in the active plan view" }),
+      // Batch 5 Wave 4 detail/symbol tools. Each arms the shared
+      // tool state machine; the Plan Workspace and the Views panel
+      // both feed it clicks, and the record prints on sheets/PDF.
+      b("detail-component", "Repeating", safe(async () => {
+        await armAnnotationTool("repeating-detail", async (tools) => {
+          const { listComponents } = await import("../modules/detail-components/types");
+          const { promptLine } = await import("../features/form-modal");
+          const comps = listComponents();
+          const compRaw = await promptLine(
+            "Repeating detail",
+            `Component (${comps.map((c) => c.id).join(", ")})`,
+            tools.toolState.pendingComponentId ?? comps[0]?.id ?? "",
+          );
+          if (compRaw == null) return false;
+          const wanted = compRaw.trim().toLowerCase();
+          const comp = comps.find(
+            (c) => c.id.toLowerCase() === wanted || c.name.toLowerCase() === wanted,
+          );
+          if (!comp) {
+            toast(`Repeating detail not armed: no detail component "${compRaw.trim()}"`, "warn");
+            return false;
+          }
+          const spacingRaw = await promptLine(
+            "Repeating detail", "Spacing between copies (frame mm)",
+            String(tools.toolState.pendingRepeatingSpacingMm),
+          );
+          if (spacingRaw == null) return false;
+          const spacing = Number(spacingRaw.trim());
+          if (!Number.isFinite(spacing) || spacing < 1) {
+            toast("Repeating detail not armed: spacing must be at least 1 mm", "warn");
+            return false;
+          }
+          const countRaw = await promptLine(
+            "Repeating detail",
+            "Exact copy count (empty = fill the run to its end)",
+            tools.toolState.pendingRepeatingCount
+              ? String(tools.toolState.pendingRepeatingCount) : "",
+          );
+          if (countRaw == null) return false;
+          const countText = countRaw.trim();
+          const count = countText ? Number(countText) : null;
+          if (count !== null && (!Number.isInteger(count) || count < 1 || count > 500)) {
+            toast("Repeating detail not armed: count must be a whole number from 1 to 500, or empty to fill", "warn");
+            return false;
+          }
+          tools.toolState.setPendingComponent(comp.id);
+          tools.toolState.setPendingRepeating(spacing, count);
+          return true;
+        });
+      }, "Repeating detail"), { title: "Repeat a detail component along a line at a spacing (plan, detail, drafting, section, elevation)" }),
+      b("detail-line", "Break Line", safe(async () => {
+        await armAnnotationTool("break-line");
+      }, "Break line"), { title: "Place a break line (zigzag or S; style switches in the Views panel toolbar)" }),
+      b("section", "North Arrow", safe(async () => {
+        await armAnnotationTool("north-arrow");
+      }, "North arrow"), { title: "Place a north arrow in the view; it follows True North and prints" }),
+      b("section", "View Ref", safe(async () => {
+        await armAnnotationTool("view-reference", async (tools) => {
+          const { listViews } = await import("../modules/views/store");
+          const { promptLine } = await import("../features/form-modal");
+          const views = listViews();
+          if (!views.length) {
+            toast("View reference not armed: there are no views to reference", "warn");
+            return false;
+          }
+          const raw = await promptLine(
+            "View reference",
+            `Referenced view (${views.map((v) => v.name).join(", ")})`,
+            views[0].name,
+          );
+          if (raw == null) return false;
+          const wanted = raw.trim().toLowerCase();
+          const found = views.find((v) => v.name.toLowerCase() === wanted);
+          if (!found) {
+            toast(`View reference not armed: no view "${raw.trim()}"`, "warn");
+            return false;
+          }
+          tools.toolState.setPendingViewReference(found.id);
+          return true;
+        });
+      }, "View reference"), { title: "Place a reference bubble to another view; its sheet/detail number updates live" }),
       sep(),
       groupLabel("Text"),
       b("text", "Text", safe(() => openPlanAnnotationTool("text", "Text"), "Text note"),
@@ -2083,7 +2275,7 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       b("tag", "Tag", safe(() => openPlanAnnotationTool("tag", "Tag"), "Tag"),
         { title: "Tag by category — opens the Floor Plan and arms the tag tool" }),
       b("tag-all", "Tag all", safe(() => openPlanAnnotationTool("tag-all", "Tag all"), "Tag all"),
-        { title: "Tag every element — opens the Floor Plan and tags all" }),
+        { title: "Tag All by category — opens the Floor Plan and tags every untagged element of the chosen category in the view" }),
       // G7: each tag mode is now its own plan tool — the mode filters which
       // categories the tag accepts and which label it renders. They used to
       // all call setTool("tag").
@@ -2107,10 +2299,13 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       sep(),
       b("clear", "Clear", safe(() => {
         const pv = (ctx.features as any).planView;
+        // In the plan workspace this clears only the plan on screen's
+        // annotations (other views keep theirs); the workspace footer
+        // reports the count. Outside it, it clears measures.
         if (pv?.isVisible?.()) { pv.setTool?.("clear-annotations"); return; }
         try { ctx.features.measure?.clear?.(); } catch { /* */ }
-        toast("Annotations / measures cleared", "info");
-      }, "Clear")),
+        toast("Measures cleared", "info");
+      }, "Clear"), { title: "Clear annotations in this plan view (other views untouched) / clear measures" }),
     ],
   },
 
@@ -2440,6 +2635,31 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         toast(`${summary.total} worksets, ${summary.totalElements} elements, ${summary.ownedByUser} borrowed by you`, "info", 4000);
         console.table(list.map((w: any) => ({ id: w.id, name: w.name, owner: w.owner, elements: w.elementIds.size })));
       }, "List worksets"), { title: "List all worksets with element counts" }),
+      b("workset", "Assign", safe(async () => {
+        const ids = (ctx.features as any).authoring?.getSelectedIds?.() ?? [];
+        if (!ids.length) { toast("Select element(s) first, then Assign", "warn"); return; }
+        const wsApi = (ctx.features as any).worksets;
+        const list = wsApi?.list?.() ?? [];
+        if (!list.length) { toast("No worksets yet — click Init first", "warn"); return; }
+        const { openFormModal } = await import("../features/form-modal");
+        const r = await openFormModal({
+          title: "Assign to Workset",
+          subtitle: `${ids.length} selected element(s)`,
+          fields: [{
+            kind: "select", key: "workset", label: "Workset",
+            default: list[0].id,
+            options: list.map((w: any) => [w.id, w.name]),
+            hint: "Per-view visibility is set in VG ▸ Worksets.",
+          }],
+        });
+        if (!r) return;
+        let assigned = 0;
+        for (const id of ids) if (wsApi.assignAuthored?.(String(id), r.workset)) assigned++;
+        const ws = list.find((w: any) => w.id === r.workset);
+        toast(assigned
+          ? `Assigned ${assigned} element(s) to workset "${ws?.name ?? r.workset}"`
+          : "Nothing was assigned", assigned ? "success" : "warn");
+      }, "Assign workset"), { title: "Assign the selected elements to a workset (per-view visibility in VG ▸ Worksets)" }),
       b("workset", "Borrow", safe(() => {
         const ids = (ctx.features as any).authoring?.getSelectedIds?.() ?? [];
         if (!ids.length) { toast("Select an element first", "warn"); return; }
@@ -2567,8 +2787,22 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         (ctx.features as any).selectionBox?.resetIsolation?.();
       }, "Reset isolation"), { kbd: "^⇧I", title: "Restore all hidden elements — Ctrl+Shift+I" }),
       b("view", "Dependent", safe(() => {
-        toast("Dependent views are not available yet — Duplicate creates an independent copy", "warn");
-      }, "Dependent view"), { title: "Dependent views are not available yet" }),
+        // Dependent of the active stored view (Views panel selection,
+        // else the plan workspace's canonical plan). With neither open
+        // there is no primary to depend on — say where to pick one.
+        const activeId = resolveActiveViewId();
+        const dependent = activeId ? createDependentView(activeId) : null;
+        if (!dependent) {
+          toast("Select a view first — open it in the Views panel or right-click it in the Project Browser and choose Duplicate as Dependent View", "warn");
+          return;
+        }
+        const primary = dependent.primaryViewId ? getView(dependent.primaryViewId) : null;
+        toast(
+          `Created dependent view "${dependent.name}" of "${primary?.name ?? "the active view"}" — shares its annotation and VG, own crop and scale. `
+          + "Open it in the Plan Workspace from the Project Browser to edit it there (annotation is shared with the primary).",
+          "success",
+        );
+      }, "Dependent view"), { title: "Create a dependent view of the active view (shared annotation and VG, own crop)" }),
       sep(),
       groupLabel("Filters"),
       b("system", "Create Filter", safe(() => openVg("filters"), "Create filter"),
@@ -2733,9 +2967,16 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
         saveCurrentView(`Copy ${listSavedViews().length + 1}`);
         toast("View duplicated to Saved Views", "success");
       }, "Duplicate view"), { title: "Duplicate current camera to Saved Views" }),
-      b("new-sheet", "Legends", safe(() => {
-        toast("Legend views are not available yet", "warn");
-      }, "Legends"), { title: "Legend views are not available yet" }),
+      b("new-sheet", "Legends", safe(async () => {
+        // Creates a NEW sheet-scoped legend view and opens it in the
+        // Views panel. Placement stays the Sheets panel's + Viewport
+        // (a legend lists the keynotes of the sheet it sits on).
+        const store = await import("../modules/views/store");
+        const view = store.createLegendView("Keynote Legend", "sheet");
+        const panel = await import("../features/views-panel");
+        panel.openViewInPanel(view.id);
+        toast(`Legend "${view.name}" created — place it on a sheet from the Sheets panel (+ Viewport)`, "success", 4000);
+      }, "Legends"), { title: "Create a keynote legend view and open it" }),
       sep(),
 
       // ── Schedules ───────────────────────────────────────────────────
@@ -2892,6 +3133,32 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       b("tree", "Model Intelligence", safe(() => openModelIntelligencePanel(), "Model intelligence panel"), {
         title: "Registry stats, relationships, MEP connector status and snapping engine state in one panel",
       }),
+      sep(),
+      groupLabel("Settings"),
+      b("settings", "Object Styles", safe(async () => {
+        const m = await import("../modules/object-styles/dialog");
+        m.openObjectStylesDialog();
+      }, "Object styles"), { title: "Object Styles: per-category projection/cut weight, colour, line pattern and fill pattern, subcategories, line patterns, line styles and line weights by scale" }),
+      b("settings", "Fill Patterns", safe(async () => {
+        const m = await import("../modules/fill-patterns/dialog");
+        m.openFillPatternsDialog();
+      }, "Fill patterns"), { title: "Fill Patterns: drafting and model fill patterns for materials, VG overrides and filled regions" }),
+      b("settings", "Materials", safe(async () => {
+        const m = await import("../modules/materials/dialog");
+        m.openMaterialsDialog();
+      }, "Materials"), { title: "Materials: project material library with surface/cut foreground and background graphics" }),
+      b("settings", "Phase Graphics", safe(async () => {
+        const m = await import("../modules/phases/dialog");
+        m.openPhaseGraphicsDialog();
+      }, "Phase graphics"), { title: "Phase Graphics: per-status (New / Existing / Demolished / Temporary) line, fill, halftone and transparency overrides in 2D views" }),
+      b("settings", "Transfer Standards", safe(async () => {
+        const m = await import("../features/transfer-standards-panel");
+        m.openTransferStandardsPanel("transfer");
+      }, "Transfer project standards"), { title: "Transfer Project Standards: selectively copy object styles, line/fill patterns, materials, view templates, filters, dimension/text/tag types, titleblocks, viewport types, print sets, CAD layer mapping, browser schemes, schedules and the keynote table from a standards file or another saved project" }),
+      b("settings", "Doc Templates", safe(async () => {
+        const m = await import("../features/transfer-standards-panel");
+        m.openTransferStandardsPanel("templates");
+      }, "Documentation templates"), { title: "Documentation Templates: save this project's documentation standards (optionally levels/views and sheets) as a template new projects start from" }),
       sep(),
       groupLabel("View Tools"),
       b("crop", "View Tools", safe(() => {

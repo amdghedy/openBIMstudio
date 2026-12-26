@@ -22,7 +22,7 @@
 import type { SceneEntity, StrokeStyle } from "../views/scene";
 import { paperToWorld } from "../views/scene";
 import { stairLayout, stairParamsOf, type Vec2 } from "./m2-geometry";
-import { generateColorFill, getScheme } from "../area-plans/types";
+import { effectiveColorSchemeId, generateColorFill, getScheme, schemeUsesAreas } from "../area-plans/types";
 import type { SolidElement } from "./m3-solids";
 
 export interface PlanRoom {
@@ -56,9 +56,28 @@ export const DEFAULT_PLAN_OPTIONS: PlanOptions = {
   colorFill: false, colorFillScheme: "by-department",
 };
 
+/** An Area record as planExtras needs it (rooms/rooms.ts Area). */
+export interface PlanArea {
+  id: string; name: string; number: string; area: number; levelId: string | null;
+  boundary: Array<{ x: number; z: number }>;
+  areaType: string;
+  phaseId?: string | null | undefined;
+  properties?: Record<string, unknown> | undefined;
+}
+
 export interface PlanExtrasInput {
   elements: SolidElement[];
   rooms: PlanRoom[];
+  /** Areas on this view's level (caller level-filters, like rooms).
+   *  Drawn as boundary + label, and coloured by by-area-type. */
+  areas?: PlanArea[];
+  /**
+   * The view's own colour scheme field (Batch 3 Wave 3), already
+   * resolved through dependent inheritance by the caller. Undefined =
+   * no per-view setting, fall back to the global PlanOptions switch;
+   * null = off for this view; { schemeId } beats the global scheme.
+   */
+  colorScheme?: { schemeId: string } | null;
   cutElevation: number;
   bandLow: number;
   bandHigh: number;
@@ -75,6 +94,9 @@ export interface PlanExtrasInput {
    *  stair vanish. */
   tagsVisible?: boolean;
   roomsVisible?: boolean;
+  /** Areas VG category: area boundaries/labels and the by-area-type
+   *  fill. Undefined means visible. */
+  areasVisible?: boolean;
 }
 
 export interface PlanExtras {
@@ -87,7 +109,7 @@ export interface PlanExtras {
   symbols: SceneEntity[];
   /** base-generator geometry of these elements must be removed (their symbols replace it) */
   suppressIds: Set<string>;
-  stats: { stairs: number; roomsTagged: number; doorTags: number };
+  stats: { stairs: number; roomsTagged: number; doorTags: number; areasDrawn: number; colorFills: number };
 }
 
 const CUT: StrokeStyle = { color: "#111827", widthPt: 0.35, dash: null };
@@ -145,7 +167,8 @@ export function planExtras(input: PlanExtrasInput): PlanExtras {
   const o: PlanOptions = { ...DEFAULT_PLAN_OPTIONS, ...(input.options ?? {}) };
   const tagsVisible = input.tagsVisible !== false;
   const roomsVisible = input.roomsVisible !== false;
-  const out: PlanExtras = { under: [], cut: [], overhead: [], symbols: [], suppressIds: new Set(), stats: { stairs: 0, roomsTagged: 0, doorTags: 0 } };
+  const areasVisible = input.areasVisible !== false;
+  const out: PlanExtras = { under: [], cut: [], overhead: [], symbols: [], suppressIds: new Set(), stats: { stairs: 0, roomsTagged: 0, doorTags: 0, areasDrawn: 0, colorFills: 0 } };
   const cutY = input.cutElevation;
   const mm = (v: number) => paperToWorld(v, input.scale);
 
@@ -305,18 +328,33 @@ export function planExtras(input: PlanExtrasInput): PlanExtras {
   // not exist in the Vite browser bundle, so the fill silently never
   // rendered in the app while the CommonJS unit test stayed green.
   // area-plans/types imports nothing, so the static import is cycle-free.
-  if (o.colorFill && roomsVisible) {
-    const scheme = getScheme(o.colorFillScheme);
-    if (scheme) {
-      const roomObjs = input.rooms
-        .filter((r) => r.boundary.length >= 3)
-        .map((r) => ({
-          name: r.name, number: r.number, boundary: r.boundary, area: r.area,
-          department: r.department, occupancy: r.occupancy,
-          areaType: r.areaType, phaseId: r.phaseId ?? undefined,
-          properties: r.properties ?? {},
-        }));
-      for (const fill of generateColorFill(roomObjs, scheme)) {
+  // Per-view scheme beats the global switch; explicit null is off for
+  // this view; absent falls back to the global (effectiveColorSchemeId).
+  const schemeId = effectiveColorSchemeId(input.colorScheme, o);
+  const scheme = schemeId ? getScheme(schemeId) : null;
+  if (scheme) {
+    // By-area-type colours Areas (a Room has no areaType — colouring
+    // rooms by it painted everything the "gross" fallback); the other
+    // schemes colour Rooms. VG follows the source: Areas / Rooms.
+    const useAreas = schemeUsesAreas(schemeId);
+    if (useAreas ? areasVisible : roomsVisible) {
+      const spatialObjs = useAreas
+        ? (input.areas ?? [])
+          .filter((a) => a.boundary.length >= 3)
+          .map((a) => ({
+            name: a.name, number: a.number, boundary: a.boundary, area: a.area,
+            areaType: a.areaType, phaseId: a.phaseId ?? undefined,
+            properties: a.properties ?? {},
+          }))
+        : input.rooms
+          .filter((r) => r.boundary.length >= 3)
+          .map((r) => ({
+            name: r.name, number: r.number, boundary: r.boundary, area: r.area,
+            department: r.department, occupancy: r.occupancy,
+            areaType: r.areaType, phaseId: r.phaseId ?? undefined,
+            properties: r.properties ?? {},
+          }));
+      for (const fill of generateColorFill(spatialObjs, scheme)) {
         out.under.push({
           kind: "polyline",
           points: fill.boundary,
@@ -324,6 +362,7 @@ export function planExtras(input: PlanExtrasInput): PlanExtras {
           stroke: { color: fill.color, widthPt: 0, dash: null },
           fill: { color: fill.color, opacity: fill.opacity },
         });
+        out.stats.colorFills++;
       }
     }
   }
@@ -338,6 +377,31 @@ export function planExtras(input: PlanExtrasInput): PlanExtras {
     out.symbols.push(txt(lp[0], lp[1], r.name, 2.4));
     out.symbols.push(txt(lp[0], lp[1] - lh, `${r.area.toFixed(1)} m\u00B2`, 2.0, "#374151"));
     out.stats.roomsTagged++;
+  }
+
+  /* ---- areas (Batch 3 Wave 3) ---- */
+  // Area boundaries + labels used to draw only in the Plan Workspace,
+  // unfiltered by level, so a sheet/PDF showed no area at all while
+  // the workspace showed every area in the project. They are plan
+  // extras now — the same seam as room boundaries — so VP, sheets,
+  // SVG/PDF, batch and the workspace (via mergePlanExtras) all draw
+  // the level-filtered set the caller supplied, gated by the Areas
+  // VG category. An area with no boundary is skipped, not invented.
+  if (areasVisible) {
+    for (const a of input.areas ?? []) {
+      if (a.boundary.length < 3) continue;
+      out.symbols.push({
+        kind: "polyline",
+        points: a.boundary.map((b) => [b.x, b.z] as [number, number]),
+        closed: true,
+        stroke: { color: "#059669", widthPt: 0.12, dash: [2, 1] },
+      });
+      const cx = a.boundary.reduce((s, b) => s + b.x, 0) / a.boundary.length;
+      const cz = a.boundary.reduce((s, b) => s + b.z, 0) / a.boundary.length;
+      out.symbols.push(txt(cx, cz + mm(1.7), `${a.number} ${a.name}`, 2.4, "#059669"));
+      out.symbols.push(txt(cx, cz - mm(1.7), `${a.areaType} \u00B7 ${a.area.toFixed(1)} m\u00B2`, 2.0, "#059669"));
+      out.stats.areasDrawn++;
+    }
   }
   return out;
 }

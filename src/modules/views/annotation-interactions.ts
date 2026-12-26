@@ -2,17 +2,26 @@
  * Interactive layer for annotations in the Views panel.
  *
  * Wired from views-panel renderCurrent for plan / RCP views (Batch 0b
- * fix 5): click selects a dimension / tag / note, drag moves it,
- * Delete / Backspace and the context menu delete it, and the context
- * menu rotates tags, toggles leaders and resets dimension offsets.
- * Every mutation is one history command and reports through onCommit
- * so cached sheet scenes can be invalidated.
+ * fix 5), drafting / detail views (Batch 3 Wave 1) and section /
+ * elevation views (Batch 5 Wave 4): click selects a dimension / tag /
+ * note / detail item / marker / cloud, drag moves what can move,
+ * Delete / Backspace and the context menu delete records, and the
+ * context menu edits them (tag/note/dimension types, detail
+ * component rotation/scale, repeating spacing/count/component,
+ * break style, delta corner) and hides any of them in this view
+ * only. Every mutation is one history command and reports through
+ * onCommit so cached sheet scenes can be invalidated.
  *
- * Scope, honestly: only canonical annotations (annotations.ts) are
- * hit-testable. Section callouts are not covered (AnnotationKind is
- * dimension | tag | note) and stay write-once from here; Plan
- * Workspace annotations projected into this panel (#738) draw but are
- * not hit-testable — they belong to the workspace's own records.
+ * Scope, honestly: canonical annotations (annotations.ts), detail
+ * items (detail-items.ts), markers (section / elevation / detail
+ * callout, for per-view hiding) and revision clouds (delta corner)
+ * are hit-testable. Plan Workspace annotations projected into this
+ * panel (#738) draw but are not hit-testable — they belong to the
+ * workspace's own records and edit in the Plan Workspace properties
+ * panel (Batch 5 Wave 1); their section markers are the exception,
+ * hit-tested here so they can be hidden in this view.
+ * Canonical dimensions edit here via the context menu: type, text
+ * override/reset, EQ (chains), lock, text position, offset.
  * Dimensions/tags whose element is gone resolve to no entities (and
  * references carry no usable cached position), so they draw nothing
  * and cannot be selected or deleted from the canvas.
@@ -24,8 +33,29 @@ import { isReviewMode } from "../review/review-state";
 import { isViewOnly } from "../collaboration/share-session";
 import {
   getDimensions, getTags, getNotes, updateDimension, updateTag, updateNote,
-  setDimensions, setTags, setNotes,
+  setDimensions, setTags, setNotes, getCallouts, getDetailCallouts,
 } from "./annotations";
+import {
+  getDetailItems, setDetailItems, detailItemEntities, moveDetailItem,
+  updateDetailItem, resolveViewReferenceLabel,
+  type DetailItem,
+} from "./detail-items";
+import { listComponents } from "../detail-components/types";
+import { elevationMarkerEntities, elevationMarkers } from "./elevation-marker";
+import { planAnnotationSet } from "./plan-annotation-source";
+import { sectionMarkerKey } from "./plan-annotation-geometry";
+import {
+  hiddenAnnotationIdSet, hiddenMarkerKeys,
+  elevationMarkerKey, calloutMarkerKey,
+} from "./annotation-visibility";
+import { listSheets } from "../sheets/sheets";
+import { getNorthState } from "../north/north";
+import { mirrorEntities } from "./mirror-scene";
+import {
+  listAllRevisions, listCloudsVisibleInView, updateCloudDef,
+  type DeltaCorner,
+} from "../revisions/model";
+import { cloudPolygonToPolyline, revisionDeltaTag } from "../revisions/cloud-renderer";
 import {
   getSelection, setSelection, clearSelection, deleteAnnotation,
   type AnnotationRef,
@@ -34,8 +64,16 @@ import {
   dimensionOffsetFromDrag, tagOffsetFromDrag, notePositionFromDrag,
 } from "./annotation-drag-math";
 import { resolveDimension } from "./dimension-engine";
+import { openDimensionTypesDialog } from "./dimension-types-dialog";
+import { getDimensionType } from "./dimension-types";
+import { openTextTypesDialog } from "./text-types-dialog";
+import { resolveNoteStyle, type TextAlign } from "./text-types";
+import { promptLine } from "../../features/form-modal";
 import { resolveTag } from "./tag-engine";
+import { openTagTypesDialog } from "./tag-types-dialog";
+import { getTagType } from "./tag-types";
 import type { ViewDef } from "./types";
+import { annotationSourceViewId, getView, listViews, updateView } from "./store";
 import { paperToWorld, type SceneEntity } from "./scene";
 
 const HIT_TOLERANCE_PX = 8;
@@ -73,28 +111,148 @@ function aabbOfEntities(entities: SceneEntity[]): AnnotationBounds | null {
   return any ? { minX, minZ, maxX, maxZ } : null;
 }
 
+/** Section stored-frame sign (see tools.ts / annotation-layer). */
+function sectionSign(view: ViewDef): number {
+  return view.kind === "section" && view.section?.lookDir === "left" ? -1 : 1;
+}
+
 function resolveAll(view: ViewDef): ResolvedEntity[] {
+  // Dependent view: the records live on the primary, and the ref names
+  // the primary so a drag/delete here edits the shared record (which is
+  // what sharing means), instead of hit-testing an empty store.
+  // Hiding, by contrast, writes the displayed view's lists.
+  const sourceId = annotationSourceViewId(view.id);
   const elements = getElements();
   // Datum context for dimension/tag references (references.ts).
   const refCtx = { grids: getGrids(), levels: getLevels() };
   const out: ResolvedEntity[] = [];
-  for (const d of getDimensions(view.id)) {
+  const hiddenIds = hiddenAnnotationIdSet(view);
+  const hiddenMarkers = hiddenMarkerKeys(view);
+  const sign = sectionSign(view);
+  const framed = (entities: SceneEntity[]): SceneEntity[] =>
+    sign < 0 ? mirrorEntities(entities) : entities;
+  // Per-kind allowlist, mirroring annotation-layer: dims/tags are
+  // plan-frame; notes + detail items hit-test in every frame they
+  // draw in (plan, detail, drafting, section, elevation).
+  const planLike = view.kind === "plan" || view.kind === "rcp";
+  for (const d of planLike ? getDimensions(sourceId) : []) {
+    if (hiddenIds.has(d.id)) continue;
     const r = resolveDimension(d, elements, view.scale, refCtx);
     // Invalid (lost element): no entities, no position to hit or draw.
-    if (r.valid) out.push({ ref: { kind: "dimension", id: d.id, viewId: view.id }, entities: r.entities });
+    if (r.valid) out.push({ ref: { kind: "dimension", id: d.id, viewId: sourceId }, entities: r.entities });
   }
-  for (const t of getTags(view.id)) {
+  for (const t of planLike ? getTags(sourceId) : []) {
+    if (hiddenIds.has(t.id)) continue;
     const r = resolveTag(t, elements, view.scale, refCtx);
-    if (r.valid) out.push({ ref: { kind: "tag", id: t.id, viewId: view.id }, entities: r.entities });
+    // Orphaned tags draw their "?" mark (Batch 5 Wave 3) and stay
+    // hit-testable so they can be deleted from here.
+    if (r.entities.length) out.push({ ref: { kind: "tag", id: t.id, viewId: sourceId }, entities: r.entities });
   }
-  for (const n of getNotes(view.id)) {
+  for (const n of getNotes(sourceId)) {
+    if (hiddenIds.has(n.id)) continue;
     out.push({
-      ref: { kind: "note", id: n.id, viewId: view.id },
-      entities: [{
+      ref: { kind: "note", id: n.id, viewId: sourceId },
+      entities: framed([{
         kind: "text", x: n.x, z: n.z, text: n.text,
         anchor: n.anchor, sizePt: n.sizePt, rotation: n.rotation, color: n.color,
-      }],
+      }]),
     });
+  }
+  {
+    const ctx = {
+      trueNorthAngle: getNorthState().trueNorthAngle,
+      viewReferenceLabel: (targetId: string) => resolveViewReferenceLabel(
+        targetId, listSheets(), (id) => getView(id)?.name ?? null,
+      ),
+    };
+    for (const item of getDetailItems(sourceId)) {
+      if (hiddenIds.has(item.id)) continue;
+      const entities = framed(detailItemEntities(item, view.scale, ctx));
+      if (entities.length) {
+        out.push({ ref: { kind: "detail-item", id: item.id, viewId: sourceId }, entities });
+      }
+    }
+  }
+  if (planLike) {
+    // Markers (Batch 5 Wave 4): hit-testable so the context menu
+    // can hide one in this view (and open its view). The ref id is
+    // the marker key; viewId is the displayed view, whose hide
+    // list the menu writes. Canonical + plan-workspace section
+    // markers, detail callouts, derived elevation markers.
+    const markerLine = (
+      start: [number, number], end: [number, number],
+    ): SceneEntity[] => [{
+      kind: "line", x1: start[0], z1: start[1], x2: end[0], z2: end[1],
+      stroke: { color: "#dc2626", widthPt: 0.35, dash: null },
+    }];
+    for (const c of getCallouts(sourceId)) {
+      const key = sectionMarkerKey(c);
+      if (hiddenMarkers.has(key)) continue;
+      out.push({
+        ref: { kind: "marker", id: key, viewId: view.id },
+        entities: markerLine(c.start, c.end),
+      });
+    }
+    for (const c of planAnnotationSet()?.callouts ?? []) {
+      if (c.viewId && c.viewId !== sourceId) continue;
+      const key = sectionMarkerKey(c);
+      if (hiddenMarkers.has(key)) continue;
+      out.push({
+        ref: { kind: "marker", id: key, viewId: view.id },
+        entities: markerLine(c.start, c.end),
+      });
+    }
+    for (const c of getDetailCallouts(sourceId)) {
+      const key = calloutMarkerKey(c.id);
+      if (hiddenMarkers.has(key)) continue;
+      const { x, y, w, h } = c.region;
+      out.push({
+        ref: { kind: "marker", id: key, viewId: view.id },
+        entities: [{
+          kind: "polyline",
+          points: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]],
+          closed: true,
+          stroke: { color: c.color, widthPt: 0.35, dash: null },
+        }],
+      });
+    }
+    for (const marker of elevationMarkers(listViews())) {
+      const key = elevationMarkerKey(marker.viewId);
+      if (hiddenMarkers.has(key)) continue;
+      out.push({
+        ref: { kind: "marker", id: key, viewId: view.id },
+        entities: elevationMarkerEntities(marker, view.scale),
+      });
+    }
+    // Revision clouds: outline + delta tag, for the delta-corner
+    // and hide-in-view menu. The cloud record itself deletes from
+    // Revision Settings, never from Delete here.
+    const revisionById = new Map(listAllRevisions().map((r) => [r.id, r]));
+    for (const cloud of listCloudsVisibleInView(sourceId)) {
+      if (hiddenIds.has(cloud.id)) continue;
+      const pts = cloudPolygonToPolyline(cloud.points, paperToWorld(2.5, view.scale));
+      if (pts.length < 3) continue;
+      const entities: SceneEntity[] = [{
+        kind: "polyline", points: pts, closed: true,
+        stroke: { color: "#ef4444", widthPt: 0.25, dash: null },
+      }];
+      const revision = revisionById.get(cloud.revisionId);
+      const tag = revisionDeltaTag(
+        cloud.points, paperToWorld(7, view.scale),
+        cloud.deltaCorner ?? "ne", cloud.deltaOffset ?? null,
+      );
+      if (revision && tag) {
+        entities.push({
+          kind: "polyline", points: tag.triangle, closed: true,
+          stroke: { color: "#ef4444", widthPt: 0.35, dash: null },
+          fill: { color: "#ffffff", opacity: 1 },
+        });
+      }
+      out.push({
+        ref: { kind: "cloud", id: cloud.id, viewId: sourceId },
+        entities,
+      });
+    }
   }
   return out;
 }
@@ -169,6 +327,11 @@ function entityDistance(e: SceneEntity, x: number, z: number, viewScale: number)
       return Math.hypot(x - e.x, z - e.z);
     case "hatch":
       return pointInPolygon(x, z, e.polygon) ? 0 : Infinity;
+    case "image":
+      // Top-left corner + w/h down: inside the rect hits.
+      return x >= e.x && x <= e.x + e.w && z <= e.z && z >= e.z - e.h
+        ? 0
+        : Infinity;
   }
 }
 
@@ -227,6 +390,7 @@ function captureForUndo(ref: AnnotationRef): unknown {
   const record =
     ref.kind === "dimension" ? getDimensions(ref.viewId).find((x) => x.id === ref.id)
     : ref.kind === "tag" ? getTags(ref.viewId).find((x) => x.id === ref.id)
+    : ref.kind === "detail-item" ? getDetailItems(ref.viewId).find((x) => x.id === ref.id)
     : getNotes(ref.viewId).find((x) => x.id === ref.id);
   return record ? JSON.parse(JSON.stringify(record)) as unknown : null;
 }
@@ -242,6 +406,10 @@ function restoreFromUndo(ref: AnnotationRef, snap: unknown): void {
     const arr = getTags(ref.viewId).slice();
     if (!arr.some((t) => t.id === id)) arr.push(snap as (typeof arr)[number]);
     setTags(ref.viewId, arr);
+  } else if (ref.kind === "detail-item") {
+    const arr = getDetailItems(ref.viewId).slice();
+    if (!arr.some((n) => n.id === id)) arr.push(snap as (typeof arr)[number]);
+    setDetailItems(ref.viewId, arr);
   } else {
     const arr = getNotes(ref.viewId).slice();
     if (!arr.some((n) => n.id === id)) arr.push(snap as (typeof arr)[number]);
@@ -253,6 +421,29 @@ function restoreFromUndo(ref: AnnotationRef, snap: unknown): void {
 function deleteWithHistory(
   ref: AnnotationRef, onRerender: () => void, onCommit?: () => void,
 ): void {
+  if (ref.kind === "marker" || ref.kind === "cloud") {
+    // Markers hide per view (context menu); the section/elevation
+    // view itself deletes from the view list. Clouds delete from
+    // Revision Settings. Delete here must not fake either.
+    window.dispatchEvent(new CustomEvent("obs-toast", {
+      detail: {
+        message: ref.kind === "marker"
+          ? "Markers are not deleted from here - right-click to hide it in this view, or delete its view from the list."
+          : "Revision clouds delete from Revision Settings - right-click to move its delta tag or hide it in this view.",
+        kind: "warn",
+      },
+    }));
+    return;
+  }
+  if (ref.kind === "dimension") {
+    const dim = getDimensions(ref.viewId).find((d) => d.id === ref.id);
+    if (dim?.locked) {
+      window.dispatchEvent(new CustomEvent("obs-toast", {
+        detail: { message: "This dimension is locked - unlock it before deleting.", kind: "warn" },
+      }));
+      return;
+    }
+  }
   const snapshot = captureForUndo(ref);
   commitMutation(
     "Delete annotation",
@@ -295,55 +486,581 @@ function mkCtxRow(label: string, onClick: () => void, danger = false): HTMLEleme
   return row;
 }
 
+
+/**
+ * Detail-item editing rows (Batch 5 Wave 4): component rotation /
+ * scale, repeating spacing / count / component, break style/size,
+ * north-arrow size, view-reference retarget, drafting-dimension
+ * offset. Every edit prompts, validates honestly (an invalid value
+ * changes nothing and says so), and is one history command.
+ */
+function addDetailItemMenuRows(
+  menu: HTMLDivElement,
+  item: DetailItem,
+  ref: AnnotationRef,
+  onRerender: () => void,
+  onCommit?: () => void,
+): void {
+  const edit = (
+    label: string,
+    patch: Partial<DetailItem>,
+    revert: Partial<DetailItem>,
+  ) => commitMutation(
+    label,
+    () => { updateDetailItem(ref.viewId, ref.id, patch); },
+    () => { updateDetailItem(ref.viewId, ref.id, revert); },
+    onRerender, onCommit,
+  );
+  const numPrompt = async (
+    title: string, label: string, current: string,
+    valid: (v: number) => boolean, range: string,
+  ): Promise<number | null> => {
+    const raw = await promptLine(title, label, current);
+    if (raw == null) return null;
+    const v = Number(raw.trim());
+    if (!Number.isFinite(v) || !valid(v)) {
+      toast(`Not changed: enter ${range}.`, "warn");
+      return null;
+    }
+    return v;
+  };
+  const componentRow = (currentId: string) => {
+    menu.appendChild(mkCtxRow(`Component: ${currentId}…`, () => {
+      void (async () => {
+        const list = listComponents();
+        const raw = await promptLine(
+          "Detail component",
+          `Component (${list.map((c) => c.id).join(", ")})`,
+          currentId,
+        );
+        if (raw == null) return;
+        const wanted = raw.trim().toLowerCase();
+        const found = list.find(
+          (c) => c.id.toLowerCase() === wanted || c.name.toLowerCase() === wanted,
+        );
+        if (!found) {
+          toast(`Not changed: no detail component "${raw.trim()}".`, "warn");
+          return;
+        }
+        edit("Change detail component",
+          { componentId: found.id } as Partial<DetailItem>,
+          { componentId: currentId } as Partial<DetailItem>);
+      })();
+    }));
+  };
+  if (item.kind === "component" || item.kind === "repeating") {
+    componentRow(item.componentId);
+    menu.appendChild(mkCtxRow(`Rotation: ${item.rotation}°…`, () => {
+      void (async () => {
+        const v = await numPrompt(
+          "Rotation", "Rotation in degrees (counter-clockwise)",
+          String(item.rotation), () => true, "a number of degrees",
+        );
+        if (v === null) return;
+        edit("Rotate detail component",
+          { rotation: v } as Partial<DetailItem>,
+          { rotation: item.rotation } as Partial<DetailItem>);
+      })();
+    }));
+    menu.appendChild(mkCtxRow(`Scale: ${item.scale}×…`, () => {
+      void (async () => {
+        const v = await numPrompt(
+          "Scale", "Scale multiplier on true mm size",
+          String(item.scale), (x) => x > 0 && x <= 100,
+          "a scale above 0 and at most 100",
+        );
+        if (v === null) return;
+        edit("Scale detail component",
+          { scale: v } as Partial<DetailItem>,
+          { scale: item.scale } as Partial<DetailItem>);
+      })();
+    }));
+  }
+  if (item.kind === "repeating") {
+    menu.appendChild(mkCtxRow(`Spacing: ${item.spacingMm} mm…`, () => {
+      void (async () => {
+        const v = await numPrompt(
+          "Repeating detail", "Spacing between copies (frame mm)",
+          String(item.spacingMm), (x) => x >= 1 && x <= 100000,
+          "a spacing of at least 1 mm",
+        );
+        if (v === null) return;
+        edit("Change repeating spacing",
+          { spacingMm: v } as Partial<DetailItem>,
+          { spacingMm: item.spacingMm } as Partial<DetailItem>);
+      })();
+    }));
+    menu.appendChild(mkCtxRow(
+      item.count ? `Count: ${item.count} (exact)…` : "Count: fill to end…",
+      () => {
+        void (async () => {
+          const raw = await promptLine(
+            "Repeating detail",
+            "Exact copy count (empty = fill the run to its end)",
+            item.count ? String(item.count) : "",
+          );
+          if (raw == null) return;
+          const trimmed = raw.trim();
+          if (!trimmed) {
+            edit("Repeating detail fills run",
+              { count: undefined } as Partial<DetailItem>,
+              { count: item.count } as Partial<DetailItem>);
+            return;
+          }
+          const v = Number(trimmed);
+          if (!Number.isInteger(v) || v < 1 || v > 500) {
+            toast("Not changed: enter a whole count from 1 to 500, or empty to fill.", "warn");
+            return;
+          }
+          edit("Change repeating count",
+            { count: v } as Partial<DetailItem>,
+            { count: item.count } as Partial<DetailItem>);
+        })();
+      },
+    ));
+  }
+  if (item.kind === "break-line") {
+    const next = item.style === "zigzag" ? "s" : "zigzag";
+    menu.appendChild(mkCtxRow(
+      `Break style: ${item.style === "s" ? "S" : "zigzag"} (click for ${next === "s" ? "S" : "zigzag"})`,
+      () => edit("Change break style",
+        { style: next } as Partial<DetailItem>,
+        { style: item.style } as Partial<DetailItem>),
+    ));
+    menu.appendChild(mkCtxRow(`Break size: ${item.sizeMm ?? 3} mm…`, () => {
+      void (async () => {
+        const v = await numPrompt(
+          "Break line", "Break amplitude (paper mm)",
+          String(item.sizeMm ?? 3), (x) => x >= 0.5 && x <= 30,
+          "a size from 0.5 to 30 mm",
+        );
+        if (v === null) return;
+        edit("Change break size",
+          { sizeMm: v } as Partial<DetailItem>,
+          { sizeMm: item.sizeMm } as Partial<DetailItem>);
+      })();
+    }));
+  }
+  if (item.kind === "north-arrow") {
+    menu.appendChild(mkCtxRow(`Arrow size: ${item.sizeMm ?? 16} mm…`, () => {
+      void (async () => {
+        const v = await numPrompt(
+          "North arrow", "Bubble diameter (paper mm)",
+          String(item.sizeMm ?? 16), (x) => x >= 4 && x <= 80,
+          "a diameter from 4 to 80 mm",
+        );
+        if (v === null) return;
+        edit("Resize north arrow",
+          { sizeMm: v } as Partial<DetailItem>,
+          { sizeMm: item.sizeMm } as Partial<DetailItem>);
+      })();
+    }));
+  }
+  if (item.kind === "view-reference") {
+    const target = getView(item.targetViewId);
+    if (target) {
+      menu.appendChild(mkCtxRow(`Open "${target.name}"`, () => {
+        window.dispatchEvent(new CustomEvent("obs:open-view", {
+          detail: { viewId: target.id },
+        }));
+      }));
+    }
+    menu.appendChild(mkCtxRow(
+      `References: ${target?.name ?? "view deleted"}…`,
+      () => {
+        void (async () => {
+          const views = listViews().filter((v) => v.id !== ref.viewId);
+          const raw = await promptLine(
+            "View reference",
+            `Referenced view (${views.map((v) => v.name).join(", ")})`,
+            target?.name ?? "",
+          );
+          if (raw == null) return;
+          const wanted = raw.trim().toLowerCase();
+          const found = views.find(
+            (v) => v.name.toLowerCase() === wanted || v.id === raw.trim(),
+          );
+          if (!found) {
+            toast(`Not changed: no view "${raw.trim()}".`, "warn");
+            return;
+          }
+          edit("Retarget view reference",
+            { targetViewId: found.id } as Partial<DetailItem>,
+            { targetViewId: item.targetViewId } as Partial<DetailItem>);
+        })();
+      },
+    ));
+  }
+  if (item.kind === "drafting-dimension") {
+    menu.appendChild(mkCtxRow(`Offset: ${item.offsetMm} mm…`, () => {
+      void (async () => {
+        const v = await numPrompt(
+          "Drafting dimension", "Dimension-line offset (paper mm, signed)",
+          String(item.offsetMm), (x) => x !== 0 && Math.abs(x) <= 100,
+          "a non-zero offset within 100 mm",
+        );
+        if (v === null) return;
+        edit("Change dimension offset",
+          { offsetMm: v } as Partial<DetailItem>,
+          { offsetMm: item.offsetMm } as Partial<DetailItem>);
+      })();
+    }));
+  }
+}
+
+function toast(message: string, kind: "info" | "warn" | "success" = "info"): void {
+  window.dispatchEvent(new CustomEvent("obs-toast", {
+    detail: { message, kind },
+  }));
+}
+
 function openCtxMenu(
-  ref: AnnotationRef, clientX: number, clientY: number,
+  ref: AnnotationRef, displayedView: ViewDef, clientX: number, clientY: number,
   onRerender: () => void, onCommit?: () => void,
 ): void {
   const menu = ensureCtxMenu();
   menu.innerHTML = "";
-  menu.appendChild(mkCtxRow("Delete", () => {
-    deleteWithHistory(ref, onRerender, onCommit);
-    window.dispatchEvent(new CustomEvent("obs-toast", {
-      detail: { message: "Annotation deleted", kind: "info" },
-    }));
-  }, true));
+  // Per-view hiding (Batch 5 Wave 4): writes the DISPLAYED view's
+  // hide lists (a dependent hides the primary's annotation here
+  // only), one history command, record untouched.
+  const hideInView = (label: string) => {
+    const beforeMarkers = [...(getView(displayedView.id)?.hiddenMarkers ?? [])];
+    const beforeIds = [...(getView(displayedView.id)?.hiddenAnnotationIds ?? [])];
+    commitMutation(
+      label,
+      () => {
+        const v = getView(displayedView.id);
+        if (!v) return;
+        if (ref.kind === "marker") {
+          updateView(displayedView.id, {
+            hiddenMarkers: [...new Set([...(v.hiddenMarkers ?? []), ref.id])],
+          });
+        } else {
+          updateView(displayedView.id, {
+            hiddenAnnotationIds: [...new Set([...(v.hiddenAnnotationIds ?? []), ref.id])],
+          });
+        }
+        clearSelection();
+      },
+      () => {
+        updateView(displayedView.id, {
+          hiddenMarkers: beforeMarkers,
+          hiddenAnnotationIds: beforeIds,
+        });
+      },
+      onRerender, onCommit,
+    );
+    toast(`Hidden in "${displayedView.name}" only - Unhide All in the toolbar brings it back.`);
+  };
+  if (ref.kind !== "marker" && ref.kind !== "cloud") {
+    menu.appendChild(mkCtxRow("Delete", () => {
+      deleteWithHistory(ref, onRerender, onCommit);
+      toast("Annotation deleted");
+    }, true));
+  }
+  if (ref.kind === "marker") {
+    // The view this marker opens, when its key names one.
+    const linkedId = ref.id.startsWith("section-view:")
+      ? ref.id.slice("section-view:".length)
+      : ref.id.startsWith("elevation:")
+        ? ref.id.slice("elevation:".length)
+        : ref.id.startsWith("callout:")
+          ? getDetailCallouts(annotationSourceViewId(displayedView.id))
+            .find((c) => calloutMarkerKey(c.id) === ref.id)?.linkedViewId ?? null
+          : null;
+    if (linkedId && getView(linkedId)) {
+      menu.appendChild(mkCtxRow(`Open "${getView(linkedId)!.name}"`, () => {
+        window.dispatchEvent(new CustomEvent("obs:open-view", {
+          detail: { viewId: linkedId },
+        }));
+      }));
+    }
+    menu.appendChild(mkCtxRow(
+      `Hide marker in this view ("${displayedView.name}")`,
+      () => hideInView("Hide marker in view"),
+    ));
+  }
+  if (ref.kind === "cloud") {
+    const cloud = listCloudsVisibleInView(ref.viewId).find((c) => c.id === ref.id);
+    if (cloud) {
+      const cornerName: Record<DeltaCorner, string> = {
+        ne: "north-east", nw: "north-west", sw: "south-west", se: "south-east",
+      };
+      const order: DeltaCorner[] = ["ne", "nw", "sw", "se"];
+      const current = cloud.deltaCorner ?? "ne";
+      const next = order[(order.indexOf(current) + 1) % order.length];
+      menu.appendChild(mkCtxRow(
+        `Delta tag: ${cornerName[current]} (click for ${cornerName[next]})`,
+        () => {
+          commitMutation(
+            "Move delta tag",
+            () => { updateCloudDef(ref.id, { deltaCorner: next }); },
+            () => { updateCloudDef(ref.id, { deltaCorner: current }); },
+            onRerender, onCommit,
+          );
+        },
+      ));
+    }
+  }
+  if (ref.kind === "detail-item") {
+    const item = getDetailItems(ref.viewId).find((i) => i.id === ref.id);
+    if (item) addDetailItemMenuRows(menu, item, ref, onRerender, onCommit);
+  }
   if (ref.kind === "tag") {
-    menu.appendChild(mkCtxRow("Rotate 90", () => {
-      const tag = getTags(ref.viewId).find((t) => t.id === ref.id);
-      if (!tag) return;
-      const before = tag.rotation;
-      const after = ((before + 90) % 360) as 0 | 90 | 180 | 270;
-      commitMutation(
-        "Rotate tag",
-        () => { updateTag(ref.viewId, ref.id, { rotation: after }); },
-        () => { updateTag(ref.viewId, ref.id, { rotation: before }); },
-        onRerender, onCommit,
-      );
-    }));
-    menu.appendChild(mkCtxRow("Toggle leader", () => {
-      const tag = getTags(ref.viewId).find((t) => t.id === ref.id);
-      if (!tag) return;
-      const before = tag.leader;
-      commitMutation(
-        "Toggle tag leader",
-        () => { updateTag(ref.viewId, ref.id, { leader: !before }); },
-        () => { updateTag(ref.viewId, ref.id, { leader: before }); },
-        onRerender, onCommit,
-      );
-    }));
+    const tag = getTags(ref.viewId).find((t) => t.id === ref.id);
+    if (tag) {
+      // Tag editing (Batch 5 Wave 3): type assignment through the
+      // types dialog, orientation override, leader add/remove.
+      // Every edit is one history command and reaches sheets
+      // through the annotation layer, which projects this record.
+      menu.appendChild(mkCtxRow(
+        `Tag type: ${tag.typeId ? getTagType(tag.typeId).name : "legacy (no type)"}…`,
+        () => {
+          openTagTypesDialog({
+            selectedTypeId: tag.typeId,
+            usageCount: (id) => getTags(ref.viewId).filter((t) => t.typeId === id).length,
+            onAssign: (typeId) => {
+              const before = tag.typeId;
+              commitMutation(
+                "Change tag type",
+                () => { updateTag(ref.viewId, ref.id, { typeId }); },
+                () => { updateTag(ref.viewId, ref.id, { typeId: before }); },
+                onRerender, onCommit,
+              );
+            },
+          });
+        },
+      ));
+      const orientation = tag.orientation
+        ?? (tag.typeId ? getTagType(tag.typeId).orientation : "horizontal");
+      menu.appendChild(mkCtxRow(
+        `Orientation: ${orientation} (click to ${orientation === "vertical" ? "make horizontal" : "make vertical"})`,
+        () => {
+          const before = tag.orientation;
+          const after = orientation === "vertical" ? "horizontal" : "vertical";
+          commitMutation(
+            "Change tag orientation",
+            () => { updateTag(ref.viewId, ref.id, { orientation: after }); },
+            () => { updateTag(ref.viewId, ref.id, { orientation: before }); },
+            onRerender, onCommit,
+          );
+        },
+      ));
+      menu.appendChild(mkCtxRow(tag.leader ? "Remove leader" : "Add leader", () => {
+        const before = tag.leader;
+        commitMutation(
+          before ? "Remove tag leader" : "Add tag leader",
+          () => { updateTag(ref.viewId, ref.id, { leader: !before, leaderShape: "straight" }); },
+          () => { updateTag(ref.viewId, ref.id, { leader: before }); },
+          onRerender, onCommit,
+        );
+      }));
+      if (!tag.typeId) {
+        // Pre-type tags keep the free rotation they were placed with.
+        menu.appendChild(mkCtxRow("Rotate 90", () => {
+          const before = tag.rotation;
+          const after = ((before + 90) % 360) as 0 | 90 | 180 | 270;
+          commitMutation(
+            "Rotate tag",
+            () => { updateTag(ref.viewId, ref.id, { rotation: after }); },
+            () => { updateTag(ref.viewId, ref.id, { rotation: before }); },
+            onRerender, onCommit,
+          );
+        }));
+      }
+    }
+  }
+  if (ref.kind === "note") {
+    const note = getNotes(ref.viewId).find((n) => n.id === ref.id);
+    if (note) {
+      // Text note editing (Batch 5 Wave 2): content, type,
+      // alignment, wrap width, leader removal. Every edit is one
+      // history command and reaches sheets through the annotation
+      // layer, which projects this same record. (Leader creation is
+      // two-click placement / Plan Workspace Add leader; a context
+      // menu has no pick to aim at, so it does not fake one.)
+      menu.appendChild(mkCtxRow("Edit text…", () => {
+        void (async () => {
+          const next = await promptLine("Text note", "Note text", note.text);
+          if (next == null || !next.trim()) return;
+          const before = note.text;
+          commitMutation(
+            "Edit note text",
+            () => { updateNote(ref.viewId, ref.id, { text: next.trim() }); },
+            () => { updateNote(ref.viewId, ref.id, { text: before }); },
+            onRerender, onCommit,
+          );
+        })();
+      }));
+      menu.appendChild(mkCtxRow(`Text type: ${resolveNoteStyle(note).typeId}…`, () => {
+        openTextTypesDialog({
+          selectedTypeId: resolveNoteStyle(note).typeId,
+          onAssign: (typeId) => {
+            const before = note.typeId;
+            commitMutation(
+              "Change note type",
+              () => { updateNote(ref.viewId, ref.id, { typeId }); },
+              () => { updateNote(ref.viewId, ref.id, { typeId: before }); },
+              onRerender, onCommit,
+            );
+          },
+        });
+      }));
+      const aligns: Array<TextAlign | undefined> = [undefined, "left", "centre", "right"];
+      menu.appendChild(mkCtxRow(
+        `Alignment: ${note.align ?? "type default"} (click to cycle)`,
+        () => {
+          const before = note.align;
+          const next = aligns[(aligns.indexOf(before) + 1) % aligns.length];
+          commitMutation(
+            "Change note alignment",
+            () => { updateNote(ref.viewId, ref.id, { align: next }); },
+            () => { updateNote(ref.viewId, ref.id, { align: before }); },
+            onRerender, onCommit,
+          );
+        },
+      ));
+      menu.appendChild(mkCtxRow(
+        note.widthMm ? `Wrap width: ${note.widthMm} mm…` : "Set wrap width…",
+        () => {
+          void (async () => {
+            const next = await promptLine(
+              "Wrap width",
+              "Wrap width in paper mm (empty = no wrap)",
+              note.widthMm ? String(note.widthMm) : "",
+            );
+            if (next == null) return;
+            const before = note.widthMm;
+            const v = Number(next.trim());
+            const after = Number.isFinite(v) && v >= 5 ? Math.min(500, v) : undefined;
+            commitMutation(
+              "Change note wrap width",
+              () => { updateNote(ref.viewId, ref.id, { widthMm: after }); },
+              () => { updateNote(ref.viewId, ref.id, { widthMm: before }); },
+              onRerender, onCommit,
+            );
+          })();
+        },
+      ));
+      if (note.leader && note.leaderTarget) {
+        menu.appendChild(mkCtxRow("Remove leader", () => {
+          const beforeTarget = note.leaderTarget;
+          commitMutation(
+            "Remove note leader",
+            () => { updateNote(ref.viewId, ref.id, { leader: false, leaderTarget: undefined }); },
+            () => { updateNote(ref.viewId, ref.id, { leader: true, leaderTarget: beforeTarget }); },
+            onRerender, onCommit,
+          );
+        }));
+      }
+    }
   }
   if (ref.kind === "dimension") {
-    menu.appendChild(mkCtxRow("Reset offset (400 mm)", () => {
-      const dim = getDimensions(ref.viewId).find((d) => d.id === ref.id);
-      if (!dim) return;
-      const before = dim.offsetMm;
-      commitMutation(
-        "Reset dimension offset",
-        () => { updateDimension(ref.viewId, ref.id, { offsetMm: 400 }); },
-        () => { updateDimension(ref.viewId, ref.id, { offsetMm: before }); },
-        onRerender, onCommit,
-      );
-    }));
+    const dim = getDimensions(ref.viewId).find((d) => d.id === ref.id);
+    if (dim) {
+      // Dimension editing (Batch 5 Wave 1): type assignment through
+      // the types dialog, text override with reset (prints marked
+      // " *"), EQ for chains, lock, text position and offset reset.
+      // Every edit is one history command and reaches sheets through
+      // the annotation layer, which projects this same record.
+      menu.appendChild(mkCtxRow(`Dimension type: ${getDimensionType(dim.styleId).name}…`, () => {
+        openDimensionTypesDialog({
+          selectedTypeId: dim.styleId,
+          onAssign: (typeId) => {
+            const before = dim.styleId;
+            commitMutation(
+              "Change dimension type",
+              () => { updateDimension(ref.viewId, ref.id, { styleId: typeId }); },
+              () => { updateDimension(ref.viewId, ref.id, { styleId: before }); },
+              onRerender, onCommit,
+            );
+          },
+        });
+      }));
+      menu.appendChild(mkCtxRow("Edit text override…", () => {
+        void (async () => {
+          const next = await promptLine(
+            "Dimension text",
+            "Text override - prints with a * marker (leave empty to show the measured value)",
+            dim.override ?? "",
+          );
+          if (next == null) return;
+          const before = dim.override;
+          const txt = next.trim();
+          commitMutation(
+            "Edit dimension text",
+            () => { updateDimension(ref.viewId, ref.id, { override: txt || undefined }); },
+            () => { updateDimension(ref.viewId, ref.id, { override: before }); },
+            onRerender, onCommit,
+          );
+        })();
+      }));
+      if (dim.override) {
+        menu.appendChild(mkCtxRow("Reset text override", () => {
+          const before = dim.override;
+          commitMutation(
+            "Reset dimension text",
+            () => { updateDimension(ref.viewId, ref.id, { override: undefined }); },
+            () => { updateDimension(ref.viewId, ref.id, { override: before }); },
+            onRerender, onCommit,
+          );
+        }));
+      }
+      if (dim.kind === "chain") {
+        menu.appendChild(mkCtxRow(dim.eq ? "EQ display: on" : "EQ display: off", () => {
+          const before = dim.eq;
+          commitMutation(
+            "Toggle EQ",
+            () => { updateDimension(ref.viewId, ref.id, { eq: !before }); },
+            () => { updateDimension(ref.viewId, ref.id, { eq: before }); },
+            onRerender, onCommit,
+          );
+          window.dispatchEvent(new CustomEvent("obs-toast", {
+            detail: {
+              message: !before
+                ? "EQ display on - shows EQ while segments match; it does not hold them equal"
+                : "EQ display off",
+              kind: "info",
+            },
+          }));
+        }));
+      }
+      menu.appendChild(mkCtxRow(dim.locked ? "Unlock dimension" : "Lock dimension", () => {
+        const before = dim.locked;
+        commitMutation(
+          before ? "Unlock dimension" : "Lock dimension",
+          () => { updateDimension(ref.viewId, ref.id, { locked: !before }); },
+          () => { updateDimension(ref.viewId, ref.id, { locked: before }); },
+          onRerender, onCommit,
+        );
+      }));
+      if (dim.textOffsetMm) {
+        menu.appendChild(mkCtxRow("Reset text position", () => {
+          const before = dim.textOffsetMm;
+          commitMutation(
+            "Reset dimension text position",
+            () => { updateDimension(ref.viewId, ref.id, { textOffsetMm: undefined }); },
+            () => { updateDimension(ref.viewId, ref.id, { textOffsetMm: before }); },
+            onRerender, onCommit,
+          );
+        }));
+      }
+      menu.appendChild(mkCtxRow(`Reset dimension offset (${getDimensionType(dim.styleId).offsetMm} mm)`, () => {
+        const before = dim.offsetMm;
+        commitMutation(
+          "Reset dimension offset",
+          () => { updateDimension(ref.viewId, ref.id, { offsetMm: getDimensionType(dim.styleId).offsetMm }); },
+          () => { updateDimension(ref.viewId, ref.id, { offsetMm: before }); },
+          onRerender, onCommit,
+        );
+      }));
+    }
+  }
+  if (ref.kind !== "marker") {
+    menu.appendChild(mkCtxRow(
+      `Hide in this view ("${displayedView.name}")`,
+      () => hideInView("Hide annotation in view"),
+    ));
   }
   menu.style.left = clientX + "px";
   menu.style.top = clientY + "px";
@@ -433,8 +1150,12 @@ export interface InteractionOptions {
 
 interface DragOffsets {
   dimOffset?: number;
+  /** Alt+drag on a dimension moves its text (paper-mm offset). */
+  dimTextOffset?: [number, number];
   tagOffset?: [number, number];
   notePos?: [number, number];
+  /** Detail item: cumulative translation applied so far this drag. */
+  itemDelta?: [number, number];
 }
 
 export function attachAnnotationInteractions(opts: InteractionOptions): void {
@@ -454,29 +1175,40 @@ export function attachAnnotationInteractions(opts: InteractionOptions): void {
 
   let candidate: {
     ref: AnnotationRef; startX: number; startY: number; worldPerPx: number;
+    altKey?: boolean;
   } | null = null;
   let dragging = false;
   let startOffsets: DragOffsets = {};
 
   const applyOffsets = (ref: AnnotationRef, offsets: DragOffsets): void => {
-    if (ref.kind === "dimension" && offsets.dimOffset != null) {
+    if (ref.kind === "dimension" && offsets.dimTextOffset) {
+      updateDimension(ref.viewId, ref.id, { textOffsetMm: offsets.dimTextOffset });
+    } else if (ref.kind === "dimension" && offsets.dimOffset != null) {
       updateDimension(ref.viewId, ref.id, { offsetMm: offsets.dimOffset });
     } else if (ref.kind === "tag" && offsets.tagOffset) {
       updateTag(ref.viewId, ref.id, { offsetMm: offsets.tagOffset });
     } else if (ref.kind === "note" && offsets.notePos) {
       updateNote(ref.viewId, ref.id, { x: offsets.notePos[0], z: offsets.notePos[1] });
+    } else if (ref.kind === "detail-item" && offsets.itemDelta) {
+      // itemDelta is a translation from the drag-start position; the
+      // caller passes the delta to apply now (see onMove / history).
+      moveDetailItem(ref.viewId, ref.id, offsets.itemDelta[0], offsets.itemDelta[1]);
     }
   };
 
   const currentOffsets = (ref: AnnotationRef): DragOffsets => {
     if (ref.kind === "dimension") {
       const d = getDimensions(ref.viewId).find((x) => x.id === ref.id);
-      return d ? { dimOffset: d.offsetMm } : {};
+      if (!d) return {};
+      return candidate?.altKey
+        ? { dimTextOffset: d.textOffsetMm ?? [0, 0] }
+        : { dimOffset: d.offsetMm };
     }
     if (ref.kind === "tag") {
       const t = getTags(ref.viewId).find((x) => x.id === ref.id);
       return t ? { tagOffset: [t.offsetMm[0], t.offsetMm[1]] } : {};
     }
+    if (ref.kind === "detail-item") return { itemDelta: [0, 0] };
     const n = getNotes(ref.viewId).find((x) => x.id === ref.id);
     return n ? { notePos: [n.x, n.z] } : {};
   };
@@ -491,7 +1223,28 @@ export function attachAnnotationInteractions(opts: InteractionOptions): void {
     // this SVG, and geometry read off the detached node is all zeroes,
     // which froze the old drag after a single step.
     const ref = candidate.ref;
-    if (ref.kind === "dimension" && startOffsets.dimOffset != null) {
+    if (ref.kind === "dimension" && startOffsets.dimTextOffset) {
+      // Alt+drag: move the text, not the line. Paper mm, so the
+      // offset reads the same at every view scale.
+      const worldToPaper = 1000 / Math.max(1, view.scale);
+      updateDimension(ref.viewId, ref.id, {
+        textOffsetMm: [
+          startOffsets.dimTextOffset[0] + dx * candidate.worldPerPx * worldToPaper,
+          startOffsets.dimTextOffset[1] - dy * candidate.worldPerPx * worldToPaper,
+        ],
+      });
+      onRerender();
+    } else if (ref.kind === "dimension" && startOffsets.dimOffset != null) {
+      const dim = getDimensions(ref.viewId).find((d) => d.id === ref.id);
+      if (dim?.locked) {
+        if (!dragging) {
+          window.dispatchEvent(new CustomEvent("obs-toast", {
+            detail: { message: "This dimension is locked - unlock it before moving it.", kind: "warn" },
+          }));
+        }
+        dragging = true;
+        return;
+      }
       updateDimension(ref.viewId, ref.id, {
         offsetMm: dimensionOffsetFromDrag(startOffsets.dimOffset, dy, candidate.worldPerPx, view.scale),
       });
@@ -502,8 +1255,24 @@ export function attachAnnotationInteractions(opts: InteractionOptions): void {
       });
       onRerender();
     } else if (ref.kind === "note" && startOffsets.notePos) {
-      const [x, z] = notePositionFromDrag(startOffsets.notePos, dx, dy, candidate.worldPerPx);
+      // Section looking left: scene X is reversed, so a rightward
+      // drag decreases stored x (sectionSign).
+      const [x, z] = notePositionFromDrag(
+        startOffsets.notePos, dx * sectionSign(view), dy, candidate.worldPerPx,
+      );
       updateNote(ref.viewId, ref.id, { x, z });
+      onRerender();
+    } else if (ref.kind === "detail-item") {
+      // Translate by the increment since the last move event: dx/dy
+      // are cumulative from drag start, itemDelta tracks what has
+      // already been applied (screen y grows down, world z up).
+      const total: [number, number] = [
+        dx * candidate.worldPerPx * sectionSign(view),
+        -dy * candidate.worldPerPx,
+      ];
+      const applied = startOffsets.itemDelta ?? [0, 0];
+      moveDetailItem(ref.viewId, ref.id, total[0] - applied[0], total[1] - applied[1]);
+      startOffsets = { ...startOffsets, itemDelta: total };
       onRerender();
     }
   };
@@ -518,8 +1287,15 @@ export function attachAnnotationInteractions(opts: InteractionOptions): void {
       setSelection(ref);
       onRerender();
     } else {
-      const before = { ...startOffsets };
-      const after = currentOffsets(ref);
+      // Detail items: before/after are translations to apply, not
+      // absolute offsets — redo reapplies the drag delta, undo
+      // applies its inverse. (currentOffsets would read [0,0].)
+      const isItem = ref.kind === "detail-item";
+      const dragDelta = startOffsets.itemDelta ?? [0, 0];
+      const before = isItem
+        ? { itemDelta: [-dragDelta[0], -dragDelta[1]] as [number, number] }
+        : { ...startOffsets };
+      const after = isItem ? { itemDelta: dragDelta } : currentOffsets(ref);
       setSelection(ref);
       // The mutation already happened live during the drag; record it
       // as one command (apply re-asserts the end state on redo) and
@@ -545,7 +1321,15 @@ export function attachAnnotationInteractions(opts: InteractionOptions): void {
     const ref = hitTest(view, p.x, p.z, p.worldTol);
     if (!ref) return;
     ev.stopPropagation();
-    candidate = { ref, startX: ev.clientX, startY: ev.clientY, worldPerPx: p.worldPerPx };
+    if (ref.kind === "marker" || ref.kind === "cloud") {
+      // Selectable (context menu: hide / delta corner / open), not
+      // draggable — a marker's position is its view's geometry.
+      setSelection(ref);
+      onRerender();
+      suppressClickUntil = Date.now() + 500;
+      return;
+    }
+    candidate = { ref, startX: ev.clientX, startY: ev.clientY, worldPerPx: p.worldPerPx, altKey: ev.altKey };
     dragging = false;
     startOffsets = currentOffsets(ref);
     // Window listeners live only for the duration of this drag — the
@@ -578,6 +1362,6 @@ export function attachAnnotationInteractions(opts: InteractionOptions): void {
     ev.stopPropagation();
     setSelection(ref);
     onRerender();
-    if (!editingBlocked()) openCtxMenu(ref, ev.clientX, ev.clientY, onRerender, onCommit);
+    if (!editingBlocked()) openCtxMenu(ref, view, ev.clientX, ev.clientY, onRerender, onCommit);
   }, true);
 }

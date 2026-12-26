@@ -180,7 +180,10 @@ t("QSAVE and DWGSAVE stamp the hidden set without mutating live entities", () =>
   // save path writes any more.
   assert.strictEqual((viewerSrc.match(/const stamped = stampInvisibleForSave\(entities\);/g) ?? []).length, 2,
     "both save paths (QSAVE + DWGSAVE) stamp");
-  assert.ok(/writeDxf\(\{\s*\.\.\.doc,\s*entities: \[\.\.\.stamped, \.\.\.dimensionEntitiesForSave\(stamped\)\],\s*dimStyleTable: dimStyleTableForSave\(\),\s*constraints: savedCons\.stored,\s*\}\)/.test(viewerSrc), "saveDxf uses the stamp");
+  // The stamped list is prepared once, in saveDocForOpenDrawing, which both
+  // save paths write through; the emitter changed with #1010 (QSAVE now builds
+  // the DXF in pieces), so the pin follows the preparation, not the call name.
+  assert.ok(/prepared: \{\s*\.\.\.doc,\s*entities: \[\.\.\.stamped, \.\.\.dimensionEntitiesForSave\(stamped\)\],\s*dimStyleTable: dimStyleTableForSave\(\),\s*constraints: savedCons\.stored,\s*\}/.test(viewerSrc), "the shared save document uses the stamp");
   assert.ok(/writeDxf\(\s*\{\s*\.\.\.doc, entities: \[\.\.\.stamped, \.\.\.dimensionEntitiesForSave\(stamped\)\], dimStyleTable: dimStyleTableForSave\(\) \},\s*\{\s*version: dwgVersion\s*\},/.test(viewerSrc), "saveDwg uses the stamp");
   assert.ok(/entities\.map\(\(e\) => \(hiddenEntities\.has\(e\) && !e\.invisible \? \{ \.\.\.e, invisible: true \} : e\)\)/.test(viewerSrc),
     "stamping clones, never mutates");

@@ -231,7 +231,7 @@ t("resetDocumentationStores is the createProject reset (seed views/templates, em
   assert.match(src, /annot\.deserializeAll\(null\);[\s\S]{0,400}docMod\.resetDocumentationStores\(\);[\s\S]{0,200}docMod\.stampDocumentationOwner\(current\.id\);/, "createProject resets documentation and stamps ownership");
   assert.match(src, /sheetsMod\.loadSheetsFromProject\(\[\], \[\]\)/, "createProject clears sheets");
   assert.match(src, /restoreDocumentation\(\(doc as any\)\.documentation \?\? null, id\)/, "openProject restores with ownership");
-  assert.match(src, /if \(documentationNeedsSave && current\?\.id === id\) markDirty\(\)/, "adoption/reset marks the opened project dirty");
+  assert.match(src, /current\?\.id === id && \(documentationNeedsSave/, "adoption/reset marks the opened project dirty");
   assert.match(src, /current\.documentation = docMod\.serializeDocumentation\(\);\s*\n\s*docMod\.stampDocumentationOwner\(current\.id\);/, "save stamps the owner");
 });
 

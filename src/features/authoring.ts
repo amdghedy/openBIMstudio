@@ -20,7 +20,10 @@ import { endpointForLength, rotateTransformAboutPivot, normalizeDeg, twinElevati
 import { escapeHtml } from "../core/html-escape";
 import { fittingArmLength } from "../modules/mep/fitting-outline";
 import { addTubeEndCaps } from "../modules/mep/tube-caps";
+import { joinedRunEnds, JOINT_INSET } from "../modules/mep/joint-ends";
 import { loftRingsToMesh, transitionRings } from "../modules/mep/rect-loft";
+import { planRunChains, type ChainElbow, type ChainRun } from "../modules/mep/chain-topology";
+import { buildChainBody } from "../modules/mep/continuous-body";
 import { mitreEndFaces, type JoinPeer } from "../modules/geometry/linear-join";
 import { AuthoredWorldBoxCache } from "../modules/geometry/authored-box-cache";
 import { collectDeleteCascade } from "../modules/hosts/cascade";
@@ -148,6 +151,10 @@ import { promptLine, confirmDialog } from "./form-modal";
 import { fmtLength, units } from "../core/units";
 import { scheduleAutoSolve } from "./constraint-solver";
 import { notifyModuleStateChanged, registerModuleState } from "../modules/projects/module-state";
+import { straightWallPieces } from "../modules/wall-openings/straight-wall-pieces";
+import { curvedWallPieces } from "../modules/wall-openings/curved-wall-pieces";
+import { arcWallCentreline } from "../modules/drawings/arc-wall-plan";
+import { parseWallLayers } from "../modules/bim-gaps/m2-geometry";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Types
@@ -798,7 +805,31 @@ export function setNextMlineLineStyle(style: "detail" | "insulation" | null): vo
 export function getWallOffset() { return wallOffset; }
 export function setWallOffset(v: number) { wallOffset = v; }
 export function getWallJoinStatus() { return wallJoinStatus; }
-export function setWallJoinStatus(v: WallJoinStatus) { wallJoinStatus = v; }
+/**
+ * Set the wall join status.
+ *
+ * It is two things at once, and only the first was wired: the default a wall
+ * placed next will carry, and the property of the walls you have selected.
+ * The end faces are cut from each wall's own `properties.joinStatus`
+ * (`computeWallEndFaces` -> `mitreEndFaces`), so writing the default alone left
+ * a finished corner exactly as it was whichever value the Join dropdown showed.
+ * That is why Allow, Butt, Chamfer and Extended all looked dead on a built L:
+ * the geometry implements all four, nothing ever wrote them onto the wall.
+ */
+export function setWallJoinStatus(v: WallJoinStatus) {
+  wallJoinStatus = v;
+  const ids = new Set(getSelectedIds());
+  if (!ids.size) return;
+  let changed = false;
+  for (const el of elements) {
+    if (!ids.has(el.id)) continue;
+    if (el.type !== "wall" && el.type !== "curtain-wall") continue;
+    if (String(el.properties?.joinStatus ?? "allow") === v) continue;
+    el.properties = { ...(el.properties ?? {}), joinStatus: v };
+    changed = true;
+  }
+  if (changed) rebuildAuthored();
+}
 export function getWallRadius() { return wallRadius; }
 export function setWallRadius(v: number) { wallRadius = v; }
 
@@ -1240,6 +1271,13 @@ function buildFitting(el: AuthoredElement): THREE.Object3D | null {
   const mat = new THREE.MeshLambertMaterial({
     color: new THREE.Color(el.color || COLORS[parentType] || "#38bdf8"),
   });
+  // A fitting's end face lands exactly on the adjoining run's end face - two coplanar surfaces,
+  // and what makes a joint shimmer and go dark as the camera moves. A depth bias on the fitting
+  // alone settles it: the fitting wins the depth test by a hair, so the joint draws as one stable
+  // edge instead of a flickering slash. No geometry moves and no solid is opened.
+  mat.polygonOffset = true;
+  mat.polygonOffsetFactor = -1;
+  mat.polygonOffsetUnits = -1;
   const r = Math.max(Number(p.bendRadius ?? ((isRound ? p.thickness : Math.max(p.thickness, p.height)) / 2)), 0.04);
 
   // ── BIM-style MEP fittings ──────────────────────────────────────────
@@ -1708,6 +1746,104 @@ function subtractOpeningWithPostcondition(
  * Cut door/window openings through a wall mesh or compound Group (all layers).
  * Preserves BIM authoring software-like behaviour: openings pierce every compound layer.
  */
+/**
+ * A curved wall's layers with their openings cut by construction.
+ *
+ * Each layer is an annular sector band; the openings are cut out of it exactly, by the
+ * radial and horizontal planes that bound them, instead of by a Boolean on a tessellated
+ * band. Returns null when the arc cannot be resolved or the layer set is unusable, so the
+ * caller keeps its Boolean path rather than drawing a wall with no hole.
+ */
+function curvedLayerMeshes(
+  el: AuthoredElement,
+  p: AuthoredElement["params"],
+  openings: WallOpening[],
+  T: number,
+  H: number,
+  arcH: number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+): THREE.Mesh[] | null {
+  const arc = arcWallCentreline(ax, az, bx, bz, arcH);
+  if (!arc) return null;
+  const layerStr = String((el.properties as { layers?: string } | undefined)?.layers ?? "");
+  const layers = layerStr ? parseWallLayers(layerStr, T) : [{ name: "Core", thickness: T, color: "#d9d4c7" }];
+  const elevation = Number(p.elevation ?? 0);
+  const out: THREE.Mesh[] = [];
+  let off = -T / 2;
+  for (const layer of layers) {
+    const t = Number(layer.thickness);
+    if (!(t > 1e-6)) continue;
+    const rA = arc.r + arc.sign * off;
+    const rB = arc.r + arc.sign * (off + t);
+    off += t;
+    const pieces = curvedWallPieces(
+      {
+        cx: arc.cx, cz: arc.cz,
+        radius: (rA + rB) / 2,
+        arcRadius: arc.r,
+        a0: arc.a0, sweep: arc.sweep,
+        thickness: t, height: H, elevation,
+      },
+      openings.map((o) => ({ offset: o.offset, width: o.width, sill: o.sill, height: o.height })),
+    );
+    if (!pieces) return null;
+    const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(layer.color || el.color || COLORS.wall) });
+    for (const pc of pieces) {
+      const mesh = new THREE.Mesh(curvedPrismGeometry(pc.ring, pc.y0, pc.y1), mat);
+      mesh.userData.elementId = el.id;
+      mesh.userData.baseColor = layer.color || el.color || COLORS.wall;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      out.push(mesh);
+    }
+  }
+  return out.length ? out : null;
+}
+
+/**
+ * A closed prism from a plan ring between two heights: top and bottom caps, the outer
+ * and inner surfaces, and the two radial end faces. Winding is outward throughout - a
+ * Lambert material is front-side only, so a reversed face would be an invisible wall.
+ */
+function curvedPrismGeometry(ring: Array<[number, number]>, y0: number, y1: number): THREE.BufferGeometry {
+  const n = Math.floor(ring.length / 2) - 1; // segments along the arc
+  const outer = (k: number) => ring[k];
+  const inner = (k: number) => ring[ring.length - 1 - k];
+  const pos: number[] = [];
+  const tri = (a: [number, number, number], b: [number, number, number], c: [number, number, number]) => {
+    pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+  };
+  const P = (pt: [number, number], y: number): [number, number, number] => [pt[0], y, pt[1]];
+  for (let k = 0; k < n; k++) {
+    const o0 = outer(k), o1 = outer(k + 1), i0 = inner(k), i1 = inner(k + 1);
+    // top (+y)
+    tri(P(o0, y1), P(i1, y1), P(o1, y1));
+    tri(P(o0, y1), P(i0, y1), P(i1, y1));
+    // bottom (-y)
+    tri(P(o0, y0), P(o1, y0), P(i1, y0));
+    tri(P(o0, y0), P(i1, y0), P(i0, y0));
+    // outer surface
+    tri(P(o0, y0), P(o0, y1), P(o1, y1));
+    tri(P(o0, y0), P(o1, y1), P(o1, y0));
+    // inner surface
+    tri(P(i0, y0), P(i1, y1), P(i0, y1));
+    tri(P(i0, y0), P(i1, y0), P(i1, y1));
+  }
+  // radial end faces
+  const o0 = outer(0), i0 = inner(0), oN = outer(n), iN = inner(n);
+  tri(P(o0, y0), P(i0, y1), P(o0, y1));
+  tri(P(o0, y0), P(i0, y0), P(i0, y1));
+  tri(P(oN, y0), P(oN, y1), P(iN, y1));
+  tri(P(oN, y0), P(iN, y1), P(iN, y0));
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function cutOpeningsInWallObject(
   root: THREE.Object3D,
   el: AuthoredElement,
@@ -1730,6 +1866,23 @@ function cutOpeningsInWallObject(
     if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
   });
   if (!meshes.length) return root;
+
+  // A curved wall's layer is an annular sector, and its openings are bounded by two
+  // radial planes (through the arc centre, at the angles the opening's arc-length span
+  // maps to) and two horizontal planes. Every one of those cuts is exact, so the layer
+  // is emitted as the free prisms of that grid and no Boolean runs. The Boolean this
+  // replaces left a solid fragment standing in the middle of two overlapping doors on
+  // the served build (index-CGoziVRX.js: 681 ms, a 43,566-vertex mesh for one wall).
+  const arcH = Number((p as any).arcHeight ?? 0);
+  if (Math.abs(arcH) > 0.05 && L > 0.5) {
+    const curved = curvedLayerMeshes(el, p, openings, T, Number(p.height) || 3, arcH, ax, az, bx, bz);
+    if (curved) {
+      for (const m of meshes) if (m.parent) m.parent.remove(m);
+      for (const m of curved) root.add(m);
+      root.userData.elementId = el.id;
+      return root;
+    }
+  }
 
   // Hole box for one opening in world space: width along the wall, height up, thickness through it.
   const holeFor = (op: WallOpening): THREE.Mesh => {
@@ -1774,62 +1927,37 @@ function cutOpeningsInWallObject(
     return cm;
   };
 
-  // A plain box layer (every default wall) is rebuilt directly as closed boxes around the openings: exact volume,
-  // no boolean. Returns null when the layer is not a box or the openings overlap (the boolean path handles those).
+  // A compound wall's layer is a box by construction, and the builder says so: it stamps the
+  // wall-space extents it extruded on the layer mesh (`userData.layerBox`). The cut is then the
+  // free rectangles of that box, placed with the wall's own basis - no Boolean, no vertex reading
+  // and no test for box-ness, so nothing in the path depends on the wall's angle. A layer without
+  // a stamp (a curved wall's band, a wall from buildWallWithOpenings) keeps the Boolean path.
   const boxPieces = (m: THREE.Mesh): THREE.Mesh[] | null => {
-    const geo = m.geometry as THREE.BufferGeometry;
-    const pos = geo.getAttribute("position");
-    if (!pos) return null;
-    m.updateMatrixWorld(true);
-    const v = new THREE.Vector3();
-    const w3: Array<[number, number, number]> = [];
-    let u0 = Infinity, u1 = -Infinity, y0 = Infinity, y1 = -Infinity, t0 = Infinity, t1 = -Infinity;
-    for (let i = 0; i < pos.count; i++) {
-      v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
-      const u = (v.x - ax) * dirX + (v.z - az) * dirZ;
-      const t = -(v.x - ax) * dirZ + (v.z - az) * dirX;
-      w3.push([u, v.y, t]);
-      u0 = Math.min(u0, u); u1 = Math.max(u1, u); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); t0 = Math.min(t0, t); t1 = Math.max(t1, t);
-    }
-    const box = (u1 - u0) * (y1 - y0) * (t1 - t0);
-    if (!(box > 1e-9)) return null;
-    const idx = geo.getIndex();
-    const triCount = idx ? idx.count / 3 : pos.count / 3;
-    let vol = 0;
-    for (let f = 0; f < triCount; f++) {
-      const a = w3[idx ? idx.getX(f * 3) : f * 3], b = w3[idx ? idx.getX(f * 3 + 1) : f * 3 + 1], c = w3[idx ? idx.getX(f * 3 + 2) : f * 3 + 2];
-      vol += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6;
-    }
-    if (Math.abs(Math.abs(vol) - box) > 1e-6 * box + 1e-9) return null; // not a plain box
-    const rects = openings.map((op) => ({
-      a: Math.max(u0, op.offset - op.width / 2), b: Math.min(u1, op.offset + op.width / 2),
-      c: Math.max(y0, (p.elevation ?? 0) + op.sill), d: Math.min(y1, (p.elevation ?? 0) + op.sill + op.height),
-    })).filter((r) => r.b - r.a > 1e-6 && r.d - r.c > 1e-6);
-    for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) {
-      if (Math.min(rects[i].b, rects[j].b) - Math.max(rects[i].a, rects[j].a) > 1e-9 && Math.min(rects[i].d, rects[j].d) - Math.max(rects[i].c, rects[j].c) > 1e-9) return null;
-    }
-    const us = [...new Set([u0, u1, ...rects.flatMap((r) => [r.a, r.b])])].sort((x, y) => x - y);
+    const stamp = (m.userData as {
+      layerBox?: { u0: number; u1: number; y0: number; y1: number; t0: number; t1: number };
+    }).layerBox;
+    if (!stamp) return null;
+    const thickness = stamp.t1 - stamp.t0;
+    if (!(thickness > 0)) return null;
+    const pieces = straightWallPieces(
+      { length: stamp.u1 - stamp.u0, height: stamp.y1 - stamp.y0, elevation: stamp.y0 },
+      openings.map((op) => ({ offset: op.offset - stamp.u0, width: op.width, sill: op.sill, height: op.height })),
+    );
+    if (!pieces) return null; // overlapping openings: the Boolean path still has to do it
     const along = new THREE.Vector3(dirX, 0, dirZ), up = new THREE.Vector3(0, 1, 0), through = new THREE.Vector3(-dirZ, 0, dirX);
     const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(along, up, through));
+    const tc = (stamp.t0 + stamp.t1) / 2;
     const out: THREE.Mesh[] = [];
-    for (let k = 0; k + 1 < us.length; k++) {
-      const a = us[k], b = us[k + 1];
-      if (b - a < 1e-6) continue;
-      const blocked = rects.filter((r) => r.a <= a + 1e-9 && r.b >= b - 1e-9).map((r) => [r.c, r.d]).sort((x, y) => x[0] - y[0]);
-      let cur = y0;
-      const free: Array<[number, number]> = [];
-      for (const [c, d] of blocked) { if (c - cur > 1e-6) free.push([cur, c]); cur = Math.max(cur, d); }
-      if (y1 - cur > 1e-6) free.push([cur, y1]);
-      for (const [c, d] of free) {
-        const piece = new THREE.Mesh(new THREE.BoxGeometry(b - a, d - c, t1 - t0), m.material);
-        const uc = (a + b) / 2, tc = (t0 + t1) / 2;
-        piece.position.set(ax + dirX * uc - dirZ * tc, (c + d) / 2, az + dirZ * uc + dirX * tc);
-        piece.quaternion.copy(q);
-        piece.userData = { ...m.userData };
-        piece.castShadow = true;
-        piece.receiveShadow = true;
-        out.push(piece);
-      }
+    for (const pc of pieces) {
+      const piece = new THREE.Mesh(new THREE.BoxGeometry(pc.u1 - pc.u0, pc.y1 - pc.y0, thickness), m.material);
+      const uc = stamp.u0 + (pc.u0 + pc.u1) / 2;
+      piece.position.set(ax + dirX * uc - dirZ * tc, (pc.y0 + pc.y1) / 2, az + dirZ * uc + dirX * tc);
+      piece.quaternion.copy(q);
+      piece.userData = { ...m.userData };
+      delete (piece.userData as { layerBox?: unknown }).layerBox;
+      piece.castShadow = true;
+      piece.receiveShadow = true;
+      out.push(piece);
     }
     return out.length ? out : null;
   };
@@ -1961,6 +2089,55 @@ function buildWallWithOpenings(
 
   const shape = new THREE.Shape();
   const arcH = Number((p as any).arcHeight ?? 0);
+
+  // Straight wall with openings: build the free rectangles directly instead of
+  // extruding a solid and cutting it with CSG. The extrusion is not a manifold
+  // solid, so the Boolean only held while the wall sat on the X or Z axis; off
+  // axis it failed on both engines and the wall was drawn solid while the
+  // schedule, the plan and the IFC still counted the opening. Boxes are exact,
+  // watertight and angle-independent. Curved walls, overlapping openings and
+  // walls carrying sweeps keep the paths below.
+  // A straight wall with openings that sit inside it is built as closed boxes rather than cut:
+  // exact, watertight and angle-independent, and overlapping openings are unioned by the same
+  // helper, so nothing here needs a Boolean. Every wall the app creates is compound and is cut
+  // per layer in cutOpeningsInWallObject before reaching this function, so what does arrive is a
+  // wall with no layer string (an imported or legacy wall, or one whose layers were stripped), a
+  // curved wall (its layers follow the arc, and a band prism is not a box), a wall carrying
+  // sweeps (reveals are cut into the slab below), and a wall with no openings at all. The first
+  // of those is why this path has to stay: without it a plain wall with two overlapping doors
+  // spent three seconds in CSG on the served build.
+  const wallSweeps = (p as any).sweeps;
+  const hasSweeps = Array.isArray(wallSweeps) && wallSweeps.length > 0;
+  if (openings.length && !hasSweeps && !(Math.abs(arcH) > 0.05 && L > 0.5)) {
+    const pieces = straightWallPieces(
+      { length: L, height: H, elevation: p.elevation ?? 0 },
+      openings.map((o) => ({ offset: o.offset, width: o.width, sill: o.sill, height: o.height })),
+    );
+    if (pieces) {
+      const along = new THREE.Vector3(dirX, 0, dirZ);
+      const upAxis = new THREE.Vector3(0, 1, 0);
+      const through = new THREE.Vector3(-dirZ, 0, dirX);
+      const pieceQuat = new THREE.Quaternion().setFromRotationMatrix(
+        new THREE.Matrix4().makeBasis(along, upAxis, through),
+      );
+      const pieceMat = new THREE.MeshLambertMaterial({
+        color: new THREE.Color(el.color || COLORS[el.type] || COLORS.wall),
+      });
+      const group = new THREE.Group();
+      for (const pc of pieces) {
+        const piece = new THREE.Mesh(new THREE.BoxGeometry(pc.u1 - pc.u0, pc.y1 - pc.y0, T), pieceMat);
+        const uc = (pc.u0 + pc.u1) / 2;
+        piece.position.set(ax + dirX * uc, (pc.y0 + pc.y1) / 2, az + dirZ * uc);
+        piece.quaternion.copy(pieceQuat);
+        piece.castShadow = true;
+        piece.receiveShadow = true;
+        piece.userData = { elementId: el.id };
+        group.add(piece);
+      }
+      group.userData.elementId = el.id;
+      return group;
+    }
+  }
 
   if (Math.abs(arcH) > 0.05 && L > 0.5) {
     // Curved wall (segmented arc)
@@ -2659,9 +2836,30 @@ function createMeshBase(el: AuthoredElement): THREE.Object3D | null {
   let mesh: THREE.Mesh | null = null;
 
   if (p.start && p.end) {
-    const [ax, az] = p.start;
-    const [bx, bz] = p.end;
+    let [ax, az] = p.start;
+    let [bx, bz] = p.end;
+    let runElev = p.elevation;
+    let runEndElev = p.endElevation;
     const len = Math.hypot(bx - ax, bz - az);
+    // A run joined to a fitting is drawn a hair short at that end. The joint healer trims the run
+    // to the elbow's tangent point, so the run's end face would sit exactly on the fitting's own
+    // end face; two coincident faces shaded edge-on are what read as a dark slash across the joint.
+    // Only the drawn mesh moves - the stored endpoints, and with them the run length the user sees,
+    // are untouched.
+    if (MEP_LINEAR_TYPES.has(el.type) && len >= 0.05) {
+      const j = joinedRunEnds(el.id);
+      if (j.start || j.end) {
+        const y0 = runElev;
+        const y1 = runEndElev != null && Number.isFinite(runEndElev) ? runEndElev : runElev;
+        const dy = y1 - y0;
+        const L3 = Math.hypot(len, dy) || 1;
+        const ux = (bx - ax) / L3, uz = (bz - az) / L3, uy = dy / L3;
+        const inset = Math.min(JOINT_INSET, L3 / 3);
+        if (j.start) { ax += ux * inset; az += uz * inset; runElev = y0 + uy * inset; }
+        if (j.end) { bx -= ux * inset; bz -= uz * inset; if (runEndElev != null) runEndElev = y1 - uy * inset; }
+      }
+    }
+    const drawLen = Math.hypot(bx - ax, bz - az);
     if (
       len < 0.05 &&
       ["wall", "duct", "pipe", "cable-tray", "conduit", "beam", "strip", "mline"].includes(el.type)
@@ -2674,22 +2872,22 @@ function createMeshBase(el: AuthoredElement): THREE.Object3D | null {
     } else if ((el.type === "pipe" || el.type === "conduit") && len >= 0.05) {
       // Circular cross-section: diameter is thickness (kept equal to height in options).
       const dia = Math.max(Number(p.thickness) || Number(p.height) || 0.1, 0.01);
-      mesh = circularRunMesh(ax, az, bx, bz, p.elevation, p.endElevation, dia, mat);
+      mesh = circularRunMesh(ax, az, bx, bz, runElev, runEndElev, dia, mat);
     } else if (
       ["wall", "duct", "cable-tray", "strip", "beam"].includes(el.type) &&
       len >= 0.05
     ) {
-      const sloped = p.endElevation != null && MEP_LINEAR_TYPES.has(el.type) &&
-        Math.abs(p.endElevation - p.elevation) > 1e-6;
+      const sloped = runEndElev != null && MEP_LINEAR_TYPES.has(el.type) &&
+        Math.abs(runEndElev - runElev) > 1e-6;
       if (sloped) {
-        const run = slopedRun(p.elevation, p.endElevation, len);
+        const run = slopedRun(runElev, runEndElev, drawLen);
         mesh = new THREE.Mesh(new THREE.BoxGeometry(run.length, p.height, p.thickness), mat);
         mesh.position.set((ax + bx) / 2, run.midElevation + p.height / 2, (az + bz) / 2);
         mesh.rotation.order = "YZX";
         mesh.rotation.set(0, Math.atan2(-(bz - az), bx - ax), run.pitch);
       } else {
-        mesh = new THREE.Mesh(new THREE.BoxGeometry(len, p.height, p.thickness), mat);
-        mesh.position.set((ax + bx) / 2, p.elevation + p.height / 2, (az + bz) / 2);
+        mesh = new THREE.Mesh(new THREE.BoxGeometry(drawLen, p.height, p.thickness), mat);
+        mesh.position.set((ax + bx) / 2, runElev + p.height / 2, (az + bz) / 2);
         mesh.rotation.y = Math.atan2(-(bz - az), bx - ax);
       }
     }
@@ -3063,6 +3261,105 @@ function normalizeHostedOffsets(): void {
   }
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+// Continuous MEP chains
+// ═══════════════════════════════════════════════════════════════════════════
+
+const CHAIN_RUN_TYPES = new Set(["duct", "pipe", "cable-tray", "conduit"]);
+
+/** Not drawn, still a pick target: three's raycast ignores material visibility. */
+function pickOnlyMaterial(): THREE.Material {
+  return new THREE.MeshBasicMaterial({ visible: false });
+}
+
+/** The runs and elbows the chain planner reads, straight off the authored elements. */
+function mepChainInputs(): { runs: ChainRun[]; elbows: ChainElbow[] } {
+  const runs: ChainRun[] = [];
+  const elbows: ChainElbow[] = [];
+  for (const el of elements) {
+    const p: any = el.params;
+    if (el.type === "fitting") {
+      const kind = String(p.fittingKind ?? el.properties?.fittingKind ?? "elbow");
+      const parentType = String(p.parentType ?? "duct");
+      if (kind !== "elbow" || !CHAIN_RUN_TYPES.has(parentType) || !p.point) continue;
+      const round = parentType === "pipe" || parentType === "conduit";
+      const width = Number(p.thickness);
+      const height = round ? Number(p.thickness) : Number(p.height ?? p.thickness);
+      if (!(width > 0) || !(height > 0)) continue;
+      elbows.push({
+        id: el.id, parentType, point: [p.point[0], p.point[1]],
+        angleIn: Number(p.angleIn ?? 0), angleOut: Number(p.angleOut ?? Math.PI / 2),
+        width, height, bendRadius: p.bendRadius, elevation: Number(p.elevation ?? 0),
+      });
+      continue;
+    }
+    if (!CHAIN_RUN_TYPES.has(el.type) || !p.start || !p.end) continue;
+    const round = el.type === "pipe" || el.type === "conduit";
+    const width = Number(p.thickness ?? p.height);
+    const height = round ? width : Number(p.height ?? p.thickness);
+    if (!(width > 0) || !(height > 0)) continue;
+    runs.push({
+      id: el.id, type: el.type,
+      start: [p.start[0], p.start[1]], end: [p.end[0], p.end[1]],
+      elevation: Number(p.elevation ?? 0),
+      endElevation: p.endElevation != null ? Number(p.endElevation) : undefined,
+      width, height,
+    });
+  }
+  return { runs, elbows };
+}
+
+/**
+ * One drawn mesh per joined chain, with a material per member so a selection and a colour still land
+ * on the right element. Returns the element ids that are now drawn by a chain instead of on their
+ * own: their meshes stay in the scene as pick targets and as the geometry the K1 gate validates,
+ * and only their materials stop drawing.
+ */
+function addChainBodies(): Set<string> {
+  const members = new Set<string>();
+  const { runs, elbows } = mepChainInputs();
+  if (!runs.length || !elbows.length) return members;
+  for (const chain of planRunChains(elbows, runs)) {
+    const body = buildChainBody(chain);
+    if (!body) continue;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(body.positions, 3));
+    geo.setIndex(body.indices);
+    // The ring at a joint is one shared ring, so the normals average across it and the shading runs
+    // through the joint instead of creasing on it.
+    geo.computeVertexNormals();
+    const mats: THREE.Material[] = [];
+    const baseColours: string[] = [];
+    const groups: Array<{ elementId: string; start: number; count: number }> = [];
+    for (let i = 0; i < body.groups.length; i++) {
+      const g = body.groups[i];
+      const el = elements.find((e) => e.id === g.elementId);
+      const colour = el?.color || COLORS[el?.type ?? chain.type] || "#38bdf8";
+      mats.push(new THREE.MeshLambertMaterial({ color: new THREE.Color(colour) }));
+      baseColours.push(colour);
+      groups.push({ elementId: g.elementId, start: g.start, count: g.count });
+      members.add(g.elementId);
+      // A material array draws nothing without geometry groups: each member's index range has to be
+      // a group, or the body is in the scene and invisible.
+      geo.addGroup(g.start, g.count, i);
+    }
+    const mesh = new THREE.Mesh(geo, mats);
+    mesh.userData.chainGroups = groups;
+    mesh.userData.chainBaseColours = baseColours;
+    group.add(mesh);
+  }
+  return members;
+}
+
+/** Which element a hit on a chain body belongs to: the geometry group that owns the triangle. */
+function elementFromChainHit(h: THREE.Intersection): string | null {
+  const groups = (h.object as any)?.userData?.chainGroups as Array<{ elementId: string; start: number; count: number }> | undefined;
+  if (!groups || h.faceIndex == null) return null;
+  const first = h.faceIndex * 3;
+  for (const g of groups) if (first >= g.start && first < g.start + g.count) return g.elementId;
+  return null;
+}
+
 function rebuild() {
   normalizeHostedOffsets();
   while (group.children.length) {
@@ -3089,6 +3386,20 @@ function rebuild() {
   // clears its record. Never breaks the rebuild: any gate failure is
   // logged and the scene stands as built.
   gateRebuiltElementMeshes();
+  // A joined run and its elbow are drawn as one continuous body: no joint plane, no second cap, and
+  // nothing to shade edge-on. Done after the gate so the gate still validates each element's own
+  // mesh; the merge must never move into createMesh.
+  const chainMembers = addChainBodies();
+  if (chainMembers.size) {
+    for (const child of [...group.children]) {
+      const id = (child as any).userData?.elementId;
+      if (!id || !chainMembers.has(String(id))) continue;
+      child.traverse((o: any) => {
+        if (!o.isMesh) return;
+        o.material = pickOnlyMaterial();
+      });
+    }
+  }
   syncHostedPositions();
   applySelection();
   refreshGrips();
@@ -3234,6 +3545,18 @@ function applySelection() {
   for (const child of group.children) {
     child.traverse((m: any) => {
       if (!m.isMesh) return;
+      // A chain body carries one material per member: the selection lands on the member's own
+      // material, not on the whole body.
+      const chainGroups = m.userData?.chainGroups as Array<{ elementId: string }> | undefined;
+      if (chainGroups && Array.isArray(m.material)) {
+        const base = (m.userData?.chainBaseColours as string[] | undefined) ?? [];
+        for (let i = 0; i < chainGroups.length && i < m.material.length; i++) {
+          const mat = m.material[i] as THREE.MeshLambertMaterial;
+          if (!mat?.color) continue;
+          mat.color.set(selectedIds.has(chainGroups[i].elementId) ? "#2563eb" : base[i] ?? "#cccccc");
+        }
+        return;
+      }
       const mat = m.material as THREE.MeshLambertMaterial;
       if (!mat?.color) return;
       const id = m.userData.elementId;
@@ -3878,6 +4201,13 @@ function elementAt(e: MouseEvent): string | null {
     const hits = ray.intersectObjects(group.children, true);
     for (const h of hits) {
       if (!visibleChain(h.object)) continue;
+      const fromChain = elementFromChainHit(h);
+      if (fromChain) {
+        const authoredElement = elements.find((x) => String(x.id) === fromChain);
+        if (authoredElement && !selection.matchesAuthoredCategoryFilter(authoredElement.type, authoredElement.properties as any)) continue;
+        if (!allowPinned && (authoredElement as any)?.properties?.pinned) continue;
+        return fromChain;
+      }
       let o: THREE.Object3D | null = h.object;
       while (o) {
         if (o.userData?.elementId) {
@@ -6156,7 +6486,40 @@ function refreshEditor() {
   };
 
   switch (el.type) {
-    case "wall": addNum("Height (m)", "height", 0.1); addNum("Thickness (m)", "thickness", 0.05); break;
+    case "wall":
+      addNum("Height (m)", "height", 0.1);
+      addNum("Thickness (m)", "thickness", 0.05);
+      // Wall Join, on the card he gets the moment he selects a wall in the 3D
+      // workspace. The five statuses are the ones the wall geometry implements
+      // (src/modules/geometry/linear-join.ts): Allow mitres both faces, Disallow
+      // and Butt leave a square end, Chamfer cuts one face, Extended runs the
+      // square end out to the neighbour's far face. This writes the selected
+      // wall; the Wall tool's options keep setting the placement default for the
+      // next one.
+      const joinSel = selectInput<string>(
+        String(el.properties?.joinStatus ?? "allow"),
+        [
+          { v: "allow", label: "Allow" },
+          { v: "disallow", label: "Disallow" },
+          { v: "butt", label: "Butt" },
+          { v: "chamfer", label: "Chamfer" },
+          { v: "extended", label: "Extended" },
+        ],
+        (v) => {
+          const before = String(el.properties?.joinStatus ?? "allow");
+          if (before === v) return;
+          pushHistory({
+            label: `Join · ${el.name}`,
+            apply: () => { el.properties = { ...(el.properties ?? {}), joinStatus: v }; rebuild(); markDirty(); },
+            revert: () => { el.properties = { ...(el.properties ?? {}), joinStatus: before }; rebuild(); markDirty(); },
+          });
+          el.properties = { ...(el.properties ?? {}), joinStatus: v };
+          rebuild(); markDirty();
+        },
+      );
+      joinSel.setAttribute("data-s", "wallJoinStatusCard");
+      editor.appendChild(field("Join", joinSel));
+      break;
     case "door":
     case "window":
     case "opening":
@@ -6671,6 +7034,14 @@ export function applyElementParamChange(
     p.elevation = r.elevation; p.height = r.height;
   } else {
     (candidateParams as any)[key] = value;
+    // A round run has one diameter. The panel shows it once, so the write carries the other copy:
+    // geometry, sizing and export all read either thickness or height, and a stale twin would make
+    // the number he edited disagree with the pipe he is looking at.
+    if ((el.type === "pipe" || el.type === "conduit") && (key === "thickness" || key === "height")) {
+      const d = Math.max(Number(value) || 0, 0.005);
+      (candidateParams as any).thickness = d;
+      (candidateParams as any).height = d;
+    }
     if (key === "elevation" && (candidateParams as any).baseLevelId) {
       const lv = levels.find((l) => l.id === (candidateParams as any).baseLevelId);
       if (lv) {
@@ -7018,6 +7389,14 @@ export function setElementVisibility(id: string, visible: boolean): void {
   group.traverse((obj: any) => {
     if (obj.userData.elementId === id) {
       obj.visible = visible;
+    }
+    // A chain member's own mesh is a pick target that does not draw; what shows is its group on the
+    // chain body, so that is what has to go.
+    const chainGroups = obj.userData?.chainGroups as Array<{ elementId: string }> | undefined;
+    if (chainGroups && Array.isArray(obj.material)) {
+      for (let i = 0; i < chainGroups.length && i < obj.material.length; i++) {
+        if (chainGroups[i].elementId === id && obj.material[i]) obj.material[i].visible = visible;
+      }
     }
   });
 }

@@ -41,6 +41,18 @@ t("LEADER becomes an open polyline",()=>{
 t("MLEADER yields lines and text",()=>{
   const e=D("0","MLEADER","8","A","40","2","302","LEADER{","304","LEADER_LINE{","10","0","20","0","30","0","10","4","20","4","30","0","305","}","304","Note A","12","10","22","10","22","0");
   const d=parseDxf(file({ents:e}));assert.ok(d.entities.some(x=>x.type==="LWPOLYLINE"&&x.points.length===2));assert.ok(d.entities.some(x=>x.type==="TEXT"&&x.value==="Note A"))});
+t("MULTILEADER (the name AutoCAD writes) draws its line, arrowhead and text",()=>{
+  const e=D("0","MULTILEADER","8","A","41","4","302","CONTEXT_DATA{","302","LEADER{","302","LEADER_LINE{","10","0","20","0","30","0","10","40","20","40","30","0","302","}","302","}","304","Note B","12","50","22","50");
+  const d=parseDxf(file({ents:e}));
+  const ln=d.entities.find(x=>x.type==="LWPOLYLINE"&&!x.closed);
+  const ar=d.entities.find(x=>x.type==="LWPOLYLINE"&&x.closed&&x.hatch&&x.hatch.solid);
+  assert.ok(ln,"leader line drawn");assert.strictEqual(ln.points.length,2);
+  assert.ok(ar,"arrowhead drawn at the tip");assert.strictEqual(ar.points.length,3);
+  near(ar.points[0].x,0);near(ar.points[0].y,0);
+  near(ar.points[1].x,2.1213203,1e-4);near(ar.points[1].y,3.5355339,1e-4);
+  assert.ok(d.entities.some(x=>x.type==="TEXT"&&x.value==="Note B"),"text drawn");
+  assert.ok(!(d.skipped||{})["MULTILEADER"],"not counted as not drawn");
+});
 t("linetype table and entity linetype",()=>{
   const tb=D("0","TABLE","2","LTYPE","0","LTYPE","2","DASHED","73","2","40","18","49","12","49","-6","0","ENDTAB");
   const d=parseDxf(file({header:D("9","$LTSCALE","40","2.5"),tables:tb,ents:D("0","LINE","8","A","6","DASHED","10","0","20","0","30","0","11","5","21","0","31","0","0","LINE","8","A","6","BYLAYER","10","0","20","0","30","0","11","5","21","0","31","0")}));

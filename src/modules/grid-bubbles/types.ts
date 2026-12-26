@@ -155,3 +155,50 @@ export function toggleGridBubbles(grids: readonly GridDatum[]): { shown: boolean
 export function resetGridBubbles(): void {
   gridBubbles.length = 0;
 }
+
+/* ── Per-view bubble visibility (Batch 2b) ─────────────────────────────
+ * ViewDef.hiddenGridBubbles holds bubble keys (`<gridId>:start` /
+ * `<gridId>:end`) hidden in THAT view only — the grid line still
+ * draws, and every other view (including a dependent's primary, and
+ * the primary's dependents) keeps its own list, like hiddenMarkers.
+ * This is separate from the global show/hide records above (which
+ * remove the bubble from every drawing) and from the VG Grids
+ * category / Bubble subcategory (which gate the whole grid / every
+ * bubble in the view). All three must allow a bubble for it to draw.
+ */
+
+export type GridBubbleEnd = "start" | "end";
+
+/** The hiddenGridBubbles key for one grid end. */
+export function gridBubbleKey(gridId: string, end: GridBubbleEnd): string {
+  return `${gridId}:${end}`;
+}
+
+/** True when this grid end's bubble is hidden in the view carrying `hidden`. */
+export function isGridBubbleHidden(
+  hidden: readonly string[] | null | undefined,
+  gridId: string | null | undefined,
+  end: GridBubbleEnd | null | undefined,
+): boolean {
+  if (!hidden?.length || !gridId || !end) return false;
+  return hidden.includes(gridBubbleKey(gridId, end));
+}
+
+/**
+ * The hidden list after showing/hiding one bubble. Returns undefined
+ * when nothing is hidden, so the ViewDef field can be cleared back to
+ * its absent (= all bubbles show) state instead of storing [].
+ * Unknown keys (grids since deleted) are preserved: unhiding one
+ * bubble must not silently unhide another.
+ */
+export function setGridBubbleHidden(
+  hidden: readonly string[] | null | undefined,
+  gridId: string,
+  end: GridBubbleEnd,
+  hide: boolean,
+): string[] | undefined {
+  const key = gridBubbleKey(gridId, end);
+  const next = (hidden ?? []).filter((k) => k !== key);
+  if (hide) next.push(key);
+  return next.length ? next : undefined;
+}

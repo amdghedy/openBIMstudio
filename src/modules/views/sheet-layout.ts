@@ -15,8 +15,16 @@
 import type { SheetDef, SheetViewport } from "../projects/types";
 import type { ViewDef } from "./types";
 import type { Scene2D } from "./scene";
+import { normalizeViewportRotation } from "../sheets/viewport-types";
 
 export interface ViewportTransform {
+  /**
+   * Pre-rotation content box (sheet mm, top-down): the scene is drawn
+   * into this box, then rotated `rotation` degrees clockwise about the
+   * viewport centre (centerX/centerY). Unrotated, this is exactly the
+   * viewport rect; at 90/270 the box swaps width/height so the rotated
+   * content fills the rect instead of clipping to a strip.
+   */
   x: number;
   y: number;
   widthMm: number;
@@ -24,6 +32,36 @@ export interface ViewportTransform {
   scaleDenom: number;
   viewBox: { x: number; y: number; w: number; h: number };
   fitMode: "content" | "scale";
+  /** Clockwise degrees on the sheet, normalised to (-180, 180]. */
+  rotation: number;
+  /** Viewport rect centre (sheet mm) — the rotation pivot. */
+  centerX: number;
+  centerY: number;
+}
+
+/**
+ * The largest pre-rotation box (bw × bh, centred on the viewport) whose
+ * rotation by `rotationDeg` still fits inside the W × H viewport rect:
+ *   bw·|cosθ| + bh·|sinθ| = W
+ *   bw·|sinθ| + bh·|cosθ| = H
+ * Near 45° the solution goes non-positive (no axis-aligned box rotated
+ * 45° fills a wide rect); fall back to the rect itself and let the clip
+ * trim the corners — content-fit scale below still keeps the drawing
+ * itself inside the rect.
+ */
+export function rotatedContentBox(
+  widthMm: number, heightMm: number, rotationDeg: number,
+): { widthMm: number; heightMm: number } {
+  const rad = (normalizeViewportRotation(rotationDeg) * Math.PI) / 180;
+  const c = Math.abs(Math.cos(rad));
+  const s = Math.abs(Math.sin(rad));
+  if (s < 1e-9) return { widthMm, heightMm };
+  const det = c * c - s * s;
+  if (Math.abs(det) < 1e-9) return { widthMm, heightMm };
+  const bw = (widthMm * c - heightMm * s) / det;
+  const bh = (heightMm * c - widthMm * s) / det;
+  if (!(bw > 0) || !(bh > 0)) return { widthMm, heightMm };
+  return { widthMm: bw, heightMm: bh };
 }
 
 export function parseScale(s: string | number | undefined, fallback = 100): number {
@@ -57,8 +95,14 @@ export function computeViewportTransform(
   view: ViewDef,
   scene: Scene2D,
 ): ViewportTransform {
-  const widthMm = viewport.width;
-  const heightMm = viewport.height;
+  const rotation = normalizeViewportRotation(viewport.rotation);
+  const centerX = viewport.x + viewport.width / 2;
+  const centerY = viewport.y + viewport.height / 2;
+  // Content is drawn into the pre-rotation box, then rotated about the
+  // centre by every drawer (live SVG, composer SVG, PDF, batch plot).
+  const box = rotatedContentBox(viewport.width, viewport.height, rotation);
+  const widthMm = box.widthMm;
+  const heightMm = box.heightMm;
   const declared = Number.isFinite(view.scale) && view.scale > 0
     ? view.scale
     : parseScale(viewport.scale, 100);
@@ -80,8 +124,20 @@ export function computeViewportTransform(
       const pad = 1.08;
       const needW = ext.w * pad;
       const needH = ext.h * pad;
-      const scaleFromW = (needW * 1000) / Math.max(widthMm, 1e-6);
-      const scaleFromH = (needH * 1000) / Math.max(heightMm, 1e-6);
+      // Fit against the pre-rotation box; at an angle where that box is
+      // the rect itself (near 45°) the rotated drawing's bounding box is
+      // what must fit the rect, so fit that instead.
+      const rad = (rotation * Math.PI) / 180;
+      const c = Math.abs(Math.cos(rad));
+      const s = Math.abs(Math.sin(rad));
+      const boxIsRect = Math.abs(widthMm - viewport.width) < 1e-9
+        && Math.abs(heightMm - viewport.height) < 1e-9 && s > 1e-9;
+      const scaleFromW = boxIsRect
+        ? ((needW * c + needH * s) * 1000) / Math.max(viewport.width, 1e-6)
+        : (needW * 1000) / Math.max(widthMm, 1e-6);
+      const scaleFromH = boxIsRect
+        ? ((needW * s + needH * c) * 1000) / Math.max(viewport.height, 1e-6)
+        : (needH * 1000) / Math.max(heightMm, 1e-6);
       scaleDenom = Math.max(scaleFromW, scaleFromH, 1);
       // Round to a readable scale (prefer whole numbers)
       if (scaleDenom >= 10) scaleDenom = Math.ceil(scaleDenom);
@@ -96,13 +152,16 @@ export function computeViewportTransform(
 
   void sheet;
   return {
-    x: viewport.x,
-    y: viewport.y,
+    x: centerX - widthMm / 2,
+    y: centerY - heightMm / 2,
     widthMm,
     heightMm,
     scaleDenom,
     viewBox: { x: vbX, y: vbY, w: worldW, h: worldH },
     fitMode,
+    rotation,
+    centerX,
+    centerY,
   };
 }
 

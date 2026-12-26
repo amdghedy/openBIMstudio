@@ -346,14 +346,6 @@ export function textAngleThrough(m: InsertXform, angleDeg: number): number {
   return ((out % 360) + 360) % 360;
 }
 
-/** Direction through an insert transform: scale, then rotate. No base, no translation. */
-function xd(m: InsertXform, p: DxfPoint): DxfPoint {
-  const x = p.x * m.sx, y = p.y * m.sy;
-  const a = m.rot * DEG;
-  const c = Math.cos(a), s = Math.sin(a);
-  return { x: x * c - y * s, y: x * s + y * c, z: (p.z ?? 0) * m.sz };
-}
-
 /** Apply an insert transform to one entity (arcs/circles become polylines if the scale is non-uniform). */
 export function transformEntity(e: DxfEntity, m: InsertXform): DxfEntity[] {
   const uniform = Math.abs(Math.abs(m.sx) - Math.abs(m.sy)) < 1e-9 * Math.max(1, Math.abs(m.sx));
@@ -370,18 +362,29 @@ export function transformEntity(e: DxfEntity, m: InsertXform): DxfEntity[] {
 
   switch (e.type) {
     case "IMAGE": {
-      // A picture placed inside a block: its anchor moves and its pixel axes
-      // rotate and scale with the INSERT, the same way a line's endpoints do.
-      // Without a case here the picture was dropped on expansion, which took
-      // both nested rasters and embedded OLE frames with it.
-      const u = xd(m, e.u), v = xd(m, e.v);
+      // A raster reference placed through a block used to vanish here: the
+      // switch had no IMAGE case, so transformEntity returned [] and every
+      // logo carried by a title-block or legends block disappeared at the
+      // insert. On a real sheet that read as "the drawing references no raster
+      // images" (IMAGELIST walks entities, and there were none) while the
+      // block table still held four. The placement is the lower-left corner
+      // plus the u/v vectors in world units per pixel, so the corner takes the
+      // point transform and the vectors take the direction transform.
+      const dir = (d: DxfPoint): DxfPoint => {
+        const dx = d.x * m.sx, dy = d.y * m.sy;
+        const a = m.rot * DEG, ca = Math.cos(a), sa = Math.sin(a);
+        return { x: dx * ca - dy * sa, y: dx * sa + dy * ca, z: (d.z ?? 0) * m.sz };
+      };
+      const u = dir(e.u), v = dir(e.v);
       return [{
-        ...e,
+        ...base, type: "IMAGE",
         position: xp(m, e.position),
         u, v,
+        pixelSize: { w: e.pixelSize.w, h: e.pixelSize.h },
         worldW: Math.hypot(u.x, u.y) * e.pixelSize.w,
         worldH: Math.hypot(v.x, v.y) * e.pixelSize.h,
-        ...(e.clip ? { clip: e.clip.map((p) => xp(m, p)) } : {}),
+        ...(e.file ? { file: e.file } : {}),
+        ...(e.clip ? { clip: e.clip.map((q) => xp(m, q)), clipOn: e.clipOn, clipInside: e.clipInside } : {}),
       }];
     }
     case "LINE":

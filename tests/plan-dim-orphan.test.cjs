@@ -153,9 +153,13 @@ t("radial: the sheet recomputes R from the resolved points",()=>{
   assert.deepStrictEqual(sheetTexts([RAD],[]),["R 1000"]);
   assert.deepStrictEqual(sheetTexts([{...RAD,x2:2.5}],[]),["R 2500"]);
 });
-t("arc: a saved record with the frozen ? label prints ARC recomputed on the sheet",()=>{
-  assert.deepStrictEqual(sheetTexts([ARC],[]),["ARC 1500"]);
-  assert.deepStrictEqual(sheetTexts([{...ARC,x2:3}],[]),["ARC 3000"]);
+t("arc: with a centre the sheet prints true arc length; without one it says ARC ?",()=>{
+  // Batch 5 Wave 1: arc length is radius x swept angle about the
+  // stored centre, never the chord. ARC's points are a semicircle
+  // about (0.75, 0): pi * 0.75 m = 2356 mm, not the 1500 chord. A
+  // pre-centre record cannot state an arc length and reads "ARC ?".
+  assert.deepStrictEqual(sheetTexts([{...ARC,vx:0.75,vz:0}],[]),["ARC 2356"]);
+  assert.deepStrictEqual(sheetTexts([ARC],[]),["ARC ?"]);
 });
 t("diameter/arc: an orphaned record still prints exactly the orphan mark",()=>{
   const orphanDia={ ...DIA, ref1:{ kind:"linear-cap", elementId:"wall-a", side:"start", t:0, n:0 } };

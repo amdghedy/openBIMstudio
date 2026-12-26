@@ -935,7 +935,20 @@ const AUTHORING_STATE: Record<string, { get: () => any; set: (v: any) => void }>
   wallLocationLine: { get: () => getWallLocationLine(), set: (v) => setWallLocationLine(v) },
   wallChain: { get: () => getWallChain(), set: (v) => setWallChain(!!v) },
   wallOffset: { get: () => getWallOffset(), set: (v) => setWallOffset(Number(v) || 0) },
-  wallJoinStatus: { get: () => getWallJoinStatus(), set: (v) => setWallJoinStatus(v) },
+  // With walls selected the field shows the selected wall's own status, not the
+  // default for the next one; the setter writes it onto the selection (see
+  // setWallJoinStatus). Without a selection it stays the placement default.
+  wallJoinStatus: {
+    get: () => {
+      const ids = new Set(getSelectedIds());
+      if (ids.size) {
+        const w = getElements().find((e) => ids.has(e.id) && (e.type === "wall" || e.type === "curtain-wall"));
+        if (w) return String((w as any).properties?.joinStatus ?? "allow");
+      }
+      return getWallJoinStatus();
+    },
+    set: (v) => setWallJoinStatus(v),
+  },
   beamJustification: { get: () => getBeamJustification(), set: (v) => setBeamJustification(v) },
   beamZJustification: { get: () => getBeamZJustification(), set: (v) => setBeamZJustification(v) },
   mepJustification: { get: () => getMepJustification(), set: (v) => setMepJustification(v) },
@@ -1349,6 +1362,15 @@ function renderInner() {
     catch (err) { console.warn("[property-palette] wall type identity failed", err); }
   }
 
+  // Wall Join: the five statuses the geometry implements, bound to this wall's
+  // own properties.joinStatus. This is the control for a wall that already
+  // exists; the options bar and the tool panel keep setting the placement
+  // default for the next wall while the Wall tool is active.
+  if (element && (element.type === "wall" || element.type === "curtain-wall")) {
+    try { body.appendChild(makeWallJoinBlock(element)); }
+    catch (err) { console.warn("[property-palette] wall join failed", err); }
+  }
+
   // Classification — UniFormat II / Uniclass 2015 EF / OmniClass Table 21
   if (element) {
     try { body.appendChild(makeClassificationBlock(element)); }
@@ -1375,6 +1397,51 @@ const LEVEL_CONSTRAINED_TYPES = new Set<string>([
  *   (element.params.elevation - level.elevation)
  * so a user who edited elevation manually sees a stable offset.
  */
+
+/**
+ * Wall Join for a selected wall.
+ *
+ * The five statuses the wall geometry actually implements live in
+ * `src/modules/geometry/linear-join.ts`: Allow cuts both faces to the shared
+ * mitre line, Disallow and Butt leave a square end, Extended runs the square end
+ * long to the neighbour's far face, and Chamfer cuts one face to the mitre point
+ * and leaves the other square. Until now the only reachable control was the
+ * placement default, so a corner that had already been drawn could not be
+ * changed; this writes the wall you have selected and rebuilds it.
+ */
+function makeWallJoinBlock(element: AuthoredElement): HTMLElement {
+  const block = document.createElement("div");
+  block.style.cssText =
+    "border-bottom:1px solid var(--border-subtle,#1e2029);padding:6px 8px;" +
+    "display:flex;align-items:center;gap:6px";
+  const label = document.createElement("span");
+  label.textContent = "Join";
+  label.style.cssText = "font-size:10px;color:var(--text-tertiary,#6b7280);min-width:52px";
+  const sel = document.createElement("select");
+  sel.setAttribute("data-s", "wallJoinStatusElement");
+  sel.style.cssText =
+    "flex:1;font-size:11px;background:var(--surface-raised,#15171e);color:var(--text-primary,#e5e7eb);" +
+    "border:1px solid var(--border-default,#2a2d36);border-radius:4px;padding:2px 4px";
+  const choices: [string, string][] = [
+    ["allow", "Allow"], ["disallow", "Disallow"], ["butt", "Butt"],
+    ["chamfer", "Chamfer"], ["extended", "Extended"],
+  ];
+  for (const [v, t] of choices) {
+    const o = document.createElement("option");
+    o.value = v;
+    o.textContent = t;
+    sel.appendChild(o);
+  }
+  sel.value = String((element as any).properties?.joinStatus ?? "allow");
+  sel.onchange = () => {
+    const live = getElements().find((e) => e.id === element.id) as any;
+    if (!live) return;
+    live.properties = { ...(live.properties ?? {}), joinStatus: sel.value };
+    rebuildAuthored();
+  };
+  block.append(label, sel);
+  return block;
+}
 
 /** Type identity for walls / curtain walls — change catalog type on a placed instance. */
 

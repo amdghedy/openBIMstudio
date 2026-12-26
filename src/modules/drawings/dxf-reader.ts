@@ -16,8 +16,7 @@
 import { assertFileAllowed, readHead } from "../../core/file-guard";
 import { assertValidDxfDocument } from "../../core/safeLoad";
 import { lineweightFromDxf } from "./cad-styles";
-import { parseWithAcadEngine } from "./acad-engine";
-import { registerEmbeddedPictures, sessionOnlyKey, sourceDigest } from "./embedded-pictures";
+import { parseWithAcadEngine, BLOCK_EXPANSION_LIMIT } from "./acad-engine";
 import { writeDxfDimTolerance } from "./dxf-dimstyle-tolerance";
 import { arrowTypeOfBlockName } from "./dxf-writer";
 import { writeDxfDimAlternate, alternateSuffixFromPost, DIMALTU_DEFAULT, dimAltFormatFromCode } from "./dxf-dimstyle-alternate";
@@ -60,6 +59,23 @@ function textStyleFields(d: Data, mtextSrc?: string): { style?: string; font?: s
  * the STYLE table's fixed height (group 40) when the entity says 0 — exactly
  * what DWG does for fixed-height styles.
  */
+/**
+ * The filled arrowhead a leader or multileader puts at its tip: a thin closed
+ * triangle, `size` long, pointing from `next` to `tip`. Both the LEADER and the
+ * MULTILEADER cases build it here so the two cannot drift apart.
+ */
+function leaderArrowTriangle(tip: DxfPoint, next: DxfPoint, size: number): DxfPoint[] | null {
+  const L = Math.hypot(next.x - tip.x, next.y - tip.y);
+  if (!(L > 1e-9) || !(size > 0)) return null;
+  const ux = (next.x - tip.x) / L, uy = (next.y - tip.y) / L;
+  const z = tip.z ?? 0;
+  return [
+    { x: tip.x, y: tip.y, z },
+    { x: tip.x + ux * size - uy * size * 0.25, y: tip.y + uy * size + ux * size * 0.25, z },
+    { x: tip.x + ux * size + uy * size * 0.25, y: tip.y + uy * size - ux * size * 0.25, z },
+  ];
+}
+
 function textHeight(d: Data, code: number, fallback: number): number {
   const h = d.n(code, 0);
   if (h > 0) return h;
@@ -207,6 +223,21 @@ function headerUnits(pairs: Pair[]): DxfUnits | undefined {
 function headerNumber(pairs: Pair[], name: string): number | undefined {
   for (let i = 0; i < pairs.length - 1; i++) {
     if (pairs[i].code === 9 && pairs[i].value.trim().toUpperCase() === name) return num(pairs[i + 1].value, NaN);
+  }
+  return undefined;
+}
+
+/** Header variable holding a text value (group 1 or 2), by name. */
+function headerText(pairs: Pair[], name: string): string | undefined {
+  for (let i = 0; i < pairs.length - 1; i++) {
+    if (pairs[i].code === 9 && pairs[i].value.trim().toUpperCase() === name) {
+      const next = pairs[i + 1];
+      if (next && (next.code === 1 || next.code === 2)) {
+        const v = next.value.trim();
+        return v || undefined;
+      }
+      return undefined;
+    }
   }
   return undefined;
 }
@@ -526,13 +557,57 @@ export interface ParseDxfOptions {
   nativeBlocks?: boolean;
 }
 
+/**
+ * What expanding every reference would cost, in display entities: each top-level
+ * record counts once, and each INSERT counts what its block costs - the block's
+ * own entities plus the references inside it, so a heavily nested plan is not
+ * undercounted. A MINSERT counts its whole array. Cycles count once.
+ *
+ * This mirrors estimateExpandedEntities in acad-engine.ts, which reads the
+ * engine's own entity shapes; this one reads the reader's raw records.
+ */
+function estimateExpandedRecs(recs: Rec[], blocks: Map<string, Block>): number {
+  const memo = new Map<string, number>();
+  const costOf = (name: string, depth: number): number => {
+    const cached = memo.get(name);
+    if (cached !== undefined) return cached;
+    const blk = blocks.get(name);
+    if (!blk || depth >= 8) return 1;
+    memo.set(name, 1); // cycle guard: a block that references itself counts once
+    let total = 0;
+    for (const r of blk.recs) {
+      if (r.type === "INSERT" || r.type === "MINSERT") {
+        const d = new Data(r.pairs);
+        total += costOf(d.s(2)?.trim() ?? "", depth + 1) * insertArraySize(r.type, d);
+      } else total += 1;
+    }
+    total = Math.max(1, total);
+    memo.set(name, total);
+    return total;
+  };
+  let total = 0;
+  for (const r of recs) {
+    if (r.type === "INSERT" || r.type === "MINSERT") {
+      const d = new Data(r.pairs);
+      total += costOf(d.s(2)?.trim() ?? "", 0) * insertArraySize(r.type, d);
+    } else total += 1;
+  }
+  return total;
+}
+
+/** A MINSERT is an INSERT arrayed in rows (70) and columns (71); a plain INSERT is one. */
+function insertArraySize(type: string, d: Data): number {
+  if (type !== "MINSERT") return 1;
+  return Math.max(1, d.n(70, 1)) * Math.max(1, d.n(71, 1));
+}
+
 function legacyDimStyleRecord(d: Data): boolean {
   return !d.has(105) && /^[0-9a-f]+$/i.test(d.s(5)?.trim() ?? "") &&
     d.all(100).includes("AcDbDimStyleTableRecord") && ![4, 170, 171, 273].some((group) => d.has(group));
 }
 
 export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocument {
-  const native = options.nativeBlocks === true;
+  let native = options.nativeBlocks === true;
   const pairs = tokenize(text);
 
   // 1. Split into records (every code 0 starts one).
@@ -582,6 +657,8 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
   /** OBJECTS LAYOUT records: layout name -> plot settings (AcDbPlotSettings). */
   const layoutPlotByName = new Map<string, { setupName?: string; paper?: string; scale?: number; area?: "display" | "extents" | "window" | "layout" }>();
   let units: DxfUnits | undefined;
+  /** The extents the file declares ($EXTMIN/$EXTMAX): what a native viewer frames on open. */
+  let declaredExtents: { min: DxfPoint; max: DxfPoint } | undefined;
   let ltscale: number | undefined;
   let section = "";
   let table = "";
@@ -589,14 +666,19 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
   imageDefs = new Map();
   textStyles = new Map();
   let savedView: { cx: number; cy: number; height: number; twist?: number } | undefined;
+  /** $INSBASE: where another drawing would put this one when it inserts it. */
+  let insBase: DxfPoint | undefined;
   let ucs: DxfDocument["ucs"];
   const namedViews: NonNullable<DxfDocument["namedViews"]> = [];
+  // $CLAYOUT: the sheet the drawing was last saved on. The header carries it as a
+  // string (group 1, sometimes 2), and it is the only record of which tab was open.
+  let activeLayout: string | undefined;
 
   for (const r of recs) {
     if (r.type === "EOF") break;
     if (r.type === "SECTION") {
       section = r.pairs.find((p) => p.code === 2)?.value.trim() ?? "";
-      if (section === "HEADER") { units = headerUnits(r.pairs); const ls = headerNumber(r.pairs, "$LTSCALE"); if (ls != null && Number.isFinite(ls) && ls > 0) ltscale = ls; const vc = headerPoint(r.pairs, "$VIEWCTR"), vs = headerNumber(r.pairs, "$VIEWSIZE"), vt = headerNumber(r.pairs, "$VIEWTWIST"); savedView = vc && vs != null && Number.isFinite(vs) && vs > 0 ? { cx: vc.x, cy: vc.y, height: vs, ...(vt ? { twist: vt } : {}) } : undefined; const uo = headerPoint(r.pairs, "$UCSORG"), ux = headerPoint(r.pairs, "$UCSXDIR"), uy = headerPoint(r.pairs, "$UCSYDIR"), un = headerString(r.pairs, "$UCSNAME") ?? ""; if (uo) { const turned = (ux && (Math.abs(ux.x - 1) > 1e-9 || Math.abs(ux.y) > 1e-9)) || (uy && (Math.abs(uy.y - 1) > 1e-9 || Math.abs(uy.x) > 1e-9)); const moved = Math.abs(uo.x) > 1e-9 || Math.abs(uo.y) > 1e-9; if (un || turned || moved) ucs = { ...(un ? { name: un } : {}), origin: { x: uo.x, y: uo.y, z: 0 }, xAxis: ux ? { x: ux.x, y: ux.y, z: 0 } : { x: 1, y: 0, z: 0 }, yAxis: uy ? { x: uy.x, y: uy.y, z: 0 } : { x: 0, y: 1, z: 0 } }; } }
+      if (section === "HEADER") { const cl = headerText(r.pairs, "$CLAYOUT"); if (cl) activeLayout = cl; units = headerUnits(r.pairs); const ib = headerPoint(r.pairs, "$INSBASE"); if (ib) insBase = ib; const emin = headerPoint(r.pairs, "$EXTMIN"), emax = headerPoint(r.pairs, "$EXTMAX"); if (emin && emax && Number.isFinite(emin.x + emin.y + emax.x + emax.y) && emax.x > emin.x && emax.y > emin.y) declaredExtents = { min: emin, max: emax }; const ls = headerNumber(r.pairs, "$LTSCALE"); if (ls != null && Number.isFinite(ls) && ls > 0) ltscale = ls; const vc = headerPoint(r.pairs, "$VIEWCTR"), vs = headerNumber(r.pairs, "$VIEWSIZE"), vt = headerNumber(r.pairs, "$VIEWTWIST"); savedView = vc && vs != null && Number.isFinite(vs) && vs > 0 ? { cx: vc.x, cy: vc.y, height: vs, ...(vt ? { twist: vt } : {}) } : undefined; const uo = headerPoint(r.pairs, "$UCSORG"), ux = headerPoint(r.pairs, "$UCSXDIR"), uy = headerPoint(r.pairs, "$UCSYDIR"), un = headerString(r.pairs, "$UCSNAME") ?? ""; if (uo) { const turned = (ux && (Math.abs(ux.x - 1) > 1e-9 || Math.abs(ux.y) > 1e-9)) || (uy && (Math.abs(uy.y - 1) > 1e-9 || Math.abs(uy.x) > 1e-9)); const moved = Math.abs(uo.x) > 1e-9 || Math.abs(uo.y) > 1e-9; if (un || turned || moved) ucs = { ...(un ? { name: un } : {}), origin: { x: uo.x, y: uo.y, z: 0 }, xAxis: ux ? { x: ux.x, y: ux.y, z: 0 } : { x: 1, y: 0, z: 0 }, yAxis: uy ? { x: uy.x, y: uy.y, z: 0 } : { x: 0, y: 1, z: 0 } }; } }
       continue;
     }
     if (r.type === "ENDSEC") { section = ""; curBlock = null; continue; }
@@ -801,6 +883,20 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
   // 3. Convert (expanding blocks) into the flat entity list.
   const skipped: Record<string, number> = {};
   const skip = (t: string) => { skipped[t] = (skipped[t] ?? 0) + 1; };
+  // Auto: keep references when expanding them would cost more display entities
+  // than a tab can hold. The DWG mapper has made this decision from the same
+  // measure since it shipped, but the DXF reader expanded unconditionally, so a
+  // saved drawing whose blocks are heavily instanced was flattened on open: the
+  // 16 MB RCP became 2,568,863 drawables and the tab died. Same limit, same
+  // estimate shape, same report as the DWG path.
+  let expansion: { estimate: number; limit: number; kept: boolean } | undefined;
+  if (options.nativeBlocks === undefined) {
+    // Counted over model and paper space together: a sheet drawing can put its
+    // references in a paper-space block and the cost lands on the tab anyway.
+    const estimate = estimateExpandedRecs([...modelRecs, ...paperRecs], blocks);
+    native = estimate > BLOCK_EXPANSION_LIMIT;
+    expansion = { estimate, limit: BLOCK_EXPANSION_LIMIT, kept: native };
+  }
   const entities = expandRecs(modelRecs, blocks, 0, skip, null, false, native);
 
   // 3b. Paper-space layouts: the active layout lives in ENTITIES (flag 67), the others in *Paper_Space blocks.
@@ -968,12 +1064,20 @@ export function parseDxf(text: string, options: ParseDxfOptions = {}): DxfDocume
   const doc: DxfDocument = {
     layers,
     entities,
-    extents: computeExtents(extentSource),
+    // The extents the file declares win, the way the DWG mapper uses the
+    // engine's $EXTMIN/$EXTMAX (acad-engine.ts): a drawing saved from the
+    // editor reopens framed the way it was saved, instead of being re-framed
+    // around every bit of geometry the file holds - which on a real sheet
+    // drawing means stray far geometry and a plan that opens as a blob.
+    extents: declaredExtents ?? computeExtents(extentSource),
     ...(blockTable ? { blocks: blockTable } : {}),
+    ...(expansion ? { blockExpansion: expansion } : {}),
     ...(xrefDecls.length ? { xrefs: xrefDecls } : {}),
     ...(savedView ? { savedView } : {}),
+    ...(insBase ? { basePoint: insBase } : {}),
     ...(ucs ? { ucs } : {}),
     ...(namedViews.length ? { namedViews } : {}),
+    ...(activeLayout ? { activeLayout } : {}),
     ...(storedConstraints.length ? { constraints: storedConstraints } : {}),
     units: units ?? "unitless",
     sourceFormat: "dxf",
@@ -1139,17 +1243,8 @@ function expandRecs(
         const ldrStyle = dimStyleTable[(d.s(3) ?? "").trim().toUpperCase()];
         const lh = (ldrStyle?.arrowSize ? ldrStyle.arrowSize * ((ldrStyle.scale ?? 1) || 1) : 0) || d.n(41, 2.5) || 2.5;
         if (arrowFlag !== 0) {
-          const a = pts[0], b = pts[1];
-          const L = Math.hypot(b.x - a.x, b.y - a.y);
-          if (L > 1e-9) {
-            const ux = (b.x - a.x) / L, uy = (b.y - a.y) / L;
-            const tri = [
-              { x: a.x, y: a.y, z: a.z },
-              { x: a.x + ux * lh - uy * lh * 0.25, y: a.y + uy * lh + ux * lh * 0.25, z: a.z },
-              { x: a.x + ux * lh + uy * lh * 0.25, y: a.y + uy * lh - ux * lh * 0.25, z: a.z },
-            ];
-            push({ ...c, type: "LWPOLYLINE", points: tri, closed: true, hatch: { solid: true, loops: [tri] } });
-          }
+          const tri = leaderArrowTriangle(pts[0], pts[1], lh);
+          if (tri) push({ ...c, type: "LWPOLYLINE", points: tri, closed: true, hatch: { solid: true, loops: [tri] } });
         }
         // Inline annotation text (group 1) is placed past the last vertex along the last segment.
         const ltxt = cleanText(d.s(1) ?? "");
@@ -1162,20 +1257,48 @@ function expandRecs(
         break;
       }
 
-      case "MLEADER": {
-        // Best effort: leader lines sit between "LEADER_LINE{" and "}" markers; text is group 304.
+      case "MLEADER":
+      case "MULTILEADER": {
+        // AutoCAD writes the entity as MULTILEADER; MLEADER is the name older
+        // writers and hand-made files use, so both reach this case (a real
+        // drawing's callouts were dropped as an unknown entity because only
+        // MLEADER was matched here).
+        // Best effort: leader lines sit between "LEADER_LINE{" and "}" markers;
+        // the text is group 304. The markers arrive on 302 in AutoCAD's own
+        // output (embedded object strings) and on 304 in simpler writers.
+        // One callout, several entities: every piece carries the same
+        // meta.mleaderId so the leader line, arrowhead and note stay one
+        // selectable object (see compound-objects.ts). The tag is in-memory
+        // only - a save still writes the flattened geometry.
+        const mlId = `ml-${d.s(5) || `sp${outStart}`}`;
         let any = false, line: DxfPoint[] | null = null, textPos: DxfPoint | null = null, str = "", height = d.n(40, 2.5) || 2.5, curX: number | null = null;
+        const isMarker = (p: { code: number }) => p.code === 302 || p.code === 304 || p.code === 305;
+        const arrowSize = () => d.n(41, height) || height;
+        const closeLine = () => {
+          if (line && line.length >= 2) {
+            push({ ...c, type: "LWPOLYLINE", points: line, closed: false, meta: { mleaderId: mlId, role: "leader" } });
+            // The arrowhead sits at the line's first vertex. Without it a note
+            // points at nothing, which is how a sheet of callouts read before.
+            // The entity carries no arrow size of its own, so it follows the
+            // same rule the DWG path uses: the multileader's text height.
+            const tri = leaderArrowTriangle(line[0], line[1], arrowSize());
+            if (tri) push({ ...c, type: "LWPOLYLINE", points: tri, closed: true, hatch: { solid: true, loops: [tri] }, meta: { mleaderId: mlId, role: "arrow" } });
+            any = true;
+          }
+          line = null;
+        };
         for (const p of r.pairs) {
-          if (p.code === 304 && /LEADER_LINE\{/i.test(p.value)) { line = []; continue; }
-          if (p.code === 305 && line) { if (line.length >= 2) { push({ ...c, type: "LWPOLYLINE", points: line, closed: false }); any = true; } line = null; continue; }
+          if (isMarker(p) && /LEADER_LINE\{/i.test(p.value)) { line = []; continue; }
+          if (isMarker(p) && p.value.trim() === "}" && line) { closeLine(); continue; }
           if (p.code === 304 && !/[{}]$/.test(p.value)) { str = p.value; continue; }
           if (p.code === 12) textPos = { x: num(p.value), y: 0, z: 0 };
           else if (p.code === 22 && textPos) textPos.y = num(p.value);
           else if (p.code === 140) height = num(p.value, height) || height;
           if (line) { if (p.code === 10) curX = num(p.value); else if (p.code === 20 && curX != null) { line.push({ x: curX, y: num(p.value), z: 0 }); curX = null; } }
         }
-        if (str && textPos) { push({ ...c, type: "TEXT", position: textPos, height: d.n(41, height) || height, value: cleanText(str) }); any = true; }
-        if (!any) skip("MLEADER");
+        closeLine(); // a leader line left open at the end of the record still draws
+        if (str && textPos) { push({ ...c, type: "TEXT", position: textPos, height: d.n(41, height) || height, value: cleanText(str), meta: { mleaderId: mlId, role: "text" } }); any = true; }
+        if (!any) skip(r.type);
         break;
       }
 
@@ -1184,7 +1307,12 @@ function expandRecs(
         let rot = d.has(50) ? d.n(50) : undefined;
         if (rot === undefined && (d.has(11) || d.has(21))) rot = Math.atan2(d.n(21), d.n(11)) / DEG;
         const ap = d.n(71, 1);
-        const col = mtextColor(chunks);
+        // A note that OPENS with a colour code is that colour throughout, so the
+        // entity carries it - that is what the property panel and the plot path
+        // read. A note that only colours part of itself keeps its own colour and
+        // lets the run that carries the code paint it: promoting the first code
+        // found anywhere painted the words before it in a colour they never had.
+        const col = /^\s*\\[Cc]\d+;/.test(chunks) ? mtextColor(chunks) : {};
         // Native CAD wraps MTEXT at its column width (41) and honours the line-spacing
         // factor (44); the inline \C/\f codes become styled runs so notes keep their colours.
         // A \p paragraph code (\pxqc; or \pxqa0.75,qc) justifies the note inside its
@@ -1457,6 +1585,11 @@ function expandRecs(
         // that file is supplied, and the frame and file name until then.
         const clipType = d.n(71, 1);
         const bx = d.all(14).map((x) => num(x)), by = d.all(24).map((x) => num(x));
+        // 280 and 290 are authored: 280 whether clipping is on at all, 290 which
+        // side survives. Both are kept as written, including a boundary present
+        // with clipping switched off.
+        const clipOn = d.has(280) ? d.n(280) !== 0 : true;
+        const clipInside = d.has(290) ? d.n(290) !== 0 : true;
         const clip = clipType ? clipBoundaryLoop(ins, u, vv, pxW, pxH, clipType, bx, by) : null;
         push({
           ...c,
@@ -1471,6 +1604,7 @@ function expandRecs(
             ? { file: imageDefs.get((d.s(340) ?? "").trim().toUpperCase())! }
             : {}),
           ...(clip && clip.length > 2 ? { clip } : {}),
+          ...(clip ? { clipOn, clipInside } : {}),
         });
         break;
       }
@@ -1557,24 +1691,6 @@ export async function parseDxfFile(file: File | Blob): Promise<DxfDocument> {
       // the ASCII reader's — a non-finite coordinate from engine JSON must
       // fail the import, not reach the scene.
       assertValidDxfDocument(acad.doc, `${name} (${acad.format})`);
-      // The drawing's own embedded pictures (OLE frames) are held by source
-      // digest, not by name and never on the document: a reopened drawing only
-      // sees the pictures whose source hashes to what it recorded.
-      if (acad.embeddedPicturesSkipped?.length) acad.doc.embeddedPicturesSkipped = [...acad.embeddedPicturesSkipped];
-      if (acad.embeddedPictures?.size) {
-        try {
-          // A verifiable digest is what makes reopen safe. Without one the
-          // pictures still draw for this live session, but the document records
-          // a session-only key, so a later reopen will ask for the source
-          // instead of trusting a same-named file.
-          const digest = await sourceDigest(bytes);
-          const key = digest ?? sessionOnlyKey();
-          registerEmbeddedPictures(key, acad.embeddedPictures);
-          acad.doc.sourceDigest = key;
-        } catch (e) {
-          console.warn("[dxf-reader] could not fingerprint the source for its embedded pictures:", e);
-        }
-      }
       return acad.doc;
     }
     if (acad) {

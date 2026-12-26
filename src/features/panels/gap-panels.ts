@@ -127,7 +127,10 @@ function renderPhases(): string {
     </div>`;
   }
   html += `<button data-action="add-phase" style="margin-top:8px;padding:6px 10px;border-radius:6px;
-    background:var(--bg-hover);border:1px solid var(--border-default);cursor:pointer">+ Phase</button>`;
+    background:var(--bg-hover);border:1px solid var(--border-default);cursor:pointer">+ Phase</button>
+  <button data-action="phase-graphics" style="margin-top:8px;margin-inline-start:6px;padding:6px 10px;border-radius:6px;
+    background:var(--bg-hover);border:1px solid var(--border-default);cursor:pointer"
+    title="Per-status graphic overrides (existing halftone, demolished dashed by default)">Phase Graphics…</button>`;
   return html;
 }
 
@@ -226,6 +229,10 @@ function bindPanel(id: PanelId, el: HTMLDivElement): void {
         phasesStore.create(name);
         refresh(id);
       }
+    }
+    if (action === "phase-graphics") {
+      const m = await import("../../modules/phases/dialog");
+      m.openPhaseGraphicsDialog();
     }
     if (action === "add-set") {
       const name = (await promptLine("New option set", "Option set name:", "Design Options")) ?? "";

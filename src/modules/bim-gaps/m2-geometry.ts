@@ -22,7 +22,15 @@ import { arcWallCentreline } from "../drawings/arc-wall-plan";
 export type Vec2 = [number, number];
 type V3 = [number, number, number];
 
-export interface Part { positions: number[]; color: string; role: "solid" | "glass"; name: string }
+/**
+ * The box a wall layer was extruded from, in the frame the opening cut works in:
+ * `u` along the wall from its start, `y` absolute elevation, `t` across the
+ * thickness measured along (-dirZ, dirX). A layer built as a box carries this on
+ * its mesh, so the cut never has to infer box-ness from vertices.
+ */
+export interface LayerExtent { u0: number; u1: number; y0: number; y1: number; t0: number; t1: number }
+
+export interface Part { positions: number[]; color: string; role: "solid" | "glass"; name: string; extent?: LayerExtent }
 export interface GeoResult { parts: Part[]; info: Record<string, number | string | boolean> }
 
 export interface GeoElement {
@@ -1031,7 +1039,14 @@ export function buildCompoundWall(p: any, layers: Array<{name: string, thickness
       positions: soup.p,
       color: layer.color || colorFallback,
       role: "solid",
-      name: layer.name || "Layer"
+      name: layer.name || "Layer",
+      // The box this layer was extruded as. `lat` above is (dirZ, -dirX), the opposite
+      // lateral sense to the cut's t axis, so the centre is negated here.
+      extent: {
+        u0: 0, u1: L,
+        y0: E, y1: E + H,
+        t0: -(offsetCenter + t / 2), t1: -(offsetCenter - t / 2),
+      },
     });
     currentOffset += t;
   }

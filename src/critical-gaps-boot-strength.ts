@@ -61,7 +61,7 @@ export async function bootStrengtheningModules(): Promise<void> {
   // They load here instead, in one batch, before the steps below: same work,
   // same order, no longer part of the entry's static import graph.
   const [
-    txnMod, cadHotkeyMod, propsMod, joinsMod, lodMod, viewsMod, siteMod, detailMod,
+    txnMod, cadHotkeyMod, propsMod, joinsMod, lodMod, siteMod, detailMod,
     validationMod, worksharingMod, streamingMod, batchPlotMod, hatchPatterns, arcWall,
     gltfTwin, modifyGroup2, cadViewsMod, pdfToDwgMod, navLowResMod, liveIfcLinkMod, sectionCapsMod,
   ] = await Promise.all([
@@ -70,7 +70,6 @@ export async function bootStrengtheningModules(): Promise<void> {
     import("./modules/properties-panel"),
     import("./modules/joins-cleanup"),
     import("./modules/lod-performance"),
-    import("./modules/view-templates"),
     import("./modules/site-topo"),
     import("./modules/detailing"),
     import("./modules/validation"),
@@ -102,7 +101,6 @@ export async function bootStrengtheningModules(): Promise<void> {
   const { getPropertiesPanelService } = propsMod;
   const { getJoinsCleanupService } = joinsMod;
   const { getLODPerformanceService } = lodMod;
-  const { getViewTemplatesService } = viewsMod;
   const { getSiteTopoService } = siteMod;
   const { getDetailingService } = detailMod;
   const { getValidationService } = validationMod;
@@ -128,7 +126,6 @@ export async function bootStrengtheningModules(): Promise<void> {
   await safeStep("strength:properties-panel", () => { txnBox.props = getPropertiesPanelService(); });
   await safeStep("strength:joins-cleanup", () => { txnBox.joins = getJoinsCleanupService(); });
   await safeStep("strength:lod-performance", () => { txnBox.lod = getLODPerformanceService(); });
-  await safeStep("strength:view-templates", () => { txnBox.views = getViewTemplatesService(); });
   await safeStep("strength:site-topo", () => { txnBox.site = getSiteTopoService(); });
   await safeStep("strength:detailing", () => { txnBox.detail = getDetailingService(); });
   await safeStep("strength:validation", () => { txnBox.validation = getValidationService(); });
@@ -140,8 +137,6 @@ export async function bootStrengtheningModules(): Promise<void> {
     const txn = getTransactionService();
     const joins = txnBox.joins ?? getJoinsCleanupService();
     const lod = txnBox.lod ?? getLODPerformanceService();
-    // NOTE: the legacy ViewTemplatesService is only instantiated by the
-    // strength:view-templates step for its legacy API.
     const site = txnBox.site ?? getSiteTopoService();
     const detail = txnBox.detail ?? getDetailingService();
     const validation = txnBox.validation ?? getValidationService();
@@ -190,7 +185,7 @@ export async function bootStrengtheningModules(): Promise<void> {
 
   console.info(
     "[Strengthening] P0–P2 enterprise modules booted:",
-    "Transaction, Properties, Joins, LOD, ViewTemplates, SiteTopo, Detailing, Validation, Worksharing, StreamingBudget, BatchPlot",
+    "Transaction, Properties, Joins, LOD, SiteTopo, Detailing, Validation, Worksharing, StreamingBudget, BatchPlot",
     bootHealth.status().failed.length
       ? `(with ${bootHealth.status().failed.length} failed step(s) — see Startup health)`
       : "clean",

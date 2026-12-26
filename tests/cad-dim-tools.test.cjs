@@ -132,14 +132,21 @@ t("the ESC test counts cancel events, not every dispatch", () => {
 });
 
 t("command-count copy matches the real registry", () => {
-  const arr = cv.slice(cv.indexOf("const CAD_COMMANDS"), cv.indexOf("];", cv.indexOf("const CAD_COMMANDS")));
+  // The array ends at a line that is exactly "];" - a bare "];" also occurs inside
+  // the rows, which cut this slice short and made the count below (and the copy
+  // floor it derives) wrong.
+  const arr = cv.slice(cv.indexOf("const CAD_COMMANDS"), cv.indexOf("\n];", cv.indexOf("const CAD_COMMANDS")));
   const n = (arr.match(/\{\s*name:\s*"/g) || []).length;
   assert.ok(n >= 182, `registry holds ${n} commands`);
-  // The copy states either the exact count or a "200+" floor (the upstream
-  // welcome page moved to a range claim as the registry keeps growing).
+  // The copy states either the exact count or the floor below it (the upstream
+  // welcome page moved to a range claim as the registry keeps growing). The
+  // floor is computed, not hardcoded: welcome-screen.test.cjs derives the same
+  // number, and a hardcoded "200+" here went stale the moment the catalog
+  // crossed 300 commands.
+  const floorN = Math.floor(n / 100) * 100;
   const exact = home.includes(`${n} keyboard-first commands`) && home.includes(`${n} COMMANDS`);
-  const floor = home.includes("200+ keyboard-first commands") && home.includes("200+ command line");
-  assert.ok(exact || floor, `home copy must state ${n} or a 200+ floor`);
+  const floor = home.includes(`${floorN}+ keyboard-first commands`) && home.includes(`${floorN}+ command line`);
+  assert.ok(exact || floor, `home copy must state ${n} or a ${floorN}+ floor`);
 });
 
 /* ── 2D-22: DIMENSION entity ↔ live record round-trip ─────────────── */

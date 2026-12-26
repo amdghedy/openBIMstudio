@@ -375,8 +375,23 @@ function writeHatch(e: Extract<DxfEntity, { type: "LWPOLYLINE" }>): string {
 
 /** Mark an entity record as paper space (group 67 = 1 inside the AcDbEntity subclass). */
 function inPaperSpace(rec: string): string {
-  if (legacyPrologue) return rec.replace(/^(0\n[^\n]+\n)/, "$167\n1\n");
-  return rec.replace(/^(0\n[^\n]+\n5\n[0-9A-F]+\n100\nAcDbEntity\n)/, "$167\n1\n");
+  // Every record in the string is marked, not just the first: an
+  // INSERT with ATTRIBs + SEQEND is three records, and an ATTRIB
+  // without group 67 reads back as model space, detached from its
+  // insert (Batch 8 Wave 2 titleblock attributes on sheets).
+  const types = "LINE|LWPOLYLINE|POLYLINE|TEXT|MTEXT|CIRCLE|ARC|INSERT"
+    + "|ATTRIB|SEQEND|HATCH|VIEWPORT|POINT|TABLE|DIMENSION|IMAGE|RAY|XLINE";
+  if (legacyPrologue) {
+    return rec.replace(
+      new RegExp(`(^|\\n)(0\\n(?:${types})\\n)`, "g"), "$1$267\n1\n",
+    );
+  }
+  return rec.replace(
+    new RegExp(
+      `(^|\\n)(0\\n(?:${types})\\n5\\n[0-9A-F]+\\n100\\nAcDbEntity\\n)`, "g",
+    ),
+    "$1$267\n1\n",
+  );
 }
 
 /** VIEWPORT entity; returns the written text plus its handle (null in the legacy form, which has none). A8: a locked viewport carries group 90 bit 16384; a clipped viewport carries group 340 pointing at its clip-boundary entity. 2D-6: a per-viewport freeze carries group 331 per frozen layer (soft-pointer handle to the LAYER object); names with no layer handle are dropped. */
@@ -583,6 +598,132 @@ function writeDimensionEntity(e: Extract<DxfEntity, { type: "DIMENSION" }>, bloc
   return s;
 }
 
+/* ── raster images ─────────────────────────────────────────────────────────── */
+
+/**
+ * One IMAGEDEF per raster file, and one reactor per IMAGE entity. A DXF image
+ * is not self-contained: the entity carries the placement and points at a
+ * definition (group 340), the definition carries the file name and the pixel
+ * size, and a reactor object ties the two together. Writing the entity alone
+ * would produce a drawing that opens with no picture and no frame.
+ */
+interface ImageDefOut {
+  handle: string;
+  file: string;
+  pixelW: number;
+  pixelH: number;
+  /** One pixel's size in drawing units, from the first entity that uses it. */
+  unitX: number;
+  unitY: number;
+}
+
+const imageDefsOut = new Map<string, ImageDefOut>();
+const imageReactors: Array<{ handle: string; defHandle: string; entityHandle: string }> = [];
+
+/** The internal frame is full-size; DXF wants one pixel's size, so divide. */
+function imageVectors(e: Extract<DxfEntity, { type: "IMAGE" }>): { u: DxfPoint; v: DxfPoint; pxW: number; pxH: number; def: ImageDefOut } {
+  const pxW = Math.max(1, Math.round(e.pixelSize?.w || 1));
+  const pxH = Math.max(1, Math.round(e.pixelSize?.h || 1));
+  const file = (e.file ?? "").trim() || "image.png";
+  let def = imageDefsOut.get(file);
+  if (!def) {
+    def = {
+      handle: nextHandle(),
+      file,
+      pixelW: pxW,
+      pixelH: pxH,
+      // One pixel's size in drawing units is the LENGTH of the axis vector.
+      // Taking a single component made a rotated placement (u.x = 0) fall back
+      // to 1, and made any other component-only value disagree with the size
+      // this app draws for the same file.
+      unitX: Math.hypot(e.u?.x ?? 1, e.u?.y ?? 0) || 1,
+      unitY: Math.hypot(e.v?.x ?? 0, e.v?.y ?? 1) || 1,
+    };
+    imageDefsOut.set(file, def);
+  }
+  // The model already stores the vectors in the file's own units: a 64-pixel
+  // image one drawing unit per pixel carries u = (1,0) and pixelSize = 64, and
+  // its world width comes from the two together. Writing them as they are is
+  // what keeps that 64 units wide; dividing here would export a one-unit image.
+  return {
+    u: { x: e.u?.x ?? pxW, y: e.u?.y ?? 0, z: 0 },
+    v: { x: e.v?.x ?? 0, y: e.v?.y ?? pxH, z: 0 },
+    pxW,
+    pxH,
+    def,
+  };
+}
+
+function writeImageEntity(e: Extract<DxfEntity, { type: "IMAGE" }>): string {
+  const { u, v, pxW, pxH, def } = imageVectors(e);
+  const entityHandle = nextHandle();
+  const reactorHandle = nextHandle();
+  imageReactors.push({ handle: reactorHandle, defHandle: def.handle, entityHandle });
+  let s = pair(0, "IMAGE") + pair(5, entityHandle) + pair(100, "AcDbEntity") + pair(8, e.layer ?? "0") + pair(100, "AcDbRasterImage");
+  s += pair(90, 0);
+  s += writePoint([10, 20, 30], e.position ?? { x: 0, y: 0, z: 0 });
+  s += writePoint([11, 21, 31], u);
+  s += writePoint([12, 22, 32], v);
+  // The entity's own pixel size, not the definition's: two references to one
+  // file can declare different sizes, and the frame comes from this pair
+  // together with u and v, so taking the shared definition here shrank the
+  // second reference to whatever the first one used.
+  s += pair(13, pxW) + pair(23, pxH);
+  s += pair(340, def.handle);
+  s += pair(70, 7);
+  // Both authored values are written as the drawing holds them: clipping can be
+  // off while a boundary is still present, and 290 decides which side of that
+  // boundary is kept.
+  const clipped = !!(e.clip && e.clip.length > 2);
+  const clipOn = e.clipOn ?? clipped;
+  const clipInside = e.clipInside ?? true;
+  s += pair(280, clipOn ? 1 : 0) + pair(281, 50) + pair(282, 50) + pair(283, 0);
+  s += pair(290, clipInside ? 1 : 0);
+  s += pair(360, reactorHandle);
+  // The clip boundary is stored in pixel coordinates, and its polygon is closed
+  // by repeating the first vertex, which is what group 91 counts.
+  if (clipped) {
+    s += pair(71, 2) + pair(91, e.clip!.length + 1);
+    // World to pixel is the inverse of the two axes, not a division by one
+    // component of each: a rotated or mirrored placement has a zero component
+    // on both u and v, and dividing by the other one put the boundary in the
+    // wrong place (or left the whole picture uncropped after a reopen).
+    const uu = u.x * u.x + u.y * u.y || 1;
+    const vv = v.x * v.x + v.y * v.y || 1;
+    for (const p of [...e.clip!, e.clip![0]]) {
+      const dx = p.x - (e.position?.x ?? 0), dy = p.y - (e.position?.y ?? 0);
+      // The reader maps a pixel coordinate p to ins + u*(p + 0.5) + v*(p + 0.5)
+      // because a pixel coordinate names a pixel centre, so the writer takes
+      // the half back. Without it every save-and-reopen moved the authored
+      // boundary half a pixel down and right.
+      s += pair(14, (dx * u.x + dy * u.y) / uu - 0.5) + pair(24, (dx * v.x + dy * v.y) / vv - 0.5);
+    }
+  } else {
+    s += pair(71, 1) + pair(91, 2);
+    s += pair(14, -0.5) + pair(24, -0.5) + pair(14, pxW + 0.5) + pair(24, pxH + 0.5);
+  }
+  return s;
+}
+
+/** The IMAGEDEF objects, their reactors and the dictionary that lists them. */
+function writeImageObjects(dictHandle: string): string {
+  if (!imageDefsOut.size) return "";
+  let s = pair(0, "DICTIONARY") + pair(5, dictHandle) + pair(100, "AcDbDictionary") + pair(281, 1);
+  for (const def of imageDefsOut.values()) s += pair(3, def.file) + pair(350, def.handle);
+  for (const def of imageDefsOut.values()) {
+    s += pair(0, "IMAGEDEF") + pair(5, def.handle) + pair(100, "AcDbRasterImageDef") + pair(90, 0);
+    s += pair(1, def.file);
+    s += pair(10, def.pixelW) + pair(20, def.pixelH);
+    s += pair(11, def.unitX) + pair(21, def.unitY);
+    s += pair(280, 1) + pair(281, 0);
+  }
+  for (const r of imageReactors) {
+    s += pair(0, "IMAGEDEF_REACTOR") + pair(5, r.handle) + pair(100, "AcDbRasterImageDefReactor");
+    s += pair(90, 2) + pair(330, r.entityHandle);
+  }
+  return s;
+}
+
 function writeEntity(e: DxfEntity, styleName: (t: Extract<DxfEntity, { type: "TEXT" }>) => string, hatchEntities = true, dimBlockByEntity?: ReadonlyMap<DxfEntity, string>): string {
   let s = "";
 
@@ -602,6 +743,8 @@ function writeEntity(e: DxfEntity, styleName: (t: Extract<DxfEntity, { type: "TE
     s += pair(51, e.endAngle);
   } else if (hatchEntities && e.type === "LWPOLYLINE" && e.hatch && !e.hatch.wipeout && e.hatch.loops.some((l) => l.length >= 3)) {
     s += writeHatch(e);
+  } else if (e.type === "IMAGE") {
+    s += writeImageEntity(e);
   } else if (e.type === "INSERT") {
     s += writeInsert(e);
   } else if (e.type === "LWPOLYLINE" && !legacyPrologue && nativeIfValid(e)) {
@@ -967,6 +1110,16 @@ export interface WriteDxfOptions {
   hatches?: "hatch" | "outline";
   /** File version written to $ACADVER (and so the DWG version after conversion). Default DWG 2010. */
   version?: DwgVersionCode;
+  /**
+   * Hand the DXF out in pieces instead of returning it as one string. A 16 MB
+   * DWG writes a 98 MB DXF; held as a single string the save needs that string
+   * plus the Blob's copy of it, and on a drawing that size the tab ran out of
+   * memory and died (#1010). With a sink, writeDxf returns "" and every piece
+   * goes to the callback, so only one piece is ever a live string.
+   */
+  sink?: (chunk: string) => void;
+  /** How much text one sink piece may hold before it leaves. Default 2 MB of characters. */
+  chunkChars?: number;
   // Every layout is written with a real LAYOUT object (A8/A19): there is no
   // longer an allLayouts option — plain DXF and the DWG conversion path write
   // the same complete structure.
@@ -1035,6 +1188,8 @@ function collectDimensions(doc: DxfDocument): CollectedDimension[] {
 }
 
 export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
+  imageDefsOut.clear();
+  imageReactors.length = 0;
   const layers =
     doc.layers.length > 0
       ? doc.layers
@@ -1091,11 +1246,26 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
   const styles = styleTable(allEntities);
 
   let s = "";
+  // Pieces leave through the sink as they are written (see WriteDxfOptions.sink).
+  const sink = opts.sink;
+  const DRAIN_CHARS = opts.chunkChars && opts.chunkChars > 0 ? opts.chunkChars : 2 * 1024 * 1024;
+  const drain = () => {
+    if (sink && s.length >= DRAIN_CHARS) {
+      sink(s);
+      s = "";
+    }
+  };
   // HEADER
   s += pair(0, "SECTION");
   s += pair(2, "HEADER");
   s += pair(9, "$ACADVER");
   s += pair(1, opts.version ?? DEFAULT_DWG_VERSION);
+  // Always record the tab the drawing was saved on, Model included. A file saved
+  // from Model used to carry no $CLAYOUT at all, so reopening fell to the
+  // sheet-density guess and could land on a sheet the user was not on - right by
+  // luck when the sheet holds more entities, wrong on a drawing where Model does.
+  s += pair(9, "$CLAYOUT");
+  s += pair(1, doc.activeLayout ?? "Model");
   s += pair(9, "$INSUNITS");
   const unitsMap: Record<string, number> = {
     unitless: 0,
@@ -1106,6 +1276,12 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
     m: 6,
   };
   s += pair(70, unitsMap[doc.units ?? "mm"] ?? 4);
+  if (doc.basePoint) {
+    // The point another drawing inserts this one at. Absent means the origin,
+    // which is what a file with no $INSBASE means.
+    s += pair(9, "$INSBASE");
+    s += pair(10, doc.basePoint.x) + pair(20, doc.basePoint.y) + pair(30, doc.basePoint.z ?? 0);
+  }
   s += pair(9, "$EXTMIN");
   s += writePoint([10, 20, 30], extents.min);
   s += pair(9, "$EXTMAX");
@@ -1113,6 +1289,22 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
   if (doc.ltscale && doc.ltscale > 0) {
     s += pair(9, "$LTSCALE");
     s += pair(40, doc.ltscale);
+  }
+  if (doc.ucs) {
+    // The drawing's own UCS travels with the file. The reader takes it back from
+    // these four variables, so without them a saved drawing reopens in the WCS
+    // and the UCS the user set is silently gone. Only written when the document
+    // carries one: a file with no UCS should not gain a world UCS record.
+    s += pair(9, "$UCSORG");
+    s += writePoint([10, 20, 30], doc.ucs.origin);
+    s += pair(9, "$UCSXDIR");
+    s += writePoint([10, 20, 30], doc.ucs.xAxis);
+    s += pair(9, "$UCSYDIR");
+    s += writePoint([10, 20, 30], doc.ucs.yAxis);
+    if (doc.ucs.name) {
+      s += pair(9, "$UCSNAME");
+      s += pair(2, doc.ucs.name);
+    }
   }
   s += pair(0, "ENDSEC");
 
@@ -1160,14 +1352,32 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
       s += pair(10, 0) + pair(20, 0) + pair(30, 0) + pair(3, x.name) + pair(1, x.path);
       s += pair(0, "ENDBLK") + pair(5, nextHandle()) + pair(100, "AcDbEntity") + pair(8, "0") + pair(100, "AcDbBlockEnd");
     }
-    for (const b of userBlocks) s += writeBlockDef(b, styles.nameFor, (opts.hatches ?? "hatch") === "hatch");
-    legacyPrologue = true; // DWG-converter block contents use the legacy entity form (see above)
+    for (const b of userBlocks) {
+      s += writeBlockDef(b, styles.nameFor, (opts.hatches ?? "hatch") === "hatch");
+      drain();
+    }
+    // The extra sheets used to be written in the legacy entity form (no handle,
+    // no AcDbEntity marker) because the DWG converter mapped their viewports
+    // while it was still in legacy-block mode. That form is not a valid DXF for
+    // anything else: a handle is required on every entity, and with one missing
+    // ezdxf refuses the whole drawing ("missing 'AcDbMText' subclass in
+    // MTEXT(#None)") while the native reader returns nothing at all - which is
+    // how a QSAVE of a 16 MB drawing produced a file that could not be reopened
+    // (#1013). The ordering the converter needs is kept: the paper blocks are
+    // still written before the anonymous *D dimension blocks. The sheets'
+    // entities are now written like every other entity, and the DWG suites pin
+    // that the sheets, their viewports and their clips still survive the
+    // conversion (tests/cad-dwg-a19, tests/cad-dwg-roundtrip).
+    legacyPrologue = false;
     extraSheets.forEach((sheet, i) => {
       const name = `*Paper_Space${i + 1}`;
       s += pair(0, "BLOCK") + pair(5, nextHandle()) + pair(100, "AcDbEntity") + pair(67, 1) + pair(8, "0");
       s += pair(100, "AcDbBlockBegin") + pair(2, name) + pair(70, 0);
       s += pair(10, 0) + pair(20, 0) + pair(30, 0) + pair(3, name) + pair(1, "");
-      for (const e of sheet.entities) s += inPaperSpace(writeEntity(e, styles.nameFor, (opts.hatches ?? "hatch") === "hatch"));
+      for (const e of sheet.entities) {
+        s += inPaperSpace(writeEntity(e, styles.nameFor, (opts.hatches ?? "hatch") === "hatch"));
+        drain();
+      }
       sheet.viewports.forEach((vp, k) => {
         // A8: the clip boundary is written before the viewport that points at it.
         const clip = vp.clip ? writeClipBoundary(vp.clip) : null;
@@ -1183,7 +1393,10 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
     // makes the converter drop the extra sheets' viewports (proven by the
     // 4-case probe in the A19 suite notes) — the paper blocks come first so
     // the converter maps them while still in legacy-block mode.
-    for (const b of dimBlocks) s += writeBlockDef(b, styles.nameFor, (opts.hatches ?? "hatch") === "hatch");
+    for (const b of dimBlocks) {
+      s += writeBlockDef(b, styles.nameFor, (opts.hatches ?? "hatch") === "hatch");
+      drain();
+    }
     // Arrowhead blocks last: conformant definitions after the legacy paper
     // blocks, for the same converter reason the dimension blocks come here.
     for (const form of arrowForms) {
@@ -1191,7 +1404,10 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
       s += pair(0, "BLOCK") + pair(5, nextHandle()) + pair(100, "AcDbEntity") + pair(8, "0");
       s += pair(100, "AcDbBlockBegin") + pair(2, name) + pair(70, 1);
       s += pair(10, 0) + pair(20, 0) + pair(30, 0) + pair(3, name) + pair(1, "");
-      for (const e of arrowBlockEntities(form)) s += writeEntity(e, styles.nameFor, (opts.hatches ?? "hatch") === "hatch");
+      for (const e of arrowBlockEntities(form)) {
+        s += writeEntity(e, styles.nameFor, (opts.hatches ?? "hatch") === "hatch");
+        drain();
+      }
       s += pair(0, "ENDBLK") + pair(5, nextHandle()) + pair(100, "AcDbEntity") + pair(8, "0") + pair(100, "AcDbBlockEnd");
     }
     s += pair(0, "ENDSEC");
@@ -1209,12 +1425,16 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
     if (e.type === "DIMENSION" && !resolvedDimByOriginal.has(e)) continue;
     const toWrite = e.type === "DIMENSION" ? (resolvedDimByOriginal.get(e) ?? e) : e;
     s += writeEntity(toWrite, styles.nameFor, hatchFlag, dimBlockByEntity);
+    drain();
   }
   // The first paper-space layout is the drawing's active sheet: its entities and
   // viewports are written with group 67 = 1, which is how DXF stores paper space.
   const sheet = doc.layouts?.[0];
   if (sheet) {
-    for (const e of sheet.entities) s += inPaperSpace(writeEntity(e, styles.nameFor, (opts.hatches ?? "hatch") === "hatch"));
+    for (const e of sheet.entities) {
+      s += inPaperSpace(writeEntity(e, styles.nameFor, (opts.hatches ?? "hatch") === "hatch"));
+      drain();
+    }
     sheet.viewports.forEach((vp, i) => {
       // A8: the clip boundary is written before the viewport that points at it.
       const clip = vp.clip ? writeClipBoundary(vp.clip) : null;
@@ -1234,11 +1454,20 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
   // its block-based sheets (see the A19 follow-up in the test suite).
   s += pair(0, "SECTION");
   s += pair(2, "OBJECTS");
+  // The image dictionary is written when an IMAGE was written anywhere: model
+  // space, a sheet, or a block body. This drawing's legend pictures live in a
+  // block, and reserving the handle from doc.entities alone left the
+  // dictionary with an empty group 5 - and a DXF with an empty handle is not a
+  // valid file: ezdxf rejects it ("Invalid handle") and the native reader
+  // gives up on the whole drawing, so a QSAVE of this drawing could not be
+  // reopened (#1013). Reserve it here, once every entity has been written.
+  const imageDictHandle = imageDefsOut.size ? nextHandle() : "";
   // Named-objects dictionary (root) + the ACAD_LAYOUT dictionary listing
   // every layout by name -> handle, exactly as ezdxf writes them.
   s += pair(0, "DICTIONARY") + pair(5, rootDictHandle) + pair(330, "0") + pair(100, "AcDbDictionary") + pair(281, 1);
   s += pair(3, "ACAD_LAYOUT") + pair(350, layoutDictHandle);
   if (stored.length) s += pair(3, "OPENBIMSTUDIO_CONSTRAINTS") + pair(350, consDictHandle);
+  if (imageDefsOut.size) s += pair(3, "ACAD_IMAGE_DICT") + pair(350, imageDictHandle);
   s += pair(0, "DICTIONARY") + pair(5, layoutDictHandle) + pair(330, rootDictHandle) + pair(100, "AcDbDictionary") + pair(281, 1);
   s += pair(3, "Model") + pair(350, modelLayoutHandle);
   layouts.forEach((l, i) => { s += pair(3, l.name) + pair(350, layoutHandles[i]); });
@@ -1269,6 +1498,7 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
       viewportHandles: i === 0 ? firstLayoutViewportHandles : undefined,
     });
   });
+  s += writeImageObjects(imageDictHandle);
   if (stored.length) {
     s += pair(0, "DICTIONARY") + pair(5, consDictHandle) + pair(330, rootDictHandle) + pair(100, "AcDbDictionary") + pair(281, 1);
     stored.forEach((_, i) => { s += pair(3, `C${i + 1}`) + pair(350, consHandles[i]); });
@@ -1282,13 +1512,53 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
   s += pair(0, "ENDSEC");
 
   s += pair(0, "EOF");
+  if (sink) {
+    if (s) sink(s);
+    return "";
+  }
   return s;
 }
 
 /** Download a DXF string as a file in the browser. */
+/** writeDxf into a callback, one piece at a time; returns the total character count. */
+export function writeDxfToSink(doc: DxfDocument, opts: WriteDxfOptions, sink: (chunk: string) => void): number {
+  let chars = 0;
+  writeDxf(doc, {
+    ...opts,
+    sink: (chunk) => {
+      chars += chunk.length;
+      sink(chunk);
+    },
+  });
+  return chars;
+}
+
+/**
+ * The DXF as a Blob built from pieces (#1010): the text is never one string,
+ * and the final Blob is a composition of the piece Blobs, not a copy of them.
+ * The DXF is ASCII, so a character is a byte and pieceBytes is the piece size.
+ */
+export function writeDxfBlob(doc: DxfDocument, opts: WriteDxfOptions = {}, pieceBytes = 8 * 1024 * 1024): Blob {
+  const parts: Blob[] = [];
+  let pending: string[] = [];
+  let pendingChars = 0;
+  const flush = () => {
+    if (!pendingChars) return;
+    parts.push(new Blob(pending, { type: "application/dxf" }));
+    pending = [];
+    pendingChars = 0;
+  };
+  writeDxfToSink(doc, opts, (chunk) => {
+    pending.push(chunk);
+    pendingChars += chunk.length;
+    if (pendingChars >= pieceBytes) flush();
+  });
+  flush();
+  return new Blob(parts, { type: "application/dxf" });
+}
+
 export function downloadDxf(doc: DxfDocument, filename = "drawing.dxf"): void {
-  const text = writeDxf(doc);
-  const blob = new Blob([text], { type: "application/dxf" });
+  const blob = writeDxfBlob(doc);
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

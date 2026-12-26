@@ -1,0 +1,31 @@
+{
+  "note": "Commands in AutoCAD's list that a browser engine cannot provide. They stay in the inventory and are counted separately in docs/autocad-parity.md, each with the reason below. Nothing is deleted from the document.",
+  "commands": {
+    "SHELL": "OS command",
+    "APPLOAD": "native app loader",
+    "ARX": "native app loader",
+    "VLISP": "native app loader",
+    "MENU": "menu file format",
+    "MENULOAD": "menu file format",
+    "MENUUNLOAD": "menu file format",
+    "TABLET": "digitizer hardware",
+    "REINIT": "digitizer hardware",
+    "INSERTOBJ": "OLE embedding",
+    "OLELINKS": "OLE embedding",
+    "OLESCALE": "OLE embedding",
+    "PASTESPEC": "OLE embedding",
+    "SYSWINDOWS": "desktop window management",
+    "TOOLBAR": "desktop window management",
+    "WHOHAS": "network file locking",
+    "MSLIDE": "desktop slide file",
+    "VSLIDE": "desktop slide file",
+    "PSIN": "PostScript interchange",
+    "PSOUT": "PostScript interchange",
+    "PSDRAG": "PostScript interchange",
+    "PSFILL": "PostScript interchange",
+    "WMFIN": "Windows metafile",
+    "WMFOPTS": "Windows metafile",
+    "WMFOUT": "Windows metafile",
+    "DXBIN": "AutoCAD binary DXB"
+  }
+}

@@ -54,7 +54,9 @@ function asWindowPanel(panel: unknown): WindowPanel {
     : "fixed";
 }
 
-/** One swing leaf: quarter-circle arc + leaf line from the hinge. */
+/** One swing leaf: quarter-circle arc + leaf line from the hinge.
+ *  The arc is the Swing subcategory, the leaf line the Panel (door)
+ *  or Sash (casement window) subcategory — Batch 4 Wave 2 tags. */
 function emitSwingLeaf(
   sink: OpeningSink,
   hingeX: number, hingeZ: number,
@@ -64,6 +66,7 @@ function emitSwingLeaf(
   endAngle: number,
   kind: OpeningLineKind,
   source: string | undefined,
+  leafSubcategory: "Panel" | "Sash" = "Panel",
 ): void {
   // Normalise the sweep to the short ±90° one: atan2 wraps at ±π, so for
   // some wall directions the raw end angle is 270° away from the start
@@ -78,12 +81,12 @@ function emitSwingLeaf(
   sink.arcs.push({
     cx: hingeX, cz: hingeZ, r: radius,
     start, end,
-    kind: "door-swing", lineKind: kind, source,
+    kind: "door-swing", lineKind: kind, source, subcategory: "Swing",
   });
   sink.push({
     x1: hingeX, z1: hingeZ,
     x2: hingeX + nx * radius, z2: hingeZ + nz * radius,
-    kind, source,
+    kind, source, subcategory: leafSubcategory,
   });
 }
 
@@ -119,11 +122,11 @@ export function emitDoorSymbol(
     const off = Math.max(0.02, t2 / 2);
     const midX = hingeX + ux * (w / 2), midZ = hingeZ + uz * (w / 2);
     const endX = hingeX + ux * w, endZ = hingeZ + uz * w;
-    sink.push({ x1: hingeX + nx * off, z1: hingeZ + nz * off, x2: midX + nx * off, z2: midZ + nz * off, kind, source });
-    sink.push({ x1: midX - nx * off, z1: midZ - nz * off, x2: endX - nx * off, z2: endZ - nz * off, kind, source });
+    sink.push({ x1: hingeX + nx * off, z1: hingeZ + nz * off, x2: midX + nx * off, z2: midZ + nz * off, kind, source, subcategory: "Panel" });
+    sink.push({ x1: midX - nx * off, z1: midZ - nz * off, x2: endX - nx * off, z2: endZ - nz * off, kind, source, subcategory: "Panel" });
     // Frame ticks at the jambs — the opening reads as a frame, not a gap.
-    sink.push({ x1: hingeX - nx * t2, z1: hingeZ - nz * t2, x2: hingeX + nx * t2, z2: hingeZ + nz * t2, kind, source });
-    sink.push({ x1: endX - nx * t2, z1: endZ - nz * t2, x2: endX + nx * t2, z2: endZ + nz * t2, kind, source });
+    sink.push({ x1: hingeX - nx * t2, z1: hingeZ - nz * t2, x2: hingeX + nx * t2, z2: hingeZ + nz * t2, kind, source, subcategory: "Frame" });
+    sink.push({ x1: endX - nx * t2, z1: endZ - nz * t2, x2: endX + nx * t2, z2: endZ + nz * t2, kind, source, subcategory: "Frame" });
     return;
   }
 
@@ -136,7 +139,7 @@ export function emitDoorSymbol(
       const off = i % 2 === 0 ? zig : -zig;
       const qx = hingeX + ux * ((i * w) / 4) + nx * off;
       const qz = hingeZ + uz * ((i * w) / 4) + nz * off;
-      sink.push({ x1: px, z1: pz, x2: qx, z2: qz, kind, source });
+      sink.push({ x1: px, z1: pz, x2: qx, z2: qz, kind, source, subcategory: "Panel" });
       px = qx; pz = qz;
     }
     return;
@@ -148,7 +151,7 @@ export function emitDoorSymbol(
     sink.push({
       x1: hingeX - ux * (w / 4), z1: hingeZ - uz * (w / 4),
       x2: hingeX + ux * ((3 * w) / 4), z2: hingeZ + uz * ((3 * w) / 4),
-      kind, source,
+      kind, source, subcategory: "Panel",
     });
     // Pocket slot: two short lines inside the wall at the hinge jamb.
     const slotOff = Math.max(0.02, t2 * 0.4);
@@ -156,7 +159,7 @@ export function emitDoorSymbol(
       sink.push({
         x1: hingeX + nx * s, z1: hingeZ + nz * s,
         x2: hingeX - ux * (w / 2) + nx * s, z2: hingeZ - uz * (w / 2) + nz * s,
-        kind, source,
+        kind, source, subcategory: "Frame",
       });
     }
     return;
@@ -189,17 +192,17 @@ export function emitWindowSymbol(
   const midX = hingeX + ux * (w / 2), midZ = hingeZ + uz * (w / 2);
 
   // Jamb lines across the wall thickness (as before).
-  sink.push({ x1: hingeX + nx * t2, z1: hingeZ + nz * t2, x2: hingeX - nx * t2, z2: hingeZ - nz * t2, kind, source });
-  sink.push({ x1: endX + nx * t2, z1: endZ + nz * t2, x2: endX - nx * t2, z2: endZ - nz * t2, kind, source });
+  sink.push({ x1: hingeX + nx * t2, z1: hingeZ + nz * t2, x2: hingeX - nx * t2, z2: hingeZ - nz * t2, kind, source, subcategory: "Frame" });
+  sink.push({ x1: endX + nx * t2, z1: endZ + nz * t2, x2: endX - nx * t2, z2: endZ - nz * t2, kind, source, subcategory: "Frame" });
 
   if (panelType === "sliding") {
     // Two half glass lines in offset tracks (3D sliding build).
     const off = Math.max(0.02, t2 / 2);
-    sink.push({ x1: hingeX + nx * off, z1: hingeZ + nz * off, x2: midX + nx * off, z2: midZ + nz * off, kind, source });
-    sink.push({ x1: midX - nx * off, z1: midZ - nz * off, x2: endX - nx * off, z2: endZ - nz * off, kind, source });
+    sink.push({ x1: hingeX + nx * off, z1: hingeZ + nz * off, x2: midX + nx * off, z2: midZ + nz * off, kind, source, subcategory: "Glass" });
+    sink.push({ x1: midX - nx * off, z1: midZ - nz * off, x2: endX - nx * off, z2: endZ - nz * off, kind, source, subcategory: "Glass" });
   } else {
     // Glass centre line down the middle of the wall thickness.
-    sink.push({ x1: hingeX, z1: hingeZ, x2: endX, z2: endZ, kind, source });
+    sink.push({ x1: hingeX, z1: hingeZ, x2: endX, z2: endZ, kind, source, subcategory: "Glass" });
   }
 
   // Centre division tick: vertical mullion ("double") or horizontal
@@ -207,13 +210,13 @@ export function emitWindowSymbol(
   // plan, so the tick is the conventional drafting mark for the division,
   // not a vertical member — drawn once when either is set.
   if (panelType === "double" || mullion) {
-    sink.push({ x1: midX + nx * t2, z1: midZ + nz * t2, x2: midX - nx * t2, z2: midZ - nz * t2, kind, source });
+    sink.push({ x1: midX + nx * t2, z1: midZ + nz * t2, x2: midX - nx * t2, z2: midZ - nz * t2, kind, source, subcategory: "Frame" });
   }
 
   if (panelType === "casement") {
     // Operable sash: leaf + quarter swing arc from the hinge jamb, as
     // Revit draws a casement in plan.
-    emitSwingLeaf(sink, hingeX, hingeZ, ux, uz, nx, nz, w, Math.atan2(uz, ux), kind, source);
+    emitSwingLeaf(sink, hingeX, hingeZ, ux, uz, nx, nz, w, Math.atan2(uz, ux), kind, source, "Sash");
   }
 }
 

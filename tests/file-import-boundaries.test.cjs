@@ -233,7 +233,10 @@ t("importer: IFCZIP size guard precedes the full read; convert path guards + pre
   // remark), so the call is now `(await getImporter()).process(settings)`.
   // The WASM call moved into the shared convertIfcBytesCore (direct and split paths):
   // preflight must precede the hand-off to it, and the core is what calls the importer.
-  assert.ok(conv.indexOf("preflightStep(bytes") >= 0 && conv.indexOf("preflightStep(bytes") < conv.indexOf("convertIfcBytesCore(bytes"));
+  // 2026-12-21: the walk moved into readStepFacts, which runs it in a worker
+  // where one exists. The contract is the same - the preflight happens, and it
+  // happens before the hand-off to the WASM core.
+  assert.ok(conv.indexOf("await readStepFacts(") >= 0 && conv.indexOf("await readStepFacts(") < conv.indexOf("convertIfcBytesCore(bytes"));
   assert.ok(src.includes("(await getImporter()).process(settings)"));
   // Split path: size guard and heap check run before the file is buffered whole.
   assert.ok(conv.indexOf("checkHeapBeforeConversion") < conv.indexOf("await file.arrayBuffer()"));

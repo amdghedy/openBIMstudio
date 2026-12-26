@@ -231,7 +231,7 @@ const panel = fs.readFileSync("src/features/schedules-panel.ts", "utf8");
 
 t("generator evaluates formulas before sorting (formula sort keys work)", () => {
   const run = gen.slice(gen.indexOf("export async function runSchedule"));
-  const evalAt = run.indexOf("evaluateFormulas(all, compiled)");
+  const evalAt = run.indexOf("evaluateFormulas(def, all, compiled)");
   const sortAt = run.indexOf("sortScheduleRows(all, sortKeys)");
   assert.ok(evalAt >= 0 && sortAt >= 0, "both calls present in runSchedule");
   assert.ok(evalAt < sortAt, "evaluateFormulas must precede sortScheduleRows");

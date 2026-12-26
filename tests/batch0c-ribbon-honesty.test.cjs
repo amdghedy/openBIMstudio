@@ -46,11 +46,20 @@ ok("New Sheet buttons use createNewSheet", count(ribbon, 'b("new-sheet", "New Sh
 ok("no \"Sheets panel open\" fake-creation toast", !ribbon.includes("Sheets panel open — create"));
 
 // 5-8. Honest warnings, nothing created/armed.
-ok("Legends warns and does not open Schedules",
-  around('"Legends", safe').includes("Legend views are not available yet") &&
+ok("Legends creates-and-opens a legend view (Batch 3), does not open Schedules",
+  around('"Legends", safe', 900).includes("createLegendView") &&
+  around('"Legends", safe', 900).includes("openViewInPanel") &&
+  !ribbon.includes("Legend views are not available yet") &&
   !around('"Legends", safe').includes("toggleSchedules"));
-ok("Dependent warns, no hard-coded primary-view-1",
-  around('"Dependent", safe').includes("Dependent views are not available yet") &&
+ok("Callout arms the detail-callout tool beside Section Line",
+  around('"Callout", safe', 700).includes('setTool("detail-callout")'));
+// Dependent is real since Batch 2 Wave 3: it creates a dependent of the
+// active stored view, and warns honestly (creating nothing) when no view
+// is active. Still no hard-coded primary-view-1.
+ok("Dependent creates a real dependent of the active view, warns when none",
+  around('"Dependent", safe', 1200).includes("createDependentView(activeId)") &&
+  around('"Dependent", safe', 1200).includes("Select a view first") &&
+  !ribbon.includes("Dependent views are not available yet") &&
   !ribbon.includes("primary-view-1"));
 // The matchline row is real now (a saved record with A/B labels drawn on the
 // plan and every sheet), so the ribbon button places one through the workflow

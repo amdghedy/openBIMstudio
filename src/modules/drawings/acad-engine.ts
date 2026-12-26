@@ -42,6 +42,7 @@ import { aciToRgb } from "./aci";
 import type { MlineStyle } from "./acad-extra-entities";
 import { convertHelix, convertMesh, convertPolyface, convertPolygonMesh, convertSolidWire } from "./acad-solid-entities";
 import { attachNative } from "./native-curves";
+import { clipBoundaryLoop } from "./dxf-image";
 import { bindDocumentBlocks } from "./block-refs";
 
 type Any = Record<string, any>;
@@ -698,6 +699,17 @@ export function commonOf(e: Any, inh?: BlockInherit): CommonOut {
   return out;
 }
 
+/** True when a clip loop is just the image's own frame, within a pixel. */
+function isFrameLoop(loop: DxfPoint[], ins: DxfPoint, u: DxfPoint, v: DxfPoint, pxW: number, pxH: number): boolean {
+  const corner = (a: number, b: number): DxfPoint => ({
+    x: ins.x + u.x * a + v.x * b,
+    y: ins.y + u.y * a + v.y * b,
+    z: ins.z ?? 0,
+  });
+  const want = [corner(-0.5, -0.5), corner(pxW - 0.5, -0.5), corner(pxW - 0.5, pxH - 0.5), corner(-0.5, pxH - 0.5)];
+  return loop.every((q, i) => Math.abs(q.x - want[i].x) < 1e-6 && Math.abs(q.y - want[i].y) < 1e-6);
+}
+
 function textAlign(h: number, v: number, alignPoint?: DxfPoint) {
   const align = h === 1 || h === 4 ? "center" : h === 2 ? "right" : "left";
   const vertical = h === 4 ? "middle" : v === 1 ? "bottom" : v === 2 ? "middle" : v === 3 ? "top" : "baseline";
@@ -868,6 +880,24 @@ function convertEntity(e: Any, cx: Ctx, depth: number, insertLayer: string | nul
       }
       const worldW = Number(e.width ?? 0) > 0 && Math.hypot(u.x, u.y) === 0 ? Number(e.width) : Math.hypot(u.x, u.y) * pxW;
       const worldH = Number(e.height ?? 0) > 0 && Math.hypot(v.x, v.y) === 0 ? Number(e.height) : Math.hypot(v.x, v.y) * pxH;
+      // The clip travels with the reference on the DWG path too: the engine
+      // sends the boundary in pixel coordinates, whether clipping is on and
+      // which side of the boundary survives. Converting it here with the same
+      // rule the DXF reader uses keeps one meaning for both formats.
+      const clipPts: number[][] = Array.isArray(e.clip)
+        ? e.clip.filter((q: unknown) => Array.isArray(q) && q.length >= 2).map((q: number[]) => [Number(q[0]), Number(q[1])])
+        : [];
+      const clipOn = e.clipOn !== false;
+      const clipInside = e.clipInside !== false;
+      const clipType = Number(e.clipType ?? 1);
+      const clipLoop = clipPts.length
+        ? clipBoundaryLoop(pos, u, v, pxW, pxH, clipType, clipPts.map((q) => q[0]), clipPts.map((q) => q[1]))
+        : null;
+      // A boundary that is just the frame is not a crop: attaching it would
+      // make every DWG image look clipped and hide the picture behind a clip
+      // the user never authored.
+      const frameOnly = clipLoop != null && clipLoop.length === 4 && isFrameLoop(clipLoop, pos, u, v, pxW, pxH);
+      const carryClip = clipLoop != null && clipLoop.length > 2 && (clipOn || !frameOnly);
       const img: DxfEntity = {
         ...c,
         type: "IMAGE",
@@ -878,6 +908,7 @@ function convertEntity(e: Any, cx: Ctx, depth: number, insertLayer: string | nul
         worldW,
         worldH,
         ...(typeof e.file === "string" && e.file ? { file: e.file } : {}),
+        ...(carryClip ? { clip: clipLoop!, clipOn, clipInside } : {}),
       };
       return [img];
     }
@@ -1278,6 +1309,45 @@ export function describeFlattenedCounts(flattened: Record<string, number> | unde
     .join(", ");
 }
 
+/** Display entities a document is allowed to expand to before its block
+ * references are kept instead. At roughly 0.5 KB per display entity this is
+ * about 125 MB of heap, which a tab survives; the ceiling plan that kills the
+ * tab expands to 2.57M, ten times past it. */
+export const BLOCK_EXPANSION_LIMIT = 250_000;
+
+/**
+ * What expanding every reference would cost, in display entities: the entities
+ * themselves, plus for each INSERT its block's entity count times the number of
+ * instances. A block that itself holds references counts as
+ * one entity per instance here, so the estimate undercounts nesting and
+ * overcounts nothing else; it is a size signal, not an exact count.
+ */
+export function estimateExpandedEntities(all: Any[], blocks: Map<string, { entities: Any[] }>, owned?: Set<string>): number {
+  // A block's own cost includes the references it holds, so a ceiling plan whose
+  // device blocks are built from smaller blocks is not undercounted.
+  const cost = new Map<string, number>();
+  const costOf = (name: string, depth: number): number => {
+    const cached = cost.get(name);
+    if (cached !== undefined) return cached;
+    const blk = blocks.get(name);
+    if (!blk || depth >= 8) return 1;
+    cost.set(name, 1); // cycle guard: a block that references itself counts once
+    let total = 0;
+    for (const e of blk.entities) total += e?.type === "INSERT" ? costOf(String(e.block ?? ""), depth + 1) : 1;
+    total = Math.max(1, total);
+    cost.set(name, total);
+    return total;
+  };
+  let total = 0;
+  for (const e of all) {
+    // An entity that lives inside a block is counted through that block, not
+    // again on its own.
+    if (owned?.has(String(e?.handle ?? ""))) continue;
+    total += e?.type === "INSERT" ? costOf(String(e.block ?? ""), 0) : 1;
+  }
+  return total;
+}
+
 export function mapDocument(raw: Any, format: "dwg" | "dxf", opts: { nativeBlocks?: boolean } = {}): DxfDocument {
   const cx: Ctx = {
     byHandle: new Map(),
@@ -1338,6 +1408,8 @@ export function mapDocument(raw: Any, format: "dwg" | "dxf", opts: { nativeBlock
     if (bh) (cx.blockNameByHandle ??= new Map()).set(bh, name);
   }
 
+  let expansion: { estimate: number; limit: number; kept: boolean } | null = null;
+
   // Model space: prefer the *Model_Space block, else unclaimed entities.
   const claimed = new Set<string>();
   for (const [name, blk] of cx.blocks) {
@@ -1360,6 +1432,16 @@ export function mapDocument(raw: Any, format: "dwg" | "dxf", opts: { nativeBlock
 
   // Paper space layouts: flagged entities, or the paper-space blocks.
   const layouts: DxfLayout[] = [];
+  // The drawing's own sheet names (LAYOUT objects), keyed by the paper-space
+  // block record each one owns. Without this a sheet the drawing calls
+  // "SHEET-A" reopens as "Paper Space 0", because the block record it lives in
+  // is only *Paper_Space0.
+  const layoutNameByBlock = new Map<string, string>();
+  for (const l of (raw.layouts ?? []) as Any[]) {
+    const block = String(l?.blockRecord ?? "").trim().toUpperCase();
+    const name = String(l?.name ?? "").trim();
+    if (block && name) layoutNameByBlock.set(block, name);
+  }
   const paperNames = [...layoutBlockNames]
     .filter((n) => /paper/i.test(n))
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
@@ -1381,6 +1463,12 @@ export function mapDocument(raw: Any, format: "dwg" | "dxf", opts: { nativeBlock
         viewCenter: pt(e.viewCenter),
         viewHeight: Number(e.viewHeight ?? 0),
         twist: Number(e.twist ?? 0) * DEG || undefined,
+        // Layers frozen through this viewport only (AutoCAD VPLAYER). The
+        // engine resolves the handles to names; the viewer hides them here
+        // rather than freezing the layer for the whole drawing.
+        ...(Array.isArray(e.frozenLayers) && e.frozenLayers.length
+          ? { frozenLayers: (e.frozenLayers as Any[]).map(String) }
+          : {}),
       }));
   if (paperFlagged.length) {
     layouts.push({
@@ -1394,12 +1482,29 @@ export function mapDocument(raw: Any, format: "dwg" | "dxf", opts: { nativeBlock
     const entities = ((br?.entityHandles ?? []) as string[])
       .map((h) => cx.byHandle.get(h))
       .filter(Boolean) as Any[];
-    if (!entities.length) continue;
+    // An empty sheet is still a sheet: a layout the drawing names through a
+    // LAYOUT object is kept even with nothing in it, or a DWG saved with a
+    // blank sheet opens with fewer tabs than the file has. An orphan paper
+    // block that no LAYOUT object names is still skipped, so an unused block
+    // does not invent a tab.
+    const named = layoutNameByBlock.get(n.toUpperCase());
+    if (!entities.length && !named) continue;
     layouts.push({
-      name: n.replace(/^\*/i, "").replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (m) => m.toUpperCase()),
+      name: named ?? n.replace(/^\*/i, "").replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (m) => m.toUpperCase()),
       entities: convertList(entities.filter((e) => e.type !== "VIEWPORT"), cx),
       viewports: viewportsOf(entities),
     });
+  }
+
+  // Keep references when expansion would cost more display entities than a tab
+  // can hold, unless the caller asked for one behaviour explicitly.
+  if (opts.nativeBlocks === undefined) {
+    // Measured over every entity the file holds, not just model space: a sheet
+    // drawing can put its references in a paper-space block, and the cost lands
+    // on the tab whichever sheet they are on.
+    const estimate = estimateExpandedEntities(all, cx.blocks, claimed);
+    if (estimate > BLOCK_EXPANSION_LIMIT) cx.native = true;
+    expansion = { estimate, limit: BLOCK_EXPANSION_LIMIT, kept: cx.native === true };
   }
 
   const entities = convertList(model, cx);
@@ -1409,6 +1514,7 @@ export function mapDocument(raw: Any, format: "dwg" | "dxf", opts: { nativeBlock
     entities,
     sourceFormat: format === "dwg" ? "dwg" : "dxf",
   };
+  if (expansion) doc.blockExpansion = expansion;
   if (cx.native) {
     // Definitions once, in the block table: every named block plus anonymous ones that a reference uses.
     // (Done after layouts + model space so every referenced anonymous block is known.)

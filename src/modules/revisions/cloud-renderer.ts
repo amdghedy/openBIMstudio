@@ -5,7 +5,7 @@
  * composed of scalloped bezier or circular arcs along each boundary segment.
  */
 
-import type { RevisionCloudDef } from "./model";
+import type { DeltaCorner, RevisionCloudDef } from "./model";
 
 
 /**
@@ -143,31 +143,122 @@ export interface RevisionDeltaTag {
 
 /**
  * Delta tag geometry for a cloud: the revision triangle sits just
- * outside the cloud's top-right (north-east) corner, the conventional
- * spot, sized `size` drawing units wide. Callers convert their paper
- * size to drawing units, so the tag is the same size on paper at any
- * view scale. Returns null for a degenerate polygon.
+ * outside one corner of the cloud's bounding box (Batch 5 Wave 4 —
+ * the corner is editable per cloud; "ne", top-right, is the
+ * conventional default every older cloud drew at), sized `size`
+ * drawing units wide. Callers convert their paper size to drawing
+ * units, so the tag is the same size on paper at any view scale.
+ *
+ * `yDown` states the frame's axis convention: view-frame clouds
+ * are z-up (north = max y); sheet-bound clouds are sheet
+ * millimetres, y down from the top edge (north = min y), and the
+ * triangle apex points up the sheet. `offset` nudges the tag in
+ * drawing units. Returns null for a degenerate polygon.
  */
 export function revisionDeltaTag(
   points: [number, number][],
   size: number,
+  corner: DeltaCorner = "ne",
+  offset?: [number, number] | null,
+  yDown = false,
 ): RevisionDeltaTag | null {
   if (!points || points.length < 3 || !(size > 0)) return null;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
+  let minX = Infinity, maxX = -Infinity;
+  let minY = Infinity, maxY = -Infinity;
   for (const [x, y] of points) {
     if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    if (x < minX) minX = x;
     if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
     if (y > maxY) maxY = y;
   }
-  if (!Number.isFinite(maxX) || !Number.isFinite(maxY)) return null;
-  const center: [number, number] = [maxX + size * 0.75, maxY + size * 0.75];
+  if (!Number.isFinite(minX) || !Number.isFinite(minY)) return null;
+  const east = corner === "ne" || corner === "se";
+  const north = corner === "ne" || corner === "nw";
+  // North edge in frame coordinates, and the outward sign from it.
+  const northY = yDown ? minY : maxY;
+  const southY = yDown ? maxY : minY;
+  const outY = yDown ? -1 : 1; // toward north, in frame units
+  const cx = (east ? maxX : minX) + (east ? 1 : -1) * size * 0.75
+    + (offset?.[0] ?? 0);
+  const cy = (north ? northY : southY)
+    + (north ? outY : -outY) * size * 0.75
+    + (offset?.[1] ?? 0);
+  const center: [number, number] = [cx, cy];
   return {
     center,
     triangle: [
-      [center[0], center[1] + size * 0.5],
-      [center[0] - size * 0.5, center[1] - size * 0.5],
-      [center[0] + size * 0.5, center[1] - size * 0.5],
+      // Apex toward north in the frame's own axis convention.
+      [center[0], center[1] + outY * size * 0.5],
+      [center[0] - size * 0.5, center[1] - outY * size * 0.5],
+      [center[0] + size * 0.5, center[1] - outY * size * 0.5],
     ],
   };
+}
+
+/** One sheet-bound cloud resolved to sheet-millimetre ink. */
+export interface SheetCloudInk {
+  id: string;
+  /** Scalloped outline, sheet mm (x right, y down). */
+  polyline: Array<[number, number]>;
+  /** Delta triangle vertices, sheet mm. */
+  triangle: Array<[number, number]>;
+  center: [number, number];
+  sequence: number;
+  /**
+   * Short delta label (Batch 6 Wave 3): "A" for Rev A, "P01" for a
+   * custom-prefix label — what the triangle actually prints. The
+   * sequence number alone named the wrong revision under any scheme
+   * but numeric-from-1.
+   */
+  label: string;
+}
+
+/** What a caller knows about a cloud's revision: order + delta label. */
+export type RevisionDeltaInfo =
+  | number
+  | string
+  | { sequence?: number; label?: string };
+
+/**
+ * Sheet-bound clouds (Batch 5 Wave 4) as one draw list, so the
+ * live sheet panel, the SVG composer and the sheet PDF paint the
+ * same cloud in the same place: scallops at 2.5 mm paper radius,
+ * delta tag 7 mm at the cloud's corner (sheet axis: y down).
+ * Clouds whose revision is unknown are skipped — a delta with no
+ * revision to name would be wrong data on an issued sheet.
+ */
+export function sheetCloudDrawList(
+  clouds: readonly RevisionCloudDef[],
+  revisionById: ReadonlyMap<string, RevisionDeltaInfo>,
+): SheetCloudInk[] {
+  const out: SheetCloudInk[] = [];
+  for (const cloud of clouds) {
+    const info = revisionById.get(cloud.revisionId);
+    if (info === undefined || info === null) continue;
+    const sequence = typeof info === "number"
+      ? info
+      : typeof info === "object" && typeof info.sequence === "number"
+        ? info.sequence : 0;
+    const label = typeof info === "string"
+      ? info
+      : typeof info === "object" && info.label
+        ? info.label : String(sequence);
+    if (!label) continue;
+    const polyline = cloudPolygonToPolyline(cloud.points, 2.5);
+    if (polyline.length < 3) continue;
+    const tag = revisionDeltaTag(
+      cloud.points, 7, cloud.deltaCorner ?? "ne", cloud.deltaOffset ?? null, true,
+    );
+    if (!tag) continue;
+    out.push({
+      id: cloud.id,
+      polyline,
+      triangle: tag.triangle,
+      center: tag.center,
+      sequence,
+      label,
+    });
+  }
+  return out;
 }

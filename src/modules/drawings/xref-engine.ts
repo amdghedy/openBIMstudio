@@ -26,6 +26,8 @@ export interface XrefRef {
   rotation: number;
   /** Entity-level clip polygon in host coordinates (entities whose box misses it are hidden). */
   clip?: DxfPoint[];
+  /** XCLIP OFF keeps the boundary but draws the reference whole. Absent means on. */
+  clipOn?: boolean;
   hiddenLayers: string[];
   /** Nested references this reference itself attaches (not overlays), by id of this store. */
   nested: string[];
@@ -89,7 +91,35 @@ export class XrefStore {
   clear(): void { this.refs.clear(); this.docs.clear(); }
   docOf(id: string): DxfDocument | undefined { return this.docs.get(id); }
   list(): XrefRef[] { return [...this.refs.values()]; }
-  byName(name: string): XrefRef | undefined { return this.list().find((r) => r.name.toLowerCase() === name.toLowerCase()); }
+  /**
+   * Find a reference by the name the user typed. A reference is named without its extension ("xclip-ref"),
+   * but people paste the file name they attached ("xclip-ref.dxf"), so the extension is ignored on lookup.
+   */
+  byName(name: string): XrefRef | undefined {
+    const want = name.trim().replace(/\.(dwg|dxf)$/i, "").toLowerCase();
+    return this.list().find((r) => r.name.toLowerCase() === want) ?? this.list().find((r) => r.name.toLowerCase() === name.trim().toLowerCase());
+  }
+
+  /**
+   * XCLIP: set or remove a reference's boundary polygon (host coordinates).
+   * The composer honours it on the next refreshXrefs(), so the caller does not
+   * have to rebuild anything itself. Returns false when there is no such ref.
+   */
+  setClip(id: string, clip: DxfPoint[] | null): boolean {
+    const r = this.refs.get(id);
+    if (!r) return false;
+    if (clip && clip.length >= 3) { r.clip = clip; r.clipOn = true; }
+    else { delete r.clip; delete r.clipOn; }
+    return true;
+  }
+
+  /** XCLIP ON/OFF: keep the boundary, switch whether it clips. */
+  setClipOn(id: string, on: boolean): boolean {
+    const r = this.refs.get(id);
+    if (!r) return false;
+    r.clipOn = on;
+    return true;
+  }
 
   private uniqueName(want: string): string {
     let n = want, k = 1;
@@ -220,6 +250,153 @@ const boxHitsPoly = (b: { minX: number; minY: number; maxX: number; maxY: number
   return false;
 };
 
+/* ── clip geometry ── */
+const signedArea = (poly: DxfPoint[]): number => {
+  let a = 0;
+  for (let i = 0; i < poly.length; i++) { const p = poly[i]!, q = poly[(i + 1) % poly.length]!; a += p.x * q.y - q.x * p.y; }
+  return a / 2;
+};
+
+/**
+ * The part of segment a to b that lies inside a convex polygon, as a parameter range in 0..1, or null when
+ * none of it does. Cyrus-Beck: shrink the interval against the inward half-plane of every polygon edge.
+ */
+function clipSegmentRange(a: DxfPoint, b: DxfPoint, poly: DxfPoint[], ccw: boolean): [number, number] | null {
+  let t0 = 0, t1 = 1;
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i]!, q = poly[(i + 1) % poly.length]!;
+    // Inward normal: for a counter-clockwise polygon the inside is to the left of p->q.
+    const nx = ccw ? -(q.y - p.y) : q.y - p.y;
+    const ny = ccw ? q.x - p.x : -(q.x - p.x);
+    const d0 = nx * (a.x - p.x) + ny * (a.y - p.y);
+    const d1 = nx * (b.x - p.x) + ny * (b.y - p.y);
+    if (d0 < 0 && d1 < 0) return null;
+    if (d0 >= 0 && d1 >= 0) continue;
+    const t = d0 / (d0 - d1);
+    if (d0 < 0) { if (t > t0) t0 = t; } else if (t < t1) t1 = t;
+    if (t0 > t1) return null;
+  }
+  return [t0, t1];
+}
+
+const lerpPt = (a: DxfPoint, b: DxfPoint, t: number): DxfPoint => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z });
+
+/**
+ * Clip one entity to a reference's boundary. XCLIP cuts geometry AT the boundary; it does not merely hide
+ * whole entities whose box misses it - that made a grid of full-length lines draw as a cross-hatch band
+ * instead of a clipped rectangle, because every line's box touches the boundary.
+ *
+ * Lines and polyline segments are cut at the boundary, and a polyline is split into the runs that survive.
+ * Arcs and circles are cut into the arcs that survive the boundary. Text is whole-or-hidden, the way AutoCAD
+ * draws it. Anything else whose box misses the polygon is dropped, and a kind whose box overlaps it is drawn
+ * whole - block references whose contents cross the boundary are a known gap and are not trimmed yet.
+ */
+const TAU = Math.PI * 2;
+const norm2pi = (a: number): number => { let r = a % TAU; if (r < 0) r += TAU; return r; };
+
+/** Intersect two arcs given as a start angle and a span (radians, counter-clockwise). */
+function intersectSpans(a0: number, as: number, b0: number, bs: number): Array<[number, number]> {
+  if (as >= TAU - 1e-12) return [[b0, bs]];
+  if (bs >= TAU - 1e-12) return [[a0, as]];
+  const out: Array<[number, number]> = [];
+  let bStart = b0;
+  while (bStart < a0) bStart += TAU;
+  while (bStart >= a0 + TAU) bStart -= TAU;
+  for (const shift of [-TAU, 0, TAU]) {
+    const st = bStart + shift;
+    const lo = Math.max(a0, st), hi = Math.min(a0 + as, st + bs);
+    if (hi > lo + 1e-12) out.push([lo, hi - lo]); // (start, span), the same shape ranges uses
+  }
+  return out;
+}
+
+/**
+ * The angle ranges of an arc (start angle a0, span) that lie inside a convex polygon. Each edge keeps the
+ * angles whose point is on its inward side, which on a circle is one contiguous range, so the answer is the
+ * arc intersected with each of those in turn.
+ */
+function clipArcRanges(center: DxfPoint, radius: number, a0: number, span: number, poly: DxfPoint[], ccw: boolean): Array<[number, number]> {
+  if (!(radius > 0)) return [];
+  let ranges: Array<[number, number]> = [[a0, span]];
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i]!, q = poly[(i + 1) % poly.length]!;
+    const nx = ccw ? -(q.y - p.y) : q.y - p.y;
+    const ny = ccw ? q.x - p.x : -(q.x - p.x);
+    const len = Math.hypot(nx, ny);
+    if (!len) continue;
+    const ux = nx / len, uy = ny / len;
+    const dist = ux * (center.x - p.x) + uy * (center.y - p.y); // inward-positive distance to the edge line
+    const k = -dist / radius;
+    if (k >= 1) return [];        // every angle fails this edge: the circle lies wholly outside it
+    if (k <= -1) continue;        // every angle passes: the circle lies wholly inside this edge
+    const phi = Math.atan2(uy, ux);
+    const half = Math.acos(Math.max(-1, Math.min(1, k)));
+    const edge: [number, number] = [norm2pi(phi - half), 2 * half];
+    const next: Array<[number, number]> = [];
+    for (const [s0, sp] of ranges) next.push(...intersectSpans(s0, sp, edge[0], edge[1]));
+    if (!next.length) return [];
+    ranges = next;
+  }
+  return ranges;
+}
+
+const deg = (rad: number): number => (rad * 180) / Math.PI;
+
+export function clipEntityToPoly(e: DxfEntity, poly: DxfPoint[]): DxfEntity[] {
+  if (!boxHitsPoly(entityBBox(e), poly)) return [];
+  const area = signedArea(poly);
+  if (!area) return [];
+  const ccw = area > 0;
+  if (e.type === "LINE") {
+    const r = clipSegmentRange(e.start, e.end, poly, ccw);
+    if (!r) return [];
+    const [t0, t1] = r;
+    if (t0 <= 0 && t1 >= 1) return [e];
+    return [{ ...e, start: lerpPt(e.start, e.end, t0), end: lerpPt(e.start, e.end, t1) }];
+  }
+  if (e.type === "CIRCLE" || e.type === "ARC") {
+    const isCircle = e.type === "CIRCLE";
+    const a0 = isCircle ? 0 : norm2pi((e.startAngle * Math.PI) / 180);
+    const span = isCircle ? TAU : (norm2pi((e.endAngle * Math.PI) / 180 - a0) || TAU);
+    const ranges = clipArcRanges(e.center, e.radius, a0, span, poly, ccw);
+    if (!ranges.length) return [];
+    if (ranges.length === 1 && ranges[0]![1] >= span - 1e-9) return [e];
+    return ranges.map(([s0, sp]) => ({ ...e, type: "ARC", startAngle: deg(norm2pi(s0)), endAngle: deg(norm2pi(s0 + sp)) }) as DxfEntity);
+  }
+  if (e.type === "LWPOLYLINE") {
+    const pts = e.points, n = pts.length;
+    if (n < 2) return [e];
+    const segs = e.closed ? n : n - 1;
+    const pieces: DxfEntity[] = [];
+    let run: DxfPoint[] = [];
+    let runBulges: number[] = [];
+    let trimmed = false;
+    const flush = (): void => {
+      if (run.length >= 2) pieces.push({ ...e, points: run, closed: false, bulges: runBulges.some((b) => b !== 0) ? runBulges : undefined });
+      run = []; runBulges = [];
+    };
+    for (let i = 0; i < segs; i++) {
+      const a = pts[i]!, b = pts[(i + 1) % n]!;
+      const bulge = e.bulges?.[i] ?? 0;
+      const r = clipSegmentRange(a, b, poly, ccw);
+      if (!r) { trimmed = true; flush(); continue; }
+      const [t0, t1] = r;
+      if (t0 > 0 || t1 < 1) trimmed = true;
+      const p0 = t0 <= 0 ? a : lerpPt(a, b, t0);
+      const p1 = t1 >= 1 ? b : lerpPt(a, b, t1);
+      if (!run.length) run = [p0];
+      else if (t0 > 0) { flush(); run = [p0]; }
+      run.push(p1);
+      // A bulge survives only where the whole segment survives; a cut arc would need re-fitting.
+      runBulges.push(t0 <= 0 && t1 >= 1 ? bulge : 0);
+    }
+    if (!trimmed) return [e];
+    flush();
+    return pieces;
+  }
+  return [e];
+}
+
 export interface ComposedXref { ref: XrefRef; entities: DxfEntity[]; hidden: number; clipped: number }
 
 /**
@@ -246,7 +423,14 @@ export function composeXrefs(store: XrefStore, host: Pick<DxfDocument, "units">)
     for (const e of flat) {
       if (hiddenSet.has(e.layer.toLowerCase())) { hidden++; continue; }
       const t = xf(e);
-      if (ref.clip && ref.clip.length >= 3 && !boxHitsPoly(entityBBox(t), ref.clip)) { clipped++; continue; }
+      if (ref.clip && ref.clip.length >= 3 && ref.clipOn !== false) {
+        const pieces = clipEntityToPoly(t, ref.clip);
+        if (!pieces.length) { clipped++; continue; }
+        if (pieces.length === 1 && pieces[0] === t) { ents.push({ ...t, layer: `${ref.name}|${e.layer}` }); continue; }
+        clipped++;
+        for (const pc of pieces) ents.push({ ...pc, layer: `${ref.name}|${e.layer}` });
+        continue;
+      }
       ents.push({ ...t, layer: `${ref.name}|${e.layer}` });
     }
     out.push({ ref, entities: ents, hidden, clipped });

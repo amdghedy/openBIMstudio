@@ -1,0 +1,38 @@
+import { chromium } from "playwright";
+const [url, tag] = process.argv.slice(2);
+const T = () => new Date().toISOString().slice(11, 19);
+const log = (...a) => console.log(`${T()} ` + a.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" "));
+const b = await chromium.launch({ args: ["--use-gl=swiftshader"] });
+const ctx = await b.newContext({ viewport: { width: 1200, height: 800 } });
+const p = await ctx.newPage();
+await p.goto(url, { waitUntil: "domcontentloaded", timeout: 60000 });
+await p.waitForFunction(() => document.documentElement.getAttribute("data-obs-home") === "ready", null, { timeout: 60000 });
+await p.locator("#obs-hero-3d").click({ timeout: 30000 });
+await p.waitForTimeout(3000);
+await p.getByRole("button", { name: "Architecture", exact: true }).first().click({ timeout: 15000 });
+await p.waitForTimeout(700);
+await p.getByRole("button", { name: /^Wall$/ }).first().click({ timeout: 8000 });
+await p.waitForTimeout(700);
+const box = await p.locator("canvas").first().boundingBox();
+const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+const A = [cx - 140, cy + 50], C = [cx + 110, cy + 50], B = [cx + 110, cy - 140];
+for (const [x, y] of [A, C, B]) { await p.mouse.click(x, y); await p.waitForTimeout(450); }
+await p.keyboard.press("Enter"); await p.waitForTimeout(1000);
+await p.keyboard.press("Escape"); await p.waitForTimeout(700);
+await p.mouse.click(cx - 60, cy + 50); await p.waitForTimeout(1000);
+await p.getByRole("button", { name: /Properties/ }).first().click({ timeout: 8000 }).catch(() => log("props click failed"));
+await p.waitForTimeout(1200);
+// plan view
+const topBtn = p.locator("text=TOP").first();
+log("top count", await p.locator("text=TOP").count());
+await topBtn.click({ timeout: 8000 }).catch((e) => log("top click failed", String(e).slice(0, 80)));
+await p.waitForTimeout(1500);
+await p.screenshot({ path: `/downloads/jz2-${tag}-top.png` });
+const zoomBtn = p.getByRole("button", { name: /^Zoom$/ }).first();
+log("zoom btn", await zoomBtn.count());
+await zoomBtn.click({ timeout: 8000 }).catch((e) => log("zoom click failed", String(e).slice(0, 80)));
+await p.waitForTimeout(1200);
+const lines = (await p.evaluate(() => document.body.innerText || "")).split("\n").map((s) => s.trim()).filter((l) => /zoom|window|extent|scale|factor|1:|fit/i.test(l));
+log("ZOOMUI", JSON.stringify(lines.slice(0, 25)));
+await p.screenshot({ path: `/downloads/jz2-${tag}-zoomui.png` });
+await b.close();

@@ -11,6 +11,8 @@
  */
 
 import { getPattern } from "../detail-patterns/hatch-patterns";
+import { generateFillPatternGeometry } from "../fill-patterns/types";
+import { fillPatternsStore } from "../fill-patterns/store";
 import {
   clipLinesToPolygon, polygonBBox, pointInPolygon,
   translatePolygon, type PolyPt, type Segment2D,
@@ -21,7 +23,15 @@ export interface Region2D {
   id: string;
   viewId: string;
   type: "filled" | "masking" | "plan-region";
-  /** Closed polygon boundary [x, y] in the view's world units (plan: x = world X, y = -world Z). */
+  /**
+   * Closed polygon boundary [x, z] in plan world metres — the same frame
+   * every SceneEntity uses. (Batch 2 Wave 2: the contract used to say
+   * y = -world Z, but the only writer, the plan workspace, always stored
+   * [x, z]; the cut-plane test was the one reader that believed the doc,
+   * so it tested the mirror image of the drawn outline. The stored data
+   * was right and the doc was wrong, so the convention is now [x, z] and
+   * existing records need no coordinate conversion.)
+   */
   boundary: Array<[number, number]>;
   /** For filled regions: hatch pattern ID (from hatch-patterns.ts). */
   pattern?: string;
@@ -46,6 +56,13 @@ export interface Region2D {
    * the rest of the view keeps the view's own cut plane.
    */
   cutPlane?: number;
+  /**
+   * Set when this record arrived under a legacy `plan:<levelName>` key
+   * that no level in the open project resolves to. The record is kept
+   * (lossless: it serializes back out untouched and migration retries on
+   * the next load/render) but draws nowhere until its level exists.
+   */
+  legacyUnresolved?: boolean;
   createdAt: number;
 }
 
@@ -191,6 +208,47 @@ export function regionsToEntities(viewId: string, unitPerMm = 1): RegionEntity[]
     } else {
       const pat = getPattern(r.pattern ?? "ANSI31");
       if (r.background) entity.fillColor = r.background;
+      if (!pat && r.pattern) {
+        // Unified registry (Wave 3): tile and user fill patterns fill
+        // regions too, not only the detail library. Drafting patterns
+        // are paper-true via unitPerMm; patternScale/rotation apply
+        // about the region centroid.
+        const viewScale = Math.max(1, unitPerMm * 1000);
+        const scaleF = Math.max(0.1, r.patternScale ?? 1);
+        const rot = ((r.patternRotation ?? 0) * Math.PI) / 180;
+        const cx = r.boundary.reduce((a, q) => a + q[0], 0) / r.boundary.length;
+        const cy = r.boundary.reduce((a, q) => a + q[1], 0) / r.boundary.length;
+        // Generate over an expanded boundary so shrinking the pattern
+        // (scaleF < 1) still covers the region after the transform.
+        const grow = Math.max(1, 1 / scaleF) * 1.5;
+        const genPoly = r.boundary.map(([x, y]) => [
+          cx + (x - cx) * grow, cy + (y - cy) * grow,
+        ] as [number, number]);
+        const geo = generateFillPatternGeometry(
+          r.pattern, genPoly, viewScale, fillPatternsStore.list(),
+        );
+        const xf = (x: number, y: number): [number, number] => {
+          const dx = (x - cx) * scaleF, dy = (y - cy) * scaleF;
+          return [
+            cx + dx * Math.cos(rot) - dy * Math.sin(rot),
+            cy + dx * Math.sin(rot) + dy * Math.cos(rot),
+          ];
+        };
+        const lines: Segment2D[] = geo.lines.map((l) => {
+          const [x1, y1] = xf(l.x0, l.y0);
+          const [x2, y2] = xf(l.x1, l.y1);
+          return { x1, y1, x2, y2 };
+        });
+        for (const dot of geo.dots) {
+          const [x, y] = xf(dot.x, dot.y);
+          const rr = dot.radius * scaleF;
+          lines.push({ x1: x - rr, y1: y, x2: x + rr, y2: y });
+          lines.push({ x1: x, y1: y - rr, x2: x, y2: y + rr });
+        }
+        if (lines.length <= MAX_PATTERN_LINES) {
+          entity.patternLines = clipLinesToPolygon(lines, poly);
+        }
+      }
       if (pat) {
         // Pattern generators work in paper millimetres (spacing 3 = 3 mm at 1:1).
         // Scale the boundary into that frame, generate, then map back.
@@ -223,7 +281,7 @@ export function regionsToEntities(viewId: string, unitPerMm = 1): RegionEntity[]
  */
 export function cutPlaneRegionsForView(viewId: string): Array<{
   id: string;
-  /** Closed boundary as [x, y] with y = -world Z, like Region2D.boundary. */
+  /** Closed boundary as [x, z] plan world metres, like Region2D.boundary. */
   boundary: Array<[number, number]>;
   cutPlane: number;
 }> {
@@ -237,8 +295,8 @@ export function cutPlaneRegionsForView(viewId: string): Array<{
  * view's own plane everywhere else. Null when the view has no plan regions, so
  * callers keep their existing single-plane path.
  *
- * The boundary is [x, y] with y = -world Z (see Region2D), and the caller's
- * fallback cut is absolute metres.
+ * The boundary is [x, z] plan world metres (see Region2D), and the
+ * caller's fallback cut is absolute metres.
  */
 export function planRegionCutPlaneAt(
   viewId: string,
@@ -247,7 +305,7 @@ export function planRegionCutPlaneAt(
   const regions = cutPlaneRegionsForView(viewId);
   if (!regions.length) return null;
   return (x: number, z: number): number => {
-    const y = -z;
+    const y = z;
     for (const r of regions) {
       const poly = r.boundary;
       let inside = false;
@@ -276,7 +334,66 @@ export function serializeRegions(): Region2D[] {
   return JSON.parse(JSON.stringify(all)) as Region2D[];
 }
 
-/** Replace the whole store from persisted data. */
+/** Legacy region key prefix: regions were keyed `plan:<levelName>`. */
+export const LEGACY_REGION_KEY_PREFIX = "plan:";
+
+/** Resolves a legacy level name to that level's plan ViewDef id, or null. */
+export type LegacyRegionViewResolver = (levelName: string) => string | null;
+
+let legacyResolver: LegacyRegionViewResolver | null = null;
+
+/**
+ * Register how legacy `plan:<levelName>` keys map to plan view ids. The
+ * plan workspace registers this (it owns level selection); the annotation
+ * layer and plan generator also run migration directly, so a sheet drawn
+ * before the workspace ever opened still finds its regions.
+ */
+export function setLegacyRegionViewResolver(fn: LegacyRegionViewResolver | null): void {
+  legacyResolver = fn;
+}
+
+/** True while any record still sits under a legacy `plan:<name>` key. */
+export function hasLegacyRegionKeys(): boolean {
+  for (const key of regionsByView.keys()) {
+    if (key.startsWith(LEGACY_REGION_KEY_PREFIX)) return true;
+  }
+  return false;
+}
+
+/**
+ * Rekey legacy `plan:<levelName>` records onto the level's plan ViewDef
+ * id — the id a sheet names, and the id the plan generator looks the
+ * cut plane up by. Lossless: boundary and every field ride along
+ * unchanged; a name no level resolves to keeps its record under the
+ * legacy key, flagged `legacyUnresolved`, for the next attempt.
+ */
+export function migrateLegacyRegionKeys(
+  resolve: LegacyRegionViewResolver | null = legacyResolver,
+): { migrated: number; unresolved: number } {
+  let migrated = 0, unresolved = 0;
+  if (!resolve) return { migrated, unresolved };
+  for (const [key, arr] of [...regionsByView.entries()]) {
+    if (!key.startsWith(LEGACY_REGION_KEY_PREFIX)) continue;
+    const levelName = key.slice(LEGACY_REGION_KEY_PREFIX.length);
+    let target: string | null = null;
+    try { target = resolve(levelName); } catch { target = null; }
+    if (!target || target === key) {
+      for (const r of arr) r.legacyUnresolved = true;
+      unresolved += arr.length;
+      continue;
+    }
+    regionsByView.delete(key);
+    for (const r of arr) {
+      r.viewId = target;
+      delete r.legacyUnresolved;
+      ensureArr(target).push(r);
+      migrated += 1;
+    }
+  }
+  return { migrated, unresolved };
+}
+
+/** Replace the whole store from persisted data, migrating legacy keys. */
 export function loadRegions(data: unknown): void {
   regionsByView.clear();
   if (!Array.isArray(data)) return;
@@ -292,6 +409,7 @@ export function loadRegions(data: unknown): void {
       /* skip malformed entries */
     }
   }
+  migrateLegacyRegionKeys();
 }
 
 /** Drop every region of one view. */

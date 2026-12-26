@@ -93,20 +93,29 @@ function fuzzyScore(query: string, target: string): number {
 /* ═════════════════════════════════════════════════════════════════════════
    Registry
    ═════════════════════════════════════════════════════════════════════════ */
-const commands = new Map<string, PaletteCommand>();
-
-const duplicateIds = new Set<string>();
+/* Batch 8 boot fix: panels imported (transitively) by this module register
+   commands at their top level, i.e. during this module's own import
+   evaluation, before any const here initialises (circular-import TDZ —
+   blank page). The registry therefore lives on globalThis and is created
+   lazily on first use, so registerCommand is safe at any evaluation point. */
+interface CommandRegistry { commands: Map<string, PaletteCommand>; duplicateIds: Set<string> }
+function commandRegistry(): CommandRegistry {
+  const g = globalThis as unknown as Record<symbol, CommandRegistry | undefined>;
+  const key = Symbol.for("openbimstudio.commandRegistry");
+  g[key] ??= { commands: new Map(), duplicateIds: new Set() };
+  return g[key];
+}
 /** Ids registered more than once in this session (a later registration silently replaced an earlier one). */
-export function duplicateCommandIds(): string[] { return [...duplicateIds]; }
+export function duplicateCommandIds(): string[] { return [...commandRegistry().duplicateIds]; }
 export function registerCommand(cmd: PaletteCommand): void {
-  if (commands.has(cmd.id) && !duplicateIds.has(cmd.id)) {
-    duplicateIds.add(cmd.id);
+  if (commandRegistry().commands.has(cmd.id) && !commandRegistry().duplicateIds.has(cmd.id)) {
+    commandRegistry().duplicateIds.add(cmd.id);
     console.warn(`[command-palette] command id registered more than once; the later registration replaces the earlier: ${cmd.id}`);
   }
-  commands.set(cmd.id, cmd);
+  commandRegistry().commands.set(cmd.id, cmd);
 }
 export function unregisterCommand(id: string): void {
-  commands.delete(id);
+  commandRegistry().commands.delete(id);
 }
 export function listCommands(): PaletteCommand[] {
   // bim-experience mirrors every BIM command into the palette as
@@ -114,7 +123,7 @@ export function listCommands(): PaletteCommand[] {
   // action under the bare `<id>` (4D simulation, 5D cost, Tool: Wall,
   // 6D carbon, …) the pair rendered as a visible duplicate. The bare
   // registration wins; the mirror stays only for bim-only commands.
-  return [...commands.values()].filter((c) => !(c.id.startsWith("bim.") && commands.has(c.id.slice(4))));
+  return [...commandRegistry().commands.values()].filter((c) => !(c.id.startsWith("bim.") && commandRegistry().commands.has(c.id.slice(4))));
 }
 
 /* ═════════════════════════════════════════════════════════════════════════
@@ -195,13 +204,13 @@ function ensureDOM(): void {
    ═════════════════════════════════════════════════════════════════════════ */
 function filterCommands(query: string): Ranked[] {
   const out: Ranked[] = [];
-  for (const cmd of commands.values()) {
+  for (const cmd of commandRegistry().commands.values()) {
     // bim-experience mirrors every BIM command into the palette as
     // `bim.<id>`; where the palette's own bootstrap already ships the same
     // action under the bare `<id>` (4D simulation, 5D cost, Tool: Wall,
     // 6D carbon, …) the pair rendered as a visible duplicate. The bare
     // registration wins; the mirror stays only for bim-only commands.
-    if (cmd.id.startsWith("bim.") && commands.has(cmd.id.slice(4))) continue;
+    if (cmd.id.startsWith("bim.") && commandRegistry().commands.has(cmd.id.slice(4))) continue;
     if (cmd.when && !cmd.when()) continue;
     const haystack = `${cmd.label} ${cmd.category ?? ""} ${cmd.hint ?? ""}`;
     const score = query ? fuzzyScore(query, haystack) : 1;
@@ -254,7 +263,14 @@ function renderResults(): void {
       (i === activeIndex
         ? ";background:var(--accent-dim,rgba(56,189,248,.14));color:var(--accent,#38bdf8)"
         : "");
-    row.onmouseenter = () => {
+    // The pointer does not choose the command, the keyboard does. `mouseenter`
+    // fires when a row is rendered under a pointer that has not moved: open the
+    // palette with the cursor over the list - which is where it is after any
+    // click in the middle of the app - and the selection jumps to whatever row
+    // landed there, so Enter runs a command the user never chose. Measured: five
+    // rows filtered to "Drawing Editor", selection on row 4, Enter ran row 4 and
+    // the palette stayed open. Only real pointer movement moves the selection.
+    row.onmousemove = () => {
       if (activeIndex === i) return;
       activeIndex = i;
       renderResults();
@@ -336,6 +352,7 @@ function onInputKeyDown(e: KeyboardEvent): void {
   }
   if (e.key === "Enter") {
     e.preventDefault();
+    if (activeIndex >= results.length) activeIndex = 0;
     void execute(activeIndex);
     return;
   }
@@ -600,7 +617,7 @@ function registerAuthoringCommands(): void {
     // The bootstrap already ships these as `tool.<tool>` (wall, slab, …):
     // registering the alias too rendered both in the palette (remark: two
     // "Tool: Wall" rows). The bootstrap entry wins.
-    if (commands.has(`tool.${tool}`)) continue;
+    if (commandRegistry().commands.has(`tool.${tool}`)) continue;
     registerCommand({
       id: `authoring.tool.${tool}`,
       label: `Tool: ${prettyToolLabel(tool)}`,

@@ -11,10 +11,11 @@
 import { ctx } from "../../core/context";
 import { notify } from "../../core/notify";
 import { roomsStore } from "../rooms/rooms";
-import { listViews, updateView } from "../views/store";
+import { getView, listViews, resolveViewColorScheme, resolveViewPlanOptions, updateView, vgSourceViewId } from "../views/store";
 import { elementSolids, type SolidElement } from "./m3-solids";
 import { cutSolids, capEntities, datumEntities, elevationFrame, entitiesBounds, projectSolids, sectionFrame, DEFAULT_STYLES } from "./m3-project";
-import { DEFAULT_PLAN_OPTIONS, planExtras, type PlanExtras, type PlanOptions, type PlanRoom } from "./m3-plan";
+import { DEFAULT_PLAN_OPTIONS, planExtras, type PlanArea, type PlanExtras, type PlanOptions, type PlanRoom } from "./m3-plan";
+import { schemeUsesAreas } from "../area-plans/types";
 import { fillPolygonPdf } from "./m3-pdf-fill";
 import { viewTemplatesStore } from "../view-templates/view-templates-store";
 import { annotationCategoryVisible } from "../view-templates/vg-apply";
@@ -33,6 +34,18 @@ const KEY = PLAN_OPTIONS_STORAGE_KEY;
 export function getPlanOptions(): PlanOptions {
   try { return { ...DEFAULT_PLAN_OPTIONS, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { return { ...DEFAULT_PLAN_OPTIONS }; }
 }
+/**
+ * The plan options one view renders with (Batch 1b): its stored
+ * per-view overrides (dependent-inherited) over the global
+ * switches. A def with no store entry answers with its own field
+ * over the global switches, like colorSchemeFieldFor.
+ */
+export function planOptionsFor(def: Any): PlanOptions {
+  const global = getPlanOptions();
+  if (def?.id && getView(def.id)) return resolveViewPlanOptions(def.id, global);
+  return { ...global, ...(def?.planOptions ?? {}) };
+}
+
 export function setPlanOption<K extends keyof PlanOptions>(k: K, v: PlanOptions[K]): void {
   try { localStorage.setItem(KEY, JSON.stringify({ ...getPlanOptions(), [k]: v })); } catch { /* */ }
 }
@@ -61,11 +74,52 @@ function roomsFor(def: Any): PlanRoom[] {
     .map((r) => ({ id: r.id, name: r.name, number: r.number, area: r.area, levelId: r.levelId, boundary: r.boundary, labelPoint: r.properties?.labelPoint as [number, number] | undefined, department: r.department, occupancy: r.occupancy, phaseId: r.phaseId, properties: r.properties }));
 }
 
+/** Areas on the view's level, filtered exactly like rooms (Batch 3
+ *  Wave 3): the workspace used to draw every area on every level. */
+function areasFor(def: Any): PlanArea[] {
+  const elev = def.plan.levelElevation;
+  return roomsStore.listAreas()
+    .filter((a) => Math.abs(levelElevation(a.levelId) - elev) < 0.05)
+    .map((a) => ({ id: a.id, name: a.name, number: a.number, area: a.area, levelId: a.levelId, boundary: a.boundary, areaType: a.areaType, phaseId: a.phaseId, properties: a.properties }));
+}
+
+/**
+ * The spatial records a colour scheme colours for one plan view —
+ * areas for by-area-type, rooms otherwise, level-filtered the same
+ * way the fill is. The colour legend reads this so its rows/colours
+ * are computed from the identical source as the fill it explains.
+ * A null def means project scope: every record, no level filter.
+ */
+export function colorFillSpatialFor(def: Any | null, schemeId: string): Any[] {
+  if (schemeUsesAreas(schemeId)) {
+    return def?.plan ? areasFor(def) : roomsStore.listAreas();
+  }
+  return def?.plan ? roomsFor(def) : roomsStore.listRooms();
+}
+
+/**
+ * The view's own colour-scheme field, resolved through dependent
+ * inheritance. A def that is in the store resolves from the store
+ * (the PW passes a synthetic def carrying only the view id); a def
+ * with no store entry (a test fixture) answers with its own field.
+ */
+export function colorSchemeFieldFor(def: Any): { schemeId: string } | null | undefined {
+  if (def?.id && getView(def.id)) return resolveViewColorScheme(def.id);
+  return def?.colorScheme;
+}
+
 /** The view's VG answer for one annotation category. A def with no id
  *  (a caller that has no view identity) keeps the old all-visible answer. */
 function vgCategoryVisible(def: Any, category: string): boolean {
   if (!def?.id) return true;
-  const vg = viewTemplatesStore.getEffectiveVg(def.id, def.templateId ?? null);
+  // Dependent views inherit VG from their primary (vgSourceViewId),
+  // like the annotation layer — reading the dependent's own (absent)
+  // binding answered default-visible for a category the primary hides.
+  const vgId = getView(def.id) ? vgSourceViewId(def.id) : def.id;
+  const vg = viewTemplatesStore.getEffectiveVg(
+    vgId,
+    vgId === def.id ? def.templateId ?? null : getView(vgId)?.templateId ?? null,
+  );
   return annotationCategoryVisible(vg, category);
 }
 
@@ -75,7 +129,7 @@ export function computePlanExtras(def: Any): PlanExtras | null {
   // Per-view VG: door/window marks + room tags follow the Tags category,
   // room boundaries + colour fill follow Rooms. PlanOptions remains the
   // second, global AND gate inside planExtras.
-  return planExtras({ elements: elements(), rooms: roomsFor(def), cutElevation: b.cut, bandLow: b.low, bandHigh: b.high, scale: def.scale || 100, kind: def.kind === "rcp" ? "rcp" : "plan", options: getPlanOptions(), tagsVisible: vgCategoryVisible(def, "Tags"), roomsVisible: vgCategoryVisible(def, "Rooms") });
+  return planExtras({ elements: elements(), rooms: roomsFor(def), areas: areasFor(def), colorScheme: colorSchemeFieldFor(def), cutElevation: b.cut, bandLow: b.low, bandHigh: b.high, scale: def.scale || 100, kind: def.kind === "rcp" ? "rcp" : "plan", options: planOptionsFor(def), tagsVisible: vgCategoryVisible(def, "Tags"), roomsVisible: vgCategoryVisible(def, "Rooms"), areasVisible: vgCategoryVisible(def, "Areas") });
 }
 
 /**
@@ -89,6 +143,9 @@ export function computePlanExtrasForPlan(input: {
   /** The plan view this canvas is showing, so its VG (Tags / Rooms)
    *  applies to the merged extras exactly as on a sheet. */
   viewId?: string; templateId?: string | null;
+  /** Ceiling plan opened in the workspace (Batch 2b): extras follow
+   *  the RCP band/symbols instead of the floor plan's. */
+  kind?: "plan" | "rcp";
 }): PlanExtras | null {
   return computePlanExtras({
     id: input.viewId,
@@ -101,7 +158,7 @@ export function computePlanExtrasForPlan(input: {
       viewDepth: input.viewDepth,
     },
     scale: input.scale ?? 100,
-    kind: "plan",
+    kind: input.kind ?? "plan",
   });
 }
 
@@ -191,7 +248,7 @@ export function setupM3(): { ok: boolean; detail: string } {
       // fills would sit underneath the base fills, invisible when on
       // and still present when off). This runs before the early return
       // so the toggle works even when nothing needs suppressing.
-      if (!getPlanOptions().poche) planView.fills = [];
+      if (!planOptionsFor(def).poche) planView.fills = [];
       if (!extras || !extras.suppressIds.size) return;
       planView.segments = planView.segments.filter((s: Any) => !s.source || !extras.suppressIds.has(s.source));
     },

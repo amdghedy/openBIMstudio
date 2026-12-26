@@ -62,9 +62,8 @@ import {
 import { buildMatchline, type MatchlineParams } from "../modules/matchline/matchline";
 import { buildPlanRegion, pointInRegion, resolveCutPlane, type PlanRegionParams } from "../modules/plan-region/plan-region";
 import {
-  createDependentView, listDependents, getDependentView,
-  updateCropRegion, deleteDependentView, resetDependentViews,
-} from "../modules/dependent-views/dependent-views";
+  createDependentView, dependentsOf, getView, deleteView, updateView,
+} from "../modules/views/store";
 import {
   runModelChecker, listShippedRules,
   type ModelElement, type ModelCheckerReport, type ModelCheckerConfig,
@@ -83,7 +82,7 @@ import {
   initWorksets, createWorkset, listWorksets, getWorkset, renameWorkset,
   deleteWorkset, assignToWorkset, getWorksetForElement, borrowElement,
   releaseElement, canEdit, setVisibility, isVisible, getWorksetSummary,
-  resetWorksets, setCurrentUser,
+  resetWorksets, setCurrentUser, worksetElementKey,
 } from "../modules/worksets/worksets";
 
 // ── Crop Region + Section Box (interactive view crops) ───────────────────
@@ -259,9 +258,19 @@ void servicesReady("commandPalette").then((palette) => {
 };
 
 // ── Dependent Views ───────────────────────────────────────────────────────
+// Real dependent views (Batch 2 Wave 3): ViewDefs with primaryViewId,
+// sharing the primary's annotation and VG. The old in-memory stub
+// registry (modules/dependent-views) is deleted.
 (ctx.features as any).dependentViews = {
-  create: createDependentView, list: listDependents, get: getDependentView,
-  updateCrop: updateCropRegion, delete: deleteDependentView,
+  create: createDependentView,
+  list: dependentsOf,
+  get: (id: string) => {
+    const v = getView(id);
+    return v?.primaryViewId ? v : null;
+  },
+  updateCrop: (id: string, crop: { x: number; y: number; w: number; h: number } | null) =>
+    updateView(id, { crop }),
+  delete: deleteView,
 };
 
 // ── Model Checker ─────────────────────────────────────────────────────────
@@ -346,6 +355,10 @@ void servicesReady("commandPalette").then((palette) => {
   rename: renameWorkset,
   delete: deleteWorkset,
   assign: assignToWorkset,
+  // Authored elements carry string ids; assignment keys them by the
+  // shared hash so per-view workset VG resolves the same element.
+  assignAuthored: (elementId: string, worksetId: string) =>
+    assignToWorkset(worksetElementKey(elementId), worksetId),
   borrow: (elId: number) => {
     const ok = borrowElement(elId);
     toast(ok ? `Borrowed element ${elId}` : `Cannot borrow element ${elId}`, ok ? "success" : "warn");

@@ -85,9 +85,17 @@ const Z_JUSTIFICATION_OPTIONS = [
   { value: "top", label: "Top" },
 ];
 
+// The five statuses the wall geometry actually implements (linear-join.ts):
+// allow cuts both faces to the shared mitre, disallow and butt leave a square
+// end, extended runs the square end long to the neighbour's far face, and
+// chamfer cuts one face to the mitre point and leaves the other square. The
+// panel used to offer two of them, so three were unreachable from the tool.
 const JOIN_OPTIONS = [
   { value: "allow", label: "Allow join" },
   { value: "disallow", label: "Disallow join" },
+  { value: "butt", label: "Butt" },
+  { value: "chamfer", label: "Chamfer" },
+  { value: "extended", label: "Extended" },
 ];
 
 /* ── Group builders ──────────────────────────────────────────────────── */

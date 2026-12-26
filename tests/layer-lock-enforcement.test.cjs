@@ -151,7 +151,7 @@ t("wiring: lock predicates defined next to visible()", () => {
 
 t("wiring: locked layers stay rendered — visible() has no lock check", () => {
   // A18/2D-15: the predicate also honours the FILTER property tree.
-  mustContain("const visible = (e: DxfEntity) => !hidden.has(e.layer) && !hiddenEntities.has(e) && (typeFilter.size === 0 || typeFilter.has(e.type)) && Sel18.matchesFilterTree(e, propFilter);", "visible()");
+  mustContain("const visible = (e: DxfEntity) => !hidden.has(e.layer) && !hiddenEntities.has(e) && (typeFilter.size === 0 || typeFilter.has(Compound.objectTypeOf(e))) && Sel18.matchesFilterTree(e, propFilter);", "visible()");
   mustNotContain("!isLayerLocked(e.layer) && !hidden.has", "lock check inside visible()");
 });
 
@@ -172,7 +172,7 @@ t("wiring: window/crossing selection and stretch window use pickable", () => {
 });
 
 t("wiring: setSel filters locked indices out of every selection", () => {
-  mustContain("const allowed = LayerLock.filterUnlockedIndices(ents, doc?.layers, ids);", "setSel gate");
+  mustContain("const allowed = LayerLock.filterUnlockedIndices(ents, doc?.layers, Compound.expand(ents, ids));", "setSel gate");
   mustContain("if (add && allowed.length === 1 && sel.has(allowed[0])) sel.delete(allowed[0]);", "setSel toggle-off on the filtered list");
 });
 

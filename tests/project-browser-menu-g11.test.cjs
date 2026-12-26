@@ -49,9 +49,8 @@ const ids = (items) => (items ?? []).map((i) => i.id);
 const byId = (items, id) => (items ?? []).find((i) => i.id === id);
 
 /* ── 2. Leaf nodes: open / rename / duplicate / delete ────────────────── */
-t("view-def, view-saved and sheet nodes get Open / Rename / Duplicate / Delete", () => {
+t("view-saved and sheet nodes get Open / Rename / Duplicate / Delete", () => {
   for (const n of [
-    node("view-def", "viewdef-plan-level-0", "Level 0 Plan", { viewId: "plan-level-0" }),
     node("view-saved", "view-sv1", "Iso Overview", { viewId: "sv1" }),
     node("sheet", "sheet-sh1", "A-101 — Ground Floor Plan", { sheetId: "sh1" }),
   ]) {
@@ -60,15 +59,30 @@ t("view-def, view-saved and sheet nodes get Open / Rename / Duplicate / Delete",
     assert.strictEqual(byId(items, "delete").danger, true, "Delete must be flagged danger");
     assert.strictEqual(byId(items, "open").label, "Open");
     assert.strictEqual(byId(items, "rename").label, "Rename…");
-    // Batch 0c: a stored view's duplicate drops its view-bound annotations,
-    // so its label says so; saved views and sheets keep plain "Duplicate".
-    assert.strictEqual(
-      byId(items, "duplicate").label,
-      n.kind === "view-def" ? "Duplicate view (no annotations)" : "Duplicate",
-    );
+    assert.strictEqual(byId(items, "duplicate").label, "Duplicate");
     assert.strictEqual(byId(items, "delete").label, "Delete");
     assert.ok(!items.some((i) => i.disabled), "no item disabled for a plain leaf");
   }
+});
+
+t("stored views get the three duplicate flavours (Batch 2 Wave 3)", () => {
+  const items = menuItemsForNode(
+    node("view-def", "viewdef-plan-level-0", "Level 0 Plan", { viewId: "plan-level-0" }),
+  );
+  assert.deepStrictEqual(ids(items),
+    ["open", "rename", "set-discipline", "duplicate", "duplicate-detailing", "duplicate-dependent", "delete"]);
+  assert.strictEqual(byId(items, "duplicate").label, "Duplicate view");
+  assert.strictEqual(byId(items, "duplicate-detailing").label, "Duplicate with Detailing");
+  assert.strictEqual(byId(items, "duplicate-dependent").label, "Duplicate as Dependent View");
+  assert.strictEqual(byId(items, "delete").danger, true);
+  assert.ok(!items.some((i) => i.disabled), "no item disabled for a plain stored view");
+  // A primary with dependents: Delete disabled with the reason.
+  const primary = menuItemsForNode(
+    node("view-def", "viewdef-p", "P", { viewId: "p", hasDependents: true }),
+  );
+  const del = byId(primary, "delete");
+  assert.strictEqual(del.disabled, true);
+  assert.ok(/dependent/.test(del.disabledReason ?? ""), "reason names the dependents");
 });
 
 t("family, family-type, group and phase nodes get Open / Rename / Duplicate / Delete", () => {
@@ -117,15 +131,19 @@ t("Views root offers New View + Expand All; kind subgroups offer New <kind> View
   );
   assert.strictEqual(byId(menuItemsForNode(node("view-group", "views-plan", "Floor Plans")), "new-view").label, "New Floor Plan View");
   assert.strictEqual(byId(menuItemsForNode(node("view-group", "views-elevation", "Elevations")), "new-view").label, "New Elevation View");
-  // Batch 0c: a stored kind-"3d" view has no generator and renders empty
-  // everywhere, so its group offers no creation (existing ones still list
-  // and open; the built-in 3D View leaf is the real viewport).
-  assert.ok(!byId(menuItemsForNode(node("view-group", "views-3d", "3D Views")), "new-view"),
-    "3D Views group must not offer New 3D View");
-  for (const [id, label] of [["views-detail", "Detail Views"], ["views-drafting", "Drafting Views"], ["views-legend", "Legends"]]) {
-    assert.ok(!byId(menuItemsForNode(node("view-group", id, label)), "new-view"),
-      `${label} must not offer creation — that kind renders empty`);
+  // Batch 1b: a stored kind-"3d" view is created from the current
+  // camera and carries it in the project document, so its group
+  // offers creation (the built-in 3D View leaf stays the viewport).
+  assert.strictEqual(byId(menuItemsForNode(node("view-group", "views-3d", "3D Views")), "new-view").label,
+    "New 3D View");
+  // Batch 3 Wave 1: drafting/legend are creatable; detail is
+  // callout-created only, so its group offers no bare creation.
+  for (const [id, label] of [["views-drafting", "Drafting Views"], ["views-legend", "Legends"]]) {
+    assert.ok(byId(menuItemsForNode(node("view-group", id, label)), "new-view"),
+      `${label} must offer creation now`);
   }
+  assert.ok(!byId(menuItemsForNode(node("view-group", "views-detail", "Detail Views")), "new-view"),
+    "Detail Views must not offer bare creation — callouts create details");
   assert.strictEqual(byId(menuItemsForNode(node("view-group", "views-section", "Sections")), "new-view").label, "New Section View");
 });
 
@@ -146,14 +164,15 @@ t("Sheets root offers New Sheet + Open Sheets Panel; Schedules root offers its t
   );
 });
 
-t("Families root offers Open Properties; Materials subgroup offers New Material", () => {
+t("Families root offers Open Properties; Materials subgroup offers New Material + editor", () => {
   assert.deepStrictEqual(
     ids(menuItemsForNode(node("families", "families", "Families"))),
     ["open-properties", "expand-all"],
   );
   assert.deepStrictEqual(
     ids(menuItemsForNode(node("materials", "families-materials", "Materials"))),
-    ["new-material", "expand-all"],
+    // Batch 4 Wave 3: the material editor is reachable from the group.
+    ["new-material", "edit-materials", "expand-all"],
   );
 });
 

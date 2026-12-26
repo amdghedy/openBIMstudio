@@ -21,6 +21,10 @@ use acadrust::types::{Color, LineWeight, Transparency};
 /// once where needed.
 struct W {
     out: String,
+    /// Layer handle -> layer name. A viewport names the layers it freezes by
+    /// handle (DXF group 331 / the DWG handle list), and the viewer hides
+    /// layers by name, so the names are resolved once per document here.
+    layer_names: std::collections::HashMap<u64, String>,
     awaiting_value: bool,
     /// Whether the container currently being written already has an element.
     has_element: bool,
@@ -43,6 +47,7 @@ impl W {
     fn new(cap: usize) -> Self {
         W {
             out: String::with_capacity(cap),
+            layer_names: std::collections::HashMap::new(),
             awaiting_value: false,
             has_element: false,
             stack: Vec::with_capacity(16),
@@ -402,6 +407,24 @@ fn write_entity(w: &mut W, e: &EntityType) {
             w.kv_point("viewCenter", &x.view_center);
             w.kv_num("viewHeight", x.view_height);
             w.kv_num("twist", x.twist_angle);
+            // Per-viewport layer freeze (AutoCAD VPLAYER): the layers hidden
+            // through this viewport only. Written as names because that is what
+            // the viewer's viewport record carries.
+            if !x.frozen_layers.is_empty() {
+                let names: Vec<String> = x
+                    .frozen_layers
+                    .iter()
+                    .filter_map(|h| w.layer_names.get(&h.value()).cloned())
+                    .collect();
+                if !names.is_empty() {
+                    w.begin_arr("frozenLayers");
+                    for n in &names {
+                        w.sep();
+                        w.str_val(n);
+                    }
+                    w.end_arr();
+                }
+            }
             w.end_obj();
         }
         EntityType::AttributeDefinition(x) => {
@@ -546,6 +569,32 @@ fn write_entity(w: &mut W, e: &EntityType) {
             w.point2(x.size.x, x.size.y);
             w.awaiting_value = false;
             w.kv_str("file", &x.file_path);
+            // The clipping the drawing states travels with the reference: the
+            // boundary in pixel coordinates, whether clipping is on at all and
+            // which side of the boundary survives. Without these a DWG reopened
+            // in the app drew the whole picture, whatever the file said.
+            w.kv_bool("clipOn", x.clipping_enabled);
+            // acadrust names the mode by what it hides: ClipMode::Outside hides
+            // the outside (the normal crop), ClipMode::Inside hides the inside.
+            // Our model asks the opposite question - clipInside means "keep what
+            // is inside the boundary" - so the mapping crosses over.
+            w.kv_bool(
+                "clipInside",
+                matches!(x.clip_boundary.clip_mode, acadrust::entities::ClipMode::Outside),
+            );
+            w.kv_int(
+                "clipType",
+                match x.clip_boundary.clip_type {
+                    acadrust::entities::ClipType::Rectangular => 1,
+                    acadrust::entities::ClipType::Polygonal => 2,
+                },
+            );
+            w.begin_arr("clip");
+            for vertex in &x.clip_boundary.vertices {
+                w.sep();
+                w.point2(vertex.x, vertex.y);
+            }
+            w.end_arr();
             w.end_obj();
         }
         EntityType::Ole2Frame(x) => {
@@ -1428,14 +1477,15 @@ fn write_header(w: &mut W, h: &HeaderVariables) {
 
 // ---------------------------------------------------------------- document
 
-/// Serialize a whole document. Returns the JSON body for `"document": …`.
-pub fn document_json(doc: &CadDocument) -> String {
-    let mut w = W::new(1 << 20);
+/// Everything a document carries except the model-space entity list: version, header,
+/// saved view, MLINE styles, the UCS, named views and the tables. Leaves the JSON object
+/// open, so a caller can append the entity list (or just its count) and close it.
+fn write_document_head(w: &mut W, doc: &CadDocument) {
     w.begin_obj();
     w.kv_str("version", doc.version.as_str());
 
     w.key("header");
-    write_header(&mut w, &doc.header);
+    write_header(w, &doc.header);
 
     // Saved model view (active viewport): what the native app shows when the file is opened.
     if let Some(vp) = doc.vports.iter().find(|v| v.name.eq_ignore_ascii_case("*Active")) {
@@ -1475,13 +1525,50 @@ pub fn document_json(doc: &CadDocument) -> String {
     // set is what AutoCAD restores on open; the paper-space set rides along for layouts.
     {
         let h = &doc.header;
+        // A DWG keeps its named UCSs in the UCS table, not in the header's
+        // $UCSNAME, so the active UCS arrives from a DWG with its geometry and
+        // no name: the drawing reopens as "(unnamed)" although it was saved as
+        // a named UCS. Name it after the table entry it matches.
+        let ucs_name = |name: &str,
+                        origin: &acadrust::types::Vector3,
+                        x: &acadrust::types::Vector3,
+                        y: &acadrust::types::Vector3|
+         -> String {
+            if !name.is_empty() {
+                return name.to_string();
+            }
+            let near = |a: &acadrust::types::Vector3, b: &acadrust::types::Vector3| {
+                (a.x - b.x).abs() < 1e-6 && (a.y - b.y).abs() < 1e-6 && (a.z - b.z).abs() < 1e-6
+            };
+            doc.ucss
+                .iter()
+                .find(|u| near(&u.origin, origin) && near(&u.x_axis, x) && near(&u.y_axis, y))
+                .map(|u| u.name.clone())
+                .unwrap_or_default()
+        };
         w.key("ucs");
         w.begin_obj();
-        w.kv_str("name", &h.model_space_ucs_name);
+        w.kv_str(
+            "name",
+            &ucs_name(
+                &h.model_space_ucs_name,
+                &h.model_space_ucs_origin,
+                &h.model_space_ucs_x_axis,
+                &h.model_space_ucs_y_axis,
+            ),
+        );
         w.kv_point("origin", &h.model_space_ucs_origin);
         w.kv_point("xAxis", &h.model_space_ucs_x_axis);
         w.kv_point("yAxis", &h.model_space_ucs_y_axis);
-        w.kv_str("paperName", &h.paper_space_ucs_name);
+        w.kv_str(
+            "paperName",
+            &ucs_name(
+                &h.paper_space_ucs_name,
+                &h.paper_space_ucs_origin,
+                &h.paper_space_ucs_x_axis,
+                &h.paper_space_ucs_y_axis,
+            ),
+        );
         w.kv_point("paperOrigin", &h.paper_space_ucs_origin);
         w.kv_point("paperXAxis", &h.paper_space_ucs_x_axis);
         w.kv_point("paperYAxis", &h.paper_space_ucs_y_axis);
@@ -1504,41 +1591,107 @@ pub fn document_json(doc: &CadDocument) -> String {
     }
     w.end_arr();
 
+    // Layouts (the LAYOUT objects): the tab names the drawing was saved with.
+    // A paper-space block record only carries *Paper_Space0, so without this the
+    // viewer can only invent "Paper Space 0" for a sheet the drawing calls
+    // "SHEET-A" — the state the file was last saved in is then lost on open.
+    // `blockRecord` is the block record's own name, resolved here so the caller
+    // can match a layout to the paper-space block it owns without a handle join.
+    w.begin_arr("layouts");
+    for (_, o) in doc.objects.iter() {
+        if let acadrust::objects::ObjectType::Layout(l) = o {
+            let block = doc
+                .block_records
+                .iter()
+                .find(|b| b.handle == l.block_record)
+                .map(|b| b.name.clone())
+                .unwrap_or_default();
+            w.begin_obj();
+            w.kv_str("name", &l.name);
+            w.kv_int("tabOrder", l.tab_order as i64);
+            w.kv_str("blockRecord", &block);
+            w.end_obj();
+        }
+    }
+    w.end_arr();
+
     w.begin_arr("layers");
     for l in doc.layers.iter() {
-        write_layer(&mut w, l);
+        write_layer(w, l);
     }
     w.end_arr();
 
     w.begin_arr("linetypes");
     for lt in doc.line_types.iter() {
-        write_linetype(&mut w, lt);
+        write_linetype(w, lt);
     }
     w.end_arr();
 
     w.begin_arr("textStyles");
     for s in doc.text_styles.iter() {
-        write_text_style(&mut w, s);
+        write_text_style(w, s);
     }
     w.end_arr();
 
     w.begin_arr("dimStyles");
     for s in doc.dim_styles.iter() {
-        write_dim_style(&mut w, s);
+        write_dim_style(w, s);
     }
     w.end_arr();
 
     w.begin_arr("blockRecords");
     for b in doc.block_records.iter() {
-        write_block_record(&mut w, b);
+        write_block_record(w, b);
     }
     w.end_arr();
 
+}
+
+/// Serialize a whole document. Returns the JSON body for `"document": …`.
+pub fn document_json(doc: &CadDocument) -> String {
+    let mut w = W::new(1 << 20);
+    for l in doc.layers.iter() {
+        w.layer_names.insert(l.handle.value(), l.name.clone());
+    }
+    write_document_head(&mut w, doc);
     w.begin_arr("entities");
     for e in doc.entities() {
         write_entity(&mut w, e);
     }
     w.end_arr();
+    w.end_obj();
+    w.out
+}
+
+/// The document without its entity list, plus how many entities it holds. This is the
+/// streaming reader's first answer: everything the viewer needs to set up layers, blocks
+/// and styles before the first slice of geometry arrives.
+pub fn document_meta_json(doc: &CadDocument) -> String {
+    let mut w = W::new(1 << 16);
+    write_document_head(&mut w, doc);
+    w.kv_int("entityCount", doc.entities().count() as i64);
+    w.end_obj();
+    w.out
+}
+
+/// One slice of the model-space entity list. The streaming reader asks for these in
+/// order, so a large drawing never becomes one JSON string holding every entity.
+pub fn entities_batch_json(doc: &CadDocument, start: usize, count: usize) -> String {
+    let mut w = W::new(1 << 16);
+    for l in doc.layers.iter() {
+        w.layer_names.insert(l.handle.value(), l.name.clone());
+    }
+    w.begin_obj();
+    w.kv_bool("ok", true);
+    w.kv_int("start", start as i64);
+    w.begin_arr("entities");
+    let mut written = 0usize;
+    for e in doc.entities().skip(start).take(count) {
+        write_entity(&mut w, e);
+        written += 1;
+    }
+    w.end_arr();
+    w.kv_int("count", written as i64);
     w.end_obj();
     w.out
 }

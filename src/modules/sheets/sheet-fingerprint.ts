@@ -47,6 +47,10 @@ export function canonicalSheetContent(sheet: SheetDef): string {
     .sort()
     .join(";");
   const annotations = (sheet.annotations ?? [])
+    // A placed Sheet List table (Wave 3) is generated furniture: its
+    // rows are live by construction, so placing/updating it must not
+    // stale the cover sheet it sits on (like the revision table).
+    .filter((a) => a.kind !== "sheet-list")
     .map((a) => [a.kind ?? "", a.text ?? "", mm(a.x), mm(a.y)].join("|"))
     .sort()
     .join(";");

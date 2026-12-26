@@ -115,7 +115,7 @@ A PDF that opens is not necessarily a dimensionally accurate construction drawin
 
 Schedules, quantity extraction, cost, timeline, phases and automation are separate but related workflows. Validate source data before using results for procurement, payment or contractual reporting.
 
-- **Schedules:** check field definitions, sorting, grouping, calculated fields and refresh behavior.
+- **Schedules:** one Schedules panel (the ribbon "Element Schedule" opens it too) — field definitions including parameter and image fields, filters, multi-key sorting, grouping, calculated fields, conditional formatting, cell write-back, key/embedded/material-takeoff schedules. Place a schedule on a chosen or new sheet sized to its table at 1:1, split it across sheets into continuation parts, or export the run as CSV/Excel. Placed schedules re-run live when the definition or model changes.
 - **Quantities:** establish gross/net rules, opening deductions, unit conversions and supported categories.
 - **Cost:** record currency, rate source/date, waste factors, rounding and exclusions.
 - **4D:** validate task dates, dependencies, element mapping, baseline and progress rules.

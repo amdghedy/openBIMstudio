@@ -1,46 +1,83 @@
-/** Line weights by element type — pen assignment per category. */
+/**
+ * Line weights by element type — absorbed into Object Styles
+ * (Batch 4 Wave 2).
+ *
+ * This module used to keep a private per-type width/colour table
+ * that nothing rendered from and nothing persisted: the ribbon
+ * showed it, and that was all. It is now a compatibility shim over
+ * the project object-styles store: `get` reads the category's
+ * projection object style (explicit field, else the nominal
+ * default), `set` writes it, so the old feature API finally drives
+ * the drawing and travels in the project document. The dialog the
+ * ribbon opens is Manage ▸ Object Styles.
+ */
+
+import { toVgCategory } from "../view-templates/category-map";
+import {
+  defaultObjectStyle,
+  explicitObjectStyle,
+  lineWeightMm,
+} from "../object-styles/types";
+import { objectStylesStore } from "../object-styles/store";
+
 export interface LineWeightRule {
   elementType: string;
-  /** Line width in mm on paper (e.g. 0.35 = 0.35mm pen). */
+  /** Line width in mm on paper at 1:50 (e.g. 0.35 = 0.35mm pen). */
   widthMm: number;
   /** Color (hex). */
   color: string;
 }
 
-export const DEFAULT_LINE_WEIGHTS: LineWeightRule[] = [
-  { elementType: "wall", widthMm: 0.35, color: "#1e293b" },
-  { elementType: "door", widthMm: 0.25, color: "#334155" },
-  { elementType: "window", widthMm: 0.25, color: "#334155" },
-  { elementType: "column", widthMm: 0.35, color: "#1e293b" },
-  { elementType: "beam", widthMm: 0.30, color: "#1e293b" },
-  { elementType: "slab", widthMm: 0.30, color: "#1e293b" },
-  { elementType: "roof", widthMm: 0.30, color: "#1e293b" },
-  { elementType: "stairs", widthMm: 0.25, color: "#475569" },
-  { elementType: "duct", widthMm: 0.15, color: "#3b82f6" },
-  { elementType: "pipe", widthMm: 0.15, color: "#22c55e" },
-  { elementType: "grid", widthMm: 0.10, color: "#94a3b8" },
-  { elementType: "dimension", widthMm: 0.18, color: "#1d4ed8" },
-  { elementType: "annotation", widthMm: 0.13, color: "#1e293b" },
-  { elementType: "default", widthMm: 0.18, color: "#334155" },
+const LEGACY_TYPES = [
+  "wall", "door", "window", "column", "beam", "slab", "roof",
+  "stairs", "duct", "pipe", "grid", "dimension", "annotation",
 ];
 
-const rules = new Map<string, LineWeightRule>();
-for (const r of DEFAULT_LINE_WEIGHTS) rules.set(r.elementType, r);
-
 export function getLineWeight(elementType: string): LineWeightRule {
-  return rules.get(elementType) ?? rules.get("default") ?? DEFAULT_LINE_WEIGHTS[DEFAULT_LINE_WEIGHTS.length - 1];
+  const category = elementType === "annotation"
+    ? "TextNotes"
+    : elementType === "dimension"
+      ? "Dimensions"
+      : toVgCategory(elementType);
+  const state = objectStylesStore.getState();
+  const explicit = explicitObjectStyle(state, category)?.projection;
+  const dflt = defaultObjectStyle(category).projection;
+  const weight = explicit?.weight ?? dflt.weight;
+  return {
+    elementType,
+    widthMm: lineWeightMm(state.lineWeightTable, weight, 50) ?? 0.18,
+    color: explicit?.color ?? dflt.color,
+  };
 }
+
 export function setLineWeight(elementType: string, widthMm: number, color?: string): void {
-  const existing = rules.get(elementType) ?? { elementType, widthMm, color: "#334155" };
-  rules.set(elementType, { ...existing, widthMm, ...(color ? { color } : {}) });
+  const category = elementType === "annotation"
+    ? "TextNotes"
+    : elementType === "dimension"
+      ? "Dimensions"
+      : toVgCategory(elementType);
+  const state = objectStylesStore.getState();
+  // Nearest pen weight to the requested paper width at 1:50.
+  let best = 4;
+  let bestDiff = Infinity;
+  for (let w = 1; w <= 16; w++) {
+    const mm = lineWeightMm(state.lineWeightTable, w, 50) ?? 0;
+    const diff = Math.abs(mm - widthMm);
+    if (diff < bestDiff) { bestDiff = diff; best = w; }
+  }
+  objectStylesStore.setObjectStyleField(category, "projection", "weight", best);
+  if (color) objectStylesStore.setObjectStyleField(category, "projection", "color", color);
 }
-export function listLineWeights(): LineWeightRule[] { return [...rules.values()]; }
+
+export function listLineWeights(): LineWeightRule[] {
+  return LEGACY_TYPES.map(getLineWeight);
+}
 
 let installed = false;
 let lineWeightsApi: any = null;
 export function setupLineWeights() {
   if (installed) return lineWeightsApi; installed = true;
   lineWeightsApi = { get: getLineWeight, set: setLineWeight, list: listLineWeights };
-  console.log("[line-weights] ready. Configure pen weights per element type via the lineWeights feature api.");
+  console.log("[line-weights] ready — backed by Object Styles (Manage ▸ Object Styles).");
   return lineWeightsApi;
 }

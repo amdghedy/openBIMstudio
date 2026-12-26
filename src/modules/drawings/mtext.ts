@@ -17,6 +17,21 @@ export interface MTextRunStyle {
   bold?: boolean;
   /** `\fName|i1;` italic flag. */
   italic?: boolean;
+  /** `\H<n>x;` relative height (n x the note's height). */
+  heightScale?: number;
+  /** `\H<n>;` absolute height, in drawing units. */
+  heightAbs?: number;
+  /** `\W<n>;` width factor (n/100). */
+  widthFactor?: number;
+  /** `%%u` toggle in force over this run: the glyphs are underlined. */
+  underline?: boolean;
+  /** `%%o` toggle in force over this run: the glyphs are overlined. */
+  overline?: boolean;
+  /**
+   * `\S1^2;` stacked fraction. `bar` is false for the `^` separator, which
+   * stacks without a line, and true for `/` or `#`.
+   */
+  stack?: { num: string; den: string; bar: boolean };
 }
 
 const SYMBOL: Record<string, string> = { c: "Ø", d: "°", p: "±" };
@@ -64,24 +79,48 @@ export function mtextRuns(src: string): MTextRunStyle[] {
   const runs: MTextRunStyle[] = [];
   let buf = "";
   let color: number | undefined, rgb: number | undefined, bold: boolean | undefined, italic: boolean | undefined;
+  let heightScale: number | undefined, heightAbs: number | undefined, widthFactor: number | undefined;
+  // %%u / %%o are toggles that hold until the next toggle, exactly like the
+  // underline and overline a native CAD shows: they are run state, not letters.
+  let underline = false, overline = false;
+  /** The style the runs written from here carry, so a stack run is styled like its neighbours. */
+  const styleOf = () => ({
+    ...(color != null ? { color } : {}),
+    ...(rgb != null ? { rgb } : {}),
+    ...(bold ? { bold: true } : {}),
+    ...(italic ? { italic: true } : {}),
+    ...(heightScale != null ? { heightScale } : {}),
+    ...(heightAbs != null ? { heightAbs } : {}),
+    ...(widthFactor != null ? { widthFactor } : {}),
+    ...(underline ? { underline: true } : {}),
+    ...(overline ? { overline: true } : {}),
+  });
   const flush = () => {
     if (!buf) return;
-    runs.push({
-      text: buf,
-      ...(color != null ? { color } : {}),
-      ...(rgb != null ? { rgb } : {}),
-      ...(bold ? { bold: true } : {}),
-      ...(italic ? { italic: true } : {}),
-    });
+    runs.push({ text: buf, ...styleOf() });
     buf = "";
   };
-  const setStyle = (next: { color?: number; rgb?: number; bold?: boolean; italic?: boolean }) => {
-    if (next.color === color && next.rgb === rgb && next.bold === bold && next.italic === italic) return;
+  const setStyle = (next: {
+    color?: number; rgb?: number; bold?: boolean; italic?: boolean;
+    heightScale?: number; heightAbs?: number; widthFactor?: number;
+    underline?: boolean; overline?: boolean;
+  }) => {
+    const ul = next.underline ?? underline, ol = next.overline ?? overline;
+    if (
+      next.color === color && next.rgb === rgb && next.bold === bold && next.italic === italic &&
+      next.heightScale === heightScale && next.heightAbs === heightAbs && next.widthFactor === widthFactor &&
+      ul === underline && ol === overline
+    ) return;
     flush();
     color = next.color;
     rgb = next.rgb;
     bold = next.bold;
     italic = next.italic;
+    heightScale = next.heightScale;
+    heightAbs = next.heightAbs;
+    widthFactor = next.widthFactor;
+    underline = ul;
+    overline = ol;
   };
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
@@ -101,8 +140,21 @@ export function mtextRuns(src: string): MTextRunStyle[] {
         if (end > 0) {
           const body = s.slice(i + 2, end).replace(/\\\//g, "\u0000");
           const m = /^(.*?)([\/#^])(.*)$/.exec(body);
-          const t = m ? m[1] + (m[2] === "^" ? " " : "/") + m[3] : body;
-          buf += t.replace(/\u0000/g, "/").replace(/\\\^/g, "^").replace(/\\#/g, "#");
+          const clean = (v: string) => v.replace(/\u0000/g, "/").replace(/\\\^/g, "^").replace(/\\#/g, "#");
+          if (m) {
+            // A stacked fraction is two rows in one line, not "1 2": the run keeps
+            // both parts so the painter can stack them, and its text is what the
+            // wrap and the box measure.
+            flush();
+            const num = clean(m[1]), den = clean(m[3]);
+            const bar = m[2] !== "^";
+            // `text` stays the plain reading the rest of the app already uses
+            // ("1/2", or "1 2" for the bar-less form); `stack` is what the canvas
+            // needs to draw the two rows.
+            runs.push({ text: num + (bar ? "/" : " ") + den, ...styleOf(), stack: { num, den, bar } });
+          } else {
+            buf += clean(body);
+          }
           i = end; continue;
         }
       }
@@ -137,6 +189,23 @@ export function mtextRuns(src: string): MTextRunStyle[] {
               rgb: v > 255 ? v & 0xffffff : rgb,
               bold, italic,
             });
+          } else if (n === "H" || n === "h") {
+            // \H2.5x; is 2.5x the note's height; \H2.5; is an absolute height.
+            const rel = /^\s*([0-9.]+)\s*[xX]\s*$/.exec(body);
+            const abs = /^\s*([0-9.]+)\s*$/.exec(body);
+            const relV = rel ? Number(rel[1]) : NaN;
+            const absV = abs ? Number(abs[1]) : NaN;
+            setStyle({
+              color, rgb, bold, italic, widthFactor,
+              heightScale: relV > 0 ? relV : undefined,
+              heightAbs: !rel && absV > 0 ? absV : undefined,
+            });
+          } else if (n === "W" || n === "w") {
+            const v = Number(body);
+            setStyle({
+              color, rgb, bold, italic, heightScale, heightAbs,
+              widthFactor: v > 0 ? v / 100 : undefined,
+            });
           }
           i = end; continue;
         }
@@ -149,10 +218,14 @@ export function mtextRuns(src: string): MTextRunStyle[] {
     if (ch === "{" || ch === "}") continue;
     if (ch === "%" && s[i + 1] === "%") {
       const k = s[i + 2];
+      if (k === "%") { buf += "%"; i += 2; continue; }
       if (k !== undefined) {
         const sym = SYMBOL[k.toLowerCase()];
         if (sym) { buf += sym; i += 2; continue; }
-        if (/[uUoOkK]/.test(k)) { i += 2; continue; }
+        // %%u / %%o are toggles: they change the run's style and print nothing.
+        if (k === "u" || k === "U") { setStyle({ ...styleOf(), underline: !underline }); i += 2; continue; }
+        if (k === "o" || k === "O") { setStyle({ ...styleOf(), overline: !overline }); i += 2; continue; }
+        if (k === "k" || k === "K") { i += 2; continue; }
         const m = /^\d{3}/.exec(s.slice(i + 2));
         if (m) { buf += String.fromCharCode(parseInt(m[0], 10)); i += 4; continue; }
       }
@@ -209,6 +282,53 @@ export function mtextLineBreaks(src: string): string {
 export function cleanText(src: string): string {
   const joined = mtextRuns(src).map((r) => r.text).join("");
   return joined.replace(/[ \t]+\n/g, "\n").replace(/\n[ \t]+/g, "\n").trim();
+}
+
+/**
+ * Runs of a plain (single-line) string with AutoCAD's `%%` control codes
+ * decoded: `%%c` diameter, `%%d` degree, `%%p` plus/minus, `%%%` a literal
+ * percent, `%%nnn` a character by code, and the `%%u` / `%%o` underline and
+ * overline toggles, which become run state instead of letters.
+ *
+ * A value with no `%%` comes back as the one run it already was, so the
+ * common case costs nothing. The stored entity keeps its codes: this decodes
+ * for the screen, the measurer and the hit test, never for the file.
+ */
+export function percentRuns(src: string): MTextRunStyle[] {
+  const s = String(src ?? "");
+  if (!s.includes("%%")) return s ? [{ text: s }] : [];
+  const runs: MTextRunStyle[] = [];
+  let buf = "";
+  let underline = false, overline = false;
+  const flush = () => {
+    if (!buf) return;
+    runs.push({ text: buf, ...(underline ? { underline: true } : {}), ...(overline ? { overline: true } : {}) });
+    buf = "";
+  };
+  const toggle = (next: { underline: boolean; overline: boolean }) => {
+    if (next.underline === underline && next.overline === overline) return;
+    flush();
+    underline = next.underline;
+    overline = next.overline;
+  };
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === "%" && s[i + 1] === "%") {
+      const k = s[i + 2];
+      if (k === "%") { buf += "%"; i += 2; continue; }
+      if (k !== undefined) {
+        const sym = SYMBOL[k.toLowerCase()];
+        if (sym) { buf += sym; i += 2; continue; }
+        if (k === "u" || k === "U") { toggle({ underline: !underline, overline }); i += 2; continue; }
+        if (k === "o" || k === "O") { toggle({ underline, overline: !overline }); i += 2; continue; }
+        if (k === "k" || k === "K") { i += 2; continue; }
+        const m = /^\d{3}/.exec(s.slice(i + 2));
+        if (m) { buf += String.fromCharCode(parseInt(m[0], 10)); i += 4; continue; }
+      }
+    }
+    buf += s[i];
+  }
+  flush();
+  return runs;
 }
 
 /** Visual lines of a cleaned text value. */

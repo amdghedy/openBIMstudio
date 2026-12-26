@@ -21,7 +21,7 @@ async function openSheets(page: Page): Promise<void> {
   // Output -> New Sheet: the ribbon path a person takes to the sheets panel.
   await page.getByRole('button', { name: 'Output', exact: true }).first().click();
   await page.locator('.obs-ribbon button').filter({ hasText: 'New Sheet' }).first().click();
-  await expect(page.locator('.obs-sheets')).toBeVisible({ timeout: 30000 });
+  await expect(page.locator('#obs-sheets-2d-panel')).toBeVisible({ timeout: 30000 });
 }
 
 async function openCadPalette(page: Page): Promise<void> {
@@ -38,8 +38,8 @@ async function openCadPalette(page: Page): Promise<void> {
 async function measure(page: Page) {
   return page.evaluate(() => {
     const cad = document.getElementById('obs-cad-panel')!.getBoundingClientRect();
-    // The Sheets panel is a body-level fixed side panel, not a dockable one.
-    const dock = document.querySelector('.obs-sheets-panel') as HTMLElement;
+    // The one canonical Sheets panel (Batch 6 Wave 4).
+    const dock = document.querySelector('#obs-sheets-2d-panel') as HTMLElement;
     const sp = dock.getBoundingClientRect();
     const w = Math.min(cad.right, sp.right) - Math.max(cad.left, sp.left);
     const h = Math.min(cad.bottom, sp.bottom) - Math.max(cad.top, sp.top);

@@ -179,8 +179,16 @@ t("duplicate Equip button deduplicated (tool kept once, in HVAC)", () => {
 
 t("Live Sync + Worksets moved to Collaborate, not copied", () => {
   assert.ok(collabChunk.includes('"Live Sync"'), "Collaborate lacks Live Sync");
-  assert.strictEqual((collabChunk.match(/b\("workset"/g) || []).length, 5,
-    "Collaborate must hold all 5 workset buttons");
+  // The five workset buttons the tab reorganisation moved, by name. A bare
+  // count used to stand here, and it made the later Assign button look like the
+  // reorganisation going backwards: Assign is a wired feature of its own
+  // (worksets.assignAuthored plus its own form and toast), so a new workset
+  // tool is not a regression. Naming the five keeps exactly the protection the
+  // count was there for - these five are in Collaborate - and the assertions
+  // below still prove they were moved and not copied.
+  for (const label of ["Init", "New", "List", "Borrow", "Release"]) {
+    assert.ok(collabChunk.includes(`b("workset", "${label}"`), `Collaborate lacks the ${label} workset button`);
+  }
   assert.ok(!manageChunk.includes('"Live Sync"'), "Live Sync still in Manage (copied, not moved)");
   assert.ok(!manageChunk.includes('b("workset"'), "workset buttons still in Manage (copied, not moved)");
   assert.ok(!/groupLabel\("Collaboration"\)/.test(manageChunk), "Manage still has Collaboration group");

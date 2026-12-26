@@ -65,11 +65,20 @@ const D = (...a) => a.flat().join("\n") + "\n";
     const l = c.entities.find((e) => e.layer === "u|A"); near(l.start.x, 100); near(l.end.x, 100); near(l.end.y, 1000);
     r.hiddenLayers = ["0"]; const c2 = X.composeXrefs(s, { units: "mm" })[0]; assert.strictEqual(c2.entities.length, 1); assert.strictEqual(c2.hidden, 1);
   });
-  await t("clip polygon hides entities outside, keeps spanning ones", async () => {
+  // XCLIP cuts at the boundary (see tests/xclip-trim.test.cjs). This test used to pin the older behaviour,
+  // where a line that crossed the boundary was kept at full length and only entities wholly outside were
+  // dropped - which is what drew a clipped grid as a cross-hatch band. `clipped` now counts both kinds:
+  // an entity the boundary removed and an entity it cut.
+  await t("clip polygon drops entities outside and cuts the ones that span it", async () => {
     files["/proj/refs/k.dxf"] = mk([line(0, 0, 1, 1), line(50, 50, 51, 51), line(-100, 5, 100, 5)]);
     const s = new X.XrefStore("/proj/main.dxf", loader); const r = await s.attach("refs/k.dxf");
     r.clip = [{ x: -5, y: -5 }, { x: 5, y: -5 }, { x: 5, y: 10 }, { x: -5, y: 10 }];
-    const c = X.composeXrefs(s, {})[0]; assert.strictEqual(c.entities.length, 2); assert.strictEqual(c.clipped, 1);
+    const c = X.composeXrefs(s, {})[0];
+    assert.strictEqual(c.entities.length, 2);
+    assert.strictEqual(c.clipped, 2);
+    const cut = c.entities.find((e) => e.type === "LINE" && e.start.y === 5);
+    assert.ok(cut, "the spanning line is still drawn");
+    assert.deepStrictEqual([cut.start.x, cut.end.x], [-5, 5]);
   });
   await t("nested placement composes parent transform", async () => {
     files["/proj/refs/p.dxf"] = mk([], { xrefs: [{ name: "q", path: "q.dxf", kind: "attach" }] }); files["/proj/refs/q.dxf"] = mk([line(0, 0, 1, 0)]);

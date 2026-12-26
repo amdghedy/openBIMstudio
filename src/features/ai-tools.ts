@@ -218,6 +218,20 @@ export const TOOLS: ToolDef[] = [
     },
   },
 
+  {
+    name: "get_slab_metrics",
+    description:
+      "Measures a slab: its plan area and its total volume. Finds the slab by name (exact first, then part of the name) or by id; with no name and exactly one slab in the project, measures that one. " +
+      "Returns the numbers in the project's units together with the slab it matched and the thickness used. The area is the slab's OUTER plan boundary - openings modelled as separate elements are not subtracted - so the reply must say that rather than present a net area.",
+    parameters: {
+      type: "object",
+      properties: {
+        slab: { type: "string", description: "Slab name, or part of it" },
+        slabId: { type: "string", description: "Slab element id" },
+      },
+    },
+  },
+
   // ── Analysis ───────────────────────────────────────────────────────
   {
     name: "run_clash_test",
@@ -325,17 +339,73 @@ export const TOOLS: ToolDef[] = [
     name: "create_schedule",
     description:
       "Creates and saves a custom schedule. Columns and grouping must be " +
-      "chosen from list_schedule_columns.",
+      "chosen from list_schedule_columns; a column may also be an " +
+      "arbitrary parameter field written as param:<name>. Give either " +
+      "category (single) or categories (multi-category: rows matching " +
+      "any listed category), or neither for all elements. Optional " +
+      "filters: [{field, op, value}] row filters (AND; op one of " +
+      "eq/neq/gt/gte/lt/lte/contains/empty/notempty; field is a column " +
+      "key or param:<name>). Optional kind: \"standard\" (default), " +
+      "\"key\" (needs keySchedule {keyParameter, drivenFields, keys?}) or " +
+      "\"material\" (material takeoff; materialTakeoff {includeLayers}). " +
+      "Optional embedded {relation: hosted|in-room, category, columns} " +
+      "for a standard schedule.",
     parameters: {
       type: "object",
       properties: {
         name: { type: "string" },
         category: { type: "string" },
+        categories: { type: "array", items: { type: "string" } },
         columns: { type: "array", items: { type: "string" } },
         grouping: { type: "array", items: { type: "string" } },
         sortBy: { type: "string" },
+        filters: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              field: { type: "string" },
+              op: { type: "string" },
+              value: { type: ["string", "number"] },
+            },
+            required: ["field", "op"],
+          },
+        },
         useCostData: { type: "boolean" },
         useLiveQuantities: { type: "boolean" },
+        kind: { type: "string", enum: ["standard", "key", "material"] },
+        keySchedule: {
+          type: "object",
+          properties: {
+            keyParameter: { type: "string" },
+            drivenFields: { type: "array", items: { type: "string" } },
+            keys: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  name: { type: "string" },
+                  values: { type: "object" },
+                },
+                required: ["name"],
+              },
+            },
+          },
+          required: ["keyParameter", "drivenFields"],
+        },
+        embedded: {
+          type: "object",
+          properties: {
+            relation: { type: "string", enum: ["hosted", "in-room"] },
+            category: { type: ["string", "null"] },
+            columns: { type: "array", items: { type: "string" } },
+          },
+          required: ["relation", "columns"],
+        },
+        materialTakeoff: {
+          type: "object",
+          properties: { includeLayers: { type: "boolean" } },
+        },
       },
       required: ["name"],
     },
@@ -500,6 +570,7 @@ export async function executeTool(call: ToolCall): Promise<ToolResult> {
       case "get_element_properties": return await getElementPropertiesTool(call.args);
       case "get_element_evidence": return await getElementEvidenceTool(call.args);
       case "query_elements": return await queryElementsTool(call.args);
+      case "get_slab_metrics": return await getSlabMetricsTool(call.args);
 
       case "run_clash_test": return await runClashTestTool(call.args);
       case "summarize_clashes": return await summarizeClashesTool();
@@ -796,6 +867,60 @@ function matchFilter(actual: string | undefined, op: string, expected: any): boo
     case "lte": return parseFloat(actual) <= Number(expected);
     default: return false;
   }
+}
+
+/**
+ * Slab area and volume, as numbers the user can check by hand.
+ *
+ * The geometry is the authored element's own plan polygon and thickness, so the
+ * numbers are the model's, not a measurement of the rendered mesh. Openings on
+ * the slab are separate elements and are not subtracted; the note in the result
+ * says so, because a bare area would read as a net area.
+ */
+async function getSlabMetricsTool(args: Record<string, any>): Promise<ToolResult> {
+  const { getCurrentProject } = await import("../modules/projects/projects");
+  const { findSlab, slabAreaM2, slabVolumeM3 } = await import("../modules/projects/slab-metrics");
+  const { fmtArea, fmtVolume, fmtLength } = await import("../core/units");
+
+  const project: any = getCurrentProject();
+  const elements: any[] = Array.isArray(project?.elements) ? project.elements : [];
+  const { match, slabs } = findSlab(elements, { id: args.slabId, name: args.slab });
+
+  if (!match) {
+    const names = slabs.map((s) => String(s.name ?? "").trim() || String(s.id ?? "")).filter(Boolean);
+    if (!names.length) return { ok: false, error: "This project has no slabs, so there is nothing to measure." };
+    return {
+      ok: false,
+      error: `No single slab matches that name. Slabs in this project: ${names.join(", ")}. Name one of them.`,
+    };
+  }
+
+  const slab: any = match.slab;
+  const area = slabAreaM2(slab);
+  const volume = slabVolumeM3(slab);
+  const thickness = Number(slab?.params?.thickness ?? 0);
+  if (!(area > 0)) {
+    return { ok: false, error: `${slab.name || slab.id} has no closed plan polygon, so its area cannot be measured.` };
+  }
+  if (!(thickness > 0)) {
+    return { ok: false, error: `${slab.name || slab.id} has no thickness, so its volume cannot be measured.` };
+  }
+
+  return {
+    ok: true,
+    data: {
+      slab: slab.name || slab.id,
+      slabId: slab.id,
+      matchedBy: match.how,
+      areaM2: Number(area.toFixed(4)),
+      volumeM3: Number(volume.toFixed(4)),
+      thicknessM: thickness,
+      area: fmtArea(area),
+      volume: fmtVolume(volume),
+      thickness: fmtLength(thickness),
+      note: "Area is the slab's outer plan boundary; openings are not subtracted. Volume is that area times the slab thickness.",
+    },
+  };
 }
 
 async function queryElementsTool(args: Record<string, any>): Promise<ToolResult> {
@@ -1209,11 +1334,31 @@ async function createScheduleTool(args: Record<string, any>): Promise<ToolResult
     const spec: any = {
       name,
       category: args.category ? String(args.category) : null,
+      categories: Array.isArray(args.categories)
+        ? args.categories.map(String)
+        : undefined,
       columns: Array.isArray(args.columns) ? args.columns.map(String) : undefined,
       grouping: Array.isArray(args.grouping) ? args.grouping.map(String) : undefined,
       sortBy: args.sortBy ? String(args.sortBy) : undefined,
+      scheduleFilters: Array.isArray(args.filters) ? args.filters : undefined,
       useCostData: args.useCostData !== false,
       useLiveQuantities: args.useLiveQuantities !== false,
+      kind: ["key", "material", "standard"].includes(args.kind) ? args.kind : undefined,
+      keySchedule: args.keySchedule && typeof args.keySchedule === "object" ? args.keySchedule : undefined,
+      embedded: args.embedded && typeof args.embedded === "object"
+        ? {
+            relation: args.embedded.relation,
+            category: args.embedded.category ?? null,
+            // Embedded columns are column objects in the definition;
+            // the AI names keys, resolved like top-level columns.
+            columns: (Array.isArray(args.embedded.columns) ? args.embedded.columns : [])
+              .map((k: any) => builder.getColumnTemplate(String(k)))
+              .filter(Boolean),
+          }
+        : undefined,
+      materialTakeoff: args.materialTakeoff && typeof args.materialTakeoff === "object"
+        ? { includeLayers: args.materialTakeoff.includeLayers === true }
+        : undefined,
     };
 
     const def = builder.buildSchedule(spec);
@@ -1230,8 +1375,11 @@ async function createScheduleTool(args: Record<string, any>): Promise<ToolResult
         id: stored.id,
         name: stored.name,
         category: stored.category,
+        categories: stored.categories ?? null,
         columns: stored.columns.map((c: any) => c.key),
         grouping: stored.grouping?.map((g: any) => g.key) ?? [],
+        filters: stored.filters ?? [],
+        kind: stored.kind ?? "standard",
         saved: true,
       },
     };
@@ -1614,6 +1762,21 @@ export function setupAiTools(): void {
     label: "AI · Focus on selection",
     category: "AI",
     run: () => executeTool({ id: "t", name: "focus_camera", args: {} }),
+  });
+  registerCommand({
+    id: "ai.slabMetrics",
+    label: "AI · Slab area and volume",
+    category: "AI",
+    run: async () => {
+      const { uiAlert } = await import("../core/notify");
+      const res = await executeTool({ id: "t", name: "get_slab_metrics", args: {} });
+      if (!res.ok) { uiAlert(res.error || "Could not measure a slab."); return; }
+      const d: any = res.data;
+      uiAlert(
+        `${d.slab}\n\nArea: ${d.area}\nVolume: ${d.volume}\nThickness: ${d.thickness}\n\n` +
+        "Area is the slab's outer plan boundary; openings are not subtracted. Volume is that area times the thickness.",
+      );
+    },
   });
   registerCommand({
     id: "ai.buildIndex",

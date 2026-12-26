@@ -201,6 +201,36 @@ class RefPlanesStore {
     return line;
   }
 
+  /**
+   * Edit a plane's name / origin / normal / extent (Batch 8 Wave 3:
+   * rename + offset editing from the View Tools Manager). Pinned seed
+   * work planes refuse geometry edits but may be renamed? No — pinned
+   * planes are modelling infrastructure; refuse the whole edit so the
+   * UI can say so honestly instead of half-applying.
+   */
+  updatePlane(
+    id: RefPlaneId,
+    patch: Partial<Pick<RefPlane, "name" | "origin" | "normal" | "extent">>,
+  ): RefPlane | null {
+    const existing = this.planes.get(id);
+    if (!existing || existing.pinned) return null;
+    const next: RefPlane = {
+      ...existing,
+      ...(patch.name !== undefined ? { name: patch.name } : {}),
+      ...(patch.origin ? { origin: { ...patch.origin } } : {}),
+      ...(patch.normal ? { normal: { ...patch.normal } } : {}),
+      ...(patch.extent !== undefined ? { extent: patch.extent } : {}),
+    };
+    const n = Math.hypot(next.normal.x, next.normal.y, next.normal.z);
+    if (!Number.isFinite(n) || n < 1e-9) return null;
+    next.normal = { x: next.normal.x / n, y: next.normal.y / n, z: next.normal.z / n };
+    if (![next.origin.x, next.origin.y, next.origin.z, next.extent].every(Number.isFinite)
+      || next.extent <= 0 || !next.name.trim()) return null;
+    this.planes.set(id, next);
+    this.persist();
+    return next;
+  }
+
   removePlane(id: RefPlaneId): boolean {
     const p = this.planes.get(id);
     if (!p || p.pinned) return false;

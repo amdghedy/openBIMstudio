@@ -42,10 +42,19 @@ import {
   paperMmToWorldForScale,
   resolveUnderlayLevel,
 } from "../modules/views/plan-view-controls";
-import { ensurePlanViewForLevel, getView, reconcilePlanViews, updateView } from "../modules/views/store";
+import { annotationSourceViewId, ensurePlanViewForLevel, getView, listViews, reconcilePlanViews, resolveViewColorScheme, resolveViewOrientation, resolveViewPhase, resolveViewPlanOptions, updateView, vgSourceViewId } from "../modules/views/store";
+import {
+  levelIndexForPlanView, planWorkspaceRefusal, planWorkspaceTitle,
+  resolvePlanWorkspaceBinding, workspaceOverrideAfterLevelChange,
+} from "../modules/views/plan-workspace-view";
+import { listSchemeOptions } from "../modules/area-plans/types";
+import {
+  elevationMarkerAt, elevationMarkerEntities, elevationMarkers,
+} from "../modules/views/elevation-marker";
 import { applyCropToPlanGeometry, resolvePlanCrop, rectToViewDefCrop, viewDefCropToRect } from "../modules/drawings/plan-crop";
 import { dropSegmentsInsideFills, fragmentCutFills, projectedBoundaryEdges } from "../modules/drawings/plan-fragment-fill";
 import { scopeBoxesForView } from "../modules/scope-box/scope-box";
+import { refPlanesStore } from "../modules/ref-planes/ref-planes";
 import { MODULE_STATE_CHANGED_EVENT } from "../modules/projects/module-state";
 import { ctx } from "../core/context";
 
@@ -53,6 +62,19 @@ import { ctx } from "../core/context";
 // authoring store: hand the geometry module a lookup once, through the same
 // dynamic import the rest of this panel uses, so a moved grid takes its
 // dimensions with it and a deleted one leaves them orphaned.
+// Spot coordinate frame (Batch 5 Wave 2): same survey lookup the
+// annotation layer registers, so the canvas label and the sheet
+// label state the same frame. No georeference => null => the label
+// reads model X/Z/EL labelled "(model)".
+void import("../modules/gis/point-coordinate-system")
+  .then((m) => setSpotSurveyLookup((x, y, z) => {
+    const r = m.inspectPoint(m.setupFromLiveState(), [x, y, z]);
+    const survey = r.survey.viaGeoref ?? r.survey.viaBaseSurvey;
+    return survey
+      ? { easting: survey.easting, northing: survey.northing, elevation: survey.elevation, unit: survey.unit, source: survey.source }
+      : null;
+  }))
+  .catch(() => { /* no GIS setup in this build: spot coordinate reads (model) */ });
 void import("./authoring")
   .then((m) => setPlanGridLookup((id) => {
     const g = m.getGrids().find((x) => x.id === id);
@@ -69,14 +91,39 @@ import {
   PreviousSelectionStore,
   resolveClickMode,
 } from "./selection-semantics";
-import { buildTagAll, elementAnchor, leaderEnd, pointInBox, tagLabel, textBox, type TagMode } from "../modules/views/plan-tags";
+import { buildTagAll, elementAnchor, leaderEnd, pointInBox, textBox, type TagMode } from "../modules/views/plan-tags";
 import {
-  areaAtPoint, areaTagLabel, chainLineForPoints, chainSegments, insulationBattingPoints,
-  roomAtPoint, roomTagLabel, slopeLabel, slopeOfElement, tagModeLabel,
+  areaAtPoint, chainLineForPoints, chainSegments, insulationBattingPoints,
+  roomAtPoint, slopeLabel, slopeOfElement,
   TAG_MODE_DEFS, type AnnotateTagMode, type ChainKind,
 } from "../modules/views/annotate-distinctions";
 import { dimLineEnds, distToSegment, moveDimLineTo } from "../modules/views/plan-dim-geometry";
-import { ORPHAN_DIM_COLOR, ORPHAN_DIM_TEXT, planAngularDegrees, planDimLineEnds, planDimOrphaned, planDimPoints, planRadialRadius, resolvePlanRef, setPlanGridLookup } from "../modules/views/plan-annotation-geometry";
+import { ORPHAN_DIM_COLOR, ORPHAN_DIM_TEXT, distanceToSegment, planAngularDegrees, planAngularSpan, planChainPoints, planDimLineEnds, planDimOrphaned, planDimPoints, planRadialRadius, resolvePlanRef, resolveSectionMarkerDirection, setPlanGridLookup } from "../modules/views/plan-annotation-geometry";
+import {
+  listDimensionTypes, getDimensionType, updateDimensionType,
+  onDimensionTypesChange, formatDimensionAngle, dimensionDisplayText,
+  arcLengthMetres, arcIsMajor, circleThroughPoints, chainSegmentPairs,
+  chainSegmentsEqual, insertChainReference, removeChainReference,
+  ordinateLabel, effectiveDimensionUnit,
+  type DimensionType,
+} from "../modules/views/dimension-types";
+import { openDimensionTypesDialog } from "../modules/views/dimension-types-dialog";
+import {
+  listTextTypes, getTextType, onTextTypesChange, resolveNoteStyle,
+  wrapNoteText, alignAnchor, DEFAULT_TEXT_TYPE_ID,
+  type TextAlign, type LeaderArrow,
+} from "../modules/views/text-types";
+import { openTextTypesDialog } from "../modules/views/text-types-dialog";
+import {
+  listTagTypes, getTagType, onTagTypesChange, tagTypeForPlacement,
+  tagTypeLabel, tagBoxMm, TAG_TYPE_CATEGORIES,
+  type TagOrientation,
+} from "../modules/views/tag-types";
+import { openTagTypesDialog } from "../modules/views/tag-types-dialog";
+import { resolvePlanTag } from "../modules/views/plan-annotation-geometry";
+import {
+  planSpotLabel, planSlopeLabel, setSpotSurveyLookup,
+} from "../modules/views/spot-annotations";
 import { setPlanAnnotationProvider } from "../modules/views/plan-annotation-source";
 import {
   computePlanTempDims,
@@ -91,10 +138,25 @@ import { pauseRenderLoop } from "../core/renderer-lifecycle";
 import { buildAutoDimensions, buildRangeDimension } from "../modules/views/auto-dim-chains";
 import { resolveElementRef } from "../modules/views/element-snap-points";
 import { getNorthState, onNorthChanged, planRotationDeg, setNorthState, formatNorthAngle } from "../modules/north/north";
-import { listAllRevisions, listCloudsVisibleInView, onRevisionStoreChange } from "../modules/revisions/model";
+import { listAllRevisions, listCloudsVisibleInView, onRevisionStoreChange, revisionShortLabel } from "../modules/revisions/model";
 import { cloudPolygonToPolyline, revisionDeltaTag } from "../modules/revisions/cloud-renderer";
 import { edgeMidpoint, insertVertex, removeVertex, moveVertex, isValidBoundary } from "../modules/views/boundary-edit";
 import { toolState, type ActiveTool } from "../modules/views/tools";
+import { getDetailCallouts, detailCalloutLabel, getTags as getCanonicalTags } from "../modules/views/annotations";
+import {
+  getDetailItems, detailItemEntities, detailItemCategory, moveDetailItem,
+  updateDetailItem, removeDetailItem, setDetailItems,
+  resolveViewReferenceLabel, repeatingDetailCount,
+  type DetailItem,
+} from "../modules/views/detail-items";
+import { listComponents } from "../modules/detail-components/types";
+import {
+  hiddenAnnotationIdSet, hiddenMarkerKeys, elevationMarkerKey,
+  calloutMarkerKey, hideAnnotationInView, hideMarkerInView,
+  hiddenCount, unhideAllInView,
+} from "../modules/views/annotation-visibility";
+import { sectionMarkerKey } from "../modules/views/plan-annotation-geometry";
+import { listSheets } from "../modules/sheets/sheets";
 import { verbForTool, PLAN_MODIFY_VERBS } from "../modules/plan/plan-modify";
 import { findPlanSnap as findPlanFeatureSnap, snapSvgMarkup, type PlanSnapHit } from "../modules/views/plan-snap";
 import { resolveDoubleClickAction } from "../modules/double-click/double-click-dispatch";
@@ -131,32 +193,61 @@ import { getSchema, type PropertyField } from "./property-schema";
 import {
   addRegion, getRegions, removeRegion, updateRegion, moveRegion, hitTestRegion,
   planRegionCutPlaneAt, planRegionHighestCut,
-  serializeRegions, loadRegions, regionsToEntities, type Region2D,
+  serializeRegions, loadRegions, regionsToEntities, setLegacyRegionViewResolver,
+  type Region2D,
 } from "../modules/filled-regions/types";
 import { getPattern } from "../modules/detail-patterns/hatch-patterns";
 import { isViewOnly } from "../modules/collaboration/share-session";
 import { viewTemplatesStore } from "../modules/view-templates/view-templates-store";
-import { annotationCategoryVisible, lineWeightToPt, resolveElementVisibility } from "../modules/view-templates/vg-apply";
+import { annotationCategoryGraphics, annotationCategoryVisible, lineWeightToPt, resolveElementVisibility, resolveFragmentVisibility, VG_TRANSPARENT_OPACITY } from "../modules/view-templates/vg-apply";
+import { patternDash } from "../modules/object-styles/types";
+import { objectStylesStore } from "../modules/object-styles/store";
+import { generateFillPatternGeometry } from "../modules/fill-patterns/types";
+import { fillPatternsStore } from "../modules/fill-patterns/store";
+import { clipLinesToPolygon } from "../modules/filled-regions/polygon";
 import { setActiveViewIdForDialogs } from "../modules/view-templates/active-view";
-import { keynoteTagGeometry, keynoteTagsFromAssignments, type KeynoteTagMode } from "../modules/keynotes/render";
+import {
+  keynoteAnchorFromElements, keynoteTagGeometry, keynoteTagsFromAssignments,
+  KEYNOTE_TAG_INK,
+} from "../modules/keynotes/render";
+import { getKeynoteTagMode, setKeynoteTagMode } from "../modules/keynotes/types";
 import { getToolKeynote } from "../modules/keynotes/tool-state";
 import { phasesStore } from "../modules/phases/phases";
 import { designOptionsStore } from "../modules/design-options/design-options";
-import { GRID_BUBBLE_RADIUS_MM } from "../modules/grid-bubbles/types";
+import { GRID_BUBBLE_RADIUS_MM, isGridBubbleHidden, setGridBubbleHidden } from "../modules/grid-bubbles/types";
 
 /** Matchline stroke: the drawing-convention heavy dash, dark red-brown. */
 const MATCHLINE_COLOR = "#7c2d12";
-/** Keynote tag ink: the bubble ring, its leader and the number inside. */
-const KEYNOTE_TAG_INK = "#111827";
+const SCOPE_BOX_COLOR = "#2563eb";
+const REFERENCE_PLANE_COLOR = "#0d9488";
 import type { VisibilityGraphicsState } from "../modules/view-templates/types";
 
 /* -------------------------------------------------------------------------
    State
    ------------------------------------------------------------------------- */
 let currentPlan: PlanView | null = null;
-/** Keynote tag style: a numbered bubble (the default) or the keynote code itself. */
-let keynoteTagMode: KeynoteTagMode = "number";
+/** Keynote tag style lives in the keynotes store (getKeynoteTagMode), so
+ *  the sheet draws the same tag this canvas draws. */
 let currentZoom = 1;
+/**
+ * The view's paper scale as a multiplier on the drawing: 1:100 is 1, 1:50 is 2,
+ * 1:200 is 0.5. A plan drawn at 1:20 is five times the size of the same plan at
+ * 1:100, which is what the View Scale control means.
+ */
+function paperZoom(): number {
+  const s = Number(planViewScale);
+  return Number.isFinite(s) && s > 0 ? s / 100 : 1;
+}
+/**
+ * What the viewBox is divided by and what the status bar reports: the wheel zoom
+ * times the paper scale. At 1:100 this is the wheel zoom alone, so the default
+ * scale behaves exactly as before; at 1:20 a fit-sized wheel zoom draws five
+ * times larger. Every world-per-pixel conversion goes through this, so hit
+ * tolerances, annotation sizes and the crop frame stay consistent with it.
+ */
+function effectiveZoom(): number {
+  return currentZoom / paperZoom();
+}
 let panX = 0, panY = 0;
 let generating = false;
 let cancelHandle: { cancelled: boolean } | null = null;
@@ -272,6 +363,11 @@ let authoredRefreshTimer: ReturnType<typeof setInterval> | null = null;
 
 type DimensionUnit = "mm" | "cm" | "m" | "ft" | "in" | "ft-in";
 type DimensionTick = "diagonal" | "dot" | "arrow";
+/** Canvas adapter over a dimension type (Batch 5 Wave 1). The three
+ *  global presets are seed types in the project registry now; a placed
+ *  dimension names its type (typeId) and renders in that type, so
+ *  changing the active type affects new dimensions only and editing a
+ *  type restyles only its dimensions. */
 interface DimensionStyle {
   id: string;
   name: string;
@@ -280,27 +376,37 @@ interface DimensionStyle {
   textSize: number;
   color: string;
   tick: DimensionTick;
+  offsetMm: number;
+  lineWeightPt: number;
 }
 
-const DEFAULT_DIMENSION_STYLES: DimensionStyle[] = [
-  { id: "bim-aligned", name: "Aligned · 2.5 mm", unit: "mm", precision: 0, textSize: 2.5, color: "#1d4ed8", tick: "diagonal" },
-  { id: "bim-engineering", name: "Engineering · 3 mm", unit: "mm", precision: 0, textSize: 3, color: "#1e40af", tick: "diagonal" },
-  { id: "decimal-m", name: "Decimal Meters", unit: "m", precision: 3, textSize: 2.5, color: "#1d4ed8", tick: "arrow" },
-];
 const DIM_STYLE_KEY = "obs.bim.dimension-styles.v1";
 function loadDimensionStyleId(): string {
-  try { return localStorage.getItem(DIM_STYLE_KEY) ?? DEFAULT_DIMENSION_STYLES[0].id; } catch { return DEFAULT_DIMENSION_STYLES[0].id; }
+  try { return localStorage.getItem(DIM_STYLE_KEY) ?? "bim-aligned"; } catch { return "bim-aligned"; }
 }
 let activeDimensionStyleId = loadDimensionStyleId();
-/* Units the user explicitly picked per style; without a pick the style
-   follows the project length unit (ft-in in an Imperial project, mm else). */
-const customizedDimUnits = new Set<string>();
 const projectDimUnit = (): DimensionUnit =>
   ["ft", "in", "ft-in"].includes(units.getConfig().length) ? "ft-in" : "mm";
-const getDimensionStyle = (): DimensionStyle => {
-  const s = DEFAULT_DIMENSION_STYLES.find((d) => d.id === activeDimensionStyleId) ?? DEFAULT_DIMENSION_STYLES[0];
-  return customizedDimUnits.has(s.id) ? s : { ...s, unit: projectDimUnit() };
-};
+function styleFromType(type: DimensionType): DimensionStyle {
+  return {
+    id: type.id,
+    name: type.name,
+    unit: effectiveDimensionUnit(type, projectDimUnit()),
+    precision: type.precision,
+    textSize: type.textSizePt,
+    color: type.color,
+    tick: type.tick,
+    offsetMm: type.offsetMm,
+    lineWeightPt: type.lineWeightPt,
+  };
+}
+/** The active type (new dimensions), or a named type when given. */
+const getDimensionStyle = (typeId?: string): DimensionStyle =>
+  styleFromType(getDimensionType(typeId ?? activeDimensionStyleId));
+/** The type a placed dimension names; pre-type records follow the
+ *  active type until load migration stamps them. */
+const styleForDim = (d: { typeId?: string }): DimensionStyle =>
+  getDimensionStyle(d.typeId ?? activeDimensionStyleId);
 
 /**
  * Batch 1 — scale, view range and detail level are properties of the
@@ -352,14 +458,43 @@ try {
 } catch { /* poche defaults on */ }
 let planCropView = false;
 /**
- * R14 — the live crop region is keyed by the current level's plan ViewDef
- * id (`plan-level-0`, `plan-level-1`, …), NOT the old hard-coded
- * "plan-view-1", which matched no seeded view. The id is resolved from
- * the selected level at call time so the stored crop (ViewDef.crop) and
- * the live region are the same crop. The "plan-view-1" fallback survives
- * only as PLAN_CROP_FALLBACK_VIEW_ID for when no level is selected.
+ * Batch 2b — the workspace can be bound to one specific plan / RCP
+ * view (a duplicate or dependent opened from the Project Browser)
+ * instead of the level's canonical plan. While bound:
+ *  - annoViewId() returns that view: crop, scale, view range, plan
+ *    options, phase, orientation, VG, hidden lists and grid bubbles
+ *    resolve from it and write back to it;
+ *  - annoSourceViewId() returns its annotation source (the primary
+ *    for a dependent, itself otherwise): annotation records draw
+ *    from, and edits write into, that record set — the same records
+ *    the sheet projects for this view.
+ * Picking a Level by hand clears the binding (canonical plan for
+ * that level); the header names the open view while bound.
+ */
+let workspaceOverrideViewId: string | null = null;
+
+/** The bound override view, or null (clearing a stale/invalid one). */
+function workspaceOverrideView() {
+  if (!workspaceOverrideViewId) return null;
+  try {
+    const view = getView(workspaceOverrideViewId);
+    if (view && !planWorkspaceRefusal(view)) return view;
+  } catch { /* store unavailable */ }
+  workspaceOverrideViewId = null;
+  return null;
+}
+
+/**
+ * R14 — the live crop region is keyed by the bound view's id: the
+ * override view when one is open (its own crop), else the current
+ * level's canonical plan ViewDef id (`plan-level-0`, …), NOT the old
+ * hard-coded "plan-view-1", which matched no seeded view. The
+ * "plan-view-1" fallback survives only as PLAN_CROP_FALLBACK_VIEW_ID
+ * for when no level is selected.
  */
 function currentPlanCropViewId(): string {
+  const override = workspaceOverrideView();
+  if (override) return override.id;
   try {
     const levels = listAvailableLevels();
     const selected = levels[Number(levelSelect.value) || 0] ?? levels[0];
@@ -374,19 +509,23 @@ function currentPlanCropViewId(): string {
  * drew on Level 1, and there was no way to say which view's sheet it belonged
  * to. New records carry the view id. Records saved before this carry none and
  * keep drawing in every plan, so opening an older project does not make its
- * dimensions disappear.
+ * dimensions disappear. The default comparison is the annotation
+ * SOURCE id: on a dependent view the primary's records are the ones
+ * on screen.
  */
-function annoInView(rec: { viewId?: string }, view: string = annoViewId()): boolean {
+function annoInView(rec: { viewId?: string }, view: string = annoSourceViewId()): boolean {
   return !rec.viewId || rec.viewId === view;
 }
 /**
- * The view a new annotation belongs to: the plan view of the level on screen.
- *
- * That view is the one a sheet names, so the canvas and the sheet agree on the
- * id. It is created on demand for the level being opened; when the store cannot
- * be reached the crop id is still a stable answer for this session.
+ * The view this workspace is bound to: the override view when one is
+ * open (Batch 2b), else the canonical plan view of the level on
+ * screen — the one a sheet names, created on demand for the level
+ * being opened. View properties (scale, range, VG, …) resolve from
+ * and write to this id. Annotation records use annoSourceViewId().
  */
 function annoViewId(): string {
+  const override = workspaceOverrideView();
+  if (override) return override.id;
   try {
     const levels = listAvailableLevels();
     const selected = levels[Number(levelSelect.value) || 0] ?? levels[0];
@@ -395,16 +534,72 @@ function annoViewId(): string {
   return currentPlanCropViewId();
 }
 /**
+ * The view whose annotation this workspace draws and edits: the
+ * bound view itself, or — for a dependent — its primary, so
+ * detailing placed here appears on the primary, the dependent and
+ * their sheets alike, with no copy step.
+ */
+function annoSourceViewId(): string {
+  const viewId = annoViewId();
+  try { return annotationSourceViewId(viewId); } catch { return viewId; }
+}
+/**
+ * Drop the specific-view binding (manual Level change): the workspace
+ * returns to the picked level's canonical plan. Returns whether a
+ * binding was actually cleared, so callers can say so.
+ */
+function clearWorkspaceOverride(): boolean {
+  if (!workspaceOverrideViewId) return false;
+  workspaceOverrideViewId = workspaceOverrideAfterLevelChange(workspaceOverrideViewId);
+  // Re-adopt crop/scale/range from the canonical view even when its
+  // id happens to equal the view just unbound.
+  lastCropSyncViewId = null;
+  lastPerViewSyncViewId = null;
+  try { updateWorkspaceTitle(); } catch { /* header not built yet */ }
+  return true;
+}
+
+/** The current binding, resolved against the live store (header/UI). */
+function workspaceBinding() {
+  let views: ReturnType<typeof listViews> = [];
+  try { views = listViews(); } catch { /* store unavailable */ }
+  // Fallback only: annoViewId() already returns the canonical plan
+  // when the override is missing/stale, which is exactly the view the
+  // resolver should land on in that case.
+  return resolvePlanWorkspaceBinding({
+    overrideViewId: workspaceOverrideViewId,
+    canonicalViewId: annoViewId(),
+    views,
+  });
+}
+/** Scope boxes cropping this workspace: the bound view's plus, for a
+ *  dependent, its primary's — application is inherited, matching the
+ *  scene generator's crop. */
+function scopeBoxesForWorkspace() {
+  const bound = annoViewId();
+  const source = annoSourceViewId();
+  return [...new Map(
+    [...scopeBoxesForView(bound), ...(source !== bound ? scopeBoxesForView(source) : [])]
+      .map((b) => [b.id, b]),
+  ).values()];
+}
+
+/**
  * This plan view's effective VG (template + local overrides, with the
  * ViewDef's templateId as fallback for an unbound view) — the same
- * resolution the sheet and Views panel use, so an annotation category
- * hidden there is hidden here. Model categories are NOT gated in the
- * workspace yet (separate gap); this answers annotation categories only.
+ * resolution the sheet and Views panel use, so a category (model or
+ * annotation) hidden there is hidden here (Batch 4 Wave 1). A
+ * dependent inherits its primary's binding (vgSourceViewId) until a
+ * VG write on the dependent gives it its own.
  */
 function planVgFor(viewId: string): VisibilityGraphicsState {
+  let vgId = viewId;
   let templateId: string | null = null;
-  try { templateId = getView(viewId)?.templateId ?? null; } catch { /* store unavailable */ }
-  return viewTemplatesStore.getEffectiveVg(viewId, templateId);
+  try {
+    vgId = vgSourceViewId(viewId);
+    templateId = getView(vgId)?.templateId ?? null;
+  } catch { /* store unavailable */ }
+  return viewTemplatesStore.getEffectiveVg(vgId, templateId);
 }
 
 /**
@@ -416,48 +611,72 @@ function planVgFor(viewId: string): VisibilityGraphicsState {
  * ladder's default) is the cut width, heavier pens climb from there — clamped
  * to 0.5-2.5x so an override stays a line, not a bar.
  */
-const VG_DEFAULT_WEIGHT_PT = lineWeightToPt(3) ?? 0.18;
 function vgWeightWidth(weight: number | null | undefined): number | null {
-  const pt = lineWeightToPt(weight);
+  // Screen ratio derived from the same line-weight-by-scale table the
+  // scene path prints from (Batch 4 Wave 2), at this view's scale:
+  // weight 3 is the cut width, heavier pens climb from there, clamped
+  // to 0.5-2.5x so an override stays a line, not a bar. The canvas
+  // itself is screen-space, so the ratio — not the paper width — is
+  // what transfers; editing the table still moves the canvas.
+  const pt = lineWeightToPt(weight, planViewScale);
   if (pt === null) return null;
-  const ratio = Math.min(2.5, Math.max(0.5, pt / VG_DEFAULT_WEIGHT_PT));
+  const base = lineWeightToPt(3, planViewScale) ?? 0.18;
+  const ratio = Math.min(2.5, Math.max(0.5, pt / base));
   return STYLE.cut.width * ratio;
 }
 
 /**
  * This view's Visibility/Graphics as the plan generator wants it, so the live
- * canvas paints what the sheet and the Views panel paint: category line colour
- * and weight, a filter's emphasize override, and halftone.
- *
- * Category visibility is deliberately NOT gated here yet — the canvas hides
- * annotation categories and leaves model categories alone (a separate,
- * documented gap), and turning gating on inside a restyle change would make
- * elements vanish as a side effect. isVisible therefore answers true.
+ * canvas paints what the sheet and the Views panel paint (Batch 4 Wave 1):
+ * model-category visibility gating (including showModel, phase/design-option
+ * and filter hides), cut-vs-projection, halftone, category line/surface
+ * colour and weight, transparency, and a filter's emphasize override — the
+ * same resolveElementVisibility answer generators/plan.ts uses.
  */
 function planVgVisibility(viewId: string) {
   const vg = planVgFor(viewId);
   const cache = new Map<string, ReturnType<typeof resolveElementVisibility>>();
-  const resolve = (el: any) => {
-    let r = cache.get(el.id);
+  const resolve = (el: any, subcategory?: string | null) => {
+    const key = subcategory ? `${el.id}|${subcategory}` : el.id;
+    let r = cache.get(key);
     if (!r) {
+      const viewPhase = resolveViewPhase(viewId);
       r = resolveElementVisibility(el, vg, {
-        phaseVisible: (a) => phasesStore.isVisible(a),
+        phaseVisible: (a) => phasesStore.isVisible(a, viewPhase),
+        phaseGraphics: (a) => phasesStore.phaseGraphicsFor(a, viewPhase),
+        discipline: getView(viewId)?.discipline,
         designOptionVisible: (id) => designOptionsStore.isVisible(id),
-      });
-      cache.set(el.id, r);
+      }, subcategory);
+      cache.set(key, r);
     }
     return r;
   };
   return {
-    isVisible: () => true,
+    isVisible: (el: any) => resolve(el).visible,
     halftone: (el: any) => resolve(el).halftone,
-    style: (el: any) => {
-      const r = resolve(el);
-      const out = r.lineColor || r.surfaceColor || r.lineWeight != null
-        ? { lineColor: r.lineColor ?? null, surfaceColor: r.surfaceColor ?? null, lineWeight: r.lineWeight ?? null }
-        : null;
-      return out;
+    cut: (el: any) => resolve(el).cut !== "projection",
+    // Same cascade stamp generators/plan.ts passes (Wave 2): object
+    // style < VG < subcategory < filter, cut and projection fields.
+    style: (el: any, subcategory?: string | null) => {
+      const r = resolve(el, subcategory);
+      return {
+        lineColor: r.lineColor ?? null, surfaceColor: r.surfaceColor ?? null,
+        lineWeight: r.lineWeight ?? null, linePattern: r.linePattern ?? null,
+        cutLineColor: r.cutLineColor ?? null, cutLineWeight: r.cutLineWeight ?? null,
+        cutLinePattern: r.cutLinePattern ?? null,
+        surfacePattern: r.surfacePattern ?? null,
+        cutPattern: r.cutPattern ?? null,
+        objectSurfacePattern: r.objectSurfacePattern ?? null,
+        objectCutPattern: r.objectCutPattern ?? null,
+        transparent: !!r.transparent, halftone: r.halftone,
+        ...(r.opacity !== undefined ? { opacity: r.opacity } : {}),
+      };
     },
+    partVisible: (el: any, subcategory: string | null) => resolve(el, subcategory).visible,
+    // Linked fragments (Wave 4): same category VG + per-link
+    // override the sheet path resolves.
+    fragment: ({ modelId, itemId, category }: any) =>
+      resolveFragmentVisibility(vg, modelId, itemId, category),
   };
 }
 /** View id the live crop was last synced from the store for (level switches only). */
@@ -746,7 +965,12 @@ function planFieldValue(field: PropertyField, el: any, typeKey: string): string 
 
 function renderPlanViewProperties() {
   planPropsBody.innerHTML = "";
-  planPropsHeader.innerHTML = `<span style="flex:1">Floor Plan · View Properties</span>`;
+  // Name the bound view (Batch 2b): duplicate/dependent/RCP opened
+  // here is not the canonical plan, and the panel must not imply it is.
+  const binding = workspaceBinding();
+  planPropsHeader.innerHTML = `<span style="flex:1">${escapeHtml(
+    binding.view ? `${planWorkspaceTitle(binding.view, binding.primary)} · View Properties` : "Floor Plan · View Properties",
+  )}</span>`;
 
   const section = (title: string) => {
     const h = document.createElement("div");
@@ -790,20 +1014,140 @@ function renderPlanViewProperties() {
   };
 
   section("Identity");
+  {
+    const viewLabel = document.createElement("span");
+    viewLabel.style.cssText = "font:12px system-ui;color:#111827;line-height:1.4";
+    viewLabel.textContent = binding.view
+      ? binding.isOverride
+        ? `${binding.view.name}${binding.isDependent && binding.primary ? ` — dependent of ${binding.primary.name}; annotation shared with primary` : ""}`
+        : `${binding.view.name} (canonical plan for this level)`
+      : "Canonical plan for this level";
+    viewLabel.title = binding.isOverride
+      ? "This workspace is bound to this view: crop, scale, graphics and grid bubbles are its own. Changing Level returns to the canonical plan."
+      : "Open a duplicate or dependent plan from the Project Browser (right-click → Open in Plan Workspace) to edit it here.";
+    row("View", viewLabel);
+  }
   row("Level", levelSelect.cloneNode(true) as HTMLElement);
   const liveLevel = planPropsBody.lastElementChild?.querySelector("select") as HTMLSelectElement | null;
   if (liveLevel) {
     liveLevel.value = levelSelect.value;
     // R14: the Crop View / Annotation Crop checkboxes are per-level now
     // (live crop id follows the selected level), so refresh the panel too.
-    liveLevel.onchange = () => { levelSelect.value = liveLevel.value; void regenerate(); renderPlanViewProperties(); };
+    liveLevel.onchange = () => {
+      levelSelect.value = liveLevel.value;
+      // Manual Level change: back to that level's canonical plan.
+      if (clearWorkspaceOverride()) footerStatus("Level changed — Plan Workspace back on the level's canonical plan view");
+      void regenerate(); renderPlanViewProperties();
+    };
   }
   row("View Scale", select([...PLAN_VIEW_SCALE_OPTIONS] as [string, string][], String(planViewScale), v=>{ setPlanViewScale(Number(v)); if(currentPlan) renderPlan(currentPlan); }));
   row("Detail Level", select([["Coarse","Coarse"],["Medium","Medium"],["Fine","Fine"]], planDetailLevel, v=>{ if(setPlanDetailLevel(v as "Coarse" | "Medium" | "Fine")){ if(currentPlan) renderPlan(currentPlan); } else renderPlanViewProperties(); }));
 
   section("Graphics");
-  row("Display Model", check(planDisplayModel, v=>{planDisplayModel=v; if(currentPlan) renderPlan(currentPlan);}));
-  row("Wall Poché", check(getPlanOptions().poche, v=>{ setPlanOption("poche", v); void refreshViews(); }));
+  // Display Model is a workspace display preference only: it hides the
+  // model on this canvas without touching the view, its VG or any sheet
+  // (VG Show Model is the per-view switch). Labelled via title so the
+  // two are never confused.
+  row("Display Model", (()=>{ const c=check(planDisplayModel, v=>{planDisplayModel=v; if(currentPlan) renderPlan(currentPlan);}); c.title="Workspace display preference only — hides the model on this canvas; does not change the view or sheets (use VG Show Model for that)"; return c; })());
+  // Batch 1b: plan display options are per-view. Each checkbox
+  // writes this view's own override; a view that never set one
+  // follows the global switch (palette/ribbon toggles), and the
+  // checkbox shows the effective value either way.
+  {
+    const viewId = annoViewId();
+    const effective = resolveViewPlanOptions(viewId, getPlanOptions());
+    const setViewOption = (k: "poche" | "roomTags" | "doorTags" | "roomBoundaries", v: boolean) => {
+      const own = { ...(getView(viewId)?.planOptions ?? {}), [k]: v };
+      updateView(viewId, { planOptions: own });
+      void refreshViews();
+      renderPlanViewProperties();
+    };
+    row("Wall Poché", check(effective.poche, v => setViewOption("poche", v)));
+    row("Room Tags", check(effective.roomTags, v => setViewOption("roomTags", v)));
+    row("Door/Window Tags", check(effective.doorTags, v => setViewOption("doorTags", v)));
+    row("Room Boundaries", check(effective.roomBoundaries, v => setViewOption("roomBoundaries", v)));
+  }
+  // Colour scheme is per-view (Batch 3 Wave 3): this select writes the
+  // plan view's own colorScheme — a scheme, explicit None (off for
+  // this view, the turn-off the ribbon never had), or Default (no
+  // per-view setting; the global Color Fill switch decides).
+  {
+    const viewId = annoViewId();
+    const field = resolveViewColorScheme(viewId);
+    const globalOpts = getPlanOptions();
+    const globalLabel = globalOpts.colorFill
+      ? (listSchemeOptions().find((s) => s.id === globalOpts.colorFillScheme)?.label ?? globalOpts.colorFillScheme)
+      : "off";
+    const value = field === undefined ? "inherit" : field === null ? "none" : field.schemeId;
+    row("Color Scheme", select(
+      [["inherit", `Default (${globalLabel})`], ["none", "None"],
+        ...listSchemeOptions().map((s): [string, string] => [s.id, s.label])],
+      value,
+      v => {
+        updateView(viewId, {
+          colorScheme: v === "inherit" ? undefined : v === "none" ? null : { schemeId: v },
+        });
+        void refreshViews();
+        renderPlanViewProperties();
+      },
+    ));
+  }
+  // Batch 1b: phase, orientation and discipline are view
+  // properties. Phase "Default" = the global current phase/filter;
+  // picking a phase or filter writes this view's own pair.
+  {
+    const viewId = annoViewId();
+    const viewPhase = resolveViewPhase(viewId);
+    const phases = phasesStore.list();
+    const currentId = viewPhase?.phaseId ?? phasesStore.getCurrent()?.id ?? "";
+    const currentFilter = viewPhase?.filter ?? phasesStore.getFilter();
+    row("Phase", select(
+      [["", "Default (global)"], ...phases.map((ph): [string, string] => [ph.id, ph.name])],
+      viewPhase ? viewPhase.phaseId : "",
+      v => {
+        updateView(viewId, {
+          phase: v ? { phaseId: v, filter: currentFilter } : undefined,
+        });
+        void refreshViews();
+        renderPlanViewProperties();
+      },
+    ));
+    row("Phase Filter", select(
+      [["show-complete", "Show Complete"], ["show-all", "Show All"],
+       ["show-new", "Show New"], ["show-previous", "Show Previous"],
+       ["show-previous-and-new", "Show Previous + New"], ["show-demo", "Show Demolished"]],
+      currentFilter,
+      v => {
+        updateView(viewId, {
+          phase: { phaseId: currentId, filter: v as never },
+        });
+        void refreshViews();
+        renderPlanViewProperties();
+      },
+    ));
+    const viewOrientation = resolveViewOrientation(viewId);
+    row("Orientation", select(
+      [["", "Default (project)"], ["project", "Project North"], ["true", "True North"]],
+      viewOrientation ?? "",
+      v => {
+        updateView(viewId, {
+          orientation: v === "project" || v === "true" ? v : undefined,
+        });
+        applyPlanOrientation();
+        renderPlanViewProperties();
+      },
+    ));
+    row("Discipline", select(
+      [["", "Unassigned"], ["ARC", "Architectural"], ["STR", "Structural"],
+       ["MEP", "MEP"], ["COORD", "Coordination"]],
+      getView(viewId)?.discipline ?? "",
+      v => {
+        updateView(viewId, { discipline: v as never });
+        void refreshViews();
+        renderPlanViewProperties();
+      },
+    ));
+  }
   row("Crop View", check(getCropRegion(currentPlanCropViewId()).enabled, v=>{planCropView=v; const id=currentPlanCropViewId(); setCropRegion(id,{enabled:v}); if(v) setCropActiveView(id); if(currentPlan) renderPlan(currentPlan);}));
   row("Annotation Crop", check(planAnnotationCrop, v=>{ setPlanAnnotationCrop(v); }));
   row("Underlay", select([["None","None"],["Below","Below"]], planUnderlay, v=>{ planUnderlay=v as "None" | "Below"; void refreshUnderlayAndRender(); }));
@@ -819,16 +1163,1109 @@ function renderPlanViewProperties() {
   row("Dimension Type", dimTypeSelect.cloneNode(true) as HTMLElement);
   const liveDim = planPropsBody.lastElementChild?.querySelector("select") as HTMLSelectElement | null;
   if (liveDim) {
-    liveDim.value=activeDimensionStyleId; liveDim.onchange=()=>{activeDimensionStyleId=liveDim.value;dimTypeSelect.value=activeDimensionStyleId;try{localStorage.setItem(DIM_STYLE_KEY,activeDimensionStyleId);}catch{};if(currentPlan)renderPlan(currentPlan);};
+    liveDim.value=activeDimensionStyleId; liveDim.onchange=()=>{setActiveDimensionType(liveDim.value);renderPlanViewProperties();};
   }
   row("Dimension Units", unitSelect.cloneNode(true) as HTMLElement);
   const liveUnit = planPropsBody.lastElementChild?.querySelector("select") as HTMLSelectElement | null;
-  if (liveUnit) { liveUnit.value=getDimensionStyle().unit; liveUnit.onchange=()=>{const st=getDimensionStyle();customizedDimUnits.add(st.id);st.unit=liveUnit.value as DimensionUnit;unitSelect.value=liveUnit.value;if(currentPlan)renderPlan(currentPlan);}; }
+  if (liveUnit) { liveUnit.value=getDimensionStyle().unit; liveUnit.onchange=()=>{updateDimensionType(activeDimensionStyleId,{unit:liveUnit.value as DimensionUnit});}; }
+  {
+    const typesBtn = document.createElement("button");
+    typesBtn.textContent = "Dimension Types\u2026";
+    typesBtn.title = "Create, duplicate, rename and edit dimension types";
+    typesBtn.style.cssText = "width:100%;padding:6px 10px;border-radius:6px;border:1px solid #bfdbfe;background:#eff6ff;color:#1e3a8a;cursor:pointer;font:600 12px system-ui";
+    typesBtn.onclick = () => openDimensionTypesDialog({
+      selectedTypeId: activeDimensionStyleId,
+      usageCount: (id) => planDims.filter((d) => (d.typeId ?? activeDimensionStyleId) === id).length,
+      projectUnit: projectDimUnit(),
+    });
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "padding:8px 12px;border-bottom:1px solid #e5e7eb";
+    wrap.appendChild(typesBtn);
+    planPropsBody.appendChild(wrap);
+  }
+  row("Text Type", textTypeSelect.cloneNode(true) as HTMLElement);
+  const liveText = planPropsBody.lastElementChild?.querySelector("select") as HTMLSelectElement | null;
+  if (liveText) {
+    liveText.value = activeTextTypeId;
+    liveText.onchange = () => { setActiveTextType(liveText.value); renderPlanViewProperties(); };
+  }
+  {
+    const textBtn = document.createElement("button");
+    textBtn.textContent = "Text Types\u2026";
+    textBtn.title = "Create, duplicate, rename and edit text types";
+    textBtn.style.cssText = "width:100%;padding:6px 10px;border-radius:6px;border:1px solid #bfdbfe;background:#eff6ff;color:#1e3a8a;cursor:pointer;font:600 12px system-ui";
+    textBtn.onclick = () => openTextTypesDialog({
+      selectedTypeId: activeTextTypeId,
+      usageCount: (id) => planNotes.filter((n) => (n.typeId ?? DEFAULT_TEXT_TYPE_ID) === id).length,
+    });
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "padding:8px 12px;border-bottom:1px solid #e5e7eb";
+    wrap.appendChild(textBtn);
+    planPropsBody.appendChild(wrap);
+  }
+  row("Tag Type", tagTypeSelect.cloneNode(true) as HTMLElement);
+  const liveTag = planPropsBody.lastElementChild?.querySelector("select") as HTMLSelectElement | null;
+  if (liveTag) {
+    liveTag.value = activeTagTypeId;
+    liveTag.onchange = () => { setActiveTagType(liveTag.value); renderPlanViewProperties(); };
+  }
+  {
+    const tagBtn = document.createElement("button");
+    tagBtn.textContent = "Tag Types…";
+    tagBtn.title = "Create, duplicate, rename and edit tag types";
+    tagBtn.style.cssText = "width:100%;padding:6px 10px;border-radius:6px;border:1px solid #bfdbfe;background:#eff6ff;color:#1e3a8a;cursor:pointer;font:600 12px system-ui";
+    tagBtn.onclick = () => openTagTypesDialog({
+      selectedTypeId: activeTagTypeId === "auto" ? undefined : activeTagTypeId,
+      usageCount: (id) => planTags.filter((t) => t.typeId === id).length,
+    });
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "padding:8px 12px;border-bottom:1px solid #e5e7eb";
+    wrap.appendChild(tagBtn);
+    planPropsBody.appendChild(wrap);
+  }
 
+  // Per-view hiding (Batch 5 Wave 4): say how much ink this view
+  // hides and offer the way back, here where the view is edited.
+  section("Hidden in this view");
+  {
+    const viewId = annoViewId();
+    const n = hiddenCount(getView(viewId));
+    const label = document.createElement("span");
+    label.textContent = n ? `${n} item(s) hidden` : "Nothing hidden";
+    label.style.cssText = "font:12px system-ui;color:#374151";
+    const cell = document.createElement("span");
+    cell.style.cssText = "display:flex;align-items:center";
+    cell.appendChild(label);
+    if (n) {
+      const b = document.createElement("button");
+      b.textContent = "Unhide All";
+      b.style.cssText = "padding:5px 10px;border-radius:5px;border:1px solid #bfdbfe;background:#eff6ff;color:#1e3a8a;cursor:pointer;font:600 12px system-ui;margin-inline-start:8px";
+      b.onclick = () => {
+        const count = unhideAllInView(viewId);
+        markPlanDimsDirty();
+        if (currentPlan) renderPlan(currentPlan);
+        renderPlanProperties();
+        footerStatus(`Unhid ${count} item(s) in this view`);
+      };
+      cell.appendChild(b);
+    }
+    row("Markers / annotation", cell);
+  }
+
+  // Per-view grid-bubble visibility (Batch 2b): hide one grid end's
+  // bubble in THIS view only — the grid line still draws, other views
+  // (and a dependent's primary) are untouched. VG Grids still gates
+  // the whole grid; the global grid-bubbles toggle still removes
+  // bubbles from every drawing.
+  section("Grid Bubbles");
+  {
+    const viewId = annoViewId();
+    const hidden = getView(viewId)?.hiddenGridBubbles;
+    // Grids in the current drawing: segments carry the grid id, bubble
+    // texts carry the label. A hidden bubble's text is still in the
+    // generated plan (filtering is per-view at draw time), so its
+    // checkbox stays reachable to bring it back.
+    const grids = new Map<string, string>();
+    for (const seg of currentPlan?.segments ?? []) {
+      if (seg.kind === "grid" && seg.gridId && !grids.has(seg.gridId)) {
+        grids.set(seg.gridId, seg.gridId);
+      }
+    }
+    for (const t of currentPlan?.texts ?? []) {
+      if (t.kind === "grid" && t.gridId) grids.set(t.gridId, t.text);
+    }
+    if (!grids.size) {
+      const none = document.createElement("span");
+      none.textContent = currentPlan ? "No grids in this view" : "Generate the plan to list its grids";
+      none.style.cssText = "font:12px system-ui;color:#374151";
+      row("Grids", none);
+    }
+    for (const [gridId, label] of grids) {
+      const cell = document.createElement("span");
+      cell.style.cssText = "display:flex;align-items:center;gap:10px;font:12px system-ui;color:#374151";
+      for (const end of ["start", "end"] as const) {
+        const wrap = document.createElement("label");
+        wrap.style.cssText = "display:flex;align-items:center;gap:4px;cursor:pointer";
+        wrap.title = `Show grid ${label} ${end} bubble in this view`;
+        const box = check(!isGridBubbleHidden(hidden, gridId, end), (shown) => {
+          updateView(viewId, {
+            hiddenGridBubbles: setGridBubbleHidden(
+              getView(viewId)?.hiddenGridBubbles, gridId, end, !shown,
+            ),
+          });
+          invalidateSheetSceneCache();
+          if (currentPlan) renderPlan(currentPlan);
+          renderPlanViewProperties();
+          footerStatus(shown
+            ? `Grid ${label} ${end} bubble shown in this view`
+            : `Grid ${label} ${end} bubble hidden in this view only — grid line still draws`);
+        });
+        wrap.append(box, document.createTextNode(end === "start" ? "Start" : "End"));
+        cell.appendChild(wrap);
+      }
+      row(`Grid ${label}`, cell);
+    }
+    const hiddenCountBubbles = hidden?.length ?? 0;
+    if (hiddenCountBubbles) {
+      const b = document.createElement("button");
+      b.textContent = "Unhide All Bubbles";
+      b.style.cssText = "padding:5px 10px;border-radius:5px;border:1px solid #bfdbfe;background:#eff6ff;color:#1e3a8a;cursor:pointer;font:600 12px system-ui";
+      b.onclick = () => {
+        updateView(viewId, { hiddenGridBubbles: undefined });
+        invalidateSheetSceneCache();
+        if (currentPlan) renderPlan(currentPlan);
+        renderPlanViewProperties();
+        footerStatus(`Unhid ${hiddenCountBubbles} grid bubble(s) in this view`);
+      };
+      row("Hidden bubbles", b);
+    }
+  }
   const note=document.createElement("div"); note.style.cssText="padding:10px;color:#6b7280;line-height:1.45"; note.textContent="BIM-style view properties: selection stays model-specific, dimensions and annotations are view-specific, and the active plan keeps its level/cut/graphics state."; planPropsBody.appendChild(note);
 }
 
+/**
+ * "Override Graphics in View" for the plan selection (Wave 4): the
+ * per-element override editor, writing this plan view's local VG.
+ * The obs:vg-changed broadcast regenerates the plan and sheets.
+ */
+function appendElementOverrideButton(elementIds: string[]): void {
+  const wrap = document.createElement("div");
+  wrap.style.cssText = "padding:10px 12px;border-top:1px solid #e5e7eb";
+  const btn = document.createElement("button");
+  btn.textContent = "Override Graphics in View…";
+  btn.title = "Per-element graphic override for this view only (above filters and category overrides)";
+  btn.style.cssText = "width:100%;padding:7px 10px;border-radius:6px;border:1px solid #bfdbfe;background:#eff6ff;color:#1e3a8a;cursor:pointer;font:600 12px system-ui";
+  btn.onclick = async () => {
+    const m = await import("../modules/view-templates/element-override-dialog");
+    m.openElementOverrideDialog({
+      viewId: annoViewId(),
+      elementIds,
+      elementLabel: elementIds.length === 1
+        ? (obsPlanSelectedEl?.name ?? elementIds[0])
+        : `${elementIds.length} elements`,
+    });
+  };
+  wrap.appendChild(btn);
+  planPropsBody.appendChild(wrap);
+}
+
+/** Live measured label of a placed dimension (no override applied). */
+function dimMeasuredText(d: PlanDimension): string {
+  const style = styleForDim(d);
+  const els = planDimResolveElements();
+  if (planDimOrphaned(d as any, els)) return ORPHAN_DIM_TEXT;
+  switch (d.style) {
+    case "chain": {
+      const lengths = dimChainLengths(d);
+      const showEq = !!d.eq && chainSegmentsEqual(lengths);
+      return lengths.map((l) => showEq ? "EQ" : formatPlanDimension(l, style)).join(" · ");
+    }
+    case "angular": {
+      const span = planAngularSpan(d as any, els);
+      return span
+        ? formatDimensionAngle(span.deg, getDimensionType(d.typeId ?? activeDimensionStyleId))
+        : ORPHAN_DIM_TEXT;
+    }
+    case "radial":
+    case "diameter": {
+      const r = planRadialRadius(d as any, els);
+      if (r == null) return ORPHAN_DIM_TEXT;
+      return d.style === "radial"
+        ? `R ${formatPlanDimension(r, style)}`
+        : `Ø ${formatPlanDimension(r * 2, style)}`;
+    }
+    case "arc": {
+      if (d.vx == null || d.vz == null) return "ARC ? (no centre stored - re-place with 3 picks)";
+      const { p1, p2 } = planDimPoints(d as any, els);
+      const len = arcLengthMetres({ x: d.vx, z: d.vz }, p1, p2, !!d.arcMajor);
+      return len == null ? ORPHAN_DIM_TEXT : `ARC ${formatPlanDimension(len, style)}`;
+    }
+    case "ordinate": {
+      const { p1, p2 } = planDimPoints(d as any, els);
+      return ordinateLabel(p1, p2, d.ordinateAxis ?? "x",
+        getDimensionType(d.typeId ?? activeDimensionStyleId), projectDimUnit());
+    }
+    case "elevation":
+    case "coordinate":
+      // Live-bound (Batch 5 Wave 2): recomputed from the bound
+      // element/level and the survey frame, never the frozen label.
+      return planSpotLabel(
+        d.style, d, { x: d.x1, z: d.z1, elev: d.value, label: d.label },
+        els, listAvailableLevels(),
+        (m) => formatPlanDimension(m, style), undefined, ORPHAN_DIM_TEXT,
+      ).text;
+    case "slope":
+      return planSlopeLabel(d, { label: d.label }, els, ORPHAN_DIM_TEXT).text;
+    default:
+      return dimShowsEq(d) ? "EQ" : formatPlanDimension(dimLength(d), style);
+  }
+}
+
+/**
+ * Properties of the selected placed dimension (Batch 5 Wave 1):
+ * type assignment, text override with reset, EQ, lock, chain
+ * reference add/remove, ordinate axis, text position reset, delete.
+ * Every edit is one undo step and reaches sheets through the unified
+ * annotation layer (the record itself is what the sheet projects).
+ */
+function renderDimensionProperties(d: PlanDimension): void {
+  planPropsBody.innerHTML = "";
+  const kindName = d.style === "chain"
+    ? `${d.chainKind === "baseline" ? "Baseline" : "Chain"} dimension (${d.refs?.length ?? 0} references)`
+    : `${d.style[0].toUpperCase()}${d.style.slice(1)} dimension`;
+  planPropsHeader.innerHTML = `<span style="flex:1">${escapeHtml(kindName)}${d.locked ? " · Locked" : ""}</span>`;
+
+  const section = (title: string) => {
+    const h = document.createElement("div");
+    h.style.cssText = "padding:7px 12px;background:#dbeafe;color:#1e3a8a;font-weight:700;font-size:11px;border-bottom:1px solid #bfdbfe";
+    h.textContent = title;
+    planPropsBody.appendChild(h);
+  };
+  const row = (label: string, control: HTMLElement) => {
+    const r = document.createElement("div");
+    r.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:0;border-bottom:1px solid #e5e7eb;min-height:30px";
+    const l = document.createElement("div");
+    l.textContent = label;
+    l.style.cssText = "padding:6px 10px;color:#374151;background:#f9fafb;display:flex;align-items:center";
+    const c = document.createElement("div");
+    c.style.cssText = "padding:3px 6px;background:#fff;display:flex;align-items:center;gap:6px";
+    c.appendChild(control);
+    r.append(l, c);
+    planPropsBody.appendChild(r);
+    return c;
+  };
+  const btn = (label: string, onclick: () => void, danger = false) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.style.cssText = `padding:5px 10px;border-radius:5px;border:1px solid ${danger ? "#fecaca" : "#bfdbfe"};background:${danger ? "#fef2f2" : "#eff6ff"};color:${danger ? "#b91c1c" : "#1e3a8a"};cursor:pointer;font:600 12px system-ui`;
+    b.onclick = onclick;
+    return b;
+  };
+  const note = (text: string) => {
+    const n = document.createElement("div");
+    n.style.cssText = "padding:8px 12px;color:#6b7280;line-height:1.5;font-size:12px";
+    n.textContent = text;
+    planPropsBody.appendChild(n);
+  };
+  const commit = (label: string, mutate: () => void) => {
+    const beforeSnap = dimSnapshot();
+    mutate();
+    recordDims(label, beforeSnap);
+    if (currentPlan) renderPlan(currentPlan);
+    renderPlanProperties();
+  };
+
+  section("Dimension");
+  const measured = document.createElement("span");
+  measured.textContent = dimMeasuredText(d);
+  measured.style.cssText = "font:600 13px system-ui;color:#111827";
+  row("Measured", measured);
+
+  const typeSel = document.createElement("select");
+  typeSel.style.cssText = "width:100%;border:1px solid #d1d5db;padding:4px;font:12px system-ui;background:#fff";
+  for (const t of listDimensionTypes()) {
+    const o = document.createElement("option");
+    o.value = t.id; o.textContent = t.name;
+    o.selected = t.id === (d.typeId ?? activeDimensionStyleId);
+    typeSel.appendChild(o);
+  }
+  typeSel.onchange = () => commit("Change dimension type", () => {
+    for (const m of dimMembers(d)) m.typeId = typeSel.value;
+  });
+  const typeCell = row("Type", typeSel);
+  typeCell.appendChild(btn("Types…", () => openDimensionTypesDialog({
+    selectedTypeId: d.typeId ?? activeDimensionStyleId,
+    usageCount: (id) => planDims.filter((x) => (x.typeId ?? activeDimensionStyleId) === id).length,
+    projectUnit: projectDimUnit(),
+    onAssign: (typeId) => commit("Change dimension type", () => {
+      for (const m of dimMembers(d)) m.typeId = typeId;
+    }),
+  })));
+
+  if (d.style === "ordinate") {
+    const axisSel = document.createElement("select");
+    axisSel.style.cssText = typeSel.style.cssText;
+    for (const [v, l] of [["x", "X (east-west)"], ["z", "Z (north-south)"]] as Array<[string, string]>) {
+      const o = document.createElement("option");
+      o.value = v; o.textContent = l; o.selected = v === (d.ordinateAxis ?? "x");
+      axisSel.appendChild(o);
+    }
+    axisSel.onchange = () => commit("Change ordinate axis", () => {
+      d.ordinateAxis = axisSel.value as "x" | "z";
+    });
+    row("Ordinate axis", axisSel);
+  }
+
+  section("Text");
+  const overrideInput = document.createElement("input");
+  overrideInput.type = "text";
+  overrideInput.value = d.textOverride ?? "";
+  overrideInput.placeholder = "Measured value";
+  overrideInput.title = "Text shown instead of the measured value. It prints with a * marker so it cannot pass for a measurement.";
+  overrideInput.style.cssText = "width:100%;box-sizing:border-box;border:1px solid #d1d5db;padding:4px;font:12px system-ui";
+  overrideInput.onchange = () => commit("Edit dimension text", () => {
+    const txt = overrideInput.value.trim();
+    if (txt) d.textOverride = txt; else delete d.textOverride;
+  });
+  const overrideCell = row("Text override", overrideInput);
+  if (d.textOverride) {
+    overrideCell.appendChild(btn("Reset", () => commit("Reset dimension text", () => {
+      delete d.textOverride;
+    })));
+    note("Override prints with a * marker on the plan, sheets and PDF.");
+  }
+  if (d.textOffset && (d.textOffset.dx || d.textOffset.dz)) {
+    row("Text position", btn("Reset position", () => commit("Reset dimension text position", () => {
+      delete d.textOffset;
+    })));
+  } else {
+    note("Drag the dimension text to move it; drag the line to move the dimension.");
+  }
+
+  section("Chain / lock");
+  if (d.style === "chain" || d.chainId) {
+    const eqCheck = document.createElement("input");
+    eqCheck.type = "checkbox";
+    eqCheck.checked = !!d.eq;
+    eqCheck.onchange = () => {
+      commit("Toggle EQ", () => {
+        for (const m of dimMembers(d)) m.eq = eqCheck.checked;
+      });
+      footerStatus(eqCheck.checked
+        ? (dimShowsEq(d) ? "EQ display on - segments are equal" : "EQ display on - shows EQ while segments match; it does not hold them equal")
+        : "EQ display off");
+    };
+    row("EQ display", eqCheck);
+    if (d.eq && !dimShowsEq(d)) {
+      note("Segments are not equal, so real values show. EQ is display only - it does not constrain the geometry.");
+    }
+  }
+  const lockCheck = document.createElement("input");
+  lockCheck.type = "checkbox";
+  lockCheck.checked = !!d.locked;
+  lockCheck.onchange = () => commit(lockCheck.checked ? "Lock dimension" : "Unlock dimension", () => {
+    for (const m of dimMembers(d)) m.locked = lockCheck.checked;
+  });
+  row("Locked", lockCheck);
+  if (d.locked) note("Locked: references cannot be moved, removed or deleted until unlocked.");
+
+  if (d.style === "chain" && d.refs) {
+    section("References");
+    d.refs.forEach((r, i) => {
+      const label = document.createElement("span");
+      label.textContent = `${i + 1}. ${r.ref?.elementId ? String(r.ref.elementId) : "picked point"}`;
+      label.style.cssText = "font:12px system-ui;color:#374151;flex:1";
+      const cell = row(`Reference ${i + 1}`, label);
+      cell.appendChild(btn("Remove", () => {
+        const beforeSnap = dimSnapshot();
+        const err = removeChainReference(d.refs!, i, !!d.locked);
+        if (err) { footerStatus(err); return; }
+        if (d.segmentOverrides) d.segmentOverrides = d.segmentOverrides.slice(0, Math.max(0, (d.refs!.length - 1)));
+        recordDims("Remove chain reference", beforeSnap);
+        if (currentPlan) renderPlan(currentPlan);
+        renderPlanProperties();
+        footerStatus(`Reference removed - chain now has ${d.refs!.length} references`);
+      }, true));
+    });
+    const addWrap = document.createElement("div");
+    addWrap.style.cssText = "padding:8px 12px";
+    addWrap.appendChild(btn("Add reference…", () => {
+      if (d.locked) {
+        footerStatus("This dimension is locked - unlock it before changing its references.");
+        return;
+      }
+      planDimAddRefFor = d;
+      footerStatus("Add reference: click a model boundary to insert it into the chain (Esc cancels)");
+    }));
+    planPropsBody.appendChild(addWrap);
+  }
+
+  section("Edit");
+  const delWrap = document.createElement("div");
+  delWrap.style.cssText = "padding:8px 12px;display:flex;gap:8px";
+  delWrap.appendChild(btn(d.chainId ? "Delete segment" : "Delete dimension", () => {
+    if (d.locked) {
+      footerStatus("This dimension is locked - unlock it before deleting.");
+      return;
+    }
+    const beforeSnap = dimSnapshot();
+    const i = planDims.indexOf(d);
+    if (i >= 0) planDims.splice(i, 1);
+    planDimSel = null;
+    recordDims("Delete dimension", beforeSnap);
+    if (currentPlan) renderPlan(currentPlan);
+    renderPlanProperties();
+    footerStatus("Dimension deleted - Ctrl+Z undo");
+  }, true));
+  if (d.chainId) {
+    delWrap.appendChild(btn("Delete whole chain", () => {
+      const members = dimMembers(d);
+      if (members.some((m) => m.locked)) {
+        footerStatus("This chain is locked - unlock it before deleting.");
+        return;
+      }
+      const beforeSnap = dimSnapshot();
+      const gone = new Set(members);
+      for (let i = planDims.length - 1; i >= 0; i--) if (gone.has(planDims[i])) planDims.splice(i, 1);
+      planDimSel = null;
+      recordDims("Delete dimension chain", beforeSnap);
+      if (currentPlan) renderPlan(currentPlan);
+      renderPlanProperties();
+      footerStatus(`Deleted ${gone.size} dimension(s) - Ctrl+Z undo`);
+    }, true));
+  }
+  planPropsBody.appendChild(delWrap);
+}
+
+/**
+ * Properties of the selected text note (Batch 5 Wave 2): content,
+ * type assignment, alignment and wrap-width overrides, leader
+ * add/remove + arrow style, delete. Every edit is one undo step and
+ * reaches sheets through the unified annotation layer (the record
+ * itself is what the sheet projects). Drag moves the note.
+ */
+function renderNoteProperties(n: PlanNote): void {
+  planPropsBody.innerHTML = "";
+  const style = resolveNoteStyle(n);
+  planPropsHeader.innerHTML = `<span style="flex:1">Text note · ${escapeHtml(getTextType(style.typeId).name)}</span>`;
+
+  const section = (title: string) => {
+    const h = document.createElement("div");
+    h.style.cssText = "padding:7px 12px;background:#dbeafe;color:#1e3a8a;font-weight:700;font-size:11px;border-bottom:1px solid #bfdbfe";
+    h.textContent = title;
+    planPropsBody.appendChild(h);
+  };
+  const row = (label: string, control: HTMLElement) => {
+    const r = document.createElement("div");
+    r.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:0;border-bottom:1px solid #e5e7eb;min-height:30px";
+    const l = document.createElement("div");
+    l.textContent = label;
+    l.style.cssText = "padding:6px 10px;color:#374151;background:#f9fafb;display:flex;align-items:center";
+    const c = document.createElement("div");
+    c.style.cssText = "padding:3px 6px;background:#fff;display:flex;align-items:center;gap:6px";
+    c.appendChild(control);
+    r.append(l, c);
+    planPropsBody.appendChild(r);
+    return c;
+  };
+  const btn = (label: string, onclick: () => void, danger = false) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.style.cssText = `padding:5px 10px;border-radius:5px;border:1px solid ${danger ? "#fecaca" : "#bfdbfe"};background:${danger ? "#fef2f2" : "#eff6ff"};color:${danger ? "#b91c1c" : "#1e3a8a"};cursor:pointer;font:600 12px system-ui`;
+    b.onclick = onclick;
+    return b;
+  };
+  const note = (text: string) => {
+    const el = document.createElement("div");
+    el.style.cssText = "padding:8px 12px;color:#6b7280;line-height:1.5;font-size:12px";
+    el.textContent = text;
+    planPropsBody.appendChild(el);
+  };
+  const commit = (label: string, mutate: () => void) => {
+    const beforeAnno = annoSnapshot();
+    mutate();
+    recordAnno(label, beforeAnno);
+    if (currentPlan) renderPlan(currentPlan);
+    renderPlanProperties();
+  };
+  const selCss = "width:100%;border:1px solid #d1d5db;padding:4px;font:12px system-ui;background:#fff";
+
+  section("Text");
+  const textInput = document.createElement("textarea");
+  textInput.value = n.text;
+  textInput.rows = 3;
+  textInput.style.cssText = "width:100%;box-sizing:border-box;border:1px solid #d1d5db;padding:4px;font:12px system-ui";
+  textInput.onchange = () => {
+    const txt = textInput.value.trim();
+    if (!txt) { footerStatus("A note needs text - delete it instead"); renderPlanProperties(); return; }
+    commit("Edit note text", () => { n.text = txt; });
+  };
+  row("Content", textInput);
+
+  const typeSel = document.createElement("select");
+  typeSel.style.cssText = selCss;
+  for (const t of listTextTypes()) {
+    const o = document.createElement("option");
+    o.value = t.id; o.textContent = t.name;
+    o.selected = t.id === style.typeId;
+    typeSel.appendChild(o);
+  }
+  typeSel.onchange = () => commit("Change note type", () => { n.typeId = typeSel.value; });
+  const typeCell = row("Type", typeSel);
+  typeCell.appendChild(btn("Types…", () => openTextTypesDialog({
+    selectedTypeId: style.typeId,
+    usageCount: (id) => planNotes.filter((x) => (x.typeId ?? DEFAULT_TEXT_TYPE_ID) === id).length,
+    onAssign: (typeId) => commit("Change note type", () => { n.typeId = typeId; }),
+  })));
+
+  const alignSel = document.createElement("select");
+  alignSel.style.cssText = selCss;
+  const typeAlign = getTextType(style.typeId).align;
+  for (const [v, l] of [
+    ["", `Type default (${typeAlign})`],
+    ["left", "Left"], ["centre", "Centre"], ["right", "Right"],
+  ] as Array<[string, string]>) {
+    const o = document.createElement("option");
+    o.value = v; o.textContent = l;
+    o.selected = v === (n.align ?? "");
+    alignSel.appendChild(o);
+  }
+  alignSel.onchange = () => commit("Change note alignment", () => {
+    if (alignSel.value) n.align = alignSel.value as TextAlign;
+    else delete n.align;
+  });
+  row("Alignment", alignSel);
+
+  const widthInput = document.createElement("input");
+  widthInput.type = "number";
+  widthInput.min = "5"; widthInput.max = "500"; widthInput.step = "1";
+  widthInput.value = n.widthMm ? String(n.widthMm) : "";
+  widthInput.placeholder = "No wrap";
+  widthInput.title = "Wrap width in paper mm. Empty = unwrapped.";
+  widthInput.style.cssText = selCss;
+  widthInput.onchange = () => commit("Change note wrap width", () => {
+    const v = Number(widthInput.value);
+    if (Number.isFinite(v) && v >= 5) n.widthMm = Math.min(500, v);
+    else delete n.widthMm;
+  });
+  row("Wrap width (mm)", widthInput);
+
+  section("Leader");
+  if (n.leaderTarget) {
+    const arrowSel = document.createElement("select");
+    arrowSel.style.cssText = selCss;
+    const typeArrow = getTextType(style.typeId).leaderArrow;
+    for (const [v, l] of [
+      ["", `Type default (${typeArrow})`],
+      ["arrow", "Arrow"], ["dot", "Dot"], ["none", "None"],
+    ] as Array<[string, string]>) {
+      const o = document.createElement("option");
+      o.value = v; o.textContent = l;
+      o.selected = v === (n.leaderArrow ?? "");
+      arrowSel.appendChild(o);
+    }
+    arrowSel.onchange = () => commit("Change leader arrow", () => {
+      if (arrowSel.value) n.leaderArrow = arrowSel.value as LeaderArrow;
+      else delete n.leaderArrow;
+    });
+    row("Leader arrow", arrowSel);
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "padding:8px 12px;display:flex;gap:8px";
+    wrap.appendChild(btn("Move leader target…", () => {
+      planNoteLeaderFor = n;
+      footerStatus("Click the new leader target point (Esc cancels)");
+    }));
+    wrap.appendChild(btn("Remove leader", () => commit("Remove note leader", () => {
+      delete n.leaderTarget;
+    }), true));
+    planPropsBody.appendChild(wrap);
+  } else {
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "padding:8px 12px";
+    wrap.appendChild(btn("Add leader…", () => {
+      planNoteLeaderFor = n;
+      footerStatus("Click the point the leader arrow should end at (Esc cancels)");
+    }));
+    planPropsBody.appendChild(wrap);
+    note("Or place text with the Leader toggle on: first click is the target, second is the text.");
+  }
+
+  section("Edit");
+  const delWrap = document.createElement("div");
+  delWrap.style.cssText = "padding:8px 12px";
+  delWrap.appendChild(btn("Delete note", () => {
+    const beforeAnno = annoSnapshot();
+    const i = planNotes.indexOf(n);
+    if (i >= 0) planNotes.splice(i, 1);
+    planAnnoSel = null;
+    recordAnno("Delete note", beforeAnno);
+    if (currentPlan) renderPlan(currentPlan);
+    renderPlanProperties();
+    footerStatus("Note deleted - Ctrl+Z undo");
+  }, true));
+  planPropsBody.appendChild(delWrap);
+  note("Drag the note to move it. Edits reach sheets and PDF through the annotation layer.");
+}
+
+/**
+ * Properties of the selected tag (Batch 5 Wave 3): live label, type
+ * assignment, orientation override, leader add/remove, delete.
+ * Every edit is one undo step and reaches sheets through the unified
+ * annotation layer (the record itself is what the sheet projects).
+ * Drag moves the tag; double-click edits the Mark / free text.
+ */
+function renderTagProperties(t: PlanTag): void {
+  planPropsBody.innerHTML = "";
+  const r = resolvePlanTagHere(t);
+  const typeName = t.typeId ? getTagType(t.typeId).name : "legacy (no type)";
+  planPropsHeader.innerHTML = `<span style="flex:1">Tag · ${escapeHtml(typeName)}</span>`;
+
+  const section = (title: string) => {
+    const h = document.createElement("div");
+    h.style.cssText = "padding:7px 12px;background:#dbeafe;color:#1e3a8a;font-weight:700;font-size:11px;border-bottom:1px solid #bfdbfe";
+    h.textContent = title;
+    planPropsBody.appendChild(h);
+  };
+  const row = (label: string, control: HTMLElement) => {
+    const rr = document.createElement("div");
+    rr.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:0;border-bottom:1px solid #e5e7eb;min-height:30px";
+    const l = document.createElement("div");
+    l.textContent = label;
+    l.style.cssText = "padding:6px 10px;color:#374151;background:#f9fafb;display:flex;align-items:center";
+    const c = document.createElement("div");
+    c.style.cssText = "padding:3px 6px;background:#fff;display:flex;align-items:center;gap:6px";
+    c.appendChild(control);
+    rr.append(l, c);
+    planPropsBody.appendChild(rr);
+    return c;
+  };
+  const btn = (label: string, onclick: () => void, danger = false) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.style.cssText = `padding:5px 10px;border-radius:5px;border:1px solid ${danger ? "#fecaca" : "#bfdbfe"};background:${danger ? "#fef2f2" : "#eff6ff"};color:${danger ? "#b91c1c" : "#1e3a8a"};cursor:pointer;font:600 12px system-ui`;
+    b.onclick = onclick;
+    return b;
+  };
+  const note = (text: string) => {
+    const el = document.createElement("div");
+    el.style.cssText = "padding:8px 12px;color:#6b7280;line-height:1.5;font-size:12px";
+    el.textContent = text;
+    planPropsBody.appendChild(el);
+  };
+  const commit = (label: string, mutate: () => void) => {
+    const beforeAnno = annoSnapshot();
+    mutate();
+    recordAnno(label, beforeAnno);
+    if (currentPlan) renderPlan(currentPlan);
+    renderPlanProperties();
+  };
+  const selCss = "width:100%;border:1px solid #d1d5db;padding:4px;font:12px system-ui;background:#fff";
+
+  section("Tag");
+  const labelEl = document.createElement("span");
+  labelEl.textContent = r.orphaned ? "? (element deleted)" : r.text;
+  labelEl.style.cssText = `font:600 12px system-ui;color:${r.orphaned ? "#b45309" : "#111827"}`;
+  row("Label", labelEl);
+
+  const typeSel = document.createElement("select");
+  typeSel.style.cssText = selCss;
+  if (!t.typeId) {
+    const o = document.createElement("option");
+    o.value = ""; o.textContent = "Legacy (mode label)"; o.selected = true;
+    typeSel.appendChild(o);
+  }
+  for (const ty of listTagTypes()) {
+    const o = document.createElement("option");
+    o.value = ty.id; o.textContent = ty.name;
+    o.selected = ty.id === t.typeId;
+    typeSel.appendChild(o);
+  }
+  typeSel.onchange = () => {
+    if (!typeSel.value) return;
+    commit("Change tag type", () => { t.typeId = typeSel.value; });
+  };
+  const typeCell = row("Type", typeSel);
+  typeCell.appendChild(btn("Types…", () => openTagTypesDialog({
+    selectedTypeId: t.typeId,
+    usageCount: (id) => planTags.filter((x) => x.typeId === id).length,
+    onAssign: (typeId) => commit("Change tag type", () => { t.typeId = typeId; }),
+  })));
+
+  const orientSel = document.createElement("select");
+  orientSel.style.cssText = selCss;
+  const typeOrient = t.typeId ? getTagType(t.typeId).orientation : "horizontal";
+  for (const [v, l] of [
+    ["", `Type default (${typeOrient})`],
+    ["horizontal", "Horizontal"], ["vertical", "Vertical"],
+  ] as Array<[string, string]>) {
+    const o = document.createElement("option");
+    o.value = v; o.textContent = l;
+    o.selected = v === (t.orientation ?? "");
+    orientSel.appendChild(o);
+  }
+  orientSel.onchange = () => commit("Change tag orientation", () => {
+    if (orientSel.value) t.orientation = orientSel.value as TagOrientation;
+    else delete t.orientation;
+  });
+  row("Orientation", orientSel);
+
+  section("Leader");
+  const leaderWrap = document.createElement("div");
+  leaderWrap.style.cssText = "padding:8px 12px;display:flex;gap:8px";
+  if (t.elementId && t.mode !== "custom") {
+    leaderWrap.appendChild(btn(t.leader ? "Remove leader" : "Add leader", () => {
+      commit(t.leader ? "Remove tag leader" : "Add tag leader", () => {
+        t.leader = !t.leader;
+      });
+    }, !!t.leader));
+  } else {
+    note("A free-text tag has no element to lead to.");
+  }
+  planPropsBody.appendChild(leaderWrap);
+
+  section("Edit");
+  const delWrap = document.createElement("div");
+  delWrap.style.cssText = "padding:8px 12px";
+  delWrap.appendChild(btn("Delete tag", () => {
+    const beforeAnno = annoSnapshot();
+    const i = planTags.indexOf(t);
+    if (i >= 0) planTags.splice(i, 1);
+    planAnnoSel = null;
+    recordAnno("Delete tag", beforeAnno);
+    if (currentPlan) renderPlan(currentPlan);
+    renderPlanProperties();
+    footerStatus("Tag deleted - Ctrl+Z undo");
+  }, true));
+  planPropsBody.appendChild(delWrap);
+  note(r.orphaned
+    ? "The element this tag named is gone. Delete the tag, or undo the element deletion."
+    : "Drag the tag to move it. Double-click edits the Mark (or free text). Edits reach sheets and PDF through the annotation layer.");
+}
+
+
+/** Detail-item history (Batch 5 Wave 4): snapshot the view's item
+ *  list, restore wholesale on undo/redo — same shape as dims/anno. */
+function detailItemsSnapshot(viewId: string): string {
+  return JSON.stringify(getDetailItems(viewId));
+}
+function recordDetailItems(label: string, viewId: string, before: string): void {
+  const after = detailItemsSnapshot(viewId);
+  if (before === after) return;
+  const restore = (json: string) => {
+    try { setDetailItems(viewId, JSON.parse(json)); } catch { /* */ }
+    if (currentPlan) renderPlan(currentPlan);
+    renderPlanProperties();
+  };
+  try {
+    planHistory.push({
+      label, apply: () => restore(after), revert: () => restore(before),
+    });
+  } catch { /* history optional */ }
+  markPlanDimsDirty();
+}
+
+/** Topmost canonical detail item under the point, or null. Hidden
+ *  items and VG-off categories are not pickable, as drawn. */
+function hitDetailItemHere(wx: number, wz: number): DetailItem | null {
+  const viewId = annoViewId();
+  const vg = planVgFor(viewId);
+  const hidden = hiddenAnnotationIdSet(getView(viewId));
+  const tol = Math.max(paperMmToWorld(2), worldPerPixel() * 6);
+  const ctx = {
+    trueNorthAngle: getNorthState().trueNorthAngle,
+    viewReferenceLabel: (targetId: string) =>
+      resolveViewReferenceLabel(targetId, listSheets(),
+        (id) => getView(id)?.name ?? null),
+  };
+  // Records are the annotation source's (primary's on a dependent);
+  // VG and the hidden list above are the bound view's own.
+  const items = getDetailItems(annoSourceViewId());
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i];
+    if (hidden.has(item.id)) continue;
+    if (!annotationCategoryVisible(vg, detailItemCategory(item))) continue;
+    for (const e of detailItemEntities(item, planViewScale, ctx)) {
+      if (e.kind === "line") {
+        if (distanceToSegment(wx, wz, [e.x1, e.z1], [e.x2, e.z2]) <= tol) return item;
+      } else if (e.kind === "polyline") {
+        for (let j = 0; j + 1 < e.points.length; j++) {
+          if (distanceToSegment(wx, wz, e.points[j], e.points[j + 1]) <= tol) return item;
+        }
+        if (e.closed && e.points.length > 2
+          && distanceToSegment(wx, wz, e.points[e.points.length - 1], e.points[0]) <= tol) {
+          return item;
+        }
+      } else if (e.kind === "circle") {
+        if (Math.abs(Math.hypot(wx - e.cx, wz - e.cz) - e.r) <= tol) return item;
+      } else if (e.kind === "text") {
+        if (Math.hypot(wx - e.x, wz - e.z) <= tol * 2) return item;
+      }
+    }
+  }
+  return null;
+}
+
+let planDetailDrag: {
+  id: string; viewId: string; before: string; original: DetailItem;
+  startX: number; startZ: number; moved: boolean; sx: number; sy: number;
+} | null = null;
+
+/**
+ * Selected detail item properties (Batch 5 Wave 4): component /
+ * rotation / scale, repeating spacing / count, break style / size,
+ * north-arrow size, view-reference target, drafting-dimension
+ * offset — plus Hide in this view and Delete. Every edit is one
+ * history command and reaches sheets/PDF through the annotation
+ * layer, the same record the Views Panel edits.
+ */
+function renderDetailItemProperties(item: DetailItem): void {
+  // Hide-in-view writes the bound view's list; the item record itself
+  // lives in the annotation source's set (primary's on a dependent).
+  const viewId = annoViewId();
+  const sourceId = annoSourceViewId();
+  planPropsBody.innerHTML = "";
+  const kindName = {
+    "line": "Detail line",
+    "component": "Detail component",
+    "repeating": "Repeating detail",
+    "break-line": "Break line",
+    "north-arrow": "North arrow",
+    "view-reference": "View reference",
+    "drafting-dimension": "Drafting dimension",
+  }[item.kind];
+  planPropsHeader.innerHTML =
+    `<span style="flex:1">${escapeHtml(kindName)}</span>`;
+  const section = (title: string) => {
+    const h = document.createElement("div");
+    h.style.cssText = "padding:7px 12px;background:#dbeafe;color:#1e3a8a;font-weight:700;font-size:11px;border-bottom:1px solid #bfdbfe";
+    h.textContent = title;
+    planPropsBody.appendChild(h);
+  };
+  const row = (label: string, control: HTMLElement) => {
+    const r = document.createElement("div");
+    r.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:0;border-bottom:1px solid #e5e7eb;min-height:30px";
+    const l = document.createElement("div");
+    l.textContent = label;
+    l.style.cssText = "padding:6px 10px;color:#374151;background:#f9fafb;display:flex;align-items:center";
+    const c = document.createElement("div");
+    c.style.cssText = "padding:3px 6px;background:#fff;display:flex;align-items:center;gap:6px";
+    c.appendChild(control);
+    r.append(l, c);
+    planPropsBody.appendChild(r);
+    return c;
+  };
+  const btn = (label: string, onclick: () => void, danger = false) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.style.cssText = `padding:5px 10px;border-radius:5px;border:1px solid ${danger ? "#fecaca" : "#bfdbfe"};background:${danger ? "#fef2f2" : "#eff6ff"};color:${danger ? "#b91c1c" : "#1e3a8a"};cursor:pointer;font:600 12px system-ui`;
+    b.onclick = onclick;
+    return b;
+  };
+  const note = (text: string) => {
+    const n = document.createElement("div");
+    n.style.cssText = "padding:8px 12px;color:#6b7280;line-height:1.5;font-size:12px";
+    n.textContent = text;
+    planPropsBody.appendChild(n);
+  };
+  const commit = (label: string, mutate: () => void) => {
+    const before = detailItemsSnapshot(sourceId);
+    mutate();
+    recordDetailItems(label, sourceId, before);
+    if (currentPlan) renderPlan(currentPlan);
+    renderPlanProperties();
+  };
+  const numInput = (
+    value: number, valid: (v: number) => boolean, range: string,
+    apply: (v: number) => void,
+  ) => {
+    const input = document.createElement("input");
+    input.type = "number";
+    input.value = String(value);
+    input.style.cssText = "width:100%;box-sizing:border-box;border:1px solid #d1d5db;padding:4px;font:12px system-ui";
+    input.onchange = () => {
+      const v = Number(input.value);
+      if (!Number.isFinite(v) || !valid(v)) {
+        footerStatus(`Not changed: enter ${range}`);
+        input.value = String(value);
+        return;
+      }
+      apply(v);
+    };
+    return input;
+  };
+
+  section(kindName);
+  if (item.kind === "component" || item.kind === "repeating") {
+    const compSel = document.createElement("select");
+    compSel.style.cssText = "width:100%;border:1px solid #d1d5db;padding:4px;font:12px system-ui;background:#fff";
+    for (const c of listComponents()) {
+      const o = document.createElement("option");
+      o.value = c.id; o.textContent = c.name;
+      o.selected = c.id === item.componentId;
+      compSel.appendChild(o);
+    }
+    compSel.onchange = () => commit("Change detail component", () => {
+      updateDetailItem(sourceId, item.id,
+        { componentId: compSel.value } as Partial<DetailItem>);
+    });
+    row("Component", compSel);
+    row("Rotation (deg)", numInput(
+      item.rotation, () => true, "a number of degrees",
+      (v) => commit("Rotate detail component", () => {
+        updateDetailItem(sourceId, item.id, { rotation: v } as Partial<DetailItem>);
+      }),
+    ));
+    row("Scale (x true mm)", numInput(
+      item.scale, (v) => v > 0 && v <= 100, "a scale above 0 and at most 100",
+      (v) => commit("Scale detail component", () => {
+        updateDetailItem(sourceId, item.id, { scale: v } as Partial<DetailItem>);
+      }),
+    ));
+  }
+  if (item.kind === "repeating") {
+    row("Spacing (mm)", numInput(
+      item.spacingMm, (v) => v >= 1 && v <= 100000,
+      "a spacing of at least 1 mm",
+      (v) => commit("Change repeating spacing", () => {
+        updateDetailItem(sourceId, item.id, { spacingMm: v } as Partial<DetailItem>);
+      }),
+    ));
+    const countInput = document.createElement("input");
+    countInput.type = "number";
+    countInput.value = item.count ? String(item.count) : "";
+    countInput.placeholder = "Fill to end";
+    countInput.title = "Exact copy count; empty fills the run to its end";
+    countInput.style.cssText = "width:100%;box-sizing:border-box;border:1px solid #d1d5db;padding:4px;font:12px system-ui";
+    countInput.onchange = () => {
+      const text = countInput.value.trim();
+      if (!text) {
+        commit("Repeating detail fills run", () => {
+          updateDetailItem(sourceId, item.id,
+            { count: undefined } as Partial<DetailItem>);
+        });
+        return;
+      }
+      const v = Number(text);
+      if (!Number.isInteger(v) || v < 1 || v > 500) {
+        footerStatus("Not changed: enter a whole count from 1 to 500, or empty to fill");
+        countInput.value = item.count ? String(item.count) : "";
+        return;
+      }
+      commit("Change repeating count", () => {
+        updateDetailItem(sourceId, item.id, { count: v } as Partial<DetailItem>);
+      });
+    };
+    row("Count", countInput);
+    note(`${repeatingDetailCount(item)} copies drawn. Spacing is frame millimetres along the run.`);
+  }
+  if (item.kind === "break-line") {
+    const styleSel = document.createElement("select");
+    styleSel.style.cssText = "width:100%;border:1px solid #d1d5db;padding:4px;font:12px system-ui;background:#fff";
+    for (const [value, label] of [["zigzag", "Zigzag"], ["s", "S break"]] as const) {
+      const o = document.createElement("option");
+      o.value = value; o.textContent = label;
+      o.selected = item.style === value;
+      styleSel.appendChild(o);
+    }
+    styleSel.onchange = () => commit("Change break style", () => {
+      updateDetailItem(sourceId, item.id,
+        { style: styleSel.value } as Partial<DetailItem>);
+    });
+    row("Style", styleSel);
+    row("Size (paper mm)", numInput(
+      item.sizeMm ?? 3, (v) => v >= 0.5 && v <= 30, "a size from 0.5 to 30 mm",
+      (v) => commit("Change break size", () => {
+        updateDetailItem(sourceId, item.id, { sizeMm: v } as Partial<DetailItem>);
+      }),
+    ));
+  }
+  if (item.kind === "north-arrow") {
+    row("Diameter (paper mm)", numInput(
+      item.sizeMm ?? 16, (v) => v >= 4 && v <= 80,
+      "a diameter from 4 to 80 mm",
+      (v) => commit("Resize north arrow", () => {
+        updateDetailItem(sourceId, item.id, { sizeMm: v } as Partial<DetailItem>);
+      }),
+    ));
+    note("The needle follows True North live; drag to move it. It prints on sheets and in PDF.");
+  }
+  if (item.kind === "view-reference") {
+    const targetSel = document.createElement("select");
+    targetSel.style.cssText = "width:100%;border:1px solid #d1d5db;padding:4px;font:12px system-ui;background:#fff";
+    if (!getView(item.targetViewId)) {
+      const o = document.createElement("option");
+      o.value = item.targetViewId; o.textContent = "(view deleted)";
+      o.selected = true;
+      targetSel.appendChild(o);
+    }
+    for (const v of listViews()) {
+      if (v.id === viewId) continue;
+      const o = document.createElement("option");
+      o.value = v.id; o.textContent = v.name;
+      o.selected = v.id === item.targetViewId;
+      targetSel.appendChild(o);
+    }
+    targetSel.onchange = () => commit("Retarget view reference", () => {
+      updateDetailItem(sourceId, item.id,
+        { targetViewId: targetSel.value } as Partial<DetailItem>);
+    });
+    row("References", targetSel);
+    const label = resolveViewReferenceLabel(
+      item.targetViewId, listSheets(), (id) => getView(id)?.name ?? null,
+    );
+    note(label.deleted
+      ? "The referenced view was deleted; the bubble prints dashed until retargeted or deleted."
+      : label.crossRef !== "not on sheet"
+        ? `Prints "${label.crossRef}" — updates live if the view moves sheets.`
+        : "The referenced view is not on a sheet yet; the bubble says so until it is placed.");
+  }
+  if (item.kind === "drafting-dimension") {
+    row("Offset (paper mm)", numInput(
+      item.offsetMm, (v) => v !== 0 && Math.abs(v) <= 100,
+      "a non-zero offset within 100 mm",
+      (v) => commit("Change dimension offset", () => {
+        updateDetailItem(sourceId, item.id,
+          { offsetMm: v } as Partial<DetailItem>);
+      }),
+    ));
+    note("Measures the frame distance at true size, never the paper distance.");
+  }
+  if (item.kind === "line") {
+    note("Drag to move. Detail lines print on sheets and in PDF under VG Detail Items.");
+  }
+
+  section("Edit");
+  const wrap = document.createElement("div");
+  wrap.style.cssText = "padding:8px 12px;display:flex;gap:8px;flex-wrap:wrap";
+  wrap.appendChild(btn("Hide in this view", () => {
+    hideAnnotationInView(viewId, item.id);
+    planDetailItemSel = null;
+    markPlanDimsDirty();
+    if (currentPlan) renderPlan(currentPlan);
+    renderPlanProperties();
+    footerStatus("Hidden in this view only - Unhide All in view properties brings it back");
+  }));
+  wrap.appendChild(btn("Delete", () => {
+    commit("Delete detail item", () => {
+      removeDetailItem(sourceId, item.id);
+    });
+    planDetailItemSel = null;
+    renderPlanProperties();
+    footerStatus("Detail item deleted - Ctrl+Z undo");
+  }, true));
+  planPropsBody.appendChild(wrap);
+}
+
 function renderPlanProperties() {
+  // A selected detail item owns the panel (Batch 5 Wave 4).
+  if (planDetailItemSel && !isPlanOverrideToolActive()) {
+    const item = getDetailItems(annoSourceViewId())
+      .find((i) => i.id === planDetailItemSel);
+    if (item) { renderDetailItemProperties(item); return; }
+    planDetailItemSel = null;
+  }
+  // A selected placed dimension owns the panel (Batch 5 Wave 1):
+  // type, override, EQ, lock and chain references edit here.
+  if (planDimSel && planDims.includes(planDimSel) && !isPlanOverrideToolActive()) {
+    renderDimensionProperties(planDimSel);
+    return;
+  }
+  // A selected text note owns the panel (Batch 5 Wave 2): content,
+  // type, alignment, wrap width and leader edit here.
+  if (planAnnoSel?.kind === "note" && planNotes.includes(planAnnoSel.obj as PlanNote)
+    && !isPlanOverrideToolActive()) {
+    renderNoteProperties(planAnnoSel.obj as PlanNote);
+    return;
+  }
+  // A selected tag owns the panel (Batch 5 Wave 3): type,
+  // orientation and leader edit here. Before this a selected tag
+  // fell through to the element/view properties and could only be
+  // dragged, double-clicked or deleted.
+  if (planAnnoSel?.kind === "tag" && planTags.includes(planAnnoSel.obj as PlanTag)
+    && !isPlanOverrideToolActive()) {
+    renderTagProperties(planAnnoSel.obj as PlanTag);
+    return;
+  }
   planPropsBody.innerHTML = "";
   let typeKey = planLinearType as string;
   let el: any = null;
@@ -848,6 +2285,7 @@ function renderPlanProperties() {
     info.style.cssText = "padding:12px;color:#374151;line-height:1.5";
     info.innerHTML = `<b>Multiple selection</b><br>Ctrl + Left Click adds/removes elements.<br><span style="color:#6b7280">Use Properties after reducing to one element for instance parameters.</span>`;
     planPropsBody.appendChild(info);
+    appendElementOverrideButton([...planSelectedIds]);
     return;
   }
   if (sel) {
@@ -952,6 +2390,7 @@ function renderPlanProperties() {
       planPropsBody.appendChild(row);
     }
   }
+  if (el) appendElementOverrideButton([el.id]);
 }
 
 async function applyPlanField(field: PropertyField, raw: string, el: any, typeKey: string) {
@@ -1326,7 +2765,7 @@ function getPlanSnapElements(): any[] {
 /** Feature-snap tolerance in world metres, as findDimensionBoundary computes it. */
 function planFeatureTolerance(): number {
   const view = currentPlan;
-  const zoomW = view ? ((view.bounds.maxX - view.bounds.minX) + 6) / currentZoom : 20;
+  const zoomW = view ? ((view.bounds.maxX - view.bounds.minX) + 6) / effectiveZoom() : 20;
   const pixelWorldTol = zoomW / 800;
   return Math.max(0.15, pixelWorldTol * 14);
 }
@@ -1469,8 +2908,9 @@ function finishAutoRange(linePos?: number): void {
   const cMain = newChainId(), cAll = newChainId();
   for (const r of res) {
     planDims.push({
-      viewId: annoViewId(),
-      x1: r.x1, z1: r.z1, x2: r.x2, z2: r.z2, style: "linear", offsetMm: DIM_OFFSET_MM,
+      viewId: annoSourceViewId(),
+      typeId: activeDimensionStyleId,
+      x1: r.x1, z1: r.z1, x2: r.x2, z2: r.z2, style: "linear", offsetMm: getDimensionStyle().offsetMm,
       ref1: r.ref1 as PlanDimensionRef, ref2: r.ref2 as PlanDimensionRef,
       axis: r.axis, linePos: r.linePos, chainId: r.overall ? cAll : cMain,
     });
@@ -1524,8 +2964,9 @@ async function runAutoDimension(): Promise<void> {
     for (const r of res) {
       const key = r.axis + (r.overall ? "o" : "");
       planDims.push({
-        viewId: annoViewId(),
-        x1: r.x1, z1: r.z1, x2: r.x2, z2: r.z2, style: "linear", offsetMm: DIM_OFFSET_MM,
+        viewId: annoSourceViewId(),
+        typeId: activeDimensionStyleId,
+        x1: r.x1, z1: r.z1, x2: r.x2, z2: r.z2, style: "linear", offsetMm: getDimensionStyle().offsetMm,
         ref1: r.ref1 as PlanDimensionRef, ref2: r.ref2 as PlanDimensionRef,
         axis: r.axis, linePos: r.linePos, auto: true, chainId: (cids[key] ??= newChainId()),
       });
@@ -1564,7 +3005,8 @@ function dimensionWorldTextSize(style = getDimensionStyle()): number {
 }
 
 function dimensionWorldStroke(style = getDimensionStyle()): number {
-  return Math.max(0.0015, paperMmToWorld(style.textSize * 0.18));
+  const weightFactor = Math.min(4, Math.max(0.4, style.lineWeightPt / 0.18));
+  return Math.max(0.0015, paperMmToWorld(style.textSize * 0.18) * weightFactor);
 }
 
 function makeSvgText(x: number, y: number, text: string, style: DimensionStyle, _dimScale: number): SVGTextElement {
@@ -1795,16 +3237,208 @@ scaleSelect.onchange = () => {
   footerStatus(`View Scale 1:${planViewScale} · annotation/dimension graphics updated`);
 };
 
-const dimTypeSelect = compactSelect(DEFAULT_DIMENSION_STYLES.map((d) => [d.id, d.name]), 190);
+const dimTypeSelect = compactSelect(listDimensionTypes().map((d) => [d.id, d.name] as [string, string]), 190);
 dimTypeSelect.value = activeDimensionStyleId;
-dimTypeSelect.title = "Dimension Type";
-dimTypeSelect.onchange = () => {
-  activeDimensionStyleId = dimTypeSelect.value;
+dimTypeSelect.title = "Dimension Type for new dimensions (placed dimensions keep their type)";
+/** Rebuild the type picker from the registry (types created/renamed/
+ *  deleted in the dialog or restored with a project). */
+function refreshDimTypeSelect(): void {
+  const types = listDimensionTypes();
+  if (!types.some((t) => t.id === activeDimensionStyleId)) {
+    activeDimensionStyleId = types[0]?.id ?? "bim-aligned";
+  }
+  dimTypeSelect.innerHTML = "";
+  for (const t of types) {
+    const o = document.createElement("option");
+    o.value = t.id; o.textContent = t.name;
+    dimTypeSelect.appendChild(o);
+  }
+  dimTypeSelect.value = activeDimensionStyleId;
+  unitSelect.value = getDimensionStyle().unit;
+}
+function setActiveDimensionType(id: string): void {
+  activeDimensionStyleId = id;
   try { localStorage.setItem(DIM_STYLE_KEY, activeDimensionStyleId); } catch { /* */ }
+  dimTypeSelect.value = activeDimensionStyleId;
+  unitSelect.value = getDimensionStyle().unit;
   planDimPendingRefs = null;
   if (currentPlan) renderPlan(currentPlan);
-  footerStatus(`Dimension type: ${getDimensionStyle().name}`);
+  footerStatus(`Dimension type for new dimensions: ${getDimensionStyle().name} (placed dimensions keep their type)`);
+}
+dimTypeSelect.onchange = () => setActiveDimensionType(dimTypeSelect.value);
+const dimTypesBtn = document.createElement("button");
+dimTypesBtn.textContent = "Types\u2026";
+dimTypesBtn.title = "Dimension Types - create, duplicate, rename and edit types";
+dimTypesBtn.style.cssText = "padding:5px 8px;background:var(--bg-inset,#0e1017);border:1px solid var(--border-default,#2a2e3a);border-radius:4px;color:var(--text-primary,#e8eaf0);font:11px system-ui;cursor:pointer;white-space:nowrap";
+dimTypesBtn.onclick = () => openDimensionTypesDialog({
+  selectedTypeId: planDimSel?.typeId ?? activeDimensionStyleId,
+  usageCount: (id) => planDims.filter((d) => (d.typeId ?? activeDimensionStyleId) === id).length,
+  projectUnit: projectDimUnit(),
+  onAssign: planDimSel ? (typeId) => {
+    const beforeSnap = dimSnapshot();
+    for (const m of dimMembers(planDimSel!)) m.typeId = typeId;
+    recordDims("Change dimension type", beforeSnap);
+    if (currentPlan) renderPlan(currentPlan);
+    renderPlanProperties();
+    footerStatus(`Dimension type: ${getDimensionType(typeId).name}`);
+  } : undefined,
+});
+// A type edit restyles its dimensions everywhere: refresh the picker,
+// the canvas and the properties panel. (Sheets read the registry at
+// render time through the annotation layer.)
+onDimensionTypesChange(() => {
+  refreshDimTypeSelect();
+  if (currentPlan) renderPlan(currentPlan);
+  renderPlanProperties();
+});
+
+// ── Text types (Batch 5 Wave 2) ─────────────────────────────────────
+// The active text type stamps new notes; placed notes keep theirs.
+// The Leader toggle arms leader placement: first click is the leader
+// target (the point being annotated), second click is the text.
+let activeTextTypeId = DEFAULT_TEXT_TYPE_ID;
+try {
+  const saved = localStorage.getItem("obs-plan-text-type");
+  if (saved && listTextTypes().some((t) => t.id === saved)) activeTextTypeId = saved;
+} catch { /* */ }
+let planTextLeader = false;
+let planTextLeaderTarget: { x: number; z: number } | null = null;
+/** Note awaiting a leader-target click (Add leader in Properties). */
+let planNoteLeaderFor: PlanNote | null = null;
+const textTypeSelect = compactSelect(listTextTypes().map((t) => [t.id, t.name] as [string, string]), 150);
+textTypeSelect.value = activeTextTypeId;
+textTypeSelect.title = "Text Type for new notes (placed notes keep their type)";
+function refreshTextTypeSelect(): void {
+  const types = listTextTypes();
+  if (!types.some((t) => t.id === activeTextTypeId)) {
+    activeTextTypeId = types[0]?.id ?? DEFAULT_TEXT_TYPE_ID;
+  }
+  textTypeSelect.innerHTML = "";
+  for (const t of types) {
+    const o = document.createElement("option");
+    o.value = t.id; o.textContent = t.name;
+    textTypeSelect.appendChild(o);
+  }
+  textTypeSelect.value = activeTextTypeId;
+}
+function setActiveTextType(id: string): void {
+  activeTextTypeId = id;
+  try { localStorage.setItem("obs-plan-text-type", id); } catch { /* */ }
+  textTypeSelect.value = id;
+  footerStatus(`Text type for new notes: ${getTextType(id).name} (placed notes keep their type)`);
+}
+textTypeSelect.onchange = () => setActiveTextType(textTypeSelect.value);
+const textTypesBtn = document.createElement("button");
+textTypesBtn.textContent = "Types\u2026";
+textTypesBtn.title = "Text Types - create, duplicate, rename and edit types";
+textTypesBtn.style.cssText = dimTypesBtn.style.cssText;
+textTypesBtn.onclick = () => openTextTypesDialog({
+  selectedTypeId: activeTextTypeId,
+  usageCount: (id) => planNotes.filter((n) => (n.typeId ?? DEFAULT_TEXT_TYPE_ID) === id).length,
+});
+const textLeaderLabel = document.createElement("label");
+textLeaderLabel.style.cssText = "display:flex;align-items:center;gap:4px;font:11px system-ui;color:#94a3b8;cursor:pointer;white-space:nowrap;padding:0 4px";
+textLeaderLabel.title = "Text leader - click the point to annotate first, then click where the text goes";
+const textLeaderInput = document.createElement("input");
+textLeaderInput.type = "checkbox";
+textLeaderInput.checked = false;
+textLeaderInput.style.cssText = "margin:0;cursor:pointer;accent-color:#38bdf8";
+textLeaderInput.onchange = () => {
+  planTextLeader = textLeaderInput.checked;
+  planTextLeaderTarget = null;
+  footerStatus(planTextLeader
+    ? "Text leader ON - with the Text tool, click the point to annotate, then where the text goes"
+    : "Text leader OFF - text places without a leader");
 };
+textLeaderLabel.append(textLeaderInput, document.createTextNode("Leader"));
+onTextTypesChange(() => {
+  refreshTextTypeSelect();
+  if (currentPlan) renderPlan(currentPlan);
+  renderPlanProperties();
+});
+
+// ── Tag types (Batch 5 Wave 3) ──────────────────────────────────────
+// The active tag type stamps new tags ("auto" = each element's
+// category type); placed tags keep theirs. The Leader toggle
+// overrides the type's leader default for placement.
+let activeTagTypeId = "auto";
+try {
+  const saved = localStorage.getItem("obs-plan-tag-type");
+  if (saved && (saved === "auto" || listTagTypes().some((t) => t.id === saved))) {
+    activeTagTypeId = saved;
+  }
+} catch { /* */ }
+let planTagLeader: boolean | null = null;
+const tagTypeSelect = compactSelect(
+  [["auto", "By category"], ...listTagTypes().map((t) => [t.id, t.name] as [string, string])],
+  150,
+);
+tagTypeSelect.value = activeTagTypeId;
+tagTypeSelect.title = "Tag Type for new tags (placed tags keep their type)";
+function refreshTagTypeSelect(): void {
+  const types = listTagTypes();
+  if (activeTagTypeId !== "auto" && !types.some((t) => t.id === activeTagTypeId)) {
+    activeTagTypeId = "auto";
+  }
+  tagTypeSelect.innerHTML = "";
+  const auto = document.createElement("option");
+  auto.value = "auto";
+  auto.textContent = "By category";
+  tagTypeSelect.appendChild(auto);
+  for (const t of types) {
+    const o = document.createElement("option");
+    o.value = t.id; o.textContent = t.name;
+    tagTypeSelect.appendChild(o);
+  }
+  tagTypeSelect.value = activeTagTypeId;
+}
+function setActiveTagType(id: string): void {
+  activeTagTypeId = id;
+  try { localStorage.setItem("obs-plan-tag-type", id); } catch { /* */ }
+  tagTypeSelect.value = id;
+  footerStatus(id === "auto"
+    ? "Tag type for new tags: by category (placed tags keep their type)"
+    : `Tag type for new tags: ${getTagType(id).name} (placed tags keep their type)`);
+}
+tagTypeSelect.onchange = () => setActiveTagType(tagTypeSelect.value);
+const tagTypesBtn = document.createElement("button");
+tagTypesBtn.textContent = "Types…";
+tagTypesBtn.title = "Tag Types - create, duplicate, rename and edit types";
+tagTypesBtn.style.cssText = dimTypesBtn.style.cssText;
+tagTypesBtn.onclick = () => openTagTypesDialog({
+  selectedTypeId: planAnnoSel?.kind === "tag"
+    ? (planAnnoSel.obj as PlanTag).typeId
+    : activeTagTypeId === "auto" ? undefined : activeTagTypeId,
+  usageCount: (id) => planTags.filter((t) => t.typeId === id).length,
+  onAssign: planAnnoSel?.kind === "tag" ? (typeId) => {
+    const tag = planAnnoSel!.obj as PlanTag;
+    const beforeAnno = annoSnapshot();
+    tag.typeId = typeId;
+    recordAnno("Change tag type", beforeAnno);
+    if (currentPlan) renderPlan(currentPlan);
+    renderPlanProperties();
+    footerStatus(`Tag type: ${getTagType(typeId).name}`);
+  } : undefined,
+});
+const tagLeaderLabel = document.createElement("label");
+tagLeaderLabel.style.cssText = textLeaderLabel.style.cssText;
+tagLeaderLabel.title = "Tag leader - off places tags without a leader";
+const tagLeaderInput = document.createElement("input");
+tagLeaderInput.type = "checkbox";
+tagLeaderInput.checked = true;
+tagLeaderInput.style.cssText = "margin:0;cursor:pointer;accent-color:#38bdf8";
+tagLeaderInput.onchange = () => {
+  planTagLeader = tagLeaderInput.checked;
+  footerStatus(planTagLeader
+    ? "Tag leader ON - placed tags get a leader to their element"
+    : "Tag leader OFF - tags place without a leader");
+};
+tagLeaderLabel.append(tagLeaderInput, document.createTextNode("Leader"));
+onTagTypesChange(() => {
+  refreshTagTypeSelect();
+  if (currentPlan) renderPlan(currentPlan);
+  renderPlanProperties();
+});
 
 const chainDimLabel = document.createElement("label");
 chainDimLabel.style.cssText = "display:flex;align-items:center;gap:4px;font:11px system-ui;color:#94a3b8;cursor:pointer;white-space:nowrap;padding:0 4px";
@@ -1824,12 +3458,10 @@ chainDimLabel.append(chainDimInput, document.createTextNode("Chain"));
 
 const unitSelect = compactSelect([["mm", "mm"], ["cm", "cm"], ["m", "m"], ["ft", "ft"], ["in", "in"], ["ft-in", "ft-in"]], 60);
 unitSelect.value = getDimensionStyle().unit;
-unitSelect.title = "Dimension Units";
+unitSelect.title = "Units of the active dimension type (edits that type only)";
 unitSelect.onchange = () => {
-  const style = getDimensionStyle();
-  customizedDimUnits.add(style.id);
-  style.unit = unitSelect.value as DimensionUnit;
-  if (currentPlan) renderPlan(currentPlan);
+  // Editing the unit edits the TYPE: only dimensions naming it restyle.
+  updateDimensionType(activeDimensionStyleId, { unit: unitSelect.value as DimensionUnit });
 };
 
 const btn = (label: string, onclick: () => void, primary = false) => {
@@ -1870,7 +3502,7 @@ dockSideBtn.setAttribute("data-obs-plan-dock-side", "true");
 dockSideBtn.title = "Move the docked plan to the bottom edge";
 
 /* -- Plan modeling state (tools come from ribbon tabs only) -- */
-type PlanMode = "pan" | "select" | "navigate" | "move" | "linear" | "point" | "dim" | "tag" | "text" | "region" | "room" | "fillet";
+type PlanMode = "pan" | "select" | "navigate" | "move" | "linear" | "point" | "dim" | "tag" | "text" | "region" | "room" | "fillet" | "refplane";
 type LinearKind = "wall" | "beam" | "strip" | "duct" | "pipe" | "cable-tray" | "conduit" | "mline" | "brace" | "truss" | "insulation";
 type PointKind = "column" | "footing" | "equipment" | "door" | "window" | "opening";
 
@@ -1968,9 +3600,14 @@ type PlanDimKind =
   | "auto"         // pick first + last edge: dimension every wall / column / door / window between
   | "elevation"    // 1 click: spot elevation
   | "coordinate"   // 1 click: spot X / Z
+  | "chain"        // one record, many references (Batch 5 Wave 1)
+  | "ordinate"     // origin + target: X/Z distance from the origin
   | "slope";       // 1 click on a sloped run: slope % + 1:N (G7 — distinct from spot elevation)
 
 interface PlanDimension {
+  /** Stable record id (Batch 5 Wave 4), stamped by
+   *  ensurePlanAnnoIds; per-view hiding keys on it. */
+  id?: string;
   /** Plan view this dimension belongs to (`plan-<levelId>`). Absent on records
    *  saved before view scoping, which keep drawing in every plan. */
   viewId?: string;
@@ -1999,20 +3636,58 @@ interface PlanDimension {
   auto?: boolean;
   /** Segments placed together (chain) share an id: selecting one drags the whole chain. */
   chainId?: string;
-  /** Text typed by the user instead of the measured value. */
+  /** Text typed by the user instead of the measured value. Rendered
+   *  with the " *" override marker on every surface. */
   textOverride?: string;
   /** Equality display: segments of the chain show "EQ" while they are all equal (BIM authoring convention). */
   eq?: boolean;
+  /** Dimension type id (Batch 5 Wave 1). Absent on pre-type records;
+   *  load migration stamps the then-active type, which is the type
+   *  they were drawn in under the old global preset. */
+  typeId?: string;
+  /** Moved text: world-metre offset from the default label position. */
+  textOffset?: { dx: number; dz: number };
+  /** Locked: references cannot be moved, removed or deleted. */
+  locked?: boolean;
+  /** Chain (style "chain"): every reference of the one record, in
+   *  drawing order. Add/remove reference edits this list. */
+  refs?: Array<{ x: number; z: number; ref?: PlanDimensionRef }>;
+  chainKind?: "continuous" | "baseline";
+  /** Per-segment text overrides for a chain, by segment index. */
+  segmentOverrides?: Array<string | null>;
+  /** Ordinate (style "ordinate"): axis measured origin (x1,z1) to
+   *  target (x2,z2). */
+  ordinateAxis?: "x" | "z";
+  /** Angular: stored segment endpoints per edge, so the arc spans
+   *  the measured directions even without live segRefs. */
+  seg1?: [number, number, number, number];
+  seg2?: [number, number, number, number];
+  /** Arc: vx/vz is the centre; true = reflex arc. */
+  arcMajor?: boolean;
+  /** Spot binding (Batch 5 Wave 2): element the spot follows, or the
+   *  level a free spot's elevation follows (+ offset above it). The
+   *  label recomputes live; `label`/`value` are placement snapshots
+   *  kept only so legacy readers and the stale marker have a value. */
+  spotElementId?: string;
+  spotLevelId?: string;
+  spotLevelOffset?: number;
+  /** Slope binding: element whose live slope this record reports. */
+  slopeElementId?: string;
 }
 const planDims: PlanDimension[] = [];
 let planDimSel: PlanDimension | null = null;
-let planDimDrag: { members: PlanDimension[]; before: string; moved: boolean; sx: number; sy: number } | null = null;
+let planDimDrag: {
+  members: PlanDimension[]; before: string; moved: boolean; sx: number; sy: number;
+  mode: "line" | "text"; startWorld?: { x: number; z: number };
+  startTextOffset?: { dx: number; dz: number };
+} | null = null;
 const newChainId = () => "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 function dimSnapshot(): string { return JSON.stringify(planDims); }
 function restoreDims(json: string): void {
   planDims.length = 0;
   try { planDims.push(...(JSON.parse(json) as PlanDimension[])); } catch { /* */ }
+  for (const d of planDims) d.typeId ??= activeDimensionStyleId;
   planDimSel = null;
   if (currentPlan) renderPlan(currentPlan);
 }
@@ -2033,6 +3708,9 @@ function markPlanDimsDirty(): void { try { import("../modules/projects/projects"
   load: (arr: unknown) => {
     planDims.length = 0;
     if (Array.isArray(arr)) planDims.push(...(arr as PlanDimension[]));
+    // Pre-type records were drawn in the then-active global preset;
+    // stamp it so they keep their look when the active type changes.
+    for (const d of planDims) d.typeId ??= activeDimensionStyleId;
     planDimSel = null;
     if (currentPlan) renderPlan(currentPlan);
   },
@@ -2040,7 +3718,7 @@ function markPlanDimsDirty(): void { try { import("../modules/projects/projects"
 
 try {
   const pend = (ctx.features as any).pendingPlanDims;
-  if (Array.isArray(pend)) { planDims.push(...(pend as PlanDimension[])); (ctx.features as any).pendingPlanDims = undefined; }
+  if (Array.isArray(pend)) { planDims.push(...(pend as PlanDimension[])); for (const d of planDims) d.typeId ??= activeDimensionStyleId; (ctx.features as any).pendingPlanDims = undefined; }
 } catch { /* */ }
 
 function resolvedDimPoints(d: PlanDimension): { p1: { x: number; z: number }; p2: { x: number; z: number } } {
@@ -2056,24 +3734,55 @@ function worldPerPixel(): number {
   const rect = canvasWrap.getBoundingClientRect();
   if (!currentPlan || rect.width < 1) return 0.02;
   const b = currentPlan.bounds;
-  return (((b.maxX - b.minX) + 6) / currentZoom) / rect.width;
+  return (((b.maxX - b.minX) + 6) / effectiveZoom()) / rect.width;
 }
 /** Topmost dimension within ~7 px of a world point. */
 function hitDimension(wx: number, wz: number): PlanDimension | null {
   const tol = worldPerPixel() * 7;
-  const annoView = annoViewId();
-  if (!annotationCategoryVisible(planVgFor(annoView), "Dimensions")) return null;
+  const annoView = annoSourceViewId();
+  if (!annotationCategoryVisible(planVgFor(annoViewId()), "Dimensions")) return null;
   const pt = { x: wx, z: wz };
   for (let i = planDims.length - 1; i >= 0; i--) {
     const d = planDims[i];
     if (!annoInView(d, annoView)) continue;
+    if (d.style === "chain") {
+      const proj = chainProjectedPoints(d);
+      for (let i = 0; i + 1 < proj.length; i++) {
+        if (distToSegment(pt, proj[i], proj[i + 1]) <= tol) return d;
+      }
+      for (const q of proj) {
+        if (Math.hypot(pt.x - q.x, pt.z - q.z) <= tol * 2) return d;
+      }
+      continue;
+    }
+    if (d.style === "ordinate") {
+      const { p1, p2 } = resolvedDimPoints(d);
+      const off = paperMmToWorld(d.offsetMm ?? DIM_OFFSET_MM);
+      const end = (d.ordinateAxis ?? "x") === "x"
+        ? { x: p2.x, z: p2.z + off } : { x: p2.x + off, z: p2.z };
+      if (distToSegment(pt, p2, end) <= tol) return d;
+      if (Math.hypot(pt.x - p1.x, pt.z - p1.z) <= tol * 2) return d;
+      continue;
+    }
+    if (d.style === "angular") {
+      const vx = d.vx ?? d.x1, vz = d.vz ?? d.z1;
+      const r = paperMmToWorld(12);
+      if (Math.abs(Math.hypot(pt.x - vx, pt.z - vz) - r) <= tol) return d;
+      if (Math.hypot(pt.x - vx, pt.z - vz) <= tol * 2) return d;
+      continue;
+    }
     const ends = dimEndsFor(d);
     if (ends) {
       if (distToSegment(pt, ends.a, ends.b) <= tol) return d;
-      const mid = { x: (ends.a.x + ends.b.x) / 2, z: (ends.a.z + ends.b.z) / 2 };
+      const mid = { x: (ends.a.x + ends.b.x) / 2 + (d.textOffset?.dx ?? 0), z: (ends.a.z + ends.b.z) / 2 + (d.textOffset?.dz ?? 0) };
       if (Math.hypot(pt.x - mid.x, pt.z - mid.z) <= tol * 3) return d;
     } else if (d.style === "radial" || d.style === "diameter" || d.style === "arc") {
-      if (distToSegment(pt, { x: d.x1, z: d.z1 }, { x: d.x2, z: d.z2 }) <= tol) return d;
+      const { p1, p2 } = resolvedDimPoints(d);
+      if (distToSegment(pt, p1, p2) <= tol) return d;
+      if (d.style === "arc" && d.vx != null && d.vz != null) {
+        const r = Math.hypot(p1.x - d.vx, p1.z - d.vz);
+        if (Math.abs(Math.hypot(pt.x - d.vx, pt.z - d.vz) - r) <= tol) return d;
+      }
     } else if (Math.hypot(pt.x - d.x1, pt.z - d.z1) <= tol * 2) return d;
   }
   return null;
@@ -2083,13 +3792,43 @@ function dimLength(d: PlanDimension): number {
   const e = dimEndsFor(d);
   return e ? Math.hypot(e.b.x - e.a.x, e.b.z - e.a.z) : 0;
 }
-/** True when the chain has equality display on and every segment is the same length (within 1 mm). */
+/** Chain reference points projected onto the chain's dimension line. */
+function chainProjectedPoints(d: PlanDimension): Array<{ x: number; z: number; t: number }> {
+  const pts = planChainPoints(d as any, planDimResolveElements());
+  if (!pts.length) return [];
+  let ux = 1, uz = 0;
+  let origin = pts[0];
+  if (d.fixedLine) {
+    ux = d.fixedLine.ux; uz = d.fixedLine.uz;
+    origin = { x: d.fixedLine.ox, z: d.fixedLine.oz };
+  } else {
+    const last = pts[pts.length - 1];
+    const dx = last.x - pts[0].x, dz = last.z - pts[0].z;
+    const L = Math.hypot(dx, dz) || 1;
+    ux = dx / L; uz = dz / L;
+    const off = paperMmToWorld(d.offsetMm ?? DIM_OFFSET_MM);
+    origin = { x: pts[0].x - uz * off, z: pts[0].z + ux * off };
+  }
+  return pts.map((q) => {
+    const t = (q.x - origin.x) * ux + (q.z - origin.z) * uz;
+    return { x: origin.x + ux * t, z: origin.z + uz * t, t };
+  });
+}
+/** Live segment lengths of a one-record chain, in segment order. */
+function dimChainLengths(d: PlanDimension): number[] {
+  const proj = chainProjectedPoints(d);
+  return chainSegmentPairs(proj.length, d.chainKind ?? "continuous")
+    .map(([i, j]) => Math.abs(proj[j].t - proj[i].t));
+}
+/** True when EQ display is on and every segment is the same length
+ *  (within 1 mm). One-record chains and legacy chainId segments. */
 function dimShowsEq(d: PlanDimension): boolean {
-  if (!d.eq || !d.chainId) return false;
+  if (!d.eq) return false;
+  if (d.style === "chain") return chainSegmentsEqual(dimChainLengths(d));
+  if (!d.chainId) return false;
   const segs = planDims.filter((x) => x.chainId === d.chainId);
   if (segs.length < 2) return false;
-  const l0 = dimLength(segs[0]);
-  return segs.every((x) => Math.abs(dimLength(x) - l0) < 0.001);
+  return chainSegmentsEqual(segs.map((x) => dimLength(x)));
 }
 function dimMembers(d: PlanDimension): PlanDimension[] {
   return d.chainId ? planDims.filter((x) => x.chainId === d.chainId) : [d];
@@ -2115,34 +3854,42 @@ function cancelDimChain(): void {
   if (currentPlan) renderPlan(currentPlan);
 }
 
-/** Commit the picked chain on one dimension line. `at` = clicked location; undefined = default paper offset. */
+/** Commit the picked chain as ONE dimension record with every
+ *  reference (Batch 5 Wave 1): add/remove reference, EQ and lock act
+ *  on the record, and the sheet projects the same record. Legacy
+ *  chainId segment records still render and edit as before.
+ *  `at` = clicked location; undefined = default paper offset. */
 function finishDimChain(at?: { x: number; z: number }): void {
   const pts = planDimChainPts;
   if (pts.length < 2) { footerStatus("Chain: pick at least two boundaries first"); return; }
   const linear = planDimStyle === "linear";
-  // G7: the line + segment pairing come from the shared chain model —
-  // Continuous chains end-to-end, Baseline measures all targets from the
-  // first picked boundary.
-  const line = chainLineForPoints(pts, linear, at, paperMmToWorld(DIM_OFFSET_MM));
+  const line = chainLineForPoints(pts, linear, at, paperMmToWorld(getDimensionStyle().offsetMm));
   const segs = chainSegments(pts, planDimChainKind, line);
-  let made = 0;
+  if (!segs.length) { footerStatus("Chain: those boundaries project to one point - pick boundaries along the chain direction"); return; }
   const beforeSnap = dimSnapshot();
-  const chainId = newChainId();
-  for (const s of segs) {
-    const p = pts[s.i1], q = pts[s.i2];
-    planDims.push({
-      viewId: annoViewId(),
-      x1: s.x1, z1: s.z1, x2: s.x2, z2: s.z2, style: linear ? "linear" : "aligned",
-      offsetMm: DIM_OFFSET_MM, ref1: p.ref, ref2: q.ref, fixedLine: { ...line }, chainId,
-    });
-    made++;
-  }
+  planDims.push({
+    viewId: annoSourceViewId(),
+    typeId: activeDimensionStyleId,
+    x1: pts[0].x, z1: pts[0].z,
+    x2: pts[pts.length - 1].x, z2: pts[pts.length - 1].z,
+    style: "chain",
+    chainKind: planDimChainKind,
+    refs: pts.map((q) => ({ x: q.x, z: q.z, ref: q.ref })),
+    offsetMm: getDimensionStyle().offsetMm,
+    fixedLine: { ...line },
+  });
   recordDims(planDimChainKind === "baseline" ? "Baseline dimension" : "Chain dimension", beforeSnap);
   planDimChainPts = [];
   planDrawStart = null; planDimStartRef = null; planDimPendingRefs = null;
   if (currentPlan) renderPlan(currentPlan);
-  footerStatus(`${planDimChainKind === "baseline" ? domT("Baseline") : domT("Chain")}: ${made} ${domT("dimension(s) placed - pick the first boundary of the next chain (Esc = Select)")}`);
+  footerStatus(`${planDimChainKind === "baseline" ? domT("Baseline") : domT("Chain")}: ${segs.length} ${domT("segment(s) placed as one dimension - pick the first boundary of the next chain (Esc = Select)")}`);
 }
+/** Arc placement picks: start, on-arc, end. */
+let planDimArcPts: Array<{ x: number; z: number; ref: PlanDimensionRef }> = [];
+/** Ordinate placement: the origin every target measures from. */
+let planDimOrdinateOrigin: { x: number; z: number; ref?: PlanDimensionRef } | null = null;
+/** Add-reference pick armed for a selected chain (properties panel). */
+let planDimAddRefFor: PlanDimension | null = null;
 /** Angular placement: first segment endpoints */
 let planDimSeg1: { x1: number; z1: number; x2: number; z2: number } | null = null;
 /** Authored element the first angular edge came from (undefined for traced/IFC segments). */
@@ -2150,6 +3897,7 @@ let planDimSeg1ElementId: string | undefined;
 const DIM_OFFSET_MM = 12; // paper-space offset from geometry; converted by view scale
 
 interface PlanTag {
+  id?: string;
   /** Plan view this tag belongs to; absent on records saved before view scoping. */
   viewId?: string;
   x: number;
@@ -2158,10 +3906,41 @@ interface PlanTag {
   elementId?: string;
   leader?: boolean;
   mode?: TagMode;
+  /** Tag type id (Batch 5 Wave 3). Absent = pre-type record,
+   *  resolved through its stored mode until a type is assigned. */
+  typeId?: string;
+  /** Per-tag orientation override (else the type's). */
+  orientation?: TagOrientation;
 }
-interface PlanNote { viewId?: string; x: number; z: number; text: string; width?: number }
+interface PlanNote {
+  id?: string;
+  viewId?: string; x: number; z: number; text: string; width?: number;
+  /** Text type id (Batch 5 Wave 2). Absent = pre-type note, drawn in
+   *  the 2.5 mm seed exactly as before. */
+  typeId?: string;
+  /** Per-note alignment override (else the type's). */
+  align?: TextAlign;
+  /** Wrap width, paper mm. Absent = unwrapped. */
+  widthMm?: number;
+  /** Leader target (world x, z); present = leader drawn. */
+  leaderTarget?: [number, number];
+  /** Leader arrow override (else the type's). */
+  leaderArrow?: LeaderArrow;
+}
 /** A section marker drawn in this plan: where the cut runs and which way it looks. */
-interface PlanCallout { viewId?: string; start: [number, number]; end: [number, number]; label: string; direction: "left" | "right" }
+interface PlanCallout {
+  id?: string;
+  viewId?: string;
+  start: [number, number];
+  end: [number, number];
+  label: string;
+  direction: "left" | "right";
+  /** The section view this marker created (Batch 3 Wave 2): the
+   *  arrow direction resolves from that view's lookDir at render,
+   *  and double-clicking the marker opens it. Absent on older
+   *  records — stored direction, no navigation. */
+  linkedViewId?: string;
+}
 
 const planTags: PlanTag[] = [];
 const planNotes: PlanNote[] = [];
@@ -2170,13 +3949,37 @@ const planCallouts: PlanCallout[] = [];
 // The sheet, the single PDF and the batch plot render through
 // buildAnnotationLayer; hand it the records this panel owns so a dimension
 // drawn here is drawn there too, from the same geometry functions.
-setPlanAnnotationProvider(() => ({
+/** Stamp stable ids on plan annotation records that lack them
+ *  (Batch 5 Wave 4): per-view hiding keys on the id, so a record
+ *  must keep one identity across renders, saves and undo snapshots
+ *  (the snapshot serializes the stamped id). */
+let planAnnoIdSeq = 0;
+function ensurePlanAnnoIds(): void {
+  const stamp = (rec: { id?: string }, prefix: string) => {
+    if (!rec.id) {
+      planAnnoIdSeq += 1;
+      rec.id = `${prefix}-${Date.now().toString(36)}-${planAnnoIdSeq.toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+    }
+  };
+  for (const d of planDims) stamp(d, "plan-dim");
+  for (const t of planTags) stamp(t, "plan-tag");
+  for (const n of planNotes) stamp(n, "plan-note");
+  for (const c of planCallouts) stamp(c, "plan-callout");
+}
+setPlanAnnotationProvider(() => {
+  ensurePlanAnnoIds();
+  return {
   dims: planDims as any, tags: planTags as any, notes: planNotes as any, callouts: planCallouts as any,
   // The sheet and the PDF resolve a stored reference against this set. It has
   // to be the placement set (authored elements, else the plan frame's synthetic
   // walls), not the authored store, which is empty on a linked-IFC-only project.
   elements: getPlanSnapElements() as any,
-}));
+  // Room/area tags resolve live against the rooms store (Batch 5
+  // Wave 3) — without this the sheet printed their frozen text.
+  rooms: ((ctx.features as any).rooms?.listRooms?.() ?? []) as any,
+  areas: ((ctx.features as any).rooms?.listAreas?.() ?? []) as any,
+  };
+});
 
 // ── Annotation editing: select / drag / edit / delete / undo / save ──
 type PlanAnno = { kind: "tag"; obj: PlanTag } | { kind: "note"; obj: PlanNote };
@@ -2224,10 +4027,20 @@ try {
 } catch { /* */ }
 
 // ── Filled / masking regions (BIM: Annotate > Detail > Region) ──
-/** Regions are keyed per plan view; the plan panel derives a stable id from the level name. */
-function planRegionViewId(p: PlanView): string {
-  return `plan:${p.level?.name ?? "Level"}`;
-}
+// Regions are keyed by the plan ViewDef id (annoViewId) — the id a sheet
+// names and the plan generator looks the cut plane up by. They used to
+// be keyed `plan:<levelName>`, which no sheet surface could resolve, so
+// regions never reached the sheet and the cut never reached the
+// generator. Legacy records under the old key migrate on load/render
+// (filled-regions/types + views/region-migration).
+setLegacyRegionViewResolver((levelName) => {
+  try {
+    const levels = listAvailableLevels();
+    const level = levels.find((l) => l.name === levelName)
+      ?? levels.find((l) => l.name.trim().toLowerCase() === levelName.trim().toLowerCase());
+    return level ? ensurePlanViewForLevel(level).id : null;
+  } catch { return null; }
+});
 interface RegionDraftState {
   type: "filled" | "masking" | "plan-region" | "revision-cloud";
   pts: { x: number; z: number }[];
@@ -2240,6 +4053,9 @@ interface RegionDraftState {
 let pendingRegionCutPlane: number | null = null;
 let regionDraft: RegionDraftState | null = null;
 let planRegionSel: string | null = null;
+/** Selected canonical detail item (Batch 5 Wave 4): repeating
+ *  detail, break line, north arrow, view reference, component. */
+let planDetailItemSel: string | null = null;
 let planRegionDrag: { id: string; viewId: string; lastW: { x: number; z: number }; before: string; moved: boolean } | null = null;
 let pendingRegionPattern: { pattern: string; patternScale: number; patternRotation: number } =
   { pattern: "ANSI31", patternScale: 1, patternRotation: 0 };
@@ -2282,7 +4098,7 @@ function finishRegionDraft(): void {
   }
   if (d.type === "revision-cloud") {
     const pts = d.pts.map((p) => [p.x, p.z] as [number, number]);
-    const viewId = d.captureViewId ?? annoViewId();
+    const viewId = d.captureViewId ?? annoSourceViewId();
     const done = d.onComplete;
     regionDraft = null;
     planMode = "select";
@@ -2293,7 +4109,7 @@ function finishRegionDraft(): void {
     footerStatus("Revision cloud placed in this view");
     return;
   }
-  const viewId = currentPlan ? planRegionViewId(currentPlan) : "plan:default";
+  const viewId = annoSourceViewId();
   const before = regionSnapshot();
   const filled = d.type === "filled";
   if (d.type === "plan-region") {
@@ -2342,7 +4158,7 @@ function selectRegion(id: string | null): void {
 /** True when a region was selected and the pattern was applied to it. */
 function applyPatternToSelectedRegion(pattern: string, scale: number, rotation: number): boolean {
   if (!planRegionSel) return false;
-  const viewId = currentPlan ? planRegionViewId(currentPlan) : "plan:default";
+  const viewId = annoSourceViewId();
   const before = regionSnapshot();
   const updated = updateRegion(viewId, planRegionSel, {
     pattern, patternScale: Math.max(0.1, scale), patternRotation: ((rotation % 360) + 360) % 360,
@@ -2360,27 +4176,58 @@ function applyPatternToSelectedRegion(pattern: string, scale: number, rotation: 
 // them together. Paper millimetres, converted at the view scale, which is what
 // keeps text the same size on paper when the view scale changes.
 const TAG_H = () => paperMmToWorld(getDimensionStyle().textSize);
-const NOTE_H = () => paperMmToWorld(getDimensionStyle().textSize);
+// Notes size from their TEXT TYPE (Batch 5 Wave 2), not the active
+// dimension style — changing dimension size no longer restyles notes.
+const NOTE_H = (n?: PlanNote) => paperMmToWorld(resolveNoteStyle(n ?? {}).sizeMm);
 function authoredEls(): any[] { return authoredCache as any[]; }
-/** Tag text follows the element (Mark, size, elevation...) unless it is a free-text tag. */
+/**
+ * Tag resolution shared with the sheet projection (Batch 5 Wave 3):
+ * typed tags read their type's label parameter live, pre-type tags
+ * their stored mode, room/area tags the rooms store, and a deleted
+ * target orphans as "?" instead of printing frozen placement text.
+ * The canvas and the sheet call the same resolver, so they cannot
+ * disagree about what a tag says.
+ */
+function resolvePlanTagHere(t: PlanTag) {
+  const store: any = (ctx.features as any).rooms;
+  return resolvePlanTag(t as any, authoredEls(), {
+    rooms: store?.listRooms?.() ?? [],
+    areas: store?.listAreas?.() ?? [],
+    levels: listAvailableLevels(),
+    viewId: t.viewId ?? annoSourceViewId(),
+  });
+}
 function liveTagText(t: PlanTag): string {
-  if (t.elementId && t.mode && t.mode !== "custom") {
-    const el = authoredEls().find((e) => String(e?.id) === String(t.elementId));
-    if (el) return tagLabel(el, t.mode);
-  }
-  return t.text;
+  return resolvePlanTagHere(t).text;
 }
 function annoBox(a: PlanAnno) {
-  return a.kind === "tag"
-    ? textBox(a.obj.x, a.obj.z, liveTagText(a.obj), TAG_H())
-    : textBox(a.obj.x, a.obj.z, a.obj.text, NOTE_H());
+  if (a.kind === "tag") {
+    const r = resolvePlanTagHere(a.obj);
+    const h = paperMmToWorld(r.style.textSizeMm);
+    const box = textBox(a.obj.x, a.obj.z, r.text, h);
+    if (r.style.rotation % 180 !== 0) {
+      // Vertical text runs south of its origin on paper.
+      const w = box.maxX - box.minX;
+      return { minX: a.obj.x - h * 0.6, maxX: a.obj.x + h * 0.6, minZ: a.obj.z - w, maxZ: a.obj.z + h * 0.4 };
+    }
+    if (r.style.shape !== "none") {
+      const { wMm, hMm } = tagBoxMm(r.text, r.style);
+      const w = paperMmToWorld(wMm), hh = paperMmToWorld(hMm);
+      return { minX: a.obj.x - w * 0.1, maxX: a.obj.x + w * 1.1, minZ: a.obj.z - hh / 2, maxZ: a.obj.z + hh / 2 };
+    }
+    return box;
+  }
+  return textBox(a.obj.x, a.obj.z,
+    wrapNoteText(a.obj.text, a.obj.widthMm,
+      resolveNoteStyle(a.obj).sizeMm, resolveNoteStyle(a.obj).widthFactor).join("\n"),
+    NOTE_H(a.obj));
 }
 function hitAnnotation(wx: number, wz: number): PlanAnno | null {
   const pad = worldPerPixel() * 5;
-  const annoView = annoViewId();
+  const annoView = annoSourceViewId();
   // A hidden category is not hit-testable either: clicking where a tag
   // would be must not select an invisible tag.
-  const vg = planVgFor(annoView);
+  const vg = planVgFor(annoViewId());
   for (let i = annotationCategoryVisible(vg, "TextNotes") ? planNotes.length - 1 : -1; i >= 0; i--) {
     if (!annoInView(planNotes[i], annoView)) continue;
     const a: PlanAnno = { kind: "note", obj: planNotes[i] };
@@ -2397,20 +4244,77 @@ async function runTagAll(): Promise<void> {
   const res = await openFormModal({
     title: "Tag All",
     submitLabel: "Tag",
-    fields: [{
-      kind: "select", key: "mode", label: "Label", default: "1",
-      options: [["1", "Mark / Name"], ["2", "Size"], ["3", "Elevation"], ["4", "Material"]],
-    }],
+    fields: [
+      {
+        kind: "select", key: "category", label: "Category", default: "all",
+        options: [
+          ["all", "All categories"],
+          ...TAG_TYPE_CATEGORIES
+            .filter((c) => !["generic", "material", "multi"].includes(c.id))
+            .map((c) => [c.id, c.label] as [string, string]),
+        ],
+      },
+      {
+        kind: "select", key: "mode", label: "Label", default: "1",
+        options: [["1", "Mark / Name"], ["2", "Size"], ["3", "Elevation"], ["4", "Material"]],
+      },
+    ],
   });
   if (!res) return;
   const mode: TagMode = ({ "1": "category", "2": "size", "3": "elevation", "4": "material" } as Record<string, TagMode>)[String(res.mode).trim()] ?? "category";
-  const els = authoredEls();
-  const only = planSelectedIds.size ? [...planSelectedIds] : undefined;
+  const category = String(res.category ?? "all");
+  const viewId = annoSourceViewId();
+  // In view = on this plan's level (elements with no level draw in
+  // every plan, so they count as in view), or in the selection.
+  const levels = listAvailableLevels();
+  const level = levels[Number(levelSelect.value) || 0] ?? levels[0];
+  // Room/Area Tag All reads the rooms store (rooms are not authored
+  // elements); explicit category only — "All categories" stays the
+  // element set it always tagged.
+  const roomStore: any = (ctx.features as any).rooms;
+  const els = category === "room" || category === "area"
+    ? ((category === "room" ? roomStore?.listRooms?.() : roomStore?.listAreas?.()) ?? [])
+        .filter((r: any) => !level?.id || !r.levelId || r.levelId === level.id)
+        .map((r: any) => ({
+          ...r, type: category,
+          params: { polygon: (r.boundary ?? []).map((pt: any) => [pt.x, pt.z]) },
+        }))
+    : authoredEls().filter((el: any) =>
+        !level?.id || !el.levelId || el.levelId === level.id);
+  const only = category === "room" || category === "area"
+    ? undefined
+    : planSelectedIds.size ? [...planSelectedIds] : undefined;
+  const typeOf = (el: any) => mode === "category"
+    ? tagTypeForPlacement(el.type ?? "generic", activeTagTypeId)
+    : tagTypeForPlacement(mode, activeTagTypeId);
+  // Already tagged in THIS view on either store (the sheet draws
+  // both): a tag on another plan no longer blocks Tag All here,
+  // which the old all-views existing list did.
+  const existing = [
+    ...planTags.filter((t) => annoInView(t, viewId)),
+    ...getCanonicalTags(viewId).map((t) => ({
+      x: Number.NaN, z: Number.NaN, text: "", elementId: t.ref.elementId,
+      mode: "category" as TagMode, typeId: t.typeId,
+    })),
+  ];
   const before = annoSnapshot();
-  const added = buildTagAll(els, planTags, { mode, only });
-  if (!added.length) { footerStatus("Tag All: nothing new to tag"); return; }
-  for (const t of added as PlanTag[]) t.viewId ??= annoViewId();
-  planTags.push(...added);
+  const added = buildTagAll(els, existing as any, {
+    mode: category === "room" || category === "area" ? category : mode,
+    categories: category === "all" ? undefined : [category],
+    only,
+    typeId: (el) => typeOf(el).id,
+    label: (el) => tagTypeLabel(typeOf(el), el, { levels, viewId }),
+    leader: planTagLeader ?? true,
+  });
+  if (!added.length) {
+    footerStatus(`Tag All: nothing new to tag${only ? " in the selection" : ""} in this view`);
+    return;
+  }
+  for (const t of added as PlanTag[]) {
+    t.viewId ??= viewId;
+    if (planTagLeader === null && t.typeId) t.leader = getTagType(t.typeId).leader;
+  }
+  planTags.push(...(added as PlanTag[]));
   recordAnno("Tag all", before);
   if (currentPlan) renderPlan(currentPlan);
   footerStatus(`${domT("Tag All:")} ${added.length} ${domT("tag(s) placed")}${only ? domT(" (selection)") : ""} ${domT("- drag a tag to move it, double-click to edit, Delete to remove")}`);
@@ -2624,7 +4528,15 @@ orientSelect.style.cssText = "padding:3px 6px;background:#0e1017;border:1px soli
 for (const [v, l] of [["project", "Project North"], ["true", "True North"]]) {
   const o = document.createElement("option"); o.value = v; o.textContent = l; orientSelect.appendChild(o);
 }
-orientSelect.onchange = () => setNorthState({ planOrientation: orientSelect.value === "true" ? "true" : "project" });
+orientSelect.onchange = () => {
+  // Batch 1b: orientation is a property of this view, not the
+  // project. The project planOrientation remains the default for
+  // views that never set their own.
+  updateView(annoViewId(), {
+    orientation: orientSelect.value === "true" ? "true" : "project",
+  });
+  applyPlanOrientation();
+};
 const trueNorthBtn = document.createElement("button");
 trueNorthBtn.style.cssText = "padding:3px 8px;background:#1e2430;border:1px solid #2a2e3a;border-radius:4px;color:#e8eaf0;font:11px system-ui;cursor:pointer;white-space:nowrap";
 trueNorthBtn.title = "Set the angle between Project North and True North";
@@ -2663,8 +4575,9 @@ function ensureTrueNorthNodes(): void {
 
 function applyPlanOrientation(): void {
   const st = getNorthState();
-  const rot = planRotationDeg(st);
-  orientSelect.value = st.planOrientation;
+  const viewOrientation = resolveViewOrientation(annoViewId());
+  const rot = planRotationDeg(st, viewOrientation);
+  orientSelect.value = viewOrientation ?? st.planOrientation;
   ensureTrueNorthNodes();
   const angleText = formatNorthAngle(st.trueNorthAngle);
   if (trueNorthValue && trueNorthValue.textContent !== angleText) trueNorthValue.textContent = angleText;
@@ -2678,7 +4591,7 @@ function applyPlanOrientation(): void {
   northArrow.querySelector("#obs-pn-proj")?.setAttribute("transform", `rotate(${rot})`);
   northArrow.querySelector("#obs-pn-true")?.setAttribute("transform", `rotate(${rot + st.trueNorthAngle})`);
   const lbl = northArrow.querySelector("#obs-pn-label");
-  if (lbl) lbl.textContent = st.planOrientation === "true" ? "True North up" : "Project North up";
+  if (lbl) lbl.textContent = (viewOrientation ?? st.planOrientation) === "true" ? "True North up" : "Project North up";
 }
 onNorthChanged(applyPlanOrientation);
 applyPlanOrientation();
@@ -2787,7 +4700,9 @@ header.append(
   titleEl,
   makeGroup("Level", levelSelect, cutSlider, cutLabel),
   makeGroup("Scale", scaleSelect, unitSelect),
-  makeGroup("Dim", dimTypeSelect, chainDimLabel),
+  makeGroup("Dim", dimTypeSelect, dimTypesBtn, chainDimLabel),
+  makeGroup("Text", textTypeSelect, textTypesBtn, textLeaderLabel),
+  makeGroup("Tag", tagTypeSelect, tagTypesBtn, tagLeaderLabel),
   makeGroup("North", orientSelect, trueNorthBtn),
   makeGroup("", toolHint),
   makeGroup("Params", widthInp, heightInp, elevInp, slopeInp, wallOptsWrap),
@@ -2799,6 +4714,31 @@ header.append(
 // so clearing the physical right border did nothing under RTL.
 const lastG = header.lastElementChild as HTMLElement | null;
 if (lastG) lastG.style.borderInlineEnd = "none";
+
+/**
+ * Name the open view in the header (Batch 2b): a bound duplicate /
+ * dependent / RCP says exactly which view it is — and, for a
+ * dependent, that annotation is shared with its primary. The Level
+ * control is labelled as the way back to the canonical plan.
+ */
+function updateWorkspaceTitle(): void {
+  const binding = workspaceBinding();
+  if (binding.isOverride && binding.view) {
+    titleEl.textContent = planWorkspaceTitle(binding.view, binding.primary);
+    titleEl.title = "Plan Workspace bound to this view — its crop, scale, graphics and grid bubbles are this view's own"
+      + (binding.isDependent
+        ? "; annotation is shared with the primary, so edits here appear there too"
+        : "")
+      + ". Changing Level returns to that level's canonical plan.";
+    levelSelect.title = "Level — changing it returns to that level's canonical plan view";
+  } else {
+    titleEl.textContent = binding.view
+      ? planWorkspaceTitle(binding.view, null)
+      : "Floor Plan";
+    titleEl.title = "2D Floor Plan · international BIM drafting environment";
+    levelSelect.title = "Level";
+  }
+}
 
 canvasWrap.style.background = "#ffffff";
 overlay.style.background = "#1a1d27";
@@ -2911,7 +4851,7 @@ try {
   window.addEventListener("obs:cad-links-changed", (ev) => {
     const added = (ev as CustomEvent).detail?.kind === "added";
     try {
-      if (added) { planViewUserAdjusted = false; currentZoom = 1; panX = 0; panY = 0; }
+      if (added) { planViewUserAdjusted = false; currentZoom = paperZoom(); panX = 0; panY = 0; }
       if (currentPlan && svg) renderPlan(currentPlan);
       // Plan not generated yet (opened on an empty model): build it so the drawing shows.
       else if (added && svg.isConnected) void regenerate();
@@ -3084,7 +5024,12 @@ function footerStatus(msg: string) {
   } catch { /* */ }
 }
 
-levelSelect.onchange = () => { void regenerate(); renderPlanViewProperties(); };
+levelSelect.onchange = () => {
+  // Manual Level change clears a specific-view binding (Batch 2b):
+  // picking a level means that level's canonical plan.
+  if (clearWorkspaceOverride()) footerStatus("Level changed — Plan Workspace back on the level's canonical plan view");
+  void regenerate(); renderPlanViewProperties();
+};
 cutSlider.oninput = () => {
   cutHeight = Number(cutSlider.value);
   cutLabel.textContent = `Cut: ${fmtLength(cutHeight)}`;
@@ -3351,12 +5296,96 @@ function renderPlan(plan: PlanView) {
   // tags, notes, callouts, clouds) consults catVis; model geometry,
   // selection, temp dims and the CAD underlay stay ungated.
   const vgViewId = annoViewId();
+  // Annotation records are the source's (primary's on a dependent);
+  // VG, hidden lists and grid bubbles are the bound view's own.
+  const annoSourceId = annoSourceViewId();
   // Tell the Visibility/Graphics dialog which view it is editing: it used to
   // fall back to a literal "default" view, so a rule added there was saved to a
   // view this canvas never draws.
   setActiveViewIdForDialogs(vgViewId);
   const vg = planVgFor(vgViewId);
   const catVis = (cat: string) => annotationCategoryVisible(vg, cat);
+  // Per-view hiding (Batch 5 Wave 4): markers/annotation hidden in
+  // THIS plan view do not draw here, matching the sheet projection.
+  ensurePlanAnnoIds();
+  const pwHiddenIds = hiddenAnnotationIdSet(getView(vgViewId));
+  const pwHiddenMarkers = hiddenMarkerKeys(getView(vgViewId));
+  // Detail level paints from the view's VG directly (Batch 4 Wave 1):
+  // planDetailLevel is only the properties-panel mirror, adopted on level
+  // switch / VG change — reading vg here means a VG-dialog edit paints on
+  // the next render even if the mirror has not been re-adopted yet.
+  const vgDetailWeight = vg.detailLevel === "coarse" ? 0.8
+    : vg.detailLevel === "fine" ? 1.15 : 1;
+
+  // Annotation category graphics (Batch 4 Wave 1): restyle the SVG nodes
+  // a category's paint loop just appended, by its VG row — halftone
+  // (grey, thinner), transparent (35% opacity), line colour, surface
+  // colour (non-text fills), line weight (relative pen scale, clamped
+  // like vgWeightWidth). No graphic override = nodes untouched, exactly
+  // as before. Selection ink (blue/amber) is never recoloured: picking
+  // feedback must stay readable whatever the view's VG says.
+  const annoMark = (parent: Element): number => parent.childNodes.length;
+  const applyAnnoGraphics = (parent: Element, start: number, cat: string, subcategory?: string): void => {
+    const gfx = annotationCategoryGraphics(vg, cat, subcategory);
+    if (!gfx) return;
+    const pt = lineWeightToPt(gfx.lineWeight, planViewScale);
+    const pattern = gfx.halftone ? undefined
+      : patternDash(objectStylesStore.getState(), gfx.linePattern);
+    const widthFactor = gfx.halftone ? 0.75
+      : pt !== null ? Math.min(2.5, Math.max(0.5, pt / 0.25)) : 1;
+    const ink = gfx.halftone ? "#9ca3af" : gfx.lineColor;
+    const fade = (el: Element, attr: string): void => {
+      const cur = Number(el.getAttribute(attr));
+      const base = Number.isFinite(cur) && el.hasAttribute(attr) ? cur : 1;
+      el.setAttribute(attr, String(Math.min(
+        base, VG_TRANSPARENT_OPACITY, gfx.opacity ?? 1,
+      )));
+    };
+    const restyle = (node: Node): void => {
+      if (node.nodeType !== 1) return;
+      const el = node as Element;
+      const stroke = el.getAttribute("stroke");
+      const fill = el.getAttribute("fill");
+      const selectionInk = stroke === "#2563eb" || stroke === "#f59e0b"
+        || fill === "#2563eb" || fill === "#f59e0b";
+      if (!selectionInk) {
+        if (stroke && stroke !== "none" && stroke !== "transparent") {
+          if (ink) el.setAttribute("stroke", ink);
+          const w = Number(el.getAttribute("stroke-width"));
+          if (widthFactor !== 1 && Number.isFinite(w) && w > 0) {
+            el.setAttribute("stroke-width", String(w * widthFactor));
+          }
+          if (pattern !== undefined) {
+            if (pattern) {
+              el.setAttribute("stroke-dasharray",
+                pattern.map((n) => n * 8 * (zoomedW / 1200)).join(" "));
+            } else {
+              el.removeAttribute("stroke-dasharray");
+            }
+          }
+          if (gfx.transparent || gfx.opacity != null) fade(el, "stroke-opacity");
+        }
+        if (fill && fill !== "none" && fill !== "transparent") {
+          if (el.tagName.toLowerCase() === "text") {
+            if (ink) el.setAttribute("fill", ink);
+            // Text fades only under Transparent; halftone greys it, as in
+            // the scene path (halftoneEntities keeps text opacity).
+            if (gfx.transparent || gfx.opacity != null) fade(el, "fill-opacity");
+          } else {
+            if (gfx.surfaceColor && !gfx.halftone) {
+              el.setAttribute("fill", gfx.surfaceColor);
+            }
+            // Fills fade under halftone or transparent (scene parity).
+            if (gfx.transparent || gfx.halftone || gfx.opacity != null) fade(el, "fill-opacity");
+          }
+        }
+      }
+      for (const child of Array.from(el.childNodes)) restyle(child);
+    };
+    for (let i = start; i < parent.childNodes.length; i++) {
+      restyle(parent.childNodes[i]);
+    }
+  };
 
   let b = plan.bounds;
   // Empty model: show a usable paper area
@@ -3366,7 +5395,22 @@ function renderPlan(plan: PlanView) {
   // Linked drawing (true world coordinates) extends the visible area, like BIM authoring convention.
   const cadApi: any = (ctx.features as any).cadLinks;
   const planElev = (plan as any).level?.elevation ?? (plan as any).elevation;
-  const cadBounds = cadApi?.getPlanBounds?.(typeof planElev === "number" ? planElev : undefined);
+  // Linked-model VG (Wave 4): a CAD link hidden in this view neither
+  // draws nor extends the fit bounds.
+  const cadLinkOv = (id: string) => vg.linkedOverrides?.[`cad:${id}`];
+  const cadItems: any[] = cadApi
+    ? cadApi.getPlanItems(typeof planElev === "number" ? planElev : undefined)
+      .filter((it: any) => cadLinkOv(it.link.id)?.visible !== false)
+    : [];
+  let cadBounds: { minX: number; minZ: number; maxX: number; maxZ: number } | null = null;
+  for (const it of cadItems) {
+    const cb = it.geo.bounds;
+    if (!cb) continue;
+    cadBounds = cadBounds
+      ? { minX: Math.min(cadBounds.minX, cb.minX), minZ: Math.min(cadBounds.minZ, cb.minZ),
+          maxX: Math.max(cadBounds.maxX, cb.maxX), maxZ: Math.max(cadBounds.maxZ, cb.maxZ) }
+      : { ...cb };
+  }
   if (cadBounds) {
     const empty = !isFinite(plan.bounds.minX) || plan.bounds.maxX - plan.bounds.minX < 0.1;
     b = empty ? { ...cadBounds } : {
@@ -3386,6 +5430,20 @@ function renderPlan(plan: PlanView) {
       minZ: Math.min(b.minZ, crop.minY), maxZ: Math.max(b.maxZ, crop.maxY),
     };
   }
+  // Elevation markers stand where their view stands (a default
+  // origin is 15 m out): include them in the fit or they draw
+  // outside the viewBox and can never be seen or double-clicked.
+  // An enabled crop wins — cropping is the user saying what the
+  // frame is. Hiding the Elevations VG category restores the
+  // model-only fit.
+  if (!crop.enabled && catVis("Elevations")) {
+    for (const m of elevationMarkers(listViews())) {
+      b = {
+        minX: Math.min(b.minX, m.x - 1), maxX: Math.max(b.maxX, m.x + 1),
+        minZ: Math.min(b.minZ, m.z - 1), maxZ: Math.max(b.maxZ, m.z + 1),
+      };
+    }
+  }
   const pad = 3;
   const vbMinX = b.minX - pad;
   const vbMinY = -(b.maxZ + pad);
@@ -3395,8 +5453,8 @@ function renderPlan(plan: PlanView) {
   // Apply zoom + pan by modifying viewBox
   const cx = vbMinX + vbW / 2;
   const cy = vbMinY + vbH / 2;
-  const zoomedW = vbW / currentZoom;
-  const zoomedH = vbH / currentZoom;
+  const zoomedW = vbW / effectiveZoom();
+  const zoomedH = vbH / effectiveZoom();
   const finalMinX = cx - zoomedW / 2 + panX;
   const finalMinY = cy - zoomedH / 2 + panY;
   // Geometry remains in model units; annotation dimensions use the active paper scale.
@@ -3415,7 +5473,19 @@ function renderPlan(plan: PlanView) {
     cg.setAttribute("data-obs-cad-link", "1");
     cg.setAttribute("pointer-events", "none");
     const lw = Math.max(zoomedW / 1500, 0.002);
-    for (const it of cadApi.getPlanItems(typeof planElev === "number" ? planElev : undefined)) {
+    for (const it of cadItems) {
+      // Per-link override (Wave 4): halftone greys the link ink,
+      // line colour replaces it, transparency fades it. CAD links
+      // draw only here, so this is where their VG applies.
+      const lov = cadLinkOv(it.link.id);
+      const linkOpacity = Math.min(
+        cadUnderlayOpacity,
+        lov?.transparent ? VG_TRANSPARENT_OPACITY : 1,
+        lov?.transparency != null ? 1 - lov.transparency / 100 : 1,
+      );
+      const linkStroke = (rgb: number): string => lov?.halftone
+        ? "#9ca3af"
+        : lov?.lineColor ?? ("#" + rgb.toString(16).padStart(6, "0"));
       for (const grp of it.geo.groups) {
         if (!it.isLayerVisible(grp.layer)) continue;
         let d = "";
@@ -3426,10 +5496,10 @@ function renderPlan(plan: PlanView) {
         const path = document.createElementNS(NS, "path");
         path.setAttribute("d", d);
         path.setAttribute("fill", "none");
-        path.setAttribute("stroke", "#" + grp.rgb.toString(16).padStart(6, "0"));
+        path.setAttribute("stroke", linkStroke(grp.rgb));
         path.setAttribute("stroke-width", String(lw));
         path.setAttribute("stroke-linecap", "round");
-        path.setAttribute("opacity", String(cadUnderlayOpacity));
+        path.setAttribute("opacity", String(linkOpacity));
         cg.appendChild(path);
       }
       for (const t of it.geo.texts) {
@@ -3439,7 +5509,8 @@ function renderPlan(plan: PlanView) {
         el.setAttribute("y", String(-t.z));
         el.setAttribute("font-size", String(t.height));
         el.setAttribute("font-family", "system-ui, sans-serif");
-        el.setAttribute("fill", "#" + t.rgb.toString(16).padStart(6, "0"));
+        el.setAttribute("fill", linkStroke(t.rgb));
+        el.setAttribute("opacity", String(linkOpacity));
         if (t.rotation) el.setAttribute("transform", `rotate(${-t.rotation} ${t.x} ${-t.z})`);
         el.textContent = t.value;
         cg.appendChild(el);
@@ -3534,27 +5605,66 @@ function renderPlan(plan: PlanView) {
     svg.insertBefore(ug, g);
   }
 
+  // -- Colour fill (Batch 3 Wave 3): translucent room/area fills under
+  // everything, painted on their own — NOT gated by Wall Poché (the
+  // poché toggle used to kill the colour fill with it, and the merged
+  // fill had lost its opacity, so it painted solid here while sheets
+  // showed it translucent).
+  if (planDisplayModel) {
+    const NSC = "http://www.w3.org/2000/svg";
+    for (const f of (plan.fills ?? [])) {
+      if (!f.points || f.points.length < 3) continue;
+      if (f.opacity === undefined || f.opacity >= 1) continue;
+      const poly = document.createElementNS(NSC, "polygon");
+      poly.setAttribute("points", f.points.map(([x, z]) => `${x},${-z}`).join(" "));
+      // VG surface colour / halftone / transparent paint here too, as on
+      // the sheet (generators/plan.ts fill mapping).
+      poly.setAttribute("fill", f.surfaceColor ?? f.color);
+      poly.setAttribute("fill-opacity", String(Math.min(
+        f.opacity,
+        f.halftone || f.transparent ? VG_TRANSPARENT_OPACITY : 1,
+        f.vgOpacity ?? 1,
+      )));
+      poly.setAttribute("pointer-events", "none");
+      poly.setAttribute("data-obs-color-fill", f.source ?? "1");
+      g.appendChild(poly);
+    }
+  }
+
   // -- Wall poché (Revit cut-fill): filled cut faces under the outline --
   // Gated on the shared PlanOptions.poche (same switch as the palette
   // toggle) — the fills stay in the merged plan, so a re-render alone
   // would flip them, but the toggle path regenerates (refreshViews), which
   // also re-applies the other four toggles' merges.
-  if (getPlanOptions().poche && planDisplayModel) {
+  if (resolveViewPlanOptions(annoViewId(), getPlanOptions()).poche && planDisplayModel) {
     const NSP = "http://www.w3.org/2000/svg";
     // Paper-true pattern scale: pattern tiles are defined in paper mm at 1:1,
     // so a brick tile reads the same size at 1:50 and 1:200 (like regions).
     const k = paperMmToWorld(1);
     const defs = document.createElementNS(NSP, "defs");
+    // Pattern defs are keyed by pattern + ink: a VG surface colour (or
+    // halftone grey) recolours the hatch lines, so one shared def per
+    // pattern would paint every category with the first one's colour.
+    // Foreground ink: halftone grey, else VG surface colour, else
+    // the material foreground colour, else the classic poché ink.
+    const pocheInk = (f: (typeof plan.fills)[number]): string =>
+      f.halftone ? "#9ca3af" : (f.surfaceColor ?? f.patternColor ?? POCHE_PATTERN_LINE);
+    const bgInk = (f: (typeof plan.fills)[number]): string =>
+      f.halftone ? "#9ca3af" : (f.backgroundColor ?? f.color);
+    const patternDefId = (pattern: string, ink: string): string =>
+      `obs-poche-${pattern}-${ink.replace(/[^a-z0-9]/gi, "")}`;
     const seenPatterns = new Set<string>();
-    for (const f of (plan.fills ?? [])) {
-      if (!f.pattern || seenPatterns.has(f.pattern)) continue;
-      const tileDef = getTilePattern(f.pattern);
-      if (!tileDef) continue;
-      seenPatterns.add(f.pattern);
+    const ensureTileDef = (pattern: string | null | undefined, ink: string): boolean => {
+      if (!pattern) return false;
+      const id = patternDefId(pattern, ink);
+      if (seenPatterns.has(id)) return true;
+      const tileDef = getTilePattern(pattern);
+      if (!tileDef) return false;
       const tw = tileDef.tile[0] * k, th = tileDef.tile[1] * k;
-      if (!(tw > 0) || !(th > 0)) continue;
+      if (!(tw > 0) || !(th > 0)) return false;
+      seenPatterns.add(id);
       const pat = document.createElementNS(NSP, "pattern");
-      pat.setAttribute("id", `obs-poche-${f.pattern}`);
+      pat.setAttribute("id", id);
       pat.setAttribute("width", String(tw));
       pat.setAttribute("height", String(th));
       pat.setAttribute("patternUnits", "userSpaceOnUse");
@@ -3564,7 +5674,7 @@ function renderPlan(plan: PlanView) {
         ln.setAttribute("y1", String((seg[1] / tileDef.tile[1]) * th));
         ln.setAttribute("x2", String((seg[2] / tileDef.tile[0]) * tw));
         ln.setAttribute("y2", String((seg[3] / tileDef.tile[1]) * th));
-        ln.setAttribute("stroke", POCHE_PATTERN_LINE);
+        ln.setAttribute("stroke", ink);
         ln.setAttribute("stroke-width", String(Math.max(tileDef.strokeWidth * k, 0.002)));
         pat.appendChild(ln);
       }
@@ -3573,49 +5683,142 @@ function renderPlan(plan: PlanView) {
         c.setAttribute("cx", String((d[0] / tileDef.tile[0]) * tw));
         c.setAttribute("cy", String((d[1] / tileDef.tile[1]) * th));
         c.setAttribute("r", String(Math.max(d[2] * k, 0.002)));
-        c.setAttribute("fill", POCHE_PATTERN_LINE);
+        c.setAttribute("fill", ink);
         pat.appendChild(c);
       }
       defs.appendChild(pat);
+      return true;
+    };
+    for (const f of (plan.fills ?? [])) {
+      ensureTileDef(f.pattern, pocheInk(f));
+      ensureTileDef(f.backgroundPattern, bgInk(f));
     }
     if (defs.childElementCount) svg.insertBefore(defs, svg.firstChild);
+    // Registry patterns without a tile (detail/user) draw as lines
+    // clipped to the fill polygon, paper-true at this view's scale.
+    const drawClippedPattern = (
+      f: (typeof plan.fills)[number], pattern: string, ink: string, fade: number | null,
+    ) => {
+      const geo = generateFillPatternGeometry(
+        pattern, f.points, Math.max(1, k * 1000), fillPatternsStore.list(),
+      );
+      const clipped = clipLinesToPolygon(
+        geo.lines.map((l) => ({ x1: l.x0, y1: l.y0, x2: l.x1, y2: l.y1 })),
+        f.points.map(([x, z]) => ({ x, y: z })),
+      );
+      for (const l of clipped) {
+        const ln = document.createElementNS(NSP, "line");
+        ln.setAttribute("x1", String(l.x1));
+        ln.setAttribute("y1", String(-l.y1));
+        ln.setAttribute("x2", String(l.x2));
+        ln.setAttribute("y2", String(-l.y2));
+        ln.setAttribute("stroke", ink);
+        ln.setAttribute("stroke-width", String(Math.max(0.18 * k, 0.002)));
+        if (fade !== null) ln.setAttribute("stroke-opacity", String(fade));
+        ln.setAttribute("pointer-events", "none");
+        ln.setAttribute("data-obs-poche", f.source ?? "1");
+        g.appendChild(ln);
+      }
+      for (const dot of geo.dots) {
+        const c = document.createElementNS(NSP, "circle");
+        c.setAttribute("cx", String(dot.x));
+        c.setAttribute("cy", String(-dot.y));
+        c.setAttribute("r", String(Math.max(dot.radius, 0.002)));
+        c.setAttribute("fill", ink);
+        if (fade !== null) c.setAttribute("fill-opacity", String(fade));
+        c.setAttribute("pointer-events", "none");
+        g.appendChild(c);
+      }
+    };
     for (const f of (plan.fills ?? [])) {
       if (!f.points || f.points.length < 3) continue;
+      // Colour fills painted above, translucent and poché-independent.
+      if (f.opacity !== undefined && f.opacity < 1) continue;
       const ptsAttr = f.points.map(([x, z]) => `${x},${-z}`).join(" ");
-      const usePattern = !!(f.pattern && seenPatterns.has(f.pattern));
-      if (usePattern && f.color) {
-        const tint = document.createElementNS(NSP, "polygon");
-        tint.setAttribute("points", ptsAttr);
-        tint.setAttribute("fill", f.color);
-        tint.setAttribute("pointer-events", "none");
-        tint.setAttribute("data-obs-poche", f.source ?? "1");
-        g.appendChild(tint);
+      const fgTile = !!(f.pattern && seenPatterns.has(patternDefId(f.pattern, pocheInk(f))));
+      const bgTile = !!(f.backgroundPattern
+        && seenPatterns.has(patternDefId(f.backgroundPattern, bgInk(f))));
+      // Halftone / transparent fade the whole fill (tint + hatch/solid),
+      // matching the scene fill opacity; surface colour is the solid ink.
+      const fillFadeValue = Math.min(
+        f.halftone || f.transparent ? VG_TRANSPARENT_OPACITY : 1,
+        f.vgOpacity ?? 1,
+      );
+      const fillFade = fillFadeValue < 1 ? fillFadeValue : null;
+      const appendPoly = (fill: string, stroke: string) => {
+        const poly = document.createElementNS(NSP, "polygon");
+        poly.setAttribute("points", ptsAttr);
+        poly.setAttribute("fill", fill);
+        if (fillFade !== null) poly.setAttribute("fill-opacity", String(fillFade));
+        // The fill is stroked with its own colour at a hairline weight. Two bands
+        // that meet share an edge but not their last millimetres, and the page
+        // showed through the junction as a white wedge; the same stroke also
+        // closes the gap between the fill and the outline drawn on its boundary.
+        poly.setAttribute("stroke", stroke);
+        if (f.transparent || f.vgOpacity !== undefined) {
+          poly.setAttribute("stroke-opacity", String(Math.min(
+            f.transparent ? VG_TRANSPARENT_OPACITY : 1, f.vgOpacity ?? 1,
+          )));
+        }
+        poly.setAttribute("stroke-width", "0.03");
+        poly.setAttribute("stroke-linejoin", "round");
+        poly.setAttribute("pointer-events", "none");
+        poly.setAttribute("data-obs-poche", f.source ?? "1");
+        g.appendChild(poly);
+      };
+      // Background layer: explicit background colour, or the heuristic
+      // tint under a foreground pattern (the pre-Wave-3 wash). An
+      // explicit background colour of null means no tint.
+      const solid = !f.pattern && !f.backgroundPattern;
+      const tint = solid
+        ? (f.surfaceColor ?? f.backgroundColor ?? f.color)
+        : f.backgroundColor !== undefined ? f.backgroundColor : f.color;
+      if (tint) appendPoly(tint, f.lineColor ?? tint);
+      if (f.backgroundPattern) {
+        if (bgTile) appendPoly(`url(#${patternDefId(f.backgroundPattern, bgInk(f))})`, bgInk(f));
+        else drawClippedPattern(f, f.backgroundPattern, bgInk(f), fillFade);
       }
-      const poly = document.createElementNS(NSP, "polygon");
-      poly.setAttribute("points", ptsAttr);
-      poly.setAttribute("fill", usePattern ? `url(#obs-poche-${f.pattern})` : f.color);
-      // The fill is stroked with its own colour at a hairline weight. Two bands
-      // that meet share an edge but not their last millimetres, and the page
-      // showed through the junction as a white wedge; the same stroke also
-      // closes the gap between the fill and the outline drawn on its boundary.
-      poly.setAttribute("stroke", f.color);
-      poly.setAttribute("stroke-width", "0.03");
-      poly.setAttribute("stroke-linejoin", "round");
-      poly.setAttribute("pointer-events", "none");
-      poly.setAttribute("data-obs-poche", f.source ?? "1");
-      g.appendChild(poly);
+      if (f.pattern) {
+        if (fgTile) appendPoly(`url(#${patternDefId(f.pattern, pocheInk(f))})`, f.lineColor ?? f.color);
+        else drawClippedPattern(f, f.pattern, pocheInk(f), fillFade);
+      }
+      // Solid fill: the tint polygon above already is the fill.
     }
   }
 
   // -- Segments --
+  const gridGfx = annotationCategoryGraphics(vg, "Grids", "Line");
   if (planDisplayModel) for (const s of plan.segments) {
-    if (s.kind === "grid" && !catVis("Grids")) continue;
+    if (s.kind === "grid" && !annotationCategoryVisible(vg, "Grids", "Line")) continue;
     const st = STYLE[s.kind] ?? STYLE.cut;
-    // V/G graphic override (category line colour / weight, or a filter's
-    // emphasize): the generator stamped it on the segment, paint it here.
-    const segStroke = s.lineColor ?? st.stroke;
-    const segWeightWidth = vgWeightWidth(s.lineWeight);
-    const detailWeight = planDetailLevel === "Coarse" ? 0.8 : planDetailLevel === "Fine" ? 1.15 : 1;
+    // V/G graphic override (category line colour / weight / transparent,
+    // or a filter's emphasize): the generator stamped it on the segment,
+    // paint it here. Halftone wins on ink/weight (grey, thin, solid) as
+    // in the scene path; grid segments restyle by the Grids.Line
+    // annotation row instead of a model stamp. Cut segments paint the
+    // cut fields (Wave 2), overhead/below keep their band dash.
+    const isGrid = s.kind === "grid";
+    const isCut = s.kind === "cut";
+    const halftone = isGrid ? !!gridGfx?.halftone : !!s.halftone;
+    const segStroke = halftone ? "#9ca3af"
+      : isGrid ? (gridGfx?.lineColor ?? st.stroke)
+      : ((isCut ? s.cutLineColor ?? s.lineColor : s.lineColor) ?? st.stroke);
+    const segWeightWidth = halftone ? 0.9 * vgDetailWeight
+      : vgWeightWidth(isGrid ? gridGfx?.lineWeight
+        : isCut ? s.cutLineWeight ?? s.lineWeight : s.lineWeight);
+    const segOpacityValue = Math.min(
+      (isGrid ? gridGfx?.transparent : s.transparent)
+        ? VG_TRANSPARENT_OPACITY : 1,
+      isGrid ? (gridGfx?.opacity ?? 1) : (s.vgOpacity ?? 1),
+    );
+    const segOpacity = segOpacityValue < 1 ? segOpacityValue : null;
+    // Line pattern (Wave 2): cut-band pattern replaces the dash;
+    // grid pattern comes from the Grids.Line row / object style.
+    const segPatternDash = halftone ? undefined
+      : isGrid ? patternDash(objectStylesStore.getState(), gridGfx?.linePattern)
+      : isCut ? patternDash(objectStylesStore.getState(), s.cutLinePattern ?? s.linePattern)
+      : undefined;
+    const detailWeight = vgDetailWeight;
     const p1 = screen(s.x1, s.z1);
     const p2 = screen(s.x2, s.z2);
     // G7: insulation runs render as batting (sine wave along the centreline)
@@ -3626,6 +5829,7 @@ function renderPlan(plan: PlanView) {
       center.setAttribute("x1", String(p1.x)); center.setAttribute("y1", String(p1.y));
       center.setAttribute("x2", String(p2.x)); center.setAttribute("y2", String(p2.y));
       center.setAttribute("stroke", segStroke);
+      if (segOpacity !== null) center.setAttribute("stroke-opacity", String(segOpacity));
       center.setAttribute("stroke-width", String(Math.max((segWeightWidth ?? st.width * detailWeight) * scale * 0.45, 0.002)));
       center.setAttribute("stroke-linecap", "round");
       center.setAttribute("data-obs-insulation", "center");
@@ -3635,6 +5839,7 @@ function renderPlan(plan: PlanView) {
       path.setAttribute("d", wave.map((q, i) => { const sp = screen(q.x, q.z); return `${i === 0 ? "M" : "L"}${sp.x} ${sp.y}`; }).join(" "));
       path.setAttribute("fill", "none");
       path.setAttribute("stroke", segStroke);
+      if (segOpacity !== null) path.setAttribute("stroke-opacity", String(segOpacity));
       path.setAttribute("stroke-width", String(Math.max((segWeightWidth ?? st.width * detailWeight) * scale * 0.6, 0.002)));
       path.setAttribute("stroke-linecap", "round");
       path.setAttribute("data-obs-insulation", "batting");
@@ -3647,10 +5852,19 @@ function renderPlan(plan: PlanView) {
     line.setAttribute("x2", String(p2.x));
     line.setAttribute("y2", String(p2.y));
     line.setAttribute("stroke", segStroke);
+    if (segOpacity !== null) line.setAttribute("stroke-opacity", String(segOpacity));
     // Make strokes visibly consistent regardless of zoom (screen-space)
     const scale = zoomedW / 1200;
     line.setAttribute("stroke-width", String((segWeightWidth ?? st.width * detailWeight) * scale));
-    if (st.dash) {
+    if (segPatternDash !== undefined) {
+      // Pattern dash is paper mm; the canvas dash unit is screen px at
+      // the STYLE ratios, so scale mm by the same factor the band
+      // dashes use (grid dash 24px ≈ 3mm paper → 8px per mm).
+      if (segPatternDash) {
+        line.setAttribute("stroke-dasharray",
+          segPatternDash.map((n) => n * 8 * scale).join(" "));
+      }
+    } else if (st.dash && !halftone) {
       const dash = st.dash.split(" ").map((n) => Number(n) * scale).join(" ");
       line.setAttribute("stroke-dasharray", dash);
     }
@@ -3658,49 +5872,11 @@ function renderPlan(plan: PlanView) {
     g.appendChild(line);
   }
 
-  // -- Area boundaries (G7): areas are not authored elements, so the plan
-  // generator never emits them — but an Area tag has to be clickable
-  // somewhere. Boundaries draw as faint dashed outlines with the area
-  // name, so the tag tool has a visible target. Rooms are NOT drawn here:
-  // they come from the M3 plan extras merge (withPlanExtras), level-
-  // filtered and gated by the PlanOptions roomTags / roomBoundaries
-  // toggles — drawing them here too would double the tag (M3 3-line tag +
-  // this 1-line label) and double the boundary (the merge drops the
-  // stroke colour, so the M3 boundary renders grey dashed while this one
-  // is blue). Areas have no toggle and stay as-is (still unfiltered by
-  // level — the rooms store's levelId does not match the plan's level
-  // list, so every area on the project is shown). (Tag picking itself
-  // hit-tests the rooms store, not these outlines, so dropping the room
-  // outlines changes nothing about placing a room tag.)
-  if (planDisplayModel && catVis("Areas")) {
-    const store: any = (ctx.features as any).rooms ?? (ctx.features as any).rooms;
-    const areas = store?.listAreas?.() ?? [];
-    const drawBoundary = (pts: Array<{ x: number; z: number }>, label: string, kind: string, color: string) => {
-      if (!pts || pts.length < 3) return;
-      const poly = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
-      poly.setAttribute("points", pts.map((q) => { const sp = screen(q.x, q.z); return `${sp.x},${sp.y}`; }).join(" "));
-      poly.setAttribute("fill", "none");
-      poly.setAttribute("stroke", color);
-      poly.setAttribute("stroke-width", String(Math.max(zoomedW / 1200, 0.004)));
-      poly.setAttribute("stroke-dasharray", `${0.35 * (zoomedW / 1200)} ${0.2 * (zoomedW / 1200)}`);
-      poly.setAttribute("pointer-events", "none");
-      poly.setAttribute("data-obs-spatial-boundary", kind);
-      g.appendChild(poly);
-      const cx = pts.reduce((a, q) => a + q.x, 0) / pts.length;
-      const cz = pts.reduce((a, q) => a + q.z, 0) / pts.length;
-      const cp = screen(cx, cz);
-      const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
-      text.setAttribute("x", String(cp.x)); text.setAttribute("y", String(cp.y));
-      text.setAttribute("text-anchor", "middle");
-      text.setAttribute("font-size", String(Math.max(0.25, 0.35 * (zoomedW / 30))));
-      text.setAttribute("fill", color);
-      text.setAttribute("pointer-events", "none");
-      text.setAttribute("data-obs-spatial-boundary", kind);
-      text.textContent = label;
-      g.appendChild(text);
-    };
-    for (const a of areas) drawBoundary(a.boundary, `${a.number} ${a.name}`, "area", "#059669");
-  }
+  // -- Area boundaries: drawn by the M3 plan extras merge
+  // (withPlanExtras), level-filtered and gated by the Areas VG
+  // category, exactly as on sheets/PDF (Batch 3 Wave 3). This canvas
+  // used to draw every area in the project itself, unfiltered, while
+  // sheets drew none — drawing them here too would double-draw.
 
   // -- Arcs (door swings + MEP elbows) --
   if (planDisplayModel) for (const a of plan.arcs) {
@@ -3718,15 +5894,41 @@ function renderPlan(plan: PlanView) {
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
     path.setAttribute("d", d);
     path.setAttribute("fill", "none");
+    // Halftone / transparent / line colour / weight paint on arcs too
+    // (door swings and MEP elbows alike — the elbow used to ignore the
+    // stamp entirely, so a halftoned duct kept a solid black elbow).
+    if (a.transparent || a.vgOpacity !== undefined) {
+      path.setAttribute("stroke-opacity", String(Math.min(
+        a.transparent ? VG_TRANSPARENT_OPACITY : 1, a.vgOpacity ?? 1,
+      )));
+    }
+    // Cut fields + pattern from the stamp (Wave 2): a Doors.Swing
+    // override or object style paints the swing here exactly as on
+    // the sheet; unset fields keep the canvas ink below.
+    const arcColor = a.cutLineColor ?? a.lineColor;
+    const arcWeight = a.cutLineWeight ?? a.lineWeight;
+    const arcDash = a.halftone ? undefined
+      : patternDash(objectStylesStore.getState(), a.cutLinePattern ?? a.linePattern);
     if (isDoor) {
-      path.setAttribute("stroke", a.lineColor ?? "#555");
-      path.setAttribute("stroke-width", String((vgWeightWidth(a.lineWeight) ?? 0.9) * (zoomedW / 1200)));
-      path.setAttribute("stroke-dasharray", `${(0.5 * (zoomedW / 1200))} ${(0.5 * (zoomedW / 1200))}`);
+      path.setAttribute("stroke", a.halftone ? "#9ca3af" : (arcColor ?? "#555"));
+      path.setAttribute("stroke-width", String(((a.halftone ? 0.9 * vgDetailWeight : vgWeightWidth(arcWeight)) ?? 0.9) * (zoomedW / 1200)));
+      if (arcDash !== undefined) {
+        if (arcDash) {
+          path.setAttribute("stroke-dasharray",
+            arcDash.map((n) => n * 8 * (zoomedW / 1200)).join(" "));
+        }
+      } else if (!a.halftone) {
+        path.setAttribute("stroke-dasharray", `${(0.5 * (zoomedW / 1200))} ${(0.5 * (zoomedW / 1200))}`);
+      }
     } else {
       // MEP fitting: solid, matching the duct edge thickness
       // Same weight as the duct outline so the elbow reads as part of the run.
-      path.setAttribute("stroke", STYLE.cut.stroke);
-      path.setAttribute("stroke-width", String(STYLE.cut.width * (zoomedW / 1200)));
+      path.setAttribute("stroke", a.halftone ? "#9ca3af" : (arcColor ?? STYLE.cut.stroke));
+      path.setAttribute("stroke-width", String((a.halftone ? 0.9 * vgDetailWeight : (vgWeightWidth(arcWeight) ?? STYLE.cut.width)) * (zoomedW / 1200)));
+      if (arcDash) {
+        path.setAttribute("stroke-dasharray",
+          arcDash.map((n) => n * 8 * (zoomedW / 1200)).join(" "));
+      }
       path.setAttribute("stroke-linecap", "butt");
     }
     g.appendChild(path);
@@ -3736,30 +5938,15 @@ function renderPlan(plan: PlanView) {
   // the element it describes. A keynote is a tag on the drawing, not a property:
   // the number is what a 1:100 plan can carry, and the description lives in the
   // keynote legend.
-  if (planDisplayModel) {
-    const keynoteAnchor = (id: string): [number, number] | null => {
-      const el = (authoredCache as any[] | null)?.find?.((x) => x && x.id === id);
-      const pr = el?.params;
-      if (!pr) return null;
-      if (Array.isArray(pr.point) && pr.point.length >= 2) return [Number(pr.point[0]), Number(pr.point[1])];
-      if (Array.isArray(pr.start) && Array.isArray(pr.end)) {
-        return [
-          (Number(pr.start[0]) + Number(pr.end[0])) / 2,
-          (Number(pr.start[1]) + Number(pr.end[1])) / 2,
-        ];
-      }
-      if (Array.isArray(pr.polygon) && pr.polygon.length) {
-        const xs = pr.polygon.map((q: any) => Number(q[0]));
-        const zs = pr.polygon.map((q: any) => Number(q[1]));
-        return [
-          xs.reduce((a: number, v: number) => a + v, 0) / xs.length,
-          zs.reduce((a: number, v: number) => a + v, 0) / zs.length,
-        ];
-      }
-      return null;
-    };
+  const keynotesMark = annoMark(g);
+  if (planDisplayModel && catVis("Keynotes")) {
+    // Shared with the annotation layer, so the sheet anchors a tag to
+    // the same point this canvas does.
+    const keynoteAnchor = (id: string): [number, number] | null =>
+      keynoteAnchorFromElements((authoredCache as any[] | null) ?? [], id);
+    const keynoteTagMode = getKeynoteTagMode();
     const kApi: any = (ctx.features as any).keynotes;
-    const assignments = kApi?.getAssignments ? kApi.getAssignments(vgViewId) : [];
+    const assignments = kApi?.getAssignments ? kApi.getAssignments(annoSourceId) : [];
     // Paper-sized bubble: 4 mm radius on the sheet whatever the view scale, so a
     // tag reads the same at 1:50 and 1:200, like every other annotation.
     const tagRadius = paperMmToWorld(4);
@@ -3800,6 +5987,8 @@ function renderPlan(plan: PlanView) {
       g.appendChild(label);
     }
   }
+
+  applyAnnoGraphics(g, keynotesMark, "Keynotes");
 
   // -- Selected element feedback: BIM authoring convention-style blue outline of the whole element --
   if (planDisplayModel && (planSelectedIds.size || planTabCycleId)) {
@@ -3879,8 +6068,13 @@ function renderPlan(plan: PlanView) {
 
   // -- Text -- (grid bubbles follow Grids; M3 mark/tag texts were gated
   // when the extras were computed, so they are not re-gated here)
+  const hiddenBubbles = getView(vgViewId)?.hiddenGridBubbles;
   for (const t of plan.texts) {
-    if (t.kind === "grid" && !catVis("Grids")) continue;
+    if (t.kind === "grid" && !annotationCategoryVisible(vg, "Grids", "Bubble")) continue;
+    // Per-view bubble hiding (Batch 2b): this view's list only; the
+    // grid line still draws. Same answer as the scene generator.
+    if (t.kind === "grid" && isGridBubbleHidden(hiddenBubbles, t.gridId, t.gridEnd)) continue;
+    const gridTextMark = annoMark(g);
     const p = screen(t.x, t.z);
     const el = document.createElementNS("http://www.w3.org/2000/svg", "text");
     el.setAttribute("x", String(p.x));
@@ -3916,12 +6110,14 @@ function renderPlan(plan: PlanView) {
       // Move text into bubble
       el.setAttribute("fill", "#a04a4a");
     }
+    if (t.kind === "grid") applyAnnoGraphics(g, gridTextMark, "Grids", "Bubble");
   }
 
   // -- Matchlines -- a heavy dashed line with a label at each end, drawn from
   // the saved store through the plan view. Annotation: it never joins the
   // element list, and its labels follow the view scale like a dimension.
-  for (const ml of plan.matchlines ?? []) {
+  const matchlinesMark = annoMark(g);
+  for (const ml of catVis("Matchlines") ? plan.matchlines ?? [] : []) {
     if (ml.points.length < 2) continue;
     const pts = ml.points.map((q) => screen(q.x, q.z));
     const poly = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
@@ -3968,6 +6164,46 @@ function renderPlan(plan: PlanView) {
     }
   }
 
+  applyAnnoGraphics(g, matchlinesMark, "Matchlines");
+
+  // -- Datum (Batch 8 Wave 3, audit 75) -- scope-box footprints and
+  // reference-plane lines from the plan view, labelled, gated and
+  // restyled by their VG categories like matchlines. Annotation:
+  // never model geometry, never in the element count.
+  for (const [category, kind, color, dash] of [
+    ["ScopeBoxes", "scope-box", SCOPE_BOX_COLOR, "0.35 0.18"],
+    ["ReferencePlanes", "reference-plane", REFERENCE_PLANE_COLOR, "0.5 0.12 0.08 0.12"],
+  ] as const) {
+    const datumMark = annoMark(g);
+    for (const d of catVis(category) ? plan.datums ?? [] : []) {
+      if (d.kind !== kind || d.points.length < 2) continue;
+      const pts = d.points.map((q) => screen(q.x, q.z));
+      const poly = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+      poly.setAttribute("points",
+        [...pts, ...(d.closed ? [pts[0]] : [])].map((q) => `${q.x},${q.y}`).join(" "));
+      poly.setAttribute("fill", "none");
+      poly.setAttribute("stroke", color);
+      poly.setAttribute("stroke-width", "0.06");
+      poly.setAttribute("stroke-dasharray", dash);
+      poly.setAttribute(kind === "scope-box" ? "data-obs-scope-box" : "data-obs-reference-plane", d.id);
+      g.appendChild(poly);
+      const lp = screen(d.label.x, d.label.z);
+      const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      t.setAttribute("x", String(lp.x));
+      t.setAttribute("y", String(lp.y));
+      t.setAttribute("font-size", String((3 / 1000) * planViewScale * (zoomedW / 30) * 3));
+      t.setAttribute("font-family", "system-ui, sans-serif");
+      t.setAttribute("text-anchor", "start");
+      t.setAttribute("dominant-baseline", "central");
+      t.setAttribute("fill", color);
+      t.setAttribute("font-weight", "600");
+      t.setAttribute(kind === "scope-box" ? "data-obs-scope-box-label" : "data-obs-reference-plane-label", d.id);
+      t.textContent = d.name;
+      g.appendChild(t);
+    }
+    applyAnnoGraphics(g, datumMark, category);
+  }
+
   // -- Paper background + light grid --
   const paper = document.createElementNS("http://www.w3.org/2000/svg", "rect");
   paper.setAttribute("x", String(vbMinX - 50));
@@ -4002,15 +6238,17 @@ function renderPlan(plan: PlanView) {
   // -- Filled / masking regions (BIM Annotate > Detail > Region; above geometry, below dimensions) --
   {
     const NSR = "http://www.w3.org/2000/svg";
-    const regionViewId = planRegionViewId(plan);
+    const regionViewId = annoSourceId;
     const strokeScale = zoomedW / 1200;
     // Pattern generators work in paper millimetres; convert via the view scale
     // so the hatch stays paper-true while zooming (1 unit = unitPerMm paper mm).
     const unitPerMm = Math.max(1, planViewScale) / 1000;
 
+    const regionsMark = annoMark(g);
     for (const ent of catVis("DetailItems") ? regionsToEntities(regionViewId, unitPerMm) : []) {
       const reg = ent.region;
       if (!reg.boundary || reg.boundary.length < 3) continue;
+      if (pwHiddenIds.has(reg.id)) continue;
       const gEl = document.createElementNS(NSR, "g");
       gEl.setAttribute("data-obs-region", reg.id);
       const regSelected = planRegionSel === reg.id;
@@ -4088,6 +6326,78 @@ function renderPlan(plan: PlanView) {
       gEl.appendChild(hit);
       g.appendChild(gEl);
     }
+    applyAnnoGraphics(g, regionsMark, "DetailItems");
+    // Canonical detail items bound to this plan (Batch 5 Wave 4):
+    // repeating detail, break lines, north arrows, components and
+    // view references placed here or in the Views Panel draw from
+    // the one record store, VG-gated and hide-filtered, so the
+    // canvas, the sheet and the export cannot disagree.
+    const detailCtx = {
+      trueNorthAngle: getNorthState().trueNorthAngle,
+      viewReferenceLabel: (targetId: string) =>
+        resolveViewReferenceLabel(targetId, listSheets(),
+          (id) => getView(id)?.name ?? null),
+    };
+    for (const item of getDetailItems(regionViewId)) {
+      const cat = detailItemCategory(item);
+      if (!catVis(cat) || pwHiddenIds.has(item.id)) continue;
+      const itemMark = annoMark(g);
+      const selected = planDetailItemSel === item.id;
+      for (const e of detailItemEntities(item, planViewScale, detailCtx)) {
+        if (e.kind === "text") {
+          const c = screen(e.x, e.z);
+          const lab = document.createElementNS(NSR, "text");
+          lab.setAttribute("x", String(c.x)); lab.setAttribute("y", String(c.y));
+          lab.setAttribute("fill", selected ? "#f59e0b" : e.color);
+          lab.setAttribute("font-size", String(paperMmToWorld(e.sizePt * 25.4 / 72)));
+          lab.setAttribute("font-family", "system-ui,sans-serif");
+          lab.setAttribute("text-anchor", e.anchor);
+          if (e.rotation) {
+            lab.setAttribute("transform", `rotate(${-e.rotation} ${c.x} ${c.y})`);
+          }
+          lab.setAttribute("paint-order", "stroke");
+          lab.setAttribute("stroke", "#ffffff");
+          lab.setAttribute("stroke-width", String(paperMmToWorld(0.5)));
+          lab.setAttribute("pointer-events", "none");
+          lab.setAttribute("data-obs-detail-item", item.id);
+          lab.textContent = e.text;
+          g.appendChild(lab);
+          continue;
+        }
+        if (e.kind !== "line" && e.kind !== "polyline" && e.kind !== "circle") continue;
+        const ink = selected ? "#f59e0b" : e.stroke.color;
+        const width = String(paperMmToWorld(Math.max(0.1, e.stroke.widthPt * 25.4 / 72)));
+        const dash = e.stroke.dash
+          ? e.stroke.dash.map((d) => paperMmToWorld(d)).join(" ") : null;
+        let el: SVGElement;
+        if (e.kind === "line") {
+          const a = screen(e.x1, e.z1), b = screen(e.x2, e.z2);
+          el = document.createElementNS(NSR, "line");
+          el.setAttribute("x1", String(a.x)); el.setAttribute("y1", String(a.y));
+          el.setAttribute("x2", String(b.x)); el.setAttribute("y2", String(b.y));
+        } else if (e.kind === "polyline") {
+          el = document.createElementNS(NSR, e.closed ? "polygon" : "polyline");
+          el.setAttribute("points",
+            e.points.map(([x, z]) => { const sp = screen(x, z); return `${sp.x},${sp.y}`; }).join(" "));
+          el.setAttribute("fill", e.fill ? e.fill.color : "none");
+          if (e.fill) el.setAttribute("fill-opacity", String(e.fill.opacity));
+        } else {
+          const c = screen(e.cx, e.cz);
+          el = document.createElementNS(NSR, "circle");
+          el.setAttribute("cx", String(c.x)); el.setAttribute("cy", String(c.y));
+          el.setAttribute("r", String(e.r));
+          el.setAttribute("fill", e.fill ? e.fill.color : "none");
+          if (e.fill) el.setAttribute("fill-opacity", String(e.fill.opacity));
+        }
+        el.setAttribute("stroke", ink);
+        el.setAttribute("stroke-width", width);
+        if (dash) el.setAttribute("stroke-dasharray", dash);
+        el.setAttribute("pointer-events", "none");
+        el.setAttribute("data-obs-detail-item", item.id);
+        g.appendChild(el);
+      }
+      applyAnnoGraphics(g, itemMark, cat);
+    }
   }
 
   // -- Annotation group (R14): dimensions, tags, notes, temp dims and
@@ -4104,50 +6414,85 @@ function renderPlan(plan: PlanView) {
   // -- Plan dimensions — BIM style (all kinds) --
   // One view id for the whole render, the same id a new annotation is stamped
   // with, so what the canvas draws and what it stamps cannot drift apart.
-  const annoView = vgViewId;
-  const dimStyle = getDimensionStyle();
-  const sw = dimensionWorldStroke(dimStyle);
+  const annoView = annoSourceId;
+  const dimensionsMark = annoMark(ag);
   for (const d of catVis("Dimensions") ? planDims : []) {
     if (!annoInView(d, annoView)) continue;
-    // Spot Elevation / Coordinate
+    if (d.id && pwHiddenIds.has(d.id)) continue;
+    // Each dimension renders in ITS type (Batch 5 Wave 1): changing
+    // the active type no longer restyles placed dimensions.
+    const dimStyle = styleForDim(d);
+    const sw = dimensionWorldStroke(dimStyle);
+    const tox = d.textOffset?.dx ?? 0, toz = d.textOffset?.dz ?? 0;
+    // Spot Elevation / Coordinate — live-bound (Batch 5 Wave 2):
+    // the marker sits on the bound element/level point and the label
+    // recomputes (survey N/E/EL when georeferenced, model X/Z/EL
+    // labelled (model) when not). A lost binding orphans in the
+    // warning colour; a legacy unbound record keeps its stored label
+    // behind the stale "~" prefix. Same resolver as the sheet.
     if (d.style === "elevation" || d.style === "coordinate") {
-      const p = screen(d.x1, d.z1);
+      const { text: spotText, resolved } = planSpotLabel(
+        d.style, d, { x: d.x1, z: d.z1, elev: d.value, label: d.label },
+        planDimResolveElements(), listAvailableLevels(),
+        (m) => formatPlanDimension(m, dimStyle), undefined, ORPHAN_DIM_TEXT,
+      );
+      const spotColor = resolved.orphaned ? ORPHAN_DIM_COLOR : dimStyle.color;
+      const p = screen(resolved.x, resolved.z);
       const leader = document.createElementNS("http://www.w3.org/2000/svg", "line");
       const ly = p.y - paperMmToWorld(8);
       leader.setAttribute("x1", String(p.x)); leader.setAttribute("y1", String(p.y));
       leader.setAttribute("x2", String(p.x)); leader.setAttribute("y2", String(ly));
-      leader.setAttribute("stroke", dimStyle.color); leader.setAttribute("stroke-width", String(sw * 0.8));
+      leader.setAttribute("stroke", spotColor); leader.setAttribute("stroke-width", String(sw * 0.8));
+      if (resolved.orphaned) leader.setAttribute("stroke-dasharray", "2 1");
       ag.appendChild(leader);
       const cross = document.createElementNS("http://www.w3.org/2000/svg", "circle");
       cross.setAttribute("cx", String(p.x)); cross.setAttribute("cy", String(p.y));
       cross.setAttribute("r", String(paperMmToWorld(1.2)));
-      cross.setAttribute("fill", "none"); cross.setAttribute("stroke", dimStyle.color);
+      cross.setAttribute("fill", "none"); cross.setAttribute("stroke", spotColor);
       cross.setAttribute("stroke-width", String(sw));
       ag.appendChild(cross);
-      ag.appendChild(makeSvgText(p.x, ly - paperMmToWorld(1), d.label ?? "", dimStyle, dimScale));
+      {
+        const tp = screen(resolved.x + tox, resolved.z + toz);
+        ag.appendChild(makeSvgText(tp.x, ly - paperMmToWorld(1) - (tp.y - p.y), dimensionDisplayText(d.textOverride, spotText), { ...dimStyle, color: spotColor }, dimScale));
+      }
       continue;
     }
-    // Angular
+    // Angular: the arc spans the actual angle between the edges
+    // (live from segRefs), labelled on the arc (Batch 5 Wave 1) —
+    // not the fixed quarter arc this used to draw whatever the angle.
     if (d.style === "angular") {
       const angEls = planDimResolveElements();
-      const liveDeg = planAngularDegrees(d as any, angEls);
       const orphanedAng = planDimOrphaned(d as any, angEls);
-      const angColor = orphanedAng ? ORPHAN_DIM_COLOR : dimStyle.color;
+      const span = orphanedAng ? null : planAngularSpan(d as any, angEls);
+      const angColor = orphanedAng || !span ? ORPHAN_DIM_COLOR : dimStyle.color;
       const vx = d.vx ?? d.x1, vz = d.vz ?? d.z1;
-      const c = screen(vx, vz);
       const r = paperMmToWorld(12);
       const arc = document.createElementNS("http://www.w3.org/2000/svg", "path");
-      // Simple open arc indicator
-      arc.setAttribute("d", `M ${c.x + r} ${c.y} A ${r} ${r} 0 0 1 ${c.x} ${c.y - r}`);
+      if (span) {
+        const pts: string[] = [];
+        const steps = Math.max(8, Math.ceil((span.a1 - span.a0) / (Math.PI / 36)));
+        for (let i = 0; i <= steps; i++) {
+          const a = span.a0 + ((span.a1 - span.a0) * i) / steps;
+          const q = screen(vx + Math.cos(a) * r, vz + Math.sin(a) * r);
+          pts.push(`${i === 0 ? "M" : "L"} ${q.x} ${q.y}`);
+        }
+        arc.setAttribute("d", pts.join(" "));
+      } else {
+        const c = screen(vx, vz);
+        arc.setAttribute("d", `M ${c.x + r} ${c.y} A ${r} ${r} 0 0 1 ${c.x} ${c.y - r}`);
+        arc.setAttribute("stroke-dasharray", "2 1");
+      }
       arc.setAttribute("fill", "none");
       arc.setAttribute("stroke", angColor);
       arc.setAttribute("stroke-width", String(sw));
-      if (orphanedAng) arc.setAttribute("stroke-dasharray", "2 1");
       ag.appendChild(arc);
-      const angLabel = orphanedAng
+      const angLabel = !span
         ? ORPHAN_DIM_TEXT
-        : (liveDeg != null ? `${liveDeg.toFixed(1)}°` : (d.label ?? `${(d.value ?? 0).toFixed(1)}°`));
-      ag.appendChild(makeSvgText(c.x + r * 0.3, c.y - r * 0.3, angLabel, { ...dimStyle, color: angColor }, dimScale));
+        : dimensionDisplayText(d.textOverride, formatDimensionAngle(span.deg, getDimensionType(d.typeId ?? activeDimensionStyleId)));
+      const lp = span
+        ? screen(vx + Math.cos(span.mid) * (r + paperMmToWorld(3)) + tox, vz + Math.sin(span.mid) * (r + paperMmToWorld(3)) + toz)
+        : screen(vx + tox, vz + toz);
+      ag.appendChild(makeSvgText(lp.x, lp.y, angLabel, { ...dimStyle, color: angColor }, dimScale));
       continue;
     }
     // Radial / Diameter
@@ -4190,44 +6535,193 @@ function renderPlan(plan: PlanView) {
     // a solid line like a diameter (not dashed like a radius), with the
     // slope % + 1:N instead of a length.
     if (d.style === "slope") {
-      const a = screen(d.x1, d.z1);
-      const b = screen(d.x2, d.z2);
+      // Live slope (Batch 5 Wave 2): endpoints and label recompute
+      // from the bound element; a flattened run reads 0.00%, a
+      // deleted one orphans, a legacy record reads "~" + stored.
+      const { text: slopeText, slope, orphaned: slopeOrphan } = planSlopeLabel(
+        d, { label: d.label }, planDimResolveElements(), ORPHAN_DIM_TEXT,
+      );
+      const slopeColor = slopeOrphan ? ORPHAN_DIM_COLOR : dimStyle.color;
+      const a = screen(slope?.x1 ?? d.x1, slope?.z1 ?? d.z1);
+      const b = screen(slope?.x2 ?? d.x2, slope?.z2 ?? d.z2);
       const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
       line.setAttribute("x1", String(a.x)); line.setAttribute("y1", String(a.y));
       line.setAttribute("x2", String(b.x)); line.setAttribute("y2", String(b.y));
-      line.setAttribute("stroke", dimStyle.color); line.setAttribute("stroke-width", String(sw));
+      line.setAttribute("stroke", slopeColor); line.setAttribute("stroke-width", String(sw));
+      if (slopeOrphan) line.setAttribute("stroke-dasharray", "2 1");
       line.setAttribute("data-obs-dim-style", "slope");
       ag.appendChild(line);
-      const mid = screen((d.x1 + d.x2) / 2, (d.z1 + d.z2) / 2);
-      ag.appendChild(makeSvgText(mid.x, mid.y - paperMmToWorld(2), d.label ?? "", dimStyle, dimScale));
+      const mid = screen(((slope?.x1 ?? d.x1) + (slope?.x2 ?? d.x2)) / 2 + tox, ((slope?.z1 ?? d.z1) + (slope?.z2 ?? d.z2)) / 2 + toz);
+      ag.appendChild(makeSvgText(mid.x, mid.y - paperMmToWorld(2), dimensionDisplayText(d.textOverride, slopeText), { ...dimStyle, color: slopeColor }, dimScale));
       continue;
     }
-    // Arc length — chord between the resolved picks, labelled ARC + the
-    // chord length placement measured. Recomputed from the resolved points
-    // (like radial above), never the frozen label: records saved before the
-    // ARC fix carry "? 1500" there. ⌒ (U+2312) is not in the bundled PDF
-    // font, so the prefix is ASCII. Orphaned arcs mirror radial: amber,
-    // dashed, "?" instead of a stale number.
+    // Arc length: radius x swept angle about the stored centre
+    // (Batch 5 Wave 1) — never the chord. A pre-centre record cannot
+    // state an arc length and reads "ARC ?" dashed, on canvas and
+    // sheet alike, instead of printing its chord as an arc.
     if (d.style === "arc") {
       const arcEls = planDimResolveElements();
       const arcPts = planDimPoints(d as any, arcEls);
       const arcOrphan = planDimOrphaned(d as any, arcEls);
-      const arcColor = arcOrphan ? ORPHAN_DIM_COLOR : dimStyle.color;
-      const a = screen(arcPts.p1.x, arcPts.p1.z);
-      const b = screen(arcPts.p2.x, arcPts.p2.z);
-      const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
-      line.setAttribute("x1", String(a.x)); line.setAttribute("y1", String(a.y));
-      line.setAttribute("x2", String(b.x)); line.setAttribute("y2", String(b.y));
-      line.setAttribute("stroke", arcColor); line.setAttribute("stroke-width", String(sw));
-      if (arcOrphan) line.setAttribute("stroke-dasharray", "2 1");
-      ag.appendChild(line);
-      const arcLen = Math.hypot(arcPts.p2.x - arcPts.p1.x, arcPts.p2.z - arcPts.p1.z);
-      const arcLabel = arcOrphan ? ORPHAN_DIM_TEXT
-        : arcLen > 0 ? `ARC ${formatPlanDimension(arcLen)}`
-        : (typeof d.value === "number" && Number.isFinite(d.value) && d.value > 0
-          ? `ARC ${formatPlanDimension(d.value)}` : ORPHAN_DIM_TEXT);
-      const mid = screen((arcPts.p1.x + arcPts.p2.x) / 2, (arcPts.p1.z + arcPts.p2.z) / 2);
-      ag.appendChild(makeSvgText(mid.x, mid.y - paperMmToWorld(2), arcLabel, { ...dimStyle, color: arcColor }, dimScale));
+      const centre = d.vx != null && d.vz != null ? { x: d.vx, z: d.vz } : null;
+      const arcLen = centre && !arcOrphan
+        ? arcLengthMetres(centre, arcPts.p1, arcPts.p2, !!d.arcMajor)
+        : null;
+      const arcColor = arcOrphan || arcLen == null ? ORPHAN_DIM_COLOR : dimStyle.color;
+      if (centre && arcLen != null) {
+        const r = Math.hypot(arcPts.p1.x - centre.x, arcPts.p1.z - centre.z);
+        const drawR = r + paperMmToWorld(d.offsetMm ?? 0);
+        const a1 = Math.atan2(arcPts.p1.z - centre.z, arcPts.p1.x - centre.x);
+        const a2 = Math.atan2(arcPts.p2.z - centre.z, arcPts.p2.x - centre.x);
+        let sweep = a2 - a1;
+        while (sweep > Math.PI) sweep -= Math.PI * 2;
+        while (sweep < -Math.PI) sweep += Math.PI * 2;
+        if (d.arcMajor) sweep = sweep > 0 ? sweep - Math.PI * 2 : sweep + Math.PI * 2;
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        const pts: string[] = [];
+        const steps = Math.max(12, Math.ceil(Math.abs(sweep) / (Math.PI / 36)));
+        for (let i = 0; i <= steps; i++) {
+          const a = a1 + (sweep * i) / steps;
+          const q = screen(centre.x + Math.cos(a) * drawR, centre.z + Math.sin(a) * drawR);
+          pts.push(`${i === 0 ? "M" : "L"} ${q.x} ${q.y}`);
+        }
+        path.setAttribute("d", pts.join(" "));
+        path.setAttribute("fill", "none");
+        path.setAttribute("stroke", arcColor);
+        path.setAttribute("stroke-width", String(sw));
+        ag.appendChild(path);
+        for (const q of [arcPts.p1, arcPts.p2]) {
+          const rr = Math.hypot(q.x - centre.x, q.z - centre.z) || 1;
+          const w1 = screen(q.x, q.z);
+          const w2 = screen(centre.x + ((q.x - centre.x) / rr) * drawR, centre.z + ((q.z - centre.z) / rr) * drawR);
+          const wl = document.createElementNS("http://www.w3.org/2000/svg", "line");
+          wl.setAttribute("x1", String(w1.x)); wl.setAttribute("y1", String(w1.y));
+          wl.setAttribute("x2", String(w2.x)); wl.setAttribute("y2", String(w2.y));
+          wl.setAttribute("stroke", arcColor); wl.setAttribute("stroke-width", String(sw * 0.7));
+          ag.appendChild(wl);
+        }
+        const midA = a1 + sweep / 2;
+        const lp = screen(
+          centre.x + Math.cos(midA) * (drawR + paperMmToWorld(3)) + tox,
+          centre.z + Math.sin(midA) * (drawR + paperMmToWorld(3)) + toz,
+        );
+        ag.appendChild(makeSvgText(lp.x, lp.y,
+          dimensionDisplayText(d.textOverride, `ARC ${formatPlanDimension(arcLen, dimStyle)}`),
+          { ...dimStyle, color: arcColor }, dimScale));
+      } else {
+        const a = screen(arcPts.p1.x, arcPts.p1.z);
+        const b = screen(arcPts.p2.x, arcPts.p2.z);
+        const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+        line.setAttribute("x1", String(a.x)); line.setAttribute("y1", String(a.y));
+        line.setAttribute("x2", String(b.x)); line.setAttribute("y2", String(b.y));
+        line.setAttribute("stroke", arcColor); line.setAttribute("stroke-width", String(sw));
+        line.setAttribute("stroke-dasharray", "2 1");
+        ag.appendChild(line);
+        const mid = screen((arcPts.p1.x + arcPts.p2.x) / 2 + tox, (arcPts.p1.z + arcPts.p2.z) / 2 + toz);
+        ag.appendChild(makeSvgText(mid.x, mid.y - paperMmToWorld(2),
+          arcOrphan ? ORPHAN_DIM_TEXT : dimensionDisplayText(d.textOverride, "ARC ?"),
+          { ...dimStyle, color: arcColor }, dimScale));
+      }
+      continue;
+    }
+
+    // One-record chain: witness lines, one dimension line, a tick at
+    // every reference and a live label per segment (EQ while equal).
+    if (d.style === "chain") {
+      const els = planDimResolveElements();
+      const orphaned = planDimOrphaned(d as any, els);
+      const color = orphaned ? ORPHAN_DIM_COLOR : dimStyle.color;
+      const pts = planChainPoints(d as any, els);
+      const proj = chainProjectedPoints(d);
+      if (pts.length >= 2 && proj.length === pts.length) {
+        const pairs = chainSegmentPairs(pts.length, d.chainKind ?? "continuous");
+        const lengths = pairs.map(([i, j]) => Math.abs(proj[j].t - proj[i].t));
+        const showEq = !!d.eq && chainSegmentsEqual(lengths);
+        const lineEl = (x1: number, z1: number, x2: number, z2: number, w: number) => {
+          const a = screen(x1, z1), b = screen(x2, z2);
+          const ln = document.createElementNS("http://www.w3.org/2000/svg", "line");
+          ln.setAttribute("x1", String(a.x)); ln.setAttribute("y1", String(a.y));
+          ln.setAttribute("x2", String(b.x)); ln.setAttribute("y2", String(b.y));
+          ln.setAttribute("stroke", color); ln.setAttribute("stroke-width", String(w));
+          if (orphaned) ln.setAttribute("stroke-dasharray", "2 1");
+          ag.appendChild(ln);
+        };
+        pts.forEach((q, i) => lineEl(q.x, q.z, proj[i].x, proj[i].z, sw * 0.7));
+        const lo = proj.reduce((a, b) => (b.t < a.t ? b : a));
+        const hi = proj.reduce((a, b) => (b.t > a.t ? b : a));
+        lineEl(lo.x, lo.z, hi.x, hi.z, sw);
+        const dxl = hi.x - lo.x, dzl = hi.z - lo.z;
+        const ll = Math.hypot(dxl, dzl) || 1;
+        const ux = dxl / ll, uz = dzl / ll, nx = -uz, nz = ux;
+        const tick = paperMmToWorld(2.5);
+        for (const q of proj) {
+          if (dimStyle.tick === "dot") {
+            const cp = screen(q.x, q.z);
+            const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+            c.setAttribute("cx", String(cp.x)); c.setAttribute("cy", String(cp.y));
+            c.setAttribute("r", String(sw * 2.2)); c.setAttribute("fill", color);
+            ag.appendChild(c);
+          } else if (dimStyle.tick === "arrow") {
+            const cp = screen(q.x, q.z);
+            const size = paperMmToWorld(2.5);
+            const left = screen(q.x + ux * size + nx * size * 0.55, q.z + uz * size + nz * size * 0.55);
+            const right = screen(q.x + ux * size - nx * size * 0.55, q.z + uz * size - nz * size * 0.55);
+            const poly = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
+            poly.setAttribute("points", `${cp.x},${cp.y} ${left.x},${left.y} ${right.x},${right.y}`);
+            poly.setAttribute("fill", color);
+            ag.appendChild(poly);
+          } else {
+            lineEl(q.x - ux * tick * 0.3 - nx * tick, q.z - uz * tick * 0.3 - nz * tick,
+              q.x + ux * tick * 0.3 + nx * tick, q.z + uz * tick * 0.3 + nz * tick, sw * 1.2);
+          }
+        }
+        pairs.forEach(([i, j], seg) => {
+          const measured = orphaned ? ORPHAN_DIM_TEXT
+            : showEq ? "EQ" : formatPlanDimension(lengths[seg], dimStyle);
+          const text = orphaned ? measured
+            : dimensionDisplayText(d.segmentOverrides?.[seg] ?? d.textOverride, measured);
+          const mid = screen(
+            (proj[i].x + proj[j].x) / 2 + nx * paperMmToWorld(2) + tox,
+            (proj[i].z + proj[j].z) / 2 + nz * paperMmToWorld(2) + toz,
+          );
+          ag.appendChild(makeSvgText(mid.x, mid.y, text, { ...dimStyle, color }, dimScale));
+        });
+        if (d.locked) {
+          const lp = screen(hi.x + tox, hi.z + toz);
+          ag.appendChild(makeSvgText(lp.x, lp.y - paperMmToWorld(4), "LOCKED", { ...dimStyle, color, textSize: dimStyle.textSize * 0.7 }, dimScale));
+        }
+      }
+      continue;
+    }
+
+    // Ordinate: leader from the target, X/Z label from the origin.
+    if (d.style === "ordinate") {
+      const els = planDimResolveElements();
+      const orphaned = planDimOrphaned(d as any, els);
+      const color = orphaned ? ORPHAN_DIM_COLOR : dimStyle.color;
+      const { p1, p2 } = planDimPoints(d as any, els);
+      const axis = d.ordinateAxis ?? "x";
+      const off = paperMmToWorld(d.offsetMm ?? DIM_OFFSET_MM);
+      const end = axis === "x" ? { x: p2.x, z: p2.z + off } : { x: p2.x + off, z: p2.z };
+      const a = screen(p2.x, p2.z), b = screen(end.x, end.z);
+      const ln = document.createElementNS("http://www.w3.org/2000/svg", "line");
+      ln.setAttribute("x1", String(a.x)); ln.setAttribute("y1", String(a.y));
+      ln.setAttribute("x2", String(b.x)); ln.setAttribute("y2", String(b.y));
+      ln.setAttribute("stroke", color); ln.setAttribute("stroke-width", String(sw));
+      if (orphaned) ln.setAttribute("stroke-dasharray", "2 1");
+      ag.appendChild(ln);
+      const oc = screen(p1.x, p1.z);
+      const circ = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      circ.setAttribute("cx", String(oc.x)); circ.setAttribute("cy", String(oc.y));
+      circ.setAttribute("r", String(paperMmToWorld(1.2)));
+      circ.setAttribute("fill", "none"); circ.setAttribute("stroke", color);
+      circ.setAttribute("stroke-width", String(sw));
+      ag.appendChild(circ);
+      const label = orphaned ? ORPHAN_DIM_TEXT
+        : dimensionDisplayText(d.textOverride,
+          ordinateLabel(p1, p2, axis, getDimensionType(d.typeId ?? activeDimensionStyleId), projectDimUnit()));
+      const lp = screen(end.x + tox, end.z + toz);
+      ag.appendChild(makeSvgText(lp.x, lp.y - paperMmToWorld(2), label, { ...dimStyle, color }, dimScale));
       continue;
     }
 
@@ -4318,10 +6812,13 @@ function renderPlan(plan: PlanView) {
         ag.appendChild(tk);
       }
     }
-    const mid = screen((a0x + a1x) / 2 + nx * 0.12, (a0z + a1z) / 2 + nz * 0.12);
-    const dimText = orphaned ? ORPHAN_DIM_TEXT : (d.textOverride ?? (dimShowsEq(d) ? "EQ" : formatPlanDimension(len, dimStyle)));
+    const mid = screen((a0x + a1x) / 2 + nx * 0.12 + tox, (a0z + a1z) / 2 + nz * 0.12 + toz);
+    const dimText = orphaned ? ORPHAN_DIM_TEXT
+      : dimensionDisplayText(d.textOverride, dimShowsEq(d) ? "EQ" : formatPlanDimension(len, dimStyle));
     ag.appendChild(makeSvgText(mid.x, mid.y, dimText, { ...dimStyle, color: dimColor }, dimScale));
   }
+
+  applyAnnoGraphics(ag, dimensionsMark, "Dimensions");
 
   // -- Selected dimension (blue) --
   if (planDimSel && planDims.includes(planDimSel)) {
@@ -4354,79 +6851,183 @@ function renderPlan(plan: PlanView) {
   // -- Temporary dimensions for selected elements --
   renderTemporaryDimensions(g, dimScale, b);
 
-  // -- Tags (live text, halo, leader to the label edge) --
+  // -- Tags (typed, live text, bubble shape, leader) — Batch 5 Wave 3.
+  // The tag type governs label parameter, size, colour, shape and
+  // orientation; the label resolves live through the same resolver
+  // the sheet projection uses, and an orphaned tag draws "?" in
+  // orphan ink with no leader instead of its frozen text.
   {
     const SVGNS = "http://www.w3.org/2000/svg";
-    const tagColor = "#0f766e";
-    const els = authoredEls();
+    const tagsMark = annoMark(ag);
     for (const t of catVis("Tags") ? planTags : []) {
       if (!annoInView(t, annoView)) continue;
-      const text = liveTagText(t);
-      const box = textBox(t.x, t.z, text, TAG_H());
-      if (t.leader && t.elementId) {
-        const el = els.find((e) => e?.id === t.elementId);
-        const an = el ? elementAnchor(el) : null;
-        if (an) {
-          const end = leaderEnd(box, an);
-          const sa = screen(an.x, an.z), se = screen(end.x, end.z);
-          const ln = document.createElementNS(SVGNS, "line");
-          ln.setAttribute("x1", String(sa.x)); ln.setAttribute("y1", String(sa.y));
-          ln.setAttribute("x2", String(se.x)); ln.setAttribute("y2", String(se.y));
-          ln.setAttribute("stroke", tagColor); ln.setAttribute("stroke-width", String(dimensionWorldStroke(getDimensionStyle()) * 0.8));
-          ag.appendChild(ln);
-          const dot = document.createElementNS(SVGNS, "circle");
-          dot.setAttribute("cx", String(sa.x)); dot.setAttribute("cy", String(sa.y));
-          dot.setAttribute("r", String(paperMmToWorld(0.7))); dot.setAttribute("fill", tagColor);
-          ag.appendChild(dot);
-        }
+      if (t.id && pwHiddenIds.has(t.id)) continue;
+      const r = resolvePlanTagHere(t);
+      const text = r.text;
+      const tagColor = r.orphaned ? "#b45309" : r.style.color;
+      const h = paperMmToWorld(r.style.textSizeMm);
+      const box = annoBox({ kind: "tag", obj: t });
+      if (t.leader && r.anchor && !r.orphaned) {
+        const end = leaderEnd(box, r.anchor);
+        const sa = screen(r.anchor.x, r.anchor.z), se = screen(end.x, end.z);
+        const ln = document.createElementNS(SVGNS, "line");
+        ln.setAttribute("x1", String(sa.x)); ln.setAttribute("y1", String(sa.y));
+        ln.setAttribute("x2", String(se.x)); ln.setAttribute("y2", String(se.y));
+        ln.setAttribute("stroke", tagColor); ln.setAttribute("stroke-width", String(dimensionWorldStroke(getDimensionStyle()) * 0.8));
+        ag.appendChild(ln);
+        const dot = document.createElementNS(SVGNS, "circle");
+        dot.setAttribute("cx", String(sa.x)); dot.setAttribute("cy", String(sa.y));
+        dot.setAttribute("r", String(paperMmToWorld(0.7))); dot.setAttribute("fill", tagColor);
+        ag.appendChild(dot);
       }
       const p = screen(t.x, t.z);
+      const vertical = r.style.rotation % 180 !== 0;
+      if (r.style.shape !== "none") {
+        const { wMm, hMm } = tagBoxMm(text, r.style);
+        const bw = paperMmToWorld(vertical ? hMm : wMm);
+        const bh = paperMmToWorld(vertical ? wMm : hMm);
+        // Bubble centres on the text run (sheet parity: tagEntities).
+        const cx = vertical ? p.x : p.x + bw / 2;
+        const cy = vertical ? p.y + bh / 2 : p.y;
+        let shapeEl: SVGElement;
+        if (r.style.shape === "circle") {
+          shapeEl = document.createElementNS(SVGNS, "circle");
+          shapeEl.setAttribute("cx", String(cx)); shapeEl.setAttribute("cy", String(cy));
+          shapeEl.setAttribute("r", String(Math.max(bw, bh) / 2));
+        } else {
+          shapeEl = document.createElementNS(SVGNS, "polygon");
+          const hw = bw / 2, hh = bh / 2;
+          const pts = r.style.shape === "hexagon"
+            ? (() => { const cut = Math.min(hh, hw * 0.45);
+                return [[cx - hw + cut, cy - hh], [cx + hw - cut, cy - hh], [cx + hw, cy],
+                        [cx + hw - cut, cy + hh], [cx - hw + cut, cy + hh], [cx - hw, cy]]; })()
+            : [[cx - hw, cy - hh], [cx + hw, cy - hh], [cx + hw, cy + hh], [cx - hw, cy + hh]];
+          shapeEl.setAttribute("points", pts.map(([x, y]) => `${x},${y}`).join(" "));
+        }
+        shapeEl.setAttribute("fill", "#ffffff"); shapeEl.setAttribute("fill-opacity", "0.85");
+        shapeEl.setAttribute("stroke", tagColor);
+        shapeEl.setAttribute("stroke-width", String(paperMmToWorld(0.18)));
+        if (r.orphaned) shapeEl.setAttribute("stroke-dasharray", `${paperMmToWorld(2)} ${paperMmToWorld(1)}`);
+        ag.appendChild(shapeEl);
+      }
       const lines = text.split("\n");
       const lab = document.createElementNS(SVGNS, "text");
-      lab.setAttribute("x", String(p.x)); lab.setAttribute("y", String(p.y));
-      lab.setAttribute("fill", tagColor); lab.setAttribute("font-size", String(TAG_H()));
+      // Shaped/vertical tags centre their text in the bubble; plain
+      // horizontal tags keep the baseline-left origin they were
+      // placed with (sheet parity: tagEntities anchorStart).
+      const shaped = r.style.shape !== "none";
+      const { wMm } = tagBoxMm(text, r.style);
+      const tx = shaped && !vertical ? p.x + paperMmToWorld(wMm) / 2 : p.x;
+      const ty = shaped && vertical ? p.y + paperMmToWorld(wMm) / 2 : p.y;
+      lab.setAttribute("x", String(tx)); lab.setAttribute("y", String(ty));
+      if (shaped) lab.setAttribute("text-anchor", "middle");
+      if (vertical) lab.setAttribute("transform", `rotate(${r.style.rotation} ${tx} ${ty})`);
+      lab.setAttribute("fill", tagColor); lab.setAttribute("font-size", String(h));
       lab.setAttribute("font-family", "Arial,system-ui,sans-serif"); lab.setAttribute("font-weight", "600");
       lab.setAttribute("paint-order", "stroke"); lab.setAttribute("stroke", "#ffffff");
-      lab.setAttribute("stroke-width", String(TAG_H() * 0.22)); lab.setAttribute("stroke-linejoin", "round");
+      lab.setAttribute("stroke-width", String(h * 0.22)); lab.setAttribute("stroke-linejoin", "round");
       lines.forEach((ln, i) => {
         const ts = document.createElementNS(SVGNS, "tspan");
-        ts.setAttribute("x", String(p.x)); ts.setAttribute("dy", i === 0 ? "0" : String(TAG_H() * 1.2));
+        ts.setAttribute("x", String(tx)); ts.setAttribute("dy", i === 0 ? "0" : String(h * 1.2));
         ts.textContent = ln; lab.appendChild(ts);
       });
       ag.appendChild(lab);
     }
+    applyAnnoGraphics(ag, tagsMark, "Tags");
   }
 
-  // -- Text notes (multi-line, halo) --
+  // -- Text notes (typed, wrapped, leader, halo) — Batch 5 Wave 2.
+  // The note's text type governs size/colour/bold/italic/alignment/
+  // spacing/width factor; wrap width breaks lines; the leader arrow
+  // ends at its target. Same resolver as the sheet projection.
+  const textNotesMark = annoMark(ag);
   for (const n of catVis("TextNotes") ? planNotes : []) {
     if (!annoInView(n, annoView)) continue;
+    if (n.id && pwHiddenIds.has(n.id)) continue;
+    const style = resolveNoteStyle(n);
+    const h = paperMmToWorld(style.sizeMm);
     const p = screen(n.x, n.z);
+    if (n.leaderTarget) {
+      const tp = screen(n.leaderTarget[0], n.leaderTarget[1]);
+      const leader = document.createElementNS("http://www.w3.org/2000/svg", "line");
+      leader.setAttribute("x1", String(p.x)); leader.setAttribute("y1", String(p.y));
+      leader.setAttribute("x2", String(tp.x)); leader.setAttribute("y2", String(tp.y));
+      leader.setAttribute("stroke", style.color);
+      leader.setAttribute("stroke-width", String(paperMmToWorld(0.18)));
+      ag.appendChild(leader);
+      if (style.leaderArrow === "dot") {
+        const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        dot.setAttribute("cx", String(tp.x)); dot.setAttribute("cy", String(tp.y));
+        dot.setAttribute("r", String(paperMmToWorld(0.8)));
+        dot.setAttribute("fill", style.color);
+        ag.appendChild(dot);
+      } else if (style.leaderArrow === "arrow") {
+        const dx = tp.x - p.x, dy = tp.y - p.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const ux = dx / len, uy = dy / len;
+        const size = paperMmToWorld(3);
+        const spread = 0.42;
+        const rot = (vx: number, vy: number, a: number): [number, number] => [
+          vx * Math.cos(a) - vy * Math.sin(a),
+          vx * Math.sin(a) + vy * Math.cos(a),
+        ];
+        const [ax1, ay1] = rot(-ux, -uy, spread);
+        const [ax2, ay2] = rot(-ux, -uy, -spread);
+        const head = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+        head.setAttribute("points",
+          `${tp.x + ax1 * size},${tp.y + ay1 * size} ${tp.x},${tp.y} ${tp.x + ax2 * size},${tp.y + ay2 * size}`);
+        head.setAttribute("fill", "none");
+        head.setAttribute("stroke", style.color);
+        head.setAttribute("stroke-width", String(paperMmToWorld(0.18)));
+        ag.appendChild(head);
+      }
+    }
     const lab = document.createElementNS("http://www.w3.org/2000/svg", "text");
     lab.setAttribute("x", String(p.x));
     lab.setAttribute("y", String(p.y));
-    lab.setAttribute("fill", "#334155");
-    lab.setAttribute("font-size", String(NOTE_H()));
+    lab.setAttribute("fill", style.color);
+    lab.setAttribute("font-size", String(h));
     lab.setAttribute("font-family", "system-ui,sans-serif");
+    if (style.bold) lab.setAttribute("font-weight", "700");
+    if (style.italic) lab.setAttribute("font-style", "italic");
+    lab.setAttribute("text-anchor", alignAnchor(style.align));
+    if (style.widthFactor !== 1) {
+      lab.setAttribute("transform",
+        `translate(${p.x} ${p.y}) scale(${style.widthFactor} 1) translate(${-p.x} ${-p.y})`);
+    }
     lab.setAttribute("paint-order", "stroke"); lab.setAttribute("stroke", "#ffffff");
-    lab.setAttribute("stroke-width", String(NOTE_H() * 0.2)); lab.setAttribute("stroke-linejoin", "round");
-    n.text.split("\n").forEach((ln, i) => {
-      const ts = document.createElementNS("http://www.w3.org/2000/svg", "tspan");
-      ts.setAttribute("x", String(p.x)); ts.setAttribute("dy", i === 0 ? "0" : String(NOTE_H() * 1.2));
-      ts.textContent = ln; lab.appendChild(ts);
-    });
+    lab.setAttribute("stroke-width", String(h * 0.2)); lab.setAttribute("stroke-linejoin", "round");
+    wrapNoteText(n.text, n.widthMm, style.sizeMm, style.widthFactor)
+      .forEach((ln, i) => {
+        const ts = document.createElementNS("http://www.w3.org/2000/svg", "tspan");
+        ts.setAttribute("x", String(p.x));
+        ts.setAttribute("dy", i === 0 ? "0" : String(h * 1.2 * style.lineSpacing));
+        ts.textContent = ln; lab.appendChild(ts);
+      });
     ag.appendChild(lab);
   }
+
+  applyAnnoGraphics(ag, textNotesMark, "TextNotes");
 
   // -- Section markers: drawn where the section was cut, in this plan --
   {
     const SVGNS = "http://www.w3.org/2000/svg";
+    const sectionsMark = annoMark(g);
     for (const c of catVis("Sections") ? planCallouts : []) {
       if (!annoInView(c, annoView)) continue;
+      if (pwHiddenMarkers.has(sectionMarkerKey(c))) continue;
       const [sx, sz] = c.start;
       const [ex, ez] = c.end;
       const dx = ex - sx, dz = ez - sz;
       const L = Math.hypot(dx, dz) || 1;
-      const sign = c.direction === "left" ? 1 : -1;
+      // Arrow direction resolves from the linked section view
+      // (Batch 3 Wave 2): flipping the section moves this arrow;
+      // the stored direction is the legacy fallback.
+      const direction = resolveSectionMarkerDirection(
+        c.direction,
+        c.linkedViewId ? getView(c.linkedViewId)?.section?.lookDir ?? null : null,
+      );
+      const sign = direction === "left" ? 1 : -1;
       const px = (-dz / L) * sign;
       const pz = (dx / L) * sign;
       const color = "#dc2626";
@@ -4474,6 +7075,107 @@ function renderPlan(plan: PlanView) {
         g.appendChild(lab);
       }
     }
+    applyAnnoGraphics(g, sectionsMark, "Sections");
+  }
+
+  // -- Detail callouts (canonical records; Batch 3 Wave 1) --
+  // The callout tool writes ONE canonical record; this canvas draws
+  // it, it does not keep a plan-workspace copy. Same region + bubble
+  // + cross-reference the annotation layer draws on sheets.
+  {
+    const SVGNS = "http://www.w3.org/2000/svg";
+    const sheets = listSheets();
+    const calloutsMark = annoMark(g);
+    for (const c of catVis("Callouts") ? getDetailCallouts(annoSourceId) : []) {
+      if (pwHiddenMarkers.has(calloutMarkerKey(c.id))) continue;
+      const label = detailCalloutLabel(c, sheets, (id) => getView(id)?.name ?? null);
+      const { x, y, w, h } = c.region;
+      const corners: Array<[number, number]> = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+      const rect = document.createElementNS(SVGNS, "polygon");
+      rect.setAttribute("points", corners.map(([cx, cz]) => { const sp = screen(cx, cz); return `${sp.x},${sp.y}`; }).join(" "));
+      rect.setAttribute("fill", "none");
+      rect.setAttribute("stroke", c.color);
+      rect.setAttribute("stroke-width", String(paperMmToWorld(0.35)));
+      if (label.deleted) rect.setAttribute("stroke-dasharray", `${paperMmToWorld(2)} ${paperMmToWorld(1)}`);
+      rect.setAttribute("pointer-events", "none");
+      rect.setAttribute("data-obs-detail-callout", c.id);
+      g.appendChild(rect);
+      const bp = screen(x + w, y + h);
+      const bubble = document.createElementNS(SVGNS, "circle");
+      bubble.setAttribute("cx", String(bp.x));
+      bubble.setAttribute("cy", String(bp.y));
+      bubble.setAttribute("r", String(paperMmToWorld(4)));
+      bubble.setAttribute("fill", "#ffffff");
+      bubble.setAttribute("stroke", c.color);
+      bubble.setAttribute("stroke-width", String(paperMmToWorld(0.35)));
+      if (label.deleted) bubble.setAttribute("stroke-dasharray", `${paperMmToWorld(2)} ${paperMmToWorld(1)}`);
+      bubble.setAttribute("pointer-events", "none");
+      g.appendChild(bubble);
+      const lab = document.createElementNS(SVGNS, "text");
+      lab.setAttribute("x", String(bp.x));
+      lab.setAttribute("y", String(bp.y));
+      lab.setAttribute("fill", c.color);
+      lab.setAttribute("font-size", String(TAG_H() * 0.85));
+      lab.setAttribute("font-family", "Arial,system-ui,sans-serif");
+      lab.setAttribute("font-weight", "600");
+      lab.setAttribute("text-anchor", "middle");
+      lab.setAttribute("dominant-baseline", "central");
+      lab.setAttribute("pointer-events", "none");
+      lab.textContent = label.text;
+      g.appendChild(lab);
+    }
+    applyAnnoGraphics(g, calloutsMark, "Callouts");
+  }
+
+  // -- Elevation markers (Batch 3 Wave 2): derived from the
+  // elevation ViewDefs, same geometry the annotation layer draws
+  // on sheets. They show on every plan; the "Elevations" VG
+  // category hides them here. Double-click opens the elevation.
+  {
+    const SVGNS = "http://www.w3.org/2000/svg";
+    const elevationsMark = annoMark(g);
+    for (const marker of catVis("Elevations") ? elevationMarkers(listViews()) : []) {
+      if (pwHiddenMarkers.has(elevationMarkerKey(marker.viewId))) continue;
+      for (const e of elevationMarkerEntities(marker, planViewScale)) {
+        if (e.kind === "circle") {
+          const c = screen(e.cx, e.cz);
+          const bubble = document.createElementNS(SVGNS, "circle");
+          bubble.setAttribute("cx", String(c.x));
+          bubble.setAttribute("cy", String(c.y));
+          bubble.setAttribute("r", String(e.r));
+          bubble.setAttribute("fill", "#ffffff");
+          bubble.setAttribute("stroke", e.stroke.color);
+          bubble.setAttribute("stroke-width", String(paperMmToWorld(0.35)));
+          bubble.setAttribute("pointer-events", "none");
+          bubble.setAttribute("data-obs-elevation-marker", marker.viewId);
+          g.appendChild(bubble);
+        } else if (e.kind === "line") {
+          const a = screen(e.x1, e.z1), b = screen(e.x2, e.z2);
+          const ln = document.createElementNS(SVGNS, "line");
+          ln.setAttribute("x1", String(a.x)); ln.setAttribute("y1", String(a.y));
+          ln.setAttribute("x2", String(b.x)); ln.setAttribute("y2", String(b.y));
+          ln.setAttribute("stroke", e.stroke.color);
+          ln.setAttribute("stroke-width", String(paperMmToWorld(0.35)));
+          ln.setAttribute("pointer-events", "none");
+          g.appendChild(ln);
+        } else if (e.kind === "text") {
+          const p = screen(e.x, e.z);
+          const lab = document.createElementNS(SVGNS, "text");
+          lab.setAttribute("x", String(p.x));
+          lab.setAttribute("y", String(p.y));
+          lab.setAttribute("fill", e.color);
+          lab.setAttribute("font-size", String(paperMmToWorld(2.5)));
+          lab.setAttribute("font-family", "Arial,system-ui,sans-serif");
+          lab.setAttribute("font-weight", "600");
+          lab.setAttribute("text-anchor", "middle");
+          lab.setAttribute("dominant-baseline", "central");
+          lab.setAttribute("pointer-events", "none");
+          lab.textContent = e.text;
+          g.appendChild(lab);
+        }
+      }
+    }
+    applyAnnoGraphics(g, elevationsMark, "Elevations");
   }
 
   // -- Revision clouds bound to this view, with delta tags --
@@ -4483,7 +7185,9 @@ function renderPlan(plan: PlanView) {
   {
     const SVGNS = "http://www.w3.org/2000/svg";
     const revisionById = new Map(listAllRevisions().map((r) => [r.id, r]));
+    const cloudsMark = annoMark(ag);
     for (const cloud of catVis("RevisionClouds") ? listCloudsVisibleInView(annoView) : []) {
+      if (pwHiddenIds.has(cloud.id)) continue;
       const pts = cloudPolygonToPolyline(cloud.points, paperMmToWorld(2.5));
       if (pts.length < 3) continue;
       const pl = document.createElementNS(SVGNS, "polyline");
@@ -4495,7 +7199,10 @@ function renderPlan(plan: PlanView) {
       pl.setAttribute("data-obs-revision-cloud", cloud.id);
       ag.appendChild(pl);
       const revision = revisionById.get(cloud.revisionId);
-      const tag = revisionDeltaTag(cloud.points, paperMmToWorld(7));
+      const tag = revisionDeltaTag(
+        cloud.points, paperMmToWorld(7),
+        cloud.deltaCorner ?? "ne", cloud.deltaOffset ?? null,
+      );
       if (revision && tag) {
         const tri = document.createElementNS(SVGNS, "polygon");
         tri.setAttribute("points", tag.triangle.map(([x, z]) => { const sp = screen(x, z); return `${sp.x},${sp.y}`; }).join(" "));
@@ -4503,7 +7210,7 @@ function renderPlan(plan: PlanView) {
         tri.setAttribute("stroke", "#ef4444");
         tri.setAttribute("stroke-width", String(paperMmToWorld(0.35)));
         tri.setAttribute("pointer-events", "none");
-        tri.setAttribute("data-obs-revision-delta", String(revision.sequence));
+        tri.setAttribute("data-obs-revision-delta", revisionShortLabel(revision));
         ag.appendChild(tri);
         const c = screen(tag.center[0], tag.center[1] - paperMmToWorld(0.6));
         const lab = document.createElementNS(SVGNS, "text");
@@ -4516,10 +7223,11 @@ function renderPlan(plan: PlanView) {
         lab.setAttribute("text-anchor", "middle");
         lab.setAttribute("dominant-baseline", "central");
         lab.setAttribute("pointer-events", "none");
-        lab.textContent = String(revision.sequence);
+        lab.textContent = revisionShortLabel(revision);
         ag.appendChild(lab);
       }
     }
+    applyAnnoGraphics(ag, cloudsMark, "RevisionClouds");
   }
 
   // -- Selected annotation: dashed blue box --
@@ -4636,8 +7344,10 @@ function renderPlan(plan: PlanView) {
         line.setAttribute("opacity", "0.8");
         ag.appendChild(line);
         const mid = screen((a.x+b2.x)/2 + nx*0.12, (a.z+b2.z)/2 + nz*0.12);
-        const prefix = planDimStyle === "arc" ? "ARC " : "";
-        ag.appendChild(makeSvgText(mid.x, mid.y, prefix + formatPlanDimension(len, ds), ds, dimScale));
+        const label = planDimStyle === "arc"
+          ? (planDimArcPts.length >= 2 ? "pick arc end" : "pick point on arc")
+          : formatPlanDimension(len, ds);
+        ag.appendChild(makeSvgText(mid.x, mid.y, label, ds, dimScale));
       }
     }
     // Angular: highlight first edge after first pick
@@ -4740,7 +7450,7 @@ function renderPlan(plan: PlanView) {
     `${plan.stats.authoredElements} ${domT("authored")} · ` +
     `${plan.stats.fragmentElements} ${domT("fragments")} · ` +
     `${plan.segments.length} ${domT("segments")} · ` +
-    `${domT("zoom")} ${(currentZoom * 100).toFixed(0)}%` +
+    `${domT("zoom")} ${(effectiveZoom() * 100).toFixed(0)}%` +
     (plan.truncated ? ` · ${domT("truncated")}` : "");
   const hint = document.createElement("span");
   hint.style.cssText = "margin-inline-start:auto;opacity:.55";
@@ -4824,12 +7534,13 @@ async function createAuthoredLinear(x1: number, z1: number, x2: number, z2: numb
         viewCrop: liveCrop.enabled
           ? { x: liveCrop.minX, y: liveCrop.minY, w: liveCrop.maxX - liveCrop.minX, h: liveCrop.maxY - liveCrop.minY }
           : null,
-        scopeBoxes: scopeBoxesForView(cropViewId),
+        scopeBoxes: scopeBoxesForWorkspace(),
       });
       // Plan regions cut at their own plane inside their outline. The workspace
       // and the sheet must agree, so this reads the same store the canonical
-      // scene generator reads.
-      const wsViewId = `plan:${selected.name}`;
+      // scene generator reads — by annotation source id, so a dependent
+      // cuts where its primary's regions cut.
+      const wsViewId = annoSourceViewId();
       const regionCut = planRegionCutPlaneAt(wsViewId, selected.elevation + cutHeight) ?? undefined;
       const regionTop = planRegionHighestCut(wsViewId);
       let plan = await generatePlanView({
@@ -4843,10 +7554,14 @@ async function createAuthoredLinear(x1: number, z1: number, x2: number, z2: numb
         viewRangeBottom: planViewRangeBottom,
         viewDepth: planViewRangeDepth,
         includeOverhead: true,
-        includeBelow: true,
+        includeBelow: getView(annoViewId())?.kind !== "rcp",
         cutPlaneAt: regionCut,
+        viewId: wsViewId,
         maxSegments: 250_000,
         crop: effectiveCrop,
+        // Same VG gating/restyle as the main regenerate path — a soft
+        // refresh must not resurrect a category the view hides.
+        visibility: planVgVisibility(annoViewId()),
       });
       plan = withPlanExtras(plan, selected.elevation, effectiveCrop);
       currentPlan = plan;
@@ -4906,8 +7621,8 @@ function computeOverlayViewBox(): string {
   const vbH = (b.maxZ - b.minZ) + 2 * pad;
   const cx = vbMinX + vbW / 2;
   const cy = vbMinY + vbH / 2;
-  const zw = vbW / currentZoom;
-  const zh = vbH / currentZoom;
+  const zw = vbW / effectiveZoom();
+  const zh = vbH / effectiveZoom();
   const fmx = cx - zw / 2 + panX;
   const fmy = cy - zh / 2 + panY;
   return fmx + " " + fmy + " " + zw + " " + zh;
@@ -5004,7 +7719,7 @@ function renderPlanSnapMarker(): void {
   const b = currentPlan.bounds;
   const pad = 3;
   const vbW = Math.max(0.1, (b.maxX - b.minX) + 2 * pad);
-  const zoomedW = vbW / currentZoom;
+  const zoomedW = vbW / effectiveZoom();
   const worldPerPx = zoomedW / rect.width;
   const size = worldPerPx * 24;
 
@@ -5045,7 +7760,7 @@ function updateSnapOverlayLegacy(): void {
   if (!currentPlan) return;
   ensurePlanCursorOverlay();
   if (!__planCursorSvg) return;
-  const zoomedW = (currentPlan.bounds.maxX - currentPlan.bounds.minX + 6) / currentZoom;
+  const zoomedW = (currentPlan.bounds.maxX - currentPlan.bounds.minX + 6) / effectiveZoom();
 
   __planCursorSvg.setAttribute("viewBox", computeOverlayViewBox());
   while (__planCursorSvg.firstChild) __planCursorSvg.removeChild(__planCursorSvg.firstChild);
@@ -5570,6 +8285,27 @@ canvasWrap.addEventListener("mousedown", async (e) => {
   // G14: a click abandons any half-typed override key sequence.
   clearPlanOverrideKeyBuffer();
 
+  // Add-leader pick (Batch 5 Wave 2): Properties armed it; this click
+  // is the leader target for the selected note, nothing else.
+  if (planNoteLeaderFor) {
+    const w = clientToWorld(e.clientX, e.clientY);
+    const note = planNoteLeaderFor;
+    planNoteLeaderFor = null;
+    if (w && planNotes.includes(note)) {
+      const beforeAnno = annoSnapshot();
+      note.leaderTarget = [w.x, w.z];
+      recordAnno("Add note leader", beforeAnno);
+      if (currentPlan) renderPlan(currentPlan);
+      renderPlanProperties();
+      footerStatus("Leader added - arrow ends at the picked point (Ctrl+Z undo)");
+    } else {
+      footerStatus("Leader not added - the note is gone");
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
+
   // Ribbon annotation tools (Annotate ▸ Section Line) drive the
   // modules/views/tools state machine. That machine used to receive clicks
   // only from the Views panel's own preview SVG, so the ribbon's advertised
@@ -5590,20 +8326,24 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         const sn = findPlanSnap(w.x, w.z);
         if (sn) w = { x: sn.x, z: sn.z };
       }
-      const result = await toolState.click(w.x, w.z, "", planViewScale, tol, "plan");
+      const result = await toolState.click(w.x, w.z, annoSourceViewId(), planViewScale, tol, "plan", { sectionMarkerOwner: "caller" });
       if (result.newSectionViewId) {
         toolState.setTool("select");
-        // The marker is drawn where annotations live: the Views-panel plan and
-        // the sheets/PDF built from it (the main canvas renders model geometry
-        // only). Say that instead of implying the main canvas shows it.
+        // One marker record only: this panel owns it (sectionMarkerOwner:
+        // "caller" stopped tools.ts writing a second, canonical callout for
+        // the same cut, which drew the marker twice on sheets). The sheet /
+        // Views panel project this record through the annotation layer.
         if (result.sectionMarker) {
           const before = annoSnapshot();
           planCallouts.push({
-            viewId: annoViewId(),
+            viewId: result.sectionMarker.viewId,
             start: result.sectionMarker.start,
             end: result.sectionMarker.end,
             label: result.sectionMarker.label,
             direction: result.sectionMarker.direction,
+            // Link the marker to its section view: flip sync and
+            // double-click navigation resolve through it.
+            linkedViewId: result.newSectionViewId,
           });
           recordAnno(`Section ${result.sectionMarker.label}`, before);
         }
@@ -5612,6 +8352,20 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         // instead of on the next unrelated re-render.
         try { if (currentPlan) renderPlan(currentPlan); } catch { /* repaint is best-effort */ }
         try { window.dispatchEvent(new CustomEvent("obs-toast", { detail: { message: "Section created — its marker is drawn in the Views-panel plan; open the view from the Views panel", kind: "success" } })); } catch { /* */ }
+      } else if (result.newElevationViewId) {
+        toolState.setTool("select");
+        // The marker is derived from the new ViewDef; repaint so it
+        // appears on this plan now, and say how to open the view.
+        try { if (currentPlan) renderPlan(currentPlan); } catch { /* repaint is best-effort */ }
+        footerStatus(result.feedback ?? "Elevation created · double-click its marker to open it");
+        try { window.dispatchEvent(new CustomEvent("obs-toast", { detail: { message: result.feedback ?? "Elevation created", kind: "success" } })); } catch { /* */ }
+      } else if (result.newDetailViewId) {
+        toolState.setTool("select");
+        // Canonical callout already written by the tool; repaint so it
+        // appears now, and say where the detail view lives.
+        try { if (currentPlan) renderPlan(currentPlan); } catch { /* repaint is best-effort */ }
+        footerStatus(result.feedback ?? "Detail view created · open it from the Views panel");
+        try { window.dispatchEvent(new CustomEvent("obs-toast", { detail: { message: result.feedback ?? "Detail view created", kind: "success" } })); } catch { /* */ }
       } else if (result.modelChanged) {
         // R5: a modify commit changed the model — re-render the plan from
         // it (the history mutation also notifies the live sync, this is
@@ -5629,7 +8383,7 @@ canvasWrap.addEventListener("mousedown", async (e) => {
   }
 
   // Modeling / annotation tools only (select / navigate / move handled below)
-  if (planMode === "linear" || planMode === "point" || planMode === "dim" || planMode === "tag" || planMode === "text" || planMode === "region" || planMode === "room") {
+  if (planMode === "linear" || planMode === "point" || planMode === "dim" || planMode === "tag" || planMode === "text" || planMode === "region" || planMode === "room" || planMode === "refplane") {
     let w = clientToWorld(e.clientX, e.clientY);
     if (!w) return;
     // G14: with an override armed, only that snap kind is considered
@@ -5689,6 +8443,38 @@ canvasWrap.addEventListener("mousedown", async (e) => {
       return;
     }
 
+    // -- Reference plane: two clicks define the vertical plane through
+    // the line (Batch 8 Wave 3, audit 75). The plane is vertical, its
+    // extent is half the picked length, and it draws immediately as
+    // datum; rename/offset/delete live in View Tools ▸ Reference Planes.
+    if (planMode === "refplane") {
+      if (!planDrawStart) {
+        planDrawStart = w;
+        footerStatus("Reference plane: click the second point (Esc cancels)");
+        return;
+      }
+      const a = planDrawStart;
+      planDrawStart = null;
+      const dx = w.x - a.x, dz = w.z - a.z;
+      const len = Math.hypot(dx, dz);
+      if (len < 0.01) {
+        footerStatus("Reference plane: the two points coincide — nothing was created. Click two distinct points.");
+        return;
+      }
+      const levels = listAvailableLevels();
+      const selected = levels[Number(levelSelect.value) || 0] ?? levels[0];
+      const count = refPlanesStore.listPlanes().filter((pl) => !pl.pinned).length;
+      const plane = refPlanesStore.createPlane({
+        name: `Reference Plane ${count + 1}`,
+        origin: { x: (a.x + w.x) / 2, y: selected?.elevation ?? 0, z: (a.z + w.z) / 2 },
+        normal: { x: -dz / len, y: 0, z: dx / len },
+        extent: Math.max(0.5, len / 2),
+      });
+      footerStatus(`Reference plane "${plane.name}" created — rename or offset it in View Tools ▸ Reference Planes. Click two points for another, Esc to finish.`);
+      void regenerate();
+      return;
+    }
+
     if (planMode === "linear") {
       // BIM continuous path: each click adds a segment
       if (planChain.length === 0) {
@@ -5712,25 +8498,39 @@ canvasWrap.addEventListener("mousedown", async (e) => {
     if (planMode === "dim") {
       if (planDimStyle === "auto") { handleAutoDimClick(w); return; }
       // -- Spot Elevation / Coordinate: single click (BIM Spot tools) --
+      // Live-bound (Batch 5 Wave 2): a pick on an element binds to
+      // that element (position + elevation follow it); a free pick
+      // binds to the current level (+ cut offset), so a level change
+      // moves the elevation. The label is recomputed at render —
+      // survey N/E/EL when georeferenced, model labelled (model)
+      // when not — and placement is an undo step like every other
+      // dimension (it previously was not).
       if (planDimStyle === "elevation" || planDimStyle === "coordinate") {
-        const pt = findNearestPointElement(w) ?? { x: w.x, z: w.z, elev: (() => {
-          try {
-            const levels = listAvailableLevels();
-            const selected = levels[Number(levelSelect.value) || 0] ?? levels[0];
-            return selected.elevation + planElevOffset;
-          } catch { return 0; }
-        })() };
-        const label = planDimStyle === "elevation"
-          ? `EL ${formatPlanDimension(pt.elev, getDimensionStyle())}`
-          : `X ${formatPlanDimension(pt.x, getDimensionStyle())}  Z ${formatPlanDimension(pt.z, getDimensionStyle())}`;
-        planDims.push({
-          viewId: annoViewId(),
+        const picked = findNearestPointElement(w);
+        const levels = listAvailableLevels();
+        const selected = levels[Number(levelSelect.value) || 0] ?? levels[0];
+        const pt = picked ?? {
+          x: w.x, z: w.z,
+          elev: (selected?.elevation ?? 0) + planElevOffset,
+          elementId: undefined as string | undefined,
+        };
+        const binding = picked?.elementId
+          ? { spotElementId: picked.elementId }
+          : { spotLevelId: selected?.id, spotLevelOffset: planElevOffset };
+        const beforeSnap = dimSnapshot();
+        const record: PlanDimension = {
+          viewId: annoSourceViewId(),
+          typeId: activeDimensionStyleId,
           x1: pt.x, z1: pt.z, x2: pt.x, z2: pt.z,
-          style: planDimStyle, offsetMm: DIM_OFFSET_MM,
-          label, value: planDimStyle === "elevation" ? pt.elev : undefined,
-        });
+          style: planDimStyle, offsetMm: getDimensionStyle().offsetMm,
+          value: pt.elev,
+          ...binding,
+        };
+        planDims.push(record);
+        recordDims(planDimStyle === "elevation" ? "Place spot elevation" : "Place spot coordinate", beforeSnap);
         if (currentPlan) renderPlan(currentPlan);
-        footerStatus(`${planDimStyle === "elevation" ? "Spot Elevation" : "Spot Coordinate"}: ${label} · click next · Esc = Select`);
+        const label = dimMeasuredText(record);
+        footerStatus(`${planDimStyle === "elevation" ? "Spot Elevation" : "Spot Coordinate"}: ${label} · ${picked?.elementId ? "bound to element" : `bound to ${selected?.name ?? "level"}`} · click next · Esc = Select`);
         return;
       }
 
@@ -5750,14 +8550,17 @@ canvasWrap.addEventListener("mousedown", async (e) => {
           const s2 = { x1: seg.x1, z1: seg.z1, x2: seg.x2, z2: seg.z2 };
           const { deg, vx, vz } = segmentAngleDeg(planDimSeg1, s2);
           planDims.push({
-            viewId: annoViewId(),
+            viewId: annoSourceViewId(),
+            typeId: activeDimensionStyleId,
             x1: planDimSeg1.x1, z1: planDimSeg1.z1,
             x2: s2.x1, z2: s2.z1,
-            style: "angular", offsetMm: DIM_OFFSET_MM,
+            style: "angular", offsetMm: getDimensionStyle().offsetMm,
             value: deg, vx, vz,
             label: `${deg.toFixed(1)}°`,
             segRef1: planDimSeg1ElementId ? { elementId: planDimSeg1ElementId } : undefined,
             segRef2: seg.elementId ? { elementId: seg.elementId } : undefined,
+            seg1: [planDimSeg1.x1, planDimSeg1.z1, planDimSeg1.x2, planDimSeg1.z2],
+            seg2: [s2.x1, s2.z1, s2.x2, s2.z2],
           });
           planDimSeg1 = null;
           planDimSeg1ElementId = undefined;
@@ -5782,10 +8585,14 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         }
         const label = slopeLabel(slope.percent);
         { const beforeSnap = dimSnapshot(); planDims.push({
-          viewId: annoViewId(),
+          viewId: annoSourceViewId(),
+          typeId: activeDimensionStyleId,
           x1: slope.x1, z1: slope.z1, x2: slope.x2, z2: slope.z2,
-          style: "slope", offsetMm: DIM_OFFSET_MM,
+          style: "slope", offsetMm: getDimensionStyle().offsetMm,
           value: slope.percent, label,
+          // Live-bound (Batch 5 Wave 2): the label recomputes from
+          // this element; flattening the run reads 0.00%.
+          slopeElementId: hit.element ? String(hit.element.id) : undefined,
         }); recordDims("Place slope dimension", beforeSnap); }
         if (currentPlan) renderPlan(currentPlan);
         footerStatus(`Slope ${label} · click next sloped run · Esc = Select`);
@@ -5837,9 +8644,11 @@ canvasWrap.addEventListener("mousedown", async (e) => {
             if (edgeRef && !resolvePlanDimensionRef(edgeRef)) edgeRef = null;
           }
           planDims.push({
+            viewId: annoSourceViewId(),
+            typeId: activeDimensionStyleId,
             x1: planDrawStart.x, z1: planDrawStart.z,
             x2: w.x, z2: w.z,
-            style: planDimStyle, offsetMm: DIM_OFFSET_MM,
+            style: planDimStyle, offsetMm: getDimensionStyle().offsetMm,
             ref1: planDimStartRef ?? undefined,
             ref2: edgeRef ?? undefined,
             value: val, label,
@@ -5852,7 +8661,9 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         return;
       }
 
-      // -- Arc length: two points along a segment (approx chord length) --
+      // -- Arc length: three picks (start, point on arc, end). The
+      // circle through them gives the centre, so the label is the
+      // true arc length (radius x swept angle), never the chord.
       if (planDimStyle === "arc") {
         const hit = findDimensionBoundary(w) ?? (findNearestSegment(w) ? {
           point: w,
@@ -5865,27 +8676,75 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         }
         const pt = "point" in hit ? hit.point : w;
         const ref = "ref" in hit ? hit.ref : { kind: "static-boundary" as const, x: pt.x, z: pt.z };
-        if (!planDrawStart || !planDimStartRef) {
+        planDimArcPts.push({ x: pt.x, z: pt.z, ref: ref as PlanDimensionRef });
+        if (planDimArcPts.length === 1) {
           planDrawStart = pt;
-          planDimStartRef = ref as PlanDimensionRef;
-          footerStatus("Arc length: pick second point on the arc");
-        } else {
-          const len = Math.hypot(pt.x - planDrawStart.x, pt.z - planDrawStart.z);
-          if (len < 0.001) {
-            footerStatus("Arc length is zero · pick a different point");
-            return;
-          }
-          planDims.push({
-            x1: planDrawStart.x, z1: planDrawStart.z, x2: pt.x, z2: pt.z,
-            style: "arc", offsetMm: DIM_OFFSET_MM,
-            ref1: planDimStartRef, ref2: ref as PlanDimensionRef,
-            value: len, label: `ARC ${formatPlanDimension(len, getDimensionStyle())}`,
-          });
-          planDrawStart = null;
-          planDimStartRef = null;
-          if (currentPlan) renderPlan(currentPlan);
-          footerStatus(`Arc ${formatPlanDimension(len, getDimensionStyle())} · click next · Esc = Select`);
+          footerStatus("Arc length: pick a point ON the arc (between start and end)");
+          return;
         }
+        if (planDimArcPts.length === 2) {
+          footerStatus("Arc length: pick the end point of the arc");
+          return;
+        }
+        const [a, onArc, b] = planDimArcPts;
+        planDimArcPts = [];
+        planDrawStart = null;
+        planDimStartRef = null;
+        const circle = circleThroughPoints(a, onArc, b);
+        if (!circle) {
+          footerStatus("Arc length: those three points are in a line - no arc through them, pick again");
+          if (currentPlan) renderPlan(currentPlan);
+          return;
+        }
+        const centre = { x: circle.cx, z: circle.cz };
+        const major = arcIsMajor(centre, a, onArc, b);
+        const len = arcLengthMetres(centre, a, b, major) ?? 0;
+        if (!(len > 0.001)) {
+          footerStatus("Arc length is zero - pick different points");
+          return;
+        }
+        { const beforeSnap = dimSnapshot(); planDims.push({
+          viewId: annoSourceViewId(),
+          typeId: activeDimensionStyleId,
+          x1: a.x, z1: a.z, x2: b.x, z2: b.z,
+          style: "arc", offsetMm: getDimensionStyle().offsetMm,
+          ref1: a.ref, ref2: b.ref,
+          vx: centre.x, vz: centre.z, arcMajor: major,
+          value: len, label: `ARC ${formatPlanDimension(len, getDimensionStyle())}`,
+        }); recordDims("Place arc dimension", beforeSnap); }
+        if (currentPlan) renderPlan(currentPlan);
+        footerStatus(`Arc ${formatPlanDimension(len, getDimensionStyle())} - click next start point, Esc = Select`);
+        return;
+      }
+
+      // -- Ordinate: pick the origin once, then each target places
+      // one ordinate dimension labelled X/Z from the origin. The axis
+      // follows the dominant direction origin->target and can be
+      // changed in the dimension's properties.
+      if (planDimStyle === "ordinate") {
+        const hit = findDimensionBoundary(w);
+        const pt = hit ? hit.point : w;
+        const ref = hit ? hit.ref as PlanDimensionRef : undefined;
+        if (!planDimOrdinateOrigin) {
+          planDimOrdinateOrigin = { x: pt.x, z: pt.z, ref };
+          planDrawStart = pt;
+          footerStatus("Ordinate: origin set - pick each target boundary (Esc = Select)");
+          return;
+        }
+        const origin = planDimOrdinateOrigin;
+        const axis: "x" | "z" = Math.abs(pt.x - origin.x) >= Math.abs(pt.z - origin.z) ? "x" : "z";
+        const beforeSnap = dimSnapshot();
+        planDims.push({
+          viewId: annoSourceViewId(),
+          typeId: activeDimensionStyleId,
+          x1: origin.x, z1: origin.z, x2: pt.x, z2: pt.z,
+          style: "ordinate", ordinateAxis: axis,
+          offsetMm: getDimensionStyle().offsetMm,
+          ref1: origin.ref, ref2: ref,
+        });
+        recordDims("Place ordinate dimension", beforeSnap);
+        if (currentPlan) renderPlan(currentPlan);
+        footerStatus(`Ordinate ${ordinateLabel(origin, pt, axis, getDimensionType(activeDimensionStyleId), projectDimUnit())} - pick next target, Esc = Select`);
         return;
       }
 
@@ -5927,6 +8786,8 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         const offset_m = (w.x - pr.x1) * nnx + (w.z - pr.z1) * nnz;
         const offsetMm = Math.max(-3000, Math.min(3000, (offset_m / planViewScale) * 1000));
         const dim: PlanDimension = {
+          viewId: annoSourceViewId(),
+          typeId: activeDimensionStyleId,
           x1: pr.x1, z1: pr.z1, x2: pr.x2, z2: pr.z2,
           style: pr.kind,
           offsetMm,
@@ -6009,8 +8870,9 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         const list = mode === "room" ? store?.listRooms?.() ?? [] : store?.listAreas?.() ?? [];
         const hit = mode === "room" ? roomAtPoint(list, w.x, w.z) : areaAtPoint(list, w.x, w.z);
         if (hit) {
-          const label = mode === "room" ? roomTagLabel(hit as any) : areaTagLabel(hit as any);
-          { const beforeAnno = annoSnapshot(); planTags.push({ x: w.x, z: w.z, text: label, elementId: hit.id, leader: true, mode }); recordAnno("Place tag", beforeAnno); }
+          const type = tagTypeForPlacement(mode, activeTagTypeId);
+          const label = tagTypeLabel(type, hit as any, { levels: listAvailableLevels(), viewId: annoSourceViewId() });
+          { const beforeAnno = annoSnapshot(); planTags.push({ viewId: annoSourceViewId(), x: w.x, z: w.z, text: label, elementId: hit.id, leader: planTagLeader ?? type.leader, mode, typeId: type.id }); recordAnno("Place tag", beforeAnno); }
           if (currentPlan) renderPlan(currentPlan);
           footerStatus(`${mode === "room" ? "Room" : "Area"} tag: ${label}`);
         } else {
@@ -6024,16 +8886,23 @@ canvasWrap.addEventListener("mousedown", async (e) => {
       }
       const hit = nearestAuthoredAt(w);
       if (hit.element) {
-        const label = tagModeLabel(mode, hit.element);
-        { const beforeAnno = annoSnapshot(); planTags.push({ x:w.x, z:w.z, text:label, elementId:hit.element.id, leader:true, mode }); recordAnno("Place tag", beforeAnno); }
+        // Typed placement (Batch 5 Wave 3): category mode tags with
+        // the element category's type (or the chosen type); material
+        // / multi modes with their family type. The label reads the
+        // type's parameter live from here on.
+        const type = mode === "category"
+          ? tagTypeForPlacement(hit.element.type ?? "generic", activeTagTypeId)
+          : tagTypeForPlacement(mode, activeTagTypeId);
+        const label = tagTypeLabel(type, hit.element, { levels: listAvailableLevels(), viewId: annoSourceViewId() });
+        { const beforeAnno = annoSnapshot(); planTags.push({ viewId: annoSourceViewId(), x:w.x, z:w.z, text:label, elementId:hit.element.id, leader: planTagLeader ?? type.leader, mode, typeId: type.id }); recordAnno("Place tag", beforeAnno); }
         if (currentPlan) renderPlan(currentPlan);
         setPlanSelectedElement(hit.element);
         footerStatus(`${TAG_MODE_DEFS[mode]?.label ?? "Tag"}: ${label}`);
       } else if (mode === "category") {
-        const tx = w.x, tz = w.z;
+        const tx = w.x, tz = w.z, tagViewId = annoSourceViewId();
         void promptLine("Tag", "Tag text", "TAG").then((label) => {
           if (label != null && label.trim()) {
-            { const beforeAnno = annoSnapshot(); planTags.push({ x:tx, z:tz, text:label.trim(), mode:"custom" }); recordAnno("Place tag", beforeAnno); }
+            { const beforeAnno = annoSnapshot(); planTags.push({ viewId: tagViewId, x:tx, z:tz, text:label.trim(), mode:"custom", typeId: tagTypeForPlacement("generic", activeTagTypeId).id }); recordAnno("Place tag", beforeAnno); }
             if (currentPlan) renderPlan(currentPlan);
             footerStatus(`Tag: ${label.trim()}`);
           }
@@ -6045,12 +8914,31 @@ canvasWrap.addEventListener("mousedown", async (e) => {
     }
 
     if (planMode === "text") {
-      const nx = w.x, nz = w.z;
+      // Leader placement (Batch 5 Wave 2): with Leader on, the first
+      // click is the point being annotated and the second is where
+      // the text goes — the leader arrow ends at the first point.
+      if (planTextLeader && !planTextLeaderTarget) {
+        planTextLeaderTarget = { x: w.x, z: w.z };
+        footerStatus("Text leader: target set - click where the text goes (Esc cancels)");
+        return;
+      }
+      const nx = w.x, nz = w.z, noteViewId = annoSourceViewId();
+      const leaderTarget = planTextLeaderTarget
+        ? [planTextLeaderTarget.x, planTextLeaderTarget.z] as [number, number]
+        : undefined;
+      planTextLeaderTarget = null;
       void promptLine("Text note", "Text note (use \\n for a new line)", "Note").then((note) => {
         if (note != null && note.trim()) {
-          { const beforeAnno = annoSnapshot(); planNotes.push({ viewId: annoViewId(), x: nx, z: nz, text: note.trim().replace(/\\n/g, "\n") }); recordAnno("Place note", beforeAnno); }
+          { const beforeAnno = annoSnapshot(); planNotes.push({
+            viewId: noteViewId, x: nx, z: nz,
+            text: note.trim().replace(/\\n/g, "\n"),
+            typeId: activeTextTypeId,
+            ...(leaderTarget ? { leaderTarget } : {}),
+          }); recordAnno("Place note", beforeAnno); }
           if (currentPlan) renderPlan(currentPlan);
-          footerStatus(`Text placed`);
+          footerStatus(leaderTarget
+            ? `Text placed with leader (${getTextType(activeTextTypeId).name})`
+            : `Text placed (${getTextType(activeTextTypeId).name})`);
         }
       });
       return;
@@ -6257,18 +9145,69 @@ canvasWrap.addEventListener("mousedown", async (e) => {
     } catch { /* */ }
     const hit = clientToWorld(e.clientX, e.clientY);
     // Dimensions are selectable / draggable like BIM authoring convention: click a dimension line or its text.
+    if (planMode === "select" && hit && e.button === 0 && planDimAddRefFor) {
+      // Add-reference pick for a selected chain: insert the clicked
+      // boundary in drawing order, or say why not.
+      const chain = planDimAddRefFor;
+      planDimAddRefFor = null;
+      const boundary = findDimensionBoundary(hit);
+      if (!boundary) {
+        footerStatus("Add reference: pick a visible model boundary - nothing added");
+      } else if (chain.refs) {
+        const proj = chainProjectedPoints(chain);
+        const lo = proj[0], hi = proj[proj.length - 1];
+        const dx = (hi?.x ?? 1) - (lo?.x ?? 0), dz = (hi?.z ?? 0) - (lo?.z ?? 0);
+        const L = Math.hypot(dx, dz) || 1;
+        const beforeSnap = dimSnapshot();
+        const err = insertChainReference(
+          chain.refs,
+          { x: boundary.point.x, z: boundary.point.z, ref: boundary.ref as PlanDimensionRef },
+          { x: dx / L, z: dz / L },
+          !!chain.locked,
+        );
+        if (err) {
+          footerStatus(err);
+        } else {
+          recordDims("Add chain reference", beforeSnap);
+          planDimSel = chain;
+          footerStatus(`Reference added - chain now has ${chain.refs.length} references`);
+        }
+      }
+      if (currentPlan) renderPlan(currentPlan);
+      renderPlanProperties();
+      e.preventDefault();
+      return;
+    }
     if (planMode === "select" && hit && e.button === 0) {
       const dh = hitDimension(hit.x, hit.z);
       if (dh) {
         setPlanSelectedElement(null);
         planDimSel = dh;
-        planDimDrag = { members: dimMembers(dh), before: dimSnapshot(), moved: false, sx: e.clientX, sy: e.clientY };
-        footerStatus(`${domT("Dimension selected")}${dh.chainId ? " " + domT("(chain - drag moves it, E toggles EQ)") : ""} ${domT("- Delete removes, double-click edits text, Esc deselects")}`);
+        // Dragging the text moves the text; dragging the line moves
+        // the dimension line (whole chain). Curve/spot kinds have no
+        // movable line, so their drag moves the text.
+        const ends0 = dimEndsFor(dh);
+        const textPos = ends0
+          ? { x: (ends0.a.x + ends0.b.x) / 2 + (dh.textOffset?.dx ?? 0), z: (ends0.a.z + ends0.b.z) / 2 + (dh.textOffset?.dz ?? 0) }
+          : null;
+        const nearText = !!textPos &&
+          Math.hypot(hit.x - textPos.x, hit.z - textPos.z) <= worldPerPixel() * 10;
+        const lineMovable = dh.style === "aligned" || dh.style === "linear" || dh.style === "chain";
+        planDimDrag = {
+          members: dimMembers(dh), before: dimSnapshot(), moved: false,
+          sx: e.clientX, sy: e.clientY,
+          mode: nearText || !lineMovable ? "text" : "line",
+          startWorld: { x: hit.x, z: hit.z },
+          startTextOffset: { dx: dh.textOffset?.dx ?? 0, dz: dh.textOffset?.dz ?? 0 },
+        };
+        footerStatus(`${domT("Dimension selected")}${dh.style === "chain" || dh.chainId ? " " + domT("(chain - drag moves it, E toggles EQ)") : ""} ${domT("- properties panel edits type/text/lock, drag text to move it, Delete removes, Esc deselects")}`);
+        renderPlanProperties();
         requestPlanRender();
         e.preventDefault();
         return;
       } else if (planDimSel) {
         planDimSel = null;
+        renderPlanProperties();
         requestPlanRender();
       }
       const ah = hitAnnotation(hit.x, hit.z);
@@ -6278,11 +9217,41 @@ canvasWrap.addEventListener("mousedown", async (e) => {
         planAnnoSel = ah;
         planAnnoDrag = { sel: ah, dx: ah.obj.x - hit.x, dz: ah.obj.z - hit.z, before: annoSnapshot(), moved: false, sx: e.clientX, sy: e.clientY };
         footerStatus(`${ah.kind === "tag" ? domT("Tag") : domT("Note")} ${domT("selected - drag to move, double-click to edit, Delete removes")}`);
+        // Properties panel follows the annotation selection (the
+        // setPlanSelectedElement(null) above rendered before
+        // planAnnoSel was set, so it showed the view properties).
+        renderPlanProperties();
         requestPlanRender();
         e.preventDefault();
         return;
       } else if (planAnnoSel) {
         planAnnoSel = null;
+        renderPlanProperties();
+        requestPlanRender();
+      }
+      // Canonical detail items (Batch 5 Wave 4): repeating detail,
+      // break line, north arrow, view reference, component.
+      const di = hitDetailItemHere(hit.x, hit.z);
+      if (di) {
+        setPlanSelectedElement(null);
+        planDimSel = null;
+        planAnnoSel = null;
+        planDetailItemSel = di.id;
+        planDetailDrag = {
+          id: di.id, viewId: annoSourceViewId(),
+          before: detailItemsSnapshot(annoSourceViewId()),
+          original: JSON.parse(JSON.stringify(di)),
+          startX: hit.x, startZ: hit.z,
+          moved: false, sx: e.clientX, sy: e.clientY,
+        };
+        footerStatus(`${di.kind === "view-reference" ? "View reference" : di.kind === "north-arrow" ? "North arrow" : di.kind === "repeating" ? "Repeating detail" : di.kind === "break-line" ? "Break line" : "Detail item"} selected - drag to move, properties panel edits it, Delete removes`);
+        renderPlanProperties();
+        requestPlanRender();
+        e.preventDefault();
+        return;
+      } else if (planDetailItemSel) {
+        planDetailItemSel = null;
+        renderPlanProperties();
         requestPlanRender();
       }
     }
@@ -6332,17 +9301,34 @@ canvasWrap.addEventListener("mousedown", async (e) => {
   }
 });
 
-// Dimension drag (move the dimension line / whole chain) and text edit.
+// Dimension drag: line mode moves the dimension line / whole chain;
+// text mode moves the label (textOffset). A locked dimension refuses
+// line moves with a clear message; its text may still move.
 window.addEventListener("mousemove", (e) => {
   const dr = planDimDrag;
   if (!dr || !currentPlan) return;
   if (!dr.moved && Math.hypot(e.clientX - dr.sx, e.clientY - dr.sy) < 4) return;
   const w = clientToWorld(e.clientX, e.clientY);
   if (!w) return;
+  if (dr.mode === "line" && dr.members.some((m) => m.locked)) {
+    if (!dr.moved) footerStatus("This dimension is locked - unlock it in Properties before moving it.");
+    dr.moved = true; // consume the gesture, move nothing
+    return;
+  }
   dr.moved = true;
-  for (const m of dr.members) {
-    const { p1, p2 } = resolvedDimPoints(m);
-    moveDimLineTo(m, p1, p2, w, planViewScale);
+  if (dr.mode === "text") {
+    const d = dr.members[0];
+    if (d && dr.startWorld && dr.startTextOffset) {
+      d.textOffset = {
+        dx: dr.startTextOffset.dx + (w.x - dr.startWorld.x),
+        dz: dr.startTextOffset.dz + (w.z - dr.startWorld.z),
+      };
+    }
+  } else {
+    for (const m of dr.members) {
+      const { p1, p2 } = resolvedDimPoints(m);
+      moveDimLineTo(m, p1, p2, w, planViewScale);
+    }
   }
   schedulePlanRender();
 });
@@ -6362,11 +9348,38 @@ window.addEventListener("mouseup", () => {
   planAnnoDrag = null;
   if (dr.moved) { recordAnno(dr.sel.kind === "tag" ? "Move tag" : "Move note", dr.before); footerStatus("Moved - Ctrl+Z undo"); }
 });
+window.addEventListener("mousemove", (e) => {
+  const dr = planDetailDrag;
+  if (!dr || !currentPlan) return;
+  if (!dr.moved && Math.hypot(e.clientX - dr.sx, e.clientY - dr.sy) < 4) return;
+  const w = clientToWorld(e.clientX, e.clientY);
+  if (!w) return;
+  dr.moved = true;
+  updateDetailItem(dr.viewId, dr.id,
+    JSON.parse(JSON.stringify(dr.original)) as Partial<DetailItem>);
+  moveDetailItem(dr.viewId, dr.id, w.x - dr.startX, w.z - dr.startZ);
+  schedulePlanRender();
+});
+window.addEventListener("mouseup", () => {
+  const dr = planDetailDrag;
+  if (!dr) return;
+  planDetailDrag = null;
+  if (dr.moved) {
+    recordDetailItems("Move detail item", dr.viewId, dr.before);
+    footerStatus("Moved - Ctrl+Z undo");
+  }
+});
 window.addEventListener("mouseup", () => {
   const dr = planDimDrag;
   if (!dr) return;
   planDimDrag = null;
-  if (dr.moved) { recordDims("Move dimension", dr.before); footerStatus("Dimension moved - Ctrl+Z undo"); }
+  if (dr.moved) {
+    recordDims(dr.mode === "text" ? "Move dimension text" : "Move dimension", dr.before);
+    if (!(dr.mode === "line" && dr.members.some((m) => m.locked))) {
+      footerStatus(dr.mode === "text" ? "Dimension text moved - Ctrl+Z undo" : "Dimension moved - Ctrl+Z undo");
+    }
+    renderPlanProperties();
+  }
 });
 /**
  * G5: run `modify.typeProperties` from the plan view. bim-experience owns
@@ -6394,27 +9407,55 @@ canvasWrap.addEventListener("dblclick", async (e) => {
       an.obj.text = v.trim().replace(/\\n/g, "\n");
     } else {
       const t = an.obj;
-      const v = await promptLine("Edit tag", t.elementId && t.mode === "category" ? "Tag text (sets the element's Mark)" : "Tag text", liveTagText(t));
+      // A Mark-reading tag edits the element's Mark (the label then
+      // follows live); a room/area tag edits the room/area name; any
+      // other typed tag would silently stop reading its parameter,
+      // so converting it to free text is stated in the prompt.
+      const labelParam = t.typeId ? getTagType(t.typeId).labelParam : null;
+      const editsMark = !!t.elementId && (labelParam === "mark"
+        || (!t.typeId && t.mode === "category"));
+      const isRoomArea = t.mode === "room" || t.mode === "area";
+      const prompt = editsMark
+        ? "Tag text (sets the element's Mark)"
+        : isRoomArea
+          ? `${t.mode === "room" ? "Room" : "Area"} name`
+          : t.elementId && t.mode !== "custom"
+            ? "Tag text (becomes a free-text tag, no longer reads the element)"
+            : "Tag text";
+      const store: any = (ctx.features as any).rooms;
+      const roomRec = isRoomArea && t.elementId
+        ? (t.mode === "room" ? store?.listRooms?.() : store?.listAreas?.())
+            ?.find((x: any) => String(x.id) === String(t.elementId))
+        : null;
+      const v = await promptLine("Edit tag", prompt,
+        isRoomArea && roomRec ? String(roomRec.name ?? "") : liveTagText(t));
       if (v == null || !v.trim()) return;
       const el = t.elementId ? authoredEls().find((x) => String(x?.id) === String(t.elementId)) : null;
-      if (el && t.mode === "category") {
+      if (el && editsMark) {
         el.properties = { ...(el.properties ?? {}), Mark: v.trim() };
         try { import("./authoring").then((m: any) => m.markAuthoringDirty?.()); } catch { /* */ }
+        t.text = liveTagText(t);
+      } else if (roomRec) {
+        if (t.mode === "room") store.updateRoom?.(roomRec.id, { name: v.trim() });
+        else store.updateArea?.(roomRec.id, { name: v.trim() });
+        t.text = liveTagText(t);
       } else {
         t.mode = "custom";
+        delete t.elementId;
+        t.text = v.trim();
       }
-      t.text = v.trim();
     }
     recordAnno("Edit annotation text", beforeAnno);
     planAnnoSel = an;
     if (currentPlan) renderPlan(currentPlan);
+    renderPlanProperties();
     return;
   }
   const d = w ? hitDimension(w.x, w.z) : null;
   if (d) {
     e.preventDefault(); e.stopPropagation();
     const cur = d.textOverride ?? "";
-    const next = await promptLine("Dimension text", "Dimension text (leave empty to show the measured value)", cur);
+    const next = await promptLine("Dimension text", "Dimension text override - prints with a * marker (leave empty to show the measured value)", cur);
     if (next == null) return;
     const beforeSnap = dimSnapshot();
     const txt = next.trim();
@@ -6422,7 +9463,37 @@ canvasWrap.addEventListener("dblclick", async (e) => {
     recordDims("Edit dimension text", beforeSnap);
     planDimSel = d;
     if (currentPlan) renderPlan(currentPlan);
+    renderPlanProperties();
     return;
+  }
+  // Batch 3 Wave 2: double-click an elevation or section marker to
+  // open its view in the Views panel. Markers win over element Type
+  // Properties (below); annotation/dimension editing above keeps
+  // priority. An unlinked legacy section marker says so instead of
+  // silently doing nothing.
+  if (w) {
+    const marker = elevationMarkerAt(
+      elevationMarkers(listViews()), w.x, w.z, planViewScale,
+    );
+    const sectionHit = marker ? null : planCallouts.find((c) =>
+      annoInView(c)
+      && distanceToSegment(w.x, w.z, c.start, c.end) <= paperMmToWorld(4));
+    const targetId = marker?.viewId ?? sectionHit?.linkedViewId;
+    if (marker || sectionHit) {
+      e.preventDefault(); e.stopPropagation();
+      if (targetId && getView(targetId)) {
+        const vp = (ctx.features as any).viewsPanel;
+        if (typeof vp?.openView === "function") {
+          vp.openView(targetId);
+        } else {
+          void import("./views-panel").then((m) => m.openViewInPanel(targetId));
+        }
+        footerStatus(`Opened "${getView(targetId)!.name}" in the Views panel`);
+      } else {
+        footerStatus("This section marker is not linked to a section view (saved before markers carried the link).");
+      }
+      return;
+    }
   }
   // G5: double-click a model element opens Type Properties for it.
   // Annotations and dimensions keep priority above; empty space falls
@@ -6486,7 +9557,7 @@ window.addEventListener("mousemove", (e) => {
     const pad = planCropView ? 0.5 : 3;
     const vbW = Math.max(0.1, (b.maxX - b.minX) + 2 * pad);
     const vbH = Math.max(0.1, (b.maxZ - b.minZ) + 2 * pad);
-    const scale = Math.min(rect.width / (vbW / currentZoom), rect.height / (vbH / currentZoom));
+    const scale = Math.min(rect.width / (vbW / effectiveZoom()), rect.height / (vbH / effectiveZoom()));
     const worldPerPx = 1 / Math.max(scale, 1e-6);
     panX -= dx * worldPerPx;
     panY -= dy * worldPerPx;
@@ -6650,10 +9721,12 @@ canvasWrap.addEventListener(
     if (Math.abs(newZoom - oldZoom) < 1e-6) return;
 
     // Keep the world point under the cursor fixed:
-    // worldX = cx + panX + (ratioX - 0.5) * (vbW / zoom)
-    // pan' = pan + (ratio - 0.5) * vb * (1/old - 1/new)
-    panX += (ratioX - 0.5) * vbW * (1 / oldZoom - 1 / newZoom);
-    panY += (ratioY - 0.5) * vbH * (1 / oldZoom - 1 / newZoom);
+    // worldX = cx + panX + (ratioX - 0.5) * (vbW / effZoom)
+    // pan' = pan + (ratio - 0.5) * vb * (1/oldEff - 1/newEff)
+    const pz = paperZoom();
+    const oldEff = oldZoom / pz, newEff = newZoom / pz;
+    panX += (ratioX - 0.5) * vbW * (1 / oldEff - 1 / newEff);
+    panY += (ratioY - 0.5) * vbH * (1 / oldEff - 1 / newEff);
     currentZoom = newZoom;
     planViewUserAdjusted = true;
     renderPlan(currentPlan);
@@ -6662,7 +9735,7 @@ canvasWrap.addEventListener(
 );
 
 function fitPlanView(): void {
-  currentZoom = 1;
+  currentZoom = paperZoom();
   panX = 0;
   panY = 0;
   planViewUserAdjusted = false;
@@ -6702,7 +9775,12 @@ async function refreshUnderlayPlan(): Promise<void> {
     underlayPlan = null; underlayPlanKey = ""; underlayPlanLevelName = "";
     return;
   }
-  const key = [below.name, cutHeight, planViewRangeTop, planViewRangeBottom, planViewRangeDepth].join("|");
+  // The underlay honours the same model-category VG as the live plan, so
+  // the cache key carries the VG fingerprint: hiding Walls must not leave
+  // them showing greyed underneath from a stale cache.
+  let vgKey = "";
+  try { vgKey = JSON.stringify(planVgFor(annoViewId())); } catch { /* VG unavailable */ }
+  const key = [below.name, cutHeight, planViewRangeTop, planViewRangeBottom, planViewRangeDepth, vgKey].join("|");
   if (underlayPlan && underlayPlanKey === key) return;
   try {
     underlayPlan = await generatePlanView({
@@ -6716,6 +9794,7 @@ async function refreshUnderlayPlan(): Promise<void> {
       includeOverhead: true,
       includeBelow: true,
       maxSegments: 250_000,
+      visibility: planVgVisibility(annoViewId()),
     });
     underlayPlanKey = key;
     underlayPlanLevelName = below.name;
@@ -6802,6 +9881,7 @@ function withPlanExtras(plan: PlanView, levelElevation: number, crop?: PlanCrop 
       scale: planViewScale,
       viewId,
       templateId: (() => { try { return getView(viewId)?.templateId ?? null; } catch { return null; } })(),
+      kind: getView(viewId)?.kind === "rcp" ? "rcp" : "plan",
     });
     if (!extras) return plan;
     const merged = mergePlanExtras(plan, extras, planViewScale);
@@ -6895,6 +9975,9 @@ async function regenerateNow() {
     // level before generating, so the plan is drawn with the view's own
     // settings (and a level switch never carries the last level's).
     syncPerViewFromViewDef();
+    // The header names the bound view; refresh it here so a rename (or
+    // a deletion, which clears the binding) is never stale on screen.
+    try { updateWorkspaceTitle(); } catch { /* header not built yet */ }
     const cropViewId = currentPlanCropViewId();
     const liveCrop = getCropRegion(cropViewId);
     // R14: the effective crop for this view — the base generation and the
@@ -6903,13 +9986,21 @@ async function regenerateNow() {
       viewCrop: liveCrop.enabled
         ? { x: liveCrop.minX, y: liveCrop.minY, w: liveCrop.maxX - liveCrop.minX, h: liveCrop.maxY - liveCrop.minY }
         : null,
-      scopeBoxes: scopeBoxesForView(cropViewId),
+      scopeBoxes: scopeBoxesForWorkspace(),
     });
     const levels = listAvailableLevels();
-    const selected = levels[Number(levelSelect.value) || 0] ?? levels[0];
+    const levelSel = levels[Number(levelSelect.value) || 0] ?? levels[0];
+    // A bound duplicate/dependent/RCP generates from ITS plan config:
+    // its level elevation (the level control was synced to its level
+    // on open) and, for an RCP, looking up instead of down.
+    const boundView = workspaceOverrideView();
+    const selected = boundView?.plan
+      ? { ...levelSel, name: levelSel?.name ?? boundView.name, elevation: boundView.plan.levelElevation }
+      : levelSel;
     // Plan regions cut at their own plane inside their outline; the workspace and
     // the sheet read the same store, so the two surfaces cannot disagree.
-    const regionViewId = `plan:${selected.name}`;
+    // Keyed by annotation source, like the scene generator.
+    const regionViewId = annoSourceViewId();
     const regionCut = planRegionCutPlaneAt(regionViewId, selected.elevation + cutHeight) ?? undefined;
     const regionTopCut = planRegionHighestCut(regionViewId);
     let plan = await generatePlanView({
@@ -6927,8 +10018,9 @@ async function regenerateNow() {
       viewRangeBottom: planViewRangeBottom,
       viewDepth: planViewRangeDepth,
       includeOverhead: true,
-      includeBelow: true,
+      includeBelow: boundView?.kind !== "rcp",
       cutPlaneAt: regionCut,
+      viewId: regionViewId,
       maxSegments: 250_000,
       crop: effectiveCrop,
       // The live canvas paints the view's Visibility/Graphics restyle (category
@@ -6953,7 +10045,7 @@ async function regenerateNow() {
     } catch { /* authored layer optional */ }
     // Preserve zoom/pan (BIM: regenerating plan does NOT fit — only explicit Fit / first open)
     if (!planViewUserAdjusted) {
-      currentZoom = 1;
+      currentZoom = paperZoom();
       panX = 0;
       panY = 0;
     }
@@ -7241,7 +10333,18 @@ export function togglePlanView() {
     layoutUnderRibbon();
     overlay.style.display = "flex";
     updatePlanRendererPause();
+    // populateLevels rebuilds the options (selection resets): restore
+    // the level that was showing, or the bound view's level (Batch 2b)
+    // so closing and reopening returns to the same view.
+    const prevLevelIndex = levelSelect.value;
     populateLevels();
+    const boundOnOpen = workspaceOverrideView();
+    const boundLevelIndex = boundOnOpen
+      ? levelIndexForPlanView(boundOnOpen, listAvailableLevels())
+      : -1;
+    if (boundLevelIndex >= 0) levelSelect.value = String(boundLevelIndex);
+    else if (prevLevelIndex) levelSelect.value = prevLevelIndex;
+    try { updateWorkspaceTitle(); } catch { /* header not built yet */ }
     // units.boot() reads the saved unit config without emitting, after this panel was built; refresh on open.
     cutLabel.textContent = `Cut: ${fmtLength(cutHeight)}`;
     if (planPropsHeader.textContent?.includes("View Properties")) renderPlanViewProperties();
@@ -7268,14 +10371,79 @@ export function togglePlanView() {
     });
     renderPlanProperties();
     try {
+      const binding = workspaceBinding();
       window.dispatchEvent(new CustomEvent("obs-toast", {
         detail: {
-          message: "Floor Plan · Properties on the left · ribbon tools model in plan",
+          message: binding.isOverride && binding.view
+            ? `${planWorkspaceTitle(binding.view, binding.primary)} · Properties on the left · changing Level returns to the canonical plan`
+            : "Floor Plan · Properties on the left · ribbon tools model in plan",
           kind: "success",
         },
       }));
     } catch { /* */ }
   }
+}
+
+/**
+ * Open one specific plan / ceiling-plan view in the Plan Workspace
+ * (Batch 2b) — a duplicate, a dependent, or any stored plan/RCP, not
+ * just the level's canonical plan. The workspace binds to that view:
+ * crop, scale, view range, plan options, phase, orientation, VG,
+ * hidden lists and grid bubbles are the view's own; annotation draws
+ * from (and edits write to) its annotation source, so a dependent
+ * edits its primary's detailing in place. The Level control syncs to
+ * the view's level; picking a Level by hand afterwards returns to
+ * that level's canonical plan. Non-plan kinds and views whose level
+ * is not in this project are refused with the reason, opening
+ * nothing. Returns whether the view opened.
+ */
+export function openPlanViewInWorkspace(viewId: string): boolean {
+  const toast = (message: string, kind: "success" | "warn") => {
+    try {
+      window.dispatchEvent(new CustomEvent("obs-toast", { detail: { message, kind } }));
+    } catch { /* */ }
+  };
+  let view: ReturnType<typeof getView> = null;
+  try { view = getView(viewId); } catch { /* store unavailable */ }
+  const refusal = planWorkspaceRefusal(view);
+  if (refusal || !view) {
+    toast(refusal ?? "That view cannot open in the Plan Workspace.", "warn");
+    return false;
+  }
+  const levels = listAvailableLevels();
+  const levelIndex = levelIndexForPlanView(view, levels);
+  if (levelIndex < 0) {
+    toast(
+      `"${view.name}" is bound to a level that is not in this project — bind it to a level in the Views panel first, then open it here.`,
+      "warn",
+    );
+    return false;
+  }
+  workspaceOverrideViewId = view.id;
+  // Re-adopt crop/scale/range/VG from this view even if it was the
+  // view already showing (external edits while it was closed).
+  lastCropSyncViewId = null;
+  lastPerViewSyncViewId = null;
+  if (!isPlanViewVisible()) togglePlanView();
+  populateLevels();
+  levelSelect.value = String(levelIndex);
+  setCropActiveView(currentPlanCropViewId());
+  try { updateWorkspaceTitle(); } catch { /* header not built yet */ }
+  applyPlanOrientation();
+  planMode = "select";
+  planDrawStart = null;
+  planChain = [];
+  void regenerate();
+  renderPlanProperties();
+  const binding = workspaceBinding();
+  const message = `${planWorkspaceTitle(view, binding.primary)} — open in Plan Workspace`
+    + (binding.isDependent
+      ? "; annotation edits write to the primary's detailing"
+      : "; this view's own annotation, crop and graphics")
+    + ". Changing Level returns to the canonical plan.";
+  footerStatus(message);
+  toast(message, "success");
+  return true;
 }
 
 /** What the plan's instrumentation reports: numbers only, no live arrays. */
@@ -7919,7 +11087,8 @@ export function setPlanToolFromRibbon(tool: string): boolean {
     tool === "dim-arc" || tool === "arc-length" ||
     tool === "spot-elev" || tool === "elevation" ||
     tool === "spot-coord" || tool === "coordinate" ||
-    tool === "dim-continuous" || tool === "dim-baseline" || tool === "dim-slope"
+    tool === "dim-continuous" || tool === "dim-baseline" || tool === "dim-slope" ||
+    tool === "dim-ordinate"
   ) {
     planMode = "dim";
     planDimChainPts = [];
@@ -7927,6 +11096,8 @@ export function setPlanToolFromRibbon(tool: string): boolean {
     planDrawStart = null;
     planDimStartRef = null;
     planDimSeg1 = null;
+    planDimArcPts = [];
+    planDimOrdinateOrigin = null;
     planChain = [];
     canvasWrap.style.cursor = "crosshair";
     try { showWallOpts(false); } catch { /* */ }
@@ -7949,8 +11120,8 @@ export function setPlanToolFromRibbon(tool: string): boolean {
       footerStatus("Diameter: pick center point");
     } else if (tool === "dim-arc" || tool === "arc-length") {
       planDimStyle = "arc";
-      toolHint.textContent = "Modify | Place Arc Length Dimension · 2 points on arc";
-      footerStatus("Arc length: pick first point on edge");
+      toolHint.textContent = "Modify | Place Arc Length Dimension · start, point on arc, end";
+      footerStatus("Arc length: pick the start point on the arc");
     } else if (tool === "spot-elev" || tool === "elevation") {
       planDimStyle = "elevation";
       toolHint.textContent = "Modify | Spot Elevation · click a point";
@@ -7958,7 +11129,11 @@ export function setPlanToolFromRibbon(tool: string): boolean {
     } else if (tool === "spot-coord" || tool === "coordinate") {
       planDimStyle = "coordinate";
       toolHint.textContent = "Modify | Spot Coordinate · click a point";
-      footerStatus("Spot Coordinate: click to place X / Z label");
+      footerStatus("Spot Coordinate: click a point - survey N/E/EL when georeferenced, model X/Z/EL (model) when not");
+    } else if (tool === "dim-ordinate") {
+      planDimStyle = "ordinate";
+      toolHint.textContent = "Modify | Place Ordinate Dimension · origin, then targets";
+      footerStatus("Ordinate: pick the origin boundary");
     } else if (tool === "dim-slope") {
       planDimStyle = "slope";
       toolHint.textContent = "Modify | Slope Dimension · click a sloped run";
@@ -8041,15 +11216,28 @@ export function setPlanToolFromRibbon(tool: string): boolean {
     toolHint.textContent = `Keynote | ${toolState.getHint()}`;
     footerStatus(toolState.getHint());
   } else if (tool === "clear-annotations" || tool === "clear") {
+    // Scoped to the plan on screen: records bound to other views stay.
+    // Legacy unbound records draw here (and on every plan), so clearing
+    // this view removes them too — they belong to no view to keep them in.
+    const clearView = annoSourceViewId();
+    const keepOther = <T extends { viewId?: string }>(arr: T[]): T[] =>
+      arr.filter((r) => r.viewId && r.viewId !== clearView);
     const beforeSnap = dimSnapshot();
-    planDims.length = 0;
-    recordDims("Clear dimensions", beforeSnap);
+    const keptDims = keepOther(planDims);
+    const removedDims = planDims.length - keptDims.length;
+    planDims.length = 0; planDims.push(...keptDims);
+    recordDims("Clear dimensions in this view", beforeSnap);
     const beforeAnno = annoSnapshot();
-    planTags.length = 0;
-    planNotes.length = 0;
-    recordAnno("Clear annotations", beforeAnno);
+    const keptTags = keepOther(planTags);
+    const keptNotes = keepOther(planNotes);
+    const removedAnno = (planTags.length - keptTags.length) + (planNotes.length - keptNotes.length);
+    planTags.length = 0; planTags.push(...keptTags);
+    planNotes.length = 0; planNotes.push(...keptNotes);
+    recordAnno("Clear annotations in this view", beforeAnno);
     if (currentPlan) renderPlan(currentPlan);
-    footerStatus("Annotations cleared");
+    footerStatus(clearView !== annoViewId()
+      ? `Cleared ${removedDims + removedAnno} annotation(s) — shared with the primary view, so they are gone there too`
+      : `Cleared ${removedDims + removedAnno} annotation(s) in this plan view — other views untouched`);
   } else {
     // No branch claimed this id. Say so instead of silently doing nothing:
     // a ribbon button wired to a misspelled plan tool (Material Tag sent
@@ -8080,7 +11268,8 @@ export function cancelAllPlan(): boolean {
     planMode === "region" || planMode !== "select" || planChain.length > 0 || !!planDrawStart || !!planTypedLength ||
     planDimChainPts.length > 0 || !!planAutoPick?.p1 || !!planAutoPick?.p2 || !!planDimStartRef ||
     !!planDimSeg1 || !!planDimPendingRefs || planBoxDragging || planMoveDragging || !!planDimDrag || !!planAnnoDrag ||
-    !!regionDraft?.pts.length || toolState.active !== "select";
+    !!regionDraft?.pts.length || toolState.active !== "select" ||
+    !!planNoteLeaderFor || !!planTextLeaderTarget;
   if (!active && !hadSelection) return false;
 
   // Roll back a drag that already changed something so Esc leaves no half edit.
@@ -8088,6 +11277,8 @@ export function cancelAllPlan(): boolean {
   if (planAnnoDrag?.moved) restoreAnno(planAnnoDrag.before);
   planDimDrag = null;
   planAnnoDrag = null;
+  planNoteLeaderFor = null;
+  planTextLeaderTarget = null;
   regionDraft = null;
   planRegionSel = null;
   planRegionDrag = null;
@@ -8109,6 +11300,9 @@ export function cancelAllPlan(): boolean {
   planDrawStart = null;
   planDimStartRef = null;
   planDimSeg1 = null;
+  planDimArcPts = [];
+  planDimOrdinateOrigin = null;
+  planDimAddRefFor = null;
   planDimPendingRefs = null;
   planAutoPick = null;
   planCursor = null;
@@ -8460,6 +11654,31 @@ try {
       return;
     }
 
+    // Selected detail item (Batch 5 Wave 4): Delete removes, Esc
+    // deselects — before Backspace-repeat so it cannot repeat a
+    // command over a selected item.
+    if (planDetailItemSel && planMode === "select") {
+      if (e.key === "Delete" || e.key === "Backspace") {
+        e.preventDefault(); e.stopImmediatePropagation();
+        const viewId = annoSourceViewId();
+        const before = detailItemsSnapshot(viewId);
+        const gone = removeDetailItem(viewId, planDetailItemSel);
+        planDetailItemSel = null;
+        if (gone) recordDetailItems("Delete detail item", viewId, before);
+        if (currentPlan) renderPlan(currentPlan);
+        renderPlanProperties();
+        footerStatus(gone ? "Detail item deleted - Ctrl+Z undo" : "Detail item not found");
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        planDetailItemSel = null;
+        if (currentPlan) renderPlan(currentPlan);
+        renderPlanProperties();
+        return;
+      }
+    }
+
     // Space — repeat last command (BIM). Backspace repeats only if nothing selected.
     if (e.key === " " || (e.key === "Backspace" && planSelectedIds.size === 0)) {
       e.preventDefault();
@@ -8491,7 +11710,7 @@ try {
       if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault(); e.stopImmediatePropagation();
         const beforeRegions = regionSnapshot();
-        const viewId = currentPlan ? planRegionViewId(currentPlan) : "plan:default";
+        const viewId = annoSourceViewId();
         const gone = removeRegion(viewId, planRegionSel);
         planRegionSel = null;
         if (gone) recordRegions("Delete region", beforeRegions);
@@ -8519,23 +11738,31 @@ try {
       if (e.key === "Escape") { e.preventDefault(); planAnnoSel = null; if (currentPlan) renderPlan(currentPlan); return; }
     }
 
-    // Selected dimension: Delete removes it (Shift = whole chain), Esc deselects.
+    // Selected dimension: Delete removes it (Shift = whole legacy
+    // chain), E toggles EQ on a chain, L toggles lock, Esc deselects.
+    // A locked dimension refuses delete with a clear message.
     if (planDimSel && planMode !== "dim" && planMode !== "linear") {
       if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault(); e.stopImmediatePropagation();
-        const beforeSnap = dimSnapshot();
         const gone = new Set(e.shiftKey ? dimMembers(planDimSel) : [planDimSel]);
+        if ([...gone].some((m) => m.locked)) {
+          footerStatus("This dimension is locked - unlock it in Properties before deleting.");
+          return;
+        }
+        const beforeSnap = dimSnapshot();
         for (let i = planDims.length - 1; i >= 0; i--) if (gone.has(planDims[i])) planDims.splice(i, 1);
         planDimSel = null;
         recordDims("Delete dimension", beforeSnap);
         if (currentPlan) renderPlan(currentPlan);
+        renderPlanProperties();
         footerStatus(`${domT("Deleted")} ${gone.size} ${domT("dimension(s) - Ctrl+Z undo")}`);
         return;
       }
-      if (e.key === "Escape") { e.preventDefault(); planDimSel = null; if (currentPlan) renderPlan(currentPlan); return; }
-      if ((e.key === "e" || e.key === "E") && !e.ctrlKey && !e.metaKey && !e.altKey && planDimSel.chainId) {
+      if (e.key === "Escape") { e.preventDefault(); planDimSel = null; planDimAddRefFor = null; if (currentPlan) renderPlan(currentPlan); renderPlanProperties(); return; }
+      if ((e.key === "e" || e.key === "E") && !e.ctrlKey && !e.metaKey && !e.altKey &&
+          (planDimSel.chainId || planDimSel.style === "chain")) {
         // Toggle equality display (EQ) for the selected chain. Display-only:
-        // EQ shows while the segments match but never constrains them —
+        // EQ shows while the segments match but never constrains them -
         // true enforcement needs dimension-span equality constraints in the
         // solver bridge (the stored "equality" constraint covers whole
         // element lengths, not dimension spans), a follow-up, not this flag.
@@ -8545,7 +11772,19 @@ try {
         for (const m of dimMembers(planDimSel)) m.eq = on;
         recordDims("Toggle EQ", beforeSnap);
         if (currentPlan) renderPlan(currentPlan);
+        renderPlanProperties();
         footerStatus(on ? (dimShowsEq(planDimSel) ? "EQ display on - segments are equal" : "EQ display on - shows EQ while segments match; it does not hold them equal") : "EQ display off");
+        return;
+      }
+      if ((e.key === "l" || e.key === "L") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        const beforeSnap = dimSnapshot();
+        const on = !planDimSel.locked;
+        for (const m of dimMembers(planDimSel)) m.locked = on;
+        recordDims(on ? "Lock dimension" : "Unlock dimension", beforeSnap);
+        if (currentPlan) renderPlan(currentPlan);
+        renderPlanProperties();
+        footerStatus(on ? "Dimension locked - references cannot be moved, removed or deleted" : "Dimension unlocked");
         return;
       }
     }
@@ -8721,10 +11960,10 @@ try {
     isVisible: isPlanViewVisible,
     /** Keynote tag style: numbered bubble (default) or the keynote code itself. */
     setKeynoteTagMode: (mode: "number" | "code") => {
-      keynoteTagMode = mode === "code" ? "code" : "number";
+      setKeynoteTagMode(mode);
       if (currentPlan) renderPlan(currentPlan);
     },
-    keynoteTagMode: () => keynoteTagMode,
+    keynoteTagMode: () => getKeynoteTagMode(),
     regenerate: () => void regenerate(),
     /** Map client mouse position to world XZ on the plan (null when the plan CTM is unavailable). */
     clientToWorld,
@@ -8733,8 +11972,14 @@ try {
     isDocked: () => planDockMode !== "modal",
     setDockMode: (mode: PlanDockMode) => setPlanDockMode(mode),
     setTool: setPlanToolFromRibbon,
-    /** View id annotations placed on the plan right now belong to. */
+    /** The view this workspace is bound to (canonical plan, or the
+     *  duplicate/dependent/RCP opened in it — Batch 2b). */
     currentViewId: () => annoViewId(),
+    /** View id annotations placed on the plan right now belong to:
+     *  the primary's, when a dependent view is open. */
+    annotationViewId: () => annoSourceViewId(),
+    /** Open a specific plan/RCP view in this workspace. */
+    openView: (viewId: string) => openPlanViewInWorkspace(viewId),
     /**
      * Polygon capture for annotation tools that place by clicking points
      * (revision cloud). Opens the plan if needed, arms the region-draft
@@ -8750,13 +11995,29 @@ try {
       if (kind !== "revision-cloud" || typeof onComplete !== "function") return false;
       if (!isPlanViewVisible()) togglePlanView();
       planMode = "region";
-      regionDraft = { type: "revision-cloud", pts: [], onComplete, captureViewId: annoViewId() };
+      regionDraft = { type: "revision-cloud", pts: [], onComplete, captureViewId: annoSourceViewId() };
       planChain = [];
       planDrawStart = null;
       canvasWrap.style.cursor = "crosshair";
       try { showWallOpts(false); } catch { /* */ }
       toolHint.textContent = "Revision Cloud - click points around the change, close on the first point or Enter";
       footerStatus("Revision cloud: click at least 3 points, close by clicking the first point or Enter, Esc cancels");
+      if (currentPlan) renderPlan(currentPlan);
+      return true;
+    },
+    /**
+     * Reference-plane authoring (Batch 8 Wave 3): opens the plan and
+     * arms the two-click tool. Esc cancels via cancelAllPlan.
+     */
+    startReferencePlane: (): boolean => {
+      if (!isPlanViewVisible()) togglePlanView();
+      planMode = "refplane";
+      planChain = [];
+      planDrawStart = null;
+      canvasWrap.style.cursor = "crosshair";
+      try { showWallOpts(false); } catch { /* */ }
+      toolHint.textContent = "Reference Plane · click two points";
+      footerStatus("Reference plane: click the first point (Esc cancels)");
       if (currentPlan) renderPlan(currentPlan);
       return true;
     },
@@ -8781,14 +12042,14 @@ try {
     /** Cut plane (absolute metres) the selected plan region cuts at; null when none is selected. */
     selectedPlanRegionCutPlane: (): number | null => {
       if (!planRegionSel || !currentPlan) return null;
-      const viewId = planRegionViewId(currentPlan);
+      const viewId = annoSourceViewId();
       const r = getRegions(viewId).find((x) => x.id === planRegionSel);
       return r && typeof r.cutPlane === "number" ? r.cutPlane : null;
     },
     /** Move the selected plan region's cut plane (metres, absolute). */
     setSelectedPlanRegionCutPlane: (cutPlane: number): boolean => {
       if (!planRegionSel || !currentPlan || !Number.isFinite(cutPlane)) return false;
-      const viewId = planRegionViewId(currentPlan);
+      const viewId = annoSourceViewId();
       const before = regionSnapshot();
       const updated = updateRegion(viewId, planRegionSel, { cutPlane });
       if (!updated) return false;

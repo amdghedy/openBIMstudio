@@ -1,4 +1,6 @@
 import { exportConstraints, verifyConstraints } from "../modules/cad-viewer/constraint-store";
+import * as MG from "../modules/cad-viewer/measure-geometry";
+import * as OSM from "../modules/cad-viewer/osmode";
 import { domT } from "../core/dom-translate";
 import { registerDirtyCheck } from "../core/dirty-registry"; registerDirtyCheck(() => tabs.some((t) => t.engine.isDirty()));
 import { registerEscapeScope } from "../core/escape-all";
@@ -31,10 +33,10 @@ import { blockLib, persistBlockLib } from "../modules/drawings/block-library-sto
 import { importSvg } from "../modules/drawings/svg-import";
 import { FIELD_KINDS, evaluateField, type FieldKind } from "../modules/drawings/cad-fields";
 import { aciToRgb, rgbToCss } from "../modules/drawings/aci";
-import { downloadDxf, writeDxf, layoutsNotSaved, DWG_VERSIONS, DEFAULT_DWG_VERSION, dwgVersionLabel, type DwgVersionCode } from "../modules/drawings/dxf-writer";
+import { downloadDxf, writeDxf, writeDxfBlob, layoutsNotSaved, DWG_VERSIONS, DEFAULT_DWG_VERSION, dwgVersionLabel, type DwgVersionCode } from "../modules/drawings/dxf-writer";
 import { recordRecentDrawing, recentFormatOf } from "./cad-recent";
 import { uiAlert } from "../core/notify";
-import { EMBEDDED_PICTURE_BUDGET, describeFlattenedCounts, exportDxfToDwg, validateDxfForDwgExport } from "../modules/drawings/acad-engine";
+import { describeFlattenedCounts, exportDxfToDwg, validateDxfForDwgExport } from "../modules/drawings/acad-engine";
 import {
   forgetSuppliedImage as forgetStoredImage,
   loadSuppliedImages as loadStoredImages,
@@ -61,6 +63,7 @@ import { setCadHotkeyOwner } from "../core/cad-hotkey-ownership";
 import { resolveDblClick } from "../shell/ribbon-collapse";
 import { sanitizeSessionUi, sessionUiSignature, hiddenEntityIndexes, sanitizeHiddenEntities, type SessionUi, type SessionHiddenEntities } from "../modules/cad-viewer/session-state";
 import * as M from "../modules/cad-viewer/viewer-math";
+import { selectionSummary } from "../modules/cad-viewer/selection-summary";
 import { rewriteImperialInput, directNumberFromInput } from "../modules/cad-viewer/imperial";
 import { parseTypedPoint } from "../modules/cad-viewer/typed-point";
 import { stepDimStyle, dimStyleArgsStep } from "../modules/cad-viewer/dimstyle-continuation";
@@ -102,6 +105,8 @@ import * as X from "../modules/cad-viewer/modify-math";
 import * as FC from "../modules/cad-viewer/fillet-chamfer";
 import { solveRelations, describeBridge, relationArity, validateRelation, type Relation, type RelationKind } from "../modules/cad-viewer/constraint-bridge";
 import * as AcadParity from "../modules/cad-viewer/acad-parity"
+import * as Compound from "../modules/cad-viewer/compound-objects";
+import * as EntityExport from "../modules/cad-viewer/entity-export";
 import {
   centerMarkEntities,
   centerLineBetween,
@@ -172,14 +177,12 @@ import {
 import { promptLine, confirmDialog, pickFromList, openFormModal, showTableDialog } from "./form-modal";
 import { loadCadAliases, resolveCadToken, openCadAliasEditor, openCadCommandList, effectiveAliases, registerCadAliasEditorOpener } from "./command-aliases";
 import {
-  renderAppearanceEditor, openLinetypeManager, openTextStyleManager, placeText, placeMText, editLayerProperty, openLineweightDialog,
-  matchProperties, newObjectProps, lineweightPx, setCurrentColor, setCurrentLineType, setCurrentLineweight, getCurrentDrawingProps,
+  renderAppearanceEditor, renderViewSection, renderDrawingGroups, openLinetypeManager, openTextStyleManager, placeText, placeMText, editLayerProperty, openLineweightDialog,
+  matchProperties, newObjectProps, lineweightPx, setCurrentColor, setCurrentLineType, setCurrentLineweight, setCurrentLtScale, getCurrentDrawingProps,
   getLineweightSettings, setLineweightSettings, type CadStyleApi,
 } from "./cad-style-ui";
 import { LINEWEIGHTS_MM, formatLineweight, lineweightLabel, nearestLineweight } from "../modules/drawings/cad-styles";
 import { readDwgPreview, type DwgPreviewImage } from "../modules/drawings/dwg-preview";
-import { decodedPictureFor, embeddedFrameState, embeddedPictureFor, releaseEmbeddedPictures, rememberDecodedPicture, rememberUndecodable } from "../modules/drawings/embedded-pictures";
-import { wmfBitmapToCanvas } from "../modules/drawings/wmf/wmf-to-canvas";
 import {
   grayscaleChannel,
   loadPlotStyleFile,
@@ -208,8 +211,9 @@ import * as SpaceAdd from "../modules/cad-viewer/cad-space-add";
 import * as BlockEdit9 from "../modules/cad-viewer/cad-block-edit-a9";
 import * as Dyn9 from "../modules/cad-viewer/cad-dynblock-a9";
 import * as Vp8 from "../modules/cad-viewer/cad-viewport-a8";
-import { fmtTime } from "../core/region";
-import { strokeFontFor, strokeLinePolylines, strokeLineWidth, CAP_UNITS, type StrokeFont } from "../modules/drawings/stroke-font";
+import * as TraceBand from "../modules/cad-viewer/trace-band";
+import { fmtTime, fmtNumber } from "../core/region";
+import { strokeFontFor, strokeLineLayout, strokeLineWidthPx, CAP_UNITS, type StrokeFont } from "../modules/drawings/stroke-font";
 
 type Tool =
   | "pan"
@@ -223,6 +227,9 @@ type Tool =
   | "zoomdynamic"
   | "dist"
   | "chain"
+  | "trace"
+  | "sketch"
+  | "dimtext"
   | "poly"
   | "area"
   | "angle"
@@ -230,6 +237,13 @@ type Tool =
   | "offset"
   | "coord"
   | "radius"
+  | "mradius"
+  | "marea"
+  | "mvolume"
+  | "mangleline"
+  | "manglearc"
+  | "manglecircle"
+  | "xclip"
   | "id"
   | "dim"
   | "dimlinear"
@@ -354,11 +368,12 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "MTEXT", aliases: ["MT"], description: "Place multiline text with a column width (wraps at the width)" },
   { name: "MATCHPROP", aliases: ["MA"], description: "Copy layer, colour, linetype and lineweight from one object to others" },
   { name: "PROPERTIES", aliases: ["PR", "CH", "PROP"], description: "Show properties inspector" },
-  { name: "REGEN", aliases: ["RE", "REA", "REGENALL"], description: "Regenerate view and graphics" },
+  { name: "REGEN", aliases: ["RE", "REA"], description: "Regenerate view and graphics" },
   { name: "UNITS", aliases: ["UN"], description: "Control coordinate and angle display format" },
   { name: "UCS", aliases: ["UCS"], description: "Manage User Coordinate System" },
   { name: "PURGE", aliases: ["PU"], description: "Remove unused named items and empty layers" },
   { name: "AUDIT", aliases: ["AUDIT"], description: "Audit drawing database integrity" },
+  { name: "STATUS", aliases: ["STAT"], description: "Report drawing statistics — object counts by type, layers, extents, current layer and view" },
   { name: "ORTHO", aliases: ["ORTHOMODE", "F8"], description: "Constrain cursor movement horizontally/vertically" },
   { name: "NEW", aliases: [], description: "Start a new blank drawing (the current one is abandoned — save first)" },
   { name: "GROUP", aliases: [], description: "Create a named group from the selection (GROUP <name>), list groups (GROUP), or recall a group's selection (GROUP <existing>)" },
@@ -386,6 +401,7 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "SNAP", aliases: ["F9", "SNAPMODE"], description: "Toggle grid snapping" },
   { name: "UNDO", aliases: ["U"], description: "Undo the last drafting or modify operation" },
   { name: "REDO", aliases: ["REDO"], description: "Redo the previously undone operation" },
+  { name: "OOPS", aliases: [], description: "Restore the objects the last ERASE removed" },
   { name: "PLOT", aliases: ["PRINT"], description: "Plot drawing to PDF or physical paper" },
   { name: "MVIEW", aliases: ["MV"], description: "Create a viewport on the current paper layout — pick two corners, then a scale" },
   { name: "VPORT", aliases: ["VP"], description: "Edit the current layout's viewports — scale, lock and clip" },
@@ -400,6 +416,7 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "COPYCLIP", aliases: ["CC"], description: "Super Copy: copy selected objects with their layers, linetypes and text styles to the cross-drawing clipboard (Ctrl+C / Ctrl+Shift+C)" },
   { name: "PASTECLIP", aliases: [], description: "Paste clipboard objects into this drawing — click to place, repeat for multiple copies (Ctrl+V / Ctrl+Shift+V)" },
   { name: "PASTEORIG", aliases: [], description: "Paste clipboard at the original coordinates (Ctrl+Alt+V)" },
+  { name: "CUTCLIP", aliases: [], description: "Cut the selection to the cross-drawing clipboard: copy it, then erase it (Ctrl+X)" },
   { name: "SAVEALL", aliases: ["SALL"], description: "Save every open drawing tab" },
   { name: "CLOSE", aliases: [], description: "Close the current drawing tab" },
   { name: "CLEANSCREEN", aliases: ["CLEAN"], description: "Toggle clean screen mode (Ctrl+0)" },
@@ -427,11 +444,12 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "STRETCH", aliases: ["S"], description: "Stretch objects through a crossing window" },
   { name: "DRAWORDER", aliases: ["DORD"], description: "Change the paint order of the selection — FRONT draws it over everything (control what hatches and wipes cover), BACK sends it behind" },
   { name: "ALIGN", aliases: ["AL"], description: "Move + rotate objects onto a two-point alignment" },
-  { name: "MATCHLAYER", aliases: ["ML", "LAYMCH"], description: "Move objects onto the source object's layer" },
+  { name: "MATCHLAYER", aliases: ["LAYMCH"], description: "Move objects onto the source object's layer" },
   { name: "ARRAY", aliases: ["AR"], description: "Rectangular array: rows, columns, row & column spacing" },
   { name: "LENGTHEN", aliases: ["LEN"], description: "Stretch the end of a line/arc/polyline — click and drag, or LENGTHEN <total> / LENGTHEN D <delta>" },
   { name: "DIVIDE", aliases: ["DIV"], description: "Divide a line/arc/polyline into N equal segments and place point objects" },
   { name: "MEASURE", aliases: ["ME"], description: "Place point objects at fixed intervals along a line/arc/polyline" },
+  { name: "MEASUREGEOM", aliases: ["MEA"], description: "MEASUREGEOM D(istance) | R(adius) | A(ngle) | AR(ea) | V(olume) | Q(uick) — measures without changing the drawing" },
   { name: "DDEDIT", aliases: ["ED", "TEXTEDIT"], description: "Edit the text content of a picked TEXT / MTEXT object" },
   { name: "LAYISO", aliases: ["LAYISOLATE"], description: "Isolate the layer of the picked object — hide every other layer (LAYUNISO restores)" },
   { name: "LAYUNISO", aliases: [], description: "Restore the layers hidden by LAYISO" },
@@ -439,10 +457,15 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "ISOLATEOBJECTS", aliases: ["ISOLATE"], description: "Hide every object except the selection (ENDISOLATE restores)" },
   { name: "ENDISOLATE", aliases: ["UNISOLATE", "SHOWALL"], description: "Restore every hidden and isolated object and layer" },
   { name: "LAYOFF", aliases: [], description: "Turn off the layer of the picked object" },
+  { name: "LAYON", aliases: [], description: "Turn every layer on" },
+  { name: "CLAYER", aliases: [], description: "CLAYER <name> sets the current layer; CLAYER alone reports it; CLAYER ? lists the layers" },
+  { name: "CECOLOR", aliases: [], description: "CECOLOR BYLAYER | <1-255> sets the colour new objects are drawn in" },
+  { name: "CELTSCALE", aliases: [], description: "CELTSCALE <n> sets the linetype scale new objects are drawn with" },
+  { name: "FILL", aliases: [], description: "FILL ON | OFF: whether solids, wide polylines and hatches are filled on screen" },
   { name: "LAYLCK", aliases: [], description: "Lock the layer of the picked object" },
   { name: "LAYUNLCK", aliases: ["LAYUNLOCK"], description: "Unlock the layer of the picked object" },
   { name: "MLEADER", aliases: ["MLD", "LE", "LEADER"], description: "Draw a leader line with annotation text: arrow point → landing end → type the text" },
-  { name: "QSELECT", aliases: ["QSI"], description: "Quick select by type and property with operators — QSELECT opens the dialog; QSELECT ALL · TYPE · LAYER · COLOR · LINETYPE · LINEWEIGHT · TEXT on the command line" },
+  { name: "QSELECT", aliases: ["QSI"], description: "Quick select by type and property with operators — QSELECT opens the dialog; QSELECT ALL · TYPE · LAYER · COLOR · LINETYPE · LINEWEIGHT · TEXT on the command line (ALL alone selects everything; ALL TYPE <entity> is read as TYPE <entity>)" },
   { name: "FILTER", aliases: [], description: "Selection filter — restrict clicking and window/crossing selection to chosen entity types and property criteria combined with AND/OR groups; save named filters (FILTER <name> applies one, FILTER SAVE <name> saves the current one, FILTER CLEAR resets)" },
   { name: "PREVIOUS", aliases: ["PREV"], description: "Restore the previous selection set (P at a Select objects prompt, SELECT PREVIOUS)" },
   { name: "SELECTSIMILAR", aliases: ["SELSIM"], description: "Select objects matching the selected set by type, layer, colour, linetype or lineweight" },
@@ -470,12 +493,18 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "SELECTALL", aliases: ["SELALL"], description: "Select every visible object" },
   { name: "LAYCUR", aliases: ["SETCURLAYER"], description: "Set current layer from selection" },
   { name: "CHPROP", aliases: ["CHANGEPROP"], description: "CHPROP LA <layer> | C <aci> | LT <linetype>" },
+  { name: "CHANGE", aliases: [], description: "CHANGE <point> moves the selection so its base lands there · CHANGE P|LA|C|LT = CHPROP" },
+  { name: "SKETCH", aliases: [], description: "Freehand line segments: press and drag to sketch, Enter to finish" },
+  { name: "DIMEDIT", aliases: [], description: "DIMEDIT H(ome) | N(ew) <text> | R(otate) <angle> on the selected dimensions" },
+  { name: "DIMTEDIT", aliases: [], description: "DIMTEDIT: pick a new text position, or L/C/R/H/A for left, center, right, home, angle" },
+  { name: "TRACE", aliases: [], description: "Filled band of a set width through picked points (TRACE <width> first)" },
   { name: "SOLID", aliases: ["SO"], description: "Solid fill from selection bbox or 3–4 points" },
   { name: "LENGTH", aliases: ["TOTALLEN"], description: "Total length of selected linear objects" },
   { name: "COUNT", aliases: ["SELCOUNT"], description: "Count selected objects by type" },
   { name: "BBOX", aliases: ["BOUNDINGBOX"], description: "Draw bounding box of selection" },
   { name: "TORIENT", aliases: ["TEXTROT"], description: "Set rotation of selected TEXT (degrees)" },
   { name: "SETBYLAYER", aliases: ["BYLAYER"], description: "Reset selection properties to ByLayer" },
+  { name: "SETVAR", aliases: [], description: "SETVAR lists the system variables, or SETVAR <name> [<value>] reads or sets one" },
   { name: "MULTIPLE", aliases: ["MULTI"], description: "Repeat previous command until Esc" },
   { name: "SCALETEXT", aliases: ["STEXT"], description: "Scale height of selected TEXT/MTEXT" },
   { name: "TCASE", aliases: ["TEXTCASE"], description: "Change selected text case: TCASE UPPER | LOWER | TITLE | SENTENCE" },
@@ -604,6 +633,49 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "CHECKSTANDARDS", aliases: ["CHKSTD"], description: "Audit layers / linetypes / text styles against the standard rules" },
   /* ── AI agent bridge ── */
   { name: "AGENT", aliases: ["AGENTBRIDGE", "BRIDGE", "ALPHACLI", "ALPHACODE"], description: "Open the AI Agent Bridge — let external AI clients (AlphaCLI / AlphaCode) run orders in this engine" },
+  /* Catalogued from the dispatcher: these answered at the prompt but were
+     absent from this list, so the command bar's autocomplete did not offer
+     them and docs/autocad-parity.md counted them as missing. (The Ctrl+K
+     palette carries no CAD command rows at all; this list is not its
+     source.) Each description says what OUR handler does, which is
+     sometimes less than AutoCAD's command. */
+  { name: "3DORBIT", aliases: ["3DO", "ORBIT"], description: "Roll the 3D view by dragging; Esc or PLAN exits" },
+  { name: "ATTEDIT", aliases: ["ATE"], description: "Edit a selected block reference's attribute values in a form" },
+  { name: "BOX", aliases: [], description: "Create a 3D solid box: BOX width depth height, then pick the corner" },
+  { name: "CELWEIGHT", aliases: ["CELW"], description: "Report or set the lineweight new objects get (mm or BYLAYER)" },
+  { name: "COLOR", aliases: ["COL"], description: "Report or set the colour new objects get (ACI 1-255 or BYLAYER)" },
+  { name: "COPYBASE", aliases: ["CB"], description: "Copy the selection with a base point" },
+  { name: "CYLINDER", aliases: ["CYL"], description: "Create a 3D solid cylinder: CYLINDER radius height, then pick the centre" },
+  // DS and SETTINGS only: the prompt also accepts SE for this, but SE is an object-snap
+  // override key, and no override key may be claimed as a command alias.
+  { name: "DSETTINGS", aliases: ["DS", "SETTINGS"], description: "Open the drawing options dialog (same dialog as OPTIONS)" },
+  { name: "EXPORT", aliases: ["EXP"], description: "Save as another format: EXPORT PDF (PLOT), SVG (SVGSAVE) or PNG (SHAREVIEW)" },
+  { name: "EXTRUDE", aliases: ["EXT"], description: "Extrude the selected closed polylines by a height into 3D solids" },
+  { name: "HELP", aliases: ["?"], description: "List every command with its aliases and description" },
+  { name: "INTERSECT", aliases: ["IN"], description: "Boolean intersect of two selected solids, keeping the shared volume only" },
+  { name: "LAYOUT", aliases: ["LO"], description: "List the layouts, or create one (LAYOUT NEW <name>) or delete one (LAYOUT DELETE <name|number>)" },
+  { name: "LWDISPLAY", aliases: ["LWDISP"], description: "Turn lineweight display on or off" },
+  { name: "LWEIGHT", aliases: ["LW"], description: "Open the lineweight dialog, or set the current lineweight in mm" },
+  { name: "MASSPROP", aliases: ["VOLUME"], description: "Report the volume of the selected extruded solids" },
+  { name: "MLINE", aliases: ["ML"], description: "Draw multiple parallel lines: MLINE width" },
+  { name: "OPTIONS", aliases: ["OP", "PREFERENCES"], description: "Open the drawing options dialog" },
+  { name: "PASTEBLOCK", aliases: ["PB"], description: "Paste the clipboard as a block at a picked point" },
+  { name: "PLAN", aliases: ["STRAIGHTEN", "UPRIGHT"], description: "Straighten the view: remove a twist so the drawing reads upright" },
+  { name: "QLEADER", aliases: ["QLE"], description: "Draw a leader with annotation" },
+  { name: "REFCLOSE", aliases: ["RCLOSE"], description: "Close a REFEDIT session, saving the edited entities back into the block" },
+  { name: "REFEDIT", aliases: [], description: "Start an in-place edit session on a block: REFEDIT <block>" },
+  { name: "REGION", aliases: ["REG"], description: "Report the area of the drawing's closed polylines" },
+  { name: "SPELL", aliases: ["SP"], description: "Check the spelling of TEXT objects and list the words it does not know" },
+  { name: "SUBTRACT", aliases: ["SU"], description: "Boolean subtract of two selected solids: removes the second from the first" },
+  { name: "TIME", aliases: [], description: "Report the drawing's time statistics: created, opened, last edit, revision, elapsed" },
+  { name: "UNION", aliases: ["UNI"], description: "Boolean union of two selected solids" },
+  { name: "XOPEN", aliases: ["XREFOPEN"], description: "List the XREFs in the registry with path, parent and status" },
+  { name: "XREF", aliases: ["XR"], description: "Attach an external DWG/DXF reference to the current drawing" },
+  { name: "XBIND", aliases: ["XB"], description: "XBIND <name> | *: make an attached reference's layers local, so its geometry is ordinary geometry" },
+  { name: "MINSERT", aliases: [], description: "MINSERT <block> [rows] [columns] [row spacing] [column spacing]: insert a block as a rectangular array" },
+  { name: "BASE", aliases: [], description: "BASE [x,y]: read or set the drawing's insertion base point ($INSBASE)" },
+  { name: "RENAME", aliases: ["REN"], description: "RENAME <old> <new> | RENAME LAYER|BLOCK <old> <new>: rename a layer or a block" },
+  { name: "XCLIP", aliases: [], description: "XCLIP <name> [ON|OFF|DELETE] | XCLIP <name> <x1,y1> <x2,y2>: clip an attached reference to a rectangle" },
 ];
 
 const BG: Record<string, string> = {
@@ -1905,6 +1977,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   }
   /** Display tolerances separately from the raw measurement history. */
   function dimLabelFor(rec: DIM.DimRecord, style: DIM.DimStyle): DIM.DimLabel {
+    // DIMEDIT N: the text the user typed stands in for the measurement, and the
+    // measurement itself is untouched, so DIMEDIT H brings it back.
+    if (rec.textOverride != null) return rec.textOverride;
     const nominal = dimTextFor(rec, style);
     if (!style.tolerance || style.tolerance.mode === "none" || rec.mode === "center") return nominal;
     const measured = DIM.measureRecord(rec);
@@ -1926,6 +2001,35 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (entities.length) dimRecords.set(rec.id, rec);
     return entities;
   }
+  /** Every dimension id touched by the current selection. */
+  function dimIdsInSelection(): string[] {
+    const ids = new Set<string>();
+    for (const i of sel) { const d = ents[i]?.meta?.dimId; if (d) ids.add(d); }
+    return [...ids];
+  }
+
+  /**
+   * Applies a change to dimension records and swaps their geometry in one
+   * undoable replace: the old tagged entities go out, the rebuilt ones come in,
+   * so Undo restores the annotation in a single step. Returns how many
+   * dimensions were rebuilt.
+   */
+  function rebuildDims(ids: string[], change: (rec: DIM.DimRecord) => void): number {
+    let n = 0;
+    for (const id of ids) {
+      const rec = dimRecords.get(id);
+      if (!rec) continue;
+      change(rec);
+      const before = ents.filter((e) => e.meta?.dimId === id);
+      const after = commitDimRecord(rec);
+      if (!before.length || !after.length) continue;
+      commitModify(before, after);
+      n++;
+    }
+    if (n) { markDirty(); showProps(); draw(); }
+    return n;
+  }
+
   /** Registers a newly placed dimension and returns its tagged entities. */
   function createDimEntities(args: {
     first: M.Pt; second: M.Pt; placement: M.Pt; mode: DIM.DimMode; axis?: "x" | "y";
@@ -1980,8 +2084,26 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     bounds: M.BBox | null = null;
   /** What the first open fits to: the drawing's main cluster. */
   let openFitBounds: M.BBox | null = null;
+  /**
+   * Whether the Model tab has already been shown since this drawing opened. The
+   * open fit is used for that FIRST showing only: a drawing that opens on a paper
+   * layout (his sheet drawings do) would otherwise frame Model from the geometry
+   * box when the user clicks the Model tab, which is the blob at a 500,000 mm
+   * scale bar. After that, switching tabs refits the space as it always did, so a
+   * view the user zoomed is not thrown away on the next switch.
+   */
+  let modelOpenFitUsed = false;
   /** The view the drawing opened on, kept so Home can return to it exactly. */
   let openedView: M.View | null = null;
+  /**
+   * The Model view as the user left it. A tab switch used to refit Model from
+   * `bounds` - the box around every entity, far clusters included - so leaving
+   * Model for a sheet and coming back threw the drawing away: on his 54 MB plan
+   * the round trip landed at 25% with the plan a dot, after the open had framed
+   * it at 129%. The view you left is the view you come back to; the open fit
+   * still governs the first showing.
+   */
+  let modelView: M.View | null = null;
   let view: M.View = { cx: 0, cy: 0, scale: 1, w: 800, h: 600 };
   const history: M.View[] = [];
   let tool: Tool = "select";
@@ -2241,17 +2363,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   }
 
   /** Every raster the drawing points at, with whether its pixels are available. */
-  function drawingImages(): Array<{ file: string; supplied: boolean; unresolved: boolean; embedded?: string; handle?: string }> {
-    const out: Array<{ file: string; supplied: boolean; unresolved: boolean; embedded?: string; handle?: string }> = [];
+  function drawingImages(): Array<{ file: string; supplied: boolean; unresolved: boolean }> {
+    const out: Array<{ file: string; supplied: boolean; unresolved: boolean }> = [];
     for (const e of ents) {
       if (e.type !== "IMAGE") continue;
-      // An embedded picture (an OLE frame) has no file to supply: it travels
-      // inside the drawing. Counting it as a reference with no resolved path
-      // made IMAGELIST offer IMAGEATTACH for a picture that is already here.
-      if (e.embedded) {
-        if (!out.some((q) => q.embedded === e.embedded && q.handle === e.handle)) out.push({ file: "", supplied: false, unresolved: false, embedded: e.embedded, handle: e.handle });
-        continue;
-      }
       const file = (e.file ?? "").trim();
       // A reference whose path did not resolve is still a reference. Skipping it
       // made IMAGELIST answer "this drawing references no raster images" while
@@ -2265,42 +2380,28 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     return out;
   }
 
+  /** References whose clip keeps what is outside the boundary; not drawable here. */
+  function invertedClipFiles(): Set<string> {
+    const out = new Set<string>();
+    for (const e of ents) {
+      if (e.type !== "IMAGE") continue;
+      if (e.clip && e.clip.length > 2 && (e.clipOn ?? true) && e.clipInside === false) out.add((e.file ?? "").trim().toLowerCase());
+    }
+    return out;
+  }
+
   /** Report the drawing's raster references (command IMAGELIST). */
   function listImages(): void {
     const list = drawingImages();
     if (!list.length) { logCmd("IMAGELIST: this drawing references no raster images."); return; }
-    const embedded = list.filter((q) => q.embedded);
-    const named = list.filter((q) => !q.unresolved && !q.embedded);
-    // Each embedded frame gets its own state: a format this build cannot draw,
-    // a frame the picture budget left out, and a frame whose source is gone are
-    // three different facts, and none of them is a file the user can attach.
-    const embeddedNote = embedded.length
-      ? `${embedded.length} embedded picture${embedded.length === 1 ? "" : "s"} inside the drawing (${embedded
-          .map((q) => {
-            const st = embeddedFrameState(doc?.sourceDigest, q.handle, q.embedded, doc?.embeddedPicturesSkipped ?? []);
-            const label: Record<string, string> = {
-              drawn: "drawn",
-              ready: "drawn when on screen",
-              unsupported: `format ${(q.embedded || "").toUpperCase()} not drawn yet`,
-              "budget-skipped": "over the picture budget",
-              "needs-source": "needs its source file",
-              undecodable: "could not be decoded",
-            };
-            return `#${q.handle ?? "?"} ${label[st] ?? st}`;
-          })
-          .join(", ")}) - carried by the drawing, no file to supply`
-      : "";
-    const unresolved = list.filter((q) => q.unresolved).length;
+    const named = list.filter((q) => !q.unresolved);
+    const unresolved = list.length - named.length;
     const missing = named.filter((q) => !q.supplied).length;
-    const parts = named.map((q) => `${q.file}${q.supplied ? " (supplied)" : " (missing)"}`);
+    const inverted = invertedClipFiles();
+    const parts = named.map((q) => `${q.file}${q.supplied ? " (supplied)" : " (missing)"}${inverted.has(q.file.toLowerCase()) ? " (inverted clipping not previewed)" : ""}`);
     if (unresolved) parts.push(`${unresolved} with no resolved path (the drawing references an image but not which file)`);
-    const refCount = named.length + unresolved;
-    const head = refCount
-      ? `${refCount} image reference${refCount === 1 ? "" : "s"} - ${parts.join(", ")}.`
-      : "";
     logCmd(
-      `IMAGELIST: ${head}` +
-      (embeddedNote ? `${head ? " " : ""}${embeddedNote}.` : "") +
+      `IMAGELIST: ${list.length} image reference${list.length === 1 ? "" : "s"} - ${parts.join(", ")}.` +
       (missing || unresolved ? " IMAGEATTACH supplies one file, IMAGEFOLDER supplies the folder it sits in." : ""),
     );
   }
@@ -2620,6 +2721,18 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   let drawingClock = AcadParity.createClock();
   let copyBasePt: M.Pt | null = null;
   let mlineWidth = 50;
+  // TRACE band width (drawing units); TRACE <width> sets it, otherwise the
+  // current polyline width stands, and 0 falls back to 1 unit so a bare TRACE
+  // still draws a visible band.
+  let traceWidth = 1;
+  // TRACE asks for its width before the first point, exactly as AutoCAD does.
+  // A bare TRACE arms this; the next typed number becomes the width.
+  let traceAwaitWidth = false;
+  // FILL: AutoCAD's display toggle for solids, wide polylines and hatches.
+  // Off, the geometry keeps its boundary and loses only the fill.
+  let fillMode = true;
+  // DIMTEDIT with no option: the dimensions whose text is waiting for a pick.
+  let dimTextEditIds: string[] = [];
   let layerVisStack: string[][] = [];
   let refEditName: string | null = null;
   /**
@@ -2644,6 +2757,24 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     dimIdsAtOpen: Set<string>;
   } | null = null;
   const xrefManager = new AcadAdv.XrefManager();
+  /**
+   * XCLIP boundaries, keyed by the reference's layer prefix. A boundary is a
+   * rectangle in world coordinates plus whether it is switched on; the paint
+   * path clips that reference's entities to it. An empty map is the normal
+   * case and costs one length check per painted entity.
+   */
+  const xclipBounds = new Map<string, { minX: number; minY: number; maxX: number; maxY: number; on: boolean }>();
+  /** The reference waiting for its two boundary picks. */
+  let xclipPickFor: (typeof xrefs)[number] | null = null;
+  /** The boundary that applies to a layer, or null. */
+  function xclipFor(layer: string): { minX: number; minY: number; maxX: number; maxY: number; on: boolean } | null {
+    if (!xclipBounds.size) return null;
+    for (const [prefix, clip] of xclipBounds) {
+      if (!clip.on) continue;
+      if (layer.startsWith(prefix)) return clip;
+    }
+    return null;
+  }
   const dynBlocks = new AcadAdv.DynBlockStore();
   /** Dynamic-block parameter sets, authored in the editor (A9). Loaded from localStorage at startup; see saveDynParamSet. */
   const dynParamStore = new Dyn9.DynParamStore();
@@ -3116,7 +3247,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
   const inv = () => cmode === "invert";
   const fg = () => (bg === "white" || inv() ? 0x000000 : 0xffffff);
-  const visible = (e: DxfEntity) => !hidden.has(e.layer) && !hiddenEntities.has(e) && (typeFilter.size === 0 || typeFilter.has(e.type)) && Sel18.matchesFilterTree(e, propFilter);
+  const visible = (e: DxfEntity) => !hidden.has(e.layer) && !hiddenEntities.has(e) && (typeFilter.size === 0 || typeFilter.has(Compound.objectTypeOf(e))) && Sel18.matchesFilterTree(e, propFilter);
   /** True only while doPlot renders: non-plotting layers are skipped
    * from the plot output (A16) but stay visible on screen, in picks
    * and in exports — the flag is set around the single synchronous
@@ -3195,7 +3326,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   /** Effective transparency percent for an entity (entity 440 wins over its layer's). */
   function alphaOf(e: DxfEntity): number {
     const t = e.transparency ?? layerOf(e.layer)?.transparency ?? 0;
-    let a = t > 0 ? Math.max(0.1, 1 - t / 100) : 1;
+    // A DWG stores transparency 0-255 (0 opaque, 255 invisible); a DXF stores
+    // 0-90 percent. Reading 230 as percent put a 90%-transparent ceiling hatch
+    // and a 10%-transparent one through the same clamp.
+    let a = t > 0 ? Math.max(0.02, 1 - t / (t > 100 ? 255 : 100)) : 1;
     // Plot style screening (ink coverage) combines with entity transparency.
     if (cmode === "style" && plotStyle) {
       const r = resolvePlotStyle(plotStyle.table, plotEntryOf(e));
@@ -3206,6 +3340,25 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
 
   const fmt = (v: number, p = 1) => M.formatQty(v * scaleCal, doc?.units, du, p);
   const dpr = () => window.devicePixelRatio || 1;
+  // A hairline is one DEVICE pixel, as in AutoCAD. One CSS pixel is two device
+  // pixels on a 2x display, which doubles the ink of every line in the drawing:
+  // on a dense hatch that is the difference between line work and a wash.
+  const hairlinePx = () => 1 / dpr();
+  /**
+   * Snap a screen coordinate to the centre of a pixel so a one-pixel stroke
+   * covers exactly one row or column.
+   *
+   * A hairline drawn at a fractional coordinate is antialiased across two rows
+   * at partial alpha each. On dense line work - the ceiling pattern in
+   * rcp_mezz sits on a 240 mm pitch, which is 3 px at the sweep's zoom - two
+   * half-covered rows with one clear row between them read as a wash of tone,
+   * not as lines. AutoCAD's hairlines land on the pixel grid and cover one row,
+   * which is why the same drawing reads as line work there. Only hairlines are
+   * snapped: a real lineweight keeps its width, and curves are left alone so
+   * they do not stair-step.
+   */
+  const snapHairline = (v: number): number => Math.round(v) + 0.5;
+  const hairlineStroke = (ctx: CanvasRenderingContext2D): boolean => ctx.lineWidth <= hairlinePx() + 1e-6;
   const status = (m: string) => {
     busyEl.textContent = m;
     busyEl.style.display = m ? "block" : "none";
@@ -3230,34 +3383,64 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   // Pattern-line budget for one render, shared by every hatch (#893).
   let hatchLineBudget = 0;
   const strokePaths = new Map<string, Path2D>();
-  function drawStrokeLine(c: CanvasRenderingContext2D, font: StrokeFont, text: string, px: number, align: string, y: number): boolean {
+  /**
+   * Size the browser face at which a fallback character's cap height matches the
+   * stroke face's: the stroke caps are exactly `px` tall, a sans cap is ~0.72 em.
+   */
+  const STROKE_TEXT_SCALE = 1.38;
+  function drawStrokeLine(
+    c: CanvasRenderingContext2D, font: StrokeFont, text: string, px: number, align: string, y: number,
+    cssFont?: (size: number) => string,
+  ): boolean {
     if (strokeBudget <= 0 || !text) return false;
-    const w = strokeLineWidth(font, text);
-    if (w == null) return false;
-    strokeBudget -= text.length;
-    const key = font.id + "|" + text;
-    let path = strokePaths.get(key);
-    if (!path) {
-      const polys = strokeLinePolylines(font, text);
-      if (!polys) return false;
-      path = new Path2D();
-      for (const pl of polys) {
-        pl.forEach(([gx, gy], i) => (i ? path!.lineTo(gx, gy) : path!.moveTo(gx, gy)));
-        if (pl.length === 1) path.lineTo(pl[0][0] + 0.01, pl[0][1]);
-      }
-      if (strokePaths.size > 4000) strokePaths.clear();
-      strokePaths.set(key, path);
-    }
     const sc = px / CAP_UNITS;
-    c.save();
-    c.translate(align === "center" ? (-w * sc) / 2 : align === "right" ? -w * sc : 0, y);
-    c.scale(sc, sc);
-    c.strokeStyle = c.fillStyle;
-    c.lineWidth = 1.1 / sc;
-    c.lineCap = "round";
-    c.lineJoin = "round";
-    c.stroke(path);
-    c.restore();
+    // A line is laid out glyph by glyph rather than all-or-nothing: one character
+    // the stroke face has no shape for (Ø in a diameter note, an Arabic word) used
+    // to flip the whole note to a browser font, which is a different typeface and
+    // a different weight from every other note on the drawing. The strokes still
+    // draw as strokes; only those characters are filled, at their own position on
+    // the same baseline, with the entity's own face.
+    const layout = strokeLineLayout(font, text, cssFont ? (ch: string) => {
+      c.save();
+      c.font = cssFont(px * STROKE_TEXT_SCALE);
+      const wpx = c.measureText(ch).width;
+      c.restore();
+      return wpx / sc;
+    } : undefined);
+    if (!(layout.width > 0)) return false;
+    const w = layout.width;
+    strokeBudget -= text.length;
+    const tx = align === "center" ? (-w * sc) / 2 : align === "right" ? -w * sc : 0;
+    if (layout.polylines.length) {
+      const key = font.id + "|" + text;
+      let path = strokePaths.get(key);
+      if (!path) {
+        path = new Path2D();
+        for (const pl of layout.polylines) {
+          pl.forEach(([gx, gy], i) => (i ? path!.lineTo(gx, gy) : path!.moveTo(gx, gy)));
+          if (pl.length === 1) path.lineTo(pl[0][0] + 0.01, pl[0][1]);
+        }
+        if (strokePaths.size > 4000) strokePaths.clear();
+        strokePaths.set(key, path);
+      }
+      c.save();
+      c.translate(tx, y);
+      c.scale(sc, sc);
+      c.strokeStyle = c.fillStyle;
+      c.lineWidth = 1.1 / sc;
+      c.lineCap = "round";
+      c.lineJoin = "round";
+      c.stroke(path);
+      c.restore();
+    }
+    if (layout.missing.length && cssFont) {
+      c.save();
+      c.font = cssFont(px * STROKE_TEXT_SCALE);
+      c.textAlign = "left";
+      c.textBaseline = "alphabetic";
+      for (const m of layout.missing) c.fillText(m.ch, tx + m.x * sc, y);
+      c.restore();
+    }
     return true;
   }
 
@@ -3333,7 +3516,19 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     }
   }
 
-  const nativeBlocksOn = (): boolean => { try { return localStorage.getItem("obs.cad.nativeBlocks") === "1"; } catch { return false; } };
+  /** NATIVEBLOCKS: "on" and "off" are the user's explicit choice; unset is auto. */
+  const nativeBlocksChoice = (): "on" | "off" | "auto" => {
+    try { const v = localStorage.getItem("obs.cad.nativeBlocks"); return v === "1" ? "on" : v === "0" ? "off" : "auto"; } catch { return "auto"; }
+  };
+  const nativeBlocksOn = (): boolean => nativeBlocksChoice() === "on";
+  /**
+   * With no explicit choice the mapper decides, from what expansion would
+   * actually cost: a drawing whose references would expand past its limit opens
+   * with the references kept and draws them from the block table, everything
+   * else expands exactly as before. Size on disk is not the measure - a small
+   * drawing with heavy repeated blocks can cost more than a large light one.
+   */
+  const nativeBlocksFor = (): boolean | undefined => (nativeBlocksChoice() === "auto" ? undefined : nativeBlocksOn());
   /** >0 while drawing highlight / ghost overlays: block children then keep the caller's stroke style. */
   let inheritStyle = 0;
   /**
@@ -3426,6 +3621,31 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     try { drawEntity(c, e, v); } finally { inheritStyle--; }
   };
 
+  /**
+   * A block's own box in block space, computed once per definition and reused
+   * for every reference to it. This is what lets a reference be culled as one
+   * object instead of walking its definition's children on every frame.
+   */
+  let blockBoxCache = new Map<string, M.BBox | null>();
+  let blockBoxCacheDoc: DxfDocument | null = null;
+  function blockBoxOf(e: Extract<DxfEntity, { type: "INSERT" }>): M.BBox | null {
+    if (blockBoxCacheDoc !== doc) {
+      blockBoxCache = new Map();
+      blockBoxCacheDoc = doc;
+    }
+    const name = String(e.name ?? "");
+    if (blockBoxCache.has(name)) return blockBoxCache.get(name) ?? null;
+    let box: M.BBox | null = null;
+    const kids = doc?.blocks?.[name]?.entities ?? [];
+    for (const k of kids) {
+      const b = M.entityBBox(k);
+      if (!Number.isFinite(b.minX + b.minY + b.maxX + b.maxY)) continue;
+      box = box ? M.unionBBox(box, b) : b;
+    }
+    blockBoxCache.set(name, box);
+    return box;
+  }
+
   function drawEntity(c: CanvasRenderingContext2D, e: DxfEntity, v: M.View, flipY = true): void {
     const P = (x: number, y: number) => M.worldToScreen(v, x, y);
     c.beginPath();
@@ -3434,11 +3654,23 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       // A9: parameters are evaluated in block space first (resolvedDynOf).
       case "INSERT": {
         const kids = resolvedDynOf(e);
-        if (!kids.length) {
+        const dot = (): void => {
           const p = P(e.position.x, e.position.y);
           c.moveTo(p.x - 4, p.y); c.lineTo(p.x + 4, p.y); c.moveTo(p.x, p.y - 4); c.lineTo(p.x, p.y + 4);
           c.stroke();
-          break;
+        };
+        if (!kids.length) { dot(); break; }
+        {
+          // A reference whose whole definition is under a pixel at this zoom is a
+          // dot on screen. Drawing its definition stroke by stroke is exactly the
+          // cost that made a ceiling plan full of repeated devices unusable, and
+          // none of it can be seen. Display only: the reference and its block are
+          // untouched, and the moment it is big enough it draws in full.
+          const bb = blockBoxOf(e);
+          if (bb) {
+            const sx = Math.abs(e.scale?.x ?? 1), sy = Math.abs(e.scale?.y ?? 1);
+            if (M.referenceIsSubPixel(bb, { x: sx, y: sy }, v.scale)) { dot(); break; }
+          }
         }
         c.save();
         for (const k of kids) {
@@ -3462,7 +3694,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
             c.strokeStyle = col;
             c.fillStyle = col;
             c.setLineDash(dashFor(k, v));
-            c.lineWidth = lwtOn && !(k.type === "LWPOLYLINE" && k.hatch) ? lineweightPxFor(k) : lwtOn ? lw : 1;
+            c.lineWidth = lwtOn && !(k.type === "LWPOLYLINE" && k.hatch) ? Math.max(hairlinePx(), lineweightPxFor(k)) : lwtOn ? lw : hairlinePx();
             c.globalAlpha = alphaOf(k);
           }
           drawEntity(c, k, v, flipY);
@@ -3475,6 +3707,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       case "LINE": {
         const a = P(e.start.x, e.start.y),
           b = P(e.end.x, e.end.y);
+        if (hairlineStroke(c)) {
+          a.x = snapHairline(a.x); a.y = snapHairline(a.y);
+          b.x = snapHairline(b.x); b.y = snapHairline(b.y);
+        }
         c.moveTo(a.x, a.y);
         c.lineTo(b.x, b.y);
         c.stroke();
@@ -3551,7 +3787,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         // so a taper visibly tapers and an arc stays thick along its curve.
         const segs = Poly.displaySegments(e);
         if (!segs.length) break;
-        if (!segs.some((s) => s.startWidth > 0 || s.endWidth > 0)) {
+        // FILL OFF also flattens a wide polyline to its hairline: the width is
+        // a fill in AutoCAD's terms, so the toggle governs it too.
+        if (!fillMode || !segs.some((s) => s.startWidth > 0 || s.endWidth > 0)) {
           // Hairline: one continuous path (miter joins, as before)
           // through the tessellated points, so arcs render as arcs.
           const pts = Poly.displayPoints(e).map((q) => P(q.x, q.y));
@@ -3650,12 +3888,23 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
             c.fillRect(xoff - px * 0.15, top, wpx + px * 0.3, Math.max(px, bot - top));
             c.restore();
           }
-          const styled = !!e.runs?.some((r) => r.color != null || r.rgb != null || r.bold || r.italic);
+          const styled = lines.some((ls) => ls.some((r) =>
+            r.color != null || r.rgb != null || r.bold || r.italic ||
+            r.heightScale != null || r.heightAbs != null || r.widthFactor != null || r.stack != null ||
+            r.underline || r.overline,
+          ));
           if (!styled) {
-            const shx = px >= 5 ? strokeFontFor(e.font) : undefined;
+            // A note that names no font at all still draws in CAD's default SHX
+            // face, not in the browser's sans stack: his drawing has 5,847 notes
+            // and not one carries a font name, which is the difference between a
+            // drawing of thin CAD strokes and one of browser text. A note that
+            // DOES name a family keeps it - a named TrueType face is not ours to
+            // override.
+            const named = typeof e.font === "string" && e.font.trim() !== "";
+            const shx = px >= 5 ? (named ? strokeFontFor(e.font) : strokeFontFor("txt")) : undefined;
             for (let li = 0; li < lines.length; li++) {
               const lineText = lines[li].map((r) => r.text).join("");
-              if (shx && drawStrokeLine(c, shx, lineText, Math.min(px, 600), e.align ?? "left", -bl[li] * ts)) continue;
+              if (shx && drawStrokeLine(c, shx, lineText, Math.min(px, 600), e.align ?? "left", -bl[li] * ts, (size) => M.textFontCss(e, size))) continue;
               c.fillText(lineText, 0, -bl[li] * ts);
             }
           } else {
@@ -3669,17 +3918,96 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
               const line = lines[li];
               if (!line.length) continue;
               const pxs = Math.min(px, 600);
-              const widths = line.map((r) => {
-                c.font = M.textFontCss(r.bold != null || r.italic != null ? { ...e, bold: r.bold, italic: r.italic } : e, pxs);
-                return c.measureText(r.text).width;
-              });
+              // \H scales this run's glyphs, \W stretches them, and a stacked
+              // fraction is two rows in the space of one. All three are per run,
+              // so they are applied per run rather than to the whole note.
+              const runPx = (r: (typeof line)[number]): number => {
+                const f = r.heightAbs != null && e.height > 0 ? r.heightAbs / e.height : (r.heightScale ?? 1);
+                return Math.max(1, Math.min(pxs * f, 600));
+              };
+              const runFont = (r: (typeof line)[number], size: number) =>
+                M.textFontCss(r.bold != null || r.italic != null ? { ...e, bold: r.bold, italic: r.italic } : e, size);
+              // Which face draws this run: the entity's SHX stroke face when it has
+              // one (a note that names no font still draws in CAD's default face).
+              const runStroke = (r: (typeof line)[number], size: number) => {
+                if (size < 5) return undefined;
+                const named = typeof e.font === "string" && e.font.trim() !== "";
+                return named ? strokeFontFor(e.font) : strokeFontFor("txt");
+              };
+              // A run's advance has to come from the face that draws it. A run
+              // stroked in the SHX face is wider than the browser's measurement of
+              // the same characters, so measuring in the browser font started every
+              // run inside the one before it and swallowed the word spaces: a
+              // coloured "AB CD EF" drew as "ABCDEF", while the same note without a
+              // colour code (drawn as one stroke line) kept its spaces.
+              const runWidth = (r: (typeof line)[number]): number => {
+                const size = runPx(r);
+                if (r.stack) {
+                  c.font = runFont(r, size);
+                  const w = Math.max(c.measureText(r.stack.num).width, c.measureText(r.stack.den).width) * 0.7;
+                  return w * (r.widthFactor ?? 1);
+                }
+                const shx = runStroke(r, size);
+                if (shx) {
+                  const wpx = strokeLineWidthPx(shx, r.text, size, (ch) => {
+                    c.save();
+                    c.font = runFont(r, size * STROKE_TEXT_SCALE);
+                    const w = c.measureText(ch).width;
+                    c.restore();
+                    return w / (size / CAP_UNITS);
+                  });
+                  if (wpx > 0) return wpx * (r.widthFactor ?? 1);
+                }
+                c.font = runFont(r, size);
+                return c.measureText(r.text).width * (r.widthFactor ?? 1);
+              };
+              const widths = line.map(runWidth);
               const total = widths.reduce((a, b) => a + b, 0);
               let x = e.align === "center" ? -total / 2 : e.align === "right" ? -total : 0;
               line.forEach((r, ri) => {
-                if (r.bold != null || r.italic != null)
-                  c.font = M.textFontCss({ ...e, bold: r.bold, italic: r.italic }, pxs);
+                const size = runPx(r);
+                c.font = runFont(r, size);
                 c.fillStyle = r.rgb != null ? rgbToCss(r.rgb & 0xffffff) : r.color != null ? rgbToCss(aciToRgb(r.color, fg())) : base as string;
-                c.fillText(r.text, x, -bl[li] * ts);
+                const y = -bl[li] * ts;
+                c.save();
+                c.translate(x, y);
+                if (r.widthFactor != null && r.widthFactor !== 1) c.scale(r.widthFactor, 1);
+                if (r.stack) {
+                  // Numerator over denominator, a bar between them for \S1/2;
+                  const small = size * 0.7;
+                  c.font = runFont(r, small);
+                  const wNum = c.measureText(r.stack.num).width, wDen = c.measureText(r.stack.den).width;
+                  const cx = Math.max(wNum, wDen) / 2;
+                  c.fillText(r.stack.num, cx - wNum / 2, -size * 0.35);
+                  c.fillText(r.stack.den, cx - wDen / 2, size * 0.55);
+                  if (r.stack.bar) {
+                    c.beginPath();
+                    c.lineWidth = Math.max(0.6, size * 0.06);
+                    c.moveTo(0, -size * 0.08);
+                    c.lineTo(Math.max(wNum, wDen), -size * 0.08);
+                    c.stroke();
+                  }
+                } else {
+                  // A note whose runs carry a colour (or any other inline style)
+                  // used to lose its SHX strokes here and fall back to a browser
+                  // font, which is a different typeface and a different weight
+                  // from what the drawing asks for. The stroke font is chosen by
+                  // the entity's style font, so every run of it can use it.
+                  const shx = runStroke(r, size);
+                  if (!shx || !drawStrokeLine(c, shx, r.text, size, "left", 0, (s2) => runFont(r, s2))) c.fillText(r.text, 0, 0);
+                }
+                // %%u / %%o: AutoCAD's underline and overline run under and over
+                // the glyphs they cover, so they are stroked per run at the run's
+                // own size, inside the same width-factor transform.
+                if (r.underline || r.overline) {
+                  const runW = widths[ri] / (r.widthFactor && r.widthFactor !== 1 ? r.widthFactor : 1);
+                  c.beginPath();
+                  c.lineWidth = Math.max(0.7, size * 0.055);
+                  if (r.overline) { c.moveTo(0, -size * 0.86); c.lineTo(runW, -size * 0.86); }
+                  if (r.underline) { c.moveTo(0, size * 0.14); c.lineTo(runW, size * 0.14); }
+                  c.stroke();
+                }
+                c.restore();
                 x += widths[ri];
               });
               c.fillStyle = base;
@@ -3697,40 +4025,21 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         const p0 = P(e.position.x, e.position.y);
         const pu = P(e.position.x + e.u.x, e.position.y + e.u.y);
         const pv = P(e.position.x + e.v.x, e.position.y + e.v.y);
-        // An embedded picture (an OLE frame) carries its bytes inside the
-        // drawing. They are held by source digest and frame handle, decoded once
-        // into a canvas, and drawn through the frame's own axes below.
-        if (e.embedded && e.handle) {
-          const digest = doc?.sourceDigest;
-          const entry = embeddedPictureFor(digest, e.handle);
-          let bitmap = digest ? (decodedPictureFor(digest, e.handle) as { canvas: HTMLCanvasElement } | undefined) : undefined;
-          if (!bitmap && entry && digest) {
-            const made = wmfBitmapToCanvas(entry.bytes);
-            if (made) { bitmap = made; rememberDecodedPicture(digest, e.handle, made); }
-            else rememberUndecodable(digest, e.handle);
-          }
-          if (bitmap) {
-            c.save();
-            c.beginPath();
-            c.rect(p0.x, p0.y, pu.x - p0.x, pu.y - p0.y);
-            c.transform(pu.x - p0.x, pu.y - p0.y, pv.x - p0.x, pv.y - p0.y, p0.x, p0.y);
-            // World y runs up the sheet and a bitmap's first row is its top, so
-            // the picture is flipped inside the frame before it is drawn;
-            // without this the embedded picture lands upside down.
-            c.translate(0, e.pixelSize.h);
-            c.scale(1, -1);
-            c.drawImage(bitmap.canvas, 0, 0, e.pixelSize.w, e.pixelSize.h);
-            c.restore();
-            break;
-          }
-        }
         const key = imageKeyOf(e.file);
         const hit = key ? imageStore.get(key) : undefined;
-        if (hit) {
+        // Inverted clipping (keep what is OUTSIDE the boundary) cannot be drawn
+        // with this canvas clip. Drawing it as an inside crop would show the
+        // opposite of what the file asks for, so the frame is left as a frame -
+        // visibly unsupported - instead of quietly showing the wrong picture.
+        const invertedClip = !!(e.clip && e.clip.length > 2 && (e.clipOn ?? true) && e.clipInside === false);
+        if (hit && !invertedClip) {
           c.save();
           // The clip boundary is stored in world coordinates, so it clips in
           // screen space before the pixel-to-world transform is applied.
-          if (e.clip && e.clip.length > 2) {
+          // Clipping is a property the drawing states: a boundary can be present
+          // with clipping switched off (group 280), and drawing it clipped then
+          // would hide part of a picture the file says is fully visible.
+          if (e.clip && e.clip.length > 2 && (e.clipOn ?? true)) {
             c.beginPath();
             e.clip.forEach((q, i) => { const sp = P(q.x, q.y); i ? c.lineTo(sp.x, sp.y) : c.moveTo(sp.x, sp.y); });
             c.closePath();
@@ -3739,6 +4048,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           c.beginPath();
           c.rect(p0.x, p0.y, pu.x - p0.x, pu.y - p0.y);
           c.transform(pu.x - p0.x, pu.y - p0.y, pv.x - p0.x, pv.y - p0.y, p0.x, p0.y);
+          // A bitmap's first row is its top and v = 0 is the image's bottom
+          // edge, so the rows are flipped inside the frame before the blit.
+          // Flipping rows is not flipping axes: a placement whose own v runs
+          // down, or whose axes are rotated, keeps the mirror or rotation the
+          // file asked for.
+          c.translate(0, e.pixelSize.h);
+          c.scale(1, -1);
           c.drawImage(hit.img, 0, 0, e.pixelSize.w, e.pixelSize.h);
           c.restore();
           break;
@@ -3757,8 +4073,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         c.moveTo(corners[1].x, corners[1].y);
         c.lineTo(corners[3].x, corners[3].y);
         c.stroke();
-        if (e.file) {
-          const label = e.file.split(/[\\/]/).pop() ?? e.file;
+        {
+          // A frame always says what it is. An image whose definition did not
+          // resolve has no file name to print, and leaving the frame blank made
+          // it read as an empty rectangle - the one outcome a reference must
+          // never produce (#860 follow-up). The note about an inverted clip is
+          // part of the frame, not of the file name, for the same reason.
+          const label = e.file ? (e.file.split(/[\\/]/).pop() ?? e.file) : "(image, no file name in the drawing)";
           const mid = { x: (corners[0].x + corners[2].x) / 2, y: (corners[0].y + corners[2].y) / 2 };
           c.save();
           c.fillStyle = `#${fg().toString(16).padStart(6, "0")}`;
@@ -3766,6 +4087,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           c.textAlign = "center";
           c.textBaseline = "middle";
           c.fillText(label, mid.x, mid.y);
+          if (invertedClip) {
+            // Say why the picture is absent, on the frame itself: a bare
+            // outline and a label read as a raster that failed to load.
+            c.fillStyle = "#f59e0b";
+            c.font = "11px system-ui, sans-serif";
+            c.fillText("Inverted clipping not previewed", mid.x, mid.y + 14);
+          }
           c.restore();
         }
         break;
@@ -3881,6 +4209,22 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     v: M.View,
   ): void {
     const h = e.hatch!;
+    if (!fillMode) {
+      // FILL OFF draws the hatch's boundary only, as AutoCAD does: the geometry
+      // is still there and still selects, it just stops painting pixels.
+      c.save();
+      c.beginPath();
+      for (const loop of h.loops) {
+        loop.forEach((q, i) => {
+          const p = M.worldToScreen(v, q.x, q.y);
+          i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y);
+        });
+        c.closePath();
+      }
+      c.stroke();
+      c.restore();
+      return;
+    }
     c.save();
     c.beginPath();
     for (const loop of h.loops) {
@@ -3890,6 +4234,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       });
       c.closePath();
     }
+    // Only the pattern the file carries is drawn. A patterned hatch that names a
+    // pattern but stores no definition for it gets nothing: synthesising lines
+    // from our own table for that name is us drawing something the file did not
+    // give us, which is the one thing a native render may not do. (His rule:
+    // silence in the file is silence on screen.) Solid hatches are unaffected -
+    // they need no definition to fill.
     const fams = h.solid
       ? []
       : h.patternLines?.length
@@ -3897,7 +4247,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
             ? transformToDrawingSpace(h.patternLines, h.angle ?? 0, h.scale ?? 1)
             : h.patternLines
           ).map((f) => ({ angle: (f.angle * 180) / Math.PI, spacing: Math.hypot(f.offset[0], f.offset[1]) }))
-        : M.hatchFamilies(h.pattern, h.angle, h.scale);
+        : [];
     if (h.wipeout) { c.fillStyle = BG[bg] || BG.drafting; c.fill("evenodd"); }
     else if (h.solid && h.gradient) {
       const bb = M.entityBBox(e), ramp = M.gradientRamp(h.gradient, bb);
@@ -3924,19 +4274,36 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const pfams = h.patternLines?.length
         ? (h.patternSpace ? transformToDrawingSpace(h.patternLines, h.angle ?? 0, h.scale ?? 1) : h.patternLines)
         : [];
+      if (!pfams.length && !fams.length) {
+        // No stored pattern definition: nothing to draw, and no tone to invent.
+        c.restore();
+        return;
+      }
       const spacingWorld = pfams.length
         ? Math.min(...pfams.map((f) => Math.hypot(f.offset[0], f.offset[1])))
         : Math.min(...fams.map((f) => f.spacing));
       const spacingPx = spacingWorld * v.scale;
-      const underlay = M.hatchUnderlayAlpha(spacingPx);
+      // The tone is the pattern's coverage at this zoom, not a constant: a dense
+      // pattern paints solid, a sparse one leaves the lines to do the work.
+      // The entity's own alpha (transparency, or plot-style screening) is already
+      // on the context when the entity is painted. Both the tone and the pattern
+      // lines are drawn at that alpha, not at full opacity: 575 of this file's
+      // ceiling hatches on A-CLNG-PATT are 90% transparent, and painting them
+      // opaque is what turns the hall floor into a salmon fill the native app
+      // does not draw.
+      const entityAlpha = c.globalAlpha;
+      const underlay = M.hatchUnderlayAlpha(spacingPx, Math.max(0.6, lw * 0.6));
       if (underlay > 0) {
-        c.globalAlpha = underlay;
+        c.globalAlpha = underlay * entityAlpha;
         c.fill("evenodd");
-        c.globalAlpha = 1;
+        c.globalAlpha = entityAlpha;
       }
       if (!M.hatchDrawsLines(spacingPx) || hatchLineBudget <= 0) {
-        // Coarse level: the light tone is the hatch at this zoom, or for this
-        // render, once the shared line budget is spent.
+        // Two ends share this exit. Sub-pixel spacing: the tone above IS the
+        // hatch at this zoom, because at a fraction of a pixel the lines
+        // cannot be resolved. Frame budget spent: nothing is painted - a
+        // resolvable pattern drawn as tone is a fill the file does not
+        // contain, and a missing hatch reads as thin, a toned one as wrong.
         c.restore();
         return;
       }
@@ -4022,9 +4389,23 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       c.strokeStyle = col;
       c.fillStyle = col;
       c.setLineDash(dashFor(e, v));
-      c.lineWidth = lwtOn && !(e.type === "LWPOLYLINE" && e.hatch) ? lineweightPxFor(e) : lwtOn ? lw : 1;
+      c.lineWidth = lwtOn && !(e.type === "LWPOLYLINE" && e.hatch) ? Math.max(hairlinePx(), lineweightPxFor(e)) : lwtOn ? lw : hairlinePx();
       c.globalAlpha = alphaOf(e);
-      drawEntity(c, e, v);
+      // XCLIP: a clipped reference draws only what falls inside its boundary.
+      // The boundary is in world coordinates, so it is clipped in screen space
+      // before the entity is drawn, the way a raster's own clip is.
+      const clip = xclipFor(String(e.layer ?? ""));
+      if (clip) {
+        c.save();
+        c.beginPath();
+        const ca = M.worldToScreen(v, clip.minX, clip.minY), cb = M.worldToScreen(v, clip.maxX, clip.maxY);
+        c.rect(Math.min(ca.x, cb.x), Math.min(ca.y, cb.y), Math.abs(cb.x - ca.x), Math.abs(cb.y - ca.y));
+        c.clip();
+        drawEntity(c, e, v);
+        c.restore();
+      } else {
+        drawEntity(c, e, v);
+      }
       c.globalAlpha = 1;
     };
     if (ix) {
@@ -4033,7 +4414,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       for (let i = 0; i < list.length; i++) paintAt(i);
     }
     c.setLineDash([]);
-    c.lineWidth = lwtOn ? lw : 1;
+    c.lineWidth = lwtOn ? lw : hairlinePx();
     c.globalAlpha = 1;
   }
 
@@ -4227,6 +4608,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     } else {
       text1 = `${ax.toFixed(4)}, ${ay.toFixed(4)} ${uLabel}`;
       if (tool === "line") text2 = "Specify first point:";
+      else if (tool === "trace") text2 = pts.length ? "Specify next point (Enter to finish):" : "Specify start point:";
       else if (tool === "circle") text2 = "Specify center point:";
       else if (tool === "rect") text2 = "Specify first corner:";
       else if (tool === "arc") text2 = "Specify start point:";
@@ -5089,6 +5471,407 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     return e.points.map((p) => ({ x: p.x, y: p.y }));
   }
 
+  /** The first line of a MEASUREGEOM Angle > Line pair, -1 when none is held. */
+  let measureLineA = -1;
+  /** The circle picked for MEASUREGEOM Angle > Circle, with the point it was picked at. */
+  let measureCircle: { center: M.Pt; from: M.Pt } | null = null;
+
+  /**
+   * MEASUREGEOM's object picks. The command measures what the drawing already
+   * holds and changes nothing: no dimension entity, no edit, no selection.
+   * Each option reports the quantities AutoCAD reports for it.
+   */
+  function onMeasurePick(p: M.Pt): void {
+    const hit = idx ? M.pickEntity(idx, ents, p.x, p.y, 10 / view.scale, visible) : -1;
+    if (hit < 0) {
+      logCmd("MEASUREGEOM: nothing there — pick an object, or Esc to cancel.", true);
+      return;
+    }
+    const e = ents[hit];
+    const report = (msg: string) => {
+      results.push(msg);
+      showMeas();
+      logCmd(msg);
+    };
+    if (tool === "mradius") {
+      if (e.type !== "CIRCLE" && e.type !== "ARC") {
+        logCmd("MEASUREGEOM Radius: pick an arc, circle or polyline arc.");
+        return;
+      }
+      const edge = { x: e.center.x + e.radius, y: e.center.y };
+      drawn.push({ kind: "radius", pts: [{ x: e.center.x, y: e.center.y }, edge] });
+      report(`Radius = ${fmt(e.radius)}, Diameter = ${fmt(e.radius * 2)}`);
+      return;
+    }
+    if (tool === "marea") {
+      const ring = closedPolyPoints(e);
+      if (ring && ring.length >= 3) {
+        drawn.push({ kind: "area", pts: ring.map((q) => ({ x: q.x, y: q.y })) });
+        report(`Area = ${fmt(M.polygonArea(ring), 2)}, Perimeter = ${fmt(M.pathLength(ring, true))}`);
+        return;
+      }
+      if (e.type === "CIRCLE") {
+        const ap = MG.circleAreaPerimeter(e.radius);
+        drawn.push({ kind: "circle", pts: [{ x: e.center.x, y: e.center.y }, { x: e.center.x + e.radius, y: e.center.y }] });
+        report(`Area = ${fmt(ap.area, 2)}, Circumference = ${fmt(ap.perimeter)}`);
+        return;
+      }
+      logCmd("MEASUREGEOM Area: pick a closed polyline or a circle.");
+      return;
+    }
+    if (tool === "mvolume") {
+      const ring = closedPolyPoints(e);
+      const h = Number((e as any)?.meta?.extrudeHeight) || 0;
+      if (!ring || h <= 0) {
+        logCmd("MEASUREGEOM Volume: pick a solid — a closed polyline with an extrude height (BOX/EXTRUDE/CYLINDER).");
+        return;
+      }
+      report(`Volume = ${PolyBool.solidVolume({ ring, height: h }).toFixed(3)}`);
+      return;
+    }
+    if (tool === "manglearc") {
+      if (e.type !== "ARC") {
+        logCmd("MEASUREGEOM Angle > Arc: pick an arc.");
+        return;
+      }
+      const at = (deg: number) => ({
+        x: e.center.x + e.radius * Math.cos((deg * Math.PI) / 180),
+        y: e.center.y + e.radius * Math.sin((deg * Math.PI) / 180),
+      });
+      drawn.push({ kind: "angle", pts: [at(e.startAngle), { x: e.center.x, y: e.center.y }, at(e.endAngle)] });
+      report(`Angle = ${MG.arcSweepDeg(e.startAngle, e.endAngle).toFixed(2)}°`);
+      return;
+    }
+    if (tool === "manglecircle") {
+      if (!measureCircle) {
+        if (e.type !== "CIRCLE") {
+          logCmd("MEASUREGEOM Angle > Circle: pick a circle.");
+          return;
+        }
+        measureCircle = { center: { x: e.center.x, y: e.center.y }, from: p };
+        logCmd("MEASUREGEOM Angle > Circle: specify the second point:", true);
+        return;
+      }
+      const held = measureCircle;
+      measureCircle = null;
+      drawn.push({ kind: "angle", pts: [held.from, held.center, p] });
+      report(`Angle = ${MG.acuteAngleBetweenRadii(held.center, held.from, p).toFixed(2)}°`);
+      return;
+    }
+    if (tool === "mangleline") {
+      if (e.type !== "LINE") {
+        logCmd("MEASUREGEOM Angle > Line: pick a line.");
+        return;
+      }
+      if (measureLineA < 0) {
+        measureLineA = hit;
+        logCmd("MEASUREGEOM Angle > Line: select the second line:", true);
+        return;
+      }
+      const first = ents[measureLineA];
+      measureLineA = -1;
+      if (first.type !== "LINE") {
+        logCmd("MEASUREGEOM Angle > Line: the first pick is no longer a line.");
+        return;
+      }
+      const deg = MG.acuteAngleBetweenSegments(first.start, first.end, e.start, e.end);
+      if (deg == null) {
+        logCmd("MEASUREGEOM Angle > Line: a line has no length.");
+        return;
+      }
+      report(`Angle = ${deg.toFixed(2)}°`);
+      return;
+    }
+  }
+
+  /** MEASUREGEOM Angle's sub-options: Arc, Circle, Line, Vertex. */
+  function measureGeomAngle(subRaw: string): void {
+    const sub = subRaw.trim().toUpperCase();
+    if (sub === "ARC") {
+      setTool("manglearc");
+      logCmd("MEASUREGEOM Angle > Arc: select an arc:", true);
+      return;
+    }
+    if (sub === "CIRCLE") {
+      measureCircle = null;
+      setTool("manglecircle");
+      logCmd("MEASUREGEOM Angle > Circle: select a circle:", true);
+      return;
+    }
+    if (sub === "LINE") {
+      measureLineA = -1;
+      setTool("mangleline");
+      logCmd("MEASUREGEOM Angle > Line: select the first line:", true);
+      return;
+    }
+    if (sub === "VERTEX") {
+      setTool("angle");
+      logCmd("MEASUREGEOM Angle > Vertex: specify the vertex:", true);
+      return;
+    }
+    logCmd(`MEASUREGEOM Angle: "${subRaw}" is not an option — Arc · Circle · Line · Vertex.`);
+  }
+
+  /**
+   * MEASUREGEOM. AutoCAD's one command for the measurements DIST, AREA and
+   * MASSPROP already make; it routes to those tools instead of measuring a
+   * second way, so the two can never disagree.
+   */
+  function measureGeomOption(option: string, rest: string[]): void {
+    const opt = option.trim().toUpperCase();
+    if (opt === "D" || opt === "DIST" || opt === "DISTANCE") {
+      setTool("dist");
+      logCmd("MEASUREGEOM Distance: specify first point:", true);
+      return;
+    }
+    if (opt === "R" || opt === "RADIUS") {
+      setTool("mradius");
+      logCmd("MEASUREGEOM Radius: select an arc, circle or polyline arc:", true);
+      return;
+    }
+    if (opt === "A" || opt === "ANGLE") {
+      const sub = (rest[0] || "").trim();
+      if (sub) {
+        measureGeomAngle(sub);
+        return;
+      }
+      logCmd("MEASUREGEOM Angle: specify [Arc/Circle/Line/Vertex]:", true);
+      pendingOption = {
+        cmd: "MEASUREGEOM A",
+        accept: (o) => {
+          measureGeomAngle(o);
+          return true;
+        },
+      };
+      return;
+    }
+    if (opt === "AR" || opt === "AREA") {
+      const sub = (rest[0] || "").trim().toUpperCase();
+      if (sub === "O" || sub === "OBJECT") {
+        setTool("marea");
+        logCmd("MEASUREGEOM Area > Object: select a closed polyline or a circle:", true);
+        return;
+      }
+      setTool("area");
+      logCmd("MEASUREGEOM Area: specify corner points (Enter to finish), or MEASUREGEOM AR O for an object:", true);
+      return;
+    }
+    if (opt === "V" || opt === "VOLUME") {
+      setTool("mvolume");
+      logCmd("MEASUREGEOM Volume: select a solid:", true);
+      return;
+    }
+    if (opt === "Q" || opt === "QUICK") {
+      setQuickMeasure(true);
+      return;
+    }
+    logCmd(`MEASUREGEOM: "${option.trim()}" is not an option — D(istance) · R(adius) · A(ngle) · AR(ea) · V(olume) · Q(uick).`);
+  }
+
+  /** "x,y" typed on the command line, or null. */
+  function parseXy(text: string): { x: number; y: number } | null {
+    const m = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(text);
+    return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
+  }
+
+  function measureGeomCmd(args: string[]): void {
+    const opt = (args[0] || "").trim();
+    if (opt) {
+      measureGeomOption(opt, args.slice(1));
+      return;
+    }
+    logCmd("MEASUREGEOM: specify option [Distance/Radius/Angle/Area/Volume/Quick]:", true);
+    pendingOption = {
+      cmd: "MEASUREGEOM",
+      accept: (o) => {
+        measureGeomOption(o, []);
+        return true;
+      },
+    };
+  }
+
+  /**
+   * The drawing's system variables, as SETVAR sees them.
+   *
+   * Each entry reads and writes the same state its own command does, so
+   * "SETVAR CLAYER Walls" and "CLAYER Walls" cannot disagree, and a value the
+   * variable's own rule refuses is refused here with the same reason. A write
+   * returns the reason it was refused, or null when it was accepted.
+   */
+  function sysvarTable(): Array<{ name: string; read: () => string; write?: (v: string) => string | null }> {
+    const onOff = (b: boolean) => (b ? "1" : "0");
+    return [
+      {
+        name: "CLAYER",
+        read: () => `"${currentLayer}"`,
+        write: (v) => {
+          if (!doc) return "no drawing is open.";
+          const hit = doc.layers.find((l) => l.name.toLowerCase() === v.trim().toLowerCase());
+          if (!hit) return `there is no layer "${v.trim()}".`;
+          currentLayer = hit.name;
+          buildLayers();
+          updateStatus();
+          return null;
+        },
+      },
+      {
+        name: "CECOLOR",
+        read: () => {
+          const c = getCurrentDrawingProps().color;
+          return c == null ? "BYLAYER" : String(c);
+        },
+        write: (v) => {
+          const want = v.trim().toUpperCase();
+          if (want === "BYLAYER" || want === "BYL") {
+            setCurrentColor(undefined);
+            return null;
+          }
+          const n = Number(want);
+          if (!Number.isInteger(n) || n < 1 || n > 255) return "specify BYLAYER or an ACI colour 1-255.";
+          setCurrentColor(n);
+          return null;
+        },
+      },
+      {
+        name: "CELTSCALE",
+        read: () => {
+          const v = getCurrentDrawingProps().ltScale;
+          return v == null ? "1" : String(v);
+        },
+        write: (v) => {
+          const n = Number(v);
+          if (!Number.isFinite(n) || n <= 0) return "specify a scale greater than 0.";
+          setCurrentLtScale(n);
+          return null;
+        },
+      },
+      {
+        name: "LTSCALE",
+        read: () => String(doc?.ltscale ?? 1),
+        write: (v) => {
+          const n = Number(v);
+          if (!doc) return "no drawing is open.";
+          if (!Number.isFinite(n) || n <= 0) return "specify a positive number.";
+          doc.ltscale = n;
+          draw();
+          return null;
+        },
+      },
+      {
+        name: "FILL",
+        read: () => onOff(fillMode),
+        write: (v) => {
+          const want = v.trim().toUpperCase();
+          const on = want === "ON" || want === "1";
+          const off = want === "OFF" || want === "0";
+          if (!on && !off) return "specify 0/1 or OFF/ON.";
+          fillMode = on;
+          draw();
+          return null;
+        },
+      },
+      {
+        name: "ORTHOMODE",
+        read: () => onOff(orthoOn),
+        write: (v) => {
+          const want = v.trim().toUpperCase();
+          const on = want === "ON" || want === "1";
+          const off = want === "OFF" || want === "0";
+          if (!on && !off) return "specify 0/1 or OFF/ON.";
+          orthoOn = on;
+          updateStatus();
+          draw();
+          return null;
+        },
+      },
+      {
+        name: "GRIDMODE",
+        read: () => onOff(showGrid),
+        write: (v) => {
+          const want = v.trim().toUpperCase();
+          const on = want === "ON" || want === "1";
+          const off = want === "OFF" || want === "0";
+          if (!on && !off) return "specify 0/1 or OFF/ON.";
+          showGrid = on;
+          updateStatus();
+          draw();
+          return null;
+        },
+      },
+      {
+        name: "DYNMODE",
+        read: () => onOff(dynOn),
+        write: (v) => {
+          const want = v.trim().toUpperCase();
+          const on = want === "ON" || want === "1";
+          const off = want === "OFF" || want === "0";
+          if (!on && !off) return "specify 0/1 or OFF/ON.";
+          dynOn = on;
+          updateStatus();
+          draw();
+          return null;
+        },
+      },
+      {
+        // The running snaps as AutoCAD's bitmask. geometric-centre has no bit
+        // in that table, so it keeps its own state instead of being dropped.
+        name: "OSMODE",
+        read: () => {
+          const mask = OSM.maskFromSnaps(snapModes);
+          return snapModes.has("geometric-center") ? `${mask} (geometric centre is not an OSMODE bit; it stays on)` : String(mask);
+        },
+        write: (v) => {
+          const n = Number(v.trim());
+          if (!Number.isInteger(n) || n < 0) return "specify a whole number, e.g. 4135.";
+          const keepGcen = snapModes.has("geometric-center");
+          snapModes.clear();
+          for (const k of OSM.snapsFromMask(n)) snapModes.add(k);
+          if (keepGcen) snapModes.add("geometric-center");
+          snapOn = snapModes.size > 0;
+          const unknown = OSM.unknownMaskBits(n);
+          updateStatus();
+          draw();
+          if (!unknown) return null;
+          return unknown === 1
+            ? "bit 1 means nothing to this engine and was ignored."
+            : `bits ${unknown} mean nothing to this engine and were ignored.`;
+        },
+      },
+    ];
+  }
+
+  /** SETVAR: list every system variable, or read or write one. */
+  function setvarCmd(args: string[]): void {
+    const table = sysvarTable();
+    if (!args.length) {
+      logCmd(`SETVAR: ${table.length} system variables.`);
+      for (const v of table) logCmd(`  ${v.name} = ${v.read()}`);
+      logCmd("SETVAR <name> [<value>] reads or sets one.");
+      return;
+    }
+    const name = args[0].trim().toUpperCase();
+    const hit = table.find((v) => v.name === name);
+    if (!hit) {
+      logCmd(`SETVAR: there is no system variable "${name}" in this engine. SETVAR on its own lists them.`);
+      return;
+    }
+    const value = args.slice(1).join(" ").trim();
+    if (!value) {
+      logCmd(`${hit.name} = ${hit.read()}`);
+      return;
+    }
+    if (!hit.write) {
+      logCmd(`SETVAR: ${hit.name} is read-only here.`);
+      return;
+    }
+    const refused = hit.write(value);
+    if (refused) {
+      logCmd(`SETVAR ${hit.name}: ${refused}`);
+      return;
+    }
+    logCmd(`SETVAR: ${hit.name} = ${hit.read()}`);
+  }
+
   function solidBooleanSelected(op: "union" | "intersect" | "subtract"): void {
     const idxs = [...sel];
     if (idxs.length < 2) { logCmd("SOLID boolean: select two extruded closed polylines."); return; }
@@ -5398,6 +6181,30 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     currentLayer: () => currentLayer,
     lineweightDisplay: () => lwtOn,
     setLineweightDisplay: (on: boolean) => { lwtOn = on; updateStatus(); draw(); },
+    // The View group of the properties palette reads and sets the live canvas
+    // view: the world point at its centre and the world height it shows.
+    view: () => ({ cx: view.cx, cy: view.cy, w: view.w, h: view.h, scale: view.scale }),
+    setView: (nv) => {
+      if (nv.cx != null && Number.isFinite(nv.cx)) view.cx = nv.cx;
+      if (nv.cy != null && Number.isFinite(nv.cy)) view.cy = nv.cy;
+      if (nv.height != null && Number.isFinite(nv.height) && nv.height > 0) view.scale = view.h / nv.height;
+      draw();
+    },
+    // Plot style and Misc: the drawing-wide state the reference palette shows.
+    drawingInfo: () => {
+      const fileName = plotStyle?.fileName ?? null;
+      const ext = fileName ? fileName.split(".").pop()?.toUpperCase() : null;
+      return {
+        plotStyleName: fileName,
+        plotStyleType: ext === "CTB" || ext === "STB" ? ext : null,
+        colorMode: cmode,
+        annoScale,
+        annoScaleLabel: Ann.formatAnnoScale(annoScale),
+        ucsDisplay: ucsActive,
+      };
+    },
+    nextAnnoScale: () => { setAnnoScale(Ann.nextAnnoScale(annoScale)); },
+    setUcsDisplay: (on: boolean) => { setUcs(on); },
   };
   const lineweightPxFor = (e: DxfEntity): number => {
     let mm = e.lineweight ?? layerOf(e.layer)?.lineweight;
@@ -5501,37 +6308,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       logCmd("DATAEXTRACT: nothing to export — open a drawing first.");
       return;
     }
-    const esc = (v: string): string => (/[,"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-    const rows: string[] = [
-      "handle,type,layer,color,linetype,lineweight_mm,text,x,y",
-    ];
-    for (const e of modelEnts) {
-      const anchor =
-        e.type === "LINE"
-          ? e.start
-          : e.type === "CIRCLE" || e.type === "ARC"
-            ? e.center
-            : e.type === "LWPOLYLINE"
-              ? (e.points[0] ?? null)
-              : e.type === "TEXT" || e.type === "POINT"
-                ? e.position
-                : null;
-      rows.push(
-        [
-          String((e as { handle?: string }).handle ?? ""),
-          e.type,
-          e.layer,
-          e.rgb != null ? `#${e.rgb.toString(16).padStart(6, "0").toUpperCase()}` : e.color != null ? `ACI ${e.color}` : "ByLayer",
-          e.lineType ?? "ByLayer",
-          e.lineweight != null ? String(e.lineweight) : "default",
-          e.type === "TEXT" ? e.value : "",
-          anchor ? anchor.x.toFixed(4) : "",
-          anchor ? anchor.y.toFixed(4) : "",
-        ]
-          .map((c) => esc(String(c)))
-          .join(","),
-      );
-    }
+    // One row per entity, named by the object it belongs to (entity-export).
+    const rows: string[] = [EntityExport.ENTITY_CSV_HEADER];
+    for (const e of modelEnts) rows.push(EntityExport.entityCsvRow(e));
     download(new Blob([rows.join("\r\n")], { type: "text/csv" }), `${base()}-entities.csv`);
     logCmd(`DATAEXTRACT: ${modelEnts.length} entities written to ${base()}-entities.csv`);
   }
@@ -5557,6 +6336,33 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     draw();
   }
 
+  /** The objects the last ERASE removed, for OOPS. */
+  let lastErased: DxfEntity[] = [];
+
+  /** OOPS: put the last erased batch back, as one undoable add. */
+  function restoreLastErase(): void {
+    if (!lastErased.length) { logCmd("OOPS: nothing to restore."); return; }
+    const back = lastErased.filter((e) => !ents.includes(e));
+    if (!back.length) {
+      logCmd("OOPS: the last erased objects are already back in the drawing.");
+      lastErased = [];
+      return;
+    }
+    ents = [...ents, ...back];
+    if (layoutI < 0 && !blockEdit) modelEnts = ents;
+    pushUndoAct({ type: "add", entities: back });
+    markDirty();
+    rebuildIndex();
+    // The restored objects are back in `ents`, so the drawing-level palette
+    // (File / Units / Objects / Layers / per-type counts) is stale until it is
+    // re-rendered: ERASE calls showProps and OOPS did not, which left the
+    // Objects field reading 0 next to three visible, selectable lines.
+    showProps();
+    draw();
+    logCmd(`OOPS: restored ${back.length} object(s).`);
+    lastErased = [];
+  }
+
   function eraseSelected(): void {
     if (!sel.size) {
       logCmd(`Command: ERASE — ${domT("0 found")}`);
@@ -5579,6 +6385,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       else keep.push(e);
     });
     pushUndoAct({ type: "delete", entities: removed });
+    // OOPS restores exactly this batch, so it is kept apart from the undo stack
+    // (undo can be used for anything; OOPS is only ever the last erase).
+    lastErased = removed.slice();
     markDirty();
     redoStack.length = 0;
     ents = keep;
@@ -6170,7 +6979,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       return;
     }
     setSel([index], add);
-    logCmd("Selected " + entity.type + " on layer " + entity.layer + ".");
+    logCmd("Selected " + Compound.objectTypeOf(entity) + " on layer " + entity.layer + ".");
     draw();
   }
 
@@ -6192,8 +7001,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       button.type = "button";
       button.setAttribute("role", "option");
       button.style.cssText = "display:block;width:100%;text-align:start;border:0;border-radius:5px;padding:7px 8px;margin:2px 0;background:#1f2937;color:#f8fafc;cursor:pointer;font:inherit";
-      const detail = entity.type === "TEXT" ? " · " + String(entity.value ?? "").slice(0, 28) : "";
-      button.textContent = (position + 1) + ".  " + entity.type + " · Layer " + entity.layer + detail;
+      button.textContent = (position + 1) + ".  " + Compound.candidateLabel(entity);
       button.addEventListener("mouseenter", () => { button.style.background = "#334155"; });
       button.addEventListener("mouseleave", () => { button.style.background = "#1f2937"; });
       button.addEventListener("click", () => chooseSelectionCandidate(candidate.index, add));
@@ -6280,6 +7088,31 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   }
 
   /** Finish LASSO: select by the freehand loop (window / crossing by drag direction). */
+  /**
+   * One SKETCH stroke: every sampled point becomes the end of a LINE, so the
+   * result is ordinary linework a drafter can edit, snap to and export.
+   * Consecutive duplicate points are dropped; the stroke is one undo step and
+   * the tool stays armed for the next one, as AutoCAD keeps SKETCH running.
+   */
+  function finishSketchStroke(): void {
+    const path = pts.filter((p, i) => i === 0 || Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y) > 1e-9);
+    pts = [];
+    if (path.length < 2) { draw(); return; }
+    const segs: DxfEntity[] = [];
+    for (let i = 1; i < path.length; i++) {
+      segs.push({
+        type: "LINE",
+        layer: currentLayer,
+        ...newObjectProps(),
+        start: { x: path[i - 1].x, y: path[i - 1].y },
+        end: { x: path[i].x, y: path[i].y },
+      } as DxfEntity);
+    }
+    addEntities(segs);
+    draw();
+    logCmd(`SKETCH: ${segs.length} segment(s). Press and drag for another stroke, Enter to finish.`);
+  }
+
   function finishLasso(): void {
     const loop = [...pts];
     pts = [];
@@ -7467,13 +8300,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const def = Ann.arcFromStartEndAngle(pts[0], pts[1], v);
       if (def) {
         addDraftEntity({ type: "ARC", layer: currentLayer, ...newObjectProps(), center: def.center, radius: def.radius, startAngle: def.startAngle, endAngle: def.endAngle });
-        logCmd(`Arc added (start-end-angle ${fmt(v)}°): R=${fmt(def.radius)}`);
+        logCmd(`Arc added (start-end-angle ${v.toFixed(2)}°): R=${fmt(def.radius)}`);
       } else logCmd("ARC: angle must be between 0° and 360° (exclusive), and the points must differ.");
     } else if (arcMode === "csa" && pts.length === 2) {
       const def = Ann.arcFromCenterStartAngle(pts[0], pts[1], v);
       if (def) {
         addDraftEntity({ type: "ARC", layer: currentLayer, ...newObjectProps(), center: def.center, radius: def.radius, startAngle: def.startAngle, endAngle: def.endAngle });
-        logCmd(`Arc added (centre-start-angle ${fmt(v)}°): R=${fmt(def.radius)}`);
+        logCmd(`Arc added (centre-start-angle ${v.toFixed(2)}°): R=${fmt(def.radius)}`);
       } else logCmd("ARC: angle must be between 0° and 360° (exclusive), and the start must differ from the centre.");
     } else {
       logCmd("ARC: angle needs two points first.");
@@ -8462,7 +9295,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
               return;
             }
             commitModify([b], [after]);
-            logCmd(`DCANGULAR: angle set to ${fmt(v)}°.`);
+            logCmd(`DCANGULAR: angle set to ${v.toFixed(2)}°.`);
             draw();
           };
           return true;
@@ -8922,12 +9755,16 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       1000,
     );
     try {
-      const r = await readCadFile(file, { nativeBlocks: nativeBlocksOn() });
-      // The drawing that was open is gone: its embedded pictures and their
-      // decoded bitmaps go with it. They are keyed by its own source digest, so
-      // this cannot touch the pictures of the file arriving now.
-      dropEmbeddedPictures();
+      const r = await readCadFile(file, { nativeBlocks: nativeBlocksFor() });
       doc = r.doc;
+      {
+        // Why the drawing opened the way it did: the cost expansion would have
+        // had, the limit it was measured against, and the decision.
+        const bx = doc.blockExpansion;
+        if (bx?.kept) {
+          logCmd(`Block references kept native: expanding them would make about ${fmtNumber(bx.estimate)} display entities, past the ${fmtNumber(bx.limit)} a drawing can hold, so they stay references and draw from their definitions. NATIVEBLOCKS OFF expands them on the next open.`);
+        }
+      }
       // The drawing's own UCS travels with the file: the readout follows it.
       docUcs = doc.ucs ?? null;
       if (docUcs) ucsCmd();
@@ -8984,6 +9821,16 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       // back to the trimmed cluster, then to the content.
       const declared = M.usableExtentsBox(doc.extents);
       openFitBounds = declared ?? M.robustEntityBounds?.(modelEnts) ?? modelBounds;
+      // Say which box the drawing opened on, in the history, so the frame can be
+      // read rather than guessed: the file's declared extents, or the drawn
+      // geometry when it declares none (or declares a box with no area).
+      if (declared) {
+        logCmd(`EXTENTS: framing the box the file declares — ${fmtNumber(declared.maxX - declared.minX)} × ${fmtNumber(declared.maxY - declared.minY)} drawing units.`);
+      } else {
+        logCmd("EXTENTS: the file declares no usable extents — framing the drawn geometry instead.");
+      }
+      modelOpenFitUsed = false;
+      modelView = null;
       modelIdx = M.buildIndex(modelEnts, modelBounds);
       layoutIdxCache.clear();
       hidden.clear();
@@ -9027,7 +9874,14 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       // Prefer the densest paper layout when Model is empty-ish or much sparser
       // (door schedules / title sheets often live on layouts; PNG preview matches those).
       let startLayout = modelEnts.length ? -1 : 0;
-      if (doc.layouts?.length) {
+      // A file whose own saved view frames model-space geometry was last left in
+      // model space, looking at the drawing. A plot layout almost always holds
+      // more entities than model space (every viewport repeats the geometry and
+      // the title block is added), so the density rule below would open the
+      // sheet instead of the drawing the user was working in. Let the file
+      // decide in that case: model space, on its saved view.
+      const savedViewHoldsDrawing = M.savedViewFramesModel(doc.savedView, modelBounds, modelEnts, view.w, view.h, ucsActive);
+      if (doc.layouts?.length && !savedViewHoldsDrawing) {
         let bestI = -1, bestN = modelEnts.length;
         for (let li = 0; li < doc.layouts.length; li++) {
           const n = doc.layouts[li].entities?.length ?? 0;
@@ -9035,7 +9889,32 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         }
         if (bestI >= 0 && bestN > modelEnts.length * 1.25) startLayout = bestI;
       }
+      // The file's own open tab ($CLAYOUT) has to be read before the first
+      // activate() runs: activate() records the tab it lands on as the
+      // drawing's saved state, so opening on Model wiped the field the
+      // open-on-that-sheet branch below reads, and every drawing opened on
+      // Model whatever sheet it was saved on.
+      const savedActiveLayout = doc.activeLayout;
+      // A file that says it was last saved on Model opens on Model. The writer
+      // now always records $CLAYOUT, Model included; without honouring it here
+      // the sheet-density guess below still decided, and it picks the sheet on
+      // any drawing whose sheet holds more entities than model space.
+      if (savedActiveLayout && savedActiveLayout.trim().toUpperCase() === "MODEL") startLayout = -1;
       activate(startLayout);
+      // view.w/h are whatever the last resize() saw. A drawing that opens before
+      // the workspace has laid out carries a zero or sliver viewport, and every
+      // framing decision below is then made on a viewport that is not there: the
+      // stored-view content test answers "nothing in view" on a file whose stored
+      // view provably holds geometry, and the open path moves a centre the file
+      // had already set (five opens in six, measured on rcp_mezz). Measure the
+      // canvas now so the decision is taken on the frame the user actually gets.
+      {
+        const rect = cv.getBoundingClientRect();
+        if (rect.width >= 2 && rect.height >= 2 &&
+            (Math.abs(rect.width - view.w) > 1 || Math.abs(rect.height - view.h) > 1)) {
+          view = { ...view, w: rect.width, h: rect.height };
+        }
+      }
       // Restore last view + layer visibility for this file name (same scene, off/frozen layers)
       let restored = restoreDrawingSession(file.name);
       // The file's saved rotation applies whenever we frame the drawing instead
@@ -9048,7 +9927,24 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         : 0;
       if (!restored && startLayout < 0) {
         // No session of ours: open on the view saved inside the file (what the native app shows).
-        const sv = M.savedViewToView(doc.savedView, modelBounds, view.w, view.h, ucsActive);
+        const savedView = M.savedViewToView(doc.savedView, modelBounds, view.w, view.h, ucsActive);
+        // Honour it. A CAD app opens the file on the view stored in it, and a
+        // crop is correct behaviour when the file says to show part of the
+        // drawing: an earlier change dropped a stored view that did not contain
+        // the whole drawing, which is further from the native app, not closer.
+        // The stored view is refused only when it is degenerate, and
+        // savedViewToView already refuses those (a non-finite centre, a
+        // zero/negative height, a centre far outside the drawing, a zoom orders
+        // of magnitude off); the empty-window case is handled below by asking
+        // the view what it actually shows.
+        const sv = savedView;
+        if (sv && !M.viewContainsBounds(sv, modelBounds, view.w, view.h)) {
+          // Not a reason to drop it: say what the file asks for, so the user can
+          // reach the whole drawing in one step if that is what they wanted.
+          logCmd(
+            `Opened on the ${Math.round(doc.savedView!.height)} mm view saved in the drawing — it shows part of the drawing, as the native app does. ZOOM EXTENTS frames all of it.`,
+          );
+        }
         // A saved view can point at empty space: a real file carries a view
         // record from a session spent in an empty corner of the drawing, and
         // opening on it shows a blank canvas with the drawing loaded. The bounds
@@ -9056,7 +9952,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         // inside the content bounds whenever the file also holds geometry near
         // the origin. Ask the view what it shows; if the answer is nothing, the
         // stored centre is not usable and the frame has to move onto the drawing.
-        const shown = sv ? M.viewShowsContent(sv, modelEnts) : null;
+        // A viewport that is still not laid out cannot answer this question at
+        // all: with no width or height the window is a point, so the answer is
+        // always zero and the centre would move for no reason. Only ask when
+        // there is a window to ask about.
+        const viewportReady = view.w >= 2 && view.h >= 2;
+        const shown = sv && viewportReady ? M.viewShowsContent(sv, modelEnts) : null;
         const svShowsNothing = !!shown && shown.shown === 0;
         // An empty centre does not make the stored zoom wrong: the native app
         // opens his file at the stored 1,472 ft height, centred on the corridor
@@ -9079,14 +9980,14 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           draw();
           restored = true;
           logCmd(
-            `The view saved in the drawing looks at empty space (${shown!.shown} of ${shown!.total} objects in view) — kept its saved zoom of ${Math.round(doc.savedView!.height)} ft and centred it on the drawing, the way the native app opens it. ZOOM EXTENTS frames the whole drawing.`,
+            `The view saved in the drawing looks at empty space (${shown!.shown} of ${shown!.total} objects in a ${Math.round(view.w)}×${Math.round(view.h)} view) — kept its saved zoom of ${Math.round(doc.savedView!.height)} ft and centred it on the drawing, the way the native app opens it. ZOOM EXTENTS frames the whole drawing.`,
           );
         } else if (sv && svShowsNothing) {
           const what = keptCoverage > 3
             ? "would leave the drawing a speck"
             : `would show only ${(keptCoverage * 100).toFixed(1)}% of the drawing`;
           logCmd(
-            `The view saved in the drawing looks at empty space (${shown!.shown} of ${shown!.total} objects in view) and its saved zoom ${what} — fitted the drawing instead.`,
+            `The view saved in the drawing looks at empty space (${shown!.shown} of ${shown!.total} objects in a ${Math.round(view.w)}×${Math.round(view.h)} view) and its saved zoom ${what} — fitted the drawing instead.`,
           );
         }
         if (sv && !svShowsNothing) {
@@ -9137,6 +10038,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         const li = pendingLayout.index;
         pendingLayout = null;
         if (doc.layouts && li >= 0 && li < doc.layouts.length) activate(li);
+      } else if (savedActiveLayout && doc.layouts?.length) {
+        // The sheet the drawing was last saved on ($CLAYOUT) opens in front of
+        // Model: "as it was last saved" includes which tab was open. A name the
+        // file carries but the drawing no longer has opens Model, silently.
+        const want = savedActiveLayout.trim().toUpperCase();
+        const li = doc.layouts.findIndex((l) => (l.name ?? "").trim().toUpperCase() === want);
+        if (li >= 0) activate(li);
       }
       status(`${r.summary}`);
       setTimeout(() => status(""), 5000);
@@ -9157,12 +10065,25 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     // copy out from under the editor.
     if (blockEdit) { logCmd("Switch layouts after closing BEDIT (BCLOSE)."); return; }
     if (!doc) return;
+    // Which space we are leaving, read before layoutI moves. A click on the tab
+    // of the space already in front must not reframe it.
+    const fromModel = layoutI < 0;
+    // Leaving Model keeps the view it was showing, so coming back does not refit
+    // the whole content box over a drawing the user had framed. Only a Model that
+    // has actually been framed is worth keeping: a drawing that opens on a sheet
+    // passes through Model once while it is still laying out, and remembering
+    // that pre-fit view made the first Model activation restore it - an empty
+    // canvas at a 100 mm scale bar on his drawing.
+    if (layoutI < 0 && modelOpenFitUsed) modelView = { ...view };
     clearModState();
     layoutI = i;
     // A8: a layout switch leaves the active viewport behind.
     activeViewport = null;
     // Remember the last paper layout so MODEL/PAPER can return to it.
     if (i >= 0) lastPaperLayoutI = i;
+    // The open tab is part of the drawing's saved state ($CLAYOUT), so a save
+    // from here reopens on this sheet rather than on Model.
+    doc.activeLayout = i >= 0 && doc.layouts?.[i] ? doc.layouts[i].name : undefined;
     sel.clear();
     selected = -1;
     pts = [];
@@ -9191,7 +10112,39 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     // A layout opens as drawn: no uprighting on switch. Turning the view is an
     // explicit command.
     uprightRot = 0;
-    view = M.fitView(bounds!, view.w, view.h, 0.06, uprightRot);
+    // Model frames the drawing the way it opened - the file's declared extents
+    // when it has them - not the box around every entity it holds. Framing the
+    // geometry box made Model open as a blob at a 500,000 mm scale bar on a real
+    // sheet drawing whose declared box is the drawing's real width. A paper
+    // layout keeps its own sheet bounds.
+    const keepModelView = layoutI < 0 && !!modelView &&
+      Math.abs(modelView.w - view.w) < 1 && Math.abs(modelView.h - view.h) < 1;
+    if (keepModelView) {
+      view = { ...modelView! };
+    } else {
+      // Every Model fit uses the frame the drawing opens on - the declared
+      // extents when the file has them - not the box around every entity. That
+      // box is 972 x 775 m on his 54 MB plan against a declared 420 x 370 m, so a
+      // refit to it lands about 5x wide: the plan a dot at 25% where the open
+      // showed it at 129%. The first showing was right only because the open fit
+      // happened to be used there; now any activation that has no view to
+      // restore fits the same box.
+      // The first Model activation reproduces the frame the drawing opened on.
+      // The open frames the drawn geometry inside the file's declared box
+      // (fitViewToGeometry); a plain fit of that same box lands about 1.3x wider,
+      // so a drawing opened on a sheet came up smaller the moment Model was
+      // clicked, while the readout said 100% because it divides by that same
+      // plain fit. openedView is the Model frame the open computed, so reusing it
+      // makes the first activation identical to the open. A click on the Model
+      // tab while Model is already in front keeps the view it is showing.
+      if (layoutI < 0 && !fromModel && !modelOpenFitUsed && openedView) {
+        view = { ...openedView, w: view.w, h: view.h };
+      } else {
+        const fitBox = layoutI < 0 && openFitBounds ? openFitBounds : bounds!;
+        view = M.fitView(fitBox, view.w, view.h, 0.06, uprightRot);
+      }
+    }
+    if (layoutI < 0) modelOpenFitUsed = true;
     tabsEl
       .querySelectorAll<HTMLButtonElement>("button")
       .forEach((b) => b.classList.toggle("on", Number(b.dataset.li) === layoutI));
@@ -9319,9 +10272,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     // Central selection gate (A3): locked-layer entities can never enter the
     // selection, whichever path produced the ids — click, box, Select All,
     // QSELECT, SELECTSIMILAR, LAYSEL, or a pick tool's setSel call.
-    const allowed = LayerLock.filterUnlockedIndices(ents, doc?.layers, ids);
+    // A multileader is one object drawn as several entities (compound-objects),
+    // so any piece brings the whole callout in here, once, for every path.
+    const allowed = LayerLock.filterUnlockedIndices(ents, doc?.layers, Compound.expand(ents, ids));
     if (!add) sel.clear();
+    const wholeCallout = add && allowed.length > 1 && Compound.objectCount(ents, allowed) === 1;
     if (add && allowed.length === 1 && sel.has(allowed[0])) sel.delete(allowed[0]);
+    else if (wholeCallout && allowed.every((i) => sel.has(i))) for (const i of allowed) sel.delete(i);
     else for (const i of allowed) sel.add(i);
     selected = sel.size ? [...sel][sel.size - 1] : -1;
     // A18: the most recent non-empty selection set is the previous
@@ -9329,7 +10286,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     prevSel = Sel18.recordPrevious(prevSel, [...sel]);
     showProps();
     draw();
-    if (sel.size) logCmd(`${sel.size} object(s) selected`);
+    if (sel.size) logCmd(`${Compound.objectCount(ents, sel)} object(s) selected`);
   }
 
   /** A18: restore the previous selection set (PREVIOUS / P). */
@@ -9563,9 +10520,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     const show = force || list.length > 0;
     imagesEl.style.display = show ? "" : "none";
     imagesHeadEl.style.display = show ? "flex" : "none";
-    // The "supplied" count is about files the user can supply; an embedded
-    // picture is carried by the drawing and has no file to supply.
-    const named = list.filter((q) => !q.unresolved && !q.embedded);
+    const named = list.filter((q) => !q.unresolved);
     const supplied = named.filter((q) => q.supplied).length;
     const rows: string[] = [];
     if (!list.length) {
@@ -9581,31 +10536,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       // which, rather than rounding a supplied file down to "0 MB".
       const size = (n: number) => (n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`);
       rows.push(
-        `<div style="padding:2px 8px;color:#9aa4b2">${named.length ? `${supplied} of ${named.length} supplied` : `${list.length} embedded picture${list.length === 1 ? "" : "s"}`}${
-          list.some((q) => q.unresolved) ? ` · ${list.filter((q) => q.unresolved).length} with no resolved path` : ""
+        `<div style="padding:2px 8px;color:#9aa4b2">${supplied} of ${named.length} supplied${
+          list.length > named.length ? ` · ${list.length - named.length} with no resolved path` : ""
         }${suppliedBytes ? ` · ${size(suppliedBytes)} of ${size(MAX_DRAWING_BYTES)} kept` : ""}</div>`,
       );
       for (const q of list) {
-        if (q.embedded) {
-          // An embedded picture travels inside the drawing: there is no file to
-          // supply, so there is no Attach button, and each reason it is not on
-          // screen is said plainly instead of being called missing.
-          const state = embeddedFrameState(doc?.sourceDigest, q.handle, q.embedded, doc?.embeddedPicturesSkipped ?? []);
-          const handle = q.handle ? ` #${q.handle}` : "";
-          const look: Record<string, { text: string; color: string; note: string }> = {
-            drawn: { text: "drawn", color: "#4ade80", note: "the picture inside the drawing is decoded and on the canvas" },
-            ready: { text: "ready", color: "#93c5fd", note: "its picture is held and draws when the frame is on screen" },
-            unsupported: { text: `format not drawn yet (${(q.embedded || "").toUpperCase()})`, color: "#fbbf24", note: "this metafile format is carried in the drawing but this build does not draw it yet" },
-            "budget-skipped": { text: "over the picture budget", color: "#fbbf24", note: `its bytes were not copied: the frames pulled for this drawing hit the ${Math.round(EMBEDDED_PICTURE_BUDGET / 1048576)} MB picture budget` },
-            "needs-source": { text: "needs its source file", color: "#fbbf24", note: "the picture travels inside the drawing, and this frame's copy of it is not held - open the drawing it came from again" },
-            undecodable: { text: "could not be decoded", color: "#f87171", note: "the metafile's bytes are held but they did not decode into a bitmap" },
-          };
-          const st = look[state] ?? look["needs-source"];
-          rows.push(
-            `<div class="lyr" style="gap:6px" title="${escapeHtml(st.note)}"><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">embedded${escapeHtml(handle)}</span><span style="color:${st.color}">${escapeHtml(st.text)}</span></div>`,
-          );
-          continue;
-        }
         const name = q.unresolved ? "(the drawing names no file for it)" : q.file;
         const badge = q.supplied
           ? `<span style="color:#4ade80">supplied</span>`
@@ -9944,26 +10879,98 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   }
 
   /* ── Properties & Measurements ── */
+  /**
+   * Properties for one selected multileader (compound-objects): the callout is
+   * one object drawn as several entities, so the panel names it MULTILEADER,
+   * shows the note the pieces carry, and its Layer / Lineweight controls move
+   * every piece in one undo step instead of leaving the note behind.
+   */
+  function renderMultileaderProps(indices: number[]): void {
+    const pieces = indices.map((i) => ents[i]).filter((e): e is DxfEntity => !!e);
+    if (!pieces.length) return;
+    const anchor = pieces.find((e) => e.meta?.role === "text" && e.type === "TEXT") ?? pieces[0];
+    const note = pieces.find((e) => e.type === "TEXT" && e.meta?.role === "text");
+    const leaders = pieces.filter((e) => e.meta?.role === "leader").length;
+    const rows: string[] = [
+      row("Type", Compound.COMPOUND_MULTILEADER),
+      `<tr><td>Layer</td><td><select data-props-layer title="Move object to layer" style="max-width:180px">${allLayers()
+        .map((n) => `<option value="${escapeHtml(n)}"${n === anchor.layer ? " selected" : ""}>${escapeHtml(n)}</option>`)
+        .join("")}</select></td></tr>`,
+      row(
+        "Colour",
+        anchor.rgb != null
+          ? `${rgbToCss(anchor.rgb)}  (#${anchor.rgb.toString(16).padStart(6, "0").toUpperCase()}, true colour)`
+          : anchor.color
+            ? `ACI ${anchor.color}`
+            : "ByLayer",
+      ),
+      row("Linetype", anchor.lineType ?? layerOf(anchor.layer)?.lineType ?? "ByLayer"),
+    ];
+    if (note && note.type === "TEXT") {
+      rows.push(row("Text", note.value), row("Text height", fmt(note.height)));
+      if (note.style) rows.push(row("Text style", note.style));
+    }
+    rows.push(
+      row("Leader lines", String(leaders)),
+      row("Entities", `${pieces.length} (leader${leaders === 1 ? "" : "s"} + note)`),
+      `<tr><td>Lineweight</td><td><select data-props-lw style="max-width:150px">` +
+        `<option value=""${anchor.lineweight == null ? " selected" : ""}>ByLayer</option>` +
+        LINEWEIGHTS_MM.map((w) => `<option value="${w}"${anchor.lineweight === w ? " selected" : ""}>${lineweightLabel(w)}</option>`).join("") +
+        `</select><span style="margin-inline-start:6px;color:#9aa4b2">${escapeHtml(anchor.lineweight == null ? `from layer (${lineweightLabel(layerOf(anchor.layer)?.lineweight)})` : "object")}</span>` +
+        `</td></tr>`,
+    );
+    propsEl.innerHTML = `<table>${rows.join("")}</table>`;
+    const hostMl = document.createElement("div");
+    propsEl.append(hostMl);
+    renderAppearanceEditor(hostMl, styleApi);
+    // One undo step for the whole callout: every piece takes the new layer.
+    propsEl.querySelector<HTMLSelectElement>("[data-props-layer]")?.addEventListener("change", (ev) => {
+      const v = (ev.target as HTMLSelectElement).value;
+      if (!v || pieces.every((p) => p.layer === v)) return;
+      commitModify(pieces, pieces.map((p) => ({ ...p, layer: v })));
+      showProps();
+      draw();
+    });
+    propsEl.querySelector<HTMLSelectElement>("[data-props-lw]")?.addEventListener("change", (ev) => {
+      const v = (ev.target as HTMLSelectElement).value;
+      const next = pieces.map((p) => {
+        const copy = { ...p } as DxfEntity;
+        if (v === "") delete (copy as { lineweight?: number }).lineweight;
+        else copy.lineweight = Number(v);
+        return copy;
+      });
+      commitModify(pieces, next);
+      showProps();
+      draw();
+    });
+  }
+
   function showProps() {
     // 2D-32: every selection change reaches this function (setSel, erase,
     // undo/redo, commitModify/commitReplace, place-copy, isolate, staged
     // pick steps), so the status-bar count refreshes here, not only on
     // the next full updateStatus() rebuild.
     refreshSelCount();
+    // One multileader selected: report the object, not the entities under it.
+    const selUnits = sel.size ? Compound.units(ents, sel) : [];
+    if (selUnits.length === 1 && selUnits[0].type === Compound.COMPOUND_MULTILEADER) {
+      renderMultileaderProps(selUnits[0].indices);
+      return;
+    }
     if (sel.size > 1) {
       let len = 0,
         area = 0;
-      const types = new Map<string, number>(),
-        lay = new Set<string>();
+      const lay = new Set<string>();
       for (const i of sel) {
         const e = ents[i],
           m = M.entityMetrics(e);
         len += m.length ?? 0;
         area += m.area ?? 0;
-        types.set(e.type, (types.get(e.type) ?? 0) + 1);
         lay.add(e.layer);
       }
-      propsEl.innerHTML = `<table>${row("Selected", `${sel.size} objects`)}${[...types]
+      const types = new Map<string, number>();
+      for (const u of selUnits) types.set(u.type, (types.get(u.type) ?? 0) + 1);
+      propsEl.innerHTML = `<table>${row("Selected", `${selUnits.length} objects`)}${[...types]
         .map(([k, n]) => row(k, String(n)))
         .join("")}${row("Layers", String(lay.size))}${row("Total length", fmt(len))}${
         area ? row("Total area", fmt(area, 2)) : ""
@@ -9978,16 +10985,26 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       propsEl.innerHTML = doc
         ? `<table>${row("File", name)}${row("Units", unitWord(doc.units))}${row(
             "Objects",
-            String(ents.length),
-          )}${row("Layers", String(doc.layers.length))}${[...M.countByType(ents)]
+            String(Compound.drawingObjectCount(ents)),
+          )}${row("Layers", String(doc.layers.length))}${Compound.countByObjectType(ents)
             .map(([k, n]) => row(k, String(n)))
             .join("")}</table>`
         : "";
+      // The drawing-level palette carries the View group (centre, height,
+      // width), as the reference palette does with nothing selected.
+      if (doc) {
+        const hostView = document.createElement("div");
+        propsEl.append(hostView);
+        renderViewSection(hostView, styleApi);
+        const hostGroups = document.createElement("div");
+        propsEl.append(hostGroups);
+        renderDrawingGroups(hostGroups, styleApi);
+      }
       return;
     }
     const m = M.entityMetrics(e),
       rows: string[] = [
-        row("Type", e.type),
+        row("Type", Compound.objectTypeOf(e)),
         // A16: the Layer row is a control, not read-only text — picking
         // another layer moves the object there (undoable, via commitModify).
         `<tr><td>Layer</td><td><select data-props-layer title="Move object to layer" style="max-width:180px">${allLayers()
@@ -11353,6 +12370,20 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         return n === 0 ? "Specify start point:" : "Specify next point or [Close/Undo]:";
       case "dist":
         return n === 0 ? "Specify first point:" : "Specify second point:";
+      case "xclip":
+        return pts.length === 0 ? "Specify first corner of the boundary:" : "Specify opposite corner of the boundary:";
+      case "mradius":
+        return "Select an arc, circle or polyline arc to measure:";
+      case "marea":
+        return "Select a closed object to measure:";
+      case "mvolume":
+        return "Select a solid to measure:";
+      case "mangleline":
+        return measureLineA < 0 ? "Select the first line:" : "Select the second line:";
+      case "manglearc":
+        return "Select an arc to measure:";
+      case "manglecircle":
+        return measureCircle ? "Specify the second point:" : "Select a circle to measure:";
       case "area":
       case "chain":
         return n === 0 ? "Specify first point:" : "Specify next point or [Undo]:";
@@ -11365,6 +12396,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         return n === 0 ? "Specify first fence point:" : "Specify next fence point or [Enter to finish]:";
       case "lasso":
         return "Press and drag to draw the lasso loop:";
+      case "sketch":
+        return "Press and drag to sketch. Enter to finish:";
       case "select":
         return "Select objects:";
       case "pan":
@@ -11502,6 +12535,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   }
 
   function setTool(t: Tool) {
+    if (t !== "trace") traceAwaitWidth = false;
     closeSelectionCycle();
     clearModState();
     clearPickState();
@@ -11584,6 +12618,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       logCmd("Command: _FENCE — click fence points, Enter / right-click to finish");
     } else if (t === "lasso") {
       logCmd("Command: _LASSO — press and drag a freehand loop, release to select");
+    } else if (t === "sketch") {
+      logCmd("Command: _SKETCH — press and drag to sketch, release ends the stroke, Enter finishes");
     } else if (t === "polygon") {
       logCmd(`Command: _POLYGON — ${polySides} sides (type POLYGON <n> to change)`);
     } else {
@@ -11647,6 +12683,27 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         logCmd("Revision cloud created as a native closed polyline.");
       } else {
         logCmd("Revision cloud needs at least two distinct boundary points.");
+      }
+    } else if (tool === "trace" && pts.length >= 2) {
+      // TRACE: one filled band, square ends, at the width the command set.
+      const width = traceWidth > 0 ? traceWidth : 1;
+      const band = TraceBand.traceBand(pts, width);
+      if (band.length >= 3) {
+        addDraftEntity({
+          type: "LWPOLYLINE",
+          layer: currentLayer,
+          ...newObjectProps(),
+          points: band.map((q) => ({ x: q.x, y: q.y })),
+          closed: true,
+          // The DXF writer emits a filled polyline from its hatch loops, so the
+          // band carries the ring it was built from; a pattern without loops
+          // throws on export and would break saving a drawing with a TRACE.
+          hatch: { solid: true, pattern: "SOLID", scale: 1, angle: 0, loops: [band.map((q) => ({ x: q.x, y: q.y }))] } as any,
+        });
+        results.push(`Trace: ${pts.length} points, width ${fmt(width)}, ${fmt(Math.abs(TraceBand.polygonArea(band)), 2)} sq units`);
+        logCmd(`TRACE: filled band of width ${fmt(width)} through ${pts.length} points.`);
+      } else {
+        logCmd("TRACE: needs two distinct points and a positive width.");
       }
     } else if (tool === "spline" && pts.length >= 2) {
       addDraftEntity({
@@ -11809,7 +12866,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     // A11 LASSO: press-drag a freehand loop; release selects (window /
     // crossing by drag direction). The loop reuses `pts`, so the live
     // in-progress polyline preview draws it for free.
-    if (tool === "lasso") {
+    if (tool === "lasso" || tool === "sketch") {
+      // A sketch stroke records its freehand path exactly like the lasso loop:
+      // one point per few screen pixels, so the sampling follows the pointer
+      // instead of the zoom.
       pts = [{ x: wp.x, y: wp.y }];
       press = { x: sp.x, y: sp.y, moved: false, id: ev.pointerId, lasso: true };
       capture(ev.pointerId);
@@ -11950,6 +13010,21 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     p = constrainInputPoint(p, anchor, !!snapPoint);
 
     switch (tool as Tool) {
+      case "dimtext": {
+        const ids = dimTextEditIds;
+        dimTextEditIds = [];
+        if (ids.length) {
+          const n = rebuildDims(ids, (rec) => { rec.textPos = { x: p.x, y: p.y }; });
+          logCmd(`DIMTEDIT: text of ${n} dimension(s) moved to ${fmt(p.x)}, ${fmt(p.y)}.`);
+        }
+        setTool("select");
+        break;
+      }
+      case "trace": {
+        pts.push(p);
+        showAcadPrompt();
+        break;
+      }
       case "line": {
         pts.push(p);
         if (pts.length === 2) {
@@ -12205,6 +13280,25 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         }
         break;
       }
+      case "xclip": {
+        pts.push(p);
+        if (pts.length === 2) {
+          const rec = xclipPickFor;
+          xclipPickFor = null;
+          if (rec) {
+            const a = pts[0], b = pts[1];
+            if (Math.abs(b.x - a.x) > 1e-9 && Math.abs(b.y - a.y) > 1e-9) {
+              xclipBounds.set(rec.layerPrefix, { minX: Math.min(a.x, b.x), minY: Math.min(a.y, b.y), maxX: Math.max(a.x, b.x), maxY: Math.max(a.y, b.y), on: true });
+              logCmd(`XCLIP: "${rec.name}" clipped to ${fmt(Math.abs(b.x - a.x))} x ${fmt(Math.abs(b.y - a.y))}.`);
+              markDirty();
+            } else logCmd("XCLIP: the two corners must not be on the same vertical or horizontal line.");
+          }
+          pts = [];
+          setTool("select");
+          draw();
+        }
+        break;
+      }
       case "dist": {
         pts.push(p);
         if (pts.length === 2) {
@@ -12344,6 +13438,14 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           pts = [];
           showMeas();
         }
+        break;
+      case "mradius":
+      case "marea":
+      case "mvolume":
+      case "mangleline":
+      case "manglearc":
+      case "manglecircle":
+        onMeasurePick(p);
         break;
       case "radius": {
         // DIMRADIUS: committed associative radial dimension — runs from the
@@ -13176,7 +14278,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (press && press.id === ev.pointerId) {
       // A11 LASSO: release finishes the loop; a cancelled pointer abandons it.
       if (press.lasso) {
-        if (ev.type === "pointerup") finishLasso();
+        if (tool === "sketch") {
+          if (ev.type === "pointerup") finishSketchStroke();
+          else { pts = []; draw(); }
+        } else if (ev.type === "pointerup") finishLasso();
         else { pts = []; setTool("select"); draw(); }
       } else if (press.band && press.moved && rband && idx && ev.type === "pointerup") {
         // Screen X direction decides mode (drawing workspace): L→R window, R→L crossing
@@ -13225,7 +14330,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       setTool("select");
       draw();
       updateStatus();
-      const zoomBase = openFitBounds ?? bounds;
+      const zoomBase = M.zoomReadoutBase(layoutI, bounds, openFitBounds);
       const pct = zoomBase ? Math.round((view.scale / (M.fitView(zoomBase, view.w, view.h).scale || 1)) * 100) : null;
       logCmd(`Command: _ZOOM _DYNAMIC — the view resized by dragging${pct === null ? "" : `, now ${pct}%`}`);
       scheduleSessionSave();
@@ -13261,7 +14366,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       finishFence();
       return;
     }
-    if (tool === "poly" || tool === "area" || tool === "chain" || tool === "cloud" || tool === "spline" || tool === "wipeout") {
+    if (tool === "poly" || tool === "area" || tool === "chain" || tool === "cloud" || tool === "spline" || tool === "wipeout" || tool === "trace") {
       pts.pop();
       finishMeasure();
       return;
@@ -13550,13 +14655,61 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   });
 
   function repeatLastCommand(): void {
-    const last = cmdHistory.length ? cmdHistory[cmdHistory.length - 1] : "";
-    if (!last || !String(last).trim()) {
+    // AutoCAD's Enter repeats the last COMMAND, not the last thing typed. The
+    // history also holds points and options, and replaying one of those printed
+    // "Repeat: 200,100" followed by an unknown-command error.
+    let last = "";
+    for (let i = cmdHistory.length - 1; i >= 0; i--) {
+      const line = String(cmdHistory[i] ?? "").trim();
+      if (!line) continue;
+      const token = line.split(/\s+/)[0];
+      if (CAD_COMMANDS.some((c) => c.name === resolveCadToken(token, CAD_COMMANDS))) { last = line; break; }
+    }
+    if (!last) {
       logCmd("Nothing to repeat.");
       return;
     }
     logCmd(`Repeat: ${last}`);
     executeDrawingCommand(last);
+  }
+
+  /**
+   * Enter finishes the active draft tool, wherever the focus is. The canvas
+   * hotkey handler and the command line both call this: a drafter following the
+   * "Enter to finish" prompt used to get a repeated point ("Repeat: 200,100")
+   * when the command input had the focus, because that path went straight to
+   * repeatLastCommand. AutoCAD ends the command from the command line.
+   * Returns true when it consumed the key.
+   */
+  function finishDraftTool(): boolean {
+    if (tool === "fence") { finishFence(); return true; }
+    // OFFSET waits for a pick, not for Enter: the key is consumed and does nothing.
+    if (tool === "offset") return true;
+    if (tool === "sketch") {
+      pts = [];
+      setTool("select");
+      logCmd("Command: *Complete*");
+      return true;
+    }
+    if (tool === "line" || tool === "poly" || tool === "cloud" || tool === "spline" || tool === "wipeout" || tool === "trace") {
+      if ((tool === "poly" || tool === "cloud" || tool === "spline" || tool === "wipeout" || tool === "trace") && pts.length >= 2) {
+        try { finishMeasure(); } catch { /* */ }
+      }
+      pts = [];
+      setTool("select");
+      logCmd("Command: *Complete*");
+      return true;
+    }
+    if (pts.length > 0 && (tool === "area" || tool === "chain")) {
+      finishMeasure();
+      return true;
+    }
+    // CIRCLE / ARC incomplete: Enter cancels, as the drawing workspace does.
+    if (tool !== "select" && tool !== "pan") {
+      endCurrentCommand();
+      return true;
+    }
+    return false;
   }
 
   /** Undo / Redo / Esc / Delete / Ctrl+C·Shift+C copy / Ctrl+X cut / Ctrl+V·Shift+V paste / Ctrl+Alt+V paste-orig / Space·Enter repeat — work anywhere while this drawing is active. */
@@ -13737,38 +14890,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         confirmModStep();
         return;
       }
-      // A11: Enter finishes the fence and selects what it crossed.
-      if (tool === "fence") {
+      // Enter finishes the active draft tool (fence, LINE, PLINE, TRACE, cloud,
+      // spline, wipeout, area, chain) or cancels an incomplete one.
+      if (finishDraftTool()) {
         ev.preventDefault();
         ev.stopImmediatePropagation();
-        finishFence();
-        return;
-      }
-      if (tool === "offset") {
-        ev.preventDefault();
-        return;
-      }
-      // LINE / PLINE: Enter ends the command (drawing workspace)
-      if (tool === "line" || tool === "poly" || tool === "cloud" || tool === "spline" || tool === "wipeout") {
-        ev.preventDefault();
-        ev.stopImmediatePropagation();
-        if ((tool === "poly" || tool === "cloud" || tool === "spline" || tool === "wipeout") && pts.length >= 2) {
-          try { finishMeasure(); } catch { /* */ }
-        }
-        pts = [];
-        setTool("select");
-        logCmd("Command: *Complete*");
-        return;
-      }
-      if (pts.length > 0 && (tool === "area" || tool === "chain")) {
-        ev.preventDefault();
-        finishMeasure();
-        return;
-      }
-      // CIRCLE/ARC incomplete: Enter cancels like drawing workspace
-      if (tool !== "select" && tool !== "pan") {
-        ev.preventDefault();
-        endCurrentCommand();
         return;
       }
       // Idle: Space / Enter repeats last command
@@ -13892,7 +15018,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
    * only exists after updateStatus()'s first full render. */
   function refreshSelCount(): void {
     const el = statusEl.querySelector<HTMLElement>("[data-s=selcount]");
-    if (el) el.textContent = sel.size ? sel.size + " selected" : "";
+    if (el) el.textContent = sel.size ? Compound.objectCount(ents, sel) + " selected" : "";
   }
 
   function updateStatus(p?: M.Pt) {
@@ -13902,7 +15028,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     // file can widen by millions of units of junk: measured against that, an
     // ordinary view of the corridor reads 250,737% and the number means
     // nothing. The working fit (openFitBounds) is what the eye compares to.
-    const zoomBase = openFitBounds ?? bounds;
+    const zoomBase = M.zoomReadoutBase(layoutI, bounds, openFitBounds);
     const zoomPct = doc && zoomBase ? Math.round((view.scale / M.fitView(zoomBase, view.w, view.h).scale) * 100) : 100;
     const unit = doc ? M.unitLabel(doc.units, du) : "-";
     let xy = "0.0000, 0.0000, 0.0000";
@@ -14794,7 +15920,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       logCmd("Properties palette focused.");
       return;
     }
-    if (cmd === "RE" || cmd === "REGEN" || cmd === "REA" || cmd === "REGENALL") {
+    // REGENALL is its own command below: it used to be tested here as well, which
+    // made that row unreachable. Both rebuild the index and redraw.
+    if (cmd === "RE" || cmd === "REGEN" || cmd === "REA") {
       if (bounds) idx = M.buildIndex(ents, bounds);
       draw();
       logCmd("Regenerating model...");
@@ -14842,8 +15970,16 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       return;
     }
     if (cmd === "STATUS" || cmd === "STAT") {
+      // AutoCAD's STATUS prints the drawing limits, the model-space extents, the
+      // current layer and the current view as well as the counts. statusReport
+      // stays a pure formatter, so the viewer state is passed in here rather
+      // than read from inside the module.
       const report = AcadParity.statusReport(doc, ents, {
         name, hidden: hidden.size, groups: cadGroups.size, xrefs: xrefs.length,
+        limits: drawingLimits,
+        extents: bounds ? { minX: bounds.minX, minY: bounds.minY, maxX: bounds.maxX, maxY: bounds.maxY } : null,
+        layer: currentLayer,
+        view: { cx: view.cx, cy: view.cy, scale: view.scale },
       });
       logCmd(report);
       try { void uiAlert(report); } catch { /* */ }
@@ -15573,6 +16709,15 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       void chooseDwgVersion();
       return;
     }
+    if (cmd === "CUTCLIP") {
+      if (!sel.size) { logCmd("CUTCLIP: select objects first."); return; }
+      if (copySelection()) eraseSelected();
+      return;
+    }
+    if (cmd === "OOPS") {
+      restoreLastErase();
+      return;
+    }
     if (cmd === "COPYCLIP") {
       copySelection();
       return;
@@ -15770,7 +16915,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (cmd === "NATIVEBLOCKS" || cmd === "NBLK") {
       const a = (parts[1] ?? "").toUpperCase();
       if (a === "ON" || a === "OFF") { try { localStorage.setItem("obs.cad.nativeBlocks", a === "ON" ? "1" : "0"); } catch { /* */ } }
-      logCmd(`NATIVEBLOCKS: ${nativeBlocksOn() ? "ON" : "OFF"} — ${nativeBlocksOn() ? "block references stay native when a DWG/DXF is opened (experimental)." : "block references are expanded when a file is opened (default)."} Applies to the next file you open.`);
+      const choice = nativeBlocksChoice();
+      logCmd(`NATIVEBLOCKS: ${choice === "on" ? "ON" : choice === "off" ? "OFF" : "AUTO"} — ${choice === "on" ? "block references stay native for every drawing you open." : choice === "off" ? "block references are expanded for every drawing you open." : "block references stay native for drawings whose block references would expand past the limit, and are expanded below it."} Applies to the next file you open.`);
       return;
     }
     if (cmd === "BLOCK" || cmd === "B" || cmd === "BMAKE") { void createBlockCmd(parts.slice(1)); return; }
@@ -16286,21 +17432,31 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       return;
     }
     if (cmd === "QSELECT" || cmd === "QSI") {
-      const what = (parts[1] ?? "").toUpperCase();
-      const val = parts.slice(2).join(" ").trim();
+      let what = (parts[1] ?? "").toUpperCase();
+      let val = parts.slice(2).join(" ").trim();
       // A18: bare QSELECT opens the dialog (type + property + operator +
-      // include / exclude / append). The command-line form below is unchanged.
+      // include / exclude / append); the command-line form filters.
       if (!what) {
         openQSelectDialog();
         return;
       }
+      const qs = Sel18.parseQSelectArgs(parts);
+      if (!qs) {
+        logCmd("QSELECT: use ALL · TYPE <entity> · LAYER <name> · COLOR <ACI|#RRGGBB|BYLAYER> · LINETYPE <name|BYLAYER> · LINEWEIGHT <mm|BYLAYER> · TEXT <contains>.");
+        return;
+      }
+      // "ALL TYPE x" is a filter, not a select-all: ALL on its own takes the
+      // whole drawing, so a keyword after it can only mean the filter.
+      if (qs.rewritten) logCmd(`QSELECT: reading "ALL ${qs.keyword} ${qs.value}" as ${qs.keyword} ${qs.value} — ALL on its own selects everything.`);
+      what = qs.keyword;
+      val = qs.value;
       const all = ents.map((_, i) => i).filter((i) => visible(ents[i]));
       const colorKey = (e: DxfEntity): string => e.rgb != null
         ? `rgb:${(e.rgb & 0xffffff).toString(16).padStart(6, "0")}`
         : e.color != null ? `aci:${e.color}` : "bylayer";
       let ids: number[] = [];
       if (what === "ALL") ids = all;
-      else if (what === "TYPE" && val) ids = all.filter((i) => ents[i].type === val.toUpperCase());
+      else if (what === "TYPE" && val) ids = all.filter((i) => Compound.objectTypeOf(ents[i]) === val.toUpperCase());
       else if (what === "LAYER" && val) ids = all.filter((i) => ents[i].layer.toLowerCase() === val.toLowerCase());
       else if (what === "COLOR" && val) {
         const key = /^#?[0-9a-f]{6}$/i.test(val) ? `rgb:${val.replace(/^#/, "").toLowerCase()}`
@@ -16320,8 +17476,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         ids = all.filter((i) => ents[i].type === "TEXT" && ents[i].value.toLowerCase().includes(q));
       }
       if (["ALL", "TYPE", "LAYER", "COLOR", "LINETYPE", "LINEWEIGHT", "TEXT"].includes(what) && (what === "ALL" || !!val)) {
+        const unlocked = LayerLock.filterUnlockedIndices(ents, doc?.layers, ids);
         setSel(ids);
-        logCmd(`QSELECT ${what}${val ? " " + val : ""}: ${ids.length} object(s) selected.`);
+        logCmd(selectionSummary(`QSELECT ${what}${val ? " " + val : ""}`, Compound.objectCount(ents, unlocked), Compound.objectCount(ents, ids) - Compound.objectCount(ents, unlocked)));
       } else logCmd("QSELECT: use ALL · TYPE <entity> · LAYER <name> · COLOR <ACI|#RRGGBB|BYLAYER> · LINETYPE <name|BYLAYER> · LINEWEIGHT <mm|BYLAYER> · TEXT <contains>.");
       return;
     }
@@ -16375,16 +17532,17 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         ? `rgb:${(e.rgb & 0xffffff).toString(16).padStart(6, "0")}`
         : e.color != null ? `aci:${e.color}` : "bylayer";
       const matches = (e: DxfEntity, candidate: DxfEntity): boolean => {
-        if (mode === "TYPE") return e.type === candidate.type;
+        if (mode === "TYPE") return Compound.objectTypeOf(e) === Compound.objectTypeOf(candidate);
         if (mode === "LAYER") return e.layer === candidate.layer;
         if (mode === "COLOR") return colorKey(e) === colorKey(candidate);
         if (mode === "LINETYPE") return (e.lineType ?? "BYLAYER").toUpperCase() === (candidate.lineType ?? "BYLAYER").toUpperCase();
         if (mode === "LINEWEIGHT") return (e.lineweight ?? null) === (candidate.lineweight ?? null);
-        return e.type === candidate.type && e.layer === candidate.layer;
+        return Compound.objectTypeOf(e) === Compound.objectTypeOf(candidate) && e.layer === candidate.layer;
       };
       const ids = ents.map((e, i) => ({ e, i })).filter(({ e }) => visible(e) && src.some((candidate) => matches(e, candidate))).map(({ i }) => i);
+      const unlocked = LayerLock.filterUnlockedIndices(ents, doc?.layers, ids);
       setSel(ids);
-      logCmd(`SELECTSIMILAR${mode ? " " + mode : ""}: ${ids.length} object(s) selected.`);
+      logCmd(selectionSummary(`SELECTSIMILAR${mode ? " " + mode : ""}`, Compound.objectCount(ents, unlocked), Compound.objectCount(ents, ids) - Compound.objectCount(ents, unlocked)));
       return;
     }
     /* ── LibreDWG utility belt on the command line (same paths as the ribbon groups) ── */
@@ -16676,6 +17834,131 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       logCmd(`LAYCUR: current layer = "${ly}".`);
       return;
     }
+    if (traceAwaitWidth && /^[0-9]*\.?[0-9]+$/.test(cmd)) {
+      // The width prompt of a bare TRACE, answered by the next number typed.
+      const w = Number(cmd);
+      if (w > 0) traceWidth = w;
+      traceAwaitWidth = false;
+      logCmd(`TRACE: width = ${fmt(traceWidth)} — specify start point:`);
+      setTool("trace");
+      return;
+    }
+    if (cmd === "SKETCH") {
+      // AutoCAD's SKETCH: hold the pointer down and draw freehand; each stroke
+      // becomes a run of LINE segments (record type LINE, the default), and the
+      // command stays armed for the next stroke until Enter or Esc.
+      logCmd("SKETCH: press and drag to sketch. Enter or Esc to finish.");
+      setTool("sketch");
+      return;
+    }
+    if (cmd === "TRACE") {
+      // AutoCAD asks for the width first, then the points. TRACE <width>
+      // answers it on the command line; a bare TRACE asks for it.
+      const w = Number((arg || "").trim());
+      if (Number.isFinite(w) && w > 0) {
+        traceWidth = w;
+        traceAwaitWidth = false;
+        logCmd(`TRACE: width = ${fmt(traceWidth)} — specify start point:`);
+        setTool("trace");
+      } else {
+        traceAwaitWidth = true;
+        logCmd(`TRACE: specify width of trace <${fmt(traceWidth)}>:`);
+      }
+      return;
+    }
+    if (cmd === "DIMEDIT") {
+      const ids = dimIdsInSelection();
+      if (!ids.length) { logCmd("DIMEDIT: select a dimension first."); return; }
+      const opt = (arg || "").trim().toUpperCase();
+      const kind = opt.charAt(0);
+      if (!kind) { logCmd("DIMEDIT: H(ome) · N(ew) <text> · R(otate) <angle> — O(blique) is not supported."); return; }
+      if (kind === "O") {
+        logCmd("DIMEDIT O: oblique extension lines are not implemented in this engine.");
+        return;
+      }
+      if (kind === "N") {
+        const text = (arg || "").trim().slice(1).trim();
+        if (!text) { logCmd("DIMEDIT N: give the text to show, e.g. DIMEDIT N 2x100."); return; }
+        const n = rebuildDims(ids, (rec) => { rec.textOverride = text; });
+        logCmd(`DIMEDIT: text of ${n} dimension(s) set to "${text}".`);
+        return;
+      }
+      if (kind === "R") {
+        const deg = Number((arg || "").trim().slice(1).trim());
+        if (!Number.isFinite(deg)) { logCmd("DIMEDIT R: give the angle in degrees, e.g. DIMEDIT R 30."); return; }
+        const n = rebuildDims(ids, (rec) => { rec.textAngle = deg; });
+        // An angle carries no length unit: fmt() appends the drawing's unit, so an
+        // angle printed through it read "30.00 mm°".
+        logCmd(`DIMEDIT: text of ${n} dimension(s) rotated ${deg.toFixed(2)}°.`);
+        return;
+      }
+      if (kind === "H") {
+        const n = rebuildDims(ids, (rec) => {
+          delete rec.textOverride;
+          delete rec.textPos;
+          delete rec.textAngle;
+          delete rec.textAlign;
+        });
+        logCmd(`DIMEDIT: ${n} dimension(s) back to their measured text and home position.`);
+        return;
+      }
+      logCmd("DIMEDIT: H(ome) · N(ew) <text> · R(otate) <angle> — O(oblique) is not supported.");
+      return;
+    }
+    if (cmd === "DIMTEDIT") {
+      const ids = dimIdsInSelection();
+      if (!ids.length) { logCmd("DIMTEDIT: select a dimension first."); return; }
+      const opt = (arg || "").trim().toUpperCase();
+      if (opt.startsWith("L") || opt.startsWith("C") || opt.startsWith("R") || opt.startsWith("H")) {
+        const anchor = opt.startsWith("L") ? "left" : opt.startsWith("C") ? "center" : opt.startsWith("R") ? "right" : null;
+        const n = rebuildDims(ids, (rec) => {
+          if (anchor) rec.textAlign = anchor;
+          else { delete rec.textPos; delete rec.textAngle; delete rec.textAlign; }
+        });
+        logCmd(anchor ? `DIMTEDIT: text of ${n} dimension(s) set ${anchor}.` : `DIMTEDIT: ${n} dimension(s) back home.`);
+        return;
+      }
+      if (opt.startsWith("A")) {
+        const deg = Number(opt.slice(1).trim());
+        if (!Number.isFinite(deg)) { logCmd("DIMTEDIT A: give the angle in degrees, e.g. DIMTEDIT A 30."); return; }
+        const n = rebuildDims(ids, (rec) => { rec.textAngle = deg; });
+        logCmd(`DIMTEDIT: text of ${n} dimension(s) rotated ${deg.toFixed(2)}°.`);
+        return;
+      }
+      // No option: pick where the text should go.
+      dimTextEditIds = ids;
+      logCmd(`DIMTEDIT: ${ids.length} dimension(s) — pick the new text position (or L/C/R/H/A).`);
+      setTool("dimtext");
+      return;
+    }
+    if (cmd === "CHANGE") {
+      // AutoCAD's CHANGE: pick objects, then either a change point (the
+      // objects move so the picked point lands there) or Properties.
+      const opt = (arg || "").trim().toUpperCase();
+      if (/^(P|LA|LAYER|C|COLOR|LT|LTYPE)\b/.test(opt) && sel.size) {
+        const parts = opt.split(/\s+/).filter(Boolean);
+        const patch: { layer?: string; color?: number; lineType?: string } = {};
+        for (let k = 0; k < parts.length; k++) {
+          const t0 = parts[k];
+          const v = parts[k + 1];
+          if ((t0 === "LA" || t0 === "LAYER") && v) { patch.layer = v; k++; }
+          else if ((t0 === "C" || t0 === "COLOR") && v) { patch.color = Number(v); k++; }
+          else if ((t0 === "LT" || t0 === "LTYPE") && v) { patch.lineType = v; k++; }
+        }
+        const n = chpropSelection(ents, [...sel], patch);
+        markDirty();
+        // The palette shows the selected object's properties: a patch that
+        // leaves it on the old markup reads as if the change did not happen.
+        showProps();
+        draw();
+        logCmd(`CHANGE: ${n} object(s) updated.`);
+        return;
+      }
+      if (!sel.size) { logCmd("CHANGE: select objects first."); return; }
+      logCmd(`CHANGE: ${sel.size} object(s) — pick the change point (base), then where it goes.`);
+      setTool("move");
+      return;
+    }
     if (cmd === "CHPROP" || cmd === "CHANGEPROP") {
       if (!sel.size) { logCmd("CHPROP: select objects first."); return; }
       const parts = (arg || "").trim().split(/\s+/).filter(Boolean);
@@ -16693,6 +17976,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       }
       const n = chpropSelection(ents, [...sel], patch);
       markDirty();
+      showProps();
       draw();
       logCmd(`CHPROP: ${n} object(s) updated.`);
       return;
@@ -16755,6 +18039,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       if (!sel.size) { logCmd("SETBYLAYER: select objects first."); return; }
       const n = applyByLayer(ents, [...sel]);
       markDirty();
+      showProps();
       draw();
       logCmd(`SETBYLAYER: ${n} object(s) set to ByLayer.`);
       return;
@@ -17203,6 +18488,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       markDirty();
       idx = M.buildIndex(ents, bounds ?? { minX: 0, minY: 0, maxX: 1, maxY: 1 });
       syncSpaceIndex();
+      // A bulk delete changes the drawing-level counts as much as ERASE does.
+      showProps();
       draw();
       logCmd(`ERASEOUT: deleted ${removed.length} outside bounds${outside.length > removed.length ? ` (${outside.length - removed.length} locked-layer object(s) kept)` : ""}`);
       return;
@@ -17281,6 +18568,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       sel.clear();
       refreshSelCount(); // 2D-32
       markDirty();
+      // Same counter, same reason as ERASEOUT.
+      showProps();
       draw();
       logCmd(`AUDITZL: removed ${removed.length} zero-length line(s)${zeroLen.length > removed.length ? ` (${zeroLen.length - removed.length} locked-layer line(s) kept)` : ""}`);
       return;
@@ -17344,6 +18633,308 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (cmd === "LAYWALK" || cmd === "LWALK") { openLayWalk(); return; }
     if (cmd === "LAYFRZ" || cmd === "LFRZ") { runLayFrz(); return; }
     if (cmd === "LAYTHW" || cmd === "LTHW") { runLayThw(); return; }
+    if (cmd === "LAYON") {
+      if (!doc) return;
+      let n = 0;
+      for (const l of doc.layers) if (l.off) { l.off = false; hidden.delete(l.name); n++; }
+      markDirty();
+      buildLayers();
+      showProps();
+      draw();
+      logCmd(n ? `LAYON: turned on ${n} layer(s).` : "LAYON: every layer is already on.");
+      return;
+    }
+    if (cmd === "BASE") {
+      if (!doc) { logCmd("BASE: open a drawing first."); return; }
+      const want = (arg || "").trim();
+      if (!want) {
+        const b = doc.basePoint;
+        logCmd(b ? `BASE = ${fmt(b.x)}, ${fmt(b.y)}` : "BASE = 0, 0 (the drawing carries no insertion base point)");
+        return;
+      }
+      const at = parseXy(want);
+      if (!at) { logCmd("BASE: give the point as x,y, e.g. BASE 0,0"); return; }
+      doc.basePoint = { x: at.x, y: at.y, z: 0 };
+      markDirty();
+      logCmd(`BASE: insertion base point set to ${fmt(at.x)}, ${fmt(at.y)}`);
+      return;
+    }
+    if (cmd === "RENAME" || cmd === "REN") {
+      if (!doc) { logCmd("RENAME: open a drawing first."); return; }
+      const words = parts.slice(1).map((w) => w.trim()).filter(Boolean);
+      const kind = (words[0] || "").toUpperCase();
+      const typed = kind === "LAYER" || kind === "LA" || kind === "BLOCK" || kind === "B" || kind === "STYLE" || kind === "S";
+      const from = typed ? words[1] : words[0];
+      const to = typed ? words[2] : words[1];
+      if (!from || !to) { logCmd("RENAME: RENAME <old> <new>, or RENAME LAYER|BLOCK <old> <new>"); return; }
+      if (/[<>/\\":;?*|=]/.test(to)) { logCmd(`RENAME: "${to}" is not a usable name (no < > / \\ " : ; ? * | = characters).`); return; }
+      const wantLayer = typed ? kind === "LAYER" || kind === "LA" : !doc.blocks?.[from];
+      if (wantLayer) {
+        const hit = doc.layers.find((l) => l.name.toLowerCase() === from.toLowerCase());
+        if (!hit) { logCmd(`RENAME: there is no layer "${from}".`); return; }
+        if (doc.layers.some((l) => l.name.toLowerCase() === to.toLowerCase())) { logCmd(`RENAME: a layer named "${to}" already exists.`); return; }
+        const was = hit.name;
+        hit.name = to;
+        if (currentLayer === was) currentLayer = to;
+        let moved = 0;
+        for (const list of [modelEnts, ...(doc.layouts ?? []).map((l) => l.entities ?? [])]) {
+          for (const e of list) if (e.layer === was) { e.layer = to; moved++; }
+        }
+        buildLayers();
+        draw();
+        markDirty();
+        logCmd(`RENAME: layer "${was}" is now "${to}" (${moved} object(s) moved with it).`);
+        return;
+      }
+      if (blockLib.has(from)) {
+        if (blockLib.has(to)) { logCmd(`RENAME: a block named "${to}" already exists.`); return; }
+        blockLib.rename(from, to);
+        persistBlockLib();
+        logCmd(`RENAME: block "${from}" is now "${to}".`);
+        return;
+      }
+      logCmd(`RENAME: nothing named "${from}" to rename (layers and blocks are what this engine renames).`);
+      return;
+    }
+    if (cmd === "MINSERT") {
+      if (!doc) { logCmd("MINSERT: open a drawing first."); return; }
+      const words = parts.slice(1).map((w) => w.trim()).filter(Boolean);
+      const bn = words[0] || "";
+      if (!bn) {
+        const names = blockLib.names();
+        logCmd(names.length ? `MINSERT: MINSERT <block> [rows] [columns] [row spacing] [column spacing]. Blocks: ${names.slice(0, 20).join(", ")}` : "MINSERT: no blocks in the library (BLOCK or INSERT a drawing first).");
+        return;
+      }
+      const def = blockLib.get(bn);
+      if (!def) {
+        const inFile = doc.blocks && doc.blocks[bn] ? " That block is defined in this file; INSERT places it once." : "";
+        logCmd(`MINSERT: there is no block "${bn}" in the library.${inFile}`);
+        return;
+      }
+      const rows = Math.max(1, Math.round(Number(words[1]) || 1));
+      const cols = Math.max(1, Math.round(Number(words[2]) || 1));
+      const rowGap = Number(words[3]);
+      const colGap = Number(words[4]);
+      const b = def.base ?? { x: 0, y: 0 };
+      // With no spacing given the array has no extent to place, so the gaps
+      // default to the block's own size: the copies sit beside each other.
+      const size = blockExtent(def);
+      const dy = Number.isFinite(rowGap) && rowGap !== 0 ? rowGap : Math.max(1, size?.h ?? 1);
+      const dx = Number.isFinite(colGap) && colGap !== 0 ? colGap : Math.max(1, size?.w ?? 1);
+      const placed: DxfEntity[] = [];
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          placed.push(...instantiateBlock(def, { x: b.x + c * dx, y: b.y + r * dy }, { scale: 1, rotation: 0 }));
+        }
+      }
+      if (!placed.length) { logCmd(`MINSERT: block "${bn}" has no geometry to place.`); return; }
+      addEntities(placed);
+      logCmd(`MINSERT: "${bn}" placed as ${rows} x ${cols} = ${rows * cols} reference(s) (${placed.length} entities, ${fmt(dx)} x ${fmt(dy)} apart). Each copy is its own insert in this engine, not one array insert.`);
+      return;
+    }
+    if (cmd === "XBIND" || cmd === "XB") {
+      if (!doc) { logCmd("XBIND: open a drawing first."); return; }
+      if (!xrefs.length && !xrefStore.list().length) { logCmd("XBIND: this drawing has no attached references (XREF attaches one)."); return; }
+      const want = (arg || "").trim();
+      const targets = !want || want === "*" ? [...xrefStore.list().map((r) => r.name), ...xrefs.map((x) => x.name)] : [want];
+      let boundLayers = 0, boundEntities = 0;
+      for (const name of targets) {
+        // XATTACH keeps a reference in the store and draws it from the composed
+        // entities; that is the path the ribbon button and the typed command take,
+        // so bind has to work from it. Only a reference the old merge-into-drawing
+        // path put in `xrefs` uses the legacy branch below.
+        const stored = xrefStore.byName(name);
+        if (stored) {
+          const composed = xview.filter((c) => c.ref.id === stored.id);
+          const refDoc = xrefStore.docOf(stored.id);
+          const prefix = `${stored.name}|`;
+          let layers = 0, entities = 0;
+          for (const c of composed) {
+            for (const e of c.entities) {
+              const raw = String(e.layer ?? "0");
+              const local = raw.startsWith(prefix) ? raw.slice(prefix.length) : raw;
+              let hit = doc.layers.find((l) => l.name.toLowerCase() === local.toLowerCase());
+              if (!hit) {
+                const srcLayer = refDoc?.layers.find((l) => l.name.toLowerCase() === local.toLowerCase());
+                hit = srcLayer ? { ...srcLayer, name: local } : { name: local, color: 7 };
+                doc.layers.push(hit);
+                layers++;
+              }
+              modelEnts.push({ ...e, layer: hit.name });
+              entities++;
+            }
+          }
+          doc.entities = modelEnts;
+          xrefStore.detach(stored.id);
+          refreshXrefs();
+          boundLayers += layers;
+          boundEntities += entities;
+          logCmd(`XBIND: "${stored.name}" bound — ${layers} layer(s) are local now and its geometry draws as ordinary geometry (the reference itself is gone).`);
+          continue;
+        }
+        const rec = xrefs.find((x) => x.name.toLowerCase() === name.toLowerCase());
+        if (!rec) { logCmd(`XBIND: there is no attached reference "${name}".`); continue; }
+        const prefix = rec.layerPrefix;
+        const owned = doc.layers.filter((l) => l.name.startsWith(prefix));
+        for (const l of owned) {
+          const local = l.name.slice(prefix.length);
+          if (!local) continue;
+          let hit = doc.layers.find((x) => x.name.toLowerCase() === local.toLowerCase());
+          if (!hit) {
+            hit = { ...l, name: local };
+            doc.layers.push(hit);
+          }
+          for (const e of modelEnts) if (e.layer === l.name) { e.layer = hit.name; boundEntities++; }
+          boundLayers++;
+        }
+        doc.layers = doc.layers.filter((l) => !l.name.startsWith(prefix));
+        doc.entities = modelEnts;
+        const ix = xrefs.findIndex((x) => x === rec);
+        if (ix >= 0) xrefs.splice(ix, 1);
+        xrefManager.detach(rec.name);
+        logCmd(`XBIND: "${rec.name}" bound — ${boundLayers} layer(s) are local now and its geometry draws as ordinary geometry (the reference itself is gone).`);
+      }
+      if (modelBounds) modelIdx = M.buildIndex(modelEnts, modelBounds);
+      if (layoutI < 0) { ents = modelEnts; idx = modelIdx; }
+      buildLayers();
+      draw();
+      markDirty();
+      logCmd(`XBIND: ${boundLayers} layer(s) and ${boundEntities} object(s) are now local.`);
+      return;
+    }
+    if (cmd === "XCLIP") {
+      if (!doc) { logCmd("XCLIP: open a drawing first."); return; }
+      const storedRefs = xrefStore.list();
+      if (!xrefs.length && !storedRefs.length) { logCmd("XCLIP: this drawing has no attached references (XREF attaches one)."); return; }
+      const words = parts.slice(1).map((w) => w.trim()).filter(Boolean);
+      const name = words[0] || "";
+      const storeRef = name ? xrefStore.byName(name) : undefined;
+      if (!name) {
+        const lines = [
+          ...storedRefs.map((r) => `${r.name}: ${r.clip ? (r.clipOn === false ? "clipped, switched off" : "clipped") : "no boundary"}`),
+          ...xrefs.map((x) => { const clip = xclipBounds.get(x.layerPrefix); return `${x.name}: ${clip ? (clip.on ? "clipped" : "clipped, switched off") : "no boundary"}`; }),
+        ];
+        logCmd(`XCLIP: ${lines.join("; ")}. XCLIP <name> <x1,y1> <x2,y2> sets a rectangle, XCLIP <name> ON|OFF|DELETE.`);
+        return;
+      }
+      // A reference attached with XATTACH lives in the store, and its geometry is
+      // composed from the block by composeXrefs, which honours the reference's own
+      // clip polygon. That is the path the user takes, so the boundary is set on
+      // the reference and the composed view is rebuilt - not on the legacy merged
+      // list below, which XATTACH never fills.
+      if (storeRef) {
+        const what = (words[1] || "").toUpperCase();
+        if (what === "OFF" || what === "ON") {
+          if (!storeRef.clip) { logCmd(`XCLIP: "${storeRef.name}" has no boundary yet. XCLIP ${storeRef.name} <x1,y1> <x2,y2>`); return; }
+          xrefStore.setClipOn(storeRef.id, what === "ON");
+          refreshXrefs();
+          const c = storeRef.clip;
+          logCmd(`XCLIP: "${storeRef.name}" clipping ${what === "ON" ? "on" : "off"} — the boundary is ${fmt(Math.abs(c[2].x - c[0].x))} x ${fmt(Math.abs(c[2].y - c[0].y))}.`);
+          return;
+        }
+        if (what === "DELETE" || what === "D") {
+          const had = !!storeRef.clip;
+          xrefStore.setClip(storeRef.id, null);
+          refreshXrefs();
+          logCmd(had ? `XCLIP: removed the boundary from "${storeRef.name}" — it draws whole again.` : `XCLIP: "${storeRef.name}" had no boundary.`);
+          return;
+        }
+        const sp1 = parseXy(words[1] || ""), sp2 = parseXy(words[2] || "");
+        if (!sp1 || !sp2) { logCmd(`XCLIP: give the boundary as two corners, e.g. XCLIP ${storeRef.name} 0,0 40,40.`); return; }
+        if (Math.abs(sp2.x - sp1.x) < 1e-9 || Math.abs(sp2.y - sp1.y) < 1e-9) { logCmd("XCLIP: the two corners must not be on the same vertical or horizontal line."); return; }
+        xrefStore.setClip(storeRef.id, [
+          { x: sp1.x, y: sp1.y }, { x: sp2.x, y: sp1.y }, { x: sp2.x, y: sp2.y }, { x: sp1.x, y: sp2.y },
+        ]);
+        refreshXrefs();
+        markDirty();
+        logCmd(`XCLIP: "${storeRef.name}" clipped to ${fmt(Math.abs(sp2.x - sp1.x))} x ${fmt(Math.abs(sp2.y - sp1.y))}. XCLIP ${storeRef.name} OFF shows it whole again.`);
+        return;
+      }
+      const rec = xrefs.find((x) => x.name.toLowerCase() === name.toLowerCase());
+      if (!rec) { logCmd(`XCLIP: there is no attached reference "${name}".`); return; }
+      const what = (words[1] || "").toUpperCase();
+      if (what === "OFF" || what === "ON") {
+        const clip = xclipBounds.get(rec.layerPrefix);
+        if (!clip) { logCmd(`XCLIP: "${rec.name}" has no boundary yet. XCLIP ${rec.name} <x1,y1> <x2,y2>`); return; }
+        clip.on = what === "ON";
+        draw();
+        logCmd(`XCLIP: "${rec.name}" clipping ${clip.on ? "on" : "off"} — the boundary is ${fmt(clip.maxX - clip.minX)} x ${fmt(clip.maxY - clip.minY)}.`);
+        return;
+      }
+      if (what === "DELETE" || what === "D") {
+        const had = xclipBounds.delete(rec.layerPrefix);
+        draw();
+        logCmd(had ? `XCLIP: removed the boundary from "${rec.name}" — it draws whole again.` : `XCLIP: "${rec.name}" had no boundary.`);
+        return;
+      }
+      const p1 = parseXy(words[1] || "");
+      const p2 = parseXy(words[2] || "");
+      if (!p1 || !p2) {
+        // No corners on the line: the next two picks are the boundary.
+        xclipPickFor = rec;
+        setTool("xclip");
+        logCmd(`XCLIP: "${rec.name}" — specify the first corner of the boundary:`, true);
+        return;
+      }
+      if (Math.abs(p2.x - p1.x) < 1e-9 || Math.abs(p2.y - p1.y) < 1e-9) { logCmd("XCLIP: the two corners must not be on the same vertical or horizontal line."); return; }
+      xclipBounds.set(rec.layerPrefix, { minX: Math.min(p1.x, p2.x), minY: Math.min(p1.y, p2.y), maxX: Math.max(p1.x, p2.x), maxY: Math.max(p1.y, p2.y), on: true });
+      draw();
+      markDirty();
+      logCmd(`XCLIP: "${rec.name}" clipped to ${fmt(Math.abs(p2.x - p1.x))} x ${fmt(Math.abs(p2.y - p1.y))}. XCLIP ${rec.name} OFF shows it whole again.`);
+      return;
+    }
+    if (cmd === "MEASUREGEOM" || cmd === "MEA") { measureGeomCmd(parts.slice(1)); return; }
+    if (cmd === "SETVAR") { setvarCmd(parts.slice(1)); return; }
+    if (cmd === "CLAYER") {
+      if (!doc) return;
+      const want = (arg || "").trim();
+      if (!want) { logCmd(`CLAYER = "${currentLayer}"`); return; }
+      if (want === "?") { logCmd(`CLAYER: ${doc.layers.map((l) => l.name).join(", ")}`); return; }
+      const hit = doc.layers.find((l) => l.name.toLowerCase() === want.toLowerCase());
+      if (!hit) { logCmd(`CLAYER: there is no layer "${want}".`); return; }
+      currentLayer = hit.name;
+      buildLayers();
+      updateStatus();
+      logCmd(`CLAYER = "${hit.name}"`);
+      return;
+    }
+    if (cmd === "CECOLOR") {
+      const want = (arg || "").trim().toUpperCase();
+      if (!want) {
+        const c = getCurrentDrawingProps().color;
+        logCmd(`CECOLOR = ${c == null ? "BYLAYER" : String(c)}`);
+        return;
+      }
+      if (want === "BYLAYER" || want === "BYL") { setCurrentColor(undefined); logCmd("CECOLOR = BYLAYER"); return; }
+      const n = Number(want);
+      if (!Number.isInteger(n) || n < 1 || n > 255) { logCmd("CECOLOR: specify BYLAYER or an ACI colour 1-255."); return; }
+      setCurrentColor(n);
+      logCmd(`CECOLOR = ${n}`);
+      return;
+    }
+    if (cmd === "CELTSCALE") {
+      const want = (arg || "").trim();
+      if (!want) {
+        const v = getCurrentDrawingProps().ltScale;
+        logCmd(`CELTSCALE = ${v == null ? "1 (by default)" : fmt(v)}`);
+        return;
+      }
+      const v = Number(want);
+      if (!Number.isFinite(v) || v <= 0) { logCmd("CELTSCALE: specify a scale greater than 0."); return; }
+      setCurrentLtScale(v);
+      // A linetype scale is a factor, not a length: it carries no unit.
+      logCmd(`CELTSCALE = ${String(v)}`);
+      return;
+    }
+    if (cmd === "FILL") {
+      const want = (arg || "").trim().toUpperCase();
+      if (!want) { logCmd(`FILL = ${fillMode ? "ON" : "OFF"}`); return; }
+      if (want !== "ON" && want !== "OFF") { logCmd("FILL: specify ON or OFF."); return; }
+      fillMode = want === "ON";
+      draw();
+      logCmd(`FILL = ${want}`);
+      return;
+    }
     /* ── Collaborate tab ── */
     if (cmd === "PUBLISH" || cmd === "PUB") { publishAll(); return; }
     if (cmd === "SHAREVIEW" || cmd === "SHARE") { shareView(); return; }
@@ -17460,7 +19051,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           const f = pendingText;
           pendingText = null;
           f("");
-        } else repeatLastCommand();
+          return;
+        }
+        // A draft tool waiting for Enter finishes here too: the prompt says
+        // "Enter to finish", and the focus must not decide what Enter means.
+        if (finishDraftTool()) return;
+        repeatLastCommand();
         return;
       }
       executeDrawingCommand(cmdInput.value);
@@ -17636,9 +19232,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
    * Apply runs the criterion through Sel18.applyQSelect and closes.
    */
   function openQSelectDialog(): void {
-    const counts = new Map<string, number>();
-    for (const e of ents) counts.set(e.type, (counts.get(e.type) ?? 0) + 1);
-    const types = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([t]) => t);
+    // Object types, not entity types: a multileader is one MULTILEADER, not a
+    // LWPOLYLINE plus a TEXT (compound-objects).
+    const types = Compound.countByObjectType(ents).map(([t]) => t);
     const panel = openOverlay(`
       <b style="font-size:15px;color:#38bdf8">Quick Select (QSELECT)</b>
       <div style="font-size:11px;color:#9aa4b2;margin:4px 0 12px">Pick objects by type and one property. Include starts a new selection set from the matches, Exclude removes the matches from the whole drawing, Append adds them to the current selection.</div>
@@ -17708,18 +19304,17 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       // The Object Type scopes the match, not just the property list
       // (AutoCAD: QSELECT with a type only ever returns that type).
       const type = typeSel?.value ?? "ALL";
-      if (type !== "ALL") candidates = candidates.filter((i) => ents[i].type === type);
+      if (type !== "ALL") candidates = candidates.filter((i) => Compound.objectTypeOf(ents[i]) === type);
       const ids = Sel18.applyQSelect(ents, candidates, criterion, mode, sel);
+      const unlocked = LayerLock.filterUnlockedIndices(ents, doc?.layers, ids);
       setSel(ids);
-      logCmd(`QSELECT ${type === "ALL" ? "" : type + " "}${criterion.property} ${criterion.operator} ${criterion.value} (${mode}): ${ids.length} object(s) selected.`);
+      logCmd(selectionSummary(`QSELECT ${type === "ALL" ? "" : type + " "}${criterion.property} ${criterion.operator} ${criterion.value} (${mode})`, Compound.objectCount(ents, unlocked), Compound.objectCount(ents, ids) - Compound.objectCount(ents, unlocked)));
       closeOverlay();
     });
   }
 
   function openTypeFilterDialog(): void {
-    const counts = new Map<string, number>();
-    for (const e of ents) counts.set(e.type, (counts.get(e.type) ?? 0) + 1);
-    const types = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+    const types = Compound.countByObjectType(ents);
     // 2D-15: the dialog edits a working copy of the compound filter tree;
     // Apply commits it. The root is always a group; a lone stored
     // criterion is wrapped in one, and an empty filter is an empty group.
@@ -18047,14 +19642,14 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const met = M.entityMetrics(e);
       if (met.length != null) totalLen += met.length;
       rows.push(
-        `<tr><td>${i}</td><td>${escapeHtml(e.type)}</td><td>${escapeHtml(e.layer)}</td><td style="text-align:end">${
+        `<tr><td>${i}</td><td>${escapeHtml(Compound.objectTypeOf(e))}</td><td>${escapeHtml(e.layer)}</td><td style="text-align:end">${
           met.length != null ? escapeHtml(fmt(met.length)) : "—"
         }</td></tr>`,
       );
     }
     const panel = openOverlay(`
       <b style="font-size:14px;color:#38bdf8">drawing workspace Database Entity List (LIST)</b><br>
-      <span style="color:#9aa4b2">${sel.size} objects selected · Total length: ${escapeHtml(fmt(totalLen))}</span>
+      <span style="color:#9aa4b2">${(() => { const n = Compound.selectionObjectCount(ents, sel); return `${n.objects} object${n.objects === 1 ? "" : "s"} selected${n.entities !== n.objects ? ` (${n.entities} entities)` : ""} · Total length: ${escapeHtml(fmt(totalLen))}`; })()}</span>
       <table style="width:100%;margin-top:10px;font-size:12px">
         <thead><tr style="color:#9aa4b2;text-align:start"><th>#</th><th>Type</th><th>Layer</th><th style="text-align:end">Length</th></tr></thead>
         <tbody>${rows.join("")}</tbody>
@@ -19128,25 +20723,50 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
    * The DXF text for the open drawing: the same source, stamping and dimension
    * expansion QSAVE writes, so the Export DXF button cannot disagree with it.
    */
-  function dxfTextForOpenDrawing(): { text: string; entities: number; storedConstraints: number; droppedConstraints: number } | null {
+  /**
+   * The document every save path writes: the live model entities stamped with
+   * the hidden set, plus the dimension geometry the DXF carries. Kept in one
+   * place so QSAVE and the Export DXF button cannot disagree about what is
+   * saved — they differ only in how the bytes leave (#1010).
+   */
+  function saveDocForOpenDrawing(): { prepared: DxfDocument; entities: number; storedConstraints: number; droppedConstraints: number } | null {
     if (!doc) return null;
     // doc.entities goes stale after erase/undo (the live list is rebound), so
     // serialize from modelEnts — it is kept in sync by add/erase/undo/redo.
     const entities = layoutI < 0 ? ents : modelEnts;
     const stamped = stampInvisibleForSave(entities);
     const savedCons = exportConstraints(relations, entities, (e) => entUid.get(e));
-    const text = writeDxf({
-      ...doc,
-      entities: [...stamped, ...dimensionEntitiesForSave(stamped)],
-      dimStyleTable: dimStyleTableForSave(),
-      constraints: savedCons.stored,
-    });
     return {
-      text,
+      prepared: {
+        ...doc,
+        entities: [...stamped, ...dimensionEntitiesForSave(stamped)],
+        dimStyleTable: dimStyleTableForSave(),
+        constraints: savedCons.stored,
+      },
       entities: entities.length,
       storedConstraints: savedCons.stored.length,
       droppedConstraints: savedCons.dropped ?? 0,
     };
+  }
+
+  function dxfTextForOpenDrawing(): { text: string; entities: number; storedConstraints: number; droppedConstraints: number } | null {
+    const built = saveDocForOpenDrawing();
+    if (!built) return null;
+    return { ...built, text: writeDxf(built.prepared) };
+  }
+
+  /**
+   * The same DXF bytes as dxfTextForOpenDrawing, built straight into a Blob.
+   * A 16 MB DWG writes a 98 MB DXF. Held as one string, the save needs that
+   * string, the Blob's copy of it and the download's at once, and on a drawing
+   * that size the tab ran out of memory and died (#1010). The text leaves in
+   * 8 MB pieces instead, so only one piece is ever a live string.
+   */
+  function dxfBlobForOpenDrawing(): { blob: Blob; entities: number; storedConstraints: number; droppedConstraints: number } | null {
+    const built = saveDocForOpenDrawing();
+    if (!built) return null;
+    const { prepared, ...counts } = built;
+    return { blob: writeDxfBlob(prepared), ...counts };
   }
 
   /** Save the edited drawing back to DXF R2010 (QSAVE / SAVE). */
@@ -19161,12 +20781,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     }
     const entities = layoutI < 0 ? ents : modelEnts;
     const fn = `${base()}.dxf`;
-    const built = dxfTextForOpenDrawing();
+    const built = dxfBlobForOpenDrawing();
     if (!built) return;
-    const text = built.text;
     if (built.storedConstraints) logCmd(`Saved ${built.storedConstraints} constraint(s) with the drawing.`);
     if (built.droppedConstraints) logCmd(`SAVE WARNING: ${built.droppedConstraints} constraint(s) reference erased objects and were not saved.`);
-    const blob = new Blob([text], { type: "application/dxf" });
+    const blob = built.blob;
     download(blob, fn);
     // Refresh the welcome-screen drawing history with the freshly saved bytes.
     void recordRecentDrawing({ name: fn, format: "DXF", size: blob.size, blob });
@@ -19550,23 +21169,27 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   /* Quantity takeoff + drawing info — shared by Output › Export and Insert › Data. */
   function doTakeoff(): void {
     if (!doc) return;
-    const rows = new Map<string, { type: string; layer: string; count: number; totalLength: number }>();
-    for (const e of ents) {
-      if (!shown(e)) continue;
-      const key = e.type + "|" + e.layer;
-      let r = rows.get(key);
-      if (!r) {
-        r = { type: e.type, layer: e.layer, count: 0, totalLength: 0 };
-        rows.set(key, r);
-      }
-      r.count++;
+    // Rows are the objects a user sees, not the entities they are stored as: a
+    // callout is one MULTILEADER row and a hatch one HATCH row, which is how
+    // native DATAEXTRACTION groups a takeoff (compound-objects.takeoffRows).
+    const visible = ents.filter((e) => shown(e));
+    const sorted = Compound.takeoffRows(visible, (e) => {
       const m = M.entityMetrics(e);
-      if (m.length != null) r.totalLength += m.length;
-    }
-    const sorted = [...rows.values()].sort((a, b) => a.type.localeCompare(b.type) || a.layer.localeCompare(b.layer));
+      return m.length ?? null;
+    });
     const csv = "type,layer,count,totalLength\n" + sorted.map((r) => r.type + "," + r.layer + "," + r.count + "," + (r.totalLength * scaleCal).toFixed(3)).join("\n");
     download(new Blob([csv], { type: "text/csv" }), base() + "-takeoff.csv");
-    logCmd("Takeoff: " + sorted.length + " row(s) exported from " + ents.length + " visible entities");
+    const objects = new Set<string>();
+    let count = 0;
+    for (const e of visible) {
+      const id = Compound.compoundId(e);
+      if (id) {
+        if (objects.has(id)) continue;
+        objects.add(id);
+      }
+      count++;
+    }
+    logCmd("Takeoff: " + sorted.length + " row(s) exported from " + count + " visible objects");
   }
 
   function doInfo(): void {
@@ -19635,6 +21258,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   }
 
   /** AUDIT / OVERKILL: repair layer refs, drop zero-length and duplicate entities. */
+  /**
+   * STATUS: the drawing's statistics, the way AutoCAD's STATUS reports them -
+   * how many objects and layers there are, what kinds they are, the drawing's
+   * extents, the current layer and where the view is looking. Read-only: nothing
+   * is changed and nothing is selected, so it is safe to run at any time.
+   */
   function auditDrawing(overkillOnly = false): void {
     if (!doc) return;
     const layerNames = new Set(doc.layers.map((l) => l.name));
@@ -20924,17 +22553,6 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       if (wasEmpty) {
         name = f.name;
         hooks.onTitle(name);
-        // The pictures the file carries travel with it only when this import IS
-        // the drawing: they are held under the file's own source digest, and the
-        // drawing has to know that digest to find them. Merging into an existing
-        // drawing keeps the host's digest, so the incoming pictures are released
-        // and their frames honestly ask for their source instead of being drawn
-        // from a document that never held them.
-        if (r.doc.sourceDigest) {
-          releaseEmbeddedPictures(doc.sourceDigest);
-          doc.sourceDigest = r.doc.sourceDigest;
-          doc.embeddedPicturesSkipped = r.doc.embeddedPicturesSkipped;
-        }
         // An import into a blank drawing IS the drawing, so the state the file
         // was saved with comes with it: its coordinate system and its own named
         // views, exactly as the open path takes them.
@@ -20952,11 +22570,19 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           // Fit the same way the open path does: the file's geometry in view
           // space, so a file with something a million feet out still lands on
           // the drawing rather than on the outlier.
-          openFitBounds = M.robustEntityBounds?.(modelEnts) ?? bounds;
-          const boxes = M.primitiveBoxes(modelEnts);
-          const fitted = boxes.length ? M.fitViewToGeometry?.(boxes, view.w, view.h, 0.06, uprightRot, null, true) : null;
-          if (fitted) view = fitted;
-          else if (openFitBounds) view = M.fitView(openFitBounds, view.w, view.h, 0.06, uprightRot);
+          // The same answer the open path gives: the extents the file declares,
+          // which is what the native viewer frames. A file whose declared box is
+          // missing or not finite falls back to the trimmed cluster, then to the
+          // content. Fitting the raw geometry box instead framed an import about
+          // 2.3x wider than the same file opened, so a drawing that opens on a
+          // sheet and is then shown on Model for the first time came up loose
+          // while the file itself frames tight.
+          const declaredImport = M.usableExtentsBox(r.doc.extents);
+          openFitBounds = declaredImport ?? M.robustEntityBounds?.(modelEnts) ?? bounds;
+          // The import lands on Model and fits it here, so Model has been shown:
+          // a later switch back to Model must refit the space, not replay this fit.
+          modelOpenFitUsed = true;
+          if (openFitBounds) view = M.fitView(openFitBounds, view.w, view.h, 0.06, uprightRot);
           draw();
           updateStatus();
         }
@@ -20977,21 +22603,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     }
   }
 
-  /**
-   * Release the open drawing's embedded pictures. Keyed by the document's own
-   * source digest, so closing one drawing never clears another's pictures.
-   */
-  function dropEmbeddedPictures(): void {
-    // A release, not a wipe: the same drawing can be open twice, and the other
-    // document's pictures must survive this one closing.
-    releaseEmbeddedPictures(doc?.sourceDigest);
-  }
-
   /** NEW: discard the current document and start an empty one. */
   function newDrawing(): void {
     if (blockEdit) { logCmd("NEW: not available inside BEDIT — close the session with BCLOSE first."); return; }
     if (!doc) { startBlank(); return; }
-    dropEmbeddedPictures();
     doc = null;
     name = "";
     startBlank();

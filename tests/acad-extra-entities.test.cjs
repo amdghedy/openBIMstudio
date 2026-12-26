@@ -18,6 +18,24 @@ t("MLEADER: leader lines, the arrowhead and the text all survive", () => {
   assert.ok(r[1].hatch && r[1].hatch.solid, "the arrowhead is a solid triangle");
   assert.strictEqual(r[2].type, "TEXT"); assert.strictEqual(r[2].value, "Door D1\nfire", "a \\P is a line break, not a space"); assert.strictEqual(r[2].height, 3);
 });
+t("MLEADER: the leader line, the arrowhead and the note are ONE tagged object", () => {
+  // His DWGs are read by acadrust and arrive through acad-engine.ts, which sends
+  // MLEADER here - not through dwg-convert.ts or the DXF reader. Without the tag
+  // on this path the callout draws but QSELECT TYPE MULTILEADER finds nothing and
+  // a pick takes one LWPOLYLINE (compound-objects.ts groups them by this id).
+  const r = X.convertMleader({ handle: "1eda59", text: "{\\fTimes New Roman|b0;PK-1}", textLocation: [10, 0, 0], textHeight: 4, lines: [[[0, 0, 0], [10, 0, 0]]] }, c, cx);
+  assert.strictEqual(r.length, 3, "leader line, arrowhead, note");
+  const ids = new Set(r.map((e) => e.meta && e.meta.mleaderId));
+  assert.strictEqual(ids.size, 1, "every piece shares one id");
+  assert.strictEqual([...ids][0], "ml-1eda59", "the id comes from the entity handle");
+  assert.deepStrictEqual(r.map((e) => e.meta.role), ["leader", "arrow", "text"], "each piece keeps its role");
+});
+t("MLEADER: two callouts are two objects, not one", () => {
+  const a = X.convertMleader({ handle: "aa01", text: "A", textLocation: [1, 0, 0], textHeight: 1, lines: [[[0, 0, 0], [1, 0, 0]]] }, c, cx);
+  const b = X.convertMleader({ handle: "bb02", text: "B", textLocation: [5, 0, 0], textHeight: 1, lines: [[[4, 0, 0], [5, 0, 0]]] }, c, cx);
+  const ids = new Set([...a, ...b].map((e) => e.meta && e.meta.mleaderId));
+  assert.strictEqual(ids.size, 2, "each callout keeps its own id");
+});
 t("MLEADER: the arrowhead is sized from the text height when no style says otherwise", () => {
   const r = X.convertMleader({ text: "A", textLocation: [10, 0, 0], textHeight: 4, lines: [[[0, 0, 0], [10, 0, 0]]] }, c, cx);
   const arrow = r.find((e) => e.closed && e.hatch);
@@ -42,6 +60,11 @@ t("MLEADER: MTEXT formatting codes are stripped from the note", () => {
   assert.ok(text, "the note is still placed");
   assert.strictEqual(text.value, "PK-1 to raise an RFI\nSecond line");
   assert.ok(!/\\f|\\C\\d|\{\}/.test(text.value), `no formatting left: ${text.value}`);
+  // Stripping the codes is not enough: the family the code named has to reach
+  // the note, or every multileader draws in the default stroke face whatever the
+  // drawing asks for. A family the machine does not have falls back inside the
+  // CSS stack (Times New Roman -> serif), which is visible and consistent.
+  assert.strictEqual(text.font, "Times New Roman", "the \\f family rides on the note");
 });
 t("MLEADER: text-only and empty cases", () => {
   assert.strictEqual(X.convertMleader({ text: "A", textLocation: [1, 1, 0], lines: [] }, c, cx).length, 1);

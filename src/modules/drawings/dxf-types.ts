@@ -64,8 +64,17 @@ interface DxfEntityBase {
    * In-memory grouping metadata — never written to DXF/DWG output. Dimensions
    * tag their constituent LINE/TEXT entities with a shared dimId + role so the
    * dimension can be restyled (DIMSTYLE) and re-measured associatively.
+   *
+   * mleaderId does the same for a MULTILEADER, which both readers explode into
+   * leader line(s), an arrowhead and TEXT: the shared id keeps the pieces one
+   * selectable object (see compound-objects.ts).
    */
-  meta?: { dimId?: string; role?: "ext" | "dimline" | "arrow" | "text"; hyperlink?: string };
+  meta?: {
+    dimId?: string;
+    role?: "ext" | "dimline" | "arrow" | "text" | "leader";
+    mleaderId?: string;
+    hyperlink?: string;
+  };
 }
 
 /** Hatch data carried on a closed polyline (`points` is the outer loop). */
@@ -230,6 +239,14 @@ export type DxfEntity =
       handle?: string;
       /** Visible region in world coordinates when the image is clipped. */
       clip?: DxfPoint[];
+      /**
+       * DXF group 280: whether clipping is on. A file can carry a boundary with
+       * clipping switched off, so this is kept as authored, never inferred from
+       * the boundary's presence.
+       */
+      clipOn?: boolean;
+      /** DXF group 290: true keeps what is inside the boundary, false outside. */
+      clipInside?: boolean;
     })
   | (DxfEntityBase & {
       type: "TEXT";
@@ -265,7 +282,19 @@ export type DxfEntity =
        * Inline-formatted runs of an MTEXT (from \C / \c colour and \f bold/italic codes).
        * `value` stays the plain concatenated text; when absent the entity renders as one run.
        */
-      runs?: Array<{ text: string; color?: number; rgb?: number; bold?: boolean; italic?: boolean }>;
+      runs?: Array<{
+        text: string; color?: number; rgb?: number; bold?: boolean; italic?: boolean;
+        /** `\H<n>x;` relative height, or `\H<n>;` absolute height in drawing units. */
+        heightScale?: number; heightAbs?: number;
+        /** `\W<n>;` width factor (n/100). */
+        widthFactor?: number;
+        /** `\S1^2;` stacked fraction: the two rows and whether a bar separates them. */
+        stack?: { num: string; den: string; bar: boolean };
+        /** `%%u` toggle in force over this run. */
+        underline?: boolean;
+        /** `%%o` toggle in force over this run. */
+        overline?: boolean;
+      }>;
     })
   | (DxfEntityBase & {
       type: "POINT";
@@ -601,6 +630,13 @@ export interface DxfDocument {
   /** Paper-space layouts (sheets). */
   layouts?: DxfLayout[];
   /**
+   * Why the drawing's block references were kept or expanded: the mapper's
+   * estimate of the display entities expansion would have produced, the limit it
+   * was measured against, and what it decided. Absent when the caller asked for
+   * one behaviour explicitly.
+   */
+  blockExpansion?: { estimate: number; limit: number; kept: boolean };
+  /**
    * Named page setups for this drawing (A8), keyed by setup name. A layout
    * references one by name (DxfLayout.pageSetup). Persisted with the drawing
    * session; the DXF file itself carries only the resolved values on each
@@ -611,6 +647,8 @@ export interface DxfDocument {
   linetypes?: Record<string, number[]>;
   /** Global linetype scale ($LTSCALE). */
   ltscale?: number;
+  /** Insertion base point ($INSBASE): the point other drawings use when they insert this one. */
+  basePoint?: DxfPoint;
   /** STYLE table (text styles) by upper-case name, as read from the file. */
   textStyles?: Record<string, DxfTextStyle>;
   /** DIMSTYLE table names, as read from the file. */
@@ -626,6 +664,11 @@ export interface DxfDocument {
   ucs?: DxfUcs;
   /** Named views stored in the file (VIEW table), in file order. */
   namedViews?: DxfNamedView[];
+  /**
+   * The sheet the drawing was last saved on ($CLAYOUT): the layout tab the native
+   * app reopens on. Absent means the file says nothing, and Model is the answer.
+   */
+  activeLayout?: string;
   /** Entity types that were present but not drawn, with counts. */
   skipped?: Record<string, number>;
   /** Stand-in frames drawn for objects the file carries but we cannot draw, by class name. */

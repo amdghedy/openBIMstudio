@@ -98,13 +98,16 @@ const callout = (over = {}) => ({
 
   t("drawing a section creates a marker in the plan, linked to the new view", () => {
     const src = read("src/modules/views/tools.ts");
-    const at = src.indexOf('this.active === "section-line"');
+    // The click branch, not the kind-gate refusal that also names the
+    // tool (Batch 3 Wave 2 added a section-specific gate message).
+    const at = src.indexOf('if (this.active === "section-line")');
     assert.ok(at > 0, "section-line branch missing");
     const branch = src.slice(at, at + 2200);
-    assert.ok(/const markerViewId = viewId \|\| firstPlanViewId\(\)/.test(branch), "an empty view id from the main plan canvas must resolve to the plan view");
-    assert.ok(/nextCalloutLabel\(markerViewId\)/.test(branch), "label must come from the plan view's existing markers");
+    assert.ok(/const markerViewId = viewId;/.test(branch), "the marker binds to the plan on screen, named by the caller");
+    assert.ok(!/firstPlanViewId/.test(src), "no first-plan fallback: an empty view id is refused, not rebound");
+    assert.ok(/nextCalloutLabel\(markerViewId, planMarkers\)/.test(branch), "label must count canonical and plan-workspace markers");
     assert.ok(/createView\("section", `Section \$\{label\}`\)/.test(branch), "the view must be named after its marker");
-    assert.ok(/addCallout\(\{/.test(branch), "the marker must be created");
+    assert.ok(/sectionMarkerOwner !== "caller"\) addCallout\(\{/.test(branch), "canonical marker only when the caller does not own the record (one marker per cut)");
     assert.ok(/viewId: markerViewId,/.test(branch), "the marker belongs to the plan view the user drew in");
     assert.ok(/linkedViewId: sv\.id/.test(branch), "the marker must point at the section view it created");
     assert.ok(/direction: sv\.section\?\.lookDir/.test(branch), "marker arrows must match the section's look direction");
@@ -113,9 +116,11 @@ const callout = (over = {}) => ({
   t("the annotation store persists markers and restores them", () => {
     const src = read("src/modules/views/annotation-store.ts");
     assert.ok(/callouts\?: SectionCallout\[\]/.test(src), "payload must carry markers");
-    assert.ok(/for \(const c of getCallouts\(v\.id\)\) callouts\.push\(c\)/.test(src), "serialize must include markers");
+    // Batch 2b item 8: serialize sweeps every record (allCallouts),
+    // incl. orphan-view markers the listViews() loop silently dropped.
+    assert.ok(/callouts: allCallouts\(\)/.test(src), "serialize must include markers");
     assert.ok(/for \(const c of data\.callouts \?\? \[\]\)/.test(src), "deserialize must read markers, tolerating old payloads");
-    assert.ok(/setCallouts\(v\.id, \[\]\)/.test(src), "deserialize must clear stale markers first");
+    assert.ok(/clearAllCanonicalAnnotations\(\)/.test(src), "deserialize must clear stale markers first (incl. orphans)");
     assert.ok(/setCallouts\(viewId, arr\)/.test(src), "deserialize must restore markers per view");
   });
 
@@ -127,7 +132,8 @@ const callout = (over = {}) => ({
     // The stored marker also carries the plan view it belongs to, so a viewId
     // line may come before the fields the tool reported; those fields must
     // still be the tool's, not re-derived here.
-    assert.ok(/planCallouts\.push\(\{\s*\n(\s*viewId: annoViewId\(\),\s*\n)?\s*start: result\.sectionMarker\.start/.test(src), "the pick handler must store the marker the tool reported");
+    assert.ok(/planCallouts\.push\(\{\s*\n\s*viewId: result\.sectionMarker\.viewId,\s*\n\s*start: result\.sectionMarker\.start/.test(src), "the pick handler must store the marker the tool reported, bound to its view");
+    assert.ok(/sectionMarkerOwner: "caller"/.test(src), "the plan canvas owns its marker record; tools must not write a second one");
     assert.ok(/recordAnno\(`Section \$\{result\.sectionMarker\.label\}`/.test(src), "placing a marker must be undoable like other annotations");
     const at = src.indexOf("-- Section markers: drawn where the section was cut");
     assert.ok(at > 0, "the plan renderer must draw section markers");
@@ -146,16 +152,17 @@ const callout = (over = {}) => ({
     assert.ok(/sectionMarker: \{\s*\n\s*viewId: markerViewId,/.test(src), "the marker must name its plan view");
   });
 
-  t("the store exposes one plan-view resolver shared by tool and panel", () => {
-    const store = read("src/modules/views/store.ts");
-    assert.ok(/export function firstPlanViewId\(\): string/.test(store), "store must export firstPlanViewId");
+  t("the caller names the plan view; the tool never guesses one", () => {
     const tools = read("src/modules/views/tools.ts");
-    assert.ok(/firstPlanViewId/.test(tools), "the tool must use the shared resolver");
+    assert.ok(!/firstPlanViewId/.test(tools), "the tool must not rebind to the first plan in the store");
+    assert.ok(/No active view/.test(tools), "an empty view id is refused honestly");
+    const panel = read("src/features/plan-view-panel.ts");
+    assert.ok(/toolState\.click\(w\.x, w\.z, annoSourceViewId\(\)/.test(panel), "the plan canvas forwards the annotation source (primary for a dependent, Batch 2b)");
   });
 
   t("the plan renderer draws markers (line, arrows, label)", () => {
     const src = read("src/modules/views/annotation-layer.ts");
-    const at = src.indexOf("for (const callout of catVisible(\"Sections\") ? getCallouts(viewId) : [])");
+    const at = src.indexOf("for (const callout of planLike && catVisible(\"Sections\") ? getCallouts(sourceId) : [])");
     assert.ok(at >= 0, "the layer must read this view's markers only when Sections is visible");
     const block = src.slice(at, at + 2000);
     assert.ok(/kind: "line"/.test(block), "the cut line must be drawn");

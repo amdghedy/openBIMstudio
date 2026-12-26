@@ -5,7 +5,13 @@
  * watermarking, cover sheet drawing registers, and transmittal downloads.
  */
 
-import { listSheets } from "../modules/sheets/sheets";
+import {
+  createPrintSet, getPrintSettings, listPrintSets, listSheets,
+  setPrintSettings,
+} from "../modules/sheets/sheets";
+import { buildPrintSetupControls } from "./print-setup-panel";
+import { sheetFileNameContext } from "../modules/export/sheet-pdf";
+import { promptLine } from "./form-modal";
 import { downloadBatchPlotPdf, type BatchPlotOptions, type WatermarkStatus } from "../modules/export/batch-plotter";
 import { getCurrentCadDoc } from "../modules/cad-viewer/cad-current-doc";
 import { cadLayoutPaperLabel } from "../modules/export/cad-layout-plot";
@@ -111,6 +117,17 @@ export function openBatchPlotPanel(): void {
         </label>
       </div>
 
+      <!-- Print setup (Batch 8 Wave 1): output mode, colour, fit/zoom, naming -->
+      <div style="background: #0f172a; padding: 14px; border-radius: 8px; border: 1px solid #334155;">
+        <div style="font-size: 13px; font-weight: 600; color: #cbd5e1; margin-bottom: 10px;">Print Setup</div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px;">
+          <select id="obs-bp-print-set" style="flex: 1; min-width: 180px; background: #1e293b; border: 1px solid #475569; color: #f8fafc; padding: 6px 10px; border-radius: 6px; font-size: 13px;"></select>
+          <button id="obs-bp-print-set-apply" style="background: #334155; color: #f8fafc; border: 1px solid #475569; padding: 6px 12px; border-radius: 6px; font-size: 12px; cursor: pointer;">Apply print set</button>
+          <button id="obs-bp-print-set-save" style="background: #334155; color: #f8fafc; border: 1px solid #475569; padding: 6px 12px; border-radius: 6px; font-size: 12px; cursor: pointer;">Save as print set…</button>
+        </div>
+        <div id="obs-bp-print-controls"></div>
+      </div>
+
       <!-- Sheet Multi-Select List -->
       <div style="background: #0f172a; border-radius: 8px; border: 1px solid #334155; overflow: hidden;">
         <div style="padding: 10px 14px; background: #1e293b; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center;">
@@ -126,8 +143,8 @@ export function openBatchPlotPanel(): void {
           ${sheets.map((s) => `
             <div style="display: flex; align-items: center; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #1e293b;">
               <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #f1f5f9; cursor: pointer;">
-                <input type="checkbox" class="obs-bp-sheet-cb" data-id="${s.id}" checked style="cursor: pointer;" />
-                <strong>${s.number}</strong> &mdash; ${s.name}
+                <input type="checkbox" class="obs-bp-sheet-cb" data-id="${s.id}"${s.placeholder ? '' : ' checked'} style="cursor: pointer;" />
+                <strong>${esc(s.number)}</strong> &mdash; ${esc(s.name)}${s.placeholder ? ' <span style="color:#fbbf24">[Placeholder — plots marked PLACEHOLDER]</span>' : ''}
               </label>
               <span style="font-size: 12px; color: #94a3b8;">${s.size} ${s.orientation}</span>
             </div>
@@ -171,6 +188,65 @@ export function openBatchPlotPanel(): void {
 
   overlay.appendChild(card);
   document.body.appendChild(overlay);
+
+  // Print setup controls share the Sheets panel dialog's builder and
+  // the project's saved setup; the plot below persists what it used.
+  const printControls = buildPrintSetupControls(getPrintSettings(), "obs-bp-print");
+  document.getElementById("obs-bp-print-controls")?.appendChild(printControls.el);
+  const firstChecked = sheets.find((sh) => !sh.placeholder) ?? sheets[0];
+  printControls.preview(firstChecked ? sheetFileNameContext(firstChecked, 1) : null);
+
+  const printSetSelect = document.getElementById("obs-bp-print-set") as HTMLSelectElement | null;
+  const refreshPrintSets = (keepId?: string) => {
+    if (!printSetSelect) return;
+    const sets = listPrintSets();
+    printSetSelect.innerHTML = sets.length
+      ? sets.map((set) =>
+          `<option value="${set.id}">${esc(set.name)} (${set.sheetIds.length} sheet${set.sheetIds.length === 1 ? "" : "s"})</option>`,
+        ).join("")
+      : '<option value="">No saved print sets yet</option>';
+    if (keepId) printSetSelect.value = keepId;
+    const applyBtn = document.getElementById("obs-bp-print-set-apply") as HTMLButtonElement | null;
+    if (applyBtn) applyBtn.disabled = sets.length === 0;
+  };
+  refreshPrintSets();
+  document.getElementById("obs-bp-print-set-apply")?.addEventListener("click", () => {
+    const set = listPrintSets().find((x) => x.id === printSetSelect?.value);
+    if (!set) return;
+    const wanted = new Set(set.sheetIds);
+    overlay.querySelectorAll<HTMLInputElement>(".obs-bp-sheet-cb").forEach((cb) => {
+      cb.checked = wanted.has(cb.getAttribute("data-id") || "");
+    });
+    printControls.write(set.settings);
+    const coverCb = document.getElementById("obs-bp-cover-cb") as HTMLInputElement | null;
+    if (coverCb && set.settings.includeCoverSheet !== undefined) {
+      coverCb.checked = set.settings.includeCoverSheet;
+    }
+    const wm = document.getElementById("obs-bp-watermark") as HTMLSelectElement | null;
+    if (wm && set.settings.watermarkText !== undefined) {
+      wm.value = [...wm.options].some((o) => o.value === set.settings.watermarkText)
+        ? set.settings.watermarkText : "";
+    }
+    const statusEl = document.getElementById("obs-bp-status");
+    if (statusEl) statusEl.textContent = `Applied print set "${set.name}".`;
+  });
+  document.getElementById("obs-bp-print-set-save")?.addEventListener("click", async () => {
+    const name = await promptLine("Save print set", "Print set name:");
+    if (!name?.trim()) return;
+    const selectedIds = Array.from(
+      overlay.querySelectorAll<HTMLInputElement>(".obs-bp-sheet-cb:checked"),
+    ).map((cb) => cb.getAttribute("data-id") || "").filter(Boolean);
+    const result = createPrintSet(name, selectedIds, {
+      ...printControls.read(),
+      range: "selected",
+      includeCoverSheet: (document.getElementById("obs-bp-cover-cb") as HTMLInputElement)?.checked,
+      watermarkText: (document.getElementById("obs-bp-watermark") as HTMLSelectElement)?.value ?? "",
+    });
+    if (!result.ok) { uiAlert(result.error ?? "Could not save the print set."); return; }
+    refreshPrintSets(result.def!.id);
+    const statusEl = document.getElementById("obs-bp-status");
+    if (statusEl) statusEl.textContent = `Saved print set "${result.def!.name}" in the project.`;
+  });
 
   // Handlers
   document.getElementById("obs-bp-close-btn")?.addEventListener("click", () => overlay.remove());
@@ -242,10 +318,23 @@ export function openBatchPlotPanel(): void {
           };
         }) : undefined,
         cadLayoutsOnly: cadOnly && cadNames.length > 0,
+        // Print setup: combined bookmarked PDF or separate PDFs in
+        // one ZIP, colour conversion, fit/zoom, naming tokens.
+        printSettings: {
+          ...printControls.read(),
+          range: "selected",
+          includeCoverSheet: (document.getElementById("obs-bp-cover-cb") as HTMLInputElement)?.checked,
+          watermarkText: (document.getElementById("obs-bp-watermark") as HTMLSelectElement)?.value ?? "",
+        },
       };
+      setPrintSettings(options.printSettings!);
 
-      await downloadBatchPlotPdf(options);
-      if (statusEl) statusEl.textContent = "PDF generation complete!";
+      const result = await downloadBatchPlotPdf(options);
+      if (statusEl) {
+        statusEl.textContent = result.mode === "separate"
+          ? `PDF generation complete: ${result.files.length} separate PDF(s) in one ZIP.`
+          : `PDF generation complete: ${result.files[0]} (bookmarked).`;
+      }
       setTimeout(() => overlay.remove(), 1200);
     } catch (err: any) {
       if (statusEl) statusEl.textContent = `Plot error: ${err?.message || err}`;

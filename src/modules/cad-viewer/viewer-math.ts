@@ -8,7 +8,7 @@ import type { DxfEntity, DxfInsert, DxfLayout, DxfPoint, DxfUnits, DxfViewport }
 import { bulgeArc, polylineArea, polylineBBox, polylineLength, tessellatePolyline } from "../drawings/dxf-geometry";
 import { pointInPolygon } from "../drawings/hatch-patterns";
 import { tableCorners, tableFrame, tableHeight, tableWidth, translateTable } from "../drawings/cad-table";
-import { mtextLineBreaks } from "../drawings/mtext";
+import { mtextLineBreaks, percentRuns } from "../drawings/mtext";
 
 export type Pt = { x: number; y: number };
 export interface BBox { minX: number; minY: number; maxX: number; maxY: number }
@@ -205,6 +205,43 @@ export function frameCoverage(v: View, extent: BBox): number {
   const fw = v.w / scale, fh = v.h / scale;
   const bw = Math.max(extent.maxX - extent.minX, 1e-9), bh = Math.max(extent.maxY - extent.minY, 1e-9);
   return Math.min(fw / bw, fh / bh);
+}
+
+/**
+ * Which box a space's tab frames when it is opened.
+ *
+ * The Model tab frames what the drawing opened on: the file's declared extents
+ * (openFit) when it has them, not the box around every bit of geometry it
+ * holds. On a real sheet drawing the two differ by more than 2x, and framing
+ * the geometry box made Model open as a blob at a 500,000 mm scale bar while
+ * the same drawing framed correctly from its DWG. A paper layout keeps its own
+ * sheet bounds.
+ */
+export function tabFitBounds(isModel: boolean, openFit: BBox | null | undefined, spaceBounds: BBox): BBox {
+  if (isModel && openFit) return openFit;
+  return spaceBounds;
+}
+
+/**
+ * What the zoom readout measures 100% against.
+ *
+ * In model space 100% is the view the drawing opened on, not a fit of the content
+ * box: contentBounds is the union of everything drawn, which a georeferenced file
+ * can widen by millions of units of junk, so an ordinary view of the corridor
+ * reads 250,737% and the number means nothing.
+ *
+ * In a layout the view is paper millimetres, and the model open-fit is a
+ * different unit altogether - comparing the two made a sheet that fills the
+ * screen read 125,120%. There the base is the sheet's own paper bounds, so a
+ * fitted layout reads 100% the way a fitted model view does.
+ */
+export function zoomReadoutBase(
+  layoutIndex: number,
+  paperBounds: BBox | null,
+  openFit: BBox | null,
+): BBox | null {
+  if (layoutIndex >= 0) return paperBounds ?? openFit;
+  return openFit ?? paperBounds;
 }
 
 export function fitView(b: BBox, w: number, h: number, margin = 0.06, rot = 0): View {
@@ -461,6 +498,49 @@ export function robustEntityBounds(entities: DxfEntity[]): BBox | null {
  * larger world rectangle; the extra corners are included rather than
  * under-reporting what is visible.
  */
+/**
+ * True when the view saved inside the file actually frames model-space geometry.
+ * A plot layout usually holds more entities than model space (every viewport
+ * repeats the drawing and the title block is added), so a density comparison
+ * alone opens the sheet on a file the user last left in model space. This
+ * answers the question the density comparison cannot: was the file saved
+ * looking at the drawing?
+ */
+/**
+ * True when the view's frame covers the whole of `bounds`.
+ *
+ * A file can carry a saved view that is a small window on part of the drawing.
+ * Applying it on open crops the plan at the edges and drags in whatever sits
+ * beside it, which is not what "opened the way it was saved" means to the
+ * person looking at it: a CAD app opening the same file frames the drawing.
+ */
+export function viewContainsBounds(v: View, bounds: BBox | null, w: number, h: number): boolean {
+  if (!bounds) return false;
+  const scale = Math.max(v.scale, 1e-12);
+  const hw = w / (2 * scale), hh = h / (2 * scale);
+  const a = ((v.rot ?? 0) * Math.PI) / 180;
+  const ex = Math.abs(Math.cos(a)) * hw + Math.abs(Math.sin(a)) * hh;
+  const ey = Math.abs(Math.sin(a)) * hw + Math.abs(Math.cos(a)) * hh;
+  const tol = 1e-6;
+  return bounds.minX >= v.cx - ex - tol && bounds.maxX <= v.cx + ex + tol
+    && bounds.minY >= v.cy - ey - tol && bounds.maxY <= v.cy + ey + tol;
+}
+
+export function savedViewFramesModel(
+  sv: { cx: number; cy: number; height: number; twist?: number } | undefined,
+  bounds: BBox | null,
+  entities: DxfEntity[],
+  w: number,
+  h: number,
+  twistOn = false,
+): boolean {
+  if (!sv || !entities.length) return false;
+  const v = savedViewToView(sv, bounds, w, h, twistOn);
+  if (!v) return false;
+  const shown = viewShowsContent(v, entities);
+  return shown.shown > 0;
+}
+
 export function viewShowsContent(v: View, entities: DxfEntity[]): { shown: number; total: number; share: number } {
   const scale = Math.max(v.scale, 1e-12);
   const hw = v.w / (2 * scale), hh = v.h / (2 * scale);
@@ -590,6 +670,17 @@ export interface TextViewRun {
   rgb?: number;
   bold?: boolean;
   italic?: boolean;
+  /** `\H<n>x;` relative height, or `\H<n>;` absolute height in drawing units. */
+  heightScale?: number;
+  heightAbs?: number;
+  /** `\W<n>;` width factor (n/100). */
+  widthFactor?: number;
+  /** `%%u` was in force over this run: draw it underlined. */
+  underline?: boolean;
+  /** `%%o` was in force over this run: draw it overlined. */
+  overline?: boolean;
+  /** `\S1^2;` stacked fraction. */
+  stack?: { num: string; den: string; bar: boolean };
 }
 
 const estCharW = (e: Extract<DxfEntity, { type: "TEXT" }>): number =>
@@ -597,6 +688,108 @@ const estCharW = (e: Extract<DxfEntity, { type: "TEXT" }>): number =>
 
 const linePitch = (e: Extract<DxfEntity, { type: "TEXT" }>): number =>
   e.height * Math.max(e.lineSpacing ?? 1, 0.1) * TEXT_LINE_PITCH;
+
+/**
+ * Offscreen 2D context used to measure text in the face it is actually drawn in.
+ *
+ * Wrapping used to count characters against a flat 0.6 em estimate, which is the
+ * stroke font's advance. A note that names a real typeface draws at about 0.36 em
+ * per character, so the same box wrapped at roughly 60% of its declared width and
+ * broke in the middle of a line that fits: his PK-1 callout declared 9,280.2 mm
+ * at 800 mm height, measures 7,226 mm on one line, and broke after "an" at
+ * 4,890 mm. Wrap and draw now measure the same way; node has no canvas, so the
+ * estimate stays as the fallback and the pure functions keep working headless.
+ */
+let measureCtx: CanvasRenderingContext2D | null | undefined;
+function textMeasurer(): CanvasRenderingContext2D | null {
+  if (measureCtx !== undefined) return measureCtx;
+  try {
+    measureCtx = typeof document !== "undefined" && typeof document.createElement === "function"
+      ? document.createElement("canvas").getContext("2d")
+      : null;
+  } catch { measureCtx = null; }
+  return measureCtx;
+}
+
+/** Width of `text` in drawing units, in the face the run is drawn with; null when nothing can measure. */
+function measuredWidth(
+  e: Extract<DxfEntity, { type: "TEXT" }>,
+  run: { bold?: boolean; italic?: boolean; widthFactor?: number },
+  text: string,
+  size: number,
+): number | null {
+  const ctx = textMeasurer();
+  if (!ctx || !text) return text ? null : 0;
+  const wf = run.widthFactor && run.widthFactor > 0 ? run.widthFactor : (e.widthFactor && e.widthFactor > 0 ? e.widthFactor : 1);
+  ctx.font = textFontCss(
+    { ...e, ...(run.bold != null ? { bold: run.bold } : {}), ...(run.italic != null ? { italic: run.italic } : {}) },
+    size,
+  );
+  const w = ctx.measureText(text).width;
+  return Number.isFinite(w) ? w * wf : null;
+}
+
+/**
+ * Greedy wrap of one logical line at a measured column width. Words move to the
+ * next line when they no longer fit; a word wider than the whole column is split
+ * by characters, as native CAD does. Every width comes from the same per-glyph
+ * measurement the canvas uses to draw, so a line that fits is never broken.
+ */
+function wrapLineByWidth(
+  e: Extract<DxfEntity, { type: "TEXT" }>,
+  line: TextViewRun[],
+  wrapWidth: number,
+): TextViewRun[][] {
+  const size = Math.max(e.height, 1e-9);
+  const widthOf = (run: TextViewRun, text: string): number =>
+    measuredWidth(e, run, text, size) ?? text.length * estCharW(e);
+  const out: TextViewRun[][] = [];
+  let cur: TextViewRun[] = [];
+  let curW = 0;
+  const flush = () => {
+    while (cur.length && /^\s+$/.test(cur[cur.length - 1].text)) {
+      curW -= widthOf(cur[cur.length - 1], cur[cur.length - 1].text);
+      cur.pop();
+    }
+    out.push(cur);
+    cur = [];
+    curW = 0;
+  };
+  for (const tk of tokensOf(line)) {
+    const w = widthOf(tk.run, tk.text);
+    if (/^\s+$/.test(tk.text)) {
+      if (!cur.length) continue; // a wrapped line never starts with a gap
+      if (curW + w > wrapWidth + 1e-9) { flush(); continue; } // a trailing gap that no longer fits is invisible
+      cur.push({ ...tk.run, text: tk.text });
+      curW += w;
+      continue;
+    }
+    if (curW && curW + w > wrapWidth + 1e-9) flush();
+    if (w > wrapWidth + 1e-9) {
+      // Longer than the whole column: fill the rest of the line, then keep splitting.
+      let rest = tk.text;
+      while (rest) {
+        let take = 0, acc = 0;
+        while (take < rest.length) {
+          const next = widthOf(tk.run, rest[take]);
+          if (curW + acc + next > wrapWidth + 1e-9 && (acc > 0 || curW > 0)) break;
+          acc += next;
+          take++;
+        }
+        if (!take) take = 1;
+        cur.push({ ...tk.run, text: rest.slice(0, take) });
+        curW += acc;
+        rest = rest.slice(take);
+        if (rest) flush();
+      }
+      continue;
+    }
+    cur.push({ ...tk.run, text: tk.text });
+    curW += w;
+  }
+  flush();
+  return out;
+}
 
 /** Words and gaps of one logical line, keeping the run each token came from. */
 function tokensOf(line: TextViewRun[]): Array<{ text: string; run: TextViewRun }> {
@@ -661,9 +854,42 @@ function wrapLine(line: TextViewRun[], maxChars: number): TextViewRun[][] {
  * for drawing, hit-testing and the bounding box.
  */
 export function textRuns(e: Extract<DxfEntity, { type: "TEXT" }>): TextViewRun[][] {
-  const raw: TextViewRun[] = e.runs?.length
-    ? e.runs.map((r) => ({ text: String(r.text ?? ""), color: r.color, rgb: r.rgb, bold: r.bold, italic: r.italic }))
-    : [{ text: String(e.value ?? "") }];
+  // %%c / %%d / %%p / %%u / %%o: a reader decodes the codes it sees, but a
+  // value can reach the entity another way (a block attribute, a dimension
+  // override, a proxy entity, a drawing saved by another app) still carrying
+  // them. Decoding here, at the last stop before the canvas, is what keeps a
+  // control code from ever printing as text - which is what put "%%C160 mm"
+  // on a live drawing instead of a diameter symbol.
+  const raw: TextViewRun[] = [];
+  const push = (text: string, style: Omit<TextViewRun, "text">): void => {
+    for (const p of percentRuns(text)) {
+      raw.push({
+        ...style,
+        ...(p.underline ? { underline: true } : {}),
+        ...(p.overline ? { overline: true } : {}),
+        text: p.text,
+      });
+    }
+  };
+  if (e.runs?.length) {
+    for (const r of e.runs) {
+      const style: Omit<TextViewRun, "text"> = {
+        color: r.color, rgb: r.rgb, bold: r.bold, italic: r.italic,
+        // \H and \W and \S ride along: dropping them here is how a note keeps its
+        // codes applied in the decoder and loses them on the way to the canvas.
+        ...(r.heightScale != null ? { heightScale: r.heightScale } : {}),
+        ...(r.heightAbs != null ? { heightAbs: r.heightAbs } : {}),
+        ...(r.widthFactor != null ? { widthFactor: r.widthFactor } : {}),
+        ...(r.underline ? { underline: true } : {}),
+        ...(r.overline ? { overline: true } : {}),
+      };
+      // A stacked run is drawn as numerator over denominator, never scanned.
+      if (r.stack) raw.push({ ...style, stack: r.stack, text: String(r.text ?? "") });
+      else push(String(r.text ?? ""), style);
+    }
+  } else {
+    push(String(e.value ?? ""), {});
+  }
   const logical: TextViewRun[][] = [[]];
   for (const r of raw) {
     // `\P` / `\N` in a note typed in the editor are paragraph breaks, not letters:
@@ -675,8 +901,12 @@ export function textRuns(e: Extract<DxfEntity, { type: "TEXT" }>): TextViewRun[]
     }
   }
   if (!e.wrapWidth || e.wrapWidth <= 0) return logical;
-  const maxChars = Math.max(1, Math.floor(e.wrapWidth / estCharW(e) + 1e-9));
   const out: TextViewRun[][] = [];
+  if (textMeasurer()) {
+    for (const line of logical) for (const wrapped of wrapLineByWidth(e, line, e.wrapWidth)) out.push(wrapped);
+    return out;
+  }
+  const maxChars = Math.max(1, Math.floor(e.wrapWidth / estCharW(e) + 1e-9));
   for (const line of logical) for (const wrapped of wrapLine(line, maxChars)) out.push(wrapped);
   return out;
 }
@@ -777,6 +1007,24 @@ function boxOf(pts: Array<{ x: number; y: number }>): BBox {
 const arcPt = (e: { center: DxfPoint; radius: number }, deg: number): Pt => ({ x: e.center.x + e.radius * Math.cos(deg * DEG), y: e.center.y + e.radius * Math.sin(deg * DEG) });
 
 export const isHatchEntity = (e: DxfEntity): boolean => e.type === "LWPOLYLINE" && !!e.hatch;
+
+/**
+ * Is a block reference smaller than `minPx` on screen, so its definition cannot
+ * be seen and need not be drawn stroke by stroke? The longer side decides: a
+ * thin reference turned sideways is still visible along its length, and only a
+ * reference that is under the threshold in every direction is a dot. Display
+ * only - the reference and its block are untouched.
+ */
+export function referenceIsSubPixel(
+  box: BBox,
+  scale: { x: number; y: number },
+  viewScale: number,
+  minPx = 1,
+): boolean {
+  const w = (box.maxX - box.minX) * Math.abs(scale.x) * viewScale;
+  const h = (box.maxY - box.minY) * Math.abs(scale.y) * viewScale;
+  return Math.max(w, h) < minPx;
+}
 
 export function unionBBox(a: BBox | null, b: BBox): BBox {
   return a ? { minX: Math.min(a.minX, b.minX), minY: Math.min(a.minY, b.minY), maxX: Math.max(a.maxX, b.maxX), maxY: Math.max(a.maxY, b.maxY) } : { ...b };
@@ -1851,10 +2099,22 @@ export const HATCH_LINE_MIN_PX = 1;
 /** Most pattern lines drawn for one hatch. */
 export const HATCH_MAX_SEGMENTS = 4000;
 /**
- * Most pattern lines drawn for all hatches in one render. Beyond it the rest of
- * the hatches draw at the coarse level (the 10% tone) until the next render.
+ * Most pattern lines drawn for all hatches in one render.
+ *
+ * A hatch past this bound draws nothing rather than a tone: a missing hatch
+ * reads as a thin drawing, a toned one reads as a drawing the file does not
+ * contain, and inventing tone is the one thing a native render may not do. A
+ * drawable pattern is never toned at any point in the budget (see
+ * `hatchUnderlayAlpha`, which returns 0 from one pixel of spacing up).
+ *
+ * The number is measured, not guessed. His RCP's ceiling field - 248 hatches
+ * in a whole-hall view at 110 mm per pixel - asks for 21,697 segments, so the
+ * old 20,000 cut 198 of the 248 hatches out of the frame and the ceiling read
+ * as a thin drawing. 60,000 leaves that view room and still bounds the work:
+ * zoomed in far enough for the dashed pattern lines to multiply, a frame asks
+ * for far more than this and degrades to the hatches that fit.
  */
-export const HATCH_FRAME_LINES = 20000;
+export const HATCH_FRAME_LINES = 60000;
 /**
  * One line per this many square pixels of the area a hatch covers on screen.
  *
@@ -1871,9 +2131,32 @@ export function hatchLineBudget(areaPx: number, max = HATCH_MAX_SEGMENTS): numbe
   return Math.max(8, Math.min(max, Math.round(areaPx / HATCH_PX_PER_LINE)));
 }
 
-/** Underlay alpha for a patterned hatch; 0 only for a degenerate pattern. */
-export function hatchUnderlayAlpha(spacingPx: number): number {
-  return Number.isFinite(spacingPx) && spacingPx > 0 ? HATCH_UNDERLAY_ALPHA : 0;
+/**
+ * The tone a patterned hatch paints when its lines are too close together to
+ * draw, which is the pattern's coverage: the stroke it would have drawn, over
+ * the spacing between lines.
+ *
+ * It was a constant 0.1, and that is what made a real drawing open dark. His RCP
+ * carries its grey ceiling fields as 575 patterned hatches in true colour
+ * rgb(147,149,152) on A-CLNG-PATT, and its wall pattern as 1,696 hatches in ACI 7
+ * on A-WALL-PATT. Both are dense enough to be sub-pixel at plan zoom, so both
+ * took the 0.1 tone: a 10% grey over a dark canvas composites to about #363b43,
+ * which reads as background, and the plan came out a dark sketch with speckle
+ * where the native viewers show a light solid field with white wall bars. No
+ * colour change could fix that - the tone could never exceed a tenth of the
+ * colour the file asks for.
+ *
+ * Coverage has no such ceiling. Lines a pixel apart with a one-pixel stroke
+ * cover the area completely and paint solid; one line every ten pixels paints a
+ * tenth. Nothing extra is drawn, so the line budget that bounds this render is
+ * untouched.
+ */
+export function hatchUnderlayAlpha(spacingPx: number, strokePx = HATCH_LINE_MIN_PX): number {
+  if (!Number.isFinite(spacingPx) || !(spacingPx > 0)) return 0;
+  if (!Number.isFinite(strokePx) || !(strokePx > 0)) return 0;
+  // Far enough apart to be lines: they are drawn, so the fill adds no tone.
+  if (spacingPx >= HATCH_LINE_MIN_PX) return 0;
+  return Math.min(1, strokePx / spacingPx);
 }
 
 /** Whether a pattern `spacingPx` apart still draws as lines at this zoom. */
@@ -1990,13 +2273,70 @@ export function hatchPatternLineSegments(
 /* ───────────────────────── linetypes ───────────────────────── */
 
 /** On-screen dash patterns (px) used when the file does not define a linetype. */
+/**
+ * AutoCAD's standard linetypes (ACAD.LIN / ACADISO.LIN), in drawing units and
+ * in the order a pattern definition reads them: a positive length is a dash, a
+ * negative one a gap, and a zero is a dot.
+ *
+ * These are the fallback for a drawing that names a standard linetype but does
+ * not carry its definition - a DWG whose LTYPE table the converter could not
+ * read, or a DXF written without the table. A name that is not here still
+ * draws continuous: inventing a pattern for an unknown name is drawing
+ * something the file never said.
+ */
+export const STANDARD_LINETYPES: Record<string, number[]> = {
+  BORDER: [0.5, -0.25, 0.5, -0.25],
+  BORDER2: [0.25, -0.125, 0.25, -0.125],
+  BORDERX2: [1, -0.5, 1, -0.5],
+  CENTER: [1.25, -0.25, 0.25, -0.25],
+  CENTER2: [0.625, -0.125, 0.125, -0.125],
+  CENTERX2: [2.5, -0.5, 0.5, -0.5],
+  DASHDOT: [0.5, -0.25, 0, -0.25],
+  DASHDOT2: [0.25, -0.125, 0, -0.125],
+  DASHDOTX2: [1, -0.5, 0, -0.5],
+  DASHED: [0.5, -0.25],
+  DASHED2: [0.25, -0.125],
+  DASHEDX2: [1, -0.5],
+  DIVIDE: [0.5, -0.25, 0, -0.25, 0, -0.25],
+  DIVIDE2: [0.25, -0.125, 0, -0.125, 0, -0.125],
+  DIVIDEX2: [1, -0.5, 0, -0.5, 0, -0.5],
+  DOT: [0, -0.25],
+  DOT2: [0, -0.125],
+  DOTX2: [0, -0.5],
+  HIDDEN: [0.25, -0.125],
+  HIDDEN2: [0.125, -0.0625],
+  HIDDENX2: [0.5, -0.25],
+  PHANTOM: [1.25, -0.25, 0.25, -0.25, 0.25, -0.25],
+  PHANTOM2: [0.625, -0.125, 0.125, -0.125, 0.125, -0.125],
+  PHANTOMX2: [2.5, -0.5, 0.5, -0.5, 0.5, -0.5],
+  // ISO dash family, the millimetre definitions ACADISO.LIN ships.
+  ISO02W100: [12, -3],
+  ISO04W100: [24, -3, 6, -3],
+  ISO05W100: [24, -3, 0, -3],
+  ISO07W100: [0, -3],
+  ISO08W100: [48, -3, 6, -3, 6, -3],
+  ISO09W100: [48, -3, 6, -3],
+};
+
+/** `CENTER2` / `DASHEDX2` / `ACAD_ISO02W100` -> the base pattern and its scale. */
+function standardPattern(key: string): number[] | undefined {
+  const k = key.trim().toUpperCase().replace(/^ACAD[_-]/, "");
+  const direct = STANDARD_LINETYPES[k];
+  if (direct) return direct;
+  const m = /^(.+?)(X2|2)$/.exec(k);
+  if (!m) return undefined;
+  const base = STANDARD_LINETYPES[m[1]];
+  if (!base) return undefined;
+  return base.map((v) => v * (m[2] === "X2" ? 2 : 0.5));
+}
+
 const FALLBACK_DASH: Array<[RegExp, number[]]> = [
-  [/PHANTOM/i, [20, 4, 4, 4, 4, 4]],
-  [/CENTER|ISO04|ISO08|ISO10/i, [20, 4, 5, 4]],
-  [/DASHDOT|DASHDOT2|ISO03|ISO05|ISO09|ISO12|ISO13|ISO14|ISO15/i, [10, 4, 2, 4]],
-  [/HIDDEN|ISO02|ISO06/i, [6, 4]],
-  [/DASHED|DASH|BORDER|ISO01/i, [10, 6]],
-  [/DOT|DIVIDE|ISO07|ISO11/i, [1.5, 4]],
+  [/PHANTOM/i, [1.25, -0.25, 0.25, -0.25, 0.25, -0.25]],
+  [/CENTER|ISO04|ISO08|ISO10/i, [1.25, -0.25, 0.25, -0.25]],
+  [/DASHDOT|ISO03|ISO05|ISO09|ISO12|ISO13|ISO14|ISO15/i, [0.5, -0.25, 0, -0.25]],
+  [/HIDDEN|ISO02|ISO06/i, [0.25, -0.125]],
+  [/DASH|BORDER|ISO01/i, [0.5, -0.25]],
+  [/DOT|DIVIDE|ISO07|ISO11/i, [0, -0.25]],
 ];
 
 export function isContinuousLinetype(name: string | undefined): boolean {
@@ -2007,21 +2347,51 @@ export function isContinuousLinetype(name: string | undefined): boolean {
 
 /**
  * Canvas dash array (px) for a linetype, or [] for a continuous line.
- * Defined patterns scale with the drawing (world units * ltscale); undefined names fall back to a fixed screen pattern.
+ *
+ * The pattern is a length in drawing units, so it is multiplied by the
+ * drawing's linetype scale and by the view scale - that is what makes a dash
+ * the same length on the paper as it is in the file. A dot (a zero-length
+ * element) draws as a short dash with its own gap untouched, which is how a
+ * native CAD keeps a dotted line's rhythm instead of drifting.
  */
 export function resolveDash(name: string | undefined, defs: Record<string, number[]> | undefined, ltscale: number | undefined, viewScale: number): number[] {
   if (isContinuousLinetype(name)) return [];
   const key = name!.trim().toUpperCase();
-  const def = defs?.[key];
-  if (def && def.length >= 2) {
-    const k = (ltscale && ltscale > 0 ? ltscale : 1) * viewScale;
-    const px = def.map((v) => (Math.abs(v) < 1e-12 ? 1 : Math.max(Math.abs(v) * k, 0.6)));
-    const total = px.reduce((a, b) => a + b, 0);
-    if (total < 3.5) return [];        // too dense to read at this zoom: draw solid
-    if (total > 4000) return [];       // absurdly long: draw solid
-    return px;
+  // A pattern the file defines is drawn at its true size. A standard name with
+  // no definition of its own has no true size in this drawing, so its library
+  // pattern is drawn at a legible on-screen size instead of shrinking with the
+  // zoom - the two cases are different facts, so they are resolved differently.
+  const own = defs?.[key] ?? defs?.[key.replace(/^ACAD[_-]/, "")];
+  const def = own ?? standardPattern(key) ?? FALLBACK_DASH.find(([re]) => re.test(key))?.[1];
+  if (!def || def.length < 2) return [];
+  const k = (ltscale && ltscale > 0 ? ltscale : 1) * (viewScale > 0 ? viewScale : 1);
+  let px = def.map((v) => Math.abs(v) * k);
+  // A dot is a mark of its own length, not a length the zoom shrinks: it stays
+  // one pixel while the gaps around it carry the pattern's real spacing.
+  px = px.map((v, i) => (def[i] === 0 ? 1 : v));
+  let total = px.reduce((a, b) => a + b, 0);
+  // Sub-pixel: the ink and the gaps are both smaller than a pixel, so the line
+  // reads as continuous - a native CAD shows the same. The old cut-off was
+  // 3.5 px, which turned every fine dashed and dotted line in a real drawing
+  // solid at working zoom; 0.8 px only catches patterns that truly cannot be
+  // resolved.
+  if (total < 0.8) {
+    if (own) return [];
+    // A library pattern has no size of its own: give it a legible one.
+    const f = 8 / Math.max(total, 1e-9);
+    px = px.map((v) => v * f);
+    total = px.reduce((a, b) => a + b, 0);
   }
-  return FALLBACK_DASH.find(([re]) => re.test(key))?.[1] ?? [];
+  // Deep zoom: keep the proportions, cap the length so a pattern is never
+  // absurdly long. Returning [] here drew a solid line where CAD still dashes.
+  if (total > 8000) {
+    const f = 8000 / total;
+    px = px.map((v) => v * f);
+  }
+  // Every element stays visible: a 0.3 px dash antialiases away to nothing and
+  // reads as a gap, which is how a dashed line loses its dashes. The floor is
+  // for the pattern's own lengths; a dot's mark is already decided above.
+  return px.map((v, i) => (def[i] === 0 ? v : Math.max(v, 0.5)));
 }
 
 /* ───────────────────────── paper-space layouts ───────────────────────── */

@@ -108,16 +108,12 @@ const doc = () => ({
     assert.strictEqual(back3.layouts.length, 3);
     assert.deepStrictEqual(back3.layouts.map((l) => l.entities.length), [1, 2, 1]);
     assert.deepStrictEqual(back3.layouts.map((l) => l.viewports.length), [1, 2, 0]);
-    // A19 follow-up (proven, not fixed here): the acadrust converter's layout
-    // model is block-name based and ignores LAYOUT objects, so sheet NAMES do
-    // not survive the DWG step — they come back as the converter's
-    // block-derived names ("Paper Space", "Paper Space1", "Paper Space2"),
-    // not the LAYOUT names. Carrying names through DWG needs a Rust-side
-    // change (extend document_json to emit layout names and rebuild the WASM;
-    // no Rust toolchain on this VM). The DXF step above keeps the names (see
-    // the plain-DXF test); the DWG step keeps the sheets, their entities and
-    // their viewports.
-    assert.deepStrictEqual(back3.layouts.map((l) => l.name), ["Paper Space", "Paper Space1", "Paper Space2"]);
+    // A19 follow-up, now fixed: the engine's document JSON emits the LAYOUT
+    // objects (name, tabOrder, blockRecord), so a sheet comes back under the
+    // name the drawing was saved with instead of the converter's block-derived
+    // "Paper Space" names. Before that Rust-side change the DWG step lost the
+    // names; the sheets, their entities and their viewports survived either way.
+    assert.deepStrictEqual(back3.layouts.map((l) => l.name), ["A1", "B", "C"]);
     assert.strictEqual(back3.entities.length, 5, "model space is not polluted by sheet content: " + back3.entities.map((e) => e.type).join());
   });
   await t("plain DXF now writes every sheet with a real LAYOUT object (A8/A19)", () => {

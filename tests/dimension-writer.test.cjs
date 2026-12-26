@@ -516,11 +516,15 @@ try {
     assert.ok(viewer.includes('rec.mode !== "linear" && rec.mode !== "aligned" && rec.mode !== "radial" && rec.mode !== "diameter"'), "mode filter missing");
     // The dimensions are written by the shared DXF builder both saveDxf and the
     // Export DXF button go through, so the pin follows the builder.
-    const builder = viewer.indexOf("function dxfTextForOpenDrawing");
-    assert.ok(builder > 0, "the shared DXF builder is missing");
-    assert.ok(viewer.slice(builder, builder + 1600).includes("dimensionEntitiesForSave(stamped)"), "the shared DXF builder does not pass dimensions");
+    // The document is prepared once, in saveDocForOpenDrawing, and both save
+    // paths write that: QSAVE builds its Blob from it (#1010) and the Export DXF
+    // button builds its string from it, so neither can drop the dimensions.
+    const builder = viewer.indexOf("function saveDocForOpenDrawing");
+    assert.ok(builder > 0, "the shared save document is missing");
+    assert.ok(viewer.slice(builder, builder + 1600).includes("dimensionEntitiesForSave(stamped)"), "the shared save document does not pass dimensions");
     const saveDxf = viewer.indexOf("Save the edited drawing back to DXF");
-    assert.ok(viewer.slice(saveDxf, saveDxf + 900).includes("dxfTextForOpenDrawing()"), "saveDxf does not go through the shared DXF builder");
+    assert.ok(viewer.slice(saveDxf, saveDxf + 900).includes("dxfBlobForOpenDrawing()"), "saveDxf does not go through the shared save document");
+    assert.ok(viewer.slice(viewer.indexOf("function dxfTextForOpenDrawing"), viewer.indexOf("function dxfTextForOpenDrawing") + 400).includes("saveDocForOpenDrawing()"), "the Export DXF path does not go through the shared save document");
     assert.ok(viewer.includes("dimensionEntitiesForSave(stamped)"), "saveDwg does not pass dimensions");
     assert.ok(viewer.includes("dimStyleTableForSave()"), "dim styles not passed to the writer");
   });

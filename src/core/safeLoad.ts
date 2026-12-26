@@ -403,8 +403,13 @@ const dxfEntityBaseSchema = z.object({
   transparency: finiteNumber.min(0).max(90).optional(),
   invisible: z.boolean().optional(),
   meta: z.object({
-    dimId: z.string().max(256),
-    role: z.enum(["ext", "dimline", "arrow", "text"]),
+    // Every field is optional: a dimension tags dimId + role, a multileader
+    // tags mleaderId + role, and a hyperlink stands alone. Requiring dimId
+    // dropped a tagged multileader's pieces when a saved session reloaded.
+    dimId: z.string().max(256).optional(),
+    role: z.enum(["ext", "dimline", "arrow", "text", "leader"]).optional(),
+    mleaderId: z.string().max(256).optional(),
+    hyperlink: z.string().max(4096).optional(),
   }).optional(),
 });
 
@@ -614,6 +619,7 @@ export const DxfDocumentSchema = z.object({
     xAxis: dxfPointSchema,
     yAxis: dxfPointSchema,
   }).optional(),
+  activeLayout: z.string().max(256).optional(),
   namedViews: z.array(z.object({
     name: z.string().min(1).max(256),
     center: dxfPointSchema,

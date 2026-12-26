@@ -28,6 +28,40 @@ function norm(s: unknown): string {
   return String(s ?? "").trim().toUpperCase();
 }
 
+/**
+ * Internal pseudo-category for Revit-style Areas (Batch 7 Wave 1).
+ * Areas (gross/rentable regions in the rooms store, plus authored
+ * "area" elements) have no IFC class of their own — IfcZone is a
+ * different thing (a grouping of spaces) and stays reserved for
+ * imported zone rows, so area rows must not be faked into it.
+ * "AREAS" is deliberately not IFC-prefixed so nobody mistakes it
+ * for an IFC class in a saved definition or an export.
+ */
+export const AREA_SCHEDULE_CATEGORY = "AREAS";
+
+/** Category whose rows come from the rooms store (plus authored rooms). */
+export const ROOM_SCHEDULE_CATEGORY = "IFCSPACE";
+
+/**
+ * The categories a definition actually schedules, or null for the
+ * all-elements schedule. Precedence (the one rule every reader must
+ * share): a non-empty `categories` list wins; otherwise the legacy
+ * single `category`; otherwise all elements. Entries are trimmed,
+ * upper-cased and de-duplicated; blank entries are dropped, so a
+ * hand-edited saved file cannot turn into a match-nothing schedule
+ * by accident — nor into a match-everything one, because a list of
+ * real categories never widens beyond itself.
+ */
+export function definitionCategories(def: {
+  category?: string | null;
+  categories?: string[] | null;
+}): string[] | null {
+  const list = (def.categories ?? []).map(norm).filter(Boolean);
+  if (list.length) return [...new Set(list)];
+  const single = norm(def.category);
+  return single ? [single] : null;
+}
+
 /** Ribbon preset that placed an equipment element, if recorded. */
 function presetOf(el: ScheduleCategoryElement): string {
   const p = el.properties ?? {};
@@ -140,7 +174,10 @@ export function authoredCategories(el: ScheduleCategoryElement): string[] {
     case "curtain-wall": out.add("IFCCURTAINWALL"); break;
     case "opening":
     case "vertical-opening": out.add("IFCOPENINGELEMENT"); break;
-    case "room": out.add("IFCSPACE"); break;
+    case "room": out.add(ROOM_SCHEDULE_CATEGORY); break;
+    // Authored area elements schedule with the store's Area records
+    // under the AREAS pseudo-category (see AREA_SCHEDULE_CATEGORY).
+    case "area": out.add(AREA_SCHEDULE_CATEGORY); break;
     case "generic":
     case "adaptive-component": out.add("IFCBUILDINGELEMENTPROXY"); break;
     case "equipment": {
@@ -148,7 +185,7 @@ export function authoredCategories(el: ScheduleCategoryElement): string[] {
       break;
     }
     default:
-      // area, terrain, grid, level, ramp, mline: no catalog category
+      // terrain, grid, level, ramp, mline: no catalog category
       // honestly describes them, so they match no specific schedule.
       break;
   }
@@ -181,4 +218,114 @@ export function authoredMatchesCategory(
   if (cats.includes(wanted)) return true;
   const entity = norm(el.ifc?.entity);
   return !!entity && entity.startsWith(wanted);
+}
+
+/**
+ * Multi-category membership (Batch 7 Wave 1): an element belongs if
+ * it matches ANY listed category. Null/empty list = all-elements.
+ * Each entry keeps the single-category honesty rule — an unmapped
+ * entry matches nothing, it does not widen the schedule.
+ */
+export function authoredMatchesCategories(
+  el: ScheduleCategoryElement,
+  categories: string[] | null,
+): boolean {
+  if (!categories || !categories.length) return true;
+  return categories.some((c) => authoredMatchesCategory(el, c));
+}
+
+/**
+ * Imported IFC rows match their category exactly, plus the alias
+ * sets where the catalog name and the IFC class differ. (Moved here
+ * from the generator in Batch 7 Wave 1 so authored and IFC matching
+ * share one module and one cross-check test; the old generator-local
+ * prefix rule leaked — an IFCBUILDING schedule matched storeys and
+ * proxies because their class names start with the wanted string.)
+ */
+const IFC_CATEGORY_ALIASES: Record<string, string[]> = {
+  IFCWALL: ["IFCWALL", "IFCWALLSTANDARDCASE"],
+  IFCWALLSTANDARDCASE: ["IFCWALL", "IFCWALLSTANDARDCASE"],
+  IFCCEILING: ["IFCCEILING", "IFCCOVERING"],
+  IFCFLOWSEGMENT: ["IFCFLOWSEGMENT", "IFCDUCTSEGMENT", "IFCPIPESEGMENT", "IFCCABLECARRIERSEGMENT", "IFCCONDUITSEGMENT"],
+  IFCFLOWFITTING: ["IFCFLOWFITTING", "IFCDUCTFITTING", "IFCPIPEFITTING", "IFCCABLECARRIERFITTING", "IFCCONDUITFITTING"],
+  IFCFLOWTERMINAL: ["IFCFLOWTERMINAL", "IFCAIRTERMINAL", "IFCSANITARYTERMINAL", "IFCFIRESUPPRESSIONTERMINAL"],
+  IFCFLOWMOVINGDEVICE: ["IFCFLOWMOVINGDEVICE", "IFCPUMP", "IFCFAN"],
+};
+
+export function ifcMatchesCategory(rawCat: string, wanted: string | null): boolean {
+  if (!wanted) return true;
+  const w = norm(wanted);
+  if (!w) return true;
+  const c = norm(rawCat);
+  const aliases = IFC_CATEGORY_ALIASES[w];
+  return aliases ? aliases.includes(c) : c === w;
+}
+
+/** Multi-category form of ifcMatchesCategory: ANY listed category. */
+export function ifcMatchesCategories(
+  rawCat: string,
+  categories: string[] | null,
+): boolean {
+  if (!categories || !categories.length) return true;
+  return categories.some((c) => ifcMatchesCategory(rawCat, c));
+}
+
+/**
+ * Where rows for a catalog category can honestly come from. Every
+ * catalog entry must classify into at least one source; a category
+ * with no authored/room/area source still matches imported IFC rows
+ * of exactly that class, and yields an honestly empty schedule when
+ * the model has none (e.g. Zones without an imported IfcZone).
+ * The Batch 7 Wave 1 cross-check test asserts this for the whole
+ * catalog so a future entry cannot silently return the whole model
+ * or nothing-at-all-with-no-explanation.
+ */
+export type ScheduleCategorySource = "authored" | "rooms" | "areas" | "ifc";
+
+/**
+ * Categories at least one authored element can belong to, probed
+ * from the mapping tables above (every internal type, every
+ * equipment preset, every fitting parent, slab/footing presets).
+ * Probing the real mapping — instead of a hand-kept list — means a
+ * new preset mapping is picked up automatically; a new internal
+ * type must be added to the probe list, and the catalog cross-check
+ * test fails until its source classification is reviewed.
+ */
+let authoredCategoryCache: Set<string> | null = null;
+export function authoredScheduleCategories(): Set<string> {
+  if (authoredCategoryCache) return authoredCategoryCache;
+  const types = [
+    "wall", "door", "window", "slab", "roof", "ceiling", "column",
+    "beam", "brace", "truss", "footing", "strip", "duct", "pipe",
+    "cable-tray", "conduit", "stairs", "railing", "curtain-wall",
+    "opening", "vertical-opening", "room", "area", "generic",
+    "adaptive-component",
+  ];
+  const probes: ScheduleCategoryElement[] = types.map((type) => ({ type }));
+  for (const preset of Object.keys(PRESET_CATEGORIES)) {
+    probes.push({ type: "equipment", properties: { category: preset } });
+  }
+  for (const parentType of Object.keys(FITTING_CATEGORIES)) {
+    probes.push({ type: "fitting", params: { parentType } });
+  }
+  probes.push({ type: "slab", properties: { category: "roof" } });
+  probes.push({ type: "slab", properties: { category: "ceiling" } });
+  probes.push({ type: "footing", properties: { category: "pile" } });
+  const out = new Set<string>();
+  for (const probe of probes) {
+    for (const c of authoredCategories(probe)) out.add(c);
+  }
+  authoredCategoryCache = out;
+  return out;
+}
+
+export function scheduleCategorySources(category: string): ScheduleCategorySource[] {
+  const c = norm(category);
+  const out: ScheduleCategorySource[] = [];
+  if (c === AREA_SCHEDULE_CATEGORY) out.push("areas");
+  if (c === ROOM_SCHEDULE_CATEGORY) out.push("rooms");
+  if (authoredScheduleCategories().has(c)) out.push("authored");
+  // AREAS is internal: no imported IFC class ever matches it.
+  if (c !== AREA_SCHEDULE_CATEGORY) out.push("ifc");
+  return out;
 }

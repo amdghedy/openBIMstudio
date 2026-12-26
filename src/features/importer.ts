@@ -1,5 +1,8 @@
 import { preflightStep, parseStepHeader } from "../modules/ifc-semantics/step-preflight";
 import { assertValidStepPreflightResult, assertValidStepFileHeader } from "../core/safeLoad";
+import { detectSchema } from "../modules/ifc-semantics/step-schema";
+import { preflightStepInWorker, stepPreflightWorkerSupported, type StepPreflightFacts } from "./step-preflight-client";
+import { INVENTORY_MAX_SOURCE_MB, shouldReadInventorySource } from "./import-inventory-budget";
 import { assertFileAllowed, guardSize } from "../core/file-guard";
 import { unpackIfcArchive } from "../modules/ifc-semantics/zip-stream";
 import { checkHeapBeforeConversion, readHeapMB } from "../modules/ifc-semantics/heap-budget";
@@ -9,6 +12,7 @@ import { prefetch } from "../modules/ifc-semantics/async-prefetch";
 import { partFragKey } from "../modules/ifc-semantics/part-frag-key";
 import { getMemoryBudgetManager } from "../modules/streaming/memory-budget-manager";
 import { getCachedFrag, setCachedFrag, hashFileKey } from "./rvt-trust-gates";
+import { runInventoryInWorker } from "./ifc-inventory-client";
 import { describeSplitProgress } from "./ifc-split-progress";
 import { convertIfcInWorker, workerConversionSupported } from "./ifc-convert-client";
 import { patchWebIfc, applyImporterDefaults, forceSingleThreadEnvironment } from "../modules/ifc-semantics/web-ifc-patches";
@@ -145,6 +149,46 @@ function attachFidelity(report: IfcInteropReport | null, bytes: Uint8Array): Ifc
  */
 const attachMepReconstruction = reconstructFromStepBytes;
 
+/**
+ * Build the optional inventory (entity report + per-entity fidelity pass + MEP
+ * port graph) after the row says done, off the main thread.
+ *
+ * Measured on the deployed build (100k-wall IFC, 49.7 MB, cold): the import
+ * blocked the main thread for 34.2 s in a single task before the conversion
+ * worker started, and 8.3 s of the 9.3 s that inventory took in isolation was
+ * these two optional passes. They feed the "Fidelity report" button, the
+ * expandable Entity inventory block and the System Browser's imported-IFC port
+ * graph — all inspection surfaces, none needed to open the model — so they run
+ * here instead, and the row says it is still reading.
+ *
+ * When no worker can be created the passes still run, on the main thread, but
+ * only now that the model is on screen and the row has said done.
+ */
+function deferInventory(t: ImportTask): void {
+  // First statement on purpose: above the bound nothing below runs at all, not
+  // even the pending flag, so no inventory work is started or shown.
+  if (!shouldReadInventorySource(t.sizeMB)) return;
+  t.inventoryPending = true;
+  refreshTaskRow(t);
+  void (async () => {
+    try {
+      const bytes = new Uint8Array(await t.file.arrayBuffer());
+      const result = await runInventoryInWorker(bytes, t.file.name);
+      if (result) {
+        if (result.interop) t.interop = result.interop;
+        if (result.mep) t.mep = result.mep;
+      } else if (bytes.byteLength) {
+        // No worker in this environment (or it failed): keep the reports by
+        // paying for them here, after the first frame rather than before it.
+        try { t.interop = attachFidelity(buildInteropReport(t.file.name, bytes), bytes); } catch { /* optional */ }
+        t.mep = attachMepReconstruction(bytes) ?? undefined;
+      }
+    } catch { /* the inventory is optional */ }
+    t.inventoryPending = false;
+    refreshTaskRow(t);
+  })();
+}
+
 interface ImportTask {
   uid: number;
   file: File;
@@ -162,6 +206,12 @@ interface ImportTask {
   interop?: IfcInteropReport;
   /** MEP connectivity reconstructed from the file's port graph, kept for the System Browser. */
   mep?: IfcMepReconstruction;
+  /**
+   * The optional inventory (entity report + fidelity pass + MEP port graph) is
+   * still being built in the background after the row said done. The row shows
+   * that honestly instead of leaving the gap silent.
+   */
+  inventoryPending?: boolean;
 }
 
 export type IfcSettings = {
@@ -436,8 +486,9 @@ const MIN_PART_MB = 10;
 /** Above this size (MB) the optional cache-hit inventory skips its whole-file read.
  *  buildInteropReport / attachMepReconstruction take the source bytes, so the read
  *  costs the model's size again in the JS heap; on a multi-GB model that is the
- *  read that kills the tab, and the inventory is optional. */
-const INVENTORY_MAX_SOURCE_MB = 512;
+ *  read that kills the tab, and the inventory is optional. The bound and the
+ *  predicate that applies it live in import-inventory-budget.ts, where they are
+ *  tested. */
 
 /**
  * A part failure that a smaller part can plausibly survive.
@@ -556,13 +607,33 @@ function describePhase(data?: any): string {
   if (data?.process) return String(data.process);
   return "converting";
 }
-function detectSchema(bytes: Uint8Array): string {
-  try {
-    const text = new TextDecoder().decode(bytes.subarray(0, 8192));
-    const m = text.match(/FILE_SCHEMA\s*\(\s*\(\s*'([^']+)'/i);
-    if (m) return m[1].toUpperCase();
-    return /ISO-10303-21/i.test(text) ? "STEP (schema not found)" : "unknown";
-  } catch { return "unknown"; }
+/**
+ * The file's STEP structure, read off the main thread where a worker exists.
+ *
+ * `preflightStep` walks every byte, which on a large IFC is tens of seconds of
+ * synchronous work on the thread that paints. The walk still happens and every
+ * gate below still decides; only its thread moved. When no worker can be
+ * created the same walk runs in the page, so an environment without workers
+ * behaves exactly as before.
+ */
+async function readStepFacts(
+  file: File,
+  maxDataRecords: number,
+  inPageBytes: () => Uint8Array,
+): Promise<StepPreflightFacts> {
+  if (stepPreflightWorkerSupported()) {
+    try {
+      return await preflightStepInWorker(file, maxDataRecords);
+    } catch (err: any) {
+      console.warn(`[importer] ${file.name} · preflight worker unavailable, reading in the page:`, err?.message ?? err);
+    }
+  }
+  const bytes = inPageBytes();
+  return {
+    pre: preflightStep(bytes, { maxDataRecords }),
+    header: parseStepHeader(bytes),
+    schema: detectSchema(bytes),
+  };
 }
 
 /* ═════════════════════════════════════════════════════════════════════════
@@ -922,7 +993,9 @@ function refreshTaskRow(t: ImportTask) {
          <div style="height:100%;width:${t.progress}%;background:${col};transition:width .25s"></div>
        </div>` : "";
 
-  const interopHtml = t.interop
+  const interopHtml = !t.interop && t.inventoryPending
+    ? `<div style="margin-top:4px;opacity:.55;font-size:10px">Entity inventory — reading the source in the background; the report appears here when it lands. The model is open.</div>`
+    : t.interop
     ? `<details style="margin-top:4px">
          <summary style="cursor:pointer;opacity:.7;font-size:10px">Entity inventory — ${escapeHtml(t.interop.schema)} · ${fmtNumber(t.interop.totalEntities)} entities · ${t.interop.types.length} type(s)</summary>
          <pre style="margin:4px 0 0;font-size:10px;opacity:.75;white-space:pre-wrap">${escapeHtml(formatInteropReport(t.interop).join("\n"))}</pre>
@@ -1108,12 +1181,20 @@ export async function expandIfcSources(
       continue;
     }
 
-    // Peek magic for misnamed IFCZIP uploaded as .ifc
+    // Peek the magic in BOTH directions: a ZIP uploaded as .ifc (some mail
+    // gateways rename it), and a plain .ifc uploaded as .zip or .ifczip. The
+    // name alone is not evidence either way.
     let needUnzip = isZipName;
-    if (!needUnzip && /\.ifc$/i.test(name) && file.size > 64) {
+    if (file.size > 64) {
       try {
         const head = new Uint8Array(await file.slice(0, 8).arrayBuffer());
         if (looksLikeZip(head)) needUnzip = true;
+        else if (isZipName) {
+          // Named as an archive but the bytes are not one: treat it as the IFC
+          // file it is, under a name the converter will accept.
+          out.push(new File([file], name.replace(/\.[^.]+$/, "") + ".ifc", { type: file.type || "application/octet-stream", lastModified: file.lastModified }));
+          continue;
+        }
       } catch { /* */ }
     }
 
@@ -1415,8 +1496,11 @@ async function runTask(t: ImportTask) {
         if (t.sizeMB <= INVENTORY_MAX_SOURCE_MB) {
           try {
             const cacheBytes = new Uint8Array(await t.file.arrayBuffer());
-            t.interop = attachFidelity(buildInteropReport(t.file.name, cacheBytes), cacheBytes);
-            t.mep = attachMepReconstruction(cacheBytes) ?? undefined;
+            // The entity report, the fidelity pass and the MEP port graph are
+            // deferred to the inventory worker after the row says done (see
+            // deferInventory): they were 8.3 s of the 9.3 s this pre-conversion
+            // inventory spent on a 49.7 MB source, measured on the deployed
+            // build, and none of them is needed to open the model.
             adoptFileGeoref(t.file.name, cacheBytes);
           } catch { /* optional */ }
         } else {
@@ -1522,20 +1606,27 @@ async function runTask(t: ImportTask) {
       const bytes = new Uint8Array(buffer);
       // Bounded structural check BEFORE the WASM parser: corrupt STEP can make web-ifc spin for minutes.
       assertFileAllowed("ifc", t.file.name, bytes.length);
-      const pre = preflightStep(bytes, {
-        maxDataRecords: ifcSettings.allowUnsafeLargeIfc ? 200_000_000 : 50_000_000,
-      });
+      // The walk that used to hold the page for tens of seconds now runs in a
+      // worker; the row says so while it happens.
+      t.phase = "reading the source in the background…";
+      refreshTaskRow(t);
+      const facts = await readStepFacts(
+        t.file,
+        ifcSettings.allowUnsafeLargeIfc ? 200_000_000 : 50_000_000,
+        () => bytes,
+      );
+      const pre = facts.pre;
       // PE-20: the preflight result itself is schema-gated before its
       // fields are trusted, and the STEP header must carry a schema
       // identity before the bytes reach the WASM parser.
       assertValidStepPreflightResult(pre, t.file.name);
       if (!pre.ok) throw new Error(`This file is not a valid IFC (STEP) file: ${pre.reason}${pre.line ? ` (line ${pre.line})` : ""}. It was not opened.`);
-      const header = parseStepHeader(bytes);
+      const header = facts.header!;
       if (!header.ok) throw new Error(`This file is not a valid IFC (STEP) file: ${header.error}. It was not opened.`);
       // PE-20: the parsed header is Zod-validated at the load path (the
       // preflight module itself stays dependency-free for the fuzz harness).
       assertValidStepFileHeader(header.value, t.file.name);
-      t.schema = detectSchema(bytes);
+      t.schema = facts.schema ?? detectSchema(bytes);
       // P0-09: pre-conversion heap check — refuse before the WASM call
       // when the tab cannot plausibly hold the conversion, instead of
       // discovering OOM as a tab crash. FRAG-cache hits return before
@@ -1557,10 +1648,10 @@ async function runTask(t: ImportTask) {
           limitMB: heapBefore.limitMB,
         });
       } catch { /* estimate is advisory */ }
-      // Per-entity interop report: one linear scan of the STEP instance table,
-      // plus the per-entity fidelity pass (#106) attached to the same report.
-      try { t.interop = attachFidelity(buildInteropReport(t.file.name, bytes), bytes); } catch { /* optional */ }
-      t.mep = attachMepReconstruction(bytes) ?? undefined;
+      // Georeference is cheap (one short scan) and the user is told about it
+      // right away; the entity inventory, the per-entity fidelity pass (#106)
+      // and the MEP port graph are deferred to the inventory worker after the
+      // row says done (see deferInventory).
       adoptFileGeoref(t.file.name, bytes);
       refreshTaskRow(t);
 
@@ -1617,18 +1708,60 @@ async function runTask(t: ImportTask) {
       }
 
       const convertT0 = performance.now();
-      const processPromise = (await getImporter()).process(settings);
-      processPromise.catch(() => { /* handled via race */ });
-      importTimeout.start();
-      const rawResult: any = await Promise.race([processPromise, cancelPromise]);
+      // The queued path - the file picker and drag-and-drop, which is how a
+      // file actually arrives - used to call the in-page converter here. The
+      // row said "starting web-ifc worker…" and then converted on the thread
+      // that paints: one 67 s long task on a 49.7 MB IFC, with no worker ever
+      // constructed. It now runs in the conversion worker, which is the whole
+      // reason that worker exists. The in-page converter stays as the fallback
+      // for an environment without workers, and it is the only path that
+      // deflates here (the worker returns already-deflated bytes).
+      const fromWorker = useConvertWorker();
+      let rawResult: any;
+      if (fromWorker) {
+        // A copy: the worker takes its buffer by transfer, and this path still
+        // needs its own bytes afterwards (the inventory pass and the saved
+        // project read them). The copy is a memcpy, not a stall.
+        const workerPromise = convertIfcInWorker(bytes.slice(), {
+          wasmBase: resolvedWasmBase ?? new URL(wasmPath(), window.location.href).href,
+          coordToPlace: ifcSettings.useCoord
+            ? [ifcSettings.coordX, ifcSettings.coordY, ifcSettings.coordZ]
+            : undefined,
+          onProgress: (pct, phase) => {
+            if (importTimedOut || cancelRequested) return;
+            importTimeout?.poke();
+            if (importTimedOut || cancelRequested) return;
+            t.progress = pct;
+            t.phase = phase;
+            t.elapsedMs = performance.now() - t0;
+            refreshTaskRow(t);
+            loader?.set?.(`${t.phase} · ${t.progress}%`, 0.15 + 0.7 * (t.progress / 100));
+          },
+          onLog: (m) => console.log("[ifc-convert worker] " + m),
+          onStarted: (kill) => { killActiveWorker = kill; },
+        });
+        workerPromise.catch(() => { /* raced */ });
+        importTimeout.start();
+        try {
+          rawResult = await Promise.race([workerPromise, cancelPromise]);
+        } finally {
+          killActiveWorker = null;
+        }
+      } else {
+        const processPromise = (await getImporter()).process(settings);
+        processPromise.catch(() => { /* handled via race */ });
+        importTimeout.start();
+        rawResult = await Promise.race([processPromise, cancelPromise]);
+      }
       importTimeout.clear();
       rejectActive = null;
 
       if (cancelRequested) throw new Error("Cancelled by user");
 
-      fragBytes = snapshotBytes(rawResult);
+      // A worker result arrives by transfer and is already owned: no copy.
+      fragBytes = snapshotBytes(rawResult, fromWorker);
       // Counted inside convertMs: it is part of what the row calls converting.
-      if (nativeDeflate) fragBytes = await deflateRawFrag(fragBytes);
+      if (nativeDeflate && !fromWorker) fragBytes = await deflateRawFrag(fragBytes);
       convertMs = performance.now() - convertT0;
       if (!fragBytes.byteLength) {
         throw new Error(
@@ -1706,6 +1839,7 @@ async function runTask(t: ImportTask) {
     const persistName = t.file.name;
     const phaseEntry = recordImportPhase(t, convertMs, fragLoadMs, -1);
     void verifyImportedGeometry(modelId, t, { name: persistName, bytes: persistBytes }, phaseEntry);
+    deferInventory(t);
   } catch (err: any) {
     rejectActive = null;
     try { importTimeout?.clear(); } catch { /* */ }
@@ -2451,9 +2585,12 @@ export async function convertIfcToFragBytes(
 
   const buffer = await file.arrayBuffer();
   const bytes = new Uint8Array(buffer);
-  const pre = preflightStep(bytes, {
-        maxDataRecords: ifcSettings.allowUnsafeLargeIfc ? 200_000_000 : 50_000_000,
-      });
+  const facts = await readStepFacts(
+    file,
+    ifcSettings.allowUnsafeLargeIfc ? 200_000_000 : 50_000_000,
+    () => bytes,
+  );
+  const pre = facts.pre;
   // PE-20: same preflight-result + header gates as the queued import path.
   assertValidStepPreflightResult(pre, file.name);
   if (!pre.ok) throw new Error(`This file is not a valid IFC (STEP) file: ${pre.reason}${pre.line ? ` (line ${pre.line})` : ""}. It was not opened.`);
@@ -2469,11 +2606,11 @@ export async function convertIfcToFragBytes(
       limitMB: heapNow.limitMB,
     });
   } catch { /* estimate is advisory */ }
-  const header = parseStepHeader(bytes);
+  const header = facts.header!;
   if (!header.ok) throw new Error(`This file is not a valid IFC (STEP) file: ${header.error}. It was not opened.`);
   // PE-20: same Zod header gate as the queued import path.
   assertValidStepFileHeader(header.value, file.name);
-  const schema = detectSchema(bytes);
+  const schema = facts.schema ?? detectSchema(bytes);
 
   onProgress(8, "checking WASM…");
   await ensureWasmAvailable();

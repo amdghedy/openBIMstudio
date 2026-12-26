@@ -131,6 +131,20 @@ async function getReader(): Promise<{ lib: Any; FileType: Any }> {
  * linetypes and block relationships are preserved by the converter exactly as
  * before — only the execution context changed (worker instead of main thread).
  */
+/**
+ * The block-reference decision as it travels through the reader.
+ *
+ * A caller that expressed no choice must arrive at mapDocument as no option at
+ * all, so the mapper's own cost estimate decides (#919). Coercing "no choice"
+ * to false here made the worker expand every reference regardless: on a 16 MB
+ * sheet drawing that is 2.5 million entities built in the worker and then
+ * cloned onto the main thread, which is what killed the tab. An explicit
+ * true/false still means exactly that.
+ */
+export function blockExpansionOption(nativeBlocks: boolean | undefined): { nativeBlocks?: boolean } {
+  return typeof nativeBlocks === "boolean" ? { nativeBlocks } : {};
+}
+
 export async function parseDwgBytes(buffer: ArrayBuffer, fileName: string, opts: { nativeBlocks?: boolean } = {}): Promise<DwgParseResult> {
   // Total worker-turn budget: wasm read + JS conversion must finish before the
   // main-thread parse timeout (DWG_PARSE_TIMEOUT_MS = 120s) terminates the worker.
@@ -149,7 +163,7 @@ export async function parseDwgBytes(buffer: ArrayBuffer, fileName: string, opts:
   // full entity coverage and returns structured read statistics.
   let engineWhy = "";
   try {
-    const acad = await parseWithAcadEngine(bytes, fileName, { nativeBlocks: opts.nativeBlocks === true });
+    const acad = await parseWithAcadEngine(bytes, fileName, blockExpansionOption(opts.nativeBlocks));
     if (acad && acad.entityCount > 0) {
       return {
         doc: acad.doc,

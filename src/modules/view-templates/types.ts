@@ -25,34 +25,179 @@ export interface CategoryGraphicOverride {
   surfaceColor?: string | null;
   /** Line weight scale 1–16 (BIM-style). */
   lineWeight?: number | null;
-  /** Pattern name or null = default. */
+  /** Projection line pattern id (object-styles registry) or null = default. */
+  linePattern?: string | null;
+  /** Cut-band line colour; null falls back to lineColor (legacy rows set
+   *  only lineColor, which therefore paints both bands, as before). */
+  cutLineColor?: string | null;
+  /** Cut-band line weight 1–16; null falls back to lineWeight. */
+  cutLineWeight?: number | null;
+  /** Cut-band line pattern id; null falls back to linePattern. */
+  cutLinePattern?: string | null;
+  /** Surface fill pattern id (fill-pattern registry), "none" for no
+   *  pattern, or null = material/object-style default (Wave 3). */
   surfacePattern?: string | null;
+  /** Cut fill pattern id, "none", or null = default (Wave 3). */
   cutPattern?: string | null;
+  /** Graded transparency 0–100 (100 = invisible), Wave 4. Null/absent
+   *  = no graded fade; the boolean `transparent` above remains the
+   *  fixed 35%-opacity switch. Where both apply the fainter wins. */
+  transparency?: number | null;
   /** What the view does where the cut plane meets this category: cut it, or
    *  draw it as a projection. Undefined keeps the default (cut). */
   cut?: "cut" | "projection";
 }
 
-/** Filter rule applied inside a view or template. */
+/**
+ * A partial graphic override (Wave 4): every field is tri-state —
+ * absent means "inherit from the layer below", a present value wins
+ * over every lower layer, including an explicit `halftone: false`
+ * un-halftoning a halftoned category. Used by named filters, the
+ * per-view filter application, element overrides, linked-model
+ * overrides and phase graphic overrides, so one field set and one
+ * precedence cascade serve all five.
+ */
+export type GraphicOverride = Partial<CategoryGraphicOverride>;
+
+/** Operators a filter condition can test a parameter with (Wave 4). */
+export type FilterOperator =
+  | "equals" | "notEquals"
+  | "contains" | "notContains" | "beginsWith" | "endsWith"
+  | "greater" | "less" | "greaterOrEqual" | "lessOrEqual"
+  | "exists" | "notExists";
+
+/** One parameter predicate inside a named filter. */
+export interface FilterCondition {
+  parameter: string;
+  operator: FilterOperator;
+  value: string | number | boolean;
+}
+
+/**
+ * A named, reusable view filter (Wave 4): project-persisted in the
+ * filter registry (src/modules/view-filters), applied to any number
+ * of views/templates. Matches elements whose category is in
+ * `categories` (empty = every category) and whose parameters satisfy
+ * the conditions — all of them ("and") or any ("or"). A filter with
+ * no conditions matches its categories outright. `override` is the
+ * graphic override matches receive; `override.visible === false`
+ * hides them.
+ */
+export interface NamedViewFilter {
+  id: string;
+  name: string;
+  /** VG category ids; empty = all categories. */
+  categories: string[];
+  rules: FilterCondition[];
+  ruleLogic: "and" | "or";
+  override: GraphicOverride;
+}
+
+/**
+ * One filter applied to one view or template, in priority order
+ * (array order, later wins per field). `enabled` turns the whole
+ * application off; `visible: false` hides matches whatever the
+ * filter's own override says; `override` is a per-view graphic
+ * override merged over the filter's own.
+ */
+export interface AppliedViewFilter {
+  filterId: string;
+  enabled: boolean;
+  visible: boolean;
+  override?: GraphicOverride | null;
+}
+
+/**
+ * Legacy per-view filter rule (pre-Wave-4 files). Still evaluated by
+ * vg-apply for hand-built states, but the store migrates stored
+ * rules into named filters + applied entries on load/restore, so a
+ * saved project carries only the named form.
+ */
 export interface ViewFilterRule {
   id: string;
   name: string;
   /** Category or "All". */
   category: string;
   parameter: string;
-  operator: "equals" | "notEquals" | "contains" | "greater" | "less" | "exists";
+  operator: FilterOperator;
   value: string | number | boolean;
   /** If true, elements matching the rule are hidden. */
   hide: boolean;
   /** Optional override applied when rule matches (and hide=false). */
-  override?: Partial<CategoryGraphicOverride>;
+  override?: GraphicOverride;
   enabled: boolean;
+}
+
+/** True when an override sets no field at all. */
+export function graphicOverrideIsEmpty(ov: GraphicOverride | null | undefined): boolean {
+  return !ov || Object.values(ov).every((v) => v === undefined || v === null);
+}
+
+/**
+ * Validate a graphic override read from a project file: known fields
+ * with sane types only, weights clamped to the 1–16 pen ladder,
+ * transparency to 0–100. Returns undefined when nothing usable
+ * remains. Never throws; the file is untrusted input.
+ */
+export function cleanGraphicOverride(raw: unknown): GraphicOverride | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const o = raw as Record<string, unknown>;
+  const out: GraphicOverride = {};
+  const bool = (k: "visible" | "halftone" | "transparent") => {
+    if (typeof o[k] === "boolean") out[k] = o[k] as boolean;
+  };
+  const str = (k: "lineColor" | "surfaceColor" | "linePattern" | "cutLineColor"
+    | "cutLinePattern" | "surfacePattern" | "cutPattern") => {
+    if (typeof o[k] === "string" && o[k]) out[k] = o[k] as string;
+  };
+  const weight = (k: "lineWeight" | "cutLineWeight") => {
+    if (typeof o[k] === "number" && Number.isFinite(o[k])) {
+      out[k] = Math.min(16, Math.max(1, o[k] as number));
+    }
+  };
+  bool("visible"); bool("halftone"); bool("transparent");
+  str("lineColor"); str("surfaceColor"); str("linePattern");
+  str("cutLineColor"); str("cutLinePattern");
+  str("surfacePattern"); str("cutPattern");
+  weight("lineWeight"); weight("cutLineWeight");
+  if (typeof o.transparency === "number" && Number.isFinite(o.transparency)) {
+    out.transparency = Math.min(100, Math.max(0, o.transparency));
+  }
+  if (o.cut === "cut" || o.cut === "projection") out.cut = o.cut;
+  return graphicOverrideIsEmpty(out) ? undefined : out;
 }
 
 /** Complete Visibility/Graphics state for one view or template. */
 export interface VisibilityGraphicsState {
   categoryOverrides: Record<string, CategoryGraphicOverride>;
+  /** Legacy per-view rules; migrated to appliedFilters on load. */
   filters: ViewFilterRule[];
+  /**
+   * Named filters applied to this view/template, in priority order
+   * (Wave 4). Part of the template "filters" include group.
+   */
+  appliedFilters: AppliedViewFilter[];
+  /**
+   * Per-element graphic overrides for this view, keyed by element id
+   * (Wave 4) — the top of the precedence cascade. View-local: a
+   * template never carries or controls them (Revit parity), a
+   * dependent view inherits its primary's through VG resolution, and
+   * duplicating a view copies them.
+   */
+  elementOverrides: Record<string, GraphicOverride>;
+  /**
+   * Per-linked-model graphic overrides for this view, keyed by link
+   * id — an IFC fragment model id, or "cad:<cadLinkId>" for a CAD
+   * link (Wave 4). View-local like elementOverrides.
+   */
+  linkedOverrides: Record<string, GraphicOverride>;
+  /**
+   * Per-workset visibility for this view (Batch 8 Wave 3, audit 75),
+   * keyed by workset id. Absent entry = the workset's own default
+   * visibility; false hides its elements in this view only. View-local
+   * like linkedOverrides: templates never carry or control it.
+   */
+  worksetVisibility: Record<string, boolean>;
   /** Show annotation categories (dimensions, tags, text, grids…). */
   showAnnotations: boolean;
   /** Show analytical / model categories. */
@@ -79,7 +224,11 @@ export interface VisibilityGraphicsState {
  * Group mapping onto VisibilityGraphicsState:
  *  - modelCategories:      non-annotation categoryOverrides rows + showModel
  *  - annotationCategories: annotation categoryOverrides rows + showAnnotations
- *  - filters:              filters
+ *  - filters:              filters + appliedFilters (named-filter
+ *                          applications; the filter definitions live
+ *                          in the project registry, not the template)
+ * Element and linked-model overrides belong to no group: they are
+ * view-local state a template never carries or controls.
  *  - detailLevel:          detailLevel
  *  - modelDisplay:         modelDisplay
  *  - underlay:             underlay
@@ -190,6 +339,10 @@ export function createDefaultVg(): VisibilityGraphicsState {
   return {
     categoryOverrides: {},
     filters: [],
+    appliedFilters: [],
+    elementOverrides: {},
+    linkedOverrides: {},
+    worksetVisibility: {},
     showAnnotations: true,
     showModel: true,
     detailLevel: "medium",
@@ -229,7 +382,22 @@ export const STANDARD_CATEGORIES: { id: string; label: string; group: string }[]
   { id: "TextNotes", label: "Text Notes", group: "Annotation" },
   { id: "DetailItems", label: "Detail Items", group: "Annotation" },
   { id: "Sections", label: "Sections", group: "Annotation" },
+  { id: "Elevations", label: "Elevations", group: "Annotation" },
+  { id: "Callouts", label: "Callouts", group: "Annotation" },
   { id: "RevisionClouds", label: "Revision Clouds", group: "Annotation" },
+  { id: "Keynotes", label: "Keynotes", group: "Annotation" },
+  { id: "Matchlines", label: "Matchlines", group: "Annotation" },
+  // View references (Batch 5 Wave 4): their own category, like
+  // Revit's, so a plan can hide reference bubbles without hiding
+  // detail items (repeating detail / break lines / north arrows
+  // gate on DetailItems above).
+  { id: "ViewReferences", label: "View References", group: "Annotation" },
+  // Datum (Batch 8 Wave 3, audit 75): scope-box outlines and
+  // reference-plane lines draw in plan/RCP/section/elevation under
+  // their own categories, so a view can hide datum without hiding
+  // grids or levels.
+  { id: "ScopeBoxes", label: "Scope Boxes", group: "Annotation" },
+  { id: "ReferencePlanes", label: "Reference Planes", group: "Annotation" },
   { id: "GenericModels", label: "Generic Models", group: "Model" },
   { id: "Mass", label: "Mass", group: "Model" },
   { id: "Site", label: "Site", group: "Model" },
@@ -244,6 +412,10 @@ export function defaultCategoryOverride(): CategoryGraphicOverride {
     lineColor: null,
     surfaceColor: null,
     lineWeight: null,
+    linePattern: null,
+    cutLineColor: null,
+    cutLineWeight: null,
+    cutLinePattern: null,
     surfacePattern: null,
     cutPattern: null,
     cut: "cut",
@@ -262,9 +434,12 @@ export const ANNOTATION_CATEGORIES: string[] = STANDARD_CATEGORIES
 const ANNOTATION_CATEGORY_SET = new Set(ANNOTATION_CATEGORIES);
 
 /** True for the annotation categories; every other category key (known,
- *  custom or IFC) belongs to the modelCategories include group. */
+ *  custom or IFC) belongs to the modelCategories include group.
+ *  Subcategory keys are "Category.Subcategory" (Batch 4 Wave 2) and
+ *  belong to their parent category's group, so template Include
+ *  copy/strip treats "Grids.Bubble" as annotation, not model. */
 export function isAnnotationCategoryId(cat: string): boolean {
-  return ANNOTATION_CATEGORY_SET.has(cat);
+  return ANNOTATION_CATEGORY_SET.has(cat.split(".")[0]);
 }
 
 function cloneVg(vg: VisibilityGraphicsState): VisibilityGraphicsState {
@@ -301,6 +476,9 @@ export function copyIncludeGroup(
     }
     case "filters":
       dst.filters = JSON.parse(JSON.stringify(src.filters || [])) as ViewFilterRule[];
+      dst.appliedFilters = JSON.parse(
+        JSON.stringify(src.appliedFilters || []),
+      ) as AppliedViewFilter[];
       break;
     case "detailLevel":
       dst.detailLevel = src.detailLevel;
@@ -334,6 +512,13 @@ export function resolveTemplateVg(
   const dflt = createDefaultVg();
   out.categoryOverrides = out.categoryOverrides || {};
   out.filters = Array.isArray(out.filters) ? out.filters : [];
+  out.appliedFilters = Array.isArray(out.appliedFilters) ? out.appliedFilters : [];
+  out.elementOverrides = out.elementOverrides && typeof out.elementOverrides === "object"
+    ? out.elementOverrides : {};
+  out.linkedOverrides = out.linkedOverrides && typeof out.linkedOverrides === "object"
+    ? out.linkedOverrides : {};
+  out.worksetVisibility = out.worksetVisibility && typeof out.worksetVisibility === "object"
+    ? out.worksetVisibility : {};
   if (typeof out.showAnnotations !== "boolean") out.showAnnotations = dflt.showAnnotations;
   if (typeof out.showModel !== "boolean") out.showModel = dflt.showModel;
   if (!out.detailLevel) out.detailLevel = dflt.detailLevel;
@@ -365,6 +550,10 @@ export function stripIncludedGroups(
   const out = cloneVg(localVg);
   out.categoryOverrides = out.categoryOverrides || {};
   out.filters = Array.isArray(out.filters) ? out.filters : [];
+  out.appliedFilters = Array.isArray(out.appliedFilters) ? out.appliedFilters : [];
+  out.elementOverrides = out.elementOverrides || {};
+  out.linkedOverrides = out.linkedOverrides || {};
+  out.worksetVisibility = out.worksetVisibility || {};
   if (inc.modelCategories) {
     for (const cat of Object.keys(out.categoryOverrides)) {
       if (!isAnnotationCategoryId(cat)) delete out.categoryOverrides[cat];
@@ -377,7 +566,12 @@ export function stripIncludedGroups(
     }
     out.showAnnotations = tmpl.vg.showAnnotations;
   }
-  if (inc.filters) out.filters = [];
+  if (inc.filters) {
+    out.filters = [];
+    out.appliedFilters = [];
+  }
+  // elementOverrides / linkedOverrides are view-local: never stripped,
+  // whatever the template includes.
   if (inc.detailLevel) out.detailLevel = tmpl.vg.detailLevel;
   if (inc.modelDisplay) out.modelDisplay = tmpl.vg.modelDisplay;
   if (inc.underlay) {
@@ -408,7 +602,14 @@ export function hasLocalVgContent(
     if (rows.some((c) => isAnnotationCategoryId(c))) return true;
     if (vg.showAnnotations === false) return true;
   }
-  if (!inc.filters && (vg.filters?.length ?? 0) > 0) return true;
+  if (!inc.filters && ((vg.filters?.length ?? 0) > 0
+    || (vg.appliedFilters?.length ?? 0) > 0)) return true;
+  // View-local overrides are content in their own right: without this
+  // a template controlling every group would strip the local record
+  // to null and the element/linked overrides would vanish with it.
+  if (Object.keys(vg.elementOverrides || {}).length > 0) return true;
+  if (Object.keys(vg.linkedOverrides || {}).length > 0) return true;
+  if (Object.keys(vg.worksetVisibility || {}).length > 0) return true;
   if (!inc.detailLevel && vg.detailLevel && vg.detailLevel !== "medium") return true;
   if (!inc.modelDisplay && vg.modelDisplay && vg.modelDisplay !== "shaded") return true;
   if (!inc.underlay && vg.underlay &&

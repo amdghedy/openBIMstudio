@@ -13,6 +13,7 @@ const plan = read("src/features/plan-view-panel.ts");
 const auth = read("src/features/authoring.ts");
 const esc = read("src/core/escape-all.ts");
 const qty = read("src/modules/cost/quantities.ts");
+const wallQty = read("src/modules/cost/wall-quantity.ts");
 const sheets = read("src/features/sheets-2d-panel.ts");
 const planGen = read("src/modules/drawings/plan-generator.ts");
 
@@ -46,7 +47,12 @@ t("repair never creates hostless (invisible) doors", () => {
 
 t("takeoff deducts hosted openings from wall quantities", () => {
   assert.ok(/op\.hostId !== el\.id \|\| \(op\.type !== "door" && op\.type !== "window"\)/.test(qty));
-  assert.ok(/Math\.max\(0, \(gross - cutArea\) \* T\)/.test(qty), "wall volume must subtract punched openings");
+  // The subtraction itself lives in wallQuantity now: the row hands it the hosted
+  // openings and books what it returns, so the deduction cannot drift away from the
+  // length it is measured against (a curved wall is an arc, not its chord).
+  assert.ok(/wallQuantity\(\{/.test(qty), "wall rows must book through wallQuantity");
+  assert.ok(/openingUnionArea\(/.test(wallQty), "the quantity must deduct the openings' union");
+  assert.ok(/volume: netFace \* T/.test(wallQty), "wall volume must subtract punched openings");
 });
 
 t("escape-all CAD-query fallback requires a visible panel", () => {
@@ -80,7 +86,11 @@ t("plan cut-plane label follows later unit changes (units hydrate after the pane
 });
 
 t("plan cut-plane label is refreshed when the plan opens (units.boot reads saved units silently, after the panel is built)", () => {
-  const i = plan.indexOf("populateLevels();\n    // units.boot()");
+  // The open path calls populateLevels(), then refreshes the cut label after units.boot()
+  // has read the saved unit config. Batch 1b inserted per-view work between the two, so the
+  // anchor is the units.boot comment rather than immediate adjacency to populateLevels();
+  // what the check pins is unchanged: the label is refreshed in the open path, after the boot.
+  const i = plan.indexOf("// units.boot() reads the saved unit config");
   assert.ok(i >= 0 && /cutLabel\.textContent = `Cut: \$\{fmtLength\(cutHeight\)\}`/.test(plan.slice(i, i + 400)), "label must be refreshed in the open path");
 });
 

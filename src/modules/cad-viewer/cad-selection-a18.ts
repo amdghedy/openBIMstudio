@@ -25,6 +25,7 @@
  */
 
 import type { DxfEntity } from "../drawings/dxf-types";
+import { objectTypeOf } from "./compound-objects";
 import * as M from "./viewer-math";
 
 /* ── property model ─────────────────────────────────────────────────── */
@@ -74,6 +75,10 @@ const TYPE_PROPERTIES: Record<string, PropertyDef[]> = {
     { id: "length", label: "Length", kind: "number", placeholder: "e.g. 100" },
     { id: "area", label: "Area", kind: "number", placeholder: "e.g. 10000" },
     { id: "width", label: "Polyline Width", kind: "number", placeholder: "e.g. 2" },
+  ],
+  HATCH: [
+    { id: "area", label: "Area", kind: "number", placeholder: "e.g. 10000" },
+    { id: "length", label: "Boundary Length", kind: "number", placeholder: "e.g. 400" },
   ],
   TEXT: [
     { id: "height", label: "Text Height", kind: "number", placeholder: "e.g. 10" },
@@ -220,7 +225,8 @@ function numericValue(e: DxfEntity, property: string): number | null {
 function stringValue(e: DxfEntity, property: string): string | null {
   switch (property) {
     case "type":
-      return e.type;
+      // A hatch reports HATCH, a callout MULTILEADER: the object the user picks.
+      return objectTypeOf(e);
     case "layer":
       return e.layer;
     case "linetype":
@@ -283,6 +289,46 @@ export function matchesCriterion(e: DxfEntity, raw: QSelectCriterion): boolean {
   const actual = stringValue(e, c.property);
   if (actual === null) return false;
   return compareString(actual, c.operator, c.value);
+}
+
+/* ── command-line QSELECT arguments ─────────────────────────────────── */
+
+export type QSelectKeyword = "ALL" | "TYPE" | "LAYER" | "COLOR" | "LINETYPE" | "LINEWEIGHT" | "TEXT";
+
+export interface QSelectArgs {
+  keyword: QSelectKeyword;
+  /** The criterion value for every keyword but ALL (which takes none). */
+  value: string;
+  /**
+   * True when the line started with ALL and then named a keyword:
+   * "QSELECT ALL TYPE MULTILEADER". ALL on its own selects the whole drawing,
+   * so reading the rest as a filter is the only sensible meaning — a user who
+   * types it wants the type, not everything in the file.
+   */
+  rewritten: boolean;
+}
+
+const QSELECT_KEYWORDS: readonly QSelectKeyword[] = ["ALL", "TYPE", "LAYER", "COLOR", "LINETYPE", "LINEWEIGHT", "TEXT"];
+
+/**
+ * Read the words after QSELECT. Returns null when the line is not a usable
+ * QSELECT command (an unknown keyword, or a keyword with no value), so the
+ * caller can print its usage line instead of silently selecting everything.
+ */
+export function parseQSelectArgs(parts: string[]): QSelectArgs | null {
+  const kw = (parts[1] ?? "").toUpperCase();
+  if (!QSELECT_KEYWORDS.includes(kw as QSelectKeyword)) return null;
+  const rest = parts.slice(2).join(" ").trim();
+  if (kw === "ALL") {
+    const next = (parts[2] ?? "").toUpperCase();
+    if (QSELECT_KEYWORDS.includes(next as QSelectKeyword)) {
+      if (next === "ALL") return null; // "ALL ALL" says nothing
+      const value = parts.slice(3).join(" ").trim();
+      return value ? { keyword: next as QSelectKeyword, value, rewritten: true } : null;
+    }
+    return { keyword: "ALL", value: "", rewritten: false };
+  }
+  return rest ? { keyword: kw as QSelectKeyword, value: rest, rewritten: false } : null;
 }
 
 /** Every criterion must match; an empty list matches everything. */

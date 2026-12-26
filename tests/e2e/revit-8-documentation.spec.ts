@@ -413,7 +413,7 @@ test('revit-8 documentation: tag pixels, template VG render, revision sheet PDF 
   await page.locator('button[data-act="new"]').first().click();
   await page.waitForTimeout(700);
   expect(await page.locator('.obs-sheets__row').count(), 'a sheet must be created').toBeGreaterThan(0);
-  // Close the list panel, open the 2D composer.
+  // Close and reopen the one canonical Sheets panel.
   await page.locator('button[data-act="close"]').first().click();
   await page.waitForTimeout(400);
   await page.evaluate(() => {
@@ -429,9 +429,9 @@ test('revit-8 documentation: tag pixels, template VG render, revision sheet PDF 
   await page.screenshot({ path: `${ART}/revit8-05-sheet.png` });
 
   const downloadPromise = page.waitForEvent('download', { timeout: 60000 }).catch(() => null);
-  await page.getByRole('button', { name: 'Export PDF', exact: true }).click();
+  await page.getByRole('button', { name: 'Publish PDF', exact: true }).click();
   const download = await downloadPromise;
-  expect(download, 'Export PDF must produce a download').toBeTruthy();
+  expect(download, 'Publish PDF must produce a download').toBeTruthy();
   const pdfPath = `${ART}/revit8-sheet.pdf`;
   await download!.saveAs(pdfPath);
   const pdfSize = fs.statSync(pdfPath).size;

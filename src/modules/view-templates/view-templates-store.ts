@@ -21,6 +21,14 @@ import {
   copyIncludeGroup,
 } from "./types";
 import { annotationCategoryVisible } from "./vg-apply";
+import {
+  migrateLegacyFilterRules, registerFilterApplicationSink,
+} from "../view-filters/view-filters";
+import {
+  cleanGraphicOverride,
+  type AppliedViewFilter,
+  type GraphicOverride,
+} from "./types";
 import { ctx } from "../../core/context";
 import { notifyModuleStateChanged } from "../projects/module-state";
 
@@ -53,6 +61,8 @@ export interface ViewDefTemplateHooks {
   templateIdForView(viewId: string): string | null;
   /** Clear ViewDef.templateId on every view pointing at a deleted template. */
   clearTemplateId(templateId: string): void;
+  /** The primary view id when this view is a dependent view, else null. */
+  primaryViewIdForView?: (viewId: string) => string | null;
 }
 
 let viewDefHooks: ViewDefTemplateHooks | null = null;
@@ -85,8 +95,14 @@ function normalizeVg(raw: unknown): VisibilityGraphicsState | null {
         lineColor: typeof o.lineColor === "string" ? o.lineColor : null,
         surfaceColor: typeof o.surfaceColor === "string" ? o.surfaceColor : null,
         lineWeight: typeof o.lineWeight === "number" ? o.lineWeight : null,
+        linePattern: typeof o.linePattern === "string" ? o.linePattern : null,
+        cutLineColor: typeof o.cutLineColor === "string" ? o.cutLineColor : null,
+        cutLineWeight: typeof o.cutLineWeight === "number" ? o.cutLineWeight : null,
+        cutLinePattern: typeof o.cutLinePattern === "string" ? o.cutLinePattern : null,
         surfacePattern: typeof o.surfacePattern === "string" ? o.surfacePattern : null,
         cutPattern: typeof o.cutPattern === "string" ? o.cutPattern : null,
+        transparency: typeof o.transparency === "number" && Number.isFinite(o.transparency)
+          ? Math.min(100, Math.max(0, o.transparency)) : null,
         // Per-category cut behaviour round-trips too; absent stays absent
         // (undefined means the default: cut).
         ...(o.cut === "cut" || o.cut === "projection" ? { cut: o.cut } : {}),
@@ -97,7 +113,59 @@ function normalizeVg(raw: unknown): VisibilityGraphicsState | null {
   if (typeof v.showModel === "boolean") out.showModel = v.showModel;
   if (v.detailLevel === "coarse" || v.detailLevel === "medium" || v.detailLevel === "fine") out.detailLevel = v.detailLevel;
   if (v.modelDisplay === "wireframe" || v.modelDisplay === "hiddenLine" || v.modelDisplay === "shaded" || v.modelDisplay === "realistic") out.modelDisplay = v.modelDisplay;
-  if (Array.isArray(v.filters)) out.filters = deepClone(v.filters as never[]);
+  // Wave 4 fields. Applied filters validate entry by entry; element
+  // and linked overrides validate through cleanGraphicOverride with
+  // hostile keys dropped, like category rows above.
+  if (Array.isArray(v.appliedFilters)) {
+    out.appliedFilters = (v.appliedFilters as unknown[])
+      .map((raw): AppliedViewFilter | null => {
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+        const a = raw as Record<string, unknown>;
+        if (typeof a.filterId !== "string" || !a.filterId) return null;
+        return {
+          filterId: a.filterId,
+          enabled: a.enabled !== false,
+          visible: a.visible !== false,
+          override: cleanGraphicOverride(a.override) ?? null,
+        };
+      })
+      .filter((a): a is AppliedViewFilter => a !== null);
+  }
+  const cleanOverrideRecord = (raw: unknown): Record<string, GraphicOverride> => {
+    const rec: Record<string, GraphicOverride> = {};
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return rec;
+    for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+      if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
+      const ov = cleanGraphicOverride(value);
+      if (ov) rec[key] = ov;
+    }
+    return rec;
+  };
+  out.elementOverrides = cleanOverrideRecord(v.elementOverrides);
+  out.linkedOverrides = cleanOverrideRecord(v.linkedOverrides);
+  // Workset visibility (Batch 8 Wave 3): boolean record, hostile keys
+  // dropped like the override records above.
+  out.worksetVisibility = {};
+  if (v.worksetVisibility && typeof v.worksetVisibility === "object"
+    && !Array.isArray(v.worksetVisibility)) {
+    for (const [key, value] of Object.entries(v.worksetVisibility as Record<string, unknown>)) {
+      if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
+      if (typeof value === "boolean") out.worksetVisibility[key] = value;
+    }
+  }
+  // Legacy per-view filter rules migrate into named filters +
+  // applied entries (lossless; see migrateLegacyFilterRules), ahead
+  // of any stored applications so relative priority is preserved.
+  // The stored form after the next save is named-only.
+  if (Array.isArray(v.filters) && v.filters.length) {
+    const migrated = migrateLegacyFilterRules(deepClone(v.filters as never[]));
+    const seen = new Set(migrated.map((a) => a.filterId));
+    out.appliedFilters = [
+      ...migrated,
+      ...out.appliedFilters.filter((a) => !seen.has(a.filterId)),
+    ];
+  }
+  out.filters = [];
   // Underlay round-trips: dropping it here silently reset a plan's
   // underlay level/orientation on every project reopen.
   if (v.underlay && typeof v.underlay === "object" && !Array.isArray(v.underlay)) {
@@ -121,6 +189,13 @@ function normalizeTemplate(raw: unknown): ViewTemplate | null {
   if (typeof t.name !== "string" || !t.name) return null;
   const vg = normalizeVg(t.vg);
   if (!vg) return null;
+  // Element/linked overrides are view-local; a template record
+  // carrying them (hand-edited file, save-as from a view) drops them
+  // rather than applying one view's element overrides to every
+  // assigned view.
+  vg.elementOverrides = {};
+  vg.linkedOverrides = {};
+  vg.worksetVisibility = {};
   const appliesTo = Array.isArray(t.appliesTo)
     ? (t.appliesTo as unknown[]).filter((k): k is ViewKind => typeof k === "string")
     : ["plan", "section", "elevation", "3d"] as ViewKind[];
@@ -143,6 +218,16 @@ function normalizeTemplate(raw: unknown): ViewTemplate | null {
     createdAt: typeof t.createdAt === "string" ? t.createdAt : nowIso(),
     updatedAt: typeof t.updatedAt === "string" ? t.updatedAt : nowIso(),
   };
+}
+
+/** A template's VG with view-local overrides removed (see normalizeTemplate). */
+function sanitizeTemplateVg(vg: VisibilityGraphicsState): VisibilityGraphicsState {
+  vg.elementOverrides = {};
+  vg.linkedOverrides = {};
+  vg.worksetVisibility = {};
+  vg.appliedFilters = Array.isArray(vg.appliedFilters) ? vg.appliedFilters : [];
+  vg.filters = Array.isArray(vg.filters) ? vg.filters : [];
+  return vg;
 }
 
 class ViewTemplatesStore {
@@ -307,7 +392,7 @@ class ViewTemplatesStore {
       name: opts.name,
       description: opts.description ?? "",
       appliesTo: opts.appliesTo ?? ["plan", "section", "elevation", "3d"],
-      vg: opts.vg ? deepClone(opts.vg) : createDefaultVg(),
+      vg: opts.vg ? sanitizeTemplateVg(deepClone(opts.vg)) : createDefaultVg(),
       locked,
       // A locked template controls every group, whatever includes were
       // passed; otherwise the caller's includes merge over all-true.
@@ -344,7 +429,7 @@ class ViewTemplatesStore {
       id: cur.id,
       createdAt: cur.createdAt,
       updatedAt: nowIso(),
-      vg: patch.vg ? deepClone(patch.vg) : cur.vg,
+      vg: patch.vg ? sanitizeTemplateVg(deepClone(patch.vg)) : cur.vg,
       locked,
       includes,
     };
@@ -415,6 +500,24 @@ class ViewTemplatesStore {
 
   // ---------- View bindings ----------
 
+  /**
+   * The view whose binding actually governs `viewId`: itself, except a
+   * dependent view with no binding of its own, which inherits its
+   * primary's binding (Batch 2 Wave 3 — resolved, never copied). A VG
+   * or template write on the dependent creates its own binding and ends
+   * the inheritance. Renderers that can import the views store resolve
+   * the same rule via vgSourceViewId; this hook keeps every other
+   * caller (VG dialog, palette) consistent once ./assign is loaded.
+   */
+  resolveBindingViewId(viewId: string): string {
+    if (this.bindings.has(viewId)) return viewId;
+    try {
+      const primary = viewDefHooks?.primaryViewIdForView?.(viewId);
+      if (primary && primary !== viewId) return primary;
+    } catch { /* hooks unavailable: standalone binding store */ }
+    return viewId;
+  }
+
   getViewBinding(viewId: string): {
     templateId: string | null;
     localVg: VisibilityGraphicsState | null;
@@ -445,8 +548,15 @@ class ViewTemplatesStore {
     viewId: string,
     fallbackTemplateId?: string | null,
   ): string | null {
-    const b = this.bindings.get(viewId);
+    const bindingViewId = this.resolveBindingViewId(viewId);
+    const b = this.bindings.get(bindingViewId);
     if (b) return b.templateId;
+    if (bindingViewId !== viewId) {
+      // Inherited binding with no record yet: the primary's ViewDef
+      // templateId is the fallback, not the dependent's (it has none).
+      try { return viewDefHooks?.templateIdForView(bindingViewId) ?? null; }
+      catch { return null; }
+    }
     if (fallbackTemplateId !== undefined) return fallbackTemplateId;
     try { return viewDefHooks?.templateIdForView(viewId) ?? null; }
     catch { return null; }
@@ -531,7 +641,7 @@ class ViewTemplatesStore {
    * explicit null from unassigning — always wins over the fallback.
    */
   getEffectiveVg(viewId: string, fallbackTemplateId?: string | null): VisibilityGraphicsState {
-    const b = this.bindings.get(viewId);
+    const b = this.bindings.get(this.resolveBindingViewId(viewId));
     const tmpl = this.getAssignedTemplate(viewId, fallbackTemplateId);
     return resolveTemplateVg(tmpl, b?.localVg ?? null);
   }
@@ -665,6 +775,45 @@ class ViewTemplatesStore {
     this.emit();
   }
 
+  /**
+   * Drop a deleted named filter from every template and view binding
+   * applying it (the registry calls this through the sink). Dangling
+   * entries would be skipped at resolve anyway; removing them keeps
+   * the VG dialog honest about what the view applies.
+   */
+  /** Every filter id applied by a template or a view's local VG. */
+  referencedFilterIds(): string[] {
+    const ids = new Set<string>();
+    for (const tmpl of this.templates.values()) {
+      for (const a of tmpl.vg.appliedFilters ?? []) ids.add(a.filterId);
+    }
+    for (const b of this.bindings.values()) {
+      for (const a of b.localVg?.appliedFilters ?? []) ids.add(a.filterId);
+    }
+    return [...ids];
+  }
+
+  removeAppliedFilterEverywhere(filterId: string): void {
+    let touched = false;
+    for (const tmpl of this.templates.values()) {
+      const before = tmpl.vg.appliedFilters?.length ?? 0;
+      tmpl.vg.appliedFilters = (tmpl.vg.appliedFilters ?? [])
+        .filter((a) => a.filterId !== filterId);
+      if (tmpl.vg.appliedFilters.length !== before) touched = true;
+    }
+    for (const b of this.bindings.values()) {
+      if (!b.localVg) continue;
+      const before = b.localVg.appliedFilters?.length ?? 0;
+      b.localVg.appliedFilters = (b.localVg.appliedFilters ?? [])
+        .filter((a) => a.filterId !== filterId);
+      if (b.localVg.appliedFilters.length !== before) touched = true;
+    }
+    if (touched) {
+      this.persist();
+      this.emit();
+    }
+  }
+
   /** Push effective category overrides into the existing VisibilityFilter if present. */
   syncToVisibilityFilter(viewId: string): void {
     try {
@@ -673,14 +822,21 @@ class ViewTemplatesStore {
       const vg = this.getEffectiveVg(viewId);
       for (const [cat, ov] of Object.entries(vg.categoryOverrides)) {
         if (ANNOTATION_CATEGORIES.includes(cat)) continue; // derived below
+        // Subcategory rows ("Doors.Swing") are 2D symbol parts; the 3D
+        // visibility filter has no sub-parts to apply them to.
+        if (cat.includes(".")) continue;
         vf.setCategoryOverride(cat, {
           visible: ov.visible,
           halftone: ov.halftone,
           transparent: ov.transparent,
         });
       }
-      // View-filter rules (hide / halftone by parameter value) — evaluated per element by the filter.
+      // View filters — legacy rules, named applications and element
+      // overrides, evaluated per element by the 3D filter through
+      // the same vg-apply resolution the 2D generators use.
       vf.setFilterRules?.(vg.filters ?? []);
+      vf.setAppliedFilters?.(vg.appliedFilters ?? []);
+      vf.setElementOverrides?.(vg.elementOverrides ?? {});
       // Annotation categories always get their derived visibility written
       // (master switch AND the category override), for every category —
       // Levels, Sections and RevisionClouds included. Writing only
@@ -705,3 +861,31 @@ class ViewTemplatesStore {
 }
 
 export const viewTemplatesStore = new ViewTemplatesStore();
+
+// The named-filter registry writes applications into view bindings
+// through this sink (see view-filters/view-filters). Applying to a
+// view whose template controls filters is refused, not silently
+// stripped — the caller reports it.
+registerFilterApplicationSink({
+  apply(viewId, applied) {
+    if (viewTemplatesStore.isIncludeGroupControlled(viewId, "filters")) {
+      return false;
+    }
+    const binding = viewTemplatesStore.getViewBinding(viewId);
+    const local = binding.localVg
+      ? deepClone(binding.localVg) : createDefaultVg();
+    local.appliedFilters = deepClone(applied);
+    local.filters = [];
+    viewTemplatesStore.setViewLocalVg(viewId, local);
+    return true;
+  },
+  read(viewId) {
+    return deepClone(viewTemplatesStore.getEffectiveVg(viewId).appliedFilters ?? []);
+  },
+  removeEverywhere(filterId) {
+    viewTemplatesStore.removeAppliedFilterEverywhere(filterId);
+  },
+  referencedIds() {
+    return viewTemplatesStore.referencedFilterIds();
+  },
+});

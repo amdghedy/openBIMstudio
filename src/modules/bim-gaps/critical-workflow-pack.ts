@@ -14,8 +14,11 @@
  */
 import { ctx } from "../../core/context";
 import { notify } from "../../core/notify";
-import { addSheetAnnotation, addViewport, createSheet, listSheets } from "../sheets/sheets";
-import { createView, ensureKeynoteLegendView, listViews } from "../views/store";
+import {
+  addSheetAnnotation, addViewport, createSheet, duplicatePlacementMessage, listSheets,
+} from "../sheets/sheets";
+import { createView, ensureColorSchemeLegendView, ensureKeynoteLegendView, listViews, updateView } from "../views/store";
+import { defaultElevationOrigin } from "../views/elevation-marker";
 import { registerCommand } from "../../features/command-palette";
 import { cloneTemplate, getTemplate } from "../schedules/schedule-templates";
 import { undoable } from "../../core/undoable";
@@ -192,7 +195,10 @@ function placePackContent(sheet: ReturnType<typeof createSheet>): void {
     }
     const plan = listViews().find((v: Any) => v.kind === "plan");
     if (plan) {
-      addViewport(sheet.id, {
+      // One-sheet rule: if the plan already sits on another sheet the
+      // store refuses — leave a note saying where it lives instead of
+      // stacking a second copy or pretending the sheet has the plan.
+      const placed = addViewport(sheet.id, {
         viewId: plan.id,
         viewType: "plan",
         x: 20,
@@ -202,6 +208,11 @@ function placePackContent(sheet: ReturnType<typeof createSheet>): void {
         scale: "1:" + (Number(plan.scale) || 100),
         title: plan.name,
       });
+      if (!placed) {
+        addSheetAnnotation(sheet.id, {
+          text: duplicatePlacementMessage(plan.name, plan.id), x: 24, y: 24,
+        });
+      }
       return;
     }
   }
@@ -224,12 +235,32 @@ export function createKeynoteLegend(): string | null {
     notify("warn", "Open a sheet first - the legend lists the keynotes on that sheet");
     return null;
   }
-  const view = ensureKeynoteLegendView("sheet");
+  return placeLegendOnSheet(sheetId, ensureKeynoteLegendView("sheet"), "Keynote legend");
+}
+
+/**
+ * Place the colour-fill legend on the sheet on screen (Batch 3 Wave
+ * 3): it lists the colour scheme of a plan view on that sheet. With
+ * no sheet open it returns null WITHOUT a toast — the ribbon caller
+ * creates the legend view and opens it in the Views panel instead,
+ * saying so; the palette row notifies. One placement path either way.
+ */
+export function createColorFillLegend(): string | null {
+  const panel = (ctx.features as Any).sheets2dPanel;
+  const sheetId: string | null = panel?.currentSheetId?.() ?? null;
+  if (!sheetId) return null;
+  return placeLegendOnSheet(sheetId, ensureColorSchemeLegendView("sheet"), "Color fill legend");
+}
+
+function placeLegendOnSheet(sheetId: string, view: Any, label: string): string {
+  // (body below is the shared keynote placement, label-parameterised)
   const sheet = (listSheets() ?? []).find((s: Any) => s.id === sheetId);
   const already = sheet?.viewports?.some((vp: Any) => vp.viewId === view.id);
+  let placed = already;
   if (!already) {
     const offset = (sheet?.viewports?.length ?? 0) * 12;
-    addViewport(sheetId, {
+    // Legends may repeat across sheets; null means the sheet is gone.
+    placed = !!addViewport(sheetId, {
       viewId: view.id,
       viewType: "legend",
       x: 24 + offset,
@@ -245,7 +276,12 @@ export function createKeynoteLegend(): string | null {
       title: view.name,
     });
   }
-  notify("success", already ? "Keynote legend is already on this sheet" : "Keynote legend placed on this sheet");
+  notify(
+    placed ? "success" : "error",
+    already ? `${label} is already on this sheet`
+      : placed ? `${label} placed on this sheet`
+        : `${label} could not be placed — the sheet no longer exists`,
+  );
   return view.id;
 }
 
@@ -298,7 +334,14 @@ export function createStandardViews(): number {
     if (existing.has(name)) continue;
     try {
       const def = createView("elevation", name, "ARC");
-      if (def?.elevation) def.elevation.direction = dir;
+      // Direction AND its viewer-side origin, persisted through
+      // updateView (mutating the returned def alone never marked the
+      // project dirty).
+      if (def?.elevation) {
+        updateView(def.id, {
+          elevation: { ...def.elevation, direction: dir, origin: defaultElevationOrigin(dir) },
+        });
+      }
       n++;
     } catch (e) {
       console.warn("[elev]", e);
@@ -498,7 +541,10 @@ function spaceElementsEvenlyImpl(ids?: string[]): number {
  */
 export function createMatchline(): MatchlineRecord | null {
   const els = (ctx.features as Any)?.authoring?.getElements?.() ?? [];
-  const viewId = (ctx.features as Any)?.planView?.currentViewId?.() ?? null;
+  // Matchlines are annotation: bind to the annotation source (the
+  // primary's set when a dependent view is open in the workspace).
+  const pv = (ctx.features as Any)?.planView;
+  const viewId = pv?.annotationViewId?.() ?? pv?.currentViewId?.() ?? null;
   const rec = matchlineAcrossModel(els, viewId);
   if (!rec) { notify("warn", "Matchline: nothing in the model to span"); return null; }
   notifyAnnotationChange();
@@ -515,6 +561,7 @@ export function setupCriticalWorkflowPack(): void {
     buildWallSchedule,
     createSheetPack,
     createKeynoteLegend,
+    createColorFillLegend,
     createStandardViews,
     materialTakeoff,
     columnsOnGrid,
@@ -534,6 +581,9 @@ export function setupCriticalWorkflowPack(): void {
     ["rg-wall-sch", "Schedule: walls", "Documentation", () => void buildWallSchedule()],
     ["rg-sheet-pack", "Sheets: create standard pack", "Documentation", () => void createSheetPack()],
     ["rg-keynote-legend", "Sheets: keynote legend", "Documentation", () => void createKeynoteLegend()],
+    ["rg-color-legend", "Sheets: color fill legend", "Documentation", () => {
+      if (!createColorFillLegend()) notify("warn", "Open a sheet first - the legend lists the colour scheme on that sheet");
+    }],
     ["rg-views-pack", "Views: plans + elevations", "Documentation", () => void createStandardViews()],
     ["rg-takeoff", "Material takeoff", "Documentation", () => void materialTakeoff()],
     ["rg-cols-grid", "Columns on grid intersections", "Structure", () => void columnsOnGrid()],

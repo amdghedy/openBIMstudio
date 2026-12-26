@@ -3,17 +3,20 @@
  * Batch 0c — panels honesty: no command may claim success and do nothing.
  *
  * Pins, per surface:
- *  1. Detail / drafting / legend / stored-3d views have no generator and
- *     render empty everywhere, so no creation menu/dropdown offers them;
- *     existing saved views of those kinds still list (and open empty).
- *  2. Project Browser Duplicate of a stored view is labelled
- *     "Duplicate view (no annotations)" — the copy drops view-bound
- *     annotations.
+ *  1. Batch 3 Wave 1 flipped this: drafting / legend views have
+ *     generators and authoring, so creation menus offer them; detail
+ *     is callout-created only and stored-3d still has no 2D generator,
+ *     so neither is offered bare. Existing saved views of every kind
+ *     still list and open.
+ *  2. Project Browser Duplicate of a stored view: since Batch 2 Wave 3
+ *     the menu offers all three flavours (plain / with detailing /
+ *     dependent) and the plain-duplicate toast still says annotations
+ *     were not copied.
  *  3. VG Detail Level is disabled (no renderer reads it); category
- *     Transparent is labelled 3D-only, and the resolver carries it.
+ *     Transparent was labelled 3D-only until Batch 4 Wave 1 made 2D render it.
  *  4. Batch Plot seeds identity from the current project, invents none in
  *     fallbacks, plots schedule viewports, and refuses an empty plot.
- *  5. Project template notes admit the choice is a label only.
+ *  5. Project template notes admit what each choice seeds (Batch 8 Wave 4).
  *  6. Schedules panel wires export/import to the store, honestly.
  *  7. View Tools Manager can apply/remove a scope box on plan views.
  *  8. Titleblock dialog says the edit applies to all sheets sharing it.
@@ -74,19 +77,22 @@ const node = (kind, id, label, meta) => ({ id, kind, label, icon: "·", ...(meta
 const ids = (items) => (items ?? []).map((i) => i.id);
 
 /* ── 1. Empty view kinds are not creatable ────────────────────────────── */
-t("creation menus offer no New View for detail / drafting / legend / stored-3d groups", () => {
+t("creation menus offer drafting / legend / 3d-from-camera, never bare detail (Batch 1b)", () => {
   for (const [id, label] of [
-    ["views-detail", "Detail Views"],
     ["views-drafting", "Drafting Views"],
     ["views-legend", "Legends"],
+    // Batch 1b: a 3D view is created from the current camera and
+    // carries it in the project document, so creation is real.
     ["views-3d", "3D Views"],
   ]) {
     const items = menuItemsForNode(node("view-group", id, label));
-    assert.ok(!ids(items).includes("new-view"), `${label} must not offer creation`);
+    assert.ok(ids(items).includes("new-view"), `${label} must offer creation now`);
   }
+  const detailItems = menuItemsForNode(node("view-group", "views-detail", "Detail Views"));
+  assert.ok(!ids(detailItems).includes("new-view"), "Detail Views must not offer bare creation");
   assert.deepStrictEqual(
     [...tree.NON_CREATABLE_VIEW_KINDS].sort(),
-    ["3d", "detail", "drafting", "legend"],
+    ["detail"],
   );
 });
 
@@ -101,7 +107,7 @@ t("creatable kinds still offer New View (plan / rcp / section / elevation)", () 
   }
 });
 
-t("existing saved views of empty kinds still list in the tree (open-empty, not vanished)", () => {
+t("existing saved views of every kind still list in the tree (not vanished)", () => {
   const built = tree.buildProjectBrowserTree({
     links: [], savedViews: [], sheets: [], materials: [], families: [],
     groups: [], phases: [],
@@ -120,25 +126,29 @@ t("existing saved views of empty kinds still list in the tree (open-empty, not v
   assert.deepStrictEqual(detail.children.map((n) => n.label), ["Old Detail"]);
 });
 
-t("Views panel dropdown creates only kinds with a generator", () => {
+t("Views panel dropdown creates generator kinds plus 3d-from-camera (Batch 1b)", () => {
   const src = read("src/features/views-panel.ts");
   const m = src.match(/const kinds: ViewKind\[\] = \[([^\]]+)\]/);
   assert.ok(m, "kinds array not found");
-  assert.strictEqual(m[1].replace(/\s+/g, ""), '"plan","rcp","section","elevation"');
-  // The empty-state renderer for existing views stays.
-  assert.ok(/else scene = emptyScene\(\);/.test(src), "empty-state render must remain");
+  assert.strictEqual(m[1].replace(/\s+/g, ""), '"plan","rcp","section","elevation","3d","drafting","legend"');
+  // Rendering goes through the one shared dispatch (Batch 3).
+  assert.ok(/generateSceneForView\(view\)/.test(src), "shared dispatch must render the view");
 });
 
-t("Project Browser create action itself refuses empty kinds (defence in depth)", () => {
+t("Project Browser create action itself refuses bare detail; 3d captures the camera (defence in depth)", () => {
   const src = read("src/features/project-browser.ts");
   assert.ok(/NON_CREATABLE_VIEW_KINDS\.includes\(kind\)/.test(src));
-  assert.ok(/would open blank/.test(src), "refusal must explain why");
+  assert.ok(/Callout tool on a plan view/.test(src), "refusal must explain why");
+  assert.ok(/kind === "3d"[\s\S]{0,400}saveCurrentView\(name\)/.test(src),
+    "3D creation must capture the current camera, not create a bare view");
 });
 
 /* ── 2. Duplicate label ───────────────────────────────────────────────── */
-t("stored-view Duplicate is labelled '(no annotations)'; other leaves stay plain", () => {
+t("stored-view Duplicate flavours are labelled for what they copy; other leaves stay plain", () => {
   const viewItems = menuItemsForNode(node("view-def", "viewdef-p1", "Level 0 Plan", { viewId: "p1" }));
-  assert.strictEqual(viewItems.find((i) => i.id === "duplicate").label, "Duplicate view (no annotations)");
+  assert.strictEqual(viewItems.find((i) => i.id === "duplicate").label, "Duplicate view");
+  assert.strictEqual(viewItems.find((i) => i.id === "duplicate-detailing").label, "Duplicate with Detailing");
+  assert.strictEqual(viewItems.find((i) => i.id === "duplicate-dependent").label, "Duplicate as Dependent View");
   const sheetItems = menuItemsForNode(node("sheet", "sheet-s1", "A-101", { sheetId: "s1" }));
   assert.strictEqual(sheetItems.find((i) => i.id === "duplicate").label, "Duplicate");
   const src = read("src/features/project-browser.ts");
@@ -158,12 +168,13 @@ t("VG Detail Level is enabled (Batch 1 made it real); Model Display is disabled 
   assert.ok(/Model display is not applied by any renderer yet/.test(src));
 });
 
-t("category Transparent is labelled 3D-only in the VG dialog", () => {
+t("category Transparent is real in 2D and labelled with its opacity (Batch 4 Wave 1)", () => {
   const src = read("src/modules/view-templates/vg-dialog.ts");
-  assert.ok(src.includes('title="3D only — 2D transparency not yet rendered"'));
+  assert.ok(!src.includes("3D only"), "the 3D-only label is gone — 2D renders it now");
+  assert.ok(src.includes("Draws at 35% opacity in 2D views (stroke and fill)"));
 });
 
-t("VG resolver carries category transparency (3D filter consumes it; 2D does not yet)", () => {
+t("VG resolver carries category transparency (2D generators and 3D filter consume it)", () => {
   const state = {
     categoryOverrides: { Walls: { visible: true, halftone: false, transparent: true } },
     filters: [], showAnnotations: true, showModel: true,
@@ -199,9 +210,12 @@ t("batch plot panel seeds identity from the current project", () => {
 });
 
 t("batch plotter dispatches schedule viewports to the schedule generator", () => {
+  // Batch 3 Wave 1: through the shared dispatch, whose schedule case
+  // is the schedule generator.
   const plotter = read("src/modules/export/batch-plotter.ts");
-  assert.ok(/import \{ generateScheduleScene \}/.test(plotter));
-  assert.ok(/v\.kind === "schedule"\) scene = await generateScheduleScene\(v\)/.test(plotter));
+  assert.ok(/generateSceneForView\(v\)/.test(plotter));
+  const idx = read("src/modules/views/generators/index.ts");
+  assert.ok(/case "schedule":\s*\n\s*return generateScheduleScene\(view\)/.test(idx));
 });
 
 t("empty batch plot is blocked honestly in panel and plotter", () => {
@@ -214,13 +228,21 @@ t("empty batch plot is blocked honestly in panel and plotter", () => {
 });
 
 /* ── 5. Project template notes ────────────────────────────────────────── */
-t("project template notes admit the choice is a label only", () => {
+t("project template notes admit what each choice really seeds", () => {
+  // Batch 8 Wave 4: Documentation now seeds the built-in starter and
+  // Blank honestly starts empty; the remaining focus labels still
+  // admit they are label only.
   const src = read("src/shell/home-screen.ts");
   const block = src.match(/const TEMPLATE_LABELS[\s\S]*?\n\};/);
   assert.ok(block, "TEMPLATE_LABELS not found");
   const notes = [...block[0].matchAll(/note: "([^"]+)"/g)].map((m) => m[1]);
   assert.strictEqual(notes.length, 5);
-  for (const note of notes) assert.ok(/^Label only/.test(note), `note must be honest: ${note}`);
+  assert.ok(/^Starts empty/.test(notes[0]), `blank note must be honest: ${notes[0]}`);
+  for (const note of [notes[1], notes[2], notes[4]]) {
+    assert.ok(/^Label only/.test(note), `note must be honest: ${note}`);
+  }
+  assert.ok(/^Seeds levels/.test(notes[3]) && /No model geometry/.test(notes[3]),
+    `documentation note must name its seed: ${notes[3]}`);
   assert.ok(!src.includes("Views, sheets, schedules and production"));
 });
 
@@ -259,7 +281,7 @@ t("view-tools-manager calls applyToView / removeFromView from a plan-view picker
 /* ── 8. Titleblock label ──────────────────────────────────────────────── */
 t("titleblock dialog says the edit applies to all sheets sharing it", () => {
   const src = read("src/features/sheets-2d-panel.ts");
-  assert.ok(/shared titleblock — applies to all sheets using it/.test(src));
+  assert.ok(/applies to all sheets using it/.test(src)); // Wave 1 wording: type name + sheet count
 });
 
 console.log(`\nbatch0c-panels-honesty: ${pass} passed, ${fail} failed`);

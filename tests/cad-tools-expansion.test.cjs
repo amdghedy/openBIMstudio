@@ -49,7 +49,11 @@ t("command table rows + aliases", () => {
     ['{ name: "CAL", aliases: ["QUICKCALC", "QC"]', "CAL"],
   ];
   for (const [marker] of rows) assert.ok(viewer.includes(marker), `cad-viewer.ts drift: missing command row "${marker}"`);
-  assert.ok(viewer.includes('aliases: ["ML", "LAYMCH"]'), "MATCHLAYER should carry the LAYMCH alias");
+  // ML used to sit on MATCHLAYER as well, but the dispatcher's MLINE branch comes
+  // first in the chain, so ML never reached MATCHLAYER. ML is MLINE in AutoCAD, so
+  // it now belongs to MLINE and MATCHLAYER keeps LAYMCH (see cad-command-catalog).
+  assert.ok(viewer.includes('aliases: ["LAYMCH"]'), "MATCHLAYER should carry the LAYMCH alias");
+  assert.ok(viewer.includes('{ name: "MLINE", aliases: ["ML"]'), "MLINE should carry ML");
 });
 
 // ── 2. Tools wired through the pick state machine ──
