@@ -6652,15 +6652,13 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       logCmd("Command: UNDO");
       return;
     }
-    const act = undoStack.pop();
-    if (!act) {
-      logCmd("Nothing to undo.");
-      return;
-    }
-    // A session act cannot survive closeBlockEdit's truncation; if one is
-    // ever found here, drop it and try the next instead of applying it to
-    // the drawing.
-    if (act.inBlockEdit) { undo(); return; }
+  /**
+   * Apply one undo action to the drawing. Returns false when the step could not
+   * be applied cleanly - the caller then leaves the action on the undo stack,
+   * exactly as it did before. The stacks stay with the caller so a shared
+   * history can drive this without owning them.
+   */
+  function applyUndoAction(act: UndoAction): boolean {
     const space = act.space ?? -1;
     const owned = space < 0 ? modelEnts : doc?.layouts?.[space]?.entities;
     // A layout the action belongs to can only disappear with the document;
@@ -6692,9 +6690,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       if (list !== ents) refreshOffscreenSpace(space, beforeList);
       if (list === ents) ents = beforeList;
       restoreBlocks(beforeBlocks);
-      pushUndoAct(act);
       reportUndoRedoFailure("UNDO", e instanceof Error ? e.message : String(e));
-      return;
+      return false;
     }
     if (space < 0) {
       modelEnts = next;
@@ -6706,6 +6703,19 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     // space's cached index now, or picks go stale after the switch back.
     if (list !== ents) refreshOffscreenSpace(space, next);
     if (list === ents) ents = next;
+    return true;
+  }
+
+    const act = undoStack.pop();
+    if (!act) {
+      logCmd("Nothing to undo.");
+      return;
+    }
+    // A session act cannot survive closeBlockEdit's truncation; if one is
+    // ever found here, drop it and try the next instead of applying it to
+    // the drawing.
+    if (act.inBlockEdit) { undo(); return; }
+    if (!applyUndoAction(act)) { pushUndoAct(act); return; }
     redoStack.push(act);
     rebuildIndex();
     // Selection holds indices into the old entity list; after a replace they may point past the end.
@@ -6753,13 +6763,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       logCmd("Command: REDO");
       return;
     }
-    const act = redoStack.pop();
-    if (!act) {
-      logCmd("Nothing to redo.");
-      return;
-    }
-    // See undo(): a session act cannot survive its session.
-    if (act.inBlockEdit) { redo(); return; }
+  /**
+   * Apply one redo action to the drawing; the mirror of applyUndoAction.
+   * Returns false when the step could not be applied cleanly.
+   */
+  function applyRedoAction(act: UndoAction): boolean {
     const space = act.space ?? -1;
     const owned = space < 0 ? modelEnts : doc?.layouts?.[space]?.entities;
     const list = owned ?? ents;
@@ -6789,9 +6797,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       if (list !== ents) refreshOffscreenSpace(space, beforeList);
       if (list === ents) ents = beforeList;
       restoreBlocks(beforeBlocks);
-      redoStack.push(act);
       reportUndoRedoFailure("REDO", e instanceof Error ? e.message : String(e));
-      return;
+      return false;
     }
     if (space < 0) {
       modelEnts = next;
@@ -6803,6 +6810,17 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     // space's cached index now, or picks go stale after the switch back.
     if (list !== ents) refreshOffscreenSpace(space, next);
     if (list === ents) ents = next;
+    return true;
+  }
+
+    const act = redoStack.pop();
+    if (!act) {
+      logCmd("Nothing to redo.");
+      return;
+    }
+    // See undo(): a session act cannot survive its session.
+    if (act.inBlockEdit) { redo(); return; }
+    if (!applyRedoAction(act)) { redoStack.push(act); return; }
     pushUndoAct(act);
     markDirty();
     rebuildIndex();
