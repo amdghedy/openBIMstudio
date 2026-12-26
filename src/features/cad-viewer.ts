@@ -17506,7 +17506,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       if (["ALL", "TYPE", "LAYER", "COLOR", "LINETYPE", "LINEWEIGHT", "TEXT"].includes(what) && (what === "ALL" || !!val)) {
         const unlocked = LayerLock.filterUnlockedIndices(ents, doc?.layers, ids);
         setSel(ids);
-        logCmd(selectionSummary(`QSELECT ${what}${val ? " " + val : ""}`, unlocked.length, ids.length - unlocked.length));
+        logCmd(selectionSummary(`QSELECT ${what}${val ? " " + val : ""}`, Compound.objectCount(ents, unlocked), Compound.objectCount(ents, ids) - Compound.objectCount(ents, unlocked)));
       } else logCmd("QSELECT: use ALL · TYPE <entity> · LAYER <name> · COLOR <ACI|#RRGGBB|BYLAYER> · LINETYPE <name|BYLAYER> · LINEWEIGHT <mm|BYLAYER> · TEXT <contains>.");
       return;
     }
@@ -17570,7 +17570,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const ids = ents.map((e, i) => ({ e, i })).filter(({ e }) => visible(e) && src.some((candidate) => matches(e, candidate))).map(({ i }) => i);
       const unlocked = LayerLock.filterUnlockedIndices(ents, doc?.layers, ids);
       setSel(ids);
-      logCmd(selectionSummary(`SELECTSIMILAR${mode ? " " + mode : ""}`, unlocked.length, ids.length - unlocked.length));
+      logCmd(selectionSummary(`SELECTSIMILAR${mode ? " " + mode : ""}`, Compound.objectCount(ents, unlocked), Compound.objectCount(ents, ids) - Compound.objectCount(ents, unlocked)));
       return;
     }
     /* ── LibreDWG utility belt on the command line (same paths as the ribbon groups) ── */
