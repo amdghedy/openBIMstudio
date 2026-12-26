@@ -11032,7 +11032,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     }
     const m = M.entityMetrics(e),
       rows: string[] = [
-        row("Type", e.type),
+        row("Type", Compound.objectTypeOf(e)),
         // A16: the Layer row is a control, not read-only text — picking
         // another layer moves the object there (undoable, via commitModify).
         `<tr><td>Layer</td><td><select data-props-layer title="Move object to layer" style="max-width:180px">${allLayers()

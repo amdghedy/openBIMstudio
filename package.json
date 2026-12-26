@@ -384,6 +384,7 @@
     "test:acad-mleader-flattened-note": "node tests/acad-mleader-flattened-note.test.cjs",
     "test:dwg-mleader-face": "node tests/dwg-mleader-face.test.cjs",
     "test:mleader-selectable-object": "node tests/mleader-selectable-object.test.cjs",
+    "test:hatch-object-type": "node tests/hatch-object-type.test.cjs",
     "test:qselect-all-type": "node tests/qselect-all-type.test.cjs",
     "test:mtext-wrap-measured": "node tests/mtext-wrap-measured.test.cjs",
     "test:acad-engine-memory-release": "node tests/acad-engine-memory-release.test.cjs",
