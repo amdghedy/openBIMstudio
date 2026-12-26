@@ -205,21 +205,57 @@ function linetypeTable(defs: Record<string, number[]>): string {
 
 /** Text styles needed by the TEXT entities; returns the STYLE table and a per-entity style name lookup. */
 function styleTable(entities: DxfEntity[]): { table: string; nameFor: (e: Extract<DxfEntity, { type: "TEXT" }>) => string } {
-  const byKey = new Map<string, { name: string; font?: string; bold: boolean; italic: boolean }>();
+  // A text style is two things: the name the drawing gives it and the font that
+  // draws it. Keying only by the resolved font lost the names — a drawing whose
+  // styles name a face but carry no resolvable font file (the common case: a
+  // real sheet's Arial / Arial_1 / Calibri_1 / TechnicBold) came back from a
+  // save with every one of those entities pointing at Standard, so the text
+  // changed face. Register the name first, then the font for entities that have
+  // no name of their own.
+  const sanitize = (raw: string): string => raw.replace(/[^A-Za-z0-9_$-]/g, "_") || "Style";
+  const keyOf = (e: Extract<DxfEntity, { type: "TEXT" }>): string => `${(e.font ?? "").toLowerCase()}|${e.bold ? 1 : 0}|${e.italic ? 1 : 0}`;
   const used = new Set<string>(["STANDARD"]);
-  const keyOf = (e: Extract<DxfEntity, { type: "TEXT" }>) => `${(e.font ?? "").toLowerCase()}|${e.bold ? 1 : 0}|${e.italic ? 1 : 0}`;
+  const unique = (base: string): string => {
+    let name = base;
+    let n = 1;
+    while (used.has(name.toUpperCase())) name = `${base}_${++n}`;
+    used.add(name.toUpperCase());
+    return name;
+  };
+  type Rec = { name: string; font?: string; bold: boolean; italic: boolean };
+  const byName = new Map<string, Rec>(); // key: the drawing's own style name, upper-cased
+  const byFont = new Map<string, Rec>(); // key: font|bold|italic
+  const named = (e: Extract<DxfEntity, { type: "TEXT" }>): string => (e.style ?? "").trim();
+  for (const e of entities) {
+    if (e.type !== "TEXT") continue;
+    const own = named(e);
+    if (!own || own.toUpperCase() === "STANDARD") continue;
+    const k = own.toUpperCase();
+    const rec = byName.get(k);
+    if (rec) {
+      // The same style name on several entities: take the first font it names,
+      // so a style whose font is only resolved on some entities keeps it.
+      if (!rec.font && e.font) rec.font = e.font;
+      continue;
+    }
+    byName.set(k, { name: unique(sanitize(own)), font: e.font, bold: !!e.bold, italic: !!e.italic });
+  }
   for (const e of entities) {
     if (e.type !== "TEXT") continue;
     const k = keyOf(e);
-    if (byKey.has(k)) continue;
-    if (!e.font && !e.bold && !e.italic) continue; // plain: use Standard
-    let name = (e.style || (e.font ?? "Style").replace(/\.(shx|ttf|otf|ttc)$/i, "")).replace(/[^A-Za-z0-9_$-]/g, "_") || "Style";
-    let n = 1; const base = name;
-    while (used.has(name.toUpperCase())) name = `${base}_${++n}`;
-    used.add(name.toUpperCase());
-    byKey.set(k, { name, font: e.font, bold: !!e.bold, italic: !!e.italic });
+    if (byFont.has(k)) continue;
+    if (!e.font && !e.bold && !e.italic) continue; // plain: Standard
+    const own = named(e);
+    const base = sanitize(own || (e.font ?? "Style").replace(/\.(shx|ttf|otf|ttc)$/i, ""));
+    byFont.set(k, { name: unique(base), font: e.font, bold: !!e.bold, italic: !!e.italic });
   }
-  const recs = [{ name: "Standard", font: undefined as string | undefined, bold: false, italic: false }, ...byKey.values()];
+  const recs: Rec[] = [{ name: "Standard", font: undefined, bold: false, italic: false }];
+  const seen = new Set<string>(["STANDARD"]);
+  for (const r of [...byName.values(), ...byFont.values()]) {
+    if (seen.has(r.name.toUpperCase())) continue;
+    seen.add(r.name.toUpperCase());
+    recs.push(r);
+  }
   let s = "";
   s += pair(0, "TABLE");
   s += pair(2, "STYLE");
@@ -254,7 +290,16 @@ function styleTable(entities: DxfEntity[]): { table: string; nameFor: (e: Extrac
     }
   }
   s += pair(0, "ENDTAB");
-  return { table: s, nameFor: (e) => (!e.font && !e.bold && !e.italic ? e.style && e.style.toUpperCase() !== "STANDARD" && used.has(e.style.toUpperCase()) ? e.style : "Standard" : byKey.get(keyOf(e))!.name) };
+  const nameFor = (e: Extract<DxfEntity, { type: "TEXT" }>): string => {
+    const own = named(e);
+    if (own && own.toUpperCase() !== "STANDARD") {
+      const rec = byName.get(own.toUpperCase());
+      if (rec) return rec.name;
+    }
+    const f = byFont.get(keyOf(e));
+    return f ? f.name : "Standard";
+  };
+  return { table: s, nameFor };
 }
 
 /** Common entity attributes: layer, ACI colour, linetype, lineweight, true colour, lt-scale, transparency. */
