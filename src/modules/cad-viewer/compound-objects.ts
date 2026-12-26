@@ -16,11 +16,22 @@
  *
  * The tag is in-memory only: nothing here is written back to DXF or DWG, so a
  * save still carries the flattened geometry exactly as it does today.
+ *
+ * A HATCH (and a WIPEOUT mask) is modelled the same way: the boundary is an
+ * LWPOLYLINE carrying a `hatch` payload. The drawing keeps drawing it from the
+ * payload, but the object a user sees, selects and filters on is a HATCH, the
+ * name native CAD gives it, not the polyline it is stored as.
  */
 import type { DxfEntity } from "../drawings/dxf-types";
 
 /** Object type shown for every piece of a multileader (AutoCAD's own name). */
 export const COMPOUND_MULTILEADER = "MULTILEADER";
+
+/** Object type shown for a hatch boundary (AutoCAD's own name). */
+export const COMPOUND_HATCH = "HATCH";
+
+/** Object type shown for a wipeout mask (AutoCAD's own name). */
+export const COMPOUND_WIPEOUT = "WIPEOUT";
 
 /** The compound id an entity belongs to, or null when it stands alone. */
 export function compoundId(e: DxfEntity | null | undefined): string | null {
@@ -28,9 +39,17 @@ export function compoundId(e: DxfEntity | null | undefined): string | null {
   return typeof id === "string" && id ? id : null;
 }
 
-/** The object type a user sees and QSELECT matches: MULTILEADER for its pieces. */
+/**
+ * The object type a user sees and QSELECT matches: MULTILEADER for a callout's
+ * pieces, HATCH for a hatch boundary, WIPEOUT for a mask, otherwise the
+ * entity's own type. The renderer, the DXF/DWG writers and the geometry
+ * transforms keep reading `e.type` and the `hatch` payload, so naming the
+ * object here changes what is reported, never what is drawn or saved.
+ */
 export function objectTypeOf(e: DxfEntity): string {
-  return compoundId(e) ? COMPOUND_MULTILEADER : e.type;
+  if (compoundId(e)) return COMPOUND_MULTILEADER;
+  if (e.type === "LWPOLYLINE" && e.hatch) return e.hatch.wipeout ? COMPOUND_WIPEOUT : COMPOUND_HATCH;
+  return e.type;
 }
 
 /**
@@ -76,7 +95,7 @@ export function units(entities: DxfEntity[], ids: Iterable<number>): CompoundUni
     const key = id ? `m:${id}` : `e:${i}`;
     let unit = byKey.get(key);
     if (!unit) {
-      unit = { type: id ? COMPOUND_MULTILEADER : e.type, indices: [] };
+      unit = { type: objectTypeOf(e), indices: [] };
       byKey.set(key, unit);
       order.push(unit);
     }
@@ -100,7 +119,7 @@ export function countByObjectType(entities: DxfEntity[]): Array<[string, number]
       if (seen.has(id)) continue;
       seen.add(id);
     }
-    const type = id ? COMPOUND_MULTILEADER : e.type;
+    const type = objectTypeOf(e);
     counts.set(type, (counts.get(type) ?? 0) + 1);
   }
   return [...counts.entries()].sort((a, b) => b[1] - a[1]);

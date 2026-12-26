@@ -25,6 +25,7 @@
  */
 
 import type { DxfEntity } from "../drawings/dxf-types";
+import { objectTypeOf } from "./compound-objects";
 import * as M from "./viewer-math";
 
 /* ── property model ─────────────────────────────────────────────────── */
@@ -74,6 +75,10 @@ const TYPE_PROPERTIES: Record<string, PropertyDef[]> = {
     { id: "length", label: "Length", kind: "number", placeholder: "e.g. 100" },
     { id: "area", label: "Area", kind: "number", placeholder: "e.g. 10000" },
     { id: "width", label: "Polyline Width", kind: "number", placeholder: "e.g. 2" },
+  ],
+  HATCH: [
+    { id: "area", label: "Area", kind: "number", placeholder: "e.g. 10000" },
+    { id: "length", label: "Boundary Length", kind: "number", placeholder: "e.g. 400" },
   ],
   TEXT: [
     { id: "height", label: "Text Height", kind: "number", placeholder: "e.g. 10" },
@@ -220,7 +225,8 @@ function numericValue(e: DxfEntity, property: string): number | null {
 function stringValue(e: DxfEntity, property: string): string | null {
   switch (property) {
     case "type":
-      return e.type;
+      // A hatch reports HATCH, a callout MULTILEADER: the object the user picks.
+      return objectTypeOf(e);
     case "layer":
       return e.layer;
     case "linetype":
