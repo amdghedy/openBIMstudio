@@ -387,6 +387,7 @@
     "test:hatch-object-type": "node tests/hatch-object-type.test.cjs",
     "test:object-count-consistency": "node tests/object-count-consistency.test.cjs",
     "test:pick-menu-object-type": "node tests/pick-menu-object-type.test.cjs",
+    "test:takeoff-object-types": "node tests/takeoff-object-types.test.cjs",
     "test:qselect-all-type": "node tests/qselect-all-type.test.cjs",
     "test:mtext-wrap-measured": "node tests/mtext-wrap-measured.test.cjs",
     "test:acad-engine-memory-release": "node tests/acad-engine-memory-release.test.cjs",
