@@ -19642,14 +19642,14 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const met = M.entityMetrics(e);
       if (met.length != null) totalLen += met.length;
       rows.push(
-        `<tr><td>${i}</td><td>${escapeHtml(e.type)}</td><td>${escapeHtml(e.layer)}</td><td style="text-align:end">${
+        `<tr><td>${i}</td><td>${escapeHtml(Compound.objectTypeOf(e))}</td><td>${escapeHtml(e.layer)}</td><td style="text-align:end">${
           met.length != null ? escapeHtml(fmt(met.length)) : "—"
         }</td></tr>`,
       );
     }
     const panel = openOverlay(`
       <b style="font-size:14px;color:#38bdf8">drawing workspace Database Entity List (LIST)</b><br>
-      <span style="color:#9aa4b2">${sel.size} objects selected · Total length: ${escapeHtml(fmt(totalLen))}</span>
+      <span style="color:#9aa4b2">${(() => { const n = Compound.selectionObjectCount(ents, sel); return `${n.objects} object${n.objects === 1 ? "" : "s"} selected${n.entities !== n.objects ? ` (${n.entities} entities)` : ""} · Total length: ${escapeHtml(fmt(totalLen))}`; })()}</span>
       <table style="width:100%;margin-top:10px;font-size:12px">
         <thead><tr style="color:#9aa4b2;text-align:start"><th>#</th><th>Type</th><th>Layer</th><th style="text-align:end">Length</th></tr></thead>
         <tbody>${rows.join("")}</tbody>

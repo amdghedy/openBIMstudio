@@ -163,6 +163,20 @@ export function takeoffRows(
   return [...rows.values()].sort((a, b) => a.type.localeCompare(b.type) || a.layer.localeCompare(b.layer));
 }
 
+/**
+ * How many objects and how many entities a selection holds. A callout is one
+ * object however many pieces it is drawn from, so a report that counts entities
+ * says "3 objects" for one callout (LIST did). Keep both numbers: the object
+ * count is what the user sees, the entity count is what the file holds.
+ */
+export function selectionObjectCount(
+  entities: DxfEntity[],
+  ids: Iterable<number>,
+): { objects: number; entities: number } {
+  const list = [...ids];
+  return { objects: objectCount(entities, list), entities: list.filter((i) => entities[i]).length };
+}
+
 /** How many objects the whole drawing holds, counting each callout once. */
 export function drawingObjectCount(entities: DxfEntity[]): number {
   let n = 0;
