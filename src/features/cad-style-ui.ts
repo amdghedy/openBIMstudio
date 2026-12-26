@@ -568,7 +568,7 @@ export function openTextStyleManager(api: CadStyleApi): void {
         const isCustom = custom.some((c) => c.name.toLowerCase() === st.name.toLowerCase());
         const r = el("div", "display:grid;grid-template-columns:150px 1fr auto;gap:10px;align-items:center;padding:5px 4px;border-bottom:1px solid #1f2633");
         const nm = el("div", "");
-        nm.append(el("b", "", st.name + (getCurrent().textStyle.name === st.name ? "  (current)" : "")), el("div", "color:#9aa4b2;font-size:10px", `${findFont(st.font)?.label ?? st.font}, h=${st.height}${st.widthFactor ? `, w=${st.widthFactor}` : ""}${st.oblique ? `, ${st.oblique}°` : ""}`), el("div", "color:#6f7a8a;font-size:10px", FontCat.substitutionLabel(st.font) ?? `${st.font} (no shipped face - browser default)`));
+        nm.append(el("b", "", st.name + (getCurrent().textStyle.name === st.name ? "  (current)" : "")), el("div", "color:#9aa4b2;font-size:10px", `${findFont(st.font)?.label ?? st.font}, h=${st.height}${st.widthFactor ? `, w=${st.widthFactor}` : ""}${st.oblique ? `, ${st.oblique}°` : ""}`), el("div", "color:#6f7a8a;font-size:10px", FontCat.substitutionLabel(st.font) ?? (findFont(st.font)?.kind === "stroke" ? `${st.font} (stroke face - drawn as lines)` : `${st.font} (no shipped face - browser default)`)));
         const sample = el("div", `font:${FontCat.previewFontCss(st.font, 18, st.bold, st.italic)};color:#e8eaf0;white-space:nowrap;overflow:hidden;transform:${st.widthFactor ? `scaleX(${st.widthFactor})` : "none"};transform-origin:left;${st.oblique ? `font-style:italic;` : ""}`, "AaBbCc 0123456789  Plan 1:50");
         const acts = el("div", "display:flex;gap:4px");
         const cur = el("button", BTN, "Set current"); cur.onclick = () => { setCurrentTextStyle(st); api.log(`Current text style: ${st.name}`); render(); };
@@ -601,7 +601,7 @@ export function openTextStyleManager(api: CadStyleApi): void {
       const rest = customTextStyles().filter((c) => c.name.toLowerCase() !== n.name.toLowerCase());
       writeJson(STYLE_KEY, [...rest, n]); render();
     });
-    const note = el("div", "color:#7c8696;font-size:11px;margin-bottom:8px", "Fonts are system fonts; SHX stroke fonts are drawn with a similar-looking font on screen and keep their names in saved DXF files.");
+    const note = el("div", "color:#7c8696;font-size:11px;margin-bottom:8px", "Faces ship with the viewer and are picked by metric compatibility, so a drawing keeps its line lengths and spacing. Stroke (SHX) faces are drawn as lines and keep their names in saved DXF files.");
 
     // ── "From this file" — the STYLE and DIMSTYLE tables exactly as read from the drawing ──
     const fileStyles = Object.entries(api.doc()?.textStyles ?? {});
