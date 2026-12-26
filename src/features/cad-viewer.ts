@@ -7028,8 +7028,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       button.type = "button";
       button.setAttribute("role", "option");
       button.style.cssText = "display:block;width:100%;text-align:start;border:0;border-radius:5px;padding:7px 8px;margin:2px 0;background:#1f2937;color:#f8fafc;cursor:pointer;font:inherit";
-      const detail = entity.type === "TEXT" ? " · " + String(entity.value ?? "").slice(0, 28) : "";
-      button.textContent = (position + 1) + ".  " + entity.type + " · Layer " + entity.layer + detail;
+      button.textContent = (position + 1) + ".  " + Compound.candidateLabel(entity);
       button.addEventListener("mouseenter", () => { button.style.background = "#334155"; });
       button.addEventListener("mouseleave", () => { button.style.background = "#1f2937"; });
       button.addEventListener("click", () => chooseSelectionCandidate(candidate.index, add));
