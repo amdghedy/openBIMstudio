@@ -144,16 +144,16 @@
       "maturity": "limited",
       "capability": "One undo stack for the whole application, with a transaction boundary around each command.",
       "exists": "features/history.ts holds the single HistoryManager: bounded depth 100, coalescing for rapid same-label edits, nested transactions that fold into one undoable command, savepoints and rollback when a nested scope throws. TransactionService's canonical mode records into that same stack, so Ctrl+Z, the ribbon undo buttons and property changes share one history, and a document transition clears it.",
-      "missing": "Coverage, not architecture: 46 sites push a command straight onto the stack and only 6 wrap their work in history.transaction, so a multi-step command can land as several separate undo steps instead of one.",
+      "missing": "Coverage, not architecture: 46 sites across 24 files push a command straight onto the stack and only 6 wrap their work in history.transaction. Only two functions push more than once today (onAuthoringChange in features/authoring.ts, 4 sites; next in features/frag-edit.ts, 2), so the places where one user action can land as several undo steps are few and named - but a command that pushes from several call sites in different modules is the same defect and is not visible in that count.",
       "risk": "Medium. A user who has to press undo four times for one command loses confidence in the model, and a partial command that throws is harder to unwind.",
-      "required_change": "Audit which commands push more than once, wrap each in history.transaction so one command is one undo step, and prove one undo press reverts the whole command on the user's drawing.",
+      "required_change": "Wrap the two multi-push functions in history.transaction so one action is one undo step, then go command by command through the 46 push sites and record which are single-step by construction; prove one undo press reverts a whole command on the user's drawing.",
       "depends_on": [],
       "source_files": [
         "src/modules/transaction/index.ts"
       ],
       "acceptance_test": "Per-command undo/redo tests plus a served undo/redo sequence on the user's drawing.",
       "evidence": [
-        "Stage A audit 2026-12-26, corrected the same day: 46 history.push sites, 6 history.transaction sites, 7 TransactionService construction sites in src"
+        "Stage A audit 2026-12-26, corrected the same day: 46 history.push sites in 24 files, 6 history.transaction sites, 7 TransactionService construction sites; only onAuthoringChange (4) and frag-edit next (2) push more than once in one function"
       ],
       "limitations": [
         "Counted by call site, not by command coverage.",
