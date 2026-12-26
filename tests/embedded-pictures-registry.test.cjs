@@ -82,8 +82,11 @@ t("each reason an embedded frame is not on screen is a different state", () => {
   assert.strictEqual(R.embeddedFrameState("sha256:one", "24da2", "wmf"), "drawn");
   // A budget skip is a fact about this parse, not about the file.
   assert.strictEqual(R.embeddedFrameState("sha256:one", "24da2", "wmf", ["24da2"]), "budget-skipped");
-  // A format this build cannot draw is not a missing file.
-  assert.strictEqual(R.embeddedFrameState("sha256:one", "beef", "emf"), "unsupported");
+  // A format this build cannot draw is not a missing file. EMF is drawable
+  // now, so a raster frame is the example, and an EMF frame with no held bytes
+  // is a missing source rather than an unsupported format.
+  assert.strictEqual(R.embeddedFrameState("sha256:one", "beef", "raster"), "unsupported");
+  assert.strictEqual(R.embeddedFrameState("sha256:one", "beef2", "emf"), "needs-source");
   // Bytes held but not decodable.
   R.registerEmbeddedPictures("sha256:two", new Map([["cafe", { kind: "wmf", bytes }]]));
   R.rememberUndecodable("sha256:two", "cafe");
