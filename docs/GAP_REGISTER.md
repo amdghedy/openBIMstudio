@@ -27,14 +27,14 @@ class, and a unit test of the machinery underneath is not proof that the user's 
 
 ## What is in it today
 
-78 rows: 66 from the product registry (13 areas: Platform, Modeling, Families, MEP,
+82 rows: 66 from the product registry (13 areas: Platform, Modeling, Families, MEP,
 Drawings, Documentation, Interoperability, Linking, Navigation, Collaboration,
-Analysis, Interface, 4D/5D scheduling) and 12 from the Stage A audit of 2026-12-26.
+Analysis, Interface, 4D/5D scheduling) and 16 from the Stage A audit of 2026-12-26.
 
 | Class | Rows |
 | --- | --- |
 | verified | 12 |
-| limited | 50 |
+| limited | 54 |
 | experimental | 15 |
 | planned | 1 |
 
@@ -77,22 +77,24 @@ Ordered by the brief's stage sequence (§20), foundations before features.
 | `parametric-families` | C | limited | regeneration not proven on a project | 53 files, 13,980 lines; registry family rows |
 | `performance-large-drawings` | L | limited | one measurement only | about 70 s open for a 16 MB DWG |
 | `security-audit` | K | planned | no consolidated audit | CodeQL green; no `docs/SECURITY_AUDIT.md` |
+| `ifc-authored-export` | H | limited | no application-level export of his model | IfcOpenShell gate in CI (`tests/ifc-authored-external-roundtrip.test.cjs`) |
+| `clash-detection` | H | limited | no run on a real federated model | `tests/clash-scenarios.test.cjs`; scenarios persist in the project document |
+| `collaboration-worksharing` | K | limited | permissions and conflict recovery unaudited | two-user spec green as a blocking CI job |
+| `bcf-exchange` | H | limited | write-only, no round trip | `src/modules/export/bcf21.ts` |
 
 ## Coverage — what has not been audited yet
 
 This register is honest about silence. The following brief areas have no audited row yet,
 which means neither a pass nor a fail, only that nobody has looked:
 
-- IFC/openBIM exchange end to end (identities, properties, relationships, IDS, BCF)
+- IFC import coverage, IDS and property-set completeness (the authored export has an external gate; the rest does not)
 - RVT and external BIM file workflows
-- Clash detection and coordination
-- Collaboration, worksharing, CDE and BCF workflows
 - APIs, extension points and automation
 - AI features and their guardrails
 - Documentation production: schedules, sheets, revisions, plotting
 - Structural analysis and loads
 
-Each of these becomes a row the same way the twelve above did: inspect the real module,
+Each of these becomes a row the same way the sixteen above did: inspect the real module,
 run the real workflow, record what happened.
 
 ## Regenerating

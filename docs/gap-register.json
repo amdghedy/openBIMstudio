@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2026-12-26T13:55:07.144Z",
-    "base": "f51d87c9",
+    "at": "2026-12-26T13:58:46.971Z",
+    "base": "878af76e",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -11,15 +11,15 @@
     "upgrade": "A row moves up only when the evidence it names exists. Code presence never raises a class."
   },
   "counts": {
-    "total": 78,
+    "total": 82,
     "by_maturity": {
       "planned": 1,
       "experimental": 15,
-      "limited": 50,
+      "limited": 54,
       "verified": 12
     },
     "from_registry": 66,
-    "from_stage_a_audit": 12
+    "from_stage_a_audit": 16
   },
   "features": [
     {
@@ -1398,6 +1398,32 @@
       "priority": 3
     },
     {
+      "origin": "docs/gap-register-additions.json",
+      "stage": "H",
+      "priority": 3,
+      "source_files": [
+        "src/modules/export/bcf21.ts"
+      ],
+      "evidence": [
+        "Stage A audit 2026-12-26: writer located, no round-trip evidence found"
+      ],
+      "limitations": [
+        "Write-only path today."
+      ],
+      "id": "bcf-exchange",
+      "area": "Interoperability",
+      "maturity": "limited",
+      "capability": "Exchange issue markup as BCF so a coordination issue survives between tools.",
+      "exists": "src/modules/export/bcf21.ts writes BCF 2.1.",
+      "missing": "No recorded round trip: no BCF imported back and compared, and no third-party tool has opened an exported file in the register.",
+      "risk": "Medium.",
+      "required_change": "Round-trip a BCF file through an independent tool and record it in the interoperability matrix.",
+      "depends_on": [
+        "clash-detection"
+      ],
+      "acceptance_test": "An imported BCF whose viewpoints and comments match what was exported."
+    },
+    {
       "id": "clash-detection",
       "area": "Analysis",
       "maturity": "limited",
@@ -1428,6 +1454,63 @@
       "affirmed_in": null,
       "stage": "H",
       "priority": 3
+    },
+    {
+      "origin": "docs/gap-register-additions.json",
+      "stage": "H",
+      "priority": 3,
+      "source_files": [
+        "src/modules/clash",
+        "tests/clash-engine.test.cjs",
+        "tests/clash-scenarios.test.cjs"
+      ],
+      "evidence": [
+        "Stage A audit 2026-12-26: module inventory and the scenario-persistence test header"
+      ],
+      "limitations": [
+        "Scenarios persist; clash accuracy on real geometry is unmeasured."
+      ],
+      "id": "clash-detection",
+      "area": "Analysis",
+      "maturity": "limited",
+      "capability": "Run clash tests between model categories, keep named scenarios in the project document, and report a clash matrix.",
+      "exists": "src/modules/clash (9 files, 2,732 lines) with a worker protocol, triangle BVH and mesh queries; clash scenarios serialize into the project document rather than localStorage, and the HTML report carries a category by category matrix.",
+      "missing": "No acceptance run on a real federated model; performance and false-positive rate unmeasured.",
+      "risk": "Medium. A clash report nobody trusts is worse than none.",
+      "required_change": "Run a real federated pair of models, record the counts and timing, and publish the acceptance evidence.",
+      "depends_on": [
+        "transaction-undo-redo"
+      ],
+      "acceptance_test": "A saved scenario reopened with its results, plus a recorded run on a real model."
+    },
+    {
+      "origin": "docs/gap-register-additions.json",
+      "stage": "H",
+      "priority": 3,
+      "source_files": [
+        "src/modules/ifc-semantics",
+        "src/modules/export",
+        "tests/ifc-authored-external-roundtrip.test.cjs",
+        "scripts/validate_authored_ifc_export.py"
+      ],
+      "evidence": [
+        "Stage A audit 2026-12-26: test header and script name inspected; the gate parses the export in a third-party reader"
+      ],
+      "limitations": [
+        "Independent validation is at the file level, not the application workflow level."
+      ],
+      "id": "ifc-authored-export",
+      "area": "Interoperability",
+      "maturity": "limited",
+      "capability": "Export authored model data as IFC that a third-party IFC implementation reads with the expected classes and counts.",
+      "exists": "Authored IFC writer with an external gate: tests/ifc-authored-external-roundtrip.test.cjs validates the export through IfcOpenShell (IFC4 and IFC2X3), sharing no code with the writer; ifc-semantics module (22 files, 4,613 lines) plus a corpus and fidelity report.",
+      "missing": "No acceptance run on the user's own model in the application, and IFC import coverage is unmeasured in the register.",
+      "risk": "Medium. A model handed to a consultant has to open on their side.",
+      "required_change": "Export the user's project, open it in an independent viewer, and record the result in docs/INTEROPERABILITY_MATRIX.md.",
+      "depends_on": [
+        "parametric-families"
+      ],
+      "acceptance_test": "The IfcOpenShell gate in CI plus an application-level export of a real project recorded with evidence."
     },
     {
       "id": "cad-editor-styles",
@@ -1700,6 +1783,34 @@
       "affirmed_in": null,
       "stage": "I",
       "priority": 3
+    },
+    {
+      "origin": "docs/gap-register-additions.json",
+      "stage": "K",
+      "priority": 3,
+      "source_files": [
+        "src/modules/collaboration",
+        "src/modules/cde",
+        "src/modules/worksets"
+      ],
+      "evidence": [
+        "CI: Collaboration two-user specs (blocking, Chromium) green on #1074"
+      ],
+      "limitations": [
+        "Blocking CI spec is evidence for the sync path only."
+      ],
+      "id": "collaboration-worksharing",
+      "area": "Collaboration",
+      "maturity": "limited",
+      "capability": "Two users working on the same project without losing each other's changes.",
+      "exists": "src/modules/collaboration (12 files, 3,415 lines), src/modules/cde (10 files, 1,941 lines), worksets, copy-monitor and review modules; a two-user collaboration spec runs as a blocking Chromium job in CI and is green.",
+      "missing": "No permission model audit and no conflict-recovery acceptance run on a real project; the two-user spec covers the sync path, not the full worksharing workflow.",
+      "risk": "High. Silent loss of a colleague's work is the failure a firm cannot forgive.",
+      "required_change": "Audit permissions and conflict handling, then run a two-user acceptance scenario on a real project and record it.",
+      "depends_on": [
+        "transaction-undo-redo"
+      ],
+      "acceptance_test": "A recorded two-user scenario: concurrent edits, a conflict, recovery, and both users' work intact after reopen."
     },
     {
       "id": "review-links",
