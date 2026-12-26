@@ -15,6 +15,7 @@ import {
   type TextStyle,
 } from "../modules/drawings/cad-styles";
 import { openFormModal } from "./form-modal";
+import * as FontCat from "../modules/cad-viewer/font-catalogue";
 
 type TextEnt = Extract<DxfEntity, { type: "TEXT" }>;
 
@@ -500,6 +501,55 @@ async function editTextStyle(api: CadStyleApi | null, initial?: TextStyle): Prom
   return st;
 }
 
+
+/**
+ * Searchable face list with a live preview per row.
+ *
+ * Every shipped family is metrically compatible with the face it stands in for,
+ * so the list shows what a name will actually draw as, and picking one loads the
+ * face on demand instead of leaving the drawing on a browser default.
+ */
+export function openFontPicker(current: string | undefined, onPick: (font: string) => void): void {
+  modal("Fonts", 640, (body) => {
+    const search = el("input", "width:100%;box-sizing:border-box;margin-bottom:8px;padding:6px 8px;background:#0f131a;color:#e5e7eb;border:1px solid #2f3846;border-radius:5px;font:12px system-ui,sans-serif");
+    search.placeholder = "Search faces - Arial, Calibri, simplex, Arimo...";
+    const list = el("div", "max-height:430px;overflow:auto;display:flex;flex-direction:column;gap:2px");
+    const note = el("div", "color:#7c8696;font-size:10.5px;margin-top:6px", FontCat.fontFamilies().length + " shipped families; the rest are the CAD names that map onto them. Stroke (SHX) faces keep their own line-drawing.");
+    type Row = { font: string; label: string; sub: string };
+    const rows: Row[] = [];
+    for (const fam of FontCat.fontFamilies()) {
+      rows.push({
+        font: fam.family,
+        label: fam.family,
+        sub: fam.metricCompatible ? "shipped - same metrics as " + fam.metricCompatible : "shipped",
+      });
+    }
+    for (const f of CAD_FONTS) {
+      if (FontCat.substitutionFor(f.id)) continue;
+      rows.push({ font: f.id, label: f.label, sub: f.kind === "stroke" ? "stroke face (drawn as lines)" : "system name" });
+    }
+    const render = () => {
+      list.textContent = "";
+      const q = search.value.trim().toLowerCase();
+      for (const r of rows) {
+        if (q && !r.label.toLowerCase().includes(q) && !r.font.toLowerCase().includes(q) && !r.sub.toLowerCase().includes(q)) continue;
+        const row = el("button", "display:grid;grid-template-columns:180px 1fr;gap:10px;align-items:center;text-align:start;padding:5px 6px;border:1px solid transparent;border-bottom:1px solid #1f2633;background:transparent;color:#e5e7eb;cursor:pointer");
+        const meta = el("div", "");
+        meta.append(el("b", "", r.label), el("div", "color:#9aa4b2;font-size:10px", r.sub + (current && r.font.toLowerCase() === String(current).toLowerCase() ? " - current" : "")));
+        const sample = el("div", "font:" + FontCat.previewFontCss(r.font, 16) + ";color:#e8eaf0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis", "AaBbCc 0123456789  L@50 cm from G.L");
+        row.append(meta, sample);
+        row.onclick = () => { void FontCat.ensureFontFor(r.font); onPick(r.font); };
+        list.append(row);
+      }
+      if (!list.childElementCount) list.append(el("div", "color:#7c8696;font-size:11px;padding:6px", "No face matches that search."));
+    };
+    search.oninput = render;
+    body.append(search, list, note);
+    render();
+    search.focus();
+  });
+}
+
 export function openTextStyleManager(api: CadStyleApi): void {
   modal("Text Style Manager", 760, (body) => {
     const list = el("div", "display:flex;flex-direction:column;gap:2px");
@@ -511,8 +561,8 @@ export function openTextStyleManager(api: CadStyleApi): void {
         const isCustom = custom.some((c) => c.name.toLowerCase() === st.name.toLowerCase());
         const r = el("div", "display:grid;grid-template-columns:150px 1fr auto;gap:10px;align-items:center;padding:5px 4px;border-bottom:1px solid #1f2633");
         const nm = el("div", "");
-        nm.append(el("b", "", st.name + (getCurrent().textStyle.name === st.name ? "  (current)" : "")), el("div", "color:#9aa4b2;font-size:10px", `${findFont(st.font)?.label ?? st.font}, h=${st.height}${st.widthFactor ? `, w=${st.widthFactor}` : ""}${st.oblique ? `, ${st.oblique}°` : ""}`));
-        const sample = el("div", `font:${cssFontFor(st.font, 18, st.bold, st.italic)};color:#e8eaf0;white-space:nowrap;overflow:hidden;transform:${st.widthFactor ? `scaleX(${st.widthFactor})` : "none"};transform-origin:left;${st.oblique ? `font-style:italic;` : ""}`, "AaBbCc 0123456789  Plan 1:50");
+        nm.append(el("b", "", st.name + (getCurrent().textStyle.name === st.name ? "  (current)" : "")), el("div", "color:#9aa4b2;font-size:10px", `${findFont(st.font)?.label ?? st.font}, h=${st.height}${st.widthFactor ? `, w=${st.widthFactor}` : ""}${st.oblique ? `, ${st.oblique}°` : ""}`), el("div", "color:#6f7a8a;font-size:10px", FontCat.substitutionLabel(st.font) ?? `${st.font} (no shipped face - browser default)`));
+        const sample = el("div", `font:${FontCat.previewFontCss(st.font, 18, st.bold, st.italic)};color:#e8eaf0;white-space:nowrap;overflow:hidden;transform:${st.widthFactor ? `scaleX(${st.widthFactor})` : "none"};transform-origin:left;${st.oblique ? `font-style:italic;` : ""}`, "AaBbCc 0123456789  Plan 1:50");
         const acts = el("div", "display:flex;gap:4px");
         const cur = el("button", BTN, "Set current"); cur.onclick = () => { setCurrentTextStyle(st); api.log(`Current text style: ${st.name}`); render(); };
         const app = el("button", BTN, "Apply to selected text");
@@ -520,7 +570,16 @@ export function openTextStyleManager(api: CadStyleApi): void {
           const n = applyToSelection(api, "Text style", (e) => (e.type === "TEXT" ? applyTextStyle(e, st) : null));
           if (!n) api.log("Select text objects first");
         };
-        acts.append(cur, app);
+        const pick = el("button", BTN, "Font...");
+        pick.onclick = () => openFontPicker(st.font, (font) => {
+          const next = { ...st, font };
+          const rest = customTextStyles().filter((c) => c.name.toLowerCase() !== st.name.toLowerCase());
+          saveCustom([...rest, next]);
+          if (getCurrent().textStyle.name === st.name) setCurrentTextStyle(next);
+          api.log(`Text style ${st.name}: font ${font}`);
+          render();
+        });
+        acts.append(cur, app, pick);
         if (isCustom) {
           const ed = el("button", BTN, "Edit"); ed.onclick = () => void editTextStyle(api, st).then((n) => { if (n) { saveCustom(customTextStyles().map((c) => (c.name === st.name ? n : c))); if (getCurrent().textStyle.name === st.name) setCurrentTextStyle(n); render(); } });
           const del = el("button", BTN, "Delete"); del.onclick = () => { saveCustom(customTextStyles().filter((c) => c.name !== st.name)); render(); };

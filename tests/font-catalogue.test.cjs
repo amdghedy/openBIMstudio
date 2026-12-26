@@ -79,4 +79,17 @@ t("the @font-face rules point at the shipped files", () => {
   assert.ok(rules.includes("font-display:swap"));
 });
 
+t("every face his file names resolves to a shipped family", () => {
+  for (const name of ["Arial", "Arial_1", "Arial_2", "Calibri", "Calibri_1", "calibri.ttf", "arial.ttf", "times.ttf", "Times New Roman"]) {
+    const s = F.substitutionFor(name);
+    assert.ok(s, name + " must resolve to a shipped family, not a browser default");
+  }
+});
+
+t("the preview line uses the shipped face too", () => {
+  const css = F.previewFontCss("Calibri", 16);
+  assert.ok(css.startsWith('16px "Carlito", "Calibri"'), css);
+  assert.ok(F.previewFontCss("Calibri", 16, true, true).startsWith('italic bold 16px "Carlito"'));
+});
+
 console.log(`${pass} passed, ${fail} failed`);

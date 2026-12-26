@@ -165,6 +165,14 @@ export async function ensureFontFor(name: string | undefined): Promise<void> {
   if (s) await ensureFamily(s.family);
 }
 
+/** CSS font shorthand for a preview line, using the shipped face when one matches. */
+export function previewFontCss(name: string | undefined, px: number, bold?: boolean, italic?: boolean): string {
+  const s = substitutionFor(name);
+  const kind = s?.family.kind;
+  const fallback = kind === "serif" ? "serif" : kind === "mono" ? "monospace" : kind === "script" ? "cursive" : "sans-serif";
+  return `${italic ? "italic " : ""}${bold ? "bold " : ""}${px}px ${fontStackFor(name, fallback)}`;
+}
+
 /** Every shipped family, for the font picker. */
 export function fontFamilies(): readonly FontFamilyEntry[] {
   return FONT_MANIFEST.families;
