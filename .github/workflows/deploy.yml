@@ -10,6 +10,9 @@ on:
 
 permissions:
   contents: read
+  # The guard reads this repository's own CI runs to decide whether main's head
+  # has already been validated, so a deploy never publishes an unproven commit.
+  actions: read
 
 concurrency:
   group: deploy-worker-production
@@ -26,34 +29,60 @@ jobs:
   # A deploy that finishes after a newer commit has landed would republish the
   # older build over it. Workers Builds (the Cloudflare Git integration) also
   # publishes this Worker and is much faster than this job, so a stale deploy
-  # here is a real rollback, not a theoretical one. Deploy only while the commit
-  # being deployed is still main's head; a superseded commit is covered by the
-  # newer commit's own CI run and deploy.
+  # here is a real rollback, not a theoretical one.
+  #
+  # The trigger is "CI finished on main", and CI takes ~35 minutes, so a busy
+  # main makes almost every deploy fire for a commit that is already superseded:
+  # the site then trails head by one whole CI cycle even though every merge was
+  # green. Skipping alone is safe but slow. Instead, when the triggering commit
+  # is superseded, deploy main's CURRENT head provided its own CI run has
+  # finished successfully - that is the same proof the triggering run would have
+  # given, applied to the commit people actually get. Never deploy a commit
+  # whose CI is missing, running or red; the next completion will pick it up.
   guard:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      is_head: ${{ steps.check.outputs.is_head }}
+      sha: ${{ steps.check.outputs.sha }}
     steps:
-      - name: Is this commit still main's head?
+      - name: Which commit may be deployed?
         id: check
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TRIGGER: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: |
-          target='${{ github.event.workflow_run.head_sha || github.sha }}'
-          head=$(git ls-remote "https://github.com/${{ github.repository }}.git" refs/heads/main | cut -f1)
-          echo "deploy target: $target"
+          set -euo pipefail
+          head=$(git ls-remote "https://github.com/$REPO.git" refs/heads/main | cut -f1)
+          echo "deploy target: $TRIGGER"
           echo "main head:     $head"
-          if [ -n "$head" ] && [ "$target" = "$head" ]; then
-            echo "is_head=true" >> "$GITHUB_OUTPUT"
+          if [ -z "$head" ]; then
+            echo "sha=" >> "$GITHUB_OUTPUT"
+            echo "::notice::Could not read main's head - skipping this deploy."
+            exit 0
+          fi
+          if [ "$TRIGGER" = "$head" ]; then
+            echo "sha=$head" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Superseded: publish the new head only if its own CI has already passed.
+          state=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/$REPO/actions/workflows/unit-tests.yml/runs?branch=main&head_sha=$head&per_page=1" \
+            | python3 -c 'import json,sys; r=json.load(sys.stdin).get("workflow_runs") or []; print((r[0]["status"] + " " + str(r[0]["conclusion"])) if r else "none none")')
+          echo "CI for $head: $state"
+          if [ "$state" = "completed success" ]; then
+            echo "sha=$head" >> "$GITHUB_OUTPUT"
+            echo "::notice::$TRIGGER was superseded; deploying $head instead, whose CI already passed."
           else
-            echo "is_head=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Superseded by $head — skipping this deploy; the newer commit deploys instead."
+            echo "sha=" >> "$GITHUB_OUTPUT"
+            echo "::notice::Superseded by $head, whose CI is $state - skipping; its own CI completion deploys it."
           fi
 
   deploy:
     needs: guard
     if: >-
-      needs.guard.outputs.is_head == 'true' &&
+      needs.guard.outputs.sha != '' &&
       (
         github.event_name == 'workflow_dispatch' ||
         (
@@ -64,10 +93,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Checkout validated commit
+      - name: Checkout the commit the guard validated
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ needs.guard.outputs.sha }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
