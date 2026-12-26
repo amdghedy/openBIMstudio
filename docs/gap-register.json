@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2026-12-26T13:58:46.971Z",
-    "base": "878af76e",
+    "at": "2026-12-26T13:59:49.343Z",
+    "base": "305e8c3a",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -1238,7 +1238,8 @@
       "priority": 3,
       "source_files": [
         "src/modules/drawings/dxf-writer.ts",
-        "src/modules/drawings/cad-styles.ts"
+        "src/modules/drawings/cad-styles.ts",
+        "tests/dxf-writer.test.cjs"
       ],
       "evidence": [
         "Drawing proof 2, 2026-12-26: /downloads/working-after.dxf (54,024,203 bytes) parsed for its STYLE table and MTEXT/TEXT split; reopened in the deployed app at facc5fd7"
@@ -1253,11 +1254,12 @@
       "exists": "The app exports a drawing to DXF on Ctrl+S and reopens it; the round trip preserves entity counts and geometry (proved on the user's drawing: 50,529 to 50,530 entities with the drawn LINE at its exact coordinates).",
       "missing": "The export writes the user's 4,004 TEXT as 4,000 MTEXT plus 4 TEXT, and it drops his style names: the saved file's STYLE table holds only Standard (arial.ttf), Times_New_Roman, Times_New_Roman_2, Calibri_7, SansSerif_2, Calibri (symbol.ttf), with 3,984 of the 4,000 MTEXT pointing at Standard. His Arial 2,549 / Arial_1 614 / Calibri_1 746 / TechnicBold 75 do not survive a save.",
       "risk": "High. A save-and-reopen changes text appearance and any workflow that keys on a text style, and it is the exact property the user asked to keep.",
-      "required_change": "Write the drawing's text styles into the STYLE table and keep TEXT as TEXT (or record the conversion explicitly and re-attach the style on read); then prove it by saving the user's drawing and reopening it with the same styles and the same face.",
+      "required_change": "In styleTable(), register a style record for every style name the entities use (keyed by name as well as by font), write its font when known and a neutral default when not, and have nameFor() return that name. Add a writer test: a TEXT with style Arial_1 and no resolved font must come back with group 7 = Arial_1 and a STYLE record of that name; then re-run the save/reopen of his drawing and compare the style census.",
       "depends_on": [
         "cad-font-catalogue"
       ],
-      "acceptance_test": "A save/reopen of the user's drawing whose reopened style census equals the source census (Arial 2,549 / Arial_1 614 / Calibri_1 746 / TechnicBold 75), plus a served frame of the reopened text."
+      "acceptance_test": "A writer test that reddens when the name is dropped, plus a save/reopen of the user's drawing whose reopened style census equals the source census (Arial 2,549 / Arial_1 614 / Calibri_1 746 / TechnicBold 75).",
+      "root_cause": "src/modules/drawings/dxf-writer.ts, styleTable(): a text entity keeps its style name only when the writer can key it by a resolved font (font/bold/italic). When the entity carries a style name but no resolved font file, nameFor() returns Standard and no STYLE record is written for that name, so the name is lost on save. His Arial / Arial_1 / Calibri_1 / TechnicBold text is exactly that case (3,984 of 4,004). The MTEXT conversion is separate and by design: a TEXT with a wrap width is written as MTEXT so the wrapping survives."
     },
     {
       "id": "dwg-import",
