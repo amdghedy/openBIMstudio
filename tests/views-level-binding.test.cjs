@@ -118,7 +118,7 @@ t("opening a plan or ceiling view from the Views panel repairs seeded bindings",
   const panel = src("src/features/views-panel.ts");
   // The repair used to run only when the plan workspace regenerated, so an old
   // RCP opened straight from the list stayed on "level-0" and cut at 0 m.
-  assert.match(panel, /function setCurrentView\(viewId: string \| null\): void \{[\s\S]*?reconcilePlanViews\(levelChoices\(\)\);/);
+  assert.match(panel, /function setCurrentView\(viewId: string \| null\): void \{[\s\S]*?reconcilePlanViews\(levelChoices\(\)\)\.merged/);
   assert.match(panel, /if \(v && \(v\.kind === "plan" \|\| v\.kind === "rcp"\)\)/);
 });
 

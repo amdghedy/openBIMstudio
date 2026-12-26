@@ -607,6 +607,18 @@ export function ensurePlanViewForLevel(level: PlanLevelRef): ViewDef {
     ?? views.find((v) => v.kind === "plan" && v.plan?.levelId === level.id && !v.primaryViewId)
     ?? views.find((v) => v.kind === "plan" && v.plan?.levelId === level.id);
   if (existing) return existing;
+  // Adopt an orphan seeded plan for this level ("Level 0 Plan" bound to the
+  // placeholder "level-0") instead of creating a second plan with the same
+  // name: whichever ran first, reconcile or ensure, the level ends with ONE
+  // plan view, and annotation/sheets naming the seeded id keep working.
+  const orphan = views.find((v) => v.kind === "plan" && !v.primaryViewId
+    && v.name === `${level.name} Plan`);
+  if (orphan?.plan) {
+    orphan.plan = { ...orphan.plan, levelId: level.id, levelElevation: level.elevation };
+    orphan.updatedAt = Date.now();
+    persist(); notify();
+    return orphan;
+  }
   const now = Date.now();
   return addView({
     id: `plan-${level.id}`,
@@ -678,9 +690,13 @@ export function ceilingPlanView(level: PlanLevelRef | null): ViewDef {
  * exactly as it is: deleting a view the user may still have on a sheet would be
  * worse than a view that draws nothing.
  */
-export function reconcilePlanViews(levels: readonly PlanLevelRef[]): { repaired: { id: string; levelId: string }[] } {
+export function reconcilePlanViews(levels: readonly PlanLevelRef[]): {
+  repaired: { id: string; levelId: string }[];
+  merged: { from: string; to: string }[];
+} {
   const repaired: { id: string; levelId: string }[] = [];
-  if (!levels.length) return { repaired };
+  const merged: { from: string; to: string }[] = [];
+  if (!levels.length) return { repaired, merged };
   const known = new Set(levels.map((l) => l.id));
   for (const v of views) {
     // Ceiling plans are level-scoped the same way and used to be bound to the
@@ -689,12 +705,26 @@ export function reconcilePlanViews(levels: readonly PlanLevelRef[]): { repaired:
     if (known.has(v.plan.levelId)) continue;
     const match = matchLevelForViewName(v.name, levels);
     if (!match) continue;
+    // A canonical plan for this level already exists (ensure ran before
+    // reconcile): repairing the seeded orphan would leave two independent
+    // plans with the same name, and the user can open the wrong one and see
+    // no annotation. Merge the seeded duplicate into the canonical view
+    // instead; callers rekey annotation/sheet references from -> to.
+    const canonical = v.kind === "plan" && !v.primaryViewId
+      ? views.find((x) => x !== v && x.kind === "plan" && !x.primaryViewId
+          && x.plan?.levelId === match.id)
+      : undefined;
+    if (canonical) {
+      views = views.filter((x) => x !== v);
+      merged.push({ from: v.id, to: canonical.id });
+      continue;
+    }
     v.plan = { ...v.plan, levelId: match.id, levelElevation: match.elevation };
     v.updatedAt = Date.now();
     repaired.push({ id: v.id, levelId: match.id });
   }
-  if (repaired.length) { persist(); notify(); }
-  return { repaired };
+  if (repaired.length || merged.length) { persist(); notify(); }
+  return { repaired, merged };
 }
 
 /** The plan view a plan canvas works against: the first plan in the store.
