@@ -63,6 +63,15 @@ export function convertLeader(e: Any, c: Any, x: ExtraCtx): DxfEntity[] {
 
 export function convertMleader(e: Any, c: Any, x: ExtraCtx): DxfEntity[] {
   const out: DxfEntity[] = [];
+  // One callout, several entities: the leader line, its arrowhead and the note
+  // all carry the same meta.mleaderId, so the drawing treats them as ONE object
+  // (compound-objects.ts): a pick takes the whole callout, QSELECT TYPE
+  // MULTILEADER finds it, and the Properties panel counts it once. This is the
+  // path his drawings take - acadrust reports the entity here - so the tag has
+  // to be applied here as well as in the libredwg and DXF converters, or the
+  // object exists on screen and nowhere in the selection model.
+  const mlId = `ml-${String(e.handle ?? "") || "engine"}`;
+  const mlMeta = (role: "leader" | "arrow" | "text") => ({ meta: { mleaderId: mlId, role } });
   // A multileader carries an arrowhead, and it was the one thing a drawing full
   // of annotation notes was missing: the notes and their leaders drew, the
   // arrows did not. The engine reports each leader root's line as an
@@ -78,12 +87,12 @@ export function convertMleader(e: Any, c: Any, x: ExtraCtx): DxfEntity[] {
   for (const ln of (e.lines ?? []) as Any[]) {
     const pts = (Array.isArray(ln) ? ln : []).map(x.pt);
     if (pts.length < 2) continue;
-    out.push({ ...c, type: "LWPOLYLINE", points: pts, closed: false } as DxfEntity);
+    out.push({ ...c, type: "LWPOLYLINE", points: pts, closed: false, ...mlMeta("leader") } as DxfEntity);
     if (!arrowOn) continue;
     const tip = pts[0], next = pts[1];
     const dir = Math.atan2(tip.y - next.y, tip.x - next.x);
     const ring = arrowRing(tip, dir, arrowSize);
-    out.push({ ...c, type: "LWPOLYLINE", points: ring, closed: true, hatch: { solid: true, loops: [ring] } } as DxfEntity);
+    out.push({ ...c, type: "LWPOLYLINE", points: ring, closed: true, hatch: { solid: true, loops: [ring] }, ...mlMeta("arrow") } as DxfEntity);
   }
   // A multileader's text is MTEXT: it arrives with formatting runs
   // ({\fTimes New Roman|b0|i0|c0|p18;PK-1 to ...) and x.clean only turns \P into
@@ -106,6 +115,7 @@ export function convertMleader(e: Any, c: Any, x: ExtraCtx): DxfEntity[] {
       ...(face.italic ? { italic: true } : {}),
       ...(wf ? { widthFactor: wf } : {}),
       ...mtextExtras(raw, Number(e.textWidth) || undefined, undefined),
+      ...mlMeta("text"),
     } as DxfEntity);
   }
   // Block content (#866): a multileader can carry a block instead of a text
