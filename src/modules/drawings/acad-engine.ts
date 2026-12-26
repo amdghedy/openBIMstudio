@@ -129,7 +129,10 @@ export function selectEmbeddedPictures(
   metas: readonly EmbeddedPictureMeta[],
   budget = EMBEDDED_PICTURE_BUDGET,
 ): { selected: EmbeddedPictureMeta[]; skipped: EmbeddedPictureMeta[]; bytes: number } {
-  const drawable = metas.filter((m) => m.kind === "wmf" && m.size > 0);
+  // A drawing's own pictures are pulled when a renderer can draw them. Both
+  // metafile kinds are drawable now: the WMF player, and the EMF decoder that
+  // reads the same primitive shape. Raster and DIB frames stay metadata.
+  const drawable = metas.filter((m) => (m.kind === "wmf" || m.kind === "emf") && m.size > 0);
   const ordered = [...drawable].sort((a, b) => Number(b.paper === true) - Number(a.paper === true));
   const selected: EmbeddedPictureMeta[] = [];
   const skipped: EmbeddedPictureMeta[] = [];
