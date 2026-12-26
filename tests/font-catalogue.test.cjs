@@ -56,7 +56,7 @@ t("the substitution reads as a sentence for the panel", () => {
 t("every core family has files on disk and a licence", () => {
   const m = F.FONT_MANIFEST;
   assert.deepStrictEqual(m.core.slice().sort(), ["Arimo", "Carlito", "Cousine", "Tinos"]);
-  assert.strictEqual(m.families.length, 4);
+  assert.strictEqual(m.families.length, 6);
   let faces = 0;
   for (const fam of m.families) {
     for (const f of fam.faces) {
@@ -69,7 +69,7 @@ t("every core family has files on disk and a licence", () => {
     assert.ok(fs.existsSync(lic), "missing licence " + fam.licenceFile);
     assert.ok(fs.statSync(lic).size > 1000, "licence text looks empty for " + fam.family);
   }
-  assert.strictEqual(faces, 13);
+  assert.strictEqual(faces, 19);
 });
 
 t("the @font-face rules point at the shipped files", () => {
@@ -77,6 +77,12 @@ t("the @font-face rules point at the shipped files", () => {
   assert.ok(rules.includes('font-family:"Arimo"'));
   assert.ok(rules.includes('url("/fonts/core/arimo-400.woff2") format("woff2")'));
   assert.ok(rules.includes("font-display:swap"));
+});
+
+t("the on-demand tier is not in the core set", () => {
+  const byTier = (tier) => F.FONT_MANIFEST.families.filter((f) => f.tier === tier).map((f) => f.family).sort();
+  assert.deepStrictEqual(byTier("core"), ["Arimo", "Carlito", "Cousine", "Tinos"]);
+  assert.deepStrictEqual(byTier("on-demand"), ["Caladea", "Gelasio"]);
 });
 
 t("every face his file names resolves to a shipped family", () => {

@@ -125,6 +125,34 @@ export const FONT_MANIFEST_DATA: FontManifest = {
       ]
     },
     {
+      "family": "Gelasio",
+      "kind": "serif",
+      "tier": "on-demand",
+      "licence": "OFL 1.1",
+      "licenceFile": "extra/gelasio-OFL.txt",
+      "metricCompatible": "Georgia",
+      "substitutes": ["Georgia", "georgia.ttf", "Gelasio"],
+      "faces": [
+        { "file": "extra/gelasio-400.woff2", "weight": 400, "style": "normal" },
+        { "file": "extra/gelasio-400i.woff2", "weight": 400, "style": "italic" },
+        { "file": "extra/gelasio-700.woff2", "weight": 700, "style": "normal" }
+      ]
+    },
+    {
+      "family": "Caladea",
+      "kind": "serif",
+      "tier": "on-demand",
+      "licence": "OFL 1.1",
+      "licenceFile": "extra/caladea-OFL.txt",
+      "metricCompatible": "Cambria",
+      "substitutes": ["Cambria", "cambria.ttc", "Caladea"],
+      "faces": [
+        { "file": "extra/caladea-400.woff2", "weight": 400, "style": "normal" },
+        { "file": "extra/caladea-400i.woff2", "weight": 400, "style": "italic" },
+        { "file": "extra/caladea-700.woff2", "weight": 700, "style": "normal" }
+      ]
+    },
+    {
       "family": "Cousine",
       "kind": "mono",
       "tier": "core",
