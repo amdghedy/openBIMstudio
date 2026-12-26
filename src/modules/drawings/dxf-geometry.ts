@@ -384,6 +384,13 @@ export function transformEntity(e: DxfEntity, m: InsertXform): DxfEntity[] {
         worldW: Math.hypot(u.x, u.y) * e.pixelSize.w,
         worldH: Math.hypot(v.x, v.y) * e.pixelSize.h,
         ...(e.file ? { file: e.file } : {}),
+        // An embedded picture (an OLE frame) keeps its identity through the
+        // insert: the registry holds its bytes by document digest and handle and
+        // the drawing's own report names the format. main's case above rebuilt
+        // the placement from the vectors alone, so a frame nested in a placed
+        // block came through with no format and no handle and dropped out of the
+        // picture list. Both behaviours now: main's placement, the frame's name.
+        ...(e.embedded ? { embedded: e.embedded, embeddedBytes: e.embeddedBytes, handle: e.handle } : {}),
         ...(e.clip ? { clip: e.clip.map((q) => xp(m, q)), clipOn: e.clipOn, clipInside: e.clipInside } : {}),
       }];
     }

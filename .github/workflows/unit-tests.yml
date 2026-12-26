@@ -42,24 +42,15 @@ jobs:
       - name: Verify CAD engine wasm matches Rust source (wasm staleness guard)
         run: node scripts/check-cad-engine-wasm.mjs
 
-      # TEMPORARY (picture branch only, reverted before merge): install the
-      # target even when the guard above reported red, or the build below has
-      # no wasm32 core to link against (E0463).
       - name: Install Rust WebAssembly target
-        if: always()
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
 
-      # TEMPORARY (picture branch only, reverted before merge): build even when
-      # the staleness guard above reported red, so this run hands back the wasm
-      # built from the merged Rust source instead of the stale checked-in one.
       - name: Build native DWG writer (MPL-2.0)
-        if: always()
         run: cargo build --locked --release --target wasm32-unknown-unknown --manifest-path cad-engine-rust/Cargo.toml
 
       - name: Stage freshly built native drawing engine WebAssembly
-        if: always()
         run: node scripts/copy-cad-engine-wasm.mjs
 
       # The staged wasm and the manifest the copy script regenerated, so a branch
@@ -80,12 +71,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      # TEMPORARY (picture branch only, reverted before merge): upload the
-      # freshly built wasm even when the staleness guard above reports red, so
-      # the rebuilt binary can be committed instead of built by hand. The guard
-      # itself is untouched and still reports its failure.
       - name: Upload the staged CAD engine wasm and its manifest
-        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: cad-engine-wasm
