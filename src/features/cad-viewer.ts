@@ -106,6 +106,7 @@ import * as FC from "../modules/cad-viewer/fillet-chamfer";
 import { solveRelations, describeBridge, relationArity, validateRelation, type Relation, type RelationKind } from "../modules/cad-viewer/constraint-bridge";
 import * as AcadParity from "../modules/cad-viewer/acad-parity"
 import * as Compound from "../modules/cad-viewer/compound-objects";
+import * as EntityExport from "../modules/cad-viewer/entity-export";
 import {
   centerMarkEntities,
   centerLineBetween,
@@ -6307,37 +6308,9 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       logCmd("DATAEXTRACT: nothing to export — open a drawing first.");
       return;
     }
-    const esc = (v: string): string => (/[,"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-    const rows: string[] = [
-      "handle,type,layer,color,linetype,lineweight_mm,text,x,y",
-    ];
-    for (const e of modelEnts) {
-      const anchor =
-        e.type === "LINE"
-          ? e.start
-          : e.type === "CIRCLE" || e.type === "ARC"
-            ? e.center
-            : e.type === "LWPOLYLINE"
-              ? (e.points[0] ?? null)
-              : e.type === "TEXT" || e.type === "POINT"
-                ? e.position
-                : null;
-      rows.push(
-        [
-          String((e as { handle?: string }).handle ?? ""),
-          e.type,
-          e.layer,
-          e.rgb != null ? `#${e.rgb.toString(16).padStart(6, "0").toUpperCase()}` : e.color != null ? `ACI ${e.color}` : "ByLayer",
-          e.lineType ?? "ByLayer",
-          e.lineweight != null ? String(e.lineweight) : "default",
-          e.type === "TEXT" ? e.value : "",
-          anchor ? anchor.x.toFixed(4) : "",
-          anchor ? anchor.y.toFixed(4) : "",
-        ]
-          .map((c) => esc(String(c)))
-          .join(","),
-      );
-    }
+    // One row per entity, named by the object it belongs to (entity-export).
+    const rows: string[] = [EntityExport.ENTITY_CSV_HEADER];
+    for (const e of modelEnts) rows.push(EntityExport.entityCsvRow(e));
     download(new Blob([rows.join("\r\n")], { type: "text/csv" }), `${base()}-entities.csv`);
     logCmd(`DATAEXTRACT: ${modelEnts.length} entities written to ${base()}-entities.csv`);
   }
