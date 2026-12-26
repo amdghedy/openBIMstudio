@@ -1,0 +1,409 @@
+{
+  "note": "Stage A audit additions, 2026-12-26. Rows here are grounded in the audit and in proofs run against the deployed application; they are merged into docs/gap-register.json by scripts/gap-register.mjs and are not a substitute for the product registry in src/features/feature-maturity.ts.",
+  "features": [
+    {
+      "id": "cad-object-naming-and-reporting",
+      "area": "Drawings",
+      "stage": "F",
+      "maturity": "verified",
+      "capability": "Every object-naming and object-counting surface names and counts objects the same way: QSELECT, FILTER, SELECTSIMILAR, the status bar, Properties, the drawing panel, STATUS, the pick menu, takeoff and entity export.",
+      "exists": "All of them route through Compound.objectTypeOf / objectCount / drawingObjectCount / selectionObjectCount.",
+      "missing": "Nothing known for the model-space case; paper-space selection is covered by the separate paper-space row.",
+      "risk": "Low. A drift here would make two surfaces disagree about what a drawing contains.",
+      "required_change": "None outstanding; keep the shared naming path for new commands.",
+      "depends_on": [],
+      "source_files": [
+        "src/modules/cad-viewer",
+        "src/features/cad-viewer.ts"
+      ],
+      "acceptance_test": "tests/cad-viewer.test.cjs plus the per-command tests added with each PR; served proof on the user's drawing.",
+      "evidence": [
+        "PRs #1057 34b2fbda, #1059 e6483f26, #1060 f7e5a920, #1061 bd383916, #1062 7f202304, #1063 f6b6db6b, #1064 a6e4c1fc, #1065 21ae9d92, #1066 bb2809ce (merged)",
+        "PR #1068 merge 04966546, deploy 51918777554, proven served",
+        "PR #1069 merge d19d21dc, deploy 51924962956, proven served",
+        "PR #1070 merge d83a93b3, deploy 51932028384, proven served",
+        "PR #1071 merge 471479ce, deploy 51940765556, proven served (/downloads/takeoff-before.csv, takeoff-after.csv)",
+        "PR #1072 merge 1bbb8f04, deploy 51945682419, proven served (/downloads/entities-after.csv, 50,529 rows, MULTILEADER 30)",
+        "PR #1073 merge facc5fd7, deploy 51951565721, proven served (/downloads/1073-list-before-after.png)"
+      ],
+      "limitations": [
+        "Proofs are on one drawing and one deployed build per change."
+      ]
+    },
+    {
+      "id": "paper-space-zoom-readout",
+      "area": "Drawings",
+      "stage": "F",
+      "maturity": "limited",
+      "capability": "A layout tab reports the zoom of the sheet it shows, not of model space.",
+      "exists": "zoomReadoutBase(layoutIndex, paperBounds, openFit) in src/modules/cad-viewer/viewer-math.ts, used by the status readout and the DYNAMIC zoom log; merged as #1074 f51d87c9.",
+      "missing": "Served proof on the user's Layout1 that the readout now reads about 100 percent instead of 125120 percent.",
+      "risk": "Medium. A wrong readout misleads anyone plotting from a layout.",
+      "required_change": "None if the served proof passes; otherwise correct the paper bounds handed to the helper.",
+      "depends_on": [
+        "cad-object-naming-and-reporting"
+      ],
+      "source_files": [
+        "src/modules/cad-viewer/viewer-math.ts",
+        "src/features/cad-viewer.ts",
+        "tests/cad-zoom-paper-base.test.cjs"
+      ],
+      "acceptance_test": "npm run test:zoom-paper-base (5 assertions) plus the served Layout1 readout on the user's drawing.",
+      "evidence": [
+        "PR #1074 head a19870050662d63ed44a819c50e7509a53c35eda, squash f51d87c90b9d2906e4d729820736b86b8dc52e70, 18 gate jobs green"
+      ],
+      "limitations": [
+        "Before frame /downloads/lay-ps1.png reads 125120 percent; the after frame is owed."
+      ]
+    },
+    {
+      "id": "cad-font-catalogue",
+      "area": "Drawings",
+      "stage": "F",
+      "maturity": "limited",
+      "capability": "Text draws in the face the drawing names, from shipped open-licensed faces, with the substitution shown on the style row.",
+      "exists": "9 families / 25 faces / 370 KB woff2 (780 KB with licences): metric-compatible core (Arimo, Carlito, Tinos, Cousine), on-demand serif tier (Gelasio, Caladea), closest-face tier (Open Sans, Noto Sans, Questrial); textFontCss, @font-face install and repaint, Font picker, MTEXT font field, substitution line.",
+      "missing": "Merge and a served proof on the user's drawing: a note in the face his style names, plus the substitution panel.",
+      "risk": "Medium. Text that falls back to a browser default changes a drawing's appearance and its fit.",
+      "required_change": "Land PR #1075 and prove it served; then re-check the styles the save path drops (see dwg-export-text-fidelity).",
+      "depends_on": [
+        "dwg-export-text-fidelity"
+      ],
+      "source_files": [
+        "src/modules/cad-viewer/font-catalogue.ts",
+        "src/modules/cad-viewer/font-manifest.ts",
+        "src/modules/cad-viewer/font-catalogue-types.ts",
+        "public/fonts/core",
+        "tests/font-catalogue.test.cjs"
+      ],
+      "acceptance_test": "npm run test:font-catalogue (11 assertions), tests/cad-viewer.test.cjs (58/0), tsc clean, then the served frame.",
+      "evidence": [
+        "PR #1075 head 91d2804562ccb278a8ed76580a8d15bb64ef43fb (rebased on f51d87c9), CI green on f2186e2d before the rebase"
+      ],
+      "limitations": [
+        "Adobe and Monotype faces stay out by the user's instruction.",
+        "A face that is neither shipped nor metric-compatible still substitutes, and says so on the row."
+      ]
+    },
+    {
+      "id": "dwg-export-text-fidelity",
+      "area": "Interoperability",
+      "stage": "G",
+      "maturity": "limited",
+      "capability": "Saving a drawing keeps each text object's kind and the style it names.",
+      "exists": "The app exports a drawing to DXF on Ctrl+S and reopens it; the round trip preserves entity counts and geometry (proved on the user's drawing: 50,529 to 50,530 entities with the drawn LINE at its exact coordinates).",
+      "missing": "The export writes the user's 4,004 TEXT as 4,000 MTEXT plus 4 TEXT, and it drops his style names: the saved file's STYLE table holds only Standard (arial.ttf), Times_New_Roman, Times_New_Roman_2, Calibri_7, SansSerif_2, Calibri (symbol.ttf), with 3,984 of the 4,000 MTEXT pointing at Standard. His Arial 2,549 / Arial_1 614 / Calibri_1 746 / TechnicBold 75 do not survive a save.",
+      "risk": "High. A save-and-reopen changes text appearance and any workflow that keys on a text style, and it is the exact property the user asked to keep.",
+      "required_change": "In styleTable(), register a style record for every style name the entities use (keyed by name as well as by font), write its font when known and a neutral default when not, and have nameFor() return that name. Add a writer test: a TEXT with style Arial_1 and no resolved font must come back with group 7 = Arial_1 and a STYLE record of that name; then re-run the save/reopen of his drawing and compare the style census.",
+      "depends_on": [
+        "cad-font-catalogue"
+      ],
+      "source_files": [
+        "src/modules/drawings/dxf-writer.ts",
+        "src/modules/drawings/cad-styles.ts",
+        "tests/dxf-writer.test.cjs"
+      ],
+      "acceptance_test": "A writer test that reddens when the name is dropped, plus a save/reopen of the user's drawing whose reopened style census equals the source census (Arial 2,549 / Arial_1 614 / Calibri_1 746 / TechnicBold 75).",
+      "evidence": [
+        "Drawing proof 2, 2026-12-26: /downloads/working-after.dxf (54,024,203 bytes) parsed for its STYLE table and MTEXT/TEXT split; reopened in the deployed app at facc5fd7"
+      ],
+      "limitations": [
+        "Measured on one drawing and one export; the DWG binary writer was not exercised."
+      ],
+      "root_cause": "src/modules/drawings/dxf-writer.ts, styleTable(): a text entity keeps its style name only when the writer can key it by a resolved font (font/bold/italic). When the entity carries a style name but no resolved font file, nameFor() returns Standard and no STYLE record is written for that name, so the name is lost on save. His Arial / Arial_1 / Calibri_1 / TechnicBold text is exactly that case (3,984 of 4,004). The MTEXT conversion is separate and by design: a TEXT with a wrap width is written as MTEXT so the wrapping survives."
+    },
+    {
+      "id": "dwg-binary-interoperability",
+      "area": "Interoperability",
+      "stage": "G",
+      "maturity": "limited",
+      "capability": "Open a DWG and save it back as DWG that another CAD application opens with the same content.",
+      "exists": "DWG import reads the user's drawing natively (50,529 entities, 154 layers, 9,588 INSERTs kept).",
+      "missing": "No independent reader has opened a file this application wrote, and Ctrl+S produces DXF, not DWG.",
+      "risk": "High for anyone who hands a file to a colleague on AutoCAD.",
+      "required_change": "Validate a written DWG in an independent tool and record it in docs/INTEROPERABILITY_MATRIX.md; until then the DWG write path stays limited.",
+      "depends_on": [
+        "dwg-export-text-fidelity"
+      ],
+      "source_files": [
+        "src/modules/drawings",
+        "crates/"
+      ],
+      "acceptance_test": "An independent-tool open recorded in docs/INTEROPERABILITY_MATRIX.md with file name, hash, size and tool version.",
+      "evidence": [
+        "docs/INTEROPERABILITY_MATRIX.md records the validation rules; no DWG-write row has passed"
+      ],
+      "limitations": [
+        "Internal round trips are a control, not a pass."
+      ]
+    },
+    {
+      "id": "transaction-undo-redo",
+      "area": "Platform",
+      "stage": "B",
+      "maturity": "limited",
+      "capability": "Every mutation runs inside one transaction, so undo, redo and save see one consistent model.",
+      "exists": "src/modules/transaction/index.ts (2 files, 353 lines) with TransactionService, constructed in 7 places across the boot path and the engine UI.",
+      "missing": "Most commands carry their own undo bookkeeping instead of running through the service, so undo depth and grouping differ by command.",
+      "risk": "High. A half-applied command is the kind of defect a user cannot undo out of.",
+      "required_change": "Route command execution through the service, starting with the mutation-heavy commands, and prove undo/redo per command on the user's drawing.",
+      "depends_on": [],
+      "source_files": [
+        "src/modules/transaction/index.ts"
+      ],
+      "acceptance_test": "Per-command undo/redo tests plus a served undo/redo sequence on the user's drawing.",
+      "evidence": [
+        "Stage A audit 2026-12-26: 7 construction sites found by grep over src"
+      ],
+      "limitations": [
+        "Counted by construction site, not by command coverage."
+      ]
+    },
+    {
+      "id": "mep-engineering",
+      "area": "MEP",
+      "stage": "E",
+      "maturity": "limited",
+      "capability": "HVAC, plumbing, fire protection and electrical systems with connectors, routing, systems and validation.",
+      "exists": "src/modules/mep (48 files, 11,934 lines) plus the MEP panels and fabrication parts.",
+      "missing": "No acceptance run of a full system on a real model; connector and calculation coverage unmeasured.",
+      "risk": "Medium to high for anyone who takes MEP quantities off a model.",
+      "required_change": "Audit connector and calculation coverage, then prove one complete system end to end in the application.",
+      "depends_on": [
+        "transaction-undo-redo"
+      ],
+      "source_files": [
+        "src/modules/mep"
+      ],
+      "acceptance_test": "A drawn and connected system whose quantities reconcile, recorded with evidence.",
+      "evidence": [
+        "Stage A audit 2026-12-26: module inventory"
+      ],
+      "limitations": [
+        "Module size is not coverage."
+      ]
+    },
+    {
+      "id": "parametric-families",
+      "area": "Families",
+      "stage": "C",
+      "maturity": "limited",
+      "capability": "Parametric families with types, parameters, formulas and nested arrays.",
+      "exists": "src/modules/families (53 files, 13,980 lines), parametric (3 files, 946 lines), parameter-engine (1 file, 590 lines); the product registry carries family rows.",
+      "missing": "Regeneration and constraint propagation are not proven on a real project; family editing is not covered by an acceptance run.",
+      "risk": "Medium. A family that does not regenerate leaves stale geometry in a model.",
+      "required_change": "Prove type propagation and regeneration on a project model, then record it in the acceptance matrix.",
+      "depends_on": [
+        "transaction-undo-redo"
+      ],
+      "source_files": [
+        "src/modules/families",
+        "src/modules/parametric",
+        "src/modules/parameter-engine"
+      ],
+      "acceptance_test": "A parameter change that regenerates dependent geometry, saved, closed and reopened.",
+      "evidence": [
+        "src/features/feature-maturity.ts family rows (limited/experimental)"
+      ],
+      "limitations": [
+        "Inherits the registry's own limitations per family row."
+      ]
+    },
+    {
+      "id": "quantity-takeoff-and-entity-export",
+      "area": "4D/5D scheduling",
+      "stage": "J",
+      "maturity": "verified",
+      "capability": "Take off quantities and export the model's entities with their type, layer and count.",
+      "exists": "Takeoff panel and entity export, both naming objects through the shared path.",
+      "missing": "Nothing known for the model-space case on the user's drawing.",
+      "risk": "Low.",
+      "required_change": "None outstanding.",
+      "depends_on": [
+        "cad-object-naming-and-reporting"
+      ],
+      "source_files": [
+        "src/features/schedules-panel.ts",
+        "src/features/cost-panel.ts"
+      ],
+      "acceptance_test": "Served takeoff and export on the user's drawing with the CSV compared before and after.",
+      "evidence": [
+        "PR #1071 merge 471479ce, deploy 51940765556",
+        "PR #1072 merge 1bbb8f04, deploy 51945682419 (50,529 rows)"
+      ],
+      "limitations": [
+        "Proven on one drawing."
+      ]
+    },
+    {
+      "id": "performance-large-drawings",
+      "area": "Platform",
+      "stage": "L",
+      "maturity": "limited",
+      "capability": "A representative large drawing opens and stays interactive.",
+      "exists": "A performance-budget gate runs in CI on every pull request; the user's 16 MB DWG opens in about 70 seconds in the deployed application.",
+      "missing": "No published benchmark on the user's own drawing set, and no measured interaction budget at that size.",
+      "risk": "Medium. A drawing that takes over a minute to open will not be used on a deadline.",
+      "required_change": "Measure open, pan, zoom and selection on the user's drawing, record the numbers in docs/PERFORMANCE_REPORT.md, and gate regressions.",
+      "depends_on": [],
+      "source_files": [
+        "tests/performance",
+        "src/modules/lod-performance"
+      ],
+      "acceptance_test": "A recorded measurement run with the file, build and timings.",
+      "evidence": [
+        "Stage A audit 2026-12-26: ~70 s load for the 16 MB DWG in the served app; Performance budgets job green on #1074"
+      ],
+      "limitations": [
+        "One measurement, one machine, one build."
+      ]
+    },
+    {
+      "id": "security-audit",
+      "area": "Platform",
+      "stage": "K",
+      "maturity": "planned",
+      "capability": "A recorded security audit of the application, its file parsers and its data handling.",
+      "exists": "docs/security/ notes and CodeQL on every pull request.",
+      "missing": "No consolidated audit with findings and remediation status, which the brief asks for as docs/SECURITY_AUDIT.md.",
+      "risk": "Medium. File parsing and local storage are the surfaces a reviewer would ask about first.",
+      "required_change": "Audit the parsers, the storage layer and the auth surfaces; record findings and status.",
+      "depends_on": [],
+      "source_files": [
+        "docs/security"
+      ],
+      "acceptance_test": "docs/SECURITY_AUDIT.md with each finding's status and evidence.",
+      "evidence": [
+        "CodeQL job green on #1074"
+      ],
+      "limitations": [
+        "Not started; labelled planned."
+      ]
+    },
+    {
+      "id": "rule-8-no-mock-data",
+      "area": "Platform",
+      "stage": "A",
+      "maturity": "verified",
+      "capability": "No mock data reaches a production path (brief rule 8).",
+      "exists": "No mock-data marker in src as of the Stage A audit.",
+      "missing": "A standing check that keeps it that way.",
+      "risk": "Medium. Mock success in a production path is exactly what the brief forbids.",
+      "required_change": "Add a guard test that fails when a mock marker appears under src.",
+      "depends_on": [],
+      "source_files": [
+        "src"
+      ],
+      "acceptance_test": "A guard test that reddens on an injected mock marker.",
+      "evidence": [
+        "Stage A audit 2026-12-26: zero markers in src"
+      ],
+      "limitations": [
+        "Audited by grep over src only; test fixtures are excluded by design."
+      ]
+    },
+    {
+      "id": "ifc-authored-export",
+      "area": "Interoperability",
+      "stage": "H",
+      "maturity": "limited",
+      "capability": "Export authored model data as IFC that a third-party IFC implementation reads with the expected classes and counts.",
+      "exists": "Authored IFC writer with an external gate: tests/ifc-authored-external-roundtrip.test.cjs validates the export through IfcOpenShell (IFC4 and IFC2X3), sharing no code with the writer; ifc-semantics module (22 files, 4,613 lines) plus a corpus and fidelity report.",
+      "missing": "No acceptance run on the user's own model in the application, and IFC import coverage is unmeasured in the register.",
+      "risk": "Medium. A model handed to a consultant has to open on their side.",
+      "required_change": "Export the user's project, open it in an independent viewer, and record the result in docs/INTEROPERABILITY_MATRIX.md.",
+      "depends_on": [
+        "parametric-families"
+      ],
+      "source_files": [
+        "src/modules/ifc-semantics",
+        "src/modules/export",
+        "tests/ifc-authored-external-roundtrip.test.cjs",
+        "scripts/validate_authored_ifc_export.py"
+      ],
+      "acceptance_test": "The IfcOpenShell gate in CI plus an application-level export of a real project recorded with evidence.",
+      "evidence": [
+        "Stage A audit 2026-12-26: test header and script name inspected; the gate parses the export in a third-party reader"
+      ],
+      "limitations": [
+        "Independent validation is at the file level, not the application workflow level."
+      ]
+    },
+    {
+      "id": "clash-detection",
+      "area": "Analysis",
+      "stage": "H",
+      "maturity": "limited",
+      "capability": "Run clash tests between model categories, keep named scenarios in the project document, and report a clash matrix.",
+      "exists": "src/modules/clash (9 files, 2,732 lines) with a worker protocol, triangle BVH and mesh queries; clash scenarios serialize into the project document rather than localStorage, and the HTML report carries a category by category matrix.",
+      "missing": "No acceptance run on a real federated model; performance and false-positive rate unmeasured.",
+      "risk": "Medium. A clash report nobody trusts is worse than none.",
+      "required_change": "Run a real federated pair of models, record the counts and timing, and publish the acceptance evidence.",
+      "depends_on": [
+        "transaction-undo-redo"
+      ],
+      "source_files": [
+        "src/modules/clash",
+        "tests/clash-engine.test.cjs",
+        "tests/clash-scenarios.test.cjs"
+      ],
+      "acceptance_test": "A saved scenario reopened with its results, plus a recorded run on a real model.",
+      "evidence": [
+        "Stage A audit 2026-12-26: module inventory and the scenario-persistence test header"
+      ],
+      "limitations": [
+        "Scenarios persist; clash accuracy on real geometry is unmeasured."
+      ]
+    },
+    {
+      "id": "collaboration-worksharing",
+      "area": "Collaboration",
+      "stage": "K",
+      "maturity": "limited",
+      "capability": "Two users working on the same project without losing each other's changes.",
+      "exists": "src/modules/collaboration (12 files, 3,415 lines), src/modules/cde (10 files, 1,941 lines), worksets, copy-monitor and review modules; a two-user collaboration spec runs as a blocking Chromium job in CI and is green.",
+      "missing": "No permission model audit and no conflict-recovery acceptance run on a real project; the two-user spec covers the sync path, not the full worksharing workflow.",
+      "risk": "High. Silent loss of a colleague's work is the failure a firm cannot forgive.",
+      "required_change": "Audit permissions and conflict handling, then run a two-user acceptance scenario on a real project and record it.",
+      "depends_on": [
+        "transaction-undo-redo"
+      ],
+      "source_files": [
+        "src/modules/collaboration",
+        "src/modules/cde",
+        "src/modules/worksets"
+      ],
+      "acceptance_test": "A recorded two-user scenario: concurrent edits, a conflict, recovery, and both users' work intact after reopen.",
+      "evidence": [
+        "CI: Collaboration two-user specs (blocking, Chromium) green on #1074"
+      ],
+      "limitations": [
+        "Blocking CI spec is evidence for the sync path only."
+      ]
+    },
+    {
+      "id": "bcf-exchange",
+      "area": "Interoperability",
+      "stage": "H",
+      "maturity": "limited",
+      "capability": "Exchange issue markup as BCF so a coordination issue survives between tools.",
+      "exists": "src/modules/export/bcf21.ts writes BCF 2.1.",
+      "missing": "No recorded round trip: no BCF imported back and compared, and no third-party tool has opened an exported file in the register.",
+      "risk": "Medium.",
+      "required_change": "Round-trip a BCF file through an independent tool and record it in the interoperability matrix.",
+      "depends_on": [
+        "clash-detection"
+      ],
+      "source_files": [
+        "src/modules/export/bcf21.ts"
+      ],
+      "acceptance_test": "An imported BCF whose viewpoints and comments match what was exported.",
+      "evidence": [
+        "Stage A audit 2026-12-26: writer located, no round-trip evidence found"
+      ],
+      "limitations": [
+        "Write-only path today."
+      ]
+    }
+  ]
+}
