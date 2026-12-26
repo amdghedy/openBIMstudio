@@ -53,6 +53,10 @@ t("a frame nested in a placed block is placed once, through the INSERT transform
   const nested = (d.layouts || []).flatMap((x) => x.entities).filter((e) => e.type === "IMAGE").filter((e) => e.embedded === "emf");
   assert.strictEqual(nested.length, 1, "one placement, not one per payload");
   const n = nested[0];
+  // The handle is what joins the placement to the bytes in the registry: the
+  // registry is keyed by it, and a frame that arrives without one cannot find
+  // its own picture. On a real sheet every frame arrived nameless.
+  assert.strictEqual(n.handle, "20", "the frame keeps the handle that joins it to its bytes");
   // Scale 2 turns the 2x1 frame into 4x2, and the 90-degree rotation puts its
   // axes along +Y, so the image still starts at the INSERT point.
   assert.ok(Math.abs(Math.hypot(n.u.x, n.u.y) - 4) < 1e-6, `u length ${Math.hypot(n.u.x, n.u.y)}`);
