@@ -26,6 +26,7 @@ import {
 } from "./dwg-reader-protocol";
 import { registerWorker, unregisterWorker, setWorkerBusy } from "../../core/worker-registry";
 import { blockExpansionOption } from "./dwg-parse-core";
+import { registerEmbeddedPictures, sessionOnlyKey } from "../drawings/embedded-pictures";
 
 export * from "./core";
 
@@ -218,7 +219,26 @@ function ensureReaderWorker(): Worker {
     if (res.ok) {
       const checked = validateDwgParseSuccess(res);
       if (checked.ok === false) { resetReaderWorker(); p.reject(new Error(checked.message)); return; }
-      p.resolve({ doc: checked.data.doc as DxfDocument, summary: checked.data.summary, version: checked.data.version, entityCount: checked.data.entityCount });
+      const data = checked.data;
+      // The drawing's own pictures came out of the worker with the document; hold
+      // them under the digest of the bytes they came from, so a frame on this
+      // document can find its own picture and a same-named different file cannot.
+      if (data.pictures?.length && data.picturesDigest) {
+        const held = new Map<string, { kind: string; bytes: Uint8Array }>();
+        for (const pic of data.pictures) {
+          const bin = atob(pic.bytesB64);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          held.set(pic.handle.toLowerCase(), { kind: pic.kind, bytes });
+        }
+        const key = data.picturesDigest || sessionOnlyKey();
+        registerEmbeddedPictures(key, held as never);
+        (data.doc as DxfDocument).sourceDigest = key;
+      }
+      if (data.picturesSkipped?.length) {
+        (data.doc as DxfDocument).embeddedPicturesSkipped = [...data.picturesSkipped];
+      }
+      p.resolve({ doc: data.doc as DxfDocument, summary: data.summary, version: data.version, entityCount: data.entityCount });
     } else {
       const checked = validateDwgFailure(res);
       if (checked.ok === false) { resetReaderWorker(); p.reject(new Error(checked.message)); return; }

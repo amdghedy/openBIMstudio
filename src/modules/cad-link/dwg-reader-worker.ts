@@ -9,8 +9,17 @@
  * wasm asset from the same origin.
  */
 import { parseDwgBytes, extractDwgThumbnail, toDwgParseError, blockExpansionOption } from "./dwg-parse-core";
+import { sourceDigest, sessionOnlyKey } from "../drawings/embedded-pictures";
 import { validateDwgReaderRequest } from "./dwg-reader-protocol";
 import type { DwgReaderRequest, DwgReaderResponse } from "./dwg-reader-protocol";
+
+/** Base64 a picture's bytes so they survive postMessage as plain JSON. */
+function pictureB64(bytes: Uint8Array): string {
+  let s = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) s += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  return btoa(s);
+}
 
 self.addEventListener("message", (ev: MessageEvent<DwgReaderRequest>) => {
   const req = ev.data;
@@ -44,14 +53,28 @@ self.addEventListener("message", (ev: MessageEvent<DwgReaderRequest>) => {
   // so this also tells the main thread when its parse timer actually starts.
   post({ id: valid.id, kind: "started" });
   parseDwgBytes(valid.bytes, valid.fileName, blockExpansionOption(valid.kind === "parse" ? valid.nativeBlocks : undefined))
-    .then((res): DwgReaderResponse => ({
-      id: valid.id,
-      ok: true,
-      doc: res.doc,
-      summary: res.summary,
-      version: res.version,
-      entityCount: res.entityCount,
-    }))
+    .then(async (res): Promise<DwgReaderResponse> => {
+      // The drawing's own pictures must leave this worker with the document: the
+      // registry they belong in is read by the main thread, and a worker's memory
+      // is gone the moment this reply is posted.
+      const base = {
+        id: valid.id,
+        ok: true as const,
+        doc: res.doc,
+        summary: res.summary,
+        version: res.version,
+        entityCount: res.entityCount,
+      };
+      const skipped = res.embeddedPicturesSkipped?.length ? { picturesSkipped: [...res.embeddedPicturesSkipped] } : {};
+      if (!res.embeddedPictures?.size) return { ...base, ...skipped };
+      const digest = (await sourceDigest(new Uint8Array(valid.bytes))) ?? sessionOnlyKey();
+      const pictures = [...res.embeddedPictures].map(([handle, entry]) => ({
+        handle,
+        kind: entry.kind,
+        bytesB64: pictureB64(entry.bytes),
+      }));
+      return { ...base, ...skipped, pictures, picturesDigest: digest };
+    })
     .catch((e): DwgReaderResponse => {
       const { code, message, detail } = toDwgParseError(e);
       return { id: valid.id, ok: false, code, message, detail };

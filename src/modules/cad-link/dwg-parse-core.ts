@@ -24,6 +24,10 @@ export interface DwgParseResult {
   version: string;
   /** Number of drawable entities produced by the converter. */
   entityCount: number;
+  /** Pictures the drawing carries inside itself (OLE frames), by frame handle. */
+  embeddedPictures?: Map<string, { kind: "wmf" | "emf" | "raster" | "dib"; bytes: Uint8Array }>;
+  /** Handles whose pictures the engine chose not to extract. */
+  embeddedPicturesSkipped?: string[];
 }
 
 /** Reader singleton (wasm instantiation is expensive; reuse across parses). */
@@ -186,6 +190,8 @@ export async function parseDwgBytes(buffer: ArrayBuffer, fileName: string, opts:
         summary: acad.summary,
         version: acad.version || sniff.code,
         entityCount: acad.entityCount,
+        ...(acad.embeddedPictures?.size ? { embeddedPictures: acad.embeddedPictures } : {}),
+        ...(acad.embeddedPicturesSkipped?.length ? { embeddedPicturesSkipped: [...acad.embeddedPicturesSkipped] } : {}),
       };
     }
     // Partial / empty decode — try LibreDWG before giving up
