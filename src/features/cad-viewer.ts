@@ -4082,8 +4082,18 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           }
           if (bitmap) {
             c.save();
+            // The picture is confined to the frame the drawing gives it. The
+            // frame is the quad the image's own u and v axes span, so the clip
+            // follows those axes rather than an axis-aligned box: a picture
+            // that is ever drawn at the wrong size must not paint over the
+            // sheet outside its border.
             c.beginPath();
-            c.rect(p0.x, p0.y, pu.x - p0.x, pu.y - p0.y);
+            c.moveTo(p0.x, p0.y);
+            c.lineTo(pu.x, pu.y);
+            c.lineTo(pu.x + pv.x - p0.x, pu.y + pv.y - p0.y);
+            c.lineTo(pv.x, pv.y);
+            c.closePath();
+            c.clip();
             c.transform(pu.x - p0.x, pu.y - p0.y, pv.x - p0.x, pv.y - p0.y, p0.x, p0.y);
             // World y runs up the sheet and a bitmap's first row is its top, so
             // the picture is flipped inside the frame before it is drawn;

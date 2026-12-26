@@ -402,6 +402,7 @@
     "test:acad-image-skip-note": "node tests/acad-image-skip-note.test.cjs",
 
     "test:ole-frame-embed": "node tests/ole-frame-embed.test.cjs",
+    "test:wmf-dib-orientation": "node tests/wmf-dib-orientation.test.cjs",
 
     "test:embedded-picture-budget": "node tests/embedded-picture-budget.test.cjs",
     "test:embedded-pictures-registry": "node tests/embedded-pictures-registry.test.cjs",
