@@ -186,6 +186,7 @@ import { LINEWEIGHTS_MM, formatLineweight, lineweightLabel, nearestLineweight } 
 import { readDwgPreview, type DwgPreviewImage } from "../modules/drawings/dwg-preview";
 import { decodedPictureFor, embeddedFrameState, embeddedPictureFor, releaseEmbeddedPictures, rememberDecodedPicture, rememberUndecodable } from "../modules/drawings/embedded-pictures";
 import { wmfBitmapToCanvas } from "../modules/drawings/wmf/wmf-to-canvas";
+import { bmpBitmapToCanvas } from "../modules/drawings/bmp/bmp-to-canvas";
 import { emfBitmapToCanvas } from "../modules/drawings/emf/emf-to-canvas";
 import {
   grayscaleChannel,
@@ -4073,10 +4074,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           const entry = embeddedPictureFor(digest, e.handle);
           let bitmap = digest ? (decodedPictureFor(digest, e.handle) as { canvas: HTMLCanvasElement } | undefined) : undefined;
           if (!bitmap && entry && digest) {
-            // A frame is a WMF or an EMF and its own header says which, so try
-            // the metafile player first and the EMF decoder next; a frame that
-            // neither can read is reported, never drawn as a blank box.
-            const made = wmfBitmapToCanvas(entry.bytes) ?? emfBitmapToCanvas(entry.bytes);
+            // A frame is a WMF, an EMF or a Windows bitmap, and its own bytes
+            // say which, so try the metafile player, then the EMF decoder, then
+            // the bitmap decoder; a frame none of them can read is reported,
+            // never drawn as a blank box.
+            const made = wmfBitmapToCanvas(entry.bytes) ?? emfBitmapToCanvas(entry.bytes) ?? bmpBitmapToCanvas(entry.bytes);
             if (made) { bitmap = made; rememberDecodedPicture(digest, e.handle, made); }
             else rememberUndecodable(digest, e.handle);
           }

@@ -70,7 +70,7 @@ export function isVerifiableDigest(key: string | undefined): boolean {
  *
  *  - drawn         its bitmap was decoded and is on the canvas
  *  - ready         its bytes are held; it draws when the frame is on screen
- *  - unsupported   a metafile format this build cannot draw yet (emf/raster/dib)
+ *  - unsupported   a picture format this build cannot draw yet
  *  - budget-skipped the frame is in the drawing but its bytes were not copied
  *  - needs-source  the bytes are not available for this frame (its source is gone)
  *  - undecodable   the bytes were held but the metafile could not be decoded
@@ -95,9 +95,10 @@ export function embeddedFrameState(
   const h = (handle ?? "").toLowerCase();
   if (h && skipped.includes(h)) return "budget-skipped";
   const k = (kind ?? "").toLowerCase();
-  // WMF and EMF both draw now: the metafile player reads one, the EMF decoder
-  // reads the bitmap the other carries.
-  if (k !== "wmf" && k !== "emf") return "unsupported";
+  // Every kind the drawing carries draws now: the metafile player reads a WMF,
+  // the EMF decoder reads the bitmap an EMF carries, and the bitmap decoder
+  // reads a raster or dib frame, which is a Windows bitmap on its own.
+  if (k !== "wmf" && k !== "emf" && k !== "raster" && k !== "dib") return "unsupported";
   const entry = embeddedPictureFor(digest, handle);
   if (!entry) return "needs-source";
   if (digest && undecodable.get(digest)?.has(h)) return "undecodable";

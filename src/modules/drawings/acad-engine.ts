@@ -119,20 +119,22 @@ export const EMBEDDED_PICTURE_BUDGET = 32 * 1024 * 1024;
 /**
  * Which embedded pictures to pull, in order, under a byte budget.
  *
- * Only kinds a renderer can draw are pulled: a metafile (wmf) today. EMF,
- * raster and dib frames stay metadata - they are carried in the file but not
- * drawn, and pulling their bytes would spend the budget on pictures that would
- * still not appear. Paper-space frames come first because that is the sheet the
- * user opens; the rest follow in the engine's order.
+ * Every kind the viewer can draw is pulled: both metafile kinds (the WMF player
+ * and the EMF decoder), and raster/dib frames, which are Windows bitmaps the
+ * bitmap decoder reads directly. A frame of a kind nothing can draw is left out
+ * rather than spending the budget on a picture that would still not appear.
+ * Paper-space frames come first because that is the sheet the user opens; the
+ * rest follow in the engine's order.
  */
 export function selectEmbeddedPictures(
   metas: readonly EmbeddedPictureMeta[],
   budget = EMBEDDED_PICTURE_BUDGET,
 ): { selected: EmbeddedPictureMeta[]; skipped: EmbeddedPictureMeta[]; bytes: number } {
-  // A drawing's own pictures are pulled when a renderer can draw them. Both
-  // metafile kinds are drawable now: the WMF player, and the EMF decoder that
-  // reads the same primitive shape. Raster and DIB frames stay metadata.
-  const drawable = metas.filter((m) => (m.kind === "wmf" || m.kind === "emf") && m.size > 0);
+  // A drawing's own pictures are pulled when a renderer can draw them: the two
+  // metafile kinds, and the raster/dib frames the bitmap decoder reads.
+  const drawable = metas.filter(
+    (m) => (m.kind === "wmf" || m.kind === "emf" || m.kind === "raster" || m.kind === "dib") && m.size > 0,
+  );
   const ordered = [...drawable].sort((a, b) => Number(b.paper === true) - Number(a.paper === true));
   const selected: EmbeddedPictureMeta[] = [];
   const skipped: EmbeddedPictureMeta[] = [];
@@ -500,7 +502,11 @@ function pullEmbeddedPictures(inst: AcadInstance): { pictures: Map<string, Embed
       // Copy: wasm memory moves when it grows, so the view cannot outlive this.
       const bytes = new Uint8Array(len - 1);
       bytes.set(new Uint8Array(ex.memory.buffer, res + 5, len - 1));
-      out.set(m.handle.toLowerCase(), { kind: "wmf", bytes });
+      // The engine names the kind it found. Recording every frame as a WMF was
+      // a lie the decoders happened to survive by sniffing the bytes; the
+      // registry now holds what the drawing actually carries.
+      const kind = m.kind === "emf" || m.kind === "raster" || m.kind === "dib" ? m.kind : "wmf";
+      out.set(m.handle.toLowerCase(), { kind, bytes });
     }
     if (!out.size && !pick.skipped.length) return null;
     return { pictures: out, skipped: pick.skipped.map((m) => m.handle.toLowerCase()) };
