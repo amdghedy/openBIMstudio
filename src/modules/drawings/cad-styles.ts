@@ -211,6 +211,15 @@ export const CAD_FONTS: readonly CadFont[] = [
   f("Lucida Console", "Lucida Console", '"Lucida Console", monospace', "mono", "lucon.ttf"),
   f("Segoe Script", "Segoe Script", '"Segoe Script", "Brush Script MT", cursive', "script", "segoesc.ttf"),
   f("Bradley Hand", "Bradley Hand", '"Bradley Hand ITC", "Bradley Hand", cursive', "script", "bradhitc.ttf"),
+  // The faces the viewer ships. Each one stands in for a face a drawing names,
+  // and keeps that face's file name in the DXF STYLE record, so a drawing saved
+  // here still opens on the real Arial/Calibri/Times/Courier where they exist.
+  f("Arimo", "Arimo (Arial metrics)", '"Arimo", "Arial", sans-serif', "sans", "arial.ttf"),
+  f("Carlito", "Carlito (Calibri metrics)", '"Carlito", "Calibri", sans-serif', "sans", "calibri.ttf"),
+  f("Tinos", "Tinos (Times New Roman metrics)", '"Tinos", "Times New Roman", serif', "serif", "times.ttf"),
+  f("Cousine", "Cousine (Courier New metrics)", '"Cousine", "Courier New", monospace', "mono", "cour.ttf"),
+  f("Gelasio", "Gelasio (Georgia metrics)", '"Gelasio", "Georgia", serif', "serif", "georgia.ttf"),
+  f("Caladea", "Caladea (Cambria metrics)", '"Caladea", "Cambria", serif', "serif", "cambria.ttc"),
   f("simplex.shx", "Simplex (SHX)", "system-ui, sans-serif", "stroke", "simplex.shx"),
   f("romans.shx", "RomanS (SHX)", "system-ui, sans-serif", "stroke", "romans.shx"),
   f("romanc.shx", "RomanC (SHX)", '"Times New Roman", serif', "stroke", "romanc.shx"),
