@@ -459,7 +459,14 @@ export function fontOptionsFor(api: CadStyleApi | null): Array<[string, string]>
   for (const e of api?.entities() ?? []) if (e.type === "TEXT" && e.font) fileFonts.add(e.font);
   const known = (f: string) => CAD_FONTS.some((x) => x.id.toLowerCase() === f.toLowerCase() || x.file.toLowerCase() === f.toLowerCase());
   const extra = [...fileFonts].filter((f) => !known(f)).sort((a, b) => a.localeCompare(b)).map((f) => [f, `${f} (from file)`] as [string, string]);
-  return [...CAD_FONTS.map((f) => [f.id, f.label] as [string, string]), ...extra];
+  // The label says which shipped face will draw the name, so the list answers the
+  // question the user is actually asking: what will this look like?
+  const cad = CAD_FONTS.map((f) => {
+    const sub = FontCat.substitutionFor(f.id);
+    return [f.id, sub && !sub.exact ? `${f.label} -> ${sub.family.family}` : f.label] as [string, string];
+  });
+  const shipped = FontCat.fontFamilies().map((f) => [f.family, f.metricCompatible ? `${f.family} (same metrics as ${f.metricCompatible})` : `${f.family} (shipped)`] as [string, string]);
+  return [...shipped, ...cad, ...extra];
 }
 
 /** Convert a STYLE-table record read from the drawing into an editable TextStyle. */
@@ -658,6 +665,7 @@ export async function placeText(api: CadStyleApi, p: { x: number; y: number }): 
     fields: [
       { kind: "textarea", key: "text", label: "Text", default: "", validate: (x) => (String(x).trim() ? null : "Enter some text") },
       { kind: "select", key: "style", label: "Style", default: st.name, options: allTextStyles().map((s) => [s.name, s.name] as [string, string]) },
+      { kind: "select", key: "font", label: "Font", default: st.font ?? "Arial", options: fontOptionsFor(api) },
       { kind: "number", key: "height", label: "Height", default: st.height, min: 0.0001, step: 0.1 },
       { kind: "number", key: "rotation", label: "Rotation", default: 0, step: 1, unit: "deg" },
       { kind: "select", key: "align", label: "Justify", default: "left", options: [["left", "Left"], ["center", "Center"], ["right", "Right"]] },
@@ -665,8 +673,12 @@ export async function placeText(api: CadStyleApi, p: { x: number; y: number }): 
     submitLabel: "Place text",
   });
   if (!v) return;
-  const chosen = allTextStyles().find((s) => s.name === v.style) ?? st;
-  setCurrentTextStyle(chosen);
+  const picked = allTextStyles().find((s) => s.name === v.style) ?? st;
+  // A face picked here belongs to this text, so it is carried on the style it
+  // draws with rather than quietly changing the style for everything else.
+  const chosen = v.font && v.font !== picked.font ? { ...picked, font: String(v.font) } : picked;
+  if (chosen.font) void FontCat.ensureFontFor(chosen.font);
+  setCurrentTextStyle(picked);
   const base: TextEnt = { type: "TEXT", layer: api.currentLayer(), position: { x: p.x, y: p.y }, height: Number(v.height) || chosen.height, value: String(v.text), ...newObjectProps() };
   let e = applyTextStyle(base, chosen, { keepHeight: true });
   if (Number(v.rotation)) e = { ...e, rotation: Number(v.rotation) };
