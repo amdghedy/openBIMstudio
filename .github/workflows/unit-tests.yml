@@ -64,7 +64,7 @@ jobs:
         run: cargo build --locked --release --example probe --manifest-path cad-engine-rust/Cargo.toml
 
       - name: Upload the native probe (measurement)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: cad-engine-probe
           path: cad-engine-rust/target/release/examples/probe
@@ -72,7 +72,7 @@ jobs:
           retention-days: 7
 
       - name: Upload the staged CAD engine wasm and its manifest
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: cad-engine-wasm
           path: |
@@ -255,7 +255,7 @@ jobs:
 
       - name: Upload report and screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: browser-smoke-results-chromium-shard-${{ matrix.shard }}
           path: test-results/
@@ -291,7 +291,7 @@ jobs:
 
       - name: Upload report and screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: browser-smoke-results-chromium-3d
           path: test-results/
@@ -357,7 +357,7 @@ jobs:
 
       - name: Upload report and screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: browser-recovery-results-chromium
           path: test-results/
@@ -388,7 +388,7 @@ jobs:
         run: npx playwright test --project=chromium --workers=1 --trace=off tests/e2e/central-worksharing.spec.ts --reporter=list
       - name: Upload report and screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: browser-collaboration-results-chromium
           path: test-results/
