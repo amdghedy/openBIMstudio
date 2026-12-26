@@ -21196,23 +21196,27 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   /* Quantity takeoff + drawing info — shared by Output › Export and Insert › Data. */
   function doTakeoff(): void {
     if (!doc) return;
-    const rows = new Map<string, { type: string; layer: string; count: number; totalLength: number }>();
-    for (const e of ents) {
-      if (!shown(e)) continue;
-      const key = e.type + "|" + e.layer;
-      let r = rows.get(key);
-      if (!r) {
-        r = { type: e.type, layer: e.layer, count: 0, totalLength: 0 };
-        rows.set(key, r);
-      }
-      r.count++;
+    // Rows are the objects a user sees, not the entities they are stored as: a
+    // callout is one MULTILEADER row and a hatch one HATCH row, which is how
+    // native DATAEXTRACTION groups a takeoff (compound-objects.takeoffRows).
+    const visible = ents.filter((e) => shown(e));
+    const sorted = Compound.takeoffRows(visible, (e) => {
       const m = M.entityMetrics(e);
-      if (m.length != null) r.totalLength += m.length;
-    }
-    const sorted = [...rows.values()].sort((a, b) => a.type.localeCompare(b.type) || a.layer.localeCompare(b.layer));
+      return m.length ?? null;
+    });
     const csv = "type,layer,count,totalLength\n" + sorted.map((r) => r.type + "," + r.layer + "," + r.count + "," + (r.totalLength * scaleCal).toFixed(3)).join("\n");
     download(new Blob([csv], { type: "text/csv" }), base() + "-takeoff.csv");
-    logCmd("Takeoff: " + sorted.length + " row(s) exported from " + ents.length + " visible entities");
+    const objects = new Set<string>();
+    let count = 0;
+    for (const e of visible) {
+      const id = Compound.compoundId(e);
+      if (id) {
+        if (objects.has(id)) continue;
+        objects.add(id);
+      }
+      count++;
+    }
+    logCmd("Takeoff: " + sorted.length + " row(s) exported from " + count + " visible objects");
   }
 
   function doInfo(): void {

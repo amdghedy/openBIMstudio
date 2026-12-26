@@ -120,6 +120,49 @@ export function objectCount(entities: DxfEntity[], ids: Iterable<number>): numbe
   return units(entities, ids).length;
 }
 
+/** One row of the quantity takeoff: an object type on a layer, counted and measured. */
+export interface TakeoffRow {
+  type: string;
+  layer: string;
+  count: number;
+  totalLength: number;
+}
+
+/**
+ * Quantity-takeoff rows for a set of entities, grouped by the object type a
+ * user sees and the layer: a callout is one MULTILEADER row, a hatch one HATCH
+ * row, exactly as native DATAEXTRACTION groups them, not the LWPOLYLINE and
+ * TEXT pieces they are stored as. Length is summed over every piece of the
+ * object, so a callout's leaders still count toward its layer's total.
+ * `lengthOf` returns null for an entity with no length (a hatch boundary, a
+ * point); rows are sorted by type then layer, which is what the CSV carries.
+ */
+export function takeoffRows(
+  entities: DxfEntity[],
+  lengthOf: (e: DxfEntity) => number | null,
+): TakeoffRow[] {
+  const rows = new Map<string, TakeoffRow>();
+  const counted = new Set<string>();
+  for (const e of entities) {
+    const type = objectTypeOf(e);
+    const key = type + "|" + e.layer;
+    let row = rows.get(key);
+    if (!row) {
+      row = { type, layer: e.layer, count: 0, totalLength: 0 };
+      rows.set(key, row);
+    }
+    const id = compoundId(e);
+    if (!id) row.count++;
+    else if (!counted.has(id)) {
+      counted.add(id);
+      row.count++;
+    }
+    const len = lengthOf(e);
+    if (len != null) row.totalLength += len;
+  }
+  return [...rows.values()].sort((a, b) => a.type.localeCompare(b.type) || a.layer.localeCompare(b.layer));
+}
+
 /** How many objects the whole drawing holds, counting each callout once. */
 export function drawingObjectCount(entities: DxfEntity[]): number {
   let n = 0;
