@@ -123,5 +123,31 @@ t("two consecutive saves keep the same style names", () => {
   assert.strictEqual(styleRecords(second).length, new Set(styleRecords(second).map((n) => n.toUpperCase())).size, "a duplicate record appeared: " + styleRecords(second).join(","));
 });
 
+t("a style keeps the font the drawing's STYLE table names", () => {
+  // The entity says only "Calibri_B_6"; the face lives in the table. If the
+  // writer reads the entity alone it writes the name and drops the font, and
+  // the reopened drawing resolves that style to the default face.
+  const dxf = writeDxf({
+    layers: [{ name: "0", color: 7 }],
+    entities: [text({ style: "Calibri_B_6", value: "A" })],
+    blocks: {},
+    textStyles: { CALIBRI_B_6: { font: "calibrib.ttf", bold: true } },
+  });
+  const lines = dxf.split("\n");
+  const pairs = [];
+  for (let i = 0; i + 1 < lines.length; i += 2) pairs.push([lines[i].trim(), lines[i + 1]]);
+  let font = null;
+  for (let i = 0; i < pairs.length; i++) {
+    if (pairs[i][0] !== "0" || pairs[i][1] !== "STYLE") continue;
+    let name = null, f = null;
+    for (let j = i + 1; j < pairs.length && pairs[j][0] !== "0"; j++) {
+      if (pairs[j][0] === "2") name = pairs[j][1];
+      if (pairs[j][0] === "3") f = pairs[j][1];
+    }
+    if (name === "Calibri_B_6") font = f;
+  }
+  assert.strictEqual(font, "calibrib.ttf", "the STYLE record lost its font: " + font);
+});
+
 console.log(`\ndxf-text-styles: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
