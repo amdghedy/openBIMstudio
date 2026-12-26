@@ -285,6 +285,46 @@ export function matchesCriterion(e: DxfEntity, raw: QSelectCriterion): boolean {
   return compareString(actual, c.operator, c.value);
 }
 
+/* ── command-line QSELECT arguments ─────────────────────────────────── */
+
+export type QSelectKeyword = "ALL" | "TYPE" | "LAYER" | "COLOR" | "LINETYPE" | "LINEWEIGHT" | "TEXT";
+
+export interface QSelectArgs {
+  keyword: QSelectKeyword;
+  /** The criterion value for every keyword but ALL (which takes none). */
+  value: string;
+  /**
+   * True when the line started with ALL and then named a keyword:
+   * "QSELECT ALL TYPE MULTILEADER". ALL on its own selects the whole drawing,
+   * so reading the rest as a filter is the only sensible meaning — a user who
+   * types it wants the type, not everything in the file.
+   */
+  rewritten: boolean;
+}
+
+const QSELECT_KEYWORDS: readonly QSelectKeyword[] = ["ALL", "TYPE", "LAYER", "COLOR", "LINETYPE", "LINEWEIGHT", "TEXT"];
+
+/**
+ * Read the words after QSELECT. Returns null when the line is not a usable
+ * QSELECT command (an unknown keyword, or a keyword with no value), so the
+ * caller can print its usage line instead of silently selecting everything.
+ */
+export function parseQSelectArgs(parts: string[]): QSelectArgs | null {
+  const kw = (parts[1] ?? "").toUpperCase();
+  if (!QSELECT_KEYWORDS.includes(kw as QSelectKeyword)) return null;
+  const rest = parts.slice(2).join(" ").trim();
+  if (kw === "ALL") {
+    const next = (parts[2] ?? "").toUpperCase();
+    if (QSELECT_KEYWORDS.includes(next as QSelectKeyword)) {
+      if (next === "ALL") return null; // "ALL ALL" says nothing
+      const value = parts.slice(3).join(" ").trim();
+      return value ? { keyword: next as QSelectKeyword, value, rewritten: true } : null;
+    }
+    return { keyword: "ALL", value: "", rewritten: false };
+  }
+  return rest ? { keyword: kw as QSelectKeyword, value: rest, rewritten: false } : null;
+}
+
 /** Every criterion must match; an empty list matches everything. */
 export function matchesAllCriteria(e: DxfEntity, criteria: QSelectCriterion[]): boolean {
   for (const c of criteria) if (!matchesCriterion(e, c)) return false;

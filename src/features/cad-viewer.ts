@@ -464,7 +464,7 @@ const CAD_COMMANDS: CadCommandDef[] = [
   { name: "LAYLCK", aliases: [], description: "Lock the layer of the picked object" },
   { name: "LAYUNLCK", aliases: ["LAYUNLOCK"], description: "Unlock the layer of the picked object" },
   { name: "MLEADER", aliases: ["MLD", "LE", "LEADER"], description: "Draw a leader line with annotation text: arrow point → landing end → type the text" },
-  { name: "QSELECT", aliases: ["QSI"], description: "Quick select by type and property with operators — QSELECT opens the dialog; QSELECT ALL · TYPE · LAYER · COLOR · LINETYPE · LINEWEIGHT · TEXT on the command line" },
+  { name: "QSELECT", aliases: ["QSI"], description: "Quick select by type and property with operators — QSELECT opens the dialog; QSELECT ALL · TYPE · LAYER · COLOR · LINETYPE · LINEWEIGHT · TEXT on the command line (ALL alone selects everything; ALL TYPE <entity> is read as TYPE <entity>)" },
   { name: "FILTER", aliases: [], description: "Selection filter — restrict clicking and window/crossing selection to chosen entity types and property criteria combined with AND/OR groups; save named filters (FILTER <name> applies one, FILTER SAVE <name> saves the current one, FILTER CLEAR resets)" },
   { name: "PREVIOUS", aliases: ["PREV"], description: "Restore the previous selection set (P at a Select objects prompt, SELECT PREVIOUS)" },
   { name: "SELECTSIMILAR", aliases: ["SELSIM"], description: "Select objects matching the selected set by type, layer, colour, linetype or lineweight" },
@@ -17460,14 +17460,24 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       return;
     }
     if (cmd === "QSELECT" || cmd === "QSI") {
-      const what = (parts[1] ?? "").toUpperCase();
-      const val = parts.slice(2).join(" ").trim();
+      let what = (parts[1] ?? "").toUpperCase();
+      let val = parts.slice(2).join(" ").trim();
       // A18: bare QSELECT opens the dialog (type + property + operator +
-      // include / exclude / append). The command-line form below is unchanged.
+      // include / exclude / append); the command-line form filters.
       if (!what) {
         openQSelectDialog();
         return;
       }
+      const qs = Sel18.parseQSelectArgs(parts);
+      if (!qs) {
+        logCmd("QSELECT: use ALL · TYPE <entity> · LAYER <name> · COLOR <ACI|#RRGGBB|BYLAYER> · LINETYPE <name|BYLAYER> · LINEWEIGHT <mm|BYLAYER> · TEXT <contains>.");
+        return;
+      }
+      // "ALL TYPE x" is a filter, not a select-all: ALL on its own takes the
+      // whole drawing, so a keyword after it can only mean the filter.
+      if (qs.rewritten) logCmd(`QSELECT: reading "ALL ${qs.keyword} ${qs.value}" as ${qs.keyword} ${qs.value} — ALL on its own selects everything.`);
+      what = qs.keyword;
+      val = qs.value;
       const all = ents.map((_, i) => i).filter((i) => visible(ents[i]));
       const colorKey = (e: DxfEntity): string => e.rgb != null
         ? `rgb:${(e.rgb & 0xffffff).toString(16).padStart(6, "0")}`
