@@ -391,6 +391,7 @@
     "test:dataextract-object-types": "node tests/dataextract-object-types.test.cjs",
     "test:list-object-counts": "node tests/list-object-counts.test.cjs",
     "test:zoom-paper-base": "node tests/cad-zoom-paper-base.test.cjs",
+    "test:font-catalogue": "node tests/font-catalogue.test.cjs",
     "test:qselect-all-type": "node tests/qselect-all-type.test.cjs",
     "test:mtext-wrap-measured": "node tests/mtext-wrap-measured.test.cjs",
     "test:acad-engine-memory-release": "node tests/acad-engine-memory-release.test.cjs",
