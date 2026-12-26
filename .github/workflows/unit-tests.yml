@@ -71,7 +71,12 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      # TEMPORARY (picture branch only, reverted before merge): upload the
+      # freshly built wasm even when the staleness guard above reports red, so
+      # the rebuilt binary can be committed instead of built by hand. The guard
+      # itself is untouched and still reports its failure.
       - name: Upload the staged CAD engine wasm and its manifest
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: cad-engine-wasm
