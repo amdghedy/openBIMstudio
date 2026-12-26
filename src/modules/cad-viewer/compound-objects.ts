@@ -53,6 +53,17 @@ export function objectTypeOf(e: DxfEntity): string {
 }
 
 /**
+ * One line naming a pickable object for the overlapping-object menu ("Choose
+ * object 1-9"): the object type a user sees, its layer, and a text note's own
+ * words. A hatch reads HATCH here, not the LWPOLYLINE it is stored as, so the
+ * menu agrees with the status bar and the Properties panel once it is picked.
+ */
+export function candidateLabel(e: DxfEntity): string {
+  const detail = e.type === "TEXT" ? " · " + String(e.value ?? "").slice(0, 28) : "";
+  return objectTypeOf(e) + " · Layer " + e.layer + detail;
+}
+
+/**
  * Every index belonging to the same compound object as the given indices.
  * Indices outside the entity list are dropped; a lone entity comes back as
  * itself, so this is safe to apply to any selection.
