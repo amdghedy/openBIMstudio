@@ -190,6 +190,14 @@ import { history as documentHistory } from "./history";
 import { bmpBitmapToCanvas } from "../modules/drawings/bmp/bmp-to-canvas";
 import { emfBitmapToCanvas } from "../modules/drawings/emf/emf-to-canvas";
 import {
+  DEFAULT_SHEET_STYLE_ID,
+  SHEET_STYLES,
+  sheetStyleAlphaFor,
+  sheetStyleById,
+  sheetStyleDashFor,
+  type SheetStyleDef,
+} from "../modules/drawings/sheet-styles";
+import {
   grayscaleChannel,
   loadPlotStyleFile,
   plotStyleByName,
@@ -2131,6 +2139,15 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   // Pending primitive dimensions stay inside this engine instance; avoid cross-feature window globals.
   let box3dDimensions = { w: 1000, d: 1000, h: 1000 };
   let cylinder3dDimensions = { r: 500, h: 1000 };
+  /**
+   * The built-in sheet style in force (View › Visual Styles › Studio Line), or
+   * null when the drawing is drawn in its own colours. It rides on the plot
+   * style path: applying a style sets `cmode = "style"` and a pen table, and
+   * adds the two rules a pen table cannot express (hatch wash, context dash).
+   */
+  let activeSheetStyle: SheetStyleDef | null = null;
+  /** Background in force before a sheet style was applied, restored when it is switched off. */
+  let sheetStylePrevBg: string | null = null;
   let bg = "drafting",
     cmode: ColorMode = "layer",
     lw = 1,
@@ -3403,6 +3420,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     // 0-90 percent. Reading 230 as percent put a 90%-transparent ceiling hatch
     // and a 10%-transparent one through the same clamp.
     let a = t > 0 ? Math.max(0.02, 1 - t / (t > 100 ? 255 : 100)) : 1;
+    // A sheet style washes fills: the poche reads as tone, not as a black mass.
+    if (activeSheetStyle && e.type === "LWPOLYLINE" && e.hatch) {
+      a = Math.min(a, sheetStyleAlphaFor(activeSheetStyle, true));
+    }
     // Plot style screening (ink coverage) combines with entity transparency.
     if (cmode === "style" && plotStyle) {
       const r = resolvePlotStyle(plotStyle.table, plotEntryOf(e));
@@ -4478,8 +4499,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     c.restore();
   }
 
-  const dashFor = (e: DxfEntity, v: M.View): number[] =>
-    !doc || !showLt || (e.type === "LWPOLYLINE" && e.hatch)
+  const dashFor = (e: DxfEntity, v: M.View): number[] => {
+    if (activeSheetStyle && !(e.type === "LWPOLYLINE" && e.hatch)) {
+      const styleDash = sheetStyleDashFor(activeSheetStyle, e.layer);
+      if (styleDash) return styleDash;
+    }
+    return !doc || !showLt || (e.type === "LWPOLYLINE" && e.hatch)
       ? []
       : M.resolveDash(
           e.lineType ?? layerOf(e.layer)?.lineType,
@@ -4487,6 +4512,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
           (doc.ltscale ?? 1) * (e.ltScale ?? 1),
           v.scale,
         );
+  };
 
   function paintEntities(
     c: CanvasRenderingContext2D,
@@ -11872,7 +11898,8 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         `<label class="cadrb-field"><span>Background</span><select data-a="bg">${bgOpts}</select></label>` +
           rb("plan", "Layer color", `data-a="cmlayer"`, "Color mode: by layer (default)") +
           rb("circle", "B & W", `data-a="cmbw"`, "Color mode: black & white plot style") +
-          rb("filled-region", "Invert", `data-a="cminv"`, "Color mode: inverted"),
+          rb("filled-region", "Invert", `data-a="cminv"`, "Color mode: inverted") +
+          rb("hatch", "Studio Line", `data-a="sheetstyle"`, "Sheet style: one dark ink on white, hair-to-heavy weights, hatched poche as a wash, site linework dashed (press again to switch it off)"),
         "cadrg__body--fields",
         "",
         "view",
@@ -12249,17 +12276,51 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       cmlayer: () => {
         cmode = "layer";
         forceColor = null;
+        activeSheetStyle = null;
         draw();
       },
       cmbw: () => {
         cmode = "bw";
         forceColor = null;
+        activeSheetStyle = null;
         draw();
       },
       cminv: () => {
         cmode = "invert";
         forceColor = null;
+        activeSheetStyle = null;
         draw();
+      },
+      /**
+       * View > Visual Styles > Studio Line. Applies the built-in sheet style:
+       * white paper, one ink, the pen ladder, hatched poche as a wash and site
+       * linework dashed. Pressing it again returns the drawing to layer colours.
+       * Additive - the by-layer, black-and-white and inverted modes and any
+       * loaded CTB/STB are untouched.
+       */
+      sheetstyle: () => {
+        const style = sheetStyleById(DEFAULT_SHEET_STYLE_ID) ?? SHEET_STYLES[0];
+        if (!style) return;
+        if (activeSheetStyle?.id === style.id) {
+          activeSheetStyle = null;
+          plotStyle = null;
+          cmode = "layer";
+          forceColor = null;
+          if (sheetStylePrevBg) bg = sheetStylePrevBg;
+          sheetStylePrevBg = null;
+          draw();
+          logCmd("Sheet style off - the drawing is back in its own colours.");
+          return;
+        }
+        if (!activeSheetStyle) sheetStylePrevBg = bg;
+        activeSheetStyle = style;
+        bg = style.paper;
+        cmode = "style";
+        forceColor = null;
+        plotStyle = { table: style.table, fileName: style.name + " (built-in)" };
+        lwtOn = true;
+        draw();
+        logCmd("Sheet style: " + style.name + " - " + style.hint + ".");
       },
       // Manage tab
       purge: purgeDrawing,
