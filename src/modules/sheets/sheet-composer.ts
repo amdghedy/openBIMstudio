@@ -207,6 +207,14 @@ export async function renderSheetSvg(sheetId: string): Promise<string> {
       const row = i % perCol;
       const x = geo.fields.x + col * geo.fields.columnWidth;
       const y = geo.fields.y + row * pitch;
+      if (geo.fieldStacked) {
+        // Narrow strip: the label sits above its value, so a long project name
+        // cannot run off the sheet edge.
+        return (
+          `<text x="${x.toFixed(2)}" y="${y.toFixed(2)}" font-size="2.5" fill="#64748b" font-family="sans-serif" font-weight="600">${escapeXml(r.label)}</text>` +
+          `<text x="${x.toFixed(2)}" y="${(y + 3).toFixed(2)}" font-size="3.1" fill="#0f172a" font-family="sans-serif">${escapeXml(r.value)}</text>`
+        );
+      }
       return (
         `<text x="${x.toFixed(2)}" y="${y.toFixed(2)}" font-size="3.5" fill="#0f172a" font-family="sans-serif">` +
         `<tspan font-weight="600">${escapeXml(r.label)}:</tspan> ${escapeXml(r.value)}</text>`
@@ -274,10 +282,10 @@ export async function renderSheetSvg(sheetId: string): Promise<string> {
   <rect x="${geo.rect.x}" y="${geo.rect.y}" width="${geo.rect.width}" height="${geo.rect.height}"
         fill="#f1f5f9" stroke="#0f172a" stroke-width="0.6"/>
   ${logoSvg}
-  <text x="${geo.identity.x}" y="${geo.identity.y}" font-size="6" font-weight="700" fill="#0f172a" font-family="sans-serif">
+  <text x="${geo.identity.x}" y="${geo.identity.y}" font-size="6" font-weight="700" fill="#0f172a" font-family="sans-serif"${geo.identityRotated ? ` transform="rotate(-90 ${geo.identity.x} ${geo.identity.y})"` : ""}>
     ${escapeXml(sheetIdentityText(sheet))}
   </text>
-  <text x="${geo.identity.x}" y="${geo.identity.y + 7}" font-size="3.5" fill="#475569" font-family="sans-serif">
+  <text x="${geo.identityRotated ? geo.identity.x - 7 : geo.identity.x}" y="${geo.identity.y}" font-size="3.5" fill="#475569" font-family="sans-serif"${geo.identityRotated ? ` transform="rotate(-90 ${geo.identity.x - 7} ${geo.identity.y})"` : ""}>
     Open BIM Studio · Production Sheet
   </text>
   ${fields}

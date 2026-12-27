@@ -44,11 +44,11 @@ async function main() {
   reset();
 
   // ── Titleblock library seeding ──────────────────────────────────────
-  t("library seeds Standard bottom-band, Right Strip and Compact types", () => {
+  t("library seeds Standard bottom-band, Right Strip, Compact and Studio Strip types", () => {
     const tbs = S.listTitleblocks();
-    assert.strictEqual(tbs.length, 3);
+    assert.strictEqual(tbs.length, 4);
     assert.deepStrictEqual(
-      tbs.map((x) => x.layout).sort(), ["bottom-band", "compact", "right-strip"]);
+      tbs.map((x) => x.layout).sort(), ["bottom-band", "compact", "right-strip", "studio-strip"]);
     assert.ok(tbs.every((x) => x.family === "Standard"));
     assert.ok(tbs[0].fields.some((f) => f.key === "client" && f.source === "project.client"));
     assert.ok(tbs[0].fields.some((f) => f.source === "sheet.parameter.drawnBy"));
@@ -57,7 +57,7 @@ async function main() {
     const s = S.createSheet({ number: "A-101", name: "Plans" });
     const before = s.titleblockId;
     S.ensureTitleblockLibrary();
-    assert.strictEqual(S.listTitleblocks().length, 3);
+    assert.strictEqual(S.listTitleblocks().length, 4);
     assert.strictEqual(S.getSheet(s.id).titleblockId, before);
   });
 

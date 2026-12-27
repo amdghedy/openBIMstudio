@@ -492,7 +492,7 @@ export interface SheetDef {
 }
 
 /** Titleblock placement family (Batch 6 Wave 1, audit 53). */
-export type TitleblockLayout = "bottom-band" | "right-strip" | "compact";
+export type TitleblockLayout = "bottom-band" | "right-strip" | "compact" | "studio-strip";
 
 export interface TitleblockFieldDef {
   key: string;

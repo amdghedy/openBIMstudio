@@ -119,7 +119,7 @@ export function sheetRenderLayout(
   );
   // A right-strip titleblock owns the right edge: keep the arrow clear
   // of it (the clamp every drawer used to re-derive, or forget).
-  const naCx = titleblock.layout === "right-strip"
+  const naCx = titleblock.layout === "right-strip" || titleblock.layout === "studio-strip"
     ? Math.min(na.cx, titleblock.drawingRight - SHEET_NORTH_ARROW_R_MM - 2)
     : na.cx;
   return {

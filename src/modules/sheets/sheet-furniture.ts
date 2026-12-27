@@ -544,11 +544,22 @@ export function sheetIdentityText(
 export interface TitleblockRect { x: number; y: number; width: number; height: number }
 
 export interface TitleblockLayoutGeometry {
-  layout: "bottom-band" | "right-strip" | "compact";
+  layout: "bottom-band" | "right-strip" | "compact" | "studio-strip";
   /** Outer titleblock rect, top-down sheet mm. */
   rect: TitleblockRect;
   /** Where the sheet identity line sits (baseline origin, top-down mm). */
   identity: { x: number; y: number };
+  /**
+   * True when the identity line reads up the sheet (rotated -90 about its
+   * origin). The studio strip sets the project name vertically, the way a
+   * narrow right-edge title strip is normally set.
+   */
+  identityRotated: boolean;
+  /**
+   * True when a field row prints its label above its value instead of beside
+   * it. A narrow right-edge strip has no room for a label column.
+   */
+  fieldStacked: boolean;
   /** Logo box (top-down mm); drawers fit the image inside it. */
   logo: TitleblockRect;
   /** First field-row origin + row pitch; rows flow in `columns` columns. */
@@ -573,6 +584,23 @@ export function titleblockLayout(
   margin = 10,
 ): TitleblockLayoutGeometry {
   const layout = tb?.layout ?? "bottom-band";
+  if (layout === "studio-strip") {
+    // The narrow studio strip: a slim column down the right edge, the project
+    // name set vertically, the field rows stacked beneath the logo.
+    const width = Math.min(34, Math.max(26, sheetW * 0.07));
+    const rect = { x: sheetW - margin - width, y: margin, width, height: sheetH - margin * 2 };
+    return {
+      layout,
+      rect,
+      identity: { x: rect.x + width - 8, y: rect.y + rect.height - 8 },
+      identityRotated: true,
+      fieldStacked: true,
+      logo: { x: rect.x + 4, y: rect.y + 4, width: width - 8, height: 20 },
+      fields: { x: rect.x + 4, y: rect.y + 30, rowPitch: 6, columnWidth: width - 8, columns: 1 },
+      drawingBottom: sheetH - margin,
+      drawingRight: rect.x - 2,
+    };
+  }
   if (layout === "right-strip") {
     const width = Math.min(64, Math.max(44, sheetW * 0.16));
     const rect = { x: sheetW - margin - width, y: margin, width, height: sheetH - margin * 2 };
@@ -580,6 +608,8 @@ export function titleblockLayout(
       layout,
       rect,
       identity: { x: rect.x + 4, y: rect.y + rect.height - 26 },
+      identityRotated: false,
+      fieldStacked: false,
       logo: { x: rect.x + 4, y: rect.y + 4, width: width - 8, height: 24 },
       fields: { x: rect.x + 4, y: rect.y + 36, rowPitch: 6, columnWidth: width - 8, columns: 1 },
       drawingBottom: sheetH - margin,
@@ -594,6 +624,8 @@ export function titleblockLayout(
       layout,
       rect,
       identity: { x: rect.x + 4, y: rect.y + 9 },
+      identityRotated: false,
+      fieldStacked: false,
       logo: { x: rect.x + width - 44, y: rect.y + 3, width: 40, height: 12 },
       fields: { x: rect.x + 4, y: rect.y + 20, rowPitch: 5.5, columnWidth: (width - 8) / 2, columns: 2 },
       drawingBottom: rect.y - 2,
@@ -607,6 +639,8 @@ export function titleblockLayout(
     layout: "bottom-band",
     rect,
     identity: { x: rect.x + 4, y: rect.y + 12 },
+    identityRotated: false,
+    fieldStacked: false,
     logo: { x: rect.x + 4, y: rect.y + height - 17, width: 52, height: 14 },
     fields: {
       x: fieldsX, y: rect.y + 8, rowPitch: 5,
