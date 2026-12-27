@@ -107,22 +107,32 @@ t("entities without the flag stay byte-identical in behaviour (no regression)", 
 
 t("undo stack is bounded by MAX_UNDO_DEPTH with oldest-dropped semantics", () => {
   assert.ok(/const MAX_UNDO_DEPTH = \d+;/.test(viewerSrc), "MAX_UNDO_DEPTH constant exists");
-  assert.ok(/const pushUndoAct = \(act: UndoAction\): void => \{[\s\S]*?undoStack\.push\(act\);[\s\S]*?if \(undoStack\.length > MAX_UNDO_DEPTH\) undoStack\.shift\(\);/.test(viewerSrc),
-    "pushUndoAct pushes then drops the oldest entry");
+  assert.ok(/const pushUndoStack = \(act: UndoAction\): void => \{[\s\S]*?undoStack\.push\(act\);[[\s\S]*?if \(undoStack\.length > MAX_UNDO_DEPTH\) undoStack\.shift\(\);/.test(viewerSrc),
+    "pushUndoStack pushes then drops the oldest entry");
 });
 
 t("every undo push site routes through the bounded helper", () => {
+  // The bounded push moved out of pushUndoAct into pushUndoStack when the
+  // drawing started registering its steps with the shared history: a step a
+  // redo puts back must not be registered a second time, so redo cannot go
+  // through pushUndoAct. What this pins is unchanged - the stack grows in one
+  // place only, and that place enforces the depth bound.
   const raw = viewerSrc.match(/undoStack\.push/g) ?? [];
   assert.strictEqual(raw.length, 1, `only the helper may call undoStack.push directly (found ${raw.length})`);
+  assert.ok(/const pushUndoAct = \(act: UndoAction\): void => \{[\s\S]*?pushUndoStack\(act\);/.test(viewerSrc),
+    "pushUndoAct records the step through the bounded helper");
   const calls = (viewerSrc.match(/pushUndoAct\(/g) ?? []).length;
   assert.ok(calls >= 15, `expected >=15 bounded call sites, found ${calls}`);
 });
 
 t("redo re-pushes also go through the bound (no growth via undo/redo cycling)", () => {
-  // the redo() body must not contain a raw undoStack.push either — covered by
-  // the count assertion above; here we pin the mechanism itself.
-  const redoBody = viewerSrc.split("function redo()")[1]?.split("function ")[0] ?? "";
-  assert.ok(/pushUndoAct\(act\)/.test(redoBody), "redo() moves entries through pushUndoAct");
+  // A redo puts the act back on the undo stack through the same bounded
+  // helper, and deliberately not through pushUndoAct: registering it again
+  // would give the shared history a second copy of a step it is already
+  // walking.
+  const redoLocal = viewerSrc.split("function redoActLocal(")[1]?.split("\n  }")[0] ?? "";
+  assert.ok(/pushUndoStack\(act\);/.test(redoLocal), "redoActLocal moves entries through the bounded helper");
+  assert.ok(!/pushUndoAct\(act\)/.test(redoLocal), "redoActLocal does not register the act a second time");
 });
 
 /* ── 3. Keyboard commands for object visibility ─────────────────────── */
