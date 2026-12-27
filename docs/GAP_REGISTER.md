@@ -42,9 +42,12 @@ Analysis, Interface, 4D/5D scheduling) and 16 from the Stage A audit of 2026-12-
 
 Ordered by the brief's stage sequence (§20), foundations before features.
 
-1. **`transaction-undo-redo`** (Stage B, limited). Seven `TransactionService`
-   construction sites; most commands carry their own undo bookkeeping, so undo depth
-   and grouping differ by command. Everything downstream inherits whatever this gets wrong.
+1. **`transaction-undo-redo`** (Stage B, limited). One document-wide order now exists:
+   every drawing act registers with the shared history and Undo/Redo walk it across model
+   space and layouts (served proof, typed and keys, both directions), and ERASE, COPY,
+   MOVE and OFFSET are proven per command with undo. What is left is the rest of the modify
+   commands and automated per-command tests. Everything downstream inherits whatever this
+   gets wrong.
 2. **`dwg-export-text-fidelity`** (Stage G, limited). The export writes the user's
    4,004 TEXT as 4,000 MTEXT plus 4 TEXT and drops his style names — 3,984 of them land
    on `Standard`. A save and reopen changes text appearance. This sits upstream of the
@@ -72,7 +75,7 @@ Ordered by the brief's stage sequence (§20), foundations before features.
 | `cad-font-catalogue` | F | limited | merge plus served proof owed | #1075 head 91d28045 |
 | `dwg-export-text-fidelity` | G | limited | TEXT to MTEXT and style names dropped on save | drawing proof 2, `working-after.dxf` parsed |
 | `dwg-binary-interoperability` | G | limited | no independent-tool open of a written DWG | `docs/INTEROPERABILITY_MATRIX.md` has no passing write row |
-| `transaction-undo-redo` | B | limited | commands bypass the service | 7 construction sites in `src` |
+| `transaction-undo-redo` | B | limited | TRIM, HATCH and the rest of the modify commands not yet exercised individually | #1086 945b00ba, #1087 e1821cbb; served undo/redo across model space and Layout1 plus ERASE, COPY, MOVE, OFFSET |
 | `mep-engineering` | E | limited | no system-level acceptance | module inventory: 48 files, 11,934 lines |
 | `parametric-families` | C | limited | regeneration not proven on a project | 53 files, 13,980 lines; registry family rows |
 | `performance-large-drawings` | L | limited | one measurement only | about 70 s open for a 16 MB DWG |
