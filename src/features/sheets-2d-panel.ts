@@ -284,6 +284,7 @@ async function editTitleblock(): Promise<void> {
       default: tb.layout ?? "bottom-band",
       options: [
         ["bottom-band", "Bottom band"], ["right-strip", "Right strip"], ["compact", "Compact"],
+        ["studio-strip", "Studio strip (vertical name)"],
       ],
     },
   ];
@@ -329,7 +330,7 @@ async function editTitleblock(): Promise<void> {
   }
   if (typeof values.__tb_family === "string") afterTb.family = values.__tb_family.trim() || undefined;
   if (values.__tb_layout === "bottom-band" || values.__tb_layout === "right-strip"
-      || values.__tb_layout === "compact") {
+      || values.__tb_layout === "compact" || values.__tb_layout === "studio-strip") {
     afterTb.layout = values.__tb_layout;
   }
   for (const f of afterTb.fields) {
@@ -1243,14 +1244,15 @@ export function setupSheets2dPanel(): void {
   layoutSelect.innerHTML =
     '<option value="bottom-band">TB: Bottom band</option>' +
     '<option value="right-strip">TB: Right strip</option>' +
-    '<option value="compact">TB: Compact</option>';
+    '<option value="compact">TB: Compact</option>' +
+    '<option value="studio-strip">TB: Studio strip</option>';
   layoutSelect.style.cssText = tbSelect.style.cssText;
   layoutSelect.onchange = () => {
     if (!currentSheetId || !layoutSelect) return;
     const sheet = getSheet(currentSheetId);
     const tb = sheet ? listTitleblocks().find((t) => t.id === sheet.titleblockId) : undefined;
     if (!tb) { uiAlert("This sheet has no titleblock."); return; }
-    const layout = layoutSelect.value as "bottom-band" | "right-strip" | "compact";
+    const layout = layoutSelect.value as "bottom-band" | "right-strip" | "compact" | "studio-strip";
     if ((tb.layout ?? "bottom-band") === layout) return;
     const beforeTb = cloneTitleblock(tb);
     const afterTb = cloneTitleblock(tb);
@@ -1932,7 +1934,7 @@ async function drawSheet(sheet: SheetDef): Promise<void> {
     svg.appendChild(naG);
   }
 
-  const addText = (x: number, y: number, text: string, size: number, weight: number, color: string) => {
+  const addText = (x: number, y: number, text: string, size: number, weight: number, color: string, rotateDeg?: number) => {
     const t = document.createElementNS(SVG_NS, "text");
     t.setAttribute("x", String(x));
     t.setAttribute("y", String(y));
@@ -1940,11 +1942,17 @@ async function drawSheet(sheet: SheetDef): Promise<void> {
     t.setAttribute("font-size", String(size));
     t.setAttribute("font-weight", String(weight));
     t.setAttribute("fill", color);
+    if (rotateDeg) t.setAttribute("transform", `rotate(${rotateDeg} ${x} ${y})`);
     t.textContent = text;
     svg.appendChild(t);
   };
-  addText(geo.identity.x, geo.identity.y, sheetIdentityText(sheet), 5, 700, "#111827");
-  addText(geo.identity.x, geo.identity.y + 6, "Open BIM Studio", 3, 400, "#94a3b8");
+  if (geo.identityRotated) {
+    addText(geo.identity.x, geo.identity.y, sheetIdentityText(sheet), 5, 700, "#111827", -90);
+    addText(geo.identity.x - 6, geo.identity.y, "Open BIM Studio", 3, 400, "#94a3b8", -90);
+  } else {
+    addText(geo.identity.x, geo.identity.y, sheetIdentityText(sheet), 5, 700, "#111827");
+    addText(geo.identity.x, geo.identity.y + 6, "Open BIM Studio", 3, 400, "#94a3b8");
+  }
   if (!tbDefEarly?.logoDataUrl && tbDefEarly?.logoName) {
     addText(geo.logo.x, geo.logo.y + 6, tbDefEarly.logoName, 3.5, 400, "#475569");
   }
@@ -1986,11 +1994,15 @@ async function drawSheet(sheet: SheetDef): Promise<void> {
   rows.forEach((r, i) => {
     const col = Math.floor(i / perCol);
     const row = i % perCol;
-    addText(
-      geo.fields.x + col * geo.fields.columnWidth,
-      geo.fields.y + row * pitch,
-      r.label + ": " + r.value, 3.5, 400, "#334155",
-    );
+    const fx = geo.fields.x + col * geo.fields.columnWidth;
+    const fy = geo.fields.y + row * pitch;
+    if (geo.fieldStacked) {
+      // Narrow strip: label above value, so a long value cannot run off the edge.
+      addText(fx, fy, r.label, 2.5, 600, "#64748b");
+      addText(fx, fy + 3, r.value, 3.1, 400, "#0f172a");
+      return;
+    }
+    addText(fx, fy, r.label + ": " + r.value, 3.5, 400, "#334155");
   });
 
   // Draw viewports

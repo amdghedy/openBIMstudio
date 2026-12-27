@@ -1063,6 +1063,7 @@ const TITLEBLOCK_LIBRARY_SEEDS: Array<{
   { name: "Standard A1 Titleblock", layout: "bottom-band" },
   { name: "Right Strip Titleblock", layout: "right-strip" },
   { name: "Compact Titleblock", layout: "compact" },
+  { name: "Studio Strip Titleblock", layout: "studio-strip" },
 ];
 
 /**

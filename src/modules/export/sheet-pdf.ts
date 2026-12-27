@@ -366,19 +366,26 @@ async function drawTitleblock(
   );
 
   await drawTitleblockLogo(page, doc, tb, geo.logo, sizeMm.h, regular, plotText);
+  // The studio strip sets the identity up the sheet: same two lines, rotated
+  // a quarter turn about the strip's baseline, so a narrow right-edge block
+  // reads the way a vertical title strip is normally read.
+  const idRotate = geo.identityRotated ? degrees(90) : undefined;
+  const subX = geo.identityRotated ? geo.identity.x - 6 : geo.identity.x;
   plotText.draw(page, sheetIdentityText(sheet), {
     x: geo.identity.x * MM_TO_PT,
     y: toPdfY(geo.identity.y),
     size: 11,
     font: bold,
     color: rgb(0.06, 0.09, 0.16),
+    rotate: idRotate,
   });
   plotText.draw(page, "Open BIM Studio · Production Sheet", {
-    x: geo.identity.x * MM_TO_PT,
-    y: toPdfY(geo.identity.y + 6),
+    x: subX * MM_TO_PT,
+    y: toPdfY(geo.identityRotated ? geo.identity.y : geo.identity.y + 6),
     size: 5,
     font: regular,
     color: rgb(0.55, 0.6, 0.66),
+    rotate: idRotate,
   });
 
   const { perCol, pitch } = titleblockFieldPitch(geo, rows.length);
@@ -388,6 +395,16 @@ async function drawTitleblock(
     const row = i % perCol;
     const x = (geo.fields.x + col * geo.fields.columnWidth) * MM_TO_PT;
     const y = toPdfY(geo.fields.y + row * pitch);
+    if (geo.fieldStacked) {
+      // Narrow strip: label above value, so nothing runs off the sheet edge.
+      plotText.draw(page, r.label, {
+        x, y, size: 4.2, font: bold, color: rgb(0.4, 0.45, 0.52),
+      });
+      plotText.draw(page, r.value, {
+        x, y: toPdfY(geo.fields.y + row * pitch + 3), size: 5, font: regular, color: rgb(0.06, 0.09, 0.16),
+      });
+      return;
+    }
     plotText.draw(page, r.label + ":", {
       x, y, size: 5.5, font: bold, color: rgb(0.3, 0.35, 0.42),
     });
