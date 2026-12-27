@@ -191,6 +191,8 @@ const MSG_AR: Record<string, string> = {
   "Wall chain disabled.": "تسلسل الجدران معطّل.",
   "Joined {n} wall run(s).": "تم ضم {n} من مقاطع الجدران.",
   "Select authored walls near a corner.": "حدّد جدرانًا منشأة قرب زاوية.",
+  "Nothing to heal: these walls already meet within tolerance.": "لا شيء لضمّه: هذه الجدران تلتقي أصلًا ضمن حدود التفاوت.",
+  "Moved {n} wall end(s) to meet their neighbour.": "تم تحريك {n} من نهايات الجدران لتلتقي بجارها.",
   "Reference planes module not loaded yet.": "وحدة مستويات الإسناد لم تُحمَّل بعد.",
   "Work plane: Floor (XY)": "مستوى العمل: الأرضية (XY)",
   "Work plane: Front (XZ)": "مستوى العمل: الواجهة (XZ)",
@@ -323,7 +325,7 @@ constraints.content.append(
     numberField("Wall Offset (m)", getWallOffset(), 0.01, (v) => setWallOffset(v)),
   ),
   row(
-    action("Join Selected Walls", () => { const n = joinSelectedWalls(); toast(n ? tMsg("Joined {n} wall run(s).", { n }) : tMsg("Select authored walls near a corner."), n ? "success" : "warn"); }),
+    action("Join Selected Walls", () => { const n = joinSelectedWalls(); toast(n ? tMsg("Moved {n} wall end(s) to meet their neighbour.", { n }) : tMsg("Nothing to heal: these walls already meet within tolerance."), n ? "success" : "warn"); }),
     action("Work Plane XY", () => { const rp = (ctx.features as any)?.refPlanes; if (!rp?.setActiveWorkPlane) { toast(tMsg("Reference planes module not loaded yet."), "warn"); return; } rp.setActiveWorkPlane("rp-xy"); toast(tMsg("Work plane: Floor (XY)"), "success"); }),
   ),
   row(
@@ -344,7 +346,7 @@ modify.content.append(
   ),
   row(
     action("Split @ Midpoint", () => { const n = splitSelectedAtMidpoint(); toast(n ? tMsg("Split {n} line-based element(s).", { n }) : tMsg("Select wall / beam / MEP run(s) first."), n ? "success" : "warn"); }),
-    action("Join / Heal Walls", () => { const n = joinSelectedWalls(); toast(n ? tMsg("Processed {n} wall join(s).", { n }) : tMsg("No joinable authored walls found."), n ? "success" : "warn"); }),
+    action("Join / Heal Walls", () => { const n = joinSelectedWalls(); toast(n ? tMsg("Moved {n} wall end(s) to meet their neighbour.", { n }) : tMsg("Nothing to heal: these walls already meet within tolerance."), n ? "success" : "warn"); }),
   ),
   row(
     action("Align X", () => { const n = alignSelectedAxis("x"); toast(n ? tMsg("Aligned {n} element(s) to the first selection.", { n }) : tMsg("Select at least two authored elements."), n ? "success" : "warn"); }),
