@@ -3443,7 +3443,22 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       d = dpr();
     cv.width = Math.max(1, Math.round(r.width * d));
     cv.height = Math.max(1, Math.round(r.height * d));
-    view = { ...view, w: r.width, h: r.height };
+    // A canvas resize must slide the viewport, not the sheet. The view is
+    // centre-anchored, so widening the canvas by N px moves the world point
+    // under a fixed screen position by N/2 px — which is what made the drawing
+    // jump sideways when a panel opened or closed on a selection, right in the
+    // middle of a pick sequence. Hold the world point at the canvas's top-left
+    // corner instead: cx/cy take the half-delta, so nothing on screen moves.
+    const ow = view.w, oh = view.h, sc = view.scale || 1;
+    const nw = r.width, nh = r.height;
+    const keepStill = ow > 1 && oh > 1 && (Math.abs(nw - ow) > 0.5 || Math.abs(nh - oh) > 0.5);
+    view = {
+      ...view,
+      w: nw,
+      h: nh,
+      cx: keepStill ? view.cx + (nw - ow) / (2 * sc) : view.cx,
+      cy: keepStill ? view.cy - (nh - oh) / (2 * sc) : view.cy,
+    };
     draw();
   }
   const ro = new ResizeObserver(resize);
