@@ -186,6 +186,7 @@ import { LINEWEIGHTS_MM, formatLineweight, lineweightLabel, nearestLineweight } 
 import { readDwgPreview, type DwgPreviewImage } from "../modules/drawings/dwg-preview";
 import { decodedPictureFor, embeddedFrameState, embeddedPictureFor, releaseEmbeddedPictures, rememberDecodedPicture, rememberUndecodable } from "../modules/drawings/embedded-pictures";
 import { wmfBitmapToCanvas } from "../modules/drawings/wmf/wmf-to-canvas";
+import { history as documentHistory } from "./history";
 import { bmpBitmapToCanvas } from "../modules/drawings/bmp/bmp-to-canvas";
 import { emfBitmapToCanvas } from "../modules/drawings/emf/emf-to-canvas";
 import {
@@ -3016,6 +3017,17 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
    * exactly like every other exhausted stack.
    */
   const MAX_UNDO_DEPTH = 200;
+  /**
+   * Push one act, keeping the stack bounded.
+   *
+   * The only place the undo stack grows: every path that records a step -
+   * a new edit, or a redo putting an act back - comes through here, so the
+   * depth bound cannot be bypassed by cycling undo and redo.
+   */
+  const pushUndoStack = (act: UndoAction): void => {
+    undoStack.push(act);
+    if (undoStack.length > MAX_UNDO_DEPTH) undoStack.shift();
+  };
   const pushUndoAct = (act: UndoAction): void => {
     // Stamp the space the edit was made in (A13) — once; a redone action
     // keeps its original space instead of being re-stamped to the space
@@ -3037,8 +3049,28 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         act.indices = paired.map((p) => p.i);
       }
     }
-    undoStack.push(act);
-    if (undoStack.length > MAX_UNDO_DEPTH) undoStack.shift();
+    pushUndoStack(act);
+    // One document order: every change the drawing records is registered with
+    // the shared history too, so one press of Undo walks back through what the
+    // user did across model space, a layout and the rest of the document, in
+    // the order they did it. A BEDIT session's acts stay local - they belong
+    // to a working copy that does not survive the session.
+    if (!act.inBlockEdit) {
+      const label =
+        act.type === "add" ? "Draw"
+          : act.type === "delete" ? "Erase"
+            : act.type === "order" ? "Draw order"
+              : "Edit";
+      documentHistory.push({
+        label,
+        apply: () => {
+          if (!redoActLocal(act)) throw new Error(`could not re-apply a ${act.type} change`);
+        },
+        revert: () => {
+          if (!undoActLocal(act)) throw new Error(`could not undo a ${act.type} change`);
+        },
+      });
+    }
   };
   /** Undoable depth from the current context: inside a BEDIT session only
    * the session's own acts count (2D-21) — the outer acts underneath are
@@ -6613,45 +6645,6 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
    * action belongs elsewhere; its view is only refreshed when the action
    * touched the space on screen.
    */
-  function undo(): void {
-    // 2D-21: undo inside a BEDIT session applies only the session's own
-    // acts, against the session's working copy (`ents`). The outer acts
-    // underneath stay untouched — the old code refused outright because a
-    // session act stamped to model space would corrupt the stashed model.
-    if (blockEdit) {
-      const act = undoStack[undoStack.length - 1];
-      if (!act || !act.inBlockEdit) { logCmd("Nothing to undo in this BEDIT session."); return; }
-      undoStack.pop();
-      // P0-06 failure path: snapshot first; on any failure restore the
-      // snapshot, do NOT push to redo, keep dirty and report.
-      const beforeList = ents.slice();
-      const beforeBlocks = snapBlocks();
-      restoreBlocks(act.blocksBefore);
-      let next: DxfEntity[];
-      try {
-        next = AcadParity.undoEntityList(ents, act);
-        if (act.type === "modify") {
-          const before = act.before ?? [];
-          const after = act.after ?? [];
-          for (let i = 0; i < after.length; i++) replaceEntityIn(next, after[i], before[i]);
-        }
-        if (!undoResultOk(next, act)) throw new Error(`result did not contain the expected entities for a ${act.type} undo`);
-      } catch (e) {
-        ents = beforeList;
-        restoreBlocks(beforeBlocks);
-        pushUndoAct(act); // failed step stays undoable (retryable); it must NOT move to redo
-        reportUndoRedoFailure("UNDO", e instanceof Error ? e.message : String(e));
-        return;
-      }
-      ents = next;
-      redoStack.push(act);
-      rebuildIndex();
-      sel.clear();
-      showProps();
-      draw();
-      logCmd("Command: UNDO");
-      return;
-    }
   /**
    * Apply one undo action to the drawing. Returns false when the step could not
    * be applied cleanly - the caller then leaves the action on the undo stack,
@@ -6705,17 +6698,75 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (list === ents) ents = next;
     return true;
   }
+  function undo(): void {
+    // 2D-21: undo inside a BEDIT session applies only the session's own
+    // acts, against the session's working copy (`ents`). The outer acts
+    // underneath stay untouched — the old code refused outright because a
+    // session act stamped to model space would corrupt the stashed model.
+    if (blockEdit) {
+      const act = undoStack[undoStack.length - 1];
+      if (!act || !act.inBlockEdit) { logCmd("Nothing to undo in this BEDIT session."); return; }
+      undoStack.pop();
+      // P0-06 failure path: snapshot first; on any failure restore the
+      // snapshot, do NOT push to redo, keep dirty and report.
+      const beforeList = ents.slice();
+      const beforeBlocks = snapBlocks();
+      restoreBlocks(act.blocksBefore);
+      let next: DxfEntity[];
+      try {
+        next = AcadParity.undoEntityList(ents, act);
+        if (act.type === "modify") {
+          const before = act.before ?? [];
+          const after = act.after ?? [];
+          for (let i = 0; i < after.length; i++) replaceEntityIn(next, after[i], before[i]);
+        }
+        if (!undoResultOk(next, act)) throw new Error(`result did not contain the expected entities for a ${act.type} undo`);
+      } catch (e) {
+        ents = beforeList;
+        restoreBlocks(beforeBlocks);
+        pushUndoAct(act); // failed step stays undoable (retryable); it must NOT move to redo
+        reportUndoRedoFailure("UNDO", e instanceof Error ? e.message : String(e));
+        return;
+      }
+      ents = next;
+      redoStack.push(act);
+      rebuildIndex();
+      sel.clear();
+      showProps();
+      draw();
+      logCmd("Command: UNDO");
+      return;
+    }
 
-    const act = undoStack.pop();
-    if (!act) {
+
+    // One document order. Outside a BEDIT session the shared history owns the
+    // order of every change, so this asks it for the next step instead of
+    // popping the drawing's own stack: the step it hands back may be a
+    // model-space edit, a layout edit, or a change made elsewhere in the
+    // document.
+    if (!documentHistory.canUndo()) {
       logCmd("Nothing to undo.");
       return;
     }
-    // A session act cannot survive closeBlockEdit's truncation; if one is
-    // ever found here, drop it and try the next instead of applying it to
-    // the drawing.
-    if (act.inBlockEdit) { undo(); return; }
-    if (!applyUndoAction(act)) { pushUndoAct(act); return; }
+    void documentHistory.undo().catch(() => { /* the step is kept and reported */ });
+  }
+
+  /**
+   * Undo one act and move it from the undo stack to the redo stack.
+   *
+   * Local to the drawing: whoever asked for the step - the shared history
+   * outside a BEDIT session, or the session itself - owns the order. A step
+   * that cannot be applied cleanly leaves both stacks as they were and
+   * returns false, so it stays retryable and is never re-applied from a
+   * half-changed drawing.
+   */
+  function undoActLocal(act: UndoAction): boolean {
+    const at = undoStack.lastIndexOf(act);
+    if (at >= 0) undoStack.splice(at, 1);
+    if (!applyUndoAction(act)) {
+      if (at >= 0) undoStack.splice(at, 0, act);
+      return false;
+    }
     redoStack.push(act);
     rebuildIndex();
     // Selection holds indices into the old entity list; after a replace they may point past the end.
@@ -6723,46 +6774,29 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     showProps();
     draw();
     logCmd("Command: UNDO");
+    return true;
   }
 
-  function redo(): void {
-    // 2D-21: see undo() — redo inside a BEDIT session re-applies only the
-    // session's own acts, against the session's working copy.
-    if (blockEdit) {
-      const act = redoStack[redoStack.length - 1];
-      if (!act || !act.inBlockEdit) { logCmd("Nothing to redo in this BEDIT session."); return; }
-      redoStack.pop();
-      // P0-06 failure path: snapshot first; on failure restore, keep the
-      // act on the redo stack (retryable), do NOT push it to undo.
-      const beforeList = ents.slice();
-      const beforeBlocks = snapBlocks();
-      restoreBlocks(act.blocksAfter);
-      let next: DxfEntity[];
-      try {
-        next = AcadParity.redoEntityList(ents, act);
-        if (act.type === "modify") {
-          const before = act.before ?? [];
-          const after = act.after ?? [];
-          for (let i = 0; i < before.length; i++) replaceEntityIn(next, before[i], after[i]);
-        }
-        if (!redoResultOk(next, act)) throw new Error(`result did not contain the expected entities for a ${act.type} redo`);
-      } catch (e) {
-        ents = beforeList;
-        restoreBlocks(beforeBlocks);
-        redoStack.push(act);
-        reportUndoRedoFailure("REDO", e instanceof Error ? e.message : String(e));
-        return;
-      }
-      ents = next;
-      pushUndoAct(act);
-      markDirty();
-      rebuildIndex();
-      sel.clear();
-      showProps();
-      draw();
-      logCmd("Command: REDO");
-      return;
+  /** Redo one act and move it back onto the undo stack; the mirror of undoActLocal. */
+  function redoActLocal(act: UndoAction): boolean {
+    const at = redoStack.lastIndexOf(act);
+    if (at >= 0) redoStack.splice(at, 1);
+    if (!applyRedoAction(act)) {
+      if (at >= 0) redoStack.splice(at, 0, act);
+      return false;
     }
+    // The act returns to the undo stack without being registered again: the
+    // shared history already holds this command and is walking its own order.
+    pushUndoStack(act);
+    markDirty();
+    rebuildIndex();
+    sel.clear();
+    showProps();
+    draw();
+    logCmd("Command: REDO");
+    return true;
+  }
+
   /**
    * Apply one redo action to the drawing; the mirror of applyUndoAction.
    * Returns false when the step could not be applied cleanly.
@@ -6812,23 +6846,52 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     if (list === ents) ents = next;
     return true;
   }
+  function redo(): void {
+    // 2D-21: see undo() — redo inside a BEDIT session re-applies only the
+    // session's own acts, against the session's working copy.
+    if (blockEdit) {
+      const act = redoStack[redoStack.length - 1];
+      if (!act || !act.inBlockEdit) { logCmd("Nothing to redo in this BEDIT session."); return; }
+      redoStack.pop();
+      // P0-06 failure path: snapshot first; on failure restore, keep the
+      // act on the redo stack (retryable), do NOT push it to undo.
+      const beforeList = ents.slice();
+      const beforeBlocks = snapBlocks();
+      restoreBlocks(act.blocksAfter);
+      let next: DxfEntity[];
+      try {
+        next = AcadParity.redoEntityList(ents, act);
+        if (act.type === "modify") {
+          const before = act.before ?? [];
+          const after = act.after ?? [];
+          for (let i = 0; i < before.length; i++) replaceEntityIn(next, before[i], after[i]);
+        }
+        if (!redoResultOk(next, act)) throw new Error(`result did not contain the expected entities for a ${act.type} redo`);
+      } catch (e) {
+        ents = beforeList;
+        restoreBlocks(beforeBlocks);
+        redoStack.push(act);
+        reportUndoRedoFailure("REDO", e instanceof Error ? e.message : String(e));
+        return;
+      }
+      ents = next;
+      pushUndoAct(act);
+      markDirty();
+      rebuildIndex();
+      sel.clear();
+      showProps();
+      draw();
+      logCmd("Command: REDO");
+      return;
+    }
 
-    const act = redoStack.pop();
-    if (!act) {
+
+    // See undo(): outside a BEDIT session the shared history owns the order.
+    if (!documentHistory.canRedo()) {
       logCmd("Nothing to redo.");
       return;
     }
-    // See undo(): a session act cannot survive its session.
-    if (act.inBlockEdit) { redo(); return; }
-    if (!applyRedoAction(act)) { redoStack.push(act); return; }
-    pushUndoAct(act);
-    markDirty();
-    rebuildIndex();
-    // Selection holds indices into the old entity list; after a replace they may point past the end.
-    sel.clear();
-    showProps();
-    draw();
-    logCmd("Command: REDO");
+    void documentHistory.redo().catch(() => { /* the step is kept and reported */ });
   }
 
   /** DRAWORDER — paint the selection over everything (front) or behind
