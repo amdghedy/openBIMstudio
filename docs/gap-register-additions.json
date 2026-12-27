@@ -411,6 +411,27 @@
       "limitations": [
         "Write-only path today."
       ]
+    },
+    {
+      "id": "bim-wall-join-heal",
+      "area": "BIM authoring",
+      "stage": "F",
+      "maturity": "limited",
+      "capability": "Join / Heal Walls (Modify > Join / Heal Walls, the Modify panel's Join Selected Walls, and the element context menu) snaps a selected, unpinned wall's end onto a neighbour's endpoint within max(0.12, thickness x 0.85) m, or projects it onto the neighbour's centreline within max(0.14, thickness x 0.95) m, and reports how many wall ends moved.",
+      "exists": "authoring.ts joinSelectedWalls() -> autoJoinWallToNeighbors(); wrapped in withParamHistory so one undo restores the endpoints.",
+      "missing": "No run has exercised the heal. The 3D workspace accepts no typed points for walls, so a wall end cannot be placed inside the snap band on purpose: with the Wall tool active, typing 0,0 then 9,0 leaves the project at Objects 0, and clicking either lands exactly on the neighbour (walls are auto-joined at draw time, so nothing is left to heal) or outside tolerance. Six attempts to stage a gap of 0.07-0.29 m all returned 0.",
+      "risk": "Low for geometry - the command only moves endpoints, never the neighbour, and it is undoable. The risk is in the message: it used to say \"Select authored walls near a corner\" on a finished corner, which reads as a failure. Copy fixed separately in the same change.",
+      "required_change": "None known to the heal itself. It needs a deliberate staging path (a way to place a wall end inside the snap band) before its maturity can be raised.",
+      "depends_on": [],
+      "source_files": [
+        "src/features/authoring.ts",
+        "src/features/bim-toolbox.ts",
+        "src/features/bim-experience.ts",
+        "src/features/modify-actions.ts"
+      ],
+      "acceptance_test": "Draw two walls meeting at a corner, move one wall's end 0.10-0.15 m away from the neighbour, select that wall, run Join / Heal Walls: the end returns to the neighbour's endpoint and the toast reports 1 wall end moved. Undo restores the offset.",
+      "evidence": "Code path read (authoring.ts:7574, :1017). Not exercised: no run has produced a non-zero count. The mitre seen in the 3D workspace comes from the geometry path (computeWallEndFaces / buildCompoundWall in the compound wall builder), not from this command.",
+      "limitations": "Unverified by run. Tolerance is derived from wall thickness, so a thin wall's band (0.12 m floor) is narrower than a thick wall's."
     }
   ]
 }
