@@ -224,7 +224,7 @@ export function runModifyAction(id: ModifyActionId): void {
     case "join-walls": {
       try {
         const n = (ctx.features as Any).authoring?.joinSelectedWalls?.() ?? 0;
-        toast(n ? `Joined ${n} wall run(s)` : "Select authored walls near a corner.", n ? "success" : "warn");
+        toast(n ? `Moved ${n} wall end(s) to meet their neighbour.` : "Nothing to heal: these walls already meet within tolerance.", n ? "success" : "warn");
       } catch {
         toast("Join walls unavailable", "warn");
       }
