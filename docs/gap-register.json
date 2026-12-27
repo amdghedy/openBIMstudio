@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2026-12-26T13:59:49.343Z",
-    "base": "305e8c3a",
+    "at": "2026-12-27T04:15:54.451Z",
+    "base": "e1821cbb",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -733,19 +733,26 @@
         "src/modules/transaction/index.ts"
       ],
       "evidence": [
-        "Stage A audit 2026-12-26: 7 construction sites found by grep over src"
+        "Stage A audit 2026-12-26: 7 construction sites found by grep over src",
+        "#1086 945b00ba: the 2D viewer's undo and redo apply an action instead of owning a stack.",
+        "#1087 e1821cbb: one Undo walks the whole document; every drawing act registers { label, apply, revert } with the shared history and undo()/redo() delegate to it outside BEDIT.",
+        "Served on index-fRu0I-CP.js with rcp_ground_floor_2026-12-15.dwg: a model-space line and a Layout1 line, then UNDO twice and REDO twice, typed (Command: UNDO / REDO) and with Ctrl+Z / Ctrl+Y. Model 50508 / LINE 34342, layout 76770 / LINE 27251; each press walked the document order across the two spaces, and redo returned both counts exactly.",
+        "Served per command on the same build: ERASE Objects 50508 -> 50507 -> 50508 (undo) -> 50507 (redo); COPY 50508 -> 50509 -> 50508 -> 50509 with the log line 'COPY: 1 object(s) copied by 29727.8 mm'; OFFSET 50509 -> 50508 -> 50509 with 'Offset created: LINE at 500.00 mm'; MOVE Start 56930.895, 53212.665 / End 91534.770, 33317.481 moved by 33272.3 mm to Start 86675.510, 38302.722 / End 121279.385, 18407.538, then undo restored the drawn pair digit for digit with Length 39915.5 mm unchanged throughout."
       ],
       "limitations": [
-        "Counted by construction site, not by command coverage."
+        "Undo depth is bounded by the shared history at 100 commands, while the drawing's own stack keeps 200 for BEDIT sessions; in a very long session the oldest drawing steps are dropped first and the drawing's own depth count can outlive what the shared history can still undo.",
+        "A BEDIT session's acts stay on the drawing's own stack and are truncated when the session closes; they never join the document order.",
+        "Per-command evidence covers ERASE, COPY, MOVE and OFFSET; the remaining modify commands are covered only by the document-order sequence, not individually.",
+        "MOVE's redo uses the same act type as the redo sequence, but has not been captured on its own."
       ],
       "id": "transaction-undo-redo",
       "area": "Platform",
       "maturity": "limited",
       "capability": "Every mutation runs inside one transaction, so undo, redo and save see one consistent model.",
-      "exists": "src/modules/transaction/index.ts (2 files, 353 lines) with TransactionService, constructed in 7 places across the boot path and the engine UI.",
-      "missing": "Most commands carry their own undo bookkeeping instead of running through the service, so undo depth and grouping differ by command.",
+      "exists": "src/modules/transaction/index.ts (2 files, 353 lines) with TransactionService, constructed in 7 places across the boot path and the engine UI. Since #1086 (945b00ba) and #1087 (e1821cbb) every change the 2D drawing records is registered with the one shared history (src/features/history.ts), and the drawing's Undo and Redo ask that history for the next step outside a BEDIT session, so model space, a layout and the rest of the document share a single order. A BEDIT session's acts stay on the drawing's own stack by design, because they belong to a working copy that does not survive the session.",
+      "missing": "No automated per-command undo/redo test exists yet, and these mutation-heavy commands have not been exercised on the user's drawing: TRIM, HATCH, ROTATE, SCALE, MIRROR, STRETCH, ARRAY, JOIN, BREAK, FILLET, CHAMFER, EXPLODE, PEDIT. The 3D authoring commands still carry their own bookkeeping.",
       "risk": "High. A half-applied command is the kind of defect a user cannot undo out of.",
-      "required_change": "Route command execution through the service, starting with the mutation-heavy commands, and prove undo/redo per command on the user's drawing.",
+      "required_change": "Keep every command routed through the one history, extend the served per-command proof to the remaining modify commands, and add automated per-command undo/redo tests.",
       "depends_on": [],
       "acceptance_test": "Per-command undo/redo tests plus a served undo/redo sequence on the user's drawing."
     },
