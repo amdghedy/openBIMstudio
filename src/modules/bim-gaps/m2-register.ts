@@ -108,7 +108,7 @@ export function setupM2Register(): { ok: boolean; detail: string } {
     const layerStr = el.properties?.layers;
     if (layerStr) {
       const layers = parseWallLayers(layerStr, Number(p.thickness) || 0.2);
-      const geo = buildCompoundWall(p, layers, el.color || "#d9d4c7");
+      const geo = buildCompoundWall(p, layers, el.color || "#d9d4c7", (el as Any).__endFaces as never);
       if (!geo) return null;
 
       const group = new THREE.Group();

@@ -2761,7 +2761,27 @@ function createMeshBase(el: AuthoredElement): THREE.Object3D | null {
       try {
         const __builder = (ctx.features as any).meshBuilders?.["wall"];
         if (typeof __builder === "function") {
-          const __mesh = __builder(el);
+          // Every wall the app creates is compound, so this is the only branch a user's
+          // corner ever takes - and the compound builder used to extrude each layer as a
+          // plain box from start to end. Two walls meeting therefore stepped past each
+          // other at the corner. The join is the same computeWallEndFaces the plain path
+          // uses: resolved once for the whole thickness and handed down, so each layer's
+          // ends are cut to that one line.
+          const __ends = (() => {
+            const s = p.start, e = p.end;
+            if (!s || !e) return undefined;
+            const L0 = Math.hypot(e[0] - s[0], e[1] - s[1]);
+            if (L0 < 0.05) return undefined;
+            const dX = (e[0] - s[0]) / L0, dZ = (e[1] - s[1]) / L0;
+            const halfT0 = (Number(p.thickness) || 0.2) / 2;
+            const joinStatus0 = String(el.properties?.joinStatus ?? "allow");
+            const peers0 = elements.filter((w) => w.type === el.type && w.params.start && w.params.end);
+            return {
+              start: computeWallEndFaces(s[0], s[1], dX, dZ, halfT0, el.id, joinStatus0, peers0),
+              end: computeWallEndFaces(e[0], e[1], dX, dZ, halfT0, el.id, joinStatus0, peers0),
+            };
+          })();
+          const __mesh = __builder(__ends ? { ...el, __endFaces: __ends } : el);
           if (__mesh) {
             return cutOpeningsInWallObject(__mesh, el, openings) ?? __mesh;
           }
