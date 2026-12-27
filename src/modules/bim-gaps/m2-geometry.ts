@@ -970,8 +970,13 @@ export function parseWallLayers(layerStr: string, totalThickness: number): Array
   return layers;
 }
 
+/** A wall end cut for a joint, in plan (world x, z). `joined` is false for a square end. */
+export interface WallEndFaces { left: Vec2; right: Vec2; joined: boolean }
+/** The two ends of a wall, as computeWallEndFaces (authoring) resolved them. */
+export interface CompoundWallEnds { start?: WallEndFaces | null; end?: WallEndFaces | null }
+
 /** Builds a compound wall mesh with multiple side-by-side layers */
-export function buildCompoundWall(p: any, layers: Array<{name: string, thickness: number, color: string}>, colorFallback: string): GeoResult | null {
+export function buildCompoundWall(p: any, layers: Array<{name: string, thickness: number, color: string}>, colorFallback: string, ends?: CompoundWallEnds): GeoResult | null {
   if (!p.start || !p.end) return null;
   const dx = p.end[0] - p.start[0], dz = p.end[1] - p.start[1];
   const L = Math.hypot(dx, dz);
@@ -1020,6 +1025,28 @@ export function buildCompoundWall(p: any, layers: Array<{name: string, thickness
     };
   }
 
+  // A joint cuts the end of every layer, not only of the wall as a whole: each layer
+  // runs out to the shared miter line, so the corner closes instead of the layers
+  // stepping past one another. `ends` is null for a free end and for a wall with no
+  // neighbour, which keeps the plain square end.
+  const origin: Vec2 = [p.start[0], p.start[1]];
+  const toLocal = (q: Vec2): Vec2 => [
+    (q[0] - origin[0]) * dir[0] + (q[1] - origin[1]) * dir[1],
+    (q[0] - origin[0]) * lat[0] + (q[1] - origin[1]) * lat[1],
+  ];
+  const faceU = (f: WallEndFaces | null | undefined, tSide: number, fallback: number): number => {
+    if (!f || !f.joined) return fallback;
+    const a = toLocal(f.left), b = toLocal(f.right);
+    const dt = b[1] - a[1];
+    if (Math.abs(dt) < 1e-6) return a[0];
+    return a[0] + (tSide - a[1]) * (b[0] - a[0]) / dt;
+  };
+  const planAt = (u: number, tSide: number): Vec2 => [
+    origin[0] + dir[0] * u + lat[0] * tSide,
+    origin[1] + dir[1] * u + lat[1] * tSide,
+  ];
+  const anyJoin = !!(ends?.start?.joined || ends?.end?.joined);
+
   let currentOffset = -totalT / 2;
   
   for (const layer of layers) {
@@ -1032,8 +1059,15 @@ export function buildCompoundWall(p: any, layers: Array<{name: string, thickness
     const ez = p.end[1] + lat[1] * offsetCenter;
     
     const soup = new Soup();
-    const prof: Vec2[] = [[0, 0], [L, 0], [L, H], [0, H]];
-    extrudeProfile(prof, [sx, E, sz], dir, lat, t, soup);
+    if (anyJoin) {
+      const t0 = currentOffset, t1 = currentOffset + t;
+      const uS0 = faceU(ends?.start, t0, 0), uS1 = faceU(ends?.start, t1, 0);
+      const uE0 = faceU(ends?.end, t0, L), uE1 = faceU(ends?.end, t1, L);
+      prismFromPolygon([planAt(uS0, t0), planAt(uE0, t0), planAt(uE1, t1), planAt(uS1, t1)], E, E + H, soup);
+    } else {
+      const prof: Vec2[] = [[0, 0], [L, 0], [L, H], [0, H]];
+      extrudeProfile(prof, [sx, E, sz], dir, lat, t, soup);
+    }
     
     parts.push({
       positions: soup.p,

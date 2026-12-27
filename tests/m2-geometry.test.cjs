@@ -140,3 +140,68 @@ t("quantities: stairs, ramp, curtain wall, roof, ceiling report real volumes / a
   assert.strictEqual(g.m2Quantities({ type: "wall", params: base }), null);
 });
 console.log(`${passed} passed`);
+
+// ── compound wall joins ────────────────────────────────────────────────
+// Two walls of equal thickness meeting at a right angle share one miter line:
+// for a corner at (5,0) with half thickness 0.15 the line runs x + z = 5 from
+// (4.85, 0.15) to (5.15, -0.15). A layer whose end is cut to that line reaches
+// past the wall's end point on one side and stops short of it on the other;
+// a square end stops dead at x = 5 on both. Every wall the app creates is
+// compound, so this is the path a user's drawn corner takes.
+const layerStr = "Exterior Finish 0.025|#c4b59a; Structure Core 0.20|#a8a29e; Interior Finish 0.03|#e7e5e4";
+const miterEnd = { left: [4.85, 0.15], right: [5.15, -0.15], joined: true };
+const wallA = (ends) => g.buildCompoundWall(
+  { start: [0, 0], end: [5, 0], thickness: 0.255, height: 3, elevation: 0 },
+  g.parseWallLayers(layerStr, 0.255), "#d9d4c7", ends,
+);
+const endXs = (r) => { const xs = []; for (const p of r.parts) for (let i = 0; i < p.positions.length; i += 3) xs.push(p.positions[i]); return xs; };
+
+t("compound wall: a joined end is cut to the miter line, not left square", () => {
+  const square = wallA(undefined);
+  const joined = wallA({ end: miterEnd });
+  const sq = Math.max(...endXs(square)), jn = Math.max(...endXs(joined));
+  near(sq, 5, 1e-9);
+  assert.ok(jn > 5.1, `joined end did not run to the miter corner (max x ${jn})`);
+  for (const p of joined.parts) {
+    for (let i = 0; i < p.positions.length; i += 3) {
+      const x = p.positions[i], z = p.positions[i + 2];
+      if (x < 4.7) continue;
+      near(x + z, 5, 1e-6);
+    }
+  }
+});
+
+t("compound wall: each layer of a joined end is watertight and keeps its own thickness", () => {
+  const joined = wallA({ end: miterEnd });
+  assert.strictEqual(joined.parts.length, 3);
+  for (const p of joined.parts) assert.ok(g.isWatertight(p.positions), `${p.name} not watertight`);
+  // A miter through the corner is volume neutral for the wall: what the cut adds on
+  // one side of the face it takes off the other.
+  near(vol(joined), 0.255 * 3 * 5, 1e-6);
+});
+
+t("compound wall: a free end is left square, and a butt join does not miter", () => {
+  const free = wallA({ start: null, end: null });
+  near(Math.max(...endXs(free)), 5, 1e-9);
+  const butt = wallA({ end: { left: [5, 0.15], right: [5, -0.15], joined: false } });
+  near(Math.max(...endXs(butt)), 5, 1e-9);
+});
+
+t("compound wall: the two walls of a corner share the same miter face, so the joint closes", () => {
+  const a = wallA({ end: miterEnd });
+  const b = g.buildCompoundWall(
+    { start: [5, 0], end: [5, 5], thickness: 0.255, height: 3, elevation: 0 },
+    g.parseWallLayers(layerStr, 0.255), "#d9d4c7", { start: miterEnd },
+  );
+  const faceOf = (r, nearX, nearZ) => {
+    const pts = [];
+    for (const p of r.parts) for (let i = 0; i < p.positions.length; i += 3) {
+      const x = p.positions[i], z = p.positions[i + 2];
+      if (Math.abs(x - nearX) < 0.4 && Math.abs(z - nearZ) < 0.4) pts.push([+x.toFixed(6), +z.toFixed(6)]);
+    }
+    return pts;
+  };
+  const aFace = faceOf(a, 5, 0), bFace = faceOf(b, 5, 0);
+  assert.ok(aFace.length > 0 && bFace.length > 0);
+  for (const q of aFace) assert.ok(bFace.some((r) => Math.abs(r[0] - q[0]) < 1e-6 && Math.abs(r[1] - q[1]) < 1e-6), `wall A corner ${q} not on wall B`);
+});
