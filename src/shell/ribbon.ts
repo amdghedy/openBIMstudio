@@ -549,7 +549,9 @@ async function openVg(tab?: "filters" | "linked"): Promise<void> {
 async function openDocumentationSurfaces(): Promise<void> {
   try {
     const shell = document.querySelector(".obs-cad-shell") as HTMLElement | null;
-    if (shell && shell.offsetParent !== null) {
+    // The shell is a fixed-position layer, so offsetParent is always null:
+    // display is what says whether the drawing editor is on screen.
+    if (shell && getComputedStyle(shell).display !== "none") {
       const { closeCadViewer } = await import("../features/cad-viewer");
       closeCadViewer();
     }
