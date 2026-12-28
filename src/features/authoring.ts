@@ -24,7 +24,7 @@ import { joinedRunEnds, JOINT_INSET } from "../modules/mep/joint-ends";
 import { loftRingsToMesh, transitionRings } from "../modules/mep/rect-loft";
 import { planRunChains, type ChainElbow, type ChainRun } from "../modules/mep/chain-topology";
 import { buildChainBody } from "../modules/mep/continuous-body";
-import { mitreEndFaces, type JoinPeer } from "../modules/geometry/linear-join";
+import { mitreEndFaces, hostNotches, type JoinPeer } from "../modules/geometry/linear-join";
 import { AuthoredWorldBoxCache } from "../modules/geometry/authored-box-cache";
 import { collectDeleteCascade } from "../modules/hosts/cascade";
 import { detectVerticalStacks, stackChains, validateStacks, type StackWall } from "../modules/wall-join/vertical-join";
@@ -2171,12 +2171,53 @@ function buildWallWithOpenings(
     shape.lineTo(0, 0);
     shape.closePath();
   } else {
-    // Straight wall
-    shape.moveTo(sL[0], sL[1]);
-    shape.lineTo(eL[0], eL[1]);
-    shape.lineTo(eR[0], eR[1]);
-    shape.lineTo(sR[0], sR[1]);
-    shape.closePath();
+    // Straight wall.
+    // A wall that ends on this one's face used to leave its square cap buried in
+    // this body with this wall's face running straight across the junction, so a
+    // T read as a wall vanishing into a solid. Cut the face where the other
+    // wall's footprint covers it. Only a wall whose own ends are square is cut
+    // here: a mitred end is the corner's business and is left exactly as it was.
+    const notches = (!startFaces.joined && !endFaces.joined)
+      ? hostNotches(
+        L,
+        T,
+        sameKind
+          .filter((e) => e.id !== el.id)
+          .map((e) => ({
+            a: toLocal(e.params.start![0], e.params.start![1]),
+            b: toLocal(e.params.end![0], e.params.end![1]),
+            thickness: Number(e.params.thickness ?? 0.2),
+          })),
+      )
+      : [];
+    if (!notches.length) {
+      shape.moveTo(sL[0], sL[1]);
+      shape.lineTo(eL[0], eL[1]);
+      shape.lineTo(eR[0], eR[1]);
+      shape.lineTo(sR[0], sR[1]);
+      shape.closePath();
+    } else {
+      // Local frame: u runs 0..L along the wall, v runs 0..T across it.
+      const face0 = notches.filter((n) => n.face === 0).sort((a, b) => a.u1 - b.u1);
+      const face1 = notches.filter((n) => n.face === 1).sort((a, b) => b.u2 - a.u2);
+      shape.moveTo(0, 0);
+      for (const n of face0) {
+        shape.lineTo(n.u1, 0);
+        shape.lineTo(n.u1, n.depth);
+        shape.lineTo(n.u2, n.depth);
+        shape.lineTo(n.u2, 0);
+      }
+      shape.lineTo(L, 0);
+      shape.lineTo(L, T);
+      for (const n of face1) {
+        shape.lineTo(n.u2, T);
+        shape.lineTo(n.u2, T - n.depth);
+        shape.lineTo(n.u1, T - n.depth);
+        shape.lineTo(n.u1, T);
+      }
+      shape.lineTo(0, T);
+      shape.closePath();
+    }
   }
 
   const geo = new THREE.ExtrudeGeometry(shape, { depth: H, bevelEnabled: false });
@@ -2776,12 +2817,31 @@ function createMeshBase(el: AuthoredElement): THREE.Object3D | null {
             const halfT0 = (Number(p.thickness) || 0.2) / 2;
             const joinStatus0 = String(el.properties?.joinStatus ?? "allow");
             const peers0 = elements.filter((w) => w.type === el.type && w.params.start && w.params.end);
-            return {
-              start: computeWallEndFaces(s[0], s[1], dX, dZ, halfT0, el.id, joinStatus0, peers0),
-              end: computeWallEndFaces(e[0], e[1], dX, dZ, halfT0, el.id, joinStatus0, peers0),
-            };
+            const startFaces = computeWallEndFaces(s[0], s[1], dX, dZ, halfT0, el.id, joinStatus0, peers0);
+            const endFaces = computeWallEndFaces(e[0], e[1], dX, dZ, halfT0, el.id, joinStatus0, peers0);
+            // A wall whose own ends are square is cut where another wall ends on its
+            // face; a mitred end belongs to the corner and is left exactly as it was.
+            const notches = (!startFaces.joined && !endFaces.joined)
+              ? hostNotches(
+                L0,
+                Number(p.thickness) || 0.2,
+                peers0
+                  .filter((w) => w.id !== el.id)
+                  .map((w) => {
+                    const ws = w.params.start!, we = w.params.end!;
+                    // hostNotches measures v across the wall from 0 at one face to T
+                    // at the other; the lateral axis here is centred on the centreline.
+                    const lu = (qx: number, qz: number): [number, number] => [
+                      (qx - s[0]) * dX + (qz - s[1]) * dZ,
+                      (qx - s[0]) * dZ - (qz - s[1]) * dX + (Number(p.thickness) || 0.2) / 2,
+                    ];
+                    return { a: lu(ws[0], ws[1]), b: lu(we[0], we[1]), thickness: Number(w.params.thickness ?? 0.2) };
+                  }),
+              )
+              : [];
+            return { start: startFaces, end: endFaces, notches };
           })();
-          const __mesh = __builder(__ends ? { ...el, __endFaces: __ends } : el);
+          const __mesh = __builder(__ends ? { ...el, __endFaces: __ends, __notches: __ends.notches } : el);
           if (__mesh) {
             return cutOpeningsInWallObject(__mesh, el, openings) ?? __mesh;
           }

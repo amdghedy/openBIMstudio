@@ -115,3 +115,78 @@ export function mitreEndFaces(
   const faceR: V2 = okR ? cR! : aR;
   return atStart ? { left: faceL, right: faceR, joined: true } : { left: faceR, right: faceL, joined: true };
 }
+
+
+/**
+ * The part of a host's face that a peer's body covers, in the host's own frame.
+ *
+ * A wall that ends on another wall's face leaves its square cap buried in the
+ * host and the host's face runs across the junction, so the T reads as a wall
+ * disappearing into a solid rather than two walls meeting. The host has to be
+ * cut to receive it: for each face the peer crosses, the interval of that face
+ * the peer's footprint covers, and how far the peer reaches in from that face
+ * (to its own end, or right through when it passes the far face).
+ *
+ * Coordinates are the host's: u runs 0..length along the wall, v runs 0..thickness
+ * across it. Faces are 0 (v = 0) and 1 (v = thickness).
+ */
+export interface HostNotch { face: 0 | 1; u1: number; u2: number; depth: number }
+
+export function hostNotches(
+  length: number,
+  thickness: number,
+  peers: { a: V2; b: V2; thickness: number }[],
+  endMargin = 0.05,
+): HostNotch[] {
+  const out: HostNotch[] = [];
+  if (!(length > 0) || !(thickness > 0)) return out;
+  for (const p of peers) {
+    const t = Math.max(0.005, Number(p.thickness) > 0 ? Number(p.thickness) : 0.2);
+    const du = p.b[0] - p.a[0], dv = p.b[1] - p.a[1];
+    const len = Math.hypot(du, dv);
+    if (len < 1e-6) continue;
+    const ux = du / len, uv = dv / len;
+    const nx = -uv, nv = ux;
+    const h = t / 2;
+    const quad: V2[] = [
+      [p.a[0] + nx * h, p.a[1] + nv * h],
+      [p.b[0] + nx * h, p.b[1] + nv * h],
+      [p.b[0] - nx * h, p.b[1] - nv * h],
+      [p.a[0] - nx * h, p.a[1] - nv * h],
+    ];
+    const us = quad.map((q) => q[0]);
+    const vs = quad.map((q) => q[1]);
+    const minU = Math.min(...us), maxU = Math.max(...us);
+    const minV = Math.min(...vs), maxV = Math.max(...vs);
+    // The peer has to reach the host's body somewhere along its length, and not
+    // only at an end: a corner is the mitre's business, not a notch.
+    if (maxU < endMargin || minU > length - endMargin) continue;
+    if (maxV <= 1e-6 || minV >= thickness - 1e-6) continue;
+    for (const face of [0, 1] as const) {
+      const lineV = face === 0 ? 0 : thickness;
+      const crosses = face === 0
+        ? minV < -1e-6 && maxV > 1e-6
+        : minV < thickness - 1e-6 && maxV > thickness + 1e-6;
+      if (!crosses) continue;
+      const cross: number[] = [];
+      for (let i = 0; i < 4; i++) {
+        const q1 = quad[i], q2 = quad[(i + 1) % 4];
+        const d1 = q1[1] - lineV, d2 = q2[1] - lineV;
+        if (Math.abs(d1) < 1e-9) cross.push(q1[0]);
+        if ((d1 < 0 && d2 > 0) || (d1 > 0 && d2 < 0)) {
+          const k = d1 / (d1 - d2);
+          cross.push(q1[0] + k * (q2[0] - q1[0]));
+        }
+      }
+      if (cross.length < 2) continue;
+      const u1 = Math.min(...cross), u2 = Math.max(...cross);
+      if (u2 <= endMargin || u1 >= length - endMargin) continue;
+      const depth = face === 0
+        ? Math.min(thickness, Math.max(0, maxV))
+        : Math.min(thickness, Math.max(0, thickness - minV));
+      if (depth <= 1e-6) continue;
+      out.push({ face, u1: Math.max(0, u1), u2: Math.min(length, u2), depth });
+    }
+  }
+  return out;
+}

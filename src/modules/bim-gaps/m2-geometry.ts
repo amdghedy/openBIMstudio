@@ -976,7 +976,7 @@ export interface WallEndFaces { left: Vec2; right: Vec2; joined: boolean }
 export interface CompoundWallEnds { start?: WallEndFaces | null; end?: WallEndFaces | null }
 
 /** Builds a compound wall mesh with multiple side-by-side layers */
-export function buildCompoundWall(p: any, layers: Array<{name: string, thickness: number, color: string}>, colorFallback: string, ends?: CompoundWallEnds): GeoResult | null {
+export function buildCompoundWall(p: any, layers: Array<{name: string, thickness: number, color: string}>, colorFallback: string, ends?: CompoundWallEnds, notches?: Array<{ face: 0 | 1; u1: number; u2: number; depth: number }>): GeoResult | null {
   if (!p.start || !p.end) return null;
   const dx = p.end[0] - p.start[0], dz = p.end[1] - p.start[1];
   const L = Math.hypot(dx, dz);
@@ -1065,8 +1065,45 @@ export function buildCompoundWall(p: any, layers: Array<{name: string, thickness
       const uE0 = faceU(ends?.end, t0, L), uE1 = faceU(ends?.end, t1, L);
       prismFromPolygon([planAt(uS0, t0), planAt(uE0, t0), planAt(uE1, t1), planAt(uS1, t1)], E, E + H, soup);
     } else {
-      const prof: Vec2[] = [[0, 0], [L, 0], [L, H], [0, H]];
-      extrudeProfile(prof, [sx, E, sz], dir, lat, t, soup);
+      const t0 = currentOffset, t1 = currentOffset + t;
+      // A wall that ends on this one's face leaves its cap buried in this body and
+      // this wall's face runs straight across the junction, so the T reads as a wall
+      // vanishing into a solid. The notch is that part of the face the other wall's
+      // footprint covers, measured in from the face it arrives at; every layer the
+      // notch reaches is cut, so a host thick enough to swallow the wall breaks on
+      // both sides.
+      const cuts = (notches || [])
+        .map((n) => {
+          const faceOff = n.face === 0 ? -totalT / 2 : totalT / 2;
+          const inner = n.face === 0 ? faceOff + n.depth : faceOff - n.depth;
+          return { u1: n.u1, u2: n.u2, lo: Math.min(faceOff, inner), hi: Math.max(faceOff, inner) };
+        })
+        .filter((n) => n.hi > t0 + 1e-9 && n.lo < t1 - 1e-9)
+        .sort((a, b) => a.u1 - b.u1);
+      if (!cuts.length) {
+        const prof: Vec2[] = [[0, 0], [L, 0], [L, H], [0, H]];
+        extrudeProfile(prof, [sx, E, sz], dir, lat, t, soup);
+      } else {
+        const whole = cuts.find((n) => n.lo <= t0 + 1e-9 && n.hi >= t1 - 1e-9);
+        if (whole) {
+          // The notch goes right through this layer: two solids, one either side.
+          if (whole.u1 > 1e-6) prismFromPolygon([planAt(0, t0), planAt(whole.u1, t0), planAt(whole.u1, t1), planAt(0, t1)], E, E + H, soup);
+          if (whole.u2 < L - 1e-6) prismFromPolygon([planAt(whole.u2, t0), planAt(L, t0), planAt(L, t1), planAt(whole.u2, t1)], E, E + H, soup);
+        } else {
+          const low = cuts.find((n) => n.lo <= t0 + 1e-9);
+          const high = cuts.find((n) => n.hi >= t1 - 1e-9);
+          const poly: Vec2[] = [];
+          if (low) {
+            poly.push(planAt(0, t0), planAt(low.u1, t0), planAt(low.u1, low.hi), planAt(low.u2, low.hi), planAt(low.u2, t0), planAt(L, t0));
+            poly.push(planAt(L, t1), planAt(0, t1));
+          } else if (high) {
+            poly.push(planAt(0, t0), planAt(L, t0), planAt(L, t1), planAt(high.u2, t1), planAt(high.u2, high.lo), planAt(high.u1, high.lo), planAt(high.u1, t1), planAt(0, t1));
+          } else {
+            poly.push(planAt(0, t0), planAt(L, t0), planAt(L, t1), planAt(0, t1));
+          }
+          prismFromPolygon(poly, E, E + H, soup);
+        }
+      }
     }
     
     parts.push({
