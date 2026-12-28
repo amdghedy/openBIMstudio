@@ -20781,7 +20781,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         lastPlotChoices = { layout: o.layout, setupName: o.setupName, paper: o.paper, land: o.land, scale: o.scale, area: o.area };
         closeOverlay();
         void downloadCadLayoutPdf(
-          { layout: modelLayout, model: modelEnts, blocks: doc!.blocks, setups: { ...(doc!.pageSetups ?? {}), [setup.name]: setup }, layers: doc!.layers, objectLineweights: objlw, plotStyle },
+          { layout: modelLayout, model: modelEnts, blocks: doc!.blocks, setups: { ...(doc!.pageSetups ?? {}), [setup.name]: setup }, layers: doc!.layers, objectLineweights: objlw, plotStyle, units: doc!.units },
           `${base}-Model.pdf`,
         );
         logCmd(`PLOT: vector PDF of Model (${o.paper} ${setup.orient}) downloading — ${o.area} area at ${Vp8.plotScaleLabel(o.scale)} scale.`);
@@ -20798,7 +20798,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       lastPlotChoices = { layout: o.layout, setupName: o.setupName, paper: o.paper, land: o.land, scale: o.scale, area: o.area };
       closeOverlay();
       void downloadCadLayoutPdf(
-        { layout: plotLayout, model: modelEnts, blocks: doc!.blocks, setups: doc!.pageSetups, layers: doc!.layers, objectLineweights: objlw, plotStyle },
+        { layout: plotLayout, model: modelEnts, blocks: doc!.blocks, setups: doc!.pageSetups, layers: doc!.layers, objectLineweights: objlw, plotStyle, units: doc!.units },
         `${base}-${layout.name}.pdf`,
       );
       logCmd(`PLOT: vector PDF of layout "${layout.name}" (${plotLayout.paper ?? "A3"}) downloading — viewport scales as drawn.`);

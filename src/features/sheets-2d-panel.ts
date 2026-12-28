@@ -2767,6 +2767,7 @@ async function placeCadLayoutOnSheet(layoutIndex: number): Promise<void> {
     blocks: live.doc.blocks,
     setups: live.doc.pageSetups,
     layers: live.doc.layers,
+    units: live.doc.units,
   };
   let geom: { segments: Array<{ x1: number; y1: number; x2: number; y2: number }> } & Record<string, unknown>;
   let page: { w: number; h: number };
@@ -2792,15 +2793,6 @@ async function placeCadLayoutOnSheet(layoutIndex: number): Promise<void> {
   const view = createView("drafting", `${live.name || "Drawing"} — ${layout.name}`);
   // 1:1 paper space: the snapshot is in sheet millimetres, the scene in metres.
   updateView(view.id, { scale: 1 });
-  try {
-    let mnx = Infinity, mny = Infinity, mxx = -Infinity, mxy = -Infinity;
-    for (const g of raw.segments) {
-      mnx = Math.min(mnx, g.x1, g.x2); mxx = Math.max(mxx, g.x1, g.x2);
-      mny = Math.min(mny, g.y1, g.y2); mxy = Math.max(mxy, g.y1, g.y2);
-    }
-    // eslint-disable-next-line no-console
-    console.log(`[cad-sheet] ${layout.name} page ${page.w.toFixed(0)}x${page.h.toFixed(0)}mm, content ${(mxx - mnx).toFixed(1)}x${(mxy - mny).toFixed(1)}mm at (${mnx.toFixed(1)},${mny.toFixed(1)}), view.scale=${(getView(view.id)?.scale ?? -1)}`);
-  } catch { /* diagnostics only */ }
   setCadSheetSnapshot(view.id, {
     name: live.name || "Drawing",
     layoutName: layout.name,
