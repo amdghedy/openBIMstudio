@@ -45,7 +45,7 @@ import {
   clipViewportRect,
   createViewport,
 } from "../cad-viewer/cad-viewport-a8";
-import { modelToSheet } from "../cad-viewer/viewer-math";
+import { entityBBox, modelToSheet, unionBBox } from "../cad-viewer/viewer-math";
 import { resolveInsert } from "../drawings/block-refs";
 import { tessellatePolyline } from "../drawings/dxf-geometry";
 import { aciToRgb } from "../drawings/aci";
@@ -85,6 +85,14 @@ export interface CadLayoutPlotInput {
    * plot. The caller passes the viewer's live table.
    */
   plotStyle?: { table: PlotStyleTable; fileName?: string } | null;
+  /**
+   * The drawing's units as the reader reports them ("mm", "ft", "in"...).
+   * Paper space in an imperial drawing is laid out in INCHES even when the
+   * model is in feet, so a layout's viewport rects and paper entities are
+   * inches while the paper size is millimetres — reading one as the other made
+   * his A3 layout 17.8 x 9.0 mm on a 420 x 297 page.
+   */
+  units?: string;
 }
 
 export interface CadPlotSegment {
@@ -395,11 +403,72 @@ function collectEntity(
  * segments and texts (sheet millimetres). No PDF is touched, so the
  * transform and clipping are directly assertable in a node test.
  */
+/**
+ * Millimetres per paper-space unit for a layout.
+ *
+ * Paper space is not always in millimetres: an imperial drawing lays its
+ * viewports and titleblock out in inches (his A3 layout has a 8.99-unit-tall
+ * viewport and a 16.5 x 11.7-unit page, which is A3 in inches). The collector
+ * used to read those numbers as millimetres, so his layout came out 17.8 x 9.0
+ * on a 420 x 297 page — about 25 times too small. The paper size is known in
+ * millimetres, so the ratio between it and the layout's own extents names the
+ * unit: snap it to mm, cm, inches, feet or metres, and default to 1 (already
+ * millimetres) when nothing fits.
+ */
+function paperUnitScale(input: CadLayoutPlotInput, pageWmm: number, pageHmm: number): number {
+  // Viewports carry finite rects; paper entities may not (a text with no
+  // height gives a non-finite box), so they are only a fallback.
+  let ext: ReturnType<typeof entityBBox> | null = null;
+  for (const vp of input.layout.viewports ?? []) {
+    const r = viewportRectOf(vp);
+    if (![r.minX, r.minY, r.maxX, r.maxY].every(Number.isFinite)) continue;
+    ext = unionBBox(ext, { minX: r.minX, minY: r.minY, maxX: r.maxX, maxY: r.maxY });
+  }
+  if (!ext) {
+    for (const e of input.layout.entities ?? []) {
+      const b = entityBBox(e);
+      if (!b || ![b.minX, b.minY, b.maxX, b.maxY].every(Number.isFinite)) continue;
+      ext = unionBBox(ext, b);
+    }
+  }
+  if (!ext) return 1;
+  const wUnits = ext.maxX - ext.minX;
+  const hUnits = ext.maxY - ext.minY;
+  if (!(wUnits > 0) || !(hUnits > 0)) return 1;
+  const ratio = Math.max(pageWmm / wUnits, pageHmm / hUnits);
+  if (!Number.isFinite(ratio) || ratio <= 0) return 1;
+  const candidates = [1, 10, 25.4, 304.8, 1000];
+  let best = 1;
+  let bestErr = Infinity;
+  for (const cand of candidates) {
+    const err = Math.abs(Math.log(ratio / cand));
+    if (err < bestErr) { bestErr = err; best = cand; }
+  }
+  // Only trust a non-1 unit when the fit is close; otherwise the layout is
+  // already in millimetres and a stray extent must not rescale the page.
+  return bestErr < 0.15 ? best : 1;
+}
+
+/** The viewport's paper rect (clipViewportRect without the import cycle). */
+function viewportRectOf(vp: { center: Pt; width: number; height: number }): Rect {
+  return {
+    minX: vp.center.x - vp.width / 2,
+    minY: vp.center.y - vp.height / 2,
+    maxX: vp.center.x + vp.width / 2,
+    maxY: vp.center.y + vp.height / 2,
+  };
+}
+
 export function collectCadLayoutGeometry(input: CadLayoutPlotInput): CadLayoutPlotGeometry {
   const { w, h } = cadLayoutPageMm(input);
   const pageW = w * MM_TO_PT;
   const pageH = h * MM_TO_PT;
   const pageRect: Rect = { minX: 0, minY: 0, maxX: w, maxY: h };
+  const u = /^(in|inch|inches|ft|foot|feet|mil|yd|yard)/i.test(String(input.units ?? ""))
+    ? 25.4
+    : paperUnitScale(input, w, h);
+  const toMm = (p: Pt): Pt => ({ x: p.x * u, y: p.y * u });
+  const rectMm = (r: Rect): Rect => ({ minX: r.minX * u, minY: r.minY * u, maxX: r.maxX * u, maxY: r.maxY * u });
   const c: Collector = { segs: [], texts: [], layers: input.layers, blocks: input.blocks, objectLineweights: input.objectLineweights !== false, plotStyle: input.plotStyle ?? null };
   const identity = (p: Pt): Pt => p;
 
@@ -409,10 +478,22 @@ export function collectCadLayoutGeometry(input: CadLayoutPlotInput): CadLayoutPl
   // centre, so a twisted viewport plots rotated, as the canvas shows
   // it. The clip stays the axis-aligned viewport rect: the window
   // does not rotate, only the content inside it.
-  for (const vp of input.layout.viewports ?? []) {
-    if (!vp.viewCenter) continue;
-    const rect = clipViewportRect(vp);
-    const toSheet = (p: Pt): Pt => modelToSheet(vp, p);
+  // A viewport with no stored model centre used to be skipped, which left the
+  // layout drawing only its paper-space furniture (frame, titleblock) — his
+  // A3 layout came out 17.8 x 9.0 mm on a 420 x 297 mm page. Centre the model
+  // extents on it instead, the way createViewport() does.
+  let modelCentre: Pt | null = null;
+  const centreOfModel = (): Pt => {
+    if (modelCentre) return modelCentre;
+    let b: ReturnType<typeof entityBBox> | null = null;
+    for (const e of input.model) b = unionBBox(b, entityBBox(e));
+    modelCentre = b ? { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 } : { x: 0, y: 0 };
+    return modelCentre;
+  };
+  for (const vpRaw of input.layout.viewports ?? []) {
+    const vp = vpRaw.viewCenter ? vpRaw : { ...vpRaw, viewCenter: centreOfModel() };
+    const rect = rectMm(clipViewportRect(vp));
+    const toSheet = (p: Pt): Pt => toMm(modelToSheet(vp, p));
     const rotDeg = -(vp.twist ?? 0);
   for (const e of input.model) collectEntity(c, e, toSheet, rect, rotDeg, 0);
     // Viewport border, as the canvas draws it — except on a synthetic
@@ -435,7 +516,7 @@ export function collectCadLayoutGeometry(input: CadLayoutPlotInput): CadLayoutPl
   }
 
   // 2. Paper-space entities (the sheet's own titleblock etc.), on top.
-  for (const e of input.layout.entities ?? []) collectEntity(c, e, identity, pageRect, 0, 0);
+  for (const e of input.layout.entities ?? []) collectEntity(c, e, toMm, pageRect, 0, 0);
 
   return { pageW, pageH, segments: c.segs, texts: c.texts };
 }
