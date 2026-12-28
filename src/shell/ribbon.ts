@@ -4185,8 +4185,8 @@ function syncContextTab() {
  */
 const TAB_OVERFLOW_ORDER = [
   "edit", "clash", "coordinate", "collaborate", "massing-site", "analyze",
-  "parametric", "manage", "view", "annotate", "insert", "systems", "structure",
-  "architecture",
+  "parametric", "manage", "architecture", "structure", "systems", "insert",
+  "annotate", "view",
 ];
 
 /** Re-fit the tab strip to the width it has, hiding the least-used tabs. */
