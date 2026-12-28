@@ -2864,11 +2864,28 @@ async function placeCadLayoutOnSheet(layoutIndex: number): Promise<void> {
   const after = getSheet(currentSheetId);
   pushSheetChange("Place CAD drawing", before, after ? cloneSheet(after) : null);
   if (fitScale < 1) {
+    // The number has to be the one the sheet will draw at, not the one this
+    // function would like: the viewport is fitted by computeViewportTransform
+    // (8% padding, rounded to a readable denominator), so read the scale back
+    // from that transform rather than from the frame arithmetic above. A label
+    // that disagrees with the drawing is worse than no label.
+    let drawn = "";
+    try {
+      const placedView = getView(placed.viewId ?? view.id);
+      const placedSheet = getSheet(currentSheetId);
+      if (placedView && placedSheet) {
+        const scene = await getSceneForView(placedView);
+        const denom = computeViewportTransform(placed, placedSheet, placedView, scene).scaleDenom;
+        if (Number.isFinite(denom) && denom > 0) {
+          drawn = denom < 1.05 ? "1:1" : `1:${Math.round(denom * 10) / 10} (${Math.round(100 / denom)}%)`;
+        }
+      }
+    } catch { /* fall through to the size-only message */ }
     try {
       window.dispatchEvent(new CustomEvent("obs-toast", {
         detail: {
           kind: "info",
-          message: `Placed ${layout.name} at ${Math.round(fitScale * 100)}%: its ${Math.round(contentW)} x ${Math.round(contentH)} mm of drawing is larger than the ${Math.round(availW)} x ${Math.round(availH)} mm frame, so it is fitted rather than cut.`,
+          message: `Placed ${layout.name}${drawn ? ` at ${drawn}` : ""}: its ${Math.round(contentW)} x ${Math.round(contentH)} mm of drawing is larger than the ${Math.round(availW)} x ${Math.round(availH)} mm frame, so it is fitted rather than cut.`,
           timeout: 6000,
         },
       }));
