@@ -90,9 +90,19 @@ test('document chain: wall → openings → schedules → section → sheets', a
       return els.filter((e: any) => String(e?.type ?? '').toLowerCase() === t).length;
     }, type);
 
-  /** The largest visible canvas: the 3D viewport, measured fresh. */
-  const viewportBox = async () =>
-    page.evaluate(() => {
+  /**
+   * The largest visible canvas: the 3D viewport, measured fresh.
+   *
+   * Measured until it stops moving. The ribbon's height depends on what is on
+   * it - a tab switch can move the least-used tabs into the More menu, which
+   * takes the row from two lines to one and lifts the canvas by its height.
+   * The canvas reports its new box a frame or two after the row settles, so a
+   * single read can hand back the box from before the switch and the click
+   * then lands beside the wall.
+   */
+  const viewportBox = async () => {
+    const read = () =>
+      page.evaluate(() => {
       const cs = [...document.querySelectorAll('canvas')].filter(
         (c) => c.offsetWidth > 200 && c.offsetHeight > 200,
       );
@@ -100,7 +110,16 @@ test('document chain: wall → openings → schedules → section → sheets', a
       if (!cs[0]) return null;
       const r = cs[0].getBoundingClientRect();
       return { x: r.x, y: r.y, width: r.width, height: r.height };
-    });
+      });
+    let prev = await read();
+    for (let i = 0; i < 12; i++) {
+      await page.waitForTimeout(60);
+      const next = await read();
+      if (next && prev && next.x === prev.x && next.y === prev.y && next.width === prev.width && next.height === prev.height) return next;
+      prev = next;
+    }
+    return prev;
+  };
 
   /**
    * Place an opening on the wall and wait until it exists.
