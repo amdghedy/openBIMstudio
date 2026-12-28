@@ -9972,7 +9972,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       // this cannot touch the pictures of the file arriving now.
       dropEmbeddedPictures();
       doc = r.doc;
-      try { console.log(`[cad-timing] document ready ${Date.now() - t0} ms`); } catch { /* timing only */ }
+      try { console.log(`[cad-timing] document ready ${Date.now() - t0} ms (${doc.entities.length} entities)`); } catch { /* timing only */ }
       {
         // Why the drawing opened the way it did: the cost expansion would have
         // had, the limit it was measured against, and the decision.

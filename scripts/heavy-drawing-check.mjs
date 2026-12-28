@@ -68,13 +68,17 @@ try {
   await page.goto(urlArg, { waitUntil: "domcontentloaded", timeout: 60000 });
   await page.waitForFunction(() => document.documentElement.getAttribute("data-obs-home") === "ready", null, { timeout: 60000 });
   await page.setInputFiles("#obs-2d-file", dwg);
+  // Readiness comes from the app itself: it logs "[cad-timing] first frame" once
+  // the drawing is parsed, its scene built and a frame painted. Scraping an
+  // "Objects N" label out of the page never worked for a CAD drawing - that
+  // counter is the BIM model count, so a drawing that opened reported 0.
   for (let i = 0; i < 90; i++) {
     await page.waitForTimeout(2000);
     if (crashed) break;
-    const seen = await page.evaluate(() => (document.body.innerText.match(/Objects\s+([\d,]+)/) || [])[1] || "0").catch(() => "0");
-    result.objects = Number(String(seen).replace(/,/g, "")) || 0;
-    if (result.objects > 0) break;
+    if (timings.some((t) => t.startsWith("[cad-timing] first frame"))) break;
   }
+  const ready = timings.find((t) => t.startsWith("[cad-timing] document ready")) || "";
+  result.objects = Number((ready.match(/\((\d+) entities\)/) || [])[1] || 0);
 } catch (e) {
   console.log("[heavy] failed:", String(e).slice(0, 120));
 }
