@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { enterWorkspaceFromLanding } from './entry';
+import { clickRibbonTab } from './helpers/ribbon-tab';
 
 /**
  * family-store-bridge.spec.ts — browser proof for the two-way bridge
@@ -65,8 +66,7 @@ async function openCreator(page: Page): Promise<void> {
   // ("Families" group) — it moved there from the Insert tab's
   // "Load from Library" group. (A separate "Family Creator" panel toggle
   // also exists on the Manage tab, but that is not the engine this opens.)
-  const tab = page.locator('button.obs-ribbon__tab[data-tab="parametric"]');
-  if (await tab.count()) await tab.first().click();
+  await clickRibbonTab(page, 'Parametric');
   await page.getByRole("button", { name: "Family Creator", exact: true }).first().click();
   await expect(page.locator(".obs-fe-backdrop.is-open")).toBeVisible({ timeout: 15000 });
 }

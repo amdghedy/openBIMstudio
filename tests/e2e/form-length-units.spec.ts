@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { enterWorkspaceFromLanding } from './entry';
+import { clickRibbonTab } from './helpers/ribbon-tab';
 
 // US imperial proof for the shared form: metre fields in engine dialogs follow the project unit.
 // Drives the REAL UI: Analyze tab → "RC Beam" dialog (fields Width b / Depth h / Effective depth d are metre fields).
@@ -14,7 +15,7 @@ async function enterAuthoring(page: Page): Promise<void> {
 }
 
 async function openRcBeam(page: Page): Promise<void> {
-  await page.locator('button.obs-ribbon__tab[data-tab="analyze"]').click();
+  await clickRibbonTab(page, 'Analyze');
   await page.waitForTimeout(350);
   await page.getByRole('button', { name: 'RC Beam', exact: true }).first().click();
   await expect(page.locator('.obs-form-modal')).toBeVisible({ timeout: 15000 });
@@ -76,7 +77,7 @@ test('Project units = Imperial (Manage → Units) puts dialog fields in feet-inc
   await page.evaluate(async () => { await (window as any).__OBS_CTX__.features.projects.createProject('Units proof'); });
 
   const setProjectUnits = async (value: 'imperial' | 'metric') => {
-    await page.locator('button.obs-ribbon__tab[data-tab="manage"]').click();
+    await clickRibbonTab(page, 'Manage');
     await page.waitForTimeout(350);
     await page.getByRole('button', { name: 'Units', exact: true }).first().click();
     const sel = page.locator('#obs-meta-units');
