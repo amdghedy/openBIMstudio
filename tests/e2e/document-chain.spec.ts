@@ -32,7 +32,15 @@ test('document chain: wall → openings → schedules → section → sheets', a
 
   /** Click a ribbon tab by id, then a strip button by its visible label. */
   const gotoTab = async (tabId: string) => {
-    await page.locator(`button.obs-ribbon__tab[data-tab="${tabId}"]`).click();
+    // The strip fits itself to the window: on a narrow one the least-used tabs
+    // live in the More menu, so a tab is either on the row or one click away.
+    const onRow = page.locator(`button.obs-ribbon__tab[data-tab="${tabId}"]`);
+    if (await onRow.isVisible().catch(() => false)) {
+      await onRow.click();
+    } else {
+      await page.locator('button.obs-ribbon__tab--more').click();
+      await page.locator('.obs-ribbon__tabmenu-item', { hasText: new RegExp(`^${await onRow.textContent() ?? tabId}$`) }).first().click();
+    }
     await page.waitForTimeout(350);
   };
   const clickStripButton = async (label: string) => {
