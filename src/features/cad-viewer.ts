@@ -1,4 +1,5 @@
 import { exportConstraints, verifyConstraints } from "../modules/cad-viewer/constraint-store";
+import { setOpenCadDocumentGetter } from "../modules/cad/open-document";
 import * as MG from "../modules/cad-viewer/measure-geometry";
 import * as OSM from "../modules/cad-viewer/osmode";
 import { domT } from "../core/dom-translate";
@@ -2870,6 +2871,12 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
   let layoutI = -1;
   /** Last paper layout entered, so MODEL/PAPER returns to it (A13). */
   let lastPaperLayoutI = 0;
+  // The sheets panel reads the open drawing through this getter instead of
+  // importing the editor (which would pull the whole viewer into the sheets
+  // chunk). It reports the live document, so closing the drawing answers null.
+  setOpenCadDocumentGetter(() =>
+    doc ? { name: name || "Drawing", doc, model: modelEnts, layoutIndex: layoutI } : null,
+  );
   const layoutIdxCache = new Map<number, M.SpatialIndex>();
   let press: { x: number; y: number; moved: boolean; id: number; band?: boolean; add?: boolean; cycle?: boolean; lasso?: boolean } | null = null;
   const sel = new Set<number>();

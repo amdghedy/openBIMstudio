@@ -3,6 +3,7 @@
  * Loaded lazily by projects.ts on save and on open.
  */
 import { registerModuleState } from "./module-state";
+import { exportCadSheetViewsState, importCadSheetViewsState } from "../sheets/cad-sheet-view";
 import { exportGroupsState, importGroupsState } from "../model-groups/types";
 import { exportScopeBoxState, importScopeBoxState } from "../scope-box/scope-box";
 import { exportViewFiltersState, importViewFiltersState } from "../view-filters/view-filters";
@@ -35,6 +36,11 @@ let registered = false;
 export function registerProjectModuleStates(): void {
   if (registered) return;
   registered = true;
+  registerModuleState("cadSheetViews", {
+    serialize: () => exportCadSheetViewsState(),
+    restore: (v: unknown) => importCadSheetViewsState(v),
+    reset: () => importCadSheetViewsState(null),
+  });
   registerModuleState("modelGroups", { serialize: () => nonEmpty(exportGroupsState()), restore: importGroupsState, reset: () => importGroupsState([]) });
   registerModuleState("scopeBoxes", { serialize: () => nonEmpty(exportScopeBoxState()), restore: importScopeBoxState, reset: () => importScopeBoxState([]) });
   registerModuleState("viewFilters", {

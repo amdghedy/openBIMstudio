@@ -25,6 +25,7 @@ import { getView, vgSourceViewId } from "../store";
 import { viewTemplatesStore } from "../../view-templates/view-templates-store";
 import { annotationCategoryVisible } from "../../view-templates/vg-apply";
 import { hiddenAnnotationIdSet } from "../annotation-visibility";
+import { getCadSheetSnapshot } from "../../sheets/cad-sheet-view";
 
 /** Minimum drafting frame (metres): roughly A4 landscape at 1:20. */
 export const DRAFTING_MIN_FRAME = { w: 0.5, h: 0.35 };
@@ -61,6 +62,40 @@ export async function generateDraftingScene(def: ViewDef): Promise<Scene2D> {
     if (!b) continue;
     minX = Math.min(minX, b.minX); maxX = Math.max(maxX, b.maxX);
     minZ = Math.min(minZ, b.minZ); maxZ = Math.max(maxZ, b.maxZ);
+  }
+
+  // A CAD drawing carried on this view: the layout's own linework, already in
+  // sheet millimetres from collectCadLayoutGeometry. Drawn at 1:1 — the
+  // drafting view's scale is 1 for these — so a sheet of his DWG prints the
+  // drawing at its paper size instead of an empty page.
+  const cad = getCadSheetSnapshot(def.id);
+  if (cad) {
+    const k = 0.001; // sheet mm -> scene metres (paper space is 1:1)
+    for (const sgm of cad.segs) {
+      const c = sgm.color;
+      const color = `rgb(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)})`;
+      scene.layers.detail.push({
+        kind: "line",
+        x1: sgm.x1 * k, z1: sgm.y1 * k, x2: sgm.x2 * k, z2: sgm.y2 * k,
+        stroke: { color, widthPt: Math.max(0.05, sgm.width), dash: null },
+      });
+      minX = Math.min(minX, sgm.x1 * k, sgm.x2 * k); maxX = Math.max(maxX, sgm.x1 * k, sgm.x2 * k);
+      minZ = Math.min(minZ, sgm.y1 * k, sgm.y2 * k); maxZ = Math.max(maxZ, sgm.y1 * k, sgm.y2 * k);
+    }
+    for (const t of cad.texts) {
+      const c = t.color;
+      scene.layers.detail.push({
+        kind: "text",
+        x: t.x * k, z: t.y * k, text: t.value,
+        anchor: t.align === "center" ? "middle" : t.align === "right" ? "end" : "start",
+        sizePt: Math.max(0.5, t.size * 0.352778), // pt -> the scene's paper pt
+        rotation: t.rotation ?? 0,
+        color: `rgb(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)})`,
+        bold: !!t.bold,
+      });
+      minX = Math.min(minX, t.x * k); maxX = Math.max(maxX, t.x * k);
+      minZ = Math.min(minZ, t.y * k); maxZ = Math.max(maxZ, t.y * k);
+    }
   }
 
   if (!Number.isFinite(minX)) {
