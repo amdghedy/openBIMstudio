@@ -4174,6 +4174,78 @@ function syncContextTab() {
   renderStrip();
 }
 
+/**
+ * Tabs in the order they may be given up when the strip is short.
+ *
+ * The strip has to fit any ordinary desktop width without horizontal
+ * scrolling, and a tab that cannot be seen is a button that does not work. So
+ * the least-used tabs collapse into a More menu instead: everything here stays
+ * reachable, just one click further away. Home, File and the authoring tabs
+ * come first because they are the ones a drawing or a model session uses.
+ */
+const TAB_OVERFLOW_ORDER = [
+  "edit", "clash", "coordinate", "collaborate", "massing-site", "analyze",
+  "parametric", "manage", "architecture", "structure", "systems", "insert",
+  "annotate", "view",
+];
+
+/** Re-fit the tab strip to the width it has, hiding the least-used tabs. */
+function fitRibbonTabs(): void {
+  if (!tabsRow) return;
+  const tabs = [...tabsRow.querySelectorAll<HTMLButtonElement>(".obs-ribbon__tab")];
+  if (!tabs.length) return;
+  for (const t of tabs) t.style.display = "";
+  overflowMenu?.remove();
+  overflowMenu = null;
+  overflowBtn?.remove();
+  overflowBtn = null;
+
+  // What the row must keep besides the tabs: brand, language, account, QAT, pill.
+  const fixed = [...tabsRow.children].filter((el) => !el.classList.contains("obs-ribbon__tab")) as HTMLElement[];
+  const fixedW = fixed.reduce((sum, el) => sum + el.getBoundingClientRect().width, 0);
+  const avail = tabsRow.clientWidth - fixedW - 8;
+  let used = tabs.reduce((sum, el) => sum + el.getBoundingClientRect().width, 0);
+  if (used <= avail) return;
+
+  // Give up the least-used tabs first, leaving room for the More button.
+  const byPriority = tabs
+    .filter((el) => Number(el.dataset.prio ?? -1) >= 0 && el.dataset.active !== "1")
+    .sort((a, b) => Number(a.dataset.prio) - Number(b.dataset.prio));
+  const hidden: HTMLButtonElement[] = [];
+  for (const el of byPriority) {
+    if (used <= avail - 44) break;
+    used -= el.getBoundingClientRect().width;
+    el.style.display = "none";
+    hidden.push(el);
+  }
+  if (!hidden.length) return;
+
+  const btn = document.createElement("button");
+  btn.className = "obs-ribbon__tab obs-ribbon__tab--more";
+  btn.textContent = `More (${hidden.length})`;
+  btn.title = "Tabs that do not fit at this window width";
+  btn.onclick = (ev) => {
+    ev.stopPropagation();
+    if (overflowMenu) { overflowMenu.remove(); overflowMenu = null; return; }
+    const menu = document.createElement("div");
+    menu.className = "obs-ribbon__tabmenu";
+    for (const h of hidden) {
+      const item = document.createElement("button");
+      item.className = "obs-ribbon__tabmenu-item";
+      item.textContent = h.textContent;
+      item.onclick = () => { h.click(); };
+      menu.appendChild(item);
+    }
+    document.body.appendChild(menu);
+    const r = btn.getBoundingClientRect();
+    menu.style.left = `${Math.round(r.left)}px`;
+    menu.style.top = `${Math.round(r.bottom)}px`;
+    overflowMenu = menu;
+  };
+  tabsRow.insertBefore(btn, hidden[0].nextSibling);
+  overflowBtn = btn;
+}
+
 function renderTabs() {
   tabsRow.innerHTML = "";
   mountLanguageButton(tabsRow);
@@ -4209,6 +4281,11 @@ function renderTabs() {
       renderTabs();
       renderStrip();
     };
+    // Position in the give-up order. Home, File and the tab that is open are
+    // never given up: hiding the active tab would show a ribbon with no tab to
+    // go back to. A contextual tab is never given up either.
+    const prio = t.id === "home" || t.id === "file" || t.contextual ? -1 : TAB_OVERFLOW_ORDER.indexOf(t.id);
+    btn.dataset.prio = String(prio);
     tabsRow.appendChild(btn);
   }
 
@@ -4249,7 +4326,16 @@ function renderTabs() {
   tabsRow.appendChild(pill);
   updatePill();
   updateHistoryButtons();
+  // Fit only once the row is complete: the pill and the QAT take their width
+  // before the strip decides which tabs to give up, and a fit that runs earlier
+  // changes the row's height after the first paint, which moves the canvas
+  // under anything that measured it.
+  fitRibbonTabs();
+  requestAnimationFrame(() => fitRibbonTabs());
 }
+
+let overflowBtn: HTMLButtonElement | null = null;
+let overflowMenu: HTMLElement | null = null;
 
 function renderStrip() {
   try {
@@ -4559,6 +4645,16 @@ function setupLeftDock(mainRow: HTMLElement) {
    ═════════════════════════════════════════════════════════════════════════ */
 export function setupRibbon() {
   const app = document.getElementById("app") as HTMLElement;
+  // The tab strip fits itself to the window: a resize re-decides which tabs
+  // stay on the row and which move into the More menu.
+  let refit = 0;
+  window.addEventListener("resize", () => {
+    window.clearTimeout(refit);
+    refit = window.setTimeout(() => fitRibbonTabs(), 120);
+  });
+  document.addEventListener("click", () => {
+    if (overflowMenu) { overflowMenu.remove(); overflowMenu = null; }
+  });
   app.style.flexDirection = "column";
 
   ctx.leftHost.style.cssText =

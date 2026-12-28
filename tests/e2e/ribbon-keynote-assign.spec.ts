@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { clickRibbonTab } from './helpers/ribbon-tab';
 
 /**
  * The ribbon's Assign Keynote dialog, which is the path a user clicks first.
@@ -32,7 +33,7 @@ test('the ribbon Assign Keynote dialog draws the tag on the open plan', async ({
   // Open the plan FIRST: the assignment then arrives while the canvas is up,
   // which is the case that drew nothing.
   const ribbon = page.locator('.obs-ribbon');
-  await ribbon.getByRole('button', { name: 'View', exact: true }).click();
+  await clickRibbonTab(page, 'View');
   await ribbon.getByRole('button', { name: 'Plan', exact: true }).first().click();
   await page.locator('.obs-plan-overlay').waitFor({ timeout: 20000 });
   await page.waitForTimeout(1500);
@@ -40,7 +41,7 @@ test('the ribbon Assign Keynote dialog draws the tag on the open plan', async ({
   await page.evaluate((id) => (window as any).__OBS_CTX__.features.authoring.setSelectedIds([id]), wallId);
 
   // The Keynotes group lives on the ribbon's Annotate tab.
-  await ribbon.getByRole('button', { name: 'Annotate', exact: true }).first().click();
+  await clickRibbonTab(page, 'Annotate');
   await page.waitForTimeout(500);
   const assign = ribbon.getByRole('button', { name: 'Assign Keynote', exact: true }).first();
   await expect(assign, 'the ribbon carries the Assign Keynote button').toHaveCount(1);

@@ -49,6 +49,11 @@ test('2D plan: command line starts a tool and Esc cancels everything', async ({ 
 });
 
 test('2D plan: unknown command is reported, not ignored', async ({ page }) => {
+  // The ribbon moves the least-used tabs into a More menu on a narrow window
+  // (see fitRibbonTabs), so this test asks for an ordinary desktop width where
+  // the View tab is on the row rather than reaching through the menu: it is
+  // testing the plan command line, not the tab strip.
+  await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/');
   await enterPlatform(page);
   const ribbon = page.locator('.obs-ribbon');
