@@ -577,6 +577,101 @@ export interface TitleblockLayoutGeometry {
  * small bottom-right block the live panel/PDF used to hard-code.
  * `margin` is the sheet border inset the drawer already uses.
  */
+/**
+ * Rough advance width of a sans-serif string, in the same units as `size`.
+ * The live panel and the SVG composer draw text without a font-metrics pass,
+ * so they estimate; the PDF drawer passes its own `widthOfTextAtSize`.
+ */
+export function estimateTextWidth(text: string, size: number): number {
+  return (text ?? "").length * size * 0.52;
+}
+
+/** Trim a single line to `maxWidth` with an ellipsis. Never shrinks the type. */
+export function ellipsiseToWidth(
+  text: string,
+  maxWidth: number,
+  size: number,
+  measure: (text: string, size: number) => number = estimateTextWidth,
+): string {
+  const t = (text ?? "").trim();
+  if (!t || maxWidth <= 0) return t;
+  if (measure(t, size) <= maxWidth) return t;
+  const ell = "\u2026";
+  if (measure(ell, size) > maxWidth) return "";
+  let lo = 0;
+  let hi = t.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (measure(t.slice(0, mid).trimEnd() + ell, size) <= maxWidth) lo = mid;
+    else hi = mid - 1;
+  }
+  return t.slice(0, lo).trimEnd() + ell;
+}
+
+/**
+ * Wrap a stacked field value to at most `maxLines` lines at its own size,
+ * breaking on words and ellipsising the last line. It never shrinks: on a
+ * title block the value outranks its label, so a long project name wraps the
+ * way a real title block wraps one - "Cairo Metro Line 6 Depot -" /
+ * "Phase Two Documentation..." - rather than shrinking under its own label.
+ */
+export function wrapStackedValue(
+  value: string,
+  maxWidth: number,
+  size: number,
+  measure: (text: string, size: number) => number = estimateTextWidth,
+  maxLines = 2,
+): string[] {
+  const text = (value ?? "").trim();
+  if (!text) return [""];
+  if (maxWidth <= 0 || measure(text, size) <= maxWidth) return [text];
+  const words = text.split(/\s+/);
+  const lines: string[] = [];
+  let i = 0;
+  while (i < words.length && lines.length < maxLines) {
+    if (lines.length === maxLines - 1) {
+      lines.push(ellipsiseToWidth(words.slice(i).join(" "), maxWidth, size, measure));
+      break;
+    }
+    let cur = words[i++];
+    if (measure(cur, size) > maxWidth) {
+      // A single token wider than the column: break it, keep the rest flowing.
+      lines.push(ellipsiseToWidth(cur, maxWidth, size, measure));
+      continue;
+    }
+    while (i < words.length && measure(`${cur} ${words[i]}`, size) <= maxWidth) {
+      cur += ` ${words[i++]}`;
+    }
+    lines.push(cur);
+  }
+  return lines;
+}
+
+/**
+ * Where each stacked row starts, and what its value wraps to. A row advances by
+ * the geometry's row pitch, plus one value line of height for each extra line
+ * the value wraps to, so a two-line value pushes the rows below it down instead
+ * of printing over the next label. Every drawer walks these slots, so the
+ * panel, the SVG and the PDF agree on where each row sits.
+ */
+export function stackedRowSlots(
+  geo: TitleblockLayoutGeometry,
+  rows: Array<{ label: string; value: string }>,
+  measure: (text: string, size: number) => number = estimateTextWidth,
+  valueSize = 3.1,
+  lineGap = 3.4,
+  maxWidth = geo.fields.columnWidth,
+): Array<{ labelY: number; lines: string[] }> {
+  const slots: Array<{ labelY: number; lines: string[] }> = [];
+  let y = geo.fields.y;
+  for (const r of rows) {
+    const lines = wrapStackedValue(r.value, maxWidth, valueSize, measure);
+    slots.push({ labelY: y, lines });
+    y += geo.fields.rowPitch + (lines.length - 1) * lineGap;
+  }
+  return slots;
+}
+
 export function titleblockLayout(
   sheetW: number,
   sheetH: number,

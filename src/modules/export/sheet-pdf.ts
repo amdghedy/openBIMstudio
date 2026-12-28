@@ -21,6 +21,7 @@ import {
 } from "./pdf-output";
 import { resolveViewportStyle } from "../sheets/viewport-types";
 import {
+  stackedRowSlots,
   SCALE_BAR_HEIGHT_MM, SCALE_BAR_LABEL_GAP_MM, northArrowGeometry,
   scaleBarLayout, sheetIdentityText, titleblockRows, viewTitleText,
   type TitleblockRect,
@@ -390,18 +391,25 @@ async function drawTitleblock(
 
   const { perCol, pitch } = titleblockFieldPitch(geo, rows.length);
   const labelW = 17 * MM_TO_PT;
+  const slots = geo.fieldStacked
+    ? stackedRowSlots(geo, rows, (t, size) => regular.widthOfTextAtSize(t, size), 5, 3.4, geo.fields.columnWidth * MM_TO_PT)
+    : [];
   rows.forEach((r, i) => {
     const col = Math.floor(i / perCol);
     const row = i % perCol;
     const x = (geo.fields.x + col * geo.fields.columnWidth) * MM_TO_PT;
     const y = toPdfY(geo.fields.y + row * pitch);
     if (geo.fieldStacked) {
-      // Narrow strip: label above value, so nothing runs off the sheet edge.
+      // Narrow strip: label above value, a long value wrapping to a second line
+      // at its own size, last line ellipsised.
+      const slot = slots[i];
       plotText.draw(page, r.label, {
-        x, y, size: 4.2, font: bold, color: rgb(0.4, 0.45, 0.52),
+        x, y: toPdfY(slot.labelY), size: 4.2, font: bold, color: rgb(0.4, 0.45, 0.52),
       });
-      plotText.draw(page, r.value, {
-        x, y: toPdfY(geo.fields.y + row * pitch + 3), size: 5, font: regular, color: rgb(0.06, 0.09, 0.16),
+      slot.lines.forEach((ln, k) => {
+        plotText.draw(page, ln, {
+          x, y: toPdfY(slot.labelY + 3 + k * 3.4), size: 5, font: regular, color: rgb(0.06, 0.09, 0.16),
+        });
       });
       return;
     }
