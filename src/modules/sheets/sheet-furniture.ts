@@ -596,7 +596,11 @@ export function titleblockLayout(
       identityRotated: true,
       fieldStacked: true,
       logo: { x: rect.x + 4, y: rect.y + 4, width: width - 8, height: 20 },
-      fields: { x: rect.x + 4, y: rect.y + 30, rowPitch: 6, columnWidth: width - 8, columns: 1 },
+      // 7.5 mm pitch, not 6: a stacked row prints its label at y and its
+      // value at y + 3, so at 6 the value's descenders sat on the next row's
+      // label. The strip is 582 mm tall on A1 and holds six rows, so the air
+      // costs nothing.
+      fields: { x: rect.x + 4, y: rect.y + 30, rowPitch: 7.5, columnWidth: width - 8, columns: 1 },
       drawingBottom: sheetH - margin,
       drawingRight: rect.x - 2,
     };
