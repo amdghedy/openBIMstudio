@@ -41,11 +41,10 @@ t("explicit lineweight, linetype scale and transparency inside a block survive t
   const b = ents(r).filter((e) => e.type === "LINE").find((e) => e.start.y === 1);
   assert.strictEqual(b.lineweight, 0.25); assert.strictEqual(b.ltScale, 2); assert.ok(b.transparency > 0);
 });
-t("the default keeps the reference and its definition instead of expanding them", () => {
+t("an expanded drawing reports how many references it lost, for the save line", () => {
   const d = nativeDoc(base());
-  assert.ok(d.entities.some((e) => e.type === "INSERT"), "default expanded the reference");
-  assert.ok(d.blocks && d.blocks.B, "default lost the block definition");
-  assert.ok(d.blockExpansion && d.blockExpansion.kept === true, "default did not report kept references");
+  assert.ok(!d.entities.some((e) => e.type === "INSERT"), "default kept the reference below the limit");
+  assert.ok(d.blockExpansion && d.blockExpansion.kept === false, "default did not report the expansion");
   assert.strictEqual(d.blockExpansion.references, 1, "reference count not carried for the save line");
 });
 t("one INSERT that expands to 150 000 entities converts without a stack overflow", () => {

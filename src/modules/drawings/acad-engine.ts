@@ -1511,19 +1511,19 @@ export function mapDocument(raw: Any, format: "dwg" | "dxf", opts: { nativeBlock
     });
   }
 
-  // A block reference is part of the drawing. AutoCAD keeps it, and a file that
-  // arrives with thousands of references and leaves as loose geometry is not the
-  // same drawing - his CRVAN22 carries 9,588 references and used to save with
-  // none. So auto keeps them native; NATIVEBLOCKS OFF is how a drawing is
-  // deliberately expanded, and the count travels so the save can say so.
+  // Keep references when expansion would cost more display entities than a tab
+  // can hold, unless the caller asked for one behaviour explicitly. The count of
+  // references the file carried travels with the document either way, so the log
+  // can say what a save will and will not carry: a drawing that was expanded has
+  // no references left to write, and that used to happen without a word.
   const referenceCount = all.filter((e) => String(e?.type ?? "").toUpperCase() === "INSERT").length;
   if (opts.nativeBlocks === undefined) {
     // Measured over every entity the file holds, not just model space: a sheet
     // drawing can put its references in a paper-space block, and the cost lands
     // on the tab whichever sheet they are on.
     const estimate = estimateExpandedEntities(all, cx.blocks, claimed);
-    cx.native = true;
-    expansion = { estimate, limit: BLOCK_EXPANSION_LIMIT, kept: true, references: referenceCount };
+    if (estimate > BLOCK_EXPANSION_LIMIT) cx.native = true;
+    expansion = { estimate, limit: BLOCK_EXPANSION_LIMIT, kept: cx.native === true, references: referenceCount };
   } else if (opts.nativeBlocks === false) {
     expansion = {
       estimate: estimateExpandedEntities(all, cx.blocks, claimed),

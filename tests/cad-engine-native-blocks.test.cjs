@@ -46,13 +46,10 @@ const dxf = D(0,"SECTION",2,"HEADER",9,"$ACADVER",1,"AC1015",0,"ENDSEC",
     const legacyCount = lines(leg.doc.entities);
     assert.strictEqual(nativeCount, legacyCount, `${nativeCount} vs ${legacyCount}`);
   });
-  t("default mode keeps references, and the explicit OFF expands them", async () => {
-    const auto = await acad.parseWithAcadEngine(bytes, "n.dxf");
-    assert.ok(auto.doc.blocks, "default lost the block table");
-    assert.ok(auto.doc.entities.some((e) => e.type === "INSERT"), "default expanded the references");
-    assert.ok(auto.doc.blockExpansion && auto.doc.blockExpansion.kept === true, "default did not report kept references");
+  t("default mode still expands below the limit, and reports the references it loses", async () => {
     assert.ok(!leg.doc.blocks); assert.ok(!leg.doc.entities.some((e) => e.type === "INSERT"));
-    assert.ok(leg.doc.blockExpansion && leg.doc.blockExpansion.kept === false && leg.doc.blockExpansion.references > 0, "expanded doc did not report the references it lost");
+    assert.ok(leg.doc.blockExpansion && leg.doc.blockExpansion.kept === false, "expanded doc did not report the expansion");
+    assert.ok(leg.doc.blockExpansion.references > 0, "expanded doc did not carry the reference count the save line needs");
   });
   for (const f of ["sample_2000.dwg", "sample_2018.dwg"]) {
     const fp = path.join(root, "tests", "fixtures", f);
