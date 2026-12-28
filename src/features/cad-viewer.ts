@@ -99,7 +99,7 @@ import {
 } from "../modules/cad-viewer/cad-snap-override";
 import { resolvedOf, bindDocumentBlocks, setActiveBlocks, touchBlocks, explodeInsert, findBlock, blocksOf, resolveInsert } from "../modules/drawings/block-refs";
 import { setCurrentCadDoc, getCurrentCadDoc } from "../modules/cad-viewer/cad-current-doc";
-import { downloadCadLayoutPdf, modelVectorLayout } from "../modules/export/cad-layout-plot";
+import { downloadCadLayoutPdf, modelVectorLayout, type PlotProgress } from "../modules/export/cad-layout-plot";
 import * as BE from "../modules/drawings/block-edit";
 import { XrefStore, composeXrefs, compareXref, type ComposedXref } from "../modules/drawings/xref-engine";
 import * as X from "../modules/cad-viewer/modify-math";
@@ -20760,6 +20760,18 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       const objlw = (gP("objlw") as unknown as HTMLInputElement).checked;
       setLineweightSettings({ plotObjectLineweights: objlw });
       const base = (name || "drawing").replace(/\.(dxf|dwg)$/i, "");
+      const plotProgress = (p: PlotProgress): void => {
+        if (p.phase === "save") {
+          logCmd(`PLOT: writing the PDF — ${fmtNumber(p.total)} segments drawn, saving…`);
+          return;
+        }
+        // One line per chunk: a 600k-segment sheet takes minutes, and a
+        // silent dialog reads as a hung app.
+        if (p.done === p.total || p.done % 160000 === 0) {
+          logCmd(`PLOT: drawing ${fmtNumber(p.done)} of ${fmtNumber(p.total)} segments…`);
+        }
+      };
+
       if (o.layout < 0) {
         if (o.area === "window" && !plotWindow) {
           logCmd("PLOT: pick a window first (Plot Area = Window, then Pick window…).");
@@ -20783,6 +20795,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         void downloadCadLayoutPdf(
           { layout: modelLayout, model: modelEnts, blocks: doc!.blocks, setups: { ...(doc!.pageSetups ?? {}), [setup.name]: setup }, layers: doc!.layers, objectLineweights: objlw, plotStyle, units: doc!.units },
           `${base}-Model.pdf`,
+          plotProgress,
         );
         logCmd(`PLOT: vector PDF of Model (${o.paper} ${setup.orient}) downloading — ${o.area} area at ${Vp8.plotScaleLabel(o.scale)} scale.`);
         return;
@@ -20800,6 +20813,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       void downloadCadLayoutPdf(
         { layout: plotLayout, model: modelEnts, blocks: doc!.blocks, setups: doc!.pageSetups, layers: doc!.layers, objectLineweights: objlw, plotStyle, units: doc!.units },
         `${base}-${layout.name}.pdf`,
+        plotProgress,
       );
       logCmd(`PLOT: vector PDF of layout "${layout.name}" (${plotLayout.paper ?? "A3"}) downloading — viewport scales as drawn.`);
     };

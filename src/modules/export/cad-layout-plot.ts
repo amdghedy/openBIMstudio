@@ -36,7 +36,7 @@
 // colour > black), except ACI 7 resolves against a black foreground:
 // on white paper ACI 7 is black, not white (the exporter's white
 // foreground is for dark SVG backgrounds).
-import { rgb, degrees, type PDFPage, type PDFFont } from "pdf-lib";
+import { rgb, degrees, PDFOperator, type PDFPage, type PDFFont } from "pdf-lib";
 import { createPlotTextRenderer, loadPlotFont, type PlotTextRenderer } from "./print-text";
 import { createPdfDocument, MM_TO_PT } from "./pdf";
 import {
@@ -534,14 +534,96 @@ export function drawCadLayoutOnPage(
   /** Draws text in any script; without it a non-Latin label cannot be plotted. */
   plotText?: PlotTextRenderer,
 ): void {
-  for (const s of geom.segments) {
-    page.drawLine({
-      start: { x: s.x1 * MM_TO_PT, y: s.y1 * MM_TO_PT },
-      end: { x: s.x2 * MM_TO_PT, y: s.y2 * MM_TO_PT },
-      thickness: s.width,
-      color: rgb(s.color.r, s.color.g, s.color.b),
-    });
+  pushSegmentBatches(page, geom.segments, 0, geom.segments.length, true);
+  drawCadLayoutText(page, geom, regular, bold, plotText);
+}
+
+/**
+ * Segments per content-stream flush. A dense sheet collects hundreds of
+ * thousands of segments; writing them one drawLine() call at a time costs
+ * pdf-lib a graphics-state push, a colour conversion and six operators per
+ * line. One path per colour and width cuts that to two numbers per line and
+ * lets the page be written in bounded pieces.
+ */
+const SEGMENT_CHUNK = 40000;
+
+export type PlotProgress = {
+  phase: "draw" | "save";
+  done: number;
+  total: number;
+};
+
+function styleKey(s: { color: { r: number; g: number; b: number }; width: number }): string {
+  return `${s.color.r.toFixed(4)},${s.color.g.toFixed(4)},${s.color.b.toFixed(4)},${s.width.toFixed(3)}`;
+}
+
+/**
+ * One operator carrying a whole path.
+ *
+ * pdf-lib exposes no raw content-stream write, and building an operator per
+ * `m`/`l` pair would allocate three objects per segment. PDFOperator
+ * serializes its name verbatim, so the path text is a valid operator for the
+ * writer - the same bytes drawLine() would have produced, without its
+ * per-line graphics state, colour conversion and validation.
+ */
+function rawOperator(text: string): PDFOperator {
+  return PDFOperator.of(text as unknown as Parameters<typeof PDFOperator.of>[0], []);
+}
+
+function segmentPathText(
+  group: { color: { r: number; g: number; b: number }; width: number; parts: string[] },
+): string {
+  const c = group.color;
+  // Butt caps, miter joins: each collected segment is a subpath, exactly what
+  // a per-line stroke drew, so dashes and arrowheads keep their ends.
+  return (
+    `${c.r.toFixed(4)} ${c.g.toFixed(4)} ${c.b.toFixed(4)} RG\n` +
+    `${group.width.toFixed(3)} w\n0 J 0 j\n` +
+    group.parts.join("\n") +
+    "\nS\n"
+  );
+}
+
+/**
+ * Write segments [from, to) as one stroke per colour and width. `chunk` is
+ * how many segments go into a single operator: the caller uses SEGMENT_CHUNK
+ * and flushes between chunks so the string never holds the whole sheet.
+ */
+function pushSegmentBatches(
+  page: PDFPage,
+  segments: CadLayoutPlotGeometry["segments"],
+  from: number,
+  to: number,
+  finalChunk: boolean,
+): void {
+  const groups = new Map<string, { color: { r: number; g: number; b: number }; width: number; parts: string[] }>();
+  // 3 decimals of a point is 0.00035 mm: far below anything a plot resolves,
+  // and it keeps the stream compact on a 600k-segment sheet.
+  const pt = (v: number): string => (v * MM_TO_PT).toFixed(3);
+  for (let i = from; i < to; i++) {
+    const s = segments[i];
+    const key = styleKey(s);
+    let g = groups.get(key);
+    if (!g) {
+      g = { color: s.color, width: s.width, parts: [] };
+      groups.set(key, g);
+    }
+    g.parts.push(`${pt(s.x1)} ${pt(s.y1)} m ${pt(s.x2)} ${pt(s.y2)} l`);
   }
+  for (const g of groups.values()) {
+    if (!g.parts.length) continue;
+    page.pushOperators(rawOperator(segmentPathText(g)));
+  }
+  void finalChunk;
+}
+
+function drawCadLayoutText(
+  page: PDFPage,
+  geom: CadLayoutPlotGeometry,
+  regular: PDFFont,
+  bold: PDFFont,
+  plotText?: PlotTextRenderer,
+): void {
   for (const t of geom.texts) {
     const font = t.bold ? bold : regular;
     // One MTEXT paragraph is one printed line: the block's lines stack down
@@ -610,6 +692,30 @@ export function plotTextLines(value: string): string[] {
 }
 
 /**
+ * The same page, written in chunks so a dense sheet reports progress and the
+ * tab keeps painting while it draws. `onProgress` gets a line per chunk; the
+ * caller turns that into a message instead of a plot that looks hung.
+ */
+export async function drawCadLayoutOnPageInChunks(
+  page: PDFPage,
+  geom: CadLayoutPlotGeometry,
+  regular: PDFFont,
+  bold: PDFFont,
+  plotText?: PlotTextRenderer,
+  onProgress?: (p: PlotProgress) => void,
+): Promise<void> {
+  const total = geom.segments.length;
+  for (let from = 0; from < total; from += SEGMENT_CHUNK) {
+    const to = Math.min(total, from + SEGMENT_CHUNK);
+    pushSegmentBatches(page, geom.segments, from, to, to === total);
+    onProgress?.({ phase: "draw", done: to, total });
+    // Hand the frame back so the plot line repaints between chunks.
+    await new Promise<void>((r) => setTimeout(r, 0));
+  }
+  drawCadLayoutText(page, geom, regular, bold, plotText);
+}
+
+/**
  * 2D-25: a synthetic layout that plots Model space through the same
  * layout pipeline — one full-page viewport over the chosen Model area
  * (`area`, in model units), at the dialog's plot scale ("fit" or sheet
@@ -641,12 +747,14 @@ export function modelVectorLayout(
 export async function downloadCadLayoutPdf(
   input: CadLayoutPlotInput,
   filename: string,
+  onProgress?: (p: PlotProgress) => void,
 ): Promise<void> {
   const geom = collectCadLayoutGeometry(input);
   const { doc, regular, bold } = await createPdfDocument();
   const page = doc.addPage([geom.pageW, geom.pageH]);
   page.drawRectangle({ x: 0, y: 0, width: geom.pageW, height: geom.pageH, color: rgb(1, 1, 1) });
-  drawCadLayoutOnPage(page, geom, regular, bold, createPlotTextRenderer(await loadPlotFont()));
+  await drawCadLayoutOnPageInChunks(page, geom, regular, bold, createPlotTextRenderer(await loadPlotFont()), onProgress);
+  onProgress?.({ phase: "save", done: 0, total: geom.segments.length });
   const bytes = await doc.save();
   const blob = new Blob([bytes as unknown as BlobPart], { type: "application/pdf" });
   const url = URL.createObjectURL(blob);
