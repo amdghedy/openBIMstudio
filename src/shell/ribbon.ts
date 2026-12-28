@@ -554,6 +554,12 @@ async function openDocumentationSurfaces(): Promise<void> {
     if (shell && getComputedStyle(shell).display !== "none") {
       const { closeCadViewer } = await import("../features/cad-viewer");
       closeCadViewer();
+      // Closing the editor opens the landing screen (its escape hatch when no
+      // drawing is left). We are going somewhere specific, so dismiss it and
+      // leave the Documentation workspace on screen.
+      const { hideHome } = await import("./home-screen");
+      await new Promise<void>((r) => requestAnimationFrame(() => r()));
+      hideHome();
     }
     const { isSheetsPanelVisible, toggleSheetsPanel } = await import("../features/sheets-panel");
     if (!isSheetsPanelVisible()) toggleSheetsPanel();
