@@ -45,7 +45,7 @@ import {
   clipViewportRect,
   createViewport,
 } from "../cad-viewer/cad-viewport-a8";
-import { modelToSheet } from "../cad-viewer/viewer-math";
+import { entityBBox, modelToSheet, unionBBox } from "../cad-viewer/viewer-math";
 import { resolveInsert } from "../drawings/block-refs";
 import { tessellatePolyline } from "../drawings/dxf-geometry";
 import { aciToRgb } from "../drawings/aci";
@@ -409,8 +409,20 @@ export function collectCadLayoutGeometry(input: CadLayoutPlotInput): CadLayoutPl
   // centre, so a twisted viewport plots rotated, as the canvas shows
   // it. The clip stays the axis-aligned viewport rect: the window
   // does not rotate, only the content inside it.
-  for (const vp of input.layout.viewports ?? []) {
-    if (!vp.viewCenter) continue;
+  // A viewport with no stored model centre used to be skipped, which left the
+  // layout drawing only its paper-space furniture (frame, titleblock) — his
+  // A3 layout came out 17.8 x 9.0 mm on a 420 x 297 mm page. Centre the model
+  // extents on it instead, the way createViewport() does.
+  let modelCentre: Pt | null = null;
+  const centreOfModel = (): Pt => {
+    if (modelCentre) return modelCentre;
+    let b: ReturnType<typeof entityBBox> | null = null;
+    for (const e of input.model) b = unionBBox(b, entityBBox(e));
+    modelCentre = b ? { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 } : { x: 0, y: 0 };
+    return modelCentre;
+  };
+  for (const vpRaw of input.layout.viewports ?? []) {
+    const vp = vpRaw.viewCenter ? vpRaw : { ...vpRaw, viewCenter: centreOfModel() };
     const rect = clipViewportRect(vp);
     const toSheet = (p: Pt): Pt => modelToSheet(vp, p);
     const rotDeg = -(vp.twist ?? 0);

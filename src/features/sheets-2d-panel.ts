@@ -33,6 +33,7 @@ import { exportSheetSvg } from "../modules/sheets/sheet-composer";
 import { getCurrentCadDoc } from "../modules/cad-viewer/cad-current-doc";
 import { cadLayoutPaperLabel, cadLayoutPageMm, collectCadLayoutGeometry } from "../modules/export/cad-layout-plot";
 import { setCadSheetSnapshot } from "../modules/sheets/cad-sheet-view";
+import { simplifyCadSegments } from "../modules/sheets/cad-sheet-simplify";
 import { history } from "./history";
 import { placeSheetListOnSheet } from "../modules/sheets/sheet-index";
 import {
@@ -2777,15 +2778,35 @@ async function placeCadLayoutOnSheet(layoutIndex: number): Promise<void> {
     return;
   }
 
+  const raw = geom as unknown as { segments: Parameters<typeof simplifyCadSegments>[0]; texts: unknown[] };
+
+  const simplified = simplifyCadSegments(raw.segments);
+  if (simplified.overCap) {
+    uiAlert(
+      `${live.name || "This drawing"} — ${layout.name} still holds ${simplified.after.toLocaleString()} line segments `
+      + `at ${Math.round(page.w)} x ${Math.round(page.h)} mm after simplification, more than a sheet can carry yet. `
+      + `Nothing was placed. Plot it to PDF instead (Output -> Plot... -> Vector PDF); a cheaper sheet path is the next change.`,
+    );
+    return;
+  }
   const view = createView("drafting", `${live.name || "Drawing"} — ${layout.name}`);
   // 1:1 paper space: the snapshot is in sheet millimetres, the scene in metres.
   updateView(view.id, { scale: 1 });
+  try {
+    let mnx = Infinity, mny = Infinity, mxx = -Infinity, mxy = -Infinity;
+    for (const g of raw.segments) {
+      mnx = Math.min(mnx, g.x1, g.x2); mxx = Math.max(mxx, g.x1, g.x2);
+      mny = Math.min(mny, g.y1, g.y2); mxy = Math.max(mxy, g.y1, g.y2);
+    }
+    // eslint-disable-next-line no-console
+    console.log(`[cad-sheet] ${layout.name} page ${page.w.toFixed(0)}x${page.h.toFixed(0)}mm, content ${(mxx - mnx).toFixed(1)}x${(mxy - mny).toFixed(1)}mm at (${mnx.toFixed(1)},${mny.toFixed(1)}), view.scale=${(getView(view.id)?.scale ?? -1)}`);
+  } catch { /* diagnostics only */ }
   setCadSheetSnapshot(view.id, {
     name: live.name || "Drawing",
     layoutName: layout.name,
     wMm: page.w,
     hMm: page.h,
-    segs: (geom as unknown as { segments: never[] }).segments,
+    segs: simplified.segs,
     texts: (geom as unknown as { texts: never[] }).texts,
   });
 
@@ -2814,6 +2835,21 @@ async function placeCadLayoutOnSheet(layoutIndex: number): Promise<void> {
   invalidateSceneCaches();
   const after = getSheet(currentSheetId);
   pushSheetChange("Place CAD drawing", before, after ? cloneSheet(after) : null);
+  const cut = simplified.before - simplified.after;
+  if (cut > 0) {
+    try {
+      window.dispatchEvent(new CustomEvent("obs-toast", {
+        detail: {
+          kind: "info",
+          message:
+            `Placed ${layout.name}: ${simplified.before.toLocaleString()} line segments simplified to `
+            + `${simplified.after.toLocaleString()} (${simplified.mergedRuns.toLocaleString()} collinear runs merged, `
+            + `${simplified.droppedShort.toLocaleString()} shorter than 0.1 mm on paper dropped).`,
+          timeout: 6000,
+        },
+      }));
+    } catch { /* toast is best-effort */ }
+  }
   render();
 }
 
