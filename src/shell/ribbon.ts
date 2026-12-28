@@ -542,6 +542,32 @@ async function openVg(tab?: "filters" | "linked"): Promise<void> {
   }
 }
 
+/**
+ * Bring up the surfaces the Documentation workspace is made of: the Sheets
+ * panel, and out of the drawing editor's way first if it is open.
+ */
+async function openDocumentationSurfaces(): Promise<void> {
+  try {
+    const shell = document.querySelector(".obs-cad-shell") as HTMLElement | null;
+    // The shell is a fixed-position layer, so offsetParent is always null:
+    // display is what says whether the drawing editor is on screen.
+    if (shell && getComputedStyle(shell).display !== "none") {
+      const { closeCadViewer } = await import("../features/cad-viewer");
+      closeCadViewer();
+      // Closing the editor opens the landing screen (its escape hatch when no
+      // drawing is left). We are going somewhere specific, so dismiss it and
+      // leave the Documentation workspace on screen.
+      const { hideHome } = await import("./home-screen");
+      await new Promise<void>((r) => requestAnimationFrame(() => r()));
+      hideHome();
+    }
+    const { isSheetsPanelVisible, toggleSheetsPanel } = await import("../features/sheets-panel");
+    if (!isSheetsPanelVisible()) toggleSheetsPanel();
+  } catch {
+    // The ribbon still switches workspace; the panel is the convenience.
+  }
+}
+
 /** Create a real sheet and show it. "New Sheet" used to only open the
  *  Sheets panel and toast as if a sheet existed. */
 async function createNewSheet(): Promise<void> {
@@ -4400,6 +4426,12 @@ function updatePill() {
       activeTab = next.tab;
       renderTabs();
       renderStrip();
+      // The Documentation ribbon offers Sheets, New Sheet and the CAD layouts
+      // list, and all of them live in the Sheets panel. With the drawing editor
+      // open that panel is behind the editor, so the buttons looked live and did
+      // nothing. Leaving the editor is safe - its tabs stay in memory and reopen
+      // as they were - so show the panel instead of offering dead buttons.
+      if (next.id === "documentation") void openDocumentationSurfaces();
     };
 
     const descriptor = document.createElement("span");
