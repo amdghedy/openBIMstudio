@@ -92,13 +92,11 @@ const acad = createRequire(import.meta.url)(find(tmp, "acad-engine.js"));
 const wasm = fs.readFileSync(path.join(root, "public", "cad-engine", "obim-cad-engine.wasm"));
 const ok = await acad.setAcadEngineForTests(wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength));
 if (!ok) { console.error("engine failed to load"); process.exit(1); }
-const inst = await acad.loadAcadEngine();
-const ex = inst.exports;
-const bytes = new TextEncoder().encode(text);
-const ptr = ex.obim_alloc(bytes.length);
-new Uint8Array(ex.memory.buffer, ptr, bytes.length).set(bytes);
-const resPtr = ex.obim_write_dwg(ptr, bytes.length);
-const len = new DataView(ex.memory.buffer).getUint32(resPtr, true);
-const dwg = Buffer.from(new Uint8Array(ex.memory.buffer, resPtr + 4, len));
+// Use the app's own export path (exportDxfToDwg) rather than poking the writer:
+// its frame is [status byte][DWG bytes], and reading that frame by hand shipped a
+// file with a leading NUL that neither the reader nor the browser could open. The
+// export function also validates the AC10xx signature, so a bad write fails here
+// instead of turning into a 190-second "does not open" that measures nothing.
+const dwg = Buffer.from(await acad.exportDxfToDwg(text));
 fs.writeFileSync(outPath, dwg);
 console.log(JSON.stringify({ out: outPath, dxfMB: +(text.length / 1048576).toFixed(1), dwgMB: +(dwg.length / 1048576).toFixed(1), entities: n, blocks: N.blocks }));
