@@ -2790,21 +2790,57 @@ async function placeCadLayoutOnSheet(layoutIndex: number): Promise<void> {
     );
     return;
   }
+  // The drawing's own paper is not what has to fit: the content on it can run past
+  // its edge (CRVAN22's A3 layout holds 451.4 x 228.4 mm of drawing on 420 x 297 mm
+  // of paper), and sizing the viewport by the paper cut that overhang off without a
+  // word. Measure what is actually drawn, move it to the origin, and place the
+  // viewport at the content's own size so the fit below fits the drawing.
+  const segs = simplified.segs as unknown as Array<{ x1: number; y1: number; x2: number; y2: number }>;
+  const texts = (geom as unknown as { texts: Array<Record<string, number>> }).texts ?? [];
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  const grow = (x: number, y: number) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+  };
+  for (const g of segs) { grow(g.x1, g.y1); grow(g.x2, g.y2); }
+  for (const t of texts) { grow(Number(t.x), Number(t.y)); }
+  const measured = Number.isFinite(minX);
+  const contentW = measured ? Math.max(1, maxX - minX) : page.w;
+  const contentH = measured ? Math.max(1, maxY - minY) : page.h;
+  const shiftX = measured ? minX : 0;
+  const shiftY = measured ? minY : 0;
+  const shiftedSegs = measured
+    ? segs.map((g) => ({ ...g, x1: g.x1 - shiftX, y1: g.y1 - shiftY, x2: g.x2 - shiftX, y2: g.y2 - shiftY }))
+    : segs;
+  const shiftedTexts = measured
+    ? texts.map((t) => ({ ...t, x: Number(t.x) - shiftX, y: Number(t.y) - shiftY }))
+    : texts;
   const view = createView("drafting", `${live.name || "Drawing"} — ${layout.name}`);
   // 1:1 paper space: the snapshot is in sheet millimetres, the scene in metres.
   updateView(view.id, { scale: 1 });
   setCadSheetSnapshot(view.id, {
     name: live.name || "Drawing",
     layoutName: layout.name,
-    wMm: page.w,
-    hMm: page.h,
-    segs: simplified.segs,
-    texts: (geom as unknown as { texts: never[] }).texts,
+    wMm: contentW,
+    hMm: contentH,
+    segs: shiftedSegs as unknown as Parameters<typeof setCadSheetSnapshot>[1]["segs"],
+    texts: shiftedTexts as unknown as Parameters<typeof setCadSheetSnapshot>[1]["texts"],
   });
 
   const sizeMm = getSheetSizeMm(sheet.size, sheet.orientation);
-  const vpW = Math.min(page.w, sizeMm.w - 20);
-  const vpH = Math.min(page.h, sizeMm.h - 20);
+  // The frame is the sheet less a 20 mm margin, and the drawing is placed into it
+  // at its own paper size. When the drawing's paper is larger than the frame -
+  // CRVAN22's A3 layout is 451.4 x 228.4 mm of content against a 400 mm frame -
+  // declaring the viewport at 1:1 cut 25.7 mm off each side without a word. Place
+  // it at the scale that fits the frame instead, and say the scale.
+  const availW = sizeMm.w - 20;
+  const availH = sizeMm.h - 20;
+  const fitScale = Math.min(1, availW / contentW, availH / contentH);
+  const vpW = Math.min(contentW, availW);
+  const vpH = Math.min(contentH, availH);
   const spot = findFreeViewportSpot(
     sheet.viewports.map((v) => ({ x: v.x, y: v.y, w: v.width, h: v.height })),
     { w: vpW, h: vpH },
@@ -2818,8 +2854,8 @@ async function placeCadLayoutOnSheet(layoutIndex: number): Promise<void> {
     y: spot.y,
     width: vpW,
     height: vpH,
-    scale: "1:1",
-    fitMode: "scale",
+    scale: fitScale < 1 ? `${Math.round(fitScale * 100)}%` : "1:1",
+    fitMode: fitScale < 1 ? "content" : "scale",
     title: layout.name,
   });
   if (!placed) { uiAlert("That drawing is already on this sheet."); return; }
@@ -2827,6 +2863,17 @@ async function placeCadLayoutOnSheet(layoutIndex: number): Promise<void> {
   invalidateSceneCaches();
   const after = getSheet(currentSheetId);
   pushSheetChange("Place CAD drawing", before, after ? cloneSheet(after) : null);
+  if (fitScale < 1) {
+    try {
+      window.dispatchEvent(new CustomEvent("obs-toast", {
+        detail: {
+          kind: "info",
+          message: `Placed ${layout.name} at ${Math.round(fitScale * 100)}%: its ${Math.round(contentW)} x ${Math.round(contentH)} mm of drawing is larger than the ${Math.round(availW)} x ${Math.round(availH)} mm frame, so it is fitted rather than cut.`,
+          timeout: 6000,
+        },
+      }));
+    } catch { /* toast is best-effort */ }
+  }
   const cut = simplified.before - simplified.after;
   if (cut > 0) {
     try {
