@@ -2000,9 +2000,3 @@ bim-panel-section > * { min-width: 0; max-width: 100%; }
   cursor: pointer;
 }
 .obs-ribbon__tabmenu-item:hover { background: var(--bg-hover); }
-
-/* The workspace caption is a hint, not a control: at a window width where the
-   tab strip needs the room, the caption goes and a tab stays. */
-@media (max-width: 1500px) {
-  .obs-ribbon__workspace-hint { display: none; }
-}

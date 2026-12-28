@@ -4288,7 +4288,6 @@ function renderTabs() {
     btn.dataset.prio = String(prio);
     tabsRow.appendChild(btn);
   }
-  fitRibbonTabs();
 
   // ── Quick access toolbar (A12) ──────────────────────────────────────
   // New / Open / Save / Undo / Redo, always visible, mirroring the CAD
@@ -4327,6 +4326,12 @@ function renderTabs() {
   tabsRow.appendChild(pill);
   updatePill();
   updateHistoryButtons();
+  // Fit only once the row is complete: the pill and the QAT take their width
+  // before the strip decides which tabs to give up, and a fit that runs earlier
+  // changes the row's height after the first paint, which moves the canvas
+  // under anything that measured it.
+  fitRibbonTabs();
+  requestAnimationFrame(() => fitRibbonTabs());
 }
 
 let overflowBtn: HTMLButtonElement | null = null;
