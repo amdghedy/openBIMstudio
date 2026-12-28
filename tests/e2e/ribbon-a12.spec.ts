@@ -22,8 +22,18 @@ test.beforeEach(async ({ page }) => {
 const pageErrors = (page: Page) =>
   (page as unknown as { __a12Errors: string[] }).__a12Errors;
 
-const clickTab = (page: Page, name: string) =>
-  page.locator("button.obs-ribbon__tab", { hasText: name }).click();
+const clickTab = async (page: Page, name: string) => {
+  // The strip fits itself to the window: on a narrow one the least-used tabs
+  // move into a More menu (see fitRibbonTabs in src/shell/ribbon.ts), so a tab
+  // is either on the row or one click away in that menu.
+  const direct = page.locator("button.obs-ribbon__tab", { hasText: name }).first();
+  if (await direct.isVisible().catch(() => false)) {
+    await direct.click();
+    return;
+  }
+  await page.locator("button.obs-ribbon__tab--more").click();
+  await page.locator(".obs-ribbon__tabmenu-item", { hasText: name }).first().click();
+};
 
 test("A12: Home is the default tab at boot; QAT present with five buttons", async ({ page }) => {
   // Fresh browser profile, no saved workspace: setupRibbon lands on Home.
