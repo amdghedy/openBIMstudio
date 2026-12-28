@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { clickRibbonTab, ribbonTabOnRow } from './helpers/ribbon-tab';
 
 /**
  * Options bar vs ribbon tab row (pre-existing audit bug).
@@ -74,7 +75,12 @@ test('options bar sits below the ribbon; tabs stay clickable with a selection ac
   expect(geometry.parentId).toBe('viewport');
   expect(geometry.barTop).toBeGreaterThanOrEqual(geometry.ribbonBottom);
 
-  // 2. The View tab — not the bar — is on top at the tab's own centre.
+  // 2. The View tab — not the bar — is on top at the tab's own centre. This
+  // only means something while the tab is on the row; when the strip has moved
+  // it into the More menu there is no tab on the row to be covered, and the
+  // click below proves it is reachable instead.
+  const viewOnRow = await ribbonTabOnRow(page, 'View');
+  if (viewOnRow) {
   const topAtViewTab = await page.evaluate(() => {
     const tab = [...document.querySelectorAll('.obs-ribbon button')]
       .find((b) => b.textContent?.trim() === 'View')!;
@@ -85,11 +91,11 @@ test('options bar sits below the ribbon; tabs stay clickable with a selection ac
   expect(topAtViewTab.tag).toBe('BUTTON');
   expect(topAtViewTab.dataTab).toBe('view');
   expect(topAtViewTab.id).not.toBe('obs-options-bar');
+  }
 
   // 3. Clicking the View tab switches the ribbon — with the selection
   // still active and the bar still showing.
-  const ribbon = page.locator('.obs-ribbon');
-  await ribbon.getByRole('button', { name: 'View', exact: true }).click();
+  await clickRibbonTab(page, 'View');
   const strip = page.locator('.obs-ribbon__strip');
   await expect(strip.locator('.obs-ribbon-group__label', { hasText: 'Crop View' }).first())
     .toBeVisible({ timeout: 15000 });
