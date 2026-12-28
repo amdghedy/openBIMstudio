@@ -7,9 +7,9 @@ name: Heavy drawing
 # opens it: the reader's engine heap runs about 46 MB per MB of DWG, so the
 # ceiling is the box as much as the code.
 #
-# It is NOT a gate on the other jobs: a red run here means the machine that ran
-# it could not hold the drawing, which is a fact to read, not a merge blocker
-# for unrelated work.
+# It is NOT a gate: continue-on-error, and its name says informational. A red run
+# means the machine that ran it could not hold the drawing, which is a fact to
+# read, not a merge blocker for unrelated work.
 on:
   push:
     branches: [main]
@@ -22,7 +22,10 @@ permissions:
 
 jobs:
   heavy-drawing:
-    name: Heavy drawing opens (Chromium)
+    # Informational by design: this job measures the machine's memory, and no PR
+    # should wait on a runner's RAM. A red run is a fact to read, never a gate.
+    name: Heavy drawing opens (informational, Chromium)
+    continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
