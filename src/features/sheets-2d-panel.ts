@@ -1792,7 +1792,7 @@ function render(): void {
         place.textContent = "Place on sheet";
         place.title = "Put this layout on the current sheet as a 1:1 drawing";
         place.style.cssText =
-          "margin-left:8px;padding:1px 6px;font-size:10px;border-radius:4px;"
+          "margin-inline-start:8px;padding:1px 6px;font-size:10px;border-radius:4px;"
           + "border:1px solid #334155;background:#0f172a;color:#e2e8f0;cursor:pointer";
         place.onclick = (ev) => {
           ev.stopPropagation();
@@ -2784,7 +2784,7 @@ async function placeCadLayoutOnSheet(layoutIndex: number): Promise<void> {
   const simplified = simplifyCadSegments(raw.segments);
   if (simplified.overCap) {
     uiAlert(
-      `${live.name || "This drawing"} — ${layout.name} still holds ${simplified.after.toLocaleString()} line segments `
+      `${live.name || "This drawing"} — ${layout.name} still holds ${simplified.after} line segments `
       + `at ${Math.round(page.w)} x ${Math.round(page.h)} mm after simplification, more than a sheet can carry yet. `
       + `Nothing was placed. Plot it to PDF instead (Output -> Plot... -> Vector PDF); a cheaper sheet path is the next change.`,
     );
@@ -2834,9 +2834,9 @@ async function placeCadLayoutOnSheet(layoutIndex: number): Promise<void> {
         detail: {
           kind: "info",
           message:
-            `Placed ${layout.name}: ${simplified.before.toLocaleString()} line segments simplified to `
-            + `${simplified.after.toLocaleString()} (${simplified.mergedRuns.toLocaleString()} collinear runs merged, `
-            + `${simplified.droppedShort.toLocaleString()} shorter than 0.1 mm on paper dropped).`,
+            `Placed ${layout.name}: ${simplified.before} line segments simplified to `
+            + `${simplified.after} (${simplified.mergedRuns} collinear runs merged, `
+            + `${simplified.droppedShort} shorter than 0.1 mm on paper dropped).`,
           timeout: 6000,
         },
       }));
