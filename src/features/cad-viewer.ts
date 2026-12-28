@@ -3987,6 +3987,20 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         if (e.oblique) c.transform(1, 0, -Math.tan((e.oblique * Math.PI) / 180), 1, 0, 0);
         c.textAlign = e.align ?? "left";
         c.textBaseline = "alphabetic";
+        // Vertical justification (TEXT code 73, MTEXT attachment point): the reader
+        // keeps it on the entity and the drawing ignored it, so top- and
+        // middle-justified text was drawn a line below where the file puts it. The
+        // anchor is the point the entity carries; move the text block so that point
+        // lands on the top, the middle or the bottom of the block instead.
+        if (e.valign === "top" || e.valign === "middle" || e.valign === "bottom") {
+          const vbl = M.textLineBaselines(e);
+          if (vbl.length) {
+            const vTop = -vbl[0] * ts - px * 0.85;
+            const vBot = -vbl[vbl.length - 1] * ts + px * 0.25;
+            const dy = e.valign === "top" ? -vTop : e.valign === "middle" ? -(vTop + vBot) / 2 : -vBot;
+            c.translate(0, dy);
+          }
+        }
         {
           // Visual lines as runs: explicit breaks + the MTEXT column wrap, the
           // same view drawing, hit-testing and the bbox all share (M.textRuns).
