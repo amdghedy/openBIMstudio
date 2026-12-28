@@ -1,0 +1,52 @@
+name: Heavy drawing
+
+# A 15 MB drawing is ordinary for the drawings this app is used on, and it is
+# the size that took a browser tab down on a 2 GB machine. The file is generated
+# here (scripts/make-heavy-dwg.mjs) - nothing of anyone's is committed - and the
+# only question this job answers is whether a machine with the runner's memory
+# opens it: the reader's engine heap runs about 46 MB per MB of DWG, so the
+# ceiling is the box as much as the code.
+#
+# It is NOT a gate: continue-on-error, and its name says informational. A red run
+# means the machine that ran it could not hold the drawing, which is a fact to
+# read, not a merge blocker for unrelated work.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  heavy-drawing:
+    # Informational by design: this job measures the machine's memory, and no PR
+    # should wait on a runner's RAM. A red run is a fact to read, never a gate.
+    name: Heavy drawing opens (informational, Chromium)
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Build production app
+        run: npm run build
+      - name: Report the machine
+        run: free -m && nproc
+      - name: Open a 15 MB drawing
+        run: |
+          npm run preview -- --host 127.0.0.1 > /tmp/preview.log 2>&1 &
+          for i in $(seq 1 40); do curl -sf http://127.0.0.1:3000/ >/dev/null && break; sleep 1; done
+          node scripts/heavy-drawing-check.mjs --url http://127.0.0.1:3000
+      - name: Preview log
+        if: always()
+        run: tail -40 /tmp/preview.log || true

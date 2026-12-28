@@ -277,9 +277,17 @@ export async function readDwg(
         reject(new Error(`${file.name}: the DWG reader did not start within ${Math.round(DWG_START_BACKSTOP_MS / 1000)}s. Reload the page and retry.`));
       }, DWG_START_BACKSTOP_MS);
       markReaderBusy();
+      const postAt = performance.now();
       pendingParses.set(id, {
         kind: "parse",
-        resolve: ((r: DwgParseSuccess | DwgThumbSuccess) => { markReaderIdle(); (resolve as (v: DwgParseSuccess | DwgThumbSuccess) => void)(r); }),
+        resolve: ((r: DwgParseSuccess | DwgThumbSuccess) => {
+          markReaderIdle();
+          // Where a big drawing's time goes: the worker's read plus the clone of its
+          // document back onto this thread. Printed so a slow open can be split into
+          // phases instead of timed as one number.
+          try { console.log(`[cad-timing] worker+clone ${Math.round(performance.now() - postAt)} ms (${(file.size / 1048576).toFixed(1)} MB)`); } catch { /* timing only */ }
+          (resolve as (v: DwgParseSuccess | DwgThumbSuccess) => void)(r);
+        }),
         reject: (e: Error) => { markReaderIdle(); reject(e); },
         timer,
         fileName: file.name,
