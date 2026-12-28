@@ -9976,8 +9976,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         // Why the drawing opened the way it did: the cost expansion would have
         // had, the limit it was measured against, and the decision.
         const bx = doc.blockExpansion;
-        if (bx?.kept) {
-          logCmd(`Block references kept native: expanding them would make about ${fmtNumber(bx.estimate)} display entities, past the ${fmtNumber(bx.limit)} a drawing can hold, so they stay references and draw from their definitions. NATIVEBLOCKS OFF expands them on the next open.`);
+        if (bx?.kept && bx.references) {
+          logCmd(`Block references kept native: ${fmtNumber(bx.references)} reference(s) stay references and draw from their definitions, so they survive a save. Expanding them would make about ${fmtNumber(bx.estimate)} display entities. NATIVEBLOCKS OFF expands them on the next open.`);
+        } else if (bx && !bx.kept && bx.references) {
+          logCmd(`Block references expanded: ${fmtNumber(bx.references)} reference(s) became loose geometry for this session, so a save will not carry them. NATIVEBLOCKS ON keeps them as references on the next open.`);
         }
       }
       // The drawing's own UCS travels with the file: the readout follows it.
@@ -21085,6 +21087,10 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       // skipped-class warning below does (#872).
       logCmd(`SAVE WARNING: ${flattened} were read as geometry and are not written as multileaders in ${fn} — their lines and text are saved in their place.`);
       uiAlert(`${fn} was saved, but ${flattened} were not written as multileaders: this drawing holds them as lines and text, so they cannot be edited as annotations in another program. Keep the original file if you need them.`);
+    }
+    const bx = doc.blockExpansion;
+    if (bx && !bx.kept && bx.references) {
+      logCmd(`SAVE WARNING: ${fmtNumber(bx.references)} block reference(s) were expanded when this drawing was opened and are NOT in ${fn} as references - their geometry is saved as loose objects. Open the original with NATIVEBLOCKS ON to keep them.`);
     }
     const unsaved = describeUnsavedSkipped(doc.skipped);
     if (unsaved) {

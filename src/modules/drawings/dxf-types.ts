@@ -635,7 +635,7 @@ export interface DxfDocument {
    * was measured against, and what it decided. Absent when the caller asked for
    * one behaviour explicitly.
    */
-  blockExpansion?: { estimate: number; limit: number; kept: boolean };
+  blockExpansion?: { estimate: number; limit: number; kept: boolean; references?: number };
   /**
    * Named page setups for this drawing (A8), keyed by setup name. A layout
    * references one by name (DxfLayout.pageSetup). Persisted with the drawing
