@@ -463,30 +463,69 @@ export function drawCadLayoutOnPage(
   }
   for (const t of geom.texts) {
     const font = t.bold ? bold : regular;
-    const w = plotText ? plotText.width(t.value, t.size, font) : font.widthOfTextAtSize(t.value, t.size);
-    // Anchor shift in the text's local frame (x along the text, y up
-    // from the baseline). Cap height ~0.7 * size; descender ~0.25 * size.
-    let dx = 0;
-    if (t.align === "center") dx = -w / 2;
-    else if (t.align === "right") dx = -w;
-    let dy = 0;
-    if (t.valign === "bottom") dy = t.size * 0.25;
-    else if (t.valign === "middle") dy = t.size * 0.35;
-    else if (t.valign === "top") dy = t.size * 0.7;
-    const a = (t.rotation * Math.PI) / 180;
-    const x = t.x * MM_TO_PT + dx * Math.cos(a) - dy * Math.sin(a);
-    const y = t.y * MM_TO_PT + dx * Math.sin(a) + dy * Math.cos(a);
-    const textOpts = {
-      x,
-      y,
-      size: t.size,
-      font,
-      rotate: degrees(t.rotation),
-      color: rgb(t.color.r, t.color.g, t.color.b),
-    };
-    if (plotText) plotText.draw(page, t.value, textOpts);
-    else page.drawText(t.value, textOpts);
+    // One MTEXT paragraph is one printed line: the block's lines stack down
+    // from the insertion point at 1.2 x the type size, which is what a
+    // drawing workspace shows for the same paragraph break.
+    const lines = plotTextLines(t.value);
+    const lineH = t.size * 1.2;
+    for (let li = 0; li < lines.length; li++) {
+      const line = lines[li];
+      const w = plotText ? plotText.width(line, t.size, font) : font.widthOfTextAtSize(line, t.size);
+      // Anchor shift in the text's local frame (x along the text, y up
+      // from the baseline). Cap height ~0.7 * size; descender ~0.25 * size.
+      let dx = 0;
+      if (t.align === "center") dx = -w / 2;
+      else if (t.align === "right") dx = -w;
+      let dy = 0;
+      if (t.valign === "bottom") dy = t.size * 0.25;
+      else if (t.valign === "middle") dy = t.size * 0.35;
+      else if (t.valign === "top") dy = t.size * 0.7;
+      dy -= li * lineH;
+      const a = (t.rotation * Math.PI) / 180;
+      const x = t.x * MM_TO_PT + dx * Math.cos(a) - dy * Math.sin(a);
+      const y = t.y * MM_TO_PT + dx * Math.sin(a) + dy * Math.cos(a);
+      const textOpts = {
+        x,
+        y,
+        size: t.size,
+        font,
+        rotate: degrees(t.rotation),
+        color: rgb(t.color.r, t.color.g, t.color.b),
+      };
+      if (plotText) plotText.draw(page, line, textOpts);
+      else page.drawText(line, textOpts);
+    }
   }
+}
+
+/**
+ * Split a drawing's text value into the lines it prints as, and make every
+ * line encodable by the PDF's WinAnsi font.
+ *
+ * A MULTILEADER or MTEXT callout carries its paragraph breaks as real newlines
+ * or as the `\P` code, and pdf-lib's standard font throws on any control
+ * character ("WinAnsi cannot encode \n") — one multiline callout used to kill
+ * the whole plot, with the command log still claiming a download. So: split on
+ * `\P`, CR, LF and CRLF; turn any remaining control character into a space;
+ * and replace anything outside WinAnsi (above U+00FF, plus the 0x7F–0x9F range)
+ * with "?", so a glyph the font cannot draw still prints a character.
+ */
+export function plotTextLines(value: string): string[] {
+  const raw = String(value ?? "");
+  const parts = raw.split(/\\P|\r\n|\r|\n/);
+  const clean = parts.map((p) => {
+    let out = "";
+    for (const ch of p) {
+      const cp = ch.codePointAt(0) ?? 0;
+      if (cp < 0x20) out += " ";
+      else if (cp === 0x7f || (cp >= 0x80 && cp <= 0x9f)) out += "?";
+      else if (cp > 0xff) out += "?";
+      else out += ch;
+    }
+    return out;
+  });
+  while (clean.length > 1 && clean[clean.length - 1].trim() === "") clean.pop();
+  return clean.map((l) => (l.length ? l : " "));
 }
 
 /**
