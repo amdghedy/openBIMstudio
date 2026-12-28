@@ -4184,9 +4184,9 @@ function syncContextTab() {
  * come first because they are the ones a drawing or a model session uses.
  */
 const TAB_OVERFLOW_ORDER = [
-  "edit", "clash", "coordinate", "collaborate", "massing", "analyze",
-  "parametric", "view", "manage", "output", "annotate", "insert", "systems",
-  "structure", "architecture", "file", "home",
+  "edit", "clash", "coordinate", "collaborate", "massing-site", "analyze",
+  "parametric", "manage", "view", "annotate", "insert", "systems", "structure",
+  "architecture",
 ];
 
 /** Re-fit the tab strip to the width it has, hiding the least-used tabs. */
@@ -4208,7 +4208,9 @@ function fitRibbonTabs(): void {
   if (used <= avail) return;
 
   // Give up the least-used tabs first, leaving room for the More button.
-  const byPriority = [...tabs].sort((a, b) => Number(b.dataset.prio ?? 0) - Number(a.dataset.prio ?? 0));
+  const byPriority = tabs
+    .filter((el) => Number(el.dataset.prio ?? -1) >= 0 && el.dataset.active !== "1")
+    .sort((a, b) => Number(a.dataset.prio) - Number(b.dataset.prio));
   const hidden: HTMLButtonElement[] = [];
   for (const el of byPriority) {
     if (used <= avail - 44) break;
@@ -4279,7 +4281,11 @@ function renderTabs() {
       renderTabs();
       renderStrip();
     };
-    btn.dataset.prio = String(TAB_OVERFLOW_ORDER.indexOf(t.id) === -1 ? 0 : TAB_OVERFLOW_ORDER.indexOf(t.id));
+    // Position in the give-up order. Home, File and the tab that is open are
+    // never given up: hiding the active tab would show a ribbon with no tab to
+    // go back to. A contextual tab is never given up either.
+    const prio = t.id === "home" || t.id === "file" || t.contextual ? -1 : TAB_OVERFLOW_ORDER.indexOf(t.id);
+    btn.dataset.prio = String(prio);
     tabsRow.appendChild(btn);
   }
   fitRibbonTabs();

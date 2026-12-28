@@ -409,8 +409,8 @@ body.obs-fullscreen-peek .obs-ribbon { display: flex !important; }
   /* Tighter than the old 0 12px: the strip has to hold seventeen tabs at a
     1400 px window without horizontal scrolling, and 12px type at 8px of
     padding is still comfortable to read and to hit. */
-  padding: 0 8px;
-  font: 500 12px var(--font-sans);
+  padding: 0 7px;
+  font: 500 11.5px var(--font-sans);
   letter-spacing: -0.005em;
   color: var(--text-primary);
   background: transparent;
@@ -2000,3 +2000,9 @@ bim-panel-section > * { min-width: 0; max-width: 100%; }
   cursor: pointer;
 }
 .obs-ribbon__tabmenu-item:hover { background: var(--bg-hover); }
+
+/* The workspace caption is a hint, not a control: at a window width where the
+   tab strip needs the room, the caption goes and a tab stays. */
+@media (max-width: 1500px) {
+  .obs-ribbon__workspace-hint { display: none; }
+}
