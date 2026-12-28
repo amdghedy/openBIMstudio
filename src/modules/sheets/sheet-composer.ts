@@ -25,7 +25,7 @@ import { emptyScene, type Scene2D } from "../views/scene";
 import type { SheetDef, SheetViewport } from "../projects/types";
 import {
   northArrowSvg, scaleBarLayout, scaleBarSvg, sheetIdentityText,
-  titleblockRows, viewTitleText,
+  stackedRowSlots, titleblockRows, viewTitleText,
 } from "./sheet-furniture";
 import {
   SHEET_BAR_INSET_MM, emptyViewportText, missingViewportText,
@@ -201,6 +201,7 @@ export async function renderSheetSvg(sheetId: string): Promise<string> {
   const na = layout.northArrow;
   const naSvg = na.visible ? northArrowSvg(na.cx, na.cy, na.r, trueNorthAngle) : "";
   const { perCol, pitch } = titleblockFieldPitch(geo, rows.length);
+  const slots = geo.fieldStacked ? stackedRowSlots(geo, rows) : [];
   const fields = rows
     .map((r, i) => {
       const col = Math.floor(i / perCol);
@@ -208,11 +209,15 @@ export async function renderSheetSvg(sheetId: string): Promise<string> {
       const x = geo.fields.x + col * geo.fields.columnWidth;
       const y = geo.fields.y + row * pitch;
       if (geo.fieldStacked) {
-        // Narrow strip: the label sits above its value, so a long project name
-        // cannot run off the sheet edge.
+        // Narrow strip: the label sits above its value, and a long value wraps
+        // to a second line at its own size (never smaller than the label), with
+        // the last line ellipsised.
+        const slot = slots[i];
+        const lines = slot.lines
+          .map((ln, k) => `<text x="${x.toFixed(2)}" y="${(slot.labelY + 3 + k * 3.4).toFixed(2)}" font-size="3.1" fill="#0f172a" font-family="sans-serif">${escapeXml(ln)}</text>`)
+          .join("");
         return (
-          `<text x="${x.toFixed(2)}" y="${y.toFixed(2)}" font-size="2.5" fill="#64748b" font-family="sans-serif" font-weight="600">${escapeXml(r.label)}</text>` +
-          `<text x="${x.toFixed(2)}" y="${(y + 3).toFixed(2)}" font-size="3.1" fill="#0f172a" font-family="sans-serif">${escapeXml(r.value)}</text>`
+          `<text x="${x.toFixed(2)}" y="${slot.labelY.toFixed(2)}" font-size="2.5" fill="#64748b" font-family="sans-serif" font-weight="600">${escapeXml(r.label)}</text>` + lines
         );
       }
       return (

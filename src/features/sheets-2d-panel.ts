@@ -57,7 +57,7 @@ import {
 } from "../modules/sheets/sheet-placement";
 import {
   northArrowSvg, scaleBarLayout, sheetIdentityText,
-  scaleBarSvg, titleblockRows, viewTitleText,
+  scaleBarSvg, stackedRowSlots, titleblockRows, viewTitleText,
 } from "../modules/sheets/sheet-furniture";
 import {
   MISSING_VIEWPORT_STYLE, SHEET_BAR_INSET_MM, emptyViewportText,
@@ -1991,15 +1991,18 @@ async function drawSheet(sheet: SheetDef): Promise<void> {
     },
   );
   const { perCol, pitch } = titleblockFieldPitch(geo, rows.length);
+  const slots = geo.fieldStacked ? stackedRowSlots(geo, rows) : [];
   rows.forEach((r, i) => {
     const col = Math.floor(i / perCol);
     const row = i % perCol;
     const fx = geo.fields.x + col * geo.fields.columnWidth;
     const fy = geo.fields.y + row * pitch;
     if (geo.fieldStacked) {
-      // Narrow strip: label above value, so a long value cannot run off the edge.
-      addText(fx, fy, r.label, 2.5, 600, "#64748b");
-      addText(fx, fy + 3, r.value, 3.1, 400, "#0f172a");
+      // Narrow strip: label above value, a long value wrapping to a second line
+      // at its own size, last line ellipsised.
+      const slot = slots[i];
+      addText(fx, slot.labelY, r.label, 2.5, 600, "#64748b");
+      slot.lines.forEach((ln, k) => addText(fx, slot.labelY + 3 + k * 3.4, ln, 3.1, 400, "#0f172a"));
       return;
     }
     addText(fx, fy, r.label + ": " + r.value, 3.5, 400, "#334155");
