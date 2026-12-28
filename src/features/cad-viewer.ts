@@ -20793,7 +20793,11 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         lastPlotChoices = { layout: o.layout, setupName: o.setupName, paper: o.paper, land: o.land, scale: o.scale, area: o.area };
         closeOverlay();
         void downloadCadLayoutPdf(
-          { layout: modelLayout, model: modelEnts, blocks: doc!.blocks, setups: { ...(doc!.pageSetups ?? {}), [setup.name]: setup }, layers: doc!.layers, objectLineweights: objlw, plotStyle, units: doc!.units },
+          // No units override here: a Model-area box is in model units and the
+          // synthetic viewport already maps it onto the page, so carrying the
+          // drawing's units would scale it a second time (an imperial drawing
+          // plotted 25.4x off the page, and the page came out blank).
+          { layout: modelLayout, model: modelEnts, blocks: doc!.blocks, setups: { ...(doc!.pageSetups ?? {}), [setup.name]: setup }, layers: doc!.layers, objectLineweights: objlw, plotStyle },
           `${base}-Model.pdf`,
           plotProgress,
         );
