@@ -49,6 +49,7 @@ import { modelToSheet } from "../cad-viewer/viewer-math";
 import { resolveInsert } from "../drawings/block-refs";
 import { tessellatePolyline } from "../drawings/dxf-geometry";
 import { aciToRgb } from "../drawings/aci";
+import { plotStyleByName, plotStyleForAci, resolvePlotStyle, type PlotStyleTable } from "../drawings/plot-styles";
 import type {
   DxfBlockDef,
   DxfDocument,
@@ -75,6 +76,15 @@ export interface CadLayoutPlotInput {
    * every stroke plots at the hairline width instead of the object's weight.
    */
   objectLineweights?: boolean;
+  /**
+   * The active plot style table — Studio Line's built-in CTB, or a CTB/STB the
+   * user loaded in the plot dialog. When set, every entity's colour and weight
+   * resolve through it, exactly as the canvas does in colour mode "style".
+   * Without it the vector PDF drew the as-drawn colours while the print bitmap
+   * from the same dialog came out in single ink: two different pages from one
+   * plot. The caller passes the viewer's live table.
+   */
+  plotStyle?: { table: PlotStyleTable; fileName?: string } | null;
 }
 
 export interface CadPlotSegment {
@@ -134,7 +144,42 @@ function rgb01(v: number): { r: number; g: number; b: number } {
 }
 
 /** True colour > ACI > layer colour > black (ACI 7 = black on white paper). */
-function plotColor(e: DxfEntity, layers?: DxfDocument["layers"]): { r: number; g: number; b: number } {
+function plotColor(
+  e: DxfEntity,
+  layers?: DxfDocument["layers"],
+  style?: { table: PlotStyleTable; fileName?: string } | null,
+): { r: number; g: number; b: number } {
+  const base = asDrawnColor(e, layers);
+  if (!style) return base;
+  const r = resolvePlotStyle(style.table, styleEntryFor(e, layers, style.table));
+  const ch = r.color ?? [Math.round(base.r * 255), Math.round(base.g * 255), Math.round(base.b * 255)];
+  if (r.grayscale) {
+    const g = Math.round(0.299 * ch[0] + 0.587 * ch[1] + 0.114 * ch[2]);
+    return { r: g / 255, g: g / 255, b: g / 255 };
+  }
+  return { r: ch[0] / 255, g: ch[1] / 255, b: ch[2] / 255 };
+}
+
+/** The plot-style entry an entity maps to: CTB by ACI (entity, then layer, then 7). */
+function styleEntryFor(
+  e: DxfEntity,
+  layers: DxfDocument["layers"] | undefined,
+  table: PlotStyleTable,
+) {
+  if (table.kind === "ctb") {
+    const layer = layers?.find((l) => l.name === e.layer);
+    const aci =
+      typeof e.color === "number" && e.color > 0 && e.color < 256
+        ? e.color
+        : layer && typeof layer.color === "number" && layer.color > 0 && layer.color < 256
+          ? layer.color
+          : 7;
+    return plotStyleForAci(table, aci);
+  }
+  return plotStyleByName(table, "Normal");
+}
+
+function asDrawnColor(e: DxfEntity, layers?: DxfDocument["layers"]): { r: number; g: number; b: number } {
   if (typeof e.rgb === "number") return rgb01(e.rgb);
   if (typeof e.color === "number" && e.color > 0) return rgb01(aciToRgb(e.color, 0x000000));
   const layer = layers?.find((l) => l.name === e.layer);
@@ -145,7 +190,16 @@ function plotColor(e: DxfEntity, layers?: DxfDocument["layers"]): { r: number; g
   return { r: 0, g: 0, b: 0 };
 }
 
-function plotWidth(e: DxfEntity, objectLineweights = true): number {
+function plotWidth(
+  e: DxfEntity,
+  objectLineweights = true,
+  style?: { table: PlotStyleTable; fileName?: string } | null,
+  layers?: DxfDocument["layers"],
+): number {
+  if (style) {
+    const r = resolvePlotStyle(style.table, styleEntryFor(e, layers, style.table));
+    if (r.lineweightMm && r.lineweightMm > 0) return Math.min(3, Math.max(0.05, r.lineweightMm * MM_TO_PT));
+  }
   if (objectLineweights && typeof e.lineweight === "number" && e.lineweight > 0) {
     return Math.min(3, Math.max(0.25, e.lineweight * MM_TO_PT));
   }
@@ -235,6 +289,7 @@ interface Collector {
   layers?: DxfDocument["layers"];
   blocks?: Record<string, DxfBlockDef>;
   objectLineweights?: boolean;
+  plotStyle?: { table: PlotStyleTable; fileName?: string } | null;
 }
 
 /**
@@ -280,7 +335,7 @@ function collectEntity(
       rotation: (e.rotation ?? 0) + rotDeg,
       align: e.align ?? "left",
       valign: e.valign ?? "baseline",
-      color: plotColor(e, c.layers),
+      color: plotColor(e, c.layers, c.plotStyle),
       bold: !!e.bold,
     });
     return;
@@ -288,8 +343,8 @@ function collectEntity(
   if (e.type === "POINT") {
     const p = toSheet(e.position);
     const d = 0.75;
-    const color = plotColor(e, c.layers);
-    const width = plotWidth(e, c.objectLineweights);
+    const color = plotColor(e, c.layers, c.plotStyle);
+    const width = plotWidth(e, c.objectLineweights, c.plotStyle, c.layers);
     for (const [a, b] of [
       [{ x: p.x - d, y: p.y }, { x: p.x + d, y: p.y }],
       [{ x: p.x, y: p.y - d }, { x: p.x, y: p.y + d }],
@@ -321,13 +376,13 @@ function collectEntity(
     if (s) {
       c.segs.push({
         x1: s[0].x, y1: s[0].y, x2: s[1].x, y2: s[1].y,
-        color: plotColor(e, c.layers), width: plotWidth(e, c.objectLineweights),
+        color: plotColor(e, c.layers, c.plotStyle), width: plotWidth(e, c.objectLineweights, c.plotStyle, c.layers),
       });
     }
     return;
   }
-  const color = plotColor(e, c.layers);
-  const width = plotWidth(e, c.objectLineweights);
+  const color = plotColor(e, c.layers, c.plotStyle);
+  const width = plotWidth(e, c.objectLineweights, c.plotStyle, c.layers);
   for (const [a, b] of entityRawSegments(e)) {
     const pa = toSheet(a), pb = toSheet(b);
     const s = clipSegment(pa.x, pa.y, pb.x, pb.y, clip);
@@ -345,7 +400,7 @@ export function collectCadLayoutGeometry(input: CadLayoutPlotInput): CadLayoutPl
   const pageW = w * MM_TO_PT;
   const pageH = h * MM_TO_PT;
   const pageRect: Rect = { minX: 0, minY: 0, maxX: w, maxY: h };
-  const c: Collector = { segs: [], texts: [], layers: input.layers, blocks: input.blocks, objectLineweights: input.objectLineweights !== false };
+  const c: Collector = { segs: [], texts: [], layers: input.layers, blocks: input.blocks, objectLineweights: input.objectLineweights !== false, plotStyle: input.plotStyle ?? null };
   const identity = (p: Pt): Pt => p;
 
   // 1. Viewport content: model -> sheet, clipped to each viewport.
