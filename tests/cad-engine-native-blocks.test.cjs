@@ -25,7 +25,9 @@ const dxf = D(0,"SECTION",2,"HEADER",9,"$ACADVER",1,"AC1015",0,"ENDSEC",
   if (!(await acad.setAcadEngineForTests(wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength)))) { console.log("  SKIP engine unavailable"); return; }
   const bytes = new TextEncoder().encode(dxf);
   const nat = await acad.parseWithAcadEngine(bytes, "n.dxf", { nativeBlocks: true });
-  const leg = await acad.parseWithAcadEngine(bytes, "n.dxf");
+  // The legacy comparison is the explicit expansion: the default now keeps
+  // references (a save must not lose them), so "expanded" has to be asked for.
+  const leg = await acad.parseWithAcadEngine(bytes, "n.dxf", { nativeBlocks: false });
   t("native mode keeps INSERT with transform, MINSERT 3x2 unclamped and attributes", () => {
     const i = nat.doc.entities.find((e) => e.type === "INSERT");
     assert.ok(i, "INSERT missing"); assert.strictEqual(i.name, "TAGB"); assert.strictEqual(i.columns, 3); assert.strictEqual(i.rows, 2);
@@ -44,8 +46,10 @@ const dxf = D(0,"SECTION",2,"HEADER",9,"$ACADVER",1,"AC1015",0,"ENDSEC",
     const legacyCount = lines(leg.doc.entities);
     assert.strictEqual(nativeCount, legacyCount, `${nativeCount} vs ${legacyCount}`);
   });
-  t("default mode still expands (backward compatible)", () => {
+  t("default mode still expands below the limit, and reports the references it loses", async () => {
     assert.ok(!leg.doc.blocks); assert.ok(!leg.doc.entities.some((e) => e.type === "INSERT"));
+    assert.ok(leg.doc.blockExpansion && leg.doc.blockExpansion.kept === false, "expanded doc did not report the expansion");
+    assert.ok(leg.doc.blockExpansion.references > 0, "expanded doc did not carry the reference count the save line needs");
   });
   for (const f of ["sample_2000.dwg", "sample_2018.dwg"]) {
     const fp = path.join(root, "tests", "fixtures", f);
@@ -53,7 +57,7 @@ const dxf = D(0,"SECTION",2,"HEADER",9,"$ACADVER",1,"AC1015",0,"ENDSEC",
     const b = fs.readFileSync(fp);
     const u8 = new Uint8Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
     const a = await acad.parseWithAcadEngine(u8, f, { nativeBlocks: true });
-    const l = await acad.parseWithAcadEngine(u8, f);
+    const l = await acad.parseWithAcadEngine(u8, f, { nativeBlocks: false });
     t(`${f}: native doc bounded and equal in drawable line count to legacy`, () => {
       const flatN = (list) => list.flatMap((e) => (e.type === "INSERT" ? B.resolvedOf(e) : [e]));
       const cnt = (list, ty) => list.filter((e) => e.type === ty).length;

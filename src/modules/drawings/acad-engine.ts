@@ -1423,7 +1423,7 @@ export function mapDocument(raw: Any, format: "dwg" | "dxf", opts: { nativeBlock
     if (bh) (cx.blockNameByHandle ??= new Map()).set(bh, name);
   }
 
-  let expansion: { estimate: number; limit: number; kept: boolean } | null = null;
+  let expansion: { estimate: number; limit: number; kept: boolean; references?: number } | null = null;
 
   // Model space: prefer the *Model_Space block, else unclaimed entities.
   const claimed = new Set<string>();
@@ -1512,14 +1512,25 @@ export function mapDocument(raw: Any, format: "dwg" | "dxf", opts: { nativeBlock
   }
 
   // Keep references when expansion would cost more display entities than a tab
-  // can hold, unless the caller asked for one behaviour explicitly.
+  // can hold, unless the caller asked for one behaviour explicitly. The count of
+  // references the file carried travels with the document either way, so the log
+  // can say what a save will and will not carry: a drawing that was expanded has
+  // no references left to write, and that used to happen without a word.
+  const referenceCount = all.filter((e) => String(e?.type ?? "").toUpperCase() === "INSERT").length;
   if (opts.nativeBlocks === undefined) {
     // Measured over every entity the file holds, not just model space: a sheet
     // drawing can put its references in a paper-space block, and the cost lands
     // on the tab whichever sheet they are on.
     const estimate = estimateExpandedEntities(all, cx.blocks, claimed);
     if (estimate > BLOCK_EXPANSION_LIMIT) cx.native = true;
-    expansion = { estimate, limit: BLOCK_EXPANSION_LIMIT, kept: cx.native === true };
+    expansion = { estimate, limit: BLOCK_EXPANSION_LIMIT, kept: cx.native === true, references: referenceCount };
+  } else if (opts.nativeBlocks === false) {
+    expansion = {
+      estimate: estimateExpandedEntities(all, cx.blocks, claimed),
+      limit: BLOCK_EXPANSION_LIMIT,
+      kept: false,
+      references: referenceCount,
+    };
   }
 
   const entities = convertList(model, cx);

@@ -5,7 +5,12 @@ execSync(`npx tsc src/modules/drawings/acad-engine.ts --outDir ${out} --module c
 const find = (d, n) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) { const r = find(p, n); if (r) return r } else if (f.name === n) return p } };
 const E = require(find(out, "acad-engine.js"));
 let pass = 0, fail = 0; const t = (n, f) => { try { f(); pass++; console.log("  PASS " + n) } catch (e) { fail++; console.log("  FAIL " + n + ": " + e.message) } };
-const ents = (raw) => { const d = E.mapDocument(raw, "dwg"); return d.entities ?? d.model ?? []; };
+// These assertions read the resolved children, so they ask for the expanded
+// document explicitly: the default keeps references native now (a save must not
+// lose the structure), and the native path resolves ByBlock when it paints
+// (tests/cad-block-ref-paint.test.cjs).
+const ents = (raw) => { const d = E.mapDocument(raw, "dwg", { nativeBlocks: false }); return d.entities ?? d.model ?? []; };
+const nativeDoc = (raw) => E.mapDocument(raw, "dwg");
 const base = (extra) => ({
   entities: [
     { handle: "1", type: "INSERT", block: "B", layer: "A", position: [0, 0, 0], rotation: 0, scale: [1, 1, 1], color: { t: "index", v: 1 }, lineType: "DASHED", lineWeight: 50, ...extra },
@@ -36,10 +41,16 @@ t("explicit lineweight, linetype scale and transparency inside a block survive t
   const b = ents(r).filter((e) => e.type === "LINE").find((e) => e.start.y === 1);
   assert.strictEqual(b.lineweight, 0.25); assert.strictEqual(b.ltScale, 2); assert.ok(b.transparency > 0);
 });
+t("an expanded drawing reports how many references it lost, for the save line", () => {
+  const d = nativeDoc(base());
+  assert.ok(!d.entities.some((e) => e.type === "INSERT"), "default kept the reference below the limit");
+  assert.ok(d.blockExpansion && d.blockExpansion.kept === false, "default did not report the expansion");
+  assert.strictEqual(d.blockExpansion.references, 1, "reference count not carried for the save line");
+});
 t("one INSERT that expands to 150 000 entities converts without a stack overflow", () => {
   const n = 150000, hs = [], ents = [{ handle: "1", type: "INSERT", block: "BIG", layer: "A", position: [0, 0, 0], rotation: 0, scale: [1, 1, 1], color: { t: "byLayer" }, lineType: "ByLayer", lineWeight: "byLayer" }];
   for (let i = 0; i < n; i++) { const h = String(100 + i); hs.push(h); ents.push({ handle: h, type: "LINE", layer: "0", start: [i, 0, 0], end: [i, 1, 0], color: { t: "byLayer" }, lineType: "ByLayer", lineWeight: "byLayer" }); }
-  const d = E.mapDocument({ entities: ents, blockRecords: [{ name: "BIG", entityHandles: hs }], layers: [], linetypes: [] }, "dwg");
+  const d = E.mapDocument({ entities: ents, blockRecords: [{ name: "BIG", entityHandles: hs }], layers: [], linetypes: [] }, "dwg", { nativeBlocks: false });
   assert.strictEqual((d.entities ?? []).filter((e) => e.type === "LINE").length, n);
 });
 console.log(`acad-byblock: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
