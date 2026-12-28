@@ -1105,7 +1105,13 @@ const WORKSPACES = [
   { id: "mep", label: "MEP Delivery", caption: "Systems + coordination", tab: "systems" },
   { id: "coordination", label: "Coordination", caption: "Federation + alignment", tab: "coordinate" },
   { id: "qa", label: "QA / QC", caption: "Clash + IDS + issues", tab: "clash" },
-  { id: "documentation", label: "Documentation", caption: "Sheets + views", tab: "view" },
+  // Documentation lands on Output, not View: on the View tab the Sheets group
+  // (Sheet / Drawing Register / Sheets, Title blocks) sits past the right edge
+  // of a 1400px window, so the workspace opened on controls a user had to
+  // scroll a ribbon sideways to find. Output carries the same Sheets group
+  // (Sheets / New Sheet / Drawing Register) at the left of the tab. The View
+  // tab keeps its own Sheets group unchanged.
+  { id: "documentation", label: "Documentation", caption: "Sheets + views", tab: "output" },
   { id: "construction", label: "Construction", caption: "4D + 5D + 6D · P6 · X Dim", tab: "cost" },
 ] as const;
 type WorkspaceId = typeof WORKSPACES[number]["id"];
