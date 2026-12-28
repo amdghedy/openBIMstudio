@@ -185,12 +185,16 @@ const layers = [{ name: "0", color: 7 }];
     // (Contents() is a PDFArray of refs even for a single stream.)
     const refs = lp.node.Contents().asArray();
     assert.ok(refs.length >= 1, "page has no content stream");
-    const stream = loaded.context.lookup(refs[0]);
-    let content;
-    try {
-      content = require("zlib").inflateSync(Buffer.from(stream.getContents())).toString("latin1");
-    } catch {
-      content = Buffer.from(stream.getContents()).toString("latin1");
+    // A page may carry several content streams (the plotter writes the page
+    // in chunks); a viewer concatenates them in order, so the test does too.
+    let content = "";
+    for (const ref of refs) {
+      const stream = loaded.context.lookup(ref);
+      try {
+        content += require("zlib").inflateSync(Buffer.from(stream.getContents())).toString("latin1");
+      } catch {
+        content += Buffer.from(stream.getContents()).toString("latin1");
+      }
     }
     assert.ok(content.includes(" m") && content.includes(" l"), `no line operators in: ${content.slice(0, 200)}`);
     // Model LINE (70,148.5)-(350,148.5) mm in points.
