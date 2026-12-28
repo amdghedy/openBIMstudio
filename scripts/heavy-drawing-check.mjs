@@ -29,10 +29,39 @@ execSync(`node scripts/make-heavy-dwg.mjs --out ${dwg}`, { cwd: root, stdio: "in
 const mb = +(fs.statSync(dwg).size / 1048576).toFixed(1);
 console.log(`[heavy] file ${mb} MB`);
 
+// Baseline on the same machine: the same engine reading the same file in Node.
+// Browser time divided by this is the ratio that says whether the cost is the
+// worker round-trip and the frame, or work done per entity after the read.
+let nodeRead = null;
+try {
+  const tmpBuild = fs.mkdtempSync(path.join(os.tmpdir(), "heavy-engine-"));
+  execSync(`npx tsc src/modules/drawings/acad-engine.ts --outDir ${tmpBuild} --module commonjs --target es2020 --skipLibCheck --esModuleInterop`, { cwd: root, stdio: "pipe" });
+  const find = (d, name) => {
+    for (const f of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, f.name);
+      if (f.isDirectory()) { const r = find(p, name); if (r) return r; } else if (f.name === name) return p;
+    }
+  };
+  const { createRequire } = await import("node:module");
+  const acad = createRequire(import.meta.url)(find(tmpBuild, "acad-engine.js"));
+  const wasm = fs.readFileSync(path.join(root, "public", "cad-engine", "obim-cad-engine.wasm"));
+  await acad.setAcadEngineForTests(wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength));
+  const bytes = new Uint8Array(fs.readFileSync(dwg));
+  const t = Date.now();
+  const r = await acad.parseWithAcadEngine(bytes, path.basename(dwg), {});
+  nodeRead = { ms: Date.now() - t, entities: r?.doc?.entities?.length ?? null };
+  console.log("[heavy] node read", JSON.stringify(nodeRead));
+  fs.rmSync(tmpBuild, { recursive: true, force: true });
+} catch (e) {
+  console.log("[heavy] node read failed:", String(e).slice(0, 160));
+}
+
 const browser = await chromium.launch({ args: ["--disable-dev-shm-usage"] });
 const page = await (await browser.newContext({ viewport: { width: 1600, height: 900 } })).newPage();
 let crashed = false;
+const timings = [];
 page.on("crash", () => { crashed = true; });
+page.on("console", (m) => { const t = m.text(); if (t.startsWith("[cad-timing]")) timings.push(t); });
 const t0 = Date.now();
 let result = { mb, crashed: false, objects: 0, seconds: 0 };
 try {
@@ -52,6 +81,8 @@ try {
 result.crashed = crashed;
 result.seconds = +((Date.now() - t0) / 1000).toFixed(1);
 await browser.close().catch(() => {});
+result.nodeRead = nodeRead;
+result.phases = timings;
 console.log("[heavy] result", JSON.stringify(result));
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(result.crashed || !result.objects ? 1 : 0);

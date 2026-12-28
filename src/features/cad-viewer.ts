@@ -9972,6 +9972,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       // this cannot touch the pictures of the file arriving now.
       dropEmbeddedPictures();
       doc = r.doc;
+      try { console.log(`[cad-timing] document ready ${Date.now() - t0} ms`); } catch { /* timing only */ }
       {
         // Why the drawing opened the way it did: the cost expansion would have
         // had, the limit it was measured against, and the decision.
@@ -9990,6 +9991,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       if (doc.blocks) bindDocumentBlocks(doc);
       name = file.name;
       publishCadDoc();
+      try { requestAnimationFrame(() => console.log(`[cad-timing] first frame ${Date.now() - t0} ms`)); } catch { /* timing only */ }
       // References declared by the file are listed (missing until the user supplies the file with XRELOAD).
       xrefStore.clear(); xrefFiles.clear(); xview = [];
       if (doc.xrefs?.length) {
