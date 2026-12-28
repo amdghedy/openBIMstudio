@@ -9979,7 +9979,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
         if (bx?.kept && bx.references) {
           logCmd(`Block references kept native: ${fmtNumber(bx.references)} reference(s) stay references and draw from their definitions, so they survive a save. Expanding them would make about ${fmtNumber(bx.estimate)} display entities. NATIVEBLOCKS OFF expands them on the next open.`);
         } else if (bx && !bx.kept && bx.references) {
-          logCmd(`Block references expanded: ${fmtNumber(bx.references)} reference(s) became loose geometry for this session, so a save will not carry them. NATIVEBLOCKS ON keeps them as references on the next open.`);
+          logCmd(`Block references expanded: ${fmtNumber(bx.references)} reference(s) became loose geometry for this session, so a save will not carry them as references.`);
         }
       }
       // The drawing's own UCS travels with the file: the readout follows it.
@@ -21090,7 +21090,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
     }
     const bx = doc.blockExpansion;
     if (bx && !bx.kept && bx.references) {
-      logCmd(`SAVE WARNING: ${fmtNumber(bx.references)} block reference(s) were expanded when this drawing was opened and are NOT in ${fn} as references - their geometry is saved as loose objects. Open the original with NATIVEBLOCKS ON to keep them.`);
+      logCmd(`SAVE WARNING: ${fmtNumber(bx.references)} block reference(s) were expanded when this drawing was opened, so they are NOT in ${fn} as references: their geometry is saved as loose objects, and a DXF shared from here carries loose geometry instead of blocks.`);
     }
     const unsaved = describeUnsavedSkipped(doc.skipped);
     if (unsaved) {
