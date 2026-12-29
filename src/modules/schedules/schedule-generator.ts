@@ -965,7 +965,9 @@ function materialTakeoffRows(
       });
       walls.push({
         id: el.id,
-        faceArea: run.quantity.faceArea,
+        // Layer rows are per face: a layer's volume is its own thickness times
+        // one face, so the wall's two-face total must not be handed in here.
+        faceArea: run.quantity.faceArea / 2,
         thickness: el.params.thickness ?? 0,
         layers,
       });
