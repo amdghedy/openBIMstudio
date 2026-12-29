@@ -123,6 +123,15 @@ export async function generateDraftingScene(def: ViewDef): Promise<Scene2D> {
   // Pad the content a little and never shrink below the minimum frame,
   // centred on the content, so one small component does not fill the
   // sheet viewport edge to edge.
+  // A CAD layout carried on the sheet is already a finished drawing at its own
+  // paper size: padding it and holding it to the minimum frame made the sheet
+  // fit a 500 x 350 mm box for 451.4 x 228.4 mm of drawing, which is why the
+  // placed layout came out at 71% instead of the 82% the frame allows. Its own
+  // extents are the bounds.
+  if (cad) {
+    scene.bounds = { minX, minZ, maxX, maxZ };
+    return scene;
+  }
   const pad = 0.02;
   minX -= pad; minZ -= pad; maxX += pad; maxZ += pad;
   const w = maxX - minX, h = maxZ - minZ;
