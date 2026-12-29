@@ -25,12 +25,17 @@ export function normalizeScaleText(scale: string | number | undefined): string {
   if (scale === undefined || scale === null || scale === "") return "";
   const raw = String(scale).trim();
   if (!raw) return "";
+  // A fitted plot carries an exact denominator, and printing it raw put
+  // "1:1.218697796386167" in the title block and under the viewport. Two
+  // decimals below 1:10 reads as a scale; above that the whole number is the
+  // scale and the fraction is noise.
+  const shown = (n: number) => (n < 10 ? Math.round(n * 100) / 100 : Math.round(n));
   if (raw.includes(":")) {
     const m = raw.match(/1\s*:\s*(\d+(?:\.\d+)?)/);
-    return m ? `1:${m[1]}` : "";
+    return m && Number(m[1]) > 0 ? `1:${shown(Number(m[1]))}` : "";
   }
   const n = Number(raw);
-  return Number.isFinite(n) && n > 0 ? `1:${n}` : "";
+  return Number.isFinite(n) && n > 0 ? `1:${shown(n)}` : "";
 }
 
 // ── view title caption ────────────────────────────────────────────────────
