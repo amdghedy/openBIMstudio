@@ -13,7 +13,7 @@ import * as THREE from "three";
 import { ctx } from "../../core/context";
 import { getElements, getLevels } from "../../features/authoring";
 import { getElementTriangles } from "../clash/geometry";
-import { endEmbedment } from "../geometry/linear-join";
+import { measureWallRun, type WallRunOpening } from "../cost/wall-quantity";
 import { computeTakeoff, getRows as getTakeoffRows } from "../cost/quantities";
 import { computeLine } from "../cost/cost";
 import type { AuthoredElement } from "../projects/types";
@@ -946,23 +946,28 @@ function materialTakeoffRows(
         getWallTypePreset(String(props.wallTypeId ?? ""))?.layers ||
         null;
       if (!layers) continue;
-      const raw = Math.hypot(
-        el.params.end[0] - el.params.start[0],
-        el.params.end[1] - el.params.start[1],
-      );
-      // A branch snapped to a host wall runs to that host's centreline, so its
-      // centreline length counts the embedment twice - once inside the host's
-      // body and once here. Book the run that stops at the host's face.
-      const emb = endEmbedment(
-        [Number(el.params.start[0]), Number(el.params.start[1])],
-        [Number(el.params.end[0]), Number(el.params.end[1])],
-        Number(el.params.thickness ?? 0),
-        wallPeers(el.id),
-      );
-      const length = Math.max(0, raw - emb.start - emb.end);
+      // One measurement, shared with the default quantity takeoff: the booked
+      // run (centreline less any embedment into a peer), measured along the arc
+      // when the wall is curved, with the hosted openings deducted from the face
+      // area. The schedule used to multiply the trimmed chord by the height and
+      // ignore the arc and the openings, so a curved wall or a wall with a door
+      // booked a different area here than in the cost panel.
+      const run = measureWallRun({
+        start: [Number(el.params.start[0]), Number(el.params.start[1])],
+        end: [Number(el.params.end[0]), Number(el.params.end[1])],
+        thickness: Number(el.params.thickness ?? 0.2),
+        height: Number(el.params.height ?? 0),
+        elevation: Number(el.params.elevation ?? 0),
+        arcHeight: Number((el.params as { arcHeight?: number }).arcHeight ?? 0),
+        peers: wallPeers(el.id),
+        hosted: elements as unknown as WallRunOpening[],
+        id: el.id,
+      });
       walls.push({
         id: el.id,
-        faceArea: length * (el.params.height ?? 0),
+        // Layer rows are per face: a layer's volume is its own thickness times
+        // one face, so the wall's two-face total must not be handed in here.
+        faceArea: run.quantity.faceArea / 2,
         thickness: el.params.thickness ?? 0,
         layers,
       });

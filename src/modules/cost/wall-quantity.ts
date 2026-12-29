@@ -13,6 +13,7 @@
  */
 
 import { openingUnionArea, type HostedOpeningRect } from "../wall-openings/straight-wall-pieces";
+import { endEmbedment } from "../geometry/linear-join";
 
 const EPS = 1e-6;
 
@@ -75,4 +76,106 @@ export function wallQuantity(input: WallQuantityInput): WallQuantity {
     volume: netFace * T,
     removedArea,
   };
+}
+
+/**
+ * One wall's booked run, measured once for every reader.
+ *
+ * The schedule generator and the default quantity takeoff each used to build
+ * this by hand - map the peers, call endEmbedment, walk the hosted openings -
+ * so the same wall could be measured two ways and #1114 had to be fixed twice
+ * before the served takeoff moved. Both now call this.
+ */
+export interface WallRunPeer {
+  a: [number, number];
+  b: [number, number];
+  thickness: number;
+}
+
+export interface WallRunOpening {
+  type?: string;
+  hostId?: string;
+  params: {
+    offsetAlongHost?: number;
+    width?: number;
+    height?: number;
+    sillHeight?: number;
+  };
+}
+
+export interface WallRunInput {
+  start: [number, number];
+  end: [number, number];
+  thickness: number;
+  height: number;
+  elevation?: number;
+  arcHeight?: number;
+  /** Every other wall in the model; the wall itself may be included. */
+  peers: WallRunPeer[];
+  /** Every element that could be hosted on this wall; the wrong host is ignored. */
+  hosted?: WallRunOpening[];
+  /** This wall's own id, so its hosted openings can be picked out. */
+  id?: string;
+}
+
+export interface WallRun {
+  /** Booked length: the trimmed run, measured along the arc when the wall is curved. */
+  length: number;
+  /** The same wall's quantities, from the one wallQuantity rule. */
+  quantity: WallQuantity;
+}
+
+/** The face rectangles a wall's hosted doors and windows punch out of it. */
+export function hostedOpeningRects(
+  hostId: string | undefined,
+  hosted: WallRunOpening[] | undefined,
+  length: number,
+): HostedOpeningRect[] {
+  const out: HostedOpeningRect[] = [];
+  for (const op of hosted ?? []) {
+    if (!hostId || op.hostId !== hostId) continue;
+    if (op.type !== "door" && op.type !== "window") continue;
+    const sill = Number(op.params.sillHeight ?? (op.type === "window" ? 0.9 : 0)) || 0;
+    const oh = Number(op.params.height ?? (op.type === "door" ? 2.1 : 1.2));
+    const ow = Number(op.params.width ?? (op.type === "door" ? 0.9 : 1.2));
+    if (!(ow > 0) || !(oh > 0)) continue;
+    out.push({
+      offset: Number(op.params.offsetAlongHost ?? length / 2) || length / 2,
+      width: ow,
+      sill,
+      height: oh,
+    });
+  }
+  return out;
+}
+
+/**
+ * The length a wall is booked at: its centreline run, less the embedment at any
+ * end that reaches into another wall's body. A branch snapped to a host runs to
+ * that host's centreline, so counting the full run books the embedment twice.
+ */
+export function bookedWallLength(
+  start: [number, number],
+  end: [number, number],
+  thickness: number,
+  peers: WallRunPeer[],
+): number {
+  const raw = Math.hypot(end[0] - start[0], end[1] - start[1]);
+  if (!(raw > 0)) return 0;
+  const emb = endEmbedment(start, end, thickness, peers);
+  return Math.max(0, raw - emb.start - emb.end);
+}
+
+/** A wall's booked length and quantities, from one measurement both readers share. */
+export function measureWallRun(input: WallRunInput): WallRun {
+  const length = bookedWallLength(input.start, input.end, input.thickness, input.peers);
+  const quantity = wallQuantity({
+    length,
+    height: input.height,
+    thickness: input.thickness,
+    elevation: Number(input.elevation ?? 0),
+    arcHeight: Number(input.arcHeight ?? 0),
+    openings: hostedOpeningRects(input.id, input.hosted, length),
+  });
+  return { length: quantity.length, quantity };
 }
