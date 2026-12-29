@@ -46,12 +46,19 @@ t("repair never creates hostless (invisible) doors", () => {
 });
 
 t("takeoff deducts hosted openings from wall quantities", () => {
-  assert.ok(/op\.hostId !== el\.id \|\| \(op\.type !== "door" && op\.type !== "window"\)/.test(qty));
-  // The subtraction itself lives in wallQuantity now: the row hands it the hosted
+  // The host filter moved into the shared measurement (hostedOpeningRects in
+  // cost/wall-quantity.ts) so the schedule and the takeoff cannot disagree about
+  // which opening belongs to which wall. The rule it protects is the same: only a
+  // door or window whose hostId is this wall is deducted.
+  assert.ok(/op\.hostId !== hostId/.test(wallQty), "only this wall's openings may be deducted");
+  assert.ok(/op\.type !== "door" && op\.type !== "window"/.test(wallQty),
+    "only doors and windows punch the wall");
+  assert.ok(/openingUnionArea\(/.test(wallQty), "the quantity must deduct the openings' union");
+  // The subtraction itself lives in wallQuantity: the reader hands it the hosted
   // openings and books what it returns, so the deduction cannot drift away from the
   // length it is measured against (a curved wall is an arc, not its chord).
-  assert.ok(/wallQuantity\(\{/.test(qty), "wall rows must book through wallQuantity");
-  assert.ok(/openingUnionArea\(/.test(wallQty), "the quantity must deduct the openings' union");
+  assert.ok(/measureWallRun\(/.test(qty), "wall rows must book through measureWallRun");
+  assert.ok(/openings: hostedOpeningRects\(/.test(wallQty), "the run must deduct through the shared helper");
   assert.ok(/volume: netFace \* T/.test(wallQty), "wall volume must subtract punched openings");
 });
 
