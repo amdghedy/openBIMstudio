@@ -27,15 +27,16 @@ class, and a unit test of the machinery underneath is not proof that the user's 
 
 ## What is in it today
 
-88 rows: 66 from the product registry and 22 from the audit additions — 17 from the
-Stage A audit of 2026-12-26 and 5 from the deep-scan pass of 2026-12-29, which added
-Quantification and Performance as areas of their own and recorded what the interop
-rows still need before they can be called verified.
+93 rows: 66 from the product registry and 27 distinct audit additions — 17 from the
+Stage A audit of 2026-12-26, 5 from the deep-scan pass of 2026-12-29 (which added
+Quantification and Performance as areas of their own and recorded what the interop rows
+still need), and 6 from the MEP and coordination audit of 2026-12-30. The generator now
+merges by id, so a capability audited twice is one row refined, not two rows side by side.
 
 | Class | Rows |
 | --- | --- |
 | verified | 12 |
-| limited | 60 |
+| limited | 65 |
 | experimental | 15 |
 | planned | 1 |
 

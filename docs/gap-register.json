@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2026-12-29T20:45:09.245Z",
-    "base": "e2ed5cd4",
+    "at": "2026-12-29T22:24:33.172Z",
+    "base": "b1599a2b",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -11,15 +11,15 @@
     "upgrade": "A row moves up only when the evidence it names exists. Code presence never raises a class."
   },
   "counts": {
-    "total": 88,
+    "total": 93,
     "by_maturity": {
-      "limited": 60,
+      "limited": 65,
       "planned": 1,
       "experimental": 15,
       "verified": 12
     },
     "from_registry": 66,
-    "from_stage_a_audit": 22
+    "from_stage_a_audit": 28
   },
   "features": [
     {
@@ -464,6 +464,151 @@
       "priority": 2
     },
     {
+      "origin": "docs/gap-register-additions.json",
+      "stage": "G",
+      "priority": 2,
+      "source_files": [
+        "src/modules/mep/csd-coordination.ts",
+        "src/modules/mep/csd-packing.ts",
+        "src/modules/mep/kb-csd-rules.ts"
+      ],
+      "evidence": [
+        "tests/mep-csd-coordination.test.cjs, tests/mep-kb-csd-profile.test.cjs pass."
+      ],
+      "limitations": [
+        "The rule set is ours; no third-party rule file has been compiled."
+      ],
+      "id": "mep-csd-coordination",
+      "area": "MEP",
+      "maturity": "limited",
+      "capability": "Coordinate services in a common section: keep the required clearance between ducts, pipes and trays, and pack them into the available zone by the project's rules.",
+      "exists": "src/modules/mep/csd-coordination.ts, csd-packing.ts, kb-csd-rules.ts and kb-csd-profile.ts with a rule compiler, plus csd-packing optimisation.",
+      "missing": "No served proof that a packed section matches the rules the user loaded, and no comparison against a coordination drawing from a real project.",
+      "risk": "Medium. Coordination output that looks packed but breaks a clearance rule is worse than an unpacked one, because it looks resolved.",
+      "required_change": "Load a rule profile, pack a section in the served build, and check every resulting gap against the compiled rule set programmatically; record the check as evidence.",
+      "depends_on": [
+        "mep-routing-and-sizing"
+      ],
+      "acceptance_test": "For a packed section, every pair gap satisfies the loaded profile's rule, asserted from the returned geometry rather than the rule engine's own report."
+    },
+    {
+      "origin": "docs/gap-register-additions.json",
+      "stage": "G",
+      "priority": 2,
+      "source_files": [
+        "src/modules/mep/electrical.ts",
+        "src/modules/mep/electrical-calc.ts",
+        "src/modules/mep/distribution.ts",
+        "src/modules/mep/demand-factors.ts",
+        "src/modules/mep/lighting.ts"
+      ],
+      "evidence": [
+        "tests/mep-electrical.test.cjs, tests/mep-electrical-calc.test.cjs, tests/mep-demand-factors.test.cjs, tests/mep-panel-distribution.test.cjs, tests/mep-panel-wire.test.cjs, tests/mep-lighting.test.cjs pass."
+      ],
+      "limitations": [
+        "Calculations are pinned against our own fixtures, not a published table."
+      ],
+      "id": "mep-electrical-and-lighting",
+      "area": "MEP",
+      "maturity": "limited",
+      "capability": "Electrical circuits, panel distribution, demand factors, wire sizing and lighting layout, with the calculations the panel schedule depends on.",
+      "exists": "src/modules/mep/electrical.ts, electrical-calc.ts, distribution.ts, demand-factors.ts, protection-coordination.ts, lighting.ts and the panel/wire tests.",
+      "missing": "No served proof of a panel schedule produced from a model, and no external check of the demand and protection calculations against a code table.",
+      "risk": "Medium. A panel schedule is a document an electrician works from; a wrong demand factor is a safety issue, not a cosmetic one.",
+      "required_change": "Produce a panel schedule from a small model on the served build, and pin the demand and protection numbers against a named code table in a test.",
+      "depends_on": [
+        "mep-routing-and-sizing"
+      ],
+      "acceptance_test": "A served panel schedule for a model with three circuits shows the computed demand and protection, and the same numbers appear in the test against the code table."
+    },
+    {
+      "origin": "docs/gap-register-additions.json",
+      "stage": "G",
+      "priority": 2,
+      "source_files": [
+        "src/modules/mep/plumbing.ts",
+        "src/modules/mep/drainage.ts",
+        "src/modules/mep/slope.ts",
+        "src/modules/mep/fire.ts"
+      ],
+      "evidence": [
+        "tests/mep-plumbing.test.cjs, tests/mep-drainage.test.cjs, tests/mep-fire.test.cjs, tests/mep-protection-coordination.test.cjs pass."
+      ],
+      "limitations": [
+        "No edit-and-reopen run; no external standard check."
+      ],
+      "id": "mep-plumbing-drainage-fire",
+      "area": "MEP",
+      "maturity": "limited",
+      "capability": "Gravity drainage with falls, plumbing stacks and fixtures, and fire protection runs with their coverage checks.",
+      "exists": "src/modules/mep/plumbing.ts, drainage.ts, slope.ts, fire.ts, protection-coordination.ts, hosted-elements.ts.",
+      "missing": "No served proof of a drainage run holding its fall across edits, and no external check of a sprinkler coverage calculation.",
+      "risk": "Medium to high. A drain that loses its slope after an edit is a construction error that shows up on site.",
+      "required_change": "Run a drainage branch on the served build, edit the run, and assert the fall survives; pin the coverage calculation against a named standard.",
+      "depends_on": [
+        "mep-routing-and-sizing"
+      ],
+      "acceptance_test": "A drainage branch keeps its slope through an edit and a save/reopen, and a sprinkler layout's coverage matches the standard's spacing rule."
+    },
+    {
+      "origin": "docs/gap-register-additions.json",
+      "stage": "G",
+      "priority": 2,
+      "source_files": [
+        "src/modules/mep/pressure.ts",
+        "src/modules/mep/flow-assignment.ts",
+        "src/modules/mep/network.ts",
+        "src/modules/mep/system-tree.ts"
+      ],
+      "evidence": [
+        "tests/mep-pressure.test.cjs, tests/mep-flow-assignment.test.cjs, tests/mep-network.test.cjs, tests/mep-system-tree.test.cjs pass."
+      ],
+      "limitations": [
+        "No external worked example yet; the tests assert internal consistency."
+      ],
+      "id": "mep-pressure-flow-and-systems",
+      "area": "MEP",
+      "maturity": "limited",
+      "capability": "Connect runs into systems, assign flows, compute pressure drop along the worst path and keep the system tree consistent as the model changes.",
+      "exists": "src/modules/mep/pressure.ts (Colebrook, hydraulic diameter, duct and pipe pressure drop, worst path), flow-assignment.ts, network.ts, system-tree.ts, connectivity.ts, connectors.ts.",
+      "missing": "The numbers are computed and unit-tested, but nothing compares a computed pressure drop against a worked example from a design guide, so the arithmetic's engineering basis is unproven outside our own fixtures.",
+      "risk": "Medium. A pressure calculation that is internally consistent and externally wrong is worse than none: it carries a designer's confidence.",
+      "required_change": "Reproduce one published worked example (duct and pipe) from a named design guide and pin the numbers in the test; mark the row verified only when that passes and a served run shows the same value in the UI.",
+      "depends_on": [
+        "mep-routing-and-sizing"
+      ],
+      "acceptance_test": "A worked example from a named guide reproduces its pressure drop to the guide's precision, and the same value appears in the UI for the same run."
+    },
+    {
+      "origin": "docs/gap-register-additions.json",
+      "stage": "G",
+      "priority": 2,
+      "source_files": [
+        "src/modules/mep/router.ts",
+        "src/modules/mep/sizing.ts",
+        "src/modules/mep/elbow-geometry.ts",
+        "src/modules/mep/elbow-connect.ts"
+      ],
+      "evidence": [
+        "tests/mep-router.test.cjs, tests/mep-sizing-methods.test.cjs, tests/mep-fitting-arms.test.cjs pass in the CI battery."
+      ],
+      "limitations": [
+        "Unit-tested only: no served proof of the palette path, and no check against an external engineering standard."
+      ],
+      "id": "mep-routing-and-sizing",
+      "area": "MEP",
+      "maturity": "limited",
+      "capability": "Route a duct or pipe run between two picked points with its fittings, then size it against a velocity and friction basis, in the model the user is editing.",
+      "exists": "src/modules/mep/router.ts (route/routeSimple), sizing.ts (sizeForSystem, validateSize, defaultVelocityFor, maxVelocityFor) and elbow-geometry/elbow-connect for the turn, wired to the palette command MEP Auto-Route.",
+      "missing": "Evidence is unit-level: the route and the size are asserted against fixtures in tests/mep-router.test.cjs and tests/mep-sizing-methods.test.cjs, but no run has driven the palette command end to end on the served build and read the placed run back from the model.",
+      "risk": "Medium. A run that routes but places fittings the model cannot host, or sizes to a basis the engineer does not recognise, is found on the first coordination review.",
+      "required_change": "Drive MEP Auto-Route from the palette on a served build, place a run, read the size and the fittings back from the element store, and record the frame as the row's evidence.",
+      "depends_on": [
+        "mep-engineering"
+      ],
+      "acceptance_test": "Two picked points produce a placed run whose segments, fittings and size are readable from the element store, and whose size matches sizeForSystem for the chosen system."
+    },
+    {
       "id": "rvt-view-only",
       "area": "Interoperability",
       "maturity": "experimental",
@@ -539,6 +684,35 @@
       "affirmed_in": null,
       "stage": "I",
       "priority": 2
+    },
+    {
+      "origin": "docs/gap-register-additions.json",
+      "stage": "I",
+      "priority": 2,
+      "source_files": [
+        "src/modules/clash",
+        "src/modules/issues",
+        "src/modules/bcf/bcf3-schema.ts"
+      ],
+      "evidence": [
+        "Clash and BCF suites pass in the CI battery (tests/clash-*, tests/bcf-*)."
+      ],
+      "limitations": [
+        "External BCF verification is blocked on a third-party tool; until then the exchange is PARTIALLY VERIFIED."
+      ],
+      "id": "coordination-clash-issues-bcf",
+      "area": "Coordination",
+      "maturity": "limited",
+      "capability": "Federate models, run clash tests, raise issues from the results, share them as BCF and track them to closure.",
+      "exists": "src/modules/clash (8 files: core, geometry, gjk, triangle-bvh, grouping, selection-plan, scenario-io, worker protocol), src/modules/issues (issues, deadlines, filters, bcf, bcf-markup) and src/modules/bcf/bcf3-schema.ts, with tests for clash scenarios and BCF exchange.",
+      "missing": "The register carried this as two Collaboration rows and nothing else. No served proof that a clash result becomes an issue, exports as BCF, and imports back with its viewpoint; no external BCF reader has opened our file.",
+      "risk": "High for the workflow claim: coordination is the one place where the product touches other people's tools, and an exchange that only we can read is not an exchange.",
+      "required_change": "One end-to-end run on the served build - clash, issue, BCF export, re-import - with the artefact recorded, and the external-reader question marked BLOCKED until a third-party BCF tool opens it.",
+      "depends_on": [
+        "clash-detection",
+        "bcf-exchange"
+      ],
+      "acceptance_test": "A clash produces an issue whose BCF export re-imports with its viewpoint and status intact; a third-party BCF tool opens the same file."
     },
     {
       "id": "schedule-import-formats",
@@ -1606,38 +1780,7 @@
       "id": "clash-detection",
       "area": "Analysis",
       "maturity": "limited",
-      "origin": "src/features/feature-maturity.ts",
-      "source_files": [
-        "src/features/clash-engine.ts",
-        "src/features/clash-authored.ts",
-        "src/modules/clash/clash-core.ts",
-        "src/modules/clash/mesh-queries.ts",
-        "src/modules/clash/selection-plan.ts",
-        "src/modules/clash/scenario-io.ts",
-        "src/workers/clash.worker.ts"
-      ],
-      "evidence": [
-        "tests/clash-engine.test.cjs",
-        "tests/clash-selection-plan.test.cjs",
-        "tests/clash-review-dock.test.cjs"
-      ],
-      "limitations": [
-        "Pair maths (surface crossing, element fully inside another, touching within tolerance, clearance, A-vs-B selection inside one model, across models and linked models) is tested on real triangle meshes in Node; the panel, IFC loading and linked-model placement have not been run in a browser against real files",
-        "Scenario project persistence is proven at the data layer in Node (serialize/parse wiring pinned in source); the restore path itself has not been driven in a browser session — save a scenario, reload the project, see it back",
-        "Containment and inside tests assume closed solids; open or badly modelled meshes can be mis-judged",
-        "Elements with no usable geometry, or more than 120,000 triangles, are tested by bounding box only (may over-report); the status line counts them",
-        "Hard clash ignores contact up to the tolerance (default 5 mm): a wall resting on a slab is 'touching', not a clash",
-        "Native (authored) elements are tested from their render meshes; hidden ones are still included",
-        "Clashes cannot be guaranteed 100% complete: the report states how many elements were tested and which were not"
-      ],
-      "affirmed_in": null,
-      "stage": "H",
-      "priority": 3
-    },
-    {
-      "origin": "docs/gap-register-additions.json",
-      "stage": "H",
-      "priority": 3,
+      "origin": "src/features/feature-maturity.ts + docs/gap-register-additions.json",
       "source_files": [
         "src/modules/clash",
         "tests/clash-engine.test.cjs",
@@ -1649,9 +1792,9 @@
       "limitations": [
         "Scenarios persist; clash accuracy on real geometry is unmeasured."
       ],
-      "id": "clash-detection",
-      "area": "Analysis",
-      "maturity": "limited",
+      "affirmed_in": null,
+      "stage": "H",
+      "priority": 3,
       "capability": "Run clash tests between model categories, keep named scenarios in the project document, and report a clash matrix.",
       "exists": "src/modules/clash (9 files, 2,732 lines) with a worker protocol, triangle BVH and mesh queries; clash scenarios serialize into the project document rather than localStorage, and the HTML report carries a category by category matrix.",
       "missing": "No acceptance run on a real federated model; performance and false-positive rate unmeasured.",

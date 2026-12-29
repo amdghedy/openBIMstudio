@@ -75,7 +75,17 @@ const additions = JSON.parse(readFileSync(ADD, "utf8")).features.map((e) => ({
   ...e,
 }));
 
-const all = [...registry, ...additions].sort((a, b) =>
+// One row per id. An audit addition is the more specific record of the same
+// capability, so it refines the registry row instead of standing beside it -
+// two rows with one id made the register impossible to track (clash-detection
+// was listed twice, once from each source).
+const byId = new Map();
+for (const e of registry) byId.set(e.id, e);
+for (const a of additions) {
+  const prev = byId.get(a.id);
+  byId.set(a.id, prev ? { ...prev, ...a, origin: `${prev.origin} + ${a.origin}` } : a);
+}
+const all = [...byId.values()].sort((a, b) =>
   a.priority - b.priority || String(a.stage).localeCompare(String(b.stage)) || a.id.localeCompare(b.id));
 
 const counts = {};
