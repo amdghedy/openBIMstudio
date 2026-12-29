@@ -13,6 +13,7 @@ import * as THREE from "three";
 import { ctx } from "../../core/context";
 import { getElements, getLevels } from "../../features/authoring";
 import { getElementTriangles } from "../clash/geometry";
+import { endEmbedment } from "../geometry/linear-join";
 import { computeTakeoff, getRows as getTakeoffRows } from "../cost/quantities";
 import { computeLine } from "../cost/cost";
 import type { AuthoredElement } from "../projects/types";
@@ -930,6 +931,13 @@ function materialTakeoffRows(
   let layerRows: ScheduleRow[] = [];
   if (def.materialTakeoff?.includeLayers) {
     const walls: LayerWallInput[] = [];
+    const wallPeers = (selfId: string) => elements
+      .filter((w) => w.id !== selfId && w.type === "wall" && w.params.start && w.params.end)
+      .map((w) => ({
+        a: [Number(w.params.start![0]), Number(w.params.start![1])] as [number, number],
+        b: [Number(w.params.end![0]), Number(w.params.end![1])] as [number, number],
+        thickness: Number(w.params.thickness ?? 0.2),
+      }));
     for (const el of elements) {
       if (el.type !== "wall" || !el.params.start || !el.params.end) continue;
       const props = (el.properties ?? {}) as Record<string, unknown>;
@@ -938,10 +946,20 @@ function materialTakeoffRows(
         getWallTypePreset(String(props.wallTypeId ?? ""))?.layers ||
         null;
       if (!layers) continue;
-      const length = Math.hypot(
+      const raw = Math.hypot(
         el.params.end[0] - el.params.start[0],
         el.params.end[1] - el.params.start[1],
       );
+      // A branch snapped to a host wall runs to that host's centreline, so its
+      // centreline length counts the embedment twice - once inside the host's
+      // body and once here. Book the run that stops at the host's face.
+      const emb = endEmbedment(
+        [Number(el.params.start[0]), Number(el.params.start[1])],
+        [Number(el.params.end[0]), Number(el.params.end[1])],
+        Number(el.params.thickness ?? 0),
+        wallPeers(el.id),
+      );
+      const length = Math.max(0, raw - emb.start - emb.end);
       walls.push({
         id: el.id,
         faceArea: length * (el.params.height ?? 0),
