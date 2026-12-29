@@ -10,10 +10,8 @@
  * numbers) and computes geometric values in parallel from triangle soups.
  */
 import * as THREE from "three";
-import { endEmbedment } from "../geometry/linear-join";
 import { ctx } from "../../core/context";
-import { type HostedOpeningRect } from "../wall-openings/straight-wall-pieces";
-import { wallQuantity } from "./wall-quantity";
+import { measureWallRun, type WallRunOpening } from "./wall-quantity";
 import { getElements, getLevels } from "../../features/authoring";
 import { getElementTriangles, type Tri } from "../clash/geometry";
 import { flattenElementProperties, flattenPsets } from "./qto-rules";
@@ -213,60 +211,33 @@ function authoredRows(): TakeoffRow[] {
     let detailSuffix = "exact";
 
     if ((el.type === "wall" || el.type === "strip") && p.start && p.end) {
-      const rawL = Math.hypot(p.end[0] - p.start[0], p.end[1] - p.start[1]);
-      // A wall snapped to another wall's face runs to that wall's centreline, so
-      // its centreline length books the embedment twice - once inside the host and
-      // once here. Book the run that stops at the host's face.
-      const emb = el.type === "wall"
-        ? endEmbedment(
-          [Number(p.start[0]), Number(p.start[1])],
-          [Number(p.end[0]), Number(p.end[1])],
-          Number(p.thickness ?? 0.2),
-          getElements()
-            .filter((w) => w.id !== el.id && w.type === "wall" && w.params.start && w.params.end)
-            .map((w) => ({
-              a: [Number(w.params.start![0]), Number(w.params.start![1])] as [number, number],
-              b: [Number(w.params.end![0]), Number(w.params.end![1])] as [number, number],
-              thickness: Number(w.params.thickness ?? 0.2),
-            })),
-        )
-        : { start: 0, end: 0 };
-      const L = Math.max(0, rawL - emb.start - emb.end);
       const H = p.height ?? 3;
       const T = p.thickness ?? 0.2;
-      // Hosted doors/windows pierce the wall (the 3D mesh is cut through every
-      // layer), so the takeoff must deduct their face area — a BIM tool's wall
-      // Volume excludes openings; leaving them in overstated every wall with a
-      // door or window by exactly the punched-through volume.
-      // Overlapping openings are counted once: the union of their face rectangles,
-      // from the same grid the cut uses, so two doors that share area cannot
-      // deduct twice from a wall that only loses their union.
-      const hosted: HostedOpeningRect[] = [];
-      for (const op of getElements()) {
-        if (op.hostId !== el.id || (op.type !== "door" && op.type !== "window")) continue;
-        const sill = Number(op.params.sillHeight ?? (op.type === "window" ? 0.9 : 0)) || 0;
-        const oh = Number(op.params.height ?? (op.type === "door" ? 2.1 : 1.2));
-        const ow = Number(op.params.width ?? (op.type === "door" ? 0.9 : 1.2));
-        if (!(ow > 0) || !(oh > 0)) continue;
-        hosted.push({
-          offset: Number(op.params.offsetAlongHost ?? L / 2) || L / 2,
-          width: ow,
-          sill,
-          height: oh,
-        });
-      }
-      // A curved wall is an arc, not its chord. Booking the chord made an 8 m / 1.2 m
-      // sagitta wall read as a straight 8 m one - 8.000 / 48.000 / 6.120 against the
-      // 8.472 / 50.830 / 6.481 it is - 5.9% low on both, and the openings then
-      // deducted from that chord gross, so the error rode into every total.
-      const q = wallQuantity({
-        length: L,
-        height: H,
+      // One measurement, shared with the schedule generator: the booked run
+      // (centreline less any embedment into a peer) and the wall's quantities
+      // from the one wallQuantity rule, openings deducted by their union. A
+      // strip books its full run - embedment is the wall join's business.
+      const peers = el.type === "wall"
+        ? getElements()
+          .filter((w) => w.id !== el.id && w.type === "wall" && w.params.start && w.params.end)
+          .map((w) => ({
+            a: [Number(w.params.start![0]), Number(w.params.start![1])] as [number, number],
+            b: [Number(w.params.end![0]), Number(w.params.end![1])] as [number, number],
+            thickness: Number(w.params.thickness ?? 0.2),
+          }))
+        : [];
+      const run = measureWallRun({
+        start: [Number(p.start[0]), Number(p.start[1])],
+        end: [Number(p.end[0]), Number(p.end[1])],
         thickness: T,
+        height: H,
         elevation: Number(p.elevation ?? 0),
         arcHeight: Number((p as { arcHeight?: number }).arcHeight ?? 0),
-        openings: hosted,
+        peers,
+        hosted: getElements() as unknown as WallRunOpening[],
+        id: el.id,
       });
+      const q = run.quantity;
       length = q.length;
       area = q.faceArea;
       volume = q.volume;
