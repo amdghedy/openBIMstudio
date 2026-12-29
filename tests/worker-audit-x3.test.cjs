@@ -135,15 +135,27 @@ const visitsPost = (ip, ua, extra = {}) => req("https://studio.example/api/visit
 
   await t("X-3 visits: 600 distinct visitors in a minute pass, the 601st is 429", async () => {
     const { counter } = counterEnv(memStorage());
-    for (let i = 0; i < 600; i++) {
-      const res = await counter.fetch(visitsPost(`10.0.${Math.floor(i / 256)}.${i % 256}`, `UA-${i}`));
-      assert.strictEqual(res.status, 200, `POST ${i} must pass`);
+    // The global bucket is `rlg:` + the wall-clock minute (worker/index.ts), so
+    // a burst that crosses a minute boundary starts counting again and the
+    // 601st request passes. That is a property of the clock, not of the
+    // limiter: pin it inside one minute for the burst, at the latest second of
+    // that minute, which is the position that used to straddle and fail.
+    const realNow = Date.now;
+    const pinned = Math.floor(realNow() / 60_000) * 60_000 + 59_500;
+    Date.now = () => pinned;
+    try {
+      for (let i = 0; i < 600; i++) {
+        const res = await counter.fetch(visitsPost(`10.0.${Math.floor(i / 256)}.${i % 256}`, `UA-${i}`));
+        assert.strictEqual(res.status, 200, `POST ${i} must pass`);
+      }
+      const over = await counter.fetch(visitsPost("10.9.9.9", "UA-over"));
+      assert.strictEqual(over.status, 429);
+      assert.strictEqual(over.headers.get("retry-after"), "60");
+      const stats = await counter.fetch(req("https://studio.example/api/visits"));
+      assert.deepStrictEqual(await stats.json(), { visits: 600, loads: 600, uniques: 600 });
+    } finally {
+      Date.now = realNow;
     }
-    const over = await counter.fetch(visitsPost("10.9.9.9", "UA-over"));
-    assert.strictEqual(over.status, 429);
-    assert.strictEqual(over.headers.get("retry-after"), "60");
-    const stats = await counter.fetch(req("https://studio.example/api/visits"));
-    assert.deepStrictEqual(await stats.json(), { visits: 600, loads: 600, uniques: 600 });
   });
 
   await t("X-3 visits: a garbage x-obs-visitor-ip falls back to cf-connecting-ip", async () => {
