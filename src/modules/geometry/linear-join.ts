@@ -190,3 +190,89 @@ export function hostNotches(
   }
   return out;
 }
+
+/**
+ * How far each end of a wall sits inside another wall's body.
+ *
+ * The other half of the T junction. `hostNotches` cuts the host where a branch
+ * ends on its face; this says how far the branch reaches in, so its own end, its
+ * plan outline and its booked length can stop at that face instead of running on
+ * to the host's centreline. Snapping to a host wall produces exactly that
+ * centreline end, and a length booked to the centreline counts the embedment
+ * twice - once in the host, once in the branch.
+ *
+ * Measured along this wall's own axis: the distance from an end point back to
+ * where the centreline crosses the peer's near face. An end that lies outside
+ * every peer's body has no embedment, which is what keeps a branch that stops on
+ * the face, and a branch that runs right through, exactly as they were. A peer
+ * has to reach this body rather than merely touch an end, the same rule the host
+ * notches use, so a corner stays the mitre's business.
+ */
+export interface EndEmbedment { start: number; end: number }
+
+export function endEmbedment(
+  a: V2, b: V2, thickness: number, peers: { a: V2; b: V2; thickness: number }[], endMargin = 0.05,
+): EndEmbedment {
+  const out: EndEmbedment = { start: 0, end: 0 };
+  const dx = b[0] - a[0], dz = b[1] - a[1];
+  const length = Math.hypot(dx, dz);
+  if (!(length > 1e-6) || !(thickness > 0)) return out;
+  const ux = dx / length, uz = dz / length;
+
+  const inside = (p: V2, quad: V2[]) => {
+    let sign = 0;
+    for (let i = 0; i < 4; i++) {
+      const q1 = quad[i], q2 = quad[(i + 1) % 4];
+      const cross = (q2[0] - q1[0]) * (p[1] - q1[1]) - (q2[1] - q1[1]) * (p[0] - q1[0]);
+      if (Math.abs(cross) < 1e-9) continue;
+      const s = cross > 0 ? 1 : -1;
+      if (sign === 0) sign = s;
+      else if (s !== sign) return false;
+    }
+    return sign !== 0;
+  };
+
+  for (const peer of peers) {
+    const t = Math.max(0.005, Number(peer.thickness) > 0 ? Number(peer.thickness) : 0.2);
+    const du = peer.b[0] - peer.a[0], dv = peer.b[1] - peer.a[1];
+    const plen = Math.hypot(du, dv);
+    if (plen < 1e-6) continue;
+    const pux = du / plen, puz = dv / plen;
+    const h = t / 2;
+    const quad: V2[] = [
+      [peer.a[0] - puz * h, peer.a[1] + pux * h],
+      [peer.b[0] - puz * h, peer.b[1] + pux * h],
+      [peer.b[0] + puz * h, peer.b[1] - pux * h],
+      [peer.a[0] + puz * h, peer.a[1] - pux * h],
+    ];
+    // Where this wall's centreline crosses the peer's outline, as a distance from
+    // each of this wall's ends.
+    const hits: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      const q1 = quad[i], q2 = quad[(i + 1) % 4];
+      const p = hit(a, [dx, dz], q1, [q2[0] - q1[0], q2[1] - q1[1]]);
+      if (!p) continue;
+      const s = (p[0] - a[0]) * ux + (p[1] - a[1]) * uz;
+      if (s < -1e-6 || s > length + 1e-6) continue;
+      hits.push(s);
+    }
+    if (!hits.length) continue;
+    // The peer has to reach this body, not only touch an end: an end margin either
+    // side of the crossing keeps a corner out of this.
+    const reach = (s: number) => s > endMargin && s < length - endMargin;
+    // The end has to sit inside the peer's body along its length as well as
+    // across it: an end at the peer's own end point is a corner, and the mitre
+    // owns that, so it is not an embedment.
+    const along = (p: V2) => (p[0] - peer.a[0]) * pux + (p[1] - peer.a[1]) * puz;
+    const deep = (p: V2) => { const s = along(p); return s > endMargin && s < plen - endMargin; };
+    if (inside(a, quad) && deep(a)) {
+      const near = hits.filter((s) => s > 0 && reach(s)).sort((x, y) => x - y)[0];
+      if (near !== undefined && near > out.start) out.start = near;
+    }
+    if (inside(b, quad) && deep(b)) {
+      const near = hits.filter((s) => s < length && reach(s)).sort((x, y) => y - x)[0];
+      if (near !== undefined && length - near > out.end) out.end = length - near;
+    }
+  }
+  return out;
+}

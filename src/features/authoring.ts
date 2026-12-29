@@ -24,7 +24,7 @@ import { joinedRunEnds, JOINT_INSET } from "../modules/mep/joint-ends";
 import { loftRingsToMesh, transitionRings } from "../modules/mep/rect-loft";
 import { planRunChains, type ChainElbow, type ChainRun } from "../modules/mep/chain-topology";
 import { buildChainBody } from "../modules/mep/continuous-body";
-import { mitreEndFaces, hostNotches, type JoinPeer } from "../modules/geometry/linear-join";
+import { mitreEndFaces, hostNotches, endEmbedment, type JoinPeer } from "../modules/geometry/linear-join";
 import { AuthoredWorldBoxCache } from "../modules/geometry/authored-box-cache";
 import { collectDeleteCascade } from "../modules/hosts/cascade";
 import { detectVerticalStacks, stackChains, validateStacks, type StackWall } from "../modules/wall-join/vertical-join";
@@ -1563,6 +1563,41 @@ function computeWallEndFaces(
   const plainRight: [number, number] = [endX - nx * halfT, endZ - nz * halfT];
 
   if (joinStatus === "disallow" || joinStatus === "butt") {
+    // A square end that sits inside another wall's body is a branch snapped to
+    // that wall's centreline. Stop it at the host's face: the host is already cut
+    // to receive it (#1106), and a branch that runs on to the centreline draws
+    // across the host's poche and books the embedment twice. A free end, an end
+    // that stops on the face, and a corner are all left exactly as they were.
+    const self = allWalls.find((w) => w.id === selfId);
+    const s0 = self?.params.start, e0 = self?.params.end;
+    if (s0 && e0) {
+      const a: [number, number] = [Number(s0[0]), Number(s0[1])];
+      const b: [number, number] = [Number(e0[0]), Number(e0[1])];
+      const peers = allWalls
+        .filter((w) => w.id !== selfId && w.params.start && w.params.end)
+        .map((w) => ({
+          a: [Number(w.params.start![0]), Number(w.params.start![1])] as [number, number],
+          b: [Number(w.params.end![0]), Number(w.params.end![1])] as [number, number],
+          thickness: Number(w.params.thickness ?? 0.2),
+        }));
+      const emb = endEmbedment(a, b, Number(self?.params.thickness ?? halfT * 2), peers);
+      const atStart = Math.hypot(endX - a[0], endZ - a[1]) <= Math.hypot(endX - b[0], endZ - b[1]);
+      const pull = atStart ? emb.start : emb.end;
+      if (pull > 1e-6) {
+        const ox = atStart ? b[0] - a[0] : a[0] - b[0];
+        const oz = atStart ? b[1] - a[1] : a[1] - b[1];
+        const len = Math.hypot(ox, oz);
+        if (len > 1e-6) {
+          const ux = ox / len, uz = oz / len;
+          const tx = endX + ux * pull, tz = endZ + uz * pull;
+          return {
+            left: [tx + nx * halfT, tz + nz * halfT],
+            right: [tx - nx * halfT, tz - nz * halfT],
+            joined: false,
+          };
+        }
+      }
+    }
     return { left: plainLeft, right: plainRight, joined: false };
   }
 

@@ -13,7 +13,7 @@
  * The panel handles the flip when rendering SVG.
  */
 import { defaultBendRadius, elbowGeometry } from "../mep/elbow-geometry";
-import { mitreEndFaces, type JoinPeer } from "../geometry/linear-join";
+import { mitreEndFaces, endEmbedment, type JoinPeer } from "../geometry/linear-join";
 import { transitionOutlineSegments, unionOutlineSegments, capOutlineSegments, fittingBranchAngles, openBranchInSegment, fittingArmAngles, fittingArmLength, fittingOutlineSegments } from "../mep/fitting-outline";
 import * as THREE from "three";
 import { ctx } from "../../core/context";
@@ -892,7 +892,7 @@ function emitAuthoredSymbol(
       const [ax, az] = p.start;
       const [bx, bz] = p.end;
       const dx = bx - ax, dz = bz - az;
-      const L = Math.hypot(dx, dz);
+      let L = Math.hypot(dx, dz);
       if (L < 0.05) return;
       const ux = dx / L, uz = dz / L;
       const nx = -uz, nz = ux;
@@ -915,15 +915,35 @@ function emitAuthoredSymbol(
       if (!peers.some((q) => q.id === el.id)) {
         peers.push({ id: el.id, start: [ax, az], end: [bx, bz], thickness: wallThick, joinStatus: joinStat });
       }
-      const faceEndsAt = (endX: number, endZ: number, atStart: boolean) => {
+      // A butt end that reaches into a peer stops at the peer's near face, the
+      // same rule the solid and the schedule already use (endEmbedment): the
+      // branch's plan outline and poche end on the host face instead of running
+      // on to the host centreline, which drew the two walls' bodies overlapping
+      // at the junction. Curved walls keep the chord/arc mapping untouched.
+      const curvedWall = arcWallCentreline(ax, az, bx, bz, Number((p as any).arcHeight ?? 0));
+      const emb = curvedWall
+        ? { start: 0, end: 0 }
+        : endEmbedment([ax, az], [bx, bz], wallThick,
+          peers.filter((q) => q.id !== el.id).map((q) => ({ a: q.start, b: q.end, thickness: q.thickness })));
+      const trimStart = Math.min(Math.max(0, emb.start), L - 0.01);
+      const trimEnd = Math.min(Math.max(0, emb.end), L - trimStart - 0.01);
+      const Lfull = L;
+      const trimmedL = Lfull - trimStart - trimEnd;
+      // Everything below measures along the trimmed wall: the outline spans, the
+      // poche spans and the opening offsets all use one origin.
+      L = trimmedL;
+      const faceEndsAt = (endX: number, endZ: number, atStart: boolean, trimmed: boolean) => {
         const plainL = { x: endX + nx * t2, z: endZ + nz * t2 };
         const plainR = { x: endX - nx * t2, z: endZ - nz * t2 };
+        // A pulled-back end is a cut face: square to the wall, capped, and not a
+        // mitre target for the next wall along.
+        if (trimmed) return { left: plainL, right: plainR, joined: false };
         const m = mitreEndFaces([endX, endZ], [ux, uz], t2, atStart, el.id, peers);
         if (!m) return { left: plainL, right: plainR, joined: false };
         return { left: { x: m.left[0], z: m.left[1] }, right: { x: m.right[0], z: m.right[1] }, joined: m.joined };
       };
-      const startFaces = faceEndsAt(ax, az, true);
-      const endFaces = faceEndsAt(bx, bz, false);
+      const startFaces = faceEndsAt(ax + ux * trimStart, az + uz * trimStart, true, trimStart > 1e-6);
+      const endFaces = faceEndsAt(bx - ux * trimEnd, bz - uz * trimEnd, false, trimEnd > 1e-6);
 
       const hosts = (hostedByWall.get(el.id) ?? []).filter(
         (h) => (h.type === "door" || h.type === "window" || h.type === "opening") && (!visibility || visibility.isVisible(h)),
@@ -931,7 +951,7 @@ function emitAuthoredSymbol(
       const openings: { start: number; end: number; el: AuthoredElement }[] = [];
       for (const h of hosts) {
         const w = h.params.width ?? 0.9;
-        const off = h.params.offsetAlongHost ?? L / 2;
+        const off = (h.params.offsetAlongHost ?? Lfull / 2) - trimStart;
         openings.push({ start: Math.max(0, off - w / 2), end: Math.min(L, off + w / 2), el: h });
       }
       openings.sort((a, b) => a.start - b.start);

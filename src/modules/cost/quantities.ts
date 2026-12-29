@@ -10,6 +10,7 @@
  * numbers) and computes geometric values in parallel from triangle soups.
  */
 import * as THREE from "three";
+import { endEmbedment } from "../geometry/linear-join";
 import { ctx } from "../../core/context";
 import { type HostedOpeningRect } from "../wall-openings/straight-wall-pieces";
 import { wallQuantity } from "./wall-quantity";
@@ -212,7 +213,25 @@ function authoredRows(): TakeoffRow[] {
     let detailSuffix = "exact";
 
     if ((el.type === "wall" || el.type === "strip") && p.start && p.end) {
-      const L = Math.hypot(p.end[0] - p.start[0], p.end[1] - p.start[1]);
+      const rawL = Math.hypot(p.end[0] - p.start[0], p.end[1] - p.start[1]);
+      // A wall snapped to another wall's face runs to that wall's centreline, so
+      // its centreline length books the embedment twice - once inside the host and
+      // once here. Book the run that stops at the host's face.
+      const emb = el.type === "wall"
+        ? endEmbedment(
+          [Number(p.start[0]), Number(p.start[1])],
+          [Number(p.end[0]), Number(p.end[1])],
+          Number(p.thickness ?? 0.2),
+          getElements()
+            .filter((w) => w.id !== el.id && w.type === "wall" && w.params.start && w.params.end)
+            .map((w) => ({
+              a: [Number(w.params.start![0]), Number(w.params.start![1])] as [number, number],
+              b: [Number(w.params.end![0]), Number(w.params.end![1])] as [number, number],
+              thickness: Number(w.params.thickness ?? 0.2),
+            })),
+        )
+        : { start: 0, end: 0 };
+      const L = Math.max(0, rawL - emb.start - emb.end);
       const H = p.height ?? 3;
       const T = p.thickness ?? 0.2;
       // Hosted doors/windows pierce the wall (the 3D mesh is cut through every
