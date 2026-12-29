@@ -1,5 +1,5 @@
 {
-  "note": "Stage A audit additions, 2026-12-26. Rows here are grounded in the audit and in proofs run against the deployed application; they are merged into docs/gap-register.json by scripts/gap-register.mjs and are not a substitute for the product registry in src/features/feature-maturity.ts.",
+  "note": "Stage A audit additions, 2026-12-26, extended 2026-12-29 by the deep-scan pass (register coverage by capability area, the two takeoff paths, performance and documentation as registered capabilities, and the external-reference requirement for interop). Rows here are grounded in source evidence and in proofs run against the deployed application; they are merged into docs/gap-register.json by scripts/gap-register.mjs and are not a substitute for the product registry in src/features/feature-maturity.ts.",
   "features": [
     {
       "id": "cad-object-naming-and-reporting",
@@ -432,6 +432,148 @@
       "acceptance_test": "Draw two walls meeting at a corner, move one wall's end 0.10-0.15 m away from the neighbour, select that wall, run Join / Heal Walls: the end returns to the neighbour's endpoint and the toast reports 1 wall end moved. Undo restores the offset.",
       "evidence": "Code path read (authoring.ts:7574, :1017). Not exercised: no run has produced a non-zero count. The mitre seen in the 3D workspace comes from the geometry path (computeWallEndFaces / buildCompoundWall in the compound wall builder), not from this command.",
       "limitations": "Unverified by run. Tolerance is derived from wall thickness, so a thin wall's band (0.12 m floor) is narrower than a thick wall's."
+    },
+    {
+      "id": "quantification-single-takeoff-path",
+      "area": "Quantification",
+      "stage": "G",
+      "priority": 1,
+      "maturity": "limited",
+      "capability": "One number for a wall's quantity, wherever it is read: the schedule, the cost panel and the BOQ export must all book the same length, area and volume for the same model.",
+      "exists": "Two independent takeoff paths. The schedule generator measures its own wall runs in src/modules/schedules/schedule-generator.ts, and the default quantity takeoff measures again in src/modules/cost/quantities.ts (wallQuantity).",
+      "missing": "No shared quantity service. A change to how a wall is measured has to be made twice, and until it is, the two panels disagree - a QS reads one number in the schedule and another in the cost panel.",
+      "risk": "High. Quantities are the product's commercial output. A divergence is silent, it survives review because each panel looks self-consistent, and it lands in a BOQ.",
+      "required_change": "Extract the wall run measurement (length, embedment trim, openings, face area, volume) into one module both paths call, then add a test that reads both outputs for the same model and asserts they are equal.",
+      "depends_on": [
+        "quantity-takeoff-and-entity-export"
+      ],
+      "source_files": [
+        "src/modules/schedules/schedule-generator.ts",
+        "src/modules/cost/quantities.ts",
+        "src/modules/cost/wall-quantity.ts",
+        "src/modules/geometry/linear-join.ts"
+      ],
+      "acceptance_test": "A T-junction model where a branch runs to a host centreline: the schedule's Grand total and the cost panel's total agree, and both book the branch at its trimmed length.",
+      "evidence": [
+        "PR #1114 (squash 10edd122): the branch trim had to be applied in schedule-generator.ts and again in cost/quantities.ts before the served quantity takeoff moved. Served before: 15.000 / 90.000 / 12.600. Served after: 14.850 / 89.100 / 12.510 (index-D44qLjMq.js, 29 Dec 14:00)."
+      ],
+      "limitations": [
+        "The two paths agree today only because the same endEmbedment call was added to both. Nothing in the build fails if a future change touches one and not the other."
+      ]
+    },
+    {
+      "id": "register-coverage-capability-areas",
+      "area": "Platform",
+      "stage": "A",
+      "priority": 1,
+      "maturity": "limited",
+      "capability": "The gap register covers every capability area the master brief names - CAD, BIM, MEP, documentation, interoperability, coordination, quantification, 4D/5D, collaboration, performance - with rows grounded in source evidence.",
+      "exists": "83 rows across 14 areas in docs/gap-register.json, generated from src/features/feature-maturity.ts plus this file.",
+      "missing": "Coverage is uneven against the brief's ten areas. MEP carries 3 rows against 48 modules in src/modules/mep. Coordination carries 2 Collaboration rows against 17 files in src/modules/clash, src/modules/bcf and src/modules/issues. Quantification has no area at all although src/modules/cost exists. Performance has no area although src/modules/streaming, src/modules/lod-performance and the perf-budgets gate exist.",
+      "risk": "Medium. An area with code and no rows reads as audited-and-fine when it is unaudited, which is exactly the failure the register exists to prevent.",
+      "required_change": "Audit each thin area against its source, add one row per real capability with its own acceptance test, and give Quantification and Performance their own areas.",
+      "depends_on": [],
+      "source_files": [
+        "docs/gap-register.json",
+        "docs/gap-register-additions.json",
+        "src/features/feature-maturity.ts",
+        "src/modules/mep",
+        "src/modules/clash",
+        "src/modules/cost",
+        "src/modules/streaming"
+      ],
+      "acceptance_test": "node scripts/gap-register.mjs produces a row for every module area named in the brief, and no area with more than 5 source modules carries fewer than 3 rows without a written reason.",
+      "evidence": [
+        "node scripts/gap-register.mjs on e2ed5cd4: 83 rows, {planned:1, experimental:15, limited:55, verified:12}; areas Platform=19, Interoperability=16, Families=12, Drawings=9, Modeling=8, Documentation=4, Analysis=3, MEP=3, Linking=2, 4D/5D=2, Collaboration=2, BIM authoring=1, Interface=1, Navigation=1."
+      ],
+      "limitations": [
+        "The row counts are the register's, not a measure of code quality; a thin area may be thin because the capability really is missing."
+      ]
+    },
+    {
+      "id": "performance-large-model-registered",
+      "area": "Performance",
+      "stage": "E",
+      "priority": 1,
+      "maturity": "limited",
+      "capability": "Large-model handling as a measured, gated capability: a big drawing and a big BIM model open, navigate and stay responsive, with the numbers recorded and a budget that fails the build when they regress.",
+      "exists": "A Performance budgets workflow gates every pull request, and the geometry side has src/modules/streaming, src/modules/lod-performance and src/modules/nl-model.",
+      "missing": "No register row and no acceptance test of its own: nothing states what 'responsive' means in seconds for a given model size, so a regression that stays inside the budget gate's coarse thresholds is invisible.",
+      "risk": "Medium. The product's promise is a browser BIM tool; a slow model is a lost user, and the failure is only visible to the person who loaded it.",
+      "required_change": "Record the measured envelope as a row with its numbers and model sizes, and add a runtime check that opens the heavy fixture and asserts document-ready and first-frame times against those numbers.",
+      "depends_on": [
+        "performance-large-drawings"
+      ],
+      "source_files": [
+        ".github/workflows/perf-budgets.yml",
+        "src/modules/streaming",
+        "src/modules/lod-performance",
+        "scripts/make-heavy-dwg.mjs"
+      ],
+      "acceptance_test": "A run that opens the 15.9 MB fixture and reports document-ready and first-frame times, failing when either exceeds the recorded envelope.",
+      "evidence": [
+        "Runs 52391720299 and 52390255096: 15.9 MB fixture, 63,000 entities, node read 3.7-5.9 s, worker+clone 7.2-10.8 s, document ready 7.5-11.0 s, first frame 7.7-11.4 s on a 16 GB runner; the same file is silently killed on a 2 GB sandbox."
+      ],
+      "limitations": [
+        "The numbers come from CI runners, not from a user's machine; the sandbox result shows the envelope depends on available memory."
+      ]
+    },
+    {
+      "id": "documentation-production-verified-set",
+      "area": "Documentation",
+      "stage": "H",
+      "priority": 1,
+      "maturity": "limited",
+      "capability": "Drawing production as a set: plans, sections and elevations on sheets with title blocks, revisions and a schedule, printed and readable at the sheet's own scale.",
+      "exists": "src/modules/sheets (cad-sheet-view, cad-sheet-simplify, print-setup), src/modules/revisions (model, history, titleblock, filter, cloud-renderer, currency), src/modules/schedules and src/modules/detail-components, with 4 register rows covering parts of it.",
+      "missing": "No proof of a produced set. Each part has been exercised on its own; nothing has shown plan, section, elevation, schedule and title block on one sheet at print scale, or a revision cloud and its schedule row surviving a save and reopen.",
+      "risk": "Medium. A sheet that looks right on screen and prints at the wrong scale, or a revision that does not survive reload, is discovered by the person issuing the drawing.",
+      "required_change": "Build a served proof of one complete sheet set, with a scale check against the title block's stated scale and a save-reopen cycle, and record it as the row's evidence.",
+      "depends_on": [
+        "drawings-and-sheets"
+      ],
+      "source_files": [
+        "src/modules/sheets",
+        "src/modules/revisions",
+        "src/modules/schedules",
+        "src/modules/detail-components"
+      ],
+      "acceptance_test": "A placed A3 sheet showing a plan, a section, a schedule and a title block, printed to PDF, with the measured ink scale equal to the title block's scale, and the same sheet after save and reopen.",
+      "evidence": [
+        "#1107/#1113 served proofs: an A3 sheet with a CAD layout placed at 82% of the page area, title block reading Scale 1:1.22 after the fit fix (screenshot sheet-served-82.png, 29 Dec)."
+      ],
+      "limitations": [
+        "The proof covers one sheet with one layout; a multi-sheet set with revisions has not been produced."
+      ]
+    },
+    {
+      "id": "interop-external-reference-verification",
+      "area": "Interoperability",
+      "stage": "I",
+      "priority": 1,
+      "maturity": "limited",
+      "capability": "Interoperability claims backed by a reference application: a DWG opens, edits and saves in desktop CAD and comes back unchanged; an IFC opens in an independent BIM application.",
+      "exists": "16 interoperability rows with internal round-trip evidence (write then re-read with our own readers), plus docs/IFC_COMPATIBILITY_MATRIX.md, docs/DXF_DWG_INTEROP.md and docs/ifc-exchange-report.json.",
+      "missing": "No external reference application is available to this project, so every interop row rests on our own reader accepting our own writer. The master brief forbids calling that verified.",
+      "risk": "High. A file that our reader accepts and Revit or AutoCAD rejects is the worst kind of failure: it looks verified until it reaches the consultant.",
+      "required_change": "Mark every interop row PARTIALLY VERIFIED until a reference application is run, record exactly which artefact and which application is missing, and provide a reproducible artefact set (file plus expected result) so the check can be completed the moment an environment exists.",
+      "depends_on": [
+        "dwg-binary-interoperability",
+        "ifc-authored-export"
+      ],
+      "source_files": [
+        "src/modules/cad/dwg-reader.ts",
+        "src/modules/cad/dwg-exporters.ts",
+        "src/modules/native-bim",
+        "docs/IFC_COMPATIBILITY_MATRIX.md"
+      ],
+      "acceptance_test": "The recorded artefact set opened, edited and saved by a named desktop CAD and by a named independent BIM application, with the difference documented.",
+      "evidence": [
+        "Register rows dwg-binary-interoperability and ifc-authored-export cite our own round-trip tests as their evidence; no row names an external application."
+      ],
+      "limitations": [
+        "This is an environment gap, not a code gap: it cannot be closed from inside this repository."
+      ]
     }
   ]
 }

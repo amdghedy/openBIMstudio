@@ -27,16 +27,29 @@ class, and a unit test of the machinery underneath is not proof that the user's 
 
 ## What is in it today
 
-82 rows: 66 from the product registry (13 areas: Platform, Modeling, Families, MEP,
-Drawings, Documentation, Interoperability, Linking, Navigation, Collaboration,
-Analysis, Interface, 4D/5D scheduling) and 16 from the Stage A audit of 2026-12-26.
+88 rows: 66 from the product registry and 22 from the audit additions — 17 from the
+Stage A audit of 2026-12-26 and 5 from the deep-scan pass of 2026-12-29, which added
+Quantification and Performance as areas of their own and recorded what the interop
+rows still need before they can be called verified.
 
 | Class | Rows |
 | --- | --- |
 | verified | 12 |
-| limited | 54 |
+| limited | 60 |
 | experimental | 15 |
 | planned | 1 |
+
+Two rows carry a rule that applies to everything else here:
+
+- `quantification-single-takeoff-path` — the schedule and the cost panel each
+  measure a wall themselves, so one change to how a wall is measured has to be made
+  twice. #1114 proved it: the branch trim had to land in both files before the served
+  takeoff moved. Until one quantity service feeds both, a QS can read two numbers for
+  one wall.
+- `interop-external-reference-verification` — every interoperability row rests on our
+  own reader accepting our own writer. The brief does not allow that to be called
+  verified, so those rows are PARTIALLY VERIFIED until a desktop CAD and an
+  independent BIM application open the recorded artefacts.
 
 ## Take first — the audit's own order
 
