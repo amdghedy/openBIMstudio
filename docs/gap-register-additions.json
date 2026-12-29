@@ -742,6 +742,91 @@
       "limitations": [
         "External BCF verification is blocked on a third-party tool; until then the exchange is PARTIALLY VERIFIED."
       ]
+    },
+    {
+      "id": "performance-streaming-and-heap",
+      "area": "Performance",
+      "stage": "E",
+      "priority": 2,
+      "maturity": "limited",
+      "capability": "A large drawing or model is read, held and released inside a measured memory envelope, with geometry streamed rather than materialised whole.",
+      "exists": "src/modules/streaming (streamed geometry), src/modules/lod-performance, and the budgets the CI enforces: scripts/heap-budget, the streaming budget wiring, the import inventory budget, the embedded-picture budget, the CAD engine stream and the engine memory release, each with its own test.",
+      "missing": "The budgets are asserted as pass/fail against thresholds; no row records what the envelope actually is for a given file size, and the one measurement we have (a 15.9 MB drawing, 63,000 entities, document ready 7.5-11.0 s on a 16 GB runner, silently killed on a 2 GB one) is not in the register as a limit anyone can plan against.",
+      "risk": "Medium. A user on a modest machine meets the failure first, and the failure is silent: the tab dies rather than reporting that the model did not fit.",
+      "required_change": "Record the measured envelope per file size in the row, and make the streaming path report the peak it reached so a future regression shows as a number, not a crash.",
+      "depends_on": [
+        "performance-large-model-registered"
+      ],
+      "source_files": [
+        "src/modules/streaming",
+        "src/modules/lod-performance",
+        "scripts/heap-budget.mjs",
+        "tests/streaming-budget-wiring.test.cjs",
+        "tests/acad-engine-memory-release.test.cjs"
+      ],
+      "acceptance_test": "Opening the heavy fixture records a peak heap and a document-ready time inside the recorded envelope, and a run on a constrained machine fails with a message rather than a silent kill.",
+      "evidence": [
+        "tests/heap-budget.test.cjs, tests/streaming-budget-wiring.test.cjs, tests/acad-engine-memory-release.test.cjs, tests/cad-engine-stream.test.cjs, tests/import-inventory-budget.test.cjs, tests/embedded-picture-budget.test.cjs, tests/perf-budget-gate.test.cjs pass in the CI battery.",
+        "Runs 52391720299 and 52390255096 measured the heavy fixture end to end."
+      ],
+      "limitations": [
+        "The envelope is measured on CI runners; the 2 GB sandbox shows the failure mode rather than a threshold."
+      ]
+    },
+    {
+      "id": "documentation-dimensions-and-tags",
+      "area": "Documentation",
+      "stage": "H",
+      "priority": 2,
+      "maturity": "limited",
+      "capability": "Dimension a drawing and tag what it contains: linear, aligned, angular and radial dimensions with styles, temporary dimensions while editing, keynote tags and element tags that follow their host.",
+      "exists": "src/modules/auto-dimensions, dimension-chains, justification and line-weights, plus keynotes (5 files) and the tag layer in the plan generator; the CAD dimension system is separate and covers the drafting side.",
+      "missing": "No served proof that a dimension survives a model edit and a save/reopen, and none that a tag follows its host when the host moves. Both are the failures a user notices on the sheet, not in the model.",
+      "risk": "Medium to high. A dimension that silently detaches reads as a measured drawing and is wrong.",
+      "required_change": "On the served build: dimension a wall, move the wall, save, reopen, and read the dimension's value and its association; the same for a tag on a door. Record both frames.",
+      "depends_on": [
+        "sheets-views-pdf"
+      ],
+      "source_files": [
+        "src/modules/auto-dimensions",
+        "src/modules/dimension-chains",
+        "src/modules/keynotes",
+        "src/modules/drawings/plan-generator.ts"
+      ],
+      "acceptance_test": "After moving a wall and reopening the project, the dimension still measures the wall and the tag still names its host.",
+      "evidence": [
+        "tests/cad-dimension-system.test.cjs, tests/cad-dimension-tools.test.cjs, tests/dimension-edit.test.cjs, tests/plan-dimensions-r17.test.cjs, tests/plan-tags.test.cjs, tests/keynote-tags.test.cjs, tests/batch5-wave3-tags.test.cjs pass."
+      ],
+      "limitations": [
+        "Model-side dimensions and the CAD dimension system are two implementations; this row covers the model side only."
+      ]
+    },
+    {
+      "id": "documentation-detail-library",
+      "area": "Documentation",
+      "stage": "H",
+      "priority": 3,
+      "maturity": "limited",
+      "capability": "A detail library: reusable 2D detail components placed into a detail view, with a catalogue to pick from and the placed detail behaving like authored geometry afterwards.",
+      "exists": "src/modules/detail-components (2 files), src/modules/detail-patterns, the detail catalogue and the ribbon route into it, with a catalogue test and a route test.",
+      "missing": "No proof that a placed detail survives save/reopen as editable geometry rather than a picture, and no check that the catalogue's items match what the placement produces.",
+      "risk": "Medium. A detail that flattens to an image cannot be edited on the sheet, which is the whole point of a detail component.",
+      "required_change": "Place a catalogue detail on a served build, edit one of its lines, save, reopen, and confirm it is still editable geometry; record the frame.",
+      "depends_on": [
+        "sheets-views-pdf"
+      ],
+      "source_files": [
+        "src/modules/detail-components",
+        "src/modules/detail-patterns",
+        "tests/detail-catalog.test.cjs"
+      ],
+      "acceptance_test": "A placed detail component is editable after a save and reopen, and its geometry matches the catalogue entry it came from.",
+      "evidence": [
+        "tests/detail-catalog.test.cjs, tests/detail-ribbon-route.test.ts, tests/batch5-wave4-detail-symbols.test.cjs pass."
+      ],
+      "limitations": [
+        "Unit and route tests only; no served placement-and-edit run."
+      ]
     }
   ]
 }
