@@ -2839,8 +2839,13 @@ async function placeCadLayoutOnSheet(layoutIndex: number): Promise<void> {
   const availW = sizeMm.w - 20;
   const availH = sizeMm.h - 20;
   const fitScale = Math.min(1, availW / contentW, availH / contentH);
-  const vpW = Math.min(contentW, availW);
-  const vpH = Math.min(contentH, availH);
+  // The viewport is the page area, not the drawing: a box sized to the content
+  // shrinks with it, and the fit below then divides by a box that has already
+  // given way, so the drawing lands smaller than the frame can hold (CRVAN22's
+  // A3 layout came out at 59% inside a frame that fits it at 81%). Keep the box
+  // fixed at the frame and let computeViewportTransform do the fitting.
+  const vpW = availW;
+  const vpH = availH;
   const spot = findFreeViewportSpot(
     sheet.viewports.map((v) => ({ x: v.x, y: v.y, w: v.width, h: v.height })),
     { w: vpW, h: vpH },
