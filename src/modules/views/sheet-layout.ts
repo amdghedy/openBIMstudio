@@ -139,9 +139,14 @@ export function computeViewportTransform(
         ? ((needW * s + needH * c) * 1000) / Math.max(viewport.height, 1e-6)
         : (needH * 1000) / Math.max(heightMm, 1e-6);
       scaleDenom = Math.max(scaleFromW, scaleFromH, 1);
-      // Round to a readable scale (prefer whole numbers)
-      if (scaleDenom >= 10) scaleDenom = Math.ceil(scaleDenom);
-      else scaleDenom = Math.ceil(scaleDenom * 10) / 10;
+      // Round to a readable drawing scale - but only once it is one. A fitted
+      // plot near 1:1 rounded up to 1:1.3 loses five points of the frame, which
+      // on a sheet reads as an under-filled drawing; below 1:2 the exact fit is
+      // the honest one, and 1:2 and coarser stay whole numbers.
+      if (scaleDenom >= 2) {
+        if (scaleDenom >= 10) scaleDenom = Math.ceil(scaleDenom);
+        else scaleDenom = Math.ceil(scaleDenom * 10) / 10;
+      }
       worldW = (widthMm * scaleDenom) / 1000;
       worldH = (heightMm * scaleDenom) / 1000;
     }
