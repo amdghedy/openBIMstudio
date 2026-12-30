@@ -287,9 +287,19 @@ export function openKbCsdRulesPanel(): void {
         rule = { id, title: `${a} priority`, kind: "system-priority", system: a, priority: value, approval: "draft", source };
       }
       const added = addKbCsdRule(getKbCsdProfile(), rule);
-      if (!commit(added, "Rule added as a draft")) return;
       const by = read("#obs-kb-by");
       const on = read("#obs-kb-on");
+      // Say everything approval still needs, in one message. A user who filled
+      // the rule but left the approval fields blank used to get a plain "Rule
+      // added as a draft" - which reads as done - and then found out one field
+      // at a time by clicking Approve on a rule the CSD panel will not pack with.
+      const missing: string[] = [];
+      if (!by) missing.push("the approver's name");
+      if (!on) missing.push("an ISO approval date");
+      const draftMessage = missing.length
+        ? `Rule added as a draft. Approving it still needs ${missing.join(" and ")}.`
+        : "Rule added as a draft";
+      if (!commit(added, draftMessage)) return;
       if (by && on) {
         const approved = approveKbCsdRule(added.profile, id, { approvedBy: by, approvedAt: on });
         commit(approved, `Rule approved by ${by}`);
