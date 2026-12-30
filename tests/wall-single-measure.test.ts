@@ -74,8 +74,18 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p: string) => fs.readFileSync(path.join(root, p), "utf8");
 const schedule = read("src/modules/schedules/schedule-generator.ts");
 const cost = read("src/modules/cost/quantities.ts");
-ok("the schedule generator measures through measureWallRun", /measureWallRun\s*\(/.test(schedule));
-ok("the quantity takeoff measures through measureWallRun", /measureWallRun\s*\(/.test(cost));
+const assembly = read("src/modules/cost/wall-quantity.ts");
+// The readers hand the wall to the one assembly (wallRunFromElement) and book what
+// it returns; the assembly is the only place that measures, through measureWallRun.
+ok("the schedule generator books through the shared wall-run assembly", /wallRunFromElement\s*\(/.test(schedule));
+ok("the quantity takeoff books through the shared wall-run assembly", /wallRunFromElement\s*\(/.test(cost));
+ok("the assembly measures through measureWallRun",
+  /return input \? measureWallRun\(input\) : null;/.test(assembly));
+ok("the assembly is the only caller of measureWallRun",
+  (assembly.match(/measureWallRun\s*\(/g) ?? []).length === 2, // its own declaration + the one call
+  `found ${(assembly.match(/measureWallRun\s*\(/g) ?? []).length}`);
+ok("neither reader calls measureWallRun directly",
+  !/measureWallRun\s*\(/.test(schedule) && !/measureWallRun\s*\(/.test(cost));
 ok("the schedule generator keeps no endEmbedment trim of its own", !/endEmbedment\s*\(/.test(schedule));
 ok("the quantity takeoff keeps no endEmbedment trim of its own", !/endEmbedment\s*\(/.test(cost));
 ok("neither reader calls wallQuantity directly", !/wallQuantity\s*\(/.test(schedule) && !/wallQuantity\s*\(/.test(cost));
