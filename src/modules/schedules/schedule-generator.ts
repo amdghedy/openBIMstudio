@@ -13,7 +13,7 @@ import * as THREE from "three";
 import { ctx } from "../../core/context";
 import { getElements, getLevels } from "../../features/authoring";
 import { getElementTriangles } from "../clash/geometry";
-import { measureWallRun, type WallRunOpening } from "../cost/wall-quantity";
+import { wallRunFromElement } from "../cost/wall-quantity";
 import { computeTakeoff, getRows as getTakeoffRows } from "../cost/quantities";
 import { computeLine } from "../cost/cost";
 import type { AuthoredElement } from "../projects/types";
@@ -933,13 +933,6 @@ function materialTakeoffRows(
   let layerRows: ScheduleRow[] = [];
   if (def.materialTakeoff?.includeLayers) {
     const walls: LayerWallInput[] = [];
-    const wallPeers = (selfId: string) => elements
-      .filter((w) => w.id !== selfId && w.type === "wall" && w.params.start && w.params.end)
-      .map((w) => ({
-        a: [Number(w.params.start![0]), Number(w.params.start![1])] as [number, number],
-        b: [Number(w.params.end![0]), Number(w.params.end![1])] as [number, number],
-        thickness: Number(w.params.thickness ?? 0.2),
-      }));
     for (const el of elements) {
       if (el.type !== "wall" || !el.params.start || !el.params.end) continue;
       const props = (el.properties ?? {}) as Record<string, unknown>;
@@ -954,17 +947,11 @@ function materialTakeoffRows(
       // area. The schedule used to multiply the trimmed chord by the height and
       // ignore the arc and the openings, so a curved wall or a wall with a door
       // booked a different area here than in the cost panel.
-      const run = measureWallRun({
-        start: [Number(el.params.start[0]), Number(el.params.start[1])],
-        end: [Number(el.params.end[0]), Number(el.params.end[1])],
-        thickness: Number(el.params.thickness ?? 0.2),
-        height: Number(el.params.height ?? 0),
-        elevation: Number(el.params.elevation ?? 0),
-        arcHeight: Number((el.params as { arcHeight?: number }).arcHeight ?? 0),
-        peers: wallPeers(el.id),
-        hosted: elements as unknown as WallRunOpening[],
-        id: el.id,
-      });
+      // A wall with no height books the authoring default (3 m) here as it does in
+      // the cost takeoff; the two panels used to default it differently (0 here,
+      // 3 there), so the same wall read 0 m2 in the schedule and 36 m2 in cost.
+      const run = wallRunFromElement(el as never, elements as never, { defaultHeight: 3 });
+      if (!run) continue;
       walls.push({
         id: el.id,
         // Layer rows are per face: a layer's volume is its own thickness times
