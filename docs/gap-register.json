@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2026-12-30T18:30:52.148Z",
-    "base": "f21e752b",
+    "at": "2026-12-30T19:30:25.128Z",
+    "base": "19b0e487",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -13,8 +13,8 @@
   "counts": {
     "total": 103,
     "by_maturity": {
-      "limited": 71,
-      "verified": 16,
+      "limited": 70,
+      "verified": 17,
       "planned": 1,
       "experimental": 15
     },
@@ -339,19 +339,21 @@
       ],
       "evidence": [
         "Independent live sweep on index-Bnx8CBtw could not see layer rows from the Wall Schedule template; the served pair in layer-pair-served1117.png shows them from a material-kind schedule with Wall layers on.",
-        "definitionKind() reads def.kind only (src/modules/schedules/schedule-keys.ts:28-30) and tpl-material set no kind."
+        "definitionKind() reads def.kind only (src/modules/schedules/schedule-keys.ts:28-30) and tpl-material set no kind.",
+        "PROVEN SERVED, build index-Dq6yNTtX.js, 30 Dec: View ▸ Schedules, the Templates list, \"Material Takeoff\" picked - the panel immediately offers the \"Wall layers: off\" toggle, which it could not do while the template set no kind. Turning it on gives \"Wall layers: on\" and three layer rows for the four 8 x 6 x 3 m walls: Exterior Finish 84.000 m2 / 1.647 m3, Interior Finish 84.000 m2 / 1.976 m3, Structure Core 84.000 m2 / 13.176 m3 - 16.799 m3 against the element row's 16.800 m3. The grand total stays the element total (168.000 m2 / 16.800 m3 / 40.320 t) by design. Frame /downloads/sched-sc1-2-layers-on.png, probe .sched1.mjs."
       ],
       "limitations": [
-        "The Wall Schedule template deliberately stays an element schedule, so it shows no layer rows by design; that part is not a gap."
+        "The Wall Schedule template deliberately stays an element schedule, so it shows no layer rows by design; that part is not a gap.",
+        "Layer rows are detail and stay out of the grand totals, as the toggle's own tooltip says: the grand total keeps the element row's figures, and the layer volumes add up to that row within rounding (16.799 m3 against 16.800 m3 here)."
       ],
       "id": "schedule-material-template-kind",
       "area": "Documentation",
-      "maturity": "limited",
+      "maturity": "verified",
       "capability": "A schedule a user can reach through the UI shows the takeoff rows its own name promises: a Material Takeoff schedule shows material rows, and can show wall-layer rows.",
       "exists": "The Schedules panel's New dialog offers Kind: Material takeoff with a layers box (src/features/schedules-panel.ts), and the panel renders a Wall layers on/off toggle from definitionKind(def).",
-      "missing": "The template named Material Takeoff in the Templates list set neither kind: material nor materialTakeoff, so definitionKind() returned standard and a user who picked it got no layers toggle and no layer rows. Layer rows were reachable only by building a schedule through New then Kind: Material takeoff. An independent live sweep could not see layer rows at all on the served build.",
+      "missing": "Nothing outstanding for the acceptance test: the template now carries kind material with a materialTakeoff config, so picking it offers the Wall layers toggle and the layer rows print.",
       "risk": "Medium. A capability that exists but cannot be reached from the list of templates named for it reads as missing, and the QS never gets the layer breakdown.",
-      "required_change": "Give tpl-material kind: material and a materialTakeoff config with includeLayers off by default, pin it with a test, and confirm on the served build that picking the template offers the Wall layers toggle.",
+      "required_change": "Keep the template's kind and its materialTakeoff config together, and re-prove it if the Templates list changes.",
       "depends_on": [
         "schedules-cost"
       ],
