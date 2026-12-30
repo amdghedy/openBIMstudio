@@ -23,6 +23,8 @@
  */
 import {
   optimizeCsdPacking,
+  arrangementSatisfies,
+  type CsdPlacement,
   type CsdPackingCandidate,
   type CsdPackingRequest,
   type CsdPackingResult,
@@ -255,8 +257,77 @@ export function buildCsdCoordination(
     },
   };
 
+  // A coordinated section must stay put. The boundary is derived from the runs,
+  // so the solver always places a compliant arrangement one edge clearance above
+  // and to the right of it: packing a section that was already coordinated moved
+  // the whole group again on every Pack + Apply (0.05 m up and 0.05 m across per
+  // round, with nothing on screen saying it was settled).
+  //
+  // The test is not "is the current arrangement compliant" - a loose, compliant
+  // section should still be compacted. It is "would the solver only translate
+  // the current arrangement": when every run's own move is the same shift, the
+  // arrangement is already the answer and the move is pure drift.
+  const currentPlacements: CsdPlacement[] = packed.map((run, i) => ({
+    id: run.id,
+    x: round(Math.max(0, lefts[i] - frame.baseLateral)),
+    y: round(Math.max(0, run.elevation - frame.baseElevation)),
+    width: run.width,
+    height: run.height,
+    system: items[i]?.system ?? run.system ?? run.type,
+    rotated: false,
+  }));
+
   const result = optimizeCsdPacking(request);
   for (const d of result.diagnostics ?? []) diagnostics.push(d);
+
+  const best = result.candidates?.[0];
+  if (best && best.placements.length && arrangementSatisfies(currentPlacements, items, request.relationships ?? [])) {
+    const currentById = new Map(currentPlacements.map((p) => [p.id, p]));
+    let dx: number | null = null;
+    let dy: number | null = null;
+    let rigid = true;
+    for (const placement of best.placements) {
+      const now = currentById.get(placement.id);
+      if (!now) { rigid = false; break; }
+      const shiftX = placement.x - now.x;
+      const shiftY = placement.y - now.y;
+      if (dx === null) { dx = shiftX; dy = shiftY; }
+      else if (Math.abs(shiftX - dx) > 1e-6 || Math.abs(shiftY - (dy ?? 0)) > 1e-6) { rigid = false; break; }
+    }
+    if (rigid && (Math.abs(dx ?? 0) > 1e-9 || Math.abs(dy ?? 0) > 1e-9)) {
+      const occupiedArea = currentPlacements.reduce((sum, p) => sum + p.width * p.height, 0);
+      const minX = Math.min(...currentPlacements.map((p) => p.x));
+      const minY = Math.min(...currentPlacements.map((p) => p.y));
+      const maxX = Math.max(...currentPlacements.map((p) => p.x + p.width));
+      const maxY = Math.max(...currentPlacements.map((p) => p.y + p.height));
+      const envelopeArea = Math.max(0, (maxX - minX) * (maxY - minY));
+      diagnostics.push(
+        "Section already coordinated: the solver would only translate it, so the current positions are kept and there is nothing to move.",
+      );
+      const settled: CsdPackingResult = {
+        status: "solved",
+        candidates: [{
+          id: "current-arrangement",
+          placements: currentPlacements,
+          compliant: true,
+          metrics: {
+            occupiedArea,
+            envelopeArea,
+            utilization: envelopeArea > 0 ? occupiedArea / envelopeArea : 1,
+            preferenceDistance: 0,
+            normalizedPreferenceDistance: 0,
+            compactness: envelopeArea / Math.max(1e-9, boundary.width * boundary.height),
+            verticalPenalty: 0,
+            score: 0,
+          },
+        }],
+        exploredNodes: result.exploredNodes,
+        searchComplete: result.searchComplete,
+        diagnostics: result.diagnostics ?? [],
+      };
+      return { frame, boundary, request, result: settled, packed, skipped, diagnostics };
+    }
+  }
 
   return { frame, boundary, request, result, packed, skipped, diagnostics };
 }
