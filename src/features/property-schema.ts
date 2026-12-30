@@ -375,13 +375,17 @@ export const SCHEMAS: Partial<Record<ElementType, ElementSchema>> = {
     icon: "duct",
     groups: [DIMENSIONS, CONSTRAINTS, IDENTITY, MATERIALS],
     fields: [
-      { key: "systemType", label: "System Type", group: DIMENSIONS, type: "select", target: "properties",
+      // The router records the run's system in properties.system, and that is the
+      // field the CSD rules read. This row used to key on properties.systemType,
+      // which nothing wrote, so a routed duct showed "—" while its system was
+      // recorded. One field, code as the value, label only for display.
+      { key: "system", label: "System Type", group: DIMENSIONS, type: "select", target: "properties",
         options: [
           { value: "supply-air", label: "Supply Air" },
           { value: "return-air", label: "Return Air" },
           { value: "exhaust-air", label: "Exhaust Air" },
           { value: "fresh-air", label: "Fresh Air" },
-        ], default: "supply-air" },
+        ] },
       { key: "section", label: "Section", group: DIMENSIONS, type: "select", target: "properties",
         options: [
           { value: "rectangular", label: "Rectangular" },
@@ -876,7 +880,7 @@ if (SCHEMAS.fitting) {
   f.groups = [CONSTRAINTS, MECHANICAL, DIMENSIONS, IDENTITY, MATERIALS];
   f.fields.push(
     // Mechanical
-    { key: "systemType", label: "System Type", group: MECHANICAL, type: "select", target: "properties", default: "supply-air",
+    { key: "system", label: "System Type", group: MECHANICAL, type: "select", target: "properties",
       options: [
         { value: "supply-air", label: "Supply Air" }, { value: "return-air", label: "Return Air" },
         { value: "exhaust-air", label: "Exhaust Air" }, { value: "fresh-air", label: "Fresh Air" },

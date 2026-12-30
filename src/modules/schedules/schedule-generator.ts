@@ -334,7 +334,9 @@ function authoredRow(
     fireRating: String((el.properties as any)?.fireRating ?? ""),
     panel: p.doorPanel ?? p.windowPanel ?? null,
     glazing: p.windowPanel ?? null,
-    systemType: String((el.properties as any)?.systemType ?? ""),
+    // properties.system is the field the router and the CSD rules use; the
+    // schedule column keeps its name and reads it first, then the older field.
+    systemType: String((el.properties as any)?.system ?? (el.properties as any)?.systemType ?? ""),
     department: String((el.properties as any)?.department ?? ""),
     occupancy: String((el.properties as any)?.occupancy ?? ""),
     areaType: String((el.properties as any)?.areaType ?? ""),

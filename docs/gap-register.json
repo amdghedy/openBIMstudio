@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2026-12-30T14:56:03.240Z",
-    "base": "a70cdc8e",
+    "at": "2026-12-30T16:00:31.290Z",
+    "base": "8205f0f5",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -11,15 +11,15 @@
     "upgrade": "A row moves up only when the evidence it names exists. Code presence never raises a class."
   },
   "counts": {
-    "total": 101,
+    "total": 102,
     "by_maturity": {
-      "limited": 70,
+      "limited": 71,
       "verified": 15,
       "planned": 1,
       "experimental": 15
     },
     "from_registry": 66,
-    "from_stage_a_audit": 36
+    "from_stage_a_audit": 37
   },
   "features": [
     {
@@ -172,6 +172,39 @@
         "mep-routing-and-sizing"
       ],
       "acceptance_test": "A served pack of two auto-routed runs (supply-air and return-air) with an approved 0.200 m pair-clearance rule reports the applied rule in the CSD panel, uses 0.200 m, and the resulting face-to-face gap is at least 0.200 m."
+    },
+    {
+      "origin": "docs/gap-register-additions.json",
+      "stage": "F",
+      "priority": 1,
+      "source_files": [
+        "src/features/property-schema.ts",
+        "src/features/property-palette.ts",
+        "src/modules/schedules/schedule-generator.ts",
+        "src/features/mep-fabrication.ts"
+      ],
+      "evidence": [
+        "Served build index-CM956NJI.js, 30 Dec: two runs placed through the ribbon Auto-Route… carried properties.system \"supply-air\" and \"return-air\" with properties.systemType null, and the Properties row showed its empty option. With an approved supply-air <-> return-air 0.200 m rule the CSD panel reported \"1 approved rule(s) applied from Project CSD rules rev 01 · strictest pair clearance 0.20 m\", so the rules did match the runs the panel could not label. Frames /downloads/sys-s1-1-properties-system.png and /downloads/sys-s1-2-csd-with-ribbon-runs.png, probe .sys1.mjs.",
+        "Unit: tests/property-schema.test.cjs asserts the duct and fitting rows key on properties.system, carry the codes as option values with labels for display, and have no default (so an unrecorded system shows nothing). 34 cases pass."
+      ],
+      "limitations": [
+        "The served proof of the fix is owed; this row stays limited until it runs on the build that carries it.",
+        "Pipes and conduits have no System Type row, so their system is recorded but not shown or editable.",
+        "A schedule column edited as systemType writes the older field; the generator now reads properties.system first, so such an edit does not reach the CSD rules."
+      ],
+      "id": "mep-properties-system-type-blank",
+      "area": "MEP",
+      "maturity": "limited",
+      "capability": "The Properties panel says which system a run belongs to, and changing it there changes the system the CSD clearance rules use.",
+      "exists": "src/features/property-schema.ts carries a System Type select for ducts and fittings with the system codes as option values and the display names as labels; the router records properties.system on the run it places (placeRouteResult) and the CSD rules match on that field.",
+      "missing": "The row keyed on properties.systemType, which nothing wrote, so the panel showed the empty option on a run whose system was recorded. Fixed here by keying the row on properties.system; the served proof of the fix is still owed. Pipes and conduits have no System Type row at all.",
+      "risk": "Medium. The panel is how an engineer checks that a clearance rule will reach a run. A blank field reads as 'this run belongs to no system', so an approved rule looks unapplied and the engineer re-does work that was already correct - or stops trusting the rule.",
+      "required_change": "Key the System Type row on the field the router writes and the CSD rules read, with the code as the value and the label only for display, and keep the schedules reading that field. Prove on the served build that a routed duct shows its system and that editing the row changes the system the CSD panel reports.",
+      "depends_on": [
+        "mep-csd-coordination",
+        "mep-routing-and-sizing"
+      ],
+      "acceptance_test": "On the served build a duct placed through Systems ▸ Auto-Route… (supply-air) shows System Type \"Supply Air\" in Properties, a run with no recorded system shows the empty option, and choosing a different system in the row changes the system the CSD panel reports for that run."
     },
     {
       "origin": "docs/gap-register-additions.json",
