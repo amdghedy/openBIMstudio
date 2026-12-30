@@ -955,7 +955,7 @@
       "maturity": "limited",
       "capability": "Applying a CSD arrangement moves each run exactly as the preview table says, as a translation, and leaves a straight run straight.",
       "exists": "The CSD panel previews a moves table (lateral from -> to, elevation from -> to, move across/up) and Apply runs applyCsdMoves through one undoable transaction.",
-      "missing": "On the served build the model did not receive the preview. Duct 001 was shown moving 0.03 m across and 0.05 m up; after Apply its elevation had changed by 0.10 m and its two endpoints had moved by different amounts (+0.475 m at the start, +0.025 m at the end), so a run that was straight along z=0 came out skewed by 0.45 m over its 12 m. Duct 002 likewise ended with endpoints 0.025 m apart in the across direction instead of a clean translation. A second check shows the same function reporting 1 and 2 runs moved while the store stayed unchanged, so the apply can also claim a move it did not make.",
+      "missing": "On the served build the model did not receive the preview. Duct 001 was shown moving 0.03 m across and 0.05 m up; after Apply its elevation had changed by 0.10 m and its two endpoints had moved by different amounts (+0.475 m at the start, +0.025 m at the end), so a run that was straight along z=0 came out skewed by 0.45 m over its 12 m. Duct 002 likewise ended with endpoints 0.025 m apart in the across direction instead of a clean translation.",
       "risk": "High. A coordination move that skews runs and doubles the elevation change silently breaks the geometry it was supposed to fix, and the preview is the only thing the engineer checked.",
       "required_change": "Make the apply a pure translation of each run and of the fittings that follow it, and prove the applied geometry equals the preview: the run's two endpoints must move by the same lateral delta, and the elevation delta must equal the previewed one.",
       "depends_on": [
@@ -969,10 +969,11 @@
       "acceptance_test": "A served pack and apply of two parallel runs: each run's start and end lateral offsets are equal to the previewed lateral move, the elevation delta equals the previewed delta, and a run that was straight stays straight.",
       "evidence": [
         "Served build index-Dw8X_eN-.js, 30 Dec: preview \"Duct 001 0.00 -> 0.03 across, 2.75 -> 2.80 up; Duct 002 0.00 -> 0.45 across, 2.75 -> 2.80 up\"; after Apply the store read Duct 001 start [0, 0.475] end [12, 0.025] elevation 2.85 and Duct 002 start [0, 0.475] end [12, 0.45] elevation 2.85.",
-        "A second served check isolates it further: calling the same applyCsdMoves on two ducts created with createElementByType returned 1 and then 2 runs moved, and the element store showed both runs unchanged (start [0,0], end [12,0], elevation 2.75 before and after). So the apply can also report a move that never reaches the model; the parameter edit is lost when the move is committed through transformElements and the rebuild that follows it."
+        "Corrected isolation check (served build, ids read from the element store): applyCsdMoves on two UNCONNECTED ducts is exact - a move of 0.03 m across and 0.05 m up lands as start [0, 0.03], end [12, 0.03], elevation 2.80, and a pair of moves lands as 0.06 / 0.95 with no skew. So the function itself translates correctly; the defect is specific to runs joined by fittings, which is what the router creates. An earlier note here claimed the apply reported a move it never made; that came from a probe that passed undefined element ids (createElementByType returns no id) and is withdrawn."
       ],
       "limitations": [
-        "Found and registered; the cause is narrowed to the post-move path (transformElements applies a MEP follow patch to the moved runs instead of the caller's translation, and the rebuild then adjusts endpoints) but not yet proven, so the fix is not in."
+        "The cause is narrowed to connected runs: the follow machinery that carries fittings and re-aims elbows moves the runs' ends after the translation. Not proven line by line, so the fix is not in.",
+        "An earlier evidence line claiming the apply could report a move that never landed was wrong (bad probe ids) and has been withdrawn."
       ]
     }
   ]
