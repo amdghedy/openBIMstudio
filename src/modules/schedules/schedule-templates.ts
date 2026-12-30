@@ -188,7 +188,15 @@ export const BUILT_IN_TEMPLATES: ScheduleDefinition[] = [
       C("mass", { header: "Est. mass", format: "formula", unit: "t", width: 100,
         formula: "[Volume] * 2.4", help: "Volume × 2.4 t/m³" })],
     [G("material"), G("category")], "material",
-    { description: "Aggregate quantities by material and category." }),
+    {
+      description: "Aggregate quantities by material and category.",
+      // The template has to BE a material takeoff, not merely be named one: the
+      // panel decides whether to offer the Wall layers toggle from def.kind, so
+      // without this a user picking "Material Takeoff" from the Templates list
+      // got a standard schedule with no layer rows at all.
+      kind: "material",
+      materialTakeoff: { includeLayers: false },
+    }),
 
   // ── Cost / BOQ ────────────────────────────────────────────────────
   T("tpl-cost-summary", "Cost Summary", null,
