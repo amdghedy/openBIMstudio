@@ -22,4 +22,16 @@ ok("opening exposes editable size and host offset",
 ok("opening has no panel fields (it is a hole, not a door)",
   !!op && !op.fields.some((f) => ["doorPanel", "windowPanel", "frameThickness"].includes(f.key)));
 
+// The System Type row has to read and write the field the CSD rules read:
+// properties.system. It keyed on properties.systemType, which nothing wrote,
+// so a routed duct showed "—" on screen while its system was recorded in the
+// model and matched by the clearance rules.
+for (const id of ["duct", "fitting"]) {
+  const row = (m.SCHEMAS[id] || { fields: [] }).fields.find((f) => f.label === "System Type");
+  ok(id + " System Type reads properties.system", !!row && row.key === "system" && row.target === "properties");
+  ok(id + " System Type stores the code, labels only for display",
+    !!row && row.options.some((o) => o.value === "supply-air" && o.label === "Supply Air"));
+  ok(id + " System Type shows nothing when no system is recorded", !!row && row.default === undefined);
+}
+
 console.log(`=== Result: ${pass} passed, ${fail} failed ===`);process.exit(fail?1:0);
