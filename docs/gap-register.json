@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2026-12-30T06:32:26.334Z",
-    "base": "2ff62990",
+    "at": "2026-12-30T08:38:11.655Z",
+    "base": "19ad963e",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -11,15 +11,15 @@
     "upgrade": "A row moves up only when the evidence it names exists. Code presence never raises a class."
   },
   "counts": {
-    "total": 99,
+    "total": 101,
     "by_maturity": {
-      "limited": 69,
+      "limited": 71,
       "verified": 14,
       "planned": 1,
       "experimental": 15
     },
     "from_registry": 66,
-    "from_stage_a_audit": 34
+    "from_stage_a_audit": 36
   },
   "features": [
     {
@@ -109,6 +109,64 @@
         "mep-routing-and-sizing"
       ],
       "acceptance_test": "tests/mep-auto-route-placement.test.cjs pins that the placement loop lives in placeRouteResult, that the ribbon command calls it, that the ribbon no longer prints the completion message itself, and that an all-vertical route reports \"Route computed but not placed\"; it fails when the ribbon is reverted to report-only."
+    },
+    {
+      "origin": "docs/gap-register-additions.json",
+      "stage": "F",
+      "priority": 1,
+      "source_files": [
+        "src/features/mep-csd-panel.ts",
+        "src/features/authoring.ts",
+        "src/modules/mep/csd-coordination.ts"
+      ],
+      "evidence": [
+        "Served build index-Dw8X_eN-.js, 30 Dec: preview \"Duct 001 0.00 -> 0.03 across, 2.75 -> 2.80 up; Duct 002 0.00 -> 0.45 across, 2.75 -> 2.80 up\"; after Apply the store read Duct 001 start [0, 0.475] end [12, 0.025] elevation 2.85 and Duct 002 start [0, 0.475] end [12, 0.45] elevation 2.85."
+      ],
+      "limitations": [
+        "Found and registered; the cause is narrowed to the post-move path (transformElements applies a MEP follow patch to the moved runs instead of the caller's translation, and the rebuild then adjusts endpoints) but not yet proven, so the fix is not in."
+      ],
+      "id": "mep-csd-apply-differs-from-preview",
+      "area": "MEP",
+      "maturity": "limited",
+      "capability": "Applying a CSD arrangement moves each run exactly as the preview table says, as a translation, and leaves a straight run straight.",
+      "exists": "The CSD panel previews a moves table (lateral from -> to, elevation from -> to, move across/up) and Apply runs applyCsdMoves through one undoable transaction.",
+      "missing": "On the served build the model did not receive the preview. Duct 001 was shown moving 0.03 m across and 0.05 m up; after Apply its elevation had changed by 0.10 m and its two endpoints had moved by different amounts (+0.475 m at the start, +0.025 m at the end), so a run that was straight along z=0 came out skewed by 0.45 m over its 12 m. Duct 002 likewise ended with endpoints 0.025 m apart in the across direction instead of a clean translation.",
+      "risk": "High. A coordination move that skews runs and doubles the elevation change silently breaks the geometry it was supposed to fix, and the preview is the only thing the engineer checked.",
+      "required_change": "Make the apply a pure translation of each run and of the fittings that follow it, and prove the applied geometry equals the preview: the run's two endpoints must move by the same lateral delta, and the elevation delta must equal the previewed one.",
+      "depends_on": [
+        "mep-csd-coordination"
+      ],
+      "acceptance_test": "A served pack and apply of two parallel runs: each run's start and end lateral offsets are equal to the previewed lateral move, the elevation delta equals the previewed delta, and a run that was straight stays straight."
+    },
+    {
+      "origin": "docs/gap-register-additions.json",
+      "stage": "F",
+      "priority": 1,
+      "source_files": [
+        "src/features/mep-csd-panel.ts",
+        "src/features/mep-fabrication.ts",
+        "src/modules/mep/kb-csd-rules.ts",
+        "src/features/kb-csd-rules-panel.ts"
+      ],
+      "evidence": [
+        "Served build index-Dw8X_eN-.js, 30 Dec: rule added and approved (stats 1/1/0, row \"supply-air <-> return-air: 0.200 m apart approved SPEC-M-001 § 3.4.1\"); the Coordinate Services panel showed \"2 MEP run(s) from the current selection ... all runs take part\" with no rules line, packed at the 0.05 m default (Duct 001 0.35 wide at lateral 0.03, Duct 002 0.40 wide at 0.45 -> 0.045 m face gap). The two duct elements carry properties {} - no system recorded."
+      ],
+      "limitations": [
+        "Found and registered; the fix (record the system on the placed run, and stop falling back silently) is not in yet."
+      ],
+      "id": "mep-csd-rules-never-match-auto-routed-runs",
+      "area": "MEP",
+      "maturity": "limited",
+      "capability": "An approved CSD pair-clearance or edge-clearance rule sets the clearances Coordinate Services packs with, for the runs in the model.",
+      "exists": "Systems ▸ CSD Rules stores a project rule profile; a rule approved with a named approver, a date and document/clause provenance compiles into the CSD panel's clearance values (compileKbCsdRules / compileCsdRulesForRuns).",
+      "missing": "The compilation matches rules to runs by each run's system, read from the element's properties.system - and an auto-routed run carries no system: the element is created with an empty properties bag. On the served build an approved pair-clearance rule for supply-air to return-air, 0.200 m (SPEC-M-001 3.4.1), produced no rule line in the Coordinate Services panel and the pack used the 0.05 m default, leaving a 0.045 m face gap between the two runs.",
+      "risk": "High. A clearance that was approved, and that the panel presents as project data, silently does not apply; the coordinated section is tighter than the project's own rule and nothing on screen says so.",
+      "required_change": "Record the routed system on the element the router places (properties.system, from result.system), and make the CSD panel say when runs carry no system instead of falling back silently. Then re-check that the approved rule's clearance is the one the packer uses.",
+      "depends_on": [
+        "mep-csd-coordination",
+        "mep-routing-and-sizing"
+      ],
+      "acceptance_test": "A served pack of two auto-routed runs (supply-air and return-air) with an approved 0.200 m pair-clearance rule reports the applied rule in the CSD panel, uses 0.200 m, and the resulting face-to-face gap is at least 0.200 m."
     },
     {
       "origin": "docs/gap-register-additions.json",
