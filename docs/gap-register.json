@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2026-12-30T22:15:07.825Z",
-    "base": "5b5d1aa9",
+    "at": "2026-12-30T23:10:24.622Z",
+    "base": "0a3b5f34",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -92,7 +92,8 @@
         "tests/mep-auto-route-placement.test.cjs"
       ],
       "evidence": [
-        "Served build index-BQGHnQgt.js, 30 Dec: the ribbon Auto-Route with 0.5 m3/s from (0,0) to (12,0) toasted \"Route complete: 1 legs, 0 bends\" (caught on the app's own obs-toast event) and left the store at one wall, no duct; the Fab Parts command on the same build created the duct (mep-m6-1-routed.png)."
+        "Served build index-BQGHnQgt.js, 30 Dec: the ribbon Auto-Route with 0.5 m3/s from (0,0) to (12,0) toasted \"Route complete: 1 legs, 0 bends\" (caught on the app's own obs-toast event) and left the store at one wall, no duct; the Fab Parts command on the same build created the duct (mep-m6-1-routed.png).",
+        "30 Dec: the ribbon Auto-Route silent no-op was found during the MEP served route proof and fixed."
       ],
       "limitations": [
         "Fixed and pinned by a source test; the served re-check of the ribbon path is owed after the deploy."
@@ -123,7 +124,10 @@
         "Served build index-Dw8X_eN-.js, 30 Dec: preview \"Duct 001 0.00 -> 0.03 across, 2.75 -> 2.80 up; Duct 002 0.00 -> 0.45 across, 2.75 -> 2.80 up\"; after Apply the store read Duct 001 start [0, 0.475] end [12, 0.025] elevation 2.85 and Duct 002 start [0, 0.475] end [12, 0.45] elevation 2.85.",
         "Corrected isolation check (served build, ids read from the element store): applyCsdMoves on two UNCONNECTED ducts is exact - a move of 0.03 m across and 0.05 m up lands as start [0, 0.03], end [12, 0.03], elevation 2.80, and a pair of moves lands as 0.06 / 0.95 with no skew. So the function itself translates correctly; the defect is specific to runs joined by fittings, which is what the router creates. An earlier note here claimed the apply reported a move it never made; that came from a probe that passed undefined element ids (createElementByType returns no id) and is withdrawn.",
         "30 Dec, main d87ec49d: applyCsdMoves now translates the planned runs and their fittings in one step (src/modules/mep/csd-translate.ts). Served re-check pending the deploy that carries it.",
-        "PROVEN SERVED, build index-CM956NJI.js (main d87ec49d), 30 Dec, through the ribbon: two auto-routed ducts with an approved 0.200 m pair-clearance rule (SPEC-M-001 3.4.1); the CSD panel reported \"1 approved rule(s) applied ... strictest pair clearance 0.20 m\" and packed at 74% of the section. Preview: Duct 002 0.00 -> 0.60 across, 2.75 -> 2.80 up; Duct 001 0.00 -> 0.03 across, 2.75 -> 2.80 up. After Apply the element store read Duct 001 start [0, 0.025] end [12, 0.025] elevation 2.80 and Duct 002 start [0, 0.60] end [12, 0.60] elevation 2.80: each run moved as one translation, both stayed straight over 12 m, and both elevation deltas equal the previewed 0.05 m. Duct 001's 0.025 is the planned value the table prints as 0.03. Frames /downloads/csd-c8b-3-csd-packed.png and /downloads/csd-c8b-4-applied.png, probe .csd1.mjs (c8b)."
+        "PROVEN SERVED, build index-CM956NJI.js (main d87ec49d), 30 Dec, through the ribbon: two auto-routed ducts with an approved 0.200 m pair-clearance rule (SPEC-M-001 3.4.1); the CSD panel reported \"1 approved rule(s) applied ... strictest pair clearance 0.20 m\" and packed at 74% of the section. Preview: Duct 002 0.00 -> 0.60 across, 2.75 -> 2.80 up; Duct 001 0.00 -> 0.03 across, 2.75 -> 2.80 up. After Apply the element store read Duct 001 start [0, 0.025] end [12, 0.025] elevation 2.80 and Duct 002 start [0, 0.60] end [12, 0.60] elevation 2.80: each run moved as one translation, both stayed straight over 12 m, and both elevation deltas equal the previewed 0.05 m. Duct 001's 0.025 is the planned value the table prints as 0.03. Frames /downloads/csd-c8b-3-csd-packed.png and /downloads/csd-c8b-4-applied.png, probe .csd1.mjs (c8b).",
+        "30 Dec: the CSD served pack found the applied geometry differing from the preview (doubled elevation, skewed runs). Registered.",
+        "30 Dec: the CSD apply fix merged with its served re-check still owed.",
+        "30 Dec: the CSD apply fix is proven served on index-CM956NJI.js - both runs translated exactly as previewed, straight, with the previewed elevation - so its row moves to verified."
       ],
       "limitations": [
         "The moves table formats lateral and elevation with toFixed(2) (src/features/mep-csd-panel.ts:50), so a planned 0.025 m move prints as 0.03. The applied geometry matches the plan; the printed table rounds.",
@@ -155,7 +159,9 @@
       "evidence": [
         "Served build index-CM956NJI.js, 30 Dec, probe .pack2.mjs: two auto-routed ducts (supply-air 0.35 x 0.35, return-air 0.40 x 0.40) with an approved 0.200 m pair clearance. Pack 1 proposed Duct 001 0.00 -> 0.05 across and Duct 002 0.50 -> 0.63 across, both 2.75 -> 2.80 up; Apply put them at 0.05 / 2.80 and 0.625 / 2.80. Pack 2 then proposed 0.05 -> 0.10 and 0.63 -> 0.68, both 2.80 -> 2.85; Apply moved them again. Pack 3 proposed 0.10 -> 0.15 and 0.68 -> 0.72, both 2.85 -> 2.90. Every round was the same 0.05 m up and 0.05 m across.",
         "Unit: tests/mep-csd-coordination.test.cjs - a section already at its clearance returns the current arrangement with an \"already coordinated\" diagnostic and zero moves; a section tighter than its clearance still packs; a settled section stays settled after its own moves are applied. 12 cases pass, and the packing, run-system and translation suites still pass.",
-        "PROVEN SERVED, build index-S5uap28h.js, 30 Dec, probe .pack2.mjs: after Pack 1 moved the two runs to 0.05 / 2.80 and 0.625 / 2.80, the second Pack printed \"Section already coordinated: the solver would only translate it, so the current positions are kept and there is nothing to move.\", the moves table read 0.00 across and 0.00 up for both runs, and Apply was replaced by a disabled \"Already coordinated\" button. A third Pack did the same and the store stayed at 0.05 / 2.80 and 0.625 / 2.80. Frame /downloads/pack-pk2-2-after-apply2.png."
+        "PROVEN SERVED, build index-S5uap28h.js, 30 Dec, probe .pack2.mjs: after Pack 1 moved the two runs to 0.05 / 2.80 and 0.625 / 2.80, the second Pack printed \"Section already coordinated: the solver would only translate it, so the current positions are kept and there is nothing to move.\", the moves table read 0.00 across and 0.00 up for both runs, and Apply was replaced by a disabled \"Already coordinated\" button. A third Pack did the same and the store stayed at 0.05 / 2.80 and 0.625 / 2.80. Frame /downloads/pack-pk2-2-after-apply2.png.",
+        "30 Dec: repeat Pack + Apply on a coordinated section walked the runs 0.05 m up and across each round; the packer now keeps the current positions when its answer would only translate them, and says the section is already coordinated.",
+        "30 Dec: a second Pack on a coordinated section is proven served to be a no-op."
       ],
       "limitations": [
         "The settled test is a rigid-translation test: it keeps the current positions only when every run's own move is the same shift. A section that genuinely needs a different arrangement still moves."
@@ -184,7 +190,8 @@
         "src/features/kb-csd-rules-panel.ts"
       ],
       "evidence": [
-        "Served build index-Dw8X_eN-.js, 30 Dec: rule added and approved (stats 1/1/0, row \"supply-air <-> return-air: 0.200 m apart approved SPEC-M-001 § 3.4.1\"); the Coordinate Services panel showed \"2 MEP run(s) from the current selection ... all runs take part\" with no rules line, packed at the 0.05 m default (Duct 001 0.35 wide at lateral 0.03, Duct 002 0.40 wide at 0.45 -> 0.045 m face gap). The two duct elements carry properties {} - no system recorded."
+        "Served build index-Dw8X_eN-.js, 30 Dec: rule added and approved (stats 1/1/0, row \"supply-air <-> return-air: 0.200 m apart approved SPEC-M-001 § 3.4.1\"); the Coordinate Services panel showed \"2 MEP run(s) from the current selection ... all runs take part\" with no rules line, packed at the 0.05 m default (Duct 001 0.35 wide at lateral 0.03, Duct 002 0.40 wide at 0.45 -> 0.045 m face gap). The two duct elements carry properties {} - no system recorded.",
+        "30 Dec: the CSD served pack found that an approved clearance rule never reaches the packer because auto-routed runs carry no system. Registered and fixed."
       ],
       "limitations": [
         "Found and registered; the fix (record the system on the placed run, and stop falling back silently) is not in yet."
@@ -216,7 +223,9 @@
       "evidence": [
         "Served build index-CM956NJI.js, 30 Dec: two runs placed through the ribbon Auto-Route… carried properties.system \"supply-air\" and \"return-air\" with properties.systemType null, and the Properties row showed its empty option. With an approved supply-air <-> return-air 0.200 m rule the CSD panel reported \"1 approved rule(s) applied from Project CSD rules rev 01 · strictest pair clearance 0.20 m\", so the rules did match the runs the panel could not label. Frames /downloads/sys-s1-1-properties-system.png and /downloads/sys-s1-2-csd-with-ribbon-runs.png, probe .sys1.mjs.",
         "Unit: tests/property-schema.test.cjs asserts the duct and fitting rows key on properties.system, carry the codes as option values with labels for display, and have no default (so an unrecorded system shows nothing). 34 cases pass.",
-        "PROVEN SERVED, build index-Dq6yNTtX.js, 30 Dec, probe .sys2.mjs: a duct placed through Systems ▸ Auto-Route… (supply-air) shows System Type \"Supply Air\" in Properties (select value supply-air); a duct with no recorded system shows the empty option \"—\" (value \"\"); and with an approved supply-air <-> return-air 0.200 m rule reporting \"1 approved rule(s) applied ... 0.20 m\", changing the return-air run to supply-air in the Properties row wrote properties.system \"supply-air\" on both routed runs and the CSD panel's line became \"1 of 3 run(s) carry no system (Duct 003) ...\". Frames /downloads/sys2-st1-3-csd-before-edit.png and sys2-st1-5-csd-after-edit.png."
+        "PROVEN SERVED, build index-Dq6yNTtX.js, 30 Dec, probe .sys2.mjs: a duct placed through Systems ▸ Auto-Route… (supply-air) shows System Type \"Supply Air\" in Properties (select value supply-air); a duct with no recorded system shows the empty option \"—\" (value \"\"); and with an approved supply-air <-> return-air 0.200 m rule reporting \"1 approved rule(s) applied ... 0.20 m\", changing the return-air run to supply-air in the Properties row wrote properties.system \"supply-air\" on both routed runs and the CSD panel's line became \"1 of 3 run(s) carry no system (Duct 003) ...\". Frames /downloads/sys2-st1-3-csd-before-edit.png and sys2-st1-5-csd-after-edit.png.",
+        "30 Dec: the verifier's 'a ribbon-placed duct shows System Type -' was traced to the Properties row keying on properties.systemType, which nothing writes, while the router and the CSD rules use properties.system; the row now keys on the field the model holds.",
+        "30 Dec: the System Type row is proven served on the deployed build - it reads and writes the field the rules use."
       ],
       "limitations": [
         "Pipes and conduits have no System Type row, so their system is recorded but not shown or editable.",
@@ -248,7 +257,8 @@
       ],
       "evidence": [
         "PR #1114 (squash 10edd122): the branch trim had to be applied in schedule-generator.ts and again in cost/quantities.ts before the served quantity takeoff moved. Served before: 15.000 / 90.000 / 12.600. Served after: 14.850 / 89.100 / 12.510 (index-D44qLjMq.js, 29 Dec 14:00).",
-        "tests/wall-takeoff-shared.test.cjs (4 cases, registered test:wall-takeoff-shared): a T-junction branch is booked at 5.9 m (its 6 m run less the 0.1 m it sits inside the host), equal to a hand-built measureWallRun input down to face area and volume; a strip books its full run with ignorePeers; an element without a run measures nothing; and a source guard fails if either reader calls measureWallRun directly or builds its own peer list again."
+        "tests/wall-takeoff-shared.test.cjs (4 cases, registered test:wall-takeoff-shared): a T-junction branch is booked at 5.9 m (its 6 m run less the 0.1 m it sits inside the host), equal to a hand-built measureWallRun input down to face area and volume; a strip books its full run with ignorePeers; an element without a run measures nothing; and a source guard fails if either reader calls measureWallRun directly or builds its own peer list again.",
+        "30 Dec: the wall takeoff input assembly is shared (wallRunFromElement), so a change to how a run is described is made once; sharing it exposed a heightless-wall divergence (schedule 0 m2, cost 36 m2) and both readers now book the authoring default of 3 m. The served schedule-vs-cost equality check is still owed."
       ],
       "limitations": [
         "Found while sharing the assembly and fixed on the project owner's decision: a wall with no height parameter booked 0 m2 in the schedule and 36 m2 in the cost takeoff. Both readers now use the authoring default of 3 m, so a heightless wall reads the same number in both panels.",
@@ -281,7 +291,9 @@
         "#1107/#1113 served proofs: an A3 sheet with a CAD layout placed at 82% of the page area, title block reading Scale 1:1.22 after the fit fix (screenshot sheet-served-82.png, 29 Dec).",
         "#1117/#1120 served proof of one A3 sheet carrying a plan, a section and a schedule with a bottom-band title block: plan 98 x 84 mm over 8.918 x 7.644 m = 1:91.00 against a caption of 1:91, section 115 x 85.5 mm over 10.695 x 7.9515 m = 1:93.00 against 1:93, schedule 217 x 67 mm over 0.217 x 0.067 m = 1:1.00, and the title block printing all three (\"1:91 (fitted), 1:93 (fitted), 1:1\"). The section was drawn with the Annotate > Section Line tool in the Floor Plan, the schedule saved from the Wall Schedule template and placed through the Sheets panel picker, and the sheet exported as SVG (docset-doc2-after.svg). \"Save as project\" then Save, a full page reload and the auto-reopen brought the sheet back with the same three viewports; the re-export is byte-identical apart from the title block's Project field, which now carries the project name.",
         "Served build index-CM956NJI.js, 30 Dec: the same A3 sheet plus a North Elevation and a revision cloud, printed to PDF through Sheets ▸ Publish PDF - \"A-001 - Sheet 1.pdf\", 1 page, 1190.55 x 841.89 pts (A3 landscape), four viewports on the page (Level 0 Plan 1:91, Section A 1:93, North Elevation 1:93, Wall Schedule A-001 1:1). The elevation was created with Annotate ▸ the elevation marker tool (two plan clicks, \"North Elevation created looking north\") and its marker is drawn on the plan. The cloud: Annotate ▸ Cloud, confirm \"No revisions defined. Create Rev 01 now?\", four points and close, \"Revision cloud placed in this view\"; the PDF carries the red scalloped cloud with its 01 delta marker and the revision table row \"Rev 01 | 2026-12-30 | Initial revision | | Author\", with the title block reading \"Rev: Rev 01\". Frames /downloads/docset-el2-page-1.png and /downloads/docset-dr1-page-1.png, PDF /downloads/docset-dr1.pdf, probes .docelev2.mjs and .docrev.mjs.",
-        "Ink scale measured off the printed PDF at 300 dpi against the sheet's own geometry, not read from the label: the 0.2 m walls print 2.20 mm thick (0.2 m at 1:91 = 2.198 mm), the plan's outer 8.2 x 6.2 m measures 90.25 x 68.24 mm (1:90.9 both axes) against a stated 1:91, and the section's 8.2 m measures 88.31 mm (1:92.9) against a stated 1:93."
+        "Ink scale measured off the printed PDF at 300 dpi against the sheet's own geometry, not read from the label: the 0.2 m walls print 2.20 mm thick (0.2 m at 1:91 = 2.198 mm), the plan's outer 8.2 x 6.2 m measures 90.25 x 68.24 mm (1:90.9 both axes) against a stated 1:91, and the section's 8.2 m measures 88.31 mm (1:92.9) against a stated 1:93.",
+        "30 Dec: the documentation-set proof landed (plan, section and schedule on one A3 sheet at the title block's stated scale, surviving save and reopen).",
+        "30 Dec: the documentation set is complete and verified - elevation, revision cloud with its schedule row, and the PDF print path with the ink scale measured off the printed page."
       ],
       "limitations": [
         "Viewports print at fitted scales (1:91, 1:93 on this sheet) and the title block states those; there is no single round sheet scale such as 1:100. A stated-scale print mode would be a product change, not a fix.",
@@ -312,7 +324,8 @@
         "tests/titleblock-fields.test.cjs"
       ],
       "evidence": [
-        "Found on the served build index-BQGHnQgt.js while producing the documentation set: the exported docset-doc2-after.svg has both texts at x=10, y=263 mm, and the render shows them overprinted (docset-doc2-sheet-browser.png)."
+        "Found on the served build index-BQGHnQgt.js while producing the documentation set: the exported docset-doc2-after.svg has both texts at x=10, y=263 mm, and the render shows them overprinted (docset-doc2-sheet-browser.png).",
+        "30 Dec: the documentation-set export exposed a title-block overprint in the SVG composer, now fixed and registered."
       ],
       "limitations": [
         "Fixed in the composer and pinned by a source test; the visual check after the fix is the sheet export on the deployed bundle."
@@ -342,7 +355,8 @@
       "evidence": [
         "Independent live sweep on index-Bnx8CBtw could not see layer rows from the Wall Schedule template; the served pair in layer-pair-served1117.png shows them from a material-kind schedule with Wall layers on.",
         "definitionKind() reads def.kind only (src/modules/schedules/schedule-keys.ts:28-30) and tpl-material set no kind.",
-        "PROVEN SERVED, build index-Dq6yNTtX.js, 30 Dec: View ▸ Schedules, the Templates list, \"Material Takeoff\" picked - the panel immediately offers the \"Wall layers: off\" toggle, which it could not do while the template set no kind. Turning it on gives \"Wall layers: on\" and three layer rows for the four 8 x 6 x 3 m walls: Exterior Finish 84.000 m2 / 1.647 m3, Interior Finish 84.000 m2 / 1.976 m3, Structure Core 84.000 m2 / 13.176 m3 - 16.799 m3 against the element row's 16.800 m3. The grand total stays the element total (168.000 m2 / 16.800 m3 / 40.320 t) by design. Frame /downloads/sched-sc1-2-layers-on.png, probe .sched1.mjs."
+        "PROVEN SERVED, build index-Dq6yNTtX.js, 30 Dec: View ▸ Schedules, the Templates list, \"Material Takeoff\" picked - the panel immediately offers the \"Wall layers: off\" toggle, which it could not do while the template set no kind. Turning it on gives \"Wall layers: on\" and three layer rows for the four 8 x 6 x 3 m walls: Exterior Finish 84.000 m2 / 1.647 m3, Interior Finish 84.000 m2 / 1.976 m3, Structure Core 84.000 m2 / 13.176 m3 - 16.799 m3 against the element row's 16.800 m3. The grand total stays the element total (168.000 m2 / 16.800 m3 / 40.320 t) by design. Frame /downloads/sched-sc1-2-layers-on.png, probe .sched1.mjs.",
+        "30 Dec: the Material Takeoff template is proven served - picking it offers the Wall layers toggle and the layer rows print, summing to the element row."
       ],
       "limitations": [
         "The Wall Schedule template deliberately stays an element schedule, so it shows no layer rows by design; that part is not a gap.",
@@ -650,7 +664,8 @@
       ],
       "evidence": [
         "Served build index-S5uap28h.js, 30 Dec, probe .kb1.mjs: with an added rule and both approval fields blank the toast read \"Rule added as a draft\" and said nothing about approval; clicking Approve then reported both problems at once (approver's name and an ISO approval date), and with only the date filled it reported the name alone. Both fields are on screen in the Add form (frame /downloads/kb-kb1-1-added-draft.png).",
-        "Unit: tests/csd-approval-missing-fields.test.cjs covers both missing approval fields coming back together, a missing provenance joining the same answer, a complete approval applying, and the panel's Add path naming both fields in one message. 4 cases pass."
+        "Unit: tests/csd-approval-missing-fields.test.cjs covers both missing approval fields coming back together, a missing provenance joining the same answer, a complete approval applying, and the panel's Add path naming both fields in one message. 4 cases pass.",
+        "30 Dec: adding a CSD rule with blank approval fields said only that it was added as a draft; it now names every missing field in one message."
       ],
       "limitations": [
         "The served proof of the new Add-path message is owed; this row stays limited until it runs on the build that carries it."
@@ -786,7 +801,9 @@
       "evidence": [
         "tests/mep-electrical.test.cjs, tests/mep-electrical-calc.test.cjs, tests/mep-demand-factors.test.cjs, tests/mep-panel-distribution.test.cjs, tests/mep-panel-wire.test.cjs, tests/mep-lighting.test.cjs pass.",
         "Served build index-YzzZY2AW.js, 30 Dec, through the ribbon: Systems tab, MEP Systems button, Add panel and Add load / circuit - no injection. Panel LP-1 (230 V, 1-phase, 100 A bus, 24 spaces) with three circuits: Lighting - Lobby 1200 VA ckt 1 10 A DF 1.0, Socket outlets 2400 VA ckt 2 16 A DF 0.8, AC unit - Lobby 3600 VA ckt 3 20 A DF 1.0. The panel printed Connected 7200.0 VA, Demand 6720.0 VA, Demand current 29.22 A, Spaces 3/24 and the rows 5.22 / 8.35 / 15.65 A with breaker 10 / 16 / 20 A and status ok. Hand arithmetic agrees: 1200+2400+3600 = 7200, 1200+1920+3600 = 6720, 6720/230 = 29.22, 3600/230 = 15.65. Diagnostics report nothing and the panel says so. Frame /downloads/panel-pb2-1-three-circuits.png.",
-        "PROVEN SERVED, build index-CM956NJI.js, 30 Dec: the schedule survives a save and a reload. A wall was drawn, panel LP-1 (230 V, 1-phase, 100 A, 24 spaces) and two loads were added through MEP Systems, then the ribbon's \"Save as project\" turned the pill from \"No project\" to \"Untitled project\" and recorded the project pointer. After a full page reload the app reopened that project (header \"Untitled project\", the wall back in the model) and MEP Systems showed the same schedule, same panel id P-mya999tr: Connected 3600.0 VA, Demand 3120.0 VA, Demand current 13.57 A, Spaces 2/24, rows Lighting - Lobby 5.22 A / 10 A / ok and Socket outlets 8.35 A / 16 A / ok. Frame /downloads/panel-ph1-2-after-reload.png, probe .panel11.mjs."
+        "PROVEN SERVED, build index-CM956NJI.js, 30 Dec: the schedule survives a save and a reload. A wall was drawn, panel LP-1 (230 V, 1-phase, 100 A, 24 spaces) and two loads were added through MEP Systems, then the ribbon's \"Save as project\" turned the pill from \"No project\" to \"Untitled project\" and recorded the project pointer. After a full page reload the app reopened that project (header \"Untitled project\", the wall back in the model) and MEP Systems showed the same schedule, same panel id P-mya999tr: Connected 3600.0 VA, Demand 3120.0 VA, Demand current 13.57 A, Spaces 2/24, rows Lighting - Lobby 5.22 A / 10 A / ok and Socket outlets 8.35 A / 16 A / ok. Frame /downloads/panel-ph1-2-after-reload.png, probe .panel11.mjs.",
+        "30 Dec: the electrical panel schedule got its served proof - three circuits on one panel, totals matching hand arithmetic through the ribbon.",
+        "30 Dec: the panel schedule is also proven to survive save and reopen, so the electrical row now owes only a named code table."
       ],
       "limitations": [
         "Calculations are pinned against our own fixtures, not a published table.",
@@ -875,7 +892,8 @@
       ],
       "evidence": [
         "tests/mep-router.test.cjs, tests/mep-sizing-methods.test.cjs, tests/mep-fitting-arms.test.cjs pass in the CI battery.",
-        "Served build index-BQGHnQgt.js, 30 Dec: Systems > Fab Parts > MEP Auto-Route, Supply Air Duct, 0.5 m3/s at 2.7 m from (0,0) to (12,0) reported \"Route complete: 1 leg(s), 0 bend(s), 12.00 m, 0.35x0.35 m\" and the element store held exactly that: one duct, height 0.35, thickness 0.35, start [0,0], end [12,0], length 12.00 m. The size meets the velocity rule: 0.5/4.5 = 0.1111 m2 required, 0.35 x 0.35 = 0.1225 m2 gives 4.08 m/s, and both dimensions are standard duct sizes."
+        "Served build index-BQGHnQgt.js, 30 Dec: Systems > Fab Parts > MEP Auto-Route, Supply Air Duct, 0.5 m3/s at 2.7 m from (0,0) to (12,0) reported \"Route complete: 1 leg(s), 0 bend(s), 12.00 m, 0.35x0.35 m\" and the element store held exactly that: one duct, height 0.35, thickness 0.35, start [0,0], end [12,0], length 12.00 m. The size meets the velocity rule: 0.5/4.5 = 0.1111 m2 required, 0.35 x 0.35 = 0.1225 m2 gives 4.08 m/s, and both dimensions are standard duct sizes.",
+        "30 Dec: MEP served route proof landed - one supply-air run placed and read back from the store, sized by the velocity rule."
       ],
       "limitations": [
         "Unit-tested only: no served proof of the palette path, and no check against an external engineering standard.",
@@ -1728,7 +1746,9 @@
         "src/features/bim-experience.ts",
         "src/features/modify-actions.ts"
       ],
-      "evidence": "Code path read (authoring.ts:7574, :1017). Not exercised: no run has produced a non-zero count. The mitre seen in the 3D workspace comes from the geometry path (computeWallEndFaces / buildCompoundWall in the compound wall builder), not from this command.",
+      "evidence": [
+        "Code path read (authoring.ts:7574, :1017). Not exercised: no run has produced a non-zero count. The mitre seen in the 3D workspace comes from the geometry path (computeWallEndFaces / buildCompoundWall in the compound wall builder), not from this command."
+      ],
       "limitations": "Unverified by run. Tolerance is derived from wall thickness, so a thin wall's band (0.12 m floor) is narrower than a thick wall's.",
       "id": "bim-wall-join-heal",
       "area": "BIM authoring",

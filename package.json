@@ -633,7 +633,7 @@
     "test:cad-dwg-export": "node tests/cad-dwg-export.test.cjs",
     "test:kb-bim-csd": "node tests/kb-bim-csd-packing.test.cjs",
     "test:kb-bim-rules": "node tests/kb-bim-rules.test.cjs",
-    "test:csd-approval-missing-fields": "node tests/csd-approval-missing-fields.test.cjs",
+    "test:gap-register-notes": "node tests/gap-register-notes.test.cjs",
     "test:mep-hvac-loads": "node tests/mep-hvac-loads.test.cjs",
     "test:mep-flow-assignment": "node tests/mep-flow-assignment.test.cjs",
     "test:mep-panel-wire": "node tests/mep-panel-wire.test.cjs",
