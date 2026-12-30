@@ -272,6 +272,17 @@ export async function renderSheetSvg(sheetId: string): Promise<string> {
     .join("\n  ");
 
   const border = layout.border;
+  // The identity line and its subtitle share one anchor point in the layout
+  // but not one baseline. Drawn at the same y they overprint: on A3 the
+  // issued SVG read "A-001 ... Sheet 1" smeared through "Open BIM Studio ·
+  // Production Sheet", because the identity is set at 6 mm and the subtitle
+  // at 3.5 mm about the same origin. The PDF (sheet-pdf.ts) and DWG
+  // (sheet-to-cad.ts) exporters already drop the subtitle 6 mm below the
+  // identity; the SVG now does the same. The rotated studio strip reads up
+  // the sheet, so there the subtitle steps to the side and keeps the
+  // identity's baseline.
+  const subX = geo.identityRotated ? geo.identity.x - 7 : geo.identity.x;
+  const subY = geo.identityRotated ? geo.identity.y : geo.identity.y + 6;
   const svg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}">
   <defs>${vpParts.map((p) => p.clip).join("")}</defs>
@@ -290,7 +301,7 @@ export async function renderSheetSvg(sheetId: string): Promise<string> {
   <text x="${geo.identity.x}" y="${geo.identity.y}" font-size="6" font-weight="700" fill="#0f172a" font-family="sans-serif"${geo.identityRotated ? ` transform="rotate(-90 ${geo.identity.x} ${geo.identity.y})"` : ""}>
     ${escapeXml(sheetIdentityText(sheet))}
   </text>
-  <text x="${geo.identityRotated ? geo.identity.x - 7 : geo.identity.x}" y="${geo.identity.y}" font-size="3.5" fill="#475569" font-family="sans-serif"${geo.identityRotated ? ` transform="rotate(-90 ${geo.identity.x - 7} ${geo.identity.y})"` : ""}>
+  <text x="${subX}" y="${subY}" font-size="3.5" fill="#475569" font-family="sans-serif"${geo.identityRotated ? ` transform="rotate(-90 ${subX} ${subY})"` : ""}>
     Open BIM Studio · Production Sheet
   </text>
   ${fields}
