@@ -548,9 +548,20 @@ function fieldRow(
       break;
     }
     case "text": {
+      const rawT = getValue();
+      // Same rule the number rows follow: a read-only text the app cannot
+      // compute says so, instead of showing an empty box that reads as blank.
+      if (field.readOnly && (rawT === null || rawT === undefined || rawT === "")) {
+        const none = document.createElement("span");
+        none.textContent = "not computed";
+        none.title = "This value is not derived from the model geometry for this element.";
+        none.style.cssText = "font-size:11px;color:var(--text-tertiary,#6b7280);font-style:italic";
+        input = none;
+        break;
+      }
       const i = document.createElement("input");
       i.type = "text";
-      i.value = String(getValue() ?? "");
+      i.value = String(rawT ?? "");
       i.style.cssText = INPUT_CSS;
       i.onchange = () => setValue(i.value);
       input = i;
