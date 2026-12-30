@@ -22,7 +22,15 @@ jobs:
   quality:
     name: Build and quality checks
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # 90, not 60: this job runs the whole node battery serially (the DWG/DXF
+    # suites alone are ~25 minutes) and on 30 Dec it was cut off at 58m46s
+    # with every test up to that point passing - "The operation was canceled",
+    # the shards then skipped, and the aggregate smoke job failed over nothing
+    # that ran. A timeout that lands mid-battery blocks merges without a single
+    # failing test to show for it. The extra headroom runs no test twice and
+    # skips none; if the battery ever approaches this number, shard it rather
+    # than raise this again.
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v7
