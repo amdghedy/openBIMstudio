@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2026-12-30T21:28:42.078Z",
-    "base": "5c8e1571",
+    "at": "2026-12-30T22:15:07.825Z",
+    "base": "5b5d1aa9",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -11,15 +11,15 @@
     "upgrade": "A row moves up only when the evidence it names exists. Code presence never raises a class."
   },
   "counts": {
-    "total": 103,
+    "total": 104,
     "by_maturity": {
-      "limited": 68,
+      "limited": 69,
       "verified": 19,
       "planned": 1,
       "experimental": 15
     },
     "from_registry": 66,
-    "from_stage_a_audit": 38
+    "from_stage_a_audit": 39
   },
   "features": [
     {
@@ -639,6 +639,34 @@
       "affirmed_in": null,
       "stage": "F",
       "priority": 2
+    },
+    {
+      "origin": "docs/gap-register-additions.json",
+      "stage": "F",
+      "priority": 2,
+      "source_files": [
+        "src/features/kb-csd-rules-panel.ts",
+        "src/modules/mep/kb-csd-profile.ts"
+      ],
+      "evidence": [
+        "Served build index-S5uap28h.js, 30 Dec, probe .kb1.mjs: with an added rule and both approval fields blank the toast read \"Rule added as a draft\" and said nothing about approval; clicking Approve then reported both problems at once (approver's name and an ISO approval date), and with only the date filled it reported the name alone. Both fields are on screen in the Add form (frame /downloads/kb-kb1-1-added-draft.png).",
+        "Unit: tests/csd-approval-missing-fields.test.cjs covers both missing approval fields coming back together, a missing provenance joining the same answer, a complete approval applying, and the panel's Add path naming both fields in one message. 4 cases pass."
+      ],
+      "limitations": [
+        "The served proof of the new Add-path message is owed; this row stays limited until it runs on the build that carries it."
+      ],
+      "id": "csd-approval-does-not-say-what-is-missing",
+      "area": "MEP",
+      "maturity": "limited",
+      "capability": "Approving a CSD clearance rule tells the user everything the approval still needs, in one answer, and the fields are on screen before they are needed.",
+      "exists": "src/features/kb-csd-rules-panel.ts renders the Add-a-rule form with Approved by and Approved on beside the rule fields, and the store in src/modules/mep/kb-csd-profile.ts validates the approver, the date and the provenance together in one result.",
+      "missing": "The Add path said only \"Rule added as a draft\" when the approval fields were blank, a message that reads as done, so a first-time user learned what approval needed by clicking Approve on a rule the CSD panel would not pack with. The Approve button itself already reported every missing field at once.",
+      "risk": "Medium. The friction lands on the step that makes a clearance load-bearing: a user who believes the rule is in force packs a section that ignores it, or gives up on approving at all.",
+      "required_change": "Have the Add path name every missing approval field in one message, and keep the store's all-at-once validation pinned by a test.",
+      "depends_on": [
+        "mep-csd-coordination"
+      ],
+      "acceptance_test": "On the served build, adding a rule with the approver and the date blank says in one message that both are needed, and approving with both blank lists both problems."
     },
     {
       "id": "aps-conversion",
