@@ -13,6 +13,16 @@
 import type { ElementType } from "../modules/projects/types";
 import { fmtLength } from "../core/units";
 
+/** A plan point plus its elevation, as the read-only Properties rows print it. */
+export function pointText(point: unknown, elevation: unknown): string | null {
+  if (!Array.isArray(point) || point.length < 2) return null;
+  const x = Number(point[0]), z = Number(point[1]);
+  const y = Number(elevation);
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+  const n = (v: number) => (Number.isFinite(v) ? v.toFixed(3) : "—");
+  return `${n(x)}, ${n(y)}, ${n(z)}`;
+}
+
 export type FieldType = "number" | "text" | "select" | "color" | "boolean";
 export type FieldTarget = "params" | "properties" | "root";
 
@@ -194,6 +204,17 @@ export const SCHEMAS: Partial<Record<ElementType, ElementSchema>> = {
         compute: (el: any) => { const a = el?.params?.start, b = el?.params?.end; const h = Number(el?.params?.height); if (!a || !b || !(h > 0)) return null; return Math.hypot(b[0]-a[0], b[1]-a[1]) * h; } },
       { key: "volume", label: "Volume", group: DIMENSIONS, type: "number", unit: "m3", step: 0.001, target: "params", readOnly: true,
         compute: (el: any) => { const a = el?.params?.start, b = el?.params?.end; const h = Number(el?.params?.height), t = Number(el?.params?.thickness); if (!a || !b || !(h > 0) || !(t > 0)) return null; return Math.hypot(b[0]-a[0], b[1]-a[1]) * h * t; } },
+      // Where the wall runs. The panel showed thickness, height, length, face
+      // area and volume but never the ends themselves, so a check that depends
+      // on a coordinate - is this wall face 0.1275 m into that one? - had no
+      // way to be read from the UI at all. World axes: X and Z in plan, Y is
+      // elevation.
+      { key: "startPoint", label: "Start (X, Y, Z)", group: DIMENSIONS, type: "text", target: "params", readOnly: true,
+        helpText: "The location line's start in metres: X, elevation (Y), Z.",
+        compute: (el: any) => pointText(el?.params?.start, el?.params?.elevation) },
+      { key: "endPoint", label: "End (X, Y, Z)", group: DIMENSIONS, type: "text", target: "params", readOnly: true,
+        helpText: "The location line's end in metres: X, elevation (Y), Z.",
+        compute: (el: any) => pointText(el?.params?.end, el?.params?.endElevation ?? el?.params?.elevation) },
 
       // Identity Data
       { key: "image",    label: "Image",    group: IDENTITY, type: "text", target: "properties" },

@@ -52,6 +52,7 @@
     "test:mep-run-quantities": "node tests/mep-run-quantities.test.cjs",
     "test:mep-auto-route-placement": "node tests/mep-auto-route-placement.test.cjs",
     "test:mep-csd-run-system": "node tests/mep-csd-run-system.test.cjs",
+    "test:wall-endpoints-properties": "node tests/wall-endpoints-properties.test.cjs",
     "test:mep-electrical": "node tests/mep-electrical.test.cjs",
     "test:mep-connectors": "node tests/mep-connectors.test.cjs",
     "test:mep-family-connectors": "node tests/mep-family-connectors.test.cjs",
