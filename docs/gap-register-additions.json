@@ -827,6 +827,34 @@
       "limitations": [
         "Unit and route tests only; no served placement-and-edit run."
       ]
+    },
+    {
+      "id": "schedule-material-template-kind",
+      "area": "Documentation",
+      "stage": "H",
+      "priority": 1,
+      "maturity": "limited",
+      "capability": "A schedule a user can reach through the UI shows the takeoff rows its own name promises: a Material Takeoff schedule shows material rows, and can show wall-layer rows.",
+      "exists": "The Schedules panel's New dialog offers Kind: Material takeoff with a layers box (src/features/schedules-panel.ts), and the panel renders a Wall layers on/off toggle from definitionKind(def).",
+      "missing": "The template named Material Takeoff in the Templates list set neither kind: material nor materialTakeoff, so definitionKind() returned standard and a user who picked it got no layers toggle and no layer rows. Layer rows were reachable only by building a schedule through New then Kind: Material takeoff. An independent live sweep could not see layer rows at all on the served build.",
+      "risk": "Medium. A capability that exists but cannot be reached from the list of templates named for it reads as missing, and the QS never gets the layer breakdown.",
+      "required_change": "Give tpl-material kind: material and a materialTakeoff config with includeLayers off by default, pin it with a test, and confirm on the served build that picking the template offers the Wall layers toggle.",
+      "depends_on": [
+        "schedules-cost"
+      ],
+      "source_files": [
+        "src/modules/schedules/schedule-templates.ts",
+        "src/features/schedules-panel.ts",
+        "src/modules/schedules/schedule-keys.ts"
+      ],
+      "acceptance_test": "On the served build, picking Material Takeoff from the Templates list and pressing Wall layers: on produces layer rows whose total equals the wall row.",
+      "evidence": [
+        "Independent live sweep on index-Bnx8CBtw could not see layer rows from the Wall Schedule template; the served pair in layer-pair-served1117.png shows them from a material-kind schedule with Wall layers on.",
+        "definitionKind() reads def.kind only (src/modules/schedules/schedule-keys.ts:28-30) and tpl-material set no kind."
+      ],
+      "limitations": [
+        "The Wall Schedule template deliberately stays an element schedule, so it shows no layer rows by design; that part is not a gap."
+      ]
     }
   ]
 }

@@ -27,7 +27,7 @@ class, and a unit test of the machinery underneath is not proof that the user's 
 
 ## What is in it today
 
-96 rows: 66 from the product registry and 30 distinct audit additions — 17 from the
+97 rows: 66 from the product registry and 31 distinct audit additions — 17 from the
 Stage A audit of 2026-12-26, 5 from the deep-scan pass of 2026-12-29 (which added
 Quantification and Performance as areas of their own and recorded what the interop rows
 still need), 6 from the MEP and coordination audit, and 3 from the documentation and
@@ -37,7 +37,7 @@ merges by id, so a capability audited twice is one row refined, not two rows sid
 | Class | Rows |
 | --- | --- |
 | verified | 12 |
-| limited | 68 |
+| limited | 69 |
 | experimental | 15 |
 | planned | 1 |
 
