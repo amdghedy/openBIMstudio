@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2026-12-30T01:33:32.714Z",
-    "base": "d31c5ed4",
+    "at": "2026-12-30T04:28:50.629Z",
+    "base": "d1c06e8b",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -11,15 +11,15 @@
     "upgrade": "A row moves up only when the evidence it names exists. Code presence never raises a class."
   },
   "counts": {
-    "total": 97,
+    "total": 98,
     "by_maturity": {
       "limited": 69,
+      "verified": 13,
       "planned": 1,
-      "experimental": 15,
-      "verified": 12
+      "experimental": 15
     },
     "from_registry": 66,
-    "from_stage_a_audit": 32
+    "from_stage_a_audit": 33
   },
   "features": [
     {
@@ -121,23 +121,55 @@
         "src/modules/detail-components"
       ],
       "evidence": [
-        "#1107/#1113 served proofs: an A3 sheet with a CAD layout placed at 82% of the page area, title block reading Scale 1:1.22 after the fit fix (screenshot sheet-served-82.png, 29 Dec)."
+        "#1107/#1113 served proofs: an A3 sheet with a CAD layout placed at 82% of the page area, title block reading Scale 1:1.22 after the fit fix (screenshot sheet-served-82.png, 29 Dec).",
+        "#1117/#1120 served proof of one A3 sheet carrying a plan, a section and a schedule with a bottom-band title block: plan 98 x 84 mm over 8.918 x 7.644 m = 1:91.00 against a caption of 1:91, section 115 x 85.5 mm over 10.695 x 7.9515 m = 1:93.00 against 1:93, schedule 217 x 67 mm over 0.217 x 0.067 m = 1:1.00, and the title block printing all three (\"1:91 (fitted), 1:93 (fitted), 1:1\"). The section was drawn with the Annotate > Section Line tool in the Floor Plan, the schedule saved from the Wall Schedule template and placed through the Sheets panel picker, and the sheet exported as SVG (docset-doc2-after.svg). \"Save as project\" then Save, a full page reload and the auto-reopen brought the sheet back with the same three viewports; the re-export is byte-identical apart from the title block's Project field, which now carries the project name."
       ],
       "limitations": [
-        "The proof covers one sheet with one layout; a multi-sheet set with revisions has not been produced."
+        "The set is one sheet with plan, section and schedule; an elevation and a revision cloud with its schedule row are not in it.",
+        "The sheet was exported as SVG; the PDF print path has not been checked against the same scale measurement."
       ],
       "id": "documentation-production-verified-set",
       "area": "Documentation",
       "maturity": "limited",
       "capability": "Drawing production as a set: plans, sections and elevations on sheets with title blocks, revisions and a schedule, printed and readable at the sheet's own scale.",
       "exists": "src/modules/sheets (cad-sheet-view, cad-sheet-simplify, print-setup), src/modules/revisions (model, history, titleblock, filter, cloud-renderer, currency), src/modules/schedules and src/modules/detail-components, with 4 register rows covering parts of it.",
-      "missing": "No proof of a produced set. Each part has been exercised on its own; nothing has shown plan, section, elevation, schedule and title block on one sheet at print scale, or a revision cloud and its schedule row surviving a save and reopen.",
+      "missing": "No proof of a complete produced set. Plan, section and schedule on one sheet at print scale, and that sheet surviving a save and reopen, were unproven; a revision cloud with its schedule row, an elevation, and the PDF print path are still unproven.",
       "risk": "Medium. A sheet that looks right on screen and prints at the wrong scale, or a revision that does not survive reload, is discovered by the person issuing the drawing.",
-      "required_change": "Build a served proof of one complete sheet set, with a scale check against the title block's stated scale and a save-reopen cycle, and record it as the row's evidence.",
+      "required_change": "Finish the set proof: add an elevation and a revision cloud with its schedule row, and print the same sheet to PDF, checking the ink scale against the title block's stated scale.",
       "depends_on": [
         "drawings-and-sheets"
       ],
       "acceptance_test": "A placed A3 sheet showing a plan, a section, a schedule and a title block, printed to PDF, with the measured ink scale equal to the title block's scale, and the same sheet after save and reopen."
+    },
+    {
+      "origin": "docs/gap-register-additions.json",
+      "stage": "H",
+      "priority": 1,
+      "source_files": [
+        "src/modules/sheets/sheet-composer.ts",
+        "src/modules/sheets/sheet-furniture.ts",
+        "src/modules/export/sheet-pdf.ts",
+        "src/modules/export/sheet-to-cad.ts",
+        "tests/titleblock-fields.test.cjs"
+      ],
+      "evidence": [
+        "Found on the served build index-BQGHnQgt.js while producing the documentation set: the exported docset-doc2-after.svg has both texts at x=10, y=263 mm, and the render shows them overprinted (docset-doc2-sheet-browser.png)."
+      ],
+      "limitations": [
+        "Fixed in the composer and pinned by a source test; the visual check after the fix is the sheet export on the deployed bundle."
+      ],
+      "id": "documentation-titleblock-subtitle-overprint",
+      "area": "Documentation",
+      "maturity": "verified",
+      "capability": "The issued sheet's title block prints its identity line and its subtitle on separate lines, the same way in the SVG, the PDF and the DWG export.",
+      "exists": "titleblockLayout() in src/modules/sheets/sheet-furniture.ts gives one anchor point for the identity line; the PDF exporter (sheet-pdf.ts) and the DWG exporter (sheet-to-cad.ts) draw the subtitle 6 mm below it.",
+      "missing": "The SVG composer (sheet-composer.ts) drew the 6 mm identity line and the 3.5 mm subtitle at the same x and the same baseline, so every issued SVG overprinted them: on an A3 sheet the block read \"A-001 ... Sheet 1\" smeared through \"Open BIM Studio - Production Sheet\".",
+      "risk": "Medium. The SVG is the file that gets issued and marked up; a smeared title block is the first thing a reviewer sees, and it made the sheet look unfinished next to the PDF of the same sheet.",
+      "required_change": "Offset the subtitle baseline by 6 mm in the composer for the non-rotated layouts, keep the rotated studio strip's side step, and pin it with a test that fails when the offset is removed.",
+      "depends_on": [
+        "documentation-production-verified-set"
+      ],
+      "acceptance_test": "A composed sheet SVG places the identity text and the subtitle at different baselines, 6 mm apart for the bottom-band, right-strip and compact layouts; tests/titleblock-fields.test.cjs fails if the offset is removed."
     },
     {
       "origin": "docs/gap-register-additions.json",

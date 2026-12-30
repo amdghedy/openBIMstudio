@@ -94,4 +94,24 @@ test("a sheet with no title block record offers to attach the standard one", () 
   assert.ok(panel.includes('pushSheetChange("Attach title block"'), "one undo step");
 });
 
+test("the issued SVG does not overprint the identity line and its subtitle", () => {
+  // Both texts share one anchor point from titleblockLayout(). Drawn at that
+  // same baseline they collide: an A3 sheet exported "A-001 ... Sheet 1"
+  // smeared through "Open BIM Studio · Production Sheet". The PDF and DWG
+  // exporters already drop the subtitle 6 mm; the SVG composer now matches.
+  assert.ok(composer.includes("const subY = geo.identityRotated ? geo.identity.y : geo.identity.y + 6;"),
+    "the subtitle baseline steps 6 mm below the identity");
+  assert.ok(composer.includes("const subX = geo.identityRotated ? geo.identity.x - 7 : geo.identity.x;"),
+    "the rotated strip still steps the subtitle to the side");
+  assert.ok(composer.includes('<text x="${subX}" y="${subY}"'),
+    "the subtitle element uses the offset anchor");
+  assert.ok(!/<text x="\$\{geo\.identityRotated \? geo\.identity\.x - 7 : geo\.identity\.x\}" y="\$\{geo\.identity\.y\}"/.test(composer),
+    "no subtitle is drawn on the identity baseline");
+  // The PDF and the DWG are the reference: both already offset by 6.
+  assert.ok(pdf.includes("geo.identityRotated ? geo.identity.y : geo.identity.y + 6"),
+    "PDF exporter keeps its 6 mm offset");
+  assert.ok(read("src/modules/export/sheet-to-cad.ts").includes("geo.identity.y + 6"),
+    "DWG exporter keeps its 6 mm offset");
+});
+
 console.log(`\ntitleblock-fields: ${passed} passed`);
