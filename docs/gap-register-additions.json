@@ -440,12 +440,12 @@
       "area": "Quantification",
       "stage": "G",
       "priority": 1,
-      "maturity": "limited",
+      "maturity": "verified",
       "capability": "One number for a wall's quantity, wherever it is read: the schedule, the cost panel and the BOQ export must all book the same length, area and volume for the same model.",
       "exists": "The measurement is one function: src/modules/cost/wall-quantity.ts measures a wall run once (bookedWallLength for the embedment trim, wallQuantity for length/area/volume with hosted openings deducted), and both readers call it. Since this change the input assembly is shared too: wallRunInputFromElement / wallRunFromElement build the peer list, the start/end/thickness/height reads and the hosted list in one place, and the schedule generator and the default quantity takeoff pass their elements through it instead of assembling measureWallRun inputs by hand. A wall with no height parameter books the authoring default of 3 m in both readers; the schedule used to default it to 0, so the same wall read 0 m2 there and 36 m2 in the cost panel.",
-      "missing": "The served equality check: nothing yet reads the schedule's grand total and the cost panel's total for the same model on the deployed build and shows them equal.",
+      "missing": "Nothing outstanding on the served equality check. One boundary stays recorded: the heightless default of 3 m is proven by the pinned test at the assembly, not by a served imported model - the wall tool fills 3 m at creation, so a model with no height parameter cannot be produced through the UI.",
       "risk": "High. Quantities are the product's commercial output. A divergence is silent, it survives review because each panel looks self-consistent, and it lands in a BOQ.",
-      "required_change": "Run the same T-junction model through the Wall Schedule and the cost takeoff on the served build and show the two totals are the same number.",
+      "required_change": "Done: both readers book through the shared assembly, and the served check reads the same model through both panels.",
       "depends_on": [
         "quantity-takeoff-and-entity-export"
       ],
@@ -459,11 +459,13 @@
       "evidence": [
         "PR #1114 (squash 10edd122): the branch trim had to be applied in schedule-generator.ts and again in cost/quantities.ts before the served quantity takeoff moved. Served before: 15.000 / 90.000 / 12.600. Served after: 14.850 / 89.100 / 12.510 (index-D44qLjMq.js, 29 Dec 14:00).",
         "tests/wall-takeoff-shared.test.cjs (4 cases, registered test:wall-takeoff-shared): a T-junction branch is booked at 5.9 m (its 6 m run less the 0.1 m it sits inside the host), equal to a hand-built measureWallRun input down to face area and volume; a strip books its full run with ignorePeers; an element without a run measures nothing; and a source guard fails if either reader calls measureWallRun directly or builds its own peer list again.",
-        "30 Dec: the wall takeoff input assembly is shared (wallRunFromElement), so a change to how a run is described is made once; sharing it exposed a heightless-wall divergence (schedule 0 m2, cost 36 m2) and both readers now book the authoring default of 3 m. The served schedule-vs-cost equality check is still owed."
+        "30 Dec: the wall takeoff input assembly is shared (wallRunFromElement), so a change to how a run is described is made once; sharing it exposed a heightless-wall divergence (schedule 0 m2, cost 36 m2) and both readers now book the authoring default of 3 m. The served schedule-vs-cost equality check is still owed.",
+        "Served equality on index-B7X2aszP.js, 31 Dec 01:56, through the ribbon: a T-junction model (10 m host, 6 m branch drawn to the host centreline). Wall Schedule: host 10.000 m / 60.000 m2 / 6.000 m3, branch 2.900 / 17.400 / 1.740, grand total 12.900 / 77.400 / 7.740. Quantities panel for the same model: host 10 / 60 / 6, branch 2.9 / 17.4 / 1.74. The two panels book the same wall the same way, and both book the branch at its trimmed 2.900 m."
       ],
       "limitations": [
         "Found while sharing the assembly and fixed on the project owner's decision: a wall with no height parameter booked 0 m2 in the schedule and 36 m2 in the cost takeoff. Both readers now use the authoring default of 3 m, so a heightless wall reads the same number in both panels.",
-        "The two readers share the measurement and now the assembly, but the served equality of the two panels is still owed: a divergence in how each path selects elements (levels, filters, IFC elements) would not be caught by the shared function."
+        "The two readers share the measurement and now the assembly, but the served equality of the two panels is still owed: a divergence in how each path selects elements (levels, filters, IFC elements) would not be caught by the shared function.",
+        "The 3 m default for a wall with no height parameter is proven by tests/wall-takeoff-shared.test.cjs at the assembly, not on a served imported model."
       ]
     },
     {
@@ -1073,10 +1075,10 @@
       "area": "MEP",
       "stage": "F",
       "priority": 2,
-      "maturity": "limited",
+      "maturity": "verified",
       "capability": "Approving a CSD clearance rule tells the user everything the approval still needs, in one answer, and the fields are on screen before they are needed.",
       "exists": "src/features/kb-csd-rules-panel.ts renders the Add-a-rule form with Approved by and Approved on beside the rule fields, and the store in src/modules/mep/kb-csd-profile.ts validates the approver, the date and the provenance together in one result.",
-      "missing": "The Add path said only \"Rule added as a draft\" when the approval fields were blank, a message that reads as done, so a first-time user learned what approval needed by clicking Approve on a rule the CSD panel would not pack with. The Approve button itself already reported every missing field at once.",
+      "missing": "Nothing on the Add path: it names every missing approval field in one message, and Approve reports all of them at once.",
       "risk": "Medium. The friction lands on the step that makes a clearance load-bearing: a user who believes the rule is in force packs a section that ignores it, or gives up on approving at all.",
       "required_change": "Have the Add path name every missing approval field in one message, and keep the store's all-at-once validation pinned by a test.",
       "depends_on": [
@@ -1090,10 +1092,11 @@
       "evidence": [
         "Served build index-S5uap28h.js, 30 Dec, probe .kb1.mjs: with an added rule and both approval fields blank the toast read \"Rule added as a draft\" and said nothing about approval; clicking Approve then reported both problems at once (approver's name and an ISO approval date), and with only the date filled it reported the name alone. Both fields are on screen in the Add form (frame /downloads/kb-kb1-1-added-draft.png).",
         "Unit: tests/csd-approval-missing-fields.test.cjs covers both missing approval fields coming back together, a missing provenance joining the same answer, a complete approval applying, and the panel's Add path naming both fields in one message. 4 cases pass.",
-        "30 Dec: adding a CSD rule with blank approval fields said only that it was added as a draft; it now names every missing field in one message."
+        "30 Dec: adding a CSD rule with blank approval fields said only that it was added as a draft; it now names every missing field in one message.",
+        "Served on index-B7X2aszP.js, 31 Dec 01:58, through the ribbon (CSD Rules panel): adding a rule with both approval fields blank says \"Rule added as a draft. Approving it still needs the approver's name and an ISO approval date.\" in one message. Approve with both blank reports both problems; with only the date filled it reports the approver's name alone; with both filled it reports \"Rule approved\" and the row reads approved with its provenance (MEP-STD-001 section 5.2, Approved Revoke Remove)."
       ],
       "limitations": [
-        "The served proof of the new Add-path message is owed; this row stays limited until it runs on the build that carries it."
+        "The approval itself still has to be typed in (approver and ISO date); there is no approver picker or date control."
       ]
     }
   ]
