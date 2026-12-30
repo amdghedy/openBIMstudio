@@ -1,5 +1,5 @@
 {
-  "note": "Stage A audit additions, 2026-12-26, extended 2026-12-29 by the deep-scan pass (register coverage by capability area, the two takeoff paths, performance and documentation as registered capabilities, and the external-reference requirement for interop). Rows here are grounded in source evidence and in proofs run against the deployed application; they are merged into docs/gap-register.json by scripts/gap-register.mjs and are not a substitute for the product registry in src/features/feature-maturity.ts. 30 Dec: the documentation-set proof landed (plan, section and schedule on one A3 sheet at the title block's stated scale, surviving save and reopen), and the same export exposed a title-block overprint in the SVG composer, now fixed and registered. 30 Dec: MEP served route proof landed (one supply-air run placed and read back from the store, sized by the velocity rule), with the ribbon Auto-Route silent no-op registered and fixed. 30 Dec: CSD served pack found two defects - an approved clearance rule never reaches the packer because auto-routed runs carry no system, and the applied geometry differs from the preview (doubled elevation, skewed runs). Both registered.",
+  "note": "Stage A audit additions, 2026-12-26, extended 2026-12-29 by the deep-scan pass (register coverage by capability area, the two takeoff paths, performance and documentation as registered capabilities, and the external-reference requirement for interop). Rows here are grounded in source evidence and in proofs run against the deployed application; they are merged into docs/gap-register.json by scripts/gap-register.mjs and are not a substitute for the product registry in src/features/feature-maturity.ts. 30 Dec: the documentation-set proof landed (plan, section and schedule on one A3 sheet at the title block's stated scale, surviving save and reopen), and the same export exposed a title-block overprint in the SVG composer, now fixed and registered. 30 Dec: MEP served route proof landed (one supply-air run placed and read back from the store, sized by the velocity rule), with the ribbon Auto-Route silent no-op registered and fixed. 30 Dec: CSD served pack found two defects - an approved clearance rule never reaches the packer because auto-routed runs carry no system, and the applied geometry differs from the preview (doubled elevation, skewed runs). Both registered. 30 Dec: the electrical panel schedule got its served proof - three circuits on one panel, totals matching hand arithmetic through the ribbon - and the CSD apply fix merged with its served re-check still owed.",
   "features": [
     {
       "id": "cad-object-naming-and-reporting",
@@ -671,9 +671,9 @@
       "maturity": "limited",
       "capability": "Electrical circuits, panel distribution, demand factors, wire sizing and lighting layout, with the calculations the panel schedule depends on.",
       "exists": "src/modules/mep/electrical.ts, electrical-calc.ts, distribution.ts, demand-factors.ts, protection-coordination.ts, lighting.ts and the panel/wire tests.",
-      "missing": "No served proof of a panel schedule produced from a model, and no external check of the demand and protection calculations against a code table.",
+      "missing": "No external check of the demand and protection calculations against a named code table, and no evidence that saving the project and reopening it brings the panel schedule back.",
       "risk": "Medium. A panel schedule is a document an electrician works from; a wrong demand factor is a safety issue, not a cosmetic one.",
-      "required_change": "Produce a panel schedule from a small model on the served build, and pin the demand and protection numbers against a named code table in a test.",
+      "required_change": "Pin the demand and protection numbers against a named code table in a test, and show that a saved project reopens with its panels and loads.",
       "depends_on": [
         "mep-routing-and-sizing"
       ],
@@ -686,10 +686,12 @@
       ],
       "acceptance_test": "A served panel schedule for a model with three circuits shows the computed demand and protection, and the same numbers appear in the test against the code table.",
       "evidence": [
-        "tests/mep-electrical.test.cjs, tests/mep-electrical-calc.test.cjs, tests/mep-demand-factors.test.cjs, tests/mep-panel-distribution.test.cjs, tests/mep-panel-wire.test.cjs, tests/mep-lighting.test.cjs pass."
+        "tests/mep-electrical.test.cjs, tests/mep-electrical-calc.test.cjs, tests/mep-demand-factors.test.cjs, tests/mep-panel-distribution.test.cjs, tests/mep-panel-wire.test.cjs, tests/mep-lighting.test.cjs pass.",
+        "Served build index-YzzZY2AW.js, 30 Dec, through the ribbon: Systems tab, MEP Systems button, Add panel and Add load / circuit - no injection. Panel LP-1 (230 V, 1-phase, 100 A bus, 24 spaces) with three circuits: Lighting - Lobby 1200 VA ckt 1 10 A DF 1.0, Socket outlets 2400 VA ckt 2 16 A DF 0.8, AC unit - Lobby 3600 VA ckt 3 20 A DF 1.0. The panel printed Connected 7200.0 VA, Demand 6720.0 VA, Demand current 29.22 A, Spaces 3/24 and the rows 5.22 / 8.35 / 15.65 A with breaker 10 / 16 / 20 A and status ok. Hand arithmetic agrees: 1200+2400+3600 = 7200, 1200+1920+3600 = 6720, 6720/230 = 29.22, 3600/230 = 15.65. Diagnostics report nothing and the panel says so. Frame /downloads/panel-pb2-1-three-circuits.png."
       ],
       "limitations": [
-        "Calculations are pinned against our own fixtures, not a published table."
+        "Calculations are pinned against our own fixtures, not a published table.",
+        "The schedule is held in the model lifecycle snapshot in memory; whether a saved project brings the panels and loads back is not yet checked. A page reload starts an empty project because the application has no document autosave, so a reload proves nothing about persistence either way."
       ]
     },
     {
@@ -954,10 +956,10 @@
       "priority": 1,
       "maturity": "limited",
       "capability": "Applying a CSD arrangement moves each run exactly as the preview table says, as a translation, and leaves a straight run straight.",
-      "exists": "The CSD panel previews a moves table (lateral from -> to, elevation from -> to, move across/up) and Apply runs applyCsdMoves through one undoable transaction.",
-      "missing": "On the served build the model did not receive the preview. Duct 001 was shown moving 0.03 m across and 0.05 m up; after Apply its elevation had changed by 0.10 m and its two endpoints had moved by different amounts (+0.475 m at the start, +0.025 m at the end), so a run that was straight along z=0 came out skewed by 0.45 m over its 12 m. Duct 002 likewise ended with endpoints 0.025 m apart in the across direction instead of a clean translation.",
+      "exists": "The CSD panel previews a moves table (lateral from -> to, elevation from -> to, move across/up) and Apply runs applyCsdMoves through one undoable transaction. Since #1129 (d87ec49d) the apply is a planned translation: csdTranslationPlan() in src/modules/mep/csd-translate.ts returns each moved run plus every fitting whose centre sits on it (0.25 m tolerance), each carrying that run's delta, and the moves are applied as plain translations in one undo step with no follow pass.",
+      "missing": "The served re-check. The fix is merged (main d87ec49d) and its unit suite passes, but the last measurement taken through the panel is from before it, so the served geometry has not been shown to equal the preview.",
       "risk": "High. A coordination move that skews runs and doubles the elevation change silently breaks the geometry it was supposed to fix, and the preview is the only thing the engineer checked.",
-      "required_change": "Make the apply a pure translation of each run and of the fittings that follow it, and prove the applied geometry equals the preview: the run's two endpoints must move by the same lateral delta, and the elevation delta must equal the previewed one.",
+      "required_change": "Run the same served pack and apply on the build that carries #1129 and confirm endpoint by endpoint that the applied geometry equals the previewed moves.",
       "depends_on": [
         "mep-csd-coordination"
       ],
@@ -969,10 +971,11 @@
       "acceptance_test": "A served pack and apply of two parallel runs: each run's start and end lateral offsets are equal to the previewed lateral move, the elevation delta equals the previewed delta, and a run that was straight stays straight.",
       "evidence": [
         "Served build index-Dw8X_eN-.js, 30 Dec: preview \"Duct 001 0.00 -> 0.03 across, 2.75 -> 2.80 up; Duct 002 0.00 -> 0.45 across, 2.75 -> 2.80 up\"; after Apply the store read Duct 001 start [0, 0.475] end [12, 0.025] elevation 2.85 and Duct 002 start [0, 0.475] end [12, 0.45] elevation 2.85.",
-        "Corrected isolation check (served build, ids read from the element store): applyCsdMoves on two UNCONNECTED ducts is exact - a move of 0.03 m across and 0.05 m up lands as start [0, 0.03], end [12, 0.03], elevation 2.80, and a pair of moves lands as 0.06 / 0.95 with no skew. So the function itself translates correctly; the defect is specific to runs joined by fittings, which is what the router creates. An earlier note here claimed the apply reported a move it never made; that came from a probe that passed undefined element ids (createElementByType returns no id) and is withdrawn."
+        "Corrected isolation check (served build, ids read from the element store): applyCsdMoves on two UNCONNECTED ducts is exact - a move of 0.03 m across and 0.05 m up lands as start [0, 0.03], end [12, 0.03], elevation 2.80, and a pair of moves lands as 0.06 / 0.95 with no skew. So the function itself translates correctly; the defect is specific to runs joined by fittings, which is what the router creates. An earlier note here claimed the apply reported a move it never made; that came from a probe that passed undefined element ids (createElementByType returns no id) and is withdrawn.",
+        "30 Dec, main d87ec49d: applyCsdMoves now translates the planned runs and their fittings in one step (src/modules/mep/csd-translate.ts). Served re-check pending the deploy that carries it."
       ],
       "limitations": [
-        "The cause is narrowed to connected runs: the follow machinery that carries fittings and re-aims elbows moves the runs' ends after the translation. Not proven line by line, so the fix is not in.",
+        "The cause was the follow machinery that carries fittings and re-aims elbows after the translation; #1129 replaces it with a planned translation. The unit suite (tests/csd-translation-plan.test.cjs, 6 cases, mutation checked) exercises the machinery, which is not the served proof this row's acceptance test asks for.",
         "An earlier evidence line claiming the apply could report a move that never landed was wrong (bad probe ids) and has been withdrawn."
       ]
     }
