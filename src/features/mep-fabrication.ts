@@ -14,6 +14,7 @@
  */
 
 import { ctx } from "../core/context";
+import type { RouteResult } from "../modules/mep/types";
 import { openFormModal, pickFromList } from "./form-modal";
 import { setAuthoringTool, addLinearElement } from "./authoring";
 import { registerCommand } from "./command-palette";
@@ -272,21 +273,38 @@ async function openAutoRouteModal(): Promise<void> {
     return;
   }
 
-  // Convert legs to addLinearElement calls.
-  // The existing chain-bend-fitting logic in addLinearElement handles
-  // inserting elbows at each bend automatically when consecutive legs of
-  // the same type meet within the snap tolerance.
+  void placeRouteResult(result);
+}
+
+/**
+ * Turn a computed route into model elements and report it.
+ *
+ * This is the half that makes a route real: router.route() only computes legs.
+ * It lives here, exported, because the Systems ribbon's Auto-Route… command
+ * had its own copy of the routing call and stopped at the toast - it announced
+ * "Route complete" over a model it had not touched. Both commands now place
+ * their runs through this one function, so neither can report a run it did not
+ * create.
+ *
+ * addLinearElement uses plan coords (x, z) + elevation; vertical legs are not
+ * directly supported by the API, so they project onto the plan at the leg's
+ * own elevation. Its chain-bend-fitting logic inserts the elbows at each bend
+ * where consecutive legs of the same type meet within the snap tolerance.
+ */
+export async function placeRouteResult(result: RouteResult): Promise<void> {
   const elementTypeMap: Record<string, "duct" | "pipe" | "cable-tray" | "conduit"> = {
     duct: "duct", pipe: "pipe", "cable-tray": "cable-tray", conduit: "conduit",
   };
   const elementType = elementTypeMap[result.elementType];
-
-  (async () => {
+  if (!elementType) {
+    window.dispatchEvent(new CustomEvent("obs-toast", {
+      detail: { message: `This system (${result.system}) has no linear element type to place - nothing was created.`, kind: "warn" },
+    }));
+    return;
+  }
+  let placed = 0;
+  try {
     for (const leg of result.legs) {
-      // addLinearElement uses plan coords (x, z) + elevation; vertical legs
-      // are not directly supported by the existing API, so we project
-      // vertical legs onto the XY plan at the elevation of the leg start.
-      // A future v0.6 will add proper 3D routing support to addLinearElement.
       const x1 = leg.start.x;
       const z1 = leg.start.z;
       const x2 = leg.end.x;
@@ -299,21 +317,31 @@ async function openAutoRouteModal(): Promise<void> {
         leg.start.y,
         { thickness: result.size.thickness, height: result.size.height },
       );
+      placed++;
     }
-    window.dispatchEvent(new CustomEvent("obs-toast", {
-      detail: {
-        message: `Route complete: ${result.legs.length} leg(s), ${result.bendCount} bend(s), ` +
-                 `${result.totalLength.toFixed(2)} m, ${result.size.thickness}\u00D7${result.size.height} m`,
-        kind: "success",
-      },
-    }));
-    console.log("[mep:auto-route] result:", result);
-  })().catch((e) => {
+  } catch (e) {
     console.error("[mep:auto-route] failed", e);
     window.dispatchEvent(new CustomEvent("obs-toast", {
-      detail: { message: `Route placement failed: ${e.message || e}`, kind: "error" },
+      detail: { message: `Route placement failed after ${placed} of ${result.legs.length} leg(s): ${(e as Error).message || e}`, kind: "error" },
     }));
-  });
+    return;
+  }
+  if (placed === 0) {
+    // A route whose every leg is vertical in plan has nothing to place: say so
+    // instead of reporting a completed run.
+    window.dispatchEvent(new CustomEvent("obs-toast", {
+      detail: { message: `Route computed but not placed: its ${result.legs.length} leg(s) are all vertical, and the linear-element API places plan runs only.`, kind: "warn" },
+    }));
+    return;
+  }
+  window.dispatchEvent(new CustomEvent("obs-toast", {
+    detail: {
+      message: `Route complete: ${placed} leg(s), ${result.bendCount} bend(s), ` +
+               `${result.totalLength.toFixed(2)} m, ${result.size.thickness}\u00D7${result.size.height} m`,
+      kind: "success",
+    },
+  }));
+  console.log("[mep:auto-route] result:", result);
 }
 
 function placePart(part: FabPart): void {

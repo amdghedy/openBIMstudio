@@ -1620,8 +1620,14 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
           system: sys,
           flowRate: flow,
         });
-        if (result) toast(`Route complete: ${result.legs.length} legs, ${result.bendCount} bends`, "success");
-        else toast("No route found", "warn");
+        if (!result) { toast("No route found", "warn"); return; }
+        // Computing a route is not placing it. This button used to stop at the
+        // toast and announce a completed route over a model it had not touched,
+        // while the Fab Parts command with almost the same name created the
+        // run. Both go through the one placement path now, so the message is
+        // only ever sent after the legs are in the model.
+        const { placeRouteResult } = await import("../features/mep-fabrication");
+        await placeRouteResult(result);
       }, "MEP Auto-Route"), { title: "Auto-route MEP between two points with ASHRAE sizing" }),
       sep(),
       groupLabel("Plumbing"),
