@@ -147,5 +147,53 @@ t("a reversed run still shares the frame (direction does not split a corridor)",
   eq(c.packed.length, 4, "all four packed");
 });
 
+// A coordinated section must stay put. The boundary is derived from the runs, so
+// the solver always placed them one edge clearance above and to the right of it:
+// a second Pack + Apply on an already-coordinated section walked both runs 0.05 m
+// up and 0.05 m across, then 0.05 again, with nothing saying the section was
+// settled.
+const pair = (za, zb, elevation = 2.8) => ([
+  { id: "a", label: "a", type: "duct", system: "supply-air", width: 0.35, height: 0.35,
+    start: [0, za], end: [12, za], elevation },
+  { id: "b", label: "b", type: "duct", system: "return-air", width: 0.4, height: 0.4,
+    start: [0, zb], end: [12, zb], elevation },
+]);
+
+t("a section already at its clearance is reported settled, not packed again", () => {
+  // lateral 0.05 and 0.625: faces 0.225 and 0.425 -> exactly the 0.200 m clearance
+  const c = m.buildCsdCoordination(pair(0.05, 0.625), { clearance: 0.2, edgeClearance: 0.05 });
+  eq(c.result.candidates.length, 1, "one candidate");
+  eq(c.result.candidates[0].id, "current-arrangement", "the current arrangement is the answer");
+  ok(c.diagnostics.some((d) => /already coordinated/i.test(d)), "says it is settled");
+  const moves = m.movesForCandidate(c);
+  eq(moves.length, 2, "both runs are in the table");
+  for (const mv of moves) {
+    near(mv.dx, 0, 1e-9, "no lateral move for " + mv.id);
+    near(mv.dy, 0, 1e-9, "no elevation move for " + mv.id);
+  }
+});
+
+t("a section tighter than its clearance is still packed", () => {
+  const c = m.buildCsdCoordination(pair(0, 0.5), { clearance: 0.2, edgeClearance: 0.05 });
+  ok(!c.diagnostics.some((d) => /already coordinated/i.test(d)), "not settled");
+  const moves = m.movesForCandidate(c);
+  ok(moves.some((mv) => Math.abs(mv.dx) > 1e-6 || Math.abs(mv.dy) > 1e-6), "proposes a real move");
+});
+
+t("a settled section stays settled after its own moves are applied", () => {
+  const first = m.buildCsdCoordination(pair(0, 0.5), { clearance: 0.2, edgeClearance: 0.05 });
+  const applied = pair(0, 0.5).map((r) => {
+    const mv = m.movesForCandidate(first).find((x) => x.id === r.id);
+    const dz = mv ? mv.dz : 0, dy = mv ? mv.dy : 0;
+    return { ...r, start: [r.start[0], r.start[1] + dz], end: [r.end[0], r.end[1] + dz], elevation: r.elevation + dy };
+  });
+  const second = m.buildCsdCoordination(applied, { clearance: 0.2, edgeClearance: 0.05 });
+  ok(second.diagnostics.some((d) => /already coordinated/i.test(d)), "second pack is a no-op");
+  for (const mv of m.movesForCandidate(second)) {
+    near(mv.dx, 0, 1e-6, "no drift across for " + mv.id);
+    near(mv.dy, 0, 1e-6, "no drift up for " + mv.id);
+  }
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

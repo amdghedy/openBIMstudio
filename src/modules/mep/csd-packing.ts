@@ -86,12 +86,49 @@ function pairClearance(a: CsdServiceItem, b: CsdServiceItem): number {
   return Math.max(0, a.clearance ?? 0, b.clearance ?? 0,
     a.pairClearances?.[b.id] ?? 0, b.pairClearances?.[a.id] ?? 0);
 }
-function respectsPairClearance(a: CsdPlacement, ia: CsdServiceItem, b: CsdPlacement, ib: CsdServiceItem): boolean {
+function respectsPairClearance(a: CsdPlacement, ia: CsdServiceItem, b: CsdPlacement, ib: CsdServiceItem, tolerance = EPS): boolean {
   const gap = pairClearance(ia, ib);
-  return a.x + a.width + gap <= b.x + EPS ||
-    b.x + b.width + gap <= a.x + EPS ||
-    a.y + a.height + gap <= b.y + EPS ||
-    b.y + b.height + gap <= a.y + EPS;
+  return a.x + a.width + gap <= b.x + tolerance ||
+    b.x + b.width + gap <= a.x + tolerance ||
+    a.y + a.height + gap <= b.y + tolerance ||
+    b.y + b.height + gap <= a.y + tolerance;
+}
+
+/**
+ * True when these placements already satisfy every pair clearance and every
+ * supplied relationship.
+ *
+ * The section boundary is deliberately not checked. A boundary is derived from
+ * the runs themselves, so a compliant arrangement always sits on its own edge;
+ * requiring the edge clearance again would translate the whole group by that
+ * clearance on every pack, which is how repeated Pack + Apply used to walk a
+ * coordinated section upward 0.05 m at a time.
+ *
+ * The tolerance is looser than the solver's own EPS because the caller reads
+ * positions back off the model, where a clearance that landed at exactly the
+ * required gap arrives with rounding noise.
+ */
+export function arrangementSatisfies(
+  placements: CsdPlacement[],
+  items: CsdServiceItem[],
+  relationships: CsdRelationship[] = [],
+  tolerance = 1e-6,
+): boolean {
+  if (!Array.isArray(placements) || !placements.length) return false;
+  const byId = new Map(placements.map(p => [p.id, p]));
+  const itemById = new Map(items.map(i => [i.id, i]));
+  const ids = [...byId.keys()].sort();
+  for (let i = 0; i < ids.length; i++) {
+    const a = byId.get(ids[i])!, ia = itemById.get(ids[i]);
+    if (!ia) continue;
+    for (let j = i + 1; j < ids.length; j++) {
+      const b = byId.get(ids[j])!, ib = itemById.get(ids[j]);
+      if (!ib) continue;
+      if (!respectsPairClearance(a, ia, b, ib, tolerance)) return false;
+    }
+  }
+  for (const r of relationships) if (!relationshipSatisfied(r, byId)) return false;
+  return true;
 }
 function relationshipSatisfied(r: CsdRelationship, placed: Map<string, CsdPlacement>): boolean {
   const a = placed.get(r.fromId), b = placed.get(r.toId);

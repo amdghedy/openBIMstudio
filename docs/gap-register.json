@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2026-12-30T16:00:31.290Z",
-    "base": "8205f0f5",
+    "at": "2026-12-30T17:27:57.136Z",
+    "base": "34ea58b1",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -11,15 +11,15 @@
     "upgrade": "A row moves up only when the evidence it names exists. Code presence never raises a class."
   },
   "counts": {
-    "total": 102,
+    "total": 103,
     "by_maturity": {
-      "limited": 71,
+      "limited": 72,
       "verified": 15,
       "planned": 1,
       "experimental": 15
     },
     "from_registry": 66,
-    "from_stage_a_audit": 37
+    "from_stage_a_audit": 38
   },
   "features": [
     {
@@ -142,6 +142,36 @@
         "mep-csd-coordination"
       ],
       "acceptance_test": "A served pack and apply of two parallel runs: each run's start and end lateral offsets are equal to the previewed lateral move, the elevation delta equals the previewed delta, and a run that was straight stays straight."
+    },
+    {
+      "origin": "docs/gap-register-additions.json",
+      "stage": "F",
+      "priority": 1,
+      "source_files": [
+        "src/modules/mep/csd-coordination.ts",
+        "src/modules/mep/csd-packing.ts",
+        "src/features/mep-csd-panel.ts"
+      ],
+      "evidence": [
+        "Served build index-CM956NJI.js, 30 Dec, probe .pack2.mjs: two auto-routed ducts (supply-air 0.35 x 0.35, return-air 0.40 x 0.40) with an approved 0.200 m pair clearance. Pack 1 proposed Duct 001 0.00 -> 0.05 across and Duct 002 0.50 -> 0.63 across, both 2.75 -> 2.80 up; Apply put them at 0.05 / 2.80 and 0.625 / 2.80. Pack 2 then proposed 0.05 -> 0.10 and 0.63 -> 0.68, both 2.80 -> 2.85; Apply moved them again. Pack 3 proposed 0.10 -> 0.15 and 0.68 -> 0.72, both 2.85 -> 2.90. Every round was the same 0.05 m up and 0.05 m across.",
+        "Unit: tests/mep-csd-coordination.test.cjs - a section already at its clearance returns the current arrangement with an \"already coordinated\" diagnostic and zero moves; a section tighter than its clearance still packs; a settled section stays settled after its own moves are applied. 12 cases pass, and the packing, run-system and translation suites still pass."
+      ],
+      "limitations": [
+        "The settled test is a rigid-translation test: it keeps the current positions only when every run's own move is the same shift. A section that genuinely needs a different arrangement still moves.",
+        "The served proof of the fix is owed; this row stays limited until it runs on the build that carries it."
+      ],
+      "id": "mep-csd-pack-walks-a-settled-section",
+      "area": "MEP",
+      "maturity": "limited",
+      "capability": "Packing a section that is already coordinated is a no-op: a second Pack and Apply leaves runs that already meet their clearances where they are.",
+      "exists": "src/modules/mep/csd-coordination.ts builds the section frame and solves it with the bounded packer in csd-packing.ts; the CSD panel previews the moves table and applies it as one undoable transaction.",
+      "missing": "The solver always placed the arrangement one edge clearance above and to the right of a boundary derived from the runs themselves, so a section that was already coordinated was translated by that clearance on every pack: on the served build the first Pack + Apply put the two runs at 2.80 m and the next pack proposed another 0.05 m up and 0.05 m across, then the next another 0.05 m, with nothing on screen saying the section was settled.",
+      "risk": "High. An engineer who packs twice quietly walks a coordinated section up the building, and the preview looks like a legitimate refinement each time. Nothing marks the arrangement as done, so the only signal is the run's elevation drifting.",
+      "required_change": "Keep the current positions when the solver's answer is only a translation of them, and say the section is already coordinated.",
+      "depends_on": [
+        "mep-csd-coordination"
+      ],
+      "acceptance_test": "On the served build, Pack and Apply twice on the same two runs: the second pack proposes no move and says the section is already coordinated, and the run elevations do not change."
     },
     {
       "origin": "docs/gap-register-additions.json",
