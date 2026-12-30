@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2026-12-30T19:30:25.128Z",
-    "base": "19b0e487",
+    "at": "2026-12-30T20:23:08.267Z",
+    "base": "6fb259e4",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -13,8 +13,8 @@
   "counts": {
     "total": 103,
     "by_maturity": {
-      "limited": 70,
-      "verified": 17,
+      "limited": 68,
+      "verified": 19,
       "planned": 1,
       "experimental": 15
     },
@@ -154,20 +154,20 @@
       ],
       "evidence": [
         "Served build index-CM956NJI.js, 30 Dec, probe .pack2.mjs: two auto-routed ducts (supply-air 0.35 x 0.35, return-air 0.40 x 0.40) with an approved 0.200 m pair clearance. Pack 1 proposed Duct 001 0.00 -> 0.05 across and Duct 002 0.50 -> 0.63 across, both 2.75 -> 2.80 up; Apply put them at 0.05 / 2.80 and 0.625 / 2.80. Pack 2 then proposed 0.05 -> 0.10 and 0.63 -> 0.68, both 2.80 -> 2.85; Apply moved them again. Pack 3 proposed 0.10 -> 0.15 and 0.68 -> 0.72, both 2.85 -> 2.90. Every round was the same 0.05 m up and 0.05 m across.",
-        "Unit: tests/mep-csd-coordination.test.cjs - a section already at its clearance returns the current arrangement with an \"already coordinated\" diagnostic and zero moves; a section tighter than its clearance still packs; a settled section stays settled after its own moves are applied. 12 cases pass, and the packing, run-system and translation suites still pass."
+        "Unit: tests/mep-csd-coordination.test.cjs - a section already at its clearance returns the current arrangement with an \"already coordinated\" diagnostic and zero moves; a section tighter than its clearance still packs; a settled section stays settled after its own moves are applied. 12 cases pass, and the packing, run-system and translation suites still pass.",
+        "PROVEN SERVED, build index-S5uap28h.js, 30 Dec, probe .pack2.mjs: after Pack 1 moved the two runs to 0.05 / 2.80 and 0.625 / 2.80, the second Pack printed \"Section already coordinated: the solver would only translate it, so the current positions are kept and there is nothing to move.\", the moves table read 0.00 across and 0.00 up for both runs, and Apply was replaced by a disabled \"Already coordinated\" button. A third Pack did the same and the store stayed at 0.05 / 2.80 and 0.625 / 2.80. Frame /downloads/pack-pk2-2-after-apply2.png."
       ],
       "limitations": [
-        "The settled test is a rigid-translation test: it keeps the current positions only when every run's own move is the same shift. A section that genuinely needs a different arrangement still moves.",
-        "The served proof of the fix is owed; this row stays limited until it runs on the build that carries it."
+        "The settled test is a rigid-translation test: it keeps the current positions only when every run's own move is the same shift. A section that genuinely needs a different arrangement still moves."
       ],
       "id": "mep-csd-pack-walks-a-settled-section",
       "area": "MEP",
-      "maturity": "limited",
+      "maturity": "verified",
       "capability": "Packing a section that is already coordinated is a no-op: a second Pack and Apply leaves runs that already meet their clearances where they are.",
       "exists": "src/modules/mep/csd-coordination.ts builds the section frame and solves it with the bounded packer in csd-packing.ts; the CSD panel previews the moves table and applies it as one undoable transaction.",
-      "missing": "The solver always placed the arrangement one edge clearance above and to the right of a boundary derived from the runs themselves, so a section that was already coordinated was translated by that clearance on every pack: on the served build the first Pack + Apply put the two runs at 2.80 m and the next pack proposed another 0.05 m up and 0.05 m across, then the next another 0.05 m, with nothing on screen saying the section was settled.",
+      "missing": "Nothing outstanding for the acceptance test: a second Pack on a coordinated section proposes no move and says the section is already coordinated.",
       "risk": "High. An engineer who packs twice quietly walks a coordinated section up the building, and the preview looks like a legitimate refinement each time. Nothing marks the arrangement as done, so the only signal is the run's elevation drifting.",
-      "required_change": "Keep the current positions when the solver's answer is only a translation of them, and say the section is already coordinated.",
+      "required_change": "Keep the settled test in step with the packer's objective: if the solver ever starts proposing non-translation changes to a compliant section, the test has to notice.",
       "depends_on": [
         "mep-csd-coordination"
       ],
@@ -215,21 +215,21 @@
       ],
       "evidence": [
         "Served build index-CM956NJI.js, 30 Dec: two runs placed through the ribbon Auto-Route… carried properties.system \"supply-air\" and \"return-air\" with properties.systemType null, and the Properties row showed its empty option. With an approved supply-air <-> return-air 0.200 m rule the CSD panel reported \"1 approved rule(s) applied from Project CSD rules rev 01 · strictest pair clearance 0.20 m\", so the rules did match the runs the panel could not label. Frames /downloads/sys-s1-1-properties-system.png and /downloads/sys-s1-2-csd-with-ribbon-runs.png, probe .sys1.mjs.",
-        "Unit: tests/property-schema.test.cjs asserts the duct and fitting rows key on properties.system, carry the codes as option values with labels for display, and have no default (so an unrecorded system shows nothing). 34 cases pass."
+        "Unit: tests/property-schema.test.cjs asserts the duct and fitting rows key on properties.system, carry the codes as option values with labels for display, and have no default (so an unrecorded system shows nothing). 34 cases pass.",
+        "PROVEN SERVED, build index-Dq6yNTtX.js, 30 Dec, probe .sys2.mjs: a duct placed through Systems ▸ Auto-Route… (supply-air) shows System Type \"Supply Air\" in Properties (select value supply-air); a duct with no recorded system shows the empty option \"—\" (value \"\"); and with an approved supply-air <-> return-air 0.200 m rule reporting \"1 approved rule(s) applied ... 0.20 m\", changing the return-air run to supply-air in the Properties row wrote properties.system \"supply-air\" on both routed runs and the CSD panel's line became \"1 of 3 run(s) carry no system (Duct 003) ...\". Frames /downloads/sys2-st1-3-csd-before-edit.png and sys2-st1-5-csd-after-edit.png."
       ],
       "limitations": [
-        "The served proof of the fix is owed; this row stays limited until it runs on the build that carries it.",
         "Pipes and conduits have no System Type row, so their system is recorded but not shown or editable.",
-        "A schedule column edited as systemType writes the older field; the generator now reads properties.system first, so such an edit does not reach the CSD rules."
+        "A schedule column edited as systemType writes the older field; the generator reads properties.system first, so such an edit does not reach the CSD rules."
       ],
       "id": "mep-properties-system-type-blank",
       "area": "MEP",
-      "maturity": "limited",
+      "maturity": "verified",
       "capability": "The Properties panel says which system a run belongs to, and changing it there changes the system the CSD clearance rules use.",
       "exists": "src/features/property-schema.ts carries a System Type select for ducts and fittings with the system codes as option values and the display names as labels; the router records properties.system on the run it places (placeRouteResult) and the CSD rules match on that field.",
-      "missing": "The row keyed on properties.systemType, which nothing wrote, so the panel showed the empty option on a run whose system was recorded. Fixed here by keying the row on properties.system; the served proof of the fix is still owed. Pipes and conduits have no System Type row at all.",
+      "missing": "Nothing outstanding for the acceptance test: a routed run shows its system, a run with no recorded system shows nothing, and an edit in the row changes the system the CSD rules see. Pipes and conduits still have no System Type row of their own.",
       "risk": "Medium. The panel is how an engineer checks that a clearance rule will reach a run. A blank field reads as 'this run belongs to no system', so an approved rule looks unapplied and the engineer re-does work that was already correct - or stops trusting the rule.",
-      "required_change": "Key the System Type row on the field the router writes and the CSD rules read, with the code as the value and the label only for display, and keep the schedules reading that field. Prove on the served build that a routed duct shows its system and that editing the row changes the system the CSD panel reports.",
+      "required_change": "Give pipes and conduits the same System Type row, and keep the row keyed on properties.system if the palette's schema changes.",
       "depends_on": [
         "mep-csd-coordination",
         "mep-routing-and-sizing"
