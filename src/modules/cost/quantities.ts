@@ -11,7 +11,7 @@
  */
 import * as THREE from "three";
 import { ctx } from "../../core/context";
-import { measureWallRun, type WallRunOpening } from "./wall-quantity";
+import { wallRunFromElement } from "./wall-quantity";
 import { getElements, getLevels } from "../../features/authoring";
 import { getElementTriangles, type Tri } from "../clash/geometry";
 import { flattenElementProperties, flattenPsets } from "./qto-rules";
@@ -217,26 +217,8 @@ function authoredRows(): TakeoffRow[] {
       // (centreline less any embedment into a peer) and the wall's quantities
       // from the one wallQuantity rule, openings deducted by their union. A
       // strip books its full run - embedment is the wall join's business.
-      const peers = el.type === "wall"
-        ? getElements()
-          .filter((w) => w.id !== el.id && w.type === "wall" && w.params.start && w.params.end)
-          .map((w) => ({
-            a: [Number(w.params.start![0]), Number(w.params.start![1])] as [number, number],
-            b: [Number(w.params.end![0]), Number(w.params.end![1])] as [number, number],
-            thickness: Number(w.params.thickness ?? 0.2),
-          }))
-        : [];
-      const run = measureWallRun({
-        start: [Number(p.start[0]), Number(p.start[1])],
-        end: [Number(p.end[0]), Number(p.end[1])],
-        thickness: T,
-        height: H,
-        elevation: Number(p.elevation ?? 0),
-        arcHeight: Number((p as { arcHeight?: number }).arcHeight ?? 0),
-        peers,
-        hosted: getElements() as unknown as WallRunOpening[],
-        id: el.id,
-      });
+      const run = wallRunFromElement(el as never, getElements() as never, { ignorePeers: el.type !== "wall", defaultHeight: 3 });
+      if (!run) continue;
       const q = run.quantity;
       length = q.length;
       area = q.faceArea;

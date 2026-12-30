@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2026-12-30T20:23:08.267Z",
-    "base": "6fb259e4",
+    "at": "2026-12-30T21:28:42.078Z",
+    "base": "5c8e1571",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -247,19 +247,21 @@
         "src/modules/geometry/linear-join.ts"
       ],
       "evidence": [
-        "PR #1114 (squash 10edd122): the branch trim had to be applied in schedule-generator.ts and again in cost/quantities.ts before the served quantity takeoff moved. Served before: 15.000 / 90.000 / 12.600. Served after: 14.850 / 89.100 / 12.510 (index-D44qLjMq.js, 29 Dec 14:00)."
+        "PR #1114 (squash 10edd122): the branch trim had to be applied in schedule-generator.ts and again in cost/quantities.ts before the served quantity takeoff moved. Served before: 15.000 / 90.000 / 12.600. Served after: 14.850 / 89.100 / 12.510 (index-D44qLjMq.js, 29 Dec 14:00).",
+        "tests/wall-takeoff-shared.test.cjs (4 cases, registered test:wall-takeoff-shared): a T-junction branch is booked at 5.9 m (its 6 m run less the 0.1 m it sits inside the host), equal to a hand-built measureWallRun input down to face area and volume; a strip books its full run with ignorePeers; an element without a run measures nothing; and a source guard fails if either reader calls measureWallRun directly or builds its own peer list again."
       ],
       "limitations": [
-        "The two paths agree today only because the same endEmbedment call was added to both. Nothing in the build fails if a future change touches one and not the other."
+        "Found while sharing the assembly and fixed on the project owner's decision: a wall with no height parameter booked 0 m2 in the schedule and 36 m2 in the cost takeoff. Both readers now use the authoring default of 3 m, so a heightless wall reads the same number in both panels.",
+        "The two readers share the measurement and now the assembly, but the served equality of the two panels is still owed: a divergence in how each path selects elements (levels, filters, IFC elements) would not be caught by the shared function."
       ],
       "id": "quantification-single-takeoff-path",
       "area": "Quantification",
       "maturity": "limited",
       "capability": "One number for a wall's quantity, wherever it is read: the schedule, the cost panel and the BOQ export must all book the same length, area and volume for the same model.",
-      "exists": "Two independent takeoff paths. The schedule generator measures its own wall runs in src/modules/schedules/schedule-generator.ts, and the default quantity takeoff measures again in src/modules/cost/quantities.ts (wallQuantity).",
-      "missing": "No shared quantity service. A change to how a wall is measured has to be made twice, and until it is, the two panels disagree - a QS reads one number in the schedule and another in the cost panel.",
+      "exists": "The measurement is one function: src/modules/cost/wall-quantity.ts measures a wall run once (bookedWallLength for the embedment trim, wallQuantity for length/area/volume with hosted openings deducted), and both readers call it. Since this change the input assembly is shared too: wallRunInputFromElement / wallRunFromElement build the peer list, the start/end/thickness/height reads and the hosted list in one place, and the schedule generator and the default quantity takeoff pass their elements through it instead of assembling measureWallRun inputs by hand. A wall with no height parameter books the authoring default of 3 m in both readers; the schedule used to default it to 0, so the same wall read 0 m2 there and 36 m2 in the cost panel.",
+      "missing": "The served equality check: nothing yet reads the schedule's grand total and the cost panel's total for the same model on the deployed build and shows them equal.",
       "risk": "High. Quantities are the product's commercial output. A divergence is silent, it survives review because each panel looks self-consistent, and it lands in a BOQ.",
-      "required_change": "Extract the wall run measurement (length, embedment trim, openings, face area, volume) into one module both paths call, then add a test that reads both outputs for the same model and asserts they are equal.",
+      "required_change": "Run the same T-junction model through the Wall Schedule and the cost takeoff on the served build and show the two totals are the same number.",
       "depends_on": [
         "quantity-takeoff-and-entity-export"
       ],

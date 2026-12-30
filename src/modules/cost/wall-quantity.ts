@@ -166,6 +166,71 @@ export function bookedWallLength(
   return Math.max(0, raw - emb.start - emb.end);
 }
 
+/** The minimum a caller has to know about an element to book a wall run. */
+export interface WallRunElement {
+  id: string;
+  type?: string;
+  params: {
+    start?: readonly number[] | null;
+    end?: readonly number[] | null;
+    thickness?: number;
+    height?: number;
+    elevation?: number;
+    arcHeight?: number;
+  };
+}
+
+/**
+ * A wall element's run input, assembled once for every reader.
+ *
+ * The schedule generator and the default quantity takeoff each used to build
+ * this by hand - the same peer filter, the same start/end/thickness/height
+ * reads, the same hosted list - so a change to how a run is described had to be
+ * made in both places. The embedment trim (#1114) had to be added twice for
+ * exactly that reason. Now there is one assembly, and the two readers cannot
+ * drift apart without touching this function.
+ */
+export function wallRunInputFromElement(
+  el: WallRunElement,
+  elements: readonly WallRunElement[],
+  options: { ignorePeers?: boolean; defaultHeight?: number } = {},
+): WallRunInput | null {
+  const start = el.params?.start;
+  const end = el.params?.end;
+  if (!start || !end || start.length < 2 || end.length < 2) return null;
+  const peers: WallRunPeer[] = options.ignorePeers ? [] : elements
+    .filter((w) => w.id !== el.id && (w.type === undefined || w.type === "wall") && w.params?.start && w.params?.end)
+    .map((w) => ({
+      a: [Number(w.params.start![0]), Number(w.params.start![1])] as [number, number],
+      b: [Number(w.params.end![0]), Number(w.params.end![1])] as [number, number],
+      thickness: Number(w.params.thickness ?? 0.2),
+    }));
+  return {
+    start: [Number(start[0]), Number(start[1])],
+    end: [Number(end[0]), Number(end[1])],
+    thickness: Number(el.params.thickness ?? 0.2),
+    // The two readers used to disagree here: the cost takeoff defaulted a wall
+    // with no height to 3 m, the schedule to 0. The default is now explicit so
+    // neither reader inherits the other's answer silently.
+    height: Number(el.params.height ?? options.defaultHeight ?? 0),
+    elevation: Number(el.params.elevation ?? 0),
+    arcHeight: Number(el.params.arcHeight ?? 0),
+    peers,
+    hosted: elements as unknown as WallRunOpening[],
+    id: el.id,
+  };
+}
+
+/** A wall element's booked run, assembled by the one shared assembly above. */
+export function wallRunFromElement(
+  el: WallRunElement,
+  elements: readonly WallRunElement[],
+  options: { ignorePeers?: boolean; defaultHeight?: number } = {},
+): WallRun | null {
+  const input = wallRunInputFromElement(el, elements, options);
+  return input ? measureWallRun(input) : null;
+}
+
 /** A wall's booked length and quantities, from one measurement both readers share. */
 export function measureWallRun(input: WallRunInput): WallRun {
   const length = bookedWallLength(input.start, input.end, input.thickness, input.peers);

@@ -57,7 +57,13 @@ t("takeoff deducts hosted openings from wall quantities", () => {
   // The subtraction itself lives in wallQuantity: the reader hands it the hosted
   // openings and books what it returns, so the deduction cannot drift away from the
   // length it is measured against (a curved wall is an arc, not its chord).
-  assert.ok(/measureWallRun\(/.test(qty), "wall rows must book through measureWallRun");
+  // The reader no longer assembles the run itself: wallRunFromElement builds it and
+  // measureWallRun measures it, once, for both panels. The rule is unchanged - the
+  // takeoff still books what that one measurement returns.
+  assert.ok(/wallRunFromElement\(/.test(qty), "wall rows must book through the shared wall-run assembly");
+  assert.ok(!/measureWallRun\(/.test(qty), "the takeoff must not measure the wall a second way");
+  assert.ok(/return input \? measureWallRun\(input\) : null;/.test(wallQty),
+    "the assembly must measure through measureWallRun, not rebuild it");
   assert.ok(/openings: hostedOpeningRects\(/.test(wallQty), "the run must deduct through the shared helper");
   assert.ok(/volume: netFace \* T/.test(wallQty), "wall volume must subtract punched openings");
 });
