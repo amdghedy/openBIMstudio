@@ -316,6 +316,11 @@ export async function placeRouteResult(result: RouteResult): Promise<void> {
         x1, z1, x2, z2,
         leg.start.y,
         { thickness: result.size.thickness, height: result.size.height },
+        // The run has to remember which system it belongs to: CSD rules,
+        // colouring and the network diagnostics all key off properties.system.
+        // Without it the run is anonymous, and a clearance rule that names
+        // systems silently matches nothing.
+        { system: result.system },
       );
       placed++;
     }

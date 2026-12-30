@@ -179,11 +179,18 @@ export function compileCsdRulesForRuns(runs: CsdRunInput[]): CsdRuleUse {
   const handle = (ctx.features as any).kbCsdRulesPanel;
   const profile: KbCsdRuleProfile | null = typeof handle?.getProfile === "function" ? handle.getProfile() : null;
   if (!profile || !Array.isArray(profile.rules) || !profile.rules.length) return empty;
+  // A run's system, not its element type. The old fallback (`run.system ||
+  // run.type`) put "duct" where a rule names "supply-air", so every
+  // system-scoped rule matched nothing and the panel quietly packed at the
+  // typed default - an approved clearance that never applied. An anonymous run
+  // now stays anonymous and says so, instead of borrowing a type name that no
+  // rule will ever use.
+  const systemless = runs.filter((run) => !String(run.system ?? "").trim());
   const compiled = compileKbCsdRules({
     profile,
     context: { discipline: "MEP", effectiveDate: new Date().toISOString().slice(0, 10) },
     boundary: { width: 100, height: 100 },
-    items: runs.map((run) => ({ id: run.id, system: run.system || run.type, width: run.width, height: run.height })),
+    items: runs.map((run) => ({ id: run.id, system: String(run.system ?? "").trim(), width: run.width, height: run.height })),
   });
   let pairClearance = 0;
   let edgeClearance = 0;
@@ -191,13 +198,25 @@ export function compileCsdRulesForRuns(runs: CsdRunInput[]): CsdRuleUse {
     edgeClearance = Math.max(edgeClearance, item.edgeClearance ?? 0);
     for (const value of Object.values(item.pairClearances ?? {})) pairClearance = Math.max(pairClearance, value);
   }
+  const diagnostics = compiled.diagnostics.filter((d) => d.severity !== "info").map((d) => d.message);
+  if (systemless.length) {
+    // Say it: a rule profile with system-scoped rules cannot reach a run that
+    // never recorded its system, and the packer then uses the typed values.
+    diagnostics.push(
+      `${systemless.length} of ${runs.length} run(s) carry no system (${systemless
+        .slice(0, 3)
+        .map((run) => run.label)
+        .join(", ")}${systemless.length > 3 ? ", …" : ""}), so rules that name systems cannot match them. ` +
+        "Route runs through Systems ▸ Fab Parts ▸ MEP Auto-Route, which records the system, or set the clearance here.",
+    );
+  }
   return {
     appliedRuleIds: compiled.appliedRuleIds,
     blockedIds: compiled.blockedItemIds,
     pairClearance,
     edgeClearance,
     profileLabel: compiled.appliedRuleIds.length || compiled.blockedItemIds.length ? `${profile.name} rev ${profile.revision}` : "",
-    diagnostics: compiled.diagnostics.filter((d) => d.severity !== "info").map((d) => d.message),
+    diagnostics,
   };
 }
 
