@@ -1,5 +1,5 @@
 {
-  "note": "Stage A audit additions, 2026-12-26, extended 2026-12-29 by the deep-scan pass (register coverage by capability area, the two takeoff paths, performance and documentation as registered capabilities, and the external-reference requirement for interop). Rows here are grounded in source evidence and in proofs run against the deployed application; they are merged into docs/gap-register.json by scripts/gap-register.mjs and are not a substitute for the product registry in src/features/feature-maturity.ts. 30 Dec: the documentation-set proof landed (plan, section and schedule on one A3 sheet at the title block's stated scale, surviving save and reopen), and the same export exposed a title-block overprint in the SVG composer, now fixed and registered.",
+  "note": "Stage A audit additions, 2026-12-26, extended 2026-12-29 by the deep-scan pass (register coverage by capability area, the two takeoff paths, performance and documentation as registered capabilities, and the external-reference requirement for interop). Rows here are grounded in source evidence and in proofs run against the deployed application; they are merged into docs/gap-register.json by scripts/gap-register.mjs and are not a substitute for the product registry in src/features/feature-maturity.ts. 30 Dec: the documentation-set proof landed (plan, section and schedule on one A3 sheet at the title block's stated scale, surviving save and reopen), and the same export exposed a title-block overprint in the SVG composer, now fixed and registered. 30 Dec: MEP served route proof landed (one supply-air run placed and read back from the store, sized by the velocity rule), with the ribbon Auto-Route silent no-op registered and fixed.",
   "features": [
     {
       "id": "cad-object-naming-and-reporting",
@@ -585,7 +585,7 @@
       "maturity": "limited",
       "capability": "Route a duct or pipe run between two picked points with its fittings, then size it against a velocity and friction basis, in the model the user is editing.",
       "exists": "src/modules/mep/router.ts (route/routeSimple), sizing.ts (sizeForSystem, validateSize, defaultVelocityFor, maxVelocityFor) and elbow-geometry/elbow-connect for the turn, wired to the palette command MEP Auto-Route.",
-      "missing": "Evidence is unit-level: the route and the size are asserted against fixtures in tests/mep-router.test.cjs and tests/mep-sizing-methods.test.cjs, but no run has driven the palette command end to end on the served build and read the placed run back from the model.",
+      "missing": "Evidence was unit-level only. The served run is now proven end to end (see evidence), but no run has been checked against an external engineering standard, and the router still snaps elevations to its 0.25 m voxel grid.",
       "risk": "Medium. A run that routes but places fittings the model cannot host, or sizes to a basis the engineer does not recognise, is found on the first coordination review.",
       "required_change": "Drive MEP Auto-Route from the palette on a served build, place a run, read the size and the fittings back from the element store, and record the frame as the row's evidence.",
       "depends_on": [
@@ -599,10 +599,13 @@
       ],
       "acceptance_test": "Two picked points produce a placed run whose segments, fittings and size are readable from the element store, and whose size matches sizeForSystem for the chosen system.",
       "evidence": [
-        "tests/mep-router.test.cjs, tests/mep-sizing-methods.test.cjs, tests/mep-fitting-arms.test.cjs pass in the CI battery."
+        "tests/mep-router.test.cjs, tests/mep-sizing-methods.test.cjs, tests/mep-fitting-arms.test.cjs pass in the CI battery.",
+        "Served build index-BQGHnQgt.js, 30 Dec: Systems > Fab Parts > MEP Auto-Route, Supply Air Duct, 0.5 m3/s at 2.7 m from (0,0) to (12,0) reported \"Route complete: 1 leg(s), 0 bend(s), 12.00 m, 0.35x0.35 m\" and the element store held exactly that: one duct, height 0.35, thickness 0.35, start [0,0], end [12,0], length 12.00 m. The size meets the velocity rule: 0.5/4.5 = 0.1111 m2 required, 0.35 x 0.35 = 0.1225 m2 gives 4.08 m/s, and both dimensions are standard duct sizes."
       ],
       "limitations": [
-        "Unit-tested only: no served proof of the palette path, and no check against an external engineering standard."
+        "Unit-tested only: no served proof of the palette path, and no check against an external engineering standard.",
+        "The router snaps to its 0.25 m voxel grid: a run asked for at 2.7 m lands at 2.75 m (the leg start y is voxelised), which matters once runs are coordinated against each other.",
+        "One straight run was proven; bends, transitions and obstacle avoidance were not part of the served check."
       ]
     },
     {
@@ -885,6 +888,34 @@
       ],
       "limitations": [
         "Fixed in the composer and pinned by a source test; the visual check after the fix is the sheet export on the deployed bundle."
+      ]
+    },
+    {
+      "id": "mep-auto-route-ribbon-places-nothing",
+      "area": "MEP",
+      "stage": "F",
+      "priority": 1,
+      "maturity": "verified",
+      "capability": "A command that reports a completed MEP route has placed that run in the model; the Systems ribbon's Auto-Route and the Fab Parts panel's MEP Auto-Route behave the same way.",
+      "exists": "mep.route() computes legs, bends, size and pressure drop; the Fab Parts panel places the legs with addLinearElement and reports length and size.",
+      "missing": "The Systems ribbon's own Auto-Route… button (ribbon.ts) called mep.route() and stopped at the toast: on the served build it printed \"Route complete: 1 legs, 0 bends\" while the element count did not change and the store held no duct. Two commands with almost the same name, one of them silent, against the codebase's own rule that no command may claim success and do nothing.",
+      "risk": "High. A run that was never placed is discovered at coordination time, after the schedule and the quantities have been taken off a model that does not contain it.",
+      "required_change": "Move the placement loop into one exported function (placeRouteResult) and have both commands call it; report nothing but what landed, and say so when a route has no placeable leg.",
+      "depends_on": [
+        "mep-routing-and-sizing"
+      ],
+      "source_files": [
+        "src/shell/ribbon.ts",
+        "src/features/mep-fabrication.ts",
+        "src/modules/mep/router.ts",
+        "tests/mep-auto-route-placement.test.cjs"
+      ],
+      "acceptance_test": "tests/mep-auto-route-placement.test.cjs pins that the placement loop lives in placeRouteResult, that the ribbon command calls it, that the ribbon no longer prints the completion message itself, and that an all-vertical route reports \"Route computed but not placed\"; it fails when the ribbon is reverted to report-only.",
+      "evidence": [
+        "Served build index-BQGHnQgt.js, 30 Dec: the ribbon Auto-Route with 0.5 m3/s from (0,0) to (12,0) toasted \"Route complete: 1 legs, 0 bends\" (caught on the app's own obs-toast event) and left the store at one wall, no duct; the Fab Parts command on the same build created the duct (mep-m6-1-routed.png)."
+      ],
+      "limitations": [
+        "Fixed and pinned by a source test; the served re-check of the ribbon path is owed after the deploy."
       ]
     }
   ]
