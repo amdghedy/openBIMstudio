@@ -20,6 +20,7 @@ import { ctx } from "../core/context";
 import { history } from "./history";
 import { registerCommand } from "./command-palette";
 import { getElements, getSelectedIds, transformElements } from "./authoring";
+import { csdTranslationPlan } from "../modules/mep/csd-translate";
 import { notify } from "../core/notify";
 import {
   compileKbCsdRules,
@@ -137,19 +138,33 @@ function movesTable(moves: CsdRunMove[]): string {
       </tr>`).join("") + `</tbody></table>`;
 }
 
-/** Move the runs to the chosen arrangement — one undoable step. */
+/**
+ * Move the runs to the chosen arrangement — one undoable step.
+ *
+ * Plain translations, one per run and one per fitting that rides on a moved
+ * run, with no `follow` pass: the follow machinery re-aims elbows and carries
+ * neighbouring ends, and on runs joined by fittings that moved the runs again
+ * after the translation (a previewed 0.05 m rise landed as 0.10 m, and a
+ * straight run came out skewed). csdTranslationPlan decides the whole set up
+ * front, so what lands is what the table said.
+ */
 export async function applyCsdMoves(moves: CsdRunMove[]): Promise<number> {
   const real = moves.filter((mv) => Math.abs(mv.dx) > 0.001 || Math.abs(mv.dz) > 0.001 || Math.abs(mv.dy) > 0.001);
   if (!real.length) return 0;
+  const plan = csdTranslationPlan(
+    real.map((mv) => ({ id: mv.id, dx: mv.dx, dz: mv.dz, dy: mv.dy })),
+    getElements().map((el) => ({ id: el.id, type: String(el.type), params: el.params as any })),
+  );
   await history.transaction("Coordinate services (CSD)", () => {
-    for (const mv of real) {
+    for (const mv of plan) {
       transformElements([mv.id], (el) => {
         const p = el.params as any;
         if (Array.isArray(p.start)) p.start = [p.start[0] + mv.dx, p.start[1] + mv.dz];
         if (Array.isArray(p.end)) p.end = [p.end[0] + mv.dx, p.end[1] + mv.dz];
-        p.elevation = num(p.elevation) + mv.dy;
+        if (Array.isArray(p.point)) p.point = [p.point[0] + mv.dx, p.point[1] + mv.dz];
+        if (p.elevation != null) p.elevation = num(p.elevation) + mv.dy;
         if (p.endElevation != null) p.endElevation = num(p.endElevation) + mv.dy;
-      }, { dx: mv.dx, dz: mv.dz, dy: mv.dy });
+      });
     }
   });
   return real.length;
