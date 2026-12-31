@@ -14,6 +14,7 @@ import * as THREE from "three";
 import { confirmDialog } from "../features/form-modal";
 import { ctx } from "../core/context";
 import { getVisualPreset } from "../features/view-graphics";
+import { ROUTABLE_SYSTEMS } from "../modules/mep/types";
 import { getPluginRegistry } from "../plugins/loader";
 import { onNotify, __dispatchToSubscribers, uiAlert } from "../core/notify";
 import { pickFiles, loadIfcFiles, loadFragFiles } from "../features/importer";
@@ -1588,12 +1589,9 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
           subtitle: "Auto-route MEP between two points with ASHRAE sizing",
           fields: [
             { kind: "select", key: "system", label: "System", default: "supply-air",
-              options: [
-                ["supply-air", "1. Supply Air"], ["return-air", "2. Return Air"],
-                ["chilled-water", "3. Chilled Water"], ["hot-water", "4. Hot Water"],
-                ["domestic-cold", "5. Domestic Cold"], ["gas", "6. Gas"],
-                ["cable-tray", "7. Cable Tray"], ["conduit", "8. Conduit"],
-              ],
+              // Built from the router's own list, so the picker cannot fall behind
+              // the systems elementTypeFor() can actually place.
+              options: ROUTABLE_SYSTEMS.map((sys, i) => [sys.id, `${i + 1}. ${sys.label}`]),
             },
             { kind: "number", key: "flow", label: "Flow rate", default: 0.5, unit: "m³/s (air) / L/s (water)", step: 0.1, min: 0.01,
               hint: "Air: m³/s · Water: L/s",

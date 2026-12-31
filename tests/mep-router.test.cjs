@@ -73,6 +73,7 @@ try {
 
   const mepRouter = require(path.join(tmpOut, "modules/mep/router.js"));
   const mepSizing = require(path.join(tmpOut, "modules/mep/sizing.js"));
+  const mepTypes = require(path.join(tmpOut, "modules/mep/types.js"));
 
   console.log("\n=== MEP Auto-Routing tests ===\n");
 
@@ -159,6 +160,31 @@ try {
     assert(r !== null, "expected route");
     assert(r.bendCount >= 1, "expected at least 1 bend to go around obstacle");
     assert(r.totalLength > 5.0, "expected path longer than straight line");
+  });
+
+  t("the picker offers every system the router can place", () => {
+    // The Auto-Route picker was a hand-written list of 8 systems while
+    // elementTypeFor() could place 16, so exhaust air, outside air, domestic hot
+    // water, sanitary, condensate, sprinkler and both medical gases could not be
+    // routed from the ribbon - the form sent an empty system and placement
+    // answered "This system () has no linear element type to place".
+    const { ROUTABLE_SYSTEMS, elementTypeFor } = mepTypes;
+    const ids = ROUTABLE_SYSTEMS.map((s) => s.id);
+    assert(new Set(ids).size === ids.length, "a system must not be listed twice");
+    for (const sys of ids) assert(elementTypeFor(sys), `${sys} must have a linear element type`);
+    const placcable = ["supply-air", "return-air", "exhaust-air", "outside-air", "chilled-water", "hot-water",
+      "domestic-cold", "domestic-hot", "sanitary", "condensate", "gas", "sprinkler",
+      "medical-vacuum", "medical-oxygen", "cable-tray", "conduit"];
+    for (const sys of placcable) {
+      assert(ids.includes(sys), `${sys} can be placed but the picker cannot reach it`);
+    }
+    for (const sys of placcable) assert(elementTypeFor(sys), `${sys} must resolve to an element type`);
+  });
+
+  t("the Auto-Route picker is built from the router's list", () => {
+    const src = fs.readFileSync(path.join(__dirname, "..", "src/shell/ribbon.ts"), "utf8");
+    assert(/options: ROUTABLE_SYSTEMS\.map\(/.test(src),
+      "the picker must be built from ROUTABLE_SYSTEMS, not a hand-written array that can drift");
   });
 
   t("a 10 m diagonal routes instead of failing on the search budget", () => {

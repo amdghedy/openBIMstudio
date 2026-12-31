@@ -123,6 +123,34 @@ export interface SizingResult {
 }
 
 /** Convert a MepSystem to its corresponding element type. */
+/**
+ * Every system the router can place, in picker order, with the label the user
+ * reads. The Auto-Route picker is built from this list instead of a hand-written
+ * array, because the hand-written one had drifted: it offered 8 of the 16
+ * systems elementTypeFor() can place, so exhaust air, outside air, domestic hot
+ * water, sanitary, condensate, sprinkler and both medical gases could not be
+ * routed from the ribbon at all - the form sent an empty system and placement
+ * answered "This system () has no linear element type to place".
+ */
+export const ROUTABLE_SYSTEMS: ReadonlyArray<{ id: MepSystem; label: string }> = [
+  { id: "supply-air", label: "Supply Air" },
+  { id: "return-air", label: "Return Air" },
+  { id: "exhaust-air", label: "Exhaust Air" },
+  { id: "outside-air", label: "Outside Air" },
+  { id: "chilled-water", label: "Chilled Water" },
+  { id: "hot-water", label: "Hot Water" },
+  { id: "domestic-cold", label: "Domestic Cold" },
+  { id: "domestic-hot", label: "Domestic Hot" },
+  { id: "sanitary", label: "Sanitary" },
+  { id: "condensate", label: "Condensate" },
+  { id: "gas", label: "Gas" },
+  { id: "sprinkler", label: "Sprinkler" },
+  { id: "medical-vacuum", label: "Medical Vacuum" },
+  { id: "medical-oxygen", label: "Medical Oxygen" },
+  { id: "cable-tray", label: "Cable Tray" },
+  { id: "conduit", label: "Conduit" },
+];
+
 export function elementTypeFor(system: MepSystem): MepElementType {
   switch (system) {
     case "supply-air":

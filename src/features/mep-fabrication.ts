@@ -298,7 +298,7 @@ export async function placeRouteResult(result: RouteResult): Promise<void> {
   const elementType = elementTypeMap[result.elementType];
   if (!elementType) {
     window.dispatchEvent(new CustomEvent("obs-toast", {
-      detail: { message: `This system (${result.system}) has no linear element type to place - nothing was created.`, kind: "warn" },
+      detail: { message: `This system (${result.system || "none chosen"}) has no linear element type to place - nothing was created.`, kind: "warn" },
     }));
     return;
   }

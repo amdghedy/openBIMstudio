@@ -1131,6 +1131,34 @@
       "limitations": [
         "The open set is still scanned linearly, so the ceiling of 60000 is what keeps a long request from freezing the UI; a heap would let the budget go higher."
       ]
+    },
+    {
+      "id": "mep-auto-route-picker-cannot-reach-half-the-systems",
+      "area": "MEP",
+      "stage": "E",
+      "priority": 2,
+      "maturity": "limited",
+      "capability": "Auto-Route places a run of any system the product can size: exhaust air and outside air as well as supply and return, sanitary and condensate as well as domestic water, and sprinkler and both medical gases as well as gas.",
+      "exists": "src/modules/mep/types.ts maps 16 systems to a linear element type (duct, pipe, cable tray, conduit) and the router sizes each of them from its own velocity or gradient targets.",
+      "missing": "The ribbon's Auto-Route picker was a hand-written list of 8 systems, so exhaust air, outside air, domestic hot water, sanitary, condensate, sprinkler and both medical gases could not be routed at all. Choosing nothing left the form with an empty system, and placement answered \"This system () has no linear element type to place\" - a message that names no system because none was sent.",
+      "risk": "Medium. Exhaust air is the second most common duct in a plant room, and a sprinkler or sanitary run is the whole point of the plumbing side; a picker that cannot reach them makes the router look like a supply-and-return tool.",
+      "required_change": "Build the picker from one list the router owns (ROUTABLE_SYSTEMS), so it cannot drift behind elementTypeFor() again, and have the placement message say when no system was chosen.",
+      "depends_on": [
+        "mep-routing-and-sizing"
+      ],
+      "source_files": [
+        "src/modules/mep/types.ts",
+        "src/shell/ribbon.ts",
+        "src/features/mep-fabrication.ts"
+      ],
+      "acceptance_test": "On the served build, the Auto-Route picker lists all 16 routable systems and an exhaust-air run can be placed.",
+      "evidence": [
+        "Served on index-B7X2aszP.js, 31 Dec 03:06 (probe .csd10.mjs): routing exhaust-air through the ribbon placed nothing and toasted \"This system () has no linear element type to place - nothing was created.\" The store held only the supply-air and return-air runs. src/shell/ribbon.ts offered 8 options against the 16 systems elementTypeFor() can place.",
+        "tests/mep-router.test.cjs: every routable system resolves to an element type, the picker's list covers all 16, and the ribbon is guarded to build its options from ROUTABLE_SYSTEMS. 15 cases pass; deleting exhaust-air from the list and restoring a hand-written picker fails both new cases (13 passed, 2 failed)."
+      ],
+      "limitations": [
+        "The served proof of the widened picker is owed; this row stays limited until an exhaust-air run is placed on the deployed build."
+      ]
     }
   ]
 }
