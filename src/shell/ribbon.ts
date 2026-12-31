@@ -99,7 +99,7 @@ import { resolveCropViewId } from "../modules/views/plan-view-controls";
 // ── MEP category coloring ──────────────────────────────────────────────
 import { toggleMepColors, isMepColoringActive } from "../features/mep-coloring";
 // ── MEP parametric design toolkit ──────────────────────────────────────
-import { openMepDesignToolkit, showResultDialog, type ResultRow } from "../features/mep-fabrication";
+import { openMepDesignToolkit, showResultDialog, fireCodeCheckReport, runSlopeReport, type ResultRow } from "../features/mep-fabrication";
 import { openParametricToolkit } from "../features/parametric-tools";
 import { openFamilyCreatorEngine, openParamFamilyPanel } from "../features/parametric-family-panel";
 
@@ -1692,6 +1692,12 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
       }),
       b("conn", "Hanger Spacing", safe(() => void openHangerSpacingDialog(), "Hanger spacing calculator"), {
         title: "SMACNA / MSS SP-69 hanger count, spacing and rod sizing for a straight run",
+      }),
+      b("inspect", "NFPA 13 Check", safe(() => fireCodeCheckReport(), "NFPA 13 code check"), {
+        title: "Compare every sprinkler hazard preset against NFPA 13's published design density and maximum protection area, with the deviation shown",
+      }),
+      b("inspect", "Run Slopes", safe(() => runSlopeReport(), "MEP run slopes"), {
+        title: "List every pipe, duct, conduit and cable tray run with its stored start and end elevation and the percentage fall that comes to",
       }),
       sep(),
       groupLabel("Properties"),
