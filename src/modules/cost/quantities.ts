@@ -12,6 +12,7 @@
 import * as THREE from "three";
 import { ctx } from "../../core/context";
 import { wallRunFromElement } from "./wall-quantity";
+import { mepRunQuantity, MEP_RUN_TYPES } from "./mep-run-quantity";
 import { getElements, getLevels } from "../../features/authoring";
 import { getElementTriangles, type Tri } from "../clash/geometry";
 import { flattenElementProperties, flattenPsets } from "./qto-rules";
@@ -305,6 +306,22 @@ function authoredRows(): TakeoffRow[] {
           detailSuffix = `adaptive native (section area; ${points.length} placement point(s))`;
         }
       }
+    } else if (MEP_RUN_TYPES.has(String(el.type)) && p.start && p.end) {
+      // MEP runs are linear elements, and they were the one linear family with
+      // no branch here: every pipe, duct, conduit and tray row booked count 1
+      // and left length / area / volume at zero, so the take-off could not
+      // reconcile against the geometry it was drawn from and a cost item
+      // billed per metre had nothing to multiply. The Properties panel showed
+      // those numbers all along, which is how the two surfaces disagreed.
+      const q = mepRunQuantity(el);
+      if (!q) continue;
+      length = q.length;
+      area = q.area;
+      volume = q.volume;
+      width = q.width;
+      height = q.height;
+      if (q.diameter != null) thickness = q.diameter;
+      detailSuffix = q.detail;
     } else if (el.type === "mline") {
       length =
         p.start && p.end
