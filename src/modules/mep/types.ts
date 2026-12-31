@@ -97,6 +97,21 @@ export interface RouteResult {
   bendCount: number;
   /** Estimated pressure drop in Pa (for ducts) or bar (for pipes). */
   pressureDrop: number;
+  /** The friction calculation behind `pressureDrop`, so the UI can show it. */
+  friction?: {
+    /** Darcy friction factor used. */
+    factor: number;
+    /** Pressure drop per metre of straight run, pascals. */
+    pascalsPerMetre: number;
+    /** Reynolds number of the run. */
+    reynolds: number;
+    /** Hydraulic diameter used, metres. */
+    hydraulicDiameter: number;
+    /** Absolute roughness assumed, metres. */
+    roughness: number;
+    /** True when the drop excludes fitting losses, which the router places separately. */
+    straightRunOnly: boolean;
+  };
   /** Voxel grid resolution used. */
   voxelSize: number;
 }

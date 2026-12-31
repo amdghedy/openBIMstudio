@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2026-12-31T02:08:30.108Z",
-    "base": "1ed0dc89",
+    "at": "2026-12-31T02:57:58.588Z",
+    "base": "fc865b19",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -926,19 +926,21 @@
         "src/modules/mep/system-tree.ts"
       ],
       "evidence": [
-        "tests/mep-pressure.test.cjs, tests/mep-flow-assignment.test.cjs, tests/mep-network.test.cjs, tests/mep-system-tree.test.cjs pass."
+        "tests/mep-pressure.test.cjs, tests/mep-flow-assignment.test.cjs, tests/mep-network.test.cjs, tests/mep-system-tree.test.cjs pass.",
+        "30 Dec: the router's placeholder (length * v^2/16 for ducts, length * v^2/10000 for pipes - no diameter, no roughness, no fluid) is replaced by Darcy-Weisbach with Colebrook-White: hydraulic diameter 2ab/(a+b), Reynolds number, friction factor solved by Newton iteration from the Swamee-Jain start (64/Re in the laminar branch), dp/L = f*rho*v^2/(2 D_h), with galvanised roughness 0.15 mm and air/water defaults that the caller can override. RouteResult now carries the factor, Pa/m, Reynolds number, hydraulic diameter, roughness and a straightRunOnly flag. A 0.35 m square duct at 4.08 m/s gives D_h 0.35 m, Re about 95 000, f about 0.0202 and 0.573 Pa/m where the old rule gave 1.04 Pa/m. tests/mep-friction.test.cjs (11 cases) pins the hydraulic diameter, the Colebrook residual, the Swamee-Jain agreement, the laminar branch, the hand-computed example, the v^2 scaling, the size and roughness monotonicity, the pipe branch in bar/m, and the zero-input case; tests/mep-router.test.cjs pins that a route's drop equals length times Pa/m and carries the detail."
       ],
       "limitations": [
-        "No external worked example yet; the tests assert internal consistency."
+        "No published worked example from a design guide has been reproduced yet, so the row stays limited.",
+        "Fitting losses are excluded: the router places fittings as separate elements and their K factors are not part of a straight-run calculation."
       ],
       "id": "mep-pressure-flow-and-systems",
       "area": "MEP",
       "maturity": "limited",
       "capability": "Connect runs into systems, assign flows, compute pressure drop along the worst path and keep the system tree consistent as the model changes.",
       "exists": "src/modules/mep/pressure.ts (Colebrook, hydraulic diameter, duct and pipe pressure drop, worst path), flow-assignment.ts, network.ts, system-tree.ts, connectivity.ts, connectors.ts.",
-      "missing": "The numbers are computed and unit-tested, but nothing compares a computed pressure drop against a worked example from a design guide, so the arithmetic's engineering basis is unproven outside our own fixtures.",
+      "missing": "The friction calculation is now the standard one (Darcy-Weisbach with the Colebrook-White friction factor, hydraulic diameter, stated roughness and fluid properties), unit-tested against hand arithmetic and against the Colebrook equation itself. What is still missing is the external anchor the row asks for: no worked example from a named design guide has been reproduced and pinned, so the engineering basis is standard but not yet checked against a published number. Fitting losses are excluded and the result says so.",
       "risk": "Medium. A pressure calculation that is internally consistent and externally wrong is worse than none: it carries a designer's confidence.",
-      "required_change": "Reproduce one published worked example (duct and pipe) from a named design guide and pin the numbers in the test; mark the row verified only when that passes and a served run shows the same value in the UI.",
+      "required_change": "Reproduce one published worked example (duct and pipe) from a named design guide and pin the numbers in the test; the calculation it would check now exists in src/modules/mep/friction.ts.",
       "depends_on": [
         "mep-routing-and-sizing"
       ],
