@@ -274,6 +274,29 @@ function estimatePressureDrop(
 }
 
 /**
+ * How many search steps one leg of a route may spend.
+ *
+ * The flat default of 5000 was too small for the grid it searches: a 10 m
+ * diagonal on the 0.25 m grid spans 32 + 24 = 56 voxels and needs around
+ * 12 000 expansions, so the ribbon answered "No route found" over a corridor
+ * with nothing in it. The budget now scales with the span the leg has to
+ * cover, keeps the old 5000 as a floor so short runs search exactly as far as
+ * they did, and stops at 60 000 so a bad request cannot freeze the UI (the
+ * open set is scanned linearly, so cost grows with the budget).
+ *
+ * An explicit `maxIterations` on the request always wins.
+ */
+export function routeSearchBudget(
+  start: [number, number, number],
+  goal: [number, number, number],
+  requested?: number,
+): number {
+  if (requested !== undefined) return requested;
+  const span = Math.abs(goal[0] - start[0]) + Math.abs(goal[1] - start[1]) + Math.abs(goal[2] - start[2]);
+  return Math.max(5000, Math.min(60000, 1000 + 400 * span));
+}
+
+/**
  * Route a path from `request.start` to `request.end`, passing through any
  * `request.via` waypoints in order.
  *
@@ -282,7 +305,6 @@ function estimatePressureDrop(
 export function route(request: RouteRequest): RouteResult | null {
   const voxel = request.voxelSize ?? 0.25;
   const clearance = request.clearance ?? 0.1;
-  const maxIterations = request.maxIterations ?? 5000;
   const elementType: MepElementType = elementTypeFor(request.system);
 
   const blocked = buildBlockedSet(request.obstacles, voxel, clearance);
@@ -296,6 +318,7 @@ export function route(request: RouteRequest): RouteResult | null {
   for (let i = 0; i < waypoints.length - 1; i++) {
     const start = toVoxel(waypoints[i], voxel);
     const goal = toVoxel(waypoints[i + 1], voxel);
+    const maxIterations = routeSearchBudget(start, goal, request.maxIterations);
 
     // Clear a small region around the goal so the search can always terminate.
     for (const [dx, dy, dz] of NEIGHBOURS) {

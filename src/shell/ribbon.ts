@@ -1620,7 +1620,15 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
           system: sys,
           flowRate: flow,
         });
-        if (!result) { toast("No route found", "warn"); return; }
+        if (!result) {
+          // Say what the search actually did. A bare "No route found" over an
+          // empty corridor was the search budget running out, not an obstacle.
+          toast(
+            "No route found within the search budget for this distance - the corridor may be blocked, or the run is too long for the 0.25 m grid. Try a shorter run or add a via point.",
+            "warn",
+          );
+          return;
+        }
         // Computing a route is not placing it. This button used to stop at the
         // toast and announce a completed route over a model it had not touched,
         // while the Fab Parts command with almost the same name created the

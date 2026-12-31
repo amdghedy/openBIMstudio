@@ -161,6 +161,31 @@ try {
     assert(r.totalLength > 5.0, "expected path longer than straight line");
   });
 
+  t("a 10 m diagonal routes instead of failing on the search budget", () => {
+    // The old flat 5000-step budget could not reach the end of a 56-voxel span,
+    // so the ribbon said "No route found" over an empty corridor. The budget now
+    // scales with the span; this route needs ~12 000 steps and must come back
+    // with the two legs and one bend the geometry implies.
+    const r = mepRouter.route({
+      start: { x: 0, y: 2.7, z: 0 },
+      end: { x: 8, y: 2.7, z: 6 },
+      system: "supply-air",
+      flowRate: 0.5,
+    });
+    assert(r !== null, "expected a route for a clear 8,6 diagonal");
+    assert(r.legs.length === 2, "expected 2 legs, got " + r.legs.length);
+    assert(r.bendCount === 1, "expected 1 bend, got " + r.bendCount);
+    near(r.totalLength, 14, 0.3);
+  });
+
+  t("the search budget scales with the span and keeps its floor and ceiling", () => {
+    const budget = mepRouter.routeSearchBudget;
+    assert(budget([0, 11, 0], [32, 11, 24]) > 5000, "a 56-voxel span must exceed the old flat budget");
+    assert(budget([0, 11, 0], [4, 11, 0]) === 5000, "a short span keeps the 5000 floor");
+    assert(budget([0, 11, 0], [2000, 11, 2000]) === 60000, "a huge span stops at the 60000 ceiling");
+    assert(budget([0, 11, 0], [32, 11, 24], 777) === 777, "an explicit request wins");
+  });
+
   t("routeSimple respects via waypoints", () => {
     const r = mepRouter.route({
       start: { x: 0, y: 2.7, z: 0 },
