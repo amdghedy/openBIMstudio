@@ -193,7 +193,15 @@ function renderItems() {
   body.appendChild(addBar);
 
   if (!items.length) {
-    body.innerHTML += `<div style="opacity:.55;text-align:center;padding:16px;border:1px dashed #34353f;border-radius:8px">No cost items yet — add one above (e.g. code C-001, "Ready-mix concrete C30", unit m³, rate 120).</div>`;
+    // Append the note; never `innerHTML +=` here. Re-parsing the body's HTML
+    // replaces the "Add cost item" button that was just appended, and the copy
+    // that comes back from the parser has no click handler - so the one case
+    // where the button is the only way forward (an empty list) was the case
+    // where it did nothing.
+    const note = document.createElement("div");
+    note.style.cssText = "opacity:.55;text-align:center;padding:16px;border:1px dashed #34353f;border-radius:8px";
+    note.textContent = 'No cost items yet — add one above (e.g. code C-001, "Ready-mix concrete C30", unit m³, rate 120).';
+    body.appendChild(note);
     return;
   }
 
@@ -564,7 +572,12 @@ function renderRules() {
 
   if (!run.results.length) {
     if (!editorOpen) {
-      body.innerHTML += `<div style="opacity:.55;text-align:center;padding:16px;border:1px dashed #34353f;border-radius:8px">No rule matched the current takeoff. Draw objects or import a model, click <b>Recalculate</b>, or create a rule above.</div>`;
+      // Same trap as the Cost Items tab: `innerHTML +=` here re-parses the body
+      // and drops the handlers on the rule buttons appended just above.
+      const note = document.createElement("div");
+      note.style.cssText = "opacity:.55;text-align:center;padding:16px;border:1px dashed #34353f;border-radius:8px";
+      note.textContent = "No rule matched the current takeoff. Draw objects or import a model, click Recalculate, or create a rule above.";
+      body.appendChild(note);
     }
     return;
   }
