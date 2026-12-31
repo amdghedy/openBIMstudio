@@ -339,10 +339,20 @@ export async function placeRouteResult(result: RouteResult): Promise<void> {
     }));
     return;
   }
+  // Show the friction the run will have, not only its length: the number is
+  // Darcy-Weisbach (f, Reynolds, hydraulic diameter in result.friction) and a
+  // user who cannot see it cannot tell a rough estimate from a real one.
+  const fric = result.friction;
+  const drop = fric
+    ? result.system.endsWith("-air")
+      ? `${result.pressureDrop.toFixed(1)} Pa (${fric.pascalsPerMetre.toFixed(2)} Pa/m)`
+      : `${result.pressureDrop.toFixed(4)} bar (${fric.pascalsPerMetre.toFixed(1)} Pa/m)`
+    : "";
   window.dispatchEvent(new CustomEvent("obs-toast", {
     detail: {
       message: `Route complete: ${placed} leg(s), ${result.bendCount} bend(s), ` +
-               `${result.totalLength.toFixed(2)} m, ${result.size.thickness}\u00D7${result.size.height} m`,
+               `${result.totalLength.toFixed(2)} m, ${result.size.thickness}\u00D7${result.size.height} m` +
+               (drop ? `, friction ${drop}` : ""),
       kind: "success",
     },
   }));

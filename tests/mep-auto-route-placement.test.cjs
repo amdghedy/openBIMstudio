@@ -54,4 +54,13 @@ test("a route with nothing placeable says so instead of claiming success", () =>
   assert.ok(body.includes("if (placed === 0)"), "the success toast is gated on at least one placed leg");
 });
 
+test("the completion message shows the run's friction, not only its length", () => {
+  const body = fab.slice(fab.indexOf("export async function placeRouteResult("));
+  assert.ok(body.includes("result.friction"), "it reads the friction the route computed");
+  assert.ok(/friction \$\{drop\}/.test(body) || body.includes("friction ${drop}"), "the toast appends the friction");
+  assert.ok(body.includes("Pa/m"), "the rate is in pascals per metre");
+  // Ducts report pascals, pipes bar: the unit follows the system.
+  assert.ok(body.includes('result.system.endsWith("-air")'), "the unit follows the system");
+});
+
 console.log(`\nmep-auto-route-placement: ${passed} passed`);
