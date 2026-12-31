@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2026-12-31T06:20:58.168Z",
-    "base": "9bd0df5a",
+    "at": "2026-12-31T07:16:08.942Z",
+    "base": "f97c05dd",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -1025,7 +1025,8 @@
         "src/modules/drawings/plan-generator.ts"
       ],
       "evidence": [
-        "tests/cad-dimension-system.test.cjs, tests/cad-dimension-tools.test.cjs, tests/dimension-edit.test.cjs, tests/plan-dimensions-r17.test.cjs, tests/plan-tags.test.cjs, tests/keynote-tags.test.cjs, tests/batch5-wave3-tags.test.cjs pass."
+        "tests/cad-dimension-system.test.cjs, tests/cad-dimension-tools.test.cjs, tests/dimension-edit.test.cjs, tests/plan-dimensions-r17.test.cjs, tests/plan-tags.test.cjs, tests/keynote-tags.test.cjs, tests/batch5-wave3-tags.test.cjs pass.",
+        "31 Dec: served reproduction on index-DdBa20bv.js (probe .dim2.mjs), through the ribbon: two walls (0,0-6,0 and 0,4-6,4) in the plan, Annotate > Linear, two boundary picks and a placement click - the plan stores a linear dimension whose record is {viewId plan-level-0, style linear, x1 0, z1 0, x2 6, z2 0, ref1 and ref2 the wall's start and end caps, typeId bim-aligned}, so the dimension measures the wall it points at. A Tag click on the wall then places a tag record. Found while proving it: dimensions were readable from outside the panel (ctx.features.planDims) but tags, notes and callouts were not, so nothing could assert that a tag had been placed or what it said. ctx.features.planAnnotations now exposes all four as plain copies, pinned by tests/plan-annotations-readable.test.cjs."
       ],
       "limitations": [
         "Model-side dimensions and the CAD dimension system are two implementations; this row covers the model side only."
@@ -1035,7 +1036,7 @@
       "maturity": "limited",
       "capability": "Dimension a drawing and tag what it contains: linear, aligned, angular and radial dimensions with styles, temporary dimensions while editing, keynote tags and element tags that follow their host.",
       "exists": "src/modules/auto-dimensions, dimension-chains, justification and line-weights, plus keynotes (5 files) and the tag layer in the plan generator; the CAD dimension system is separate and covers the drafting side.",
-      "missing": "No served proof that a dimension survives a model edit and a save/reopen, and none that a tag follows its host when the host moves. Both are the failures a user notices on the sheet, not in the model.",
+      "missing": "A dimension and a tag both place and read back through the plan's own records, and a dimension measures the run it references. What is left: the served assertion of the tag's text through the new accessor (the read path landed with this change, so the tag half of the acceptance test is owed on the deployed build), and a tag placed on the plan has not yet been traced onto an issued sheet in the same run.",
       "risk": "Medium to high. A dimension that silently detaches reads as a measured drawing and is wrong.",
       "required_change": "On the served build: dimension a wall, move the wall, save, reopen, and read the dimension's value and its association; the same for a tag on a door. Record both frames.",
       "depends_on": [
