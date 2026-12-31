@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2026-12-31T05:34:57.011Z",
-    "base": "049e6b81",
+    "at": "2026-12-31T06:20:58.168Z",
+    "base": "9bd0df5a",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -933,7 +933,8 @@
         "tests/mep-pressure.test.cjs, tests/mep-flow-assignment.test.cjs, tests/mep-network.test.cjs, tests/mep-system-tree.test.cjs pass.",
         "30 Dec: the router's placeholder (length * v^2/16 for ducts, length * v^2/10000 for pipes - no diameter, no roughness, no fluid) is replaced by Darcy-Weisbach with Colebrook-White: hydraulic diameter 2ab/(a+b), Reynolds number, friction factor solved by Newton iteration from the Swamee-Jain start (64/Re in the laminar branch), dp/L = f*rho*v^2/(2 D_h), with galvanised roughness 0.15 mm and air/water defaults that the caller can override. RouteResult now carries the factor, Pa/m, Reynolds number, hydraulic diameter, roughness and a straightRunOnly flag. A 0.35 m square duct at 4.08 m/s gives D_h 0.35 m, Re about 95 000, f about 0.0202 and 0.573 Pa/m where the old rule gave 1.04 Pa/m. tests/mep-friction.test.cjs (11 cases) pins the hydraulic diameter, the Colebrook residual, the Swamee-Jain agreement, the laminar branch, the hand-computed example, the v^2 scaling, the size and roughness monotonicity, the pipe branch in bar/m, and the zero-input case; tests/mep-router.test.cjs pins that a route's drop equals length times Pa/m and carries the detail.",
         "31 Dec: three published worked examples reproduced in tests/mep-friction.test.cjs. (1) Loop BIM duct calculator, worked example 1,000 L/s through 20 m of 600x400 mm galvanised duct: published v 4.167 m/s, Re 132,450, f 0.01809, 0.3925 Pa/m, 7.851 Pa - reproduced with air at 1.2 kg/m3 and 0.09 mm roughness (ASHRAE's galvanised value; the 0.15 mm EN value gives 0.01874, a 3.6% difference the module documents). (2) Utilities Bunker pipe calculator, 5 L/s through 100 m of 50 mm steel pipe at 20 C: published v 2.546 m/s, Re 126,892, eps/D 0.0009, f 0.02135, 138.2 kPa - reproduced within 1% (f 0.021352). (3) The same page's copper example, 20 L/min in 15 m of 20 mm bore: published v 1.061 m/s, Re 21,149, f 0.02570, 10.83 kPa - reproduced within 2%. 14 test cases in total.",
-        "31 Dec: the completion toast now carries the friction, so the number is visible where the run is placed: a supply-air run placed on index-WqWNtrFW.js reads \"Route complete: 1 leg(s), 0 bend(s), 12.00 m, 0.35x0.35 m, friction 6.9 Pa (0.58 Pa/m)\". The same bundle's own route for those inputs reports totalLength 12, pressureDrop 6.9368 Pa, factor 0.020174, 0.5781 Pa/m, Reynolds 95 028, hydraulic diameter 0.35 m, roughness 0.00015 m, straightRunOnly true - the same value the pinned test computes (0.573 +/- 0.03) and the same physics as the published example."
+        "31 Dec: the completion toast now carries the friction, so the number is visible where the run is placed: a supply-air run placed on index-WqWNtrFW.js reads \"Route complete: 1 leg(s), 0 bend(s), 12.00 m, 0.35x0.35 m, friction 6.9 Pa (0.58 Pa/m)\". The same bundle's own route for those inputs reports totalLength 12, pressureDrop 6.9368 Pa, factor 0.020174, 0.5781 Pa/m, Reynolds 95 028, hydraulic diameter 0.35 m, roughness 0.00015 m, straightRunOnly true - the same value the pinned test computes (0.573 +/- 0.03) and the same physics as the published example.",
+        "Served on index-DdBa20bv.js, 31 Dec 08:20 (probe .fric1.mjs): a 12 m supply-air run placed through the ribbon completes with \"Route complete: 1 leg(s), 0 bend(s), 12.00 m, 0.35x0.35 m, friction 6.9 Pa (0.58 Pa/m)\", and the same bundle's route for those inputs reports pressureDrop 6.9368 Pa, factor 0.020174, 0.5781 Pa/m, Reynolds 95 028, hydraulic diameter 0.35 m, roughness 0.00015 m, straightRunOnly true. The value the user sees is the value the calculation produced."
       ],
       "limitations": [
         "No ASHRAE or CIBSE design-guide example has been reproduced; the anchors are two calculators that publish their inputs and answers.",
@@ -945,7 +946,7 @@
       "maturity": "limited",
       "capability": "Connect runs into systems, assign flows, compute pressure drop along the worst path and keep the system tree consistent as the model changes.",
       "exists": "src/modules/mep/pressure.ts (Colebrook, hydraulic diameter, duct and pipe pressure drop, worst path), flow-assignment.ts, network.ts, system-tree.ts, connectivity.ts, connectors.ts.",
-      "missing": "Nothing outstanding on the duct side: the calculation reproduces published worked examples and the placed run shows its own drop in the completion message. Remaining, and kept in the row: fitting losses are excluded (the result says so), and no ASHRAE or CIBSE guide example has been reproduced - the anchors are two engineering calculators that publish their inputs and answers.",
+      "missing": "Only the guide anchor is missing. The calculation is Darcy-Weisbach with Colebrook-White, it reproduces three published worked examples to 1-2%, and the placed run now shows its own drop in the UI (\"friction 6.9 Pa (0.58 Pa/m)\" for a 12 m supply-air run at 4.08 m/s). What the row still asks for is one worked example from a named design guide - ASHRAE or CIBSE - rather than from a calculator that publishes its working. Fitting losses are excluded, and the result says so.",
       "risk": "Medium. A pressure calculation that is internally consistent and externally wrong is worse than none: it carries a designer's confidence.",
       "required_change": "Done: the calculation exists in src/modules/mep/friction.ts and reproduces published worked examples. Remaining: a served run showing the same value in the UI, then the row can move.",
       "depends_on": [
