@@ -635,6 +635,7 @@
     "test:gap-register-notes": "node tests/gap-register-notes.test.cjs",
     "test:cost-panel-empty-state": "node tests/cost-panel-empty-state.test.cjs",
     "test:cost-mep-run-takeoff": "node tests/cost-mep-run-takeoff.test.cjs",
+    "test:bcf-viewpoint": "node tests/bcf-viewpoint.test.cjs",
     "test:mep-friction": "node tests/mep-friction.test.cjs",
     "test:mep-hvac-loads": "node tests/mep-hvac-loads.test.cjs",
     "test:mep-flow-assignment": "node tests/mep-flow-assignment.test.cjs",
