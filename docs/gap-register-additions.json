@@ -401,22 +401,27 @@
       "stage": "H",
       "maturity": "limited",
       "capability": "Exchange issue markup as BCF so a coordination issue survives between tools.",
-      "exists": "src/modules/export/bcf21.ts writes BCF 2.1.",
-      "missing": "No recorded round trip: no BCF imported back and compared, and no third-party tool has opened an exported file in the register.",
+      "exists": "src/modules/export/bcf21.ts writes BCF 2.1 (bcf.version, project.bcfp, extensions.xsd, one folder per topic with markup.bcf and viewpoint.bcfv), fed from the clash panel (Analyze > BCF 2.1) and from the issues panel; the viewpoint writer lives in src/modules/export/bcf-viewpoint.ts.",
+      "missing": "No recorded round trip: no third-party BCF reader has opened an exported archive, so neither the file nor the issue inside it has been seen by another tool. Nothing in this environment can act as that reader.",
       "risk": "Medium.",
-      "required_change": "Round-trip a BCF file through an independent tool and record it in the interoperability matrix.",
+      "required_change": "Open an exported archive in an independent BCF tool (BIMcollab, Bimplus, Solibri, Revit) and record what it shows - topic title, status, comments, and whether the viewpoint selects and frames the elements - then record that in the interoperability matrix.",
       "depends_on": [
         "clash-detection"
       ],
       "source_files": [
         "src/modules/export/bcf21.ts"
       ],
-      "acceptance_test": "An imported BCF whose viewpoints and comments match what was exported.",
+      "acceptance_test": "An imported BCF whose viewpoints and comments match what was exported, read by a tool other than this one.",
       "evidence": [
-        "Stage A audit 2026-12-26: writer located, no round-trip evidence found"
+        "Stage A audit 2026-12-26: writer located, no round-trip evidence found",
+        "31 Dec 2026 served (production index-C4avsaxQ and a branch build of the same export): an authored wall and duct crossing, Clash Detective > Test Setup > A = wall (1), B = duct (1) > Run Test gives 1 clash; Analyze > BCF 2.1 downloads coordination-<date>.bcfzip (2540 bytes). Unzipped it contains bcf.version (VersionId=\"2.1\"), project.bcfp (the project name), extensions.xsd, and one topic folder with markup.bcf + viewpoint.bcfv. markup.bcf: Topic Guid, TopicType=\"Hard Clash\", TopicStatus=\"Open\", Title \"[INTERSECT] Wall 001 × Duct 001\", Priority High, Labels clash/intersect/hard-triangle, CreationDate and ModifiedDate, CreationAuthor, a Description naming A: Wall 001 [NATIVE_wall] (__authored__ / #1) and B: Duct 001 [NATIVE_duct] (__authored__ / #2) with the overlap volume 61200.02 cm³, the method and the triangle-pair count, and a Viewpoint reference.",
+        "31 Dec 2026 fixed and served (branch build of the BCF viewpoint change, PR #1159): the viewpoint used to name nothing in its visibility exceptions for native geometry (each component was written as a bare <Component/> because only an IfcGuid was written there, and native elements have none) and carried no camera at all. It now writes the same AuthoringToolId/OriginatingSystem references the Selection does (IfcGuid when the element has one), drops components with no identifier, omits the block when nothing is identifiable, and adds a PerspectiveCamera framed from the union of the two element boxes (50-degree view, looking down the (1,1,1) diagonal). The re-exported archive reads: Exceptions with AuthoringToolId 1 and 2, OriginatingSystem __authored__, no bare <Component/>, PerspectiveCamera at 64.6767 / 80.1467 / 64.6767 with direction -0.5773 / -0.5773 / -0.5773 and FieldOfView 50.00.",
+        "31 Dec 2026 unit: tests/bcf-viewpoint.test.cjs (6 cases) pins the camera framing distance and axis, the native references, the IfcGuid case, and that a blank component is dropped and the block omitted when nothing identifiable is left."
       ],
       "limitations": [
-        "Write-only path today."
+        "Write-only in practice: nothing but this application's own writer has read the archive.",
+        "The round trip is unproven: no third-party BCF reader is available in this environment, so \"an issue survives between tools\" is not demonstrated.",
+        "Native elements have no IfcGuid, so a reader that matches by IfcGuid alone cannot resolve them; the archive carries AuthoringToolId/OriginatingSystem for those."
       ]
     },
     {
