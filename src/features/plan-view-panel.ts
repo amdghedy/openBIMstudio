@@ -3703,6 +3703,22 @@ function recordDims(label: string, before: string): void {
 function markPlanDimsDirty(): void { try { import("../modules/projects/projects").then((m: any) => m.markDirty?.()); } catch { /* */ } }
 
 /** Persist plan dimensions in the project document. */
+/**
+ * The plan's annotation records, read-only.
+ *
+ * Dimensions were reachable (planDims above) but tags, notes and section
+ * callouts were not, so nothing outside the panel - a test, a probe, another
+ * panel - could tell whether a tag had actually been placed or what it said.
+ * The sheet and the PDF already read them through planAnnotationSet(); this is
+ * the same records, as plain copies, on the feature surface.
+ */
+(ctx.features as any).planAnnotations = {
+  dims: () => JSON.parse(JSON.stringify(planDims)),
+  tags: () => JSON.parse(JSON.stringify(planTags)),
+  notes: () => JSON.parse(JSON.stringify(planNotes)),
+  callouts: () => JSON.parse(JSON.stringify(planCallouts)),
+};
+
 (ctx.features as any).planDims = {
   serialize: () => JSON.parse(JSON.stringify(planDims)),
   load: (arr: unknown) => {
