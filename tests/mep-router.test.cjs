@@ -212,6 +212,25 @@ try {
     assert(budget([0, 11, 0], [32, 11, 24], 777) === 777, "an explicit request wins");
   });
 
+  t("a route's pressure drop is Darcy-Weisbach, not a v^2 rule of thumb", () => {
+    const r = mepRouter.route({
+      start: { x: 0, y: 2.7, z: 0 },
+      end: { x: 12, y: 2.7, z: 0 },
+      system: "supply-air",
+      flowRate: 0.5,
+    });
+    assert(r !== null, "expected a route");
+    assert(r.friction, "the result must carry the friction calculation behind pressureDrop");
+    near(r.friction.pascalsPerMetre * r.totalLength, r.pressureDrop, 0.5);
+    // 0.35 m square duct at 4.08 m/s: hydraulic diameter 0.35, f around 0.02,
+    // about 0.57 Pa/m - the old rule of thumb gave 1.04 Pa/m.
+    near(r.friction.hydraulicDiameter, 0.35, 0.02);
+    assert(r.friction.factor > 0.015 && r.friction.factor < 0.03, "f " + r.friction.factor);
+    assert(r.friction.pascalsPerMetre > 0.4 && r.friction.pascalsPerMetre < 0.8, "Pa/m " + r.friction.pascalsPerMetre);
+    assert(r.friction.reynolds > 50000, "Re " + r.friction.reynolds);
+    assert(r.friction.straightRunOnly === true, "fitting losses are excluded and the result must say so");
+  });
+
   t("routeSimple respects via waypoints", () => {
     const r = mepRouter.route({
       start: { x: 0, y: 2.7, z: 0 },

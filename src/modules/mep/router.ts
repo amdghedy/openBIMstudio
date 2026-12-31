@@ -21,7 +21,8 @@
  * from any obstacle surface.
  */
 
-import type { AABB, MepElementType, RouteLeg, RouteRequest, RouteResult, Vec3 } from "./types";
+import type { AABB, MepElementType, MepSize, RouteLeg, RouteRequest, RouteResult, Vec3 } from "./types";
+import { frictionLoss, ROUGHNESS_GALVANISED, type FrictionResult } from "./friction";
 import { elementTypeFor } from "./types";
 import { sizeForSystem } from "./sizing";
 
@@ -255,22 +256,30 @@ function legsFromPath(
   return legs;
 }
 
-/** Estimate pressure drop. Ducts: Pa per metre. Pipes: bar per metre. */
+/**
+ * Friction loss along the run, by Darcy-Weisbach.
+ *
+ * Ducts report pascals, pipes report bar - the units each discipline reads. The
+ * run's own size and the fluid's properties go into it, so the number answers
+ * "why" as well as "how much": a bigger duct or a smoother material moves it.
+ * Fitting losses are not included; the router places fittings as separate
+ * elements and their K factors are not part of a straight-run calculation.
+ */
 function estimatePressureDrop(
   legs: RouteLeg[],
   system: string,
-  velocity: number,
-): number {
+  size: MepSize,
+): { total: number; friction: FrictionResult } {
   const totalLength = legs.reduce((s, l) => s + l.length, 0);
-  // Very rough estimate. Real friction calculations would use Colebrook-White
-  // or Darcy-Weisbach with proper roughness coefficients. This is enough
-  // for early-design routing decisions and audit logging.
-  if (system.endsWith("-air") || system.endsWith("-air")) {
-    // Duct: ~1 Pa/m at 4 m/s, scaled by v^2.
-    return totalLength * (velocity * velocity / 16);
-  }
-  // Pipe: ~0.0001 bar/m at 1 m/s, scaled by v^2.
-  return totalLength * (velocity * velocity / 10000);
+  const isAir = system.endsWith("-air");
+  const result = frictionLoss({
+    kind: isAir ? "duct" : "pipe",
+    width: Number(size.thickness) || Number(size.height) || 0.1,
+    height: Number(size.height) || Number(size.thickness) || 0.1,
+    velocity: Number(size.velocity) || 0,
+  });
+  const total = isAir ? totalLength * result.pascalsPerMetre : (totalLength * result.pascalsPerMetre) / 1e5;
+  return { total, friction: result };
 }
 
 /**
@@ -358,7 +367,7 @@ export function route(request: RouteRequest): RouteResult | null {
 
   const sizing = sizeForSystem(request.system, request.flowRate, request.maxVelocity);
   const totalLength = allLegs.reduce((s, l) => s + l.length, 0);
-  const pressureDrop = estimatePressureDrop(allLegs, request.system, sizing.size.velocity);
+  const { total: pressureDrop, friction } = estimatePressureDrop(allLegs, request.system, sizing.size);
 
   return {
     system: request.system,
@@ -368,6 +377,14 @@ export function route(request: RouteRequest): RouteResult | null {
     totalLength,
     bendCount,
     pressureDrop,
+    friction: {
+      factor: friction.frictionFactor,
+      pascalsPerMetre: friction.pascalsPerMetre,
+      reynolds: friction.reynolds,
+      hydraulicDiameter: friction.hydraulicDiameter,
+      roughness: ROUGHNESS_GALVANISED,
+      straightRunOnly: true,
+    },
     voxelSize: voxel,
   };
 }
