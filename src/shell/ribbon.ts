@@ -14,6 +14,7 @@ import * as THREE from "three";
 import { confirmDialog } from "../features/form-modal";
 import { ctx } from "../core/context";
 import { getVisualPreset } from "../features/view-graphics";
+import { ROUTABLE_SYSTEMS } from "../modules/mep/types";
 import { getPluginRegistry } from "../plugins/loader";
 import { onNotify, __dispatchToSubscribers, uiAlert } from "../core/notify";
 import { pickFiles, loadIfcFiles, loadFragFiles } from "../features/importer";
@@ -1588,12 +1589,9 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
           subtitle: "Auto-route MEP between two points with ASHRAE sizing",
           fields: [
             { kind: "select", key: "system", label: "System", default: "supply-air",
-              options: [
-                ["supply-air", "1. Supply Air"], ["return-air", "2. Return Air"],
-                ["chilled-water", "3. Chilled Water"], ["hot-water", "4. Hot Water"],
-                ["domestic-cold", "5. Domestic Cold"], ["gas", "6. Gas"],
-                ["cable-tray", "7. Cable Tray"], ["conduit", "8. Conduit"],
-              ],
+              // Built from the router's own list, so the picker cannot fall behind
+              // the systems elementTypeFor() can actually place.
+              options: ROUTABLE_SYSTEMS.map((sys, i) => [sys.id, `${i + 1}. ${sys.label}`]),
             },
             { kind: "number", key: "flow", label: "Flow rate", default: 0.5, unit: "m³/s (air) / L/s (water)", step: 0.1, min: 0.01,
               hint: "Air: m³/s · Water: L/s",
@@ -1620,7 +1618,15 @@ const TABS: { id: string; label: string; items: () => HTMLElement[] }[] = [
           system: sys,
           flowRate: flow,
         });
-        if (!result) { toast("No route found", "warn"); return; }
+        if (!result) {
+          // Say what the search actually did. A bare "No route found" over an
+          // empty corridor was the search budget running out, not an obstacle.
+          toast(
+            "No route found within the search budget for this distance - the corridor may be blocked, or the run is too long for the 0.25 m grid. Try a shorter run or add a via point.",
+            "warn",
+          );
+          return;
+        }
         // Computing a route is not placing it. This button used to stop at the
         // toast and announce a completed route over a model it had not touched,
         // while the Fab Parts command with almost the same name created the

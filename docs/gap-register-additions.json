@@ -1103,6 +1103,62 @@
       "limitations": [
         "The approval itself still has to be typed in (approver and ISO date); there is no approver picker or date control."
       ]
+    },
+    {
+      "id": "mep-auto-route-budget-too-small-for-long-runs",
+      "area": "MEP",
+      "stage": "E",
+      "priority": 2,
+      "maturity": "limited",
+      "capability": "Auto-Route places a run between any two points in a clear corridor, not only across short spans.",
+      "exists": "src/modules/mep/router.ts searches the 0.25 m voxel grid with A*; the ribbon's MEP Auto-Route button passes the request straight to it and places the legs it returns.",
+      "missing": "The search budget was a flat 5000 expansions, and the open set is scanned linearly, so a 10 m diagonal - 32 + 24 = 56 voxels, about 12 000 expansions - ran out of budget and the button said only \"No route found\" over a corridor with nothing in it. Shorter diagonals (4,4 and 2,2) routed in two legs, so the failure looked like an obstacle that was not there.",
+      "risk": "Medium. A user reads \"No route found\" as a blocked corridor and either gives up on a run that would route or moves it by hand, and a long run is the common case in a plant room.",
+      "required_change": "Scale the search budget with the span the leg has to cover, keep the old 5000 as a floor and a 60000 ceiling so a bad request cannot freeze the UI, and have the button say the budget ran out instead of implying an obstacle.",
+      "depends_on": [
+        "mep-routing-and-sizing"
+      ],
+      "source_files": [
+        "src/modules/mep/router.ts",
+        "src/shell/ribbon.ts"
+      ],
+      "acceptance_test": "On the served build, MEP Auto-Route from 0,0 to 8,6 at 2.7 m places a two-leg run with one bend instead of reporting no route.",
+      "evidence": [
+        "Served on index-B7X2aszP.js, 31 Dec 02:31 (probe .route3.mjs): through the ribbon, 8,0 placed 1 run, 0,6 placed 1, 4,4 placed 2 and 2,2 placed 2, while 8,6 placed nothing and toasted \"No route found\".",
+        "Diagnosis on the same build (.route4.mjs): the same request with an explicit budget returns a 2-leg, 1-bend, 14 m route at 12000 expansions in 191 ms, and fails at 5000 in 164 ms - the budget, not the corridor.",
+        "tests/mep-router.test.cjs: a 10 m diagonal now routes with 2 legs and 1 bend, and routeSearchBudget keeps its 5000 floor, its 60000 ceiling and lets an explicit request win. 13 cases pass; reverting the budget to a flat 5000 fails both new cases (11 passed, 2 failed)."
+      ],
+      "limitations": [
+        "The open set is still scanned linearly, so the ceiling of 60000 is what keeps a long request from freezing the UI; a heap would let the budget go higher."
+      ]
+    },
+    {
+      "id": "mep-auto-route-picker-cannot-reach-half-the-systems",
+      "area": "MEP",
+      "stage": "E",
+      "priority": 2,
+      "maturity": "limited",
+      "capability": "Auto-Route places a run of any system the product can size: exhaust air and outside air as well as supply and return, sanitary and condensate as well as domestic water, and sprinkler and both medical gases as well as gas.",
+      "exists": "src/modules/mep/types.ts maps 16 systems to a linear element type (duct, pipe, cable tray, conduit) and the router sizes each of them from its own velocity or gradient targets.",
+      "missing": "The ribbon's Auto-Route picker was a hand-written list of 8 systems, so exhaust air, outside air, domestic hot water, sanitary, condensate, sprinkler and both medical gases could not be routed at all. Choosing nothing left the form with an empty system, and placement answered \"This system () has no linear element type to place\" - a message that names no system because none was sent.",
+      "risk": "Medium. Exhaust air is the second most common duct in a plant room, and a sprinkler or sanitary run is the whole point of the plumbing side; a picker that cannot reach them makes the router look like a supply-and-return tool.",
+      "required_change": "Build the picker from one list the router owns (ROUTABLE_SYSTEMS), so it cannot drift behind elementTypeFor() again, and have the placement message say when no system was chosen.",
+      "depends_on": [
+        "mep-routing-and-sizing"
+      ],
+      "source_files": [
+        "src/modules/mep/types.ts",
+        "src/shell/ribbon.ts",
+        "src/features/mep-fabrication.ts"
+      ],
+      "acceptance_test": "On the served build, the Auto-Route picker lists all 16 routable systems and an exhaust-air run can be placed.",
+      "evidence": [
+        "Served on index-B7X2aszP.js, 31 Dec 03:06 (probe .csd10.mjs): routing exhaust-air through the ribbon placed nothing and toasted \"This system () has no linear element type to place - nothing was created.\" The store held only the supply-air and return-air runs. src/shell/ribbon.ts offered 8 options against the 16 systems elementTypeFor() can place.",
+        "tests/mep-router.test.cjs: every routable system resolves to an element type, the picker's list covers all 16, and the ribbon is guarded to build its options from ROUTABLE_SYSTEMS. 15 cases pass; deleting exhaust-air from the list and restoring a hand-written picker fails both new cases (13 passed, 2 failed)."
+      ],
+      "limitations": [
+        "The served proof of the widened picker is owed; this row stays limited until an exhaust-air run is placed on the deployed build."
+      ]
     }
   ]
 }
