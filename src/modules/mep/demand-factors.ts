@@ -184,6 +184,11 @@ export function panelDemandRollup(items: DemandItem[], occupancy: Occupancy = "o
 
   // Pass 1 — classify, resolve overrides, pool the rest.
   const pool = new Map<LoadType, number>();
+  // Continuous loads are pooled apart: they are not a diversity question, they
+  // are sized at 125% (210.19/215.2), and folding them into the type's pool
+  // applied the wrong rule to them - a 4 kVA continuous kitchen load came back
+  // at 4 kVA demand instead of 5 kVA.
+  const contPool = new Map<LoadType, number>();
   const cat = new Map<LoadType, { connectedVA: number; demandVA: number }>();
   const motorIds = new Set<string>();
   for (const item of items) {
@@ -211,12 +216,18 @@ export function panelDemandRollup(items: DemandItem[], occupancy: Occupancy = "o
       notes.push(`'${item.name}' uses the explicit demand factor (wins over the code table).`);
       continue;
     }
+    if (item.isContinuous) {
+      contPool.set(type, (contPool.get(type) ?? 0) + va);
+      continue;
+    }
     pool.set(type, (pool.get(type) ?? 0) + va);
   }
 
   // Pass 2 — code rules on the pooled VA per type.
   const rules = new Map<LoadType, string>();
-  for (const [type, pooledVA] of pool) {
+  const pooledTypes = new Set<LoadType>([...pool.keys(), ...contPool.keys()]);
+  for (const type of pooledTypes) {
+    const pooledVA = pool.get(type) ?? 0;
     const cur = cat.get(type)!;
     if (type === "receptacle") {
       cur.demandVA += receptacleDemandVA(pooledVA);
@@ -228,9 +239,15 @@ export function panelDemandRollup(items: DemandItem[], occupancy: Occupancy = "o
     } else if (type === "motor-other") {
       cur.demandVA += pooledVA + motorBoost;
       rules.set(type, "NEC 430.24 — motors 100% + largest motor ×1.25");
-    } else {
+    } else if (pooledVA > 0) {
       cur.demandVA += pooledVA;
       rules.set(type, RULE_TEXT[type] ?? "100%");
+    }
+    const contVA = contPool.get(type) ?? 0;
+    if (contVA > 0) {
+      cur.demandVA += contVA * 1.25;
+      const base = rules.get(type);
+      rules.set(type, `${base ? base + "; " : ""}NEC 210.19 continuous ${Math.round(contVA)} VA at 125%`);
     }
     cat.set(type, cur);
   }
