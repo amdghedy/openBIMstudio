@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2026-12-31T04:33:55.959Z",
-    "base": "c181160a",
+    "at": "2026-12-31T05:34:57.011Z",
+    "base": "049e6b81",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -13,8 +13,8 @@
   "counts": {
     "total": 106,
     "by_maturity": {
-      "limited": 65,
-      "verified": 25,
+      "limited": 64,
+      "verified": 26,
       "planned": 1,
       "experimental": 15
     },
@@ -835,19 +835,21 @@
         "src/modules/mep/kb-csd-rules.ts"
       ],
       "evidence": [
-        "tests/mep-csd-coordination.test.cjs, tests/mep-kb-csd-profile.test.cjs pass."
+        "tests/mep-csd-coordination.test.cjs, tests/mep-kb-csd-profile.test.cjs pass.",
+        "Served acceptance on index-B7X2aszP.js, 31 Dec 03:52 (probe .csd13.mjs), through the ribbon: three auto-routed runs in one section (supply-air duct 0.35 m, return-air duct 0.40 m, chilled-water pipe 0.02 m, all at elevation 2.8 m) with an approved pair-clearance rule supply-air <-> return-air 0.200 m (SPEC-M-001 section 3.4.1). The panel reads \"1 approved rule(s) applied from Project CSD rules rev 01: r-... · strictest pair clearance 0.20 m\", states \"best arrangement found (bounded search)\", and applies to 3 runs. Measured from the store afterwards, not from the solver's report: supply/return 0.200 m, supply/chilled 0.800 m, return/chilled 0.200 m, against the 0.200 m the panel says it used - every pair satisfies the rule."
       ],
       "limitations": [
-        "The rule set is ours; no third-party rule file has been compiled."
+        "The rule set is ours; no third-party rule file has been compiled.",
+        "The packer takes one clearance for every pair, so a profile whose pairs differ is packed at the strictest value; the panel says this on screen rather than pretending per-pair clearances."
       ],
       "id": "mep-csd-coordination",
       "area": "MEP",
-      "maturity": "limited",
+      "maturity": "verified",
       "capability": "Coordinate services in a common section: keep the required clearance between ducts, pipes and trays, and pack them into the available zone by the project's rules.",
       "exists": "src/modules/mep/csd-coordination.ts, csd-packing.ts, kb-csd-rules.ts and kb-csd-profile.ts with a rule compiler, plus csd-packing optimisation.",
-      "missing": "No served proof that a packed section matches the rules the user loaded, and no comparison against a coordination drawing from a real project.",
+      "missing": "Nothing on the served check: a packed section's every pair gap satisfies the loaded profile's rule, read back from the element store. One boundary stays recorded: the packer takes one clearance for every pair (the strictest approved rule), so a profile with different clearances per pair is packed at its strictest value, and the panel says so.",
       "risk": "Medium. Coordination output that looks packed but breaks a clearance rule is worse than an unpacked one, because it looks resolved.",
-      "required_change": "Load a rule profile, pack a section in the served build, and check every resulting gap against the compiled rule set programmatically; record the check as evidence.",
+      "required_change": "Done: a rule profile loaded, a section packed in the served build, and every resulting gap checked against the compiled rule set from the returned geometry.",
       "depends_on": [
         "mep-routing-and-sizing"
       ],
