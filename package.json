@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.74.0",
   "type": "module",
-  "description": "Open BIM Studio \u2014 professional local-first openBIM authoring, federation, coordination, documentation, 4D, 5D, IDS, BCF, automation, AI and linked-model Native Twin reconstruction.",
+  "description": "Open BIM Studio — professional local-first openBIM authoring, federation, coordination, documentation, 4D, 5D, IDS, BCF, automation, AI and linked-model Native Twin reconstruction.",
   "scripts": {
     "predev": "node scripts/copy-libredwg-wasm.mjs && node scripts/sync-ocr-assets.mjs",
     "dev": "vite",
@@ -406,13 +406,10 @@
     "test:acad-layout-names": "node tests/acad-layout-names.test.cjs",
     "test:acad-empty-layout": "node tests/acad-empty-layout.test.cjs",
     "test:acad-image-skip-note": "node tests/acad-image-skip-note.test.cjs",
-
     "test:ole-frame-embed": "node tests/ole-frame-embed.test.cjs",
     "test:wmf-dib-orientation": "node tests/wmf-dib-orientation.test.cjs",
-
     "test:embedded-picture-budget": "node tests/embedded-picture-budget.test.cjs",
     "test:embedded-pictures-registry": "node tests/embedded-pictures-registry.test.cjs",
-
     "test:cad-lineweight-settings-ui": "node tests/cad-lineweight-settings-ui.test.cjs",
     "test:cad-images-panel": "node tests/cad-images-panel.test.cjs",
     "test:cad-images-persistence": "node tests/cad-images-persistence.test.cjs",
@@ -635,6 +632,7 @@
     "test:kb-bim-rules": "node tests/kb-bim-rules.test.cjs",
     "test:mep-fire-code-checks": "node tests/mep-fire-code-checks.test.cjs",
     "test:gap-register-notes": "node tests/gap-register-notes.test.cjs",
+    "test:cost-panel-empty-state": "node tests/cost-panel-empty-state.test.cjs",
     "test:mep-friction": "node tests/mep-friction.test.cjs",
     "test:mep-hvac-loads": "node tests/mep-hvac-loads.test.cjs",
     "test:mep-flow-assignment": "node tests/mep-flow-assignment.test.cjs",
