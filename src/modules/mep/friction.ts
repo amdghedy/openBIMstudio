@@ -66,8 +66,18 @@ const DEFAULTS = {
   pipe: { density: 998, viscosity: 1.002e-3 },
 } as const;
 
-/** Absolute roughness of galvanised steel, metres. */
+/**
+ * Absolute roughness of galvanised steel, metres.
+ *
+ * Two values are in common use and they differ by 3.6% in the friction factor:
+ * ASHRAE's duct-design table gives 0.09 mm, European tables give 0.15 mm. The
+ * default here is the conservative 0.15 mm; a caller reproducing an ASHRAE-based
+ * calculation passes 0.09 mm (the published worked example in the tests does).
+ */
 export const ROUGHNESS_GALVANISED = 0.15e-3;
+
+/** ASHRAE's galvanised-steel roughness, metres. */
+export const ROUGHNESS_GALVANISED_ASHRAE = 0.09e-3;
 
 /** Hydraulic diameter of a rectangular section, metres. */
 export function hydraulicDiameter(width: number, height: number): number {

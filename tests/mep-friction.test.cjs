@@ -103,6 +103,55 @@ try {
     ok(rough > smooth * 1.2, `rough ${rough} vs smooth ${smooth}`);
   });
 
+  t("reproduces the published Loop BIM worked example", () => {
+    // tools.loopbim.com.au/mechanical/duct-friction-loss, "Worked example":
+    // 1,000 L/s through 20 m of 600 x 400 mm galvanised duct. Published values:
+    // velocity 4.167 m/s, Reynolds 132,450, Darcy factor 0.01809, friction rate
+    // 0.3925 Pa/m, total loss 7.851 Pa. Air taken as 1.2 kg/m3 (the guide's value),
+    // mu 1.81e-5, and roughness 0.09 mm - ASHRAE's galvanised value, which is what
+    // reproduces the guide's own 0.01809 factor (0.15 mm, the EN table value, gives
+    // 0.01874 and is the default here).
+    const width = 0.6, height = 0.4, flow = 1.0, length = 20;
+    const velocity = flow / (width * height);
+    near(velocity, 4.167, 0.001, "velocity");
+    const r = F.frictionLoss({ kind: "duct", width, height, velocity, density: 1.2, viscosity: 1.81e-5, roughness: 0.09e-3 });
+    near(r.hydraulicDiameter, 0.48, 1e-9, "D_h");
+    ok(Math.abs(r.reynolds - 132450) / 132450 < 0.005, `Re ${r.reynolds} vs published 132450`);
+    ok(Math.abs(r.frictionFactor - 0.01809) / 0.01809 < 0.01, `f ${r.frictionFactor} vs published 0.01809`);
+    ok(Math.abs(r.pascalsPerMetre - 0.3925) / 0.3925 < 0.01, `Pa/m ${r.pascalsPerMetre} vs published 0.3925`);
+    ok(Math.abs(r.pascalsPerMetre * length - 7.851) / 7.851 < 0.01, `total ${r.pascalsPerMetre * length} vs published 7.851`);
+  });
+
+  t("reproduces the published Utilities Bunker steel-pipe worked example", () => {
+    // utilitiesbunker.com/tools/pipe-pressure-drop-calculator, "Worked Example":
+    // water through 100 m of 50 mm steel pipe at 5 L/s, 20 C (998.2 kg/m3,
+    // 1.0016 mPa s). Published: v 2.546 m/s, Re 126,892, eps/D 0.0009,
+    // f 0.02135, dp 138.2 kPa over the 100 m (1.382 bar, head 14.12 m).
+    const diameter = 0.05, flow = 0.005, length = 100;
+    const velocity = flow / (Math.PI * diameter * diameter / 4);
+    near(velocity, 2.546, 0.002, "velocity");
+    const r = F.frictionLoss({ kind: "pipe", width: diameter, velocity, density: 998.2, viscosity: 1.0016e-3, roughness: 0.045e-3 });
+    ok(Math.abs(r.reynolds - 126892) / 126892 < 0.002, `Re ${r.reynolds} vs published 126892`);
+    near(r.relativeRoughness, 0.0009, 1e-6, "eps/D");
+    ok(Math.abs(r.frictionFactor - 0.02135) / 0.02135 < 0.01, `f ${r.frictionFactor} vs published 0.02135`);
+    const totalKpa = (r.pascalsPerMetre * length) / 1000;
+    ok(Math.abs(totalKpa - 138.2) / 138.2 < 0.01, `total ${totalKpa} kPa vs published 138.2`);
+    ok(Math.abs(r.barPerMetre * length - 1.382) / 1.382 < 0.01, `bar ${r.barPerMetre * length} vs published 1.382`);
+  });
+
+  t("reproduces the published Utilities Bunker copper-pipe worked example", () => {
+    // Same page, second example: 20 L/min in 15 m of 20 mm bore copper.
+    // Published: v 1.061 m/s, Re 21,149, f 0.02570, dp 10.83 kPa over the run.
+    const diameter = 0.02, flow = 20 / 60000, length = 15;
+    const velocity = flow / (Math.PI * diameter * diameter / 4);
+    near(velocity, 1.061, 0.002, "velocity");
+    const r = F.frictionLoss({ kind: "pipe", width: diameter, velocity, density: 998.2, viscosity: 1.0016e-3, roughness: 0.0015e-3 });
+    ok(Math.abs(r.reynolds - 21149) / 21149 < 0.005, `Re ${r.reynolds} vs published 21149`);
+    ok(Math.abs(r.frictionFactor - 0.0257) / 0.0257 < 0.01, `f ${r.frictionFactor} vs published 0.02570`);
+    const totalKpa = (r.pascalsPerMetre * length) / 1000;
+    ok(Math.abs(totalKpa - 10.83) / 10.83 < 0.02, `total ${totalKpa} kPa vs published 10.83`);
+  });
+
   t("zero velocity or zero size is a zero drop, not NaN", () => {
     const a = F.frictionLoss({ kind: "duct", width: 0.4, height: 0.4, velocity: 0 });
     const b = F.frictionLoss({ kind: "pipe", width: 0, velocity: 2 });
