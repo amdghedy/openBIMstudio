@@ -127,7 +127,7 @@ const commentsField = (): PropertyField => ({
 });
 
 /** Plan length of a run: the distance between its two ends, seen from above. */
-function runPlanLength(el: any): number {
+export function runPlanLength(el: any): number {
   const a = el?.params?.start, b = el?.params?.end;
   if (!a || !b) return 0;
   return Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -135,7 +135,7 @@ function runPlanLength(el: any): number {
 
 /** The length the run actually has along its own axis. A sloped run is longer than the shadow it
  *  casts in plan, and the quantity rows have to follow the run, not the shadow. */
-function runLength(el: any): number {
+export function runLength(el: any): number {
   const rise = Math.abs(
     Number(el?.params?.endElevation ?? el?.params?.elevation ?? 0) - Number(el?.params?.elevation ?? 0),
   );
@@ -143,7 +143,7 @@ function runLength(el: any): number {
 }
 
 /** A round run keeps one diameter in both thickness and height; take whichever is set. */
-function runDiameter(el: any): number {
+export function runDiameter(el: any): number {
   const t = Number(el?.params?.thickness), h = Number(el?.params?.height);
   const d = Math.max(Number.isFinite(t) ? t : 0, Number.isFinite(h) ? h : 0);
   return d > 0 ? d : 0;
