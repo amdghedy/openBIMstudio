@@ -813,7 +813,7 @@
       "maturity": "limited",
       "capability": "Dimension a drawing and tag what it contains: linear, aligned, angular and radial dimensions with styles, temporary dimensions while editing, keynote tags and element tags that follow their host.",
       "exists": "src/modules/auto-dimensions, dimension-chains, justification and line-weights, plus keynotes (5 files) and the tag layer in the plan generator; the CAD dimension system is separate and covers the drafting side.",
-      "missing": "A dimension and a tag both place and read back through the plan's own records, and a dimension measures the run it references. What is left: the served assertion of the tag's text through the new accessor (the read path landed with this change, so the tag half of the acceptance test is owed on the deployed build), and a tag placed on the plan has not yet been traced onto an issued sheet in the same run.",
+      "missing": "A dimension and a tag place through the ribbon and read back with the records they should have: the dimension measures the run it references, and the tag carries the element's own name and a live reference to it. What is left: a tag or dimension placed on a plan has not yet been traced onto an issued sheet in the same run, and the planAnno records' round trip through Save and reopen is proven in code (projects.ts writes and restores them) but not yet served.",
       "risk": "Medium to high. A dimension that silently detaches reads as a measured drawing and is wrong.",
       "required_change": "On the served build: dimension a wall, move the wall, save, reopen, and read the dimension's value and its association; the same for a tag on a door. Record both frames.",
       "depends_on": [
@@ -827,11 +827,12 @@
       ],
       "acceptance_test": "After moving a wall and reopening the project, the dimension still measures the wall and the tag still names its host.",
       "evidence": [
-        "tests/cad-dimension-system.test.cjs, tests/cad-dimension-tools.test.cjs, tests/dimension-edit.test.cjs, tests/plan-dimensions-r17.test.cjs, tests/plan-tags.test.cjs, tests/keynote-tags.test.cjs, tests/batch5-wave3-tags.test.cjs pass.",
-        "31 Dec: served reproduction on index-DdBa20bv.js (probe .dim2.mjs), through the ribbon: two walls (0,0-6,0 and 0,4-6,4) in the plan, Annotate > Linear, two boundary picks and a placement click - the plan stores a linear dimension whose record is {viewId plan-level-0, style linear, x1 0, z1 0, x2 6, z2 0, ref1 and ref2 the wall's start and end caps, typeId bim-aligned}, so the dimension measures the wall it points at. A Tag click on the wall then places a tag record. Found while proving it: dimensions were readable from outside the panel (ctx.features.planDims) but tags, notes and callouts were not, so nothing could assert that a tag had been placed or what it said. ctx.features.planAnnotations now exposes all four as plain copies, pinned by tests/plan-annotations-readable.test.cjs."
+        "31 Dec: served reproduction on index-DdBa20bv.js through the ribbon, probe .dim4.mjs. Two walls (0,0-6,0 and 0,4-6,4, 3 m high) authored, View > Plan, Annotate > Linear, two boundary picks and a placement click, then Annotate > Tag and a click on the first wall. The plan's dimension record reads {viewId plan-level-0, style linear, x1 0, z1 0, x2 6, z2 0, ref1 and ref2 the first wall's start and end caps, typeId bim-aligned}: the measured run is exactly the 6 m wall it references. The tag record reads {viewId plan-level-0, x 3, z -0.1, text \"Basic Wall: Compound Exterior\", elementId the same wall, leader true, mode category, typeId tag-wall}: the tag carries the wall's own category name and a live reference to the element, and the plan draws it with a leader. The served screenshot shows the dimension \"6 m\" between the wall's two ends and the tag \"Basic Wall: Compound Exterior\" on a leader at the wall (/downloads/dim4-d4-1-dim-and-tag.png).",
+        "31 Dec correction, from this row's own probe: the first pass reported that tags, notes and callouts could not be read outside the plan panel, and an accessor was added on that basis. That was wrong - ctx.features.planAnno.serialize() has returned {tags, notes, callouts} all along, and the project document saves and restores them through it (projects.ts). The probe looked for a per-set accessor and missed the one that existed; the added accessor was redundant and has been removed. The tag proof above reads through planAnno.serialize()."
       ],
       "limitations": [
-        "Model-side dimensions and the CAD dimension system are two implementations; this row covers the model side only."
+        "Model-side dimensions and the CAD dimension system are two implementations; this row covers the model side only.",
+        "The served proof reads the plan's records and the drawn plan; the dimension text and tag text are drawn on a canvas, so their pixels are the evidence, not a DOM text node."
       ]
     },
     {
@@ -839,10 +840,10 @@
       "area": "Documentation",
       "stage": "H",
       "priority": 3,
-      "maturity": "limited",
+      "maturity": "verified",
       "capability": "A detail library: reusable 2D detail components placed into a detail view, with a catalogue to pick from and the placed detail behaving like authored geometry afterwards.",
-      "exists": "src/modules/detail-components (2 files), src/modules/detail-patterns, the detail catalogue and the ribbon route into it, with a catalogue test and a route test.",
-      "missing": "No proof that a placed detail survives save/reopen as editable geometry rather than a picture, and no check that the catalogue's items match what the placement produces.",
+      "exists": "src/modules/detail-components (the six built-in components and their line art), src/modules/cad-viewer/detail-catalog.ts (layout and build), the DETAILCATALOG command in the drawing editor, and the ribbon route Annotate > Detail Comp… that runs it.",
+      "missing": "Nothing outstanding for the acceptance test: a placed detail is ordinary LINE/TEXT geometry, it survives a save and reopen, and its segments match the catalogue entry it came from. One thing the catalogue defines that the placed geometry does not carry: the fills on the brick and the L-angle are not part of what lands, so the detail is line art only.",
       "risk": "Medium. A detail that flattens to an image cannot be edited on the sheet, which is the whole point of a detail component.",
       "required_change": "Place a catalogue detail on a served build, edit one of its lines, save, reopen, and confirm it is still editable geometry; record the frame.",
       "depends_on": [
@@ -855,10 +856,11 @@
       ],
       "acceptance_test": "A placed detail component is editable after a save and reopen, and its geometry matches the catalogue entry it came from.",
       "evidence": [
-        "tests/detail-catalog.test.cjs, tests/detail-ribbon-route.test.ts, tests/batch5-wave4-detail-symbols.test.cjs pass."
+        "31 Dec: served reproduction on index-DdBa20bv.js, probe .det5.mjs, through the ribbon. Annotate > Detail Comp… placed 6 components as 34 entities (28 line(s), 6 label(s)); QSAVE wrote drawing.dxf (dirty false afterwards); a fresh page then opened that saved DXF through the editor's own file input and reported \"Loaded: det5-det5-catalog.dxf (34 entities, 1 layers)\", LINE 28, TEXT 6. In the reopened drawing SELECTALL then ERASE took the count 34 -> 0 and UNDO brought it back to 34, so the placed detail is editable geometry, not a picture. The saved DXF's 28 segments match the catalogue's 28 segments segment for segment (|dx|,|dy| multiset, parsed from src/modules/detail-components/types.ts), and its 6 TEXT values are the six component names - the geometry is the catalogue entry it came from. Screenshots: /downloads/det5-det5-1-placed.png, /downloads/det5-det5-2-reopened.png.",
+        "31 Dec defect found by that run and fixed: the command's own description promises the components land on a DETAILS layer, and the catalogue builder is tested to put them there, but the command passed the drawing's current layer instead - the served run landed all 34 entities on layer 0. The command now creates the DETAILS layer when the drawing lacks it and places there, and the two browser specs that cover this route now require \"placed on layer DETAILS\" instead of any layer name."
       ],
       "limitations": [
-        "Unit and route tests only; no served placement-and-edit run."
+        "The catalogue's fills (masonry colour on the brick, steel colour on the L-angle) are not part of the placed geometry: the saved DXF carries 28 LINE and 6 TEXT entities and no fill, so a detail is line art after it lands."
       ]
     },
     {
@@ -1060,7 +1062,7 @@
       "maturity": "verified",
       "capability": "Packing a section that is already coordinated is a no-op: a second Pack and Apply leaves runs that already meet their clearances where they are.",
       "exists": "src/modules/mep/csd-coordination.ts builds the section frame and solves it with the bounded packer in csd-packing.ts; the CSD panel previews the moves table and applies it as one undoable transaction.",
-      "missing": "Nothing outstanding for the acceptance test: a second Pack on a coordinated section proposes no move and says the section is already coordinated.",
+      "missing": "Nothing outstanding for the acceptance test: a second Pack on a coordinated section proposes no move and says the section is already coordinated. What the acceptance does not claim: the packer's search is bounded and says so on screen - \"Search stopped at node limit 30000; returned candidates are best-found, not a global-optimality proof\", and \"bounded search did not prove all alternatives were explored\". So the result holds for the arrangement that came back; it is not proof that no tighter compliant packing exists for that section.",
       "risk": "High. An engineer who packs twice quietly walks a coordinated section up the building, and the preview looks like a legitimate refinement each time. Nothing marks the arrangement as done, so the only signal is the run's elevation drifting.",
       "required_change": "Keep the settled test in step with the packer's objective: if the solver ever starts proposing non-translation changes to a compliant section, the test has to notice.",
       "depends_on": [
@@ -1077,10 +1079,13 @@
         "Unit: tests/mep-csd-coordination.test.cjs - a section already at its clearance returns the current arrangement with an \"already coordinated\" diagnostic and zero moves; a section tighter than its clearance still packs; a settled section stays settled after its own moves are applied. 12 cases pass, and the packing, run-system and translation suites still pass.",
         "PROVEN SERVED, build index-S5uap28h.js, 30 Dec, probe .pack2.mjs: after Pack 1 moved the two runs to 0.05 / 2.80 and 0.625 / 2.80, the second Pack printed \"Section already coordinated: the solver would only translate it, so the current positions are kept and there is nothing to move.\", the moves table read 0.00 across and 0.00 up for both runs, and Apply was replaced by a disabled \"Already coordinated\" button. A third Pack did the same and the store stayed at 0.05 / 2.80 and 0.625 / 2.80. Frame /downloads/pack-pk2-2-after-apply2.png.",
         "30 Dec: repeat Pack + Apply on a coordinated section walked the runs 0.05 m up and across each round; the packer now keeps the current positions when its answer would only translate them, and says the section is already coordinated.",
-        "30 Dec: a second Pack on a coordinated section is proven served to be a no-op."
+        "30 Dec: a second Pack on a coordinated section is proven served to be a no-op.",
+        "31 Dec: an independent store-level probe of the same panel on that day's asset adds two boundaries the row now carries. Its laterals read 0.05 / 0.625 / 1.035 m from the store, matching the panel's 0.05 / 0.63 / 1.03 to the millimetre, and its face-to-face gaps 0.200 / 0.800 / 0.200 m against the approved 0.200 m rule - so the supply/chilled pair, which has no rule of its own, took the strictest approved clearance. The probe also read the packer's own caveat: the search stopped at the 30000-node limit, so the returned candidates are best-found rather than a global-optimality proof."
       ],
       "limitations": [
-        "The settled test is a rigid-translation test: it keeps the current positions only when every run's own move is the same shift. A section that genuinely needs a different arrangement still moves."
+        "The settled test is a rigid-translation test: it keeps the current positions only when every run's own move is the same shift. A section that genuinely needs a different arrangement still moves.",
+        "The search is bounded: the panel reports that it stopped at the 30000-node limit, that the returned candidates are best-found rather than a global-optimality proof, and that the bounded search did not prove every alternative was explored. A tighter compliant packing may exist for the same section.",
+        "A pair with no rule of its own takes the strictest approved clearance in the set, not the nearest matching rule: in the served run the supply/chilled pair also landed at 0.20 m, the strictest value approved, and the geometry confirms that boundary."
       ]
     },
     {
