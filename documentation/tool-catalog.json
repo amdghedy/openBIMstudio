@@ -2497,40 +2497,16 @@
       "knownLimitation": "Enterprise transmittal block geometry is distinct from the sheet titleblock type (values are the bound titleblock rows); placeholders plot only when explicitly selected and are watermarked PLACEHOLDER."
     },
     {
-      "id": "export.print_setup",
-      "name": "Export: Print Setup (PDF)",
+      "id": "export.cad_layer_mapping",
+      "name": "Export: CAD Layer Mapping",
       "discipline": "Export",
-      "module": "src/features/print-setup-panel.ts",
+      "module": "src/features/sheet-cad-export-panel.ts",
       "status": "partial",
       "tests": [
-        "tests/batch8-wave1-print.test.cjs"
+        "tests/batch8-wave2-cad.test.cjs"
       ],
       "verifiedScenarios": [],
-      "knownLimitation": "Greyscale/black-and-white convert vector ink only; embedded raster images (logos, photos) keep their colours. Fit/zoom scale the whole sheet page, not individual viewports."
-    },
-    {
-      "id": "manage.transfer_standards",
-      "name": "Manage: Transfer Project Standards",
-      "discipline": "Manage",
-      "module": "src/features/transfer-standards-panel.ts",
-      "status": "partial",
-      "tests": [
-        "tests/batch8-wave4-standards.test.cjs"
-      ],
-      "verifiedScenarios": [],
-      "knownLimitation": "Definitions only: per-view bindings, keynote assignments, print-set sheet selection and the active browser scheme do not travel; categories a project never customised (all-seed types, default object styles) carry nothing; colour schemes are built-in only so no user scheme transfers. Source projects transfer as last saved."
-    },
-    {
-      "id": "manage.documentation_templates",
-      "name": "Manage: Documentation Templates",
-      "discipline": "Manage",
-      "module": "src/features/transfer-standards-panel.ts",
-      "status": "partial",
-      "tests": [
-        "tests/batch8-wave4-standards.test.cjs"
-      ],
-      "verifiedScenarios": [],
-      "knownLimitation": "Templates seed documentation standards and optionally levels/views/sheets; model geometry, elements, annotations and revision history are never carried. User templates persist in browser app storage, not in a project file."
+      "knownLimitation": "Default and AIA-style presets plus custom edits, persisted in the project document; unmapped categories export on the Unmapped layer and are reported."
     },
     {
       "id": "export.cad_views",
@@ -2546,6 +2522,27 @@
       "knownLimitation": "Category layers come from the project CAD layer mapping; dimension/tag annotation is geometry + text (no DIMENSION entities), symbols are circle + label (no blocks), and stipple/sine hatch motifs are line-family approximations. Not opened in desktop CAD."
     },
     {
+      "id": "export.native_twin_glb",
+      "name": "Export: Native Twin Model to glTF / GLB 3D",
+      "discipline": "Export",
+      "module": "src/features/gltf-export-tool.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "export.print_setup",
+      "name": "Export: Print Setup (PDF)",
+      "discipline": "Export",
+      "module": "src/features/print-setup-panel.ts",
+      "status": "partial",
+      "tests": [
+        "tests/batch8-wave1-print.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "Greyscale/black-and-white convert vector ink only; embedded raster images (logos, photos) keep their colours. Fit/zoom scale the whole sheet page, not individual viewports."
+    },
+    {
       "id": "export.sheet_cad",
       "name": "Export: Sheets to CAD (DXF / DWG)",
       "discipline": "Export",
@@ -2556,27 +2553,6 @@
       ],
       "verifiedScenarios": [],
       "knownLimitation": "Paper-space placed geometry at true paper size (mm), one layout per sheet — not live CAD viewports into model space, and no xrefs. Titleblock/viewport-title/north-arrow are BLOCK/INSERT in DXF; DWG expands blocks and drops layout names. Raster logos/images print by name or are reported."
-    },
-    {
-      "id": "export.cad_layer_mapping",
-      "name": "Export: CAD Layer Mapping",
-      "discipline": "Export",
-      "module": "src/features/sheet-cad-export-panel.ts",
-      "status": "partial",
-      "tests": [
-        "tests/batch8-wave2-cad.test.cjs"
-      ],
-      "verifiedScenarios": [],
-      "knownLimitation": "Default and AIA-style presets plus custom edits, persisted in the project document; unmapped categories export on the Unmapped layer and are reported."
-    },
-    {
-      "id": "export.native_twin_glb",
-      "name": "Export: Native Twin Model to glTF / GLB 3D",
-      "discipline": "Export",
-      "module": "src/features/gltf-export-tool.ts",
-      "status": "unverified",
-      "tests": [],
-      "verifiedScenarios": []
     },
     {
       "id": "family.creator",
@@ -3156,6 +3132,30 @@
       "verifiedScenarios": []
     },
     {
+      "id": "manage.documentation_templates",
+      "name": "Manage: Documentation Templates",
+      "discipline": "Manage",
+      "module": "src/features/transfer-standards-panel.ts",
+      "status": "partial",
+      "tests": [
+        "tests/batch8-wave4-standards.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "Templates seed documentation standards and optionally levels/views/sheets; model geometry, elements, annotations and revision history are never carried. User templates persist in browser app storage, not in a project file."
+    },
+    {
+      "id": "manage.transfer_standards",
+      "name": "Manage: Transfer Project Standards",
+      "discipline": "Manage",
+      "module": "src/features/transfer-standards-panel.ts",
+      "status": "partial",
+      "tests": [
+        "tests/batch8-wave4-standards.test.cjs"
+      ],
+      "verifiedScenarios": [],
+      "knownLimitation": "Definitions only: per-view bindings, keynote assignments, print-set sheet selection and the active browser scheme do not travel; categories a project never customised (all-seed types, default object styles) carry nothing; colour schemes are built-in only so no user scheme transfers. Source projects transfer as last saved."
+    },
+    {
       "id": "mep.csdCoordinate",
       "name": "MEP — Coordinate services (CSD cross-section packing)",
       "discipline": "MEP",
@@ -3185,6 +3185,15 @@
     {
       "id": "mep.drainage-direct",
       "name": "DFU \\u2192 Pipe Size (direct)",
+      "discipline": "MEP",
+      "module": "src/features/mep-fabrication.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "mep.fire-code-check",
+      "name": "NFPA 13 Code Check (hazard presets vs published)",
       "discipline": "MEP",
       "module": "src/features/mep-fabrication.ts",
       "status": "unverified",
@@ -3241,6 +3250,15 @@
       "name": "MEP — Panel feeder cascade & demand roll-up",
       "discipline": "MEP",
       "module": "src/features/mep-distribution-panel.ts",
+      "status": "unverified",
+      "tests": [],
+      "verifiedScenarios": []
+    },
+    {
+      "id": "mep.run-slopes",
+      "name": "MEP Run Slopes (stored fall per run)",
+      "discipline": "MEP",
+      "module": "src/features/mep-fabrication.ts",
       "status": "unverified",
       "tests": [],
       "verifiedScenarios": []
