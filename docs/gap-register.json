@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2026-12-31T09:13:35.851Z",
-    "base": "9731ebff",
+    "at": "2026-12-31T11:25:10.340Z",
+    "base": "fa0826f2",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -870,20 +870,24 @@
         "src/modules/mep/lighting.ts"
       ],
       "evidence": [
-        "31 Dec: served baseline on index-DdBa20bv.js, probe .elec2.mjs, through the ribbon (Systems > MEP Systems > Add panel, Add load): panel LP-1 230 V single phase 100 A with three circuits - lighting 3,000 VA, receptacles 4,600 VA, continuous water heater 8,000 VA. The schedule read Connected 15,600 VA, Demand 15,600 VA, Demand current 67.83 A, design currents 13.04 / 20.00 / 34.78 A, breakers 16 / 25 / 50, all ok. The 34.78 A on the continuous circuit is the defect: NEC 210.19(A)(1)/210.20(A) size a continuous load's conductors and overcurrent device at 125%, which is 43.48 A for 8,000 VA at 230 V. The load model had no way to say a circuit is continuous, so the schedule could not apply the rule at all. Frame: /downloads/elec2-e2-1-schedule.png.",
-        "31 Dec: the demand roll-up documented the continuous rule (its header and RULE_TEXT name NEC 210.19/215.2) and ignored the isContinuous flag: a 4,000 VA circuit flagged continuous came back as 4,000 VA demand because the item joined its type's pool, where the 220.42/220.44 rule then applied to it. Continuous VA now pools apart and is sized at 125%, and a type with only continuous items reaches the second pass.",
-        "31 Dec: electrical-code-checks.ts checks the production demand functions against published NEC table values with the arithmetic shown - 220.42 dwelling lighting at 30,000 VA (12,450 VA) and 150,000 VA (51,450 VA), 220.44 receptacles at 18,000 VA (14,000 VA), 210.19 continuous at 8,000 VA (10,000 VA), 430.24 motors 5,000/3,000/2,000 VA (11,250 VA) - plus the worked three-circuit panel (36,450 VA). tests/mep-electrical-code-checks.test.cjs covers them (10 cases), including that the 125% is a sizing rule and does not inflate connected or demand VA, and that a 32 A breaker on the 43.5 A continuous circuit is flagged while a 50 A one is not."
+        "tests/mep-electrical.test.cjs, tests/mep-electrical-calc.test.cjs, tests/mep-demand-factors.test.cjs, tests/mep-panel-distribution.test.cjs, tests/mep-panel-wire.test.cjs, tests/mep-lighting.test.cjs pass.",
+        "Served build index-YzzZY2AW.js, 30 Dec, through the ribbon: Systems tab, MEP Systems button, Add panel and Add load / circuit - no injection. Panel LP-1 (230 V, 1-phase, 100 A bus, 24 spaces) with three circuits: Lighting - Lobby 1200 VA ckt 1 10 A DF 1.0, Socket outlets 2400 VA ckt 2 16 A DF 0.8, AC unit - Lobby 3600 VA ckt 3 20 A DF 1.0. The panel printed Connected 7200.0 VA, Demand 6720.0 VA, Demand current 29.22 A, Spaces 3/24 and the rows 5.22 / 8.35 / 15.65 A with breaker 10 / 16 / 20 A and status ok. Hand arithmetic agrees: 1200+2400+3600 = 7200, 1200+1920+3600 = 6720, 6720/230 = 29.22, 3600/230 = 15.65. Diagnostics report nothing and the panel says so. Frame /downloads/panel-pb2-1-three-circuits.png.",
+        "PROVEN SERVED, build index-CM956NJI.js, 30 Dec: the schedule survives a save and a reload. A wall was drawn, panel LP-1 (230 V, 1-phase, 100 A, 24 spaces) and two loads were added through MEP Systems, then the ribbon's \"Save as project\" turned the pill from \"No project\" to \"Untitled project\" and recorded the project pointer. After a full page reload the app reopened that project (header \"Untitled project\", the wall back in the model) and MEP Systems showed the same schedule, same panel id P-mya999tr: Connected 3600.0 VA, Demand 3120.0 VA, Demand current 13.57 A, Spaces 2/24, rows Lighting - Lobby 5.22 A / 10 A / ok and Socket outlets 8.35 A / 16 A / ok. Frame /downloads/panel-ph1-2-after-reload.png, probe .panel11.mjs.",
+        "30 Dec: the electrical panel schedule got its served proof - three circuits on one panel, totals matching hand arithmetic through the ribbon.",
+        "30 Dec: the panel schedule is also proven to survive save and reopen, so the electrical row now owes only a named code table.",
+        "31 Dec, post-fix served on index-CHYxtq2N.js (probe .elec2.mjs): the same three circuits on the same 230 V panel now read design currents 13.04 / 20.00 / 43.48 A with breakers 16 / 25 / 50, all ok - the continuous water heater at 43.48 A where the pre-fix build showed 34.78 A - and the add-load form carries the \"Continuous load (3 hours or more, sized at 125%)\" checkbox. Connected 15,600 VA and Demand 15,600 VA are unchanged: the 125% is a sizing rule, not extra load."
       ],
       "limitations": [
+        "Calculations are pinned against our own fixtures, not a published table.",
         "A page reload with no project open starts an empty session by design; the schedule is saved with the project, through File ▸ Save or the ribbon's \"Save as project\".",
-        "Demand and continuous-load sizing are checked against the NEC tables; the lighting-layout side (lumens, uniformity) is still pinned against our own fixtures."
+        "The lighting-layout calculations are still pinned against our own fixtures; only the demand and continuous-load rules are checked against the published tables."
       ],
       "id": "mep-electrical-and-lighting",
       "area": "MEP",
       "maturity": "limited",
       "capability": "Electrical circuits, panel distribution, demand factors, wire sizing and lighting layout, with the calculations the panel schedule depends on.",
-      "exists": "src/modules/mep/electrical.ts (loads, circuits, panels, panel schedule, wire sizing), electrical-calc.ts (voltage drop, conductor selection), distribution.ts (cascade and demand roll-up), demand-factors.ts (NEC 220-style demand rules), protection-coordination.ts, lighting.ts, electrical-code-checks.ts (the published-reference checks), the MEP lifecycle panel's electrical panel schedule, and the panel/wire tests.",
-      "missing": "The demand rules are now checked against the published NEC tables, and the panel schedule applies the continuous-load 125% rule. What is still open: the post-fix served number for the continuous circuit (the fix is in this change; the served schedule on the deployed build has to read 43.48 A where the pre-fix build read 34.78 A), and the same external check for the lighting-layout side (lumens, uniformity), which is still pinned against our own fixtures.",
+      "exists": "src/modules/mep/electrical.ts, electrical-calc.ts, distribution.ts, demand-factors.ts, protection-coordination.ts, lighting.ts and the panel/wire tests.",
+      "missing": "The demand rules are checked against the published NEC tables, and the panel schedule applies the continuous-load 125% rule - both proven served. What is still open: the lighting-layout side (lumens, uniformity), which is still pinned against our own fixtures, and the protection-coordination screening, which is not checked against a published selectivity table.",
       "risk": "Medium. A panel schedule is a document an electrician works from; a wrong demand factor is a safety issue, not a cosmetic one.",
       "required_change": "Pin the demand and protection numbers against a named code table in a test.",
       "depends_on": [
@@ -902,17 +906,21 @@
         "src/modules/mep/fire.ts"
       ],
       "evidence": [
-        "tests/mep-plumbing.test.cjs, tests/mep-drainage.test.cjs, tests/mep-fire.test.cjs, tests/mep-protection-coordination.test.cjs pass."
+        "31 Dec, drainage, served on index-DV7hhv2W (probes .drain2/.drain5/.drain12/.save2): Systems > Pipe, Slope % set to -2 in the place-options bar, two clicks to draw. The run stores elevation 0 and endElevation -0.9827 over 49.137 m - a 2.000% fall. Extending the branch with a second segment keeps the first at 2.000% and starts the second at elevation -0.7224, continuing the first's -0.7188 across the 0.12 m gap. After Save as project (state saved, ~6 s) a reload brings the project back by itself with the same element and endElevation -0.9827370.",
+        "31 Dec, fire: fire-code-checks.ts checks the hazard presets against NFPA 13's published values with the conversion shown - light 0.10 gpm/ft² = 4.07 L/min·m² and 225 ft² = 20.90 m², and the same for ordinary groups 1 and 2 and extra hazards 1 and 2 - and layoutCoverageCheck() checks a head grid on both coverage per head and the larger axis spacing. The square-grid limit comes out at 4.57 m for light hazard, which is the published 15 ft: the area limit and the spacing limit are the same rule seen twice. tests/mep-fire-code-checks.test.cjs covers it (8 cases).",
+        "31 Dec, served on index-CHYxtq2N.js (probes .fire9/.fire10), through the ribbon: Systems > MEP Toolkit > Calculator: Sprinkler Design Demand (density/area), light hazard, 139 m2 design area, K80. At coverage 25 m2 per head it reports Design density 4.1 L/min.m2, 6 heads flowing, end-head flow 102.5 L/min at 1.64 bar, sprinkler demand 615 L/min, hose 378, total 993 L/min, 30 min - and the warning \"Head coverage 25.0 m^2 exceeds the 20.9 m^2 maximum for light.\" At coverage 12 m2 per head the same inputs give 12 heads flowing, 49.2 L/min at 0.38 bar, 590 L/min sprinkler demand, 968 L/min total, and no coverage warning. The 20.9 m2 the dialog enforces is the same published value the NFPA 13 check converts from 225 ft2."
       ],
       "limitations": [
-        "No edit-and-reopen run; no external standard check."
+        "The drainage proof is a run drawn at a slope and extended along its chain; a branch re-routed by dragging an endpoint has not been proven to keep its fall.",
+        "The fire numbers are design aids: the checks reproduce published densities, areas and the spacing they imply, and the AHJ with the listed criteria still governs.",
+        "The sprinkler check takes coverage per head from the calculator's input; it does not measure head spacing off the placed sprinklers in the model."
       ],
       "id": "mep-plumbing-drainage-fire",
       "area": "MEP",
       "maturity": "limited",
       "capability": "Gravity drainage with falls, plumbing stacks and fixtures, and fire protection runs with their coverage checks.",
-      "exists": "src/modules/mep/plumbing.ts, drainage.ts, slope.ts, fire.ts, protection-coordination.ts, hosted-elements.ts.",
-      "missing": "No served proof of a drainage run holding its fall across edits, and no external check of a sprinkler coverage calculation.",
+      "exists": "src/modules/mep/plumbing.ts, drainage.ts (DFU sizing), slope.ts (falls and end elevations), fire.ts (K-factor hydraulics, NFPA 13 hazard presets, density/area demand), fire-code-checks.ts (the published-reference checks), protection-coordination.ts, hosted-elements.ts, and the MEP Design Toolkit's Sprinkler Design Demand and Drainage Size calculators.",
+      "missing": "Both halves are proven served: a drainage run drawn at a fall keeps it, keeps it when the branch is extended, and keeps it through a save and reload; and the toolkit's Sprinkler Design Demand flags a layout whose coverage per head exceeds the hazard's maximum while a compliant one passes. What is left: the drainage proof covers a run drawn at a slope and extended, not a branch re-routed by dragging an endpoint, and the sprinkler check reads coverage per head from the calculator's own input rather than measuring it off placed heads in the model.",
       "risk": "Medium to high. A drain that loses its slope after an edit is a construction error that shows up on site.",
       "required_change": "Run a drainage branch on the served build, edit the run, and assert the fall survives; pin the coverage calculation against a named standard.",
       "depends_on": [
