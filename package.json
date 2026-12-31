@@ -641,6 +641,7 @@
     "test:mep-lighting": "node tests/mep-lighting.test.cjs",
     "test:mep-hosted-elements": "node tests/mep-hosted-elements.test.cjs",
     "test:mep-demand-factors": "node tests/mep-demand-factors.test.cjs",
+    "test:mep-electrical-code-checks": "node tests/mep-electrical-code-checks.test.cjs",
     "test:vertical-openings": "node tests/vertical-openings.test.cjs",
     "test:parametric-wiring": "node tests/parametric-wiring.test.cjs",
     "test:join-advanced": "node tests/join-advanced.test.cjs",

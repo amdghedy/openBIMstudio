@@ -82,6 +82,10 @@ export function openMepLifecyclePanel(): void {
         { kind: "number", key: "breakerRatingA", label: "Breaker rating", default: 10, unit: "A", validate: x => Number.isFinite(Number(x)) && Number(x) > 0 ? null : "Must be positive" },
         { kind: "number", key: "poles", label: "Breaker poles (1, 2 or 3)", default: 1, validate: x => [1, 2, 3].includes(Number(x)) ? null : "Must be 1, 2 or 3" },
         { kind: "number", key: "demandFactor", label: "Demand factor (0–1)", default: 1, step: 0.05, validate: x => Number.isFinite(Number(x)) && Number(x) >= 0 && Number(x) <= 1 ? null : "Must be between 0 and 1" },
+        // NEC 210.19(A)(1)/210.20(A): a continuous load is sized at 125% for the
+        // conductors and the breaker. Without a way to mark one, the schedule
+        // sized every circuit at 100% and the rule could not be applied at all.
+        { kind: "checkbox", key: "continuous", label: "Continuous load (3 hours or more, sized at 125%)", default: false },
       ],
       submitLabel: "Add load",
     });
@@ -97,7 +101,7 @@ export function openMepLifecyclePanel(): void {
     if (panel.circuits.some((x: any) => x.circuitNumber === circuitNumber)) { uiAlert("That circuit number is already used on this panel."); return; }
     const id = "L-" + Date.now().toString(36);
     const circuitId = "C-" + Date.now().toString(36);
-    const load = { id, name: name.trim(), apparentPowerVA, voltageV: panel.voltageV, phase: panel.phase, poles, demandFactor, panelId: panel.id, circuitNumber };
+    const load = { id, name: name.trim(), apparentPowerVA, voltageV: panel.voltageV, phase: panel.phase, poles, demandFactor, continuous: v.continuous === true || v.continuous === "true", panelId: panel.id, circuitNumber };
     const circuit = { id: circuitId, panelId: panel.id, circuitNumber, loadIds: [id], breakerRatingA, poles, voltageV: panel.voltageV, phase: panel.phase };
     const panels = current.panels.map((p: any) => p.id === panel.id ? { ...p, circuits: [...p.circuits, circuit] } : p);
     const issues = lifecycle.setElectricalDistribution(panels, [...current.loads, load]);

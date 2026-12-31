@@ -24,6 +24,13 @@ export interface ElectricalLoad {
   powerFactor?: number;
   /** Demand factor in [0, 1]. Defaults to 1. */
   demandFactor?: number;
+  /**
+   * The load runs continuously (3 hours or more, NEC 100). Branch-circuit
+   * conductors and overcurrent protection are then sized at 125% of the load
+   * current (210.19(A)(1), 210.20(A)), which is what the schedule's design
+   * current reports — not the plain VA/V the load draws.
+   */
+  continuous?: boolean;
   /** Optional panel ID assignment. */
   panelId?: string;
   /** Optional circuit number assignment. */
@@ -350,7 +357,13 @@ export function buildPanelSchedule(panel: ElectricalPanel, loads: readonly Elect
     const demandVA = rowLoads.reduce((sum, load) => {
       try { return sum + effectiveDemandVA(load); } catch { return sum; }
     }, 0);
-    const designCurrentA = circuit.designCurrentA ?? currentFromVA(demandVA, circuit.voltageV, circuit.phase);
+    const continuous = rowLoads.some((load) => load.continuous === true);
+    const loadCurrentA = circuit.designCurrentA ?? currentFromVA(demandVA, circuit.voltageV, circuit.phase);
+    // NEC 210.19(A)(1)/210.20(A): a continuous load is sized at 125% for the
+    // conductors and the overcurrent device. The wire sizing below rides on this
+    // number, so leaving it at the drawn current sized a continuous circuit at
+    // 100% and under-sized both.
+    const designCurrentA = continuous ? loadCurrentA * 1.25 : loadCurrentA;
     // Wire sizing + voltage drop ride with the row: their findings carry the
     // same weight as the distribution diagnostics for the row status.
     const wire = wireCircuit(circuit, designCurrentA, panel.id);
