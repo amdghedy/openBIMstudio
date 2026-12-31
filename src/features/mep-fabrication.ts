@@ -25,6 +25,7 @@ import {
   inWgToPa, paToInWg, psiToKpa, kpaToPsi,
 } from "../modules/mep/convert";
 import { designDemand, HAZARD_PRESETS, K_FACTORS } from "../modules/mep/fire";
+import { FIRE_CODE_CHECK_JURISDICTION, NFPA13_REFERENCE, fireCodeReferenceChecks, layoutCoverageCheck } from "../modules/mep/fire-code-checks";
 import { voltageDrop, selectConductor, CONDUCTOR_SIZES } from "../modules/mep/electrical-calc";
 import { insulatePipe, insulateDuct, condensationRisk, runTakeoff } from "../modules/mep/insulation";
 import {
@@ -197,6 +198,8 @@ export function setupMepFabrication(): void {
   registerCommand({ id: "mep.toolkit", label: "MEP Design Toolkit\u2026", category: "MEP", run: () => void openMepDesignToolkit() });
   registerCommand({ id: "mep.fixture-demand", label: "Fixture-Unit Demand (Hunter curve)", category: "MEP", run: () => void fixtureDemandCalc() });
   registerCommand({ id: "mep.sprinkler-demand", label: "Sprinkler Design Demand", category: "MEP", run: () => void sprinklerCalc() });
+  registerCommand({ id: "mep.fire-code-check", label: "NFPA 13 Code Check (hazard presets vs published)", category: "MEP", hint: "Compare the sprinkler hazard presets against NFPA 13's published densities and maximum areas", run: () => fireCodeCheckReport() });
+  registerCommand({ id: "mep.run-slopes", label: "MEP Run Slopes (stored fall per run)", category: "MEP", hint: "List every pipe, duct, conduit and tray run with its stored start/end elevation and the percentage fall that comes to", run: () => runSlopeReport() });
   registerCommand({ id: "mep.voltage-drop", label: "Voltage Drop Check", category: "MEP", run: () => void voltageDropCalc() });
   registerCommand({ id: "mep.network-audit", label: "MEP Network Audit \u2014 Pressure Loss Report", category: "MEP", run: () => void networkAuditCalc() });
   registerCommand({ id: "mep.zone-loads", label: "Zone Heating & Cooling Loads (CLTD)", category: "MEP", run: () => void zoneLoadCalc() });
@@ -494,6 +497,34 @@ async function sprinklerCalc(): Promise<void> {
     kFactor: Number(vals.k),
     headCount: Number(vals.heads) > 0 ? Number(vals.heads) : 0,
   });
+  // The published-value checks ride with the result: the calculator's own numbers
+  // are design aids, and the only way a user can see whether the preset behind
+  // them still matches NFPA 13 is to show the comparison where the numbers are.
+  const hazardId = String(vals.hazard);
+  const coverageM2 = Number(vals.coverage);
+  const codeChecks = fireCodeReferenceChecks().filter((c) => c.id.endsWith(`-${hazardId}`));
+  const layout = (() => {
+    try {
+      // A square grid with this coverage per head: side = sqrt(coverage).
+      const side = Math.sqrt(coverageM2);
+      return layoutCoverageCheck(hazardId, side, side);
+    } catch { return null; }
+  })();
+  const pct = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
+  const codeRows: ResultRow[] = codeChecks.map((c) => ({
+    label: c.id.includes("density") ? `NFPA 13 density (${c.publishedValue} ${c.publishedUnit})` : `NFPA 13 max area (${c.publishedValue} ${c.publishedUnit})`,
+    value: `${c.computedMetric} vs ${c.expectedMetric.toFixed(2)} — ${pct(c.deviationPct)}`,
+    strong: !c.passed,
+  }));
+  if (layout) {
+    codeRows.push({
+      label: "Layout coverage / spacing",
+      value: layout.withinCoverage && layout.withinSpacing
+        ? `within ${layout.maxCoverageM2} m² per head and ${layout.publishedMaxSpacingM.toFixed(2)} m spacing`
+        : layout.messages.join(" "),
+      strong: !(layout.withinCoverage && layout.withinSpacing),
+    });
+  }
   showResultDialog("Sprinkler Design Demand", [
     { label: "Design density", value: `${r.densityLminM2} L/min\u00B7m\u00B2` },
     { label: "Heads flowing", value: String(r.headCount) },
@@ -503,7 +534,14 @@ async function sprinklerCalc(): Promise<void> {
     { label: "Hose allowance", value: `${r.hoseAllowanceLmin} L/min` },
     { label: "Total demand", value: `${r.totalDemandLmin.toFixed(0)} L/min`, strong: true },
     { label: "Supply duration", value: `${r.durationMin} min` },
-  ], [...r.warnings, "Design aid \u2014 the listed criteria and the AHJ govern the final calculation."]);
+    ...codeRows,
+  ], [
+    ...r.warnings,
+    ...(layout && !(layout.withinCoverage && layout.withinSpacing) ? layout.messages : []),
+    ...codeChecks.filter((c) => !c.passed).map((c) => `${c.id}: the module carries ${c.computedMetric}, NFPA 13 says ${c.expectedMetric.toFixed(2)}.`),
+    `Code checks: ${FIRE_CODE_CHECK_JURISDICTION} — ${NFPA13_REFERENCE}.`,
+    "Design aid \u2014 the listed criteria and the AHJ govern the final calculation.",
+  ]);
 }
 
 // ── Voltage drop ─────────────────────────────────────────────────────────
@@ -1288,6 +1326,71 @@ async function hostedAuditCalc(): Promise<void> {
   } catch (e) {
     window.dispatchEvent(new CustomEvent("obs-toast", { detail: { message: `Host audit failed: ${(e as Error).message}`, kind: "error" } }));
   }
+}
+
+// ── MEP run slope report ────────────────────────────────────
+
+/**
+ * Every MEP run's fall, read off the model rather than off a calculator.
+ *
+ * A drainage run is specified by its fall, and the only place that fall lives
+ * is the element's own elevation/endElevation pair. Nothing showed it, so
+ * "does this branch keep its slope" could only be answered by opening each
+ * element's properties one at a time - and not at all by anyone checking a
+ * model they did not draw. This reports the stored pair and the percentage it
+ * comes to, per run, so the answer is a list.
+ */
+export function runSlopeReport(): void {
+  const api = (ctx.features as any).authoring;
+  const els: any[] = typeof api?.getElements === "function" ? api.getElements() : [];
+  const runs = els.filter((e) => e?.params?.start && e?.params?.end &&
+    ["pipe", "duct", "conduit", "cabletray", "cable-tray"].includes(String(e.type)));
+  if (!runs.length) {
+    showResultDialog("MEP Run Slopes", [], ["No MEP runs in this model. Draw a pipe or a duct, then open this again."]);
+    return;
+  }
+  const rows: ResultRow[] = runs.map((e) => {
+    const [sx, sz] = e.params.start as [number, number];
+    const [ex, ez] = e.params.end as [number, number];
+    const horiz = Math.hypot(ex - sx, ez - sz);
+    const elev = Number(e.params.elevation ?? 0);
+    const endElev = e.params.endElevation == null ? null : Number(e.params.endElevation);
+    const slopePct = endElev == null || horiz === 0 ? null : ((elev - endElev) / horiz) * 100;
+    const name = String(e.name ?? e.id ?? "run").slice(0, 18);
+    return {
+      label: `${name} (${e.type})`,
+      value: endElev == null
+        ? `${elev.toFixed(3)} m, level`
+        : `${elev.toFixed(3)} → ${endElev.toFixed(3)} m over ${horiz.toFixed(3)} m = ${slopePct!.toFixed(3)}%`,
+      strong: endElev != null && Math.abs(slopePct!) < 0.5,
+    };
+  });
+  const falling = rows.filter((r) => /%/.test(r.value) && !r.strong).length;
+  showResultDialog("MEP Run Slopes", rows, [
+    `${runs.length} run(s); ${falling} carry a fall of 0.5% or more. The percentage is (start elevation − end elevation) / horizontal length.`,
+    "Read from the model's stored elevations, so it is the fall the geometry has, not a value re-derived from the inputs it was drawn with.",
+  ]);
+}
+
+// ── NFPA 13 code check report ────────────────────────────────
+
+/** Every hazard preset against the published NFPA 13 value it claims to represent. */
+export function fireCodeCheckReport(): void {
+  const checks = fireCodeReferenceChecks();
+  const pct = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
+  const rows: ResultRow[] = checks.map((c) => ({
+    label: `${c.id.replace("nfpa13-", "")} (${c.publishedValue} ${c.publishedUnit})`,
+    value: `${c.computedMetric} vs ${c.expectedMetric.toFixed(2)} \u2014 ${pct(c.deviationPct)}`,
+    strong: !c.passed,
+  }));
+  const failed = checks.filter((c) => !c.passed);
+  showResultDialog("NFPA 13 Code Check", rows, [
+    failed.length
+      ? `${failed.length} check(s) outside the tolerance: ${failed.map((c) => c.id).join(", ")}.`
+      : `All ${checks.length} checks reproduce the published value within ${checks[0]?.tolerancePct ?? 1}%.`,
+    `Jurisdiction: ${FIRE_CODE_CHECK_JURISDICTION} \u2014 ${NFPA13_REFERENCE}.`,
+    "A check against published values is not a compliance claim: the adopted code, the listed criteria and the AHJ govern.",
+  ]);
 }
 
 // ── Toolkit dispatcher ────────────────────────────────────────────

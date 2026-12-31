@@ -174,9 +174,13 @@ t("REAL repository counts are pinned (gate sees every registration)", () => {
   // export.cad_layer_mapping open the sheet CAD export and the layer
   // mapping editor. 659 -> 661 Batch 8 Wave 4:
   // manage.transfer_standards and manage.documentation_templates open
-  // the Transfer Project Standards / Documentation Templates dialog.)
-  assert.match(r.stdout, /661 registered commands \(522 literal \+ 139 dynamic\)/);
-  assert.match(r.stdout, /664 catalog entries \(3 pattern\)/);
+  // the Transfer Project Standards / Documentation Templates dialog.
+  // 661 -> 663 on 2026-12-31: mep.fire-code-check (the NFPA 13 report) and
+  // mep.run-slopes (stored fall per MEP run) give the published-value checks and
+  // the slope readout a door each; both enter the catalog as unverified, which
+  // is what a new command starts as.)
+  assert.match(r.stdout, /663 registered commands \(524 literal \+ 139 dynamic\)/);
+  assert.match(r.stdout, /666 catalog entries \(3 pattern\)/);
   assert.match(r.stdout, /0 unresolved dynamic site\(s\)/);
 });
 console.log(`=== tool catalog gate: ${n} passed ===`);
