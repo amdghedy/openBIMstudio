@@ -17472,7 +17472,17 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       // they select, move, plot and save like anything else drawn here.
       if (!doc) { logCmd("DETAILCATALOG: no drawing open."); return; }
       const c = view ? { x: view.cx, y: view.cy } : { x: 0, y: 0 };
-      const built = buildDetailCatalog({ x: c.x, y: c.y }, { layer: currentLayer });
+      // The command says DETAILS, and the catalogue is built for that layer, but
+      // it was placing on whatever layer happened to be current - so the served
+      // run landed 28 lines and 6 labels on layer 0, where nothing expects them
+      // and a user who asks where they went has no answer. Create the layer if
+      // the drawing does not have it and put the components there.
+      const detailLayer = "DETAILS";
+      if (!doc.layers.some((l) => l.name === detailLayer)) {
+        doc.layers.push({ name: detailLayer, color: 7, lineType: "Continuous" });
+        buildLayers();
+      }
+      const built = buildDetailCatalog({ x: c.x, y: c.y }, { layer: detailLayer });
       if (!built.entities.length) { logCmd("DETAILCATALOG: the component library is empty."); return; }
       addEntities(built.entities);
       // The components land at real size around the view centre, which is far
@@ -17482,7 +17492,7 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       // does, so placing is enough on its own.
       const fitted = fitExtents();
       logCmd(
-        `DETAILCATALOG: ${built.placements.length} component(s) placed on layer ${currentLayer} ` +
+        `DETAILCATALOG: ${built.placements.length} component(s) placed on layer ${detailLayer} ` +
         `(${built.lines} line(s), ${built.labels} label(s))` +
         (fitted === null ? "." : " — zoomed to fit."),
       );

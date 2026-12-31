@@ -49,7 +49,7 @@ test('Details: seed catalog places the built-in components as real drawing geome
   // The palette row's route: run the drawing command through the editor hook.
   const ran = await page.evaluate(() => (window as any).__OBS_CTX__.features.cadRun('DETAILCATALOG'));
   expect(ran, 'the editor took the command through the palette hook').toBe(true);
-  await expect.poll(hist, { timeout: 15000 }).toMatch(/DETAILCATALOG: 6 component\(s\) placed on layer \S+ \(28 line\(s\), 6 label\(s\)\)/);
+  await expect.poll(hist, { timeout: 15000 }).toMatch(/DETAILCATALOG: 6 component\(s\) placed on layer DETAILS \(28 line\(s\), 6 label\(s\)\)/);
   // Placing is enough on its own: the components are drawn at real size around
   // the view centre, so without a fit the user sees one giant label with the
   // geometry off the edge. The view must already be fitted when the command

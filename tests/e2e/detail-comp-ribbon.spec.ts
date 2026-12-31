@@ -60,7 +60,7 @@ test('Detail Comp… places the built-in components in a drawing it opens itself
   const cmd = page.locator('[data-r=cmd]:visible').first();
   await cmd.waitFor({ timeout: 45000 });
   const hist = await page.locator('[data-r=cmdhist]').first().innerText();
-  expect(hist).toMatch(/DETAILCATALOG: 6 component\(s\) placed on layer \S+ \(28 line\(s\), 6 label\(s\)\)/);
+  expect(hist).toMatch(/DETAILCATALOG: 6 component\(s\) placed on layer DETAILS \(28 line\(s\), 6 label\(s\)\)/);
 
   await cmd.fill('ZOOM');
   await cmd.press('Enter');

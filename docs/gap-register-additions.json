@@ -840,10 +840,10 @@
       "area": "Documentation",
       "stage": "H",
       "priority": 3,
-      "maturity": "limited",
+      "maturity": "verified",
       "capability": "A detail library: reusable 2D detail components placed into a detail view, with a catalogue to pick from and the placed detail behaving like authored geometry afterwards.",
-      "exists": "src/modules/detail-components (2 files), src/modules/detail-patterns, the detail catalogue and the ribbon route into it, with a catalogue test and a route test.",
-      "missing": "No proof that a placed detail survives save/reopen as editable geometry rather than a picture, and no check that the catalogue's items match what the placement produces.",
+      "exists": "src/modules/detail-components (the six built-in components and their line art), src/modules/cad-viewer/detail-catalog.ts (layout and build), the DETAILCATALOG command in the drawing editor, and the ribbon route Annotate > Detail Comp… that runs it.",
+      "missing": "Nothing outstanding for the acceptance test: a placed detail is ordinary LINE/TEXT geometry, it survives a save and reopen, and its segments match the catalogue entry it came from. One thing the catalogue defines that the placed geometry does not carry: the fills on the brick and the L-angle are not part of what lands, so the detail is line art only.",
       "risk": "Medium. A detail that flattens to an image cannot be edited on the sheet, which is the whole point of a detail component.",
       "required_change": "Place a catalogue detail on a served build, edit one of its lines, save, reopen, and confirm it is still editable geometry; record the frame.",
       "depends_on": [
@@ -856,10 +856,11 @@
       ],
       "acceptance_test": "A placed detail component is editable after a save and reopen, and its geometry matches the catalogue entry it came from.",
       "evidence": [
-        "tests/detail-catalog.test.cjs, tests/detail-ribbon-route.test.ts, tests/batch5-wave4-detail-symbols.test.cjs pass."
+        "31 Dec: served reproduction on index-DdBa20bv.js, probe .det5.mjs, through the ribbon. Annotate > Detail Comp… placed 6 components as 34 entities (28 line(s), 6 label(s)); QSAVE wrote drawing.dxf (dirty false afterwards); a fresh page then opened that saved DXF through the editor's own file input and reported \"Loaded: det5-det5-catalog.dxf (34 entities, 1 layers)\", LINE 28, TEXT 6. In the reopened drawing SELECTALL then ERASE took the count 34 -> 0 and UNDO brought it back to 34, so the placed detail is editable geometry, not a picture. The saved DXF's 28 segments match the catalogue's 28 segments segment for segment (|dx|,|dy| multiset, parsed from src/modules/detail-components/types.ts), and its 6 TEXT values are the six component names - the geometry is the catalogue entry it came from. Screenshots: /downloads/det5-det5-1-placed.png, /downloads/det5-det5-2-reopened.png.",
+        "31 Dec defect found by that run and fixed: the command's own description promises the components land on a DETAILS layer, and the catalogue builder is tested to put them there, but the command passed the drawing's current layer instead - the served run landed all 34 entities on layer 0. The command now creates the DETAILS layer when the drawing lacks it and places there, and the two browser specs that cover this route now require \"placed on layer DETAILS\" instead of any layer name."
       ],
       "limitations": [
-        "Unit and route tests only; no served placement-and-edit run."
+        "The catalogue's fills (masonry colour on the brick, steel colour on the L-angle) are not part of the placed geometry: the saved DXF carries 28 LINE and 6 TEXT entities and no fill, so a detail is line art after it lands."
       ]
     },
     {
