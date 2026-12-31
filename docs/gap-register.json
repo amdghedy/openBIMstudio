@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2026-12-31T09:13:35.851Z",
-    "base": "9731ebff",
+    "at": "2026-12-31T11:04:59.871Z",
+    "base": "7ebe5390",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -902,17 +902,19 @@
         "src/modules/mep/fire.ts"
       ],
       "evidence": [
-        "tests/mep-plumbing.test.cjs, tests/mep-drainage.test.cjs, tests/mep-fire.test.cjs, tests/mep-protection-coordination.test.cjs pass."
+        "31 Dec, drainage, served on index-DV7hhv2W (probes .drain2/.drain5/.drain12/.save2): Systems > Pipe, Slope % set to -2 in the place-options bar, two clicks to draw. The run stores elevation 0 and endElevation -0.9827 over 49.137 m - a 2.000% fall. Extending the branch with a second segment keeps the first at 2.000% and starts the second at elevation -0.7224, continuing the first's -0.7188 across the 0.12 m gap. After Save as project (state saved, ~6 s) a reload brings the project back by itself with the same element and endElevation -0.9827370.",
+        "31 Dec, fire: fire-code-checks.ts checks the hazard presets against NFPA 13's published values with the conversion shown - light 0.10 gpm/ft² = 4.07 L/min·m² and 225 ft² = 20.90 m², and the same for ordinary groups 1 and 2 and extra hazards 1 and 2 - and layoutCoverageCheck() checks a head grid on both coverage per head and the larger axis spacing. The square-grid limit comes out at 4.57 m for light hazard, which is the published 15 ft: the area limit and the spacing limit are the same rule seen twice. tests/mep-fire-code-checks.test.cjs covers it (8 cases)."
       ],
       "limitations": [
-        "No edit-and-reopen run; no external standard check."
+        "The drainage proof is a run drawn at a slope and extended along its chain; a branch re-routed by dragging an endpoint has not been proven to keep its fall.",
+        "The fire numbers are design aids: the checks reproduce published densities, areas and the spacing they imply, and the AHJ with the listed criteria still governs."
       ],
       "id": "mep-plumbing-drainage-fire",
       "area": "MEP",
       "maturity": "limited",
       "capability": "Gravity drainage with falls, plumbing stacks and fixtures, and fire protection runs with their coverage checks.",
-      "exists": "src/modules/mep/plumbing.ts, drainage.ts, slope.ts, fire.ts, protection-coordination.ts, hosted-elements.ts.",
-      "missing": "No served proof of a drainage run holding its fall across edits, and no external check of a sprinkler coverage calculation.",
+      "exists": "src/modules/mep/plumbing.ts, drainage.ts (DFU sizing), slope.ts (falls and end elevations), fire.ts (K-factor hydraulics, NFPA 13 hazard presets, density/area demand), fire-code-checks.ts (the published-reference checks), protection-coordination.ts, hosted-elements.ts, and the MEP Design Toolkit's Sprinkler Design Demand and Drainage Size calculators.",
+      "missing": "The drainage half is proven served: a run drawn at a set fall keeps it, keeps it when the branch is extended, and keeps it through a save and reload. The fire half is checked against NFPA 13's published densities and areas and the coverage/spacing rule is enforced on a layout. What is left: the served run of the toolkit's Sprinkler Design Demand calculator (its form control has not yet been driven by a probe, so the served dialog is owed), and the drainage proof covers a run drawn at a slope and extended - not a branch re-routed by dragging an endpoint.",
       "risk": "Medium to high. A drain that loses its slope after an edit is a construction error that shows up on site.",
       "required_change": "Run a drainage branch on the served build, edit the run, and assert the fall survives; pin the coverage calculation against a named standard.",
       "depends_on": [
