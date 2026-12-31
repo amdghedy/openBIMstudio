@@ -11,6 +11,7 @@
  * Both clash violations and standards violations can be written to the
  * same archive, distinguished by TopicType.
  */
+import { cameraFromClash, exceptionsBlock } from "./bcf-viewpoint";
 import JSZip from "jszip";
 import type { ElementClash, ClashKind } from "../../features/clash-engine";
 import { getClashState, listClashes, testNameInput, type ClashStatus } from "../../features/clash";
@@ -197,7 +198,7 @@ export function clashToTopic(
       author: cm.author, date: cm.date, text: cm.text, guid: cm.id,
     })),
     selection,
-    camera: opts.getCamera?.(),
+    camera: opts.getCamera?.() ?? cameraFromClash(c) ?? undefined,
     snapshotDataUrl: opts.getSnapshot?.(),
   };
 }
@@ -350,13 +351,7 @@ ${t.selection!.map((c) =>
   `${c.originatingSystem ? ` OriginatingSystem="${xmlEscape(c.originatingSystem)}"` : ""}/>`
 ).join("\n")}
     </Selection>
-    <Visibility DefaultVisibility="false">
-      <Exceptions>
-${t.selection!.map((c) =>
-  `        <Component${c.ifcGuid ? ` IfcGuid="${xmlEscape(c.ifcGuid)}"` : ""}/>`
-).join("\n")}
-      </Exceptions>
-    </Visibility>
+${exceptionsBlock(t.selection!)}
     <ViewSetupHints SpacesVisible="false" SpaceBoundariesVisible="false" OpeningsVisible="false"/>
   </Components>`
     : `<Components><Visibility DefaultVisibility="true"/></Components>`;
