@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2026-12-31T22:23:39.942Z",
-    "base": "d1566d32",
+    "at": "2026-12-31T23:14:49.447Z",
+    "base": "fb3a18dc",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -2191,6 +2191,7 @@
         "Stage A audit 2026-12-26: writer located, no round-trip evidence found",
         "31 Dec 2026 served (production index-C4avsaxQ and a branch build of the same export): an authored wall and duct crossing, Clash Detective > Test Setup > A = wall (1), B = duct (1) > Run Test gives 1 clash; Analyze > BCF 2.1 downloads coordination-<date>.bcfzip (2540 bytes). Unzipped it contains bcf.version (VersionId=\"2.1\"), project.bcfp (the project name), extensions.xsd, and one topic folder with markup.bcf + viewpoint.bcfv. markup.bcf: Topic Guid, TopicType=\"Hard Clash\", TopicStatus=\"Open\", Title \"[INTERSECT] Wall 001 × Duct 001\", Priority High, Labels clash/intersect/hard-triangle, CreationDate and ModifiedDate, CreationAuthor, a Description naming A: Wall 001 [NATIVE_wall] (__authored__ / #1) and B: Duct 001 [NATIVE_duct] (__authored__ / #2) with the overlap volume 61200.02 cm³, the method and the triangle-pair count, and a Viewpoint reference.",
         "31 Dec 2026 fixed and served (branch build of the BCF viewpoint change, PR #1159): the viewpoint used to name nothing in its visibility exceptions for native geometry (each component was written as a bare <Component/> because only an IfcGuid was written there, and native elements have none) and carried no camera at all. It now writes the same AuthoringToolId/OriginatingSystem references the Selection does (IfcGuid when the element has one), drops components with no identifier, omits the block when nothing is identifiable, and adds a PerspectiveCamera framed from the union of the two element boxes (50-degree view, looking down the (1,1,1) diagonal). The re-exported archive reads: Exceptions with AuthoringToolId 1 and 2, OriginatingSystem __authored__, no bare <Component/>, PerspectiveCamera at 64.6767 / 80.1467 / 64.6767 with direction -0.5773 / -0.5773 / -0.5773 and FieldOfView 50.00.",
+        "1 Jan 2027 served (production index-DpN5Iggb, main d1566d32, deploy job ran and succeeded): the same clash and export on the deployed bundle gives the same archive - viewpoint.bcfv carries the AuthoringToolId 1 and 2 exceptions with OriginatingSystem __authored__ and a PerspectiveCamera (64.6767 / 80.1467 / 64.6767, direction -0.5773 / -0.5773 / -0.5773, FieldOfView 50.00), grep for a bare <Component/> returns 0, and markup.bcf still reads TopicType=\"Hard Clash\" / TopicStatus=\"Open\" / Title \"[INTERSECT] Wall 001 × Duct 001\".",
         "31 Dec 2026 unit: tests/bcf-viewpoint.test.cjs (6 cases) pins the camera framing distance and axis, the native references, the IfcGuid case, and that a blank component is dropped and the block omitted when nothing identifiable is left."
       ],
       "limitations": [
