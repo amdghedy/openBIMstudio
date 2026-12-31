@@ -631,6 +631,7 @@
     "test:kb-bim-csd": "node tests/kb-bim-csd-packing.test.cjs",
     "test:kb-bim-rules": "node tests/kb-bim-rules.test.cjs",
     "test:mep-fire-code-checks": "node tests/mep-fire-code-checks.test.cjs",
+    "test:fire-code-check-door": "node tests/fire-code-check-door.test.cjs",
     "test:gap-register-notes": "node tests/gap-register-notes.test.cjs",
     "test:cost-panel-empty-state": "node tests/cost-panel-empty-state.test.cjs",
     "test:mep-friction": "node tests/mep-friction.test.cjs",
