@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2026-12-31T14:26:02.596Z",
-    "base": "b4439e77",
+    "at": "2026-12-31T17:32:25.607Z",
+    "base": "f7d5f6de",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -1705,7 +1705,7 @@
       "evidence": [
         "31 Dec 2026 served (production index-CLTxAFlW, main 0920d372), defect: View > Quantities on a three-click duct chain (Duct 001 59.133 m, Duct 002 56.103 m) listed both runs with Pcs 1 and the m / m2 / m3 columns empty, and assigning a cost item with unit m and rate 42 booked $0 on both rows and a $0 Grand Total. The Properties panel showed those same numbers for the same elements.",
         "31 Dec 2026 served (production index-CLTxAFlW): the Cost Items tab's Add cost item button now adds a row - C-100 'Galvanised ductwork, supply air', unit m set through the row's select - and the assignment sticks to the take-off rows. The empty list was the case where the button was dead (body.innerHTML += re-parsed the body); fixed in 0920d372.",
-        "31 Dec 2026 served (branch build of b4439e77 served over HTTP, probe .qto1.mjs): the same three-click chain books Duct 001 59.13 m / 118.27 m2 / 14.19 m3 and Duct 002 56.1 m / 112.21 m2 / 13.47 m3 - 2.0 x L and 0.24 x L for a 600 x 400 mm duct - and with C-100 (unit m, rate 42) assigned the lines read $2,483.59 (= 59.133 x 42) and $2,356.33 (= 56.103 x 42), Grand Total $4,839.91. The metres reconcile with the geometry and the money with the metres.",
+        "31 Dec 2026 served (production index-DJ0J4Lz8, main f7d5f6de, probe .qto1.mjs): the same three-click chain books Duct 001 59.13 m / 118.27 m2 / 14.19 m3 and Duct 002 56.1 m / 112.21 m2 / 13.47 m3 against drawn lengths of 59.133 m and 56.103 m (2.0 x L and 0.24 x L for a 600 x 400 mm duct), and with C-100 (unit m, rate 42) assigned the lines read $2,483.59 (= 59.133 x 42) and $2,356.33 (= 56.103 x 42), Grand Total $4,839.91. The metres reconcile with the geometry and the money with the metres, on the deployed build.",
         "31 Dec 2026 unit: tests/cost-mep-run-takeoff.test.cjs (8 cases) pins the four run types, the sloped real length, the tray's open-channel surface, that a one-ended run books nothing, and that the take-off and the Properties rows agree for the same element.",
         "31 Dec 2026 served (production index-CHYxtq2N): NFPA 13 check rows in the Sprinkler Design Demand result - coverage 25 m2 flagged against the 20.9 m2 light-hazard maximum, 12 m2 clean - and the drainage chain at Slope % -2 storing 2.000% fall through an extension and a save plus reload."
       ],
