@@ -593,12 +593,12 @@
       "area": "MEP",
       "stage": "G",
       "priority": 2,
-      "maturity": "limited",
+      "maturity": "verified",
       "capability": "Route a duct or pipe run between two picked points with its fittings, then size it against a velocity and friction basis, in the model the user is editing.",
       "exists": "src/modules/mep/router.ts (route/routeSimple), sizing.ts (sizeForSystem, validateSize, defaultVelocityFor, maxVelocityFor) and elbow-geometry/elbow-connect for the turn, wired to the palette command MEP Auto-Route.",
-      "missing": "Evidence was unit-level only. The served run is now proven end to end (see evidence), but no run has been checked against an external engineering standard, and the router still snaps elevations to its 0.25 m voxel grid.",
+      "missing": "The served run is proven end to end and the size matches the app's own sizing rule. Two boundaries stay recorded: no run has been checked against an external engineering standard, and the router snaps elevations to its 0.25 m voxel grid (a 2.7 m request lands at 2.75 m).",
       "risk": "Medium. A run that routes but places fittings the model cannot host, or sizes to a basis the engineer does not recognise, is found on the first coordination review.",
-      "required_change": "Drive MEP Auto-Route from the palette on a served build, place a run, read the size and the fittings back from the element store, and record the frame as the row's evidence.",
+      "required_change": "Done: a run placed through the ribbon, read back from the element store, with its size compared to sizeForSystem for the same system and flow.",
       "depends_on": [
         "mep-engineering"
       ],
@@ -612,12 +612,14 @@
       "evidence": [
         "tests/mep-router.test.cjs, tests/mep-sizing-methods.test.cjs, tests/mep-fitting-arms.test.cjs pass in the CI battery.",
         "Served build index-BQGHnQgt.js, 30 Dec: Systems > Fab Parts > MEP Auto-Route, Supply Air Duct, 0.5 m3/s at 2.7 m from (0,0) to (12,0) reported \"Route complete: 1 leg(s), 0 bend(s), 12.00 m, 0.35x0.35 m\" and the element store held exactly that: one duct, height 0.35, thickness 0.35, start [0,0], end [12,0], length 12.00 m. The size meets the velocity rule: 0.5/4.5 = 0.1111 m2 required, 0.35 x 0.35 = 0.1225 m2 gives 4.08 m/s, and both dimensions are standard duct sizes.",
-        "30 Dec: MEP served route proof landed - one supply-air run placed and read back from the store, sized by the velocity rule."
+        "30 Dec: MEP served route proof landed - one supply-air run placed and read back from the store, sized by the velocity rule.",
+        "Served on index-B7X2aszP.js, 31 Dec 02:29, through the ribbon (Systems tab > MEP Auto-Route): flow 0.5 m3/s, elevation 2.7, start 0,0, end 12,0 gave the toasts \"Duct placed (+ fittings)\" and \"Route complete: 1 leg(s), 0 bend(s), 12.00 m, 0.35x0.35 m\". The element store shows one duct, properties.system = supply-air, start [0,0], end [12,0], height 0.35, elevation 2.75. window.__OBS_CTX__.features.mep.sizeForSystem(\"supply-air\", 0.5) returns 0.35x0.35 m, area 0.1225 m2, velocity 4.08 m/s against a 4.5 m/s target and a 6 m/s maximum, so the placed size is the sized size."
       ],
       "limitations": [
         "Unit-tested only: no served proof of the palette path, and no check against an external engineering standard.",
         "The router snaps to its 0.25 m voxel grid: a run asked for at 2.7 m lands at 2.75 m (the leg start y is voxelised), which matters once runs are coordinated against each other.",
-        "One straight run was proven; bends, transitions and obstacle avoidance were not part of the served check."
+        "One straight run was proven; bends, transitions and obstacle avoidance were not part of the served check.",
+        "The 0.25 m grid snaps elevations: 2.7 m was placed at 2.75 m."
       ]
     },
     {
@@ -945,12 +947,12 @@
       "area": "MEP",
       "stage": "F",
       "priority": 1,
-      "maturity": "limited",
+      "maturity": "verified",
       "capability": "An approved CSD pair-clearance or edge-clearance rule sets the clearances Coordinate Services packs with, for the runs in the model.",
       "exists": "Systems ▸ CSD Rules stores a project rule profile; a rule approved with a named approver, a date and document/clause provenance compiles into the CSD panel's clearance values (compileKbCsdRules / compileCsdRulesForRuns).",
-      "missing": "The compilation matches rules to runs by each run's system, read from the element's properties.system - and an auto-routed run carries no system: the element is created with an empty properties bag. On the served build an approved pair-clearance rule for supply-air to return-air, 0.200 m (SPEC-M-001 3.4.1), produced no rule line in the Coordinate Services panel and the pack used the 0.05 m default, leaving a 0.045 m face gap between the two runs.",
+      "missing": "Nothing: an approved system-scoped rule reaches auto-routed runs, the panel names it, and the pack honours it.",
       "risk": "High. A clearance that was approved, and that the panel presents as project data, silently does not apply; the coordinated section is tighter than the project's own rule and nothing on screen says so.",
-      "required_change": "Record the routed system on the element the router places (properties.system, from result.system), and make the CSD panel say when runs carry no system instead of falling back silently. Then re-check that the approved rule's clearance is the one the packer uses.",
+      "required_change": "Done: the router records properties.system on the placed run, the panel says when runs carry no system, and an approved rule now sets the clearance the packer uses.",
       "depends_on": [
         "mep-csd-coordination",
         "mep-routing-and-sizing"
@@ -964,10 +966,12 @@
       "acceptance_test": "A served pack of two auto-routed runs (supply-air and return-air) with an approved 0.200 m pair-clearance rule reports the applied rule in the CSD panel, uses 0.200 m, and the resulting face-to-face gap is at least 0.200 m.",
       "evidence": [
         "Served build index-Dw8X_eN-.js, 30 Dec: rule added and approved (stats 1/1/0, row \"supply-air <-> return-air: 0.200 m apart approved SPEC-M-001 § 3.4.1\"); the Coordinate Services panel showed \"2 MEP run(s) from the current selection ... all runs take part\" with no rules line, packed at the 0.05 m default (Duct 001 0.35 wide at lateral 0.03, Duct 002 0.40 wide at 0.45 -> 0.045 m face gap). The two duct elements carry properties {} - no system recorded.",
-        "30 Dec: the CSD served pack found that an approved clearance rule never reaches the packer because auto-routed runs carry no system. Registered and fixed."
+        "30 Dec: the CSD served pack found that an approved clearance rule never reaches the packer because auto-routed runs carry no system. Registered and fixed.",
+        "Served acceptance on index-B7X2aszP.js, 31 Dec 02:16 (probe .csd8.mjs), through the ribbon: two auto-routed runs (supply-air at z 0, return-air at z 0.5, both elevation 2.75), then an approved pair-clearance rule supply-air <-> return-air 0.200 m from SPEC-M-001 section 3.4.1. Coordinate Services reads \"1 approved rule(s) applied from Project CSD rules rev 01: r-... · strictest pair clearance 0.20 m\". Pack moved Duct 001 0.05 across and Duct 002 0.13 across (0.05 up each), taking the face-to-face gap from 0.150 m to 0.225 m; Apply moved both runs exactly as previewed. Second and third Pack: \"Section already coordinated: the solver would only translate it, so the current positions are kept and there is nothing to move\", 0.00 across and 0.00 up, with no Apply button."
       ],
       "limitations": [
-        "Found and registered; the fix (record the system on the placed run, and stop falling back silently) is not in yet."
+        "Found and registered; the fix (record the system on the placed run, and stop falling back silently) is not in yet.",
+        "The solver places at its search step, so the resulting gap can be larger than the rule (0.225 m against a 0.200 m rule here), never smaller."
       ]
     },
     {
