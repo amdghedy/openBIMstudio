@@ -4,6 +4,7 @@
  */
 const fs = require("node:fs"), path = require("node:path"), assert = require("node:assert");
 const src = fs.readFileSync(path.join(__dirname, "..", "src/features/mep-fabrication.ts"), "utf8");
+const ribbon = fs.readFileSync(path.join(__dirname, "..", "src/shell/ribbon.ts"), "utf8");
 let pass = 0, fail = 0;
 const t = (n, f) => { try { f(); pass++; console.log("  PASS " + n); } catch (e) { fail++; console.log("  FAIL " + n + ": " + e.message); } };
 
@@ -36,6 +37,21 @@ t("there is a slope instrument that reads the model, not the inputs", () => {
   assert.match(src, /getElements/, "it reads the authored elements");
   assert.match(src, /endElevation/, "it uses the stored end elevation");
   assert.match(src, /horizontal length/, "it says how the percentage is derived");
+});
+
+t("both checks have a ribbon button beside the other MEP engineering checks", () => {
+  // A palette command alone is not a visible door: the row claims a user can
+  // reach these, and the rest of the MEP checks sit on the Systems tab.
+  const from = ribbon.indexOf('groupLabel("Engineering")');
+  const to = ribbon.indexOf('groupLabel("Properties")', from);
+  const eng = ribbon.slice(from, to);
+  assert.ok(eng.length > 0, "the Engineering group exists");
+  assert.match(eng, /"NFPA 13 Check"/, "the NFPA 13 check has a button");
+  assert.match(eng, /fireCodeCheckReport\(\)/, "and the button runs it");
+  assert.match(eng, /"Run Slopes"/, "the slope instrument has a button");
+  assert.match(eng, /runSlopeReport\(\)/, "and the button runs it");
+  assert.match(eng, /"CSD Rules"/, "the group is the one the other MEP checks live in");
+  assert.match(eng, /"Hanger Spacing"/, "with Hanger Spacing beside it");
 });
 
 console.log(`\n=== ${pass} passed, ${fail} failed ===`);

@@ -218,6 +218,8 @@ export const DICTS: Record<string, Dict> = {
     "Hanger Spacing": "تباعد الحمالات",
     "Tray Fill Calc": "حساب امتلاء الصينية",
     "CSD Rules": "قواعد CSD",
+    "NFPA 13 Check": "فحص NFPA 13",
+    "Run Slopes": "ميول المسارات",
     "MEP Systems": "أنظمة MEP",
     "MEP colors": "ألوان MEP",
     "Coordinate Services": "تنسيق الخدمات",
