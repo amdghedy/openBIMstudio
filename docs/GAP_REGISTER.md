@@ -67,17 +67,19 @@ Ordered by the brief's stage sequence (§20), foundations before features.
    4,004 TEXT as 4,000 MTEXT plus 4 TEXT and drops his style names — 3,984 of them land
    on `Standard`. A save and reopen changes text appearance. This sits upstream of the
    font work and of any claim that a drawing survives a round trip.
-3. **`cad-font-catalogue`** (Stage F, limited). Built and tested (9 families, 25 faces);
-   the served proof on his drawing is what moves it.
-4. **`paper-space-zoom-readout`** (Stage F, limited). Merged as #1074; the served Layout1
+3. **`paper-space-zoom-readout`** (Stage F, limited). Merged as #1074; the served Layout1
    readout is what moves it.
-5. **`dwg-binary-interoperability`** (Stage G, limited). No independent reader has opened
+4. **`dwg-binary-interoperability`** (Stage G, limited). No independent reader has opened
    a file this application wrote, and Ctrl+S produces DXF.
-6. **`mep-engineering`** (Stage E, limited) and **`parametric-families`** (Stage C, limited).
+5. **`mep-engineering`** (Stage E, limited) and **`parametric-families`** (Stage C, limited).
    Both are large modules with no end-to-end acceptance run; neither is a claim of coverage.
-7. **`performance-large-drawings`** (Stage L, limited). One measurement so far: his 16 MB
+6. **`performance-large-drawings`** (Stage L, limited). One measurement so far: his 16 MB
    DWG opens in about 70 seconds in the deployed app.
-8. **`security-audit`** (Stage K, planned). `docs/SECURITY_AUDIT.md` does not exist yet.
+7. **`security-audit`** (Stage K, planned). `docs/SECURITY_AUDIT.md` does not exist yet.
+
+`cad-font-catalogue` left this list on 1 Jan: the deployed build opened his drawing, the
+canvas asked for the shipped Arimo 12,734 times, and all 41 style rows name the face that
+draws them (#1161).
 
 ## Audit additions, with their evidence
 
@@ -87,7 +89,7 @@ Ordered by the brief's stage sequence (§20), foundations before features.
 | `quantity-takeoff-and-entity-export` | J | verified | none known | #1071 deploy 51940765556, #1072 deploy 51945682419 |
 | `rule-8-no-mock-data` | A | verified | no standing guard yet | Stage A grep over `src`: zero markers |
 | `paper-space-zoom-readout` | F | limited | served Layout1 proof owed | #1074 f51d87c9 |
-| `cad-font-catalogue` | F | limited | merge plus served proof owed | #1075 head 91d28045 |
+| `cad-font-catalogue` | F | verified | none known for the drawing's own styles; the save path still drops the style name (see `dwg-export-text-fidelity`) | #1075 head 91d28045, #1161; served on index-CaLyc32k (merge 135b0768): 41/41 style rows with a substitution line, 12,734 Arimo requests while his drawing rendered |
 | `dwg-export-text-fidelity` | G | limited | TEXT to MTEXT and style names dropped on save | drawing proof 2, `working-after.dxf` parsed |
 | `dwg-binary-interoperability` | G | limited | no independent-tool open of a written DWG | `docs/INTEROPERABILITY_MATRIX.md` has no passing write row |
 | `transaction-undo-redo` | B | limited | TRIM, HATCH and the rest of the modify commands not yet exercised individually | #1086 945b00ba, #1087 e1821cbb; served undo/redo across model space and Layout1 plus ERASE, COPY, MOVE, OFFSET |

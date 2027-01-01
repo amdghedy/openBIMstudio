@@ -60,12 +60,12 @@
       "id": "cad-font-catalogue",
       "area": "Drawings",
       "stage": "F",
-      "maturity": "limited",
+      "maturity": "verified",
       "capability": "Text draws in the face the drawing names, from shipped open-licensed faces, with the substitution shown on the style row.",
       "exists": "9 families / 25 faces / 370 KB woff2 (780 KB with licences): metric-compatible core (Arimo, Carlito, Tinos, Cousine), on-demand serif tier (Gelasio, Caladea), closest-face tier (Open Sans, Noto Sans, Questrial); textFontCss, @font-face install and repaint, Font picker, MTEXT font field, substitution line.",
-      "missing": "Merge and a served proof on the user's drawing: a note in the face his style names, plus the substitution panel.",
+      "missing": "Nothing known for the drawing's own styles: the deployed build resolves every one of his 41 STYLE rows and draws his text in the shipped face. What is still open is the save path - it drops the style name, so a saved and reopened drawing loses the style this row resolves (see dwg-export-text-fidelity).",
       "risk": "Medium. Text that falls back to a browser default changes a drawing's appearance and its fit.",
-      "required_change": "Land PR #1075 and prove it served; then re-check the styles the save path drops (see dwg-export-text-fidelity).",
+      "required_change": "None for the drawing side; carry the same style names through the save path (dwg-export-text-fidelity).",
       "depends_on": [
         "dwg-export-text-fidelity"
       ],
@@ -76,13 +76,18 @@
         "public/fonts/core",
         "tests/font-catalogue.test.cjs"
       ],
-      "acceptance_test": "npm run test:font-catalogue (11 assertions), tests/cad-viewer.test.cjs (58/0), tsc clean, then the served frame.",
+      "acceptance_test": "npm run test:font-catalogue (11 assertions), tests/cad-viewer.test.cjs (58/0), tsc clean, then the served frame: the drawing opened in the deployed app, 41/41 style rows with a substitution line, and the canvas asking for the shipped face.",
       "evidence": [
-        "PR #1075 head 91d2804562ccb278a8ed76580a8d15bb64ef43fb (rebased on f51d87c9), CI green on f2186e2d before the rebase"
+        "PR #1075 head 91d2804562ccb278a8ed76580a8d15bb64ef43fb (rebased on f51d87c9), CI green on f2186e2d before the rebase",
+        "Served proof on the user's drawing, 1 Jan (bundle index-CaLyc32k, merge 135b076815285baa01581ad3df7d65945210f4c3): the drawing already on disk opened in the deployed app in 15 s (96,936 entities) and the canvas asked for the shipped Arimo stack 12,734 times while it rendered - 0.4px \"Arimo\", \"Arial\", sans-serif x4,746, 1.5px x196, 6.51px x160, 1.88px x96, plus small ones; the only text face it asks for that is not shipped is romantic.ttf, which falls to a Times serif stack",
+        "Text Style Manager, same bundle and drawing: 41 of 41 styles the file carries show their substitution line (arial.ttf draws as Arimo (same metrics), calibri.ttf draws as Carlito, tahoma.ttf draws as Open Sans (closest face, metrics differ), verdana.ttf draws as Noto Sans, romanc.shx (stroke face - drawn as lines), xarb.shx / stencil.shx / romantic.ttf / sanss___.ttf / Traditional Arabic (no shipped face - browser default)). Before #1161 those rows carried the font name only",
+        "End-to-end note proof, same bundle: style Arial_1 (font Arial, the name his file uses) set current, TEXT places a note, and the canvas asks for 31.68px \"Arimo\", \"Arial\", sans-serif - pixel-identical to 31.68px \"Arimo\" (0 differing pixels) and different from \"Arial\", sans-serif and sans-serif (1900 px), so the glyphs come from the shipped woff2",
+        "On-demand tier: at startup document.fonts holds 13 faces and none of the five on-demand families; picking Open Sans for a style loads 400/400italic/700 and the note's draw asks for it (render differs from the browser default by 3,452 px)"
       ],
       "limitations": [
         "Adobe and Monotype faces stay out by the user's instruction.",
-        "A face that is neither shipped nor metric-compatible still substitutes, and says so on the row."
+        "A face that is neither shipped nor metric-compatible still substitutes, and says so on the row.",
+        "A face named without a shipped family (xarb.shx, stencil.shx written as STENCIL, romantic.ttf, sanss___.ttf, Traditional Arabic) falls through to a generic browser family and the row says so; among his stroke faces only RomanC resolves to the stroke note."
       ]
     },
     {
