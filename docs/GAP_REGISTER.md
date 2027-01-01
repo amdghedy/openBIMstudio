@@ -63,21 +63,20 @@ Ordered by the brief's stage sequence (§20), foundations before features.
    MOVE and OFFSET are proven per command with undo. What is left is the rest of the modify
    commands and automated per-command tests. Everything downstream inherits whatever this
    gets wrong.
-2. **`paper-space-zoom-readout`** (Stage F, limited). Merged as #1074; the served Layout1
-   readout is what moves it.
-3. **`dwg-binary-interoperability`** (Stage G, limited). No independent reader has opened
+2. **`dwg-binary-interoperability`** (Stage G, limited). No independent reader has opened
    a file this application wrote, and Ctrl+S produces DXF.
-4. **`mep-engineering`** (Stage E, limited) and **`parametric-families`** (Stage C, limited).
+3. **`mep-engineering`** (Stage E, limited) and **`parametric-families`** (Stage C, limited).
    Both are large modules with no end-to-end acceptance run; neither is a claim of coverage.
-5. **`performance-large-drawings`** (Stage L, limited). One measurement so far: his 16 MB
+4. **`performance-large-drawings`** (Stage L, limited). One measurement so far: his 16 MB
    DWG opens in about 70 seconds in the deployed app.
-6. **`security-audit`** (Stage K, planned). `docs/SECURITY_AUDIT.md` does not exist yet.
+5. **`security-audit`** (Stage K, planned). `docs/SECURITY_AUDIT.md` does not exist yet.
 
 `cad-font-catalogue` left this list on 1 Jan: the deployed build opened his drawing, the
 canvas asked for the shipped Arimo 12,734 times, and all 41 style rows name the face that
 draws them (#1161). `dwg-export-text-fidelity` left it the same day: a save and reopen of
 his drawing keeps all 31 STYLE records and the same group-7 census name for name (#1078,
-proved served).
+proved served). `paper-space-zoom-readout` left it too: his Layout1 reports the sheet's own
+zoom through the layout tab, and model space is untouched by it.
 
 ## Audit additions, with their evidence
 
@@ -86,7 +85,7 @@ proved served).
 | `cad-object-naming-and-reporting` | F | verified | none known in model space | #1057–#1066, #1068–#1073 merged and proven served |
 | `quantity-takeoff-and-entity-export` | J | verified | none known | #1071 deploy 51940765556, #1072 deploy 51945682419 |
 | `rule-8-no-mock-data` | A | verified | no standing guard yet | Stage A grep over `src`: zero markers |
-| `paper-space-zoom-readout` | F | limited | served Layout1 proof owed | #1074 f51d87c9 |
+| `paper-space-zoom-readout` | F | verified | none known | #1074 f51d87c9; served on index-CaLyc32k: Layout1 and Layout2 read PAPER 100 percent (was 125120), 563 percent after wheel zoom, Model still 435 percent |
 | `cad-font-catalogue` | F | verified | none known for the drawing's own styles; the save path still drops the style name (see `dwg-export-text-fidelity`) | #1075 head 91d28045, #1161; served on index-CaLyc32k (merge 135b0768): 41/41 style rows with a substitution line, 12,734 Arimo requests while his drawing rendered |
 | `dwg-export-text-fidelity` | G | verified | none known for the style name or the text kind; the reopened document's own entity count is 4 higher while the file's record census is unchanged | #1078; tests/dxf-text-styles 11/0; served save/reopen on index-CaLyc32k: 31 STYLE records in and out, group-7 census identical, TEXT 2846 / MTEXT 87 unchanged |
 | `dwg-binary-interoperability` | G | limited | no independent-tool open of a written DWG | `docs/INTEROPERABILITY_MATRIX.md` has no passing write row |
