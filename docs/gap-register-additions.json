@@ -788,7 +788,7 @@
       "maturity": "limited",
       "capability": "Gravity drainage with falls, plumbing stacks and fixtures, and fire protection runs with their coverage checks.",
       "exists": "src/modules/mep/plumbing.ts, drainage.ts (DFU sizing), slope.ts (falls and end elevations), fire.ts (K-factor hydraulics, NFPA 13 hazard presets, density/area demand), fire-code-checks.ts (the published-reference checks), protection-coordination.ts, hosted-elements.ts, and the MEP Design Toolkit's Sprinkler Design Demand and Drainage Size calculators.",
-      "missing": "Both halves are proven served: a drainage run drawn at a fall keeps it, keeps it when the branch is extended, and keeps it through a save and reload; and the toolkit's Sprinkler Design Demand flags a layout whose coverage per head exceeds the hazard's maximum while a compliant one passes. What is left: the drainage proof covers a run drawn at a slope and extended, not a branch re-routed by dragging an endpoint, and the sprinkler check reads coverage per head from the calculator's own input rather than measuring it off placed heads in the model.",
+      "missing": "The slope half is proven served: a drainage run drawn at a fall keeps it, keeps it when the branch is extended, and keeps it through a save and reload. The sprinkler half is proven served too: Sprinkler Design Demand measures coverage and spacing from the placed heads and flags a layout that exceeds the light-hazard limits. What is left is the one edit this row exists for - a branch re-routed by dragging an endpoint - and that drag cannot be demonstrated on the served build because the endpoint handle does not start a drag (row mep-endpoint-handle-does-not-drag).",
       "risk": "Medium to high. A drain that loses its slope after an edit is a construction error that shows up on site.",
       "required_change": "Run a drainage branch on the served build, edit the run, and assert the fall survives; pin the coverage calculation against a named standard.",
       "depends_on": [
@@ -804,12 +804,15 @@
       "evidence": [
         "31 Dec, drainage, served on index-DV7hhv2W (probes .drain2/.drain5/.drain12/.save2): Systems > Pipe, Slope % set to -2 in the place-options bar, two clicks to draw. The run stores elevation 0 and endElevation -0.9827 over 49.137 m - a 2.000% fall. Extending the branch with a second segment keeps the first at 2.000% and starts the second at elevation -0.7224, continuing the first's -0.7188 across the 0.12 m gap. After Save as project (state saved, ~6 s) a reload brings the project back by itself with the same element and endElevation -0.9827370.",
         "31 Dec, fire: fire-code-checks.ts checks the hazard presets against NFPA 13's published values with the conversion shown - light 0.10 gpm/ft² = 4.07 L/min·m² and 225 ft² = 20.90 m², and the same for ordinary groups 1 and 2 and extra hazards 1 and 2 - and layoutCoverageCheck() checks a head grid on both coverage per head and the larger axis spacing. The square-grid limit comes out at 4.57 m for light hazard, which is the published 15 ft: the area limit and the spacing limit are the same rule seen twice. tests/mep-fire-code-checks.test.cjs covers it (8 cases).",
-        "31 Dec, served on index-CHYxtq2N.js (probes .fire9/.fire10), through the ribbon: Systems > MEP Toolkit > Calculator: Sprinkler Design Demand (density/area), light hazard, 139 m2 design area, K80. At coverage 25 m2 per head it reports Design density 4.1 L/min.m2, 6 heads flowing, end-head flow 102.5 L/min at 1.64 bar, sprinkler demand 615 L/min, hose 378, total 993 L/min, 30 min - and the warning \"Head coverage 25.0 m^2 exceeds the 20.9 m^2 maximum for light.\" At coverage 12 m2 per head the same inputs give 12 heads flowing, 49.2 L/min at 0.38 bar, 590 L/min sprinkler demand, 968 L/min total, and no coverage warning. The 20.9 m2 the dialog enforces is the same published value the NFPA 13 check converts from 225 ft2."
+        "31 Dec, served on index-CHYxtq2N.js (probes .fire9/.fire10), through the ribbon: Systems > MEP Toolkit > Calculator: Sprinkler Design Demand (density/area), light hazard, 139 m2 design area, K80. At coverage 25 m2 per head it reports Design density 4.1 L/min.m2, 6 heads flowing, end-head flow 102.5 L/min at 1.64 bar, sprinkler demand 615 L/min, hose 378, total 993 L/min, 30 min - and the warning \"Head coverage 25.0 m^2 exceeds the 20.9 m^2 maximum for light.\" At coverage 12 m2 per head the same inputs give 12 heads flowing, 49.2 L/min at 0.38 bar, 590 L/min sprinkler demand, 968 L/min total, and no coverage warning. The 20.9 m2 the dialog enforces is the same published value the NFPA 13 check converts from 225 ft2.",
+        "1 Jan 2027, slope half, served on the branch preview d75aec69 (branch fix/drainage-slope-on-reroute): Systems > Pipe with Slope % 2, two clicks to draw -> the run stores elevation 0 and endElevation 1.1558 over 57.79 m, a 2.000% fall, and draws at exactly that.",
+        "1 Jan 2027, slope half, served on the branch preview d75aec69 (branch fix/drainage-slope-on-reroute): Systems > Pipe with Slope % 2, two clicks to draw -> the run stores elevation 0 and endElevation 1.1558 over 57.79 m, a 2.000% fall, and draws at exactly that."
       ],
       "limitations": [
         "The drainage proof is a run drawn at a slope and extended along its chain; a branch re-routed by dragging an endpoint has not been proven to keep its fall.",
         "The fire numbers are design aids: the checks reproduce published densities, areas and the spacing they imply, and the AHJ with the listed criteria still governs.",
-        "The sprinkler check takes coverage per head from the calculator's input; it does not measure head spacing off the placed sprinklers in the model."
+        "1 Jan 2027: the re-route half is unproven, and the reason is a defect rather than a missing measurement - the endpoint handle is drawn where it is hit-tested and still does not start a drag (row mep-endpoint-handle-does-not-drag). tests/mep-stretch.test.cjs pins that the moved end is re-derived from the original gradient, but that is unit evidence only.",
+        "1 Jan 2027: the re-route half is unproven, and the reason is a defect rather than a missing measurement - the endpoint handle is drawn where it is hit-tested and still does not start a drag (row mep-endpoint-handle-does-not-drag). tests/mep-stretch.test.cjs pins that the moved end is re-derived from the original gradient, but that is unit evidence only."
       ]
     },
     {
@@ -1271,6 +1274,46 @@
         "Per-type cost is measured for lines, splines and block references; ellipses, arcs and paper-space content are not measured separately.",
         "The paper-space control was inconclusive: without LAYOUT / BLOCK_RECORD entries the app reported no entity count for the file.",
         "The controls are synthetic and small compared with the 54 MB file; they isolate a variable, they do not reproduce the file."
+      ]
+    },
+    {
+      "id": "wall-handle-overlay-stale-viewbox",
+      "area": "Editing",
+      "stage": "F",
+      "priority": 1,
+      "maturity": "limited",
+      "capability": "The shape handles drawn on a selected run sit where the app hit-tests them, at any panel size.",
+      "exists": "src/features/wall-handles.ts builds an SVG overlay inside #obs-wall-handles; render() sets the SVG viewBox from the host rect (line 213), draws each handle at rect-relative pixel coordinates, and hitTest() compares pointer offsets from the same rect.",
+      "missing": "The viewBox is refreshed only when render() runs, and render() is triggered by camera updates, authoring and selection changes, pointermove over the host, and window resize - not by the host itself resizing. Opening the workspace panel narrows the right host from 1500 to 1180 px while the overlay still holds viewBox 0 0 1500 764, so preserveAspectRatio scales the drawing by 0.787 and letterboxes it. Measured on the served build: the end handle drew at (1107,509) while hitTest looked for it at (1320,500), 213 px away. A single pointermove re-renders with the live rect and the handle snaps to (1160,500), which is exactly rect.left + cx and rect.top + cy.",
+      "risk": "Medium. A handle drawn away from its hit area is a door that lies: the click falls through to the canvas and moves the element instead of stretching it.",
+      "required_change": "Re-render on host resize (a ResizeObserver on ctx.rightHost, not only window resize) and map pointer coordinates through the SVG screen CTM in hitTest so the drawing and the hit area cannot disagree.",
+      "source_files": [
+        "src/features/wall-handles.ts"
+      ],
+      "acceptance_test": "With a run selected, resize the right host and drag the end handle without moving the pointer first: the element stretches and the handle stays under the cursor.",
+      "evidence": [
+        "1 Jan 2027, served on the branch preview d75aec69 (probe .drag3.mjs, run d1): after selecting a sloped pipe the inner SVG held viewBox 0 0 1500 764 inside a 1180x764 box; the end circle had cx 1000.01 and drew at (1107,509). After one pointermove the viewBox read 0 0 1180 764 and the same circle, re-projected, drew at (1160,500)."
+      ]
+    },
+    {
+      "id": "mep-endpoint-handle-does-not-drag",
+      "area": "MEP",
+      "stage": "F",
+      "priority": 1,
+      "maturity": "limited",
+      "capability": "Dragging the end shape handle of a selected pipe, duct, tray or conduit stretches the run, commits the new endpoint, and keeps the run fall.",
+      "exists": "wall-handles.ts implements startDrag, updateDrag and commitDrag for the start, end, move, height and elevation grips; the overlay subscribes to inputRouter at priority 95, ahead of authoring at 10; hitTest returns end for a pointer within 12 px of the drawn handle.",
+      "missing": "On the served build with the overlay viewBox correct (0 0 1180 764) and the end handle drawn exactly where hitTest looks (1160,500 = host left 320 + cx 840, host top 162 + cy 337.86), a real pointerdown, 120 px of movement and pointerup do not start a drag: the handle circle does not move during the gesture, and params.end is identical before the drag, after it, and after Ctrl+S and a reload (start [-23.11,7.54], end [17.75,-33.33], elevation 0, endElevation 1.1558, 2.000%). Priority ordering and the hit-test arithmetic are ruled out, so the drag-start is being lost between the pointer and startDrag.",
+      "risk": "High for every MEP row that claims a run is edited by dragging its end, and for the wall and beam grips that share the same overlay.",
+      "required_change": "Instrument handle() and startDrag() on a local build to find where the drag-start is lost (gesture routing, pointer capture, or an early return), fix it, and prove the drag on the served build.",
+      "source_files": [
+        "src/features/wall-handles.ts",
+        "src/features/authoring.ts",
+        "src/core/input-router.ts"
+      ],
+      "acceptance_test": "On the served build, select a sloped pipe and drag its end handle about 2 m: the endpoint moves, the fall stays 2.000%, and the change survives a save and reload.",
+      "evidence": [
+        "1 Jan 2027, served on the branch preview d75aec69 (probe .drag3.mjs, run d1): drag from the CTM-correct handle position (1160,500) with 10 intermediate moves; mid-drag circle attributes unchanged, after-drag and after-reload params unchanged at 2.000% fall."
       ]
     }
   ]
