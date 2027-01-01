@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2027-01-01T10:16:26.057Z",
-    "base": "3ce0c935",
+    "at": "2027-01-01T11:51:16.774Z",
+    "base": "044ee565",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -11,15 +11,15 @@
     "upgrade": "A row moves up only when the evidence it names exists. Code presence never raises a class."
   },
   "counts": {
-    "total": 106,
+    "total": 107,
     "by_maturity": {
-      "limited": 60,
+      "limited": 61,
       "verified": 30,
       "planned": 1,
       "experimental": 15
     },
     "from_registry": 66,
-    "from_stage_a_audit": 41
+    "from_stage_a_audit": 42
   },
   "features": [
     {
@@ -1857,6 +1857,36 @@
       "required_change": "None known to the heal itself. It needs a deliberate staging path (a way to place a wall end inside the snap band) before its maturity can be raised.",
       "depends_on": [],
       "acceptance_test": "Draw two walls meeting at a corner, move one wall's end 0.10-0.15 m away from the neighbour, select that wall, run Join / Heal Walls: the end returns to the neighbour's endpoint and the toast reports 1 wall end moved. Undo restores the offset."
+    },
+    {
+      "origin": "docs/gap-register-additions.json",
+      "stage": "F",
+      "priority": 3,
+      "source_files": [
+        "src/features/cad-viewer.ts",
+        "src/core/dxf-reader.ts"
+      ],
+      "evidence": [
+        "1 Jan 2027 served (production index-DhWfA_QC), cold open in a fresh page, timed to the first non-zero entity count, generated control DXFs in /downloads: ctl-flat.dxf 20,000 LINEs written flat -> 20,000 entities in 2,044 ms (0.102 ms/entity); ctl-blocks.dxf 5,000 INSERTs of one 4-line block -> 20,000 entities in 1,594 ms (0.080 ms/entity); ctl-manydefs.dxf 1,659 block definitions with 9,588 INSERTs, the real file's model-space shape -> 38,352 entities in 2,490 ms (0.065 ms/entity); ctl-spline.dxf 5,000 4-point SPLINEs -> 5,000 entities in 2,019 ms (0.40 ms/entity); ctl-model20k.dxf 20,000 LINEs -> 2,184 ms.",
+        "1 Jan 2027 served: his own 27,502,382-byte DXF export (/downloads/crvan22-saved.dxf, 96,940 entities, zero INSERTs) reopens cold in 6,070 ms to the entity count, 6,604 ms total, QSAVE 3,710 ms for 27,385,654 bytes (probe .perf.mjs).",
+        "1 Jan 2027 (main's independent sweep, ezdxf census of the 54,023,676-byte 23 Dec file): 127,271 entities, 50,529 in model space of which 9,588 INSERTs against 1,659 definitions holding 60,372 entities, and 76,742 paper-space entities over two sheets including 7,679 splines and 5,232 ellipses; ~40 s to reopen, three reads. At the measured per-entity rates that mix accounts for the time without any per-reference penalty.",
+        "Conclusion recorded here: block structure is NOT the cost - 9,588 references over 1,659 definitions came out cheaper per entity than flat lines - and a spline costs about four times a line. The controls are generated files used as a control, not product evidence."
+      ],
+      "limitations": [
+        "Per-type cost is measured for lines, splines and block references; ellipses, arcs and paper-space content are not measured separately.",
+        "The paper-space control was inconclusive: without LAYOUT / BLOCK_RECORD entries the app reported no entity count for the file.",
+        "The controls are synthetic and small compared with the 54 MB file; they isolate a variable, they do not reproduce the file."
+      ],
+      "id": "dxf-open-cost-entity-mix",
+      "area": "Drawings",
+      "maturity": "limited",
+      "capability": "Opening a DXF costs what its entities cost, and the cost is understood per entity type rather than blamed on file size.",
+      "exists": "The DXF reader opens his own 27.5 MB export (96,940 entities, no block references) in 6.6 s on index-DmUCbHX5, and the 4.8 MB DWG natively in 11.8 s. Block references are cheap: see the evidence table.",
+      "missing": "Per-type cost is measured for lines, splines and block references only; ellipses, arcs and paper-space content are not measured separately. The paper-space control attempted here was inconclusive because the generated file carried paper-space entities (group 67 = 1) without LAYOUT / BLOCK_RECORD entries, and the app never reported an entity count for it - a proper control needs those records.",
+      "risk": "Medium: a heavy DXF reads as a slow application, and the 54 MB / 51.5 MiB saved drawing from 23 Dec takes ~40 s to reopen.",
+      "required_change": "Build a paper-space control that carries LAYOUT and BLOCK_RECORD entries and measure sheets against the same content in model space. If spline tessellation turns out to be cheap to improve (tessellation cache, coarser preview tessellation), treat that as its own row.",
+      "depends_on": [],
+      "acceptance_test": "Served cold-open timings of generated control DXFs on the deployed bundle, with the entity counts the app reports."
     },
     {
       "id": "point-cloud-linking",
