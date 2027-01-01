@@ -387,6 +387,16 @@ class WallHandlesManager {
   }
 
   private handle = (g: Gesture): boolean => {
+    // TEMPORARY diagnostic: what the gesture router delivers and what the
+    // hit test decides, on the served build.
+    try {
+      const dbg = (globalThis as any).__whDebug || ((globalThis as any).__whDebug = []);
+      if (dbg.length < 60) dbg.push({ kind: g.kind, button: (g as any).button ?? null,
+        x: Math.round((g as any).event?.clientX ?? -1), y: Math.round((g as any).event?.clientY ?? -1),
+        hit: g.kind === "drag-start" || g.kind === "click" ? this.hitTest(g.event) : null,
+        hp: this.handlePos.end ? { x: Math.round(this.handlePos.end.x), y: Math.round(this.handlePos.end.y) } : null,
+        rect: (() => { const r = ctx.rightHost.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; })() });
+    } catch { /* */ }
     if (this.drag) {
       if (g.kind === "drag-move") { this.updateDrag(g.event); return true; }
       if (g.kind === "drag-end") { this.commitDrag(); return true; }
