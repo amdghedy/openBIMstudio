@@ -339,12 +339,9 @@ export function mirrorOverridesProject(
   return payload.at > savedAt;
 }
 
-export async function hydrateMirrorOverProject(): Promise<number> {
-  const { getCurrentProject } = await import("./projects");
-  const proj = getCurrentProject() as { id?: string; updatedAt?: number } | null;
-  if (!proj?.id) return 0;
+export function applyMirrorOverDocument(doc: { id?: string; updatedAt?: number } | null): number {
   const payload = readMirrorPayload();
-  if (!payload || !mirrorOverridesProject(payload, proj)) return 0;
+  if (!payload || !mirrorOverridesProject(payload, doc)) return 0;
   try {
     hydrateKind("authored", payload.elements);
     restoredThisBoot = true;

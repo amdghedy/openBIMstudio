@@ -233,6 +233,22 @@ t("a mirror only overrides the document it belongs to, and only when it is newer
   assert.strictEqual(mirror.mirrorOverridesProject(at(6000, "proj-a"), null), false, "no project, nothing to override");
 });
 
+  t("applying a newer mirror replaces the document's elements; an older or foreign one leaves them alone", () => {
+    const ls = makeStorage();
+    globalThis.localStorage = ls;
+    const doc = { id: "proj-a", updatedAt: 5000 };
+    const put = (at, projectId, elements) => ls.setItem(mirror.SESSION_ELEMENTS_KEY,
+      JSON.stringify({ version: 1, at, elements, projectId }));
+    put(4000, "proj-a", [{ id: "old-1" }, { id: "old-2" }]);
+    hydrated = null;
+    check("an older mirror is not applied", mirror.applyMirrorOverDocument(doc) === 0 && hydrated === null);
+    put(6000, "proj-b", [{ id: "b-1" }]);
+    check("another project's mirror is not applied", mirror.applyMirrorOverDocument(doc) === 0 && hydrated === null);
+    put(6000, "proj-a", [{ id: "new-1" }, { id: "new-2" }, { id: "new-3" }]);
+    const kept = mirror.applyMirrorOverDocument(doc);
+    check("a newer mirror for the same project is applied", kept === 3 && Array.isArray(hydrated) && hydrated.length === 3 && hydrated[0].id === "new-1");
+  });
+
   fs.rmSync(out, { recursive: true, force: true });
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
