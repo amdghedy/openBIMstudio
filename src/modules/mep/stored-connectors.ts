@@ -68,6 +68,7 @@ import {
   type MepLike,
 } from "./connectivity";
 import { fittingArmLength } from "./fitting-outline";
+import { elbowGeometry } from "./elbow-geometry";
 import {
   areConnectorDirectionsOpposing,
   evaluateConnectorCompatibility,
@@ -234,52 +235,58 @@ export function deriveFittingConnectors(e: MepLike, neighbours: MepLike[] = []):
   // the corner point and nothing else - the arms point at the runs that
   // actually meet the fitting, so the ports sit where the joint is instead of
   // along a default axis that has nothing to do with the drawn plan.
-  // Arm directions. The runs that actually meet the fitting are the ground
-  // truth: the app stores angleIn/angleOut on an inserted elbow, but they are
-  // defaults that have nothing to do with a rotated plan (measured on the
-  // served build - an elbow whose runs meet at -45 and +45 degrees carried
-  // angles of 0, which put every port on the wrong axis). So derive from the
-  // runs first, and fall back to the stored angles only when no run reaches
-  // the fitting.
-  const reach = fittingReach(p);
-  const dirs: number[] = [];
-  for (const n of neighbours) {
-    if (!n || !LINEAR_MEP.has(n.type)) continue;
-    const ends = linearEnds(n);
-    if (!ends) continue;
-    for (const end of ends) {
-      const dx = end.x - pt[0], dz = end.z - pt[1];
-      const d = Math.hypot(dx, dz);
-      if (d > reach + CONNECT_TOL || d < 1e-6) continue;
-      const ang = Math.atan2(dz, dx);
-      const seen = dirs.some((a) => Math.abs(Math.atan2(Math.sin(a - ang), Math.cos(a - ang))) < 0.05);
-      if (!seen) dirs.push(ang);
-    }
-  }
-  const angles = dirs.length ? dirs.sort((a, b) => a - b) : fittingPortAngles(p);
-  if (!angles.length) return null;
-  // How far out the port sits. For a bent fitting it is the tangent point the
-  // app trims the run to: r * tan(turn / 2). Measured on the served build - an
-  // elbow with bendRadius 0.9 whose arms turn 104.8 degrees has its runs
-  // trimmed to 1.168 m, and 0.9 * tan(52.4 deg) = 1.17. fittingArmLength (2.16
-  // for the same elbow) is the DRAWING arm, not the joint, and using it put
-  // every port 1 m past the run end. Fittings without a bend radius keep the
-  // drawing arm.
+  // Arm directions and how far out the ports sit. Three cases, in order of
+  // authority:
+  //  1. A bent fitting with its own angles and radius: the app's own elbow
+  //     geometry gives the two tangent points T1/T2, which is exactly where it
+  //     trims the adjoining runs. Measured on the served build: an elbow at
+  //     (9.46, -37.57) with angleIn -45 deg, angleOut 59.8 deg and r 0.9 puts
+  //     T1 at (8.6336, -36.7436) and T2 at (10.0485, -36.5602), against the
+  //     drawn run ends (8.6338, -36.7438) and (10.0480, -36.5603).
+  //  2. A fitting with no angles (a plain junction placed by hand): the runs
+  //     that reach it give the directions, at the distance they meet it.
+  //  3. Neither: the stored angles at the drawing arm, so a free fitting still
+  //     reports ports where its arms are drawn.
   const bend = Number(p.bendRadius);
-  let portDistance = arm;
-  if (Number.isFinite(bend) && bend > 0 && angles.length === 2) {
-    // The two arm directions leave the fitting; the bend turns by the angle
-    // BETWEEN them measured the other way round, so the deflection is
-    // PI minus the angle between the arms. Measured on the served elbow: the
-    // arms leave at 135 and 59.8 degrees, the angle between them is 75.2, and
-    // the deflection is 104.8 - which is the number 0.9 * tan(turn/2) needs.
-    const between = Math.abs(Math.atan2(Math.sin(angles[0] - angles[1]), Math.cos(angles[0] - angles[1])));
-    const turn = Math.PI - between;
-    if (turn > 0.05 && turn < Math.PI - 0.05) {
-      const tangent = bend * Math.tan(turn / 2);
-      if (Number.isFinite(tangent) && tangent > 0) portDistance = Math.min(Math.max(tangent, 0.02), 4);
+  let angles: number[];
+  let portDistances: number[];
+  // Only a bend has two tangent points. A tee, cross, wye or cap keeps its own
+  // arm set from fittingPortAngles - its branch is not a tangent of a bend.
+  const isBend = (p.fittingKind ?? "elbow") === "elbow";
+  const elbow = isBend && Number.isFinite(p.angleIn) && Number.isFinite(p.angleOut) && Number.isFinite(bend) && bend > 0
+    ? elbowGeometry(pt as [number, number], Number(p.angleIn), Number(p.angleOut), bend)
+    : null;
+  if (elbow) {
+    angles = [Number(p.angleIn) + Math.PI, Number(p.angleOut)];
+    portDistances = [elbow.tangent, elbow.tangent];
+  } else {
+    const reach = fittingReach(p);
+    const dirs: number[] = [];
+    const dists: number[] = [];
+    for (const n of neighbours) {
+      if (!n || !LINEAR_MEP.has(n.type)) continue;
+      const ends = linearEnds(n);
+      if (!ends) continue;
+      for (const end of ends) {
+        const dx = end.x - pt[0], dz = end.z - pt[1];
+        const d = Math.hypot(dx, dz);
+        if (d > reach + CONNECT_TOL || d < 1e-6) continue;
+        const ang = Math.atan2(dz, dx);
+        if (dirs.some((a) => Math.abs(Math.atan2(Math.sin(a - ang), Math.cos(a - ang))) < 0.05)) continue;
+        dirs.push(ang);
+        dists.push(d);
+      }
+    }
+    if (dirs.length) {
+      const order = dirs.map((_, i) => i).sort((i, j) => dirs[i] - dirs[j]);
+      angles = order.map((i) => dirs[i]);
+      portDistances = order.map((i) => dists[i]);
+    } else {
+      angles = fittingPortAngles(p);
+      portDistances = angles.map(() => arm);
     }
   }
+  if (!angles.length) return null;
   return angles.map((ang, i) => {
     const dir: [number, number, number] = [Math.cos(ang), 0, Math.sin(ang)];
     return {
@@ -294,7 +301,7 @@ export function deriveFittingConnectors(e: MepLike, neighbours: MepLike[] = []):
         flowDirection: "inout",
         systemClassification: classification,
       },
-      worldOrigin: [pt[0] + dir[0] * portDistance, y, pt[1] + dir[2] * portDistance],
+      worldOrigin: [pt[0] + dir[0] * (portDistances[i] ?? arm), y, pt[1] + dir[2] * (portDistances[i] ?? arm)],
       worldDirection: dir,
       engaged: false,
       connectedTo: null,
