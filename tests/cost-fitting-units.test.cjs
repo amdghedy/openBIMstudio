@@ -74,5 +74,28 @@ t("a per-square-metre item on a fitting is refused the same way", () => {
   assert.strictEqual(line.unitMissing, true, "a fitting has no area either");
 });
 
+t("the CSV carries the same signal as the panel: n/a, not 0.00", () => {
+  const r = row({ pieceOnly: true });
+  const i = item();
+  cost.setCostData({ items: [i], assignments: { [r.key]: { costItemId: i.id, qtyOverride: null } }, updatedAt: 0 });
+  const line = cost.computeLine(r);
+  assert.strictEqual(line.unitMissing, true, "the unit does not apply");
+  assert.strictEqual(cost.formatLineCostCell(line), "n/a", "LineCost cell");
+  assert.strictEqual(cost.formatQtyCell(line), "n/a", "Qty cell");
+  const run = row({ key: "authored:d2", detail: "duct (authored, circular run)", length: 59.133 });
+  cost.setCostData({ items: [i], assignments: { [run.key]: { costItemId: i.id, qtyOverride: null } }, updatedAt: 0 });
+  const booked = cost.computeLine(run);
+  assert.strictEqual(cost.formatLineCostCell(booked), "2483.59", "a real line keeps its money");
+  assert.strictEqual(cost.formatQtyCell(booked), "59.133", "and its quantity");
+});
+
+t("an unassigned row leaves the CSV cells blank", () => {
+  const r = row({});
+  cost.setCostData({ items: [], assignments: {}, updatedAt: 0 });
+  const line = cost.computeLine(r);
+  assert.strictEqual(cost.formatLineCostCell(line), "0.00", "nothing assigned books nothing");
+  assert.strictEqual(cost.formatQtyCell(line), "", "no item, no quantity cell");
+});
+
 console.log(`\n=== Result: ${pass} passed, ${fail} failed ===`);
 process.exit(fail ? 1 : 0);

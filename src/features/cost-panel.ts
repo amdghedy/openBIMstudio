@@ -4,6 +4,7 @@ import { ctx } from "../core/context";
 import {
   getItems, addCostItem, updateCostItem, deleteCostItem,
   getAssignment, setAssignment, setQtyOverride, computeLine, computeTotals, onCostChanged,
+  formatLineCostCell, formatQtyCell,
 } from "../modules/cost/cost";
 import { computeTakeoff, getRows } from "../modules/cost/quantities";
 import type { CostItem, CostUnit, TakeoffRow } from "../modules/cost/types";
@@ -739,7 +740,7 @@ export function exportCostCsv() {
     lines.push([
       row.source, q(row.label), q(row.detail), row.count, row.length, row.area, row.volume,
       item ? q(item.code) : "", item ? q(item.name) : "", item?.unit ?? "",
-      item ? (unitMissing ? "n/a" : qty.toFixed(3)) : "", item ? rate.toFixed(2) : "", lineCost.toFixed(2),
+      formatQtyCell({ qty, rate, lineCost, item, unitMissing }), item ? rate.toFixed(2) : "", formatLineCostCell({ qty, rate, lineCost, item, unitMissing }),
       item ? q(item.category) : "",
     ].join(","));
   }
