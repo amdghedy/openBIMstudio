@@ -78,8 +78,10 @@ t("a run joined to an elbow is adopted, and the chain reads connected", () => {
   const res = sc.adoptStoredConnections(els, []);
   assert.strictEqual(res.quads.length, 2, "one edge per run: " + JSON.stringify(res.unadopted));
   const edges = res.quads.map((q) => `${q.sourceElementId}:${q.sourceConnector}->${q.targetElementId}:${q.targetConnector}`).sort();
-  assert.ok(edges.some((x) => /^A:end->E:arm0$/.test(x)), "run A joins arm0: " + edges.join(", "));
-  assert.ok(edges.some((x) => /^B:start->E:arm1$/.test(x)), "run B joins arm1: " + edges.join(", "));
+  // The arm index follows the sorted arm angles, so the assertion is on the
+  // edge, not on which index a run lands on.
+  assert.ok(edges.some((x) => /^A:end->E:arm\d$/.test(x)), "run A joins an arm: " + edges.join(", "));
+  assert.ok(edges.some((x) => /^B:start->E:arm\d$/.test(x)), "run B joins an arm: " + edges.join(", "));
   assert.deepStrictEqual(res.unadopted, [], "nothing left unadopted");
 });
 

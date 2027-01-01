@@ -234,27 +234,30 @@ export function deriveFittingConnectors(e: MepLike, neighbours: MepLike[] = []):
   // the corner point and nothing else - the arms point at the runs that
   // actually meet the fitting, so the ports sit where the joint is instead of
   // along a default axis that has nothing to do with the drawn plan.
-  let angles: number[];
-  if (Number.isFinite(p.angleIn) || Number.isFinite(p.angleOut)) {
-    angles = fittingPortAngles(p);
-  } else {
-    const reach = fittingReach(p);
-    const dirs: number[] = [];
-    for (const n of neighbours) {
-      if (!n || !LINEAR_MEP.has(n.type)) continue;
-      const ends = linearEnds(n);
-      if (!ends) continue;
-      for (const end of ends) {
-        const dx = end.x - pt[0], dz = end.z - pt[1];
-        const d = Math.hypot(dx, dz);
-        if (d > reach + CONNECT_TOL || d < 1e-6) continue;
-        const ang = Math.atan2(dz, dx);
-        if (!dirs.some((a) => Math.abs(((a - ang + Math.PI * 3) % (Math.PI * 2)) - Math.PI) > Math.PI - 0.05)) dirs.push(ang);
-      }
+  // Arm directions. The runs that actually meet the fitting are the ground
+  // truth: the app stores angleIn/angleOut on an inserted elbow, but they are
+  // defaults that have nothing to do with a rotated plan (measured on the
+  // served build - an elbow whose runs meet at -45 and +45 degrees carried
+  // angles of 0, which put every port on the wrong axis). So derive from the
+  // runs first, and fall back to the stored angles only when no run reaches
+  // the fitting.
+  const reach = fittingReach(p);
+  const dirs: number[] = [];
+  for (const n of neighbours) {
+    if (!n || !LINEAR_MEP.has(n.type)) continue;
+    const ends = linearEnds(n);
+    if (!ends) continue;
+    for (const end of ends) {
+      const dx = end.x - pt[0], dz = end.z - pt[1];
+      const d = Math.hypot(dx, dz);
+      if (d > reach + CONNECT_TOL || d < 1e-6) continue;
+      const ang = Math.atan2(dz, dx);
+      const seen = dirs.some((a) => Math.abs(Math.atan2(Math.sin(a - ang), Math.cos(a - ang))) < 0.05);
+      if (!seen) dirs.push(ang);
     }
-    if (!dirs.length) return null;
-    angles = dirs.sort((a, b) => a - b);
   }
+  const angles = dirs.length ? dirs.sort((a, b) => a - b) : fittingPortAngles(p);
+  if (!angles.length) return null;
   return angles.map((ang, i) => {
     const dir: [number, number, number] = [Math.cos(ang), 0, Math.sin(ang)];
     return {
