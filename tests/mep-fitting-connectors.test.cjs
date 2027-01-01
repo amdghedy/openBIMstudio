@@ -156,6 +156,13 @@ t("the served geometry: an inserted elbow joins both of its runs", () => {
   const res = sc.adoptStoredConnections([a, e, b], []);
   assert.strictEqual(res.quads.length, 2, "both runs adopt onto the elbow: " + JSON.stringify(res.unadopted));
   assert.deepStrictEqual(res.unadopted, [], "nothing left over");
+  // What the panel will read: 6 ports (2 runs x 2, elbow x 2), 2 edges, and no
+  // disconnected port anywhere in the chain.
+  const ports = [a, e, b].flatMap((el) => sc.deriveRunConnectors(el) ?? sc.deriveFittingConnectors(el, [a, b]) ?? []);
+  assert.strictEqual(ports.length, 6, "six ports: " + ports.length);
+  const issues = conn.validateMepNetworkTopology(ports, res.quads);
+  const disconnected = issues.filter((i) => /disconnected/.test(i.code));
+  assert.deepStrictEqual(disconnected.map((i) => i.message), [], "no disconnected port in the chain");
 });
 
 t("a fitting with no geometry derives nothing", () => {
