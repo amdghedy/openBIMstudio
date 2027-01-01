@@ -72,12 +72,16 @@ class WallHandlesManager {
   private authUnsub: (() => void) | null = null;
   private selUnsub: (() => void) | null = null;
   private resizeObserver: ResizeObserver | null = null;
+  /** The MEP stretch planner, loaded lazily so authoring's import graph is not
+   *  pulled into this overlay's at module evaluation time. */
+  private applyStretch: ((runId: string, next: { start?: [number, number]; end?: [number, number]; elevation?: number; endElevation?: number }) => string[]) | null = null;
 
   init(): void {
     if (this.installed) return;
     this.installed = true;
     this.ensureOverlay();
     this.hookSources();
+    void import("./authoring").then((m) => { this.applyStretch = m.applyMepStretchPlan; }).catch(() => { /* the grip still works, just without the planner */ });
     this.unsubGesture = inputRouter.subscribe((g) => this.handle(g), 95);
     try {
       ctx.world.camera.controls.addEventListener("update", () => this.schedule());
@@ -208,14 +212,18 @@ class WallHandlesManager {
     const p = wall.el.params;
     if (!p.start || !p.end) return;
 
-    const y = p.elevation + 0.02;
+    // Each end sits at its own elevation: a sloped run's end handle used to be
+    // drawn at the start's level, about a metre below the pipe it belongs to.
+    const yStart = p.elevation + 0.02;
+    const yEnd = (p.endElevation ?? p.elevation) + 0.02;
     const sx = (this.drag?.which === "start") ? this.drag.currentWorld.x : p.start[0];
     const sz = (this.drag?.which === "start") ? this.drag.currentWorld.z : p.start[1];
     const ex = (this.drag?.which === "end") ? this.drag.currentWorld.x : p.end[0];
     const ez = (this.drag?.which === "end") ? this.drag.currentWorld.z : p.end[1];
 
-    const s = this.project(sx, y, sz);
-    const e = this.project(ex, y, ez);
+    const s = this.project(sx, yStart, sz);
+    const e = this.project(ex, yEnd, ez);
+    const y = yStart;
     if (!s || !e) return;
     this.handlePos.start = s;
     this.handlePos.end = e;
@@ -434,7 +442,7 @@ class WallHandlesManager {
     if (!w) return false;
     const p = w.el.params;
     if (!p.start || !p.end) return false;
-    const groundY = p.elevation;
+    const groundY = which === "end" ? (p.endElevation ?? p.elevation) : p.elevation;
     const rect = ctx.rightHost.getBoundingClientRect();
     const pointerY = e.clientY - rect.top;
     const mid = { x: (p.start[0] + p.end[0]) / 2, z: (p.start[1] + p.end[1]) / 2 };
@@ -637,7 +645,8 @@ class WallHandlesManager {
     // run's original gradient (so a 2% fall stays 2%) and moves the fittings
     // and neighbouring runs attached to that end. Planning from the pre-drag
     // baseline each frame keeps it idempotent instead of compounding.
-    if ((this.drag.which === "start" || this.drag.which === "end") && auth?.applyMepStretchPlan) {
+    const stretch = this.applyStretch ?? auth?.applyMepStretchPlan;
+    if ((this.drag.which === "start" || this.drag.which === "end") && stretch) {
       const b = this.drag.baseline;
       if (b.start) p.start = [b.start[0], b.start[1]];
       if (b.end) p.end = [b.end[0], b.end[1]];
@@ -648,7 +657,7 @@ class WallHandlesManager {
       // the endpoint itself is still this drag's to write.
       if (this.drag.which === "start") p.start = [nx, nz]; else p.end = [nx, nz];
       const next = this.drag.which === "start" ? { start: [nx, nz] } : { end: [nx, nz] };
-      const touched: string[] = auth.applyMepStretchPlan(el.id, next) ?? [];
+      const touched: string[] = stretch(el.id, next) ?? [];
       if (touched.length) {
         auth?.rebuildAuthored?.();
         this.schedule();
