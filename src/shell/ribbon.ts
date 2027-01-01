@@ -899,6 +899,11 @@ function mepFabButton(): HTMLButtonElement {
   const btn = document.createElement("button");
   btn.className = "obs-rb";
   btn.title = "MEP Fabrication Parts catalog";
+  // The label is abbreviated to fit the ribbon group, but the control's
+  // accessible name carries the panel's full name: a sweep for "Fabrication
+  // Parts" (or a screen reader) has to find it, not only a user who already
+  // knows what "Fab Parts" stands for.
+  btn.setAttribute("aria-label", "MEP Fabrication Parts");
   btn.innerHTML =
     `<span class="obs-rb__icon">${svgIcon("tools-panel" as IconName)}</span>` +
     `<span class="obs-rb__label">Fab Parts</span>`;

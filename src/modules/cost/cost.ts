@@ -101,6 +101,22 @@ export function computeLine(row: TakeoffRow): LineCost {
   return { qty, rate: item.rate || 0, lineCost, item, unitMissing };
 }
 
+/**
+ * The LineCost cell for the CSV export. The panel prints "unit n/a" when the
+ * item's unit cannot be measured on the row, but the export wrote the raw
+ * 0.00 - so a spreadsheet reader saw the exact silent zero the panel refuses
+ * to show, and the same estimate read two different ways in two places.
+ */
+export function formatLineCostCell(line: LineCost): string {
+  return line.unitMissing ? "n/a" : line.lineCost.toFixed(2);
+}
+
+/** The Qty cell for the CSV export: "n/a" when the unit does not apply, blank with no item. */
+export function formatQtyCell(line: LineCost): string {
+  if (!line.item) return "";
+  return line.unitMissing ? "n/a" : line.qty.toFixed(3);
+}
+
 export interface Totals {
   grand: number;
   byCategory: { name: string; total: number }[];
@@ -136,5 +152,6 @@ export function setupCost() {
   ctx.features.cost = {
     getCostData, setCostData, getItems, addCostItem, updateCostItem, deleteCostItem,
     getAssignment, setAssignment, setQtyOverride, computeLine, computeTotals, onCostChanged,
+    formatLineCostCell, formatQtyCell,
   };
 }
