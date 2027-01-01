@@ -34,12 +34,12 @@
       "id": "paper-space-zoom-readout",
       "area": "Drawings",
       "stage": "F",
-      "maturity": "limited",
+      "maturity": "verified",
       "capability": "A layout tab reports the zoom of the sheet it shows, not of model space.",
-      "exists": "zoomReadoutBase(layoutIndex, paperBounds, openFit) in src/modules/cad-viewer/viewer-math.ts, used by the status readout and the DYNAMIC zoom log; merged as #1074 f51d87c9.",
-      "missing": "Served proof on the user's Layout1 that the readout now reads about 100 percent instead of 125120 percent.",
+      "exists": "zoomReadoutBase(layoutIndex, paperBounds, openFit) in src/modules/cad-viewer/viewer-math.ts, used by the status readout and the DYNAMIC zoom log; merged as #1074 f51d87c9. The readout is per space: each layout reports the sheet it shows, and a model-space zoom does not leak into it.",
+      "missing": "Nothing known: the served readout on the user's Layout1 reads the sheet's own zoom, not model space's.",
       "risk": "Medium. A wrong readout misleads anyone plotting from a layout.",
-      "required_change": "None if the served proof passes; otherwise correct the paper bounds handed to the helper.",
+      "required_change": "None outstanding.",
       "depends_on": [
         "cad-object-naming-and-reporting"
       ],
@@ -48,12 +48,14 @@
         "src/features/cad-viewer.ts",
         "tests/cad-zoom-paper-base.test.cjs"
       ],
-      "acceptance_test": "npm run test:zoom-paper-base (5 assertions) plus the served Layout1 readout on the user's drawing.",
+      "acceptance_test": "npm run test:zoom-paper-base (5 assertions) plus the served Layout1 readout on the user's drawing: PAPER with the sheet's own zoom, and model space unchanged after visiting a layout.",
       "evidence": [
-        "PR #1074 head a19870050662d63ed44a819c50e7509a53c35eda, squash f51d87c90b9d2906e4d729820736b86b8dc52e70, 18 gate jobs green"
+        "PR #1074 head a19870050662d63ed44a819c50e7509a53c35eda, squash f51d87c90b9d2906e4d729820736b86b8dc52e70, 18 gate jobs green",
+        "Served proof, 1 Jan on bundle index-CaLyc32k (merge 135b0768), the user's drawing, through the layout tabs: Model 435 percent; Layout2 tab -> space PAPER, 100 percent; Layout1 tab -> space PAPER, 100 percent (the frame this row was owed; before #1074 it read 125120 percent); Layout1 after four wheel-in steps -> 563 percent; back on Model -> 435 percent unchanged; Layout1 again -> 100 percent on activation"
       ],
       "limitations": [
-        "Before frame /downloads/lay-ps1.png reads 125120 percent; the after frame is owed."
+        "The readout is relative to the fitted view of the space it shows: activating a layout fits the sheet, so it reads 100 percent there by definition, and a wheel zoom moves it from that base.",
+        "Measured on one drawing's two layouts; a layout with no viewport geometry was not exercised."
       ]
     },
     {
