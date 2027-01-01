@@ -140,6 +140,19 @@ t("an elbow the app inserted itself takes its arms from the runs that meet it", 
   assert.strictEqual(res.quads.length, 2, "both runs adopt onto the arms: " + JSON.stringify(res.unadopted));
 });
 
+t("the served geometry: the elbow at (-8.98, -30.24) joins both of its runs", () => {
+  // These are the element coordinates the deployed app produced on 1 Jan 2027
+  // for a two-click chain (probe .conngeom.mjs): the elbow stores only this
+  // point, and the runs are trimmed to 1.007 m from it - the arm length for a
+  // 600 x 400 duct (0.96 m) plus the corner offset.
+  const e = { id: "E", type: "fitting", params: { point: [-8.98, -30.24], elevation: 0, height: 0.4, thickness: 0.6, parentType: "duct" } };
+  const a = { id: "A", type: "duct", params: { start: [-51.51, 12.28], end: [-9.691923119854739, -29.528244273307703], elevation: 0, height: 0.4, thickness: 0.6 } };
+  const b = { id: "B", type: "duct", params: { start: [-8.352113234777692, -29.45311439641988], end: [26.64, 14.4], elevation: 0, height: 0.4, thickness: 0.6 } };
+  const res = sc.adoptStoredConnections([a, e, b], []);
+  assert.strictEqual(res.quads.length, 2, "both runs adopt onto the elbow: " + JSON.stringify(res.unadopted));
+  assert.deepStrictEqual(res.unadopted, [], "nothing left over");
+});
+
 t("a fitting with no geometry derives nothing", () => {
   assert.strictEqual(sc.deriveFittingConnectors({ id: "X", type: "fitting", params: {} }), null);
   assert.strictEqual(sc.deriveFittingConnectors(run("A", [0, 0], [1, 0])), null, "a run is not a fitting");
