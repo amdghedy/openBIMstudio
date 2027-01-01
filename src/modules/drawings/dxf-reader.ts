@@ -180,9 +180,13 @@ function common(d: Data): Common {
   return lw != null ? { ...c0, lineweight: lw } : c0;
 }
 
-/** DXF group 440 transparency -> percent 0-90. Writers store (percent << 24); plain values also accepted. */
+/** DXF group 440 transparency -> percent 0-90. The conformant form is 0x02000000 | alpha
+ * (alpha 255 = opaque); files this app wrote before 1 Jan 2027 carry the percent in the
+ * high byte, and a plain small value is read as a percent too. */
 function dxfTransparency(v: number): number {
-  const pct = v > 0xff ? (v >>> 24) & 0xff : v;
+  if (!(v > 0) || !Number.isFinite(v)) return 0;
+  const high = (v >>> 24) & 0xff;
+  const pct = v > 0xffffff ? (high === 0x02 ? Math.round((1 - (v & 0xff) / 255) * 100) : high) : v;
   if (!(pct > 0) || !Number.isFinite(pct)) return 0;
   return Math.max(0, Math.min(90, Math.round(pct)));
 }

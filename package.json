@@ -274,6 +274,7 @@
     "test:cad-layer-visibility": "node tests/cad-layer-visibility.test.cjs",
     "test:ocs": "node tests/ocs-flip.test.cjs",
     "test:dxf-text-styles": "node tests/dxf-text-styles.test.cjs",
+    "test:dxf-interop-conformance": "node tests/dxf-interop-conformance.test.cjs",
     "test:dxf-features": "node tests/dxf-features.test.cjs",
     "test:dxf-image-reference": "node tests/dxf-image-reference.test.cjs",
     "test:minsert-array": "node tests/minsert-array.test.cjs",
