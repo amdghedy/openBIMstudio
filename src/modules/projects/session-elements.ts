@@ -347,10 +347,6 @@ export function mirrorOverridesProject(
 
 export function applyMirrorOverDocument(doc: { id?: string; updatedAt?: number } | null): number {
   const payload = readMirrorPayload();
-  // TEMPORARY diagnostic: the probe reads this to see the decision.
-  try { (globalThis as any).__mirrorDecision = { hasPayload: !!payload, at: payload?.at ?? null,
-    pid: payload?.projectId ?? null, n: payload?.elements?.length ?? 0,
-    docId: doc?.id ?? null, docAt: doc?.updatedAt ?? null, override: mirrorOverridesProject(payload, doc) }; } catch { /* */ }
   if (!payload || !mirrorOverridesProject(payload, doc)) return 0;
   try {
     hydrateKind("authored", payload.elements);
