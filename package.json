@@ -354,6 +354,7 @@
     "test:door-family-geometry": "node tests/door-family-geometry.test.cjs",
     "test:family-gallery": "node tests/family-gallery.test.cjs",
     "test:builtin-family-data": "node tests/builtin-family-data.test.cjs",
+    "test:families-builtin-type-patches": "node tests/families-builtin-type-patches.test.cjs",
     "test:families-in-project": "node tests/families-in-project.test.cjs",
     "test:standards-json-pack": "node tests/standards-json-pack.test.cjs",
     "test:icu-lite": "node tests/icu-lite.test.cjs",
