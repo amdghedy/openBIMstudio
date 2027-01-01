@@ -9,6 +9,13 @@ import { notify } from "../../core/notify";
 import { getCurrentProject, onProjectChanged } from "../projects/projects";
 import { CURRENT_FAMILY_SCHEMA_VERSION, migrateFamilyDefinition } from "./migration";
 import {
+  applyBuiltinTypePatches,
+  mergeBuiltinTypePatch,
+  readBuiltinTypePatches,
+  writeBuiltinTypePatches,
+  type BuiltinTypePatchMap,
+} from "./builtin-type-patches";
+import {
   partitionFamilyDefinitions,
   serializeUserFamilies as serializeUserFamiliesPure,
   type FamilyRestoreReport,
@@ -22,6 +29,11 @@ function getStorageKey(): string {
     if (proj && proj.id) return `obs.families.v1.${proj.id}`;
   } catch { /* projects not ready yet */ }
   return DEFAULT_STORAGE_KEY;
+}
+
+/** Where this project's builtin type patches live: next to the families they patch. */
+function getBuiltinPatchKey(): string {
+  return `${getStorageKey()}.builtinTypePatches`;
 }
 
 function uid(): string {
@@ -43,6 +55,13 @@ class FamilyStore {
    * registered here is always kept: when unsure, save it.
    */
   private pristineSeeds = new Map<string, FamilyDefinition>();
+  /**
+   * The user's edits to BUILTIN family types, as a patch applied on top of the
+   * shipped values on every load. Builtins themselves stay out of storage (see
+   * persist), so without this an edit was lost on the next load while the
+   * instances already re-synced from it kept the new value.
+   */
+  private builtinPatches: BuiltinTypePatchMap = {};
   private emitQueued = false;
   private batchDepth = 0;
   private pendingPersist = false;
@@ -85,6 +104,23 @@ class FamilyStore {
     } else {
       for (const d of seedBuiltIns) this.byId.set(d.id, d);
       this.persist();
+    }
+
+    // The user's edits to builtin types ride on top of the shipped values: read
+    // the patch and apply it to the seeds that were just loaded. This is what
+    // makes a type edit survive a reload (and the reload the store does on
+    // onProjectChanged), instead of the seed silently replacing it while the
+    // instances that were re-synced keep the edited value.
+    try {
+      this.builtinPatches = readBuiltinTypePatches(
+        typeof localStorage !== "undefined" ? localStorage : null,
+        getBuiltinPatchKey(),
+      );
+      if (Object.keys(this.builtinPatches).length) {
+        applyBuiltinTypePatches(this.byId.values(), this.builtinPatches);
+      }
+    } catch (err) {
+      console.warn("[families] builtin type patches could not be applied", err);
     }
 
     // Migrate everything the store holds to the current schema
@@ -290,7 +326,36 @@ class FamilyStore {
     if (!fam) return null;
     const idx = fam.types.findIndex((t) => t.id === typeId);
     if (idx < 0) return null;
+    // A builtin's shipped values are re-created on every boot and are not
+    // written to storage, so an edit to one has to be remembered as a patch or
+    // it is gone on the next load - while the instances re-synced from it keep
+    // the edited value and silently disagree with their type. Only the keys
+    // that actually CHANGED go into the patch: callers hand over the whole
+    // values object (editFamilyParameter spreads the type's values and sets the
+    // edited one), and patching all of them would freeze every untouched value
+    // against later shipped updates.
+    const changedValues: Record<string, unknown> = {};
+    if (fam.builtIn && patch && typeof patch === "object" && (patch as any).values) {
+      const before = fam.types[idx]?.values ?? {};
+      for (const [k, v] of Object.entries((patch as any).values as Record<string, unknown>)) {
+        if (before[k] !== v) changedValues[k] = v;
+      }
+    }
     fam.types[idx] = { ...fam.types[idx], ...patch, id: typeId };
+    if (Object.keys(changedValues).length) {
+      try {
+        this.builtinPatches = mergeBuiltinTypePatch(
+          this.builtinPatches, familyId, typeId, changedValues,
+        );
+        writeBuiltinTypePatches(
+          typeof localStorage !== "undefined" ? localStorage : null,
+          getBuiltinPatchKey(),
+          this.builtinPatches,
+        );
+      } catch (err) {
+        console.warn("[families] builtin type patch could not be saved", err);
+      }
+    }
     this.persist();
     this.emit();
     return fam.types[idx];
