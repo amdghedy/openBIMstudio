@@ -416,20 +416,44 @@ function classifyPairs(
   // NOT count as connected stays exactly as it was.
   const pairs = connectedPairs(mep).slice();
   const seenPairs = new Set(pairs.map(([a, b]) => pairKey(a.id, b.id)));
-  const fittings = mep.filter((e) => e.type === "fitting" && e.params?.point);
-  const runs = mep.filter((e) => LINEAR_MEP.has(e.type));
-  for (const f of fittings) {
-    const reach = fittingReach(f.params);
-    for (const r of runs) {
-      const ends = linearEnds(r);
-      if (!ends) continue;
-      const near = ends.some((end) =>
-        Math.hypot(end.x - f.params.point![0], end.z - f.params.point![1]) <= reach + CONNECT_TOL);
-      if (!near) continue;
-      const k = pairKey(f.id, r.id);
-      if (seenPairs.has(k)) continue;
-      seenPairs.add(k);
-      pairs.push([r, f]);
+  // Run ends bucketed on a plan grid, so a fitting only looks at the run ends
+  // in its own neighbourhood. The first version of this compared every fitting
+  // against every run on every rebuild - O(fittings x runs), which on a
+  // 96,936-entity drawing is millions of distance checks per rebuild and showed
+  // up as a load regression. Same idea as the grid in connectivity.ts.
+  const CELL_M = 2;
+  const cellOf = (v: number) => Math.floor(v / CELL_M);
+  const endsByCell = new Map<string, Array<{ run: MepLike; x: number; z: number }>>();
+  for (const r of mep) {
+    if (!LINEAR_MEP.has(r.type)) continue;
+    const ends = linearEnds(r);
+    if (!ends) continue;
+    for (const end of ends) {
+      const key = cellOf(end.x) + "," + cellOf(end.z);
+      const bucket = endsByCell.get(key);
+      const item = { run: r, x: end.x, z: end.z };
+      if (bucket) bucket.push(item);
+      else endsByCell.set(key, [item]);
+    }
+  }
+  for (const f of mep) {
+    if (f.type !== "fitting" || !f.params?.point) continue;
+    const reach = fittingReach(f.params) + CONNECT_TOL;
+    const [cx, cz] = f.params.point;
+    const span = Math.max(1, Math.ceil(reach / CELL_M));
+    const x0 = cellOf(cx), z0 = cellOf(cz);
+    for (let ix = x0 - span; ix <= x0 + span; ix++) {
+      for (let iz = z0 - span; iz <= z0 + span; iz++) {
+        const bucket = endsByCell.get(ix + "," + iz);
+        if (!bucket) continue;
+        for (const { run, x, z } of bucket) {
+          if (Math.hypot(x - cx, z - cz) > reach) continue;
+          const k = pairKey(f.id, run.id);
+          if (seenPairs.has(k)) continue;
+          seenPairs.add(k);
+          pairs.push([run, f]);
+        }
+      }
     }
   }
   for (const [a, b] of pairs) {
