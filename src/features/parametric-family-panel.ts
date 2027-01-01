@@ -139,6 +139,12 @@ function buildPanel(): void {
     selectedTypeId = null;
     refreshTypes();
     refreshParams();
+    const fam = selectedFamilyId ? familySvc().get?.(selectedFamilyId) : null;
+    setPanelStatus(
+      fam
+        ? `${fam.name}: ${fam.types?.length ?? 0} type${(fam.types?.length ?? 0) === 1 ? "" : "s"}, ${fam.parameters?.length ?? 0} parameter${(fam.parameters?.length ?? 0) === 1 ? "" : "s"}`
+        : "Select a family to edit parameters.",
+    );
   });
   panel.querySelector("[data-type]")?.addEventListener("change", (e) => {
     selectedTypeId = (e.target as HTMLSelectElement).value || null;
@@ -188,6 +194,7 @@ function buildPanel(): void {
         if (a?.setAuthoringTool && fam.sourceElementType) {
           a.setAuthoringTool(fam.sourceElementType);
           if (a.setActiveFamily) a.setActiveFamily(fam.id, selectedTypeId);
+          setPanelStatus(`Place tool armed for ${fam.name}: click in the viewport to place it.`);
           toast("info", `Place tool: ${fam.sourceElementType}`);
         } else {
           // No authoring tool mapping (Creator families have none): open the
@@ -305,6 +312,14 @@ function refreshTypes(): void {
           )}</option>`,
       )
       .join("");
+}
+
+/** Write the panel's status line. Until this existed the node carried a
+ *  placeholder ("Select a family to edit parameters.") that no code ever
+ *  replaced, so a selection looked like it had not taken. */
+function setPanelStatus(text: string): void {
+  const node = panel?.querySelector("[data-status]") as HTMLElement | null;
+  if (node) node.textContent = text;
 }
 
 function refreshParams(): void {
