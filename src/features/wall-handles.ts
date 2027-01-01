@@ -411,6 +411,13 @@ class WallHandlesManager {
   }
 
   private handle = (g: Gesture): boolean => {
+    try {
+      const dbg = (globalThis as any).__whDebug || ((globalThis as any).__whDebug = []);
+      if (dbg.length < 40) dbg.push({ kind: g.kind, x: Math.round((g as any).event?.clientX ?? -1), y: Math.round((g as any).event?.clientY ?? -1),
+        hit: g.kind === "drag-start" ? this.hitTest(g.event) : null,
+        hp: this.handlePos.end ? { x: Math.round(this.handlePos.end.x), y: Math.round(this.handlePos.end.y) } : null,
+        dragging: !!this.drag, which: this.drag?.which ?? null });
+    } catch { /* */ }
     if (this.drag) {
       if (g.kind === "drag-move") { this.updateDrag(g.event); return true; }
       if (g.kind === "drag-end") { this.commitDrag(); return true; }
@@ -645,6 +652,7 @@ class WallHandlesManager {
     // run's original gradient (so a 2% fall stays 2%) and moves the fittings
     // and neighbouring runs attached to that end. Planning from the pre-drag
     // baseline each frame keeps it idempotent instead of compounding.
+    try { ((globalThis as any).__whDebug ||= []).push({ kind: "updateDrag", which: this.drag.which, world: this.drag.currentWorld, hasStretch: !!(this.applyStretch ?? auth?.applyMepStretchPlan) }); } catch { /* */ }
     const stretch = this.applyStretch ?? auth?.applyMepStretchPlan;
     if ((this.drag.which === "start" || this.drag.which === "end") && stretch) {
       const b = this.drag.baseline;
