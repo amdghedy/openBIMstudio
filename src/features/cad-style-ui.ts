@@ -120,6 +120,17 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, css = "", text?: stri
   return e;
 }
 
+/**
+ * One line for a style row: which shipped face will draw the name, or why none will.
+ * The presets and the drawing's own STYLE table both read it, so a style the file
+ * brought with it answers the same question a preset does.
+ */
+function styleNote(font: string | undefined): string | undefined {
+  if (!font) return undefined;
+  return FontCat.substitutionLabel(font)
+    ?? (findFont(font)?.kind === "stroke" ? `${font} (stroke face - drawn as lines)` : `${font} (no shipped face - browser default)`);
+}
+
 function modal(title: string, width: number, build: (body: HTMLElement, close: () => void) => void): void {
   const ov = el("div", "position:fixed;inset:0;z-index:100001;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center");
   const card = el("div", `${CARD};width:min(${width}px,94vw);max-height:86vh;display:flex;flex-direction:column;overflow:hidden`);
@@ -572,7 +583,7 @@ export function openTextStyleManager(api: CadStyleApi): void {
         const isCustom = custom.some((c) => c.name.toLowerCase() === st.name.toLowerCase());
         const r = el("div", "display:grid;grid-template-columns:150px 1fr auto;gap:10px;align-items:center;padding:5px 4px;border-bottom:1px solid #1f2633");
         const nm = el("div", "");
-        nm.append(el("b", "", st.name + (getCurrent().textStyle.name === st.name ? "  (current)" : "")), el("div", "color:#9aa4b2;font-size:10px", `${findFont(st.font)?.label ?? st.font}, h=${st.height}${st.widthFactor ? `, w=${st.widthFactor}` : ""}${st.oblique ? `, ${st.oblique}°` : ""}`), el("div", "color:#6f7a8a;font-size:10px", FontCat.substitutionLabel(st.font) ?? (findFont(st.font)?.kind === "stroke" ? `${st.font} (stroke face - drawn as lines)` : `${st.font} (no shipped face - browser default)`)));
+        nm.append(el("b", "", st.name + (getCurrent().textStyle.name === st.name ? "  (current)" : "")), el("div", "color:#9aa4b2;font-size:10px", `${findFont(st.font)?.label ?? st.font}, h=${st.height}${st.widthFactor ? `, w=${st.widthFactor}` : ""}${st.oblique ? `, ${st.oblique}°` : ""}`), el("div", "color:#6f7a8a;font-size:10px", styleNote(st.font) ?? ""));
         const sample = el("div", `font:${FontCat.previewFontCss(st.font, 18, st.bold, st.italic)};color:#e8eaf0;white-space:nowrap;overflow:hidden;transform:${st.widthFactor ? `scaleX(${st.widthFactor})` : "none"};transform-origin:left;${st.oblique ? `font-style:italic;` : ""}`, "AaBbCc 0123456789  Plan 1:50");
         const acts = el("div", "display:flex;gap:4px");
         const cur = el("button", BTN, "Set current"); cur.onclick = () => { setCurrentTextStyle(st); api.log(`Current text style: ${st.name}`); render(); };
@@ -635,10 +646,14 @@ export function openTextStyleManager(api: CadStyleApi): void {
             st.upsideDown ? "upside-down" : undefined,
             st.bigFont ? `big: ${st.bigFont}` : undefined,
           ].filter(Boolean).join(", ");
+          const note = styleNote(st.font);
           const row = el("div", "display:flex;align-items:center;gap:6px;min-width:0");
-          const label = el("div", "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1");
-          label.title = `${name}: ${bits}`;
-          label.append(el("b", "", name), document.createTextNode(` — ${bits || "default"}`));
+          const label = el("div", "min-width:0;flex:1");
+          const head = el("div", "overflow:hidden;text-overflow:ellipsis;white-space:nowrap");
+          head.title = `${name}: ${bits}${note ? ` — ${note}` : ""}`;
+          head.append(el("b", "", name), document.createTextNode(` — ${bits || "default"}`));
+          label.append(head);
+          if (note) label.append(el("div", "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#6f7a8a;font-size:9.5px", note));
           const use = el("button", BTN + ";font-size:10px;padding:1px 7px;flex:none", "Set current");
           use.title = "Make this STYLE from the drawing the current style for new text";
           use.onclick = () => adopt(name, st);
