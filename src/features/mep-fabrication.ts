@@ -583,7 +583,8 @@ async function sprinklerCalc(): Promise<void> {
     ...codeRows,
   ], [
     ...r.warnings,
-    ...(layout && !(layout.withinCoverage && layout.withinSpacing) ? layout.messages : []),
+    // The layout findings already sit in the row above, word for word. Repeating
+    // them as amber callouts under the row says the same thing twice.
     ...codeChecks.filter((c) => !c.passed).map((c) => `${c.id}: the module carries ${c.computedMetric}, NFPA 13 says ${c.expectedMetric.toFixed(2)}.`),
     `Code checks: ${FIRE_CODE_CHECK_JURISDICTION} — ${NFPA13_REFERENCE}.`,
     "Design aid \u2014 the listed criteria and the AHJ govern the final calculation.",
