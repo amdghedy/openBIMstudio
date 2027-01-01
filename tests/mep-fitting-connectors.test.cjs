@@ -180,6 +180,19 @@ t("a tee at a split host run takes three arms and joins all three", () => {
   assert.strictEqual(res.quads.length, 3, "three runs join the tee: " + JSON.stringify(res.unadopted));
 });
 
+t("a coincident joint carries no route spur", () => {
+  // Main found every stored edge on the served build carrying
+  // [port, port+0.7, port-0.7, port] with two "union" fittings - a stub out and
+  // back around a 180 degree turn. Anything consuming connection.route (BOM,
+  // clash report, IFC export) would draw that spur at every joint.
+  const a = { ownerElementId: "A", def: { name: "end", origin: [0, 0, 0], direction: [1, 0, 0], domain: "duct", shape: "rectangular", size: [0.3, 0.3], flowDirection: "inout", systemClassification: "duct-default" }, worldOrigin: [5, 3, 0], worldDirection: [1, 0, 0], engaged: false, connectedTo: null };
+  const b = { ownerElementId: "B", def: { name: "start", origin: [0, 0, 0], direction: [-1, 0, 0], domain: "duct", shape: "rectangular", size: [0.3, 0.3], flowDirection: "inout", systemClassification: "duct-default" }, worldOrigin: [5, 3, 0], worldDirection: [-1, 0, 0], engaged: false, connectedTo: null };
+  const preview = conn.previewMepConnection(a, b);
+  assert.strictEqual(preview.valid, true, "a coincident pair is a valid joint: " + preview.reasons.join("; "));
+  assert.strictEqual(preview.route.length, 2, "route is port to port: " + JSON.stringify(preview.route));
+  assert.strictEqual(preview.fittings.length, 0, "no union fittings at a coincident joint");
+});
+
 t("a fitting with no geometry derives nothing", () => {
   assert.strictEqual(sc.deriveFittingConnectors({ id: "X", type: "fitting", params: {} }), null);
   assert.strictEqual(sc.deriveFittingConnectors(run("A", [0, 0], [1, 0])), null, "a run is not a fitting");
