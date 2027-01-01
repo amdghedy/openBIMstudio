@@ -16,7 +16,7 @@
 import { ctx } from "../core/context";
 import type { RouteResult } from "../modules/mep/types";
 import { openFormModal, pickFromList } from "./form-modal";
-import { setAuthoringTool, addLinearElement } from "./authoring";
+import { setAuthoringTool, addLinearElement, adoptBranchAtPoint } from "./authoring";
 import { registerCommand } from "./command-palette";
 import { fixtureUnitsToDemand, waterHammerSurge, surgeMarginCheck } from "../modules/mep/plumbing";
 import {
@@ -314,6 +314,16 @@ export async function placeRouteResult(result: RouteResult): Promise<void> {
       const z2 = leg.end.z;
       // Skip degenerate plan legs (both endpoints at the same XY).
       if (Math.hypot(x2 - x1, z2 - z1) < 0.05) continue;
+      // A leg that starts on the BODY of an existing run of the same type is a
+      // branch: split the host at that point and put the tee there first, the
+      // same rule the viewport's drawing path applies. Without it the host
+      // stayed whole, the tee got a single arm, and the panel reported the
+      // contact as having no port pair (5 connectors, 1 relationship instead of
+      // the three runs joined through the tee).
+      try {
+        const legDir = Math.atan2(z2 - z1, x2 - x1);
+        adoptBranchAtPoint(elementType, [x1, z1], legDir);
+      } catch (e) { console.warn("[mep] auto-route branch adoption failed", e); }
       await addLinearElement(
         elementType,
         x1, z1, x2, z2,
