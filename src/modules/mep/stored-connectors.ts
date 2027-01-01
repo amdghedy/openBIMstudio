@@ -68,6 +68,7 @@ import {
   type MepLike,
 } from "./connectivity";
 import { fittingArmLength } from "./fitting-outline";
+import { elbowGeometry } from "./elbow-geometry";
 import {
   areConnectorDirectionsOpposing,
   evaluateConnectorCompatibility,
@@ -234,12 +235,34 @@ export function deriveFittingConnectors(e: MepLike, neighbours: MepLike[] = []):
   // the corner point and nothing else - the arms point at the runs that
   // actually meet the fitting, so the ports sit where the joint is instead of
   // along a default axis that has nothing to do with the drawn plan.
+  // Arm directions and how far out the ports sit. Three cases, in order of
+  // authority:
+  //  1. A bent fitting with its own angles and radius: the app's own elbow
+  //     geometry gives the two tangent points T1/T2, which is exactly where it
+  //     trims the adjoining runs. Measured on the served build: an elbow at
+  //     (9.46, -37.57) with angleIn -45 deg, angleOut 59.8 deg and r 0.9 puts
+  //     T1 at (8.6336, -36.7436) and T2 at (10.0485, -36.5602), against the
+  //     drawn run ends (8.6338, -36.7438) and (10.0480, -36.5603).
+  //  2. A fitting with no angles (a plain junction placed by hand): the runs
+  //     that reach it give the directions, at the distance they meet it.
+  //  3. Neither: the stored angles at the drawing arm, so a free fitting still
+  //     reports ports where its arms are drawn.
+  const bend = Number(p.bendRadius);
   let angles: number[];
-  if (Number.isFinite(p.angleIn) || Number.isFinite(p.angleOut)) {
-    angles = fittingPortAngles(p);
+  let portDistances: number[];
+  // Only a bend has two tangent points. A tee, cross, wye or cap keeps its own
+  // arm set from fittingPortAngles - its branch is not a tangent of a bend.
+  const isBend = (p.fittingKind ?? "elbow") === "elbow";
+  const elbow = isBend && Number.isFinite(p.angleIn) && Number.isFinite(p.angleOut) && Number.isFinite(bend) && bend > 0
+    ? elbowGeometry(pt as [number, number], Number(p.angleIn), Number(p.angleOut), bend)
+    : null;
+  if (elbow) {
+    angles = [Number(p.angleIn) + Math.PI, Number(p.angleOut)];
+    portDistances = [elbow.tangent, elbow.tangent];
   } else {
     const reach = fittingReach(p);
     const dirs: number[] = [];
+    const dists: number[] = [];
     for (const n of neighbours) {
       if (!n || !LINEAR_MEP.has(n.type)) continue;
       const ends = linearEnds(n);
@@ -249,12 +272,21 @@ export function deriveFittingConnectors(e: MepLike, neighbours: MepLike[] = []):
         const d = Math.hypot(dx, dz);
         if (d > reach + CONNECT_TOL || d < 1e-6) continue;
         const ang = Math.atan2(dz, dx);
-        if (!dirs.some((a) => Math.abs(((a - ang + Math.PI * 3) % (Math.PI * 2)) - Math.PI) > Math.PI - 0.05)) dirs.push(ang);
+        if (dirs.some((a) => Math.abs(Math.atan2(Math.sin(a - ang), Math.cos(a - ang))) < 0.05)) continue;
+        dirs.push(ang);
+        dists.push(d);
       }
     }
-    if (!dirs.length) return null;
-    angles = dirs.sort((a, b) => a - b);
+    if (dirs.length) {
+      const order = dirs.map((_, i) => i).sort((i, j) => dirs[i] - dirs[j]);
+      angles = order.map((i) => dirs[i]);
+      portDistances = order.map((i) => dists[i]);
+    } else {
+      angles = fittingPortAngles(p);
+      portDistances = angles.map(() => arm);
+    }
   }
+  if (!angles.length) return null;
   return angles.map((ang, i) => {
     const dir: [number, number, number] = [Math.cos(ang), 0, Math.sin(ang)];
     return {
@@ -269,7 +301,7 @@ export function deriveFittingConnectors(e: MepLike, neighbours: MepLike[] = []):
         flowDirection: "inout",
         systemClassification: classification,
       },
-      worldOrigin: [pt[0] + dir[0] * arm, y, pt[1] + dir[2] * arm],
+      worldOrigin: [pt[0] + dir[0] * (portDistances[i] ?? arm), y, pt[1] + dir[2] * (portDistances[i] ?? arm)],
       worldDirection: dir,
       engaged: false,
       connectedTo: null,
@@ -384,20 +416,44 @@ function classifyPairs(
   // NOT count as connected stays exactly as it was.
   const pairs = connectedPairs(mep).slice();
   const seenPairs = new Set(pairs.map(([a, b]) => pairKey(a.id, b.id)));
-  const fittings = mep.filter((e) => e.type === "fitting" && e.params?.point);
-  const runs = mep.filter((e) => LINEAR_MEP.has(e.type));
-  for (const f of fittings) {
-    const reach = fittingReach(f.params);
-    for (const r of runs) {
-      const ends = linearEnds(r);
-      if (!ends) continue;
-      const near = ends.some((end) =>
-        Math.hypot(end.x - f.params.point![0], end.z - f.params.point![1]) <= reach + CONNECT_TOL);
-      if (!near) continue;
-      const k = pairKey(f.id, r.id);
-      if (seenPairs.has(k)) continue;
-      seenPairs.add(k);
-      pairs.push([r, f]);
+  // Run ends bucketed on a plan grid, so a fitting only looks at the run ends
+  // in its own neighbourhood. The first version of this compared every fitting
+  // against every run on every rebuild - O(fittings x runs), which on a
+  // 96,936-entity drawing is millions of distance checks per rebuild and showed
+  // up as a load regression. Same idea as the grid in connectivity.ts.
+  const CELL_M = 2;
+  const cellOf = (v: number) => Math.floor(v / CELL_M);
+  const endsByCell = new Map<string, Array<{ run: MepLike; x: number; z: number }>>();
+  for (const r of mep) {
+    if (!LINEAR_MEP.has(r.type)) continue;
+    const ends = linearEnds(r);
+    if (!ends) continue;
+    for (const end of ends) {
+      const key = cellOf(end.x) + "," + cellOf(end.z);
+      const bucket = endsByCell.get(key);
+      const item = { run: r, x: end.x, z: end.z };
+      if (bucket) bucket.push(item);
+      else endsByCell.set(key, [item]);
+    }
+  }
+  for (const f of mep) {
+    if (f.type !== "fitting" || !f.params?.point) continue;
+    const reach = fittingReach(f.params) + CONNECT_TOL;
+    const [cx, cz] = f.params.point;
+    const span = Math.max(1, Math.ceil(reach / CELL_M));
+    const x0 = cellOf(cx), z0 = cellOf(cz);
+    for (let ix = x0 - span; ix <= x0 + span; ix++) {
+      for (let iz = z0 - span; iz <= z0 + span; iz++) {
+        const bucket = endsByCell.get(ix + "," + iz);
+        if (!bucket) continue;
+        for (const { run, x, z } of bucket) {
+          if (Math.hypot(x - cx, z - cz) > reach) continue;
+          const k = pairKey(f.id, run.id);
+          if (seenPairs.has(k)) continue;
+          seenPairs.add(k);
+          pairs.push([run, f]);
+        }
+      }
     }
   }
   for (const [a, b] of pairs) {

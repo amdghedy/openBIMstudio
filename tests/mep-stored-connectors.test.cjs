@@ -160,9 +160,10 @@ t("fitting-joined runs ARE adoption candidates: a fitting is a node with ports",
   // was ever stored across one. That is what made a real duct chain report
   // "4 connectors, 0 relationships" on the served build (1 Jan 2027), so the
   // junction is a node now - the elbow's arms are ports like a run's ends.
-  // fit() uses thickness 0.3, height 0.3 and bendRadius 0.45, so the arm is
-  // max(0.45*2.4, 0.3*1.6) = 1.08 m - the length the app trims a joined run by.
-  const ARM = 1.08;
+  // fit() uses bendRadius 0.45 and turns 90 degrees, so the joint sits at the
+  // tangent point r * tan(turn/2) = 0.45 m - the length the app trims a joined
+  // run by.
+  const ARM = 0.45;
   const A = run("A", "duct", [0, 0], [5 - ARM, 0]);
   const E = fit("E", [5, 0], "elbow", 0, Math.PI / 2);
   const B = run("B", "duct", [5, ARM], [5, 8]);
@@ -175,7 +176,7 @@ t("fitting-joined runs ARE adoption candidates: a fitting is a node with ports",
 });
 
 t("a run that stops short of the elbow's arm is reported, not joined", () => {
-  const A = run("A", "duct", [0, 0], [5 - 1.08 - 0.5, 0]); // 0.5 m short of the arm end
+  const A = run("A", "duct", [0, 0], [5 - 0.45 - 0.5, 0]); // 0.5 m short of the joint
   const E = fit("E", [5, 0], "elbow", 0, Math.PI / 2);
   const { quads, unadopted } = sc.adoptStoredConnections([A, E], []);
   assert.strictEqual(quads.length, 0, "no edge where the geometry does not meet");
@@ -278,9 +279,9 @@ t("tree reports the fitting contacts it has no stored edge for", () => {
   // well as runs - so an empty list reports the contacts AND leaves the chain
   // split. That is the convergence the 1 Jan 2027 finding needed: the
   // selection path and the diagnostics cannot disagree any more.
-  // fit() here: thickness 0.3, height 0.3, bendRadius 0.45 -> arm 1.08 m, the
-  // length the app trims a joined run by.
-  const ARM = 1.08;
+  // fit() here: bendRadius 0.45, 90-degree turn -> the joint is at 0.45 m, the
+  // tangent point the app trims a joined run to.
+  const ARM = 0.45;
   const A = run("A", "duct", [0, 0], [5 - ARM, 0]);
   const E = fit("E", [5, 0], "elbow", 0, Math.PI / 2);
   const B = run("B", "duct", [5, ARM], [5, 8]);

@@ -32,13 +32,15 @@ let pass = 0, fail = 0;
 const t = (n, f) => { try { f(); pass++; console.log("  PASS " + n); } catch (e) { fail++; console.log("  FAIL " + n + ": " + e.message); } };
 const near = (a, b, what, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} !== ${b}`);
 
-// A 600 x 400 duct elbow: arm length = max(r*2.4, w*1.6) with r = max(thickness,height)/2.
+// A 600 x 400 duct elbow turning 90 degrees with a 0.3 m bend radius. The joint
+// sits at the tangent point the app trims the run to: r * tan(turn / 2) = r.
 const W = 0.6, H = 0.4;
-const arm = Math.max(Math.max(W, H) / 2 * 2.4, W * 1.6);
+const R = Math.max(W, H) / 2;
+const arm = R;
 const elbow = (id, pt, extra = {}) => ({ id, type: "fitting", params: { point: pt, elevation: 3, height: H, thickness: W, fittingKind: "elbow", angleIn: 0, angleOut: Math.PI / 2, parentType: "duct", bendRadius: Math.max(W, H) / 2, ...extra } });
 const run = (id, s, e, extra = {}) => ({ id, type: "duct", params: { start: s, end: e, elevation: 3, height: H, thickness: W, ...extra } });
 
-t("an elbow derives one port per arm, at the arm end", () => {
+t("an elbow derives one port per arm, at the tangent point", () => {
   const ports = sc.deriveFittingConnectors(elbow("E", [10, 10]));
   assert.strictEqual(ports.length, 2, "elbow has two arms");
   assert.deepStrictEqual(ports.map((p) => p.def.name), ["arm0", "arm1"]);
@@ -78,8 +80,10 @@ t("a run joined to an elbow is adopted, and the chain reads connected", () => {
   const res = sc.adoptStoredConnections(els, []);
   assert.strictEqual(res.quads.length, 2, "one edge per run: " + JSON.stringify(res.unadopted));
   const edges = res.quads.map((q) => `${q.sourceElementId}:${q.sourceConnector}->${q.targetElementId}:${q.targetConnector}`).sort();
-  assert.ok(edges.some((x) => /^A:end->E:arm0$/.test(x)), "run A joins arm0: " + edges.join(", "));
-  assert.ok(edges.some((x) => /^B:start->E:arm1$/.test(x)), "run B joins arm1: " + edges.join(", "));
+  // The arm index follows the sorted arm angles, so the assertion is on the
+  // edge, not on which index a run lands on.
+  assert.ok(edges.some((x) => /^A:end->E:arm\d$/.test(x)), "run A joins an arm: " + edges.join(", "));
+  assert.ok(edges.some((x) => /^B:start->E:arm\d$/.test(x)), "run B joins an arm: " + edges.join(", "));
   assert.deepStrictEqual(res.unadopted, [], "nothing left unadopted");
 });
 
@@ -109,12 +113,12 @@ t("a run that stops short of the arm is reported, not joined", () => {
   assert.strictEqual(why.reason, "port-not-coincident", "with the reason a user can act on");
 });
 
-t("the trim relation is pinned: the port sits at the arm length", () => {
+t("the trim relation is pinned: the port sits at the tangent point", () => {
   // If the app's trimming ever changes, this is the test that fails rather
   // than a network that silently comes apart.
   const ports = sc.deriveFittingConnectors(elbow("E", [0, 0]));
   const dist = Math.hypot(ports[0].worldOrigin[0], ports[0].worldOrigin[2]);
-  near(dist, arm, "port distance from the fitting centre");
+  near(dist, R * Math.tan(Math.PI / 4), "port distance from the fitting centre");
 });
 
 t("an elbow the app inserted itself takes its arms from the runs that meet it", () => {
@@ -140,17 +144,25 @@ t("an elbow the app inserted itself takes its arms from the runs that meet it", 
   assert.strictEqual(res.quads.length, 2, "both runs adopt onto the arms: " + JSON.stringify(res.unadopted));
 });
 
-t("the served geometry: the elbow at (-8.98, -30.24) joins both of its runs", () => {
-  // These are the element coordinates the deployed app produced on 1 Jan 2027
-  // for a two-click chain (probe .conngeom.mjs): the elbow stores only this
-  // point, and the runs are trimmed to 1.007 m from it - the arm length for a
-  // 600 x 400 duct (0.96 m) plus the corner offset.
-  const e = { id: "E", type: "fitting", params: { point: [-8.98, -30.24], elevation: 0, height: 0.4, thickness: 0.6, parentType: "duct" } };
-  const a = { id: "A", type: "duct", params: { start: [-51.51, 12.28], end: [-9.691923119854739, -29.528244273307703], elevation: 0, height: 0.4, thickness: 0.6 } };
-  const b = { id: "B", type: "duct", params: { start: [-8.352113234777692, -29.45311439641988], end: [26.64, 14.4], elevation: 0, height: 0.4, thickness: 0.6 } };
+t("the served geometry: an inserted elbow joins both of its runs", () => {
+  // The exact element data the deployed app produced on 1 Jan 2027 for a
+  // two-click chain (probe .fitparams.mjs): the elbow carries fittingKind
+  // elbow, angleIn -45 degrees, angleOut 59.8 degrees and bendRadius 0.9, and
+  // the runs are trimmed to 1.168 m from its centre - which is
+  // 0.9 * tan(104.8/2), the tangent point, not fittingArmLength (2.16).
+  const e = { id: "E", type: "fitting", params: { point: [9.46, -37.57], height: 0.4, thickness: 0.6, elevation: 0, angleIn: -0.7853981633974483, angleOut: 1.0434849645353304, bendRadius: 0.9, parentType: "duct", fittingKind: "elbow" } };
+  const a = { id: "A", type: "duct", params: { height: 0.4, thickness: 0.6, elevation: 0, start: [-37.57, 9.46], end: [8.633812479679396, -36.74381247967939] } };
+  const b = { id: "B", type: "duct", params: { height: 0.4, thickness: 0.6, elevation: 0, start: [10.047955414490291, -36.560306943651405], end: [38.89, 12.97] } };
   const res = sc.adoptStoredConnections([a, e, b], []);
   assert.strictEqual(res.quads.length, 2, "both runs adopt onto the elbow: " + JSON.stringify(res.unadopted));
   assert.deepStrictEqual(res.unadopted, [], "nothing left over");
+  // What the panel will read: 6 ports (2 runs x 2, elbow x 2), 2 edges, and no
+  // disconnected port anywhere in the chain.
+  const ports = [a, e, b].flatMap((el) => sc.deriveRunConnectors(el) ?? sc.deriveFittingConnectors(el, [a, b]) ?? []);
+  assert.strictEqual(ports.length, 6, "six ports: " + ports.length);
+  const issues = conn.validateMepNetworkTopology(ports, res.quads);
+  const disconnected = issues.filter((i) => /disconnected/.test(i.code));
+  assert.deepStrictEqual(disconnected.map((i) => i.message), [], "no disconnected port in the chain");
 });
 
 t("a fitting with no geometry derives nothing", () => {
