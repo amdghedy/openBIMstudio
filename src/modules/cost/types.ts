@@ -83,6 +83,13 @@ export interface TakeoffRow {
   primarySource?: TakeoffSource;
   /** |qto.volume − geom.volume| / geom.volume × 100 (when both present). */
   variancePct?: number;
+
+  /**
+   * Set on a row that bills the thermal insulation of a run: the key of the
+   * run row it wraps. The row's length / area / volume are the wrap's, not the
+   * element's, so a summary that counts elements can skip it.
+   */
+  insulationOf?: string;
 }
 
 export interface CostAssignment {
@@ -95,6 +102,11 @@ export interface CostData {
   items: CostItem[];
   /** Keyed by TakeoffRow.key. */
   assignments: Record<string, CostAssignment>;
+  /**
+   * Wrap thickness the insulation take-off bills, in metres. Absent = the
+   * default (25 mm). 0 turns the insulation rows off.
+   */
+  insulationThicknessM?: number;
   updatedAt: number;
 }
 

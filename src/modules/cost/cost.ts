@@ -1,6 +1,7 @@
 /** Cost state: items, assignments, computations. Persisted via projects module. */
 import { ctx } from "../../core/context";
 import { emptyCostData, type CostAssignment, type CostData, type CostItem, type CostUnit, type TakeoffRow } from "./types";
+import { DEFAULT_INSULATION_THICKNESS_M, MAX_INSULATION_THICKNESS_M } from "./insulation-quantity";
 
 let data: CostData = emptyCostData();
 const listeners = new Set<() => void>();
@@ -58,6 +59,17 @@ export function setQtyOverride(rowKey: string, qty: number | null) {
   const a = getAssignment(rowKey);
   a.qtyOverride = qty;
   data.assignments[rowKey] = a;
+  touch();
+}
+
+// ── Insulation thickness ──
+export function getInsulationThicknessM(): number {
+  const v = data.insulationThicknessM;
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : DEFAULT_INSULATION_THICKNESS_M;
+}
+export function setInsulationThicknessM(m: number) {
+  const v = Number(m);
+  data.insulationThicknessM = Number.isFinite(v) ? Math.min(MAX_INSULATION_THICKNESS_M, Math.max(0, v)) : DEFAULT_INSULATION_THICKNESS_M;
   touch();
 }
 
@@ -153,5 +165,6 @@ export function setupCost() {
     getCostData, setCostData, getItems, addCostItem, updateCostItem, deleteCostItem,
     getAssignment, setAssignment, setQtyOverride, computeLine, computeTotals, onCostChanged,
     formatLineCostCell, formatQtyCell,
+    getInsulationThicknessM, setInsulationThicknessM,
   };
 }

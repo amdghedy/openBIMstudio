@@ -5,6 +5,7 @@ import {
   getItems, addCostItem, updateCostItem, deleteCostItem,
   getAssignment, setAssignment, setQtyOverride, computeLine, computeTotals, onCostChanged,
   formatLineCostCell, formatQtyCell,
+  getInsulationThicknessM, setInsulationThicknessM,
 } from "../modules/cost/cost";
 import { computeTakeoff, getRows } from "../modules/cost/quantities";
 import type { CostItem, CostUnit, TakeoffRow } from "../modules/cost/types";
@@ -57,8 +58,26 @@ function renderHeader() {
   const t = document.createElement("span");
   t.textContent = "💰 5D Cost";
   t.style.cssText = "font-weight:700;flex:1";
+  // The wrap thickness the insulation rows are measured with. 0 removes them.
+  const insLabel = document.createElement("span");
+  insLabel.textContent = "Insul";
+  insLabel.title = "Insulation wrap thickness in millimetres: each duct and pipe run gets an insulation row measured with this thickness. 0 turns the insulation rows off.";
+  insLabel.style.cssText = "font-size:11px;opacity:.65";
+  const insInp = document.createElement("input");
+  insInp.type = "number"; insInp.min = "0"; insInp.max = "200"; insInp.step = "5";
+  insInp.value = String(Math.round(getInsulationThicknessM() * 1000));
+  insInp.title = insLabel.title;
+  insInp.setAttribute("aria-label", "Insulation thickness (mm)");
+  insInp.style.cssText = INP + ";width:52px;text-align:center";
+  insInp.onchange = async () => {
+    setInsulationThicknessM((Number(insInp.value) || 0) / 1000);
+    await refreshTakeoff();
+    renderBody();
+  };
   header.append(
     t,
+    insLabel,
+    insInp,
     miniBtn("🔄 Recalculate", async () => { await refreshTakeoff(); renderBody(); }),
     miniBtn("⬇ CSV", () => exportCostCsv()),
     miniBtn("✕", () => toggleCostPanel()),
@@ -320,7 +339,10 @@ function buildRateBook(): Record<string, { code: string; name: string; unit: Cos
 let lastQtoRun: QtoRun | null = null;
 
 function runQtoRules(): QtoRun {
-  lastQtoRun = evaluateQtoRules(getRows(), getActiveQtoRules(), { rates: buildRateBook() });
+  // Rules describe elements, not their wrap: an insulation row carries the
+  // parent element's properties, so feeding it in would let a "duct" rule
+  // count the same run twice.
+  lastQtoRun = evaluateQtoRules(getRows().filter((r) => !r.insulationOf), getActiveQtoRules(), { rates: buildRateBook() });
   return lastQtoRun;
 }
 

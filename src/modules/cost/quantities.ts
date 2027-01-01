@@ -13,6 +13,8 @@ import * as THREE from "three";
 import { ctx } from "../../core/context";
 import { wallRunFromElement } from "./wall-quantity";
 import { mepRunQuantity, MEP_RUN_TYPES } from "./mep-run-quantity";
+import { insulationQuantityForRun } from "./insulation-quantity";
+import { getInsulationThicknessM } from "./cost";
 import { getElements, getLevels } from "../../features/authoring";
 import { getElementTriangles, type Tri } from "../clash/geometry";
 import { flattenElementProperties, flattenPsets } from "./qto-rules";
@@ -205,9 +207,12 @@ function authoredRows(): TakeoffRow[] {
   try {
     for (const sys of listSystems()) systemName.set(sys.id, sys.name);
   } catch { /* classification not ready */ }
+  const insulationThicknessM = getInsulationThicknessM();
   for (const el of getElements()) {
     const p = el.params;
     let length = 0, area = 0, volume = 0;
+    // Set for a run that gets its own insulation row below.
+    let insulationRow: TakeoffRow | null = null;
     let height: number | undefined, thickness: number | undefined, width: number | undefined;
     let detailSuffix = "exact";
     // Billed by the piece with no length of its own: doors, windows, fittings.
@@ -324,6 +329,32 @@ function authoredRows(): TakeoffRow[] {
       height = q.height;
       if (q.diameter != null) thickness = q.diameter;
       detailSuffix = q.detail;
+      // Insulation and lagging were outside the take-off: runTakeoff could size
+      // a wrap but nothing fed it the run. Ducts and pipes get a second row
+      // billed on the wrap's own area and volume, measured around the same
+      // length the run row books - so a per-m2 item multiplies a real number.
+      if (el.type === "duct" || el.type === "pipe") {
+        const wrap = insulationQuantityForRun(
+          q.diameter != null
+            ? { lengthM: length, outerDiameterM: q.diameter }
+            : { lengthM: length, widthM: q.width, heightM: q.height },
+          insulationThicknessM,
+        );
+        if (wrap) {
+          insulationRow = {
+            key: `authored:${el.id}:insulation`,
+            source: "authored",
+            label: `${el.name} - insulation`,
+            detail: `${el.type} insulation (authored, ${(wrap.thicknessM * 1000).toFixed(0)} mm wrap)`,
+            count: 1,
+            length: r3(length),
+            area: r3(wrap.areaM2),
+            volume: r3(wrap.volumeM3),
+            insulationOf: `authored:${el.id}`,
+            primarySource: "authored",
+          };
+        }
+      }
     } else if (el.type === "mline") {
       length =
         p.start && p.end
@@ -379,6 +410,12 @@ function authoredRows(): TakeoffRow[] {
       classification: classificationCode,
       primarySource: "authored",
     });
+    if (insulationRow) {
+      insulationRow.level = el.levelId ? levelName.get(el.levelId) : undefined;
+      insulationRow.properties = Object.keys(rowProps).length ? rowProps : undefined;
+      insulationRow.classification = classificationCode;
+      out.push(insulationRow);
+    }
   }
   return out;
 }
