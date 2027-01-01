@@ -64,7 +64,7 @@ import {
 } from "./modify-tab-model";
 import { openSelectionFilterDialog, selectPreviousCombined } from "../features/selection-filter-dialog";
 import {
-  getCurrentProject, saveProject, isDirty, onProjectChanged,
+  getCurrentProject, saveProject, isDirty, getSaveState, onProjectChanged,
 } from "../modules/projects/projects";
 import { hasAuthoredWork, saveSessionAsProject } from "../features/save-as-project";
 import { showHome } from "./home-screen";
@@ -4457,6 +4457,11 @@ function refreshPillForWork() {
   updatePill();
 }
 
+/** The pill shows the save state, so it must redraw when that state changes. */
+try {
+  window.addEventListener("obs:save-state", () => { try { updatePill(); } catch { /* pill rebuild is best-effort */ } });
+} catch { /* no window (tests) */ }
+
 function updatePill() {
   try {
     const p = getCurrentProject();
@@ -4479,9 +4484,18 @@ function updatePill() {
         ? "You are modeling without a project — this data lives only in memory and will be lost on reload. Create a project (File → New Project) and save."
         : "No project is open. Create one via File → New Project.";
     } else {
-      status.className = `obs-ribbon__project-status ${isDirty() ? "is-dirty" : "is-saved"}`;
-      status.textContent = isDirty() ? "UNSAVED" : "SAVED";
-      status.title = isDirty() ? "Project has unsaved changes" : "Project saved";
+      // A save writes the whole document and takes seconds on a real project;
+      // while it runs the pill used to read a plain "UNSAVED", so the only
+      // honest signal that anything was happening was the status bar. Say it
+      // here too: the pill is what the user watches after pressing save.
+      const saving = getSaveState().state === "saving";
+      status.className = `obs-ribbon__project-status ${saving ? "is-saving" : isDirty() ? "is-dirty" : "is-saved"}`;
+      status.textContent = saving ? "SAVING…" : isDirty() ? "UNSAVED" : "SAVED";
+      status.title = saving
+        ? "Saving the project — do not reload until this finishes"
+        : isDirty()
+          ? "Project has unsaved changes"
+          : "Project saved";
     }
 
     const name = document.createElement("span");

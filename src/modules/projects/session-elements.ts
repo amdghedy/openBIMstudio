@@ -299,6 +299,26 @@ export async function hydrateSessionElements(): Promise<number> {
  * is mirrored (debounced); the moment a project becomes current the mirror is
  * dropped, because the project document is authoritative from then on.
  */
+/**
+ * True when this project's document has actually been written.
+ *
+ * A project becomes current before it is persisted: "Save as project" creates
+ * the document at once and writes it seconds later (measured at 5.6 s for a
+ * one-element project on the deployed app). Clearing the session mirror at the
+ * moment the project appears deleted the only copy of the work while the
+ * document was still being written, so a reload in that window lost the
+ * session entirely - no project stored, no pointer to reopen it, no mirror.
+ * The last-project pointer is recorded immediately after the write lands, so
+ * it is the honest "this project is on disk" signal.
+ */
+function projectIsPersisted(id: string): boolean {
+  try {
+    return localStorage.getItem("obs.projects.lastId") === id;
+  } catch {
+    return false; // unreadable storage: keep the mirror rather than risk the work
+  }
+}
+
 export async function setupSessionElementsMirror(): Promise<() => void> {
   // Installed once per boot: the early step and the late fallback step both
   // call this, and two listeners would double every mirror write.
@@ -314,7 +334,8 @@ export async function setupSessionElementsMirror(): Promise<() => void> {
     timer = setTimeout(() => {
       timer = undefined;
       try {
-        if (getCurrentProject()) {
+        const cur = getCurrentProject();
+        if (cur && projectIsPersisted(cur.id)) {
           clearMirroredElements();
           clearMirroredDatums();
           clearMirroredPlanData();
