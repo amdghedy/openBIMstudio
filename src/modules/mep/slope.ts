@@ -18,6 +18,28 @@ export function slopePercent(startElev: number, endElev: number | undefined, hor
   return ((endElev - startElev) / horiz) * 100;
 }
 
+/**
+ * The elevation an end must take so a run keeps its gradient when its
+ * horizontal length changes.
+ *
+ * A run stores its two end elevations, so its slope is whatever those two
+ * elevations make over the current length. Stretching the run by dragging an
+ * end therefore changes the gradient: a 20 m branch at 2% becomes 1.1% when it
+ * is pulled out to 36 m, and a drain that "keeps its fall" in the model does
+ * not keep it on paper. The end that did NOT move is the one holding the
+ * connection, so it stays put and the moved end is re-derived from the
+ * original gradient.
+ */
+export function elevationPreservingSlope(
+  anchoredElev: number,
+  oldHoriz: number,
+  newHoriz: number,
+  oldSlopePct: number,
+): number {
+  if (!(newHoriz > 0)) return anchoredElev;
+  return anchoredElev + (newHoriz * oldSlopePct) / 100;
+}
+
 export interface SlopedRun {
   /** True length along the sloped axis. */
   length: number;

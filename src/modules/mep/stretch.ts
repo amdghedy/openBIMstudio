@@ -2,6 +2,7 @@
  *  to that end moves with it and the other runs on that fitting follow by stretching/shrinking.
  *  Elbows also re-aim their angles at the new geometry. Nothing else in the network moves. */
 import { LINEAR_MEP, linearEnds, pointTouches, type MepLike, type Pt3 } from "./connectivity";
+import { elevationPreservingSlope, slopePercent } from "./slope";
 
 export interface StretchUpdate { id: string; patch: Record<string, unknown> }
 export interface StretchNext { start?: [number, number]; end?: [number, number]; elevation?: number; endElevation?: number }
@@ -21,6 +22,24 @@ export function planMepStretch(elements: MepLike[], runId: string, next: Stretch
   const newEnds: [Pt3, Pt3] = [{ x: newStart[0], y: e0, z: newStart[1] }, { x: newEnd[0], y: e1, z: newEnd[1] }];
 
   const patches = new Map<string, Record<string, unknown>>();
+  // A sloped run keeps its gradient when it is stretched. Its slope is
+  // whatever its two stored elevations make over the current length, so
+  // dragging an end would quietly flatten or steepen it (a 20 m branch at 2%
+  // becomes 1.1% at 36 m). Re-derive the moved end from the original gradient
+  // and leave the end that did not move where it is, so a connection at that
+  // end is untouched. An explicit elevation from the caller still wins.
+  const oldHoriz = Math.hypot(oldEnds[1].x - oldEnds[0].x, oldEnds[1].z - oldEnds[0].z);
+  const newHoriz = Math.hypot(newEnds[1].x - newEnds[0].x, newEnds[1].z - newEnds[0].z);
+  if (run.params.endElevation != null && oldHoriz > 1e-9 && Math.abs(newHoriz - oldHoriz) > 1e-9) {
+    const pct = slopePercent(run.params.elevation, run.params.endElevation, oldHoriz);
+    const startMoved = Math.hypot(newEnds[0].x - oldEnds[0].x, newEnds[0].z - oldEnds[0].z) > 1e-9;
+    const endMoved = Math.hypot(newEnds[1].x - oldEnds[1].x, newEnds[1].z - oldEnds[1].z) > 1e-9;
+    if (startMoved && !endMoved && next.elevation == null) {
+      patches.set(runId, { elevation: elevationPreservingSlope(e1, oldHoriz, newHoriz, pct) });
+    } else if (endMoved && !startMoved && next.endElevation == null) {
+      patches.set(runId, { endElevation: elevationPreservingSlope(e0, oldHoriz, newHoriz, pct) });
+    }
+  }
   const put = (id: string, patch: Record<string, unknown>) => patches.set(id, { ...(patches.get(id) ?? {}), ...patch });
   const fittings = elements.filter((e) => e.type === "fitting" && e.params.point && !e.properties?.pinned);
   const runs = elements.filter((e) => LINEAR_MEP.has(e.type) && e.id !== runId && !e.properties?.pinned);
