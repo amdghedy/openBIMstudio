@@ -1255,6 +1255,30 @@ function splitRunAt(el: AuthoredElement, pt: [number, number]): void {
   });
 }
 
+/**
+ * Adopt a run that starts on the BODY of an existing run: split that run at the
+ * point and place the tee there, so the new run is a real connection instead of
+ * a run resting against another run.
+ *
+ * This is the branch rule the viewport drawing path applies on the second click
+ * of a chain (the branch block in the pointer handler). It is exported so every
+ * other way of creating a run - Auto-Route's placed legs above all - can apply
+ * the same rule instead of leaving the host whole and the tee with one arm.
+ * Returns the split host, or null when the point is not on another run's body.
+ */
+export function adoptBranchAtPoint(
+  type: ElementType,
+  pt: [number, number],
+  dir: number,
+): { hostId: string; hostName: string } | null {
+  if (!FITTED_TYPES.has(type)) return null;
+  const host = findBranchHost(elements, type, pt, dir);
+  if (!host) return null;
+  splitRunAt(host.el, pt);
+  spawnFitting(type, host.el, pt[0], pt[1], host.dir, dir, "tee");
+  return { hostId: host.el.id, hostName: host.el.name };
+}
+
 function spawnFitting(
   parentType: ElementType,
   parentEl: AuthoredElement | null,
