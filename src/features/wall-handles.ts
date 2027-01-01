@@ -71,6 +71,7 @@ class WallHandlesManager {
   private rafScheduled = false;
   private authUnsub: (() => void) | null = null;
   private selUnsub: (() => void) | null = null;
+  private resizeObserver: ResizeObserver | null = null;
 
   init(): void {
     if (this.installed) return;
@@ -85,6 +86,14 @@ class WallHandlesManager {
       if (!this.drag) this.schedule();
     });
     window.addEventListener("resize", () => this.schedule());
+    // The overlay's viewBox is built from the host rect, and the host resizes
+    // without the window doing so: opening a workspace panel or a dock narrows
+    // it by a few hundred pixels. Without this the handles stay drawn where the
+    // old rect put them while the hit test uses the new one.
+    try {
+      this.resizeObserver = new ResizeObserver(() => this.schedule());
+      this.resizeObserver.observe(ctx.rightHost);
+    } catch { this.resizeObserver = null; }
     (ctx.features as any).wallHandlesActive = true;
     console.log("[wall-handles] ready");
   }
@@ -106,6 +115,8 @@ class WallHandlesManager {
     this.unsubGesture = null;
     this.authUnsub?.();
     this.selUnsub?.();
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     (ctx.features as any).wallHandlesActive = false;
     this.wrap?.remove();
     this.wrap = null;
@@ -367,6 +378,11 @@ class WallHandlesManager {
 
   private hitTest(e: { clientX: number; clientY: number }): "start" | "end" | "flip" | "move" | "height" | "elevation" | null {
     const rect = ctx.rightHost.getBoundingClientRect();
+    // A stale viewBox scales everything the overlay draws, so the handles sit
+    // somewhere other than where handlePos says they are. Re-render against the
+    // live rect first: the drawing, the hit area and the drag all then agree.
+    const wantBox = `0 0 ${rect.width} ${rect.height}`;
+    if (this.svg && this.svg.getAttribute("viewBox") !== wantBox) this.render();
     const px = e.clientX - rect.left;
     const py = e.clientY - rect.top;
     const { start, end, mid, move, height, elev } = this.handlePos;
@@ -387,16 +403,6 @@ class WallHandlesManager {
   }
 
   private handle = (g: Gesture): boolean => {
-    // TEMPORARY diagnostic: what the gesture router delivers and what the
-    // hit test decides, on the served build.
-    try {
-      const dbg = (globalThis as any).__whDebug || ((globalThis as any).__whDebug = []);
-      if (dbg.length < 60) dbg.push({ kind: g.kind, button: (g as any).button ?? null,
-        x: Math.round((g as any).event?.clientX ?? -1), y: Math.round((g as any).event?.clientY ?? -1),
-        hit: g.kind === "drag-start" || g.kind === "click" ? this.hitTest(g.event) : null,
-        hp: this.handlePos.end ? { x: Math.round(this.handlePos.end.x), y: Math.round(this.handlePos.end.y) } : null,
-        rect: (() => { const r = ctx.rightHost.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; })() });
-    } catch { /* */ }
     if (this.drag) {
       if (g.kind === "drag-move") { this.updateDrag(g.event); return true; }
       if (g.kind === "drag-end") { this.commitDrag(); return true; }
