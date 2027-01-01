@@ -25,7 +25,7 @@ import {
   inWgToPa, paToInWg, psiToKpa, kpaToPsi,
 } from "../modules/mep/convert";
 import { designDemand, HAZARD_PRESETS, K_FACTORS } from "../modules/mep/fire";
-import { FIRE_CODE_CHECK_JURISDICTION, NFPA13_REFERENCE, fireCodeReferenceChecks, layoutCoverageCheck } from "../modules/mep/fire-code-checks";
+import { FIRE_CODE_CHECK_JURISDICTION, NFPA13_REFERENCE, fireCodeReferenceChecks, layoutCoverageCheck, measureHeadGrid } from "../modules/mep/fire-code-checks";
 import { voltageDrop, selectConductor, CONDUCTOR_SIZES } from "../modules/mep/electrical-calc";
 import { insulatePipe, insulateDuct, condensationRisk, runTakeoff } from "../modules/mep/insulation";
 import {
@@ -486,6 +486,32 @@ async function fixtureDemandCalc(): Promise<void> {
 
 // ── Sprinkler density/area demand ────────────────────────────────────────
 
+/**
+ * Positions of the sprinkler heads placed in the model, in plan metres.
+ *
+ * A head is an `equipment` element placed from the Sprinkler tool: it carries
+ * `params.point` and a preset, family or name that says what it is. Anything
+ * that does not identify itself as a sprinkler is left out rather than assumed.
+ */
+function placedSprinklerPoints(): Array<{ x: number; z: number }> {
+  const out: Array<{ x: number; z: number }> = [];
+  try {
+    const els = (ctx.features as any)?.authoring?.getElements?.() ?? [];
+    for (const el of els) {
+      const p = el?.params ?? {};
+      const pt = p.point;
+      if (!Array.isArray(pt) || pt.length < 2) continue;
+      const label = String(
+        (el.properties as any)?.preset ?? (el.properties as any)?.familyType ?? (el.properties as any)?.category ?? el.name ?? el.type ?? "",
+      ).toLowerCase();
+      if (!label.includes("sprinkler")) continue;
+      const x = Number(pt[0]), z = Number(pt[1]);
+      if (Number.isFinite(x) && Number.isFinite(z)) out.push({ x, z });
+    }
+  } catch { /* no authoring surface: fall back to the typed coverage */ }
+  return out;
+}
+
 async function sprinklerCalc(): Promise<void> {
   const vals = await openFormModal({
     title: "Sprinkler Design Demand (density/area)",
@@ -513,11 +539,21 @@ async function sprinklerCalc(): Promise<void> {
   const hazardId = String(vals.hazard);
   const coverageM2 = Number(vals.coverage);
   const codeChecks = fireCodeReferenceChecks().filter((c) => c.id.endsWith(`-${hazardId}`));
+  // Measure the heads that are actually placed before falling back to the
+  // typed coverage: a layout with heads 6 m apart must fail even when 12 m2 was
+  // typed into the form, or the check is only testing the form against itself.
+  const measured = (() => {
+    try { return measureHeadGrid(placedSprinklerPoints()); } catch { return null; }
+  })();
   const layout = (() => {
     try {
-      // A square grid with this coverage per head: side = sqrt(coverage).
+      if (measured && (measured.spacingXM != null || measured.spacingYM != null)) {
+        const sx = measured.spacingXM ?? measured.spacingYM!;
+        const sy = measured.spacingYM ?? measured.spacingXM!;
+        return { ...layoutCoverageCheck(hazardId, sx, sy), measuredFromHeads: measured.count };
+      }
       const side = Math.sqrt(coverageM2);
-      return layoutCoverageCheck(hazardId, side, side);
+      return { ...layoutCoverageCheck(hazardId, side, side), measuredFromHeads: 0 };
     } catch { return null; }
   })();
   const pct = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
@@ -528,7 +564,7 @@ async function sprinklerCalc(): Promise<void> {
   }));
   if (layout) {
     codeRows.push({
-      label: "Layout coverage / spacing",
+      label: layout.measuredFromHeads ? `Layout coverage / spacing (${layout.measuredFromHeads} placed heads)` : "Layout coverage / spacing (from typed coverage)",
       value: layout.withinCoverage && layout.withinSpacing
         ? `within ${layout.maxCoverageM2} m² per head and ${layout.publishedMaxSpacingM.toFixed(2)} m spacing`
         : layout.messages.join(" "),

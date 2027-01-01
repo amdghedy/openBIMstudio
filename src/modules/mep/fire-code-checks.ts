@@ -126,6 +126,53 @@ export function maxSquareGridSpacingM(hazardId: string): number | null {
   return Math.sqrt(preset.maxCoverageM2);
 }
 
+/** A head position in plan, metres. */
+export interface HeadPoint { x: number; z: number }
+
+export interface MeasuredHeadGrid {
+  /** Heads the measurement used. */
+  count: number;
+  /** Median spacing between adjacent heads along x, null when every head shares one x. */
+  spacingXM: number | null;
+  /** Median spacing along z, null when every head shares one z. */
+  spacingYM: number | null;
+}
+
+/** Median of the positive gaps between sorted, de-duplicated coordinates. */
+function medianGap(values: number[]): number | null {
+  const sorted = [...values].sort((a, b) => a - b);
+  const gaps: number[] = [];
+  for (let i = 1; i < sorted.length; i++) {
+    const d = sorted[i] - sorted[i - 1];
+    if (d > 1e-6) gaps.push(d);
+  }
+  if (!gaps.length) return null;
+  gaps.sort((a, b) => a - b);
+  const mid = Math.floor(gaps.length / 2);
+  return gaps.length % 2 ? gaps[mid] : (gaps[mid - 1] + gaps[mid]) / 2;
+}
+
+/**
+ * Measure the head grid a layout actually has, from where the heads are.
+ *
+ * The layout check used to be fed `sqrt(coverage per head)` from the
+ * calculator's own input, which checks the number the user typed against the
+ * code table and says nothing about the model: a layout with heads 6 m apart
+ * passed as long as 12 m2 was typed. This reads the placed heads instead, and
+ * returns null for an axis that has no spacing to measure (a single row of
+ * heads has none along the other axis), so a caller can say what it measured
+ * rather than invent a grid.
+ */
+export function measureHeadGrid(points: readonly HeadPoint[]): MeasuredHeadGrid | null {
+  const heads = points.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.z));
+  if (heads.length < 2) return null;
+  return {
+    count: heads.length,
+    spacingXM: medianGap(heads.map((h) => h.x)),
+    spacingYM: medianGap(heads.map((h) => h.z)),
+  };
+}
+
 export interface LayoutCoverageResult {
   hazardId: string;
   spacingXM: number;
