@@ -63,23 +63,21 @@ Ordered by the brief's stage sequence (§20), foundations before features.
    MOVE and OFFSET are proven per command with undo. What is left is the rest of the modify
    commands and automated per-command tests. Everything downstream inherits whatever this
    gets wrong.
-2. **`dwg-export-text-fidelity`** (Stage G, limited). The export writes the user's
-   4,004 TEXT as 4,000 MTEXT plus 4 TEXT and drops his style names — 3,984 of them land
-   on `Standard`. A save and reopen changes text appearance. This sits upstream of the
-   font work and of any claim that a drawing survives a round trip.
-3. **`paper-space-zoom-readout`** (Stage F, limited). Merged as #1074; the served Layout1
+2. **`paper-space-zoom-readout`** (Stage F, limited). Merged as #1074; the served Layout1
    readout is what moves it.
-4. **`dwg-binary-interoperability`** (Stage G, limited). No independent reader has opened
+3. **`dwg-binary-interoperability`** (Stage G, limited). No independent reader has opened
    a file this application wrote, and Ctrl+S produces DXF.
-5. **`mep-engineering`** (Stage E, limited) and **`parametric-families`** (Stage C, limited).
+4. **`mep-engineering`** (Stage E, limited) and **`parametric-families`** (Stage C, limited).
    Both are large modules with no end-to-end acceptance run; neither is a claim of coverage.
-6. **`performance-large-drawings`** (Stage L, limited). One measurement so far: his 16 MB
+5. **`performance-large-drawings`** (Stage L, limited). One measurement so far: his 16 MB
    DWG opens in about 70 seconds in the deployed app.
-7. **`security-audit`** (Stage K, planned). `docs/SECURITY_AUDIT.md` does not exist yet.
+6. **`security-audit`** (Stage K, planned). `docs/SECURITY_AUDIT.md` does not exist yet.
 
 `cad-font-catalogue` left this list on 1 Jan: the deployed build opened his drawing, the
 canvas asked for the shipped Arimo 12,734 times, and all 41 style rows name the face that
-draws them (#1161).
+draws them (#1161). `dwg-export-text-fidelity` left it the same day: a save and reopen of
+his drawing keeps all 31 STYLE records and the same group-7 census name for name (#1078,
+proved served).
 
 ## Audit additions, with their evidence
 
@@ -90,7 +88,7 @@ draws them (#1161).
 | `rule-8-no-mock-data` | A | verified | no standing guard yet | Stage A grep over `src`: zero markers |
 | `paper-space-zoom-readout` | F | limited | served Layout1 proof owed | #1074 f51d87c9 |
 | `cad-font-catalogue` | F | verified | none known for the drawing's own styles; the save path still drops the style name (see `dwg-export-text-fidelity`) | #1075 head 91d28045, #1161; served on index-CaLyc32k (merge 135b0768): 41/41 style rows with a substitution line, 12,734 Arimo requests while his drawing rendered |
-| `dwg-export-text-fidelity` | G | limited | TEXT to MTEXT and style names dropped on save | drawing proof 2, `working-after.dxf` parsed |
+| `dwg-export-text-fidelity` | G | verified | none known for the style name or the text kind; the reopened document's own entity count is 4 higher while the file's record census is unchanged | #1078; tests/dxf-text-styles 11/0; served save/reopen on index-CaLyc32k: 31 STYLE records in and out, group-7 census identical, TEXT 2846 / MTEXT 87 unchanged |
 | `dwg-binary-interoperability` | G | limited | no independent-tool open of a written DWG | `docs/INTEROPERABILITY_MATRIX.md` has no passing write row |
 | `transaction-undo-redo` | B | limited | TRIM, HATCH and the rest of the modify commands not yet exercised individually | #1086 945b00ba, #1087 e1821cbb; served undo/redo across model space and Layout1 plus ERASE, COPY, MOVE, OFFSET |
 | `mep-engineering` | E | limited | no system-level acceptance | module inventory: 48 files, 11,934 lines |
