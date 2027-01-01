@@ -1,0 +1,126 @@
+/* A fitting is a node with ports, not a gap in the network.
+ *
+ * Measured on the served build (1 Jan 2027, production index-hREG7dtv): a duct
+ * chain drawn with the app's auto-inserted elbow - two runs, one elbow, the
+ * runs trimmed back to make room - reported "4 connectors, 0 relationships"
+ * and both runs as disconnected-equipment. The mechanism: deriveRunConnectors
+ * returns null for a fitting, and adoption skipped every pair that was not
+ * run-to-run, so no edge could ever exist across a fitting. Every real duct or
+ * pipe system has fittings, so the stored network was empty by construction.
+ *
+ * This pins the fix: a fitting derives one port per arm from the same trim
+ * geometry the app draws it with, adoption joins run -> fitting -> run, and a
+ * run that stops short of the arm is reported as port-not-coincident instead
+ * of counting as connected.
+ *
+ * Run: `node tests/mep-fitting-connectors.test.cjs`
+ */
+const { execSync } = require("child_process");
+const fs = require("fs"), os = require("os"), path = require("path"), assert = require("assert");
+const root = path.join(__dirname, "..");
+const out = fs.mkdtempSync(path.join(os.tmpdir(), "mfit-"));
+try { fs.symlinkSync(path.join(root, "node_modules"), path.join(out, "node_modules"), "junction"); } catch { /* */ }
+execSync(
+  `npx tsc src/modules/mep/stored-connectors.ts src/modules/mep/connectors.ts src/modules/mep/connectivity.ts --outDir ${out} --module commonjs --target es2020 --skipLibCheck --strict --ignoreDeprecations 5.0`,
+  { stdio: "inherit", cwd: root },
+);
+const find = (d, n) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) { const r = find(p, n); if (r) return r } else if (f.name === n) return p } };
+const sc = require(find(out, "stored-connectors.js"));
+const conn = require(find(out, "connectors.js"));
+
+let pass = 0, fail = 0;
+const t = (n, f) => { try { f(); pass++; console.log("  PASS " + n); } catch (e) { fail++; console.log("  FAIL " + n + ": " + e.message); } };
+const near = (a, b, what, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} !== ${b}`);
+
+// A 600 x 400 duct elbow: arm length = max(r*2.4, w*1.6) with r = max(thickness,height)/2.
+const W = 0.6, H = 0.4;
+const arm = Math.max(Math.max(W, H) / 2 * 2.4, W * 1.6);
+const elbow = (id, pt, extra = {}) => ({ id, type: "fitting", params: { point: pt, elevation: 3, height: H, thickness: W, fittingKind: "elbow", angleIn: 0, angleOut: Math.PI / 2, parentType: "duct", bendRadius: Math.max(W, H) / 2, ...extra } });
+const run = (id, s, e, extra = {}) => ({ id, type: "duct", params: { start: s, end: e, elevation: 3, height: H, thickness: W, ...extra } });
+
+t("an elbow derives one port per arm, at the arm end", () => {
+  const ports = sc.deriveFittingConnectors(elbow("E", [10, 10]));
+  assert.strictEqual(ports.length, 2, "elbow has two arms");
+  assert.deepStrictEqual(ports.map((p) => p.def.name), ["arm0", "arm1"]);
+  // arm0 at angleIn + PI = PI (pointing -x), arm1 at angleOut = PI/2 (pointing +z).
+  near(ports[0].worldOrigin[0], 10 - arm, "arm0 x");
+  near(ports[0].worldOrigin[2], 10, "arm0 z");
+  near(ports[1].worldOrigin[0], 10, "arm1 x");
+  near(ports[1].worldOrigin[2], 10 + arm, "arm1 z");
+  near(ports[0].worldOrigin[1], 3, "elevation");
+  assert.strictEqual(ports[0].def.flowDirection, "inout", "a junction port is bidirectional");
+  assert.strictEqual(ports[0].def.domain, "duct");
+  assert.strictEqual(ports[0].def.shape, "rectangular");
+  assert.deepStrictEqual(ports[0].def.size, [W, H]);
+});
+
+t("a tee derives three ports, a cap one", () => {
+  const tee = sc.deriveFittingConnectors(elbow("T", [0, 0], { fittingKind: "tee" }));
+  assert.strictEqual(tee.length, 3, "tee: two mains and the branch");
+  const cap = sc.deriveFittingConnectors(elbow("C", [0, 0], { fittingKind: "cap" }));
+  assert.strictEqual(cap.length, 1, "cap: one open end");
+});
+
+t("a round fitting derives round ports from the pipe diameter", () => {
+  const ports = sc.deriveFittingConnectors(elbow("P", [0, 0], { parentType: "pipe", thickness: 0.1, height: 0.1 }));
+  assert.strictEqual(ports[0].def.domain, "pipe");
+  assert.strictEqual(ports[0].def.shape, "round");
+  near(ports[0].def.size, 0.1, "diameter");
+});
+
+t("a run joined to an elbow is adopted, and the chain reads connected", () => {
+  // The app trims each run back to the arm length, so the run ends sit exactly
+  // on the arm ends: -x arm at 10 - arm, +z arm at 10 + arm.
+  const e = elbow("E", [10, 10]);
+  const a = run("A", [0, 10], [10 - arm, 10]);
+  const b = run("B", [10, 10 + arm], [10, 20]);
+  const els = [a, e, b];
+  const res = sc.adoptStoredConnections(els, []);
+  assert.strictEqual(res.quads.length, 2, "one edge per run: " + JSON.stringify(res.unadopted));
+  const edges = res.quads.map((q) => `${q.sourceElementId}:${q.sourceConnector}->${q.targetElementId}:${q.targetConnector}`).sort();
+  assert.ok(edges.some((x) => /^A:end->E:arm0$/.test(x)), "run A joins arm0: " + edges.join(", "));
+  assert.ok(edges.some((x) => /^B:start->E:arm1$/.test(x)), "run B joins arm1: " + edges.join(", "));
+  assert.deepStrictEqual(res.unadopted, [], "nothing left unadopted");
+});
+
+t("the stored edges leave no disconnected connector in the diagnostics", () => {
+  const e = elbow("E", [10, 10]);
+  const a = run("A", [0, 10], [10 - arm, 10]);
+  const b = run("B", [10, 10 + arm], [10, 20]);
+  const els = [a, e, b];
+  const res = sc.adoptStoredConnections(els, []);
+  const ports = els.flatMap((el) => sc.deriveRunConnectors(el) ?? sc.deriveFittingConnectors(el) ?? []);
+  const connections = res.quads.map((q) => ({
+    sourceElementId: q.sourceElementId, sourceConnector: q.sourceConnector,
+    targetElementId: q.targetElementId, targetConnector: q.targetConnector,
+  }));
+  const issues = conn.validateMepNetworkTopology(ports, connections);
+  const disconnected = issues.filter((i) => i.code === "disconnected-equipment" || i.code === "disconnected-connector");
+  assert.deepStrictEqual(disconnected.map((i) => i.message), [], "no disconnected ports");
+});
+
+t("a run that stops short of the arm is reported, not joined", () => {
+  const e = elbow("E", [10, 10]);
+  const short = run("A", [0, 10], [10 - arm - 0.5, 10]); // 0.5 m short of the arm end
+  const res = sc.adoptStoredConnections([short, e], []);
+  assert.strictEqual(res.quads.length, 0, "no edge for a run that does not reach the joint");
+  const why = res.unadopted.find((u) => u.elementAId === "A" || u.elementBId === "A");
+  assert.ok(why, "the contact is reported");
+  assert.strictEqual(why.reason, "port-not-coincident", "with the reason a user can act on");
+});
+
+t("the trim relation is pinned: the port sits at the arm length", () => {
+  // If the app's trimming ever changes, this is the test that fails rather
+  // than a network that silently comes apart.
+  const ports = sc.deriveFittingConnectors(elbow("E", [0, 0]));
+  const dist = Math.hypot(ports[0].worldOrigin[0], ports[0].worldOrigin[2]);
+  near(dist, arm, "port distance from the fitting centre");
+});
+
+t("a fitting with no geometry derives nothing", () => {
+  assert.strictEqual(sc.deriveFittingConnectors({ id: "X", type: "fitting", params: {} }), null);
+  assert.strictEqual(sc.deriveFittingConnectors(run("A", [0, 0], [1, 0])), null, "a run is not a fitting");
+});
+
+console.log(`\n=== ${pass} passed, ${fail} failed ===`);
+process.exit(fail ? 1 : 0);
