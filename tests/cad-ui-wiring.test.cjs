@@ -171,6 +171,14 @@ t("super copy: clipboard engine wired into tools, hotkeys, ribbon and commands",
     "layout-proof hotkey resolution missing"
   );
   assert.ok(viewer.includes('if (modKey && hotKey === "c") {'), "Ctrl+C hotkey missing");
+  // Ctrl+A is select-all in AutoCAD and the user guide's quick reference already
+  // promises it. It must run the SELECTALL command itself, so the selection, the
+  // status count and the locked/hidden skip rules stay the command's own.
+  assert.ok(viewer.includes('if (modKey && hotKey === "a") {'), "Ctrl+A hotkey missing");
+  assert.ok(
+    /if \(modKey && hotKey === "a"\) \{[\s\S]{0,700}?executeDrawingCommand\("SELECTALL"\)/.test(viewer),
+    "Ctrl+A does not route to SELECTALL"
+  );
   assert.ok(viewer.includes("(Ctrl+C / Ctrl+Shift+C)"), "Ctrl+Shift+C copy hint missing");
   assert.ok(viewer.includes("if (copySelection()) eraseSelected();"), "Ctrl+X cut missing");
   assert.ok(viewer.includes("if (ev.altKey) pasteOrig();"), "Ctrl+Alt+V paste-to-origin missing");

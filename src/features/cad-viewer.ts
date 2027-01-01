@@ -15118,6 +15118,16 @@ function buildEngine(page: HTMLDivElement, hooks: EngineHooks): CadEngineApi {
       redo();
       return;
     }
+    if (modKey && hotKey === "a") {
+      // Ctrl+A / Cmd+A — SELECTALL, the way every CAD user's hands expect it. It
+      // runs the same command the palette and the ribbon's All button run, so the
+      // selection, the status count and the skip rules for locked and hidden
+      // layers are the command's own and cannot drift from it.
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      if (doc) executeDrawingCommand("SELECTALL");
+      return;
+    }
     if (modKey && hotKey === "c") {
       // Ctrl+C / Ctrl+Shift+C — Super Copy (COPYCLIP): snapshot selection + style deps
       ev.preventDefault();
