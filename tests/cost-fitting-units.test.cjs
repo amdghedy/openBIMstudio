@@ -93,7 +93,7 @@ t("an unassigned row leaves the CSV cells blank", () => {
   const r = row({});
   cost.setCostData({ items: [], assignments: {}, updatedAt: 0 });
   const line = cost.computeLine(r);
-  assert.strictEqual(cost.formatLineCostCell(line), "0.00", "nothing assigned books nothing");
+  assert.strictEqual(cost.formatLineCostCell(line), "", "nothing assigned leaves the cell blank, not 0.00");
   assert.strictEqual(cost.formatQtyCell(line), "", "no item, no quantity cell");
 });
 

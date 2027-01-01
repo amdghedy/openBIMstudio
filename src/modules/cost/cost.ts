@@ -120,6 +120,9 @@ export function computeLine(row: TakeoffRow): LineCost {
  * to show, and the same estimate read two different ways in two places.
  */
 export function formatLineCostCell(line: LineCost): string {
+  // No item assigned: the panel shows "—" and the cell stays blank. Writing
+  // 0.00 there reads as "this work costs nothing" for a row nobody has priced.
+  if (!line.item) return "";
   return line.unitMissing ? "n/a" : line.lineCost.toFixed(2);
 }
 
