@@ -4252,7 +4252,13 @@ function updateGripDrag(worldPt: THREE.Vector3, shiftKey = false, pointerY?: num
     el.params = gripDrag.snapshot;
     const ups = planMepStretch(elements as any, el.id, { start: p.start, end: p.end });
     el.params = p;
-    for (const u of ups) { const o = elements.find((q) => q.id === u.id); if (o && o !== el) Object.assign(o.params, u.patch); }
+    // The plan may also patch the dragged run itself: a sloped run re-derives
+    // its moved end's elevation so the gradient survives the stretch.
+    for (const u of ups) {
+      const o = elements.find((q) => q.id === u.id);
+      if (!o) continue;
+      Object.assign(o === el ? el.params : o.params, u.patch);
+    }
   }
 
   while (group.children.length) {

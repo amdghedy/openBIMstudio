@@ -79,3 +79,17 @@ const eg = require(files.find((f) => f.endsWith("elbow-geometry.js")));
 }
 
 console.log(`mep-stretch: ${n} checks OK`);
+
+// ── A sloped run keeps its gradient when it is stretched ────────────────
+// 20 m branch falling 0.4 m = 2% (fall is negative rise here: end below start).
+const sloped = [run("S", [0, 0], [20, 0], "pipe", { elevation: 10, endElevation: 9.6 })];
+let s1 = by(st.planMepStretch(sloped, "S", { end: [36, 0] }));
+ok(near(s1.S.endElevation, 10 + (36 * -2) / 100), `dragging the low end out keeps 2% (got ${s1.S.endElevation})`);
+ok(s1.S.elevation === undefined, "the anchored end's elevation must not move");
+let s2 = by(st.planMepStretch(sloped, "S", { start: [-6, 0] }));
+ok(near(s2.S.elevation, 9.6 - (26 * 2) / 100), `dragging the high end back keeps 2% (got ${s2.S.elevation})`);
+ok(s2.S.endElevation === undefined, "the anchored end stays put when the other end moves");
+ok(!by(st.planMepStretch(sloped, "S", { end: [36, 0], endElevation: 8 })).S, "an explicit elevation from the caller wins");
+const flat = [run("F", [0, 0], [20, 0])];
+ok(!by(st.planMepStretch(flat, "F", { end: [36, 0] })).F, "a flat run stays flat");
+console.log(`mep-stretch: ${n} assertions`);
