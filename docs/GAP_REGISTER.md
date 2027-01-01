@@ -63,8 +63,10 @@ Ordered by the brief's stage sequence (§20), foundations before features.
    MOVE and OFFSET are proven per command with undo. What is left is the rest of the modify
    commands and automated per-command tests. Everything downstream inherits whatever this
    gets wrong.
-2. **`dwg-binary-interoperability`** (Stage G, limited). No independent reader has opened
-   a file this application wrote, and Ctrl+S produces DXF.
+2. **`dwg-binary-interoperability`** (Stage G, limited). No reference CAD application has
+   opened a file this application wrote, and Ctrl+S produces DXF. Two independent parsers
+   have read both formats (matrix row 8) and that control closed two real writer defects;
+   it is a control, not the pass this row needs.
 3. **`mep-engineering`** (Stage E, limited) and **`parametric-families`** (Stage C, limited).
    Both are large modules with no end-to-end acceptance run; neither is a claim of coverage.
 4. **`performance-large-drawings`** (Stage L, limited). One measurement so far: his 16 MB
@@ -88,7 +90,7 @@ zoom through the layout tab, and model space is untouched by it.
 | `paper-space-zoom-readout` | F | verified | none known | #1074 f51d87c9; served on index-CaLyc32k: Layout1 and Layout2 read PAPER 100 percent (was 125120), 563 percent after wheel zoom, Model still 435 percent |
 | `cad-font-catalogue` | F | verified | none known for the drawing's own styles; the save path still drops the style name (see `dwg-export-text-fidelity`) | #1075 head 91d28045, #1161; served on index-CaLyc32k (merge 135b0768): 41/41 style rows with a substitution line, 12,734 Arimo requests while his drawing rendered |
 | `dwg-export-text-fidelity` | G | verified | none known for the style name or the text kind; the reopened document's own entity count is 4 higher while the file's record census is unchanged | #1078; tests/dxf-text-styles 11/0; served save/reopen on index-CaLyc32k: 31 STYLE records in and out, group-7 census identical, TEXT 2846 / MTEXT 87 unchanged |
-| `dwg-binary-interoperability` | G | limited | no independent-tool open of a written DWG | `docs/INTEROPERABILITY_MATRIX.md` has no passing write row |
+| `dwg-binary-interoperability` | G | limited | no reference CAD application has opened a written DWG; an external-parser control (matrix row 8) found and closed two writer defects but is not a pass | `docs/INTEROPERABILITY_MATRIX.md` row 8: ezdxf 1.4.5 and GNU LibreDWG (WASM) cross-reads, hashes and sizes recorded; DXF audits 0 errors / 0 fixes after #1165 |
 | `transaction-undo-redo` | B | limited | TRIM, HATCH and the rest of the modify commands not yet exercised individually | #1086 945b00ba, #1087 e1821cbb; served undo/redo across model space and Layout1 plus ERASE, COPY, MOVE, OFFSET |
 | `mep-engineering` | E | limited | no system-level acceptance | module inventory: 48 files, 11,934 lines |
 | `parametric-families` | C | limited | regeneration not proven on a project | 53 files, 13,980 lines; registry family rows |

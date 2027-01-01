@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2027-01-01T02:28:06.643Z",
-    "base": "552dc0ef",
+    "at": "2027-01-01T03:25:59.761Z",
+    "base": "a183712a",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -1910,19 +1910,25 @@
         "crates/"
       ],
       "evidence": [
-        "docs/INTEROPERABILITY_MATRIX.md records the validation rules; no DWG-write row has passed"
+        "docs/INTEROPERABILITY_MATRIX.md row 8 (2027-01-01): external-reader control with ezdxf 1.4.5 and @mlightcad/libredwg-web 0.10.5, file names, sizes and sha256 recorded there; result worded 'control, external reader', not a pass",
+        "DXF from the user's drawing, deployed app after #1165: ezdxf 1.4.5 audit 0 errors / 0 fixes (before #1165: 0 errors / 251 fixes - 246 undefined linetype references and 5 invalid transparency values), 54 LTYPE records, 31 STYLE records and the group-7 census unchanged",
+        "DWG from an authored drawing, deployed app (DWGSAVE, 7,883 bytes, sha256 e7787938d76b3d38b7022aa79df9638534eb04cbc27126b0c90e02524e2954ee): GNU LibreDWG (WASM) reads it, and the DXF it converts from it audits clean in ezdxf (0 errors, 0 fixes, LINE 1 + TEXT 1)"
       ],
       "limitations": [
-        "Internal round trips are a control, not a pass."
+        "Internal round trips are a control, not a pass; so is an independent-parser cross-read by this repo's own rule in docs/INTEROPERABILITY_MATRIX.md.",
+        "The DWG control covers one authored drawing (one LINE, one TEXT). No large real sheet has been taken through the DWG path.",
+        "The exporter's own loss classes are unexercised in a reference tool: INSERT block references may be exploded, angular / arc-length / centre-mark dimensions are written as geometry only, and sheet names are dropped.",
+        "A DWG export of his drawing is lossy by the exporter's own report on the deployed bundle: 6,065 block references expanded to loose geometry at open (the app's own counter, NATIVEBLOCKS AUTO), 95 MULTILEADER read as geometry, 145 imported entity types skipped and absent from the DWG, 2 paper-space sheets written without their names, 11 dimension styles possibly simplified, 40 custom text styles possibly mapped to Standard - and the app marks the export lossy and leaves the drawing dirty, pointing at QSAVE (DXF) for the lossless route. That is the remaining gap for a consultant receiving the file, separate from the writer defects the control closed.",
+        "The DXF control is one drawing, his, through one save path (Ctrl+S)."
       ],
       "id": "dwg-binary-interoperability",
       "area": "Interoperability",
       "maturity": "limited",
       "capability": "Open a DWG and save it back as DWG that another CAD application opens with the same content.",
-      "exists": "DWG import reads the user's drawing natively (50,529 entities, 154 layers, 9,588 INSERTs kept).",
-      "missing": "No independent reader has opened a file this application wrote, and Ctrl+S produces DXF, not DWG.",
+      "exists": "DWG import reads the user's drawing natively (50,529 entities, 154 layers, 9,588 INSERTs kept). DWGSAVE writes a binary DWG through the local acadrust WASM writer, and Ctrl+S writes DXF.",
+      "missing": "No reference CAD application has opened a file this application wrote. Two independent parsers have, and that control found and closed two real writer defects (#1165: 246 undefined linetype references, and the group 440 transparency encoding), after which the DXF audits with 0 errors and 0 fixes. The DWG half is a control on one authored drawing only. A DWG export of his drawing is also lossy in content: 6,065 block references arrive as loose geometry, 145 imported entity types never reach the DWG, 95 MULTILEADER arrive as geometry, and sheet names are dropped.",
       "risk": "High for anyone who hands a file to a colleague on AutoCAD.",
-      "required_change": "Validate a written DWG in an independent tool and record it in docs/INTEROPERABILITY_MATRIX.md; until then the DWG write path stays limited.",
+      "required_change": "One desktop CAD application (AutoCAD or BricsCAD) opening a DWG this application wrote, recorded in docs/INTEROPERABILITY_MATRIX.md with file name, hash, size and tool version. Nothing in this environment can run one.",
       "depends_on": [
         "dwg-export-text-fidelity"
       ],
