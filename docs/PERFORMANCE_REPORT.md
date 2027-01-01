@@ -33,11 +33,19 @@ Interaction at that size, three samples each:
 | --- | --- | --- |
 | Pan (middle-button drag, 8 move steps) | 1,747 / 2,136 / 2,397 ms | 189 / 313 / 242 ms |
 | Zoom (one wheel step) | 542 / 570 / 961 ms | 249 / 254 / 321 ms |
-| Select all (Ctrl+A) | 551 / 630 / 621 ms | 293 / 296 / 301 ms |
+| Select all, as Ctrl+A | 551 / 630 / 621 ms | 293 / 296 / 301 ms - **no selection resulted** |
 
-Selection cost is **not** measured: Ctrl+A produced no selection count in this
-build (`[data-s=selcount]` stayed empty), so the time above is the keystroke round
-trip, not a selection of 96,936 objects. That is an open question, not a result.
+At the time of these samples Ctrl+A was not bound: the drafting editor's key
+handler covered undo, redo, copy and the tool keys, and the select-all door was
+the `SELECTALL` command (or the ribbon's All button). So the Ctrl+A row above
+records a keystroke that did nothing. PR #1169 binds Ctrl+A on the drafting
+editor to that same `SELECTALL`, so the row above is a before-the-fix number,
+and the 832 / 860 / 892 ms below is what the keystroke now costs.
+
+Measured properly, by typing `SELECTALL` in the command line and waiting for the
+status bar to report a count, three runs: **832 / 860 / 892 ms** to select
+**92,271 of the 96,936 objects** (the rest are on locked or hidden layers, which
+select-all skips by design) - about 0.0093 ms per selected object.
 
 Fixed overhead, from the same probe on a 7,758-byte drawing with 1 entity:
 entities readable 2,177 ms, total open 2,902 ms, QSAVE 2,589 ms for 2,400 bytes.
