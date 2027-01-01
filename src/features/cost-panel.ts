@@ -147,8 +147,16 @@ function renderTakeoff() {
 
     const tdLine = document.createElement("td");
     tdLine.style.cssText = "padding:4px 6px;font-weight:700;color:#22c55e";
-    tdLine.textContent = line.item ? money(line.lineCost) : "—";
-    if (line.item) tdLine.title = `${num(line.qty)} ${line.item.unit} × ${money(line.rate)}`;
+    if (line.unitMissing && line.item) {
+      // A per-metre item on a row that is billed by the piece: say the unit does
+      // not apply. Printing $0.00 here reads as "this work is free".
+      tdLine.textContent = "unit n/a";
+      tdLine.style.color = "#f59e0b";
+      tdLine.title = `This item is priced per ${line.item.unit}, and ${row.pieceOnly ? "this row is billed by the piece and has no " + line.item.unit + " measurement" : "this row has no " + line.item.unit + " measurement"}. Assign a per-piece item, or set a quantity override.`;
+    } else {
+      tdLine.textContent = line.item ? money(line.lineCost) : "—";
+      if (line.item) tdLine.title = `${num(line.qty)} ${line.item.unit} × ${money(line.rate)}`;
+    }
 
     tr.append(tdLabel, tdInfo, td(row.count), td(row.length), td(row.area), td(row.volume));
     const tdSel = document.createElement("td"); tdSel.style.cssText = "padding:4px 6px"; tdSel.appendChild(sel);
@@ -726,12 +734,12 @@ export function exportCostCsv() {
   const lines: string[] = ["Source,Label,Detail,Count,Length_m,Area_m2,Volume_m3,CostCode,CostName,Unit,Qty,Rate,LineCost,CostCategory"];
   let grand = 0;
   for (const row of rows) {
-    const { qty, rate, lineCost, item } = computeLine(row);
+    const { qty, rate, lineCost, item, unitMissing } = computeLine(row);
     grand += lineCost;
     lines.push([
       row.source, q(row.label), q(row.detail), row.count, row.length, row.area, row.volume,
       item ? q(item.code) : "", item ? q(item.name) : "", item?.unit ?? "",
-      item ? qty.toFixed(3) : "", item ? rate.toFixed(2) : "", lineCost.toFixed(2),
+      item ? (unitMissing ? "n/a" : qty.toFixed(3)) : "", item ? rate.toFixed(2) : "", lineCost.toFixed(2),
       item ? q(item.category) : "",
     ].join(","));
   }

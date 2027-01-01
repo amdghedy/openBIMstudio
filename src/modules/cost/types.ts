@@ -33,6 +33,14 @@ export interface TakeoffRow {
   label: string;
   detail: string;
   count: number;
+  /**
+   * True when the element is billed by the piece and has no length / area /
+   * volume of its own: a door, a window, a fitting, a piece of equipment. A
+   * per-metre cost item assigned to one of these cannot book anything, so the
+   * take-off says the unit does not apply instead of printing $0.00 as if the
+   * work were free.
+   */
+  pieceOnly?: boolean;
   /** Primary values — Qto when present and majority, else geometry. */
   length: number;
   area: number;

@@ -210,6 +210,8 @@ function authoredRows(): TakeoffRow[] {
     let length = 0, area = 0, volume = 0;
     let height: number | undefined, thickness: number | undefined, width: number | undefined;
     let detailSuffix = "exact";
+    // Billed by the piece with no length of its own: doors, windows, fittings.
+    let pieceOnly = false;
 
     if ((el.type === "wall" || el.type === "strip") && p.start && p.end) {
       const H = p.height ?? 3;
@@ -329,6 +331,7 @@ function authoredRows(): TakeoffRow[] {
           : 0;
     } else if (el.type === "door" || el.type === "window") {
       // Doors and windows are counted by the piece.
+      pieceOnly = true;
       detailSuffix = `unit (${p.width ?? 0.9} × ${p.height} m)`;
       width = r3(Number(p.width ?? 0.9));
       height = r3(Number(p.height));
@@ -336,6 +339,7 @@ function authoredRows(): TakeoffRow[] {
       // Fittings are counted by the piece — they inherit their parent's
       // profile but the profile itself is not a separately billable
       // length / area / volume in a QS takeoff.
+      pieceOnly = true;
       const parent = (p.parentType as string) || "run";
       const profileLabel =
         parent === "pipe" || parent === "conduit"
@@ -363,6 +367,7 @@ function authoredRows(): TakeoffRow[] {
       label: el.name,
       detail: `${el.type} (authored, ${detailSuffix})`,
       count: 1,
+      ...(pieceOnly ? { pieceOnly: true } : {}),
       length: r3(length),
       area: r3(area),
       volume: r3(volume),
