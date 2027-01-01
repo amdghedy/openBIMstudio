@@ -554,6 +554,15 @@ await step("project-auto-reopen", async () => {
 await step("session-elements-mirror", async () => {
   try {
     const mod = await import("./modules/projects/session-elements");
+    // A project that reopened is authoritative for what reached disk, but not
+    // for edits made after that save - a reload taken during a save used to
+    // lose them. The mirror carries the project id, so this only fires for the
+    // same project and only when the mirror is newer than the document.
+    const afterSave = await mod.hydrateMirrorOverProject();
+    if (afterSave > 0) {
+      try { (ctx.features as any).authoring?.rebuildAuthored?.(); } catch { /* scene rebuild is best effort */ }
+      console.info(`[session-elements] restored ${afterSave} authored element(s) made after the last save`);
+    }
     // The early step already put the session back (or a project opened and is
     // authoritative): never hydrate twice.
     if (mod.sessionRestored()) return;

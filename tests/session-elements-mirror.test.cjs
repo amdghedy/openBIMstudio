@@ -211,6 +211,28 @@ t("hydrating marks the session restored, so the late fallback step never runs tw
     [mirror.SESSION_PLAN_DIMS_KEY, mirror.SESSION_PLAN_ANNO_KEY, mirror.SESSION_PLAN_REGIONS_KEY, mirror.SESSION_DIMLOCKS_KEY, mirror.SESSION_CONSTRAINTS_KEY]
       .every((k) => ls.getItem(k) === null));
 
+t("a mirror written with a project carries that project's id", () => {
+  globalThis.localStorage = makeStorage();
+  current = [{ id: "el-1", type: "wall" }];
+  assert.strictEqual(mirror.mirrorAuthoredElements(2000, "proj-a"), "saved");
+  const payload = mirror.readMirrorPayload();
+  assert.strictEqual(payload.projectId, "proj-a");
+  assert.strictEqual(payload.at, 2000);
+  assert.strictEqual(payload.elements.length, 1);
+});
+
+t("a mirror only overrides the document it belongs to, and only when it is newer", () => {
+  const proj = { id: "proj-a", updatedAt: 5000 };
+  const at = (t, projectId) => ({ version: 1, at: t, elements: [{ id: "el-1" }], projectId });
+  assert.strictEqual(mirror.mirrorOverridesProject(at(6000, "proj-a"), proj), true, "newer, same project");
+  assert.strictEqual(mirror.mirrorOverridesProject(at(5000, "proj-a"), proj), false, "same stamp is not newer");
+  assert.strictEqual(mirror.mirrorOverridesProject(at(4000, "proj-a"), proj), false, "older than the save");
+  assert.strictEqual(mirror.mirrorOverridesProject(at(6000, "proj-b"), proj), false, "another project's geometry never lands here");
+  assert.strictEqual(mirror.mirrorOverridesProject(at(6000, null), proj), false, "a scratch session never hydrates over a project");
+  assert.strictEqual(mirror.mirrorOverridesProject(null, proj), false, "no mirror, no restore");
+  assert.strictEqual(mirror.mirrorOverridesProject(at(6000, "proj-a"), null), false, "no project, nothing to override");
+});
+
   fs.rmSync(out, { recursive: true, force: true });
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

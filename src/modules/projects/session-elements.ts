@@ -53,6 +53,8 @@ export interface SessionElementsMirror {
   version: number;
   at: number;
   elements: unknown[];
+  /** The project these elements belong to, or null for a scratch session. */
+  projectId?: string | null;
 }
 
 export type MirrorWriteStatus = "saved" | "empty" | "too-big" | "unavailable";
@@ -79,7 +81,7 @@ function storage(): Storage | null {
  * Serialize the authored elements and keep them for the next reload.
  * Returns what happened so callers (and tests) can see it; never throws.
  */
-export function mirrorAuthoredElements(now: number = Date.now()): MirrorWriteStatus {
+export function mirrorAuthoredElements(now: number = Date.now(), projectId: string | null = null): MirrorWriteStatus {
   const ls = storage();
   if (!ls) return "unavailable";
   let elements: unknown[];
@@ -92,7 +94,7 @@ export function mirrorAuthoredElements(now: number = Date.now()): MirrorWriteSta
     try { ls.removeItem(SESSION_ELEMENTS_KEY); } catch { /* */ }
     return "empty";
   }
-  const payload: SessionElementsMirror = { version: MIRROR_VERSION, at: now, elements };
+  const payload: SessionElementsMirror = { version: MIRROR_VERSION, at: now, elements, projectId };
   let json: string;
   try {
     json = JSON.stringify(payload);
@@ -121,6 +123,25 @@ export function mirrorAuthoredElements(now: number = Date.now()): MirrorWriteSta
     }
     return "unavailable";
   }
+}
+
+/** The whole mirror payload, or null when absent, unreadable or another version. */
+export function readMirrorPayload(): SessionElementsMirror | null {
+  const ls = storage();
+  if (!ls) return null;
+  let raw: string | null = null;
+  try { raw = ls.getItem(SESSION_ELEMENTS_KEY); } catch { return null; }
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<SessionElementsMirror>;
+    if (!parsed || parsed.version !== MIRROR_VERSION) return null;
+    if (!Array.isArray(parsed.elements) || !parsed.elements.length) return null;
+    for (const el of parsed.elements) {
+      if (!el || typeof el !== "object" || typeof (el as any).id !== "string") return null;
+    }
+    return { version: MIRROR_VERSION, at: Number(parsed.at) || 0, elements: parsed.elements,
+      projectId: typeof parsed.projectId === "string" ? parsed.projectId : null };
+  } catch { return null; }
 }
 
 /** The mirrored elements, or null when absent or not usable as-is. */
@@ -295,9 +316,49 @@ export async function hydrateSessionElements(): Promise<number> {
 }
 
 /**
- * Keep the mirror in step with the session. While no project is open every edit
- * is mirrored (debounced); the moment a project becomes current the mirror is
- * dropped, because the project document is authoritative from then on.
+ * Boot: a reopened project is authoritative for everything that reached disk,
+ * but the mirror can hold edits made after that save - the ones a reload taken
+ * during a save would otherwise lose. Restore them only when the mirror belongs
+ * to this same project and was written after the document was last saved;
+ * anything else would put one project's geometry on another, or resurrect a
+ * state the document has since moved past.
+ */
+/**
+ * The one rule for preferring a mirror over a saved document: same project,
+ * and written strictly after the document was last saved. A scratch session's
+ * mirror (no project id) never qualifies, and neither does an older one - both
+ * would put geometry on a document that does not contain it.
+ */
+export function mirrorOverridesProject(
+  payload: SessionElementsMirror | null,
+  proj: { id?: string; updatedAt?: number } | null,
+): boolean {
+  if (!payload || !proj?.id) return false;
+  if (!payload.projectId || payload.projectId !== proj.id) return false;
+  const savedAt = Number(proj.updatedAt) || 0;
+  return payload.at > savedAt;
+}
+
+export async function hydrateMirrorOverProject(): Promise<number> {
+  const { getCurrentProject } = await import("./projects");
+  const proj = getCurrentProject() as { id?: string; updatedAt?: number } | null;
+  if (!proj?.id) return 0;
+  const payload = readMirrorPayload();
+  if (!mirrorOverridesProject(payload, proj)) return 0;
+  try {
+    hydrateKind("authored", payload.elements);
+    restoredThisBoot = true;
+    return payload.elements.length;
+  } catch (e) {
+    console.warn("[session-elements] hydrating the newer session mirror failed; keeping the saved document", e);
+    return 0;
+  }
+}
+
+/**
+ * Keep the mirror in step with the session. Every edit is mirrored (debounced);
+ * a mirror written while a project is current carries that project's id, and
+ * hydrateMirrorOverProject only prefers it when it is newer than the document.
  */
 /**
  * True when this project's document has actually been written.
@@ -335,12 +396,16 @@ export async function setupSessionElementsMirror(): Promise<() => void> {
       timer = undefined;
       try {
         const cur = getCurrentProject();
+        // Geometry is mirrored either way. With a persisted project open the
+        // payload carries its id, so boot can restore edits that never reached
+        // disk (a reload during a save) without touching another project.
+        mirrorAuthoredElements(Date.now(), cur?.id ?? null);
         if (cur && projectIsPersisted(cur.id)) {
-          clearMirroredElements();
+          // Levels, grids and plan data are project-level and the document
+          // carries them; mirroring those too would be a second source of truth.
           clearMirroredDatums();
           clearMirroredPlanData();
         } else {
-          mirrorAuthoredElements();
           void mirrorSessionDatums();
           void mirrorSessionPlanData();
         }
