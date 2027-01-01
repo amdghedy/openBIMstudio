@@ -59,9 +59,12 @@
 import {
   connectedPairs,
   isMepElement,
+  linearEnds,
   LINEAR_MEP,
+  CONNECT_TOL,
   CONNECT_TOL_Y,
   fittingPortAngles,
+  fittingReach,
   type MepLike,
 } from "./connectivity";
 import { fittingArmLength } from "./fitting-outline";
@@ -207,7 +210,7 @@ export function deriveRunConnectors(e: MepLike): MepConnector[] | null {
  * two in line), so a fitting is a node with one port per arm, exactly as a run
  * is a node with two.
  */
-export function deriveFittingConnectors(e: MepLike): MepConnector[] | null {
+export function deriveFittingConnectors(e: MepLike, neighbours: MepLike[] = []): MepConnector[] | null {
   if (!e || e.type !== "fitting") return null;
   const p = e.params;
   const pt = p?.point;
@@ -226,7 +229,33 @@ export function deriveFittingConnectors(e: MepLike): MepConnector[] | null {
     domain + "-default",
   );
   const y = Number(p.elevation) || 0;
-  return fittingPortAngles(p).map((ang, i) => {
+  // Arm directions. An explicit angleIn/angleOut is authoritative. Without
+  // one - which is the case for every elbow the app inserts itself; it stores
+  // the corner point and nothing else - the arms point at the runs that
+  // actually meet the fitting, so the ports sit where the joint is instead of
+  // along a default axis that has nothing to do with the drawn plan.
+  let angles: number[];
+  if (Number.isFinite(p.angleIn) || Number.isFinite(p.angleOut)) {
+    angles = fittingPortAngles(p);
+  } else {
+    const reach = fittingReach(p);
+    const dirs: number[] = [];
+    for (const n of neighbours) {
+      if (!n || !LINEAR_MEP.has(n.type)) continue;
+      const ends = linearEnds(n);
+      if (!ends) continue;
+      for (const end of ends) {
+        const dx = end.x - pt[0], dz = end.z - pt[1];
+        const d = Math.hypot(dx, dz);
+        if (d > reach + CONNECT_TOL || d < 1e-6) continue;
+        const ang = Math.atan2(dz, dx);
+        if (!dirs.some((a) => Math.abs(((a - ang + Math.PI * 3) % (Math.PI * 2)) - Math.PI) > Math.PI - 0.05)) dirs.push(ang);
+      }
+    }
+    if (!dirs.length) return null;
+    angles = dirs.sort((a, b) => a - b);
+  }
+  return angles.map((ang, i) => {
     const dir: [number, number, number] = [Math.cos(ang), 0, Math.sin(ang)];
     return {
       ownerElementId: e.id,
@@ -337,7 +366,7 @@ function classifyPairs(
   const mep = elements.filter(isMepElement);
   const portsById = new Map<string, MepConnector[]>();
   for (const e of mep) {
-    const ports = deriveRunConnectors(e) ?? deriveFittingConnectors(e);
+    const ports = deriveRunConnectors(e) ?? deriveFittingConnectors(e, mep);
     if (ports) portsById.set(e.id, ports);
   }
   const edged = new Set<string>();
@@ -347,7 +376,31 @@ function classifyPairs(
     }
   }
   const out: Array<{ a: MepLike; b: MepLike; result: PairClass }> = [];
-  for (const [a, b] of connectedPairs(mep)) {
+  // Candidate pairs: the geometry-touching pairs, plus every run end that
+  // reaches a fitting. The second set is needed because a fitting the app
+  // inserted itself stores only its corner point, so `pointTouches` cannot
+  // know which way its arms point - adoption works it out from the runs that
+  // meet it, and the pinned law that a run 0.32 m from a fitting centre does
+  // NOT count as connected stays exactly as it was.
+  const pairs = connectedPairs(mep).slice();
+  const seenPairs = new Set(pairs.map(([a, b]) => pairKey(a.id, b.id)));
+  const fittings = mep.filter((e) => e.type === "fitting" && e.params?.point);
+  const runs = mep.filter((e) => LINEAR_MEP.has(e.type));
+  for (const f of fittings) {
+    const reach = fittingReach(f.params);
+    for (const r of runs) {
+      const ends = linearEnds(r);
+      if (!ends) continue;
+      const near = ends.some((end) =>
+        Math.hypot(end.x - f.params.point![0], end.z - f.params.point![1]) <= reach + CONNECT_TOL);
+      if (!near) continue;
+      const k = pairKey(f.id, r.id);
+      if (seenPairs.has(k)) continue;
+      seenPairs.add(k);
+      pairs.push([r, f]);
+    }
+  }
+  for (const [a, b] of pairs) {
     const aLinear = LINEAR_MEP.has(a.type);
     const bLinear = LINEAR_MEP.has(b.type);
     if (aLinear !== bLinear && (a.type === "fitting" || b.type === "fitting")) {
