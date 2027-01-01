@@ -1,3 +1,18 @@
+# Document-level security headers for the whole site.
+#
+# The application document's Content-Security-Policy lives in index.html as a
+# meta tag and stays the app's policy: it carries script-src, worker-src,
+# style-src and the connect allowlist. A meta tag cannot express
+# frame-ancestors, though, and this host previously sent no security header on
+# the document at all, so the app could be framed by any site. The header below
+# adds that one directive and nothing else - several CSP headers intersect, so
+# script-src, worker-src and connect-src are untouched, and the two scoped
+# worker policies further down still apply to their own bundles.
+/*
+  Content-Security-Policy: frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+
 # Scoped CSP for the isolated DWG reader worker (LibreDWG embind requires
 # dynamic invoker generation inside this one worker document). The main app
 # CSP lives in index.html and stays strict - no 'unsafe-eval' there.
