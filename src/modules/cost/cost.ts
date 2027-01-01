@@ -62,7 +62,16 @@ export function setQtyOverride(rowKey: string, qty: number | null) {
 }
 
 // ── Computation ──
-export function qtyForUnit(row: TakeoffRow, unit: CostUnit): number {
+/**
+ * The quantity a cost item's unit asks for, or null when the row has no such
+ * measure at all. A fitting, a door or a piece of equipment is billed by the
+ * piece: it has no length, area or volume of its own, so a per-metre item
+ * assigned to one of them cannot book anything. Returning null lets the panel
+ * say the unit does not apply instead of printing $0.00, which reads as "this
+ * work is free" and quietly understates the estimate.
+ */
+export function qtyForUnit(row: TakeoffRow, unit: CostUnit): number | null {
+  if (unit !== "pcs" && row.pieceOnly) return null;
   switch (unit) {
     case "pcs": return row.count;
     case "m": return row.length;
@@ -72,13 +81,24 @@ export function qtyForUnit(row: TakeoffRow, unit: CostUnit): number {
   return 0;
 }
 
-export function computeLine(row: TakeoffRow): { qty: number; rate: number; lineCost: number; item: CostItem | null } {
+export interface LineCost {
+  qty: number;
+  rate: number;
+  lineCost: number;
+  item: CostItem | null;
+  /** Set when the item's unit does not apply to this row (a per-metre item on a fitting). */
+  unitMissing: boolean;
+}
+
+export function computeLine(row: TakeoffRow): LineCost {
   const a = getAssignment(row.key);
   const item = a.costItemId ? data.items.find((i) => i.id === a.costItemId) ?? null : null;
-  if (!item) return { qty: 0, rate: 0, lineCost: 0, item: null };
-  const qty = a.qtyOverride != null && Number.isFinite(a.qtyOverride) ? a.qtyOverride : qtyForUnit(row, item.unit);
+  if (!item) return { qty: 0, rate: 0, lineCost: 0, item: null, unitMissing: false };
+  const measured = qtyForUnit(row, item.unit);
+  const qty = a.qtyOverride != null && Number.isFinite(a.qtyOverride) ? a.qtyOverride : measured ?? 0;
+  const unitMissing = measured === null && a.qtyOverride == null;
   const lineCost = qty * (item.rate || 0);
-  return { qty, rate: item.rate || 0, lineCost, item };
+  return { qty, rate: item.rate || 0, lineCost, item, unitMissing };
 }
 
 export interface Totals {
