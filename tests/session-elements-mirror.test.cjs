@@ -249,6 +249,19 @@ t("a mirror only overrides the document it belongs to, and only when it is newer
     check("a newer mirror for the same project is applied", kept === 3 && Array.isArray(hydrated) && hydrated.length === 3 && hydrated[0].id === "new-1");
   });
 
+  t("a project's empty write does not delete a mirror that may hold unsaved edits", () => {
+    const ls = makeStorage();
+    globalThis.localStorage = ls;
+    current = [{ id: "el-1" }];
+    assert.strictEqual(mirror.mirrorAuthoredElements(7000, "proj-a"), "saved");
+    assert.ok(ls.getItem(mirror.SESSION_ELEMENTS_KEY), "the mirror is there");
+    current = [];
+    assert.strictEqual(mirror.mirrorAuthoredElements(8000, "proj-a"), "empty");
+    assert.ok(ls.getItem(mirror.SESSION_ELEMENTS_KEY), "an empty project write leaves it alone");
+    assert.strictEqual(mirror.mirrorAuthoredElements(9000, null), "empty");
+    assert.strictEqual(ls.getItem(mirror.SESSION_ELEMENTS_KEY), null, "a scratch session still clears its own");
+  });
+
   fs.rmSync(out, { recursive: true, force: true });
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
