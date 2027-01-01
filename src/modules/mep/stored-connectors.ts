@@ -267,14 +267,32 @@ export function deriveFittingConnectors(e: MepLike, neighbours: MepLike[] = []):
       if (!n || !LINEAR_MEP.has(n.type)) continue;
       const ends = linearEnds(n);
       if (!ends) continue;
-      for (const end of ends) {
+      // A run can end exactly ON the fitting: that is what a tee looks like
+      // once the host run is split at the branch point. Distance zero is a
+      // joint, not a degenerate case, so the arm direction comes from the run's
+      // own axis and the port sits a hair out from the centre.
+      const s0 = n.params?.start, e0 = n.params?.end;
+      const axisOf = s0 && e0 && Math.hypot(e0[0] - s0[0], e0[1] - s0[1]) > 1e-9
+        ? { x: (e0[0] - s0[0]) / Math.hypot(e0[0] - s0[0], e0[1] - s0[1]), z: (e0[1] - s0[1]) / Math.hypot(e0[0] - s0[0], e0[1] - s0[1]) }
+        : null;
+      for (let ei = 0; ei < ends.length; ei++) {
+        const end = ends[ei];
         const dx = end.x - pt[0], dz = end.z - pt[1];
         const d = Math.hypot(dx, dz);
-        if (d > reach + CONNECT_TOL || d < 1e-6) continue;
-        const ang = Math.atan2(dz, dx);
+        if (d > reach + CONNECT_TOL) continue;
+        let ang: number;
+        if (d > 1e-6) {
+          ang = Math.atan2(dz, dx);
+        } else if (axisOf) {
+          // ei 0 = the run's start: the run leaves the fitting along +axis.
+          // ei 1 = the run's end: it arrives along +axis, so the arm points back.
+          ang = Math.atan2(ei === 0 ? axisOf.z : -axisOf.z, ei === 0 ? axisOf.x : -axisOf.x);
+        } else {
+          continue;
+        }
         if (dirs.some((a) => Math.abs(Math.atan2(Math.sin(a - ang), Math.cos(a - ang))) < 0.05)) continue;
         dirs.push(ang);
-        dists.push(d);
+        dists.push(Math.max(d, 0.02));
       }
     }
     if (dirs.length) {
@@ -436,10 +454,10 @@ function classifyPairs(
       else endsByCell.set(key, [item]);
     }
   }
-  for (const f of mep) {
-    if (f.type !== "fitting" || !f.params?.point) continue;
+  const fittings = mep.filter((e) => e.type === "fitting" && e.params?.point);
+  for (const f of fittings) {
     const reach = fittingReach(f.params) + CONNECT_TOL;
-    const [cx, cz] = f.params.point;
+    const [cx, cz] = f.params.point!;
     const span = Math.max(1, Math.ceil(reach / CELL_M));
     const x0 = cellOf(cx), z0 = cellOf(cz);
     for (let ix = x0 - span; ix <= x0 + span; ix++) {
@@ -510,6 +528,14 @@ function classifyPairs(
     }
     if (!aLinear || !bLinear) continue;
     if (edged.has(pairKey(a.id, b.id))) continue;
+    // Two runs whose ends meet where a junction fitting sits are joined
+    // THROUGH that fitting, not directly across it: a tee splits its host run,
+    // and a direct host-to-host edge would bypass the branch point.
+    if (fittings.some((f) => {
+      const [fx, fz] = f.params.point!;
+      return linearEnds(a)?.some((e) => Math.hypot(e.x - fx, e.z - fz) <= FITTING_PORT_TOL_PLAN)
+        && linearEnds(b)?.some((e) => Math.hypot(e.x - fx, e.z - fz) <= FITTING_PORT_TOL_PLAN);
+    })) continue;
     const aPorts = portsById.get(a.id) ?? [];
     const bPorts = portsById.get(b.id) ?? [];
     const scan = scanPortPairs(aPorts, bPorts);
