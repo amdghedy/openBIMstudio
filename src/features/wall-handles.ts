@@ -643,9 +643,11 @@ class WallHandlesManager {
       if (b.end) p.end = [b.end[0], b.end[1]];
       p.elevation = b.elevation;
       if (b.endElevation != null) p.endElevation = b.endElevation;
-      const next = this.drag.which === "start"
-        ? { start: [this.drag.currentWorld.x, this.drag.currentWorld.z] }
-        : { end: [this.drag.currentWorld.x, this.drag.currentWorld.z] };
+      const nx = this.drag.currentWorld.x, nz = this.drag.currentWorld.z;
+      // The planner re-derives the moved end's elevation and moves the fittings;
+      // the endpoint itself is still this drag's to write.
+      if (this.drag.which === "start") p.start = [nx, nz]; else p.end = [nx, nz];
+      const next = this.drag.which === "start" ? { start: [nx, nz] } : { end: [nx, nz] };
       const touched: string[] = auth.applyMepStretchPlan(el.id, next) ?? [];
       if (touched.length) {
         auth?.rebuildAuthored?.();
