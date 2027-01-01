@@ -259,6 +259,9 @@ t("a mirror only overrides the document it belongs to, and only when it is newer
     assert.strictEqual(mirror.mirrorAuthoredElements(8000, "proj-a"), "empty");
     assert.ok(ls.getItem(mirror.SESSION_ELEMENTS_KEY), "an empty project write leaves it alone");
     assert.strictEqual(mirror.mirrorAuthoredElements(9000, null), "empty");
+    assert.ok(ls.getItem(mirror.SESSION_ELEMENTS_KEY), "a boot-time write that names no project keeps a project's mirror");
+    ls.setItem(mirror.SESSION_ELEMENTS_KEY, JSON.stringify({ version: 1, at: 9000, elements: [{ id: "s-1" }], projectId: null }));
+    assert.strictEqual(mirror.mirrorAuthoredElements(10000, null), "empty");
     assert.strictEqual(ls.getItem(mirror.SESSION_ELEMENTS_KEY), null, "a scratch session still clears its own");
   });
 

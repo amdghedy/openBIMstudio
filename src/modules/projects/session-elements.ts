@@ -91,10 +91,12 @@ export function mirrorAuthoredElements(now: number = Date.now(), projectId: stri
     return "unavailable";
   }
   if (!elements.length) {
-    // A project's empty write must not delete the mirror. Boot can see an empty
-    // element list before the document has loaded, and the mirror it would
-    // delete may hold the edits made after the last save.
+    // An empty write must not delete a mirror that may hold edits made after the
+    // last save. Boot sees an empty element list before the document loads, and
+    // it does not know yet which project is opening - so a project's mirror is
+    // kept for a project write AND for a write that names no project at all.
     if (projectId) return "empty";
+    if (readMirrorPayload()?.projectId) return "empty";
     try { ls.removeItem(SESSION_ELEMENTS_KEY); } catch { /* */ }
     return "empty";
   }
