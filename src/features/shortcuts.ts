@@ -37,7 +37,7 @@ const SEQ_TIMEOUT = 800;
  */
 const CAD_EDITOR_COMBOS = new Set([
   "ctrl+c", "ctrl+shift+c", "ctrl+x", "ctrl+v", "ctrl+shift+v", "ctrl+alt+v",
-  "ctrl+z", "ctrl+shift+z", "ctrl+y", "ctrl+0", "ctrl+digit0",
+  "ctrl+z", "ctrl+shift+z", "ctrl+y", "ctrl+0", "ctrl+digit0", "ctrl+a",
   "delete", "f3", "f7", "f8", "f12",
 ]);
 
