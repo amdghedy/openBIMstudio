@@ -1,5 +1,5 @@
 import { ctx } from "../core/context";
-import { findUnadoptedContacts } from "../modules/mep/stored-connectors";
+import { findUnadoptedContacts, syncStoredConnections } from "../modules/mep/stored-connectors";
 import { isMepElement, type MepLike } from "../modules/mep/connectivity";
 import { registerCommand } from "./command-palette";
 import { uiAlert } from "../core/notify";
@@ -15,6 +15,18 @@ export function openMepLifecyclePanel(): void {
   document.getElementById("obs-mep-lifecycle-panel")?.remove();
   const lifecycle = (ctx.features as any).mep?.lifecycle ;
   if (!lifecycle) { uiAlert("MEP lifecycle service is not available yet."); return; }
+  // Adopt before reporting. The panel is the place a user looks to see whether
+  // their system holds together, so it stores the edges that are adoptable
+  // rather than reporting "not-yet-stored" for a joint that is already
+  // geometrically made. Idempotent: already-edged pairs are skipped.
+  try {
+    const mepForSync = ((ctx.features as any).authoring?.getElements?.() ?? []).filter(isMepElement) as MepLike[];
+    if (mepForSync.length) {
+      const sync = syncStoredConnections(mepForSync, lifecycle);
+      for (const f of sync.failed) console.warn("[mep] panel adoption rejected", JSON.stringify(f));
+      console.info("[mep] panel adoption", JSON.stringify({ adopted: sync.adopted.length, failed: sync.failed.length, unadopted: sync.unadopted.length }));
+    }
+  } catch (err) { console.warn("[mep] adoption on panel open failed", err); }
   const snap = lifecycle.snapshot();
   const result = lifecycle.validate();
   const overlay = document.createElement("div");

@@ -1181,6 +1181,80 @@ function buildTruss(el: AuthoredElement): THREE.Group {
  */
 export type FittingKind = "elbow" | "tee" | "cross" | "transition" | "cap" | "union" | "wye";
 
+/** The run whose BODY the point sits on (not an end), for branch placement. */
+function findBranchHost(
+  els: AuthoredElement[],
+  type: ElementType,
+  pt: [number, number],
+  newDir: number,
+): { el: AuthoredElement; dir: number } | null {
+  let best: { el: AuthoredElement; dir: number; dist: number } | null = null;
+  for (const el of els) {
+    if (el.type !== type || el.properties?.pinned) continue;
+    const s0 = el.params.start, e0 = el.params.end;
+    if (!s0 || !e0) continue;
+    const ax = e0[0] - s0[0], az = e0[1] - s0[1];
+    const len = Math.hypot(ax, az);
+    if (len < 0.2) continue;
+    // Distance from the point to the segment.
+    const t = Math.max(0, Math.min(1, ((pt[0] - s0[0]) * ax + (pt[1] - s0[1]) * az) / (len * len)));
+    const px = s0[0] + ax * t, pz = s0[1] + az * t;
+    const dist = Math.hypot(pt[0] - px, pt[1] - pz);
+    if (dist > 0.12) continue;
+    // Not a branch when the new run continues the host's own line.
+    const hostDir = Math.atan2(az, ax);
+    const delta = Math.abs(Math.atan2(Math.sin(newDir - hostDir), Math.cos(newDir - hostDir)));
+    if (delta < 0.15 || Math.abs(delta - Math.PI) < 0.15) continue;
+    // A branch needs the host's body, not its end.
+    if (Math.hypot(pt[0] - s0[0], pt[1] - s0[1]) < 0.15 || Math.hypot(pt[0] - e0[0], pt[1] - e0[1]) < 0.15) continue;
+    if (!best || dist < best.dist) best = { el, dir: hostDir, dist };
+  }
+  return best ? { el: best.el, dir: best.dir } : null;
+}
+
+/** Split a linear run at a point on its body, as one undoable step. */
+function splitRunAt(el: AuthoredElement, pt: [number, number]): void {
+  const s0 = el.params.start, e0 = el.params.end;
+  if (!s0 || !e0) return;
+  const before = JSON.parse(JSON.stringify(el.params));
+  const far: AuthoredElement = {
+    ...JSON.parse(JSON.stringify(el)),
+    id: uid(),
+    name: `${el.name} B`,
+    params: { ...JSON.parse(JSON.stringify(el.params)), start: [pt[0], pt[1]], end: [e0[0], e0[1]] },
+    properties: { ...(el.properties ?? {}), splitFrom: el.id },
+  };
+  // Release the host's stored edges first. A port that MOVES keeps its edge:
+  // the lifecycle revalidates on compatibility, and the port still exists with
+  // the same name, so the edge to the old partner would survive the split and
+  // then block the tee from engaging either half ("connector already engaged").
+  try {
+    const lc = (ctx.features as any).mep?.lifecycle;
+    if (lc?.onElementChanged) lc.onElementChanged(el.id, []);
+  } catch (err) { console.warn("[mep] split: could not release the host's edges", err); }
+  el.params.end = [pt[0], pt[1]];
+  elements.push(far);
+  // No rebuild here on purpose: a rebuild at this instant would adopt the two
+  // halves straight to each other, and the tee spawned immediately after would
+  // then be unable to engage either port ("connector already engaged"). The
+  // caller rebuilds once, with the tee in place, and adoption joins all three
+  // runs through it.
+  pushHistory({
+    label: `Split ${el.name} at branch`,
+    apply: () => {
+      el.params.end = [pt[0], pt[1]];
+      if (!elements.includes(far)) elements.push(far);
+      rebuild(); markDirty();
+    },
+    revert: () => {
+      el.params = JSON.parse(JSON.stringify(before));
+      const i = elements.indexOf(far);
+      if (i >= 0) elements.splice(i, 1);
+      rebuild(); markDirty();
+    },
+  });
+}
+
 function spawnFitting(
   parentType: ElementType,
   parentEl: AuthoredElement | null,
@@ -5348,7 +5422,21 @@ function onDrawClick(pt: THREE.Vector3, e?: MouseEvent) {
              drawProps.lineStyle = nextMlineLineStyle;
              nextMlineLineStyle = null;
            }
-           const snapAtClick = currentSnapForEvent(e);
+           // A branch drawn from a point on another run's body: split that run
+          // at the branch point and put a tee there, so the branch is a real
+          // connection instead of a run resting against another run. Before
+          // this the app left the host whole and the branch unconnected - the
+          // panel then (correctly) reported the contact as having no port pair.
+          if (chainCorners.length === 1 && FITTED_TYPES.has(tool as ElementType)) {
+            try {
+              const host = findBranchHost(elements, tool as ElementType, [startPt.x, startPt.z], newDir);
+              if (host) {
+                splitRunAt(host.el, [startPt.x, startPt.z]);
+                spawnFitting(tool as ElementType, host.el, startPt.x, startPt.z, host.dir, newDir, "tee");
+              }
+            } catch (err) { console.warn("[mep] branch tee placement failed", err); }
+          }
+          const snapAtClick = currentSnapForEvent(e);
           void createElement(tool, {
             start: placed.start,
             end: placed.end,

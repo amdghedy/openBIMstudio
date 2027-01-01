@@ -165,6 +165,21 @@ t("the served geometry: an inserted elbow joins both of its runs", () => {
   assert.deepStrictEqual(disconnected.map((i) => i.message), [], "no disconnected port in the chain");
 });
 
+t("a tee at a split host run takes three arms and joins all three", () => {
+  // This is the shape a branch makes once the app splits the host run at the
+  // branch point: two host halves ending at the tee's centre and the branch
+  // running away from it.
+  const T = { id: "T", type: "fitting", params: { point: [5, 0], elevation: 3, height: 0.3, thickness: 0.3, fittingKind: "tee", parentType: "duct", angleIn: 0, angleOut: Math.PI / 2 } };
+  const west = { id: "W", type: "duct", params: { start: [0, 0], end: [5, 0], elevation: 3, height: 0.3, thickness: 0.3 } };
+  const east = { id: "E2", type: "duct", params: { start: [5, 0], end: [10, 0], elevation: 3, height: 0.3, thickness: 0.3 } };
+  const branch = { id: "B", type: "duct", params: { start: [5, 0], end: [5, 6], elevation: 3, height: 0.3, thickness: 0.3 } };
+  const els = [west, T, east, branch];
+  const ports = sc.deriveFittingConnectors(T, els);
+  assert.ok(ports.length >= 3, "at least three arms: " + JSON.stringify(ports.map((p) => p.def.name)));
+  const res = sc.adoptStoredConnections(els, []);
+  assert.strictEqual(res.quads.length, 3, "three runs join the tee: " + JSON.stringify(res.unadopted));
+});
+
 t("a fitting with no geometry derives nothing", () => {
   assert.strictEqual(sc.deriveFittingConnectors({ id: "X", type: "fitting", params: {} }), null);
   assert.strictEqual(sc.deriveFittingConnectors(run("A", [0, 0], [1, 0])), null, "a run is not a fitting");
