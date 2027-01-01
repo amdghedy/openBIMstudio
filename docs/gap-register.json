@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2027-01-01T11:51:16.774Z",
-    "base": "044ee565",
+    "at": "2027-01-01T13:45:59.697Z",
+    "base": "5f9ae183",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -1654,7 +1654,9 @@
         "src/modules/parameter-engine"
       ],
       "evidence": [
-        "src/features/feature-maturity.ts family rows (limited/experimental)"
+        "src/features/feature-maturity.ts family rows (limited/experimental)",
+        "Served proof, 1 Jan 2027, production bundle index-CVtl9JtT (row acceptance test: a parameter change that regenerates dependent geometry, saved, closed and reopened). Door: ribbon View tab -> Cmd -> typed \"Parametric Families Panel\" -> Enter; place Generic Equipment (builtin-equipment-35, type \"Generic 800 x 800 x 1200\"); Properties palette row \"height\" with the T (type) badge, filled 2.4 + Tab, toast \"Updated 1 instance(s)\"; Ctrl+S (ribbon Save shortcut); page reload (close). Measured: family type height 1.2 -> 2.4 -> 2.4 across edit and reload; element height 1.2 -> 2.4 -> 2.4; rendered scene box 0.8 x 1.2 x 0.8 -> 0.8 x 2.4 x 0.8 -> 0.8 x 2.4 x 0.8 (world AABB of the meshes the app itself drew). The element carries zero native-geometry vertices, so the mesh is built parametrically from the parameters, not a stored mesh.",
+        "Defect found by that proof and fixed in #1183 (squash 5f9ae183821acf19cbdbcf3ff102f0e2f25bfd21): a type-parameter edit on a BUILTIN family was reverted to the shipped value within 120 ms (type read 3.3 -> 1.2 in one sample step while the instance kept the edited value), because builtins are kept out of storage and re-created from code on every load, and the families store reloads on project-change events. Edits to builtin types are now kept as a familyId::typeId patch of the values that actually changed and re-applied on top of the seeds on every load; only changed keys are patched, so later shipped values still reach the user. tests/families-builtin-type-patches.test.cjs pins the merge, the apply, the storage round-trip and the re-seed regression (18 assertions)."
       ],
       "limitations": [
         "Inherits the registry's own limitations per family row."
@@ -1664,9 +1666,9 @@
       "maturity": "limited",
       "capability": "Parametric families with types, parameters, formulas and nested arrays.",
       "exists": "src/modules/families (53 files, 13,980 lines), parametric (3 files, 946 lines), parameter-engine (1 file, 590 lines); the product registry carries family rows.",
-      "missing": "Regeneration and constraint propagation are not proven on a real project; family editing is not covered by an acceptance run.",
+      "missing": "Constraint propagation over sketch geometry is not proven (no locked dimension, no alignment / parallel / perpendicular over sketch geometry, no dimension-driven sketch constraint in the family-local graph), and family editing beyond the parameter loop below is not covered by an acceptance run.",
       "risk": "Medium. A family that does not regenerate leaves stale geometry in a model.",
-      "required_change": "Prove type propagation and regeneration on a project model, then record it in the acceptance matrix.",
+      "required_change": "Extend the proven loop to a formula-driven or nested-array family (one parameter change moving geometry the user never touched), and prove a sketch-geometry constraint.",
       "depends_on": [
         "transaction-undo-redo"
       ],
