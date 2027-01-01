@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2027-01-01T16:03:38.891Z",
-    "base": "2ad3f39c",
+    "at": "2027-01-01T17:15:43.594Z",
+    "base": "a57a2d26",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -14,8 +14,7 @@
     "total": 107,
     "by_maturity": {
       "limited": 60,
-      "verified": 31,
-      "planned": 1,
+      "verified": 32,
       "experimental": 15
     },
     "from_registry": 66,
@@ -411,30 +410,6 @@
         "ifc-authored-export"
       ],
       "acceptance_test": "The recorded artefact set opened, edited and saved by a named desktop CAD and by a named independent BIM application, with the difference documented."
-    },
-    {
-      "origin": "docs/gap-register-additions.json",
-      "stage": "K",
-      "priority": 1,
-      "source_files": [
-        "docs/security"
-      ],
-      "evidence": [
-        "CodeQL job green on #1074"
-      ],
-      "limitations": [
-        "Not started; labelled planned."
-      ],
-      "id": "security-audit",
-      "area": "Platform",
-      "maturity": "planned",
-      "capability": "A recorded security audit of the application, its file parsers and its data handling.",
-      "exists": "docs/security/ notes and CodeQL on every pull request.",
-      "missing": "No consolidated audit with findings and remediation status, which the brief asks for as docs/SECURITY_AUDIT.md.",
-      "risk": "Medium. File parsing and local storage are the surfaces a reviewer would ask about first.",
-      "required_change": "Audit the parsers, the storage layer and the auth surfaces; record findings and status.",
-      "depends_on": [],
-      "acceptance_test": "docs/SECURITY_AUDIT.md with each finding's status and evidence."
     },
     {
       "id": "adaptive-native-integration",
@@ -3006,6 +2981,42 @@
         "cad-object-naming-and-reporting"
       ],
       "acceptance_test": "Served takeoff and export on the user's drawing with the CSV compared before and after."
+    },
+    {
+      "origin": "docs/gap-register-additions.json",
+      "stage": "K",
+      "priority": 5,
+      "source_files": [
+        "docs/SECURITY_AUDIT.md",
+        "docs/security",
+        "src/core/file-guard.ts",
+        "src/core/safeLoad.ts",
+        "server/security.mjs",
+        "tests/file-import-boundaries.test.cjs",
+        "tests/server-security.test.cjs"
+      ],
+      "evidence": [
+        "1 Jan: docs/SECURITY_AUDIT.md written against main @ 6592c8d2. Eleven findings with status: S-1 file import boundaries mitigated (37 inventoried boundaries, one guarded pipeline: size bound from metadata before any read, content guards before the parser, JSON through safeLoad, STEP preflight before web-ifc, fail-closed); S-2 safeLoad mitigated; S-3 STEP preflight mitigated; S-4 WASM staleness guard mitigated; S-5 framing and document headers on the live host - OPEN (the document's CSP is a strict meta tag in index.html with script-src 'self' 'wasm-unsafe-eval' and a 24-host connect allowlist; what a meta tag cannot do is frame-ancestors, and the Cloudflare host sends no security headers on the document at all); S-6 five dependency advisories (4 moderate, 1 low, none high or critical) - OPEN; S-7 innerHTML rendering surface - PARTLY MITIGATED (193 template assignments, escapeHtml used 271 times, no per-site review); S-8 no credentials in the repo and cloud-AI payloads redacted - mitigated; S-9 server input validation, CORS and cache headers - mitigated; S-10 client storage of project data, unencrypted at rest - accepted; S-11 Autodesk tokens not persisted - mitigated.",
+        "1 Jan: the audit's evidence re-run on 6592c8d2 - tests/file-guard.test.cjs, tests/file-import-boundaries.test.cjs, tests/file-import-hostile.test.cjs, tests/server-security.test.cjs, tests/google-oauth-security.test.cjs and tests/walk-key-guard.test.cjs all green; npm audit reports 5 vulnerabilities (4 moderate, 1 low) where Dependabot reports 7 (3 moderate, 4 low) for the same branch; a grep for AWS key ids, GitHub tokens, sk- keys and PEM private-key blocks across src/, server/, scripts/ and tests/ returns only two deliberate fixtures in tests/ai-privacy.test.cjs.",
+        "CodeQL job green on #1074.",
+        "1 Jan: S-6 closed. The three dependency PRs merged one at a time on their own green checks - #1036 axios 1.21.1->1.22.0 (05f8c70d), #1121 minimatch 11.0.9->11.0.33 (d38d58e7), #1166 fast-xml-parser + @thatopen/components (7f9cad15) - and npm audit on the resulting main reports 0 vulnerabilities (was 5: 4 moderate, 1 low)."
+      ],
+      "limitations": [
+        "No penetration test and no fuzzing: the import guards are proven by their own regression tests, not by an adversarial campaign against the parsers.",
+        "The innerHTML surface is counted and sampled, not reviewed site by site (S-7).",
+        "No supply-chain review beyond advisories: no provenance check of the npm tree and no review of the WASM binaries' build.",
+        "The browser profile is trusted; what happens when it is copied is not addressed."
+      ],
+      "id": "security-audit",
+      "area": "Platform",
+      "maturity": "verified",
+      "capability": "A recorded security audit of the application, its file parsers and its data handling.",
+      "exists": "docs/security/ (the 37-boundary import inventory and the gap-closure notes), docs/SECURITY_AUDIT.md (the consolidated audit), the six security test files, and CodeQL plus the dependency scan on every pull request.",
+      "missing": "Nothing outstanding for the acceptance test: docs/SECURITY_AUDIT.md records eleven findings across the import boundaries, the storage layer, the server and edge surface, rendering and the dependency tree, each with a status, its evidence and what would close it. Open inside that document: the live host sends no security headers on the document and a meta tag cannot set frame-ancestors, so the app can be framed (S-5); and the innerHTML rendering surface has no lint gate (S-7). The dependency advisories (S-6) were closed on 1 Jan by merging the three bump PRs - npm audit on 7f9cad15 returns zero.",
+      "risk": "Medium. File parsing and local storage are the surfaces a reviewer would ask about first.",
+      "required_change": "Done for the first pass. Keep it current: a new untrusted input boundary, a new rendering path or a dependency bump updates the audit in the same change, and the three open findings get closed in the order the document lists them.",
+      "depends_on": [],
+      "acceptance_test": "docs/SECURITY_AUDIT.md with each finding's status and evidence."
     }
   ]
 }
