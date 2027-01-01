@@ -13,6 +13,33 @@ const m = require(find(out, "fire-code-checks.js"));
 let pass = 0, fail = 0;
 const t = (n, f) => { try { f(); pass++; console.log("  PASS " + n); } catch (e) { fail++; console.log("  FAIL " + n + ": " + e.message); } };
 
+// Coverage measured from the placed heads, not from the typed number.
+t("a measured grid reports the spacing the heads actually have", () => {
+  const grid = [];
+  for (let x = 0; x < 4; x++) for (let z = 0; z < 3; z++) grid.push({ x: x * 3, z: z * 4 });
+  const g = m.measureHeadGrid(grid);
+  assert.strictEqual(g.count, 12);
+  assert.ok(Math.abs(g.spacingXM - 3) < 1e-9, `x spacing ${g.spacingXM}`);
+  assert.ok(Math.abs(g.spacingYM - 4) < 1e-9, `y spacing ${g.spacingYM}`);
+});
+t("a grid wider than the hazard allows fails on the measurement, whatever was typed", () => {
+  const heads = [];
+  for (let x = 0; x < 4; x++) for (let z = 0; z < 4; z++) heads.push({ x: x * 6, z: z * 6 });
+  const g = m.measureHeadGrid(heads);
+  const r = m.layoutCoverageCheck("light", g.spacingXM, g.spacingYM);
+  assert.ok(!r.withinCoverage, "36 m2 per head must exceed the light-hazard maximum");
+  assert.ok(!r.withinSpacing, "6 m spacing must exceed the published maximum");
+});
+t("a single row of heads measures one axis and leaves the other unmeasured", () => {
+  const g = m.measureHeadGrid([{ x: 0, z: 0 }, { x: 4, z: 0 }, { x: 8, z: 0 }]);
+  assert.ok(Math.abs(g.spacingXM - 4) < 1e-9);
+  assert.strictEqual(g.spacingYM, null, "one row has no z spacing to measure");
+});
+t("fewer than two heads cannot be measured", () => {
+  assert.strictEqual(m.measureHeadGrid([]), null);
+  assert.strictEqual(m.measureHeadGrid([{ x: 1, z: 2 }]), null);
+});
+
 const checks = m.fireCodeReferenceChecks();
 
 t("every hazard's density reproduces the published gpm/ft² value", () => {
