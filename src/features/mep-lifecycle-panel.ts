@@ -1,4 +1,6 @@
 import { ctx } from "../core/context";
+import { findUnadoptedContacts } from "../modules/mep/stored-connectors";
+import { isMepElement, type MepLike } from "../modules/mep/connectivity";
 import { registerCommand } from "./command-palette";
 import { uiAlert } from "../core/notify";
 import { openFormModal } from "./form-modal";
@@ -22,8 +24,21 @@ export function openMepLifecyclePanel(): void {
   card.style.cssText = "width:min(1100px,96vw);max-height:88vh;overflow:auto;background:#111827;border:1px solid #374151;border-radius:12px;padding:18px";
   const rows = (items: any[]) => items.length ? items.map(d => '<div style="display:grid;grid-template-columns:75px 220px 1fr;gap:10px;padding:8px;border-bottom:1px solid #293548"><b style="color:' + (d.severity === "error" ? "#f87171" : d.severity === "warning" ? "#fbbf24" : "#34d399") + '">' + esc(d.severity ?? "info") + '</b><code>' + esc(d.code) + '</code><span>' + esc(d.message) + '</span></div>').join("") : '<div style="padding:10px;color:#9ca3af">No diagnostics reported.</div>';
   const options = snap.panels.map((p: any) => '<option value="' + esc(p.id) + '">' + esc(p.name) + ' (' + esc(p.id) + ')</option>').join("");
+  // Contacts that touch but have no stored edge. The most common real mistake
+  // is a run that stops a little short of an elbow: it reads as disconnected
+  // everywhere, and this is where the reason belongs - in front of the user,
+  // not only in the console. Adoption stores what it can; what it cannot is
+  // listed here with the reason it could not.
+  const mepElements = ((ctx.features as any).authoring?.getElements?.() ?? []).filter(isMepElement) as MepLike[];
+  const nameById = new Map<string, string>(mepElements.map((e) => [e.id, (e as any).name ?? e.id]));
+  let unadopted: ReturnType<typeof findUnadoptedContacts> = [];
+  try { unadopted = findUnadoptedContacts(mepElements, snap.connections as any); } catch { unadopted = []; }
+  const contactRows = unadopted.length
+    ? unadopted.map((c) => '<div style="display:grid;grid-template-columns:190px 1fr;gap:10px;padding:8px;border-bottom:1px solid #293548"><b style="color:' + (c.reason === "not-yet-stored" ? "#34d399" : "#fbbf24") + '">' + esc(c.reason) + '</b><span><b>' + esc(nameById.get(c.elementAId) ?? c.elementAId) + '</b> ↔ <b>' + esc(nameById.get(c.elementBId) ?? c.elementBId) + '</b> — ' + esc(c.detail) + '</span></div>').join("")
+    : '<div style="padding:10px;color:#9ca3af">No unconnected contacts: every touching pair has a stored connection.</div>';
   card.innerHTML = '<header style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #374151;padding-bottom:12px"><div><h2 style="margin:0">MEP Systems · Native Model Diagnostics</h2><div style="color:#9ca3af">Revision ' + snap.revision + ' · ' + snap.connectors.length + ' connectors · ' + snap.connections.length + ' relationships · ' + snap.panels.length + ' panels · ' + snap.loads.length + ' loads</div></div><button id="obs-mep-life-close">Close</button></header>' +
     '<section style="padding:14px 0;border-bottom:1px solid #293548"><h3>Connector network diagnostics</h3>' + rows(result.topologyIssues) + '</section>' +
+    '<section style="padding:14px 0;border-bottom:1px solid #293548"><h3>Contacts with no stored connection (' + unadopted.length + ')</h3>' + contactRows + '</section>' +
     '<section style="padding:14px 0;border-bottom:1px solid #293548"><h3>Electrical distribution diagnostics</h3>' + rows(result.electricalIssues) + '</section>' +
     '<section style="padding:14px 0"><h3>Electrical panel schedule</h3><label for="obs-mep-life-panel-select">Panel: </label><select id="obs-mep-life-panel-select">' + (options || '<option value="">No panels in project</option>') + '</select> <button id="obs-mep-life-add-panel">Add panel</button> <button id="obs-mep-life-add-load">Add load / circuit</button><div id="obs-mep-life-schedule" style="overflow:auto;margin-top:12px"></div></section>' +
     '<footer style="color:#9ca3af;font-size:11px">Engineering diagnostics support review; they do not replace jurisdiction-specific design checks.</footer>';

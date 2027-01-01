@@ -155,13 +155,33 @@ t("adoption is idempotent: already-edged pairs adopt nothing new", () => {
   assert.strictEqual(second.unadopted.length, 0);
 });
 
-t("fitting-joined runs are not adoption candidates (junctions stay positional)", () => {
-  const A = run("A", "duct", [0, 0], [4.55, 0]);
+t("fitting-joined runs ARE adoption candidates: a fitting is a node with ports", () => {
+  // This case used to pin the opposite: fittings stayed positional and no edge
+  // was ever stored across one. That is what made a real duct chain report
+  // "4 connectors, 0 relationships" on the served build (1 Jan 2027), so the
+  // junction is a node now - the elbow's arms are ports like a run's ends.
+  // fit() uses thickness 0.3, height 0.3 and bendRadius 0.45, so the arm is
+  // max(0.45*2.4, 0.3*1.6) = 1.08 m - the length the app trims a joined run by.
+  const ARM = 1.08;
+  const A = run("A", "duct", [0, 0], [5 - ARM, 0]);
   const E = fit("E", [5, 0], "elbow", 0, Math.PI / 2);
-  const B = run("B", "duct", [5, 0.45], [5, 8]);
+  const B = run("B", "duct", [5, ARM], [5, 8]);
   const { quads, unadopted } = sc.adoptStoredConnections([A, E, B], []);
-  assert.strictEqual(quads.length, 0);
-  assert.strictEqual(unadopted.length, 0);
+  assert.strictEqual(quads.length, 2, "one edge per run onto the elbow: " + JSON.stringify(unadopted));
+  assert.deepStrictEqual(unadopted, []);
+  const edges = quads.map((q) => `${q.sourceElementId}:${q.sourceConnector}->${q.targetElementId}:${q.targetConnector}`).sort();
+  assert.ok(edges.some((x) => /^A:end->E:arm\d$/.test(x)), "run A joins an elbow arm: " + edges.join(", "));
+  assert.ok(edges.some((x) => /^B:start->E:arm\d$/.test(x)), "run B joins an elbow arm: " + edges.join(", "));
+});
+
+t("a run that stops short of the elbow's arm is reported, not joined", () => {
+  const A = run("A", "duct", [0, 0], [5 - 1.08 - 0.5, 0]); // 0.5 m short of the arm end
+  const E = fit("E", [5, 0], "elbow", 0, Math.PI / 2);
+  const { quads, unadopted } = sc.adoptStoredConnections([A, E], []);
+  assert.strictEqual(quads.length, 0, "no edge where the geometry does not meet");
+  const why = unadopted.find((u) => u.elementAId === "A" || u.elementBId === "A");
+  assert.ok(why, "the contact is reported for the user");
+  assert.strictEqual(why.reason, "port-not-coincident", "with the reason that says what to fix");
 });
 
 // ── Lifecycle round-trip (the real persistence boundary) ────────────────
@@ -251,14 +271,26 @@ t("tree without a connection list keeps pure-geometry behaviour (legacy fallback
   assert.deepStrictEqual(tree.unadoptedContacts, []);
 });
 
-t("tree with an EMPTY connection list still joins fitting-mediated runs geometrically", () => {
-  const A = run("A", "duct", [0, 0], [4.55, 0]);
+t("tree reports the fitting contacts it has no stored edge for", () => {
+  // A fitting is a node with ports now, so a run joined to one is a contact
+  // that either has a stored edge or is reported. With a connection list
+  // supplied the stored model is the only source of truth - for fittings as
+  // well as runs - so an empty list reports the contacts AND leaves the chain
+  // split. That is the convergence the 1 Jan 2027 finding needed: the
+  // selection path and the diagnostics cannot disagree any more.
+  // fit() here: thickness 0.3, height 0.3, bendRadius 0.45 -> arm 1.08 m, the
+  // length the app trims a joined run by.
+  const ARM = 1.08;
+  const A = run("A", "duct", [0, 0], [5 - ARM, 0]);
   const E = fit("E", [5, 0], "elbow", 0, Math.PI / 2);
-  const B = run("B", "duct", [5, 0.45], [5, 8]);
+  const B = run("B", "duct", [5, ARM], [5, 8]);
   const tree = st.computeMepSystemTree([A, E, B], { connections: [] });
-  assert.strictEqual(tree.clusters.length, 1);
-  assert.strictEqual(tree.clusters[0].system, "supply-air");
-  assert.deepStrictEqual(tree.unadoptedContacts, []);
+  assert.strictEqual(tree.clusters.length, 3, "no stored edge, no joined cluster - the two notions agree");
+  assert.ok(tree.unadoptedContacts.length >= 1, "the contacts are reported, not silently joined");
+  // And with the edges adopted the chain is one cluster through the fitting.
+  const adopted = sc.adoptStoredConnections([A, E, B], []);
+  const joined = st.computeMepSystemTree([A, E, B], { connections: adopted.quads });
+  assert.strictEqual(joined.clusters.length, 1, "one chain through the elbow");
 });
 
 t("a named system keeps its identity across a model edit (stored-edge path)", () => {

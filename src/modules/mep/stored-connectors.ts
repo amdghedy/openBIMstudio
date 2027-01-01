@@ -61,8 +61,10 @@ import {
   isMepElement,
   LINEAR_MEP,
   CONNECT_TOL_Y,
+  fittingPortAngles,
   type MepLike,
 } from "./connectivity";
+import { fittingArmLength } from "./fitting-outline";
 import {
   areConnectorDirectionsOpposing,
   evaluateConnectorCompatibility,
@@ -76,6 +78,10 @@ import {
 export const PORT_TOL_PLAN = 0.05;
 /** Vertical tolerance (m) for two run ports to count as coincident. */
 export const PORT_TOL_Y = CONNECT_TOL_Y;
+/** Plan tolerance (m) for a run end to land on a fitting's arm end. Wider than
+ * the run-to-run tolerance because the fitting's centre is not exactly on the
+ * corner the runs meet at; still far below a run that stops short. */
+export const FITTING_PORT_TOL_PLAN = 0.12;
 
 /** A stored edge expressed as the connector pair it joins. */
 export interface StoredConnectionQuad {
@@ -94,7 +100,12 @@ export type UnadoptedReason =
   | "incompatible-ports"
   /** No port pair coincides at the contact: a run end on another run's
    * body, or two runs crossing. No junction fitting, no edge. */
-  | "no-port-pair";
+  | "no-port-pair"
+  /** A run meets a fitting geometrically, but its end does not land on one
+   * of the fitting's arms: the run stops short of the joint, or runs past
+   * it. The most common real mistake - a run a few centimetres short of an
+   * elbow - reads this way instead of silently counting as connected. */
+  | "port-not-coincident";
 
 export interface UnadoptedContact {
   elementAId: string;
@@ -177,6 +188,66 @@ export function deriveRunConnectors(e: MepLike): MepConnector[] | null {
   ];
 }
 
+/**
+ * The stored ports of a junction fitting, derived from the same geometry the
+ * app draws and trims it with.
+ *
+ * Before this, a fitting had no ports at all: `deriveRunConnectors` returns
+ * null for anything that is not a linear run, and adoption skipped every pair
+ * that was not run-to-run, so a system drawn with elbows had no stored edge
+ * anywhere and the diagnostics truthfully reported every run as disconnected.
+ * The app already trims a joined run back by `fittingArmLength`, so the arm end
+ * and the run end are the same point in a real joint - which is why the port
+ * sits there and not at some invented offset. tests/mep-fitting-connectors
+ * pins that relation so a change to the trim fails a test instead of silently
+ * taking the network apart.
+ *
+ * Arm angles come from `fittingPortAngles` (elbow: the two run-facing
+ * directions; tee: two mains and the branch; cap: one; transition/union: the
+ * two in line), so a fitting is a node with one port per arm, exactly as a run
+ * is a node with two.
+ */
+export function deriveFittingConnectors(e: MepLike): MepConnector[] | null {
+  if (!e || e.type !== "fitting") return null;
+  const p = e.params;
+  const pt = p?.point;
+  if (!pt || !Number.isFinite(pt[0]) || !Number.isFinite(pt[1])) return null;
+  const isRound = p.parentType === "pipe" || p.parentType === "conduit";
+  const w = Math.max(0.001, Number(p.thickness) || 0.1);
+  const h = Math.max(0.001, Number(p.height) || w);
+  const arm = fittingArmLength(w, h, Number(p.bendRadius), isRound);
+  if (!(arm > 0)) return null;
+  const domain = domainFor(String(p.parentType ?? "duct"));
+  const shape = isRound ? "round" : "rectangular";
+  const size: number | [number, number] = isRound ? w : [w, h];
+  const classification = String(
+    e.properties?.systemClassification ??
+    e.properties?.systemType ??
+    domain + "-default",
+  );
+  const y = Number(p.elevation) || 0;
+  return fittingPortAngles(p).map((ang, i) => {
+    const dir: [number, number, number] = [Math.cos(ang), 0, Math.sin(ang)];
+    return {
+      ownerElementId: e.id,
+      def: {
+        name: "arm" + i,
+        origin: [0, 0, 0],
+        direction: dir,
+        domain: domain as MepConnector["def"]["domain"],
+        shape: shape as MepConnector["def"]["shape"],
+        size,
+        flowDirection: "inout",
+        systemClassification: classification,
+      },
+      worldOrigin: [pt[0] + dir[0] * arm, y, pt[1] + dir[2] * arm],
+      worldDirection: dir,
+      engaged: false,
+      connectedTo: null,
+    };
+  });
+}
+
 /** Unordered element-pair key, for "already edged" checks. */
 function pairKey(a: string, b: string): string {
   return a < b ? a + "|" + b : b + "|" + a;
@@ -197,7 +268,11 @@ interface PortPairScan {
   compatibility: ReturnType<typeof evaluateConnectorCompatibility> | null;
 }
 
-function scanPortPairs(aPorts: MepConnector[], bPorts: MepConnector[]): PortPairScan {
+function scanPortPairs(
+  aPorts: MepConnector[],
+  bPorts: MepConnector[],
+  tolPlan: number = PORT_TOL_PLAN,
+): PortPairScan {
   // P0-05: direction opposition is checked per candidate pair, not just
   // on the closest pair. Two ports can coincide geometrically while
   // pointing the same way (e.g. two runs drawn in the same direction
@@ -215,7 +290,7 @@ function scanPortPairs(aPorts: MepConnector[], bPorts: MepConnector[]): PortPair
   for (const a of aPorts) {
     for (const b of bPorts) {
       const d = portDistance3(a, b);
-      if (d.plan > PORT_TOL_PLAN || d.vertical > PORT_TOL_Y) continue;
+      if (d.plan > tolPlan || d.vertical > PORT_TOL_Y) continue;
       // Explicit direction check (same check evaluateConnectorCompatibility
       // applies): opposing directions are required for a face-to-face mate.
       const directionsOppose = areConnectorDirectionsOpposing(a, b);
@@ -246,7 +321,8 @@ function scanPortPairs(aPorts: MepConnector[], bPorts: MepConnector[]): PortPair
 type PairClass =
   | { kind: "adoptable"; quad: StoredConnectionQuad }
   | { kind: "incompatible-ports"; detail: string }
-  | { kind: "no-port-pair"; detail: string };
+  | { kind: "no-port-pair"; detail: string }
+  | { kind: "port-not-coincident"; detail: string };
 
 /**
  * Classify every geometry-touching linear↔linear pair that has no stored
@@ -261,7 +337,7 @@ function classifyPairs(
   const mep = elements.filter(isMepElement);
   const portsById = new Map<string, MepConnector[]>();
   for (const e of mep) {
-    const ports = deriveRunConnectors(e);
+    const ports = deriveRunConnectors(e) ?? deriveFittingConnectors(e);
     if (ports) portsById.set(e.id, ports);
   }
   const edged = new Set<string>();
@@ -272,7 +348,58 @@ function classifyPairs(
   }
   const out: Array<{ a: MepLike; b: MepLike; result: PairClass }> = [];
   for (const [a, b] of connectedPairs(mep)) {
-    if (!LINEAR_MEP.has(a.type) || !LINEAR_MEP.has(b.type)) continue;
+    const aLinear = LINEAR_MEP.has(a.type);
+    const bLinear = LINEAR_MEP.has(b.type);
+    if (aLinear !== bLinear && (a.type === "fitting" || b.type === "fitting")) {
+      // A run meeting a fitting: the run is a node with two ports, the
+      // fitting a node with one port per arm. An edge is stored only when a
+      // run end lands on an arm end and the ports are compatible; a run that
+      // stops short of the arm is reported, never joined.
+      if (edged.has(pairKey(a.id, b.id))) continue;
+      const runEl = aLinear ? a : b;
+      const fitEl = aLinear ? b : a;
+      // A fitting's arm end and the run end it trims against are the same
+      // joint, but the fitting's centre sits slightly off the corner the runs
+      // meet at, so the residual between port and run end is larger than two
+      // run ports mating face to face. Measured on a 600x400 elbow: 0.047 m.
+      // FITTING_PORT_TOL keeps that inside the joint while staying far below
+      // the 0.5 m a run genuinely short of the fitting is out by.
+      const scan = scanPortPairs(portsById.get(runEl.id) ?? [], portsById.get(fitEl.id) ?? [], FITTING_PORT_TOL_PLAN);
+      if (!scan.best) {
+        out.push({
+          a, b,
+          result: {
+            kind: "port-not-coincident",
+            detail: `Run '${runEl.id}' meets fitting '${fitEl.id}' geometrically, but its end does not land on one of the fitting's arms — the run stops short of the joint or runs past it. No stored edge was created.`,
+          },
+        });
+        continue;
+      }
+      if (!scan.compatibility?.compatible) {
+        out.push({
+          a, b,
+          result: {
+            kind: "incompatible-ports",
+            detail: `Run '${runEl.id}':${scan.best.a.def.name} and fitting '${fitEl.id}':${scan.best.b.def.name} coincide but are incompatible: ${(scan.compatibility?.reasons ?? []).join("; ")} — no stored edge was created.`,
+          },
+        });
+        continue;
+      }
+      out.push({
+        a, b,
+        result: {
+          kind: "adoptable",
+          quad: {
+            sourceElementId: runEl.id,
+            sourceConnector: scan.best.a.def.name,
+            targetElementId: fitEl.id,
+            targetConnector: scan.best.b.def.name,
+          },
+        },
+      });
+      continue;
+    }
+    if (!aLinear || !bLinear) continue;
     if (edged.has(pairKey(a.id, b.id))) continue;
     const aPorts = portsById.get(a.id) ?? [];
     const bPorts = portsById.get(b.id) ?? [];
