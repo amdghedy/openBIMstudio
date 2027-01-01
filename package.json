@@ -780,7 +780,7 @@
     "@react-three/fiber": "^8.18.0",
     "@reduxjs/toolkit": "^2.15.0",
     "@tesseract.js-data/eng": "1.0.0",
-    "@thatopen/components": "^3.4.9",
+    "@thatopen/components": "^3.6.1",
     "@thatopen/components-front": "^3.6.1",
     "@thatopen/fragments": "^3.6.1",
     "@thatopen/ui": "^3.4.33",
