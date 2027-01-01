@@ -382,9 +382,14 @@ export function previewMepConnection(
   // anything consuming connection.route - BOM, clash report, IFC export -
   // would draw that spur at every joint. A coincident pair is one segment from
   // port to port with no intermediate fitting.
+  // A face-to-face pair is one segment port to port - no routed path, and so no
+  // elbows or unions along it. The fittings are still derived from that segment,
+  // because a joint between two DIFFERENT sizes or shapes genuinely needs its
+  // reducer or transition: the collapse removes the spur, it does not remove the
+  // fitting the joint is for.
   const direct = distance <= 0.001 || portsFaceInLine(start, end, distance);
   const route = direct ? [start.worldOrigin, end.worldOrigin] : findMepConnectionPath(start, end);
-  const fittings = compat.compatible && !direct ? calculateRequiredFittings(route, start, end) : [];
+  const fittings = compat.compatible ? calculateRequiredFittings(route, start, end) : [];
   return { valid: reasons.length === 0, reasons, route, fittings, distance };
 }
 
