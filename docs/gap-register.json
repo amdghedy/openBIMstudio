@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2027-01-01T20:09:50.628Z",
-    "base": "254a83ea",
+    "at": "2027-01-01T20:44:12.162Z",
+    "base": "dff1ec1c",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -1417,7 +1417,8 @@
       "limitations": [
         "Auto-reopen matches intent because there is no 'close project' action — a session always ends with its last project; if you delete that project the pointer is cleared and the welcome screen shows",
         "Auto-reopen is decision-matrix unit-tested; the live boot → reopen → overlay-hides path has not been driven in a browser yet",
-        "Ribbon pill used to render a green 'SAVED' next to 'No project' while unprojected modeling lived only in memory and died on reload — fixed: unprojected content now reads 'NO PROJECT — UNSAVED' (verified live)"
+        "Ribbon pill used to render a green 'SAVED' next to 'No project' while unprojected modeling lived only in memory and died on reload — fixed: unprojected content now reads 'NO PROJECT — UNSAVED' (verified live)",
+        "Save-in-flight, served 1 Jan 2027 on production 248f96b2 (probe .saveinflight2.mjs): NO PROJECT — UNSAVED → SAVED after Save as project; drawing one more wall flips the pill SAVED → UNSAVED; Ctrl+S shows SAVING… for the whole sampled 1.8 s window. A reload taken inside that window comes back with the work that was on disk at the last completed save and not the edit in flight (2 elements before the reload, 1 after). The session mirror is cleared as soon as a project is current (setupSessionElementsMirror in src/modules/projects/session-elements.ts), so only a completed save is safe; re-mirroring a live project needs a project id on the mirror and a newer-wins rule at boot so it cannot hydrate over a reopened document"
       ],
       "affirmed_in": null,
       "stage": "B",
