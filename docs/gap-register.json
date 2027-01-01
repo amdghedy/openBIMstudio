@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2027-01-01T03:25:59.761Z",
-    "base": "a183712a",
+    "at": "2027-01-01T03:33:40.514Z",
+    "base": "71b459fc",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -2551,19 +2551,24 @@
         "src/modules/lod-performance"
       ],
       "evidence": [
-        "Stage A audit 2026-12-26: ~70 s load for the 16 MB DWG in the served app; Performance budgets job green on #1074"
+        "Stage A audit 2026-12-26: ~70 s load for a 16 MB DWG in the served app (file no longer present, not re-measured)",
+        "docs/PERFORMANCE_REPORT.md, 2027-01-01: the numbers below, with the build, file and machine named there",
+        "Deployed bundle index-Da9kkDbJ, his 4.8 MB DWG, 96,936 entities, headless Chromium with software GL: open 10,670 ms warm / 11,669 ms cold; entities readable 9,776 ms; render settled +446 ms; 0.110 ms per entity; QSAVE 3,834 ms for 27,502,689 bytes; zoom step 542/570/961 ms; pan drag 1,747/2,136/2,397 ms; Ctrl+A 551/630/621 ms with no selection count reported",
+        "Fixed overhead from the same probe on a 7,758-byte one-entity drawing: 2,177 ms to entities readable, 2,902 ms total, QSAVE 2,589 ms - so about 2.2 s is engine start-up and the marginal cost of 96,935 more entities is about 7.6 s (0.078 ms per entity)"
       ],
       "limitations": [
-        "One measurement, one machine, one build."
+        "One drawing, one machine, one build: software GL in a container, so every number is a floor rather than a representative desktop figure.",
+        "Selection at scale is unmeasured; the Ctrl+A time recorded is the keystroke round trip because no selection count appeared.",
+        "The interaction numbers are not wired into a gate; only the existing CI performance budget job gates anything."
       ],
       "id": "performance-large-drawings",
       "area": "Platform",
       "maturity": "limited",
       "capability": "A representative large drawing opens and stays interactive.",
-      "exists": "A performance-budget gate runs in CI on every pull request; the user's 16 MB DWG opens in about 70 seconds in the deployed application.",
-      "missing": "No published benchmark on the user's own drawing set, and no measured interaction budget at that size.",
+      "exists": "A performance-budget gate runs in CI on every pull request. Measured 2027-01-01 on the deployed bundle index-Da9kkDbJ with the user's 4.8 MB / 96,936-entity sheet drawing: open 10.7-11.7 s end to end (9.8 s of it from handing the file over to a readable entity count, 446 ms to a settled render), 0.110-0.120 ms per entity, QSAVE to DXF 3.7-3.8 s for 27.5 MB, a wheel zoom step 0.54-0.96 s, a middle-button pan drag 1.7-2.4 s. Fixed overhead measured separately: 2.2 s on a one-entity file.",
+      "missing": "No interaction regression gate: the numbers are recorded in docs/PERFORMANCE_REPORT.md but nothing fails when they get worse. Selection cost at that size is unmeasured - Ctrl+A produced no selection count in this build, so the 0.55-0.63 s recorded is the keystroke round trip, not a 96,936-object selection. The earlier 16 MB / about 70 s reading cannot be re-measured here: that file is no longer in the environment.",
       "risk": "Medium. A drawing that takes over a minute to open will not be used on a deadline.",
-      "required_change": "Measure open, pan, zoom and selection on the user's drawing, record the numbers in docs/PERFORMANCE_REPORT.md, and gate regressions.",
+      "required_change": "Wire the recorded interaction numbers (zoom step, pan drag, select-all at about 97k entities) into the CI performance gate so a regression fails a pull request, and fix or explain the empty selection count on Ctrl+A.",
       "depends_on": [],
       "acceptance_test": "A recorded measurement run with the file, build and timings."
     },
