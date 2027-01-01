@@ -122,6 +122,39 @@ try {
     ok(Math.abs(r.pascalsPerMetre * length - 7.851) / 7.851 < 0.01, `total ${r.pascalsPerMetre * length} vs published 7.851`);
   });
 
+  t("reproduces ASHRAE Duct Systems Design Guide Example 1-4", () => {
+    // ASHRAE, Duct Systems Design Guide (2020), Chapter 1, Example 1-4:
+    // "Determine the friction loss of 20 ft of 22 in. diameter spiral round duct
+    // with 10 ft joints at an airflow rate of 5000 cfm for Denver, Colorado, with
+    // an elevation of 5400 ft above sea level." The guide states its own inputs -
+    // rho 0.061 lbm/ft3, mu 0.000734 lbm/(ft min), eps 0.0003 ft - and its own
+    // answers: V 1894 fpm, Re 2.89e5, f 0.0160, velocity pressure 0.18 in. of
+    // water, and 0.03 in. of water over the 20 ft.
+    //
+    // SI conversions of exactly those inputs (1 in. = 0.0254 m, 1 ft = 0.3048 m,
+    // 1 lbm/ft3 = 16.01846 kg/m3, 1 lbm/(ft min) = 0.0248028 Pa s):
+    const diameter = 22 * 0.0254;          // 0.5588 m
+    const velocity = 1894 * 0.00508;       // 9.6215 m/s
+    const density = 0.061 * 16.01846;      // 0.97713 kg/m3
+    const viscosity = 0.000734 * 0.0248028; // 1.8205e-5 Pa s
+    const roughness = 0.0003 * 0.3048;     // 9.144e-5 m
+    const length = 20 * 0.3048;            // 6.096 m
+    const inWg = 249.089;                  // Pa per inch of water at 4 C
+    // A round duct's hydraulic diameter is its diameter; the model's rectangular
+    // section is given the same 0.5588 m both ways, which has the same D_h.
+    const r = F.frictionLoss({ kind: "duct", width: diameter, height: diameter, velocity, density, viscosity, roughness });
+    near(r.hydraulicDiameter, 0.5588, 1e-4, "D_h");
+    ok(Math.abs(r.reynolds - 2.89e5) / 2.89e5 < 0.01, `Re ${Math.round(r.reynolds)} vs published 2.89e5`);
+    ok(Math.abs(r.frictionFactor - 0.0160) / 0.0160 < 0.02, `f ${r.frictionFactor.toFixed(5)} vs published 0.0160`);
+    const pv = density * velocity * velocity / 2;
+    ok(Math.abs(pv / inWg - 0.18) < 0.005, `velocity pressure ${(pv / inWg).toFixed(3)} in. wg vs published 0.18`);
+    const totalInWg = (r.pascalsPerMetre * length) / inWg;
+    ok(Math.abs(totalInWg - 0.03) < 0.005, `total ${totalInWg.toFixed(4)} in. wg vs published 0.03`);
+    // The same drop as the guide's own Darcy line: 12 f L / D_h * pv, in in. wg.
+    const guideLine = (12 * 0.0160 * 20 / 22) * 0.18;
+    ok(Math.abs(totalInWg - guideLine) / guideLine < 0.05, `module ${totalInWg.toFixed(4)} vs the guide's line ${guideLine.toFixed(4)} in. wg`);
+  });
+
   t("reproduces the published Utilities Bunker steel-pipe worked example", () => {
     // utilitiesbunker.com/tools/pipe-pressure-drop-calculator, "Worked Example":
     // water through 100 m of 50 mm steel pipe at 5 L/s, 20 C (998.2 kg/m3,
