@@ -29,7 +29,7 @@ Legend for status:
 | S-4 | WASM staleness guard | Medium | Mitigated |
 | S-5 | Framing and document headers on the live host (meta CSP cannot set `frame-ancestors`) | Medium | **Open** |
 | S-6 | Dependency advisories | Low to medium | Mitigated (closed 1 Jan) |
-| S-7 | `innerHTML` rendering surface | Medium | **Partly mitigated** |
+| S-7 | `innerHTML` rendering surface | Medium | **Partly mitigated** (ratchet gate) |
 | S-8 | Credentials in the repository; cloud-AI redaction | High if present | Mitigated |
 | S-9 | Server API input validation, CORS, cache headers | High if absent | Mitigated |
 | S-10 | Client storage of project data | Low | Accepted |
@@ -160,26 +160,35 @@ one place, `src/services/rfaImport.ts`, which calls it with absolute URLs and
 no baseURL; `fast-xml-parser` is transitive through the `@thatopen` packages
 and imported nowhere in our own code; `minimatch` is build and test tooling.
 
-## S-7 `innerHTML` rendering surface - Partly mitigated
+## S-7 `innerHTML` rendering surface - Partly mitigated, with a ratchet gate
 
-The UI builds its DOM by assigning template strings to `innerHTML`: 193
-assignments of the form `innerHTML = \`...\`` across `src/`, inside 632
-`innerHTML` uses in total. Model-supplied and file-supplied strings do reach
-those templates - element names, layer names, property values, imported text -
-so the correctness of each site depends on escaping at that site.
+The UI builds its DOM from template strings: **326** assignments of the form
+`innerHTML = \`...\`` across `src/`, and inside them **383** `${...}`
+interpolations that are not wrapped in `escapeHtml()` or `esc()` (measured by
+`scripts/innerhtml-escape-scan.mjs`; an earlier draft of this document said
+193, which was a `grep` that missed the assignments written with different
+spacing). Model-supplied and file-supplied strings do reach those templates -
+element names, layer names, property values, imported text - so the safety of
+each site depends on escaping at that site. A shared escaper exists
+(`escapeHtml` in `src/core/html-escape.ts`) and is called 271 times across
+`src/`.
 
-A shared escaper exists (`escapeHtml` in `src/core/html-escape.ts`) and is
-called 271 times across `src/`.
+**The gate.** `tests/innerhtml-escape-gate.test.cjs` scans the tree on every
+run and fails when a file gains an unescaped interpolation, when a new file
+appears with one, or when the tree total rises above
+`tests/innerhtml-escape-baseline.json`. Lowering a file's number is allowed
+and expected as sites are fixed; the baseline is edited down in the same
+commit. Mutation-checked: adding one probe file with a raw `${name}` inside an
+`innerHTML` template fails the suite, and removing it passes.
 
-What this pass did not do, and does not claim: an exhaustive per-site review of
-193 template assignments. Sampling shows both escaped and literal-only sites;
-the ones inspected that interpolate user text call `escapeHtml`. That is a
-pattern, not a proof.
+**What the gate is not.** It counts, it does not judge. An interpolation
+holding `renderList()` or `tabBtn(...)` may already return escaped markup and
+is counted like any other, so the 383 is an upper bound on the work, not a
+list of 383 defects. The 383 sites have not been triaged one by one.
 
-What closes it: a lint rule or a test that fails on an `innerHTML` template
-assignment whose interpolations are not wrapped in `escapeHtml`/`textContent`,
-then the sites it flags triaged one by one. That is the right next piece of
-work on this surface and it is not done.
+What closes it further: triage the baseline file by file, lowering the number
+as each site is either fixed or shown to be escaped upstream, until the file
+is empty. That is incremental work with a gate holding the line meanwhile.
 
 ## S-8 Credentials and cloud-AI redaction - Mitigated
 
@@ -242,7 +251,8 @@ Inspected on 1 January 2027 against `main` @ `6592c8d2`:
   each of those packages across `src/`, `server/` and `scripts/` to establish
   reachability, then compared the count with Dependabot's for the branch;
 - counted the `innerHTML` and `escapeHtml` call sites with `grep -rn` and
-  sampled them.
+  sampled them, then wrote `scripts/innerhtml-escape-scan.mjs` to measure the
+  template assignments and their unescaped interpolations exactly.
 
 ## Not covered
 
