@@ -74,6 +74,10 @@ class WallHandlesManager {
   private resizeObserver: ResizeObserver | null = null;
   /** The MEP stretch planner, loaded lazily so authoring's import graph is not
    *  pulled into this overlay's at module evaluation time. */
+  /** Where the pointer went down. The router reports a drag only after the
+   *  pointer has moved past its threshold, and by then it can be outside the
+   *  handle it started on — so the hit test uses the press point. */
+  private pressPoint: { clientX: number; clientY: number } | null = null;
   private applyStretch: ((runId: string, next: { start?: [number, number]; end?: [number, number]; elevation?: number; endElevation?: number }) => string[]) | null = null;
 
   init(): void {
@@ -86,6 +90,9 @@ class WallHandlesManager {
     try {
       ctx.world.camera.controls.addEventListener("update", () => this.schedule());
     } catch { /* */ }
+    ctx.rightHost.addEventListener("pointerdown", (e) => {
+      this.pressPoint = { clientX: e.clientX, clientY: e.clientY };
+    }, true);
     ctx.rightHost.addEventListener("pointermove", () => {
       if (!this.drag) this.schedule();
     });
@@ -411,20 +418,14 @@ class WallHandlesManager {
   }
 
   private handle = (g: Gesture): boolean => {
-    try {
-      const dbg = (globalThis as any).__whDebug || ((globalThis as any).__whDebug = []);
-      if (dbg.length < 40) dbg.push({ kind: g.kind, x: Math.round((g as any).event?.clientX ?? -1), y: Math.round((g as any).event?.clientY ?? -1),
-        hit: g.kind === "drag-start" ? this.hitTest(g.event) : null,
-        hp: this.handlePos.end ? { x: Math.round(this.handlePos.end.x), y: Math.round(this.handlePos.end.y) } : null,
-        dragging: !!this.drag, which: this.drag?.which ?? null });
-    } catch { /* */ }
     if (this.drag) {
       if (g.kind === "drag-move") { this.updateDrag(g.event); return true; }
-      if (g.kind === "drag-end") { this.commitDrag(); return true; }
+      if (g.kind === "drag-end") { this.pressPoint = null; this.commitDrag(); return true; }
       if (g.kind === "click") { return true; }
     }
     if (g.kind === "drag-start" && g.button === 0) {
-      const hit = this.hitTest(g.event);
+      const hit = this.hitTest(this.pressPoint ?? g.event);
+      this.pressPoint = null;
       if (hit === "start" || hit === "end") return this.startDrag(hit, g.event);
       if (hit === "move" || hit === "height" || hit === "elevation") return this.startDrag(hit, g.event);
       if (hit === "flip") {
@@ -652,7 +653,6 @@ class WallHandlesManager {
     // run's original gradient (so a 2% fall stays 2%) and moves the fittings
     // and neighbouring runs attached to that end. Planning from the pre-drag
     // baseline each frame keeps it idempotent instead of compounding.
-    try { ((globalThis as any).__whDebug ||= []).push({ kind: "updateDrag", which: this.drag.which, world: this.drag.currentWorld, hasStretch: !!(this.applyStretch ?? auth?.applyMepStretchPlan) }); } catch { /* */ }
     const stretch = this.applyStretch ?? auth?.applyMepStretchPlan;
     if ((this.drag.which === "start" || this.drag.which === "end") && stretch) {
       const b = this.drag.baseline;
