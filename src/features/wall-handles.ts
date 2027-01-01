@@ -632,6 +632,27 @@ class WallHandlesManager {
       return;
     }
 
+    // An MEP run's endpoint is dragged through the stretch planner, never by
+    // writing params.end here: the planner re-derives the moved end from the
+    // run's original gradient (so a 2% fall stays 2%) and moves the fittings
+    // and neighbouring runs attached to that end. Planning from the pre-drag
+    // baseline each frame keeps it idempotent instead of compounding.
+    if ((this.drag.which === "start" || this.drag.which === "end") && auth?.applyMepStretchPlan) {
+      const b = this.drag.baseline;
+      if (b.start) p.start = [b.start[0], b.start[1]];
+      if (b.end) p.end = [b.end[0], b.end[1]];
+      p.elevation = b.elevation;
+      if (b.endElevation != null) p.endElevation = b.endElevation;
+      const next = this.drag.which === "start"
+        ? { start: [this.drag.currentWorld.x, this.drag.currentWorld.z] }
+        : { end: [this.drag.currentWorld.x, this.drag.currentWorld.z] };
+      const touched: string[] = auth.applyMepStretchPlan(el.id, next) ?? [];
+      if (touched.length) {
+        auth?.rebuildAuthored?.();
+        this.schedule();
+        return;
+      }
+    }
     if (this.drag.which === "start") {
       p.start = [this.drag.currentWorld.x, this.drag.currentWorld.z];
     } else {
