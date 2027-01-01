@@ -160,21 +160,34 @@ function layerTable(layers: DxfLayer[]): { text: string; handles: Map<string, st
     s += pair(6, layer.lineType || "Continuous");
     if (layer.lineweight != null) s += pair(370, lineweightToDxf(layer.lineweight));
     if (layer.rgb != null) s += pair(420, layer.rgb & 0xffffff);
-    if (layer.transparency) s += pair(440, layer.transparency << 24);
+    if (layer.transparency) s += pair(440, transparencyToDxf(layer.transparency));
     if (layer.plot === false) s += pair(290, 0);
   }
   s += pair(0, "ENDTAB");
   return { text: s, handles };
 }
 
-function linetypeTable(defs: Record<string, number[]>): string {
+/**
+ * DXF group 440 for a transparency percent (0-90): 0x02000000 | alpha, alpha 255 = opaque.
+ *
+ * The writer used to put the percent in the high byte (`pct << 24`), which is not the
+ * DXF encoding: our own reader understood it, so nothing looked wrong until an
+ * independent reader opened the file - ezdxf's audit repaired five of these values
+ * on a real sheet. Legacy files written that way are still read (see dxfTransparency).
+ */
+export function transparencyToDxf(pct: number): number {
+  const p = Math.max(0, Math.min(100, Math.round(pct)));
+  return 0x02000000 | Math.round(((100 - p) * 255) / 100);
+}
+
+function linetypeTable(defs: Record<string, number[]>, undefinedNames: string[] = []): string {
   const names = Object.keys(defs).filter((n) => defs[n].length >= 2 && n !== "CONTINUOUS");
   let s = "";
   s += pair(0, "TABLE");
   s += pair(2, "LTYPE");
   s += pair(5, "1");
   s += pair(100, "AcDbSymbolTable");
-  s += pair(70, names.length + 1);
+  s += pair(70, names.length + undefinedNames.length + 1);
   s += pair(0, "LTYPE");
   s += pair(5, nextHandle());
   s += pair(100, "AcDbSymbolTableRecord");
@@ -198,6 +211,24 @@ function linetypeTable(defs: Record<string, number[]>): string {
     s += pair(73, pat.length);
     s += pair(40, pat.reduce((a, v) => a + Math.abs(v), 0));
     for (const v of pat) { s += pair(49, v); s += pair(74, 0); }
+  }
+  // A linetype the drawing names but whose pattern never reached us - the DWG engine
+  // reports bare names like SOLID_LINE, and a sheet can name a complex linetype whose
+  // definition lives in a .lin file we never had. The reference still needs a record:
+  // a reader that finds none strips it (ezdxf's audit reported 246 on a real sheet).
+  // Written as a defined solid linetype, so the name survives and the file stays valid;
+  // the pattern itself was never ours to invent.
+  for (const name of undefinedNames) {
+    s += pair(0, "LTYPE");
+    s += pair(5, nextHandle());
+    s += pair(100, "AcDbSymbolTableRecord");
+    s += pair(100, "AcDbLinetypeTableRecord");
+    s += pair(2, name);
+    s += pair(70, 0);
+    s += pair(3, "Solid line (pattern not supplied by the source drawing)");
+    s += pair(72, 65);
+    s += pair(73, 0);
+    s += pair(40, 0);
   }
   s += pair(0, "ENDTAB");
   return s;
@@ -343,7 +374,7 @@ function common(e: DxfEntity): string {
   if (e.lineweight != null) s += pair(370, lineweightToDxf(e.lineweight));
   if (e.rgb != null) s += pair(420, e.rgb & 0xffffff);
   if (e.ltScale != null && Math.abs(e.ltScale - 1) > 1e-9) s += pair(48, e.ltScale);
-  if (e.transparency) s += pair(440, e.transparency << 24);
+  if (e.transparency) s += pair(440, transparencyToDxf(e.transparency));
   // 2D-8: elevation (38) and thickness (39) are AcDbEntity groups, so
   // they ride in the common prologue for every entity type that carries
   // them; only non-zero values are written.
@@ -1318,8 +1349,11 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
   const firstLayoutViewportHandles: string[] = [];
   // Linetype definitions: those in the file plus any library linetype the drawing uses.
   const lt = { linetypes: { ...(doc.linetypes ?? {}) }, units: doc.units };
-  ensureLinetypes(lt, linetypesInUse({ layers, entities: allEntities }));
+  const usedLinetypes = linetypesInUse({ layers, entities: allEntities });
+  ensureLinetypes(lt, usedLinetypes);
   const defs = lt.linetypes;
+  const definedUpper = new Set(Object.keys(defs).map((n) => n.toUpperCase()).concat(["CONTINUOUS", "BYLAYER", "BYBLOCK"]));
+  const undefinedLinetypes = usedLinetypes.filter((n) => !definedUpper.has(n.toUpperCase()));
   const styles = styleTable(allEntities, doc.textStyles);
 
   let s = "";
@@ -1388,7 +1422,7 @@ export function writeDxf(doc: DxfDocument, opts: WriteDxfOptions = {}): string {
   // TABLES
   s += pair(0, "SECTION");
   s += pair(2, "TABLES");
-  s += linetypeTable(defs);
+  s += linetypeTable(defs, undefinedLinetypes);
   const layerTableOut = layerTable(layers);
   s += layerTableOut.text;
   s += styles.table;
