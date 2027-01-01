@@ -141,7 +141,7 @@ import {
 } from "../modules/snapping/smart-perp-snap";
 import { snapFeedback } from "./snap-feedback";
 import { computeTracking, type TrackAnchor, type TrackHit } from "../modules/snapping/reference-tracking";
-import { deriveRunConnectors, syncStoredConnections } from "../modules/mep/stored-connectors";
+import { deriveRunConnectors, deriveFittingConnectors, syncStoredConnections } from "../modules/mep/stored-connectors";
 import { deriveFamilyInstanceConnectors } from "../modules/mep/family-connectors";
 import { lengthKeepRight, thicknessKeepFace, openingWidthKeepRight, heightKeepBase } from "../modules/native-bim/dimension-edit";
 import { registerTempDimProvider, type TempDimSpec, setupEditableTempDims } from "./temp-dimensions-edit";
@@ -3615,6 +3615,16 @@ function syncMepLifecycleFromAuthoredElements(): void {
     if (!connectors) continue;
     try { lifecycle.onElementChanged(el.id, connectors); }
     catch (e) { console.warn("[mep] authored geometry reconciliation failed", el.id, e); }
+  }
+  // Junction fittings are nodes with ports too, so the lifecycle holds them
+  // like runs: without this the diagnostics could not see an elbow's arms and
+  // a chain through one would read as disconnected no matter what adoption did.
+  for (const el of elements) {
+    if (el.type !== "fitting") continue;
+    const connectors = deriveFittingConnectors(el as unknown as MepLike, mepElements as unknown as MepLike[]);
+    if (!connectors) continue;
+    try { lifecycle.onElementChanged(el.id, connectors); }
+    catch (e) { console.warn("[mep] fitting connector reconciliation failed", el.id, e); }
   }
   for (const item of familyConnectorInstances) {
     const { element: el, definitions } = item;

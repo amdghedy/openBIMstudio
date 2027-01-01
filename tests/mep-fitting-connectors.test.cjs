@@ -117,6 +117,29 @@ t("the trim relation is pinned: the port sits at the arm length", () => {
   near(dist, arm, "port distance from the fitting centre");
 });
 
+t("an elbow the app inserted itself takes its arms from the runs that meet it", () => {
+  // The app stores only the corner point for an inserted elbow - no angleIn,
+  // no angleOut - so defaulting to 0 and PI/2 put the ports on an axis that
+  // had nothing to do with the drawn plan (measured on the served build: the
+  // plan is rotated, the runs meet at -45 and +45 degrees, and every joint
+  // came back port-not-coincident). The arms now point at the runs.
+  const centre = [10, 10];
+  const dirs = [-Math.PI / 4, Math.PI / 4];
+  const ARM = 0.96;
+  const e = { id: "E", type: "fitting", params: { point: centre, elevation: 3, height: 0.4, thickness: 0.6, parentType: "duct" } };
+  // Runs collinear with their arms: the run axis and the arm axis agree, which
+  // is the geometry the app produces when it trims a joined run.
+  const a = { id: "A", type: "duct", params: { start: [centre[0] + Math.cos(dirs[0]) * (ARM + 6), centre[1] + Math.sin(dirs[0]) * (ARM + 6)], end: [centre[0] + Math.cos(dirs[0]) * ARM, centre[1] + Math.sin(dirs[0]) * ARM], elevation: 3, height: 0.4, thickness: 0.6 } };
+  const b = { id: "B", type: "duct", params: { start: [centre[0] + Math.cos(dirs[1]) * ARM, centre[1] + Math.sin(dirs[1]) * ARM], end: [centre[0] + Math.cos(dirs[1]) * (ARM + 6), centre[1] + Math.sin(dirs[1]) * (ARM + 6)], elevation: 3, height: 0.4, thickness: 0.6 } };
+  const ports = sc.deriveFittingConnectors(e, [a, b]);
+  assert.strictEqual(ports.length, 2, "two arms, one per run");
+  const angles = ports.map((p) => Math.atan2(p.worldOrigin[2] - centre[1], p.worldOrigin[0] - centre[0])).sort((x, y) => x - y);
+  near(angles[0], dirs[0], "first arm points at run A", 1e-6);
+  near(angles[1], dirs[1], "second arm points at run B", 1e-6);
+  const res = sc.adoptStoredConnections([a, e, b], []);
+  assert.strictEqual(res.quads.length, 2, "both runs adopt onto the arms: " + JSON.stringify(res.unadopted));
+});
+
 t("a fitting with no geometry derives nothing", () => {
   assert.strictEqual(sc.deriveFittingConnectors({ id: "X", type: "fitting", params: {} }), null);
   assert.strictEqual(sc.deriveFittingConnectors(run("A", [0, 0], [1, 0])), null, "a run is not a fitting");
