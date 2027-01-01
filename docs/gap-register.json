@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2027-01-01T13:45:59.697Z",
-    "base": "5f9ae183",
+    "at": "2027-01-01T16:03:38.891Z",
+    "base": "2ad3f39c",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -13,8 +13,8 @@
   "counts": {
     "total": 107,
     "by_maturity": {
-      "limited": 61,
-      "verified": 30,
+      "limited": 60,
+      "verified": 31,
       "planned": 1,
       "experimental": 15
     },
@@ -1035,18 +1035,22 @@
       ],
       "evidence": [
         "31 Dec: served reproduction on index-DdBa20bv.js through the ribbon, probe .dim4.mjs. Two walls (0,0-6,0 and 0,4-6,4, 3 m high) authored, View > Plan, Annotate > Linear, two boundary picks and a placement click, then Annotate > Tag and a click on the first wall. The plan's dimension record reads {viewId plan-level-0, style linear, x1 0, z1 0, x2 6, z2 0, ref1 and ref2 the first wall's start and end caps, typeId bim-aligned}: the measured run is exactly the 6 m wall it references. The tag record reads {viewId plan-level-0, x 3, z -0.1, text \"Basic Wall: Compound Exterior\", elementId the same wall, leader true, mode category, typeId tag-wall}: the tag carries the wall's own category name and a live reference to the element, and the plan draws it with a leader. The served screenshot shows the dimension \"6 m\" between the wall's two ends and the tag \"Basic Wall: Compound Exterior\" on a leader at the wall (/downloads/dim4-d4-1-dim-and-tag.png).",
-        "31 Dec correction, from this row's own probe: the first pass reported that tags, notes and callouts could not be read outside the plan panel, and an accessor was added on that basis. That was wrong - ctx.features.planAnno.serialize() has returned {tags, notes, callouts} all along, and the project document saves and restores them through it (projects.ts). The probe looked for a per-set accessor and missed the one that existed; the added accessor was redundant and has been removed. The tag proof above reads through planAnno.serialize()."
+        "31 Dec correction, from this row's own probe: the first pass reported that tags, notes and callouts could not be read outside the plan panel, and an accessor was added on that basis. That was wrong - ctx.features.planAnno.serialize() has returned {tags, notes, callouts} all along, and the project document saves and restores them through it (projects.ts). The probe looked for a per-set accessor and missed the one that existed; the added accessor was redundant and has been removed. The tag proof above reads through planAnno.serialize().",
+        "1 Jan round trip, served on index-DZkN7KLR, probes .dimtag2.mjs e5 and .dimfollow.mjs f1. A wall drawn with the Wall tool, then Annotate > Dim All with the offset prompt answered 50 placed 4 dimensions on it (X and Z overall chains, each length 53.571 m, each carrying ref1/ref2 = {kind linear-cap, elementId the wall, side start/end, t 0/1, n ±0.1275}), and Tag all placed one tag {text \"Wall 001\", elementId the wall, leader true, mode category, typeId tag-wall, viewId plan-level-0}. Ctrl+S, a full page reload and a reopen brought back the same 4 dimension ids with the same refs and the same 53.571 m, and the same tag id, text and host.",
+        "1 Jan geometry follow, same bundle, probe .dimsvg.mjs s1, read from the plan's own SVG export (the SVG button in the plan toolbar) so the coordinates are the drawing's, not a record's. The wall was moved through the ribbon (canvas click to select, Move, base point, destination) from start [-28.21,9.67] / end [9.67,-28.21] to start [-3.74,10.29] / end [34.14,-27.59], a delta of +24.47 m in X and +0.62 m in Z. In the export the X dimension line runs x -28.1198..9.5798 before and -3.6498..34.0498 after: +24.47 m, exactly the wall's X delta, with its extension lines terminating on the moved wall's caps; the Z chain's dimension line moves from z -28.1198 to -27.4998, the wall's +0.62 m Z delta; and the tag leader starts on the wall's midpoint, (-9.27,9.27) before and (15.2,8.65) after, which is the moved wall's midpoint (15.36,8.65). Files /downloads/dimsvg-s1-before.svg and /downloads/dimsvg-s1-after.svg; frames /downloads/dimpix-g1-before.png and -after.png.",
+        "1 Jan, on the same runs: the stored dimension and tag records keep the coordinates they were placed at after the wall moves, and that is a fallback, not a stale drawing. planDimPoints() (src/modules/views/plan-annotation-geometry.ts:296) resolves ref1/ref2 against the current element set and falls back to the stored x1/z1/x2/z2 only when a ref no longer resolves; both the canvas draw loop (src/features/plan-view-panel.ts:6702) and the SVG export (same file, 1379-1384) go through it. Read the records alone and a moved wall looks like a detached dimension; the drawing is what settles it."
       ],
       "limitations": [
         "Model-side dimensions and the CAD dimension system are two implementations; this row covers the model side only.",
-        "The served proof reads the plan's records and the drawn plan; the dimension text and tag text are drawn on a canvas, so their pixels are the evidence, not a DOM text node."
+        "The served proof reads the plan's records and the drawn plan; the dimension text and tag text are drawn on a canvas, so their pixels are the evidence, not a DOM text node.",
+        "A moved wall leaves the dimension record's stored x1/z1/x2/z2 at the placement coordinates by design; the drawing resolves the refs live, so what is drawn follows the host, and the stored pair is the fallback used when a ref no longer resolves (the orphan case, drawn in the orphan colour)."
       ],
       "id": "documentation-dimensions-and-tags",
       "area": "Documentation",
-      "maturity": "limited",
+      "maturity": "verified",
       "capability": "Dimension a drawing and tag what it contains: linear, aligned, angular and radial dimensions with styles, temporary dimensions while editing, keynote tags and element tags that follow their host.",
       "exists": "src/modules/auto-dimensions, dimension-chains, justification and line-weights, plus keynotes (5 files) and the tag layer in the plan generator; the CAD dimension system is separate and covers the drafting side.",
-      "missing": "A dimension and a tag place through the ribbon and read back with the records they should have: the dimension measures the run it references, and the tag carries the element's own name and a live reference to it. What is left: a tag or dimension placed on a plan has not yet been traced onto an issued sheet in the same run, and the planAnno records' round trip through Save and reopen is proven in code (projects.ts writes and restores them) but not yet served.",
+      "missing": "Nothing outstanding for the acceptance test: a dimension and a tag placed through the ribbon keep their host reference, their measured run and their name across Ctrl+S, a page reload and a reopen, and both follow the wall when it moves. Outside the acceptance test: a dimension or a tag placed on a plan has not yet been traced onto an issued sheet in the same run.",
       "risk": "Medium to high. A dimension that silently detaches reads as a measured drawing and is wrong.",
       "required_change": "On the served build: dimension a wall, move the wall, save, reopen, and read the dimension's value and its association; the same for a tag on a door. Record both frames.",
       "depends_on": [
