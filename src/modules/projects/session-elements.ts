@@ -344,7 +344,7 @@ export async function hydrateMirrorOverProject(): Promise<number> {
   const proj = getCurrentProject() as { id?: string; updatedAt?: number } | null;
   if (!proj?.id) return 0;
   const payload = readMirrorPayload();
-  if (!mirrorOverridesProject(payload, proj)) return 0;
+  if (!payload || !mirrorOverridesProject(payload, proj)) return 0;
   try {
     hydrateKind("authored", payload.elements);
     restoredThisBoot = true;
