@@ -337,8 +337,14 @@ export function previewMepConnection(
   if (distance > maxDistance) reasons.push(`distance ${distance.toFixed(2)} m exceeds the ${maxDistance} m preview limit`);
   if (start.engaged || start.connectedTo) reasons.push("start connector already engaged");
   if (end.engaged || end.connectedTo) reasons.push("target connector already engaged");
-  const route = findMepConnectionPath(start, end);
-  const fittings = compat.compatible ? calculateRequiredFittings(route, start, end) : [];
+  // Two ports that coincide are a face-to-face joint, not a route. The path
+  // finder still produces a stub out and back around a 180 degree turn, and
+  // anything consuming connection.route - BOM, clash report, IFC export -
+  // would draw that spur at every joint. A coincident pair is one segment from
+  // port to port with no intermediate fitting.
+  const coincident = distance <= 0.001;
+  const route = coincident ? [start.worldOrigin, end.worldOrigin] : findMepConnectionPath(start, end);
+  const fittings = compat.compatible && !coincident ? calculateRequiredFittings(route, start, end) : [];
   return { valid: reasons.length === 0, reasons, route, fittings, distance };
 }
 
