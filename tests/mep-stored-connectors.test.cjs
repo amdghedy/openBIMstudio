@@ -273,18 +273,19 @@ t("tree without a connection list keeps pure-geometry behaviour (legacy fallback
 
 t("tree reports the fitting contacts it has no stored edge for", () => {
   // A fitting is a node with ports now, so a run joined to one is a contact
-  // that either has a stored edge or is reported. With an empty list the tree
-  // still joins geometrically (unchanged for legacy callers) AND reports the
-  // contacts, which is the visible half of the 1 Jan 2027 finding. Making the
-  // tree read stored edges for run-to-fitting too - so the two notions cannot
-  // disagree - is the next step on this branch and will turn the cluster count
-  // below into 2 for an empty list.
-  const A = run("A", "duct", [0, 0], [4.55, 0]);
+  // that either has a stored edge or is reported. With a connection list
+  // supplied the stored model is the only source of truth - for fittings as
+  // well as runs - so an empty list reports the contacts AND leaves the chain
+  // split. That is the convergence the 1 Jan 2027 finding needed: the
+  // selection path and the diagnostics cannot disagree any more.
+  // fit() here: thickness 0.3, height 0.3, bendRadius 0.45 -> arm 1.08 m, the
+  // length the app trims a joined run by.
+  const ARM = 1.08;
+  const A = run("A", "duct", [0, 0], [5 - ARM, 0]);
   const E = fit("E", [5, 0], "elbow", 0, Math.PI / 2);
-  const B = run("B", "duct", [5, 0.45], [5, 8]);
+  const B = run("B", "duct", [5, ARM], [5, 8]);
   const tree = st.computeMepSystemTree([A, E, B], { connections: [] });
-  assert.strictEqual(tree.clusters.length, 1);
-  assert.strictEqual(tree.clusters[0].system, "supply-air");
+  assert.strictEqual(tree.clusters.length, 3, "no stored edge, no joined cluster - the two notions agree");
   assert.ok(tree.unadoptedContacts.length >= 1, "the contacts are reported, not silently joined");
   // And with the edges adopted the chain is one cluster through the fitting.
   const adopted = sc.adoptStoredConnections([A, E, B], []);

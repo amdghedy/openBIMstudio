@@ -347,9 +347,13 @@ export function computeMepSystemTree(elements: MepLike[], options: MepSystemTree
       const ib = indexOf.get(c.targetElementId);
       if (ia !== undefined && ib !== undefined) union(ia, ib);
     }
+    // Everything that has ports connects ONLY through a stored edge: runs
+    // (two ports each) and, since a fitting became a node with one port per
+    // arm, fittings too. Equipment has no port model, so it keeps joining
+    // geometrically - a terminal is attached, not mated.
+    const portBearing = (t: string) => LINEAR_MEP.has(t) || t === "fitting";
     for (const [a, b] of connectedPairs(mep)) {
-      // Linear↔linear pairs connect ONLY through a stored edge.
-      if (LINEAR_MEP.has(a.type) && LINEAR_MEP.has(b.type)) continue;
+      if (portBearing(a.type) && portBearing(b.type)) continue;
       union(indexOf.get(a.id)!, indexOf.get(b.id)!);
     }
     unadoptedContacts = findUnadoptedContacts(mep, stored);
