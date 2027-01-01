@@ -258,6 +258,28 @@ export function deriveFittingConnectors(e: MepLike, neighbours: MepLike[] = []):
   }
   const angles = dirs.length ? dirs.sort((a, b) => a - b) : fittingPortAngles(p);
   if (!angles.length) return null;
+  // How far out the port sits. For a bent fitting it is the tangent point the
+  // app trims the run to: r * tan(turn / 2). Measured on the served build - an
+  // elbow with bendRadius 0.9 whose arms turn 104.8 degrees has its runs
+  // trimmed to 1.168 m, and 0.9 * tan(52.4 deg) = 1.17. fittingArmLength (2.16
+  // for the same elbow) is the DRAWING arm, not the joint, and using it put
+  // every port 1 m past the run end. Fittings without a bend radius keep the
+  // drawing arm.
+  const bend = Number(p.bendRadius);
+  let portDistance = arm;
+  if (Number.isFinite(bend) && bend > 0 && angles.length === 2) {
+    // The two arm directions leave the fitting; the bend turns by the angle
+    // BETWEEN them measured the other way round, so the deflection is
+    // PI minus the angle between the arms. Measured on the served elbow: the
+    // arms leave at 135 and 59.8 degrees, the angle between them is 75.2, and
+    // the deflection is 104.8 - which is the number 0.9 * tan(turn/2) needs.
+    const between = Math.abs(Math.atan2(Math.sin(angles[0] - angles[1]), Math.cos(angles[0] - angles[1])));
+    const turn = Math.PI - between;
+    if (turn > 0.05 && turn < Math.PI - 0.05) {
+      const tangent = bend * Math.tan(turn / 2);
+      if (Number.isFinite(tangent) && tangent > 0) portDistance = Math.min(Math.max(tangent, 0.02), 4);
+    }
+  }
   return angles.map((ang, i) => {
     const dir: [number, number, number] = [Math.cos(ang), 0, Math.sin(ang)];
     return {
@@ -272,7 +294,7 @@ export function deriveFittingConnectors(e: MepLike, neighbours: MepLike[] = []):
         flowDirection: "inout",
         systemClassification: classification,
       },
-      worldOrigin: [pt[0] + dir[0] * arm, y, pt[1] + dir[2] * arm],
+      worldOrigin: [pt[0] + dir[0] * portDistance, y, pt[1] + dir[2] * portDistance],
       worldDirection: dir,
       engaged: false,
       connectedTo: null,
