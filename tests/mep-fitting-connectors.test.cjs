@@ -193,6 +193,39 @@ t("a coincident joint carries no route spur", () => {
   assert.strictEqual(preview.fittings.length, 0, "no union fittings at a coincident joint");
 });
 
+t("a facing joint with a 2 cm arm gap carries no route spur", () => {
+  // The served build reads a 0.02 m gap at every tee arm: a fitting's arm port
+  // sits just inside the fitting, so the two ports are neither coincident nor
+  // far apart. The path finder still left each port along its own direction for
+  // a stub and came back, giving route length 4 with two "union" fittings at a
+  // 180 degree turn - a spur every consumer of connection.route would draw.
+  // Ports that face each other in line are one joint.
+  const mk = (name, origin, dir) => ({ ownerElementId: name, def: { name: "arm", origin: [0, 0, 0], direction: dir, domain: "duct", shape: "rectangular", size: [0.3, 0.3], flowDirection: "inout", systemClassification: "duct-default" }, worldOrigin: origin, worldDirection: dir, engaged: false, connectedTo: null });
+  const a = mk("A", [2.5, 2.75, 0], [1, 0, 0]);
+  const b = mk("T", [2.48, 2.75, 0], [-1, 0, 0]);
+  const preview = conn.previewMepConnection(a, b);
+  assert.strictEqual(preview.valid, true, "a facing pair is a valid joint: " + preview.reasons.join("; "));
+  assert.strictEqual(preview.route.length, 2, "route is port to port: " + JSON.stringify(preview.route));
+  assert.strictEqual(preview.fittings.length, 0, "no union fittings at a facing joint");
+  assert.ok(Math.abs(preview.distance - 0.02) < 1e-6, "the gap really is 2 cm: " + preview.distance);
+});
+
+t("an offset facing pair keeps the routed path", () => {
+  // The control for the rule above: the same anti-parallel directions, but the
+  // ports sit 0.2 m apart across the axis. That is a real offset joint - a duct
+  // cannot be a straight line between them - so the path finder must still
+  // produce a routed path rather than a diagonal.
+  const mk = (name, origin, dir) => ({ ownerElementId: name, def: { name: "arm", origin: [0, 0, 0], direction: dir, domain: "duct", shape: "rectangular", size: [0.3, 0.3], flowDirection: "inout", systemClassification: "duct-default" }, worldOrigin: origin, worldDirection: dir, engaged: false, connectedTo: null });
+  const a = mk("A", [2.5, 2.75, 0], [1, 0, 0]);
+  const b = mk("B", [2.48, 2.75, 0.2], [-1, 0, 0]);
+  const preview = conn.previewMepConnection(a, b);
+  assert.ok(preview.route.length > 2, "an offset pair is routed, not a diagonal: " + JSON.stringify(preview.route));
+  const straight = Math.hypot(0.02, 0.2);
+  let len = 0;
+  for (let i = 1; i < preview.route.length; i++) len += Math.hypot(preview.route[i][0] - preview.route[i - 1][0], preview.route[i][1] - preview.route[i - 1][1], preview.route[i][2] - preview.route[i - 1][2]);
+  assert.ok(len > straight + 1e-6, "the routed path is longer than the straight line: " + len + " vs " + straight);
+});
+
 t("a fitting with no geometry derives nothing", () => {
   assert.strictEqual(sc.deriveFittingConnectors({ id: "X", type: "fitting", params: {} }), null);
   assert.strictEqual(sc.deriveFittingConnectors(run("A", [0, 0], [1, 0])), null, "a run is not a fitting");

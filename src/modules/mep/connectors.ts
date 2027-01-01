@@ -315,6 +315,46 @@ function routeLength(points: Array<[number, number, number]>): number {
   return total;
 }
 
+/**
+ * Two ports that face each other in line are one joint, not a route.
+ *
+ * A fitting's arm port sits a couple of centimetres inside the fitting (the
+ * served build reads a 0.02 m gap at every tee arm), so the ports are neither
+ * coincident nor far apart: the path finder leaves each port along its own
+ * direction for a stub of 2 x the connector size and comes back, producing
+ * [port, port + 0.7, port - 0.7, other port] with two "union" fittings at a
+ * 180 degree turn. The join is engaged and the panel is green, but every
+ * consumer of connection.route - BOM, clash report, IFC export - draws a spur
+ * at the joint.
+ *
+ * The test is direction and alignment, not just distance: the directions must
+ * be anti-parallel (the ports look at each other) and the straight line between
+ * them must be in line with that axis, within a tolerance that grows slowly with
+ * the gap. A pair of ports that face each other but sit laterally apart is a
+ * real offset joint and keeps the routed path.
+ */
+function portsFaceInLine(
+  start: MepConnector,
+  end: MepConnector,
+  distance: number,
+): boolean {
+  if (!(distance > 0)) return false;
+  const a = unitDirection(start.worldDirection);
+  const b = unitDirection(end.worldDirection);
+  if (!a || !b) return false;
+  const facing = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  if (facing > -0.9) return false;
+  const v: [number, number, number] = [
+    end.worldOrigin[0] - start.worldOrigin[0],
+    end.worldOrigin[1] - start.worldOrigin[1],
+    end.worldOrigin[2] - start.worldOrigin[2],
+  ];
+  // Lateral offset = the part of the gap that is not along the shared axis.
+  const along = v[0] * a[0] + v[1] * a[1] + v[2] * a[2];
+  const lateral = Math.hypot(v[0] - a[0] * along, v[1] - a[1] * along, v[2] - a[2] * along);
+  return lateral <= Math.max(0.02, 0.05 * distance);
+}
+
 /** PreviewMEPConnection: route + fittings + validity for the view layer. */
 export function previewMepConnection(
   start: MepConnector,
@@ -342,9 +382,14 @@ export function previewMepConnection(
   // anything consuming connection.route - BOM, clash report, IFC export -
   // would draw that spur at every joint. A coincident pair is one segment from
   // port to port with no intermediate fitting.
-  const coincident = distance <= 0.001;
-  const route = coincident ? [start.worldOrigin, end.worldOrigin] : findMepConnectionPath(start, end);
-  const fittings = compat.compatible && !coincident ? calculateRequiredFittings(route, start, end) : [];
+  // A face-to-face pair is one segment port to port - no routed path, and so no
+  // elbows or unions along it. The fittings are still derived from that segment,
+  // because a joint between two DIFFERENT sizes or shapes genuinely needs its
+  // reducer or transition: the collapse removes the spur, it does not remove the
+  // fitting the joint is for.
+  const direct = distance <= 0.001 || portsFaceInLine(start, end, distance);
+  const route = direct ? [start.worldOrigin, end.worldOrigin] : findMepConnectionPath(start, end);
+  const fittings = compat.compatible ? calculateRequiredFittings(route, start, end) : [];
   return { valid: reasons.length === 0, reasons, route, fittings, distance };
 }
 
