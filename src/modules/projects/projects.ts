@@ -1311,8 +1311,10 @@ export async function openProject(id: string) {
     // here, where the document's own elements have just landed, so it can
     // replace them rather than race the open.
     try {
-      const { applyMirrorOverDocument } = await import("./session-elements");
-      const kept = applyMirrorOverDocument(doc as { id?: string; updatedAt?: number });
+      // Bounded like every other hydration in this restore tail: a slow or
+      // failing mirror must not hold the open past the watchdog.
+      const mirrorMod: any = await bounded("session mirror", import("./session-elements"));
+      const kept = mirrorMod.applyMirrorOverDocument(doc as { id?: string; updatedAt?: number });
       if (kept > 0) console.log(`[session-elements] kept ${kept} authored element(s) made after the last save`);
     } catch (e) { console.warn("[session-elements] the newer session mirror could not be applied", e); }
     // Parametric restore: constraints + dim locks back into their stores
