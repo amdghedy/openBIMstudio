@@ -348,19 +348,30 @@ test.describe('central worksharing (two users)', () => {
         'the offline edit never reached the server',
       ).toBe(false);
       const revBeforeAlice = srvAfterBob.revision;
+      // The element's own sequence for this field is the only reliable marker
+      // that Alice's edit landed. 3.3 is not one: step 3 already set it, so a
+      // wait on the value plus the room revision could pass on an unrelated
+      // revision bump, Bob's queued op replayed before her edit, and the
+      // conflict this test exists to prove was correctly not raised - the
+      // server saw no change to that field after his base.
+      const wallVersionBeforeAlice = Number((srvAfterBob.elements as any)[wallId]?.version ?? 0);
       await alice.evaluate(
         ({ id }) => (window as any).__OBS_CTX__.features.authoring.applyElementParamChange(id, 'height', 3.3),
         { id: wallId },
       );
-      // Alice's op must be ON THE SERVER, not merely in flight, before Bob is allowed to replay: require the room
-      // revision to move past what it was before her edit as well as the value to be present.
+      // Alice's op must be ON THE SERVER, not merely in flight, before Bob is
+      // allowed to replay: require that element's own version to move past its
+      // pre-edit value, with the value present.
       await alice.waitForFunction(
-        async ({ base, room, rev }) => {
+        async ({ base, room, rev, id, ver }) => {
           const r = await fetch(`${base}/central/${room}/state`, { headers: { Authorization: `Bearer ${(window as any).__OPENBIM_COLLAB_TOKEN__}` } });
           const s = await r.json();
-          return s.revision > rev && Object.values(s.elements).some((e: any) => e.fields?.height === 3.3);
+          const el = s.elements?.[id];
+          // The element's own version moves only when that element changed, so
+          // it cannot be satisfied by another element's op or a room bump.
+          return s.revision > rev && Number(el?.version ?? 0) > ver && el?.fields?.height === 3.3;
         },
-        { base: apiBase, room: ROOM, rev: revBeforeAlice },
+        { base: apiBase, room: ROOM, rev: revBeforeAlice, id: wallId, ver: wallVersionBeforeAlice },
         { timeout: 30000 },
       );
       await bobCtx.unroute(/\/central\//, blockBobCentral).catch(() => bobCtx.unrouteAll());
