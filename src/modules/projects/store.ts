@@ -546,57 +546,97 @@ export async function recordProjectVersion(
   return records[0]?.id ?? -1;
 }
 
-/** Restore a document and its matching archived model blobs in one transaction. */
+/**
+ * Restore a document and its matching archived model blobs.
+ *
+ * The restored document is written with a checksum that describes the bytes
+ * actually written. A checkpoint's own `integrity` stamp describes the state it
+ * was taken from, so writing the record back verbatim made the primary record
+ * fail its own integrity check on the next open: a user who restored a
+ * checkpoint was immediately told the project was damaged and offered
+ * checkpoints for the project they had just restored. SHA-256 goes through
+ * WebCrypto, which is async, and awaiting it inside an IndexedDB transaction
+ * deactivates that transaction — so the read, the validation and the stamp
+ * happen first, and one readwrite transaction then performs the swap. That
+ * transaction re-reads the live record and refuses if it changed in the
+ * meantime, so a save that lands mid-restore is never overwritten by the state
+ * this restore was planned against.
+ */
 export async function restoreProjectSnapshot(projectId: string, snapshotId: number): Promise<{ restored: boolean; missingModelIds: string[]; quarantined?: boolean; refusedReason?: string }> {
+  const result = { restored: false, missingModelIds: [] as string[], quarantined: false as boolean | undefined, refusedReason: undefined as string | undefined };
   const db = await openProjectDb();
-  const tx = db.transaction([S_PROJECTS, S_BLOBS, S_JOURNAL, S_JOURNAL_BLOBS, S_JOURNAL_QUARANTINE], "readwrite");
+
+  // ── phase 1: read, validate, and build the document to write ──────────
+  const readTx = db.transaction([S_PROJECTS, S_BLOBS, S_JOURNAL, S_JOURNAL_BLOBS], "readonly");
+  const readDone = transactionDone(readTx);
+  const [snapshot, live, liveBlobs, archived] = await Promise.all([
+    reqAs(readTx.objectStore(S_JOURNAL).get(snapshotId)),
+    reqAs(readTx.objectStore(S_PROJECTS).get(projectId)),
+    reqAs(readTx.objectStore(S_BLOBS).index("projectId").getAll(projectId)),
+    reqAs(readTx.objectStore(S_JOURNAL_BLOBS).index("projectId").getAll(projectId)),
+  ]) as [
+    ProjectJournalRecord | undefined,
+    ProjectDoc | undefined,
+    Array<{ key: string; projectId: string; modelId: string; name: string; blob: Blob; version?: string }>,
+    Array<{ key: string; modelId: string; version: string; name: string; blob: Blob }>,
+  ];
+  await readDone;
+  if (!snapshot || snapshot.projectId !== projectId || !live) return result;
+  // Validate BEFORE touching the live document: a corrupt checkpoint
+  // must never overwrite the last known-good. Refuse, quarantine the
+  // record (raw + reason kept as evidence), and leave the live
+  // document and its blobs exactly as they were — no "before-restore"
+  // snapshot is taken, because nothing was overwritten.
+  const checked = validateRecoveryCheckpointRecord(snapshot);
+  if (!checked.ok) {
+    console.error("[projects] refusing to restore a corrupt checkpoint; quarantining it", projectId, snapshotId, checked.reason);
+    const quarantineTx = db.transaction([S_JOURNAL, S_JOURNAL_QUARANTINE], "readwrite");
+    const quarantineDone = transactionDone(quarantineTx);
+    const journal = quarantineTx.objectStore(S_JOURNAL);
+    quarantineTx.objectStore(S_JOURNAL_QUARANTINE).put({
+      key: getCheckpointQuarantineKey(projectId, snapshotId),
+      projectId, seq: snapshotId, kind: "checkpoint", reason: checked.reason,
+      raw: snapshot, quarantinedAt: Date.now(),
+    } satisfies QuarantinedJournalRecord);
+    journal.delete(snapshotId);
+    await quarantineDone;
+    result.quarantined = true;
+    result.refusedReason = checked.reason;
+    return result;
+  }
+  const requiredVersions = new Map((snapshot.modelVersions ?? []).map((x) => [x.modelId, x.version] as const));
+  const archivedByKey = new Map(archived.map((x) => [x.key, x] as const));
+  const restoredBlobs = [...requiredVersions.entries()]
+    .map(([modelId, version]) => archivedByKey.get(getModelBlobVersionKey(projectId, modelId, version)))
+    .filter((x): x is NonNullable<typeof x> => !!x);
+  const available = new Set(restoredBlobs.map((x) => x.modelId));
+  const recovered = prepareRecoveredProjectDocument(checked.doc, available, Date.now());
+  // Fresh checksum for the bytes about to be stored (see the note above).
+  await stampProjectIntegrity(recovered.doc);
+
+  // ── phase 2: swap the live document and its blobs in one transaction ──
+  const tx = db.transaction([S_PROJECTS, S_BLOBS, S_JOURNAL, S_JOURNAL_BLOBS], "readwrite");
   const done = transactionDone(tx);
   const projects = tx.objectStore(S_PROJECTS);
   const blobs = tx.objectStore(S_BLOBS);
   const journal = tx.objectStore(S_JOURNAL);
-  const archive = tx.objectStore(S_JOURNAL_BLOBS);
-  const snapshotRequest = journal.get(snapshotId);
   const currentRequest = projects.get(projectId);
-  const currentBlobsRequest = blobs.index("projectId").getAll(projectId);
-  const archivedBlobsRequest = archive.index("projectId").getAll(projectId);
-  const result = { restored: false, missingModelIds: [] as string[], quarantined: false as boolean | undefined, refusedReason: undefined as string | undefined };
+  const snapshotRequest = journal.get(snapshotId);
   let ready = 0;
   let applied = false;
   const apply = () => {
-    if (applied || ready !== 4) return;
+    if (applied || ready !== 2) return;
     applied = true;
-    const snapshot = snapshotRequest.result as ProjectJournalRecord | undefined;
     const current = currentRequest.result as ProjectDoc | undefined;
-    if (!snapshot || snapshot.projectId !== projectId || !current) return;
-    // Validate BEFORE touching the live document: a corrupt checkpoint
-    // must never overwrite the last known-good. Refuse, quarantine the
-    // record (raw + reason kept as evidence), and leave the live
-    // document and its blobs exactly as they were — no "before-restore"
-    // snapshot is taken, because nothing was overwritten.
-    const checked = validateRecoveryCheckpointRecord(snapshot);
-    if (!checked.ok) {
-      console.error("[projects] refusing to restore a corrupt checkpoint; quarantining it", projectId, snapshotId, checked.reason);
-      tx.objectStore(S_JOURNAL_QUARANTINE).put({
-        key: getCheckpointQuarantineKey(projectId, snapshotId),
-        projectId, seq: snapshotId, kind: "checkpoint", reason: checked.reason,
-        raw: snapshot, quarantinedAt: Date.now(),
-      } satisfies QuarantinedJournalRecord);
-      journal.delete(snapshotId);
-      result.quarantined = true;
-      result.refusedReason = checked.reason;
+    const snapshotNow = snapshotRequest.result as ProjectJournalRecord | undefined;
+    // A save (or a listing that quarantined this record) landing between the
+    // two phases invalidates the plan this restore was built on.
+    if (!current || !snapshotNow || (current.updatedAt ?? 0) !== (live.updatedAt ?? 0) || snapshotNow.createdAt !== snapshot.createdAt) {
+      result.refusedReason = "the project changed while the checkpoint was being prepared";
       return;
     }
-    const currentBlobs = currentBlobsRequest.result as Array<{ key: string; projectId: string; modelId: string; name: string; blob: Blob; version?: string }>;
-    appendProjectSnapshot(tx, current, "before-restore", currentBlobs);
-    const archived = archivedBlobsRequest.result as Array<{ key: string; modelId: string; version: string; name: string; blob: Blob }>;
-    const requiredVersions = new Map((snapshot.modelVersions ?? []).map((x) => [x.modelId, x.version] as const));
-    const archivedByKey = new Map(archived.map((x) => [x.key, x] as const));
-    const restoredBlobs = [...requiredVersions.entries()]
-      .map(([modelId, version]) => archivedByKey.get(getModelBlobVersionKey(projectId, modelId, version)))
-      .filter((x): x is NonNullable<typeof x> => !!x);
-    const available = new Set(restoredBlobs.map((x) => x.modelId));
-    const recovered = prepareRecoveredProjectDocument(checked.doc, available, Date.now());
-    for (const blob of currentBlobs) blobs.delete(blob.key);
+    appendProjectSnapshot(tx, current, "before-restore", liveBlobs);
+    for (const blob of liveBlobs) blobs.delete(blob.key);
     for (const blob of restoredBlobs) {
       const key = `${projectId}::${blob.modelId}`;
       blobs.put({ key, projectId, modelId: blob.modelId, name: blob.name, bytes: (blob as any).bytes ?? (blob as any).blob, version: blob.version }, key);
@@ -605,7 +645,7 @@ export async function restoreProjectSnapshot(projectId: string, snapshotId: numb
     result.restored = true;
     result.missingModelIds = recovered.missingModelIds;
   };
-  for (const request of [snapshotRequest, currentRequest, currentBlobsRequest, archivedBlobsRequest]) {
+  for (const request of [currentRequest, snapshotRequest]) {
     request.onsuccess = () => { ready += 1; apply(); };
     request.onerror = () => { try { tx.abort(); } catch { /* transaction may already be inactive */ } };
   }
