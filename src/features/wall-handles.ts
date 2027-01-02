@@ -71,20 +71,40 @@ class WallHandlesManager {
   private rafScheduled = false;
   private authUnsub: (() => void) | null = null;
   private selUnsub: (() => void) | null = null;
+  private resizeObserver: ResizeObserver | null = null;
+  /** The MEP stretch planner, loaded lazily so authoring's import graph is not
+   *  pulled into this overlay's at module evaluation time. */
+  /** Where the pointer went down. The router reports a drag only after the
+   *  pointer has moved past its threshold, and by then it can be outside the
+   *  handle it started on — so the hit test uses the press point. */
+  private pressPoint: { clientX: number; clientY: number } | null = null;
+  private applyStretch: ((runId: string, next: { start?: [number, number]; end?: [number, number]; elevation?: number; endElevation?: number }) => string[]) | null = null;
 
   init(): void {
     if (this.installed) return;
     this.installed = true;
     this.ensureOverlay();
     this.hookSources();
+    void import("./authoring").then((m) => { this.applyStretch = m.applyMepStretchPlan; }).catch(() => { /* the grip still works, just without the planner */ });
     this.unsubGesture = inputRouter.subscribe((g) => this.handle(g), 95);
     try {
       ctx.world.camera.controls.addEventListener("update", () => this.schedule());
     } catch { /* */ }
+    ctx.rightHost.addEventListener("pointerdown", (e) => {
+      this.pressPoint = { clientX: e.clientX, clientY: e.clientY };
+    }, true);
     ctx.rightHost.addEventListener("pointermove", () => {
       if (!this.drag) this.schedule();
     });
     window.addEventListener("resize", () => this.schedule());
+    // The overlay's viewBox is built from the host rect, and the host resizes
+    // without the window doing so: opening a workspace panel or a dock narrows
+    // it by a few hundred pixels. Without this the handles stay drawn where the
+    // old rect put them while the hit test uses the new one.
+    try {
+      this.resizeObserver = new ResizeObserver(() => this.schedule());
+      this.resizeObserver.observe(ctx.rightHost);
+    } catch { this.resizeObserver = null; }
     (ctx.features as any).wallHandlesActive = true;
     console.log("[wall-handles] ready");
   }
@@ -106,6 +126,8 @@ class WallHandlesManager {
     this.unsubGesture = null;
     this.authUnsub?.();
     this.selUnsub?.();
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     (ctx.features as any).wallHandlesActive = false;
     this.wrap?.remove();
     this.wrap = null;
@@ -197,14 +219,18 @@ class WallHandlesManager {
     const p = wall.el.params;
     if (!p.start || !p.end) return;
 
-    const y = p.elevation + 0.02;
+    // Each end sits at its own elevation: a sloped run's end handle used to be
+    // drawn at the start's level, about a metre below the pipe it belongs to.
+    const yStart = p.elevation + 0.02;
+    const yEnd = (p.endElevation ?? p.elevation) + 0.02;
     const sx = (this.drag?.which === "start") ? this.drag.currentWorld.x : p.start[0];
     const sz = (this.drag?.which === "start") ? this.drag.currentWorld.z : p.start[1];
     const ex = (this.drag?.which === "end") ? this.drag.currentWorld.x : p.end[0];
     const ez = (this.drag?.which === "end") ? this.drag.currentWorld.z : p.end[1];
 
-    const s = this.project(sx, y, sz);
-    const e = this.project(ex, y, ez);
+    const s = this.project(sx, yStart, sz);
+    const e = this.project(ex, yEnd, ez);
+    const y = yStart;
     if (!s || !e) return;
     this.handlePos.start = s;
     this.handlePos.end = e;
@@ -367,6 +393,11 @@ class WallHandlesManager {
 
   private hitTest(e: { clientX: number; clientY: number }): "start" | "end" | "flip" | "move" | "height" | "elevation" | null {
     const rect = ctx.rightHost.getBoundingClientRect();
+    // A stale viewBox scales everything the overlay draws, so the handles sit
+    // somewhere other than where handlePos says they are. Re-render against the
+    // live rect first: the drawing, the hit area and the drag all then agree.
+    const wantBox = `0 0 ${rect.width} ${rect.height}`;
+    if (this.svg && this.svg.getAttribute("viewBox") !== wantBox) this.render();
     const px = e.clientX - rect.left;
     const py = e.clientY - rect.top;
     const { start, end, mid, move, height, elev } = this.handlePos;
@@ -389,11 +420,12 @@ class WallHandlesManager {
   private handle = (g: Gesture): boolean => {
     if (this.drag) {
       if (g.kind === "drag-move") { this.updateDrag(g.event); return true; }
-      if (g.kind === "drag-end") { this.commitDrag(); return true; }
+      if (g.kind === "drag-end") { this.pressPoint = null; this.commitDrag(); return true; }
       if (g.kind === "click") { return true; }
     }
     if (g.kind === "drag-start" && g.button === 0) {
-      const hit = this.hitTest(g.event);
+      const hit = this.hitTest(this.pressPoint ?? g.event);
+      this.pressPoint = null;
       if (hit === "start" || hit === "end") return this.startDrag(hit, g.event);
       if (hit === "move" || hit === "height" || hit === "elevation") return this.startDrag(hit, g.event);
       if (hit === "flip") {
@@ -418,7 +450,7 @@ class WallHandlesManager {
     if (!w) return false;
     const p = w.el.params;
     if (!p.start || !p.end) return false;
-    const groundY = p.elevation;
+    const groundY = which === "end" ? (p.endElevation ?? p.elevation) : p.elevation;
     const rect = ctx.rightHost.getBoundingClientRect();
     const pointerY = e.clientY - rect.top;
     const mid = { x: (p.start[0] + p.end[0]) / 2, z: (p.start[1] + p.end[1]) / 2 };
@@ -616,6 +648,31 @@ class WallHandlesManager {
       return;
     }
 
+    // An MEP run's endpoint is dragged through the stretch planner, never by
+    // writing params.end here: the planner re-derives the moved end from the
+    // run's original gradient (so a 2% fall stays 2%) and moves the fittings
+    // and neighbouring runs attached to that end. Planning from the pre-drag
+    // baseline each frame keeps it idempotent instead of compounding.
+    const stretch = this.applyStretch ?? auth?.applyMepStretchPlan;
+    if ((this.drag.which === "start" || this.drag.which === "end") && stretch) {
+      const b = this.drag.baseline;
+      if (b.start) p.start = [b.start[0], b.start[1]];
+      if (b.end) p.end = [b.end[0], b.end[1]];
+      p.elevation = b.elevation;
+      if (b.endElevation != null) p.endElevation = b.endElevation;
+      const nx = this.drag.currentWorld.x, nz = this.drag.currentWorld.z;
+      // Plan BEFORE writing the endpoint: the planner compares the run's stored
+      // ends with the new ones, so it has to still see the baseline to notice
+      // the length changed and re-derive the moved end's elevation.
+      const next = this.drag.which === "start" ? { start: [nx, nz] } : { end: [nx, nz] };
+      const touched: string[] = stretch(el.id, next) ?? [];
+      if (this.drag.which === "start") p.start = [nx, nz]; else p.end = [nx, nz];
+      if (touched.length) {
+        auth?.rebuildAuthored?.();
+        this.schedule();
+        return;
+      }
+    }
     if (this.drag.which === "start") {
       p.start = [this.drag.currentWorld.x, this.drag.currentWorld.z];
     } else {

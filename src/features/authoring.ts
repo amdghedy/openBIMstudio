@@ -7228,8 +7228,10 @@ function pushMepParamsHistory(label: string, before: Map<string, any>, after: Ma
   };
   pushHistory({ label, apply: () => restore(after), revert: () => restore(before) });
 }
-/** Apply a stretch plan for run `runId` (fittings + neighbouring runs follow its moved end). */
-function applyMepStretchPlan(runId: string, next: { start?: any; end?: any; elevation?: number; endElevation?: number }): string[] {
+/** Apply a stretch plan for run `runId` (fittings + neighbouring runs follow its moved end).
+ *  Exported for the wall-handles overlay, whose grip is the only door to an
+ *  endpoint: writing params.end directly there flattened a sloped run. */
+export function applyMepStretchPlan(runId: string, next: { start?: any; end?: any; elevation?: number; endElevation?: number }): string[] {
   const ups = planMepStretch(elements as any, runId, next);
   for (const u of ups) { const e = elements.find((x) => x.id === u.id); if (e) Object.assign(e.params, u.patch); }
   return ups.map((u) => u.id);
