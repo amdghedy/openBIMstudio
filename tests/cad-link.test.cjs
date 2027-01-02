@@ -437,8 +437,11 @@ t("wall layers are recognised by their line work, not by the layer name", () => 
   // nothing. What separates a wall layer is that its walls come out of paired
   // face lines.
   const walls = { groups: [{ layer: "1", segs: new Float64Array(0) }] };
-  assert.strictEqual(core.layerLooksLikeWalls({ walls: 40, paired: 38 }), true, "paired faces read as walls");
-  assert.strictEqual(core.layerLooksLikeWalls({ walls: 40, paired: 2 }), false, "two pairs out of forty walls is not a wall layer");
+  // `walls` is the layer's line count, `paired` the lines that found a partner.
+  assert.strictEqual(core.layerLooksLikeWalls({ walls: 40, paired: 38 }), true, "mostly paired lines read as walls");
+  assert.strictEqual(core.layerLooksLikeWalls({ walls: 40, paired: 2 }), false, "two pairs out of forty lines is not a wall layer");
+  assert.strictEqual(core.layerLooksLikeWalls({ walls: 1000, paired: 120 }), false, "a big messy layer is not a wall layer just because it pairs a lot");
+  assert.strictEqual(core.layerLooksLikeWalls({ walls: 60, paired: 40 }), true, "two thirds paired is a wall layer");
   assert.strictEqual(core.layerLooksLikeWalls({ walls: 0, paired: 0 }), false, "an empty layer is not a wall layer");
   // the same rule on a drawing whose walls are drawn as single lines: no pairs, not offered
   const doc = {
