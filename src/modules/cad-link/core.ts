@@ -310,6 +310,20 @@ export function snapSegments(geo: LinkGeometry, isVisible: (layer: string) => bo
  * farmhouse set (28,446 entities) flattens to more than 1e5 numbers, so linking
  * it failed outright. Callers append through here instead of spreading.
  */
+/** A plan rectangle in metres, used to work on one sheet's region of a drawing. */
+export interface WindowRect { minX: number; minZ: number; maxX: number; maxZ: number }
+
+/**
+ * Keep the segments that touch `win`. A wall is kept when either end of it is
+ * inside the rectangle, so a wall running out of the window is not lost.
+ * `null` means the whole drawing and returns the list untouched.
+ */
+export function clipSegmentsToWindow(segs: WallSeg[], win: WindowRect | null): WallSeg[] {
+  if (!win) return segs;
+  const inside = (x: number, z: number) => x >= win.minX && x <= win.maxX && z >= win.minZ && z <= win.maxZ;
+  return segs.filter((s) => inside(s.x1, s.z1) || inside(s.x2, s.z2));
+}
+
 /**
  * Whether a layer's line work reads as walls: a wall is drawn as two parallel
  * faces, so a wall layer's detected walls are mostly pairs. Layer *names* say

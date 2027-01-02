@@ -455,6 +455,22 @@ t("wall layers are recognised by their line work, not by the layer name", () => 
   assert.ok(walls.groups.length === 1);
 });
 
+t("a sheet window keeps the walls inside it and drops the rest of the set", () => {
+  // A drawing of a whole sheet set keeps every sheet in model space; the layout
+  // viewport names the window one sheet shows. Only that window is modelled.
+  const segs = [
+    { x1: 0, z1: 0, x2: 4, z2: 0 },        // inside
+    { x1: 4, z1: 0, x2: 4, z2: 3 },        // inside
+    { x1: 50, z1: 50, x2: 54, z2: 50 },    // another sheet
+    { x1: 3.5, z1: 1.5, x2: 40, z2: 1.5 }, // runs out of the window: kept by its inside end
+  ];
+  const win = { minX: -1, minZ: -1, maxX: 5, maxZ: 5 };
+  assert.strictEqual(core.clipSegmentsToWindow(segs, win).length, 3, "the far sheet is dropped");
+  assert.strictEqual(core.clipSegmentsToWindow(segs, null).length, 4, "no window means the whole drawing");
+  const empty = core.clipSegmentsToWindow(segs, { minX: 100, minZ: 100, maxX: 110, maxZ: 110 });
+  assert.strictEqual(empty.length, 0, "a window with nothing in it yields nothing");
+});
+
 t("placement: drawing Z is flattened by default, kept on request", () => {
   const doc = sq("mm");
   const flat = core.computePlacement(doc, opts({ elevation: 3 }), env);
