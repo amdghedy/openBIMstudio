@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2027-01-01T20:44:12.162Z",
-    "base": "dff1ec1c",
+    "at": "2027-01-02T00:44:57.466Z",
+    "base": "2be69ccc",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -1417,8 +1417,9 @@
       "limitations": [
         "Auto-reopen matches intent because there is no 'close project' action — a session always ends with its last project; if you delete that project the pointer is cleared and the welcome screen shows",
         "Auto-reopen is decision-matrix unit-tested; the live boot → reopen → overlay-hides path has not been driven in a browser yet",
+        "Save-in-flight, served 2 Jan 2027 on production index-TBFVgtPz (probe .mirrorboot.mjs): NO PROJECT — UNSAVED → SAVED after Save as project; drawing one more wall flips the pill SAVED → UNSAVED; Ctrl+S shows SAVING… for the whole sampled window; a reload taken inside it comes back with both walls (2 elements before and after), and the recovery banner reads 'Recovered 2 elements drawn after the last save from the session mirror'. The mirror is applied only when its project id matches the opening document and its stamp is newer than the document's updatedAt, so a stale or foreign mirror can never hydrate over a reopened project (unit-tested in tests/session-elements-mirror.test.cjs, both directions)",
         "Ribbon pill used to render a green 'SAVED' next to 'No project' while unprojected modeling lived only in memory and died on reload — fixed: unprojected content now reads 'NO PROJECT — UNSAVED' (verified live)",
-        "Save-in-flight, served 1 Jan 2027 on production 248f96b2 (probe .saveinflight2.mjs): NO PROJECT — UNSAVED → SAVED after Save as project; drawing one more wall flips the pill SAVED → UNSAVED; Ctrl+S shows SAVING… for the whole sampled 1.8 s window. A reload taken inside that window comes back with the work that was on disk at the last completed save and not the edit in flight (2 elements before the reload, 1 after). The session mirror is cleared as soon as a project is current (setupSessionElementsMirror in src/modules/projects/session-elements.ts), so only a completed save is safe; re-mirroring a live project needs a project id on the mirror and a newer-wins rule at boot so it cannot hydrate over a reopened document"
+        "A reload taken during a save keeps the edits made after the last completed save: the session mirror is written for a project too, carries its id, and is applied only when it is newer than the document it belongs to (measured on production index-TBFVgtPz: a wall saved, a second drawn, Ctrl+S, reload inside the SAVING… window - both walls come back, and the recovery banner says the mirror restored them)"
       ],
       "affirmed_in": null,
       "stage": "B",
