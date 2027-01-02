@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2027-01-02T05:42:20.751Z",
-    "base": "33f3a4ae",
+    "at": "2027-01-02T07:47:51.789Z",
+    "base": "fcaf8254",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -13,8 +13,8 @@
   "counts": {
     "total": 110,
     "by_maturity": {
-      "limited": 59,
-      "verified": 36,
+      "limited": 58,
+      "verified": 37,
       "experimental": 15
     },
     "from_registry": 66,
@@ -1904,31 +1904,6 @@
       "stage": "F",
       "priority": 3,
       "source_files": [
-        "src/features/authoring.ts",
-        "src/features/bim-toolbox.ts",
-        "src/features/bim-experience.ts",
-        "src/features/modify-actions.ts"
-      ],
-      "evidence": [
-        "Code path read (authoring.ts:7574, :1017). Not exercised: no run has produced a non-zero count. The mitre seen in the 3D workspace comes from the geometry path (computeWallEndFaces / buildCompoundWall in the compound wall builder), not from this command."
-      ],
-      "limitations": "Unverified by run. Tolerance is derived from wall thickness, so a thin wall's band (0.12 m floor) is narrower than a thick wall's.",
-      "id": "bim-wall-join-heal",
-      "area": "BIM authoring",
-      "maturity": "limited",
-      "capability": "Join / Heal Walls (Modify > Join / Heal Walls, the Modify panel's Join Selected Walls, and the element context menu) snaps a selected, unpinned wall's end onto a neighbour's endpoint within max(0.12, thickness x 0.85) m, or projects it onto the neighbour's centreline within max(0.14, thickness x 0.95) m, and reports how many wall ends moved.",
-      "exists": "authoring.ts joinSelectedWalls() -> autoJoinWallToNeighbors(); wrapped in withParamHistory so one undo restores the endpoints.",
-      "missing": "No run has exercised the heal. The 3D workspace accepts no typed points for walls, so a wall end cannot be placed inside the snap band on purpose: with the Wall tool active, typing 0,0 then 9,0 leaves the project at Objects 0, and clicking either lands exactly on the neighbour (walls are auto-joined at draw time, so nothing is left to heal) or outside tolerance. Six attempts to stage a gap of 0.07-0.29 m all returned 0.",
-      "risk": "Low for geometry - the command only moves endpoints, never the neighbour, and it is undoable. The risk is in the message: it used to say \"Select authored walls near a corner\" on a finished corner, which reads as a failure. Copy fixed separately in the same change.",
-      "required_change": "None known to the heal itself. It needs a deliberate staging path (a way to place a wall end inside the snap band) before its maturity can be raised.",
-      "depends_on": [],
-      "acceptance_test": "Draw two walls meeting at a corner, move one wall's end 0.10-0.15 m away from the neighbour, select that wall, run Join / Heal Walls: the end returns to the neighbour's endpoint and the toast reports 1 wall end moved. Undo restores the offset."
-    },
-    {
-      "origin": "docs/gap-register-additions.json",
-      "stage": "F",
-      "priority": 3,
-      "source_files": [
         "src/features/cad-viewer.ts",
         "src/core/dxf-reader.ts"
       ],
@@ -2887,6 +2862,32 @@
       "affirmed_in": null,
       "stage": "C",
       "priority": 5
+    },
+    {
+      "origin": "docs/gap-register-additions.json",
+      "stage": "F",
+      "priority": 5,
+      "source_files": [
+        "src/features/authoring.ts",
+        "src/features/bim-toolbox.ts",
+        "src/features/bim-experience.ts",
+        "src/features/modify-actions.ts"
+      ],
+      "evidence": [
+        "Served run, production build (https://openbimstudio.amdghedy.workers.dev): two walls drawn meeting at a corner (Objects 2), wall B's start grip dragged 21 px at 160 px/m -> Start moved from (4.200, -27.970) to (4.089, -27.901), corner gap 0.131 m; Modify | Walls > Join Walls -> toast \"Moved 1 wall end(s) to meet their neighbour.\", Start back to (4.200, 0.000, -27.970), corner gap 0.000 m; Ctrl+Z -> gap 0.131 m again (one undo restores the offset).",
+        "Code path read (authoring.ts:7574, :1017). The mitre seen in the 3D workspace comes from the geometry path (computeWallEndFaces / buildCompoundWall), not from this command, so the mitre was never evidence for the heal."
+      ],
+      "limitations": "Tolerance is derived from wall thickness, so a thin wall's band (0.12 m floor) is narrower than a thick wall's; at the default camera zoom one pixel is ~0.15 m, so staging a gap inside a thin wall's band needs a zoomed-in view. The context-menu and Modify-panel doors run the same function but were not exercised separately in this run.",
+      "id": "bim-wall-join-heal",
+      "area": "BIM authoring",
+      "maturity": "verified",
+      "capability": "Join / Heal Walls (Modify > Join / Heal Walls, the Modify panel's Join Selected Walls, and the element context menu) snaps a selected, unpinned wall's end onto a neighbour's endpoint within max(0.12, thickness x 0.85) m, or projects it onto the neighbour's centreline within max(0.14, thickness x 0.95) m, and reports how many wall ends moved.",
+      "exists": "authoring.ts joinSelectedWalls() -> autoJoinWallToNeighbors(); wrapped in withParamHistory so one undo restores the endpoints. The door that a user actually takes is the Modify | Walls tab that appears when a wall is selected, whose \"Join Walls\" button runs it (registered as modify.join under ribbon \"Modify\" in src/features/bim-experience.ts; bim-toolbox.ts also carries the same command on the Modify panel and the context menu).",
+      "missing": "Nothing known to the command. The staging path the earlier audit could not find is a grip drag at a zoomed-in view: at 160 px/m, dragging a wall end 21 px stages a 0.131 m gap, which is inside the max(0.12, thickness x 0.85) = 0.217 m band for the default 0.255 m wall.",
+      "risk": "Low for geometry - the command only moves endpoints, never the neighbour, and it is undoable. The risk is in the message: it used to say \"Select authored walls near a corner\" on a finished corner, which reads as a failure. Copy fixed separately in the same change.",
+      "required_change": "None.",
+      "depends_on": [],
+      "acceptance_test": "Draw two walls meeting at a corner, move one wall's end 0.10-0.15 m away from the neighbour, select that wall, run Join / Heal Walls: the end returns to the neighbour's endpoint and the toast reports 1 wall end moved. Undo restores the offset."
     },
     {
       "origin": "docs/gap-register-additions.json",
