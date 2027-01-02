@@ -57,7 +57,7 @@ function createRecoveryBanner(): HTMLDivElement {
     "box-shadow:0 12px 32px rgba(0,0,0,.45)";
   banner.innerHTML =
     `<div style="font-weight:700;margin-bottom:6px;color:var(--warning,#f59e0b)">⚠ Previous session ended without a clean save</div>` +
-    `<div style="font-size:11px;opacity:.85;margin-bottom:8px">Autosaved checkpoints of your project are available. Open a project first, then restore one.</div>` +
+    `<div data-recovery-subtitle style="font-size:11px;opacity:.85;margin-bottom:8px">Autosaved checkpoints of your project are available. Open a project first, then restore one.</div>` +
     `<div data-recovery-outcome style="font-size:11px;opacity:.85;margin-bottom:8px">Checking the journal for unsaved work…</div>`;
   const row = document.createElement("div");
   row.style.cssText = "display:flex;gap:8px";
@@ -81,6 +81,18 @@ function createRecoveryBanner(): HTMLDivElement {
   banner.appendChild(row);
   document.body.appendChild(banner);
   return banner;
+}
+
+/**
+ * Keep the banner's own subtitle in step with the state it is describing. The
+ * line was written for the moment the banner appears - before anything is
+ * open - and it went on saying "open a project first, then restore one" while
+ * the project was open and the work had already come back, so the box told the
+ * user to restore what they were looking at.
+ */
+function setBannerSubtitle(banner: HTMLElement, text: string): void {
+  const line = banner.querySelector("[data-recovery-subtitle]");
+  if (line && line.textContent !== text) line.textContent = text;
 }
 
 /** Dismissible banner after an unclean shutdown (once per page load). */
@@ -118,6 +130,9 @@ export function updateRecoveryBanner(summary: CrashRecoverySummary): void {
   banner.dataset.quarantinedCount = String(summary.quarantined.length);
   banner.dataset.restoredFrom = summary.restoredFrom;
   banner.dataset.recoveryRestored = summary.restored ? "1" : "0";
+  setBannerSubtitle(banner, getCurrentProject()
+    ? "Your project is open. Autosaved checkpoints are listed under File → Recovery checkpoints… if you want an earlier state."
+    : "Autosaved checkpoints of your project are available. Open a project first, then restore one.");
   const line = banner.querySelector("[data-recovery-outcome]");
   if (!line) return;
   const n = summary.appliedSeqs.length;
@@ -170,6 +185,7 @@ export function noteSessionMirrorRestored(count: number): void {
   banner.dataset.restoredFrom = "session-mirror";
   banner.dataset.mirrorRestoredCount = String(count);
   line.textContent = `Recovered ${count} element${count === 1 ? "" : "s"} drawn after the last save from the session mirror — your work is back.`;
+  setBannerSubtitle(banner, "Nothing to restore: your work is already on screen. Checkpoints stay available under File → Recovery checkpoints… if you want an earlier state.");
   scheduleBannerDismiss(banner);
 }
 

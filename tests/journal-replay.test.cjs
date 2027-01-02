@@ -302,6 +302,17 @@ check("recovery banner survives a slow boot: the outcome re-creates it and resta
   // to be redrawn" - and the session mirror then puts that work back. The
   // banner has to be told, or it instructs the user to redraw work that is on
   // screen.
+  // The subtitle was written for the moment the banner appears, before
+  // anything is open, and it went on telling the user to open a project and
+  // restore one while the project was open and the work had come back.
+  assert.ok(ui.includes("data-recovery-subtitle"),
+    "the banner's own subtitle must be addressable so it can follow the state");
+  assert.ok(ui.includes("function setBannerSubtitle"),
+    "one place decides what the subtitle says");
+  assert.ok(/setBannerSubtitle\(banner, getCurrentProject\(\)/.test(ui),
+    "the subtitle follows whether a project is open");
+  assert.ok(/Nothing to restore: your work is already on screen/.test(ui),
+    "once the mirror restored the work the subtitle says there is nothing to restore");
   assert.ok(ui.includes("export function noteSessionMirrorRestored"),
     "the banner must have a way to learn what the session mirror restored");
   assert.ok(ui.includes("session-mirror"),
