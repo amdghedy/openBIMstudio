@@ -297,6 +297,18 @@ check("recovery banner survives a slow boot: the outcome re-creates it and resta
   // — and updateRecoveryBanner silently no-opped — on any slow boot,
   // so the user never learned what was recovered.
   const ui = read("src/features/project-recovery.ts");
+  // A reload during a save: the journal replay has nothing newer than the
+  // saved record, so the banner says "anything drawn after the last save has
+  // to be redrawn" - and the session mirror then puts that work back. The
+  // banner has to be told, or it instructs the user to redraw work that is on
+  // screen.
+  assert.ok(ui.includes("export function noteSessionMirrorRestored"),
+    "the banner must have a way to learn what the session mirror restored");
+  assert.ok(ui.includes("session-mirror"),
+    "the banner records the session mirror as the source when it restores");
+  const projSrc = fs.readFileSync(path.join(root, "src/modules/projects/projects.ts"), "utf8");
+  assert.ok(/noteSessionMirrorRestored\(kept\)/.test(projSrc),
+    "the project open must tell the banner when the mirror restored elements");
   const updateAt = ui.indexOf("export function updateRecoveryBanner");
   assert.ok(updateAt > 0, "updateRecoveryBanner must exist");
   const body = ui.slice(updateAt, ui.indexOf("function rowLabel", updateAt));
