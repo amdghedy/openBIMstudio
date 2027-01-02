@@ -1027,20 +1027,33 @@ export async function createElementsFromCad(id: string): Promise<number> {
   // "A-WALL-FULL" or anything else, so pre-checking by name found nothing on the
   // farmhouse set. Probe every layer with the wall detector and offer what it
   // actually pairs out, with the count next to the name.
-  const probe = new Map<string, { lines: number; walls: number; paired: number; thicknesses: Record<string, number> }>();
+  // A layer of a whole sheet set can hold tens of thousands of lines; probing one
+  // of those with the detector takes seconds and tells nobody anything, so past
+  // PROBE_LIMIT the dialog reports the line count and asks for the sheet's area.
+  const PROBE_LIMIT = 20000;
+  const probe = new Map<string, { lines: number; walls: number; paired: number; skipped: boolean }>();
   for (const n of names) {
     const segs = collectLayerSegments(l.geoPlan, new Set([n]), 0.02);
+    if (segs.length > PROBE_LIMIT) {
+      probe.set(n, { lines: segs.length, walls: 0, paired: 0, skipped: true });
+      continue;
+    }
     const res = segs.length ? detectWalls(segs, { includeSingleLines: false }) : null;
     probe.set(n, {
       lines: segs.length,
       walls: res?.walls.length ?? 0,
       paired: res?.stats.pairedWalls ?? 0,
-      thicknesses: res?.stats.thicknesses ?? {},
+      skipped: false,
     });
   }
+  // A wall layer's line work is mostly wall faces: at least four pairs, and the
+  // pairs account for most of what is drawn there. Testing the pairs against the
+  // walls they produced (the first version of this) pre-checked almost every
+  // layer, because that ratio is always close to one.
   const pairDominant = (n: string) => {
     const p = probe.get(n);
-    return !!p && layerLooksLikeWalls(p);
+    if (!p || p.skipped) return false;
+    return layerLooksLikeWalls({ walls: p.lines, paired: p.paired });
   };
 
   const cfg = await new Promise<{
@@ -1084,9 +1097,11 @@ export async function createElementsFromCad(id: string): Promise<number> {
       cb.checked = pairDominant(n) || /wall|a-wall|mur|walls/i.test(n);
       const hint = document.createElement("span");
       hint.style.cssText = "color:#8b949e;font-size:11px";
-      hint.textContent = p && p.lines
-        ? ` \u2014 ${p.paired} paired line(s), ${p.walls} wall(s)` + (p.lines > 4 * Math.max(1, p.paired) ? " (mostly not wall faces)" : "")
-        : " \u2014 no lines";
+      hint.textContent = !p || !p.lines
+        ? " \u2014 no lines"
+        : p.skipped
+          ? ` \u2014 ${p.lines.toLocaleString()} line(s), too many to probe here. Pick the sheet's area below.`
+          : ` \u2014 ${p.paired} paired line(s), ${p.walls} wall(s)` + (p.paired * 2 < p.lines ? ", most lines here are not wall faces" : "");
       checks.set(n, cb); lab.append(cb, " " + n, hint); win.appendChild(lab);
     }
     const row = (t: string, el: HTMLElement): HTMLDivElement => { const d = document.createElement("div"); d.style.cssText = "display:flex;justify-content:space-between;align-items:center;margin-top:8px"; d.append(t, el); win.appendChild(d); return d; };
@@ -1150,6 +1165,17 @@ export async function createElementsFromCad(id: string): Promise<number> {
 
   const segs = clipSegmentsToWindow(collectLayerSegments(l.geoPlan, cfg.layers, 0.02), win);
   if (!segs.length) { toast(`No lines on the chosen layers${where}.`, "warn"); return 0; }
+  // Detection is a pairing pass, not a scan: on a whole sheet set it runs for
+  // minutes and the button looks dead. Refuse, and say what to do instead.
+  if (!win && segs.length > 20000) {
+    toast(
+      `${segs.length.toLocaleString()} lines on the chosen layers - too many to pair up at once. ` +
+      "Pick the sheet's area in the list above (each layout's window is offered), then create.",
+      "warn",
+    );
+    return 0;
+  }
+  toast(`Detecting walls in ${segs.length.toLocaleString()} line(s)${where}...`, "info");
   const res = detectWalls(segs, {
     minThickness: cfg.minThickness, maxThickness: cfg.maxThickness,
     bridgeGap: cfg.bridgeGap, includeSingleLines: cfg.includeSingles, defaultThickness: cfg.thickness,

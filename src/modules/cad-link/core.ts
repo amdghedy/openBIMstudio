@@ -326,9 +326,11 @@ export function clipSegmentsToWindow(segs: WallSeg[], win: WindowRect | null): W
 
 /**
  * Whether a layer's line work reads as walls: a wall is drawn as two parallel
- * faces, so a wall layer's detected walls are mostly pairs. Layer *names* say
- * nothing about this - the farmhouse set keeps its walls on layers called
- * "1".."5" - so "Walls from CAD" pre-checks on this instead of on /wall/i.
+ * faces, so on a wall layer most of the lines pair up. `walls` is the layer's
+ * total line count and `paired` the lines that found a partner - testing the
+ * pairs against the walls they produced instead is meaningless, because that
+ * ratio is always close to one. Layer *names* say nothing about this: the
+ * farmhouse set keeps its walls on layers called "1".."5".
  */
 export function layerLooksLikeWalls(probe: { walls: number; paired: number }): boolean {
   return probe.paired >= 4 && probe.paired * 2 >= probe.walls;
