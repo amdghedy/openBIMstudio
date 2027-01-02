@@ -432,6 +432,29 @@ t("snap segments: a real drawing's flattened list appends without a spread", () 
   assert.strictEqual(threw, true, "the spread this replaces really does overflow at this size");
 });
 
+t("wall layers are recognised by their line work, not by the layer name", () => {
+  // A professional drawing names its wall layers "1".."5"; a name match finds
+  // nothing. What separates a wall layer is that its walls come out of paired
+  // face lines.
+  const walls = { groups: [{ layer: "1", segs: new Float64Array(0) }] };
+  assert.strictEqual(core.layerLooksLikeWalls({ walls: 40, paired: 38 }), true, "paired faces read as walls");
+  assert.strictEqual(core.layerLooksLikeWalls({ walls: 40, paired: 2 }), false, "two pairs out of forty walls is not a wall layer");
+  assert.strictEqual(core.layerLooksLikeWalls({ walls: 0, paired: 0 }), false, "an empty layer is not a wall layer");
+  // the same rule on a drawing whose walls are drawn as single lines: no pairs, not offered
+  const doc = {
+    layers: [{ name: "1", color: 1 }], units: "m",
+    entities: [
+      { type: "LINE", layer: "1", start: { x: 0, y: 0 }, end: { x: 4, y: 0 } },
+      { type: "LINE", layer: "1", start: { x: 4, y: 0 }, end: { x: 4, y: 3 } },
+    ],
+  };
+  const pl = core.computePlacement(doc, opts({}), env);
+  const g = core.buildGeometry(doc, pl, opts({}), "light");
+  assert.strictEqual(core.layerLooksLikeWalls({ walls: 2, paired: 0 }), false);
+  assert.ok(core.snapSegments(g, () => true).length >= 8, "the drawing still has line work to offer");
+  assert.ok(walls.groups.length === 1);
+});
+
 t("placement: drawing Z is flattened by default, kept on request", () => {
   const doc = sq("mm");
   const flat = core.computePlacement(doc, opts({ elevation: 3 }), env);
