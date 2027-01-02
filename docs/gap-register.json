@@ -1,8 +1,8 @@
 {
   "schema": "openbimstudio-gap-register/1",
   "generated": {
-    "at": "2027-01-02T07:47:51.789Z",
-    "base": "fcaf8254",
+    "at": "2027-01-02T09:42:40.828Z",
+    "base": "3348155d",
     "generator": "scripts/gap-register.mjs"
   },
   "rules": {
@@ -1543,13 +1543,14 @@
         "#1086 945b00ba: the 2D viewer's undo and redo apply an action instead of owning a stack.",
         "#1087 e1821cbb: one Undo walks the whole document; every drawing act registers { label, apply, revert } with the shared history and undo()/redo() delegate to it outside BEDIT.",
         "Served on index-fRu0I-CP.js with rcp_ground_floor_2026-12-15.dwg: a model-space line and a Layout1 line, then UNDO twice and REDO twice, typed (Command: UNDO / REDO) and with Ctrl+Z / Ctrl+Y. Model 50508 / LINE 34342, layout 76770 / LINE 27251; each press walked the document order across the two spaces, and redo returned both counts exactly.",
-        "Served per command on the same build: ERASE Objects 50508 -> 50507 -> 50508 (undo) -> 50507 (redo); COPY 50508 -> 50509 -> 50508 -> 50509 with the log line 'COPY: 1 object(s) copied by 29727.8 mm'; OFFSET 50509 -> 50508 -> 50509 with 'Offset created: LINE at 500.00 mm'; MOVE Start 56930.895, 53212.665 / End 91534.770, 33317.481 moved by 33272.3 mm to Start 86675.510, 38302.722 / End 121279.385, 18407.538, then undo restored the drawn pair digit for digit with Length 39915.5 mm unchanged throughout."
+        "Served per command on the same build: ERASE Objects 50508 -> 50507 -> 50508 (undo) -> 50507 (redo); COPY 50508 -> 50509 -> 50508 -> 50509 with the log line 'COPY: 1 object(s) copied by 29727.8 mm'; OFFSET 50509 -> 50508 -> 50509 with 'Offset created: LINE at 500.00 mm'; MOVE Start 56930.895, 53212.665 / End 91534.770, 33317.481 moved by 33272.3 mm to Start 86675.510, 38302.722 / End 121279.385, 18407.538, then undo restored the drawn pair digit for digit with Length 39915.5 mm unchanged throughout.",
+        "Served per command on index-Cuc3bZm-.js (production, 2 Jan), each command in a fresh drawing of the run's own (LINE 0,0 -> 100,0) so the history held only that act, typed commands, the 2D Properties panel as the readout: ROTATE base 0,0 angle 30 -> End 86.603, 50.000, Angle 30.00 deg, UNDO -> End 100.000, 0.000, Angle 0.00 deg, REDO -> End 86.603, 50.000, Angle 30.00 deg; SCALE base 0,0 factor 2 -> 'SCALE: 1 object(s) scaled x2.0000', End 200.000, 0.000, Length 200.00 mm, UNDO -> 100.000, 0.000, 100.00 mm, REDO -> 200.000, 0.000, 200.00 mm; COPY base 0,0 to 0,50 -> 'COPY: 1 object(s) copied by 50.00 mm', 1 -> 2 objects, UNDO -> 1 object (LINE 0,0 -> 100,0), REDO -> 2 objects; MIRROR about 0,0-0,100 -> 'MIRROR: 1 mirrored object(s) created.', 1 -> 2 objects, UNDO -> 1 object, REDO -> 2 objects; ERASE -> 'ERASE - 1 object(s) deleted', 1 -> 0 objects, UNDO -> 1 object with its geometry back, REDO -> 0 objects; OFFSET 50 mm -> 'Offset created: LINE at 50.00 mm', 1 -> 2 objects, UNDO -> 1 object, REDO -> 2 objects."
       ],
       "limitations": [
         "Undo depth is bounded by the shared history at 100 commands, while the drawing's own stack keeps 200 for BEDIT sessions; in a very long session the oldest drawing steps are dropped first and the drawing's own depth count can outlive what the shared history can still undo.",
         "A BEDIT session's acts stay on the drawing's own stack and are truncated when the session closes; they never join the document order.",
-        "Per-command evidence covers ERASE, COPY, MOVE and OFFSET; the remaining modify commands are covered only by the document-order sequence, not individually.",
-        "MOVE's redo uses the same act type as the redo sequence, but has not been captured on its own."
+        "Per-command undo/redo evidence now covers ERASE, COPY, MOVE, OFFSET, ROTATE, SCALE and MIRROR. TRIM, HATCH, STRETCH, ARRAY, JOIN, BREAK, FILLET, CHAMFER, EXPLODE and PEDIT are still covered only by the document-order sequence, not individually.",
+        "No automated per-command undo/redo test exists yet: every proof above is a served run, which is why the row stays limited."
       ],
       "id": "transaction-undo-redo",
       "area": "Platform",
