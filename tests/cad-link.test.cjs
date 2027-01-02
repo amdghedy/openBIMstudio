@@ -410,6 +410,28 @@ t("snap segments honour layer visibility", () => {
   assert.strictEqual(core.snapSegments(g, (n) => n === "A").length, 4);
 });
 
+t("snap segments: a real drawing's flattened list appends without a spread", () => {
+  // 40,000 segments = 160,000 numbers. `flat.push(...segs)` throws
+  // "Maximum call stack size exceeded" at this size, which is what made linking
+  // the farmhouse set (28,446 entities) fail. The append path must not spread.
+  const n = 40000;
+  const segs = new Float64Array(n * 6);
+  for (let i = 0; i < n; i++) {
+    const b = i * 6;
+    segs[b] = i; segs[b + 1] = 0; segs[b + 2] = 0;
+    segs[b + 3] = i; segs[b + 4] = 0; segs[b + 5] = 1;
+  }
+  const g = { groups: [{ layer: "1", segs }], bounds: { minX: 0, minZ: 0, maxX: n, maxZ: 1 } };
+  const flat = core.snapSegments(g, () => true);
+  assert.strictEqual(flat.length, n * 4, "every segment flattens to four numbers");
+  const acc = core.appendAll([], flat);
+  assert.strictEqual(acc.length, n * 4, "the whole list lands in the accumulator");
+  assert.strictEqual(acc[acc.length - 1], 1, "the last coordinate survives the append");
+  let threw = false;
+  try { const x = []; x.push(...flat); } catch (e) { threw = /call stack/i.test(String(e && e.message)); }
+  assert.strictEqual(threw, true, "the spread this replaces really does overflow at this size");
+});
+
 t("placement: drawing Z is flattened by default, kept on request", () => {
   const doc = sq("mm");
   const flat = core.computePlacement(doc, opts({ elevation: 3 }), env);

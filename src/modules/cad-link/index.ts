@@ -14,7 +14,7 @@ import type { DxfDocument } from "../drawings/dxf-types";
 import { dxfCompleteness } from "../drawings/dxf-complete";
 import { parseDxf } from "../drawings/dxf-reader";
 import {
-  buildGeometry, collectLayerSegments, computePlacement, DEFAULT_LINK_OPTIONS, snapSegments,
+  appendAll, buildGeometry, collectLayerSegments, computePlacement, DEFAULT_LINK_OPTIONS, snapSegments,
   type LinkGeometry, type LinkOptions, type Placement, type PlacementEnv, type Theme,
 } from "./core";
 import { surveyToProject } from "../project-base-point/types";
@@ -568,7 +568,7 @@ function refreshSnap() {
   const flat: number[] = [];
   for (const l of links.values()) {
     if (!l.visible) continue;
-    flat.push(...snapSegments(l.geoPlan, (n) => l.layerVisible[n] !== false));
+    appendAll(flat, snapSegments(l.geoPlan, (n) => l.layerVisible[n] !== false));
   }
   if (flat.length) setUnderlaySegments(flat);
   else clearUnderlayData();

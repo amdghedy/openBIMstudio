@@ -301,6 +301,20 @@ export function snapSegments(geo: LinkGeometry, isVisible: (layer: string) => bo
   return out;
 }
 
+/**
+ * Append every value of `src` onto `dst` one at a time.
+ *
+ * `dst.push(...src)` throws "Maximum call stack size exceeded" once the source
+ * array runs past the engine's argument limit (~1e5 values). A real drawing's
+ * flattened snap list passes that limit well before the drawing is large: the
+ * farmhouse set (28,446 entities) flattens to more than 1e5 numbers, so linking
+ * it failed outright. Callers append through here instead of spreading.
+ */
+export function appendAll(dst: number[], src: ArrayLike<number>): number[] {
+  for (let i = 0; i < src.length; i++) dst.push(src[i]);
+  return dst;
+}
+
 export interface WallSeg { x1: number; z1: number; x2: number; z2: number; }
 
 /**
