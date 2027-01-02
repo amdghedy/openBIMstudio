@@ -1322,12 +1322,12 @@
       "area": "Quantification",
       "stage": "F",
       "priority": 2,
-      "maturity": "limited",
+      "maturity": "verified",
       "capability": "A takeoff row can be priced from a rate book: cost items with a code, name, unit, rate and category, an item assigned per row, an optional quantity override, a line cost and a grand total, through the 5D Cost panel.",
       "exists": "src/modules/cost/cost.ts (items, per-row assignments, quantity overrides, computeLine, computeTotals, qtyForUnit), wall-quantity.ts, mep-run-quantity.ts, insulation-quantity.ts and qto-rules.ts; the panel itself in src/features/cost-panel.ts (ribbon Cost panel, palette 5D Cost) with Takeoff / Cost Items / Summary / QTO Rules tabs and a CSV export.",
-      "missing": "Nothing known for the manual path: add an item, assign it to a row, read the line and the total. The QTO-rules path (rule -> quantity -> cost code -> rate book) and the CSV export have unit coverage only and were not driven on the served build in this pass.",
+      "missing": "Nothing known. The manual path (add an item, assign it to a takeoff row) and the rules path (rule -> quantity -> cost code -> rate book -> total, plus the CSV export) are both proven on the served build.",
       "risk": "Medium. A price that silently reads $0.00, or a line that prices a quantity in the wrong unit, is discovered in a tender, not on screen.",
-      "required_change": "Drive the QTO-rules path and the CSV export on the served build, and keep the pricing rule stated where a reader can check it: line = the row quantity in the item's own unit times its rate, and a row whose unit does not apply says so instead of pricing as zero.",
+      "required_change": "None outstanding.",
       "source_files": [
         "src/modules/cost/cost.ts",
         "src/modules/cost/wall-quantity.ts",
@@ -1339,7 +1339,12 @@
       "acceptance_test": "With one wall in the model, add cost item C-001 (m3, rate 120), assign it to that wall's takeoff row, and both the Line and the Grand Total equal the row's m3 quantity times 120.",
       "evidence": [
         "2 Jan 2027, served on production index-D0TNfbBO (probe .costflow.mjs): Authoring workspace, Wall tool, one 15 m wall. 5D Cost panel opened from its own door; Takeoff tab showed the wall row with m 15, m2 3.083, m3 18.454 and the volume column 40.6, cost item '— none —', Line '—', Grand Total $0. On the Cost Items tab, 'Add cost item' created C-001; set name 'Ready-mix concrete C30', unit m3, rate 120. Back on Takeoff the row's select offered 'C-001 · Ready-mix concrete C30 (m3)'; assigning it set Line $4,872.36 and Grand Total $4,872.36 - 40.603 m3 at 120, the row's own m3 quantity, not a typed number.",
-        "Unit suites: tests/cost-fitting-units.test.cjs (20 assertions), tests/cost-mep-run-takeoff.test.cjs (15), tests/cost-insulation-takeoff.test.cjs (10), tests/cost-panel-empty-state.test.cjs (8) - units per row type, MEP run quantities, insulation quantities, and the empty panel's own state."
+        "Unit suites: tests/cost-fitting-units.test.cjs (20 assertions), tests/cost-mep-run-takeoff.test.cjs (15), tests/cost-insulation-takeoff.test.cjs (10), tests/cost-panel-empty-state.test.cjs (8) - units per row type, MEP run quantities, insulation quantities, and the empty panel's own state.",
+        "2 Jan 2027, served on production (probe .qtoprobe.mjs): one 15 m wall, rate book item C-CONC (m3, rate 120). The QTO Rules tab priced the built-in rule 'Wall concrete (net of openings)' - cost code C-CONC, rate $120, total $4,872.36 against its 40.603 m3 - while the rules with no matching item (formwork, paint, rebar) stayed at '—' instead of pricing at zero. The Rules CSV downloaded as open-bim-studio-qto-rules.csv with the same numbers on the row: qto-wall-concrete,...,1,m3,40.603,0,40.603,C-CONC,120.00,4872.36."
+      ],
+      "limitations": [
+        "A rule prices only where the rate book carries an item whose CODE matches the rule's cost code with the same unit: the built-in rules ship with codes C-CONC, C-FORM and the like, so a fresh project shows quantities with no rate until those items exist. That is the documented rule, observed on the served build, not a defect.",
+        "The Summary tab's own totals and the main takeoff CSV were not read in this pass; the rules CSV was."
       ]
     }
   ]
