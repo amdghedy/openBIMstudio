@@ -514,6 +514,20 @@ const t = (label, fn) => { n += 1; fn(); console.log(`  ok ${n} — ${label}`); 
     const interop = src("src/features/file-interop.ts");
     assert.match(interop, /checkProjectDocIntegrity\(loaded\.value\)/);
     assert.match(interop, /await stampProjectIntegrity\(doc\);/);
+    // Checkpoint restore writes the RECOVERED document, not the checkpoint's
+    // stored bytes: the checkpoint's checksum describes the state it was taken
+    // from, so the restore re-stamps before the live write. Without this the
+    // next open reads the restored record as damaged and offers checkpoints
+    // for the project the user just restored.
+    const storeSrc = src("src/modules/projects/store.ts");
+    const restoreFn = storeSrc.slice(storeSrc.indexOf("export async function restoreProjectSnapshot"), storeSrc.indexOf("export function summarize"));
+    assert.match(restoreFn, /await stampProjectIntegrity\(recovered\.doc\);/);
+    assert.ok(restoreFn.indexOf("await stampProjectIntegrity(recovered.doc)") < restoreFn.indexOf("projects.put(recovered.doc)"),
+      "the restored record must be stamped before it is written");
+    // The stamp happens before the write transaction opens: an awaited hash
+    // inside an IndexedDB transaction would deactivate it.
+    assert.ok(restoreFn.indexOf("await stampProjectIntegrity(recovered.doc)") < restoreFn.indexOf('db.transaction([S_PROJECTS, S_BLOBS, S_JOURNAL, S_JOURNAL_BLOBS], "readwrite")'),
+      "the checksum must be computed before the write transaction");
   });
 
   t("P0-02 verified file save: .obsproj is re-read after write, linked failures are not silent", () => {

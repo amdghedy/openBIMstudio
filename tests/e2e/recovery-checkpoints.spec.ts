@@ -231,6 +231,11 @@ test('corrupt checkpoint is quarantined on listing; the good one is offered and 
   await expect(page.getByRole('button', { name: 'Confirm' })).toBeVisible({ timeout: 15000 });
   await page.getByRole('button', { name: 'Confirm' }).click();
   await expect.poll(async () => currentElementCount(page), { timeout: 60000 }).toBe(1);
+  // The restored record must open VERIFIED. Writing the checkpoint's own
+  // checksum back would leave the primary record failing its integrity check,
+  // and the reload the restore itself triggers would tell the user the project
+  // is damaged and offer checkpoints for the state they just restored.
+  await expect(page.locator('.obs-integrity-offer-overlay'), 'a restored record must not be reported as damaged').toHaveCount(0);
   expect((await primaryProject(page))?.elements?.length, 'the primary record must hold the restored state').toBe(1);
   listed = await listSnapshots(page);
   expect(listed.snapshots.length, 'the before-restore checkpoint must join the existing ones').toBe(goodBefore + 1);

@@ -202,10 +202,17 @@ t("store restore: validation runs before any write to the live document", () => 
   assert.match(body, /prepareRecoveredProjectDocument\(checked\.doc,/);
 });
 
-t("store restore: a refused checkpoint is quarantined in the same transaction", () => {
+t("store restore: a refused checkpoint is quarantined in one transaction", () => {
   const store = src("src/modules/projects/store.ts");
-  assert.match(store, /\[S_PROJECTS, S_BLOBS, S_JOURNAL, S_JOURNAL_BLOBS, S_JOURNAL_QUARANTINE\]/);
-  assert.match(store, /journal\.delete\(snapshotId\)/);
+  const body = store.slice(store.indexOf("export async function restoreProjectSnapshot"), store.indexOf("export function summarize"));
+  // The quarantine move spans the live journal and the quarantine store in a
+  // single transaction: the record never exists in neither or both.
+  assert.match(body, /db\.transaction\(\[S_JOURNAL, S_JOURNAL_QUARANTINE\], "readwrite"\)/);
+  assert.match(body, /journal\.delete\(snapshotId\)/);
+  // The swap itself writes the live document, its blobs and the before-restore
+  // checkpoint together, and it is its own transaction: the restored doc is
+  // hashed (async) before it opens.
+  assert.match(body, /db\.transaction\(\[S_PROJECTS, S_BLOBS, S_JOURNAL, S_JOURNAL_BLOBS\], "readwrite"\)/);
 });
 
 /* ── 7. UI wiring: quarantine is shown, never silently dropped ────────── */
