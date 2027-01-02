@@ -1305,6 +1305,18 @@ export async function openProject(id: string) {
     try { setGrids(doc.grids ?? []); } catch (e) { load.issues.push(`grids did not restore: ${(e as Error).message}`); }
     try { setLevels(doc.levels ?? []); } catch (e) { load.issues.push(`levels did not restore: ${(e as Error).message}`); }
     try { hydrateKind("authored", doc.elements ?? []); } catch (e) { load.issues.push(`elements did not restore: ${(e as Error).message}`); }
+    // The document holds everything up to its last completed save. A session
+    // mirror newer than this document holds the edits made after that save —
+    // the ones a reload during a save would otherwise lose — and it is applied
+    // here, where the document's own elements have just landed, so it can
+    // replace them rather than race the open.
+    try {
+      // Bounded like every other hydration in this restore tail: a slow or
+      // failing mirror must not hold the open past the watchdog.
+      const mirrorMod: any = await bounded("session mirror", import("./session-elements"));
+      const kept = mirrorMod.applyMirrorOverDocument(doc as { id?: string; updatedAt?: number });
+      if (kept > 0) console.log(`[session-elements] kept ${kept} authored element(s) made after the last save`);
+    } catch (e) { console.warn("[session-elements] the newer session mirror could not be applied", e); }
     // Parametric restore: constraints + dim locks back into their stores
     // (passive — the saved elements already sit at their locked values).
     try {

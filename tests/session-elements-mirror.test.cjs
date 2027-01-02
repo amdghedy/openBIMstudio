@@ -211,6 +211,60 @@ t("hydrating marks the session restored, so the late fallback step never runs tw
     [mirror.SESSION_PLAN_DIMS_KEY, mirror.SESSION_PLAN_ANNO_KEY, mirror.SESSION_PLAN_REGIONS_KEY, mirror.SESSION_DIMLOCKS_KEY, mirror.SESSION_CONSTRAINTS_KEY]
       .every((k) => ls.getItem(k) === null));
 
+t("a mirror written with a project carries that project's id", () => {
+  globalThis.localStorage = makeStorage();
+  current = [{ id: "el-1", type: "wall" }];
+  assert.strictEqual(mirror.mirrorAuthoredElements(2000, "proj-a"), "saved");
+  const payload = mirror.readMirrorPayload();
+  assert.strictEqual(payload.projectId, "proj-a");
+  assert.strictEqual(payload.at, 2000);
+  assert.strictEqual(payload.elements.length, 1);
+});
+
+t("a mirror only overrides the document it belongs to, and only when it is newer", () => {
+  const proj = { id: "proj-a", updatedAt: 5000 };
+  const at = (t, projectId) => ({ version: 1, at: t, elements: [{ id: "el-1" }], projectId });
+  assert.strictEqual(mirror.mirrorOverridesProject(at(6000, "proj-a"), proj), true, "newer, same project");
+  assert.strictEqual(mirror.mirrorOverridesProject(at(5000, "proj-a"), proj), false, "same stamp is not newer");
+  assert.strictEqual(mirror.mirrorOverridesProject(at(4000, "proj-a"), proj), false, "older than the save");
+  assert.strictEqual(mirror.mirrorOverridesProject(at(6000, "proj-b"), proj), false, "another project's geometry never lands here");
+  assert.strictEqual(mirror.mirrorOverridesProject(at(6000, null), proj), false, "a scratch session never hydrates over a project");
+  assert.strictEqual(mirror.mirrorOverridesProject(null, proj), false, "no mirror, no restore");
+  assert.strictEqual(mirror.mirrorOverridesProject(at(6000, "proj-a"), null), false, "no project, nothing to override");
+});
+
+  t("applying a newer mirror replaces the document's elements; an older or foreign one leaves them alone", () => {
+    const ls = makeStorage();
+    globalThis.localStorage = ls;
+    const doc = { id: "proj-a", updatedAt: 5000 };
+    const put = (at, projectId, elements) => ls.setItem(mirror.SESSION_ELEMENTS_KEY,
+      JSON.stringify({ version: 1, at, elements, projectId }));
+    put(4000, "proj-a", [{ id: "old-1" }, { id: "old-2" }]);
+    hydrated = null;
+    check("an older mirror is not applied", mirror.applyMirrorOverDocument(doc) === 0 && hydrated === null);
+    put(6000, "proj-b", [{ id: "b-1" }]);
+    check("another project's mirror is not applied", mirror.applyMirrorOverDocument(doc) === 0 && hydrated === null);
+    put(6000, "proj-a", [{ id: "new-1" }, { id: "new-2" }, { id: "new-3" }]);
+    const kept = mirror.applyMirrorOverDocument(doc);
+    check("a newer mirror for the same project is applied", kept === 3 && Array.isArray(hydrated) && hydrated.length === 3 && hydrated[0].id === "new-1");
+  });
+
+  t("a project's empty write does not delete a mirror that may hold unsaved edits", () => {
+    const ls = makeStorage();
+    globalThis.localStorage = ls;
+    current = [{ id: "el-1" }];
+    assert.strictEqual(mirror.mirrorAuthoredElements(7000, "proj-a"), "saved");
+    assert.ok(ls.getItem(mirror.SESSION_ELEMENTS_KEY), "the mirror is there");
+    current = [];
+    assert.strictEqual(mirror.mirrorAuthoredElements(8000, "proj-a"), "empty");
+    assert.ok(ls.getItem(mirror.SESSION_ELEMENTS_KEY), "an empty project write leaves it alone");
+    assert.strictEqual(mirror.mirrorAuthoredElements(9000, null), "empty");
+    assert.ok(ls.getItem(mirror.SESSION_ELEMENTS_KEY), "a boot-time write that names no project keeps a project's mirror");
+    ls.setItem(mirror.SESSION_ELEMENTS_KEY, JSON.stringify({ version: 1, at: 9000, elements: [{ id: "s-1" }], projectId: null }));
+    assert.strictEqual(mirror.mirrorAuthoredElements(10000, null), "empty");
+    assert.strictEqual(ls.getItem(mirror.SESSION_ELEMENTS_KEY), null, "a scratch session still clears its own");
+  });
+
   fs.rmSync(out, { recursive: true, force: true });
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
