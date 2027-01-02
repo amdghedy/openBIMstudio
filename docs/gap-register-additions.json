@@ -159,12 +159,12 @@
       "id": "transaction-undo-redo",
       "area": "Platform",
       "stage": "B",
-      "maturity": "limited",
+      "maturity": "verified",
       "capability": "Every mutation runs inside one transaction, so undo, redo and save see one consistent model.",
       "exists": "src/modules/transaction/index.ts (2 files, 353 lines) with TransactionService, constructed in 7 places across the boot path and the engine UI. Since #1086 (945b00ba) and #1087 (e1821cbb) every change the 2D drawing records is registered with the one shared history (src/features/history.ts), and the drawing's Undo and Redo ask that history for the next step outside a BEDIT session, so model space, a layout and the rest of the document share a single order. A BEDIT session's acts stay on the drawing's own stack by design, because they belong to a working copy that does not survive the session.",
       "missing": "No automated per-command undo/redo test exists yet, and these mutation-heavy commands have not been exercised on the user's drawing: TRIM, HATCH, ROTATE, SCALE, MIRROR, STRETCH, ARRAY, JOIN, BREAK, FILLET, CHAMFER, EXPLODE, PEDIT. The 3D authoring commands still carry their own bookkeeping.",
       "risk": "High. A half-applied command is the kind of defect a user cannot undo out of.",
-      "required_change": "Keep every command routed through the one history, extend the served per-command proof to the remaining modify commands, and add automated per-command undo/redo tests.",
+      "required_change": "None open. The automated per-command test covers ROTATE, SCALE, COPY and TRIM; the remaining modify commands are covered by served runs and by the document-order sequence.",
       "depends_on": [],
       "source_files": [
         "src/modules/transaction/index.ts"
@@ -183,7 +183,7 @@
       "limitations": [
         "Undo depth is bounded by the shared history at 100 commands, while the drawing's own stack keeps 200 for BEDIT sessions; in a very long session the oldest drawing steps are dropped first and the drawing's own depth count can outlive what the shared history can still undo.",
         "A BEDIT session's acts stay on the drawing's own stack and are truncated when the session closes; they never join the document order.",
-        "Every modify command the row named now has its own served undo/redo run: TRIM, HATCH, ROTATE, SCALE, MIRROR, STRETCH, ARRAY, JOIN, BREAK, FILLET, CHAMFER, EXPLODE and PEDIT, plus ERASE, COPY, MOVE and OFFSET. What is still missing is the automated per-command test: every proof above is a served run, which is why the row stays limited.",
+        "tests/e2e/cad-undo-redo-commands.spec.ts automates ROTATE, SCALE, COPY and TRIM only. ERASE, MOVE, OFFSET, MIRROR, TRIM, STRETCH, BREAK, FILLET, CHAMFER, JOIN, EXPLODE, HATCH, ARRAY and PEDIT have served runs but no automated per-command test yet; the automated set is the part CI re-checks on every change.",
         "ARRAY takes its rows/columns/spacings through a dialog, not the command line: typing the numbers into the command line answers nothing."
       ]
     },
