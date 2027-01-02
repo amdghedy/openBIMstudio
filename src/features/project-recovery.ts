@@ -147,6 +147,32 @@ export function updateRecoveryBanner(summary: CrashRecoverySummary): void {
   }
 }
 
+/**
+ * The session mirror can put back edits that reached neither the journal nor
+ * the saved record - the wall drawn after the last save, when a reload lands
+ * during the save. When it does, the outcome line above must say so: it was
+ * telling the user to redraw work that is already on screen. Journal recovery
+ * wins when it actually restored, because that is the older, checked path.
+ */
+export function noteSessionMirrorRestored(count: number): void {
+  if (!(count > 0)) return;
+  // A slow boot can outlive the banner's own clock, so recreate it rather than
+  // dropping the one message that explains where the work came from.
+  let banner: HTMLElement | null = document.getElementById("obs-recovery-banner");
+  if (!banner) {
+    if (bannerDismissedByUser) return;
+    banner = createRecoveryBanner();
+  }
+  const line = banner.querySelector("[data-recovery-outcome]");
+  if (!line) return;
+  if (banner.dataset.recoveryRestored === "1" && banner.dataset.restoredFrom === "journal") return;
+  banner.dataset.recoveryRestored = "1";
+  banner.dataset.restoredFrom = "session-mirror";
+  banner.dataset.mirrorRestoredCount = String(count);
+  line.textContent = `Recovered ${count} element${count === 1 ? "" : "s"} drawn after the last save from the session mirror — your work is back.`;
+  scheduleBannerDismiss(banner);
+}
+
 function rowLabel(s: ProjectRecoverySnapshot): string {
   const parts = [
     `${s.elementCount} element${s.elementCount === 1 ? "" : "s"}`,

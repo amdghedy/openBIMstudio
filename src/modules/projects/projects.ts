@@ -1315,7 +1315,15 @@ export async function openProject(id: string) {
       // failing mirror must not hold the open past the watchdog.
       const mirrorMod: any = await bounded("session mirror", import("./session-elements"));
       const kept = mirrorMod.applyMirrorOverDocument(doc as { id?: string; updatedAt?: number });
-      if (kept > 0) console.log(`[session-elements] kept ${kept} authored element(s) made after the last save`);
+      if (kept > 0) {
+        console.log(`[session-elements] kept ${kept} authored element(s) made after the last save`);
+        // The recovery banner has already told the user what the journal did,
+        // and its wording says to redraw anything drawn after the last save.
+        // The mirror just brought that work back, so the banner has to say so.
+        void import("../../features/project-recovery")
+          .then((m) => m.noteSessionMirrorRestored(kept))
+          .catch(() => { /* the banner is a message, not the recovery */ });
+      }
     } catch (e) { console.warn("[session-elements] the newer session mirror could not be applied", e); }
     // Parametric restore: constraints + dim locks back into their stores
     // (passive — the saved elements already sit at their locked values).
