@@ -199,6 +199,9 @@ async function refreshModelCounts(): Promise<void> {
   update();
 }
 
+let lastLeftHtml = "";
+let lastCenterHtml = "";
+
 function update() {
   styleZoneChip(isPlanViewVisible() || isSheets2dPanelVisible() ? "2d" : "3d");
   syncAidButtons();
@@ -220,11 +223,17 @@ function update() {
       `${kbd("RMB")}<span>Menu</span>` +
       `${kbd("LMB drag")}<span>Window / Crossing</span>`;
 
-  left.innerHTML =
+  const leftHtml =
     (cycleStatus
       ? `<span style="background:#f59e0b;color:#160909;padding:2px 6px;border-radius:4px;margin-inline-end:8px;font-weight:700;display:inline-block">${esc(cycleStatus)}</span>`
       : "") +
     elevHtml + toolHtml;
+  // update() runs on a timer (coordinates, elevation, project state), so the
+  // same markup was being rebuilt into these two segments many times a second:
+  // measured on the served build, about 19 DOM nodes a second were created and
+  // thrown away with nothing on screen changing. Write only when the markup
+  // actually changes.
+  if (leftHtml !== lastLeftHtml) { left.innerHTML = leftHtml; lastLeftHtml = leftHtml; }
 
   const models = ctx.fragments.list.size;
   void refreshModelCounts();
@@ -232,12 +241,13 @@ function update() {
   const imported = [...modelItemCounts.values()].reduce((sum, n) => sum + n, 0);
   const objects = authored + imported;
   const proj = getProjection();
-  center.innerHTML =
+  const centerHtml =
     `<span style="opacity:.55">Models</span> <b>${models}</b>` +
     `<span style="opacity:.4">·</span>` +
     `<span style="opacity:.55">Objects</span> <b>${objects}</b>` +
     `<span style="opacity:.4">·</span>` +
     `<span style="opacity:.55">${proj === "orthographic" ? "Orthographic" : "Perspective"}</span>`;
+  if (centerHtml !== lastCenterHtml) { center.innerHTML = centerHtml; lastCenterHtml = centerHtml; }
 
   const p = getCurrentProject();
   const detached = getDetachedModelCount();
