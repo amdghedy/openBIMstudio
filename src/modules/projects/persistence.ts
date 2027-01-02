@@ -104,7 +104,7 @@ export function setupProjectPersistence(): void {
     // Keep the marker until a clean save or unload clears it; just surface it.
     const when = marker.at ? new Date(marker.at).toLocaleTimeString() : "earlier";
     toast("warn", `The previous session (${when}) ended with unsaved changes to “${marker.projectName}”. ` +
-      "Autosaved checkpoints are available via File → Recovery checkpoints…");
+      "Autosaved checkpoints are available via File → Menu → Recovery checkpoints…");
     try { window.dispatchEvent(new CustomEvent("obs:recovery-available", { detail: { ...marker } })); } catch { /* */ }
   }
 
