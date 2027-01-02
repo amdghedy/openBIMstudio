@@ -14,8 +14,8 @@ import type { DxfDocument } from "../drawings/dxf-types";
 import { dxfCompleteness } from "../drawings/dxf-complete";
 import { parseDxf } from "../drawings/dxf-reader";
 import {
-  appendAll, buildGeometry, collectLayerSegments, computePlacement, DEFAULT_LINK_OPTIONS, layerLooksLikeWalls, snapSegments,
-  type LinkGeometry, type LinkOptions, type Placement, type PlacementEnv, type Theme,
+  appendAll, buildGeometry, clipSegmentsToWindow, collectLayerSegments, computePlacement, DEFAULT_LINK_OPTIONS, layerLooksLikeWalls, mapPoint, snapSegments,
+  type LinkGeometry, type LinkOptions, type Placement, type PlacementEnv, type Theme, type WindowRect,
 } from "./core";
 import { surveyToProject } from "../project-base-point/types";
 import { setUnderlaySegments, clearUnderlayData } from "../../features/cad-underlay-snap";
@@ -981,11 +981,46 @@ export async function editCadLinkInteractive(id: string): Promise<void> {
 /* Walls from CAD                                                      */
 /* ------------------------------------------------------------------ */
 /** Create walls (or beams) along the lines of chosen layers of a link. Returns the count created. */
+/**
+ * The model-space window each paper layout shows, in plan metres.
+ *
+ * A drawing of a whole sheet set keeps every sheet's content in model space,
+ * laid out side by side, so "the drawing" is not one plan: the farmhouse DWG
+ * spans 522 x 997 m across twenty-five sheets. Each layout's viewport already
+ * says which window of model space that sheet shows, and that is what a person
+ * means by "model this sheet". Windows are read from the file, never guessed.
+ */
+export function linkSheetWindows(l: CadLink): Array<{ name: string; rect: WindowRect; w: number; h: number }> {
+  const out: Array<{ name: string; rect: WindowRect; w: number; h: number }> = [];
+  for (const ly of l.doc.layouts ?? []) {
+    let best: any = null;
+    for (const vp of ly.viewports ?? []) {
+      if (!vp || !(vp.viewHeight > 0) || !(vp.width > 0) || !(vp.height > 0)) continue;
+      const sheetArea = vp.width * vp.height;
+      if (sheetArea < 40) continue;            // legend strips and title-block boxes
+      if (!best || vp.viewHeight * sheetArea > best.viewHeight * best.width * best.height) best = vp;
+    }
+    if (!best) continue;
+    const hModel = best.viewHeight;
+    const wModel = hModel * (best.width / best.height);
+    const cx = best.viewCenter?.x ?? 0, cy = best.viewCenter?.y ?? 0;
+    const a = mapPoint(l.placement, cx - wModel / 2, cy - hModel / 2, 0);
+    const b = mapPoint(l.placement, cx + wModel / 2, cy + hModel / 2, 0);
+    out.push({
+      name: String(ly.name ?? "layout"),
+      rect: { minX: Math.min(a[0], b[0]), maxX: Math.max(a[0], b[0]), minZ: Math.min(a[2], b[2]), maxZ: Math.max(a[2], b[2]) },
+      w: Math.abs(b[0] - a[0]), h: Math.abs(b[2] - a[2]),
+    });
+  }
+  return out;
+}
+
 export async function createElementsFromCad(id: string): Promise<number> {
   const l = links.get(id);
   if (!l) return 0;
   const names = l.geoPlan.groups.map((g) => g.layer).filter((v, i, a) => a.indexOf(v) === i);
   const { detectWalls } = await import("./wall-detect");
+  const windows = linkSheetWindows(l);
 
   // Which layers hold walls is a property of the line work, not of the layer
   // name. A professional drawing puts its walls on layers called "1".."5" or
@@ -1011,12 +1046,35 @@ export async function createElementsFromCad(id: string): Promise<number> {
   const cfg = await new Promise<{
     layers: Set<string>; type: string; thickness: number; height: number;
     minThickness: number; maxThickness: number; bridgeGap: number; includeSingles: boolean;
+    windowName: string;
   } | null>((resolve) => {
     const back = document.createElement("div");
     back.style.cssText = "position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;font:13px system-ui,sans-serif";
     const win = document.createElement("div");
     win.style.cssText = "background:#1e2029;border:1px solid #2a2e3a;border-radius:8px;width:460px;max-width:92vw;max-height:90vh;overflow:auto;color:#e8eaf0;padding:16px";
     win.innerHTML = `<div style="font-weight:700;font-size:15px;margin-bottom:8px">Create from CAD lines</div><div style="color:#8b949e;font-size:12px;margin-bottom:8px">A wall is drawn as two parallel face lines; the pair becomes one wall on its centre line, with the thickness the two faces are apart. The count beside each layer is what the detector finds on that layer alone.</div>`;
+    let windowSel: HTMLSelectElement | null = null;
+    if (windows.length) {
+      const wrap = document.createElement("div");
+      wrap.style.cssText = "margin:6px 0 10px";
+      const lbl = document.createElement("div");
+      lbl.style.cssText = "color:#8b949e;font-size:12px;margin-bottom:4px";
+      lbl.textContent = "Area of the drawing to work on";
+      const sel = document.createElement("select");
+      sel.style.cssText = "background:#0f1117;color:#e8eaf0;border:1px solid #2a2e3a;border-radius:4px;padding:4px 6px;width:100%";
+      const whole = document.createElement("option");
+      whole.value = ""; whole.textContent = "Whole drawing (every sheet in model space)";
+      sel.appendChild(whole);
+      for (const w of windows) {
+        const o = document.createElement("option");
+        o.value = w.name;
+        o.textContent = `${w.name} - ${w.w.toFixed(1)} x ${w.h.toFixed(1)} m`;
+        sel.appendChild(o);
+      }
+      windowSel = sel;
+      wrap.append(lbl, sel);
+      win.appendChild(wrap);
+    }
     const checks = new Map<string, HTMLInputElement>();
     for (const n of names) {
       const p = probe.get(n);
@@ -1063,16 +1121,20 @@ export async function createElementsFromCad(id: string): Promise<number> {
         type: type.value, thickness: Number(th.value) || 0.2, height: Number(ht.value) || 3,
         minThickness: Number(minT.value) || 0.05, maxThickness: Number(maxT.value) || 0.6,
         bridgeGap: Number(gap.value) || 0, includeSingles: singles.checked,
+        windowName: windowSel?.value ?? "",
       });
     };
     foot.append(c, ok); win.appendChild(foot); back.appendChild(win); document.body.appendChild(back);
   });
   if (!cfg || !cfg.layers.size) return 0;
   const auth: Any = (ctx.features as Any).authoring ?? await import("../../features/authoring");
+  const chosen = cfg.windowName ? windows.find((w) => w.name === cfg.windowName) ?? null : null;
+  const win = chosen?.rect ?? null;
+  const where = chosen ? ` inside ${chosen.name}` : " in the whole drawing";
 
   // Beams are single lines: keep the plain line-to-element path for them.
   if (cfg.type !== "wall") {
-    const segs = collectLayerSegments(l.geoPlan, cfg.layers);
+    const segs = clipSegmentsToWindow(collectLayerSegments(l.geoPlan, cfg.layers), win);
     if (!segs.length) { toast("No lines on the chosen layers.", "warn"); return 0; }
     if (segs.length > 500 && !(await (await import("../../features/form-modal")).confirmDialog("Create elements", `Create ${segs.length} elements?`))) return 0;
     let made = 0;
@@ -1086,22 +1148,22 @@ export async function createElementsFromCad(id: string): Promise<number> {
     return made;
   }
 
-  const segs = collectLayerSegments(l.geoPlan, cfg.layers, 0.02);
-  if (!segs.length) { toast("No lines on the chosen layers.", "warn"); return 0; }
+  const segs = clipSegmentsToWindow(collectLayerSegments(l.geoPlan, cfg.layers, 0.02), win);
+  if (!segs.length) { toast(`No lines on the chosen layers${where}.`, "warn"); return 0; }
   const res = detectWalls(segs, {
     minThickness: cfg.minThickness, maxThickness: cfg.maxThickness,
     bridgeGap: cfg.bridgeGap, includeSingleLines: cfg.includeSingles, defaultThickness: cfg.thickness,
   });
   if (!res.walls.length) {
     toast(
-      `No walls on the chosen layers: ${res.stats.inputSegments} line(s) found, none paired into wall faces. ` +
-      "Pick the layer that holds the wall faces, widen the thickness range, or turn on unpaired lines.",
+      `No walls${where}: ${res.stats.inputSegments} line(s) found, none paired into wall faces. ` +
+      "Pick the area that holds the plan and the layer that holds the wall faces, widen the thickness range, or turn on unpaired lines.",
       "warn",
     );
     return 0;
   }
   if (res.walls.length > 3000) {
-    toast(`${res.walls.length} walls detected - too many to create at once. Restrict the layers or the thickness range.`, "warn");
+    toast(`${res.walls.length} walls detected${where} - too many to create at once. Pick the sheet's area, restrict the layers or the thickness range.`, "warn");
     return 0;
   }
   if (res.walls.length > 500 && !(await (await import("../../features/form-modal")).confirmDialog("Create walls", `Create ${res.walls.length} walls?`))) return 0;
@@ -1122,7 +1184,7 @@ export async function createElementsFromCad(id: string): Promise<number> {
   }
   const th = Object.entries(res.stats.thicknesses).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([t, n]) => `${t} m x${n}`).join(", ");
   toast(
-    `Created ${made} wall(s) from CAD: ${res.stats.pairedWalls} from paired faces, ${res.stats.singleLineWalls} from single lines` +
+    `Created ${made} wall(s) from CAD${where}: ${res.stats.pairedWalls} from paired faces, ${res.stats.singleLineWalls} from single lines` +
     (th ? `. Thicknesses: ${th}.` : "."),
     made ? "success" : "warn",
   );
