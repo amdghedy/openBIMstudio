@@ -29,7 +29,9 @@ assert.match(storeSource, /getModelBlobVersionKey\(doc\.id, model\.modelId, vers
 assert.match(storeSource, /archive\.get\(key\)/);
 assert.match(storeSource, /pruneUnreferencedModelBlobVersions\(tx, doc\.id\)/);
 assert.match(storeSource, /snapshot\.modelVersions \?\?/);
-assert.match(storeSource, /archive\.index\("projectId"\)\.getAll\(projectId\)/);
+// The restore reads the project's archived model payloads (the store handle is
+// named per transaction, so the assertion names the store, not a local variable).
+assert.match(storeSource, /objectStore\(S_JOURNAL_BLOBS\)\.index\("projectId"\)\.getAll\(projectId\)/);
 assert.match(storeSource, /db\.transaction\(\[S_PROJECTS, S_BLOBS, S_JOURNAL, S_JOURNAL_BLOBS\], "readwrite"\)/);
 
 assert.equal(journal.PROJECT_RECOVERY_RETENTION, 10);
