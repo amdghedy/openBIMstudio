@@ -14,7 +14,7 @@ import type { DxfDocument } from "../drawings/dxf-types";
 import { dxfCompleteness } from "../drawings/dxf-complete";
 import { parseDxf } from "../drawings/dxf-reader";
 import {
-  appendAll, buildGeometry, collectLayerSegments, computePlacement, DEFAULT_LINK_OPTIONS, snapSegments,
+  appendAll, buildGeometry, collectLayerSegments, computePlacement, DEFAULT_LINK_OPTIONS, layerLooksLikeWalls, snapSegments,
   type LinkGeometry, type LinkOptions, type Placement, type PlacementEnv, type Theme,
 } from "./core";
 import { surveyToProject } from "../project-base-point/types";
@@ -985,51 +985,148 @@ export async function createElementsFromCad(id: string): Promise<number> {
   const l = links.get(id);
   if (!l) return 0;
   const names = l.geoPlan.groups.map((g) => g.layer).filter((v, i, a) => a.indexOf(v) === i);
-  const cfg = await new Promise<{ layers: Set<string>; type: string; thickness: number; height: number } | null>((resolve) => {
+  const { detectWalls } = await import("./wall-detect");
+
+  // Which layers hold walls is a property of the line work, not of the layer
+  // name. A professional drawing puts its walls on layers called "1".."5" or
+  // "A-WALL-FULL" or anything else, so pre-checking by name found nothing on the
+  // farmhouse set. Probe every layer with the wall detector and offer what it
+  // actually pairs out, with the count next to the name.
+  const probe = new Map<string, { lines: number; walls: number; paired: number; thicknesses: Record<string, number> }>();
+  for (const n of names) {
+    const segs = collectLayerSegments(l.geoPlan, new Set([n]), 0.02);
+    const res = segs.length ? detectWalls(segs, { includeSingleLines: false }) : null;
+    probe.set(n, {
+      lines: segs.length,
+      walls: res?.walls.length ?? 0,
+      paired: res?.stats.pairedWalls ?? 0,
+      thicknesses: res?.stats.thicknesses ?? {},
+    });
+  }
+  const pairDominant = (n: string) => {
+    const p = probe.get(n);
+    return !!p && layerLooksLikeWalls(p);
+  };
+
+  const cfg = await new Promise<{
+    layers: Set<string>; type: string; thickness: number; height: number;
+    minThickness: number; maxThickness: number; bridgeGap: number; includeSingles: boolean;
+  } | null>((resolve) => {
     const back = document.createElement("div");
     back.style.cssText = "position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;font:13px system-ui,sans-serif";
     const win = document.createElement("div");
-    win.style.cssText = "background:#1e2029;border:1px solid #2a2e3a;border-radius:8px;width:420px;max-width:92vw;max-height:90vh;overflow:auto;color:#e8eaf0;padding:16px";
-    win.innerHTML = `<div style="font-weight:700;font-size:15px;margin-bottom:8px">Create from CAD lines</div><div style="color:#8b949e;font-size:12px;margin-bottom:8px">Pick the layers whose lines become elements (placed on the link's level).</div>`;
+    win.style.cssText = "background:#1e2029;border:1px solid #2a2e3a;border-radius:8px;width:460px;max-width:92vw;max-height:90vh;overflow:auto;color:#e8eaf0;padding:16px";
+    win.innerHTML = `<div style="font-weight:700;font-size:15px;margin-bottom:8px">Create from CAD lines</div><div style="color:#8b949e;font-size:12px;margin-bottom:8px">A wall is drawn as two parallel face lines; the pair becomes one wall on its centre line, with the thickness the two faces are apart. The count beside each layer is what the detector finds on that layer alone.</div>`;
     const checks = new Map<string, HTMLInputElement>();
     for (const n of names) {
+      const p = probe.get(n);
       const lab = document.createElement("label");
       lab.style.cssText = "display:block;padding:2px 0";
       const cb = document.createElement("input"); cb.type = "checkbox";
-      cb.checked = /wall|a-wall|mur|walls/i.test(n);
-      checks.set(n, cb); lab.append(cb, " " + n); win.appendChild(lab);
+      cb.checked = pairDominant(n) || /wall|a-wall|mur|walls/i.test(n);
+      const hint = document.createElement("span");
+      hint.style.cssText = "color:#8b949e;font-size:11px";
+      hint.textContent = p && p.lines
+        ? ` \u2014 ${p.paired} paired line(s), ${p.walls} wall(s)` + (p.lines > 4 * Math.max(1, p.paired) ? " (mostly not wall faces)" : "")
+        : " \u2014 no lines";
+      checks.set(n, cb); lab.append(cb, " " + n, hint); win.appendChild(lab);
     }
-    const row = (t: string, el: HTMLElement) => { const d = document.createElement("div"); d.style.cssText = "display:flex;justify-content:space-between;align-items:center;margin-top:8px"; d.append(t, el); win.appendChild(d); };
+    const row = (t: string, el: HTMLElement): HTMLDivElement => { const d = document.createElement("div"); d.style.cssText = "display:flex;justify-content:space-between;align-items:center;margin-top:8px"; d.append(t, el); win.appendChild(d); return d; };
     const css = "background:#0f1117;color:#e8eaf0;border:1px solid #2a2e3a;border-radius:4px;padding:4px 6px;width:120px";
     const type = document.createElement("select"); type.style.cssText = css;
     for (const t of ["wall", "beam"]) { const o = document.createElement("option"); o.value = t; o.textContent = t; type.appendChild(o); }
     const th = document.createElement("input"); th.type = "number"; th.step = "0.01"; th.value = "0.2"; th.style.cssText = css;
     const ht = document.createElement("input"); ht.type = "number"; ht.step = "0.1"; ht.value = "3"; ht.style.cssText = css;
-    row("Create", type); row("Thickness (m)", th); row("Height (m)", ht);
+    const minT = document.createElement("input"); minT.type = "number"; minT.step = "0.01"; minT.value = "0.05"; minT.style.cssText = css;
+    const maxT = document.createElement("input"); maxT.type = "number"; maxT.step = "0.01"; maxT.value = "0.6"; maxT.style.cssText = css;
+    const gap = document.createElement("input"); gap.type = "number"; gap.step = "0.1"; gap.value = "1.2"; gap.style.cssText = css;
+    const singles = document.createElement("input"); singles.type = "checkbox"; singles.checked = false;
+    const minRow = row("Thinnest wall (m)", minT); const maxRow = row("Thickest wall (m)", maxT);
+    const gapRow = row("Bridge openings up to (m)", gap);
+    const singleRow = row("Unpaired lines become walls", singles);
+    const thickRow = row("Beam thickness (m)", th);
+    row("Create", type); row("Height (m)", ht);
+    const syncRows = () => {
+      const wall = type.value === "wall";
+      for (const r of [minRow, maxRow, gapRow, singleRow]) r.style.display = wall ? "flex" : "none";
+      thickRow.style.display = wall ? "none" : "flex";
+    };
+    type.onchange = syncRows; syncRows();
     const foot = document.createElement("div"); foot.style.cssText = "display:flex;justify-content:flex-end;gap:8px;margin-top:14px";
     const mk = (t: string, p: boolean) => { const b = document.createElement("button"); b.textContent = t; b.style.cssText = `padding:6px 16px;border:none;border-radius:4px;cursor:pointer;font:600 12px system-ui;background:${p ? "#38bdf8" : "#2a2e3a"};color:${p ? "#0b0d12" : "#e8eaf0"}`; return b; };
     const c = mk("Cancel", false), ok = mk("Create", true);
     c.onclick = () => { back.remove(); resolve(null); };
     ok.onclick = () => {
       back.remove();
-      resolve({ layers: new Set([...checks].filter(([, cb]) => cb.checked).map(([n]) => n)), type: type.value, thickness: Number(th.value) || 0.2, height: Number(ht.value) || 3 });
+      resolve({
+        layers: new Set([...checks].filter(([, cb]) => cb.checked).map(([n]) => n)),
+        type: type.value, thickness: Number(th.value) || 0.2, height: Number(ht.value) || 3,
+        minThickness: Number(minT.value) || 0.05, maxThickness: Number(maxT.value) || 0.6,
+        bridgeGap: Number(gap.value) || 0, includeSingles: singles.checked,
+      });
     };
     foot.append(c, ok); win.appendChild(foot); back.appendChild(win); document.body.appendChild(back);
   });
   if (!cfg || !cfg.layers.size) return 0;
-  const segs = collectLayerSegments(l.geoPlan, cfg.layers);
-  if (!segs.length) { toast("No lines on the chosen layers.", "warn"); return 0; }
-  if (segs.length > 500 && !(await (await import("../../features/form-modal")).confirmDialog("Create elements", `Create ${segs.length} elements?`))) return 0;
   const auth: Any = (ctx.features as Any).authoring ?? await import("../../features/authoring");
-  let n = 0;
-  for (const s of segs) {
-    try {
-      await auth.addLinearElement(cfg.type, s.x1, s.z1, s.x2, s.z2, l.options.elevation, { thickness: cfg.thickness, height: cfg.height });
-      n++;
-    } catch (e) { console.warn("[cad-link] element failed", e); }
+
+  // Beams are single lines: keep the plain line-to-element path for them.
+  if (cfg.type !== "wall") {
+    const segs = collectLayerSegments(l.geoPlan, cfg.layers);
+    if (!segs.length) { toast("No lines on the chosen layers.", "warn"); return 0; }
+    if (segs.length > 500 && !(await (await import("../../features/form-modal")).confirmDialog("Create elements", `Create ${segs.length} elements?`))) return 0;
+    let made = 0;
+    for (const s of segs) {
+      try {
+        await auth.addLinearElement(cfg.type, s.x1, s.z1, s.x2, s.z2, l.options.elevation, { thickness: cfg.thickness, height: cfg.height });
+        made++;
+      } catch (e) { console.warn("[cad-link] element failed", e); }
+    }
+    toast(`Created ${made} ${cfg.type}(s) from CAD.`, made ? "success" : "warn");
+    return made;
   }
-  toast(`Created ${n} ${cfg.type}(s) from CAD.`, n ? "success" : "warn");
-  return n;
+
+  const segs = collectLayerSegments(l.geoPlan, cfg.layers, 0.02);
+  if (!segs.length) { toast("No lines on the chosen layers.", "warn"); return 0; }
+  const res = detectWalls(segs, {
+    minThickness: cfg.minThickness, maxThickness: cfg.maxThickness,
+    bridgeGap: cfg.bridgeGap, includeSingleLines: cfg.includeSingles, defaultThickness: cfg.thickness,
+  });
+  if (!res.walls.length) {
+    toast(
+      `No walls on the chosen layers: ${res.stats.inputSegments} line(s) found, none paired into wall faces. ` +
+      "Pick the layer that holds the wall faces, widen the thickness range, or turn on unpaired lines.",
+      "warn",
+    );
+    return 0;
+  }
+  if (res.walls.length > 3000) {
+    toast(`${res.walls.length} walls detected - too many to create at once. Restrict the layers or the thickness range.`, "warn");
+    return 0;
+  }
+  if (res.walls.length > 500 && !(await (await import("../../features/form-modal")).confirmDialog("Create walls", `Create ${res.walls.length} walls?`))) return 0;
+
+  // Detected lines are centre lines: model them on the centre line, then put the user's setting back.
+  const prevLine = auth.getWallLocationLine?.(); const prevOff = auth.getWallOffset?.();
+  try { auth.setWallLocationLine?.("wall-centerline"); auth.setWallOffset?.(0); } catch { /* */ }
+  let made = 0;
+  try {
+    for (const w of res.walls) {
+      try {
+        await auth.addLinearElement("wall", w.x1, w.z1, w.x2, w.z2, l.options.elevation, { thickness: w.thickness, height: cfg.height });
+        made++;
+      } catch (e) { console.warn("[cad-link] wall failed", e); }
+    }
+  } finally {
+    try { if (prevLine) auth.setWallLocationLine?.(prevLine); if (prevOff != null) auth.setWallOffset?.(prevOff); } catch { /* */ }
+  }
+  const th = Object.entries(res.stats.thicknesses).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([t, n]) => `${t} m x${n}`).join(", ");
+  toast(
+    `Created ${made} wall(s) from CAD: ${res.stats.pairedWalls} from paired faces, ${res.stats.singleLineWalls} from single lines` +
+    (th ? `. Thicknesses: ${th}.` : "."),
+    made ? "success" : "warn",
+  );
+  return made;
 }
 
 /* ------------------------------------------------------------------ */

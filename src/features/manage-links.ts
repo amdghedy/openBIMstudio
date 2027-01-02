@@ -172,7 +172,14 @@ export function openManageLinks() {
         ac.append(
           btn(l.visible ? "Hide" : "Show", () => { api.setVisible(l.id, !l.visible); renderTable(); }),
           btn("Zoom", () => { modalEl?.remove(); modalEl = null; void api.zoomTo(l.id); }),
-          btn("Walls from CAD", () => { modalEl?.remove(); modalEl = null; void api.createElements(l.id); }),
+          btn("Walls from CAD", () => {
+            modalEl?.remove(); modalEl = null;
+            // Never swallow the failure: a detection that finds nothing used to
+            // leave the user with an empty model and no message at all.
+            void Promise.resolve(api.createElements(l.id)).catch((e: unknown) => {
+              notify("error", `Walls from CAD: ${e instanceof Error ? e.message : String(e)}`);
+            });
+          }),
           btn("Query", () => {
             modalEl?.remove(); modalEl = null;
             void import("./cad-query-panel").then((m) => m.showCadQueryPanel());

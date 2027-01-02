@@ -310,6 +310,16 @@ export function snapSegments(geo: LinkGeometry, isVisible: (layer: string) => bo
  * farmhouse set (28,446 entities) flattens to more than 1e5 numbers, so linking
  * it failed outright. Callers append through here instead of spreading.
  */
+/**
+ * Whether a layer's line work reads as walls: a wall is drawn as two parallel
+ * faces, so a wall layer's detected walls are mostly pairs. Layer *names* say
+ * nothing about this - the farmhouse set keeps its walls on layers called
+ * "1".."5" - so "Walls from CAD" pre-checks on this instead of on /wall/i.
+ */
+export function layerLooksLikeWalls(probe: { walls: number; paired: number }): boolean {
+  return probe.paired >= 4 && probe.paired * 2 >= probe.walls;
+}
+
 export function appendAll(dst: number[], src: ArrayLike<number>): number[] {
   for (let i = 0; i < src.length; i++) dst.push(src[i]);
   return dst;
