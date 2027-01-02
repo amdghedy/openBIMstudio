@@ -54,7 +54,7 @@ jobs:
           exit $code
       - name: Upload report and traces
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: repeat-spec-results
           path: |
