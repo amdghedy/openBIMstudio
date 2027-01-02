@@ -305,6 +305,16 @@ check("recovery banner survives a slow boot: the outcome re-creates it and resta
   // The subtitle was written for the moment the banner appears, before
   // anything is open, and it went on telling the user to open a project and
   // restore one while the project was open and the work had come back.
+  // The banner named a route the app does not have: "File → Recovery
+  // checkpoints…" while the entry lives in the File tab's Menu. A user
+  // following it hit a dead end. Every user-facing path names the Menu step.
+  for (const f of ["src/features/project-recovery.ts", "src/modules/projects/persistence.ts", "src/modules/projects/projects.ts"]) {
+    const src = fs.readFileSync(path.join(root, f), "utf8");
+    assert.ok(!/File → Recovery checkpoints/.test(src),
+      f + " must not name a File → Recovery checkpoints route without the Menu step");
+  }
+  assert.ok(/File → Menu → Recovery checkpoints/.test(ui),
+    "the banner names the route a user actually takes");
   assert.ok(ui.includes("data-recovery-subtitle"),
     "the banner's own subtitle must be addressable so it can follow the state");
   assert.ok(ui.includes("function setBannerSubtitle"),

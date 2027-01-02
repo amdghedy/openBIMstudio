@@ -3,7 +3,7 @@
  * pre-save snapshots with archived model payloads) reachable from the app.
  *
  * Entry points:
- *   - File → Recovery checkpoints…
+ *   - File → Menu → Recovery checkpoints…
  *   - command palette: "project.recovery"
  *   - the boot banner shown when the previous session ended without a
  *     clean save (obs:recovery-available, dispatched by persistence.ts).
@@ -69,7 +69,7 @@ function createRecoveryBanner(): HTMLDivElement {
     banner.remove();
     void confirmDialog("Recovering unsaved work",
       "1. Open the affected project (File → Open Project…).\n" +
-      "2. Choose File → Recovery checkpoints… — every checkpoint lists what it contains.\n" +
+      "2. Choose File → Menu → Recovery checkpoints… — every checkpoint lists what it contains.\n" +
       "3. Restore: your current state is kept as a checkpoint first, so restoring is reversible.");
   };
   row.appendChild(open);
@@ -131,7 +131,7 @@ export function updateRecoveryBanner(summary: CrashRecoverySummary): void {
   banner.dataset.restoredFrom = summary.restoredFrom;
   banner.dataset.recoveryRestored = summary.restored ? "1" : "0";
   setBannerSubtitle(banner, getCurrentProject()
-    ? "Your project is open. Autosaved checkpoints are listed under File → Recovery checkpoints… if you want an earlier state."
+    ? "Your project is open. Autosaved checkpoints are listed under File → Menu → Recovery checkpoints… if you want an earlier state."
     : "Autosaved checkpoints of your project are available. Open a project first, then restore one.");
   const line = banner.querySelector("[data-recovery-outcome]");
   if (!line) return;
@@ -185,7 +185,7 @@ export function noteSessionMirrorRestored(count: number): void {
   banner.dataset.restoredFrom = "session-mirror";
   banner.dataset.mirrorRestoredCount = String(count);
   line.textContent = `Recovered ${count} element${count === 1 ? "" : "s"} drawn after the last save from the session mirror — your work is back.`;
-  setBannerSubtitle(banner, "Nothing to restore: your work is already on screen. Checkpoints stay available under File → Recovery checkpoints… if you want an earlier state.");
+  setBannerSubtitle(banner, "Nothing to restore: your work is already on screen. Checkpoints stay available under File → Menu → Recovery checkpoints… if you want an earlier state.");
   scheduleBannerDismiss(banner);
 }
 

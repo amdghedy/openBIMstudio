@@ -1090,7 +1090,7 @@ export async function openProject(id: string) {
     console.error("[projects] refusing to open corrupted project", id, load.fatal, load.issues);
     uiAlert(`This project's stored data is damaged and cannot be opened safely.\n\n${load.fatal}` +
       (load.issues.length ? `\n\nDetails:\n· ${load.issues.join("\n· ")}` : "") +
-      `\n\nYour data was NOT deleted — restore a checkpoint via File → Recovery checkpoints…, or open a .obsproj backup.`);
+      `\n\nYour data was NOT deleted — restore a checkpoint via File → Menu → Recovery checkpoints…, or open a .obsproj backup.`);
     return;
   }
   const doc = load.doc;

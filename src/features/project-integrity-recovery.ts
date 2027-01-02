@@ -2,7 +2,7 @@
  * What the user can do when a project fails its stored checksum.
  *
  * `openProject` used to answer that with a `uiAlert`: the project is damaged,
- * your data was not deleted, go and find File -> Recovery checkpoints. True, and
+ * your data was not deleted, go and find File -> Menu -> Recovery checkpoints. True, and
  * useless in the moment — the one thing the user needs is the way back, offered
  * where the refusal happens, with the damaged record left exactly as it is.
  *
